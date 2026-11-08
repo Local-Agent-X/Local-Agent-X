@@ -10,11 +10,12 @@ import { getBrowserInspectionDir, getBrowserNativeDownloadDir } from "./download
 import { pathIsWithin } from "../security/layer/path-within.js";
 import { publishVerifiedDownload } from "./download-integrity.js";
 import { inspectZipFile, type ZipInspection } from "./download-zip.js";
+import { DETECT_HEAD_BYTES, detectType, downloadVerdict, type DownloadStatus } from "./download-policy.js";
 
 const browserLogger = createLogger("browser.downloads");
 export const MAX_BROWSER_DOWNLOAD_BYTES = 100 * 1024 * 1024;
 
-export type DownloadStatus = "released" | "quarantined" | "rejected" | "failed";
+export type { DownloadStatus };
 export interface DownloadRecord {
   id: string;
   sessionId: string;
@@ -98,85 +99,6 @@ export function safeDownloadFilename(suggested: string): string {
   return safe;
 }
 
-function detectType(head: Buffer): string {
-  if (head.subarray(0, 2).equals(Buffer.from("MZ")) || head.subarray(0, 4).equals(Buffer.from([0x7f, 0x45, 0x4c, 0x46]))) return "executable";
-  if (head.length >= 4 && [0xfeedface, 0xfeedfacf, 0xcefaedfe, 0xcffaedfe].includes(head.readUInt32BE(0))) return "executable";
-  if (head.subarray(0, 4).equals(Buffer.from([0x50, 0x4b, 0x03, 0x04]))) return "zip";
-  if (head.subarray(0, 5).toString() === "%PDF-") return "pdf";
-  if (head.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]))) return "png";
-  if (head.subarray(0, 3).equals(Buffer.from([0xff, 0xd8, 0xff]))) return "jpeg";
-  if (/^GIF8[79]a/.test(head.subarray(0, 6).toString("ascii"))) return "gif";
-  if (head.subarray(0, 4).toString("ascii") === "RIFF" && head.subarray(8, 12).toString("ascii") === "WEBP") return "webp";
-  const text = head.toString("utf8").trimStart().toLowerCase();
-  if (text.startsWith("<!doctype html") || text.startsWith("<html")) return "html";
-  if (!head.includes(0) && !head.toString("utf8").includes("\ufffd")) return "text";
-  return "binary";
-}
-
-const TYPE_EXTENSIONS: Record<string, Set<string>> = {
-  pdf: new Set([".pdf"]), png: new Set([".png"]), jpeg: new Set([".jpg", ".jpeg"]),
-  gif: new Set([".gif"]), webp: new Set([".webp"]), html: new Set([".html", ".htm"]),
-  text: new Set([".txt", ".csv", ".json", ".xml", ".md", ".log"]),
-  // An Android app (.apk) or app bundle (.aab) is a zip. It runs only once
-  // installed on a phone, which is its own step (the android tool's
-  // install_apk), never on this machine. Without these a phone build could
-  // not be downloaded at all: its zip bytes under an .apk name read as a
-  // disguised file (2026-11-26). download-zip.ts checks it is laid out as one.
-  zip: new Set([".zip", ".docx", ".xlsx", ".pptx", ".odt", ".ods", ".odp", ".apk", ".aab"]),
-};
-
-const MIME_TYPES: Record<string, Set<string>> = {
-  pdf: new Set(["application/pdf"]), png: new Set(["image/png"]), jpeg: new Set(["image/jpeg"]),
-  gif: new Set(["image/gif"]), webp: new Set(["image/webp"]), html: new Set(["text/html"]),
-  text: new Set(["text/plain", "text/csv", "application/json", "application/xml", "text/xml", "text/markdown"]),
-  zip: new Set(["application/zip", "application/x-zip-compressed", "application/vnd.openxmlformats-officedocument.wordprocessingml.document", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "application/vnd.openxmlformats-officedocument.presentationml.presentation", "application/vnd.oasis.opendocument.text", "application/vnd.oasis.opendocument.spreadsheet", "application/vnd.oasis.opendocument.presentation", "application/vnd.android.package-archive"]),
-};
-
-/**
- * Does the declared content type claim anything the signature check can
- * contradict? application/octet-stream says nothing, and so does a label
- * outside the registered top-level media types: a page can give a Blob any
- * string as its type (Google Cloud's console hands out service-account keys
- * as "attachment/json"), and a string that is not a media type is not a
- * claim about the bytes, so it is not a mismatch either.
- */
-function declaresType(mime: string): boolean {
-  if (!mime || mime === "application/octet-stream") return false;
-  return /^(application|audio|font|image|message|model|multipart|text|video)\/[\w.+-]+$/.test(mime);
-}
-
-function policy(filename: string, declared: string, detected: string, zip: ZipInspection | null, zipError?: string): { status: DownloadStatus; reason: string } {
-  const ext = extname(filename).toLowerCase();
-  if (detected === "executable" || [".exe", ".msi", ".dll", ".com", ".scr", ".bat", ".cmd", ".ps1", ".sh", ".js", ".vbs", ".jar"].includes(ext)) {
-    return { status: "rejected", reason: "Executable or script downloads are blocked." };
-  }
-  if (detected === "zip" && zipError) return { status: "rejected", reason: zipError };
-  const macroExtension = [".docm", ".xlsm", ".pptm", ".xlam"].includes(ext);
-  if (macroExtension && detected !== "zip") {
-    return { status: "rejected", reason: "Macro-document extension does not match the file signature." };
-  }
-  if (zip?.macroEnabled || macroExtension) {
-    return { status: "quarantined", reason: "Macro-enabled documents require explicit approval before release." };
-  }
-  if (!TYPE_EXTENSIONS[detected]?.has(ext)) {
-    return { status: "rejected", reason: `File extension does not match detected ${detected} content.` };
-  }
-  const mime = declared.split(";", 1)[0].trim().toLowerCase();
-  if (declaresType(mime) && !MIME_TYPES[detected]?.has(mime)) {
-    return { status: "rejected", reason: `Declared content type "${mime}" does not match detected ${detected} content.` };
-  }
-  if (detected === "html") {
-    return { status: "quarantined", reason: "Active HTML or script content requires explicit approval before release." };
-  }
-  if (detected === "zip" && [".odt", ".ods", ".odp"].includes(ext)) {
-    return { status: "quarantined", reason: "OpenDocument archives require explicit approval before release." };
-  }
-  if (detected === "zip" && ext === ".zip") {
-    return { status: "quarantined", reason: "Archive downloads require explicit approval before release." };
-  }
-  return { status: "released", reason: "Passed filename, size, content type, and signature checks." };
-}
-
 export async function inspectBrowserDownload(input: InspectInput): Promise<DownloadRecord> {
   const filename = safeDownloadFilename(input.suggestedFilename);
   const quarantineDir = resolve(input.quarantineDir ?? getBrowserInspectionDir());
@@ -195,7 +117,7 @@ export async function inspectBrowserDownload(input: InspectInput): Promise<Downl
       size += chunk.length;
       const maxBytes = input.maxBytes ?? MAX_BROWSER_DOWNLOAD_BYTES;
       if (size > maxBytes) throw new Error(`Download exceeds the ${maxBytes} byte size cap.`);
-      if (head.length < 512) head = Buffer.concat([head, chunk]).subarray(0, 512);
+      if (head.length < DETECT_HEAD_BYTES) head = Buffer.concat([head, chunk]).subarray(0, DETECT_HEAD_BYTES);
       hash.update(chunk);
       if (!out.write(chunk)) await new Promise<void>((resolveWrite) => out.once("drain", resolveWrite));
     }
@@ -211,7 +133,7 @@ export async function inspectBrowserDownload(input: InspectInput): Promise<Downl
       try { zip = await inspectZipFile(quarantinePath, filename); }
       catch (error) { zipError = (error as Error).message; }
     }
-    const verdict = policy(filename, input.contentType ?? "", detectedType, zip, zipError);
+    const verdict = downloadVerdict(filename, head, detectedType, zip, zipError);
     const record: DownloadRecord = {
       id, sessionId: input.sessionId, sourceUrl: privateUrl(input.sourceUrl), pageUrl: privateUrl(input.pageUrl),
       filename, size, digest: hash.digest("hex"), contentType: (input.contentType ?? "").split(";", 1)[0], detectedType,

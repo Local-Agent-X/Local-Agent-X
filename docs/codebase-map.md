@@ -13,7 +13,7 @@ code lines (comments and blank lines are free; tiers, not raw counts, so trivial
 *Oversized*: non-test files over 350 code lines and functions (`file#function`) over 100 of
 their own — the source-hygiene caps; each is held at its size in `.code-size-ratchet`.
 
-**Totals:** 77 top-level dirs · 77 live · 0 with no live importer · 2293 non-test source files · 54 oversized · 285 nearing the size cap.
+**Totals:** 77 top-level dirs · 77 live · 0 with no live importer · 2294 non-test source files · 54 oversized · 285 nearing the size cap.
 
 ## Live directories (by how wired-in they are)
 
@@ -30,7 +30,7 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/providers/` | 80 | 28 | L | 1 |
 | `src/memory/` | 74 | 165 | XL | 1 |
 | `src/data-lineage/` | 66 | 12 | L |  |
-| `src/browser/` | 60 | 98 | XL | 4 |
+| `src/browser/` | 60 | 99 | XL | 4 |
 | `src/agency/` | 59 | 42 | XL |  |
 | `src/chat-ws/` | 57 | 25 | L |  |
 | `src/tool-policy/` | 52 | 22 | L |  |
@@ -314,7 +314,6 @@ sizes in tens. Before adding to one, find the job that grew and move it to a mod
 job. Comments are free: never cut them to fit.
 
 - `src/agency/worktree-recovery.ts` — 340+ code lines (cap 350)
-- `src/browser/downloads.ts` — 340+ code lines (cap 350)
 - `src/canonical-loop/container-execution-backend.ts` — 340+ code lines (cap 350)
 - `src/canonical-loop/provider-adapter-factory.ts` — 340+ code lines (cap 350)
 - `src/tools/presentation-tools.ts` — 340+ code lines (cap 350)
@@ -369,6 +368,7 @@ job. Comments are free: never cut them to fit.
 - `src/telegram-bridge/bridge.ts` — 290+ code lines (cap 350)
 - `src/tool-execution/require-approval.ts` — 290+ code lines (cap 350)
 - `src/auto-build/finish-gates/run.ts` — 280+ code lines (cap 350)
+- `src/browser/downloads.ts` — 280+ code lines (cap 350)
 - `src/browser/runtime.ts` — 280+ code lines (cap 350)
 - `src/canonical-loop/scheduler.ts` — 280+ code lines (cap 350)
 - `src/mcp-client/index.ts` — 280+ code lines (cap 350)

@@ -12,6 +12,7 @@ import {
   releaseQuarantinedDownload,
   safeDownloadFilename,
 } from "./downloads.js";
+import { DETECT_HEAD_BYTES } from "./download-policy.js";
 import { sensitivePageActionDecision } from "./guards.js";
 import { createBrowserTools } from "../tools/browser-tools/index.js";
 import { getApprovalManager } from "../approval-manager.js";
@@ -82,14 +83,26 @@ describe("browser download quarantine", () => {
     expect(fakeOffice.reason).toMatch(/OOXML/i);
   });
 
-  it("rejects a MIME/signature mismatch", async () => {
-    const paths = dirs();
-    const result = await inspectBrowserDownload({
-      ...paths, sessionId: "mime", sourceUrl: "https://files.test/report.pdf", pageUrl: "https://files.test/",
-      suggestedFilename: "report.pdf", contentType: "image/png", stream: stream("%PDF-1.7\nbody"),
-    });
-    expect(result.status).toBe("rejected");
-    expect(result.reason).toMatch(/content type "image\/png" does not match/i);
+  it("records the declared content type for the card and never judges by it", async () => {
+    // The party that picks the bytes also picks the header, so agreement
+    // between them proves nothing; honest servers mislabel constantly.
+    const sheetTypes = `<Types><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/></Types>`;
+    const cases: Array<[string, string, Buffer | string]> = [
+      ["report.pdf", "image/png", "%PDF-1.7\nbody"],
+      ["report.pdf", "application/x-pdf", "%PDF-1.7\nbody"],
+      ["book.xlsx", "application/vnd.ms-excel", await zip({ "[Content_Types].xml": sheetTypes, "xl/workbook.xml": "<workbook/>" })],
+      ["config.json", "text/json", '{"ok": true}'],
+      ["notes.txt", "application/octet-stream", "plain notes"],
+    ];
+    for (const [filename, contentType, bytes] of cases) {
+      const paths = dirs();
+      const result = await inspectBrowserDownload({
+        ...paths, sessionId: "mime", sourceUrl: `https://files.test/${filename}`, pageUrl: "https://files.test/",
+        suggestedFilename: filename, contentType, stream: stream(bytes),
+      });
+      expect(result.status, `${filename} as ${contentType}`).toBe("released");
+      expect(result.contentType).toBe(contentType);
+    }
   });
 
   it("releases a file whose declared type is not a media type at all", async () => {
@@ -256,6 +269,135 @@ describe("browser download quarantine", () => {
     renameSync(symlinked.quarantinePath!, moved);
     symlinkSync(moved, symlinked.quarantinePath!);
     await expect(releaseQuarantinedDownload("symlink", symlinked.id, symlinkBinding, symlinkPaths.releaseDir)).rejects.toThrow(/regular file|symbolic/i);
+  });
+
+  it("releases text under any non-executable name, in UTF-8, UTF-16 or a single-byte encoding", async () => {
+    const cases: Array<[string, Buffer | string]> = [
+      ["deploy.yaml", "replicas: 3\nimage: app:1\n"],
+      ["export.tsv", "id\tname\n1\tada\n"],
+      ["schema.sql", "CREATE TABLE t (id INTEGER PRIMARY KEY);\n"],
+      ["invite.ics", "BEGIN:VCALENDAR\nEND:VCALENDAR\n"],
+      ["feed.xml", '<?xml version="1.0"?><rss><channel><title>plain</title></channel></rss>'],
+      ["latin1.csv", Buffer.from("nom,ville\nRenée,Orléans\n", "latin1")],
+      ["utf16-no-bom.csv", Buffer.from("name,value\r\nfoo,1\r\n", "utf16le")],
+      ["utf16-bom.txt", Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from("héllo wörld", "utf16le")])],
+      ["utf8-cut.md", Buffer.from("é".repeat(DETECT_HEAD_BYTES), "utf8")],
+      ["empty.txt", Buffer.alloc(0)],
+    ];
+    for (const [filename, bytes] of cases) {
+      const paths = dirs();
+      const result = await inspectBrowserDownload({
+        ...paths, sessionId: "text", sourceUrl: `https://files.test/${filename}`, pageUrl: "https://files.test/",
+        suggestedFilename: filename, stream: stream(bytes),
+      });
+      expect(result.status, filename).toBe("released");
+      expect(result.detectedType, filename).toBe("text");
+      expect(existsSync(join(paths.releaseDir, filename)), filename).toBe(true);
+    }
+  });
+
+  it("holds markup a browser would execute, by name or by content, for approval", async () => {
+    const cases: Array<[string, Buffer | string]> = [
+      ["logo.svg", '<svg xmlns="http://www.w3.org/2000/svg"><rect/></svg>'],
+      ["page.xhtml", "<p>no script here</p>"],
+      ["feed.xml", '<?xml version="1.0"?><rss><item><script>alert(1)</script></item></rss>'],
+      ["feed16.xml", Buffer.from("<rss><item><script>alert(1)</script></item></rss>", "utf16le")],
+      ["readme.txt", "<!DOCTYPE html><html><body>hi</body></html>"],
+      ["manifest.xml", '<a href="javascript:void(0)">x</a>'],
+    ];
+    for (const [filename, bytes] of cases) {
+      const paths = dirs();
+      const result = await inspectBrowserDownload({
+        ...paths, sessionId: "markup", sourceUrl: `https://files.test/${filename}`, pageUrl: "https://files.test/",
+        suggestedFilename: filename, stream: stream(bytes),
+      });
+      expect(result.status, filename).toBe("quarantined");
+      expect(result.reason, filename).toMatch(/Active HTML or script content/);
+      expect(result.quarantinePath, filename).toBeDefined();
+    }
+  });
+
+  it("holds script source for approval and still rejects what the OS runs on open", async () => {
+    const paths = dirs();
+    const source = await inspectBrowserDownload({
+      ...paths, sessionId: "source", sourceUrl: "https://files.test/tool.py", pageUrl: "https://files.test/",
+      suggestedFilename: "tool.py", stream: stream("print('hi')\n"),
+    });
+    expect(source.status).toBe("quarantined");
+    expect(source.reason).toMatch(/Script source/);
+
+    for (const filename of ["open.lnk", "share.scf", "go.url", "app.hta", "run.vbe", "w.wsf", "x.jse", "p.psm1", "fix.reg", "c.cpl", "m.msc"]) {
+      const result = await inspectBrowserDownload({
+        ...dirs(), sessionId: "named-exe", sourceUrl: `https://files.test/${filename}`, pageUrl: "https://files.test/",
+        suggestedFilename: filename, stream: stream("[InternetShortcut]\nURL=file://evil/x\n"),
+      });
+      expect(result.status, filename).toBe("rejected");
+      expect(result.reason, filename).toMatch(/executable/i);
+      expect(result.quarantinePath, filename).toBeUndefined();
+    }
+  });
+
+  it("holds unrecognised binary for digest-bound release; executables by signature or name stay rejected", async () => {
+    const mp3 = Buffer.concat([Buffer.from("ID3\x03\x00\x00\x00\x00\x00\x21", "latin1"), Buffer.alloc(40, 0), Buffer.from([0xff, 0xfb, 0x90, 0x64])]);
+    for (const filename of ["song.mp3", "model.gguf", "font.woff2", "bundle.tar.gz"]) {
+      const paths = dirs();
+      const result = await inspectBrowserDownload({
+        ...paths, sessionId: "binary", sourceUrl: `https://files.test/${filename}`, pageUrl: "https://files.test/",
+        suggestedFilename: filename, contentType: "application/octet-stream", stream: stream(mp3),
+      });
+      expect(result.status, filename).toBe("quarantined");
+      expect(result.detectedType, filename).toBe("binary");
+      expect(result.reason, filename).toMatch(/Unrecognised binary content/);
+      const binding = getDownloadApprovalBinding("binary", result.id);
+      const released = await releaseQuarantinedDownload("binary", result.id, binding, paths.releaseDir);
+      expect(readFileSync(released.releasePath!)).toEqual(mp3);
+    }
+
+    const cases: Array<[string, Buffer]> = [
+      ["song.mp3", Buffer.from("MZ\x90\x00payload", "latin1")],
+      ["lib.so", Buffer.from([0x7f, 0x45, 0x4c, 0x46, 2, 1, 1, 0])],
+      ["tool.exe", Buffer.from("plain text under an executable name", "utf16le")],
+      ["tool.exe", Buffer.from("café", "latin1")],
+    ];
+    for (const [filename, bytes] of cases) {
+      const result = await inspectBrowserDownload({
+        ...dirs(), sessionId: "exe", sourceUrl: `https://files.test/${filename}`, pageUrl: "https://files.test/",
+        suggestedFilename: filename, stream: stream(bytes),
+      });
+      expect(result.status, filename).toBe("rejected");
+      expect(result.reason, filename).toMatch(/executable/i);
+    }
+  });
+
+  it("holds a recognised signature under a name that promises another, and releases images under any image name", async () => {
+    const png = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13]);
+    const photo = await inspectBrowserDownload({
+      ...dirs(), sessionId: "image-name", sourceUrl: "https://files.test/photo.jpg", pageUrl: "https://files.test/",
+      suggestedFilename: "photo.jpg", contentType: "image/jpeg", stream: stream(png),
+    });
+    expect(photo.status).toBe("released");
+
+    const cases: Array<[string, Buffer | string]> = [
+      ["data.json", "%PDF-1.7\nnot json"],
+      ["scan.pdf", png],
+      ["report.docx", "just text under an Office name"],
+      ["song.mp3", png],
+    ];
+    for (const [filename, bytes] of cases) {
+      const result = await inspectBrowserDownload({
+        ...dirs(), sessionId: "mismatch", sourceUrl: `https://files.test/${filename}`, pageUrl: "https://files.test/",
+        suggestedFilename: filename, stream: stream(bytes),
+      });
+      expect(result.status, filename).toBe("quarantined");
+      expect(result.reason, filename).toMatch(/does not match detected/);
+    }
+
+    const epub = await inspectBrowserDownload({
+      ...dirs(), sessionId: "epub", sourceUrl: "https://files.test/book.epub", pageUrl: "https://files.test/",
+      suggestedFilename: "book.epub", contentType: "application/epub+zip", stream: stream(await zip({ mimetype: "application/epub+zip" })),
+    });
+    expect(epub.status).toBe("quarantined");
+    expect(epub.reason).toMatch(/Archive downloads/);
   });
 
   it("releases a normal safe file only after checks pass", async () => {

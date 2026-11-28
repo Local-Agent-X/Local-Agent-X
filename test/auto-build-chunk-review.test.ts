@@ -364,6 +364,24 @@ describe("Phase-gate detector", () => {
     expect(f!.reasoning).toContain("Phase A");
   });
 
+  // Shop Helper, 2026-11-28: five `## Phase` headings, no gates section, and
+  // no phase was scored when it ended.
+  it("scores a phase from its heading alone when the plan has no gates section", () => {
+    const mk = (number: number, phase: string, scenarios: string): ParsedChunk =>
+      ({ number, title: `c${number}`, phase, klass: "leaf", slice: "", dependsOn: [], scenarios, doneWhen: "", rawSection: "" });
+    const chunks = [mk(1, "Phase A — Foundation", "—"), mk(2, "Phase B — Logic", "2, 3"), mk(3, "Phase B — Logic", "—"), mk(4, "Phase C — Finish", "12")];
+    const plan: ParsedPlan = { title: "P", chunks, phaseGatesRawSection: "", launchReadinessRows: [] };
+    expect(gatePhaseGate(chunks[2], plan, chunks)?.reasoning).toContain("Phase B");
+    // Mid-phase, a phase naming no scenario, and the plan's last phase (the
+    // finish judges the whole suite) are not.
+    expect(gatePhaseGate(chunks[1], plan, chunks)).toBeNull();
+    expect(gatePhaseGate(chunks[0], plan, chunks)).toBeNull();
+    expect(gatePhaseGate(chunks[3], plan, chunks)).toBeNull();
+    // A gates section still decides alone: it names A only.
+    const withSection = { ...plan, phaseGatesRawSection: "After Phase A, drive scenarios" };
+    expect(gatePhaseGate(chunks[2], withSection, chunks)).toBeNull();
+  });
+
   it("does NOT halt on a mid-phase chunk", () => {
     const c1: ParsedChunk = { number: 1, title: "first", phase: "Phase A", klass: "trunk", slice: "", dependsOn: [], scenarios: "", doneWhen: "", rawSection: "" };
     const c2: ParsedChunk = { number: 2, title: "mid", phase: "Phase A", klass: "trunk", slice: "", dependsOn: [], scenarios: "", doneWhen: "", rawSection: "" };

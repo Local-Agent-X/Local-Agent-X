@@ -40,8 +40,8 @@ function disabledResult(): ToolResult {
 }
 
 /** Said once when the run starts: what it will not check (scenario-coverage.ts). */
-function withCoverageNotes(message: string, projectDir: string, plan: ReturnType<typeof parsePlanFile>): string {
-  const notes = planCoverageNotes(projectDir, plan);
+function withCoverageNotes(message: string, projectDir: string): string {
+  const notes = planCoverageNotes(projectDir);
   return notes.length ? `${message}\n\nNot checked in this run:\n${notes.map((n) => `- ${n}`).join("\n")}` : message;
 }
 
@@ -188,7 +188,7 @@ export function createBuildPlanKickoff(
     }
 
     return {
-      content: withCoverageNotes(kick.initialMessage, projectDir, plan),
+      content: withCoverageNotes(kick.initialMessage, projectDir),
       status: "running",
       session_id: kick.opId,
       metadata: {

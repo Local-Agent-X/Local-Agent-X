@@ -159,37 +159,51 @@ function containsMostWords(haystack: string, needle: string): boolean {
 }
 
 /**
- * Gate 3: Phase-gate detector. If the just-completed chunk is the last
- * chunk in its phase AND the Phase-verification-gates section mentions
- * that phase by name, halt with a "drive scenarios" instruction.
+ * Gate 3: Phase-gate detector. The just-completed chunk is the last chunk in
+ * its phase, and that phase is scored when it ends: halt for its scenarios
+ * (the loop scores them itself and goes on when they pass).
+ *
+ * Which phases are scored: with a "Phase verification gates" section, the
+ * ones it names. Without one, every `## Phase` heading whose chunks name a
+ * scenario, which is what the /greenfield plan format promises ("the judge
+ * scores a phase's scenarios when its last chunk lands"). The engine used to
+ * need the section, which that format never mentions, so a plan written from
+ * it had no phase scored (Shop Helper, 2026-11-28). The plan's last phase is
+ * left to the finish, which judges the whole suite after the last chunk.
  */
 export function gatePhaseGate(
   chunk: ParsedChunk,
   plan: ParsedPlan,
   allChunks: ParsedChunk[],
 ): GateFinding | null {
-  if (!plan.phaseGatesRawSection) return null;
-
   // Is this chunk the last in its phase?
   const sameP = allChunks.filter(c => c.phase === chunk.phase);
   if (sameP.length === 0) return null;
   const last = sameP[sameP.length - 1];
   if (last.number !== chunk.number) return null;
 
-  // Does the phase-gates section reference this phase by name?
-  const phaseShortLabel = (chunk.phase.match(/Phase\s+([A-Z])/i) || [])[1];
-  if (!phaseShortLabel) return null;
-  const phaseRefRe = new RegExp(`\\bPhase\\s+${phaseShortLabel}\\b`, "i");
-  if (!phaseRefRe.test(plan.phaseGatesRawSection)) return null;
+  if (!(plan.phaseGatesRawSection ? sectionNamesPhase(plan.phaseGatesRawSection, chunk.phase) : headingPhaseIsScored(chunk, sameP, allChunks))) return null;
 
   return {
     gate: "phase-gate",
     action: "halt",
     reasoning:
-      `Chunk ${chunk.number} closes ${chunk.phase}, which has a verification gate. ` +
-      `Drive the gate's scenarios manually (browser/staging), score satisfaction, then resume with starting_chunk=${chunk.number + 1}. ` +
-      `See plan.md "Phase verification gates" section for the scenario list.`,
+      `Chunk ${chunk.number} closes ${chunk.phase}, whose scenarios are scored when it ends. ` +
+      `Drive them manually (browser/staging), score satisfaction, then resume with starting_chunk=${chunk.number + 1}.`,
   };
+}
+
+/** The "Phase verification gates" section names this phase by its letter. */
+function sectionNamesPhase(section: string, phase: string): boolean {
+  const phaseShortLabel = (phase.match(/Phase\s+([A-Z])/i) || [])[1];
+  return !!phaseShortLabel && new RegExp(`\\bPhase\\s+${phaseShortLabel}\\b`, "i").test(section);
+}
+
+/** A phase under its own heading, naming at least one scenario, with chunks
+ *  of the plan still to come after it. */
+function headingPhaseIsScored(chunk: ParsedChunk, phaseChunks: ParsedChunk[], allChunks: ParsedChunk[]): boolean {
+  if (!chunk.phase.trim() || allChunks[allChunks.length - 1]?.number === chunk.number) return false;
+  return phaseChunks.some(c => /\d/.test(c.scenarios || ""));
 }
 
 function truncate(s: string, n: number): string {

@@ -43,12 +43,11 @@ describe("planCoverageProblem", () => {
 });
 
 describe("planCoverageNotes", () => {
-  it("says when there is no sealed suite and no phase gates", () => {
-    expect(planCoverageNotes(project("no-suite"), parsePlanText(planText(["—"], false)))).toEqual([
+  it("says when there is no sealed suite, and nothing about a plan with no gates section", () => {
+    expect(planCoverageNotes(project("no-suite"))).toEqual([
       "This project has no sealed scenario suite, so chunks are checked by their build, tests and the skeptic only.",
-      "spec/plan.md has no \"Phase verification gates\" section, so no phase is scored when it ends.",
     ]);
-    expect(planCoverageNotes(project("pillbox"), parsePlanText(planText(["1, 2, 3"])))).toEqual([]);
+    expect(planCoverageNotes(project("pillbox"))).toEqual([]);
   });
 });
 

@@ -3,8 +3,7 @@
  * before the build starts.
  *
  * A sealed scenario that no chunk names is scored by nothing until the very
- * end, and a project with no suite at all, or a plan with no phase gates, is
- * judged less than it looks. label-check's plan named scenarios on 2 of its 13
+ * end, and a project with no suite at all is judged less than it looks. label-check's plan named scenarios on 2 of its 13
  * chunks; every chunk landed "not scored" and nobody was told (2026-11-23).
  * So an unassigned scenario refuses the run, and the rest is said once.
  *
@@ -38,13 +37,10 @@ export function planCoverageProblem(projectDir: string, plan: ParsedPlan): strin
 }
 
 /** What the run will not check, said once when it starts. Empty when nothing. */
-export function planCoverageNotes(projectDir: string, plan: ParsedPlan): string[] {
+export function planCoverageNotes(projectDir: string): string[] {
   const notes: string[] = [];
   if (listScenarios(basename(projectDir)).length === 0) {
     notes.push("This project has no sealed scenario suite, so chunks are checked by their build, tests and the skeptic only.");
-  }
-  if (!plan.phaseGatesRawSection) {
-    notes.push("spec/plan.md has no \"Phase verification gates\" section, so no phase is scored when it ends.");
   }
   return notes;
 }

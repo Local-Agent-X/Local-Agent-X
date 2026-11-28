@@ -26,7 +26,7 @@
  */
 import { existsSync, rmSync } from "node:fs";
 import { workspacePath } from "../config.js";
-import { SESSIONS, startSession, killSession, isPortBound } from "./process-session.js";
+import { SESSIONS, startSession, killSession, killSessionSync, isPortBound } from "./process-session.js";
 import { stripRedundantInstall, frontendEnv } from "./dev-server-command.js";
 import { refreshOwnedViteConfig } from "./framework-scaffold-run.js";
 import { reclaimPort, verifyDevServerStartup } from "./dev-server-readiness.js";
@@ -80,6 +80,11 @@ export interface DevServerDeps {
   start?: (command: string, cwd?: string, env?: Record<string, string>) => { session: { sessionId: string } } | { error: string };
   isAlive?: (sessionId: string) => boolean;
   kill?: (sessionId: string) => void;
+  /** Kill a session whose port is about to be bound again, and return only
+   *  once it is dead. With the plain kill the dying server still held the port
+   *  when the reclaim below looked: it was killed a second time and logged as
+   *  an untracked process on every restart. */
+  killForRespawn?: (sessionId: string) => void;
   /** Is something actually listening on the dev port? Verified alongside the
    *  session flag so a stale session (process gone) is healed by a restart.
    *  Null when the OS lookup gave no answer; only a clear "no" heals. */
@@ -103,6 +108,7 @@ function deps(d: DevServerDeps): Required<DevServerDeps> {
     start: d.start ?? ((command, cwd, env) => startSession(command, cwd, env)),
     isAlive: d.isAlive ?? ((sid) => { const s = SESSIONS.get(sid); return !!s && !s.exitedAt; }),
     kill: d.kill ?? ((sid) => { const s = SESSIONS.get(sid); if (s) killSession(s); }),
+    killForRespawn: d.killForRespawn ?? d.kill ?? ((sid) => { const s = SESSIONS.get(sid); if (s) killSessionSync(s); }),
     portBound: d.portBound ?? isPortBound,
     verifyStartup: d.verifyStartup ?? ((appId, sessionId, port) => { void verifyDevServerStartup(appId, sessionId, port); }),
     sessionStartedAt: d.sessionStartedAt ?? ((sid) => { const s = SESSIONS.get(sid); return s ? s.startedAt : null; }),
@@ -197,15 +203,15 @@ export function registerDevServer(
   // Restart cleanly if an earlier session for this app is still alive.
   const existing = readDevServerRecord(appId);
   const restarted = !!(existing?.sessionId && dd.isAlive(existing.sessionId));
-  if (restarted && existing?.sessionId) dd.kill(existing.sessionId);
+  if (restarted && existing?.sessionId) dd.killForRespawn(existing.sessionId);
 
   // A backend is reached through its connector proxy; a frontend is reverse-
   // proxied transparently at /apps/<id>/, so it needs no connector manifest.
   if (kind === "backend") saveConnectorManifest(connector, devConnectorManifest(port));
 
-  // Free the port before spawning: the kill above is async (the old tree may
-  // still be dying), and an orphan from a previous LAX run holds it invisibly —
-  // either way a `--strictPort` child spawned now dies on arrival.
+  // Free the port before spawning: an orphan from a previous LAX run holds it
+  // invisibly, and a `--strictPort` child spawned now dies on arrival. The
+  // session killed above is already dead, so what this finds is a real orphan.
   const reclaimed = dd.reclaimPort(port);
   if (reclaimed.length > 0) {
     logger.warn(`[dev-server] ${appId}: killed ${reclaimed.length} untracked process(es) holding port ${port} (pids ${reclaimed.join(", ")}) before start`);
@@ -262,7 +268,7 @@ export function ensureDevServerRunning(appId: string, d: DevServerDeps = {}): En
     const booting = startedAt !== null && Date.now() - startedAt < DEV_SERVER_BIND_GRACE_MS;
     if (booting) return { status: "started", record: rec };
     logger.info(`[dev-server] ${appId}: session ${rec.sessionId} alive but port ${rec.port} dead past ${DEV_SERVER_BIND_GRACE_MS / 1000}s — restarting`);
-    dd.kill(rec.sessionId!);
+    dd.killForRespawn(rec.sessionId!);
   }
 
   // Reclaim the port from holders this server doesn't track — the orphan class

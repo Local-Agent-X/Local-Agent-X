@@ -13,7 +13,7 @@
 import { execFileSync, type ChildProcess } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { dirname, basename, resolve, sep } from "node:path";
-import { killProcessGroup } from "../process-tree-kill.js";
+import { killProcessGroup, killProcessGroupSync } from "../process-tree-kill.js";
 import { evaluateShellCommand, registerTrackedShellSessions } from "../security/layer/index.js";
 import { getSandboxMode, getSandboxStatus } from "../sandbox/index.js";
 import { spawnCagedSync } from "./caged-spawn.js";
@@ -346,6 +346,20 @@ export function killSession(session: ProcessSession): void {
   logger.info(`killSession ${session.sessionId} (age ${Date.now() - session.startedAt}ms) from: ${caller}`);
   const pid = session.child?.pid;
   if (pid) killProcessGroup(pid, session.child ?? undefined);
+  else session.child?.kill("SIGKILL");
+}
+
+/**
+ * killSession that has finished when it returns, for a caller about to start a
+ * replacement on the same port. killSession's Windows tree-kill is a spawned
+ * taskkill: the old tree is still dying, and still holding its port, when the
+ * caller's next line runs.
+ */
+export function killSessionSync(session: ProcessSession): void {
+  if (session.exitedAt !== null) return;
+  logger.info(`killSessionSync ${session.sessionId} (age ${Date.now() - session.startedAt}ms)`);
+  const pid = session.child?.pid;
+  if (pid) killProcessGroupSync(pid, session.child ?? undefined);
   else session.child?.kill("SIGKILL");
 }
 

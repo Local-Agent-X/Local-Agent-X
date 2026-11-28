@@ -37,23 +37,26 @@ function fakeDeps(): {
   starts: string[];
   verifyCalls: { appId: string; sessionId: string; port: number }[];
   reclaimCalls: number[];
+  order: string[];
 } {
   const sessions = new Map<string, boolean>();
   const startTimes = new Map<string, number>();   // sessionId → epoch-ms start (backdate to simulate a stuck one)
   const starts: string[] = [];
   const verifyCalls: { appId: string; sessionId: string; port: number }[] = [];
   const reclaimCalls: number[] = [];
+  const order: string[] = [];
   let n = 0;
   const deps: Required<DevServerDeps> = {
     start: (command) => { const id = `s${++n}`; sessions.set(id, true); startTimes.set(id, Date.now()); starts.push(command); return { session: { sessionId: id } }; },
     isAlive: (sid) => sessions.get(sid) === true,
-    kill: (sid) => { sessions.set(sid, false); },
+    kill: (sid) => { sessions.set(sid, false); order.push(`kill:${sid}`); },
+    killForRespawn: (sid) => { sessions.set(sid, false); order.push(`killForRespawn:${sid}`); },
     portBound: () => true,   // default: an alive session is also bound to its port
     verifyStartup: (appId, sessionId, port) => { verifyCalls.push({ appId, sessionId, port }); },
     sessionStartedAt: (sid) => startTimes.get(sid) ?? null,
-    reclaimPort: (port) => { reclaimCalls.push(port); return []; },
+    reclaimPort: (port) => { reclaimCalls.push(port); order.push(`reclaim:${port}`); return []; },
   };
-  return { deps, sessions, startTimes, starts, verifyCalls, reclaimCalls };
+  return { deps, sessions, startTimes, starts, verifyCalls, reclaimCalls, order };
 }
 
 beforeEach(() => {
@@ -118,6 +121,18 @@ describe("registerDevServer — wires connector + record + starts the process", 
     expect(second.ok && second.restarted).toBe(true);
     expect(sessions.get(firstId)).toBe(false);            // old killed
     expect(readDevServerRecord("notes")?.command).toBe("v2");
+  });
+
+  // The old server was killed with a spawned taskkill and was still holding the
+  // port when the reclaim looked, so every restart killed it twice and logged
+  // LAX's own server as an untracked process (habit-streaks, 2026-11-28).
+  it("a restart kills the old session with the kill that waits, before the port is reclaimed", () => {
+    const { deps, order } = fakeDeps();
+    const first = registerDevServer({ appId: "notes", command: "v1", port: 5180, cwd: "/tmp/x" }, deps);
+    const firstId = first.ok ? first.sessionId : "";
+    order.length = 0;
+    registerDevServer({ appId: "notes", command: "v2", port: 5180, cwd: "/tmp/x" }, deps);
+    expect(order).toEqual([`killForRespawn:${firstId}`, "reclaim:5180"]);
   });
 });
 

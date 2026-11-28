@@ -1,11 +1,16 @@
 /**
  * Who sent the message a chat's running turn is answering.
  *
- * A turn answers the owner (the desktop app, the paired phone, a voice call,
- * the owner's own account on a messaging bridge, or the app posting into a
- * chat the owner drives), or it answers someone else: another person a bridge
- * lets through, or the agent calling its own chat route. The gates that decide
- * by who asked (tool-execution/who-asked.ts) read it here.
+ * A turn answers a message the owner sent (typed in the desktop app or on the
+ * paired phone, spoken on a voice call, sent from the owner's own account on a
+ * messaging bridge), or a message the app posted into the owner's chat (a
+ * background task ended, a build wants a decision, another chat handed work
+ * over), or someone else: another person a bridge lets through, or the agent
+ * calling its own chat route. The gates that decide by who asked
+ * (tool-execution/who-asked.ts) read it here.
+ *
+ * The app's turns are the owner's work, but not the owner speaking: only a
+ * message the owner sent moves "since your last message" (ownerLastSpokeAt).
  *
  * Kept per session for exactly as long as the turn holds the session's slot
  * (turn-lock.ts): recorded with the slot held, forgotten when it is released.
@@ -15,19 +20,27 @@
 import { hasActiveTurn, onTurnRelease } from "./turn-lock.js";
 
 export type TurnStarter =
+  /** A message the owner sent. */
   | { who: "owner" }
+  /** A message the app posted into the owner's chat. */
+  | { who: "app" }
   /** `by` names the sender for a refusal: "a WhatsApp message from Sam (15555550123)". */
   | { who: "other"; by: string };
 
 export const OWNER_TURN: TurnStarter = Object.freeze({ who: "owner" });
+export const APP_TURN: TurnStarter = Object.freeze({ who: "app" });
 
 const live = new Map<string, TurnStarter>();
+/** When the owner last sent each chat a message; kept for the chat's life,
+ *  as its outside reads are (data-lineage/external.ts). */
+const ownerSpoke = new Map<string, number>();
 
 /** Record who started the turn holding `sessionId`'s slot. Without a held
  *  slot nothing would ever forget the record, so nothing is recorded. */
 export function recordTurnStarter(sessionId: string, starter: TurnStarter): void {
   if (!hasActiveTurn(sessionId)) return;
   live.set(sessionId, starter);
+  if (starter.who === "owner") ownerSpoke.set(sessionId, Date.now());
   onTurnRelease(sessionId, () => { if (live.get(sessionId) === starter) live.delete(sessionId); });
 }
 
@@ -36,11 +49,17 @@ export function turnStarterOf(sessionId: string | undefined): TurnStarter | null
   return (sessionId && live.get(sessionId)) || null;
 }
 
+/** When the owner last sent this chat a message, as epoch ms; 0 when never
+ *  (in this run of the server), so everything the chat has read counts. */
+export function ownerLastSpokeAt(sessionId: string | undefined): number {
+  return (sessionId && ownerSpoke.get(sessionId)) || 0;
+}
+
 /** Who started a turn that arrived on the chat route, by the credential the
  *  caller held: the agent calling the route itself is not the owner asking;
- *  any other caller holds the owner's credential (undefined: the owner). */
-export function chatRouteStarter(role: string): TurnStarter | undefined {
-  return role === "agent" ? { who: "other", by: "the agent's own request to the chat route" } : undefined;
+ *  any other caller holds the owner's credential. */
+export function chatRouteStarter(role: string): TurnStarter {
+  return role === "agent" ? { who: "other", by: "the agent's own request to the chat route" } : OWNER_TURN;
 }
 
 /** A sender's display name as a refusal may quote it: one line, bounded. A

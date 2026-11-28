@@ -25,6 +25,7 @@ import type { CronService } from "../cron/cron-service.js";
 import type { AgentSync } from "../sync/index.js";
 import type { RequestHandler } from "./request-handler.js";
 import { createLogger } from "../logger.js";
+import { APP_TURN, OWNER_TURN } from "../session/turn-starter.js";
 const logger = createLogger("server.lifecycle");
 
 // Re-export for backward compatibility — server/index.ts imports it from here.
@@ -151,6 +152,7 @@ export function wireWsChat(deps: {
         // message-router); desktop/IDE clients carry no origin → "web".
         channel: meta?.channel ?? "web",
         mode: meta?.mode,
+        startedBy: meta?.typed ? OWNER_TURN : APP_TURN,
       });
     } catch (e) {
       const msg = (e as Error).message;

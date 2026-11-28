@@ -5,7 +5,7 @@ import { ThreatEngine } from "../../../threat/threat-engine.js";
 import { ReplyText } from "./reply-text.js";
 import { sanitizeModelOutput, stripLeakedSpecialTokensStreaming } from "../../../providers/output-sanitize.js";
 import { DIRECTIVE_VERB_RE, type SseSink } from "./types.js";
-import { OWNER_TURN, recordTurnStarter, type TurnStarter } from "../../../session/turn-starter.js";
+import { APP_TURN, recordTurnStarter, type TurnStarter } from "../../../session/turn-starter.js";
 
 export interface EventWiring {
   wsChat: ReturnType<ServerContext["chatWs"]["startChat"]>;
@@ -55,7 +55,7 @@ export interface InstallEventWiringInput {
    * slot after a forced lock release (skeptic round 2).
    */
   onChatRegistered: (token: AbortController) => void;
-  /** Who sent the message this turn answers; absent means the owner. */
+  /** Who sent the message this turn answers; absent means the app posted it. */
   startedBy?: TurnStarter;
 }
 
@@ -70,7 +70,7 @@ export async function installEventWiring(input: InstallEventWiringInput): Promis
   const { sessionId, message, attachments, prepared, ctx, emitSse, abortController } = input;
 
   // The turn slot is held (see abortController above): on record before any tool call.
-  recordTurnStarter(sessionId, input.startedBy ?? OWNER_TURN);
+  recordTurnStarter(sessionId, input.startedBy ?? APP_TURN);
   const wsChat = ctx.chatWs.startChat(sessionId);
   input.onChatRegistered(wsChat.abort);
   // Straight to the chat socket: an SSE or messaging caller sent the message itself.

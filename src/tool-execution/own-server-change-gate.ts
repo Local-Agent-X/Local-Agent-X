@@ -9,8 +9,10 @@
 // what the owner asks of their own app, so no route is closed here. What is
 // decided is whether the owner asked:
 //
-//   the owner's chat turn, nothing from outside read   goes ahead, no card
-//   the owner's chat turn, outside content read        asks, naming what was read
+//   the owner's chat turn, nothing from outside read
+//   since their last message                           goes ahead, no card
+//   the owner's chat turn, outside content read
+//   since their last message                           asks, naming what was read
 //   a scheduled job, a background task, an API call    asks; with no one to
 //                                                      show a card to, the call
 //                                                      waits in the inbox
@@ -66,7 +68,7 @@ function askReason(who: Exclude<WhoAsked, { kind: "someone-else" }>, change: str
   switch (who.kind) {
     case "you-clean": return null;
     case "you-read-outside":
-      return `${wants}. This chat has read content from outside${sourcesRead(who.sources)}, which could have asked for it. Approve it only if you asked for this change.`;
+      return `${wants}. Since your last message this chat has read content from outside${sourcesRead(who.sources)}, which could have asked for it. Approve it only if you asked for this change.`;
     case "no-one":
       return `${wants} in ${who.run}, where nobody asked for it in a chat. Approve it only if you want this change.`;
     case "unrecorded":

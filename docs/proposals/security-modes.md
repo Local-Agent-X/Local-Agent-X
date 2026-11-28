@@ -65,6 +65,12 @@ purpose not a limit. You ask for these, so a limit would break real requests.
 
 ### 2b. "Outside content read": this chat, or since your last message?
 
+**Answered 2026-11-28: since your last message.** Built that way for changes to
+LAX's own server (§7 step 1a). Only a message you sent moves it: a turn the
+app starts in your chat (a background task ended, a build decision) does not,
+so what was read before it still counts. `control-file-gate.ts` and the
+memory gates still read "this chat"; step 2 moves them.
+
 - **This chat (recommended).** Once the chat has read outside content, outward
   actions ask for the rest of the chat. That's how LAX tracks it today
   (`hasExternalIngestion`, sticky for the session), and it's safer: text read
@@ -231,9 +237,9 @@ No new settings file and no second switch.
    **1a. Done 2026-11-28, deciding for one reach:** `whoAsked`
    (`src/tool-execution/who-asked.ts`) and the turn's starter
    (`src/session/turn-starter.ts`) exist, and a request that changes something
-   on LAX's own server is decided by them: your turn in a chat that read
-   nothing outside goes ahead; after outside reads it asks, naming what was
-   read; a scheduled job, a background task or an API run waits in the inbox;
+   on LAX's own server is decided by them: your turn goes ahead when the chat
+   has read nothing outside since your last message; after outside reads it
+   asks, naming what was read; a scheduled job, a background task or an API run waits in the inbox;
    a turn another person's message started is refused. Not yet: `reach` for
    anything else, logging on every tool call, "Trust this chat".
 2. **§1 decides.** The §4 checks call the one decision. This is the change you

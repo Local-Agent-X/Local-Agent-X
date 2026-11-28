@@ -27,6 +27,14 @@ describe("an app message asked for during a turn", () => {
     expect(ended).toBe(1);
   });
 
+  it("never claims the owner sent it: only a signed-in client's own frame does", async () => {
+    const metas: unknown[] = [];
+    setChatHandler(async (_sessionId, _message, _attachments, meta) => { metas.push(meta); });
+    sendAppMessageWhenIdle(CHAT, () => "a build ended");
+    await nextMacrotask();
+    expect(metas).toEqual([{ channel: "web" }]);
+  });
+
   it("is dropped, and says so, when there is nothing to send any more", async () => {
     const sent: string[] = [];
     let ended = 0;

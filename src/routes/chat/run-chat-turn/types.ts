@@ -51,7 +51,7 @@ export interface RunChatTurnArgs {
   /** Stable provider receipt identity for idempotent pre-op effects. */
   ingressKey?: string;
   /** Who sent the message this turn answers (session/turn-starter.ts). Absent
-   *  means the owner: the desktop app, the paired phone, the app posting into
-   *  the owner's chat. A caller that carries another sender's message says so. */
+   *  means the app posted it into the owner's chat: a caller carrying a
+   *  message the owner sent, or another sender's, says so. */
   startedBy?: TurnStarter;
 }

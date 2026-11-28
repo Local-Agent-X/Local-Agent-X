@@ -80,7 +80,7 @@ export function handleInject(sessionId: string, text: string, clientInjectId?: s
         // re-emits it BELOW the very answer it produced, and app-sync skips
         // hydrate for the active chat so a reload doesn't clear it either.
         if (clientInjectId) broadcastToSession(sessionId, { type: "inject_consumed", injectId: clientInjectId });
-        handler(sessionId, text, []);
+        handler(sessionId, text, [], { typed: true });
         return;
       }
       logger.warn(`[ws-chat] inject dropped sess=${sessionId} — no live ops and no chat handler`);

@@ -20,7 +20,7 @@ import { getApprovalManager } from "../approval-manager.js";
 import { clearSessionProfile, setSessionProfile } from "../autonomy/profile-store.js";
 import { clearExternalIngestion, recordExternalIngestion } from "../data-lineage/external.js";
 import { acquireTurn, releaseTurn } from "../session/turn-lock.js";
-import { chatRouteStarter, OWNER_TURN, recordTurnStarter, senderLabel, turnStarterOf, type TurnStarter } from "../session/turn-starter.js";
+import { APP_TURN, chatRouteStarter, OWNER_TURN, recordTurnStarter, senderLabel, turnStarterOf, type TurnStarter } from "../session/turn-starter.js";
 import { startAriKernel, stopAriKernel } from "../ari-kernel/lifecycle.js";
 import type { CallContext } from "./context.js";
 import type { ServerEvent, ToolResult } from "../types.js";
@@ -66,11 +66,19 @@ afterEach(() => {
   rmSync(workspace, { recursive: true, force: true });
 });
 
-/** The owner's (or another sender's) chat turn is running on the session. */
+/** The owner's (or the app's, or another sender's) chat turn is running on the session. */
 function turnStartedBy(starter: TurnStarter): void {
   acquireTurn(session, new AbortController());
   recordTurnStarter(session, starter);
 }
+
+/** The running turn ends and time passes, so what follows is later than what came before. */
+async function turnEnds(): Promise<void> {
+  releaseTurn(session);
+  await new Promise((r) => setTimeout(r, 5));
+}
+
+const readPage = (): void => recordExternalIngestion(session, PAGE, "web_fetch https://docs.example.com/pairing");
 
 async function request(args: Record<string, unknown>, callContext: CallContext = "local"): Promise<ToolResult> {
   const tool = { ...createHttpRequestTool(), execute: async (a: Record<string, unknown>) => { ran.push(a); return { content: "sent" }; } };
@@ -96,21 +104,65 @@ describe("a change to the app's own server, by who asked", () => {
     expect(cards).toEqual([]);
   });
 
-  it("the same call after the chat read a web page: one card, naming the change and the site read", async () => {
+  it("the same call after the turn read a web page: one card, naming the change and the site read", async () => {
     turnStartedBy(OWNER_TURN);
-    recordExternalIngestion(session, PAGE, "web_fetch https://docs.example.com/pairing");
+    readPage();
     const result = await request(UNPAIR);
     expect(cards).toHaveLength(1);
     expect(cards[0]).toContain("The agent wants to change Local Agent X itself (POST /api/account/pair/unpair)");
-    expect(cards[0]).toContain("docs.example.com");
+    expect(cards[0]).toContain("Since your last message this chat has read content from outside (docs.example.com)");
     expect(cards[0]).toContain("Approve it only if you asked for this change.");
     expect(result.content).toBe("sent");
     expect(ran).toHaveLength(1);
   });
 
+  it("the owner's next message is them asking again: what the chat read before it no longer asks", async () => {
+    turnStartedBy(OWNER_TURN);
+    readPage();
+    await turnEnds();
+    turnStartedBy(OWNER_TURN);
+    expect((await request(UNPAIR)).content).toBe("sent");
+    expect(cards).toEqual([]);
+  });
+
+  it("a turn the app started is not the owner speaking: what was read before it still asks", async () => {
+    turnStartedBy(OWNER_TURN);
+    readPage();
+    await turnEnds();
+    turnStartedBy(APP_TURN);
+    await request(UNPAIR);
+    expect(cards).toHaveLength(1);
+    expect(cards[0]).toContain("docs.example.com");
+  });
+
+  it("the app's turn in a chat that has read nothing goes ahead: it is the owner's work", async () => {
+    turnStartedBy(APP_TURN);
+    expect((await request(UNPAIR)).content).toBe("sent");
+    expect(cards).toEqual([]);
+  });
+
+  it("reading the same page again after the owner's new message asks again", async () => {
+    turnStartedBy(OWNER_TURN);
+    readPage();
+    await turnEnds();
+    turnStartedBy(OWNER_TURN);
+    readPage();
+    await request(UNPAIR);
+    expect(cards).toHaveLength(1);
+    expect(cards[0]).toContain("docs.example.com");
+  });
+
+  it("a read that names no source still asks", async () => {
+    turnStartedBy(OWNER_TURN);
+    recordExternalIngestion(session);
+    await request(UNPAIR);
+    expect(cards).toHaveLength(1);
+    expect(cards[0]).toContain("this chat has read content from outside, which could have asked for it");
+  });
+
   it("a no on that card: nothing is sent", async () => {
     turnStartedBy(OWNER_TURN);
-    recordExternalIngestion(session, PAGE, "web_fetch https://docs.example.com/pairing");
+    readPage();
     answer = false;
     const result = await request(UNPAIR);
     expect(cards).toHaveLength(1);
@@ -120,7 +172,7 @@ describe("a change to the app's own server, by who asked", () => {
 
   it("reading the app's own server never asks, whatever the chat has read", async () => {
     turnStartedBy(OWNER_TURN);
-    recordExternalIngestion(session, PAGE, "web_fetch https://docs.example.com/pairing");
+    readPage();
     expect((await request({ url: own("/api/account/pair/status") })).content).toBe("sent");
     expect((await request({ url: own("/api/account/pair/status"), method: "HEAD" })).content).toBe("sent");
     expect(cards).toEqual([]);
@@ -205,11 +257,21 @@ describe("who asked", () => {
     expect(whoAsked({ callContext: "delegated", sessionId: session }).kind).toBe("no-one");
   });
 
-  it("outside content read stays read for the rest of the chat, across turns", () => {
+  it("outside content counts from the owner's last message on, in the order it was read", async () => {
     turnStartedBy(OWNER_TURN);
     recordExternalIngestion(session, PAGE, "email_read");
-    releaseTurn(session);
+    await turnEnds();
     turnStartedBy(OWNER_TURN);
+    expect(whoAsked({ callContext: "local", sessionId: session })).toEqual({ kind: "you-clean" });
+    readPage();
+    await new Promise((r) => setTimeout(r, 5));
+    recordExternalIngestion(session, `${PAGE} again`, "email_read");
+    expect(whoAsked({ callContext: "local", sessionId: session })).toEqual({ kind: "you-read-outside", sources: ["docs.example.com", "email_read"] });
+  });
+
+  it("a chat the owner has not written to since the server started counts everything it has read", () => {
+    recordExternalIngestion(session, PAGE, "email_read");
+    turnStartedBy(APP_TURN);
     expect(whoAsked({ callContext: "local", sessionId: session })).toEqual({ kind: "you-read-outside", sources: ["email_read"] });
   });
 
@@ -243,7 +305,7 @@ describe("the record of who started a turn", () => {
 
   it("a turn the agent starts by calling the chat route itself is not the owner's", () => {
     expect(chatRouteStarter("agent")).toEqual({ who: "other", by: "the agent's own request to the chat route" });
-    for (const role of ["operator", "user", "readonly"]) expect(chatRouteStarter(role), role).toBeUndefined();
+    for (const role of ["operator", "user", "readonly"]) expect(chatRouteStarter(role), role).toEqual(OWNER_TURN);
   });
 
   it("quotes a sender's own choice of name on one bounded line", () => {

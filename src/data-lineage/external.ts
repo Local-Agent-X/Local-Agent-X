@@ -56,6 +56,10 @@ interface ExternalIngestState {
 	seen: Set<string>;
 	/** Fingerprints held so far, against EXTERNAL_HASH_BUDGET. */
 	hashes: number;
+	/** When each source was last read, by the name a person recognizes ("" for
+	 *  a read that named none). Every read counts, a repeat of a page already
+	 *  fingerprinted included: the question it answers is when, not what. */
+	lastRead: Map<string, number>;
 }
 
 // Per-session ceiling on stored fingerprints (~50 bytes each in V8 → ≤ ~26MB
@@ -70,7 +74,7 @@ const externalIngestSessions = new Map<string, ExternalIngestState>();
 function stateFor(sessionId: string): ExternalIngestState {
 	let state = externalIngestSessions.get(sessionId);
 	if (!state) {
-		state = { entries: [], seen: new Set(), hashes: 0 };
+		state = { entries: [], seen: new Set(), hashes: 0, lastRead: new Map() };
 		externalIngestSessions.set(sessionId, state);
 	}
 	return state;
@@ -159,6 +163,7 @@ export function isExternalIngestingTool(toolName: string): boolean {
 export function recordExternalIngestion(sessionId: string, content?: string, target = "external"): void {
 	if (!sessionId) return;
 	const state = stateFor(sessionId);
+	state.lastRead.set(sourceName(target), Date.now());
 	if (content === undefined) {
 		state.entries.push(contentlessEntry(sessionId, target));
 		return;
@@ -199,14 +204,34 @@ export function externalSourcesOf(sessionId: string): string[] {
 	if (!state) return [];
 	const names = new Set<string>();
 	for (const { target } of state.entries) {
-		const [tool, url] = target.split(" ", 2);
-		let name = tool === "external" ? "" : tool;
-		if (url) {
-			try { name = new URL(url).hostname || name; } catch { /* not a URL: keep the tool's name */ }
-		}
+		const name = sourceName(target);
 		if (name) names.add(name);
 	}
 	return [...names];
+}
+
+/** A read's target (`<tool> <url>`) as a person recognizes it: the site, or
+ *  the tool that brought it in when it named no URL; "" when it named neither. */
+function sourceName(target: string): string {
+	const [tool, url] = target.split(" ", 2);
+	let name = tool === "external" ? "" : tool;
+	if (url) {
+		try { name = new URL(url).hostname || name; } catch { /* not a URL: keep the tool's name */ }
+	}
+	return name;
+}
+
+/**
+ * What this session read from outside at or after `since` (epoch ms): the
+ * sources by name, in reading order, or null when it read nothing then. An
+ * empty list is a read that named no source. For the gates that ask only
+ * about content that arrived after the user last spoke (who-asked.ts).
+ */
+export function externalReadsSince(sessionId: string, since: number): string[] | null {
+	const state = externalIngestSessions.get(sessionId);
+	if (!state) return null;
+	const recent = [...state.lastRead].filter(([, at]) => at >= since).sort((a, b) => a[1] - b[1]);
+	return recent.length === 0 ? null : recent.map(([name]) => name).filter(Boolean);
 }
 
 /**
@@ -256,5 +281,7 @@ export function propagateExternalIngestion(fromSessionId: string, toSessionId: s
 		to.hashes += entry.fingerprints.length;
 	}
 	for (const digest of from.seen) to.seen.add(digest);
+	// The parent takes the child's reads in now, with its result.
+	for (const name of from.lastRead.keys()) to.lastRead.set(name, Date.now());
 	return true;
 }

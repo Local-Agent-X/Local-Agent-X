@@ -435,6 +435,15 @@ describe("CT-8 — a chat re-send during a live turn is absorbed as an inject", 
     expect(events.some(e => e.type === "inject_queued")).toBe(true);
   });
 
+  it("tells the turn the owner sent the message, for a chat frame and for an inject that becomes the turn", async () => {
+    const typed: unknown[] = [];
+    setChatHandler((_sid, _message, _attachments, meta) => { typed.push(meta?.typed); });
+    const r = subscribedRouter();
+    await r.dispatch({ type: "chat", sessionId, message: "hello there" });
+    await r.dispatch({ type: "inject", sessionId, message: "and one more thing", injectId: "inj-typed" });
+    expect(typed).toEqual([true, true]);
+  });
+
   it("still starts a normal new turn when nothing is live (unchanged)", async () => {
     // No turn lock held → behavior is exactly as before: the chat handler runs.
     const r = subscribedRouter();

@@ -81,11 +81,11 @@ async function makeWiring(startedBy?: TurnStarter) {
 
 describe("who started the turn", () => {
 	const SESSION = "sess-wiring-test";
-	it("is on record once the turn is wired: the owner unless the caller named someone else", async () => {
+	it("is on record once the turn is wired: the app's own message unless the caller says who sent it", async () => {
 		acquireTurn(SESSION, new AbortController());
 		try {
 			await makeWiring();
-			expect(turnStarterOf(SESSION)).toEqual({ who: "owner" });
+			expect(turnStarterOf(SESSION)).toEqual({ who: "app" });
 			const sam: TurnStarter = { who: "other", by: "a WhatsApp message from Sam (15559990000)" };
 			await makeWiring(sam);
 			expect(turnStarterOf(SESSION)).toEqual(sam);

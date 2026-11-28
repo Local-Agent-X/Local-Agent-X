@@ -17,6 +17,9 @@ export interface ChatFrameMeta {
   projectId?: string | null;
   /** The mode a new session is created in; ignored once it has messages. */
   mode?: ChatMode;
+  /** The owner sent this message themselves, from a signed-in client. Absent
+   *  for a message the app posts into a chat (session/turn-starter.ts). */
+  typed?: true;
 }
 
 /** Settles when the turn it started has finished (lifecycle.ts awaits the run);

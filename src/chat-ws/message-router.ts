@@ -288,7 +288,7 @@ async function handleChat(ctx: RouterContext, sessionId: string, msg: Record<str
   // A new session's mode (session/mode.ts); the turn reads it only when the
   // session has no messages yet.
   const mode = parseChatMode(msg.mode);
-  if (handler) handler(sessionId, _msgText, _atts, { ...(origin ? { channel: origin } : {}), ...projectMeta, ...(mode ? { mode } : {}) });
+  if (handler) handler(sessionId, _msgText, _atts, { ...(origin ? { channel: origin } : {}), ...projectMeta, ...(mode ? { mode } : {}), typed: true });
 }
 
 async function handleApprovalResponse(ws: WebSocket, msg: Record<string, unknown>): Promise<void> {

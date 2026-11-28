@@ -220,22 +220,42 @@ const CLICK_TIMEOUT_MS = 5_000;
 
 const FIELD_TIMEOUT_MS = 1_000;
 const MAX_FIELDS_TYPED = 5;
+const MAX_FIELDS_SEEN = 20;
 
-/** Type a sample value into the page's empty text and number fields, as a
- *  person would before pressing the button. An "Add" that is disabled, or does
- *  nothing, until something is typed otherwise leaves the click phase with
- *  nothing to press, and the app's save path (its backend included) unrun.
- *  Best-effort: a field that cannot be typed into is left alone. */
+/** Type a sample value into as few of the page's empty text and number fields
+ *  as it takes to have something to press, as a person would before pressing
+ *  the button. An "Add" that is disabled, or does nothing, until something is
+ *  typed otherwise leaves the click phase with nothing to press, and the app's
+ *  save path (its backend included) unrun. The widest field goes first: it is
+ *  the one the form is about, and a narrow one beside it (an emoji, a
+ *  quantity) is usually optional. Filling every field put "Test" in an emoji
+ *  box, and the click then ran the app's validation message instead of its
+ *  save (habit-streaks, 2026-11-28). The rest are typed into only while no
+ *  button can be pressed. Best-effort: a field that cannot be typed into is
+ *  left alone. */
 async function typeIntoEmptyFields(page: OpenedPage["page"]): Promise<void> {
   const fields = page.locator('input:not([type]), input[type="text"], input[type="search"], input[type="number"], textarea');
-  const count = Math.min(await fields.count().catch(() => 0), MAX_FIELDS_TYPED);
+  const count = Math.min(await fields.count().catch(() => 0), MAX_FIELDS_SEEN);
+  const empty: Array<{ index: number; width: number }> = [];
   for (let i = 0; i < count; i++) {
-    const field = fields.nth(i);
     try {
+      const field = fields.nth(i);
       if ((await field.inputValue({ timeout: FIELD_TIMEOUT_MS })) !== "") continue;
+      const box = await field.boundingBox({ timeout: FIELD_TIMEOUT_MS });
+      if (box) empty.push({ index: i, width: box.width });
+    } catch { /* hidden or detached: not this page's way in */ }
+  }
+  empty.sort((a, b) => b.width - a.width || a.index - b.index);
+  let typed = 0;
+  for (const { index } of empty) {
+    if (typed >= MAX_FIELDS_TYPED) break;
+    if (typed > 0 && (await page.getByRole("button", { disabled: false }).count().catch(() => 0)) > 0) break;
+    const field = fields.nth(index);
+    try {
       const numeric = (await field.getAttribute("type", { timeout: FIELD_TIMEOUT_MS })) === "number";
       await field.fill(numeric ? "12" : "Test", { timeout: FIELD_TIMEOUT_MS });
-    } catch { /* hidden, read-only or detached: not this page's way in */ }
+      typed++;
+    } catch { /* read-only or detached: left alone */ }
   }
 }
 

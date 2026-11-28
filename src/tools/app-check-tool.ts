@@ -21,7 +21,7 @@ const linkLine = (url: string): string =>
 
 /** The click phase types before it presses (scenario-scorer/smoke.ts), and an
  *  app with a real store keeps what that saved. */
-const TYPED_NOTE = `\nThe check typed sample values ("Test", 12) into the app's empty fields before it clicked. If the app saves to a real store, remove what that saved before you hand the app over.`;
+const TYPED_NOTE = `\nThe check typed a sample value ("Test", or 12 in a number field) into the app's main empty field before it clicked. If the app saves to a real store, remove what that saved before you hand the app over.`;
 
 const shotsLine =(shots: Array<string | undefined> | undefined): string => {
   const paths = (shots ?? []).filter((p): p is string => typeof p === "string");

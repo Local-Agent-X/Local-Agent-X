@@ -28,6 +28,19 @@ const page = (onAdd: string): string => `<!doctype html><html><body><div id="roo
 
 const SAVE = 'fetch("/add", { method: "POST", body: name.value + ":" + document.getElementById("count").value });';
 
+/** A narrow optional field ahead of the one the form is about, and an Add that
+ *  is always enabled: text in the icon box is refused, an empty name is ignored. */
+const OPTIONAL_FIELD_PAGE = `<!doctype html><html><body><div id="root">
+  <input id="icon" style="width:48px" placeholder="🙂"><input id="name" style="width:400px" placeholder="New habit">
+  <button id="add">Add</button><p id="msg"></p></div><script>
+  const icon = document.getElementById("icon"), name = document.getElementById("name");
+  document.getElementById("add").addEventListener("click", () => {
+    if (!name.value.trim()) return;
+    if (/[a-z]/i.test(icon.value)) { document.getElementById("msg").textContent = "The icon must be an emoji."; return; }
+    fetch("/add", { method: "POST", body: name.value + ":" + icon.value });
+  });
+</script></body></html>`;
+
 let server: Server;
 let base = "";
 const posted: string[] = [];
@@ -41,6 +54,7 @@ beforeAll(async () => {
       return;
     }
     res.setHeader("content-type", "text/html");
+    if (req.url === "/optional") { res.end(OPTIONAL_FIELD_PAGE); return; }
     res.end(page(req.url === "/broken" ? "undefinedSave(name.value);" : SAVE));
   });
   await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
@@ -50,11 +64,17 @@ afterAll(async () => { await new Promise<void>((r) => server.close(() => r())); 
 beforeEach(() => { posted.length = 0; });
 
 describe.skipIf(!chromiumAvailable)("smoke click phase", () => {
-  it("types into the empty fields, then presses the button that typing enabled", async () => {
+  it("types into the first field, then presses the button that typing enabled", async () => {
     const r = await smokeUrl(`${base}/app`, 15_000, undefined, { interact: {} });
     expect(r.interaction?.clicked).toBe(true);
     expect(r.interaction?.pageErrors).toEqual([]);
-    expect(posted).toEqual(["/add Test:12"]);
+    expect(posted).toEqual(["/add Test:"]);
+  });
+
+  it("leaves a narrow optional field empty, so the click runs the save and not its validation", async () => {
+    const r = await smokeUrl(`${base}/optional`, 15_000, undefined, { interact: {} });
+    expect(r.interaction?.clicked).toBe(true);
+    expect(posted).toEqual(["/add Test:"]);
   });
 
   it("reports a save path that throws once it can be reached", async () => {

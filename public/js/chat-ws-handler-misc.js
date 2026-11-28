@@ -13,6 +13,13 @@ function handleSettingsChanged(msg) {
     // keeps its old color until the user manually toggles theme twice.
     try { window.desktop?.setSetting?.('theme', msg.settings.theme); } catch {}
   }
+  // A palette set by the agent, or in another tab: this window repaints with
+  // it and the Appearance cards follow.
+  if (msg.settings.palette && typeof applyPalette === 'function') {
+    localStorage.setItem('lax_palette', msg.settings.palette);
+    applyPalette(msg.settings.palette);
+    if (typeof refreshAppearanceUI === 'function') refreshAppearanceUI();
+  }
   // Provider / model change from agent → force-refresh the status bar's
   // dropdowns so it stops showing the stale previous provider.
   if (msg.settings.provider || msg.settings.model) {

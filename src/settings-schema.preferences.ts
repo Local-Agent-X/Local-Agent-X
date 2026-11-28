@@ -27,6 +27,9 @@ export const PREFERENCE_SETTINGS: ReadonlyArray<FlippableSetting> = [
     owner: "agent",
     validate: z.enum(["aurora", "forge", "phosphor", "nebula", "cobalt", "bloom", "graphite"]),
     runtime: false,
+    // The open window repaints from the broadcast: without it a palette the
+    // agent set was saved and reported done while the window kept its old one.
+    broadcast: true,
     description: "Accent palette applied across the app, in both light and dark mode",
   },
   {

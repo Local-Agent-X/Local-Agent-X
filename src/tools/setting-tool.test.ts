@@ -3,7 +3,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { settingTool } from "./setting-tool.js";
-import { FLIPPABLE_SETTINGS } from "../settings-schema.js";
+import { BROADCAST_KEYS, FLIPPABLE_SETTINGS } from "../settings-schema.js";
 import { reloadSettings, settingsPath } from "../settings.js";
 import type { ToolResult } from "../types.js";
 
@@ -52,6 +52,8 @@ describe("setting tool", () => {
     const r = await run("palette", "bloom");
     expect(r.isError).toBeFalsy();
     expect(reloadSettings().palette).toBe("bloom");
+    // The open window is told, so the change shows without a reload.
+    expect(BROADCAST_KEYS.has("palette")).toBe(true);
   });
 
   it("refuses a field no setting declares", async () => {

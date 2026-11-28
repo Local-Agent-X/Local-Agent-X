@@ -2,7 +2,9 @@ import type { ChatCompletionMessageParam } from "openai/resources/chat/completio
 import type { ThinkingBlock } from "./stream-events.js";
 
 export interface StreamEvent {
-  type: "text" | "thinking" | "tool_call" | "mcp_activity" | "done" | "error";
+  /** `tool_input`: a piece of a tool call the model is still writing (its
+   *  `name`, and the piece in `delta`); the whole call follows as `tool_call`. */
+  type: "text" | "thinking" | "tool_call" | "tool_input" | "mcp_activity" | "done" | "error";
   delta?: string;
   id?: string;
   name?: string;

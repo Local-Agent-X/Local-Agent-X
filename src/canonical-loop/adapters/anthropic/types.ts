@@ -113,6 +113,9 @@ export type TransportEvent =
   // it to the canonical `reasoning_chunk` report.
   | { type: "thinking"; delta: string }
   | { type: "tool_call"; id: string; name: string; arguments: string }
+  // The model is still writing a tool call's arguments (a file's contents can
+  // take minutes): no text, no call yet, but the stream is alive.
+  | { type: "tool_input"; name: string }
   | { type: "tool_observed"; name: string }
   | { type: "error"; code: string; message: string; retryable?: boolean }
   | {

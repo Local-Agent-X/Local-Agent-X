@@ -42,6 +42,23 @@ describe("streamConsume tool_observed handling", () => {
   });
 });
 
+// Shop Helper, 2026-11-28: eight files written in one model call, six minutes
+// of tool-call arguments and nothing else, and the job read "stalled".
+describe("streamConsume while the model writes a tool call", () => {
+  it("reports each piece as a heartbeat naming the tool, then the call itself", async () => {
+    const transport = transportYielding([
+      { type: "tool_input", name: "write" },
+      { type: "tool_input", name: "write" },
+      { type: "tool_call", id: "c1", name: "write", arguments: "{}" },
+      { type: "done" },
+    ]);
+    const reports: AdapterReport[] = [];
+    const result = await streamConsume(transport, makeReq(), (r) => reports.push(r), { isAborted: () => false });
+    expect(reports.filter((r) => r.kind === "heartbeat")).toEqual([{ kind: "heartbeat", writing: "write" }, { kind: "heartbeat", writing: "write" }]);
+    expect(result.toolCallIds).toEqual(["c1"]);
+  });
+});
+
 describe("streamConsume refusal handling", () => {
   it("a `refusal` stop with no text is a non-retryable error the chat can show, not a clean empty turn", async () => {
     const transport = transportYielding([

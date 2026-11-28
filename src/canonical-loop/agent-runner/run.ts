@@ -251,7 +251,12 @@ export async function runAgentViaCanonical(
   // sidebar sits silent during a spawned agent's reply (P4.C4 finding).
   const offStream = options.onEvent
     ? subscribeOpStream(op.id, (chunk) => {
-        const c = chunk as { delta?: string; replace?: boolean; text?: string; reasoning?: boolean; stopped?: boolean; reason?: string; debug?: string; firedBy?: string } | null;
+        const c = chunk as { delta?: string; replace?: boolean; text?: string; reasoning?: boolean; stopped?: boolean; reason?: string; debug?: string; firedBy?: string; writing?: string } | null;
+        // The model is writing a tool call's arguments: alive, nothing to show yet.
+        if (typeof c?.writing === "string") {
+          options.onEvent!({ type: "op_heartbeat", opId: op.id, phase: "writing", ...(c.writing ? { activeTool: c.writing } : {}) });
+          return;
+        }
         // Out-of-band stop notice (e.g. the degenerate-output stream guard)
         // rides the bus as a marker chunk with no delta; map it to the same
         // `stopped` ServerEvent the chat-runner's event-pump emits so this

@@ -127,6 +127,8 @@ export function defaultAnthropicTransport(pinned?: { credential: string; source:
               name: ev.name ?? "",
               arguments: ev.arguments ?? "",
             };
+          } else if (ev.type === "tool_input") {
+            yield { type: "tool_input", name: ev.name ?? "" };
           } else if (ev.type === "error") {
             yield {
               type: "error",

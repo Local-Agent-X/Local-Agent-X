@@ -81,7 +81,10 @@ export function* sseEvents(parsed: Record<string, unknown>, s: SseState, toolNam
       yield { type: "thinking", delta: delta.thinking as string };
     }
     else if (delta?.type === "signature_delta" && typeof delta.signature === "string") { if (open) open.signature += delta.signature; }
-    else if (delta?.type === "input_json_delta") s.toolArgs += delta.partial_json as string;
+    else if (delta?.type === "input_json_delta") {
+      s.toolArgs += delta.partial_json as string;
+      yield { type: "tool_input", name: toolName(s.toolName), delta: delta.partial_json as string };
+    }
   } else if (eventType === "content_block_stop") {
     if (s.openThinking) {
       s.thinkingBlocks.push(s.openThinking);

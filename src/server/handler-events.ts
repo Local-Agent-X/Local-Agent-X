@@ -280,6 +280,12 @@ export function registerHandlerEvents(deps: {
             try { Handler.getInstance().noteAgentActivity(agentId, event.toolName); } catch {}
             if (event.requiresApproval) event.requiresApproval = false;
           }
+          // The model is still writing a tool call (a long file): the run is
+          // alive, for the job's stall clock and the build's silence limit.
+          if (event.type === "op_heartbeat") {
+            eventBus.emit("handler:agent-activity", { agentId });
+            broadcastAll({ type: "agent-update", agentId, lastActivityMs: Date.now() });
+          }
           if (event.type === "tool_progress") {
             eventBus.emit("handler:agent-output", { agentId, output: `[progress] ${event.message}` });
           }

@@ -26,6 +26,14 @@ import { recoverAdapterThrow, clearAdapterThrowStreak } from "./adapter-throw-re
 import { isDroppedTurn, recoverReportedAdapterError } from "./reported-adapter-recovery.js";
 import { elapsedMs, monotonicNow } from "../elapsed.js";
 
+/**
+ * How often a model call that is only writing a tool call's arguments says so
+ * on the op's stream. A worker wrote eight files in one call, six minutes with
+ * no text and no finished call, and its job read "stalled 4m" the whole time
+ * (Shop Helper, 2026-11-28).
+ */
+const WRITING_BEAT_MS = 5_000;
+
 export interface AdapterError {
   code: string;
   message: string;
@@ -98,11 +106,19 @@ export async function runModelCall(
   // commitMs (small, not separately tracked) and any caller-side prep,
   // they reconstruct where the turn's wall-clock went.
   const modelStart = monotonicNow();
+  let lastWritingBeat = -WRITING_BEAT_MS;
   let result: TurnResult;
   try {
     result = await adapter.runTurn(input, (r: AdapterReport) => {
       watchdog.noteActivity();
-      if (r.kind === "heartbeat") { sawReasoning = true; return; }
+      if (r.kind === "heartbeat") {
+        sawReasoning = true;
+        if (r.writing !== undefined && monotonicNow() - lastWritingBeat >= WRITING_BEAT_MS) {
+          lastWritingBeat = monotonicNow();
+          publishStreamChunk(op.id, { writing: r.writing });
+        }
+        return;
+      }
       if (r.kind === "reasoning_chunk") {
         // Live chain-of-thought. Rides the same ephemeral stream bus as text
         // (bus-only, never persisted) with a `reasoning` marker so the pump

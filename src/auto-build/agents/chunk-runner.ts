@@ -395,6 +395,7 @@ export async function runChunkAgent(opts: ChunkAgentInvocation): Promise<ChunkAg
       settled = true;
       EventBus.off("handler:agent-result", resultHandler);
       EventBus.off("handler:agent-output", activityHandler);
+      EventBus.off("handler:agent-activity", activityHandler);
       clearTimeout(silence);
       clearTimeout(deadline);
       opts.signal?.removeEventListener("abort", abortListener);
@@ -418,7 +419,8 @@ export async function runChunkAgent(opts: ChunkAgentInvocation): Promise<ChunkAg
 
     EventBus.on("handler:agent-result", resultHandler);
 
-    // Every streamed word and every tool call is the run being alive.
+    // Every streamed word and every tool call is the run being alive, and so
+    // is a tool call the model is still writing (handler:agent-activity).
     const minutes = (ms: number) => `${Math.round(ms / 60_000)} min`;
     const onSilence = () => finish({
       stdout: "", exitCode: 124, durationMs: Date.now() - startedAt,
@@ -431,6 +433,7 @@ export async function runChunkAgent(opts: ChunkAgentInvocation): Promise<ChunkAg
       silence = setTimeout(onSilence, silenceLimitMs);
     };
     EventBus.on("handler:agent-output", activityHandler);
+    EventBus.on("handler:agent-activity", activityHandler);
     const deadline = opts.deadlineMs === undefined ? undefined : setTimeout(() => {
       finish({ stdout: "", exitCode: 124, durationMs: Date.now() - startedAt, error: `chunk agent ran past its ${minutes(opts.deadlineMs!)} deadline` }, true);
     }, opts.deadlineMs);

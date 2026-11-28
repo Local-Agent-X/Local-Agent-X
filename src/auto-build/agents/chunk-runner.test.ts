@@ -60,6 +60,19 @@ describe("runChunkAgent lifecycle cancellation (AB-1)", () => {
     expect(res.durationMs).toBeGreaterThanOrEqual(180);
   });
 
+  // Shop Helper, 2026-11-28: one model call wrote eight files, six minutes
+  // with no output line and no finished tool call.
+  it("a run whose model is still writing a tool call is not silent", async () => {
+    const p = runChunkAgent({ role: "chunk-runner-leaf", task: "do the thing", silenceLimitMs: 60 });
+    for (let i = 0; i < 6; i++) {
+      await new Promise((r) => setTimeout(r, 30));
+      await EventBus.emit("handler:agent-activity", { agentId: RUN_ID });
+    }
+    const res = await p;
+    expect(res.exitCode).toBe(124);
+    expect(res.durationMs).toBeGreaterThanOrEqual(180);
+  });
+
   it("a deadline (the preflight probe) ends the run however busy it is", async () => {
     const p = runChunkAgent({ role: "chunk-runner-trunk", task: "probe", silenceLimitMs: 60_000, deadlineMs: 50 });
     const keepBusy = setInterval(() => { void EventBus.emit("handler:agent-output", { agentId: RUN_ID, output: "[tool] bash..." }); }, 10);

@@ -63,6 +63,13 @@ describe("runModelCall — folding the report stream", () => {
     expect(call.adapterError).toBeNull();
   });
 
+  it("says a tool call is being written once per stretch, not once per piece", async () => {
+    const deps = makeDeps();
+    const beats = Array.from({ length: 50 }, () => ({ kind: "heartbeat", writing: "write" }) as AdapterReport);
+    await returned(scriptedAdapter(beats), deps);
+    expect(deps.publishStreamChunk.mock.calls.map(c => c[1])).toEqual([{ writing: "write" }]);
+  });
+
   it("counts a heartbeat as reasoning without publishing anything", async () => {
     const deps = makeDeps();
     const call = await returned(scriptedAdapter([{ kind: "heartbeat" }]), deps);

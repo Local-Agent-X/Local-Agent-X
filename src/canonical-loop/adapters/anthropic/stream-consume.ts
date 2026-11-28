@@ -22,11 +22,30 @@ import type {
   AnthropicTransport,
   AnthropicTransportRequest,
   StreamConsumeResult,
+  TransportEvent,
 } from "./types.js";
 
 export interface StreamConsumeDeps {
   isAborted: () => boolean;
   sessionId?: string;
+}
+
+/** The stream's closing frame: why it stopped, the thinking to send back,
+ *  what it used, and a refusal as the error the chat shows. */
+function recordStreamEnd(ev: Extract<TransportEvent, { type: "done" }>, out: StreamConsumeResult, report: (r: AdapterReport) => void): void {
+  out.providerStop = ev.stopReason;
+  if (ev.thinkingBlocks && ev.thinkingBlocks.length > 0) out.thinkingBlocks = ev.thinkingBlocks;
+  if (ev.usage) {
+    out.usageInputTokens = ev.usage.inputTokens;
+    out.usageOutputTokens = ev.usage.outputTokens;
+    out.cacheReadTokens = ev.usage.cacheReadTokens;
+    out.cacheCreateTokens = ev.usage.cacheCreateTokens;
+  }
+  const refusal = refusalError(ev.stopReason);
+  if (refusal) {
+    if (!out.firstError) out.firstError = refusal;
+    report({ kind: "error", ...refusal, retryable: false });
+  }
 }
 
 export async function streamConsume(
@@ -92,6 +111,10 @@ export async function streamConsume(
         }
         continue;
       }
+      if (ev.type === "tool_input") {
+        report({ kind: "heartbeat", writing: ev.name });
+        continue;
+      }
       if (ev.type === "tool_call") {
         out.toolCallIds.push(ev.id);
         // Keep the full call so runTurn can persist it on the finalized
@@ -131,19 +154,7 @@ export async function streamConsume(
         continue;
       }
       if (ev.type === "done") {
-        out.providerStop = ev.stopReason;
-        if (ev.thinkingBlocks && ev.thinkingBlocks.length > 0) out.thinkingBlocks = ev.thinkingBlocks;
-        if (ev.usage) {
-          out.usageInputTokens = ev.usage.inputTokens;
-          out.usageOutputTokens = ev.usage.outputTokens;
-          out.cacheReadTokens = ev.usage.cacheReadTokens;
-          out.cacheCreateTokens = ev.usage.cacheCreateTokens;
-        }
-        const refusal = refusalError(ev.stopReason);
-        if (refusal) {
-          if (!out.firstError) out.firstError = refusal;
-          report({ kind: "error", ...refusal, retryable: false });
-        }
+        recordStreamEnd(ev, out, report);
         continue;
       }
     }

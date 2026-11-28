@@ -112,9 +112,12 @@ export type AdapterReport =
    * Liveness ping with no UI payload. Emitted while the adapter is making
    * progress the user shouldn't see and that isn't reasoning either — the
    * orchestrator resets its idle watchdog on every report, so this keeps a
-   * quiet stretch from reading as a stall. Consumers ignore it.
+   * quiet stretch from reading as a stall. `writing`: the tool whose call the
+   * model is streaming the arguments of (a long file write is minutes of
+   * these and nothing else); the loop passes that on, a few seconds apart, so
+   * whoever watches the op sees it alive (turn-loop/model-call.ts).
    */
-  | { kind: "heartbeat" }
+  | { kind: "heartbeat"; writing?: string }
   /**
    * Emitted when an adapter post-processes its already-streamed text and
    * needs the UI to retract part of it. Used by openai-compat after the

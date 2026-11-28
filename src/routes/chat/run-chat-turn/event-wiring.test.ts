@@ -43,8 +43,10 @@ vi.mock("../system-prompt-augmentations.js", () => ({
 }));
 
 import { installEventWiring, userMessageEvent } from "./event-wiring.js";
+import { acquireTurn, releaseTurn } from "../../../session/turn-lock.js";
+import { turnStarterOf, type TurnStarter } from "../../../session/turn-starter.js";
 
-async function makeWiring() {
+async function makeWiring(startedBy?: TurnStarter) {
 	const sse: ServerEvent[] = [];
 	const ws: ServerEvent[] = [];
 	const abortController = new AbortController();
@@ -70,11 +72,29 @@ async function makeWiring() {
 		emitSse: (ev) => sse.push(ev),
 		abortController,
 		onChatRegistered: () => {},
+		startedBy,
 	});
 	// The user's row goes out as the turn registers; the cases below start after it.
 	const echoed = ws.splice(0);
 	return { wiring, sse, ws, abortController, echoed };
 }
+
+describe("who started the turn", () => {
+	const SESSION = "sess-wiring-test";
+	it("is on record once the turn is wired: the owner unless the caller named someone else", async () => {
+		acquireTurn(SESSION, new AbortController());
+		try {
+			await makeWiring();
+			expect(turnStarterOf(SESSION)).toEqual({ who: "owner" });
+			const sam: TurnStarter = { who: "other", by: "a WhatsApp message from Sam (15559990000)" };
+			await makeWiring(sam);
+			expect(turnStarterOf(SESSION)).toEqual(sam);
+		} finally {
+			releaseTurn(SESSION);
+		}
+		expect(turnStarterOf(SESSION)).toBeNull();
+	});
+});
 
 describe("the user's message", () => {
 	it("goes to the chat socket as the turn registers, never to the SSE caller", async () => {

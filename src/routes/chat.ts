@@ -13,6 +13,7 @@ import { runChatTurn } from "./chat/run-chat-turn.js";
 import { parseChatMode } from "../session/mode.js";
 import { markDryRunSession, unmarkDryRunSession } from "../tool-execution/index.js";
 import { holdSessionStream } from "../chat-ws/broadcast.js";
+import { chatRouteStarter } from "../session/turn-starter.js";
 
 const logger = createLogger("routes.chat");
 void logger;
@@ -72,6 +73,7 @@ export const handleChatRoutes: RouteHandler = async (method, url, req, res, ctx,
         requestRole,
         sseSink,
         mode,
+        startedBy: chatRouteStarter(requestRole),
       });
     } finally {
       clearInterval(heartbeat);
@@ -139,6 +141,7 @@ export const handleChatRoutes: RouteHandler = async (method, url, req, res, ctx,
       ctx,
       requestRole,
       sseSink: captureSink,
+      startedBy: chatRouteStarter(requestRole),
     })
       .catch((e) => { errorMsg = errorMsg || safeErrorMessage(e); resolve(); })
       .finally(() => {

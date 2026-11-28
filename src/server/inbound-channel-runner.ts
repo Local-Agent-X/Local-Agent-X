@@ -5,7 +5,8 @@ import { getVoicePref } from "../bridge-voice/index.js";
 import { forwardBridgeMedia } from "./bridge-media-forward.js";
 import { runChatTurn } from "../routes/chat/run-chat-turn.js";
 import { buildChannelContext, resolveSession, type ChannelType } from "../session/router.js";
-import { getMessagingChannelDefinition, type MessagingChannelId } from "../session/channel-registry.js";
+import { getMessagingBridge, getMessagingChannelDefinition, type MessagingChannelId } from "../session/channel-registry.js";
+import { OWNER_TURN, senderLabel, type TurnStarter } from "../session/turn-starter.js";
 import type { ServerContext } from "../server-context.js";
 import type { ServerEvent } from "../types.js";
 import { isSeededHistoryRow } from "../canonical-loop/public/message-ids.js";
@@ -38,6 +39,14 @@ export interface InboundChannelPayload {
 
 export interface InboundChannelRunnerDeps {
   getContext: () => Promise<ServerContext>;
+}
+
+/** Who sent a channel's message, as the channel's bridge knows its owner. A
+ *  bridge that is not running cannot vouch for anyone. */
+export function inboundStarter(platform: MessagingChannelId, payload: Pick<InboundChannelPayload, "from" | "name">): TurnStarter {
+  if (getMessagingBridge(platform)?.isOwner(payload.from)) return OWNER_TURN;
+  const channel = getMessagingChannelDefinition(platform).displayName;
+  return { who: "other", by: `a ${channel} message from ${senderLabel(payload.name)} (${senderLabel(payload.from)})` };
 }
 
 /** Messaging transport adapter over the one canonical chat-turn runner. */
@@ -134,6 +143,7 @@ export function createInboundChannelRunner(deps: InboundChannelRunnerDeps) {
       maxHistory: 30,
       sessionTitle: `${definition.displayName}: ${payload.name}`,
       ingressKey: delivery?.acquired ? delivery.claim.receiptId : undefined,
+      startedBy: inboundStarter(platform, payload),
     });
     const raw = text.value.trim() || (error ? `Something went wrong: ${error}` : "Done.");
     const reply: DurableInboundReply = {

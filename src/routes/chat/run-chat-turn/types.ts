@@ -3,6 +3,7 @@ import type { Role } from "../../../rbac.js";
 import type { ServerEvent } from "../../../types.js";
 import type { ChannelKind } from "../../../agent-request/types.js";
 import type { ChatMode } from "../../../session/mode.js";
+import type { TurnStarter } from "../../../session/turn-starter.js";
 
 // Directive verbs that signal "the user is explicitly directing this
 // attachment to a destination" — when paired with attachments, this is
@@ -49,4 +50,8 @@ export interface RunChatTurnArgs {
   mode?: ChatMode;
   /** Stable provider receipt identity for idempotent pre-op effects. */
   ingressKey?: string;
+  /** Who sent the message this turn answers (session/turn-starter.ts). Absent
+   *  means the owner: the desktop app, the paired phone, the app posting into
+   *  the owner's chat. A caller that carries another sender's message says so. */
+  startedBy?: TurnStarter;
 }

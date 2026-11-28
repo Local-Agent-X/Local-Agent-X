@@ -155,6 +155,13 @@ export class TelegramBridge {
     return [...this.allowedChatIds];
   }
 
+  /** Whether a message from this chat is the owner's own. The bot is locked
+   *  to the chats its owner claimed or allowed, and a private chat is one
+   *  person. A group's id is negative: anyone in it can write there. */
+  isOwner(chatId: string): boolean {
+    return this.allowedChatIds.has(chatId) && !chatId.startsWith("-");
+  }
+
   /** Open the owner-claim window: the next chat to message the bot becomes
    *  its owner. Only meaningful while the bot is unowned — an owned bot
    *  must be cleared first, so a claim window can never silently transfer

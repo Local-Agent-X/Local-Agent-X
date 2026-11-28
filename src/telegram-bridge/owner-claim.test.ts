@@ -138,6 +138,15 @@ describe("owner persistence", () => {
     expect(b.getStatus().allowedChatIds).toEqual(["99"]);
   });
 
+  it("the owner is a private chat the bot is locked to: not a group, not a stranger", () => {
+    const b = makeBridge();
+    b.setAllowedChatIds(["42", "-1001234567890"]);
+    expect(b.isOwner("42")).toBe(true);
+    // Anyone in an allowed group can write there.
+    expect(b.isOwner("-1001234567890")).toBe(false);
+    expect(b.isOwner("99")).toBe(false);
+  });
+
   it("a corrupt config leaves the bot unowned rather than crashing the bridge", () => {
     writeFileSync(join(dataDir, "telegram-config.json"), "{ not json");
     expect(makeBridge().getStatus().allowedChatIds).toEqual([]);

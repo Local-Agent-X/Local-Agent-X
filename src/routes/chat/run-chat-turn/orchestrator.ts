@@ -386,7 +386,7 @@ export async function runChatTurn(args: RunChatTurnArgs): Promise<void> {
     // Pass turnAbort so the stream signal and the injection canary cancel the
     // same controller the lock holds.
     const wiring = await installEventWiring({
-      sessionId, message, typed: args.message, attachments, prepared, ctx, emitSse, abortController: turnAbort,
+      sessionId, message, typed: args.message, attachments, prepared, ctx, emitSse, abortController: turnAbort, startedBy: args.startedBy,
       onChatRegistered: (token) => { chatToken = token; },
     });
     onEventInstalled = true;

@@ -8,6 +8,7 @@ import { acquireTurn, getActiveTurn, getTurnRegistry, releaseTurn, tryAcquireOrR
 import type { Session } from "../types.js";
 import { canaryWatch, carriedToolRows, carriedHarnessRows, claimVoiceTurn, commitVoiceTurn, isCardMetadata, spokenUserRow, voiceTurnRows } from "./voice-turn-guard.js";
 import { markHarnessRow } from "../harness-rows.js";
+import { turnStarterOf } from "../session/turn-starter.js";
 import type { ThreatEngine } from "../threat/threat-engine.js";
 
 const opRows = new Map<string, { messageId: string; content: string }[]>();
@@ -34,6 +35,14 @@ describe("claimVoiceTurn — the session's one turn slot", () => {
     expect(slot!.signal.aborted).toBe(true);
     slot!.release();
     expect(getActiveTurn(id)).toBeNull();
+  });
+
+  it("puts the owner on record as the one who started the spoken turn, for as long as it runs", async () => {
+    const id = sid(); opened.push(id);
+    const slot = await claimVoiceTurn(id, new AbortController().signal);
+    expect(turnStarterOf(id)).toEqual({ who: "owner" });
+    slot!.release();
+    expect(turnStarterOf(id)).toBeNull();
   });
 
   it("is refused while a typed turn that has committed something runs", async () => {

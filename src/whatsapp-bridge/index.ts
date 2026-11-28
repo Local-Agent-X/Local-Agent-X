@@ -242,6 +242,12 @@ export class WhatsAppBridge {
     };
   }
 
+  /** Whether a message from this number is the owner's own: the linked
+   *  account writing to itself. An allowed number is someone else. */
+  isOwner(phone: string): boolean {
+    return !!this.phoneNumber && phone === this.phoneNumber;
+  }
+
   /** Set which phone numbers can message the agent (in addition to owner) */
   setAllowedNumbers(numbers: string[]): void {
     this.allowedNumbers = sanitizeNumbers(numbers);

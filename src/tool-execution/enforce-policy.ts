@@ -1,7 +1,7 @@
 // Policy phase, in order: tool lookup, arg repair + schema validation, ARI
 // kernel, session policy, worktree path rewrite, pre-dispatch chain (security/
-// rbac/tool-policy), egress aggregate, private-content, control-file and MCP-secret
-// approval, PreToolUse hook, learned-protocol envelope, circuit breaker, rate
+// rbac/tool-policy), egress aggregate, own-server change, private-content,
+// control-file and MCP-secret approval, PreToolUse hook, learned-protocol envelope, circuit breaker, rate
 // limit. Pre-dispatch and unknown-tool failures return BLOCK (audit still
 // runs); every other policy failure terminates the call outright.
 
@@ -23,6 +23,7 @@ import { STAGE_RECOVERY } from "./stage-recovery.js";
 import { terminate, CONTINUE, BLOCK, type Phase, type PhaseOutcome, type ToolCallContext } from "./context.js";
 import { egressAggregateGate, type EgressBlocker } from "./egress-gates.js";
 import { askUserGates } from "./ask-user-gates.js";
+import { ownServerChangeGate } from "./own-server-change-gate.js";
 import { outboundIsTaintFree, withoutUntrustedContent } from "./taint-scope.js";
 import { kernelDenyBlocker, kernelDenyResult } from "./kernel-block.js";
 import { rewritePathForWorktree, searchOutsideWorktree } from "./worktree-paths.js";
@@ -386,6 +387,9 @@ async function securityAndValidationGates(ctx: ToolCallContext): Promise<PhaseOu
   // tool upstream, ariKernelGate already ran this aggregate with the kernel
   // verdict prepended and short-circuited before here.)
   outcome = egressAggregateGate(ctx);
+  if (outcome.kind !== "continue") return outcome;
+  // A change to this app's own server is decided by who asked for it.
+  outcome = await ownServerChangeGate(ctx);
   if (outcome.kind !== "continue") return outcome;
   // Calls put to the user rather than refused (ask-user-gates.ts).
   await askUserGates(ctx);

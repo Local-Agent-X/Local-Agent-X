@@ -129,6 +129,8 @@ Other facts the plan relies on:
   from the agent with no check. (`/api/whatsapp/send` and `/api/telegram/send`
   were among them until step 0 closed them.) That's how the agent shows you the pairing QR today, and
   also a path no mode reaches.
+  **Built 2026-11-28:** a request that changes something there is now decided
+  by who asked (`src/tool-execution/own-server-change-gate.ts`, §7 step 1a).
 - **Who started a turn** is partly recorded. `callContext` (`local`, `api`,
   `delegated`, `cron`, in `src/security/layer/types.ts`) and `chatUnattended`
   (`src/chat-ws/broadcast.ts`) cover chat versus background. Which sender
@@ -226,6 +228,14 @@ No new settings file and no second switch.
 1. **`whoAsked`, `reach` and the turn's starter**, recorded and logged on every
    tool call but deciding nothing yet. A day of your real use shows where §1's
    table would have asked, before it does.
+   **1a. Done 2026-11-28, deciding for one reach:** `whoAsked`
+   (`src/tool-execution/who-asked.ts`) and the turn's starter
+   (`src/session/turn-starter.ts`) exist, and a request that changes something
+   on LAX's own server is decided by them: your turn in a chat that read
+   nothing outside goes ahead; after outside reads it asks, naming what was
+   read; a scheduled job, a background task or an API run waits in the inbox;
+   a turn another person's message started is refused. Not yet: `reach` for
+   anything else, logging on every tool call, "Trust this chat".
 2. **§1 decides.** The §4 checks call the one decision. This is the change you
    feel: builds go quiet inside the project, your own requests go through, and
    outward actions ask only after outside reads.

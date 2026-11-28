@@ -138,8 +138,10 @@ export function unrecordTaskArtifact(sessionId: string, path: string): void {
 	}
 }
 
-/** A folder the agent's own command made: the inode it made, and when. */
-interface FolderIdentity { dev: bigint; ino: bigint; birthtimeMs: number }
+/** A folder the agent's own command made: the inode it made, and when.
+ *  `ownOutputUntilMs`: the command that made it could only have put its own
+ *  output there (extracted, copied, built), and had ended by then. */
+interface FolderIdentity { dev: bigint; ino: bigint; birthtimeMs: number; ownOutputUntilMs?: number }
 
 /** sessionId → canonical folder path → the folder the agent made there. */
 const sessionFolders = new Map<string, Map<string, FolderIdentity>>();
@@ -148,7 +150,7 @@ const sessionFolders = new Map<string, Map<string, FolderIdentity>>();
  *  after). Its birth time is what the delete proof measures its contents
  *  against (src/tool-execution/agent-made-folder.ts); a filesystem that keeps
  *  none records nothing. */
-export function recordAgentFolder(sessionId: string, path: string): void {
+export function recordAgentFolder(sessionId: string, path: string, ownOutputUntilMs?: number): void {
 	if (!sessionId || !path) return;
 	let isDir = false;
 	try { isDir = statSync(path).isDirectory(); } catch { return; /* gone already: nothing made */ }
@@ -159,7 +161,7 @@ export function recordAgentFolder(sessionId: string, path: string): void {
 		map = new Map();
 		sessionFolders.set(sessionId, map);
 	}
-	map.set(canonical(path), s);
+	map.set(canonical(path), ownOutputUntilMs === undefined ? s : { ...s, ownOutputUntilMs });
 }
 
 /** When this session's agent made the folder at `path`, or null: the folder
@@ -171,6 +173,13 @@ export function agentFolderBirth(sessionId: string, path: string): number | null
 	const s = fileId(path);
 	if (!s) return null; // gone: nothing to delete
 	return sameFile(s, made) && s.birthtimeMs === made.birthtimeMs ? made.birthtimeMs : null;
+}
+
+/** Until when everything born in the folder `sessionId`'s agent made at
+ *  `path` was its making command's own output, or null when that command could
+ *  have brought existing data in. */
+export function agentFolderOwnOutputUntil(sessionId: string, path: string): number | null {
+	return sessionFolders.get(sessionId)?.get(canonical(path))?.ownOutputUntilMs ?? null;
 }
 
 /** All artifacts recorded for the session (canonical spellings, copy). */

@@ -8,7 +8,7 @@ import { mkdirSync, mkdtempSync, renameSync, rmSync, symlinkSync, utimesSync, wr
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { applyIrreversibleFloor } from "../approval-decision.js";
-import { agentFolderBirth, clearTaskArtifacts, recordAgentFolder } from "../data-lineage/task-artifacts.js";
+import { agentFolderBirth, agentFolderOwnOutputUntil, clearTaskArtifacts, recordAgentFolder } from "../data-lineage/task-artifacts.js";
 import { clearExternalIngestion, recordExternalIngestion } from "../data-lineage/external.js";
 import type { ToolResult } from "../types.js";
 import { _setBirthTimesRealForTests, agentMadeFolderHoldsOnlyNew } from "./agent-made-folder.js";
@@ -126,6 +126,46 @@ describe("a folder the agent made, filled since", () => {
   it("reads mkdir's folders, not its mode or flags", () => {
     expect(shellMkdirTargets("mkdir -p -m 755 /srv/a /srv/b/", "/w").map(posix)).toEqual(["/srv/a", "/srv/b"].map((p) => posix(resolve(p))));
     expect(shellMkdirTargets("mkdir $D ~/x", "/w")).toEqual([]);
+  });
+});
+
+/** The agent's command makes `name` under root and extracts into it: files
+ *  and a folder dated a week back, as an archive's are. */
+function extracted(command: string, name: string): string {
+  const dir = join(root, name);
+  const pending = statCreateTargets("bash", { command, _cwd: root }, SESSION);
+  mkdirSync(join(dir, "shop", "spec"), { recursive: true });
+  writeFileSync(join(dir, "shop", "spec", "product.md"), "# Product");
+  const packed = new Date(Date.now() - 7 * 86_400_000);
+  utimesSync(join(dir, "shop", "spec", "product.md"), packed, packed);
+  utimesSync(join(dir, "shop", "spec"), packed, packed);
+  enrollCreatedFiles(SESSION, pending, { content: "", status: "ok" } as unknown as ToolResult);
+  return dir;
+}
+
+describe("a folder the agent made and extracted an archive into", () => {
+  it("is deleted without a card, though the archive's files are dated before it", () => {
+    const dir = extracted("mkdir -p _import/shop && unzip -o -q /c/Users/me/spec.zip -d _import/shop && find _import/shop -type f", "_import");
+    expect(agentFolderBirth(SESSION, dir)).not.toBeNull();
+    expect(agentFolderOwnOutputUntil(SESSION, dir)).not.toBeNull();
+    expect(agentMadeFolderHoldsOnlyNew(dir, SESSION)).toBe(true);
+    expect(floor("set -e; git init -q; mv _import/shop/spec spec; rm -r _import; git add spec")).toBe("allow-with-rollback");
+  });
+
+  it("keeps the card when the command that made it also moved something in", () => {
+    const dir = extracted("mkdir -p _import/shop && mv /mnt/usb/spec _import/shop/", "_import");
+    expect(agentMadeFolderHoldsOnlyNew(dir, SESSION)).toBe(false);
+    expect(floor("rm -r _import")).toBe("ask");
+  });
+
+  it("keeps the card for an older-dated file a later command brought in", () => {
+    const dir = extracted("mkdir -p _import/shop && unzip -q spec.zip -d _import/shop", "_import");
+    settle();
+    writeFileSync(join(dir, "thesis.docx"), "copied across volumes by a move");
+    const old = new Date(Date.now() - 7 * 86_400_000);
+    utimesSync(join(dir, "thesis.docx"), old, old);
+    expect(agentMadeFolderHoldsOnlyNew(dir, SESSION)).toBe(false);
+    expect(floor("rm -r _import")).toBe("ask");
   });
 });
 

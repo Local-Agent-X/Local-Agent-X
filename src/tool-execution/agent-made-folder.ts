@@ -21,11 +21,17 @@
  * modification time). Data created in the folder since the agent made it does
  * pass. Fail-closed: a link, a mount, an entry that cannot be read, more than
  * the walk cap, or a process whose birth times are not real.
+ *
+ * One exception to the modification-time half: an entry born while the making
+ * command ran, when that command could only have put its own output in the
+ * folder (created-files.ts `ownOutputUntil`). An extracted archive's files
+ * carry the dates they were packed with; a same-volume move is still caught by
+ * its birth time, and anything brought in by a later command by both.
  */
 import { lstatSync, readdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { agentFolderBirth } from "../data-lineage/task-artifacts.js";
+import { agentFolderBirth, agentFolderOwnOutputUntil } from "../data-lineage/task-artifacts.js";
 
 /** Above this many entries a folder is not walked. */
 const ENTRY_CAP = 400;
@@ -60,6 +66,7 @@ export function _setBirthTimesRealForTests(real: boolean | undefined): void {
 export function agentMadeFolderHoldsOnlyNew(abs: string, sessionId: string): boolean {
   const born = agentFolderBirth(sessionId, abs);
   if (born === null || !birthTimesReal()) return false;
+  const ownOutputUntil = agentFolderOwnOutputUntil(sessionId, abs);
   let dev: number;
   try { dev = lstatSync(abs).dev; } catch { return false; /* gone or unreadable: not proven */ }
   let seen = 0;
@@ -68,7 +75,9 @@ export function agentMadeFolderHoldsOnlyNew(abs: string, sessionId: string): boo
       if (++seen > ENTRY_CAP || e.isSymbolicLink()) return false;
       const p = join(dir, e.name);
       const s = lstatSync(p);
-      if (s.dev !== dev || !(s.birthtimeMs >= born) || !(s.mtimeMs >= born)) return false;
+      // Date.now() drops the fraction of a millisecond a birth time keeps.
+      const madeByItsCommand = ownOutputUntil !== null && Math.floor(s.birthtimeMs) <= ownOutputUntil;
+      if (s.dev !== dev || !(s.birthtimeMs >= born) || !(s.mtimeMs >= born || madeByItsCommand)) return false;
       if (s.isDirectory() && !walk(p)) return false;
     }
     return true;

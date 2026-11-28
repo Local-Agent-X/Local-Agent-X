@@ -13,6 +13,7 @@ import { shellCommandOf, waitsForShellCommand } from "../tool-registry.js";
 import { statusOf } from "../tools/result-helpers.js";
 import type { ToolResult } from "../types.js";
 import { CREATE_CLASS, createTargetPath, shellCreateTargets, shellMkdirTargets, shellNamedPaths, shellRunDir } from "./create-target-path.js";
+import { deleteLine, priorRunsLeave } from "./delete-prefix.js";
 import { cwdOf } from "./internal-args.js";
 
 export interface PendingCreates {
@@ -26,6 +27,9 @@ export interface PendingCreates {
    *  under a name the command never said (`apt-get source`, `git clone`) is
    *  still seen: new there afterwards, and born while the command ran. */
   runDir: { dir: string; before: Set<string>; startMs: number } | null;
+  /** The shell command and where it ran, for whether a folder it made could
+   *  hold anything but its own output. */
+  line: { command: string; cwd: string } | null;
 }
 
 /** Above this many entries the run folder is not watched: a home or a drive
@@ -42,7 +46,7 @@ function listRunDir(dir: string): PendingCreates["runDir"] {
 }
 
 export function statCreateTargets(toolName: string, args: Record<string, unknown>, sessionId: string | undefined): PendingCreates {
-  const pending: PendingCreates = { target: null, shell: [], folders: [], runDir: null };
+  const pending: PendingCreates = { target: null, shell: [], folders: [], runDir: null, line: null };
   if (!sessionId) return pending;
   if (CREATE_CLASS.has(toolName)) {
     try {
@@ -55,6 +59,7 @@ export function statCreateTargets(toolName: string, args: Record<string, unknown
     // Where shell-tool.ts runs the command.
     try { pending.shell = shellCreateTargets(command, cwdOf(args) || workspaceRoot()).filter((p) => !existsSync(p)); } catch { /* lineage is best-effort */ }
     const cwd = cwdOf(args) || workspaceRoot();
+    pending.line = { command, cwd };
     try {
       pending.folders = [...new Set([...shellMkdirTargets(command, cwd), ...shellNamedPaths(command, cwd)])].filter((p) => !existsSync(p));
     } catch { /* lineage is best-effort */ }
@@ -83,6 +88,20 @@ function foldersBornInRunDir(watch: NonNullable<PendingCreates["runDir"]>): stri
   return born;
 }
 
+/**
+ * When the command ended, if nothing it ran could have put existing data in
+ * `folder`: no move or link lands there (delete-prefix.ts). What it did put
+ * there is then its own output, whatever dates that carries: an archive's
+ * files are extracted with the dates they were packed with, and read as older
+ * than the folder they were just extracted into (2026-11-28: `mkdir x && unzip
+ * a.zip -d x`, then `rm -r x` forty seconds later, waited on a card).
+ */
+function ownOutputUntil(line: PendingCreates["line"], folder: string, endedMs: number): number | undefined {
+  if (!line) return undefined;
+  const read = deleteLine(line.command);
+  return read !== null && priorRunsLeave(read, Number.MAX_SAFE_INTEGER, folder, line.cwd) ? endedMs : undefined;
+}
+
 /** SUCCESS-only means envelope status "ok" — not merely !isError: a `running`
  *  (async-started) result has produced no finished deliverable yet, and a
  *  failed call enrolls nothing even if it left partial bytes behind (like the
@@ -96,10 +115,13 @@ export function enrollCreatedFiles(sessionId: string | undefined, pending: Pendi
   for (const p of pending.shell) {
     try { if (lstatSync(p).isFile()) recordTaskArtifact(sessionId, p); } catch { /* not created: nothing to enroll */ }
   }
+  const endedMs = Date.now();
   for (const p of pending.folders) {
-    try { if (lstatSync(p).isDirectory()) recordAgentFolder(sessionId, p); } catch { /* not created: nothing to enroll */ }
+    try { if (lstatSync(p).isDirectory()) recordAgentFolder(sessionId, p, ownOutputUntil(pending.line, p, endedMs)); } catch { /* not created: nothing to enroll */ }
   }
   if (pending.runDir) {
-    try { for (const p of foldersBornInRunDir(pending.runDir)) recordAgentFolder(sessionId, p); } catch { /* lineage is best-effort */ }
+    try {
+      for (const p of foldersBornInRunDir(pending.runDir)) recordAgentFolder(sessionId, p, ownOutputUntil(pending.line, p, endedMs));
+    } catch { /* lineage is best-effort */ }
   }
 }

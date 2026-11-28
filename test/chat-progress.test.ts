@@ -11,7 +11,7 @@ import { dirname, join } from "node:path";
 const here = dirname(fileURLToPath(import.meta.url));
 const g = globalThis as unknown as Record<string, unknown>;
 type Step = { text: string; status: string };
-type Wrap = { recap: string; ask?: string; actions?: string[] };
+type Wrap = { recap: string; ask?: string; actions?: string[]; open?: string };
 type Progress = {
   isProgressTool: (name: string) => boolean;
   planOf: (events: unknown[]) => Step[] | null;
@@ -66,6 +66,19 @@ describe("the recap", () => {
     buttons[0]!.click();
     expect((document.getElementById("msg-input") as HTMLTextAreaElement).value).toBe("Yes, push");
     expect(send).toHaveBeenCalledOnce();
+  });
+
+  it("links the document the recap is about, and the link opens it beside the chat", () => {
+    const showDoc = vi.fn();
+    (window as unknown as Record<string, unknown>).laxOverview = { showDoc };
+    const el = p.renderWrapUp({ recap: "The plan is ready.", ask: "Approve it?", actions: ["Approve"], open: "spec/plan.md" });
+    const link = el.querySelector<HTMLButtonElement>("[data-wrapup-doc]")!;
+    expect(link.textContent).toBe("Read spec/plan.md");
+    link.click();
+    expect(showDoc).toHaveBeenCalledWith("spec/plan.md");
+    expect(el.querySelector(".chat-wrapup-question button")).not.toBeNull();
+    expect(p.renderWrapUp({ recap: "Done." }).querySelector("[data-wrapup-doc]")).toBeNull();
+    delete (window as unknown as Record<string, unknown>).laxOverview;
   });
 
   it("draws the recap as the reply's closing text, through the reply's markdown, and boxes only the question", () => {

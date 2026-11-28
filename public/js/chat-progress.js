@@ -84,14 +84,19 @@ function renderWrapUp(wrap) {
   el.className = 'chat-wrapup';
   const actions = wrap.ask && Array.isArray(wrap.actions) ? wrap.actions.filter((a) => typeof a === 'string' && a) : [];
   const recap = typeof md === 'function' ? md(wrap.recap) : esc(wrap.recap);
+  // The document the recap is about (wrap_up's `open`): read beside the chat.
+  const doc = typeof wrap.open === 'string' && wrap.open ? wrap.open : '';
   el.innerHTML =
     `<div class="chat-wrapup-recap">${recap}</div>` +
+    (doc ? `<button type="button" class="chat-wrapup-doc" data-wrapup-doc="${esc(doc)}" title="Read ${esc(doc)} beside the chat">Read ${esc(doc)}</button>` : '') +
     (wrap.ask
       ? '<div class="chat-wrapup-question">' +
         `<div class="chat-wrapup-ask">${esc(wrap.ask)}</div>` +
         (actions.length ? '<div class="chat-wrapup-actions"></div>' : '') +
         '</div>'
       : '');
+  const docBtn = el.querySelector('[data-wrapup-doc]');
+  if (docBtn) docBtn.addEventListener('click', () => { if (window.laxOverview && window.laxOverview.showDoc) window.laxOverview.showDoc(doc); });
   const row = el.querySelector('.chat-wrapup-actions');
   actions.forEach((label, i) => {
     const btn = document.createElement('button');

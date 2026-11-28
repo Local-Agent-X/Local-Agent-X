@@ -19,6 +19,7 @@ let api: {
   overviewSortDocs: (docs: { path: string }[]) => { path: string }[];
   overviewHtml: (view: { work?: Work; docs?: { path: string }[]; context?: Rec | null }) => string;
   overviewDocHtml: (doc: { path: string; text: string | null }) => string;
+  overviewDocToOpen: (ev: Rec | null) => string;
 };
 
 beforeAll(() => {
@@ -29,7 +30,7 @@ beforeAll(() => {
     readFileSync(join(here, "../public/js/chat-agent-feeds-jobs.js"), "utf8") + "\n" +
     readFileSync(join(here, "../public/js/side-overview.js"), "utf8");
   // eslint-disable-next-line no-new-func
-  api = new Function("md", src + "\nreturn { overviewWork, overviewSortDocs, overviewHtml, overviewDocHtml };")((t: string) => `<p>${t}</p>`);
+  api = new Function("md", src + "\nreturn { overviewWork, overviewSortDocs, overviewHtml, overviewDocHtml, overviewDocToOpen };")((t: string) => `<p>${t}</p>`);
 });
 
 const NOW = 1_700_000_000_000;
@@ -69,6 +70,15 @@ describe("overviewHtml", () => {
     expect(el.querySelector("[data-overview-job]")!.getAttribute("data-overview-job")).toBe("orch");
     expect(toEl(api.overviewHtml({})).textContent).toContain("Not measured yet");
     expect(toEl(api.overviewHtml({})).textContent).toContain("Nothing running in this chat");
+  });
+
+  it("opens the document a reply closes on, and nothing for any other event", () => {
+    const end = (metadata: Rec, toolName = "wrap_up") => ({ type: "tool_end", toolName, metadata });
+    expect(api.overviewDocToOpen(end({ wrapUp: { recap: "The plan is ready.", open: "spec/plan.md" } }))).toBe("spec/plan.md");
+    expect(api.overviewDocToOpen(end({ wrapUp: { recap: "Done." } }))).toBe("");
+    expect(api.overviewDocToOpen(end({ wrapUp: { recap: "x", open: "spec/plan.md" } }, "edit"))).toBe("");
+    expect(api.overviewDocToOpen({ type: "done" })).toBe("");
+    expect(api.overviewDocToOpen(null)).toBe("");
   });
 
   it("renders a document as markdown with a way back, and escapes its path", () => {

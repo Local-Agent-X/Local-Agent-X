@@ -1800,6 +1800,8 @@ body:not(.agents-panel-open) .side-panel-tab .agent-count,.side-panel-tab:not(.a
 .chat-wrapup-recap>:first-child{margin-top:0}.chat-wrapup-recap>:last-child{margin-bottom:0}
 .chat-wrapup-question{border:1px solid var(--border);border-radius:10px;padding:10px 12px;background:var(--surface,transparent);font-size:.85rem;display:flex;flex-direction:column;gap:8px}
 .chat-wrapup-ask{font-weight:600}
+.chat-wrapup-doc{display:inline-block;margin-top:8px;border:1px solid var(--border);border-radius:6px;padding:4px 10px;background:transparent;color:var(--accent);font:inherit;font-size:.8rem;cursor:pointer}
+.chat-wrapup-doc:hover{background:var(--active)}
 .chat-wrapup-actions{display:flex;flex-wrap:wrap;gap:8px}
 .chat-wrapup-action{border:1px solid var(--border);border-radius:999px;padding:4px 14px;background:transparent;color:var(--text);font:inherit;font-size:.8rem;cursor:pointer}
 .chat-session-offer{margin-top:10px;border:1px solid var(--border);border-radius:10px;padding:10px 12px;background:var(--surface,transparent);font-size:.85rem;display:flex;flex-direction:column;gap:8px}

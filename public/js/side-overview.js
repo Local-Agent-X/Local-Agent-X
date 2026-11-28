@@ -9,7 +9,9 @@
 //   GET /api/session-folder/docs, /doc   src/routes/session-folder.ts
 // A document opens here, rendered with md() (shared.js), with a way back. A
 // build wrote its spec and plan and the owner had no way to read them but to
-// ask (2026-11-25).
+// ask (2026-11-25). A reply that closes on a document (wrap_up's `open`: a plan
+// put up for approval) opens it here as it arrives, panel and all, and the
+// reply's "Read …" button opens it again (showDoc).
 //
 // Pure HTML: overviewHtml(view), overviewDocHtml(doc). External deps at call
 // time: esc, md, apiJson (shared.js), activeChat, isTerminalStatus,
@@ -127,7 +129,28 @@ function renderOverview() {
   body.innerHTML = overviewHtml({ work: overviewWork(feeds, Date.now()), docs: overviewState.docs, context: window.lastContextStatus || null });
 }
 
+// Pure: the document a live chat event asks to be opened, or ''.
+function overviewDocToOpen(ev) {
+  var w = ev && ev.type === 'tool_end' && ev.toolName === 'wrap_up' && ev.metadata && ev.metadata.wrapUp;
+  return w && typeof w.open === 'string' ? w.open : '';
+}
+
+// Open the panel on the Overview, showing `path`.
+function overviewShowDoc(path) {
+  if (typeof agentFeedsOpen !== 'undefined' && !agentFeedsOpen && typeof toggleAgentFeeds === 'function') toggleAgentFeeds();
+  if (typeof switchSidePanelTab === 'function') switchSidePanelTab('overview');
+  overviewOpenDoc(path);
+}
+
+if (typeof window !== 'undefined' && window.ChatStreamStore && typeof ChatStreamStore.subscribeAll === 'function') {
+  ChatStreamStore.subscribeAll(function (sessionId, _entry, ev) {
+    var path = overviewDocToOpen(ev);
+    if (path && sessionId === overviewChatId()) overviewShowDoc(path);
+  });
+}
+
 window.laxOverview = {
+  showDoc: overviewShowDoc,
   onTabShown: function () {
     overviewLoadDocs(false).then(renderOverview);
     renderOverview();

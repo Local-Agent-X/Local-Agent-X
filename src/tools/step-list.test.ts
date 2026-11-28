@@ -5,7 +5,7 @@
  * metadata.wrapUp and closes the step in progress.
  */
 import { describe, it, expect, beforeEach, afterAll } from "vitest";
-import { mkdtempSync, rmSync, existsSync, unlinkSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, existsSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Op } from "../ops/types.js";
@@ -18,6 +18,7 @@ const TASKS_FILE = join(DATA_DIR, "tasks.json");
 const { taskTools, getOpenTasksForSession } = await import("./task-tools.js");
 const { wrapUpTool, wrapUpOf, RECAP_MAX_CHARS } = await import("./wrap-up.js");
 const { isLedgerTool } = await import("../committing-tool-check.js");
+const { setSessionWorkRoot, clearSessionWorkRoot } = await import("../workspace/paths.js");
 const { writeOp } = await import("../ops/op-store.js");
 const { OP_TYPE } = await import("../ops/op-types.js");
 const { trackOpForSession, releaseOpFromSession } = await import("../ops/session-bridge.js");
@@ -104,9 +105,36 @@ describe("wrap_up", () => {
     expect(wrapUpOf({ recap: "Done.", ask: "Push it?", actions: ["Yes, push", "Not now", "Later"] }))
       .toEqual({ recap: "Done.", ask: "Push it?", actions: ["Yes, push", "Not now"] });
     expect(wrapUpOf({ recap: "  " })).toBeNull();
-    // The recap is the closing answer: room for one, cut beyond it.
-    expect(wrapUpOf({ recap: "x".repeat(1400) })!.recap).toHaveLength(1400);
-    expect(wrapUpOf({ recap: "x".repeat(RECAP_MAX_CHARS + 50) })!.recap).toHaveLength(RECAP_MAX_CHARS);
+  });
+
+  // Shop Helper, 2026-11-28: a 2,841-character plan recap was cut at 1,500,
+  // mid-row, and the agent was told it had been shown.
+  it("shows a recap whole, and refuses one too long to show whole instead of cutting it", async () => {
+    const fits = "x".repeat(RECAP_MAX_CHARS);
+    expect((await wrapUpTool.execute({ recap: fits, _sessionId: "chat-long" })).metadata?.wrapUp).toEqual({ recap: fits });
+    const r = await wrapUpTool.execute({ recap: `${fits}y`, _sessionId: "chat-long" });
+    expect(r.isError).toBe(true);
+    expect(r.content).toContain("`open`");
+    expect(r.metadata?.wrapUp).toBeUndefined();
+  });
+
+  it("names the document to open beside the chat, relative to the chat's folder", async () => {
+    const folder = mkdtempSync(join(tmpdir(), "wrap-open-"));
+    mkdirSync(join(folder, "spec"));
+    writeFileSync(join(folder, "spec", "plan.md"), "# Plan");
+    setSessionWorkRoot("chat-doc", folder);
+    try {
+      const shown = await wrapUpTool.execute({ recap: "The plan is ready.", ask: "Approve it?", open: join(folder, "spec", "plan.md"), _sessionId: "chat-doc" });
+      expect(shown.metadata?.wrapUp).toEqual({ recap: "The plan is ready.", ask: "Approve it?", open: "spec/plan.md" });
+      expect((await wrapUpTool.execute({ recap: "Ready.", open: "spec/plan.md", _sessionId: "chat-doc" })).metadata?.wrapUp).toMatchObject({ open: "spec/plan.md" });
+      for (const open of ["spec/missing.md", "../outside.md", "spec/plan.txt"]) {
+        expect((await wrapUpTool.execute({ recap: "Ready.", open, _sessionId: "chat-doc" })).isError).toBe(true);
+      }
+      expect((await wrapUpTool.execute({ recap: "Ready.", open: "spec/plan.md", _sessionId: "chat-no-folder" })).isError).toBe(true);
+    } finally {
+      clearSessionWorkRoot("chat-doc");
+      rmSync(folder, { recursive: true, force: true });
+    }
   });
 
   it("closes the step in progress and leaves a pending one open for the open-steps gate", async () => {

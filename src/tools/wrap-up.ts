@@ -30,8 +30,19 @@
  *    progress, not ticked. A chat that handed "install the APK" to a worker
  *    closed its turn, and the list showed the install done with nothing
  *    installed (Label Check Sol, 2026-11-26).
+ *
+ * The recap is shown whole or not at all. It used to be cut at 1,500 characters
+ * without a word to the agent: a plan put up for approval ended mid-row, at
+ * scenario 9 of 13, with the build plan under it gone (Shop Helper, 2026-11-28).
+ * An over-long recap is now refused, and a document the user is asked to read
+ * (a plan, a spec) goes in `open`: the chat opens it beside the conversation,
+ * in the side panel's Overview, where all of it can be read.
  */
+import { existsSync, realpathSync } from "node:fs";
+import { relative, sep } from "node:path";
 import type { ToolDefinition, ToolResult } from "../types.js";
+import { confineToDir } from "../security/layer/file-access.js";
+import { sessionWorkRootOf } from "../workspace/paths.js";
 import { operationIdOf, sessionIdOf } from "../tool-execution/internal-args.js";
 import { opForbidsCapability, planModeForbidsCapability } from "../canonical-loop/public/plan-ledger.js";
 import { narrationPromisesFollowup } from "../canonical-loop/public/follow-up.js";
@@ -46,16 +57,19 @@ export interface WrapUp {
   recap: string;
   ask?: string;
   actions?: string[];
+  /** A markdown document in the chat's project, relative to its folder, that
+   *  the desktop chat opens beside the conversation. */
+  open?: string;
 }
 
-/** Room for a closing answer, not an essay. */
-export const RECAP_MAX_CHARS = 1500;
+/** Room for a closing answer, not a document. */
+export const RECAP_MAX_CHARS = 3000;
 
 const text = (v: unknown, max: number): string => (typeof v === "string" ? v.trim().slice(0, max) : "");
 
 /** The recap the arguments describe; null without one. Buttons need a question. */
 export function wrapUpOf(args: Record<string, unknown>): WrapUp | null {
-  const recap = text(args.recap, RECAP_MAX_CHARS);
+  const recap = typeof args.recap === "string" ? args.recap.trim() : "";
   if (!recap) return null;
   const wrap: WrapUp = { recap };
   const ask = text(args.ask, 120);
@@ -64,6 +78,32 @@ export function wrapUpOf(args: Record<string, unknown>): WrapUp | null {
   const actions = (Array.isArray(args.actions) ? args.actions : []).map((a) => text(a, 30)).filter(Boolean).slice(0, 2);
   if (actions.length > 0) wrap.actions = actions;
   return wrap;
+}
+
+/** The refusal for a recap too long to show whole; null when it fits. */
+function tooLongRefusal(recap: string): string | null {
+  if (recap.length <= RECAP_MAX_CHARS) return null;
+  return (
+    `Not shown: the recap is ${recap.length} characters and the limit is ${RECAP_MAX_CHARS}; a cut one would end mid-sentence. ` +
+    "The recap is your closing answer, not the document. If it is long because it carries a plan, a spec or a list the user " +
+    "must read, write that to a markdown file in the project and pass its path in `open`: it opens beside the chat, where " +
+    "they read all of it. Then call wrap_up again with a recap that says what the document is, what you decided, and what you need from them."
+  );
+}
+
+/**
+ * The document `open` names, relative to the chat's folder with forward
+ * slashes (what GET /api/session-folder/doc serves), or why it cannot be
+ * opened.
+ */
+function documentToOpen(open: unknown, sessionId: string): { path: string } | { error: string } | null {
+  const asked = typeof open === "string" ? open.trim() : "";
+  if (!asked) return null;
+  const root = sessionWorkRootOf(sessionId);
+  if (!root) return { error: "`open` shows a document from this chat's project folder, and this chat has none. Leave `open` out and put what the user must read in the recap." };
+  const file = asked.toLowerCase().endsWith(".md") ? confineToDir(root, asked) : null;
+  if (!file || !existsSync(file)) return { error: `\`open\` takes a markdown file inside ${root}; "${asked}" is not one that exists there. Write the document first, or fix the path.` };
+  return { path: relative(realpathSync(root), file).split(sep).join("/") };
 }
 
 /** When each piece of background work this chat started and has not seen end
@@ -129,7 +169,9 @@ export const wrapUpTool: ToolDefinition = {
     "last paragraph of your reply: what you changed, how you checked it, and what is not done or not verified, in a few plain " +
     "sentences (markdown is fine). Write no other closing text: the recap is the answer. Only when the next move is the user's " +
     "(a choice, a go-ahead, an approval), add one short question in `ask` with one or two short answer buttons in `actions` " +
-    "(1-3 words each, your recommendation first); a button sends its words as the user's reply. Call it once: the turn ends " +
+    "(1-3 words each, your recommendation first); a button sends its words as the user's reply. When you ask the user to " +
+    "approve or read a document you wrote (a plan, a spec), pass its path in `open`: it opens beside the chat so they read all " +
+    "of it, and the recap only says what it is and what you need from them. Call it once: the turn ends " +
     "when it succeeds. With steps of your plan still not started and no question, it is refused once: do them, or say in the " +
     "recap what stops you. Skip it for a short answer or plain conversation.",
   parameters: {
@@ -138,13 +180,19 @@ export const wrapUpTool: ToolDefinition = {
       recap: { type: "string", description: "Your closing answer: what you changed, how you checked it, what is not done or not verified." },
       ask: { type: "string", description: "One short question, only when the user must decide or approve something." },
       actions: { type: "array", items: { type: "string" }, description: "One or two short answers to `ask`, recommendation first." },
+      open: { type: "string", description: "A markdown file in the project (a plan, a spec) to open beside the chat for the user to read in full." },
     },
     required: ["recap"],
   },
   async execute(args): Promise<ToolResult> {
     const wrapUp = wrapUpOf(args);
     if (wrapUp === null) return { content: "wrap_up needs a recap.", isError: true };
+    const tooLong = tooLongRefusal(wrapUp.recap);
+    if (tooLong) return { content: tooLong, isError: true };
     const sessionId = (sessionIdOf(args) ?? "").trim();
+    const doc = documentToOpen(args.open, sessionId);
+    if (doc && "error" in doc) return { content: doc.error, isError: true };
+    if (doc) wrapUp.open = doc.path;
     const liveWork = sessionId ? liveBackgroundWork(sessionId) : [];
     if (sessionId && !wrapUp.ask && liveWork.length === 0) {
       const refusal = openStepsRefusal(sessionId, operationIdOf(args)) ?? namedNextStepRefusal(operationIdOf(args), wrapUp.recap);
@@ -153,6 +201,7 @@ export const wrapUpTool: ToolDefinition = {
     const op = operationIdOf(args) ? readOp(operationIdOf(args)!) : null;
     const plan = finishCurrentStep(sessionId, liveWork, op ? op.startedAt ?? op.createdAt : undefined);
     const said = wrapUp.ask ? " The question is shown with its buttons: end your turn here and wait for the answer." : "";
-    return { content: `Shown to the user as the turn's recap.${said}`, metadata: { wrapUp, ...(plan.length > 0 ? { plan } : {}) } };
+    const opened = wrapUp.open ? ` ${wrapUp.open} is opened beside the chat.` : "";
+    return { content: `Shown to the user as the turn's recap.${opened}${said}`, metadata: { wrapUp, ...(plan.length > 0 ? { plan } : {}) } };
   },
 };

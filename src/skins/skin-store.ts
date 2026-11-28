@@ -83,10 +83,15 @@ const num = (v: unknown, min: number, max: number, dflt: number): number =>
 const fileName = (v: unknown): string | undefined =>
   typeof v === "string" && /^[A-Za-z0-9][A-Za-z0-9._-]{0,119}$/.test(v) && !v.includes("..") ? v : undefined;
 
-/** A folder-safe slug: lowercase letters, digits and dashes, at most 40. */
+/** The start of every slug of a theme shipped with the app (builtin-skins.ts). */
+export const BUILTIN_SKIN_PREFIX = "lax-";
+
+/** A folder-safe slug: lowercase letters, digits and dashes, at most 40, and
+ *  never one a built-in theme could have. */
 export function skinSlug(name: string): string {
-  const s = name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40).replace(/-+$/, "");
-  return s || "theme";
+  const s = name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
+  const own = s.startsWith(BUILTIN_SKIN_PREFIX) ? `my-${s}` : s;
+  return own.slice(0, 40).replace(/-+$/, "") || "theme";
 }
 
 /**

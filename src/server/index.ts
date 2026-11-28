@@ -386,6 +386,12 @@ export async function startServer(config: LAXConfig) {
         bootLogger.warn(`[watchdog] start failed: ${(e as Error).message}`);
       }
     })();
+
+    // A seasonal built-in theme turns itself on once, and back off when its
+    // season ends (skins/seasonal-skin.ts); checked now and hourly.
+    void import("../skins/seasonal-skin.js")
+      .then(m => { m.startSeasonalSkin(); })
+      .catch(e => bootLogger.warn(`[skins] seasonal check not started: ${(e as Error).message}`));
   });
 
   // Dev-server idle sweeper — stops full-stack app backends left untouched, so

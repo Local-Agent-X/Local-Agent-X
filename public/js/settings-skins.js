@@ -1,8 +1,9 @@
 // Settings → Appearance → My themes: the skin library (src/skins/). Each
 // theme is a background picture or video, colors, how see-through the panels
 // are and a moving layer; skin.js paints the one that is on. The list shows
-// the built-in look first and then the user's themes; clicking one turns it
-// on and opens it for editing below.
+// the built-in look first, then the themes that come with the app, then the
+// user's own; clicking one turns it on and opens it for editing below. A
+// theme that comes with the app is not edited: the user makes their own copy.
 //
 // The editor saves as you go and repaints the window while a slider moves,
 // so there is nothing to apply: what you see is what is saved. Files go up
@@ -42,16 +43,18 @@
     if (s.effect) parts.push(s.effect.kind === 'custom' ? 'its own moving layer' : s.effect.kind);
     return parts.join(', ') || 'Nothing set yet';
   }
+  function themeCard(s, active) {
+    var image = s.background && !isVideo(s.background) ? 'background-image:url(&quot;' + esc(window.laxSkin.fileUrl(s, s.background)) + '&quot;)' : '';
+    var chips = COLORS.filter(function (c) { return s.colors[c[0]]; }).map(function (c) { return '<span title="' + c[1] + '" style="background:#' + esc(s.colors[c[0]]) + '"></span>'; }).join('');
+    return card(s.slug, s.name, (s.builtin ? 'Comes with the app · ' : '') + describe(s), '<div class="skin-card-preview" style="' + image + '">' + chips + '</div>', s.slug === active);
+  }
   function renderList() {
     var el = $('skin-list');
     if (!el || !window.laxSkin) return;
     var active = window.laxSkin.active();
     el.innerHTML = card('', 'Built-in look', 'The mode and theme chosen above', '<div class="skin-card-preview"></div>', !active) +
-      skins().map(function (s) {
-        var image = s.background && !isVideo(s.background) ? 'background-image:url(&quot;' + esc(window.laxSkin.fileUrl(s, s.background)) + '&quot;)' : '';
-        var chips = COLORS.filter(function (c) { return s.colors[c[0]]; }).map(function (c) { return '<span title="' + c[1] + '" style="background:#' + esc(s.colors[c[0]]) + '"></span>'; }).join('');
-        return card(s.slug, s.name, describe(s), '<div class="skin-card-preview" style="' + image + '">' + chips + '</div>', s.slug === active);
-      }).join('');
+      skins().filter(function (s) { return s.builtin; }).concat(skins().filter(function (s) { return !s.builtin; }))
+        .map(function (s) { return themeCard(s, active); }).join('');
     if (editing && !current()) closeEditor();
   }
 
@@ -62,7 +65,17 @@
   function options(list, picked) {
     return list.map(function (o) { return '<option value="' + esc(o[0]) + '"' + (o[0] === picked ? ' selected' : '') + '>' + esc(o[1]) + '</option>'; }).join('');
   }
+  /** A theme that comes with the app: nothing to edit, one way to get an editable one. */
+  function renderBuiltin(s) {
+    var ed = $('skin-editor');
+    ed.style.display = '';
+    ed.innerHTML = '<div class="section-title">' + esc(s.name) + '</div>' +
+      '<div class="section-desc">This theme comes with the app, so it stays as it is. To change its picture, colors or moving layer, make your own copy and edit that.</div>' +
+      '<div class="btn-row"><button type="button" class="action-btn primary" id="skin-copy">Make my own copy</button>' +
+      '<button type="button" class="action-btn secondary" id="skin-close">Done</button></div>';
+  }
   function renderEditor(s) {
+    if (s.builtin) return renderBuiltin(s);
     var fx = s.effect || { kind: '', density: 1, speed: 1, size: 1, reactive: false };
     var kinds = [['', 'None']].concat(window.laxEffects.list().map(function (e) { return [e.id, e.label]; }));
     if (s.code) kinds.push(['custom', 'Its own (written by the agent)']);
@@ -121,7 +134,7 @@
   /** Repaint from the fields at once; the save follows a moment later. */
   function changed() {
     var s = current();
-    if (!s) return;
+    if (!s || s.builtin) return;
     var d = draft(), shown = Object.assign({}, s, d, { colors: {}, effect: d.effect || undefined });
     Object.keys(d.colors).forEach(function (k) { if (d.colors[k]) shown.colors[k] = d.colors[k]; });
     window.laxSkin.draft(shown);
@@ -130,7 +143,7 @@
   }
   async function save() {
     clearTimeout(saveTimer); saveTimer = null;
-    if (!editing) return;
+    if (!editing || (current() || {}).builtin) return;
     if (await post('/api/skins/save', { ref: editing, skin: draft() }, 'Saved.')) await window.laxSkin.load();
   }
 
@@ -176,6 +189,10 @@
     ed.addEventListener('click', async function (ev) {
       var id = ev.target.id;
       if (id === 'skin-close') { if (saveTimer) await save(); closeEditor(); }
+      else if (id === 'skin-copy') {
+        var made = await post('/api/skins/copy', { skin: editing }, 'Made your own copy. Change anything below.');
+        if (made) { await window.laxSkin.load(); open(made.skin.slug); }
+      }
       else if (id === 'skin-bg-remove') {
         ev.preventDefault();
         if (await post('/api/skins/remove-background', { skin: editing }, 'Background removed.')) { await window.laxSkin.load(); open(editing); }

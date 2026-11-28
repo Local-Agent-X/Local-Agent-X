@@ -12,20 +12,21 @@ import { readValidatedFile } from "../security/layer/index.js";
 import { applySettings } from "../settings-apply.js";
 import { loadSettings } from "../settings.js";
 import {
-  SKIN_BUILTIN_EFFECTS, SKIN_COLOR_ROLES, SKIN_FITS, findSkin, listSkins, saveSkin, type Skin, type SkinInput,
+  SKIN_BUILTIN_EFFECTS, SKIN_COLOR_ROLES, SKIN_FITS, findSkin, saveSkin, type Skin, type SkinInput,
 } from "../skins/skin-store.js";
 import { SKIN_BACKGROUND_EXT, clearSkinBackground, removeSkin, setSkinBackground, setSkinEffectCode } from "../skins/skin-files.js";
+import { copyBuiltinSkin, findBuiltinSkin, isBuiltinSkin, listAllSkins, type BuiltinSkin } from "../skins/builtin-skins.js";
 
 const ACTIONS = ["list", "get", "save", "set_background", "clear_background", "set_effect_code", "apply", "remove"] as const;
 
 const activeSlug = (): string => String((loadSettings() as Record<string, unknown>).skin ?? "");
 
 /** One skin as the agent reads it. */
-export function describeSkin(s: Skin): string {
+export function describeSkin(s: Skin | BuiltinSkin): string {
   const colors = SKIN_COLOR_ROLES.filter((r) => s.colors[r]).map((r) => `${r} #${s.colors[r]}`).join(", ");
   const fx = s.effect;
   return [
-    `${s.name}${activeSlug() === s.slug ? " (on now)" : ""}`,
+    `${s.name}${isBuiltinSkin(s) ? " (built in; to change it, save a theme with copy_of)" : ""}${activeSlug() === s.slug ? " (on now)" : ""}`,
     `Colors: ${colors || "none (the chosen palette's colors are used)"}`,
     `Background: ${s.background ? `${s.background}, ${s.fit}, blur ${s.blur}px, dim ${s.dim}` : "none"}`,
     `App graphic (the agent figure behind the chat): ${s.graphic ?? !s.background ? "shown" : "hidden"}`,
@@ -62,14 +63,14 @@ async function turnOn(slug: string): Promise<void> {
   await applySettings({ skin: slug });
 }
 
-const done = (verb: string, s: Skin, extra = ""): ToolResult =>
+const done = (verb: string, s: Skin | BuiltinSkin, extra = ""): ToolResult =>
   ok(`${verb}${extra}\n${describeSkin(s)}`, { skin: s.name });
 
 async function run(args: Record<string, unknown>): Promise<ToolResult> {
   const action = String(args.action ?? "");
   const name = typeof args.name === "string" ? args.name.trim() : "";
   if (action === "list") {
-    const skins = listSkins();
+    const skins = listAllSkins();
     if (!skins.length) return ok("No themes are saved yet. Make one with action \"save\".");
     return ok(skins.map(describeSkin).join("\n\n"), { skins: skins.map((s) => s.name) });
   }
@@ -80,12 +81,20 @@ async function run(args: Record<string, unknown>): Promise<ToolResult> {
   if (!name) return err(`action "${action}" needs the theme's name.`);
   if (action === "save") {
     const existing = findSkin(name);
-    const skin = saveSkin(inputOf(args), existing?.slug);
+    const copyOf = typeof args.copy_of === "string" ? args.copy_of.trim() : "";
+    if (copyOf && existing) return err(`There is already a theme named "${existing.name}"; a copy needs a name of its own.`);
+    // A built-in theme is never written: the user gets their own copy, and the changes land on that.
+    const skin = saveSkin(inputOf(args), copyOf ? (await copyBuiltinSkin(copyOf, name)).slug : existing?.slug);
     if (args.apply !== false) await turnOn(skin.slug);
     return done(existing ? "Updated theme:" : "Saved theme:", skin, args.apply !== false ? " (it is on now)" : "");
   }
+  // A theme that comes with the app, when the user has none of that name.
+  const builtin = findSkin(name) ? null : findBuiltinSkin(name);
+  if (builtin && action === "get") return ok(describeSkin(builtin));
+  if (builtin && action === "apply") { await turnOn(builtin.slug); return done("Turned on:", builtin); }
+  if (builtin) return err(`${builtin.name} comes with the app and is not changed or removed. To change it, make the user's own copy first: action "save" with a name and copy_of "${builtin.name}". To turn it off: action "apply", name "none".`);
   const skin = findSkin(name);
-  if (!skin) return err(`No saved theme "${name}". Saved: ${listSkins().map((x) => x.name).join(", ") || "none"}.`);
+  if (!skin) return err(`No saved theme "${name}". Saved: ${listAllSkins().map((x) => x.name).join(", ") || "none"}.`);
   if (action === "get") return ok(describeSkin(skin));
   if (action === "apply") { await turnOn(skin.slug); return done("Turned on:", skin); }
   if (action === "set_background") {
@@ -118,6 +127,7 @@ export const skinTool: ToolDefinition = {
     "The look of this app's own window: the user's custom themes (\"skins\"). A theme has a background picture or video, colors, " +
     "see-through panels and a moving layer behind the chat and sidebars. Use it when the user asks to restyle, theme or decorate the app " +
     "(\"make it Christmassy\", \"put my photo behind the chat\", \"animated background\"). " +
+    "The app ships built-in themes too (list shows them): turn one on with apply; to change one, save with copy_of, which starts the user's own copy of it. " +
     "Actions: list; get; save (create or change, and turn it on unless apply:false: colors {bg, surface, text, accent} as hex, " +
     `fit ${SKIN_FITS.join(" | ")}, opacity 0.15–1 (how solid the panels are; lower shows more background), blur 0–40, dim 0–0.9, ` +
     "graphic true | false (whether the app's own agent-figure graphic shows behind the chat; by default it is hidden once the theme has a background), " +
@@ -142,6 +152,7 @@ export const skinTool: ToolDefinition = {
       dim: { type: "number", description: "(save) 0–0.9: how far the background fades toward the base color, so text stays readable." },
       graphic: { type: "boolean", description: "(save) Show the app's own graphic (the agent figure and skyline) behind the chat, over the theme's background." },
       effect: { description: "(save) The moving layer: {kind, density, speed, size, reactive}, or \"none\"." },
+      copy_of: { type: "string", description: "(save) A built-in theme to start the new theme from: its picture, colors and moving layer are copied, then the other fields given are applied." },
       apply: { type: "boolean", description: "(save) false saves without turning it on." },
       path: { type: "string", description: "(set_background) The picture or video to copy in." },
       code: { type: "string", description: "(set_effect_code) JavaScript defining draw(ctx, s, dt)." },

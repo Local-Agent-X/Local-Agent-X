@@ -32,6 +32,30 @@ beforeEach(() => {
   broadcastAll.mockReset();
 });
 
+describe("/api/skins, the themes that come with the app", () => {
+  it("can be turned on, and is changed through the user's own copy", async () => {
+    setSetting("skin", "lax-christmas");
+    expect(activeSkinSlug()).toBe("lax-christmas");
+    // The shipped one is not in the user's library, so nothing here can write to it.
+    expect((await call("POST", "/api/skins/save", { ref: "lax-christmas", skin: { blur: 9 } })).status).toBe(400);
+    expect((await call("POST", "/api/skins/remove", { skin: "lax-christmas" })).status).toBe(404);
+    const copy = await call("POST", "/api/skins/copy", { skin: "lax-christmas" });
+    expect(copy.body.skin).toMatchObject({ slug: "christmas", background: "background.webp" });
+    expect(broadcastAll).toHaveBeenCalledWith({ type: "settings_changed", settings: { skins: true } });
+    expect((await call("POST", "/api/skins/copy", { skin: "nope" })).status).toBe(400);
+  });
+
+  it("the seasonal notice is shown until answered, and switching back restores the look", async () => {
+    setSetting("skin", "lax-christmas");
+    setSetting("seasonalSkin", { season: "lax-christmas@2026", status: "on", previous: "", noticed: false });
+    expect((await call("GET", "/api/skins")).body.notice).toEqual({ slug: "lax-christmas", name: "Christmas" });
+    expect((await call("POST", "/api/skins/season", { keep: false }, "agent")).status).toBe(403);
+    expect((await call("POST", "/api/skins/season", { keep: false })).status).toBe(200);
+    const after = await call("GET", "/api/skins");
+    expect(after.body).toMatchObject({ active: "", notice: null });
+  });
+});
+
 describe("/api/skins", () => {
   it("saves a theme, lists it with the effects the page can draw, and tells open windows", async () => {
     const saved = await call("POST", "/api/skins/save", { skin: { name: "Winter Lodge", opacity: 0.5, slug: "../evil", background: "../x.png", effect: { kind: "snow" } } });
@@ -40,7 +64,8 @@ describe("/api/skins", () => {
     expect(saved.body.skin.background).toBeUndefined();
     expect(broadcastAll).toHaveBeenCalledWith({ type: "settings_changed", settings: { skins: true } });
     const listed = await call("GET", "/api/skins", undefined, "readonly");
-    expect(listed.body).toMatchObject({ active: "", skins: [{ slug: "winter-lodge" }] });
+    // The user's own first, then the ones that come with the app.
+    expect(listed.body).toMatchObject({ active: "", notice: null, skins: [{ slug: "winter-lodge" }, { slug: "lax-christmas", builtin: true }] });
     expect(listed.body.effects).toContain("snow");
   });
 

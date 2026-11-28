@@ -1,0 +1,27 @@
+{
+  "name": "Christmas",
+  "colors": {
+    "bg": "060B16",
+    "surface": "0E1626",
+    "text": "F3F7FF",
+    "accent": "D42A3C"
+  },
+  "background": "background.webp",
+  "fit": "cover",
+  "opacity": 0.72,
+  "blur": 0,
+  "dim": 0.25,
+  "graphic": false,
+  "effect": {
+    "kind": "snow",
+    "density": 1.2,
+    "speed": 0.8,
+    "size": 1,
+    "reactive": false
+  },
+  "season": {
+    "from": "12-01",
+    "until": "01-02"
+  },
+  "updatedAt": "2026-11-28T00:00:00.000Z"
+}

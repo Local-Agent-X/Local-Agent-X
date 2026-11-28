@@ -53,6 +53,23 @@ describe("skin tool", () => {
     expect((await call({ action: "clear_background", name: "Beach" })).content).toMatch(/Background: none/);
   });
 
+  it("turns a built-in theme on, and changes it through the user's own copy", async () => {
+    expect((await call({ action: "list" })).content).toMatch(/Christmas \(built in/);
+    expect((await call({ action: "apply", name: "Christmas" })).content).toMatch(/^Turned on:/);
+    expect(activeSkin()).toBe("lax-christmas");
+    expect((await call({ action: "remove", name: "Christmas" })).isError).toBe(true);
+    expect((await call({ action: "set_background", name: "Christmas", path: "x.png" })).content).toMatch(/copy_of/);
+    const changed = await call({ action: "save", name: "Snowier", copy_of: "Christmas", effect: { kind: "snow", density: 2.5 } });
+    expect(changed.content).toMatch(/^Saved theme: \(it is on now\)\nSnowier \(on now\)/);
+    // The copy kept the shipped picture, took the change, and is the one now on.
+    const copy = findSkin("Snowier")!;
+    expect(copy).toMatchObject({ background: "background.webp", effect: { density: 2.5 } });
+    expect(activeSkin()).toBe(copy.slug);
+    // A theme of the user's own may share the built-in one's name; it starts empty.
+    expect((await call({ action: "save", name: "Christmas", apply: false })).content).toMatch(/Background: none/);
+    expect((await call({ action: "save", name: "Christmas", copy_of: "Christmas" })).isError).toBe(true);
+  });
+
   it("saves its own moving layer for a theme", async () => {
     await call({ action: "save", name: "Meter", apply: false });
     const r = await call({ action: "set_effect_code", name: "Meter", code: "function draw(ctx, s, dt) { ctx.fillRect(0, s.h - 4, s.w * s.context, 4); }" });

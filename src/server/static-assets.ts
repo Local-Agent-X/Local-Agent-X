@@ -152,7 +152,7 @@ export function servePublicAsset(method: string, url: URL, req: IncomingMessage,
   const stat = statSync(file);
   if (!stat.isFile()) return false;
   const ext = file.split(".").pop() || "";
-  const contentTypes: Record<string, string> = { html: "text/html", css: "text/css", js: "application/javascript", json: "application/json", svg: "image/svg+xml", png: "image/png", ico: "image/x-icon" };
+  const contentTypes: Record<string, string> = { html: "text/html", css: "text/css", js: "application/javascript", json: "application/json", svg: "image/svg+xml", png: "image/png", ico: "image/x-icon", webp: "image/webp" };
   const headers: Record<string, string> = { "Content-Type": contentTypes[ext] || "application/octet-stream" };
   if (ext === "html") {
     const page = (file.split(/[/\\]/).pop() || "").replace(/\.html$/i, "");

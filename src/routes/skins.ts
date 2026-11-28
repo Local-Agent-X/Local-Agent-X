@@ -2,11 +2,14 @@
 // (public/js/settings-skins.js) and the layer that paints a skin
 // (public/js/skin.js).
 //
-// GET  /api/skins                    → { skins: Skin[], active: slug | "", effects: string[] }
+// GET  /api/skins                    → { skins: Skin[], active: slug | "", effects: string[], notice: { slug, name } | null }
+//                                      skins: the user's own, then the built-in ones (builtin: true)
 // POST /api/skins/save               { ref?, skin: { name, colors, fit, opacity, blur, dim, graphic, effect } }
 // POST /api/skins/background         { skin, upload: "/uploads/<file>", name }  — copies a file the page uploaded
 // POST /api/skins/remove-background  { skin }
 // POST /api/skins/remove             { skin }
+// POST /api/skins/copy               { skin }  — the user's own copy of a built-in theme, to change
+// POST /api/skins/season             { keep }  — the answer to the seasonal theme's one-time notice
 //
 // Which skin is on is the `skin` setting, saved through POST /api/settings
 // like the palette. Files arrive through the ordinary /api/upload (its size,
@@ -20,7 +23,9 @@ import type { RouteHandler } from "../server-context.js";
 import { jsonResponse, safeParseBody } from "../server-utils.js";
 import { applySettings } from "../settings-apply.js";
 import { loadSettings } from "../settings.js";
-import { SKIN_BUILTIN_EFFECTS, findSkin, listSkins, saveSkin, type SkinInput } from "../skins/skin-store.js";
+import { SKIN_BUILTIN_EFFECTS, findSkin, saveSkin, type SkinInput } from "../skins/skin-store.js";
+import { copyBuiltinSkin, findAnySkin, listAllSkins } from "../skins/builtin-skins.js";
+import { answerSeasonalNotice, pendingSeasonalNotice } from "../skins/seasonal-skin.js";
 import { clearSkinBackground, removeSkin, setSkinBackground } from "../skins/skin-files.js";
 import { uploadedFile } from "./brands.js";
 
@@ -29,7 +34,7 @@ const str = (v: unknown): string => (typeof v === "string" ? v : "");
 /** The skin that is on, or "" when it is the built-in look (or the skin is gone). */
 export function activeSkinSlug(): string {
   const slug = str((loadSettings() as Record<string, unknown>).skin);
-  return slug && findSkin(slug)?.slug === slug ? slug : "";
+  return slug && findAnySkin(slug)?.slug === slug ? slug : "";
 }
 
 /** The fields the page may set: everything but the files, which have their own calls. */
@@ -46,7 +51,7 @@ export const handleSkinRoutes: RouteHandler = async (method, url, req, res, ctx,
   if (role === "agent") { json(403, { error: "Themes are edited by the user in Settings; the agent uses its skin tool." }); return true; }
 
   if (method === "GET" && url.pathname === "/api/skins") {
-    json(200, { skins: listSkins(), active: activeSkinSlug(), effects: [...SKIN_BUILTIN_EFFECTS] });
+    json(200, { skins: listAllSkins(), active: activeSkinSlug(), effects: [...SKIN_BUILTIN_EFFECTS], notice: pendingSeasonalNotice() });
     return true;
   }
   if (method !== "POST") return false;
@@ -61,6 +66,16 @@ export const handleSkinRoutes: RouteHandler = async (method, url, req, res, ctx,
   try {
     if (url.pathname === "/api/skins/save") {
       changed({ skin: saveSkin(inputOf(body.skin), str(body.ref) || undefined) });
+      return true;
+    }
+    if (url.pathname === "/api/skins/season") {
+      // Going back turns the skin off through the `skin` setting, which every tab follows.
+      await answerSeasonalNotice(body.keep !== false);
+      changed({});
+      return true;
+    }
+    if (url.pathname === "/api/skins/copy") {
+      changed({ skin: await copyBuiltinSkin(str(body.skin)) });
       return true;
     }
     const skin = findSkin(str(body.skin));

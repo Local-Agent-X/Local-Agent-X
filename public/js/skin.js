@@ -1,7 +1,9 @@
 // ── The skin layer: the user's own look, painted onto the window ─────────
 // A skin (src/skins/skin-store.ts; "theme" in Settings) is data in the user's
-// own folder, never part of the app, so an update cannot undo it. This file
-// turns the active one into what the window shows:
+// own folder, never part of the app, so an update cannot undo it. The app
+// ships a few of its own too (`builtin`, src/skins/builtin-skins.ts), read
+// from public/builtin-skins/. This file turns the active one into what the
+// window shows:
 //   • colors    → the same CSS variables the built-in palettes set, written
 //                 inline on <html> so they win over whichever palette is on;
 //   • background → #skin-bg, a picture or a muted looping video behind the
@@ -24,10 +26,12 @@
   var GRAPHIC_KEY = 'lax_graphic';       // '0' = the built-in look hides the app's graphic
   var VARS = ['--bg', '--surface', '--surface-2', '--border', '--text', '--muted', '--hover', '--user-bg', '--agent-bg',
     '--input-bg', '--accent', '--accent-dim', '--skin-blur', '--skin-dim', '--panel-solid'];
-  var skins = [], active = '', shown = null, bgEl = null, codeOf = {};
+  var skins = [], active = '', shown = null, bgEl = null, codeOf = {}, notice = null;
 
   function token() { return (typeof AUTH_TOKEN === 'string' && AUTH_TOKEN) || new URLSearchParams(location.search).get('token') || localStorage.getItem('lax_token') || ''; }
   function fileUrl(skin, file) {
+    // A built-in skin's files are the app's own, served with the rest of the page.
+    if (skin.builtin) return '/builtin-skins/' + encodeURIComponent(skin.slug) + '/' + encodeURIComponent(file) + '?t=' + encodeURIComponent(skin.updatedAt || '');
     return '/skins/' + encodeURIComponent(skin.slug) + '/' + encodeURIComponent(file) + '?token=' + encodeURIComponent(token()) + '&t=' + encodeURIComponent(skin.updatedAt || '');
   }
   function rgb(hex) { return [0, 2, 4].map(function (i) { return parseInt(hex.slice(i, i + 2), 16); }); }
@@ -109,7 +113,7 @@
     var key = skin.slug + '@' + skin.updatedAt;
     if (!(key in codeOf)) {
       try {
-        var r = await fetch('/skins/' + encodeURIComponent(skin.slug) + '/' + encodeURIComponent(skin.code), { headers: { Authorization: 'Bearer ' + token() } });
+        var r = await fetch(fileUrl(skin, skin.code), { headers: { Authorization: 'Bearer ' + token() } });
         codeOf[key] = r.ok ? await r.text() : '';
       } catch (e) { codeOf[key] = ''; }
     }
@@ -148,6 +152,7 @@
       var data = await r.json();
       skins = Array.isArray(data.skins) ? data.skins : [];
       active = data.active || '';
+      notice = data.notice || null;
       paint(find(active));
       document.dispatchEvent(new CustomEvent('lax-skins-loaded'));
     } catch (e) { /* offline: the cached skin stays */ }
@@ -165,6 +170,8 @@
     use: use,
     list: function () { return skins; },
     active: function () { return active; },
+    /** The seasonal theme the app turned on and has not told the user about yet (skin-season.js). */
+    notice: function () { return notice; },
     /** Paint a skin as it is being edited, before its save lands. */
     draft: function (skin) { if (skin && skin.slug === active) paint(skin); },
     /** 'dark' | 'light' when the skin's panel color decides the mode, else null. */

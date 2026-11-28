@@ -2463,6 +2463,11 @@ body.no-hero #chat-bg{display:none}
 /* Settings → Appearance → My themes */
 .skin-card-preview{height:92px;background-color:var(--surface-2);background-size:cover;background-position:center;display:flex;align-items:flex-end;gap:5px;padding:8px}
 .skin-card-preview span{width:16px;height:16px;border-radius:4px;border:1px solid rgba(128,128,128,.5)}
+/* The seasonal theme's one-time notice (skin-season.js): above everything,
+   solid whatever the theme, so it reads over any background. */
+.skin-season-notice{position:fixed;left:50%;top:56px;transform:translateX(-50%);z-index:9000;display:flex;align-items:center;gap:16px;max-width:min(680px,calc(100vw - 32px));padding:14px 18px;background:var(--surface);color:var(--text);border:1px solid var(--accent-dim);border-radius:12px;box-shadow:0 10px 40px rgba(0,0,0,.45);font-size:13px;line-height:1.5}
+.skin-season-notice .btn-row{flex:none;margin:0}
+@media (max-width:640px){.skin-season-notice{flex-direction:column;align-items:stretch}}
 .skin-fields{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:14px 20px;margin-top:14px}
 .skin-fields input[type=range]{width:100%;accent-color:var(--accent)}
 .skin-color{display:flex;align-items:center;gap:8px;font-size:.78rem;color:var(--text)}

@@ -16,6 +16,15 @@ name: Rolling Installer (tracks main)
 #
 # The macOS path is the SAME signing + notarization flow as installer-release.yml
 # (same secrets), so the rolling .dmg is still a one-click, no-Gatekeeper install.
+#
+# The version the desktop update feed publishes is worked out here, not read
+# from desktop/package.json as committed: scripts/desktop-feed-version.mjs
+# numbers the build by its history (the `number-build` job), each platform job
+# stamps that number into its own checkout before building, and the publish job
+# refuses a feed that would go backwards. An installed app updates only when the
+# feed's number is higher than its own, so a build that changed the app has to
+# publish a higher number than the one before it. A manual run with `dry_run`
+# prints the number and checks it against the feed, and does nothing else.
 # The only difference vs the tagged release: no -p:InstallerSourceTag is passed,
 # so the csproj defaults to ref "main" / kind "heads". At install time the
 # installer resolves that ref to an immutable commit sha and downloads
@@ -51,12 +60,19 @@ on:
       - "scripts/build-mac-installer.sh"
       - "scripts/package-signed-mac-update.mjs"
       - "scripts/fetch-electron-bundle.mjs"
+      - "scripts/desktop-feed-version.mjs"
       - "desktop/package.json"
       - "desktop/package-lock.json"
       - "desktop/src/**"
       - "desktop/build/**"
       - ".github/workflows/installer-rolling.yml"
   workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Only work out the version this build would publish and check it against the feed. Builds, signs and publishes nothing."
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   contents: write   # softprops/action-gh-release needs write to publish the asset
@@ -68,8 +84,33 @@ env:
   ONNXRUNTIME_NODE_INSTALL_CUDA: skip
 
 jobs:
+  # One number for the whole run. Both platform jobs build from it, so they
+  # cannot publish different versions, and nothing below runs when the number
+  # is lower than the feed's or the run is a dry run.
+  number-build:
+    name: Number this build
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.number.outputs.version }}
+      publish: ${{ steps.number.outputs.publish }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          # The number is a count of commits, so it needs the whole history.
+          fetch-depth: 0
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+      - name: Work out the version and check it against the published feed
+        id: number
+        env:
+          DRY_RUN: ${{ inputs.dry_run }}
+        run: node scripts/desktop-feed-version.mjs plan
+
   build-windows-rolling:
     name: Windows rolling installer (.exe)
+    needs: number-build
+    if: needs.number-build.outputs.publish == 'true'
     runs-on: windows-latest
     env:
       AZURE_SIGN_TENANT_ID: ${{ secrets.AZURE_SIGN_TENANT_ID }}
@@ -117,6 +158,11 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: '22'
+
+      - name: Stamp this build's version into the desktop package
+        env:
+          FEED_VERSION: ${{ needs.number-build.outputs.version }}
+        run: node scripts/desktop-feed-version.mjs stamp
 
       - name: Build signed Windows desktop package and update metadata
         shell: pwsh
@@ -316,6 +362,8 @@ jobs:
 
   build-macos-rolling:
     name: macOS rolling installer (.dmg, signed + notarized)
+    needs: number-build
+    if: needs.number-build.outputs.publish == 'true'
     runs-on: macos-latest
     # KEYCHAIN_PATH is exported via $GITHUB_ENV in the first step below —
     # job-level `env` can't reference ${{ runner.* }}, only step-level can.
@@ -378,6 +426,11 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: '22'
+
+      - name: Stamp this build's version into the desktop package
+        env:
+          FEED_VERSION: ${{ needs.number-build.outputs.version }}
+        run: node scripts/desktop-feed-version.mjs stamp
 
       - name: Build signed and notarized macOS desktop packages and update metadata
         working-directory: desktop
@@ -652,6 +705,8 @@ jobs:
   # build cannot leave the building" (added after the 2026-07 rollback-journal wedge).
   gate-tests:
     name: Test gate (blocks publish to the fleet feed)
+    needs: number-build
+    if: needs.number-build.outputs.publish == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
@@ -740,6 +795,14 @@ jobs:
           await writeFile("runtime-manifest.json", `${JSON.stringify(manifest, null, 2)}\n`, "utf8");
           NODE
           cat runtime-manifest.json
+
+      - name: Refuse a feed that would go backwards
+        # Checked again here, on the metadata the platform jobs built: a newer
+        # run may have published while this one was building.
+        run: >-
+          node scripts/desktop-feed-version.mjs guard
+          dist/windows-installer-rolling/desktop/release/latest.yml
+          dist/macos-installer-rolling/desktop/release/latest-mac.yml
 
       - name: Publish signed native desktop update feed
         # One release mutation after both platform jobs succeed keeps metadata

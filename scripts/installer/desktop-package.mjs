@@ -9,7 +9,7 @@ import { fetchWithRetry } from "./download.mjs";
 export const DESKTOP_FEED_ROOT =
   "https://github.com/Local-Agent-X/Local-Agent-X/releases/download/desktop-stable";
 
-function parseMetadata(text) {
+export function parseMetadata(text) {
   const version = text.match(/^version:\s*['"]?([0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?)['"]?\s*$/m)?.[1];
   if (!version) throw new Error("Desktop update metadata has no valid version.");
   const files = [];

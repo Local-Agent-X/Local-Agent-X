@@ -6,8 +6,8 @@
  *        The chat `sessionId` becomes the collab's host. One ordinary chat is
  *        made per member, pinned to its model, and the research starts;
  *        nothing is waited for. `steps` is 1 (research only), 2 (and
- *        challenge) or 3 (and answer); `depth` is "standard" or "deep". Refused from a code session: a research collab's
- *        members are chats.
+ *        challenge) or 3 (and answer); `depth` is "standard" or "deep". Refused from a code session (a research collab's
+ *        members are chats) and from a personal agent's chat.
  *   POST /api/collab/stop   {id}
  *
  * Open tabs are told to re-read by a `collab_changed` frame.
@@ -20,7 +20,8 @@ import { loadSettings } from "../../settings.js";
 import { PROVIDERS } from "../../providers/registry.js";
 import { localProviderDecision } from "../../local-only-policy.js";
 import { isPinnableSessionId, parseModelPin, sessionModelPins } from "../../session/model-pin.js";
-import { sessionModeOf } from "../../session/mode.js";
+import { sessionModeOf, type ChatMode } from "../../session/mode.js";
+import { boundAgentOf } from "../../session/agent-binding.js";
 import { closeIfCutOff, runCollab, setCollabChangedListener, stopCollab } from "../../session/collab-run.js";
 import {
   chatIdsOf, getCollab, listCollabs, liveCollabHostedBy, saveNewCollab,
@@ -126,6 +127,19 @@ function readStart(ctx: ServerContext, body: Record<string, unknown>): StartRequ
   return { hostId, question, steps, depth: depth as CollabDepth, members: parsed.members };
 }
 
+/** Why a collab may not start from this chat, or undefined when it may. */
+export function collabHostRefusal(host: { id: string; mode?: ChatMode }): string | undefined {
+  if (sessionModeOf(host) === "code") return "Start a research collab from a chat, not a code session.";
+  // A collab is the user's research, and its result is written by a turn in
+  // the chat it started from: in a personal agent's chat that turn would be
+  // the agent's, under the agent's tools.
+  if (boundAgentOf(host.id)) return "Start a research collab from an ordinary chat, not a personal agent's.";
+  if (liveCollabHostedBy(host.id)) return "This chat already has a collab running. Stop it first.";
+  // A turn rewrites the whole chat when it ends: rows saved under it would be lost.
+  if (hasActiveTurn(host.id)) return "This chat is in the middle of a turn. Start the collab when it has finished.";
+  return undefined;
+}
+
 async function start(ctx: ServerContext, body: Record<string, unknown>): Promise<{ status: number; data: unknown }> {
   const asked = readStart(ctx, body);
   if ("error" in asked) return { status: 400, data: { error: asked.error } };
@@ -133,10 +147,8 @@ async function start(ctx: ServerContext, body: Record<string, unknown>): Promise
   const now = Date.now();
   // A chat the user has not written in yet exists only in their browser.
   const host = ctx.sessionStore.load(hostId) ?? { id: hostId, title: short(question, 60), messages: [], createdAt: now, updatedAt: now };
-  if (sessionModeOf(host) === "code") return { status: 409, data: { error: "Start a research collab from a chat, not a code session." } };
-  if (liveCollabHostedBy(hostId)) return { status: 409, data: { error: "This chat already has a collab running. Stop it first." } };
-  // A turn rewrites the whole chat when it ends: rows saved under it would be lost.
-  if (hasActiveTurn(hostId)) return { status: 409, data: { error: "This chat is in the middle of a turn. Start the collab when it has finished." } };
+  const refused = collabHostRefusal(host);
+  if (refused) return { status: 409, data: { error: refused } };
 
   const id = `collab-${randomBytes(6).toString("hex")}`;
   const members: CollabMember[] = [];

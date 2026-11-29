@@ -79,6 +79,36 @@ describe("the collab card on the chat page", () => {
     expect(api.takeCommand()).toBe(false);
   });
 
+  it("offers no Collab in a personal agent's chat, even when the agent list arrives after the chat is shown", async () => {
+    let agentChats: string[] = [];
+    (window as { laxPersonalAgents?: unknown }).laxPersonalAgents = { isAgentChat: (id: string) => agentChats.includes(id) };
+    try {
+      let tick = () => {};
+      chats.push({ id: "bob", title: "Bob", messages: [] });
+      open("bob");
+      api = new Function("chats", "apiFetch", "chatModeOf", "saveChats", "renderSidebar", "syncChatsFromServer", "setInterval", "hydrateChat",
+        `${src}\nreturn laxCollab;`)(chats, apiFetch, chatModeOf, () => {}, () => {}, () => {}, (fn: () => void) => { tick = fn; return 1; }, hydrateChat);
+      await flush();
+      expect(btn().style.display).toBe("");
+      // The agents are read: Bob's chat is his own, so the button goes, and the
+      // card and /collab do nothing there.
+      agentChats = ["bob"];
+      tick();
+      expect(btn().style.display).toBe("none");
+      api.open();
+      await flush();
+      expect(document.getElementById("collab-card")).toBeNull();
+      (document.getElementById("msg-input") as HTMLTextAreaElement).value = "/collab anything";
+      expect(api.takeCommand()).toBe(false);
+      // An ordinary chat still offers it.
+      open("solo");
+      tick();
+      expect(btn().style.display).toBe("");
+    } finally {
+      delete (window as { laxPersonalAgents?: unknown }).laxPersonalAgents;
+    }
+  });
+
   it("says which turns a collab runs, and starts with this chat's model then one from each other provider", () => {
     expect(api.costText(3, 1, "standard")).toBe("3 research turns, then one turn in this chat to write the result. Each turn is billed to that model’s account.");
     expect(api.costText(3, 3, "deep")).toContain("3 research turns (deep: each takes longer), then 3 turns checking each other’s claims, then up to 9 short turns answering challenges and settling what is still disputed, then one turn in this chat");

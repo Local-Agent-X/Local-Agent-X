@@ -15,7 +15,8 @@
 //
 // External deps: apiFetch (shared-api.js); chats, saveChats, renderSidebar
 // (app-state.js, app-sidebar-render.js); chatModeOf (sidebar-mode.js);
-// syncChatsFromServer, hydrateChat (app-sync.js); laxChatTiles (chat-tiles.js).
+// syncChatsFromServer, hydrateChat (app-sync.js); laxChatTiles (chat-tiles.js);
+// laxPersonalAgents (personal-agents.js), whose chats host no collab.
 
 var laxCollab = (function () {
   var MAX_MEMBERS = 4;
@@ -29,6 +30,17 @@ var laxCollab = (function () {
   function active() { try { return window.activeChat || null; } catch (e) { return null; } }
   function chatList() { return typeof chats !== 'undefined' && Array.isArray(chats) ? chats : []; }
   function isLive(c) { return c.state === 'running'; }
+
+  /** A chat a collab can start from: not a code session, and not a personal
+   *  agent's own chat (the server refuses both, routes/agents/collab.ts). */
+  function canHost(chat) {
+    if (!chat || chatModeOf(chat) === 'code') return false;
+    try { return !(window.laxPersonalAgents && window.laxPersonalAgents.isAgentChat(chat.id)); } catch (e) { return true; }
+  }
+
+  /** What decides the button for the chat on screen: which chat, and whether
+   *  it is an agent's (the agent list can arrive after the chat is shown). */
+  function paintKey() { var a = active(); return a ? a.id + (canHost(a) ? '' : ':no-host') : ''; }
 
   /** The newest collab the chat is part of ({id, chatIds, ...}), or null. */
   function of(chatId) {
@@ -141,13 +153,12 @@ var laxCollab = (function () {
 
   function paint() {
     var a = active();
-    paintedFor = a ? a.id : '';
+    paintedFor = paintKey();
     var btn = document.getElementById('chat-collab-btn');
     var strip = document.getElementById('collab-strip');
     var c = a ? of(a.id) : null;
-    var ordinary = !!a && chatModeOf(a) !== 'code';
     // A member's chat belongs to its collab; a chat hosting a live one waits for it.
-    if (btn) btn.style.display = ordinary && (!c || (c.hostId === a.id && !isLive(c))) ? '' : 'none';
+    if (btn) btn.style.display = canHost(a) && (!c || (c.hostId === a.id && !isLive(c))) ? '' : 'none';
     if (!strip) return;
     strip.textContent = '';
     strip.style.display = c ? '' : 'none';
@@ -263,7 +274,7 @@ var laxCollab = (function () {
   /** Open the card for the chat on screen, with `question` filled in. */
   function open(question) {
     var a = active();
-    if (!a || chatModeOf(a) === 'code' || typeof apiFetch !== 'function') return;
+    if (!canHost(a) || typeof apiFetch !== 'function') return;
     closeCard();
     apiFetch('/api/providers?session=' + encodeURIComponent(a.id)).then(function (res) { return res && res.ok ? res.json() : null; }).then(function (data) {
       if (!data) return;
@@ -298,8 +309,7 @@ var laxCollab = (function () {
   function takeCommand() {
     var input = document.getElementById('msg-input');
     var m = input ? /^\/collab(?:\s+([\s\S]*))?$/.exec(input.value.trim()) : null;
-    var a = active();
-    if (!m || !a || chatModeOf(a) === 'code') return false;
+    if (!m || !canHost(active())) return false;
     input.value = '';
     open((m[1] || '').trim());
     return true;
@@ -307,8 +317,9 @@ var laxCollab = (function () {
 
   function init() {
     refresh();
-    // Another chat was opened: its strip is a different collab's, or none.
-    setInterval(function () { var a = active(); if ((a ? a.id : '') !== paintedFor) { paint(); showTiles(); } }, 1000);
+    // Another chat was opened (its strip is a different collab's, or none), or
+    // the agent list arrived and says the chat on screen is an agent's.
+    setInterval(function () { if (paintKey() !== paintedFor) { paint(); showTiles(); } }, 1000);
   }
 
   if (typeof document !== 'undefined') {

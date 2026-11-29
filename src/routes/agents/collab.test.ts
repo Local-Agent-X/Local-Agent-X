@@ -1,7 +1,12 @@
-// Who may join a collab, and what a tab is told about one (routes/agents/collab.ts).
-import { describe, expect, it } from "vitest";
-import { collabView, parseMembers } from "./collab.js";
+// Who may join a collab, which chats may start one, and what a tab is told
+// about one (routes/agents/collab.ts).
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, describe, expect, it } from "vitest";
+import { collabHostRefusal, collabView, parseMembers } from "./collab.js";
 import type { Collab } from "../../agency/collab.js";
+import { _setAgentBindingsForTest, createAgentBindingStore } from "../../session/agent-binding.js";
 
 const signedIn = () => true;
 
@@ -31,6 +36,19 @@ describe("the members a collab starts with", () => {
   it("says which provider when two serve a model of the same name", () => {
     const out = parseMembers([{ provider: "openai", model: "same" }, { provider: "codex", model: "same" }], signedIn);
     expect("members" in out && out.members.map((x) => x.label)).toEqual(["same (openai)", "same (codex)"]);
+  });
+});
+
+describe("the chats a collab may start from", () => {
+  afterEach(() => _setAgentBindingsForTest(null));
+
+  it("an ordinary chat, never a code session or a personal agent's own chat", () => {
+    const bindings = createAgentBindingStore(join(mkdtempSync(join(tmpdir(), "lax-collab-host-")), "bindings.json"));
+    _setAgentBindingsForTest(bindings);
+    bindings.set("chat-bob", "tpl-bob");
+    expect(collabHostRefusal({ id: "chat-plain" })).toBeUndefined();
+    expect(collabHostRefusal({ id: "chat-repo", mode: "code" })).toBe("Start a research collab from a chat, not a code session.");
+    expect(collabHostRefusal({ id: "chat-bob" })).toBe("Start a research collab from an ordinary chat, not a personal agent's.");
   });
 });
 

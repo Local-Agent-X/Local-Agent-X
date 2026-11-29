@@ -113,13 +113,20 @@ export async function commitDispatchedChunk(ctx: ParallelWavesContext, r: BuiltC
 export function preserveWorktreeWork(ctx: ParallelWavesContext, d: DispatchedChunk): boolean {
   const { emit, totalChunks } = ctx;
   let sha: string | null = null;
+  const message = `chunk ${d.chunk.number} (preserved on halt): ${d.chunk.title}`;
   try {
-    sha = commitInWorktree(d.name, `chunk ${d.chunk.number} (preserved on halt): ${d.chunk.title}`);
+    // Once more on a failure: a lock another git or a virus scanner held is
+    // gone a moment later, and the worktree is deleted right after this.
+    try { sha = commitInWorktree(d.name, message); } catch { sha = commitInWorktree(d.name, message); }
   } catch (e) {
     // Not silent: the halt message must not promise a branch that holds nothing.
+    // The END of the error is git's reason; its start is the command line,
+    // which is long enough to fill any cut (Shop Helper's chunk 10, 2026-11-29).
+    const err = e as Error & { code?: string };
+    const reason = err.message.replace(/\s+/g, " ").trim();
     emit({
       type: "review-result", chunkNumber: d.chunk.number, totalChunks,
-      message: `WARNING: chunk ${d.chunk.number}'s work could NOT be saved to branch '${d.branch}' before the halt (${(e as Error).message.slice(0, 200)}). It will be rebuilt on resume.`,
+      message: `WARNING: chunk ${d.chunk.number}'s work could NOT be saved to branch '${d.branch}' before the halt (${err.code ? `${err.code}: ` : ""}…${reason.slice(-300)}). It will be rebuilt on resume.`,
     });
     return false;
   }

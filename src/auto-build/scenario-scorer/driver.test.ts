@@ -5,7 +5,7 @@
 // step takes and how the step is reported.
 import type { Page } from "playwright";
 import { describe, expect, it, vi } from "vitest";
-import { absoluteUrl, appeared, endsBeforeItsSend, fillText, locate, MAX_ACTIONS_PER_STEP, PAGE_AFTER_CHARS, pageTextAfter, runStep } from "./driver.js";
+import { absoluteUrl, appeared, endsBeforeItsSend, scenarioWindowWidth, fillText, locate, MAX_ACTIONS_PER_STEP, PAGE_AFTER_CHARS, pageTextAfter, runStep } from "./driver.js";
 import type { StepActionPlan } from "./step-planner.js";
 
 function fakePage(failOn?: string) {
@@ -219,4 +219,18 @@ describe("what an action shows at once, and a check across elements", () => {
       await browser.close();
     }
   }, 60_000);
+});
+
+// The judge opened every scenario at 1280 pixels, and a phone-width scenario
+// ("The browser window is 360 pixels wide") scored a desktop layout.
+describe("scenarioWindowWidth", () => {
+  const s = (raw: string) => ({ raw, title: "t", steps: [] as string[] });
+  it("reads a width the scenario states, and nothing else", () => {
+    expect(scenarioWindowWidth(s("Context: The browser window is 360 pixels wide."))).toBe(360);
+    expect(scenarioWindowWidth(s("Open it at 375px wide"))).toBe(375);
+    expect(scenarioWindowWidth(s("a window with a width of 390 px"))).toBe(390);
+    expect(scenarioWindowWidth(s("Prices over 500 pixels of text"))).toBeNull();
+    expect(scenarioWindowWidth(s("No width here."))).toBeNull();
+    expect(scenarioWindowWidth(s("100 px wide"))).toBeNull();
+  });
 });

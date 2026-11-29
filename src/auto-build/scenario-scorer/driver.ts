@@ -53,6 +53,8 @@ export async function driveScenario(opts: DriverOptions): Promise<DriverTrace> {
   try {
     opened = await openPageWithConsoleCapture();
     const page = opened.page;
+    const width = scenarioWindowWidth(opts.scenario);
+    if (width) await page.setViewportSize({ width, height: width < 768 ? 800 : 900 }).catch(() => {});
 
     const stepConsoleErrors = new Map<number, string[]>();
     const stepNetworkFailures = new Map<number, string[]>();
@@ -186,6 +188,20 @@ export async function pageTextAfter(page: Pick<Page, "$$eval">): Promise<string>
   const { text } = await readVisiblePage(page);
   const flat = text.replace(/[ \t]+/g, " ").replace(/\s*\n\s*/g, " | ").trim();
   return flat.length > PAGE_AFTER_CHARS ? `${flat.slice(0, PAGE_AFTER_CHARS)}…` : flat;
+}
+
+/**
+ * The browser width a scenario states ("The browser window is 360 pixels
+ * wide", "at 375px wide", "a 390 px wide window"). The judge always opened at
+ * 1280 pixels, so a phone-width scenario scored a desktop layout and failed an
+ * app that met it (Shop Helper's scenario 13, 2026-11-29). Null when none is
+ * stated; widths outside 240-3840 are not a window.
+ */
+export function scenarioWindowWidth(scenario: Pick<ParsedScenario, "raw" | "steps" | "title">): number | null {
+  const text = [scenario.raw, scenario.title, ...scenario.steps].join("\n");
+  const m = /(\d{3,4})\s*(?:px|pixels?)\s*(?:wide|width)\b/i.exec(text) ?? /\bwidth\s*(?:of|:)?\s*(\d{3,4})\s*(?:px|pixels?)\b/i.exec(text);
+  const width = m ? Number(m[1]) : NaN;
+  return width >= 240 && width <= 3840 ? width : null;
 }
 
 /** The step names a send, save or submit, and its last action typed something. */

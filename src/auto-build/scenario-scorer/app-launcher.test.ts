@@ -41,7 +41,7 @@ vi.mock("../../tools/owned-listeners.js", () => ({
 // Serves its own env as JSON on $PORT, the way `vite --port $PORT` would serve the app.
 const SERVES_ITS_ENV = "require('http').createServer((q, s) => s.end(JSON.stringify(process.env))).listen(Number(process.env.PORT), '127.0.0.1')";
 
-import { launchApp } from "./app-launcher.js";
+import { launchApp, stopRunningAppsNow } from "./app-launcher.js";
 import { SANDBOX_PROOF_PENDING_RETRY } from "../../sandbox/index.js";
 import { resolveWindowsShell } from "../../tools/shell-env.js";
 import { KEEP_SHELL } from "../../msys-process-links.js";
@@ -105,6 +105,24 @@ describe("launchApp", () => {
     expect(await until(() => seam.owned.length === 2)).toBe(true);
     expect(seam.owned[1]).toBe(`-${app.proc.pid}`);
   }, 20_000);
+
+  // LAX quit mid-scoring and the app the judge started kept running, with its
+  // emulators and the port the next judge run needed (Shop Helper, 2026-11-29).
+  it("an app still running when LAX exits is ended by the exit hook", async () => {
+    const port = await freePort();
+    // Worker 1, so the app is told its port through $PORT, as above.
+    const app = await launchApp(dir, { start: "npm run dev", readyUrl: `http://127.0.0.1:${port - 1}/`, readyTimeoutMs: 15_000 }, undefined, 1);
+    try {
+      expect((await fetch(app.url)).ok).toBe(true);
+      stopRunningAppsNow();
+      const answers = async () => { try { await fetch(app.url); return true; } catch { return false; } };
+      let up = true;
+      for (const end = Date.now() + 10_000; up && Date.now() < end;) { up = await answers(); if (up) await new Promise((r) => setTimeout(r, 200)); }
+      expect(up).toBe(false);
+    } finally {
+      await app.stop();
+    }
+  }, 30_000);
 
   it("fails closed while the Windows cage proof is pending: nothing starts", async () => {
     seam.proofPending = true;

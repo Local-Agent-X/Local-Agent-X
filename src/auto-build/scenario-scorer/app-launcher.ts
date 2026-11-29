@@ -17,7 +17,7 @@
 
 import { endLeftoverProcessesIn } from "../../agency/worktree-leftovers.js";
 import type { ChildProcess } from "node:child_process";
-import { killProcessGroup } from "../../process-tree-kill.js";
+import { killProcessGroup, killProcessGroupSync } from "../../process-tree-kill.js";
 import { getSandboxStatus } from "../../sandbox/index.js";
 import { evaluateShellCommand } from "../../security/layer/index.js";
 import { spawnCaged } from "../../tools/caged-spawn.js";
@@ -51,6 +51,28 @@ export interface LaunchedApp {
  * regex that did (`/sandbox|cage/`) also matched an app's own error output.
  */
 export class LaunchRefused extends Error {}
+
+/** The apps the judge started that are still running, by the pid it spawned. */
+const runningApps = new Set<number>();
+let exitHookSet = false;
+
+/**
+ * An app the judge started is ended with LAX. A worker's dev server is
+ * (tools/dev-server.ts); the judge's was not, so LAX quitting mid-scoring left
+ * the app, its Firebase emulators and the port the next judge run needed held
+ * by nobody's process (Shop Helper, 2026-11-29). Synchronous: an exit handler
+ * runs after the event loop has drained, where an async kill never starts.
+ */
+function stopAppsWhenLaxExits(): void {
+  if (exitHookSet) return;
+  exitHookSet = true;
+  process.on("exit", stopRunningAppsNow);
+}
+
+/** What LAX's exit runs: every app the judge started and has not stopped, ended now. */
+export function stopRunningAppsNow(): void {
+  for (const pid of runningApps) killProcessGroupSync(pid);
+}
 
 export async function launchApp(
   projectDir: string, launch: ProjectLaunchSpec, signal?: AbortSignal, workerIndex = 0,
@@ -101,7 +123,9 @@ export async function launchApp(
   // While it runs, the port the app listens on is admitted to the cage and to
   // the agent's HTTP tools, as a process_start dev server's is.
   registerOwnedProcess(proc.pid);
-  proc.on("exit", () => unregisterOwnedProcess(proc.pid));
+  if (proc.pid) runningApps.add(proc.pid);
+  stopAppsWhenLaxExits();
+  proc.on("exit", () => { unregisterOwnedProcess(proc.pid); if (proc.pid) runningApps.delete(proc.pid); });
 
   proc.stdout.on("data", c => { stdout.push(c.toString()); if (stdout.length > 200) stdout.shift(); });
   proc.stderr.on("data", c => { stderr.push(c.toString()); if (stderr.length > 200) stderr.shift(); });

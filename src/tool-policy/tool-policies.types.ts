@@ -92,8 +92,11 @@ export type DeclaredCapability = "egress" | "sensitive-read" | "shell";
  *   file-content — a file read by path: taint follows the path, and only
  *                  registered secret values are masked
  *   mailbox      — mail the user received: private content they hold
+ *   browser-page — what the user's browser shows: a page read with their
+ *                  sign-ins, or the browser's own history, bookmarks and tabs.
+ *                  Private content they hold, whichever site it is
  */
-export type OutputKind = "command" | "http-body" | "file-content" | "mailbox";
+export type OutputKind = "command" | "http-body" | "file-content" | "mailbox" | "browser-page";
 
 /**
  * Where a send delivers (tool-execution/send-destinations.ts resolves it): the

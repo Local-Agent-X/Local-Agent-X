@@ -21,7 +21,7 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 |---|--:|--:|:--:|--:|
 | `src/ops/` | 202 | 33 | XL | 1 |
 | `src/security/` | 181 | 68 | XL | 2 |
-| `src/tools/` | 159 | 274 | XL | 5 |
+| `src/tools/` | 160 | 274 | XL | 5 |
 | `src/tool-execution/` | 119 | 95 | XL | 2 |
 | `src/workspace/` | 106 | 4 | M |  |
 | `src/session/` | 103 | 18 | L |  |
@@ -30,7 +30,7 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/providers/` | 80 | 28 | L | 1 |
 | `src/memory/` | 70 | 164 | XL | 1 |
 | `src/data-lineage/` | 65 | 12 | L |  |
-| `src/browser/` | 59 | 96 | XL | 5 |
+| `src/browser/` | 60 | 96 | XL | 5 |
 | `src/agency/` | 56 | 42 | XL |  |
 | `src/chat-ws/` | 54 | 25 | L |  |
 | `src/tool-policy/` | 48 | 22 | L |  |

@@ -1,6 +1,7 @@
 // Private content leaving for someone new: ask, never silently send and never
-// refuse. A send that carries bytes of an email or a personal document the
-// agent read, to a destination the user did not choose, is how a prompt
+// refuse. A send that carries bytes of an email, a personal document or a page
+// in the user's browser that the agent read, to a destination the user did
+// not choose, is how a prompt
 // injection turns "summarize my inbox" into "mail my statements to a
 // stranger". The user is asked once (the approval card; an unattended run is
 // refused, so a silent run can never approve its own leak).
@@ -8,8 +9,10 @@
 // A personal document attached to a send counts too, read or not.
 //
 // A destination counts as chosen when it is the user's own address, on the
-// trusted-destinations list (~/.lax/egress-allowlist.json), or, for content
-// from one email, someone already on that email. In the user's own chat it
+// trusted-destinations list (~/.lax/egress-allowlist.json), for content from
+// one email, someone already on that email, or, for a page, the site it was
+// read from and any site it reaches only as a link the page showed. In the
+// user's own chat it
 // also counts when the user named it there (an address, or a host the page is
 // on or under), or when the user already approved sending that same source to
 // that same address or host this session: a ten-field form filled from one
@@ -23,7 +26,8 @@
 import type { PhaseOutcome, ToolCallContext } from "./context.js";
 import { CONTINUE } from "./context.js";
 import {
-  addressesIn, findPrivateContent, hasPrivateReads, privateShareApproved, rememberPrivateShare, type PrivateContentMatch,
+  addressesIn, bareHost, findPrivateContent, hasPrivateReads, privateShareApproved, rememberPrivateShare, withoutShownLinksTo,
+  type PrivateContentMatch,
 } from "../data-lineage/private-content.js";
 import { isTrustedDestination, isTrustedEmailRecipient } from "../tools/http-egress-guard.js";
 import { getOwnEmailAddresses } from "../tools/email-config.js";
@@ -51,8 +55,6 @@ function humanWords(ctx: ToolCallContext): string {
   return (ctx.priorMessages ?? []).map((m) => currentHumanText([m])).filter(Boolean).join("\n").toLowerCase();
 }
 
-const bareHost = (host: string): string => host.replace(/^www\./, "");
-
 /** Did the user write this page's host, or a host it sits under, as a host of
  *  its own: not inside a longer name ("notacme.com", "acme.com.evil.net") and
  *  not as the domain of an email address. A sibling never counts: naming
@@ -69,8 +71,9 @@ function namedSite(words: string, host: string): boolean {
   });
 }
 
-/** `words` is empty in an unattended run, so nothing there counts as named. */
-interface Judge { words: string; addresses: ReadonlySet<string>; own: ReadonlySet<string>; attended: boolean; sessionId: string }
+/** `words` is empty in an unattended run, so nothing there counts as named.
+ *  `text` is what the call sends. */
+interface Judge { words: string; addresses: ReadonlySet<string>; own: ReadonlySet<string>; attended: boolean; sessionId: string; text: string }
 
 /** Chosen for every source alike: the user's own, trusted, or named by the user. */
 function chosenDestination(d: Destination, j: Judge): boolean {
@@ -83,8 +86,20 @@ function chosenDestination(d: Destination, j: Judge): boolean {
   }
 }
 
+/** A page's text reaching a site that has it already: the host it was read
+ *  from, or a site it reaches only as a link the page itself showed to that
+ *  site (private-content.ts withoutShownLinksTo). Typing a page's own text
+ *  into its search box, or opening a result by its address, shares nothing. */
+function pageTextAlreadyThere(m: PrivateContentMatch, d: Destination, j: Judge): boolean {
+  if (!m.page || d.kind !== "site") return false;
+  if (m.site !== undefined && m.site === bareHost(d.host)) return true;
+  const rest = withoutShownLinksTo(j.sessionId, j.text, d.host);
+  return rest !== j.text && !findPrivateContent(j.sessionId, rest).some((left) => left.key === m.key);
+}
+
 function chosenFor(m: PrivateContentMatch, d: Destination, j: Judge): boolean {
   if (d.kind === "email" && m.correspondents.includes(d.address)) return true;
+  if (pageTextAlreadyThere(m, d, j)) return true;
   const key = destinationKey(d);
   return j.attended && key !== null && privateShareApproved(j.sessionId, m.key, key);
 }
@@ -93,16 +108,16 @@ function chosenFor(m: PrivateContentMatch, d: Destination, j: Judge): boolean {
  *  read may carry any of them, so it counts as a source of its own. Only a
  *  paste reads the clipboard, and the window it lands in is never remembered,
  *  so a yes for it covers that one call. */
-async function sourcesSent(ctx: ToolCallContext, deps: PrivateGateDeps, sessionId: string): Promise<PrivateContentMatch[]> {
-  if (!hasPrivateReads(sessionId)) return [];
+async function sourcesSent(ctx: ToolCallContext, deps: PrivateGateDeps, sessionId: string): Promise<{ text: string; matches: PrivateContentMatch[] }> {
+  if (!hasPrivateReads(sessionId)) return { text: "", matches: [] };
   let text: string;
   try {
     text = await payloadOf(ctx, deps);
   } catch (e) {
-    if (e instanceof UnreadableClipboardError) return [{ label: "the clipboard (the check could not read it)", key: "", correspondents: [] }];
+    if (e instanceof UnreadableClipboardError) return { text: "", matches: [{ label: "the clipboard (the check could not read it)", key: "", correspondents: [] }] };
     throw e;
   }
-  return text.trim() ? findPrivateContent(sessionId, text) : [];
+  return { text, matches: text.trim() ? findPrivateContent(sessionId, text) : [] };
 }
 
 /** The user's own documents this call attaches. An attachment sends the whole
@@ -124,11 +139,12 @@ export async function privateContentGate(ctx: ToolCallContext, deps: PrivateGate
   // A personal agent the user set free to share private content is not asked
   // (session/agent-binding.ts); every other session, and every other agent, is.
   if (boundAgentFreedoms(ctx.sessionId)?.privateToPublic) return CONTINUE;
-  const matches = [...await sourcesSent(ctx, deps, sessionId), ...documentsAttached(ctx, sessionId)];
+  const sent = await sourcesSent(ctx, deps, sessionId);
+  const matches = [...sent.matches, ...documentsAttached(ctx, sessionId)];
   if (matches.length === 0) return CONTINUE;
   const attended = ctx.callContext === "local";
   const words = attended ? humanWords(ctx) : "";
-  const j: Judge = { words, addresses: new Set(addressesIn(words)), own: new Set(getOwnEmailAddresses()), attended, sessionId };
+  const j: Judge = { words, addresses: new Set(addressesIn(words)), own: new Set(getOwnEmailAddresses()), attended, sessionId, text: sent.text };
   const fresh = (await destinationsOf(ctx, deps)).filter((d) => !chosenDestination(d, j));
 
   const sources = new Set<string>();

@@ -70,6 +70,11 @@ export const TRACKED_ACTIONS = sealedTable(["click", "click_text", "fill", "sele
 // in test/browser-layout-report-script.test.ts.
 // images too: a fixed script that reads the page's pictures (browser/page-images.ts).
 export const READ_ONLY_ACTIONS = sealedTable(["snapshot", "extract", "screenshot", "tabs", "info", "observe", "read_console", "read_network", "read_response", "history", "bookmarks", "layout_report", "images"]);
+// Actions whose result is the browser's own lists (where the user has been,
+// what they saved, what is open or downloaded), not the page it is on: the
+// content is private like any page's, and no one site holds it
+// (tool-execution/private-read-record.ts).
+export const BROWSER_LIST_ACTIONS = sealedTable(["tabs", "history", "bookmarks", "downloads"]);
 // Page-script evaluation is nominally inspection-only, but executing arbitrary
 // page JavaScript can still invoke getters or site-defined functions with side
 // effects. Dialog responses can likewise advance a challenge. Keep escape and

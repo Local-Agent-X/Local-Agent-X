@@ -22,7 +22,7 @@ export const TOOL_POLICIES_NETWORK: Record<string, ToolPolicyRow> = {
     // A scheduled job browses on its own profile (browser/session-owner-registry.ts);
     // an action that would show a person a card parks in the inbox instead
     // (browser-tools/gates.ts, tool-execution/deferred-call.ts).
-    kernel: "http", ariAction: { arg: "action", writes: [...PAGE_WRITE_ACTIONS], as: "post" }, risk: "network-read", capabilities: ["egress"], tags: ["web-browse", "voice-fast"], essentialRank: 6, blurb: { say: "open google.com and search for X", does: "Drive a real browser." }, timeoutMs: 30_000, liveState: "poll", externalContent: true, destination: [{ to: "browser-page", arg: "url" }],
+    kernel: "http", ariAction: { arg: "action", writes: [...PAGE_WRITE_ACTIONS], as: "post" }, risk: "network-read", capabilities: ["egress"], tags: ["web-browse", "voice-fast"], essentialRank: 6, blurb: { say: "open google.com and search for X", does: "Drive a real browser." }, timeoutMs: 30_000, liveState: "poll", output: "browser-page", externalContent: true, destination: [{ to: "browser-page", arg: "url" }],
     // The element a click or fill acts on: the page never receives the ref or selector.
     localArgs: ["action", "ref", "selector"],
     // upload hands a local file to the page it is on: the path is confined as

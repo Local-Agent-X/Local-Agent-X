@@ -1,6 +1,6 @@
 // Which successful reads put the user's private content in front of the model:
-// an email body, or a document from the user's own folders (Documents,
-// Desktop, Downloads, OneDrive). The agent's workspace is excluded even when
+// an email body, a page in the user's browser, or a document from the user's
+// own folders (Documents, Desktop, Downloads, OneDrive). The agent's workspace is excluded even when
 // it sits inside Documents, as it does in the packaged app: those are the
 // agent's working files, and counting them would prompt on every deploy.
 // Recorded by fingerprint into data-lineage/private-content.ts; the send-side
@@ -8,7 +8,9 @@
 
 import { homedir } from "node:os";
 import type { ToolResult } from "../types.js";
-import { addressesIn, recordPrivateRead } from "../data-lineage/private-content.js";
+import { addressesIn, bareHost, recordPrivateRead, type PrivateRead } from "../data-lineage/private-content.js";
+import { lastBrowserPageUrl } from "../browser/site-provenance.js";
+import { BROWSER_LIST_ACTIONS } from "../tools/browser-tools/action-tables.js";
 import { declaredPaths, outputOf, pathSpecsForCall } from "../tool-registry.js";
 import { resolveAgentPath } from "../workspace/paths.js";
 import { workspaceRoot } from "../config.js";
@@ -53,6 +55,29 @@ export function recordPrivateReadFromResult(
     recordPrivateRead(sessionId, { label: "an email you read", correspondents }, content);
     return;
   }
+  if (outputOf(toolName) === "browser-page") {
+    recordPrivateRead(sessionId, browserRead(sessionId, args), content);
+    return;
+  }
   const doc = personalDocumentRead(toolName, args, sessionId);
   if (doc) recordPrivateRead(sessionId, { label: doc, key: doc }, content);
+}
+
+/**
+ * What a browser result showed. Every page counts, signed in or not (the
+ * owner's call, 2026-11-28): the browser carries the user's sign-ins, so a
+ * page it reads may be their webmail, bank or CRM, and nothing on a page says
+ * which. One site is one source: a yes for a destination covers that site's
+ * pages for the chat. The host is the page the result ended on, which the
+ * browser tool records before this runs (site-provenance.ts).
+ */
+function browserRead(sessionId: string, args: Record<string, unknown>): PrivateRead {
+  if (BROWSER_LIST_ACTIONS.has(String(args.action ?? "").toLowerCase())) {
+    return { label: "your browser's history, bookmarks and open tabs", key: "browser:lists", page: {} };
+  }
+  let host = "";
+  try { host = bareHost(new URL(lastBrowserPageUrl(sessionId)).hostname); } catch { /* no page on record */ }
+  return host
+    ? { label: `a page on ${host} open in the browser`, key: `page:${host}`, page: { host } }
+    : { label: "a page open in the browser", key: "page:", page: {} };
 }

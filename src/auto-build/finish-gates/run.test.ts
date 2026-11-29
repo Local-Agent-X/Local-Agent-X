@@ -169,6 +169,27 @@ describe("runFinishGates", () => {
     ]);
   });
 
+  // Shop Helper's chunks 7 and 8 landed with their scenarios unjudged (a port
+  // an orphan held refused the judge, 2026-11-29). The whole suite judged at
+  // the finish has judged them; listing them as unverified would be false.
+  it("settles a chunk's and a phase's unjudged scenarios once the whole suite is judged, and keeps them when it was not", async () => {
+    const owed = (project: string) => {
+      recordLanded(project, 7, [{ check: "held-out scenarios", why: "its held-out scenarios were not judged: something is already answering at :5173" }]);
+      recordOwed(project, { check: "phase gate: Phase C — Visitor", why: "Phase C's scenarios were not judged at its gate" });
+      recordLanded(project, 3, [{ check: "skeptic review", why: "the skeptic did not review it" }]);
+    };
+    const judged = mkdtempSync(join(tmpdir(), "lax-finish-settled-"));
+    owed(judged);
+    const out = await run(harness([{ suite: { failed: [], unjudged: [] }, found: [] }]), opts({ projectDir: judged }));
+    expect(out.openItems?.filter((i) => i.includes("scenarios"))).toEqual([]);
+    expect(out.openItems).toContain("chunk 3 landed unverified: the skeptic did not review it");
+
+    const notJudged = mkdtempSync(join(tmpdir(), "lax-finish-unsettled-"));
+    owed(notJudged);
+    const out2 = await run(harness([{ suite: { failed: [], unjudged: [], note: "the sealed suite could not be judged: no .lax-launch.json" }, found: [] }]), opts({ projectDir: notJudged }));
+    expect(out2.openItems?.filter((i) => i.includes("scenarios were not judged")).length).toBe(2);
+  });
+
   it("a phone app is also owed a run on a device", async () => {
     const mobile = mkdtempSync(join(tmpdir(), "lax-finish-mobile-"));
     writeFileSync(join(mobile, "app.json"), "{}");

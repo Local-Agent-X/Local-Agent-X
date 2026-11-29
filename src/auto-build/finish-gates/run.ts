@@ -34,7 +34,8 @@ import { isReachable, runBreakers, type BreakerResult } from "./breakers.js";
 import { askLeadBuildCall } from "../advisor/lead-decisions.js";
 import { FIX_CHUNK_PHASE, fixChunkNumber, fixChunkTitle, nextFinishRunBase, splitFromFix, type FinishProgress } from "./fix-chunk.js";
 import { parsePlanFile } from "../plan-parser.js";
-import { owedChecks } from "../failure-recovery.js";
+import { dropOwed, owedChecks } from "../failure-recovery.js";
+import { SCENARIOS_CHECK } from "../chunk-review/chunk-verdict.js";
 
 const MAX_FIX_ROUNDS = 2;
 /** The ceiling on fix rounds when the build's lead asks for more. */
@@ -184,6 +185,20 @@ function sayer(input: FinishInput): (message: string) => void {
   return (message) => input.emit({ type: "review-result", chunkNumber: input.result.lastChunk, totalChunks: total, message });
 }
 
+/**
+ * A chunk or phase whose scenarios were not judged when it landed owes them to
+ * the owner. The whole suite judged here, with none left unjudged, has judged
+ * them: what passed passed and what failed is in this round's findings. Left
+ * on the list, Shop Helper's chunks 7 and 8 (their judge refused by a port an
+ * orphan held, 2026-11-29) would have been read out as unverified after the
+ * suite had scored them.
+ */
+function settleScenarioDebts(projectDir: string, suite: SuiteJudging, say: (m: string) => void): void {
+  if (suite.note || suite.unjudged.length > 0) return;
+  const dropped = dropOwed(projectDir, (o) => o.check === SCENARIOS_CHECK || o.check.startsWith("phase gate: "));
+  if (dropped > 0) say(`finish checks: the whole suite was judged, so ${dropped} earlier unjudged scenario check(s) are settled`);
+}
+
 /** Judge the suite, send the break-it agents, and say what this round fixes. */
 async function judgeRound(
   input: FinishInput,
@@ -193,6 +208,7 @@ async function judgeRound(
   const say = sayer(input);
   say(`finish checks, round ${r.round}: judging the whole sealed suite and sending the break-it agents at the finished app`);
   const suite = await (input.judgeSuite ?? judgeWholeSuite)(opts, say);
+  settleScenarioDebts(opts.projectDir, suite, say);
   const found = await (input.breakers ?? runBreakers)({ projectDir: opts.projectDir, signal: opts.signal, parentSessionId: opts.parentSessionId, parentOpId: opts.parentOpId });
   const fixes = fixChunksFor(r.round, suite, found, r.runBase);
   say(`finish checks, round ${r.round}: ${suite.failed.length} scenario(s) failing, ${found.reduce((n, b) => n + fixable(b).length, 0)} finding(s) to fix`);

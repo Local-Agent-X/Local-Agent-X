@@ -203,6 +203,15 @@ export function owedChecks(projectDir: string): OwedCheck[] {
   return readBuildState(projectDir).owed ?? [];
 }
 
+/** Drop the owed checks a later check made: `settled` says which. */
+export function dropOwed(projectDir: string, settled: (o: OwedCheck) => boolean): number {
+  const state = readBuildState(projectDir);
+  const kept = (state.owed ?? []).filter((o) => !settled(o));
+  const dropped = (state.owed ?? []).length - kept.length;
+  if (dropped > 0) { state.owed = kept; writeBuildState(projectDir, state); }
+  return dropped;
+}
+
 /** Record that `phase` still owes its gate: its closing chunk landed unscored. */
 export function recordOwedPhaseGate(projectDir: string, phase: string, gate: OwedPhaseGate): void {
   const state = readBuildState(projectDir);

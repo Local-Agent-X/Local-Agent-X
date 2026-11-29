@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { isSetAsideCase, parkTreeWork } from "./tree-set-aside.js";
+import { isSetAsideCase, parkLeftoverChanges, parkTreeWork } from "./tree-set-aside.js";
 
 let repo: string;
 const g = (cwd: string, ...args: string[]): string => execFileSync("git", args, { cwd, encoding: "utf-8" }).trim();
@@ -115,5 +115,30 @@ describe("isSetAsideCase", () => {
     const cancelled = new AbortController();
     cancelled.abort();
     expect(isSetAsideCase("halt", false, cancelled.signal)).toBe(false);
+  });
+});
+
+// A phase gate's fix worker works in the project tree; LAX restarting mid-fix
+// left its changes there with no chunk on record, the resumed run built on
+// them, and the next merge was refused (Shop Helper, 2026-11-29).
+describe("parkLeftoverChanges", () => {
+  it("keeps uncommitted changes on a branch and puts the project back at its last commit", () => {
+    const head = g(repo, "rev-parse", "HEAD");
+    writeFileSync(join(repo, "app.ts"), "export const app = 'half a fix';\n");
+    writeFileSync(join(repo, ".lax-build-history.json"), "{}");
+    const said = parkLeftoverChanges(repo);
+    expect(said).toContain("kept on branch 'autobuild/left-uncommitted'");
+    expect(g(repo, "rev-parse", "HEAD")).toBe(head);
+    expect(g(repo, "status", "--porcelain")).toBe("");
+    expect(g(repo, "show", "autobuild/left-uncommitted:app.ts")).toBe("export const app = 'half a fix';");
+    // What git ignores stays where it was.
+    expect(existsSync(join(repo, ".lax-build-history.json"))).toBe(true);
+  });
+
+  it("says nothing and touches nothing when the project is clean", () => {
+    const head = g(repo, "rev-parse", "HEAD");
+    expect(parkLeftoverChanges(repo)).toBe("");
+    expect(g(repo, "rev-parse", "HEAD")).toBe(head);
+    expect(g(repo, "branch", "--list", "autobuild/*")).toBe("");
   });
 });

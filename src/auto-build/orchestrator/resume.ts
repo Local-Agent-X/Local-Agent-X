@@ -33,6 +33,7 @@ import { isFeatureEnabled } from "../tool.js";
 import { sweepOrphanWorktreeJunctions } from "../../agency/worktree-recovery.js";
 import { createLogger } from "../../logger.js";
 import { parkStoppedChunk } from "./stopped-run.js";
+import { parkLeftoverChanges } from "../loop/tree-set-aside.js";
 import { landedUnrecorded } from "../loop/carry-over.js";
 import type { FinishProgress } from "../finish-gates/fix-chunk.js";
 
@@ -227,8 +228,10 @@ export function readSavedRun(s: state.OrchestratorState, requestedStartingChunk?
   // AB-8: resume must stay inside the user's original chunk window (computeResumeWindow).
   const window = computeResumeWindow(s, plan.chunks, requestedStartingChunk);
   if (window.kind === "invalid") return window;
-  const { state: parked, kept } = parkStoppedChunk(s);
+  const { state: parked, kept: keptChunk } = parkStoppedChunk(s);
   if (parked !== s) state.write(parked);
+  const keptLeftover = parkLeftoverChanges(s.projectDir);
+  const kept = [keptChunk, keptLeftover].filter(Boolean).join(" ");
   const runEnd = window.kind === "complete";
   const recorded = (runEnd ? window.landedChunks : s.landedChunks) ?? [];
   // A chunk merged just before a kill, with no record of it yet, is not built again.

@@ -30,7 +30,7 @@ import type { EmitFn, InTreeChunk } from "./types.js";
  * behind. Throws when git refuses a step: the work is then still in the tree
  * or on the base branch, never lost.
  */
-export function parkTreeWork(projectDir: string, chunk: Pick<ParsedChunk, "number" | "title">, preSha: string): string | undefined {
+export function parkTreeWork(projectDir: string, chunk: Pick<ParsedChunk, "number" | "title">, preSha: string, branchBase = `autobuild/c${chunk.number}`): string | undefined {
   if (git(["rev-parse", "--show-prefix"], projectDir) !== "") {
     throw new Error("the project is a folder inside a larger git repository, so its tree cannot be put back on its own");
   }
@@ -40,11 +40,34 @@ export function parkTreeWork(projectDir: string, chunk: Pick<ParsedChunk, "numbe
   }
   const head = git(["rev-parse", "HEAD"], projectDir);
   if (head === preSha) return undefined;
-  const branch = resolveStaleBranchName(`autobuild/c${chunk.number}`, projectDir);
+  const branch = resolveStaleBranchName(branchBase, projectDir);
   git(["branch", branch, head], projectDir);
   // The branch holds the work now; only then is the base moved back off it.
   git(["reset", "--hard", preSha], projectDir);
   return branch;
+}
+
+/**
+ * Uncommitted changes a resumed run finds in the project with no part-built
+ * chunk on record for them: a phase gate's fix worker works in the project
+ * tree, and LAX restarting mid-fix left its changes there. The resumed run
+ * built on top of them, the next chunk's merge was refused ("the parent
+ * working tree has uncommitted changes"), the combined check failed and the
+ * build halted (Shop Helper, 2026-11-29). They are kept on a branch of their
+ * own and the tree put back to its last commit; nothing is lost and nothing
+ * unreviewed lands. Returns a line for the log, or "" when the tree was clean.
+ */
+export function parkLeftoverChanges(projectDir: string): string {
+  let dirty = "";
+  try { dirty = git(["status", "--porcelain"], projectDir); } catch { return ""; /* not a git project: nothing to keep apart */ }
+  if (!dirty) return "";
+  try {
+    const head = git(["rev-parse", "HEAD"], projectDir);
+    const branch = parkTreeWork(projectDir, { number: 0, title: "changes a stopped run left in the project" }, head, "autobuild/left-uncommitted");
+    return branch ? `The project had uncommitted changes from a stopped run; they are kept on branch '${branch}' and the project is back at its last commit.` : "";
+  } catch (e) {
+    return `The project has uncommitted changes from a stopped run that could not be moved (${(e as Error).message.replace(/\s+/g, " ").slice(0, 200)}).`;
+  }
 }
 
 /**

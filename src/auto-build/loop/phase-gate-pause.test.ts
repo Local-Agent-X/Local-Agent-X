@@ -13,9 +13,16 @@ import type { LoopEvent, LoopOptions } from "./types.js";
 const scoring = vi.hoisted(() => ({
   result: { kind: "recovered" } as { kind: "recovered" } | { kind: "halt-with-context"; reason: string } | { kind: "no-spec" },
   scored: [] as number[],
+  /** A scoring that never returns, as one cut off by a restart. */
+  hang: false,
+  started: () => {},
 }));
 vi.mock("../loop-phase-gate.js", () => ({
-  attemptPhaseGateScoring: vi.fn(async (_opts: unknown, chunk: ParsedChunk) => { scoring.scored.push(chunk.number); return scoring.result; }),
+  attemptPhaseGateScoring: vi.fn(async (_opts: unknown, chunk: ParsedChunk) => {
+    scoring.scored.push(chunk.number);
+    if (scoring.hang) { scoring.started(); return new Promise(() => {}); }
+    return scoring.result;
+  }),
 }));
 
 const { createPhasePauseTracker } = await import("./phase-gate-pause.js");
@@ -46,6 +53,29 @@ beforeEach(() => {
   scoring.scored.length = 0;
 });
 afterEach(() => { rmSync(projectDir, { recursive: true, force: true }); });
+
+// The owed gate was cleared as its scoring started; LAX restarting during the
+// scoring then left the phase owing nothing, and the next run built on without
+// its gate (Shop Helper's phase C, 2026-11-29).
+describe("a phase gate whose scoring is cut off", () => {
+  it("is still owed, and the next run scores it", async () => {
+    const run = tracker([]);
+    run.landed(plan[0], accepted);
+    run.landed(plan[1], accepted);
+    run.landed(plan[2], pausedAtGate);
+    const started = new Promise<void>((resolve) => { scoring.started = resolve; });
+    scoring.hang = true;
+    void run.scoreFinished(scope(), 3);
+    await started;
+    // The process dies here: the scoring never returns.
+    expect(Object.keys(owedPhaseGates(projectDir))).toEqual(["Phase A"]);
+
+    scoring.hang = false;
+    const next = tracker([1, 2, 3]);
+    expect(await next.scoreFinished(scope(), 0)).toEqual({ kind: "ok" });
+    expect(owedPhaseGates(projectDir)).toEqual({});
+  });
+});
 
 describe("a phase's gate across runs", () => {
   it("scores a phase once its closing chunk and every other chunk of it have landed", async () => {

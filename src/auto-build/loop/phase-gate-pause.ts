@@ -76,12 +76,15 @@ export function createPhasePauseTracker(input: PhasePauseInput): PhasePauseTrack
         const ofPhase = planChunks.filter(c => c.phase === phase);
         if (!ofPhase.every(c => landedNumbers.has(c.number))) continue;
         paused.delete(phase);
-        // The gate is reached now, whatever it says: scored, or left to a person.
-        clearOwedPhaseGate(projectDir, phase);
 
         // Scored on the merged base: what its run rewrites there is put back
         // (git-helpers.ts leavingTrackedFilesAsFound), or the next merge is refused.
         const { value: rec } = await leavingTrackedFilesAsFound(projectDir, () => attemptPhaseGateScoring(scope.opts, chunk, scope.emit, scope.totalChunks));
+        // The gate is reached now, whatever it said: scored, or left to a
+        // person. Not before: the record was cleared as the scoring started,
+        // and LAX restarting mid-scoring left phase C of Shop Helper owing
+        // nothing, so the next run built on without its gate (2026-11-29).
+        clearOwedPhaseGate(projectDir, phase);
         if (rec.kind === "recovered" || rec.kind === "unverified") {
           const entry = scope.outcomes.find(o => o.chunkNumber === chunk.number);
           if (entry) entry.action = "proceed";

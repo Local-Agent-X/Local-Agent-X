@@ -18,7 +18,8 @@ const { IntegrationRegistry, setActiveIntegrationRegistry } = await import("../.
 const { CronService } = await import("../../cron/cron-service.js");
 const { agentJobMissions } = await import("../../cron/agent-jobs.js");
 const { registerAgentRunDriver, _resetAgentRunDriverForTest } = await import("../../agents/runtime.js");
-const { handlePersonalAgentRoutes, PERSONAL_AGENTS_CHANGED_FRAME } = await import("./personal.js");
+const { handlePersonalAgentRoutes } = await import("./personal.js");
+const { PERSONAL_AGENTS_CHANGED_FRAME } = await import("../../agents/personal-agent-save.js");
 const { handleAgentRoutes } = await import("./handlers.js");
 
 type Args = Parameters<typeof handlePersonalAgentRoutes>;
@@ -86,6 +87,48 @@ describe("POST /api/personal-agents", () => {
     expect(again.status).toBe(409);
     expect(saveSession).not.toHaveBeenCalled();
     expect(broadcastAll).not.toHaveBeenCalled();
+  });
+});
+
+describe("an agent's tools, by capability", () => {
+  type Caps = { capabilities: Array<{ id: string; base: boolean; sensitive: boolean; tools: Array<{ name: string }> }> };
+  const toolsOf = (r: { body: unknown }) => (r.body as { agent: { tools: string[] } }).agent.tools;
+
+  it("lists what an agent can be given, the starting kit marked, a shell marked sensitive", async () => {
+    const r = await call("GET", "/api/personal-agents/capabilities", undefined, "operator");
+    const caps = (r.body as unknown as Caps).capabilities;
+    expect(caps.find((c) => c.id === "web")).toMatchObject({ base: true });
+    expect(caps.find((c) => c.id === "shell")).toMatchObject({ sensitive: true });
+    expect(caps.find((c) => c.id === "office")!.tools.map((t) => t.name)).toContain("spreadsheet");
+  });
+
+  it("a new agent holds its starting kit and the capabilities the user ticked; an unknown one is refused", async () => {
+    const plain = await call("POST", "/api/personal-agents", { name: "Plain", job: "Answer questions." }, "operator");
+    expect(toolsOf(plain)).toEqual(expect.arrayContaining(["web_search", "memory_search", "tool_search"]));
+    expect(toolsOf(plain)).not.toContain("spreadsheet");
+    const invo = await call("POST", "/api/personal-agents", { name: "Invo", job: "Enter invoices.", capabilities: ["office", "files-read"] }, "operator");
+    expect(toolsOf(invo)).toEqual(expect.arrayContaining(["web_search", "spreadsheet", "read"]));
+    const bad = await call("POST", "/api/personal-agents", { name: "Bad", job: "x", capabilities: ["secrets"] }, "operator");
+    expect(bad.status).toBe(400);
+    expect(store.findByName("Bad")).toBeNull();
+  });
+
+  it("the settings save a tool list of grantable tools only, and the starting kit stays", async () => {
+    const { body } = await call("POST", "/api/personal-agents", { name: "Steve", job: "Manage my email." }, "operator");
+    const id = body.agent!.id;
+    const ok = await call("PATCH", `/api/personal-agents/${id}`, { tools: ["spreadsheet"] }, "operator");
+    expect(ok.status).toBe(200);
+    expect(toolsOf(ok)).toEqual(expect.arrayContaining(["spreadsheet", "web_search", "tool_search"]));
+    const refused = await call("PATCH", `/api/personal-agents/${id}`, { tools: ["spreadsheet", "request_secret"] }, "operator");
+    expect(refused.status).toBe(400);
+    expect(refused.body.error).toContain("request_secret");
+    expect(store.get(id)!.allowedTools).toContain("spreadsheet");
+    expect(store.get(id)!.allowedTools).not.toContain("request_secret");
+  });
+
+  it("only the user asks for a suggestion, and only for a described job", async () => {
+    expect((await call("POST", "/api/personal-agents/suggest-capabilities", { description: "Enter invoices." }, "agent")).status).toBe(403);
+    expect((await call("POST", "/api/personal-agents/suggest-capabilities", { description: " " }, "operator")).status).toBe(400);
   });
 });
 

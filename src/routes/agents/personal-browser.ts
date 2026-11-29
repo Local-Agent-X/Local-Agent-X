@@ -15,7 +15,7 @@ import type { RouteHandler } from "../../server-context.js";
 import { jsonResponse, safeParseBody } from "../../server-utils.js";
 import { isPersonalAgent } from "../../agents/personal.js";
 import { agentBrowserState, signAgentOut } from "../../agents/personal-browser-admin.js";
-import { PERSONAL_AGENTS_CHANGED_FRAME } from "./personal.js";
+import { PERSONAL_AGENTS_CHANGED_FRAME } from "../../agents/personal-agent-save.js";
 
 const ROUTE = /^\/api\/personal-agents\/([^/]+)\/browser(?:\/(sign-out|sign-out-all))?$/;
 

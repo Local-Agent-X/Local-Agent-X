@@ -1,0 +1,50 @@
+/**
+ * Saving a change to a personal agent, the one way both its settings menu
+ * (PATCH /api/personal-agents/<id>) and the main chat's agent_change (after
+ * the user's yes) do it: check the schedules, change the record, close a
+ * browser whose sign-ins changed, make the scheduled missions match the jobs,
+ * and tell the open tabs.
+ */
+import { AgentTemplateStore } from "../agent-store/index.js";
+import { isValidSchedule } from "../cron/cron-parser.js";
+import { syncAgentJobSchedules } from "../cron/agent-jobs.js";
+import type { CronService } from "../cron/cron-service.js";
+import { closeAgentBrowser } from "./personal-browser-admin.js";
+import { PersonalAgentError, updatePersonalAgent, type PersonalAgentView } from "./personal.js";
+
+/** What the tabs redraw on: the sidebar's Agents section and an open settings menu. */
+export const PERSONAL_AGENTS_CHANGED_FRAME = { type: "settings_changed", settings: { personalAgents: true } } as const;
+
+/** What is wrong with a schedule among these jobs, or undefined. */
+export function badSchedule(jobs: unknown): string | undefined {
+  if (!Array.isArray(jobs)) return undefined;
+  for (const job of jobs) {
+    const schedule = (job as { schedule?: unknown } | null)?.schedule;
+    if (typeof schedule === "string" && schedule.trim() && !isValidSchedule(schedule.trim())) {
+      return `"${schedule}" is not a schedule: use a cron expression ("0 8 * * *") or an interval ("30m", "1h")`;
+    }
+  }
+  return undefined;
+}
+
+/** Apply `patch` to the agent and everything that follows from it. Throws
+ *  PersonalAgentError for a change the record refuses, before anything is saved. */
+export async function savePersonalAgentChange(
+  deps: { cron: CronService; broadcast: (frame: unknown) => void; store?: AgentTemplateStore },
+  id: string,
+  patch: Record<string, unknown>,
+): Promise<PersonalAgentView> {
+  // A schedule the scheduler cannot read changes nothing.
+  const refused = badSchedule(patch.jobs);
+  if (refused) throw new PersonalAgentError(refused, 400);
+  const agent = updatePersonalAgent(id, patch, deps.store ?? AgentTemplateStore.getInstance());
+  // Whose sign-ins it carries changed: what its chat has open closes, so the
+  // next page opens on the right ones.
+  if (patch.browser !== undefined || patch.blockedSites !== undefined) await closeAgentBrowser(agent.id);
+  await syncAgentJobSchedules(deps.cron, agent.id, agent.jobs.map((job) => ({
+    jobId: job.id, name: `${agent.name} · ${job.name}`, purpose: job.purpose,
+    ...(job.schedule ? { schedule: job.schedule } : {}), ...(job.paused ? { paused: true } : {}),
+  })));
+  deps.broadcast(PERSONAL_AGENTS_CHANGED_FRAME);
+  return agent;
+}

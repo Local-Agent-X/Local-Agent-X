@@ -198,21 +198,40 @@ var laxPersonalAgents = (function () {
     });
   }
 
-  /** The + in the sidebar: a name and what the agent's job is. */
+  /** The + in the sidebar: a name and a description of its job, then the
+   *  tools a model suggests for that job (personal-agent-tools.js), ticked
+   *  for the user to change before anything is made. */
   function create() {
     if (typeof apiFetch !== 'function') return;
     var box = card('New agent');
-    box.appendChild(el('div', 'collab-card-note', 'A standing teammate with its own chat. It starts with no connectors, and a browser of its own that is signed in nowhere: it can read your memory and the web. You give it access in its settings.'));
+    box.appendChild(el('div', 'collab-card-note', 'A standing teammate with its own chat. It starts with no connectors, and a browser of its own that is signed in nowhere. Describe its job as fully as you can: the tools it gets are picked from that, and you can change them.'));
     var name = field(box, 'Name', input('', 'Steve', 60));
-    var job = field(box, 'What is its job?', area('', 'Manage my email and my travel.', 3, 2000));
+    var job = field(box, 'What does it do?', area('', 'Enter purchase orders and invoices into Thrive, add items that are not in the system yet, and check the totals match the invoice.', 5, 2000));
     var startFrom = window.laxAgentStart ? window.laxAgentStart.paint(box, { name: name, job: job }, isAgentChat) : function () { return {}; };
-    var ui = actions(box, 'Create');
+    var tools = el('div', 'agent-tools-pick');
+    box.appendChild(tools);
+    var ui = actions(box, 'Next: pick its tools');
+    var picked = false;
     function update() { ui.primary.disabled = !name.value.trim() || !job.value.trim(); }
     name.addEventListener('input', update);
-    job.addEventListener('input', update);
+    // A changed description is a different job: its tools are picked again.
+    job.addEventListener('input', function () { if (picked) { picked = false; tools.textContent = ''; ui.primary.textContent = 'Next: pick its tools'; } update(); });
     update();
     ui.primary.addEventListener('click', function () {
-      send('POST', '/api/personal-agents', Object.assign({ name: name.value.trim(), job: job.value.trim() }, startFrom()), ui).then(function (data) {
+      // A saved agent brings its own tools' starting kit; nothing to pick.
+      var from = startFrom();
+      if (!picked && !from.fromAgent && window.laxAgentTools) {
+        ui.primary.disabled = true;
+        window.laxAgentTools.pick(tools, job.value.trim()).then(function () {
+          picked = true;
+          ui.primary.textContent = 'Create';
+          update();
+        });
+        return;
+      }
+      var body = Object.assign({ name: name.value.trim(), job: job.value.trim() }, from);
+      if (picked && !from.fromAgent) body.capabilities = window.laxAgentTools.readPicked(tools);
+      send('POST', '/api/personal-agents', body, ui).then(function (data) {
         if (!data || !data.agent) return;
         closeCard();
         refresh().then(function () { openAgent(data.agent); });
@@ -281,6 +300,13 @@ var laxPersonalAgents = (function () {
     add.type = 'button';
     add.addEventListener('click', function () { jobs.appendChild(window.laxAgentJobs.row({ name: '', purpose: '' }, agent)); });
     box.appendChild(add);
+
+    // What it can do, by capability; each opens to its tools (personal-agent-tools.js).
+    box.appendChild(el('div', 'agent-card-section', 'Tools'));
+    box.appendChild(el('div', 'collab-card-note', 'What it can do on its own. Its connectors, browser and helper scripts below add their own. You can also ask your main chat to change these; it shows you the change to approve.'));
+    var tools = el('div', 'agent-tools');
+    box.appendChild(tools);
+    if (window.laxAgentTools) window.laxAgentTools.paint(tools, agent);
 
     box.appendChild(el('div', 'agent-card-section', 'Connectors'));
     box.appendChild(el('div', 'collab-card-note', 'What this agent may use, out of what is connected to LAX. Off takes away only this agent’s access: the connection itself stays, for LAX and for your other agents.'));
@@ -357,6 +383,7 @@ var laxPersonalAgents = (function () {
         }
       }
       if (permissions.dataset.loaded) patch.freed = window.laxAgentPermissions.readAgent(permissions);
+      if (tools.dataset.loaded) patch.tools = window.laxAgentTools.read(tools);
       var helperList = window.laxAgentHelpers ? window.laxAgentHelpers.read(helpers) : undefined;
       if (helperList) patch.helpers = helperList;
       if (browser.dataset.loaded) { var b = window.laxAgentBrowser.read(browser); patch.browser = b.browser; if (b.blockedSites) patch.blockedSites = b.blockedSites; }

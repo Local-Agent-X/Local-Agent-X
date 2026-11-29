@@ -6,8 +6,9 @@ import { randomBytes } from "node:crypto";
 import type { RouteHandler } from "../../server-context.js";
 import { jsonResponse, safeParseBody } from "../../server-utils.js";
 import {
-  PersonalAgentError, convertToPersonalAgent, createPersonalAgent, deletePersonalAgent, listPersonalAgents, updatePersonalAgent,
+  PersonalAgentError, convertToPersonalAgent, createPersonalAgent, deletePersonalAgent, listPersonalAgents,
 } from "../../agents/personal.js";
+import { PERSONAL_AGENTS_CHANGED_FRAME, savePersonalAgentChange } from "../../agents/personal-agent-save.js";
 import { agentBindings } from "../../session/agent-binding.js";
 import { ProjectRosterStore } from "../../project-rosters.js";
 import { connectedConnectors } from "../../integrations/connectors.js";
@@ -15,23 +16,12 @@ import { startPersonalAgentRun } from "../../agents/personal-runs.js";
 import { listAgentActivity, replayAgentActivity } from "../../agents/activity.js";
 import { approvalRecordOf } from "../../agents/approval-record.js";
 import { Handler } from "../../agency/handler.js";
-import { clearAgentBrowser, closeAgentBrowser } from "../../agents/personal-browser-admin.js";
-import { removeAgentJobSchedules, syncAgentJobSchedules } from "../../cron/agent-jobs.js";
-import { isValidSchedule } from "../../cron/cron-parser.js";
+import { clearAgentBrowser } from "../../agents/personal-browser-admin.js";
+import { removeAgentJobSchedules } from "../../cron/agent-jobs.js";
+import { capabilityCatalog } from "../../agents/personal-capabilities.js";
+import { suggestCapabilities } from "../../agents/personal-capability-suggest.js";
 
 const BASE = "/api/personal-agents";
-
-/** What is wrong with a schedule among these jobs, or undefined. */
-function badSchedule(jobs: unknown): string | undefined {
-  if (!Array.isArray(jobs)) return undefined;
-  for (const job of jobs) {
-    const schedule = (job as { schedule?: unknown } | null)?.schedule;
-    if (typeof schedule === "string" && schedule.trim() && !isValidSchedule(schedule.trim())) {
-      return `"${schedule}" is not a schedule: use a cron expression ("0 8 * * *") or an interval ("30m", "1h")`;
-    }
-  }
-  return undefined;
-}
 
 /** One of the user's own chats (not an app's, a run's, a scheduled job's or
  *  the editor's) that belongs to no agent yet. */
@@ -46,9 +36,6 @@ function adoptedChat(value: unknown, ctx: { sessionStore: { load(id: string): un
   if (!ctx.sessionStore.load(value)) return { error: "No such chat" };
   return { chatId: value };
 }
-
-/** What the tabs redraw on: the sidebar's Agents section and an open settings menu. */
-export const PERSONAL_AGENTS_CHANGED_FRAME = { type: "settings_changed", settings: { personalAgents: true } } as const;
 
 export const handlePersonalAgentRoutes: RouteHandler = async (method, url, req, res, ctx, role) => {
   if (url.pathname !== BASE && !url.pathname.startsWith(`${BASE}/`)) return false;
@@ -66,6 +53,22 @@ export const handlePersonalAgentRoutes: RouteHandler = async (method, url, req, 
   // What is connected to LAX: the switches an agent's settings show.
   if (method === "GET" && url.pathname === `${BASE}/connectors`) {
     json(200, { connectors: connectedConnectors().map((connector) => ({ id: connector.id, kind: connector.kind, name: connector.name, icon: connector.icon, description: connector.description, tools: connector.toolNames() })) });
+    return true;
+  }
+
+  // What an agent can be given, by capability: the Tools section and the New agent card.
+  if (method === "GET" && url.pathname === `${BASE}/capabilities`) {
+    json(200, { capabilities: capabilityCatalog() });
+    return true;
+  }
+  // The capabilities a model suggests for a job the user described. Only a
+  // suggestion: nothing is made or changed until the user saves.
+  if (method === "POST" && url.pathname === `${BASE}/suggest-capabilities`) {
+    if (role === "agent") { json(403, { error: "Only the user can set up a personal agent" }); return true; }
+    const body = await safeParseBody(req) as { description?: unknown } | null;
+    const description = typeof body?.description === "string" ? body.description : "";
+    if (!description.trim()) { json(400, { error: "Say what the agent's job is" }); return true; }
+    json(200, { suggestions: await suggestCapabilities(description) });
     return true;
   }
 
@@ -111,19 +114,10 @@ export const handlePersonalAgentRoutes: RouteHandler = async (method, url, req, 
     const body = await safeParseBody(req) as Record<string, unknown> | null;
     if (body === null) { json(400, { error: "Invalid JSON" }); return true; }
     if (method === "PATCH") {
-      // The schedules are checked before the agent is changed: a schedule the
-      // scheduler cannot read changes nothing.
-      const refused = badSchedule(body.jobs);
-      if (refused) { json(400, { error: refused }); return true; }
-      const agent = updatePersonalAgent(id!, body, ctx.agentTemplateStore);
-      // Whose sign-ins it carries changed: what its chat has open closes, so
-      // the next page opens on the right ones.
-      if (body.browser !== undefined || body.blockedSites !== undefined) await closeAgentBrowser(agent.id);
-      await syncAgentJobSchedules(ctx.cronService, agent.id, agent.jobs.map((job) => ({
-        jobId: job.id, name: `${agent.name} · ${job.name}`, purpose: job.purpose,
-        ...(job.schedule ? { schedule: job.schedule } : {}), ...(job.paused ? { paused: true } : {}),
-      })));
-      ctx.broadcastAll(PERSONAL_AGENTS_CHANGED_FRAME);
+      const agent = await savePersonalAgentChange(
+        { cron: ctx.cronService, broadcast: (frame) => ctx.broadcastAll(frame as typeof PERSONAL_AGENTS_CHANGED_FRAME), store: ctx.agentTemplateStore },
+        id!, body,
+      );
       json(200, { agent });
       return true;
     }
@@ -137,7 +131,7 @@ export const handlePersonalAgentRoutes: RouteHandler = async (method, url, req, 
         templateId: body.fromAgent, job: body.job, chatId,
         onATeam: ProjectRosterStore.getInstance().listByAgent(body.fromAgent).length > 0,
       }, ctx.agentTemplateStore)
-      : createPersonalAgent({ name: body.name, job: body.job, icon: body.icon, instructions: body.instructions, chatId }, ctx.agentTemplateStore);
+      : createPersonalAgent({ name: body.name, job: body.job, icon: body.icon, instructions: body.instructions, capabilities: body.capabilities, chatId }, ctx.agentTemplateStore);
     const now = Date.now();
     if (!adopted) await ctx.saveSession({ id: chatId, title: agent.name, messages: [], createdAt: now, updatedAt: now });
     ctx.broadcastAll({ type: "chat_list_changed", at: now });

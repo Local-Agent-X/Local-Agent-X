@@ -9,9 +9,14 @@
 import { createRequire } from "node:module";
 import { measurePromptSection, type PromptSectionTelemetry } from "../prompt-telemetry.js";
 import { basePartSlug, basePromptSections } from "../config-loader.js";
-import { ONE_STEP_AWAY_PART, oneStepAwayText, promptPartInMode, promptPriorityInMode } from "./prompt-mode.js";
+import { ONE_STEP_AWAY_PART, oneStepAwayText, promptPartForAgent, promptPartInMode, promptPriorityInMode } from "./prompt-mode.js";
 import { recallReflexSection } from "./recall-reflex-section.js";
 import type { ChatMode } from "../session/mode.js";
+import type { ToolTag } from "../tool-policy/tool-tags.js";
+
+/** Whether a personal agent holds a tool with this tag (its chat's prompt
+ *  leaves out what it cannot act on). */
+type AgentHolds = (tag: ToolTag) => boolean;
 import { snapshotForSession } from "./session-prompt-snapshot.js";
 import { readAgentRulesSection } from "./agents-md-section.js";
 import { runtimeSection } from "./runtime-section.js";
@@ -183,10 +188,12 @@ export class SystemPromptBuilder {
  * local window can shed tuning before facts; same "" joiner ⇒ same bytes/prefix.
  * The session's mode picks which parts it carries (prompt-mode.ts).
  */
-function addBasePromptParts(builder: SystemPromptBuilder, basePrompt: string, mode: ChatMode): void {
+function addBasePromptParts(builder: SystemPromptBuilder, basePrompt: string, mode: ChatMode, agentHolds?: AgentHolds): void {
   for (const part of basePromptSections(basePrompt)) {
     const slug = basePartSlug(part.id);
-    if (promptPartInMode(slug, mode)) builder.addSection({ ...part, priority: promptPriorityInMode(slug, mode, part.priority) });
+    if (!promptPartInMode(slug, mode)) continue;
+    if (agentHolds && !promptPartForAgent(slug, agentHolds)) continue;
+    builder.addSection({ ...part, priority: promptPriorityInMode(slug, mode, part.priority) });
   }
   if (mode === "code") {
     builder.addSection({
@@ -221,10 +228,11 @@ function runtimeContextSection(): PromptSection {
  * part (prompt-mode.ts): it works in a project folder, not on LAX's pages,
  * settings and routes.
  */
-function appManifestSection(sessionId: string | undefined, mode: ChatMode): PromptSection {
+function appManifestSection(sessionId: string | undefined, mode: ChatMode, agentHolds?: AgentHolds): PromptSection {
   return {
     id: "app-manifest", label: "App Map", type: "static", policy: "degradable", priority: "navigation",
-    shouldInclude: () => mode !== "code",
+    // A personal agent that builds no apps has no use for the map of them.
+    shouldInclude: () => mode !== "code" && (!agentHolds || promptPartForAgent("apps-pages", agentHolds)),
     build: () => snapshotForSession(sessionId, "app-manifest", async () => {
       try {
         const { getManifestSummary } = await import("../manifest-generator/index.js");
@@ -319,12 +327,16 @@ export function createSystemPromptBuilder(opts: {
   channelContext?: string;
   /** The session's mode (session/mode.ts); absent = chat. */
   mode?: ChatMode;
+  /** A personal agent's chat: which tool tags the agent holds. Parts about a
+   *  capability it lacks are left out (prompt-mode.ts promptPartForAgent).
+   *  Absent for every other session, which carries its mode's parts. */
+  agentHolds?: AgentHolds;
 }): SystemPromptBuilder {
   const builder = new SystemPromptBuilder();
 
   // ── Static sections (cacheable across turns) ──
 
-  addBasePromptParts(builder, opts.basePrompt, opts.mode ?? "chat");
+  addBasePromptParts(builder, opts.basePrompt, opts.mode ?? "chat", opts.agentHolds);
 
   builder.addSection(runtimeContextSection());
 
@@ -341,7 +353,7 @@ export function createSystemPromptBuilder(opts: {
     });
   }
 
-  builder.addSection(appManifestSection(opts.sessionId, opts.mode ?? "chat"));
+  builder.addSection(appManifestSection(opts.sessionId, opts.mode ?? "chat", opts.agentHolds));
 
   // config/agent-rules.md — the product agent's invariants (three-lane
   // routing, workspace/ vs public/, self_edit gating, secret placeholders).

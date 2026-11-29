@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { basePartSlug, basePromptSections, loadSystemPrompt } from "../config-loader.js";
-import { CODE_MODE_PART, ONE_STEP_AWAY_PART, basePromptForMode, oneStepAwayText, promptPartInMode } from "./prompt-mode.js";
+import { CODE_MODE_PART, ONE_STEP_AWAY_PART, basePromptForMode, oneStepAwayText, promptPartForAgent, promptPartInMode } from "./prompt-mode.js";
 import { createSystemPromptBuilder } from "./system-prompt-builder.js";
 
 // A real App Map needs a generated manifest on disk; a stand-in shows which
@@ -104,5 +104,38 @@ describe("prompt parts per chat mode, against the shipped config/system-prompt.m
       (await createSystemPromptBuilder({ basePrompt: file, providerHint: "", mode }).buildWithTelemetry()).renderedSections.map((s) => s.id);
     expect(await ids("chat")).toContain("app-manifest");
     expect(await ids("code")).not.toContain("app-manifest");
+  });
+});
+
+describe("a personal agent's chat carries what it can act on", () => {
+  const holdsOnly = (...tags: string[]) => (tag: string) => tags.includes(tag);
+  const idsFor = async (agentHolds: (tag: string) => boolean) =>
+    (await createSystemPromptBuilder({ basePrompt: file, providerHint: "", mode: "chat", agentHolds }).buildWithTelemetry()).renderedSections.map((s) => s.id);
+
+  it("leaves out the parts about steering LAX, its source, apps, coding and delegation for an agent with its starting kit", async () => {
+    const ids = await idsFor(holdsOnly("memory-search", "web-search", "web-read", "tasks"));
+    for (const slug of ["how-to-control-your-own-app", "self-modification", "self-repair-and-self-extension", "apps-pages", "coding-discipline", "delegation"]) {
+      expect(ids, slug).not.toContain(`core-identity/${slug}`);
+    }
+    expect(ids).not.toContain("app-manifest");
+    for (const slug of ["identity", "how-to-work", "core-rules", "browser", "memory", "workspace-security"]) expect(ids, slug).toContain(`core-identity/${slug}`);
+  });
+
+  it("keeps a part once the agent holds a tool it is about", async () => {
+    const ids = await idsFor(holdsOnly("app-build", "file-edit", "delegation"));
+    for (const slug of ["apps-pages", "coding-discipline", "delegation"]) expect(ids, slug).toContain(`core-identity/${slug}`);
+    expect(ids).toContain("app-manifest");
+    expect(ids).not.toContain("core-identity/self-modification");
+  });
+
+  it("every part it can leave out is a heading of the shipped prompt", () => {
+    const leftOut = slugs.filter((slug) => !promptPartForAgent(slug, () => false));
+    expect(leftOut.sort()).toEqual(["apps-pages", "coding-discipline", "delegation", "how-to-control-your-own-app", "self-modification", "self-repair-and-self-extension"]);
+  });
+
+  it("a session that is no agent's carries its mode's parts, as before", async () => {
+    const plain = (await createSystemPromptBuilder({ basePrompt: file, providerHint: "", mode: "chat" }).buildWithTelemetry()).renderedSections.map((s) => s.id);
+    expect(plain).toContain("core-identity/delegation");
+    expect(plain).toContain("app-manifest");
   });
 });

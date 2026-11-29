@@ -1,0 +1,94 @@
+// agent_change (personal-change-tool.ts): the main chat changes a personal
+// agent only on the user's yes, and no agent changes an agent.
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+process.env.LAX_DATA_DIR = mkdtempSync(join(tmpdir(), "lax-agent-change-"));
+
+const asked: Array<{ context: string }> = [];
+let answer = true;
+vi.mock("../approval-manager.js", () => ({
+  getApprovalManager: () => ({
+    requestApprovalDetailed: async (opts: { context: string }) => { asked.push(opts); return { approved: answer }; },
+  }),
+}));
+const broadcastAll = vi.fn();
+vi.mock("../chat-ws/index.js", () => ({ broadcastAll }));
+
+const { AgentTemplateStore } = await import("../agent-store/index.js");
+const { CronService } = await import("../cron/cron-service.js");
+const { agentJobMissions } = await import("../cron/agent-jobs.js");
+const { createPersonalAgent } = await import("./personal.js");
+const { createAgentChangeTool } = await import("./personal-change-tool.js");
+
+const store = AgentTemplateStore.getInstance();
+const cron = new CronService(mkdtempSync(join(tmpdir(), "lax-agent-change-cron-")));
+cron.updateSettings({ enabled: false });
+const tool = createAgentChangeTool(cron);
+const inChat = { _sessionId: "chat-main", _onEvent: () => {}, _toolCallId: "call-1", _callContext: "local" };
+
+let invoId = "";
+beforeEach(() => {
+  asked.length = 0;
+  answer = true;
+  broadcastAll.mockClear();
+  invoId = createPersonalAgent({ name: "Invo", job: "Enter invoices into Thrive.", chatId: "chat-invo" }, store).id;
+});
+afterEach(() => { for (const template of store.list()) if (template.personal) store.delete(template.id); });
+
+const change = { agent: "Invo", add_capabilities: ["office"], add_jobs: [{ name: "Purchase orders", purpose: "Enter POs.", schedule: "0 8 * * *" }] };
+
+describe("agent_change", () => {
+  it("with only the agent, shows its jobs and what it could be given, and asks nothing", async () => {
+    const r = await tool.execute({ agent: "invo", ...inChat });
+    expect(r.content).toContain("Enter invoices into Thrive.");
+    expect(r.content).toContain("office: Office documents");
+    expect(r.content).toContain("shell: Run commands on this computer");
+    expect(asked).toHaveLength(0);
+  });
+
+  it("asks on a card naming every change, and applies them on yes", async () => {
+    const r = await tool.execute({ ...change, ...inChat });
+    expect(asked).toHaveLength(1);
+    expect(asked[0].context).toContain("Give it: Office documents");
+    expect(asked[0].context).toContain("New job: Purchase orders: Enter POs. (runs 0 8 * * *)");
+    expect(r.content).toContain("Changed Invo");
+    const invo = store.get(invoId)!;
+    expect(invo.allowedTools).toContain("spreadsheet");
+    expect(invo.personal!.jobs.map((job) => job.name)).toContain("Purchase orders");
+    expect(agentJobMissions(cron, invoId)).toHaveLength(1);
+    expect(broadcastAll).toHaveBeenCalled();
+  });
+
+  it("changes nothing when the user says no", async () => {
+    answer = false;
+    const r = await tool.execute({ ...change, ...inChat });
+    expect(r.content).toContain("said no");
+    expect(store.get(invoId)!.allowedTools).not.toContain("spreadsheet");
+    expect(broadcastAll).not.toHaveBeenCalled();
+  });
+
+  it("with nobody watching, waits for the user in the inbox instead; their Approve there applies it", async () => {
+    const parked = await tool.execute({ ...change, _sessionId: "chat-main", _callContext: "cron" });
+    expect(parked.metadata?.needsUser).toBeTruthy();
+    expect(store.get(invoId)!.allowedTools).not.toContain("spreadsheet");
+    await tool.execute({ ...change, _sessionId: "chat-main", _callContext: "cron", _userGrant: "grant-1" });
+    expect(store.get(invoId)!.allowedTools).toContain("spreadsheet");
+    expect(asked).toHaveLength(0);
+  });
+
+  it("is refused in a personal agent's own chat: no agent changes an agent", async () => {
+    const r = await tool.execute({ ...change, ...inChat, _sessionId: "chat-invo" });
+    expect(r.content).toContain("An agent cannot change an agent");
+    expect(asked).toHaveLength(0);
+  });
+
+  it("names what is wrong: an unknown agent, capability or job", async () => {
+    expect((await tool.execute({ agent: "Nobody", ...inChat })).content).toContain('No personal agent named "Nobody"');
+    expect((await tool.execute({ agent: "Invo", add_capabilities: ["root"], ...inChat })).content).toContain("Not capabilities: root");
+    expect((await tool.execute({ agent: "Invo", remove_jobs: ["Travel"], ...inChat })).content).toContain("Invo has no job named travel");
+    expect(asked).toHaveLength(0);
+  });
+});

@@ -10,7 +10,7 @@ import type { RouteHandler } from "../../server-context.js";
 import { jsonResponse, safeParseBody } from "../../server-utils.js";
 import { isPersonalAgent } from "../../agents/personal.js";
 import { AGENT_NOTES_MAX_CHARS, agentNotesText, replaceAgentNotes } from "../../memory/agent-notes.js";
-import { PERSONAL_AGENTS_CHANGED_FRAME } from "./personal.js";
+import { PERSONAL_AGENTS_CHANGED_FRAME } from "../../agents/personal-agent-save.js";
 
 const ROUTE = /^\/api\/personal-agents\/([^/]+)\/notes$/;
 

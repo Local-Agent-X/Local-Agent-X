@@ -11,30 +11,24 @@
  * feeds (`setBoundAgentSource`), so the tool registry can fence a bound chat
  * without importing the agent store.
  *
- * A personal agent starts with no connector and no browser: it reads memory
- * and the web and keeps a step list. Access is added by the user, per agent.
+ * A personal agent starts with no connector and a browser signed in nowhere:
+ * it reads memory and the web, keeps a step list, and holds the capabilities
+ * the user ticked when making it (personal-capabilities.ts). Access is added
+ * by the user, per agent.
  */
 import { randomBytes } from "node:crypto";
 import { AgentTemplateStore, type AgentTemplate } from "../agent-store/index.js";
 import { agentBindings, setBoundAgentSource, type BoundAgentFreedoms } from "../session/agent-binding.js";
 import { toolsTagged, type ToolRisk } from "../tool-registry.js";
 import { notesForContext, readAgentNotes, forgetAgentNotes } from "../memory/agent-notes.js";
-import { selectTools, type ToolSelection } from "../tools/tool-kits.js";
 import { allowedToolMatcher } from "../tools/tool-search.js";
+import { baseTools, parseAgentTools, parseCapabilityIds, toolsForCapabilities } from "./personal-capabilities.js";
 import { FREEABLE_ACTIONS, type AgentFreedoms, type FreeableAction, type PersonalAgentBlock, type PersonalAgentHelper, type PersonalAgentJob } from "./types.js";
 import { HelperError, helpersSection, helperToolNames, parseHelpers } from "./personal-helpers.js";
 import { connectorCallRefusal, connectorCarries, connectorSecretRefusal, grantedConnectors, parseConnectorGrants, parseConnectorTools } from "./personal-connectors.js";
 import type { Connector } from "../integrations/connectors.js";
 import { forgetApprovalRecord } from "./approval-record.js";
 import { browserCallRefusal, browserIdentityLine, browserOf, browserToolNames, parseBlockedSites, parseBrowserMode } from "./personal-browser.js";
-
-/** What every personal agent starts with, chosen by purpose. */
-export const PERSONAL_AGENT_BASE_KIT: ToolSelection = {
-  tags: ["memory-search", "web-search", "web-read", "tasks"],
-  plus: {
-    tool_search: "loads another of the agent's own tools by name or purpose; it can load nothing the agent does not hold",
-  },
-};
 
 export type PersonalAgentTemplate = AgentTemplate & { personal: PersonalAgentBlock };
 
@@ -60,6 +54,10 @@ export interface PersonalAgentView {
   blockedSites: string[];
   /** Its helper scripts, each with the contents the user approved. */
   helpers: PersonalAgentHelper[];
+  /** The tools it holds of its own (personal-capabilities.ts): its starting
+   *  kit and the capabilities the user gave it. Connectors, its browser and
+   *  its helpers add theirs on top. */
+  tools: string[];
 }
 
 export class PersonalAgentError extends Error {
@@ -92,6 +90,7 @@ function viewOf(template: PersonalAgentTemplate): PersonalAgentView {
     browser: template.personal.browser === "shared" ? "shared" : "own",
     blockedSites: template.personal.blockedSites ?? [],
     helpers: template.personal.helpers ?? [],
+    tools: template.allowedTools,
   };
 }
 
@@ -190,13 +189,22 @@ export function connectorsFor(personal: PersonalAgentBlock, jobId?: string): Con
   return job?.connectors ? granted.filter((connector) => job.connectors!.includes(connector.id)) : granted;
 }
 
+/** The tools a new agent starts with: its starting kit, plus the
+ *  capabilities the user ticked on the New agent card. */
+function startingTools(capabilities: unknown): string[] {
+  if (capabilities === undefined) return baseTools();
+  const ids = parseCapabilityIds(capabilities);
+  if (!Array.isArray(ids)) throw new PersonalAgentError(ids.error, 400);
+  return toolsForCapabilities(ids);
+}
+
 /**
  * Create a personal agent and bind `chatId` as its standing chat. The caller
  * has saved that chat (routes/agents/personal.ts): this module has no session
  * store. Throws PersonalAgentError(409) when the name is taken.
  */
 export function createPersonalAgent(
-  input: { name: unknown; job: unknown; icon?: unknown; instructions?: unknown; chatId: string },
+  input: { name: unknown; job: unknown; icon?: unknown; instructions?: unknown; capabilities?: unknown; chatId: string },
   store = AgentTemplateStore.getInstance(),
 ): PersonalAgentView {
   const name = text(input.name, "name", NAME_MAX);
@@ -208,7 +216,7 @@ export function createPersonalAgent(
     role: roleSlug(name),
     description: describeJobs(jobs),
     systemPrompt: input.instructions === undefined ? "" : parseInstructions(input.instructions),
-    allowedTools: selectTools(PERSONAL_AGENT_BASE_KIT),
+    allowedTools: startingTools(input.capabilities),
     ...(typeof input.icon === "string" && input.icon.trim() ? { icon: input.icon.trim().slice(0, 8) } : {}),
     personal: { jobs },
   }) as PersonalAgentTemplate;
@@ -240,25 +248,31 @@ export function convertToPersonalAgent(
   const template = store.update(current.id, {
     systemPrompt: parseInstructions(current.systemPrompt ?? ""),
     description: describeJobs(jobs),
-    allowedTools: selectTools(PERSONAL_AGENT_BASE_KIT),
+    allowedTools: baseTools(),
     personal: { jobs },
   }) as PersonalAgentTemplate;
   agentBindings().set(input.chatId, template.id);
   return viewOf(template);
 }
 
-/** Change what the user may change: who the agent is, its jobs, and which
- *  connectors are switched on for it. Its starting tools are never set from
- *  here. The caller is the user (routes/agents/personal.ts refuses an agent). */
+/** Change what the user may change: who the agent is, its jobs, its tools
+ *  (only those personal-capabilities.ts allows), and which connectors are
+ *  switched on for it. The caller is the user: routes/agents/personal.ts
+ *  refuses an agent, and agent_change applies only what the user approved. */
 export function updatePersonalAgent(
   id: string,
-  patch: { name?: unknown; icon?: unknown; instructions?: unknown; jobs?: unknown; connectors?: unknown; connectorTools?: unknown; helpers?: unknown; freed?: unknown; browser?: unknown; blockedSites?: unknown },
+  patch: { name?: unknown; icon?: unknown; instructions?: unknown; jobs?: unknown; tools?: unknown; connectors?: unknown; connectorTools?: unknown; helpers?: unknown; freed?: unknown; browser?: unknown; blockedSites?: unknown },
   store = AgentTemplateStore.getInstance(),
 ): PersonalAgentView {
   const current = store.get(id);
   if (!isPersonalAgent(current)) throw new PersonalAgentError("No such agent", 404);
   const next: Partial<AgentTemplate> = {};
   let personal = current.personal;
+  if (patch.tools !== undefined) {
+    const tools = parseAgentTools(patch.tools);
+    if (!Array.isArray(tools)) throw new PersonalAgentError(tools.error, 400);
+    next.allowedTools = tools;
+  }
   if (patch.connectors !== undefined) {
     const connectors = parseConnectorGrants(patch.connectors, current.personal.connectors ?? []);
     if (!Array.isArray(connectors)) throw new PersonalAgentError(connectors.error, 400);

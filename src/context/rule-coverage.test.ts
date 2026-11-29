@@ -50,7 +50,11 @@ function localProfile(model: string, tier: "medium" | "weak", contextWindow: num
 }
 
 /** The three targets that matter: a cloud turn, and the two local windows we ship against. */
-const PROFILES: ReadonlyArray<{ name: string; profile: LocalModelCapabilityProfile | null; mode: ChatMode }> = [
+/** A personal agent holding only its starting kit (agents/personal-capabilities.ts). */
+const STARTING_KIT_TAGS = new Set(["memory-search", "web-search", "web-read", "tasks", "agent-notes", "agent-ask", "web-browse"]);
+const startingKitHolds = (tag: string): boolean => STARTING_KIT_TAGS.has(tag);
+
+const PROFILES: ReadonlyArray<{ name: string; profile: LocalModelCapabilityProfile | null; mode: ChatMode; agentHolds?: (tag: string) => boolean }> = [
   { name: "cloud (no local profile — nothing is shed)", profile: null, mode: "chat" },
   { name: "local medium, 65,536-token window", profile: localProfile("qwen3-coder:30b", "medium", 65_536), mode: "chat" },
   { name: "local weak, 32,768-token window", profile: localProfile("gemma3:12b", "weak", 32_768), mode: "chat" },
@@ -58,6 +62,10 @@ const PROFILES: ReadonlyArray<{ name: string; profile: LocalModelCapabilityProfi
   // every rule must still reach the model there.
   { name: "code session, cloud", profile: null, mode: "code" },
   { name: "code session, local medium, 65,536-token window", profile: localProfile("qwen3-coder:30b", "medium", 65_536), mode: "code" },
+  // A personal agent's chat leaves out parts about what it does not hold
+  // (prompt-mode.ts promptPartForAgent); every rule must still reach it.
+  { name: "personal agent with its starting kit, cloud", profile: null, mode: "chat", agentHolds: startingKitHolds },
+  { name: "personal agent with its starting kit, local weak, 32,768-token window", profile: localProfile("gemma3:12b", "weak", 32_768), mode: "chat", agentHolds: startingKitHolds },
 ];
 
 /**
@@ -77,15 +85,18 @@ const KNOWN_GAPS: Readonly<Record<string, readonly RuleId[]>> = {
   "cloud (no local profile — nothing is shed)": [],
   "local medium, 65,536-token window": [],
   "local weak, 32,768-token window": ["terminal-work-is-never-a-handoff", "never-act-on-your-own-offer"],
+  // The same two, for the same reason: 32k still sheds "How to work", which an
+  // agent's chat keeps as every chat does. Its shorter prompt opens no new gap.
+  "personal agent with its starting kit, local weak, 32,768-token window": ["terminal-work-is-never-a-handoff", "never-act-on-your-own-offer"],
 };
 
-async function realPromptSections(mode: ChatMode = "chat"): Promise<RenderedPromptSection[]> {
+async function realPromptSections(mode: ChatMode = "chat", agentHolds?: (tag: string) => boolean): Promise<RenderedPromptSection[]> {
   // The real base prompt, split at its headings by basePromptSections(), plus
   // the builder-owned sections every path gets (runtime-context, agent-rules,
   // recall-reflex, app-manifest). Per-turn dynamic sections are deliberately
   // absent — no rule claims one, and they only ADD pressure, so leaving them
   // out makes this the optimistic case: what survives here is an upper bound.
-  const builder = createSystemPromptBuilder({ basePrompt: loadSystemPrompt(), providerHint: "", mode });
+  const builder = createSystemPromptBuilder({ basePrompt: loadSystemPrompt(), providerHint: "", mode, ...(agentHolds ? { agentHolds } : {}) });
   return (await builder.buildWithTelemetry()).renderedSections;
 }
 
@@ -114,10 +125,10 @@ describe("behavioural rule coverage across prompt profiles", () => {
     }
   });
 
-  for (const { name, profile, mode } of PROFILES) {
+  for (const { name, profile, mode, agentHolds } of PROFILES) {
     describe(name, () => {
       it("every rule keeps at least one delivered channel", async () => {
-        const included = includedFor(await realPromptSections(mode), profile);
+        const included = includedFor(await realPromptSections(mode, agentHolds), profile);
         const undelivered: RuleId[] = [];
         const table: string[] = [];
         for (const rule of allRules()) {

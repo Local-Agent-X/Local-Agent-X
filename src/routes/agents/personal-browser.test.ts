@@ -34,7 +34,7 @@ const { AgentTemplateStore } = await import("../../agent-store/index.js");
 const { IntegrationRegistry, setActiveIntegrationRegistry } = await import("../../integrations/index.js");
 const { CronService } = await import("../../cron/cron-service.js");
 const personal = await import("../../agents/personal.js");
-const { PERSONAL_AGENTS_CHANGED_FRAME } = await import("./personal.js");
+const { PERSONAL_AGENTS_CHANGED_FRAME } = await import("../../agents/personal-agent-save.js");
 const { handleAgentRoutes } = await import("./handlers.js");
 
 type Args = Parameters<typeof handleAgentRoutes>;

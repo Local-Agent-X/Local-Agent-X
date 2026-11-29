@@ -37,6 +37,11 @@ export const ALWAYS_ASK_SITES: readonly AlwaysAskSite[] = [
     why: "Where a stored secret may be sent is the user's own rule, kept per secret in the vault (approvedDestinations, ADR 0005). It was a hard Settings approval before the in-chat card existed; a permissive profile auto-approving it would let a key be posted to any host a page or an email named, or a login filled on any page of a big shared site (sites.google.com under google.com), with no one asked.",
   },
   {
+    file: "agents/personal-change-tool.ts",
+    what: "the main chat changing one of the user's personal agents (agent_change): its capabilities, jobs or instructions, one card naming every change",
+    why: "What a personal agent may hold is the owner's call (2026-11-28 ruling: access is user-only). The main chat may carry a request to change an agent, never grant it: a permissive profile or a remembered grant waiving the card would let one model turn widen another agent's tools, or give one a shell, with no one choosing it.",
+  },
+  {
     file: "tool-execution/protected-setting-gate.ts",
     what: "changing a user-owned security setting",
     why: "The setting IS the user's answer about what the agent may do. Letting a permissive profile auto-approve edits to it would let the agent widen its own permissions — the profile cannot be the thing that waives control over the profile.",

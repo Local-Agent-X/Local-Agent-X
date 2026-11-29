@@ -27,9 +27,18 @@ import { projectDocumentsSection } from "../../memory/project-docs/full-text.js"
 import { sessionWorkRootOf } from "../../workspace/paths.js";
 import type { PendingNotification } from "../../ops/pending-notifications.js";
 import { otherAgentsSection } from "../../agency/other-agents-block.js";
-import { boundAgentConnectors, boundAgentIdentity } from "../../session/agent-binding.js";
+import { boundAgentConnectors, boundAgentIdentity, boundAgentOf, boundAgentToolRefusal } from "../../session/agent-binding.js";
+import { toolsTagged } from "../../tool-registry.js";
+import type { ToolTag } from "../../tool-policy/tool-tags.js";
 
 const logger = createLogger("agent-request.prepare-request.sysprompt");
+
+/** In a personal agent's chat: whether the agent holds any tool with this tag,
+ *  by the same fence that lets its calls through. The answer changes only when
+ *  the user changes the agent, so the prompt's static parts stay cached. */
+function agentHoldsIn(sessionId: string): (tag: ToolTag) => boolean {
+  return (tag) => toolsTagged(tag).some((tool) => boundAgentToolRefusal(tool, sessionId) === undefined);
+}
 
 const PROVIDER_NAMES: Record<string, string> = {
   codex: "OpenAI Codex", anthropic: "Anthropic Claude", xai: "xAI Grok",
@@ -366,6 +375,7 @@ export async function buildSystemPromptWithTelemetry(
       channelContext: channelContextBlock(input.channel, input.voiceDevice),
       bridgeContext: input.bridgeContext,
       mode: input.mode,
+      ...(boundAgentOf(input.sessionId) ? { agentHolds: agentHoldsIn(input.sessionId) } : {}),
     });
   }
 

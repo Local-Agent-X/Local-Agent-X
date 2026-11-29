@@ -17,6 +17,7 @@
 import type { ChatMode } from "../session/mode.js";
 import { basePartSlug, basePromptSections } from "../config-loader.js";
 import type { PromptPriority } from "./system-prompt-builder.js";
+import type { ToolTag } from "../tool-policy/tool-tags.js";
 
 /** The coding "How to work": in code mode only. */
 export const CODE_MODE_PART = "code-mode";
@@ -83,6 +84,36 @@ export function promptPriorityInMode(slug: string, mode: ChatMode, own: PromptPr
 export function promptPartInMode(slug: string, mode: ChatMode): boolean {
   if (mode === "code") return !Object.hasOwn(LEFT_OUT_OF_CODE_MODE, slug);
   return slug !== CODE_MODE_PART;
+}
+
+/**
+ * A personal agent's chat (agents/personal.ts) holds a fixed, small set of
+ * tools, and a part that teaches a capability it does not hold is prompt it
+ * pays for on every call and cannot act on. Measured on the owner's machine
+ * (2026-11-29), such a chat carried the whole ~31k-token base prompt, the same
+ * as the main chat, for 17 tools.
+ *
+ * Each entry is a part and the tool tags it is about: kept when the agent holds
+ * a tool with one of them, left out otherwise. `null` is a part no personal
+ * agent can act on: steering LAX's own settings and changing its own source
+ * belong to the main chat. Every other part (how to work, core rules, the
+ * browser, memory, personality, workspace and security) stays. The App Map
+ * follows "apps-pages" (system-prompt-builder.ts).
+ */
+const AGENT_PART_NEEDS: Readonly<Record<string, readonly ToolTag[] | null>> = {
+  "how-to-control-your-own-app": null,
+  "coding-discipline": ["file-write", "file-edit", "shell"],
+  "delegation": ["delegation"],
+  "apps-pages": ["app-build"],
+  "self-modification": null,
+  "self-repair-and-self-extension": null,
+};
+
+/** Does a personal agent's chat, holding the tags `holds` answers for, carry this part? */
+export function promptPartForAgent(slug: string, holds: (tag: ToolTag) => boolean): boolean {
+  if (!Object.hasOwn(AGENT_PART_NEEDS, slug)) return true;
+  const needs = AGENT_PART_NEEDS[slug];
+  return needs !== null && needs.some(holds);
 }
 
 /** The base-prompt text a session in `mode` carries, parts in file order, then

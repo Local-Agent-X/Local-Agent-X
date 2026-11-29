@@ -235,7 +235,10 @@ export function createAgentTools(): ToolDefinition[] {
         "agent appears in the catalog and is invocable via " +
         "agent_spawn. Required: name, role, system_prompt, " +
         "allowed_tools. The user can see, edit, or trash any " +
-        "agent you create.",
+        "agent you create. It does NOT make a personal agent (a standing " +
+        "teammate with its own chat in the sidebar): the user makes those " +
+        "with the + beside Agents in the sidebar; agent_change changes one " +
+        "that exists.",
       parameters: {
         type: "object",
         properties: {

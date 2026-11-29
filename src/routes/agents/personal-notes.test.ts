@@ -15,7 +15,7 @@ process.env.LAX_DATA_DIR = mkdtempSync(join(tmpdir(), "lax-agent-notes-routes-")
 const { AgentTemplateStore } = await import("../../agent-store/index.js");
 const notes = await import("../../memory/agent-notes.js");
 const personal = await import("../../agents/personal.js");
-const { PERSONAL_AGENTS_CHANGED_FRAME } = await import("./personal.js");
+const { PERSONAL_AGENTS_CHANGED_FRAME } = await import("../../agents/personal-agent-save.js");
 const { handleAgentRoutes } = await import("./handlers.js");
 
 type Args = Parameters<typeof handleAgentRoutes>;

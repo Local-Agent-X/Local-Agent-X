@@ -233,6 +233,14 @@ export const HARNESS_MARKERS: readonly HarnessMarker[] = [
     emitter: "codex-message-convert.ts MISSING_TOOL_OUTPUT",
   },
   {
+    // The answer a call the loop guard held back as an exact repeat gets in
+    // place of a result. Runs about 270 characters inside its brackets.
+    id: "repeat-withheld",
+    pattern: /\s*\[Not run: this exact call \(same tool, same arguments\)[^\]\n]{0,400}\]/g,
+    sample: "[Not run: this exact call (same tool, same arguments) had already succeeded earlier in this run and nothing has changed since, so the loop guard held it back. Its earlier result stands. Do not send it again; if you need a different outcome, change what you send.]",
+    emitter: "canonical-loop/turn-loop/orphan-tool-results.ts REPEAT_WITHHELD_TEXT",
+  },
+  {
     id: "compaction-prefix",
     pattern: /\[COMPACTED CONTEXT —[^\]\n]{0,200}\]?/g,
     sample: "[COMPACTED CONTEXT — the earlier part of this conversation was summarized.]",

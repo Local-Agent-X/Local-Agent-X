@@ -28,7 +28,7 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/canonical-loop/` | 101 | 308 | XL | 6 |
 | `src/util/` | 92 | 5 | S |  |
 | `src/providers/` | 80 | 28 | L | 1 |
-| `src/memory/` | 74 | 165 | XL | 1 |
+| `src/memory/` | 73 | 165 | XL | 1 |
 | `src/data-lineage/` | 66 | 12 | L |  |
 | `src/browser/` | 60 | 96 | XL | 5 |
 | `src/agency/` | 59 | 42 | XL |  |

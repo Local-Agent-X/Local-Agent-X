@@ -44,10 +44,24 @@ function argText(value: unknown): string {
   return stableJson(value);
 }
 
-/** One line per argument a person needs to see, then the rest; redacted, clipped. */
+// The text a message or post carries, shown as the person will read it, line
+// breaks kept: printed as code it reads "Hey babe,\n\nJust wanted…".
+const MESSAGE_ARGS: ReadonlyArray<readonly [string, string]> = [["body", "Message"], ["text", "Message"], ["message", "Message"]];
+const MESSAGE_CHARS = 1500;
+
+function messageLines(label: string, value: string): string[] {
+  const text = value.replace(/\r\n/g, "\n").replace(/\n{3,}/g, "\n\n").trim();
+  return ["", `${label}:`, text.length > MESSAGE_CHARS ? `${text.slice(0, MESSAGE_CHARS - 1)}…` : text, ""];
+}
+
+/** One line per argument a person needs to see, the subject, the message as
+ *  it will read, then the rest; redacted, clipped. */
 export function describeDeferredArgs(args: Record<string, unknown>): string[] {
-  const named = new Set(NAMED_ARGS.map(([key]) => key));
+  const message = MESSAGE_ARGS.find(([key]) => typeof args[key] === "string");
+  const named = new Set([...NAMED_ARGS.map(([key]) => key), "subject", ...(message ? [message[0]] : [])]);
   const lines = NAMED_ARGS.filter(([key]) => args[key] !== undefined).map(([key, label]) => `${label}: ${clip(argText(args[key]), ARG_CHARS)}`);
+  if (typeof args.subject === "string") lines.push(`Subject: ${clip(args.subject, ARG_CHARS)}`);
+  if (message) lines.push(...messageLines(message[1], args[message[0]] as string));
   const rest = Object.fromEntries(Object.entries(args).filter(([key]) => !named.has(key)));
   if (Object.keys(rest).length > 0) lines.push(`Other arguments: ${clip(stableJson(rest), ARG_CHARS)}`);
   return lines.map((line) => redactString(line).redacted);

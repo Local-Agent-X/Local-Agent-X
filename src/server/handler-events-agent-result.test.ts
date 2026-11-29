@@ -12,6 +12,7 @@ import { registerHandlerEvents } from "./handler-events.js";
 import { inboxStore } from "../inbox/index.js";
 import { writeOp } from "../ops/op-store.js";
 import type { GlobalFrame } from "../chat-ws/frames.js";
+import { setSessionPersister } from "../ops/session-bridge.js";
 
 // Regression (2026-08-30 overnight auto-build): every chunk / retry /
 // preflight worker report landed in the user's chat as an assistant
@@ -31,9 +32,17 @@ function harness() {
   const broadcasts: Record<string, unknown>[] = [];
   const pendingMeta = new Map<string, PendingAgentMeta>();
   const sessionStore = { load: (id: string) => (id === CHAT ? session : null), save: (s: Session) => { saved.push(s); } };
+  // The chat-row writer (the server's is session-helpers.ts appendAssistantRow).
+  const persistRow = (id: string, content: string) => {
+    const s = sessionStore.load(id);
+    if (!s) return;
+    s.messages.push({ role: "assistant", content });
+    s.updatedAt = Date.now();
+    sessionStore.save(s);
+  };
   const agentRunStore = { save: (r: AgentRun) => { runs.push(r); } };
   const broadcastAll = (e: GlobalFrame) => { broadcasts.push(e as unknown as Record<string, unknown>); };
-  return { session, saved, runs, broadcasts, pendingMeta, sessionStore, agentRunStore, broadcastAll };
+  return { session, saved, runs, broadcasts, pendingMeta, sessionStore, persistRow, agentRunStore, broadcastAll };
 }
 
 function spawnEvent(agentId: string, parentAgentId: string | null, parentSessionId: string = CHAT) {
@@ -230,6 +239,8 @@ describe("registerHandlerEvents wiring", () => {
   // so empty stand-ins are enough here — no run is dispatched.
   it("installs the spawn/result listeners through the extracted module", async () => {
     const h = harness();
+    // registerHandlerEvents writes a report row through the session bridge's persister.
+    setSessionPersister(h.persistRow);
     registerHandlerEvents({
       config: {} as LAXConfig,
       dataDir: "/nonexistent",

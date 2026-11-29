@@ -99,24 +99,6 @@ export async function startServer(config: LAXConfig) {
   const { speakToActiveVoice } = await import("../voice/proactive-registry.js");
   bootstrapProviderMatrix();
   initSessionBridge();
-  // Persist worker completion acks (session-bridge worker-completed path)
-  // into session.messages. The idle-nudge proactive narration deliberately
-  // does NOT persist: it announces completion live to the user, but the
-  // agent's antecedent for a follow-up reply ("yes") comes from the
-  // pending-notifications completion block injected into the system prompt
-  // on the next turn — a provider-uniform channel that doesn't depend on a
-  // synthetic transcript message.
-  const persistAssistant = (sessionId: string, content: string) => {
-    try {
-      const session = sessionStore.load(sessionId);
-      if (!session) return;
-      session.messages.push({ role: "assistant", content });
-      session.updatedAt = Date.now();
-      sessionStore.save(session);
-    } catch { /* persister must never break worker completion */ }
-  };
-  setSessionPersister(persistAssistant);
-
   // Context relay: a delegated worker is seeded with the originating session's
   // recent turns so it isn't blind to what the user actually meant. Without
   // this, op_submit_async handed workers only the task string (e.g. "set up an
@@ -252,6 +234,16 @@ export async function startServer(config: LAXConfig) {
 
   const sessionHelpers = createSessionHelpers({ sessionStore, memoryIndex, dataDir, maxCached: config.maxCachedSessions, onListedChatSaved: announceChatListChanged });
   const { sessions, getOrCreateSession, saveSession, flushSession, dropSession } = sessionHelpers;
+  // Rows the app writes into a chat outside its turns: worker completion acks
+  // (session-bridge worker-completed path), a spawned agent's report, a
+  // personal agent's request and report. Through the cache and saveSession,
+  // so the next turn keeps them and open windows re-read the chat. The
+  // idle-nudge proactive narration deliberately does NOT persist: it
+  // announces completion live, and the agent's antecedent for a follow-up
+  // reply ("yes") comes from the pending-notifications block on the next turn.
+  setSessionPersister((sessionId, content) => {
+    try { sessionHelpers.appendAssistantRow(sessionId, content); } catch { /* must never break worker completion */ }
+  });
   const chatRemoval = { dataDir, sessionStore, memoryIndex, getOrCreateSession, saveSession, flushSession, dropSession };
   bindChatRemoval(chatRemoval);
   agentSync.onSessionsErased = (ids) => { void eraseChatsErasedElsewhere(chatRemoval, ids); };

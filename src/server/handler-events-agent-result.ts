@@ -1,7 +1,6 @@
 import { formatAgentDisplayName } from "../agency/agent-display-name.js";
 import { looksLikeClarificationRequest } from "../agents/result-guard.js";
 import type { AgentRun, AgentRunStore } from "../agent-store/index.js";
-import type { SessionStore } from "../memory/index.js";
 import type { EventBus } from "../event-bus.js";
 import type { GlobalFrame } from "../chat-ws/frames.js";
 import { inboxJobResult } from "../inbox/producers.js";
@@ -98,11 +97,13 @@ export function isOrchestratorChild(meta: Pick<PendingAgentMeta, "parentAgentId"
 export function registerAgentLifecycleEvents(deps: {
   eventBus: ReturnType<typeof EventBus.getInstance>;
   pendingMeta: Map<string, PendingAgentMeta>;
-  sessionStore: Pick<SessionStore, "load" | "save">;
+  /** Add a row to a chat outside its turns (ops/session-bridge.ts's
+   *  persister: through the session cache, after any running turn). */
+  persistRow: (sessionId: string, content: string) => void;
   agentRunStore: Pick<AgentRunStore, "save">;
   broadcastAll: (frame: GlobalFrame) => void;
 }): void {
-  const { eventBus, pendingMeta, sessionStore, agentRunStore, broadcastAll } = deps;
+  const { eventBus, pendingMeta, persistRow, agentRunStore, broadcastAll } = deps;
 
   eventBus.on("handler:agent-spawn", (d: unknown) => {
     const evt = d as AgentSpawnEvent;
@@ -166,16 +167,7 @@ export function registerAgentLifecycleEvents(deps: {
       // agent, the client renders the new name, and persisting the old one
       // would silently swap the row's bytes on the next hydrate.
       const row = agentCompleteChatRow(displayName, evt.success, evt.result || "");
-      if (m.sessionId && row !== null && !isOrchestratorChild(m)) {
-        try {
-          const parentSession = sessionStore.load(m.sessionId);
-          if (parentSession) {
-            parentSession.messages.push({ role: "assistant", content: row } as any);
-            parentSession.updatedAt = Date.now();
-            sessionStore.save(parentSession);
-          }
-        } catch {}
-      }
+      if (m.sessionId && row !== null && !isOrchestratorChild(m)) persistRow(m.sessionId, row);
       // A personal agent's run another agent asked for: the asker hears the
       // answer too (its report is already in the agent's own chat, above).
       answerAsker(evt.agentId, status === "succeeded", errorField || evt.result || "");

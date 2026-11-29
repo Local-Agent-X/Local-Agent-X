@@ -54,7 +54,7 @@ src/self-edit/sandbox.ts#runSelfEditInSandbox 198
 src/self-edit/tool.ts#selfEditTool.execute 117
 src/server/background-jobs/cron-runner.ts#cronService.onExecute:callback 166
 src/server/handler-events.ts#agentRunDriver 106
-src/server/index.ts#startServer 120
+src/server/index.ts#startServer 119
 src/tool-execution/pre-dispatch.ts#assertToolCallAllowed 184
 src/tool-execution/require-approval.ts#requireApprovalPhase 162
 src/tools/app-tools/app-template.ts#renderStarterHtml 119

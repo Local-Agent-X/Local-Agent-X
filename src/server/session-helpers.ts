@@ -4,6 +4,7 @@ import type { Session } from "../types.js";
 import { setSessionProject } from "../session/project.js";
 import { isSyntheticSessionId } from "../memory/synthetic-sessions.js";
 import { isListedChat } from "../session/remove.js";
+import { hasActiveTurn, onTurnRelease } from "../session/turn-lock.js";
 
 import { createLogger } from "../logger.js";
 const logger = createLogger("server.session-helpers");
@@ -38,6 +39,16 @@ export interface SessionHelpers {
    * can't save it back to disk (session/remove.ts). Await flushSession first.
    */
   dropSession: (id: string) => void;
+  /**
+   * Add a row the app writes into an existing chat outside any turn of it: a
+   * worker's completion, a personal agent's report, who asked it for what.
+   * Waits out a turn the chat is running (that turn saves from its own copy,
+   * which would drop a row written under it), then goes through the cache and
+   * saveSession like a turn's own save, so the row survives the chat's next
+   * turn and every open window re-reads the chat. Nothing for a chat that
+   * does not exist.
+   */
+  appendAssistantRow: (id: string, content: string) => void;
 }
 
 export function createSessionHelpers(deps: {
@@ -107,5 +118,21 @@ export function createSessionHelpers(deps: {
     sessions.delete(id);
   }
 
-  return { sessions, getOrCreateSession, saveSession, flushSession, dropSession };
+  function appendAssistantRow(id: string, content: string): void {
+    if (hasActiveTurn(id)) {
+      // Deferred a macrotask, as sendAppMessageWhenIdle does: the release
+      // callbacks run while the turn still holds the slot.
+      onTurnRelease(id, () => { setImmediate(() => appendAssistantRow(id, content)); });
+      return;
+    }
+    void flushSession(id).then(() => {
+      const session = sessions.get(id) ?? sessionStore.load(id);
+      if (!session) return;
+      session.messages.push({ role: "assistant", content });
+      session.updatedAt = Date.now();
+      return saveSession(session);
+    }).catch((e) => logger.warn(`[session] row for ${id} not written: ${(e as Error).message}`));
+  }
+
+  return { sessions, getOrCreateSession, saveSession, flushSession, dropSession, appendAssistantRow };
 }

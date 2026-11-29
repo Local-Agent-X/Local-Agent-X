@@ -62,6 +62,17 @@ describe("a draft a personal agent's run parked", () => {
   });
 });
 
+describe("what a parked email shows", () => {
+  it("the subject, and the message as it will read, line breaks kept, never as escaped code", () => {
+    const item = inboxApprovalRequest({ ...send(RUN), args: { to: "jenny@example.com", subject: "Good night", body: "Hey babe,\n\nSleep well.\n\nLove, Peter" } })!;
+    expect(item.body).toContain("To: jenny@example.com");
+    expect(item.body).toContain("Subject: Good night");
+    expect(item.body).toContain("Message:\nHey babe,\n\nSleep well.\n\nLove, Peter\n");
+    expect(item.body).not.toContain("\\n");
+    expect(item.body).not.toContain("Other arguments");
+  });
+});
+
 describe("any other run's parked call", () => {
   it("is named by what the run was doing, with no sender", () => {
     const item = inboxApprovalRequest(send("agent-some-other-run"))!;

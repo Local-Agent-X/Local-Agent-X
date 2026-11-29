@@ -10,6 +10,7 @@ import { looksLikeUnsubstantiatedCompletion, looksLikeEmptyOrErrorOnly } from ".
 import { registerAgentRunDriver, type AgentRunDriver } from "../agents/runtime.js";
 import { Handler } from "../agency/handler.js";
 import { registerAgentLifecycleEvents, type PendingAgentMeta } from "./handler-events-agent-result.js";
+import { getSessionPersister } from "../ops/session-bridge.js";
 import type { GlobalFrame } from "../chat-ws/frames.js";
 import type { AgentTurn, LAXConfig, Session, ToolDefinition } from "../types.js";
 import type { SessionStore, MemoryIndex } from "../memory/index.js";
@@ -372,7 +373,7 @@ export function registerHandlerEvents(deps: {
 
   // Spawn + result listeners (AgentRun persistence, parent-chat injection
   // for chat-initiated spawns only, agent-spawn/agent-complete broadcasts).
-  registerAgentLifecycleEvents({ eventBus, pendingMeta, sessionStore, agentRunStore, broadcastAll });
+  registerAgentLifecycleEvents({ eventBus, pendingMeta, persistRow: (id, row) => getSessionPersister()?.(id, row), agentRunStore, broadcastAll });
   eventBus.on("handler:agent-output", (d) => { broadcastAll({ type: "agent-output", ...d }); });
   // The spread must not carry a `type` of its own over the frame's.
   eventBus.on("handler:agent-redirect", (d) => { broadcastAll({ ...d, type: "agent-update", status: "redirected" }); });

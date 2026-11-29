@@ -82,6 +82,13 @@ var laxPersonalAgents = (function () {
       // Working: a run of it is under way, or its chat is mid-reply.
       var busy = agent.working || (typeof isChatActive === 'function' && agent.chatId && isChatActive(agent.chatId));
       if (busy) { row.appendChild(el('span', 'chat-dot active-pulse')); row.title = agent.name + ' is working'; }
+      // How many of its inbox items are waiting for the user (inbox-agents.js).
+      var waiting = typeof agentWaitingCount === 'function' ? agentWaitingCount(agent.id) : 0;
+      if (waiting > 0) {
+        var count = row.appendChild(el('span', 'agent-waiting', waiting > 99 ? '99+' : String(waiting)));
+        count.title = waiting === 1 ? '1 waiting for your answer' : waiting + ' waiting for your answer';
+        count.setAttribute('aria-label', count.title);
+      }
       row.addEventListener('click', function () { openAgent(agent); });
       row.addEventListener('keydown', function (e) { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openAgent(agent); } });
       list.appendChild(row);
@@ -224,10 +231,12 @@ var laxPersonalAgents = (function () {
     on.forEach(function (id) {
       if (!connected.some(function (c) { return c.id === id; })) rows.push({ id: id, name: id, description: 'No longer connected to LAX', gone: true });
     });
-    if (rows.length === 0) {
-      list.appendChild(el('div', 'collab-card-note', 'Nothing is connected to LAX yet. Connect a service in Settings, then switch it on here.'));
-      return;
-    }
+    if (rows.length === 0) list.appendChild(el('div', 'collab-card-note', 'Nothing is connected to LAX yet. A key in your vault is not a connection on its own: set up its service under Integrations, then switch it on here.'));
+    // Where a service is connected: a key in the vault becomes a connector there.
+    var more = el('button', 'own-copy-btn quiet', rows.length === 0 ? 'Open Integrations' : 'Connect another service');
+    more.type = 'button';
+    more.addEventListener('click', function () { closeCard(); if (typeof window.openSettings === 'function') window.openSettings('integrations'); });
+    if (rows.length === 0) { list.appendChild(more); return; }
     rows.forEach(function (c) {
       var row = el('label', 'agent-connector-row');
       var box = el('input');
@@ -239,6 +248,7 @@ var laxPersonalAgents = (function () {
       row.appendChild(el('span', 'agent-card-label', c.description || ''));
       list.appendChild(row);
     });
+    list.appendChild(more);
   }
 
   function readConnectors(list) {

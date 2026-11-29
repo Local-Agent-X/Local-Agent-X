@@ -93,11 +93,14 @@ async function request(
   body: unknown,
   config: unknown = MULTI,
   vaultSeed: Array<[string, string]> = [],
+  role: "operator" | "agent" = "operator",
+  method = "POST",
 ) {
   const vault = new Map<string, string>(vaultSeed);
   const secretsStore = {
     set: vi.fn((name: string, value: string) => { vault.set(name, value); }),
     delete: vi.fn((name: string) => vault.delete(name)),
+    has: vi.fn((name: string) => vault.has(name)),
   };
   const integrations = {
     get: vi.fn(() => config),
@@ -108,15 +111,56 @@ async function request(
   const req = makeReq(body);
   const res = makeRes();
   await handleIntegrationsRoutes(
-    "POST",
+    method,
     new URL(`http://127.0.0.1${path}`),
     req as unknown as Parameters<typeof handleIntegrationsRoutes>[2],
     res as unknown as Parameters<typeof handleIntegrationsRoutes>[3],
     { secretsStore, integrations, security: { egress }, broadcastAll } as unknown as Parameters<typeof handleIntegrationsRoutes>[4],
-    "operator",
+    role,
   );
   return { res, vault, secretsStore, integrations, egress, broadcastAll };
 }
+
+describe("setting up an integration with a key already in the vault", () => {
+  it("says which of its keys are saved, by name and never by value", async () => {
+    const { res } = await request("/api/integrations/github", undefined, SINGLE, [["GITHUB_TOKEN", "ghp-saved"]], "operator", "GET");
+    expect(res.statusCode).toBe(200);
+    expect(JSON.parse(res.body).savedCredentials).toEqual(["GITHUB_TOKEN"]);
+    expect(res.body).not.toContain("ghp-saved");
+  });
+
+  it("connects without the key being pasted again, and leaves the saved key as it was", async () => {
+    const result = await request("/api/integrations/install", { id: "github" }, SINGLE, [["GITHUB_TOKEN", "ghp-saved"]]);
+    expect(result.res.statusCode).toBe(200);
+    expect(result.secretsStore.set).not.toHaveBeenCalled();
+    expect(result.vault.get("GITHUB_TOKEN")).toBe("ghp-saved");
+    expect(result.integrations.markInstalled).toHaveBeenCalledWith("github", true);
+  });
+
+  it("replaces the saved key when a new one is pasted", async () => {
+    const result = await request("/api/integrations/install", { id: "github", secretValue: "ghp-new" }, SINGLE, [["GITHUB_TOKEN", "ghp-saved"]]);
+    expect(result.res.statusCode).toBe(200);
+    expect(result.vault.get("GITHUB_TOKEN")).toBe("ghp-new");
+  });
+
+  it("still asks for a key that is not saved", async () => {
+    const result = await request("/api/integrations/install", { id: "github" }, SINGLE);
+    expect(result.res.statusCode).toBe(400);
+    expect(result.integrations.markInstalled).not.toHaveBeenCalled();
+  });
+
+  it("is the user's to do: an agent cannot tie a saved key to a service", async () => {
+    const result = await request("/api/integrations/install", { id: "acme" }, CUSTOM, [["GITHUB_TOKEN", "ghp-saved"]], "agent");
+    expect(result.res.statusCode).toBe(403);
+    expect(result.integrations.markInstalled).not.toHaveBeenCalled();
+  });
+
+  it("never takes a non-secret value from the vault (email's server name lives in its config)", async () => {
+    const result = await request("/api/integrations/install", { id: "email", secretValues: { SMTP_PASS: "s" } }, MULTI, [["SMTP_HOST", "smtp.example.com"]]);
+    expect(result.res.statusCode).toBe(400);
+    expect(JSON.parse(result.res.body).error).toBe("Credential SMTP_HOST is required");
+  });
+});
 
 describe("integration install with multiple declared credentials", () => {
   it("stores every supplied value under the credential it was declared as", async () => {

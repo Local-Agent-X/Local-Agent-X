@@ -17,15 +17,23 @@
 //
 // `attribute` is the data-attribute each modal identifies its own fields by;
 // the rest of the markup is shared verbatim.
+//
+// `options.saved` names the requirements already in the vault: their field may
+// be left blank, which keeps the saved key (the install route uses it as is).
 
 function credentialFieldsHtml(requirements, options) {
   const single = requirements.length === 1 && !!options.singleLabel;
-  return requirements.map(item => `
+  const saved = options.saved || [];
+  return requirements.map(item => {
+    const isSaved = saved.includes(item.name);
+    const placeholder = isSaved ? 'Saved in your vault. Leave blank to use it.' : (single ? options.singlePlaceholder : 'Enter ' + item.name);
+    return `
           <div style="margin-bottom:12px">
-            <label style="font-size:.72rem;color:var(--muted);display:block;margin-bottom:4px">${single ? esc(options.singleLabel) : esc(item.service || item.name)} (${esc(item.name)})${item.required === false ? ' — optional' : ''}</label>
+            <label style="font-size:.72rem;color:var(--muted);display:block;margin-bottom:4px">${single ? esc(options.singleLabel) : esc(item.service || item.name)} (${esc(item.name)})${isSaved ? ' — already saved' : item.required === false ? ' — optional' : ''}</label>
             ${item.description ? `<div style="font-size:.68rem;color:var(--muted);margin-bottom:5px">${esc(item.description)}</div>` : ''}
-            <input type="${item.secret === false ? 'text' : 'password'}" ${options.attribute}="${esc(item.name)}"${item.service ? ` data-credential-service="${esc(item.service)}"` : ''}${item.required === false ? ' data-credential-optional' : ''} class="field-input" placeholder="${single ? esc(options.singlePlaceholder) : esc('Enter ' + item.name)}" style="${options.inputStyle || 'width:100%'}" autocomplete="off"/>
-          </div>`).join('');
+            <input type="${item.secret === false ? 'text' : 'password'}" ${options.attribute}="${esc(item.name)}"${item.service ? ` data-credential-service="${esc(item.service)}"` : ''}${item.required === false || isSaved ? ' data-credential-optional' : ''} class="field-input" placeholder="${esc(placeholder)}" style="${options.inputStyle || 'width:100%'}" autocomplete="off"/>
+          </div>`;
+  }).join('');
 }
 
 /**
@@ -252,8 +260,11 @@ async function showInstallModal(id) {
     const credentials = Array.isArray(config.credentials) && config.credentials.length > 0
       ? config.credentials
       : (config.secretName ? [{ name: config.secretName }] : []);
+    // Keys already in the vault (names only) are used as they are unless replaced.
+    const saved = Array.isArray(config.savedCredentials) ? config.savedCredentials : [];
     const fields = credentialFieldsHtml(credentials, {
       attribute: 'data-install-secret',
+      saved,
       singleLabel: 'API Key / Token',
       singlePlaceholder: 'Paste your key or token here',
       inputStyle: 'width:100%;background:var(--bg2);border:1px solid var(--border);color:var(--text);padding:10px;border-radius:6px;font-family:var(--mono);font-size:.8rem',
@@ -267,6 +278,7 @@ async function showInstallModal(id) {
             <div style="color:var(--accent);font-weight:600;margin-bottom:6px">How to get your credentials:</div>
             ${instructions}
           </div>
+          ${saved.length > 0 && saved.length === credentials.filter(c => c.secret !== false).length ? `<div style="font-size:.72rem;color:var(--text);margin-bottom:12px">Your key is already saved. Press Connect to use it, or paste a new one to replace it.</div>` : ''}
           ${fields}
           ${config.docsUrl ? `<div style="margin-bottom:16px"><a href="${/^https?:\/\//i.test(config.docsUrl || '') ? esc(config.docsUrl) : '#'}" target="_blank" style="font-size:.72rem;color:var(--accent)">📄 Official API Docs →</a></div>` : ''}
           <div style="display:flex;gap:8px;justify-content:flex-end">

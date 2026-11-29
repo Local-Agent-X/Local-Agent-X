@@ -2,7 +2,7 @@
 // with the credentials the integration declared, and the API host the key is
 // for. Split from integrations.ts, the route file, at the source-hygiene
 // ceiling; the route still owns what is written where.
-import { isRequiredRequirement, type CredentialRequirement } from "../../credentials/requirements.js";
+import { isRequiredRequirement, isSecretRequirement, type CredentialRequirement } from "../../credentials/requirements.js";
 
 export type InstallBody = { id: string; secretValue?: unknown; secretValues?: unknown };
 
@@ -45,11 +45,18 @@ export function apiHostOf(baseUrl: string): string | null {
  *   - an integration that declares NO credentials has nothing to store, so it
  *     installs cleanly on an empty body — but supplying a value for it is an
  *     error, because there is no declared name to bind that value to.
+ *
+ * A secret credential that is not supplied but is already in the vault
+ * (`saved`) counts as supplied and is left as it is: a key the user saved
+ * before is not pasted again to set up its service. It is returned in `kept`,
+ * never read. A non-secret value (email's SMTP_HOST) lives in a config file,
+ * not the vault, so `saved` is never asked about one.
  */
 export function resolveInstallValues(
   credentials: CredentialRequirement[],
   body: InstallBody,
-): { values: Array<{ requirement: CredentialRequirement; value: string }> } | { error: string } {
+  saved: (name: string) => boolean = () => false,
+): { values: Array<{ requirement: CredentialRequirement; value: string }>; kept: string[] } | { error: string } {
   const declared = new Map(credentials.map(c => [c.name, c]));
   const supplied = new Map<string, string>();
   if (body.secretValues !== undefined) {
@@ -69,9 +76,11 @@ export function resolveInstallValues(
     if (!body.secretValue) return { error: `Credential ${primary.name} must not be empty` };
     if (!supplied.has(primary.name)) supplied.set(primary.name, body.secretValue);
   }
+  const kept = credentials.filter(c => !supplied.has(c.name) && isSecretRequirement(c) && saved(c.name)).map(c => c.name);
+  const present = (name: string) => supplied.has(name) || kept.includes(name);
   const primary = credentials[0];
-  if (primary && !supplied.has(primary.name)) return { error: `Credential ${primary.name} is required` };
-  const missing = credentials.find(c => isRequiredRequirement(c) && !supplied.has(c.name));
+  if (primary && !present(primary.name)) return { error: `Credential ${primary.name} is required` };
+  const missing = credentials.find(c => isRequiredRequirement(c) && !present(c.name));
   if (missing) return { error: `Credential ${missing.name} is required` };
-  return { values: [...supplied].map(([name, value]) => ({ requirement: declared.get(name)!, value })) };
+  return { values: [...supplied].map(([name, value]) => ({ requirement: declared.get(name)!, value })), kept };
 }

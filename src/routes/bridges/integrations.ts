@@ -1,6 +1,7 @@
-import type { RouteHandler } from "../../server-context.js";
+import type { RouteHandler, ServerContext } from "../../server-context.js";
+import type { Role } from "../../rbac.js";
 import { jsonResponse, safeParseBody } from "../../server-utils.js";
-import { IntegrationRegistry } from "../../integrations/index.js";
+import { IntegrationRegistry, type IntegrationConfig } from "../../integrations/index.js";
 import { normalizeTransport, type IntegrationTransport } from "../../integrations/types.js";
 import { BUILTIN_INTEGRATIONS } from "../../integrations/builtins/index.js";
 import { canonicalFetch } from "../../tools/web-egress.js";
@@ -204,7 +205,59 @@ function persistNonSecretValues(
   return { error: `Integration "${String(config.id)}" declares non-secret credential(s) ${Object.keys(values).join(", ")} but owns no configuration store to hold them` };
 }
 
-export const handleIntegrationsRoutes: RouteHandler = async (method, url, req, res, ctx, _role) => {
+/** The integration's secret credentials already in the vault, by name only:
+ *  the setup form offers to use them instead of asking for them again. */
+function savedCredentialNames(config: IntegrationConfig, secrets: ServerContext["secretsStore"]): string[] {
+  return config.credentials.filter((c) => isSecretRequirement(c) && secrets.has(c.name)).map((c) => c.name);
+}
+
+/** Connect an integration: store the values supplied for it, or use the keys
+ *  already saved for it, and mark it installed. */
+function installIntegration(ctx: ServerContext, role: Role, body: InstallBody): { status: number; data: unknown } {
+  const config = ctx.integrations.get(body.id);
+  if (!config) return { status: 404, data: { error: "Integration not found" } };
+  const resolved = resolveInstallValues(config.credentials, body, (name) => ctx.secretsStore.has(name));
+  if ("error" in resolved) return { status: 400, data: { error: resolved.error } };
+  // Tying a key already in the vault to a service is the user's call: an
+  // agent's request could otherwise connect a service with a key it never saw.
+  if (resolved.kept.length > 0 && role === "agent") {
+    return { status: 403, data: { error: `Only the user can set up ${config.name} with a key already saved (${resolved.kept.join(", ")})` } };
+  }
+  // Split by DECLARED kind, then persist each half to the sink that kind
+  // belongs in. A `secret: false` requirement is config (SMTP_HOST) and must
+  // never reach the encrypted vault; a secret must never reach the plaintext
+  // config file. That split is the whole point of the flag.
+  const nonSecret: Record<string, string> = {};
+  const vaulted: Array<{ name: string; value: string }> = [];
+  for (const { requirement, value } of resolved.values) {
+    if (isSecretRequirement(requirement)) vaulted.push({ name: requirement.name, value });
+    else nonSecret[requirement.name] = value;
+  }
+  // Config first: it validates before it writes, so a rejected install leaves
+  // the vault â€” the sensitive half â€” untouched.
+  const persisted = persistNonSecretValues(config, nonSecret, vaulted.map(v => v.name));
+  if (persisted) return { status: 400, data: { error: persisted.error } };
+  for (const { name, value } of vaulted) {
+    // `config.name` is the human-readable service label the Secrets UI shows;
+    // it is metadata, not an ownership record â€” nothing reads it back.
+    ctx.secretsStore.set(name, value, config.name);
+  }
+  ctx.integrations.markInstalled(body.id, true);
+  // Handing over a key for a service is the consent the web-access allowlist
+  // records, so its host is allowed here: under strict web access a run with
+  // nobody to click "Allow & retry" (a spawned agent, a scheduled job) was
+  // otherwise blocked at the first call. Built-ins only: a custom integration's
+  // base URL is authored over the network, by the agent as readily as by the
+  // user, and must not be a way to widen the agent's own web access.
+  const host = config.builtin ? apiHostOf(config.baseUrl) : null;
+  if (host) {
+    ctx.security.egress.allow(host);
+    ctx.broadcastAll({ type: "settings_changed", settings: { egress: ctx.security.egress.snapshot() } });
+  }
+  return { status: 200, data: { ok: true, id: body.id, secretName: config.secretName } };
+}
+
+export const handleIntegrationsRoutes: RouteHandler = async (method, url, req, res, ctx, role) => {
   const json = (status: number, data: unknown) => jsonResponse(res, status, data, req);
 
   if (method === "GET" && url.pathname === "/api/integrations") {
@@ -217,47 +270,13 @@ export const handleIntegrationsRoutes: RouteHandler = async (method, url, req, r
     const id = decodeURIComponent(url.pathname.split("/").pop()!);
     const config = ctx.integrations.get(id);
     if (!config) { json(404, { error: "Integration not found" }); return true; }
-    json(200, config); return true;
+    json(200, { ...config, savedCredentials: savedCredentialNames(config, ctx.secretsStore) }); return true;
   }
   if (method === "POST" && url.pathname === "/api/integrations/install") {
     const body = await safeParseBody(req) as InstallBody | null;
     if (!body) { json(400, { error: "Invalid JSON" }); return true; }
-    const config = ctx.integrations.get(body.id);
-    if (!config) { json(404, { error: "Integration not found" }); return true; }
-    const resolved = resolveInstallValues(config.credentials, body);
-    if ("error" in resolved) { json(400, { error: resolved.error }); return true; }
-    // Split by DECLARED kind, then persist each half to the sink that kind
-    // belongs in. A `secret: false` requirement is config (SMTP_HOST) and must
-    // never reach the encrypted vault; a secret must never reach the plaintext
-    // config file. That split is the whole point of the flag.
-    const nonSecret: Record<string, string> = {};
-    const vaulted: Array<{ name: string; value: string }> = [];
-    for (const { requirement, value } of resolved.values) {
-      if (isSecretRequirement(requirement)) vaulted.push({ name: requirement.name, value });
-      else nonSecret[requirement.name] = value;
-    }
-    // Config first: it validates before it writes, so a rejected install leaves
-    // the vault â€” the sensitive half â€” untouched.
-    const persisted = persistNonSecretValues(config, nonSecret, vaulted.map(v => v.name));
-    if (persisted) { json(400, { error: persisted.error }); return true; }
-    for (const { name, value } of vaulted) {
-      // `config.name` is the human-readable service label the Secrets UI shows;
-      // it is metadata, not an ownership record â€” nothing reads it back.
-      ctx.secretsStore.set(name, value, config.name);
-    }
-    ctx.integrations.markInstalled(body.id, true);
-    // Handing over a key for a service is the consent the web-access allowlist
-    // records, so its host is allowed here: under strict web access a run with
-    // nobody to click "Allow & retry" (a spawned agent, a scheduled job) was
-    // otherwise blocked at the first call. Built-ins only: a custom integration's
-    // base URL is authored over the network, by the agent as readily as by the
-    // user, and must not be a way to widen the agent's own web access.
-    const host = config.builtin ? apiHostOf(config.baseUrl) : null;
-    if (host) {
-      ctx.security.egress.allow(host);
-      ctx.broadcastAll({ type: "settings_changed", settings: { egress: ctx.security.egress.snapshot() } });
-    }
-    json(200, { ok: true, id: body.id, secretName: config.secretName }); return true;
+    const out = installIntegration(ctx, role, body);
+    json(out.status, out.data); return true;
   }
   if (method === "POST" && url.pathname === "/api/integrations/uninstall") {
     const body = await safeParseBody(req) as { id: string } | null;

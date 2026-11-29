@@ -160,7 +160,7 @@ function renderNotifications() {
   el.innerHTML = filters + (items.length === 0
     ? '<div class="notif-empty">No notifications yet</div>'
     : items.map(renderInboxItem).join(''));
-  if (typeof paintAgentInboxPill === 'function') paintAgentInboxPill();
+  if (typeof paintAgentWaiting === 'function') paintAgentWaiting();
 }
 
 // The unread count shows on the bell and on the INBOX tab.

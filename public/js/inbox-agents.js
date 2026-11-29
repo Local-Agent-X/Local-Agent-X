@@ -4,8 +4,8 @@
 // agent's id, name and icon; src/inbox/types.ts): a draft waiting for approval,
 // a finished job, a note. Here: the chip that says who an item is from, the
 // filter row above the list (All, then one chip per agent with items), opening
-// the agent's chat from an item, and the pill in an agent's chat that says how
-// many of its items are waiting for the user.
+// the agent's chat from an item, and how many of an agent's items are waiting
+// for the user: a pill in its chat, a count beside its name in the sidebar.
 //
 // notifications.js draws the list and calls these when they are loaded.
 //
@@ -58,6 +58,19 @@ function openInboxAgent(n) {
   return window.laxPersonalAgents.openById(n.from.agentId);
 }
 
+/** How many of an agent's inbox items are waiting for the user: the pill in its
+ *  chat and the count beside its name in the sidebar. */
+function agentWaitingCount(agentId) {
+  var items = typeof _inboxItems !== 'undefined' && Array.isArray(_inboxItems) ? _inboxItems : [];
+  return items.filter(function (n) { return n.from && n.from.agentId === agentId && inboxIsPinned(n); }).length;
+}
+
+/** The inbox changed: the pill in an agent's chat, and the counts in the sidebar. */
+function paintAgentWaiting() {
+  paintAgentInboxPill();
+  if (window.laxPersonalAgents && typeof window.laxPersonalAgents.renderSection === 'function') window.laxPersonalAgents.renderSection();
+}
+
 /** In an agent's chat: how many of its items are waiting for the user. A click
  *  opens the inbox on that agent's items. */
 function paintAgentInboxPill() {
@@ -66,8 +79,7 @@ function paintAgentInboxPill() {
   var chat = null;
   try { chat = window.activeChat || null; } catch (e) { chat = null; }
   var agent = chat && window.laxPersonalAgents ? window.laxPersonalAgents.ofChat(chat.id) : null;
-  var items = typeof _inboxItems !== 'undefined' && Array.isArray(_inboxItems) ? _inboxItems : [];
-  var waiting = agent ? items.filter(function (n) { return n.from && n.from.agentId === agent.id && inboxIsPinned(n); }).length : 0;
+  var waiting = agent ? agentWaitingCount(agent.id) : 0;
   pill.style.display = waiting > 0 ? '' : 'none';
   pill.textContent = waiting === 1 ? '1 waiting for you' : waiting + ' waiting for you';
   pill.dataset.agentId = agent ? agent.id : '';

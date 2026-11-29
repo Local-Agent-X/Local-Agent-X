@@ -1949,6 +1949,8 @@ body.chat-tiles-dragging .chat-tile,body.chat-tiles-dragging #chat-main{outline:
 .agents-empty{padding:4px 8px;font-size:.72rem;color:var(--muted)}
 .agent-item .agent-icon{flex:none;width:18px;text-align:center}
 .agent-item .chat-dot{margin-left:auto}
+.agent-item .agent-waiting{margin-left:auto;flex:none;background:var(--danger);color:#fff;font-size:.62rem;font-weight:700;min-width:16px;height:16px;padding:0 4px;border-radius:8px;display:flex;align-items:center;justify-content:center}
+.agent-item .chat-dot+.agent-waiting{margin-left:6px}
 .agent-card-section{font-weight:600;margin-top:6px;padding-top:10px;border-top:1px solid var(--border)}
 .agent-card-field{display:flex;flex-direction:column;gap:4px}
 .agent-card-label{color:var(--muted);font-size:.74rem}

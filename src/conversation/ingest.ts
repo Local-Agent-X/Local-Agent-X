@@ -8,7 +8,7 @@
 
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { join, extname, basename } from "node:path";
-import { parseExportFile, detectFormat } from "./parsers.js";
+import { parseExportFile, detectFormat, type ParsedConversation } from "./parsers.js";
 import { chunkConversationPairs } from "../memory/chunking.js";
 import type { ChunkMetadata } from "../memory/index.js";
 
@@ -122,30 +122,47 @@ export async function ingestConversations(
     }
   }
 
-  // After ingest: extract durable facts (surgeries, launches, moves, preferences)
-  // from the imported chunks into the facts table. Fire-and-forget so the
-  // ingest call returns immediately — extraction runs async and logs progress.
-  if (result.chunksCreated > 0) {
-    logger.info(`[ingest] Kicking off background extraction for ${result.chunksCreated} new chunks (365-day lookback)...`);
-    (async () => {
-      try {
-        const { runExtraction } = await import("../memory/extract.js");
-        const t0 = Date.now();
-        const summary = await runExtraction(memory, {
-          lookbackHours: 365 * 24, // full year — covers typical ChatGPT history exports
-          maxSessions: 500,        // cap per-run cost
-          maxChunksPerSession: 50,
-        });
-        const elapsed = ((Date.now() - t0) / 1000).toFixed(1);
-        const ops = summary.operations;
-        logger.info(`[ingest] Extraction done in ${elapsed}s — sessions=${summary.sessionsAnalyzed} facts=${summary.factsExtracted} add=${ops.add} update=${ops.update} delete=${ops.delete} noop=${ops.noop}`);
-      } catch (e) {
-        logger.warn(`[ingest] Background extraction failed: ${(e as Error).message}`);
-      }
-    })();
-  }
-
+  extractFactsInBackground(memory, result.chunksCreated);
   return result;
+}
+
+/**
+ * Ingest conversations a caller already holds parsed (another agent's data
+ * folder, read by its own layout) through the same index, "already imported"
+ * skip and fact extraction a file import gets.
+ */
+export async function ingestParsedConversations(
+  memory: any, // MemoryIndex — any to avoid circular import
+  conversations: ParsedConversation[],
+  onProgress?: ProgressCallback,
+): Promise<IngestResult> {
+  const result = await indexConversations(memory, conversations, "", onProgress);
+  extractFactsInBackground(memory, result.chunksCreated);
+  return result;
+}
+
+// After ingest: extract durable facts (surgeries, launches, moves, preferences)
+// from the imported chunks into the facts table. Fire-and-forget so the
+// ingest call returns immediately — extraction runs async and logs progress.
+function extractFactsInBackground(memory: any, chunksCreated: number): void {
+  if (chunksCreated <= 0) return;
+  logger.info(`[ingest] Kicking off background extraction for ${chunksCreated} new chunks (365-day lookback)...`);
+  (async () => {
+    try {
+      const { runExtraction } = await import("../memory/extract.js");
+      const t0 = Date.now();
+      const summary = await runExtraction(memory, {
+        lookbackHours: 365 * 24, // full year — covers typical ChatGPT history exports
+        maxSessions: 500,        // cap per-run cost
+        maxChunksPerSession: 50,
+      });
+      const elapsed = ((Date.now() - t0) / 1000).toFixed(1);
+      const ops = summary.operations;
+      logger.info(`[ingest] Extraction done in ${elapsed}s — sessions=${summary.sessionsAnalyzed} facts=${summary.factsExtracted} add=${ops.add} update=${ops.update} delete=${ops.delete} noop=${ops.noop}`);
+    } catch (e) {
+      logger.warn(`[ingest] Background extraction failed: ${(e as Error).message}`);
+    }
+  })();
 }
 
 // ── Single file ingest ──
@@ -156,11 +173,10 @@ async function ingestSingleFile(
   onProgress?: ProgressCallback,
 ): Promise<IngestResult> {
   const result: IngestResult = { totalConversations: 0, processed: 0, skipped: 0, chunksCreated: 0, errors: 0, formats: {} };
-  const progress: IngestProgress = { totalFiles: 1, currentFile: basename(filePath), totalConversations: 0, processed: 0, skipped: 0, chunksCreated: 0, errors: 0 };
 
   const ext = extname(filePath).toLowerCase();
 
-  let conversations;
+  let conversations: ParsedConversation[];
   if (SQLITE_EXTENSIONS.has(ext)) {
     try {
       const { parseSQLiteFile } = await import("./parsers-sqlite.js");
@@ -201,8 +217,19 @@ async function ingestSingleFile(
     }
   }
 
-  result.totalConversations = conversations.length;
-  progress.totalConversations = conversations.length;
+  return indexConversations(memory, conversations, basename(filePath), onProgress);
+}
+
+// ── Index parsed conversations ──
+
+async function indexConversations(
+  memory: any,
+  conversations: ParsedConversation[],
+  currentFile: string,
+  onProgress?: ProgressCallback,
+): Promise<IngestResult> {
+  const result: IngestResult = { totalConversations: conversations.length, processed: 0, skipped: 0, chunksCreated: 0, errors: 0, formats: {} };
+  const progress: IngestProgress = { totalFiles: 1, currentFile, totalConversations: conversations.length, processed: 0, skipped: 0, chunksCreated: 0, errors: 0 };
 
   for (const convo of conversations) {
     try {

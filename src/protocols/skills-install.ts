@@ -32,9 +32,9 @@ const logger = createLogger("protocols.skills-install");
 /** Same gate as scripts/protocol-sources.json `allowedLicenses`. */
 export const ALLOWED_LICENSES = ["MIT", "Apache-2.0", "CC-BY-4.0"] as const;
 const SKIP_DIRS = /^(node_modules|\.git|\.github|tests?|__tests__|examples?|spec|templates?|fixtures?)$/i;
-const MAX_SKILL_MD_BYTES = 512 * 1024;
-const MAX_SIDECAR_BYTES = 1024 * 1024;
-const MAX_FILES_PER_SKILL = 40;
+export const MAX_SKILL_MD_BYTES = 512 * 1024;
+export const MAX_SIDECAR_BYTES = 1024 * 1024;
+export const MAX_FILES_PER_SKILL = 40;
 const MAX_ARCHIVE_BYTES = 64 * 1024 * 1024;
 export const SOURCE_FILE = "source.json";
 

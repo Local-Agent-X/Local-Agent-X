@@ -8,6 +8,7 @@
 
 import { basename, extname } from "node:path";
 import type { ParsedConversation, ParsedMessage } from "./parsers.js";
+import { parseAgentDatabase } from "./parsers-agents.js";
 import { createLogger } from "../logger.js";
 import { createRequire } from "node:module";
 const require = createRequire(import.meta.url);
@@ -256,6 +257,11 @@ export function parseSQLiteFile(path: string): ParsedConversation[] {
   }
 
   try {
+    // A database whose owner is known is read by its real schema; the column
+    // heuristics below would also pick up its search tables and tool rows.
+    const known = parseAgentDatabase(db);
+    if (known) return known;
+
     const tables = findMemoryTables(db);
     if (tables.length === 0) {
       logger.info(`[sqlite] No memory-shaped tables in ${basename(path)}`);

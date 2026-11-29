@@ -101,9 +101,11 @@ describe("plan mode keys a send on where its row says it delivers", () => {
 
 describe("the other row-declared facts the gates read", () => {
   it("only the schedule is denied by call context: a scheduled job browses and makes images, gated per call, and does not schedule jobs", () => {
-    expect(CONTEXT_RESTRICTED_TOOLS).toEqual(Object.fromEntries(
-      ["create", "delete", "list", "update", "toggle", "reports"].map((verb) => [`mission_schedule_${verb}`, ["cron"]]),
-    ));
+    expect(CONTEXT_RESTRICTED_TOOLS).toEqual({
+      ...Object.fromEntries(["create", "delete", "list", "update", "toggle", "reports"].map((verb) => [`mission_schedule_${verb}`, ["cron"]])),
+      // Bringing another app's data in creates missions too, so it is a chat's to start.
+      migrate_agent: ["cron"],
+    });
   });
 
   it("an always-allow covers the whole tool only for LAX's own bookkeeping", () => {

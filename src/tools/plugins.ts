@@ -82,6 +82,15 @@ export const plugins: ToolPlugin[] = [
     },
   },
   {
+    // A move from another agent app: its memory, chats, skills and schedules
+    // land through the memory index and the scheduler this context holds.
+    id: "agentMigration",
+    async register(ctx) {
+      const { createAgentMigrationTool } = await import("../agent-migration/tool.js");
+      return [createAgentMigrationTool(ctx.memoryIndex, ctx.cronService)];
+    },
+  },
+  {
     // What a build agent ends its run with (auto-build/agents/agent-report.ts).
     // Registered here, not in allTools, on purpose: the engine takes a report
     // from a slot in this process, and a run whose every tool can be rebuilt

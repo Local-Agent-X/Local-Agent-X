@@ -6,6 +6,7 @@
  */
 
 import { createHash } from "node:crypto";
+import { isOpenClawSessionHeader, parseOpenClawSession } from "./parsers-agents.js";
 
 // ── Types ──
 
@@ -24,7 +25,7 @@ export interface ParsedConversation {
 }
 
 export type ConversationFormat =
-  | "chatgpt" | "claude-ai" | "claude-code" | "codex-cli"
+  | "chatgpt" | "claude-ai" | "claude-code" | "codex-cli" | "openclaw"
   | "slack" | "generic-json" | "plain-text" | "unknown";
 
 // ── Format Detection ──
@@ -39,6 +40,7 @@ export function detectFormat(content: string, ext: string): ConversationFormat {
       if (obj.type === "session_meta") return "codex-cli";
       if (obj.type === "human" || obj.type === "assistant" || obj.type === "user") return "claude-code";
       if (obj.type === "event_msg") return "codex-cli";
+      if (isOpenClawSessionHeader(obj)) return "openclaw";
     } catch {}
     return "unknown";
   }
@@ -72,6 +74,7 @@ export function parseExportFile(content: string, ext: string): ParsedConversatio
     case "claude-ai": return parseClaudeAI(JSON.parse(content));
     case "claude-code": return parseClaudeCode(content);
     case "codex-cli": return parseCodexCLI(content);
+    case "openclaw": return parseOpenClawSession(content);
     case "slack": return parseSlack(JSON.parse(content));
     case "generic-json": return parseGenericJSON(JSON.parse(content));
     case "plain-text": return parsePlainText(content);

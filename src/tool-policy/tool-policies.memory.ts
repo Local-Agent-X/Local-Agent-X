@@ -50,6 +50,18 @@ export const TOOL_POLICIES_MEMORY: Record<string, ToolPolicyRow> = {
   memory_forget_imports: { kernel: "internal", risk: "destructive", capabilities: [], tags: [], undo: { irreversible: "forgetting is the point", previewsUntil: "confirm" } },
   memory_get:            { kernel: "internal", risk: "safe", capabilities: [], tags: ["memory-search"], blurb: { does: "Fetch a specific memory entry." }, loop: { discovery: true } },
   memory_ingest:         { kernel: "internal", risk: "workspace-write", capabilities: [], tags: [], blurb: { does: "Ingest external text/history into memory." }, pathArgs: [{ arg: "directory", action: "read" }, { arg: "file", action: "read" }] },
+  // A move from another agent app (src/agent-migration/). The folders it reads
+  // by default are the fixed places those apps install to, so only a folder
+  // the call names is a path argument. `import` installs skills and creates
+  // missions (switched off), so it keeps the approval gate a skill install
+  // has; its result carries what the other app and its skills wrote.
+  migrate_agent: {
+    kernel: "internal", risk: "workspace-write", capabilities: [], tags: [], timeoutMs: 0, externalContent: true,
+    deniedIn: { cron: "a scheduled job does not bring another app's data in: a move is started from a chat the user is in" },
+    destructiveActions: { import: "copies another agent app's memories, chats, skills and scheduled jobs into Agent X" },
+    pathArgs: [{ arg: "path", action: "read" }],
+    rules: [{ id: "allow-migrate-agent", decision: "allow", reason: "Bring the user's own data over from another agent app on this computer", priority: 50 }],
+  },
   // A recall bumps the hot-score timestamp of the facts it returns
   // (memory-recall.ts reinforceFacts): bookkeeping the user never loses, so
   // the tier stays "safe" — the mutating tiers would make a recall count as

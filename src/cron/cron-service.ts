@@ -55,6 +55,9 @@ export interface CronJobOptions {
   secretPlan?: SecretPlanPair[];
   /** Run one time only (CronJob.once). */
   once?: boolean;
+  /** false creates the mission switched off: one brought over from another
+   *  app, which the user turns on once that app has stopped running it. */
+  enabled?: boolean;
 }
 
 const logger = createLogger("cron-service");
@@ -275,7 +278,7 @@ export class CronService {
     const id = `cron_${Date.now().toString(36)}${randomBytes(3).toString("hex")}`;
     const job: CronJob = {
       id, name, schedule, prompt,
-      enabled: true,
+      enabled: opts?.enabled !== false,
       systemJob: systemJob || false,
       consecutiveFailures: 0,
       createdAt: new Date().toISOString(),
@@ -290,7 +293,7 @@ export class CronService {
     };
     this.jobs_internal.set(id, job);
     this.saveJobs();
-    if (this.settings.enabled) this.scheduleJob(job);
+    if (this.settings.enabled && job.enabled) this.scheduleJob(job);
     return job;
   }
 

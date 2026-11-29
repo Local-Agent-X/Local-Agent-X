@@ -13,22 +13,22 @@ code lines (comments and blank lines are free; tiers, not raw counts, so trivial
 *Oversized*: non-test files over 350 code lines and functions (`file#function`) over 100 of
 their own — the source-hygiene caps; each is held at its size in `.code-size-ratchet`.
 
-**Totals:** 76 top-level dirs · 76 live · 0 with no live importer · 2237 non-test source files · 56 oversized · 277 nearing the size cap.
+**Totals:** 77 top-level dirs · 77 live · 0 with no live importer · 2248 non-test source files · 56 oversized · 276 nearing the size cap.
 
 ## Live directories (by how wired-in they are)
 
 | Directory | Importers | Files | Size | Oversized |
 |---|--:|--:|:--:|--:|
 | `src/ops/` | 200 | 33 | XL | 1 |
-| `src/security/` | 180 | 68 | XL | 2 |
-| `src/tools/` | 155 | 273 | XL | 5 |
-| `src/tool-execution/` | 115 | 94 | XL | 2 |
-| `src/workspace/` | 105 | 4 | M |  |
+| `src/security/` | 181 | 68 | XL | 2 |
+| `src/tools/` | 156 | 273 | XL | 5 |
+| `src/tool-execution/` | 116 | 94 | XL | 2 |
+| `src/workspace/` | 106 | 4 | M |  |
 | `src/canonical-loop/` | 100 | 306 | XL | 6 |
 | `src/util/` | 89 | 5 | S |  |
 | `src/session/` | 82 | 16 | L |  |
 | `src/providers/` | 80 | 28 | L | 1 |
-| `src/memory/` | 68 | 164 | XL | 1 |
+| `src/memory/` | 70 | 164 | XL | 1 |
 | `src/data-lineage/` | 65 | 12 | L |  |
 | `src/agency/` | 56 | 41 | XL |  |
 | `src/browser/` | 55 | 95 | XL | 5 |
@@ -45,20 +45,20 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/agent-request/` | 27 | 19 | L | 2 |
 | `src/app-runtime/` | 26 | 14 | L |  |
 | `src/classifiers/` | 26 | 18 | L |  |
+| `src/protocols/` | 26 | 52 | XL |  |
 | `src/desktop-contract/` | 24 | 11 | M |  |
 | `src/sandbox/` | 24 | 17 | L |  |
 | `src/server/` *(entrypoint)* | 23 | 83 | XL | 3 |
-| `src/protocols/` | 22 | 51 | XL |  |
 | `src/voice/` | 20 | 80 | XL | 1 |
 | `src/autonomy/` | 19 | 6 | M |  |
 | `src/net/` | 19 | 12 | L |  |
 | `src/orchestrator/` | 19 | 24 | L |  |
 | `src/agents/` | 17 | 13 | L |  |
 | `src/cognition/` | 17 | 34 | XL |  |
+| `src/cron/` | 17 | 14 | L |  |
 | `src/persistence/` | 17 | 3 | M |  |
 | `src/self-edit/` | 16 | 19 | L | 2 |
 | `src/anthropic-client/` | 15 | 23 | L | 1 |
-| `src/cron/` | 14 | 14 | L |  |
 | `src/routes/` | 14 | 119 | XL | 14 |
 | `src/sync/` | 14 | 27 | L |  |
 | `src/agent-loop/` | 13 | 1 | S |  |
@@ -78,6 +78,7 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/mcp-client/` | 8 | 11 | L | 1 |
 | `src/telegram-bridge/` | 8 | 6 | M |  |
 | `src/android/` | 7 | 8 | M |  |
+| `src/conversation/` | 7 | 4 | M |  |
 | `src/holdout/` | 7 | 3 | S |  |
 | `src/credentials/` | 6 | 1 | S |  |
 | `src/publish-review/` | 6 | 10 | M |  |
@@ -90,9 +91,9 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/phone-push/` | 3 | 5 | M |  |
 | `src/skins/` | 3 | 4 | M |  |
 | `src/types/` | 3 | 3 | S |  |
-| `src/conversation/` | 2 | 3 | M |  |
 | `src/llm-dispatch/` | 2 | 3 | M |  |
 | `src/manifest-generator/` | 2 | 8 | M |  |
+| `src/agent-migration/` | 1 | 9 | M |  |
 | `src/pricing/` | 1 | 1 | S |  |
 | `src/usage-report/` | 1 | 3 | S |  |
 
@@ -430,7 +431,6 @@ job. Comments are free: never cut them to fit.
 - `src/canonical-loop/soak-metrics.ts#finalize` — 80+ own code lines (cap 100)
 - `src/canonical-loop/turn-loop/compact-history.ts#summarizeOverThreshold` — 80+ own code lines (cap 100)
 - `src/classifiers/classify-with-llm.ts#classifyWithLLM` — 80+ own code lines (cap 100)
-- `src/conversation/ingest.ts#ingestSingleFile` — 80+ own code lines (cap 100)
 - `src/cron/cron-service-execute.ts#runJob` — 80+ own code lines (cap 100)
 - `src/mcp-client/connection.ts#MCPConnection.connect` — 80+ own code lines (cap 100)
 - `src/memory/cognitive/proactive/suggestions.ts#analyzeContext` — 80+ own code lines (cap 100)

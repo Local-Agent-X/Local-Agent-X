@@ -32,6 +32,7 @@
  */
 import { execFileSync } from "node:child_process";
 import { readdirSync, readFileSync, readlinkSync, realpathSync } from "node:fs";
+import { msysParentLinks } from "../msys-process-links.js";
 
 export interface Listener { port: number; pid: number }
 /** `pgid`: the process group, where the table reports it (Linux, macOS). */
@@ -128,6 +129,15 @@ export function parseWinTable(out: string): { listeners: Listener[]; procs: Proc
 	return { listeners, procs };
 }
 
+/** The table with each linked process given the parent the link names. Git
+ *  Bash starts a script as a new Windows process and lets the old one exit,
+ *  so Windows records a parent that is gone; the link is the one Git Bash
+ *  kept (msys-process-links.ts). */
+export function withParentLinks(procs: readonly Proc[], links: ReadonlyMap<number, number>): Proc[] {
+	if (links.size === 0) return [...procs];
+	return procs.map((p) => { const parent = links.get(p.pid); return parent === undefined ? p : { ...p, ppid: parent }; });
+}
+
 // `lsof -F pn` prints `p<pid>` once per process, then `n<addr>:<port>` per socket.
 export function parseLsof(out: string): Listener[] {
 	const listeners: Listener[] = [];
@@ -155,7 +165,8 @@ export function parsePs(out: string): Proc[] {
 function query(): { listeners: Listener[]; procs: Proc[] } {
 	const opts = { encoding: "utf-8" as const, timeout: 5000, windowsHide: true };
 	if (process.platform === "win32") {
-		return parseWinTable(execFileSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", WIN_SCRIPT], opts));
+		const table = parseWinTable(execFileSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", WIN_SCRIPT], opts));
+		return { listeners: table.listeners, procs: withParentLinks(table.procs, msysParentLinks()) };
 	}
 	// Linux from /proc alone: a minimal container has neither lsof nor ps
 	// (TB2 install-windows-3.11, 2026-10-29: "listener lookup failed: spawnSync

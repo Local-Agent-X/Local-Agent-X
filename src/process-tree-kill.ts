@@ -14,7 +14,46 @@ import { execFileSync, spawn, type ChildProcess } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createRequire } from "node:module";
+import { linkedDescendants, msysParentLinks } from "./msys-process-links.js";
 const require = createRequire(import.meta.url);
+
+/**
+ * The PowerShell that stops `pid` and everything under it, where `taskkill
+ * /T` would stop short. `/T` walks the parent each process recorded, and Git
+ * Bash leaves a gap there at every script it runs: killing a process_start
+ * session took two shells and left the dev server holding its port (Shop
+ * Helper, 2026-11-28). The walk here is over the same table with the links
+ * Git Bash kept laid over it (msys-process-links.ts), so a process is under
+ * `pid` when either says so. A recorded parent that started after its child
+ * is a reused pid and is not followed.
+ */
+export function winTreeKillScript(pid: number, links: ReadonlyMap<number, number>): string {
+  const linkList = [...links].map(([child, parent]) => `${Math.trunc(child)}:${Math.trunc(parent)}`).join(",");
+  return [
+    "$all = @(Get-CimInstance Win32_Process -Property ProcessId,ParentProcessId,CreationDate)",
+    "$born = @{}; $up = @{}",
+    "foreach ($p in $all) { $born[[int]$p.ProcessId] = $p.CreationDate; $up[[int]$p.ProcessId] = [int]$p.ParentProcessId }",
+    "foreach ($k in @($up.Keys)) { $par = $up[$k]; if ($born.ContainsKey($par) -and $born[$par] -gt $born[$k]) { $up.Remove($k) } }",
+    `foreach ($l in '${linkList}'.Split(',')) { if ($l) { $pair = $l.Split(':'); $up[[int]$pair[0]] = [int]$pair[1] } }`,
+    `$root = ${Math.trunc(pid)}`,
+    "$ids = [System.Collections.Generic.List[int]]::new()",
+    "foreach ($k in @($born.Keys)) { $cur = $k; $seen = @{}",
+    "  while ($up.ContainsKey($cur) -and -not $seen.ContainsKey($cur)) { $seen[$cur] = 1; $cur = $up[$cur]; if ($cur -eq $root) { $ids.Add($k); break } } }",
+    "$ids.Add($root)",
+    "Stop-Process -Id $ids -Force -ErrorAction SilentlyContinue",
+    "Wait-Process -Id $ids -Timeout 5 -ErrorAction SilentlyContinue",
+  ].join("\n");
+}
+
+/** How to stop `pid`'s tree on Windows: `taskkill /T` where no Git Bash
+ *  process is running (nothing for it to miss, and it is five times faster),
+ *  otherwise the walk above. */
+function winTreeKill(pid: number): { file: string; args: string[]; timeoutMs: number } {
+  const links = msysParentLinks();
+  if (links.size === 0) return { file: "taskkill", args: ["/F", "/T", "/PID", String(pid)], timeoutMs: 5000 };
+  const powershell = join(process.env.SystemRoot ?? "C:\\Windows", "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
+  return { file: powershell, args: ["-NoProfile", "-NonInteractive", "-Command", winTreeKillScript(pid, links)], timeoutMs: 20_000 };
+}
 
 export function killProcessTree(
   proc: ChildProcess | null | undefined,
@@ -94,7 +133,8 @@ export function killOrphansOfSync(deadPid: number, startedAtMs: number, endedAtM
 export function killProcessGroup(pid: number, fallbackChild?: ChildProcess): void {
   try {
     if (process.platform === "win32") {
-      spawn("taskkill", ["/F", "/T", "/PID", String(pid)], { windowsHide: true, stdio: "ignore" });
+      const kill = winTreeKill(pid);
+      spawn(kill.file, kill.args, { windowsHide: true, stdio: "ignore", cwd: tmpdir() });
     } else {
       try { process.kill(-pid, "SIGKILL"); } catch { fallbackChild?.kill("SIGKILL"); }
     }
@@ -113,10 +153,8 @@ export function killProcessGroupSync(pid: number, fallbackChild?: ChildProcess):
   try {
     if (process.platform === "win32") {
       // eslint-disable-next-line @typescript-eslint/no-require-imports
-      require("node:child_process").execSync(
-        `taskkill /PID ${pid} /F /T`,
-        { stdio: "ignore", windowsHide: true, timeout: 5000 },
-      );
+      const kill = winTreeKill(pid);
+      execFileSync(kill.file, kill.args, { stdio: "ignore", windowsHide: true, timeout: kill.timeoutMs, cwd: tmpdir() });
     } else {
       try { process.kill(-pid, "SIGKILL"); } catch { fallbackChild?.kill("SIGKILL"); }
     }

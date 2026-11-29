@@ -32,6 +32,7 @@ import { awaitSandboxProof, ensureWinCageGrants, getSandboxMode, watchCreatedPer
 import { underUserProfile } from "../sandbox/win-cage.js";
 import { winCageReadGrants } from "../sandbox/win-cage-grants.js";
 import { killProcessGroup } from "../process-tree-kill.js";
+import { KEEP_SHELL, useMsysShell } from "../msys-process-links.js";
 import { buildSanitizedEnv, resolveWindowsShell } from "./shell-env.js";
 import { shellProxyEnv, shellProxyEnvSync } from "./shell-proxy-env.js";
 
@@ -59,7 +60,11 @@ export type CagedChild = ChildProcessByStdio<null, Readable, Readable>;
 function shellInvocation(command: string): { file: string; args: string[] } {
   if (process.platform !== "win32") return { file: "/bin/bash", args: ["-c", command] };
   const shell = resolveWindowsShell();
-  return { file: shell.path, args: shell.kind === "bash" ? ["-c", command] : ["-NoProfile", "-Command", command] };
+  if (shell.kind !== "bash") return { file: shell.path, args: ["-NoProfile", "-Command", command] };
+  // Git Bash keeps the parent links Windows loses, for the shell that stays
+  // the root of what it started (msys-process-links.ts).
+  useMsysShell(shell.path);
+  return { file: shell.path, args: ["-c", command + KEEP_SHELL] };
 }
 
 // Any stat failure means "not a program we can start", not just ENOENT: a PATH

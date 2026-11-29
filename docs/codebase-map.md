@@ -165,6 +165,7 @@ Loose files at the root of `src/` (entry + cross-cutting surfaces).
 | `src/memory-taint.ts` | S |
 | `src/model-fallback.ts` | S |
 | `src/model-tiers.ts` | S |
+| `src/msys-process-links.ts` | S |
 | `src/mutation-lock.ts` | S |
 | `src/ollama-cloud.ts` | S |
 | `src/os-trash.ts` | S |

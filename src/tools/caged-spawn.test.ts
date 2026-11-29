@@ -74,6 +74,7 @@ vi.mock("./shell-env.js", async (importOriginal) => {
 
 import { awaitCageReady, runCaged, spawnCaged, spawnCagedSync } from "./caged-spawn.js";
 import { resolveWindowsShell } from "./shell-env.js";
+import { KEEP_SHELL } from "../msys-process-links.js";
 
 const NODE = process.execPath;
 const PRINT_ENV = { cmd: NODE, args: ["-e", "process.stdout.write(JSON.stringify(process.env))"] };
@@ -138,7 +139,7 @@ describe("spawnCaged / runCaged: the seam", () => {
     if (REAL_PLATFORM !== "win32") expect({ file, args }).toEqual({ file: "/bin/bash", args: ["-c", "echo hi"] });
     else {
       const shell = resolveWindowsShell();
-      expect({ file, args }).toEqual({ file: shell.path, args: shell.kind === "bash" ? ["-c", "echo hi"] : ["-NoProfile", "-Command", "echo hi"] });
+      expect({ file, args }).toEqual({ file: shell.path, args: shell.kind === "bash" ? ["-c", "echo hi" + KEEP_SHELL] : ["-NoProfile", "-Command", "echo hi"] });
     }
   });
 

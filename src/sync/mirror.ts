@@ -142,8 +142,13 @@ export async function pruneUnsyncedEntries(root: string): Promise<string[]> {
  * synchronously, a mirror of 24,694 entries held the event loop for 6.6 s of
  * one start (2026-11-28), with nothing to copy.
  */
-export async function pullDir(src: string, dest: string, additiveOnly = false): Promise<void> {
-  await mkdir(dest, { recursive: true });
+export async function pullDir(
+  src: string, dest: string, additiveOnly = false,
+  /** A file not to copy in, by its path below the first `src`, "/"-separated (file-tombstones.ts pullSkips). */
+  skip?: (rel: string, localExists: boolean) => boolean, rel = "",
+): Promise<void> {
+  // A folder is made when a file is written into it: one whose every file is
+  // skipped (a deleted folder's tombstoned files) must not come back empty.
   const remoteEntries = new Set<string>();
   for (const entry of await readdir(src)) {
     // Present-in-remote is recorded even for entries the guards below skip:
@@ -163,15 +168,20 @@ export async function pullDir(src: string, dest: string, additiveOnly = false): 
       logger.warn(`[sync] skipping pull of ${srcPath}: dest path ${destPath.length} chars exceeds git-safe limit ${MAX_DEST_PATH}`);
       continue;
     }
+    const entryRel = rel ? `${rel}/${entry}` : entry;
     if (st.isDirectory()) {
-      if (!SKIP_DIRS.has(entry)) await pullDir(srcPath, destPath, additiveOnly);
+      if (!SKIP_DIRS.has(entry)) await pullDir(srcPath, destPath, additiveOnly, skip, entryRel);
     } else if (st.isFile()) {
       // No local copy reads as older than any mirror copy.
       const local = await lstat(destPath).catch(() => null);
-      if (!local || local.mtimeMs < st.mtimeMs) await writeFile(destPath, await readFile(srcPath));
+      if (skip?.(entryRel, local !== null)) continue;
+      if (!local || local.mtimeMs < st.mtimeMs) {
+        await mkdir(dest, { recursive: true });
+        await writeFile(destPath, await readFile(srcPath));
+      }
     }
   }
-  if (!additiveOnly) {
+  if (!additiveOnly && existsSync(dest)) {
     // Legacy: delete local entries removed from sync repo. NOT used for
     // workspace anymore (see applyTombstones).
     for (const entry of await readdir(dest)) {

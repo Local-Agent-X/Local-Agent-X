@@ -8,6 +8,8 @@ import { carriesForeignGrant, locallyGrantedAuthority, MISSION_GRANT_FIELDS } fr
 import { createLogger } from "../../logger.js";
 import { pullDir } from "../mirror.js";
 import { applyTombstones, tombstonePaths } from "../tombstones.js";
+import { applyFileTombstones, fileSyncPaths, pullSkips, recordSyncedFiles } from "../file-tombstones.js";
+import { moveToTrash } from "../../safe-delete.js";
 import { sessionLogIsAhead } from "../session-log-ahead.js";
 import { yieldEventLoop } from "../../util/time.js";
 import { erasedSessions, isErasedCopy } from "../session-tombstones.js";
@@ -122,9 +124,13 @@ export async function pullWorkspaceOrProtocols(dataDir: string, syncDir: string,
     if (existsSync(syncWs)) {
       if (!existsSync(ws)) mkdirSync(ws, { recursive: true });
       // Workspace pull is additive-only — files only get copied IN, never
-      // deleted by missing-from-remote. Deletions go through tombstones.
-      await pullDir(syncWs, ws, /* additiveOnly */ true);
+      // deleted by missing-from-remote. Deletions go through tombstones: whole
+      // apps (tombstones.ts) and single files (file-tombstones.ts).
+      const files = fileSyncPaths(dataDir, syncDir, ws);
+      await pullDir(syncWs, ws, /* additiveOnly */ true, pullSkips(files));
       applyTombstones(tombstonePaths(dataDir, syncDir));
+      await applyFileTombstones(files, (path) => moveToTrash(path, "deleted on another machine"));
+      await recordSyncedFiles(files, "pull");
     }
   } else if (config.syncProtocols) {
     // Workspace sync OFF but syncProtocols ON: pull just the protocols

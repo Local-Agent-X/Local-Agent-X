@@ -16,6 +16,7 @@ import {
 import { engineCheckoutMarker, mirrorDir, pruneUnsyncedEntries } from "./mirror.js";
 import { exportFactsForSync } from "./facts-sync.js";
 import { libraryTombstonePaths, tombstonePaths, writeTombstonesForDeletedApps } from "./tombstones.js";
+import { fileSyncPaths, recordFileDeletions, recordSyncedFiles } from "./file-tombstones.js";
 import { readSyncedNotes, recordSyncedNotes } from "./synced-notes.js";
 import { pushSessions } from "./push-sessions.js";
 
@@ -115,7 +116,12 @@ export async function copyToSync(dataDir: string, syncDir: string, config: SyncC
       // additive-only so local-only apps on other machines aren't
       // obliterated when this machine pushes.
       writeTombstonesForDeletedApps(tombstonePaths(dataDir, syncDir));
+      // A file deleted inside an app leaves the mirror with a tombstone, or
+      // the next pull copies it back (file-tombstones.ts).
+      const files = fileSyncPaths(dataDir, syncDir, workspace);
+      await recordFileDeletions(files);
       await mirrorDir(workspace, mirroredWorkspace, /* additiveOnly */ true);
+      await recordSyncedFiles(files, "push");
     }
   } else if (config.syncProtocols) {
     // Workspace sync is OFF but the user still wants protocols to flow

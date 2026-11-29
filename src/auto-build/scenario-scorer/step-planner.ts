@@ -71,7 +71,9 @@ export function buildStepPlannerPrompt(input: ChooseStepActionInput): string {
     `Locator guidance: prefer semantic locators —\n` +
     `  - role+name: \`role=button[name=/Continue/i]\`\n` +
     `  - text:      \`text=Sign up with email\`\n` +
-    `  - label:     \`input[name="email"]\` or \`label=Email\`\n` +
+    `  - label:     \`label=Email\` (the field's visible label) or \`input[name="email"]\`\n` +
+    `  - placeholder: \`placeholder=Your store name\`\n` +
+    `  - several checks or actions in one step (the editor shows, and the footer reads X) are one call each\n` +
     `  - data-testid: \`[data-testid="signup-submit"]\`\n` +
     `Fall back to CSS only when nothing semantic fits.\n\n` +
     `Action choice rules:\n` +

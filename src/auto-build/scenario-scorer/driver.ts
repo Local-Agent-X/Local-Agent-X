@@ -22,7 +22,7 @@
  * cookies, no localStorage shared across scenarios). Headless by default.
  */
 
-import { type Page, type Request } from "playwright";
+import { type Locator, type Page, type Request } from "playwright";
 import type { ParsedScenario, ScoreStep, ScoreStepStatus } from "./types.js";
 import { chooseStepAction, type StepActionPlan } from "./step-planner.js";
 import { openPageWithConsoleCapture } from "./smoke.js";
@@ -141,8 +141,10 @@ export async function runStep(
     outcomes.push(ran.outcome);
     if (ran.status === "fail") return { action: actions.join("; "), outcome: outcomes.join("; "), status: "fail" };
     if (ran.status === "warn") status = "warn";
-    // A step that is not driveable, or a check, is one action on its own.
-    if (next.action === "skip" || next.action === "assert-text") {
+    // A step that is not driveable is one action on its own. A check is not:
+    // a step can name several ("the editor shows, and the footer reads X"),
+    // and ending the step at the first left the rest unverified.
+    if (next.action === "skip") {
       if (actions.length === 1) status = ran.status;
       break;
     }
@@ -167,18 +169,32 @@ async function takeSnapshot(page: Page): Promise<string> {
   ].join("\n");
 }
 
+/**
+ * The element a planner's selector names. `label=` and `placeholder=` read
+ * like Playwright selector engines and are not: the planner was taught
+ * `label=Email`, wrote `label=Store name`, and the driver threw "Unknown
+ * engine" at step 6 of a scenario on an app that worked (Shop Helper,
+ * 2026-11-29). They go through getByLabel and getByPlaceholder instead.
+ */
+export function locate(page: Page, selector: string): Locator {
+  const m = /^(label|placeholder)=(.+)$/s.exec(selector.trim());
+  if (!m) return page.locator(selector);
+  const text = m[2].trim().replace(/^(["'])(.*)\1$/s, "$2");
+  return m[1] === "label" ? page.getByLabel(text) : page.getByPlaceholder(text);
+}
+
 async function executePlan(page: Page, plan: StepActionPlan): Promise<{ outcome: string; status: ScoreStepStatus }> {
   try {
     switch (plan.action) {
       case "click": {
         if (!plan.selector) return { outcome: "skipped (no selector)", status: "skipped" };
-        await page.locator(plan.selector).first().click({ timeout: STEP_TIMEOUT_MS });
+        await locate(page, plan.selector).first().click({ timeout: STEP_TIMEOUT_MS });
         await page.waitForLoadState("domcontentloaded", { timeout: STEP_TIMEOUT_MS }).catch(() => {});
         return { outcome: `clicked ${plan.selector}; now at ${page.url()}`, status: "ok" };
       }
       case "fill": {
         if (!plan.selector) return { outcome: "skipped (no selector)", status: "skipped" };
-        await page.locator(plan.selector).first().fill(plan.value || "", { timeout: STEP_TIMEOUT_MS });
+        await locate(page, plan.selector).first().fill(plan.value || "", { timeout: STEP_TIMEOUT_MS });
         return { outcome: `filled ${plan.selector} with value of length ${(plan.value || "").length}`, status: "ok" };
       }
       case "navigate": {

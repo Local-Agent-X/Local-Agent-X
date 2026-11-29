@@ -5,7 +5,7 @@
 // step takes and how the step is reported.
 import type { Page } from "playwright";
 import { describe, expect, it, vi } from "vitest";
-import { MAX_ACTIONS_PER_STEP, runStep } from "./driver.js";
+import { locate, MAX_ACTIONS_PER_STEP, runStep } from "./driver.js";
 import type { StepActionPlan } from "./step-planner.js";
 
 function fakePage(failOn?: string) {
@@ -68,10 +68,18 @@ describe("runStep", () => {
     expect(step.action).toBe("click → text=Sign in; click → text=Missing");
   });
 
-  it("reads a check or a step that is not for the browser as one action", async () => {
+  // A step that names several checks was ended at the first, so "lands on the
+  // Store editor, and the footer reads Local emulator mode" checked one thing.
+  it("makes every check a step names, and reads a step that is not for the browser as one action", async () => {
     const { page } = fakePage();
-    const checked = await runStep(page, "The editor shows", "s", 4, planner([{ action: "assert-text", value: "Store editor" }]).fn);
-    expect(checked).toEqual({ action: "assert-text", outcome: 'asserted "Store editor" visible', status: "ok" });
+    const checks = planner([{ action: "assert-text", value: "Store editor" }, { action: "assert-text", value: "Local emulator mode" }]);
+    const checked = await runStep(page, "Lands on the Store editor; the footer reads Local emulator mode", "s", 4, checks.fn);
+    expect(checked).toEqual({
+      action: "assert-text; assert-text",
+      outcome: 'asserted "Store editor" visible; asserted "Local emulator mode" visible',
+      status: "ok",
+    });
+    expect(checks.fn).toHaveBeenCalledTimes(3);
     const skipped = await runStep(page, "Decides later", "s", 5, planner([{ action: "skip", reason: "a decision" }]).fn);
     expect(skipped.status).toBe("skipped");
     const nothing = await runStep(page, "Nothing", "s", 6, planner([{ action: "done" }]).fn);
@@ -84,4 +92,25 @@ describe("runStep", () => {
     const step = await runStep(page, "Click it", "s", 1, fn);
     expect(step).toEqual({ action: "(LLM step-planner failed)", outcome: "step planner timeout", status: "fail" });
   });
+});
+
+// `label=` and `placeholder=` look like Playwright selector engines and are
+// not; the planner wrote `label=Store name` and the driver threw "Unknown
+// engine". The real browser checks the forms it is taught, so a new form that
+// Playwright cannot parse fails here, not in a build.
+describe("locate", () => {
+  it("resolves every selector form the planner is taught", async () => {
+    const { chromium } = await import("playwright");
+    let browser;
+    try { browser = await chromium.launch(); } catch { return; /* no browser on this machine */ }
+    try {
+      const page = await browser.newPage();
+      await page.setContent(`<label for="n">Store name</label><input id="n" placeholder="Your store name"><button>Save store</button><a href="#">Sign in</a><input data-testid="t">`);
+      for (const selector of ["role=button[name=/Save/i]", "text=Sign in", "label=Store name", 'label="Store name"', "placeholder=Your store name", '[data-testid="t"]', 'input[name="email"], #n']) {
+        expect(await locate(page, selector).count(), selector).toBeGreaterThan(0);
+      }
+    } finally {
+      await browser.close();
+    }
+  }, 60_000);
 });

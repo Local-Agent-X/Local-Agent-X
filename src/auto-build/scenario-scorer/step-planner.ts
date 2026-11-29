@@ -79,7 +79,10 @@ export function buildStepPlannerPrompt(input: ChooseStepActionInput): string {
     `  - placeholder: \`placeholder=Your store name\`\n` +
     `  - several checks or actions in one step (the editor shows, and the footer reads X) are one call each\n` +
     `  - data-testid: \`[data-testid="signup-submit"]\`\n` +
-    `Fall back to CSS only when nothing semantic fits.\n\n` +
+    `Fall back to CSS only when nothing semantic fits.\n` +
+    `A click's selector names ONE element: when several share a label (an "Add" or "Edit" on every row), use the ` +
+    `one's full name or its link's exact target (\`a[href="…"]\`) from the snapshot. A selector that matches several is ` +
+    `not clicked; the action comes back listing them.\n\n` +
     `Action choice rules:\n` +
     `  - click  → button, link, or option the step says to interact with\n` +
     `  - fill   → form field; value is what to type (use scenario context for values like "Maria Lopez")\n` +

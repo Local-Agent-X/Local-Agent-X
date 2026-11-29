@@ -85,12 +85,57 @@ export function fillText(plan: Pick<StepActionPlan, "value" | "valueLength">): s
   return unit.repeat(Math.ceil(Math.min(length, MAX_FILL_LENGTH) / unit.length)).slice(0, Math.min(length, MAX_FILL_LENGTH));
 }
 
+/** The most matches an ambiguous click lists back to the planner. */
+const MAX_LISTED_MATCHES = 8;
+
+/**
+ * The elements on view a click selector matches, one line each (its text,
+ * where a link goes, the row it sits in), when it matches more than one; null
+ * when it names one element or cannot be read. The click took the first match:
+ * the planner, taught `role=link[name=/…/i]`, wrote one pattern for every row's
+ * "Add as FAQ" link, the top row's was clicked, and the owner's FAQ was saved
+ * with the wrong question in two judgings of an app that linked each row
+ * right (Shop Helper's Insights scenario, 2026-11-29).
+ */
+export async function ambiguousMatches(target: Locator): Promise<string[] | null> {
+  const lines = await Promise.resolve().then(() => target.evaluateAll((els) => {
+    // Browser-side types, kept to what is read: the Node build has no DOM lib.
+    interface El {
+      innerText?: string;
+      getAttribute(name: string): string | null;
+      getBoundingClientRect(): { width: number; height: number };
+      contains(other: El): boolean;
+      closest(selector: string): El | null;
+    }
+    const flat = (s: string | null | undefined) => (s ?? "").replace(/\s+/g, " ").trim();
+    const shown = (els as unknown as El[]).filter((e) => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0; });
+    // A match inside another match is the same control (a label's text in its button).
+    const outer = shown.filter((e) => !shown.some((o) => o !== e && o.contains(e)));
+    return outer.map((e) => {
+      const text = flat(e.innerText) || flat(e.getAttribute("aria-label"));
+      const href = e.getAttribute("href");
+      const row = flat(e.closest("li, tr, article, [role=listitem], [role=row]")?.innerText);
+      return [text.slice(0, 80), href ? `-> ${href.slice(0, 120)}` : "", row && row !== text ? `(in the row: ${row.slice(0, 100)})` : ""].filter(Boolean).join(" ");
+    });
+  })).catch(() => null); // unreadable: the click goes ahead as before
+  return lines && lines.length > 1 ? lines : null;
+}
+
 export async function executePlan(page: Page, plan: StepActionPlan): Promise<{ outcome: string; status: ScoreStepStatus }> {
   try {
     switch (plan.action) {
       case "click": {
         if (!plan.selector) return { outcome: "skipped (no selector)", status: "skipped" };
-        const target = locate(page, plan.selector).first();
+        const all = locate(page, plan.selector);
+        const several = await ambiguousMatches(all);
+        if (several) {
+          const listed = several.slice(0, MAX_LISTED_MATCHES).map((m, i) => `  ${i + 1}. ${m}`).join("\n");
+          return {
+            outcome: `${plan.selector} matches ${several.length} elements, so nothing was clicked; name the one the step means (its full name, or its link's target):\n${listed}`,
+            status: "ok",
+          };
+        }
+        const target = all.first();
         // A disabled control is often what the step checks ("typing 'delete'
         // in lower case leaves confirm disabled"). Clicking it waited 30 s,
         // failed the step and ended the scenario on an app doing what it

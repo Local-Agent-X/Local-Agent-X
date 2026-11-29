@@ -6,7 +6,7 @@
 import type { Page } from "playwright";
 import { describe, expect, it, vi } from "vitest";
 import { endsBeforeItsSend, scenarioWindowWidth, MAX_ACTIONS_PER_STEP, PAGE_AFTER_CHARS, pageTextAfter, runStep } from "./driver.js";
-import { absoluteUrl, appeared, fillText, locate } from "./step-actions.js";
+import { absoluteUrl, appeared, executePlan, fillText, locate } from "./step-actions.js";
 import type { StepActionPlan } from "./step-planner.js";
 
 function fakePage(failOn?: string) {
@@ -120,6 +120,36 @@ describe("locate", () => {
       }
       await locate(page, "/Budget/i").first().fill("300", { timeout: 5_000 });
       expect(await page.inputValue("#b")).toBe("300");
+    } finally {
+      await browser.close();
+    }
+  }, 60_000);
+});
+
+// One "Add as FAQ" link per row and a pattern that matched them all: the top
+// row's was clicked and the owner's FAQ was saved with the wrong question.
+describe("a click whose selector matches several elements", () => {
+  it("clicks nothing and lists each one, and clicks the one a narrower selector names", async () => {
+    const { chromium } = await import("playwright");
+    let browser;
+    try { browser = await chromium.launch(); } catch { return; /* no browser on this machine */ }
+    try {
+      const page = await browser.newPage();
+      await page.setContent(`<ul>
+        <li>Do you sell ashwagandha? <a href="#faq=ashwagandha">Add as FAQ</a></li>
+        <li>Do you offer student discounts? <a href="#faq=student">Add as FAQ</a></li>
+      </ul><button><span>Save</span></button><button style="display:none">Save</button>`);
+      const vague = await executePlan(page, click("role=link[name=/Add as FAQ/i]"));
+      expect(vague.status).toBe("ok");
+      expect(vague.outcome).toContain("matches 2 elements, so nothing was clicked");
+      expect(vague.outcome).toContain("-> #faq=student (in the row: Do you offer student discounts? Add as FAQ)");
+      expect(page.url()).not.toContain("#faq");
+
+      const exact = await executePlan(page, click('a[href="#faq=student"]'));
+      expect(exact.outcome).toContain("clicked");
+      expect(page.url()).toContain("#faq=student");
+      // A hidden twin and a label inside its own button are one control.
+      expect((await executePlan(page, click("text=Save"))).outcome).toContain("clicked text=Save");
     } finally {
       await browser.close();
     }

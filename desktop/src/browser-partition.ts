@@ -19,6 +19,7 @@ import { app, session, type DownloadItem, type Session, type WebContents, type W
 import { LAX_DIR, getLAXConfig } from "./config";
 import { contentTypeFromHeaders, noteRequestDone, noteRequestFailed, noteRequestStart } from "./browser-perception";
 import { shouldAllowLocalLoopback, type ViewTrust } from "./browser-loopback-policy";
+import { isUserNavigation } from "./browser-user-navigation";
 import { isBuiltInPdfViewerRequest } from "./browser-builtin-viewer";
 import { getLoopbackCdpPort } from "./cdp-endpoint";
 import { isUserDownload, uniqueDownloadPath, type QuarantinedDownload } from "./browser-download-routing";
@@ -320,6 +321,8 @@ function hardenSession(sess: Session, partition: string): void {
 					resourceType: details.resourceType,
 					initiator: requester,
 					webContentsId: details.webContentsId,
+					userNavigation: details.resourceType === "mainFrame"
+						&& isUserNavigation({ webContentsId: details.webContentsId, url: details.url, requestId: details.id }),
 				},
 				viewTrustResolver,
 				reservedLoopbackPorts(),

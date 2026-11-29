@@ -41,6 +41,9 @@ export interface LoopbackRequestDetails {
 	/** Id of the webContents the request belongs to; absent for some
 	 *  session-level requests. */
 	webContentsId?: number;
+	/** The user started this top-level load (typed it, or pressed reload,
+	 *  back or forward): browser-user-navigation.ts. */
+	userNavigation?: boolean;
 }
 
 export function isLoopbackHostname(hostname: string): boolean {
@@ -79,8 +82,10 @@ export function shouldAllowLocalLoopback(
 	// document off to the app's own dev server. A hostile page redirecting the
 	// agent into a loopback service has a non-loopback initiator and stays under
 	// the strict server policy, so it can't SSRF-by-navigation.
+	// A load the user started himself in an agent's tab (typed, reload, back,
+	// forward) is his too (Peter, 2026-11-29: "my clicks pass").
 	if (details.resourceType === "mainFrame") {
-		return trust === "user" || initiatorIsLoopback(details.initiator);
+		return trust === "user" || details.userNavigation === true || initiatorIsLoopback(details.initiator);
 	}
 	// Subresources / XHR / WebSockets: allowed for BOTH user and agent views when
 	// the REQUESTING page is itself a loopback origin — a local page loading its

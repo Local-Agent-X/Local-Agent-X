@@ -20,6 +20,8 @@
  */
 
 import { ipcMain, type BrowserWindowConstructorOptions, type IpcMainInvokeEvent, type Rectangle, type WebContentsView } from "electron";
+import { noteUserNavigation } from "./browser-user-navigation";
+import { setupBrowserNavButtons } from "./browser-nav-buttons";
 
 import { prepareEmbeddedChromeIdentityForNavigation } from "./embedded-chrome-identity";
 import { getMainWindow } from "./window";
@@ -342,6 +344,7 @@ export function setupBrowserIPC(): void {
 		await prepareEmbeddedChromeIdentityForNavigation(view.webContents);
 		markHumanNavigation(viewId);
 		noteTypedNavigation(view.webContents, url);
+		noteUserNavigation(view.webContents.id, url);
 		// The user pressed Enter in the address bar: the page they asked for
 		// takes focus, as in any browser. Views no longer take it on their own
 		// navigations (viewWebPreferences' focusOnNavigation).
@@ -354,29 +357,7 @@ export function setupBrowserIPC(): void {
 		});
 	});
 
-	ipcMain.handle("browser-go-back", (event: IpcMainInvokeEvent) => {
-		if (!isTrustedBrowserSender(event.sender)) return;
-		const wc = getBrowserView(currentViewId())?.webContents;
-		if (wc && wc.navigationHistory.canGoBack()) wc.navigationHistory.goBack();
-	});
-
-	ipcMain.handle("browser-go-forward", (event: IpcMainInvokeEvent) => {
-		if (!isTrustedBrowserSender(event.sender)) return;
-		const wc = getBrowserView(currentViewId())?.webContents;
-		if (wc && wc.navigationHistory.canGoForward()) wc.navigationHistory.goForward();
-	});
-
-	ipcMain.handle("browser-reload", (event: IpcMainInvokeEvent) => {
-		if (!isTrustedBrowserSender(event.sender)) return;
-		getBrowserView(currentViewId())?.webContents.reload();
-	});
-
-	// Stop the current view's in-flight load — the renderer's ↻ becomes ✕ while
-	// the selected view is loading. Same idiom as browser-reload above.
-	ipcMain.handle("browser-stop", (event: IpcMainInvokeEvent) => {
-		if (!isTrustedBrowserSender(event.sender)) return;
-		getBrowserView(currentViewId())?.webContents.stop();
-	});
+	setupBrowserNavButtons();
 
 	ipcMain.handle("browser-get-nav-state", (event: IpcMainInvokeEvent): BrowserNavState | null => {
 		if (!isTrustedBrowserSender(event.sender)) return null;

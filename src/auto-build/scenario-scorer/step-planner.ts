@@ -21,11 +21,14 @@ import { classifySchema } from "../../classifiers/schema-output.js";
 import type { LlmCall } from "../chunk-review/judgment-hook.js";
 
 const STEP_PLANNER_SYSTEM_PROMPT =
-  `You are translating ONE scenario step into ONE Playwright action. ` +
+  `You are choosing the NEXT Playwright action for one scenario step, or saying the step is done. ` +
   `Follow the locator and action-choice rules in the user message exactly. ` +
   `Respond with ONE JSON line and nothing else — no prose, no code fences.`;
 
-export type StepAction = "click" | "fill" | "navigate" | "assert-text" | "skip";
+/** "done": every action the step names has been taken. A step can name
+ *  several ("click Sign in, choose the account, then save"); the driver asks
+ *  for one action at a time until the planner says done. */
+export type StepAction = "click" | "fill" | "navigate" | "assert-text" | "skip" | "done";
 
 export interface StepActionPlan {
   action: StepAction;
@@ -44,18 +47,23 @@ interface ChooseStepActionInput {
   snapshot: string;
   scenarioContext: string;
   stepNumber: number;
+  /** The actions already taken for this step, each with what happened. */
+  actionsTaken?: readonly string[];
 }
 
 const STEP_PLANNER_TIMEOUT_MS = 10_000;
 
 export function buildStepPlannerPrompt(input: ChooseStepActionInput): string {
   return (
-    `You are translating ONE scenario step into ONE Playwright action.\n\n` +
+    `You are choosing the NEXT Playwright action for one scenario step.\n\n` +
     `Scenario: ${input.scenarioContext}\n` +
     `Step ${input.stepNumber}: ${input.stepText}\n\n` +
+    takenLines(input.actionsTaken ?? []) +
     `Current page snapshot:\n${input.snapshot}\n\n` +
-    `Pick an action and return ONE JSON line, nothing else:\n` +
-    `  {"action": "click" | "fill" | "navigate" | "assert-text" | "skip",\n` +
+    `A step can name several actions ("click Sign in, choose the account, then save"): take them one per call, ` +
+    `in order. Pick the next one, or "done" once every action the step names has been taken. ` +
+    `Return ONE JSON line, nothing else:\n` +
+    `  {"action": "click" | "fill" | "navigate" | "assert-text" | "skip" | "done",\n` +
     `   "selector": "<Playwright locator string, or null>",\n` +
     `   "value": "<text to fill OR url OR text to assert OR null>",\n` +
     `   "reason": "<one short phrase>",\n` +
@@ -71,9 +79,15 @@ export function buildStepPlannerPrompt(input: ChooseStepActionInput): string {
     `  - fill   → form field; value is what to type (use scenario context for values like "Maria Lopez")\n` +
     `  - navigate → only when the step says to load a different URL\n` +
     `  - assert-text → step is checking a UI condition (e.g. "Verifies the change saved")\n` +
-    `  - skip   → step describes thinking, decisions, or actions outside the browser (e.g. "Skips Stripe Connect (will set up tomorrow)")\n\n` +
+    `  - skip   → step describes thinking, decisions, or actions outside the browser (e.g. "Skips Stripe Connect (will set up tomorrow)")\n` +
+    `  - done   → every action the step names has been taken (never as the first action of a step)\n\n` +
     `Be ruthlessly literal. If the step is ambiguous, prefer skip with reason over guessing.`
   );
+}
+
+function takenLines(taken: readonly string[]): string {
+  if (taken.length === 0) return `No action has been taken for this step yet.\n\n`;
+  return `Actions already taken for this step, in order:\n${taken.map((t, i) => `  ${i + 1}. ${t}`).join("\n")}\n\n`;
 }
 
 const STEP_PLANNER_SHAPE_HINT =
@@ -81,7 +95,7 @@ const STEP_PLANNER_SHAPE_HINT =
 
 export const stepActionPlanSchema = z
   .object({
-    action: z.enum(["click", "fill", "navigate", "assert-text", "skip"]),
+    action: z.enum(["click", "fill", "navigate", "assert-text", "skip", "done"]),
   })
   .passthrough()
   .transform((parsed): StepActionPlan => {

@@ -1,0 +1,87 @@
+// A scenario step can name several actions. The driver took one per step, so
+// "click Sign in, choose the account, then save" stopped after the first click
+// and the owner-onboarding scenario failed on an app that worked (Shop Helper,
+// 2026-11-29). The browser is a stand-in: what is pinned is how many actions a
+// step takes and how the step is reported.
+import type { Page } from "playwright";
+import { describe, expect, it, vi } from "vitest";
+import { MAX_ACTIONS_PER_STEP, runStep } from "./driver.js";
+import type { StepActionPlan } from "./step-planner.js";
+
+function fakePage(failOn?: string) {
+  const clicked: string[] = [];
+  const page = {
+    url: () => "http://127.0.0.1:5173/",
+    title: async () => "Shop Helper",
+    locator: (selector: string) => ({
+      innerText: async () => "Sign in",
+      first: () => ({
+        click: async () => { if (selector === failOn) throw new Error(`no element ${selector}`); clicked.push(selector); },
+        fill: async () => {},
+      }),
+    }),
+    $$eval: async () => [] as string[],
+    waitForLoadState: async () => {},
+    getByText: () => ({ first: () => ({ isVisible: async () => true }) }),
+  };
+  return { page: page as unknown as Page, clicked };
+}
+
+function planner(plans: StepActionPlan[]) {
+  const asked: Array<readonly string[] | undefined> = [];
+  const fn = vi.fn(async (input: { actionsTaken?: readonly string[] }) => {
+    asked.push(input.actionsTaken);
+    return plans.shift() ?? { action: "done" as const };
+  });
+  return { fn, asked };
+}
+
+const click = (selector: string): StepActionPlan => ({ action: "click", selector });
+
+describe("runStep", () => {
+  it("takes every action a step names, telling the planner what it has done so far", async () => {
+    const { page, clicked } = fakePage();
+    const { fn, asked } = planner([click("text=Sign in"), click("text=Owner Test"), click("role=button[name=/Save/i]")]);
+    const step = await runStep(page, "Click Sign in, choose the account, then save", "Owner onboarding", 3, fn);
+    expect(clicked).toEqual(["text=Sign in", "text=Owner Test", "role=button[name=/Save/i]"]);
+    expect(step.status).toBe("ok");
+    expect(step.action).toBe("click → text=Sign in; click → text=Owner Test; click → role=button[name=/Save/i]");
+    expect(fn).toHaveBeenCalledTimes(4);
+    expect(asked[0]).toEqual([]);
+    expect(asked[2]).toEqual(["click → text=Sign in: clicked text=Sign in; now at http://127.0.0.1:5173/", "click → text=Owner Test: clicked text=Owner Test; now at http://127.0.0.1:5173/"]);
+  });
+
+  it("stops at the cap when the planner never says done", async () => {
+    const { page, clicked } = fakePage();
+    const fn = vi.fn(async () => click("text=Again"));
+    const step = await runStep(page, "Click it", "s", 1, fn);
+    expect(clicked).toHaveLength(MAX_ACTIONS_PER_STEP);
+    expect(step.status).toBe("ok");
+  });
+
+  it("fails the step at the action that failed, keeping what ran before it", async () => {
+    const { page, clicked } = fakePage("text=Missing");
+    const { fn } = planner([click("text=Sign in"), click("text=Missing"), click("text=Never")]);
+    const step = await runStep(page, "Click Sign in, then Missing, then Never", "s", 2, fn);
+    expect(clicked).toEqual(["text=Sign in"]);
+    expect(step.status).toBe("fail");
+    expect(step.action).toBe("click → text=Sign in; click → text=Missing");
+  });
+
+  it("reads a check or a step that is not for the browser as one action", async () => {
+    const { page } = fakePage();
+    const checked = await runStep(page, "The editor shows", "s", 4, planner([{ action: "assert-text", value: "Store editor" }]).fn);
+    expect(checked).toEqual({ action: "assert-text", outcome: 'asserted "Store editor" visible', status: "ok" });
+    const skipped = await runStep(page, "Decides later", "s", 5, planner([{ action: "skip", reason: "a decision" }]).fn);
+    expect(skipped.status).toBe("skipped");
+    const nothing = await runStep(page, "Nothing", "s", 6, planner([{ action: "done" }]).fn);
+    expect(nothing.status).toBe("skipped");
+  });
+
+  it("fails the step when the planner cannot answer", async () => {
+    const { page } = fakePage();
+    const fn = vi.fn(async () => { throw new Error("step planner timeout"); });
+    const step = await runStep(page, "Click it", "s", 1, fn);
+    expect(step).toEqual({ action: "(LLM step-planner failed)", outcome: "step planner timeout", status: "fail" });
+  });
+});

@@ -9,13 +9,14 @@
  * resolve each step's intent. For each scenario step:
  *
  *   1. Snapshot the page (URL + visible text + form fields).
- *   2. Ask the LLM ONCE per step: "scenario says X; given this page, what
- *      action should I take?" → returns a {action, selector, value?}.
- *   3. Execute the action via Playwright.
+ *   2. Ask the LLM: "scenario says X; given this page, what is the next
+ *      action?" → returns a {action, selector, value?}, or "done".
+ *   3. Execute the action via Playwright, and repeat from 1 until the step
+ *      is done (a step can name several actions; runStep caps them).
  *   4. Capture errors + new state for the judge.
  *
- * The per-step LLM call is small (a few KB in/out). Average scenario
- * has ~10 steps × ~$0.003/step ≈ $0.03/scenario in Sonnet pricing.
+ * Each planner call is small (a few KB in/out); a step costs one call per
+ * action it names, plus the one that says it is done.
  *
  * Browser context isolation: each scorer run gets its own context (no
  * cookies, no localStorage shared across scenarios). Headless by default.
@@ -82,30 +83,15 @@ export async function driveScenario(opts: DriverOptions): Promise<DriverTrace> {
       currentStepIndex = i + 1;
       const stepText = opts.scenario.steps[i];
 
-      const snapshot = await takeSnapshot(page);
-      let plan: StepActionPlan;
-      try {
-        plan = await chooseStepAction({ stepText, snapshot, scenarioContext: opts.scenario.title, stepNumber: currentStepIndex });
-      } catch (e) {
-        stepResults.push({
-          index: currentStepIndex, text: stepText,
-          action: "(LLM step-planner failed)", outcome: (e as Error).message,
-          consoleErrors: [], networkFailures: [], status: "fail",
-        });
-        continue;
-      }
-
-      const { outcome, status } = await executePlan(page, plan);
+      const ran = await runStep(page, stepText, opts.scenario.title, currentStepIndex);
       stepResults.push({
         index: currentStepIndex, text: stepText,
-        action: plan.action + (plan.selector ? ` → ${plan.selector}` : ""),
-        outcome,
+        ...ran,
         consoleErrors: stepConsoleErrors.get(currentStepIndex) || [],
         networkFailures: stepNetworkFailures.get(currentStepIndex) || [],
-        status,
       });
 
-      if (status === "fail") break; // halt scenario on a hard failure
+      if (ran.status === "fail") break; // halt scenario on a hard failure
     }
 
     const finalScreenshot = await page.screenshot({ type: "png", fullPage: false }).catch(() => Buffer.alloc(0));
@@ -117,6 +103,51 @@ export async function driveScenario(opts: DriverOptions): Promise<DriverTrace> {
   } finally {
     if (opened) await opened.close();
   }
+}
+
+/** The most actions one scenario step may take. A step names a few ("click
+ *  Sign in, choose the account, then save"); a planner that never says done
+ *  stops here. */
+export const MAX_ACTIONS_PER_STEP = 6;
+
+/**
+ * One scenario step, as many actions as it names: the planner is asked for the
+ * next action against a fresh snapshot until it says the step is done. The
+ * driver used to take exactly one action per step, so a step of three clicks
+ * stopped after the first and the scenario failed on an app that worked
+ * (Shop Helper's owner sign-in, 2026-11-29).
+ */
+export async function runStep(
+  page: Page, stepText: string, scenarioContext: string, stepNumber: number,
+  plan: typeof chooseStepAction = chooseStepAction,
+): Promise<{ action: string; outcome: string; status: ScoreStepStatus }> {
+  const actions: string[] = [];
+  const outcomes: string[] = [];
+  let status: ScoreStepStatus = "ok";
+  for (let n = 0; n < MAX_ACTIONS_PER_STEP; n++) {
+    let next: StepActionPlan;
+    try {
+      const snapshot = await takeSnapshot(page);
+      next = await plan({ stepText, snapshot, scenarioContext, stepNumber, actionsTaken: actions.map((a, i) => `${a}: ${outcomes[i]}`) });
+    } catch (e) {
+      return { action: [...actions, "(LLM step-planner failed)"].join("; "), outcome: [...outcomes, (e as Error).message].join("; "), status: "fail" };
+    }
+    if (next.action === "done") {
+      if (actions.length === 0) return { action: "done", outcome: "the planner found nothing to do", status: "skipped" };
+      break;
+    }
+    const ran = await executePlan(page, next);
+    actions.push(next.action + (next.selector ? ` → ${next.selector}` : ""));
+    outcomes.push(ran.outcome);
+    if (ran.status === "fail") return { action: actions.join("; "), outcome: outcomes.join("; "), status: "fail" };
+    if (ran.status === "warn") status = "warn";
+    // A step that is not driveable, or a check, is one action on its own.
+    if (next.action === "skip" || next.action === "assert-text") {
+      if (actions.length === 1) status = ran.status;
+      break;
+    }
+  }
+  return { action: actions.join("; "), outcome: outcomes.join("; "), status };
 }
 
 async function takeSnapshot(page: Page): Promise<string> {

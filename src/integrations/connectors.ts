@@ -91,10 +91,21 @@ function mcpConnector(serverName: string, toolCount: number): Connector {
   };
 }
 
+/** The Email connector when a mailbox is set up but the Email integration was
+ *  never installed: the mailbox set up through the mail settings or email_setup
+ *  (tools/email-config.ts), which every email tool already uses. Judged by the
+ *  configured address, which reads no secret. */
+function mailboxConnector(integrations: readonly IntegrationConfig[]): IntegrationConfig[] {
+  if (integrations.some((integration) => integration.id === "email") || getOwnEmailAddresses().length === 0) return [];
+  const email = activeIntegrationRegistry()?.get("email");
+  return email ? [email] : [];
+}
+
 /** Everything connected right now. Empty before the server has registered its
  *  integration registry, and for a server that is configured but not connected. */
 export function connectedConnectors(): Connector[] {
-  const integrations = (activeIntegrationRegistry()?.connected() ?? []).map(integrationConnector);
+  const installed = activeIntegrationRegistry()?.connected() ?? [];
+  const integrations = [...installed, ...mailboxConnector(installed)].map(integrationConnector);
   const servers = MCPManager.getInstance().listServers().filter((server) => server.connected).map((server) => mcpConnector(server.name, server.toolCount));
   return [...integrations, ...servers];
 }

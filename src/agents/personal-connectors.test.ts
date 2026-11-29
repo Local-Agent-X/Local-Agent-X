@@ -88,6 +88,24 @@ describe("what is connected to LAX", () => {
     expect(git.carries("mcp_git_made_up")).toBe(false);
   });
 
+  it("lists Email when a mailbox is set up in the mail settings, though the Email integration was never installed", () => {
+    registry.markInstalled("email", false);
+    const before = process.env.SMTP_USER;
+    try {
+      delete process.env.SMTP_USER;
+      expect(connectedConnectors().map((c) => c.id)).not.toContain("integration:email");
+      process.env.SMTP_USER = "peter@example.com";
+      const email = connectedConnectors().filter((c) => c.id === "integration:email");
+      expect(email).toHaveLength(1);
+      expect(EMAIL_TOOLS.every((tool) => email[0].carries(tool))).toBe(true);
+      // Once installed it is listed once, not twice.
+      registry.markInstalled("email", true);
+      expect(connectedConnectors().filter((c) => c.id === "integration:email")).toHaveLength(1);
+    } finally {
+      if (before === undefined) delete process.env.SMTP_USER; else process.env.SMTP_USER = before;
+    }
+  });
+
   it("is empty before the server has registered its integrations", () => {
     setActiveIntegrationRegistry(null);
     expect(connectedConnectors().map((c) => c.kind)).toEqual(["mcp", "mcp"]);

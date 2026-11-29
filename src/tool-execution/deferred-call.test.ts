@@ -131,14 +131,14 @@ describe("the approval phase's unattended branch", () => {
 // Peter, 2026-11-28: "autonomous cant have workers waiting for us". Thirteen
 // of a build worker's writes had been parked in his inbox and sent to his phone.
 describe("a build worker's call that needs a person", () => {
-  const buildOp = (id: string, buildWorker: boolean) => {
+  const buildOp = (id: string, buildWorker: boolean, reviewer = false) => {
     const base = {
       id, type: "agent_spawn", task: "Chunk 1/10: Project skeleton", lane: "agent", status: "running", createdAt: new Date().toISOString(),
       contextPack: {
         task: { description: id, successCriteria: [], constraints: [], notWhatToRedo: [] },
         context: { recentTurns: [], referencedFiles: [], memoryHits: [], agentsRules: "" },
         capabilities: {}, budget: { maxIterations: 2, maxTokens: 0, maxWallTimeMs: 0, maxSelfEditCalls: 0 },
-        routing: { lane: "agent", ...(buildWorker ? { buildWorker: true } : {}) }, secrets: { allowed: [] },
+        routing: { lane: "agent", ...(buildWorker ? { buildWorker: true } : {}), ...(reviewer ? { buildReviewer: true } : {}) }, secrets: { allowed: [] },
       },
       retryPolicy: { maxRecoveryAttempts: 1, backoffMs: [0] },
     };
@@ -187,6 +187,18 @@ describe("a build worker's call that needs a person", () => {
     const c = ctx("write", { path: "x", content: "x" }, "delegated", "agent-field-agent-7", { operationId: "op_plain_runs" });
     addApprovalReason(c, "Text in what read returned looked like an injected instruction.", true);
     expect((await requireApprovalPhase(c)).kind).toBe("halt");
+  });
+
+  // Shop Helper, 2026-11-29: a skeptic's http_request and a break-it agent's
+  // probe write each went to the owner's inbox.
+  it("a build's reviewer (skeptic, break-it agent) is refused the same way, never parked", async () => {
+    buildOp("op_build_reviewer", false, true);
+    const c = ctx("http_request", { url: "http://127.0.0.1:5173/" }, "delegated", "agent-field-agent-11", {
+      operationId: "op_build_reviewer", policyApprovalReason: "this request needs the user's yes",
+    });
+    expect((await requireApprovalPhase(c)).kind).toBe("halt");
+    expect(parked()).toEqual([]);
+    expect(c.result?.content).toContain("This is an autonomous build: the call will not run and nobody will be asked.");
   });
 
   it("any other delegated run's call is still parked", async () => {

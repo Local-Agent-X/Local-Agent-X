@@ -16,7 +16,7 @@ import { readOpMessages } from "../canonical-loop/index.js";
 import { toolMessageStatus } from "./tool-message-carry.js";
 import { resolveAgentPath, sessionWorkRootOf } from "../workspace/paths.js";
 import { pathIsWithin } from "../security/layer/file-access.js";
-import { buildWorkerCall } from "./deferred-call.js";
+import { readOp } from "../ops/op-store.js";
 import {
   GATED_DELETE_TOOL,
   describeUnnamedDeletesForHuman,
@@ -38,10 +38,14 @@ function requestStartedAt(operationId: string | undefined): number | undefined {
  * delete with nobody watching is refused everywhere else; a build's worker
  * owns its build folder, the delete goes to the trash, and an autonomous build
  * runs what it can (Peter, 2026-11-28). A worker was refused twice removing
- * the cache folder it had made to test a cold start.
+ * the cache folder it had made to test a cold start. A builder only: a
+ * build's reviewer must not change what it reviews, so its delete is refused
+ * (deferred-call.ts: a build's agent is never parked for the owner).
  */
 function buildsOwnFolder(path: string, sessionId: string | undefined, operationId: string | undefined): boolean {
-  if (!buildWorkerCall({ operationId })) return false;
+  let builder = false;
+  try { builder = !!operationId && readOp(operationId)?.contextPack?.routing?.buildWorker === true; } catch { /* unreadable op: not known to be a builder */ }
+  if (!builder) return false;
   const root = sessionWorkRootOf(sessionId);
   try { return !!root && pathIsWithin(root, resolveAgentPath(path, sessionId)); } catch { return false; /* a path the resolver refuses is not the build's */ }
 }

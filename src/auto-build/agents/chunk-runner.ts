@@ -404,7 +404,8 @@ export async function runChunkAgent(opts: ChunkAgentInvocation): Promise<ChunkAg
     // One job, ended by its report: no team to coordinate with.
     jobRun: true,
     // A builder reaches what its build's lead could; a reviewer keeps its kit.
-    ...(probesOnly(opts.role) ? {} : { buildWorker: true }),
+    // Both are the build's own agents (op-types.ts ofAutonomousBuild).
+    ...(probesOnly(opts.role) ? { buildReviewer: true } : { buildWorker: true }),
     ...(opts.priorMessages ? { priorMessages: opts.priorMessages } : {}),
     ...(opts.keepTranscript ? { keepTranscript: true } : {}),
     ...(opts.touches?.length ? { touches: opts.touches } : {}),

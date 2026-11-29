@@ -148,6 +148,16 @@ describe("runChunkAgent task provenance", () => {
     expect(invokeCalls[0].opts.harnessAuthoredTask).toBe(true);
     expect(invokeCalls[0].task).toContain("Never touch paths outside it");
   });
+
+  // A break-it agent's probe write went to the owner's inbox (Shop Helper, 2026-11-29).
+  it("marks a builder as a build worker and a skeptic or break-it agent as a build reviewer", async () => {
+    for (const role of ["chunk-runner-trunk", "chunk-skeptic", "finish-breaker"] as const) {
+      const p = runChunkAgent({ role, task: "go", projectDir: "C:/proj", silenceLimitMs: 60_000 });
+      await EventBus.emit("handler:agent-result", { agentId: RUN_ID, success: true, result: "done" });
+      await p;
+    }
+    expect(invokeCalls.map((c) => [c.opts.buildWorker, c.opts.buildReviewer])).toEqual([[true, undefined], [undefined, true], [undefined, true]]);
+  });
 });
 
 // A build agent ends its run by calling its report tool; the engine takes what

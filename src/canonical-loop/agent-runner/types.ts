@@ -91,6 +91,8 @@ export interface CanonicalAgentOptions extends AgentOptions {
    *  holds (ops/tools/delegated-toolset.ts). Every other spawned agent's
    *  tool list is its whole surface. */
   buildWorker?: boolean;
+  /** A build's skeptic or break-it agent (ops/types.ts routing.buildReviewer). */
+  buildReviewer?: boolean;
   /** Set when another agent wrote the userMessage (agent_spawn). Stamped as
    *  op.taskProvenance="agent" with the delegating op's bans inherited. */
   delegation?: TaskDelegation;

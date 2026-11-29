@@ -51,6 +51,17 @@ export const OP_TYPE = {
 
 export type HarnessOpType = (typeof OP_TYPE)[keyof typeof OP_TYPE];
 
+/** One of an autonomous build's own agents: a builder (routing.buildWorker)
+ *  or a reviewer (routing.buildReviewer, a skeptic or a break-it agent). Such
+ *  a run never waits on the owner and is never asked about its build's files;
+ *  only a builder widens its tools. Two break-it agents writing probes in one
+ *  folder were taken for strangers, and the second one's write went to the
+ *  owner's inbox (Shop Helper, 2026-11-29). */
+export function ofAutonomousBuild(op: { contextPack?: { routing?: { buildWorker?: boolean; buildReviewer?: boolean } } } | null | undefined): boolean {
+  const routing = op?.contextPack?.routing;
+  return routing?.buildWorker === true || routing?.buildReviewer === true;
+}
+
 /** The app's own upkeep runs. Nobody asked for one, and what it produces is
  *  kept elsewhere (memory, skills, lessons, the inbox), so these are the only
  *  ops whose records are deleted once finished (ops/op-retention.ts). A run

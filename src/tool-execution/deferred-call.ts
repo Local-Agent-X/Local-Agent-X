@@ -32,7 +32,7 @@ import type { ToolResult } from "../types.js";
 import { getApprovalManager } from "../approval-manager.js";
 import { chatUnattended, isHeadlessSession } from "../chat-ws/broadcast.js";
 import { readOp } from "../ops/op-store.js";
-import { OP_TYPE } from "../ops/op-types.js";
+import { OP_TYPE, ofAutonomousBuild } from "../ops/op-types.js";
 import { runLabel } from "../inbox/producers.js";
 import { inboxApprovalRequest } from "../inbox/approvals.js";
 import type { DeferredGrant } from "../inbox/types.js";
@@ -53,7 +53,8 @@ function jobLabel(ctx: ToolCallContext): string {
 }
 
 /**
- * The call is a build worker's (ops/types.ts routing.buildWorker). An
+ * The call is a build's own agent's, a builder's or a reviewer's
+ * (ops/op-types.ts ofAutonomousBuild). An
  * autonomous build never waits on its owner (Peter, 2026-11-28: "autonomous
  * cant have workers waiting for us"), so nothing of a worker's is parked in
  * the inbox or sent to the phone: the worker is refused, told nobody will be
@@ -62,7 +63,7 @@ function jobLabel(ctx: ToolCallContext): string {
  */
 export function buildWorkerCall(ctx: Pick<ToolCallContext, "operationId">): boolean {
   if (!ctx.operationId) return false;
-  try { return readOp(ctx.operationId)?.contextPack?.routing?.buildWorker === true; } catch { return false; /* unreadable op: not known to be a build's */ }
+  try { return ofAutonomousBuild(readOp(ctx.operationId)); } catch { return false; /* unreadable op: not known to be a build's */ }
 }
 
 /**

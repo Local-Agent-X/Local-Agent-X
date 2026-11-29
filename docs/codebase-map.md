@@ -19,7 +19,7 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 
 | Directory | Importers | Files | Size | Oversized |
 |---|--:|--:|:--:|--:|
-| `src/ops/` | 203 | 33 | XL | 1 |
+| `src/ops/` | 204 | 33 | XL | 1 |
 | `src/security/` | 181 | 68 | XL | 2 |
 | `src/tools/` | 160 | 274 | XL | 5 |
 | `src/tool-execution/` | 122 | 95 | XL | 2 |

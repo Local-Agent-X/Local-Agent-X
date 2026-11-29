@@ -63,6 +63,8 @@ export interface AgentRunDriverRequest {
   harnessAuthoredTask?: boolean;
   /** Mirrors InvokeOpts.buildWorker. */
   buildWorker?: boolean;
+  /** Mirrors InvokeOpts.buildReviewer. */
+  buildReviewer?: boolean;
   /** Mirrors InvokeOpts.jobRun. */
   jobRun?: boolean;
   /** Mirrors InvokeOpts.delegation — forwarded so the op is stamped

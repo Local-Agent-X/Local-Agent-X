@@ -228,6 +228,10 @@ export interface InvokeOpts {
    *  holds (ops/tools/delegated-toolset.ts). Every other spawned agent's
    *  tool list is its whole surface. */
   buildWorker?: boolean;
+  /** A build's skeptic or break-it agent: one of the build's agents (never
+   *  asked about its files, never waiting on the owner), with its kit as its
+   *  whole surface (ops/types.ts routing.buildReviewer). */
+  buildReviewer?: boolean;
   /** A run started for one job that ends with that job's report (a build's
    *  worker or reviewer). It is on no team: it starts without the issue, team
    *  and project-brief tools every other spawned agent carries. */

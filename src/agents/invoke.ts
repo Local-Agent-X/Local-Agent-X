@@ -166,6 +166,7 @@ export function invokeDefinition(
       touches: opts.touches,
       harnessAuthoredTask: opts.harnessAuthoredTask,
       buildWorker: opts.buildWorker,
+      buildReviewer: opts.buildReviewer,
       jobRun: opts.jobRun,
       delegation: opts.delegation,
       priorMessages: opts.priorMessages,

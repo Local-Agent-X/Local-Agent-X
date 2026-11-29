@@ -27,6 +27,7 @@ import { isListedChat } from "../session/remove.js";
 import type { SessionMetadata } from "../memory/session-metadata-cache.js";
 import { atomicWriteFileSync, ensureDirFor } from "../util/json-store.js";
 import { readOp } from "../ops/op-store.js";
+import { ofAutonomousBuild } from "../ops/op-types.js";
 import type { Op } from "../ops/types.js";
 import { isLeaseExpired } from "../canonical-loop/public/op-facts.js";
 import { locateInRepo } from "./repo-locate.js";
@@ -136,9 +137,9 @@ export function sameBuild(a: WorkHolder, b: WorkHolder): boolean {
   return a.repoKey === b.repoKey && bothBuildWorkers(a.opId, b.opId);
 }
 
-/** Both ops are build workers (ops/types.ts routing.buildWorker). */
+/** Both ops are a build's own agents, builders or reviewers (ops/op-types.ts ofAutonomousBuild). */
 function bothBuildWorkers(a: string | undefined, b: string | undefined): boolean {
-  const builds = (opId: string | undefined) => !!opId && readOpFor(opId)?.contextPack?.routing?.buildWorker === true;
+  const builds = (opId: string | undefined) => !!opId && ofAutonomousBuild(readOpFor(opId));
   return builds(a) && builds(b);
 }
 

@@ -74,6 +74,37 @@ describe("two workers of one build", () => {
   });
 });
 
+// Shop Helper, 2026-11-29: two break-it agents wrote probes in the finished
+// app's folder side by side; the second one's write went to the owner's inbox.
+describe("a build's reviewers", () => {
+  const agent = (id: string, routing: Record<string, boolean>): Partial<Op> =>
+    ({ id, lane: "agent", status: "running", task: id, contextPack: { routing } } as unknown as Partial<Op>);
+  beforeEach(() => {
+    ops.set("op-breaker-1", agent("op-breaker-1", { buildReviewer: true }));
+    ops.set("op-breaker-2", agent("op-breaker-2", { buildReviewer: true }));
+    ops.set("op-builder", agent("op-builder", { buildWorker: true }));
+    recordClaims({ sessionId: "agent-b1", opId: "op-breaker-1", paths: [join(wt, ".skeptic", "vitest.config.ts")], source: "written", displayName: "Break it (quality)" });
+  });
+
+  it("two break-it agents in one folder: no question", () => {
+    const ctx = ctxFor("agent-b2", "op-breaker-2", join(wt, ".skeptic", "vitest.config.ts"));
+    claimClashGate(ctx);
+    expect(ctx.policyApprovalReason).toBeUndefined();
+  });
+
+  it("a builder and a reviewer of the build: no question", () => {
+    const ctx = ctxFor("agent-w", "op-builder", join(wt, ".skeptic", "vitest.config.ts"));
+    claimClashGate(ctx);
+    expect(ctx.policyApprovalReason).toBeUndefined();
+  });
+
+  it("a chat that is not part of the build is still asked", () => {
+    const ctx = ctxFor("chat-me", "op-me", join(wt, ".skeptic", "vitest.config.ts"));
+    claimClashGate(ctx);
+    expect(ctx.policyApprovalReason).toMatch(/in this same folder/);
+  });
+});
+
 describe("writing a file another live agent is changing", () => {
   it("in another checkout: runs, with a note naming them, their task and their latest note", () => {
     postNote({ sessionId: "chat-other", displayName: "Voice chat", repoKey: locateInRepo(join(main, "x"))!.repoKey, paths: ["src/stt.ts"], text: "moved VAD threshold to 0.6", kind: "agent" });

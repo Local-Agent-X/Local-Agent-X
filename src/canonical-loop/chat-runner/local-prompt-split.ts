@@ -53,6 +53,8 @@ export const HEAD_SECTION_IDS: ReadonlySet<string> = new Set([
   "core-identity",
   "runtime-context",
   "identity-names",
+  // Who a personal agent is, in its standing chat: changes only when the user edits the agent.
+  "personal-agent",
   "learned-protocol",
   "file-attachments",
   "app-manifest",

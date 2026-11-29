@@ -8,8 +8,10 @@ import { handleProjectFileRoutes } from "./project-files.js";
 import { handleChatStatusRoutes } from "./chats.js";
 import { handleWorkClaimRoutes } from "./work-claims.js";
 import { handleCollabRoutes } from "./collab.js";
+import { handlePersonalAgentRoutes } from "./personal.js";
 
 const SUB_HANDLERS: RouteHandler[] = [
+  handlePersonalAgentRoutes,
   handleAgentHistoryRoutes,
   handleAgentTemplateRoutes,
   handleRosterRoutes,

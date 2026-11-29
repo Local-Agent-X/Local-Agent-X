@@ -68,6 +68,9 @@ export const LAX_DATA_CATALOG: readonly LaxDataEntry[] = [
   ...at("blocked", "decides which access tokens the app accepts and what each may do", "tokens.json"),
   ...at("blocked", "lists the data flows you approved, which then run without asking", "threat-trust-ledger.json"),
   ...at("blocked", "decides which apps may start conversations with your agents, with your powers", "app-chat-grants.json"),
+  // Which chat is a personal agent's (session/agent-binding.ts). That chat
+  // holds only its agent's tools, so a write here would lift the fence off it.
+  ...at("blocked", "decides which chat belongs to which personal agent, and so which tools that chat may use", "session-agent-bindings.json"),
   // A port is an app's browser origin: one written here for another app would
   // hand that app what the first one stored in the browser (app-origins.ts).
   ...at("blocked", "decides which local address each app is served from, which keeps apps apart in the browser", "app-origin-ports.json"),

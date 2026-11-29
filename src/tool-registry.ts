@@ -25,6 +25,7 @@ import type { ToolTag } from "./tool-policy/tool-tags.js";
 import { getActivePluginToolMetadata } from "./plugin-system/tool-metadata.js";
 import { isMcpToolName, mcpToolFacts } from "./mcp-client/tool-facts.js";
 import type { CallContext } from "./tool-execution/context.js";
+import { boundAgentToolRefusal } from "./session/agent-binding.js";
 export type { PathArgSpec } from "./tool-policy/tool-policies.data.js";
 
 export type KernelClass =
@@ -366,11 +367,12 @@ export function hiddenFrom(name: string, surface: ToolSurface): string | undefin
 }
 
 /** Why this tool is kept out of `sessionId`'s chat, or undefined. An in-editor
- *  session (`ide-…`) is the IDE surface. One answer for every way a tool reaches
- *  a session: the request's starting set, a mid-request load, and the deferred
- *  manifest that names what may be loaded. */
+ *  session (`ide-…`) is the IDE surface; a personal agent's standing chat holds
+ *  only that agent's tools (session/agent-binding.ts). One answer for every way
+ *  a tool reaches a session: the request's starting set, a mid-request load,
+ *  and the deferred manifest that names what may be loaded. */
 export function hiddenForSession(name: string, sessionId: string | undefined): string | undefined {
-  return sessionId?.startsWith("ide-") ? hiddenFrom(name, "ide") : undefined;
+  return sessionId?.startsWith("ide-") ? hiddenFrom(name, "ide") : boundAgentToolRefusal(name, sessionId);
 }
 
 /** Whether this tool ships something to others, as its row says. */

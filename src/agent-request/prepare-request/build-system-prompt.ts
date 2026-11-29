@@ -27,6 +27,7 @@ import { projectDocumentsSection } from "../../memory/project-docs/full-text.js"
 import { sessionWorkRootOf } from "../../workspace/paths.js";
 import type { PendingNotification } from "../../ops/pending-notifications.js";
 import { otherAgentsSection } from "../../agency/other-agents-block.js";
+import { boundAgentIdentity } from "../../session/agent-binding.js";
 
 const logger = createLogger("agent-request.prepare-request.sysprompt");
 
@@ -182,6 +183,19 @@ function addProjectSections(builder: SystemPromptBuilder, input: BuildSystemProm
   const documents = input.mode === "code" ? "" : projectDocumentsSection(input.memoryIndex, input.sessionId, input.resolvedModel);
   if (documents) {
     builder.addSection({ id: "project-documents", label: "Project Documents", type: "static", policy: "degradable", priority: "facts", build: () => asRecalledData("project-documents", documents) });
+  }
+}
+
+/**
+ * A personal agent's standing chat says who the agent is (agents/personal.ts,
+ * through session/agent-binding.ts). Static and never shed: the name and jobs
+ * change only when the user edits the agent, so the bytes stay in the cached
+ * prefix. Every other session gets no section.
+ */
+function addBoundAgentSection(builder: SystemPromptBuilder, sessionId: string): void {
+  const identity = boundAgentIdentity(sessionId);
+  if (identity) {
+    builder.addSection({ id: "personal-agent", label: "Personal Agent", type: "static", policy: "required", priority: "identity", build: () => identity });
   }
 }
 
@@ -368,6 +382,7 @@ export async function buildSystemPromptWithTelemetry(
   }
 
   addProjectSections(contextBuilder, input);
+  addBoundAgentSection(contextBuilder, input.sessionId);
 
   // Explicit build route only: the background op owns the build and this
   // turn's inline-build tools are stripped (tool-selection.ts); the directive

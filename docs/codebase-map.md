@@ -13,7 +13,7 @@ code lines (comments and blank lines are free; tiers, not raw counts, so trivial
 *Oversized*: non-test files over 350 code lines and functions (`file#function`) over 100 of
 their own — the source-hygiene caps; each is held at its size in `.code-size-ratchet`.
 
-**Totals:** 77 top-level dirs · 77 live · 0 with no live importer · 2248 non-test source files · 56 oversized · 276 nearing the size cap.
+**Totals:** 77 top-level dirs · 77 live · 0 with no live importer · 2251 non-test source files · 56 oversized · 276 nearing the size cap.
 
 ## Live directories (by how wired-in they are)
 
@@ -21,12 +21,12 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 |---|--:|--:|:--:|--:|
 | `src/ops/` | 200 | 33 | XL | 1 |
 | `src/security/` | 181 | 68 | XL | 2 |
-| `src/tools/` | 156 | 273 | XL | 5 |
+| `src/tools/` | 157 | 273 | XL | 5 |
 | `src/tool-execution/` | 116 | 94 | XL | 2 |
 | `src/workspace/` | 106 | 4 | M |  |
 | `src/canonical-loop/` | 100 | 306 | XL | 6 |
-| `src/util/` | 89 | 5 | S |  |
-| `src/session/` | 82 | 16 | L |  |
+| `src/util/` | 90 | 5 | S |  |
+| `src/session/` | 85 | 17 | L |  |
 | `src/providers/` | 80 | 28 | L | 1 |
 | `src/memory/` | 70 | 164 | XL | 1 |
 | `src/data-lineage/` | 65 | 12 | L |  |
@@ -38,9 +38,9 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/threat/` | 43 | 13 | L |  |
 | `src/auth/` | 37 | 11 | L |  |
 | `src/broker-transport/` | 32 | 53 | XL |  |
+| `src/agent-store/` | 31 | 8 | M | 1 |
 | `src/context-manager/` | 31 | 18 | M |  |
 | `src/inbox/` | 31 | 8 | M |  |
-| `src/agent-store/` | 30 | 8 | M | 1 |
 | `src/context/` | 28 | 11 | M |  |
 | `src/agent-request/` | 27 | 19 | L | 2 |
 | `src/app-runtime/` | 26 | 14 | L |  |
@@ -53,13 +53,13 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/autonomy/` | 19 | 6 | M |  |
 | `src/net/` | 19 | 12 | L |  |
 | `src/orchestrator/` | 19 | 24 | L |  |
-| `src/agents/` | 17 | 13 | L |  |
+| `src/agents/` | 18 | 14 | L |  |
 | `src/cognition/` | 17 | 34 | XL |  |
 | `src/cron/` | 17 | 14 | L |  |
 | `src/persistence/` | 17 | 3 | M |  |
 | `src/self-edit/` | 16 | 19 | L | 2 |
 | `src/anthropic-client/` | 15 | 23 | L | 1 |
-| `src/routes/` | 14 | 119 | XL | 14 |
+| `src/routes/` | 14 | 120 | XL | 14 |
 | `src/sync/` | 14 | 27 | L |  |
 | `src/agent-loop/` | 13 | 1 | S |  |
 | `src/app-renderer/` | 13 | 7 | M | 1 |
@@ -378,6 +378,7 @@ job. Comments are free: never cut them to fit.
 - `src/agency/handler-tools.ts#createHandlerTools` — 100+ own code lines (cap 100)
 - `src/auto-build/workflow-resolver.ts#candidateFromEvidence` — 100+ own code lines (cap 100)
 - `src/canonical-loop/adapters/openai-compat/stream-once.ts#streamOnce` — 100+ own code lines (cap 100)
+- `src/agent-request/prepare-request/build-system-prompt.ts#buildSystemPromptWithTelemetry` — 90+ own code lines (cap 100)
 - `src/agent-request/prepare-request/tool-selection.ts#selectTools` — 90+ own code lines (cap 100)
 - `src/anthropic-client/stream-cli.ts#streamViaColdSpawn` — 90+ own code lines (cap 100)
 - `src/app-renderer/components.ts#renderComponent` — 90+ own code lines (cap 100)
@@ -422,7 +423,6 @@ job. Comments are free: never cut them to fit.
 - `src/tool-execution/run-sandboxed.ts#runSandboxedPhase` — 90+ own code lines (cap 100)
 - `src/tools/read-write-tools.ts#readTool.execute` — 90+ own code lines (cap 100)
 - `src/agent-guards/loop-detection.ts#checkToolLoops` — 80+ own code lines (cap 100)
-- `src/agent-request/prepare-request/build-system-prompt.ts#buildSystemPromptWithTelemetry` — 80+ own code lines (cap 100)
 - `src/agents/tools.ts#createAgentTools` — 80+ own code lines (cap 100)
 - `src/auth/index.ts#createServer:callback` — 80+ own code lines (cap 100)
 - `src/canonical-loop/adapters/canonical-to-transport.ts#canonicalToTransport` — 80+ own code lines (cap 100)

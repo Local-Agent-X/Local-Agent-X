@@ -32,6 +32,9 @@ function handleSettingsChanged(msg) {
   }
   // An app was allowed to talk to the user's agents, or lost that (apps-chat-grants.js).
   if (msg.settings.appChatGrants && typeof decorateAppChatGrants === 'function') decorateAppChatGrants();
+  // A personal agent was made, changed or removed (another tab): the sidebar's
+  // Agents section and the menu in its chat re-read (personal-agents.js).
+  if (msg.settings.personalAgents && window.laxPersonalAgents) window.laxPersonalAgents.refresh();
   // One chat's own model changed (chat-model-pin.js): redraw if it is on screen.
   if (msg.settings.sessionModel && typeof laxOnSessionModelChanged === 'function') laxOnSessionModelChanged(msg.settings.sessionModel);
   // A local-runtime sweep found a different set (bootstrap-services.ts): the

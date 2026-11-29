@@ -9,6 +9,7 @@
  */
 
 import { hasCapability, type CapabilityClass } from "../tool-registry.js";
+import { boundAgentToolRefusal } from "./agent-binding.js";
 
 export type PolicyPreset = "default" | "high-security" | "dev-mode" | "read-only";
 
@@ -76,6 +77,11 @@ export function clearSessionAllowedTools(sessionId: string): void {
  * Returns null if allowed, or a reason string if blocked.
  */
 export function checkSessionPolicy(sessionId: string, toolName: string, args?: Record<string, unknown>): string | null {
+  // A personal agent's chat holds only that agent's tools: the schema already
+  // leaves the rest out (hiddenForSession), and a call by name stops here.
+  const notTheAgents = boundAgentToolRefusal(toolName, sessionId);
+  if (notTheAgents) return `Blocked: ${notTheAgents}`;
+
   const policy = getSessionPolicy(sessionId);
 
   // Whitelist mode: if allowedTools is non-empty, only those are permitted

@@ -25,6 +25,7 @@ import {
 import { deviceToolNamesFor } from "./device-tools.js";
 import { owedToolNamesFor, requiredToolFor } from "./session-owed-tools.js";
 import { inSessionOrder, rememberSessionTools, sessionToolsOf } from "./session-tool-memory.js";
+import { boundAgentOf, boundAgentToolRefusal } from "../../session/agent-binding.js";
 
 const logger = createLogger("agent-request.prepare-request.tools");
 
@@ -111,17 +112,23 @@ export function stripInlineBuildTools(
 // byte-identical tools until a new one is needed.
 
 /**
- * A code session's tools (session/mode.ts): the code session kit, not the
- * per-message keyword filter and index picks, so the set is the same on every
- * message and the prompt prefix stays cached. Tools the model loaded through
- * tool_search earlier in the session stay (the session's union), and the
- * tier's description compaction applies at the set's own size.
+ * The tools of a session that has a kit of its own: a code session's
+ * (session/mode.ts) is the code session kit, a personal agent's standing chat
+ * (session/agent-binding.ts) every tool that agent holds. Not the per-message
+ * keyword filter and index picks, so the set is the same on every message and
+ * the prompt prefix stays cached. Tools the model loaded through tool_search
+ * earlier in the session stay (the session's union), and the tier's
+ * description compaction applies at the set's own size. What a bound chat may
+ * not hold is taken out again downstream (hiddenForSession).
  */
-async function codeSessionTools(input: ToolSelectionInput, tier: Tier): Promise<ToolDefinition[]> {
+async function sessionKitTools(input: ToolSelectionInput, tier: Tier): Promise<ToolDefinition[]> {
   const { selectTools: selectKit, CODE_SESSION_KIT } = await import("../../tools/tool-kits.js");
   const { shrinkToolsForTier } = await import("../../tools/tier-tool-set.js");
   const { withUndoCounterparts } = await import("../../tools/undo-pairs.js");
-  const names = new Set([...selectKit(CODE_SESSION_KIT), ...(sessionToolsOf(input.sessionId) ?? []), ...deviceToolNamesFor(input.sessionId), ...owedToolNamesFor(input.sessionId)]);
+  const kit = boundAgentOf(input.sessionId)
+    ? input.allAgentTools.filter((t) => !boundAgentToolRefusal(t.name, input.sessionId)).map((t) => t.name)
+    : selectKit(CODE_SESSION_KIT);
+  const names = new Set([...kit, ...(sessionToolsOf(input.sessionId) ?? []), ...deviceToolNamesFor(input.sessionId), ...owedToolNamesFor(input.sessionId)]);
   let tools = withUndoCounterparts(input.allAgentTools.filter((t) => names.has(t.name)), input.allAgentTools);
   // Compaction only, at the set's own size. Handing it the catalog made it
   // fill the set from the tier's essentials instead: a local model's code
@@ -130,7 +137,7 @@ async function codeSessionTools(input: ToolSelectionInput, tier: Tier): Promise<
   if (tier !== "strong") tools = shrinkToolsForTier(tools, tier, undefined, tools.length);
   tools = inSessionOrder(input.sessionId, tools);
   rememberSessionTools(input.sessionId, tools.map((t) => t.name));
-  logger.info(`[tools] code session: ${tools.length} for ${tier} model ${input.resolvedModel} (${tools.map((t) => t.name).join(",")})`);
+  logger.info(`[tools] session kit: ${tools.length} for ${tier} model ${input.resolvedModel} (${tools.map((t) => t.name).join(",")})`);
   return tools;
 }
 
@@ -270,9 +277,9 @@ export async function selectTools(input: ToolSelectionInput): Promise<ToolSelect
   // from fail-open to fail-closed, and every one of those branches would need
   // its own proof that it cannot drop a usable tool. If that is ever wanted, it
   // is one deliberate change with its own test matrix, not a line added here.
-  // A bridge ships its slim set and a code session its kit; a chat selects per message below.
-  const perMessage = !isBridge && input.mode !== "code";
-  let tools: ToolDefinition[] = isBridge ? input.bridgeTools : perMessage ? [] : await codeSessionTools(input, tier);
+  // A bridge ships its slim set, a code session and a personal agent's chat their kit; any other chat selects per message below.
+  const perMessage = !isBridge && input.mode !== "code" && !boundAgentOf(input.sessionId);
+  let tools: ToolDefinition[] = isBridge ? input.bridgeTools : perMessage ? [] : await sessionKitTools(input, tier);
   if (perMessage) {
     tools = filterToolsForMessage(input.allAgentTools, input.message);
     // EXP-18/EXP-24: "essentials" = the tier's essential set plus the message's

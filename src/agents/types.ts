@@ -76,6 +76,22 @@ export interface AgentDefinition {
   defaultModel?: AgentModelPin;
 }
 
+/** One thing a personal agent is for ("Email", "Travel"). A job is added or
+ *  removed without rewriting the agent. */
+export interface PersonalAgentJob {
+  id: string;
+  name: string;
+  /** What the job covers, in the user's words. */
+  purpose: string;
+}
+
+/** What makes an agent definition a personal agent (agents/personal.ts): a
+ *  standing teammate of the user's, with its own chat in the sidebar and no
+ *  project. Its chat is recorded in session/agent-binding.ts, not here. */
+export interface PersonalAgentBlock {
+  jobs: PersonalAgentJob[];
+}
+
 /** Org-level metadata about an agent definition. Lives separately from
  *  AgentDefinition so the "what" and "where in the org" are not coupled. */
 export interface OrganizationMember {

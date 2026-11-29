@@ -1,0 +1,202 @@
+/**
+ * Personal agents: the user's own standing teammates ("Steve", who handles
+ * email and travel). Each is an ordinary agent definition in the one template
+ * store, marked by its `personal` block, with one standing chat in the sidebar
+ * and no project. Project teams (rosters, the Agents page) are a different use
+ * of the same store.
+ *
+ * What this module owns: creating, changing and removing a personal agent, the
+ * tools one starts with, and what its chat's prompt says about who it is. The
+ * link from a chat to its agent is session/agent-binding.ts, which this module
+ * feeds (`setBoundAgentSource`), so the tool registry can fence a bound chat
+ * without importing the agent store.
+ *
+ * A personal agent starts with no connector and no browser: it reads memory
+ * and the web and keeps a step list. Access is added by the user, per agent.
+ */
+import { randomBytes } from "node:crypto";
+import { AgentTemplateStore, type AgentTemplate } from "../agent-store/index.js";
+import { agentBindings, setBoundAgentSource } from "../session/agent-binding.js";
+import { selectTools, type ToolSelection } from "../tools/tool-kits.js";
+import { allowedToolMatcher } from "../tools/tool-search.js";
+import type { PersonalAgentBlock, PersonalAgentJob } from "./types.js";
+
+/** What every personal agent starts with, chosen by purpose. */
+export const PERSONAL_AGENT_BASE_KIT: ToolSelection = {
+  tags: ["memory-search", "web-search", "web-read", "tasks"],
+  plus: {
+    tool_search: "loads another of the agent's own tools by name or purpose; it can load nothing the agent does not hold",
+  },
+};
+
+export type PersonalAgentTemplate = AgentTemplate & { personal: PersonalAgentBlock };
+
+/** A personal agent as the app shows it. */
+export interface PersonalAgentView {
+  id: string;
+  name: string;
+  icon?: string;
+  description: string;
+  instructions: string;
+  /** Its standing chat; null only if the link was lost. */
+  chatId: string | null;
+  jobs: PersonalAgentJob[];
+}
+
+export class PersonalAgentError extends Error {
+  constructor(message: string, readonly status: 400 | 404 | 409) { super(message); }
+}
+
+const NAME_MAX = 60;
+const TEXT_MAX = 2000;
+const JOBS_MAX = 12;
+
+export function isPersonalAgent(template: AgentTemplate | null | undefined): template is PersonalAgentTemplate {
+  return !!template?.personal;
+}
+
+function viewOf(template: PersonalAgentTemplate): PersonalAgentView {
+  return {
+    id: template.id,
+    name: template.name,
+    ...(template.icon ? { icon: template.icon } : {}),
+    description: template.description,
+    instructions: template.systemPrompt,
+    chatId: agentBindings().chatOf(template.id),
+    jobs: template.personal.jobs,
+  };
+}
+
+export function listPersonalAgents(store = AgentTemplateStore.getInstance()): PersonalAgentView[] {
+  return store.list().filter(isPersonalAgent).map(viewOf).sort((a, b) => a.name.localeCompare(b.name));
+}
+
+function text(value: unknown, what: string, max: number): string {
+  if (typeof value !== "string" || !value.trim()) throw new PersonalAgentError(`${what} is required`, 400);
+  const trimmed = value.trim();
+  if (trimmed.length > max) throw new PersonalAgentError(`${what} is too long (${max} characters at most)`, 400);
+  return trimmed;
+}
+
+const jobId = (): string => `job-${randomBytes(4).toString("hex")}`;
+
+/** `name` as the role slug orchestrators resolve an agent by. */
+function roleSlug(name: string): string {
+  return name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") || "assistant";
+}
+
+/** What the agent's jobs say it is for: its one-line description, which other
+ *  agents read to decide who can help. */
+function describeJobs(jobs: readonly PersonalAgentJob[]): string {
+  return jobs.map((job) => job.purpose).join(" ");
+}
+
+function parseJobs(value: unknown): PersonalAgentJob[] {
+  if (!Array.isArray(value) || value.length === 0) throw new PersonalAgentError("an agent needs at least one job", 400);
+  if (value.length > JOBS_MAX) throw new PersonalAgentError(`an agent holds ${JOBS_MAX} jobs at most`, 400);
+  return value.map((raw) => {
+    const job = (raw ?? {}) as Record<string, unknown>;
+    const purpose = text(job.purpose, "a job's purpose", TEXT_MAX);
+    return {
+      id: typeof job.id === "string" && /^job-[a-f0-9]{8}$/.test(job.id) ? job.id : jobId(),
+      name: typeof job.name === "string" && job.name.trim() ? text(job.name, "a job's name", NAME_MAX) : purpose.slice(0, NAME_MAX),
+      purpose,
+    };
+  });
+}
+
+/**
+ * Create a personal agent and bind `chatId` as its standing chat. The caller
+ * has saved that chat (routes/agents/personal.ts): this module has no session
+ * store. Throws PersonalAgentError(409) when the name is taken.
+ */
+export function createPersonalAgent(
+  input: { name: unknown; job: unknown; icon?: unknown; chatId: string },
+  store = AgentTemplateStore.getInstance(),
+): PersonalAgentView {
+  const name = text(input.name, "name", NAME_MAX);
+  const purpose = text(input.job, "what the agent's job is", TEXT_MAX);
+  if (store.findByName(name)) throw new PersonalAgentError(`An agent named "${name}" already exists`, 409);
+  const jobs: PersonalAgentJob[] = [{ id: jobId(), name: purpose.slice(0, NAME_MAX), purpose }];
+  const template = store.create({
+    name,
+    role: roleSlug(name),
+    description: describeJobs(jobs),
+    systemPrompt: "",
+    allowedTools: selectTools(PERSONAL_AGENT_BASE_KIT),
+    ...(typeof input.icon === "string" && input.icon.trim() ? { icon: input.icon.trim().slice(0, 8) } : {}),
+    personal: { jobs },
+  }) as PersonalAgentTemplate;
+  agentBindings().set(input.chatId, template.id);
+  return viewOf(template);
+}
+
+/** Change what the user may change in Identity and Jobs. Access (tools,
+ *  connectors, sign-ins) has its own routes and is never set from here. */
+export function updatePersonalAgent(
+  id: string,
+  patch: { name?: unknown; icon?: unknown; instructions?: unknown; jobs?: unknown },
+  store = AgentTemplateStore.getInstance(),
+): PersonalAgentView {
+  const current = store.get(id);
+  if (!isPersonalAgent(current)) throw new PersonalAgentError("No such agent", 404);
+  const next: Partial<AgentTemplate> = {};
+  if (patch.name !== undefined) {
+    const name = text(patch.name, "name", NAME_MAX);
+    const taken = store.findByName(name);
+    if (taken && taken.id !== id) throw new PersonalAgentError(`An agent named "${name}" already exists`, 409);
+    next.name = name;
+    next.role = roleSlug(name);
+  }
+  if (patch.icon !== undefined) next.icon = typeof patch.icon === "string" ? patch.icon.trim().slice(0, 8) : "";
+  if (patch.instructions !== undefined) {
+    if (typeof patch.instructions !== "string" || patch.instructions.length > TEXT_MAX * 4) throw new PersonalAgentError("instructions are too long", 400);
+    next.systemPrompt = patch.instructions.trim();
+  }
+  if (patch.jobs !== undefined) {
+    const jobs = parseJobs(patch.jobs);
+    next.personal = { ...current.personal, jobs };
+    next.description = describeJobs(jobs);
+  }
+  return viewOf(store.update(id, next) as PersonalAgentTemplate);
+}
+
+/** Remove a personal agent. Its definition goes to the trash and its chat
+ *  becomes an ordinary chat (the store's delete clears the binding). */
+export function deletePersonalAgent(id: string, store = AgentTemplateStore.getInstance()): void {
+  if (!isPersonalAgent(store.get(id))) throw new PersonalAgentError("No such agent", 404);
+  store.delete(id);
+}
+
+/** A generic template edit with what only this module may write taken out:
+ *  the `personal` block for any template, and a personal agent's tools. */
+export function withoutPersonalAgentFields(id: string, patch: Partial<AgentTemplate>, store = AgentTemplateStore.getInstance()): Partial<AgentTemplate> {
+  const { personal: _personal, ...rest } = patch;
+  if (!isPersonalAgent(store.get(id))) return rest;
+  const { allowedTools: _tools, ...safe } = rest;
+  return safe;
+}
+
+/** Who the agent is, as its standing chat's prompt says it. */
+export function personalAgentIdentity(template: PersonalAgentTemplate): string {
+  const jobs = template.personal.jobs.map((job) => `- ${job.name}: ${job.purpose}`).join("\n");
+  return [
+    "## Who you are in this chat",
+    `You are ${template.name}, one of the user's personal agents, and this is your standing chat with them. Speak as ${template.name}.`,
+    `Your jobs:\n${jobs}`,
+    "Be proactive inside your jobs: notice what needs doing and prepare it. Something outside your jobs is a suggestion to the user, never an action you take.",
+    "You hold only the tools in this chat. When a request needs something they do not cover, say so plainly: the user gives you tools and access in your settings (the menu at the top of this chat).",
+    ...(template.systemPrompt ? [`The user's instructions to you:\n${template.systemPrompt}`] : []),
+  ].join("\n\n");
+}
+
+setBoundAgentSource({
+  allowsTool(agentId, toolName) {
+    const template = AgentTemplateStore.getInstance().get(agentId);
+    return isPersonalAgent(template) && allowedToolMatcher(template.allowedTools)(toolName);
+  },
+  identity(agentId) {
+    const template = AgentTemplateStore.getInstance().get(agentId);
+    return isPersonalAgent(template) ? personalAgentIdentity(template) : undefined;
+  },
+});

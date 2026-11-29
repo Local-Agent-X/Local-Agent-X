@@ -29,6 +29,10 @@ import { Handler } from "../agency/handler.js";
 import { delegationFrom } from "../ops/delegation.js";
 import { AgentTemplateStore } from "../agent-store/index.js";
 import { operationIdOf, sessionIdOf } from "../tool-execution/internal-args.js";
+// Loaded for its effect: it registers what a personal agent holds with the
+// fence on a personal agent's chat (session/agent-binding.ts), in every process
+// that builds the tool registry. Unregistered, such a chat reaches no tool.
+import "./personal.js";
 
 function ok(content: string): ToolResult { return { content }; }
 function err(content: string): ToolResult { return { content, isError: true }; }

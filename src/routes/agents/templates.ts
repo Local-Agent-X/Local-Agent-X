@@ -2,6 +2,7 @@ import type { RouteHandler } from "../../server-context.js";
 import { jsonResponse, safeParseBody } from "../../server-utils.js";
 import type { AgentTemplate } from "../../agent-store/index.js";
 import { AgentTemplateSchema, validateBody } from "../../route-schemas.js";
+import { withoutPersonalAgentFields } from "../../agents/personal.js";
 import { createLogger } from "../../logger.js";
 
 const logger = createLogger("routes.agents.templates");
@@ -28,7 +29,7 @@ export const handleAgentTemplateRoutes: RouteHandler = async (method, url, req, 
     const id = url.pathname.split("/").pop()!;
     const body = await safeParseBody(req);
     if (!body) { json(400, { error: "Invalid JSON" }); return true; }
-    const updated = ctx.agentTemplateStore.update(id, body as Partial<AgentTemplate>);
+    const updated = ctx.agentTemplateStore.update(id, withoutPersonalAgentFields(id, body as Partial<AgentTemplate>, ctx.agentTemplateStore));
     if (!updated) { json(404, { error: "Template not found" }); return true; }
     json(200, updated); return true;
   }

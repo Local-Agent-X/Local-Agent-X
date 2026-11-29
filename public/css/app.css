@@ -1928,6 +1928,22 @@ body.chat-tiles-dragging .chat-tile,body.chat-tiles-dragging #chat-main{outline:
 .collab-card-actions{display:flex;justify-content:flex-end;gap:8px}
 .collab-card-actions .own-copy-btn{padding:5px 14px}
 .collab-card-actions .own-copy-btn:disabled{opacity:.5;cursor:default}
+/* ── Personal agents (personal-agents.js): the sidebar section and the settings card ── */
+#agents-section{padding:8px 0;border-bottom:1px solid var(--border)}
+#agents-list{padding:0 4px}
+.agents-empty{padding:4px 8px;font-size:.72rem;color:var(--muted)}
+.agent-item .agent-icon{flex:none;width:18px;text-align:center}
+.agent-card-section{font-weight:600;margin-top:6px;padding-top:10px;border-top:1px solid var(--border)}
+.agent-card-field{display:flex;flex-direction:column;gap:4px}
+.agent-card-label{color:var(--muted);font-size:.74rem}
+.agent-card-input{font:inherit;padding:6px 8px;border-radius:8px;border:1px solid var(--border);background:var(--surface-2);color:inherit;resize:vertical}
+.agent-jobs{display:flex;flex-direction:column;gap:6px}
+.agent-job-row{display:flex;align-items:flex-start;gap:6px}
+.agent-job-row input{flex:0 0 30%;min-width:0}
+.agent-job-row textarea{flex:1;min-width:0}
+.agent-card-danger{border-color:var(--danger,#c0392b);color:var(--danger,#c0392b)}
+#agent-card .collab-card-box>.own-copy-btn{align-self:flex-start}
+#agent-menu-btn{font-size:1rem;line-height:1;padding:3px 9px}
 /* ── Tiled chats (chat-tiles.js) ──
    #chat-tiles wraps #chat-main. Off, it is display:contents: #chat-main is laid
    out by #page-chat exactly as before. On, it is a grid of #chat-main (the chat

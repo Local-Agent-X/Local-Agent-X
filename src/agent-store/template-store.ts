@@ -15,7 +15,8 @@ import { OFFICE_KIT } from "../tools/tool-kits.js";
 import { renderPersonaPrompt, appBuilderPersonaRefresh } from "../tools/render-builder-prompt.js";
 import { readTrashRecord, trashRecord } from "../safe-delete.js";
 import { createLogger } from "../logger.js";
-import type { AgentModelPin } from "../agents/types.js";
+import type { AgentModelPin, PersonalAgentBlock } from "../agents/types.js";
+import { agentBindings } from "../session/agent-binding.js";
 
 const logger = createLogger("agent-store");
 
@@ -44,6 +45,9 @@ export interface AgentTemplate {
    *  only adds the field. */
   defaultModel?: AgentModelPin;
   providerStrategy?: AgentProviderStrategy;
+  /** Present on a personal agent (agents/personal.ts). Written only by that
+   *  module: the generic template routes never set or change it. */
+  personal?: PersonalAgentBlock;
   // Note: hired / reportsTo / heartbeatSchedule / heartbeatEnabled /
   // budget moved to ProjectRoster (src/project-rosters.ts) in the L3
   // persistence split — those are per-project membership facts, not
@@ -283,6 +287,8 @@ export class AgentTemplateStore {
     if (this.templates.length < len) {
       if (removed) trashRecord(`agent-${id}`, removed); // recoverable agent definition
       this.persist();
+      // A personal agent's standing chat becomes an ordinary chat with it gone.
+      agentBindings().clearAgent(id);
       return true;
     }
     return false;

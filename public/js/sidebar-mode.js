@@ -39,10 +39,10 @@ function renderSidebarModeToggle() {
   }
   const label = document.getElementById('new-chat-label');
   if (label) label.textContent = sidebarMode === 'code' ? 'New code session' : 'New chat';
-  // Pinned apps, chat projects, chat search, the messaging bridges and the
-  // Conversations heading belong to the chat side; the code side's groups
-  // carry their own headings.
-  for (const id of ['pinned-section', 'projects-section', 'chat-search-bar', 'mobile-section', 'chats-header']) {
+  // Pinned apps, personal agents, chat projects, chat search, the messaging
+  // bridges and the Conversations heading belong to the chat side; the code
+  // side's groups carry their own headings.
+  for (const id of ['pinned-section', 'agents-section', 'projects-section', 'chat-search-bar', 'mobile-section', 'chats-header']) {
     const el = document.getElementById(id);
     if (el) el.classList.toggle('hidden-in-code-mode', sidebarMode === 'code');
   }

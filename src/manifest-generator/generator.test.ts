@@ -5,7 +5,9 @@ const { readFileSync, writeFileSync } = vi.hoisted(() => ({
   writeFileSync: vi.fn(),
 }));
 
-vi.mock("node:fs", () => ({ readFileSync, writeFileSync }));
+// The rest of node:fs stays real: modules the generator's imports reach take
+// other functions from it when they load (util/json-store.ts).
+vi.mock("node:fs", async (importOriginal) => ({ ...(await importOriginal<typeof import("node:fs")>()), readFileSync, writeFileSync }));
 vi.mock("./scanners.js", () => ({
   scanPages: () => [],
   scanSettingsTabs: () => [],

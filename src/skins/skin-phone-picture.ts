@@ -2,8 +2,9 @@
  * A skin's background picture made small enough for a phone: the paired phone
  * shows the same themes as the desktop and fetches the picture over the broker
  * tunnel, whose answers are base64 and capped, so it gets a webp no longer than
- * PHONE_PICTURE_MAX on its long side instead of the original file. A video
- * background has no picture here: the phone shows that theme's colors alone.
+ * PHONE_PICTURE_MAX on its long side instead of the original file. The theme's
+ * own phone picture (a tall one) is used when it has one, else the window's. A
+ * video background has no picture here: the phone shows that theme's colors alone.
  */
 import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
@@ -20,15 +21,19 @@ const PICTURE_EXT = new Set(["png", "jpg", "jpeg", "gif", "webp"]);
 const made = new Map<string, Buffer>();
 const KEEP = 4;
 
-/** The phone-sized webp of a skin's background, or null when it has no picture (none, or a video). */
+const isPicture = (file: string | undefined): file is string =>
+  !!file && PICTURE_EXT.has((file.split(".").pop() ?? "").toLowerCase());
+
+/** The phone-sized webp of a skin's phone picture, else of its background; null when
+ *  it has no picture (none, or only a video). */
 export async function phoneSkinPicture(ref: string): Promise<Buffer | null> {
   const skin = findAnySkin(ref);
-  if (!skin?.background) return null;
-  const ext = (skin.background.split(".").pop() ?? "").toLowerCase();
-  if (!PICTURE_EXT.has(ext)) return null;
-  const file = join(isBuiltinSkin(skin) ? join(builtinSkinsDir(), skin.slug) : skinDir(skin.slug), skin.background);
-  if (!existsSync(file)) return null;
-  const key = `${skin.slug}@${skin.updatedAt}@${skin.background}`;
+  if (!skin) return null;
+  const dir = isBuiltinSkin(skin) ? join(builtinSkinsDir(), skin.slug) : skinDir(skin.slug);
+  const source = [skin.phoneBackground, skin.background].find((f) => isPicture(f) && existsSync(join(dir, f)));
+  if (!source) return null;
+  const file = join(dir, source);
+  const key = `${skin.slug}@${skin.updatedAt}@${source}`;
   const cached = made.get(key);
   if (cached) return cached;
   const sharp = (await import("sharp")).default;

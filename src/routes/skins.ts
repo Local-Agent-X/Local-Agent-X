@@ -7,8 +7,9 @@
 // GET  /api/skins/picture?skin=<slug> → a skin's background as a phone-sized webp (skin-phone-picture.ts); 404 when it has none
 //      These two are all the paired phone reaches here (broker-transport/device-paths.ts): it reads, never changes.
 // POST /api/skins/save               { ref?, skin: { name, colors, fit, opacity, blur, dim, graphic, effect } }
-// POST /api/skins/background         { skin, upload: "/uploads/<file>", name }  — copies a file the page uploaded
-// POST /api/skins/remove-background  { skin }
+// POST /api/skins/background         { skin, upload: "/uploads/<file>", name, screen? }  — copies a file the page uploaded
+// POST /api/skins/remove-background  { skin, screen? }
+//      screen "phone": the theme's tall picture for the paired phone (skin-files.ts), else the window's
 // POST /api/skins/remove             { skin }
 // POST /api/skins/copy               { skin }  — the user's own copy of a built-in theme, to change
 // POST /api/skins/season             { keep }  — the answer to the seasonal theme's one-time notice
@@ -28,11 +29,12 @@ import { loadSettings } from "../settings.js";
 import { SKIN_BUILTIN_EFFECTS, findSkin, saveSkin, type SkinInput } from "../skins/skin-store.js";
 import { copyBuiltinSkin, findAnySkin, listAllSkins } from "../skins/builtin-skins.js";
 import { answerSeasonalNotice, pendingSeasonalNotice } from "../skins/seasonal-skin.js";
-import { clearSkinBackground, removeSkin, setSkinBackground } from "../skins/skin-files.js";
+import { clearSkinBackground, removeSkin, setSkinBackground, type SkinScreen } from "../skins/skin-files.js";
 import { phoneSkinPicture } from "../skins/skin-phone-picture.js";
 import { uploadedFile } from "./brands.js";
 
 const str = (v: unknown): string => (typeof v === "string" ? v : "");
+const screenOf = (v: unknown): SkinScreen => (v === "phone" ? "phone" : "window");
 
 /** The skin that is on, or "" when it is the built-in look (or the skin is gone). */
 export function activeSkinSlug(): string {
@@ -93,10 +95,10 @@ export const handleSkinRoutes: RouteHandler = async (method, url, req, res, ctx,
     if (url.pathname === "/api/skins/background") {
       const data = uploadedFile(str(body.upload));
       if (!data) { json(400, { error: "Upload the file first." }); return true; }
-      changed({ skin: await setSkinBackground(skin.slug, { name: basename(str(body.name) || "file"), data }) });
+      changed({ skin: await setSkinBackground(skin.slug, { name: basename(str(body.name) || "file"), data }, screenOf(body.screen)) });
       return true;
     }
-    if (url.pathname === "/api/skins/remove-background") { changed({ skin: await clearSkinBackground(skin.slug) }); return true; }
+    if (url.pathname === "/api/skins/remove-background") { changed({ skin: await clearSkinBackground(skin.slug, screenOf(body.screen)) }); return true; }
     if (url.pathname === "/api/skins/remove") {
       const wasOn = activeSkinSlug() === skin.slug;
       await removeSkin(skin.slug);

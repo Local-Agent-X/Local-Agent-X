@@ -53,6 +53,27 @@ describe("skin tool", () => {
     expect((await call({ action: "clear_background", name: "Beach" })).content).toMatch(/Background: none/);
   });
 
+  it("gives a theme a tall phone picture beside the window's, and takes it out alone", async () => {
+    await call({ action: "save", name: "Harbor", apply: false });
+    const wide = join(workspaceRoot(), "skin-in", "harbor-wide.png");
+    const tall = join(workspaceRoot(), "skin-in", "harbor-tall.webp");
+    writeFileSync(wide, Buffer.from("png-bytes"));
+    writeFileSync(tall, Buffer.from("webp-bytes"));
+    await call({ action: "set_background", name: "Harbor", path: wide });
+    expect((await call({ action: "get", name: "Harbor" })).content).toMatch(/Phone picture: none \(the paired phone crops/);
+    const set = await call({ action: "set_background", name: "Harbor", path: tall, screen: "phone" });
+    expect(set.content).toMatch(/^Phone picture set:/);
+    expect(set.content).toMatch(/Background: background\.png/);
+    expect(set.content).toMatch(/Phone picture: phone-background\.webp/);
+    const video = join(workspaceRoot(), "skin-in", "harbor.mp4");
+    writeFileSync(video, Buffer.from("mp4-bytes"));
+    const refused = await call({ action: "set_background", name: "Harbor", path: video, screen: "phone" });
+    expect(refused.content).toMatch(/A phone picture can be/);
+    const cleared = await call({ action: "clear_background", name: "Harbor", screen: "phone" });
+    expect(cleared.content).toMatch(/Phone picture: none/);
+    expect(cleared.content).toMatch(/Background: background\.png/);
+  });
+
   it("turns a built-in theme on, and changes it through the user's own copy", async () => {
     expect((await call({ action: "list" })).content).toMatch(/Christmas \(built in/);
     expect((await call({ action: "apply", name: "Christmas" })).content).toMatch(/^Turned on:/);

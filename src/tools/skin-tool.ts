@@ -14,7 +14,9 @@ import { loadSettings } from "../settings.js";
 import {
   SKIN_BUILTIN_EFFECTS, SKIN_COLOR_ROLES, SKIN_FITS, findSkin, saveSkin, type Skin, type SkinInput,
 } from "../skins/skin-store.js";
-import { SKIN_BACKGROUND_EXT, clearSkinBackground, removeSkin, setSkinBackground, setSkinEffectCode } from "../skins/skin-files.js";
+import {
+  SKIN_BACKGROUND_EXT, SKIN_PHONE_BACKGROUND_EXT, clearSkinBackground, removeSkin, setSkinBackground, setSkinEffectCode, type SkinScreen,
+} from "../skins/skin-files.js";
 import { copyBuiltinSkin, findBuiltinSkin, isBuiltinSkin, listAllSkins, type BuiltinSkin } from "../skins/builtin-skins.js";
 
 const ACTIONS = ["list", "get", "save", "set_background", "clear_background", "set_effect_code", "apply", "remove"] as const;
@@ -29,6 +31,7 @@ export function describeSkin(s: Skin | BuiltinSkin): string {
     `${s.name}${isBuiltinSkin(s) ? " (built in; to change it, save a theme with copy_of)" : ""}${activeSlug() === s.slug ? " (on now)" : ""}`,
     `Colors: ${colors || "none (the chosen palette's colors are used)"}`,
     `Background: ${s.background ? `${s.background}, ${s.fit}, blur ${s.blur}px, dim ${s.dim}` : "none"}`,
+    `Phone picture: ${s.phoneBackground ?? (s.background ? "none (the paired phone crops the background to its tall screen)" : "none")}`,
     `App graphic (the agent figure behind the chat): ${s.graphic ?? !s.background ? "shown" : "hidden"}`,
     `Panels: ${Math.round(s.opacity * 100)}% solid`,
     `Moving layer: ${fx ? `${fx.kind} (density ${fx.density}, speed ${fx.speed}, size ${fx.size}${fx.reactive ? ", grows as context fills" : ""})` : "none"}`,
@@ -97,11 +100,13 @@ async function run(args: Record<string, unknown>): Promise<ToolResult> {
   if (!skin) return err(`No saved theme "${name}". Saved: ${listAllSkins().map((x) => x.name).join(", ") || "none"}.`);
   if (action === "get") return ok(describeSkin(skin));
   if (action === "apply") { await turnOn(skin.slug); return done("Turned on:", skin); }
+  const screen: SkinScreen = args.screen === "phone" ? "phone" : "window";
+  const which = screen === "phone" ? "Phone picture" : "Background";
   if (action === "set_background") {
     const path = resolveAgentPath(String(args.path ?? ""), sessionIdOf(args));
-    return done("Background set:", await setSkinBackground(skin.slug, { name: basename(path), data: readValidatedFile(path) }));
+    return done(`${which} set:`, await setSkinBackground(skin.slug, { name: basename(path), data: readValidatedFile(path) }, screen));
   }
-  if (action === "clear_background") return done("Background removed (it is in the trash):", await clearSkinBackground(skin.slug));
+  if (action === "clear_background") return done(`${which} removed (it is in the trash):`, await clearSkinBackground(skin.slug, screen));
   if (action === "set_effect_code") return done("Effect code saved and set as this theme's moving layer:", setSkinEffectCode(skin.slug, String(args.code ?? "")));
   if (action === "remove") {
     const wasOn = activeSlug() === skin.slug;
@@ -134,6 +139,10 @@ export const skinTool: ToolDefinition = {
     `effect {kind: ${SKIN_BUILTIN_EFFECTS.join(" | ")}, density, speed, size (each 0.2–3, 1 = normal), reactive (true = grows as the chat's context fills)} or "none"); ` +
     `set_background (path to a ${SKIN_BACKGROUND_EXT.join("/")} file, up to 10 MB; make one with the image tool first if the user wants a generated picture); ` +
     "clear_background; apply (name, or \"none\" for the built-in look); remove. " +
+    `set_background and clear_background with screen "phone" set the theme's picture for the user's paired phone instead: a TALL picture (portrait, about 9:16; ${SKIN_PHONE_BACKGROUND_EXT.join("/")}). ` +
+    "The window's picture is wide, and a phone screen shows only its middle, so when the user asks for a phone version of a theme, " +
+    "make a tall picture of the same scene and style (generate_image with aspect portrait, or edit_image of the window picture asking for a tall 9:16 version), then set it with screen \"phone\". " +
+    "Colors and the moving layer are shared with the phone; only the picture differs. " +
     "set_effect_code (code) is for a moving layer none of the built-in ones covers: plain JavaScript that defines draw(ctx, s, dt), " +
     "and optionally init(s), called every frame on a cleared full-window 2D canvas. s = {w, h, t (seconds), context (0–1, how full the chat's context is), " +
     "busy (the agent is working), mode (\"light\" | \"dark\"), accent, text, bg (CSS colors), density, speed, size, reactive}; dt is seconds since the last frame. " +
@@ -155,6 +164,7 @@ export const skinTool: ToolDefinition = {
       copy_of: { type: "string", description: "(save) A built-in theme to start the new theme from: its picture, colors and moving layer are copied, then the other fields given are applied." },
       apply: { type: "boolean", description: "(save) false saves without turning it on." },
       path: { type: "string", description: "(set_background) The picture or video to copy in." },
+      screen: { type: "string", enum: ["window", "phone"], description: "(set_background, clear_background) \"phone\": the theme's tall picture for the paired phone. Default window." },
       code: { type: "string", description: "(set_effect_code) JavaScript defining draw(ctx, s, dt)." },
     },
   },

@@ -90,6 +90,7 @@ export async function copyBuiltinSkin(ref: string, as?: string): Promise<Skin> {
   let copy = saveSkin({ name, colors, fit, opacity, blur, dim, graphic, effect: effect && effect.kind !== "custom" ? effect : null });
   const from = join(builtinSkinsDir(), builtin.slug);
   if (builtin.background) copy = await setSkinBackground(copy.slug, { name: builtin.background, data: readFileSync(join(from, builtin.background)) });
+  if (builtin.phoneBackground) copy = await setSkinBackground(copy.slug, { name: builtin.phoneBackground, data: readFileSync(join(from, builtin.phoneBackground)) }, "phone");
   if (builtin.code) {
     copy = setSkinEffectCode(copy.slug, readFileSync(join(from, builtin.code), "utf-8"));
     if (effect) copy = saveSkin({ effect }, copy.slug);

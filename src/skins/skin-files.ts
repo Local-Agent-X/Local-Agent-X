@@ -1,6 +1,6 @@
 /**
- * A skin's own files: its background (a picture or a short video) and the
- * code of a custom moving layer. They are copied into the skin's folder
+ * A skin's own files: its background (a picture or a short video), a tall
+ * picture for the paired phone, and the code of a custom moving layer. They are copied into the skin's folder
  * (skin-store.ts), never pointed at where they came from, so a cleared
  * uploads folder never breaks a skin and sync carries them along.
  */
@@ -32,32 +32,44 @@ const stamped = (skin: Skin, change: Partial<Skin>): Skin => {
   return saved;
 };
 
-/** Copy a picture or video in as the skin's background, replacing the last one. */
-export async function setSkinBackground(ref: string, file: { name: string; data: Buffer }): Promise<Skin> {
+/** Which picture of a skin: the window's, or the paired phone's (a tall one, see Skin.phoneBackground). */
+export type SkinScreen = "window" | "phone";
+/** A phone picture is a still: the phone draws no video. */
+export const SKIN_PHONE_BACKGROUND_EXT = [".png", ".jpg", ".jpeg", ".gif", ".webp"] as const;
+
+const SCREEN_FILE = { window: "background", phone: "phone-background" } as const;
+const SCREEN_FIELD = { window: "background", phone: "phoneBackground" } as const;
+
+/** Copy a picture (or, for the window, a video) in as the skin's background
+ *  for that screen, replacing the last one. */
+export async function setSkinBackground(ref: string, file: { name: string; data: Buffer }, screen: SkinScreen = "window"): Promise<Skin> {
   const skin = known(ref);
   const ext = extname(file.name).toLowerCase();
-  if (!(SKIN_BACKGROUND_EXT as readonly string[]).includes(ext)) {
-    throw new Error(`A background can be ${SKIN_BACKGROUND_EXT.join(", ")}; not ${ext || "a file without an extension"}.`);
+  const allowed: readonly string[] = screen === "phone" ? SKIN_PHONE_BACKGROUND_EXT : SKIN_BACKGROUND_EXT;
+  if (!allowed.includes(ext)) {
+    throw new Error(`A ${screen === "phone" ? "phone picture" : "background"} can be ${allowed.join(", ")}; not ${ext || "a file without an extension"}.`);
   }
   if (file.data.length > MAX_SKIN_FILE_BYTES) {
     throw new Error(`That file is ${Math.round(file.data.length / 1e6)} MB; a background can be up to 10 MB so it syncs. A shorter or smaller video works.`);
   }
   const dir = skinDir(skin.slug);
   mkdirSync(dir, { recursive: true });
-  const name = `background${ext}`;
+  const stem = SCREEN_FILE[screen];
+  const name = `${stem}${ext}`;
   // A background of another type would be left behind under its own name.
-  for (const f of readdirSync(dir)) if (f.startsWith("background.") && f !== name) await moveToTrash(join(dir, f), `skin_file:${skin.slug}`);
+  for (const f of readdirSync(dir)) if (f.startsWith(`${stem}.`) && f !== name) await moveToTrash(join(dir, f), `skin_file:${skin.slug}`);
   writeValidatedFile(join(dir, name), file.data);
-  return stamped(skin, { background: name });
+  return stamped(skin, { [SCREEN_FIELD[screen]]: name });
 }
 
-/** Take the background out, to the trash. */
-export async function clearSkinBackground(ref: string): Promise<Skin> {
+/** Take that screen's background out, to the trash. */
+export async function clearSkinBackground(ref: string, screen: SkinScreen = "window"): Promise<Skin> {
   const skin = known(ref);
-  if (!skin.background) return skin;
-  const path = join(skinDir(skin.slug), skin.background);
+  const file = skin[SCREEN_FIELD[screen]];
+  if (!file) return skin;
+  const path = join(skinDir(skin.slug), file);
   if (existsSync(path)) await moveToTrash(path, `skin_file:${skin.slug}`);
-  return stamped(skin, { background: undefined });
+  return stamped(skin, { [SCREEN_FIELD[screen]]: undefined });
 }
 
 /**

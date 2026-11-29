@@ -50,6 +50,10 @@ export interface Skin {
   colors: Partial<Record<SkinColorRole, string>>;
   /** File names inside the skin's folder. */
   background?: string;
+  /** A tall picture for the paired phone (skin-files.ts). The window's picture is
+   *  made wide, and a tall phone screen crops a wide picture to its middle, so a
+   *  theme can carry its own phone picture; without one the phone uses `background`. */
+  phoneBackground?: string;
   code?: string;
   fit: SkinFit;
   /** How solid the panels are over the background: 1 hides it, 0.15 nearly shows it all. */
@@ -65,7 +69,7 @@ export interface Skin {
   updatedAt: string;
 }
 
-export type SkinInput = Partial<Omit<Skin, "slug" | "updatedAt" | "background" | "code" | "effect">> & {
+export type SkinInput = Partial<Omit<Skin, "slug" | "updatedAt" | "background" | "phoneBackground" | "code" | "effect">> & {
   /** null turns the moving layer off. */
   effect?: Partial<SkinEffect> | null;
 };
@@ -132,6 +136,7 @@ export function normalizeSkin(raw: unknown, slug: string): Skin | null {
     name, slug,
     colors: readableColors(isObj(raw.colors) ? raw.colors : {}),
     background: fileName(raw.background),
+    phoneBackground: fileName(raw.phoneBackground),
     code: fileName(raw.code),
     fit: SKIN_FITS.find((f) => f === raw.fit) ?? "cover",
     opacity: num(raw.opacity, 0.15, 1, 0.8),
@@ -182,7 +187,7 @@ function uniqueSlug(name: string): string {
 
 /**
  * Create a skin or change one. Only the fields given change. Its files (the
- * background, the effect code) have their own calls in skin-files.ts.
+ * backgrounds, the effect code) have their own calls in skin-files.ts.
  */
 export function saveSkin(input: SkinInput, ref?: string): Skin {
   const existing = ref ? findSkin(ref) : input.name ? findSkin(input.name) : null;
@@ -199,6 +204,7 @@ export function saveSkin(input: SkinInput, ref?: string): Skin {
     colors: { ...base.colors, ...(input.colors ?? {}) },
     effect: effect === null ? undefined : effect ? { ...base.effect, ...effect } : base.effect,
     background: base.background,
+    phoneBackground: base.phoneBackground,
     code: base.code,
     updatedAt: new Date().toISOString(),
   }, slug);

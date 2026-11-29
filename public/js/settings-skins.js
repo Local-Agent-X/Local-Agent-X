@@ -88,6 +88,8 @@
         '<label><span class="field-label">Background</span><input type="file" id="skin-bg-file" accept="image/png,image/jpeg,image/gif,image/webp,video/mp4,video/webm">' +
           '<span class="field-hint">' + (s.background ? esc(s.background) + ' · <a href="#" id="skin-bg-remove" style="color:var(--accent)">Remove</a>' : 'A picture, GIF or short video, up to 10 MB.') + '</span></label>' +
         '<label><span class="field-label">Background fit</span><select class="field-select" id="skin-fit">' + options(FITS, s.fit) + '</select></label>' +
+        '<label><span class="field-label">Phone picture</span><input type="file" id="skin-phone-file" accept="image/png,image/jpeg,image/gif,image/webp">' +
+          '<span class="field-hint">' + (s.phoneBackground ? esc(s.phoneBackground) + ' · <a href="#" id="skin-phone-remove" style="color:var(--accent)">Remove</a>' : 'A tall picture for your phone. Without one, the phone shows the middle of the background. Or ask your agent for a phone version.') + '</span></label>' +
       '</div><div class="skin-fields">' +
         slider('skin-opacity', 'Panels: see-through to solid', 15, 100, Math.round(s.opacity * 100), 'How much of the background shows through the sidebars and message box.') +
         slider('skin-blur', 'Background blur', 0, 40, s.blur) +
@@ -163,7 +165,7 @@
     await window.laxSkin.load();
     open(r.skin.slug);
   }
-  async function setBackground(file) {
+  async function setBackground(file, screen) {
     if (saveTimer) await save();
     status('Uploading ' + file.name + '…');
     try {
@@ -172,7 +174,8 @@
       var r = await apiFetch('/api/upload', { method: 'POST', body: form });
       var data = await r.json();
       if (!r.ok || !data.files || !data.files[0]) throw new Error(data.error || 'Upload failed');
-      if (await post('/api/skins/background', { skin: editing, upload: data.files[0].url, name: file.name }, 'Background set.')) { await window.laxSkin.load(); open(editing); }
+      var said = screen === 'phone' ? 'Phone picture set.' : 'Background set.';
+      if (await post('/api/skins/background', { skin: editing, upload: data.files[0].url, name: file.name, screen: screen || 'window' }, said)) { await window.laxSkin.load(); open(editing); }
     } catch (e) { status(e.message); }
   }
 
@@ -185,7 +188,10 @@
       if (btn) open(btn.getAttribute('data-skin'));
     });
     ed.addEventListener('input', function (ev) { if (ev.target.type !== 'file') changed(); });
-    ed.addEventListener('change', function (ev) { if (ev.target.id === 'skin-bg-file' && ev.target.files[0]) setBackground(ev.target.files[0]); });
+    ed.addEventListener('change', function (ev) {
+      if (ev.target.id === 'skin-bg-file' && ev.target.files[0]) setBackground(ev.target.files[0], 'window');
+      if (ev.target.id === 'skin-phone-file' && ev.target.files[0]) setBackground(ev.target.files[0], 'phone');
+    });
     ed.addEventListener('click', async function (ev) {
       var id = ev.target.id;
       if (id === 'skin-close') { if (saveTimer) await save(); closeEditor(); }
@@ -196,6 +202,9 @@
       else if (id === 'skin-bg-remove') {
         ev.preventDefault();
         if (await post('/api/skins/remove-background', { skin: editing }, 'Background removed.')) { await window.laxSkin.load(); open(editing); }
+      } else if (id === 'skin-phone-remove') {
+        ev.preventDefault();
+        if (await post('/api/skins/remove-background', { skin: editing, screen: 'phone' }, 'Phone picture removed.')) { await window.laxSkin.load(); open(editing); }
       } else if (id === 'skin-delete') {
         var s = current();
         if (!s || !confirm('Delete the ' + s.name + ' theme? Its folder goes to the trash, where you can restore it, and it is removed from your other synced computers.')) return;

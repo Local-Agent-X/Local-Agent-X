@@ -67,6 +67,30 @@ describe("/api/skins/picture, a theme's picture for the phone", () => {
     expect((await call("GET", "/api/skins/picture?skin=plain")).status).toBe(404);
     expect((await call("GET", "/api/skins/picture?skin=nope")).status).toBe(404);
   });
+
+  it("is the theme's own tall phone picture when it has one, and never a video", async () => {
+    const sharp = (await import("sharp")).default;
+    const picture = (width: number, height: number) =>
+      sharp({ create: { width, height, channels: 3, background: "#204060" } }).png().toBuffer();
+    mkdirSync(uploadsDir(), { recursive: true });
+    writeFileSync(join(uploadsDir(), "wide1.png"), await picture(1600, 900));
+    writeFileSync(join(uploadsDir(), "tall1.png"), await picture(900, 1950));
+    writeFileSync(join(uploadsDir(), "clip1.mp4"), Buffer.from("mp4-bytes"));
+    await call("POST", "/api/skins/save", { skin: { name: "City" } });
+    await call("POST", "/api/skins/background", { skin: "city", upload: "/uploads/wide1.png", name: "wide.png" });
+    const set = await call("POST", "/api/skins/background", { skin: "city", upload: "/uploads/tall1.png", name: "tall.png", screen: "phone" });
+    expect(set.body.skin).toMatchObject({ background: "background.png", phoneBackground: "phone-background.png" });
+    expect((await call("POST", "/api/skins/background", { skin: "city", upload: "/uploads/clip1.mp4", name: "clip.mp4", screen: "phone" })).status).toBe(400);
+
+    const tall = await sharp((await call("GET", "/api/skins/picture?skin=city")).body as Buffer).metadata();
+    expect(tall).toMatchObject({ width: 665, height: 1440 });
+    // Without it, the phone gets the window's picture again.
+    const removed = await call("POST", "/api/skins/remove-background", { skin: "city", screen: "phone" });
+    expect(removed.body.skin).toMatchObject({ background: "background.png" });
+    expect(removed.body.skin.phoneBackground).toBeUndefined();
+    const wide = await sharp((await call("GET", "/api/skins/picture?skin=city")).body as Buffer).metadata();
+    expect(wide).toMatchObject({ width: 1440, height: 810 });
+  });
 });
 
 describe("/api/skins", () => {

@@ -6,19 +6,28 @@
  * soak.jsonl and inflates the production daily roll-up. The fix
  * short-circuits the soak hook when `VITEST` or `NODE_ENV === "test"`
  * is set.
+ *
+ * And where the rows go: the data dir's telemetry folder, never
+ * `<process.cwd()>/workspace`. The app started from a checkout wrote 10 MB
+ * into that checkout's old workspace folder (2026-11-29). The guard test
+ * here used to watch `workspace/canonical-loop-soak.jsonl`, a name the sink
+ * never wrote (it adds the host), so it could not have seen a row.
  */
 import { describe, expect, it, afterEach } from "vitest";
-import { existsSync, readFileSync, statSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, statSync, rmSync } from "node:fs";
+import { hostname, tmpdir } from "node:os";
 import { join } from "node:path";
 
 import {
   recordCanonicalEvent,
   recordStreamChunk,
+  soakLogDir,
   _resetSoakMetricsForTests,
 } from "../src/canonical-loop/soak-metrics.js";
 import type { CanonicalEvent } from "../src/canonical-loop/types.js";
 
-const SOAK_LOG_PATH = join(process.cwd(), "workspace", "canonical-loop-soak.jsonl");
+const soakFileName = (): string => `canonical-loop-soak-${hostname().replace(/[^a-zA-Z0-9._-]/g, "-").slice(0, 64)}.jsonl`;
+const SOAK_LOG_PATH = join(soakLogDir(), soakFileName());
 
 function fileSize(path: string): number {
   if (!existsSync(path)) return 0;
@@ -77,6 +86,31 @@ describe("soak-metrics test-mode guard", () => {
       if (prevVitest !== undefined) process.env.VITEST = prevVitest;
       if (prevNodeEnv === undefined) delete process.env.NODE_ENV;
       else process.env.NODE_ENV = prevNodeEnv;
+    }
+  });
+});
+
+describe("where the soak rows go", () => {
+  it("a finished op's row lands in the data dir's telemetry folder, and nothing is written under the start folder", () => {
+    const dataDir = mkdtempSync(join(tmpdir(), "lax-soak-dir-"));
+    const prev = { vitest: process.env.VITEST, nodeEnv: process.env.NODE_ENV, dataDir: process.env.LAX_DATA_DIR };
+    const cwdFile = join(process.cwd(), "workspace", soakFileName());
+    const cwdBefore = fileSize(cwdFile);
+    delete process.env.VITEST;
+    delete process.env.NODE_ENV;
+    process.env.LAX_DATA_DIR = dataDir;
+    try {
+      expect(soakLogDir()).toBe(join(dataDir, "telemetry"));
+      recordCanonicalEvent(mkEvent("state_changed", { from: null, to: "queued", reason: "submitted" }));
+      recordCanonicalEvent(mkEvent("state_changed", { from: "running", to: "succeeded", reason: "turn_done" }));
+      const written = join(dataDir, "telemetry", soakFileName());
+      expect(readFileSync(written, "utf-8")).toContain("soak-metrics-guard-test");
+      expect(fileSize(cwdFile)).toBe(cwdBefore);
+    } finally {
+      if (prev.vitest !== undefined) process.env.VITEST = prev.vitest;
+      if (prev.nodeEnv !== undefined) process.env.NODE_ENV = prev.nodeEnv;
+      if (prev.dataDir === undefined) delete process.env.LAX_DATA_DIR; else process.env.LAX_DATA_DIR = prev.dataDir;
+      rmSync(dataDir, { recursive: true, force: true });
     }
   });
 });

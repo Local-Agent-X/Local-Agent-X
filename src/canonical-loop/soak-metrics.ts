@@ -4,7 +4,11 @@
  * Passively observes the canonical event seam (`emit`) and the stream
  * publish seam (`publishStreamChunk`); aggregates per-op metrics in a
  * memory map; appends one JSON line per terminated op to
- * `workspace/canonical-loop-soak.jsonl`.
+ * `<data dir>/telemetry/canonical-loop-soak-<host>.jsonl`, beside the app's
+ * other telemetry. It was `<process.cwd()>/workspace`, which is the user's
+ * workspace only when the server happens to start one folder above it: the
+ * app started from a checkout wrote 10 MB into that checkout's old workspace
+ * folder, which kept the folder from ever being retired (2026-11-29).
  *
  * Pure instrumentation — never throws, never blocks adapter or loop
  * behavior. Failures are warned once and the metric is dropped.
@@ -24,20 +28,23 @@ import { schedulerSnapshot } from "./scheduler.js";
 import { getPricing } from "../cost-tracker.js";
 import type { CanonicalEvent } from "./types.js";
 import { isLocalModelQualificationBoot } from "../qualification-boot.js";
+import { getLaxDir } from "../lax-data-dir.js";
 
 import { createLogger } from "../logger.js";
 const logger = createLogger("canonical-loop.soak-metrics");
 
-// Per-host filename so multi-machine canary data sync (via the
-// AgentSync workspace mirror) doesn't last-writes-wins across hosts.
-// One file per machine; the SOAK.md roll-up globs them all. Hostname
+// Per-host filename, so files gathered from several machines never collide.
+// One file per machine; eval/op-outcomes/report.mjs globs them all. Hostname
 // is sanitized to filesystem-safe chars and capped.
 function sanitizeHost(h: string): string {
   return (h || "unknown-host").replace(/[^a-zA-Z0-9._-]/g, "-").slice(0, 64);
 }
 const HOST = sanitizeHost(hostname());
-const SOAK_LOG_DIR = join(process.cwd(), "workspace");
-const SOAK_LOG_PATH = join(SOAK_LOG_DIR, `canonical-loop-soak-${HOST}.jsonl`);
+/** Resolved at each write, so a data dir set after import is honoured. */
+export function soakLogDir(): string {
+  return join(getLaxDir(), "telemetry");
+}
+const soakLogPath = (): string => join(soakLogDir(), `canonical-loop-soak-${HOST}.jsonl`);
 const FALSY = new Set(["0", "false", "no", "off", ""]);
 
 interface InFlightRecord {
@@ -71,15 +78,16 @@ function isEnabled(): boolean {
 }
 
 function ensureLogDir(): void {
-  if (!existsSync(SOAK_LOG_DIR)) {
-    try { mkdirSync(SOAK_LOG_DIR, { recursive: true, mode: 0o755 }); } catch { /* swallow */ }
+  const dir = soakLogDir();
+  if (!existsSync(dir)) {
+    try { mkdirSync(dir, { recursive: true, mode: 0o700 }); } catch { /* swallow */ }
   }
 }
 
 function appendLine(line: Record<string, unknown>): void {
   ensureLogDir();
   try {
-    appendFileSync(SOAK_LOG_PATH, JSON.stringify(line) + "\n", { encoding: "utf-8" });
+    appendFileSync(soakLogPath(), JSON.stringify(line) + "\n", { encoding: "utf-8" });
   } catch (e) {
     if (!warnedOnce) {
       warnedOnce = true;

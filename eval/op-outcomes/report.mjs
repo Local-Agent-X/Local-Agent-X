@@ -326,7 +326,8 @@ function main() {
   };
   const flag = (n) => args.includes(n);
 
-  const soakDir = opt("--soak-dir") || join(process.cwd(), "workspace");
+  // Where src/canonical-loop/soak-metrics.ts writes (soakLogDir).
+  const soakDir = opt("--soak-dir") || join(laxDir(), "telemetry");
   const opOutcomesPath = opt("--op-outcomes") || join(laxDir(), "op-outcomes.json");
   const baselinePath = opt("--baseline") || join(dirname(__filename), "baseline.json");
 

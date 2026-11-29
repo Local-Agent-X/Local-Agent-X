@@ -27,7 +27,7 @@ import { projectDocumentsSection } from "../../memory/project-docs/full-text.js"
 import { sessionWorkRootOf } from "../../workspace/paths.js";
 import type { PendingNotification } from "../../ops/pending-notifications.js";
 import { otherAgentsSection } from "../../agency/other-agents-block.js";
-import { boundAgentIdentity } from "../../session/agent-binding.js";
+import { boundAgentConnectors, boundAgentIdentity } from "../../session/agent-binding.js";
 
 const logger = createLogger("agent-request.prepare-request.sysprompt");
 
@@ -226,7 +226,8 @@ export async function buildSystemPromptWithTelemetry(
   input: BuildSystemPromptInput,
 ): Promise<SystemPromptBuildResult & { backgroundCompletions: PendingNotification[] }> {
   const providerHint = `\n\n[System: You are currently powered by ${PROVIDER_NAMES[input.resolvedProvider] || input.resolvedProvider}, model: ${input.resolvedModel}.]`;
-  const integrationsContext = input.integrations.getAgentContext();
+  // A personal agent's chat is told about the connectors switched on for it only.
+  const integrationsContext = input.integrations.getAgentContext({ onlyConnectors: boundAgentConnectors(input.sessionId) });
 
   let notificationHint = "";
   if (input.memoryNotifications.length > 0) {

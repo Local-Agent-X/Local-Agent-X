@@ -90,6 +90,10 @@ export interface PersonalAgentJob {
  *  project. Its chat is recorded in session/agent-binding.ts, not here. */
 export interface PersonalAgentBlock {
   jobs: PersonalAgentJob[];
+  /** The connectors switched on for this agent (integrations/connectors.ts
+   *  ids). Absent or empty: none, which is how every agent starts. Set only by
+   *  the user (routes/agents/personal.ts). */
+  connectors?: string[];
 }
 
 /** Org-level metadata about an agent definition. Lives separately from

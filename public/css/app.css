@@ -1942,6 +1942,9 @@ body.chat-tiles-dragging .chat-tile,body.chat-tiles-dragging #chat-main{outline:
 .agent-job-row input{flex:0 0 30%;min-width:0}
 .agent-job-row textarea{flex:1;min-width:0}
 .agent-card-danger{border-color:var(--danger,#c0392b);color:var(--danger,#c0392b)}
+.agent-connectors{display:flex;flex-direction:column;gap:6px}
+.agent-connector-row{display:flex;align-items:baseline;gap:8px;cursor:pointer}
+.agent-connector-name{flex:none}
 #agent-card .collab-card-box>.own-copy-btn{align-self:flex-start}
 #agent-menu-btn{font-size:1rem;line-height:1;padding:3px 9px}
 /* ── Tiled chats (chat-tiles.js) ──

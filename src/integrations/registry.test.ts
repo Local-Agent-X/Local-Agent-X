@@ -487,6 +487,19 @@ describe("agent context credential gate", () => {
     expect(registry.getAgentContext()).toBe(PRE_GATE_GITHUB_CONTEXT);
   });
 
+  it("lists only the connectors switched on for a personal agent, and all of them for anyone else", () => {
+    const registry = load();
+    registry.markInstalled("github", true);
+    registry.markInstalled("notion", true);
+
+    expect(registry.connected().map((i) => i.id).sort()).toEqual(["github", "notion"]);
+    const onlyGithub = registry.getAgentContext({ onlyConnectors: new Set(["integration:github"]) });
+    expect(onlyGithub).toContain("(github)");
+    expect(onlyGithub).not.toContain("(notion)");
+    expect(registry.getAgentContext({ onlyConnectors: new Set() })).toBe("");
+    expect(registry.getAgentContext({ onlyConnectors: undefined })).toContain("(notion)");
+  });
+
   it("drops an installed+enabled integration whose secret is not in the vault", () => {
     // Core new behaviour: the user deleted GITHUB_TOKEN but never uninstalled
     // GitHub. Every call would 401, so the model must not be told it can.

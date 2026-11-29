@@ -14,6 +14,7 @@ process.env.LAX_DATA_DIR = mkdtempSync(join(tmpdir(), "lax-personal-agent-routes
 
 const { AgentTemplateStore } = await import("../../agent-store/index.js");
 const { boundAgentOf } = await import("../../session/agent-binding.js");
+const { IntegrationRegistry, setActiveIntegrationRegistry } = await import("../../integrations/index.js");
 const { handlePersonalAgentRoutes, PERSONAL_AGENTS_CHANGED_FRAME } = await import("./personal.js");
 const { handleAgentRoutes } = await import("./handlers.js");
 
@@ -122,6 +123,47 @@ describe("GET, PATCH and DELETE", () => {
     const viaRouter = await call("GET", "/api/personal-agents", undefined, "operator", handleAgentRoutes);
     expect(viaRouter.handled).toBe(true);
     expect((await call("GET", "/api/personal-agents-other", undefined, "operator")).handled).toBe(false);
+  });
+});
+
+describe("connector switches", () => {
+  it("lists what is connected to LAX, with nothing that could act: no secrets, no hosts", async () => {
+    const registry = new IntegrationRegistry(process.env.LAX_DATA_DIR!, { has: () => true });
+    registry.markInstalled("github", true);
+    setActiveIntegrationRegistry(registry);
+    try {
+      const r = await call("GET", "/api/personal-agents/connectors", undefined, "operator");
+      expect(r.status).toBe(200);
+      const github = (r.body as unknown as { connectors: Array<Record<string, unknown>> }).connectors.find((c) => c.id === "integration:github")!;
+      expect(Object.keys(github).sort()).toEqual(["description", "icon", "id", "kind", "name"]);
+    } finally {
+      setActiveIntegrationRegistry(null);
+    }
+  });
+
+  it("are the user's to flip: an agent's call changes nothing, and a switch for something not connected is refused", async () => {
+    const registry = new IntegrationRegistry(process.env.LAX_DATA_DIR!, { has: () => true });
+    registry.markInstalled("email", true);
+    setActiveIntegrationRegistry(registry);
+    try {
+      const { body } = await call("POST", "/api/personal-agents", { name: "Steve", job: "Manage my email." }, "operator");
+      const id = body.agent!.id;
+      expect((await call("PATCH", `/api/personal-agents/${id}`, { connectors: ["integration:email"] }, "agent")).status).toBe(403);
+      expect(store.get(id)!.personal!.connectors).toBeUndefined();
+      const unknown = await call("PATCH", `/api/personal-agents/${id}`, { connectors: ["integration:notion"] }, "operator");
+      expect(unknown.status).toBe(400);
+      expect(unknown.body.error).toMatch(/not connected to LAX/);
+      broadcastAll.mockClear();
+      const ok = await call("PATCH", `/api/personal-agents/${id}`, { connectors: ["integration:email"] }, "operator");
+      expect(ok.status).toBe(200);
+      expect(store.get(id)!.personal!.connectors).toEqual(["integration:email"]);
+      expect(broadcastAll).toHaveBeenCalledWith(PERSONAL_AGENTS_CHANGED_FRAME);
+      // A save that does not mention connectors leaves the switches as they are.
+      await call("PATCH", `/api/personal-agents/${id}`, { name: "Steven" }, "operator");
+      expect(store.get(id)!.personal!.connectors).toEqual(["integration:email"]);
+    } finally {
+      setActiveIntegrationRegistry(null);
+    }
   });
 });
 

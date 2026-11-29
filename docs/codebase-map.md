@@ -13,7 +13,7 @@ code lines (comments and blank lines are free; tiers, not raw counts, so trivial
 *Oversized*: non-test files over 350 code lines and functions (`file#function`) over 100 of
 their own — the source-hygiene caps; each is held at its size in `.code-size-ratchet`.
 
-**Totals:** 77 top-level dirs · 77 live · 0 with no live importer · 2251 non-test source files · 56 oversized · 276 nearing the size cap.
+**Totals:** 77 top-level dirs · 77 live · 0 with no live importer · 2253 non-test source files · 56 oversized · 276 nearing the size cap.
 
 ## Live directories (by how wired-in they are)
 
@@ -22,11 +22,11 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/ops/` | 200 | 33 | XL | 1 |
 | `src/security/` | 181 | 68 | XL | 2 |
 | `src/tools/` | 157 | 273 | XL | 5 |
-| `src/tool-execution/` | 116 | 94 | XL | 2 |
+| `src/tool-execution/` | 117 | 94 | XL | 2 |
 | `src/workspace/` | 106 | 4 | M |  |
 | `src/canonical-loop/` | 100 | 306 | XL | 6 |
 | `src/util/` | 90 | 5 | S |  |
-| `src/session/` | 85 | 17 | L |  |
+| `src/session/` | 87 | 17 | L |  |
 | `src/providers/` | 80 | 28 | L | 1 |
 | `src/memory/` | 70 | 164 | XL | 1 |
 | `src/data-lineage/` | 65 | 12 | L |  |
@@ -53,12 +53,13 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/autonomy/` | 19 | 6 | M |  |
 | `src/net/` | 19 | 12 | L |  |
 | `src/orchestrator/` | 19 | 24 | L |  |
-| `src/agents/` | 18 | 14 | L |  |
+| `src/agents/` | 18 | 15 | L |  |
 | `src/cognition/` | 17 | 34 | XL |  |
 | `src/cron/` | 17 | 14 | L |  |
 | `src/persistence/` | 17 | 3 | M |  |
 | `src/self-edit/` | 16 | 19 | L | 2 |
 | `src/anthropic-client/` | 15 | 23 | L | 1 |
+| `src/integrations/` | 14 | 16 | M |  |
 | `src/routes/` | 14 | 120 | XL | 14 |
 | `src/sync/` | 14 | 27 | L |  |
 | `src/agent-loop/` | 13 | 1 | S |  |
@@ -66,16 +67,15 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/app-scaffold/` | 12 | 7 | M |  |
 | `src/ari-kernel/` | 12 | 12 | M |  |
 | `src/auto-build/` | 12 | 92 | XL | 1 |
-| `src/integrations/` | 12 | 15 | M |  |
 | `src/whatsapp-bridge/` | 11 | 8 | M | 1 |
 | `src/agent-guards/` | 10 | 14 | L |  |
 | `src/calendar/` | 10 | 10 | M |  |
 | `src/codex-client/` | 10 | 7 | M |  |
+| `src/mcp-client/` | 9 | 11 | L | 1 |
 | `src/plugin-system/` | 9 | 10 | L |  |
 | `src/screen-stream/` | 9 | 12 | L |  |
 | `src/autopilot/` | 8 | 14 | L | 1 |
 | `src/bridge-voice/` | 8 | 6 | M |  |
-| `src/mcp-client/` | 8 | 11 | L | 1 |
 | `src/telegram-bridge/` | 8 | 6 | M |  |
 | `src/android/` | 7 | 8 | M |  |
 | `src/conversation/` | 7 | 4 | M |  |

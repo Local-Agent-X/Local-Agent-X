@@ -46,7 +46,10 @@ async function turn(message: string, sessionId: string) {
 beforeEach(() => {
   _resetSessionToolsForTests();
   agentBindings().set(CHAT, "tpl-steve");
-  setBoundAgentSource({ allowsTool: (agentId, name) => agentId === "tpl-steve" && STEVES.includes(name), identity: () => undefined });
+  setBoundAgentSource({
+    toolRefusal: (agentId, name) => (agentId === "tpl-steve" && STEVES.includes(name) ? undefined : `"${name}" is not one of this agent's tools`),
+    secretRefusal: () => undefined, connectors: () => [], identity: () => undefined,
+  });
   // An index that would add the email tool on an email message.
   _setToolRAGForTests({ isReady: true, select: async (m: string, all: ToolDefinition[]) => all.filter((t) => m.includes("email") && t.name === "email_send") } as never);
 });

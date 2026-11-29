@@ -15,13 +15,15 @@ const { agentBindings, setBoundAgentSource } = await import("../../session/agent
 
 const CHAT = "chat-steve";
 
+const askedFor: Array<ReadonlySet<string> | undefined> = [];
+
 const input = (sessionId: string): BuildSystemPromptInput => ({
   message: "hi there",
   channel: "web" as const,
   sessionId,
   config: { systemPrompt: "Base prompt." } as BuildSystemPromptInput["config"],
   memoryIndex: {} as BuildSystemPromptInput["memoryIndex"],
-  integrations: { getAgentContext: () => "" } as BuildSystemPromptInput["integrations"],
+  integrations: { getAgentContext: (opts: { onlyConnectors?: ReadonlySet<string> } = {}) => { askedFor.push(opts.onlyConnectors); return ""; } } as BuildSystemPromptInput["integrations"],
   allAgentTools: [],
   resolvedProvider: "anthropic",
   resolvedModel: "claude-opus-5-5",
@@ -35,7 +37,11 @@ const input = (sessionId: string): BuildSystemPromptInput => ({
 
 beforeEach(() => {
   agentBindings().set(CHAT, "tpl-steve");
-  setBoundAgentSource({ allowsTool: () => true, identity: (agentId) => (agentId === "tpl-steve" ? "You are Steve, one of the user's personal agents." : undefined) });
+  askedFor.length = 0;
+  setBoundAgentSource({
+    toolRefusal: () => undefined, secretRefusal: () => undefined, connectors: () => ["integration:email"],
+    identity: (agentId) => (agentId === "tpl-steve" ? "You are Steve, one of the user's personal agents." : undefined),
+  });
 });
 
 afterEach(() => {
@@ -53,6 +59,13 @@ describe("the personal agent section of the system prompt", () => {
   it("is in no other chat's prompt", async () => {
     const result = await buildSystemPromptWithTelemetry(input("chat-ordinary"));
     expect(result.renderedSections.some((s) => s.id === "personal-agent")).toBe(false);
+  });
+
+  it("is told about the connectors switched on for the agent only, where any other chat is told about all of them", async () => {
+    await buildSystemPromptWithTelemetry(input(CHAT));
+    expect([...askedFor.at(-1)!]).toEqual(["integration:email"]);
+    await buildSystemPromptWithTelemetry(input("chat-ordinary"));
+    expect(askedFor.at(-1)).toBeUndefined();
   });
 
   it("is the same bytes on the next message, so the cached prefix holds", async () => {

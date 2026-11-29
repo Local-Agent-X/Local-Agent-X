@@ -3,7 +3,7 @@ import { join } from "node:path";
 import type { CredentialRequirement, SecretAvailabilityPort } from "../credentials/requirements.js";
 import { missingSecretCredentials } from "../credentials/requirements.js";
 import type { IntegrationConfig, IntegrationDeclaration, IntegrationEndpoint } from "./types.js";
-import { canAuthTypeReach, normalizeTransport, transportTools, type IntegrationTransport } from "./types.js";
+import { canAuthTypeReach, integrationConnectorId, normalizeTransport, transportTools, type IntegrationTransport } from "./types.js";
 import { BUILTIN_INTEGRATIONS } from "./builtins/index.js";
 import { evaluateEgressForUrl } from "../security/layer/index.js";
 import { isLocalOnlyMode } from "../local-only-policy.js";
@@ -307,15 +307,24 @@ export class IntegrationRegistry {
         missingSecretCredentials(integration.credentials, this.secrets).length === 0);
   }
 
+  /** The integrations that are connected: installed, enabled, and with their
+   *  credentials in the vault. What a personal agent's connector switches list
+   *  (connectors.ts). */
+  connected(): IntegrationConfig[] {
+    return this.advertisable().map(({ integration }) => integration);
+  }
+
   /** The connected integrations, as a prompt block. With `reachableWith` — the
    *  names of the tools the reader holds — only the integrations those tools
    *  can carry are listed: an HTTP integration needs http_request, an email
    *  one its email tools. A run told about an API it cannot call would only
-   *  try, fail, and report the failure. */
-  getAgentContext(opts: { reachableWith?: ReadonlySet<string> } = {}): string {
+   *  try, fail, and report the failure. With `onlyConnectors` — the connectors
+   *  switched on for a personal agent — only those are listed. */
+  getAgentContext(opts: { reachableWith?: ReadonlySet<string>; onlyConnectors?: ReadonlySet<string> } = {}): string {
     if (isLocalOnlyMode()) return "";
     const carriedBy = (transport: IntegrationTransport): string[] => (transport === "http" ? ["http_request"] : transportTools(transport));
     const installed = this.advertisable()
+      .filter(({ integration }) => !opts.onlyConnectors || opts.onlyConnectors.has(integrationConnectorId(integration.id)))
       .map(entry => ({ ...entry, transport: normalizeTransport(entry.integration.transport) }))
       .filter(({ transport }) => !opts.reachableWith || carriedBy(transport).some((tool) => opts.reachableWith!.has(tool)));
     if (installed.length === 0) return "";
@@ -384,4 +393,16 @@ export class IntegrationRegistry {
       builtin: false,
     }, null, 2);
   }
+}
+
+let active: IntegrationRegistry | null = null;
+
+/** The server's registry, registered at boot (server/bootstrap-services.ts),
+ *  for code that has no ServerContext to read it from (connectors.ts). */
+export function setActiveIntegrationRegistry(registry: IntegrationRegistry | null): void {
+  active = registry;
+}
+
+export function activeIntegrationRegistry(): IntegrationRegistry | null {
+  return active;
 }

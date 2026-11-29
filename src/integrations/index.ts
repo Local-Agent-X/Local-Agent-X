@@ -1,2 +1,2 @@
 export type { IntegrationEndpoint, IntegrationConfig } from "./types.js";
-export { IntegrationRegistry } from "./registry.js";
+export { IntegrationRegistry, setActiveIntegrationRegistry } from "./registry.js";

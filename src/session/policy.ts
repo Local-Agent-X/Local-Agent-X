@@ -78,8 +78,9 @@ export function clearSessionAllowedTools(sessionId: string): void {
  */
 export function checkSessionPolicy(sessionId: string, toolName: string, args?: Record<string, unknown>): string | null {
   // A personal agent's chat holds only that agent's tools: the schema already
-  // leaves the rest out (hiddenForSession), and a call by name stops here.
-  const notTheAgents = boundAgentToolRefusal(toolName, sessionId);
+  // leaves the rest out (hiddenForSession), and a call by name stops here. So
+  // does a connector's request to a host that is not that connector's.
+  const notTheAgents = boundAgentToolRefusal(toolName, sessionId, args);
   if (notTheAgents) return `Blocked: ${notTheAgents}`;
 
   const policy = getSessionPolicy(sessionId);

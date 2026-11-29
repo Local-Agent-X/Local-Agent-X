@@ -8,6 +8,7 @@ import { jsonResponse, safeParseBody } from "../../server-utils.js";
 import {
   PersonalAgentError, createPersonalAgent, deletePersonalAgent, listPersonalAgents, updatePersonalAgent,
 } from "../../agents/personal.js";
+import { connectedConnectors } from "../../integrations/connectors.js";
 
 const BASE = "/api/personal-agents";
 
@@ -20,6 +21,11 @@ export const handlePersonalAgentRoutes: RouteHandler = async (method, url, req, 
 
   if (method === "GET" && url.pathname === BASE) {
     json(200, { agents: listPersonalAgents(ctx.agentTemplateStore) });
+    return true;
+  }
+  // What is connected to LAX: the switches an agent's settings show.
+  if (method === "GET" && url.pathname === `${BASE}/connectors`) {
+    json(200, { connectors: connectedConnectors().map(({ id, kind, name, icon, description }) => ({ id, kind, name, icon, description })) });
     return true;
   }
 

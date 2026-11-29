@@ -19,6 +19,7 @@ import { getApprovalManager } from "./approval-manager.js";
 import { normalizeDestination, type SecretsStore } from "./secrets.js";
 import { declined, err, needsUser } from "./tools/result-helpers.js";
 import { onEventOf, toolCallIdOf, unattendedCall, userGrantOf } from "./tool-execution/internal-args.js";
+import { boundAgentSecretRefusal } from "./session/agent-binding.js";
 import type { ToolResult } from "./types.js";
 
 export interface SecretDestinationCall {
@@ -143,6 +144,15 @@ export async function gateSecretDestinations(
   pairs: SecretDestinationPair[],
   ask: SecretDestinationCall,
 ): Promise<SecretDestinationOutcome> {
+  // A personal agent's chat uses only the secrets of the connectors switched
+  // on for it (session/agent-binding.ts). Refused before the ladder: no yes to
+  // a destination card stands in for the switch.
+  for (const pair of pairs) {
+    const notThisAgents = boundAgentSecretRefusal(pair.name, ask.sessionId);
+    if (notThisAgents) {
+      return { allowed: false, result: err(`Blocked: ${notThisAgents}.`, { recovery: "Do not retry with this secret. Tell the user which service the request needs switched on, and continue with the rest of the request." }) };
+    }
+  }
   const pending = pairs.filter((p) => ask.store.destinationDecision(p.name, p.destination, { sessionId: ask.sessionId }) === "ask");
   return requestSecretDestinationApprovals(pending, ask);
 }

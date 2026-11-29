@@ -64,6 +64,11 @@ export function transportTools(transport: IntegrationTransport): string[] {
   return transport === "http" ? [] : toolsWhere((row) => row.transport === transport);
 }
 
+/** An integration's id as a connector: what a personal agent's switch names
+ *  (connectors.ts). An MCP server is `mcp:<name>`. */
+export const integrationConnectorId = (integrationId: string): string => `integration:${integrationId}`;
+export const mcpConnectorId = (serverName: string): string => `mcp:${serverName}`;
+
 /**
  * What an integration DECLARES. `credentials` is the full list of values the
  * integration needs — most services need one token, some (email) need several,

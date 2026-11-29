@@ -221,7 +221,40 @@ var laxPersonalAgents = (function () {
     }).filter(function (job) { return job.purpose; });
   }
 
-  /** The menu in an agent's chat: who it is, its jobs, its model, removing it. */
+  /** One switch per connector connected to LAX, on where the agent has it. A
+   *  switch the agent has for something no longer connected is listed too, so
+   *  it can be turned off. */
+  function paintConnectors(list, agent, connected) {
+    list.textContent = '';
+    list.dataset.loaded = '1';
+    var on = agent.connectors || [];
+    var rows = connected.slice();
+    on.forEach(function (id) {
+      if (!connected.some(function (c) { return c.id === id; })) rows.push({ id: id, name: id, description: 'No longer connected to LAX', gone: true });
+    });
+    if (rows.length === 0) {
+      list.appendChild(el('div', 'collab-card-note', 'Nothing is connected to LAX yet. Connect a service in Settings, then switch it on here.'));
+      return;
+    }
+    rows.forEach(function (c) {
+      var row = el('label', 'agent-connector-row');
+      var box = el('input');
+      box.type = 'checkbox';
+      box.value = c.id;
+      box.checked = on.indexOf(c.id) !== -1;
+      row.appendChild(box);
+      row.appendChild(el('span', 'agent-connector-name', (c.icon ? c.icon + ' ' : '') + c.name));
+      row.appendChild(el('span', 'agent-card-label', c.description || ''));
+      list.appendChild(row);
+    });
+  }
+
+  function readConnectors(list) {
+    return Array.prototype.filter.call(list.querySelectorAll('input[type=checkbox]'), function (box) { return box.checked; })
+      .map(function (box) { return box.value; });
+  }
+
+  /** The menu in an agent's chat: who it is, its jobs, its connectors, its model, removing it. */
   function openSettings() {
     var a = active();
     var agent = a ? ofChat(a.id) : null;
@@ -242,6 +275,15 @@ var laxPersonalAgents = (function () {
     add.type = 'button';
     add.addEventListener('click', function () { jobs.appendChild(jobRow({ name: '', purpose: '' })); });
     box.appendChild(add);
+
+    box.appendChild(el('div', 'agent-card-section', 'Connectors'));
+    box.appendChild(el('div', 'collab-card-note', 'What this agent may use, out of what is connected to LAX. Off takes away only this agent’s access: the connection itself stays, for LAX and for your other agents.'));
+    var connectors = el('div', 'agent-connectors');
+    connectors.appendChild(el('div', 'collab-card-note', 'Loading…'));
+    box.appendChild(connectors);
+    apiFetch('/api/personal-agents/connectors').then(function (res) { return res && res.ok ? res.json() : null; }).then(function (data) {
+      paintConnectors(connectors, agent, data && Array.isArray(data.connectors) ? data.connectors : []);
+    }).catch(function () { paintConnectors(connectors, agent, []); });
 
     box.appendChild(el('div', 'agent-card-section', 'Model'));
     var model = el('button', 'own-copy-btn quiet', 'Choose the model for this agent');
@@ -266,6 +308,8 @@ var laxPersonalAgents = (function () {
     });
     ui.primary.addEventListener('click', function () {
       var patch = { name: name.value.trim(), icon: icon.value.trim(), instructions: instructions.value, jobs: readJobs(jobs) };
+      // Not sent until the list has loaded: an unloaded list is not "all off".
+      if (connectors.dataset.loaded) patch.connectors = readConnectors(connectors);
       send('PATCH', '/api/personal-agents/' + encodeURIComponent(agent.id), patch, ui).then(function (data) {
         if (!data) return;
         closeCard();

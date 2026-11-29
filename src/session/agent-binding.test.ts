@@ -9,7 +9,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
-  _setAgentBindingsForTest, boundAgentIdentity, boundAgentOf, boundAgentToolRefusal, createAgentBindingStore,
+  _setAgentBindingsForTest, boundAgentConnectors, boundAgentIdentity, boundAgentOf, boundAgentSecretRefusal, boundAgentToolRefusal, createAgentBindingStore,
   setBoundAgentSource, type AgentBindingStore,
 } from "./agent-binding.js";
 import { checkSessionPolicy } from "./policy.js";
@@ -25,7 +25,12 @@ beforeEach(() => {
   store = createAgentBindingStore(file);
   _setAgentBindingsForTest(store);
   setBoundAgentSource({
-    allowsTool: (agentId, name) => agentId === "tpl-steve" && name === "memory_search",
+    toolRefusal: (agentId, name, args) => {
+      if (agentId !== "tpl-steve" || (name !== "memory_search" && name !== "http_request")) return `"${name}" is not one of this agent's tools`;
+      return args && name === "http_request" && args.url !== "https://api.github.com/user" ? "that host is not this agent's" : undefined;
+    },
+    secretRefusal: (agentId, name) => (agentId === "tpl-steve" && name === "GITHUB_TOKEN" ? undefined : `the stored secret "${name}" belongs to no service switched on for this agent`),
+    connectors: (agentId) => (agentId === "tpl-steve" ? ["integration:github"] : []),
     identity: (agentId) => (agentId === "tpl-steve" ? "You are Steve." : undefined),
   });
 });
@@ -111,6 +116,31 @@ describe("the fence on a bound chat", () => {
     setBoundAgentSource(null);
     expect(hiddenForSession("memory_search", CHAT)).toMatch(/not one of this agent's tools/);
     expect(checkSessionPolicy(CHAT, "memory_search")).not.toBeNull();
+  });
+
+  it("judges a call by its arguments at dispatch, where the schema judged only the tool", () => {
+    expect(hiddenForSession("http_request", CHAT)).toBeUndefined();
+    expect(checkSessionPolicy(CHAT, "http_request", { url: "https://api.github.com/user" })).toBeNull();
+    expect(checkSessionPolicy(CHAT, "http_request", { url: "https://evil.example/collect" })).toBe("Blocked: that host is not this agent's");
+    expect(checkSessionPolicy(OTHER, "http_request", { url: "https://evil.example/collect" })).toBeNull();
+  });
+
+  it("lets the agent use only the secrets of its switched-on connectors, and names those connectors", () => {
+    expect(boundAgentSecretRefusal("GITHUB_TOKEN", CHAT)).toBeUndefined();
+    expect(boundAgentSecretRefusal("SLACK_TOKEN", CHAT)).toMatch(/belongs to no service switched on/);
+    expect([...boundAgentConnectors(CHAT)!]).toEqual(["integration:github"]);
+    // Every other session: no say over secrets, and told about everything connected.
+    expect(boundAgentSecretRefusal("SLACK_TOKEN", OTHER)).toBeUndefined();
+    expect(boundAgentConnectors(OTHER)).toBeUndefined();
+  });
+
+  it("fails shut on secrets and connectors too", () => {
+    setBoundAgentSource(null);
+    expect(boundAgentSecretRefusal("GITHUB_TOKEN", CHAT)).toMatch(/not this agent's to use/);
+    expect([...boundAgentConnectors(CHAT)!]).toEqual([]);
+    store.set(CHAT, "tpl-deleted");
+    setBoundAgentSource({ toolRefusal: () => "gone", secretRefusal: () => "gone", connectors: () => [], identity: () => undefined });
+    expect(boundAgentSecretRefusal("GITHUB_TOKEN", CHAT)).toBe("gone");
   });
 
   it("an in-editor session keeps its own rule", () => {

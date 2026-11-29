@@ -18,6 +18,7 @@ import { paidMediaSecretEnvRefusal, SECRET_ENV_TOOLS, secretEnvOf, secretEnvProg
 import { spawnCommandOf } from "../tools/process-session.js";
 import type { ToolCallContext } from "./context.js";
 import { attendedRun, parkOrRefuse, takeUserGrant } from "./deferred-call.js";
+import { boundAgentSecretRefusal } from "../session/agent-binding.js";
 
 export const SECRET_USE_TOOL = "use_secret";
 
@@ -36,6 +37,13 @@ export async function secretEnvGate(ctx: ToolCallContext): Promise<SecretEnvGate
   const names = [...new Set(Object.values(secretEnv))].sort();
   const blockedResult = (content: string, recovery: string): ToolResult =>
     ({ content, isError: true, status: "blocked", metadata: { layer: "approval", userHint: USER_HINTS.policy, recovery } });
+  // A personal agent's chat uses only the secrets of the connectors switched on
+  // for it (session/agent-binding.ts): refused before anyone is asked.
+  const notThisAgents = names.map((name) => boundAgentSecretRefusal(name, ctx.sessionId)).find(Boolean);
+  if (notThisAgents) {
+    return { kind: "blocked", result: blockedResult(`BLOCKED: ${notThisAgents}.`,
+      "Do not retry with this secret. Tell the user which service the command needs switched on, and continue with the rest of the request.") };
+  }
   // A paid media key the Settings → Media switch keeps from the shell: refused
   // before anyone is asked, since no yes to the card can stand in for the switch.
   const paidMedia = paidMediaSecretEnvRefusal(secretEnv);

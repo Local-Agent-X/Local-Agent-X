@@ -13,7 +13,7 @@ import { adoptPulledSessions } from "../sync/on-sessions-pulled.js";
 import { RBACManager, setInternalAgentToken } from "../rbac.js";
 import { setBrowserAuthContext } from "../browser/index.js";
 import { CronService } from "../cron/cron-service.js";
-import { IntegrationRegistry } from "../integrations/index.js";
+import { IntegrationRegistry, setActiveIntegrationRegistry } from "../integrations/index.js";
 import { setServerPort } from "../server-utils.js";
 import { fetchLocalOllamaTags } from "../ollama-cloud.js";
 import { askReachableFairly } from "../embedding-providers/ollama.js";
@@ -406,6 +406,8 @@ export async function bootstrapServices(config: LAXConfig): Promise<Bootstrapped
   _t = _bsT("CronService+IntegrationRegistry");
   const cronService = new CronService(dataDir);
   const integrations = new IntegrationRegistry(dataDir, secretsStore);
+  // What a personal agent's connector switches list (integrations/connectors.ts).
+  setActiveIntegrationRegistry(integrations);
   _t();
 
   function loadSavedSettings() {

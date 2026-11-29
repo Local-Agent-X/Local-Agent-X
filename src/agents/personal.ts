@@ -20,6 +20,7 @@ import { agentBindings, setBoundAgentSource } from "../session/agent-binding.js"
 import { selectTools, type ToolSelection } from "../tools/tool-kits.js";
 import { allowedToolMatcher } from "../tools/tool-search.js";
 import type { PersonalAgentBlock, PersonalAgentJob } from "./types.js";
+import { connectorCallRefusal, connectorCarries, connectorSecretRefusal, grantedConnectors, parseConnectorGrants } from "./personal-connectors.js";
 
 /** What every personal agent starts with, chosen by purpose. */
 export const PERSONAL_AGENT_BASE_KIT: ToolSelection = {
@@ -41,6 +42,8 @@ export interface PersonalAgentView {
   /** Its standing chat; null only if the link was lost. */
   chatId: string | null;
   jobs: PersonalAgentJob[];
+  /** The connectors switched on for it, connected to LAX or not. */
+  connectors: string[];
 }
 
 export class PersonalAgentError extends Error {
@@ -64,6 +67,7 @@ function viewOf(template: PersonalAgentTemplate): PersonalAgentView {
     instructions: template.systemPrompt,
     chatId: agentBindings().chatOf(template.id),
     jobs: template.personal.jobs,
+    connectors: template.personal.connectors ?? [],
   };
 }
 
@@ -131,16 +135,24 @@ export function createPersonalAgent(
   return viewOf(template);
 }
 
-/** Change what the user may change in Identity and Jobs. Access (tools,
- *  connectors, sign-ins) has its own routes and is never set from here. */
+/** Change what the user may change: who the agent is, its jobs, and which
+ *  connectors are switched on for it. Its starting tools are never set from
+ *  here. The caller is the user (routes/agents/personal.ts refuses an agent). */
 export function updatePersonalAgent(
   id: string,
-  patch: { name?: unknown; icon?: unknown; instructions?: unknown; jobs?: unknown },
+  patch: { name?: unknown; icon?: unknown; instructions?: unknown; jobs?: unknown; connectors?: unknown },
   store = AgentTemplateStore.getInstance(),
 ): PersonalAgentView {
   const current = store.get(id);
   if (!isPersonalAgent(current)) throw new PersonalAgentError("No such agent", 404);
   const next: Partial<AgentTemplate> = {};
+  let personal = current.personal;
+  if (patch.connectors !== undefined) {
+    const connectors = parseConnectorGrants(patch.connectors, current.personal.connectors ?? []);
+    if (!Array.isArray(connectors)) throw new PersonalAgentError(connectors.error, 400);
+    personal = { ...personal, connectors };
+    next.personal = personal;
+  }
   if (patch.name !== undefined) {
     const name = text(patch.name, "name", NAME_MAX);
     const taken = store.findByName(name);
@@ -155,7 +167,7 @@ export function updatePersonalAgent(
   }
   if (patch.jobs !== undefined) {
     const jobs = parseJobs(patch.jobs);
-    next.personal = { ...current.personal, jobs };
+    next.personal = { ...personal, jobs };
     next.description = describeJobs(jobs);
   }
   return viewOf(store.update(id, next) as PersonalAgentTemplate);
@@ -190,10 +202,28 @@ export function personalAgentIdentity(template: PersonalAgentTemplate): string {
   ].join("\n\n");
 }
 
+const notTheAgents = (toolName: string): string =>
+  `"${toolName}" is not one of this agent's tools; the user chooses them in the agent's settings`;
+
+/** Why this agent may not hold `toolName`, or, with `args`, make this call.
+ *  It holds what it started with and what its switched-on connectors carry. */
+export function personalAgentToolRefusal(template: AgentTemplate | null, toolName: string, args?: Record<string, unknown>): string | undefined {
+  if (!isPersonalAgent(template)) return notTheAgents(toolName);
+  if (allowedToolMatcher(template.allowedTools)(toolName)) return undefined;
+  const granted = grantedConnectors(template.personal);
+  if (!connectorCarries(granted, toolName)) return notTheAgents(toolName);
+  return args ? connectorCallRefusal(granted, toolName, args) : undefined;
+}
+
 setBoundAgentSource({
-  allowsTool(agentId, toolName) {
+  toolRefusal: (agentId, toolName, args) => personalAgentToolRefusal(AgentTemplateStore.getInstance().get(agentId), toolName, args),
+  secretRefusal(agentId, secretName) {
     const template = AgentTemplateStore.getInstance().get(agentId);
-    return isPersonalAgent(template) && allowedToolMatcher(template.allowedTools)(toolName);
+    return connectorSecretRefusal(isPersonalAgent(template) ? grantedConnectors(template.personal) : [], secretName);
+  },
+  connectors(agentId) {
+    const template = AgentTemplateStore.getInstance().get(agentId);
+    return isPersonalAgent(template) ? grantedConnectors(template.personal).map((connector) => connector.id) : [];
   },
   identity(agentId) {
     const template = AgentTemplateStore.getInstance().get(agentId);

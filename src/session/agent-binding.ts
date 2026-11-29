@@ -85,10 +85,16 @@ export function _setAgentBindingsForTest(store: AgentBindingStore | null): void 
   instance = store;
 }
 
-/** What the agents module knows about a bound chat's agent. */
+/** What the agents module knows about a bound chat's agent. Each answer for
+ *  an agent that no longer exists is the refusing one. */
 export interface BoundAgentSource {
-  /** May this agent hold this tool? False for an agent that no longer exists. */
-  allowsTool(agentId: string, toolName: string): boolean;
+  /** Why this agent may not hold this tool, or, given the call's arguments,
+   *  make this call; undefined when it may. */
+  toolRefusal(agentId: string, toolName: string, args?: Record<string, unknown>): string | undefined;
+  /** Why this agent may not use this stored secret; undefined when it may. */
+  secretRefusal(agentId: string, secretName: string): string | undefined;
+  /** The connectors switched on for this agent (integrations/connectors.ts ids). */
+  connectors(agentId: string): readonly string[];
   /** Who the agent is, as its chat's prompt says it; undefined when it is gone. */
   identity(agentId: string): string | undefined;
 }
@@ -105,16 +111,36 @@ export function boundAgentOf(sessionId: string | undefined): string | undefined 
   return sessionId ? agentBindings().get(sessionId)?.agentId : undefined;
 }
 
+const NOT_THE_AGENTS = (toolName: string): string =>
+  `"${toolName}" is not one of this agent's tools; the user chooses them in the agent's settings`;
+
 /**
  * Why a bound chat may not hold this tool, or undefined: the session is not a
- * personal agent's chat, or its agent holds the tool. One answer for the
- * schema (tool-registry.ts hiddenForSession) and for dispatch (session/policy.ts).
+ * personal agent's chat, or its agent holds the tool. With the call's
+ * arguments, also why this call may not be made (where a connector's request
+ * may go). One answer for the schema (tool-registry.ts hiddenForSession) and
+ * for dispatch (session/policy.ts).
  */
-export function boundAgentToolRefusal(toolName: string, sessionId: string | undefined): string | undefined {
+export function boundAgentToolRefusal(toolName: string, sessionId: string | undefined, args?: Record<string, unknown>): string | undefined {
   const agentId = boundAgentOf(sessionId);
   if (agentId === undefined) return undefined;
-  if (source?.allowsTool(agentId, toolName)) return undefined;
-  return `"${toolName}" is not one of this agent's tools; the user chooses them in the agent's settings`;
+  return source ? source.toolRefusal(agentId, toolName, args) : NOT_THE_AGENTS(toolName);
+}
+
+/** Why a bound chat may not use this stored secret, or undefined: the session
+ *  is not a personal agent's chat, or a connector switched on for its agent
+ *  uses the secret. Asked wherever a vault secret is about to leave for a call. */
+export function boundAgentSecretRefusal(secretName: string, sessionId: string | undefined): string | undefined {
+  const agentId = boundAgentOf(sessionId);
+  if (agentId === undefined) return undefined;
+  return source ? source.secretRefusal(agentId, secretName) : `the stored secret "${secretName}" is not this agent's to use`;
+}
+
+/** The connectors switched on for a bound chat's agent; undefined for every
+ *  other session (which is told about everything connected). */
+export function boundAgentConnectors(sessionId: string | undefined): ReadonlySet<string> | undefined {
+  const agentId = boundAgentOf(sessionId);
+  return agentId === undefined ? undefined : new Set(source?.connectors(agentId) ?? []);
 }
 
 /** The identity section of a bound chat's prompt; empty for every other session. */

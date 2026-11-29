@@ -8,7 +8,8 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { buildImportGraph, importersByHop, testsReaching } from "../scripts/lib/import-graph.mjs";
-import { enclosingDeclaration, getLanguageIntel } from "../src/language-intel/index.js";
+import { getLanguageIntel } from "../src/language-intel/index.js";
+import { enclosingDeclaration } from "../src/language-intel/reach.js";
 
 let repo: string;
 const at = (p: string) => resolve(repo, p);

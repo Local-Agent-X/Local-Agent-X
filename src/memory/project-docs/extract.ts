@@ -5,7 +5,6 @@
 // OCR on this computer (tools/ocr-tool.ts).
 
 import { extname } from "node:path";
-import { PDFParse } from "pdf-parse";
 import { readValidatedFile } from "../../security/layer/index.js";
 import { extractOfficeText } from "../../tools/office-text.js";
 import { htmlTitle, htmlToText } from "../../app-renderer/sanitize.js";
@@ -34,6 +33,8 @@ export function isDocumentFile(path: string): boolean {
 
 /** Each page's text, with every scanned page read by OCR. */
 async function pdfText(bytes: Buffer): Promise<string> {
+  // pdf-parse loads with the first PDF indexed, not at server start.
+  const { PDFParse } = await import("pdf-parse");
   const parser = new PDFParse({ data: new Uint8Array(bytes) });
   try {
     const { pages } = await parser.getText();

@@ -13,6 +13,12 @@
  *  languages). */
 export const TS_FAMILY_EXT_RE = /\.(ts|tsx|js|jsx|mjs|cjs|mts|cts)$/i;
 
+/** An import or re-export line, including one name alone on a line inside a
+ *  multi-line `import { … }` / `export { … } from` block. The reach walk skips
+ *  these hits; it lives here, not in reach.ts, so `npm run refs` and the facade
+ *  can name it without loading the TypeScript compiler. */
+export const IMPORT_LINE = /^\s*(import\b|export\s*(\*|\{|type\s*\{)|\}\s*from\s|(type\s+)?[A-Za-z_$][\w$]*(\s+as\s+[A-Za-z_$][\w$]*)?,?\s*$)/;
+
 /** A position in a source file. Line and column are 1-based. */
 export interface SymbolLocation {
   file: string;

@@ -1,7 +1,7 @@
 import type * as ExcelJSTypes from "exceljs";
-import ExcelJSDefault from "exceljs";
-// Handle CJS/ESM interop — runtime uses resolved default, types use namespace
-const ExcelJS = (ExcelJSDefault as unknown as { default: typeof ExcelJSDefault }).default ?? ExcelJSDefault;
+// exceljs loads with the first spreadsheet call, not at server start
+// (server/boot-static-imports.test.ts). Its CommonJS exports are the default.
+const loadExcelJS = async () => (await import("exceljs")).default;
 type Workbook = ExcelJSTypes.Workbook;
 type Worksheet = ExcelJSTypes.Worksheet;
 type CellValue = ExcelJSTypes.CellValue;
@@ -67,7 +67,7 @@ async function openWorkbook(filePath: string): Promise<Workbook> {
   } finally {
     closeSync(fd);
   }
-  const wb = new ExcelJS.Workbook();
+  const wb = new (await loadExcelJS()).Workbook();
   if (isCsvPath(filePath)) {
     await wb.csv.read(Readable.from(buf));
   } else {
@@ -171,7 +171,7 @@ const spreadsheetWrite: ToolDefinition = {
       const made = brandForCall(args.brand, "sheet");
       if ("error" in made) return fail(made.error);
       const theme = resolveOfficeTheme(args.theme, undefined, made.brand);
-      const wb = new ExcelJS.Workbook();
+      const wb = new (await loadExcelJS()).Workbook();
       // Merging into an existing workbook loads it whole — same cap as read,
       // checked OUTSIDE the new-file catch so an oversized target fails loudly
       // instead of being silently replaced by a one-sheet workbook.

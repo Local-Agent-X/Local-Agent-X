@@ -6,8 +6,8 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { enclosingDeclaration, getLanguageIntel, symbolQueryFile, type ReferenceHit, type SymbolLocation } from "./index.js";
-import { symbolReach } from "./reach.js";
+import { getLanguageIntel, symbolQueryFile, type ReferenceHit, type SymbolLocation } from "./index.js";
+import { enclosingDeclaration, symbolReach } from "./reach.js";
 
 let repo: string;
 const at = (p: string) => resolve(repo, p);

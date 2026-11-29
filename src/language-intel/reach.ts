@@ -13,7 +13,7 @@
  */
 import { readFileSync, statSync } from "node:fs";
 import ts from "typescript";
-import type { ReferenceHit, SymbolLocation } from "./types.js";
+import { IMPORT_LINE, type ReferenceHit, type SymbolLocation } from "./types.js";
 
 export interface ReachedDeclaration extends SymbolLocation {
   name: string;
@@ -38,10 +38,6 @@ export interface ReachLimits {
 }
 
 const DEFAULT_DECLARATION_CAP = 300;
-
-/** An import or re-export line, including one name alone on a line inside a
- *  multi-line `import { … }` / `export { … } from` block. */
-export const IMPORT_LINE = /^\s*(import\b|export\s*(\*|\{|type\s*\{)|\}\s*from\s|(type\s+)?[A-Za-z_$][\w$]*(\s+as\s+[A-Za-z_$][\w$]*)?,?\s*$)/;
 
 // Parsed files the walk has looked inside, newest last. Bounded and checked
 // against the file's mtime: the server holds this for as long as it runs, and

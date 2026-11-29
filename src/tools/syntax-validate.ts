@@ -15,22 +15,32 @@
 // skipped — no zero-dep validator beats false-positive noise, and the model
 // sees that breakage at run-time anyway.
 
-import ts from "typescript";
+import { createRequire } from "node:module";
+import type ts from "typescript";
+
+// The TypeScript compiler (~40 MB resident) loads with the first JS/TS file
+// written or edited, not at server start (server/boot-static-imports.test.ts).
+// Synchronously, because write and edit check syntax inline; it is CommonJS.
+const require = createRequire(import.meta.url);
+let compiler: typeof ts | null = null;
+function tsc(): typeof ts {
+  return (compiler ??= require("typescript") as typeof ts);
+}
 
 /** The ts ScriptKind for a checkable source file, or null for everything else
  *  (JSON is handled separately; unknown extensions are not parsed). */
 function scriptKindFor(lower: string): ts.ScriptKind | null {
-  if (lower.endsWith(".tsx")) return ts.ScriptKind.TSX;
-  if (lower.endsWith(".ts") || lower.endsWith(".mts") || lower.endsWith(".cts")) return ts.ScriptKind.TS;
+  if (lower.endsWith(".tsx")) return tsc().ScriptKind.TSX;
+  if (lower.endsWith(".ts") || lower.endsWith(".mts") || lower.endsWith(".cts")) return tsc().ScriptKind.TS;
   // JS goes through the ts parser too (not vm.Script): vm.Script rejects valid
   // ESM `import`/`export` at the top level, a false positive on most modern .js.
-  if (lower.endsWith(".js") || lower.endsWith(".mjs") || lower.endsWith(".cjs")) return ts.ScriptKind.JS;
+  if (lower.endsWith(".js") || lower.endsWith(".mjs") || lower.endsWith(".cjs")) return tsc().ScriptKind.JS;
   return null;
 }
 
 function formatDiags(diags: ts.Diagnostic[], lang: string): string {
   const formatted = diags.slice(0, 3).map((d) => {
-    const msg = ts.flattenDiagnosticMessageText(d.messageText, "\n");
+    const msg = tsc().flattenDiagnosticMessageText(d.messageText, "\n");
     if (d.file && d.start != null) {
       const { line, character } = d.file.getLineAndCharacterOfPosition(d.start);
       return `L${line + 1}:${character + 1}: ${msg}`;
@@ -60,10 +70,10 @@ export function validateSyntax(filePath: string, content: string): string | null
 
   // ts.createSourceFile populates `parseDiagnostics` (an internal field, typed
   // loosely) — parse errors only, never type errors. Surface up to 3.
-  const src = ts.createSourceFile(filePath, content, ts.ScriptTarget.Latest, /*setParentNodes*/ false, kind);
+  const src = tsc().createSourceFile(filePath, content, tsc().ScriptTarget.Latest, /*setParentNodes*/ false, kind);
   const diags = (src as unknown as { parseDiagnostics?: ts.Diagnostic[] }).parseDiagnostics || [];
   if (diags.length === 0) return null;
-  return formatDiags(diags, kind === ts.ScriptKind.JS ? "JavaScript" : "TypeScript");
+  return formatDiags(diags, kind === tsc().ScriptKind.JS ? "JavaScript" : "TypeScript");
 }
 
 // Languages whose parser we trust enough to HARD-REJECT a broken edit on. JS is

@@ -1,4 +1,3 @@
-import { createTransport } from "nodemailer";
 import { readFile } from "node:fs/promises";
 import { basename } from "node:path";
 import type { ToolDefinition, ToolResult } from "../types.js";
@@ -186,6 +185,7 @@ export const emailSend: ToolDefinition = {
     const { to, cc, bcc, subject, text, html, inReplyTo, references, attachmentsRaw } = composed;
 
     try {
+      const { createTransport } = await import("nodemailer"); // loaded on first send, not at server start
       const transport = createTransport({ host: cfg.host, port: cfg.port, secure: cfg.port === 465, auth: { user: cfg.user, pass: cfg.pass } });
       const mailOpts: Record<string, unknown> = {
         from: cfg.from,

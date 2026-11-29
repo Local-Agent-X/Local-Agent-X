@@ -1,4 +1,3 @@
-import { createTransport } from "nodemailer";
 import type { RouteHandler } from "../../server-context.js";
 import { jsonResponse, safeParseBody } from "../../server-utils.js";
 import { IntegrationRegistry } from "../../integrations/index.js";
@@ -154,6 +153,8 @@ async function testSmtpMailbox(
   const cfg = getSmtpConfig();
   if (typeof cfg === "string") return { ok: false, transport, error: cfg };
   try {
+    // nodemailer loads with the first SMTP check or send, not at server start.
+    const { createTransport } = await import("nodemailer");
     await createTransport({
       host: cfg.host,
       port: cfg.port,

@@ -20,7 +20,7 @@
  * Deliberately absent: EXPUNGE / permanent deletion (campaign decision E1).
  * Moving to a trash folder is the delete mechanism.
  */
-import { ImapFlow, type MailboxLockObject, type SearchObject } from "imapflow";
+import type { ImapFlow, MailboxLockObject, SearchObject } from "imapflow";
 import {
   BODY_BYTE_LIMIT,
   capBody,
@@ -67,8 +67,11 @@ export class MailboxOpenError extends Error {
   }
 }
 
-function newClient(cfg: ImapCredentials): ImapFlow {
-  return new ImapFlow({ host: cfg.host, port: cfg.port, secure: true, auth: { user: cfg.user, pass: cfg.pass }, logger: false });
+// imapflow loads with the first mailbox opened, not at server start
+// (server/boot-static-imports.test.ts).
+async function newClient(cfg: ImapCredentials): Promise<ImapFlow> {
+  const { ImapFlow: Client } = await import("imapflow");
+  return new Client({ host: cfg.host, port: cfg.port, secure: true, auth: { user: cfg.user, pass: cfg.pass }, logger: false });
 }
 
 /** Close a client exactly once, however the operation ended. `logout` is the
@@ -377,7 +380,7 @@ export async function withSession<T>(cfg: ImapCredentials, fn: (session: ImapSes
   // to its initialiser and does not track writes made inside `open`.
   const held: { connection: Promise<ImapFlow> | null } = { connection: null };
   const open: OpenConnection = () => (held.connection ??= (async () => {
-    const client = newClient(cfg);
+    const client = await newClient(cfg);
     try {
       await client.connect();
     } catch (err) {

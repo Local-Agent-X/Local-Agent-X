@@ -1,9 +1,5 @@
 import { writeFile, mkdir } from "node:fs/promises";
 import { dirname } from "node:path";
-import { PDFParse } from "pdf-parse";
-// @ts-expect-error — no type declarations for pdfkit
-import PDFDocument from "pdfkit";
-import { PDFDocument as PDFLibDocument } from "pdf-lib";
 import type { ToolDefinition, ToolResult } from "../types.js";
 import { acquireImages, IMAGES_PARAM_SCHEMA, type ImageSpec } from "./shared/image-acquire.js";
 import { verifyWriteLanded } from "./verify.js";
@@ -22,6 +18,13 @@ import { hx, renderImagePage, renderMarkdown } from "./pdf-render.js";
 import { checkPdfLayout } from "./shared/pdf-layout-check.js";
 
 // ── Helpers ──
+
+// The PDF libraries (pdf-parse, pdfkit, pdf-lib) load with the first call that
+// needs one, not at server start (server/boot-static-imports.test.ts).
+const loadPdfParse = async () => (await import("pdf-parse")).PDFParse;
+// @ts-expect-error — no type declarations for pdfkit
+const loadPdfKit = async () => (await import("pdfkit")).default;
+const loadPdfLib = async () => (await import("pdf-lib")).PDFDocument;
 
 function parsePageNumbers(spec: string, maxPage: number): number[] {
   const pages = new Set<number>();
@@ -67,7 +70,7 @@ const pdfRead: ToolDefinition = {
       // Read the VALIDATED canonical inode (realpath + O_NOFOLLOW leaf) so a
       // symlink swapped in after the gate (R4-19) is rejected, not parsed.
       const buf = readValidatedFile(filePath);
-      const parser = new PDFParse({ data: new Uint8Array(buf) });
+      const parser = new (await loadPdfParse())({ data: new Uint8Array(buf) });
       const info = await parser.getInfo();
       const meta = {
         pageCount: info.total,
@@ -132,7 +135,7 @@ const pdfCreate: ToolDefinition = {
       const logo = await acquireBrandLogo(theme);
       const letterhead = await acquireBrandLogo(theme, "letterhead");
       // bufferPages lets us stamp a footer on every page after layout.
-      const doc = new PDFDocument({ info: { Title: title, Author: brandAuthor(theme) }, bufferPages: true, lang: "en-US", displayTitle: true });
+      const doc = new (await loadPdfKit())({ info: { Title: title, Author: brandAuthor(theme) }, bufferPages: true, lang: "en-US", displayTitle: true });
       const chunks: Buffer[] = [];
 
       const done = new Promise<Buffer>((resolve, reject) => {
@@ -239,6 +242,7 @@ const pdfMerge: ToolDefinition = {
       const paths: string[] = (JSON.parse(args.files as string) as string[]).map(p => resolvePath(p, sessionIdOf(args)));
       if (!Array.isArray(paths) || paths.length === 0) return fail("files must be a non-empty JSON array of paths");
 
+      const PDFLibDocument = await loadPdfLib();
       const merged = await PDFLibDocument.create();
       for (const p of paths) {
         // Read each input from its VALIDATED canonical inode (realpath +
@@ -278,7 +282,7 @@ const pdfExtractTables: ToolDefinition = {
       // Read the VALIDATED canonical inode (realpath + O_NOFOLLOW leaf) so a
       // symlink swapped in after the gate (R4-19) is rejected, not parsed.
       const buf = readValidatedFile(filePath);
-      const parser = new PDFParse({ data: new Uint8Array(buf) });
+      const parser = new (await loadPdfParse())({ data: new Uint8Array(buf) });
       const textResult = await parser.getText();
       await parser.destroy();
       const lines = textResult.text.split("\n");

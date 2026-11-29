@@ -2,7 +2,6 @@ import { writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
 import { mkdir } from "node:fs/promises";
 import * as docx from "docx";
-import mammoth from "mammoth";
 import JSZip from "jszip";
 import type { ToolDefinition, ToolResult } from "../types.js";
 import { wrapExternalContent } from "../sanitize.js";
@@ -241,6 +240,8 @@ const documentRead: ToolDefinition = {
       // Read the VALIDATED canonical inode (realpath + O_NOFOLLOW leaf) and feed
       // mammoth the bytes, so a symlink swapped in after the gate (R4-19) is
       // rejected rather than extracted.
+      // mammoth loads with the first Word file read, not at server start.
+      const mammoth = (await import("mammoth")).default;
       const result = await mammoth.extractRawText({ buffer: readValidatedFile(filePath) });
       const text = result.value.trim();
       if (!text) return ok("(document is empty)");

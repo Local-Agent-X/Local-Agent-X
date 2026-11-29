@@ -6,14 +6,20 @@
 // Routing: each query goes to the first provider whose supports() matches
 // the file. Unsupported languages answer empty ([] everywhere) — callers own
 // their fallbacks (grep, etc.); this subsystem never guesses.
+//
+// The providers and the reach walk load with the first query, never at boot:
+// the TS provider brings the TypeScript compiler (~40 MB resident, ~150 ms to
+// load), the server reaches this facade from its edit and build guards, and
+// most sessions never ask it anything (server/boot-static-imports.test.ts).
 
 import type { ExportedDeclaration, FileDiagnostic, LanguageIntelProvider, ReferenceHit, SymbolLocation } from "./types.js";
-import { TsLanguageIntelProvider } from "./ts-provider.js";
-import { clearReachSources, symbolReach, type Reach, type ReachLimits } from "./reach.js";
+import { TS_FAMILY_EXT_RE } from "./types.js";
+import type { Reach, ReachLimits } from "./reach.js";
 import { symbolTargets, type SymbolQueryOptions } from "./symbol-query.js";
 
 export type { ExportedDeclaration, FileDiagnostic, LanguageIntelProvider, ReferenceHit, SymbolLocation } from "./types.js";
-export { IMPORT_LINE, enclosingDeclaration, type Reach, type ReachedDeclaration, type ReachLimits } from "./reach.js";
+export { IMPORT_LINE } from "./types.js";
+export type { Reach, ReachedDeclaration, ReachLimits } from "./reach.js";
 export { symbolQueryFile, type SymbolQueryOptions } from "./symbol-query.js";
 
 export interface LanguageIntel {
@@ -32,34 +38,62 @@ export interface LanguageIntel {
   dispose(): void;
 }
 
-/** Lazily-created provider registry. Just the TS provider today; a new
- *  language means a new provider here, not a new subsystem. */
-let providers: LanguageIntelProvider[] | null = null;
-
-function ensureProviders(): LanguageIntelProvider[] {
-  if (providers === null) providers = [new TsLanguageIntelProvider()];
-  return providers;
+/** One provider: the files it answers, known without loading it, and the
+ *  provider itself once a query has loaded it. */
+interface ProviderSlot {
+  supports(file: string): boolean;
+  load(): Promise<LanguageIntelProvider>;
+  pending: Promise<LanguageIntelProvider> | null;
+  ready: LanguageIntelProvider | null;
 }
 
-function providerFor(file: string): LanguageIntelProvider | null {
-  return ensureProviders().find((p) => p.supports(file)) ?? null;
+/** The provider registry. Just the TS provider today; a new language means a
+ *  new slot here, not a new subsystem. */
+function newSlots(): ProviderSlot[] {
+  return [{
+    supports: (file) => TS_FAMILY_EXT_RE.test(file),
+    load: async () => new (await import("./ts-provider.js")).TsLanguageIntelProvider(),
+    pending: null,
+    ready: null,
+  }];
+}
+
+let slots = newSlots();
+
+function providerOf(slot: ProviderSlot): Promise<LanguageIntelProvider> {
+  return (slot.pending ??= slot.load().then((provider) => (slot.ready = provider)));
+}
+
+async function providerFor(file: string): Promise<LanguageIntelProvider | null> {
+  const slot = slots.find((s) => s.supports(file));
+  return slot ? providerOf(slot) : null;
+}
+
+function allProviders(): Promise<LanguageIntelProvider[]> {
+  return Promise.all(slots.map(providerOf));
+}
+
+let reachModule: typeof import("./reach.js") | null = null;
+
+async function loadReach(): Promise<typeof import("./reach.js")> {
+  return (reachModule ??= await import("./reach.js"));
 }
 
 export function getLanguageIntel(): LanguageIntel {
   const intel: LanguageIntel = {
-    supports: (file) => providerFor(file) !== null,
+    supports: (file) => slots.some((s) => s.supports(file)),
 
     findReferences: async (loc) =>
-      (await providerFor(loc.file)?.findReferences(loc)) ?? [],
+      (await (await providerFor(loc.file))?.findReferences(loc)) ?? [],
 
     findDefinition: async (loc) =>
-      (await providerFor(loc.file)?.findDefinition(loc)) ?? [],
+      (await (await providerFor(loc.file))?.findDefinition(loc)) ?? [],
 
     getDiagnostics: async (files) => {
       const out: FileDiagnostic[] = [];
-      for (const provider of ensureProviders()) {
-        const mine = files.filter((f) => provider.supports(f));
-        if (mine.length > 0) out.push(...(await provider.getDiagnostics(mine)));
+      for (const slot of slots) {
+        const mine = files.filter((f) => slot.supports(f));
+        if (mine.length > 0) out.push(...(await (await providerOf(slot)).getDiagnostics(mine)));
       }
       return out;
     },
@@ -69,7 +103,7 @@ export function getLanguageIntel(): LanguageIntel {
     findSymbolPositions: async (root, symbolName, opts) => {
       const limit = Math.max(1, opts?.limit ?? 20);
       const out: SymbolLocation[] = [];
-      for (const provider of ensureProviders()) {
+      for (const provider of await allProviders()) {
         if (out.length >= limit) break;
         out.push(...(await provider.findSymbolPositions(root, symbolName, { limit: limit - out.length })));
       }
@@ -78,24 +112,24 @@ export function getLanguageIntel(): LanguageIntel {
 
     listExportedDeclarations: async (root) => {
       const out: ExportedDeclaration[] = [];
-      for (const provider of ensureProviders()) out.push(...(await provider.listExportedDeclarations(root)));
+      for (const provider of await allProviders()) out.push(...(await provider.listExportedDeclarations(root)));
       return out;
     },
 
     symbolTargets: (root, query, opts) => symbolTargets(intel.findSymbolPositions, root, query, opts),
 
-    reach: (start, depth, isTest, limits) => symbolReach(intel.findReferences, start, depth, isTest, limits),
+    reach: async (start, depth, isTest, limits) =>
+      (await loadReach()).symbolReach(intel.findReferences, start, depth, isTest, limits),
 
     dispose: disposeLanguageIntel,
   };
   return intel;
 }
 
-/** Dispose every provider (and their cached LanguageServices). For tests
- *  and process shutdown. */
+/** Dispose every loaded provider (and their cached LanguageServices). For
+ *  tests and process shutdown. */
 export function disposeLanguageIntel(): void {
-  clearReachSources();
-  if (providers === null) return;
-  for (const provider of providers) provider.dispose();
-  providers = null;
+  reachModule?.clearReachSources();
+  for (const slot of slots) slot.ready?.dispose();
+  slots = newSlots();
 }

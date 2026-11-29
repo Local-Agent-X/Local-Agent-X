@@ -1,4 +1,3 @@
-import { createTransport } from "nodemailer";
 import type { ServerEvent, ToolDefinition, ToolResult } from "../types.js";
 import { getSmtpFrom, vault, writeEmailJson } from "./email-config.js";
 import { getSecretsStoreSingleton } from "../secrets.js";
@@ -95,6 +94,7 @@ export const emailSetup: ToolDefinition = {
 
     if (verify) {
       try {
+        const { createTransport } = await import("nodemailer"); // loaded on first use, not at server start
         const transport = createTransport({ host: smtpHost, port: smtpPort, secure: smtpPort === 465, auth: { user: smtpUser, pass: smtpPass } });
         await transport.verify();
       } catch (e) {

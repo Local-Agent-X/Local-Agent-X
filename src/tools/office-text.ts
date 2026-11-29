@@ -6,7 +6,6 @@
  */
 import { extname } from "node:path";
 import JSZip from "jszip";
-import mammoth from "mammoth";
 import { slideFileNames, slideText } from "./shared/pptx-edit.js";
 
 const ZIP_MAGIC = [0x50, 0x4b, 0x03, 0x04];
@@ -48,6 +47,8 @@ async function pptxText(bytes: Buffer): Promise<string> {
 }
 
 async function docxText(bytes: Buffer): Promise<string> {
+  // mammoth loads with the first Word file read, not at server start.
+  const mammoth = (await import("mammoth")).default;
   const { value } = await mammoth.extractRawText({ buffer: bytes });
   return `[Word document — text extracted]\n\n${value.trim() || "(document is empty)"}`;
 }

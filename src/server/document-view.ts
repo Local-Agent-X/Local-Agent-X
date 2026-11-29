@@ -20,13 +20,8 @@ import { readFileSync } from "node:fs";
 import type { ServerResponse } from "node:http";
 import { basename, extname } from "node:path";
 import { Readable } from "node:stream";
-import mammoth from "mammoth";
-import ExcelJSDefault from "exceljs";
-import { PDFParse } from "pdf-parse";
 import { escapeHtml } from "../app-renderer/sanitize.js";
 import { extractOfficeText } from "../tools/office-text.js";
-
-const ExcelJS = (ExcelJSDefault as unknown as { default: typeof ExcelJSDefault }).default ?? ExcelJSDefault;
 
 /** The CSP the page is served with: nothing runs, nothing loads. */
 export const DOCUMENT_VIEW_CSP = "default-src 'none'; style-src 'unsafe-inline'; img-src data:";
@@ -68,7 +63,10 @@ function cellText(value: unknown): string {
   return String(value);
 }
 
+// The converters (mammoth, exceljs, pdf-parse) load with the first document
+// viewed, not at server start (server/boot-static-imports.test.ts).
 async function workbookHtml(bytes: Buffer, csv: boolean): Promise<string> {
+  const ExcelJS = (await import("exceljs")).default;
   const wb = new ExcelJS.Workbook();
   if (csv) await wb.csv.read(Readable.from(bytes));
   else await wb.xlsx.load(bytes as unknown as Parameters<typeof wb.xlsx.load>[0]);
@@ -89,6 +87,7 @@ async function workbookHtml(bytes: Buffer, csv: boolean): Promise<string> {
 }
 
 async function pdfText(bytes: Buffer): Promise<string> {
+  const { PDFParse } = await import("pdf-parse");
   const parser = new PDFParse({ data: new Uint8Array(bytes) });
   const { text } = await parser.getText();
   return `<p class="note">Text of the PDF; layout and pictures are not shown.</p>${pre(text)}`;
@@ -128,7 +127,7 @@ export async function documentViewHtml(name: string, bytes: Buffer): Promise<str
   const ext = extname(name).slice(1).toLowerCase();
   let body: string;
   switch (ext) {
-    case "docx": body = (await mammoth.convertToHtml({ buffer: bytes })).value; break;
+    case "docx": body = (await (await import("mammoth")).default.convertToHtml({ buffer: bytes })).value; break;
     case "pptx": body = pre(await extractOfficeText(name, bytes)); break;
     case "xlsx": body = await workbookHtml(bytes, false); break;
     case "csv": body = await workbookHtml(bytes, true); break;

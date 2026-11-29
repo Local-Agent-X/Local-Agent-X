@@ -140,6 +140,15 @@ export interface BoundAgentSource {
   /** The agent's browser. Absent, or for an agent that is gone: its own
    *  sign-ins, never the user's. */
   browser?(agentId: string): BoundAgentBrowser | undefined;
+  /** Did a session that read these outside sources read only sites the user
+   *  trusts this agent to learn from? Absent, or for an agent that is gone: no. */
+  readOnlyTrusted?(agentId: string, sources: readonly string[]): boolean;
+  /** The sites a save card in this agent's chat may offer to trust: each
+   *  source's site, or undefined when any source is not a site (an email, a
+   *  read that named none) or the agent is gone. */
+  trustableSites?(agentId: string, sources: readonly string[]): string[] | undefined;
+  /** Add these sites to the ones the user trusts this agent to learn from. */
+  trustSites?(agentId: string, sites: readonly string[]): void;
 }
 
 /** A personal agent's browser: whether it carries its own sign-ins (the
@@ -258,4 +267,26 @@ export function boundAgentFreedoms(sessionId: string | undefined): BoundAgentFre
   const binding = sessionId ? agentBindings().get(sessionId) : null;
   if (!binding) return undefined;
   return source?.freedoms(binding.agentId, binding.run?.jobId) ?? NOTHING_FREED;
+}
+
+/** A personal agent's session that read only sites its user trusts it to
+ *  learn from (agents/personal-trusted-sites.ts). False for every other
+ *  session, and for one that read nothing or anything else. */
+export function boundAgentReadOnlyTrusted(sessionId: string | undefined, sources: readonly string[]): boolean {
+  const binding = sessionId ? agentBindings().get(sessionId) : null;
+  return !!binding && source?.readOnlyTrusted?.(binding.agentId, sources) === true;
+}
+
+/** What a save card in a personal agent's chat may offer: to trust the sites
+ *  the chat read, for this agent, and how to do it once the user ticks it.
+ *  Undefined for every other session, and when anything read was not a site. */
+export function boundAgentTrustOffer(sessionId: string | undefined, sources: readonly string[]): { label: string; take: () => void } | undefined {
+  const binding = sessionId ? agentBindings().get(sessionId) : null;
+  if (!binding || !source?.trustSites) return undefined;
+  const sites = source.trustableSites?.(binding.agentId, sources);
+  const name = source.label(binding.agentId)?.name;
+  if (!sites || sites.length === 0 || !name) return undefined;
+  const agentId = binding.agentId;
+  const trust = source.trustSites.bind(source);
+  return { label: `Always trust ${sites.join(", ")} for ${name}'s saves`, take: () => trust(agentId, sites) };
 }

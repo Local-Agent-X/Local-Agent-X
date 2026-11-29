@@ -651,3 +651,27 @@ describe("canonical bridge load failure (durable shadow is best-effort)", () => 
     }
   });
 });
+
+describe("ApprovalManager — a card's offer", () => {
+  it("shows the offer on the card; ticked and approved it is taken, and the call is not remembered", async () => {
+    const mgr = getApprovalManager();
+    const sessionId = sid("offer");
+    const ask = () => {
+      const { emit, cap } = captureEmit();
+      const outcome = mgr.requestApprovalDetailed({ toolName: "agent_note", toolCallId: "tc-o", sessionId, context: "Save this?", args: { note: "x" }, offer: "Always trust thrivemetrics.com for Invo's saves", emit });
+      return { outcome, cap };
+    };
+    const first = ask();
+    const event = first.cap.events.find((e) => e.type === "approval_requested") as { offer?: string } | undefined;
+    expect(event?.offer).toBe("Always trust thrivemetrics.com for Invo's saves");
+    mgr.resolveApproval(first.cap.lastApprovalId!, true, true);
+    await expect(first.outcome).resolves.toMatchObject({ approved: true, offerTaken: true });
+    // The tick meant the offer, never "always allow this call": the same call asks again.
+    const second = ask();
+    expect(second.cap.lastApprovalId).toBeTruthy();
+    mgr.resolveApproval(second.cap.lastApprovalId!, true, false);
+    const plain = await second.outcome;
+    expect(plain.approved).toBe(true);
+    expect(plain.offerTaken).toBeUndefined();
+  });
+});

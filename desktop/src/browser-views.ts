@@ -19,6 +19,7 @@ import { viewTrust } from "./browser-download-routing";
 import { managePopups, type PopupTracker, type TabOpener } from "./browser-view-popups";
 import { armCoDrive } from "./in-app-browser";
 import { OFFSTAGE_SIZE, parkView, resizeParkedView, unparkView } from "./browser-offstage-host";
+import { isAnyChatsCurrentView } from "./browser-chat-views";
 
 export interface BrowserViewInfo {
 	viewId: string;
@@ -262,10 +263,20 @@ function tabOpenerFor(viewId: string): TabOpener | null {
 
 /** Enforce MAX_DETACHED_AGENT_VIEWS: close the least-recently-active detached
  *  agent views until the cap holds. Never touches the attached view, user
- *  views, or the just-created `keepId`. */
+ *  views, the just-created `keepId`, or a view some chat's pane is set to show.
+ *
+ *  That last one is the page the user comes back to. A view is detached
+ *  whenever the window is hidden (minimised, covered, screen locked), so an
+ *  agent's page that was on screen when the user stepped away was the oldest
+ *  detached view the moment a job or another chat opened a few views, and the
+ *  pane came back on a blank home tab (2026-11-29, a personal agent's page,
+ *  which lives in an agent view because its own sign-ins never borrow the
+ *  user's tabs). The cap may then run over by the chats that hold such a page;
+ *  every other agent view (another tab, a picture lookup, a finished run) still
+ *  goes oldest first. */
 function evictDetachedAgentViewsOverCap(keepId: string): void {
 	const detachedAgent = [...pool.entries()]
-		.filter(([id, e]) => e.agentDriven && id !== attachedId && id !== keepId)
+		.filter(([id, e]) => e.agentDriven && id !== attachedId && id !== keepId && !isAnyChatsCurrentView(id))
 		.sort((a, b) => a[1].lastActiveSeq - b[1].lastActiveSeq);
 	// keepId counts toward the cap but is never itself the eviction target.
 	const overflow = detachedAgent.length + 1 - MAX_DETACHED_AGENT_VIEWS;

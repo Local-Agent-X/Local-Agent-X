@@ -10,14 +10,16 @@ import {
   type ApprovalDenyReason,
   type ApprovalOutcome,
   getApprovalManager,
-  getToolDecision,
+  getCallDecision,
   getRiskDecision,
   decisionRequiresPrompt,
   decisionDenies,
   applyIrreversibleFloor,
   destructiveOperationReason,
 } from "../approval-manager.js";
-import type { Phase } from "./context.js";
+import type { Phase, ToolCallContext } from "./context.js";
+import type { MemoryPromotionRequest } from "../memory/promotion-gate.js";
+import type { ActionPreview } from "../types/server-events.js";
 import { terminate, CONTINUE } from "./context.js";
 import {
   cleanTurnForModelSelfSave,
@@ -27,11 +29,13 @@ import {
   stampApprovedMemoryPromotion,
   stampCleanModelPromotion,
   stampTaintedModelPromotion,
+  stampTrustedSitePromotion,
   stampTrustedUserPromotion,
   taintedPromotionQuotaExhausted,
   trustedCurrentUserEvidence,
 } from "../memory/promotion-gate.js";
 import { externalSourcesOf, hasExternalIngestion } from "../data-lineage/external.js";
+import { boundAgentOf, boundAgentReadOnlyTrusted, boundAgentTrustOffer } from "../session/agent-binding.js";
 import { classifyShellTier, isShellTierTool } from "./shell-approval-tier.js";
 import { getSandboxStatus } from "../sandbox/index.js";
 import { takeUnnamedDeleteDecision, UNNAMED_DELETE_DECLINED_TEXT, UNNAMED_DELETE_USE_TRASH_TEXT } from "./unnamed-delete-gate.js";
@@ -97,22 +101,66 @@ function logCard(ctx: Parameters<Phase>[0], need: string): void {
   logger.info(`[approval] card: ${ctx.tc.name} sess=${ctx.sessionId ?? "default"}${ctx.operationId ? ` op=${ctx.operationId}` : ""}: ${need.replace(/\s+/g, " ").slice(0, 200)}`);
 }
 
-export const requireApprovalPhase: Phase = async (ctx) => {
-  const promotion = describeMemoryPromotionRequest(
-    ctx.tc.name,
-    ctx.args,
-    ctx.sessionId || "default",
-  );
+/**
+ * The memory saves that need no card, each stamped with why: the user's own
+ * words this turn, the model's own reasoning on a clean session, or a personal
+ * agent that read only sites its user trusts it to learn from. True when the
+ * save was stamped and may go on; false falls through to the rules after.
+ */
+function savesWithoutACard(ctx: ToolCallContext, promotion: MemoryPromotionRequest, sessionClean: boolean): boolean {
+  const prior = ctx.priorMessages as unknown[] | undefined;
   // Session-level external-ingestion taint (data-lineage/external.ts)
   // downgrades "trusted current-user evidence" to risky: once this session
   // has seen off-box content (web/browser/MCP/email), a user-looking span may
   // itself be laundered injection, so the silent stamp-and-continue path is
   // off — the promotion falls through to interactive approval (and therefore
   // hard-blocks in unattended runs, same as any risky promotion).
+  const trustedEvidence = sessionClean ? trustedCurrentUserEvidence(promotion, prior) : null;
+  if (trustedEvidence) {
+    stampTrustedUserPromotion(ctx.args, promotion, trustedEvidence);
+    return true;
+  }
+  // Clean-session model self-save: on a session that never ingested external
+  // (untrusted off-box) content — and whose current turn carries no
+  // external-untrusted marker anywhere, tool results included — the model may
+  // promote its own reasoning without a human click, there being nothing
+  // laundered to guard against. Memory prompts therefore only appear once a
+  // session has touched off-box content (web/browser/MCP/email); that
+  // session-level taint OR a turn-level untrusted marker falls the promotion
+  // through to interactive approval, same as any risky one.
+  if (sessionClean && cleanTurnForModelSelfSave(prior)) {
+    stampCleanModelPromotion(ctx.args, promotion);
+    return true;
+  }
+  // A personal agent whose session read only sites its user trusts it to learn
+  // from (agents/personal-trusted-sites.ts) saves without a card. Any other
+  // outside read in the session, or none named, falls through to the rules after.
+  if (!sessionClean && boundAgentReadOnlyTrusted(ctx.sessionId, externalSourcesOf(ctx.sessionId || "default"))) {
+    stampTrustedSitePromotion(ctx.args, promotion);
+    return true;
+  }
+  return false;
+}
+
+/** What an approval card shows, and, on a save card in a personal agent's
+ *  chat, the choice to trust what it read (agents/personal-trusted-sites.ts). */
+type CardText = { context: string; preview?: ActionPreview; offer?: { label: string; take: () => void } };
+
+/** The card for a memory save: what is saved and why it asks, and in a
+ *  personal agent's chat that read only sites, "Always trust <site> for <agent>". */
+function promotionCard(ctx: ToolCallContext, promotion: MemoryPromotionRequest): CardText {
+  const read = externalSourcesOf(ctx.sessionId || "default");
+  const offer = boundAgentTrustOffer(ctx.sessionId, read);
+  return { context: describePromotionForHuman(promotion, read, !!boundAgentOf(ctx.sessionId)), ...(offer ? { offer } : {}) };
+}
+
+export const requireApprovalPhase: Phase = async (ctx) => {
+  const promotion = describeMemoryPromotionRequest(
+    ctx.tc.name,
+    ctx.args,
+    ctx.sessionId || "default",
+  );
   const sessionClean = !hasExternalIngestion(ctx.sessionId || "default");
-  const trustedEvidence = promotion && sessionClean
-    ? trustedCurrentUserEvidence(promotion, ctx.priorMessages as unknown[] | undefined)
-    : null;
   // An irreversible operation is RECLASSIFIED to the profile's destructive
   // tier and re-decided there — so `bash rm -rf` is decided by the
   // destructive rule (not the coarse shell grant), while a profile that
@@ -123,7 +171,7 @@ export const requireApprovalPhase: Phase = async (ctx) => {
   const destructive = destructiveOperationReason(ctx.tc.name, ctx.args, shellTreeDeleteScope(ctx.tc.name, ctx.args, ctx.sessionId));
   let decision = destructive
     ? getRiskDecision("destructive", ctx.sessionId)
-    : getToolDecision(ctx.tc.name, ctx.sessionId);
+    : getCallDecision(ctx.tc.name, ctx.args, ctx.sessionId);
   // A call that PUBLISHES (git push, deploy, package publish, release) is
   // reclassified to the profile's "publish" row the same way; a force-push is
   // both, and the stricter row wins. One lex of the command for shell calls,
@@ -242,23 +290,7 @@ export const requireApprovalPhase: Phase = async (ctx) => {
     return CONTINUE;
   }
 
-  if (promotion && trustedEvidence) {
-    stampTrustedUserPromotion(ctx.args, promotion, trustedEvidence);
-    return CONTINUE;
-  }
-
-  // Clean-session model self-save: on a session that never ingested external
-  // (untrusted off-box) content — and whose current turn carries no
-  // external-untrusted marker anywhere, tool results included — the model may
-  // promote its own reasoning without a human click, there being nothing
-  // laundered to guard against. Memory prompts therefore only appear once a
-  // session has touched off-box content (web/browser/MCP/email); that
-  // session-level taint OR a turn-level untrusted marker falls the promotion
-  // through to interactive approval, same as any risky one.
-  if (promotion && sessionClean && cleanTurnForModelSelfSave(ctx.priorMessages as unknown[] | undefined)) {
-    stampCleanModelPromotion(ctx.args, promotion);
-    return CONTINUE;
-  }
+  if (promotion && savesWithoutACard(ctx, promotion, sessionClean)) return CONTINUE;
 
   // Tainted (or taint-marked-turn) FACT-DB promotion: proceeds without a
   // human click — in chat and unattended runs alike — stamped with the
@@ -333,7 +365,7 @@ export const requireApprovalPhase: Phase = async (ctx) => {
   }
 
   const review = ctx.publishReview;
-  const card = promotion ? { context: describePromotionForHuman(promotion, externalSourcesOf(ctx.sessionId || "default")) } : approvalCardText({
+  const card: CardText = promotion ? promotionCard(ctx, promotion) : approvalCardText({
     toolName: ctx.tc.name, args: ctx.args, sessionId: ctx.sessionId, destructive, policyReason: ctx.policyApprovalReason, line: ctx.approvalContext,
     review: review ? { context: reviewCardContext(publishOps[0], review, ctx.approvalContext), preview: reviewPreview(publishOps[0], review) } : undefined,
   });
@@ -341,8 +373,7 @@ export const requireApprovalPhase: Phase = async (ctx) => {
     toolName: ctx.tc.name,
     toolCallId: ctx.tc.id,
     sessionId: ctx.sessionId || "default",
-    context: card.context,
-    ...(card.preview ? { preview: card.preview } : {}),
+    ...(card.preview ? { preview: card.preview } : {}), context: card.context, ...(card.offer ? { offer: card.offer.label } : {}),
     args: promotion ? { ...promotion } : ctx.args,
     alwaysAsk: !!destructive || policyRequiresPrompt,
     // Canonical op id (chat-tool-dispatcher threads opts.opId through
@@ -356,6 +387,7 @@ export const requireApprovalPhase: Phase = async (ctx) => {
     if (promotion) {
       if (!outcome.grantId) throw new Error("approved memory promotion missing canonical grant id");
       stampApprovedMemoryPromotion(ctx.args, promotion, outcome.grantId);
+      if (outcome.offerTaken) card.offer?.take();
     }
     rememberApprovedPrivateShares(ctx);
     return CONTINUE;

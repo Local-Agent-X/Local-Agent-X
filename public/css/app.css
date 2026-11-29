@@ -585,7 +585,7 @@ body.platform-darwin #sidebar-agents-controls{top:3px;right:14px}
 .approval-header{display:flex;align-items:center;gap:8px;margin-bottom:6px}
 .approval-icon{color:var(--warn);font-size:1.1rem}
 .approval-title{font-weight:600}
-.approval-context{color:var(--muted);font-family:var(--mono);font-size:.78rem;margin:6px 0;white-space:pre-wrap;word-break:break-word}
+.approval-context{color:var(--muted);font-family:var(--mono);font-size:.78rem;margin:6px 0;white-space:pre-wrap;word-break:break-word;max-height:55vh;overflow-y:auto}
 .approval-args{margin:6px 0;font-family:var(--mono);font-size:.72rem;color:var(--muted)}
 /* A shell ask's whole command: no scroll box and no cut, so the part the card warns about is always on screen. */
 .shell-preview{margin:6px 0}

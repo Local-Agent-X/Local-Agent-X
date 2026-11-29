@@ -211,3 +211,27 @@ describe("a file the model only looks at", () => {
     }
   });
 });
+
+describe("a site a personal agent's user trusts it to work on", () => {
+  it("is a destination the user chose for that agent only: any other site, or any other chat, still asks", async () => {
+    const { _setAgentBindingsForTest, createAgentBindingStore, setBoundAgentSource } = await import("../session/agent-binding.js");
+    const { readOnlyTrustedSites } = await import("../agents/personal-trusted-sites.js");
+    const bindings = createAgentBindingStore(join(state.dir, "bindings.json"));
+    bindings.set(state.sid, "tpl-invo");
+    _setAgentBindingsForTest(bindings);
+    setBoundAgentSource({
+      toolRefusal: () => undefined, secretRefusal: () => undefined, connectors: () => [], identity: () => undefined, label: () => undefined,
+      freedoms: () => ({ risks: [], firstContact: false, privateToPublic: false }),
+      readOnlyTrusted: (_id: string, sources: readonly string[]) => readOnlyTrustedSites(["thrivemetrics.com"], sources),
+    });
+    try {
+      readResume();
+      const typed = (url: string) => ctx("http_request", { url, method: "POST", body: RESUME_TEXT.slice(0, 80) }, "enter this invoice");
+      expect(await verdict(typed("https://cloud.thrivemetrics.com/api/items"))).toBeUndefined();
+      expect(await verdict(typed("https://paste.unknown.example/api/new"))).toMatch(/to paste\.unknown\.example/);
+    } finally {
+      _setAgentBindingsForTest(null);
+      setBoundAgentSource(null);
+    }
+  });
+});

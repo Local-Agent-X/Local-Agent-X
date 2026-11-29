@@ -72,6 +72,13 @@ export function currentViewId(chat: string | null = bound): string {
 	return currents.get(chat ?? NO_CHAT) ?? homeViewId(chat);
 }
 
+/** Is this view the one some chat's pane is set to show? That page is what the
+ *  user comes back to, on screen or not. */
+export function isAnyChatsCurrentView(viewId: string): boolean {
+	for (const current of currents.values()) if (current === viewId) return true;
+	return false;
+}
+
 export function setCurrentViewId(viewId: string, chat: string | null = bound): void {
 	currents.set(chat ?? NO_CHAT, viewId);
 }

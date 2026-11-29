@@ -28,7 +28,7 @@ import type { BrowserObservation } from "../../browser/observation-types.js";
 import type { ToolRisk } from "../../autonomy/risk.js";
 import { getApprovalManager } from "../../approval-manager.js";
 import { decisionRequiresPrompt, getRiskDecision } from "../../approval-decision.js";
-import { boundAgentBrowser } from "../../session/agent-binding.js";
+import { boundAgentBrowser, boundAgentReadOnlyTrusted } from "../../session/agent-binding.js";
 import { blockedSiteOf, blockedSiteRefusal } from "../../agents/personal-browser.js";
 import { blocked, declined, needsUser } from "../result-helpers.js";
 import { toolCallIdOf, unattendedCall, userGrantOf } from "../../tool-execution/internal-args.js";
@@ -148,6 +148,10 @@ export async function agentCommitGate(
   const commit = await commitControlOf(action, args, look);
   if (!commit || !decisionRequiresPrompt(getRiskDecision(commit.kind.risk, sessionId))) return null;
   const site = siteOf(pageUrl);
+  // Submitting a form on a site the user trusts this agent to work on is its
+  // job (Apply, Save, Confirm in the inventory system it enters invoices in).
+  // Deleting, paying, sending a message and publishing still ask, there too.
+  if (commit.kind.risk === "network-write" && boundAgentReadOnlyTrusted(sessionId, [site])) return null;
   const ask = `Press "${commit.label}" on ${site}. This would ${commit.kind.doing} there, and this agent asks before it does that.`;
   if (!onEvent || unattendedCall(args)) {
     return needsUser(blocked(

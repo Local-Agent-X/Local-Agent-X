@@ -126,6 +126,16 @@ describe("an agent's tools, by capability", () => {
     expect(store.get(id)!.allowedTools).not.toContain("request_secret");
   });
 
+  it("the settings save the sites it may learn from, each as its site, and refuse what is not one", async () => {
+    const { body } = await call("POST", "/api/personal-agents", { name: "Invo", job: "Enter invoices." }, "operator");
+    const id = body.agent!.id;
+    const ok = await call("PATCH", `/api/personal-agents/${id}`, { trustedSites: ["https://cloud.thrivemetrics.com/x"] }, "operator");
+    expect((ok.body as unknown as { agent: { trustedSites: string[] } }).agent.trustedSites).toEqual(["thrivemetrics.com"]);
+    expect((await call("PATCH", `/api/personal-agents/${id}`, { trustedSites: ["email_read"] }, "operator")).status).toBe(400);
+    expect((await call("PATCH", `/api/personal-agents/${id}`, { trustedSites: ["evil.example"] }, "agent")).status).toBe(403);
+    expect(store.get(id)!.personal!.trustedSites).toEqual(["thrivemetrics.com"]);
+  });
+
   it("only the user asks for a suggestion, and only for a described job", async () => {
     expect((await call("POST", "/api/personal-agents/suggest-capabilities", { description: "Enter invoices." }, "agent")).status).toBe(403);
     expect((await call("POST", "/api/personal-agents/suggest-capabilities", { description: " " }, "operator")).status).toBe(400);

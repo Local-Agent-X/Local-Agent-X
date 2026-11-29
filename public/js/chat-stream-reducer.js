@@ -331,7 +331,7 @@
             expiresAt: typeof event.expiresAt === 'number' ? event.expiresAt : null,
             // false = the server will not remember an answer to this ask, so the
             // card offers no "Always for this session"; absent = older emitter.
-            rememberable: event.rememberable !== false,
+            rememberable: event.rememberable !== false, offer: typeof event.offer === 'string' && event.offer ? event.offer : null,
             // Typed preview (a publish ask's pre-publish review); null = none.
             preview: event.preview || null,
             status: 'pending',

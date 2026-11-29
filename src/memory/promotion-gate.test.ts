@@ -386,13 +386,30 @@ describe("describePromotionForHuman — the approval card a non-engineer can act
     expect(describePromotionForHuman({ ...base, content: "x", target: "memory:profile:user-field" })).toContain("your saved profile");
   });
 
-  it("shows a batched remember as a count plus the first items — never a 240-char collapse hiding 23 facts", () => {
-    const facts = Array.from({ length: 25 }, (_, i) => `Fact number ${i} about the user`);
+  // The owner approved a card that showed three items cut at 120 characters and
+  // "…and 2 more" (2026-11-29): a person must see everything they approve.
+  it("shows a batched remember as a count and every item in full", () => {
+    const facts = Array.from({ length: 25 }, (_, i) => `Fact number ${i} about the user, ${"with a long tail ".repeat(10)}end ${i}`);
     const msg = describePromotionForHuman({ ...base, content: facts.join("\n"), target: "memory:retain" });
     expect(msg).toContain("Save these 25 facts");
-    expect(msg).toContain("• Fact number 0 about the user");
-    expect(msg).toContain("• Fact number 2 about the user");
-    expect(msg).toContain("…and 22 more");
+    for (let i = 0; i < 25; i++) expect(msg).toContain(`end ${i}`);
+    expect(msg).not.toContain("more");
+  });
+
+  it("shows an agent's note as written, line breaks kept, never counted as facts", () => {
+    const note = "## Adding a new product in Thrive\n1. Catalog → Products → **Create Product**.\n2. Always fill: **Product Name**, **Categories**, **Cost**. Barcode/UPC left blank (follow-up list).";
+    const msg = describePromotionForHuman({ ...base, content: note, target: "memory:agent-notes" }, ["cloud.thrivemetrics.com"], true);
+    expect(msg).toContain("Save this to this agent's own notes");
+    expect(msg).toContain(note);
+    expect(msg).not.toContain("facts");
+    expect(msg).toContain("Trusted sites");
+  });
+
+  it("names every source it read, and points to Trusted sites only in an agent's chat", () => {
+    const read = ["a.com", "b.com", "c.com", "d.com", "e.com"];
+    const msg = describePromotionForHuman({ ...base, content: "x", target: "memory:daily-log" }, read);
+    expect(msg).toContain("this chat read a.com, b.com, c.com, d.com, e.com");
+    expect(msg).not.toContain("Trusted sites");
   });
 
   it("counts declared items, not sentences — the card cannot understate a multi-sentence batch", () => {
@@ -409,9 +426,13 @@ describe("describePromotionForHuman — the approval card a non-engineer can act
     const whole = describePromotionForHuman({ ...base, content: note, target: "memory:daily-log" });
     expect(whole).not.toContain("…");
     expect(whole).not.toContain("\t"); // one-lined, not a wall of text
+    // A 2,000-character note is shown whole too; only a runaway past what a
+    // card can hold (12,000) is cut, and the cut says where the rest is.
     const long = "word ".repeat(400);
-    const cut = describePromotionForHuman({ ...base, content: long, target: "memory:daily-log" });
-    expect(cut).toContain("…");
-    expect(cut.length).toBeLessThan(1350);
+    expect(describePromotionForHuman({ ...base, content: long, target: "memory:daily-log" })).not.toContain("…");
+    const runaway = "word ".repeat(3000);
+    const cut = describePromotionForHuman({ ...base, content: runaway, target: "memory:daily-log" });
+    expect(cut).toContain('more characters, in "args" below');
+    expect(cut.length).toBeLessThan(12_200);
   });
 });

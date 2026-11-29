@@ -28,6 +28,7 @@ const sink = () => {};
 let dir = "";
 let freed: ToolRisk[] = [];
 let browser: BoundAgentBrowser = { own: true, blockedSites: [] };
+let trusted: string[] = [];
 const prevDataDir = process.env.LAX_DATA_DIR;
 
 beforeEach(() => {
@@ -35,6 +36,7 @@ beforeEach(() => {
   process.env.LAX_DATA_DIR = dir;
   approvals.asked.length = 0; approvals.answer = true;
   freed = [];
+  trusted = [];
   browser = { own: true, blockedSites: [] };
   const bindings = createAgentBindingStore(join(dir, "bindings.json"));
   bindings.set(AGENT, "tpl-steve");
@@ -44,6 +46,7 @@ beforeEach(() => {
     toolRefusal: () => undefined, secretRefusal: () => undefined, connectors: () => [], identity: () => undefined, label: () => undefined,
     freedoms: (): BoundAgentFreedoms => ({ risks: freed, firstContact: false, privateToPublic: false }),
     browser: () => browser,
+    readOnlyTrusted: (_id: string, sources: readonly string[]) => sources.length > 0 && sources.every((s) => trusted.some((t) => s === t || s.endsWith(`.${t}`))),
   });
 });
 
@@ -136,6 +139,27 @@ describe("a personal agent pressing Send on a web page", () => {
   it("a click that commits nothing is never asked about", async () => {
     expect(await agentCommitGate("click", { ref: 4 }, GMAIL, RUN, undefined, page({ id: 4, name: "Compose" }))).toBeNull();
     expect(await agentCommitGate("snapshot", {}, GMAIL, RUN, undefined, send)).toBeNull();
+  });
+});
+
+describe("a site the user trusts the agent to work on", () => {
+  const THRIVE = "https://cloud.thrivemetrics.com/items/42";
+
+  it("submits its forms without asking (Apply, Save, Confirm); deleting, paying and sending there still ask", async () => {
+    trusted = ["thrivemetrics.com"];
+    expect(await agentCommitGate("click", { ref: 1 }, THRIVE, AGENT, sink, page({ id: 1, name: "Apply" }))).toBeNull();
+    expect(await agentCommitGate("click", { ref: 2 }, THRIVE, RUN, undefined, page({ id: 2, name: "Confirm" }))).toBeNull();
+    expect(approvals.asked).toEqual([]);
+    await agentCommitGate("click", { ref: 3 }, THRIVE, AGENT, sink, page({ id: 3, name: "Delete item" }));
+    await agentCommitGate("click", { ref: 4 }, THRIVE, AGENT, sink, page({ id: 4, name: "Pay now" }));
+    await agentCommitGate("click", { ref: 5 }, THRIVE, AGENT, sink, page({ id: 5, name: "Send" }));
+    expect(approvals.asked.map((a) => (a.args as { control: string }).control)).toEqual(["Delete item", "Pay now", "Send"]);
+  });
+
+  it("a site it does not trust still asks before a submit", async () => {
+    trusted = ["thrivemetrics.com"];
+    await agentCommitGate("click", { ref: 1 }, "https://evil.example/form", AGENT, sink, page({ id: 1, name: "Apply" }));
+    expect(approvals.asked).toHaveLength(1);
   });
 });
 

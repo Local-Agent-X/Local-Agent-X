@@ -16,6 +16,7 @@ const { checkSessionPolicy } = await import("../session/policy.js");
 const { hiddenForSession, toolsTagged } = await import("../tool-registry.js");
 const registry = await import("../browser/session-owner-registry.js");
 const personal = await import("./personal.js");
+const { personalAgentIdentity } = await import("./personal-identity.js");
 const { personalRunTools } = await import("./personal-runs.js");
 const { blockedSiteOf, browserOf, otherDoors, parseBlockedSites, registrableSiteOf } = await import("./personal-browser.js");
 
@@ -55,9 +56,9 @@ describe("every personal agent holds a browser", () => {
   });
 
   it("is told what its browser carries", () => {
-    expect(personal.personalAgentIdentity(template())).toMatch(/sign-ins of its own, separate from the user's/);
+    expect(personalAgentIdentity(template())).toMatch(/sign-ins of its own, separate from the user's/);
     personal.updatePersonalAgent(agentId, { browser: "shared" });
-    expect(personal.personalAgentIdentity(template())).toMatch(/carries the user's own sign-ins/);
+    expect(personalAgentIdentity(template())).toMatch(/carries the user's own sign-ins/);
   });
 });
 

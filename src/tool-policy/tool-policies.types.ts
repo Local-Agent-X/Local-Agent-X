@@ -359,7 +359,8 @@ interface ToolPolicyRowFacts {
    *  tools): what the user sees under the reply, nothing on disk or outside
    *  the app. Plan mode lets it through, so the plan can be laid out as steps
    *  while nothing else may change (tools/plan-tools.ts). Absent: plan mode
-   *  judges the call by isReadOnlyCall. Not read anywhere else: the row's
+   *  judges the call by isReadOnlyCall. Also read by a personal agent's approval
+   *  (approval-decision.ts getCallDecision), where such a call asks nothing. Otherwise the row's
    *  `risk` still decides approval, committing and progress. */
   stepListOnly?: true;
   /** The call puts a question to the user and waits for the answer: the arg

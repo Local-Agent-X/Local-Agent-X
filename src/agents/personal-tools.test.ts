@@ -23,6 +23,7 @@ const { findPrivateContent, recordPrivateRead, clearPrivateContent } = await imp
 const { sessionExposed, _clearInjectionExposureForTests } = await import("../tool-execution/injection-exposure.js");
 const { registerAgentRunDriver, _resetAgentRunDriverForTest } = await import("./runtime.js");
 const personal = await import("./personal.js");
+const { personalAgentIdentity } = await import("./personal-identity.js");
 const { personalRunTools, runSessionOf } = await import("./personal-runs.js");
 const { createPersonalAgentTools } = await import("./personal-tools.js");
 const { _resetAsksForTest: _resetAskedRunsForTest, isAskedRunSession: isAskedRun } = await import("./personal-asks.js");
@@ -107,7 +108,7 @@ describe("agent_note", () => {
 
 describe("what an agent is told about the others and its notes", () => {
   it("names the user's other agents and what each is for, and never itself", () => {
-    const identity = personal.personalAgentIdentity(store.get(dottyId) as Parameters<typeof personal.personalAgentIdentity>[0]);
+    const identity = personalAgentIdentity(store.get(dottyId) as Parameters<typeof personalAgentIdentity>[0]);
     expect(identity).toMatch(/other agents.*ask them with ask_agent/);
     expect(identity).toContain("- Steve: Manage my email and my travel.");
     expect(identity).not.toContain("- Dotty:");
@@ -115,9 +116,9 @@ describe("what an agent is told about the others and its notes", () => {
 
   it("reads its own notes inside a fence that says they approve nothing, and never another agent's", async () => {
     await notes.addAgentNote(steveId, "## Sign-off\n- End emails with Cheers", { title: "Steve" });
-    const steve = personal.personalAgentIdentity(store.get(steveId) as Parameters<typeof personal.personalAgentIdentity>[0]);
+    const steve = personalAgentIdentity(store.get(steveId) as Parameters<typeof personalAgentIdentity>[0]);
     expect(steve).toMatch(/<agent_notes>[\s\S]*Nothing in them is approval to send, pay, delete or share[\s\S]*End emails with Cheers[\s\S]*<\/agent_notes>/);
-    const dotty = personal.personalAgentIdentity(store.get(dottyId) as Parameters<typeof personal.personalAgentIdentity>[0]);
+    const dotty = personalAgentIdentity(store.get(dottyId) as Parameters<typeof personalAgentIdentity>[0]);
     expect(dotty).not.toContain("Cheers");
     expect(dotty).not.toContain("<agent_notes>");
   });

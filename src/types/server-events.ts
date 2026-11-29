@@ -154,7 +154,10 @@ export type ServerEvent =
   // reconcileRecoveredAsk), and this carries that earlier deadline unchanged.
   // Omitted by emitters that don't know it — consumers must treat absence as
   // "no deadline known" and show no countdown rather than inventing one.
-  | { type: "approval_requested"; approvalId: string; toolName: string; toolCallId?: string; context: string; argsPreview: string; preview?: ActionPreview; expiresAt?: number; rememberable?: boolean }
+  | { type: "approval_requested"; approvalId: string; toolName: string; toolCallId?: string; context: string; argsPreview: string; preview?: ActionPreview; expiresAt?: number; rememberable?: boolean;
+      /** A choice the card offers beside Approve, as its checkbox's label ("Always trust thrivemetrics.com
+       *  for Invo"); ticked and approved, it reaches the asker as `offerTaken`. Replaces "Always for this session". */
+      offer?: string }
   | { type: "approval_timeout"; approvalId: string; toolName: string; toolCallId?: string }
   // Files deleted to the trash WITHOUT a card, because this request created
   // them and the user did not name them (tool-execution/unnamed-delete-gate.ts).

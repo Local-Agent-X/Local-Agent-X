@@ -23,7 +23,7 @@ import { loadProfileName, getSessionProfile } from "./autonomy/profile-store.js"
 import { boundAgentFreedoms } from "./session/agent-binding.js";
 import { classifyToolRisk } from "./autonomy/risk.js";
 import { irreversibleToolReason } from "./irreversible-tools.js";
-import { declaredPaths, hasCapability, pathSpecsForCall, policyRowOf, shellCommandOf, TOOL_PATH_ARGS, wholeToolGrant } from "./tool-registry.js";
+import { changesOnlyStepList, closesTurn, declaredPaths, hasCapability, isReadOnlyCall, pathSpecsForCall, policyRowOf, shellCommandOf, TOOL_PATH_ARGS, wholeToolGrant } from "./tool-registry.js";
 import { TOOL_POLICIES } from "./tool-policy/tool-policies.js";
 import { declaredDestinations, destinationKey } from "./tool-execution/send-destinations.js";
 import { isDisposableTreeDelete, type TreeDeleteScope } from "./tool-execution/disposable-tree-delete.js";
@@ -62,6 +62,22 @@ export function getActiveProfile(sessionId?: string): Profile {
  *  per-session profile override (cron jobs) is honored. */
 export function getToolDecision(toolName: string, sessionId?: string): Decision {
   return decide(getActiveProfile(sessionId), classifyToolRisk(toolName));
+}
+
+/**
+ * What does the active profile say about this call? The tool's risk, except
+ * in a personal agent's session, where a call that changes nothing (a PDF it
+ * was handed, read: isReadOnlyCall) or only this chat's step list
+ * (update_plan, the task tools: changesOnlyStepList), or ends the turn with
+ * its recap (wrap_up: closesTurn), is decided as `safe`.
+ * The agent's rules ask before it writes; those calls write nothing, yet their
+ * tools' tier (`workspace-write`, for the create action or the task store)
+ * made it ask before reading a file the user had just given it (2026-11-29).
+ * Every other session keeps the tool's tier, as before.
+ */
+export function getCallDecision(toolName: string, args: Record<string, unknown>, sessionId?: string): Decision {
+  if (boundAgentFreedoms(sessionId) && (changesOnlyStepList(toolName) || closesTurn(toolName) || isReadOnlyCall(toolName, args))) return getRiskDecision("safe", sessionId);
+  return getToolDecision(toolName, sessionId);
 }
 
 /** What does the active profile say about a specific risk tier? Used to

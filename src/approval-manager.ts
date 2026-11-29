@@ -34,6 +34,7 @@ import { createLogger } from "./logger.js";
 
 export {
   getToolDecision,
+  getCallDecision,
   getRiskDecision,
   decisionRequiresPrompt,
   decisionDenies,
@@ -84,6 +85,8 @@ export interface ApprovalOutcome {
   grantId?: string;
   /** Set on every approved:false resolution. */
   reason?: ApprovalDenyReason;
+  /** The user approved with the card's offer ticked (requestApprovalDetailed `offer`). */
+  offerTaken?: boolean;
 }
 
 interface PendingApproval {
@@ -99,6 +102,8 @@ interface PendingApproval {
   /** Canonical op this card blocks, when the caller is op-scoped. Keys the
    *  durable pendingApproval column + canonical events. */
   opId?: string;
+  /** The card's offer, when it made one. */
+  offer?: string;
   emit: (event: ServerEvent) => void;
 }
 
@@ -178,6 +183,10 @@ class ApprovalManager {
      *  the durable pendingApproval column + approval_requested/resolved
      *  canonical events. Optional: non-op callers keep in-process-only cards. */
     opId?: string;
+    /** A choice beside Approve, shown as the card's checkbox with this label
+     *  in place of "Always for this session". Approved with it ticked, the
+     *  outcome says `offerTaken`; the asker decides what taking it does. */
+    offer?: string;
     emit: (event: ServerEvent) => void;
   }): Promise<ApprovalOutcome> {
     const granted = this.callGrants.take(opts.sessionId, opts.toolName, opts.args);
@@ -251,7 +260,7 @@ class ApprovalManager {
         // window ends, not a fresh 5 minutes after the re-ask.
       }, Math.max(1, requestedAt + APPROVAL_TIMEOUT_MS - Date.now()));
 
-      this.pending.set(id, { resolve, timer, sessionId: opts.sessionId, toolName: opts.toolName, args: opts.args, alwaysAsk: !!opts.alwaysAsk, context: opts.context, opId: opts.opId, emit: opts.emit });
+      this.pending.set(id, { resolve, timer, sessionId: opts.sessionId, toolName: opts.toolName, args: opts.args, alwaysAsk: !!opts.alwaysAsk, context: opts.context, opId: opts.opId, ...(opts.offer ? { offer: opts.offer } : {}), emit: opts.emit });
 
       opts.emit({
         type: "approval_requested",
@@ -272,6 +281,7 @@ class ApprovalManager {
         // An alwaysAsk card is never remembered for the session (resolve()
         // ignores rememberForSession for it), so the UI must not offer to.
         rememberable: !opts.alwaysAsk,
+        ...(opts.offer ? { offer: opts.offer } : {}),
       });
 
       // Durable shadow for op-scoped asks: pendingApproval signal column +
@@ -341,15 +351,18 @@ class ApprovalManager {
     }
   }
 
-  /** Called when user clicks Approve / Deny / Always allow in UI. */
+  /** Called when user clicks Approve / Deny / Always allow in UI. On a card
+   *  that made an offer, the checkbox is the offer: ticked, it is taken, and
+   *  the call is not remembered for the session. */
   resolveApproval(id: string, approved: boolean, rememberForSession = false): boolean {
     const p = this.pending.get(id);
     if (!p) return false;
     clearTimeout(p.timer);
     this.pending.delete(id);
+    const offerTaken = approved && rememberForSession && !!p.offer;
 
     // Destructive ops are never remembered — they must re-confirm every time.
-    if (approved && rememberForSession && !p.alwaysAsk) {
+    if (approved && rememberForSession && !p.alwaysAsk && !p.offer) {
       let auto = this.sessionAutoApprove.get(p.sessionId);
       if (!auto) { auto = new Set(); this.sessionAutoApprove.set(p.sessionId, auto); }
       auto.add(cacheKey(p.toolName, p.args));
@@ -371,7 +384,7 @@ class ApprovalManager {
     this.recordDurableResolve(p, id, approved, approved ? undefined : "declined");
     if (approved) {
       this.suppressed.delete(ekey);
-      p.resolve({ approved: true, grantId: id });
+      p.resolve({ approved: true, grantId: id, ...(offerTaken ? { offerTaken: true } : {}) });
     } else {
       this.suppressed.set(ekey, { ts: Date.now(), reason: "declined" });
       p.resolve({ approved: false, reason: "declined" });

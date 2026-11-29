@@ -186,7 +186,7 @@ function announceApproval(id) {
 function renderApproval(ap) {
   const live = (!ap.status || ap.status === 'pending') && !ap.historical;
   if (!live) return makeApprovalRecord(ap);
-  const card = makeApprovalCard(ap.id, ap.toolName, ap.context, ap.argsPreview, ap.rememberable !== false);
+  const card = makeApprovalCard(ap.id, ap.toolName, ap.context, ap.argsPreview, ap.rememberable !== false, ap.offer);
   card.classList.add('live');
   // A publish ask carries its pre-publish review (chat-render-publish-review.js);
   // a shell ask its whole command (chat-render-shell-preview.js).

@@ -165,6 +165,11 @@ export interface PersonalAgentBlock {
    *  (registrable domains). Kept while it is on its own, where it applies to
    *  nothing. Set only by the user. */
   blockedSites?: string[];
+  /** Sites the user trusts this agent to learn from (registrable domains):
+   *  after its chat or run read only these, it saves to its notes or to memory
+   *  without asking (agents/personal-trusted-sites.ts). Reading anything else
+   *  asks as before. Set only by the user. */
+  trustedSites?: string[];
 }
 
 /** Org-level metadata about an agent definition. Lives separately from

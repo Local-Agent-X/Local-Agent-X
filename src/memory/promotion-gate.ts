@@ -261,17 +261,25 @@ function friendlyTarget(target: string): string {
   return "long-term memory";
 }
 
-/** A single note is shown whole up to this length: the person approving it must
- *  be able to read what they approve (a 240-char cut hid the end of a note). */
-const NOTE_SHOWN_CHARS = 1200;
+/** How much of what is being saved the card shows: all of it, short of a
+ *  runaway. The person approving must read what they approve; cutting each
+ *  item at 120 characters and showing three of them left the owner approving
+ *  text he could not see (2026-11-29). */
+const SHOWN_CHARS_MAX = 12_000;
+
+function shownWhole(text: string): string {
+  return text.length > SHOWN_CHARS_MAX ? `${text.slice(0, SHOWN_CHARS_MAX)}\n…(${text.length - SHOWN_CHARS_MAX} more characters, in "args" below)` : text;
+}
 
 /** Why the card is asking at all, when the chat read something from outside:
- *  without it the card reads as a random interruption. */
-function whyAsking(readFrom: readonly string[]): string {
+ *  without it the card reads as a random interruption. In a personal agent's
+ *  chat, where to stop being asked about a site it works on every day. */
+function whyAsking(readFrom: readonly string[], inAgentChat: boolean): string {
   if (readFrom.length === 0) return "";
-  const named = readFrom.slice(0, 3).join(", ") + (readFrom.length > 3 ? ` and ${readFrom.length - 3} more` : "");
+  const named = readFrom.join(", ");
   return `\n\nI'm asking because this chat read ${named}. After a chat reads outside content, it needs your OK to save ` +
-    "to memory: a page could slip in text dressed up as a note.";
+    "to memory: a page could slip in text dressed up as a note." +
+    (inAgentChat ? " If this agent works on a site you trust, add it under Trusted sites in the agent's settings and it will not ask about that site again." : "");
 }
 
 /** The approval-card question a non-engineer can actually act on: says what is
@@ -280,21 +288,23 @@ function whyAsking(readFrom: readonly string[]): string {
  *  sources, data-lineage/external.ts externalSourcesOf). Replaces the old
  *  "Promote this exact model-originated content… Source=…; target=…" wording
  *  that read as jargon to everyone but its author. */
-export function describePromotionForHuman(promotion: MemoryPromotionClaims, readFrom: readonly string[] = []): string {
+export function describePromotionForHuman(promotion: MemoryPromotionClaims, readFrom: readonly string[] = [], inAgentChat = false): string {
+  const why = whyAsking(readFrom, inAgentChat);
+  // An agent's note is one piece of writing (a heading, numbered steps): shown
+  // as written, line breaks and all, never cut into "facts".
+  if (promotion.target === "memory:agent-notes") {
+    return `Save this to ${friendlyTarget(promotion.target)} so I can use it in future chats?\n\n${shownWhole(promotion.content.trim())}` + why;
+  }
   // Batched remember: one capability covers several facts (one per line).
-  // A human approving 25 facts must SEE that it's 25 facts — collapsing the
-  // batch into a 240-char excerpt would show two and hide the rest.
-  // Same line→fact reading the batch sink uses, so the count is what lands.
+  // A human approving 25 facts must SEE all 25, each in full. Same line→fact
+  // reading the batch sink uses, so the count is what lands.
   const lines = splitDeclaredFacts(promotion.content);
   if (lines.length > 1) {
-    const shown = lines.slice(0, 3).map((line) => `• ${line.length > 120 ? line.slice(0, 120) + "…" : line}`);
-    const more = lines.length - shown.length;
     return `Save these ${lines.length} facts to ${friendlyTarget(promotion.target)} so I can use them in future chats?\n\n` +
-      shown.join("\n") + (more > 0 ? `\n…and ${more} more` : "") + whyAsking(readFrom);
+      shownWhole(lines.map((line) => `• ${line}`).join("\n")) + why;
   }
   const oneLine = promotion.content.trim().replace(/\s+/g, " ");
-  const excerpt = oneLine.length > NOTE_SHOWN_CHARS ? oneLine.slice(0, NOTE_SHOWN_CHARS) + "…" : oneLine;
-  return `Save this to ${friendlyTarget(promotion.target)} so I can use it in future chats?\n\n“${excerpt}”` + whyAsking(readFrom);
+  return `Save this to ${friendlyTarget(promotion.target)} so I can use it in future chats?\n\n“${shownWhole(oneLine)}”` + why;
 }
 
 const UNTRUSTED_MARKERS = EXTERNAL_CONTENT_EVIDENCE_RE;
@@ -365,6 +375,17 @@ export const CLEAN_SELF_SOURCE_SUFFIX = ":clean-self";
 // auto-allowed on a clean session, NOT human-approved.
 export function stampCleanModelPromotion(args: Record<string, unknown>, request: MemoryPromotionRequest): void {
   const capability = mint({ ...request, source: `${request.source}${CLEAN_SELF_SOURCE_SUFFIX}`, origin: "assistant" });
+  Object.defineProperty(args, CAPABILITY, { value: capability, enumerable: false });
+}
+
+export const TRUSTED_SITE_SOURCE_SUFFIX = ":trusted-site";
+
+// A personal agent's session that read only sites its user trusts it to learn
+// from (agents/personal-trusted-sites.ts) saves without a card: the user
+// vouched for those sites ahead of time, for this agent. The distinct suffix
+// keeps the audit trail honest: allowed by the trust list, not clicked.
+export function stampTrustedSitePromotion(args: Record<string, unknown>, request: MemoryPromotionRequest): void {
+  const capability = mint({ ...request, source: `${request.source}${TRUSTED_SITE_SOURCE_SUFFIX}`, origin: "assistant" });
   Object.defineProperty(args, CAPABILITY, { value: capability, enumerable: false });
 }
 

@@ -33,7 +33,7 @@ import { isTrustedDestination, isTrustedEmailRecipient } from "../tools/http-egr
 import { getOwnEmailAddresses } from "../tools/email-config.js";
 import { currentHumanText } from "./unnamed-delete-gate.js";
 import { addApprovalReason, andList } from "./approval-card-text.js";
-import { boundAgentFreedoms } from "../session/agent-binding.js";
+import { boundAgentFreedoms, boundAgentReadOnlyTrusted } from "../session/agent-binding.js";
 import { registrableDomain } from "../browser/registrable-domain.js";
 import { destinationsOf, payloadOf, sendsOffBox, type PrivateGateDeps } from "./private-content-destinations.js";
 import { describeDestination, destinationKey, type Destination } from "./send-destinations.js";
@@ -145,7 +145,10 @@ export async function privateContentGate(ctx: ToolCallContext, deps: PrivateGate
   const attended = ctx.callContext === "local";
   const words = attended ? humanWords(ctx) : "";
   const j: Judge = { words, addresses: new Set(addressesIn(words)), own: new Set(getOwnEmailAddresses()), attended, sessionId, text: sent.text };
-  const fresh = (await destinationsOf(ctx, deps)).filter((d) => !chosenDestination(d, j));
+  // A site the user trusts this personal agent to work on (its settings'
+  // Trusted sites) is a destination the user chose: Invo entering a PDF's
+  // invoice into Thrive is the job (agents/personal-trusted-sites.ts).
+  const fresh = (await destinationsOf(ctx, deps)).filter((d) => !chosenDestination(d, j) && !(d.kind === "site" && boundAgentReadOnlyTrusted(sessionId, [d.host])));
 
   const sources = new Set<string>();
   const dests = new Set<string>();

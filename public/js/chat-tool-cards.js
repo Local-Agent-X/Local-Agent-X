@@ -43,7 +43,10 @@ function toolSummary(name, args) {
   }
 }
 
-function makeApprovalCard(approvalId, toolName, context, argsPreview, rememberable = true) {
+// `offer`: a choice the server offers beside Approve ("Always trust
+// thrivemetrics.com for Invo"). It takes the checkbox's place; ticked and
+// approved, the server reads it as taken (approval-manager.ts resolveApproval).
+function makeApprovalCard(approvalId, toolName, context, argsPreview, rememberable = true, offer) {
   const card = document.createElement('div');
   card.className = 'approval-card';
   card.setAttribute('data-id', approvalId);
@@ -56,7 +59,8 @@ function makeApprovalCard(approvalId, toolName, context, argsPreview, rememberab
     +   '<button class="btn-approve">Approve</button>'
     +   '<button class="btn-deny">Deny</button>'
     // A box the server would ignore is a control that silently does nothing.
-    +   (rememberable ? '<label class="approval-always"><input type="checkbox" class="always-cb"> Always for this session</label>' : '')
+    +   (offer ? '<label class="approval-always approval-offer"><input type="checkbox" class="always-cb"> ' + esc(offer) + '</label>'
+      : rememberable ? '<label class="approval-always"><input type="checkbox" class="always-cb"> Always for this session</label>' : '')
     + '</div>'
     + '<div class="approval-status"></div>';
 
@@ -75,7 +79,7 @@ function makeApprovalCard(approvalId, toolName, context, argsPreview, rememberab
         window.sendApprovalResponse(approvalId, approved, approved && always, opId);
       }
     } catch {}
-    card.querySelector('.approval-status').textContent = approved ? (always ? 'Approved (remembered for session)' : 'Approved') : 'Denied';
+    card.querySelector('.approval-status').textContent = approved ? (always ? (offer ? 'Approved, and ' + offer.charAt(0).toLowerCase() + offer.slice(1) : 'Approved (remembered for session)') : 'Approved') : 'Denied';
     card.classList.add(approved ? 'approved' : 'denied');
     card.querySelectorAll('button').forEach(b => b.disabled = true);
   };

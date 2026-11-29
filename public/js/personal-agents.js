@@ -331,6 +331,12 @@ var laxPersonalAgents = (function () {
     box.appendChild(browser);
     if (window.laxAgentBrowser) window.laxAgentBrowser.paint(browser, agent, connectors);
 
+    // The sites it may learn from without asking (personal-agent-trusted.js).
+    box.appendChild(el('div', 'agent-card-section', 'Trusted sites'));
+    var trusted = el('div', 'agent-trusted');
+    box.appendChild(trusted);
+    if (window.laxAgentTrusted) window.laxAgentTrusted.paint(trusted, agent);
+
     // What it may do without asking (personal-agent-permissions.js).
     box.appendChild(el('div', 'agent-card-section', 'Permissions'));
     var permissions = el('div', 'agent-permissions');
@@ -384,6 +390,8 @@ var laxPersonalAgents = (function () {
       }
       if (permissions.dataset.loaded) patch.freed = window.laxAgentPermissions.readAgent(permissions);
       if (tools.dataset.loaded) patch.tools = window.laxAgentTools.read(tools);
+      var trustedList = window.laxAgentTrusted ? window.laxAgentTrusted.read(trusted) : undefined;
+      if (trustedList) patch.trustedSites = trustedList;
       var helperList = window.laxAgentHelpers ? window.laxAgentHelpers.read(helpers) : undefined;
       if (helperList) patch.helpers = helperList;
       if (browser.dataset.loaded) { var b = window.laxAgentBrowser.read(browser); patch.browser = b.browser; if (b.blockedSites) patch.blockedSites = b.blockedSites; }

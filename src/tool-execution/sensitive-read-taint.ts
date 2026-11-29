@@ -44,7 +44,7 @@ import { realpathDeep, isSanctionedWorkRootEnvFile } from "../security/layer/ind
 import { isDotenvFile } from "../security/layer/sensitive-paths.js";
 import { recordPrivateReadFromResult } from "./private-read-record.js";
 import { createLogger } from "../logger.js";
-import { recordLinks, recordResponseTokens } from "../browser/site-provenance.js";
+import { lastBrowserPageUrl, recordLinks, recordResponseTokens } from "../browser/site-provenance.js";
 import { withMetadata } from "../tools/result-helpers.js";
 
 const logger = createLogger("tool-execution");
@@ -372,8 +372,13 @@ export function applyResultTaintPolicy(
   // delivered content (the spilled tail is reachable only through a later
   // local `read`, which this tool-class axis does not cover).
   if (result && !result.isError && isExternalIngestingTool(toolName)) {
-    const url = typeof args.url === "string" ? ` ${args.url}` : "";
-    recordExternalIngestion(sid, result.content.slice(0, MAX_DELIVERED_RESULT_CHARS), `${toolName}${url}`);
+    // A browser read is named by the page it ended on: a snapshot or a click
+    // names no address, and a navigation can be redirected off the one it named.
+    // So a person sees the site, not "browser", and a trusted site's address
+    // that lands somewhere else is named by where it landed.
+    const asked = typeof args.url === "string" ? args.url : "";
+    const page = outputOf(toolName) === "browser-page" ? lastBrowserPageUrl(sid) || asked : asked;
+    recordExternalIngestion(sid, result.content.slice(0, MAX_DELIVERED_RESULT_CHARS), page ? `${toolName} ${page}` : toolName);
   }
   // Private content (an email body, a personal document): recorded so a send
   // to someone new can be put to the user (private-content-gate.ts).

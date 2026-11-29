@@ -5,7 +5,7 @@
 // step takes and how the step is reported.
 import type { Page } from "playwright";
 import { describe, expect, it, vi } from "vitest";
-import { locate, MAX_ACTIONS_PER_STEP, runStep } from "./driver.js";
+import { locate, MAX_ACTIONS_PER_STEP, PAGE_AFTER_CHARS, pageTextAfter, runStep } from "./driver.js";
 import type { StepActionPlan } from "./step-planner.js";
 
 function fakePage(failOn?: string) {
@@ -113,4 +113,19 @@ describe("locate", () => {
       await browser.close();
     }
   }, 60_000);
+});
+
+describe("pageTextAfter", () => {
+  const pageWith = (text: string) => ({ locator: () => ({ innerText: async () => text }) }) as unknown as Parameters<typeof pageTextAfter>[0];
+
+  it("is the page's visible text, one line per row, cut to what the judge reads", async () => {
+    expect(await pageTextAfter(pageWith("Store editor\n\n  Store name is required  \nSave"))).toBe("Store editor | Store name is required | Save");
+    const long = await pageTextAfter(pageWith("x".repeat(PAGE_AFTER_CHARS + 50)));
+    expect(long).toHaveLength(PAGE_AFTER_CHARS + 1);
+  });
+
+  it("is empty when the page cannot be read", async () => {
+    const broken = { locator: () => ({ innerText: async () => { throw new Error("detached"); } }) } as unknown as Parameters<typeof pageTextAfter>[0];
+    expect(await pageTextAfter(broken)).toBe("");
+  });
 });

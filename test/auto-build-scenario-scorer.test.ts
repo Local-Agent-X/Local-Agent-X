@@ -309,3 +309,21 @@ describe("buildJudgePrompt", () => {
     expect(prompt).toContain("rubric");
   });
 });
+
+// The judge read only "clicked Save; now at <url>" per step: the validation
+// messages and "Saved" of an app that showed them never reached it, and a
+// scenario stuck at 5/10 whatever the app did (Shop Helper, 2026-11-29).
+describe("the judge reads what each page showed", () => {
+  it("puts each step's page text in the trace and scores criteria from it", () => {
+    const prompt = buildJudgePrompt({
+      scenario: { path: "/tmp/s.md", title: "Owner saves", persona: "Owner", steps: ["Click Save with no name"], passCriteria: "An inline message names the store name", raw: "" },
+      steps: [{
+        index: 5, text: "Click Save with no name", action: "click → role=button[name=/Save/i]", outcome: "clicked; now at http://127.0.0.1:5173/",
+        pageAfter: "Store editor | Store name is required | Save", consoleErrors: [], networkFailures: [], status: "ok",
+      }],
+      finalUrl: "http://127.0.0.1:5173/",
+    });
+    expect(prompt).toContain("page_after: Store editor | Store name is required | Save");
+    expect(prompt).toContain("a criterion is met when a page_after shows it");
+  });
+});

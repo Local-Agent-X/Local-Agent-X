@@ -40,8 +40,13 @@ export interface ScoreStep {
   text: string;
   /** What the driver actually did this step. */
   action: string;
-  /** Outcome — what the page looked like after. */
+  /** What each action did ("clicked X; now at <url>"). */
   outcome: string;
+  /** The page's visible text once the step was done, cut to a length the
+   *  judge can read for every step. What the judge checks the scenario's
+   *  criteria against: a validation message, "Saved", the values after a
+   *  reload. Absent when the page could not be read. */
+  pageAfter?: string;
   /** Console errors observed during this step. */
   consoleErrors: string[];
   /** Network failures (4xx/5xx, aborted, refused). */

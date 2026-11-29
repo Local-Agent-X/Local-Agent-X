@@ -84,9 +84,11 @@ export async function driveScenario(opts: DriverOptions): Promise<DriverTrace> {
       const stepText = opts.scenario.steps[i];
 
       const ran = await runStep(page, stepText, opts.scenario.title, currentStepIndex);
+      const pageAfter = await pageTextAfter(page);
       stepResults.push({
         index: currentStepIndex, text: stepText,
         ...ran,
+        ...(pageAfter ? { pageAfter } : {}),
         consoleErrors: stepConsoleErrors.get(currentStepIndex) || [],
         networkFailures: stepNetworkFailures.get(currentStepIndex) || [],
       });
@@ -150,6 +152,22 @@ export async function runStep(
     }
   }
   return { action: actions.join("; "), outcome: outcomes.join("; "), status };
+}
+
+/** How much of the page's text the judge reads per step. */
+export const PAGE_AFTER_CHARS = 1500;
+
+/**
+ * The page's visible text once a step is done, for the judge. Without it the
+ * judge read only "clicked Save; now at <url>": the validation messages, the
+ * "Saved" confirmation, the values after a reload and the empty Insights page
+ * of an app that showed all of them never reached it, and a scenario stuck at
+ * 5/10 whatever the app did (Shop Helper, 2026-11-29).
+ */
+export async function pageTextAfter(page: Pick<Page, "locator">): Promise<string> {
+  const text = await page.locator("body").innerText().catch(() => "");
+  const flat = text.replace(/[ \t]+/g, " ").replace(/\s*\n\s*/g, " | ").trim();
+  return flat.length > PAGE_AFTER_CHARS ? `${flat.slice(0, PAGE_AFTER_CHARS)}…` : flat;
 }
 
 async function takeSnapshot(page: Page): Promise<string> {

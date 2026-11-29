@@ -3,10 +3,10 @@
 // modelled so the wrap is observable and no test reaches a real cage; the dev
 // server that runs in place of the shell is a real node HTTP server.
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 
 const seam = vi.hoisted(() => ({
   proofPending: false,
@@ -187,6 +187,43 @@ describe("launchApp", () => {
       await app.stop();
     }
   });
+
+  // The judge app of a scoring a restart cut off ran from the main project
+  // folder, and chunk 7's judge, starting from its worktree, swept only the
+  // worktree and was refused (Shop Helper, 2026-11-29).
+  it("from a worktree, also ends an orphan the main project folder left on the port, and never one this server runs", async () => {
+    const { execFileSync } = await import("node:child_process");
+    const main = join(dir, "main");
+    const tree = join(dir, "tree");
+    mkdirSync(main, { recursive: true });
+    const git = (args: string[], cwd: string) => execFileSync("git", args, { cwd, stdio: "ignore" });
+    git(["init", "-q", "-b", "main"], main);
+    writeFileSync(join(main, "README.md"), "x");
+    git(["add", "."], main);
+    git(["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "base"], main);
+    git(["worktree", "add", "-q", "-b", "c7", tree], main);
+
+    const left = (await import("node:http")).createServer((_q, s) => s.end("a scoring a restart cut off"));
+    const port = await freePort();
+    await new Promise<void>((resolve) => left.listen(port, "127.0.0.1", resolve));
+    const swept: Array<[string, number | undefined]> = [];
+    const endLeftovers = async (folder: string, serverPid?: number) => {
+      swept.push([folder, serverPid]);
+      if (resolve(folder) !== resolve(main)) return { ended: [], kept: [] };
+      left.closeAllConnections();
+      await new Promise((resolve) => left.close(resolve));
+      return { ended: [{ pid: 1, name: "node.exe" }], kept: [] };
+    };
+    const launch = { start: "npm run dev", readyUrl: `http://127.0.0.1:${port}/`, readyTimeoutMs: 15_000, env: { PORT: String(port) } };
+    const app = await launchApp(tree, launch, undefined, 0, { endLeftovers });
+    try {
+      expect(swept.map(([f]) => resolve(f))).toEqual([resolve(tree), resolve(main)]);
+      expect(swept[1][1]).toBe(0);
+      expect(seam.wrapped).toHaveLength(1);
+    } finally {
+      await app.stop();
+    }
+  }, 30_000);
 
   it("starts the app with its launch file's test-mode settings, under the launcher's own", async () => {
     const port = await freePort();

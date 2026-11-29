@@ -17,6 +17,8 @@
 
 import { endLeftoverProcessesIn } from "../../agency/worktree-leftovers.js";
 import type { ChildProcess } from "node:child_process";
+import { dirname, resolve } from "node:path";
+import { composeGitArgs, execGit } from "../../git-safety.js";
 import { killProcessGroup, killProcessGroupSync } from "../../process-tree-kill.js";
 import { getSandboxStatus } from "../../sandbox/index.js";
 import { evaluateShellCommand } from "../../security/layer/index.js";
@@ -112,6 +114,17 @@ export async function launchApp(
     const swept = await deps.endLeftovers(projectDir);
     const freeBy = Date.now() + STOP_WAIT_MS;
     while (swept.ended.length > 0 && Date.now() < freeBy && await ping(url)) await new Promise((r) => setTimeout(r, 100));
+    // A worktree's app shares its port with the project's own. What a run
+    // that is gone left in the main folder held the port too: the judge app
+    // of a scoring cut off by a restart refused chunk 7's judging (Shop
+    // Helper, 2026-11-29). Only orphans there (server pid 0 matches no
+    // process): an app this server runs from the main folder is in use.
+    const home = await mainCheckoutOf(projectDir);
+    if (home && resolve(home) !== resolve(projectDir) && await ping(url)) {
+      const orphans = await deps.endLeftovers(home, 0);
+      const freeAt = Date.now() + STOP_WAIT_MS;
+      while (orphans.ended.length > 0 && Date.now() < freeAt && await ping(url)) await new Promise((r) => setTimeout(r, 100));
+    }
     if (await ping(url)) {
       throw new LaunchRefused(`something is already answering at ${url}, so the judge would score it instead of the app it starts. Stop whatever is serving there, then score again.`);
     }
@@ -164,6 +177,16 @@ export async function launchApp(
 
   await stop();
   throw new Error(`dev server did not become ready at ${url} within ${launch.readyTimeoutMs}ms`);
+}
+
+/** The main checkout a worktree belongs to (the folder itself when it is one); null outside git. */
+async function mainCheckoutOf(dir: string): Promise<string | null> {
+  try {
+    const common = (await execGit(composeGitArgs(["rev-parse", "--path-format=absolute", "--git-common-dir"]), { cwd: dir, timeout: 10_000 })).trim();
+    return common ? dirname(common) : null;
+  } catch {
+    return null; // not a git folder: there is no main checkout to look in
+  }
 }
 
 async function ping(url: string): Promise<boolean> {

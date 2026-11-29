@@ -46,6 +46,33 @@ beforeEach(() => {
 });
 afterEach(() => _resetWorkClaimsForTest());
 
+// Shop Helper, 2026-11-28: two build workers paused before a restart stayed
+// "working now" in the panel, with same-files warnings against their own
+// build's reviewer, though nothing could ever run them again.
+describe("a worker paused before this server started", () => {
+  const file = () => join(main, "src", "voice", "stt.ts");
+
+  it("is no longer working: it reads as lately, then gone, and raises no clash as a live agent", () => {
+    op("op-old", "agent", "paused", "Chunk 1/10: Project skeleton");
+    recordClaims({ sessionId: "agent-old", opId: "op-old", paths: [file()], source: "written" });
+    // Paused in this server's lifetime: it can still be resumed here.
+    _setWorkClaimsForTest({ serverStartedAt: clock - 60_000 });
+    expect(liveHolders().find((h) => h.sessionId === "agent-old")?.state).toBe("active");
+    // The server restarted after the pause.
+    _setWorkClaimsForTest({ serverStartedAt: clock + 60_000 });
+    expect(liveHolders().find((h) => h.sessionId === "agent-old")?.state).toBe("recent");
+    clock += RECENT_MS + 1;
+    expect(liveHolders().find((h) => h.sessionId === "agent-old")).toBeUndefined();
+  });
+
+  it("a chat's paused turn still counts: it is the user's to resume", () => {
+    op("op-chat", "interactive", "paused", "fix the voice pipeline");
+    recordClaims({ sessionId: "chat-paused", opId: "op-chat", paths: [file()], source: "written" });
+    _setWorkClaimsForTest({ serverStartedAt: clock + 60_000 });
+    expect(liveHolders().find((h) => h.sessionId === "chat-paused")?.state).toBe("active");
+  });
+});
+
 describe("repo placement", () => {
   it("puts the main checkout and its worktree in one coordination space", () => {
     const a = locateInRepo(join(main, "src", "voice", "stt.ts"));

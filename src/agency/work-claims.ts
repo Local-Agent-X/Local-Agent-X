@@ -77,6 +77,10 @@ let now: () => number = Date.now;
 // Looked up at call time: a module that mocks the op store need not name readOp.
 let opReader: ((opId: string) => Op | null) | null = null;
 const readOpFor = (opId: string): Op | null => (opReader ?? readOp)(opId);
+// When this server process started; a test sets its own.
+const PROCESS_STARTED_AT = Date.now() - process.uptime() * 1000;
+let startedAtOverride: number | null = null;
+const serverStartedAt = (): number => startedAtOverride ?? PROCESS_STARTED_AT;
 
 function holdersDir(): string {
   return dirOverride ?? join(getLaxDir(), "coordination", "holders");
@@ -138,10 +142,23 @@ function bothBuildWorkers(a: string | undefined, b: string | undefined): boolean
   return builds(a) && builds(b);
 }
 
+/**
+ * A worker paused before this server started. A spawned run is driven from
+ * inside the server that started it, so that run cannot go on: the build
+ * replaces it with a new worker, and its op stays "paused" for good. Counted
+ * as working, two of them sat in the panel as "working now" with same-files
+ * warnings against their own build's skeptic, and the build's lead spent a
+ * turn finding out whether dead workers were blocking it (Shop Helper,
+ * 2026-11-28). A chat's paused turn is the user's to resume and still counts.
+ */
+function pausedBeforeThisServer(h: WorkHolder, op: Op): boolean {
+  return h.kind === "worker" && op.status === "paused" && Date.parse(h.lastActiveAt) < serverStartedAt();
+}
+
 /** Whether a holder is working now, between messages, lately, or gone. */
 export function holderState(h: WorkHolder): HolderState {
   const op = h.opId ? readOpFor(h.opId) : null;
-  const working = op && ["pending", "running", "paused", "needs-input"].includes(op.status) && !isLeaseExpired(op);
+  const working = op && ["pending", "running", "paused", "needs-input"].includes(op.status) && !isLeaseExpired(op) && !pausedBeforeThisServer(h, op);
   if (working) return "active";
   const age = now() - Date.parse(h.lastActiveAt);
   // A worker that declared its area at spawn has no op on record until its
@@ -367,15 +384,16 @@ function notifyClaimsChanged(): void {
 }
 
 /** Test seams: the folder, the clock and the op reader. */
-export function _setWorkClaimsForTest(opts: { dir?: string | null; clock?: () => number; readOp?: (id: string) => Op | null }): void {
+export function _setWorkClaimsForTest(opts: { dir?: string | null; clock?: () => number; readOp?: (id: string) => Op | null; serverStartedAt?: number }): void {
   if (opts.dir !== undefined) dirOverride = opts.dir;
+  if (opts.serverStartedAt !== undefined) startedAtOverride = opts.serverStartedAt;
   if (opts.clock) now = opts.clock;
   if (opts.readOp) opReader = opts.readOp;
   cache = null;
 }
 
 export function _resetWorkClaimsForTest(): void {
-  dirOverride = null; now = Date.now; opReader = null; cache = null; sessionOps.clear();
+  dirOverride = null; now = Date.now; opReader = null; cache = null; startedAtOverride = null; sessionOps.clear();
   if (notifyTimer) clearTimeout(notifyTimer);
   notifyTimer = null; onChanged = null;
 }

@@ -518,7 +518,8 @@ function setChunkAside(ctx: RunContext, r: BuiltChunk): void {
   });
   const gate = r.finalOutcome.findings.find(f => f.action === "halt" || f.action === "push_back")?.gate || "";
   appendHalt(opts.projectDir, { chunk: d.chunk.number, gate, reason: reason.slice(0, 200) });
-  recordSetAside(opts.projectDir, d.chunk.number, kept ? d.branch : undefined, reason);
+  const parkedOn = r.finalOutcome.parkedOn;
+  recordSetAside(opts.projectDir, d.chunk.number, kept ? d.branch : undefined, parkedOn ? [] : reason, undefined, parkedOn);
 }
 
 /** Set aside a chunk that passed its review but whose work could not be merged

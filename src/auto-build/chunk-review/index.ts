@@ -70,6 +70,10 @@ export interface ChunkReviewOutcome {
   owed?: OwedOnChunk[];
   /** The chunk's scenario scores and the skeptic's verdict, when it was judged. */
   judging?: ChunkJudging;
+  /** Set aside on a question for the owner (the lead's "park"), not on a
+   *  finding: a run that resumes it has the question settled, and its worker is
+   *  not told to fix it (failure-recovery.ts recordSetAside). */
+  parkedOn?: string;
 }
 
 const ACTION_RANK: Record<ReviewAction, number> = {

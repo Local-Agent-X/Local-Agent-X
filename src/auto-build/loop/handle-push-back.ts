@@ -215,7 +215,7 @@ async function finalLeadSay(opts: HandlePushBackOptions, round: Round, n: number
   if (plan.kind === "land") return { finalOutcome: plan.outcome, finalAction: "proceed" };
   // A finish fix the lead did not land still keeps what it fixed, unless the lead parked it for the owner.
   if (!(plan.kind === "halt" && plan.parked) && landsWhatItFixed(round.chunk, round.outcome)) return null;
-  return { finalAction: "halt", finalOutcome: { ...round.outcome, reasoning: plan.kind === "halt" ? plan.reasoning : round.outcome.reasoning } };
+  return { finalAction: "halt", finalOutcome: { ...round.outcome, reasoning: plan.kind === "halt" ? plan.reasoning : round.outcome.reasoning, ...(plan.kind === "halt" && plan.parked ? { parkedOn: plan.reasoning } : {}) } };
 }
 
 /** A finish fix out of rounds that fixed what it could without making the app
@@ -241,7 +241,7 @@ export async function handlePushBack(opts: HandlePushBackOptions): Promise<Handl
     opts.onRound?.(n, [...earlier, round.outcome.reasoning]);
     const { plan: next, byLead } = await nextRound(opts, round, n, earlier, repeated);
     if (next.kind === "halt") {
-      return { finalAction: "halt", finalOutcome: { ...round.outcome, reasoning: next.reasoning } };
+      return { finalAction: "halt", finalOutcome: { ...round.outcome, reasoning: next.reasoning, ...("parked" in next && next.parked ? { parkedOn: next.reasoning } : {}) } };
     }
     if (next.kind === "land") return { finalOutcome: next.outcome, finalAction: "proceed" };
     // The same worker goes on, unless the lead asks for a fresh one or, with

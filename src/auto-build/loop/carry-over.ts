@@ -16,7 +16,7 @@ import { dirname, isAbsolute, join } from "node:path";
 import { FIX_THE_CLASS } from "../chunk-review/skeptic-bar.js";
 import { git, gitWritingCommit } from "../../agency/worktree-core.js";
 import { conflictedFiles } from "../../agency/worktree-merge-conflicts.js";
-import { setAsideRecordFor } from "../failure-recovery.js";
+import { PARKED_FOR_OWNER, setAsideRecordFor } from "../failure-recovery.js";
 import type { ParsedChunk } from "../plan-parser.js";
 import type { EmitFn } from "./types.js";
 
@@ -27,14 +27,20 @@ export interface CarryOver {
   findings: string[];
   /** Paused mid-build: the fix round it was on (failure-recovery.ts). */
   round?: number;
+  /** Set aside on a question for the owner, which resuming the build settled. */
+  parkedOn?: string;
 }
 
 /** What an earlier run left for `chunk`, or null when it was never set aside. */
 export function carryOverFor(projectDir: string, chunk: number): CarryOver | null {
   const record = setAsideRecordFor(projectDir, chunk);
-  if (!record || (!record.branch && record.findings.length === 0)) return null;
+  if (!record || (!record.branch && record.findings.length === 0 && !record.parkedOn)) return null;
   const branch = record.branch && branchExists(record.branch, projectDir) ? record.branch : undefined;
-  return { ...(branch ? { branch } : {}), findings: record.findings, ...(record.round != null ? { round: record.round } : {}) };
+  // A record from before parks were kept apart holds the question as a finding.
+  const parks = record.findings.filter((f) => f.startsWith(PARKED_FOR_OWNER));
+  const findings = record.findings.filter((f) => !f.startsWith(PARKED_FOR_OWNER));
+  const parkedOn = record.parkedOn ?? parks[parks.length - 1];
+  return { ...(branch ? { branch } : {}), findings, ...(record.round != null ? { round: record.round } : {}), ...(parkedOn ? { parkedOn } : {}) };
 }
 
 function branchExists(branch: string, cwd: string): boolean {
@@ -180,11 +186,18 @@ export function carryOverBrief(carry: CarryOver, merged: boolean, conflicted: re
         ? `${before} ${conflictBrief(carry.branch, conflicted)}`
         : `${before} Its work on branch '${carry.branch}' no longer merges with the current base, so you start fresh: read it (git show ${carry.branch}) and reuse what still applies.`
     : before;
+  // The question it was set aside on is not something to fix: the build was
+  // resumed, which settles it. Listed as a finding, it stopped a worker in 17
+  // seconds as "blocked" on a question already answered (Shop Helper, 2026-11-29).
+  const parked = carry.parkedOn
+    ? `\n\nIt was set aside on a question for the owner, and the build has been resumed since, so that question is settled; ` +
+      `do not stop on it: ${carry.parkedOn.replace(PARKED_FOR_OWNER, "").replace(/\s+/g, " ").trim()}`
+    : "";
   const found = carry.findings.length
     ? `\n\nWhat the reviews found in earlier runs. Fix each. ${FIX_THE_CLASS} Keep every one of them fixed:\n` +
       carry.findings.map((f) => `- ${f.replace(/\s+/g, " ").trim()}`).join("\n")
     : "";
-  return work + found;
+  return work + parked + found;
 }
 
 /** The opening of the worker's brief when its tree is the one a restart cut

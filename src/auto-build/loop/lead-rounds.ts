@@ -36,7 +36,7 @@ import type { BuildLeadRef } from "../advisor/lead-chat.js";
 import { applyAdditiveSpecAmendment, commitSpecAmendment } from "../loop-effects.js";
 import { safeGet, type EmitFn } from "./types.js";
 import { appendSplitChunks } from "./split-chunks.js";
-import { recordOwed } from "../failure-recovery.js";
+import { PARKED_FOR_OWNER, recordOwed } from "../failure-recovery.js";
 import { refusedCommandCheck } from "../chunk-review/chunk-verdict.js";
 import { renderChunkReport } from "../chunk-review/chunk-report.js";
 
@@ -118,7 +118,7 @@ export async function planLeadRound(a: LeadRoundInput): Promise<LeadRoundPlan | 
 
   switch (decision.action) {
     case "park":
-      return { kind: "halt", reasoning: `The build lead needs the owner to decide: ${decision.question}`, parked: true };
+      return { kind: "halt", reasoning: `${PARKED_FOR_OWNER}${decision.question}`, parked: true };
     case "accept":
       return land(`Accepted by the build lead: ${decision.reasoning}`, `Accepted by the build lead: ${decision.reasoning}`);
     case "owed":

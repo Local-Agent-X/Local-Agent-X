@@ -8,7 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { git } from "../../agency/worktree-core.js";
 import { HARNESS_COMMIT_IDENTITY } from "../../git-safety.js";
-import { recordLanded, recordSetAside, setAsideRecordFor } from "../failure-recovery.js";
+import { PARKED_FOR_OWNER, recordLanded, recordSetAside, setAsideRecordFor } from "../failure-recovery.js";
 import { carryOverBrief, carryOverFor, landedUnrecorded, mergeCarriedWork } from "./carry-over.js";
 import { gateConflictMarkers } from "../chunk-review/conflict-markers.js";
 
@@ -137,6 +137,26 @@ describe("carry-over of a set-aside chunk", () => {
     expect(readFileSync(join(wt, "added.ts"), "utf8")).toContain("extra");
     expect(git(["status", "--porcelain"], wt)).toBe("");
     expect(git(["log", "--format=%P"], wt).split("\n")[0].split(" ")).toHaveLength(2);
+  });
+
+  // The lead parked chunk 5 on a question about LAX's judge. The question went
+  // into the record as a finding, and after the build was resumed the worker
+  // read "fix this", saw it could not, and stopped as blocked in 17 seconds
+  // (Shop Helper, 2026-11-29).
+  it("a question the chunk was parked on is carried as settled, never as a finding to fix", () => {
+    const question = `${PARKED_FOR_OWNER}Should LAX's judge read inside shadow roots?`;
+    const dir = project();
+    recordSetAside(dir, 3, "autobuild/c3-6", [], undefined, question);
+    const carry = carryOverFor(dir, 3)!;
+    expect(carry).toMatchObject({ findings: [], parkedOn: question });
+    const brief = carryOverBrief(carry, true);
+    expect(brief).toContain("that question is settled; do not stop on it: Should LAX's judge read inside shadow roots?");
+    expect(brief).not.toContain("Fix each");
+
+    // A record written before parks were kept apart: the question is a finding.
+    const old = project();
+    recordSetAside(old, 3, "autobuild/c3-6", ["The skeptic broke it: `4 : 1`.", question]);
+    expect(carryOverFor(old, 3)).toMatchObject({ findings: ["The skeptic broke it: `4 : 1`."], parkedOn: question });
   });
 
   it("a kept branch that fails to merge for another reason is dropped and the chunk starts fresh", () => {

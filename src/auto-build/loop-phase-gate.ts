@@ -28,6 +28,7 @@ import { applyAdditiveSpecAmendment, commitSpecAmendment } from "./loop-effects.
 import { consultAdvisor, type AdvisorRecommendation } from "./advisor/index.js";
 import type { ScoreReport } from "./scenario-scorer/types.js";
 import { askLeadBuildCall } from "./advisor/lead-decisions.js";
+import { PARKED_FOR_OWNER } from "./failure-recovery.js";
 
 /** Recovery attempts a phase gets when the build's lead decides them. */
 const LEAD_ATTEMPTS = 4;
@@ -55,7 +56,7 @@ async function leadAttempt(
     chunkNumber: chunk.number, totalChunks,
   }, { signal: opts.signal });
   if (!decision) return null;
-  if (decision.action === "park") return { action: "halt", reason: `The build lead needs the owner to decide: ${decision.question}` };
+  if (decision.action === "park") return { action: "halt", reason: `${PARKED_FOR_OWNER}${decision.question}` };
   return { action: "fix", hint: decision.instruction };
 }
 

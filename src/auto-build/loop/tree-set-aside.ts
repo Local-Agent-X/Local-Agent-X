@@ -125,6 +125,7 @@ export function setChunkAsideInTree(a: TreeSetAsideInput): boolean {
   });
   const gate = a.outcome.findings.find((f) => f.action === "halt" || f.action === "push_back")?.gate || "";
   appendHalt(projectDir, { chunk: chunk.number, gate, reason: reason.slice(0, 200) });
-  recordSetAside(projectDir, chunk.number, branch, reason);
+  const parkedOn = a.outcome.parkedOn;
+  recordSetAside(projectDir, chunk.number, branch, parkedOn ? [] : reason, undefined, parkedOn);
   return true;
 }

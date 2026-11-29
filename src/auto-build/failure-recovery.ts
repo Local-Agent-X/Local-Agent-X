@@ -44,6 +44,11 @@ export interface HaltRecord {
  * and met a new finding every time: label-check's chunk 3 was set aside in
  * four runs, on six branches (2026-11-22). Cleared when the chunk lands.
  */
+/** How a chunk the lead parked for the owner is said to be set aside. Read
+ *  back by carry-over.ts to tell a park in a record written before parks were
+ *  kept apart from findings. */
+export const PARKED_FOR_OWNER = "The build lead needs the owner to decide: ";
+
 export interface SetAsideRecord {
   branch?: string;
   findings: string[];
@@ -51,6 +56,8 @@ export interface SetAsideRecord {
    *  was on, so it goes on from that round. Absent for a chunk set aside after
    *  its rounds, which a later run gives a full budget. */
   round?: number;
+  /** Set aside on a question for the owner, not a finding (ChunkReviewOutcome.parkedOn). */
+  parkedOn?: string;
 }
 
 /**
@@ -133,7 +140,7 @@ function writeBuildState(projectDir: string, state: BuildState): void {
 }
 
 /** Record that `chunk` was set aside: where its work is kept and what was found. */
-export function recordSetAside(projectDir: string, chunk: number, branch: string | undefined, finding: string | string[], round?: number): void {
+export function recordSetAside(projectDir: string, chunk: number, branch: string | undefined, finding: string | string[], round?: number, parkedOn?: string): void {
   const state = readBuildState(projectDir);
   const prior = state.setAside?.[chunk];
   let findings = prior?.findings ?? [];
@@ -144,7 +151,7 @@ export function recordSetAside(projectDir: string, chunk: number, branch: string
   findings = findings.slice(-MAX_CARRIED_FINDINGS);
   // A run that wrote nothing new keeps the branch the earlier work is on.
   const kept = branch ?? prior?.branch;
-  state.setAside = { ...state.setAside, [chunk]: { ...(kept ? { branch: kept } : {}), findings, ...(round != null ? { round } : {}) } };
+  state.setAside = { ...state.setAside, [chunk]: { ...(kept ? { branch: kept } : {}), findings, ...(round != null ? { round } : {}), ...(parkedOn ? { parkedOn: parkedOn.slice(0, CARRIED_FINDING_CHARS) } : {}) } };
   writeBuildState(projectDir, state);
 }
 

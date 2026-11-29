@@ -83,6 +83,20 @@ function withoutAPerson(ctx: Parameters<Phase>[0], promotion: boolean, policyReq
   return terminate(ctx, { rendered: "model", result: parkOrRefuse(ctx, reason, refusal, reviewNote), allowed: false });
 }
 
+/** The gate's reason this call needs a person, in one sentence. */
+function whyAPersonIsAsked(ctx: Parameters<Phase>[0], promotion: boolean, destructive: string | null | undefined): string {
+  if (promotion) return "risky content cannot become durable memory without explicit user approval";
+  if (ctx.policyApprovalReason) return ctx.policyApprovalReason;
+  return destructive ? `irreversible operation (${destructive}) needs confirmation` : "the active autonomy profile says ask";
+}
+
+/** One log line per card, naming the gate that asked and never the call's
+ *  arguments (a command can hold a pasted token): the durable record keeps
+ *  only the tool's name, so a card could not be traced to its cause. */
+function logCard(ctx: Parameters<Phase>[0], need: string): void {
+  logger.info(`[approval] card: ${ctx.tc.name} sess=${ctx.sessionId ?? "default"}${ctx.operationId ? ` op=${ctx.operationId}` : ""}: ${need.replace(/\s+/g, " ").slice(0, 200)}`);
+}
+
 export const requireApprovalPhase: Phase = async (ctx) => {
   const promotion = describeMemoryPromotionRequest(
     ctx.tc.name,
@@ -301,14 +315,9 @@ export const requireApprovalPhase: Phase = async (ctx) => {
   // invariant against the next "local" caller that forgets one. (Calls with
   // nothing to approve never reach here — the fast-path above already
   // continued — so the legitimate sink-less local dispatch is unaffected.)
+  const need = whyAPersonIsAsked(ctx, !!promotion, destructive);
+  if (!granted && ctx.onEvent) logCard(ctx, need);
   if (!granted && !ctx.onEvent) {
-    const need = promotion
-      ? "risky content cannot become durable memory without explicit user approval"
-      : ctx.policyApprovalReason
-        ? ctx.policyApprovalReason
-        : destructive
-          ? `irreversible operation (${destructive}) needs confirmation`
-          : "the active autonomy profile says ask";
     const result: ToolResult = {
       content:
         `BLOCKED: ${ctx.tc.name} requires approval (${need}), but no approval channel ` +

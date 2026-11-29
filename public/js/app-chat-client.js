@@ -12,10 +12,16 @@
 //   await lax.chatHistory('scheduler');        // [{ role: 'user' | 'assistant', text }]
 //   await lax.chatStop('scheduler');           // stop the thread's running turn
 //
+// To talk to one of the user's own agents, name it instead of a persona: the
+// thread then runs as that agent (its instructions, its tools), and its first
+// event says who answered ({ type: 'agent', id, name, icon }).
+//   const agents = await lax.agents();         // [{ id, name, icon }]
+//   const reply = lax.chat('mya', 'What is on tomorrow?', { agent: agents[0].id });
+//
 // A refused call rejects with an Error carrying `code`: 'needs_approval' (the
 // user has not answered yet: tell them to look in Local Agent X, then retry),
 // 'denied', 'busy', 'rate_limited', 'too_many_threads', 'slash_command',
-// 'bad_request', 'bad_thread'.
+// 'bad_request', 'bad_thread', 'no_such_agent', 'thread_has_another_agent'.
 //
 // Injected inline, so nothing here may spell a closing script tag.
 function __laxInstallAppChat(appId, token) {
@@ -61,7 +67,9 @@ function __laxInstallAppChat(appId, token) {
     var started = call(thread, '/messages', {
       method: 'POST',
       headers: Object.assign({ 'Content-Type': 'application/json' }, auth),
-      body: JSON.stringify({ message: message, persona: (options && options.persona) || '' }),
+      body: JSON.stringify(options && options.agent
+        ? { message: message, agent: options.agent }
+        : { message: message, persona: (options && options.persona) || '' }),
       signal: controller.signal,
     });
     // One reader for the one response, whichever way the caller consumes it.
@@ -88,6 +96,11 @@ function __laxInstallAppChat(appId, token) {
   window.lax.chat = chat;
   window.lax.chatHistory = function (thread) {
     return call(thread, '/messages', { headers: auth }).then(function (res) { return res.json(); }).then(function (data) { return data.messages; });
+  };
+  window.lax.agents = function () {
+    return fetch('/api/app-chat/' + appId + '/agents', { headers: auth })
+      .then(function (res) { return res.ok ? res.json() : refusal(res); })
+      .then(function (data) { return data.agents; });
   };
   window.lax.chatStop = function (thread) {
     return call(thread, '/stop', { method: 'POST', headers: auth }).then(function (res) { return res.json(); }).then(function (data) { return data.stopped; });

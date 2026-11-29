@@ -6,6 +6,9 @@
 //        → text/event-stream of AppChatEvent (server/app-chat-turn.ts)
 //   GET  /api/app-chat/<app>/threads/<thread>/messages  → { messages: [{ role, text }] }
 //   POST /api/app-chat/<app>/threads/<thread>/stop      → { stopped }
+//   GET  /api/app-chat/<app>/agents                     → { agents: [{ id, name, icon? }] }
+//   A message may carry `agent: <id>` instead of a persona: the thread then
+//   runs as that personal agent (server/app-chat-turn.ts bindAppThread).
 //
 // On the UI origin, for the Apps page (the operator only: the agent writes the
 // apps, so it is never the one who reads or clears the user's answers):
@@ -26,7 +29,7 @@ import { appChatAnswer, forgetAppChatAnswer, listAppChatGrants } from "../app-ru
 import { inboxAppChatRequest } from "../inbox/app-chat-approval.js";
 import { projectSessionForUI } from "../memory/session-message-log.js";
 import {
-  appChatSessionId, claimAppChatTurn, isAppChatThread, readAppChatMessage, runAppChatTurn, stopAppChatTurn,
+  appChatAgents, appChatSessionId, bindAppThread, claimAppChatTurn, isAppChatThread, readAppChatMessage, runAppChatTurn, stopAppChatTurn,
   type AppChatEvent, type AppChatRefusal,
 } from "../server/app-chat-turn.js";
 
@@ -76,6 +79,9 @@ function threadHistory(ctx: ServerContext, appId: string, thread: string): Array
 async function streamTurn(req: IncomingMessage, res: ServerResponse, ctx: ServerContext, appId: string, thread: string): Promise<true> {
   const body = readAppChatMessage(await safeParseBody(req));
   if ("status" in body) return refuse(res, req, body);
+  // The agent the thread runs as (named now, or bound on an earlier message).
+  const agent = bindAppThread(appId, thread, body.agent);
+  if (agent && "status" in agent) return refuse(res, req, agent);
   const release = claimAppChatTurn(appId, appChatSessionId(appId, thread));
   if (typeof release !== "function") return refuse(res, req, release);
 
@@ -85,7 +91,7 @@ async function streamTurn(req: IncomingMessage, res: ServerResponse, ctx: Server
   // thread's history.
   const send = (event: AppChatEvent) => { if (!res.writableEnded && !res.destroyed) res.write(`data: ${JSON.stringify(event)}\n\n`); };
   try {
-    await runAppChatTurn(ctx, { appId, thread, ...body }, send);
+    await runAppChatTurn(ctx, { appId, thread, message: body.message, persona: body.persona, ...(agent ? { agent } : {}) }, send);
   } finally {
     clearInterval(heartbeat);
     release();
@@ -102,6 +108,13 @@ async function streamTurn(req: IncomingMessage, res: ServerResponse, ctx: Server
 export async function handleAppChatCall(
   method: string, url: URL, req: IncomingMessage, res: ServerResponse, ctx: ServerContext, appId: string, ownOrigins: readonly string[],
 ): Promise<boolean> {
+  if (url.pathname === `${APP_CHAT_PREFIX}${appId}/agents` && method === "GET") {
+    if (!fromOwnPage(method, req, ownOrigins)) return refuse(res, req, { status: 403, code: "wrong_origin", error: "This call is only for the app's own page." });
+    const refusal = grantRefusal(appId);
+    if (refusal) return refuse(res, req, refusal);
+    jsonResponse(res, 200, { agents: appChatAgents() }, req);
+    return true;
+  }
   const match = url.pathname.match(APP_CHAT_PATH);
   if (!match || match[1] !== appId) return false;
   const [, , thread, call] = match;

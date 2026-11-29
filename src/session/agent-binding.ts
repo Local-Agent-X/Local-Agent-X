@@ -26,6 +26,9 @@ export interface AgentBinding {
    *  agent's standing chat. `jobId` is the job the run is for, when it is for
    *  one: the run then holds only that job's connectors. */
   run?: { jobId?: string };
+  /** Present on an app's thread that runs as this agent (server/app-chat-turn.ts):
+   *  the app's own conversation with it, never its standing chat. */
+  app?: { appId: string };
 }
 
 /** A run's binding is kept after the run ends, so a call the user approves
@@ -58,7 +61,7 @@ export function createAgentBindingStore(file: string | (() => string)) {
     },
     /** The agent's standing chat, or null. */
     chatOf(agentId: string): string | null {
-      const found = Object.entries(bindings()).find(([, binding]) => binding.agentId === agentId && !binding.run);
+      const found = Object.entries(bindings()).find(([, binding]) => binding.agentId === agentId && !binding.run && !binding.app);
       return found ? found[0] : null;
     },
     /** Bind a background run's session to its agent (and its job). Runs
@@ -73,6 +76,13 @@ export function createAgentBindingStore(file: string | (() => string)) {
         }
         draft[sessionId] = record;
       });
+      return record;
+    },
+    /** Bind an app's thread to the agent it talks to. */
+    setAppThread(sessionId: string, agentId: string, appId: string): AgentBinding {
+      if (!isPinnableSessionId(sessionId)) throw new Error("invalid session id");
+      const record: AgentBinding = { agentId, boundAt: new Date().toISOString(), app: { appId } };
+      change((draft) => { draft[sessionId] = record; });
       return record;
     },
     set(sessionId: string, agentId: string): AgentBinding {

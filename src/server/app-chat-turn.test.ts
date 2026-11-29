@@ -60,8 +60,8 @@ describe("the session an app's thread runs in", () => {
 describe("a page's message", () => {
   it("is read with its optional persona", () => {
     expect(readAppChatMessage({ message: "  what is on today?  ", persona: " You schedule shifts. " }))
-      .toEqual({ message: "what is on today?", persona: "You schedule shifts." });
-    expect(readAppChatMessage({ message: "hi" })).toEqual({ message: "hi", persona: "" });
+      .toEqual({ message: "what is on today?", persona: "You schedule shifts.", agent: "" });
+    expect(readAppChatMessage({ message: "hi" })).toEqual({ message: "hi", persona: "", agent: "" });
   });
 
   it("is refused when empty, not text, or over size", () => {

@@ -63,8 +63,10 @@ const STUCK_RECOVERY =
   `Missing third-party credentials are never a blocker: put plain, clearly fake placeholder values in the ` +
   `framework's local env file (low-entropy words like "placeholder-anon-key", never a realistic-looking token), ` +
   `make the build and dev boot succeed without the real service, and list each real credential's setup in ` +
-  `launch_readiness, naming the exact variables. A command this machine itself refuses to run (an ` +
-  `operating-system or policy block) goes in machine_blocked with what it printed. A design choice the spec's ` +
+  `launch_readiness, naming the exact variables. A command this machine itself refuses to run with no way around ` +
+  `it (an operating-system or Application Control block) goes in machine_blocked with what it printed; a command ` +
+  `that timed out or failed, or a refusal that names another way (the write tool, http_request), is yours to ` +
+  `solve, not the owner's. A design choice the spec's ` +
   `look-and-feel rules leave open (a colour, a label, spacing) is yours: take the option that meets every stated ` +
   `rule and stays closest to what the owner described, and say what you chose in note. A product scope, money ` +
   `or risk question only the owner can answer goes in owner_question, and you build the safest option meanwhile.`;

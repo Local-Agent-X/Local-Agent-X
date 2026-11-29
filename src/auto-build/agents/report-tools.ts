@@ -99,7 +99,7 @@ export const chunkReportTool = reportTool("chunk", "chunk_report",
         items: { type: "object", properties: { what: str("The check."), how_to_verify: str("The steps to make it, and what it needs.") }, required: ["what", "how_to_verify"] },
       },
       machine_blocked: {
-        type: "array", description: "Commands this machine itself refused to run (an operating-system or policy block, not a failing test), each with what it printed.",
+        type: "array", description: "Commands this machine itself refused to run, with no way around it (an operating-system or Application Control block, the shell cage refusing it), each with what it printed. Not a command that timed out or failed, and not a refusal that named another way to do it (use the write tool, use http_request): take that way instead. Each item goes on the owner's list.",
         items: { type: "object", properties: { check: str("The command."), reason: str("What the machine printed.") }, required: ["check", "reason"] },
       },
       owner_question: str("A choice of product scope, money or risk that only the owner can make, as one question. Omit when there is none. A design choice the spec's look-and-feel rules leave open (a colour, a label, spacing) is not one: make it and say what you chose in note."),

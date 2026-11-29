@@ -130,7 +130,12 @@ afterEach(() => {
   try { rmSync(projectDir, { recursive: true, force: true }); } catch { /* best-effort */ }
 });
 
-describe("build engine incidents, replayed", () => {
+// Each case is a whole build: real worktrees, merges and fix rounds in a git
+// repo. Alone they take 4 to 10 s each on Windows (2026-11-29); under the
+// four-shard suite six of them passed the 15 s default and timed out. The
+// limit is a hang guard sized for a whole-engine run, as in
+// auto-build-lead-drives.test.ts, not a speed claim.
+describe("build engine incidents, replayed", { timeout: 60_000 }, () => {
   // label-check-sol chunk 4 (2026-11-25): all that ran on the machine passed;
   // the live check needed a phone and a Firebase project only the owner had.
   // The lead parked and chunk 5 never started.

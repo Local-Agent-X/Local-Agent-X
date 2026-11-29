@@ -64,5 +64,7 @@ const STUCK_RECOVERY =
   `framework's local env file (low-entropy words like "placeholder-anon-key", never a realistic-looking token), ` +
   `make the build and dev boot succeed without the real service, and list each real credential's setup in ` +
   `launch_readiness, naming the exact variables. A command this machine itself refuses to run (an ` +
-  `operating-system or policy block) goes in machine_blocked with what it printed. A product or design ` +
-  `question only the owner can answer goes in owner_question, and you build the safest option meanwhile.`;
+  `operating-system or policy block) goes in machine_blocked with what it printed. A design choice the spec's ` +
+  `look-and-feel rules leave open (a colour, a label, spacing) is yours: take the option that meets every stated ` +
+  `rule and stays closest to what the owner described, and say what you chose in note. A product scope, money ` +
+  `or risk question only the owner can answer goes in owner_question, and you build the safest option meanwhile.`;

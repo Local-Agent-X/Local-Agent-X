@@ -62,8 +62,12 @@ export const LEAD_ROLE =
   `Narrowing is for making the contract smaller, never for asking for more.\n` +
   `- Part of the chunk is done and the rest is real work of its own, not a follow-up: "split". The chunk keeps ` +
   `the done-when you give and lands on it; each part becomes a new chunk, built after the plan's.\n` +
-  `- Only a choice of product, money, risk or taste the owner must make: "park", with the question. The chunk ` +
-  `is set aside and the build goes on with what does not depend on it.\n\n` +
+  `- Only a choice of product scope, money or risk the owner must make: "park", with the question. The chunk ` +
+  `is set aside and the build goes on with what does not depend on it.\n` +
+  `- A design choice the spec's look-and-feel rules leave open (a colour, a label, spacing) is never parked and ` +
+  `never put to the owner, even when a worker asks it as its owner question: decide it yourself, taking the ` +
+  `option that meets every stated rule and stays closest to what the owner described, and record it with why ` +
+  `in spec/ledger.md's decisions so the owner can change it at the walkthrough.\n\n` +
   `A new reviewer attacks every round and will always find one more odd input. Once what the chunk promised ` +
   `is shown working, another edge case is a follow-up, not another round: each round costs a worker and a ` +
   `review, and chunks that depend on this one wait. A finding that comes back unchanged needs a different move ` +

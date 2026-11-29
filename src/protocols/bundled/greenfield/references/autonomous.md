@@ -197,8 +197,17 @@ Classify every question a chunk raises, and never stall the run on one item.
   retry or rework): decide as the best senior engineer on the team would, from
   the spec and the constitution. Record the decision and one line of why in the
   ledger. Continue.
-- **Product, taste, money or risk** (what should this screen say, is this in
-  scope, what does it cost, is this data handling acceptable): do not answer.
+- **Design inside the spec** (which of two colours, what a label says, how
+  much space, when the spec's look-and-feel rules leave the choice open):
+  decide it the way the spec's own design rules point, taking the option that
+  meets every stated rule and stays closest to what the owner described.
+  Record it and why in the ledger's decisions, so the owner can change it at
+  the walkthrough. Never park one: the owner set the look in the interview and
+  is not asked again for its details (owner, 2026-11-29, on a colour the build
+  asked about).
+- **Product, money or risk** (is this in scope, what does it cost, is this
+  data handling acceptable, or a look the spec gives no direction for at all):
+  do not answer.
   Park it with enough context to decide later, and route around it: keep
   running every chunk that does not depend on the answer. A new app raises many
   of these; the interview should have caught most, and each one parked is a

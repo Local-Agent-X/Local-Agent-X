@@ -102,7 +102,7 @@ export const chunkReportTool = reportTool("chunk", "chunk_report",
         type: "array", description: "Commands this machine itself refused to run (an operating-system or policy block, not a failing test), each with what it printed.",
         items: { type: "object", properties: { check: str("The command."), reason: str("What the machine printed.") }, required: ["check", "reason"] },
       },
-      owner_question: str("A choice of product, money, risk or taste that only the owner can make, as one question. Omit when there is none."),
+      owner_question: str("A choice of product scope, money or risk that only the owner can make, as one question. Omit when there is none. A design choice the spec's look-and-feel rules leave open (a colour, a label, spacing) is not one: make it and say what you chose in note."),
     },
     required: ["status", "done_when", "note"],
   }, readChunkReport);

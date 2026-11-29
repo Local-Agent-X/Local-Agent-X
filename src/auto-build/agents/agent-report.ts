@@ -31,7 +31,7 @@ export interface ChunkReportCall {
   launchReadiness: { what: string; howToVerify: string }[];
   /** Commands this machine itself would not run, each with what it printed. */
   machineBlocked: { check: string; reason: string }[];
-  /** A choice of product, money, risk or taste only the owner can make. */
+  /** A choice of product scope, money or risk only the owner can make. */
   ownerQuestion: string;
 }
 

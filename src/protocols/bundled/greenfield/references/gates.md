@@ -154,7 +154,9 @@ Nobody watched most of this, so the report is the deliverable. It has these
 parts and hides none of them:
 
 - **Shipped:** what works and passed the sealed suite, with the scores.
-- **Parked for you:** every product, taste, money or risk question, each with
+- **Decided for you:** each design choice the build made inside the spec, and
+  why, so the owner can change any of them.
+- **Parked for you:** every product, money or risk question, each with
   the context to decide it.
 - **Failed and abandoned:** what could not be made to pass, with the diagnosis.
 - **Descoped:** what the idea implied that was deliberately left out, and why.

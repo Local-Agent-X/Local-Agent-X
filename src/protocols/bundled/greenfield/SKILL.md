@@ -55,7 +55,7 @@ differ only in how the chunks are built.
 | For | small apps, or an owner who wants to watch | larger builds, or an owner who wants to walk away |
 | Owner approves | each phase, and each chunk as it lands | once, after the plan |
 | Chunks run | one at a time | in parallel worktrees, scheduled by files touched |
-| A product or taste question | is asked on the spot | is parked; the run continues around it |
+| A product or taste question | is asked on the spot | a design choice inside the spec is decided and logged; a product, money or risk question is parked and the run continues around it |
 | Each chunk is judged by | the judge, then the owner | the judge and a skeptic agent |
 | `spec/ledger.md` holds | the scenario index and each chunk's status | those, plus the graph, every decision made and every question parked; the run relies on nothing else |
 
@@ -197,7 +197,7 @@ anything you doubt, and call it again; the build waits for you between
 batches. Do not poll any other way. If your turn ends first, the build goes on
 by its own rules and the chat is woken when it needs a decision or ends.
 Decide engineering questions and record
-them; park product, taste, money and risk questions and keep the run moving.
+them; decide design choices the spec leaves open and log them; park product, money and risk questions and keep the run moving.
 The ledger, not the conversation, holds the state.
 `references/autonomous.md`.
 

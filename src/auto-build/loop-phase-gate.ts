@@ -50,7 +50,7 @@ async function leadAttempt(
     evidence: `The phase closed with chunk ${chunk.number} (${chunk.title}), and the judge scored its scenarios on the merged base.\nFailing:\n${failing}\nPassing: ${passing}`,
     answers: {
       continue: "a fix worker gets your instruction with the failing scenarios' reports, then the phase is scored again",
-      park: "stop the build at this phase on a question only the owner can answer (product, money, risk or taste)",
+      park: "stop the build at this phase on a question only the owner can answer (product scope, money or risk; a design choice inside the spec is the build's)",
     },
     chunkNumber: chunk.number, totalChunks,
   }, { signal: opts.signal });

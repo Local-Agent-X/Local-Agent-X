@@ -20,10 +20,10 @@ const broadcastAll = vi.fn();
 async function call(method: string, path: string, body?: unknown, role: Role = "operator") {
   const req = Readable.from(body === undefined ? [] : [Buffer.from(JSON.stringify(body))]) as Readable & { headers: Record<string, string> };
   req.headers = {};
-  const res = { statusCode: 0, body: "", writeHead(s: number) { res.statusCode = s; return res; }, setHeader() {}, end(b?: string) { if (b) res.body = b; return res; } };
+  const res = { statusCode: 0, body: "" as string | Buffer, writeHead(s: number) { res.statusCode = s; return res; }, setHeader() {}, end(b?: string | Buffer) { if (b) res.body = b; return res; } };
   const ctx = { broadcastAll } as unknown as ServerContext;
   const handled = await handleSkinRoutes(method, new URL(`http://x${path}`), req as never, res as never, ctx, role);
-  return { handled, status: res.statusCode, body: res.body ? JSON.parse(res.body) : null };
+  return { handled, status: res.statusCode, body: typeof res.body !== "string" ? res.body : res.body ? JSON.parse(res.body) : null };
 }
 
 beforeEach(() => {
@@ -53,6 +53,19 @@ describe("/api/skins, the themes that come with the app", () => {
     expect((await call("POST", "/api/skins/season", { keep: false })).status).toBe(200);
     const after = await call("GET", "/api/skins");
     expect(after.body).toMatchObject({ active: "", notice: null });
+  });
+});
+
+describe("/api/skins/picture, a theme's picture for the phone", () => {
+  it("is the background made phone-sized, and a 404 for a theme without one", async () => {
+    const got = await call("GET", "/api/skins/picture?skin=lax-christmas");
+    expect(got.status).toBe(200);
+    const sharp = (await import("sharp")).default;
+    const meta = await sharp(got.body as Buffer).metadata();
+    expect(meta).toMatchObject({ format: "webp", width: 1440 });
+    await call("POST", "/api/skins/save", { skin: { name: "Plain" } });
+    expect((await call("GET", "/api/skins/picture?skin=plain")).status).toBe(404);
+    expect((await call("GET", "/api/skins/picture?skin=nope")).status).toBe(404);
   });
 });
 

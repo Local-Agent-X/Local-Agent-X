@@ -4,13 +4,24 @@
 // a conscious, reviewed act — this test makes a drive-by addition fail loudly.
 
 import { describe, it, expect } from "vitest";
-import { DEVICE_HTTP_PREFIXES, isDeviceAllowedPath } from "./device-paths.js";
+import { DEVICE_HTTP_EXACT, DEVICE_HTTP_PREFIXES, isDeviceAllowedPath } from "./device-paths.js";
 
 describe("device allowlist", () => {
   it("is exactly the reviewed set — widening it requires updating this pin", () => {
     expect([...DEVICE_HTTP_PREFIXES].sort()).toEqual(
       ["/api/apps", "/api/code-folders", "/api/providers", "/api/sessions", "/api/workspace/browse", "/apps/", "/files/", "/local-files/", "/images/", "/uploads/", "/videos/", "/api/voices/setup/call-system", "/api/collab", "/api/sync/device", "/api/connectors/", "/api/human-check/"].sort(),
     );
+  });
+
+  // The phone shows the desktop's themes (owner's call, 2026-11-29): it reads
+  // the list and a theme's picture, and never reaches the writes beside them.
+  it("lets the phone read themes and nothing that changes one", () => {
+    expect([...DEVICE_HTTP_EXACT].sort()).toEqual(["/api/skins", "/api/skins/picture"]);
+    expect(isDeviceAllowedPath("/api/skins")).toBe(true);
+    expect(isDeviceAllowedPath("/api/skins/picture")).toBe(true);
+    for (const p of ["/api/skins/save", "/api/skins/remove", "/api/skins/copy", "/api/skins/background", "/api/skins/remove-background", "/api/skins/season", "/api/skins/picture/x", "/api/skinsX", "/skins/my-dungeon/background.png"]) {
+      expect(isDeviceAllowedPath(p), p).toBe(false);
+    }
   });
 
   // A file outside the workspace (owner's call, 2026-11-26): the path is checked

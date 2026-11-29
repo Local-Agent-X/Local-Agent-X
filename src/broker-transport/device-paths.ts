@@ -47,6 +47,11 @@
 // by the owner's call (2026-11-17): the agent never ticks the box, so the user
 // does, from the phone the alert reached. It answers only while that chat's
 // check is handed to the user; every other browser stays out.
+// /api/skins and /api/skins/picture (exact paths, not prefixes) read the theme
+// library and a theme's picture made phone-sized (routes/skins.ts), by the
+// owner's call (2026-11-29): the phone shows the desktop's themes. Both answer
+// GET only, so the phone reads themes and never saves, copies or removes one;
+// every other /api/skins path stays out.
 // The broker phone is NOT an operator: nothing else on the operator API is in.
 
 import { isSensitivePath } from "../data-lineage/index.js";
@@ -55,10 +60,14 @@ import { LOCAL_FILES_PREFIX } from "../server/local-files.js";
 /** Endpoints the broker http-tunnel may proxy to loopback. */
 export const DEVICE_HTTP_PREFIXES = ["/api/apps", "/apps/", "/api/sessions", "/api/providers", "/uploads/", "/videos/", "/images/", "/files/", LOCAL_FILES_PREFIX, "/api/workspace/browse", "/api/code-folders", "/api/voices/setup/call-system", "/api/collab", "/api/sync/device", "/api/connectors/", "/api/human-check/"];
 
+/** Endpoints allowed as exactly this path, where a prefix would let in the writes beside them. */
+export const DEVICE_HTTP_EXACT = ["/api/skins", "/api/skins/picture"];
+
 /** The prefixes that name a file by its path, whose path is checked here too. */
 const FILE_PATH_PREFIXES = ["/files/", LOCAL_FILES_PREFIX];
 
 export function isDeviceAllowedPath(pathname: string): boolean {
+  if (DEVICE_HTTP_EXACT.includes(pathname)) return true;
   if (!DEVICE_HTTP_PREFIXES.some((p) => pathname === p || pathname.startsWith(p))) return false;
   const prefix = FILE_PATH_PREFIXES.find((p) => pathname.startsWith(p));
   if (prefix === undefined) return true;

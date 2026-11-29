@@ -5,7 +5,8 @@
 // step takes and how the step is reported.
 import type { Page } from "playwright";
 import { describe, expect, it, vi } from "vitest";
-import { absoluteUrl, appeared, endsBeforeItsSend, scenarioWindowWidth, fillText, locate, MAX_ACTIONS_PER_STEP, PAGE_AFTER_CHARS, pageTextAfter, runStep } from "./driver.js";
+import { endsBeforeItsSend, scenarioWindowWidth, MAX_ACTIONS_PER_STEP, PAGE_AFTER_CHARS, pageTextAfter, runStep } from "./driver.js";
+import { absoluteUrl, appeared, fillText, locate } from "./step-actions.js";
 import type { StepActionPlan } from "./step-planner.js";
 
 function fakePage(failOn?: string) {
@@ -16,6 +17,7 @@ function fakePage(failOn?: string) {
     locator: (selector: string) => ({
       innerText: async () => "Sign in",
       first: () => ({
+        isDisabled: async () => false,
         click: async () => { if (selector === failOn) throw new Error(`no element ${selector}`); clicked.push(selector); },
         fill: async () => {},
       }),
@@ -233,4 +235,26 @@ describe("scenarioWindowWidth", () => {
     expect(scenarioWindowWidth(s("No width here."))).toBeNull();
     expect(scenarioWindowWidth(s("100 px wide"))).toBeNull();
   });
+});
+
+// Typing "delete" in lower case keeps confirm disabled, which is what the step
+// checks; clicking it waited 30 s, failed the step and ended the scenario.
+describe("a click on a disabled control", () => {
+  it("is recorded as disabled, at once, and the step goes on", async () => {
+    const { chromium } = await import("playwright");
+    let browser;
+    try { browser = await chromium.launch(); } catch { return; /* no browser on this machine */ }
+    try {
+      const page = await browser.newPage();
+      await page.setContent(`<button disabled>Delete every question</button>`);
+      const started = Date.now();
+      const plans: StepActionPlan[] = [click("role=button[name=/Delete every question/i]"), { action: "assert-text", value: "Delete every question" }, { action: "done" }];
+      const step = await runStep(page, "Types delete in lower case; confirm stays disabled", "s", 6, async () => plans.shift()!);
+      expect(step.status).toBe("ok");
+      expect(step.outcome).toContain("is disabled, so it was not clicked");
+      expect(Date.now() - started).toBeLessThan(10_000);
+    } finally {
+      await browser.close();
+    }
+  }, 60_000);
 });

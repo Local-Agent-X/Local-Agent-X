@@ -195,4 +195,22 @@ describe("runChunkAgent returns what the run reported", () => {
     expect(tools("chunk-skeptic")).toEqual(["skeptic_verdict"]);
     expect(tools("finish-breaker")).toEqual(["breaker_findings"]);
   });
+
+  // Every builder that checked a running app first spent a turn finding these
+  // through tool_search, and a reviewer's curl was refused with "use
+  // http_request", a tool it did not hold and could not load (2026-11-28).
+  it("every role starts able to run the app and ask it something, as a run on no team", () => {
+    const ROLES = ["chunk-runner-trunk", "chunk-runner-leaf", "scenario-fix", "chunk-skeptic", "finish-breaker"] as const;
+    for (const role of ROLES) {
+      invokeCalls.length = 0;
+      void runChunkAgent({ role, task: "t", projectDir: "C:/proj", silenceLimitMs: 1 });
+      const call = invokeCalls[0] as unknown as { def: { allowedTools: string[] }; opts: { jobRun?: boolean } };
+      expect(call.def.allowedTools, role).toEqual(expect.arrayContaining(["process_start", "process_status", "process_kill", "http_request"]));
+      expect(call.opts.jobRun, role).toBe(true);
+      const builds = role !== "chunk-skeptic" && role !== "finish-breaker";
+      expect(call.def.allowedTools.includes("tool_search"), role).toBe(builds);
+      expect(call.def.allowedTools.includes("work_note"), role).toBe(builds);
+      expect(call.def.allowedTools.includes("edit"), role).toBe(builds);
+    }
+  });
 });

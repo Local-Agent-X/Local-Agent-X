@@ -30,6 +30,7 @@ const REGISTRY: readonly Registered[] = [
   // record. One-name exceptions are checked by selectTools itself.
   { file: "src/agency/agent-roles.ts", owner: ".plus" },
   { file: "src/rbac.ts", owner: ".plus" },
+  { file: "src/auto-build/agents/chunk-runner.ts", owner: ".plus" },
   { file: "src/agent-request/prepare-request/tool-selection.ts", owner: "ALSO_BUILDS" },
   { file: "src/tools/tool-kits.ts", owner: "CODE_SESSION_KIT" },
   // Outside formats and test data: names as another system spells them.

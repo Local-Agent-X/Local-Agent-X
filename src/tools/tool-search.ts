@@ -54,6 +54,10 @@ export interface ResolveRequest {
    *  agent_team_list, agent_wakeup, task_* planning tools) are preserved
    *  regardless of the allow-list — see ALWAYS_ON_TOOLS. */
   templateAllowedTools?: string[];
+  /** A run the harness starts for one job and ends with that job's report (a
+   *  build's worker or reviewer): it is on no team, so its allow-list plus the
+   *  step tools is its whole surface (JOB_RUN_TOOLS). */
+  jobRun?: boolean;
   /** Optional keyword router. Lets the caller (tool-filter.ts) inject the
    *  TOOL_KEYWORD_MAP without forcing the resolver to import it. Only used
    *  for main-chat. */
@@ -72,6 +76,17 @@ export interface ResolveRequest {
 const ALWAYS_ON_TOOLS: ReadonlySet<string> = new Set(selectTools({
   tags: ["issues", "team", "project-brief", "tasks"],
   except: { agent_escalate: "reaches a person (the manager or the user's inbox), so a template grants it" },
+}));
+
+// What a job run keeps of the always-on set: the step list, which the
+// open-steps gate seeds on every worker run. It has no issue tracker, team or
+// project brief to coordinate through, and three days of build workers and
+// reviewers never called one of those eleven tools while every model call
+// carried their schemas. wrap_up is out because it ends the run: a worker that
+// closed with it had delivered no report (twice, 2026-11-26 to 11-28).
+const JOB_RUN_TOOLS: ReadonlySet<string> = new Set(selectTools({
+  tags: ["tasks"],
+  except: { wrap_up: "ends the run, and a job run ends with its report tool" },
 }));
 
 /**
@@ -150,7 +165,8 @@ export function resolveToolsForRequest(
   // subset would drop them and the agent would get neither.
   if (req.audience === "spawned-agent" && req.templateAllowedTools && req.templateAllowedTools.length > 0) {
     const allowed = allowedToolMatcher(req.templateAllowedTools);
-    result = all.filter(t => allowed(t.name) || ALWAYS_ON_TOOLS.has(t.name));
+    const always = req.jobRun ? JOB_RUN_TOOLS : ALWAYS_ON_TOOLS;
+    result = all.filter(t => allowed(t.name) || always.has(t.name));
   }
 
   return result;

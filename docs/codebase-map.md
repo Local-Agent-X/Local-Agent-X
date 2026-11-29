@@ -13,7 +13,7 @@ code lines (comments and blank lines are free; tiers, not raw counts, so trivial
 *Oversized*: non-test files over 350 code lines and functions (`file#function`) over 100 of
 their own — the source-hygiene caps; each is held at its size in `.code-size-ratchet`.
 
-**Totals:** 77 top-level dirs · 77 live · 0 with no live importer · 2257 non-test source files · 55 oversized · 277 nearing the size cap.
+**Totals:** 77 top-level dirs · 77 live · 0 with no live importer · 2258 non-test source files · 55 oversized · 278 nearing the size cap.
 
 ## Live directories (by how wired-in they are)
 
@@ -66,7 +66,7 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/app-renderer/` | 13 | 7 | M | 1 |
 | `src/app-scaffold/` | 12 | 7 | M |  |
 | `src/ari-kernel/` | 12 | 12 | M |  |
-| `src/auto-build/` | 12 | 92 | XL | 1 |
+| `src/auto-build/` | 12 | 93 | XL | 1 |
 | `src/whatsapp-bridge/` | 11 | 8 | M | 1 |
 | `src/agent-guards/` | 10 | 14 | L |  |
 | `src/calendar/` | 10 | 10 | M |  |
@@ -353,6 +353,7 @@ job. Comments are free: never cut them to fit.
 - `src/voice/voice-session/turn-runner.ts` — 300+ code lines (cap 350)
 - `src/agency/worktree-lifecycle.ts` — 290+ code lines (cap 350)
 - `src/auth/storage.ts` — 290+ code lines (cap 350)
+- `src/auto-build/agents/chunk-runner.ts` — 290+ code lines (cap 350)
 - `src/browser/in-app-resolve-scripts.ts` — 290+ code lines (cap 350)
 - `src/canonical-loop/turn-commit-store.ts` — 290+ code lines (cap 350)
 - `src/mcp-client/manifest.ts` — 290+ code lines (cap 350)

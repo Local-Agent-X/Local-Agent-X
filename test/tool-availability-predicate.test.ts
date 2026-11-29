@@ -138,6 +138,23 @@ describe("availability predicate — tools that may never be hidden", () => {
     );
     for (const n of alwaysOn) expect(got.has(n)).toBe(true);
   });
+
+  // A build's worker or reviewer is on no team: three days of them never
+  // called an issue, team or project-brief tool, and a worker that closed with
+  // wrap_up had ended its run without its report.
+  it("a job run keeps the step tools and nothing else of the always-on set", () => {
+    const steps = ["task_create", "task_update", "task_list", "task_get", "update_plan"];
+    const team = [
+      "issue_create", "issue_list", "issue_update", "issue_search", "issue_checkout", "issue_release",
+      "agent_whoami", "agent_team_list", "agent_wakeup", "project_brief_read", "project_brief_update", "work_note", "wrap_up",
+    ];
+    const all = [...steps, ...team, "read"].map((n) => tool(n));
+    const got = names(resolveToolsForRequest({ audience: "spawned-agent", templateAllowedTools: ["read"], jobRun: true }, all));
+    expect([...got].sort()).toEqual([...steps, "read"].sort());
+    // What its own list names is still its to hold.
+    const named = names(resolveToolsForRequest({ audience: "spawned-agent", templateAllowedTools: ["read", "work_note"], jobRun: true }, all));
+    expect(named.has("work_note")).toBe(true);
+  });
 });
 
 describe("availability predicate — the deferred manifest half", () => {

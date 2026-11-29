@@ -190,6 +190,10 @@ export interface InvokeOpts {
    *  holds (ops/tools/delegated-toolset.ts). Every other spawned agent's
    *  tool list is its whole surface. */
   buildWorker?: boolean;
+  /** A run started for one job that ends with that job's report (a build's
+   *  worker or reviewer). It is on no team: it starts without the issue, team
+   *  and project-brief tools every other spawned agent carries. */
+  jobRun?: boolean;
   /** Set when another AGENT wrote `task` (the agent_spawn tool): the
    *  delegating op and the user's bans recorded on it. The op is stamped
    *  taskProvenance="agent" and inherits those bans instead of having the

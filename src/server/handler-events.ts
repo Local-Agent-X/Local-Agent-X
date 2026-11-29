@@ -228,7 +228,7 @@ export function registerHandlerEvents(deps: {
       const { resolveToolsForRequest } = await import("../tools/tool-search.js");
       const audience = role === "operator" ? "operator" : "spawned-agent";
       const spawnedTools = heldInSession(runSessionId, resolveToolsForRequest(
-        { audience, templateAllowedTools: runToolNames(template, invocationTools) },
+        { audience, jobRun: req.jobRun, templateAllowedTools: runToolNames(template, invocationTools) },
         allAgentTools,
       ));
 

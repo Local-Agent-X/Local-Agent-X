@@ -32,10 +32,11 @@ import type { AgentDefinition } from "../../agents/types.js";
 import { EventBus } from "../../event-bus.js";
 import { Handler } from "../../agency/handler.js";
 import { loadSkillBody } from "../skill-bodies.js";
-import { BUILDER_KIT, REVIEW_KIT } from "../../tools/tool-kits.js";
+import { BUILDER_KIT, REVIEW_KIT, selectTools } from "../../tools/tool-kits.js";
 import { SKEPTIC_BAR_BLOCK } from "../chunk-review/skeptic-bar.js";
 import { openReportSlot, takeReport, type BreakerFindingsCall, type ChunkReportCall, type ReportKind, type SkepticVerdictCall } from "./agent-report.js";
 import { join } from "node:path";
+import { clearLeftoverProbes } from "./leftover-probes.js";
 
 export type ChunkAgentRole = "chunk-runner-trunk" | "chunk-runner-leaf" | "scenario-fix" | "chunk-skeptic" | "finish-breaker";
 
@@ -179,6 +180,12 @@ const SCENARIO_FIX_DISCIPLINE_BLOCK =
  *  is fenced there, git never sees it, and it is deleted after the run. */
 export const SKEPTIC_PROBE_DIR = ".skeptic";
 
+// How a reviewer reaches the app while it runs. A server it backgrounds from
+// the shell is not one LAX knows it started, and `curl` is refused outright.
+const RUNNING_APP_LINE =
+  `- To try the running app: start it with \`process_start\`, wait for \`process_status\` to show it listening, ` +
+  `then ask it with \`http_request\`. \`curl\` from the shell is refused. Stop it with \`process_kill\` when you are done.\n`;
+
 // The /greenfield skill's skeptic (references/autonomous.md, section 6): a
 // model is a poor critic of its own work, so this one attacks the change with
 // evidence it gathers itself. What it may hold the chunk to is the chunk's
@@ -197,7 +204,8 @@ const SKEPTIC_DISCIPLINE_BLOCK =
   `To test a suspicion, \`write\` a probe test into \`${SKEPTIC_PROBE_DIR}/\` (e.g. \`${SKEPTIC_PROBE_DIR}/probe.test.ts\`, ` +
   `importing the code under test by relative path) and run it with the project's own test runner by its path ` +
   `(\`npx jest ${SKEPTIC_PROBE_DIR}/probe.test.ts\`, \`npx vitest run ${SKEPTIC_PROBE_DIR}/probe.test.ts\`). ` +
-  `The folder is deleted when you finish and is never part of the change. A break you ran beats one you traced.\n\n` +
+  `The folder is deleted when you finish and is never part of the change. A break you ran beats one you traced.\n` +
+  RUNNING_APP_LINE + `\n` +
   SKEPTIC_BAR_BLOCK +
   `## Your verdict\n\n` +
   `End your run by calling \`skeptic_verdict\`: it is the last thing you do, and your run ends with it. ` +
@@ -216,6 +224,7 @@ const FINISH_BREAKER_DISCIPLINE_BLOCK =
   `project root, your scratch folder for probe tests, deleted when you finish.\n\n` +
   `- Show each finding, do not assert it: run the tests, run the code with the breaking input, cite file:line. ` +
   `A probe test in \`${SKEPTIC_PROBE_DIR}/\` run with the project's own test runner by its path is the usual way.\n` +
+  RUNNING_APP_LINE +
   `- Grade each finding: critical (data loss, a privacy or security hole, a crash on a main path), high (a main ` +
   `flow wrong or a stated rule broken), medium (a real defect off the main path), low (polish).\n` +
   `- Report only what you showed. Nothing found is a valid answer: an empty list.\n\n` +
@@ -237,9 +246,31 @@ interface RoleSpec {
   icon: string;
 }
 
-/** What a builder starts with beside its report: the kit and tool_search, which
- *  reaches everything else a build worker may hold (buildWorker, below). */
-const BUILDER_REACH: string[] = [...BUILDER_KIT, "tool_search"];
+/** Starting the app and asking it something: process_start and its family,
+ *  and http_request. A chunk's done-when is usually "it runs", and every
+ *  builder that checked one spent a turn finding these through tool_search
+ *  first (five of five, 2026-11-26 to 11-28). A reviewer had no way to them at
+ *  all: its curl was refused with "use http_request", a tool it did not hold
+ *  and could not load (four skeptics and a break-it agent, same days). */
+const RUN_AND_ASK: readonly string[] = selectTools({
+  tags: ["process"],
+  plus: { http_request: "asks the running app something; the refusal a shell curl gets names it" },
+});
+
+/** What a builder starts with beside its report: the kit, running the app,
+ *  the hand-over note the next worker reads, and tool_search, which reaches
+ *  everything else a build worker may hold (buildWorker, below). */
+const BUILDER_REACH: string[] = [...BUILDER_KIT, ...RUN_AND_ASK, ...selectTools({
+  tags: [],
+  plus: {
+    work_note: "the hand-over note the next worker on these files reads",
+    tool_search: "loads whatever else a build worker may hold",
+  },
+})];
+
+/** What a reviewer starts with beside its verdict. No tool_search: its kit is
+ *  its whole surface. */
+const REVIEWER_REACH: string[] = [...REVIEW_KIT, ...RUN_AND_ASK];
 
 const ROLE_SPECS: Record<ChunkAgentRole, RoleSpec> = {
   "chunk-runner-trunk": {
@@ -255,11 +286,11 @@ const ROLE_SPECS: Record<ChunkAgentRole, RoleSpec> = {
     name: "Scenario fix worker", description: "Fixes phase-gate scenario failures without violating spec/constitution.", icon: "🔧",
   },
   "chunk-skeptic": {
-    skill: null, discipline: SKEPTIC_DISCIPLINE_BLOCK, agentRole: "reviewer", tools: [...REVIEW_KIT, "skeptic_verdict"], report: "skeptic",
+    skill: null, discipline: SKEPTIC_DISCIPLINE_BLOCK, agentRole: "reviewer", tools: [...REVIEWER_REACH, "skeptic_verdict"], report: "skeptic",
     name: "Chunk skeptic", description: "Tries to prove a just-built chunk wrong before it counts as done.", icon: "🔍",
   },
   "finish-breaker": {
-    skill: null, discipline: FINISH_BREAKER_DISCIPLINE_BLOCK, agentRole: "reviewer", tools: [...REVIEW_KIT, "breaker_findings"], report: "breaker",
+    skill: null, discipline: FINISH_BREAKER_DISCIPLINE_BLOCK, agentRole: "reviewer", tools: [...REVIEWER_REACH, "breaker_findings"], report: "breaker",
     name: "Break-it agent", description: "Attacks a finished app from one angle before the build reports done.", icon: "🧨",
   },
 };
@@ -318,6 +349,9 @@ export async function runChunkAgent(opts: ChunkAgentInvocation): Promise<ChunkAg
   if (probesOnly(opts.role) && !opts.projectDir) {
     return { stdout: "", exitCode: 1, durationMs: 0, error: `the ${opts.role} needs the project folder it reviews` };
   }
+  // A builder's checks run over the whole tree: probe tests a review that
+  // never finished left there are not the project's to lint or test.
+  if (!probesOnly(opts.role) && opts.projectDir) clearLeftoverProbes(opts.projectDir, SKEPTIC_PROBE_DIR);
   const def = getDefinition(opts.role);
   const startedAt = Date.now();
   const silenceLimitMs = opts.silenceLimitMs ?? DEFAULT_SILENCE_LIMIT_MS;
@@ -367,6 +401,8 @@ export async function runChunkAgent(opts: ChunkAgentInvocation): Promise<ChunkAg
     // user workspace-write ban and every worker write is hard-denied (live
     // failure 2026-07-22: Merchhelm preflight halt).
     harnessAuthoredTask: true,
+    // One job, ended by its report: no team to coordinate with.
+    jobRun: true,
     // A builder reaches what its build's lead could; a reviewer keeps its kit.
     ...(probesOnly(opts.role) ? {} : { buildWorker: true }),
     ...(opts.priorMessages ? { priorMessages: opts.priorMessages } : {}),

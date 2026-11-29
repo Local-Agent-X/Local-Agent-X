@@ -54,6 +54,8 @@ function branchExists(branch: string, cwd: string): boolean {
  * for any other reason is aborted and the tree is left as cut.
  */
 export function mergeCarriedWork(worktreePath: string, branch: string): { merged: boolean; detail: string; conflicted?: string[]; displaced?: string[] } {
+  const earlier = finishEarlierMerge(worktreePath);
+  if (earlier) return earlier;
   const merge = ["merge", "--no-edit", "--no-ff", branch];
   let displaced: string[] = [];
   try {
@@ -77,6 +79,26 @@ export function mergeCarriedWork(worktreePath: string, branch: string): { merged
     try { git(["merge", "--abort"], worktreePath); } catch { /* nothing in progress: the merge never started */ }
     return { merged: false, detail: (e as Error).message.replace(/\s+/g, " ").slice(0, 300) };
   }
+}
+
+/**
+ * A merge an earlier attempt left open in the tree. A set-aside chunk's carried
+ * work is merged in and left open when it conflicts, for its worker to combine;
+ * when LAX restarted before that worker committed, the resumed run's merge was
+ * refused ("You have not concluded your merge"), the refusal was taken for
+ * "no longer merges", and `merge --abort` threw away the worker's combined
+ * tree: chunk 6 was built from nothing after it had passed by hand (Shop
+ * Helper, 2026-11-29). Conflicts still open are left for the worker, as a
+ * fresh conflict is; a merge whose conflicts are all settled is committed, so
+ * the work is kept. Null when no merge is open.
+ */
+function finishEarlierMerge(tree: string): { merged: boolean; detail: string; conflicted?: string[] } | null {
+  try { git(["rev-parse", "--verify", "--quiet", "MERGE_HEAD"], tree); } catch { return null; }
+  const conflicted = conflictedFiles(tree);
+  if (conflicted.length) return { merged: false, conflicted, detail: `an earlier merge is still open, with conflicts in ${conflicted.join(", ")}` };
+  git(["add", "-A"], tree);
+  gitWritingCommit(["commit", "--no-edit"], tree);
+  return null;
 }
 
 /**

@@ -110,6 +110,35 @@ describe("carry-over of a set-aside chunk", () => {
     expect(git(["log", "-1", "--format=%P"], wt).split(" ")).toHaveLength(2);
   });
 
+  // LAX restarted after the worker combined the two sides and before it
+  // committed. The resumed run's merge was refused ("You have not concluded
+  // your merge"), read as "no longer merges", and `merge --abort` threw the
+  // combined tree away: chunk 6 was built from nothing (Shop Helper, 2026-11-29).
+  it("a merge an earlier attempt left open is kept: committed once combined, left for the worker while conflicts remain", () => {
+    const dir = project();
+    writeFileSync(join(dir, "match.ts"), "export const rule = 'rewritten on main';\n");
+    commit(dir, "main moved");
+    recordSetAside(dir, 3, "autobuild/c3-6", "The skeptic broke it: `4 : 1`.");
+    const wt = freshWorktree(dir, "c3-10");
+    expect(mergeCarriedWork(wt, "autobuild/c3-6").conflicted).toEqual(["match.ts"]);
+
+    // Still open with its conflict: left as it is, not aborted.
+    const again = mergeCarriedWork(wt, "autobuild/c3-6");
+    expect(again).toMatchObject({ merged: false, conflicted: ["match.ts"] });
+    expect(git(["status", "--porcelain"], wt)).toBe("UU match.ts");
+
+    // The worker combined the sides and staged them, then LAX restarted.
+    writeFileSync(join(wt, "match.ts"), "export const rule = 'rewritten on main'; // ratio spacing fix\n");
+    writeFileSync(join(wt, "added.ts"), "export const extra = 1;\n");
+    git(["add", "match.ts"], wt);
+    const resumed = mergeCarriedWork(wt, "autobuild/c3-6");
+    expect(resumed.merged).toBe(true);
+    expect(readFileSync(join(wt, "match.ts"), "utf8")).toContain("ratio spacing fix");
+    expect(readFileSync(join(wt, "added.ts"), "utf8")).toContain("extra");
+    expect(git(["status", "--porcelain"], wt)).toBe("");
+    expect(git(["log", "--format=%P"], wt).split("\n")[0].split(" ")).toHaveLength(2);
+  });
+
   it("a kept branch that fails to merge for another reason is dropped and the chunk starts fresh", () => {
     const dir = project();
     recordSetAside(dir, 3, "autobuild/c3-6", "The skeptic broke it: `4 : 1`.");

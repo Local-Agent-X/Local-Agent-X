@@ -62,6 +62,23 @@ export interface ProcessSession {
 }
 
 export const SESSIONS = new Map<string, ProcessSession>();
+
+/**
+ * Every background program an agent started is ended with LAX. A session
+ * outlives nothing it can still be reached from: after a restart no tool knows
+ * it, and on 2026-11-29 a build worker's `npm run dev:all`, started minutes
+ * before LAX was restarted, kept port 5173 and the next chunk's judge was
+ * refused. The app server's own dev servers were already ended on exit
+ * (dev-server.ts); this covers process_start's. Synchronous, as an exit
+ * handler runs after the event loop has drained.
+ */
+export function endAllSessionsNow(): void {
+  for (const s of SESSIONS.values()) {
+    if (s.exitedAt !== null || !s.pid) continue;
+    try { killProcessGroupSync(s.pid, s.child ?? undefined); } catch { /* exiting: what could not be ended is left */ }
+  }
+}
+process.on("exit", endAllSessionsNow);
 // A process_restart that names no command re-runs the tracked session's; the
 // security layer vets that command and cwd through this lookup.
 registerTrackedShellSessions((id) => {

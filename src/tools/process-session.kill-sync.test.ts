@@ -4,7 +4,7 @@
 import { spawn } from "node:child_process";
 import { createServer } from "node:net";
 import { describe, expect, it } from "vitest";
-import { killSessionSync, pidsOnPort, type ProcessSession } from "./process-session.js";
+import { endAllSessionsNow, killSessionSync, pidsOnPort, SESSIONS, type ProcessSession } from "./process-session.js";
 
 async function freePort(): Promise<number> {
   const probe = createServer();
@@ -36,6 +36,27 @@ describe("killSessionSync", () => {
       killSessionSync(session);
       expect(pidsOnPort(port)).toEqual([]);
     } finally {
+      child.kill("SIGKILL");
+    }
+  }, 30_000);
+});
+
+// A build worker's dev server, started just before LAX restarted, kept port
+// 5173 and the next chunk's judge was refused (Shop Helper, 2026-11-29). What
+// LAX's exit runs ends every session still running.
+describe("endAllSessionsNow", () => {
+  it("ends every running session and frees its port", async () => {
+    const port = await freePort();
+    const listen = `require('node:http').createServer((q, s) => s.end('ok')).listen(${port}, '127.0.0.1')`;
+    const child = spawn(`node -e "${listen}"`, { shell: true, stdio: "ignore", detached: process.platform !== "win32", windowsHide: true });
+    const session = { sessionId: "px-exit-test", startedAt: Date.now(), exitedAt: null, pid: child.pid ?? null, child } as unknown as ProcessSession;
+    SESSIONS.set(session.sessionId, session);
+    try {
+      expect(await waitFor(() => (pidsOnPort(port) ?? []).length > 0, 15_000)).toBe(true);
+      endAllSessionsNow();
+      expect(pidsOnPort(port)).toEqual([]);
+    } finally {
+      SESSIONS.delete(session.sessionId);
       child.kill("SIGKILL");
     }
   }, 30_000);

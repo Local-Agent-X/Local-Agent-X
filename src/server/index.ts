@@ -82,7 +82,7 @@ export async function startServer(config: LAXConfig) {
   };
 
   await phase("recoverPendingUpdate", async () => {
-    try { await new OTAManager().recoverPendingUpdate(process.cwd()); }
+    try { await new OTAManager().recoverAtBoot(process.cwd()); }
     catch (error) {
       bootLogger.warn(`[update-recovery] automatic recovery deferred: ${(error as Error).message}`);
     }

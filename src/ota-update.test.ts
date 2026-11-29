@@ -7,7 +7,7 @@
  * (checkMainCommit/downloadMainTarball) and filesystem extract (applyUpdate)
  * are integration-level and exercised live, not here.
  */
-import { describe, it, expect, beforeEach, afterEach } from "vitest";
+import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { mkdtempSync, realpathSync, rmSync, existsSync, mkdirSync, writeFileSync, readFileSync, symlinkSync, lstatSync, statSync, utimesSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { tmpdir } from "node:os";
@@ -121,6 +121,40 @@ describe("OTAManager — installed commit marker", () => {
   it("returns null for a corrupt marker rather than throwing", async () => {
     writeFileSync(join(laxDir, "installed-source.json"), "{not json", "utf-8");
     expect(await ota.readInstalledCommit()).toBeNull();
+  });
+});
+
+describe("OTAManager — boot sweep of update leftovers", () => {
+  it("removes downloaded archives and leftover extract folders, and nothing else", async () => {
+    const updates = join(laxDir, "updates");
+    const archive = join(updates, `main-${"ab".repeat(20)}-verified.tar.gz`);
+    const extract = join(updates, "extract-1784093949601");
+    mkdirSync(join(extract, "src"), { recursive: true });
+    writeFileSync(join(extract, "src", "index.ts"), "export {};\n");
+    writeFileSync(archive, "bytes");
+    const unknown = join(updates, "notes.txt");
+    writeFileSync(unknown, "not the updater's");
+
+    expect(await ota.sweepUpdateLeftovers()).toBe(2);
+    expect(existsSync(archive)).toBe(false);
+    expect(existsSync(extract)).toBe(false);
+    expect(existsSync(unknown)).toBe(true);
+  });
+
+  it("is a no-op when nothing was ever downloaded", async () => {
+    expect(await ota.sweepUpdateLeftovers()).toBe(0);
+  });
+
+  it("runs at boot, beside the recovery of an interrupted update", async () => {
+    const extract = join(laxDir, "updates", "extract-1788646865433");
+    mkdirSync(extract, { recursive: true });
+    const installDir = mkdtempSync(join(tmpdir(), "lax-ota-install-"));
+    try {
+      await ota.recoverAtBoot(installDir);
+      await vi.waitFor(() => expect(existsSync(extract)).toBe(false));
+    } finally {
+      rmSync(installDir, { recursive: true, force: true });
+    }
   });
 });
 

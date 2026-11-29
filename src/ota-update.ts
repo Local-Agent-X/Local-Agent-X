@@ -1,4 +1,4 @@
-import { mkdir, writeFile, rm, copyFile, utimes } from "node:fs/promises";
+import { mkdir, writeFile, rm, copyFile, utimes, readdir } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { createHash } from "node:crypto";
@@ -280,6 +280,34 @@ export class OTAManager {
   /** Removes a prepared extract that will not be landed. */
   async discardExtract(extractDir: string): Promise<void> {
     await rmBestEffort(extractDir);
+  }
+
+  /** Boot: clear what earlier runs left in the updates folder, in the
+   *  background (the folder is listed at once, before the server takes a
+   *  request that could start a download; removing an extract can take
+   *  seconds), and recover an update a crash interrupted. */
+  async recoverAtBoot(installDir: string): Promise<void> {
+    void this.sweepUpdateLeftovers()
+      .then((n) => { if (n > 0) logger.info(`[ota] removed ${n} leftover update download(s)`); })
+      .catch((e) => logger.warn(`[ota] leftover sweep failed: ${(e as Error).message}`));
+    await this.recoverPendingUpdate(installDir);
+  }
+
+  /**
+   * Removes what earlier runs left in the updates folder: downloaded source
+   * archives (each is read once, by the extract after it) and extract folders
+   * that a failed removal or an interrupted update left behind. Run at boot,
+   * when none is in use: a prepared update lives only in memory
+   * (update-staging.ts) and is prepared again after a restart, and an update
+   * relaunches the app once it lands. Returns how many it removed.
+   */
+  async sweepUpdateLeftovers(): Promise<number> {
+    let names: string[];
+    try { names = await readdir(this.updatesDir); }
+    catch { return 0; } // no updates folder yet: nothing was ever downloaded
+    const leftovers = names.filter((n) => /^extract-\d+$/.test(n) || /^main-[0-9a-f]{40}-verified\.tar\.gz$/.test(n));
+    for (const name of leftovers) await rmBestEffort(join(this.updatesDir, name));
+    return leftovers.length;
   }
 
   async confirmUpdate(commit: string): Promise<void> {

@@ -13,6 +13,7 @@ import { claimRecoveredWorktree, forgetWorktreeOwnership, ownsWorktree, register
 import { findMergeOverlaps, noteMerged, overlapSummary, type MergeOverlap } from "./merge-overlap.js";
 import { concludeResolvedMerge, conflictedFiles, type MergeConflictResolver } from "./worktree-merge-conflicts.js";
 import { removeWorktreeFolder } from "./worktree-leftovers.js";
+import { removeWorktreeAside } from "./worktree-set-aside.js";
 
 /** Cut `branch` at HEAD and check it out at `wtPath`. When the checkout is
  *  refused (a crashed run left a directory at the path), the branch just cut
@@ -190,6 +191,24 @@ export function mergeWorktree(
   }
 }
 
+/** Have git delete the worktree's folder where it stands: the path for a
+ *  folder that could not be moved aside first. */
+function removeWorktreeInPlace(agentId: string, wt: { path: string; repoRoot: string }): void {
+  try { git(worktreeRemoveArgs(wt.path), wt.repoRoot); }
+  catch (e) {
+    // Gone already is fine. A copy git could not delete stays in Temp and the
+    // next build has to work around it: say so, never "Cleaned up".
+    if (existsSync(wt.path)) {
+      logger.warn(`[worktree] ${agentId} could not be removed and is still on disk at ${wt.path}: ${(e as Error).message.split("\n")[0]}`);
+      // Git let it go and something held the delete: end what the worker left
+      // running in the folder and try again (its junctions were unlinked above).
+      if (!existsSync(join(wt.path, ".git"))) {
+        void removeWorktreeFolder(wt.path, (reason) => logger.warn(`[worktree] ${wt.path} is still on disk: ${reason}`), (line) => logger.info(`[worktree] ${line}`));
+      }
+    }
+  }
+}
+
 /** Remove worktree. Only deletes branch if merge succeeded. */
 export function cleanupWorktree(agentId: string): void {
   const wt = activeWorktrees.get(agentId);
@@ -210,19 +229,9 @@ export function cleanupWorktree(agentId: string): void {
   }
 
   forgetWorktreeOwnership(wt);
-  try { git(worktreeRemoveArgs(wt.path), wt.repoRoot); }
-  catch (e) {
-    // Gone already is fine. A copy git could not delete stays in Temp and the
-    // next build has to work around it: say so, never "Cleaned up".
-    if (existsSync(wt.path)) {
-      logger.warn(`[worktree] ${agentId} could not be removed and is still on disk at ${wt.path}: ${(e as Error).message.split("\n")[0]}`);
-      // Git let it go and something held the delete: end what the worker left
-      // running in the folder and try again (its junctions were unlinked above).
-      if (!existsSync(join(wt.path, ".git"))) {
-        void removeWorktreeFolder(wt.path, (reason) => logger.warn(`[worktree] ${wt.path} is still on disk: ${reason}`), (line) => logger.info(`[worktree] ${line}`));
-      }
-    }
-  }
+  // Moved aside and deleted in the background where it can be: git deleting
+  // the copy's files here held the server for seconds (worktree-set-aside.ts).
+  if (!removeWorktreeAside(wt.path, wt.repoRoot)) removeWorktreeInPlace(agentId, wt);
 
   // Only delete branch if merge was successful — preserve it on conflict so user can resolve
   if (wt.mergedSuccessfully) {

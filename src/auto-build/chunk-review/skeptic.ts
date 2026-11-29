@@ -28,9 +28,10 @@
  */
 
 import type { ParsedChunk } from "../plan-parser.js";
-import { existsSync, rmSync } from "node:fs";
+import { rmSync } from "node:fs";
 import { join } from "node:path";
 import { runChunkAgent, SKEPTIC_PROBE_DIR } from "../agents/chunk-runner.js";
+import { clearLeftoverProbes } from "../agents/leftover-probes.js";
 import type { SkepticVerdictCall } from "../agents/agent-report.js";
 import { isFinishFixChunk } from "../finish-gates/fix-chunk.js";
 import { FINISH_FIX_BAR_BLOCK, LIST_EVERY_BREAK, recheckBlock } from "./skeptic-bar.js";
@@ -133,10 +134,11 @@ export async function runChunkSkeptic(input: SkepticInput): Promise<SkepticVerdi
 
 async function askSkeptic(input: SkepticInput): Promise<SkepticVerdict> {
   // The probe folder is the skeptic's own: gone when it finishes, so no probe
-  // reaches the chunk's commit or the next reviewer. A folder of that name the
-  // project already had is left alone.
+  // reaches the chunk's commit or the next reviewer, and one a review that
+  // never finished left behind is gone before this one starts. A folder of
+  // that name the project itself tracks is left alone.
   const probes = join(input.projectDir, SKEPTIC_PROBE_DIR);
-  const ownFolder = !existsSync(probes);
+  const ownFolder = clearLeftoverProbes(input.projectDir, SKEPTIC_PROBE_DIR);
   let result: Awaited<ReturnType<typeof runChunkAgent>>;
   try {
     result = await runChunkAgent({

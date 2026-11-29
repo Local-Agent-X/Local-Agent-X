@@ -18,9 +18,10 @@
  * phone app, and each became fix work that found more (2026-11-27).
  */
 
-import { existsSync, rmSync } from "node:fs";
+import { rmSync } from "node:fs";
 import { join } from "node:path";
 import { runChunkAgent, SKEPTIC_PROBE_DIR } from "../agents/chunk-runner.js";
+import { clearLeftoverProbes } from "../agents/leftover-probes.js";
 
 export type Severity = "critical" | "high" | "medium" | "low";
 
@@ -124,7 +125,7 @@ export interface RunBreakersInput {
 export async function runBreakers(input: RunBreakersInput): Promise<BreakerResult[]> {
   const run = input.run ?? runChunkAgent;
   const probes = join(input.projectDir, SKEPTIC_PROBE_DIR);
-  const ownFolder = !existsSync(probes);
+  const ownFolder = clearLeftoverProbes(input.projectDir, SKEPTIC_PROBE_DIR);
   try {
     return await Promise.all(PERSONAS.map(async (persona): Promise<BreakerResult> => {
       const ask = () => run({

@@ -52,6 +52,36 @@ function jobLabel(ctx: ToolCallContext): string {
   return runLabel(scheduled ? "Scheduled job" : ctx.callContext === "local" ? "Chat" : "Background task", op?.task ?? "");
 }
 
+/**
+ * The call is a build worker's (ops/types.ts routing.buildWorker). An
+ * autonomous build never waits on its owner (Peter, 2026-11-28: "autonomous
+ * cant have workers waiting for us"), so nothing of a worker's is parked in
+ * the inbox or sent to the phone: the worker is refused, told nobody will be
+ * asked, and names what only the owner can do in its chunk report, which is
+ * how the build's owed list is made.
+ */
+export function buildWorkerCall(ctx: Pick<ToolCallContext, "operationId">): boolean {
+  if (!ctx.operationId) return false;
+  try { return readOp(ctx.operationId)?.contextPack?.routing?.buildWorker === true; } catch { return false; /* unreadable op: not known to be a build's */ }
+}
+
+/** What a refused build worker is told in place of "ask the user". */
+export const BUILD_WORKER_REFUSAL =
+  "This is an autonomous build: the call will not run and nobody will be asked. Do the work another way if there is one. " +
+  "If only the owner can do it, finish everything else and name it in your chunk report as something the owner must do.";
+
+/**
+ * What a run with nobody to ask is told to do about a call it could not make.
+ * `everyProfile`: the reason asks a person under every autonomy profile, so
+ * pointing at a looser profile would change nothing.
+ */
+export function unattendedAdvice(ctx: Pick<ToolCallContext, "operationId">, everyProfile: boolean): string {
+  if (buildWorkerCall(ctx)) return BUILD_WORKER_REFUSAL;
+  return everyProfile
+    ? "It is refused under every profile: run it from a chat, where you can approve it."
+    : "Run this under the Autonomous profile (or pin a per-job profile) to allow it.";
+}
+
 /** A person can answer a card on this run. A cron, delegated or API run has
  *  no one; a chat turn whose events nobody receives (chat-ws/broadcast.ts
  *  chatUnattended) has no one now, and waiting the card's window for them
@@ -72,6 +102,7 @@ export function deferUnattendedCall(ctx: ToolCallContext, reason: string, grant?
   if (attendedRun(ctx)) return null;
   // Harness runs (skill review, dreaming, evals) are not the user's jobs.
   if (ctx.sessionId && isHeadlessSession(ctx.sessionId)) return null;
+  if (buildWorkerCall(ctx)) return null;
   const args = Object.fromEntries(Object.entries(ctx.args).filter(([name]) => !name.startsWith("_")));
   const cronJobId = cronJobIdOf(ctx.sessionId);
   const item = inboxApprovalRequest({

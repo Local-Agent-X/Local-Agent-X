@@ -15,6 +15,14 @@
  *  - **Only lately** (`recent`: a chat past its idle hold, a finished worker):
  *    the note, never a question.
  *
+ * Two workers of one build are not two agents colliding. The build plans
+ * their files and merges what they share, and a folder one of its workers
+ * leaves to the next (a paused worker, then its retry) is one line of work:
+ * in the same checkout nothing is raised at all, in different ones the note,
+ * and never a question. A retry was asked about thirteen files its own
+ * build's paused worker had written, and with nobody watching each ask went
+ * to the owner's inbox and phone (Shop Helper, 2026-11-28).
+ *
  * Each (other agent, claimed path) is raised once per op. The claim store,
  * liveness and overlap rule are src/agency/work-claims.ts; the targets are the
  * ones the control-file gate judges (write-targets.ts).
@@ -84,10 +92,10 @@ export function claimClashGate(ctx: ToolCallContext): void {
   const targets = writeTargets(ctx).map((t) => t.path);
   if (targets.length === 0) return;
   const seen = raised.get(scopeOf(ctx));
-  const fresh = findClashes(ctx.sessionId, targets, sessionWorkRootOf(ctx.sessionId))
+  const fresh = raisable(findClashes(ctx.sessionId, targets, sessionWorkRootOf(ctx.sessionId), ctx.operationId))
     .filter((c) => !seen?.has(clashKey(c)));
   if (fresh.length === 0) return;
-  const now = fresh.filter((c) => c.sameCheckout && c.other.state !== "recent");
+  const now = fresh.filter((c) => c.sameCheckout && c.other.state !== "recent" && !c.sameBuild);
   if (now.length > 0) {
     addApprovalReason(ctx, askReason(now));
   }
@@ -98,10 +106,15 @@ export function claimClashGate(ctx: ToolCallContext): void {
   tellOrchestrator(ctx.sessionId, fresh);
 }
 
+/** The clashes worth raising: not one build's own workers in one folder (the header). */
+function raisable(clashes: Clash[]): Clash[] {
+  return clashes.filter((c) => !(c.sameBuild && c.sameCheckout));
+}
+
 /** A project's orchestrator hears of two agents in the same files (agency/orchestrator-wake.ts). */
 function tellOrchestrator(sessionId: string, clashes: Clash[]): void {
   for (const c of clashes) {
-    if (c.other.state === "recent") continue;
+    if (c.other.state === "recent" || c.sameBuild) continue;
     raiseClash(c.other.repoKey, sessionId, c.other.sessionId, c.other.displayName, c.path, c.sameCheckout);
   }
 }
@@ -111,7 +124,7 @@ function tellOrchestrator(sessionId: string, clashes: Clash[]): void {
 function noteUnnamedClashes(ctx: ToolCallContext, changed: string[]): void {
   if (changed.length === 0) return;
   const seen = raised.get(scopeOf(ctx));
-  const fresh = findClashes(ctx.sessionId!, changed, sessionWorkRootOf(ctx.sessionId)).filter((c) => !seen?.has(clashKey(c)));
+  const fresh = raisable(findClashes(ctx.sessionId!, changed, sessionWorkRootOf(ctx.sessionId), ctx.operationId)).filter((c) => !seen?.has(clashKey(c)));
   if (fresh.length === 0) return;
   markRaised(scopeOf(ctx), fresh);
   tellOrchestrator(ctx.sessionId!, fresh);

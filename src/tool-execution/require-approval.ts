@@ -36,7 +36,7 @@ import { classifyShellTier, isShellTierTool } from "./shell-approval-tier.js";
 import { getSandboxStatus } from "../sandbox/index.js";
 import { takeUnnamedDeleteDecision, UNNAMED_DELETE_DECLINED_TEXT, UNNAMED_DELETE_USE_TRASH_TEXT } from "./unnamed-delete-gate.js";
 import { secretEnvGate } from "./secret-env-approval.js";
-import { attendedRun, nobodyWatching, parkOrRefuse, takeUserGrant } from "./deferred-call.js";
+import { attendedRun, nobodyWatching, parkOrRefuse, takeUserGrant, unattendedAdvice } from "./deferred-call.js";
 import { publishOperations } from "../publish-operation.js";
 import { chatTurnOf } from "./chat-consent.js";
 import { shellTreeDeleteScope } from "./tree-delete-scope.js";
@@ -264,10 +264,7 @@ export const requireApprovalPhase: Phase = async (ctx) => {
       `but ${nobodyWatching(ctx)}.`;
     const reviewNote = ctx.publishReview ? reviewNoteForModel(ctx.publishReview) : "";
     const refusal: ToolResult = {
-      content: `${reason} ` +
-        (policyRequiresPrompt
-          ? "It is refused under every profile: run it from a chat, where you can approve it."
-          : "Run this under the Autonomous profile (or pin a per-job profile) to allow it.") +
+      content: `${reason} ${unattendedAdvice(ctx, policyRequiresPrompt)}` +
         (reviewNote ? `\n\n${reviewNote}` : ""),
       isError: true,
       status: "blocked",

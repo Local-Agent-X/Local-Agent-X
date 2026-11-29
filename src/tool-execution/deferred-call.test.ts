@@ -17,6 +17,7 @@ import { executeToolCalls } from "./execute-tool.js";
 import { dispatchApprovedCall } from "./approved-call.js";
 import { SecurityLayer } from "../security/index.js";
 import { inboxStore } from "../inbox/index.js";
+import { writeOp } from "../ops/op-store.js";
 import { clearSessionProfile, setSessionProfile } from "../autonomy/profile-store.js";
 import { setAriRequired } from "../ari-kernel/state.js";
 import { blocked, needsUser } from "../tools/result-helpers.js";
@@ -123,6 +124,45 @@ describe("the approval phase's unattended branch", () => {
     expect(attendedRun(c)).toBe(false);
     const release = holdSessionStream("chat-unwatched");
     try { expect(attendedRun(c)).toBe(true); } finally { release(); activeChats.delete("chat-unwatched"); }
+  });
+});
+
+// Peter, 2026-11-28: "autonomous cant have workers waiting for us". Thirteen
+// of a build worker's writes had been parked in his inbox and sent to his phone.
+describe("a build worker's call that needs a person", () => {
+  const buildOp = (id: string, buildWorker: boolean) => {
+    const base = {
+      id, type: "agent_spawn", task: "Chunk 1/10: Project skeleton", lane: "agent", status: "running", createdAt: new Date().toISOString(),
+      contextPack: {
+        task: { description: id, successCriteria: [], constraints: [], notWhatToRedo: [] },
+        context: { recentTurns: [], referencedFiles: [], memoryHits: [], agentsRules: "" },
+        capabilities: {}, budget: { maxIterations: 2, maxTokens: 0, maxWallTimeMs: 0, maxSelfEditCalls: 0 },
+        routing: { lane: "agent", ...(buildWorker ? { buildWorker: true } : {}) }, secrets: { allowed: [] },
+      },
+      retryPolicy: { maxRecoveryAttempts: 1, backoffMs: [0] },
+    };
+    writeOp(base as unknown as Parameters<typeof writeOp>[0]);
+  };
+
+  it("is refused with nobody asked: nothing is parked, and the worker is told to name it in its report", async () => {
+    buildOp("op_build_worker", true);
+    const c = ctx("write", { path: "src/main.tsx", content: "x" }, "delegated", "agent-field-agent-2", {
+      operationId: "op_build_worker", policyApprovalReason: "another agent is changing this file",
+    });
+    expect((await requireApprovalPhase(c)).kind).toBe("halt");
+    expect(parked()).toEqual([]);
+    expect(c.result?.content).toContain("This is an autonomous build: the call will not run and nobody will be asked.");
+    expect(c.result?.content).toContain("name it in your chunk report");
+    expect(c.result?.content).not.toContain("inbox");
+  });
+
+  it("any other delegated run's call is still parked", async () => {
+    buildOp("op_plain_agent", false);
+    const c = ctx("write", { path: "notes.md", content: "x" }, "delegated", "agent-field-agent-3", {
+      operationId: "op_plain_agent", policyApprovalReason: "this write needs the user's yes",
+    });
+    expect((await requireApprovalPhase(c)).kind).toBe("halt");
+    expect(parked()).toHaveLength(1);
   });
 });
 

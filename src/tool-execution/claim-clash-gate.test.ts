@@ -41,6 +41,39 @@ beforeEach(() => {
 });
 afterEach(() => { _resetWorkClaimsForTest(); _resetHandoverNotesForTest(); });
 
+// Shop Helper, 2026-11-28: a build's paused worker had written thirteen files
+// in the chunk's folder; its retry, in that same folder, was asked about each,
+// and with nobody watching each ask went to the owner's inbox and phone.
+describe("two workers of one build", () => {
+  const worker = (id: string, status: string): Partial<Op> =>
+    ({ id, lane: "build", status, task: "Chunk 1/10: Project skeleton", contextPack: { routing: { buildWorker: true } } } as unknown as Partial<Op>);
+  beforeEach(() => {
+    ops.set("op-w1", worker("op-w1", "paused"));
+    ops.set("op-w2", worker("op-w2", "running"));
+    recordClaims({ sessionId: "agent-w1", opId: "op-w1", paths: [join(wt, "src", "main.tsx")], source: "written", displayName: "agent-w1" });
+  });
+
+  it("in the same folder: the retry writes its predecessor's file with no question and no note", () => {
+    const ctx = ctxFor("agent-w2", "op-w2", join(wt, "src", "main.tsx"));
+    claimClashGate(ctx);
+    expect(ctx.policyApprovalReason).toBeUndefined();
+    expect(ctx.coordinationNote).toBeUndefined();
+  });
+
+  it("in different checkouts: a note, never a question", () => {
+    const ctx = ctxFor("agent-w2", "op-w2", join(main, "src", "main.tsx"));
+    claimClashGate(ctx);
+    expect(ctx.policyApprovalReason).toBeUndefined();
+    expect(ctx.coordinationNote).toContain("`src/main.tsx` is also being changed by");
+  });
+
+  it("a chat that is not part of the build is still asked", () => {
+    const ctx = ctxFor("chat-me", "op-me", join(wt, "src", "main.tsx"));
+    claimClashGate(ctx);
+    expect(ctx.policyApprovalReason).toMatch(/is changing `src\/main.tsx` in this same folder/);
+  });
+});
+
 describe("writing a file another live agent is changing", () => {
   it("in another checkout: runs, with a note naming them, their task and their latest note", () => {
     postNote({ sessionId: "chat-other", displayName: "Voice chat", repoKey: locateInRepo(join(main, "x"))!.repoKey, paths: ["src/stt.ts"], text: "moved VAD threshold to 0.6", kind: "agent" });

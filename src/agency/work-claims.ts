@@ -129,9 +129,13 @@ export function onSameErrand(a: string, b: string): boolean {
  *  which held different files in one folder (2026-11-27). Only the panel reads
  *  this; a worker is still told at write time (findClashes). */
 export function sameBuild(a: WorkHolder, b: WorkHolder): boolean {
-  if (a.repoKey !== b.repoKey || !a.opId || !b.opId) return false;
-  const builds = (opId: string) => readOpFor(opId)?.contextPack?.routing?.buildWorker === true;
-  return builds(a.opId) && builds(b.opId);
+  return a.repoKey === b.repoKey && bothBuildWorkers(a.opId, b.opId);
+}
+
+/** Both ops are build workers (ops/types.ts routing.buildWorker). */
+function bothBuildWorkers(a: string | undefined, b: string | undefined): boolean {
+  const builds = (opId: string | undefined) => !!opId && readOpFor(opId)?.contextPack?.routing?.buildWorker === true;
+  return builds(a) && builds(b);
 }
 
 /** Whether a holder is working now, between messages, lately, or gone. */
@@ -312,10 +316,15 @@ export interface Clash {
   claim: Claim;
   /** Both write the same checkout: the clash is now, not at merge. */
   sameCheckout: boolean;
+  /** The writer and the other holder are workers of one build, which plans
+   *  their files and settles what they share (sameBuild): never the owner's
+   *  question. Known only when the caller says which op is writing. */
+  sameBuild: boolean;
 }
 
-/** Other live holders whose claims overlap the files `sessionId` is about to write. */
-export function findClashes(sessionId: string, absPaths: string[], fallbackRoot?: string): Clash[] {
+/** Other live holders whose claims overlap the files `sessionId` is about to
+ *  write. `writerOpId`: the op making the write, for `sameBuild`. */
+export function findClashes(sessionId: string, absPaths: string[], fallbackRoot?: string, writerOpId?: string): Clash[] {
   const out: Clash[] = [];
   for (const p of absPaths) {
     const place = locateInRepo(p, fallbackRoot);
@@ -325,7 +334,7 @@ export function findClashes(sessionId: string, absPaths: string[], fallbackRoot?
       if (other.sessionId === sessionId || onSameErrand(other.sessionId, sessionId)) continue;
       const claim = other.claims.find((c) => repoPathsOverlap(normRepoPath(c.path), target));
       if (!claim) continue;
-      out.push({ path: place.rel, other, claim, sameCheckout: sameDir(other.checkout, place.checkout) });
+      out.push({ path: place.rel, other, claim, sameCheckout: sameDir(other.checkout, place.checkout), sameBuild: bothBuildWorkers(writerOpId, other.opId) });
     }
   }
   return out;

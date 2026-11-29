@@ -153,6 +153,56 @@ describe("pruneUnsyncedEntries", () => {
   });
 });
 
+// One app's `.local` scratch folder held a copy of its installed dependencies
+// under a name the node_modules rule never matched: 8,137 of the mirror's
+// 22,131 files (2026-11-28).
+describe("a project's .local scratch folder is never synced", () => {
+  let root: string;
+  afterEach(() => { if (root) rmSync(root, { recursive: true, force: true }); });
+
+  function app(dir: string): void {
+    mkdirSync(join(dir, "apps", "label", ".local", "baseline-deps", "react"), { recursive: true });
+    writeFileSync(join(dir, "apps", "label", ".local", "baseline-deps", "react", "index.js"), "x");
+    writeFileSync(join(dir, "apps", "label", ".local", "before.txt"), "x");
+    mkdirSync(join(dir, "apps", "label", ".diagnostic", ".local"), { recursive: true });
+    writeFileSync(join(dir, "apps", "label", ".diagnostic", ".local", "archive.json"), "{}");
+    writeFileSync(join(dir, "apps", "label", ".diagnostic", "report.md"), "kept");
+    mkdirSync(join(dir, "apps", "label", ".github", "workflows"), { recursive: true });
+    writeFileSync(join(dir, "apps", "label", ".github", "workflows", "ci.yml"), "on: push");
+    writeFileSync(join(dir, "apps", "label", "local.md"), "a file, not the folder");
+    writeFileSync(join(dir, "apps", "label", "README.md"), "mine");
+  }
+  const kept = [["README.md"], ["local.md"], [".github", "workflows", "ci.yml"], [".diagnostic", "report.md"]];
+  const skipped = [[".local"], [".diagnostic", ".local"]];
+
+  it("a push copies the app and its other hidden folders, and leaves .local behind at any depth", async () => {
+    root = mkdtempSync(join(tmpdir(), "lax-dotlocal-"));
+    app(join(root, "ws"));
+    await mirrorDir(join(root, "ws"), join(root, "mirror"), /* additiveOnly */ true);
+    for (const p of kept) expect(existsSync(join(root, "mirror", "apps", "label", ...p)), p.join("/")).toBe(true);
+    for (const p of skipped) expect(existsSync(join(root, "mirror", "apps", "label", ...p)), p.join("/")).toBe(false);
+  });
+
+  it("the copies already in the mirror are dropped, and nothing else is", async () => {
+    root = mkdtempSync(join(tmpdir(), "lax-dotlocal-"));
+    app(join(root, "mirror"));
+    const removed = await pruneUnsyncedEntries(join(root, "mirror"));
+    expect(removed.map((p) => p.replace(/\\/g, "/")).sort()).toEqual(["apps/label/.diagnostic/.local", "apps/label/.local"]);
+    for (const p of kept) expect(existsSync(join(root, "mirror", "apps", "label", ...p)), p.join("/")).toBe(true);
+  });
+
+  it("a pull from a mirror that still has one does not bring it in, and keeps this machine's own", async () => {
+    root = mkdtempSync(join(tmpdir(), "lax-dotlocal-"));
+    app(join(root, "mirror"));
+    mkdirSync(join(root, "ws", "apps", "label", ".local"), { recursive: true });
+    writeFileSync(join(root, "ws", "apps", "label", ".local", "mine.txt"), "this machine's scratch");
+    await pullDir(join(root, "mirror"), join(root, "ws"), /* additiveOnly */ true);
+    expect(readFileSync(join(root, "ws", "apps", "label", "README.md"), "utf-8")).toBe("mine");
+    expect(existsSync(join(root, "ws", "apps", "label", ".local", "before.txt"))).toBe(false);
+    expect(readFileSync(join(root, "ws", "apps", "label", ".local", "mine.txt"), "utf-8")).toBe("this machine's scratch");
+  });
+});
+
 // A build's run record rode the additive workspace push while the build ran,
 // stayed in the sync repo after the build cleared it, and every startup pull
 // wrote it back: label-check's finished build read "running, chunk 10" a day

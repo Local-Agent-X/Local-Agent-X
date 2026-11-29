@@ -63,6 +63,13 @@ export const SKIP_DIRS = new Set([
   // push re-hashed all of them. ComfyUI is a checked-out third-party app —
   // reinstallable, ~1k files, and nobody's cross-machine state.
   "site-packages", "ComfyUI",
+  // A project's scratch folder: what a build saves beside the code to compare
+  // against later. One app's `.local` held a copy of its installed
+  // dependencies under a name of its own (`chunk1112-baseline-deps`), so the
+  // node_modules rule never saw it: 8,137 of the mirror's 22,131 files
+  // (2026-11-28). The owner's call was to skip this one name, not every
+  // hidden folder: some of those are real work.
+  ".local",
 ]);
 
 export const MAX_FILE_SIZE = 10_000_000;

@@ -19,6 +19,7 @@
 
 import { z } from "zod";
 import { classifyWithLLM } from "../../classifiers/classify-with-llm.js";
+import { dispatch, type DispatchOptions } from "../../llm-dispatch.js";
 import type { ParsedScenario, ScoreStep } from "./types.js";
 import type { LlmCall } from "../chunk-review/judgment-hook.js";
 
@@ -31,8 +32,10 @@ export interface JudgeInput {
   scenario: ParsedScenario;
   steps: ScoreStep[];
   finalUrl: string;
-  /** Optional bytes — judge skips screenshot if too large for the model. */
-  screenshotBase64?: string;
+  /** Screenshots of the pages, in order, each with the step it was taken
+   *  after ("final" for the last page). The judge reads the scenario's visual
+   *  criteria (colours, shapes, layout) from them. */
+  screenshots?: Array<{ after: string; base64: string }>;
 }
 
 export interface JudgeResult {
@@ -65,6 +68,10 @@ export function buildJudgePrompt(input: JudgeInput): string {
     `## Driver trace\n\n` +
     `Final URL: ${input.finalUrl}\n\n` +
     `Step-by-step:\n${stepsBlock}\n\n` +
+    (input.screenshots?.length
+      ? `${input.screenshots.length} screenshot(s) are attached, in this order: ${input.screenshots.map((s) => s.after === "final" ? "the final page" : `after step ${s.after}`).join(", ")}. ` +
+        `Judge the criteria about how it looks (colours, shapes, sizes, layout) from them.\n\n`
+      : "") +
     `page_after is the page's visible text once that step was done (lines joined with " | "). Judge each pass ` +
     `criterion from what the pages showed: a criterion is met when a page_after shows it, whether or not the ` +
     `driver ran a separate check for it, and unverified only when no step's page shows it either way.\n\n` +
@@ -123,9 +130,32 @@ export function parseJudgeResponse(raw: string): JudgeResult | null {
 
 let injectedLlmCall: LlmCall | null = null;
 export function _setLlmCallForTests(fn: LlmCall | null): void { injectedLlmCall = fn; }
+let injectedVisionDispatch: ((opts: DispatchOptions) => Promise<string | null>) | null = null;
+export function _setVisionDispatchForTests(fn: ((opts: DispatchOptions) => Promise<string | null>) | null): void { injectedVisionDispatch = fn; }
 
 export async function judgeScenario(input: JudgeInput, signal?: AbortSignal): Promise<JudgeResult> {
-  const prompt = buildJudgePrompt(input);
+  // With screenshots: the image-carrying dispatch (the app check's vision
+  // judge uses it), one shot, parsed as strictly as the text path. A provider
+  // that cannot carry images answers null, and the judge scores from text.
+  // The screenshots were taken and never sent: a look-and-feel scenario of
+  // an app that matched its design scored 6/10 on criteria a text-only judge
+  // cannot see (Shop Helper, 2026-11-29).
+  if (!injectedLlmCall && input.screenshots?.length) {
+    const raw = await (injectedVisionDispatch ?? dispatch)({
+      prompt: `${JUDGE_SYSTEM_PROMPT}\n\n---\n\n${buildJudgePrompt(input)}`,
+      provider: "auto",
+      images: input.screenshots.map((s) => s.base64),
+      temperature: 0,
+      maxTokens: 1500,
+      timeoutMs: JUDGE_TIMEOUT_MS * 3,
+    });
+    if (typeof raw === "string" && raw) {
+      const seen = parseJudgeResponse(raw);
+      if (!seen) throw new Error("judge returned unparseable response");
+      return seen;
+    }
+  }
+  const prompt = buildJudgePrompt({ ...input, screenshots: undefined });
 
   // Test injection path — keeps deterministic stubs working without a real provider.
   if (injectedLlmCall) {

@@ -34,6 +34,9 @@ export interface DriverTrace {
   steps: ScoreStep[];
   finalUrl: string;
   finalScreenshotBase64: string;
+  /** A screenshot of the page once each step was done (JPEG, base64), by step
+   *  index; "" where none could be taken. For the judge's visual criteria. */
+  stepScreenshots: string[];
 }
 
 export interface DriverOptions {
@@ -45,6 +48,7 @@ export interface DriverOptions {
 export async function driveScenario(opts: DriverOptions): Promise<DriverTrace> {
   let opened: Awaited<ReturnType<typeof openPageWithConsoleCapture>> | null = null;
   const stepResults: ScoreStep[] = [];
+  const stepScreenshots: string[] = [];
 
   try {
     opened = await openPageWithConsoleCapture();
@@ -86,6 +90,7 @@ export async function driveScenario(opts: DriverOptions): Promise<DriverTrace> {
 
       const ran = await runStep(page, stepText, opts.scenario.title, currentStepIndex);
       const pageAfter = await pageTextAfter(page);
+      stepScreenshots.push(await page.screenshot({ type: "jpeg", quality: 60, fullPage: false }).then((b) => b.toString("base64"), () => ""));
       stepResults.push({
         index: currentStepIndex, text: stepText,
         ...ran,
@@ -102,6 +107,7 @@ export async function driveScenario(opts: DriverOptions): Promise<DriverTrace> {
       steps: stepResults,
       finalUrl: page.url(),
       finalScreenshotBase64: finalScreenshot.toString("base64"),
+      stepScreenshots,
     };
   } finally {
     if (opened) await opened.close();

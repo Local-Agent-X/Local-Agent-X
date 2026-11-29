@@ -9,11 +9,29 @@
  */
 
 import type { ScoreOptions, ScoreReport } from "./types.js";
-import { driveScenario } from "./driver.js";
+import { driveScenario, type DriverTrace } from "./driver.js";
 import { judgeScenario } from "./judge.js";
 
 const DEFAULT_THRESHOLD = 7;
 const DEFAULT_TIMEOUT_MS = 5 * 60_000;
+
+/** How many step screenshots the judge sees, beside the final page. */
+const STEP_SHOTS = 3;
+
+/**
+ * The screenshots the judge reads a scenario's look from: a few taken after
+ * steps, spread over the run, then the final page. Each image costs the judge
+ * a call's worth of tokens, so not every step's.
+ */
+export function screenshotsForJudge(trace: Pick<DriverTrace, "steps" | "stepScreenshots" | "finalScreenshotBase64">): Array<{ after: string; base64: string }> {
+  const taken = trace.stepScreenshots
+    .map((base64, i) => ({ after: String(trace.steps[i]?.index ?? i + 1), base64 }))
+    .filter((s) => s.base64);
+  // The last step's page is the final page: shown once, as "final".
+  const before = trace.finalScreenshotBase64 ? taken.slice(0, -1) : taken;
+  const picked = before.length <= STEP_SHOTS ? before : Array.from({ length: STEP_SHOTS }, (_, k) => before[Math.round((k * (before.length - 1)) / (STEP_SHOTS - 1))]);
+  return [...picked, ...(trace.finalScreenshotBase64 ? [{ after: "final", base64: trace.finalScreenshotBase64 }] : [])];
+}
 
 export async function scoreScenario(opts: ScoreOptions): Promise<ScoreReport> {
   const threshold = opts.threshold ?? DEFAULT_THRESHOLD;
@@ -38,6 +56,7 @@ export async function scoreScenario(opts: ScoreOptions): Promise<ScoreReport> {
       scenario: opts.scenario,
       steps: trace.steps,
       finalUrl: trace.finalUrl,
+      screenshots: screenshotsForJudge(trace),
     }, wallclock.signal);
 
     return {

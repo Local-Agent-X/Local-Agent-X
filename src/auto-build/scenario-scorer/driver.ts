@@ -197,6 +197,32 @@ export function locate(page: Page, selector: string): Locator {
   return m[1] === "label" ? page.getByLabel(text) : page.getByPlaceholder(text);
 }
 
+/**
+ * A URL the planner gave, made absolute against the page the driver is on. A
+ * scenario names paths ("open /demo/?sh_device_fail=1"), the browser takes
+ * only full URLs, and the first step of a scenario threw "Cannot navigate to
+ * invalid URL" so nothing after it ran (Shop Helper, 2026-11-29).
+ */
+export function absoluteUrl(value: string, current: string): string {
+  try { return new URL(value, current).href; } catch { return value; /* not a URL relative to this page either: let the browser say so */ }
+}
+
+/** The most characters a fill may ask for by length. */
+const MAX_FILL_LENGTH = 20_000;
+
+/**
+ * The text a fill types: the value as written, or, when the planner asked for
+ * a length, the value (or "a") repeated to exactly that many characters. A
+ * step that tests a 500-character limit needs 501 characters, and a model
+ * asked to write them out miscounted (457) and then ran out of time.
+ */
+export function fillText(plan: Pick<StepActionPlan, "value" | "valueLength">): string {
+  const length = plan.valueLength;
+  if (length === undefined || !Number.isInteger(length) || length < 0) return plan.value || "";
+  const unit = plan.value || "a";
+  return unit.repeat(Math.ceil(Math.min(length, MAX_FILL_LENGTH) / unit.length)).slice(0, Math.min(length, MAX_FILL_LENGTH));
+}
+
 async function executePlan(page: Page, plan: StepActionPlan): Promise<{ outcome: string; status: ScoreStepStatus }> {
   try {
     switch (plan.action) {
@@ -208,13 +234,15 @@ async function executePlan(page: Page, plan: StepActionPlan): Promise<{ outcome:
       }
       case "fill": {
         if (!plan.selector) return { outcome: "skipped (no selector)", status: "skipped" };
-        await locate(page, plan.selector).first().fill(plan.value || "", { timeout: STEP_TIMEOUT_MS });
-        return { outcome: `filled ${plan.selector} with value of length ${(plan.value || "").length}`, status: "ok" };
+        const text = fillText(plan);
+        await locate(page, plan.selector).first().fill(text, { timeout: STEP_TIMEOUT_MS });
+        return { outcome: `filled ${plan.selector} with value of length ${text.length}`, status: "ok" };
       }
       case "navigate": {
         if (!plan.value) return { outcome: "skipped (no url)", status: "skipped" };
-        await page.goto(plan.value, { waitUntil: "domcontentloaded", timeout: STEP_TIMEOUT_MS });
-        return { outcome: `navigated to ${plan.value}`, status: "ok" };
+        const url = absoluteUrl(plan.value, page.url());
+        await page.goto(url, { waitUntil: "domcontentloaded", timeout: STEP_TIMEOUT_MS });
+        return { outcome: `navigated to ${url}`, status: "ok" };
       }
       case "assert-text": {
         if (!plan.value) return { outcome: "skipped (no text)", status: "skipped" };

@@ -5,7 +5,7 @@
 // step takes and how the step is reported.
 import type { Page } from "playwright";
 import { describe, expect, it, vi } from "vitest";
-import { locate, MAX_ACTIONS_PER_STEP, PAGE_AFTER_CHARS, pageTextAfter, runStep } from "./driver.js";
+import { absoluteUrl, fillText, locate, MAX_ACTIONS_PER_STEP, PAGE_AFTER_CHARS, pageTextAfter, runStep } from "./driver.js";
 import type { StepActionPlan } from "./step-planner.js";
 
 function fakePage(failOn?: string) {
@@ -127,5 +127,24 @@ describe("pageTextAfter", () => {
   it("is empty when the page cannot be read", async () => {
     const broken = { $$eval: async () => { throw new Error("detached"); } } as unknown as Parameters<typeof pageTextAfter>[0];
     expect(await pageTextAfter(broken)).toBe("");
+  });
+});
+
+// The planner named a path ("/demo/?sh_device_fail=1"); the browser takes only
+// full URLs and the scenario died at step 1. A step testing a 500-character
+// limit needs 501 characters; the planner, writing them out, typed 457.
+describe("what the driver types and opens", () => {
+  it("opens a path against the page it is on", () => {
+    expect(absoluteUrl("/demo/?sh_device_fail=1", "http://127.0.0.1:5173/")).toBe("http://127.0.0.1:5173/demo/?sh_device_fail=1");
+    expect(absoluteUrl("insights", "http://127.0.0.1:5173/dashboard/")).toBe("http://127.0.0.1:5173/dashboard/insights");
+    expect(absoluteUrl("https://example.com/x", "http://127.0.0.1:5173/")).toBe("https://example.com/x");
+  });
+
+  it("types exactly the length asked for, and the value as written otherwise", () => {
+    expect(fillText({ value: "a", valueLength: 501 })).toHaveLength(501);
+    expect(fillText({ value: "ab", valueLength: 5 })).toBe("ababa");
+    expect(fillText({ value: null, valueLength: 3 })).toBe("aaa");
+    expect(fillText({ value: "Maria Lopez" })).toBe("Maria Lopez");
+    expect(fillText({ value: "x", valueLength: -1 })).toBe("x");
   });
 });

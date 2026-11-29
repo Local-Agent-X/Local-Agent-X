@@ -235,3 +235,10 @@ describe("advisor — schema validation", () => {
     expect(rec).toEqual({ action: "try-fix-worker", reasoning: "x", fixWorkerHint: "" });
   });
 });
+
+describe("step planner — a fill by length", () => {
+  it("reads value_length, and drops one that is not a whole number", () => {
+    expect(parseStepPlannerResponse('{"action":"fill","selector":"textarea","value":"a","value_length":501}')).toMatchObject({ action: "fill", value: "a", valueLength: 501 });
+    expect(parseStepPlannerResponse('{"action":"fill","selector":"textarea","value":"a","value_length":"501"}')).not.toHaveProperty("valueLength");
+  });
+});

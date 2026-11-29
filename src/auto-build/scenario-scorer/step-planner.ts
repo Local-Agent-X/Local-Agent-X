@@ -36,6 +36,9 @@ export interface StepActionPlan {
   selector?: string | null;
   /** For fill/navigate/assert-text — the value to type, URL, or text to assert. */
   value?: string | null;
+  /** For fill: type exactly this many characters, `value` (or "a") repeated,
+   *  instead of writing a long text out (driver.ts fillText). */
+  valueLength?: number;
   /** When action="skip" — why. */
   reason?: string;
   /** Confidence the LLM expressed (0-1). Currently informational. */
@@ -66,6 +69,7 @@ export function buildStepPlannerPrompt(input: ChooseStepActionInput): string {
     `  {"action": "click" | "fill" | "navigate" | "assert-text" | "skip" | "done",\n` +
     `   "selector": "<Playwright locator string, or null>",\n` +
     `   "value": "<text to fill OR url OR text to assert OR null>",\n` +
+    `   "value_length": <for fill only: a number of characters to type, value repeated, when the step needs text of a given length; else omit>,\n` +
     `   "reason": "<one short phrase>",\n` +
     `   "confidence": 0.0..1.0}\n\n` +
     `Locator guidance: prefer semantic locators —\n` +
@@ -79,7 +83,8 @@ export function buildStepPlannerPrompt(input: ChooseStepActionInput): string {
     `Action choice rules:\n` +
     `  - click  → button, link, or option the step says to interact with\n` +
     `  - fill   → form field; value is what to type (use scenario context for values like "Maria Lopez")\n` +
-    `  - navigate → only when the step says to load a different URL\n` +
+    `  - fill with a length → a step that needs N characters (a limit, an overflow): value "a" and value_length N, never the text written out\n` +
+    `  - navigate → only when the step says to load a different URL; a path like /demo/ is fine\n` +
     `  - assert-text → step is checking a UI condition (e.g. "Verifies the change saved")\n` +
     `  - skip   → step describes thinking, decisions, or actions outside the browser (e.g. "Skips Stripe Connect (will set up tomorrow)")\n` +
     `  - done   → every action the step names has been taken (never as the first action of a step)\n\n` +
@@ -106,6 +111,7 @@ export const stepActionPlanSchema = z
       action: parsed.action,
       selector: typeof rec.selector === "string" ? rec.selector : null,
       value: typeof rec.value === "string" ? rec.value : null,
+      ...(typeof rec.value_length === "number" && Number.isInteger(rec.value_length) && rec.value_length >= 0 ? { valueLength: rec.value_length } : {}),
       reason: typeof rec.reason === "string" ? rec.reason : "",
       confidence: typeof rec.confidence === "number" ? rec.confidence : undefined,
     };

@@ -10,9 +10,11 @@ import { handleWorkClaimRoutes } from "./work-claims.js";
 import { handleCollabRoutes } from "./collab.js";
 import { handlePersonalAgentRoutes } from "./personal.js";
 import { handlePersonalAgentBrowserRoutes } from "./personal-browser.js";
+import { handlePersonalAgentNotesRoutes } from "./personal-notes.js";
 
 const SUB_HANDLERS: RouteHandler[] = [
   handlePersonalAgentBrowserRoutes,
+  handlePersonalAgentNotesRoutes,
   handlePersonalAgentRoutes,
   handleAgentHistoryRoutes,
   handleAgentTemplateRoutes,

@@ -77,6 +77,10 @@ export const LAX_DATA_CATALOG: readonly LaxDataEntry[] = [
   // What the user answered to each agent's drafts (agents/approval-record.ts):
   // a write here would make the app suggest freeing an agent that earned none.
   ...at("blocked", "records your answers to each personal agent's drafts, which decides when the app suggests letting it act on its own", "agent-approvals.json"),
+  // Each personal agent's notes (memory/agent-notes.ts) are read into that
+  // agent's prompt on every turn: a write here by anything but its own notes
+  // tool, the app or the user's editor would be a standing instruction to it.
+  ...at("blocked", "holds each personal agent's notes, which that agent reads as how you want its jobs done", "agent-notes"),
   // A port is an app's browser origin: one written here for another app would
   // hand that app what the first one stored in the browser (app-origins.ts).
   ...at("blocked", "decides which local address each app is served from, which keeps apps apart in the browser", "app-origin-ports.json"),

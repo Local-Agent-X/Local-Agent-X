@@ -15,6 +15,7 @@ import { createProtocolFamilyTools } from "../protocols/protocol-tool.js";
 import { createCronTools } from "../cron/cron-service.js";
 import { createHandlerTools } from "../agency/handler.js";
 import { createAgentTools } from "../agents/tools.js";
+import { createPersonalAgentTools } from "../agents/personal-tools.js";
 import { createProjectTools } from "./project-tools.js";
 import { createMcpAdminTools } from "./mcp-admin-tools.js";
 import { createMemoryTools } from "../memory/index.js";
@@ -190,7 +191,7 @@ export const plugins: ToolPlugin[] = [
   },
   {
     id: "agents",
-    register() { return createAgentTools(); },
+    register() { return [...createAgentTools(), ...createPersonalAgentTools()]; },
   },
   {
     id: "projects",

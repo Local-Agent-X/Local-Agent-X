@@ -1960,6 +1960,9 @@ body.chat-tiles-dragging .chat-tile,body.chat-tiles-dragging #chat-main{outline:
 .agent-browser,.agent-browser-sites{display:flex;flex-direction:column;gap:6px}
 .agent-browser-choice{display:flex;align-items:baseline;gap:8px;cursor:pointer}
 .agent-browser-site{display:flex;align-items:center;gap:8px}
+.agent-notes{display:flex;flex-direction:column;gap:6px}
+.agent-notes-text{font-family:var(--font-mono,monospace);font-size:.72rem;resize:vertical}
+.agent-notes-row{display:flex;align-items:center;gap:8px}
 .agent-other-door{font-size:.7rem;color:var(--warning,#9a6700);margin:-2px 0 4px 24px}
 .agent-card-danger{border-color:var(--danger,#c0392b);color:var(--danger,#c0392b)}
 /* An agent's activity and one run of it step by step (personal-agent-activity.js). */

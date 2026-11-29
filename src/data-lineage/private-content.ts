@@ -196,6 +196,36 @@ export function privateShareApproved(sessionId: string, sourceKey: string, desti
   return bySession.get(sessionId)?.approved.has(shareKey(sourceKey, destinationKey)) ?? false;
 }
 
+/** What one session read goes with text it hands another session (one
+ *  personal agent asking another, and the answer back): the receiver's sends
+ *  are then checked against it too. Returns how many reads were carried:
+ *  emails and documents, and pages read in the browser, each into its own
+ *  pool. Only what restricts is carried. What the user approved sharing in one
+ *  session, and the links a page showed it, stay with that session: a yes is
+ *  for the session that asked, and a link is one that session was shown. */
+export function propagatePrivateContent(fromSessionId: string, toSessionId: string): number {
+  const from = bySession.get(fromSessionId);
+  if (!from || fromSessionId === toSessionId) return 0;
+  if (from.held.entries.length + from.pages.entries.length === 0) return 0;
+  const to = stateOf(toSessionId);
+  let carried = 0;
+  for (const [source, pool] of [[from.held, to.held], [from.pages, to.pages]] as const) {
+    for (const entry of source.entries) {
+      if (to.seen.has(entry.target)) continue;
+      to.seen.add(entry.target);
+      pool.entries.push({ ...entry, runId: toSessionId });
+      pool.hashes += entry.fingerprints.length;
+      carried++;
+    }
+    while (pool.hashes > PRIVATE_HASH_BUDGET && pool.entries.length > 1) {
+      const dropped = pool.entries.shift()!;
+      pool.hashes -= dropped.fingerprints.length;
+      to.seen.delete(dropped.target);
+    }
+  }
+  return carried;
+}
+
 export function clearPrivateContent(sessionId: string): void {
   bySession.delete(sessionId);
 }

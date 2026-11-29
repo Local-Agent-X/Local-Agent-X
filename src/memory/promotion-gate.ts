@@ -241,6 +241,7 @@ export function describeMemoryPromotionRequest(
   else if (toolName === "memory_set_user_field") { content = `${String(args.field || "").trim()}: ${String(args.value || "").trim()}`; target = profileFieldTarget(args); }
   else if (toolName === "memory_update_profile") { content = String(args.content || ""); target = `memory:profile:${String(args.file || "unknown")}`; }
   else if (toolName === "project_brief_update") { content = String(args.content || "").trim(); target = "memory:project-brief"; }
+  else if (toolName === "agent_note") { content = String(args.note || "").trim(); target = "memory:agent-notes"; }
   else if (toolName === "project_create") { content = String(args.summary || "").trim(); target = "memory:project-brief"; }
   else return null;
   if (!content.trim()) return null;
@@ -255,6 +256,7 @@ function friendlyTarget(target: string): string {
   if (target === "memory:daily-log") return "your daily activity log";
   if (target === "memory:retain" || target.startsWith("memory:update:")) return "your long-term memory";
   if (target === "memory:project-brief") return "the project brief";
+  if (target === "memory:agent-notes") return "this agent's own notes";
   if (target.startsWith("memory:profile")) return "your saved profile";
   return "long-term memory";
 }

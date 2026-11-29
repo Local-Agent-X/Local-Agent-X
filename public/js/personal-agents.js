@@ -288,6 +288,12 @@ var laxPersonalAgents = (function () {
     box.appendChild(permissions);
     if (window.laxAgentPermissions) window.laxAgentPermissions.paintAgent(permissions, agent);
 
+    // What it has learned about how the user wants things done (personal-agent-notes.js).
+    box.appendChild(el('div', 'agent-card-section', 'Notes'));
+    var notes = el('div', 'agent-notes');
+    box.appendChild(notes);
+    if (window.laxAgentNotes) window.laxAgentNotes.paint(notes, agent);
+
     // What it did, and any run of it again step by step (personal-agent-activity.js).
     box.appendChild(el('div', 'agent-card-section', 'Activity'));
     var activity = el('div', 'agent-activity');

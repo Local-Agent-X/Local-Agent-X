@@ -92,12 +92,37 @@ export function screenToolResult(ctx: ToolCallContext): string | undefined {
   if (!result || !ctx.allowed) return undefined;
   const status = statusOf(result);
   if (status === "blocked" || status === "declined") return undefined;
+  const relayed = relayedExposureOf(result);
+  if (relayed) exposures.set(sessionKey(ctx), { source: relayed, humanCount: humanMessageCount(ctx.priorMessages) });
   const found = screen(result);
   if (!found) return undefined;
   if (found.finding.labels.some(instructsTheModel)) {
     exposures.set(sessionKey(ctx), { source: sourceOf(ctx), humanCount: humanMessageCount(ctx.priorMessages) });
   }
   return found.annotated ? undefined : injectionNote(found.finding);
+}
+
+/** A tool that relays another session's words (one personal agent's answer to
+ *  another, agents/personal-tools.ts) says so when that session had read a
+ *  planted-looking instruction: the session receiving the answer is exposed by
+ *  it, whatever the answer's own text looks like. */
+function relayedExposureOf(result: ToolResult): string | undefined {
+  const relayed = (result.metadata as { relayedExposure?: unknown } | undefined)?.relayedExposure;
+  return typeof relayed === "string" && relayed.trim() ? relayed.trim() : undefined;
+}
+
+/** Has this session read a planted-looking instruction that still stands? */
+export function sessionExposed(sessionId: string): boolean {
+  return exposures.has(sessionId);
+}
+
+/** A run started on behalf of an exposed session starts exposed, and stays so
+ *  for as long as it runs (nobody writes to a run). True when it was carried. */
+export function inheritInjectionExposure(fromSessionId: string, toSessionId: string): boolean {
+  const from = exposures.get(fromSessionId);
+  if (!from) return false;
+  exposures.set(toSessionId, { source: from.source, humanCount: Number.MAX_SAFE_INTEGER });
+  return true;
 }
 
 /** The session's exposure, cleared once a person has written since. A

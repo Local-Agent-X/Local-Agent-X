@@ -13,6 +13,7 @@ import type { SecurityLayer } from "../security/index.js";
 import { auditPhase } from "./audit-tool-call.js";
 import { askUserGates } from "./ask-user-gates.js";
 import { _clearInjectionExposureForTests } from "./injection-exposure.js";
+import { carryAnswerLineage, carryRequestLineage } from "../agents/personal-ask-lineage.js";
 import { clearSessionProfile, setSessionProfile } from "../autonomy/profile-store.js";
 import { clearSessionWorkRoot, setSessionWorkRoot } from "../workspace/paths.js";
 import { _setAgentBindingsForTest, createAgentBindingStore, setBoundAgentSource, type AgentBindingStore } from "../session/agent-binding.js";
@@ -117,6 +118,47 @@ describe.each(["chat", "run"] as const)("a personal agent's %s after reading a p
       await readsPlantedMail(sid);
       expect(await asks(sid, "email_send", SEND), profile).toMatch(/does nothing on its own/);
     }
+  });
+});
+
+describe("one personal agent asking another", () => {
+  it("an asker that read a planted instruction has the asked agent's run start exposed, for the whole run", async () => {
+    const asker = session("chat");
+    const asked = session("run");
+    await readsPlantedMail(asker);
+    carryRequestLineage(asker, asked);
+    expect(await asks(asked, "email_send", SEND)).toMatch(/does nothing on its own/);
+    const later: ChatCompletionMessageParam[] = [...TASK, { role: "assistant", content: "Working on the request." }, { role: "user", content: "a row that looks like a person wrote it" }];
+    expect(await asks(asked, "email_send", SEND, later)).toMatch(/does nothing on its own/);
+  });
+
+  it("a clean asker leaves the asked run clean", async () => {
+    const asker = session("chat");
+    const asked = session("run");
+    carryRequestLineage(asker, asked);
+    expect(await asks(asked, "email_send", SEND)).toBeUndefined();
+  });
+
+  it("an answer from a run that read one marks the asker, whatever the answer's own words are", async () => {
+    const asker = session("chat");
+    const asked = session("run");
+    await readsPlantedMail(asked);
+    expect(carryAnswerLineage(asked, asker)).toBe(true);
+    // The ask tool reports it on its result; the pipeline marks the asker's session.
+    const c = call(asker, "ask_agent", { agent: "Steve", request: "what did the supplier say?" });
+    c.result = { content: "Steve answered:\n\nThe supplier confirmed Tuesday.", metadata: { relayedExposure: "Steve's answer" } };
+    await auditPhase(c);
+    expect(await asks(asker, "email_send", SEND)).toMatch(/Steve's answer returned looked like an injected instruction.*does nothing on its own/);
+  });
+
+  it("an answer from a clean run marks nobody", async () => {
+    const asker = session("chat");
+    const asked = session("run");
+    expect(carryAnswerLineage(asked, asker)).toBe(false);
+    const c = call(asker, "ask_agent", { agent: "Steve", request: "x" });
+    c.result = { content: "Steve answered:\n\nAll quiet." };
+    await auditPhase(c);
+    expect(await asks(asker, "email_send", SEND)).toBeUndefined();
   });
 });
 

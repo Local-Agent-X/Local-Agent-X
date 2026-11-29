@@ -28,6 +28,16 @@ export const TOOL_POLICIES_ORCHESTRATION: Record<string, ToolPolicyRow> = {
   agent_spawn:     { kernel: "internal", risk: "workspace-write", capabilities: [], tags: ["delegation"], blurb: { say: "spawn an agent to research X", does: "Delegate work to a sub-agent." }, timeoutMs: 0, reads: ["session", "operation", "project"], hiddenFrom: { ide: "an in-editor chat does not spawn workers" }, rules: [{ id: "allow-agent-spawn", decision: "allow", reason: "Agent delegation", priority: 50 }] },
   agent_create:    { kernel: "internal", risk: "workspace-write", capabilities: [], tags: [], blurb: { say: "create a research agent named Scout", does: "Create a new named agent." }, timeoutMs: 0, reads: ["session", "project"] },
   agent_redirect:  { kernel: "internal", risk: "workspace-write", capabilities: [], tags: [] },
+  // A personal agent's own two tools (agents/personal-tools.ts); each refuses
+  // any other session. Neither puts anything outside the app at stake, so the
+  // approval rules let both run: agent_note writes only the calling agent's own
+  // notes, and whether that write may happen is the memory promotion gate's
+  // call (it asks once the session has read outside content); ask_agent starts
+  // a run of another of the USER's agents under that agent's own rules, whose
+  // every send or change still waits for the user. Its answer is another
+  // session's words: fenced, and screened like any outside content.
+  agent_note:      { kernel: "internal", risk: "safe", capabilities: [], tags: ["agent-notes"], reads: ["session"] },
+  ask_agent:       { kernel: "internal", risk: "safe", capabilities: [], tags: ["agent-ask"], reads: ["session"], timeoutMs: 330_000, externalContent: true, rules: [{ id: "allow-ask-agent", decision: "allow", reason: "Asks another of the user's own personal agents, which works under its own approval rules", priority: 50 }] },
   agent_pause:     { kernel: "internal", risk: "workspace-write", capabilities: [], tags: [], hiddenFrom: { ide: "an in-editor chat does not steer workers" } },
   agent_resume:    { kernel: "internal", risk: "workspace-write", capabilities: [], tags: [], hiddenFrom: { ide: "an in-editor chat does not steer workers" } },
   agent_cancel:    { kernel: "internal", risk: "destructive", capabilities: [], tags: [], blurb: { does: "Cancel a spawned agent." }, hiddenFrom: { ide: "an in-editor chat does not steer workers" }, undo: { irreversible: "a spawned agent's run", uncarded: "stops a spawned agent's run; nothing the user owns is destroyed" } },

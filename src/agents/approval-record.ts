@@ -17,6 +17,7 @@ import { createJsonStore } from "../util/json-store.js";
 import { classifyToolRisk } from "../autonomy/risk.js";
 import { agentBindings, boundAgentFreedoms, boundAgentJobOf } from "../session/agent-binding.js";
 import { inboxFreeSuggestion } from "../inbox/producers.js";
+import { noteDraftCorrection } from "./draft-corrections.js";
 import type { StoredInboxItem } from "../inbox/types.js";
 import type { ToolRisk } from "../tool-registry.js";
 import { FREEABLE_ACTIONS, type FreeableAction } from "./types.js";
@@ -108,6 +109,11 @@ const ACTION_WORDS: Record<FreeableAction, { doing: string; drafts: string }> = 
 export function noteDraftAnswer(item: StoredInboxItem, answer: "approved" | "declined"): void {
   const call = item.deferredCall;
   if (!call || !item.from) return;
+  // What the user changed in the draft before approving it is kept as a note
+  // of the agent's (draft-corrections.ts).
+  if (answer === "approved" && item.editedFrom) {
+    void noteDraftCorrection({ id: item.from.agentId, name: item.from.name }, call.toolName, item.editedFrom, call.args);
+  }
   try {
     const jobId = boundAgentJobOf(call.sessionId);
     const suggestion = recordDraftAnswer({

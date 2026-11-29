@@ -66,17 +66,18 @@ describe("runFinishGates", () => {
       { suite: { failed: [], unjudged: [] }, found: breakers([], [], [], []) },
     ]);
     const out = await run(h);
-    // One fix chunk at a time, so the finish checks' time limit is checked between them.
+    // One fix chunk at a time in a serial build, worst first: the critical
+    // finding before the failing scenarios, which rank as high.
     expect(h.buildFixes).toHaveBeenCalledTimes(2);
     const fixed = h.buildFixes.mock.calls.flatMap((c) => c[0].plan.chunks);
     expect(fixed.map((c) => [c.number, c.title, c.scenarios])).toEqual([
-      [1011, "Finish fix 1: failing scenarios", "05"],
       [1012, "Finish fix 1: hostile findings", "—"],
+      [1011, "Finish fix 1: failing scenarios", "05"],
     ]);
-    expect(h.buildFixes.mock.calls[0][0]).toMatchObject({ skipWallProbe: true, finishGates: false, maxConcurrentChunks: 1, startingChunk: 1011 });
-    expect(fixed[1].slice).toContain("[critical] tab leak");
+    expect(h.buildFixes.mock.calls[0][0]).toMatchObject({ skipWallProbe: true, finishGates: false, maxConcurrentChunks: 1, startingChunk: 1012 });
+    expect(fixed[0].slice).toContain("[critical] tab leak");
     // The fixer is told to fix the class, which is what its reviewer checks.
-    expect(fixed[1].slice).toContain(FIX_THE_CLASS);
+    expect(fixed[0].slice).toContain(FIX_THE_CLASS);
     expect(out.chunksCommitted).toBe(4);
     expect(out.openItems).toEqual(["unlucky [low]: label clips", "the owner's walkthrough of the finished app is still to do"]);
   });
@@ -331,5 +332,38 @@ describe("the finish checks' time limit", () => {
     expect(h.runBreakers).not.toHaveBeenCalled();
     expect(out.openItems?.some((i) => i.includes("not started (the finish checks' time was up)"))).toBe(true);
     expect(h.said.some((m) => m.includes("their time is up"))).toBe(true);
+  });
+
+  // Shop Helper's time ran out with a critical (a second empty store made
+  // offline) and two highs not started. The owner's ruling (2026-11-29): the
+  // time limit never leaves a critical or high finding unfixed.
+  it("once it is up, a critical or high fix is still built and checked again; the rest are listed", async () => {
+    const h = harness([{ suite: { failed: [], unjudged: [] }, found: [] }]);
+    const fix = (n: number, severity: string): ParsedChunk => ({ ...chunk(n), title: `Finish fix 1: f${n}`, phase: "Finish", klass: "trunk", slice: `found:\n- [${severity}] thing ${n}` });
+    const timedOut: FinishProgress = {
+      round: 1, fixRounds: 2, runBase: 0, fixes: [fix(1011, "medium"), fix(1012, "critical"), fix(1013, "high")], done: [], open: [], deadline: "2000-01-01T00:00:00.000Z",
+    };
+    const out = await run(h, opts({ finishProgress: timedOut }));
+    expect(h.buildFixes.mock.calls.flatMap((c) => c[0].plan.chunks.map((x) => x.number))).toEqual([1012, 1013]);
+    // Round 2 judged the app again, though the time was up.
+    expect(h.runBreakers).toHaveBeenCalledTimes(1);
+    expect(out.openItems?.filter((i) => i.includes("not started"))).toEqual([expect.stringContaining("thing 1011")]);
+  });
+});
+
+describe("a parallel build's finish fixes", () => {
+  it("hands a round's fix chunks over together, worst first, each with the files its findings name", async () => {
+    const h = harness([
+      { suite: { failed: [], unjudged: [] }, found: breakers([["medium", "slow list in src/ui/List.tsx"]], [["critical", "second store, src/data/owner.ts:35"]], [], []) },
+      { suite: { failed: [], unjudged: [] }, found: [] },
+    ]);
+    await runFinishGates({ opts: opts({ maxConcurrentChunks: 4 }), result: done(), reachedPlanEnd: true, emit: h.emit, buildFixes: h.buildFixes, judgeSuite: h.judgeSuite, breakers: h.runBreakers as never, parallelFixes: true });
+    expect(h.buildFixes).toHaveBeenCalledTimes(1);
+    const call = h.buildFixes.mock.calls[0][0];
+    expect(call.maxConcurrentChunks).toBe(4);
+    expect(call.plan.chunks.map((c) => [c.title, c.footprint])).toEqual([
+      ["Finish fix 1: unlucky findings", ["src/data/owner.ts"]],
+      ["Finish fix 1: hostile findings", ["src/ui/List.tsx"]],
+    ]);
   });
 });

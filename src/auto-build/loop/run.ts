@@ -145,10 +145,14 @@ export async function runBuildLoop(opts: LoopOptions): Promise<LoopResult> {
   recordBuildTime(opts.projectDir, Date.now() - planStartedAt);
 
   // A run that lands the plan's last chunk goes on to the finish gates; their
-  // fix chunks are built here, serially, like any chunk of the plan.
+  // fix chunks are built here like any chunk of the plan, side by side when
+  // the build runs chunks in parallel (finish-gates/fix-order.ts).
   return runFinishGates({
     opts: { ...opts, plan }, result, emit, reachedPlanEnd: endIdx === totalChunks,
-    buildFixes: (fixOpts) => runChunksInOrder({ opts: fixOpts, startIdx: 0, endIdx: fixOpts.plan.chunks.length, emit, events, outcomes }),
+    parallelFixes: maxConcurrentChunks > 1,
+    buildFixes: (fixOpts) => fixOpts.plan.chunks.length > 1 && maxConcurrentChunks > 1
+      ? runParallelWaves({ opts: fixOpts, chunks: fixOpts.plan.chunks, totalChunks: fixOpts.plan.chunks.length, maxConcurrentChunks, emit, events, outcomes })
+      : runChunksInOrder({ opts: fixOpts, startIdx: 0, endIdx: fixOpts.plan.chunks.length, emit, events, outcomes }),
   });
 }
 

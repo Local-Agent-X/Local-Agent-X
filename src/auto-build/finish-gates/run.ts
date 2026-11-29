@@ -36,6 +36,7 @@ import { FIX_CHUNK_PHASE, fixChunkNumber, fixChunkTitle, nextFinishRunBase, spli
 import { parsePlanFile } from "../plan-parser.js";
 import { dropOwed, owedChecks } from "../failure-recovery.js";
 import { SCENARIOS_CHECK } from "../chunk-review/chunk-verdict.js";
+import { mustFinish, namedFiles, worstFirst } from "./fix-order.js";
 
 const MAX_FIX_ROUNDS = 2;
 /** The ceiling on fix rounds when the build's lead asks for more. */
@@ -53,8 +54,10 @@ export interface FinishInput {
    *  above it, and a build that ended on it skipped these checks. */
   reachedPlanEnd: boolean;
   emit: EmitFn;
-  /** Builds fix chunks the way the serial loop builds a plan's (loop/run.ts). */
+  /** Builds fix chunks the way the loop builds a plan's (loop/run.ts). */
   buildFixes: (fixOpts: LoopOptions) => Promise<LoopResult>;
+  /** The build runs chunks in parallel: a round's fix chunks are handed to buildFixes together. */
+  parallelFixes?: boolean;
   /** Test seams. */
   breakers?: typeof runBreakers;
   judgeSuite?: (opts: LoopOptions, say: (m: string) => void) => Promise<SuiteJudging>;
@@ -112,9 +115,10 @@ const fixedIn = (round: number) => (f: BreakerResult["findings"][number]): boole
 export function fixChunksFor(round: number, suite: SuiteJudging, breakers: BreakerResult[], runBase = 0): ParsedChunk[] {
   const chunks: ParsedChunk[] = [];
   const next = (title: string, slice: string, scenarios: string, doneWhen: string): void => {
+    const files = namedFiles(slice);
     chunks.push({
       number: fixChunkNumber(runBase, round, chunks.length + 1), title: fixChunkTitle(round, title), phase: FIX_CHUNK_PHASE,
-      klass: "trunk", slice, dependsOn: [], scenarios, doneWhen, rawSection: "",
+      klass: "trunk", slice, dependsOn: [], scenarios, doneWhen, rawSection: "", ...(files.length > 0 ? { footprint: files } : {}),
     });
   };
   if (suite.failed.length > 0) {
@@ -130,7 +134,8 @@ export function fixChunksFor(round: number, suite: SuiteJudging, breakers: Break
       `A break-it agent (${b.persona}) found these in the finished app:\n${found.map((f) => `- [${f.severity}] ${f.text}`).join("\n")}\n\n${FIX_THE_CLASS}`,
       "—", "Each finding above, and inputs of the same kind, no longer reproduce, shown by tests that fail on the code before this chunk.");
   }
-  return chunks.slice(0, MAX_FIX_CHUNKS);
+  // Over the cap, the least severe are the ones left for the owner.
+  return worstFirst(chunks).slice(0, MAX_FIX_CHUNKS);
 }
 
 /** What a round left that nobody fixed, one line each. */
@@ -246,24 +251,30 @@ function splitPartsToBuild(planPath: string, progress: FinishProgress, landed: S
   }
 }
 
-/** Build the round's fix chunks not yet done, then any parts split off them,
- *  one at a time, starting none once the finish checks' time is up. */
-async function buildRound(input: FinishInput, progress: FinishProgress): Promise<{ committed: number; halted: string[]; notStarted: ParsedChunk[] }> {
+/** Build the round's fix chunks not yet done, worst first, together where the
+ *  build runs chunks in parallel and one at a time otherwise, then any parts
+ *  split off them. Once the finish checks' time is up, only fixes of a
+ *  critical or high finding are started (fix-order.ts). */
+async function buildRound(input: FinishInput, progress: FinishProgress): Promise<{ committed: number; halted: string[]; notStarted: ParsedChunk[]; builtMustFinish: boolean }> {
   const { opts } = input;
   let committed = 0;
   const halted: string[] = [];
   const landed = new Set<number>();
   const notStarted: ParsedChunk[] = [];
-  let batch = progress.fixes.filter((c) => !progress.done.includes(c.number));
+  let builtMustFinish = false;
+  let batch = worstFirst(progress.fixes.filter((c) => !progress.done.includes(c.number)));
   while (batch.length > 0 && !opts.signal?.aborted) {
-    const [one, ...rest] = batch;
     if (progress.deadline && timeIsUp(progress.deadline)) {
-      notStarted.push(...batch);
-      break;
+      notStarted.push(...batch.filter((c) => !mustFinish(c)));
+      batch = batch.filter(mustFinish);
+      if (batch.length === 0) break;
     }
+    const take = input.parallelFixes ? batch : batch.slice(0, 1);
+    const rest = batch.slice(take.length);
+    builtMustFinish ||= take.some(mustFinish);
     const fixRun = await input.buildFixes({
-      ...opts, plan: { ...opts.plan, chunks: [one], phaseGatesRawSection: "" }, startingChunk: one.number,
-      maxChunks: undefined, landedChunks: [], maxConcurrentChunks: 1, skipWallProbe: true, finishGates: false,
+      ...opts, plan: { ...opts.plan, chunks: take, phaseGatesRawSection: "" }, startingChunk: take[0].number,
+      maxChunks: undefined, landedChunks: [], maxConcurrentChunks: take.length > 1 ? opts.maxConcurrentChunks : 1, skipWallProbe: true, finishGates: false,
       onChunkSettled: (n) => {
         if (!progress.done.includes(n)) progress.done.push(n);
         saveFinishProgress(opts, progress, progress.open);
@@ -280,7 +291,7 @@ async function buildRound(input: FinishInput, progress: FinishProgress): Promise
     }
     batch = rest.length > 0 ? rest : split;
   }
-  return { committed, halted, notStarted };
+  return { committed, halted, notStarted, builtMustFinish };
 }
 
 /** Hand the build the finish checks' progress to keep, stamped with when. */
@@ -302,9 +313,13 @@ export async function runFinishGates(input: FinishInput): Promise<LoopResult> {
   let fixRounds = saved?.fixRounds ?? MAX_FIX_ROUNDS;
   const deadline = finishDeadline(opts.projectDir, saved?.deadline, Date.now(), saved?.savedAt);
   say(`finish checks: they may take until ${deadline} (as long as building the app took, at least ${spanOf(MIN_FINISH_MS)})`);
+  // A round that fixed a critical or high finding is checked again past the
+  // time limit: the owner's ruling is that time never leaves one unfixed, and
+  // only the next round's judging shows whether it was (fix-order.ts).
+  let fixedMustFinish = false;
   for (let round = saved?.round ?? 1; round <= fixRounds + 1; round++) {
     if (opts.signal?.aborted) break;
-    if (timeIsUp(deadline) && !(saved && round === saved.round)) {
+    if (timeIsUp(deadline) && !fixedMustFinish && !(saved && round === saved.round)) {
       say(`finish checks: stopping, their time is up`);
       open.push("the finish checks stopped when their time was up: the app was not checked again after the last fixes");
       break;
@@ -322,12 +337,15 @@ export async function runFinishGates(input: FinishInput): Promise<LoopResult> {
     }
     saveFinishProgress(opts, progress, open);
     const built = await buildRound(input, progress);
+    fixedMustFinish = built.builtMustFinish;
     chunksCommitted += built.committed;
     for (const reason of built.halted) open.push(`finish fix round ${round} did not fully land: ${reason}`);
     if (built.notStarted.length > 0) {
-      say(`finish checks: stopping, their time is up; ${built.notStarted.length} fix chunk(s) not started`);
+      say(built.builtMustFinish
+        ? `finish checks: their time is up; ${built.notStarted.length} fix chunk(s) below high not started, the critical and high ones were built`
+        : `finish checks: stopping, their time is up; ${built.notStarted.length} fix chunk(s) not started`);
       for (const c of built.notStarted) open.push(`${c.title}, not started (the finish checks' time was up): ${c.slice.replace(/\s+/g, " ").slice(0, 600)}`);
-      break;
+      if (!built.builtMustFinish) break;
     }
   }
   open.push(...owedItems(opts.projectDir), ...ownerItems(opts.projectDir));

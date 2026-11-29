@@ -127,11 +127,21 @@ export async function runStep(
   const actions: string[] = [];
   const outcomes: string[] = [];
   let status: ScoreStepStatus = "ok";
+  let reminded = false;
   for (let n = 0; n < MAX_ACTIONS_PER_STEP; n++) {
     let next: StepActionPlan;
     try {
       const snapshot = await takeSnapshot(page);
-      next = await plan({ stepText, snapshot, scenarioContext, stepNumber, actionsTaken: actions.map((a, i) => `${a}: ${outcomes[i]}`) });
+      const taken = actions.map((a, i) => `${a}: ${outcomes[i]}`);
+      next = await plan({ stepText, snapshot, scenarioContext, stepNumber, actionsTaken: taken });
+      // "Type the question and send it": the planner typed, said done, and
+      // the question was never sent; twice in one phase (Shop Helper,
+      // 2026-11-29). A step that names a send, save or submit after a fill
+      // is asked once more for it.
+      if (next.action === "done" && !reminded && endsBeforeItsSend(stepText, actions)) {
+        reminded = true;
+        next = await plan({ stepText, snapshot, scenarioContext, stepNumber, actionsTaken: [...taken, "(not done yet: the step also says to send, save or submit what was typed; take that action now)"] });
+      }
     } catch (e) {
       return { action: [...actions, "(LLM step-planner failed)"].join("; "), outcome: [...outcomes, (e as Error).message].join("; "), status: "fail" };
     }
@@ -169,6 +179,12 @@ export async function pageTextAfter(page: Pick<Page, "$$eval">): Promise<string>
   const { text } = await readVisiblePage(page);
   const flat = text.replace(/[ \t]+/g, " ").replace(/\s*\n\s*/g, " | ").trim();
   return flat.length > PAGE_AFTER_CHARS ? `${flat.slice(0, PAGE_AFTER_CHARS)}…` : flat;
+}
+
+/** The step names a send, save or submit, and its last action typed something. */
+export function endsBeforeItsSend(stepText: string, actions: readonly string[]): boolean {
+  const last = actions[actions.length - 1] ?? "";
+  return last.startsWith("fill") && /\b(send|sends|sent|save|saves|saved|submit|submits|press(es)? enter|add|adds)\b/i.test(stepText);
 }
 
 /** The pages a scenario's browser has been on, oldest first: one page per scenario run. */

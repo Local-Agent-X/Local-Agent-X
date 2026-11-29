@@ -5,7 +5,7 @@
 // step takes and how the step is reported.
 import type { Page } from "playwright";
 import { describe, expect, it, vi } from "vitest";
-import { absoluteUrl, fillText, locate, MAX_ACTIONS_PER_STEP, PAGE_AFTER_CHARS, pageTextAfter, runStep } from "./driver.js";
+import { absoluteUrl, endsBeforeItsSend, fillText, locate, MAX_ACTIONS_PER_STEP, PAGE_AFTER_CHARS, pageTextAfter, runStep } from "./driver.js";
 import type { StepActionPlan } from "./step-planner.js";
 
 function fakePage(failOn?: string) {
@@ -171,5 +171,26 @@ describe("the planner's view of where it has been", () => {
     url = "http://127.0.0.1:5173/demo/";
     await runStep(page, "Ask a question on the demo shop", "s", 2, plan);
     expect(seen[1]).toContain("pages already visited this scenario (navigate back to any of these): http://127.0.0.1:5173/#/budget | http://127.0.0.1:5173/demo/");
+  });
+});
+
+// "Type the question and send it": the planner typed, said done, and the
+// question was never sent (Shop Helper's question-log scenario, 2026-11-29).
+describe("a step that types and then sends", () => {
+  it("asks the planner once more for the send it left out", async () => {
+    const { page, clicked } = fakePage();
+    const asked: Array<readonly string[] | undefined> = [];
+    const plans: StepActionPlan[] = [{ action: "fill", selector: "textarea", value: "Do you sell creatine?" }, { action: "done" }, click("role=button[name=/Send/i]"), { action: "done" }];
+    const fn = vi.fn(async (input: { actionsTaken?: readonly string[] }) => { asked.push(input.actionsTaken); return plans.shift()!; });
+    const step = await runStep(page, "Types 'Do you sell creatine?' and sends it", "s", 3, fn);
+    expect(clicked).toEqual(["role=button[name=/Send/i]"]);
+    expect(step.action).toBe("fill → textarea; click → role=button[name=/Send/i]");
+    expect(asked[2]?.at(-1)).toContain("not done yet");
+  });
+
+  it("does not ask again for a step that only types, or a second time", () => {
+    expect(endsBeforeItsSend("Types the store name", ["fill → label=Store name"])).toBe(false);
+    expect(endsBeforeItsSend("Saves the store", ["click → role=button[name=/Save/i]"])).toBe(false);
+    expect(endsBeforeItsSend("Fills in the name and saves", ["fill → label=Store name"])).toBe(true);
   });
 });

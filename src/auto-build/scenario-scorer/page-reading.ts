@@ -64,6 +64,16 @@ export async function readVisiblePage(page: Pick<Page, "$$eval">): Promise<PageR
         .trim();
       if (shown) parts.push(`[inside <${host}>]\n${shown}`);
     }
+    // What a text box holds is on screen but in no element's text: the embed
+    // snippet in a read-only box never reached the judge, and a page that
+    // showed it scored as one that did not (Shop Helper, 2026-11-29).
+    for (const scope of [body as Root, ...roots.map((r) => r.root)]) {
+      for (const el of Array.from(scope.querySelectorAll("textarea"))) {
+        if (!el.value || el.getClientRects().length === 0) continue;
+        const name = el.getAttribute("aria-label") || (el.labels && el.labels.length ? (el.labels[0].innerText || "").trim() : "") || "text box";
+        parts.push(`[${name.slice(0, 60)} holds]\n${el.value.slice(0, 1000)}`);
+      }
+    }
 
     const controls: string[] = [];
     for (const scope of [body as Root, ...roots.map((r) => r.root)]) {

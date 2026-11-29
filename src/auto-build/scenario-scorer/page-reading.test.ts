@@ -63,3 +63,15 @@ describe("readVisiblePage", () => {
     await other.close();
   });
 });
+
+// The embed snippet sat in a read-only text box, whose contents are in no
+// element's text: the judge never saw a snippet the page showed.
+describe("what a text box holds", () => {
+  it("is part of the page's text, under the box's label", async () => {
+    if (!browser) return;
+    const other = await browser.newPage();
+    await other.setContent(`<label for="s">Your snippet</label><textarea id="s" readonly><script src="/widget.js" data-store="abc123"></script></textarea>`);
+    expect((await readVisiblePage(other)).text).toContain('[Your snippet holds]\n<script src="/widget.js" data-store="abc123"></script>');
+    await other.close();
+  });
+});

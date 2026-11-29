@@ -69,7 +69,10 @@ export async function openPageWithConsoleCapture(sessionId?: string): Promise<Op
   const pageErrors: string[] = [];
   const { chromium } = await import("playwright");
   const browser = await chromium.launch({ headless: true });
-  const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+  // Clipboard access, as a visitor's own browser gives a page they clicked
+  // Copy on: without it the app's Copy button failed in the judge's browser
+  // and a working "Copied" read as a failure (Shop Helper, 2026-11-29).
+  const context = await browser.newContext({ viewport: { width: 1280, height: 800 }, permissions: ["clipboard-read", "clipboard-write"] });
   const judgedSession = sessionId ?? egressSessionId() ?? "";
   await context.route("**/*", (route) => judgeAppRequest(route, judgedSession, errors, pageErrors));
   const page = await context.newPage();

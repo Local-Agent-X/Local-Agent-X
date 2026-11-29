@@ -79,6 +79,39 @@ describe("folder deletes", () => {
     expect(takeUnnamedDeleteDecision("f1")).toEqual({ approved: false, reason: "declined" });
   });
 
+  // Shop Helper, 2026-11-28: a build worker was refused twice removing the
+  // cache folder it had made, inside its own build folder.
+  it("a build worker deletes a folder inside its own build folder; one outside it is still refused", async () => {
+    const { writeOp } = await import("../ops/op-store.js");
+    const { setSessionWorkRoot, clearSessionWorkRoot } = await import("../workspace/paths.js");
+    writeOp({
+      id: "op_build_del", type: "agent_spawn", task: "Chunk 1", lane: "agent", status: "running", createdAt: new Date().toISOString(),
+      contextPack: {
+        task: { description: "c", successCriteria: [], constraints: [], notWhatToRedo: [] },
+        context: { recentTurns: [], referencedFiles: [], memoryHits: [], agentsRules: "" },
+        capabilities: {}, budget: { maxIterations: 2, maxTokens: 0, maxWallTimeMs: 0, maxSelfEditCalls: 0 },
+        routing: { lane: "agent", buildWorker: true }, secrets: { allowed: [] },
+      },
+      retryPolicy: { maxRecoveryAttempts: 1, backoffMs: [0] },
+    } as unknown as Parameters<typeof writeOp>[0]);
+    const elsewhere = mkdtempSync(join(tmpdir(), "lax-preauth-elsewhere-"));
+    mkdirSync(join(elsewhere, "data"));
+    writeFileSync(join(elsewhere, "data", "x"), "");
+    const outside = [{ id: "f2", name: "delete_file", arguments: JSON.stringify({ path: join(elsewhere, "data") }) }];
+    setSessionWorkRoot("agent-build", dir);
+    try {
+      for (const rule of ["allow-with-rollback", "ask"] as const) {
+        profile.destructive = rule;
+        await preauthorizeUnnamedDeletes({ ...base, toolCalls: [...call, ...outside], callContext: "delegated", sessionId: "agent-build", operationId: "op_build_del", onEvent: undefined });
+        expect(takeUnnamedDeleteDecision("f1"), rule).toBeUndefined();
+        expect(takeUnnamedDeleteDecision("f2"), rule).toEqual({ approved: false, reason: undefined });
+      }
+      expect(requests).toHaveLength(0);
+    } finally {
+      clearSessionWorkRoot("agent-build");
+    }
+  });
+
   it("with no one to answer (unattended, or no model id), a folder delete is refused and a file delete is left as before", async () => {
     const file = { id: "x1", name: "delete_file", arguments: JSON.stringify({ path: "workspace/client-data/tmp/export-scratch.tmp" }) };
     await preauthorizeUnnamedDeletes({ ...base, toolCalls: [...call, file], callContext: "cron" });

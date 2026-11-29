@@ -14,7 +14,9 @@ import { decisionDenies, decisionRequiresPrompt, getApprovalManager, getRiskDeci
 import { hasExternalIngestion } from "../data-lineage/external.js";
 import { readOpMessages } from "../canonical-loop/index.js";
 import { toolMessageStatus } from "./tool-message-carry.js";
-import { resolveAgentPath } from "../workspace/paths.js";
+import { resolveAgentPath, sessionWorkRootOf } from "../workspace/paths.js";
+import { pathIsWithin } from "../security/layer/file-access.js";
+import { buildWorkerCall } from "./deferred-call.js";
 import {
   GATED_DELETE_TOOL,
   describeUnnamedDeletesForHuman,
@@ -29,6 +31,19 @@ function requestStartedAt(operationId: string | undefined): number | undefined {
   const first = readOpMessages(operationId)[0];
   const at = first ? Date.parse(first.createdAt) : NaN;
   return Number.isFinite(at) ? at : undefined;
+}
+
+/**
+ * A build worker deleting a folder inside the folder it builds in. A folder
+ * delete with nobody watching is refused everywhere else; a build's worker
+ * owns its build folder, the delete goes to the trash, and an autonomous build
+ * runs what it can (Peter, 2026-11-28). A worker was refused twice removing
+ * the cache folder it had made to test a cold start.
+ */
+function buildsOwnFolder(path: string, sessionId: string | undefined, operationId: string | undefined): boolean {
+  if (!buildWorkerCall({ operationId })) return false;
+  const root = sessionWorkRootOf(sessionId);
+  try { return !!root && pathIsWithin(root, resolveAgentPath(path, sessionId)); } catch { return false; /* a path the resolver refuses is not the build's */ }
 }
 
 /** A delete that runs without a card and is announced once it succeeded. */
@@ -81,7 +96,7 @@ export async function preauthorizeUnnamedDeletes(opts: {
       const shell = !opts.toolCalls.some((tc) => tc.id === c.id && tc.name === GATED_DELETE_TOOL);
       if (shell && c.permanent) asking.push(c);
       else if (shell) recordUnnamedDeleteDecision(c.id, { approved: false, reason: "use-delete-file" });
-      else if (c.folderFiles !== undefined && !canNotice) recordUnnamedDeleteDecision(c.id, { approved: false, reason: undefined });
+      else if (c.folderFiles !== undefined && !canNotice && !buildsOwnFolder(c.path, opts.sessionId, opts.operationId)) recordUnnamedDeleteDecision(c.id, { approved: false, reason: undefined });
       else trashed.push({ id: c.id, path: c.path });
     }
   }
@@ -95,7 +110,8 @@ export async function preauthorizeUnnamedDeletes(opts: {
     // possible on 2026-09-25, with a card, and must not become possible with
     // no one watching — and so is a permanent delete, for the same reason.
     for (const c of asking) {
-      if (c.folderFiles !== undefined || c.permanent) recordUnnamedDeleteDecision(c.id, { approved: false, reason: undefined });
+      const own = c.folderFiles !== undefined && !c.permanent && buildsOwnFolder(c.path, opts.sessionId, opts.operationId);
+      if ((c.folderFiles !== undefined || c.permanent) && !own) recordUnnamedDeleteDecision(c.id, { approved: false, reason: undefined });
     }
     return announced;
   }

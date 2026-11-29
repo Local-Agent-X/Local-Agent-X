@@ -6,6 +6,13 @@
   --user-bg: #0d1a2a; --agent-bg: #0f0f1a; --input-bg: #111122;
   --font: 'Segoe UI', system-ui, sans-serif;
   --mono: 'Cascadia Code', 'Fira Code', 'Consolas', monospace;
+  /* Looping animations step; they don't glide. A loop that changes every
+     frame makes the window redraw 60 times a second for as long as it is on
+     screen (one 8px pulsing dot: ~17% of a CPU core, measured 2026-11-29),
+     while six steps per half-cycle look the same and cost about nothing.
+     Every `infinite` animation uses this or its own steps(); the few that
+     glide are named with why in test/ui-looping-animations.test.ts. */
+  --loop-steps: steps(6, jump-none);
   /* Semantic + surface tokens — added in the color-consistency pass so
      component styles stop hardcoding hexes that don't track the palette.
      --ok = success green (approvals/agent-done), --active = selected-row bg,
@@ -294,8 +301,8 @@ body.platform-darwin #sidebar-agents-controls{top:3px;right:14px}
    footer was removed), so it inherits .util-btn and just needs its emoji sized
    to match the other icons. */
 #theme-toggle{font-size:.8rem}
-.chat-dot.active-pulse{background:var(--accent)!important;box-shadow:0 0 6px var(--accent);animation:dot-pulse 1.5s infinite}
-@keyframes dot-pulse{0%,100%{opacity:1;box-shadow:0 0 4px var(--accent)}50%{opacity:.5;box-shadow:0 0 10px var(--accent)}}
+.chat-dot.active-pulse{background:var(--accent)!important;box-shadow:0 0 6px var(--accent);animation:dot-pulse 1.5s var(--loop-steps) infinite}
+@keyframes dot-pulse{0%,100%{opacity:1}50%{opacity:.5}}
 #stop-btn{width:36px;height:36px;border-radius:50%;border:none;font-size:1rem;cursor:pointer;display:flex;align-items:center;justify-content:center;flex-shrink:0;margin-bottom:2px;transition:all .2s}
 #stop-btn:hover{box-shadow:0 0 12px rgba(255,51,51,.4)}
 
@@ -401,7 +408,7 @@ body.platform-darwin #sidebar-agents-controls{top:3px;right:14px}
    bubble. Solidifies (class removed) when the `final` transcript commits. */
 .msg.voice-partial{opacity:.55}
 .msg.voice-partial .msg-body{font-style:italic}
-.msg.voice-partial .msg-body::after{content:'';display:inline-block;width:.4em;height:1em;margin-left:2px;vertical-align:-.15em;background:var(--accent);border-radius:1px;animation:dot-pulse 1s ease-in-out infinite}
+.msg.voice-partial .msg-body::after{content:'';display:inline-block;width:.4em;height:1em;margin-left:2px;vertical-align:-.15em;background:var(--accent);border-radius:1px;animation:dot-pulse 1s var(--loop-steps) infinite}
 .msg.assistant{}
 .msg-label{display:none}
 .msg-footer{display:flex;align-items:center;gap:8px;margin-top:4px}
@@ -476,7 +483,7 @@ body.platform-darwin #sidebar-agents-controls{top:3px;right:14px}
 /* A running reply's status line: the call in flight (or Thinking / Writing),
    the turn's time and its tokens so far (chat-turn-flow.js). */
 .turn-now{display:flex;align-items:center;gap:8px;margin:10px 0 2px;font-size:.78rem;color:var(--muted)}
-.turn-now::before{content:'';width:8px;height:8px;border-radius:50%;background:var(--accent);animation:turn-now-pulse 1.4s ease-in-out infinite;flex:none}
+.turn-now::before{content:'';width:8px;height:8px;border-radius:50%;background:var(--accent);animation:turn-now-pulse 1.4s var(--loop-steps) infinite;flex:none}
 .turn-now-what{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
 .turn-now-what::after{content:'…'}
 /* "(15s of 2m 11s · ↓ ~1.5k tokens)" right after the action. */
@@ -553,7 +560,7 @@ body.platform-darwin #sidebar-agents-controls{top:3px;right:14px}
 /* The figures check on a reply (chat-render-notices.js renderFigureNotice): a
    quiet line while it runs, the result in the verdict's colour on its edge. */
 .figure-notice{margin:8px 0;padding:6px 12px;border-left:3px solid var(--border);color:var(--muted);font-size:.8rem}
-.figure-notice-checking::before,.figure-notice-correcting::before{content:'';display:inline-block;width:7px;height:7px;margin-right:8px;border-radius:50%;background:var(--accent);animation:turn-now-pulse 1.4s ease-in-out infinite}
+.figure-notice-checking::before,.figure-notice-correcting::before{content:'';display:inline-block;width:7px;height:7px;margin-right:8px;border-radius:50%;background:var(--accent);animation:turn-now-pulse 1.4s var(--loop-steps) infinite}
 .figure-notice-confirmed{border-left-color:var(--ok)}
 .figure-notice-corrected{border-left-color:var(--warn);color:var(--text)}
 .figure-notice-mismatch{border-left-color:var(--danger);color:var(--text)}
@@ -599,8 +606,8 @@ body.platform-darwin #sidebar-agents-controls{top:3px;right:14px}
    so this one state gets a standing glow + slow pulse instead of the same faint
    wash every settled card used to share. .arriving is the short attention flash
    announceApproval adds when the ask first scrolls into view. */
-.approval-card.live{border-width:2px;animation:approval-live-pulse 2.2s ease-in-out infinite}
-.approval-card.arriving{animation:approval-arrive .55s ease-out 3,approval-live-pulse 2.2s ease-in-out infinite}
+.approval-card.live{border-width:2px;animation:approval-live-pulse 2.2s var(--loop-steps) infinite}
+.approval-card.arriving{animation:approval-arrive .55s ease-out 3,approval-live-pulse 2.2s var(--loop-steps) infinite}
 @keyframes approval-live-pulse{0%,100%{box-shadow:0 0 0 1px var(--warn),0 0 14px color-mix(in srgb, var(--warn) 35%, transparent)}50%{box-shadow:0 0 0 1px var(--warn),0 0 28px color-mix(in srgb, var(--warn) 65%, transparent)}}
 @keyframes approval-arrive{0%,100%{transform:scale(1)}35%{transform:scale(1.015)}}
 /* The 5-minute server budget (APPROVAL_TIMEOUT_MS) ends in a DENIAL, not a
@@ -684,7 +691,7 @@ body.platform-darwin #sidebar-agents-controls{top:3px;right:14px}
 .tool-progress-label{position:absolute;top:0;left:0;right:0;height:100%;display:flex;align-items:center;justify-content:center;font-family:var(--mono);font-size:.65rem;color:var(--text)}
 .tool-progress-text{white-space:pre-wrap;word-break:break-word;max-height:120px;overflow-y:auto;font-family:var(--mono);font-size:.7rem;line-height:1.4;color:var(--text);background:var(--bg);border-radius:6px;padding:6px 8px;margin:4px 0}
 .thinking{color:var(--muted);font-size:.85rem;padding:8px 0;font-family:var(--mono)}
-.thinking span{animation:blink 1.2s infinite}
+.thinking span{animation:blink 1.2s steps(4, jump-none) infinite}
 .thinking .thinking-phrase{animation:none;margin-right:1px}
 .thinking span:nth-child(3){animation-delay:.2s}
 .thinking span:nth-child(4){animation-delay:.4s}
@@ -748,7 +755,7 @@ body.platform-darwin #sidebar-agents-controls{top:3px;right:14px}
   transform:translateY(-50%);
   font-size:12px;
   opacity:0.7;
-  animation:queued-pulse 1.4s ease-in-out infinite;
+  animation:queued-pulse 1.4s var(--loop-steps) infinite;
 }
 @keyframes queued-pulse{0%,100%{opacity:0.4}50%{opacity:0.9}}
 @keyframes stream-cursor{0%,49%{opacity:1}50%,100%{opacity:0.15}}
@@ -1361,7 +1368,7 @@ body.platform-win .settings-overlay{top:32px}
 .agent-history-header{display:flex;justify-content:space-between;align-items:center;margin-bottom:4px}
 .agent-role-badge{font-size:.62rem;font-family:var(--mono);color:var(--accent);background:color-mix(in srgb, var(--accent) 8%, transparent);padding:1px 8px;border-radius:8px;text-transform:uppercase;letter-spacing:.5px}
 .agent-status-dot{width:8px;height:8px;border-radius:50%;display:inline-block}
-.agent-status-dot.working{background:var(--accent);animation:pulse 1.5s infinite}
+.agent-status-dot.working{background:var(--accent);animation:pulse 1.5s var(--loop-steps) infinite}
 .agent-status-dot.done{background:var(--ok)}
 .agent-status-dot.error{background:var(--danger)}
 .agent-history-name{font-family:var(--mono);font-size:.78rem;color:var(--text);margin-bottom:2px}
@@ -1508,7 +1515,7 @@ body.app-ready #desktop-titlebar,body.app-ready #sidebar,body.app-ready #main,bo
    breathing glow that echoes the #logo treatment, replacing the off-theme
    stock emoji. */
 .onboarding-hero{display:flex;justify-content:center;margin:2px 0 20px}
-.onboarding-hero-img{width:108px;height:108px;border-radius:50%;object-fit:cover;object-position:center 32%;border:1px solid var(--accent-dim);animation:obHeroGlow 3.2s ease-in-out infinite;user-select:none}
+.onboarding-hero-img{width:108px;height:108px;border-radius:50%;object-fit:cover;object-position:center 32%;border:1px solid var(--accent-dim);animation:obHeroGlow 3.2s steps(8, jump-none) infinite;user-select:none}
 @keyframes obHeroGlow{0%,100%{box-shadow:0 0 0 1px var(--border),0 0 22px var(--accent-dim)}50%{box-shadow:0 0 0 1px var(--border),0 0 42px var(--accent)}}
 .onboarding-options{display:flex;flex-direction:column;gap:8px;margin-bottom:16px}
 .onboarding-option{background:var(--bg);border:1px solid var(--border);border-radius:10px;padding:14px 18px;text-align:left;color:var(--text);cursor:pointer;transition:all .15s;font-family:var(--font);font-size:.85rem}
@@ -1616,7 +1623,7 @@ body.app-ready #desktop-titlebar,body.app-ready #sidebar,body.app-ready #main,bo
 }
 /* IDLE STATE: only while the empty/home state is mounted. */
 #chat-main:has(#empty) #chat-bg{
-  opacity:.5; animation:heroBreathe 7s ease-in-out infinite;
+  opacity:.5; animation:heroBreathe 7s steps(28, jump-none) infinite;
 }
 #chat-main:has(#empty) #chat-bg::after{
   animation:heroFlicker 6s steps(1,end) infinite;
@@ -2038,7 +2045,7 @@ body.chat-tiles-on:not(.browser-workspace) #chat-tile-head,.chat-tile .chat-tile
 /* Flow line overlays the 1px rail; invisible (opacity 0) until the subtree is live. */
 .agent-feed-children::before{content:'';position:absolute;left:-1px;top:0;bottom:0;width:2px;border-radius:2px;opacity:0;transition:opacity .35s ease;pointer-events:none;background-image:repeating-linear-gradient(to bottom,transparent 0,transparent 9px,var(--accent-dim,color-mix(in srgb, var(--accent) 50%, transparent)) 12px,var(--accent) 15px,var(--accent-dim,color-mix(in srgb, var(--accent) 50%, transparent)) 18px,transparent 21px,transparent 30px)}
 .agent-feed-branch:has(.agent-feed-card.working)>.agent-feed-children::before,
-.agent-feed-group:has(.agent-feed-card.working)>.agent-feed-children::before{opacity:.85;animation:agent-feed-flow 1.1s linear infinite}
+.agent-feed-group:has(.agent-feed-card.working)>.agent-feed-children::before{opacity:.85;animation:agent-feed-flow 1.1s steps(10) infinite}
 @keyframes agent-feed-flow{from{background-position:0 0}to{background-position:0 30px}}
 @media (prefers-reduced-motion:reduce){.agent-feed-branch:has(.agent-feed-card.working)>.agent-feed-children::before,.agent-feed-group:has(.agent-feed-card.working)>.agent-feed-children::before{animation:none;opacity:.6;background:var(--accent)}}
 .agent-feed-group{border:1px solid var(--border);border-radius:8px;padding:8px;background:color-mix(in srgb, var(--accent) 3%, transparent);display:flex;flex-direction:column;gap:8px}
@@ -2066,7 +2073,7 @@ body.chat-tiles-on:not(.browser-workspace) #chat-tile-head,.chat-tile .chat-tile
 /* The card is the detail under a jobs-layout row (chat-agent-feeds-jobs.js);
    the row owns the name, status and time, so the card is body only. */
 .agent-status-dot{width:6px;height:6px;border-radius:50%;flex-shrink:0}
-@keyframes agent-pulse{0%,100%{opacity:1;box-shadow:0 0 4px var(--accent)}50%{opacity:.5;box-shadow:0 0 10px var(--accent)}}
+@keyframes agent-pulse{0%,100%{opacity:1}50%{opacity:.5}}
 .agent-feed-controls{display:flex;gap:4px;margin-top:4px}
 .agent-ctrl-btn{background:none;border:1px solid var(--border);color:var(--muted);font-family:var(--mono);font-size:.6rem;padding:3px 8px;border-radius:4px;cursor:pointer;transition:all .15s;text-transform:uppercase;letter-spacing:.5px}
 .agent-ctrl-btn:hover{border-color:var(--accent);color:var(--accent)}
@@ -2103,7 +2110,7 @@ body.chat-tiles-on:not(.browser-workspace) #chat-tile-head,.chat-tile .chat-tile
 .job-phase-dots{margin-left:auto;display:flex;gap:3px}
 .job-dot{width:6px;height:6px;border-radius:2px;background:var(--border);display:inline-block}
 .job-dot.done{background:var(--muted)}
-.job-dot.running{background:var(--accent);animation:agent-pulse 1.5s infinite}
+.job-dot.running{background:var(--accent);box-shadow:0 0 7px var(--accent);animation:agent-pulse 1.5s var(--loop-steps) infinite}
 .job-table{padding:0 4px 4px}
 .job-table-head,.job-row{display:grid;grid-template-columns:14px minmax(0,1fr) 5em 3.8em 6em;gap:6px;align-items:center;padding:3px 4px;font-family:var(--mono);font-size:.68rem}
 .job-table-head{color:var(--muted);font-size:.6rem;text-transform:uppercase;letter-spacing:.5px}
@@ -2118,7 +2125,7 @@ body.chat-tiles-on:not(.browser-workspace) #chat-tile-head,.chat-tile .chat-tile
 .job-row-mark.failed{color:var(--danger)}
 .job-row-mark.cancelled,.job-row-mark.queued{color:var(--muted)}
 .job-row-mark.partial{color:var(--warn)}
-.job-row-mark.running .agent-status-dot{background:var(--accent);box-shadow:0 0 6px var(--accent-dim);animation:agent-pulse 1.5s infinite}
+.job-row-mark.running .agent-status-dot{background:var(--accent);box-shadow:0 0 6px var(--accent-dim);animation:agent-pulse 1.5s var(--loop-steps) infinite}
 .job-row-name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .job-row-model,.job-row-tokens,.job-row-time{color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-variant-numeric:tabular-nums}
 .job-row-tokens,.job-row-time{text-align:right}
@@ -2317,7 +2324,7 @@ body.platform-win #update-banner{background:var(--surface)}
 .ide-msg.ide-runtime-error.open .ide-err-stack{display:block}
 /* IDE thinking dots */
 .ide-thinking{display:flex;gap:5px;padding:6px 0}
-.ide-thinking span{width:7px;height:7px;background:var(--accent);border-radius:50%;animation:idePulse 1.4s infinite both;opacity:.4}
+.ide-thinking span{width:7px;height:7px;background:var(--accent);border-radius:50%;animation:idePulse 1.4s steps(4, jump-none) infinite both;opacity:.4}
 .ide-thinking span:nth-child(2){animation-delay:.2s}
 .ide-thinking span:nth-child(3){animation-delay:.4s}
 @keyframes idePulse{0%,80%,100%{opacity:.25;transform:scale(.8)}40%{opacity:1;transform:scale(1)}}
@@ -2325,7 +2332,7 @@ body.platform-win #update-banner{background:var(--surface)}
 /* IDE status bar */
 #ide-status-bar{display:flex;align-items:center;gap:8px;padding:4px 16px;background:var(--surface);border-bottom:1px solid var(--border);font-family:var(--mono);font-size:.68rem;color:var(--muted);flex-shrink:0}
 .ide-status-dot{width:8px;height:8px;border-radius:50%;background:var(--muted);flex-shrink:0;transition:background .3s}
-.ide-status-dot.pulse{background:var(--accent);animation:statusPulse 1.5s infinite;box-shadow:0 0 8px var(--accent-dim)}
+.ide-status-dot.pulse{background:var(--accent);animation:statusPulse 1.5s var(--loop-steps) infinite;box-shadow:0 0 8px var(--accent-dim)}
 .ide-status-dot.done{background:var(--accent)}
 .ide-status-dot.error{background:var(--danger)}
 .ide-status-text{flex:1}

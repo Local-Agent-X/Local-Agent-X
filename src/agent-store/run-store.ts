@@ -38,6 +38,10 @@ export interface AgentRun {
    *  can find "the most recent run for agent X" without scanning every
    *  field. */
   templateId?: string;
+  /** The op the run ran as: where its steps are kept (canonical-loop's op
+   *  store), for watching the run again (agents/activity.ts). Absent on a
+   *  record written before runs recorded it. */
+  opId?: string;
 }
 
 // Normalise persisted records written under the pre-F13 vocabulary.

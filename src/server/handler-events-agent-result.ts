@@ -141,7 +141,7 @@ export function registerAgentLifecycleEvents(deps: {
       }
       const status: AgentRun["status"] = explicitFailure || guardError ? "failed" : "succeeded";
       const errorField = explicitFailure ? evt.result : guardError;
-      agentRunStore.save({ id: evt.agentId, parentAgentId: m.parentAgentId, sessionId: m.sessionId, name: m.name, role: m.role, task: m.task, systemPrompt: m.systemPrompt, status, output: [], result: evt.result || "", toolsUsed: m.toolsUsed, tokensUsed: evt.tokens || 0, startedAt: m.startedAt, completedAt: Date.now(), error: errorField, templateId: m.templateId || undefined } as AgentRun);
+      agentRunStore.save({ id: evt.agentId, parentAgentId: m.parentAgentId, sessionId: m.sessionId, name: m.name, role: m.role, task: m.task, systemPrompt: m.systemPrompt, status, output: [], result: evt.result || "", toolsUsed: m.toolsUsed, tokensUsed: evt.tokens || 0, startedAt: m.startedAt, completedAt: Date.now(), error: errorField, templateId: m.templateId || undefined, ...(evt.opId ? { opId: evt.opId } : {}) } as AgentRun);
       // The user's inbox, keyed to the run. An orchestrator child inside a
       // chat reports to its orchestrator, whose own op is what the user sees;
       // an agent woken by another agent (no chat) reports to nobody else.

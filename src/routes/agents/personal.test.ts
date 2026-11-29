@@ -180,6 +180,19 @@ describe("a job on a schedule", () => {
   });
 });
 
+describe("an agent's activity", () => {
+  it("is the user's to read: the timeline, one entry of it, and nothing for an agent's call", async () => {
+    const { body } = await call("POST", "/api/personal-agents", { name: "Steve", job: "Manage my email." }, "operator");
+    const id = body.agent!.id;
+    const list = await call("GET", `/api/personal-agents/${id}/activity`, undefined, "operator");
+    expect(list.status).toBe(200);
+    expect((list.body as unknown as { activity: unknown[] }).activity).toEqual([]);
+    expect((await call("GET", `/api/personal-agents/${id}/activity/run:nothing`, undefined, "operator")).status).toBe(404);
+    expect((await call("GET", `/api/personal-agents/${id}/activity`, undefined, "agent")).status).toBe(403);
+    expect((await call("GET", `/api/personal-agents/${id}/activity/run:nothing`, undefined, "agent")).status).toBe(403);
+  });
+});
+
 describe("connector switches", () => {
   it("lists what is connected to LAX, with nothing that could act: no secrets, no hosts", async () => {
     const registry = new IntegrationRegistry(process.env.LAX_DATA_DIR!, { has: () => true });

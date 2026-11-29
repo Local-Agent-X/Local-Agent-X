@@ -10,6 +10,7 @@ import {
 } from "../../agents/personal.js";
 import { connectedConnectors } from "../../integrations/connectors.js";
 import { startPersonalAgentRun } from "../../agents/personal-runs.js";
+import { listAgentActivity, replayAgentActivity } from "../../agents/activity.js";
 import { removeAgentJobSchedules, syncAgentJobSchedules } from "../../cron/agent-jobs.js";
 import { isValidSchedule } from "../../cron/cron-parser.js";
 
@@ -45,6 +46,15 @@ export const handlePersonalAgentRoutes: RouteHandler = async (method, url, req, 
   }
 
   const id = url.pathname.startsWith(`${BASE}/`) ? decodeURIComponent(url.pathname.slice(BASE.length + 1)) : null;
+  // GET /api/personal-agents/<id>/activity[/<entry>]: what the agent did, and one entry step by step.
+  const activity = method === "GET" && id !== null ? /^([^/]+)\/activity(?:\/(.+))?$/.exec(id) : null;
+  if (activity) {
+    if (role === "agent") { json(403, { error: "An agent's activity is the user's to read" }); return true; }
+    if (!activity[2]) { json(200, { activity: listAgentActivity(activity[1]) }); return true; }
+    const replay = replayAgentActivity(activity[1], activity[2]);
+    json(replay ? 200 : 404, replay ?? { error: "No such entry in this agent's activity" });
+    return true;
+  }
   const creating = method === "POST" && id === null;
   const changing = (method === "PATCH" || method === "DELETE") && id !== null && !id.includes("/");
   // POST /api/personal-agents/<id>/jobs/<jobId>/run: run one job now.

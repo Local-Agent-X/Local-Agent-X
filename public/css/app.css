@@ -1953,10 +1953,23 @@ body.chat-tiles-dragging .chat-tile,body.chat-tiles-dragging #chat-main{outline:
 .agent-job-uses{display:flex;flex-wrap:wrap;align-items:center;gap:10px}
 .agent-job-uses:empty{display:none}
 .agent-card-danger{border-color:var(--danger,#c0392b);color:var(--danger,#c0392b)}
+/* An agent's activity and one run of it step by step (personal-agent-activity.js). */
+.agent-activity{display:flex;flex-direction:column;gap:4px;max-height:220px;overflow:auto}
+.agent-activity-row{display:flex;flex-direction:column;gap:2px;text-align:left;font:inherit;padding:6px 8px;border-radius:8px;border:1px solid var(--border);background:transparent;color:inherit;cursor:pointer}
+.agent-activity-row:hover{background:var(--surface-2)}
+.agent-replay{width:min(760px,94vw)}
+.agent-steps{display:flex;flex-direction:column;gap:8px;overflow:auto}
+.agent-step{display:flex;flex-direction:column;gap:4px;padding:8px;border-radius:8px;border:1px solid var(--border)}
+.agent-step.flagged{border-color:var(--warn)}
+.agent-step-head{display:flex;justify-content:space-between;gap:8px;font-weight:600}
+.agent-step-status{font-weight:400;color:var(--muted)}
+.agent-step-status.blocked,.agent-step-status.declined,.agent-step-status.error{color:var(--warn)}
+.agent-step-flag{color:var(--warn)}
+.agent-step-text{margin:0;font-family:var(--mono);font-size:.72rem;white-space:pre-wrap;overflow-wrap:anywhere;max-height:180px;overflow:auto;padding:6px;border-radius:6px;background:var(--surface-2)}
 .agent-connectors{display:flex;flex-direction:column;gap:6px}
 .agent-connector-row{display:flex;align-items:baseline;gap:8px;cursor:pointer}
 .agent-connector-name{flex:none}
-#agent-card .collab-card-box>.own-copy-btn{align-self:flex-start}
+#agent-card .collab-card-box>.own-copy-btn,#agent-activity-card .collab-card-box>.own-copy-btn{align-self:flex-start}
 #agent-menu-btn{font-size:1rem;line-height:1;padding:3px 9px}
 /* ── Tiled chats (chat-tiles.js) ──
    #chat-tiles wraps #chat-main. Off, it is display:contents: #chat-main is laid

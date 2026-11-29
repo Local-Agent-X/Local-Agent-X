@@ -370,6 +370,12 @@ var laxPersonalAgents = (function () {
       paintJobConnectors(jobs, agent, connected);
     }).catch(function () { paintConnectors(connectors, agent, []); });
 
+    // What it did, and any run of it again step by step (personal-agent-activity.js).
+    box.appendChild(el('div', 'agent-card-section', 'Activity'));
+    var activity = el('div', 'agent-activity');
+    box.appendChild(activity);
+    if (window.laxAgentActivity) window.laxAgentActivity.paintList(activity, agent);
+
     box.appendChild(el('div', 'agent-card-section', 'Model'));
     var model = el('button', 'own-copy-btn quiet', 'Choose the model for this agent');
     model.type = 'button';

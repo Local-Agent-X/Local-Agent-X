@@ -21,3 +21,6 @@ export { makeCanonicalLoopContext } from "../middlewares/ctx.test-helper.js";
 // lane uses, so the mapping is checked on what the transport really receives.
 export { canonicalToChatParam } from "../adapters/openai-compat/canonical-to-chat-param.js";
 export type { CanonicalMessage } from "../contract-types.js";
+// An agent's activity test (agents/activity.test.ts) writes an op's messages
+// as a run would have, then reads them back as steps.
+export { appendOpMessage } from "../store.js";

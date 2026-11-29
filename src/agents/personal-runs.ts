@@ -18,6 +18,7 @@ import { invokeDefinition, setPersonalRunStarter, type PersonalRunStarter } from
 import { askedTask, askerOf, noteAsk, type Asker } from "./personal-asks.js";
 import { PersonalAgentError, connectorsFor, isPersonalAgent, personalAgentIdentity, personalAgentOwnTools, type PersonalAgentTemplate } from "./personal.js";
 import { browserToolNames } from "./personal-browser.js";
+import { helperToolNames } from "./personal-helpers.js";
 import type { PersonalAgentJob, RunRef } from "./types.js";
 
 /** The session a run's tools execute under (server/handler-events.ts). */
@@ -28,7 +29,7 @@ export const runSessionOf = (runId: string): string => `agent-${runId}`;
  *  this run carry. */
 export function personalRunTools(template: PersonalAgentTemplate, jobId?: string): string[] {
   const carried = connectorsFor(template.personal, jobId).flatMap((connector) => connector.toolNames());
-  return [...new Set([...template.allowedTools, ...browserToolNames(), ...personalAgentOwnTools(), ...carried])];
+  return [...new Set([...template.allowedTools, ...browserToolNames(), ...personalAgentOwnTools(), ...helperToolNames(template.personal.helpers), ...carried])];
 }
 
 /** What a background run is told: who it is, what this run is for, and how to

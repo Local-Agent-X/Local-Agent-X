@@ -37,6 +37,15 @@ export const TOOL_POLICIES_ORCHESTRATION: Record<string, ToolPolicyRow> = {
   // every send or change still waits for the user. Its answer is another
   // session's words: fenced, and screened like any outside content.
   agent_note:      { kernel: "internal", risk: "safe", capabilities: [], tags: ["agent-notes"], reads: ["session"] },
+  // A personal agent's helper scripts (agents/personal-helper-tools.ts): a
+  // program the user registered for that agent, approved by its exact contents
+  // and run with only the vault keys it names. Two tools so the risk is on the
+  // row: helper_read for a helper that only reads, helper_run for one that
+  // changes something, which asks unless the agent is set free for changes in
+  // connected services. The program reaches its service directly, outside the
+  // egress guard, so strict local-only mode blocks both.
+  helper_read:     { kernel: "http", ariAction: "get", risk: "network-read", capabilities: ["sensitive-read"], tags: ["agent-helpers"], reads: ["session"], externalContent: true, timeoutMs: 150_000, reach: { kind: "indirect-network", why: "runs the user's helper program, which calls its service itself" } , rules: [{ id: "allow-helper-read", decision: "allow", reason: "Runs one of the calling personal agent's own helper scripts that only reads, approved by the user by its exact contents", priority: 50 }] },
+  helper_run:      { kernel: "http", ariAction: "post", risk: "network-write", capabilities: [], tags: ["agent-helpers"], reads: ["session"], externalContent: true, timeoutMs: 150_000, reach: { kind: "indirect-network", why: "runs the user's helper program, which calls its service itself" } , rules: [{ id: "allow-helper-run", decision: "allow", reason: "Runs one of the calling personal agent's own helper scripts that changes something; the agent's permissions decide whether it asks first", priority: 50 }] },
   ask_agent:       { kernel: "internal", risk: "safe", capabilities: [], tags: ["agent-ask"], reads: ["session"], timeoutMs: 330_000, externalContent: true, rules: [{ id: "allow-ask-agent", decision: "allow", reason: "Asks another of the user's own personal agents, which works under its own approval rules", priority: 50 }] },
   agent_pause:     { kernel: "internal", risk: "workspace-write", capabilities: [], tags: [], hiddenFrom: { ide: "an in-editor chat does not steer workers" } },
   agent_resume:    { kernel: "internal", risk: "workspace-write", capabilities: [], tags: [], hiddenFrom: { ide: "an in-editor chat does not steer workers" } },

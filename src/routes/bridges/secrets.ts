@@ -4,12 +4,15 @@ import { lastBrowserPageUrl } from "../../browser/site-provenance.js";
 import { sameSite } from "../../browser/registrable-domain.js";
 import { activeIntegrationRegistry } from "../../integrations/registry.js";
 import { emailPasswordSecretNames } from "../../tools/email-config.js";
+import { helperUsingSecret } from "../../agents/personal-helpers.js";
 
 /** What reads this secret by its name, or undefined. */
 function fixedNameUser(name: string): string | undefined {
   const integration = activeIntegrationRegistry()?.list().find((i) => i.installed && i.credentials.some((c) => c.name === name));
   if (integration) return `the ${integration.name} integration's key`;
   if (emailPasswordSecretNames().includes(name)) return "the email password";
+  const helper = helperUsingSecret(name);
+  if (helper) return `a key ${helper}`;
   return undefined;
 }
 

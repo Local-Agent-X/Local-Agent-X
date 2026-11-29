@@ -34,6 +34,7 @@ export const TOOL_TAGS = [
   "delegation",        // starts another agent or worker run
   "agent-notes",       // keeps a personal agent's own notes about how the user wants its jobs done
   "agent-ask",         // asks another of the user's personal agents for help
+  "agent-helpers",     // runs one of a personal agent's own registered helper scripts
   "scheduling",        // lists, creates or changes a scheduled mission
   "app-build",         // builds an app, or plans or runs an app build
   "app-build-spec",    // the steps of a /greenfield build: plan, seal the scenarios, run, judge

@@ -21,7 +21,8 @@ import { toolsTagged, type ToolRisk } from "../tool-registry.js";
 import { notesForContext, readAgentNotes, forgetAgentNotes } from "../memory/agent-notes.js";
 import { selectTools, type ToolSelection } from "../tools/tool-kits.js";
 import { allowedToolMatcher } from "../tools/tool-search.js";
-import { FREEABLE_ACTIONS, type AgentFreedoms, type FreeableAction, type PersonalAgentBlock, type PersonalAgentJob } from "./types.js";
+import { FREEABLE_ACTIONS, type AgentFreedoms, type FreeableAction, type PersonalAgentBlock, type PersonalAgentHelper, type PersonalAgentJob } from "./types.js";
+import { HelperError, helpersSection, helperToolNames, parseHelpers } from "./personal-helpers.js";
 import { connectorCallRefusal, connectorCarries, connectorSecretRefusal, grantedConnectors, parseConnectorGrants, parseConnectorTools } from "./personal-connectors.js";
 import type { Connector } from "../integrations/connectors.js";
 import { forgetApprovalRecord } from "./approval-record.js";
@@ -57,6 +58,8 @@ export interface PersonalAgentView {
   browser: "own" | "shared";
   /** The sites the user took away from it on the shared sign-ins. */
   blockedSites: string[];
+  /** Its helper scripts, each with the contents the user approved. */
+  helpers: PersonalAgentHelper[];
 }
 
 export class PersonalAgentError extends Error {
@@ -88,6 +91,7 @@ function viewOf(template: PersonalAgentTemplate): PersonalAgentView {
     freed: template.personal.freed ?? {},
     browser: template.personal.browser === "shared" ? "shared" : "own",
     blockedSites: template.personal.blockedSites ?? [],
+    helpers: template.personal.helpers ?? [],
   };
 }
 
@@ -248,7 +252,7 @@ export function convertToPersonalAgent(
  *  here. The caller is the user (routes/agents/personal.ts refuses an agent). */
 export function updatePersonalAgent(
   id: string,
-  patch: { name?: unknown; icon?: unknown; instructions?: unknown; jobs?: unknown; connectors?: unknown; connectorTools?: unknown; freed?: unknown; browser?: unknown; blockedSites?: unknown },
+  patch: { name?: unknown; icon?: unknown; instructions?: unknown; jobs?: unknown; connectors?: unknown; connectorTools?: unknown; helpers?: unknown; freed?: unknown; browser?: unknown; blockedSites?: unknown },
   store = AgentTemplateStore.getInstance(),
 ): PersonalAgentView {
   const current = store.get(id);
@@ -281,6 +285,14 @@ export function updatePersonalAgent(
     const blockedSites = parseBlockedSites(patch.blockedSites);
     if (!Array.isArray(blockedSites)) throw new PersonalAgentError(blockedSites.error, 400);
     personal = { ...personal, blockedSites };
+    next.personal = personal;
+  }
+  if (patch.helpers !== undefined) {
+    // Saving a helper is the user's approval of the script as it is now.
+    try { personal = { ...personal, helpers: parseHelpers(patch.helpers) }; } catch (e) {
+      if (e instanceof HelperError) throw new PersonalAgentError(e.message, 400);
+      throw e;
+    }
     next.personal = personal;
   }
   if (patch.name !== undefined) {
@@ -355,6 +367,7 @@ export function personalAgentIdentity(template: PersonalAgentTemplate, store = A
     `Your jobs:\n${jobs}`,
     "Be proactive inside your jobs: notice what needs doing and prepare it. Something outside your jobs is a suggestion to the user, never an action you take.",
     browserIdentityLine(template.personal),
+    ...helpersSection(template.personal.helpers),
     "You hold only the tools in this chat. When a request needs something they do not cover, say so plainly: the user gives you tools and access in your settings (the menu at the top of this chat).",
     ...otherAgentsSection(template, store),
     ...(template.systemPrompt ? [`The user's instructions to you:\n${template.systemPrompt}`] : []),
@@ -373,6 +386,7 @@ export function personalAgentToolRefusal(template: AgentTemplate | null, toolNam
   if (allowedToolMatcher(template.allowedTools)(toolName)) return undefined;
   if (browserToolNames().includes(toolName)) return args ? browserCallRefusal(template.personal, args) : undefined;
   if (personalAgentOwnTools().includes(toolName)) return undefined;
+  if (helperToolNames(template.personal.helpers).includes(toolName)) return undefined;
   const granted = connectorsFor(template.personal, jobId);
   if (!connectorCarries(granted, toolName)) return notTheAgents(toolName);
   return args ? connectorCallRefusal(granted, toolName, args) : undefined;

@@ -293,6 +293,12 @@ var laxPersonalAgents = (function () {
       window.laxAgentJobs.paintConnectors(jobs, agent, connected);
     }).catch(function () { paintConnectors(connectors, agent, []); });
 
+    // Its helper scripts and the keys each gets (personal-agent-helpers.js).
+    box.appendChild(el('div', 'agent-card-section', 'Helper scripts'));
+    var helpers = el('div', 'agent-helpers');
+    box.appendChild(helpers);
+    if (window.laxAgentHelpers) window.laxAgentHelpers.paint(helpers, agent);
+
     // Whose sign-ins its browser carries, and what it is signed in to (personal-agent-browser.js).
     box.appendChild(el('div', 'agent-card-section', 'Browser'));
     var browser = el('div', 'agent-browser');
@@ -351,6 +357,8 @@ var laxPersonalAgents = (function () {
         }
       }
       if (permissions.dataset.loaded) patch.freed = window.laxAgentPermissions.readAgent(permissions);
+      var helperList = window.laxAgentHelpers ? window.laxAgentHelpers.read(helpers) : undefined;
+      if (helperList) patch.helpers = helperList;
       if (browser.dataset.loaded) { var b = window.laxAgentBrowser.read(browser); patch.browser = b.browser; if (b.blockedSites) patch.blockedSites = b.blockedSites; }
       send('PATCH', '/api/personal-agents/' + encodeURIComponent(agent.id), patch, ui).then(function (data) {
         if (!data) return;

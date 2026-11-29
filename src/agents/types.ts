@@ -122,6 +122,25 @@ export interface AgentFreedoms {
   privateToPublic?: boolean;
 }
 
+/** A helper script the user registered for one personal agent
+ *  (agents/personal-helpers.ts): a program on this computer, run with the
+ *  vault keys it names, only while its contents are the ones approved. */
+export interface PersonalAgentHelper {
+  /** What the agent passes to run it. */
+  name: string;
+  /** What it does, as the agent is told. */
+  description: string;
+  /** The script's full path. */
+  path: string;
+  /** SHA-256 of the contents the user approved by saving it. */
+  sha256: string;
+  /** Vault names handed to it as environment variables. */
+  secrets: string[];
+  /** True: it changes something (helper_run, asks unless set free). False: it
+   *  only reads (helper_read). */
+  changes: boolean;
+}
+
 /** What makes an agent definition a personal agent (agents/personal.ts): a
  *  standing teammate of the user's, with its own chat in the sidebar and no
  *  project. Its chat is recorded in session/agent-binding.ts, not here. */
@@ -135,6 +154,8 @@ export interface PersonalAgentBlock {
    *  Email connector: read and mark, but not send). Absent for a connector:
    *  all of its tools. Set only by the user (agents/personal-connectors.ts). */
   connectorTools?: Record<string, string[]>;
+  /** Its helper scripts (agents/personal-helpers.ts). Set only by the user. */
+  helpers?: PersonalAgentHelper[];
   /** What the agent may do without asking, in its chat and in every run. */
   freed?: AgentFreedoms;
   /** Whose sign-ins its browser carries: its own (absent, the default) or the

@@ -5,7 +5,7 @@
 // step takes and how the step is reported.
 import type { Page } from "playwright";
 import { describe, expect, it, vi } from "vitest";
-import { absoluteUrl, endsBeforeItsSend, fillText, locate, MAX_ACTIONS_PER_STEP, PAGE_AFTER_CHARS, pageTextAfter, runStep } from "./driver.js";
+import { absoluteUrl, appeared, endsBeforeItsSend, fillText, locate, MAX_ACTIONS_PER_STEP, PAGE_AFTER_CHARS, pageTextAfter, runStep } from "./driver.js";
 import type { StepActionPlan } from "./step-planner.js";
 
 function fakePage(failOn?: string) {
@@ -193,4 +193,30 @@ describe("a step that types and then sends", () => {
     expect(endsBeforeItsSend("Saves the store", ["click → role=button[name=/Save/i]"])).toBe(false);
     expect(endsBeforeItsSend("Fills in the name and saves", ["fill → label=Store name"])).toBe(true);
   });
+});
+
+// "Copied" shows for a moment; the page was read seconds later, after the
+// planner's next answer, and a Copy that worked scored as one that did not.
+// "Questions\n1" (a label and its number in two elements) matched nothing.
+describe("what an action shows at once, and a check across elements", () => {
+  it("records feedback that appears and goes, and passes a check split over two elements", async () => {
+    expect(appeared("Copy\nYour snippet", "Copied\nYour snippet")).toBe("; the page then showed: Copied");
+    expect(appeared("A\nB", "A\nB")).toBe("");
+
+    const { chromium } = await import("playwright");
+    let browser;
+    try { browser = await chromium.launch(); } catch { return; /* no browser on this machine */ }
+    try {
+      const page = await browser.newPage();
+      await page.setContent(`<button id="c" onclick="this.textContent='Copied'; setTimeout(() => this.textContent='Copy', 300)">Copy</button><dl><dt>Questions</dt><dd>1</dd></dl>`);
+      const plans: StepActionPlan[] = [click("#c"), { action: "done" }];
+      const step = await runStep(page, "Clicks Copy", "s", 4, async () => plans.shift()!);
+      expect(step.outcome).toContain("the page then showed: Copied");
+
+      const checked = await runStep(page, "Insights shows 1 question", "s", 5, async () => [{ action: "assert-text", value: "Questions\n1" }, { action: "done" }].shift() as StepActionPlan);
+      expect(checked.status).toBe("ok");
+    } finally {
+      await browser.close();
+    }
+  }, 60_000);
 });

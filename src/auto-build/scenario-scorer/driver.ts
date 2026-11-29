@@ -155,9 +155,10 @@ export async function runStep(
       if (actions.length === 0) return { action: "done", outcome: "the planner found nothing to do", status: "skipped" };
       break;
     }
+    const before = next.action === "click" || next.action === "fill" ? (await readVisiblePage(page)).text : null;
     const ran = await executePlan(page, next);
     actions.push(next.action + (next.selector ? ` → ${next.selector}` : ""));
-    outcomes.push(ran.outcome);
+    outcomes.push(before === null || ran.status === "fail" ? ran.outcome : `${ran.outcome}${appeared(before, (await readVisiblePage(page)).text)}`);
     if (ran.status === "fail") return { action: actions.join("; "), outcome: outcomes.join("; "), status: "fail" };
     if (ran.status === "warn") status = "warn";
     // A step that is not driveable is one action on its own. A check is not:
@@ -190,7 +191,26 @@ export async function pageTextAfter(page: Pick<Page, "$$eval">): Promise<string>
 /** The step names a send, save or submit, and its last action typed something. */
 export function endsBeforeItsSend(stepText: string, actions: readonly string[]): boolean {
   const last = actions[actions.length - 1] ?? "";
-  return last.startsWith("fill") && /\b(send|sends|sent|save|saves|saved|submit|submits|press(es)? enter|add|adds)\b/i.test(stepText);
+  return last.startsWith("fill") && /\b(send|sends|sent|save|saves|saved|submit|submits|press(es)? enter|enters|add|adds|asks?|asked|posts?|search(es)?)\b/i.test(stepText);
+}
+
+/** Text with its spacing set aside, for a containment check. */
+function flatText(text: string): string {
+  return text.replace(/\s+/g, " ").trim().toLowerCase();
+}
+
+/**
+ * What an action made appear on the page, read at once: feedback that shows
+ * for a moment ("Copied", "Saved") was gone by the time the page was read
+ * after the planner's next answer, seconds later, and a Copy that worked
+ * scored as one that did not (Shop Helper, 2026-11-29).
+ */
+export function appeared(before: string, after: string): string {
+  const had = new Set(before.split(/\n/).map((l) => l.trim()).filter(Boolean));
+  const fresh = after.split(/\n/).map((l) => l.trim()).filter((l) => l && !had.has(l));
+  if (fresh.length === 0) return "";
+  const said = fresh.join(" | ");
+  return `; the page then showed: ${said.length > 300 ? `${said.slice(0, 300)}…` : said}`;
 }
 
 /** The pages a scenario's browser has been on, oldest first: one page per scenario run. */
@@ -294,7 +314,11 @@ async function executePlan(page: Page, plan: StepActionPlan): Promise<{ outcome:
       }
       case "assert-text": {
         if (!plan.value) return { outcome: "skipped (no text)", status: "skipped" };
-        const found = await page.getByText(plan.value, { exact: false }).first().isVisible().catch(() => false);
+        // Visible as one element's text, or anywhere in the page's text with
+        // its spacing set aside: "Questions\n1" (a label and its number in two
+        // elements) matched no element, on a page that showed it (2026-11-29).
+        const found = await page.getByText(plan.value, { exact: false }).first().isVisible().catch(() => false)
+          || flatText((await readVisiblePage(page)).text).includes(flatText(plan.value));
         return found
           ? { outcome: `asserted "${plan.value.slice(0, 60)}" visible`, status: "ok" }
           : { outcome: `assertion failed: "${plan.value.slice(0, 60)}" not visible`, status: "fail" };

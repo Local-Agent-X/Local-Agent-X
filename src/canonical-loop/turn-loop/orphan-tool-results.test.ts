@@ -7,7 +7,7 @@ vi.mock("../../logger.js", () => {
 });
 
 import type { ChatCompletionMessageParam } from "openai/resources/chat/completions.js";
-import { appendMissingToolResults, DISPATCH_SKIPPED_CODE, MISSING_TOOL_RESULT_TEXT, type SynthesizedToolResultContent, dropStrandedToolResults } from "./orphan-tool-results.js";
+import { appendMissingToolResults, DISPATCH_SKIPPED_CODE, MISSING_TOOL_RESULT_TEXT, REPEAT_WITHHELD_TEXT, type SynthesizedToolResultContent, dropStrandedToolResults } from "./orphan-tool-results.js";
 import { createLogger } from "../../logger.js";
 import { MISSING_TOOL_OUTPUT, convertMessagesToInput } from "../../codex-message-convert.js";
 import { convertMessages } from "../../anthropic-client/request.js";
@@ -21,6 +21,8 @@ import type { OpMessageRow } from "../types.js";
 
 const log = createLogger("test") as unknown as { info: ReturnType<typeof vi.fn> };
 
+// The loop guard holding calls back as stale repeats: the one skip whose cause
+// is certain, so its rows say so (REPEAT_WITHHELD_TEXT).
 const SKIPPED_BY = { firedBy: "loop-detection", reason: "strategy-pivot" };
 
 // The shape every adapter finalizes on an assistant row (anthropic.ts /
@@ -39,7 +41,7 @@ function realRow(toolCallId: string, result = "[ok]\ndone\n"): CommitTurnMessage
 function synthesized(toolCallId: string): SynthesizedToolResultContent {
   return {
     toolCallId,
-    result: MISSING_TOOL_RESULT_TEXT,
+    result: REPEAT_WITHHELD_TEXT,
     status: "error",
     synthesized: { code: DISPATCH_SKIPPED_CODE, middleware: "loop-detection", reason: "strategy-pivot" },
   };
@@ -51,6 +53,18 @@ const TWO_CALLS = [
 
 describe("appendMissingToolResults — the commit-seam invariant", () => {
   beforeEach(() => vi.clearAllMocks());
+
+  it("says a call was held back as a repeat only when the loop guard did that; any other skip asserts no cause", () => {
+    const textFor = (skippedBy: { firedBy: string; reason: string } | null) => {
+      const messages = [assistantRow(TWO_CALLS)];
+      appendMissingToolResults(messages, skippedBy);
+      return (messages[1].content as SynthesizedToolResultContent).result;
+    };
+    expect(textFor({ firedBy: "loop-detection", reason: "repeat-withheld" })).toBe(REPEAT_WITHHELD_TEXT);
+    expect(textFor({ firedBy: "loop-detection", reason: "loop-detection" })).toBe(MISSING_TOOL_RESULT_TEXT);
+    expect(textFor({ firedBy: "budget", reason: "strategy-pivot" })).toBe(MISSING_TOOL_RESULT_TEXT);
+    expect(textFor(null)).toBe(MISSING_TOOL_RESULT_TEXT);
+  });
 
   it("answers every unanswered call on the assistant row, in call order, with the exact text/status/metadata", () => {
     const messages = [assistantRow(TWO_CALLS)];
@@ -183,8 +197,8 @@ describe("synthesized rows through the next turn's replay", () => {
     const transport = canonicalToTransport(committed().map(asCanonical), undefined);
     expect(transport.map(m => m.role)).toEqual(["user", "assistant", "tool", "tool"]);
     expect(transport.slice(2)).toEqual([
-      { role: "tool", toolCallId: "call-a", content: MISSING_TOOL_RESULT_TEXT },
-      { role: "tool", toolCallId: "call-b", content: MISSING_TOOL_RESULT_TEXT },
+      { role: "tool", toolCallId: "call-a", content: REPEAT_WITHHELD_TEXT },
+      { role: "tool", toolCallId: "call-b", content: REPEAT_WITHHELD_TEXT },
     ]);
     expect(pairing(transport.map(toChatParam))).toEqual({
       uses: ["call-a", "call-b"],
@@ -203,8 +217,8 @@ describe("synthesized rows through the next turn's replay", () => {
     const items = convertMessagesToInput(params) as Array<{ type: string; call_id?: string; output?: string }>;
     expect(items.filter(i => i.type === "function_call").map(i => i.call_id)).toEqual(["call-a", "call-b"]);
     expect(items.filter(i => i.type === "function_call_output")).toEqual([
-      { type: "function_call_output", call_id: "call-a", output: MISSING_TOOL_RESULT_TEXT },
-      { type: "function_call_output", call_id: "call-b", output: MISSING_TOOL_RESULT_TEXT },
+      { type: "function_call_output", call_id: "call-a", output: REPEAT_WITHHELD_TEXT },
+      { type: "function_call_output", call_id: "call-b", output: REPEAT_WITHHELD_TEXT },
     ]);
   });
 
@@ -214,7 +228,7 @@ describe("synthesized rows through the next turn's replay", () => {
     expect(real).not.toBeNull();
     // The carried status is "error": the session-repeat guard must never
     // replay a missing result as the answer to the retry.
-    expect(synth).toEqual({ role: "tool", tool_call_id: "tc2", content: MISSING_TOOL_RESULT_TEXT, _status: "error" });
+    expect(synth).toEqual({ role: "tool", tool_call_id: "tc2", content: REPEAT_WITHHELD_TEXT, _status: "error" });
     expect(Object.keys(synth as object)).toEqual(Object.keys(real as object));
   });
 

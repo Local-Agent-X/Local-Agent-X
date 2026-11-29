@@ -22,6 +22,13 @@ describe("isFileShaped", () => {
     for (const p of ["/app/program.py", "/app/data", "~/x", "./out", "../a/b", "src/app.ts"]) expect(isFileShaped(p), p).toBe(true);
   });
 
+  // Shop Helper, 2026-11-28: a build brief's skill name and page route were
+  // reported as files "not on disk yet".
+  it("leaves out one word after a slash: a command or a route, not a file", () => {
+    for (const p of ["/senior-engineer", "/demo", "/greenfield"]) expect(isFileShaped(p), p).toBe(false);
+    expect(isFileShaped("dist/widget.js")).toBe(true);
+  });
+
   it("leaves out pairs of words joined by a slash", () => {
     for (const p of ["cost/latency", "missing/duplicate", "prompt_len/64", "donor/acceptor"]) expect(isFileShaped(p), p).toBe(false);
   });

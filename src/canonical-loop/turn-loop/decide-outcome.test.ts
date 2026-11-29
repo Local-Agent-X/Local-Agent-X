@@ -79,7 +79,7 @@ import type { Op } from "../../ops/types.js";
 // Real (unmocked) per-op state registry — the interactive empty-turn counter
 // lives here; reset between cases so a prior turn's count can't leak.
 import { _resetMiddlewareStates } from "../middlewares/state.js";
-import { MISSING_TOOL_RESULT_TEXT } from "./orphan-tool-results.js";
+import { MISSING_TOOL_RESULT_TEXT, REPEAT_WITHHELD_TEXT } from "./orphan-tool-results.js";
 import { appendNudgeAsUserMessage } from "./nudges.js";
 import { hasInjects, opConsumesInjects } from "../../agent-loop/inject-queue.js";
 import { getSessionForOp } from "../../ops/session-bridge.js";
@@ -1935,7 +1935,8 @@ describe("decideTurnOutcome — skipped dispatch commits no orphan tool call", (
   });
   const synthesizedRow = (toolCallId: string, reason: string) => ({
     toolCallId,
-    result: MISSING_TOOL_RESULT_TEXT,
+    // The guard's repeat hold-back says so; its other skips assert no cause.
+    result: reason === "strategy-pivot" ? REPEAT_WITHHELD_TEXT : MISSING_TOOL_RESULT_TEXT,
     status: "error",
     synthesized: { code: "dispatch_skipped", middleware: "loop-detection", reason },
   });

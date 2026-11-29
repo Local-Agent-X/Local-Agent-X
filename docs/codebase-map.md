@@ -13,7 +13,7 @@ code lines (comments and blank lines are free; tiers, not raw counts, so trivial
 *Oversized*: non-test files over 350 code lines and functions (`file#function`) over 100 of
 their own — the source-hygiene caps; each is held at its size in `.code-size-ratchet`.
 
-**Totals:** 76 top-level dirs · 76 live · 0 with no live importer · 2236 non-test source files · 56 oversized · 277 nearing the size cap.
+**Totals:** 76 top-level dirs · 76 live · 0 with no live importer · 2237 non-test source files · 56 oversized · 277 nearing the size cap.
 
 ## Live directories (by how wired-in they are)
 
@@ -68,7 +68,7 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/auto-build/` | 12 | 92 | XL | 1 |
 | `src/integrations/` | 12 | 15 | M |  |
 | `src/whatsapp-bridge/` | 11 | 8 | M | 1 |
-| `src/agent-guards/` | 10 | 13 | L |  |
+| `src/agent-guards/` | 10 | 14 | L |  |
 | `src/calendar/` | 10 | 10 | M |  |
 | `src/codex-client/` | 10 | 7 | M |  |
 | `src/plugin-system/` | 9 | 10 | L |  |
@@ -421,7 +421,6 @@ job. Comments are free: never cut them to fit.
 - `src/tool-execution/run-sandboxed.ts#runSandboxedPhase` — 90+ own code lines (cap 100)
 - `src/tools/read-write-tools.ts#readTool.execute` — 90+ own code lines (cap 100)
 - `src/agent-guards/loop-detection.ts#checkToolLoops` — 80+ own code lines (cap 100)
-- `src/agent-guards/loop-detection.ts#noteToolResults` — 80+ own code lines (cap 100)
 - `src/agent-request/prepare-request/build-system-prompt.ts#buildSystemPromptWithTelemetry` — 80+ own code lines (cap 100)
 - `src/agents/tools.ts#createAgentTools` — 80+ own code lines (cap 100)
 - `src/auth/index.ts#createServer:callback` — 80+ own code lines (cap 100)
@@ -463,6 +462,7 @@ job. Comments are free: never cut them to fit.
 - `src/tools/web-fetch.ts#webFetchTool.execute` — 80+ own code lines (cap 100)
 - `src/update-extracted-validation.ts#validateExtractedUpdate` — 80+ own code lines (cap 100)
 - `src/voice/gpu-session.ts#createGpuSession` — 80+ own code lines (cap 100)
+- `src/agent-guards/loop-detection.ts#noteToolResults` — 70+ own code lines (cap 100)
 - `src/agent-request/attachments.ts#processAttachments` — 70+ own code lines (cap 100)
 - `src/agents/escalation-core.ts#performEscalation` — 70+ own code lines (cap 100)
 - `src/anthropic-client/stream-cli/prompt-builder.ts#buildCliPrompt` — 70+ own code lines (cap 100)

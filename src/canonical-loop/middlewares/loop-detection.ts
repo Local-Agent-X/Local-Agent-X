@@ -20,7 +20,7 @@ import { type CanonicalMiddleware, type CanonicalMiddlewareResult, type Canonica
 import { getMiddlewareState } from "./state.js";
 import {
   checkToolLoops,
-  hasSeenSuccessfulCommittingCall,
+  staleRepeatCalls,
   noteToolResults,
   createLoopState,
   type LoopState,
@@ -65,6 +65,26 @@ function offerPivot(ctx: CanonicalLoopContext, pattern: AutonomousPivotPattern, 
 /** mutation-repeat is detected pre-dispatch by the middleware itself, never by the cycle detector. */
 const NOT_CYCLE: PivotOrigin = { fromCycle: false };
 
+/** The nudge's reason when some calls of a batch were held back and the rest ran. */
+export const REPEAT_WITHHELD_REASON = "repeat-withheld";
+
+/**
+ * Take the stale repeats (agent-guards stale-repeat.ts) out of the batch, so
+ * the rest of it runs. Returns what to tell the worker, or null when the batch
+ * has none. A batch used to be dropped whole for one repeat in it, and the
+ * worker was told only that its calls "may or may not have run": it re-sent
+ * the batch, which then was a repeat, and lost it again (Shop Helper,
+ * 2026-11-28, fourteen file writes four times over).
+ */
+function withholdStaleRepeats(ctx: CanonicalLoopContext, stale: readonly number[]): string | null {
+  if (stale.length === 0) return null;
+  const held = stale.map(i => ctx.toolCalls[i].tool);
+  for (const i of [...stale].reverse()) ctx.toolCalls.splice(i, 1);
+  return `LOOP GUARD: ${held.length} of your calls ${held.length === 1 ? "was" : "were"} not run (${held.join(", ")}): the exact call had already `
+    + "succeeded and nothing has changed since, so running it again would change nothing. Its earlier result stands; do not send it again. "
+    + "Your other calls in this step ran normally and their results are above.";
+}
+
 export const loopDetectionMiddleware: CanonicalMiddleware = {
   name: "loop-detection",
 
@@ -85,12 +105,15 @@ export const loopDetectionMiddleware: CanonicalMiddleware = {
     const { loopGuardTier } = await import("../../model-tiers.js");
     const modelTier = loopGuardTier(ctx.model);
     const state = getMiddlewareState<LoopState>(ctx.op.id, "loop-detection", createLoopState);
-    const loopCalls = toLoopCalls(ctx.toolCalls);
-    if (ctx.op.lane !== "interactive" && hasSeenSuccessfulCommittingCall(loopCalls, state)) {
+    const stale = ctx.op.lane !== "interactive" ? staleRepeatCalls(toLoopCalls(ctx.toolCalls), state) : [];
+    // Every call is a repeat: nothing to run, and the worker needs another way.
+    if (stale.length > 0 && stale.length === ctx.toolCalls.length) {
       const pivot = offerPivot(ctx, "mutation-repeat", NOT_CYCLE);
       ctx.toolCalls.length = 0;
       return pivot.kind === "nudge" ? { ...pivot, skipToolDispatch: true } : pivot;
     }
+    const heldNote = withholdStaleRepeats(ctx, stale);
+    const loopCalls = toLoopCalls(ctx.toolCalls);
     const nudgeOnly = ctx.op.lane === "interactive";
     const r = checkToolLoops(loopCalls, state, {
       modelTier,
@@ -102,7 +125,9 @@ export const loopDetectionMiddleware: CanonicalMiddleware = {
       return { kind: "abort", reason: "loop-detection", message: r.nudge || undefined };
     }
     if (r.nudge) {
-      return { kind: "nudge", message: r.nudge, reason: "loop-detection" };
+      return heldNote
+        ? { kind: "nudge", message: `${heldNote}\n\n${r.nudge}`, reason: REPEAT_WITHHELD_REASON }
+        : { kind: "nudge", message: r.nudge, reason: "loop-detection" };
     }
     // A deferred cycle (the multi-turn circle exact-repeat cannot see) arms a
     // pivot in checkToolLoops; offer it now, before this turn's tools run —
@@ -113,11 +138,11 @@ export const loopDetectionMiddleware: CanonicalMiddleware = {
     // consumed by consumePivot right here, in the same afterModelCall. The
     // resets in agent-guards noteToolResults run after this and never observe
     // it true; beforeTurn and afterToolExecution only ever consume `false`.
-    if (!nudgeOnly && state.pendingStrategyPivot) {
+    if (!nudgeOnly && state.pendingStrategyPivot && !heldNote) {
       const pattern = state.pendingStrategyPivot;
       return offerPivot(ctx, pattern, consumePivot(state));
     }
-    return { kind: "continue" };
+    return heldNote ? { kind: "nudge", message: heldNote, reason: REPEAT_WITHHELD_REASON } : { kind: "continue" };
   },
 
   // Record this turn's results so exact-repeat can distinguish a stuck spin

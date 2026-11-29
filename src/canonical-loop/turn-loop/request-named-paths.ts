@@ -39,7 +39,12 @@ export function pathsNamedIn(request: string): string[] {
 /** A token that names a file and not a pair of words: anchored at a root, a
  *  home or the current folder, or ending in a file extension. */
 export function isFileShaped(p: string): boolean {
-  if (/^(?:\/|~\/|\.{1,2}\/)/.test(p)) return true;
+  if (/^(?:~\/|\.{1,2}\/)/.test(p)) return true;
+  // One word after a slash is a command or a route far more often than a file
+  // in the filesystem's root: a build brief naming the `/senior-engineer`
+  // skill and the app's `/demo` page was told both were "not on disk yet"
+  // (Shop Helper, 2026-11-28). A root path with a folder in it is a file.
+  if (p.startsWith("/") && p.indexOf("/", 1) !== -1) return true;
   return /\.[A-Za-z0-9]{1,8}$/.test(p.slice(p.lastIndexOf("/") + 1));
 }
 

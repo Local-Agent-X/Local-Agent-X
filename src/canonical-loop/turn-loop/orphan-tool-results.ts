@@ -46,6 +46,22 @@ export const MISSING_TOOL_RESULT_TEXT = MISSING_TOOL_OUTPUT;
 
 export const DISPATCH_SKIPPED_CODE = "dispatch_skipped";
 
+/**
+ * The one skip whose cause is certain: the loop guard held the call back as a
+ * stale repeat before it started (middlewares/loop-detection.ts), under one
+ * of these two directive reasons. Saying "it may or may not have run" there
+ * sent a worker to re-check and re-send work that was already done, and the
+ * re-send was held back again (Shop Helper, 2026-11-28).
+ */
+export const REPEAT_WITHHELD_TEXT =
+  "[Not run: this exact call (same tool, same arguments) had already succeeded earlier in this run and nothing has changed since, " +
+  "so the loop guard held it back. Its earlier result stands. Do not send it again; if you need a different outcome, change what you send.]";
+const REPEAT_WITHHELD_BY: ReadonlySet<string> = new Set(["strategy-pivot", "repeat-withheld"]);
+
+function withheldAsRepeat(skippedBy: SkippedDispatchSource | null): boolean {
+  return skippedBy?.firedBy === "loop-detection" && REPEAT_WITHHELD_BY.has(skippedBy.reason);
+}
+
 export interface SynthesizedToolResultContent {
   toolCallId: string;
   result: string;
@@ -100,7 +116,7 @@ export function appendMissingToolResults(
     );
     const content: SynthesizedToolResultContent = {
       toolCallId: call.id,
-      result: MISSING_TOOL_RESULT_TEXT,
+      result: withheldAsRepeat(skippedBy) ? REPEAT_WITHHELD_TEXT : MISSING_TOOL_RESULT_TEXT,
       status: "error",
       synthesized: {
         code: DISPATCH_SKIPPED_CODE,

@@ -22,7 +22,7 @@ export {
 } from "./claim-grounding.js";
 export {
   checkToolLoops,
-  hasSeenSuccessfulCommittingCall,
+  staleRepeatCalls,
   noteToolResults,
   createLoopState,
   type LoopState,

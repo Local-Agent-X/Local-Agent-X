@@ -111,6 +111,52 @@ describe("loop-detection middleware — lane policy", () => {
   });
 });
 
+// Shop Helper, 2026-11-28: one repeat in a fourteen-call batch dropped all
+// fourteen, the worker was told they "may or may not have run", and it sent
+// the batch again, four times.
+describe("loop-detection middleware — a stale repeat in a batch", () => {
+  const write = (id: string, path: string, content: string) => ({ toolCallId: id, tool: "write", args: { path, content } });
+  const batch = (op: string, turnIdx: number, calls: Array<{ toolCallId: string; tool: string; args: unknown }>) =>
+    makeCanonicalLoopContext({
+      op: { id: op, lane: "build" },
+      model: "grok-4.3",
+      toolCalls: calls,
+      toolResults: calls.map((c) => ({ toolName: c.tool, toolCallId: c.toolCallId, content: `wrote ${c.toolCallId}`, status: "ok" as const })),
+      turnIdx,
+      toolNames: new Set<string>(),
+      onEvent: () => {},
+    });
+
+  it("holds back only the repeat, runs the rest, and says which call was held", async () => {
+    const op = opId();
+    const t1 = batch(op, 1, [write("w1", "firebase.json", "ports A")]);
+    expect((await loopDetectionMiddleware.afterModelCall!(t1)).kind).toBe("continue");
+    await loopDetectionMiddleware.afterToolExecution!(t1);
+
+    const t2 = batch(op, 2, [write("w2", "firebase.json", "ports A"), write("w3", "tsconfig.json", "{}"), write("w4", "vite.config.ts", "export default {}")]);
+    const verdict = await loopDetectionMiddleware.afterModelCall!(t2);
+    expect(verdict).toMatchObject({ kind: "nudge", reason: "repeat-withheld" });
+    expect((verdict as { skipToolDispatch?: boolean }).skipToolDispatch).toBeUndefined();
+    expect((verdict as { message: string }).message).toContain("1 of your calls was not run (write)");
+    expect(t2.toolCalls.map((c) => c.toolCallId)).toEqual(["w3", "w4"]);
+  });
+
+  it("runs a call that puts a file back to an earlier version, and a re-run after another change", async () => {
+    const op = opId();
+    const turns = [
+      [write("a", "firebase.json", "ports A"), { toolCallId: "i1", tool: "process_start", args: { command: "npm install" } }],
+      [write("b", "firebase.json", "ports B")],
+      [write("c", "firebase.json", "ports A"), { toolCallId: "i2", tool: "process_start", args: { command: "npm install" } }, write("d", "tsconfig.json", "{}")],
+    ];
+    for (const [i, calls] of turns.entries()) {
+      const ctx = batch(op, i + 1, calls);
+      expect((await loopDetectionMiddleware.afterModelCall!(ctx)).kind, `turn ${i + 1}`).toBe("continue");
+      expect(ctx.toolCalls).toHaveLength(calls.length);
+      await loopDetectionMiddleware.afterToolExecution!(ctx);
+    }
+  });
+});
+
 // One pivot per turn, whichever detector armed it. The ceiling guard in
 // afterToolExecution compares `lastPivotTurn` to the turn; a NON-cycle pivot
 // must stamp it too, or a pivot offered at beforeTurn is followed by a second

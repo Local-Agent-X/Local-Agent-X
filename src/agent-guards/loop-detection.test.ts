@@ -5,7 +5,7 @@
  */
 
 import { describe, it, expect } from "vitest";
-import { checkToolLoops, hasSeenSuccessfulCommittingCall, noteToolResults, createLoopState, EXACT_REPEAT_WARNINGS, NO_PROGRESS_LIMIT, NUDGE_CEILING, SPIRALABLE_TOOLS, type LoopState } from "./loop-detection.js";
+import { checkToolLoops, staleRepeatCalls, noteToolResults, createLoopState, EXACT_REPEAT_WARNINGS, NO_PROGRESS_LIMIT, NUDGE_CEILING, SPIRALABLE_TOOLS, type LoopState } from "./loop-detection.js";
 import { discoveryNudge, searchKeyOf } from "./loop-discovery.js";
 import { TOOLS, toolsWhere } from "../tool-registry.js";
 
@@ -161,7 +161,7 @@ describe("checkToolLoops — exact-repeat", () => {
         armWorkerPivot: true,
       });
     }
-    expect(state.seenSuccessfulMutationKeys.size).toBe(1);
+    expect(staleRepeatCalls([call], state)).toEqual([0]);
     expect(state.pendingStrategyPivot).toBe("exact-repeat");
   });
 
@@ -196,8 +196,39 @@ describe("checkToolLoops — exact-repeat", () => {
         name: "calendar_create_event",
         arguments: JSON.stringify({ attendees: ["a@example.com"], when: "tomorrow", title: "Review" }),
       };
-      expect(hasSeenSuccessfulCommittingCall([reordered], state), `created-id-${id}`).toBe(true);
+      expect(staleRepeatCalls([reordered], state), `created-id-${id}`).toEqual([0]);
     }
+  });
+
+  // Shop Helper, 2026-11-28: a worker settling versions put firebase.json back
+  // to its first contents. An exact repeat of a write that had succeeded, and
+  // needed, because the file had been changed in between.
+  it("a call made again after something else changed is not a stale repeat", () => {
+    const state = createLoopState();
+    const land = (...calls: Array<{ name: string; arguments: string }>) =>
+      noteToolResults(calls, state, calls.map(() => ({ content: "ok", status: "ok" })), { modelTier: "strong", armWorkerPivot: true });
+    const write = (path: string, content: string) => ({ name: "write", arguments: JSON.stringify({ path, content }) });
+    const first = write("firebase.json", "ports A");
+    const other = write("tsconfig.json", "{}");
+
+    land(first, other);
+    expect(staleRepeatCalls([first, other], state)).toEqual([0, 1]);
+
+    land(write("firebase.json", "ports B"));
+    expect(staleRepeatCalls([first, other], state)).toEqual([]);
+    // Putting the first version back counts as a change of its own.
+    expect(land(first).successfulMutation).toBe(true);
+    expect(staleRepeatCalls([first], state)).toEqual([0]);
+    expect(staleRepeatCalls([write("firebase.json", "ports B")], state)).toEqual([]);
+  });
+
+  it("names only the stale calls of a mixed batch", () => {
+    const state = createLoopState();
+    const done = { name: "write", arguments: JSON.stringify({ path: "a.ts", content: "x" }) };
+    noteToolResults([done], state, [{ content: "ok", status: "ok" }], { modelTier: "strong", armWorkerPivot: true });
+    const fresh = { name: "write", arguments: JSON.stringify({ path: "b.ts", content: "y" }) };
+    const read = { name: "read", arguments: JSON.stringify({ path: "a.ts" }) };
+    expect(staleRepeatCalls([fresh, done, read], state)).toEqual([1]);
   });
 });
 

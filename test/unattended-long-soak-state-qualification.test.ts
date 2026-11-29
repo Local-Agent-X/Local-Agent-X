@@ -70,6 +70,6 @@ describe("unattended soak bounded state", () => {
       expect(observation.pendingPivot).toBeNull();
     }
     expect(state.seenResultSigs.size).toBeLessThanOrEqual(256);
-    expect(state.seenSuccessfulMutationKeys.size).toBeLessThanOrEqual(256);
+    expect(state.repeatEpochs.byKey.size).toBeLessThanOrEqual(256);
   });
 });

@@ -32,6 +32,7 @@ import {
   redundantSearchNudge, searchKeyOf, searchLimitFor, SPIRALABLE_TOOLS,
 } from "./loop-discovery.js";
 import { chooseStrategyPivot, successfulCommittingCallKey, type StrategyPivotPattern, type ToolResultObservation } from "./strategy-pivot-pattern.js";
+import { createRepeatEpochs, isStaleRepeat, noteLandedCalls, type RepeatEpochs } from "./stale-repeat.js";
 
 function isProtectedCommittingCall(name: string): boolean {
   return isCommittingTool(name) && isMutationTool(name);
@@ -56,7 +57,8 @@ export interface LoopState {
   // below — a write's "ok" text is not information, so write-only work would
   // otherwise never move it). The capped Sets saturate; THIS is the checkpoint signal.
   progressTotal: number;
-  seenSuccessfulMutationKeys: Set<string>;
+  /** Which committing calls would be stale repeats now (stale-repeat.ts). */
+  repeatEpochs: RepeatEpochs;
   lastTurnHadNovelResult: boolean;
   lastTurnHadNovelMutation: boolean;
   iterationsSinceProgress: number;
@@ -86,7 +88,7 @@ export interface LoopState {
   // the multi-turn CIRCLE that burned 110 turns of a real op unseen.
   cycleWindow: CycleTurn[];
   // Mutation TARGETS (tool + path/url) already written this op. Kept separate
-  // from seenSuccessfulMutationKeys, which stays args-keyed for the
+  // from repeatEpochs, which stays args-keyed for the
   // mutation-repeat pivot; progress resets read THIS set, so twelve rewrites
   // of one scratch file count as one advance.
   seenMutationTargets: Set<string>;
@@ -101,7 +103,7 @@ export function createLoopState(): LoopState {
     toolNameCounts: new Map(),
     seenResultSigs: new Set(),
     progressTotal: 0,
-    seenSuccessfulMutationKeys: new Set(),
+    repeatEpochs: createRepeatEpochs(),
     lastTurnHadNovelResult: false,
     lastTurnHadNovelMutation: false,
     iterationsSinceProgress: 0,
@@ -309,6 +311,7 @@ export function noteToolResults(
   let repeatedMutation = false;
   let novelTarget = false;
   const committingResultIndexes = new Set<number>();
+  const landedKeys: string[] = [];
   for (const [index, tc] of toolCalls.entries()) {
     const result = results[index];
     if (!result || !isProtectedCommittingCall(tc.name)) continue;
@@ -324,16 +327,11 @@ export function noteToolResults(
       }
     }
     const key = successfulCommittingCallKey(tc);
-    if (state.seenSuccessfulMutationKeys.has(key)) {
-      repeatedMutation = true;
-      continue;
-    }
-    successfulMutation = true;
-    state.seenSuccessfulMutationKeys.add(key);
-    if (state.seenSuccessfulMutationKeys.size > RESULT_SIG_MEMORY) {
-      state.seenSuccessfulMutationKeys.delete(state.seenSuccessfulMutationKeys.values().next().value!);
-    }
+    landedKeys.push(key);
+    if (isStaleRepeat(state.repeatEpochs, key)) repeatedMutation = true;
+    else successfulMutation = true;
   }
+  noteLandedCalls(state.repeatEpochs, landedKeys);
 
   let novel = false;
   for (const [index, result] of results.entries()) {
@@ -407,11 +405,13 @@ export function noteToolResults(
 
 export type { StrategyPivotPattern, ToolResultObservation } from "./strategy-pivot-pattern.js";
 
-export function hasSeenSuccessfulCommittingCall(
+/** The positions of the calls that are stale repeats: the exact call already
+ *  succeeded and nothing else has changed since (stale-repeat.ts). */
+export function staleRepeatCalls(
   toolCalls: Array<{ name: string; arguments: string }>,
   state: LoopState,
-): boolean {
-  return toolCalls.some(call =>
-    isProtectedCommittingCall(call.name) && state.seenSuccessfulMutationKeys.has(successfulCommittingCallKey(call))
+): number[] {
+  return toolCalls.flatMap((call, index) =>
+    isProtectedCommittingCall(call.name) && isStaleRepeat(state.repeatEpochs, successfulCommittingCallKey(call)) ? [index] : []
   );
 }

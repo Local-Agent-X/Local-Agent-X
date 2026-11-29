@@ -42,14 +42,9 @@ function renderProjectRow(p) {
 }
 
 function renderProjects() {
-  const section = document.getElementById('projects-section');
-  if (section) section.classList.toggle('collapsed', !!projectsCollapsed);
-  const chevron = section?.querySelector('.projects-chevron');
-  if (chevron) chevron.innerHTML = projectsCollapsed ? '&#9656;' : '&#9662;';
-
+  // A folded Projects section hides this list (sidebar-sections.js).
   const el = document.getElementById('project-list');
   if (!el) return;
-  if (projectsCollapsed) { el.innerHTML = ''; return; }
   if (projects.length === 0) {
     el.innerHTML = '<div style="padding:4px 12px;font-size:.72rem;color:var(--muted)">No projects yet</div>';
     return;
@@ -71,15 +66,7 @@ function renderChatList() {
 
   // A personal agent's chat is listed in the Agents section (personal-agents.js), not here.
   const agentChat = (c) => !!window.laxPersonalAgents && window.laxPersonalAgents.isAgentChat(c.id);
-  let unassigned = chats.filter(c => !c.projectId && !c.archived && chatModeOf(c) === 'chat' && !agentChat(c));
-
-  // Apply search filter
-  if (chatSearchQuery) {
-    unassigned = unassigned.filter(c => {
-      if ((c.title || '').toLowerCase().includes(chatSearchQuery)) return true;
-      return (c.messages || []).some(m => (m.content || '').toLowerCase().includes(chatSearchQuery));
-    });
-  }
+  const unassigned = chats.filter(c => !c.projectId && !c.archived && chatModeOf(c) === 'chat' && !agentChat(c));
 
   const waChats = unassigned.filter(c => c.id && c.id.startsWith('wa-'));
   const tgChats = unassigned.filter(c => c.id && c.id.startsWith('tg-'));
@@ -130,17 +117,12 @@ function renderChatList() {
     else { tgSection.style.display = 'none'; }
   }
 
-  // Mobile wrapper: hide entirely when both subsections are empty; otherwise
-  // honor the persisted collapse state. Body display toggles inside the wrapper.
+  // Mobile wrapper: hidden entirely when both subsections are empty. Folding
+  // it shut hides its body (sidebar-sections.js).
   const mobileSection = document.getElementById('mobile-section');
-  const mobileBody = document.getElementById('mobile-body');
   if (mobileSection) {
     const hasAny = waChats.length > 0 || tgChats.length > 0;
     mobileSection.style.display = hasAny ? '' : 'none';
-    mobileSection.classList.toggle('collapsed', !!mobileSectionCollapsed);
-    const chev = mobileSection.querySelector('.mobile-chevron');
-    if (chev) chev.innerHTML = mobileSectionCollapsed ? '&#9656;' : '&#9662;';
-    if (mobileBody) mobileBody.style.display = mobileSectionCollapsed ? 'none' : '';
   }
 
   // Group regular conversations by date

@@ -63,7 +63,7 @@ describe("sidebar-mode.js", () => {
     api.setSidebarMode("code");
     expect(store.get("lax_sidebar_mode")).toBe("code");
     expect(els.get("new-chat-label")!.textContent).toBe("New code session");
-    for (const id of ["pinned-section", "projects-section", "chat-search-bar", "mobile-section", "chats-header"]) {
+    for (const id of ["pinned-section", "agents-section", "projects-section", "mobile-section", "chats-header"]) {
       expect(els.get(id)!.classes.has("hidden-in-code-mode"), id).toBe(true);
     }
     expect(els.get("sidebar-mode-code")!.attrs["aria-pressed"]).toBe("true");

@@ -37,7 +37,7 @@
 <link rel="preload" href="/hero-master.png" as="image"/>
 <link rel="icon" type="image/x-icon" href="/favicon.ico"/>
 <link rel="icon" type="image/png" sizes="192x192" href="/favicon.png"/>
-<link rel="stylesheet" href="/css/app.css?v=vb61"/>
+<link rel="stylesheet" href="/css/app.css?v=vb62"/>
 <link rel="stylesheet" href="/css/browser-workspace.css?v=v3"/>
 <link rel="stylesheet" href="/vendor/xterm/xterm.css?v=v1"/>
 <link rel="stylesheet" href="/css/voice-sphere.css?v=vb2"/>
@@ -112,42 +112,35 @@
     <button id="new-chat-btn" onclick="newFromSidebar()"><span aria-hidden="true">+</span> <span id="new-chat-label">New chat</span></button>
   </div>
 
+  <!-- Each section folds shut from its header (sidebar-sections.js). -->
   <div id="pinned-section" style="display:none">
-    <div class="section-header">
-      <span>📌 Pinned</span>
+    <div id="pinned-header" class="section-header collapsible-header" data-sidebar-section="pinned" onclick="toggleSidebarSection('pinned', event)" role="button" tabindex="0" title="Click to collapse/expand">
+      <span><span class="section-chevron">&#9662;</span> 📌 Pinned Apps</span>
     </div>
     <div id="pinned-list"></div>
   </div>
 
   <!-- Personal agents: standing teammates, each with a chat of its own (personal-agents.js). -->
   <div id="agents-section">
-    <div class="section-header">
-      <span>Agents</span>
-      <button class="add-btn" onclick="laxPersonalAgents.create()" title="New agent" aria-label="New agent">+</button>
+    <div id="agents-header" class="section-header collapsible-header" data-sidebar-section="agents" onclick="toggleSidebarSection('agents', event)" role="button" tabindex="0" title="Click to collapse/expand">
+      <span><span class="section-chevron">&#9662;</span> Agents</span>
+      <button class="add-btn" onclick="laxPersonalAgents.create();event.stopPropagation()" title="New agent" aria-label="New agent">+</button>
     </div>
     <div id="agents-list"></div>
   </div>
 
   <div id="projects-section">
-    <div class="section-header projects-header" onclick="toggleProjectsSection(event)" title="Click to collapse/expand">
-      <span><span class="projects-chevron">&#9662;</span> Projects</span>
+    <div id="projects-header" class="section-header collapsible-header" data-sidebar-section="projects" onclick="toggleSidebarSection('projects', event)" role="button" tabindex="0" title="Click to collapse/expand">
+      <span><span class="section-chevron">&#9662;</span> Projects</span>
       <button class="add-btn" onclick="newProject();event.stopPropagation()" title="New project">+</button>
     </div>
     <div id="project-list"></div>
   </div>
 
-  <!-- Chat search (feature 87) -->
-  <div id="chat-search-bar">
-    <div style="display:flex;gap:4px;align-items:center">
-      <input id="chat-search-input" type="search" placeholder="Search chats..." oninput="onChatSearch(this.value)" aria-label="Search conversations" autocomplete="off" style="flex:1" />
-      <button class="sidebar-icon-btn" onclick="openGlobalSearch()" title="Deep search across all sessions">&#128269;</button>
-    </div>
-  </div>
-
   <div id="chats-section" role="list" aria-label="Chat list">
     <div id="mobile-section" style="display:none">
-      <div class="section-header mobile-header" onclick="toggleMobileSection(event)" title="Click to collapse/expand">
-        <span><span class="mobile-chevron">&#9662;</span> Messaging</span>
+      <div id="mobile-header" class="section-header collapsible-header" data-sidebar-section="messaging" onclick="toggleSidebarSection('messaging', event)" role="button" tabindex="0" title="Click to collapse/expand">
+        <span><span class="section-chevron">&#9662;</span> Messaging</span>
       </div>
       <div id="mobile-body">
         <div id="wa-chats-section" style="display:none">
@@ -160,7 +153,7 @@
         </div>
       </div>
     </div>
-    <div id="chats-header" style="padding:8px 12px 4px;font-size:.68rem;font-family:var(--mono);color:var(--muted);text-transform:uppercase;letter-spacing:1px;display:flex;align-items:center"><span style="flex:1">Conversations</span><button class="chats-delete-all" onclick="deleteAllChats(event)" title="Delete every chat in Conversations from your lists. The agent still remembers them.">Delete all</button></div>
+    <div id="chats-header" class="collapsible-header" data-sidebar-section="conversations" onclick="toggleSidebarSection('conversations', event)" role="button" tabindex="0" title="Click to collapse/expand"><span style="flex:1"><span class="section-chevron">&#9662;</span> Conversations</span><button class="chats-delete-all" onclick="deleteAllChats(event)" title="Delete every chat in Conversations from your lists. The agent still remembers them.">Delete all</button></div>
     <div id="chat-list" role="listbox" aria-label="Conversations"></div>
   </div>
 
@@ -1901,11 +1894,12 @@
      bindings (chats, projects, activeChat, …) used by every other module.
      app.js runs the top-level boot last, so it must come after all
      function-defining modules. -->
-<script src="/js/app-state.js?v=v2"></script>
-<script src="/js/sidebar-mode.js?v=v9"></script>
+<script src="/js/app-state.js?v=v3"></script>
+<script src="/js/sidebar-mode.js?v=v10"></script>
+<script src="/js/sidebar-sections.js?v=v1"></script>
 <script src="/js/app-sync.js?v=v6"></script>
-<script src="/js/app-sidebar-actions.js?v=v12"></script>
-<script src="/js/app-sidebar-render.js?v=v9"></script>
+<script src="/js/app-sidebar-actions.js?v=v13"></script>
+<script src="/js/app-sidebar-render.js?v=v10"></script>
 <script src="/js/app-sidebar-project-files.js?v=v2"></script>
 <script src="/js/update-progress-bar.js?v=1"></script>
 <script src="/js/app.js?v=va8"></script>

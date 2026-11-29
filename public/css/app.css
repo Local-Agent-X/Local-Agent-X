@@ -236,12 +236,17 @@ body.platform-darwin #sidebar-agents-controls{top:3px;right:14px}
 .project-new-chat:hover{color:var(--accent);background:var(--accent-dim,color-mix(in srgb, var(--accent) 12%, transparent))}
 .project-chats{display:none;padding:2px 0 4px 20px}
 .project-item.expanded+.project-chats{display:block}
-.projects-header,.mobile-header{cursor:pointer;user-select:none}
-.projects-header:hover,.mobile-header:hover{background:var(--hover)}
-.projects-chevron,.mobile-chevron{display:inline-block;font-size:.6rem;margin-right:4px;color:var(--muted);transition:transform .15s}
-#projects-section.collapsed #project-list{display:none}
+/* Collapsible sidebar sections (sidebar-sections.js): the header folds its list shut. */
+.collapsible-header{cursor:pointer;user-select:none}
+.collapsible-header:hover{background:var(--hover)}
+.collapsible-header:focus-visible{outline:1px solid var(--accent);outline-offset:-1px}
+.collapsible-header .section-chevron{display:inline-block;font-size:.6rem;margin-right:4px;color:var(--muted);transition:transform .15s}
+.collapsed>.collapsible-header .section-chevron,.collapsible-header.collapsed .section-chevron{transform:rotate(-90deg)}
+#pinned-section.collapsed #pinned-list,#agents-section.collapsed #agents-list,#projects-section.collapsed #project-list,#mobile-section.collapsed #mobile-body{display:none}
+#pinned-section.collapsed,#agents-section.collapsed,#projects-section.collapsed{padding-bottom:4px}
+#chats-header.collapsed:not(.hidden-in-code-mode)+#chat-list{display:none}
 #mobile-section{padding:4px 0;border-bottom:1px solid var(--border)}
-.mobile-header{padding:6px 12px 4px}
+#mobile-header{padding:6px 12px 4px}
 .mobile-sub-header{padding:6px 12px 2px 20px}
 .mobile-sub-header span{font-size:.62rem!important;opacity:.75}
 .project-more{padding:6px 10px 6px 12px;cursor:pointer;font-size:.72rem;color:var(--muted);display:flex;align-items:center;gap:6px;font-family:var(--mono);letter-spacing:.5px;transition:all .15s}
@@ -254,7 +259,7 @@ body.platform-darwin #sidebar-agents-controls{top:3px;right:14px}
 .projects-flyout-empty{padding:10px 12px;font-size:.72rem;color:var(--muted)}
 .chat-group-label{padding:6px 12px 2px;font-size:.6rem;font-family:var(--mono);color:var(--muted);text-transform:uppercase;letter-spacing:.5px;margin-top:4px}
 #chats-section{flex:1;display:flex;flex-direction:column;min-height:0;overflow:hidden}
-#chats-header{padding:8px 12px 4px;font-size:.68rem;font-family:var(--mono);color:var(--muted);text-transform:uppercase;letter-spacing:1px;flex-shrink:0}
+#chats-header{padding:8px 12px 4px;font-size:.68rem;font-family:var(--mono);color:var(--muted);text-transform:uppercase;letter-spacing:1px;flex-shrink:0;display:flex;align-items:center}
 .chats-delete-all{background:none;border:none;padding:0 2px;font:inherit;font-size:.6rem;letter-spacing:.5px;color:var(--muted);cursor:pointer;opacity:0;transition:opacity .15s}
 #chats-header:hover .chats-delete-all,.chats-delete-all:focus-visible{opacity:1}
 .chats-delete-all:hover{color:var(--text)}
@@ -1400,10 +1405,6 @@ body.platform-win .settings-overlay{top:32px}
 .skip-to-content:focus{top:0}
 
 /* ── Chat search bar (feature 87) ── */
-#chat-search-bar{padding:8px 10px 4px}
-#chat-search-input{width:100%;background:var(--bg);border:1px solid var(--border);border-radius:8px;padding:7px 10px;color:var(--text);font-family:var(--mono);font-size:.75rem;outline:none;transition:border-color .2s}
-#chat-search-input:focus{border-color:var(--accent);box-shadow:0 0 6px color-mix(in srgb, var(--accent) 10%, transparent)}
-#chat-search-input::placeholder{color:var(--muted)}
 
 /* ── Pin indicator (feature 88) ── */
 .chat-item.pinned{border-left:2px solid var(--warn)}

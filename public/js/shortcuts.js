@@ -16,7 +16,7 @@ function getCommands() {
     { id: 'voice-toggle', label: 'Toggle Voice Mode', shortcut: '', action: () => toggleMic() },
     { id: 'tts-toggle', label: 'Toggle TTS', shortcut: '', action: () => toggleTTS() },
     { id: 'focus-input', label: 'Focus Message Input', shortcut: '/', action: () => { document.getElementById('msg-input')?.focus(); } },
-    { id: 'search-chats', label: 'Search Chats', shortcut: '', action: () => { document.getElementById('chat-search-input')?.focus(); } },
+    { id: 'search-chats', label: 'Search Chats', shortcut: '', action: () => openGlobalSearch() },
   ];
   // Add recent chats
   if (typeof chats !== 'undefined') {

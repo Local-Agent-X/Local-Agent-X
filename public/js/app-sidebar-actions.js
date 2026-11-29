@@ -3,18 +3,13 @@
 // All state lives in app-state.js; sync helpers in app-sync.js. This file is
 // purely user-driven mutations + the small menus that drive them.
 
-// ── Pin / search actions ──
+// ── Pin actions ──
 function togglePinChat(id, e) {
   e.stopPropagation();
   const idx = pinnedChatIds.indexOf(id);
   if (idx >= 0) pinnedChatIds.splice(idx, 1);
   else pinnedChatIds.push(id);
   savePinnedChats(); renderSidebar();
-}
-
-function onChatSearch(val) {
-  chatSearchQuery = val.toLowerCase();
-  renderSidebar();
 }
 
 // ── Project CRUD ──
@@ -67,22 +62,6 @@ function toggleProject(id) {
 }
 
 function projectChatsCount(pid) { return chats.filter(c => c.projectId === pid && chatModeOf(c) === 'chat').length; }
-
-function toggleProjectsSection(e) {
-  // Collapse-button click on the + is suppressed via stopPropagation in the
-  // header markup, so this only fires for header-body clicks.
-  if (e) { e.stopPropagation(); }
-  projectsCollapsed = !projectsCollapsed;
-  saveProjectsCollapsed();
-  renderSidebar();
-}
-
-function toggleMobileSection(e) {
-  if (e) { e.stopPropagation(); }
-  mobileSectionCollapsed = !mobileSectionCollapsed;
-  saveMobileSectionCollapsed();
-  renderSidebar();
-}
 
 function showAllProjectsMenu(e) {
   if (e) { e.stopPropagation(); }

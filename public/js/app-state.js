@@ -48,15 +48,10 @@ if (chatRendererChannel) {
   };
 }
 let expandedProjects = new Set();
-let projectsCollapsed = (() => { try { return localStorage.getItem('lax_projects_collapsed') === '1'; } catch { return false; } })();
 let projectLastAccessed = (() => { try { return JSON.parse(localStorage.getItem('lax_project_last_accessed') || '{}'); } catch { return {}; } })();
-let mobileSectionCollapsed = (() => { try { return localStorage.getItem('lax_mobile_collapsed') === '1'; } catch { return false; } })();
-function saveProjectsCollapsed() { try { localStorage.setItem('lax_projects_collapsed', projectsCollapsed ? '1' : '0'); } catch {} }
 function saveProjectLastAccessed() { try { localStorage.setItem('lax_project_last_accessed', JSON.stringify(projectLastAccessed)); } catch {} }
-function saveMobileSectionCollapsed() { try { localStorage.setItem('lax_mobile_collapsed', mobileSectionCollapsed ? '1' : '0'); } catch {} }
 function touchProject(id) { if (!id) return; projectLastAccessed[id] = Date.now(); saveProjectLastAccessed(); }
 let serverSyncing = false; // Prevent save loops
-let chatSearchQuery = ''; // Chat search filter
 let pinnedChatIds = loadPinnedChats(); // Pinned chat IDs
 
 function loadPinnedChats() { try { return JSON.parse(localStorage.getItem('lax_pinned_chats') || '[]'); } catch { return []; } }

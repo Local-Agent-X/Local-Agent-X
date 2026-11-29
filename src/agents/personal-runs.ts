@@ -14,7 +14,8 @@
  */
 import { AgentTemplateStore } from "../agent-store/index.js";
 import { agentBindings } from "../session/agent-binding.js";
-import { invokeDefinition } from "./invoke.js";
+import { invokeDefinition, setPersonalRunStarter, type PersonalRunStarter } from "./invoke.js";
+import { askedTask, askerOf, noteAsk, type Asker } from "./personal-asks.js";
 import { PersonalAgentError, connectorsFor, isPersonalAgent, personalAgentIdentity, personalAgentOwnTools, type PersonalAgentTemplate } from "./personal.js";
 import { browserToolNames } from "./personal-browser.js";
 import type { PersonalAgentJob, RunRef } from "./types.js";
@@ -53,6 +54,9 @@ export interface PersonalRunRequest {
   task?: string;
   /** True when the app composed `task` (a schedule firing), false when a person typed it. */
   appAuthored: boolean;
+  /** Another agent asked for this run (personal-asks.ts): `task` is its
+   *  request, framed as its words, and it hears the answer. */
+  askedBy?: Asker;
 }
 
 /**
@@ -67,7 +71,8 @@ export function startPersonalAgentRun(request: PersonalRunRequest, store = Agent
   if (request.jobId && !job) throw new PersonalAgentError("No such job", 404);
   const chatId = agentBindings().chatOf(template.id);
   if (!chatId) throw new PersonalAgentError(`${template.name} has no chat to report to`, 409);
-  const task = request.task?.trim() || (job ? `Run your "${job.name}" job now: ${job.purpose}` : "");
+  const asked = request.task?.trim() ?? "";
+  const task = request.askedBy && asked ? askedTask(request.askedBy, asked) : asked || (job ? `Run your "${job.name}" job now: ${job.purpose}` : "");
   if (!task) throw new PersonalAgentError("a run needs a task or a job", 400);
 
   const ref = invokeDefinition(
@@ -82,10 +87,23 @@ export function startPersonalAgentRun(request: PersonalRunRequest, store = Agent
       allowedTools: personalRunTools(template, job?.id),
     },
     task,
-    { parentSessionId: chatId, nameOverride: job ? `${template.name} · ${job.name}` : template.name, harnessAuthoredTask: request.appAuthored },
+    // A request from another agent is never mined for the user's constraints.
+    { parentSessionId: chatId, nameOverride: job ? `${template.name} · ${job.name}` : template.name, harnessAuthoredTask: request.appAuthored || !!request.askedBy },
   );
   // Before the run's first model call, so before any tool of it is resolved
   // or called: invokeDefinition returns as soon as the run is under way.
   agentBindings().setRun(runSessionOf(ref.runId), template.id, job?.id);
+  if (request.askedBy) noteAsk(ref.runId, runSessionOf(ref.runId), chatId, template.name, request.askedBy, asked);
   return ref;
 }
+
+// Every other way to run a personal agent comes through the spawn door
+// (invoke.ts invokeAgent: agent_spawn, wake-ups, escalations): it runs as
+// itself, asked by whoever called.
+export const startAskedPersonalRun: PersonalRunStarter = (agentId, task, opts) => startPersonalAgentRun({
+  agentId,
+  task,
+  appAuthored: false,
+  askedBy: askerOf(opts.parentSessionId ?? (opts.parentAgentId ? `agent-${opts.parentAgentId}` : undefined)),
+});
+setPersonalRunStarter(startAskedPersonalRun);

@@ -8,6 +8,7 @@ import { inboxJobResult } from "../inbox/producers.js";
 import { resultUrlOfOp } from "../canonical-loop/public/op-facts.js";
 import { readOp } from "../ops/op-store.js";
 import { boundAgentOf } from "../session/agent-binding.js";
+import { answerAsker } from "../agents/personal-asks.js";
 import { createLogger } from "../logger.js";
 const logger = createLogger("server.handler-events");
 
@@ -175,6 +176,9 @@ export function registerAgentLifecycleEvents(deps: {
           }
         } catch {}
       }
+      // A personal agent's run another agent asked for: the asker hears the
+      // answer too (its report is already in the agent's own chat, above).
+      answerAsker(evt.agentId, status === "succeeded", errorField || evt.result || "");
       pendingMeta.delete(evt.agentId);
     }
   });

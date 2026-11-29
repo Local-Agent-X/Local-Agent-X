@@ -1,0 +1,152 @@
+// Another agent asking one of the user's personal agents: whatever door it
+// comes through (agent_spawn here), the agent runs as itself, in its own chat
+// and under its own rules; its chat shows who asked; what the asker read goes
+// with the request; the asker hears the answer; and the asker is told what
+// asking a personal agent means, so it does not promise the user otherwise.
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { ToolDefinition } from "../types.js";
+
+process.env.LAX_DATA_DIR = mkdtempSync(join(tmpdir(), "lax-personal-asks-"));
+
+const { AgentTemplateStore } = await import("../agent-store/index.js");
+const { MCPManager } = await import("../mcp-client/index.js");
+const { boundAgentOf } = await import("../session/agent-binding.js");
+const { setSessionPersister } = await import("../ops/session-bridge.js");
+const { hasPendingNotification } = await import("../ops/pending-notifications.js");
+const { findPrivateContent, recordPrivateRead, clearPrivateContent } = await import("../data-lineage/private-content.js");
+const { registerAgentRunDriver, _resetAgentRunDriverForTest } = await import("./runtime.js");
+const { invokeAgent, setPersonalRunStarter } = await import("./invoke.js");
+const personal = await import("./personal.js");
+const { runSessionOf, startAskedPersonalRun } = await import("./personal-runs.js");
+const { createAgentTools } = await import("./tools.js");
+const { answerAsker, askerOf, stopWaiting, _resetAsksForTest } = await import("./personal-asks.js");
+
+type DriverRequest = Parameters<Parameters<typeof registerAgentRunDriver>[0]>[0];
+
+const store = AgentTemplateStore.getInstance();
+const BOB_CHAT = "chat-bob-asks";
+const MAIN_CHAT = "chat-main-asks";
+const STATEMENT = "Statement for October: checking account ending 4471 closed at 18,240.17 after the mortgage draft and the payroll deposit from Brightline Logistics.";
+const started: DriverRequest[] = [];
+const rows: Array<[string, string]> = [];
+let bobId = "";
+let tools: ToolDefinition[];
+
+const spawn = (agent: string, task: string, sessionId = MAIN_CHAT) =>
+  tools.find((t) => t.name === "agent_spawn")!.execute({ agent, task, _sessionId: sessionId });
+
+beforeEach(() => {
+  vi.spyOn(MCPManager.getInstance(), "listServers").mockReturnValue([]);
+  bobId = personal.createPersonalAgent({ name: "Bob", job: "Manage my email.", chatId: BOB_CHAT }).id;
+  started.length = 0;
+  rows.length = 0;
+  setSessionPersister((sessionId, content) => { rows.push([sessionId, content]); });
+  registerAgentRunDriver(async (req) => { started.push(req); await new Promise((resolve) => setTimeout(resolve, 20)); return { result: "Drafted the email to Jenny; it waits for your yes.", success: true }; });
+  tools = createAgentTools();
+});
+
+afterEach(() => {
+  for (const template of store.list()) if (template.personal) personal.deletePersonalAgent(template.id);
+  for (const sid of [MAIN_CHAT, BOB_CHAT, ...started.map((req) => runSessionOf(req.agentId))]) clearPrivateContent(sid);
+  setPersonalRunStarter(startAskedPersonalRun);
+  _resetAsksForTest();
+  _resetAgentRunDriverForTest();
+  vi.restoreAllMocks();
+});
+
+describe("the main agent asking a personal agent with agent_spawn", () => {
+  it("runs the agent as itself: bound to it, in its own chat, with the request as another agent's words", async () => {
+    const result = await spawn("Bob", "Email my wife good night");
+    expect(result.isError).toBeFalsy();
+    expect(started).toHaveLength(1);
+    const run = started[0];
+    expect(run.parentSessionId).toBe(BOB_CHAT);
+    expect(boundAgentOf(runSessionOf(run.agentId))).toBe(bobId);
+    expect(run.task).toMatch(/^Your main agent asks you for help/);
+    expect(run.task).toMatch(/not from the user/);
+    expect(run.task).toMatch(/waits for the user's yes unless they set you free/);
+    expect(run.task).toContain("Email my wife good night");
+  });
+
+  it("shows the request in the agent's own chat at once", async () => {
+    await spawn("Bob", "Email my wife good night");
+    expect(rows).toEqual([[BOB_CHAT, expect.stringMatching(/^\*\*Your main agent asked Bob:\*\* Email my wife good night\n\nBob is working on it; the report lands here when done\.$/)]]);
+  });
+
+  it("tells the asker what that means, so it promises the user nothing else", async () => {
+    const result = await spawn("Bob", "Email my wife good night");
+    expect(result.content).toMatch(/^Asked Bob \(run /);
+    expect(result.content).toMatch(/works in its OWN chat/);
+    expect(result.content).toMatch(/waits in the user's inbox for their yes unless they set it free/);
+    expect(result.content).toMatch(/never tell the user it will act straight away or skip a draft/);
+  });
+
+  it("carries what the asking chat read to the run", async () => {
+    recordPrivateRead(MAIN_CHAT, { label: "an email you read" }, STATEMENT);
+    await spawn("Bob", "Forward the bank statement to my accountant");
+    expect(findPrivateContent(runSessionOf(started[0].agentId), STATEMENT).map((m) => m.label)).toEqual(["an email you read"]);
+  });
+
+  it("agent_list marks the user's personal agents and says what asking one means", async () => {
+    const listed = await tools.find((t) => t.name === "agent_list")!.execute({ _sessionId: MAIN_CHAT });
+    expect(listed.content).toMatch(/Bob \(role: [^)]+\) \[the user's personal agent\]/);
+    expect(listed.content).toMatch(/A personal agent is one of the user's own standing teammates/);
+  });
+
+  it("a worker that is not a personal agent spawns as before", async () => {
+    store.create({ name: "Scout", role: "scout", description: "Researches things.", systemPrompt: "Research.", allowedTools: ["web_search"] });
+    const result = await spawn("scout", "Find three flights to Austin");
+    expect(result.content).toMatch(/^Agent spawned: /);
+    expect(started[0].parentSessionId).toBe(MAIN_CHAT);
+    expect(rows).toEqual([]);
+  });
+});
+
+describe("the spawn door", () => {
+  it("never runs a personal agent as a plain worker: with no personal runner it refuses", () => {
+    setPersonalRunStarter(null);
+    expect(() => invokeAgent(bobId, "anything", { parentSessionId: MAIN_CHAT })).toThrow(/Bob is a personal agent/);
+    expect(started).toEqual([]);
+  });
+});
+
+describe("the answer going back to the asker", () => {
+  it("a chat that asked hears it on its next turn", async () => {
+    await spawn("Bob", "Email my wife good night");
+    const runId = started[0].agentId;
+    answerAsker(runId, true, "Drafted the email to Jenny; it waits for your yes.");
+    expect(hasPendingNotification(MAIN_CHAT, `agent-${runId}`)).toBe(true);
+  });
+
+  it("an asker waiting in its own tool call is not told twice, unless it stopped waiting", async () => {
+    const asker = { ...askerOf(MAIN_CHAT), waits: true };
+    const { startPersonalAgentRun } = await import("./personal-runs.js");
+    const one = startPersonalAgentRun({ agentId: bobId, task: "check the inbox", appAuthored: true, askedBy: asker }).runId;
+    answerAsker(one, true, "done");
+    expect(hasPendingNotification(MAIN_CHAT, `agent-${one}`)).toBe(false);
+    const two = startPersonalAgentRun({ agentId: bobId, task: "check the inbox again", appAuthored: true, askedBy: asker }).runId;
+    stopWaiting(two);
+    answerAsker(two, true, "done");
+    expect(hasPendingNotification(MAIN_CHAT, `agent-${two}`)).toBe(true);
+  });
+
+  it("a run nobody asked for (a job's own) answers no one", async () => {
+    const { startPersonalAgentRun } = await import("./personal-runs.js");
+    const run = startPersonalAgentRun({ agentId: bobId, appAuthored: true, jobId: store.get(bobId)!.personal!.jobs[0].id }).runId;
+    answerAsker(run, true, "done");
+    expect(hasPendingNotification(MAIN_CHAT, `agent-${run}`)).toBe(false);
+    expect(rows).toEqual([]);
+  });
+});
+
+describe("who asked, by name", () => {
+  it("a personal agent's chat is that agent; a user's chat is the main agent; a run is another agent", () => {
+    expect(askerOf(BOB_CHAT).label).toBe("Bob");
+    expect(askerOf(MAIN_CHAT).label).toBe("Your main agent");
+    expect(askerOf("agent-some-run").label).toBe("Another agent");
+    expect(askerOf(undefined).label).toBe("Another agent");
+  });
+});

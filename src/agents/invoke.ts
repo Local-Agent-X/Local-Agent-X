@@ -65,7 +65,23 @@ export function invokeAgent(
 ): RunRef {
   const def = AgentCatalog.getInstance().get(idOrRole, opts.scope);
   if (!def) throw new AgentNotFoundError(idOrRole);
+  // One of the user's personal agents runs as itself, whoever asks: in its
+  // own chat, under its own tools and rules (agents/personal-runs.ts). Run as
+  // a plain worker it would be outside all of that, and out of the user's view.
+  if (AgentTemplateStore.getInstance().get(def.id)?.personal) {
+    if (!personalRunStarter) throw new Error(`${def.name} is a personal agent, and its runs cannot be started here`);
+    return personalRunStarter(def.id, task, opts);
+  }
   return invokeDefinition(def, task, opts);
+}
+
+/** How a personal agent's run starts (agents/personal-runs.ts registers it):
+ *  personal-runs builds on invokeDefinition, so it cannot be imported here. */
+export type PersonalRunStarter = (agentId: string, task: string, opts: InvokeOpts) => RunRef;
+let personalRunStarter: PersonalRunStarter | null = null;
+
+export function setPersonalRunStarter(next: PersonalRunStarter | null): void {
+  personalRunStarter = next;
 }
 
 /**

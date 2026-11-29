@@ -12,6 +12,7 @@ import { connectedConnectors } from "../../integrations/connectors.js";
 import { startPersonalAgentRun } from "../../agents/personal-runs.js";
 import { listAgentActivity, replayAgentActivity } from "../../agents/activity.js";
 import { approvalRecordOf } from "../../agents/approval-record.js";
+import { Handler } from "../../agency/handler.js";
 import { clearAgentBrowser, closeAgentBrowser } from "../../agents/personal-browser-admin.js";
 import { removeAgentJobSchedules, syncAgentJobSchedules } from "../../cron/agent-jobs.js";
 import { isValidSchedule } from "../../cron/cron-parser.js";
@@ -38,7 +39,12 @@ export const handlePersonalAgentRoutes: RouteHandler = async (method, url, req, 
   const json = (status: number, data: unknown) => jsonResponse(res, status, data, req);
 
   if (method === "GET" && url.pathname === BASE) {
-    json(200, { agents: listPersonalAgents(ctx.agentTemplateStore) });
+    // `working`: a run of it is under way, which the sidebar shows. The run
+    // handler knows the live runs; the run record is written when one ends.
+    const live = Handler.getInstance().getAgentStatus();
+    const busy = new Set((Array.isArray(live) ? live : [live]).filter((run) => run.status === "working" && run.templateId).map((run) => run.templateId));
+    const agents = listPersonalAgents(ctx.agentTemplateStore).map((agent) => ({ ...agent, working: busy.has(agent.id) }));
+    json(200, { agents });
     return true;
   }
   // What is connected to LAX: the switches an agent's settings show.

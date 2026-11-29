@@ -25,7 +25,7 @@ const { registerAgentRunDriver, _resetAgentRunDriverForTest } = await import("./
 const personal = await import("./personal.js");
 const { personalRunTools, runSessionOf } = await import("./personal-runs.js");
 const { createPersonalAgentTools } = await import("./personal-tools.js");
-const { _resetAskedRunsForTest, isAskedRun } = await import("./personal-ask-lineage.js");
+const { _resetAsksForTest: _resetAskedRunsForTest, isAskedRunSession: isAskedRun } = await import("./personal-asks.js");
 
 type DriverRequest = Parameters<Parameters<typeof registerAgentRunDriver>[0]>[0];
 
@@ -141,7 +141,7 @@ describe("ask_agent", () => {
     expect(run.parentSessionId).toBe(STEVE_CHAT);
     expect(boundAgentOf(runSessionOf(run.agentId))).toBe(steveId);
     // Steve's own tools: nothing of Dotty's travels with the request.
-    expect(run.task).toMatch(/Dotty, another of the user's personal agents, asks you for help/);
+    expect(run.task).toMatch(/^Dotty asks you for help/);
     expect(run.task).toMatch(/not from the user/);
     expect(run.task).toContain("What was the amount on the supplier's last invoice?");
     expect(result.content).toMatch(/^Steve answered:/);
@@ -166,7 +166,8 @@ describe("ask_agent", () => {
     };
     await ask(DOTTY_CHAT, "Steve");
     await pending;
-    expect(isAskedRun(runSessionOf(started[0].agentId))).toBe(true);
+    // Asked while it ran; closed once its answer was taken.
+    expect(isAskedRun(runSessionOf(started[0].agentId))).toBe(false);
     expect(nested?.isError).toBe(true);
     expect(nested?.content).toMatch(/already working on another agent's request/);
     expect(started).toHaveLength(1);
@@ -177,7 +178,7 @@ describe("ask_agent", () => {
     registerAgentRunDriver(() => new Promise(() => {}));
     const result = await ask(DOTTY_CHAT, "Steve");
     expect(result.isError).toBeFalsy();
-    expect(result.content).toMatch(/Steve is still working on it.*not here/);
+    expect(result.content).toMatch(/Steve is still working on it\. Its answer comes back to you when it is done/);
   });
 
   it("private content the asker read goes with the request, and what the asked agent read comes back with the answer", async () => {

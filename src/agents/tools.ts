@@ -33,6 +33,19 @@ import { operationIdOf, sessionIdOf } from "../tool-execution/internal-args.js";
 // fence on a personal agent's chat (session/agent-binding.ts), in every process
 // that builds the tool registry. Unregistered, such a chat reaches no tool.
 import "./personal.js";
+// Loaded for its effect too: it registers how a personal agent's run starts
+// with the spawn door (invoke.ts), which otherwise refuses to run one.
+import "./personal-runs.js";
+
+/** What asking one of the user's personal agents means, as agent_list and
+ *  agent_spawn tell the caller (personal-asks.ts is how it runs). */
+const PERSONAL_AGENT_NOTE =
+  "A personal agent is one of the user's own standing teammates. Asked with agent_spawn, it works in its OWN chat " +
+  "(the user sees your request and its report there, and its name pulses in the sidebar under Agents while it works), " +
+  "with its OWN tools, connectors and approval rules: it can only do what the user switched on for it, and anything it " +
+  "would send, post, delete or change waits in the user's inbox for their yes unless they set it free for that. You cannot " +
+  "change that, so never tell the user it will act straight away or skip a draft. Its answer comes back to you when it is " +
+  "done; tell the user then what actually happened.";
 
 function ok(content: string): ToolResult { return { content }; }
 function err(content: string): ToolResult { return { content, isError: true }; }
@@ -98,8 +111,10 @@ export function createAgentTools(): ToolDefinition[] {
           if (ab !== bb) return ab - bb;
           return a.role.localeCompare(b.role);
         });
-        const lines = sorted.map((d) => `${d.icon || "•"} ${d.name} (role: ${d.role}, id: ${d.id}) — ${d.description}`);
-        return ok(`${sorted.length} agent(s) available:\n\n${lines.join("\n")}`);
+        const personal = (id: string) => !!AgentTemplateStore.getInstance().get(id)?.personal;
+        const lines = sorted.map((d) => `${d.icon || "•"} ${d.name} (role: ${d.role}, id: ${d.id})${personal(d.id) ? " [the user's personal agent]" : ""} — ${d.description}`);
+        const note = sorted.some((d) => personal(d.id)) ? `\n\n${PERSONAL_AGENT_NOTE}` : "";
+        return ok(`${sorted.length} agent(s) available:\n\n${lines.join("\n")}${note}`);
       },
     },
 
@@ -189,6 +204,11 @@ export function createAgentTools(): ToolDefinition[] {
           const reached = await awaitAgentRunning(ref.runId, 5000);
           if (!reached.running) {
             return err(`Agent spawn did not reach running state: ${reached.reason}`);
+          }
+          // One of the user's personal agents was asked, not a worker spawned:
+          // say what that means, so nobody is promised what will not happen.
+          if (AgentTemplateStore.getInstance().get(ref.definition.id)?.personal) {
+            return ok(`Asked ${ref.definition.name} (run ${ref.runId}).\n\n${PERSONAL_AGENT_NOTE}`);
           }
           const status = Handler.getInstance().getAgentStatus(ref.runId);
           if (Array.isArray(status)) return ok(`Agent spawned: ${ref.runId}`);

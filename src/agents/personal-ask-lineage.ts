@@ -18,22 +18,6 @@ import { propagateExternalIngestion } from "../data-lineage/external.js";
 import { propagatePrivateContent } from "../data-lineage/private-content.js";
 import { inheritInjectionExposure, sessionExposed } from "../tool-execution/injection-exposure.js";
 
-/** Run sessions started by another agent's request. In memory: a run does not
- *  outlive the process. */
-const askedRuns = new Set<string>();
-const ASKED_RUNS_KEPT = 500;
-
-export function noteAskedRun(runSessionId: string): void {
-  askedRuns.add(runSessionId);
-  if (askedRuns.size > ASKED_RUNS_KEPT) askedRuns.delete(askedRuns.values().next().value as string);
-}
-
-/** Is this session a run another agent's request started? Such a run answers
- *  the request itself: it does not ask a third agent. */
-export function isAskedRun(sessionId: string): boolean {
-  return askedRuns.has(sessionId);
-}
-
 /** The asker's request reaches the asked run: what the asker read goes with it. */
 export function carryRequestLineage(askerSessionId: string, runSessionId: string): void {
   propagateTaint(askerSessionId, runSessionId);
@@ -50,9 +34,4 @@ export function carryAnswerLineage(runSessionId: string, askerSessionId: string)
   propagateExternalIngestion(runSessionId, askerSessionId);
   propagatePrivateContent(runSessionId, askerSessionId);
   return sessionExposed(runSessionId);
-}
-
-/** Test-only. */
-export function _resetAskedRunsForTest(): void {
-  askedRuns.clear();
 }

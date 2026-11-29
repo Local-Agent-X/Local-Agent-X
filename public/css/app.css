@@ -1941,6 +1941,7 @@ body.chat-tiles-dragging .chat-tile,body.chat-tiles-dragging #chat-main{outline:
 #agents-list{padding:0 4px}
 .agents-empty{padding:4px 8px;font-size:.72rem;color:var(--muted)}
 .agent-item .agent-icon{flex:none;width:18px;text-align:center}
+.agent-item .chat-dot{margin-left:auto}
 .agent-card-section{font-weight:600;margin-top:6px;padding-top:10px;border-top:1px solid var(--border)}
 .agent-card-field{display:flex;flex-direction:column;gap:4px}
 .agent-card-label{color:var(--muted);font-size:.74rem}

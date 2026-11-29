@@ -117,11 +117,14 @@ export function sessionExposed(sessionId: string): boolean {
 }
 
 /** A run started on behalf of an exposed session starts exposed, and stays so
- *  for as long as it runs (nobody writes to a run). True when it was carried. */
-export function inheritInjectionExposure(fromSessionId: string, toSessionId: string): boolean {
+ *  for as long as it runs (nobody writes to a run). A chat that receives an
+ *  exposed run's answer passes the messages a person had written in it, so
+ *  the exposure clears when the user next writes, as its own would. True when
+ *  it was carried. */
+export function inheritInjectionExposure(fromSessionId: string, toSessionId: string, humanCount = Number.MAX_SAFE_INTEGER): boolean {
   const from = exposures.get(fromSessionId);
   if (!from) return false;
-  exposures.set(toSessionId, { source: from.source, humanCount: Number.MAX_SAFE_INTEGER });
+  exposures.set(toSessionId, { source: from.source, humanCount });
   return true;
 }
 

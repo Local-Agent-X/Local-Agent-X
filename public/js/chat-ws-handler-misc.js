@@ -225,6 +225,8 @@ function handleAgentFeedEvent(msg) {
     // an auto-build chunk runner under its orchestrator, whose card id === that
     // parent op id) nests under it. null (a chat-spawned agent with no worker
     // parent) → parentOpId undefined → the card renders as a root, unchanged.
+    // A personal agent's run shows on its row in the sidebar (personal-agents.js).
+    if (window.laxPersonalAgents) window.laxPersonalAgents.refreshSoon();
     if (typeof addAgentFeed === 'function') addAgentFeed({ id: msg.agentId, name: msg.name, role: msg.role, status: msg.status || 'working', currentTask: msg.task, parentOpId: msg.parentAgentId || undefined, chatId: msg.parentSessionId || undefined });
   } else if (msg.type === 'agent-update' && msg.agentId) {
     // Only what an update carries: the whole frame put its own type,
@@ -253,6 +255,7 @@ function handleAgentFeedEvent(msg) {
       setTimeout(function() { if (typeof removeAgentFeed === 'function') removeAgentFeed(msg.agentId); }, 10000);
     }
     routeAgentCompleteToChat(msg);
+    if (window.laxPersonalAgents) window.laxPersonalAgents.refreshSoon();
   }
 }
 

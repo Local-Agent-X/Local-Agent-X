@@ -79,6 +79,9 @@ var laxPersonalAgents = (function () {
       row.title = agent.description || agent.name;
       row.appendChild(el('span', 'agent-icon', agent.icon || '\u{1F464}'));
       row.appendChild(el('span', 'chat-title', agent.name));
+      // Working: a run of it is under way, or its chat is mid-reply.
+      var busy = agent.working || (typeof isChatActive === 'function' && agent.chatId && isChatActive(agent.chatId));
+      if (busy) { row.appendChild(el('span', 'chat-dot active-pulse')); row.title = agent.name + ' is working'; }
       row.addEventListener('click', function () { openAgent(agent); });
       row.addEventListener('keydown', function (e) { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openAgent(agent); } });
       list.appendChild(row);
@@ -346,5 +349,12 @@ var laxPersonalAgents = (function () {
     else init();
   }
 
-  return { refresh: refresh, renderSection: renderSection, isAgentChat: isAgentChat, ofChat: ofChat, openById: openById, create: create, openSettings: openSettings };
+  // A run started or ended somewhere: whether an agent is working may have changed.
+  var refreshTimer = null;
+  function refreshSoon() {
+    if (refreshTimer) return;
+    refreshTimer = setTimeout(function () { refreshTimer = null; refresh(); }, 400);
+  }
+
+  return { refresh: refresh, refreshSoon: refreshSoon, renderSection: renderSection, isAgentChat: isAgentChat, ofChat: ofChat, openById: openById, create: create, openSettings: openSettings };
 })();

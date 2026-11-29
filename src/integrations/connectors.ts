@@ -8,6 +8,8 @@
 import { MCPManager } from "../mcp-client/index.js";
 import { mcpToolFacts } from "../mcp-client/tool-facts.js";
 import { toolsTagged } from "../tool-registry.js";
+import { registrableDomain } from "../browser/registrable-domain.js";
+import { getOwnEmailAddresses } from "../tools/email-config.js";
 import { activeIntegrationRegistry } from "./registry.js";
 import { integrationConnectorId, mcpConnectorId, normalizeTransport, transportTools, type IntegrationConfig } from "./types.js";
 
@@ -27,10 +29,33 @@ export interface Connector {
   secrets: readonly string[];
   /** The one host an HTTP integration's API lives on. */
   apiHost?: string;
+  /** The sites the user signs in to this service at, on the web: a browser
+   *  signed in there reaches the service without the connector. An agent's
+   *  settings say so when a connector is off and that other door is open. */
+  signInSites: readonly string[];
 }
 
 function hostOf(baseUrl: string): string | undefined {
   try { return new URL(baseUrl).hostname.toLowerCase() || undefined; } catch { return undefined; }
+}
+
+// Where a mailbox is read on the web, by the address's domain. Any other
+// domain is taken as its own webmail's site.
+const WEBMAIL: Record<string, readonly string[]> = {
+  "gmail.com": ["google.com"], "googlemail.com": ["google.com"],
+  "outlook.com": ["live.com", "office.com", "microsoft.com"], "hotmail.com": ["live.com", "office.com", "microsoft.com"], "live.com": ["live.com", "office.com", "microsoft.com"],
+  "icloud.com": ["icloud.com", "apple.com"], "me.com": ["icloud.com", "apple.com"],
+};
+
+/** The sites the configured mailbox is read at on the web. Reads only the
+ *  address (never the vault). */
+function mailSignInSites(): string[] {
+  const sites = new Set<string>();
+  for (const address of getOwnEmailAddresses()) {
+    const domain = address.slice(address.lastIndexOf("@") + 1);
+    for (const site of WEBMAIL[domain] ?? [registrableDomain(domain) ?? domain]) sites.add(site);
+  }
+  return [...sites];
 }
 
 function integrationConnector(integration: IntegrationConfig): Connector {
@@ -47,6 +72,7 @@ function integrationConnector(integration: IntegrationConfig): Connector {
     toolNames: () => [...tools],
     secrets: integration.credentials.map((credential) => credential.name),
     ...(apiHost ? { apiHost } : {}),
+    signInSites: transport === "http" ? (apiHost ? [registrableDomain(apiHost) ?? apiHost] : []) : mailSignInSites(),
   };
 }
 
@@ -61,6 +87,7 @@ function mcpConnector(serverName: string, toolCount: number): Connector {
     carries: (toolName) => mcpToolFacts(toolName)?.serverName === serverName,
     toolNames: () => MCPManager.getInstance().getAllTools().filter((tool) => tool.mcpServerName === serverName).map((tool) => tool.name),
     secrets: [],
+    signInSites: [],
   };
 }
 

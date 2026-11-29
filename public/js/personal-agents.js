@@ -192,7 +192,7 @@ var laxPersonalAgents = (function () {
   function create() {
     if (typeof apiFetch !== 'function') return;
     var box = card('New agent');
-    box.appendChild(el('div', 'collab-card-note', 'A standing teammate with its own chat. It starts with no connectors and no browser: it can read your memory and the web. You give it access in its settings.'));
+    box.appendChild(el('div', 'collab-card-note', 'A standing teammate with its own chat. It starts with no connectors, and a browser of its own that is signed in nowhere: it can read your memory and the web. You give it access in its settings.'));
     var name = field(box, 'Name', input('', 'Steve', 60));
     var job = field(box, 'What is its job?', area('', 'Manage my email and my travel.', 3, 2000));
     var ui = actions(box, 'Create');
@@ -276,6 +276,12 @@ var laxPersonalAgents = (function () {
       window.laxAgentJobs.paintConnectors(jobs, agent, connected);
     }).catch(function () { paintConnectors(connectors, agent, []); });
 
+    // Whose sign-ins its browser carries, and what it is signed in to (personal-agent-browser.js).
+    box.appendChild(el('div', 'agent-card-section', 'Browser'));
+    var browser = el('div', 'agent-browser');
+    box.appendChild(browser);
+    if (window.laxAgentBrowser) window.laxAgentBrowser.paint(browser, agent, connectors);
+
     // What it may do without asking (personal-agent-permissions.js).
     box.appendChild(el('div', 'agent-card-section', 'Permissions'));
     var permissions = el('div', 'agent-permissions');
@@ -314,6 +320,7 @@ var laxPersonalAgents = (function () {
       // Not sent until the list has loaded: an unloaded list is not "all off".
       if (connectors.dataset.loaded) patch.connectors = readConnectors(connectors);
       if (permissions.dataset.loaded) patch.freed = window.laxAgentPermissions.readAgent(permissions);
+      if (browser.dataset.loaded) { var b = window.laxAgentBrowser.read(browser); patch.browser = b.browser; if (b.blockedSites) patch.blockedSites = b.blockedSites; }
       send('PATCH', '/api/personal-agents/' + encodeURIComponent(agent.id), patch, ui).then(function (data) {
         if (!data) return;
         closeCard();

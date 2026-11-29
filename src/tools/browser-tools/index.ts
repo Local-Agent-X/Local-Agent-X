@@ -76,6 +76,7 @@ import { recordSiteTokens } from "../../browser/site-provenance.js";
 import { onEventOf, sessionIdOf, unattendedCall } from "../../tool-execution/internal-args.js";
 import { handOffHumanCheck } from "./human-check-handoff.js";
 import { noteOrderClick, purchaseGate } from "./purchase-guard.js";
+import { agentCommitGate, blockedSiteBlock, blockedSiteResult } from "./agent-gates.js";
 
 // Names the action that wedged. Without it the circuit-breaker FAIL only says
 // "an action hung" — which action is left to inference. The destructive part is
@@ -168,6 +169,11 @@ export function createBrowserTools(getSessionId?: () => string): ToolDefinition[
           if (verificationBlock) return verificationBlock;
           const orderGate = await purchaseGate(action, args, manager.getCurrentUrl(), sessionId, onEvent, look);
           if (orderGate.kind === "halt") return orderGate.result;
+          // A personal agent's own rules (agent-gates.ts): a site the user took
+          // away from it, and a send, post, delete or submit it must ask for.
+          const agentHalt = blockedSiteBlock(action, manager.getCurrentUrl(), sessionId)
+            ?? await agentCommitGate(action, args, manager.getCurrentUrl(), sessionId, onEvent, look);
+          if (agentHalt) return agentHalt;
           const toolMs = getToolTimeout(BROWSER_TOOL_NAME);
           // ONE budget for every bridge op this action issues. A screenshot
           // makes three round trips to the desktop, each with its own fixed
@@ -237,6 +243,8 @@ export function createBrowserTools(getSessionId?: () => string): ToolDefinition[
             log.warn(`action '${action}' hung past ${deadlineMs}ms — wedge recovery: ${outcome}`);
             return err(wedgeRecoveryMessage(outcome));
           }
+          const takenAway = blockedSiteResult(manager.getCurrentUrl(), sessionId);
+          if (takenAway) return takenAway;
           const sensitive = sensitivePageStub(manager.getCurrentUrl());
           if (sensitive) {
             const browserStatus = "sensitive-content-withheld";
@@ -259,6 +267,8 @@ export function createBrowserTools(getSessionId?: () => string): ToolDefinition[
             ? await runWithSensitiveReadGrant(grantedReadUrl, runGated)
             : await runGated();
         } catch (e) {
+          const takenAway = blockedSiteResult(manager.getCurrentUrl(), sessionId);
+          if (takenAway) return takenAway;
           const sensitive = sensitivePageStub(manager.getCurrentUrl());
           if (sensitive) return withheld(sensitive);
           const message = (e as Error).message;

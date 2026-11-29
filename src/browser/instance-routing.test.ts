@@ -64,7 +64,7 @@ import {
 	getCdpBrowserManager,
 	closeBrowser,
 	closeAllBrowsers,
-	closeJobProfileBrowsers,
+	closeOwnProfileBrowsers,
 	resetWedgedBrowser,
 	inAppViewId,
 	resolveBrowserBackendKind,
@@ -256,7 +256,7 @@ describe("a scheduled job's browser profile", () => {
 			const job = getBrowserManager(JOB_RUN);
 			const otherJob = getBrowserManager("cron-cron_j2-1");
 			const chat = getBrowserManager("chat-1");
-			await closeJobProfileBrowsers("cron_j1");
+			await closeOwnProfileBrowsers({ kind: "job", jobId: "cron_j1" });
 			expect(getBrowserManager(JOB_RUN)).not.toBe(job);
 			expect(getBrowserManager("cron-cron_j2-1")).toBe(otherJob);
 			expect(getBrowserManager("chat-1")).toBe(chat);

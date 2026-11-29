@@ -58,6 +58,17 @@ describe("mergeTabs / formatTabsListing / switchMergedTab", () => {
 		expect(merged[1]).toMatchObject({ kind: "user", url: "https://u.example/" });
 	});
 
+	it("a session on a profile of its own is offered only user tabs on that profile, never one on the user's sign-ins", async () => {
+		const own = new TabList("view-agent-1", "persist:lax-profile-agent-tpl-steve");
+		own.active.created = true;
+		mockList([
+			userView("view-user-shared", "https://mail.example/", "The user's mail"),
+			{ ...userView("view-user-own", "https://docs.example/", "Docs"), partition: "persist:lax-profile-agent-tpl-steve" },
+		]);
+		const merged = await mergeTabs(own);
+		expect(merged.filter((entry) => entry.kind === "user").map((entry) => entry.url)).toEqual(["https://docs.example/"]);
+	});
+
 	it("does not list the dormant first-tab placeholder before its view exists", async () => {
 		list.active.created = false;
 		mockList([userView("view-user-1", "https://u.example/", "U")]);

@@ -61,6 +61,10 @@ export async function mergeTabs(list: TabList, sessionId?: string): Promise<Merg
 		if (view.agentDriven !== false) continue; // other sessions' agent views: excluded
 		if (list.has(view.viewId)) continue; // already adopted by this backend
 		if (sessionId && view.ownerSessionId && view.ownerSessionId !== sessionId) continue; // another chat's tab
+		// A session on a profile of its own (a scheduled job, a personal agent)
+		// takes over only tabs on that profile: a tab on the user's signed-in
+		// one would hand it the user's logins.
+		if (list.partition !== undefined && view.partition !== list.partition) continue;
 		const driver = adoptedViewSession(view.viewId);
 		if (driver && driver !== sessionId) continue; // another session is driving it
 		merged.push({ kind: "user", view, url: view.url, title: view.title });

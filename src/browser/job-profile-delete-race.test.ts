@@ -65,7 +65,7 @@ import { closeAllBrowsers, getBrowserManager } from "./instance.js";
 import { clearJobBrowserProfile } from "./job-browser-profile.js";
 import {
   _resetSessionOwnerRegistry,
-  JobBrowserProfileShutError,
+  BrowserProfileShutError,
   jobBrowserProfileDir,
   registerSessionOwner,
   setJobExistsCheck,
@@ -138,12 +138,12 @@ describe("a run aborted by its job's delete cannot write the profile back", () =
     jobs.delete(JOB);
     await clearJobBrowserProfile(JOB);
     // The aborted run's tool call still holding the old runtime:
-    await expect(acquire(stale)).rejects.toBeInstanceOf(JobBrowserProfileShutError);
+    await expect(acquire(stale)).rejects.toBeInstanceOf(BrowserProfileShutError);
     // And a fresh one, CDP and in-app alike:
-    await expect(acquire(runtimeOf(RUN))).rejects.toBeInstanceOf(JobBrowserProfileShutError);
+    await expect(acquire(runtimeOf(RUN))).rejects.toBeInstanceOf(BrowserProfileShutError);
     state.browserMode = "in-app";
     state.bridge = true;
-    expect(() => getBrowserManager(RUN)).toThrow(JobBrowserProfileShutError);
+    expect(() => getBrowserManager(RUN)).toThrow(BrowserProfileShutError);
     expect(chrome.launches).toBe(1);
     expect(existsSync(dir())).toBe(false);
   });

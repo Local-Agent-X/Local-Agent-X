@@ -13,7 +13,7 @@ code lines (comments and blank lines are free; tiers, not raw counts, so trivial
 *Oversized*: non-test files over 350 code lines and functions (`file#function`) over 100 of
 their own — the source-hygiene caps; each is held at its size in `.code-size-ratchet`.
 
-**Totals:** 77 top-level dirs · 77 live · 0 with no live importer · 2265 non-test source files · 55 oversized · 279 nearing the size cap.
+**Totals:** 77 top-level dirs · 77 live · 0 with no live importer · 2270 non-test source files · 55 oversized · 279 nearing the size cap.
 
 ## Live directories (by how wired-in they are)
 
@@ -21,17 +21,17 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 |---|--:|--:|:--:|--:|
 | `src/ops/` | 202 | 33 | XL | 1 |
 | `src/security/` | 181 | 68 | XL | 2 |
-| `src/tools/` | 158 | 273 | XL | 5 |
-| `src/tool-execution/` | 118 | 95 | XL | 2 |
+| `src/tools/` | 159 | 274 | XL | 5 |
+| `src/tool-execution/` | 119 | 95 | XL | 2 |
 | `src/workspace/` | 106 | 4 | M |  |
+| `src/session/` | 103 | 18 | L |  |
 | `src/canonical-loop/` | 101 | 308 | XL | 6 |
-| `src/session/` | 98 | 18 | L |  |
 | `src/util/` | 92 | 5 | S |  |
 | `src/providers/` | 80 | 28 | L | 1 |
 | `src/memory/` | 70 | 164 | XL | 1 |
 | `src/data-lineage/` | 65 | 12 | L |  |
+| `src/browser/` | 59 | 96 | XL | 5 |
 | `src/agency/` | 56 | 42 | XL |  |
-| `src/browser/` | 55 | 95 | XL | 5 |
 | `src/chat-ws/` | 54 | 25 | L |  |
 | `src/tool-policy/` | 48 | 22 | L |  |
 | `src/local-runtimes/` | 45 | 28 | XL |  |
@@ -49,18 +49,18 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/desktop-contract/` | 24 | 11 | M |  |
 | `src/sandbox/` | 24 | 17 | L |  |
 | `src/server/` *(entrypoint)* | 23 | 83 | XL | 3 |
-| `src/agents/` | 20 | 19 | L |  |
-| `src/autonomy/` | 20 | 6 | M |  |
+| `src/agents/` | 22 | 21 | L |  |
+| `src/autonomy/` | 21 | 6 | M |  |
 | `src/cron/` | 20 | 15 | L |  |
 | `src/voice/` | 20 | 80 | XL | 1 |
 | `src/net/` | 19 | 12 | L |  |
 | `src/orchestrator/` | 19 | 24 | L |  |
 | `src/cognition/` | 17 | 34 | XL |  |
 | `src/persistence/` | 17 | 3 | M |  |
+| `src/integrations/` | 16 | 16 | M |  |
 | `src/self-edit/` | 16 | 19 | L | 2 |
 | `src/anthropic-client/` | 15 | 23 | L | 1 |
-| `src/integrations/` | 15 | 16 | M |  |
-| `src/routes/` | 14 | 121 | XL | 13 |
+| `src/routes/` | 14 | 122 | XL | 13 |
 | `src/sync/` | 14 | 27 | L |  |
 | `src/agent-loop/` | 13 | 1 | S |  |
 | `src/app-renderer/` | 13 | 7 | M | 1 |

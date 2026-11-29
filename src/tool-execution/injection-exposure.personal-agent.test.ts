@@ -95,6 +95,14 @@ describe.each(["chat", "run"] as const)("a personal agent's %s after reading a p
     expect(await asks(sid, "http_request", { url: "https://api.github.com/user", method: "POST" })).toMatch(/does nothing on its own/);
   });
 
+  it("holds for its browser too: a click or a typed field asks, looking at the page does not", async () => {
+    const sid = session(kind);
+    await readsPlantedMail(sid);
+    expect(await asks(sid, "browser", { action: "click", ref: 3 })).toMatch(/does nothing on its own/);
+    expect(await asks(sid, "browser", { action: "fill", ref: 3, value: "x" })).toMatch(/does nothing on its own/);
+    expect(await asks(sid, "browser", { action: "snapshot" })).toBeUndefined();
+  });
+
   it("still lets it read", async () => {
     const sid = session(kind);
     await readsPlantedMail(sid);

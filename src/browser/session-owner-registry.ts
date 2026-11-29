@@ -24,6 +24,7 @@ import {
   CONTAINER_BROWSER_OWNER_SESSION,
 } from "./container-bridge-transport.js";
 import { BROWSER_PARTITION_PREFIX } from "../desktop-contract/browser-bridge.js";
+import { boundAgentBrowser } from "../session/agent-binding.js";
 
 export const DEFAULT_BROWSER_SESSION_ID = "default";
 
@@ -31,11 +32,17 @@ export const DEFAULT_BROWSER_SESSION_ID = "default";
  * Whose sign-ins a session's browser carries. "signed-in" is the user's own
  * agent browser profile (every chat, and the default before this existed);
  * "job" is a scheduled job's own profile, one per job, persisted across its
- * runs, with none of the user's logins in it. The cron runner registers a
- * job's profile with its run session; instance.ts applies it on both backends
- * (the in-app view's partition, the CDP arm's dedicated Chrome profile dir).
+ * runs, with none of the user's logins in it; "agent" is a personal agent's
+ * own profile, one per agent, shared by its chat and its runs, likewise with
+ * none of the user's logins. The cron runner registers a job's profile with
+ * its run session; a personal agent's is read from its binding
+ * (session/agent-binding.ts); instance.ts applies either on both backends (the
+ * in-app view's partition, the CDP arm's dedicated Chrome profile dir).
  */
-export type BrowserProfile = { kind: "signed-in" } | { kind: "job"; jobId: string };
+export type BrowserProfile = { kind: "signed-in" } | { kind: "job"; jobId: string } | { kind: "agent"; agentId: string };
+
+/** A profile of its own: a job's or a personal agent's, never the user's. */
+export type OwnBrowserProfile = Exclude<BrowserProfile, { kind: "signed-in" }>;
 
 export const SIGNED_IN_BROWSER_PROFILE: BrowserProfile = { kind: "signed-in" };
 
@@ -45,22 +52,44 @@ export function jobBrowserProfile(jobId: string, useSignedInBrowser: boolean | u
   return useSignedInBrowser === true ? SIGNED_IN_BROWSER_PROFILE : { kind: "job", jobId };
 }
 
-const safeJobId = (jobId: string): string => jobId.replace(/[^A-Za-z0-9_-]/g, "-");
+const safeOwnerId = (id: string): string => id.replace(/[^A-Za-z0-9_-]/g, "-");
 
 /** The in-app partition a job's views live on: the desktop refuses any name
  *  outside the profile namespace (browser-partition.ts). */
 export function jobBrowserPartition(jobId: string): string {
-  return `${BROWSER_PARTITION_PREFIX}job-${safeJobId(jobId)}`;
+  return `${BROWSER_PARTITION_PREFIX}job-${safeOwnerId(jobId)}`;
 }
 
 /** The CDP arm's Chrome profile dir for a job, under the data dir. Removed,
- *  with the partition, only by clearJobBrowserProfile (job-browser-profile.ts). */
+ *  with the partition, only by clearOwnBrowserProfile (job-browser-profile.ts). */
 export function jobBrowserProfileDir(jobId: string): string {
-  return join(getLaxDir(), "browser-job-profiles", safeJobId(jobId));
+  return join(getLaxDir(), "browser-job-profiles", safeOwnerId(jobId));
+}
+
+/** The same pair for a personal agent's own profile. */
+export function agentBrowserPartition(agentId: string): string {
+  return `${BROWSER_PARTITION_PREFIX}agent-${safeOwnerId(agentId)}`;
+}
+
+export function agentBrowserProfileDir(agentId: string): string {
+  return join(getLaxDir(), "browser-agent-profiles", safeOwnerId(agentId));
+}
+
+/** One owner's profile, as a key: a job and an agent of the same id are two. */
+export function ownBrowserProfileKey(profile: OwnBrowserProfile): string {
+  return profile.kind === "job" ? `job:${profile.jobId}` : `agent:${profile.agentId}`;
+}
+
+export function ownBrowserPartition(profile: OwnBrowserProfile): string {
+  return profile.kind === "job" ? jobBrowserPartition(profile.jobId) : agentBrowserPartition(profile.agentId);
+}
+
+export function ownBrowserProfileDir(profile: OwnBrowserProfile): string {
+  return profile.kind === "job" ? jobBrowserProfileDir(profile.jobId) : agentBrowserProfileDir(profile.agentId);
 }
 
 let jobExists: (jobId: string) => boolean = () => true;
-/** Job id → how many wipes of its profile are under way. */
+/** Profile key → how many wipes of that profile are under way. */
 const profilesBeingCleared = new Map<string, number>();
 
 /** The server's answer to "is this job still scheduled" (registerCronRunner):
@@ -68,30 +97,36 @@ const profilesBeingCleared = new Map<string, number>();
  *  cannot relaunch a browser that writes the profile back after the wipe. */
 export function setJobExistsCheck(check: (jobId: string) => boolean): void { jobExists = check; }
 
-/** Hold a job's profile shut while clearJobBrowserProfile wipes it. */
-export function holdJobBrowserProfileShut(jobId: string): () => void {
-  profilesBeingCleared.set(jobId, (profilesBeingCleared.get(jobId) ?? 0) + 1);
+/** Hold a profile shut while clearOwnBrowserProfile wipes it. */
+export function holdBrowserProfileShut(profile: OwnBrowserProfile): () => void {
+  const key = ownBrowserProfileKey(profile);
+  profilesBeingCleared.set(key, (profilesBeingCleared.get(key) ?? 0) + 1);
   return () => {
-    const left = (profilesBeingCleared.get(jobId) ?? 1) - 1;
-    if (left > 0) profilesBeingCleared.set(jobId, left);
-    else profilesBeingCleared.delete(jobId);
+    const left = (profilesBeingCleared.get(key) ?? 1) - 1;
+    if (left > 0) profilesBeingCleared.set(key, left);
+    else profilesBeingCleared.delete(key);
   };
 }
 
-/** May a browser open on this job's own profile now? Checked when a backend is
- *  minted on it and again when its Chrome launches (instance.ts). */
-export function jobBrowserProfileOpen(jobId: string): boolean {
-  return !profilesBeingCleared.has(jobId) && jobExists(jobId);
+/** May a browser open on this profile now? Checked when a backend is minted on
+ *  it and again when its Chrome launches (instance.ts). A job's also needs the
+ *  job to exist still. A deleted personal agent's sessions hold no browser
+ *  tool at all (session/agent-binding.ts fails shut), so nothing opens its. */
+export function ownBrowserProfileOpen(profile: OwnBrowserProfile): boolean {
+  if (profilesBeingCleared.has(ownBrowserProfileKey(profile))) return false;
+  return profile.kind === "job" ? jobExists(profile.jobId) : true;
 }
 
-export function assertJobBrowserProfileOpen(jobId: string): void {
-  if (!jobBrowserProfileOpen(jobId)) throw new JobBrowserProfileShutError(jobId);
+export function assertOwnBrowserProfileOpen(profile: OwnBrowserProfile): void {
+  if (!ownBrowserProfileOpen(profile)) throw new BrowserProfileShutError(profile);
 }
 
-export class JobBrowserProfileShutError extends Error {
-  constructor(jobId: string) {
-    super(`The browser profile of scheduled job ${jobId} is shut: the job was deleted, or its sign-ins are being cleared`);
-    this.name = "JobBrowserProfileShutError";
+export class BrowserProfileShutError extends Error {
+  constructor(profile: OwnBrowserProfile) {
+    super(profile.kind === "job"
+      ? `The browser profile of scheduled job ${profile.jobId} is shut: the job was deleted, or its sign-ins are being cleared`
+      : "This agent's browser is shut for a moment: its sign-ins are being cleared");
+    this.name = "BrowserProfileShutError";
   }
 }
 
@@ -122,12 +157,24 @@ export function registerSessionOwner(sessionId: string, owner: SessionOwner): vo
   });
 }
 
+/** A personal agent's session (its chat, or one of its runs) browses on the
+ *  agent's own profile unless the user gave that agent the shared sign-ins. */
+function boundAgentProfile(sessionId: string): BrowserProfile | undefined {
+  const browser = boundAgentBrowser(sessionId);
+  if (!browser) return undefined;
+  return browser.own ? { kind: "agent", agentId: browser.agentId } : SIGNED_IN_BROWSER_PROFILE;
+}
+
 /** The profile the browser a session drives carries: its own record's (a
  *  child carries its root's, copied at registration), else the one registered
- *  on the browser session it resolves to, else the user's own. */
+ *  on the browser session it resolves to, else its personal agent's (the
+ *  session's own binding, or the chat it drives), else the user's own. */
 export function resolveBrowserProfile(sessionId: string): BrowserProfile {
+  const root = resolveBrowserSessionId(sessionId);
   return getSessionOwner(sessionId)?.browserProfile
-    ?? getSessionOwner(resolveBrowserSessionId(sessionId))?.browserProfile
+    ?? getSessionOwner(root)?.browserProfile
+    ?? boundAgentProfile(sessionId)
+    ?? boundAgentProfile(root)
     ?? SIGNED_IN_BROWSER_PROFILE;
 }
 
@@ -147,7 +194,7 @@ export function registerChildSessionOwner(
     browserSessionId: parentSessionId
       ? resolveBrowserSessionId(parentSessionId)
       : (sessionId || DEFAULT_BROWSER_SESSION_ID),
-    browserProfile: owner.browserProfile ?? (inherited?.kind === "job" ? inherited : undefined),
+    browserProfile: owner.browserProfile ?? (inherited && inherited.kind !== "signed-in" ? inherited : undefined),
   });
 }
 

@@ -90,7 +90,7 @@ const SENSITIVE_DIR_NAMES: ReadonlySet<string> = new Set([".gnupg", "legacy_cred
 // own agent profiles — so a project file that happens to be called `cookies`
 // is untouched. `DevToolsActivePort` is Chromium's own name and matches anywhere.
 const BROWSER_STORE_BASENAMES: ReadonlySet<string> = new Set(["cookies", "login data", "web data", "local state"]);
-const BROWSER_PROFILE_DIR_NAMES: ReadonlySet<string> = new Set(["user data", "partitions", "chrome-profile", "browser-job-profiles"]);
+const BROWSER_PROFILE_DIR_NAMES: ReadonlySet<string> = new Set(["user data", "partitions", "chrome-profile", "browser-job-profiles", "browser-agent-profiles"]);
 
 /**
  * Classify a file path as a credential file by SHAPE, using the four structured

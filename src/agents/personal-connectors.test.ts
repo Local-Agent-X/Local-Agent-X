@@ -233,13 +233,12 @@ describe("the pure rules", () => {
 });
 
 describe("what a personal agent can never hold yet", () => {
-  // The browser's credential fill does not ask the per-agent secret check
-  // (browser/secret-fill.ts). That is sound only while no personal agent can
-  // hold a browser tool, whatever is switched on.
-  it("no browser tool, with every connector on", () => {
+  // It holds a browser (personal-browser.test.ts), never the tools that move a
+  // stored password into or out of a page, whatever is switched on.
+  it("no tool that fills or captures a stored secret in the browser, with every connector on", () => {
     const { id, chatId } = steve();
     turnOn(id, ...connectedConnectors().map((c) => c.id));
-    for (const tool of toolsTagged("web-browse")) expect(hiddenForSession(tool, chatId), tool).toMatch(/not one of this agent's tools/);
+    for (const tool of ["browser_fill_from_secret", "browser_capture_to_secret"]) expect(hiddenForSession(tool, chatId), tool).toMatch(/not one of this agent's tools/);
   });
 
   it("no shell, with every connector on", () => {

@@ -20,6 +20,8 @@ export const BLOCK_LAYERS = [
   "egress-guard", "egress-aggregate", "data-lineage", "canary",
   // Gates inside a tool.
   "browser-sensitive-page", "browser-human-verification", "browser-download", "browser-secret-on-screen", "browser-purchase",
+  // A personal agent's own browser rules (tools/browser-tools/agent-gates.ts).
+  "browser-agent-site", "browser-agent-commit",
   "android-sdk", "ask-user", "input-driver", "antivirus", "operator-only", "job-authority", "app-build",
   "dedup-cache", "plugin",
   /** Not a refusal: show_unblock_control re-surfacing a block's control on an

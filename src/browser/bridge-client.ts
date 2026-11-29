@@ -317,6 +317,21 @@ export async function browserClearPartition(partition: string): Promise<void> {
 	await request("clear-partition", partition, { type: "lax:browser-clear-partition", partition }, CLEAR_PARTITION_TIMEOUT_MS);
 }
 
+/** The hosts holding a cookie on a profile: `partition`, or the shared
+ *  signed-in profile when absent (desktop browser-partition-sites.ts). */
+export async function browserPartitionCookieHosts(partition?: string): Promise<string[]> {
+	const label = partition ?? "shared";
+	const reply = await request("partition-sites", label, { type: "lax:browser-partition-sites", op: "list", ...(partition ? { partition } : {}) }, CLEAR_PARTITION_TIMEOUT_MS);
+	return reply.cookieHosts ?? [];
+}
+
+/** Sign one profile out of these hosts (each host and everything under it).
+ *  Resolves the hosts that were signed out. Never the shared profile. */
+export async function browserPartitionSignOut(partition: string, hosts: string[]): Promise<string[]> {
+	const reply = await request("partition-sites", partition, { type: "lax:browser-partition-sites", op: "clear", partition, hosts }, CLEAR_PARTITION_TIMEOUT_MS);
+	return reply.cookieHosts ?? [];
+}
+
 /** Fire-and-forget: stop the view's in-flight load. No id, no reply. */
 export function browserAbort(viewId: string): void {
 	if (browserContainerRelayActivated()) {

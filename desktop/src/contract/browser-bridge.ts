@@ -87,6 +87,13 @@ export interface BrowserExecRequest { type: "lax:browser-exec"; id: number; view
 export interface BrowserInputRequest { type: "lax:browser-input"; id: number; viewId: string; event: BridgeInputEvent }
 export interface BrowserCaptureRequest { type: "lax:browser-capture"; id: number; viewId: string }
 export interface BrowserClearPartitionRequest { type: "lax:browser-clear-partition"; id: number; partition: string }
+/** A profile's sign-ins, site by site (desktop browser-partition-sites.ts).
+ *  "list": the hosts that hold a cookie on the partition, as `cookieHosts`.
+ *  "clear": sign the partition out of `hosts` (each host and everything under
+ *  it): their cookies and stored data, nothing else; `cookieHosts` is what was
+ *  signed out. `partition` absent names the shared signed-in profile, which
+ *  may be listed and is never signed out from here. */
+export interface BrowserPartitionSitesRequest { type: "lax:browser-partition-sites"; id: number; op: "list" | "clear"; partition?: string; hosts?: string[] }
 /** Stop the view's in-flight load; no id, no reply. */
 export interface BrowserAbortRequest { type: "lax:browser-abort"; viewId: string }
 export interface BrowserReadConsoleRequest { type: "lax:browser-read-console"; id: number; viewId: string }
@@ -118,13 +125,13 @@ export interface BrowserEgressEndpointAnnounce { type: "lax:browser-egress-endpo
 
 export type BrowserBridgeMessage =
   | BrowserLifecycleRequest | BrowserNavigateRequest | BrowserExecRequest | BrowserInputRequest
-  | BrowserCaptureRequest | BrowserClearPartitionRequest | BrowserAbortRequest
+  | BrowserCaptureRequest | BrowserClearPartitionRequest | BrowserPartitionSitesRequest | BrowserAbortRequest
   | BrowserReadConsoleRequest | BrowserReadNetworkRequest | BrowserDialogsRequest | BrowserUploadRequest
   | BrowserEgressAskResult | BrowserEgressEndpointAnnounce;
 
 export const BROWSER_MESSAGE_TYPES = [
   "lax:browser-lifecycle", "lax:browser-navigate", "lax:browser-exec", "lax:browser-input",
-  "lax:browser-capture", "lax:browser-clear-partition", "lax:browser-abort",
+  "lax:browser-capture", "lax:browser-clear-partition", "lax:browser-partition-sites", "lax:browser-abort",
   "lax:browser-read-console", "lax:browser-read-network", "lax:browser-dialogs", "lax:browser-upload",
   "lax:browser-egress-ask-result", "lax:browser-egress-endpoint",
 ] as const satisfies readonly BrowserBridgeMessage["type"][];
@@ -179,6 +186,8 @@ export interface BridgeReply {
   network?: { entries: BridgeNetworkEntry[]; inFlight: number };
   dialogs?: InAppDialogSummary[];
   handled?: InAppDialogSummary | null;
+  /** Partition-sites op: the hosts holding a cookie (list), or signed out (clear). */
+  cookieHosts?: string[];
   /** Upload op: how the files reached the page — straight into the marked
    *  input, or through the chooser the click opened. */
   uploadedVia?: "input" | "chooser";
@@ -187,6 +196,7 @@ export interface BridgeReply {
 export const BROWSER_RESULT_TYPES = [
   "lax:browser-lifecycle-result", "lax:browser-navigate-result", "lax:browser-exec-result",
   "lax:browser-input-result", "lax:browser-capture-result", "lax:browser-clear-partition-result",
+  "lax:browser-partition-sites-result",
   "lax:browser-read-console-result", "lax:browser-read-network-result", "lax:browser-dialogs-result",
   "lax:browser-upload-result",
 ] as const;

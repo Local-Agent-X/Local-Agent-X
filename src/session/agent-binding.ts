@@ -127,7 +127,20 @@ export interface BoundAgentSource {
   /** What the user has let this agent do without asking (in a run for one job,
    *  that job's freedoms too). */
   freedoms(agentId: string, jobId?: string): BoundAgentFreedoms;
+  /** The agent's browser. Absent, or for an agent that is gone: its own
+   *  sign-ins, never the user's. */
+  browser?(agentId: string): BoundAgentBrowser | undefined;
 }
+
+/** A personal agent's browser: whether it carries its own sign-ins (the
+ *  default) or the user's shared ones, and, on the shared ones, the sites the
+ *  user took away from this agent (registrable domains). */
+export interface BoundAgentBrowser {
+  own: boolean;
+  blockedSites: readonly string[];
+}
+
+const OWN_BROWSER: BoundAgentBrowser = { own: true, blockedSites: [] };
 
 /** What a personal agent's session may do without asking: the risk classes the
  *  user set free (autonomy/profiles.ts personalAgentProfile), and the two
@@ -217,6 +230,16 @@ export function boundAgentLabel(sessionId: string | undefined): BoundAgentLabel 
   const binding = sessionId ? agentBindings().get(sessionId) : null;
   const label = binding ? source?.label(binding.agentId, binding.run?.jobId) : undefined;
   return binding && label ? { agentId: binding.agentId, ...label } : undefined;
+}
+
+/** The browser of the personal agent this session belongs to; undefined for
+ *  every other session, which browses as it always has. With no source, or an
+ *  agent that is gone, it is the agent's own profile: the user's sign-ins are
+ *  reached only when the user gave them to an agent that exists. */
+export function boundAgentBrowser(sessionId: string | undefined): ({ agentId: string } & BoundAgentBrowser) | undefined {
+  const binding = sessionId ? agentBindings().get(sessionId) : null;
+  if (!binding) return undefined;
+  return { agentId: binding.agentId, ...(source?.browser?.(binding.agentId) ?? OWN_BROWSER) };
 }
 
 /** What a personal agent's session may do without asking; undefined for every

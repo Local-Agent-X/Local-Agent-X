@@ -12,6 +12,7 @@ import { connectedConnectors } from "../../integrations/connectors.js";
 import { startPersonalAgentRun } from "../../agents/personal-runs.js";
 import { listAgentActivity, replayAgentActivity } from "../../agents/activity.js";
 import { approvalRecordOf } from "../../agents/approval-record.js";
+import { clearAgentBrowser, closeAgentBrowser } from "../../agents/personal-browser-admin.js";
 import { removeAgentJobSchedules, syncAgentJobSchedules } from "../../cron/agent-jobs.js";
 import { isValidSchedule } from "../../cron/cron-parser.js";
 
@@ -79,6 +80,8 @@ export const handlePersonalAgentRoutes: RouteHandler = async (method, url, req, 
     if (method === "DELETE") {
       deletePersonalAgent(id!, ctx.agentTemplateStore);
       await removeAgentJobSchedules(ctx.cronService, id!);
+      // Its own sign-ins go with it.
+      await clearAgentBrowser(id!);
       ctx.broadcastAll(PERSONAL_AGENTS_CHANGED_FRAME);
       json(200, { ok: true });
       return true;
@@ -91,6 +94,9 @@ export const handlePersonalAgentRoutes: RouteHandler = async (method, url, req, 
       const refused = badSchedule(body.jobs);
       if (refused) { json(400, { error: refused }); return true; }
       const agent = updatePersonalAgent(id!, body, ctx.agentTemplateStore);
+      // Whose sign-ins it carries changed: what its chat has open closes, so
+      // the next page opens on the right ones.
+      if (body.browser !== undefined || body.blockedSites !== undefined) await closeAgentBrowser(agent.id);
       await syncAgentJobSchedules(ctx.cronService, agent.id, agent.jobs.map((job) => ({
         jobId: job.id, name: `${agent.name} · ${job.name}`, purpose: job.purpose,
         ...(job.schedule ? { schedule: job.schedule } : {}), ...(job.paused ? { paused: true } : {}),

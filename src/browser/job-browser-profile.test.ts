@@ -3,13 +3,13 @@ import { existsSync, mkdirSync, readdirSync, rmSync, symlinkSync, writeFileSync 
 import { join } from "node:path";
 import { getLaxDir } from "../lax-data-dir.js";
 import { BridgeUnavailableError } from "./bridge-client-contract.js";
-import { jobBrowserPartition, jobBrowserProfileDir } from "./session-owner-registry.js";
+import { agentBrowserPartition, agentBrowserProfileDir, jobBrowserPartition, jobBrowserProfileDir } from "./session-owner-registry.js";
 
 // The order the wipe ran in, and what was on disk at each step.
 const calls = vi.hoisted(() => ({ order: [] as string[], partitionError: null as Error | null }));
 
 vi.mock("./instance.js", () => ({
-  closeJobProfileBrowsers: vi.fn(async (jobId: string) => { calls.order.push(`close:${jobId}`); }),
+  closeOwnProfileBrowsers: vi.fn(async (profile: { jobId?: string; agentId?: string }) => { calls.order.push(`close:${profile.jobId ?? `agent:${profile.agentId}`}`); }),
 }));
 vi.mock("./bridge-client.js", () => ({
   browserClearPartition: vi.fn(async (partition: string) => {
@@ -18,8 +18,8 @@ vi.mock("./bridge-client.js", () => ({
   }),
 }));
 
-import { clearJobBrowserProfile } from "./job-browser-profile.js";
-import { closeJobProfileBrowsers } from "./instance.js";
+import { clearJobBrowserProfile, clearOwnBrowserProfile } from "./job-browser-profile.js";
+import { closeOwnProfileBrowsers } from "./instance.js";
 
 const root = () => join(getLaxDir(), "browser-job-profiles");
 const signedIn = () => join(getLaxDir(), "chrome-profile");
@@ -35,8 +35,36 @@ beforeEach(() => {
   seedProfile(signedIn());
 });
 afterEach(() => {
+  rmSync(join(getLaxDir(), "browser-agent-profiles"), { recursive: true, force: true });
   rmSync(root(), { recursive: true, force: true });
   rmSync(signedIn(), { recursive: true, force: true });
+});
+
+describe("clearOwnBrowserProfile, for a personal agent", () => {
+  it("wipes that agent's profile dir and partition, and nothing of a job's, another agent's or the user's", async () => {
+    seedProfile(agentBrowserProfileDir("tpl-steve"));
+    seedProfile(agentBrowserProfileDir("tpl-dotty"));
+    seedProfile(jobBrowserProfileDir("tpl-steve"));
+    await clearOwnBrowserProfile({ kind: "agent", agentId: "tpl-steve" });
+    expect(existsSync(agentBrowserProfileDir("tpl-steve"))).toBe(false);
+    expect(existsSync(join(agentBrowserProfileDir("tpl-dotty"), "Default", "Cookies"))).toBe(true);
+    expect(existsSync(join(jobBrowserProfileDir("tpl-steve"), "Default", "Cookies"))).toBe(true);
+    expect(existsSync(join(signedIn(), "Default", "Cookies"))).toBe(true);
+    expect(calls.order).toEqual(["close:agent:tpl-steve", `partition:${agentBrowserPartition("tpl-steve")}`]);
+  });
+
+  it.each(["../chrome-profile", "..", "../browser-job-profiles/cron_b"])("a hostile id (%s) stays inside browser-agent-profiles", async (agentId) => {
+    seedProfile(jobBrowserProfileDir("cron_b"));
+    await clearOwnBrowserProfile({ kind: "agent", agentId });
+    expect(existsSync(join(signedIn(), "Default", "Cookies"))).toBe(true);
+    expect(existsSync(join(jobBrowserProfileDir("cron_b"), "Default", "Cookies"))).toBe(true);
+  });
+
+  it("an id that names the root itself removes nothing", async () => {
+    seedProfile(agentBrowserProfileDir("tpl-dotty"));
+    await expect(clearOwnBrowserProfile({ kind: "agent", agentId: "" })).rejects.toThrow(/not one agent's profile dir/);
+    expect(existsSync(join(agentBrowserProfileDir("tpl-dotty"), "Default", "Cookies"))).toBe(true);
+  });
 });
 
 describe("clearJobBrowserProfile", () => {
@@ -53,8 +81,8 @@ describe("clearJobBrowserProfile", () => {
   it("closes the live browsers on the profile before it wipes", async () => {
     const dir = jobBrowserProfileDir("cron_a");
     seedProfile(dir);
-    vi.mocked(closeJobProfileBrowsers).mockImplementationOnce(async (jobId) => {
-      calls.order.push(`close:${jobId}`);
+    vi.mocked(closeOwnProfileBrowsers).mockImplementationOnce(async (profile) => {
+      calls.order.push(`close:${profile.kind === "job" ? profile.jobId : profile.agentId}`);
       // Still there: nothing was wiped while a browser could hold it open.
       expect(existsSync(join(dir, "Default", "Cookies"))).toBe(true);
     });

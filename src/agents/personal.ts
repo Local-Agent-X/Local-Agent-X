@@ -24,6 +24,7 @@ import { FREEABLE_ACTIONS, type AgentFreedoms, type FreeableAction, type Persona
 import { connectorCallRefusal, connectorCarries, connectorSecretRefusal, grantedConnectors, parseConnectorGrants } from "./personal-connectors.js";
 import type { Connector } from "../integrations/connectors.js";
 import { forgetApprovalRecord } from "./approval-record.js";
+import { browserCallRefusal, browserIdentityLine, browserOf, browserToolNames, parseBlockedSites, parseBrowserMode } from "./personal-browser.js";
 
 /** What every personal agent starts with, chosen by purpose. */
 export const PERSONAL_AGENT_BASE_KIT: ToolSelection = {
@@ -49,6 +50,10 @@ export interface PersonalAgentView {
   connectors: string[];
   /** What it may do without asking; empty for an agent that drafts and waits. */
   freed: AgentFreedoms;
+  /** Whose sign-ins its browser carries. */
+  browser: "own" | "shared";
+  /** The sites the user took away from it on the shared sign-ins. */
+  blockedSites: string[];
 }
 
 export class PersonalAgentError extends Error {
@@ -74,6 +79,8 @@ function viewOf(template: PersonalAgentTemplate): PersonalAgentView {
     jobs: template.personal.jobs,
     connectors: template.personal.connectors ?? [],
     freed: template.personal.freed ?? {},
+    browser: template.personal.browser === "shared" ? "shared" : "own",
+    blockedSites: template.personal.blockedSites ?? [],
   };
 }
 
@@ -197,7 +204,7 @@ export function createPersonalAgent(
  *  here. The caller is the user (routes/agents/personal.ts refuses an agent). */
 export function updatePersonalAgent(
   id: string,
-  patch: { name?: unknown; icon?: unknown; instructions?: unknown; jobs?: unknown; connectors?: unknown; freed?: unknown },
+  patch: { name?: unknown; icon?: unknown; instructions?: unknown; jobs?: unknown; connectors?: unknown; freed?: unknown; browser?: unknown; blockedSites?: unknown },
   store = AgentTemplateStore.getInstance(),
 ): PersonalAgentView {
   const current = store.get(id);
@@ -212,6 +219,18 @@ export function updatePersonalAgent(
   }
   if (patch.freed !== undefined) {
     personal = { ...personal, freed: parseFreedoms(patch.freed) };
+    next.personal = personal;
+  }
+  if (patch.browser !== undefined) {
+    const browser = parseBrowserMode(patch.browser);
+    if (typeof browser !== "string") throw new PersonalAgentError(browser.error, 400);
+    personal = { ...personal, browser };
+    next.personal = personal;
+  }
+  if (patch.blockedSites !== undefined) {
+    const blockedSites = parseBlockedSites(patch.blockedSites);
+    if (!Array.isArray(blockedSites)) throw new PersonalAgentError(blockedSites.error, 400);
+    personal = { ...personal, blockedSites };
     next.personal = personal;
   }
   if (patch.name !== undefined) {
@@ -259,6 +278,7 @@ export function personalAgentIdentity(template: PersonalAgentTemplate): string {
     `You are ${template.name}, one of the user's personal agents, and this is your standing chat with them. Speak as ${template.name}.`,
     `Your jobs:\n${jobs}`,
     "Be proactive inside your jobs: notice what needs doing and prepare it. Something outside your jobs is a suggestion to the user, never an action you take.",
+    browserIdentityLine(template.personal),
     "You hold only the tools in this chat. When a request needs something they do not cover, say so plainly: the user gives you tools and access in your settings (the menu at the top of this chat).",
     ...(template.systemPrompt ? [`The user's instructions to you:\n${template.systemPrompt}`] : []),
   ].join("\n\n");
@@ -268,11 +288,12 @@ const notTheAgents = (toolName: string): string =>
   `"${toolName}" is not one of this agent's tools; the user chooses them in the agent's settings`;
 
 /** Why this agent may not hold `toolName`, or, with `args`, make this call.
- *  It holds what it started with and what its switched-on connectors carry
- *  (in a background run for one job, that job's connectors). */
+ *  It holds what it started with, its browser, and what its switched-on
+ *  connectors carry (in a background run for one job, that job's connectors). */
 export function personalAgentToolRefusal(template: AgentTemplate | null, toolName: string, args?: Record<string, unknown>, jobId?: string): string | undefined {
   if (!isPersonalAgent(template)) return notTheAgents(toolName);
   if (allowedToolMatcher(template.allowedTools)(toolName)) return undefined;
+  if (browserToolNames().includes(toolName)) return args ? browserCallRefusal(template.personal, args) : undefined;
   const granted = connectorsFor(template.personal, jobId);
   if (!connectorCarries(granted, toolName)) return notTheAgents(toolName);
   return args ? connectorCallRefusal(granted, toolName, args) : undefined;
@@ -295,6 +316,10 @@ setBoundAgentSource({
   freedoms(agentId, jobId) {
     const template = AgentTemplateStore.getInstance().get(agentId);
     return isPersonalAgent(template) ? freedomsFor(template.personal, jobId) : { risks: [], firstContact: false, privateToPublic: false };
+  },
+  browser(agentId) {
+    const template = AgentTemplateStore.getInstance().get(agentId);
+    return isPersonalAgent(template) ? browserOf(template.personal) : undefined;
   },
   label(agentId, jobId) {
     const template = AgentTemplateStore.getInstance().get(agentId);

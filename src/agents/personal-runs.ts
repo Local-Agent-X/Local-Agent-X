@@ -16,16 +16,17 @@ import { AgentTemplateStore } from "../agent-store/index.js";
 import { agentBindings } from "../session/agent-binding.js";
 import { invokeDefinition } from "./invoke.js";
 import { PersonalAgentError, connectorsFor, isPersonalAgent, personalAgentIdentity, type PersonalAgentTemplate } from "./personal.js";
+import { browserToolNames } from "./personal-browser.js";
 import type { PersonalAgentJob, RunRef } from "./types.js";
 
 /** The session a run's tools execute under (server/handler-events.ts). */
 export const runSessionOf = (runId: string): string => `agent-${runId}`;
 
-/** The tools a run starts with: what the agent started with, and what the
- *  connectors it holds for this run carry. */
+/** The tools a run starts with: what the agent started with, its browser, and
+ *  what the connectors it holds for this run carry. */
 export function personalRunTools(template: PersonalAgentTemplate, jobId?: string): string[] {
   const carried = connectorsFor(template.personal, jobId).flatMap((connector) => connector.toolNames());
-  return [...new Set([...template.allowedTools, ...carried])];
+  return [...new Set([...template.allowedTools, ...browserToolNames(), ...carried])];
 }
 
 /** What a background run is told: who it is, what this run is for, and how to

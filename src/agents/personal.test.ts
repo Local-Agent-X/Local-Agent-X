@@ -1,7 +1,8 @@
 /**
  * A personal agent is an ordinary agent definition with a `personal` block, one
  * standing chat, and a starting set of tools that can read and remember but
- * cannot send, post, pay, delete, run a command or drive a browser.
+ * cannot send, post, pay, delete or run a command. It also holds a browser
+ * (personal-browser.test.ts).
  */
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -80,7 +81,7 @@ describe("what a new personal agent holds", () => {
     const { chatId } = make();
     expect(hiddenForSession("memory_search", chatId)).toBeUndefined();
     expect(checkSessionPolicy(chatId, "memory_search")).toBeNull();
-    for (const name of toolsTagged("web-browse", "shell", "http-api")) {
+    for (const name of toolsTagged("shell", "http-api")) {
       expect(hiddenForSession(name, chatId), name).toMatch(/not one of this agent's tools/);
       expect(checkSessionPolicy(chatId, name), name).toMatch(/^Blocked/);
       expect(hiddenForSession(name, "chat-an-ordinary-one"), name).toBeUndefined();

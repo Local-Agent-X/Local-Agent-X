@@ -34,6 +34,7 @@ import type { SecretElementDescriptor, SecretFillOutcome } from "./secret-ops.js
 import { sameSite } from "./registrable-domain.js";
 import { requestSecretDestinationApprovals } from "../secret-destination-gate.js";
 import { sessionIdOf, userGrantOf } from "../tool-execution/internal-args.js";
+import { boundAgentSecretRefusal } from "../session/agent-binding.js";
 import type { ServerEvent } from "../types.js";
 
 import { createLogger } from "../logger.js";
@@ -150,6 +151,13 @@ export function createBrowserSecretFillTool(
       }
       const pressEnter = args.press_enter === true;
       const sessionId = sessionIdOf(args) ?? (getSessionId ? getSessionId() : "default");
+      // A personal agent fills only the secrets of the connectors switched on
+      // for it (agents/personal-connectors.ts), asked before anything is looked up.
+      const notThisAgents = boundAgentSecretRefusal(name, sessionId);
+      if (notThisAgents) {
+        auditLog({ event: "fill_denied", secret: name, reason: "not_this_agents", session: sessionId });
+        return err(`Secret "${name}" was not filled: ${notThisAgents}.`);
+      }
       const { withBrowserLock } = await import("./index.js");
       // This tool reaches the page through getSecretBrowserOps, NOT the browser
       // dispatcher, so the standing emulation notice has to be applied here as

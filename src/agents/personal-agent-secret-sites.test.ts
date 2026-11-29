@@ -36,11 +36,9 @@ const SITES: Record<string, { how: How; why: string }> = {
   "src/tools/email-mark-tool.ts": { how: "tool", why: "a mail tool: held only with the email connector on" },
   "src/tools/email-mutate-tools.ts": { how: "tool", why: "a mail tool: held only with the email connector on" },
   "src/tools/email-repeat-check.ts": { how: "behind", why: "the repeat-send check inside email_send, which is a mail tool" },
-  // The browser's credential fill runs the ladder without the per-agent check.
-  // Sound only while no personal agent can hold a browser tool, which
-  // personal-connectors.test.ts pins ("no browser tool, with every connector
-  // on"). The fill asks the check when agents get a browser.
-  "src/browser/secret-fill.ts": { how: "outside", why: "a personal agent holds no browser tool" },
+  // Every personal agent holds the browser. It does not hold the fill tool
+  // (personal-browser.test.ts pins that), and the fill asks the check anyway.
+  "src/browser/secret-fill.ts": { how: "asks", why: "the browser's credential fill: refused before the secret is looked up" },
   "src/cron/secret-plan-card.ts": { how: "outside", why: "the card for a scheduled job's key plan, raised in the chat that schedules a mission; a personal agent holds no scheduling tool" },
   "src/server/background-jobs/mail-watch-mail.ts": { how: "outside", why: "the mail watch background job, which runs for the user and not in any agent's session" },
   "src/routes/bridges/integrations.ts": { how: "outside", why: "the Settings routes: the user's own connection test and install" },

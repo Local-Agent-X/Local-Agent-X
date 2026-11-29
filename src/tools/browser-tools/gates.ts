@@ -6,6 +6,8 @@
  *   1. runPreDispatchGates  — download-release approval OR sensitive-page decision
  *   2. humanVerificationBlock — challenge on screen blocks advancing actions
  *   2b. purchaseGate (purchase-guard.ts) — an order click waits on the user's yes
+ *   2c. a personal agent's rules (agent-gates.ts) — a site taken away from it,
+ *       and a send / post / delete / submit it asks for
  *   3. dispatch
  *   4. applyProgressGuard   — no-page-change stall stop
  * Nothing here reorders those steps; index.ts calls them in sequence.

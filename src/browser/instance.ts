@@ -4,7 +4,7 @@ import type { BrowserBackend } from "./backend.js";
 import { ElectronInAppBackend } from "./in-app-backend.js";
 import { setAgentViewClosedHandler } from "./bridge-perception.js";
 import { sessionIdFromViewId } from "../desktop-contract/browser-view-ids.js";
-import { assertJobBrowserProfileOpen, jobBrowserPartition, jobBrowserProfileDir, resolveBrowserProfile, resolveBrowserSessionId } from "./session-owner-registry.js";
+import { assertOwnBrowserProfileOpen, ownBrowserPartition, ownBrowserProfileDir, ownBrowserProfileKey, resolveBrowserProfile, resolveBrowserSessionId, type OwnBrowserProfile } from "./session-owner-registry.js";
 import { closeSharedBrowser, forceKillSharedBrowser } from "./runtime.js";
 import { forgetOffScreenBrowser, touchOffScreenBrowser } from "./off-screen-sessions.js";
 import { clearAllSessionEmulation, clearSessionEmulation, getSessionEmulation } from "./emulation.js";
@@ -41,8 +41,9 @@ export {
 // Identity ownership is selected explicitly by browserMode.
 const cdpManagers = new Map<string, BrowserManager>();
 const inAppBackends = new Map<string, { backend: ElectronInAppBackend; viewId: string }>();
-/** The job whose own profile a CDP manager's dedicated Chrome runs on. */
-const cdpJobProfiles = new WeakMap<BrowserManager, string>();
+/** The own profile (a job's, a personal agent's) a CDP manager's dedicated
+ *  Chrome runs on, by its key. */
+const cdpOwnProfiles = new WeakMap<BrowserManager, string>();
 
 /**
  * Keys whose cdpManagers entry was minted UNDER the emulation route — i.e. the
@@ -119,15 +120,16 @@ function ensureCdpManager(key: string, dedicatedWindowsChrome = false): BrowserM
 	let manager = cdpManagers.get(key);
 	if (!manager) {
 		// Bind the manager to the chat-scoped browser session. The shared Chrome
-		// carries the user's signed-in identity; a scheduled job's session gets a
-		// dedicated Chrome on the job's own profile dir instead (its sign-ins
-		// persist across the job's runs, and none of the user's are in it).
+		// carries the user's signed-in identity; a scheduled job's session, and a
+		// personal agent's on its own sign-ins, gets a dedicated Chrome on that
+		// owner's profile dir instead (its sign-ins persist, and none of the
+		// user's are in it).
 		const profile = resolveBrowserProfile(key);
-		const runtime = profile.kind === "job"
-			? new WindowsChatChromeRuntime(key, jobBrowserProfileDir(profile.jobId), undefined, () => assertJobBrowserProfileOpen(profile.jobId))
+		const runtime = profile.kind !== "signed-in"
+			? new WindowsChatChromeRuntime(key, ownBrowserProfileDir(profile), undefined, () => assertOwnBrowserProfileOpen(profile))
 			: dedicatedWindowsChrome ? new WindowsChatChromeRuntime(key) : undefined;
 		manager = new BrowserManager(key, getRuntimeConfig().browserMode, runtime);
-		if (profile.kind === "job") cdpJobProfiles.set(manager, profile.jobId);
+		if (profile.kind !== "signed-in") cdpOwnProfiles.set(manager, ownBrowserProfileKey(profile));
 		manager.setPeerPages(() => peerPagesExcept(manager!));
 		manager.setIdleHandler(() => {
 			if (cdpManagers.get(key) === manager) {
@@ -149,11 +151,12 @@ function ensureInAppBackend(key: string): ElectronInAppBackend {
 	let entry = inAppBackends.get(key);
 	if (!entry) {
 		const viewId = inAppViewId(key);
-		// A scheduled job's views live on the job's own partition; every other
+		// A scheduled job's views, and those of a personal agent on its own
+		// sign-ins, live on that owner's partition; every other
 		// session's on the desktop's shared signed-in profile (its default).
 		const profile = resolveBrowserProfile(key);
-		if (profile.kind === "job") assertJobBrowserProfileOpen(profile.jobId);
-		const partition = profile.kind === "job" ? jobBrowserPartition(profile.jobId) : undefined;
+		if (profile.kind !== "signed-in") assertOwnBrowserProfileOpen(profile);
+		const partition = profile.kind !== "signed-in" ? ownBrowserPartition(profile) : undefined;
 		entry = { backend: new ElectronInAppBackend(key, viewId, partition), viewId };
 		// No idle handler for in-app backends (unlike the CDP path): views are
 		// cheap, pool-owned on the desktop side, and hold no Chrome process of
@@ -255,16 +258,17 @@ export async function closeBrowser(sessionId: string = "default"): Promise<void>
 	await closeBrowserSession(resolveBrowserSessionId(sessionId || "default"));
 }
 
-/** Close every live browser on a scheduled job's own profile: the dedicated
+/** Close every live browser on a job's or a personal agent's own profile: the dedicated
  *  Chrome holding its profile dir (CDP) and the views on its partition
  *  (in-app). The wipe of that profile (job-browser-profile.ts) runs after, so
  *  no running browser holds the dir open or re-persists a cookie past it. A
  *  run still in flight mints a fresh browser at its next call, signed out. */
-export async function closeJobProfileBrowsers(jobId: string): Promise<void> {
-	const partition = jobBrowserPartition(jobId);
+export async function closeOwnProfileBrowsers(profile: OwnBrowserProfile): Promise<void> {
+	const partition = ownBrowserPartition(profile);
+	const profileKey = ownBrowserProfileKey(profile);
 	const keys = new Set<string>();
 	for (const [key, { backend }] of inAppBackends) if (backend.partition === partition) keys.add(key);
-	for (const [key, manager] of cdpManagers) if (cdpJobProfiles.get(manager) === jobId) keys.add(key);
+	for (const [key, manager] of cdpManagers) if (cdpOwnProfiles.get(manager) === profileKey) keys.add(key);
 	for (const key of keys) await closeBrowserSession(key);
 }
 

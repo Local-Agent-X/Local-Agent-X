@@ -19,6 +19,8 @@ const STORES = [
   "C:\\Users\\u\\.lax\\chrome-profile\\Default\\Login Data",
   "C:\\Users\\u\\.lax\\chrome-profile\\Local State",
   "C:\\Users\\u\\.lax\\browser-job-profiles\\job1\\Default\\Web Data",
+  "C:\\Users\\u\\.lax\\browser-agent-profiles\\tpl-steve\\Default\\Network\\Cookies",
+  "/home/u/.lax/browser-agent-profiles/tpl-steve/Default/Login Data",
   "C:\\Users\\u\\AppData\\Local\\Google\\Chrome\\User Data\\Default\\Network\\Cookies",
   "C:\\Users\\u\\AppData\\Local\\Google\\Chrome\\User Data\\Local State",
   "/home/u/.config/google-chrome/User Data/Default/Login Data",

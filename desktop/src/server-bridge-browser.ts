@@ -54,6 +54,7 @@ import { isUserActive, markAgentAction, markAgentInput, showAgentCursor } from "
 import { dispatchAgentClick, dispatchAgentInput, toElectronInputEvent } from "./browser-agent-input";
 import { uploadIntoView } from "./browser-file-upload";
 import { settleNavigation } from "./navigate-settle";
+import { cookieHostsOf, signOutOfHosts } from "./browser-partition-sites";
 
 // Isolated world for agent scripts — never the main world, so page JS
 // can't tamper with (or observe) what the agent executes.
@@ -175,6 +176,10 @@ export async function handleBrowserBridgeMessage(proc: ChildProcess, msg: Browse
 		}
 		case "lax:browser-clear-partition": {
 			reply(proc, "lax:browser-clear-partition-result", msg.id, () => clearPartition(msg.partition));
+			return;
+		}
+		case "lax:browser-partition-sites": {
+			reply(proc, "lax:browser-partition-sites-result", msg.id, () => partitionSites(msg.op, msg.partition, msg.hosts ?? []));
 			return;
 		}
 		case "lax:browser-upload": {
@@ -442,6 +447,16 @@ async function navigate(msg: BrowserNavigateRequest): Promise<Record<string, unk
  * The renderer/caller reloads afterward; a blanked view just shows about:blank
  * until then. Best-effort per view — a destroyed webContents is skipped.
  */
+/** A profile's sign-ins by site (browser-partition-sites.ts). The shared
+ *  signed-in profile (no partition named) is listed and never signed out. */
+async function partitionSites(op: "list" | "clear", partition: string | undefined, hosts: string[]): Promise<Record<string, unknown>> {
+	if (op === "clear" && !partition) throw new Error("the shared signed-in profile is not signed out from here");
+	const sess = getHardenedPartitionSession(partition ?? SHARED_BROWSER_PARTITION);
+	if (op === "list") return { cookieHosts: await cookieHostsOf(sess.cookies) };
+	const cleared = await signOutOfHosts(sess.cookies, (origin) => sess.clearStorageData({ origin }), hosts);
+	return { cookieHosts: cleared };
+}
+
 async function clearPartition(partition: string): Promise<Record<string, unknown>> {
 	for (const info of listBrowserViews()) {
 		if (info.partition !== partition) continue;

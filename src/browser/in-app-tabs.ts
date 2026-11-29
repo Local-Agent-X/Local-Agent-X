@@ -61,7 +61,7 @@ export class TabList {
 	/** Monotonic new_tab counter — an N is never reused within a backend's lifetime. */
 	private nextTabNumber = 2;
 
-	constructor(private readonly firstViewId: string, private readonly partition?: string) {
+	constructor(private readonly firstViewId: string, readonly partition?: string) {
 		this.tabs = [new InAppTab(firstViewId, true, false, partition)];
 	}
 

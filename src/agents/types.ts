@@ -133,6 +133,13 @@ export interface PersonalAgentBlock {
   connectors?: string[];
   /** What the agent may do without asking, in its chat and in every run. */
   freed?: AgentFreedoms;
+  /** Whose sign-ins its browser carries: its own (absent, the default) or the
+   *  user's shared ones (agents/personal-browser.ts). Set only by the user. */
+  browser?: "own" | "shared";
+  /** On the shared sign-ins: the sites the user took away from this agent
+   *  (registrable domains). Kept while it is on its own, where it applies to
+   *  nothing. Set only by the user. */
+  blockedSites?: string[];
 }
 
 /** Org-level metadata about an agent definition. Lives separately from

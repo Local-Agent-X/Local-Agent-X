@@ -7,7 +7,7 @@ import { buildSessionChunks } from "./chunking.js";
 import { readLegacySessionBlob, readSessionLogRows } from "./session-log-rows.js";
 import { withChunkProvenance } from "./search-helpers.js";
 import { chunkText } from "./chunking.js";
-import { redactCredentials, safeReadTextFile } from "./utils.js";
+import { redactForMemoryIndex, safeReadTextFile } from "./utils.js";
 import { encodeEmbedding } from "./embedding-codec.js";
 import { embedChunksWithRetry, pruneEmbeddingCache } from "./index-embedding.js";
 import { listMemoryFiles, listSessionFiles, extractDateFromPath } from "./index-files.js";
@@ -52,7 +52,7 @@ export function flattenSession(path: string): string {
             .join("\n");
         }
         if (content) {
-          const safe = redactCredentials(content);
+          const safe = redactForMemoryIndex(content);
           lines.push(`[${msg.role}] ${safe}`);
           lines.push("");
         }

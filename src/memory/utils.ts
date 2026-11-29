@@ -45,8 +45,9 @@ const MEMORY_PII_PATTERNS = [
 ];
 
 /** At-rest redaction for the memory index: the canonical credential catalog
- *  (security/credential-patterns.ts) plus memory-local PII shapes. */
-export function redactCredentials(text: string): string {
+ *  (security/credential-patterns.ts) plus memory-local PII shapes. Named apart
+ *  from security's redactCredentials, which masks credentials only. */
+export function redactForMemoryIndex(text: string): string {
   let redacted = redact(text);
   for (const pattern of MEMORY_PII_PATTERNS) {
     redacted = redacted.replace(pattern, "[REDACTED]");

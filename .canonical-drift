@@ -54,7 +54,6 @@ readEvents src x2
 recordCanonicalEvent src x2
 recordToolCall src x2
 RecoveryOutcome src x2
-redactCredentials src x2
 RefusalDetection src x2
 RegistryEntry src x2
 RegressionAuditProviderOverride src x2

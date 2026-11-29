@@ -49,6 +49,11 @@ export interface GateFinding {
   reasoning: string;
   /** build-refused: the command this machine stopped, and what stopped it. */
   refused?: { command: string; what: string };
+  /** build-exec: the finding is the engine's reading of the page it loaded
+   *  (an error on load, nothing drawn), not a command that failed. A build or
+   *  test that fails is a fact; what a page should do on load is the spec's to
+   *  say, so the build's lead may overrule this one (loop/lead-rounds.ts). */
+  pageReading?: true;
 }
 
 /**

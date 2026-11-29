@@ -20,8 +20,13 @@ export const LOCAL_SERVICE_RECOVERY =
 // retrying on Terminal-Bench (nginx-request-logging, 2026-10-19).
 export const LOOPBACK_WAY_OUT =
   "If the server is yours, start it with process_start and retry once it is listening (an app's own backend: app_serve_backend, so LAX restarts it with the app); a server the user runs can be added to localServicePorts in their security settings.";
+// "Once it is listening" is the part a worker needs: one asked for its own dev
+// server six seconds after starting it, was refused because nothing listened
+// yet, read the refusal as final and tested through the browser instead (Shop
+// Helper, 2026-11-28).
 export const PRIVATE_ADDRESS_WAY_OUT =
-  "Loopback, reserved and this machine's own addresses are refused by host: reach your own server on 127.0.0.1 after starting it with process_start.";
+  "Loopback, reserved and this machine's own addresses are refused by host: reach your own server on 127.0.0.1 after starting it with process_start, " +
+  "once it is listening. If you started it a moment ago it may not be up yet: check process_status, then send this same request again.";
 
 /**
  * Canonicalize a URL host for policy comparison: lowercase, remove IPv6 URL

@@ -92,6 +92,23 @@ describe("planLeadRound", () => {
     }
   });
 
+  // Shop Helper's skeleton, 2026-11-28: its done-when asked for a visible
+  // startup error when settings are missing, the engine read that error as a
+  // broken page, and the lead's overrule quoting the done-when was refused.
+  it("overrule lands a chunk over the engine's reading of the page it loaded; accept and owed do not", async () => {
+    const page = (): ReturnType<typeof sentBack> => {
+      const o = sentBack("build-exec", "Built page throws 1 console error(s) on load");
+      o.findings[0].pageReading = true;
+      return o;
+    };
+    const over = round({ action: "overrule", reasoning: "the spec asks for it", evidence: "done-when: a build with no settings throws a visible startup error" }, page());
+    expect(await over.run).toMatchObject({ kind: "land", outcome: { action: "proceed" } });
+    expect(buildState(over.projectDir)).toContain("Engine check overruled by the build lead (build-exec)");
+    for (const decision of [{ action: "accept", reasoning: "fine" }, { action: "owed", reasoning: "r", owedCheck: "a look" }] as LeadDecision[]) {
+      expect(await round(decision, page()).run).toMatchObject({ kind: "rebuild" });
+    }
+  });
+
   // Chunk 1's rounds were lost to a report-shape check rejecting concrete
   // verify steps three times (2026-11-25).
   it("overrule lands the chunk and records the check it overruled, with the evidence", async () => {

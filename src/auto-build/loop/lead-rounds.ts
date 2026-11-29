@@ -12,7 +12,13 @@
  *   park              set the chunk aside on the owner's question
  *
  * Guarded: a chunk whose build or tests fail, or whose held-out scenarios
- * fail, never lands, whatever the lead says; the worker is sent back. An
+ * fail, never lands, whatever the lead says; the worker is sent back. One
+ * exception, to "overrule" only: the engine's reading of the page it loaded
+ * (gates.ts `pageReading`). A page that throws on load is broken unless the
+ * spec asks for exactly that, and the lead is the one holding the spec: a
+ * skeleton whose done-when was "a build with no settings throws a visible
+ * startup error" was sent back for eighteen minutes, over the lead's overrule
+ * quoting that line (Shop Helper, 2026-11-28). An
  * unjudged scenario is not a failed one, so "owed" can land past it. A finding
  * that came back unchanged is not answered with "continue": the round goes to
  * a fresh worker. Every landing and narrowing is recorded in
@@ -94,7 +100,8 @@ export async function planLeadRound(a: LeadRoundInput): Promise<LeadRoundPlan | 
     : { kind: "rebuild", chunk: c, plan: a.plan, retryReason: `${instruction}\n\nWhat the review found:\n${outcome.reasoning}`, ...(fresh ? { fresh } : {}) };
   /** Land the chunk on the lead's word, unless a floor holds it back. */
   const land = async (reasoning: string, onRecord: string, extra: Partial<ChunkReviewOutcome> = {}): Promise<LeadRoundPlan> => {
-    const blocking = outcome.findings.find((f) => f.action !== "proceed" && NEVER_ACCEPTED.has(f.gate));
+    const overruled = (f: ChunkReviewOutcome["findings"][number]) => decision.action === "overrule" && f.pageReading === true;
+    const blocking = outcome.findings.find((f) => f.action !== "proceed" && NEVER_ACCEPTED.has(f.gate) && !overruled(f));
     if (blocking) {
       a.emit({ type: "push-back", chunkNumber: chunk.number, totalChunks: a.totalChunks, message: `build lead's ${decision.action} refused: the ${blocking.gate} check failed, and no chunk lands past that` });
       return rebuild("The chunk cannot land while its build, tests or held-out scenarios fail. Fix what the review found.");

@@ -270,6 +270,7 @@ export const runBuildExecGate: BuildExecRunner = async (input) => {
     return {
       gate: "build-exec",
       action: "push_back",
+      pageReading: true,
       reasoning: `Built page failed to load headlessly (${smoke.loadError}). The artifact the chunk shipped doesn't open.`,
     };
   }
@@ -277,6 +278,7 @@ export const runBuildExecGate: BuildExecRunner = async (input) => {
     return {
       gate: "build-exec",
       action: "push_back",
+      pageReading: true,
       reasoning:
         `Built page throws ${smoke.consoleErrors.length} console error(s) on load — it builds but is broken at runtime. ` +
         `First: "${truncate(smoke.consoleErrors[0], 200)}". The report's "done" is not observable in the running app.`,
@@ -286,6 +288,7 @@ export const runBuildExecGate: BuildExecRunner = async (input) => {
     return {
       gate: "build-exec",
       action: "push_back",
+      pageReading: true,
       reasoning:
         `Built page loads with no console errors but renders NOTHING — no canvas painted and no mount root has content. ` +
         `This is the blank-screen "says fixed but isn't" failure: the report claims done, the app shows an empty page.`,

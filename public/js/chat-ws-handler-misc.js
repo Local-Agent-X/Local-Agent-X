@@ -232,6 +232,12 @@ function handleAgentFeedEvent(msg) {
     var upd = {};
     if (msg.status) upd.status = msg.status;
     if (typeof msg.totalTokens === 'number') upd.totalTokens = msg.totalTokens;
+    // The server's word that the run is alive while it shows nothing: its
+    // model was handed the turn, or is still writing a tool call. Left off
+    // this list, both were sent and never arrived, and a worker read
+    // "stalled" through a five-minute model reply.
+    if (typeof msg.lastActivityMs === 'number') upd.lastActivityMs = msg.lastActivityMs;
+    if (msg.awaitingModel === true) upd.awaitingModel = true;
     if (typeof updateAgentFeed === 'function') updateAgentFeed(msg.agentId, upd);
   } else if (msg.type === 'agent-output' && msg.agentId) {
     if (typeof updateAgentFeed === 'function') updateAgentFeed(msg.agentId, { output: msg.output });

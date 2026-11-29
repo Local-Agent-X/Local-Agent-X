@@ -324,3 +324,25 @@ describe("agent report rows are the model's input, never drawn (isAgentReportRow
 		expect(renderSource).toMatch(/isAgentReportRow\(msg\)\) return null;/);
 	});
 });
+
+// The frames the server sends while a run shows nothing (handler-events.ts
+// op_heartbeat): the handler passes on only the fields it lists, and it listed
+// neither of these, so "waiting on model" was sent and a worker still read
+// "stalled" through a five-minute model reply (Shop Helper, 2026-11-28).
+describe("agent-update frames reach the agent's card", () => {
+	it("passes on the server's activity time and its word that the model has the turn", () => {
+		const misc = loadMisc(null, []);
+		misc.handleAgentFeedEvent({ type: "agent-update", agentId: "field-agent-4", lastActivityMs: 1_795_922_609_897, awaitingModel: true });
+		expect(misc.updateAgentFeed).toHaveBeenCalledWith("field-agent-4", { lastActivityMs: 1_795_922_609_897, awaitingModel: true });
+	});
+
+	it("passes on a writing beat's time alone, and never the frame's own type", () => {
+		const misc = loadMisc(null, []);
+		misc.handleAgentFeedEvent({ type: "agent-update", agentId: "field-agent-4", lastActivityMs: 1_795_922_614_000 });
+		misc.handleAgentFeedEvent({ type: "agent-update", agentId: "field-agent-4", status: "redirected", totalTokens: 4_700 });
+		expect(misc.updateAgentFeed.mock.calls).toEqual([
+			["field-agent-4", { lastActivityMs: 1_795_922_614_000 }],
+			["field-agent-4", { status: "redirected", totalTokens: 4_700 }],
+		]);
+	});
+});

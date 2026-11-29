@@ -66,7 +66,7 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/app-renderer/` | 13 | 7 | M | 1 |
 | `src/app-scaffold/` | 12 | 7 | M |  |
 | `src/ari-kernel/` | 12 | 12 | M |  |
-| `src/auto-build/` | 12 | 93 | XL | 1 |
+| `src/auto-build/` | 12 | 94 | XL | 1 |
 | `src/whatsapp-bridge/` | 11 | 8 | M | 1 |
 | `src/agent-guards/` | 10 | 14 | L |  |
 | `src/calendar/` | 10 | 10 | M |  |

@@ -26,6 +26,7 @@ import { type Locator, type Page, type Request } from "playwright";
 import type { ParsedScenario, ScoreStep, ScoreStepStatus } from "./types.js";
 import { chooseStepAction, type StepActionPlan } from "./step-planner.js";
 import { openPageWithConsoleCapture } from "./smoke.js";
+import { readVisiblePage } from "./page-reading.js";
 
 const STEP_TIMEOUT_MS = 30_000;
 
@@ -164,8 +165,8 @@ export const PAGE_AFTER_CHARS = 1500;
  * of an app that showed all of them never reached it, and a scenario stuck at
  * 5/10 whatever the app did (Shop Helper, 2026-11-29).
  */
-export async function pageTextAfter(page: Pick<Page, "locator">): Promise<string> {
-  const text = await page.locator("body").innerText().catch(() => "");
+export async function pageTextAfter(page: Pick<Page, "$$eval">): Promise<string> {
+  const { text } = await readVisiblePage(page);
   const flat = text.replace(/[ \t]+/g, " ").replace(/\s*\n\s*/g, " | ").trim();
   return flat.length > PAGE_AFTER_CHARS ? `${flat.slice(0, PAGE_AFTER_CHARS)}…` : flat;
 }
@@ -173,17 +174,12 @@ export async function pageTextAfter(page: Pick<Page, "locator">): Promise<string
 async function takeSnapshot(page: Page): Promise<string> {
   const url = page.url();
   const title = await page.title().catch(() => "");
-  const visibleText = await page.locator("body").innerText().catch(() => "");
-  const formFields = await page.$$eval("input, textarea, select, button", (els) =>
-    (els as unknown as Array<{ tagName: string; name?: string; type?: string; innerText?: string; placeholder?: string; value?: string }>).slice(0, 40).map((e) =>
-      `${e.tagName.toLowerCase()}[name=${e.name || ""},type=${e.type || ""},text=${(e.innerText || e.placeholder || e.value || "").slice(0, 40)}]`,
-    ),
-  ).catch(() => [] as string[]);
+  const { text: visibleText, controls } = await readVisiblePage(page);
   return [
     `url: ${url}`,
     `title: ${title}`,
     `visible-text (truncated): ${visibleText.slice(0, 2000)}`,
-    `form-fields: ${formFields.join(" | ")}`,
+    `form-fields: ${controls.join(" | ")}`,
   ].join("\n");
 }
 

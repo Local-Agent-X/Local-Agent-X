@@ -20,7 +20,7 @@ function fakePage(failOn?: string) {
         fill: async () => {},
       }),
     }),
-    $$eval: async () => [] as string[],
+    $$eval: async () => ({ text: "Sign in", controls: [] as string[] }),
     waitForLoadState: async () => {},
     getByText: () => ({ first: () => ({ isVisible: async () => true }) }),
   };
@@ -116,7 +116,7 @@ describe("locate", () => {
 });
 
 describe("pageTextAfter", () => {
-  const pageWith = (text: string) => ({ locator: () => ({ innerText: async () => text }) }) as unknown as Parameters<typeof pageTextAfter>[0];
+  const pageWith = (text: string) => ({ $$eval: async () => ({ text, controls: [] }) }) as unknown as Parameters<typeof pageTextAfter>[0];
 
   it("is the page's visible text, one line per row, cut to what the judge reads", async () => {
     expect(await pageTextAfter(pageWith("Store editor\n\n  Store name is required  \nSave"))).toBe("Store editor | Store name is required | Save");
@@ -125,7 +125,7 @@ describe("pageTextAfter", () => {
   });
 
   it("is empty when the page cannot be read", async () => {
-    const broken = { locator: () => ({ innerText: async () => { throw new Error("detached"); } }) } as unknown as Parameters<typeof pageTextAfter>[0];
+    const broken = { $$eval: async () => { throw new Error("detached"); } } as unknown as Parameters<typeof pageTextAfter>[0];
     expect(await pageTextAfter(broken)).toBe("");
   });
 });

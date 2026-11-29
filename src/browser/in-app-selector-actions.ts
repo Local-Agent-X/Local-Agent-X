@@ -10,15 +10,31 @@
  * The backend keeps only the ensureView/snapshot orchestration around these.
  */
 
-import { asExecResult, clickScript, fillScript, selectScript } from "./in-app-scripts.js";
+import { asExecResult, clickScript, fillScript, selectorPointScript, selectScript } from "./in-app-scripts.js";
 import { execChecked } from "./in-app-observe.js";
-import { clickTextInApp, type InAppActionContext } from "./in-app-actions.js";
+import { clickAtPoint, clickTextInApp, userTookWheel, type InAppActionContext } from "./in-app-actions.js";
 import { selectorTextHint } from "./selector-compat.js";
 import { PasswordFieldRefused } from "./password-field-rule.js";
 
-export async function clickSelectorInApp(viewId: string, selector: string): Promise<void> {
-	const res = asExecResult(await execChecked(viewId, clickScript(selector)));
-	if (res.ok) return;
+/**
+ * Click what `selector` names. A real mouse press at the element when its
+ * centre is its own (selectorPointScript), the way a ref click presses; the
+ * page's synthetic `el.click()` only when something else covers that point or
+ * it cannot be measured, which is what every selector click used to be.
+ * Returns the user-took-the-wheel text when the user is driving the view.
+ */
+export async function clickSelectorInApp(ctx: Pick<InAppActionContext, "viewId"> & Partial<InAppActionContext>, selector: string): Promise<string | null> {
+	const point = asExecResult(await execChecked(ctx.viewId, selectorPointScript(selector)));
+	if (!point.ok) {
+		if (point.error === "not-found") throw new Error(`Element not found: ${selector}`);
+		throw new Error(`Cannot click ${selector}: ${point.error}`);
+	}
+	if (point.clear && typeof point.x === "number" && typeof point.y === "number") {
+		const pressed = await clickAtPoint(ctx as InAppActionContext, { x: point.x, y: point.y, dpr: point.dpr ?? 1, zoom: point.zoom ?? 1 });
+		return pressed === "userActive" ? userTookWheel().text : null;
+	}
+	const res = asExecResult(await execChecked(ctx.viewId, clickScript(selector)));
+	if (res.ok) return null;
 	if (res.error === "not-found") throw new Error(`Element not found: ${selector}`);
 	throw new Error(`Cannot click ${selector}: ${res.error}`);
 }
@@ -37,8 +53,7 @@ export async function clickSelectorOrTextFallback(
 	ctx: InAppActionContext,
 ): Promise<string | null> {
 	try {
-		await clickSelectorInApp(viewId, selector);
-		return null;
+		return await clickSelectorInApp(ctx, selector);
 	} catch (e) {
 		const hint = selectorTextHint(selector);
 		if (!hint) throw e;

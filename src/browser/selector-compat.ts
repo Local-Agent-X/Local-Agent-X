@@ -174,6 +174,14 @@ export function compileSelector(selector: string): CompiledSelector {
  * matching Element (visible matches preferred), null on no match, or
  * {bad: <message>} when the browser rejects the css itself. Free identifiers:
  * document / getComputedStyle only.
+ *
+ * The top document is searched first, as it always was. Only when it has no
+ * match are the same-origin frames and open shadow roots searched, each as a
+ * root of its own: the snapshot lists elements inside them (extract-script.ts
+ * scans same-origin frames), and a selector for one used to be "not found"
+ * every time. A match there wins over nothing; it never displaces a match in
+ * the top document. Cross-origin frames and closed shadow roots cannot be
+ * reached from the page, by anyone.
  */
 export const SELECTOR_ENGINE_FN = `(plan) => {
 	const vis = (el) => {
@@ -187,7 +195,24 @@ export const SELECTOR_ENGINE_FN = `(plan) => {
 		const t = ((el.textContent || "") + "").trim();
 		return f.exact ? t === f.text : t.toLowerCase().indexOf(f.text.toLowerCase()) !== -1;
 	};
-	let ctxs = [document];
+	// Same-origin frame documents and open shadow roots under a root, three deep.
+	const innerRoots = (root, depth) => {
+		const out = [];
+		if (depth > 3) return out;
+		let all;
+		try { all = root.querySelectorAll("*"); } catch (e) { return out; }
+		for (const el of all) {
+			if (el.shadowRoot) { out.push(el.shadowRoot); out.push(...innerRoots(el.shadowRoot, depth + 1)); }
+			if (el.tagName === "IFRAME" || el.tagName === "FRAME") {
+				let doc = null;
+				try { doc = el.contentDocument; } catch (e) { doc = null; }
+				if (doc) { out.push(doc); out.push(...innerRoots(doc, depth + 1)); }
+			}
+		}
+		return out;
+	};
+	const run = (start) => {
+	let ctxs = start;
 	for (const stage of plan.stages) {
 		const next = [];
 		if (stage.kind === "text") {
@@ -206,7 +231,9 @@ export const SELECTOR_ENGINE_FN = `(plan) => {
 			for (const seg of stage.segments) {
 				const segNext = [];
 				for (const ctx of cur) {
-					const scoped = ctx === document && !seg.child ? seg.css : (seg.child ? ":scope > " : ":scope ") + seg.css;
+					// A document or shadow root is searched with the bare css; an element with :scope.
+					const isRoot = ctx.nodeType === 9 || ctx.nodeType === 11;
+					const scoped = isRoot && !seg.child ? seg.css : (seg.child ? ":scope > " : ":scope ") + seg.css;
 					let found;
 					try { found = ctx.querySelectorAll(scoped); } catch (e) { return { bad: String((e && e.message) || e) }; }
 					for (const el of found) {
@@ -226,6 +253,11 @@ export const SELECTOR_ENGINE_FN = `(plan) => {
 	}
 	for (const el of ctxs) if (vis(el)) return el;
 	return ctxs[0] || null;
+	};
+	const top = run([document]);
+	if (top !== null) return top;
+	const inner = innerRoots(document, 1);
+	return inner.length > 0 ? run(inner) : null;
 }`;
 
 /** In-page expression resolving `selector` to Element | null | {bad}. */

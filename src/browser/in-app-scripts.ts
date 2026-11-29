@@ -196,6 +196,12 @@ export interface ExecActionResult {
 	actual?: unknown;
 	type?: string;
 	selected?: unknown;
+	/** selectorPointScript: the point is the element's own, and where it is. */
+	clear?: boolean;
+	x?: number;
+	y?: number;
+	dpr?: number;
+	zoom?: number;
 }
 
 export function asExecResult(raw: unknown): ExecActionResult {
@@ -219,6 +225,43 @@ export function clickScript(selector: string): string {
 	el.scrollIntoView({ block: "center", inline: "center", behavior: "instant" });
 	el.click();
 	return { ok: true };
+})()`;
+}
+
+/**
+ * Where to press for a selector click, in the main page's viewport (CSS px,
+ * frame offsets added), and whether that point is the element's own: the
+ * element is scrolled into view and hit-tested in its own document or shadow
+ * root. The click is then a real mouse press there (in-app-selector-actions.ts),
+ * as a ref click is: an `el.click()` sends a lone synthetic click, which a
+ * control that listens for mousedown or pointerdown, or ignores untrusted
+ * events, never answers.
+ */
+export function selectorPointScript(selector: string): string {
+	return `(() => {
+	const el = ${selectorQuery(selector)};
+	if (el && el.bad) return { ok: false, error: "invalid-selector: " + el.bad };
+	if (!el) return { ok: false, error: "not-found" };
+	if (!el.getBoundingClientRect) return { ok: false, error: "not-clickable" };
+	el.scrollIntoView({ block: "center", inline: "center", behavior: "instant" });
+	const r = el.getBoundingClientRect();
+	if (r.width <= 0 || r.height <= 0) return { ok: true, clear: false };
+	const lx = r.left + r.width / 2, ly = r.top + r.height / 2;
+	const local = el.getRootNode && el.getRootNode();
+	const hit = local && local.elementFromPoint ? local.elementFromPoint(lx, ly) : null;
+	const clear = !!hit && (hit === el || el.contains(hit) || hit.contains(el));
+	let x = lx, y = ly;
+	let win = el.ownerDocument && el.ownerDocument.defaultView;
+	try {
+		while (win && win.frameElement) {
+			const f = win.frameElement.getBoundingClientRect();
+			x += f.left; y += f.top;
+			win = win.parent;
+		}
+	} catch (e) { return { ok: true, clear: false }; }
+	const dpr = (typeof devicePixelRatio === "number" && devicePixelRatio) || 1;
+	const zoom = (typeof visualViewport !== "undefined" && visualViewport && visualViewport.scale) || 1;
+	return { ok: true, clear, x, y, dpr, zoom };
 })()`;
 }
 

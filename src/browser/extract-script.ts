@@ -21,6 +21,8 @@
  * Split from extract.ts, which keeps the Node-side runner.
  */
 import { TEST_ID_ATTRS, STABLE_ID_MAX_LEN } from "./stable-ids.js";
+import { CANDIDATES_MAX, CLICKABLE_CANDIDATES, CLICKABLE_HELPERS } from "./extract-clickables.js";
+import { ADDRESS_HELPERS } from "./extract-address.js";
 
 export const EXTRACTOR_SCRIPT = `(function(args) {
   const { vpWidth, vpHeight } = args;
@@ -90,71 +92,7 @@ export const EXTRACTOR_SCRIPT = `(function(args) {
     return '';
   }
 
-  // id -> occurrence count, per document. Built once per root instead of a
-  // querySelectorAll per element, and it is what makes "is this id unique?"
-  // answerable for iframe elements at all (the old check queried the MAIN
-  // document, where a frame's id simply does not exist).
-  const idCountsFor = (doc) => {
-    const counts = new Map();
-    for (const node of doc.querySelectorAll('[id]')) {
-      const key = node.getAttribute('id');
-      if (key) counts.set(key, (counts.get(key) || 0) + 1);
-    }
-    return counts;
-  };
-  const isUniqueId = (el, root) => {
-    const id = el.getAttribute && el.getAttribute('id');
-    if (!id) return false;
-    const counts = root && root.idCounts ? root.idCounts : idCountsFor(docOf(el));
-    return counts.get(id) === 1;
-  };
-
-  const XPATH_ID = /^[A-Za-z_][\\w-]*$/;
-  const XPATH_DEPTH_CAP = 12;
-
-  /**
-   * An XPath that RESOLVES BACK to this element.
-   *
-   * The previous walk stopped at <body> and then prefixed "/", producing
-   * "/div[1]/input[1]" — an ABSOLUTE path whose first step looks for a <div>
-   * child of the document node. In HTML the document's only element child is
-   * <html>, so that path matched NOTHING, for every element without a unique
-   * id. Verified in Chromium, 2026-07-25. The xpath strategy was therefore dead
-   * on arrival in both chains, and since \`fill\` has no coords fallback, a form
-   * field whose role+name match failed had nothing left at all.
-   *
-   * Three shapes now, strongest first:
-   *   //*[@id="x"]              the element itself has a unique id
-   *   //*[@id="x"]/div[2]/…     anchored at the nearest unique-id ANCESTOR —
-   *                             short, and survives re-layout above the anchor
-   *   /html[1]/body[1]/…        full path from the document root
-   * A path truncated by the depth cap becomes "//" + the tail, which is
-   * ambiguous (first match wins) but at least evaluable — the old form could
-   * not match at all.
-   */
-  function computeXPath(el, root) {
-    if (el.id && XPATH_ID.test(el.id) && isUniqueId(el, root)) {
-      return '//*[@id="' + el.id + '"]';
-    }
-    const segments = [];
-    let node = el;
-    while (node && node.nodeType === 1) {
-      const id = node.getAttribute && node.getAttribute('id');
-      if (node !== el && id && XPATH_ID.test(id) && isUniqueId(node, root)) {
-        return '//*[@id="' + id + '"]/' + segments.join('/');
-      }
-      let idx = 1;
-      let sib = node.previousElementSibling;
-      while (sib) {
-        if (sib.tagName === node.tagName) idx++;
-        sib = sib.previousElementSibling;
-      }
-      segments.unshift(node.tagName.toLowerCase() + '[' + idx + ']');
-      if (segments.length > XPATH_DEPTH_CAP) return '//' + segments.join('/');
-      node = node.parentElement;  // null at documentElement — the walk ends there
-    }
-    return '/' + segments.join('/');
-  }
+${ADDRESS_HELPERS}
 
   // The element's DURABLE identity, as opposed to computeName's fuzzy label.
   // Mirrors stable-ids.ts (TEST_ID_ATTRS / STABLE_ID_MAX_LEN are injected from
@@ -227,13 +165,16 @@ export const EXTRACTOR_SCRIPT = `(function(args) {
       ancestors.push(node.tagName.toLowerCase());
       node = node.parentElement;
     }
-    return role + '|' + name.slice(0, 40) + '|' + el.tagName + '|' + ancestors.join('>');
+    // 120, the length a name is shown at: a row's text appended to a control's
+    // name (extract-clickables.ts rowContext) is what tells nine rows apart, and
+    // a 40-character cut kept "add variant (plus circle) · PROTEIN SYNTH" alike.
+    return role + '|' + name.slice(0, 120) + '|' + el.tagName + '|' + ancestors.join('>');
   }
 
   function computeState(el) {
     // Booleans only — NEVER the field value (that's the password-leak class).
     const s = {};
-    if (el.disabled === true) s.disabled = true;
+    if (el.disabled === true || looksDisabled(el)) s.disabled = true;
     const tag = el.tagName;
     const t = el.type;
     if (tag === 'INPUT' && (t === 'checkbox' || t === 'radio')) {
@@ -295,17 +236,30 @@ export const EXTRACTOR_SCRIPT = `(function(args) {
     return roots;
   };
 
+${CLICKABLE_HELPERS}
+
   // Track each element's source root so we can stamp frameUrl and offset
   // the rect later. Parallel arrays beat decorating DOM elements with
   // ad-hoc properties (which can break sites' own mutation observers).
   const all = [];
   const rootByEl = new Map();
+  // Controls the page did not mark up as controls (extract-clickables.ts).
+  const styledClickable = new Set();
   for (const root of collectRoots()) {
     for (const el of root.doc.querySelectorAll(interactiveSelector)) {
       if (!rootByEl.has(el)) {
         rootByEl.set(el, root);
         all.push(el);
       }
+    }
+    let scanned = 0;
+    for (const el of root.doc.querySelectorAll(${JSON.stringify(CLICKABLE_CANDIDATES)})) {
+      if (++scanned > ${CANDIDATES_MAX}) break;
+      const target = clickableLooking(el, interactiveSelector, TEST_ID_ATTRS);
+      if (!target || rootByEl.has(target)) continue;
+      rootByEl.set(target, root);
+      all.push(target);
+      styledClickable.add(target);
     }
   }
   const seen = new Set();
@@ -317,8 +271,18 @@ export const EXTRACTOR_SCRIPT = `(function(args) {
     if (!isVisible(el)) continue;
 
     const root = rootByEl.get(el);
-    const role = computeRole(el);
+    const styled = styledClickable.has(el);
+    const role = computeRole(el) || (styled ? 'button' : '');
     let name = computeName(el);
+    // A control with no name of its own (an icon, an unlabelled button) is
+    // named from its test hook and icon classes, and says which row it acts
+    // on: nine identical icons are nine refs, never one.
+    if (!name) name = fallbackName(el, TEST_ID_ATTRS);
+    const textless = !(el.textContent || '').trim();
+    if (textless && (styled || role === 'button' || role === 'link' || role === 'menuitem')) {
+      const row = rowContext(el);
+      if (row) name = name ? name + ' · ' + row : row;
+    }
     // Hard scrub: for password inputs, never let the real value leak into the
     // snapshot name. Even if autofill populated the field and something in the
     // name-resolution chain picked up the raw value, force it to the neutral

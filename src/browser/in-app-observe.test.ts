@@ -576,7 +576,7 @@ describe("execChecked", () => {
 		}));
 		const { clickSelectorInApp, fillSelectorInApp, selectOptionInApp } =
 			await import("./in-app-selector-actions.js");
-		await expect(clickSelectorInApp("view-1", "[")).rejects.toThrow(/in-page script threw: SyntaxError: invalid selector/);
+		await expect(clickSelectorInApp({ viewId: "view-1" }, "[")).rejects.toThrow(/in-page script threw: SyntaxError: invalid selector/);
 		await expect(fillSelectorInApp("view-1", "[", "value")).rejects.toThrow(/in-page script threw: SyntaxError: invalid selector/);
 		await expect(selectOptionInApp("view-1", "[", "value")).rejects.toThrow(/in-page script threw: SyntaxError: invalid selector/);
 		vi.doUnmock("./bridge-client.js");

@@ -17,7 +17,6 @@ src/app-renderer/client-script.ts#renderClientScript 137
 src/auto-build/kickoff.ts#createBuildPlanKickoff:returned 101
 src/autopilot/loop.ts#runAutopilotLoop 200
 src/benchmark-longmemeval.ts#main 102
-src/browser/extract-script.ts 355
 src/browser/in-app-resolve-scripts.ts#resolutionScript 175
 src/browser/layout-report.ts#buildLayoutReportScript 308
 src/browser/observation.ts#ObservationRegistry.observeInner 111

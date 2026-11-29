@@ -13,7 +13,7 @@ code lines (comments and blank lines are free; tiers, not raw counts, so trivial
 *Oversized*: non-test files over 350 code lines and functions (`file#function`) over 100 of
 their own — the source-hygiene caps; each is held at its size in `.code-size-ratchet`.
 
-**Totals:** 77 top-level dirs · 77 live · 0 with no live importer · 2291 non-test source files · 55 oversized · 284 nearing the size cap.
+**Totals:** 77 top-level dirs · 77 live · 0 with no live importer · 2293 non-test source files · 54 oversized · 285 nearing the size cap.
 
 ## Live directories (by how wired-in they are)
 
@@ -30,7 +30,7 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/providers/` | 80 | 28 | L | 1 |
 | `src/memory/` | 74 | 165 | XL | 1 |
 | `src/data-lineage/` | 66 | 12 | L |  |
-| `src/browser/` | 60 | 96 | XL | 5 |
+| `src/browser/` | 60 | 98 | XL | 4 |
 | `src/agency/` | 59 | 42 | XL |  |
 | `src/chat-ws/` | 57 | 25 | L |  |
 | `src/tool-policy/` | 52 | 22 | L |  |
@@ -260,7 +260,6 @@ Burn-down targets: find the job that grew and move it to a module named after it
 - `src/auto-build/kickoff.ts#createBuildPlanKickoff:returned`
 - `src/autopilot/loop.ts#runAutopilotLoop`
 - `src/benchmark-longmemeval.ts#main`
-- `src/browser/extract-script.ts`
 - `src/browser/in-app-resolve-scripts.ts#resolutionScript`
 - `src/browser/layout-report.ts#buildLayoutReportScript`
 - `src/browser/observation.ts#ObservationRegistry.observeInner`
@@ -336,6 +335,7 @@ job. Comments are free: never cut them to fit.
 - `src/tools/document-tools.ts` — 320+ code lines (cap 350)
 - `src/tools/edit-tools.ts` — 320+ code lines (cap 350)
 - `src/auto-build/workflow-resolver.ts` — 310+ code lines (cap 350)
+- `src/browser/extract-script.ts` — 310+ code lines (cap 350)
 - `src/browser/manager.ts` — 310+ code lines (cap 350)
 - `src/cron/cron-service.ts` — 310+ code lines (cap 350)
 - `src/protocols/index.ts` — 310+ code lines (cap 350)

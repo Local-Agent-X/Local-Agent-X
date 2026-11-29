@@ -27,6 +27,20 @@ export interface FieldAgent extends AgencyAgent {
    *  pinned at 0 the entire run. noteAgentActivity increments this on each
    *  tool_start; buildStatus derives a live percentage from it. */
   toolCalls?: number;
+  /** What the run is in the middle of, for whoever asks how it is doing
+   *  (handler-status.ts describeAgentNow). */
+  nowDoing?: AgentNow;
+}
+
+/** `model`: the turn is with the model. `writing`: the model is streaming a
+ *  tool call's arguments (a long file). `tool`: a tool is running. */
+export interface AgentNow {
+  what: "model" | "writing" | "tool";
+  tool?: string;
+  /** When this stretch began: the model call, or the tool. */
+  since: number;
+  /** When the run was last heard from. */
+  heardAt: number;
 }
 
 export interface FieldAgentStatus {
@@ -44,6 +58,8 @@ export interface FieldAgentStatus {
    *  a runId back to the calling agent's template (e.g. agent_escalate
    *  resolving the caller's roster) can do it through the public API. */
   templateId?: string;
+  /** What a running agent is doing right now, in words. */
+  now?: string;
   /** The conversation that spawned the run, when one did. */
   parentSessionId?: string;
   /** The run that started this one, when one did. */

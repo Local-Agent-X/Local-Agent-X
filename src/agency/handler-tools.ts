@@ -137,7 +137,8 @@ export function createHandlerTools(): ToolDefinition[] {
               (s) =>
                 `${s.id} [${s.role}] "${s.name}" - ${s.status}` +
                 (s.currentTask ? ` | Task: ${s.currentTask}` : "") +
-                ` | ${s.outputLines} lines | ${(s.elapsed / 1000).toFixed(1)}s`,
+                ` | ${s.outputLines} lines | ${(s.elapsed / 1000).toFixed(1)}s` +
+                (s.now ? ` | Now: ${s.now}` : ""),
             );
             return ok(lines.join("\n"));
           }
@@ -152,7 +153,8 @@ export function createHandlerTools(): ToolDefinition[] {
             `Progress: ${s.progress}%\n` +
             `Output lines: ${s.outputLines}\n` +
             `Elapsed: ${(s.elapsed / 1000).toFixed(1)}s\n` +
-            `Tokens used: ${s.tokensUsed}`,
+            `Tokens used: ${s.tokensUsed}` +
+            (s.now ? `\nNow: ${s.now}` : ""),
           );
         } catch (e) {
           return err(`Failed to get status: ${String(e)}`);
@@ -176,8 +178,11 @@ export function createHandlerTools(): ToolDefinition[] {
           const output = handler.getAgentOutput(String(args.agent_id));
           const tail = args.tail ? Number(args.tail) : 50;
           const lines = output.slice(-tail);
-          if (lines.length === 0) return ok("No output yet.");
-          return ok(lines.join("\n"));
+          // Output lines only grow when a tool starts: say what it is doing now.
+          const status = handler.getAgentStatus(String(args.agent_id));
+          const now = !Array.isArray(status) && status.now ? `[now] ${status.now}` : "";
+          if (lines.length === 0) return ok(now || "No output yet.");
+          return ok(now ? `${lines.join("\n")}\n${now}` : lines.join("\n"));
         } catch (e) {
           return err(`Failed to get output: ${String(e)}`);
         }

@@ -285,6 +285,7 @@ export function registerHandlerEvents(deps: {
           // `phase: "model"`: the turn was just handed to the model, so a quiet
           // stretch from here is the model's reply being written.
           if (event.type === "op_heartbeat") {
+            try { Handler.getInstance().noteAgentModelWork(agentId, event.phase === "model" ? undefined : event.activeTool ?? ""); } catch { /* status is best-effort */ }
             eventBus.emit("handler:agent-activity", { agentId });
             broadcastAll({ type: "agent-update", agentId, lastActivityMs: Date.now(), ...(event.phase === "model" ? { awaitingModel: true } : {}) });
           }

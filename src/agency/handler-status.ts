@@ -1,6 +1,37 @@
 // Pure FieldAgent → FieldAgentStatus projection — split out of handler.ts,
 // like handler-types/handler-tools.
-import type { FieldAgent, FieldAgentStatus } from "./handler-types.js";
+import type { AgentNow, FieldAgent, FieldAgentStatus } from "./handler-types.js";
+
+/**
+ * Record what a run is in the middle of. A model call that goes on to write
+ * a tool call keeps the time its call began, so "3m into this reply" is true.
+ */
+export function noteAgentNow(agent: FieldAgent, what: AgentNow["what"], tool: string | undefined, at: number): void {
+  const prior = agent.nowDoing;
+  const sameStretch = what === "writing" && prior && (prior.what === "model" || prior.what === "writing");
+  agent.nowDoing = { what, ...(tool ? { tool } : {}), since: sameStretch ? prior.since : at, heardAt: at };
+}
+
+function span(ms: number): string {
+  const s = Math.max(0, Math.round(ms / 1000));
+  return s < 60 ? `${s}s` : `${Math.floor(s / 60)}m ${String(s % 60).padStart(2, "0")}s`;
+}
+
+/**
+ * What a running agent is doing now, in words, for the chat that asks. Its
+ * output lines only grow when a tool starts, so a model writing eight files
+ * in one call showed four minutes of nothing, and the build's lead told its
+ * owner the worker "looks stalled" while it was working (Shop Helper,
+ * 2026-11-28). Undefined for a finished run or one that has not said.
+ */
+export function describeAgentNow(agent: FieldAgent, at: number): string | undefined {
+  const n = agent.nowDoing;
+  if (!n || agent.status === "succeeded" || agent.status === "failed") return undefined;
+  const heard = `last heard from ${span(at - n.heardAt)} ago`;
+  if (n.what === "tool") return `running ${n.tool ?? "a tool"} for ${span(at - n.since)}`;
+  if (n.what === "writing") return `working: its model is writing a ${n.tool || "tool"} call, ${span(at - n.since)} into this reply, ${heard}`;
+  return `working: waiting on its model's reply for ${span(at - n.since)} (a long reply can be several minutes of writing files)`;
+}
 
 export function buildAgentStatus(agent: FieldAgent): FieldAgentStatus {
   const done = agent.status === "succeeded" || agent.status === "failed";
@@ -23,6 +54,7 @@ export function buildAgentStatus(agent: FieldAgent): FieldAgentStatus {
     startedAt: agent.startedAt,
     elapsed: Date.now() - agent.startedAt,
     tokensUsed: agent.tokensUsed,
+    ...(describeAgentNow(agent, Date.now()) ? { now: describeAgentNow(agent, Date.now()) } : {}),
     templateId: agent.templateId,
     ...(agent.parentSessionId ? { parentSessionId: agent.parentSessionId } : {}),
     ...(agent.parentAgentId ? { parentAgentId: agent.parentAgentId } : {}),

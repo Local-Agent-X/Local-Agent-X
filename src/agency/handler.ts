@@ -32,7 +32,7 @@ export type {
   FieldAgentStatus,
 } from "./handler-types.js";
 export { createHandlerTools } from "./handler-tools.js";
-import { buildAgentStatus } from "./handler-status.js";
+import { buildAgentStatus, noteAgentNow } from "./handler-status.js";
 import { OP_TYPE } from "../ops/op-types.js";
 
 // -- Helpers ----------------------------------------------------------------
@@ -379,6 +379,13 @@ export class Handler {
     if (!agent) return;
     agent.toolCalls = (agent.toolCalls ?? 0) + 1;
     if (toolName) agent.output.push(`[tool] ${toolName}...`);
+    noteAgentNow(agent, "tool", toolName, Date.now());
+  }
+
+  /** The run's turn is with its model, or its model is writing a tool call (handler-status.ts). */
+  noteAgentModelWork(agentId: string, writing: string | undefined): void {
+    const agent = this.agents.get(agentId);
+    if (agent) noteAgentNow(agent, writing === undefined ? "model" : "writing", writing, Date.now());
   }
 
 

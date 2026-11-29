@@ -57,6 +57,11 @@ export const ALWAYS_ASK_SITES: readonly AlwaysAskSite[] = [
     why: "The owner's standing instruction (2026-11-17, after an agent re-ran a purchase he had asked for): every order the agent places needs its own yes, whatever the profile. A permissive profile or a remembered grant waiving it would let one approval spend money twice, which is the instruction's whole point; an unattended run parks the press in the inbox, where the Approve presses it once.",
   },
   {
+    file: "tools/browser-tools/agent-gates.ts",
+    what: "a personal agent pressing a control on a web page named for sending, publishing, deleting, paying or submitting, while that agent's approval rules say to ask for that kind of action: one card per press, naming the site and the control",
+    why: "The owner's ruling for personal agents (2026-11-28): an agent drafts and waits until the user sets it free for a kind of action, one kind at a time. The card is raised only when the agent's own rules ask, so freeing the agent removes it; alwaysAsk only stops one yes in its chat from silently covering every later Send, which would free the agent without the user choosing to. An unattended run parks the press in the inbox, where the Approve presses it once.",
+  },
+  {
     file: "tool-execution/publish-review-gate.ts",
     what: "publishing (git push, deploy, package publish, release) over a RED pre-publish review finding, or with no review at all (FAILED / UNKNOWN)",
     why: "The owner's standing instruction: nothing ships over a red finding from the fresh-context review, and nothing ships unreviewed, unless they explicitly override it for THAT publish — 'even autonomous users don't want unreviewed pushes' (2026-09-28, after a live UNKNOWN under Power let one out). A permissive profile or a remembered grant waiving it would be exactly the unreviewed ship the instruction exists to stop; the card is per change set, so the next push is asked about on its own findings.",

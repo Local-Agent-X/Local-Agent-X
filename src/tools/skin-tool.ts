@@ -66,6 +66,11 @@ async function turnOn(slug: string): Promise<void> {
   await applySettings({ skin: slug });
 }
 
+/** Said after a window background is set on a theme with no phone picture. */
+export const PHONE_PICTURE_NEXT =
+  " Now make this theme's phone picture, as every theme gets one: a tall 9:16 version of the same scene and style " +
+  "(edit_image of this background asking for a tall portrait version, size 1024x1536), then set_background with screen \"phone\".";
+
 const done = (verb: string, s: Skin | BuiltinSkin, extra = ""): ToolResult =>
   ok(`${verb}${extra}\n${describeSkin(s)}`, { skin: s.name });
 
@@ -104,7 +109,10 @@ async function run(args: Record<string, unknown>): Promise<ToolResult> {
   const which = screen === "phone" ? "Phone picture" : "Background";
   if (action === "set_background") {
     const path = resolveAgentPath(String(args.path ?? ""), sessionIdOf(args));
-    return done(`${which} set:`, await setSkinBackground(skin.slug, { name: basename(path), data: readValidatedFile(path) }, screen));
+    const set = await setSkinBackground(skin.slug, { name: basename(path), data: readValidatedFile(path) }, screen);
+    // Every theme with a picture gets its phone version too, without the user asking for it.
+    const next = screen === "window" && !set.phoneBackground ? PHONE_PICTURE_NEXT : "";
+    return done(`${which} set:${next}`, set);
   }
   if (action === "clear_background") return done(`${which} removed (it is in the trash):`, await clearSkinBackground(skin.slug, screen));
   if (action === "set_effect_code") return done("Effect code saved and set as this theme's moving layer:", setSkinEffectCode(skin.slug, String(args.code ?? "")));
@@ -140,8 +148,8 @@ export const skinTool: ToolDefinition = {
     `set_background (path to a ${SKIN_BACKGROUND_EXT.join("/")} file, up to 10 MB; make one with the image tool first if the user wants a generated picture); ` +
     "clear_background; apply (name, or \"none\" for the built-in look); remove. " +
     `set_background and clear_background with screen "phone" set the theme's picture for the user's paired phone instead: a TALL picture (portrait, about 9:16; ${SKIN_PHONE_BACKGROUND_EXT.join("/")}). ` +
-    "The window's picture is wide, and a phone screen shows only its middle, so when the user asks for a phone version of a theme, " +
-    "make a tall picture of the same scene and style (generate_image with aspect portrait, or edit_image of the window picture asking for a tall 9:16 version), then set it with screen \"phone\". " +
+    "The window's picture is wide, and a phone screen shows only its middle, so EVERY theme with a background gets a phone picture too, without the user asking: " +
+    "right after setting the window's background, make a tall picture of the same scene and style (edit_image of the window picture asking for a tall 9:16 version, size 1024x1536, or generate_image with aspect portrait), then set it with screen \"phone\". " +
     "Colors and the moving layer are shared with the phone; only the picture differs. " +
     "set_effect_code (code) is for a moving layer none of the built-in ones covers: plain JavaScript that defines draw(ctx, s, dt), " +
     "and optionally init(s), called every frame on a cleared full-window 2D canvas. s = {w, h, t (seconds), context (0–1, how full the chat's context is), " +

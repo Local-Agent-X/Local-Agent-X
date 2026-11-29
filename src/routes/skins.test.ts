@@ -13,6 +13,7 @@ import type { Role } from "../rbac.js";
 import { uploadsDir } from "../config.js";
 import { loadSettings, setSetting } from "../settings.js";
 import { findSkin, skinsDir } from "../skins/skin-store.js";
+import { setSkinEffectCode } from "../skins/skin-files.js";
 import { activeSkinSlug, handleSkinRoutes } from "./skins.js";
 
 const broadcastAll = vi.fn();
@@ -23,7 +24,9 @@ async function call(method: string, path: string, body?: unknown, role: Role = "
   const res = { statusCode: 0, body: "" as string | Buffer, writeHead(s: number) { res.statusCode = s; return res; }, setHeader() {}, end(b?: string | Buffer) { if (b) res.body = b; return res; } };
   const ctx = { broadcastAll } as unknown as ServerContext;
   const handled = await handleSkinRoutes(method, new URL(`http://x${path}`), req as never, res as never, ctx, role);
-  return { handled, status: res.statusCode, body: typeof res.body !== "string" ? res.body : res.body ? JSON.parse(res.body) : null };
+  // JSON as JSON.parse gives it; the effect route answers plain text, kept as the string.
+  const text = (b: string) => { try { return JSON.parse(b); } catch { return b; } };
+  return { handled, status: res.statusCode, body: typeof res.body !== "string" ? res.body : res.body ? text(res.body) : null };
 }
 
 beforeEach(() => {
@@ -57,12 +60,13 @@ describe("/api/skins, the themes that come with the app", () => {
 });
 
 describe("/api/skins/picture, a theme's picture for the phone", () => {
-  it("is the background made phone-sized, and a 404 for a theme without one", async () => {
+  it("is made phone-sized (Christmas's own tall picture), and a 404 for a theme without one", async () => {
     const got = await call("GET", "/api/skins/picture?skin=lax-christmas");
     expect(got.status).toBe(200);
     const sharp = (await import("sharp")).default;
     const meta = await sharp(got.body as Buffer).metadata();
-    expect(meta).toMatchObject({ format: "webp", width: 1440 });
+    expect(meta).toMatchObject({ format: "webp", height: 1440 });
+    expect(meta.width!).toBeLessThan(meta.height!);
     await call("POST", "/api/skins/save", { skin: { name: "Plain" } });
     expect((await call("GET", "/api/skins/picture?skin=plain")).status).toBe(404);
     expect((await call("GET", "/api/skins/picture?skin=nope")).status).toBe(404);
@@ -90,6 +94,18 @@ describe("/api/skins/picture, a theme's picture for the phone", () => {
     expect(removed.body.skin.phoneBackground).toBeUndefined();
     const wide = await sharp((await call("GET", "/api/skins/picture?skin=city")).body as Buffer).metadata();
     expect(wide).toMatchObject({ width: 1440, height: 810 });
+  });
+});
+
+describe("/api/skins/effect, a theme's own moving layer for the phone", () => {
+  it("is the code as text, and a 404 for a theme without any", async () => {
+    await call("POST", "/api/skins/save", { skin: { name: "Forge" } });
+    setSkinEffectCode("forge", "function draw(ctx, s, dt) { ctx.fillRect(0, 0, 1, 1); }");
+    const got = await call("GET", "/api/skins/effect?skin=forge");
+    expect(got.status).toBe(200);
+    expect(String(got.body)).toContain("function draw(ctx, s, dt)");
+    expect((await call("GET", "/api/skins/effect?skin=lax-christmas")).status).toBe(404);
+    expect((await call("GET", "/api/skins/effect?skin=nope")).status).toBe(404);
   });
 });
 

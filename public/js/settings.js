@@ -154,7 +154,8 @@ function refreshAppearanceUI() {
   const mode = localStorage.getItem('lax_theme') || 'dark';
   const palette = localStorage.getItem('lax_palette') || 'aurora';
   document.querySelectorAll('#mode-seg .seg-btn').forEach(b => b.classList.toggle('active', b.dataset.mode === mode));
-  document.querySelectorAll('#theme-grid .theme-card').forEach(c => c.classList.toggle('active', c.dataset.palette === palette));
+  // Only the palette cards: the themes that come with the app sit in the same grid (settings-skins.js).
+  document.querySelectorAll('#theme-grid .theme-card[data-palette]').forEach(c => c.classList.toggle('active', c.dataset.palette === palette));
   const hero = document.getElementById('tog-hero');
   if (hero && window.laxSkin) hero.classList.toggle('on', window.laxSkin.graphicOn());
   const fx = document.getElementById('fx-select');

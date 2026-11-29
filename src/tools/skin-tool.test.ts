@@ -59,7 +59,8 @@ describe("skin tool", () => {
     const tall = join(workspaceRoot(), "skin-in", "harbor-tall.webp");
     writeFileSync(wide, Buffer.from("png-bytes"));
     writeFileSync(tall, Buffer.from("webp-bytes"));
-    await call({ action: "set_background", name: "Harbor", path: wide });
+    // Setting the window's picture asks for the phone's at once.
+    expect((await call({ action: "set_background", name: "Harbor", path: wide })).content).toMatch(/Now make this theme's phone picture/);
     expect((await call({ action: "get", name: "Harbor" })).content).toMatch(/Phone picture: none \(the paired phone crops/);
     const set = await call({ action: "set_background", name: "Harbor", path: tall, screen: "phone" });
     expect(set.content).toMatch(/^Phone picture set:/);
@@ -72,6 +73,9 @@ describe("skin tool", () => {
     const cleared = await call({ action: "clear_background", name: "Harbor", screen: "phone" });
     expect(cleared.content).toMatch(/Phone picture: none/);
     expect(cleared.content).toMatch(/Background: background\.png/);
+    // With a phone picture in place, a new window picture asks for nothing more.
+    await call({ action: "set_background", name: "Harbor", path: tall, screen: "phone" });
+    expect((await call({ action: "set_background", name: "Harbor", path: wide })).content).not.toMatch(/Now make/);
   });
 
   it("turns a built-in theme on, and changes it through the user's own copy", async () => {

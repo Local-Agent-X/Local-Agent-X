@@ -5,12 +5,14 @@
  * PHONE_PICTURE_MAX on its long side instead of the original file. The theme's
  * own phone picture (a tall one) is used when it has one, else the window's. A
  * video background has no picture here: the phone shows that theme's colors alone.
+ * The phone also reads a theme's own effect code here, to run in its sandboxed view.
  */
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { builtinSkinsDir, findAnySkin, isBuiltinSkin } from "./builtin-skins.js";
 import { skinDir } from "./skin-store.js";
+import { SKIN_CODE_FILE } from "./skin-files.js";
 
 /** The long side of a phone picture, in pixels. */
 export const PHONE_PICTURE_MAX = 1440;
@@ -45,4 +47,15 @@ export async function phoneSkinPicture(ref: string): Promise<Buffer | null> {
   made.set(key, out);
   while (made.size > KEEP) made.delete(made.keys().next().value as string);
   return out;
+}
+
+/** A skin's own effect code (a built-in one's too), for the paired phone to run in
+ *  its sandboxed view; null when it has none. Only the one file name the code is
+ *  stored under is read, so no other file of the folder is reachable this way. */
+export function skinEffectCode(ref: string): string | null {
+  const skin = findAnySkin(ref);
+  if (!skin || skin.code !== SKIN_CODE_FILE) return null;
+  const dir = isBuiltinSkin(skin) ? join(builtinSkinsDir(), skin.slug) : skinDir(skin.slug);
+  const file = join(dir, SKIN_CODE_FILE);
+  return existsSync(file) ? readFileSync(file, "utf-8") : null;
 }

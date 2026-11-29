@@ -1,9 +1,11 @@
 // Settings → Appearance → My themes: the skin library (src/skins/). Each
 // theme is a background picture or video, colors, how see-through the panels
 // are and a moving layer; skin.js paints the one that is on. The list shows
-// the built-in look first, then the themes that come with the app, then the
-// user's own; clicking one turns it on and opens it for editing below. A
-// theme that comes with the app is not edited: the user makes their own copy.
+// the built-in look first, then the user's own; clicking one turns it on and
+// opens it for editing below. The themes that come with the app are cards at
+// the end of the Theme grid above (#theme-grid, beside the palettes): clicking
+// one turns it on, clicking it again goes back to the built-in look. One is not
+// edited: the user makes their own copy.
 //
 // The editor saves as you go and repaints the window while a slider moves,
 // so there is nothing to apply: what you see is what is saved. Files go up
@@ -32,8 +34,8 @@
     } catch (e) { status(e.message); return null; }
   }
 
-  function card(slug, name, desc, preview, on) {
-    return '<button type="button" class="theme-card' + (on ? ' active' : '') + '" data-skin="' + esc(slug) + '">' + preview +
+  function card(slug, name, desc, preview, on, attrs) {
+    return '<button type="button" class="theme-card' + (on ? ' active' : '') + '" data-skin="' + esc(slug) + '"' + (attrs || '') + '>' + preview +
       '<div class="theme-card-body"><div class="theme-card-name">' + esc(name) + '</div><div class="theme-card-desc">' + esc(desc) + '</div></div></button>';
   }
   function describe(s) {
@@ -43,18 +45,26 @@
     if (s.effect) parts.push(s.effect.kind === 'custom' ? 'its own moving layer' : s.effect.kind);
     return parts.join(', ') || 'Nothing set yet';
   }
-  function themeCard(s, active) {
+  function themeCard(s, active, attrs) {
     var image = s.background && !isVideo(s.background) ? 'background-image:url(&quot;' + esc(window.laxSkin.fileUrl(s, s.background)) + '&quot;)' : '';
     var chips = COLORS.filter(function (c) { return s.colors[c[0]]; }).map(function (c) { return '<span title="' + c[1] + '" style="background:#' + esc(s.colors[c[0]]) + '"></span>'; }).join('');
-    return card(s.slug, s.name, (s.builtin ? 'Comes with the app · ' : '') + describe(s), '<div class="skin-card-preview" style="' + image + '">' + chips + '</div>', s.slug === active);
+    return card(s.slug, s.name, (s.builtin ? 'Comes with the app · ' : '') + describe(s), '<div class="skin-card-preview" style="' + image + '">' + chips + '</div>', s.slug === active, attrs);
+  }
+  /** The themes that come with the app, as the last cards of the Theme grid. */
+  function renderBuiltinCards(active) {
+    var grid = $('theme-grid');
+    if (!grid) return;
+    grid.querySelectorAll('[data-builtin-skin]').forEach(function (c) { c.remove(); });
+    grid.insertAdjacentHTML('beforeend', skins().filter(function (s) { return s.builtin; })
+      .map(function (s) { return themeCard(s, active, ' data-builtin-skin'); }).join(''));
   }
   function renderList() {
     var el = $('skin-list');
     if (!el || !window.laxSkin) return;
     var active = window.laxSkin.active();
     el.innerHTML = card('', 'Built-in look', 'The mode and theme chosen above', '<div class="skin-card-preview"></div>', !active) +
-      skins().filter(function (s) { return s.builtin; }).concat(skins().filter(function (s) { return !s.builtin; }))
-        .map(function (s) { return themeCard(s, active); }).join('');
+      skins().filter(function (s) { return !s.builtin; }).map(function (s) { return themeCard(s, active); }).join('');
+    renderBuiltinCards(active);
     if (editing && !current()) closeEditor();
   }
 
@@ -186,6 +196,14 @@
     list.addEventListener('click', function (ev) {
       var btn = ev.target.closest('[data-skin]');
       if (btn) open(btn.getAttribute('data-skin'));
+    });
+    var grid = $('theme-grid');
+    if (grid) grid.addEventListener('click', function (ev) {
+      var btn = ev.target.closest('[data-builtin-skin]');
+      if (!btn) return;
+      var slug = btn.getAttribute('data-skin');
+      // A second click on the theme that is on goes back to the built-in look.
+      open(window.laxSkin.active() === slug ? '' : slug);
     });
     ed.addEventListener('input', function (ev) { if (ev.target.type !== 'file') changed(); });
     ed.addEventListener('change', function (ev) {

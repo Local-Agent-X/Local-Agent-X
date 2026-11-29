@@ -16,10 +16,11 @@ describe("device allowlist", () => {
   // The phone shows the desktop's themes (owner's call, 2026-11-29): it reads
   // the list and a theme's picture, and never reaches the writes beside them.
   it("lets the phone read themes and nothing that changes one", () => {
-    expect([...DEVICE_HTTP_EXACT].sort()).toEqual(["/api/skins", "/api/skins/picture"]);
+    expect([...DEVICE_HTTP_EXACT].sort()).toEqual(["/api/skins", "/api/skins/effect", "/api/skins/picture"]);
     expect(isDeviceAllowedPath("/api/skins")).toBe(true);
     expect(isDeviceAllowedPath("/api/skins/picture")).toBe(true);
-    for (const p of ["/api/skins/save", "/api/skins/remove", "/api/skins/copy", "/api/skins/background", "/api/skins/remove-background", "/api/skins/season", "/api/skins/picture/x", "/api/skinsX", "/skins/my-dungeon/background.png"]) {
+    expect(isDeviceAllowedPath("/api/skins/effect")).toBe(true);
+    for (const p of ["/api/skins/save", "/api/skins/remove", "/api/skins/copy", "/api/skins/background", "/api/skins/remove-background", "/api/skins/season", "/api/skins/picture/x", "/api/skins/effect/x", "/api/skinsX", "/skins/my-dungeon/background.png"]) {
       expect(isDeviceAllowedPath(p), p).toBe(false);
     }
   });

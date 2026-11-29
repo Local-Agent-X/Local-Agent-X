@@ -5,7 +5,8 @@
 // GET  /api/skins                    → { skins: Skin[], active: slug | "", effects: string[], notice: { slug, name } | null }
 //                                      skins: the user's own, then the built-in ones (builtin: true)
 // GET  /api/skins/picture?skin=<slug> → a skin's background as a phone-sized webp (skin-phone-picture.ts); 404 when it has none
-//      These two are all the paired phone reaches here (broker-transport/device-paths.ts): it reads, never changes.
+// GET  /api/skins/effect?skin=<slug>  → a skin's own effect code, as text, for the phone to run in its sandbox; 404 when none
+//      These three are all the paired phone reaches here (broker-transport/device-paths.ts): it reads, never changes.
 // POST /api/skins/save               { ref?, skin: { name, colors, fit, opacity, blur, dim, graphic, effect } }
 // POST /api/skins/background         { skin, upload: "/uploads/<file>", name, screen? }  — copies a file the page uploaded
 // POST /api/skins/remove-background  { skin, screen? }
@@ -30,7 +31,7 @@ import { SKIN_BUILTIN_EFFECTS, findSkin, saveSkin, type SkinInput } from "../ski
 import { copyBuiltinSkin, findAnySkin, listAllSkins } from "../skins/builtin-skins.js";
 import { answerSeasonalNotice, pendingSeasonalNotice } from "../skins/seasonal-skin.js";
 import { clearSkinBackground, removeSkin, setSkinBackground, type SkinScreen } from "../skins/skin-files.js";
-import { phoneSkinPicture } from "../skins/skin-phone-picture.js";
+import { phoneSkinPicture, skinEffectCode } from "../skins/skin-phone-picture.js";
 import { uploadedFile } from "./brands.js";
 
 const str = (v: unknown): string => (typeof v === "string" ? v : "");
@@ -64,6 +65,13 @@ export const handleSkinRoutes: RouteHandler = async (method, url, req, res, ctx,
     if (!picture) { json(404, { error: "That theme has no picture" }); return true; }
     res.writeHead(200, { "Content-Type": "image/webp", "Cache-Control": "no-cache", "X-Content-Type-Options": "nosniff" });
     res.end(picture);
+    return true;
+  }
+  if (method === "GET" && url.pathname === "/api/skins/effect") {
+    const code = skinEffectCode(url.searchParams.get("skin") ?? "");
+    if (code === null) { json(404, { error: "That theme has no effect code" }); return true; }
+    res.writeHead(200, { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-cache", "X-Content-Type-Options": "nosniff" });
+    res.end(code);
     return true;
   }
   if (method !== "POST") return false;

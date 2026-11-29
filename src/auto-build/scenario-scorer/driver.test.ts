@@ -109,6 +109,15 @@ describe("locate", () => {
       for (const selector of ["role=button[name=/Save/i]", "text=Sign in", "label=Store name", 'label="Store name"', "placeholder=Your store name", '[data-testid="t"]', 'input[name="email"], #n']) {
         expect(await locate(page, selector).count(), selector).toBeGreaterThan(0);
       }
+      // Forms the planner writes without being taught them: a bare pattern
+      // ("/Budget/i" timed out a fill on a field in plain view) and a pattern
+      // after label=.
+      await page.setContent(`<label for="b">Monthly cloud answer budget</label><input id="b">`);
+      for (const selector of ["/Budget/i", "label=/budget/i", "/cloud answer/"]) {
+        expect(await locate(page, selector).count(), selector).toBeGreaterThan(0);
+      }
+      await locate(page, "/Budget/i").first().fill("300", { timeout: 5_000 });
+      expect(await page.inputValue("#b")).toBe("300");
     } finally {
       await browser.close();
     }

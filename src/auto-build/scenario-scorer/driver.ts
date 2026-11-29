@@ -191,10 +191,25 @@ async function takeSnapshot(page: Page): Promise<string> {
  * 2026-11-29). They go through getByLabel and getByPlaceholder instead.
  */
 export function locate(page: Page, selector: string): Locator {
-  const m = /^(label|placeholder)=(.+)$/s.exec(selector.trim());
+  const trimmed = selector.trim();
+  // A bare pattern ("/Budget/i") is no selector Playwright knows: as CSS it
+  // matched nothing and a fill timed out on a field in plain view (Shop
+  // Helper's budget scenario, 2026-11-29). Read it as the field's label,
+  // placeholder or text.
+  const bare = asPattern(trimmed);
+  if (bare) return page.getByLabel(bare).or(page.getByPlaceholder(bare)).or(page.getByText(bare));
+  const m = /^(label|placeholder)=(.+)$/s.exec(trimmed);
   if (!m) return page.locator(selector);
-  const text = m[2].trim().replace(/^(["'])(.*)\1$/s, "$2");
+  const raw = m[2].trim();
+  const text = asPattern(raw) ?? raw.replace(/^(["'])(.*)\1$/s, "$2");
   return m[1] === "label" ? page.getByLabel(text) : page.getByPlaceholder(text);
+}
+
+/** `/source/flags` as a RegExp; null for anything else or an invalid pattern. */
+function asPattern(text: string): RegExp | null {
+  const m = /^\/(.+)\/([a-z]*)$/s.exec(text);
+  if (!m) return null;
+  try { return new RegExp(m[1], m[2]); } catch { return null; }
 }
 
 /**

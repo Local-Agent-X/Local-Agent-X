@@ -24,6 +24,7 @@ const MAX_ENTRIES = 5_000;
 /** A status slower than this is not re-run for ten times as long as it took:
  *  on a huge tree the look must not tax every shell command. */
 const SLOW_STATUS_MS = 500;
+let slowStatusMs = SLOW_STATUS_MS;
 const SNAPSHOT_CAP = 200;
 
 type Stamps = Map<string, string>;
@@ -89,7 +90,7 @@ export function changedSinceLastLook(sessionId: string, checkout: string): strin
   const k = key(sessionId, checkout);
   const prior = snapshots.get(k);
   if (!prior) return [];
-  if (prior.costMs > SLOW_STATUS_MS && Date.now() - prior.at < prior.costMs * 10) return [];
+  if (prior.costMs > slowStatusMs && Date.now() - prior.at < prior.costMs * 10) return [];
   const stamps = look(k, checkout);
   if (!stamps) return [];
   const changed: string[] = [];
@@ -97,7 +98,16 @@ export function changedSinceLastLook(sessionId: string, checkout: string): strin
   return changed;
 }
 
-/** Test seam: forget every baseline. */
+/** Test seam: forget every baseline, and restore the slow-status threshold. */
 export function _resetTreeChangesForTest(): void {
   snapshots.clear();
+  slowStatusMs = SLOW_STATUS_MS;
+}
+
+/** Test seam: how long a status may take before the next look is skipped. A
+ *  test about which changes are found sets it out of reach, so a status slowed
+ *  by a loaded machine does not read as "nothing changed" (the shell-claims
+ *  tests failed that way under the four-shard suite, 2026-11-29). */
+export function _setSlowStatusMsForTest(ms: number): void {
+  slowStatusMs = ms;
 }

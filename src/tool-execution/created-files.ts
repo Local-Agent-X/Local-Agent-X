@@ -74,6 +74,16 @@ export function statCreateTargets(toolName: string, args: Record<string, unknown
  *  elsewhere keeps a birth time far older than this. */
 const BIRTH_CLOCK_SLACK_MS = 1_000;
 
+/** How far a file system's timestamp may run AHEAD of Date.now(): on Windows
+ *  a file made just before a Date.now() read stamps a birth time after it
+ *  (measured 2026-11-29: 36-57% of files, by up to 2.05 ms), so a file the
+ *  command made just before it ended read as born after the end, and its
+ *  folder kept the card the end time exists to drop (flaky on Windows CI).
+ *  Five times the lead measured, and far shorter than the gap before any
+ *  later command could bring something in (a model turn at least): a file a
+ *  later command brings in still falls after the end and keeps the card. */
+const BIRTH_CLOCK_LEAD_MS = 10;
+
 /** The folders that appeared where the command ran, born while it ran. */
 function foldersBornInRunDir(watch: NonNullable<PendingCreates["runDir"]>): string[] {
   const born: string[] = [];
@@ -115,7 +125,8 @@ export function enrollCreatedFiles(sessionId: string | undefined, pending: Pendi
   for (const p of pending.shell) {
     try { if (lstatSync(p).isFile()) recordTaskArtifact(sessionId, p); } catch { /* not created: nothing to enroll */ }
   }
-  const endedMs = Date.now();
+  // In the file system's clock, which can run ahead of Date.now().
+  const endedMs = Date.now() + BIRTH_CLOCK_LEAD_MS;
   for (const p of pending.folders) {
     try { if (lstatSync(p).isDirectory()) recordAgentFolder(sessionId, p, ownOutputUntil(pending.line, p, endedMs)); } catch { /* not created: nothing to enroll */ }
   }

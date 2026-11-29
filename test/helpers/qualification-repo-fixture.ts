@@ -91,7 +91,26 @@ export function createQualificationRepoFixture(
           if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
         }
       }
-      rmSync(root, { recursive: true, force: true });
+      removeTempRoot(root);
     },
   };
+}
+
+/** Windows keeps a handle on a just-stopped server's files for a moment, so
+ *  removing its folder at once can fail with EBUSY or EPERM (Windows CI,
+ *  2026-11-29). Retried for a few seconds; Node 24's rmSync ignores its own
+ *  maxRetries. Any other error, or one that outlasts the wait, is thrown. */
+function removeTempRoot(root: string): void {
+  const until = Date.now() + 10_000;
+  const pause = new Int32Array(new SharedArrayBuffer(4));
+  for (;;) {
+    try {
+      rmSync(root, { recursive: true, force: true });
+      return;
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException).code;
+      if ((code !== "EBUSY" && code !== "EPERM") || Date.now() >= until) throw error;
+      Atomics.wait(pause, 0, 0, 200);
+    }
+  }
 }

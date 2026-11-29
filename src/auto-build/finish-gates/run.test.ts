@@ -367,3 +367,81 @@ describe("a parallel build's finish fixes", () => {
     ]);
   });
 });
+
+// label-check-sol (2026-11-25): every round sent the break-it agents at the
+// whole app again, and each found a fresh batch (17 findings, then 19), so the
+// finish fixes cost more than the build. Each angle now attacks once; a later
+// round re-checks the findings the fixes took on, and what the fixes changed.
+describe("the finish rounds converge", () => {
+  type BreakArgs = { attack?: Array<{ name: string }>; rechecks?: Array<{ persona: string; findings: Array<{ text: string }> }> };
+  const argsOf = (h: ReturnType<typeof harness>, call: number) => (h.runBreakers.mock.calls[call] as unknown[])[0] as BreakArgs;
+
+  it("round 2 re-checks the fixed findings and does not attack the app again", async () => {
+    const h = harness([
+      { suite: { failed: [], unjudged: [] }, found: breakers([["critical", "tab leak"]], [], [["medium", "README promises export"], ["low", "typo"]], []) },
+      { suite: { failed: [], unjudged: [] }, found: [] },
+    ]);
+    await run(h);
+    expect(h.runBreakers).toHaveBeenCalledTimes(2);
+    expect(argsOf(h, 0).attack?.map((p) => p.name)).toEqual(["hostile", "unlucky", "auditor", "quality", "design"]);
+    const second = argsOf(h, 1);
+    expect(second.attack).toEqual([expect.objectContaining({ name: "design" })]);
+    expect(second.rechecks?.map((c) => [c.persona, c.findings.map((f) => f.text)])).toEqual([
+      ["hostile", ["tab leak"]],
+      ["auditor", ["README promises export"]],
+    ]);
+  });
+
+  it("round 2 builds fixes only for what the re-check still finds, not a fresh batch", async () => {
+    const h = harness([
+      { suite: { failed: [], unjudged: [] }, found: breakers([["high", "tab leak"]], [], [], []) },
+      // The re-check: the leak is still there.
+      { suite: { failed: [], unjudged: [] }, found: breakers([["high", "tab leak still reproduces"]]) },
+      { suite: { failed: [], unjudged: [] }, found: [] },
+    ]);
+    await run(h);
+    const fixed = h.buildFixes.mock.calls.flatMap((c) => c[0].plan.chunks.map((x) => x.slice));
+    expect(fixed).toHaveLength(2);
+    expect(fixed[1]).toContain("tab leak still reproduces");
+    // Round 3 re-checks round 2's fix only.
+    expect(argsOf(h, 2).rechecks?.map((c) => c.findings.map((f) => f.text))).toEqual([["tab leak still reproduces"]]);
+    expect(argsOf(h, 2).attack).toEqual([expect.objectContaining({ name: "design" })]);
+  });
+
+  it("an angle whose attack never answered attacks in the next round; one that ran does not", async () => {
+    const h = harness([
+      { suite: { failed: [], unjudged: [] }, found: [...breakers([["high", "a"]]), { persona: "unlucky", status: "not-run", findings: [], note: "timed out" }] },
+      { suite: { failed: [], unjudged: [] }, found: [] },
+    ]);
+    await run(h);
+    expect(argsOf(h, 1).attack?.map((p) => p.name)).toEqual(["unlucky", "auditor", "quality", "design"]);
+  });
+
+  it("keeps what to re-check across a restart in the middle of a fix round", async () => {
+    const h = harness([{ suite: { failed: [], unjudged: [] }, found: [] }]);
+    const progress: FinishProgress[] = [];
+    const fix = { ...chunk(1011), title: "Finish fix 1: hostile findings", phase: "Finish", klass: "trunk" as const, slice: "found:\n- [high] tab leak" };
+    await run(h, opts({
+      finishProgress: {
+        round: 1, fixRounds: 2, runBase: 0, fixes: [fix], done: [], open: [],
+        attacked: ["hostile", "unlucky", "auditor", "quality", "design"], rechecks: [{ persona: "hostile", findings: [{ severity: "high", text: "tab leak" }] }],
+      },
+      onFinishProgress: (p) => progress.push(p),
+    }));
+    expect(argsOf(h, 0).attack).toEqual([]);
+    expect(argsOf(h, 0).rechecks).toEqual([{ persona: "hostile", findings: [{ severity: "high", text: "tab leak" }] }]);
+    expect(progress[0]).toMatchObject({ attacked: ["hostile", "unlucky", "auditor", "quality", "design"] });
+  });
+
+  it("saves what the next round re-checks with the round's fix chunks", async () => {
+    const h = harness([
+      { suite: { failed: [], unjudged: [] }, found: breakers([["high", "a"]]) },
+      { suite: { failed: [], unjudged: [] }, found: [] },
+    ]);
+    const progress: FinishProgress[] = [];
+    await run(h, opts({ onFinishProgress: (p) => progress.push(p) }));
+    expect(progress[0]).toMatchObject({ round: 1, rechecks: [{ persona: "hostile", findings: [{ severity: "high", text: "a" }] }] });
+    // Only the angle that answered has had its attack; the rest attack next round.
+    expect(progress[0].attacked).toEqual(["hostile"]);
+  });
+});

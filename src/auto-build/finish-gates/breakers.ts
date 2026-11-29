@@ -111,27 +111,75 @@ export function buildBreakerTask(persona: Persona): string {
   );
 }
 
+/** What one angle's findings a round's fix chunks took on: the next round
+ *  re-checks exactly these instead of attacking the app again. */
+export interface Recheck {
+  persona: string;
+  findings: BreakerFinding[];
+}
+
+/**
+ * A re-check, not an attack. The full attack runs once per build: sent at the
+ * whole app again, an agent finds new things every time, which is how
+ * label-check-sol went from 17 findings to 19 and spent more on finish fixes
+ * than on building (2026-11-25). The /greenfield skill breaks the app once and
+ * fixes or reports each finding; this is its second look, at the fixes.
+ */
+export function buildRecheckTask(persona: Persona, findings: readonly BreakerFinding[], fixedFrom: string | undefined): string {
+  const since = fixedFrom ? `the commits after ${fixedFrom} (\`git diff ${fixedFrom} --stat\`, then the diff itself)` : "the most recent commits, which carry the fixes";
+  return (
+    `You attacked this app from the **${persona.name}** angle and reported these findings; fix chunks for them have just landed:\n` +
+    `${findings.map((f) => `- [${f.severity}] ${f.text}`).join("\n")}\n\n` +
+    `Check two things, and only these two. First, each finding above: run its case again (and the cases of the same ` +
+    `kind) and report it again, with its severity, if it still reproduces; say nothing of one that is fixed. Second, ` +
+    `the fixes themselves, in ${since}: report what they broke or newly opened, in the code they changed or in ` +
+    `what calls it. Do not attack the rest of the app again: what you did not find before is not this check's to ` +
+    `find. Do not fix anything.\n\n` +
+    `Grade reach as before, from spec/: reachable means someone using the app as built can cause it.\n\n` +
+    `End by calling breaker_findings with what still reproduces and what the fixes broke, at most ${MAX_FINDINGS}. ` +
+    `An empty list when every finding is fixed and the fixes broke nothing.`
+  );
+}
+
 export interface RunBreakersInput {
   projectDir: string;
   signal?: AbortSignal;
   parentSessionId?: string;
   parentOpId?: string;
+  /** The angles that attack the whole app this round: by default all of them,
+   *  which is the first round. Later rounds attack only with an angle that has
+   *  never run. */
+  attack?: readonly Persona[];
+  /** The angles that re-check the last round's fixes, with their findings. */
+  rechecks?: readonly Recheck[];
+  /** The commit the last round's fixes started from. */
+  fixedFrom?: string;
   /** Test seam: the agent call. */
   run?: typeof runChunkAgent;
 }
 
-/** Every persona at once over the finished app. The probe folder is shared and
- *  removed when the last one finishes. */
+/** Every persona at once over the finished app: a full attack for each angle
+ *  in `attack`, a re-check for each in `rechecks`. The probe folder is shared
+ *  and removed when the last one finishes. */
 export async function runBreakers(input: RunBreakersInput): Promise<BreakerResult[]> {
   const run = input.run ?? runChunkAgent;
   const probes = join(input.projectDir, SKEPTIC_PROBE_DIR);
   const ownFolder = clearLeftoverProbes(input.projectDir, SKEPTIC_PROBE_DIR);
+  const jobs = [
+    ...(input.attack ?? PERSONAS).map((persona) => ({ persona, task: buildBreakerTask(persona), title: `Break it (${persona.name}): the finished app` })),
+    ...(input.rechecks ?? []).flatMap((recheck) => {
+      const persona = PERSONAS.find((p) => p.name === recheck.persona);
+      return persona && recheck.findings.length > 0
+        ? [{ persona, task: buildRecheckTask(persona, recheck.findings, input.fixedFrom), title: `Re-check (${persona.name}): the finish fixes` }]
+        : [];
+    }),
+  ];
   try {
-    return await Promise.all(PERSONAS.map(async (persona): Promise<BreakerResult> => {
+    return await Promise.all(jobs.map(async ({ persona, task, title }): Promise<BreakerResult> => {
       const ask = () => run({
         role: "finish-breaker",
-        task: buildBreakerTask(persona),
-        title: `Break it (${persona.name}): the finished app`,
+        task,
+        title,
         projectDir: input.projectDir,
         signal: input.signal,
         parentSessionId: input.parentSessionId,

@@ -269,6 +269,41 @@ describe.skipIf(!chromiumAvailable)("the build engine, end to end", () => {
     }
   }, 240_000);
 
+  // label-check-sol (2026-11-25): each finish round attacked the whole app
+  // again and found a fresh batch, 17 findings then 19. An angle attacks once;
+  // round 2 re-checks the fix, so what round 1 did not find stays unfound.
+  it("round 2 of the finish checks re-checks round 1's fix and does not attack the app again", async () => {
+    const { runChunkAgent } = await import("../src/auto-build/agents/chunk-runner.js");
+    const scripted = vi.mocked(runChunkAgent).getMockImplementation()!;
+    const breakerTitles: string[] = [];
+    const recheckTasks: string[] = [];
+    vi.mocked(runChunkAgent).mockImplementation(async (o) => {
+      if (o.role !== "finish-breaker") return scripted(o);
+      breakerTitles.push(o.title ?? "");
+      if (o.title?.startsWith("Re-check")) recheckTasks.push(o.task);
+      const first = breakerTitles.filter((t) => t === o.title).length === 1;
+      // Sent at the app again, any angle would find something new.
+      const findings = o.title === "Break it (hostile): the finished app"
+        ? [{ severity: "high" as const, text: "the page has no footer saying it is not medical advice, index.html:1" }]
+        : o.title?.startsWith("Break it") && !first ? [{ severity: "high" as const, text: "a fresh problem nobody asked about" }] : [];
+      return { stdout: "", exitCode: 0, durationMs: 1, breakerFindings: { findings } };
+    });
+    script.edits.set(1011, [(dir) => writeFileSync(join(dir, "index.html"), page("<h1>Pillbox</h1><p>Add medication</p><p>No known flags</p><footer>Not medical advice</footer>"))]);
+    try {
+      const { run, events } = build();
+      const result = await run;
+      expect(result.status, result.haltReason).toBe("complete");
+      // Each angle attacked once; round 2 sent one re-check, for the angle that had a fix.
+      expect(breakerTitles.filter((t) => t.startsWith("Break it"))).toHaveLength(5);
+      expect(breakerTitles.filter((t) => t.startsWith("Re-check"))).toEqual(["Re-check (hostile): the finish fixes"]);
+      expect(recheckTasks[0]).toContain("no footer saying it is not medical advice");
+      expect(said(events, "finish checks, round 2: 0 scenario(s) failing, 0 finding(s) to fix")).toHaveLength(1);
+      expect(result.openItems?.join("\n") ?? "").not.toContain("a fresh problem");
+    } finally {
+      vi.mocked(runChunkAgent).mockImplementation(scripted);
+    }
+  }, 240_000);
+
   // label-check-sol (2026-11-24): a skeptic that finds a new edge of an
   // open-ended contract every round set the chunk aside after three rounds,
   // and everything after it waited. A lead accepts it with follow-ups.

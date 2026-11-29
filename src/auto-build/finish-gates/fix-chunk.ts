@@ -9,6 +9,7 @@
  * starting the checks over.
  */
 import type { ParsedChunk } from "../plan-parser.js";
+import type { Recheck } from "./breakers.js";
 import type { ChunkReviewOutcome } from "../chunk-review/index.js";
 import { finishFixLeavesAppNoWorse } from "../chunk-review/skeptic-bar.js";
 import { readBuildState } from "../failure-recovery.js";
@@ -74,6 +75,15 @@ export interface FinishProgress {
   /** When this progress was saved: a resume moves the deadline on by the
    *  time since, which the build spent stopped (time-limit.ts). */
   savedAt?: string;
+  /** The angles whose full attack on the app has run: once per build
+   *  (breakers.ts). Absent on progress saved before re-checks, whose next
+   *  round attacks again: it recorded no findings to re-check. */
+  attacked?: string[];
+  /** The findings this round's fix chunks take on, per angle: what the next
+   *  round re-checks. */
+  rechecks?: Recheck[];
+  /** The commit this round's fixes started from. */
+  fixedFrom?: string;
 }
 
 /**

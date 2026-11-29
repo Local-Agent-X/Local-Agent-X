@@ -9,7 +9,11 @@
  * A round: the whole sealed suite judged on the base, and the break-it agents
  * (breakers.ts) over the finished app. What fails becomes fix chunks, built
  * like plan chunks (the review, the judge, the skeptic, the fix rounds), then
- * a second round checks again. Bounded: at most two fix rounds of at most five
+ * a second round checks again: the whole suite once more, but no second attack
+ * on the whole app. Each angle attacks once per build; a later round re-checks
+ * the findings the fixes took on and what the fixes changed (breakers.ts
+ * buildRecheckTask), so it converges on the first round's findings instead of
+ * finding a fresh batch every round. Bounded: at most two fix rounds of at most five
  * fix chunks, and a round that finds what the one before it found ends them.
  * It never halts to ask: the build ends "complete" with its open items named,
  * and the chat is told each one (orchestrator/report-to-chat.ts).
@@ -24,13 +28,13 @@ import { basename, join } from "node:path";
 import { existsSync } from "node:fs";
 import { listScenarios } from "../../holdout/store.js";
 import { projectHoldoutDir } from "../../holdout/paths.js";
-import { leavingTrackedFilesAsFound } from "../git-helpers.js";
+import { getHeadSha, leavingTrackedFilesAsFound } from "../git-helpers.js";
 import { readLaunchSpec } from "../scenario-scorer/launch-spec.js";
 import { scoreScenarioFiles } from "../scenario-scorer/phase-gate-runner.js";
 import type { ScoreReport } from "../scenario-scorer/types.js";
 import type { ParsedChunk } from "../plan-parser.js";
 import type { EmitFn, LoopOptions, LoopResult } from "../loop/types.js";
-import { isReachable, runBreakers, type BreakerResult } from "./breakers.js";
+import { isReachable, PERSONAS, runBreakers, type BreakerResult, type Recheck } from "./breakers.js";
 import { askLeadBuildCall } from "../advisor/lead-decisions.js";
 import { FIX_CHUNK_PHASE, fixChunkNumber, fixChunkTitle, nextFinishRunBase, splitFromFix, type FinishProgress } from "./fix-chunk.js";
 import { parsePlanFile } from "../plan-parser.js";
@@ -183,7 +187,20 @@ function ownerItems(projectDir: string): string[] {
 /** What one finish round found: its fix chunks, or nothing more to fix. */
 type RoundFinding =
   | { kind: "stop" }
-  | { kind: "fix"; fixes: ParsedChunk[]; fixRounds: number; seen: { suite: SuiteJudging; breakers: BreakerResult[] } };
+  | { kind: "fix"; fixes: ParsedChunk[]; fixRounds: number; seen: { suite: SuiteJudging; breakers: BreakerResult[] }; rechecks: Recheck[] };
+
+/** What the break-it agents carry from round to round: the angles that have
+ *  attacked the whole app (once each per build), and what the last round's
+ *  fixes took on, which the next round re-checks. */
+interface BreakState { attacked: string[]; rechecks: Recheck[]; fixedFrom?: string }
+
+/** Per angle, the findings this round's fix chunks were given. */
+function recheckList(round: number, found: BreakerResult[], fixes: readonly ParsedChunk[]): Recheck[] {
+  const taken = new Set(fixes.map((c) => c.title));
+  return found
+    .filter((b) => taken.has(fixChunkTitle(round, `${b.persona} findings`)))
+    .map((b) => ({ persona: b.persona, findings: b.findings.filter(fixedIn(round)) }));
+}
 
 function sayer(input: FinishInput): (message: string) => void {
   const total = input.opts.plan.chunks.length;
@@ -207,14 +224,24 @@ function settleScenarioDebts(projectDir: string, suite: SuiteJudging, say: (m: s
 /** Judge the suite, send the break-it agents, and say what this round fixes. */
 async function judgeRound(
   input: FinishInput,
-  r: { round: number; fixRounds: number; runBase: number; prev: RoundFinding | null; open: string[] },
+  r: { round: number; fixRounds: number; runBase: number; prev: RoundFinding | null; open: string[]; breaks: BreakState },
 ): Promise<RoundFinding> {
   const { opts } = input;
   const say = sayer(input);
-  say(`finish checks, round ${r.round}: judging the whole sealed suite and sending the break-it agents at the finished app`);
+  // The whole app is attacked once per angle per build; after that a round
+  // re-checks what the last round's fixes took on, and what they changed.
+  const attack = PERSONAS.filter((p) => !r.breaks.attacked.includes(p.name));
+  const rechecks = r.breaks.rechecks.filter((c) => c.findings.length > 0);
+  say(`finish checks, round ${r.round}: judging the whole sealed suite${attack.length > 0 ? ", sending the break-it agents at the finished app" : ""}${rechecks.length > 0 ? `, re-checking the last round's fixes (${rechecks.map((c) => c.persona).join(", ")})` : ""}`);
   const suite = await (input.judgeSuite ?? judgeWholeSuite)(opts, say);
   settleScenarioDebts(opts.projectDir, suite, say);
-  const found = await (input.breakers ?? runBreakers)({ projectDir: opts.projectDir, signal: opts.signal, parentSessionId: opts.parentSessionId, parentOpId: opts.parentOpId });
+  const found = attack.length === 0 && rechecks.length === 0 ? [] : await (input.breakers ?? runBreakers)({
+    projectDir: opts.projectDir, signal: opts.signal, parentSessionId: opts.parentSessionId, parentOpId: opts.parentOpId,
+    attack, rechecks, ...(r.breaks.fixedFrom ? { fixedFrom: r.breaks.fixedFrom } : {}),
+  });
+  // An angle whose attack never answered attacks again next round; one that ran is done.
+  const attackedNames = new Set(attack.map((p) => p.name));
+  for (const b of found) if (b.status === "ran" && attackedNames.has(b.persona) && !r.breaks.attacked.includes(b.persona)) r.breaks.attacked.push(b.persona);
   const fixes = fixChunksFor(r.round, suite, found, r.runBase);
   say(`finish checks, round ${r.round}: ${suite.failed.length} scenario(s) failing, ${found.reduce((n, b) => n + fixable(b).length, 0)} finding(s) to fix`);
   const stuck = noProgress(r.prev?.kind === "fix" ? r.prev.seen : null, suite, found);
@@ -232,7 +259,7 @@ async function judgeRound(
   // and from the second round on everything below high.
   const fixed = fixedIn(r.round);
   r.open.push(...openItemsOf({ failed: [], unjudged: [] }, found.map((b) => ({ ...b, findings: b.findings.filter((f) => !fixed(f)) }))));
-  return { kind: "fix", fixes, fixRounds, seen: { suite, breakers: found } };
+  return { kind: "fix", fixes, fixRounds, seen: { suite, breakers: found }, rechecks: recheckList(r.round, found, fixes) };
 }
 
 /** Parts the build lead split off this round's fix chunks that landed: built
@@ -317,6 +344,13 @@ export async function runFinishGates(input: FinishInput): Promise<LoopResult> {
   // time limit: the owner's ruling is that time never leaves one unfixed, and
   // only the next round's judging shows whether it was (fix-order.ts).
   let fixedMustFinish = false;
+  // Progress saved before re-checks existed recorded no findings to re-check:
+  // its next round attacks the whole app, as such a build always did.
+  const breaks: BreakState = {
+    attacked: [...(saved?.attacked ?? [])],
+    rechecks: [...(saved?.rechecks ?? [])],
+    ...(saved?.fixedFrom ? { fixedFrom: saved.fixedFrom } : {}),
+  };
   for (let round = saved?.round ?? 1; round <= fixRounds + 1; round++) {
     if (opts.signal?.aborted) break;
     if (timeIsUp(deadline) && !fixedMustFinish && !(saved && round === saved.round)) {
@@ -329,11 +363,16 @@ export async function runFinishGates(input: FinishInput): Promise<LoopResult> {
       progress = { ...saved, fixes: [...saved.fixes], done: [...saved.done], open, deadline };
       say(`finish checks, round ${round}: going on with its fix chunks (${saved.done.length} of ${saved.fixes.length} done before the build stopped)`);
     } else {
-      const found = await judgeRound(input, { round, fixRounds, runBase, prev, open });
+      const found = await judgeRound(input, { round, fixRounds, runBase, prev, open, breaks });
       if (found.kind === "stop") break;
       prev = found;
       fixRounds = found.fixRounds;
-      progress = { round, fixRounds, runBase, fixes: found.fixes, done: [], open, deadline };
+      breaks.rechecks = found.rechecks;
+      breaks.fixedFrom = await getHeadSha(opts.projectDir).catch(() => undefined);
+      progress = {
+        round, fixRounds, runBase, fixes: found.fixes, done: [], open, deadline,
+        attacked: [...breaks.attacked], rechecks: breaks.rechecks, ...(breaks.fixedFrom ? { fixedFrom: breaks.fixedFrom } : {}),
+      };
     }
     saveFinishProgress(opts, progress, open);
     const built = await buildRound(input, progress);

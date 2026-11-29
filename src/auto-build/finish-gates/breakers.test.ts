@@ -4,7 +4,7 @@ import { describe, it, expect, vi } from "vitest";
 import { mkdtempSync, rmSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { runBreakers, PERSONAS } from "./breakers.js";
+import { buildRecheckTask, runBreakers, PERSONAS } from "./breakers.js";
 
 type Finding = { severity: "critical" | "high" | "medium" | "low"; text: string };
 const found = (findings: Finding[]) => ({ stdout: "", exitCode: 0, durationMs: 1, breakerFindings: { findings } });
@@ -53,4 +53,24 @@ describe("runBreakers", () => {
     expect(run).toHaveBeenCalledTimes(PERSONAS.length);
     expect(results.every((r) => r.status === "ran" && r.findings.length === 1)).toBe(true);
   }));
+});
+
+describe("a re-check of the last round's fixes", () => {
+  it("asks only whether those findings still reproduce and what the fixes broke, never a fresh attack", () => {
+    const task = buildRecheckTask(PERSONAS[0], [{ severity: "high", text: "tab leak in src/a.ts:3" }], "abc123");
+    expect(task).toContain("- [high] tab leak in src/a.ts:3");
+    expect(task).toContain("git diff abc123");
+    expect(task).toMatch(/Do not attack the rest of the app again/);
+  });
+
+  it("runs a re-check for each angle given, and attacks only with the angles named", async () => {
+    const titles: string[] = [];
+    const run = vi.fn(async (o: { title?: string }) => { titles.push(o.title ?? ""); return { stdout: "", exitCode: 0, durationMs: 1, breakerFindings: { findings: [] } }; });
+    const dir = mkdtempSync(join(tmpdir(), "lax-recheck-"));
+    const out = await runBreakers({
+      projectDir: dir, attack: [], rechecks: [{ persona: "hostile", findings: [{ severity: "high", text: "x" }] }, { persona: "auditor", findings: [] }], run: run as never,
+    });
+    expect(titles).toEqual(["Re-check (hostile): the finish fixes"]);
+    expect(out).toEqual([{ persona: "hostile", status: "ran", findings: [] }]);
+  });
 });

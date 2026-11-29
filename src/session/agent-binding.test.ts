@@ -31,7 +31,7 @@ beforeEach(() => {
     },
     secretRefusal: (agentId, name) => (agentId === "tpl-steve" && name === "GITHUB_TOKEN" ? undefined : `the stored secret "${name}" belongs to no service switched on for this agent`),
     connectors: (agentId) => (agentId === "tpl-steve" ? ["integration:github"] : []),
-    identity: (agentId) => (agentId === "tpl-steve" ? "You are Steve." : undefined),
+    label: () => undefined, identity: (agentId) => (agentId === "tpl-steve" ? "You are Steve." : undefined),
   });
 });
 
@@ -139,7 +139,7 @@ describe("the fence on a bound chat", () => {
     expect(boundAgentSecretRefusal("GITHUB_TOKEN", CHAT)).toMatch(/not this agent's to use/);
     expect([...boundAgentConnectors(CHAT)!]).toEqual([]);
     store.set(CHAT, "tpl-deleted");
-    setBoundAgentSource({ toolRefusal: () => "gone", secretRefusal: () => "gone", connectors: () => [], identity: () => undefined });
+    setBoundAgentSource({ toolRefusal: () => "gone", secretRefusal: () => "gone", connectors: () => [], label: () => undefined, identity: () => undefined });
     expect(boundAgentSecretRefusal("GITHUB_TOKEN", CHAT)).toBe("gone");
   });
 

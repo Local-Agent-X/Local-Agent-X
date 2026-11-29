@@ -116,6 +116,7 @@ function fromInput(input: InboxInput): Omit<StoredInboxItem, "id" | "createdAt">
     ...(input.liveApprovalId ? { liveApprovalId: input.liveApprovalId } : {}),
     ...(input.appChatRequest ? { appChatRequest: input.appChatRequest } : {}),
     ...(input.feedback ? { feedback: input.feedback } : {}),
+    ...(input.from ? { from: input.from } : {}),
   };
 }
 
@@ -162,7 +163,7 @@ export function createInboxStore(filePath: string, clock: () => number = Date.no
         if (sameContent(existing, next) && (existing.kind !== "approval" || isPinned(existing))) {
           return { item: existing, created: false, changed: false };
         }
-        for (const field of ["link", "actions", "deferredCall", "readAt", "resolvedAt", "resolution", "dismissedAt"] as const) delete existing[field];
+        for (const field of ["link", "actions", "deferredCall", "from", "readAt", "resolvedAt", "resolution", "dismissedAt"] as const) delete existing[field];
         Object.assign(existing, next, { updatedAt: now });
         return { item: existing, created: false, changed: true };
       }

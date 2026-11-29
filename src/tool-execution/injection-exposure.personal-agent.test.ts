@@ -41,7 +41,7 @@ beforeEach(() => {
   bindings = createAgentBindingStore(join(dir, "bindings.json"));
   _setAgentBindingsForTest(bindings);
   // The agent holds every tool here: the floor is not the tool fence.
-  setBoundAgentSource({ toolRefusal: () => undefined, secretRefusal: () => undefined, connectors: () => [], identity: () => undefined });
+  setBoundAgentSource({ toolRefusal: () => undefined, secretRefusal: () => undefined, connectors: () => [], label: () => undefined, identity: () => undefined });
 });
 
 afterEach(() => {

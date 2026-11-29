@@ -7,6 +7,7 @@ import type { GlobalFrame } from "../chat-ws/frames.js";
 import { inboxJobResult } from "../inbox/producers.js";
 import { resultUrlOfOp } from "../canonical-loop/public/op-facts.js";
 import { readOp } from "../ops/op-store.js";
+import { boundAgentOf } from "../session/agent-binding.js";
 import { createLogger } from "../logger.js";
 const logger = createLogger("server.handler-events");
 
@@ -149,7 +150,8 @@ export function registerAgentLifecycleEvents(deps: {
         // created): the same resolver the background-op card uses.
         const url = status === "succeeded" && evt.opId ? resultUrlOfOp(evt.opId, readOp(evt.opId)) : undefined;
         inboxJobResult({
-          label: `Agent ${displayName}`,
+          // A personal agent's run is named as the user knows it ("Steve · Email").
+          label: boundAgentOf(`agent-${evt.agentId}`) !== undefined ? displayName : `Agent ${displayName}`,
           outcome: status === "failed" ? "failed" : "completed",
           summary: errorField || evt.result || "",
           key: `agent-run:${evt.agentId}`,

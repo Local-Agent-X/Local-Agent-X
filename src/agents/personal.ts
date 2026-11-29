@@ -247,4 +247,10 @@ setBoundAgentSource({
     const template = AgentTemplateStore.getInstance().get(agentId);
     return isPersonalAgent(template) ? personalAgentIdentity(template) : undefined;
   },
+  label(agentId, jobId) {
+    const template = AgentTemplateStore.getInstance().get(agentId);
+    if (!isPersonalAgent(template)) return undefined;
+    const job = jobId ? template.personal.jobs.find((candidate) => candidate.id === jobId)?.name : undefined;
+    return { name: template.name, ...(template.icon ? { icon: template.icon } : {}), ...(job ? { job } : {}) };
+  },
 });

@@ -132,6 +132,7 @@ function renderInboxItem(n) {
   var state = answering ? 'Running…' : (n.resolution ? INBOX_RESOLUTION_LABEL[n.resolution] || n.resolution : '');
   return '<div class="' + cls + '" data-inbox-id="' + esc(n.id) + '">'
     + '<div class="notif-meta"><span class="notif-kind">' + esc(INBOX_KIND_LABEL[n.kind] || n.kind) + '</span>'
+    + (typeof inboxFromChip === 'function' ? inboxFromChip(n) : '')
     + '<span class="notif-time">' + esc(timeAgo(n.updatedAt || n.createdAt)) + '</span></div>'
     + '<div class="notif-title">' + esc(n.title) + '</div>'
     + (n.body ? '<div class="notif-body">' + esc(n.kind === 'approval' ? n.body : inboxClip(n.body, 400)) + '</div>' : '')
@@ -150,10 +151,14 @@ function renderNotifications() {
   var el = document.getElementById('notif-list');
   if (!el) return;
   bindInboxList(el);
-  var items = inboxSorted();
-  el.innerHTML = items.length === 0
+  var all = inboxSorted();
+  // Items from the user's personal agents can be filtered by agent (inbox-agents.js).
+  var filters = typeof inboxAgentFilterBar === 'function' ? inboxAgentFilterBar(all) : '';
+  var items = typeof inboxShownItems === 'function' ? inboxShownItems(all) : all;
+  el.innerHTML = filters + (items.length === 0
     ? '<div class="notif-empty">No notifications yet</div>'
-    : items.map(renderInboxItem).join('');
+    : items.map(renderInboxItem).join(''));
+  if (typeof paintAgentInboxPill === 'function') paintAgentInboxPill();
 }
 
 // The unread count shows on the bell and on the INBOX tab.
@@ -220,6 +225,8 @@ function openInboxLink(n) {
   var link = n.link || {};
   var call = function (name, arg) { if (typeof window[name] === 'function') window[name](arg); };
   if (n.kind === 'update') { if (typeof openSettings === 'function') openSettings('general'); return; }
+  // An item from one of the user's personal agents opens that agent's chat (inbox-agents.js).
+  if (typeof openInboxAgent === 'function' && openInboxAgent(n)) return;
   if (link.issueId || link.agentId) {
     navigate('agents');
     if (link.issueId) call('showIssueDetail', link.issueId);
@@ -237,6 +244,8 @@ function bindInboxList(el) {
   if (el._inboxBound) return;
   el._inboxBound = true;
   el.addEventListener('click', function (ev) {
+    var filter = ev.target.closest && ev.target.closest('[data-inbox-agent]');
+    if (filter) { if (typeof setInboxAgentFilter === 'function') setInboxAgentFilter(filter.getAttribute('data-inbox-agent')); return; }
     var row = ev.target.closest && ev.target.closest('[data-inbox-id]');
     if (!row) return;
     var id = row.getAttribute('data-inbox-id');

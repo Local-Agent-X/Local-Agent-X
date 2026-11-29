@@ -103,6 +103,16 @@ var laxPersonalAgents = (function () {
     var agent = a ? ofChat(a.id) : null;
     btn.style.display = agent ? '' : 'none';
     btn.title = agent ? agent.name + '’s settings' : '';
+    // How many of this agent's inbox items are waiting for the user (inbox-agents.js).
+    if (typeof paintAgentInboxPill === 'function') paintAgentInboxPill();
+  }
+
+  /** Open an agent's chat by the agent's id; false when there is no such agent. */
+  function openById(agentId) {
+    var agent = agents.filter(function (a) { return a.id === agentId; })[0];
+    if (!agent || !agent.chatId) return false;
+    openAgent(agent);
+    return true;
   }
 
   // ── Cards ──
@@ -404,5 +414,5 @@ var laxPersonalAgents = (function () {
     else init();
   }
 
-  return { refresh: refresh, renderSection: renderSection, isAgentChat: isAgentChat, ofChat: ofChat, create: create, openSettings: openSettings };
+  return { refresh: refresh, renderSection: renderSection, isAgentChat: isAgentChat, ofChat: ofChat, openById: openById, create: create, openSettings: openSettings };
 })();

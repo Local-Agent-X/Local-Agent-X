@@ -120,6 +120,17 @@ export interface BoundAgentSource {
   connectors(agentId: string, jobId?: string): readonly string[];
   /** Who the agent is, as its chat's prompt says it; undefined when it is gone. */
   identity(agentId: string): string | undefined;
+  /** The agent's name and icon, and the job's name when a run is for one, as
+   *  the inbox shows who an item is from; undefined when the agent is gone. */
+  label(agentId: string, jobId?: string): { name: string; icon?: string; job?: string } | undefined;
+}
+
+/** The personal agent a session belongs to, as the inbox names it. */
+export interface BoundAgentLabel {
+  agentId: string;
+  name: string;
+  icon?: string;
+  job?: string;
 }
 
 let source: BoundAgentSource | null = null;
@@ -177,4 +188,12 @@ export function boundAgentConnectors(sessionId: string | undefined): ReadonlySet
 export function boundAgentIdentity(sessionId: string | undefined): string {
   const agentId = boundAgentOf(sessionId);
   return agentId === undefined ? "" : source?.identity(agentId) ?? "";
+}
+
+/** Which personal agent this session belongs to, by name, for the inbox;
+ *  undefined for every other session, and for an agent that is gone. */
+export function boundAgentLabel(sessionId: string | undefined): BoundAgentLabel | undefined {
+  const binding = sessionId ? agentBindings().get(sessionId) : null;
+  const label = binding ? source?.label(binding.agentId, binding.run?.jobId) : undefined;
+  return binding && label ? { agentId: binding.agentId, ...label } : undefined;
 }

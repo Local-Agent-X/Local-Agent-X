@@ -67,7 +67,7 @@
     },
     "inbox.ts": {
       "upstream": "packages/protocol/src/inbox.ts",
-      "sha256": "a5764e6c1d0692027f9404115c8c4045a640ad9bee9118a554367fb7c6710e60"
+      "sha256": "3e826bb94b6310dd9ec949b14ed6a89e6e3f35d76e702d0c6b74acce50573359"
     },
     "account-api.ts": {
       "upstream": "packages/client/src/account-api.ts",

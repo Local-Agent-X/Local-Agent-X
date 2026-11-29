@@ -35,6 +35,18 @@ export interface InboxAction {
   label: string;
 }
 
+/** The personal agent an item is from (agents/personal.ts): a draft waiting
+ *  for approval, a finished job, a note. Set by `postToInbox` from the session
+ *  the item belongs to, never by a client. Every screen shows the name and
+ *  icon, and the inbox can be filtered by `agentId`. */
+export interface InboxFrom {
+  agentId: string;
+  name: string;
+  icon?: string;
+  /** The job the item is about, when it came from one job's run. */
+  job?: string;
+}
+
 /** How the user rated an item they can rate (a mail-watch alert): "unrated"
  *  until they say whether it was worth telling them (agentxos `inbox.ts`). */
 export type InboxFeedback = "unrated" | "useful" | "not-useful";
@@ -61,6 +73,8 @@ export interface InboxItem {
   actions?: InboxAction[];
   /** Present when the user can rate the item; its current rating. */
   feedback?: InboxFeedback;
+  /** Present when the item is from one of the user's personal agents. */
+  from?: InboxFrom;
 }
 
 /** What an Approve keeps beyond running the call once, so the item can say
@@ -121,6 +135,9 @@ export interface InboxInput {
   appChatRequest?: { appId: string };
   /** Offer the user a rating ("unrated" to start). */
   feedback?: InboxFeedback;
+  /** The personal agent the item is from. `postToInbox` fills it from the
+   *  item's session when the producer leaves it out. */
+  from?: InboxFrom;
   /** Ring the phone even inside the user's quiet hours (a travel change).
    *  Not stored: it rides the `inbox:posted` event to src/phone-push/. */
   ringThroughQuietHours?: boolean;

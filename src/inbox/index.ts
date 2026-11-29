@@ -7,6 +7,7 @@ import { getLaxDir } from "../lax-data-dir.js";
 import { createLogger } from "../logger.js";
 import { EventBus } from "../event-bus.js";
 import { createInboxStore, type InboxStore } from "./store.js";
+import { boundAgentLabel } from "../session/agent-binding.js";
 import type { InboxCounts, InboxFrame, InboxInput, InboxItem, StoredInboxItem } from "./types.js";
 
 export type { InboxCounts, InboxFrame, InboxInput, InboxItem, InboxKind, InboxLink, InboxAction, InboxResolution, DeferredCallRecord, StoredInboxItem } from "./types.js";
@@ -70,7 +71,10 @@ async function broadcast(frame: InboxFrame): Promise<void> {
 export function postToInbox(input: InboxInput): InboxItem | null {
   try {
     const store = inboxStore();
-    const { item, created, changed } = store.post(input);
+    // An item that belongs to a personal agent's session (the run that parked
+    // a call, the chat a job reported to) says which agent it is from.
+    const from = input.from ?? boundAgentLabel(input.deferredCall?.sessionId) ?? boundAgentLabel(input.link?.sessionId);
+    const { item, created, changed } = store.post(from ? { ...input, from } : input);
     const view = toInboxView(item);
     if (changed) {
       broadcast({ type: "inbox_item", item: view, created, ...store.counts() })

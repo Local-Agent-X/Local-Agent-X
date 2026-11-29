@@ -37,6 +37,11 @@ export type InboxItemAction = { id: string; label: string };
 export type InboxFeedback = "unrated" | "useful" | "not-useful";
 const FEEDBACK: readonly string[] = ["unrated", "useful", "not-useful"];
 
+/** The personal agent an item is from (a draft it wants approved, a job it finished, a
+ *  note): its id to filter by, its name, and its icon. `job` names the one job the item
+ *  came from, when it came from one. The desktop sets it; absent on every other item. */
+export type InboxItemFrom = { agentId: string; name: string; icon?: string; job?: string };
+
 export type InboxItem = {
   id: string;
   kind: InboxItemKind;
@@ -54,6 +59,7 @@ export type InboxItem = {
   link?: InboxItemLink;
   actions?: InboxItemAction[];
   feedback?: InboxFeedback;
+  from?: InboxItemFrom;
 };
 
 export type InboxCounts = { unread: number; needsYou: number };
@@ -161,6 +167,20 @@ function parseActions(raw: unknown): InboxItemAction[] | undefined {
   return actions.length > 0 ? actions : undefined;
 }
 
+/** Who an item is from, or undefined when it names no agent (no id or no name). */
+function parseFrom(raw: unknown): InboxItemFrom | undefined {
+  const rec = asRecord(raw);
+  const agentId = rec === null ? null : asString(rec.agentId);
+  const name = rec === null ? null : asString(rec.name);
+  if (rec === null || !agentId || !name) return undefined;
+  const from: InboxItemFrom = { agentId, name };
+  for (const key of ["icon", "job"] as const) {
+    const value = asString(rec[key]);
+    if (value) from[key] = value;
+  }
+  return from;
+}
+
 /** One item, or null when it lacks what a list needs (id, title, time, needs-you). */
 export function parseInboxItem(raw: unknown): InboxItem | null {
   const rec = asRecord(raw);
@@ -181,6 +201,8 @@ export function parseInboxItem(raw: unknown): InboxItem | null {
   const actions = parseActions(rec.actions);
   if (actions) item.actions = actions;
   if (typeof rec.feedback === "string" && FEEDBACK.includes(rec.feedback)) item.feedback = rec.feedback as InboxFeedback;
+  const from = parseFrom(rec.from);
+  if (from) item.from = from;
   return item;
 }
 

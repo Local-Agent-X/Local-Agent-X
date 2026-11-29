@@ -14,6 +14,7 @@ import { createHash } from "node:crypto";
 import { redactString } from "../ops/redactor.js";
 import { inboxStore, postToInbox } from "./index.js";
 import { clip } from "./producers.js";
+import { boundAgentLabel } from "../session/agent-binding.js";
 import type { DeferredCallRecord, InboxAction, InboxItem, InboxLink, InboxResolution, StoredInboxItem } from "./types.js";
 
 export const APPROVAL_ACTIONS: InboxAction[] = [{ id: "approve", label: "Approve" }, { id: "decline", label: "Decline" }];
@@ -78,9 +79,14 @@ function approveSentence(call: DeferredCallRecord): string {
 /** Park a call for the user's yes. Returns the item, or null when the inbox
  *  could not record it (the gate then refuses as it did before parking). */
 export function inboxApprovalRequest(call: DeferredCallRecord): InboxItem | null {
+  // A personal agent's draft leads with the agent and the job it came from
+  // ("Steve · Email"), the name every screen shows; any other run is named by
+  // what it was doing.
+  const agent = boundAgentLabel(call.sessionId);
+  const who = agent ? [agent.name, agent.job].filter(Boolean).join(" · ") : call.jobLabel;
   return postToInbox({
     kind: "approval",
-    title: `${call.jobLabel} wants to run ${call.toolName}`,
+    title: `${who} wants to run ${call.toolName}`,
     body: [
       `Tool: ${call.toolName}`,
       ...describeDeferredArgs(call.args),

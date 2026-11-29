@@ -324,6 +324,11 @@ body.platform-darwin #sidebar-agents-controls{top:3px;right:14px}
 .notif-meta{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:4px}
 .notif-kind{font-family:var(--mono);font-size:.6rem;text-transform:uppercase;letter-spacing:.04em;color:var(--muted)}
 .notif-item.needs-you .notif-kind{color:var(--warn)}
+/* Who an item is from, and the filter by agent above the list (inbox-agents.js). */
+.notif-from{margin-right:auto;font-size:.68rem;color:var(--accent)}
+.notif-filters{display:flex;flex-wrap:wrap;gap:6px;padding:6px 8px}
+.notif-filter{font:inherit;font-size:.68rem;padding:2px 9px;border-radius:999px;border:1px solid var(--border);background:transparent;color:var(--muted);cursor:pointer}
+.notif-filter.on{border-color:var(--accent);color:var(--accent)}
 .notif-title{color:var(--text);font-weight:600}
 .notif-item:not(.unread) .notif-title{font-weight:400}
 .notif-body{color:var(--muted);margin-top:4px;white-space:pre-wrap;overflow-wrap:anywhere}

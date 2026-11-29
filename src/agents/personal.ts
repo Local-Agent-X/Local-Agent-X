@@ -63,6 +63,9 @@ export class PersonalAgentError extends Error {
 
 const NAME_MAX = 60;
 const TEXT_MAX = 2000;
+/** An assistant's full instructions (a calendar keeper's rules run to ~8,000
+ *  characters); every turn of its chat carries them. */
+export const INSTRUCTIONS_MAX = 32_000;
 const JOBS_MAX = 12;
 
 export function isPersonalAgent(template: AgentTemplate | null | undefined): template is PersonalAgentTemplate {
@@ -97,6 +100,12 @@ function text(value: unknown, what: string, max: number): string {
 }
 
 const jobId = (): string => `job-${randomBytes(4).toString("hex")}`;
+
+function parseInstructions(value: unknown): string {
+  if (typeof value !== "string") throw new PersonalAgentError("instructions are text", 400);
+  if (value.trim().length > INSTRUCTIONS_MAX) throw new PersonalAgentError(`instructions are too long (${INSTRUCTIONS_MAX} characters at most)`, 400);
+  return value.trim();
+}
 
 /** `name` as the role slug orchestrators resolve an agent by. */
 function roleSlug(name: string): string {
@@ -180,7 +189,7 @@ export function connectorsFor(personal: PersonalAgentBlock, jobId?: string): Con
  * store. Throws PersonalAgentError(409) when the name is taken.
  */
 export function createPersonalAgent(
-  input: { name: unknown; job: unknown; icon?: unknown; chatId: string },
+  input: { name: unknown; job: unknown; icon?: unknown; instructions?: unknown; chatId: string },
   store = AgentTemplateStore.getInstance(),
 ): PersonalAgentView {
   const name = text(input.name, "name", NAME_MAX);
@@ -191,9 +200,40 @@ export function createPersonalAgent(
     name,
     role: roleSlug(name),
     description: describeJobs(jobs),
-    systemPrompt: "",
+    systemPrompt: input.instructions === undefined ? "" : parseInstructions(input.instructions),
     allowedTools: selectTools(PERSONAL_AGENT_BASE_KIT),
     ...(typeof input.icon === "string" && input.icon.trim() ? { icon: input.icon.trim().slice(0, 8) } : {}),
+    personal: { jobs },
+  }) as PersonalAgentTemplate;
+  agentBindings().set(input.chatId, template.id);
+  return viewOf(template);
+}
+
+/**
+ * Make a saved agent a personal agent, in place: it keeps its id, name, icon
+ * and instructions, and `chatId` becomes its standing chat (a new chat, or one
+ * of the user's own with its history; routes/agents/personal.ts checks it).
+ * Its tools become a personal agent's starting kit, the way every personal
+ * agent starts; access is then given in its settings. A built-in agent, or one
+ * on a project's team, is refused: other parts of the app use those as they are.
+ */
+export function convertToPersonalAgent(
+  input: { templateId: string; job?: unknown; chatId: string; onATeam: boolean },
+  store = AgentTemplateStore.getInstance(),
+): PersonalAgentView {
+  const current = store.get(input.templateId);
+  if (!current) throw new PersonalAgentError("No such agent", 404);
+  if (isPersonalAgent(current)) throw new PersonalAgentError(`${current.name} is already a personal agent`, 409);
+  if (current.id.startsWith("builtin-")) throw new PersonalAgentError(`${current.name} is built into LAX; create a new agent and give it these instructions instead`, 409);
+  if (input.onATeam) throw new PersonalAgentError(`${current.name} is on a project's team; take it off the team first`, 409);
+  const purpose = typeof input.job === "string" && input.job.trim()
+    ? text(input.job, "what the agent's job is", TEXT_MAX)
+    : (current.description.trim() || `Work as ${current.name}`).slice(0, TEXT_MAX);
+  const jobs: PersonalAgentJob[] = [{ id: jobId(), name: purpose.slice(0, NAME_MAX), purpose }];
+  const template = store.update(current.id, {
+    systemPrompt: parseInstructions(current.systemPrompt ?? ""),
+    description: describeJobs(jobs),
+    allowedTools: selectTools(PERSONAL_AGENT_BASE_KIT),
     personal: { jobs },
   }) as PersonalAgentTemplate;
   agentBindings().set(input.chatId, template.id);
@@ -243,8 +283,7 @@ export function updatePersonalAgent(
   }
   if (patch.icon !== undefined) next.icon = typeof patch.icon === "string" ? patch.icon.trim().slice(0, 8) : "";
   if (patch.instructions !== undefined) {
-    if (typeof patch.instructions !== "string" || patch.instructions.length > TEXT_MAX * 4) throw new PersonalAgentError("instructions are too long", 400);
-    next.systemPrompt = patch.instructions.trim();
+    next.systemPrompt = parseInstructions(patch.instructions);
   }
   if (patch.jobs !== undefined) {
     const jobs = parseJobs(patch.jobs);

@@ -28,6 +28,8 @@ const store = AgentTemplateStore.getInstance();
 const cron = new CronService(mkdtempSync(join(tmpdir(), "lax-personal-agent-routes-cron-")));
 cron.updateSettings({ enabled: false });
 const broadcastAll = vi.fn();
+/** The user's existing chats, as the session store holds them. */
+const savedChats = new Set<string>(["chat-mya-history", "chat-another"]);
 const saveSession = vi.fn(async (_session: { id: string; title: string }) => {});
 
 async function call(method: string, path: string, body: Record<string, unknown> | undefined, role: Role, handler = handlePersonalAgentRoutes) {
@@ -39,7 +41,7 @@ async function call(method: string, path: string, body: Record<string, unknown> 
     writeHead(status: number) { res.status = status; return res; },
     end(chunk?: string) { if (chunk) res.body = chunk; return res; },
   };
-  const ctx = { agentTemplateStore: store, broadcastAll, saveSession, cronService: cron } as unknown as ServerContext;
+  const ctx = { agentTemplateStore: store, broadcastAll, saveSession, cronService: cron, sessionStore: { load: (id: string) => (savedChats.has(id) ? { id } : null) } } as unknown as ServerContext;
   const handled = await handler(method, new URL(`http://127.0.0.1${path}`), req as unknown as Args[2], res as unknown as Args[3], ctx, role);
   return { handled, status: res.status, body: (res.body ? JSON.parse(res.body) : {}) as { error?: string; agent?: AgentBody; agents?: AgentBody[] } };
 }
@@ -244,5 +246,63 @@ describe("the generic template route", () => {
     expect(store.get(id)!.personal!.jobs).toHaveLength(1);
     await call("PUT", "/api/agents/templates/builtin-researcher", { personal: { jobs: [] } }, "operator", handleAgentRoutes);
     expect(store.get("builtin-researcher")!.personal).toBeUndefined();
+  });
+});
+
+// A saved agent and the chat it already lives in become a personal agent
+// without losing either (Greg, 2026-11-29: Mya, built before the Agents
+// heading existed, with ~8,000 characters of instructions and a chat history).
+describe("POST /api/personal-agents from what the user already has", () => {
+  const MYA_RULES = "Keep the family calendars. ".repeat(320).trim();
+
+  function savedAgent(name: string) {
+    return store.create({ name, role: name.toLowerCase(), description: "Calendar and Trello", systemPrompt: MYA_RULES, allowedTools: ["bash", "read"], icon: "🗓" });
+  }
+
+  it("turns a saved agent into a personal agent in place, keeping its name, icon and full instructions", async () => {
+    const mya = savedAgent("Mya");
+    const r = await call("POST", "/api/personal-agents", { fromAgent: mya.id, chatId: "chat-mya-history" }, "operator");
+    expect(r.status).toBe(200);
+    const after = store.get(mya.id)!;
+    expect(after.personal?.jobs[0].purpose).toBe("Calendar and Trello");
+    expect(after.name).toBe("Mya");
+    expect(after.icon).toBe("🗓");
+    expect(after.systemPrompt).toBe(MYA_RULES);
+    expect(after.allowedTools).not.toContain("bash");
+    // Her chat, history and all: nothing new is saved over it.
+    expect(r.body.agent!.chatId).toBe("chat-mya-history");
+    expect(boundAgentOf("chat-mya-history")).toBe(mya.id);
+    expect(saveSession).not.toHaveBeenCalled();
+  });
+
+  it("adopts an existing chat for a new agent too, with instructions given at creation", async () => {
+    const r = await call("POST", "/api/personal-agents", { name: "Doug", job: "Books.", instructions: "Be brief.", chatId: "chat-another" }, "operator");
+    expect(r.status).toBe(200);
+    expect(r.body.agent!.chatId).toBe("chat-another");
+    expect(store.get(r.body.agent!.id)!.systemPrompt).toBe("Be brief.");
+  });
+
+  it("refuses a chat that is not the user's own, does not exist, or already belongs to an agent", async () => {
+    for (const chatId of ["appchat-abc-mya", "agent-run-1", "chat-missing"]) {
+      const r = await call("POST", "/api/personal-agents", { name: "Olivia", job: "Notes.", chatId }, "operator");
+      expect(r.status, chatId).toBe(400);
+    }
+    const first = await call("POST", "/api/personal-agents", { name: "Olivia", job: "Notes.", chatId: "chat-another" }, "operator");
+    expect(first.status).toBe(200);
+    const second = await call("POST", "/api/personal-agents", { name: "Pat", job: "Notes.", chatId: "chat-another" }, "operator");
+    expect(second.status).toBe(400);
+  });
+
+  it("refuses a built-in agent", async () => {
+    const r = await call("POST", "/api/personal-agents", { fromAgent: "builtin-researcher" }, "operator");
+    expect(r.status).toBe(409);
+    expect(store.get("builtin-researcher")?.personal).toBeUndefined();
+  });
+
+  it("takes instructions of about 8,000 characters, and refuses more than 32,000", async () => {
+    const created = await call("POST", "/api/personal-agents", { name: "Long", job: "x", instructions: MYA_RULES }, "operator");
+    expect(created.status).toBe(200);
+    const tooLong = await call("PATCH", `/api/personal-agents/${created.body.agent!.id}`, { instructions: "y".repeat(32_001) }, "operator");
+    expect(tooLong.status).toBe(400);
   });
 });

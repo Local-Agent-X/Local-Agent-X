@@ -6,8 +6,10 @@ import { randomBytes } from "node:crypto";
 import type { RouteHandler } from "../../server-context.js";
 import { jsonResponse, safeParseBody } from "../../server-utils.js";
 import {
-  PersonalAgentError, createPersonalAgent, deletePersonalAgent, listPersonalAgents, updatePersonalAgent,
+  PersonalAgentError, convertToPersonalAgent, createPersonalAgent, deletePersonalAgent, listPersonalAgents, updatePersonalAgent,
 } from "../../agents/personal.js";
+import { agentBindings } from "../../session/agent-binding.js";
+import { ProjectRosterStore } from "../../project-rosters.js";
 import { connectedConnectors } from "../../integrations/connectors.js";
 import { startPersonalAgentRun } from "../../agents/personal-runs.js";
 import { listAgentActivity, replayAgentActivity } from "../../agents/activity.js";
@@ -29,6 +31,20 @@ function badSchedule(jobs: unknown): string | undefined {
     }
   }
   return undefined;
+}
+
+/** One of the user's own chats (not an app's, a run's, a scheduled job's or
+ *  the editor's) that belongs to no agent yet. */
+const OWN_CHAT = /^(chat|mobile)-[A-Za-z0-9_-]{1,120}$/;
+
+/** The existing chat the user chose as the agent's standing chat, history and
+ *  all; undefined when they chose none (a new one is made). */
+function adoptedChat(value: unknown, ctx: { sessionStore: { load(id: string): unknown } }): { chatId: string } | { error: string } | undefined {
+  if (value === undefined || value === null || value === "") return undefined;
+  if (typeof value !== "string" || !OWN_CHAT.test(value)) return { error: "Only one of your own chats can become an agent's chat" };
+  if (agentBindings().get(value)) return { error: "That chat already belongs to an agent" };
+  if (!ctx.sessionStore.load(value)) return { error: "No such chat" };
+  return { chatId: value };
 }
 
 /** What the tabs redraw on: the sidebar's Agents section and an open settings menu. */
@@ -111,12 +127,19 @@ export const handlePersonalAgentRoutes: RouteHandler = async (method, url, req, 
       json(200, { agent });
       return true;
     }
+    const adopted = adoptedChat(body.chatId, ctx);
+    if (adopted && "error" in adopted) { json(400, { error: adopted.error }); return true; }
     // The standing chat is an ordinary chat id, so everything that treats a
     // chat as the user's (memory, search, the phone) treats this one so too.
-    const chatId = `chat-${randomBytes(8).toString("hex")}`;
-    const agent = createPersonalAgent({ name: body.name, job: body.job, icon: body.icon, chatId }, ctx.agentTemplateStore);
+    const chatId = adopted?.chatId ?? `chat-${randomBytes(8).toString("hex")}`;
+    const agent = typeof body.fromAgent === "string"
+      ? convertToPersonalAgent({
+        templateId: body.fromAgent, job: body.job, chatId,
+        onATeam: ProjectRosterStore.getInstance().listByAgent(body.fromAgent).length > 0,
+      }, ctx.agentTemplateStore)
+      : createPersonalAgent({ name: body.name, job: body.job, icon: body.icon, instructions: body.instructions, chatId }, ctx.agentTemplateStore);
     const now = Date.now();
-    await ctx.saveSession({ id: chatId, title: agent.name, messages: [], createdAt: now, updatedAt: now });
+    if (!adopted) await ctx.saveSession({ id: chatId, title: agent.name, messages: [], createdAt: now, updatedAt: now });
     ctx.broadcastAll({ type: "chat_list_changed", at: now });
     ctx.broadcastAll(PERSONAL_AGENTS_CHANGED_FRAME);
     json(200, { agent });

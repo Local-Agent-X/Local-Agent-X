@@ -205,13 +205,14 @@ var laxPersonalAgents = (function () {
     box.appendChild(el('div', 'collab-card-note', 'A standing teammate with its own chat. It starts with no connectors, and a browser of its own that is signed in nowhere: it can read your memory and the web. You give it access in its settings.'));
     var name = field(box, 'Name', input('', 'Steve', 60));
     var job = field(box, 'What is its job?', area('', 'Manage my email and my travel.', 3, 2000));
+    var startFrom = window.laxAgentStart ? window.laxAgentStart.paint(box, { name: name, job: job }, isAgentChat) : function () { return {}; };
     var ui = actions(box, 'Create');
     function update() { ui.primary.disabled = !name.value.trim() || !job.value.trim(); }
     name.addEventListener('input', update);
     job.addEventListener('input', update);
     update();
     ui.primary.addEventListener('click', function () {
-      send('POST', '/api/personal-agents', { name: name.value.trim(), job: job.value.trim() }, ui).then(function (data) {
+      send('POST', '/api/personal-agents', Object.assign({ name: name.value.trim(), job: job.value.trim() }, startFrom()), ui).then(function (data) {
         if (!data || !data.agent) return;
         closeCard();
         refresh().then(function () { openAgent(data.agent); });
@@ -266,7 +267,7 @@ var laxPersonalAgents = (function () {
     box.appendChild(el('div', 'agent-card-section', 'Identity'));
     var name = field(box, 'Name', input(agent.name, '', 60));
     var icon = field(box, 'Icon', input(agent.icon || '', 'An emoji', 8));
-    var instructions = field(box, 'Instructions', area(agent.instructions, 'How it should work for you', 4, 8000));
+    var instructions = field(box, 'Instructions', area(agent.instructions, 'How it should work for you', 4, 32000));
 
     box.appendChild(el('div', 'agent-card-section', 'Jobs'));
     box.appendChild(el('div', 'collab-card-note', 'What it is for. Other agents read these to decide who can help. A job with a schedule runs on its own: it reads and prepares, and anything that sends or changes something waits for your approval.'));

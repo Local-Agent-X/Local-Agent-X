@@ -29,9 +29,9 @@ function credentialFieldsHtml(requirements, options) {
     const placeholder = isSaved ? 'Saved in your vault. Leave blank to use it.' : (single ? options.singlePlaceholder : 'Enter ' + item.name);
     return `
           <div style="margin-bottom:12px">
-            <label style="font-size:.72rem;color:var(--muted);display:block;margin-bottom:4px">${single ? esc(options.singleLabel) : esc(item.service || item.name)} (${esc(item.name)})${isSaved ? ' — already saved' : item.required === false ? ' — optional' : ''}</label>
+            <label style="font-size:.72rem;color:var(--muted);display:block;margin-bottom:4px">${single ? esc(options.singleLabel) : esc(item.service || item.name)} (${esc(item.name)})${isSaved ? ' — already saved' : item.required === false ? ' — optional' : item.requiredUnless ? ' — leave blank if you fill in ' + esc(item.requiredUnless) + ' instead' : ''}</label>
             ${item.description ? `<div style="font-size:.68rem;color:var(--muted);margin-bottom:5px">${esc(item.description)}</div>` : ''}
-            <input type="${item.secret === false ? 'text' : 'password'}" ${options.attribute}="${esc(item.name)}"${item.service ? ` data-credential-service="${esc(item.service)}"` : ''}${item.required === false || isSaved ? ' data-credential-optional' : ''} class="field-input" placeholder="${esc(placeholder)}" style="${options.inputStyle || 'width:100%'}" autocomplete="off"/>
+            <input type="${item.secret === false ? 'text' : 'password'}" ${options.attribute}="${esc(item.name)}"${item.service ? ` data-credential-service="${esc(item.service)}"` : ''}${item.required === false || item.requiredUnless || isSaved ? ' data-credential-optional' : ''} class="field-input" placeholder="${esc(placeholder)}" style="${options.inputStyle || 'width:100%'}" autocomplete="off"/>
           </div>`;
   }).join('');
 }

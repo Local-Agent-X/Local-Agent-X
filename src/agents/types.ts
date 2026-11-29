@@ -131,6 +131,10 @@ export interface PersonalAgentBlock {
    *  ids). Absent or empty: none, which is how every agent starts. Set only by
    *  the user (routes/agents/personal.ts). */
   connectors?: string[];
+  /** For a switched-on connector, the only tools of it this agent holds (the
+   *  Email connector: read and mark, but not send). Absent for a connector:
+   *  all of its tools. Set only by the user (agents/personal-connectors.ts). */
+  connectorTools?: Record<string, string[]>;
   /** What the agent may do without asking, in its chat and in every run. */
   freed?: AgentFreedoms;
   /** Whose sign-ins its browser carries: its own (absent, the default) or the

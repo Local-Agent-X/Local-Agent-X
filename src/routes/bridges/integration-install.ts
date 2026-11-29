@@ -78,9 +78,13 @@ export function resolveInstallValues(
   }
   const kept = credentials.filter(c => !supplied.has(c.name) && isSecretRequirement(c) && saved(c.name)).map(c => c.name);
   const present = (name: string) => supplied.has(name) || kept.includes(name);
+  // `requiredUnless`: either half of a two-half integration (email's sending
+  // and reading) is enough; a value is required when its other half is absent.
+  const needed = (c: CredentialRequirement) => !present(c.name) && !(c.requiredUnless && present(c.requiredUnless));
+  const required = (c: CredentialRequirement) => c.requiredUnless ? `Credential ${c.name} is required (or ${c.requiredUnless}, for the other half)` : `Credential ${c.name} is required`;
   const primary = credentials[0];
-  if (primary && !present(primary.name)) return { error: `Credential ${primary.name} is required` };
-  const missing = credentials.find(c => isRequiredRequirement(c) && !present(c.name));
-  if (missing) return { error: `Credential ${missing.name} is required` };
+  if (primary && needed(primary)) return { error: required(primary) };
+  const missing = credentials.find(c => isRequiredRequirement(c) && needed(c));
+  if (missing) return { error: required(missing) };
   return { values: [...supplied].map(([name, value]) => ({ requirement: declared.get(name)!, value })), kept };
 }

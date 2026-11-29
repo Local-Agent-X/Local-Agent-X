@@ -22,7 +22,7 @@ import { notesForContext, readAgentNotes, forgetAgentNotes } from "../memory/age
 import { selectTools, type ToolSelection } from "../tools/tool-kits.js";
 import { allowedToolMatcher } from "../tools/tool-search.js";
 import { FREEABLE_ACTIONS, type AgentFreedoms, type FreeableAction, type PersonalAgentBlock, type PersonalAgentJob } from "./types.js";
-import { connectorCallRefusal, connectorCarries, connectorSecretRefusal, grantedConnectors, parseConnectorGrants } from "./personal-connectors.js";
+import { connectorCallRefusal, connectorCarries, connectorSecretRefusal, grantedConnectors, parseConnectorGrants, parseConnectorTools } from "./personal-connectors.js";
 import type { Connector } from "../integrations/connectors.js";
 import { forgetApprovalRecord } from "./approval-record.js";
 import { browserCallRefusal, browserIdentityLine, browserOf, browserToolNames, parseBlockedSites, parseBrowserMode } from "./personal-browser.js";
@@ -49,6 +49,8 @@ export interface PersonalAgentView {
   jobs: PersonalAgentJob[];
   /** The connectors switched on for it, connected to LAX or not. */
   connectors: string[];
+  /** For a connector whose actions the user narrowed, the tools it keeps. */
+  connectorTools: Record<string, string[]>;
   /** What it may do without asking; empty for an agent that drafts and waits. */
   freed: AgentFreedoms;
   /** Whose sign-ins its browser carries. */
@@ -82,6 +84,7 @@ function viewOf(template: PersonalAgentTemplate): PersonalAgentView {
     chatId: agentBindings().chatOf(template.id),
     jobs: template.personal.jobs,
     connectors: template.personal.connectors ?? [],
+    connectorTools: template.personal.connectorTools ?? {},
     freed: template.personal.freed ?? {},
     browser: template.personal.browser === "shared" ? "shared" : "own",
     blockedSites: template.personal.blockedSites ?? [],
@@ -245,7 +248,7 @@ export function convertToPersonalAgent(
  *  here. The caller is the user (routes/agents/personal.ts refuses an agent). */
 export function updatePersonalAgent(
   id: string,
-  patch: { name?: unknown; icon?: unknown; instructions?: unknown; jobs?: unknown; connectors?: unknown; freed?: unknown; browser?: unknown; blockedSites?: unknown },
+  patch: { name?: unknown; icon?: unknown; instructions?: unknown; jobs?: unknown; connectors?: unknown; connectorTools?: unknown; freed?: unknown; browser?: unknown; blockedSites?: unknown },
   store = AgentTemplateStore.getInstance(),
 ): PersonalAgentView {
   const current = store.get(id);
@@ -256,6 +259,12 @@ export function updatePersonalAgent(
     const connectors = parseConnectorGrants(patch.connectors, current.personal.connectors ?? []);
     if (!Array.isArray(connectors)) throw new PersonalAgentError(connectors.error, 400);
     personal = { ...personal, connectors };
+    next.personal = personal;
+  }
+  if (patch.connectorTools !== undefined) {
+    const connectorTools = parseConnectorTools(patch.connectorTools, personal.connectors ?? []);
+    if ("error" in connectorTools) throw new PersonalAgentError(String(connectorTools.error), 400);
+    personal = { ...personal, connectorTools };
     next.personal = personal;
   }
   if (patch.freed !== undefined) {

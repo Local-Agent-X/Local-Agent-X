@@ -1992,6 +1992,8 @@ body.chat-tiles-dragging .chat-tile,body.chat-tiles-dragging #chat-main{outline:
 .agent-connectors{display:flex;flex-direction:column;gap:6px}
 .agent-connector-row{display:flex;align-items:baseline;gap:8px;cursor:pointer}
 .agent-connector-name{flex:none}
+.agent-connector-actions{display:flex;flex-wrap:wrap;gap:4px 14px;margin:2px 0 8px 24px;font-size:.78rem;color:var(--muted)}
+.agent-connector-action{display:flex;align-items:center;gap:5px;cursor:pointer}
 #agent-card .collab-card-box>.own-copy-btn,#agent-activity-card .collab-card-box>.own-copy-btn{align-self:flex-start}
 #agent-menu-btn{font-size:1rem;line-height:1;padding:3px 9px}
 /* ── Tiled chats (chat-tiles.js) ──

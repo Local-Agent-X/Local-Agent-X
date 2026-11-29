@@ -265,3 +265,36 @@ describe("what a personal agent can never hold yet", () => {
     for (const tool of toolsTagged("shell", "process")) expect(hiddenForSession(tool, chatId), tool).toMatch(/not one of this agent's tools/);
   });
 });
+
+// Greg, 2026-11-29: an assistant that reads and files mail but can never send
+// it or move it to Trash. The switch is per action on the connector, for this
+// agent only; every other agent and the main chat keep the whole connector.
+describe("an agent's actions on one connector", () => {
+  const READ_AND_FILE = ["email_read", "email_search", "email_read_message", "email_folders", "email_mark", "email_move"];
+
+  it("holds only the actions left on, in its chat and in its runs", async () => {
+    const { id, chatId } = steve();
+    personal.updatePersonalAgent(id, { connectors: ["integration:email"], connectorTools: { "integration:email": READ_AND_FILE } });
+    for (const tool of READ_AND_FILE) expect(hiddenForSession(tool, chatId), tool).toBeUndefined();
+    for (const tool of ["email_send", "email_delete"]) expect(hiddenForSession(tool, chatId), tool).toMatch(/not one of this agent's tools/);
+    const { personalRunTools } = await import("./personal-runs.js");
+    const runTools = personalRunTools(store.get(id) as Parameters<typeof personalRunTools>[0]);
+    expect(runTools).toEqual(expect.arrayContaining(READ_AND_FILE));
+    expect(runTools).not.toContain("email_send");
+    expect(runTools).not.toContain("email_delete");
+  });
+
+  it("keeps the connector's whole toolset for an agent that narrowed nothing", () => {
+    const { id } = steve();
+    turnOn(id, "integration:email");
+    const [email] = grantedConnectors(store.get(id)!.personal!);
+    expect(email.toolNames()).toEqual(EMAIL_TOOLS);
+  });
+
+  it("refuses a narrowing for a connector that is off, or a tool the connector does not carry", () => {
+    const { id } = steve();
+    turnOn(id, "integration:email");
+    expect(() => personal.updatePersonalAgent(id, { connectorTools: { "integration:github": ["http_request"] } })).toThrow(/not switched on/);
+    expect(() => personal.updatePersonalAgent(id, { connectorTools: { "integration:email": ["bash"] } })).toThrow(/does not carry bash/);
+  });
+});

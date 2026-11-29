@@ -204,7 +204,8 @@ describe("connector switches", () => {
       const r = await call("GET", "/api/personal-agents/connectors", undefined, "operator");
       expect(r.status).toBe(200);
       const github = (r.body as unknown as { connectors: Array<Record<string, unknown>> }).connectors.find((c) => c.id === "integration:github")!;
-      expect(Object.keys(github).sort()).toEqual(["description", "icon", "id", "kind", "name"]);
+      // `tools` are the names of its actions, for the per-action switches: no secret, no host.
+      expect(Object.keys(github).sort()).toEqual(["description", "icon", "id", "kind", "name", "tools"]);
     } finally {
       setActiveIntegrationRegistry(null);
     }

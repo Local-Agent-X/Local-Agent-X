@@ -65,7 +65,7 @@ export const handlePersonalAgentRoutes: RouteHandler = async (method, url, req, 
   }
   // What is connected to LAX: the switches an agent's settings show.
   if (method === "GET" && url.pathname === `${BASE}/connectors`) {
-    json(200, { connectors: connectedConnectors().map(({ id, kind, name, icon, description }) => ({ id, kind, name, icon, description })) });
+    json(200, { connectors: connectedConnectors().map((connector) => ({ id: connector.id, kind: connector.kind, name: connector.name, icon: connector.icon, description: connector.description, tools: connector.toolNames() })) });
     return true;
   }
 

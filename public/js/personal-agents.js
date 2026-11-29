@@ -248,12 +248,15 @@ var laxPersonalAgents = (function () {
       row.appendChild(el('span', 'agent-connector-name', (c.icon ? c.icon + ' ' : '') + c.name));
       row.appendChild(el('span', 'agent-card-label', c.description || ''));
       list.appendChild(row);
+      // Which of its actions this agent may take (personal-agent-connector-tools.js).
+      var actions = !c.gone && window.laxAgentConnectorTools ? window.laxAgentConnectorTools.row(c, agent) : null;
+      if (actions) list.appendChild(actions);
     });
     list.appendChild(more);
   }
 
   function readConnectors(list) {
-    return Array.prototype.filter.call(list.querySelectorAll('input[type=checkbox]'), function (box) { return box.checked; })
+    return Array.prototype.filter.call(list.querySelectorAll('.agent-connector-row > input[type=checkbox]'), function (box) { return box.checked; })
       .map(function (box) { return box.value; });
   }
 
@@ -338,7 +341,15 @@ var laxPersonalAgents = (function () {
     ui.primary.addEventListener('click', function () {
       var patch = { name: name.value.trim(), icon: icon.value.trim(), instructions: instructions.value, jobs: window.laxAgentJobs.read(jobs) };
       // Not sent until the list has loaded: an unloaded list is not "all off".
-      if (connectors.dataset.loaded) patch.connectors = readConnectors(connectors);
+      if (connectors.dataset.loaded) {
+        patch.connectors = readConnectors(connectors);
+        if (window.laxAgentConnectorTools) {
+          var narrowedTools = window.laxAgentConnectorTools.read(connectors);
+          // Only connectors still switched on keep a narrowing.
+          patch.connectorTools = {};
+          Object.keys(narrowedTools).forEach(function (id) { if (patch.connectors.indexOf(id) !== -1) patch.connectorTools[id] = narrowedTools[id]; });
+        }
+      }
       if (permissions.dataset.loaded) patch.freed = window.laxAgentPermissions.readAgent(permissions);
       if (browser.dataset.loaded) { var b = window.laxAgentBrowser.read(browser); patch.browser = b.browser; if (b.blockedSites) patch.blockedSites = b.blockedSites; }
       send('PATCH', '/api/personal-agents/' + encodeURIComponent(agent.id), patch, ui).then(function (data) {

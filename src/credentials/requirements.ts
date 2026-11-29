@@ -45,6 +45,16 @@ export interface CredentialRequirement {
    * kept out for the same reason `secret` is.
    */
   required?: boolean;
+  /**
+   * The value is required unless the named one is present: either of two
+   * halves makes the component work. Email's sending half (SMTP_*) is required
+   * unless its reading half's password (IMAP_PASS) is given, and the other way
+   * round, so a read-only mailbox and a send-only one are both complete.
+   * Honoured by missingSecretCredentials() and the integration install route.
+   * Like `required`, not accepted by parseCredentialRequirements(): a plugin
+   * bundle cannot declare it.
+   */
+  requiredUnless?: string;
   /** Where the user goes to obtain this credential. */
   url?: string;
 }
@@ -167,7 +177,8 @@ export function missingSecretCredentials(
   availability: SecretAvailabilityPort | undefined,
 ): string[] {
   return missingCredentials(
-    requirements.filter((item) => isSecretRequirement(item) && isRequiredRequirement(item)),
+    requirements.filter((item) => isSecretRequirement(item) && isRequiredRequirement(item)
+      && !(item.requiredUnless && availability?.has(item.requiredUnless))),
     availability,
   );
 }

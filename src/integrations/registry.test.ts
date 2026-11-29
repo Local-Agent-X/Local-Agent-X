@@ -638,10 +638,18 @@ describe("agent context endpoint feasibility", () => {
     expect(registry.getAgentContext()).toContain("(email)");
   });
 
-  it("drops email when the password sending actually needs is missing", () => {
-    // The relaxation is not a delete of the gate: SMTP_PASS is required, so an
-    // IMAP-only vault still advertises nothing.
+  it("advertises a read-only mailbox: the IMAP password without the SMTP one", () => {
+    // Greg, 2026-11-29: an assistant that reads and files mail and can never
+    // send. The SMTP half is required unless IMAP_PASS is there.
     const registry = load(vault("IMAP_PASS"));
+    registry.markInstalled("email", true);
+
+    expect(registry.getAgentContext()).toContain("(email)");
+  });
+
+  it("drops email when neither password is in the vault", () => {
+    // The relaxation is not a delete of the gate: one half must be complete.
+    const registry = load(vault());
     registry.markInstalled("email", true);
 
     expect(registry.getAgentContext()).toBe("");

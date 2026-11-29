@@ -16,11 +16,42 @@ import type { PersonalAgentBlock } from "./types.js";
 
 const CONNECTORS_MAX = 64;
 
-/** The agent's switched-on connectors that are connected right now. One the
- *  user disconnected from LAX gives the agent nothing, though its switch is kept. */
+/** The agent's switched-on connectors that are connected right now, each
+ *  carrying only the tools the user left on for this agent. One the user
+ *  disconnected from LAX gives the agent nothing, though its switch is kept. */
 export function grantedConnectors(personal: PersonalAgentBlock, connected: readonly Connector[] = connectedConnectors()): Connector[] {
   const on = new Set(personal.connectors ?? []);
-  return connected.filter((connector) => on.has(connector.id));
+  return connected.filter((connector) => on.has(connector.id)).map((connector) => narrowed(connector, personal.connectorTools?.[connector.id]));
+}
+
+/** `connector` holding only `tools` of its own; all of them when none are named.
+ *  Its secrets, API host and sign-in sites are unchanged: what is narrowed is
+ *  what the agent may do with the connection, not the connection. */
+function narrowed(connector: Connector, tools: readonly string[] | undefined): Connector {
+  if (!tools) return connector;
+  const kept = new Set(tools);
+  return {
+    ...connector,
+    carries: (toolName) => kept.has(toolName) && connector.carries(toolName),
+    toolNames: () => connector.toolNames().filter((toolName) => kept.has(toolName)),
+  };
+}
+
+/** The per-connector tool choices the user sent, checked: each names a
+ *  connector the agent has a switch for, and only tools that connector
+ *  carries (while it is connected). */
+export function parseConnectorTools(value: unknown, switches: readonly string[], connected: readonly Connector[] = connectedConnectors()): Record<string, string[]> | { error: string } {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return { error: "connectorTools maps a connector id to the tools it may use" };
+  const out: Record<string, string[]> = {};
+  for (const [id, tools] of Object.entries(value as Record<string, unknown>)) {
+    if (!switches.includes(id)) return { error: `"${id}" is not switched on for this agent` };
+    if (!Array.isArray(tools) || tools.some((tool) => typeof tool !== "string")) return { error: `the tools for "${id}" must be a list of tool names` };
+    const connector = connected.find((candidate) => candidate.id === id);
+    const foreign = connector ? (tools as string[]).filter((tool) => !connector.carries(tool)) : [];
+    if (foreign.length > 0) return { error: `"${id}" does not carry ${foreign.join(", ")}` };
+    out[id] = [...new Set(tools as string[])];
+  }
+  return out;
 }
 
 /** Is `toolName` one a switched-on connector carries? */

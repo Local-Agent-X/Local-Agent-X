@@ -5,7 +5,7 @@ import { IntegrationRegistry, type IntegrationConfig } from "../../integrations/
 import { normalizeTransport, type IntegrationTransport } from "../../integrations/types.js";
 import { BUILTIN_INTEGRATIONS } from "../../integrations/builtins/index.js";
 import { canonicalFetch } from "../../tools/web-egress.js";
-import { getSmtpConfig, ownsEmailConfig, writeEmailCredentials } from "../../tools/email-config.js";
+import { getImapConfig, getSmtpConfig, imapConfigured, ownsEmailConfig, writeEmailCredentials } from "../../tools/email-config.js";
 import { isSecretRequirement } from "../../credentials/requirements.js";
 import { apiHostOf, resolveInstallValues, type InstallBody } from "./integration-install.js";
 
@@ -152,6 +152,8 @@ async function testSmtpMailbox(
   transport: Exclude<IntegrationTransport, "http">,
 ): Promise<Record<string, unknown>> {
   const cfg = getSmtpConfig();
+  // A read-only mailbox (IMAP set up, no SMTP) is tested by reading its folder list.
+  if (typeof cfg === "string" && imapConfigured()) return testImapMailbox(transport);
   if (typeof cfg === "string") return { ok: false, transport, error: cfg };
   try {
     // nodemailer loads with the first SMTP check or send, not at server start.
@@ -170,6 +172,19 @@ async function testSmtpMailbox(
     return { ok: true, transport, status: "SMTP", statusText: `authenticated as ${cfg.user} at ${cfg.host}:${cfg.port}` };
   } catch (e) {
     return { ok: false, transport, error: `SMTP ${cfg.host}:${cfg.port} â€” ${(e as Error).message}` };
+  }
+}
+
+/** The IMAP login behind a read-only mailbox's "test": one folder listing. */
+async function testImapMailbox(transport: Exclude<IntegrationTransport, "http">): Promise<Record<string, unknown>> {
+  const cfg = getImapConfig();
+  if (typeof cfg === "string") return { ok: false, transport, error: cfg };
+  try {
+    const { listFolders } = await import("../../tools/email-imap.js");
+    const folders = await listFolders(cfg);
+    return { ok: true, transport, status: "IMAP", statusText: `read ${folders.length} folders as ${cfg.user} at ${cfg.host}:${cfg.port} (read-only: no outgoing mail is set up)` };
+  } catch (e) {
+    return { ok: false, transport, error: `IMAP ${cfg.host}:${cfg.port} — ${(e as Error).message}` };
   }
 }
 

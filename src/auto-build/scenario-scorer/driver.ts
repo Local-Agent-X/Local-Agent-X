@@ -174,12 +174,13 @@ export async function pageTextAfter(page: Pick<Page, "$$eval">): Promise<string>
 async function takeSnapshot(page: Page): Promise<string> {
   const url = page.url();
   const title = await page.title().catch(() => "");
-  const { text: visibleText, controls } = await readVisiblePage(page);
+  const { text: visibleText, controls, links } = await readVisiblePage(page);
   return [
     `url: ${url}`,
     `title: ${title}`,
     `visible-text (truncated): ${visibleText.slice(0, 2000)}`,
     `form-fields: ${controls.join(" | ")}`,
+    `links (text -> where it goes; navigate only to these, or click them): ${links.join(" | ") || "(none)"}`,
   ].join("\n");
 }
 

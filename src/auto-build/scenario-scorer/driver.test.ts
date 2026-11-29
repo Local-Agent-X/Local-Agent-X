@@ -20,7 +20,7 @@ function fakePage(failOn?: string) {
         fill: async () => {},
       }),
     }),
-    $$eval: async () => ({ text: "Sign in", controls: [] as string[] }),
+    $$eval: async () => ({ text: "Sign in", controls: [] as string[], links: [] as string[] }),
     waitForLoadState: async () => {},
     getByText: () => ({ first: () => ({ isVisible: async () => true }) }),
   };
@@ -125,7 +125,7 @@ describe("locate", () => {
 });
 
 describe("pageTextAfter", () => {
-  const pageWith = (text: string) => ({ $$eval: async () => ({ text, controls: [] }) }) as unknown as Parameters<typeof pageTextAfter>[0];
+  const pageWith = (text: string) => ({ $$eval: async () => ({ text, controls: [], links: [] }) }) as unknown as Parameters<typeof pageTextAfter>[0];
 
   it("is the page's visible text, one line per row, cut to what the judge reads", async () => {
     expect(await pageTextAfter(pageWith("Store editor\n\n  Store name is required  \nSave"))).toBe("Store editor | Store name is required | Save");

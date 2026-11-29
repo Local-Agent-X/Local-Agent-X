@@ -19,8 +19,10 @@ import type { Page } from "playwright";
 export interface PageReading {
   /** The light DOM's text, then each visible shadow root's, marked with its host. */
   text: string;
-  /** One line per control: tag, name, type and its label or value. */
+  /** One line per control: tag, name, type, the label a person reads, and its value. */
   controls: string[];
+  /** One line per link: its text and where it really goes. */
+  links: string[];
 }
 
 /** How many controls the planner is shown. */
@@ -35,12 +37,13 @@ export async function readVisiblePage(page: Pick<Page, "$$eval">): Promise<PageR
       innerText?: string;
       children: ArrayLike<El>;
       name?: string; type?: string; placeholder?: string; value?: string;
+      labels?: ArrayLike<{ innerText?: string }> | null;
       getAttribute(name: string): string | null;
       getClientRects(): { length: number };
     }
     interface Root { children: ArrayLike<El>; querySelectorAll(selectors: string): ArrayLike<El> }
     const body = bodies[0] as unknown as El & Root;
-    if (!body) return { text: "", controls: [] };
+    if (!body) return { text: "", controls: [], links: [] };
 
     const roots: Array<{ host: string; root: Root }> = [];
     const findRoots = (scope: Root): void => {
@@ -66,10 +69,25 @@ export async function readVisiblePage(page: Pick<Page, "$$eval">): Promise<PageR
     for (const scope of [body as Root, ...roots.map((r) => r.root)]) {
       for (const el of Array.from(scope.querySelectorAll("input, textarea, select, button"))) {
         if (controls.length >= (maxControls as number)) break;
-        const label = el.getAttribute("aria-label") || el.innerText || el.placeholder || el.value || "";
-        controls.push(`${el.tagName.toLowerCase()}[name=${el.name || ""},type=${el.type || ""},text=${label.slice(0, 40)}]`);
+        // The label a person reads: a field labelled with <label for> read as
+        // an unnamed input holding "0", and the planner skipped filling it.
+        const labelled = el.labels && el.labels.length ? (el.labels[0].innerText || "").trim() : "";
+        const label = el.getAttribute("aria-label") || labelled || el.innerText || el.placeholder || "";
+        const value = el.value && el.value !== label ? `,value=${el.value.slice(0, 30)}` : "";
+        controls.push(`${el.tagName.toLowerCase()}[name=${el.name || ""},type=${el.type || ""},label=${label.replace(/\s+/g, " ").slice(0, 60)}${value}]`);
       }
     }
-    return { text: parts.join("\n"), controls };
-  }, MAX_CONTROLS).catch(() => ({ text: "", controls: [] }));
+    // Where the page's links really go: the planner guessed /dashboard/budget
+    // for an app whose routes are #/budget and landed on the wrong page.
+    const links: string[] = [];
+    for (const scope of [body as Root, ...roots.map((r) => r.root)]) {
+      for (const el of Array.from(scope.querySelectorAll("a[href]"))) {
+        if (links.length >= (maxControls as number)) break;
+        const href = el.getAttribute("href") || "";
+        const text = (el.innerText || el.getAttribute("aria-label") || "").replace(/\s+/g, " ").trim().slice(0, 40);
+        if (href && !href.startsWith("javascript:")) links.push(`${text || "(no text)"} -> ${href.slice(0, 80)}`);
+      }
+    }
+    return { text: parts.join("\n"), controls, links };
+  }, MAX_CONTROLS).catch(() => ({ text: "", controls: [], links: [] }));
 }

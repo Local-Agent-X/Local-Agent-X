@@ -46,7 +46,20 @@ describe("readVisiblePage", () => {
   it("lists the controls inside a shadow root", async () => {
     if (!browser) return;
     const { controls } = await readVisiblePage(page);
-    expect(controls).toContain("input[name=question,type=text,text=Ask a question]");
-    expect(controls).toContain("button[name=,type=submit,text=Send]");
+    expect(controls).toContain("input[name=question,type=text,label=Ask a question]");
+    expect(controls).toContain("button[name=,type=submit,label=Send]");
+  });
+
+  // The planner skipped a field it could not name (a <label for> it was not
+  // shown) and guessed /dashboard/budget for an app routed at #/budget
+  // (Shop Helper, 2026-11-29).
+  it("names a field by its label with its value, and lists where links really go", async () => {
+    if (!browser) return;
+    const other = await browser.newPage();
+    await other.setContent(`<label for="b">Monthly cloud answer budget</label><input id="b" type="number" value="0"><nav><a href="#/budget">Budget</a><a href="#/insights">Insights</a></nav>`);
+    const { controls, links } = await readVisiblePage(other);
+    expect(controls).toEqual(["input[name=,type=number,label=Monthly cloud answer budget,value=0]"]);
+    expect(links).toEqual(["Budget -> #/budget", "Insights -> #/insights"]);
+    await other.close();
   });
 });

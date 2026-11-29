@@ -127,6 +127,11 @@ export const TOOL_POLICIES_NETWORK: Record<string, ToolPolicyRow> = {
   // email". Mapping either to "get" would be lying to the kernel.
   email_delete:                { kernel: "http", ariAction: "delete", risk: "destructive", capabilities: [], tags: [], externalContent: true, transport: "smtp_imap", undo: { recoverable: "moves the message to the mailbox's Trash — never an expunge (email-imap decision E1)" } },
   email_mark:                  { kernel: "http", ariAction: "post", risk: "workspace-write", capabilities: [], tags: [], externalContent: true, transport: "smtp_imap" },
+  // email_move files mail into another folder (a Gmail label): a change in the
+  // connected mailbox, recoverable (move it back), never to Trash (the tool
+  // refuses it). A personal agent is set free for it with "changes something
+  // in a connected service".
+  email_move:                  { kernel: "http", ariAction: "post", risk: "network-write", capabilities: [], tags: [], externalContent: true, transport: "smtp_imap" },
   email_draft:                 { kernel: "http", ariAction: "post", risk: "workspace-write", capabilities: [], tags: [], category: "connector" },
   // email_setup's verify step connects to the model-named SMTP host with the
   // vault password: an off-box sink. It runs the secret destination ladder,

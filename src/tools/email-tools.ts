@@ -14,10 +14,11 @@ import { emailRead, emailSearch, emailReadMessage } from "./email-read-tools.js"
 import { emailFolders } from "./email-folder-tools.js";
 import { emailDelete } from "./email-mutate-tools.js";
 import { emailMark } from "./email-mark-tool.js";
+import { emailMove } from "./email-move-tool.js";
 import { emailDraft, emailSetup } from "./email-compose-tools.js";
 
 export const emailTools: ToolDefinition[] = [
   emailSend, emailRead, emailSearch, emailReadMessage, emailFolders,
-  emailDelete, emailMark, emailDraft, emailSetup,
+  emailDelete, emailMark, emailMove, emailDraft, emailSetup,
 ];
 export function createEmailTools(): ToolDefinition[] { return emailTools; }

@@ -53,6 +53,7 @@ function fakeMailbox(inbox: Msg[], sent: Msg[] = [], uidValidity = "1") {
     resolveUids: async () => ({ headers: [], uidValidity: box.uidValidity }), fetchBody: async () => { throw new Error("not read"); },
     moveMessages: async () => { throw new Error("the watcher must never move mail"); },
     setFlags: async () => { throw new Error("the watcher must never flag mail"); },
+    createFolder: async () => { throw new Error("the watcher must never create a folder"); },
   };
   return { box, session, calls };
 }

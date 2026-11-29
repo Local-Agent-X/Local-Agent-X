@@ -884,7 +884,7 @@ describe("email chain — uids from folder A cannot act on folder B", () => {
     expect(
       uidTakers.map((t) => t.name).sort(),
       "INVARIANT seam: the set of uid-taking mutating verbs changed — extend the invariant deliberately, do not just update this list",
-    ).toEqual(["email_delete", "email_mark"]);
+    ).toEqual(["email_delete", "email_mark", "email_move"]);
 
     for (const tool of uidTakers) {
       const params = tool.parameters as { properties: Record<string, { description?: string }> };

@@ -11,7 +11,7 @@ describe("integration transports", () => {
 
   it("names email's whole interface, send first", () => {
     expect(transportTools("smtp_imap")).toEqual([
-      "email_send", "email_read", "email_search", "email_read_message", "email_folders", "email_delete", "email_mark",
+      "email_send", "email_read", "email_search", "email_read_message", "email_folders", "email_delete", "email_mark", "email_move",
     ]);
     expect(transportTools("http")).toEqual([]);
   });

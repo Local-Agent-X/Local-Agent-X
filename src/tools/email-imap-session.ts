@@ -219,6 +219,8 @@ export interface ResolvedUids {
  */
 export interface ImapSession {
   listFolders(): Promise<MailboxFolder[]>;
+  /** CREATE a folder (a label on Gmail). Connection-level, like LIST. */
+  createFolder(path: string): Promise<void>;
   fetchMessages(folder: string, uids: number[] | null, limit: number): Promise<EmailPage>;
   fetchHeaders(folder: string, uids: number[]): Promise<EmailHeader[]>;
   /** Takes an ALREADY-COMPILED query, not criteria: `buildSearchQuery` throws on
@@ -274,6 +276,10 @@ function sessionOn(open: OpenConnection): ImapSession {
         specialUse: box.specialUse || null,
         subscribed: Boolean(box.subscribed),
       }));
+    },
+
+    async createFolder(path: string): Promise<void> {
+      await (await open()).mailboxCreate(path);
     },
 
     fetchMessages(folder: string, uids: number[] | null, limit: number): Promise<EmailPage> {

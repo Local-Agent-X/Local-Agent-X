@@ -172,6 +172,20 @@ describe("renderBackgroundTasks", () => {
     expect(el.querySelector('[data-agent-action="cancel"]')).not.toBeNull();
   });
 
+  // Shop Helper, 2026-11-28: a worker's model wrote eight files in one call,
+  // six quiet minutes, and its job read "stalled".
+  it("a quiet op whose turn is with its model is waiting on the model, not stalled", () => {
+    const quiet = { lastActivityMs: NOW - api.JOB_STALL_MS - 60_000, awaitingModel: true };
+    const el = toEl(api.renderBackgroundTasks({ solo: root({ id: "solo", ...quiet }) }, {}, NOW));
+    expect(el.querySelector(".job-task")!.className).not.toContain("stalled");
+    expect(el.querySelector(".job-row-stall")!.textContent).toBe("waiting on model 3m 00s");
+    const job = { root: root({ lastActivityMs: NOW - api.JOB_STALL_MS - 300_000 }), a: worker("a", quiet) };
+    const jobEl = toEl(api.renderBackgroundTasks(job, {}, NOW));
+    expect(jobEl.querySelector(".job-row")!.className).not.toContain("stalled");
+    expect(jobEl.querySelector(".job-row .job-row-time")!.textContent).toBe("waiting on model 3m");
+    expect(jobEl.querySelector(".job-head .job-row-stall")!.textContent).toBe("waiting on model 3m 00s");
+  });
+
   it("finished work goes to the drawer with its outcome, a count and a clear control", () => {
     const map = {
       ok: root({ id: "ok", status: "completed", endedAt: NOW }),

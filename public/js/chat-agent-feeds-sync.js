@@ -34,7 +34,7 @@ function syncAgentRowCells(id, rec, now) {
   }
   // A stall appears or clears between events; a task card's Cancel button
   // comes and goes with it, so that is a rebuild, not a class flip.
-  var stalled = jobStallMs(rec, now) > 0;
+  var stalled = jobIsStalled(rec, now);
   if (row.classList.contains('stalled') !== stalled) _renderAgentFeedsList();
 }
 
@@ -78,11 +78,12 @@ function syncJobHeads(now) {
     if (el.textContent !== t) el.textContent = t;
     var job = heads[i].closest('.job');
     var ids = Array.prototype.map.call(job.querySelectorAll('[data-agent-row]'), function(n) { return n.getAttribute('data-agent-row'); });
-    var gap = jobStallMs(jobHeadRecord(rec, ids, agentFeedsData), now);
+    var head = jobHeadRecord(rec, ids, agentFeedsData);
+    var gap = jobStallMs(head, now);
     var badge = heads[i].querySelector('.job-row-stall');
     // A badge appearing or clearing is a rebuild, as a row's stall is.
     if (!!badge !== gap > 0) { _renderAgentFeedsList(); return; }
-    if (badge && badge.textContent !== jobStallText(gap, now)) badge.textContent = jobStallText(gap, now);
+    if (badge && badge.textContent !== jobStallText(gap, now, head)) badge.textContent = jobStallText(gap, now, head);
   }
 }
 

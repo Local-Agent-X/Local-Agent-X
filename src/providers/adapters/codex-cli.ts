@@ -60,6 +60,9 @@ export class CodexCliAdapter extends BaseAdapter {
             // canonical layer maps to a `reasoning_chunk` report.
             if (evt.delta) yield { type: "thinking", delta: evt.delta };
             break;
+          case "tool_input":
+            yield { type: "tool_input", name: evt.name };
+            break;
           case "tool_call":
             yield {
               type: "tool_call",

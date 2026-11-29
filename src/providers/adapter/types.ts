@@ -71,6 +71,11 @@ export type StreamChunk =
   | { type: "text"; delta: string }
   | { type: "tool_call"; id: string; name: string; arguments: string }
   | { type: "tool_call_delta"; id: string; argumentsDelta: string }
+  /** The model is still writing a tool call's arguments (`name` when the
+   *  provider has said it): nothing to show yet, but the stream is alive. A
+   *  long file write is minutes of these. Every provider that streams a call
+   *  in pieces yields it (provider-writing-signal.test.ts). */
+  | { type: "tool_input"; name: string }
   | { type: "thinking"; delta: string }
   /** Codex encrypted reasoning item — opaque to non-Codex callers, must
    *  be preserved verbatim and threaded back via previousResponseId. */

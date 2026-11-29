@@ -83,6 +83,11 @@ export function* processStreamLine(
       yield { type: "thinking", delta: delta.thinking };
       return;
     }
+    // A piece of a tool call's arguments: the call is still being written.
+    if (inner.type === "content_block_delta" && delta?.type === "input_json_delta") {
+      yield { type: "tool_input", name: "" };
+      return;
+    }
     if (inner.type === "content_block_delta" && delta?.type === "text_delta" && typeof delta.text === "string") {
       state.firstResponseSeen = true;
       // Track prevText so the later full-block assistant event doesn't

@@ -282,9 +282,11 @@ export function registerHandlerEvents(deps: {
           }
           // The model is still writing a tool call (a long file): the run is
           // alive, for the job's stall clock and the build's silence limit.
+          // `phase: "model"`: the turn was just handed to the model, so a quiet
+          // stretch from here is the model's reply being written.
           if (event.type === "op_heartbeat") {
             eventBus.emit("handler:agent-activity", { agentId });
-            broadcastAll({ type: "agent-update", agentId, lastActivityMs: Date.now() });
+            broadcastAll({ type: "agent-update", agentId, lastActivityMs: Date.now(), ...(event.phase === "model" ? { awaitingModel: true } : {}) });
           }
           if (event.type === "tool_progress") {
             eventBus.emit("handler:agent-output", { agentId, output: `[progress] ${event.message}` });

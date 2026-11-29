@@ -50,6 +50,29 @@ export function strictFetchFor(baseURL: string | undefined): ClientOptions["fetc
  */
 const CLIENT_RETRY: Pick<ClientOptions, "maxRetries" | "timeout"> = { maxRetries: 0, timeout: 2_147_483_647 };
 
+interface ToolCallPiece { index?: number; id?: string; function?: { name?: string; arguments?: string } }
+
+/**
+ * Add one stream delta's tool-call pieces to the calls being assembled, by
+ * their index. Returns the name of each call that received a piece of its
+ * arguments: the model is still writing that call.
+ */
+function assembleToolCallPieces(toolBuf: { id: string; name: string; arguments: string }[], pieces: readonly ToolCallPiece[] | undefined): string[] {
+  const writing: string[] = [];
+  for (const tc of pieces ?? []) {
+    if (tc.index === undefined) continue;
+    while (toolBuf.length <= tc.index) toolBuf.push({ id: "", name: "", arguments: "" });
+    const call = toolBuf[tc.index];
+    if (tc.id) call.id = tc.id;
+    if (tc.function?.name) call.name = tc.function.name;
+    if (tc.function?.arguments) {
+      call.arguments += tc.function.arguments;
+      writing.push(call.name);
+    }
+  }
+  return writing;
+}
+
 export class OpenAIHttpAdapter extends BaseAdapter {
   readonly name: string = "openai-http";
 
@@ -337,17 +360,7 @@ export class OpenAIHttpAdapter extends BaseAdapter {
           yield { type: "thinking", delta: reasoningDelta };
         }
 
-        if (delta.tool_calls) {
-          for (const tc of delta.tool_calls) {
-            if (tc.index === undefined) continue;
-            while (toolBuf.length <= tc.index) {
-              toolBuf.push({ id: "", name: "", arguments: "" });
-            }
-            if (tc.id) toolBuf[tc.index].id = tc.id;
-            if (tc.function?.name) toolBuf[tc.index].name = tc.function.name;
-            if (tc.function?.arguments) toolBuf[tc.index].arguments += tc.function.arguments;
-          }
-        }
+        for (const name of assembleToolCallPieces(toolBuf, delta.tool_calls)) yield { type: "tool_input", name };
       }
     } catch (e) {
       yield { type: "error", message: (e as Error).message || "OpenAI stream error" };

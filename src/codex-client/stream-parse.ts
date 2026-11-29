@@ -142,6 +142,7 @@ export async function* processCodexEvent(
       if (event.name) existing.name = event.name;
       existing.arguments += event.delta || "";
       state.toolCalls.set(lookupKey, existing);
+      yield { type: "tool_input", name: existing.name };
     }
     return;
   }

@@ -65,6 +65,9 @@ export interface CodexResponse {
 export type CodexStreamYield =
   | { type: "text"; delta: string }
   | { type: "tool_call"; id: string; name: string; arguments: string }
+  // A piece of a function call's arguments arrived: the call is still being
+  // written (the whole call follows as `tool_call`).
+  | { type: "tool_input"; name: string }
   // Live reasoning-summary delta (Responses API `reasoning: { summary }`).
   // Distinct from the end-of-turn `reasoning` item below, which carries the
   // encrypted reasoning payload replayed for context-chaining, not UI text.

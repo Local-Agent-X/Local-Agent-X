@@ -116,6 +116,10 @@ export async function streamOnce(
         }
         continue;
       }
+      if (ev.type === "tool_input") {
+        report({ kind: "heartbeat", writing: ev.name });
+        continue;
+      }
       if (ev.type === "tool_call") {
         out.pendingToolCalls.push({ id: ev.id, name: ev.name, arguments: ev.arguments });
         report({ kind: "tool_call_requested", call: { toolCallId: ev.id, tool: ev.name, args: parseArgs(ev.arguments) } });

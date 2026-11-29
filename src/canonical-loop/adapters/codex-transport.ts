@@ -135,6 +135,9 @@ async function* transportEvents(stream: AsyncIterable<StreamChunk>, signal: Abor
       case "thinking":
         if (chunk.delta) yield { type: "thinking" as const, delta: chunk.delta };
         break;
+      case "tool_input":
+        yield { type: "tool_input" as const, name: chunk.name };
+        break;
       case "tool_call":
         yield {
           type: "tool_call" as const,

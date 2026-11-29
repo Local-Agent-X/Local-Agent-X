@@ -124,14 +124,28 @@ function jobRowMark(rec) {
   return '<span class="job-row-mark running"><span class="agent-status-dot"></span></span>';
 }
 
-function jobStallText(gap, now) {
-  return 'stalled ' + jobElapsedLabel(Number(now) - gap, 0, now);
+// Pure: what a quiet op is called. One that last said it handed the turn to
+// its model (rec.awaitingModel) is waiting on the model's reply, which can be
+// minutes of silence when the model writes a long tool call and its provider
+// sends the call whole; the server ends a reply that never comes. Any other
+// quiet op is stalled.
+function jobQuietWord(rec) {
+  return rec && rec.awaitingModel ? 'waiting on model' : 'stalled';
+}
+
+// Pure: quiet past the limit with no model call to explain it.
+function jobIsStalled(rec, now) {
+  return jobStallMs(rec, now) > 0 && !(rec && rec.awaitingModel);
+}
+
+function jobStallText(gap, now, rec) {
+  return jobQuietWord(rec) + ' ' + jobElapsedLabel(Number(now) - gap, 0, now);
 }
 
 function jobStallBadge(rec, now) {
   var gap = jobStallMs(rec, now);
   if (!gap) return '';
-  return '<span class="job-row-stall">' + jobStallText(gap, now) + '</span>';
+  return '<span class="job-row-stall' + (rec.awaitingModel ? ' waiting' : '') + '">' + jobStallText(gap, now, rec) + '</span>';
 }
 
 // Pure: the job as its header judges a stall: the root's status, and the
@@ -139,12 +153,13 @@ function jobStallBadge(rec, now) {
 // nothing itself (the build orchestrator is quiet the whole time a skeptic
 // runs), so its own quiet alone read as STALLED while a worker was busy.
 function jobHeadRecord(root, ids, dataMap) {
-  var last = 0;
+  var last = 0, awaiting = false;
   for (var i = 0; i < ids.length; i++) {
-    var t = Number(((dataMap || {})[ids[i]] || {}).lastActivityMs) || 0;
-    if (t > last) last = t;
+    var rec = (dataMap || {})[ids[i]] || {};
+    var t = Number(rec.lastActivityMs) || 0;
+    if (t > last) { last = t; awaiting = !!rec.awaitingModel; }
   }
-  return { status: root.status, lastActivityMs: last };
+  return { status: root.status, lastActivityMs: last, awaitingModel: awaiting };
 }
 
 // Pure: the row's Time cell — the elapsed clock, or "stalled Xm" once the op
@@ -153,7 +168,7 @@ function jobRowTimeLabel(rec, now) {
   var gap = jobStallMs(rec, now);
   if (!gap) return jobElapsedLabel(rec.startedAt, rec.endedAt, now);
   var m = Math.floor(gap / 60000);
-  return 'stalled ' + (m >= 60 ? Math.floor(m / 60) + 'h' : m + 'm');
+  return jobQuietWord(rec) + ' ' + (m >= 60 ? Math.floor(m / 60) + 'h' : m + 'm');
 }
 
 // Pure: how many tool calls the trace records. Progress lines read
@@ -217,7 +232,7 @@ function jobRowAreasHtml(areas) {
 function renderJobRow(rec, now, expanded, areas) {
   var safeId = esc(rec.id);
   var o = jobOutcome(rec.status);
-  var stalled = jobStallMs(rec, now) > 0;
+  var stalled = jobIsStalled(rec, now);
   return '<div class="job-row ' + o.cls + (stalled ? ' stalled' : '') + (expanded ? ' open' : '') + '" id="agent-row-' + safeId + '" data-agent-row="' + safeId + '">' +
       jobRowMark(rec) +
       '<span class="job-row-name" title="' + esc(rec.currentTask || rec.name || rec.id) + '">' + esc(jobDisplayName(rec)) + '</span>' +
@@ -323,7 +338,7 @@ function renderTaskCard(rec, now, expanded) {
   var safeId = esc(rec.id);
   var o = jobOutcome(rec.status);
   var terminal = isTerminalStatus(rec.status);
-  var stalled = jobStallMs(rec, now) > 0;
+  var stalled = jobIsStalled(rec, now);
   var kind = isAmbientType(rec.type) && !terminal ? ambientStatusLabel(rec) : jobKindLabel(rec.type);
   var stats = jobTaskStats(rec);
   return '<div class="job-task ' + o.cls + (stalled ? ' stalled' : '') + (expanded ? ' open' : '') + '" id="agent-row-' + safeId + '" data-agent-row="' + safeId + '">' +

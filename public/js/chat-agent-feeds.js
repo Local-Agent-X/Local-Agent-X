@@ -172,6 +172,11 @@ function updateAgentFeed(agentId, update) {
   // the worker ran (label-check, 2026-11-23).
   if (update.lastActivityMs) existing.lastActivityMs = update.lastActivityMs;
   else if (update.output || update.streamText || update.totalTokens != null) existing.lastActivityMs = Date.now();
+  // The agent handed the turn to its model (the server says so as each model
+  // call starts), until it shows something again: a quiet stretch in between
+  // is the model's, not a stall (jobQuietWord).
+  if (update.awaitingModel) existing.awaitingModel = true;
+  else if (update.output || update.streamText || update.totalTokens != null || update.status) existing.awaitingModel = false;
   if (update.parentOpId && !existing.parentOpId) existing.parentOpId = update.parentOpId;
   if (update.type && !existing.type) existing.type = update.type;
   if (update.startedAt && !existing.startedAt) existing.startedAt = update.startedAt;

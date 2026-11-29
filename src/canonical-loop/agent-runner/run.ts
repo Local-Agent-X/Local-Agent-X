@@ -227,6 +227,10 @@ export async function runAgentViaCanonical(
       }
       return;
     }
+    // A turn opens with its model call: the run is now waiting on the model,
+    // which is what a watcher should say of a quiet stretch that follows,
+    // whatever the provider streams meanwhile (some send a tool call whole).
+    if (event.type === "turn_started") options.onEvent?.({ type: "op_heartbeat", opId: op.id, phase: "model" });
     if (event.type === "error" && !errorMessage) {
       const b = (event.body ?? {}) as Record<string, unknown>;
       errorCode = (b.code as string | undefined) ?? "error";

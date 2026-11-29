@@ -2068,6 +2068,7 @@ body.chat-tiles-on:not(.browser-workspace) #chat-tile-head,.chat-tile .chat-tile
 .job-row.queued,.job-row.cancelled{color:var(--muted)}
 .job-row-stall,.job-row.stalled .job-row-time{color:var(--warn)}
 .job-row-stall{font-size:.6rem;text-transform:uppercase;letter-spacing:.5px}
+.job-row-stall.waiting{color:var(--muted)}
 .job-row-detail{margin:0 0 4px 14px}
 .job-row-detail .agent-feed-card{border-radius:6px;padding:0;border-left-width:2px}
 .job-task{background:var(--surface-2);border:1px solid var(--border);border-left:3px solid var(--muted);border-radius:8px;padding:8px 10px;cursor:pointer;display:flex;flex-direction:column;gap:4px}

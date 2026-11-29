@@ -13,15 +13,15 @@
  * Whose folder it is has one honest answer: the project's when the project's
  * history tracks a file in it, the engine's otherwise.
  */
-import { execFileSync } from "node:child_process";
 import { existsSync, rmSync } from "node:fs";
 import { join } from "node:path";
+import { composeGitArgs, execGitSync } from "../../git-safety.js";
 
 /** Git tracks a file under `folder` (relative to `projectDir`). Unknown (no
  *  repository, git failed) reads as tracked: nothing is deleted on a guess. */
 function projectTracks(projectDir: string, folder: string): boolean {
   try {
-    return execFileSync("git", ["ls-files", "--", folder], { cwd: projectDir, encoding: "utf-8", windowsHide: true, timeout: 30_000, stdio: ["ignore", "pipe", "ignore"] }).trim().length > 0;
+    return execGitSync(composeGitArgs(["ls-files", "--", folder]), { cwd: projectDir, encoding: "utf-8", windowsHide: true, timeout: 30_000, stdio: ["ignore", "pipe", "ignore"] }).trim().length > 0;
   } catch {
     return true;
   }

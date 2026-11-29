@@ -44,6 +44,7 @@ const SERVES_ITS_ENV = "require('http').createServer((q, s) => s.end(JSON.string
 import { launchApp } from "./app-launcher.js";
 import { SANDBOX_PROOF_PENDING_RETRY } from "../../sandbox/index.js";
 import { resolveWindowsShell } from "../../tools/shell-env.js";
+import { KEEP_SHELL } from "../../msys-process-links.js";
 
 const CREDENTIAL = "APP_LAUNCHER_TEST_API_KEY";
 const REAL_PLATFORM = process.platform;
@@ -95,7 +96,7 @@ describe("launchApp", () => {
       if (process.platform !== "win32") expect({ file, args }).toEqual({ file: "/bin/bash", args: ["-c", "npm run dev"] });
       else {
         const shell = resolveWindowsShell();
-        expect({ file, args }).toEqual({ file: shell.path, args: shell.kind === "bash" ? ["-c", "npm run dev"] : ["-NoProfile", "-Command", "npm run dev"] });
+        expect({ file, args }).toEqual({ file: shell.path, args: shell.kind === "bash" ? ["-c", "npm run dev" + KEEP_SHELL] : ["-NoProfile", "-Command", "npm run dev"] });
       }
       expect(seam.owned).toEqual([`+${app.proc.pid}`]);
     } finally {

@@ -13,7 +13,7 @@ code lines (comments and blank lines are free; tiers, not raw counts, so trivial
 *Oversized*: non-test files over 350 code lines and functions (`file#function`) over 100 of
 their own — the source-hygiene caps; each is held at its size in `.code-size-ratchet`.
 
-**Totals:** 77 top-level dirs · 77 live · 0 with no live importer · 2282 non-test source files · 55 oversized · 279 nearing the size cap.
+**Totals:** 77 top-level dirs · 77 live · 0 with no live importer · 2282 non-test source files · 55 oversized · 280 nearing the size cap.
 
 ## Live directories (by how wired-in they are)
 
@@ -23,8 +23,8 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/security/` | 181 | 68 | XL | 2 |
 | `src/tools/` | 161 | 275 | XL | 5 |
 | `src/tool-execution/` | 122 | 95 | XL | 2 |
+| `src/session/` | 106 | 18 | L |  |
 | `src/workspace/` | 106 | 4 | M |  |
-| `src/session/` | 105 | 18 | L |  |
 | `src/canonical-loop/` | 101 | 308 | XL | 6 |
 | `src/util/` | 92 | 5 | S |  |
 | `src/providers/` | 80 | 28 | L | 1 |
@@ -344,6 +344,7 @@ job. Comments are free: never cut them to fit.
 - `src/tool-execution/side-effect-journal.ts` — 310+ code lines (cap 350)
 - `src/tools/spreadsheet-tools.ts` — 310+ code lines (cap 350)
 - `src/whatsapp-bridge/index.ts` — 310+ code lines (cap 350)
+- `src/agents/personal.ts` — 300+ code lines (cap 350)
 - `src/auto-build/orchestrator/manager.ts` — 300+ code lines (cap 350)
 - `src/autopilot/loop.ts` — 300+ code lines (cap 350)
 - `src/canonical-loop/process-execution-backend.ts` — 300+ code lines (cap 350)
@@ -445,6 +446,7 @@ job. Comments are free: never cut them to fit.
 - `src/plugin-system/tool-schema.ts#validateSchemaNode` — 80+ own code lines (cap 100)
 - `src/providers/adapters/ollama-native.ts#OllamaNativeAdapter.stream` — 80+ own code lines (cap 100)
 - `src/providers/adapters/openai-http.ts#call:callback` — 80+ own code lines (cap 100)
+- `src/routes/agents/personal.ts#handlePersonalAgentRoutes` — 80+ own code lines (cap 100)
 - `src/routes/agents/projects.ts#handleProjectRoutes` — 80+ own code lines (cap 100)
 - `src/routes/chat.ts#handleChatRoutes` — 80+ own code lines (cap 100)
 - `src/routes/connector-proxy.ts#handleConnectorProxyRoutes` — 80+ own code lines (cap 100)
@@ -504,7 +506,6 @@ job. Comments are free: never cut them to fit.
 - `src/protocols/learned-review-drafting.ts#proposeReviewedProcedure` — 70+ own code lines (cap 100)
 - `src/protocols/stats-tools.ts#protocol_stats.execute` — 70+ own code lines (cap 100)
 - `src/providers/sanitize.ts#sanitizeHistory` — 70+ own code lines (cap 100)
-- `src/routes/agents/personal.ts#handlePersonalAgentRoutes` — 70+ own code lines (cap 100)
 - `src/routes/autopilot.ts#handleAutopilotRoutes` — 70+ own code lines (cap 100)
 - `src/routes/bridges/integrations.ts#handleIntegrationsRoutes` — 70+ own code lines (cap 100)
 - `src/routes/chat/delegation-handoff.ts#runDelegationHandoff` — 70+ own code lines (cap 100)

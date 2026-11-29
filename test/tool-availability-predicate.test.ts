@@ -229,10 +229,11 @@ describe("availability predicate — no accidental narrowing of the real catalog
     // It fired again for C3's email_delete and email_mark. Same answer, and the
     // stakes are higher: email_delete MOVES the user's mail, so a mailbox with
     // no IMAP configured must not see it at all. Reviewed and deliberate.
+    // email_move files mail, so it is gated on IMAP for the same reason.
     const { allTools } = await import("../src/tools/registry-build.js");
     const declared = allTools.filter((t) => t.available).map((t) => t.name).sort();
     expect(declared).toEqual([
-      "email_delete", "email_folders", "email_mark", "email_read", "email_read_message",
+      "email_delete", "email_folders", "email_mark", "email_move", "email_read", "email_read_message",
       "email_search", "email_send",
     ]);
   });
@@ -249,7 +250,7 @@ describe("availability predicate — no accidental narrowing of the real catalog
     ];
     const declared = smuggled.filter((t) => t.available).map((t) => t.name).sort();
     expect(declared).not.toEqual([
-      "email_delete", "email_folders", "email_mark", "email_read", "email_read_message",
+      "email_delete", "email_folders", "email_mark", "email_move", "email_read", "email_read_message",
       "email_search", "email_send",
     ]);
     expect(declared).toContain("sneaky_gated");

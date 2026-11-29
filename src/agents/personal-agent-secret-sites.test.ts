@@ -35,6 +35,7 @@ const SITES: Record<string, { how: How; why: string }> = {
   "src/tools/email-folder-tools.ts": { how: "tool", why: "a mail tool: held only with the email connector on" },
   "src/tools/email-mark-tool.ts": { how: "tool", why: "a mail tool: held only with the email connector on" },
   "src/tools/email-mutate-tools.ts": { how: "tool", why: "a mail tool: held only with the email connector on" },
+  "src/tools/email-move-tool.ts": { how: "tool", why: "a mail tool: held only with the email connector on" },
   "src/tools/email-repeat-check.ts": { how: "behind", why: "the repeat-send check inside email_send, which is a mail tool" },
   // Every personal agent holds the browser. It does not hold the fill tool
   // (personal-browser.test.ts pins that), and the fill asks the check anyway.

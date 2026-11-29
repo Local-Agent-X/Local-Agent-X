@@ -448,7 +448,7 @@ describe("seam contract — send-only user (SMTP configured, no IMAP)", () => {
     expect(seen.agentContext, "GATE seam: a working send-only mailbox was hidden from the agent").toContain("(email)");
     expect(seen.agentContext, "TRANSPORT seam: email was rendered as an HTTP API it is not").not.toContain("Base URL:");
     expect(seen.agentContext, "TRANSPORT seam: the smtp/imap pseudo-paths were offered to http_request").not.toContain("Endpoints:");
-    expect(seen.agentContext).toContain("Reached with the email_send, email_read, email_search, email_read_message, email_folders, email_delete, email_mark tools — not http_request.");
+    expect(seen.agentContext).toContain("Reached with the email_send, email_read, email_search, email_read_message, email_folders, email_delete, email_mark, email_move tools — not http_request.");
     // The whole block is email, so the two http_request instructions in the
     // header must not be emitted at all.
     expect(seen.agentContext, "TRANSPORT seam: an all-smtp block opened by telling the model to use http_request").not.toContain("http_request tool");

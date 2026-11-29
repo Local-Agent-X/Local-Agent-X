@@ -39,6 +39,11 @@ export interface ToolCallContext {
   /** Set by policy when a rule permits the exact call only after user
    * approval. The canonical approval phase owns the prompt. */
   policyApprovalReason?: string;
+  /** Every reason on `policyApprovalReason` is one an autonomous build may
+   *  settle itself, so a build worker's call runs without the owner
+   *  (approval-card-text.ts addApprovalReason, deferred-call.ts
+   *  buildRunsUnasked). Absent or false: at least one is the owner's alone. */
+  approvalReasonsBuildRuns?: boolean;
   /** Set by the approval phase when the user said yes to this call, on its
    * card or by a remembered "always allow" for its scope. */
   approvedByUser?: true;

@@ -65,6 +65,17 @@ export function buildWorkerCall(ctx: Pick<ToolCallContext, "operationId">): bool
   try { return readOp(ctx.operationId)?.contextPack?.routing?.buildWorker === true; } catch { return false; /* unreadable op: not known to be a build's */ }
 }
 
+/**
+ * A build worker's call that would have asked a person, which the build
+ * settles itself and runs: a profile's "ask", or policy reasons every one of
+ * which is the build's own (approval-card-text.ts addApprovalReason). Never a
+ * memory promotion, and never a reason that is the owner's alone.
+ */
+export function buildRunsUnasked(ctx: Pick<ToolCallContext, "operationId" | "policyApprovalReason" | "approvalReasonsBuildRuns">, promotion: boolean): boolean {
+  if (promotion || !buildWorkerCall(ctx)) return false;
+  return ctx.policyApprovalReason ? ctx.approvalReasonsBuildRuns === true : true;
+}
+
 /** What a refused build worker is told in place of "ask the user". */
 export const BUILD_WORKER_REFUSAL =
   "This is an autonomous build: the call will not run and nobody will be asked. Do the work another way if there is one. " +

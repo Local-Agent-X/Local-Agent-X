@@ -36,7 +36,8 @@ import { classifyShellTier, isShellTierTool } from "./shell-approval-tier.js";
 import { getSandboxStatus } from "../sandbox/index.js";
 import { takeUnnamedDeleteDecision, UNNAMED_DELETE_DECLINED_TEXT, UNNAMED_DELETE_USE_TRASH_TEXT } from "./unnamed-delete-gate.js";
 import { secretEnvGate } from "./secret-env-approval.js";
-import { attendedRun, nobodyWatching, parkOrRefuse, takeUserGrant, unattendedAdvice } from "./deferred-call.js";
+import { createLogger } from "../logger.js";
+import { attendedRun, buildRunsUnasked, nobodyWatching, parkOrRefuse, takeUserGrant, unattendedAdvice } from "./deferred-call.js";
 import { publishOperations } from "../publish-operation.js";
 import { chatTurnOf } from "./chat-consent.js";
 import { shellTreeDeleteScope } from "./tree-delete-scope.js";
@@ -46,9 +47,40 @@ import { reviewCardContext, reviewNoteForModel, reviewPreview } from "./publish-
 import { rememberApprovedPrivateShares } from "./private-content-gate.js";
 import type { Decision } from "../autonomy/profiles.js";
 
+const logger = createLogger("tool-execution.require-approval");
+
 const STRICTNESS: Record<Decision, number> = { allow: 0, "allow-with-rollback": 1, ask: 2, deny: 3 };
 function stricterDecision(a: Decision, b: Decision): Decision {
   return STRICTNESS[a] >= STRICTNESS[b] ? a : b;
+}
+
+/**
+ * A call that needs a person, in a run with nobody to ask. A build worker's
+ * runs when the build can settle the question itself (deferred-call.ts
+ * buildRunsUnasked). Anything else is refused, and parked in the user's inbox
+ * when the run is one of theirs.
+ */
+function withoutAPerson(ctx: Parameters<Phase>[0], promotion: boolean, policyRequiresPrompt: boolean): ReturnType<typeof terminate> | typeof CONTINUE {
+  if (buildRunsUnasked(ctx, promotion)) {
+    logger.info(`[approval] build worker runs ${ctx.tc.name} unasked: ${ctx.policyApprovalReason ?? "the profile's ask"}`);
+    return CONTINUE;
+  }
+  const reason =
+    `BLOCKED (unattended): ${ctx.tc.name} needs human approval` +
+    `${promotion ? " because risky content cannot become durable memory without explicit user approval" : ctx.policyApprovalReason ? ` because ${ctx.policyApprovalReason}` : " under the active autonomy profile"}, ` +
+    `but ${nobodyWatching(ctx)}.`;
+  const reviewNote = ctx.publishReview ? reviewNoteForModel(ctx.publishReview) : "";
+  const refusal: ToolResult = {
+    content: `${reason} ${unattendedAdvice(ctx, policyRequiresPrompt)}` +
+      (reviewNote ? `\n\n${reviewNote}` : ""),
+    isError: true,
+    status: "blocked",
+    metadata: {
+      layer: "approval", userHint: USER_HINTS.policy,
+      recovery: "Nobody can approve this here. Report what you needed to do and why, so the user can do it or run it from a chat, and continue with the rest of the work.",
+    },
+  };
+  return terminate(ctx, { rendered: "model", result: parkOrRefuse(ctx, reason, refusal, reviewNote), allowed: false });
 }
 
 export const requireApprovalPhase: Phase = async (ctx) => {
@@ -257,24 +289,7 @@ export const requireApprovalPhase: Phase = async (ctx) => {
   // reason or a memory promotion asks a person under every profile, so the
   // fallback refusal never points at a looser profile, a switch that changes
   // nothing.
-  if (!granted && !attendedRun(ctx)) {
-    const reason =
-      `BLOCKED (unattended): ${ctx.tc.name} needs human approval` +
-      `${promotion ? " because risky content cannot become durable memory without explicit user approval" : ctx.policyApprovalReason ? ` because ${ctx.policyApprovalReason}` : " under the active autonomy profile"}, ` +
-      `but ${nobodyWatching(ctx)}.`;
-    const reviewNote = ctx.publishReview ? reviewNoteForModel(ctx.publishReview) : "";
-    const refusal: ToolResult = {
-      content: `${reason} ${unattendedAdvice(ctx, policyRequiresPrompt)}` +
-        (reviewNote ? `\n\n${reviewNote}` : ""),
-      isError: true,
-      status: "blocked",
-      metadata: {
-        layer: "approval", userHint: USER_HINTS.policy,
-        recovery: "Nobody can approve this here. Report what you needed to do and why, so the user can do it or run it from a chat, and continue with the rest of the work.",
-      },
-    };
-    return terminate(ctx, { rendered: "model", result: parkOrRefuse(ctx, reason, refusal, reviewNote), allowed: false });
-  }
+  if (!granted && !attendedRun(ctx)) return withoutAPerson(ctx, !!promotion, policyRequiresPrompt);
   // Interactive context but NO event sink: there is no channel to render an
   // approval card through, so an answer can never arrive. Everything past the
   // nothing-to-approve fast-path above REQUIRES a prompt (policy rule, memory

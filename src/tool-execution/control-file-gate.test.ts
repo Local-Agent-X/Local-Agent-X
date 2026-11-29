@@ -15,6 +15,7 @@ import { getApprovalManager } from "../approval-manager.js";
 import { clearSessionProfile, setSessionProfile } from "../autonomy/profile-store.js";
 import { appendTrashJournal } from "../trash-journal.js";
 import { getLaxDir } from "../lax-data-dir.js";
+import { clearSessionWorkRoot, setSessionWorkRoot } from "../workspace/paths.js";
 import { platformRoot } from "../platform-root.js";
 import { clearExternalIngestion, recordExternalIngestion } from "../data-lineage/external.js";
 import type { CallContext, ToolCallContext } from "./context.js";
@@ -55,6 +56,25 @@ function autonomousSession(): string {
   cleanup.push(() => clearSessionProfile(s));
   return s;
 }
+
+// A build settles questions about its own project's files; a file that
+// controls the machine or this app stays the owner's (addApprovalReason).
+describe("whose question a gated file is", () => {
+  it("is the build's when the file is inside the folder the run works in, and the owner's otherwise", () => {
+    const outside = ctx("write", { path: HOOKS, content: "{}" }, "delegated", "ctl-gate-outside");
+    controlFileGate(outside);
+    expect(outside.policyApprovalReason).toBeDefined();
+    expect(outside.approvalReasonsBuildRuns).toBe(false);
+
+    mkdirSync(LAX, { recursive: true });
+    setSessionWorkRoot("ctl-gate-inside", LAX);
+    cleanup.push(() => clearSessionWorkRoot("ctl-gate-inside"));
+    const inside = ctx("write", { path: HOOKS, content: "{}" }, "delegated", "ctl-gate-inside");
+    controlFileGate(inside);
+    expect(inside.policyApprovalReason).toBeDefined();
+    expect(inside.approvalReasonsBuildRuns).toBe(true);
+  });
+});
 
 describe("a write to a file the app acts on", () => {
   it("names the file and what it controls, for every gated file", () => {

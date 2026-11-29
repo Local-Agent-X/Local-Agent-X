@@ -29,6 +29,7 @@ import { addApprovalReason } from "./approval-card-text.js";
 import { laxApprovalGatedFile } from "../security/layer/lax-control-files.js";
 import { persistenceLocationJudge, type PersistenceLocationOf } from "../security/layer/persistence-locations.js";
 import { pathIsWithin } from "../security/layer/file-access.js";
+import { sessionWorkRootOf } from "../workspace/paths.js";
 import { hasExternalIngestion } from "../data-lineage/external.js";
 import { currentHumanText, userNamedFile } from "./unnamed-delete-gate.js";
 
@@ -71,7 +72,10 @@ export function controlFileGate(ctx: ToolCallContext): void {
     // card would ask whether they asked for the change they just asked for
     // (Peter's call, 2026-10-26). Every other gated target still asks.
     if (said && (userNamedFile(said, target.path) || userNamedFile(said, file.path))) continue;
+    // A file inside the folder the run works in is its project's own; one
+    // outside it controls the machine or this app.
+    const root = sessionWorkRootOf(ctx.sessionId);
     addApprovalReason(ctx, `The agent wants to ${target.deletes ? "delete" : "change"} ${shown(file.path)}, which ${file.controls}. `
-      + "Approve it only if you asked for this change.");
+      + "Approve it only if you asked for this change.", !!root && pathIsWithin(root, file.path));
   }
 }

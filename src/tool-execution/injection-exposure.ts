@@ -120,7 +120,7 @@ export function injectionExposureGate(ctx: ToolCallContext): void {
   const decision = decide(profile, risk);
   if (decision !== "allow" && decision !== "allow-with-rollback") return;
   addApprovalReason(ctx, `Text in what ${exposure.source} returned looked like an injected instruction, orders planted there for the agent, `
-    + "and this action came after it. Approve it only if you asked for this.");
+    + "and this action came after it. Approve it only if you asked for this.", true);
 }
 
 export function _clearInjectionExposureForTests(): void {

@@ -120,8 +120,16 @@ export function approvalCardText(input: CardTextInput): { context: string; previ
  * Put `reason` to the user on this call's card. Every ask-the-user gate adds
  * its reason here; reasons are whole sentences, so two read as two sentences,
  * and the same reason is never added twice (a hook rewrite re-screens).
+ *
+ * `buildRuns`: the question is one an autonomous build settles itself (its own
+ * project's files, a suspicion about text it read), so a build worker's call
+ * goes ahead where any other unattended run is refused. The owner's rule is
+ * that as much as possible just runs in a build (Peter, 2026-11-28); what stays
+ * his is money, stored secrets, what leaves the machine, and files that
+ * control the machine or this app. One reason that is his makes the call his.
  */
-export function addApprovalReason(ctx: { policyApprovalReason?: string }, reason: string): void {
+export function addApprovalReason(ctx: { policyApprovalReason?: string; approvalReasonsBuildRuns?: boolean }, reason: string, buildRuns = false): void {
+  ctx.approvalReasonsBuildRuns = buildRuns && (ctx.policyApprovalReason ? ctx.approvalReasonsBuildRuns === true : true);
   const sentence = asSentence(reason);
   if (!ctx.policyApprovalReason) ctx.policyApprovalReason = sentence;
   else if (!ctx.policyApprovalReason.includes(sentence)) ctx.policyApprovalReason = `${asSentence(ctx.policyApprovalReason)} ${sentence}`;

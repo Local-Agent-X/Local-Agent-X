@@ -18,6 +18,7 @@ import { dispatchApprovedCall } from "./approved-call.js";
 import { SecurityLayer } from "../security/index.js";
 import { inboxStore } from "../inbox/index.js";
 import { writeOp } from "../ops/op-store.js";
+import { addApprovalReason } from "./approval-card-text.js";
 import { clearSessionProfile, setSessionProfile } from "../autonomy/profile-store.js";
 import { setAriRequired } from "../ari-kernel/state.js";
 import { blocked, needsUser } from "../tools/result-helpers.js";
@@ -154,6 +155,38 @@ describe("a build worker's call that needs a person", () => {
     expect(c.result?.content).toContain("This is an autonomous build: the call will not run and nobody will be asked.");
     expect(c.result?.content).toContain("name it in your chunk report");
     expect(c.result?.content).not.toContain("inbox");
+  });
+
+  // Peter, 2026-11-28: "i would rather as many things as possible just run".
+  it("runs, unasked, when every reason is one the build settles itself", async () => {
+    buildOp("op_build_runs", true);
+    const c = ctx("write", { path: ".github/workflows/ci.yml", content: "x" }, "delegated", "agent-field-agent-4", { operationId: "op_build_runs" });
+    addApprovalReason(c, "Text in what read returned looked like an injected instruction.", true);
+    addApprovalReason(c, "The agent wants to change a file in its own project that runs on push.", true);
+    expect((await requireApprovalPhase(c)).kind).toBe("continue");
+    expect(parked()).toEqual([]);
+  });
+
+  it("is still refused when one of the reasons is the owner's alone", async () => {
+    buildOp("op_build_mixed", true);
+    const c = ctx("write", { path: "x", content: "x" }, "delegated", "agent-field-agent-5", { operationId: "op_build_mixed" });
+    addApprovalReason(c, "Text in what read returned looked like an injected instruction.", true);
+    addApprovalReason(c, "A stored secret would go to a destination it has not been sent to before.");
+    expect(c.approvalReasonsBuildRuns).toBe(false);
+    expect((await requireApprovalPhase(c)).kind).toBe("halt");
+    expect(parked()).toEqual([]);
+    // The order the gates spoke in does not matter.
+    const d = ctx("write", { path: "x", content: "x" }, "delegated", "agent-field-agent-6", { operationId: "op_build_mixed" });
+    addApprovalReason(d, "A stored secret would go to a destination it has not been sent to before.");
+    addApprovalReason(d, "Text in what read returned looked like an injected instruction.", true);
+    expect(d.approvalReasonsBuildRuns).toBe(false);
+  });
+
+  it("the same reasons do not run for a run that is not a build's worker", async () => {
+    buildOp("op_plain_runs", false);
+    const c = ctx("write", { path: "x", content: "x" }, "delegated", "agent-field-agent-7", { operationId: "op_plain_runs" });
+    addApprovalReason(c, "Text in what read returned looked like an injected instruction.", true);
+    expect((await requireApprovalPhase(c)).kind).toBe("halt");
   });
 
   it("any other delegated run's call is still parked", async () => {

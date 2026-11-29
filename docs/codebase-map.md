@@ -13,19 +13,19 @@ code lines (comments and blank lines are free; tiers, not raw counts, so trivial
 *Oversized*: non-test files over 350 code lines and functions (`file#function`) over 100 of
 their own — the source-hygiene caps; each is held at its size in `.code-size-ratchet`.
 
-**Totals:** 77 top-level dirs · 77 live · 0 with no live importer · 2288 non-test source files · 55 oversized · 283 nearing the size cap.
+**Totals:** 77 top-level dirs · 77 live · 0 with no live importer · 2289 non-test source files · 55 oversized · 283 nearing the size cap.
 
 ## Live directories (by how wired-in they are)
 
 | Directory | Importers | Files | Size | Oversized |
 |---|--:|--:|:--:|--:|
-| `src/ops/` | 204 | 33 | XL | 1 |
+| `src/ops/` | 205 | 33 | XL | 1 |
 | `src/security/` | 181 | 68 | XL | 2 |
 | `src/tools/` | 163 | 275 | XL | 5 |
 | `src/tool-execution/` | 124 | 95 | XL | 2 |
 | `src/session/` | 108 | 18 | L |  |
 | `src/workspace/` | 106 | 4 | M |  |
-| `src/canonical-loop/` | 101 | 308 | XL | 6 |
+| `src/canonical-loop/` | 101 | 309 | XL | 6 |
 | `src/util/` | 92 | 5 | S |  |
 | `src/providers/` | 80 | 28 | L | 1 |
 | `src/memory/` | 73 | 165 | XL | 1 |
@@ -55,9 +55,9 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/voice/` | 20 | 80 | XL | 1 |
 | `src/net/` | 19 | 12 | L |  |
 | `src/orchestrator/` | 19 | 24 | L |  |
+| `src/persistence/` | 18 | 3 | M |  |
 | `src/cognition/` | 17 | 34 | XL |  |
 | `src/integrations/` | 17 | 16 | M |  |
-| `src/persistence/` | 17 | 3 | M |  |
 | `src/self-edit/` | 16 | 19 | L | 2 |
 | `src/anthropic-client/` | 15 | 23 | L | 1 |
 | `src/routes/` | 14 | 123 | XL | 13 |
@@ -324,6 +324,7 @@ job. Comments are free: never cut them to fit.
 - `src/canonical-loop/container-runtime-projection.ts` — 330+ code lines (cap 350)
 - `src/memory/tools/facts.ts` — 330+ code lines (cap 350)
 - `src/net/egress-proxy-core.ts` — 330+ code lines (cap 350)
+- `src/server/background-jobs/index.ts` — 330+ code lines (cap 350)
 - `src/update-rollback.ts` — 330+ code lines (cap 350)
 - `src/auto-build/loop/parallel-waves.ts` — 320+ code lines (cap 350)
 - `src/broker-transport/phone-projection.ts` — 320+ code lines (cap 350)
@@ -332,7 +333,6 @@ job. Comments are free: never cut them to fit.
 - `src/protocols/learned-effectiveness.ts` — 320+ code lines (cap 350)
 - `src/protocols/learned-lifecycle.ts` — 320+ code lines (cap 350)
 - `src/sandbox/docker-execution-runtime.ts` — 320+ code lines (cap 350)
-- `src/server/background-jobs/index.ts` — 320+ code lines (cap 350)
 - `src/tools/document-tools.ts` — 320+ code lines (cap 350)
 - `src/tools/edit-tools.ts` — 320+ code lines (cap 350)
 - `src/auto-build/workflow-resolver.ts` — 310+ code lines (cap 350)

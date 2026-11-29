@@ -237,6 +237,25 @@ export class SecretsStore {
     return existed;
   }
 
+  /** Give a secret a new name, keeping its value, its site and every
+   *  destination it was approved for. Throws when there is no `from` or `to`
+   *  is taken (a dead entry under that name counts: the user deletes it first). */
+  rename(from: string, to: string): void {
+    const entry = this.secrets.get(from);
+    if (!entry) throw new Error(`No secret named ${from}`);
+    if (this.secrets.has(to) || this.quarantined.some((q) => q.name === to)) throw new Error(`A secret named ${to} already exists`);
+    const nextSecrets = new Map(this.secrets);
+    nextSecrets.delete(from);
+    nextSecrets.set(to, { ...entry, name: to, updatedAt: Date.now() });
+    this.save(nextSecrets);
+    this.secrets = nextSecrets;
+    logger.info(`[secrets] renamed "${from}" to "${to}"`);
+    unregisterRedactedSecretValue(entry.value, vaultSecretSource(from));
+    registerRedactedSecretValue(entry.value, vaultSecretSource(to));
+    this.notifyAvailability({ type: "deleted", name: from });
+    this.notifyAvailability({ type: "available", name: to });
+  }
+
   /** Check if a secret exists. */
   has(name: string): boolean {
     return this.secrets.has(name);

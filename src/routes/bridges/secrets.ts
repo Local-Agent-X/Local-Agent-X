@@ -2,6 +2,16 @@ import type { RouteHandler } from "../../server-context.js";
 import { jsonResponse, safeParseBody } from "../../server-utils.js";
 import { lastBrowserPageUrl } from "../../browser/site-provenance.js";
 import { sameSite } from "../../browser/registrable-domain.js";
+import { activeIntegrationRegistry } from "../../integrations/registry.js";
+import { emailPasswordSecretNames } from "../../tools/email-config.js";
+
+/** What reads this secret by its name, or undefined. */
+function fixedNameUser(name: string): string | undefined {
+  const integration = activeIntegrationRegistry()?.list().find((i) => i.installed && i.credentials.some((c) => c.name === name));
+  if (integration) return `the ${integration.name} integration's key`;
+  if (emailPasswordSecretNames().includes(name)) return "the email password";
+  return undefined;
+}
 
 export const handleSecretsRoutes: RouteHandler = async (method, url, req, res, ctx, _role) => {
   const json = (status: number, data: unknown) => jsonResponse(res, status, data, req);
@@ -52,6 +62,26 @@ export const handleSecretsRoutes: RouteHandler = async (method, url, req, res, c
       notes: body.notes,
     });
     json(200, { ok: true, name }); return true;
+  }
+  // Rename a secret in place: the value, its site and the destinations it was
+  // approved for go with it. A name something reads by that name (an installed
+  // integration's credential, the email password) is refused: renaming it would
+  // quietly disconnect that service.
+  if (method === "POST" && /^\/api\/secrets\/[^/]+\/rename$/.test(url.pathname)) {
+    const from = decodeURIComponent(url.pathname.split("/")[3]);
+    const body = await safeParseBody(req) as { to?: unknown } | null;
+    const to = typeof body?.to === "string" ? body.to.trim().toUpperCase().replace(/[^A-Z0-9_]/g, "_") : "";
+    if (!/^[A-Z0-9_]{1,64}$/i.test(from) || !/^[A-Z0-9_]{1,64}$/.test(to)) { json(400, { error: "A secret's name is 1 to 64 letters, digits or _" }); return true; }
+    if (to === from) { json(400, { error: "That is already its name" }); return true; }
+    const usedBy = fixedNameUser(from);
+    if (usedBy) { json(409, { error: `${from} is ${usedBy}, which finds it by this name; it keeps its name` }); return true; }
+    try {
+      ctx.secretsStore.rename(from, to);
+    } catch (e) {
+      json(ctx.secretsStore.has(from) ? 409 : 404, { error: (e as Error).message }); return true;
+    }
+    ctx.broadcastAll({ type: "settings_changed", settings: { secrets: true, plugins: true } });
+    json(200, { ok: true, name: to }); return true;
   }
   // Reveal the decrypted value for ONE secret. Same auth-token gate as every
   // other loopback route. Never exports. Never logged. Caller is the user's

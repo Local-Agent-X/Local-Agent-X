@@ -48,6 +48,7 @@ function backToSecretsList() {
 
 function renderSecretDetail() {
   if (!selectedSecret) return;
+  cancelSecretRename();
   document.getElementById('detail-name').textContent = selectedSecret.name;
   document.getElementById('detail-service').textContent = selectedSecret.service ? `Service: ${selectedSecret.service}` : '';
   document.getElementById('detail-usage').textContent = `{{${selectedSecret.name}}}`;
@@ -112,6 +113,39 @@ async function saveSecret() {
 
 // Back-compat alias: the create modal historically called addSecret().
 function addSecret() { return saveSecret(); }
+
+// Rename in place: the value and the sites it is approved for go with it
+// (POST /api/secrets/<name>/rename). Inline, not prompt(): prompt() is a no-op
+// in Electron's renderer.
+function startSecretRename() {
+  if (!selectedSecret) return;
+  const input = document.getElementById('secret-rename-input');
+  document.getElementById('secret-rename-row').style.display = 'flex';
+  document.getElementById('secret-rename-error').textContent = '';
+  input.value = selectedSecret.name;
+  input.focus();
+  input.select();
+}
+
+function cancelSecretRename() {
+  document.getElementById('secret-rename-row').style.display = 'none';
+  document.getElementById('secret-rename-error').textContent = '';
+}
+
+async function saveSecretRename() {
+  if (!selectedSecret) return;
+  const to = document.getElementById('secret-rename-input').value.trim();
+  const error = document.getElementById('secret-rename-error');
+  if (!to) return;
+  const res = await apiFetch(`/api/secrets/${encodeURIComponent(selectedSecret.name)}/rename`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ to }),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) { error.textContent = data.error || 'Could not rename it.'; return; }
+  cancelSecretRename();
+  await loadSecrets();
+  selectSecretItem(data.name);
+}
 
 async function deleteSecretItem() {
   if (!selectedSecret || !confirm(`Delete "${selectedSecret.name}"?`)) return;

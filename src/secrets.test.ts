@@ -228,3 +228,29 @@ describe("site conditioning spans schemes", () => {
     expect(store.destinationDecision("MAIL_PASS", "smtp://smtp.other.example:465", { sessionId: "s1" })).toBe("ask");
   });
 });
+
+// Renaming a key keeps everything about it but the name: the user does not
+// paste it again, and the sites it was approved for still accept it.
+describe("rename", () => {
+  it("moves the value, its site and its approvals to the new name, and survives a reload", () => {
+    const store = new SecretsStore(dir);
+    store.set("TRELLO_KEY_V2", "k-123", { service: "Trello" });
+    store.approveDestination("TRELLO_KEY_V2", "https://api.trello.com/1/boards");
+    store.rename("TRELLO_KEY_V2", "TRELLO_KEY");
+    const reloaded = new SecretsStore(dir);
+    expect(reloaded.has("TRELLO_KEY_V2")).toBe(false);
+    expect(reloaded.get("TRELLO_KEY")).toBe("k-123");
+    expect(reloaded.getMeta("TRELLO_KEY")?.service).toBe("Trello");
+    expect(reloaded.isDestinationApproved("TRELLO_KEY", "https://api.trello.com")).toBe(true);
+  });
+
+  it("never overwrites a secret that already has the new name, and needs one to rename", () => {
+    const store = new SecretsStore(dir);
+    store.set("A", "one");
+    store.set("B", "two");
+    expect(() => store.rename("A", "B")).toThrow(/already exists/);
+    expect(() => store.rename("MISSING", "C")).toThrow(/No secret/);
+    expect(store.get("A")).toBe("one");
+    expect(store.get("B")).toBe("two");
+  });
+});

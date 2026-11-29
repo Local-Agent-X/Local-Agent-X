@@ -37,6 +37,12 @@ function resolvePasswordSecretName(kind: "SMTP" | "IMAP"): string {
   return `${kind}_PASS`;
 }
 
+/** The vault names email reads its two passwords under. Email finds them by
+ *  name, so neither can be renamed out from under it. */
+export function emailPasswordSecretNames(): string[] {
+  return [resolvePasswordSecretName("SMTP"), resolvePasswordSecretName("IMAP")];
+}
+
 function env(key: string): string | undefined {
   // Password fields resolve vault FIRST so the agent's captured credential
   // wins over any stale env/json value. The lookup name comes from

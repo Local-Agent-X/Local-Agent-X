@@ -21,7 +21,7 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 |---|--:|--:|:--:|--:|
 | `src/ops/` | 204 | 33 | XL | 1 |
 | `src/security/` | 181 | 68 | XL | 2 |
-| `src/tools/` | 160 | 275 | XL | 5 |
+| `src/tools/` | 161 | 275 | XL | 5 |
 | `src/tool-execution/` | 122 | 95 | XL | 2 |
 | `src/workspace/` | 106 | 4 | M |  |
 | `src/session/` | 105 | 18 | L |  |
@@ -56,8 +56,8 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/net/` | 19 | 12 | L |  |
 | `src/orchestrator/` | 19 | 24 | L |  |
 | `src/cognition/` | 17 | 34 | XL |  |
+| `src/integrations/` | 17 | 16 | M |  |
 | `src/persistence/` | 17 | 3 | M |  |
-| `src/integrations/` | 16 | 16 | M |  |
 | `src/self-edit/` | 16 | 19 | L | 2 |
 | `src/anthropic-client/` | 15 | 23 | L | 1 |
 | `src/routes/` | 14 | 123 | XL | 13 |
@@ -410,6 +410,7 @@ job. Comments are free: never cut them to fit.
 - `src/protocols/builder.ts#createBuilderTools` — 90+ own code lines (cap 100)
 - `src/routes/agents/history.ts#handleAgentHistoryRoutes` — 90+ own code lines (cap 100)
 - `src/routes/agents/templates.ts#handleAgentTemplateRoutes` — 90+ own code lines (cap 100)
+- `src/routes/bridges/secrets.ts#handleSecretsRoutes` — 90+ own code lines (cap 100)
 - `src/routes/chat/run-chat-turn/canonical-run.ts#persistTurnState` — 90+ own code lines (cap 100)
 - `src/routes/settings/diagnostics.ts#handleDiagnosticsRoutes` — 90+ own code lines (cap 100)
 - `src/routes/settings/system.ts#handleSystemRoutes` — 90+ own code lines (cap 100)
@@ -445,7 +446,6 @@ job. Comments are free: never cut them to fit.
 - `src/providers/adapters/ollama-native.ts#OllamaNativeAdapter.stream` — 80+ own code lines (cap 100)
 - `src/providers/adapters/openai-http.ts#call:callback` — 80+ own code lines (cap 100)
 - `src/routes/agents/projects.ts#handleProjectRoutes` — 80+ own code lines (cap 100)
-- `src/routes/bridges/secrets.ts#handleSecretsRoutes` — 80+ own code lines (cap 100)
 - `src/routes/chat.ts#handleChatRoutes` — 80+ own code lines (cap 100)
 - `src/routes/connector-proxy.ts#handleConnectorProxyRoutes` — 80+ own code lines (cap 100)
 - `src/routes/sessions.ts#handleSessionRoutes` — 80+ own code lines (cap 100)

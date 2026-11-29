@@ -9,7 +9,9 @@
  * which otherwise only notes the clash on the result), and an
  * outward call made after a tool result held a planted-looking instruction
  * (injection-exposure.ts), and a send attaching a deliverable whose figures
- * check is still running or failed (figure-check-send-gate.ts).
+ * check is still running or failed (figure-check-send-gate.ts), and a
+ * personal agent's first message to someone it has not written to before
+ * (first-contact-gate.ts).
  *
  * A build's chunk worker has no gate of its own: on an autonomous build it
  * acts under the chat's autonomy like any other call. The owner's ruling
@@ -25,6 +27,7 @@ import { claimClashGate } from "./claim-clash-gate.js";
 import { injectionExposureGate } from "./injection-exposure.js";
 import { mcpSecretUseGate } from "../tools/mcp-admin-tools.js";
 import { addApprovalReason } from "./approval-card-text.js";
+import { firstContactGate } from "./first-contact-gate.js";
 
 /** Only the tool can see what a call would touch — which fact a substring
  *  selects and whose it is — so the tool says why this one needs the user. */
@@ -41,5 +44,6 @@ export async function askUserGates(ctx: ToolCallContext): Promise<void> {
   claimClashGate(ctx);
   mcpSecretUseGate(ctx);
   await toolConfirmationGate(ctx);
+  firstContactGate(ctx);
   injectionExposureGate(ctx);
 }

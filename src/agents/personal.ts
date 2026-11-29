@@ -16,12 +16,14 @@
  */
 import { randomBytes } from "node:crypto";
 import { AgentTemplateStore, type AgentTemplate } from "../agent-store/index.js";
-import { agentBindings, setBoundAgentSource } from "../session/agent-binding.js";
+import { agentBindings, setBoundAgentSource, type BoundAgentFreedoms } from "../session/agent-binding.js";
+import type { ToolRisk } from "../tool-registry.js";
 import { selectTools, type ToolSelection } from "../tools/tool-kits.js";
 import { allowedToolMatcher } from "../tools/tool-search.js";
-import type { PersonalAgentBlock, PersonalAgentJob } from "./types.js";
+import { FREEABLE_ACTIONS, type AgentFreedoms, type FreeableAction, type PersonalAgentBlock, type PersonalAgentJob } from "./types.js";
 import { connectorCallRefusal, connectorCarries, connectorSecretRefusal, grantedConnectors, parseConnectorGrants } from "./personal-connectors.js";
 import type { Connector } from "../integrations/connectors.js";
+import { forgetApprovalRecord } from "./approval-record.js";
 
 /** What every personal agent starts with, chosen by purpose. */
 export const PERSONAL_AGENT_BASE_KIT: ToolSelection = {
@@ -45,6 +47,8 @@ export interface PersonalAgentView {
   jobs: PersonalAgentJob[];
   /** The connectors switched on for it, connected to LAX or not. */
   connectors: string[];
+  /** What it may do without asking; empty for an agent that drafts and waits. */
+  freed: AgentFreedoms;
 }
 
 export class PersonalAgentError extends Error {
@@ -69,6 +73,7 @@ function viewOf(template: PersonalAgentTemplate): PersonalAgentView {
     chatId: agentBindings().chatOf(template.id),
     jobs: template.personal.jobs,
     connectors: template.personal.connectors ?? [],
+    freed: template.personal.freed ?? {},
   };
 }
 
@@ -112,10 +117,45 @@ function parseJobs(value: unknown): PersonalAgentJob[] {
       name: typeof job.name === "string" && job.name.trim() ? text(job.name, "a job's name", NAME_MAX) : purpose.slice(0, NAME_MAX),
       purpose,
       ...(Array.isArray(job.connectors) ? { connectors: [...new Set(job.connectors as string[])] } : {}),
+      ...(job.freed !== undefined ? { freed: { actions: parseActions((job.freed as { actions?: unknown } | null)?.actions ?? []) } } : {}),
       ...(schedule ? { schedule } : {}),
       ...(schedule && job.paused === true ? { paused: true } : {}),
     };
   });
+}
+
+/** The kinds of action in `value` that can be freed, each once; throws on anything else. */
+function parseActions(value: unknown): FreeableAction[] {
+  if (!Array.isArray(value) || value.some((action) => !(FREEABLE_ACTIONS as readonly unknown[]).includes(action))) {
+    throw new PersonalAgentError(`an agent can be set free for: ${FREEABLE_ACTIONS.join(", ")}`, 400);
+  }
+  return [...new Set(value as FreeableAction[])];
+}
+
+/** What the user set this agent free to do, checked. Each of the three
+ *  switches is its own yes: none is implied by another or by `actions`. */
+function parseFreedoms(value: unknown): AgentFreedoms {
+  if (!value || typeof value !== "object" || Array.isArray(value)) throw new PersonalAgentError("freed must be an object", 400);
+  const freed = value as Record<string, unknown>;
+  for (const key of ["delete", "firstContact", "privateToPublic"] as const) {
+    if (freed[key] !== undefined && typeof freed[key] !== "boolean") throw new PersonalAgentError(`${key} is on or off`, 400);
+  }
+  return {
+    ...(freed.actions !== undefined ? { actions: parseActions(freed.actions) } : {}),
+    ...(freed.delete === true ? { delete: true } : {}),
+    ...(freed.firstContact === true ? { firstContact: true } : {}),
+    ...(freed.privateToPublic === true ? { privateToPublic: true } : {}),
+  };
+}
+
+/** What a session of this agent may do without asking: what the agent is
+ *  free to do everywhere, and, in a background run for one job, that job's. */
+export function freedomsFor(personal: PersonalAgentBlock, jobId?: string): BoundAgentFreedoms {
+  const agent = personal.freed ?? {};
+  const job = jobId ? personal.jobs.find((candidate) => candidate.id === jobId)?.freed : undefined;
+  const risks: ToolRisk[] = [...new Set([...(agent.actions ?? []), ...(job?.actions ?? [])])];
+  if (agent.delete) risks.push("destructive");
+  return { risks, firstContact: agent.firstContact === true, privateToPublic: agent.privateToPublic === true };
 }
 
 /** The connectors a session of this agent holds: all that are switched on, or,
@@ -157,7 +197,7 @@ export function createPersonalAgent(
  *  here. The caller is the user (routes/agents/personal.ts refuses an agent). */
 export function updatePersonalAgent(
   id: string,
-  patch: { name?: unknown; icon?: unknown; instructions?: unknown; jobs?: unknown; connectors?: unknown },
+  patch: { name?: unknown; icon?: unknown; instructions?: unknown; jobs?: unknown; connectors?: unknown; freed?: unknown },
   store = AgentTemplateStore.getInstance(),
 ): PersonalAgentView {
   const current = store.get(id);
@@ -168,6 +208,10 @@ export function updatePersonalAgent(
     const connectors = parseConnectorGrants(patch.connectors, current.personal.connectors ?? []);
     if (!Array.isArray(connectors)) throw new PersonalAgentError(connectors.error, 400);
     personal = { ...personal, connectors };
+    next.personal = personal;
+  }
+  if (patch.freed !== undefined) {
+    personal = { ...personal, freed: parseFreedoms(patch.freed) };
     next.personal = personal;
   }
   if (patch.name !== undefined) {
@@ -195,6 +239,7 @@ export function updatePersonalAgent(
 export function deletePersonalAgent(id: string, store = AgentTemplateStore.getInstance()): void {
   if (!isPersonalAgent(store.get(id))) throw new PersonalAgentError("No such agent", 404);
   store.delete(id);
+  forgetApprovalRecord(id);
 }
 
 /** A generic template edit with what only this module may write taken out:
@@ -246,6 +291,10 @@ setBoundAgentSource({
   identity(agentId) {
     const template = AgentTemplateStore.getInstance().get(agentId);
     return isPersonalAgent(template) ? personalAgentIdentity(template) : undefined;
+  },
+  freedoms(agentId, jobId) {
+    const template = AgentTemplateStore.getInstance().get(agentId);
+    return isPersonalAgent(template) ? freedomsFor(template.personal, jobId) : { risks: [], firstContact: false, privateToPublic: false };
   },
   label(agentId, jobId) {
     const template = AgentTemplateStore.getInstance().get(agentId);

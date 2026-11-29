@@ -40,7 +40,7 @@ beforeEach(() => {
   askedFor.length = 0;
   setBoundAgentSource({
     toolRefusal: () => undefined, secretRefusal: () => undefined, connectors: () => ["integration:email"],
-    label: () => undefined, identity: (agentId) => (agentId === "tpl-steve" ? "You are Steve, one of the user's personal agents." : undefined),
+    freedoms: () => ({ risks: [], firstContact: false, privateToPublic: false }), label: () => undefined, identity: (agentId) => (agentId === "tpl-steve" ? "You are Steve, one of the user's personal agents." : undefined),
   });
 });
 

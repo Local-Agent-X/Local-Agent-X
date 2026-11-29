@@ -138,6 +138,8 @@ function renderInboxItem(n) {
     + (n.body ? '<div class="notif-body">' + esc(n.kind === 'approval' ? n.body : inboxClip(n.body, 400)) + '</div>' : '')
     + inboxOpenLink(n)
     + '<div class="notif-actions">' + actions
+    // A personal agent's draft can be changed before it is approved (inbox-draft-edit.js).
+    + (awaiting && n.from && !answering && typeof openInboxDraft === 'function' ? '<button type="button" class="notif-btn" data-inbox-edit>Edit</button>' : '')
     + (state ? '<span class="notif-resolution">' + esc(state) + '</span>' : '')
     + (pinned && !awaiting ? '<button type="button" class="notif-btn" data-inbox-act="resolve">Done</button>' : '')
     + inboxRatingHtml(n)
@@ -255,6 +257,7 @@ function bindInboxList(el) {
     if (btn) { ev.stopPropagation(); inboxAct(id, btn.getAttribute('data-inbox-act')); return; }
     var rate = ev.target.closest('[data-inbox-rate]');
     if (rate) { ev.stopPropagation(); answerInboxApproval(id, rate.getAttribute('data-inbox-rate')); return; }
+    if (ev.target.closest('[data-inbox-edit]')) { ev.stopPropagation(); if (typeof openInboxDraft === 'function') openInboxDraft(row, id); return; }
     // Reply opens a chat about the item (inbox-reply.js).
     if (ev.target.closest('[data-inbox-reply]')) { ev.stopPropagation(); if (typeof openInboxReply === 'function') openInboxReply(row, id); return; }
     if (ev.target.closest('button')) return;

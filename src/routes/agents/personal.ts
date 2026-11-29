@@ -11,6 +11,7 @@ import {
 import { connectedConnectors } from "../../integrations/connectors.js";
 import { startPersonalAgentRun } from "../../agents/personal-runs.js";
 import { listAgentActivity, replayAgentActivity } from "../../agents/activity.js";
+import { approvalRecordOf } from "../../agents/approval-record.js";
 import { removeAgentJobSchedules, syncAgentJobSchedules } from "../../cron/agent-jobs.js";
 import { isValidSchedule } from "../../cron/cron-parser.js";
 
@@ -53,6 +54,13 @@ export const handlePersonalAgentRoutes: RouteHandler = async (method, url, req, 
     if (!activity[2]) { json(200, { activity: listAgentActivity(activity[1]) }); return true; }
     const replay = replayAgentActivity(activity[1], activity[2]);
     json(replay ? 200 : 404, replay ?? { error: "No such entry in this agent's activity" });
+    return true;
+  }
+  // GET /api/personal-agents/<id>/approvals: what the user answered to its drafts.
+  const record = method === "GET" && id !== null ? /^([^/]+)\/approvals$/.exec(id) : null;
+  if (record) {
+    if (role === "agent") { json(403, { error: "An agent's approval record is the user's to read" }); return true; }
+    json(200, { approvals: approvalRecordOf(record[1]) });
     return true;
   }
   const creating = method === "POST" && id === null;

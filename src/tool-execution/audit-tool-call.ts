@@ -30,6 +30,7 @@ import { resolveOpModel } from "../canonical-loop/public/op-facts.js";
 import { STAGE_RECOVERY } from "./stage-recovery.js";
 import { isTrustedSend } from "../tools/http-egress-guard.js";
 import { screenToolResult } from "./injection-exposure.js";
+import { rememberAgentContacts } from "./first-contact-gate.js";
 
 type ToolResultWithImage = ToolResult & {
   _image?: { path: string; question: string; mime: string; b64: string };
@@ -328,6 +329,7 @@ export const auditPhase: Phase = async (ctx) => {
   const failure = failureRecordOf(ctx);
   recordUsage(ctx, failure);
   recordProvenance(ctx);
+  rememberAgentContacts(ctx);
   const media = mediaRefOf(ctx.result!._media);
   ctx.onEvent?.({ type: "tool_end", toolName: ctx.tc.name, toolCallId: ctx.tc.id, result: ctx.result!.content, allowed: ctx.allowed, status: statusOf(ctx.result!), metadata: ctx.result!.metadata, ...(media ? { media } : {}) });
   harvestChip(ctx);

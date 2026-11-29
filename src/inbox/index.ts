@@ -29,7 +29,7 @@ export function inboxStore(): InboxStore {
 /** What a client may see: the producer key, the dismiss stamp and the
  *  deferred-call record stay on the server. */
 export function toInboxView(item: StoredInboxItem): InboxItem {
-  const { key: _key, dismissedAt: _dismissed, deferredCall: _call, liveApprovalId: _live, appChatRequest: _appChat, ...view } = item;
+  const { key: _key, dismissedAt: _dismissed, deferredCall: _call, editedFrom: _edited, liveApprovalId: _live, appChatRequest: _appChat, ...view } = item;
   return view;
 }
 

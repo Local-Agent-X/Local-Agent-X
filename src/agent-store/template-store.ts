@@ -17,6 +17,7 @@ import { readTrashRecord, trashRecord } from "../safe-delete.js";
 import { createLogger } from "../logger.js";
 import type { AgentModelPin, PersonalAgentBlock } from "../agents/types.js";
 import { agentBindings } from "../session/agent-binding.js";
+import { forgetContacts } from "../session/agent-contacts.js";
 
 const logger = createLogger("agent-store");
 
@@ -289,6 +290,7 @@ export class AgentTemplateStore {
       this.persist();
       // A personal agent's standing chat becomes an ordinary chat with it gone.
       agentBindings().clearAgent(id);
+      forgetContacts(id);
       return true;
     }
     return false;

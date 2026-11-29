@@ -91,6 +91,35 @@ export interface PersonalAgentJob {
   schedule?: string;
   /** A scheduled job the user paused. */
   paused?: boolean;
+  /** What a background run of this job may also do without asking, on top of
+   *  what the agent is free to do everywhere. Set only by the user. */
+  freed?: Pick<AgentFreedoms, "actions">;
+}
+
+/** The kinds of action a personal agent can be set free to take without
+ *  asking, each a risk class of the approval rules (autonomy/profiles.ts):
+ *  sending a message, changing something in a connected service, writing
+ *  files, publishing. Deleting is not here: it is a switch of its own
+ *  (AgentFreedoms). */
+export const FREEABLE_ACTIONS = ["external-comms", "network-write", "workspace-write", "publish"] as const;
+export type FreeableAction = (typeof FREEABLE_ACTIONS)[number];
+
+/** What the user has let an agent do without asking. Absent, or empty: it
+ *  drafts and waits for everything, which is how every agent starts. Set only
+ *  by the user. One rule has no entry here and cannot be freed: an agent that
+ *  has read a planted-looking instruction acts on nothing by itself
+ *  (tool-execution/injection-exposure.ts). */
+export interface AgentFreedoms {
+  /** Kinds of action it takes without asking. */
+  actions?: FreeableAction[];
+  /** Deleting. Its own switch: never part of `actions`, never suggested by
+   *  the app. (Paying gets its own switch, with limits, when LAX has a tool
+   *  that pays: none does today, so there is nothing to free.) */
+  delete?: boolean;
+  /** A first message to someone it has not written to before. Its own switch. */
+  firstContact?: boolean;
+  /** Sending private content somewhere the user did not name. Its own switch. */
+  privateToPublic?: boolean;
 }
 
 /** What makes an agent definition a personal agent (agents/personal.ts): a
@@ -102,6 +131,8 @@ export interface PersonalAgentBlock {
    *  ids). Absent or empty: none, which is how every agent starts. Set only by
    *  the user (routes/agents/personal.ts). */
   connectors?: string[];
+  /** What the agent may do without asking, in its chat and in every run. */
+  freed?: AgentFreedoms;
 }
 
 /** Org-level metadata about an agent definition. Lives separately from

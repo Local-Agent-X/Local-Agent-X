@@ -71,6 +71,12 @@ export const LAX_DATA_CATALOG: readonly LaxDataEntry[] = [
   // Which chat is a personal agent's (session/agent-binding.ts). That chat
   // holds only its agent's tools, so a write here would lift the fence off it.
   ...at("blocked", "decides which chat belongs to which personal agent, and so which tools that chat may use", "session-agent-bindings.json"),
+  // Who each personal agent has written to before (session/agent-contacts.ts):
+  // a write here would make a stranger look like someone it already writes to.
+  ...at("blocked", "records who each personal agent has written to, which decides when a first message asks you", "agent-contacts.json"),
+  // What the user answered to each agent's drafts (agents/approval-record.ts):
+  // a write here would make the app suggest freeing an agent that earned none.
+  ...at("blocked", "records your answers to each personal agent's drafts, which decides when the app suggests letting it act on its own", "agent-approvals.json"),
   // A port is an app's browser origin: one written here for another app would
   // hand that app what the first one stored in the browser (app-origins.ts).
   ...at("blocked", "decides which local address each app is served from, which keeps apps apart in the browser", "app-origin-ports.json"),

@@ -8,6 +8,8 @@
 // POST /api/inbox/act           { id, action: "approve" | "decline" } → answer
 //                               an approval (src/inbox/approvals.ts)
 //                               or "useful" / "not-useful" → rate an alert that offers it
+// GET  /api/inbox/draft?id=     → a personal agent's open draft: its tool and arguments
+// POST /api/inbox/edit          { id, args } → change that draft before answering it
 // POST /api/inbox/reply         { id, text } → open (or continue) a chat about
 //                               the item, the user's words first (src/inbox/reply.ts)
 //
@@ -21,7 +23,8 @@
 import type { RouteHandler, ServerContext } from "../server-context.js";
 import { jsonResponse, safeParseBody } from "../server-utils.js";
 import { inboxStore, listInbox, toInboxView, type InboxFrame } from "../inbox/index.js";
-import { approveInboxItem, declineInboxItem, INBOX_REFUSAL_TEXT, type InboxActResult } from "../inbox/approvals.js";
+import { approveInboxItem, declineInboxItem, draftOf, editApprovalDraft, INBOX_REFUSAL_TEXT, type InboxActResult } from "../inbox/approvals.js";
+import { noteDraftAnswer } from "../agents/approval-record.js";
 import { answerLiveApproval, liveApprovalOf } from "../inbox/live-approval.js";
 import { answerAppChatRequest, appChatRequestOf } from "../inbox/app-chat-approval.js";
 import { recordAppChatAnswer } from "../app-runtime/chat-grants.js";
@@ -91,12 +94,15 @@ export async function actOnInbox(ctx: ServerContext, id: string, action: "approv
       ctx.broadcastAll({ type: "settings_changed", settings: { appChatGrants: true } });
     }, () => broadcastChanged(ctx, action, id));
   }
+  // A personal agent's draft: the answer is counted for that agent, job and
+  // kind of action (agents/approval-record.ts), as the item read when answered.
+  const draft = inboxStore().get(id);
   if (action === "decline") {
     const result = declineInboxItem(id);
-    if (result.ok) broadcastChanged(ctx, "decline", id);
+    if (result.ok) { broadcastChanged(ctx, "decline", id); if (draft) noteDraftAnswer(draft, "declined"); }
     return result;
   }
-  return approveInboxItem(id, {
+  const result = await approveInboxItem(id, {
     hasTool: (name) => resolveApprovedTool(name, ctx.allAgentTools) !== undefined,
     onAnswered: () => broadcastChanged(ctx, "approve", id),
     run: (call, itemId) => dispatchApprovedCall(call, itemId, {
@@ -107,6 +113,25 @@ export async function actOnInbox(ctx: ServerContext, id: string, action: "approv
       ...(call.sessionId ? { threatEngine: new ThreatEngine(ctx.dataDir, call.sessionId), onEvent: ctx.getActiveOnEvent(call.sessionId) } : {}),
     }),
   });
+  if (draft && result.ok && result.resolution === "approved") noteDraftAnswer(draft, "approved");
+  return result;
+}
+
+/** A personal agent's draft, read or changed before the user answers it
+ *  (inbox/approvals.ts). A change reaches every tab and the phone as the
+ *  item's new state. True when the request was one of these two. */
+async function handleDraftRoutes(method: string, url: URL, req: Parameters<RouteHandler>[2], ctx: ServerContext, json: (status: number, data: unknown) => void): Promise<boolean> {
+  const reading = method === "GET" && url.pathname === "/api/inbox/draft";
+  if (!reading && !(method === "POST" && url.pathname === "/api/inbox/edit")) return false;
+  const body = reading ? { id: url.searchParams.get("id") } : await safeParseBody(req);
+  if (body === null) { json(400, { error: "Invalid JSON" }); return true; }
+  const id = typeof body.id === "string" ? body.id : "";
+  if (!id) { json(400, { error: "id is required" }); return true; }
+  const result = reading ? draftOf(id) : editApprovalDraft(id, (body as Record<string, unknown>).args);
+  if (!result.ok) { json(result.status, { error: result.error }); return true; }
+  if (!reading) ctx.broadcastAll({ type: "inbox_item", item: result.item, created: false, ...inboxStore().counts() });
+  json(200, { item: result.item, toolName: result.toolName, args: result.args, edited: result.edited });
+  return true;
 }
 
 /** Rate an item that offers a rating, tell the producer that taught it what
@@ -147,6 +172,10 @@ export const handleInboxRoutes: RouteHandler = async (method, url, req, res, ctx
   if (role === "agent") { json(403, { error: "The inbox is the user's; only they read and answer it." }); return true; }
 
   if (method === "GET" && url.pathname === "/api/inbox") { json(200, listInbox()); return true; }
+  if (url.pathname === "/api/inbox/draft" || url.pathname === "/api/inbox/edit") {
+    if (role !== "operator" && role !== "user") { json(403, { error: "Reading and changing a draft requires operator or user role" }); return true; }
+    return handleDraftRoutes(method, url, req, ctx, json);
+  }
 
   const isAct = method === "POST" && url.pathname === "/api/inbox/act";
   const isReply = method === "POST" && url.pathname === "/api/inbox/reply";

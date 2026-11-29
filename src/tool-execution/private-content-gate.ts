@@ -29,6 +29,7 @@ import { isTrustedDestination, isTrustedEmailRecipient } from "../tools/http-egr
 import { getOwnEmailAddresses } from "../tools/email-config.js";
 import { currentHumanText } from "./unnamed-delete-gate.js";
 import { addApprovalReason, andList } from "./approval-card-text.js";
+import { boundAgentFreedoms } from "../session/agent-binding.js";
 import { registrableDomain } from "../browser/registrable-domain.js";
 import { destinationsOf, payloadOf, sendsOffBox, type PrivateGateDeps } from "./private-content-destinations.js";
 import { describeDestination, destinationKey, type Destination } from "./send-destinations.js";
@@ -120,6 +121,9 @@ export async function privateContentGate(ctx: ToolCallContext, deps: PrivateGate
   pendingShares.delete(ctx);
   const sessionId = ctx.sessionId || "default";
   if (!sendsOffBox(ctx.tc.name)) return CONTINUE;
+  // A personal agent the user set free to share private content is not asked
+  // (session/agent-binding.ts); every other session, and every other agent, is.
+  if (boundAgentFreedoms(ctx.sessionId)?.privateToPublic) return CONTINUE;
   const matches = [...await sourcesSent(ctx, deps, sessionId), ...documentsAttached(ctx, sessionId)];
   if (matches.length === 0) return CONTINUE;
   const attended = ctx.callContext === "local";

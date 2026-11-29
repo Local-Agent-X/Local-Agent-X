@@ -5,7 +5,7 @@
 // user's yes has its own builders in approvals.ts.
 
 import { postToInbox, resolveInboxWhere } from "./index.js";
-import type { InboxLink } from "./types.js";
+import type { InboxFrom, InboxLink } from "./types.js";
 
 /** Whitespace collapsed to one line, cut at `max` characters. */
 export function clip(text: string, max: number): string {
@@ -219,4 +219,25 @@ export function inboxTravelChange(t: { key: string; title: string; body: string 
  *  The agent writing to them, so it rings the phone. Read is enough. */
 export function inboxFollowUp(f: { key: string; title: string; body: string }): boolean {
   return postToInbox({ kind: "agent-message", title: clip(f.title, 140), body: f.body, needsYou: false, key: f.key }) !== null;
+}
+
+/** The app suggesting the user let a personal agent take one kind of action
+ *  without asking, after they approved a run of its drafts as written
+ *  (src/agents/approval-record.ts). Informational: nothing changes until the
+ *  user turns it on in the agent's settings, which is where the item opens. */
+export function inboxFreeSuggestion(s: { from: InboxFrom; key: string; doing: string; drafts: string; streak: number; chatId: string | null }): boolean {
+  const who = [s.from.name, s.from.job].filter(Boolean).join(" · ");
+  return postToInbox({
+    kind: "notice",
+    title: `${who}: let it ${s.doing} without asking?`,
+    body: [
+      `You approved its last ${s.streak} ${s.drafts} without changing any of them.`,
+      `To let it ${s.doing} on its own, open ${s.from.name}'s chat, then the three dots, then Permissions. Nothing changes until you do.`,
+      "It would still ask before a first message to someone new and before deleting, and it stops acting on its own in any run that read something that looks like a planted instruction.",
+    ].join("\n\n"),
+    needsYou: false,
+    key: `free-suggestion:${s.key}`,
+    from: s.from,
+    ...(s.chatId ? { link: { sessionId: s.chatId } } : {}),
+  }) !== null;
 }

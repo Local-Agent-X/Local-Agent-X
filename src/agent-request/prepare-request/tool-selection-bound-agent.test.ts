@@ -48,7 +48,7 @@ beforeEach(() => {
   agentBindings().set(CHAT, "tpl-steve");
   setBoundAgentSource({
     toolRefusal: (agentId, name) => (agentId === "tpl-steve" && STEVES.includes(name) ? undefined : `"${name}" is not one of this agent's tools`),
-    secretRefusal: () => undefined, connectors: () => [], label: () => undefined, identity: () => undefined,
+    secretRefusal: () => undefined, connectors: () => [], freedoms: () => ({ risks: [], firstContact: false, privateToPublic: false }), label: () => undefined, identity: () => undefined,
   });
   // An index that would add the email tool on an email message.
   _setToolRAGForTests({ isReady: true, select: async (m: string, all: ToolDefinition[]) => all.filter((t) => m.includes("email") && t.name === "email_send") } as never);

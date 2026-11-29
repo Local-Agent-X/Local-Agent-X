@@ -339,6 +339,8 @@ body.platform-darwin #sidebar-agents-controls{top:3px;right:14px}
 .notif-reply{margin-top:8px;display:flex;flex-direction:column;gap:6px}
 .notif-reply-text{width:100%;box-sizing:border-box;resize:vertical;font:inherit;font-size:.75rem;padding:6px 8px;border:1px solid var(--border);border-radius:6px;background:var(--bg);color:var(--text)}
 .notif-reply-text:focus{outline:none;border-color:var(--accent)}
+.notif-draft-field{display:flex;flex-direction:column;gap:2px}
+.notif-draft-label{font-size:.65rem;color:var(--text-muted,var(--text))}
 .notif-reply-row{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
 .notif-reply-error{color:var(--danger,#c0392b);font-size:.65rem}
 .notif-resolution{align-self:center;font-family:var(--mono);font-size:.6rem;text-transform:uppercase;letter-spacing:.04em;color:var(--muted)}
@@ -1952,6 +1954,9 @@ body.chat-tiles-dragging .chat-tile,body.chat-tiles-dragging #chat-main{outline:
 .agent-job-paused,.agent-job-use{display:inline-flex;align-items:center;gap:4px;cursor:pointer}
 .agent-job-uses{display:flex;flex-wrap:wrap;align-items:center;gap:10px}
 .agent-job-uses:empty{display:none}
+.agent-job-free,.agent-free-list{display:flex;flex-wrap:wrap;align-items:center;gap:10px}
+.agent-job-free-action,.agent-free-action,.agent-free-switch{display:inline-flex;align-items:center;gap:4px;cursor:pointer}
+.agent-permissions{display:flex;flex-direction:column;gap:6px}
 .agent-card-danger{border-color:var(--danger,#c0392b);color:var(--danger,#c0392b)}
 /* An agent's activity and one run of it step by step (personal-agent-activity.js). */
 .agent-activity{display:flex;flex-direction:column;gap:4px;max-height:220px;overflow:auto}

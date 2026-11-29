@@ -53,6 +53,17 @@ export interface InboxStore {
    *  read-modify-write that checks it is still open, so of two answers to one
    *  item exactly one gets "claimed" and its call runs at most once. */
   claimApproval(id: string, resolution: InboxResolution): ApprovalClaim;
+  /** Change an open parked call before the user answers it: Error 0x80070006: The handle is invalid. gives the
+   *  new arguments, body and key, or null to refuse. The item, or null when it
+   *  is not an open parked call or Error 0x80070006: The handle is invalid. refused. The arguments the run
+   *  parked are kept the first time. */
+  editDraft(id: string, edit: (item: StoredInboxItem & { deferredCall: DeferredCallRecord }) => DraftEdit | null): StoredInboxItem | null;
+}
+
+export interface DraftEdit {
+  args: Record<string, unknown>;
+  body: string;
+  key: string;
 }
 
 export type ApprovalClaim =
@@ -220,6 +231,18 @@ export function createInboxStore(filePath: string, clock: () => number = Date.no
       item.resolution = resolution;
       if (item.readAt === undefined) item.readAt = now;
       return { kind: "claimed", item };
+    }),
+    editDraft: (id, edit) => mutate((items, now) => {
+      const item = items.find((candidate) => candidate.id === id);
+      if (!item || item.kind !== "approval" || !item.deferredCall || !isPinned(item)) return null;
+      const next = edit(item as StoredInboxItem & { deferredCall: DeferredCallRecord });
+      if (!next) return null;
+      item.editedFrom ??= item.deferredCall.args;
+      item.deferredCall = { ...item.deferredCall, args: next.args };
+      item.body = next.body;
+      item.key = next.key;
+      item.updatedAt = now;
+      return item;
     }),
   };
 }

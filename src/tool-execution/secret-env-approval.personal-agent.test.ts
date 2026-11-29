@@ -38,7 +38,7 @@ beforeEach(() => {
     toolRefusal: () => undefined,
     secretRefusal: (_agentId, name) => (name === "GITHUB_TOKEN" ? undefined : `the stored secret "${name}" belongs to no service switched on for this agent`),
     connectors: () => ["integration:github"],
-    label: () => undefined, identity: () => undefined,
+    freedoms: () => ({ risks: [], firstContact: false, privateToPublic: false }), label: () => undefined, identity: () => undefined,
   });
 });
 

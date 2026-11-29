@@ -76,6 +76,20 @@ function approveSentence(call: DeferredCallRecord): string {
   return `Approve runs this exact call once, now, and remembers that ${remembered} (Settings → Secrets lists it). Decline skips it and remembers nothing.`;
 }
 
+/** What the user approves, as the item shows it: the tool, the arguments that
+ *  say what it does to whom, why it needed them, and what Approve does. */
+function approvalBody(call: DeferredCallRecord, edited: boolean): string {
+  return [
+    `Tool: ${call.toolName}`,
+    ...describeDeferredArgs(call.args),
+    ...(edited ? ["", "You changed this draft. Approve runs it as it reads now."] : []),
+    "",
+    `Why it needs you: ${redactString(clip(call.reason, 600)).redacted}`,
+    "",
+    approveSentence(call),
+  ].join("\n");
+}
+
 /** Park a call for the user's yes. Returns the item, or null when the inbox
  *  could not record it (the gate then refuses as it did before parking). */
 export function inboxApprovalRequest(call: DeferredCallRecord): InboxItem | null {
@@ -87,14 +101,7 @@ export function inboxApprovalRequest(call: DeferredCallRecord): InboxItem | null
   return postToInbox({
     kind: "approval",
     title: `${who} wants to run ${call.toolName}`,
-    body: [
-      `Tool: ${call.toolName}`,
-      ...describeDeferredArgs(call.args),
-      "",
-      `Why it needs you: ${redactString(clip(call.reason, 600)).redacted}`,
-      "",
-      approveSentence(call),
-    ].join("\n"),
+    body: approvalBody(call, false),
     needsYou: true,
     key: approvalKey(call),
     link: linkOf(call),
@@ -180,4 +187,71 @@ export async function approveInboxItem(id: string, deps: ApproveDeps): Promise<I
   const ran = outcome.status === "ok" || outcome.status === "running";
   const posted = postApprovedResult(claim.item, `Your approved ${call.toolName} call ${OUTCOME_PHRASE[outcome.status] ?? "failed"}`, detail, !ran);
   return { ok: true, resolution: "approved", outcome: outcome.status, ...(posted ? { resultId: posted.id } : {}) };
+}
+
+// ── Changing a draft before approving it ──
+//
+// A personal agent's parked call is a draft: the user may change what it says
+// before saying yes. Only what the call already carries can be changed, each
+// argument keeping its kind (text stays text, a list of text stays one), so an
+// edit cannot turn a draft into a different call. What runs is still the
+// stored record: the edit replaces its arguments here, on the server, and
+// every gate judges the edited call when it runs.
+
+const kindOf = (value: unknown): string =>
+  Array.isArray(value) ? `list of ${[...new Set(value.map(kindOf))].sort().join(" and ") || "nothing"}` : value === null ? "empty" : typeof value;
+
+/** Why this edit is refused, or undefined. An emptied list keeps its kind. */
+function editRefusal(original: Record<string, unknown>, edit: Record<string, unknown>): string | undefined {
+  for (const [key, value] of Object.entries(edit)) {
+    if (key.startsWith("_") || !(key in original)) return `"${key}" is not one of this draft's arguments`;
+    const [was, now] = [kindOf(original[key]), kindOf(value)];
+    const emptied = Array.isArray(value) && value.length === 0 && Array.isArray(original[key]);
+    if (was !== now && !emptied) return `"${key}" is ${was} and must stay that`;
+  }
+  return undefined;
+}
+
+type OpenDraft = StoredInboxItem & { deferredCall: DeferredCallRecord };
+
+export type DraftResult =
+  | { ok: true; item: InboxItem; toolName: string; args: Record<string, unknown>; edited: boolean }
+  | { ok: false; status: 400 | 404; error: string };
+
+const NOT_A_DRAFT: DraftResult = { ok: false, status: 404, error: "That item is not an agent's draft waiting for you" };
+
+function isOpenDraft(item: StoredInboxItem | undefined): item is OpenDraft {
+  return !!item && item.kind === "approval" && !!item.deferredCall && !!item.from
+    && item.needsYou && item.resolvedAt === undefined && item.dismissedAt === undefined;
+}
+
+function draftView(item: OpenDraft): DraftResult {
+  const { key: _key, dismissedAt: _dismissed, deferredCall: call, editedFrom, liveApprovalId: _live, appChatRequest: _app, ...view } = item;
+  return { ok: true, item: view, toolName: call.toolName, args: call.args, edited: editedFrom !== undefined };
+}
+
+/** A personal agent's open draft, for the user to read and change: the tool
+ *  and the arguments the call would run with. Never for any other parked
+ *  call, and never for an agent (the route is the user's). */
+export function draftOf(id: string): DraftResult {
+  const item = inboxStore().get(id);
+  return isOpenDraft(item) ? draftView(item) : NOT_A_DRAFT;
+}
+
+/** Change an open draft's arguments. The item is re-keyed to the edited call,
+ *  so the same call parked again by a later run is a new draft, not this one.
+ *  The arguments the run parked are kept beside it (`editedFrom`). */
+export function editApprovalDraft(id: string, edit: unknown): DraftResult {
+  if (!edit || typeof edit !== "object" || Array.isArray(edit)) return { ok: false, status: 400, error: "the edit is a set of arguments" };
+  if (!isOpenDraft(inboxStore().get(id))) return NOT_A_DRAFT;
+  let refusal: string | undefined;
+  const changed = inboxStore().editDraft(id, (item) => {
+    if (!item.from) return null;
+    refusal = editRefusal(item.deferredCall.args, edit as Record<string, unknown>);
+    if (refusal) return null;
+    const call = { ...item.deferredCall, args: { ...item.deferredCall.args, ...(edit as Record<string, unknown>) } };
+    return { args: call.args, body: approvalBody(call, true), key: approvalKey(call) };
+  });
+  if (refusal) return { ok: false, status: 400, error: refusal };
+  return changed && isOpenDraft(changed) ? draftView(changed) : NOT_A_DRAFT;
 }

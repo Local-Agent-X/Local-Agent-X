@@ -178,6 +178,16 @@ export const PERSONAL_AGENT_PROFILE: Profile = {
   askAfterInjectionExposure: [],
 };
 
+/** The personal-agent rules with these risks set free by the user: each runs
+ *  without asking, the rest still ask. With none freed this is
+ *  PERSONAL_AGENT_PROFILE itself. `decide` stays the one decision function. */
+export function personalAgentProfile(freed: readonly ToolRisk[]): Profile {
+  if (freed.length === 0) return PERSONAL_AGENT_PROFILE;
+  const rules = { ...PERSONAL_AGENT_PROFILE.rules };
+  for (const risk of freed) rules[risk] = "allow";
+  return { ...PERSONAL_AGENT_PROFILE, rules };
+}
+
 export const PROFILES: Record<ProfileName, Profile> = {
   Safe,
   Normal,

@@ -15,12 +15,12 @@ import { dirname as pathDirname, isAbsolute, normalize, resolve as pathResolve }
 import {
   decide,
   getProfile,
-  PERSONAL_AGENT_PROFILE,
+  personalAgentProfile,
   type Decision,
   type Profile,
 } from "./autonomy/profiles.js";
 import { loadProfileName, getSessionProfile } from "./autonomy/profile-store.js";
-import { boundAgentOf } from "./session/agent-binding.js";
+import { boundAgentFreedoms } from "./session/agent-binding.js";
 import { classifyToolRisk } from "./autonomy/risk.js";
 import { irreversibleToolReason } from "./irreversible-tools.js";
 import { declaredPaths, hasCapability, pathSpecsForCall, policyRowOf, shellCommandOf, TOOL_PATH_ARGS, wholeToolGrant } from "./tool-registry.js";
@@ -53,7 +53,8 @@ function currentProfileName(sessionId?: string): ReturnType<typeof loadProfileNa
  *  the personal-agent rules, whatever else is set; otherwise the session's own
  *  override (cron jobs) when one is pinned, else the persisted global one. */
 export function getActiveProfile(sessionId?: string): Profile {
-  if (boundAgentOf(sessionId) !== undefined) return PERSONAL_AGENT_PROFILE;
+  const freedoms = boundAgentFreedoms(sessionId);
+  if (freedoms) return personalAgentProfile(freedoms.risks);
   return getProfile(currentProfileName(sessionId));
 }
 

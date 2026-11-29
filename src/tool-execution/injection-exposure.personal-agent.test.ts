@@ -40,8 +40,10 @@ beforeEach(() => {
   process.env.LAX_DATA_DIR = dir;
   bindings = createAgentBindingStore(join(dir, "bindings.json"));
   _setAgentBindingsForTest(bindings);
-  // The agent holds every tool here: the floor is not the tool fence.
-  setBoundAgentSource({ toolRefusal: () => undefined, secretRefusal: () => undefined, connectors: () => [], label: () => undefined, identity: () => undefined });
+  // The agent holds every tool here: the floor is not the tool fence. It is
+  // also free to write to strangers, so a question below is the floor's and
+  // not first contact's (first-contact-gate.ts).
+  setBoundAgentSource({ toolRefusal: () => undefined, secretRefusal: () => undefined, connectors: () => [], freedoms: () => ({ risks: [], firstContact: true, privateToPublic: false }), label: () => undefined, identity: () => undefined });
 });
 
 afterEach(() => {

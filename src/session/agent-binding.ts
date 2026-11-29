@@ -17,6 +17,7 @@ import { join } from "node:path";
 import { getLaxDir } from "../lax-data-dir.js";
 import { createJsonStore, type JsonStore } from "../util/json-store.js";
 import { isPinnableSessionId } from "./model-pin.js";
+import type { ToolRisk } from "../tool-registry.js";
 
 export interface AgentBinding {
   agentId: string;
@@ -123,7 +124,22 @@ export interface BoundAgentSource {
   /** The agent's name and icon, and the job's name when a run is for one, as
    *  the inbox shows who an item is from; undefined when the agent is gone. */
   label(agentId: string, jobId?: string): { name: string; icon?: string; job?: string } | undefined;
+  /** What the user has let this agent do without asking (in a run for one job,
+   *  that job's freedoms too). */
+  freedoms(agentId: string, jobId?: string): BoundAgentFreedoms;
 }
+
+/** What a personal agent's session may do without asking: the risk classes the
+ *  user set free (autonomy/profiles.ts personalAgentProfile), and the two
+ *  switches that are not risk classes. Nothing here covers acting after a
+ *  planted-looking instruction: that cannot be freed. */
+export interface BoundAgentFreedoms {
+  risks: readonly ToolRisk[];
+  firstContact: boolean;
+  privateToPublic: boolean;
+}
+
+const NOTHING_FREED: BoundAgentFreedoms = { risks: [], firstContact: false, privateToPublic: false };
 
 /** The personal agent a session belongs to, as the inbox names it. */
 export interface BoundAgentLabel {
@@ -151,7 +167,12 @@ export function isBoundAgentRun(sessionId: string | undefined): boolean {
   return !!sessionId && !!agentBindings().get(sessionId)?.run;
 }
 
-const NOT_THE_AGENTS = (toolName: string): string =>
+/** The job a personal agent's background run is for, when it is for one. */
+export function boundAgentJobOf(sessionId: string | undefined): string | undefined {
+  return sessionId ? agentBindings().get(sessionId)?.run?.jobId : undefined;
+}
+
+const NOT_THE_AGENTS =(toolName: string): string =>
   `"${toolName}" is not one of this agent's tools; the user chooses them in the agent's settings`;
 
 /**
@@ -196,4 +217,12 @@ export function boundAgentLabel(sessionId: string | undefined): BoundAgentLabel 
   const binding = sessionId ? agentBindings().get(sessionId) : null;
   const label = binding ? source?.label(binding.agentId, binding.run?.jobId) : undefined;
   return binding && label ? { agentId: binding.agentId, ...label } : undefined;
+}
+
+/** What a personal agent's session may do without asking; undefined for every
+ *  other session. An agent that is gone, or no source, is free to do nothing. */
+export function boundAgentFreedoms(sessionId: string | undefined): BoundAgentFreedoms | undefined {
+  const binding = sessionId ? agentBindings().get(sessionId) : null;
+  if (!binding) return undefined;
+  return source?.freedoms(binding.agentId, binding.run?.jobId) ?? NOTHING_FREED;
 }

@@ -16,6 +16,7 @@ import { dirname, isAbsolute, join } from "node:path";
 import { FIX_THE_CLASS } from "../chunk-review/skeptic-bar.js";
 import { git, gitWritingCommit } from "../../agency/worktree-core.js";
 import { conflictedFiles } from "../../agency/worktree-merge-conflicts.js";
+import { gateConflictMarkers } from "../chunk-review/conflict-markers.js";
 import { PARKED_FOR_OWNER, setAsideRecordFor } from "../failure-recovery.js";
 import type { ParsedChunk } from "../plan-parser.js";
 import type { EmitFn } from "./types.js";
@@ -100,7 +101,11 @@ export function mergeCarriedWork(worktreePath: string, branch: string): { merged
  */
 function finishEarlierMerge(tree: string): { merged: boolean; detail: string; conflicted?: string[] } | null {
   try { git(["rev-parse", "--verify", "--quiet", "MERGE_HEAD"], tree); } catch { return null; }
-  const conflicted = conflictedFiles(tree);
+  // A worker combines the sides and is told the build commits for it, so it
+  // never stages them and git still lists each file as conflicted: chunk 9's
+  // combined files were handed back as conflicts after a restart (Shop
+  // Helper, 2026-11-29). A file with no conflict marker left is combined.
+  const conflicted = conflictedFiles(tree).filter((file) => gateConflictMarkers(tree, [file]) !== null);
   if (conflicted.length) return { merged: false, conflicted, detail: `an earlier merge is still open, with conflicts in ${conflicted.join(", ")}` };
   git(["add", "-A"], tree);
   gitWritingCommit(["commit", "--no-edit"], tree);

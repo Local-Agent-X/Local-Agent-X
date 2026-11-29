@@ -127,10 +127,11 @@ describe("carry-over of a set-aside chunk", () => {
     expect(again).toMatchObject({ merged: false, conflicted: ["match.ts"] });
     expect(git(["status", "--porcelain"], wt)).toBe("UU match.ts");
 
-    // The worker combined the sides and staged them, then LAX restarted.
+    // The worker combined the sides and, told the build commits for it, never
+    // staged them (git still says UU), then LAX restarted.
     writeFileSync(join(wt, "match.ts"), "export const rule = 'rewritten on main'; // ratio spacing fix\n");
     writeFileSync(join(wt, "added.ts"), "export const extra = 1;\n");
-    git(["add", "match.ts"], wt);
+    expect(git(["status", "--porcelain"], wt)).toContain("UU match.ts");
     const resumed = mergeCarriedWork(wt, "autobuild/c3-6");
     expect(resumed.merged).toBe(true);
     expect(readFileSync(join(wt, "match.ts"), "utf8")).toContain("ratio spacing fix");

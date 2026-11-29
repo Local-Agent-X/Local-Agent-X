@@ -461,6 +461,15 @@ merging onto a red base.
 
 One line per closed item, newest first, with the commit that closed it.
 
+- **2026-11-28, Phase 0 item 4: the fast lane runs.** `.github/workflows/fast-lane.yml`
+  on every push to `main` and every pull request: type-check, size caps,
+  the codebase map, and the `canonical-loop`, `tool-execution`,
+  `tool-policy`, `ari-kernel` and `tools` tests (587 files in 93 s on a
+  developer machine). The full lane (`security.yml`) now also runs nightly
+  instead of weekly. The owner's call was the fast lane only: it is not a
+  required check, and item 3's second half (pull requests for everyone,
+  `enforce_admins`) is not done, so direct pushes still land.
+
 - **2026-10-02, Phase 0 item 5, first part: the board is open.** Labels
   `session-health`, `tool-reliability`, `gate`, `installer`, `experimental`.
   Follow-ups that lived in this log are now issues #5 (Windows flake class),

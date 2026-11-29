@@ -1,0 +1,72 @@
+name: Fast lane
+
+# The verdict on a change in minutes, not the hour the full lane takes
+# (security.yml: the whole suite on Ubuntu and Windows, desktop tests, replay,
+# the cage jobs). A red full-lane run was easy to stop watching: it reported
+# an hour after the push, by which time more had landed on top
+# (docs/PRODUCTION-MASTERPLAN.md, Phase 0 item 4).
+#
+# What runs here is the type-check, the structure checks an agent breaks most
+# (size caps, the codebase map) and the tests of the code every model call
+# passes through: the turn loop, tool dispatch and its gates, the tool policy
+# table, the security kernel and the tools. About two minutes of tests on a
+# developer machine.
+#
+# The full lane still runs on every push to main and every pull request, and
+# nightly. This lane is not a required check, and pull requests are not
+# required: the owner's call on 2026-11-28 was the fast lane only.
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+    branches: [main, master]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A pull request's superseded run is cancelled. Every push to main keeps its
+# own run, so each commit there gets a verdict of its own.
+concurrency:
+  group: fast-lane-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  # onnxruntime-node (kokoro-js -> @huggingface/transformers) fetches a Linux CUDA
+  # add-on at install from a release asset that is gone (404 since 2026-11-17);
+  # the CPU runtime ships in the package. Installs on Windows/macOS never fetch it.
+  ONNXRUNTIME_NODE_INSTALL_CUDA: skip
+
+jobs:
+  fast-lane:
+    name: Fast lane
+    runs-on: ubuntu-latest
+    # Ten minutes is the target. The limit sits above it so a slow runner is
+    # not a red run, and below the full lane so a hang still fails fast.
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Generate test manifest
+        run: npm run test:prepare
+
+      - name: Type-check
+        run: npx tsc --noEmit
+
+      - name: Size caps (code lines per file and per function)
+        run: npm run check:source-hygiene
+
+      - name: Codebase map is current
+        run: npm run check:codebase-map
+
+      - name: Core tests (turn loop, tool dispatch, tool policy, kernel, tools)
+        run: npx vitest run src/canonical-loop src/tool-execution src/tool-policy src/ari-kernel src/tools

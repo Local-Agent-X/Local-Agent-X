@@ -6,8 +6,10 @@ on:
   pull_request:
     branches: [main, master]
   schedule:
-    # Run weekly on Monday at 9am UTC (catches new CVEs in dependencies)
-    - cron: '0 9 * * 1'
+    # The full lane, nightly at 9am UTC: new CVEs in dependencies, and a
+    # flake or a runner change that no push happened to trigger. The quick
+    # verdict on each change is fast-lane.yml.
+    - cron: '0 9 * * *'
 
 permissions:
   contents: read

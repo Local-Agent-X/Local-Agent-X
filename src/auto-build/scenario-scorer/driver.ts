@@ -171,8 +171,14 @@ export async function pageTextAfter(page: Pick<Page, "$$eval">): Promise<string>
   return flat.length > PAGE_AFTER_CHARS ? `${flat.slice(0, PAGE_AFTER_CHARS)}…` : flat;
 }
 
+/** The pages a scenario's browser has been on, oldest first: one page per scenario run. */
+const visitedByPage = new WeakMap<object, string[]>();
+
 async function takeSnapshot(page: Page): Promise<string> {
   const url = page.url();
+  const visited = visitedByPage.get(page) ?? [];
+  if (url && url !== "about:blank" && !visited.includes(url)) visited.push(url);
+  visitedByPage.set(page, visited);
   const title = await page.title().catch(() => "");
   const { text: visibleText, controls, links } = await readVisiblePage(page);
   return [
@@ -180,7 +186,11 @@ async function takeSnapshot(page: Page): Promise<string> {
     `title: ${title}`,
     `visible-text (truncated): ${visibleText.slice(0, 2000)}`,
     `form-fields: ${controls.join(" | ")}`,
-    `links (text -> where it goes; navigate only to these, or click them): ${links.join(" | ") || "(none)"}`,
+    `links (text -> where it goes): ${links.join(" | ") || "(none)"}`,
+    // A scenario moves between parts of an app with no link between them
+    // (the dashboard and the demo shop): told to use only links, the planner
+    // would not go back to the dashboard and skipped three steps (2026-11-29).
+    `pages already visited this scenario (navigate back to any of these): ${visited.join(" | ") || "(none)"}`,
   ].join("\n");
 }
 

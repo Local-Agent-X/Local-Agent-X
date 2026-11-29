@@ -84,8 +84,9 @@ export function buildStepPlannerPrompt(input: ChooseStepActionInput): string {
     `  - click  → button, link, or option the step says to interact with\n` +
     `  - fill   → form field; value is what to type (use scenario context for values like "Maria Lopez")\n` +
     `  - fill with a length → a step that needs N characters (a limit, an overflow): value "a" and value_length N, never the text written out\n` +
-    `  - navigate → only when the step says to load a different URL; a path like /demo/ is fine. To reach another page ` +
-    `of the app, click its link from the snapshot's links, or navigate to a link's exact target (an app may route with #/...); never guess a path\n` +
+    `  - navigate → when the step says to load a URL or go to another page: a path the step names (like /demo/), a link's ` +
+    `exact target from the snapshot (an app may route with #/...), or a page already visited this scenario. Prefer those to ` +
+    `guessing a path; going back to a page already visited is always allowed\n` +
     `  - skip is never for a field or button the step names and the snapshot lists: fill or click it\n` +
     `  - assert-text → step is checking a UI condition (e.g. "Verifies the change saved")\n` +
     `  - skip   → step describes thinking, decisions, or actions outside the browser (e.g. "Skips Stripe Connect (will set up tomorrow)")\n` +

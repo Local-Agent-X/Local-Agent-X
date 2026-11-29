@@ -157,3 +157,19 @@ describe("what the driver types and opens", () => {
     expect(fillText({ value: "x", valueLength: -1 })).toBe("x");
   });
 });
+
+// Told to use only the page's links, the planner would not go back from the
+// demo shop to the dashboard, which no link joins, and skipped three steps.
+describe("the planner's view of where it has been", () => {
+  it("lists every page the scenario has visited, so it can go back", async () => {
+    let url = "http://127.0.0.1:5173/#/budget";
+    const { page } = fakePage();
+    (page as unknown as { url: () => string }).url = () => url;
+    const seen: string[] = [];
+    const plan = vi.fn(async (input: { snapshot: string }) => { seen.push(input.snapshot); return { action: "done" as const }; });
+    await runStep(page, "Open the budget page", "s", 1, plan);
+    url = "http://127.0.0.1:5173/demo/";
+    await runStep(page, "Ask a question on the demo shop", "s", 2, plan);
+    expect(seen[1]).toContain("pages already visited this scenario (navigate back to any of these): http://127.0.0.1:5173/#/budget | http://127.0.0.1:5173/demo/");
+  });
+});

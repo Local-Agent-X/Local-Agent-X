@@ -1,0 +1,89 @@
+/**
+ * A personal agent's background runs: a job on its schedule, or the agent
+ * asked to do something while nobody is in its chat. Every run goes through
+ * the one spawn door (invoke.ts) and is homed in the agent's standing chat:
+ * its report lands there and in the inbox, and it browses and reads as that
+ * chat's child.
+ *
+ * The run's session is bound to the agent (session/agent-binding.ts), so the
+ * same rules hold as in its chat: only its tools, only its connectors' secrets
+ * and hosts, the personal-agent approval rules (draft and wait: nobody is
+ * there to ask, so what would ask waits in the inbox), and the stop after
+ * reading a planted instruction. A run for one job holds that job's connectors
+ * only.
+ */
+import { AgentTemplateStore } from "../agent-store/index.js";
+import { agentBindings } from "../session/agent-binding.js";
+import { invokeDefinition } from "./invoke.js";
+import { PersonalAgentError, connectorsFor, isPersonalAgent, personalAgentIdentity, type PersonalAgentTemplate } from "./personal.js";
+import type { PersonalAgentJob, RunRef } from "./types.js";
+
+/** The session a run's tools execute under (server/handler-events.ts). */
+export const runSessionOf = (runId: string): string => `agent-${runId}`;
+
+/** The tools a run starts with: what the agent started with, and what the
+ *  connectors it holds for this run carry. */
+export function personalRunTools(template: PersonalAgentTemplate, jobId?: string): string[] {
+  const carried = connectorsFor(template.personal, jobId).flatMap((connector) => connector.toolNames());
+  return [...new Set([...template.allowedTools, ...carried])];
+}
+
+/** What a background run is told: who it is, what this run is for, and how to
+ *  work with nobody watching. */
+export function personalRunPrompt(template: PersonalAgentTemplate, job?: PersonalAgentJob): string {
+  return [
+    personalAgentIdentity(template),
+    "## This run",
+    job
+      ? `You are running your "${job.name}" job on your own: ${job.purpose}`
+      : "You were asked to do the task below on your own.",
+    "Nobody is watching this run, and you cannot ask the user anything during it. Read, check and prepare everything you can.",
+    "Anything that sends, posts, pays, deletes or changes something outside this computer waits for the user's approval: make the call once, complete and ready to go, and it is put in their inbox as a draft. A call held that way has not happened. Do not retry it, do not look for another way to do it, and carry on with the rest.",
+    "Finish with a short report for the user: what you found, what you did, and each thing that is waiting for their approval.",
+  ].join("\n\n");
+}
+
+export interface PersonalRunRequest {
+  agentId: string;
+  /** The job the run is for; absent for a one-off task. */
+  jobId?: string;
+  /** What to do; a job's run defaults to the job itself. */
+  task?: string;
+  /** True when the app composed `task` (a schedule firing), false when a person typed it. */
+  appAuthored: boolean;
+}
+
+/**
+ * Start a background run of a personal agent. Throws PersonalAgentError when
+ * the agent or job does not exist, the job is paused, or the agent has lost
+ * its chat (a run has nowhere to report).
+ */
+export function startPersonalAgentRun(request: PersonalRunRequest, store = AgentTemplateStore.getInstance()): RunRef {
+  const template = store.get(request.agentId);
+  if (!isPersonalAgent(template)) throw new PersonalAgentError("No such agent", 404);
+  const job = request.jobId ? template.personal.jobs.find((candidate) => candidate.id === request.jobId) : undefined;
+  if (request.jobId && !job) throw new PersonalAgentError("No such job", 404);
+  const chatId = agentBindings().chatOf(template.id);
+  if (!chatId) throw new PersonalAgentError(`${template.name} has no chat to report to`, 409);
+  const task = request.task?.trim() || (job ? `Run your "${job.name}" job now: ${job.purpose}` : "");
+  if (!task) throw new PersonalAgentError("a run needs a task or a job", 400);
+
+  const ref = invokeDefinition(
+    {
+      id: template.id,
+      name: template.name,
+      role: template.role,
+      description: template.description,
+      ...(template.icon ? { icon: template.icon } : {}),
+      ...(template.defaultModel ? { defaultModel: template.defaultModel } : {}),
+      systemPrompt: personalRunPrompt(template, job),
+      allowedTools: personalRunTools(template, job?.id),
+    },
+    task,
+    { parentSessionId: chatId, nameOverride: job ? `${template.name} · ${job.name}` : template.name, harnessAuthoredTask: request.appAuthored },
+  );
+  // Before the run's first model call, so before any tool of it is resolved
+  // or called: invokeDefinition returns as soon as the run is under way.
+  agentBindings().setRun(runSessionOf(ref.runId), template.id, job?.id);
+  return ref;
+}

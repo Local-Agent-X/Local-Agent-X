@@ -27,6 +27,7 @@ import { AgentWorkspaceError, provisionAgentWorkspace, releaseAgentWorkspace, ty
 import { installWorktreeDependencies } from "../agency/worktree-deps.js";
 import { requiredPromptPlan } from "../context/system-prompt-builder.js";
 import { OP_TYPE } from "../ops/op-types.js";
+import { hiddenForSession } from "../tool-registry.js";
 const logger = createLogger("server.handler-events");
 
 // AgentSpawnEvent / AgentResultEvent live in handler-events-agent-result.ts
@@ -115,14 +116,33 @@ function parentContextBlock(parent: Session | undefined): string {
 /** Who the agent is: its template's identity, or just its id for an ad-hoc run. */
 function identityBlockFor(
   agentId: string,
-  template: { id: string; name: string; role: string } | null | undefined,
+  template: { id: string; name: string; role: string; personal?: unknown } | null | undefined,
   reportsTo: string | undefined,
   projectName: string | undefined,
 ): string {
   if (!template) return `\n\nYour agent ID: ${agentId}\n`;
+  // A personal agent's run is told who it is by its own prompt (agents/personal-runs.ts), and holds no team tools.
+  if (template.personal) return "";
   return `\n\n--- YOUR IDENTITY ---\nAgent ID: ${template.id}\nName: ${template.name}\nRole: ${template.role}\n` +
     `${reportsTo ? `Reports to: ${reportsTo}` : "Reports to: Board (user)"}\n${projectName ? `Project: ${projectName}` : ""}\n` +
     `Use agent_whoami with agentId="${template.id}" to see your full status and assigned issues.\n--- END IDENTITY ---\n`;
+}
+
+/** The names a run's tool list is built from. A personal agent's run brings
+ *  its own (its starting tools and its connectors', agents/personal-runs.ts):
+ *  its template lists only what it started with. Any other template's list is
+ *  the template's, and an agent with no template gets the invocation's. */
+function runToolNames(template: { allowedTools?: string[]; personal?: unknown } | null, invocationTools: string[] | undefined): string[] | undefined {
+  const invoked = invocationTools && invocationTools.length > 0 ? invocationTools : undefined;
+  if (template?.personal && invoked) return invoked;
+  return template?.allowedTools && template.allowedTools.length > 0 ? template.allowedTools : invoked;
+}
+
+/** The tools of `tools` this session may hold: all of them, except in a
+ *  personal agent's run, which holds only that agent's (hiddenForSession). The
+ *  helpers every spawned agent is given (team, issues) are not a personal agent's. */
+function heldInSession<T extends { name: string }>(sessionId: string, tools: T[]): T[] {
+  return tools.filter((tool) => !hiddenForSession(tool.name, sessionId));
 }
 
 function adoptChildRunSession(runSessionId: string, parentSessionId: string | undefined, agentId: string): void {
@@ -207,15 +227,10 @@ export function registerHandlerEvents(deps: {
       // pass their tools through the invokeDefinition surface).
       const { resolveToolsForRequest } = await import("../tools/tool-search.js");
       const audience = role === "operator" ? "operator" : "spawned-agent";
-      const spawnedTools = resolveToolsForRequest(
-        {
-          audience,
-          templateAllowedTools: template?.allowedTools && template.allowedTools.length > 0
-            ? template.allowedTools
-            : (invocationTools && invocationTools.length > 0 ? invocationTools : undefined),
-        },
+      const spawnedTools = heldInSession(runSessionId, resolveToolsForRequest(
+        { audience, templateAllowedTools: runToolNames(template, invocationTools) },
         allAgentTools,
-      );
+      ));
 
       // Briefing assembly (USER.md + recent facts + task-relevant memory +
       // project brief + secrets + the integrations its tools reach) lives in

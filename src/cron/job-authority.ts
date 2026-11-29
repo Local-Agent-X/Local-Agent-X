@@ -20,8 +20,11 @@ import { samePlan } from "./job-secret-plan.js";
 /** The fields that decide what a mission does when it runs. */
 export const MISSION_CONTENT_FIELDS = ["prompt", "provider", "model"] as const;
 
-/** The fields only the user may set: each widens what an unattended run may do. */
-export const MISSION_GRANT_FIELDS = ["profile", "useSignedInBrowser", "secretPlan"] as const;
+/** The fields only the user may set: each widens what an unattended run may
+ *  do. `agent` makes the job run as an agent, with that agent's tools and
+ *  connectors: the user sets it by scheduling an agent's job in the agent's
+ *  settings, or a teammate's heartbeat on the Agents page (agent-jobs.ts). */
+export const MISSION_GRANT_FIELDS = ["profile", "useSignedInBrowser", "secretPlan", "agent"] as const;
 
 /** The grants a mission holds, as the fields set on it. */
 export type MissionGrants = Pick<CronJob, (typeof MISSION_GRANT_FIELDS)[number]>;
@@ -52,6 +55,12 @@ export function agentMissionRefusal(changes: Record<string, unknown>, job: CronJ
   if (changes.useSignedInBrowser !== undefined) {
     return "Only the user can let a mission browse with their signed-in browser, on the Missions page. Without that, the mission browses on its own profile, with no saved logins.";
   }
+  if (changes.agent !== undefined) {
+    return "Only the user can make a mission run as one of their agents: they schedule an agent's job in that agent's settings.";
+  }
+  if (job?.agent) {
+    return `Mission "${job.name}" is an agent's own scheduled job. Only the user changes it, in that agent's settings.`;
+  }
   if (changes.secretPlan !== undefined) {
     return "Only the user can choose the saved keys a mission may send, on the Missions page (\"Keys this job may use\"). Without that, each first send of a key to a site waits in their inbox.";
   }
@@ -73,6 +82,7 @@ export function locallyGrantedAuthority(incoming: CronJob, local: CronJob | unde
     ...(local.profile ? { profile: local.profile } : {}),
     ...(local.useSignedInBrowser ? { useSignedInBrowser: true } : {}),
     ...(local.secretPlan?.length ? { secretPlan: local.secretPlan } : {}),
+    ...(local.agent ? { agent: local.agent } : {}),
   };
 }
 
@@ -81,5 +91,6 @@ export function locallyGrantedAuthority(incoming: CronJob, local: CronJob | unde
 export function carriesForeignGrant(incoming: CronJob, granted: MissionGrants): boolean {
   if (incoming.profile !== undefined && incoming.profile !== granted.profile) return true;
   if (incoming.useSignedInBrowser !== undefined && incoming.useSignedInBrowser !== granted.useSignedInBrowser) return true;
+  if (incoming.agent !== undefined && JSON.stringify(incoming.agent) !== JSON.stringify(granted.agent)) return true;
   return incoming.secretPlan !== undefined && !samePlan(incoming.secretPlan, granted.secretPlan);
 }

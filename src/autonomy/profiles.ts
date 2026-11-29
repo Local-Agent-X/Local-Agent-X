@@ -150,6 +150,34 @@ const Autonomous: Profile = {
   askAfterInjectionExposure: [],
 };
 
+// What a personal agent's sessions run under (its standing chat and its
+// background runs, session/agent-binding.ts), whatever profile the user picked
+// for themselves: it reads and prepares on its own, and asks before anything
+// that leaves the machine or cannot be taken back. Draft and wait. In a
+// background run nobody is there to ask, so the call waits in the user's inbox
+// (tool-execution/deferred-call.ts). Not one of the profiles a user picks, so
+// it is not in PROFILES.
+//
+// Its askAfterInjectionExposure is never read: a personal agent's session that
+// read a planted-looking instruction stops acting on its own altogether, with
+// no setting to turn that off (tool-execution/injection-exposure.ts).
+export const PERSONAL_AGENT_PROFILE: Profile = {
+  name: "Personal agent",
+  rules: {
+    "safe": "allow",
+    "network-read": "allow",
+    "workspace-write": "ask",
+    "shell": "ask",
+    "network-write": "ask",
+    "external-comms": "ask",
+    "destructive": "ask",
+    "money": "ask",
+    "secrets": "ask",
+    "publish": "ask",
+  },
+  askAfterInjectionExposure: [],
+};
+
 export const PROFILES: Record<ProfileName, Profile> = {
   Safe,
   Normal,

@@ -83,6 +83,14 @@ export interface PersonalAgentJob {
   name: string;
   /** What the job covers, in the user's words. */
   purpose: string;
+  /** The connectors this job uses, out of the agent's switched-on ones. A
+   *  background run for the job holds these only. Absent: all of the agent's. */
+  connectors?: string[];
+  /** When the job runs on its own (a mission schedule, cron/). Absent: only
+   *  when asked. Set only by the user. */
+  schedule?: string;
+  /** A scheduled job the user paused. */
+  paused?: boolean;
 }
 
 /** What makes an agent definition a personal agent (agents/personal.ts): a

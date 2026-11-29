@@ -49,6 +49,13 @@ export interface CronJob {
    *  mission off after its scheduled run (cron-service-execute.ts
    *  finishOneTime), keeping it with its history and report. Undefined = recurring. */
   once?: boolean;
+  /** The agent this job runs as: its run goes through the agent spawn door
+   *  with that agent's tools, model and rules, not the mission runner
+   *  (cron/agent-jobs.ts). `jobId` names a personal agent's job; `projectId` a
+   *  project teammate's heartbeat. Authority the user grants
+   *  (job-authority.ts): the agent may not set or change it, and sync never
+   *  carries it in. */
+  agent?: AgentJobLink;
   lastRun?: string;
   lastResult?: string;
   lastReportPath?: string;
@@ -58,6 +65,16 @@ export interface CronJob {
   lastSuccessAt?: string;
   createdAt: string;
 }
+
+export interface AgentJobLink {
+  agentId: string;
+  jobId?: string;
+  projectId?: string;
+}
+
+/** Runs a job that belongs to an agent, to its end. Registered by the server
+ *  (server/background-jobs/cron-runner.ts). */
+export type AgentJobHandler = (job: CronJob & { agent: AgentJobLink }, ctx: ExecuteContext) => Promise<ExecuteResult>;
 
 export interface CronSettings {
   enabled: boolean;

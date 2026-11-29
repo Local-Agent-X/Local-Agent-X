@@ -199,24 +199,97 @@ var laxPersonalAgents = (function () {
     name.focus();
   }
 
-  function jobRow(job) {
-    var row = el('div', 'agent-job-row');
+  /** One job: what it is, when it runs on its own, and what it may use then. */
+  function jobRow(job, agent) {
+    var row = el('div', 'agent-job');
     row.dataset.jobId = job.id || '';
-    row.appendChild(input(job.name, 'Email', 60));
-    row.appendChild(area(job.purpose, 'What this job covers', 2, 2000));
+    var what = el('div', 'agent-job-row');
+    var name = input(job.name, 'Email', 60);
+    name.className += ' agent-job-name';
+    what.appendChild(name);
+    var purpose = area(job.purpose, 'What this job covers', 2, 2000);
+    purpose.className += ' agent-job-purpose';
+    what.appendChild(purpose);
     var remove = el('button', 'own-copy-btn quiet', '×');
     remove.type = 'button';
     remove.title = 'Remove this job';
     remove.setAttribute('aria-label', 'Remove this job');
     remove.addEventListener('click', function () { row.remove(); });
-    row.appendChild(remove);
+    what.appendChild(remove);
+    row.appendChild(what);
+
+    var when = el('div', 'agent-job-when');
+    var schedule = input(job.schedule || '', 'Runs on its own: 0 8 * * * or 30m. Blank: only when asked', 120);
+    schedule.className += ' agent-job-schedule';
+    schedule.setAttribute('aria-label', 'Schedule');
+    when.appendChild(schedule);
+    var paused = el('label', 'agent-job-paused');
+    var pausedBox = el('input');
+    pausedBox.type = 'checkbox';
+    pausedBox.className = 'agent-job-paused-box';
+    pausedBox.checked = !!job.paused;
+    paused.appendChild(pausedBox);
+    paused.appendChild(el('span', 'agent-card-label', 'Paused'));
+    when.appendChild(paused);
+    if (job.id && agent) {
+      var run = el('button', 'own-copy-btn quiet', 'Run now');
+      run.type = 'button';
+      run.title = 'Run this job in the background now. Its report lands in this chat; anything that sends or changes something waits for your approval.';
+      run.addEventListener('click', function () {
+        run.disabled = true;
+        apiFetch('/api/personal-agents/' + encodeURIComponent(agent.id) + '/jobs/' + encodeURIComponent(job.id) + '/run', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' })
+          .then(function (res) { run.textContent = res && res.ok ? 'Started' : 'Could not start'; })
+          .catch(function () { run.textContent = 'Could not start'; });
+      });
+      when.appendChild(run);
+    }
+    row.appendChild(when);
+    // Which of the agent's connectors a run of this job holds; filled once they have loaded.
+    var uses = el('div', 'agent-job-uses');
+    uses.dataset.connectors = job.connectors ? JSON.stringify(job.connectors) : '';
+    row.appendChild(uses);
     return row;
   }
 
+  /** Under each job, the agent's connectors it uses when it runs on its own.
+   *  All ticked means "whatever the agent has", so a connector switched on
+   *  later is included; unticking one narrows the job to the rest. */
+  function paintJobConnectors(jobs, agent, connected) {
+    var mine = connected.filter(function (c) { return (agent.connectors || []).indexOf(c.id) !== -1; });
+    Array.prototype.forEach.call(jobs.querySelectorAll('.agent-job-uses'), function (uses) {
+      uses.textContent = '';
+      uses.dataset.loaded = '1';
+      if (mine.length === 0) return;
+      var own = uses.dataset.connectors ? JSON.parse(uses.dataset.connectors) : null;
+      uses.appendChild(el('span', 'agent-card-label', 'On its own it may use:'));
+      mine.forEach(function (c) {
+        var label = el('label', 'agent-job-use');
+        var box = el('input');
+        box.type = 'checkbox';
+        box.value = c.id;
+        box.checked = !own || own.indexOf(c.id) !== -1;
+        label.appendChild(box);
+        label.appendChild(el('span', 'agent-card-label', c.name));
+        uses.appendChild(label);
+      });
+    });
+  }
+
   function readJobs(list) {
-    return Array.prototype.map.call(list.querySelectorAll('.agent-job-row'), function (row) {
-      var job = { name: row.querySelector('input').value.trim(), purpose: row.querySelector('textarea').value.trim() };
+    return Array.prototype.map.call(list.querySelectorAll('.agent-job'), function (row) {
+      var job = { name: row.querySelector('.agent-job-name').value.trim(), purpose: row.querySelector('.agent-job-purpose').value.trim() };
       if (row.dataset.jobId) job.id = row.dataset.jobId;
+      var schedule = row.querySelector('.agent-job-schedule').value.trim();
+      if (schedule) { job.schedule = schedule; if (row.querySelector('.agent-job-paused-box').checked) job.paused = true; }
+      var uses = row.querySelector('.agent-job-uses');
+      if (uses.dataset.loaded) {
+        var boxes = Array.prototype.slice.call(uses.querySelectorAll('input[type=checkbox]'));
+        var ticked = boxes.filter(function (box) { return box.checked; }).map(function (box) { return box.value; });
+        // All ticked is "whatever the agent has": nothing is sent, so nothing is pinned.
+        if (boxes.length > 0 && ticked.length < boxes.length) job.connectors = ticked;
+      } else if (uses.dataset.connectors) {
+        job.connectors = JSON.parse(uses.dataset.connectors);
+      }
       return job;
     }).filter(function (job) { return job.purpose; });
   }
@@ -267,13 +340,13 @@ var laxPersonalAgents = (function () {
     var instructions = field(box, 'Instructions', area(agent.instructions, 'How it should work for you', 4, 8000));
 
     box.appendChild(el('div', 'agent-card-section', 'Jobs'));
-    box.appendChild(el('div', 'collab-card-note', 'What it is for. Other agents read these to decide who can help.'));
+    box.appendChild(el('div', 'collab-card-note', 'What it is for. Other agents read these to decide who can help. A job with a schedule runs on its own: it reads and prepares, and anything that sends or changes something waits for your approval.'));
     var jobs = el('div', 'agent-jobs');
-    (agent.jobs || []).forEach(function (job) { jobs.appendChild(jobRow(job)); });
+    (agent.jobs || []).forEach(function (job) { jobs.appendChild(jobRow(job, agent)); });
     box.appendChild(jobs);
     var add = el('button', 'own-copy-btn quiet', '+ Add a job');
     add.type = 'button';
-    add.addEventListener('click', function () { jobs.appendChild(jobRow({ name: '', purpose: '' })); });
+    add.addEventListener('click', function () { jobs.appendChild(jobRow({ name: '', purpose: '' }, agent)); });
     box.appendChild(add);
 
     box.appendChild(el('div', 'agent-card-section', 'Connectors'));
@@ -282,7 +355,9 @@ var laxPersonalAgents = (function () {
     connectors.appendChild(el('div', 'collab-card-note', 'Loading…'));
     box.appendChild(connectors);
     apiFetch('/api/personal-agents/connectors').then(function (res) { return res && res.ok ? res.json() : null; }).then(function (data) {
-      paintConnectors(connectors, agent, data && Array.isArray(data.connectors) ? data.connectors : []);
+      var connected = data && Array.isArray(data.connectors) ? data.connectors : [];
+      paintConnectors(connectors, agent, connected);
+      paintJobConnectors(jobs, agent, connected);
     }).catch(function () { paintConnectors(connectors, agent, []); });
 
     box.appendChild(el('div', 'agent-card-section', 'Model'));

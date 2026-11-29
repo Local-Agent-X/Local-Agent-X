@@ -21,6 +21,8 @@ export interface Connector {
   /** Does this connector carry `toolName`? An HTTP integration: the raw
    *  API-request tools. Email: its mail tools. An MCP server: its own tools. */
   carries(toolName: string): boolean;
+  /** The names of the tools it carries, for building a run's tool list. */
+  toolNames(): string[];
   /** The vault entries it uses; an agent with it switched on may use these. */
   secrets: readonly string[];
   /** The one host an HTTP integration's API lives on. */
@@ -42,6 +44,7 @@ function integrationConnector(integration: IntegrationConfig): Connector {
     icon: integration.icon,
     description: integration.description,
     carries: (toolName) => tools.includes(toolName),
+    toolNames: () => [...tools],
     secrets: integration.credentials.map((credential) => credential.name),
     ...(apiHost ? { apiHost } : {}),
   };
@@ -56,6 +59,7 @@ function mcpConnector(serverName: string, toolCount: number): Connector {
     // By the server each tool was listed by, never by a name prefix: `git`
     // must not admit `github`'s tools.
     carries: (toolName) => mcpToolFacts(toolName)?.serverName === serverName,
+    toolNames: () => MCPManager.getInstance().getAllTools().filter((tool) => tool.mcpServerName === serverName).map((tool) => tool.name),
     secrets: [],
   };
 }

@@ -21,6 +21,7 @@ import { selectTools, type ToolSelection } from "../tools/tool-kits.js";
 import { allowedToolMatcher } from "../tools/tool-search.js";
 import type { PersonalAgentBlock, PersonalAgentJob } from "./types.js";
 import { connectorCallRefusal, connectorCarries, connectorSecretRefusal, grantedConnectors, parseConnectorGrants } from "./personal-connectors.js";
+import type { Connector } from "../integrations/connectors.js";
 
 /** What every personal agent starts with, chosen by purpose. */
 export const PERSONAL_AGENT_BASE_KIT: ToolSelection = {
@@ -101,12 +102,28 @@ function parseJobs(value: unknown): PersonalAgentJob[] {
   return value.map((raw) => {
     const job = (raw ?? {}) as Record<string, unknown>;
     const purpose = text(job.purpose, "a job's purpose", TEXT_MAX);
+    const schedule = typeof job.schedule === "string" ? job.schedule.trim() : "";
+    if (schedule.length > 120) throw new PersonalAgentError("a job's schedule is too long", 400);
+    if (job.connectors !== undefined && (!Array.isArray(job.connectors) || job.connectors.some((id) => typeof id !== "string"))) {
+      throw new PersonalAgentError("a job's connectors must be a list of connector ids", 400);
+    }
     return {
       id: typeof job.id === "string" && /^job-[a-f0-9]{8}$/.test(job.id) ? job.id : jobId(),
       name: typeof job.name === "string" && job.name.trim() ? text(job.name, "a job's name", NAME_MAX) : purpose.slice(0, NAME_MAX),
       purpose,
+      ...(Array.isArray(job.connectors) ? { connectors: [...new Set(job.connectors as string[])] } : {}),
+      ...(schedule ? { schedule } : {}),
+      ...(schedule && job.paused === true ? { paused: true } : {}),
     };
   });
+}
+
+/** The connectors a session of this agent holds: all that are switched on, or,
+ *  in a background run for one job that names its own, those of them. */
+export function connectorsFor(personal: PersonalAgentBlock, jobId?: string): Connector[] {
+  const granted = grantedConnectors(personal);
+  const job = jobId ? personal.jobs.find((candidate) => candidate.id === jobId) : undefined;
+  return job?.connectors ? granted.filter((connector) => job.connectors!.includes(connector.id)) : granted;
 }
 
 /**
@@ -206,24 +223,25 @@ const notTheAgents = (toolName: string): string =>
   `"${toolName}" is not one of this agent's tools; the user chooses them in the agent's settings`;
 
 /** Why this agent may not hold `toolName`, or, with `args`, make this call.
- *  It holds what it started with and what its switched-on connectors carry. */
-export function personalAgentToolRefusal(template: AgentTemplate | null, toolName: string, args?: Record<string, unknown>): string | undefined {
+ *  It holds what it started with and what its switched-on connectors carry
+ *  (in a background run for one job, that job's connectors). */
+export function personalAgentToolRefusal(template: AgentTemplate | null, toolName: string, args?: Record<string, unknown>, jobId?: string): string | undefined {
   if (!isPersonalAgent(template)) return notTheAgents(toolName);
   if (allowedToolMatcher(template.allowedTools)(toolName)) return undefined;
-  const granted = grantedConnectors(template.personal);
+  const granted = connectorsFor(template.personal, jobId);
   if (!connectorCarries(granted, toolName)) return notTheAgents(toolName);
   return args ? connectorCallRefusal(granted, toolName, args) : undefined;
 }
 
 setBoundAgentSource({
-  toolRefusal: (agentId, toolName, args) => personalAgentToolRefusal(AgentTemplateStore.getInstance().get(agentId), toolName, args),
-  secretRefusal(agentId, secretName) {
+  toolRefusal: (agentId, toolName, args, jobId) => personalAgentToolRefusal(AgentTemplateStore.getInstance().get(agentId), toolName, args, jobId),
+  secretRefusal(agentId, secretName, jobId) {
     const template = AgentTemplateStore.getInstance().get(agentId);
-    return connectorSecretRefusal(isPersonalAgent(template) ? grantedConnectors(template.personal) : [], secretName);
+    return connectorSecretRefusal(isPersonalAgent(template) ? connectorsFor(template.personal, jobId) : [], secretName);
   },
-  connectors(agentId) {
+  connectors(agentId, jobId) {
     const template = AgentTemplateStore.getInstance().get(agentId);
-    return isPersonalAgent(template) ? grantedConnectors(template.personal).map((connector) => connector.id) : [];
+    return isPersonalAgent(template) ? connectorsFor(template.personal, jobId).map((connector) => connector.id) : [];
   },
   identity(agentId) {
     const template = AgentTemplateStore.getInstance().get(agentId);

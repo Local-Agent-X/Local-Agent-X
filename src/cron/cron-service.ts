@@ -31,6 +31,8 @@ import {
 import { createCronTools as _createCronTools } from "./tools.js";
 import {
   DEFAULT_SETTINGS,
+  type AgentJobHandler,
+  type AgentJobLink,
   type CronJob,
   type CronSettings,
   type ExecuteHandler,
@@ -41,7 +43,7 @@ import type { ProfileName } from "../autonomy/profiles.js";
 import type { ImageEngine } from "../tools/image-tools/image-engine.js";
 import type { SecretPlanPair } from "./job-secret-plan.js";
 
-export type { CronJob, CronSettings, ExecuteResult, ExecuteContext, ExecuteHandler } from "./cron-service-types.js";
+export type { AgentJobHandler, AgentJobLink, CronJob, CronSettings, ExecuteResult, ExecuteContext, ExecuteHandler } from "./cron-service-types.js";
 
 /** The optional fields a job is created with, beyond name, schedule and prompt. */
 export interface CronJobOptions {
@@ -58,6 +60,8 @@ export interface CronJobOptions {
   /** false creates the mission switched off: one brought over from another
    *  app, which the user turns on once that app has stopped running it. */
   enabled?: boolean;
+  /** The agent the job runs as (cron/agent-jobs.ts is the only caller that sets it). */
+  agent?: AgentJobLink;
 }
 
 const logger = createLogger("cron-service");
@@ -75,6 +79,8 @@ export class CronService {
   settings: CronSettings = { ...DEFAULT_SETTINGS };
   /** @internal accessed by cron-service-execute.ts */
   executeHandler: ExecuteHandler | null = null;
+  /** @internal accessed by cron-service-execute.ts: runs a job that belongs to an agent */
+  agentJobHandler: AgentJobHandler | null = null;
   /** @internal accessed by cron-service-execute.ts */
   running = new Set<string>();
   private runAborts = new Map<string, AbortController>();
@@ -170,6 +176,7 @@ export class CronService {
   }
 
   onExecute(handler: ExecuteHandler): void { this.executeHandler = handler; }
+  onAgentJob(handler: AgentJobHandler): void { this.agentJobHandler = handler; }
   onChange(listener: () => void): void { this.changes.listen(listener); }
 
   /** Computed next-run time for a job, in ISO. Returns null if disabled / unscheduled. */
@@ -290,6 +297,7 @@ export class CronService {
       ...(opts?.useSignedInBrowser ? { useSignedInBrowser: true } : {}),
       ...(opts?.secretPlan?.length ? { secretPlan: opts.secretPlan } : {}),
       ...(opts?.once ? { once: true } : {}),
+      ...(opts?.agent ? { agent: opts.agent } : {}),
     };
     this.jobs_internal.set(id, job);
     this.saveJobs();

@@ -15,6 +15,9 @@ process.env.LAX_DATA_DIR = mkdtempSync(join(tmpdir(), "lax-personal-agent-routes
 const { AgentTemplateStore } = await import("../../agent-store/index.js");
 const { boundAgentOf } = await import("../../session/agent-binding.js");
 const { IntegrationRegistry, setActiveIntegrationRegistry } = await import("../../integrations/index.js");
+const { CronService } = await import("../../cron/cron-service.js");
+const { agentJobMissions } = await import("../../cron/agent-jobs.js");
+const { registerAgentRunDriver, _resetAgentRunDriverForTest } = await import("../../agents/runtime.js");
 const { handlePersonalAgentRoutes, PERSONAL_AGENTS_CHANGED_FRAME } = await import("./personal.js");
 const { handleAgentRoutes } = await import("./handlers.js");
 
@@ -22,6 +25,8 @@ type Args = Parameters<typeof handlePersonalAgentRoutes>;
 interface AgentBody { id: string; name: string; chatId: string | null; jobs: Array<{ id: string; name: string; purpose: string }> }
 
 const store = AgentTemplateStore.getInstance();
+const cron = new CronService(mkdtempSync(join(tmpdir(), "lax-personal-agent-routes-cron-")));
+cron.updateSettings({ enabled: false });
 const broadcastAll = vi.fn();
 const saveSession = vi.fn(async (_session: { id: string; title: string }) => {});
 
@@ -34,7 +39,7 @@ async function call(method: string, path: string, body: Record<string, unknown> 
     writeHead(status: number) { res.status = status; return res; },
     end(chunk?: string) { if (chunk) res.body = chunk; return res; },
   };
-  const ctx = { agentTemplateStore: store, broadcastAll, saveSession } as unknown as ServerContext;
+  const ctx = { agentTemplateStore: store, broadcastAll, saveSession, cronService: cron } as unknown as ServerContext;
   const handled = await handler(method, new URL(`http://127.0.0.1${path}`), req as unknown as Args[2], res as unknown as Args[3], ctx, role);
   return { handled, status: res.status, body: (res.body ? JSON.parse(res.body) : {}) as { error?: string; agent?: AgentBody; agents?: AgentBody[] } };
 }
@@ -123,6 +128,55 @@ describe("GET, PATCH and DELETE", () => {
     const viaRouter = await call("GET", "/api/personal-agents", undefined, "operator", handleAgentRoutes);
     expect(viaRouter.handled).toBe(true);
     expect((await call("GET", "/api/personal-agents-other", undefined, "operator")).handled).toBe(false);
+  });
+});
+
+describe("a job on a schedule", () => {
+  const scheduled = (extra: Record<string, unknown> = {}) => ({ jobs: [{ name: "Email", purpose: "Manage my email.", schedule: "0 8 * * *", ...extra }] });
+
+  it("becomes a mission that runs as the agent, follows a pause, and goes when the schedule or the agent does", async () => {
+    const { body } = await call("POST", "/api/personal-agents", { name: "Steve", job: "Manage my email." }, "operator");
+    const id = body.agent!.id;
+    expect(agentJobMissions(cron, id)).toEqual([]);
+    const saved = await call("PATCH", `/api/personal-agents/${id}`, scheduled(), "operator");
+    const jobId = saved.body.agent!.jobs[0].id;
+    expect(agentJobMissions(cron, id)).toMatchObject([{ name: "Steve · Email", schedule: "0 8 * * *", enabled: true, agent: { agentId: id, jobId } }]);
+    await call("PATCH", `/api/personal-agents/${id}`, scheduled({ id: jobId, paused: true }), "operator");
+    expect(agentJobMissions(cron, id)).toMatchObject([{ enabled: false, agent: { jobId } }]);
+    await call("PATCH", `/api/personal-agents/${id}`, { jobs: [{ id: jobId, name: "Email", purpose: "Manage my email." }] }, "operator");
+    expect(agentJobMissions(cron, id)).toEqual([]);
+    await call("PATCH", `/api/personal-agents/${id}`, scheduled({ id: jobId }), "operator");
+    expect(agentJobMissions(cron, id)).toHaveLength(1);
+    await call("DELETE", `/api/personal-agents/${id}`, undefined, "operator");
+    expect(agentJobMissions(cron, id)).toEqual([]);
+  });
+
+  it("refuses a schedule the scheduler cannot read, and changes neither the agent nor its missions", async () => {
+    const { body } = await call("POST", "/api/personal-agents", { name: "Steve", job: "Manage my email." }, "operator");
+    const id = body.agent!.id;
+    const bad = await call("PATCH", `/api/personal-agents/${id}`, { name: "Renamed", jobs: [{ name: "Email", purpose: "Manage my email.", schedule: "every other tuesday" }] }, "operator");
+    expect(bad.status).toBe(400);
+    expect(bad.body.error).toMatch(/is not a schedule/);
+    expect(store.get(id)!.name).toBe("Steve");
+    expect(agentJobMissions(cron, id)).toEqual([]);
+  });
+
+  it("can be run now by the user, and by no agent", async () => {
+    const started: string[] = [];
+    registerAgentRunDriver(async (req) => { started.push(req.task); return { result: "done", success: true }; });
+    try {
+      const { body } = await call("POST", "/api/personal-agents", { name: "Steve", job: "Manage my email." }, "operator");
+      const { id, jobs } = body.agent!;
+      expect((await call("POST", `/api/personal-agents/${id}/jobs/${jobs[0].id}/run`, {}, "agent")).status).toBe(403);
+      expect(started).toEqual([]);
+      const ran = await call("POST", `/api/personal-agents/${id}/jobs/${jobs[0].id}/run`, {}, "operator");
+      expect(ran.status).toBe(200);
+      expect((ran.body as unknown as { runId: string }).runId).toBeTruthy();
+      expect(started).toHaveLength(1);
+      expect((await call("POST", `/api/personal-agents/${id}/jobs/job-deadbeef/run`, {}, "operator")).status).toBe(404);
+    } finally {
+      _resetAgentRunDriverForTest();
+    }
   });
 });
 

@@ -3,9 +3,7 @@ import { jsonResponse, safeParseBody } from "../../server-utils.js";
 import type { AgentTemplate } from "../../agent-store/index.js";
 import { AgentTemplateSchema, validateBody } from "../../route-schemas.js";
 import { withoutPersonalAgentFields } from "../../agents/personal.js";
-import { createLogger } from "../../logger.js";
-
-const logger = createLogger("routes.agents.templates");
+import { applyHeartbeat } from "./heartbeat.js";
 
 export const handleAgentTemplateRoutes: RouteHandler = async (method, url, req, res, ctx, _role) => {
   const json = (status: number, data: unknown) => jsonResponse(res, status, data, req);
@@ -58,17 +56,7 @@ export const handleAgentTemplateRoutes: RouteHandler = async (method, url, req, 
     });
     ctx.projectStore.addAgent(projectId, id);
 
-    if (entry.heartbeatSchedule && entry.heartbeatEnabled) {
-      const projectRoster = rosterStore.listByProject(projectId);
-      const isManager = tpl.role === "ceo" || projectRoster.some((r) => r.reportsTo === id);
-      const managerProcedure = `THEN follow this MANAGER procedure:\n1. Call agent_team_list to see your team\n2. Call issue_list to see ALL open issues\n3. Review completed tasks: leave feedback\n4. Review blocked tasks: help unblock\n5. Assign unassigned work\n6. Create brief status update\n7. If report hasn't made progress, use agent_wakeup\n`;
-      const workerProcedure = `THEN follow this procedure:\n1. Review assigned issues — pick highest priority\n2. Call issue_checkout to lock it\n3. Read new comments\n4. Do the work\n5. Call issue_update to report\n6. If done, set status to "done"\n7. If blocked, set to "blocked" with comment\n8. Call issue_release when finished\n`;
-      const heartbeatPrompt = `You are ${tpl.name} (${tpl.role}), agent ID: ${id}. You are waking up for your scheduled check-in in project ${project.name}.\n\nFIRST: Call agent_whoami with agentId="${id}".\n\n` + (isManager ? managerProcedure : workerProcedure) + `\nYour instructions: ${tpl.systemPrompt}`;
-      try {
-        ctx.cronService.create(`heartbeat:${projectId}:${id}`, entry.heartbeatSchedule, heartbeatPrompt, true);
-        logger.info(`[heartbeat] Created heartbeat for ${tpl.name} in ${project.name}: ${entry.heartbeatSchedule}`);
-      } catch (e) { logger.warn(`[heartbeat] Failed to create: ${(e as Error).message}`); }
-    }
+    await applyHeartbeat(ctx, projectId, id);
     json(200, { template: tpl, roster: entry }); return true;
   }
 
@@ -79,9 +67,10 @@ export const handleAgentTemplateRoutes: RouteHandler = async (method, url, req, 
     const projectId = body?.projectId as string | undefined;
     if (!projectId) { json(400, { error: "projectId is required — fire is always a Project action" }); return true; }
     const { ProjectRosterStore } = await import("../../project-rosters.js");
-    try { await ctx.cronService.delete(`heartbeat:${projectId}:${id}`); } catch { /* might not exist */ }
     const removed = ProjectRosterStore.getInstance().remove(projectId, id);
     ctx.projectStore.removeAgent(projectId, id);
+    // With the roster entry gone, this removes the teammate's heartbeat mission.
+    await applyHeartbeat(ctx, projectId, id);
     json(removed ? 200 : 404, { ok: removed }); return true;
   }
 

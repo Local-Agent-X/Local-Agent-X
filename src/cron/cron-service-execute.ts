@@ -17,7 +17,9 @@ import {
   classifyStatus,
   extractErrorMessage,
   TRANSIENT_BACKOFF_MS,
+  type AgentJobLink,
   type CronJob,
+  type ExecuteContext,
   type ExecuteResult,
 } from "./cron-service-types.js";
 import type { CronService } from "./cron-service.js";
@@ -42,7 +44,11 @@ export async function runJob(
   const startMs = Date.now();
   try {
     logger.info(`[cron] Running job: ${job.name} (${job.id})${opts.manual ? " [manual]" : ""}`);
-    const raw = await svc.executeHandler(job.id, job.prompt, { scheduledAt, manual: opts.manual });
+    // A job that belongs to an agent runs as that agent, through the agent
+    // spawn door, never as a mission (agent-jobs.ts).
+    const raw = job.agent
+      ? await runAsAgent(svc, job as CronJob & { agent: AgentJobLink }, { scheduledAt, manual: opts.manual })
+      : await svc.executeHandler(job.id, job.prompt, { scheduledAt, manual: opts.manual });
     const result: ExecuteResult = typeof raw === "string" ? { output: raw } : raw;
     const finishedAt = new Date().toISOString();
     const durationMs = Date.now() - startMs;
@@ -85,7 +91,8 @@ export async function runJob(
       blocked: blockedCallsOfRun(result.sessionId),
     });
 
-    postCronOutcome(job, status === "success" ? summarize(result.output) : (job.lastErrorMessage || status), status === "success", result.sessionId);
+    // An agent's run posts its own result, under the agent's name, to the inbox and its chat.
+    if (!job.agent) postCronOutcome(job, status === "success" ? summarize(result.output) : (job.lastErrorMessage || status), status === "success", result.sessionId);
     maybeAutoPause(svc, job);
   } catch (e) {
     const finishedAt = new Date().toISOString();
@@ -120,6 +127,14 @@ export async function runJob(
     svc.running.delete(job.id);
     if (!opts.manual) finishOneTime(svc, job, retryPending);
   }
+}
+
+/** Run a job that belongs to an agent. With no agent runner registered the
+ *  job fails: it is never handed to the mission runner, which would run its
+ *  text with the main chat's tools. */
+function runAsAgent(svc: CronService, job: CronJob & { agent: AgentJobLink }, ctx: ExecuteContext): Promise<ExecuteResult> {
+  if (!svc.agentJobHandler) throw new Error(`Job "${job.name}" belongs to an agent, and no agent runner is registered`);
+  return svc.agentJobHandler(job, ctx);
 }
 
 /**

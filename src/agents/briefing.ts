@@ -30,6 +30,7 @@ import type { SecretsStore } from "../secrets.js";
 import { readProjectBrief } from "../memory/project-brief.js";
 import { createLogger } from "../logger.js";
 import { otherAgentsSection } from "../agency/other-agents-block.js";
+import { boundAgentConnectors, boundAgentSecretRefusal } from "../session/agent-binding.js";
 
 const logger = createLogger("agents.briefing");
 
@@ -49,7 +50,7 @@ export interface BriefingDeps {
   /** The agent's resolved project (from the roster), or null for ungrouped. */
   project?: { id: string; name: string } | null;
   /** The connected integrations, listed only for the tools the agent holds. */
-  integrations?: { getAgentContext(opts: { reachableWith: ReadonlySet<string> }): string };
+  integrations?: { getAgentContext(opts: { reachableWith: ReadonlySet<string>; onlyConnectors?: ReadonlySet<string> }): string };
   /** The names of the tools the agent was given. */
   toolNames?: readonly string[];
   /** The run's session, once its work folder is set: the other agents working
@@ -120,7 +121,9 @@ export async function buildBriefing(deps: BriefingDeps): Promise<string> {
     }
   }
 
-  const secrets = secretsStore.list().map(s => s.name).join(", ") || "(none)";
+  // A personal agent's run is told only the secrets its connectors use: the
+  // others are not its to use (session/agent-binding.ts).
+  const secrets = secretsStore.list().map(s => s.name).filter((name) => !boundAgentSecretRefusal(name, deps.sessionId)).join(", ") || "(none)";
 
   // Connected integrations the agent's own tools can reach (Slack over
   // http_request, mail over the email tools). A history-less agent has no
@@ -128,7 +131,7 @@ export async function buildBriefing(deps: BriefingDeps): Promise<string> {
   let integrationsBlock = "";
   if (deps.integrations && deps.toolNames) {
     try {
-      integrationsBlock = deps.integrations.getAgentContext({ reachableWith: new Set(deps.toolNames) });
+      integrationsBlock = deps.integrations.getAgentContext({ reachableWith: new Set(deps.toolNames), onlyConnectors: boundAgentConnectors(deps.sessionId) });
     } catch (e) {
       logger.warn(`integrations context failed: ${(e as Error).message}`);
     }

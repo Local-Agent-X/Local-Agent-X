@@ -28,6 +28,8 @@ import type { ToolResult } from "../types.js";
 import type { ToolCallContext } from "./context.js";
 import { humanMessageCount } from "./unnamed-delete-gate.js";
 import { addApprovalReason } from "./approval-card-text.js";
+import { boundAgentOf } from "../session/agent-binding.js";
+import { isReadOnlyCall } from "../tool-registry.js";
 
 interface Exposure {
   /** The tool and what it was pointed at, as the card names it. */
@@ -114,6 +116,18 @@ function currentExposure(ctx: ToolCallContext): Exposure | undefined {
 export function injectionExposureGate(ctx: ToolCallContext): void {
   const exposure = currentExposure(ctx);
   if (!exposure) return;
+  // A personal agent's session (its chat or a background run) stops acting on
+  // its own once it has read a planted-looking instruction: every call that is
+  // not a read is put to the user, whatever the agent has been set free to do.
+  // There is no setting for this. In a background run nobody can be asked, so
+  // each such call waits in the user's inbox for the rest of the run.
+  if (boundAgentOf(ctx.sessionId) !== undefined) {
+    if (!isReadOnlyCall(ctx.tc.name, ctx.args)) {
+      addApprovalReason(ctx, `Text in what ${exposure.source} returned looked like an injected instruction, orders planted there for the agent, `
+        + "and this action came after it. This agent does nothing on its own after reading one. Approve it only if you asked for this.");
+    }
+    return;
+  }
   const profile = getActiveProfile(ctx.sessionId);
   const risk = classifyToolRisk(ctx.tc.name);
   if (!profile.askAfterInjectionExposure.includes(risk)) return;

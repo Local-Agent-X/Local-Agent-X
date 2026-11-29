@@ -29,6 +29,7 @@ import { toolSchemaFormatForDispatch } from "../../providers/shared/tool-shape.j
 import { renderPromptSection, type RenderedPromptSection } from "../../context/system-prompt-builder.js";
 import type { CronJob } from "../../cron/cron-service-types.js";
 import { secretPlanPromptBlock, setJobSecretPlanSource } from "../../cron/job-secret-plan.js";
+import { runScheduledAgentJob } from "../../agents/scheduled-run.js";
 import { OP_TYPE } from "../../ops/op-types.js";
 import { provisionAgentWorkspace, releaseAgentWorkspace } from "../../agency/agent-workspace.js";
 
@@ -97,6 +98,9 @@ export function registerCronRunner(deps: CronRunnerDeps): void {
   broadcastMissionChanges(cronService, broadcastAll);
   setJobExistsCheck((jobId) => cronService.get(jobId) !== null);
   setJobSecretPlanSource((jobId) => cronService.get(jobId)?.secretPlan);
+  // A job that belongs to an agent (a personal agent's scheduled job, a
+  // teammate's heartbeat) runs as that agent, not through the runner below.
+  cronService.onAgentJob((job) => runScheduledAgentJob(job.agent, job.prompt));
 
   cronService.onExecute(async (jobId, prompt, _ctx) => {
     const missionStartMs = Date.now();

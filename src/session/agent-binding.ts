@@ -21,7 +21,15 @@ import { isPinnableSessionId } from "./model-pin.js";
 export interface AgentBinding {
   agentId: string;
   boundAt: string;
+  /** Present on a background run's session (`agent-<runId>`), absent on the
+   *  agent's standing chat. `jobId` is the job the run is for, when it is for
+   *  one: the run then holds only that job's connectors. */
+  run?: { jobId?: string };
 }
+
+/** A run's binding is kept after the run ends, so a call the user approves
+ *  from the inbox later still runs as that agent; then it is dropped. */
+const RUN_BINDING_KEPT_MS = 14 * 24 * 60 * 60 * 1000;
 
 interface BindingFile extends Record<string, unknown> {
   bindings: Record<string, AgentBinding>;
@@ -49,8 +57,22 @@ export function createAgentBindingStore(file: string | (() => string)) {
     },
     /** The agent's standing chat, or null. */
     chatOf(agentId: string): string | null {
-      const found = Object.entries(bindings()).find(([, binding]) => binding.agentId === agentId);
+      const found = Object.entries(bindings()).find(([, binding]) => binding.agentId === agentId && !binding.run);
       return found ? found[0] : null;
+    },
+    /** Bind a background run's session to its agent (and its job). Runs
+     *  bound long ago are dropped in the same write. */
+    setRun(sessionId: string, agentId: string, jobId?: string): AgentBinding {
+      if (!isPinnableSessionId(sessionId)) throw new Error("invalid session id");
+      const record: AgentBinding = { agentId, boundAt: new Date().toISOString(), run: jobId ? { jobId } : {} };
+      const oldest = Date.now() - RUN_BINDING_KEPT_MS;
+      change((draft) => {
+        for (const [id, binding] of Object.entries(draft)) {
+          if (binding.run && Date.parse(binding.boundAt) < oldest) delete draft[id];
+        }
+        draft[sessionId] = record;
+      });
+      return record;
     },
     set(sessionId: string, agentId: string): AgentBinding {
       if (!isPinnableSessionId(sessionId)) throw new Error("invalid session id");
@@ -58,7 +80,7 @@ export function createAgentBindingStore(file: string | (() => string)) {
       change((draft) => { draft[sessionId] = record; });
       return record;
     },
-    /** Drop every chat bound to `agentId`: the chats become ordinary ones. */
+    /** Drop every session bound to `agentId`: its chat becomes an ordinary one. */
     clearAgent(agentId: string): void {
       if (!Object.values(store.load().bindings).some((binding) => binding.agentId === agentId)) return;
       change((draft) => {
@@ -85,16 +107,17 @@ export function _setAgentBindingsForTest(store: AgentBindingStore | null): void 
   instance = store;
 }
 
-/** What the agents module knows about a bound chat's agent. Each answer for
- *  an agent that no longer exists is the refusing one. */
+/** What the agents module knows about a personal agent. Each answer for an
+ *  agent that no longer exists is the refusing one. `jobId` is set for a
+ *  background run that is for one job: it then holds only that job's connectors. */
 export interface BoundAgentSource {
   /** Why this agent may not hold this tool, or, given the call's arguments,
    *  make this call; undefined when it may. */
-  toolRefusal(agentId: string, toolName: string, args?: Record<string, unknown>): string | undefined;
+  toolRefusal(agentId: string, toolName: string, args?: Record<string, unknown>, jobId?: string): string | undefined;
   /** Why this agent may not use this stored secret; undefined when it may. */
-  secretRefusal(agentId: string, secretName: string): string | undefined;
+  secretRefusal(agentId: string, secretName: string, jobId?: string): string | undefined;
   /** The connectors switched on for this agent (integrations/connectors.ts ids). */
-  connectors(agentId: string): readonly string[];
+  connectors(agentId: string, jobId?: string): readonly string[];
   /** Who the agent is, as its chat's prompt says it; undefined when it is gone. */
   identity(agentId: string): string | undefined;
 }
@@ -106,41 +129,48 @@ export function setBoundAgentSource(next: BoundAgentSource | null): void {
   source = next;
 }
 
-/** The personal agent whose standing chat this is, or undefined for every other session. */
+/** The personal agent this session belongs to, its standing chat or one of its
+ *  background runs; undefined for every other session. */
 export function boundAgentOf(sessionId: string | undefined): string | undefined {
   return sessionId ? agentBindings().get(sessionId)?.agentId : undefined;
+}
+
+/** Is this session one of a personal agent's background runs (not its chat)? */
+export function isBoundAgentRun(sessionId: string | undefined): boolean {
+  return !!sessionId && !!agentBindings().get(sessionId)?.run;
 }
 
 const NOT_THE_AGENTS = (toolName: string): string =>
   `"${toolName}" is not one of this agent's tools; the user chooses them in the agent's settings`;
 
 /**
- * Why a bound chat may not hold this tool, or undefined: the session is not a
- * personal agent's chat, or its agent holds the tool. With the call's
+ * Why a personal agent's session may not hold this tool, or undefined: the
+ * session is no personal agent's, or its agent holds the tool. With the call's
  * arguments, also why this call may not be made (where a connector's request
  * may go). One answer for the schema (tool-registry.ts hiddenForSession) and
  * for dispatch (session/policy.ts).
  */
 export function boundAgentToolRefusal(toolName: string, sessionId: string | undefined, args?: Record<string, unknown>): string | undefined {
-  const agentId = boundAgentOf(sessionId);
-  if (agentId === undefined) return undefined;
-  return source ? source.toolRefusal(agentId, toolName, args) : NOT_THE_AGENTS(toolName);
+  const binding = sessionId ? agentBindings().get(sessionId) : null;
+  if (!binding) return undefined;
+  return source ? source.toolRefusal(binding.agentId, toolName, args, binding.run?.jobId) : NOT_THE_AGENTS(toolName);
 }
 
-/** Why a bound chat may not use this stored secret, or undefined: the session
- *  is not a personal agent's chat, or a connector switched on for its agent
- *  uses the secret. Asked wherever a vault secret is about to leave for a call. */
+/** Why a personal agent's session may not use this stored secret, or
+ *  undefined: the session is no personal agent's, or a connector switched on
+ *  for its agent uses the secret. Asked wherever a vault secret is about to
+ *  leave for a call. */
 export function boundAgentSecretRefusal(secretName: string, sessionId: string | undefined): string | undefined {
-  const agentId = boundAgentOf(sessionId);
-  if (agentId === undefined) return undefined;
-  return source ? source.secretRefusal(agentId, secretName) : `the stored secret "${secretName}" is not this agent's to use`;
+  const binding = sessionId ? agentBindings().get(sessionId) : null;
+  if (!binding) return undefined;
+  return source ? source.secretRefusal(binding.agentId, secretName, binding.run?.jobId) : `the stored secret "${secretName}" is not this agent's to use`;
 }
 
-/** The connectors switched on for a bound chat's agent; undefined for every
- *  other session (which is told about everything connected). */
+/** The connectors switched on for a personal agent's session; undefined for
+ *  every other session (which is told about everything connected). */
 export function boundAgentConnectors(sessionId: string | undefined): ReadonlySet<string> | undefined {
-  const agentId = boundAgentOf(sessionId);
-  return agentId === undefined ? undefined : new Set(source?.connectors(agentId) ?? []);
+  const binding = sessionId ? agentBindings().get(sessionId) : null;
+  return binding ? new Set(source?.connectors(binding.agentId, binding.run?.jobId) ?? []) : undefined;
 }
 
 /** The identity section of a bound chat's prompt; empty for every other session. */

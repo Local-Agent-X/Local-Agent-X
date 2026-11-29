@@ -1941,6 +1941,12 @@ body.chat-tiles-dragging .chat-tile,body.chat-tiles-dragging #chat-main{outline:
 .agent-job-row{display:flex;align-items:flex-start;gap:6px}
 .agent-job-row input{flex:0 0 30%;min-width:0}
 .agent-job-row textarea{flex:1;min-width:0}
+.agent-job{display:flex;flex-direction:column;gap:5px;padding-bottom:8px;border-bottom:1px dashed var(--border)}
+.agent-job-when{display:flex;align-items:center;gap:8px}
+.agent-job-when .agent-job-schedule{flex:1;min-width:0}
+.agent-job-paused,.agent-job-use{display:inline-flex;align-items:center;gap:4px;cursor:pointer}
+.agent-job-uses{display:flex;flex-wrap:wrap;align-items:center;gap:10px}
+.agent-job-uses:empty{display:none}
 .agent-card-danger{border-color:var(--danger,#c0392b);color:var(--danger,#c0392b)}
 .agent-connectors{display:flex;flex-direction:column;gap:6px}
 .agent-connector-row{display:flex;align-items:baseline;gap:8px;cursor:pointer}

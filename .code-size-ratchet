@@ -35,7 +35,6 @@ src/ops/tools/op-submit-async.ts#opSubmitAsyncTool.execute 114
 src/plugin-system.ts 366
 src/plugin-system.ts#PluginManager.loadPluginAtPath 136
 src/providers/adapters/openai-http.ts#OpenAIHttpAdapter.stream 137
-src/routes/agents/templates.ts#handleAgentTemplateRoutes 101
 src/routes/apps.ts#handleAppRoutes 208
 src/routes/bridges/auth/anthropic.ts#handleAnthropicAuthRoutes 103
 src/routes/bridges/auth/core-openai.ts#handleCoreAuthRoutes 101
@@ -54,7 +53,7 @@ src/security/layer/kernel-class-policy.ts#evaluateByKernelClass 132
 src/self-edit/sandbox.ts#runSelfEditInSandbox 198
 src/self-edit/tool.ts#selfEditTool.execute 117
 src/server/background-jobs/cron-runner.ts#cronService.onExecute:callback 166
-src/server/handler-events.ts#agentRunDriver 111
+src/server/handler-events.ts#agentRunDriver 106
 src/server/index.ts#startServer 120
 src/tool-execution/pre-dispatch.ts#assertToolCallAllowed 184
 src/tool-execution/require-approval.ts#requireApprovalPhase 162

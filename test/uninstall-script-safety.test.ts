@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
-import { readFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
@@ -71,6 +72,33 @@ describe("uninstaller safety invariants", () => {
     for (const file of [PS1, SH, NSH]) {
       const nonAscii = readFileSync(join(repoRoot, file)).filter(b => b > 127);
       expect(nonAscii.length, `${file} has non-ASCII bytes; PS 5.1 reads BOM-less .ps1 as ANSI`).toBe(0);
+    }
+  });
+});
+
+describe("Linux desktop app leftovers", () => {
+  // electron-builder writes `updaterCacheDirName: <package name>-updater` into
+  // the AppImage's app-update.yml, and electron-updater downloads the next
+  // AppImage under XDG_CACHE_HOME (else ~/.cache) in that folder.
+  const updaterCache = `${JSON.parse(read("desktop/package.json")).name.toLowerCase()}-updater`;
+
+  it("names the AppImage updater's download folder the build config makes", () => {
+    expect(read(SH)).toContain(`add_dir "\${XDG_CACHE_HOME:-$HOME/.cache}/${updaterCache}"`);
+  });
+
+  it.skipIf(process.platform !== "linux")("removes a downloaded AppImage update, in ~/.cache or XDG_CACHE_HOME", () => {
+    const home = mkdtempSync(join(tmpdir(), "lax-uninstall-home-"));
+    try {
+      const dryRun = (env: Record<string, string>) => execFileSync("bash", [join(repoRoot, SH), "--dry-run", "--yes"], {
+        encoding: "utf-8", env: { PATH: process.env.PATH ?? "/usr/bin:/bin", HOME: home, ...env },
+      });
+      mkdirSync(join(home, ".cache", updaterCache, "pending"), { recursive: true });
+      expect(dryRun({})).toContain(`desktop update cache -> ${join(home, ".cache", updaterCache)}`);
+      const xdg = join(home, "xdg-cache");
+      mkdirSync(join(xdg, updaterCache), { recursive: true });
+      expect(dryRun({ XDG_CACHE_HOME: xdg })).toContain(`desktop update cache -> ${join(xdg, updaterCache)}`);
+    } finally {
+      rmSync(home, { recursive: true, force: true });
     }
   });
 });

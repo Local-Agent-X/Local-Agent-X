@@ -91,6 +91,10 @@ else
   add_dir "$HOME/.config/Local Agent X" "Electron user data"
   add_dir "$HOME/.config/electron" "Electron user data (legacy)"
   add_dir "$HOME/.local/share/local-agent-x" "app data"
+  # Where the AppImage's updater downloads the next AppImage (electron-updater:
+  # XDG_CACHE_HOME or ~/.cache, then desktop/package.json's name + "-updater").
+  # A downloaded update not yet installed is a whole AppImage, ~250 MB.
+  add_dir "${XDG_CACHE_HOME:-$HOME/.cache}/local-agent-x-desktop-updater" "desktop update cache"
 fi
 
 if [ -n "$PROJECT_ROOT" ] && is_lax_source_tree "$PROJECT_ROOT"; then

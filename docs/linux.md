@@ -118,6 +118,10 @@ Everything is under your home directory
 | `~/.local/share/icons/local-agent-x.png` | its icon |
 | `~/.lax/uninstall/lax-uninstall.sh` | the uninstaller |
 
+Running, the app keeps its browser data in `~/.config/Local Agent X`, and its
+updater downloads the next AppImage into `~/.cache/local-agent-x-desktop-updater`
+(`$XDG_CACHE_HOME` when set).
+
 ## The two sandboxes, and user namespaces
 
 Two sandboxes need the kernel to let an ordinary user create a *user
@@ -235,7 +239,8 @@ bash ~/.lax/uninstall/lax-uninstall.sh            # keeps your data in ~/.lax
 bash ~/.lax/uninstall/lax-uninstall.sh --delete-data
 ```
 
-It removes the AppImage, the launcher, the menu entry and the icon. If you
+It removes the AppImage, the launcher, the menu entry, the icon, the app's
+browser data and the updater's download folder. If you
 installed the AppArmor profile, removing it needs sudo, so the uninstaller
 prints the commands instead:
 `sudo apparmor_parser -R /etc/apparmor.d/local-agent-x && sudo rm /etc/apparmor.d/local-agent-x`.

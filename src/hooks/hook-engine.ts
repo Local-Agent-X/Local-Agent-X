@@ -9,14 +9,19 @@
  * - HTTP hooks only POST to localhost/127.0.0.1 (no external exfiltration)
  * - PostToolUse hooks receive budgeted/sanitized results only
  * - Async hooks run detached (fire-and-forget, never block)
+ * - An observer hook that times out is skipped for HOOK_TIMEOUT_SUPPRESS_MS,
+ *   so a hung script cannot pile up a process per tool call. Policy hooks
+ *   (PreToolUse) are never skipped: each call gets the hook's own answer.
+ * - A command hook that times out is stopped with its whole process tree
  */
 
 import { execFile } from "node:child_process";
-import { readFileSync, existsSync } from "node:fs";
 import { join } from "node:path";
 import { getLaxDir } from "../lax-data-dir.js";
-import type { HookDefinition, HookEvent, HookEventContext, HookResult, HooksConfig } from "./hook-types.js";
+import { HOOK_EVENTS, type HookDefinition, type HookEvent, type HookEventContext, type HookResult } from "./hook-types.js";
+import { loadHooksConfig } from "./hook-config.js";
 import { CREDENTIAL_ENV_PREFIXES } from "../security/secrets/index.js";
+import { killProcessTree } from "../process-tree-kill.js";
 
 import { createLogger } from "../logger.js";
 const logger = createLogger("hooks.hook-engine");
@@ -27,6 +32,21 @@ interface SecurityEvaluator {
 
 const hooksPath = (): string => join(getLaxDir(), "hooks.json");
 const IS_WINDOWS = process.platform === "win32";
+
+/** How long an observer hook that timed out is skipped. An observer's answer
+ *  is ignored, so the skip changes how many processes a hung script costs, not
+ *  what any call gets. */
+export const HOOK_TIMEOUT_SUPPRESS_MS = 60_000;
+
+/** The most stdout (and, separately, stderr) a command hook may print. */
+const HOOK_MAX_OUTPUT_BYTES = 1024 * 1024;
+
+/** A hook's timeout in ms; 0 means none (command hooks; an http hook with 0
+ *  is aborted at once, as it always was). Rounded, so fractional seconds such
+ *  as 1.1 start instead of being refused by the runtime as a non-integer. */
+const hookTimeoutMs = (hook: HookDefinition): number => Math.round((hook.timeout ?? 30) * 1000);
+
+const hookLabel = (hook: HookDefinition): string => hook.name || `${hook.type}:${hook.event}`;
 
 function scrubEnv(): Record<string, string> {
   const clean: Record<string, string> = {};
@@ -73,9 +93,44 @@ export function parseHookDirective(output: string): {
   return directive;
 }
 
+/** The `HOOK_*` env vars a command hook reads (on top of the scrubbed env).
+ *  Args are exposed to COMMAND hooks only (a local script the user wrote,
+ *  running with a scrubbed env) so a rewriting hook can read what it is
+ *  rewriting; http hooks keep the existing no-raw-args rule. */
+export function hookCommandEnv(ctx: HookEventContext): Record<string, string> {
+  return {
+    HOOK_TOOL_NAME: ctx.toolName || "",
+    HOOK_TOOL_ARGS: ctx.toolArgs ? JSON.stringify(ctx.toolArgs).slice(0, 8000) : "",
+    HOOK_TOOL_RESULT: (ctx.toolResult || "").slice(0, 1000),
+    HOOK_TOOL_ERROR: (ctx.toolError || "").slice(0, 500),
+    HOOK_SESSION_ID: ctx.sessionId || "",
+    HOOK_EVENT: ctx.event,
+    HOOK_OP_ID: ctx.opId || "",
+    HOOK_OP_STATUS: ctx.opStatus || "",
+  };
+}
+
+/** The JSON body an http hook is POSTed. */
+export function hookHttpBody(ctx: HookEventContext): Record<string, unknown> {
+  return {
+    event: ctx.event,
+    toolName: ctx.toolName,
+    sessionId: ctx.sessionId,
+    timestamp: new Date().toISOString(),
+    // Only include result/error, never raw args (may contain sensitive data)
+    ...(ctx.toolResult ? { toolResult: ctx.toolResult.slice(0, 2000) } : {}),
+    ...(ctx.toolError ? { toolError: ctx.toolError.slice(0, 500) } : {}),
+    ...(ctx.opId ? { opId: ctx.opId } : {}),
+    ...(ctx.opStatus ? { opStatus: ctx.opStatus } : {}),
+  };
+}
+
 export class HookEngine {
   private hooks: HookDefinition[] = [];
   private security: SecurityEvaluator | null = null;
+  /** When each hook that timed out may run again (epoch ms). Keyed by the
+   *  loaded definition, so a reload of hooks.json starts every hook fresh. */
+  private suppressedUntil = new WeakMap<HookDefinition, number>();
 
   constructor(security?: SecurityEvaluator) {
     this.security = security ?? null;
@@ -86,15 +141,7 @@ export class HookEngine {
   setSecurity(security: SecurityEvaluator): void { this.security = security; }
 
   reload(): void {
-    try {
-      if (!existsSync(hooksPath())) { this.hooks = []; return; }
-      const config = JSON.parse(readFileSync(hooksPath(), "utf-8")) as HooksConfig;
-      this.hooks = Array.isArray(config.hooks) ? config.hooks : [];
-      logger.info(`[hooks] Loaded ${this.hooks.length} hooks from ${hooksPath()}`);
-    } catch (e) {
-      logger.warn(`[hooks] Failed to load hooks: ${(e as Error).message}`);
-      this.hooks = [];
-    }
+    this.hooks = loadHooksConfig(hooksPath());
   }
 
   private getHooks(event: HookEvent, toolName?: string): HookDefinition[] {
@@ -124,10 +171,10 @@ export class HookEngine {
         result = { continue: true, output: `Hook error: ${(e as Error).message}` };
       }
       result.durationMs = Date.now() - start;
-      const label = hook.name || `${hook.type}:${hook.event}`;
+      const label = hookLabel(hook);
       logger.info(`[hooks] ${label} → ${result.continue ? "continue" : "BLOCKED"} (${result.durationMs}ms)`);
       if (!result.continue) return result;
-      if (result.rewriteArgs && ctx.event === "PreToolUse") {
+      if (result.rewriteArgs && HOOK_EVENTS[ctx.event].canRewrite) {
         logger.info(`[hooks] ${label} rewrote args for ${ctx.toolName}`);
         effectiveArgs = result.rewriteArgs;
       }
@@ -145,12 +192,32 @@ export class HookEngine {
   }
 
   private runHookDetached(hook: HookDefinition, ctx: HookEventContext): void {
-    this.runHook(hook, ctx)
+    this.runUnlessSuppressed(hook, ctx)
       .then((r) => {
-        const label = hook.name || `${hook.type}:${hook.event}`;
-        logger.info(`[hooks] ${label} (async) → ${r.continue ? "ok" : "blocked"}`);
+        logger.info(`[hooks] ${hookLabel(hook)} (async) → ${r.continue ? "ok" : "blocked"}`);
       })
       .catch((e) => logger.warn(`[hooks] async hook error: ${(e as Error).message}`));
+  }
+
+  /** Run a detached hook unless it is an observer that timed out within the
+   *  last HOOK_TIMEOUT_SUPPRESS_MS. Only observers are skipped: a policy
+   *  event's hook (even an async one) always runs. Skipping a new run of a
+   *  policy hook while an earlier one is still in flight was considered and
+   *  left out: the new run could answer block, so skipping it could change
+   *  that call's outcome. */
+  private async runUnlessSuppressed(hook: HookDefinition, ctx: HookEventContext): Promise<HookResult> {
+    if (HOOK_EVENTS[ctx.event].kind !== "observer") return this.runHook(hook, ctx);
+    const until = this.suppressedUntil.get(hook);
+    if (until !== undefined && Date.now() < until) {
+      logger.info(`[hooks] ${hookLabel(hook)} skipped: it timed out recently; it runs again after ${new Date(until).toISOString()}`);
+      return { continue: true, output: "Hook skipped: it timed out recently" };
+    }
+    const result = await this.runHook(hook, ctx);
+    if (result.timedOut) {
+      this.suppressedUntil.set(hook, Date.now() + HOOK_TIMEOUT_SUPPRESS_MS);
+      logger.warn(`[hooks] ${hookLabel(hook)} timed out; skipping it for ${HOOK_TIMEOUT_SUPPRESS_MS / 1000}s`);
+    }
+    return result;
   }
 
   /** Protected so tests can subclass with a scripted hook runner. */
@@ -179,40 +246,44 @@ export class HookEngine {
       }
     }
 
-    const timeout = (hook.timeout ?? 30) * 1000;
+    const timeout = hookTimeoutMs(hook);
 
-    // Scrubbed env + hook-specific context vars. Args are exposed to COMMAND
-    // hooks only (a local script the user wrote, running with a scrubbed env)
-    // so a rewriting hook can read what it is rewriting; http hooks keep the
-    // existing no-raw-args rule.
-    const hookEnv = {
-      ...scrubEnv(),
-      HOOK_TOOL_NAME: ctx.toolName || "",
-      HOOK_TOOL_ARGS: ctx.toolArgs ? JSON.stringify(ctx.toolArgs).slice(0, 8000) : "",
-      HOOK_TOOL_RESULT: (ctx.toolResult || "").slice(0, 1000),
-      HOOK_TOOL_ERROR: (ctx.toolError || "").slice(0, 500),
-      HOOK_SESSION_ID: ctx.sessionId || "",
-      HOOK_EVENT: ctx.event,
-      HOOK_OP_ID: ctx.opId || "",
-      HOOK_OP_STATUS: ctx.opStatus || "",
-    };
+    // Scrubbed env + hook-specific context vars.
+    const hookEnv = { ...scrubEnv(), ...hookCommandEnv(ctx) };
+    const policy = HOOK_EVENTS[ctx.event].kind === "policy";
 
     // Platform-appropriate shell
     const shell = IS_WINDOWS ? "cmd.exe" : "bash";
     const shellArgs = IS_WINDOWS ? ["/c", cmd] : ["-c", cmd];
 
     return new Promise((resolve) => {
-      const child = execFile(shell, shellArgs, { timeout, maxBuffer: 1024 * 1024, env: hookEnv }, (error, stdout, stderr) => {
-        if (error && (error as Error & { killed?: boolean }).killed) {
-          resolve({ continue: true, output: `Hook timed out after ${timeout}ms` });
+      // The timeout is this timer, not execFile's: execFile's kills only the
+      // shell, which on Windows orphans whatever the script started. The tree
+      // goes first, then our ends of the pipes, so a survivor holding them
+      // cannot keep the hook waiting.
+      let timedOut = false;
+      const timer = timeout > 0 ? setTimeout(() => {
+        timedOut = true;
+        killProcessTree(child);
+        child.stdout?.destroy();
+        child.stderr?.destroy();
+      }, timeout) : undefined;
+      const child = execFile(shell, shellArgs, { maxBuffer: HOOK_MAX_OUTPUT_BYTES, env: hookEnv }, (error, stdout, stderr) => {
+        clearTimeout(timer);
+        if (timedOut) {
+          resolve({ continue: true, output: `Hook timed out after ${timeout}ms`, timedOut: true });
+          return;
+        }
+        if ((error as NodeJS.ErrnoException | null)?.code === "ERR_CHILD_PROCESS_STDIO_MAXBUFFER") {
+          resolve({ continue: true, output: `Hook stopped: it printed more than the ${HOOK_MAX_OUTPUT_BYTES / (1024 * 1024)} MB output limit` });
           return;
         }
         const output = (stdout || "").trim() + (stderr ? `\n${stderr.trim()}` : "");
         // A JSON directive on stdout refines the exit-code contract: explicit
         // continue/reason win over the exit code, and a rewrite is honored
         // only on a continuing PreToolUse hook.
-        const directive = ctx.event === "PreToolUse" ? parseHookDirective(stdout || "") : null;
-        const shouldContinue = directive?.continue ?? (ctx.event !== "PreToolUse" || !error);
+        const directive = policy ? parseHookDirective(stdout || "") : null;
+        const shouldContinue = directive?.continue ?? (!policy || !error);
         resolve({
           continue: shouldContinue,
           reason: shouldContinue ? undefined : (directive?.reason ?? `Hook blocked: ${output || "non-zero exit"}`),
@@ -238,30 +309,21 @@ export class HookEngine {
       }
     } catch { return { continue: true, output: `HTTP hook blocked: invalid URL` }; }
 
-    const timeout = (hook.timeout ?? 30) * 1000;
+    const timeout = hookTimeoutMs(hook);
     try {
       const res = await fetch(url, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          event: ctx.event,
-          toolName: ctx.toolName,
-          sessionId: ctx.sessionId,
-          timestamp: new Date().toISOString(),
-          // Only include result/error, never raw args (may contain sensitive data)
-          ...(ctx.toolResult ? { toolResult: ctx.toolResult.slice(0, 2000) } : {}),
-          ...(ctx.toolError ? { toolError: ctx.toolError.slice(0, 500) } : {}),
-          ...(ctx.opId ? { opId: ctx.opId } : {}),
-          ...(ctx.opStatus ? { opStatus: ctx.opStatus } : {}),
-        }),
+        body: JSON.stringify(hookHttpBody(ctx)),
         signal: AbortSignal.timeout(timeout),
       });
       const body = await res.text();
       // A JSON directive in the response body refines the status-code contract
       // (same shape as command-hook stdout). Note: http hooks never see the raw
       // args, so their rewrites are limited to what the event metadata supports.
-      const directive = ctx.event === "PreToolUse" ? parseHookDirective(body) : null;
-      const shouldContinue = directive?.continue ?? (ctx.event !== "PreToolUse" || res.ok);
+      const policy = HOOK_EVENTS[ctx.event].kind === "policy";
+      const directive = policy ? parseHookDirective(body) : null;
+      const shouldContinue = directive?.continue ?? (!policy || res.ok);
       return {
         continue: shouldContinue,
         reason: shouldContinue ? undefined : (directive?.reason ?? `Webhook returned ${res.status}`),
@@ -269,7 +331,8 @@ export class HookEngine {
         ...(shouldContinue && directive?.rewriteArgs ? { rewriteArgs: directive.rewriteArgs } : {}),
       };
     } catch (e) {
-      return { continue: true, output: `Webhook failed: ${(e as Error).message}` };
+      const timedOut = (e as Error).name === "TimeoutError";
+      return { continue: true, output: `Webhook failed: ${(e as Error).message}`, ...(timedOut ? { timedOut } : {}) };
     }
   }
 

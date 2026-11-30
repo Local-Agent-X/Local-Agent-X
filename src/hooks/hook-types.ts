@@ -6,13 +6,93 @@
  * - http: POST to a localhost webhook URL
  */
 
-// ── Hook Events (only events that are actually wired) ──
+// ── Hook Events ──
+//
+// Every event a hook can attach to is a row of HOOK_EVENTS, and an event
+// exists only while exactly one place in src fires it: hook-events.test.ts
+// scans for getHookEngine().fire / fireDetached and holds the table to the
+// fire sites in both directions. hooks.json is validated against this table
+// (hook-config.ts), so an event name the engine never fires is refused at
+// load instead of sitting in the config doing nothing.
 
-export type HookEvent =
-  | "PreToolUse"         // Before a tool executes — can block it or rewrite its args
-  | "PostToolUse"        // After a tool succeeds (runs after threat engine + budgeting)
-  | "PostToolUseFailure" // After a tool fails
-  | "Stop";              // When an op reaches a terminal state (fire-and-forget)
+/** `policy`: the engine waits for the hook and its answer decides whether the
+ *  tool call runs. `observer`: told after the fact; its answer is ignored. */
+export type HookEventKind = "policy" | "observer";
+
+/** What a hook that times out, cannot be reached, or throws does to the event.
+ *  `open`: the event proceeds as if the hook had said continue. (A command
+ *  hook's non-zero exit, or an http hook's non-2xx status, on a policy event is
+ *  not a failure: it is the hook's way of saying block.) */
+export type HookFailMode = "open";
+
+export interface HookEventSpec {
+  kind: HookEventKind;
+  failMode: HookFailMode;
+  /** Whether a hook's `{"rewriteArgs": {...}}` directive is honored. */
+  canRewrite: boolean;
+  /** The non-empty fields each transport carries for this event: the `HOOK_*`
+   *  env vars a command hook can read (every var is set; the rest are empty),
+   *  and the keys of an http hook's POST body. */
+  payload: { command: readonly string[]; http: readonly string[] };
+  /** The one module that fires this event. */
+  fireSite: string;
+}
+
+export const HOOK_EVENTS = {
+  /** Before a tool executes — can block it or rewrite its args. */
+  PreToolUse: {
+    kind: "policy",
+    // Today a PreToolUse hook that times out, is unreachable or throws lets the
+    // call through. Whether it should fail closed instead is pending the
+    // owner's decision; this row records the current behavior, not a choice.
+    failMode: "open",
+    canRewrite: true,
+    payload: {
+      command: ["HOOK_EVENT", "HOOK_TOOL_NAME", "HOOK_TOOL_ARGS", "HOOK_SESSION_ID"],
+      http: ["event", "toolName", "sessionId", "timestamp"],
+    },
+    fireSite: "src/tool-execution/enforce-policy.ts",
+  },
+  /** After a tool succeeds (runs after threat engine + budgeting). */
+  PostToolUse: {
+    kind: "observer",
+    failMode: "open",
+    canRewrite: false,
+    payload: {
+      command: ["HOOK_EVENT", "HOOK_TOOL_NAME", "HOOK_TOOL_ARGS", "HOOK_TOOL_RESULT", "HOOK_SESSION_ID"],
+      http: ["event", "toolName", "sessionId", "timestamp", "toolResult"],
+    },
+    fireSite: "src/tool-execution/audit-tool-call.ts",
+  },
+  /** After a tool fails. */
+  PostToolUseFailure: {
+    kind: "observer",
+    failMode: "open",
+    canRewrite: false,
+    payload: {
+      command: ["HOOK_EVENT", "HOOK_TOOL_NAME", "HOOK_TOOL_ARGS", "HOOK_TOOL_ERROR", "HOOK_SESSION_ID"],
+      http: ["event", "toolName", "sessionId", "timestamp", "toolError"],
+    },
+    fireSite: "src/tool-execution/audit-tool-call.ts",
+  },
+  /** When an op reaches a terminal state (fire-and-forget). */
+  Stop: {
+    kind: "observer",
+    failMode: "open",
+    canRewrite: false,
+    payload: {
+      command: ["HOOK_EVENT", "HOOK_SESSION_ID", "HOOK_OP_ID", "HOOK_OP_STATUS"],
+      http: ["event", "sessionId", "timestamp", "opId", "opStatus"],
+    },
+    fireSite: "src/canonical-loop/state-machine.ts",
+  },
+} as const satisfies Record<string, HookEventSpec>;
+
+export type HookEvent = keyof typeof HOOK_EVENTS;
+
+export function isHookEvent(name: string): name is HookEvent {
+  return Object.prototype.hasOwnProperty.call(HOOK_EVENTS, name);
+}
 
 // ── Hook Definition ──
 
@@ -29,7 +109,7 @@ export interface HookDefinition {
   url?: string;
   /** Optional tool name filter — only fire for this tool (e.g., "write", "bash") */
   toolFilter?: string;
-  /** Timeout in seconds (default: 30) */
+  /** Timeout in seconds (default: 30). 0 means no timeout for a command hook. */
   timeout?: number;
   /** If true, hook runs detached (fire-and-forget, never blocks) */
   async?: boolean;
@@ -55,12 +135,10 @@ export interface HookResult {
    * original args passed.
    */
   rewriteArgs?: Record<string, unknown>;
-}
-
-// ── Hook Config (loaded from ~/.lax/hooks.json) ──
-
-export interface HooksConfig {
-  hooks: HookDefinition[];
+  /** The hook ran past its timeout and was cut off; on an observer event the
+   *  engine then skips it for a while (hook-engine.ts) so a hung script cannot
+   *  pile up. */
+  timedOut?: boolean;
 }
 
 // ── Hook Event Context (passed to hook execution) ──

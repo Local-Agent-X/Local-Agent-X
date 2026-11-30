@@ -13,7 +13,7 @@ code lines (comments and blank lines are free; tiers, not raw counts, so trivial
 *Oversized*: non-test files over 350 code lines and functions (`file#function`) over 100 of
 their own — the source-hygiene caps; each is held at its size in `.code-size-ratchet`.
 
-**Totals:** 80 top-level dirs · 80 live · 0 with no live importer · 2318 non-test source files · 54 oversized · 283 nearing the size cap.
+**Totals:** 80 top-level dirs · 80 live · 0 with no live importer · 2319 non-test source files · 54 oversized · 283 nearing the size cap.
 
 ## Live directories (by how wired-in they are)
 
@@ -85,7 +85,7 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/publish-review/` | 6 | 10 | M |  |
 | `src/webrtc/` | 6 | 1 | S |  |
 | `src/embedding-providers/` | 4 | 8 | M |  |
-| `src/hooks/` | 4 | 3 | M |  |
+| `src/hooks/` | 4 | 4 | M |  |
 | `src/language-intel/` | 4 | 7 | M |  |
 | `src/routing/` | 4 | 6 | M |  |
 | `src/types/` | 4 | 3 | S |  |

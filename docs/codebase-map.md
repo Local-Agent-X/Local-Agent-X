@@ -13,7 +13,7 @@ code lines (comments and blank lines are free; tiers, not raw counts, so trivial
 *Oversized*: non-test files over 350 code lines and functions (`file#function`) over 100 of
 their own — the source-hygiene caps; each is held at its size in `.code-size-ratchet`.
 
-**Totals:** 81 top-level dirs · 81 live · 0 with no live importer · 2353 non-test source files · 53 oversized · 284 nearing the size cap.
+**Totals:** 81 top-level dirs · 81 live · 0 with no live importer · 2354 non-test source files · 52 oversized · 285 nearing the size cap.
 
 ## Live directories (by how wired-in they are)
 
@@ -58,10 +58,10 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/orchestrator/` | 19 | 24 | L |  |
 | `src/persistence/` | 18 | 3 | M |  |
 | `src/cognition/` | 17 | 34 | XL |  |
+| `src/anthropic-client/` | 16 | 23 | L | 1 |
 | `src/self-edit/` | 16 | 19 | L | 2 |
-| `src/anthropic-client/` | 15 | 23 | L | 1 |
 | `src/app-renderer/` | 14 | 7 | M | 1 |
-| `src/routes/` | 14 | 125 | XL | 13 |
+| `src/routes/` | 14 | 126 | XL | 12 |
 | `src/sync/` | 14 | 28 | L |  |
 | `src/agent-loop/` | 13 | 1 | S |  |
 | `src/app-scaffold/` | 12 | 7 | M |  |
@@ -283,7 +283,6 @@ Burn-down targets: find the job that grew and move it to a module named after it
 - `src/providers/adapters/openai-http.ts#OpenAIHttpAdapter.stream`
 - `src/routes/apps.ts#handleAppRoutes`
 - `src/routes/bridges/auth/anthropic.ts#handleAnthropicAuthRoutes`
-- `src/routes/bridges/auth/core-openai.ts#handleCoreAuthRoutes`
 - `src/routes/bridges/auth/xai.ts#handleXaiAuthRoutes`
 - `src/routes/bridges/cron.ts#handleCronRoutes`
 - `src/routes/bridges/protocols.ts#handleProtocolRoutes`
@@ -515,6 +514,7 @@ job. Comments are free: never cut them to fit.
 - `src/protocols/stats-tools.ts#protocol_stats.execute` — 70+ own code lines (cap 100)
 - `src/providers/sanitize.ts#sanitizeHistory` — 70+ own code lines (cap 100)
 - `src/routes/autopilot.ts#handleAutopilotRoutes` — 70+ own code lines (cap 100)
+- `src/routes/bridges/auth/core-openai.ts#handleCoreAuthRoutes` — 70+ own code lines (cap 100)
 - `src/routes/chat/delegation-handoff.ts#runDelegationHandoff` — 70+ own code lines (cap 100)
 - `src/routes/issues.ts#handleIssueRoutes` — 70+ own code lines (cap 100)
 - `src/screen-capture.ts#captureScreen` — 70+ own code lines (cap 100)

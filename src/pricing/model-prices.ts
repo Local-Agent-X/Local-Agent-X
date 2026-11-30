@@ -31,8 +31,6 @@ export const CACHE_WRITE_MULTIPLIER = 1.25;
 export const PRICING: Record<string, ModelPricing> = {
   // Anthropic (dated + short aliases)
   "claude-sonnet-4-6": { input: 3, output: 15 },
-  "claude-sonnet-4-5": { input: 3, output: 15 },
-  "claude-sonnet-4-5-20250929": { input: 3, output: 15 },
   "claude-fable-5": { input: 10, output: 50 },
   "claude-fable-5-1": { input: 10, output: 50, cacheRead: 0.025 },
   "claude-fable-5-2": { input: 8, output: 40, cacheRead: 0.025 }, // $0.20/MTok cache reads; Claude API reference 2026-11-03
@@ -82,6 +80,13 @@ export const PRICING: Record<string, ModelPricing> = {
   "gpt-6-rosalind": { input: 10, output: 50 },
   "gpt-6-sol": { input: 2, output: 10 },
   "gpt-6-luna": { input: 0.1, output: 0.5 },
+  // -healthcare variants: LiteLLM 2026-11-30, the same rates as their base
+  // models. Responses API only (LiteLLM mode "responses"), so priced but not
+  // offered: the chat adapter cannot drive them, as with the -pro tiers.
+  "gpt-6.2-astra-healthcare": { input: 8, output: 40, cacheRead: 0.05 },
+  "gpt-6.2-sol-healthcare": { input: 2, output: 10, cacheRead: 0.05 },
+  "gpt-6.1-sol-healthcare": { input: 2, output: 10, cacheRead: 0.05 },
+  "gpt-6-astra-healthcare": { input: 10, output: 50 },
   "gpt-5.6-sol": { input: 4, output: 20 },
   "gpt-5.6-terra": { input: 2, output: 12 },
   "gpt-5.6-luna": { input: 0.2, output: 1.2 },
@@ -107,8 +112,8 @@ export const PRICING: Record<string, ModelPricing> = {
   "o3": { input: 2, output: 8, cacheRead: 0.25 },
   // xAI (docs.x.ai/docs/models, read 2026-09-27: grok-4.7 / 4.6 / 4.5 $2/$6;
   // grok-4.3 + the 4.20 family $1.25/$2.50, cached $0.20). The undated 4.20
-  // ids and grok-code-fast are LiteLLM-only aliases of the dated rows, priced
-  // the same; bare "grok-4.20" sits after its variants for the prefix match.
+  // ids are LiteLLM-only aliases of the dated rows, priced the same; bare
+  // "grok-4.20" sits after its variants for the prefix match.
   "grok-4.7": { input: 2, output: 6, cacheRead: 0.25 }, // flagship per docs.x.ai, 500k ctx
   "grok-4.6": { input: 2, output: 6, cacheRead: 0.25 }, // 500k ctx
   "grok-4.5": { input: 2, output: 6, cacheRead: 0.15 }, // 500k ctx
@@ -120,7 +125,6 @@ export const PRICING: Record<string, ModelPricing> = {
   "grok-4.20-non-reasoning": { input: 1.25, output: 2.5, cacheRead: 0.16 },
   "grok-4.20-multi-agent": { input: 1.25, output: 2.5, cacheRead: 0.16 },
   "grok-4.20": { input: 1.25, output: 2.5, cacheRead: 0.16 },
-  "grok-code-fast": { input: 1, output: 2, cacheRead: 0.2 },
   // Gemini (≤200k context tier — ai.google.dev/gemini-api/docs/pricing, read
   // 2026-09-27). 3.6 / 3.7 / 3.8 Flash are promotional through 2026-12-31 and
   // double on 2027-01-01 — recheck then.

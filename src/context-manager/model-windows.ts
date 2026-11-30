@@ -35,6 +35,12 @@ const MODEL_CONTEXTS: Record<string, number> = {
   "gpt-6-rosalind": 922_000,
   "gpt-6-sol": 922_000,
   "gpt-6-luna": 922_000,
+  // -healthcare variants (Responses API only, priced not offered): LiteLLM
+  // 922,000 input, 2026-11-30.
+  "gpt-6.2-astra-healthcare": 922_000,
+  "gpt-6.2-sol-healthcare": 922_000,
+  "gpt-6.1-sol-healthcare": 922_000,
+  "gpt-6-astra-healthcare": 922_000,
   "gpt-5.6": 922_000,      // bare alias routes to Sol
   "gpt-5.6-sol": 922_000,
   "gpt-5.6-terra": 922_000,
@@ -55,8 +61,8 @@ const MODEL_CONTEXTS: Record<string, number> = {
   "gpt-4o-mini": 128_000,
   "o3-pro": 200_000,
   // xAI — docs.x.ai/docs/models, read 2026-09-27: grok-4.7 / 4.6 500k;
-  // grok-4.5 / 4.3 / 4.20 1M. The undated grok-4.20 ids and grok-code-fast
-  // are LiteLLM-only aliases of the dated rows.
+  // grok-4.5 / 4.3 / 4.20 1M. The undated grok-4.20 ids are LiteLLM-only
+  // aliases of the dated rows.
   // Probed 2026-10-31 (tmp/window-probe-xai.ts over the SuperGrok sign-in,
   // logs in reports/): grok-4.5 refuses 983,199 tokens with "input_too_large
   // … > 500000 tokens", so it is 500k on the lane whatever the docs page says
@@ -75,10 +81,9 @@ const MODEL_CONTEXTS: Record<string, number> = {
   "grok-4.20-non-reasoning": 1_000_000,
   "grok-4.20-multi-agent": 1_000_000,
   "grok-4.20": 1_000_000,
-  "grok-code-fast": 256_000,
   // Anthropic — the Models API / model catalog rates every model from Opus 4.6
-  // and Sonnet 4.6 on at 1M (LiteLLM agrees). Opus 4.5, Sonnet 4.5 and Haiku
-  // 4.5 are 200k: Sonnet 4.5's 1M was a beta-header feature LAX never sends.
+  // and Sonnet 4.6 on at 1M (LiteLLM agrees). Opus 4.5 and Haiku 4.5 are 200k.
+  // Sonnet 4.5 is gone: Anthropic retired it on 2026-11-30.
   "claude-opus-5-5": 1_000_000,
   "claude-fable-5": 1_000_000,
   "claude-fable-5-1": 1_000_000,
@@ -94,7 +99,6 @@ const MODEL_CONTEXTS: Record<string, number> = {
   "claude-opus-4-7": 1_000_000,
   "claude-opus-4-6": 1_000_000,
   "claude-sonnet-4-6": 1_000_000,
-  "claude-sonnet-4-5": 200_000, // pin: 1M on Sonnet 4.5 needs the context-1m beta header, which LAX does not send
   "claude-opus-4-5": 200_000,
   "claude-haiku-4-5": 200_000,
   // `[1m]` aliases predate the 1M default and resolve to the same ids.

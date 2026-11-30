@@ -55,7 +55,10 @@ VERDICT is RED if any finding is red, else AMBER if any is amber, else GREEN. GR
 No headings, no markdown, no prose, no summary — any other line makes the whole review unusable.`;
 
 function renderPart(part: ChangeSetPart, index: number): string {
-  const lines = [`Publish ${index + 1}: ${part.label}`, `Repository root: ${part.repoRoot}`, `Compared against: ${part.baseLabel}`];
+  const lines = [`Publish ${index + 1}: ${part.label}`];
+  // The label drops flags; the reviewer judges the target (`-P live`) from the command as run.
+  if (part.command) lines.push(`Command as run: ${part.command}`);
+  lines.push(`Repository root: ${part.repoRoot}`, `Compared against: ${part.baseLabel}`);
   if (part.includesWorkingTree) lines.push("The working tree ships: uncommitted and untracked (??) files below are part of it.");
   if (part.refs?.length) {
     lines.push("Refs this push would update:");

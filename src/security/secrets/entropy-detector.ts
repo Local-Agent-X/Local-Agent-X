@@ -201,8 +201,17 @@ function isCamelIdentifier(run: string): boolean {
   const letters = parts.filter(p => !/^[0-9]+$/.test(p));
   if (letters.length < 2 || parts.length - letters.length > 1) return false;
   if (!parts.every(p => CAMEL_PART.test(p) && (/^[A-Z0-9]+$/.test(p) || /[aeiouy]/i.test(p)))) return false;
-  return letters.filter(p => p.length < 3).length <= Math.max(1, Math.floor(letters.length / 3));
+  const shortNoise = letters.filter(p => p.length < 3 && !SHORT_WORDS.has(p.toLowerCase())).length;
+  return shortNoise <= Math.max(1, Math.floor(letters.length / 3));
 }
+
+// Two-letter English words, which read as words in an identifier, not as the
+// short noise a random key splits into. A tsconfig option
+// (`noFallthroughCasesInSwitch`: `no` and `In`) held a firebase deploy as
+// carrying a key (2026-11-30). Measured on 300k random 24-48 character keys
+// per alphabet, the keys this newly clears: letters only 59 (the CamelCase
+// rule already cleared 773), letters and digits 3.
+const SHORT_WORDS = new Set(["no", "in", "of", "to", "on", "by", "is", "at", "as", "or", "if", "up", "do", "be", "an", "it", "go", "so", "my", "we", "me", "us"]);
 
 // A name made of words with a short code in it: `Johnson-Health-Tech-
 // Maternity-and-Paternity-Leave-BNFT23_E304972_N1` (a Glassdoor page),

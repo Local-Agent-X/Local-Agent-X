@@ -52,7 +52,7 @@ export async function computeChangeSet(ops: PublishOperation[]): Promise<ChangeS
     seen.add(key);
     const result = await partFor(op);
     if ("reason" in result) unknown.push({ label: op.label, cwd: op.cwd, reason: result.reason, ...(result.unsafe ? { unsafe: true as const } : {}) });
-    else parts.push(result);
+    else parts.push(op.command ? { ...result, command: op.command } : result);
   }
   const identity = [
     ...parts.map((p) => p.identity),

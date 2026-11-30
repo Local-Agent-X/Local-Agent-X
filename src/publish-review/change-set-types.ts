@@ -36,6 +36,9 @@ export interface ChangeSetPart {
   kind: PublishKind;
   /** The command, e.g. `git push origin main`. */
   label: string;
+  /** The whole command line it came from (shell tools), flags included: the
+   *  label drops them, and `-P live` or `--project` is where a deploy goes. */
+  command?: string;
   repoRoot: string;
   /** git-push only. */
   refs?: RefUpdate[];

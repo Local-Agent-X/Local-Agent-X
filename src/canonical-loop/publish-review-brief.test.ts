@@ -26,6 +26,12 @@ function part(over: Partial<ChangeSetPart> = {}): ChangeSetPart {
 const cs = (parts: ChangeSetPart[], unknown: ChangeSet["unknown"] = []): ChangeSet => ({ parts, unknown, fingerprint: "f" });
 
 describe("buildPublishReviewBrief", () => {
+  it("shows the command as run, so a deploy's target flag is not read as missing", () => {
+    const brief = buildPublishReviewBrief(cs([part({ kind: "deploy", label: "firebase deploy", command: "npx firebase deploy --only hosting -P live" })]));
+    expect(brief).toContain("Publish 1: firebase deploy\nCommand as run: npx firebase deploy --only hosting -P live");
+    expect(buildPublishReviewBrief(cs([part()]))).not.toContain("Command as run");
+  });
+
   it("carries the mandate, what ships, the diff and the verbatim output contract", () => {
     const brief = buildPublishReviewBrief(cs([part()]));
     expect(brief).toContain("Line 1: VERDICT: RED | AMBER | GREEN");

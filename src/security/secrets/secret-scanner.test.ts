@@ -661,6 +661,8 @@ describe("scanForSecrets — high-entropy detector (false-positive traps stay cl
     // A Three.js download held for approval as carrying a token (2026-11-03).
     ["a CamelCase file name in a CDN URL", "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/shaders/LuminosityHighPassShader.js"],
     ["CamelCase identifiers with a short word or an acronym", "getElementsByClassName UnrealBloomPassToScreen WebGLRenderTargetCubeMap HTMLParserFactoryBuilder"],
+    // A firebase deploy held as carrying a key (2026-11-30): two two-letter words in a tsconfig option.
+    ["a tsconfig option with two short words", "\"noFallthroughCasesInSwitch\": true, \"noPropertyAccessFromIndexSignature\": true"],
     // The node_modules corpus (2026-11-03): a one-letter prefix, and CamelCase inside a path.
     ["a CamelCase name with a one-letter prefix", "baileys/lib/WAUSync/Protocols/USyncDisappearingModeProtocol.js"],
     ["a CamelCase name inside a path", "https://cdn.jsdelivr.net/npm/date-fns/esm/fp/eachDayOfIntervalWithOptions/index.js"],

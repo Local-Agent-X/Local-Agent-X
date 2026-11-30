@@ -240,6 +240,15 @@ describe("computeChangeSet — deploy (working tree ships)", () => {
     expect(part.baseLabel).toContain("origin/main");
   });
 
+  // A firebase deploy's reviewer, shown only "firebase deploy", said the deploy
+  // ran without `-P live` when it had it (2026-11-30).
+  it("carries the whole command line, flags included, for the reviewer", async () => {
+    const command = "npx firebase deploy --only hosting -P live 2>&1 | tail -15";
+    const [part] = (await computeChangeSet([{ ...deploy(), label: "firebase deploy", command }])).parts;
+    expect(part.label).toBe("firebase deploy");
+    expect(part.command).toBe(command);
+  });
+
   it("a branch with no upstream compares against the remote default branch", async () => {
     git(work, "checkout", "-q", "-b", "local-only");
     commit("x.ts", "x\n", "local commit");

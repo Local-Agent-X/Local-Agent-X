@@ -43,6 +43,20 @@ describe("machine-local fingerprint ledger", () => {
     expect(Object.keys(saved.approved).sort()).toEqual(["__proto__", "constructor", "toString"]);
   });
 
+  it("keeps a caller's detail with the approval, and drops it with the approval", () => {
+    const dir = dataDir();
+    const ledger = fingerprintLedger<{ parts: Record<string, string> }>("detail.json");
+    expect(ledger.approval(dir, "one")).toBeUndefined();
+    ledger.set(dir, "one", "f1", { parts: { a: "x" } });
+    expect(ledger.approval(dir, "one")).toMatchObject({ fingerprint: "f1", detail: { parts: { a: "x" } } });
+    expect(ledger.isApproved(dir, "one", "f1")).toBe(true);
+    ledger.set(dir, "one", "f2");
+    expect(ledger.approval(dir, "one")).not.toHaveProperty("detail");
+    ledger.set(dir, "one", null);
+    expect(ledger.approval(dir, "one")).toBeUndefined();
+    expect(ledger.approval(dir, "__proto__")).toBeUndefined();
+  });
+
   it("fails closed on a malformed ledger", () => {
     const dir = dataDir();
     const ledger = fingerprintLedger("broken.json");

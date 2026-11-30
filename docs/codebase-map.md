@@ -13,7 +13,7 @@ code lines (comments and blank lines are free; tiers, not raw counts, so trivial
 *Oversized*: non-test files over 350 code lines and functions (`file#function`) over 100 of
 their own — the source-hygiene caps; each is held at its size in `.code-size-ratchet`.
 
-**Totals:** 81 top-level dirs · 81 live · 0 with no live importer · 2340 non-test source files · 53 oversized · 283 nearing the size cap.
+**Totals:** 81 top-level dirs · 81 live · 0 with no live importer · 2341 non-test source files · 53 oversized · 284 nearing the size cap.
 
 ## Live directories (by how wired-in they are)
 
@@ -32,7 +32,7 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/data-lineage/` | 66 | 12 | L |  |
 | `src/browser/` | 60 | 100 | XL | 4 |
 | `src/agency/` | 59 | 42 | XL |  |
-| `src/chat-ws/` | 57 | 25 | L |  |
+| `src/chat-ws/` | 58 | 25 | L |  |
 | `src/tool-policy/` | 52 | 22 | L |  |
 | `src/local-runtimes/` | 45 | 28 | XL |  |
 | `src/threat/` | 43 | 13 | L |  |
@@ -73,7 +73,7 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/codex-client/` | 10 | 7 | M |  |
 | `src/plugin-system/` | 10 | 12 | L |  |
 | `src/bridge-voice/` | 9 | 6 | M |  |
-| `src/mcp-client/` | 9 | 20 | L | 1 |
+| `src/mcp-client/` | 9 | 21 | L | 1 |
 | `src/messaging-bridge/` | 9 | 4 | S |  |
 | `src/screen-stream/` | 9 | 12 | L |  |
 | `src/autopilot/` | 8 | 14 | L | 1 |
@@ -92,10 +92,10 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/slack-bridge/` | 4 | 4 | M |  |
 | `src/types/` | 4 | 3 | S |  |
 | `src/ios/` | 3 | 5 | S |  |
+| `src/local-grants/` | 3 | 1 | S |  |
 | `src/phone-push/` | 3 | 5 | M |  |
 | `src/skins/` | 3 | 5 | M |  |
 | `src/llm-dispatch/` | 2 | 3 | M |  |
-| `src/local-grants/` | 2 | 1 | S |  |
 | `src/manifest-generator/` | 2 | 8 | M |  |
 | `src/agent-migration/` | 1 | 9 | M |  |
 | `src/pricing/` | 1 | 1 | S |  |
@@ -577,6 +577,7 @@ job. Comments are free: never cut them to fit.
 - `src/response-classifier.ts#classifyCodexResponse` — 60+ own code lines (cap 100)
 - `src/routes/chat/run-chat-turn/canonical-run.ts#runCanonicalChat` — 60+ own code lines (cap 100)
 - `src/routes/health.ts#handleHealthRoutes` — 60+ own code lines (cap 100)
+- `src/routes/mcp-servers.ts#handleMcpServerRoutes` — 60+ own code lines (cap 100)
 - `src/routes/mcp.ts#handleMcpRoutes` — 60+ own code lines (cap 100)
 - `src/routes/settings/plugins.ts#handlePluginsRoutes` — 60+ own code lines (cap 100)
 - `src/routes/skins.ts#handleSkinRoutes` — 60+ own code lines (cap 100)

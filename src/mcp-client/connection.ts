@@ -13,8 +13,9 @@ import { type MCPStdioLaunch, MCPStdioTransport } from "./stdio-transport.js";
 import { MCPHttpTransport } from "./http-transport.js";
 import { remoteMcpSourceFingerprint } from "./remote-config.js";
 import { forgetMcpServerTools, recordMcpServerTools } from "./tool-facts.js";
-import { type MCPOfferedTool, screenRemoteTools } from "./remote-tools.js";
+import { type MCPOfferedTool, type MCPScreenedListing, screenRemoteTools } from "./remote-tools.js";
 import { McpServerDrivenLog, mcpServerTextForLog } from "./server-text.js";
+import { acceptMcpToolList, describeMcpToolReview, judgeMcpToolList, mcpToolListFingerprint, type MCPToolReview } from "./tool-pin.js";
 
 export { buildWindowsMcpSpawn, cmdQuote } from "./windows-spawn.js";
 
@@ -25,6 +26,9 @@ const KNOWN_NOTIFICATIONS = new Set([
   "notifications/tools/list_changed", "notifications/message", "notifications/progress", "notifications/cancelled",
   "notifications/resources/list_changed", "notifications/resources/updated", "notifications/prompts/list_changed",
 ]);
+
+/** The least time between the starts of two re-listings a remote server's tools/list_changed asks for. */
+export const MCP_RELIST_INTERVAL_MS = 10_000;
 
 /** Why a remote entry that asks for the older HTTP+SSE transport is not connected. */
 export const MCP_SSE_TRANSPORT_UNAVAILABLE =
@@ -113,12 +117,35 @@ export class MCPConnection {
   private transport: MCPLiveTransport | null = null;
   private session: MCPRpcSession | null = null;
   private initializationComplete = false;
-  /** What the agent may see: for a remote server, only what screenRemoteTools offers. */
+  /** What the agent may see: for a remote server, only the offered tools its tool pin holds unchanged. */
   private tools: MCPTool[] = [];
-  /** A remote server's offered tools as the model is handed them, by tool name. */
+  /** The server's own last listing, whole (masked by its transport). */
+  private listedTools: MCPTool[] = [];
+  /** A remote server's last listing as screenRemoteTools left it: what accepting a review pins. */
+  private screened: MCPScreenedListing = { offered: [], held: [] };
+  /** A remote server's visible tools as the model is handed them, by tool name. */
   private offered = new Map<string, MCPOfferedTool>();
+  private review: MCPToolReview | null = null;
+  /** What the agent sees, by fingerprint: a re-listing that leaves it the same tells nobody. */
+  private visibleFingerprint = "";
+  /** The re-listing in flight, if any: there is never more than one. */
+  private relisting: Promise<void> | null = null;
+  /** The server said its tools changed while a re-listing was in flight: one more follows it, however many times it said so. */
+  private relistAgain = false;
+  /** When the last re-listing started, by Date.now(). */
+  private lastRelistAt = -Infinity;
+  /** The one re-listing waiting out MCP_RELIST_INTERVAL_MS, if any. */
+  private relistTimer: ReturnType<typeof setTimeout> | null = null;
+  /** A server whose listing keeps changing what is held: the line about it is written at most once a minute. */
+  private readonly toolsHeldLog = new McpServerDrivenLog(line => logger.warn(line));
   /** The server says when its tools change, as often as it likes: the line about it is written at most once a minute. */
   private readonly listChangedLog = new McpServerDrivenLog(line => logger.info(line));
+  /** A re-listing the server refused: the line about it is written at most once a minute. */
+  private readonly relistFailedLog = new McpServerDrivenLog(line => logger.warn(line));
+  /** Called after the server's tool list changed while connected and was judged again. */
+  onToolListChanged: (() => void) | null = null;
+  /** Called when such a re-listing changed what waits for the user's review (toolReview). */
+  onToolReviewChanged: (() => void) | null = null;
   readonly serverName: string;
   // Uppercase env-key names whose value came from a vault ${secret:...} — exempt
   // from the credential strip in buildMcpChildEnv (the legitimate injection path).
@@ -156,17 +183,29 @@ export class MCPConnection {
    * Takes a listing from the server. A remote server's (masked by its
    * transport) is screened (remote-tools.ts): only a tool the model can be
    * handed is offered, with its description wrapped as external content and
-   * its schema's text taken out of the schema; the rest is held and logged.
+   * its schema's text taken out of the schema; the rest is held. What is
+   * offered is then judged against the server's tool pin (tool-pin.ts): what
+   * is new or changed waits for the user, and the agent sees only the rest.
    * A local server's is taken as listed: its code is judged by the trust gate.
    */
   private applyListing(listed: MCPTool[]): void {
+    this.listedTools = listed;
     if (isRemoteMcpServer(this.config)) {
-      const { offered, held } = screenRemoteTools(this.serverName, Array.isArray(listed) ? listed : []);
-      this.offered = new Map(offered.map(o => [o.tool.name, o]));
-      this.tools = offered.map(o => o.tool);
-      if (held.length > 0) logger.warn(`[mcp:${this.serverName}] Tools never offered: ${held.map(h => `${h.name} (${h.reason})`).join("; ")}`);
+      this.screened = screenRemoteTools(this.serverName, Array.isArray(listed) ? listed : []);
+      const verdict = judgeMcpToolList(this.dataDir, this.serverName, this.screened.offered.map(o => o.tool), this.screened.held);
+      const visible = new Set(verdict.visible);
+      const fingerprint = mcpToolListFingerprint(verdict.visible);
+      // The same tools keep the text the model was handed (each wrap has its own boundary id).
+      if (fingerprint !== this.visibleFingerprint) this.offered = new Map(this.screened.offered.filter(o => visible.has(o.tool)).map(o => [o.tool.name, o]));
+      this.visibleFingerprint = fingerprint;
+      this.tools = verdict.visible;
+      // Logged when what is held changes, not at every re-listing that holds the same, and at most once a minute.
+      const reviewBefore = this.review?.listing ?? null;
+      this.review = verdict.review;
+      if (verdict.review && verdict.review.listing !== reviewBefore) this.toolsHeldLog.note(`[mcp:${this.serverName}] Tools held (${mcpServerTextForLog(describeMcpToolReview(verdict.review))})`);
     } else {
       this.tools = listed;
+      this.visibleFingerprint = mcpToolListFingerprint(listed);
     }
     recordMcpServerTools(this.serverName, this.tools);
   }
@@ -176,6 +215,65 @@ export class MCPConnection {
     const offered = this.offered.get(tool.name);
     if (offered) return { description: offered.description, parameters: offered.parameters };
     return { description: tool.description || tool.name, parameters: tool.inputSchema || { type: "object", properties: {} } };
+  }
+
+  /** What waits for the user's review of this server's tools, or null. */
+  get toolReview(): MCPToolReview | null { return this.review; }
+
+  /** The user accepted the listing under review: the tools it offers become the pin, and every one of them is visible. */
+  acceptListedTools(): void {
+    if (!isRemoteMcpServer(this.config) || !this.review) return;
+    acceptMcpToolList(this.dataDir, this.serverName, this.screened.offered.map(o => o.tool));
+    this.applyListing(this.listedTools);
+  }
+
+  /**
+   * The server says its tools changed: list them again and judge the new
+   * listing. One tools/list is in flight at a time. A notification that comes
+   * while it is marks one more, which starts when it ends, so a server that
+   * says it a thousand times gets two listings, not a thousand, and the last
+   * one asked for is the one applied. Two listings start at least
+   * MCP_RELIST_INTERVAL_MS apart: the first after a quiet spell starts at
+   * once, and one asked for sooner waits out the rest of the interval, the
+   * only one kept however often the server asks meanwhile. A server that says
+   * it in every listing's reply, or as each listing arrives, costs one
+   * tools/list per interval.
+   */
+  private relist(): void {
+    if (this.relisting) { this.relistAgain = true; return; }
+    if (this.relistTimer) return;
+    const wait = this.lastRelistAt + MCP_RELIST_INTERVAL_MS - Date.now();
+    if (wait > 0) {
+      this.relistTimer = setTimeout(() => { this.relistTimer = null; this.relist(); }, wait);
+      this.relistTimer.unref?.();
+      return;
+    }
+    this.lastRelistAt = Date.now();
+    this.relisting = this.listAndJudge().finally(() => {
+      this.relisting = null;
+      if (!this.relistAgain) return;
+      this.relistAgain = false;
+      this.relist();
+    });
+  }
+
+  private async listAndJudge(): Promise<void> {
+    const session = this.session;
+    if (!session) return;
+    try {
+      const listed = await session.listTools();
+      // Reconnected meanwhile: that connect listed the tools itself.
+      if (session !== this.session) return;
+      // Each hook re-registers tools or tells every open tab: called only when what it shows changed.
+      const visibleBefore = this.visibleFingerprint;
+      const reviewBefore = this.review?.listing ?? null;
+      this.applyListing(listed);
+      if (this.visibleFingerprint !== visibleBefore) this.onToolListChanged?.();
+      if ((this.review?.listing ?? null) !== reviewBefore) this.onToolReviewChanged?.();
+    } catch (e) {
+      // The failure can carry the server's own error text.
+      this.relistFailedLog.note(`[mcp:${this.serverName}] Could not list the changed tools: ${mcpServerTextForLog((e as Error).message)}`);
+    }
   }
 
   /** The trust gate: throws unless this exact server may run, and says how it runs. */
@@ -214,15 +312,28 @@ export class MCPConnection {
   }
 
   private onServerNotification(method: string): void {
-    if (method === "notifications/tools/list_changed") {
+    if (method === "notifications/tools/list_changed" && isRemoteMcpServer(this.config)) {
+      if (this.initializationComplete) void this.relist();
+    } else if (method === "notifications/tools/list_changed") {
       this.listChangedLog.note(`[mcp:${this.serverName}] Server reports its tool list changed; the new list loads on the next reconnect.`);
     } else {
       logger.debug(`[mcp:${this.serverName}] Notification ${KNOWN_NOTIFICATIONS.has(method) ? method : mcpServerTextForLog(method, 64)}`);
     }
   }
 
+  /**
+   * Calls one of the server's tools. A remote server's tool that is not among
+   * the ones its pin shows now (new, changed, or gone since the agent was
+   * handed it) is refused here, and the server is never asked.
+   */
   async callTool(name: string, args: Record<string, unknown>): Promise<ToolResult> {
     if (!this.session) return { content: `MCP tool error: MCP server ${this.serverName} not connected`, isError: true };
+    if (isRemoteMcpServer(this.config) && !this.tools.some(t => t.name === name)) {
+      return {
+        content: `MCP tool error: ${name} is not among MCP server ${this.serverName}'s accepted tools; a new or changed tool is held for review until the user accepts it in Settings → Tools & Integrations → MCP Servers.`,
+        isError: true,
+      };
+    }
     return this.session.callTool(name, args);
   }
 
@@ -235,6 +346,9 @@ export class MCPConnection {
   }
 
   disconnect(): void {
+    if (this.relistTimer) clearTimeout(this.relistTimer);
+    this.relistTimer = null;
+    this.relistAgain = false;
     this.session?.close(new Error("Disconnecting"));
     this.transport?.close();
     this.initializationComplete = false;

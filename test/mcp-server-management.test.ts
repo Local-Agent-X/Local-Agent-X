@@ -99,6 +99,8 @@ describe("MCP settings disclosure", () => {
     expect(html).toContain("Remote server (auto)");
     expect(html).toContain("needs your approval to send DOCS_TOKEN to mcp.example.com");
     expect(html).not.toMatch(/Blocked|Unsigned|Guarded|undefined/);
+    const refused = rowDetail({ kind: "remote", url: "https://mcp.example.com/mcp", transport: "auto", statusMessage: "MCP server docs refused the connect with an error of its own.", serverText: "<i>go away</i>" });
+    expect(refused).toContain("The server said: “&lt;i>go away&lt;/i>”");
   });
 
   it("shows why an invalid entry is not used, and a local row as before", () => {
@@ -107,6 +109,25 @@ describe("MCP settings disclosure", () => {
     expect(local).toContain("npx -y x");
     expect(local).toContain("Blocked: guarded child confinement unavailable");
     expect(local).toContain("Unsigned: guarded execution or explicit local trust required");
+  });
+
+  it("marks a remote server whose tools changed for review, says what changed, and offers Accept", () => {
+    const js = readFileSync(join(process.cwd(), "public/js/settings-mcp.js"), "utf8");
+    const ctx = vm.createContext({ esc: (s: unknown) => String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;") });
+    vm.runInContext(js, ctx);
+    const page = ctx as unknown as { mcpStatusBadge: (r: Record<string, unknown>) => string };
+    const review = { added: ["delete_page"], changed: [], unusable: [], listing: "abc123" };
+    const statusMessage = "Tools changed — review. Until you accept, the agent sees only the tools you accepted before.";
+    const row = { kind: "remote", url: "https://mcp.example.com/mcp", transport: "auto", connected: true, toolCount: 1, toolReview: review, statusMessage, serverText: "new: <b>delete_page</b>" };
+    expect(page.mcpStatusBadge(row)).toContain("TOOLS CHANGED — REVIEW");
+    expect(page.mcpStatusBadge({ ...row, toolReview: null })).toContain("CONNECTED — 1 tool");
+    expect(rowDetail(row)).toContain(statusMessage);
+    // The names are the server's text: quoted as such, and escaped.
+    expect(rowDetail(row)).toContain("As the server lists them: “new: &lt;b>delete_page&lt;/b>”");
+    // Tools only held as never offered leave nothing to accept.
+    expect(page.mcpStatusBadge({ ...row, toolReview: { ...review, added: [], unusable: [{ name: "bad name", reason: "its name is not one a model can call" }] } })).toContain("CONNECTED — 1 tool");
+    expect(js).toContain("acceptMcpTools('${esc(s.name)}','${esc(s.toolReview.listing)}')");
+    expect(js).toContain("apiPost('/api/mcp/servers/accept-tools', { name, listing })");
   });
 });
 

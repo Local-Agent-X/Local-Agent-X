@@ -61,6 +61,26 @@ function serverConfigFromBody(body: AddServerBody, sandboxSupported: boolean): {
 }
 
 /**
+ * POST /api/mcp/servers/accept-tools. A remote server's new or changed tools
+ * reach the agent only once the user accepts them here (mcp-client/tool-pin.ts),
+ * naming the listing they reviewed. The agent may not accept its own way to
+ * new tools, so only the operator's Settings action does.
+ */
+async function acceptToolsRoute(
+  req: import("node:http").IncomingMessage, role: string, mgr: MCPManager,
+): Promise<{ status: number; body: Record<string, unknown> }> {
+  if (role !== "operator") {
+    return { status: 403, body: { error: "A remote MCP server's changed tools are accepted by the user, in Settings → Tools & Integrations → MCP Servers." } };
+  }
+  const body = await safeParseBody(req) as { name?: unknown; listing?: unknown } | null;
+  if (body === null || typeof body.name !== "string" || typeof body.listing !== "string") return { status: 400, body: { error: "name and listing are required" } };
+  const outcome = mgr.acceptServerTools(body.name, body.listing);
+  if (outcome === "not-found") return { status: 404, body: { error: `No connected server "${body.name}" has tools waiting for review` } };
+  if (outcome === "stale") return { status: 409, body: { error: `"${body.name}" changed its tools again since you reviewed them; review the new list` } };
+  return { status: 200, body: { ok: true, name: body.name } };
+}
+
+/**
  * MCP server management — backs the "MCP Servers" card in the Tools &
  * Integrations settings tab. Reads/writes ~/.lax/mcp.json via the MCPManager
  * singleton (same instance bootstrap-tools connected at boot), then reloads so
@@ -69,7 +89,7 @@ function serverConfigFromBody(body: AddServerBody, sandboxSupported: boolean): {
  * This is the CLIENT side (LAX consuming external MCP servers). The internal
  * bridge endpoints (/api/mcp/tools, /api/mcp/call) live in routes/mcp.ts.
  */
-export const handleMcpServerRoutes: RouteHandler = async (method, url, req, res, ctx, _role) => {
+export const handleMcpServerRoutes: RouteHandler = async (method, url, req, res, ctx, role) => {
   if (!url.pathname.startsWith("/api/mcp/servers")) return false;
   const json = (status: number, data: unknown) => jsonResponse(res, status, data, req);
   const mgr = MCPManager.getInstance(ctx.dataDir);
@@ -112,6 +132,13 @@ export const handleMcpServerRoutes: RouteHandler = async (method, url, req, res,
     await mgr.reload();
     ctx.broadcastAll({ type: "settings_changed", settings: { mcpServers: true } });
     json(200, { ok: true, name: body.name, approved: body.approved });
+    return true;
+  }
+
+  if (method === "POST" && url.pathname === "/api/mcp/servers/accept-tools") {
+    const r = await acceptToolsRoute(req, role, mgr);
+    if (r.status === 200) ctx.broadcastAll({ type: "settings_changed", settings: { mcpServers: true } });
+    json(r.status, r.body);
     return true;
   }
 

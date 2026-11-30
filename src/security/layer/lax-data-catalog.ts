@@ -121,6 +121,9 @@ export const LAX_DATA_CATALOG: readonly LaxDataEntry[] = [
   // A figure marked checked here is skipped by the next figures check.
   ...at("card", "records which figures in your files were fact-checked, so later checks skip them", "figure-checks.json"),
   ...at("card", "decides which MCP servers run trusted on this computer, outside the sandbox", "mcp-local-trust.json"),
+  // A remote MCP server's accepted tools (mcp-client/tool-pin.ts): a write
+  // here would hand the agent a server's new or changed tools unreviewed.
+  ...at("card", "decides which tools of each remote MCP server the agent sees without your review", "mcp-tool-pins.json"),
   ...at("card", MCP_TRUST, "mcp-trust.json", "mcp-signed-manifests.json"),
   ...at("card", "holds plugins, whose code loads into the app when it starts", "plugins"),
   ...at("card", "decides which plugins load into the app when it starts", "plugins/registry.json"),

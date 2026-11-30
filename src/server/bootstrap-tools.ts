@@ -148,6 +148,10 @@ export async function bootstrapTools(deps: {
       const live = mcpManager.getAllTools().filter(publishMcpTool).length;
       logger.info(`[mcp] tool surface refreshed — ${live} MCP tool(s) live`);
     });
+    // A server whose changed tools now wait for review (or no longer do) updates every open Settings tab.
+    mcpManager.setOnServersChanged(() => {
+      void import("../chat-ws/index.js").then(({ broadcastAll }) => broadcastAll({ type: "settings_changed", settings: { mcpServers: true } }));
+    });
     process.on("SIGINT", () => { mcpManager.disconnectAll(); });
   } catch (e) {
     logger.warn(`[mcp] MCP client init failed: ${(e as Error).message}`);

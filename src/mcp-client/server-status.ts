@@ -13,6 +13,7 @@ import { expandPlaceholdersDeep, LITERAL_TOKEN_MIN, splitPlaceholderRefs } from 
 import { storedMcpServerProblem } from "./remote-config.js";
 import { MCPServerError } from "./rpc-session.js";
 import { capMcpServerText, mcpServerTextForLog } from "./server-text.js";
+import { describeMcpToolReview, mcpToolReviewAwaitsUser, type MCPToolReview } from "./tool-pin.js";
 import type { MCPRemoteServerConfig, MCPRemoteTransportKind, MCPServerConfig, MCPServerOrigin, MCPStdioServerConfig, MCPTool } from "./types.js";
 import { isRemoteMcpServer } from "./types.js";
 
@@ -55,14 +56,17 @@ export interface MCPRemoteServerStatus extends MCPServerStatusBase {
   authState: MCPRemoteAuthState;
   origin: MCPServerOrigin | null;
   executionPosture: "remote";
-  /** Why it is not connected, when it is not: this client's own words. */
+  /** Why it is not connected, when it is not; or, while connected, that its tools changed and wait for review. This client's own words. */
   statusMessage: string | null;
   /**
-   * What the server itself said about it, kept apart from statusMessage:
-   * masked for secrets, at most MCP_SERVER_TEXT_MAX characters, and untrusted
+   * What the server itself wrote about it, kept apart from statusMessage: an
+   * error it refused the connect with, or the held tools as it names them.
+   * Masked for secrets, at most MCP_SERVER_TEXT_MAX characters, and untrusted
    * (shown as data, wrapped as external content before it reaches the model).
    */
   serverText: string | null;
+  /** New or changed tools held back until the user accepts them (tool-pin.ts); null when none wait. */
+  toolReview: MCPToolReview | null;
 }
 
 /** An entry in mcp.json that is neither a usable local nor remote server; never connected. */
@@ -78,6 +82,8 @@ export type MCPServerStatus = MCPStdioServerStatus | MCPRemoteServerStatus | MCP
 export interface MCPLiveServer {
   readonly connected: boolean;
   getTools(): MCPTool[];
+  /** A remote server's tools held for review. */
+  readonly toolReview?: MCPToolReview | null;
 }
 
 /**
@@ -139,19 +145,34 @@ export function mcpConnectFailureText(failure: MCPConnectFailure): string {
 }
 
 /**
+ * A connected server's held tools, in the two parts a failed connect keeps:
+ * what this client says about them, and what they are (the names the server
+ * wrote, masked and cut, as server text).
+ */
+function reviewStatus(review: MCPToolReview): MCPConnectFailure {
+  const said: string[] = [];
+  if (mcpToolReviewAwaitsUser(review)) said.push("Tools changed — review. Until you accept, the agent sees only the tools you accepted before.");
+  if (review.unusable.length > 0) said.push("Some tools are never offered to the agent: a model cannot be handed them as the server lists them.");
+  return { message: said.join(" "), serverText: capMcpServerText(describeMcpToolReview(review)) };
+}
+
+/**
  * Why a remote server is not connected: the older transport it asks for, or
  * what its last connect attempt failed on (already free of secret values and
- * URL credentials; http-transport.ts). Nothing while it is connected, disabled
- * or not yet tried.
+ * URL credentials; http-transport.ts). While connected: that its tools
+ * changed and wait for review. Nothing otherwise, or while disabled or not
+ * yet tried.
  */
-function remoteStatus(base: MCPServerStatusBase, raw: MCPRemoteServerConfig, lastError: MCPConnectFailure | undefined): MCPConnectFailure | null {
+function remoteStatus(base: MCPServerStatusBase, raw: MCPRemoteServerConfig, lastError: MCPConnectFailure | undefined, review: MCPToolReview | null): MCPConnectFailure | null {
+  if (base.connected && review) return reviewStatus(review);
   if (base.connected || base.disabled) return null;
   if (raw.transport === "sse") return { message: MCP_SSE_TRANSPORT_UNAVAILABLE, serverText: null };
   return lastError ?? null;
 }
 
-function remoteRow(base: MCPServerStatusBase, raw: MCPRemoteServerConfig, lastError: MCPConnectFailure | undefined): MCPRemoteServerStatus {
-  const status = remoteStatus(base, raw, lastError);
+function remoteRow(base: MCPServerStatusBase, raw: MCPRemoteServerConfig, live: MCPLiveServer | undefined, lastError: MCPConnectFailure | undefined): MCPRemoteServerStatus {
+  const toolReview = (base.connected ? live?.toolReview : null) ?? null;
+  const status = remoteStatus(base, raw, lastError, toolReview);
   return {
     ...base,
     kind: "remote",
@@ -163,6 +184,7 @@ function remoteRow(base: MCPServerStatusBase, raw: MCPRemoteServerConfig, lastEr
     executionPosture: getMcpExecutionPosture(raw).effective,
     statusMessage: status?.message ?? null,
     serverText: status?.serverText ?? null,
+    toolReview,
   };
 }
 
@@ -199,5 +221,5 @@ export function mcpServerStatus(
   const problem = storedMcpServerProblem(raw);
   const base = baseRow(name, raw, live, redundant, problem === null);
   if (problem !== null) return { ...base, kind: "invalid", error: problem };
-  return isRemoteMcpServer(raw) ? remoteRow(base, raw, lastError) : stdioRow(base, name, raw, dataDir);
+  return isRemoteMcpServer(raw) ? remoteRow(base, raw, live, lastError) : stdioRow(base, name, raw, dataDir);
 }

@@ -220,7 +220,10 @@ export function createMcpAdminTools(): ToolDefinition[] {
       }
       if (status.connected) {
         const toolList = status.tools.length ? ` Its tools, as the server names them:\n${serverWrote(name, status.tools.join(", "))}` : "";
-        return ok(`Connected MCP server "${name}" — ${status.toolCount} tool(s) now available as mcp_${name}_*.${toolList}`);
+        // Tools the server listed that the agent does not get: LAX's reason, then the names it wrote.
+        const held = status.kind === "remote" && status.toolReview
+          ? `\nNot available: ${status.statusMessage}${status.serverText ? `\n${serverWrote(name, status.serverText)}` : ""}` : "";
+        return ok(`Connected MCP server "${name}" — ${status.toolCount} tool(s) now available as mcp_${name}_*.${toolList}${held}`);
       }
       if (status.kind === "remote") {
         const said = status.serverText ? `\nWhat the server said:\n${serverWrote(name, status.serverText)}` : "";

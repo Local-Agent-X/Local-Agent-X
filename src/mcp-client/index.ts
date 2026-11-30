@@ -26,6 +26,7 @@ import { expandPlaceholdersDeep } from "./placeholders.js";
 import { isRemoteMcpServer, type MCPConfig, type MCPServerConfig, type MCPStdioServerConfig } from "./types.js";
 import { isMcpTrustedLocally, revokeMcpLocalTrust, setMcpLocalTrust } from "./local-trust.js";
 import { mcpToolName } from "./tool-facts.js";
+import { clearMcpToolPin, mcpToolReviewAwaitsUser } from "./tool-pin.js";
 import { type MCPConnectFailure, mcpConnectFailure, mcpConnectFailureText, mcpServerStatus, type MCPServerStatus } from "./server-status.js";
 import { storedMcpServerProblem } from "./remote-config.js";
 import type { ToolDefinition, ToolResult } from "../types.js";
@@ -115,6 +116,10 @@ export class MCPManager {
 
       try {
         const conn = this.newConnection(name, raw, expanded);
+        // A listing judged again while connected changes what the agent sees.
+        conn.onToolListChanged = () => this.onToolsChanged?.();
+        // One that changed what waits for review changes the server's Settings row.
+        conn.onToolReviewChanged = () => this.onServersChanged?.();
         this.connections.set(name, conn);
         await conn.connect();
         this.remoteConnectErrors.delete(name);
@@ -295,6 +300,17 @@ export class MCPManager {
   }
   private onToolsChanged: (() => void) | null = null;
 
+  /**
+   * Register a callback fired when a server's row changed on its own (a
+   * connected server re-listed its tools and what waits for review changed),
+   * with no route to tell open Settings tabs. bootstrap-tools broadcasts
+   * settings_changed { mcpServers: true } from it.
+   */
+  setOnServersChanged(cb: () => void): void {
+    this.onServersChanged = cb;
+  }
+  private onServersChanged: (() => void) | null = null;
+
   /** Disconnect all servers. */
   disconnectAll(): void {
     for (const conn of this.connections.values()) {
@@ -368,7 +384,25 @@ export class MCPManager {
     delete current.servers[name];
     writeFileSync(this.configPath, JSON.stringify(current, null, 2), "utf-8");
     revokeMcpLocalTrust(this.dataDir, name);
+    clearMcpToolPin(this.dataDir, name);
     this.remoteConnectErrors.delete(name);
     this.disconnect(name);
+  }
+
+  /**
+   * The user accepted a remote server's changed tools in Settings. `listing`
+   * names the listing they reviewed (its row's toolReview.listing); when the
+   * server has changed it again since, nothing is accepted and the row shows
+   * the new review. The caller is the operator-only route.
+   */
+  acceptServerTools(name: string, listing: string): "accepted" | "not-found" | "stale" {
+    const conn = this.connections.get(name);
+    const review = conn?.connected ? conn.toolReview : null;
+    // Tools held as never offered are never accepted, so they alone leave nothing to accept.
+    if (!conn || !review || !mcpToolReviewAwaitsUser(review)) return "not-found";
+    if (review.listing !== listing) return "stale";
+    conn.acceptListedTools();
+    this.onToolsChanged?.();
+    return "accepted";
   }
 }

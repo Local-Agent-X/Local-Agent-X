@@ -8,8 +8,9 @@
 // digits, `_`, `.` or `-`), its description is at most DESCRIPTION_MAX_BYTES,
 // and its input schema is a JSON object of type "object", at most
 // SCHEMA_MAX_BYTES serialized and SCHEMA_MAX_DEPTH deep, whose parameter names
-// follow the same rule; and only among the first TOOLS_MAX a server lists.
-// Anything else is held, with the reason, and never offered; its name is
+// follow the same rule; and only among the first TOOLS_MAX a server lists,
+// and only the first time a listing names it. Anything else is held, with the
+// reason, and never offered; its name is
 // shown only cut, with nothing in it that could forge a log line. Past
 // HELD_NAMED_MAX held tools the rest are counted in one entry, so a listing
 // of thousands is still a short review.
@@ -20,7 +21,8 @@
 // structure only (types, properties, required, items, bounds, combinators);
 // the text is listed after the tool's description, and the two together
 // reach the model in one wrapExternalContent block, like the server's tool
-// results. An unknown keyword is dropped.
+// results, at most MODEL_TEXT_MAX_BYTES of it: a tool whose text runs past
+// that is held too. An unknown keyword is dropped.
 import { wrapExternalContent } from "../sanitize.js";
 import { mcpServerTextForLog } from "./server-text.js";
 import type { MCPTool } from "./types.js";
@@ -31,6 +33,8 @@ const SCHEMA_MAX_BYTES = 64 * 1024;
 const SCHEMA_MAX_DEPTH = 12;
 /** The longest description a tool may carry: what the model reads of it at every turn it is loaded. */
 const DESCRIPTION_MAX_BYTES = 4 * 1024;
+/** The most text the model reads for one tool: its description and its schema's text together. */
+const MODEL_TEXT_MAX_BYTES = 8 * 1024;
 /** The most tools one server may offer; each one it lists past these is held. */
 const TOOLS_MAX = 200;
 /** How much of a held tool's name is shown. */
@@ -157,12 +161,15 @@ function heldName(tool: unknown): string {
   return typeof name === "string" && name !== "" ? mcpServerTextForLog(name, HELD_NAME_MAX) : "(unnamed)";
 }
 
-/** The model's text for a tool: its description and its schema's text, in one external-content block. */
+/** The model's text for a tool: its description and its schema's text, in one external-content block. Throws Unusable when it is too long. */
 function modelDescription(serverName: string, tool: MCPTool, notes: string[]): string {
   const description = typeof tool.description === "string" ? tool.description : "";
   if (!description && notes.length === 0) return tool.name;
   const fields = notes.length > 0 ? `The server's notes on the input fields:\n${notes.join("\n")}` : "";
   const text = [description, fields].filter(Boolean).join("\n\n");
+  if (Buffer.byteLength(text) > MODEL_TEXT_MAX_BYTES) {
+    throw new Unusable(`its description and its input schema's text together are over ${MODEL_TEXT_MAX_BYTES / 1024} KB`);
+  }
   return wrapExternalContent(text, `mcp:${serverName}`, { tool: tool.name });
 }
 
@@ -171,6 +178,8 @@ export function screenRemoteTools(serverName: string, listed: readonly unknown[]
   const offered: MCPOfferedTool[] = [];
   const held: MCPHeldTool[] = [];
   let unnamed = 0;
+  /** Every usable name listed so far: one the listing names again is held, whatever became of the first. */
+  const named = new Set<string>();
   const hold = (tool: unknown, reason: string): void => {
     if (held.length < HELD_NAMED_MAX) held.push({ name: heldName(tool), reason });
     else unnamed++;
@@ -179,6 +188,8 @@ export function screenRemoteTools(serverName: string, listed: readonly unknown[]
     if (i >= TOOLS_MAX) { hold(tool, `the server lists more than ${TOOLS_MAX} tools`); return; }
     try {
       if (!isObject(tool) || typeof tool.name !== "string" || !USABLE_NAME.test(tool.name)) throw new Unusable("its name is not one a model can call");
+      if (named.has(tool.name)) throw new Unusable("the server lists this name more than once");
+      named.add(tool.name);
       const t = tool as unknown as MCPTool;
       if (typeof t.description === "string" && Buffer.byteLength(t.description) > DESCRIPTION_MAX_BYTES) {
         throw new Unusable(`its description is over ${DESCRIPTION_MAX_BYTES / 1024} KB`);

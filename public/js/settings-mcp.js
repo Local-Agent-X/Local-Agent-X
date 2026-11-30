@@ -15,6 +15,13 @@ const MCP_CATALOG = [
   { id: 'puppeteer', name: 'puppeteer', icon: '🎭', command: 'npx', args: '-y @modelcontextprotocol/server-puppeteer', env: '' },
 ];
 
+// A review holds something to accept: new or changed tools. Tools held only
+// because no model can call their names are listed, never accepted.
+function mcpToolsAwaitReview(s) {
+  const r = s.toolReview;
+  return !!r && ((r.added && r.added.length > 0) || (r.changed && r.changed.length > 0));
+}
+
 function mcpStatusBadge(s) {
   const pill = (bg, color, text) =>
     `<span style="font-size:.65rem;padding:3px 8px;border-radius:4px;background:${bg};color:${color}">${esc(text)}</span>`;
@@ -23,6 +30,7 @@ function mcpStatusBadge(s) {
   if (s.manifestTrust === 'invalid') return pill('var(--danger)', '#fff', 'SIGNATURE INVALID');
   if (s.missingSecrets && s.missingSecrets.length) return pill('var(--warn,#a86)', '#000', 'NEEDS SECRET');
   if (s.disabled) return pill('var(--border)', 'var(--muted)', 'DISABLED');
+  if (s.connected && mcpToolsAwaitReview(s)) return pill('var(--warn,#a86)', '#000', 'TOOLS CHANGED — REVIEW');
   if (s.connected) return pill('var(--accent)', '#000', `CONNECTED — ${s.toolCount} tool${s.toolCount === 1 ? '' : 's'}`);
   return pill('var(--border)', 'var(--danger)', 'NOT CONNECTED');
 }
@@ -38,9 +46,9 @@ function mcpRowDetail(s) {
   if (s.kind === 'remote') {
     return mono(esc(s.url))
       + line(`Remote server (${esc(s.transport)})`, 'var(--muted)')
-      + (s.statusMessage ? line(esc(s.statusMessage), 'var(--muted)') : '')
-      // What the server itself said: its text, so it is quoted apart from ours.
-      + (s.serverText ? line(`The server said: “${esc(s.serverText)}”`, 'var(--muted)') : '');
+      + (s.statusMessage ? line(esc(s.statusMessage), s.toolReview ? 'var(--warn,#a86)' : 'var(--muted)') : '')
+      // What the server itself wrote: its text, so it is quoted apart from ours.
+      + (s.serverText ? line(`${s.toolReview ? 'As the server lists them' : 'The server said'}: “${esc(s.serverText)}”`, 'var(--muted)') : '');
   }
   const execution = s.executionPosture === 'sandboxed'
     ? `Guarded (${esc(s.sandboxBackend || 'kernel')}; broad host access retained)`
@@ -93,6 +101,11 @@ async function loadMcpServers() {
       const trustBtn = s.executionMode !== 'trusted' || s.manifestTrust === 'verified' || s.manifestTrust === 'invalid' ? '' : (s.locallyTrusted
         ? `<button class="btn" onclick="setMcpTrust('${esc(s.name)}',false)" style="padding:4px 8px;font-size:.7rem">Revoke local trust</button>`
         : `<button class="btn" onclick="setMcpTrust('${esc(s.name)}',true)" style="padding:4px 8px;font-size:.7rem;color:var(--danger)">Approve trusted execution</button>`);
+      // A remote server whose tools changed keeps only the ones accepted before
+      // until the user accepts the new list (src/mcp-client/tool-pin.ts).
+      const reviewBtn = s.connected && mcpToolsAwaitReview(s)
+        ? `<button class="btn" onclick="acceptMcpTools('${esc(s.name)}','${esc(s.toolReview.listing)}')" style="padding:4px 8px;font-size:.7rem;color:var(--accent)">Accept changed tools</button>`
+        : '';
       const tools = (s.connected && s.tools && s.tools.length)
         ? `<div style="font-size:.66rem;color:var(--muted);margin-top:6px;font-family:var(--mono);word-break:break-word">${esc(s.tools.join(', '))}</div>`
         : '';
@@ -102,7 +115,7 @@ async function loadMcpServers() {
       // An entry the server cannot use has nothing to test or enable either.
       const actions = s.redundant || s.kind === 'invalid'
         ? `<button class="btn" onclick="removeMcpServer('${esc(s.name)}')" title="Remove" style="padding:4px 8px;font-size:.7rem;color:var(--danger)">🗑</button>`
-        : `${secretBtns}${toggleBtn}${trustBtn}
+        : `${secretBtns}${reviewBtn}${toggleBtn}${trustBtn}
            <button class="btn" onclick="testMcpServer('${esc(s.name)}')" style="padding:4px 8px;font-size:.7rem">Test</button>
            <button class="btn" onclick="removeMcpServer('${esc(s.name)}')" title="Remove" style="padding:4px 8px;font-size:.7rem;color:var(--danger)">🗑</button>`;
       const note = s.redundant
@@ -198,6 +211,16 @@ async function setMcpTrust(name, approved) {
     await apiPost('/api/mcp/servers/trust', { name, approved });
   } catch (e) {
     alert('Failed to update local trust: ' + e.message);
+  }
+  loadMcpServers();
+}
+
+async function acceptMcpTools(name, listing) {
+  if (!confirm(`Accept the changed tools of "${name}"? The agent will see every tool it now lists, including new ones and changed descriptions, which the model reads as instructions.`)) return;
+  try {
+    await apiPost('/api/mcp/servers/accept-tools', { name, listing });
+  } catch (e) {
+    alert('Failed to accept the tools: ' + e.message);
   }
   loadMcpServers();
 }

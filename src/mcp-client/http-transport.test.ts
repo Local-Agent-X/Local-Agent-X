@@ -13,8 +13,8 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { MCPConnection } from "./connection.js";
-import { FakeMcpHttpServer } from "./fake-mcp-http-server.test-helper.js";
+import { MCP_RELIST_INTERVAL_MS, MCPConnection } from "./connection.js";
+import { FakeMcpHttpServer, realSleep, realUntil } from "./fake-mcp-http-server.test-helper.js";
 import { MCPHttpTransport } from "./http-transport.js";
 import { setSecretDestinationCheck, setSecretLookup } from "./placeholders.js";
 import { MCPRpcSession } from "./rpc-session.js";
@@ -300,17 +300,29 @@ describe("what a server can make this client send", () => {
     expect(logs.filter(l => l.includes("Refused to answer"))).toHaveLength(1);
   });
 
-  it("a thousand tools/list_changed cost no request and one log line", async () => {
+  it("a thousand tools/list_changed at once cost two listings, the second a re-listing interval after the first, and no log line", async () => {
     const s = await server({ listen: true });
     const conn = connection(remote(s.url));
     await conn.connect();
     await vi.waitFor(() => expect(s.listenerCount).toBe(1));
     const logs = captureLogs();
     const posted = s.posted().length;
-    for (let i = 0; i < 1_000; i++) s.push({ jsonrpc: "2.0", method: "notifications/tools/list_changed" });
-    await new Promise(r => setTimeout(r, 200));
-    expect(s.posted()).toHaveLength(posted);
-    expect(logs.filter(l => l.includes("tool list changed"))).toHaveLength(1);
+    // Only the re-listing's clock is faked: the fake server answers in real time.
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    try {
+      s.push(Array.from({ length: 1_000 }, () => ({ jsonrpc: "2.0", method: "notifications/tools/list_changed" })) as unknown as MCPJsonRpcMessage);
+      await realUntil(() => expect(s.posted()).toHaveLength(posted + 1));
+      await realSleep(100);
+      expect(s.posted()).toHaveLength(posted + 1);
+      await vi.advanceTimersByTimeAsync(MCP_RELIST_INTERVAL_MS);
+      await realUntil(() => expect(s.posted()).toHaveLength(posted + 2));
+      await vi.advanceTimersByTimeAsync(MCP_RELIST_INTERVAL_MS * 3);
+      await realSleep(100);
+      expect(s.posted().slice(posted)).toEqual(["tools/list", "tools/list"]);
+      expect(logs.filter(l => l.includes("tool list changed"))).toEqual([]);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("an answer that fails to go out never fails this client's own request that has the same id", async () => {

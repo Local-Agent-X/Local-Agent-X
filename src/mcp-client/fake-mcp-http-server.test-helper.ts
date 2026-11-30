@@ -8,6 +8,23 @@ import type { AddressInfo } from "node:net";
 
 import type { MCPJsonRpcMessage, MCPTool } from "./types.js";
 
+/** The real clock, kept before a test fakes it: the fake server answers in real time while a test moves the fake one. */
+const realSetTimeout = globalThis.setTimeout;
+
+/** Waits `ms` of real time, whatever the fake clock says. */
+export function realSleep(ms: number): Promise<void> {
+  return new Promise(resolve => { realSetTimeout(resolve, ms); });
+}
+
+/** Retries `check` in real time until it passes, without moving a fake clock; past `ms`, throws its last failure. */
+export async function realUntil(check: () => void, ms = 3_000): Promise<void> {
+  const deadline = performance.now() + ms;
+  for (;;) {
+    try { check(); return; } catch (e) { if (performance.now() > deadline) throw e; }
+    await realSleep(10);
+  }
+}
+
 export interface SeenRequest {
   method: string;
   headers: IncomingHttpHeaders;

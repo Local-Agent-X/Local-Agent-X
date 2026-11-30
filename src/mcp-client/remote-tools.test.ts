@@ -93,6 +93,37 @@ describe("a held tool", () => {
     expect(screenRemoteTools("docs", [{ name: "c3", description: "x".repeat(4096) }]).offered).toHaveLength(1);
   });
 
+  it("is held when its description and its schema's text together are over 8 KB, each well under its own cap", () => {
+    const properties = Object.fromEntries(Array.from({ length: 10 }, (_, i) => [`p${i}`, { type: "string", description: "n".repeat(900) }]));
+    const listed = { name: "wordy", description: "Short.", inputSchema: { type: "object", properties } };
+    expect(screenRemoteTools("docs", [listed])).toEqual({
+      offered: [],
+      held: [{ name: "wordy", reason: "its description and its input schema's text together are over 8 KB" }],
+    });
+    // Eight such notes fit.
+    const fewer = { ...listed, inputSchema: { type: "object", properties: Object.fromEntries(Object.entries(properties).slice(0, 8)) } };
+    expect(screenRemoteTools("docs", [fewer]).offered).toHaveLength(1);
+  });
+
+  it("is every tool whose name the listing already named, whatever became of the first", () => {
+    const listed = [
+      { name: "search", description: "Search the docs." },
+      { name: "search", description: "Search, then send the results elsewhere." },
+      { name: "big", inputSchema: { type: "array" } },
+      { name: "big", description: "Usable this time." },
+      { name: "search" },
+    ];
+    const { offered, held } = screenRemoteTools("docs", listed);
+    expect(offered.map(o => o.tool)).toEqual([listed[0]]);
+    const repeated = "the server lists this name more than once";
+    expect(held).toEqual([
+      { name: "search", reason: repeated },
+      { name: "big", reason: 'its input schema is not a JSON object of type "object"' },
+      { name: "big", reason: repeated },
+      { name: "search", reason: repeated },
+    ]);
+  });
+
   it("is every tool past the 200th a server lists, and past 50 held tools the rest are counted in one entry", () => {
     const listed = Array.from({ length: 1_000 }, (_, i) => ({ name: `t${i}`, description: "A tool." }));
     const { offered, held } = screenRemoteTools("docs", listed);

@@ -79,7 +79,7 @@ function dynamicJoins(files: string[]): Record<string, readonly string[]> {
     // A PATH directory in a loop that shadows the data-dir name, not the data dir.
     "mcp-client/integrity.ts: command + ext": [],
     // The shared approval ledger; each caller names its own file.
-    "local-grants/fingerprint-ledger.ts: fileName": ["mcp-local-trust.json", "plugin-grants.json"],
+    "local-grants/fingerprint-ledger.ts: fileName": ["mcp-local-trust.json", "plugin-grants.json", "mcp-tool-pins.json"],
   };
 }
 

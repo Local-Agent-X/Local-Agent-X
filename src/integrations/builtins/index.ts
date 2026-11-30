@@ -10,6 +10,16 @@ import { spotifyIntegration } from "./spotify.js";
 import { ebayIntegration } from "./ebay.js";
 import { notionIntegration } from "./notion.js";
 import { emailIntegration } from "./email.js";
+import {
+  atlassianIntegration, cloudflareIntegration, gitlabIntegration, linearIntegration,
+  netlifyIntegration, sentryIntegration, supabaseIntegration, vercelIntegration,
+} from "./dev-tools.js";
+import {
+  airtableIntegration, asanaIntegration, calendlyIntegration, clickupIntegration,
+  todoistIntegration, trelloIntegration,
+} from "./work-tools.js";
+import { postmarkIntegration, resendIntegration, sendgridIntegration, twilioIntegration } from "./send-tools.js";
+import { shopifyIntegration, stripeIntegration } from "./commerce.js";
 
 export const BUILTIN_INTEGRATIONS: IntegrationDeclaration[] = [
   googleIntegration,
@@ -23,4 +33,24 @@ export const BUILTIN_INTEGRATIONS: IntegrationDeclaration[] = [
   ebayIntegration,
   notionIntegration,
   emailIntegration,
+  gitlabIntegration,
+  linearIntegration,
+  atlassianIntegration,
+  sentryIntegration,
+  vercelIntegration,
+  netlifyIntegration,
+  cloudflareIntegration,
+  supabaseIntegration,
+  airtableIntegration,
+  todoistIntegration,
+  trelloIntegration,
+  asanaIntegration,
+  clickupIntegration,
+  calendlyIntegration,
+  twilioIntegration,
+  resendIntegration,
+  sendgridIntegration,
+  postmarkIntegration,
+  shopifyIntegration,
+  stripeIntegration,
 ];

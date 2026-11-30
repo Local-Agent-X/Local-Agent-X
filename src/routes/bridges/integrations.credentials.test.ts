@@ -694,3 +694,52 @@ describe("integration install with multiple declared credentials", () => {
     expect([...result.vault.keys()]).toEqual(["GITHUB_TOKEN"]);
   });
 });
+
+// A built-in at the user's own address (a Shopify store): the address goes to
+// the integration's settings, never the vault; one that would leave the
+// service's domain is refused before anything is stored; and the hosts the
+// install allows are the resolved ones, token server included.
+describe("setting up a built-in at the user's own address", () => {
+  async function installShopify(store: string) {
+    const { IntegrationRegistry } = await import("../../integrations/registry.js");
+    const dir = mkdtempSync(join(tmpdir(), "lax-install-site-"));
+    const vault = new Map<string, string>();
+    const secretsStore = {
+      set: vi.fn((name: string, value: string) => { vault.set(name, value); }),
+      delete: vi.fn((name: string) => vault.delete(name)),
+      has: vi.fn((name: string) => vault.has(name)),
+    };
+    const integrations = new IntegrationRegistry(dir, { has: (name) => vault.has(name) });
+    const egress = { allow: vi.fn(), snapshot: vi.fn(() => ({ mode: "strict", allowlist: [], configured: true })) };
+    const res = makeRes();
+    await handleIntegrationsRoutes(
+      "POST",
+      new URL("http://127.0.0.1/api/integrations/install"),
+      makeReq({ id: "shopify", secretValues: { SHOPIFY_CLIENT_ID: "cid", SHOPIFY_CLIENT_SECRET: "cs", SHOPIFY_STORE: store } }) as unknown as Parameters<typeof handleIntegrationsRoutes>[2],
+      res as unknown as Parameters<typeof handleIntegrationsRoutes>[3],
+      { secretsStore, integrations, security: { egress }, broadcastAll: vi.fn() } as unknown as Parameters<typeof handleIntegrationsRoutes>[4],
+      "operator",
+    );
+    rmSync(dir, { recursive: true, force: true });
+    return { res, vault, integrations, egress };
+  }
+
+  it("keeps the store out of the vault and allows the store's own API and token hosts", async () => {
+    const { res, vault, integrations, egress } = await installShopify("yourstore");
+
+    expect(res.statusCode).toBe(200);
+    expect([...vault.keys()].sort()).toEqual(["SHOPIFY_CLIENT_ID", "SHOPIFY_CLIENT_SECRET"]);
+    expect(integrations.get("shopify")!.siteValue).toBe("yourstore");
+    expect(egress.allow.mock.calls.flat()).toEqual(["yourstore.myshopify.com", "yourstore.myshopify.com"]);
+  });
+
+  it("refuses an address that would leave Shopify's domain, before storing anything", async () => {
+    const { res, vault, integrations, egress } = await installShopify("evil.example/steal");
+
+    expect(res.statusCode).toBe(400);
+    expect(JSON.parse(res.body).error).toMatch(/not a valid Shopify address/);
+    expect(vault.size).toBe(0);
+    expect(integrations.get("shopify")!.installed).toBe(false);
+    expect(egress.allow).not.toHaveBeenCalled();
+  });
+});

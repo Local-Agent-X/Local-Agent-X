@@ -85,16 +85,44 @@ export type IntegrationAuth =
    *  tokens last one and two hours, so a pasted one cannot work. Built-ins
    *  only (integrations/app-tokens.ts): the exchange sends a stored secret to
    *  `tokenUrl`, which a custom integration's author would choose. */
-  | { type: "client_credentials"; tokenUrl: string; clientId: string; clientSecret: string; accessToken: string; scope?: string };
+  | {
+    type: "client_credentials"; tokenUrl: string; clientId: string; clientSecret: string; accessToken: string; scope?: string;
+    /** Where the client ID and secret go on the exchange: a Basic header (the
+     *  default, Spotify and eBay) or the form body (Shopify). */
+    sendCredentials?: "basic" | "body";
+    /** The header the token goes in, naming `accessToken` as {{NAME}}, when
+     *  it is not `Authorization: Bearer` (Shopify's X-Shopify-Access-Token). */
+    tokenHeader?: { header: string; value: string };
+  }
+  /** HTTP Basic: LAX keeps base64(username:password) in the vault as `encoded`
+   *  and the agent sends `Authorization: Basic {{encoded}}` (Jira's email and
+   *  API token, Twilio's account SID and auth token). Built-ins only. */
+  | { type: "basic"; username: string; password: string; encoded: string };
 
 /** The one read Settings' Test makes to prove the credential works: no
  *  {placeholders}, nothing but the credential needed. */
 export interface IntegrationCheck {
   path: string;
   query?: string;
-  /** For a service that answers a bad token with HTTP 200 (Slack): the JSON
-   *  field that must be `true`. */
+  /** A JSON body, sent as a POST (Linear answers only GraphQL). */
+  body?: string;
+  /** For a service that answers a bad token with HTTP 200 (Slack, Cloudflare,
+   *  GraphQL): the JSON field that must be present and truthy. */
   okField?: string;
+}
+
+/**
+ * A service that lives at the user's own address (their Shopify store, their
+ * Atlassian site): the one value the user gives at setup, which fills
+ * {{name}} in `baseUrl` and in a token exchange's `tokenUrl`. Not a secret:
+ * it is kept with the integration's settings (registry.ts), never in the
+ * vault, whose send-time judge would refuse it in a URL, and the agent is told
+ * the resolved address. `pattern` must match the whole value; it is what keeps
+ * the address on the service's own domain, whoever sets it up.
+ */
+export interface IntegrationSite {
+  name: string;
+  pattern: string;
 }
 
 /**
@@ -128,6 +156,9 @@ export interface IntegrationDeclaration {
   /** Set when the service needs the user to sign in, which LAX cannot do yet:
    *  why, in one line. Such an integration cannot be installed. */
   needsSignIn?: string;
+  /** Built-ins only. Its `name` is also declared in `credentials` with
+   *  `secret: false`, so the setup form asks for it. */
+  site?: IntegrationSite;
   enabled: boolean;
   installed: boolean;
   builtin: boolean;
@@ -143,6 +174,8 @@ export interface IntegrationDeclaration {
 export interface IntegrationConfig extends IntegrationDeclaration {
   /** Derived from `credentials[0].name`. Never hand-declared. */
   secretName: string;
+  /** The user's address for a `site` integration, as given at setup. */
+  siteValue?: string;
 }
 
 /**

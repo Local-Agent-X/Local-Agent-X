@@ -5,9 +5,20 @@
 // token (Discord takes `Bot`).
 import { describe, it, expect } from "vitest";
 import { BUILTIN_INTEGRATIONS } from "./index.js";
-import { normalizeTransport } from "../types.js";
+import { normalizeTransport, type IntegrationDeclaration } from "../types.js";
+import { siteValueFits } from "../site.js";
 
 const http = BUILTIN_INTEGRATIONS.filter((d) => normalizeTransport(d.transport) === "http");
+const named = (value: string) => [...value.matchAll(/\{\{(\w+)\}\}/g)].map((m) => m[1]);
+
+/** A value each site integration's pattern accepts, standing in for the user's. */
+const EXAMPLE_SITE: Record<string, string> = {
+  ATLASSIAN_SITE: "yourteam",
+  SHOPIFY_STORE: "yourstore",
+  TWILIO_ACCOUNT_SID: `AC${"0".repeat(32)}`,
+};
+const withSite = (d: IntegrationDeclaration, template: string) =>
+  d.site ? template.split(`{{${d.site.name}}}`).join(EXAMPLE_SITE[d.site.name]) : template;
 
 describe("every HTTP built-in", () => {
   it.each(http.map((d) => [d.id, d] as const))("%s declares where its credential goes and a check that needs nothing else", (_id, d) => {
@@ -16,21 +27,37 @@ describe("every HTTP built-in", () => {
     expect(d.check!.path).toMatch(/^\//);
     expect(d.check!.path).not.toContain("{");
     const own = d.credentials.map((c) => c.name);
-    if (d.auth!.type === "header") {
-      const named = [...d.auth!.value.matchAll(/\{\{(\w+)\}\}/g)].map((m) => m[1]);
-      expect(named.length).toBeGreaterThan(0);
-      for (const name of named) expect(own).toContain(name);
+    // Test and uninstall read the primary from the vault: it is a secret.
+    expect(d.credentials[0].secret).not.toBe(false);
+    const auth = d.auth!;
+    if (auth.type === "header") {
+      expect(named(auth.value).length).toBeGreaterThan(0);
+      for (const name of named(auth.value)) expect(own).toContain(name);
+    } else if (auth.type === "client_credentials") {
+      expect(own).toEqual(expect.arrayContaining([auth.clientId, auth.clientSecret]));
+      expect(own).not.toContain(auth.accessToken);
+      expect(auth.tokenUrl).toMatch(/^https:\/\//);
+      if (auth.tokenHeader) expect(named(auth.tokenHeader.value)).toEqual([auth.accessToken]);
     } else {
-      expect(own).toEqual(expect.arrayContaining([d.auth!.clientId, d.auth!.clientSecret]));
-      expect(own).not.toContain(d.auth!.accessToken);
-      expect(d.auth!.tokenUrl).toMatch(/^https:\/\//);
+      expect(own).toEqual(expect.arrayContaining([auth.username, auth.password]));
+      expect(own).not.toContain(auth.encoded);
     }
     // The credential goes only where `auth` says: no other header names one.
     for (const value of Object.values(d.headers ?? {})) expect(value).not.toMatch(/\{\{/);
   });
 
+  it.each(http.filter((d) => d.site).map((d) => [d.id, d] as const))("%s keeps its address value out of the vault and on the service's own domain", (_id, d) => {
+    const site = d.site!;
+    expect(d.credentials.find((c) => c.name === site.name)?.secret).toBe(false);
+    expect(d.baseUrl).toContain(`{{${site.name}}}`);
+    expect(siteValueFits(site, EXAMPLE_SITE[site.name])).toBe(true);
+    for (const escape of ["evil.example/x", "a.b", "store@evil.example", "store#", " store", ""]) {
+      expect(siteValueFits(site, escape), escape).toBe(false);
+    }
+  });
+
   it("checks an address each service really answers on", () => {
-    const urls = Object.fromEntries(http.map((d) => [d.id, d.baseUrl + d.check!.path + (d.check!.query ? `?${d.check!.query}` : "")]));
+    const urls = Object.fromEntries(http.map((d) => [d.id, withSite(d, d.baseUrl) + d.check!.path + (d.check!.query ? `?${d.check!.query}` : "")]));
     expect(urls).toEqual({
       google: "https://www.googleapis.com/youtube/v3/search?part=snippet&q=test&maxResults=1",
       github: "https://api.github.com/user",
@@ -42,7 +69,35 @@ describe("every HTTP built-in", () => {
       spotify: "https://api.spotify.com/v1/search?q=test&type=track&limit=1",
       ebay: "https://api.ebay.com/buy/browse/v1/item_summary/search?q=test&limit=1",
       notion: "https://api.notion.com/v1/users/me",
+      gitlab: "https://gitlab.com/api/v4/user",
+      linear: "https://api.linear.app/graphql",
+      atlassian: "https://yourteam.atlassian.net/rest/api/3/myself",
+      sentry: "https://sentry.io/api/0/organizations/",
+      vercel: "https://api.vercel.com/v2/user",
+      netlify: "https://api.netlify.com/api/v1/user",
+      cloudflare: "https://api.cloudflare.com/client/v4/user/tokens/verify",
+      supabase: "https://api.supabase.com/v1/projects",
+      airtable: "https://api.airtable.com/v0/meta/whoami",
+      todoist: "https://api.todoist.com/api/v1/projects",
+      trello: "https://api.trello.com/1/members/me",
+      asana: "https://app.asana.com/api/1.0/users/me",
+      clickup: "https://api.clickup.com/api/v2/user",
+      calendly: "https://api.calendly.com/users/me",
+      twilio: `https://api.twilio.com/2010-04-01/Accounts/AC${"0".repeat(32)}/Messages.json?PageSize=1`,
+      resend: "https://api.resend.com/domains",
+      sendgrid: "https://api.sendgrid.com/v3/scopes",
+      postmark: "https://api.postmarkapp.com/server",
+      shopify: "https://yourstore.myshopify.com/admin/api/2026-07/graphql.json",
+      stripe: "https://api.stripe.com/v1/balance",
     });
+  });
+
+  it("checks a GraphQL service with a POST that must come back with data", () => {
+    for (const id of ["linear", "shopify"]) {
+      const check = http.find((d) => d.id === id)!.check!;
+      expect(JSON.parse(check.body!)).toHaveProperty("query");
+      expect(check.okField).toBe("data");
+    }
   });
 
   it("marks what a pasted token cannot do: sign-in only services, and user-only endpoints", () => {
@@ -52,5 +107,13 @@ describe("every HTTP built-in", () => {
     expect(userOnly("slack")).toEqual(["/users.profile.set"]);
     expect(userOnly("ebay")).toEqual(["/sell/fulfillment/v1/order", "/sell/inventory/v1/inventory_item"]);
     expect(userOnly("spotify")).toHaveLength(4);
+  });
+
+  it("declares only reads for the money services, so the agent is never offered a change", () => {
+    for (const id of ["stripe"]) {
+      expect(http.find((d) => d.id === id)!.endpoints.every((e) => e.method === "GET"), id).toBe(true);
+    }
+    // Shopify's one endpoint is GraphQL, whose writes the read-only scopes refuse.
+    expect(http.find((d) => d.id === "shopify")!.authInstructions).toContain("Leave out every write_ scope");
   });
 });

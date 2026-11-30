@@ -11,7 +11,7 @@
  * DECLARATION's headers, and the probe query from a table keyed on the API
  * path, not on the integration.
  *
- * The route is shared by all 11 builtins, so the bearer-token case is pinned
+ * The route is shared by every builtin, so the bearer-token case is pinned
  * alongside it — that is the regression this chunk could most easily cause.
  */
 import { describe, expect, it, vi, beforeEach } from "vitest";
@@ -370,5 +370,36 @@ describe("a Test that says why it failed", () => {
     expect(fetchCalls[0].body).toBe("grant_type=client_credentials&scope=https%3A%2F%2Fapi.ebay.com%2Foauth%2Fapi_scope");
     expect(JSON.parse(res.body)).toMatchObject({ ok: false, reason: expect.stringContaining("eBay refused the client ID and secret") });
     expect(JSON.parse(res.body).reason).toContain("client authentication failed");
+  });
+});
+
+describe("checks for the token apps", () => {
+  it("checks Linear with a GraphQL POST, the key bare, and wants data back", async () => {
+    const { linearIntegration } = await import("../../integrations/builtins/dev-tools.js");
+    answers.push({ status: 200, body: JSON.stringify({ data: null, errors: [{ message: "Authentication required" }] }) });
+    const { res, sent } = await probe(asConfig(linearIntegration), { LINEAR_API_KEY: "lin_api_x" });
+
+    expect(sent).toMatchObject({ url: "https://api.linear.app/graphql", method: "POST", body: "{\"query\":\"{ viewer { id } }\"}" });
+    expect(sent.headers).toMatchObject({ Authorization: "lin_api_x", "Content-Type": "application/json" });
+    expect(JSON.parse(res.body)).toMatchObject({ ok: false, reason: expect.stringContaining("Authentication required") });
+  });
+
+  it("checks Jira at the user's site with the Basic pair LAX encodes", async () => {
+    const { atlassianIntegration } = await import("../../integrations/builtins/dev-tools.js");
+    const vault: Record<string, string> = { ATLASSIAN_API_TOKEN: "tok", ATLASSIAN_EMAIL: "me@example.com" };
+    const { res, sent } = await probe({ ...asConfig(atlassianIntegration), siteValue: "yourteam" }, vault);
+
+    expect(sent.url).toBe("https://yourteam.atlassian.net/rest/api/3/myself");
+    expect(sent.headers).toEqual({ Accept: "application/json", Authorization: `Basic ${Buffer.from("me@example.com:tok").toString("base64")}` });
+    expect(vault.ATLASSIAN_BASIC_AUTH).toBe(Buffer.from("me@example.com:tok").toString("base64"));
+    expect(JSON.parse(res.body).ok).toBe(true);
+  });
+
+  it("asks for a site integration's address instead of calling a half-built one", async () => {
+    const { atlassianIntegration } = await import("../../integrations/builtins/dev-tools.js");
+    const { res } = await probe(asConfig(atlassianIntegration), { ATLASSIAN_API_TOKEN: "tok", ATLASSIAN_EMAIL: "me@example.com" });
+
+    expect(fetchCalls).toHaveLength(0);
+    expect(JSON.parse(res.body)).toMatchObject({ ok: false, reason: expect.stringContaining("needs its address") });
   });
 });

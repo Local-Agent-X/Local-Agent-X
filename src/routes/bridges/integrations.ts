@@ -4,7 +4,8 @@ import { jsonResponse, safeParseBody } from "../../server-utils.js";
 import { IntegrationRegistry, type IntegrationConfig } from "../../integrations/index.js";
 import { normalizeTransport, type IntegrationTransport } from "../../integrations/types.js";
 import { checkConnection } from "../../integrations/connection-check.js";
-import { authOf } from "../../integrations/auth.js";
+import { keptSecretName } from "../../integrations/auth.js";
+import { baseUrlOf, siteUrl } from "../../integrations/site.js";
 import { forgetAppToken } from "../../integrations/app-tokens.js";
 import { getMessagingChannelDefinition, messagingChannelIds } from "../../session/channel-registry.js";
 import { getImapConfig, getSmtpConfig, imapConfigured, ownsEmailConfig, writeEmailCredentials } from "../../tools/email-config.js";
@@ -120,12 +121,19 @@ async function testImapMailbox(transport: Exclude<IntegrationTransport, "http">)
  * the same reason, rather than a 200 over a discarded write.
  */
 function persistNonSecretValues(
-  config: { id?: unknown; builtin?: unknown },
+  config: IntegrationConfig,
   values: Record<string, string>,
   vaultedSecretNames: string[],
+  integrations: ServerContext["integrations"],
 ): { error: string } | null {
   if (Object.keys(values).length === 0) return null;
   if (ownsEmailConfig(config)) return writeEmailCredentials(values, vaultedSecretNames);
+  // A built-in at the user's own address keeps that one value with its settings.
+  const site = config.builtin ? config.site : undefined;
+  if (site && Object.keys(values).every((name) => name === site.name)) {
+    const refused = integrations.setSiteValue(config.id, values[site.name].trim());
+    return refused ? { error: refused } : null;
+  }
   return { error: `Integration "${String(config.id)}" declares non-secret credential(s) ${Object.keys(values).join(", ")} but owns no configuration store to hold them` };
 }
 
@@ -160,7 +168,7 @@ function installIntegration(ctx: ServerContext, role: Role, body: InstallBody): 
   }
   // Config first: it validates before it writes, so a rejected install leaves
   // the vault â€” the sensitive half â€” untouched.
-  const persisted = persistNonSecretValues(config, nonSecret, vaulted.map(v => v.name));
+  const persisted = persistNonSecretValues(config, nonSecret, vaulted.map(v => v.name), ctx.integrations);
   if (persisted) return { status: 400, data: { error: persisted.error } };
   for (const { name, value } of vaulted) {
     // `config.name` is the human-readable service label the Secrets UI shows;
@@ -175,8 +183,11 @@ function installIntegration(ctx: ServerContext, role: Role, body: InstallBody): 
   // base URL is authored over the network, by the agent as readily as by the
   // user, and must not be a way to widen the agent's own web access.
   // A built-in that trades a client ID for app tokens needs its token server too.
+  // The addresses are read after the site value above is saved.
+  const installed = ctx.integrations.get(body.id) ?? config;
+  const tokenUrl = installed.auth?.type === "client_credentials" ? siteUrl(installed, installed.auth.tokenUrl) : null;
   const hosts = config.builtin
-    ? [apiHostOf(config.baseUrl), config.auth?.type === "client_credentials" ? apiHostOf(config.auth.tokenUrl) : null].filter((h): h is string => !!h)
+    ? [apiHostOf(baseUrlOf(installed) ?? ""), tokenUrl ? apiHostOf(tokenUrl) : null].filter((h): h is string => !!h)
     : [];
   if (hosts.length > 0) {
     for (const host of hosts) ctx.security.egress.allow(host);
@@ -231,8 +242,8 @@ export const handleIntegrationsRoutes: RouteHandler = async (method, url, req, r
     const channel = messagingChannelIds().map(getMessagingChannelDefinition).find((d) => d.tokenSecret === config.secretName);
     if (config.secretName && !channel) ctx.secretsStore.delete(config.secretName);
     // The app token LAX kept for it is LAX's own, so it goes too.
-    const auth = authOf(config);
-    if (auth?.type === "client_credentials") { ctx.secretsStore.delete(auth.accessToken); forgetAppToken(auth.accessToken); }
+    const kept = keptSecretName(config);
+    if (kept) { ctx.secretsStore.delete(kept); forgetAppToken(kept); }
     ctx.integrations.markInstalled(body.id, false);
     json(200, { ok: true, id: body.id, ...(channel ? { keptFor: channel.displayName, keptSecret: config.secretName } : {}) }); return true;
   }

@@ -6,6 +6,7 @@ import type { IntegrationConfig, IntegrationDeclaration, IntegrationEndpoint } f
 import { canAuthTypeReach, integrationConnectorId, normalizeTransport, transportTools, type IntegrationTransport } from "./types.js";
 import { BUILTIN_INTEGRATIONS } from "./builtins/index.js";
 import { describeAuthForAgent, otherHeaders } from "./auth.js";
+import { baseUrlOf, siteValueFits } from "./site.js";
 import { evaluateEgressForUrl } from "../security/layer/index.js";
 import { isLocalOnlyMode } from "../local-only-policy.js";
 
@@ -69,7 +70,9 @@ function cloneCredentials(credentials: CredentialRequirement[]): CredentialRequi
  *  token LAX keeps for it. */
 function ownNames(declaration: Pick<IntegrationDeclaration, "credentials" | "auth">): string[] {
   const names = declaration.credentials.map((c) => c.name);
-  return declaration.auth?.type === "client_credentials" ? [...names, declaration.auth.accessToken] : names;
+  if (declaration.auth?.type === "client_credentials") return [...names, declaration.auth.accessToken];
+  if (declaration.auth?.type === "basic") return [...names, declaration.auth.encoded];
+  return names;
 }
 
 function withPrimaryRenamed(credentials: CredentialRequirement[], name: string): CredentialRequirement[] {
@@ -207,6 +210,11 @@ export class IntegrationRegistry {
               existing.credentials = withPrimaryRenamed(existing.credentials, renamed);
               existing.secretName = primaryCredentialName(existing.credentials);
             }
+            // The user's address (a Shopify store) is the other fact a saved
+            // file holds for a built-in, kept only while it still fits.
+            if (existing.site && typeof s.siteValue === "string" && siteValueFits(existing.site, s.siteValue)) {
+              existing.siteValue = s.siteValue;
+            }
           } else {
             this.integrations.set(s.id, withDerivedSecretName({ ...s, credentials: credentialsFrom(s) ?? [] }));
           }
@@ -242,6 +250,19 @@ export class IntegrationRegistry {
     config.enabled = enabled;
     this.save();
     return true;
+  }
+
+  /** Save the user's address for a built-in that lives at one (a Shopify
+   *  store). Null when saved, else why not: the declared pattern is what
+   *  keeps the credential on the service's own domain. */
+  setSiteValue(id: string, value: string): string | null {
+    const config = this.integrations.get(id);
+    const site = config?.builtin ? config.site : undefined;
+    if (!config || !site) return `Integration "${id}" has no address to set`;
+    if (!siteValueFits(site, value)) return `"${value}" is not a valid ${config.name} address`;
+    config.siteValue = value;
+    this.save();
+    return null;
   }
 
   addIntegration(config: IntegrationDeclaration): void {
@@ -316,7 +337,8 @@ export class IntegrationRegistry {
       }))
       .filter(({ integration, endpoints }) =>
         (integration.endpoints.length === 0 || endpoints.length > 0) &&
-        missingSecretCredentials(integration.credentials, this.secrets).length === 0);
+        missingSecretCredentials(integration.credentials, this.secrets).length === 0 &&
+        baseUrlOf(integration) !== null);
   }
 
   /** The integrations that are connected: installed, enabled, and with their
@@ -369,7 +391,7 @@ export class IntegrationRegistry {
         ctx += `Reached with the ${transportTools(transport).join(", ")} tools — not http_request.\n\n`;
         continue;
       }
-      ctx += `Base URL: ${i.baseUrl}\n`;
+      ctx += `Base URL: ${baseUrlOf(i)}\n`;
       ctx += describeAuthForAgent(i);
       const extra = otherHeaders(i);
       if (Object.keys(extra).length > 0) ctx += `Extra headers: ${JSON.stringify(extra)}\n`;

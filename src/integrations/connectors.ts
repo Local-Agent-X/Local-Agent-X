@@ -12,6 +12,7 @@ import { registrableDomain } from "../browser/registrable-domain.js";
 import { getOwnEmailAddresses } from "../tools/email-config.js";
 import { activeIntegrationRegistry } from "./registry.js";
 import { agentSecretNames } from "./auth.js";
+import { baseUrlOf } from "./site.js";
 import { integrationConnectorId, mcpConnectorId, normalizeTransport, transportTools, type IntegrationConfig } from "./types.js";
 
 export interface Connector {
@@ -62,7 +63,8 @@ function mailSignInSites(): string[] {
 function integrationConnector(integration: IntegrationConfig): Connector {
   const transport = normalizeTransport(integration.transport);
   const tools = transport === "http" ? toolsTagged("http-api") : transportTools(transport);
-  const apiHost = transport === "http" ? hostOf(integration.baseUrl) : undefined;
+  const base = transport === "http" ? baseUrlOf(integration) : null;
+  const apiHost = base ? hostOf(base) : undefined;
   return {
     id: integrationConnectorId(integration.id),
     kind: "integration",

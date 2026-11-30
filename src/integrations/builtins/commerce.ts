@@ -1,0 +1,76 @@
+// Shops and payments, read-only by default (the owner's call, 2026-11-29):
+// the setup steps create keys that can read and not change anything, so the
+// agent can't move money or edit a store unless the user grants more.
+import type { IntegrationDeclaration } from "../types.js";
+
+const builtin = { enabled: true, installed: false, builtin: true } as const;
+
+// Shopify stopped letting stores create admin custom apps with a permanent
+// token on 2026-01-01. An app made in the Dev Dashboard has a client ID and
+// secret, traded at the store for a token that lasts a day (the
+// client-credentials grant; app-tokens.ts renews it). Shopify allows that
+// only for a store in the same organization as the app.
+export const shopifyIntegration: IntegrationDeclaration = {
+  id: "shopify",
+  name: "Shopify",
+  icon: "🛍️",
+  description: "Orders, products, customers and inventory in your Shopify store, read-only unless you grant more",
+  authType: "bearer_token",
+  authInstructions: [
+    "1. Open dev.shopify.com/dashboard, signed in with your store's Shopify account, and create an app named Local Agent X",
+    "2. Create a version of it with these Admin API scopes: read_orders, read_products, read_customers, read_inventory. Leave out every write_ scope: the agent then can't change your store",
+    "3. Install the app on your store",
+    "4. Open the app's Settings and copy the Client ID and Client secret",
+    "5. Your store is the part before .myshopify.com in your admin address",
+    "",
+    "LAX trades the client ID and secret for a token that lasts a day and renews it itself. Shopify allows this only for a store in the same Shopify organization as the app: if Test says shop_not_permitted, the store needs Shopify sign-in, which LAX can't do yet.",
+  ].join("\n"),
+  baseUrl: "https://{{SHOPIFY_STORE}}.myshopify.com/admin/api/2026-07",
+  docsUrl: "https://shopify.dev/docs/api/admin-graphql",
+  credentials: [
+    { name: "SHOPIFY_CLIENT_ID", description: "Client ID, from the app's Settings in the Dev Dashboard" },
+    { name: "SHOPIFY_CLIENT_SECRET", description: "Client secret, from the same page" },
+    { name: "SHOPIFY_STORE", secret: false, description: "Your store: the part before .myshopify.com" },
+  ],
+  site: { name: "SHOPIFY_STORE", pattern: "[a-zA-Z0-9][a-zA-Z0-9-]{0,62}" },
+  endpoints: [
+    { name: "GraphQL", method: "POST", path: "/graphql.json", description: "An Admin GraphQL query, sent as {\"query\": \"...\"}; e.g. { orders(first: 10, reverse: true) { nodes { name createdAt displayFinancialStatus totalPriceSet { shopMoney { amount currencyCode } } } } }", params: { query: { type: "string", required: true, description: "GraphQL query" }, variables: { type: "object", description: "Query variables" } } },
+  ],
+  headers: {},
+  auth: {
+    type: "client_credentials",
+    tokenUrl: "https://{{SHOPIFY_STORE}}.myshopify.com/admin/oauth/access_token",
+    clientId: "SHOPIFY_CLIENT_ID",
+    clientSecret: "SHOPIFY_CLIENT_SECRET",
+    accessToken: "SHOPIFY_ACCESS_TOKEN",
+    sendCredentials: "body",
+    tokenHeader: { header: "X-Shopify-Access-Token", value: "{{SHOPIFY_ACCESS_TOKEN}}" },
+  },
+  check: { path: "/graphql.json", body: "{\"query\":\"{ shop { name } }\"}", okField: "data" },
+  ...builtin,
+};
+
+export const stripeIntegration: IntegrationDeclaration = {
+  id: "stripe",
+  name: "Stripe",
+  icon: "💳",
+  description: "Your Stripe balance, payments, customers, invoices and payouts, read-only unless you give the key more",
+  authType: "api_key",
+  authInstructions: "1. Open dashboard.stripe.com/apikeys\n2. Create restricted key: name it Local Agent X\n3. Set Read on Balance, Charges and Refunds, Customers, Invoices, PaymentIntents and Payouts; leave everything else at None, so the agent can't move money\n4. Create key, copy it (rk_live_...) and paste it below",
+  baseUrl: "https://api.stripe.com/v1",
+  docsUrl: "https://docs.stripe.com/api",
+  credentials: [{ name: "STRIPE_RESTRICTED_KEY", description: "Restricted key (rk_live_...)" }],
+  endpoints: [
+    { name: "Get Balance", method: "GET", path: "/balance", description: "Available and pending balance" },
+    { name: "List Charges", method: "GET", path: "/charges", description: "Payments, newest first", params: { limit: { type: "number", description: "Max results (1-100)" }, customer: { type: "string", description: "Only this customer's" } } },
+    { name: "List Payment Intents", method: "GET", path: "/payment_intents", description: "Payment attempts and their status", params: { limit: { type: "number", description: "Max results" } } },
+    { name: "List Customers", method: "GET", path: "/customers", description: "Customers", params: { email: { type: "string", description: "Only this email" }, limit: { type: "number", description: "Max results" } } },
+    { name: "List Invoices", method: "GET", path: "/invoices", description: "Invoices", params: { customer: { type: "string", description: "Only this customer's" }, status: { type: "string", description: "draft, open, paid, void" } } },
+    { name: "List Payouts", method: "GET", path: "/payouts", description: "Payouts to your bank" },
+    { name: "List Balance Transactions", method: "GET", path: "/balance_transactions", description: "Every movement in your balance, with fees" },
+  ],
+  headers: {},
+  auth: { type: "header", header: "Authorization", value: "Bearer {{STRIPE_RESTRICTED_KEY}}" },
+  check: { path: "/balance" },
+  ...builtin,
+};

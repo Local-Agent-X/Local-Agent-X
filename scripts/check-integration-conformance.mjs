@@ -185,34 +185,44 @@ if (NON_HTTP_TRANSPORTS.size === 0) {
   process.exit(1);
 }
 
+/** Each declaration in a builtins file, as its own text: a file may group
+ *  several (dev-tools.ts), and each is audited alone. */
+function declarationsIn(text) {
+  const starts = [...text.matchAll(/^export const \w+: IntegrationDeclaration = \{/gm)].map((m) => m.index);
+  if (starts.length <= 1) return [text];
+  return starts.map((start, i) => text.slice(start, starts[i + 1] ?? text.length));
+}
+
 const integrations = [];
 for (const name of readdirSync(BUILTINS_DIR)) {
   if (name === "index.ts" || !isSource(name)) continue;
   const file = join(BUILTINS_DIR, name);
-  const text = readFileSync(file, "utf8");
-  const endpoints = [];
-  for (const m of text.matchAll(/\{\s*name:\s*["'][^"']*["'],\s*method:\s*["'](\w+)["'],\s*path:\s*["']([^"']*)["']/g)) {
-    endpoints.push({ method: m[1], path: m[2] });
+  for (const text of declarationsIn(readFileSync(file, "utf8"))) {
+    const endpoints = [];
+    for (const m of text.matchAll(/\{\s*name:\s*["'][^"']*["'],\s*method:\s*["'](\w+)["'],\s*path:\s*["']([^"']*)["']/g)) {
+      endpoints.push({ method: m[1], path: m[2] });
+    }
+    integrations.push({
+      file: rel(file),
+      id: field(text, "id"),
+      authType: field(text, "authType"),
+      baseUrl: field(text, "baseUrl") ?? "",
+      transport: field(text, "transport") ?? "http",
+      credentials: credentialNames(text),
+      authInstructions: field(text, "authInstructions") ?? "",
+      endpoints,
+    });
   }
-  integrations.push({
-    file: rel(file),
-    id: field(text, "id"),
-    authType: field(text, "authType"),
-    baseUrl: field(text, "baseUrl") ?? "",
-    transport: field(text, "transport") ?? "http",
-    credentials: credentialNames(text),
-    authInstructions: field(text, "authInstructions") ?? "",
-    endpoints,
-  });
 }
 
 // Cross-check against BUILTIN_INTEGRATIONS so a new builtin that lives outside
 // this directory (or is declared and never registered) can't slip the audit.
 const indexText = readFileSync(join(BUILTINS_DIR, "index.ts"), "utf8");
-const registered = [...indexText.matchAll(/^\s*(\w+Integration),$/gm)].map((m) => m[1]);
+const exported = indexText.slice(indexText.indexOf("BUILTIN_INTEGRATIONS"));
+const registered = [...exported.matchAll(/^\s*(\w+Integration),$/gm)].map((m) => m[1]);
 if (registered.length !== integrations.length) {
   console.error(
-    `check-integration-conformance: FAIL — BUILTIN_INTEGRATIONS registers ${registered.length} integrations but ${integrations.length} declaration files were parsed. Update this script if the registry shape changed.`,
+    `check-integration-conformance: FAIL — BUILTIN_INTEGRATIONS registers ${registered.length} integrations but ${integrations.length} declarations were parsed. Update this script if the registry shape changed.`,
   );
   process.exit(1);
 }

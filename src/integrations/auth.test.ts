@@ -5,6 +5,8 @@ import { agentSecretNames, authOf, credentialHeader, describeAuthForAgent, other
 import { discordIntegration } from "./builtins/discord.js";
 import { spotifyIntegration } from "./builtins/spotify.js";
 import { githubIntegration } from "./builtins/github.js";
+import { shopifyIntegration } from "./builtins/commerce.js";
+import { atlassianIntegration } from "./builtins/dev-tools.js";
 import type { IntegrationConfig } from "./types.js";
 
 const asConfig = (d: Omit<IntegrationConfig, "secretName">, secretName = d.credentials[0]?.name ?? ""): IntegrationConfig => ({ ...d, secretName });
@@ -45,7 +47,17 @@ describe("authOf", () => {
 describe("what the agent is told and may hold", () => {
   it("tells the agent the exact header, with LAX keeping an exchanged token fresh", () => {
     expect(describeAuthForAgent(asConfig(discordIntegration))).toBe('Auth: send the header "Authorization: Bot {{DISCORD_BOT_TOKEN}}" on every call, exactly as written\n');
-    expect(describeAuthForAgent(asConfig(spotifyIntegration))).toBe('Auth: send the header "Authorization: Bearer {{SPOTIFY_ACCESS_TOKEN}}" on every call, exactly as written (LAX keeps this token fresh)\n');
+    expect(describeAuthForAgent(asConfig(spotifyIntegration))).toBe('Auth: send the header "Authorization: Bearer {{SPOTIFY_ACCESS_TOKEN}}" on every call, exactly as written (LAX keeps this value current)\n');
+  });
+
+  it("sends a token in the header its service names, and a Basic pair LAX encodes, without naming what only LAX sends", () => {
+    expect(credentialHeader(asConfig(shopifyIntegration))).toEqual({ header: "X-Shopify-Access-Token", value: "{{SHOPIFY_ACCESS_TOKEN}}" });
+    const jira = asConfig(atlassianIntegration);
+    expect(credentialHeader(jira)).toEqual({ header: "Authorization", value: "Basic {{ATLASSIAN_BASIC_AUTH}}" });
+    expect(agentSecretNames(jira)).toEqual(["ATLASSIAN_BASIC_AUTH"]);
+    // The email and API token go out only inside the encoded pair, and the
+    // site is already in the base URL.
+    expect(describeAuthForAgent(jira)).toBe('Auth: send the header "Authorization: Basic {{ATLASSIAN_BASIC_AUTH}}" on every call, exactly as written (LAX keeps this value current)\n');
   });
 
   it("gives an agent the exchanged token, never the client secret behind it", () => {

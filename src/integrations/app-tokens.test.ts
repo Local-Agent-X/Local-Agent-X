@@ -2,14 +2,27 @@
 // client ID and secret for them and renews them before they are used.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const calls: Array<{ url: string; body?: string }> = [];
+const calls: Array<{ url: string; body?: string; headers?: Record<string, string> }> = [];
 let answer = { status: 200, body: JSON.stringify({ access_token: "t1", expires_in: 3600 }) };
 vi.mock("../tools/web-egress.js", () => ({
-  canonicalFetch: vi.fn(async (url: string, opts: { body?: string }) => {
-    calls.push({ url, body: opts.body });
+  canonicalFetch: vi.fn(async (url: string, opts: { body?: string; headers?: Record<string, string> }) => {
+    calls.push({ url, body: opts.body, headers: opts.headers });
     return { status: answer.status, text: async () => answer.body };
   }),
 }));
+// The server's registry, holding each site integration's address value.
+const sites = new Map<string, string>();
+vi.mock("./registry.js", async () => {
+  const { BUILTIN_INTEGRATIONS } = await import("./builtins/index.js");
+  return {
+    activeIntegrationRegistry: () => ({
+      get: (id: string) => {
+        const d = BUILTIN_INTEGRATIONS.find((x) => x.id === id);
+        return d ? { ...d, secretName: d.credentials[0].name, siteValue: sites.get(id) } : undefined;
+      },
+    }),
+  };
+});
 
 type AppTokens = typeof import("./app-tokens.js");
 let tokens: AppTokens;
@@ -71,5 +84,48 @@ describe("freshenAppTokens", () => {
     answer = { status: 200, body: JSON.stringify({ access_token: "t3", expires_in: 3600 }) };
     expect(await tokens.freshenAppTokens(["SPOTIFY_ACCESS_TOKEN"], port())).toEqual([]);
     expect(calls).toHaveLength(2);
+  });
+});
+
+// Shopify takes the client ID and secret in the form body, at the store's own
+// address; Jira and Twilio sign in with HTTP Basic, which a {{NAME}}
+// placeholder cannot compute, so LAX keeps the encoded pair.
+describe("the other kept values", () => {
+  beforeEach(() => sites.clear());
+
+  it("trades Shopify's client ID and secret at the store's address, in the form body", async () => {
+    sites.set("shopify", "yourstore");
+    vault = new Map([["SHOPIFY_CLIENT_ID", "cid"], ["SHOPIFY_CLIENT_SECRET", "cs"]]);
+    answer = { status: 200, body: JSON.stringify({ access_token: "shpat", scope: "read_orders", expires_in: 86399 }) };
+
+    expect(await tokens.freshenAppTokens(["SHOPIFY_ACCESS_TOKEN"], port())).toEqual([]);
+    expect(calls[0].url).toBe("https://yourstore.myshopify.com/admin/oauth/access_token");
+    expect(calls[0].body).toBe("grant_type=client_credentials&client_id=cid&client_secret=cs");
+    expect(calls[0].headers?.Authorization).toBeUndefined();
+    expect(vault.get("SHOPIFY_ACCESS_TOKEN")).toBe("shpat");
+  });
+
+  it("asks for the store's address before trading anything", async () => {
+    vault = new Map([["SHOPIFY_CLIENT_ID", "cid"], ["SHOPIFY_CLIENT_SECRET", "cs"]]);
+    expect(await tokens.freshenAppTokens(["SHOPIFY_ACCESS_TOKEN"], port())).toEqual(["Shopify needs its address saved first: set it up again in Settings."]);
+    expect(calls).toHaveLength(0);
+  });
+
+  it("keeps Jira's Basic pair encoded, and re-encodes it when the token changes", async () => {
+    vault = new Map([["ATLASSIAN_EMAIL", "me@example.com"], ["ATLASSIAN_API_TOKEN", "tok1"]]);
+    await tokens.freshenAppTokens(["ATLASSIAN_BASIC_AUTH"], port());
+    expect(vault.get("ATLASSIAN_BASIC_AUTH")).toBe(Buffer.from("me@example.com:tok1").toString("base64"));
+    vault.set("ATLASSIAN_API_TOKEN", "tok2");
+    await tokens.freshenAppTokens(["ATLASSIAN_BASIC_AUTH"], port());
+    expect(vault.get("ATLASSIAN_BASIC_AUTH")).toBe(Buffer.from("me@example.com:tok2").toString("base64"));
+    expect(calls).toHaveLength(0);
+  });
+
+  it("encodes Twilio's pair with the Account SID from its address, not the vault", async () => {
+    const sid = `AC${"1".repeat(32)}`;
+    sites.set("twilio", sid);
+    vault = new Map([["TWILIO_AUTH_TOKEN", "auth"]]);
+    expect(await tokens.freshenAppTokens(["TWILIO_BASIC_AUTH"], port())).toEqual([]);
+    expect(vault.get("TWILIO_BASIC_AUTH")).toBe(Buffer.from(`${sid}:auth`).toString("base64"));
   });
 });

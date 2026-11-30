@@ -1139,3 +1139,42 @@ describe("authoring schema", () => {
     expect(schema.credentials[0].name).toBe("SERVICE_API_KEY");
   });
 });
+
+// A service at the user's own address (a Shopify store) keeps that one value
+// with its settings: never in the vault, whose send-time judge would refuse
+// it in a URL, and only in a shape its declared pattern accepts.
+describe("a built-in at the user's own address", () => {
+  const shopifyVault = () => vault("SHOPIFY_CLIENT_ID", "SHOPIFY_CLIENT_SECRET");
+
+  it("saves an address its pattern accepts and refuses one that would leave the service's domain", () => {
+    const registry = new IntegrationRegistry(dir, shopifyVault());
+    expect(registry.setSiteValue("shopify", "evil.example/x")).toMatch(/not a valid Shopify address/);
+    expect(registry.get("shopify")!.siteValue).toBeUndefined();
+    expect(registry.setSiteValue("shopify", "yourstore")).toBeNull();
+    expect(registry.setSiteValue("github", "anything")).toMatch(/has no address/);
+  });
+
+  it("keeps the address across a restart, and drops a saved one that no longer fits", () => {
+    const first = new IntegrationRegistry(dir, shopifyVault());
+    first.setSiteValue("shopify", "yourstore");
+    expect(new IntegrationRegistry(dir, shopifyVault()).get("shopify")!.siteValue).toBe("yourstore");
+
+    const file = join(dir, "integrations.json");
+    const saved = JSON.parse(readFileSync(file, "utf-8")) as Array<{ id: string; siteValue?: string }>;
+    saved.find((s) => s.id === "shopify")!.siteValue = "evil.example/x";
+    writeFileSync(file, JSON.stringify(saved));
+    expect(new IntegrationRegistry(dir, shopifyVault()).get("shopify")!.siteValue).toBeUndefined();
+  });
+
+  it("is told to the agent only once it has an address, at that address", () => {
+    const registry = new IntegrationRegistry(dir, shopifyVault());
+    registry.markInstalled("shopify", true);
+    expect(registry.getAgentContext()).not.toContain("(shopify)");
+
+    registry.setSiteValue("shopify", "yourstore");
+    const ctx = registry.getAgentContext();
+    expect(ctx).toContain("Base URL: https://yourstore.myshopify.com/admin/api/2026-07");
+    expect(ctx).toContain('Auth: send the header "X-Shopify-Access-Token: {{SHOPIFY_ACCESS_TOKEN}}"');
+    expect(ctx).not.toContain("SHOPIFY_CLIENT_SECRET");
+  });
+});

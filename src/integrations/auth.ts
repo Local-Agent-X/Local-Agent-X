@@ -47,17 +47,32 @@ export function authOf(config: AuthSubject): IntegrationAuth | null {
 export function credentialHeader(config: AuthSubject): { header: string; value: string } | null {
   const auth = authOf(config);
   if (!auth) return null;
-  return auth.type === "header"
-    ? { header: auth.header, value: auth.value }
-    : { header: "Authorization", value: `Bearer ${placeholder(auth.accessToken)}` };
+  if (auth.type === "header") return { header: auth.header, value: auth.value };
+  if (auth.type === "basic") return { header: "Authorization", value: `Basic ${placeholder(auth.encoded)}` };
+  return auth.tokenHeader ?? { header: "Authorization", value: `Bearer ${placeholder(auth.accessToken)}` };
+}
+
+/** The vault entry LAX keeps for the integration (an exchanged token, an
+ *  encoded Basic pair), or null when the agent sends a stored credential as is. */
+export function keptSecretName(config: AuthSubject): string | null {
+  const auth = authOf(config);
+  return auth?.type === "client_credentials" ? auth.accessToken : auth?.type === "basic" ? auth.encoded : null;
+}
+
+/** The credentials only LAX sends (to the token server, or encoded), never
+ *  the agent. */
+function lAXOnlyCredentials(auth: IntegrationAuth | null): string[] {
+  if (auth?.type === "client_credentials") return [auth.clientId, auth.clientSecret];
+  if (auth?.type === "basic") return [auth.username, auth.password];
+  return [];
 }
 
 /** The vault entries an agent's requests to the integration name. For a token
- *  exchange that is the token LAX keeps, never the client secret behind it. */
+ *  exchange or a Basic pair that is the value LAX keeps, never the client
+ *  secret or password behind it. */
 export function agentSecretNames(config: AuthSubject & Pick<IntegrationConfig, "credentials">): string[] {
-  const auth = authOf(config);
-  if (auth?.type === "client_credentials") return [auth.accessToken];
-  return config.credentials.map((credential) => credential.name);
+  const kept = keptSecretName(config);
+  return kept ? [kept] : config.credentials.map((credential) => credential.name);
 }
 
 /** The integration's headers other than the one carrying its credential. */
@@ -68,16 +83,15 @@ export function otherHeaders(config: AuthSubject): Record<string, string> {
 
 /** The agent's instruction lines for the integration's credentials: the
  *  header that carries one, then any other value stored for it (a host the
- *  calls need). A token exchange's client ID and secret are never named: only
- *  LAX sends those, to the token server. */
-export function describeAuthForAgent(config: AuthSubject & Pick<IntegrationConfig, "credentials">): string {
-  const auth = authOf(config);
+ *  calls need). What only LAX sends (a client secret, a Basic password) and a
+ *  site address (already in the base URL) are never named. */
+export function describeAuthForAgent(config: AuthSubject & Pick<IntegrationConfig, "credentials" | "site">): string {
   const sent = credentialHeader(config);
-  const exchanged = auth?.type === "client_credentials" ? [auth.clientId, auth.clientSecret] : [];
+  const hidden = [...lAXOnlyCredentials(authOf(config)), ...(config.builtin && config.site ? [config.site.name] : [])];
   const others = config.credentials.map((c) => c.name)
-    .filter((name) => !exchanged.includes(name) && !sent?.value.includes(placeholder(name)))
+    .filter((name) => !hidden.includes(name) && !sent?.value.includes(placeholder(name)))
     .map(placeholder);
-  const kept = exchanged.length > 0 ? " (LAX keeps this token fresh)" : "";
+  const kept = keptSecretName(config) ? " (LAX keeps this value current)" : "";
   return (sent ? `Auth: send the header "${sent.header}: ${sent.value}" on every call, exactly as written${kept}\n` : "Auth: none\n")
     + (others.length > 0 ? `Other values stored for it: ${others.join(", ")}\n` : "");
 }

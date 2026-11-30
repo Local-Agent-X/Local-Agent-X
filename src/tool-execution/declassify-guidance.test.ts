@@ -63,8 +63,12 @@ describe("taint recovery guidance", () => {
     // the seam stays wired, since source text alone cannot show a card.
     expect(read("public/js/chat-declassify-action.js")).toMatch(/clearable\s*===\s*'declassify'/);
     // The row renderer asks the rule module which block warrants the notice
-    // and hands it the element to build; it keeps no copy of either rule.
-    expect(read("public/js/chat-render-artifacts.js")).toMatch(/isKernelBlockNotice\(/);
+    // (standingBlockEnd: the latest block, while it still stands, decided by
+    // isKernelBlockNotice) and hands it the element to build; it keeps no copy
+    // of either rule.
+    expect(read("public/js/chat-render-artifacts.js")).toMatch(/standingBlockEnd\(/);
+    expect(read("public/js/chat-render-artifacts.js")).not.toMatch(/isKernelBlockNotice|quarantine\s*[!=]==/);
+    expect(read("public/js/chat-declassify-action.js")).toMatch(/function standingBlockEnd\([^)]*\)\s*\{[\s\S]*?isKernelBlockNotice\(/);
     expect(read("public/js/chat-render-artifacts.js")).toMatch(/renderKernelBlockNotice\(/);
     expect(read("public/js/chat-render-artifacts.js")).not.toMatch(/appendDeclassifyAction\(/);
   });

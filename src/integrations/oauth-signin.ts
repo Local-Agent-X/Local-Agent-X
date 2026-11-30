@@ -11,6 +11,11 @@
  * who signed in and which optional access they granted are recorded on the
  * integration (registry.ts), and it is marked connected.
  *
+ * A service that accepts only an https redirect (Facebook, Instagram, eBay)
+ * sends the browser to the agentxos sign-in relay, which forwards it to the
+ * same listener (signin-relay.ts). Meta's sign-ins, which have no refresh
+ * token, are kept by meta-sign-in.ts.
+ *
  * Built-ins only, and only the addresses a declaration ships: the exchange
  * sends a client secret to `tokenUrl`.
  */
@@ -19,7 +24,9 @@ import { generatePkce } from "../auth/pkce.js";
 import { startLoopbackCallback, type CallbackResponse, type LoopbackCallback } from "../auth/loopback-callback.js";
 import { canonicalFetch } from "../tools/web-egress.js";
 import { keepAppToken, type AppTokenVault } from "./app-tokens.js";
-import { clientFields, oauthClientFor } from "./oauth-clients.js";
+import { keepMetaSignIn, revokeFacebook } from "./meta-sign-in.js";
+import { clientAuth, oauthClientFor, type OAuthClient } from "./oauth-clients.js";
+import { RELAY_CALLBACK_PATH, SIGN_IN_RELAY, relayState } from "./signin-relay.js";
 import { lifetimeMs, postTokenForm } from "./token-request.js";
 import type { IntegrationConfig, OAuthSignIn as OAuth } from "./types.js";
 
@@ -69,7 +76,8 @@ function emailOf(idToken: unknown): string | undefined {
 async function accountFromApi(config: IntegrationConfig, auth: OAuth, accessToken: string): Promise<string | undefined> {
   if (!auth.account) return undefined;
   try {
-    const res = await canonicalFetch(`${config.baseUrl}${auth.account.path}`, {
+    const path = auth.account.path;
+    const res = await canonicalFetch(path.startsWith("https://") ? path : `${config.baseUrl}${path}`, {
       headers: { Authorization: `Bearer ${accessToken}` }, timeoutMs: 10_000, approvedSecretValues: [accessToken],
     });
     let value: unknown = JSON.parse(await res.text());
@@ -100,15 +108,57 @@ function failureText(config: IntegrationConfig, error: Error): string {
   return error.message;
 }
 
-/** The authorize URL for `scopes`, through the app in `clientId`. */
-function authorizeUrl(auth: OAuth, clientId: string, redirectUri: string, scopes: string[], state: string, challenge: string): string {
+/** The authorize URL for `scopes`, through the app in `clientId`; `challenge`
+ *  is null for a service that takes no PKCE. */
+function authorizeUrl(auth: OAuth, clientId: string, redirectUri: string, scopes: string[], state: string, challenge: string | null): string {
   const url = new URL(auth.authorizeUrl);
   const params: Record<string, string> = {
-    client_id: clientId, redirect_uri: redirectUri, response_type: "code", scope: scopes.join(" "),
-    state, code_challenge: challenge, code_challenge_method: "S256", ...auth.authorizeParams,
+    client_id: clientId, redirect_uri: redirectUri, response_type: "code", scope: scopes.join(" "), state,
+    ...(challenge ? { code_challenge: challenge, code_challenge_method: "S256" } : {}), ...auth.authorizeParams,
   };
   for (const [key, value] of Object.entries(params)) url.searchParams.set(key, value);
   return url.toString();
+}
+
+/** One sign-in's code trade, once the browser comes back. */
+interface Trade {
+  config: IntegrationConfig;
+  auth: OAuth;
+  client: OAuthClient;
+  /** The PKCE verifier, or null for a service that takes none. */
+  verifier: string | null;
+  scopes: string[];
+  vault: AppTokenVault;
+  record: SignInRecord;
+}
+
+/** Trade the code for tokens, keep what makes the sign-in last, and record
+ *  who signed in. Throws, in words for the user, when the service refuses. */
+async function tradeCode(trade: Trade, code: string, redirectUri: string): Promise<{ account?: string }> {
+  const { config, auth, client, vault } = trade;
+  const app = clientAuth(auth, client);
+  const got = await postTokenForm(auth.tokenUrl, {
+    grant_type: "authorization_code", code, redirect_uri: redirectUri, ...(trade.verifier ? { code_verifier: trade.verifier } : {}), ...app.fields,
+  }, { approved: app.approved, ...(app.basic ? { basic: app.basic } : {}), ...(auth.tokenMethod ? { method: auth.tokenMethod } : {}) });
+  if (!got.ok) throw new Error(`${config.name} refused the sign-in (${got.said || got.error || `HTTP ${got.status}`}).`);
+  let account: string | undefined;
+  if (auth.lasting) {
+    const kept = await keepMetaSignIn(config, auth, client, got.accessToken);
+    vault.set(auth.refreshToken, kept.lasting, config.name);
+    keepAppToken(auth.accessToken, kept.accessToken, kept.freshForMs, config.name, vault);
+    account = kept.account ?? await accountFromApi(config, auth, kept.accessToken);
+  } else {
+    const refresh = got.answer.refresh_token;
+    if (typeof refresh !== "string" || !refresh) {
+      throw new Error(`${config.name} didn't give LAX a lasting sign-in. Remove Local Agent X from your account's connected apps, then sign in again.`);
+    }
+    vault.set(auth.refreshToken, refresh, config.name);
+    keepAppToken(auth.accessToken, got.accessToken, lifetimeMs(got.answer), config.name, vault);
+    account = emailOf(got.answer.id_token) ?? await accountFromApi(config, auth, got.accessToken);
+  }
+  trade.record.setOAuthGrant(config.id, account, grantedOptions(auth, got.answer.scope, trade.scopes));
+  trade.record.markInstalled(config.id, true);
+  return { account };
 }
 
 /**
@@ -135,12 +185,24 @@ export async function startSignIn(
   }
   const scopes = [...auth.scopes, ...options.filter((o) => optionIds.includes(o.id)).flatMap((o) => o.scopes)];
 
+  // A relayed sign-in's redirect is the relay, or the ID the service knows it by.
+  const redirectName = auth.relay?.redirectName;
+  const relayed = auth.relay ? (redirectName ? vault.get(redirectName) : SIGN_IN_RELAY) : undefined;
+  if (redirectName && !relayed) {
+    const label = config.credentials.find((c) => c.name === redirectName)?.description ?? redirectName;
+    return { error: `Save your ${label} in ${config.name}'s setup first: signing in needs it.` };
+  }
+
   active.get(config.id)?.callback.close();
-  const { verifier, challenge } = generatePkce();
-  const state = randomBytes(16).toString("hex");
-  const redirect = auth.redirect ?? {};
+  const pkce = auth.pkce === false ? null : generatePkce();
+  const trade: Trade = { config, auth, client, verifier: pkce?.verifier ?? null, scopes, vault, record };
+  const nonce = randomBytes(16).toString("hex");
+  const redirect: NonNullable<OAuth["redirect"]> = auth.relay ? { path: RELAY_CALLBACK_PATH } : auth.redirect ?? {};
+  // What the service was told to redirect to: the exchange must name it again.
+  let sentRedirect = "";
   const callback = startLoopbackCallback<{ account?: string }>({
-    host: "127.0.0.1", port: redirect.port ?? 0, path: redirect.path ?? "/", state, onInvalid: "reject",
+    host: "127.0.0.1", port: redirect.port ?? 0, path: redirect.path ?? "/", onInvalid: "reject",
+    state: auth.relay ? (port) => relayState(port, nonce) : nonce,
     ...(redirect.host ? { redirectHost: redirect.host } : {}),
     // A service that matches the registered port too gets that port or nothing.
     portFallback: redirect.port === undefined,
@@ -148,36 +210,23 @@ export async function startSignIn(
     successPage: page(`Signed in to ${config.name}`, "You can close this tab and go back to Local Agent X."),
     invalidResponse: () => html(400, "The sign-in didn't finish", "Go back to Local Agent X and try again."),
     exchangeFailedResponse: () => html(502, "The sign-in didn't finish", "Local Agent X couldn't complete it. Go back to Local Agent X to see why."),
-    exchange: async (code, redirectUri) => {
-      const got = await postTokenForm(auth.tokenUrl, {
-        grant_type: "authorization_code", code, redirect_uri: redirectUri, code_verifier: verifier, ...clientFields(client),
-      }, client.clientSecret ? { approved: [client.clientSecret] } : {});
-      if (!got.ok) throw new Error(`${config.name} refused the sign-in (${got.said || got.error || `HTTP ${got.status}`}).`);
-      const refresh = got.answer.refresh_token;
-      if (typeof refresh !== "string" || !refresh) {
-        throw new Error(`${config.name} didn't give LAX a lasting sign-in. Remove Local Agent X from your account's connected apps, then sign in again.`);
-      }
-      vault.set(auth.refreshToken, refresh, config.name);
-      keepAppToken(auth.accessToken, got.accessToken, lifetimeMs(got.answer), config.name, vault);
-      const account = emailOf(got.answer.id_token) ?? await accountFromApi(config, auth, got.accessToken);
-      record.setOAuthGrant(config.id, account, grantedOptions(auth, got.answer.scope, scopes));
-      record.markInstalled(config.id, true);
-      return { account };
-    },
+    exchange: (code) => tradeCode(trade, code, sentRedirect),
   });
-  let redirectUri: string;
+  let loopback: string;
   try {
-    redirectUri = await callback.redirectUri;
+    loopback = await callback.redirectUri;
   } catch (error) {
     return { error: `Couldn't start the sign-in: ${(error as Error).message}` };
   }
+  sentRedirect = relayed ?? loopback;
+  const state = auth.relay ? relayState(Number(new URL(loopback).port), nonce) : nonce;
   const entry = { status: { status: "waiting" } as SignInStatus, callback };
   active.set(config.id, entry);
   callback.result.then(
     ({ account }) => { entry.status = { status: "done", ...(account ? { account } : {}) }; },
     (error: Error) => { entry.status = { status: "failed", error: failureText(config, error) }; },
   );
-  return { authUrl: authorizeUrl(auth, client.clientId, redirectUri, scopes, state, challenge) };
+  return { authUrl: authorizeUrl(auth, client.clientId, sentRedirect, scopes, state, pkce?.challenge ?? null) };
 }
 
 /** Where the latest sign-in to an integration stands; null when none ran. */
@@ -186,22 +235,17 @@ export function signInStatus(id: string): SignInStatus | null {
 }
 
 /** Ask the service to drop LAX's access (Disconnect). Best effort: the
- *  tokens are forgotten either way. An app with no secret names itself on
- *  the request (RFC 7009; X refuses it otherwise). */
+ *  tokens are forgotten either way, whatever the service answers. An app with
+ *  no secret names itself on the request (RFC 7009; X refuses it otherwise),
+ *  and eBay's in a Basic header. */
 export async function revokeSignIn(config: IntegrationConfig, vault: AppTokenVault): Promise<void> {
   const auth = config.builtin && config.auth?.type === "oauth" ? config.auth : null;
   const token = auth ? vault.get(auth.refreshToken) : undefined;
-  if (!auth?.revokeUrl || !token) return;
-  const client = auth.clientSecret ? null : oauthClientFor(auth, vault);
-  try {
-    await canonicalFetch(auth.revokeUrl, {
-      method: "POST",
-      headers: { "Content-Type": "application/x-www-form-urlencoded" },
-      body: new URLSearchParams({ token, ...(client ? { token_type_hint: "refresh_token", client_id: client.clientId } : {}) }).toString(),
-      timeoutMs: 10_000,
-      approvedSecretValues: [token],
-    });
-  } catch {
-    /* the service keeps a grant it can no longer use: LAX forgets the token */
-  }
+  if (!auth || !token) return;
+  if (auth.lasting === "facebook-page") { await revokeFacebook(config, token); return; }
+  if (!auth.revokeUrl) return;
+  const client = oauthClientFor(auth, vault);
+  const named = client && (!auth.clientSecret || auth.sendCredentials === "basic") ? clientAuth(auth, client) : null;
+  await postTokenForm(auth.revokeUrl, { token, ...(named ? { token_type_hint: "refresh_token", ...named.fields } : {}) },
+    { approved: [token, ...(named?.approved ?? [])], ...(named?.basic ? { basic: named.basic } : {}) });
 }

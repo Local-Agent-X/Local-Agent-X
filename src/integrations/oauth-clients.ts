@@ -71,3 +71,15 @@ export function oauthClientFor(auth: OAuthSignIn, vault: { get(name: string): st
 export function clientFields(client: OAuthClient): Record<string, string> {
   return { client_id: client.clientId, ...(client.clientSecret ? { client_secret: client.clientSecret } : {}) };
 }
+
+/** How a token request names the app: in the form, or in a Basic header for
+ *  a service that wants it there (eBay). `approved` is the stored values the
+ *  form then carries. */
+export function clientAuth(auth: Pick<OAuthSignIn, "sendCredentials">, client: OAuthClient): {
+  fields: Record<string, string>; basic?: { clientId: string; clientSecret: string }; approved: string[];
+} {
+  if (auth.sendCredentials === "basic" && client.clientSecret) {
+    return { fields: {}, basic: { clientId: client.clientId, clientSecret: client.clientSecret }, approved: [] };
+  }
+  return { fields: clientFields(client), approved: client.clientSecret ? [client.clientSecret] : [] };
+}

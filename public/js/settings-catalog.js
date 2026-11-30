@@ -48,7 +48,6 @@ function catTile(app, large) {
 
 function catState(app) {
   if (app.installed) return { cls: 'on', text: 'Connected' };
-  if (app.needsSignIn) return { cls: 'soon', text: 'Sign-in coming' };
   if (catSignInOnly(app)) return { cls: 'off', text: 'Sign in' };
   return { cls: 'off', text: 'Set up' };
 }
@@ -193,7 +192,6 @@ function catActions(app) {
     return `<button class="cat-btn primary" data-cat-id="${id}" onclick="testIntegration(this.dataset.catId)">Test connection</button>
       <button class="cat-btn danger" data-cat-id="${id}" onclick="uninstallIntegration(this.dataset.catId)">Disconnect</button>${remove}`;
   }
-  if (app.needsSignIn) return `<span class="cat-pill">Sign-in coming</span>${remove}`;
   // A sign-in app's button sits with its access choices (settings-signin.js).
   if (catSignInOnly(app)) return remove;
   return `<button class="cat-btn primary" data-cat-id="${id}" onclick="showInstallModal(this.dataset.catId)">Set up</button>${remove}`;
@@ -213,9 +211,9 @@ function openCatalogApp(id) {
         </div>
         ${catActions(app).trim() ? `<div class="cat-actions">${catActions(app)}</div>` : ''}
         <div id="cat-result" class="cat-result" role="status" aria-live="polite" hidden></div>
-        <div class="cat-block"><p>${esc(app.description)}</p>${app.needsSignIn ? `<p style="color:var(--muted)">Why not yet: ${esc(app.needsSignIn)}</p>` : ''}</div>
+        <div class="cat-block"><p>${esc(app.description)}</p></div>
         <div class="cat-block"><h4>How it connects</h4>${catConnects(app)}</div>
-        ${app.auth?.type === 'oauth' && !app.needsSignIn ? signInBlockHtml(app) : ''}
+        ${app.auth?.type === 'oauth' ? signInBlockHtml(app) : ''}
         ${catCan(app)}
         ${app.installed ? '<div class="cat-block"><h4>Who can use it</h4><p id="cat-agents" style="color:var(--muted)">Checking your agents…</p></div>' : ''}
         ${app.authInstructions ? `<details class="cat-block"${app.installed ? '' : ' open'}><summary>How to set it up</summary><div class="cat-steps">${esc(app.authInstructions)}</div></details>` : ''}

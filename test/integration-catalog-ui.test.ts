@@ -60,7 +60,7 @@ describe("the integrations catalog", () => {
     const state = (id: string) => doc.querySelector(`#integrations-list [data-cat-app="${id}"] .cat-state`)?.textContent;
     expect(state("github")).toBe("Connected");
     expect(state("stripe")).toBe("Set up");
-    expect(state("instagram")).toBe("Sign-in coming");
+    expect(state("instagram")).toBe("Sign in");
   });
 
   it("searches names and descriptions into one list, and says when nothing matches", async () => {
@@ -103,7 +103,7 @@ describe("an app's panel", () => {
     const { window, doc } = await setup();
     window.eval("openCatalogApp('ebay')");
     const panel = doc.querySelector(".cat-panel")!;
-    expect([...panel.querySelectorAll(".cat-can li.later")].map((li) => li.textContent)).toContain("Get Orders · needs sign-in");
+    expect([...panel.querySelectorAll(".cat-can li.later")].map((li) => li.textContent)).toContain("Get Orders · sign in for this");
     window.eval("openCatalogApp('stripe')");
     const stripe = doc.querySelector(".cat-panel")!;
     expect([...stripe.querySelectorAll(".cat-actions button")].map((b) => b.textContent?.trim())).toEqual(["Set up"]);
@@ -125,6 +125,19 @@ describe("an app's panel", () => {
     expect(panel.querySelector("[data-signin-client-id]")).not.toBeNull();
     expect(panel.querySelector("[data-signin-client-secret]")).toBeNull();
     expect(panel.querySelector("details.cat-own")?.hasAttribute("open")).toBe(true);
+  });
+
+  it("signs in to Facebook through the user's own app, with the relay address to register", async () => {
+    const { window, doc } = await setup(undefined, apps.map((a) => (a.id === "facebook" ? { ...a, laxAppReady: false, ownAppSaved: false, signedIn: false } : a)));
+    expect(doc.querySelector('#integrations-list [data-cat-app="facebook"] .cat-state')?.textContent).toBe("Sign in");
+    window.eval("openCatalogApp('facebook')");
+    const panel = doc.querySelector(".cat-panel")!;
+    expect(panel.querySelector('.cat-actions [data-cat-id="facebook"][onclick^="startCatalogSignIn"]')?.textContent).toBe("Sign in with Facebook");
+    // A Meta app has a secret, which the trade for a lasting token needs.
+    expect(panel.querySelector("[data-signin-client-id]")).not.toBeNull();
+    expect(panel.querySelector("[data-signin-client-secret]")).not.toBeNull();
+    expect(panel.querySelector(".cat-steps")?.textContent).toContain("https://signin.agentxos.ai/callback");
+    expect(panel.textContent).not.toContain("Sign-in coming");
   });
 
   it("shows who is signed in to X, and what posting no longer waits for", async () => {

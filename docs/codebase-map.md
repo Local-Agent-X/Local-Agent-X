@@ -13,7 +13,7 @@ code lines (comments and blank lines are free; tiers, not raw counts, so trivial
 *Oversized*: non-test files over 350 code lines and functions (`file#function`) over 100 of
 their own — the source-hygiene caps; each is held at its size in `.code-size-ratchet`.
 
-**Totals:** 81 top-level dirs · 81 live · 0 with no live importer · 2342 non-test source files · 53 oversized · 284 nearing the size cap.
+**Totals:** 81 top-level dirs · 81 live · 0 with no live importer · 2344 non-test source files · 53 oversized · 284 nearing the size cap.
 
 ## Live directories (by how wired-in they are)
 
@@ -21,7 +21,7 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 |---|--:|--:|:--:|--:|
 | `src/ops/` | 207 | 33 | XL | 1 |
 | `src/security/` | 184 | 68 | XL | 2 |
-| `src/tools/` | 167 | 278 | XL | 5 |
+| `src/tools/` | 168 | 278 | XL | 5 |
 | `src/tool-execution/` | 124 | 95 | XL | 2 |
 | `src/session/` | 117 | 18 | L |  |
 | `src/workspace/` | 106 | 4 | M |  |
@@ -53,7 +53,7 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/cron/` | 22 | 15 | L |  |
 | `src/autonomy/` | 21 | 6 | M |  |
 | `src/voice/` | 20 | 80 | XL | 1 |
-| `src/integrations/` | 19 | 29 | L |  |
+| `src/integrations/` | 19 | 31 | L |  |
 | `src/net/` | 19 | 12 | L |  |
 | `src/orchestrator/` | 19 | 24 | L |  |
 | `src/persistence/` | 18 | 3 | M |  |

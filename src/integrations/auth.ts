@@ -66,16 +66,20 @@ export function keptSecretName(config: AuthSubject): string | null {
 function lAXOnlyCredentials(auth: IntegrationAuth | null): string[] {
   if (auth?.type === "client_credentials") return [auth.clientId, auth.clientSecret];
   if (auth?.type === "basic") return [auth.username, auth.password];
-  if (auth?.type === "oauth") return [auth.clientId, ...(auth.clientSecret ? [auth.clientSecret] : []), auth.refreshToken, ...withoutSignInNames(auth)];
+  if (auth?.type === "oauth") return [auth.clientId, ...(auth.clientSecret ? [auth.clientSecret] : []), auth.refreshToken, ...signInSetupNames(auth)];
   return [];
 }
 
-/** The vault entries behind what a sign-in integration sends before a sign-in:
- *  the app's secret, or the token the user pasted. LAX keeps the token sent. */
-export function withoutSignInNames(auth: OAuthSignIn): string[] {
+/** The vault entries a sign-in integration's app is set up with besides its
+ *  ID and secret: what it sends before a sign-in (the app's secret for an app
+ *  token, or the token the user pasted; LAX keeps the token sent), and the ID
+ *  its redirect is registered under (eBay's RuName). */
+export function signInSetupNames(auth: OAuthSignIn): string[] {
   const fallback = auth.withoutSignIn;
-  if (!fallback) return [];
-  return [fallback.type === "client_credentials" ? fallback.clientSecret : fallback.token];
+  return [
+    ...(fallback ? [fallback.type === "client_credentials" ? fallback.clientSecret : fallback.token] : []),
+    ...(auth.relay?.redirectName ? [auth.relay.redirectName] : []),
+  ];
 }
 
 /** The vault entries an agent's requests to the integration name. For a token

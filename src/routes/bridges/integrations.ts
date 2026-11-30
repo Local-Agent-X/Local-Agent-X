@@ -150,7 +150,6 @@ function savedCredentialNames(config: IntegrationConfig, secrets: ServerContext[
 function installIntegration(ctx: ServerContext, role: Role, body: InstallBody): { status: number; data: unknown } {
   const config = ctx.integrations.get(body.id);
   if (!config) return { status: 404, data: { error: "Integration not found" } };
-  if (config.needsSignIn) return { status: 400, data: { error: `${config.name} needs sign-in, which LAX can't do yet: ${config.needsSignIn}` } };
   const resolved = resolveInstallValues(config.credentials, body, (name) => ctx.secretsStore.has(name));
   if ("error" in resolved) return { status: 400, data: { error: resolved.error } };
   // Tying a key already in the vault to a service is the user's call: an

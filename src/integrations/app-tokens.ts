@@ -7,7 +7,8 @@
  *  - an HTTP Basic pair, base64(username:password), which a {{NAME}}
  *    placeholder cannot compute (Jira, Twilio);
  *  - a signed-in user's access token, renewed from the refresh token their
- *    sign-in left (Google; oauth-signin.ts), and before a sign-in, what the
+ *    sign-in left (Google; oauth-signin.ts) or, for Meta, from what
+ *    meta-sign-in.ts keeps instead, and before a sign-in, what the
  *    integration sends without one (Spotify's app token, X's pasted token).
  * http_request asks for them to be freshened before it resolves them.
  *
@@ -18,7 +19,8 @@
  */
 import { BUILTIN_INTEGRATIONS } from "./builtins/index.js";
 import { siteUrl } from "./site.js";
-import { clientFields, oauthClientFor } from "./oauth-clients.js";
+import { renewMetaSignIn } from "./meta-sign-in.js";
+import { clientAuth, oauthClientFor } from "./oauth-clients.js";
 import { lifetimeMs, postTokenForm } from "./token-request.js";
 import type { IntegrationAuth, IntegrationConfig, IntegrationDeclaration } from "./types.js";
 
@@ -126,6 +128,7 @@ async function tokenWithoutSignIn(declaration: IntegrationDeclaration, auth: OAu
   if (fallback.type === "client_credentials") {
     return refreshAppToken(declaration, {
       type: "client_credentials", tokenUrl: fallback.tokenUrl, clientId: auth.clientId, clientSecret: fallback.clientSecret, accessToken: auth.accessToken,
+      ...(fallback.scope ? { scope: fallback.scope } : {}),
     }, vault);
   }
   const pasted = vault.get(fallback.token);
@@ -144,11 +147,19 @@ async function refreshSignInToken(declaration: IntegrationDeclaration, auth: OAu
   const service = declaration.name;
   const refreshToken = vault.get(auth.refreshToken);
   if (!refreshToken) return tokenWithoutSignIn(declaration, auth, vault);
+  if (auth.lasting) {
+    const kept = await renewMetaSignIn(auth, refreshToken, vault.get(auth.accessToken));
+    if ("signedOut" in kept) return `${service} signed LAX out (${kept.signedOut}). Sign in again in Settings.`;
+    if (kept.lasting !== refreshToken) vault.set(auth.refreshToken, kept.lasting, service);
+    keepAppToken(auth.accessToken, kept.accessToken, kept.freshForMs, service, vault);
+    return null;
+  }
   const client = oauthClientFor(auth, vault);
   if (!client) return `The app ${service} was signed in through is no longer set up: sign in again in Settings.`;
+  const app = clientAuth(auth, client);
   const got = await postTokenForm(auth.tokenUrl, {
-    grant_type: "refresh_token", refresh_token: refreshToken, ...clientFields(client),
-  }, { approved: [refreshToken, ...(client.clientSecret ? [client.clientSecret] : [])] });
+    grant_type: "refresh_token", refresh_token: refreshToken, ...app.fields,
+  }, { approved: [refreshToken, ...app.approved], ...(app.basic ? { basic: app.basic } : {}) });
   if (!got.ok) {
     if (got.error === "invalid_grant") return `${service} signed LAX out (the sign-in expired or was revoked). Sign in again in Settings.`;
     if (got.error === "unreachable") return `Couldn't renew the ${service} sign-in: ${got.said}`;

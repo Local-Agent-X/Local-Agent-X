@@ -126,19 +126,43 @@ export interface OAuthSignIn {
   /** The vault entry for the app's secret. Absent for a service whose desktop
    *  apps have none (a public client): PKCE alone proves the sign-in. */
   clientSecret?: string;
+  /** The vault entry for what keeps the sign-in: the refresh token, or what
+   *  `lasting` names instead. Its presence is what "signed in" means. */
   refreshToken: string;
   accessToken: string;
   scopes: string[];
   options?: OAuthScopeOption[];
   authorizeParams?: Record<string, string>;
+  /** false: the service takes no PKCE (Facebook's plain flow, Instagram,
+   *  eBay), so none is sent; its code is useless without the app's secret. */
+  pkce?: false;
+  /** "basic": the app's ID and secret go in a Basic header on every token
+   *  request (eBay). Absent: in the form. */
+  sendCredentials?: "basic";
+  /** "GET": the code is traded with a GET, the form as its query (Facebook). */
+  tokenMethod?: "GET";
+  /** How a service with no refresh token keeps the sign-in (meta-sign-in.ts).
+   *  "instagram": a 60-day token that renews itself, kept as both
+   *  `refreshToken` and `accessToken`. "facebook-page": a Page token that
+   *  never expires, kept as `accessToken` (the agent acts as the Page), with
+   *  the long-lived user token Disconnect revokes as `refreshToken`. */
+  lasting?: "instagram" | "facebook-page";
   /** The redirect address the service matches against what its app
    *  registered. Absent: http://127.0.0.1:<any port>/ (Google). `host`
    *  "localhost" for a service whose app takes only that name (Microsoft);
    *  `path` when the registered address has one (Spotify's /callback); `port`
    *  when the service matches the port exactly too. */
   redirect?: { host?: "localhost"; path?: string; port?: number };
+  /** The service accepts only an https redirect: the app registers the
+   *  agentxos sign-in relay (integrations/signin-relay.ts), which forwards the
+   *  browser to the loopback listener. `redirectName`: the credential sent as
+   *  `redirect_uri` instead, for a service that names the registered address
+   *  by an ID (eBay's RuName, whose accepted URL is the relay). Never with
+   *  `redirect`. */
+  relay?: { redirectName?: string };
   /** Where to read who signed in when the token answer has no ID token: a GET
-   *  on the API (`path` under baseUrl) and the dotted field holding the name. */
+   *  on the API (`path` under baseUrl, or a full https URL on another of the
+   *  service's hosts) and the dotted field holding the name. */
   account?: { path: string; field: string };
   /** What LAX sends before the user signs in, if anything: an app token
    *  traded for the app's ID (`clientId`) and this secret (Spotify's catalog
@@ -147,7 +171,7 @@ export interface OAuthSignIn {
    *  header is the same either way; an `authScope: "user"` endpoint waits for
    *  the sign-in. Absent: nothing works until the user signs in (Google). */
   withoutSignIn?:
-    | { type: "client_credentials"; tokenUrl: string; clientSecret: string }
+    | { type: "client_credentials"; tokenUrl: string; clientSecret: string; scope?: string }
     | { type: "pasted"; token: string };
 }
 
@@ -218,9 +242,6 @@ export interface IntegrationDeclaration {
   auth?: IntegrationAuth;
   /** Required on every HTTP built-in. */
   check?: IntegrationCheck;
-  /** Set when the service needs the user to sign in, which LAX cannot do yet:
-   *  why, in one line. Such an integration cannot be installed. */
-  needsSignIn?: string;
   /** Built-ins only. Its `name` is also declared in `credentials` with
    *  `secret: false`, so the setup form asks for it. */
   site?: IntegrationSite;

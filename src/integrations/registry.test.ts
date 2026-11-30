@@ -179,12 +179,13 @@ describe("email's declared credential set", () => {
     expect(email().authInstructions).toContain("For reading emails, also set:");
   });
 
-  it("leaves every other builtin's credentials mandatory", () => {
+  it("leaves every other builtin's credentials mandatory, but eBay's RuName, which only its sign-in reads", () => {
     // `required` absent means required, so the field narrows nothing until a
     // declaration opts out — pinned so a later edit cannot quietly relax the
     // gate for an integration that genuinely cannot run without its key.
     for (const declaration of BUILTIN_INTEGRATIONS.filter((i) => i.id !== "email")) {
-      expect(declaration.credentials.every(isRequiredRequirement), declaration.id).toBe(true);
+      const optional = declaration.credentials.filter((c) => !isRequiredRequirement(c)).map((c) => c.name);
+      expect(optional, declaration.id).toEqual(declaration.id === "ebay" ? ["EBAY_RUNAME"] : []);
     }
   });
 

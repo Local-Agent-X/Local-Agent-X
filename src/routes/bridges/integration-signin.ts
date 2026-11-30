@@ -26,9 +26,11 @@ export const handleIntegrationSignInRoutes: RouteHandler = async (method, url, r
     if (auth.clientSecret && Boolean(clientId) !== Boolean(clientSecret)) { json(400, { error: "Paste both the client ID and the client secret of your own app" }); return true; }
     if (clientId) ctx.secretsStore.set(auth.clientId, clientId, config.name);
     if (clientId && auth.clientSecret) ctx.secretsStore.set(auth.clientSecret, clientSecret, config.name);
-    // The token server and the API are where LAX itself will call; the
-    // browser, not LAX, goes to the authorize page.
-    const hosts = [auth.tokenUrl, config.baseUrl, auth.revokeUrl ?? ""].map(apiHostOf).filter((h): h is string => !!h);
+    // The token server and the API are where LAX itself will call (and the
+    // host it reads who signed in from, when that is another one: eBay's);
+    // the browser, not LAX, goes to the authorize page.
+    const accountUrl = auth.account?.path.startsWith("https://") ? auth.account.path : "";
+    const hosts = [auth.tokenUrl, config.baseUrl, auth.revokeUrl ?? "", accountUrl].map(apiHostOf).filter((h): h is string => !!h);
     for (const host of new Set(hosts)) ctx.security.egress.allow(host);
     ctx.broadcastAll({ type: "settings_changed", settings: { egress: ctx.security.egress.snapshot() } });
     const started = await startSignIn(config, options, ctx.secretsStore, ctx.integrations);

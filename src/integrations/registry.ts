@@ -5,7 +5,7 @@ import { missingSecretCredentials } from "../credentials/requirements.js";
 import type { IntegrationConfig, IntegrationDeclaration, IntegrationEndpoint } from "./types.js";
 import { canAuthTypeReach, integrationConnectorId, normalizeTransport, transportTools, type IntegrationTransport } from "./types.js";
 import { BUILTIN_INTEGRATIONS } from "./builtins/index.js";
-import { describeAuthForAgent, otherHeaders, withoutSignInNames } from "./auth.js";
+import { describeAuthForAgent, otherHeaders, signInSetupNames } from "./auth.js";
 import { baseUrlOf, siteValueFits } from "./site.js";
 import { evaluateEgressForUrl } from "../security/layer/index.js";
 import { isLocalOnlyMode } from "../local-only-policy.js";
@@ -74,7 +74,7 @@ function ownNames(declaration: Pick<IntegrationDeclaration, "credentials" | "aut
   if (declaration.auth?.type === "basic") return [...names, declaration.auth.encoded];
   if (declaration.auth?.type === "oauth") {
     const { clientId, clientSecret, refreshToken, accessToken } = declaration.auth;
-    return [...names, clientId, ...(clientSecret ? [clientSecret] : []), refreshToken, accessToken, ...withoutSignInNames(declaration.auth)];
+    return [...names, clientId, ...(clientSecret ? [clientSecret] : []), refreshToken, accessToken, ...signInSetupNames(declaration.auth)];
   }
   return names;
 }

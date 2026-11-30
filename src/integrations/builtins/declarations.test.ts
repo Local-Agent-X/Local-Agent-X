@@ -7,6 +7,7 @@ import { describe, it, expect } from "vitest";
 import { BUILTIN_INTEGRATIONS } from "./index.js";
 import { normalizeTransport, type IntegrationDeclaration } from "../types.js";
 import { siteValueFits } from "../site.js";
+import { SIGN_IN_RELAY } from "../signin-relay.js";
 
 const http = BUILTIN_INTEGRATIONS.filter((d) => normalizeTransport(d.transport) === "http");
 const named = (value: string) => [...value.matchAll(/\{\{(\w+)\}\}/g)].map((m) => m[1]);
@@ -93,8 +94,8 @@ describe("every HTTP built-in", () => {
       slack: "https://slack.com/api/auth.test",
       discord: "https://discord.com/api/v10/users/@me",
       twitter: "https://api.x.com/2/users/by/username/XDevelopers",
-      facebook: "https://graph.facebook.com/v21.0/me",
-      instagram: "https://graph.facebook.com/v21.0/me",
+      facebook: "https://graph.facebook.com/v27.0/me?fields=name",
+      instagram: "https://graph.instagram.com/v27.0/me?fields=username",
       spotify: "https://api.spotify.com/v1/search?q=test&type=track&limit=1",
       ebay: "https://api.ebay.com/buy/browse/v1/item_summary/search?q=test&limit=1",
       notion: "https://api.notion.com/v1/users/me",
@@ -162,6 +163,50 @@ describe("every HTTP built-in", () => {
     expect(oauth("twitter").scopes).toContain("offline.access");
   });
 
+  it("sends Facebook, Instagram and eBay through the sign-in relay, never without a secret where there is no PKCE", () => {
+    const relayed = http.filter((d) => d.auth?.type === "oauth" && d.auth.relay);
+    expect(relayed.map((d) => d.id).sort()).toEqual(["ebay", "facebook", "instagram"]);
+    for (const d of relayed) {
+      const auth = d.auth as Extract<IntegrationDeclaration["auth"], { type: "oauth" }>;
+      // The code crosses agentxos.ai: what makes it useless there is the
+      // verifier or the secret only LAX holds.
+      if (auth.pkce === false) expect(auth.clientSecret, d.id).toBeDefined();
+      expect(auth.redirect, d.id).toBeUndefined();
+      expect(d.authInstructions, d.id).toContain(SIGN_IN_RELAY);
+      // A redirect named by an ID is set up with the app, and is no secret.
+      const name = auth.relay!.redirectName;
+      if (name) expect(d.credentials.find((c) => c.name === name)).toMatchObject({ secret: false, required: false });
+    }
+    // Nothing else may lean on a missing PKCE.
+    for (const d of http) if (d.auth?.type === "oauth" && d.auth.pkce === false) expect(d.auth.relay, d.id).toBeDefined();
+  });
+
+  it("keeps a Meta sign-in without a refresh token: Instagram renews itself, Facebook acts as a Page", () => {
+    const oauth = (id: string) => http.find((d) => d.id === id)!.auth as Extract<IntegrationDeclaration["auth"], { type: "oauth" }>;
+    expect(oauth("instagram")).toMatchObject({ lasting: "instagram", tokenUrl: "https://api.instagram.com/oauth/access_token" });
+    expect(oauth("instagram").scopes).toEqual(["instagram_business_basic", "instagram_business_content_publish"]);
+    expect(oauth("facebook")).toMatchObject({ lasting: "facebook-page", tokenMethod: "GET" });
+    expect(oauth("facebook").scopes).toEqual(["pages_show_list", "pages_read_engagement", "pages_manage_posts", "read_insights"]);
+    // Acting as the Page, no endpoint lists Pages, whose answer carries their tokens.
+    expect(http.find((d) => d.id === "facebook")!.endpoints.map((e) => e.path)).not.toContain("/me/accounts");
+    for (const d of http) if (d.auth?.type === "oauth" && d.auth.lasting) expect(d.auth.clientSecret, d.id).toBeDefined();
+  });
+
+  it("signs in to eBay with a Basic header and its RuName, and searches without a sign-in", () => {
+    const auth = http.find((d) => d.id === "ebay")!.auth as Extract<IntegrationDeclaration["auth"], { type: "oauth" }>;
+    expect(auth).toMatchObject({ sendCredentials: "basic", relay: { redirectName: "EBAY_RUNAME" }, pkce: false });
+    expect(auth.withoutSignIn).toEqual({ type: "client_credentials", tokenUrl: "https://api.ebay.com/identity/v1/oauth2/token", clientSecret: "EBAY_CLIENT_SECRET", scope: "https://api.ebay.com/oauth/api_scope" });
+    expect(auth.account?.path).toBe("https://apiz.ebay.com/commerce/identity/v1/user/");
+    expect(auth.scopes).toContain("https://api.ebay.com/oauth/api_scope/commerce.identity.readonly");
+  });
+
+  it("tells a Shopify store outside the app's organization why it doesn't connect", () => {
+    const shopify = http.find((d) => d.id === "shopify")!;
+    expect(shopify.auth?.type).toBe("client_credentials");
+    expect(shopify.authInstructions).toContain("IP allowlist");
+    expect(shopify.authInstructions).not.toContain("can't do yet");
+  });
+
   it("checks a GraphQL service with a POST that must come back with data", () => {
     for (const id of ["linear", "shopify"]) {
       const check = http.find((d) => d.id === id)!.check!;
@@ -170,12 +215,14 @@ describe("every HTTP built-in", () => {
     }
   });
 
-  it("marks what a pasted token cannot do: sign-in only services, and user-only endpoints", () => {
-    expect(http.filter((d) => d.needsSignIn).map((d) => d.id).sort()).toEqual(["facebook", "instagram"]);
+  it("marks what a pasted token cannot do: user-only endpoints", () => {
     const userOnly = (id: string) => http.find((d) => d.id === id)!.endpoints.filter((e) => e.authScope === "user").map((e) => e.path);
     expect(userOnly("twitter")).toEqual(["/tweets", "/media/upload", "/users/me"]);
     expect(userOnly("slack")).toEqual(["/users.profile.set"]);
-    expect(userOnly("ebay")).toEqual(["/sell/fulfillment/v1/order", "/sell/inventory/v1/inventory_item"]);
+    expect(userOnly("ebay")).toEqual([
+      "/sell/fulfillment/v1/order", "/sell/fulfillment/v1/order/{order_id}", "/sell/fulfillment/v1/order/{order_id}/shipping_fulfillment",
+      "/sell/inventory/v1/inventory_item", "/sell/inventory/v1/inventory_item/{sku}",
+    ]);
     // Spotify's catalog search works without a sign-in; the rest is yours.
     expect(http.find((d) => d.id === "spotify")!.endpoints.filter((e) => e.authScope !== "user").map((e) => e.path)).toEqual(["/search"]);
   });

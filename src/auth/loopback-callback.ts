@@ -44,8 +44,10 @@ export interface LoopbackCallbackOptions<T> {
   port: number;
   /** The redirect's path; any other path answers 404. */
   path: string;
-  /** The `state` sent to /authorize. A callback must echo it exactly. */
-  state: string;
+  /** The `state` sent to /authorize. A callback must echo it exactly. A
+   *  function builds it from the bound port: a hosted page that forwards the
+   *  redirect here reads the port from it (integrations/oauth-signin.ts). */
+  state: string | ((port: number) => string);
   /** The host written into the redirect URI when the provider registered a
    *  name (`localhost`) rather than the bound address. Defaults to `host`. */
   redirectHost?: string;
@@ -132,6 +134,8 @@ function listenOnExactPort(server: Server, port: number, host: string): Promise<
 /** Start listening for the redirect. Never throws: a bind failure rejects both promises. */
 export function startLoopbackCallback<T>(opts: LoopbackCallbackOptions<T>): LoopbackCallback<T> {
   let redirectUri = "";
+  // Empty until the bind when built from the port; no callback matches it.
+  let state = typeof opts.state === "string" ? opts.state : "";
   let settled = false;
   let exchanging = false;
   let resolveResult!: (value: T) => void;
@@ -165,7 +169,7 @@ export function startLoopbackCallback<T>(opts: LoopbackCallbackOptions<T>): Loop
     }
     const error = url.searchParams.get("error");
     const code = url.searchParams.get("code");
-    const stateMismatch = !stateMatches(url.searchParams.get("state"), opts.state);
+    const stateMismatch = !stateMatches(url.searchParams.get("state"), state);
     if (error || !code || stateMismatch) {
       logger.warn(`[auth-loopback] ${opts.label}: ${opts.onInvalid === "reject" ? "rejected" : "ignored"} a callback (${error ? "error" : !code ? "no code" : "state mismatch"})`);
       send(res, opts.invalidResponse({ error, missingCode: !code, stateMismatch }));
@@ -207,6 +211,7 @@ export function startLoopbackCallback<T>(opts: LoopbackCallbackOptions<T>): Loop
     // Ended while the bind was in flight and the server came up anyway: close
     // it (`redirectUriReady` was already rejected by finish).
     if (settled) { server.close(); return; }
+    if (typeof opts.state === "function") state = opts.state(port);
     redirectUri = `http://${opts.redirectHost ?? opts.host}:${port}${opts.path}`;
     logger.info(`[auth-loopback] ${opts.label}: waiting for the callback on ${opts.host}:${port}`);
     resolveRedirect(redirectUri);

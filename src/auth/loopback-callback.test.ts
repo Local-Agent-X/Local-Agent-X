@@ -79,6 +79,17 @@ describe("startLoopbackCallback", () => {
     expect(await isListening(new URL(redirectUri).port)).toBe(false);
   });
 
+  it("checks a state built from the bound port, for a redirect a hosted page forwards", async () => {
+    const cb = start({ state: (port) => `${port}.${STATE}` });
+    const port = new URL(await cb.redirectUri).port;
+    expect((await hit(cb, `code=abc&state=${STATE}`)).status).toBe(400); // the nonce alone is not the state
+    const cb2 = start({ state: (p) => `${p}.${STATE}`, onInvalid: "ignore" });
+    const port2 = new URL(await cb2.redirectUri).port;
+    expect((await hit(cb2, `code=abc&state=${port}.${STATE}`)).status).toBe(400); // another listener's port
+    expect((await hit(cb2, `code=abc&state=${port2}.${STATE}`)).status).toBe(200);
+    await expect(cb2.result).resolves.toBe("tokens-for-abc");
+  });
+
   it("writes the provider's registered host into the redirect URI", async () => {
     const cb = start({ redirectHost: "localhost" });
     expect(await cb.redirectUri).toMatch(/^http:\/\/localhost:\d+\/callback$/);

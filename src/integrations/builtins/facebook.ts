@@ -1,28 +1,65 @@
+import { SIGN_IN_RELAY } from "../signin-relay.js";
 import type { IntegrationDeclaration } from "../types.js";
 
+// A Facebook Page the user manages, through their own Meta app (LAX has none:
+// a shared app needs Meta's App Review for every permission, while an app's
+// own admin gets them all on their own Pages). Facebook accepts only an https
+// redirect, so the app registers the agentxos sign-in relay
+// (integrations/signin-relay.ts).
+//
+// The sign-in leaves a Page token that never expires (integrations/
+// meta-sign-in.ts): the agent acts as the Page, so `/me` is the Page and a
+// Page token never passes through the agent's results. The user picks the
+// Page in Facebook's own dialog; with several, the first is used.
 export const facebookIntegration: IntegrationDeclaration = {
   id: "facebook",
   name: "Facebook",
   icon: "📘",
-  description: "Pages, posts, insights — Meta's Graph API for Facebook",
+  description: "Your Facebook Page: read its posts and insights, and post to it",
   category: "media",
-  authType: "bearer_token",
-  authInstructions: "1. Go to developers.facebook.com\n2. Create an App (Business type)\n3. Add Facebook Login product\n4. Go to Graph API Explorer\n5. Generate a User Access Token with pages_manage_posts, pages_read_engagement\n6. For long-lived tokens: exchange via /oauth/access_token",
-  baseUrl: "https://graph.facebook.com/v21.0",
-  docsUrl: "https://developers.facebook.com/docs/graph-api",
-  credentials: [{ name: "FACEBOOK_ACCESS_TOKEN" }],
-  scopes: ["pages_manage_posts", "pages_read_engagement", "pages_read_user_content"],
+  authType: "oauth2",
+  authInstructions: [
+    "Facebook signs in through your own Meta app (it takes a few minutes, once):",
+    "1. Go to developers.facebook.com, open My Apps, and create an app. When asked what it's for, choose managing a Page (\"Manage everything on your Page\")",
+    "2. In the app's Facebook Login settings, turn on Client OAuth login and Web OAuth login, and add this to Valid OAuth Redirect URIs:",
+    `   ${SIGN_IN_RELAY}`,
+    "3. In App settings, then Basic, copy the App ID and the App secret",
+    "4. Open Use your own Facebook app below, paste both, then Sign in with Facebook. In Facebook's dialog, choose the one Page your agent should manage",
+    "",
+    "Leave the app in development mode: as its admin you can grant it everything on your own Pages, and no one else can sign in to it.",
+  ].join("\n"),
+  baseUrl: "https://graph.facebook.com/v27.0",
+  docsUrl: "https://developers.facebook.com/docs/pages-api",
+  credentials: [],
   endpoints: [
-    { name: "Get My Pages", method: "GET", path: "/me/accounts", description: "List Facebook pages you manage" },
-    { name: "Post to Page", method: "POST", path: "/{page_id}/feed", description: "Create a post on a Facebook page", params: { message: { type: "string", required: true, description: "Post text" }, link: { type: "string", description: "URL to share" } } },
-    { name: "Get Page Posts", method: "GET", path: "/{page_id}/posts", description: "Get posts from a page", params: { limit: { type: "number", description: "Number of posts" } } },
-    { name: "Get Post Insights", method: "GET", path: "/{post_id}/insights", description: "Get engagement metrics for a post" },
-    { name: "Get My Profile", method: "GET", path: "/me", description: "Get your Facebook profile", params: { fields: { type: "string", description: "Comma-separated fields (name,email,picture)" } } },
+    { name: "Get Page", method: "GET", path: "/me", description: "The Page your agent acts as", params: { fields: { type: "string", description: "e.g. id,name,link,fan_count,followers_count" } } },
+    { name: "Get Page Posts", method: "GET", path: "/me/posts", description: "The Page's posts, newest first", params: { fields: { type: "string", description: "e.g. id,message,created_time,permalink_url" }, limit: { type: "number", description: "Number of posts" } } },
+    { name: "Post to Page", method: "POST", path: "/me/feed", description: "Publish a post on the Page", params: { message: { type: "string", required: true, description: "Post text" }, link: { type: "string", description: "URL to share" } } },
+    { name: "Post Photo", method: "POST", path: "/me/photos", description: "Publish a photo from a public URL", params: { url: { type: "string", required: true, description: "Public image URL" }, caption: { type: "string", description: "Caption" } } },
+    { name: "Get Post Insights", method: "GET", path: "/{post_id}/insights", description: "Engagement metrics for one of the Page's posts", params: { metric: { type: "string", description: "e.g. post_impressions_unique,post_clicks" } } },
+    { name: "Get Comments", method: "GET", path: "/{post_id}/comments", description: "Comments on one of the Page's posts", scopeOption: "comments" },
+    { name: "Reply to Comment", method: "POST", path: "/{comment_id}/comments", description: "Reply to a comment as the Page", scopeOption: "comments", params: { message: { type: "string", required: true, description: "Reply text" } } },
   ],
   headers: {},
-  auth: { type: "header", header: "Authorization", value: "Bearer {{FACEBOOK_ACCESS_TOKEN}}" },
-  check: { path: "/me" },
-  needsSignIn: "a token from Facebook's Graph API Explorer expires within hours, and posting to a Page needs a Page token LAX has to get by signing you in.",
+  auth: {
+    type: "oauth",
+    authorizeUrl: "https://www.facebook.com/v27.0/dialog/oauth",
+    tokenUrl: "https://graph.facebook.com/v27.0/oauth/access_token",
+    clientId: "FACEBOOK_APP_ID",
+    clientSecret: "FACEBOOK_APP_SECRET",
+    refreshToken: "FACEBOOK_USER_TOKEN",
+    accessToken: "FACEBOOK_PAGE_TOKEN",
+    // Each Page permission needs the ones before it (Meta's permissions reference).
+    scopes: ["pages_show_list", "pages_read_engagement", "pages_manage_posts", "read_insights"],
+    options: [
+      { id: "comments", label: "Read and reply to comments on the Page", scopes: ["pages_read_user_content", "pages_manage_engagement"] },
+    ],
+    relay: {},
+    pkce: false,
+    tokenMethod: "GET",
+    lasting: "facebook-page",
+  },
+  check: { path: "/me", query: "fields=name" },
   enabled: true,
   installed: false,
   builtin: true,

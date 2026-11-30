@@ -9,7 +9,10 @@ const builtin = { enabled: true, installed: false, builtin: true } as const;
 // token on 2026-01-01. An app made in the Dev Dashboard has a client ID and
 // secret, traded at the store for a token that lasts a day (the
 // client-credentials grant; app-tokens.ts renews it). Shopify allows that
-// only for a store in the same organization as the app.
+// only for a store in the same organization as the app. A sign-in to a store
+// outside it is not offered: since 2026-11-20 such an install needs an IP
+// allowlist on the app, and every Admin API call from the user's own
+// connection outside it is refused.
 export const shopifyIntegration: IntegrationDeclaration = {
   id: "shopify",
   name: "Shopify",
@@ -24,7 +27,7 @@ export const shopifyIntegration: IntegrationDeclaration = {
     "4. Open the app's Settings and copy the Client ID and Client secret",
     "5. Your store is the part before .myshopify.com in your admin address",
     "",
-    "LAX trades the client ID and secret for a token that lasts a day and renews it itself. Shopify allows this only for a store in the same Shopify organization as the app: if Test says shop_not_permitted, the store needs Shopify sign-in, which LAX can't do yet.",
+    "LAX trades the client ID and secret for a token that lasts a day and renews it itself. Shopify allows this only for a store in the same Shopify organization as the app: if Test says shop_not_permitted, create the app again while signed in with the store's own Shopify account. (An app installed on a store outside its organization would need an IP allowlist naming your home connection for every call, so LAX doesn't connect that way.)",
   ].join("\n"),
   baseUrl: "https://{{SHOPIFY_STORE}}.myshopify.com/admin/api/2026-07",
   docsUrl: "https://shopify.dev/docs/api/admin-graphql",

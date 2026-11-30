@@ -1,4 +1,4 @@
-import { Agent, fetch as undiciFetch, type FormData } from "undici";
+import { Agent, fetch as undiciFetch, Response, type FormData } from "undici";
 import type { RequestInit as UndiciRequestInit, Response as UndiciResponse } from "undici";
 import { getInternalAgentToken } from "../rbac.js";
 import { USER_HINTS, type BlockAction, type ToolResult } from "../types.js";
@@ -6,6 +6,7 @@ import { resolveAndPinHost, evaluateEgressForUrl, currentEgressAllowlist } from 
 import { isLoopbackHost, loopbackPinFor } from "../security/layer/ip-classification.js";
 import { reservedLoopbackPorts } from "../security/layer/security-config.js";
 import { assertSendAllowed } from "../net/egress-send.js";
+import { fetchDeadline, type FetchDeadline } from "./fetch-deadline.js";
 
 /** Browser-like identity for agent web fetches. Many commerce/price sites
  *  (PriceCharting, TCGplayer, eBay) reject a non-browser User-Agent with an
@@ -243,8 +244,15 @@ export function isCredentialHeader(name: string): boolean {
 export interface CanonicalFetchOptions {
   /** Request headers (merged as-is; no secret resolution here). */
   headers?: Record<string, string>;
-  /** Per-request timeout in ms (default 30s). */
+  /** Per-request timeout in ms (default 30s). With `idleTimeoutMs` it covers
+   *  only connecting and the response headers, every redirect hop included. */
   timeoutMs?: number;
+  /** For a streamed body (server-sent events, a Streamable HTTP MCP session):
+   *  once the headers are in, the request lives as long as the caller reads a
+   *  chunk at least every this many ms, instead of dying at `timeoutMs`. A
+   *  caller that stops reading for this long has the request aborted too
+   *  (fetch-deadline.ts). Unset, the whole request answers to `timeoutMs`. */
+  idleTimeoutMs?: number;
   /** Max redirect hops to follow before failing (default 5). */
   maxRedirects?: number;
   /** A caller's abort (a tool's own deadline), combined with the timeout. */
@@ -332,15 +340,37 @@ export async function canonicalFetch(
   url: string,
   opts: CanonicalFetchOptions = {},
 ): Promise<UndiciResponse> {
-  const timeoutMs = opts.timeoutMs ?? 30_000;
+  const deadline = fetchDeadline(opts.timeoutMs ?? 30_000, opts.idleTimeoutMs, opts.signal);
+  const r = await fetchEveryHop(url, opts, deadline.signal).catch((e: unknown) => { deadline.cancel(); throw e; });
+  return withWatchedBody(r, deadline);
+}
+
+/** The response the caller reads: `r` itself, or, under an idle timeout, the
+ *  same status, headers and URL over a body that restarts the idle timer on
+ *  each chunk read. */
+function withWatchedBody(r: UndiciResponse, deadline: FetchDeadline): UndiciResponse {
+  // A Response cannot be constructed with a status outside 200-599 (a
+  // non-standard server's), so such a reply is handed back as fetched, its
+  // clock stopped, rather than throwing after its body was taken.
+  if (r.status < 200 || r.status > 599) { deadline.watchBody(null); return r; }
+  const body = deadline.watchBody(r.body);
+  if (!body) return r;
+  const watched = new Response(body, { status: r.status, statusText: r.statusText, headers: r.headers });
+  // A constructed Response has no URL of its own; callers read where the
+  // request finally landed from it.
+  Object.defineProperties(watched, { url: { value: r.url }, redirected: { value: r.redirected } });
+  return watched;
+}
+
+/** The request and its redirect hops, each one checked before it is dialed. */
+async function fetchEveryHop(url: string, opts: CanonicalFetchOptions, signal: AbortSignal): Promise<UndiciResponse> {
   const maxRedirects = opts.maxRedirects ?? 5;
   let currentUrl = url;
-  const timeout = AbortSignal.timeout(timeoutMs);
   const fetchOpts: UndiciRequestInit = {
     method: opts.method ?? "GET",
     body: opts.body,
     headers: opts.headers ?? {},
-    signal: opts.signal ? AbortSignal.any([opts.signal, timeout]) : timeout,
+    signal,
     redirect: "manual",
     dispatcher: pinnedDispatcher(),
   };

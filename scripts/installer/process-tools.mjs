@@ -14,7 +14,13 @@ export function runtimeNodeEnv(platform = process.platform, env = process.env) {
   if (platform === "win32") return undefined;
   const existing = (env.PATH || "").split(":");
   const merged = [...RUNTIME_NODE_PATH_AUGMENTS, ...existing].filter((path, index, all) => path && all.indexOf(path) === index);
-  return { ...env, PATH: merged.join(":") };
+  // On Linux x64, onnxruntime-node's postinstall (kokoro-js ->
+  // @huggingface/transformers) fetches CUDA binaries from a release URL that
+  // 404s for the pinned 1.21.0, which fails npm ci on every Linux install. The
+  // CPU runtime ships in the package; CI skips the fetch the same way
+  // (.github/workflows/fast-lane.yml). A user's own setting wins.
+  const cuda = platform === "linux" ? { ONNXRUNTIME_NODE_INSTALL_CUDA: env.ONNXRUNTIME_NODE_INSTALL_CUDA || "skip" } : {};
+  return { ...env, PATH: merged.join(":"), ...cuda };
 }
 
 export function createProcessTools(reporter, { platform = process.platform, spawnProcess = spawn, spawnProcessSync = spawnSync } = {}) {

@@ -76,6 +76,9 @@ export function verifyInstallStep(id, context, evidence = {}) {
   }
   if (id === "xcode-clt") return present(processes.spawnSync("xcode-select", ["-p"], { stdio: "ignore" }).status === 0);
   if (id === "python") return verifyPython({ processes, platform });
+  // A check that changes nothing: on resume, run it again rather than keep
+  // an answer the user may since have fixed.
+  if (id === "bwrap") return "absent";
   if (id === "ollama") return selections.ollamaRuntime ? present(processes.has("ollama")) : "present";
   if (id === "npm") return verifyNpm(context, evidence);
   if (id === "embedmodel") {

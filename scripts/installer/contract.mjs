@@ -23,6 +23,7 @@ export const ALL_STEPS = [
   { id: "vsbuildtools", label: "C++ build tools", platforms: ["win32"], required: false },
   { id: "xcode-clt", label: "Xcode Command Line Tools", platforms: ["darwin"], required: false },
   { id: "python", label: "Python 3.12", platforms: ["win32", "darwin", "linux"], required: false },
+  { id: "bwrap", label: "Shell sandbox (bubblewrap)", platforms: ["linux"], required: false },
   { id: "ollama", label: "Ollama AI runtime", platforms: ["win32", "darwin", "linux"], required: false },
   { id: "npm", label: "App dependencies", platforms: ["win32", "darwin", "linux"], required: true },
   { id: "embedmodel", label: "AI memory engine", platforms: ["win32", "darwin", "linux"], required: false },

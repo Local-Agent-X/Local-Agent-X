@@ -25,7 +25,7 @@ describe("installer plan contract", () => {
       "node", "xcode-clt", "python", "ollama", "npm", "embedmodel", "settings", "build", "config", "desktop",
     ]);
     expect(stepsPlan("linux").map((step) => step.id)).toEqual([
-      "node", "python", "ollama", "npm", "embedmodel", "settings", "build", "config", "desktop",
+      "node", "python", "bwrap", "ollama", "npm", "embedmodel", "settings", "build", "config", "desktop",
     ]);
     for (const platform of ["win32", "darwin", "linux"]) {
       const result = run(["complete", "--ipc", `--platform=${platform}`]);

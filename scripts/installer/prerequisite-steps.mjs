@@ -1,6 +1,8 @@
 import { existsSync } from "node:fs";
 import { EMBED_MODEL, NODE_MAJOR_MIN, WINGET_SOURCE } from "./contract.mjs";
 import { ensureOllamaOnPath, installOllamaDirectWindows, wingetAvailable } from "./windows-tools.mjs";
+import { bwrapUnavailableCause, linuxUsernsRestriction } from "./linux-userns.mjs";
+import { resolveTrustedExecutable } from "./trusted-executable.mjs";
 
 export async function runPrerequisiteSteps(context) {
   const { reporter } = context;
@@ -18,7 +20,40 @@ async function runRemainingPrerequisites(context) {
   if (platform === "win32") await installWindowsBuildTools(context);
   else if (platform === "darwin") await installXcodeTools(context);
   await installPython(context);
+  if (platform === "linux") checkLinuxSandbox(context);
   await runOllamaPrerequisite(context, wantOllama);
+}
+
+// The probe CI's Linux cage lane runs: can this user build bwrap's namespaces?
+const BWRAP_PROBE = ["--ro-bind", "/", "/", "--dev", "/dev", "--unshare-all", "--", "/bin/true"];
+
+/**
+ * Linux: whether the shell cage will work, and if not, why and the command
+ * that fixes it. Only checks and prints: installing bubblewrap or changing a
+ * kernel setting needs sudo, which the installer never runs on its own. A
+ * missing cage is not an install failure; the app shows the same cause in
+ * Settings → Security and runs bash unconfined until it is fixed.
+ *
+ * It probes the bwrap the server's cage would use, by the server's own rule
+ * (trusted-executable.mjs, a copy of src/sandbox/trusted-executable.ts): one
+ * this user cannot write. A bwrap only in ~/bin is not the cage's, so it is
+ * reported as missing, never as working.
+ */
+export function checkLinuxSandbox({
+  reporter, processes, readSysctl, osRelease, env = process.env,
+  resolveBwrap = (pathEnv) => resolveTrustedExecutable("bwrap", pathEnv),
+}) {
+  if (!reporter.step("bwrap", "Checks only; prints any command that needs sudo")) return;
+  const restriction = linuxUsernsRestriction(readSysctl ? { read: readSysctl } : {});
+  const { path: bwrap, rejected } = resolveBwrap(env.PATH);
+  const bwrapInstalled = bwrap !== null;
+  const works = bwrapInstalled && processes.spawnSync(bwrap, BWRAP_PROBE, { stdio: "ignore" }).status === 0;
+  if (works) reporter.ok("bubblewrap works: shell commands will run in the kernel cage");
+  else reporter.warn(`The shell cage is unavailable: ${bwrapUnavailableCause({ bwrapInstalled, restriction, osRelease, untrusted: rejected })}. Until then the app runs shell commands unconfined and says so in Settings → Security.`);
+  if (restriction === "apparmor") {
+    reporter.warn("This kernel restricts unprivileged user namespaces through AppArmor (kernel.apparmor_restrict_unprivileged_userns=1), which the desktop app's Chromium sandbox also needs.");
+  }
+  reporter.stepDone("bwrap");
 }
 
 async function installWindowsBuildTools({ reporter, processes }) {

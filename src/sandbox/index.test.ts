@@ -21,6 +21,10 @@ const cage = vi.hoisted(() => {
     wrapped: [] as string[],
     /** Overrides whether bwrap reads as installed (null: the real check, Linux only). */
     bwrapInstalled: null as boolean | null,
+    /** Overrides whether the guarded bwrap probe succeeds (null: the real probe). */
+    bwrapRuns: null as boolean | null,
+    /** Overrides the host's user-namespace restriction (undefined: the real reading). */
+    usernsRestriction: undefined as "apparmor" | "clone-disabled" | "max-zero" | null | undefined,
     settle: (_ok: boolean): void => undefined,
     reset(helper: string | null): void {
       c.helper = helper;
@@ -29,6 +33,8 @@ const cage = vi.hoisted(() => {
       c.vanishing = false;
       c.wrapped = [];
       c.bwrapInstalled = null;
+      c.bwrapRuns = null;
+      c.usernsRestriction = undefined;
       let land!: () => void;
       c.landed = new Promise<void>((r) => { land = r; }).then(() => c.proof === true);
       c.settle = (ok) => { c.proof = ok; land(); };
@@ -66,7 +72,18 @@ vi.mock("./win-cage-grants.js", async (importOriginal) => ({
 // Windows must not inherit it unless it asks to (bwrapInstalled).
 vi.mock("./bwrap.js", async (importOriginal) => {
   const actual = await importOriginal<typeof import("./bwrap.js")>();
-  return { ...actual, isBwrapAvailable: () => cage.bwrapInstalled ?? (process.platform === "linux" && actual.isBwrapAvailable()) };
+  return {
+    ...actual,
+    isBwrapAvailable: () => cage.bwrapInstalled ?? (process.platform === "linux" && actual.isBwrapAvailable()),
+    bwrapGuardedRuns: (home?: string) => cage.bwrapRuns ?? actual.bwrapGuardedRuns(home),
+  };
+});
+vi.mock("./linux-userns.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("./linux-userns.js")>();
+  return {
+    ...actual,
+    linuxUsernsRestriction: () => (cage.usernsRestriction === undefined ? actual.linuxUsernsRestriction() : cage.usernsRestriction),
+  };
 });
 // A guarded bash asks for the egress proxy's env; these tests start no proxy.
 vi.mock("../tools/shell-proxy-env.js", async (importOriginal) => ({
@@ -571,6 +588,55 @@ describe("sandboxDenialHint", () => {
     expect(sandboxDenialHint("guarded", "open /Users/dad/.config/x: Operation not permitted")).toBeNull();
     // ...but strict seatbelt DOES deny ~/.config, so there it's the cage.
     expect(sandboxDenialHint("seatbelt", "open /Users/dad/.config/x: Operation not permitted")).toContain("~/.config");
+  });
+});
+
+// The cage's own availability is memoized per process, so each case reads a
+// fresh copy of the module, on a host standing in for Linux.
+describe("Linux: a guarded fallback names the cage's actual cause", () => {
+  const prevMode = process.env.LAX_SANDBOX;
+  const prevDataDir = process.env.LAX_DATA_DIR;
+  const setPlatform = (value: NodeJS.Platform) => Object.defineProperty(process, "platform", { value });
+  let dataDir: string;
+
+  beforeEach(() => {
+    dataDir = mkdtempSync(join(tmpdir(), "lax-sandbox-linux-"));
+    process.env.LAX_DATA_DIR = dataDir;
+    process.env.LAX_SANDBOX = "guarded";
+    setPlatform("linux");
+    vi.resetModules();
+  });
+  afterEach(() => {
+    setPlatform(cage.realPlatform);
+    cage.reset(null);
+    if (prevMode === undefined) delete process.env.LAX_SANDBOX; else process.env.LAX_SANDBOX = prevMode;
+    if (prevDataDir === undefined) delete process.env.LAX_DATA_DIR; else process.env.LAX_DATA_DIR = prevDataDir;
+    rmSync(dataDir, { recursive: true, force: true });
+  });
+
+  it.each([
+    [false, null, /^The Linux kernel cage is unavailable: bubblewrap \(bwrap\) is not installed in a system directory \(to install it: .+\)\. Until then bash is unconfined\.$/],
+    [true, "apparmor", /Ubuntu's AppArmor restricts unprivileged user namespaces \(kernel\.apparmor_restrict_unprivileged_userns=1\)/],
+    [true, "clone-disabled", /kernel\.unprivileged_userns_clone=0/],
+    [true, null, /installed but could not build the cage here/],
+  ] as const)("bwrap installed=%s, restriction=%s", async (installed, restriction, reason) => {
+    cage.bwrapInstalled = installed;
+    cage.bwrapRuns = false;
+    cage.usernsRestriction = restriction;
+    const sandbox = await import("./index.js");
+    expect(sandbox.getSandboxStatus()).toMatchObject({ selectedMode: "guarded", effectiveMode: "host", confined: false });
+    expect(sandbox.getSandboxStatus().fallbackReason).toMatch(reason);
+    const refused = sandbox.setSandboxMode("guarded");
+    expect(refused.ok).toBe(false);
+    expect(refused.error).toMatch(reason.source.startsWith("^") ? /bubblewrap \(bwrap\) is not installed/ : reason);
+  });
+
+  it("names the cause when bwrap mode itself is selected", async () => {
+    process.env.LAX_SANDBOX = "bwrap";
+    cage.bwrapInstalled = false;
+    const sandbox = await import("./index.js");
+    expect(sandbox.getSandboxStatus().fallbackReason).toMatch(/^The bwrap sandbox is unavailable: bubblewrap \(bwrap\) is not installed/);
+    expect(sandbox.setSandboxMode("bwrap").error).toMatch(/^Namespace sandbox \(bwrap\) is not usable on this machine: bubblewrap \(bwrap\) is not installed/);
   });
 });
 

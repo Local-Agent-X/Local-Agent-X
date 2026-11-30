@@ -15,6 +15,7 @@ import { ensureWinCageGrantsSync, WinCageGrantFailedError, WinCageGrantPendingEr
 import { isDockerAvailable } from "./docker-shell.js";
 import { beginApprovalWait } from "../approval-wait.js";
 import { resolveWindowsShell } from "../tools/shell-env.js";
+import { bwrapUnavailableCause, linuxUsernsRestriction } from "./linux-userns.js";
 export { ensureWinCageGrants } from "./win-cage-grants.js";
 export { execInSandbox, isDockerAvailable, probeDockerAvailable } from "./docker-shell.js";
 const logger = createLogger("sandbox");
@@ -66,6 +67,12 @@ export function isGuardedUsable(): boolean {
     else guardedUsable = false;
   }
   return guardedUsable;
+}
+
+/** Why bwrap cannot cage bash on this Linux host, by its actual cause; the
+ *  installer names the same causes in the same words. */
+function linuxCageCause(): string {
+  return bwrapUnavailableCause({ bwrapInstalled: isBwrapAvailable(), restriction: linuxUsernsRestriction() });
 }
 
 // Runtime override — set via API, persists in memory for this process
@@ -148,13 +155,17 @@ export function getSandboxStatus(): SandboxStatus {
     if (proofPending) fallbackReason = "The Windows shell cage is being verified; shell commands wait for it.";
     else fallbackReason = process.platform === "win32"
       ? `The Windows network cage is not active (${winCageUnusableReason() ?? "not proven"}), so bash is unconfined.`
-      : "The guarded kernel cage is unavailable on this host, so bash is unconfined.";
+      : process.platform === "linux"
+        ? `The Linux kernel cage is unavailable: ${linuxCageCause()}. Until then bash is unconfined.`
+        : "The guarded kernel cage is unavailable on this host, so bash is unconfined.";
   } else if (selectedMode === "seatbelt" && !isSeatbeltUsable()) {
     effectiveMode = "host";
     fallbackReason = "sandbox-exec is unavailable, so bash fell back to the unconfined host.";
   } else if (selectedMode === "bwrap" && !isBwrapUsable()) {
     effectiveMode = "host";
-    fallbackReason = "bubblewrap is unavailable, so bash fell back to the unconfined host.";
+    fallbackReason = process.platform === "linux"
+      ? `The bwrap sandbox is unavailable: ${linuxCageCause()}. Until then bash runs on the unconfined host.`
+      : "bubblewrap is unavailable, so bash fell back to the unconfined host.";
   }
 
   // A fallback used to be a Settings badge and, on macOS and Linux, not even
@@ -347,6 +358,7 @@ export function wrapSpawnForSandbox(shell: string, shellArgs: string[], childEnv
 /** Why guarded cannot be selected here. On Windows an installed cage that
  *  failed its fence proof needs repair, not the install the other cases do. */
 function guardedUnavailableError(): string {
+  if (process.platform === "linux") return `The kernel cage is not available on this machine: ${linuxCageCause()}. Bash runs unconfined here.`;
   if (process.platform !== "win32") return "The kernel cage is not available on this machine (needs macOS, or Linux with unprivileged user namespaces) — bash runs unconfined here.";
   if (winCageProbePending()) return SANDBOX_PROOF_PENDING_RETRY;
   const broken = winCageProofView().proofFailure;
@@ -363,7 +375,9 @@ export function setSandboxMode(mode: SandboxMode): { ok: boolean; actual: Sandbo
     return { ok: false, actual: "host", error: "Kernel sandbox (sandbox-exec) is not available on this machine — it requires macOS." };
   }
   if (mode === "bwrap" && !isBwrapUsable()) {
-    return { ok: false, actual: "host", error: "Namespace sandbox (bwrap) is not usable on this machine — it requires Linux with bubblewrap installed and unprivileged user namespaces enabled." };
+    return { ok: false, actual: "host", error: process.platform === "linux"
+      ? `Namespace sandbox (bwrap) is not usable on this machine: ${linuxCageCause()}.`
+      : "Namespace sandbox (bwrap) is not usable on this machine — it requires Linux with bubblewrap installed and unprivileged user namespaces enabled." };
   }
   if (mode === "guarded" && !isGuardedUsable()) {
     return { ok: false, actual: "host", error: guardedUnavailableError() };

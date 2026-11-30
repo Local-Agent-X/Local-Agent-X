@@ -353,6 +353,7 @@ function _renderRowNotices(bodyEl, notices) {
       else if (n.kind === 'handoff') bodyEl.appendChild(renderHandoffNotice(n));
       else if (n.kind === 'changes') bodyEl.appendChild(renderChangesNotice(n));
       else if (n.kind === 'figures') bodyEl.appendChild(renderFigureNotice(n));
+      else if (n.kind === 'repair') bodyEl.appendChild(renderRepairNotice(n));
       else {
         const notice = renderDeleteNotice(n);
         if (activityBody) { notice.classList.add('in-activity'); activityBody.appendChild(notice); }

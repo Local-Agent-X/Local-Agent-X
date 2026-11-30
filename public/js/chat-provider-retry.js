@@ -37,6 +37,9 @@
   // answer (or the next notice) replaces the line.
   function providerRetryText(notice, now) {
     if (!notice) return '';
+    // A request the provider refused for its images, changed and sent at
+    // once: what changed stays on the reply as a notice (chat-stream-reducer.js).
+    if (notice.repair) return 'Sending again with its images changed';
     var left = seconds(notice.retryAt - now);
     var when = left > 0 ? 'retrying in ' + left + ' s' : 'retrying now';
     if (notice.durable) {
@@ -57,6 +60,7 @@
           of: event.of,
           retryAt: Date.now() + (Number.isFinite(waitMs) && waitMs > 0 ? waitMs : 0),
           durable: event.durable === true,
+          repair: typeof event.repair === 'string' && event.repair ? true : false,
           opId: event.opId || entry.opId || null,
         };
       } else if (SUPERSEDED_BY[event.type]) {

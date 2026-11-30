@@ -61,6 +61,7 @@ import { classifyModelStop } from "./model-stop.js";
 import { buildHostedTurnTrace } from "./hosted-turn-trace.js";
 import { finalizeAssistantRow } from "./finalize-assistant.js";
 import { reasoningPayload, replayableReasoning } from "./row-reasoning.js";
+import { IMAGE_LIMITS, ImageRepair, TRANSPORT_IMAGES } from "./image-repair/index.js";
 
 export {
   ANTHROPIC_ADAPTER_NAME,
@@ -86,6 +87,8 @@ export class AnthropicAdapter implements Adapter {
   private aborter: AbortController = new AbortController();
   private inflight: Promise<StreamConsumeResult> | null = null;
   private readonly transportPromise: Promise<AnthropicTransport>;
+  /** Images the provider refused, and what is sent instead (image-repair/). */
+  private readonly images = new ImageRepair(TRANSPORT_IMAGES, IMAGE_LIMITS.anthropic);
 
   constructor(private readonly opts: AnthropicAdapterOptions = {}) {
     this.transportPromise = opts.transport
@@ -275,6 +278,7 @@ export class AnthropicAdapter implements Adapter {
     const result = await streamConsume(transport, req, report, {
       isAborted: () => this.aborted,
       sessionId: this.opts.sessionId,
+      images: this.images,
     });
     // Mid-stream inject interrupt: streamConsume broke out of the loop and
     // flagged this on the result. Abort the transport's signal so the CLI

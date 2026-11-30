@@ -19,16 +19,21 @@ import { parseArgs } from "../tool-call-text-repair.js";
 import { forwardRetryNotice, withTransportRetry } from "../transport-retry.js";
 import { redactCredentials } from "../../../security/secrets/credentials.js";
 import { carriedErrorFields } from "../../../provider-error.js";
+import type { ImageRepair } from "../image-repair/index.js";
 import type {
   AnthropicTransport,
   AnthropicTransportRequest,
   StreamConsumeResult,
   TransportEvent,
+  TransportMessage,
 } from "./types.js";
 
 export interface StreamConsumeDeps {
   isAborted: () => boolean;
   sessionId?: string;
+  /** The adapter's image repair: a request refused for its images is
+   *  changed and sent again (image-repair/). */
+  images?: ImageRepair<TransportMessage>;
 }
 
 /** The stream's closing frame: why it stopped, the thinking to send back,
@@ -69,11 +74,13 @@ export async function streamConsume(
     cacheCreateTokens: undefined,
     interruptedByInject: false,
   };
+  const send = deps.images?.open(req);
   try {
-    for await (const ev of withTransportRetry(() => transport.stream(req), {
+    for await (const ev of withTransportRetry(() => transport.stream(send?.current() ?? req), {
       label: "anthropic",
       signal: req.signal,
       isAborted: deps.isAborted,
+      repair: send?.repair,
     })) {
       if (deps.isAborted()) break;
       // Mid-stream user interrupt. Anthropic's streaming model does

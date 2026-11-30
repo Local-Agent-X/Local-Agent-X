@@ -151,9 +151,11 @@ export type AdapterReport =
    * adapter is about to re-send it (adapters/transport-retry.ts): `attempt` of
    * `of`, after `waitMs`, for `reason` (the failure's category). A status, not
    * content: the loop shows it as one and nothing about the turn changes.
-   * Consumers that don't handle it ignore it, same as `heartbeat`.
+   * Consumers that don't handle it ignore it, same as `heartbeat`. `repair`:
+   * the request was changed before this send (its images; image-repair/),
+   * in a sentence for the user.
    */
-  | { kind: "retry_notice"; attempt: number; of: number; waitMs: number; reason: string }
+  | { kind: "retry_notice"; attempt: number; of: number; waitMs: number; reason: string; repair?: string }
   /** `statusCode`, `retryAfterMs`, `providerCode`: what the provider's reply
    *  said, carried from the transport's error event where it had them. */
   | ({ kind: "error"; code: string; message: string; retryable: boolean } & ProviderErrorFields);

@@ -38,12 +38,19 @@
  *   5. SAYS SO — before each re-send it yields a `retry_notice` (attempt, of,
  *      wait, category). It is not content: it never counts as output for
  *      invariant 1, and the adapter forwards it as a status report.
+ *   6. REPAIRS ONCE — a refusal caused by the request's own images (too
+ *      large, too many, unreadable, a model that takes none; the verdict's
+ *      image hints) is not transient, but changing the request fixes it. With
+ *      a `repair` the adapter changes the request in place (image-repair/),
+ *      at most once per call and before any content, and it is sent again
+ *      at once to the same model, with a notice carrying what changed. That
+ *      send is one more than the transient budget, never one of it.
  *
  * Re-issuing a failed LLM request is idempotent — it has no machine
  * side-effects (unlike a `bash`/`edit` retry), so this is the one retry the
  * per-turn path was missing.
  */
-import { classify, classifyProviderError, isRetryable, backoffMs, type ErrorCategory } from "../../resilience-policy.js";
+import { classify, classifyProviderError, isRetryable, backoffMs, type ErrorCategory, type ProviderErrorVerdict } from "../../resilience-policy.js";
 import { createLogger } from "../../logger.js";
 import { providerErrorFieldsOf, type ProviderErrorFields } from "../../provider-error.js";
 import type { AdapterReport } from "../adapter-contract.js";
@@ -79,6 +86,21 @@ export interface TransportRetryOpts {
   isAborted?: () => boolean;
   /** Backoff sleep — injectable so tests run without real timers. */
   delay?: (ms: number, signal?: AbortSignal) => Promise<void>;
+  /** Changes the request for a refusal its images caused (invariant 6). The
+   *  stream factory must send the changed request from then on. */
+  repair?: RequestRepair;
+}
+
+/**
+ * Change the request so the provider takes it, for the refusal `verdict`
+ * describes (`message`: the provider's words). Resolves to one sentence for
+ * the user saying what changed, or null when nothing could.
+ */
+export type RequestRepair = (verdict: ProviderErrorVerdict, message: string) => Promise<string | null>;
+
+/** A refusal the request's images caused: the verdict's image hints. */
+function asksForRepair(verdict: ProviderErrorVerdict): boolean {
+  return verdict.hints.stripImages || verdict.hints.shrinkImages || verdict.hints.fewerImages;
 }
 
 /**
@@ -128,17 +150,42 @@ export async function* withTransportRetry<T extends { type: string }>(
 ): AsyncIterable<T | TransportRetryNotice> {
   const delay = opts.delay ?? abortableDelay;
   const aborted = () => opts.signal?.aborted === true || opts.isAborted?.() === true;
+  // Invariant 6: the repair is asked for once per call; a repair that changed
+  // the request adds its own send to the budget.
+  let repairAsked = false;
+  let repairSends = 0;
+  const repairFor = async (verdict: ProviderErrorVerdict, message: string, emittedContent: boolean): Promise<string | null> => {
+    if (!opts.repair || repairAsked || emittedContent || aborted() || !asksForRepair(verdict)) return null;
+    repairAsked = true;
+    let summary: string | null;
+    try {
+      summary = await opts.repair(verdict, message);
+    } catch (e) {
+      // A repair that throws (the image library failed to load, say) changes
+      // nothing: the provider's own refusal is what the caller sees, never
+      // the repair's error. The category only; never the provider's words.
+      logger.warn(`[${opts.label}] request repair failed for ${verdict.category} (${(e as Error)?.name ?? "error"}); the refusal goes through as sent`);
+      return null;
+    }
+    if (summary) repairSends = 1;
+    return summary;
+  };
 
   for (let attempt = 1; ; attempt++) {
     let emittedContent = false;
-    let retry: { category: ErrorCategory; reason: string; retryAfterMs?: number } | null = null;
+    let retry: { category: ErrorCategory; reason: string; retryAfterMs?: number; repair?: string } | null = null;
 
     try {
       for await (const ev of makeStream()) {
         if (ev.type === "error") {
           const e = ev as unknown as ErrorLike;
           const verdict = classifyProviderError(e);
-          const canRetry = !emittedContent && attempt < MAX_TRANSPORT_ATTEMPTS && !aborted()
+          const repair = await repairFor(verdict, e.message ?? e.code ?? "", emittedContent);
+          if (repair) {
+            retry = { category: verdict.category, reason: repair, repair };
+            break; // abandon this stream and send the changed request
+          }
+          const canRetry = !emittedContent && attempt < MAX_TRANSPORT_ATTEMPTS + repairSends && !aborted()
             && errorEventIsRetryable(e) && !waitsPastTheCall(verdict.retryAfterMs);
           if (canRetry) {
             retry = { category: verdict.category, reason: e.message ?? e.code ?? "error", retryAfterMs: verdict.retryAfterMs };
@@ -154,19 +201,29 @@ export async function* withTransportRetry<T extends { type: string }>(
     } catch (e) {
       // Some transports throw instead of yielding an error event.
       const retryAfterMs = providerErrorFieldsOf(e).retryAfterMs;
-      const canRetry = !emittedContent && attempt < MAX_TRANSPORT_ATTEMPTS && !aborted()
+      const message = (e as Error)?.message ?? String(e);
+      const verdict = classifyProviderError({ ...providerErrorFieldsOf(e), message });
+      const repair = await repairFor(verdict, message, emittedContent);
+      const canRetry = !emittedContent && attempt < MAX_TRANSPORT_ATTEMPTS + repairSends && !aborted()
         && isRetryable(e) && !waitsPastTheCall(retryAfterMs);
-      if (!canRetry) throw e;
-      retry = { category: classify(e), reason: (e as Error)?.message ?? String(e), retryAfterMs };
+      if (!repair && !canRetry) throw e;
+      retry = repair ? { category: verdict.category, reason: repair, repair } : { category: classify(e), reason: message, retryAfterMs };
     }
 
     if (!retry) return; // clean completion, or a forwarded terminal error
+
+    if (retry.repair) {
+      // Invariant 6: no wait, the request itself was the problem.
+      yield { type: "retry_notice", attempt: attempt + 1, of: MAX_TRANSPORT_ATTEMPTS + repairSends, waitMs: 0, reason: retry.category, repair: retry.repair };
+      if (aborted()) return;
+      continue;
+    }
 
     const wait = Math.max(backoffMs(attempt, retry.category), retry.retryAfterMs ?? 0);
     logger.warn(
       `[${opts.label}] transient provider failure (${retry.category}) attempt ${attempt}/${MAX_TRANSPORT_ATTEMPTS}; retrying in ${Math.round(wait)}ms — ${retry.reason.slice(0, 120)}`,
     );
-    yield { type: "retry_notice", attempt: attempt + 1, of: MAX_TRANSPORT_ATTEMPTS, waitMs: Math.round(wait), reason: retry.category };
+    yield { type: "retry_notice", attempt: attempt + 1, of: MAX_TRANSPORT_ATTEMPTS + repairSends, waitMs: Math.round(wait), reason: retry.category };
     await delay(wait, opts.signal);
     if (aborted()) return; // cancelled during backoff
   }
@@ -179,7 +236,7 @@ export async function* withTransportRetry<T extends { type: string }>(
  */
 export function forwardRetryNotice(ev: { type: string }, report: (r: AdapterReport) => void): boolean {
   if (ev.type !== "retry_notice") return false;
-  const { attempt, of, waitMs, reason } = ev as TransportRetryNotice;
-  report({ kind: "retry_notice", attempt, of, waitMs, reason });
+  const { attempt, of, waitMs, reason, repair } = ev as TransportRetryNotice;
+  report({ kind: "retry_notice", attempt, of, waitMs, reason, ...(repair ? { repair } : {}) });
   return true;
 }

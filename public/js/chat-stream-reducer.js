@@ -67,7 +67,23 @@
   //   reply_note    — the figures check run before this turn says it is done
   //                   (chat-ws-handler-bg-ops.js routes it here while the turn
   //                   streams); each new state replaces the last.
-  function addNotice(e, event) {
+  //   provider_retry with `repair` — the provider refused the request's
+  //                   images and it was changed and sent again; the
+  //                   sentence says what changed. Keyed by the server's
+  //                   repairId: an op's calls can each repair once, all on
+  //                   attempt 2, and each repair gets its own notice; a
+  //                   replay of the same event carries the same id.
+  //                   Any provider_retry is activity (`now`); its status
+  //                   line is chat-provider-retry.js's.
+  function addNotice(e, event, now) {
+    if (event.type === 'provider_retry') {
+      e.lastActivityMs = now;
+      if (typeof event.repair !== 'string' || !event.repair || !event.repairId) return;
+      const notices = e.notices || (e.notices = []);
+      const id = 'ir-' + event.repairId;
+      if (!notices.some(n => n.id === id)) notices.push({ id, kind: 'repair', text: event.repair });
+      return;
+    }
     if (event.type === 'reply_note') {
       if (!event.note || !event.note.id) return;
       const notices = e.notices || (e.notices = []);
@@ -344,9 +360,9 @@
         }
         e.lastActivityMs = now;
         break;
-      case 'delete_notice': case 'file_changes':
+      case 'delete_notice': case 'file_changes': case 'provider_retry':
       case 'review_notice': case 'code_handoff': case 'reply_note':
-        addNotice(e, event);
+        addNotice(e, event, now);
         break;
       case 'approval_timeout': {
         // Two independent sources drive this case — the server's broadcast

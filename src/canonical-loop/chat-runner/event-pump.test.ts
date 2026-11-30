@@ -78,6 +78,18 @@ describe("event pump op-stream mapping", () => {
     pump.dispose();
   });
 
+  it("carries what a repaired request changed on its `provider_retry` event", async () => {
+    const pump = createEventPump("op-repair");
+    const listener = listeners.get("op-repair")!;
+    const repair = "The model's provider refused an image as too large, so Local Agent X made 1 image smaller, then sent the request again.";
+    listener({ providerRetry: { attempt: 2, of: 4, waitMs: 0, retryAt: 1_700_000_000_000, reason: "imageTooLarge", durable: false, repair, repairId: "r-1" } });
+    const { events } = await pump.pull();
+    expect(events).toEqual([
+      { type: "provider_retry", attempt: 2, of: 4, waitMs: 0, retryAt: 1_700_000_000_000, reason: "imageTooLarge", durable: false, repair, repairId: "r-1" },
+    ]);
+    pump.dispose();
+  });
+
   it("still forwards deltas and drops bare chunks", async () => {
     const pump = createEventPump("op-2");
     const listener = listeners.get("op-2")!;

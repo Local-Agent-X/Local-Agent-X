@@ -5,7 +5,7 @@
 import { describe, expect, it } from "vitest";
 import { classify, classifyProviderError, isRetryable, retrySignalForToolResult, type ProviderErrorVerdict } from "./resilience-policy.js";
 
-const NO_HINTS = { compact: false, stripImages: false, shrinkImages: false };
+const NO_HINTS = { compact: false, stripImages: false, shrinkImages: false, fewerImages: false };
 
 type Row = [
   label: string,
@@ -74,6 +74,53 @@ const ROWS: Row[] = [
   ["Ollama 400 failed to load image",
     { message: "Ollama error 400: failed to load image", statusCode: 400 },
     { category: "imageCorrupt", retryable: false, retryAfterMs: undefined, hints: { stripImages: true } }],
+  ["OpenAI 400 image_url on a text-only model",
+    { message: '400 {"error":{"message":"Invalid content type. image_url is only supported by certain models.","type":"invalid_request_error","param":"messages.[1].content.[1].type","code":null}}', statusCode: 400, providerCode: "invalid_request_error" },
+    { category: "imagesUnsupported", retryable: false, retryAfterMs: undefined, hints: { stripImages: true } }],
+  ["DeepSeek 400 unknown variant image_url",
+    { message: "Failed to deserialize the JSON body into the target type: messages[1]: unknown variant `image_url`, expected `text` at line 1 column 2045", statusCode: 400 },
+    { category: "imagesUnsupported", retryable: false, retryAfterMs: undefined, hints: { stripImages: true } }],
+  ["Ollama 400 a model without vision",
+    { message: "Ollama error 400: this model is missing data required for image input", statusCode: 400 },
+    { category: "imagesUnsupported", retryable: false, retryAfterMs: undefined, hints: { stripImages: true } }],
+  ["xAI 400 image input not supported",
+    { message: '400 {"code":"Client specified an invalid argument","error":"Image inputs are not supported by this model."}', statusCode: 400 },
+    { category: "imagesUnsupported", retryable: false, retryAfterMs: undefined, hints: { stripImages: true } }],
+  ["OpenAI 400 too many images, max 500",
+    { message: '400 {"error":{"message":"Too many images in request. Max is 500.","type":"invalid_request_error"}}', statusCode: 400, providerCode: "invalid_request_error" },
+    { category: "imageCount", retryable: false, retryAfterMs: undefined, hints: { fewerImages: true } }],
+  ["Anthropic 400 a maximum of 100 images",
+    { message: '{"type":"error","error":{"type":"invalid_request_error","message":"messages: A maximum of 100 images may be provided in one request."}}', statusCode: 400, providerCode: "invalid_request_error" },
+    { category: "imageCount", retryable: false, retryAfterMs: undefined, hints: { fewerImages: true } }],
+  ["OpenAI 400 unsupported image (Chat Completions and the Responses API)",
+    { message: '400 {"error":{"message":"You uploaded an unsupported image. Please make sure your image is below 20 MB in size and is of one the following formats: [\'png\', \'jpeg\', \'gif\', \'webp\'].","type":"invalid_request_error","code":"invalid_image_format"}}', statusCode: 400, providerCode: "invalid_image_format" },
+    { category: "imageCorrupt", retryable: false, retryAfterMs: undefined, hints: { stripImages: true } }],
+  ["OpenAI 400 not a valid image",
+    { message: "The image data you provided does not represent a valid image. Please check your input and try again with one of the supported image formats: ['image/jpeg', 'image/png', 'image/gif', 'image/webp'].", statusCode: 400, providerCode: "invalid_image" },
+    { category: "imageCorrupt", retryable: false, retryAfterMs: undefined, hints: { stripImages: true } }],
+  ["vLLM 400 cannot identify image file",
+    { message: "400 cannot identify image file <_io.BytesIO object at 0x7f>", statusCode: 400 },
+    { category: "imageCorrupt", retryable: false, retryAfterMs: undefined, hints: { stripImages: true } }],
+  // A local runtime that reports a refused image as a 500 or 501: the
+  // wording decides, so it is repaired instead of retried as an overload.
+  ["Ollama 500 a model without vision",
+    { message: "Ollama error 500: this model is missing data required for image input", statusCode: 500 },
+    { category: "imagesUnsupported", retryable: false, retryAfterMs: undefined, hints: { stripImages: true } }],
+  ["llama.cpp 500 failed to load image",
+    { message: "500 Failed to load image or audio file", statusCode: 500 },
+    { category: "imageCorrupt", retryable: false, retryAfterMs: undefined, hints: { stripImages: true } }],
+  ["local runtime 501 image input not supported",
+    { message: "501 Not Implemented: image input is not supported", statusCode: 501 },
+    { category: "imagesUnsupported", retryable: false, retryAfterMs: undefined, hints: { stripImages: true } }],
+  ["local runtime 500 too many images",
+    { message: "500 too many images in one request: at most 4 images", statusCode: 500 },
+    { category: "imageCount", retryable: false, retryAfterMs: undefined, hints: { fewerImages: true } }],
+  ["local runtime 500 image too large",
+    { message: "500 image exceeds 20 MB maximum", statusCode: 500 },
+    { category: "imageTooLarge", retryable: false, retryAfterMs: undefined, hints: { shrinkImages: true } }],
+  ["a 503 that names no image stays an overload",
+    { message: "503 Service Unavailable", statusCode: 503 },
+    { category: "overload", retryable: true, retryAfterMs: undefined }],
   ["Codex 401 token expired",
     { message: '{"error":{"message":"Your authentication token has expired. Please try signing in again.","type":"invalid_request_error","code":"token_expired"}}', statusCode: 401, providerCode: "token_expired" },
     { category: "auth", retryable: false, retryAfterMs: undefined }],
@@ -188,6 +235,14 @@ describe("what classify() reads for every caller, not only a provider's reply", 
     expect(classify(new Error("total image count exceeds 100"))).not.toBe("imageTooLarge");
     expect(classify(new Error("Image too large to display"))).not.toBe("imageTooLarge");
     expect(classify(new Error("image dimensions exceed max allowed size: 9000x9000"))).toBe("imageTooLarge");
+  });
+
+  it("reads image-count and no-images wording only in a provider's reply, never in a tool's text", () => {
+    for (const message of ["this tool cannot take images", "upload up to 5 images per album", "too many images in the folder"]) {
+      expect(classify(new Error(message)), message).not.toMatch(/^image(?:Count|sUnsupported)$/);
+    }
+    expect(classifyProviderError({ message: "this model cannot take images" }).category).toBe("imagesUnsupported");
+    expect(classifyProviderError({ message: "Too many images in request. Max is 500." }).category).toBe("imageCount");
   });
 
   it("does not read failover's runtime-reconstruction code as a retryable timeout", () => {

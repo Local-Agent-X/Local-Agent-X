@@ -22,6 +22,7 @@ import { finalizeAssistantRow } from "./finalize-assistant.js";
 import { reasoningPayload, replayableReasoning } from "./row-reasoning.js";
 import { parseArgs } from "./tool-call-text-repair.js";
 import { forwardRetryNotice, withTransportRetry } from "./transport-retry.js";
+import { IMAGE_LIMITS, ImageRepair, TRANSPORT_IMAGES } from "./image-repair/index.js";
 import { carriedErrorFields, type ProviderErrorFields } from "../../provider-error.js";
 import { resolveStepReasoningEffort } from "../step-effort.js";
 import { PROVIDERS } from "../../providers/registry.js";
@@ -55,6 +56,9 @@ export class CodexAdapter implements Adapter {
   private aborter: AbortController = new AbortController();
   private inflight: Promise<void> | null = null;
   private readonly transportPromise: Promise<CodexTransport>;
+  /** Images the provider refused, and what is sent instead (image-repair/):
+   *  the Responses API takes OpenAI's image limits. */
+  private readonly images = new ImageRepair(TRANSPORT_IMAGES, IMAGE_LIMITS.openai);
 
   constructor(private readonly opts: CodexAdapterOptions = {}) {
     this.transportPromise = opts.transport
@@ -127,10 +131,11 @@ export class CodexAdapter implements Adapter {
     // Idle-event detection lives in turn-loop now (provider-agnostic).
 
     const consume = async (): Promise<void> => {
+      const send = this.images.open(req);
       try {
         for await (const ev of withTransportRetry(
-          () => transport.stream(req as Parameters<typeof transport.stream>[0]),
-          { label: "codex", signal: req.signal, isAborted: () => this.aborted },
+          () => transport.stream(send.current() as Parameters<typeof transport.stream>[0]),
+          { label: "codex", signal: req.signal, isAborted: () => this.aborted, repair: send.repair },
         )) {
           if (this.aborted) break;
           // Mid-stream user interrupt — same shape as anthropic.ts. When

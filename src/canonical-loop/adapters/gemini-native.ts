@@ -22,6 +22,7 @@ import { reasoningPayload, replayableReasoning } from "./row-reasoning.js";
 import type { GeminiCallSignatures } from "./gemini-native-transport.js";
 import { parseArgs } from "./tool-call-text-repair.js";
 import { forwardRetryNotice, withTransportRetry } from "./transport-retry.js";
+import { IMAGE_LIMITS, ImageRepair, TRANSPORT_IMAGES } from "./image-repair/index.js";
 import { carriedErrorFields } from "../../provider-error.js";
 
 export const GEMINI_NATIVE_ADAPTER_NAME = "gemini-native";
@@ -48,6 +49,8 @@ export class GeminiNativeAdapter implements Adapter {
   private aborter: AbortController = new AbortController();
   private inflight: Promise<void> | null = null;
   private readonly transportPromise: Promise<GeminiNativeTransport>;
+  /** Images the provider refused, and what is sent instead (image-repair/). */
+  private readonly images = new ImageRepair(TRANSPORT_IMAGES, IMAGE_LIMITS.gemini);
 
   constructor(private readonly opts: GeminiNativeAdapterOptions) {
     this.transportPromise = opts.transport
@@ -91,11 +94,13 @@ export class GeminiNativeAdapter implements Adapter {
     };
 
     const consume = async (): Promise<void> => {
+      const send = this.images.open(req);
       try {
-        for await (const ev of withTransportRetry(() => transport.stream(req), {
+        for await (const ev of withTransportRetry(() => transport.stream(send.current()), {
           label: "gemini",
           signal: req.signal,
           isAborted: () => this.aborted,
+          repair: send.repair,
         })) {
           if (this.aborted) break;
           if (this.opts.sessionId && hasInjects(this.opts.sessionId)) {

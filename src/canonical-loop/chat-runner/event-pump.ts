@@ -92,6 +92,8 @@ function providerRetryEvent(raw: unknown): Extract<ServerEvent, { type: "provide
     retryAt: r.retryAt as number,
     reason: typeof r.reason === "string" ? r.reason : "unknown",
     durable: r.durable === true,
+    ...(typeof r.repair === "string" && r.repair.length > 0 ? { repair: r.repair } : {}),
+    ...(typeof r.repairId === "string" && r.repairId.length > 0 ? { repairId: r.repairId } : {}),
   };
 }
 

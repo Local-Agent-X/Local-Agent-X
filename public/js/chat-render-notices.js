@@ -259,6 +259,22 @@ function renderFigureNotice(n) {
   return el;
 }
 
+// Repair notes — the model's provider refused the request because of its
+// images (too large, too many, unreadable, a model that takes none), and it
+// was changed and sent again to the same model (src/canonical-loop/adapters/
+// image-repair/). The sentence says what changed, so a reply that never saw
+// an image says why. Saved with the chat like the other notices.
+//
+// Exposes (global): renderRepairNotice(notice)
+
+function renderRepairNotice(n) {
+  const el = document.createElement('div');
+  el.className = 'repair-notice';
+  el.setAttribute('data-id', n.id || '');
+  el.textContent = n.text || '';
+  return el;
+}
+
 // Handoff notices — the agent offers to continue this chat's coding work in
 // Code mode (src/tools/code-handoff-tool.ts): a session on the repo, starting
 // from the brief it wrote. The button runs the same move the sidebar's

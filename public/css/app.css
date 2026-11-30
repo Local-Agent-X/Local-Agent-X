@@ -565,6 +565,7 @@ body.platform-darwin #sidebar-agents-controls{top:3px;right:14px}
 .figure-notice-corrected{border-left-color:var(--warn);color:var(--text)}
 .figure-notice-mismatch{border-left-color:var(--danger);color:var(--text)}
 @media (prefers-reduced-motion: reduce){.figure-notice-checking::before,.figure-notice-correcting::before{animation:none}}
+.repair-notice{margin:8px 0;padding:6px 12px;border-left:3px solid var(--warn);color:var(--text);font-size:.8rem}
 .review-notice-finding{margin:4px 0}
 .review-notice-severity{font-weight:600;text-transform:uppercase;font-size:.72rem}
 .review-notice-location{font-family:var(--mono);font-size:.78rem}

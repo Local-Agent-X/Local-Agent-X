@@ -55,7 +55,7 @@ import type { RequestFit } from "../../context-manager/request-fit.js";
 import { applyLocalCap, resolveLocalCap } from "./openai-compat/local-cap.js";
 import { continueCutOffReply } from "./openai-compat/cut-off-continuation.js";
 import { chatTransportName } from "./openai-compat/chat-transport.js";
-import { sendLeavingOutUnreadableImages } from "./openai-compat/unreadable-images.js";
+import { CHAT_IMAGES, IMAGE_LIMITS, ImageRepair, imageWireForBaseURL } from "./image-repair/index.js";
 import { streamOnce, applyToolCallTextFallback, promoteCutOffReasoning } from "./openai-compat/stream-once.js";
 import { assessOpenAiCompatPreflight, promptExceedsMeasuredWindow } from "./openai-compat/request-preflight.js";
 import { buildTurnTrace } from "./openai-compat/turn-trace.js";
@@ -101,13 +101,16 @@ export class OpenAICompatAdapter implements Adapter {
   private aborted = false;
   private aborter: AbortController = new AbortController();
   private inflight: Promise<StreamOnceResult> | null = null;
-  /** Images the runtime refused to load, by content (unreadable-images.ts). */
-  private readonly unreadableImages = new Set<string>();
+  /** Images the provider refused, and what is sent instead (image-repair/),
+   *  within the limits of the provider this base URL is. */
+  private readonly images: ImageRepair<ChatCompletionMessageParam>;
 
   /** What this op last sent on a local wire (openai-compat/local-wire.ts). */
   private localWire: LocalWireState | null = null;
 
-  constructor(private readonly opts: OpenAICompatAdapterOptions) {}
+  constructor(private readonly opts: OpenAICompatAdapterOptions) {
+    this.images = new ImageRepair(CHAT_IMAGES, IMAGE_LIMITS[imageWireForBaseURL(opts.baseURL)]);
+  }
 
   /** The round's messages. On a local endpoint each round is a strict
    *  extension of the last, so a runtime that cannot rewind its cache (a
@@ -419,8 +422,7 @@ export class OpenAICompatAdapter implements Adapter {
   }
 
   private async runStreamOnce(req: ProviderRequest, report: (r: AdapterReport) => void, keepCutOffReasoning = false): Promise<StreamOnceResult> {
-    const deps = { isAborted: () => this.aborted, sessionId: this.opts.sessionId, keepCutOffReasoning };
-    const result = await sendLeavingOutUnreadableImages(req, report, (r, rep) => streamOnce(r, rep, deps), this.unreadableImages);
+    const result = await streamOnce(req, report, { isAborted: () => this.aborted, sessionId: this.opts.sessionId, keepCutOffReasoning, images: this.images });
     // Mid-stream inject interrupt: streamOnce broke out of the loop and
     // flagged this on the result. The flag flows through to the caller via
     // result.interruptedByInject — runTurn uses it to skip the empty-

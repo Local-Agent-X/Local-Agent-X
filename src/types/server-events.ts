@@ -275,8 +275,12 @@ export type ServerEvent =
   // retry; `true` is the op parked until the provider is back (the user can
   // press Stop). `reason` is the failure's category, never the provider's
   // words. A transient status line: the next content, tool call, error or
-  // done supersedes it. Never changes the provider or model.
-  | { type: "provider_retry"; attempt: number; of: number; waitMs: number; retryAt: number; reason: string; durable: boolean; opId?: string }
+  // done supersedes it. Never changes the provider or model. `repair`: the
+  // request was changed before this send because the provider refused its
+  // images (made smaller, converted, or left out), in a sentence the chat
+  // keeps on the reply as a notice, one per `repairId` (each repair has its
+  // own; a replay of the same event carries the same one).
+  | { type: "provider_retry"; attempt: number; of: number; waitMs: number; retryAt: number; reason: string; durable: boolean; repair?: string; repairId?: string; opId?: string }
   // Session-scoped notice that THIS turn is running on `provider`/`model`.
   // `rerouted` is true when the turn did not land on the provider the session
   // asked for — `requestedProvider` names what was asked for and `reason`

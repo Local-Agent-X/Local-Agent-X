@@ -22,6 +22,8 @@ export type ErrorCategory =
   | "contextOverflow"
   | "imageCorrupt"
   | "imageTooLarge"
+  | "imageCount"
+  | "imagesUnsupported"
   | "malformedToolCall"
   | "unknown";
 
@@ -70,9 +72,10 @@ function extractStatusCode(error: unknown): number | undefined {
  * the contents of something the agent read — so "src/network/config.ts" is not
  * a network error and "line 4291" is not a 429 (runtime-coupling audit
  * 2026-10-15, #15). A status code is judged first, across every category,
- * before any wording.
+ * before any wording. `providerOnly`: the wording is read only in a
+ * provider's reply (classifyProviderError), never in a tool's text.
  */
-interface CategorySignals { category: ErrorCategory; codes?: (code: number) => boolean; phrases: RegExp[] }
+interface CategorySignals { category: ErrorCategory; codes?: (code: number) => boolean; phrases: RegExp[]; providerOnly?: true }
 
 /**
  * Out of money or credit, in the provider's own words: the account cannot pay
@@ -182,9 +185,33 @@ const SIGNALS: CategorySignals[] = [
     ],
   },
   {
-    category: "overload",
-    codes: (code) => code >= 500 && code < 600,
-    phrases: [/\boverloaded?\b|\bservice unavailable\b|\b500\b|\b502\b|\b503\b|\b504\b|\b529\b|\bbad gateway\b|\bgateway time/i, /\binternal server error\b|\b(?:at|over) capacity\b/i],
+    // The model takes no images at all: OpenAI's "image_url is only supported
+    // by certain models", "this model does not support image input" (xAI, LM
+    // Studio), DeepSeek's "unknown variant `image_url`, expected `text`",
+    // Ollama's "missing data required for image input", vLLM's "is not a
+    // multimodal model", OpenRouter's "No endpoints found that support image
+    // input". The request goes without its images. Ahead of overload, like
+    // every image row. A provider's reply only: a tool's "this tool cannot
+    // take images" is the tool's error, not the model's.
+    category: "imagesUnsupported",
+    providerOnly: true,
+    phrases: [
+      /\bimage_url is only supported by certain models\b|\bunknown variant `?image_url`?|\bmissing data required for image input\b|\bnot a multimodal model\b|\bno endpoints found that support image input\b/i,
+      /\b(?:does not|doesn't|do not|cannot|can't) (?:support|accept|take) (?:images?|vision)\b|\b(?:images?|vision)(?: inputs?)? (?:is|are) not (?:supported|enabled)\b/i,
+    ],
+  },
+  {
+    // More images than the model takes in one request ("too many images",
+    // OpenAI's "Too many images in request. Max is 500.", "total image count
+    // exceeds 100", "a maximum of 100 images"). The oldest go. Ahead of
+    // overload, so a limit of 500 is not read as a 500. A provider's reply
+    // only, like the one above.
+    category: "imageCount",
+    providerOnly: true,
+    phrases: [
+      /\btoo many images\b|\b(?:at most|maximum of|max(?:imum)? is|up to)\s*\d+\s*images?\b/i,
+      /\bimages?\b[^.\n]{0,20}\b(?:count|number)\b[^.\n]{0,30}\b(?:exceed(?:s|ed)?|too (?:many|high)|more than|limit)\b|\b(?:number|count) of images\b[^.\n]{0,40}\b(?:exceed(?:s|ed)?|too (?:many|high)|more than|limit|maximum)\b/i,
+    ],
   },
   {
     // An image the provider will not take because of its size (Anthropic's
@@ -192,6 +219,8 @@ const SIGNALS: CategorySignals[] = [
     // size"): sent smaller, it is accepted. A size word must come with it, so
     // "total image count exceeds 100" is not shrunk. Ahead of imageCorrupt, so
     // "could not process image: too large (8 MB)" is shrunk, not dropped.
+    // Ahead of overload, like every image row: a local runtime's "500 image
+    // exceeds 20 MB" is the image, not a 500.
     category: "imageTooLarge",
     phrases: [
       /\bimage_too_large\b/i,
@@ -202,10 +231,17 @@ const SIGNALS: CategorySignals[] = [
   {
     // An image the provider cannot read at all: Anthropic's "Could not process
     // image", Gemini's "Unable to process input image", Ollama's "failed to
-    // load image" / "image: unknown format". Resending it fails the same way;
-    // the request goes without it.
+    // load image" / "image: unknown format", vLLM's (PIL) "cannot identify
+    // image file", OpenAI's "You uploaded an unsupported image" and "does not
+    // represent a valid image" (codes invalid_image, invalid_image_format).
+    // Resending it as is fails the same way: it is re-encoded or left out.
     category: "imageCorrupt",
-    phrases: [/\bcould not process image\b|\bunable to process (?:the )?input image\b|\bfailed to (?:load|decode|process|read) (?:the )?image\b|\binvalid image\b|\bunsupported image\b|\bimage\b[^.\n]{0,30}\b(?:unknown format|is corrupt(?:ed)?|could not be decoded)\b/i],
+    phrases: [/\bcould not process image\b|\bunable to process (?:the )?input image\b|\bfailed to (?:load|decode|process|read) (?:the )?image\b|\binvalid[ _]image(?:_format)?\b|\bunsupported image\b|\bdoes not represent a valid image\b|\bcannot identify image file\b|\bimage\b[^.\n]{0,30}\b(?:unknown format|is corrupt(?:ed)?|(?:could not|cannot) be (?:decoded|processed|read))\b/i],
+  },
+  {
+    category: "overload",
+    codes: (code) => code >= 500 && code < 600,
+    phrases: [/\boverloaded?\b|\bservice unavailable\b|\b500\b|\b502\b|\b503\b|\b504\b|\b529\b|\bbad gateway\b|\bgateway time/i, /\binternal server error\b|\b(?:at|over) capacity\b/i],
   },
   {
     // The request is bigger than the model's window. Providers ship it as HTTP
@@ -244,7 +280,8 @@ export function classify(error: unknown): ErrorCategory {
 }
 
 /** classify(); with `providerReply`, a bare 404 is the model the request
- *  named, since it was the provider's endpoint that answered. */
+ *  named, since it was the provider's endpoint that answered, and the
+ *  provider-only wording is read too. */
 function categorize(error: unknown, providerReply: boolean): ErrorCategory {
   const message = extractMessage(error);
   const code = extractStatusCode(error);
@@ -253,10 +290,28 @@ function categorize(error: unknown, providerReply: boolean): ErrorCategory {
     if (providerReply && code === 404) return "modelNotFound";
     for (const { category, codes } of SIGNALS) if (codes?.(code)) return category;
   }
-  for (const { category, phrases } of SIGNALS) {
+  for (const { category, phrases, providerOnly } of SIGNALS) {
+    if (providerOnly && !providerReply) continue;
     if (phrases.some((re) => re.test(message))) return category;
   }
   return "unknown";
+}
+
+/**
+ * Refusals whose wording is the diagnosis whatever the status says. A local
+ * runtime fails a response it could not parse the model's tool call from with
+ * a 500, and many report a refused image as a 500 too ("missing data required
+ * for image input", "failed to load image"); read by status they would be a
+ * retried overload, so a 5xx is dropped for them. A malformed tool call
+ * drops any status, as it did before the image rows joined it.
+ */
+const WORDING_OVER_5XX: ReadonlySet<ErrorCategory> = new Set(["imageCorrupt", "imageTooLarge", "imageCount", "imagesUnsupported"]);
+
+function keepsStatus(statusCode: number | undefined, said: string): statusCode is number {
+  if (typeof statusCode !== "number") return false;
+  const worded = categorize({ message: said }, true);
+  if (worded === "malformedToolCall") return false;
+  return !(statusCode >= 500 && statusCode < 600 && WORDING_OVER_5XX.has(worded));
 }
 
 /** What a provider's error event says to do next, so a caller reads it here
@@ -270,27 +325,29 @@ export interface ProviderErrorVerdict {
   hints: {
     /** The request is over the model's window: compact, then resend. */
     compact: boolean;
-    /** An image cannot be read: resend without it. */
+    /** An image cannot be read, or the model takes none: resend without it
+     *  (or, for one it cannot read, re-encoded). */
     stripImages: boolean;
     /** An image is too large: resend it smaller. */
     shrinkImages: boolean;
+    /** More images than the model takes: resend with the newest only. */
+    fewerImages: boolean;
   };
 }
 
 /**
  * Classify a provider's error event (or a transport's): its wording and short
  * error code, its status, and the wait it asked for, which is what tells a
- * quota that will lift from one only billing lifts. A local runtime that could
- * not parse the model's tool call fails the response with a 500 ("failed to
- * parse tool call ..."); its wording is the diagnosis, and the status would
- * turn it into a retried overload, so the status is dropped.
+ * quota that will lift from one only billing lifts. Where the wording is the
+ * diagnosis and the status would make it a retried overload (a malformed
+ * tool call, a refused image), the status is dropped (keepsStatus).
  */
 export function classifyProviderError(ev: ProviderErrorFields & { message?: string; code?: string }): ProviderErrorVerdict {
   const said = `${ev.message ?? ev.code ?? ""} ${ev.providerCode ?? ""}`.trim();
   const retryAfterMs = typeof ev.retryAfterMs === "number"
     ? ev.retryAfterMs
     : parseRetryAfter({ status: ev.statusCode, message: ev.message });
-  const keepStatus = typeof ev.statusCode === "number" && classify(said) !== "malformedToolCall";
+  const keepStatus = keepsStatus(ev.statusCode, said);
   const judge = (message: string): ErrorCategory => categorize({
     message,
     ...(keepStatus ? { statusCode: ev.statusCode } : {}),
@@ -309,8 +366,9 @@ export function classifyProviderError(ev: ProviderErrorFields & { message?: stri
     retryAfterMs,
     hints: {
       compact: category === "contextOverflow",
-      stripImages: category === "imageCorrupt",
+      stripImages: category === "imageCorrupt" || category === "imagesUnsupported",
       shrinkImages: category === "imageTooLarge",
+      fewerImages: category === "imageCount",
     },
   };
 }

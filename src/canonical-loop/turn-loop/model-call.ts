@@ -16,6 +16,7 @@
  * middleware phases, tool dispatch and commit stay with the conductor
  * (../turn-loop.ts). The adapter never writes; it only reports.
  */
+import { randomUUID } from "node:crypto";
 import type { Adapter, AdapterReport, TurnInput, TurnResult } from "../adapter-contract.js";
 import type { CanonicalMessage, ToolCall } from "../contract-types.js";
 import type { Op } from "../../ops/types.js";
@@ -132,8 +133,11 @@ export async function runModelCall(
       if (r.kind === "retry_notice") {
         // The adapter is about to re-send a request the provider refused.
         // A status line for whoever watches the op, not content: it never
-        // marks the turn as having streamed (event-pump.ts shows it).
-        publishStreamChunk(op.id, { providerRetry: { attempt: r.attempt, of: r.of, waitMs: r.waitMs, reason: r.reason, retryAt: Date.now() + r.waitMs, durable: false } });
+        // marks the turn as having streamed (event-pump.ts shows it). A
+        // repaired request's notice gets its own id: an op's calls can each
+        // repair once, all on the same attempt number, and the chat keeps one
+        // notice per repair (chat-stream-reducer.js).
+        publishStreamChunk(op.id, { providerRetry: { attempt: r.attempt, of: r.of, waitMs: r.waitMs, reason: r.reason, retryAt: Date.now() + r.waitMs, durable: false, ...(r.repair ? { repair: r.repair, repairId: randomUUID() } : {}) } });
         return;
       }
       if (r.kind === "reasoning_chunk") {

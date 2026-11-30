@@ -107,6 +107,27 @@ describe("runModelCall — folding the report stream", () => {
     expect(call.adapterError).toBeNull();
   });
 
+  it("a notice for a repaired request carries what was changed, and an id of its own, onto the marker", async () => {
+    const deps = makeDeps();
+    const repair = "This model does not take images, so Local Agent X removed 1 image and told the model why, then sent the request again.";
+    await returned(scriptedAdapter([
+      { kind: "retry_notice", attempt: 2, of: 4, waitMs: 0, reason: "imagesUnsupported", repair },
+    ] as AdapterReport[]), deps);
+    const marker = deps.publishStreamChunk.mock.calls[0][1] as { providerRetry: Record<string, unknown> };
+    expect(marker.providerRetry).toMatchObject({ attempt: 2, of: 4, waitMs: 0, reason: "imagesUnsupported", durable: false, repair });
+    expect(marker.providerRetry.repairId).toEqual(expect.any(String));
+  });
+
+  it("two repairs in one op get two ids, though both are on attempt 2", async () => {
+    const deps = makeDeps();
+    const repair = "This model does not take images, so Local Agent X removed 1 image and told the model why, then sent the request again.";
+    const notice = { kind: "retry_notice", attempt: 2, of: 4, waitMs: 0, reason: "imagesUnsupported", repair } as AdapterReport;
+    await returned(scriptedAdapter([notice]), deps);
+    await returned(scriptedAdapter([notice]), deps);
+    const ids = deps.publishStreamChunk.mock.calls.map((c) => (c[1] as { providerRetry: { repairId: string } }).providerRetry.repairId);
+    expect(ids).toHaveLength(2);
+    expect(ids[0]).not.toBe(ids[1]);
+  });
   it("a stall records `stalled` and aborts the adapter with the idle-stalled reason", async () => {
     const deps = makeDeps();
     let onTimeout: () => void = () => {};

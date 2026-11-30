@@ -27,6 +27,8 @@ import { parseArgs } from "../tool-call-text-repair.js";
 import { createDegenerateStreamGuard, DEGENERATE_STOP, DEGENERATE_STREAM_STOP_REASON, isRuntimeDegenerateAbort } from "../stream-guards.js";
 import { forwardRetryNotice, withTransportRetry } from "../transport-retry.js";
 import { chatTransportFor } from "./chat-transport.js";
+import type { ImageRepair } from "../image-repair/index.js";
+import type { ChatCompletionMessageParam } from "openai/resources/chat/completions.js";
 import type { StreamOnceResult } from "./types.js";
 
 const logger = createLogger("canonical-loop.adapters.openai-compat.stream");
@@ -38,6 +40,9 @@ export interface StreamOnceDeps {
    *  continue it (cut-off-continuation.ts) and promote it itself if it
    *  stays cut. Default: promoted here (promoteCutOffReasoning). */
   keepCutOffReasoning?: boolean;
+  /** The adapter's image repair: a request refused for its images is
+   *  changed and sent again (image-repair/). */
+  images?: ImageRepair<ChatCompletionMessageParam>;
 }
 
 export async function streamOnce(
@@ -72,10 +77,12 @@ export async function streamOnce(
     // discovered local Ollama runtime, which rides native /api/chat
     // (chat-transport.ts). Same StreamChunk contract either way.
     const transport = await chatTransportFor(req.baseURL);
-    for await (const ev of withTransportRetry(() => transport.stream(req), {
+    const send = deps.images?.open(req);
+    for await (const ev of withTransportRetry(() => transport.stream(send?.current() ?? req), {
       label: "openai-compat",
       signal: req.signal,
       isAborted: deps.isAborted,
+      repair: send?.repair,
     })) {
       if (deps.isAborted()) break;
       // Mid-stream user interrupt — same shape as anthropic.ts and

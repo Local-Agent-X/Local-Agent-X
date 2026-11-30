@@ -112,7 +112,9 @@ export interface TransportTool {
  * `attempt` is the try it is about to make, of `of`, after `waitMs`. `reason`
  * is the failure's category ("overload", "rateLimit", "network", "timeout"),
  * never the provider's words. Not content: no transport yields it, and an
- * adapter forwards it as a `retry_notice` report, never as text.
+ * adapter forwards it as a `retry_notice` report, never as text. `repair`,
+ * when set, is the sentence for the user saying how the request was changed
+ * before this send (an image made smaller or left out; image-repair/).
  */
 export interface TransportRetryNotice {
   type: "retry_notice";
@@ -120,6 +122,7 @@ export interface TransportRetryNotice {
   of: number;
   waitMs: number;
   reason: string;
+  repair?: string;
 }
 
 export type TransportEvent =

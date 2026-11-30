@@ -266,11 +266,101 @@ describe("withTransportRetry and the provider's wait", () => {
   });
 });
 
+describe("withTransportRetry, a request refused for its images (invariant 6)", () => {
+  const tooLarge: Ev = { type: "error", code: "http_400", message: "messages.0.content.1.image.source.base64: image exceeds 5 MB maximum: 7340032 bytes > 5242880 bytes", statusCode: 400 };
+  const SAID = "made 1 image smaller";
+
+  it("asks for the repair once, sends the changed request at once, and says what changed", async () => {
+    const { factory, calls } = scripted([[tooLarge, { type: "done" }], [{ type: "text", delta: "ok" }, { type: "done" }]]);
+    const asked: string[] = [];
+    const repair = async (verdict: { category: string }) => { asked.push(verdict.category); return SAID; };
+    let waited = 0;
+    const out = await collect(withTransportRetry(factory, { label: "t", delay: async () => { waited++; }, repair }));
+    expect(calls()).toBe(2);
+    expect(asked).toEqual(["imageTooLarge"]);
+    expect(waited).toBe(0);
+    expect(out).toEqual([
+      { type: "retry_notice", attempt: 2, of: 4, waitMs: 0, reason: "imageTooLarge", repair: SAID },
+      { type: "text", delta: "ok" }, { type: "done" },
+    ]);
+  });
+
+  it("does not ask twice in one call: a second refusal is forwarded", async () => {
+    const { factory, calls } = scripted([[tooLarge, { type: "done" }]]);
+    let asked = 0;
+    const out = await collect(withTransportRetry(factory, { label: "t", delay: noDelay, repair: async () => { asked++; return SAID; } }));
+    expect(asked).toBe(1);
+    expect(calls()).toBe(2);
+    expect(out.filter((e) => e.type === "error")).toEqual([tooLarge]);
+  });
+
+  it("forwards the refusal when the repair changed nothing", async () => {
+    const { factory, calls } = scripted([[tooLarge, { type: "done" }]]);
+    const out = await collect(withTransportRetry(factory, { label: "t", delay: noDelay, repair: async () => null }));
+    expect(calls()).toBe(1);
+    expect(out).toEqual([tooLarge, { type: "done" }]);
+  });
+
+  it("never repairs after content, nor a refusal that is not about images", async () => {
+    let asked = 0;
+    const repair = async () => { asked++; return SAID; };
+    const afterText = scripted([[{ type: "text", delta: "partial" }, tooLarge, { type: "done" }]]);
+    await collect(withTransportRetry(afterText.factory, { label: "t", delay: noDelay, repair }));
+    const billing = scripted([[{ type: "error", code: "http_402", message: "Payment required", statusCode: 402 }, { type: "done" }]]);
+    await collect(withTransportRetry(billing.factory, { label: "t", delay: noDelay, repair }));
+    expect(asked).toBe(0);
+    expect(afterText.calls()).toBe(1);
+    expect(billing.calls()).toBe(1);
+  });
+
+  it("the repair's send is not taken from the transient budget", async () => {
+    const overload: Ev = { type: "error", code: "transport_error", message: "Overloaded (529)", statusCode: 529 };
+    const { factory, calls } = scripted([[tooLarge], [overload], [overload], [{ type: "text", delta: "ok" }, { type: "done" }]]);
+    const out = await collect(withTransportRetry(factory, { label: "t", delay: noDelay, repair: async () => SAID }));
+    expect(calls()).toBe(4);
+    expect(out.filter((e) => e.type === "retry_notice").map((e) => (e as TransportRetryNotice).reason)).toEqual(["imageTooLarge", "overload", "overload"]);
+    expect(out.at(-1)).toEqual({ type: "done" });
+  });
+
+  it("repairs a refusal a transport threw", async () => {
+    let calls = 0;
+    const factory = () => (async function* () {
+      calls++;
+      if (calls === 1) throw new ProviderHttpError("Ollama error 400: this model is missing data required for image input", { statusCode: 400 });
+      yield { type: "done" } as Ev;
+    })();
+    const out = await collect(withTransportRetry(factory, { label: "t", delay: noDelay, repair: async () => SAID }));
+    expect(calls).toBe(2);
+    expect(out[0]).toMatchObject({ type: "retry_notice", reason: "imagesUnsupported", repair: SAID });
+  });
+
+  it("a repair that throws forwards the provider's own refusal, never the repair's error", async () => {
+    const { factory, calls } = scripted([[tooLarge, { type: "done" }]]);
+    const repair = async (): Promise<string | null> => { throw new Error("Cannot find module 'sharp'"); };
+    const out = await collect(withTransportRetry(factory, { label: "t", delay: noDelay, repair }));
+    expect(calls()).toBe(1);
+    expect(out).toEqual([tooLarge, { type: "done" }]);
+  });
+
+  it("a repair that throws on a thrown refusal rethrows the provider's error", async () => {
+    const refusal = new ProviderHttpError("Ollama error 400: this model is missing data required for image input", { statusCode: 400 });
+    const factory = () => (async function* (): AsyncGenerator<Ev> { throw refusal; })();
+    const repair = async (): Promise<string | null> => { throw new Error("Cannot find module 'sharp'"); };
+    await expect(collect(withTransportRetry(factory, { label: "t", delay: noDelay, repair }))).rejects.toBe(refusal);
+  });
+});
+
 describe("forwardRetryNotice", () => {
   it("reports a notice as a retry_notice status and nothing else", () => {
     const reports: AdapterReport[] = [];
     expect(forwardRetryNotice({ type: "retry_notice", attempt: 2, of: 3, waitMs: 8_000, reason: "overload" } as TransportRetryNotice, (r) => reports.push(r))).toBe(true);
     expect(forwardRetryNotice({ type: "text" }, (r) => reports.push(r))).toBe(false);
     expect(reports).toEqual([{ kind: "retry_notice", attempt: 2, of: 3, waitMs: 8_000, reason: "overload" }]);
+  });
+
+  it("carries a repaired request's sentence", () => {
+    const reports: AdapterReport[] = [];
+    forwardRetryNotice({ type: "retry_notice", attempt: 2, of: 4, waitMs: 0, reason: "imageCount", repair: "removed 2 images" } as TransportRetryNotice, (r) => reports.push(r));
+    expect(reports).toEqual([{ kind: "retry_notice", attempt: 2, of: 4, waitMs: 0, reason: "imageCount", repair: "removed 2 images" }]);
   });
 });

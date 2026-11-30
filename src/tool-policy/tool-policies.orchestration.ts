@@ -101,8 +101,8 @@ export const TOOL_POLICIES_ORCHESTRATION: Record<string, ToolPolicyRow> = {
   // "internal": LAX-managed spawn (the connection layer's integrity check +
   // ${...}-only placeholder expansion guard the command), like self_edit.
   // Two cases ask the user under every profile whatever the tier says
-  // (mcpAddServerGate, an ask-user gate): a remote server, always, and a
-  // local one handed a vault secret.
+  // (mcpAddServerGate, an ask-user gate): a remote server, always, a local
+  // one handed a vault secret, and any server added from the catalog.
   mcp_add_server: { kernel: "internal", risk: "shell", capabilities: [], tags: [], rules: [{ id: "allow-mcp-add-server", decision: "allow", reason: "Add + connect an external MCP server", priority: 50 }] },
 
   // ── Protocols ──

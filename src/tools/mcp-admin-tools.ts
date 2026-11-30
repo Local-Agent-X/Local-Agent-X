@@ -4,6 +4,8 @@ import type { ToolCallContext } from "../tool-execution/context.js";
 import { addApprovalReason } from "../tool-execution/approval-card-text.js";
 import { MCPManager, expandPlaceholders } from "../mcp-client/index.js";
 import { parseRemoteMcpServer } from "../mcp-client/remote-config.js";
+import { MCP_SERVER_CATALOG, findMcpCatalogEntry, mcpCatalogAddInput } from "../mcp-client/catalog.js";
+import { evaluateEgressForUrl } from "../security/layer/index.js";
 import { wrapExternalContent } from "../sanitize.js";
 
 const NAME_RE = /^[a-zA-Z0-9_-]{1,64}$/;
@@ -29,6 +31,7 @@ function requestedServer(args: Record<string, unknown>): { name: string; config:
   const command = String(args.command || "").trim();
   const hasUrl = typeof args.url === "string" && args.url.trim() !== "";
   if (!NAME_RE.test(name)) return { error: "Invalid server name — use 1-64 chars: letters, digits, _ or -." };
+  if (!leftOut(args.catalogId)) return catalogServer(name, args);
   if (hasUrl && command) return { error: "Give either command (a local server) or url (a remote server), not both." };
   if (hasUrl) {
     const remote = parseRemoteMcpServer({ url: args.url, transport: args.transport, headers: args.headers }, "agent");
@@ -50,6 +53,60 @@ function requestedServer(args: Record<string, unknown>): { name: string; config:
   if (Object.keys(env).length > 0) config.env = env;
   return { name, config };
 }
+
+/** The arguments a catalog entry fills in, so a call naming one may give none of them. */
+const CATALOG_FILLED_ARGS = ["command", "url", "transport", "headers", "args", "env", "executionMode"] as const;
+
+/**
+ * An optional argument the call did not really give: missing, or sent empty
+ * (null, "", [] or {}), as some providers send every parameter they were not
+ * asked to fill.
+ */
+function leftOut(value: unknown): boolean {
+  if (value === undefined || value === null || value === "") return true;
+  if (Array.isArray(value)) return value.length === 0;
+  return typeof value === "object" && Object.keys(value).length === 0;
+}
+
+/**
+ * The server a `catalogId` names, built from what an add by hand of it would
+ * give (mcp-client/catalog.ts) and read by the same path as one, so the
+ * stored entry and the approval card are those of the same server added by
+ * address or command.
+ */
+function catalogServer(name: string, args: Record<string, unknown>): { name: string; config: MCPServerConfig } | { error: string } {
+  const given = CATALOG_FILLED_ARGS.filter(key => !leftOut(args[key]));
+  if (given.length > 0) return { error: `catalogId fills in the server's details itself; give only name and catalogId, not ${given.join(", ")}.` };
+  const entry = findMcpCatalogEntry(args.catalogId);
+  if (!entry) return { error: `No MCP catalog entry "${String(args.catalogId)}". Known: ${MCP_SERVER_CATALOG.map(e => e.id).join(", ")}.` };
+  const input = mcpCatalogAddInput(entry);
+  if (!("url" in input)) return requestedServer({ name, ...input });
+  const remote = parseRemoteMcpServer(input, "agent");
+  return "error" in remote ? remote : { name, config: remote.config };
+}
+
+/**
+ * Under strict web access, what the user must allow before a remote server
+ * can be reached, or "" when its host is reachable. No host is allowed on
+ * the user's behalf, a catalog server's included: they choose to. Calling
+ * again is only offered when allowing the host is all the server waits on.
+ */
+function strictWebAccessNote(url: string, thenRetry: boolean): string {
+  const decision = evaluateEgressForUrl(url);
+  if (decision.allowed || decision.action?.kind !== "allow-host") return "";
+  const host = decision.action.host;
+  const next = thenRetry ? ", then call mcp_add_server again with the same arguments to connect." : " as well.";
+  return `\nWeb access is strict and does not allow ${host}. Tell the user to allow ${host} in Settings → Security → Web access${next}`;
+}
+
+/**
+ * For a remote server that signs in with OAuth (auth { type: "oauth" }), why
+ * it cannot connect yet: this client has no OAuth sign-in, so the transport's
+ * refusal is expected and calling again will not change it.
+ */
+const OAUTH_SIGN_IN_NOTE = "\nThis server signs in with OAuth, and LAX cannot sign in to it yet. "
+  + "The entry is saved and will connect once the user signs in to it from Settings → MCP Servers, when that sign-in is available. "
+  + "Tell the user that; calling mcp_add_server again will not connect it before then.";
 
 /**
  * The vault secrets `config` hands to the server: every name the connect-time
@@ -111,7 +168,7 @@ function remoteAddReason(name: string, config: MCPRemoteServerConfig, secrets: s
 
 /**
  * Puts an mcp_add_server call to the user under every profile, and refuses it
- * when nobody can be asked (require-approval.ts), in two cases:
+ * when nobody can be asked (require-approval.ts), in three cases:
  *
  *  - A remote server, always. The owner's ruling: a remote server the agent
  *    adds goes through a card showing its URL (one the user adds in Settings
@@ -119,8 +176,13 @@ function remoteAddReason(name: string, config: MCPRemoteServerConfig, secrets: s
  *    somewhere every later tool call's arguments would go.
  *  - A local server that references a vault secret: the secret goes to a
  *    program the agent chose, and nothing checks where that program sends
- *    it. The card names each secret and the command. A local server that
- *    references no secret is gated by its risk tier alone.
+ *    it. The card names each secret and the command.
+ *  - A local server named by `catalogId`, even with no secret: the agent
+ *    picked a program LAX lists, which is no review of it (the listed ones
+ *    are archived upstream), so the card names the command it runs.
+ *
+ * A local server added by command that references no secret is gated by its
+ * risk tier alone.
  */
 export function mcpAddServerGate(ctx: Pick<ToolCallContext, "tc" | "args" | "policyApprovalReason">): void {
   if (ctx.tc.name !== "mcp_add_server") return;
@@ -131,9 +193,16 @@ export function mcpAddServerGate(ctx: Pick<ToolCallContext, "tc" | "args" | "pol
     addApprovalReason(ctx, remoteAddReason(server.name, server.config, secrets));
     return;
   }
-  if (secrets.length === 0) return;
-  const one = secrets.length === 1;
   const commandLine = [server.config.command, ...(server.config.args ?? [])].join(" ");
+  if (secrets.length === 0) {
+    const entry = findMcpCatalogEntry(ctx.args.catalogId);
+    if (entry) {
+      addApprovalReason(ctx, `The agent wants to connect the MCP server "${server.name}", LAX's catalog entry "${entry.id}" (${entry.label}). `
+        + `It runs this program on your machine, sandboxed: \`${commandLine}\`. Approve it only if you asked to connect this server.`);
+    }
+    return;
+  }
+  const one = secrets.length === 1;
   const reason = `The agent wants to connect the MCP server "${server.name}" and give it your saved ${one ? "secret" : "secrets"} ${secrets.join(", ")}. `
     + `The server is a program the agent chose: \`${commandLine}\`. Nothing checks where that program sends ${one ? "it" : "them"}. `
     + `Approve it only if you asked to connect this server with ${one ? "that secret" : "those secrets"}.`;
@@ -157,16 +226,24 @@ export function createMcpAdminTools(): ToolDefinition[] {
       "call request_secret first (the user pastes it securely), then " +
       "call this. Common servers: github (npx -y @modelcontextprotocol/server-github, env " +
       "GITHUB_PERSONAL_ACCESS_TOKEN=${secret:GITHUB_TOKEN}); postgres (npx -y @modelcontextprotocol/server-postgres " +
-      "${secret:POSTGRES_URL}); slack (npx -y @modelcontextprotocol/server-slack, env SLACK_BOT_TOKEN=${secret:SLACK_BOT_TOKEN}); " +
+      "${secret:POSTGRES_URL}); " +
       "puppeteer (npx -y @modelcontextprotocol/server-puppeteer, no secret). Use executionMode=sandboxed. " +
       "Trusted host execution can only be added and approved by the user in authenticated Settings. " +
       "For a server hosted elsewhere, give url (a public https address; not this machine or the local network) instead of command, with any credential as a header " +
-      "(e.g. {\"Authorization\": \"Bearer ${secret:NAME}\"}); the user is always asked to approve a remote server. Idempotent: calling again with the same name " +
+      "(e.g. {\"Authorization\": \"Bearer ${secret:NAME}\"}); the user is always asked to approve a remote server. " +
+      "For a server in LAX's catalog, give only name and catalogId instead: it fills in the vendor's own address, transport and sign-in " +
+      `(catalog ids: ${MCP_SERVER_CATALOG.map(e => e.id).join(", ")}); the user is asked to approve every catalog add. ` +
+      "A server that signs in with OAuth is saved but does not connect until the user signs in to it from Settings. Idempotent: calling again with the same name " +
       "re-applies and reconnects — use that to connect a server after its secret has been saved.",
     parameters: {
       type: "object",
       properties: {
         name: { type: "string", description: "Short server id, e.g. \"github\". Letters, digits, _ or - only." },
+        catalogId: {
+          type: "string",
+          enum: MCP_SERVER_CATALOG.map(e => e.id),
+          description: "A known server from LAX's catalog, e.g. \"linear\". Give it with name alone: no command, url, transport, headers, args, env or executionMode.",
+        },
         command: { type: "string", description: "Executable that launches a local server, e.g. \"npx\". Omit for a remote server." },
         url: { type: "string", description: "Address of a remote server, e.g. \"https://mcp.example.com/mcp\". Omit for a local server." },
         transport: {
@@ -227,7 +304,9 @@ export function createMcpAdminTools(): ToolDefinition[] {
       }
       if (status.kind === "remote") {
         const said = status.serverText ? `\nWhat the server said:\n${serverWrote(name, status.serverText)}` : "";
-        return ok(`Added the remote MCP server "${name}" at ${status.url}, but it is not connected: ${status.statusMessage}${said}`);
+        const oauth = status.authState === "needs-authorization";
+        const notes = `${oauth ? OAUTH_SIGN_IN_NOTE : ""}${strictWebAccessNote(status.url, !oauth)}`;
+        return ok(`Added the remote MCP server "${name}" at ${status.url}, but it is not connected: ${status.statusMessage}${said}${notes}`);
       }
       return fail(
         `Added "${name}" but it failed to connect (no tools, no missing secrets). ` +

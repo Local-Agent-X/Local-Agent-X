@@ -13,14 +13,14 @@ code lines (comments and blank lines are free; tiers, not raw counts, so trivial
 *Oversized*: non-test files over 350 code lines and functions (`file#function`) over 100 of
 their own — the source-hygiene caps; each is held at its size in `.code-size-ratchet`.
 
-**Totals:** 81 top-level dirs · 81 live · 0 with no live importer · 2354 non-test source files · 52 oversized · 285 nearing the size cap.
+**Totals:** 81 top-level dirs · 81 live · 0 with no live importer · 2355 non-test source files · 52 oversized · 286 nearing the size cap.
 
 ## Live directories (by how wired-in they are)
 
 | Directory | Importers | Files | Size | Oversized |
 |---|--:|--:|:--:|--:|
 | `src/ops/` | 207 | 33 | XL | 1 |
-| `src/security/` | 184 | 68 | XL | 2 |
+| `src/security/` | 185 | 68 | XL | 2 |
 | `src/tools/` | 169 | 278 | XL | 5 |
 | `src/tool-execution/` | 124 | 95 | XL | 2 |
 | `src/session/` | 117 | 18 | L |  |
@@ -73,7 +73,7 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/codex-client/` | 10 | 7 | M |  |
 | `src/plugin-system/` | 10 | 12 | L |  |
 | `src/bridge-voice/` | 9 | 6 | M |  |
-| `src/mcp-client/` | 9 | 21 | L | 1 |
+| `src/mcp-client/` | 9 | 22 | L | 1 |
 | `src/messaging-bridge/` | 9 | 4 | S |  |
 | `src/screen-stream/` | 9 | 12 | L |  |
 | `src/autopilot/` | 8 | 14 | L | 1 |
@@ -595,6 +595,7 @@ job. Comments are free: never cut them to fit.
 - `src/tools/grep-context.ts#fallbackSearch` — 60+ own code lines (cap 100)
 - `src/tools/http-request.ts#createHttpRequestTool` — 60+ own code lines (cap 100)
 - `src/tools/image-tools/edit-image.ts#editImageTool.execute` — 60+ own code lines (cap 100)
+- `src/tools/mcp-admin-tools.ts#createMcpAdminTools` — 60+ own code lines (cap 100)
 - `src/tools/process-tools-defs.ts#processRestartTool.execute` — 60+ own code lines (cap 100)
 - `src/tools/project-tools.ts#createProjectTools` — 60+ own code lines (cap 100)
 - `src/voice/audio-ws.ts#ws.on:callback@208` — 60+ own code lines (cap 100)

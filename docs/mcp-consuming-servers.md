@@ -8,7 +8,7 @@ This doc covers the *consumption* side — LAX as MCP client. For exposing LAX's
 
 The easiest path is the UI: **Settings → Tools & Integrations → MCP Servers**. Quick-add a known server, choose its execution posture, set any required vault secret, and enable/disable/test/remove it without touching a file. Changes apply to the agent's tool surface live — no restart.
 
-You can also just **ask the agent** — "set up the GitHub MCP" — and it calls the `mcp_add_server` tool, prompting you for any required secret via `request_secret` before connecting. (Spawning a server is `shell`-risk, so it follows your autonomy profile: Safe asks first, Normal and looser run it like any `bash` call.)
+You can also just **ask the agent** — "set up the GitHub MCP" — and it calls the `mcp_add_server` tool, prompting you for any required secret via `request_secret` before connecting. For a server in [the server catalog](#the-server-catalog) it names the entry instead of writing out an address. (Spawning a server is `shell`-risk, so it follows your autonomy profile: Safe asks first, Normal and looser run it like any `bash` call.)
 
 To edit by hand instead, open `~/.lax/mcp.json`. Each entry is one server:
 
@@ -191,6 +191,41 @@ A 250ms debounce coalesces editor save-events. No server restart required for: a
 
 **Filesystem MCP tools missing on purpose.** A server named `filesystem` is skipped at connect time (never spawned) — LAX's native `read`/`write`/`edit`/`grep`/`glob` cover the same surface with full ARI policy and SecurityLayer path checking. The entry is fine to leave configured (its existence doesn't break anything), but its tools won't appear in the agent's surface unless you rename the server to something other than `filesystem`.
 
+## The server catalog
+
+`src/mcp-client/catalog.ts` lists the servers LAX knows by name. `GET /api/mcp/catalog` serves it (`{ entries }`), and the agent adds one with `mcp_add_server({ name, catalogId })` instead of a command or address, so it never has to invent a URL. A `catalogId` call may not also give `command`, `url`, `transport`, `headers`, `args`, `env` or `executionMode` (one sent empty, as `null`, `""`, `[]` or `{}`, counts as not given), and an id the catalog does not have is refused. The entry is turned into exactly the fields an add of the same server in Settings would give and read by the same parsing, so the stored entry is the one that add stores (stamped `origin: "agent"`). Every catalog add is put to you on a card: a remote entry on the card an add by address gets, naming the address, and a local entry on one naming the command it runs, even when it needs no secret.
+
+How it is curated:
+
+- A remote entry (tier `official`) is a server its vendor runs. Its address, transport and sign-in are taken from the vendor's own documentation page, recorded as the entry's `docsUrl`, with the day it was read as `checked`. No third-party or community host is listed.
+- An entry is only listed when this client can connect to it as documented: a Streamable HTTP endpoint (the older HTTP+SSE pair is not in this client yet), signing in either with OAuth or with a token the vendor documents as a `Bearer` header. Servers that admit only clients the vendor approved, or need you to register your own OAuth app first, are left out until LAX can do that.
+- `hosts` is the host the address names, the one every MCP request goes to. Under strict web access it is not added to your allowlist for you, whether the server was added from the catalog or by hand: you allow it in Settings → Security → Web access, and when the agent adds one strict mode blocks, its result names the host you need to allow.
+- `signInHosts`, on an OAuth entry that signs in on a host other than its address's, names that host (where its authorization-server metadata, registration and token endpoints are), as known when the entry was checked. It is only for telling you what strict web access must also allow: sign-in must still discover the authorization server from the server's metadata when it runs, and never trusts this list for anything else.
+- A local entry (tier `reference`) mirrors the Settings quick-add list as data until Settings reads the catalog. Those are the MCP project's reference servers, which upstream has archived and no longer maintains (`https://github.com/modelcontextprotocol/servers-archived`); they are run sandboxed like any agent-added local server. Slack's (`@modelcontextprotocol/server-slack`) is not listed: as of 2026-11-30 npm marks every version of it "Package no longer supported", an npm staff deprecation rather than upstream's archive notice the other three carry. The Settings quick-add list still has a Slack button until it is rebuilt from the catalog in the Settings change that follows; that button goes away then.
+
+Checked 2026-11-30:
+
+| id | Address | Sign-in | Read from |
+|---|---|---|---|
+| `linear` | `https://mcp.linear.app/mcp` | OAuth | https://linear.app/docs/mcp |
+| `notion` | `https://mcp.notion.com/mcp` | OAuth | https://developers.notion.com/guides/mcp/get-started-with-mcp |
+| `github` | `https://api.githubcopilot.com/mcp/` | `Authorization: Bearer ${secret:GITHUB_TOKEN}` (a personal access token: GitHub's server does not support dynamic client registration, so OAuth needs an OAuth app registered with GitHub. An Enterprise Managed User has PATs off unless an enterprise admin turns them on) | https://docs.github.com/en/copilot/how-tos/copilot-in-your-ide/customize-copilot/extend-copilot-with-tools-and-context/set-up-the-github-mcp-server |
+| `atlassian` | `https://mcp.atlassian.com/v2/mcp` | OAuth, signing in on `auth.atlassian.com` | https://support.atlassian.com/atlassian-ai-gateway/docs/get-started-with-the-atlassian-remote-mcp-server/ |
+| `sentry` | `https://mcp.sentry.dev/mcp` | OAuth | https://mcp.sentry.dev/ (where Sentry's docs page redirects) |
+| `stripe` | `https://mcp.stripe.com/` | OAuth, signing in on `access.stripe.com` | https://docs.stripe.com/mcp |
+| `cloudflare` | `https://mcp.cloudflare.com/mcp` | OAuth | https://developers.cloudflare.com/agents/model-context-protocol/cloudflare/servers-for-cloudflare/ |
+| `huggingface` | `https://huggingface.co/mcp` | `Authorization: Bearer ${secret:HF_TOKEN}` (an access token until LAX can sign in; Hugging Face also offers OAuth with dynamic client registration, authorization server `https://huggingface.co`) | https://github.com/huggingface/hf-mcp-server (the Hub's own page, https://huggingface.co/docs/hub/hf-mcp-server, names the address but not the token header) |
+| `intercom` | `https://mcp.intercom.com/mcp` | OAuth | https://developers.intercom.com/docs/guides/mcp |
+| `intercom-eu` | `https://mcp.eu.intercom.com/mcp` | OAuth | https://developers.intercom.com/docs/guides/mcp |
+| `monday` | `https://mcp.monday.com/mcp` | OAuth, signing in on `auth.monday.com` | https://developer.monday.com/api-reference/docs/integrate-with-monday-mcp |
+| `zapier` | `https://mcp.zapier.com/api/v1/connect` | `Authorization: Bearer ${secret:ZAPIER_MCP_TOKEN}` (a connection token until LAX can sign in; Zapier also offers OAuth with dynamic client registration at `mcp.zapier.com`) | https://docs.zapier.com/mcp/overview/how-connections-work |
+
+The GitHub, Atlassian, Cloudflare and Zapier pages moved after they were first read; the table gives where each now lives, each checked on 2026-11-30 to still give the same address and sign-in.
+
+Looked at and left out on 2026-11-30: Slack's own server (`https://mcp.slack.com/mcp`, Streamable HTTP, per https://docs.slack.dev/ai/slack-mcp-server/: Slack offers no dynamic client registration, its sign-in is OAuth with a Slack app's own client ID and client secret, and only internal apps or apps published in the Slack Marketplace may use it, so each user would have to create a Slack app in their workspace first; its authorization-server metadata, `issuer` `https://mcp.slack.com`, has no `registration_endpoint` and signs in on `slack.com`), Vercel (admits only clients it reviewed, or ones with a client metadata document), Figma (only clients in Figma's own catalog), Asana, Box, HubSpot and Canva (each needs an OAuth app you register with them first), PayPal (its page does not say what its `Bearer` value is), Square and Webflow (their pages name no transport), and Cloudflare's product-specific servers (their pages do not say how they sign in).
+
+An OAuth entry is stored with `auth: { type: "oauth" }`, so its row says it needs authorization. Signing in to a remote server is not in this client yet, so until it is, an OAuth entry is added but does not connect, and the agent's add result says so. Every OAuth entry's authorization server was checked on 2026-11-30 for dynamic client registration (a `registration_endpoint` in its authorization-server metadata, found from the server's `/.well-known/oauth-protected-resource` document), so LAX can sign in without an app registered with the vendor first; all nine have one. Three sign in on a host other than the address's, which strict web access will also have to allow (each entry's `signInHosts`): Stripe at `access.stripe.com` (issuer `https://access.stripe.com/mcp`), monday.com at `auth.monday.com` (issuer `https://auth.monday.com/mcp`), and Atlassian at `auth.atlassian.com`, whose issuer carries a tenant path (`https://auth.atlassian.com/<id>`, registration at `<issuer>/dcr/register`; `mcp.atlassian.com/v1/register` belongs to its older v1 server). Sign-in must therefore discover the authorization server from each server's protected-resource metadata when it runs, never from an address written into LAX.
+
 ## Recommended servers to start with
 
 These are common examples, not a security endorsement. Verify current ownership, maintenance, and package contents before installation:
@@ -199,7 +234,6 @@ These are common examples, not a security endorsement. Verify current ownership,
 |---|---|---|
 | `@modelcontextprotocol/server-github` | issues, PRs, repos, actions | `GITHUB_TOKEN` (PAT with appropriate scopes) |
 | `@modelcontextprotocol/server-postgres` | SQL queries against a database | `POSTGRES_URL` (full connection string) |
-| `@modelcontextprotocol/server-slack` | messages, channels, DMs | `SLACK_BOT_TOKEN` |
 | `@modelcontextprotocol/server-filesystem` | scoped FS access (mostly redundant with native `read`/`write`) | none — uses path arg |
 | `@modelcontextprotocol/server-puppeteer` | additional browser control surface | none |
 

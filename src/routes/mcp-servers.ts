@@ -4,6 +4,7 @@ import { jsonResponse, safeParseBody } from "../server-utils.js";
 import { MCPManager } from "../mcp-client/index.js";
 import type { MCPServerConfig, MCPSignedManifest, MCPStdioServerConfig } from "../mcp-client/types.js";
 import { parseRemoteMcpServer } from "../mcp-client/remote-config.js";
+import { MCP_SERVER_CATALOG } from "../mcp-client/catalog.js";
 import { getRuntimeConfig } from "../config.js";
 
 const NAME_RE = /^[a-zA-Z0-9_-]{1,64}$/;
@@ -90,6 +91,11 @@ async function acceptToolsRoute(
  * bridge endpoints (/api/mcp/tools, /api/mcp/call) live in routes/mcp.ts.
  */
 export const handleMcpServerRoutes: RouteHandler = async (method, url, req, res, ctx, role) => {
+  // The servers LAX knows by name (mcp-client/catalog.ts), for the add form.
+  if (method === "GET" && url.pathname === "/api/mcp/catalog") {
+    jsonResponse(res, 200, { entries: MCP_SERVER_CATALOG }, req);
+    return true;
+  }
   if (!url.pathname.startsWith("/api/mcp/servers")) return false;
   const json = (status: number, data: unknown) => jsonResponse(res, status, data, req);
   const mgr = MCPManager.getInstance(ctx.dataDir);

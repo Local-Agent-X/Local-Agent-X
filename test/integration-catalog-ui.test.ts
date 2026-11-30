@@ -101,13 +101,41 @@ describe("an app's panel", () => {
 
   it("offers Set up for an app not yet connected, and marks what needs sign-in", async () => {
     const { window, doc } = await setup();
+    window.eval("openCatalogApp('ebay')");
+    const panel = doc.querySelector(".cat-panel")!;
+    expect([...panel.querySelectorAll(".cat-can li.later")].map((li) => li.textContent)).toContain("Get Orders · needs sign-in");
+    window.eval("openCatalogApp('stripe')");
+    const stripe = doc.querySelector(".cat-panel")!;
+    expect([...stripe.querySelectorAll(".cat-actions button")].map((b) => b.textContent?.trim())).toEqual(["Set up"]);
+    expect(stripe.querySelector("details.cat-block")?.hasAttribute("open")).toBe(true);
+  });
+
+  it("sets up Spotify for search, and signs in for playback through the user's own app", async () => {
+    const { window, doc } = await setup(undefined, apps.map((a) => (a.id === "spotify" ? { ...a, laxAppReady: false, ownAppSaved: false, signedIn: false } : a)));
+    expect(doc.querySelector('#integrations-list [data-cat-app="spotify"] .cat-state')?.textContent).toBe("Set up");
     window.eval("openCatalogApp('spotify')");
     const panel = doc.querySelector(".cat-panel")!;
-    expect([...panel.querySelectorAll(".cat-actions button")].map((b) => b.textContent?.trim())).toEqual(["Set up"]);
-    expect([...panel.querySelectorAll(".cat-can li.later")].map((li) => li.textContent)).toEqual([
-      "Get Playback · needs sign-in", "Play Track · needs sign-in", "Get Playlists · needs sign-in", "Add to Playlist · needs sign-in",
-    ]);
-    expect(panel.querySelector("details.cat-block")?.hasAttribute("open")).toBe(true);
+    expect([...panel.querySelectorAll(".cat-actions button")].map((b) => b.textContent?.trim())).toEqual(["Set up", "Sign in with Spotify"]);
+    const later = [...panel.querySelectorAll(".cat-can li.later")].map((li) => li.textContent);
+    expect(later).toContain("Play · sign in for this");
+    expect(later).toContain("Create Playlist · sign in for this");
+    expect(later.some((line) => line?.startsWith("Search"))).toBe(false);
+    expect(panel.textContent).toContain("Spotify signs in only through your own Spotify app");
+    // A Spotify app signs in with PKCE: there is no secret to paste.
+    expect(panel.querySelector("[data-signin-client-id]")).not.toBeNull();
+    expect(panel.querySelector("[data-signin-client-secret]")).toBeNull();
+    expect(panel.querySelector("details.cat-own")?.hasAttribute("open")).toBe(true);
+  });
+
+  it("shows who is signed in to X, and what posting no longer waits for", async () => {
+    const { window, doc } = await setup(undefined, apps.map((a) => (a.id === "twitter"
+      ? { ...a, installed: true, laxAppReady: false, ownAppSaved: true, signedIn: true, oauthAccount: "lax_dev" } : a)));
+    window.eval("openCatalogApp('twitter')");
+    const panel = doc.querySelector(".cat-panel")!;
+    expect(panel.textContent).toContain("Signed in as lax_dev.");
+    expect(panel.querySelectorAll(".cat-can li.later")).toHaveLength(0);
+    expect(panel.querySelector('.cat-actions [data-cat-id="twitter"][onclick^="startCatalogSignIn"]')?.textContent).toBe("Sign in again");
+    expect(panel.querySelector("details.cat-own")?.hasAttribute("open")).toBe(false);
   });
 
   it("puts Test's answer in the panel, with the reason when it fails", async () => {

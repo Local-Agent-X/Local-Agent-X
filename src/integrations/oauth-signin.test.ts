@@ -9,15 +9,20 @@ import { join } from "node:path";
 
 const tokenCalls: Array<{ url: string; body: string }> = [];
 let tokenAnswer: Record<string, unknown> = {};
+// What the API answers a read made with the new token (who signed in).
+let apiAnswer: Record<string, unknown> = {};
 vi.mock("../tools/web-egress.js", () => ({
-  canonicalFetch: vi.fn(async (url: string, opts: { body?: string }) => {
+  canonicalFetch: vi.fn(async (url: string, opts: { body?: string; method?: string }) => {
     tokenCalls.push({ url, body: opts.body ?? "" });
+    if (opts.method !== "POST") return { status: 200, text: async () => JSON.stringify(apiAnswer) };
     return { status: tokenAnswer.access_token ? 200 : 400, text: async () => JSON.stringify(tokenAnswer) };
   }),
 }));
 
-const { startSignIn, signInStatus } = await import("./oauth-signin.js");
+const { startSignIn, signInStatus, revokeSignIn } = await import("./oauth-signin.js");
 const { googleWorkspaceIntegration } = await import("./builtins/google-workspace.js");
+const { microsoft365Integration } = await import("./builtins/microsoft-365.js");
+const { twitterIntegration } = await import("./builtins/twitter.js");
 
 const config = { ...googleWorkspaceIntegration, secretName: "" };
 const idToken = (email: string) => `x.${Buffer.from(JSON.stringify({ email })).toString("base64url")}.y`;
@@ -121,5 +126,88 @@ describe("signing in to Google", () => {
 
   it("refuses an access option Google's declaration doesn't have", async () => {
     expect(await startSignIn(config, ["drive-everything"], port(), record())).toEqual({ error: "Google has no access option drive-everything." });
+  });
+
+  it("says an admin may have to approve when the consent screen declines", async () => {
+    const started = await startSignIn(config, [], port(), record());
+    if (!("authUrl" in started)) throw new Error(started.error);
+    const url = new URL(started.authUrl);
+    await fetch(`${url.searchParams.get("redirect_uri")}?error=access_denied&state=${url.searchParams.get("state")}`);
+    const state = await finished("google-workspace");
+    expect(state.error).toContain("an admin may have to approve Local Agent X first");
+    expect(tokenCalls).toHaveLength(0);
+  });
+});
+
+// Microsoft: an app with no secret (PKCE alone), redirecting to localhost on
+// any port, naming a work account that has no email by its sign-in name, and
+// echoing granted scopes in its own spelling.
+describe("signing in to Microsoft", () => {
+  const microsoft = { ...microsoft365Integration, secretName: "" };
+
+  it("trades the code with the app's ID alone, and records the options Microsoft granted", async () => {
+    vault = new Map([["MICROSOFT_OAUTH_CLIENT_ID", "ms-app"]]);
+    tokenAnswer = {
+      access_token: "eyJ.ms", refresh_token: "M.r", expires_in: 3600,
+      id_token: `x.${Buffer.from(JSON.stringify({ preferred_username: "peter@contoso.com" })).toString("base64url")}.y`,
+      scope: "openid profile email https://graph.microsoft.com/Mail.Read https://graph.microsoft.com/calendars.readwrite",
+    };
+    const rec = record();
+    const started = await startSignIn(microsoft, ["calendar-write"], port(), rec);
+    if (!("authUrl" in started)) throw new Error(started.error);
+    const url = new URL(started.authUrl);
+    const redirectUri = url.searchParams.get("redirect_uri")!;
+    expect(redirectUri).toMatch(/^http:\/\/localhost:\d+\/$/);
+    expect(url.searchParams.get("scope")).toContain("offline_access");
+    // The listener is on 127.0.0.1, which is where localhost reaches.
+    const page = await fetch(`${redirectUri.replace("localhost", "127.0.0.1")}?code=c&state=${url.searchParams.get("state")}`);
+    expect(page.status).toBe(200);
+    expect(await finished("microsoft-365")).toEqual({ status: "done", account: "peter@contoso.com" });
+    const form = Object.fromEntries(new URLSearchParams(tokenCalls[0].body));
+    expect(form.client_id).toBe("ms-app");
+    expect(form).not.toHaveProperty("client_secret");
+    expect(vault.get("MICROSOFT_REFRESH_TOKEN")).toBe("M.r");
+    expect(rec.setOAuthGrant).toHaveBeenCalledWith("microsoft-365", "peter@contoso.com", ["calendar-write"]);
+  });
+
+  it("signs in through LAX's own Microsoft app from its ID alone", async () => {
+    vault = new Map();
+    writeFileSync(join(dataDir, "oauth-clients.json"), JSON.stringify({ microsoft: { clientId: "lax-ms-app" } }));
+    const started = await startSignIn(microsoft, [], port(), record());
+    if (!("authUrl" in started)) throw new Error(started.error);
+    expect(new URL(started.authUrl).searchParams.get("client_id")).toBe("lax-ms-app");
+  });
+});
+
+// X: only the user's own Native App, a callback on the one port X has
+// registered, and the account read from the API (no ID token).
+describe("signing in to X", () => {
+  const x = { ...twitterIntegration, secretName: "TWITTER_BEARER_TOKEN" };
+
+  it("asks for the user's own app when none is saved", async () => {
+    vault = new Map();
+    expect(await startSignIn(x, [], port(), record())).toEqual({ error: "X signs in through your own X app: paste its client ID under Use your own X app." });
+  });
+
+  it("listens on the registered callback, then reads who signed in", async () => {
+    vault = new Map([["TWITTER_OAUTH_CLIENT_ID", "x-app"]]);
+    tokenAnswer = { access_token: "x-user", refresh_token: "x-r", expires_in: 7200, scope: "tweet.read tweet.write users.read media.write offline.access" };
+    apiAnswer = { data: { id: "1", username: "lax_dev" } };
+    const started = await startSignIn(x, [], port(), record());
+    if (!("authUrl" in started)) throw new Error(started.error);
+    const url = new URL(started.authUrl);
+    expect(url.origin + url.pathname).toBe("https://x.com/i/oauth2/authorize");
+    expect(url.searchParams.get("redirect_uri")).toBe("http://127.0.0.1:43917/callback");
+    await fetch(`http://127.0.0.1:43917/callback?code=c&state=${url.searchParams.get("state")}`);
+    expect(await finished("twitter")).toEqual({ status: "done", account: "lax_dev" });
+    expect(tokenCalls.map((c) => c.url)).toEqual(["https://api.x.com/2/oauth2/token", "https://api.x.com/2/users/me"]);
+    expect(vault.get("TWITTER_ACCESS_TOKEN")).toBe("x-user");
+  });
+
+  it("names the app when it revokes the sign-in, since a Native App has no secret", async () => {
+    vault = new Map([["TWITTER_OAUTH_CLIENT_ID", "x-app"], ["TWITTER_REFRESH_TOKEN", "x-r"]]);
+    await revokeSignIn(x, port());
+    expect(tokenCalls[0].url).toBe("https://api.x.com/2/oauth2/revoke");
+    expect(Object.fromEntries(new URLSearchParams(tokenCalls[0].body))).toEqual({ token: "x-r", token_type_hint: "refresh_token", client_id: "x-app" });
   });
 });

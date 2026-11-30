@@ -5,7 +5,7 @@ import { missingSecretCredentials } from "../credentials/requirements.js";
 import type { IntegrationConfig, IntegrationDeclaration, IntegrationEndpoint } from "./types.js";
 import { canAuthTypeReach, integrationConnectorId, normalizeTransport, transportTools, type IntegrationTransport } from "./types.js";
 import { BUILTIN_INTEGRATIONS } from "./builtins/index.js";
-import { describeAuthForAgent, otherHeaders } from "./auth.js";
+import { describeAuthForAgent, otherHeaders, withoutSignInNames } from "./auth.js";
 import { baseUrlOf, siteValueFits } from "./site.js";
 import { evaluateEgressForUrl } from "../security/layer/index.js";
 import { isLocalOnlyMode } from "../local-only-policy.js";
@@ -72,7 +72,10 @@ function ownNames(declaration: Pick<IntegrationDeclaration, "credentials" | "aut
   const names = declaration.credentials.map((c) => c.name);
   if (declaration.auth?.type === "client_credentials") return [...names, declaration.auth.accessToken];
   if (declaration.auth?.type === "basic") return [...names, declaration.auth.encoded];
-  if (declaration.auth?.type === "oauth") return [...names, declaration.auth.clientId, declaration.auth.clientSecret, declaration.auth.refreshToken, declaration.auth.accessToken];
+  if (declaration.auth?.type === "oauth") {
+    const { clientId, clientSecret, refreshToken, accessToken } = declaration.auth;
+    return [...names, clientId, ...(clientSecret ? [clientSecret] : []), refreshToken, accessToken, ...withoutSignInNames(declaration.auth)];
+  }
   return names;
 }
 
@@ -349,18 +352,24 @@ export class IntegrationRegistry {
   private advertisable(): Array<{ integration: IntegrationConfig; endpoints: IntegrationEndpoint[] }> {
     return Array.from(this.integrations.values())
       .filter(i => i.installed && i.enabled)
-      .map(integration => ({
-        integration,
-        // An endpoint that needs optional access is offered only once granted.
-        endpoints: integration.endpoints.filter(ep => canAuthTypeReach(integration.authType, ep) &&
-          (!ep.scopeOption || (integration.oauthOptions ?? []).includes(ep.scopeOption))),
-      }))
-      .filter(({ integration, endpoints }) =>
-        (integration.endpoints.length === 0 || endpoints.length > 0) &&
-        missingSecretCredentials(integration.credentials, this.secrets).length === 0 &&
-        baseUrlOf(integration) !== null &&
-        // A sign-in integration is ready once its sign-in is in the vault.
-        (integration.auth?.type !== "oauth" || this.secrets.has(integration.auth.refreshToken)));
+      .map(integration => {
+        const signIn = integration.auth?.type === "oauth" ? integration.auth : null;
+        const signedIn = signIn !== null && this.secrets.has(signIn.refreshToken);
+        // A sign-in integration's own endpoints wait for the sign-in (it may
+        // send something else before one), and one that needs optional access
+        // is offered only once granted.
+        const endpoints = integration.endpoints.filter(ep => canAuthTypeReach(integration.authType, ep) &&
+          (!signIn || signedIn || (ep.authScope ?? "app") === "app") &&
+          (!ep.scopeOption || (integration.oauthOptions ?? []).includes(ep.scopeOption)));
+        // Ready once signed in, or, for one that works without a sign-in,
+        // once what it sends then is in the vault.
+        const credentialsReady = missingSecretCredentials(integration.credentials, this.secrets).length === 0;
+        const ready = signIn ? signedIn || (signIn.withoutSignIn !== undefined && credentialsReady) : credentialsReady;
+        return { integration, endpoints, ready };
+      })
+      .filter(({ integration, endpoints, ready }) =>
+        (integration.endpoints.length === 0 || endpoints.length > 0) && ready && baseUrlOf(integration) !== null)
+      .map(({ integration, endpoints }) => ({ integration, endpoints }));
   }
 
   /** The integrations that are connected: installed, enabled, and with their

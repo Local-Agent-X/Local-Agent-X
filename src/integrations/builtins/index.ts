@@ -21,6 +21,7 @@ import {
 import { postmarkIntegration, resendIntegration, sendgridIntegration, twilioIntegration } from "./send-tools.js";
 import { shopifyIntegration, stripeIntegration } from "./commerce.js";
 import { googleWorkspaceIntegration } from "./google-workspace.js";
+import { microsoft365Integration } from "./microsoft-365.js";
 
 export const BUILTIN_INTEGRATIONS: IntegrationDeclaration[] = [
   googleIntegration,
@@ -55,4 +56,5 @@ export const BUILTIN_INTEGRATIONS: IntegrationDeclaration[] = [
   shopifyIntegration,
   stripeIntegration,
   googleWorkspaceIntegration,
+  microsoft365Integration,
 ];

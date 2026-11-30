@@ -109,12 +109,47 @@ export type IntegrationAuth =
    *  the user's own when they stored one (`clientId`/`clientSecret` vault
    *  entries), else LAX's own app for `client` (integrations/oauth-clients.ts).
    *  `scopes` are always asked for; each of `options` is the user's to add.
-   *  Built-ins only: the sign-in sends a client secret to `tokenUrl`. */
-  | {
-    type: "oauth"; client: "google"; authorizeUrl: string; tokenUrl: string; revokeUrl?: string;
-    clientId: string; clientSecret: string; refreshToken: string; accessToken: string;
-    scopes: string[]; options?: OAuthScopeOption[]; authorizeParams?: Record<string, string>;
-  };
+   *  Built-ins only: the sign-in sends the app's ID and secret to `tokenUrl`. */
+  | OAuthSignIn;
+
+/** See IntegrationAuth's `oauth`. */
+export interface OAuthSignIn {
+  type: "oauth";
+  /** LAX's own registered app for the service. Absent: LAX has none (a
+   *  service that caps an app's users, or bills its owner per call), so the
+   *  user signs in through their own. */
+  client?: "google" | "microsoft";
+  authorizeUrl: string;
+  tokenUrl: string;
+  revokeUrl?: string;
+  clientId: string;
+  /** The vault entry for the app's secret. Absent for a service whose desktop
+   *  apps have none (a public client): PKCE alone proves the sign-in. */
+  clientSecret?: string;
+  refreshToken: string;
+  accessToken: string;
+  scopes: string[];
+  options?: OAuthScopeOption[];
+  authorizeParams?: Record<string, string>;
+  /** The redirect address the service matches against what its app
+   *  registered. Absent: http://127.0.0.1:<any port>/ (Google). `host`
+   *  "localhost" for a service whose app takes only that name (Microsoft);
+   *  `path` when the registered address has one (Spotify's /callback); `port`
+   *  when the service matches the port exactly too. */
+  redirect?: { host?: "localhost"; path?: string; port?: number };
+  /** Where to read who signed in when the token answer has no ID token: a GET
+   *  on the API (`path` under baseUrl) and the dotted field holding the name. */
+  account?: { path: string; field: string };
+  /** What LAX sends before the user signs in, if anything: an app token
+   *  traded for the app's ID (`clientId`) and this secret (Spotify's catalog
+   *  search), or a token the user pasted (X's read-only Bearer token). LAX
+   *  keeps it as `accessToken` until a sign-in replaces it, so the agent's
+   *  header is the same either way; an `authScope: "user"` endpoint waits for
+   *  the sign-in. Absent: nothing works until the user signs in (Google). */
+  withoutSignIn?:
+    | { type: "client_credentials"; tokenUrl: string; clientSecret: string }
+    | { type: "pasted"; token: string };
+}
 
 /** Access a user may add at sign-in, on top of an integration's defaults. */
 export interface OAuthScopeOption {

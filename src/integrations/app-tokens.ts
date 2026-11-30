@@ -7,7 +7,8 @@
  *  - an HTTP Basic pair, base64(username:password), which a {{NAME}}
  *    placeholder cannot compute (Jira, Twilio);
  *  - a signed-in user's access token, renewed from the refresh token their
- *    sign-in left (Google; oauth-signin.ts).
+ *    sign-in left (Google; oauth-signin.ts), and before a sign-in, what the
+ *    integration sends without one (Spotify's app token, X's pasted token).
  * http_request asks for them to be freshened before it resolves them.
  *
  * Built-ins only: the exchange sends the client secret to the declaration's
@@ -17,7 +18,7 @@
  */
 import { BUILTIN_INTEGRATIONS } from "./builtins/index.js";
 import { siteUrl } from "./site.js";
-import { oauthClientFor } from "./oauth-clients.js";
+import { clientFields, oauthClientFor } from "./oauth-clients.js";
 import { lifetimeMs, postTokenForm } from "./token-request.js";
 import type { IntegrationAuth, IntegrationConfig, IntegrationDeclaration } from "./types.js";
 
@@ -113,24 +114,50 @@ async function refreshAppToken(declaration: IntegrationDeclaration, auth: Client
 }
 
 /**
+ * The token a sign-in integration sends before anyone signs in, kept under the
+ * sign-in's own name: an app token from the app's ID and secret, or a copy of
+ * the token the user pasted (copied on every call, so a token changed in
+ * Secrets is the one sent). Null on success, else why not.
+ */
+async function tokenWithoutSignIn(declaration: IntegrationDeclaration, auth: OAuth, vault: AppTokenVault): Promise<string | null> {
+  const service = declaration.name;
+  const fallback = auth.withoutSignIn;
+  if (!fallback) return `Not signed in to ${service}: sign in again in Settings.`;
+  if (fallback.type === "client_credentials") {
+    return refreshAppToken(declaration, {
+      type: "client_credentials", tokenUrl: fallback.tokenUrl, clientId: auth.clientId, clientSecret: fallback.clientSecret, accessToken: auth.accessToken,
+    }, vault);
+  }
+  const pasted = vault.get(fallback.token);
+  if (!pasted) return `${service} needs you to sign in, or to save ${fallback.token} for what works without signing in.`;
+  if (vault.get(auth.accessToken) !== pasted) vault.set(auth.accessToken, pasted, service);
+  return null;
+}
+
+/**
  * Renew a signed-in user's access token from the refresh token the sign-in
  * kept, through the same app the user signed in with. Null on success, else
- * why not; a revoked or expired sign-in says to sign in again.
+ * why not; a revoked or expired sign-in says to sign in again. Not signed in,
+ * it falls back to what the integration sends without a sign-in.
  */
 async function refreshSignInToken(declaration: IntegrationDeclaration, auth: OAuth, vault: AppTokenVault): Promise<string | null> {
   const service = declaration.name;
   const refreshToken = vault.get(auth.refreshToken);
-  if (!refreshToken) return `Not signed in to ${service}: sign in again in Settings.`;
+  if (!refreshToken) return tokenWithoutSignIn(declaration, auth, vault);
   const client = oauthClientFor(auth, vault);
   if (!client) return `The app ${service} was signed in through is no longer set up: sign in again in Settings.`;
   const got = await postTokenForm(auth.tokenUrl, {
-    grant_type: "refresh_token", refresh_token: refreshToken, client_id: client.clientId, client_secret: client.clientSecret,
-  }, { approved: [refreshToken, client.clientSecret] });
+    grant_type: "refresh_token", refresh_token: refreshToken, ...clientFields(client),
+  }, { approved: [refreshToken, ...(client.clientSecret ? [client.clientSecret] : [])] });
   if (!got.ok) {
     if (got.error === "invalid_grant") return `${service} signed LAX out (the sign-in expired or was revoked). Sign in again in Settings.`;
     if (got.error === "unreachable") return `Couldn't renew the ${service} sign-in: ${got.said}`;
     return `${service} refused to renew the sign-in (HTTP ${got.status}${got.said ? `: ${got.said}` : ""}).`;
   }
+  // Microsoft, Spotify and X hand back a new refresh token each time and
+  // retire the old one: keeping the old one signs the user out next time.
+  const next = got.answer.refresh_token;
+  if (typeof next === "string" && next && next !== refreshToken) vault.set(auth.refreshToken, next, service);
   keepAppToken(auth.accessToken, got.accessToken, lifetimeMs(got.answer), service, vault);
   return null;
 }

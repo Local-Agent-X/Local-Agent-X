@@ -19,14 +19,13 @@ export const handleIntegrationSignInRoutes: RouteHandler = async (method, url, r
     if (!config || !config.builtin || config.auth?.type !== "oauth") { json(404, { error: "No such sign-in" }); return true; }
     const auth = config.auth;
     const options = Array.isArray(body?.options) ? body.options.filter((o): o is string => typeof o === "string") : [];
-    // The user's own app: both halves, or neither.
+    // The user's own app: its ID, with its secret when the service's apps
+    // have one (both halves, or neither).
     const clientId = typeof body?.clientId === "string" ? body.clientId.trim() : "";
     const clientSecret = typeof body?.clientSecret === "string" ? body.clientSecret.trim() : "";
-    if (Boolean(clientId) !== Boolean(clientSecret)) { json(400, { error: "Paste both the client ID and the client secret of your own app" }); return true; }
-    if (clientId) {
-      ctx.secretsStore.set(auth.clientId, clientId, config.name);
-      ctx.secretsStore.set(auth.clientSecret, clientSecret, config.name);
-    }
+    if (auth.clientSecret && Boolean(clientId) !== Boolean(clientSecret)) { json(400, { error: "Paste both the client ID and the client secret of your own app" }); return true; }
+    if (clientId) ctx.secretsStore.set(auth.clientId, clientId, config.name);
+    if (clientId && auth.clientSecret) ctx.secretsStore.set(auth.clientSecret, clientSecret, config.name);
     // The token server and the API are where LAX itself will call; the
     // browser, not LAX, goes to the authorize page.
     const hosts = [auth.tokenUrl, config.baseUrl, auth.revokeUrl ?? ""].map(apiHostOf).filter((h): h is string => !!h);

@@ -10,6 +10,7 @@ vi.mock("../../integrations/oauth-signin.js", () => ({ startSignIn, signInStatus
 const { handleIntegrationSignInRoutes } = await import("./integration-signin.js");
 const { googleWorkspaceIntegration } = await import("../../integrations/builtins/google-workspace.js");
 const { githubIntegration } = await import("../../integrations/builtins/github.js");
+const { twitterIntegration } = await import("../../integrations/builtins/twitter.js");
 
 async function call(body: unknown, role: "operator" | "agent" = "operator", method = "POST", path = "/api/integrations/signin") {
   const req = Readable.from(body === undefined ? [] : [Buffer.from(JSON.stringify(body))]) as Readable & { headers: Record<string, string> };
@@ -20,6 +21,7 @@ async function call(body: unknown, role: "operator" | "agent" = "operator", meth
   const configs: Record<string, unknown> = {
     "google-workspace": { ...googleWorkspaceIntegration, secretName: "" },
     github: { ...githubIntegration, secretName: "GITHUB_TOKEN" },
+    twitter: { ...twitterIntegration, secretName: "TWITTER_BEARER_TOKEN" },
   };
   const ctx = {
     secretsStore: { set: vi.fn((n: string, v: string) => { vault.set(n, v); }), get: (n: string) => vault.get(n) },
@@ -58,6 +60,13 @@ describe("starting a sign-in", () => {
     expect(r.egress.allow.mock.calls.flat().sort()).toEqual(["oauth2.googleapis.com", "www.googleapis.com"]);
     expect(r.ctx.broadcastAll).toHaveBeenCalled();
     expect(startSignIn.mock.calls[0][1]).toEqual(["calendar-write"]);
+  });
+
+  it("stores only the ID of an app that has no secret (X's Native App), and allows X's hosts", async () => {
+    const r = await call({ id: "twitter", clientId: "x-app", clientSecret: "ignored" });
+    expect(r.res.statusCode).toBe(200);
+    expect(Object.fromEntries(r.vault)).toEqual({ TWITTER_OAUTH_CLIENT_ID: "x-app" });
+    expect(r.egress.allow.mock.calls.flat().sort()).toEqual(["api.x.com"]);
   });
 
   it("reports how a sign-in stands", async () => {

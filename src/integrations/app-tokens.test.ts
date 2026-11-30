@@ -147,6 +147,15 @@ describe("a signed-in user's token", () => {
     expect(vault.get("GOOGLE_ACCESS_TOKEN")).toBe("ya29.new");
   });
 
+  it("keeps the new refresh token a renewal hands back, since the old one is retired", async () => {
+    answer = { status: 200, body: JSON.stringify({ access_token: "a2", refresh_token: "r2", expires_in: 3600 }) };
+    await tokens.freshenAppTokens(["GOOGLE_ACCESS_TOKEN"], port());
+    expect(vault.get("GOOGLE_REFRESH_TOKEN")).toBe("r2");
+    vault.delete("GOOGLE_ACCESS_TOKEN");
+    await tokens.freshenAppTokens(["GOOGLE_ACCESS_TOKEN"], port());
+    expect(new URLSearchParams(calls[1].body).get("refresh_token")).toBe("r2");
+  });
+
   it("says to sign in again when Google has revoked or expired the sign-in", async () => {
     answer = { status: 400, body: JSON.stringify({ error: "invalid_grant", error_description: "Token has been expired or revoked." }) };
     expect(await tokens.freshenAppTokens(["GOOGLE_ACCESS_TOKEN"], port())).toEqual(["Google signed LAX out (the sign-in expired or was revoked). Sign in again in Settings."]);
@@ -156,5 +165,51 @@ describe("a signed-in user's token", () => {
     vault.delete("GOOGLE_REFRESH_TOKEN");
     expect(await tokens.freshenAppTokens(["GOOGLE_ACCESS_TOKEN"], port())).toEqual(["Not signed in to Google: sign in again in Settings."]);
     expect(calls).toHaveLength(0);
+  });
+});
+
+// Spotify and X send something before a sign-in, kept under the sign-in's own
+// token name, and the sign-in's token once there is one.
+describe("before and after a sign-in", () => {
+  it("trades Spotify's app ID and secret for an app token until the user signs in", async () => {
+    vault = new Map([["SPOTIFY_CLIENT_ID", "cid"], ["SPOTIFY_CLIENT_SECRET", "cs"]]);
+    await tokens.freshenAppTokens(["SPOTIFY_ACCESS_TOKEN"], port());
+    expect(Object.fromEntries(new URLSearchParams(calls[0].body))).toEqual({ grant_type: "client_credentials" });
+    expect(calls[0].headers?.Authorization).toBe(`Basic ${Buffer.from("cid:cs").toString("base64")}`);
+  });
+
+  it("renews a Spotify sign-in with the app's ID alone (PKCE), even with its secret saved", async () => {
+    vault = new Map([["SPOTIFY_CLIENT_ID", "cid"], ["SPOTIFY_CLIENT_SECRET", "cs"], ["SPOTIFY_REFRESH_TOKEN", "r1"]]);
+    answer = { status: 200, body: JSON.stringify({ access_token: "user-token", refresh_token: "r2", expires_in: 3600 }) };
+    await tokens.freshenAppTokens(["SPOTIFY_ACCESS_TOKEN"], port());
+    expect(calls[0].url).toBe("https://accounts.spotify.com/api/token");
+    expect(Object.fromEntries(new URLSearchParams(calls[0].body))).toEqual({ grant_type: "refresh_token", refresh_token: "r1", client_id: "cid" });
+    expect(calls[0].headers?.Authorization).toBeUndefined();
+    expect(vault.get("SPOTIFY_ACCESS_TOKEN")).toBe("user-token");
+    expect(vault.get("SPOTIFY_REFRESH_TOKEN")).toBe("r2");
+  });
+
+  it("sends X's pasted token until a sign-in, following it when it changes, without calling X", async () => {
+    vault = new Map([["TWITTER_BEARER_TOKEN", "bearer-1"]]);
+    expect(await tokens.freshenAppTokens(["TWITTER_ACCESS_TOKEN"], port())).toEqual([]);
+    expect(vault.get("TWITTER_ACCESS_TOKEN")).toBe("bearer-1");
+    vault.set("TWITTER_BEARER_TOKEN", "bearer-2");
+    await tokens.freshenAppTokens(["TWITTER_ACCESS_TOKEN"], port());
+    expect(vault.get("TWITTER_ACCESS_TOKEN")).toBe("bearer-2");
+    expect(calls).toHaveLength(0);
+  });
+
+  it("says what X needs with neither a sign-in nor a pasted token", async () => {
+    vault = new Map();
+    expect(await tokens.freshenAppTokens(["TWITTER_ACCESS_TOKEN"], port())).toEqual(["X needs you to sign in, or to save TWITTER_BEARER_TOKEN for what works without signing in."]);
+  });
+
+  it("renews an X sign-in through the user's Native App, whose ID is all it sends", async () => {
+    vault = new Map([["TWITTER_BEARER_TOKEN", "bearer"], ["TWITTER_OAUTH_CLIENT_ID", "x-app"], ["TWITTER_REFRESH_TOKEN", "xr1"]]);
+    answer = { status: 200, body: JSON.stringify({ access_token: "x-user", expires_in: 7200 }) };
+    await tokens.freshenAppTokens(["TWITTER_ACCESS_TOKEN"], port());
+    expect(calls[0].url).toBe("https://api.x.com/2/oauth2/token");
+    expect(Object.fromEntries(new URLSearchParams(calls[0].body))).toEqual({ grant_type: "refresh_token", refresh_token: "xr1", client_id: "x-app" });
+    expect(vault.get("TWITTER_ACCESS_TOKEN")).toBe("x-user");
   });
 });

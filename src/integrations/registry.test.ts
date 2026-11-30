@@ -45,7 +45,7 @@ function preListConfig(id: string, secretName: string, extra: Record<string, unk
 describe("integration credential declarations", () => {
   it("gives every builtin at least one credential, except a sign-in, whose credential is the sign-in", () => {
     for (const declaration of BUILTIN_INTEGRATIONS) {
-      if (declaration.auth?.type === "oauth") {
+      if (declaration.auth?.type === "oauth" && !declaration.auth.withoutSignIn) {
         expect(declaration.credentials, `${declaration.id} signs in; nothing is pasted`).toEqual([]);
         continue;
       }
@@ -1209,5 +1209,39 @@ describe("a sign-in integration", () => {
     registry.setOAuthGrant("google-workspace", "peter@example.com", ["calendar-write"]);
     ctx = new IntegrationRegistry(dir, signedIn).getAgentContext();
     expect(ctx).toContain("- POST /calendar/v3/calendars/primary/events");
+  });
+
+  // Spotify searches with the app's own token before anyone signs in; its
+  // playback and playlists wait for the sign-in. The header is the same.
+  it("offers what works without a sign-in until there is one, then the rest", () => {
+    const appOnly = vault("SPOTIFY_CLIENT_ID", "SPOTIFY_CLIENT_SECRET");
+    new IntegrationRegistry(dir, appOnly).markInstalled("spotify", true);
+    let ctx = new IntegrationRegistry(dir, appOnly).getAgentContext();
+    expect(ctx).toContain("(spotify)");
+    expect(ctx).toContain("- GET /search");
+    expect(ctx).not.toContain("/me/player");
+    expect(ctx).toContain('Auth: send the header "Authorization: Bearer {{SPOTIFY_ACCESS_TOKEN}}"');
+    expect(ctx).not.toMatch(/SPOTIFY_CLIENT_SECRET|SPOTIFY_CLIENT_ID|SPOTIFY_REFRESH_TOKEN/);
+
+    // Signed in through the app's ID alone (PKCE): no secret needed for it.
+    ctx = new IntegrationRegistry(dir, vault("SPOTIFY_CLIENT_ID", "SPOTIFY_REFRESH_TOKEN")).getAgentContext();
+    expect(ctx).toContain("- PUT /me/player/play");
+    expect(ctx).toContain('Auth: send the header "Authorization: Bearer {{SPOTIFY_ACCESS_TOKEN}}"');
+    // Changing playlists is an option the user didn't add.
+    expect(ctx).not.toContain("- POST /me/playlists");
+
+    // Neither signed in nor set up: nothing to offer.
+    expect(new IntegrationRegistry(dir, vault("SPOTIFY_CLIENT_ID")).getAgentContext()).not.toContain("(spotify)");
+  });
+
+  it("offers X's reads on a pasted token, and posting once signed in, the pasted token never named", () => {
+    new IntegrationRegistry(dir, vault()).markInstalled("twitter", true);
+    let ctx = new IntegrationRegistry(dir, vault("TWITTER_BEARER_TOKEN")).getAgentContext();
+    expect(ctx).toContain("- GET /tweets/search/recent");
+    expect(ctx).not.toContain("- POST /tweets");
+    expect(ctx).toContain('Auth: send the header "Authorization: Bearer {{TWITTER_ACCESS_TOKEN}}"');
+    expect(ctx).not.toContain("{{TWITTER_BEARER_TOKEN}}");
+    ctx = new IntegrationRegistry(dir, vault("TWITTER_REFRESH_TOKEN")).getAgentContext();
+    expect(ctx).toContain("- POST /tweets");
   });
 });

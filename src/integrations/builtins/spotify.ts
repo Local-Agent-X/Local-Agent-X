@@ -1,38 +1,68 @@
 import type { IntegrationDeclaration } from "../types.js";
 
-// Spotify's tokens last an hour, so this takes the app's client ID and secret
-// and LAX trades them for tokens itself (app-tokens.ts). That app token reads
-// the public catalog; playback and a person's own playlists need them to sign
-// in, so those endpoints are user-scoped and not offered until LAX can.
+// Spotify's catalog with the app's own client ID and secret, traded for
+// hour-long app tokens (app-tokens.ts); the person's playback, playlists and
+// library once they sign in (oauth-signin.ts), which replaces the app token
+// with theirs. By default the agent reads and controls playback; changing
+// playlists and the library is the user's to add at sign-in.
+//
+// Only the user's own app: Spotify caps an app in development mode at five
+// users and gives extended access only to organizations with ~250k monthly
+// users, so one app LAX shipped could not serve its users. The sign-in uses
+// PKCE, which needs no secret, and Spotify lets a 127.0.0.1 address
+// registered without a port take any port. Since 2026 the app's owner needs
+// Premium, and a sign-in lasts six months before Spotify asks for another.
 export const spotifyIntegration: IntegrationDeclaration = {
   id: "spotify",
   name: "Spotify",
   icon: "🎵",
-  description: "Search Spotify's catalog: songs, artists, albums and public playlists. Playback and your own playlists need sign-in, which LAX can't do yet",
+  description: "Search Spotify's catalog, and once you sign in: control playback and read your playlists and library",
   category: "media",
-  authType: "bearer_token",
-  authInstructions: "1. Go to developer.spotify.com/dashboard and sign in\n2. Create app: any name and description; for Redirect URI enter http://127.0.0.1:8888/callback (the form needs one, LAX doesn't use it); tick Web API\n3. Open the app's Settings\n4. Copy the Client ID, then View client secret and copy that\n5. Paste both below. LAX trades them for short-lived tokens itself",
+  authType: "oauth2",
+  authInstructions: [
+    "1. Go to developer.spotify.com/dashboard and sign in (Spotify requires the app's owner to have Premium)",
+    "2. Create app: any name and description. Redirect URI: http://127.0.0.1/callback (with no port: LAX picks one when you sign in). Tick Web API",
+    "3. In the app's Settings, copy the Client ID, then View client secret and copy that",
+    "4. Set up: paste both. LAX can then search Spotify",
+    "5. To control playback and see your playlists, press Sign in with Spotify. If Spotify says you aren't registered for the app, add your name and Spotify email under the app's User Management, then sign in again",
+  ].join("\n"),
   baseUrl: "https://api.spotify.com/v1",
   docsUrl: "https://developer.spotify.com/documentation/web-api",
   credentials: [
     { name: "SPOTIFY_CLIENT_ID", description: "Client ID, from your app's Settings" },
     { name: "SPOTIFY_CLIENT_SECRET", description: "Client secret, from your app's Settings (View client secret)" },
   ],
-  scopes: ["user-read-playback-state", "user-modify-playback-state", "playlist-modify-public", "user-library-read"],
   endpoints: [
-    { name: "Search", method: "GET", path: "/search", description: "Search for tracks, artists, albums, playlists", params: { q: { type: "string", required: true, description: "Search query" }, type: { type: "string", required: true, description: "track,artist,album,playlist" }, limit: { type: "number", description: "Max results (1-50)" } } },
-    { name: "Get Playback", method: "GET", path: "/me/player", description: "Get current playback state", authScope: "user" },
-    { name: "Play Track", method: "PUT", path: "/me/player/play", description: "Start/resume playback", authScope: "user", params: { uris: { type: "array", description: "Spotify track URIs to play" } } },
-    { name: "Get Playlists", method: "GET", path: "/me/playlists", description: "List your playlists", authScope: "user", params: { limit: { type: "number", description: "Max results" } } },
-    { name: "Add to Playlist", method: "POST", path: "/playlists/{playlist_id}/tracks", description: "Add tracks to a playlist", authScope: "user", params: { uris: { type: "array", required: true, description: "Array of Spotify track URIs" } } },
+    { name: "Search", method: "GET", path: "/search", description: "Search for tracks, artists, albums, playlists", params: { q: { type: "string", required: true, description: "Search query" }, type: { type: "string", required: true, description: "track,artist,album,playlist" }, limit: { type: "number", description: "Max results (1-10)" } } },
+    { name: "Now Playing", method: "GET", path: "/me/player", description: "What's playing, on which device", authScope: "user" },
+    { name: "Devices", method: "GET", path: "/me/player/devices", description: "Your devices Spotify can play on", authScope: "user" },
+    { name: "Play", method: "PUT", path: "/me/player/play", description: "Start or resume playback (Premium); with uris or context_uri, play those", authScope: "user", params: { uris: { type: "array", description: "Spotify track URIs to play" }, context_uri: { type: "string", description: "An album or playlist URI" }, device_id: { type: "string", description: "Query: which device" } } },
+    { name: "Pause", method: "PUT", path: "/me/player/pause", description: "Pause playback (Premium)", authScope: "user" },
+    { name: "Next Track", method: "POST", path: "/me/player/next", description: "Skip to the next track (Premium)", authScope: "user" },
+    { name: "Move Playback", method: "PUT", path: "/me/player", description: "Move playback to another device (Premium)", authScope: "user", params: { device_ids: { type: "array", required: true, description: "One device ID" }, play: { type: "boolean", description: "true to start playing there" } } },
+    { name: "Your Playlists", method: "GET", path: "/me/playlists", description: "Your playlists", authScope: "user", params: { limit: { type: "number", description: "Max results" } } },
+    { name: "Playlist Songs", method: "GET", path: "/playlists/{playlist_id}/items", description: "The songs in a playlist you own or collaborate on", authScope: "user" },
+    { name: "Saved Songs", method: "GET", path: "/me/tracks", description: "Songs saved to your library", authScope: "user", params: { limit: { type: "number", description: "Max results" } } },
+    { name: "Create Playlist", method: "POST", path: "/me/playlists", description: "Create a playlist", authScope: "user", scopeOption: "playlists-write", params: { name: { type: "string", required: true, description: "Name" }, public: { type: "boolean", description: "false for private" }, description: { type: "string", description: "Description" } } },
+    { name: "Add to Playlist", method: "POST", path: "/playlists/{playlist_id}/items", description: "Add songs to a playlist (up to 100)", authScope: "user", scopeOption: "playlists-write", params: { uris: { type: "array", required: true, description: "Spotify track URIs" } } },
+    { name: "Save to Library", method: "PUT", path: "/me/library", description: "Save songs or albums to your library", authScope: "user", scopeOption: "library-write", params: { uris: { type: "array", required: true, description: "Spotify URIs" } } },
   ],
   headers: {},
   auth: {
-    type: "client_credentials",
+    type: "oauth",
+    authorizeUrl: "https://accounts.spotify.com/authorize",
     tokenUrl: "https://accounts.spotify.com/api/token",
     clientId: "SPOTIFY_CLIENT_ID",
-    clientSecret: "SPOTIFY_CLIENT_SECRET",
+    refreshToken: "SPOTIFY_REFRESH_TOKEN",
     accessToken: "SPOTIFY_ACCESS_TOKEN",
+    scopes: ["user-read-playback-state", "user-modify-playback-state", "user-read-currently-playing", "playlist-read-private", "playlist-read-collaborative", "user-library-read"],
+    options: [
+      { id: "playlists-write", label: "Create playlists and add songs to them", scopes: ["playlist-modify-public", "playlist-modify-private"] },
+      { id: "library-write", label: "Save songs and albums to your library", scopes: ["user-library-modify"] },
+    ],
+    redirect: { path: "/callback" },
+    account: { path: "/me", field: "display_name" },
+    withoutSignIn: { type: "client_credentials", tokenUrl: "https://accounts.spotify.com/api/token", clientSecret: "SPOTIFY_CLIENT_SECRET" },
   },
   check: { path: "/search", query: "q=test&type=track&limit=1" },
   enabled: true,

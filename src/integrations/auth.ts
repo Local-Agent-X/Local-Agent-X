@@ -5,7 +5,7 @@
  * and all three said `Authorization: Bearer`, which Discord rejects.
  */
 import { BUILTIN_INTEGRATIONS } from "./builtins/index.js";
-import type { IntegrationAuth, IntegrationConfig } from "./types.js";
+import type { IntegrationAuth, IntegrationConfig, OAuthSignIn } from "./types.js";
 
 type AuthSubject = Pick<IntegrationConfig, "id" | "builtin" | "auth" | "headers" | "secretName">;
 
@@ -66,8 +66,16 @@ export function keptSecretName(config: AuthSubject): string | null {
 function lAXOnlyCredentials(auth: IntegrationAuth | null): string[] {
   if (auth?.type === "client_credentials") return [auth.clientId, auth.clientSecret];
   if (auth?.type === "basic") return [auth.username, auth.password];
-  if (auth?.type === "oauth") return [auth.clientId, auth.clientSecret, auth.refreshToken];
+  if (auth?.type === "oauth") return [auth.clientId, ...(auth.clientSecret ? [auth.clientSecret] : []), auth.refreshToken, ...withoutSignInNames(auth)];
   return [];
+}
+
+/** The vault entries behind what a sign-in integration sends before a sign-in:
+ *  the app's secret, or the token the user pasted. LAX keeps the token sent. */
+export function withoutSignInNames(auth: OAuthSignIn): string[] {
+  const fallback = auth.withoutSignIn;
+  if (!fallback) return [];
+  return [fallback.type === "client_credentials" ? fallback.clientSecret : fallback.token];
 }
 
 /** The vault entries an agent's requests to the integration name. For a token

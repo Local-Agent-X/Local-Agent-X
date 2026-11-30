@@ -187,7 +187,9 @@ function installIntegration(ctx: ServerContext, role: Role, body: InstallBody): 
   // A built-in that trades a client ID for app tokens needs its token server too.
   // The addresses are read after the site value above is saved.
   const installed = ctx.integrations.get(body.id) ?? config;
-  const tokenUrl = installed.auth?.type === "client_credentials" ? siteUrl(installed, installed.auth.tokenUrl) : null;
+  const auth = installed.auth;
+  const tokenUrl = auth?.type === "client_credentials" ? siteUrl(installed, auth.tokenUrl)
+    : auth?.type === "oauth" && auth.withoutSignIn?.type === "client_credentials" ? auth.withoutSignIn.tokenUrl : null;
   const hosts = config.builtin
     ? [apiHostOf(baseUrlOf(installed) ?? ""), tokenUrl ? apiHostOf(tokenUrl) : null].filter((h): h is string => !!h)
     : [];
@@ -203,8 +205,14 @@ export const handleIntegrationsRoutes: RouteHandler = async (method, url, req, r
 
   if (method === "GET" && url.pathname === "/api/integrations") {
     // A sign-in integration says whether LAX's own app for it is set up, so
-    // Settings knows to offer the user's own instead.
-    json(200, ctx.integrations.list().map((c) => (c.builtin && c.auth?.type === "oauth" ? { ...c, laxAppReady: laxOAuthClient(c.auth.client) !== null } : c))); return true;
+    // Settings knows to offer the user's own instead, whether the user saved
+    // their own, and whether anyone is signed in. Names only, never values.
+    json(200, ctx.integrations.list().map((c) => (c.builtin && c.auth?.type === "oauth" ? {
+      ...c,
+      laxAppReady: laxOAuthClient(c.auth) !== null,
+      ownAppSaved: ctx.secretsStore.has(c.auth.clientId),
+      signedIn: ctx.secretsStore.has(c.auth.refreshToken),
+    } : c))); return true;
   }
   if (method === "GET" && url.pathname === "/api/integrations/schema") {
     json(200, { schema: IntegrationRegistry.getIntegrationSchema() }); return true;
@@ -292,10 +300,16 @@ export const handleIntegrationsRoutes: RouteHandler = async (method, url, req, r
       const { status, body: result } = await testNonHttpTransport(config, transport);
       json(status, result); return true;
     }
-    // A sign-in integration's credential is the sign-in itself.
-    const signIn = config.builtin && config.auth?.type === "oauth" ? config.auth.refreshToken : null;
-    const token = ctx.secretsStore.get(signIn ?? config.secretName);
-    if (!token) { json(400, { error: signIn ? `Not signed in to ${config.name} yet.` : `No credentials found. Save your ${config.secretName} first.` }); return true; }
+    // A sign-in integration's credential is the sign-in, or before one, what
+    // it sends without one.
+    const signIn = config.builtin && config.auth?.type === "oauth" ? config.auth : null;
+    const stored = (name: string): boolean => Boolean(ctx.secretsStore.get(name));
+    const ready = signIn && stored(signIn.refreshToken) ? true : (!signIn || signIn.withoutSignIn) ? stored(config.secretName) : false;
+    if (!ready) {
+      json(400, { error: !signIn ? `No credentials found. Save your ${config.secretName} first.`
+        : signIn.withoutSignIn ? `Sign in to ${config.name}, or save your ${config.secretName} first.` : `Not signed in to ${config.name} yet.` });
+      return true;
+    }
     // The read the integration declares, through the SSRF-pinned egress
     // chokepoint (integrations/connection-check.ts).
     json(200, await checkConnection(config, ctx.secretsStore));

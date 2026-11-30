@@ -19,11 +19,9 @@ import { generatePkce } from "../auth/pkce.js";
 import { startLoopbackCallback, type CallbackResponse, type LoopbackCallback } from "../auth/loopback-callback.js";
 import { canonicalFetch } from "../tools/web-egress.js";
 import { keepAppToken, type AppTokenVault } from "./app-tokens.js";
-import { oauthClientFor } from "./oauth-clients.js";
+import { clientFields, oauthClientFor } from "./oauth-clients.js";
 import { lifetimeMs, postTokenForm } from "./token-request.js";
-import type { IntegrationAuth, IntegrationConfig } from "./types.js";
-
-type OAuth = Extract<IntegrationAuth, { type: "oauth" }>;
+import type { IntegrationConfig, OAuthSignIn as OAuth } from "./types.js";
 
 export interface SignInStatus {
   status: "waiting" | "done" | "failed";
@@ -50,16 +48,56 @@ function page(title: string, text: string): string {
 }
 const html = (status: number, title: string, text: string): CallbackResponse => ({ status, contentType: "text/html", body: page(title, text) });
 
-/** The account's email from an ID token. It came straight from the token
- *  endpoint over TLS (OpenID Connect allows trusting it unverified then). */
+/** The account's email from an ID token, else the name it signs in with (a
+ *  Microsoft work account may have no email claim). It came straight from
+ *  the token endpoint over TLS (OpenID Connect allows trusting it unverified
+ *  then). */
 function emailOf(idToken: unknown): string | undefined {
   if (typeof idToken !== "string") return undefined;
   try {
-    const claims = JSON.parse(Buffer.from(idToken.split(".")[1] ?? "", "base64url").toString("utf8")) as { email?: unknown };
-    return typeof claims.email === "string" ? claims.email : undefined;
+    const claims = JSON.parse(Buffer.from(idToken.split(".")[1] ?? "", "base64url").toString("utf8")) as { email?: unknown; preferred_username?: unknown };
+    const name = claims.email ?? claims.preferred_username;
+    return typeof name === "string" && name ? name : undefined;
   } catch {
     return undefined; // no email shown, nothing else depends on it
   }
+}
+
+/** Who signed in, read from the API with the new token, for a service whose
+ *  token answer carries no ID token (Spotify, X). Best effort: the sign-in
+ *  stands without a name to show. */
+async function accountFromApi(config: IntegrationConfig, auth: OAuth, accessToken: string): Promise<string | undefined> {
+  if (!auth.account) return undefined;
+  try {
+    const res = await canonicalFetch(`${config.baseUrl}${auth.account.path}`, {
+      headers: { Authorization: `Bearer ${accessToken}` }, timeoutMs: 10_000, approvedSecretValues: [accessToken],
+    });
+    let value: unknown = JSON.parse(await res.text());
+    for (const key of auth.account.field.split(".")) value = (value as Record<string, unknown> | null)?.[key];
+    return typeof value === "string" && value ? value : undefined;
+  } catch {
+    return undefined; // no name shown, nothing else depends on it
+  }
+}
+
+/** A scope as services echo it back: Microsoft may answer
+ *  "https://graph.microsoft.com/Mail.Read" for "Mail.Read", in any case. */
+const scopeKey = (scope: string): string => scope.slice(scope.lastIndexOf("/") + 1).toLowerCase();
+
+/** The options whose scopes the service granted. An answer without `scope`
+ *  grants what was asked for. */
+function grantedOptions(auth: OAuth, answered: unknown, asked: string[]): string[] {
+  const granted = new Set((typeof answered === "string" ? answered.split(" ") : asked).map(scopeKey));
+  return (auth.options ?? []).filter((o) => o.scopes.every((s) => granted.has(scopeKey(s)))).map((o) => o.id);
+}
+
+/** A failed sign-in in words for the user. A declined consent comes back as
+ *  `access_denied`; at work or school that is often an admin's to grant. */
+function failureText(config: IntegrationConfig, error: Error): string {
+  if (/error: access_denied\b/.test(error.message)) {
+    return `${config.name} didn't grant access: it was declined at the consent screen. On a work or school account, an admin may have to approve Local Agent X first.`;
+  }
+  return error.message;
 }
 
 /** The authorize URL for `scopes`, through the app in `clientId`. */
@@ -91,23 +129,29 @@ export async function startSignIn(
   const unknown = optionIds.filter((id) => !options.some((o) => o.id === id));
   if (unknown.length > 0) return { error: `${config.name} has no access option ${unknown.join(", ")}.` };
   const client = oauthClientFor(auth, vault);
-  if (!client) return { error: `LAX's own ${config.name} app isn't set up yet. Use your own app for now.` };
+  if (!client) {
+    return { error: auth.client ? `LAX's own ${config.name} app isn't set up yet. Use your own app for now.`
+      : `${config.name} signs in through your own ${config.name} app: paste its client ID under Use your own ${config.name} app.` };
+  }
   const scopes = [...auth.scopes, ...options.filter((o) => optionIds.includes(o.id)).flatMap((o) => o.scopes)];
 
   active.get(config.id)?.callback.close();
   const { verifier, challenge } = generatePkce();
   const state = randomBytes(16).toString("hex");
+  const redirect = auth.redirect ?? {};
   const callback = startLoopbackCallback<{ account?: string }>({
-    host: "127.0.0.1", port: 0, path: "/", state, portFallback: true, onInvalid: "reject",
+    host: "127.0.0.1", port: redirect.port ?? 0, path: redirect.path ?? "/", state, onInvalid: "reject",
+    ...(redirect.host ? { redirectHost: redirect.host } : {}),
+    // A service that matches the registered port too gets that port or nothing.
+    portFallback: redirect.port === undefined,
     label: `${config.name} sign-in`, timeoutMs: SIGN_IN_TIMEOUT_MS,
     successPage: page(`Signed in to ${config.name}`, "You can close this tab and go back to Local Agent X."),
     invalidResponse: () => html(400, "The sign-in didn't finish", "Go back to Local Agent X and try again."),
     exchangeFailedResponse: () => html(502, "The sign-in didn't finish", "Local Agent X couldn't complete it. Go back to Local Agent X to see why."),
     exchange: async (code, redirectUri) => {
       const got = await postTokenForm(auth.tokenUrl, {
-        grant_type: "authorization_code", code, redirect_uri: redirectUri,
-        client_id: client.clientId, client_secret: client.clientSecret, code_verifier: verifier,
-      }, { approved: [client.clientSecret] });
+        grant_type: "authorization_code", code, redirect_uri: redirectUri, code_verifier: verifier, ...clientFields(client),
+      }, client.clientSecret ? { approved: [client.clientSecret] } : {});
       if (!got.ok) throw new Error(`${config.name} refused the sign-in (${got.said || got.error || `HTTP ${got.status}`}).`);
       const refresh = got.answer.refresh_token;
       if (typeof refresh !== "string" || !refresh) {
@@ -115,9 +159,8 @@ export async function startSignIn(
       }
       vault.set(auth.refreshToken, refresh, config.name);
       keepAppToken(auth.accessToken, got.accessToken, lifetimeMs(got.answer), config.name, vault);
-      const granted = typeof got.answer.scope === "string" ? got.answer.scope.split(" ") : scopes;
-      const account = emailOf(got.answer.id_token);
-      record.setOAuthGrant(config.id, account, options.filter((o) => o.scopes.every((s) => granted.includes(s))).map((o) => o.id));
+      const account = emailOf(got.answer.id_token) ?? await accountFromApi(config, auth, got.accessToken);
+      record.setOAuthGrant(config.id, account, grantedOptions(auth, got.answer.scope, scopes));
       record.markInstalled(config.id, true);
       return { account };
     },
@@ -132,7 +175,7 @@ export async function startSignIn(
   active.set(config.id, entry);
   callback.result.then(
     ({ account }) => { entry.status = { status: "done", ...(account ? { account } : {}) }; },
-    (error: Error) => { entry.status = { status: "failed", error: error.message }; },
+    (error: Error) => { entry.status = { status: "failed", error: failureText(config, error) }; },
   );
   return { authUrl: authorizeUrl(auth, client.clientId, redirectUri, scopes, state, challenge) };
 }
@@ -143,16 +186,18 @@ export function signInStatus(id: string): SignInStatus | null {
 }
 
 /** Ask the service to drop LAX's access (Disconnect). Best effort: the
- *  tokens are forgotten either way. */
+ *  tokens are forgotten either way. An app with no secret names itself on
+ *  the request (RFC 7009; X refuses it otherwise). */
 export async function revokeSignIn(config: IntegrationConfig, vault: AppTokenVault): Promise<void> {
   const auth = config.builtin && config.auth?.type === "oauth" ? config.auth : null;
   const token = auth ? vault.get(auth.refreshToken) : undefined;
   if (!auth?.revokeUrl || !token) return;
+  const client = auth.clientSecret ? null : oauthClientFor(auth, vault);
   try {
     await canonicalFetch(auth.revokeUrl, {
       method: "POST",
       headers: { "Content-Type": "application/x-www-form-urlencoded" },
-      body: new URLSearchParams({ token }).toString(),
+      body: new URLSearchParams({ token, ...(client ? { token_type_hint: "refresh_token", client_id: client.clientId } : {}) }).toString(),
       timeoutMs: 10_000,
       approvedSecretValues: [token],
     });

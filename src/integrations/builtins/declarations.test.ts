@@ -35,13 +35,27 @@ describe("every HTTP built-in", () => {
     const own = d.credentials.map((c) => c.name);
     const auth = d.auth!;
     // Test and uninstall read the primary from the vault: it is a secret. A
-    // sign-in integration has nothing pasted; its credential is the sign-in.
-    if (auth.type === "oauth") expect(own).toEqual([]);
+    // sign-in integration with nothing before the sign-in has nothing pasted;
+    // its credential is the sign-in.
+    if (auth.type === "oauth" && !auth.withoutSignIn) expect(own).toEqual([]);
     else expect(d.credentials[0].secret).not.toBe(false);
     if (auth.type === "oauth") {
-      const kept = [auth.clientId, auth.clientSecret, auth.refreshToken, auth.accessToken];
-      expect(new Set(kept).size).toBe(4);
+      const kept = [auth.clientId, auth.refreshToken, auth.accessToken, ...(auth.clientSecret ? [auth.clientSecret] : [])];
+      expect(new Set(kept).size).toBe(kept.length);
       for (const url of [auth.authorizeUrl, auth.tokenUrl, auth.revokeUrl ?? "https://x"]) expect(url).toMatch(/^https:\/\//);
+      // What it sends before a sign-in is what the setup form asks for, and is
+      // never the token LAX keeps.
+      const before = auth.withoutSignIn;
+      if (before?.type === "client_credentials") {
+        expect(own).toEqual(expect.arrayContaining([auth.clientId, before.clientSecret]));
+        expect(before.tokenUrl).toMatch(/^https:\/\//);
+      }
+      if (before?.type === "pasted") expect(own).toContain(before.token);
+      expect(own).not.toContain(auth.accessToken);
+      expect(own).not.toContain(auth.refreshToken);
+      // A fixed sign-in port stays below Windows' dynamic range, which it
+      // reserves in blocks.
+      if (auth.redirect?.port !== undefined) expect(auth.redirect.port).toBeLessThan(49152);
       // An endpoint that needs optional access names an option that exists.
       const optionIds = (auth.options ?? []).map((o) => o.id);
       for (const e of d.endpoints) if (e.scopeOption) expect(optionIds, `${e.name}`).toContain(e.scopeOption);
@@ -105,6 +119,7 @@ describe("every HTTP built-in", () => {
       shopify: "https://yourstore.myshopify.com/admin/api/2026-07/graphql.json",
       stripe: "https://api.stripe.com/v1/balance",
       "google-workspace": "https://www.googleapis.com/gmail/v1/users/me/profile",
+      "microsoft-365": "https://graph.microsoft.com/v1.0/me",
     });
   });
 
@@ -119,6 +134,34 @@ describe("every HTTP built-in", () => {
     expect(auth.authorizeParams).toMatchObject({ access_type: "offline", prompt: "consent" });
   });
 
+  it("asks Microsoft for the same defaults as Google, with a refresh token and no secret", () => {
+    const microsoft = http.find((d) => d.id === "microsoft-365")!;
+    const auth = microsoft.auth as Extract<IntegrationDeclaration["auth"], { type: "oauth" }>;
+    expect(auth.scopes).toEqual(["openid", "email", "profile", "offline_access", "User.Read", "Mail.Read", "Mail.Send", "Calendars.Read", "Files.Read"]);
+    expect(Object.fromEntries((auth.options ?? []).map((o) => [o.id, o.scopes]))).toEqual({
+      "calendar-write": ["Calendars.ReadWrite"], "files-write": ["Files.ReadWrite"], "mail-organize": ["Mail.ReadWrite"],
+    });
+    expect(auth.clientSecret).toBeUndefined();
+    expect(auth.client).toBe("microsoft");
+    expect(auth.redirect).toEqual({ host: "localhost" });
+  });
+
+  it("signs in to Spotify and X only through the user's own app, and keeps what works without", () => {
+    const oauth = (id: string) => http.find((d) => d.id === id)!.auth as Extract<IntegrationDeclaration["auth"], { type: "oauth" }>;
+    for (const id of ["spotify", "twitter"]) {
+      expect(oauth(id).client, id).toBeUndefined();
+      expect(oauth(id).clientSecret, id).toBeUndefined();
+    }
+    expect(oauth("spotify").withoutSignIn).toEqual({ type: "client_credentials", tokenUrl: "https://accounts.spotify.com/api/token", clientSecret: "SPOTIFY_CLIENT_SECRET" });
+    expect(oauth("spotify").redirect).toEqual({ path: "/callback" });
+    expect(oauth("twitter").withoutSignIn).toEqual({ type: "pasted", token: "TWITTER_BEARER_TOKEN" });
+    // X matches the callback exactly; the instructions register this one.
+    expect(oauth("twitter").redirect).toEqual({ port: 43917, path: "/callback" });
+    expect(http.find((d) => d.id === "twitter")!.authInstructions).toContain("http://127.0.0.1:43917/callback");
+    expect(http.find((d) => d.id === "spotify")!.authInstructions).toContain("http://127.0.0.1/callback");
+    expect(oauth("twitter").scopes).toContain("offline.access");
+  });
+
   it("checks a GraphQL service with a POST that must come back with data", () => {
     for (const id of ["linear", "shopify"]) {
       const check = http.find((d) => d.id === id)!.check!;
@@ -130,10 +173,11 @@ describe("every HTTP built-in", () => {
   it("marks what a pasted token cannot do: sign-in only services, and user-only endpoints", () => {
     expect(http.filter((d) => d.needsSignIn).map((d) => d.id).sort()).toEqual(["facebook", "instagram"]);
     const userOnly = (id: string) => http.find((d) => d.id === id)!.endpoints.filter((e) => e.authScope === "user").map((e) => e.path);
-    expect(userOnly("twitter")).toEqual(["/tweets", "/users/me"]);
+    expect(userOnly("twitter")).toEqual(["/tweets", "/media/upload", "/users/me"]);
     expect(userOnly("slack")).toEqual(["/users.profile.set"]);
     expect(userOnly("ebay")).toEqual(["/sell/fulfillment/v1/order", "/sell/inventory/v1/inventory_item"]);
-    expect(userOnly("spotify")).toHaveLength(4);
+    // Spotify's catalog search works without a sign-in; the rest is yours.
+    expect(http.find((d) => d.id === "spotify")!.endpoints.filter((e) => e.authScope !== "user").map((e) => e.path)).toEqual(["/search"]);
   });
 
   it("declares only reads for the money services, so the agent is never offered a change", () => {

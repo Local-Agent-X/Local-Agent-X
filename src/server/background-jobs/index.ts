@@ -136,9 +136,10 @@ export type RegisteredJobName =
  *
  *   op-retention (skip)
  *     Deletes the records of upkeep runs that finished over a week ago
- *     (ops/op-retention.ts), and drops every finished run's copy of the chat
- *     (canonical-loop/finished-op-history.ts). A second pass would only find
- *     them gone; a dropped tick costs a day.
+ *     (ops/op-retention.ts), drops every finished run's copy of the chat
+ *     (canonical-loop/finished-op-history.ts) and the media queues no bridge
+ *     will send (server/bridge-media-forward.ts). A second pass would only
+ *     find them gone; a dropped tick costs a day.
  *
  *   mail-watch (skip)
  *     Two passes at once would both read past the same checkpoint and raise
@@ -252,7 +253,9 @@ function registerUpdatePrepare(scheduler: JobScheduler, foregroundIdle: () => bo
 
 /** Keeps the op store from only ever growing: once a day, while the user is
  *  idle, the records of finished upkeep runs older than a week are deleted,
- *  and every finished run drops its copy of the chat (the session log has it). */
+ *  every finished run drops its copy of the chat (the session log has it), and
+ *  the media queues no bridge will send are removed (the step records hold
+ *  the same images). */
 function registerOpRetention(scheduler: JobScheduler, foregroundIdle: () => boolean): void {
   scheduler.register({
     ...withOverlapPolicy("op-retention"),
@@ -267,6 +270,11 @@ function registerOpRetention(scheduler: JobScheduler, foregroundIdle: () => bool
       const t = await dropFinishedRunsReplayedHistory();
       if (t.trimmed > 0 || t.failed > 0) {
         logger.info(`[op-retention] chat copies dropped from ${t.trimmed} finished run(s), ${Math.round(t.bytes / 1048576)} MB, failed=${t.failed}`);
+      }
+      const { dropUnsendableBridgeMedia } = await import("../bridge-media-forward.js");
+      const m = await dropUnsendableBridgeMedia();
+      if (m.dropped > 0 || m.failed > 0) {
+        logger.info(`[op-retention] unsent media queues dropped from ${m.dropped} finished run(s), ${Math.round(m.bytes / 1048576)} MB, failed=${m.failed}`);
       }
     },
   });

@@ -204,6 +204,19 @@ export function listRecoverableInboundRequests(channel: MessagingChannelId): Per
   return requests;
 }
 
+/** Every run a WhatsApp or Telegram message started, delivered or not. */
+export function inboundDeliveryOpIds(): Set<string> {
+  const base = join(getLaxDir(), "operations");
+  const ids = new Set<string>();
+  if (!existsSync(base)) return ids;
+  for (const name of readdirSync(base)) {
+    if (!name.startsWith("op_inbound_")) continue;
+    const opId = readReceipt(name)?.opId;
+    if (opId) ids.add(opId);
+  }
+  return ids;
+}
+
 export function readInboundCommandPlan(input: {
   channel: MessagingChannelId;
   deliveryId: string;

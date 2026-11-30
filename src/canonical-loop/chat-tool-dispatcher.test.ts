@@ -234,3 +234,39 @@ describe("a name that is not a tool is refused before the kernel", () => {
     expect(text).not.toMatch(/\[Ari\]|ARI kernel|TOOL_CLASS_MAP/);
   });
 });
+
+// A tool's picture is queued for a messaging bridge only on a turn that bridge
+// delivers; the queue is on disk and nothing else sends it, so every desktop,
+// phone, agent and scheduled run used to keep a copy of its screenshots.
+describe("a tool's image is queued for a bridge only on a bridge turn", () => {
+  beforeAll(() => setAriRequired(false));
+  afterAll(() => setAriRequired(true));
+
+  const screenshotTool = {
+    name: "plain_stub",
+    description: "",
+    parameters: { type: "object", properties: {} },
+    execute: async () => ({
+      content: "took a screenshot", isError: false,
+      _image: { path: "shot.png", question: "", mime: "image/png", b64: Buffer.from("png-bytes").toString("base64") },
+    }),
+  } as unknown as ToolDefinition;
+
+  it.each([[true, 1], [false, 0]] as const)("queueMediaForBridge=%s queues %i image(s)", async (queueMediaForBridge, queued) => {
+    const { readBridgeMedia } = await import("../bridge-media-queue.js");
+    const { opDir } = await import("../ops/event-log.js");
+    const { existsSync } = await import("node:fs");
+    const { join } = await import("node:path");
+    const opId = freshOpId();
+    const dispatcher = makeChatToolDispatcher({ toolPolicy: STUB_POLICY,
+      tools: [screenshotTool], security: undefined as never, sessionId: "s-media", callContext: "local", opId, queueMediaForBridge,
+    });
+
+    const res = await dispatcher.dispatch({ toolCallId: "call-shot", tool: "plain_stub", args: {} });
+
+    // The result carries the picture either way: that is what the desktop and phone show.
+    expect((res.result as { images?: unknown[] }).images).toHaveLength(1);
+    expect(readBridgeMedia(opId)?.images.length ?? 0).toBe(queued);
+    expect(existsSync(join(opDir(opId), "bridge-media.json"))).toBe(queued > 0);
+  });
+});

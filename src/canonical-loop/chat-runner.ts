@@ -61,6 +61,9 @@ export interface CanonicalChatContext {
   /** Per-turn abort signal — wired to tool execution; canonical lifecycle
    *  has its own cancel API for cancelling the model loop. */
   signal?: AbortSignal;
+  /** The turn came in over a messaging bridge, which sends its media after
+   *  the turn (`ChatToolDispatcherOptions.queueMediaForBridge`). */
+  queueMediaForBridge?: boolean;
 }
 
 /**

@@ -1,6 +1,9 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { checkpointBridgeMedia, readBridgeMedia } from "../bridge-media-queue.js";
+import { setImmediate as yieldToEventLoop } from "node:timers/promises";
+import { checkpointBridgeMedia, discardBridgeMedia, readBridgeMedia } from "../bridge-media-queue.js";
+import { opIdsWhere, warmOpIndex } from "../ops/op-index.js";
+import { inboundDeliveryOpIds } from "./inbound-delivery-store.js";
 import { imageIsTextBearing } from "../tools/shared/image-binary-meta.js";
 import { judgeUserChannelEgress } from "../net/egress-user-channel.js";
 import { checkAttachmentPaths } from "../tools/http-egress-guard.js";
@@ -115,4 +118,33 @@ export async function forwardBridgeMedia(opts: ForwardOptions): Promise<boolean>
     logger.warn(`[bridge:${opts.platform}] media forward failed: ${(error as Error).message}`);
     return false;
   }
+}
+
+export interface UnsendableMediaSweep { dropped: number; bytes: number; failed: number }
+
+/**
+ * Remove the media queue a finished run holds that no bridge will send. Only
+ * a run a WhatsApp or Telegram message started is ever sent, and it is bound
+ * to that message's delivery record before it ends; such a run keeps its
+ * queue, since the bridge clears it as it sends and retries a failed send.
+ * Any other run's queue is a copy of media its step records already hold:
+ * from 2026-07-20 every desktop, phone, agent and scheduled run queued its
+ * screenshots, and nothing drained them (738 images, 118 MB, on 2026-11-29).
+ */
+export async function dropUnsendableBridgeMedia(): Promise<UnsendableMediaSweep> {
+  const result: UnsendableMediaSweep = { dropped: 0, bytes: 0, failed: 0 };
+  await warmOpIndex();
+  const sentByBridge = inboundDeliveryOpIds();
+  for (const id of opIdsWhere((facts) => !facts.open)) {
+    if (sentByBridge.has(id)) continue;
+    try {
+      const bytes = discardBridgeMedia(id);
+      if (bytes > 0) { result.dropped++; result.bytes += bytes; }
+    } catch (error) {
+      result.failed++;
+      logger.warn(`[bridge-media] could not drop ${id}'s queue: ${(error as Error).message}`);
+    }
+    await yieldToEventLoop();
+  }
+  return result;
 }

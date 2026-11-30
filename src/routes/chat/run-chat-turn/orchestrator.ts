@@ -393,7 +393,7 @@ export async function runChatTurn(args: RunChatTurnArgs): Promise<void> {
     runtimeInstalled = true;
 
     const result = await runCanonicalChat({
-      message, sessionId, prepared, sessionTools, session, ctx, requestRole,
+      message, sessionId, prepared, sessionTools, session, ctx, requestRole, channel,
       threatEngine: wiring.threatEngine,
       abortSignal: turnAbort.signal,
       primaryEventProxy: wiring.primaryEventProxy,

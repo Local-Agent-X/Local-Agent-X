@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { closeSync, constants, existsSync, fsyncSync, openSync, readFileSync, renameSync, rmSync, writeSync } from "node:fs";
+import { closeSync, constants, existsSync, fsyncSync, openSync, readFileSync, renameSync, rmSync, statSync, writeSync } from "node:fs";
 import { join } from "node:path";
 import { opDir } from "./ops/event-log.js";
 import { ensureDurableDirectory, fsyncDirectory } from "./persistence/durable-directory.js";
@@ -93,6 +93,16 @@ export function checkpointBridgeMedia(opId: string, pending: PendingMedia): void
   }
   renameSync(stage, path);
   fsyncDirectory(dir);
+}
+
+/** Remove a run's queue, sent or not. Returns the bytes freed on disk. */
+export function discardBridgeMedia(opId: string): number {
+  queue.delete(opId);
+  const path = mediaPath(opId);
+  if (!existsSync(path)) return 0;
+  const bytes = statSync(path).size;
+  rmSync(path, { force: true });
+  return bytes;
 }
 
 function clone(pending: PendingMedia): PendingMedia {

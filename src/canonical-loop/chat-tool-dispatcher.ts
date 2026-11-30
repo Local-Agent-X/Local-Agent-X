@@ -65,6 +65,10 @@ export interface ChatToolDispatcherOptions {
   /** The model driving this op. Tool-execution floors that depend on the
    *  model's declared tier (the un-named delete floor) read it from here. */
   modelId?: string;
+  /** This op's turn came in over a messaging bridge (WhatsApp, Telegram),
+   *  which sends the pictures and videos its tools produce once the turn ends
+   *  (server/bridge-media-forward.ts). Only then are they queued for it. */
+  queueMediaForBridge?: boolean;
   /** Durable runtime owner callbacks. They complete before process-local state widens. */
   onToolsAugmented?: (tools: ToolDefinition[]) => void;
   onRuntimeStateChange?: () => void;
@@ -317,15 +321,17 @@ function shapeCallResult(
   // Hand outbound media to the bridge here, at dispatch — bridge turns
   // don't persist fresh tool results with their media envelope to
   // op_messages, so the bridge can't re-read it. Keyed by op id; the
-  // bridge drains it after the turn. No-op (just bounded memory) for web
-  // chat, which renders media inline from this same result envelope.
+  // bridge drains it after the turn. Only a bridge turn queues: the queue is
+  // written to disk (a crash mid-turn still sends it) and nothing else ever
+  // drains it, so every other run kept a third copy of its screenshots. The
+  // desktop and phone show media from this same result envelope.
   // kind "file" (send_file) is pull-delivery: the client fetches the staged
   // /uploads ref from the result text — the messenger bridges have no
   // sendDocument verb, so enqueuing it would just strand a checkpoint file.
   // An image that already rides as bytes (generate_image / edit_image emit
   // `_image` and `_media` for the same file) is delivered once, as the bytes.
   const bridgeMedia = media && media.kind !== "file" ? media : undefined;
-  if (opts.opId && (harvestedImages.length > 0 || bridgeMedia)) {
+  if (opts.opId && opts.queueMediaForBridge && (harvestedImages.length > 0 || bridgeMedia)) {
     enqueueBridgeMedia(opts.opId, {
       imageB64: harvestedImages.map(i => i.b64),
       imagePath: bridgeMedia?.kind === "image" && harvestedImages.length === 0 ? bridgeMedia.path : undefined,

@@ -55,6 +55,7 @@ vi.mock("../../../ops/op-store.js", async (importOriginal) => ({
 import { persistTurnState, runCanonicalChat } from "./canonical-run.js";
 import { INTERRUPTED_TURN_BOUNDARY, renderTurnErrorBoundary, type TurnError } from "../../../providers/sanitize.js";
 import type { ServerEvent } from "../../../types.js";
+import type { ChannelId } from "../../../channel-context.js";
 
 let seq = 0;
 function freshInput(opts: {
@@ -291,6 +292,7 @@ describe("runCanonicalChat — terminal vs recovered stream errors", () => {
 			session,
 			ctx: ctx as never,
 			requestRole: "owner" as never,
+			channel: "web",
 			threatEngine: {} as never,
 			abortSignal: new AbortController().signal,
 			primaryEventProxy,
@@ -397,6 +399,7 @@ describe("runCanonicalChat — marks the turn persisted for the chat replay", ()
 			session,
 			ctx: ctx as never,
 			requestRole: "owner" as never,
+			channel: "web",
 			threatEngine: {} as never,
 			abortSignal: new AbortController().signal,
 			primaryEventProxy: (ev) => onEvent(ev),
@@ -411,5 +414,36 @@ describe("runCanonicalChat — marks the turn persisted for the chat replay", ()
 		expect(persistedAtDone).toBeUndefined(); // not yet saved when done went out
 		expect(ctx.saveSession).toHaveBeenCalled();
 		expect(typeof activeChats.get(sessionId)!.persistedAt).toBe("number");
+	});
+});
+
+// Only a messaging channel's bridge sends a turn's pictures and videos after
+// it (server/inbound-channel-runner.ts), so only such a turn queues them. Every
+// channel is listed: a new one fails to compile until it is decided here.
+describe("runCanonicalChat — media is queued for a bridge only on a messaging turn", () => {
+	const queuesForBridge: Record<ChannelId, boolean> = {
+		web: false, mobile: false, voice: false, telegram: true, whatsapp: true,
+		cli: false, api: false, cron: false, agent: false,
+	};
+
+	it.each(Object.entries(queuesForBridge))("%s → %s", async (channel, queued) => {
+		runChatViaCanonical.mockImplementationOnce(async function* () {});
+		await runCanonicalChat({
+			message: "send me a screenshot",
+			sessionId: `sess-bridge-media-${seq++}`,
+			prepared: { model: "test-model", images: [] } as never,
+			sessionTools: [],
+			session: { messages: [], updatedAt: 0 } as unknown as Session,
+			ctx: { memoryManager: { persistTurn: vi.fn(async () => {}) }, saveSession: vi.fn() } as never,
+			requestRole: "owner" as never,
+			channel: channel as ChannelId,
+			threatEngine: {} as never,
+			abortSignal: new AbortController().signal,
+			primaryEventProxy: vi.fn(),
+			wrappedOnEvent: vi.fn(),
+			emitSse: vi.fn(),
+			getFullResponseText: () => "",
+		});
+		expect(runChatViaCanonical).toHaveBeenLastCalledWith(expect.objectContaining({ queueMediaForBridge: queued }));
 	});
 });

@@ -52,6 +52,7 @@ export async function registerChatRuntime(
       callContext: "local",
       modelId: ctx.prepared.model,
       opId,
+      queueMediaForBridge: ctx.queueMediaForBridge,
       onEvent: ctx.onToolEvent,
       signal,
     }));

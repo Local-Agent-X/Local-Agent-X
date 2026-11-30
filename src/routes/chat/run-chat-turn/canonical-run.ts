@@ -2,7 +2,8 @@ import type { ChatCompletionMessageParam } from "openai/resources/chat/completio
 import type { ServerContext } from "../../../server-context.js";
 import type { ServerEvent, Session } from "../../../types.js";
 import type { Role } from "../../../rbac.js";
-import type { PreparedAgentRequest } from "../../../agent-request/types.js";
+import type { ChannelKind, PreparedAgentRequest } from "../../../agent-request/types.js";
+import { isMessagingChannelId } from "../../../session/channel-registry.js";
 import { isSeededHistoryRow } from "../../../canonical-loop/public/message-ids.js";
 import { ThreatEngine } from "../../../threat/threat-engine.js";
 import { sanitizeModelOutput } from "../../../providers/output-sanitize.js";
@@ -27,6 +28,9 @@ export interface CanonicalRunInput {
   session: Session;
   ctx: ServerContext;
   requestRole: Role;
+  /** Where the turn came in. A messaging channel's bridge sends the turn's
+   *  pictures and videos after it (server/inbound-channel-runner.ts). */
+  channel: ChannelKind;
   threatEngine: ThreatEngine;
   abortSignal: AbortSignal;
   primaryEventProxy: (ev: ServerEvent) => void;
@@ -100,6 +104,7 @@ export async function runCanonicalChat(input: CanonicalRunInput): Promise<Canoni
       callerRole: requestRole,
       onToolEvent: primaryEventProxy,
       signal: abortSignal,
+      queueMediaForBridge: isMessagingChannelId(input.channel),
     });
 
     let canonicalUsage = { promptTokens: 0, completionTokens: 0, totalTokens: 0 };

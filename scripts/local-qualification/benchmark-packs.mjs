@@ -175,10 +175,10 @@ const definition = {
       ],
     },
     {
-      schema: QUALIFICATION_BENCHMARK_PACK_SCHEMA, schemaVersion: 1, id: "channels", version: 5,
+      schema: QUALIFICATION_BENCHMARK_PACK_SCHEMA, schemaVersion: 1, id: "channels", version: 6,
       gate: { id: "channels", script: "test:channel-qualification", timeoutMs: 10 * 60_000, preflightScripts: [] },
       scenarios: [
-        { id: "channel-registry", version: 1, testPath: "src/session/channel-registry.test.ts", assertionCount: 3, assertionManifestSha256: "sha256:7b1eea2f682059379f902e3fcdbb2a1afaa2c96b42b7161d7006104658df1ac8", platformIndependent: false, allowedSkips: [] },
+        { id: "channel-registry", version: 2, testPath: "src/session/channel-registry.test.ts", assertionCount: 4, assertionManifestSha256: "sha256:0f6c999c044e9ded406f890b2beb353c553ce015bd905ca82bd2dd237defab7f", platformIndependent: false, allowedSkips: [] },
         { id: "inbound-channel-runner", version: 3, testPath: "src/server/inbound-channel-runner.test.ts", assertionCount: 14, assertionManifestSha256: "sha256:26d3820df6c0d4dee5b826e121d38e5726e55f1f4579bce4f63869e3e93b7bbc", platformIndependent: false, allowedSkips: [] },
         { id: "phone-projection", version: 2, testPath: "src/broker-transport/phone-projection.test.ts", assertionCount: 28, assertionManifestSha256: "sha256:d77bfb538604281a11337a27083d9af92d93940a56d9feb1d54f98129c2199c4", platformIndependent: false, allowedSkips: [] },
         // Refreshed for b1cb0ba2/d727dc75/173b0369 (inbound-execution convergence grew both bridge suites).

@@ -4,13 +4,16 @@ import { isSeatbeltAvailable, seatbeltProfileLoads } from "../sandbox/seatbelt.j
 import { isBwrapAvailable, bwrapGuardedRuns } from "../sandbox/bwrap.js";
 import type { ToolResult } from "../types.js";
 import {
-  isRemoteMcpServer, type MCPExecutionMode, type MCPRemoteServerConfig, type MCPSandboxBackend, type MCPStdioServerConfig, type MCPTool, type MCPTransport,
+  isRemoteMcpServer, type MCPExecutionMode, type MCPRemoteServerConfig, type MCPRemoteWire, type MCPSandboxBackend, type MCPStdioServerConfig, type MCPTool,
+  type MCPTransport,
 } from "./types.js";
 import { verifyOrTrust } from "./integrity.js";
 import { assessMcpManifest, mcpRuntimeSourceFingerprint } from "./manifest.js";
-import { MCPRpcSession } from "./rpc-session.js";
+import { MCPRpcSession, MCPServerError } from "./rpc-session.js";
 import { type MCPStdioLaunch, MCPStdioTransport } from "./stdio-transport.js";
 import { MCPHttpTransport } from "./http-transport.js";
+import { MCPInitializeRefused } from "./remote-transport-base.js";
+import { MCPSseTransport } from "./sse-transport.js";
 import { remoteMcpSourceFingerprint } from "./remote-config.js";
 import { forgetMcpServerTools, recordMcpServerTools } from "./tool-facts.js";
 import { type MCPOfferedTool, type MCPScreenedListing, screenRemoteTools } from "./remote-tools.js";
@@ -30,21 +33,13 @@ const KNOWN_NOTIFICATIONS = new Set([
 /** The least time between the starts of two re-listings a remote server's tools/list_changed asks for. */
 export const MCP_RELIST_INTERVAL_MS = 10_000;
 
-/** Why a remote entry that asks for the older HTTP+SSE transport is not connected. */
-export const MCP_SSE_TRANSPORT_UNAVAILABLE =
-  "SSE transport not available yet: this version connects remote MCP servers over Streamable HTTP. Set transport to streamable-http or auto if the server speaks it.";
-
 /** A transport this connection can ask whether it is still up. */
 type MCPLiveTransport = MCPTransport & { readonly running: boolean };
 
-/**
- * The transport a remote entry asks for: `auto` is Streamable HTTP, the
- * protocol's current transport. The older HTTP+SSE pair is not in this
- * version, so an entry that names it is refused with a reason its row shows.
- */
-function remoteTransport(serverName: string, config: MCPRemoteServerConfig): MCPLiveTransport {
-  if (config.transport === "sse") throw new Error(MCP_SSE_TRANSPORT_UNAVAILABLE);
-  return new MCPHttpTransport({ serverName, url: config.url, headers: config.headers, origin: config.origin });
+/** A remote server's transport on one wire: Streamable HTTP, or the older HTTP+SSE pair. */
+function remoteTransport(serverName: string, config: MCPRemoteServerConfig, wire: MCPRemoteWire): MCPLiveTransport {
+  const opts = { serverName, url: config.url, headers: config.headers, origin: config.origin };
+  return wire === "sse" ? new MCPSseTransport(opts) : new MCPHttpTransport(opts);
 }
 
 let sandboxBackend: MCPSandboxBackend | null | undefined;
@@ -115,6 +110,8 @@ export function __setMcpSandboxBackendForTests(value: MCPSandboxBackend | null |
  */
 export class MCPConnection {
   private transport: MCPLiveTransport | null = null;
+  /** The wire a remote server's transport speaks; null for a local server. */
+  private wire: MCPRemoteWire | null = null;
   private session: MCPRpcSession | null = null;
   private initializationComplete = false;
   /** What the agent may see: for a remote server, only the offered tools its tool pin holds unchanged. */
@@ -161,10 +158,38 @@ export class MCPConnection {
     this.exemptEnvKeys = new Set(secretEnvKeys.map(k => k.toUpperCase()));
   }
 
+  /**
+   * Connects. A remote entry set to `auto` (or naming no transport) follows
+   * the protocol's backwards-compatibility check: Streamable HTTP's
+   * initialize first, and only when that is answered 400, 404 or 405 the
+   * older HTTP+SSE transport at the same address. A 401, any other error, a
+   * timeout or an address that cannot be reached never falls back.
+   */
   async connect(): Promise<void> {
-    const transport = isRemoteMcpServer(this.config)
-      ? remoteTransport(this.serverName, this.config)
-      : new MCPStdioTransport(this.authorizeLaunch(this.config, this.trustConfig as MCPStdioServerConfig));
+    if (!isRemoteMcpServer(this.config)) {
+      await this.attach(new MCPStdioTransport(this.authorizeLaunch(this.config, this.trustConfig as MCPStdioServerConfig)), null);
+      return;
+    }
+    const config = this.config;
+    const first: MCPRemoteWire = config.transport === "sse" ? "sse" : "streamable-http";
+    try {
+      await this.attach(remoteTransport(this.serverName, config, first), first);
+    } catch (e) {
+      if ((config.transport ?? "auto") !== "auto" || !(e instanceof MCPInitializeRefused)) throw e;
+      logger.info(`[mcp:${this.serverName}] Its address answered Streamable HTTP's initialize with HTTP ${e.status}; trying the older HTTP+SSE transport`);
+      try {
+        await this.attach(remoteTransport(this.serverName, config, "sse"), "sse");
+      } catch (sse) {
+        // The server's own error stands as its own; this client's says both tries failed.
+        if (sse instanceof MCPServerError || !(sse instanceof Error)) throw sse;
+        throw new Error(`${sse.message} (over the older HTTP+SSE transport; Streamable HTTP's initialize was answered HTTP ${e.status})`);
+      }
+    }
+  }
+
+  /** Runs the handshake and first listing over `transport`; on any failure, leaves nothing connected. */
+  private async attach(transport: MCPLiveTransport, wire: MCPRemoteWire | null): Promise<void> {
+    this.wire = wire;
     const session = new MCPRpcSession(transport, this.serverName, {
       onNotification: (method) => this.onServerNotification(method),
       // A child that exits mid-handshake leaves its group for disconnect() to reap.
@@ -361,5 +386,10 @@ export class MCPConnection {
 
   get connected(): boolean {
     return this.transport?.running ?? false;
+  }
+
+  /** The transport a connected remote server answered on (what `auto` picked); null otherwise. */
+  get remoteWire(): MCPRemoteWire | null {
+    return this.connected ? this.wire : null;
   }
 }

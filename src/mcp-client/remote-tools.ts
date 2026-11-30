@@ -1,7 +1,7 @@
 // What a remote MCP server's tool listing may put in front of the model. The
 // server is someone else's code, run elsewhere, and everything it writes in a
 // listing is untrusted: its transport has already masked every secret it
-// sends out of it (http-transport.ts); this decides what of it is offered, and
+// sends out of it (remote-transport-base.ts); this decides what of it is offered, and
 // in what form.
 //
 // A tool is offered only when its name is one a model can call (1-64 letters,

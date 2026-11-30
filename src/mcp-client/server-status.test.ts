@@ -21,7 +21,7 @@ vi.mock("./integrity.js", async (importOriginal) => {
 });
 
 const { MCPManager, setSecretDestinationCheck, setSecretLookup } = await import("./index.js");
-const { __setMcpSandboxBackendForTests, MCP_SSE_TRANSPORT_UNAVAILABLE } = await import("./connection.js");
+const { __setMcpSandboxBackendForTests } = await import("./connection.js");
 const manifest = await import("./manifest.js");
 const localTrust = await import("./local-trust.js");
 const integrity = await import("./integrity.js");
@@ -217,11 +217,12 @@ describe("a remote entry never reaches the local trust checks", () => {
 });
 
 describe("why a remote row is not connected", () => {
-  it("an entry asking for the older SSE transport says it is not available yet", async () => {
+  it("an entry asking for the older SSE transport is tried over it, and says why it could not connect", async () => {
     mgr.addServer("legacy", { url: UNREACHABLE, transport: "sse", disabled: false });
     await mgr.connectAll();
-    expect(row("legacy")).toMatchObject({ connected: false, statusMessage: MCP_SSE_TRANSPORT_UNAVAILABLE });
-    expect(await mgr.testServer("legacy")).toEqual({ ok: false, error: MCP_SSE_TRANSPORT_UNAVAILABLE });
+    const why = /^MCP server legacy could not be reached/;
+    expect(row("legacy")).toMatchObject({ connected: false, connectedTransport: null, statusMessage: expect.stringMatching(why) });
+    expect(await mgr.testServer("legacy")).toEqual({ ok: false, error: expect.stringMatching(why) });
     mgr.removeServer("legacy");
   });
 

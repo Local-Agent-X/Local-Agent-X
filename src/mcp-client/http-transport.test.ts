@@ -238,6 +238,35 @@ describe("the listen stream", () => {
       expect(gets).toBeLessThanOrEqual(7);
     });
   }
+
+  // How long a stream lasted is read on a monotonic clock: a wall clock that
+  // jumps an hour ahead while each stream is open would otherwise make every
+  // one read as stable, keeping the wait at its least (some 20 GETs a second).
+  it("is reopened at a bounded rate when the wall clock jumps ahead while each stream is open", async () => {
+    const realDateNow = Date.now.bind(Date);
+    let ahead = 0;
+    vi.spyOn(Date, "now").mockImplementation(() => realDateNow() + ahead);
+    try {
+      const s = await server();
+      s.intercept = (req, res) => {
+        if (req.method !== "GET") return false;
+        res.writeHead(200, { "content-type": "text/event-stream" });
+        res.write(`data: ${JSON.stringify({ jsonrpc: "2.0", method: "notifications/message", params: {} })}\n\n`);
+        setTimeout(() => { ahead += 3_600_000; res.end(); }, 10);
+        return true;
+      };
+      const transport = new MCPHttpTransport({ serverName: "docs", url: s.url, origin: "operator", listenBackoff: { minMs: 40, maxMs: 320, stableMs: 1_000 } });
+      const session = new MCPRpcSession(transport, "docs");
+      await transport.start();
+      await session.initialize();
+      await new Promise(r => setTimeout(r, 1_000));
+      transport.close();
+      expect(ahead).toBeGreaterThan(0);
+      expect(s.seen.filter(q => q.method === "GET").length).toBeLessThanOrEqual(7);
+    } finally {
+      vi.mocked(Date.now).mockRestore();
+    }
+  });
 });
 
 describe("an event id the listen stream carries", () => {

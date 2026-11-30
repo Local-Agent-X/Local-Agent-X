@@ -13,7 +13,7 @@ code lines (comments and blank lines are free; tiers, not raw counts, so trivial
 *Oversized*: non-test files over 350 code lines and functions (`file#function`) over 100 of
 their own — the source-hygiene caps; each is held at its size in `.code-size-ratchet`.
 
-**Totals:** 81 top-level dirs · 81 live · 0 with no live importer · 2365 non-test source files · 52 oversized · 287 nearing the size cap.
+**Totals:** 81 top-level dirs · 81 live · 0 with no live importer · 2367 non-test source files · 52 oversized · 286 nearing the size cap.
 
 ## Live directories (by how wired-in they are)
 
@@ -73,7 +73,7 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/codex-client/` | 10 | 7 | M |  |
 | `src/plugin-system/` | 10 | 12 | L |  |
 | `src/bridge-voice/` | 9 | 6 | M |  |
-| `src/mcp-client/` | 9 | 22 | L | 1 |
+| `src/mcp-client/` | 9 | 24 | XL | 1 |
 | `src/messaging-bridge/` | 9 | 4 | S |  |
 | `src/screen-stream/` | 9 | 12 | L |  |
 | `src/autopilot/` | 8 | 14 | L | 1 |
@@ -342,7 +342,6 @@ job. Comments are free: never cut them to fit.
 - `src/browser/in-app-resolve-scripts.ts` — 310+ code lines (cap 350)
 - `src/browser/manager.ts` — 310+ code lines (cap 350)
 - `src/cron/cron-service.ts` — 310+ code lines (cap 350)
-- `src/mcp-client/http-transport.ts` — 310+ code lines (cap 350)
 - `src/protocols/index.ts` — 310+ code lines (cap 350)
 - `src/routes/connector-proxy.ts` — 310+ code lines (cap 350)
 - `src/security/layer/security-audit.ts` — 310+ code lines (cap 350)

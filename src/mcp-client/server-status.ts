@@ -6,7 +6,7 @@
  * state, and is never put to the local trust checks: they judge a program on
  * this machine, and a remote server has none.
  */
-import { getMcpExecutionPosture, MCP_SSE_TRANSPORT_UNAVAILABLE } from "./connection.js";
+import { getMcpExecutionPosture } from "./connection.js";
 import { isMcpTrustedLocally } from "./local-trust.js";
 import { assessMcpManifest, type MCPManifestTrust } from "./manifest.js";
 import { expandPlaceholdersDeep, LITERAL_TOKEN_MIN, splitPlaceholderRefs } from "./placeholders.js";
@@ -14,7 +14,9 @@ import { storedMcpServerProblem } from "./remote-config.js";
 import { MCPServerError } from "./rpc-session.js";
 import { capMcpServerText, mcpServerTextForLog } from "./server-text.js";
 import { describeMcpToolReview, mcpToolReviewAwaitsUser, type MCPToolReview } from "./tool-pin.js";
-import type { MCPRemoteServerConfig, MCPRemoteTransportKind, MCPServerConfig, MCPServerOrigin, MCPStdioServerConfig, MCPTool } from "./types.js";
+import type {
+  MCPRemoteServerConfig, MCPRemoteTransportKind, MCPRemoteWire, MCPServerConfig, MCPServerOrigin, MCPStdioServerConfig, MCPTool,
+} from "./types.js";
 import { isRemoteMcpServer } from "./types.js";
 
 /** `needs-authorization`: the server is set up for OAuth and no sign-in has been done. */
@@ -52,6 +54,8 @@ export interface MCPRemoteServerStatus extends MCPServerStatusBase {
   url: string;
   /** As configured; an entry that names none reads as `auto`. */
   transport: MCPRemoteTransportKind;
+  /** The transport it is connected over (what `auto` picked); null while not connected. */
+  connectedTransport: MCPRemoteWire | null;
   headers: Record<string, string>;
   authState: MCPRemoteAuthState;
   origin: MCPServerOrigin | null;
@@ -84,6 +88,8 @@ export interface MCPLiveServer {
   getTools(): MCPTool[];
   /** A remote server's tools held for review. */
   readonly toolReview?: MCPToolReview | null;
+  /** The transport a remote server is connected over. */
+  readonly remoteWire?: MCPRemoteWire | null;
 }
 
 /**
@@ -157,27 +163,26 @@ function reviewStatus(review: MCPToolReview): MCPConnectFailure {
 }
 
 /**
- * Why a remote server is not connected: the older transport it asks for, or
- * what its last connect attempt failed on (already free of secret values and
- * URL credentials; http-transport.ts). While connected: that its tools
- * changed and wait for review. Nothing otherwise, or while disabled or not
- * yet tried.
+ * Why a remote server is not connected: what its last connect attempt
+ * failed on (already free of secret values and URL credentials;
+ * remote-transport-base.ts). While connected: that its tools changed and
+ * wait for review. Nothing otherwise, or while disabled or not yet tried.
  */
-function remoteStatus(base: MCPServerStatusBase, raw: MCPRemoteServerConfig, lastError: MCPConnectFailure | undefined, review: MCPToolReview | null): MCPConnectFailure | null {
+function remoteStatus(base: MCPServerStatusBase, lastError: MCPConnectFailure | undefined, review: MCPToolReview | null): MCPConnectFailure | null {
   if (base.connected && review) return reviewStatus(review);
   if (base.connected || base.disabled) return null;
-  if (raw.transport === "sse") return { message: MCP_SSE_TRANSPORT_UNAVAILABLE, serverText: null };
   return lastError ?? null;
 }
 
 function remoteRow(base: MCPServerStatusBase, raw: MCPRemoteServerConfig, live: MCPLiveServer | undefined, lastError: MCPConnectFailure | undefined): MCPRemoteServerStatus {
   const toolReview = (base.connected ? live?.toolReview : null) ?? null;
-  const status = remoteStatus(base, raw, lastError, toolReview);
+  const status = remoteStatus(base, lastError, toolReview);
   return {
     ...base,
     kind: "remote",
     url: raw.url,
     transport: raw.transport ?? "auto",
+    connectedTransport: (base.connected ? live?.remoteWire : null) ?? null,
     headers: maskSecretValues(raw.headers),
     authState: raw.auth?.type === "oauth" ? "needs-authorization" : "none",
     origin: raw.origin ?? null,

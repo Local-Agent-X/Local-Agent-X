@@ -3,7 +3,7 @@
 // LF or CRLF, a CRLF may be split across two chunks, a blank line dispatches
 // the event, and a line starting with ":" is a comment (a keep-alive). The
 // Streamable HTTP transport reads both its reply streams and its listen
-// stream through here.
+// stream through here, and the HTTP+SSE transport its one stream.
 //
 // Nothing a server sends may grow without bound: an event still being
 // assembled (its data plus the unfinished line) is capped, and a reader can

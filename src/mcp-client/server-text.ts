@@ -1,7 +1,7 @@
 // Text a remote MCP server wrote, as this client keeps or logs it. The server
 // is someone else's code: whatever it writes (an error, a tool name, a
 // notification method) is untrusted. Its transport has already masked every
-// secret it sends out of it (http-transport.ts); this is what a Settings row
+// secret it sends out of it (remote-transport-base.ts); this is what a Settings row
 // keeps of it, and the one way it enters a log line: every control, line-break,
 // zero-width and direction character replaced, so it can neither forge a
 // second line nor turn the line around, and cut to a bound. A line the

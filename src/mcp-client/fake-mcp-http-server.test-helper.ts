@@ -2,7 +2,13 @@
 // the tool pin's tests: initialize (issuing a session id), tools/list,
 // tools/call, 202 for notifications, a JSON or event-stream reply, an
 // optional GET stream it can push on, and DELETE. Every request is recorded
-// with its headers.
+// with its path and headers.
+//
+// With `legacySse` it speaks the older HTTP+SSE transport instead: a POST to
+// its address is refused (405 unless `legacyPostStatus` says otherwise), a
+// GET there opens an event stream whose first event names the message
+// endpoint (`legacyEndpoint`), and a message POSTed there is answered 202,
+// its reply written on that stream.
 import { createServer, type IncomingHttpHeaders, type Server, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 
@@ -28,6 +34,8 @@ export async function realUntil(check: () => void, ms = 3_000): Promise<void> {
 
 export interface SeenRequest {
   method: string;
+  /** The request's path and query. */
+  path: string;
   headers: IncomingHttpHeaders;
   body: MCPJsonRpcMessage | undefined;
 }
@@ -39,6 +47,10 @@ export interface FakeMcpServerOptions {
   protocolVersion?: string;
   /** Offer a GET stream (default: 405). */
   listen?: boolean;
+  /** Speak the older HTTP+SSE transport instead of Streamable HTTP. */
+  legacySse?: boolean;
+  /** What a POST to the address is answered with in legacy mode (default 405). */
+  legacyPostStatus?: number;
 }
 
 export class FakeMcpHttpServer {
@@ -60,7 +72,7 @@ export class FakeMcpHttpServer {
       let text = "";
       req.setEncoding("utf8");
       req.on("data", (c: string) => { text += c; });
-      req.on("end", () => fake.handle({ method: req.method ?? "", headers: req.headers, body: text ? JSON.parse(text) as MCPJsonRpcMessage : undefined }, res));
+      req.on("end", () => fake.handle({ method: req.method ?? "", path: req.url ?? "", headers: req.headers, body: text ? JSON.parse(text) as MCPJsonRpcMessage : undefined }, res));
     });
     await new Promise<void>(resolve => fake.server!.listen(0, "127.0.0.1", resolve));
     fake.url = `http://127.0.0.1:${(fake.server.address() as AddressInfo).port}/mcp`;
@@ -82,6 +94,14 @@ export class FakeMcpHttpServer {
   /** Ends every session, so the next request on one gets 404. */
   expireSessions(): void { this.liveSessions.clear(); }
 
+  /** Ends every open GET stream (in legacy mode, every session with it). */
+  dropStreams(): void { for (const res of this.listeners.splice(0)) res.end(); }
+
+  /** Legacy mode: where a stream's endpoint event points, given its session id. */
+  legacyEndpoint: (sessionId: string) => string = id => `/messages?sessionId=${id}`;
+  private readonly legacyStreams = new Map<string, ServerResponse>();
+  private legacyStreamCount = 0;
+
   async close(): Promise<void> {
     for (const res of this.listeners.splice(0)) res.end();
     this.server?.closeAllConnections();
@@ -96,6 +116,7 @@ export class FakeMcpHttpServer {
 
   /** The default answer to `req`: an interceptor that held a request can hand it back here. */
   respond(req: SeenRequest, res: ServerResponse): void {
+    if (this.opts.legacySse) { this.respondLegacy(req, res); return; }
     const session = req.headers["mcp-session-id"] as string | undefined;
     if (req.method === "DELETE") { if (session) this.liveSessions.delete(session); res.writeHead(200).end(); return; }
     if (req.method === "GET") {
@@ -116,6 +137,32 @@ export class FakeMcpHttpServer {
     }
     if (body.id === undefined || body.method === undefined) { res.writeHead(202).end(); return; }
     this.answer(res, { jsonrpc: "2.0", id: body.id, ...this.result(body) }, headers);
+  }
+
+  /** The older HTTP+SSE transport: a GET stream naming the endpoint, POSTs there answered 202 with the reply on the stream. */
+  private respondLegacy(req: SeenRequest, res: ServerResponse): void {
+    const url = new URL(req.path, "http://fake");
+    if (req.method === "GET" && url.pathname === "/mcp") {
+      const id = `legacy-${++this.legacyStreamCount}`;
+      res.writeHead(200, { "content-type": "text/event-stream" });
+      res.write(`event: endpoint\ndata: ${this.legacyEndpoint(id)}\n\n`);
+      this.legacyStreams.set(id, res);
+      this.listeners.push(res);
+      res.on("close", () => {
+        this.legacyStreams.delete(id);
+        const i = this.listeners.indexOf(res);
+        if (i >= 0) this.listeners.splice(i, 1);
+      });
+      return;
+    }
+    if (req.method !== "POST" || url.pathname !== "/messages") { res.writeHead(this.opts.legacyPostStatus ?? 405).end(); return; }
+    const stream = this.legacyStreams.get(url.searchParams.get("sessionId") ?? "");
+    if (!stream) { res.writeHead(404).end(); return; }
+    res.writeHead(202).end("Accepted");
+    const body = req.body!;
+    if (body.method === "initialize") this.initializeCount++;
+    if (body.id === undefined || body.method === undefined) return;
+    stream.write(`event: message\ndata: ${JSON.stringify({ jsonrpc: "2.0", id: body.id, ...this.result(body) })}\n\n`);
   }
 
   private result(body: MCPJsonRpcMessage): Pick<MCPJsonRpcMessage, "result" | "error"> {

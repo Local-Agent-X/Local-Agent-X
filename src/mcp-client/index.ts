@@ -2,7 +2,7 @@
  * MCP Client — connects to Model Context Protocol servers.
  *
  * Each MCP server is a subprocess (stdio transport) or a remote address (a
- * `url` entry, reached over Streamable HTTP) that exposes tools, resources,
+ * `url` entry, reached over Streamable HTTP or the older HTTP+SSE) that exposes tools, resources,
  * and prompts via JSON-RPC 2.0. This file holds the manager
  * (singleton + config + lifecycle); the connection-per-server logic and
  * placeholder/secret expansion live in src/mcp-client/.
@@ -143,7 +143,7 @@ export class MCPManager {
   /**
    * The connection for one entry. A remote one goes as stored: its header
    * secrets resolve at each send, only where the user approved them
-   * (http-transport.ts), so no expanded copy is kept. A local one runs with
+   * (remote-transport-base.ts), so no expanded copy is kept. A local one runs with
    * its placeholders expanded.
    */
   private newConnection(name: string, raw: MCPServerConfig, expanded: { config: MCPServerConfig; secretEnvKeys: string[] }): MCPConnection {

@@ -43,6 +43,9 @@ export interface MCPStdioServerConfig {
 /** How a remote server is reached: Streamable HTTP, the older HTTP+SSE pair, or whichever the server answers. */
 export type MCPRemoteTransportKind = "streamable-http" | "sse" | "auto";
 
+/** The transport a connected remote server is spoken to on: what `auto` picked, or what the entry named. */
+export type MCPRemoteWire = Exclude<MCPRemoteTransportKind, "auto">;
+
 /** How LAX authenticates to a remote server. `clientSecretRef` names a vault secret, never the secret itself. */
 export interface MCPRemoteAuthConfig {
   type: "none" | "oauth";

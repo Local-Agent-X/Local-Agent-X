@@ -45,7 +45,7 @@ function mcpRowDetail(s) {
   if (s.kind === 'invalid') return line(`Not used: ${esc(s.error)}`, 'var(--danger)');
   if (s.kind === 'remote') {
     return mono(esc(s.url))
-      + line(`Remote server (${esc(s.transport)})`, 'var(--muted)')
+      + line(`Remote server (${esc(s.transport)}${s.connectedTransport && s.connectedTransport !== s.transport ? `, connected over ${esc(s.connectedTransport)}` : ''})`, 'var(--muted)')
       + (s.statusMessage ? line(esc(s.statusMessage), s.toolReview ? 'var(--warn,#a86)' : 'var(--muted)') : '')
       // What the server itself wrote: its text, so it is quoted apart from ours.
       + (s.serverText ? line(`${s.toolReview ? 'As the server lists them' : 'The server said'}: “${esc(s.serverText)}”`, 'var(--muted)') : '');

@@ -36,6 +36,7 @@ import {
 } from "../memory/promotion-gate.js";
 import { externalSourcesOf, hasExternalIngestion } from "../data-lineage/external.js";
 import { boundAgentOf, boundAgentReadOnlyTrusted, boundAgentTrustOffer } from "../session/agent-binding.js";
+import { agentNotesChatGrant, grantAgentNotesForChat } from "../memory/agent-note-chat-grant.js";
 import { classifyShellTier, isShellTierTool } from "./shell-approval-tier.js";
 import { getSandboxStatus } from "../sandbox/index.js";
 import { takeUnnamedDeleteDecision, UNNAMED_DELETE_DECLINED_TEXT, UNNAMED_DELETE_USE_TRASH_TEXT } from "./unnamed-delete-gate.js";
@@ -139,6 +140,13 @@ function savesWithoutACard(ctx: ToolCallContext, promotion: MemoryPromotionReque
     stampTrustedSitePromotion(ctx.args, promotion);
     return true;
   }
+  // A personal agent's notes ask once per chat (memory/agent-note-chat-grant.ts):
+  // the user's yes to one covers the agent's later notes in this chat.
+  const chatGrant = ctx.sessionId ? agentNotesChatGrant(ctx.sessionId, promotion.target) : undefined;
+  if (chatGrant && boundAgentOf(ctx.sessionId)) {
+    stampApprovedMemoryPromotion(ctx.args, promotion, chatGrant);
+    return true;
+  }
   return false;
 }
 
@@ -152,6 +160,16 @@ function promotionCard(ctx: ToolCallContext, promotion: MemoryPromotionRequest):
   const read = externalSourcesOf(ctx.sessionId || "default");
   const offer = boundAgentTrustOffer(ctx.sessionId, read);
   return { context: describePromotionForHuman(promotion, read, !!boundAgentOf(ctx.sessionId)), ...(offer ? { offer } : {}) };
+}
+
+/** The user said yes to a memory save: stamp it with their grant, let it
+ *  cover a personal agent's later notes in this chat, and take the card's
+ *  trust offer if they chose it. */
+function acceptedSave(ctx: ToolCallContext, promotion: MemoryPromotionRequest, outcome: ApprovalOutcome, card: CardText): void {
+  if (!outcome.grantId) throw new Error("approved memory promotion missing canonical grant id");
+  stampApprovedMemoryPromotion(ctx.args, promotion, outcome.grantId);
+  if (ctx.sessionId && boundAgentOf(ctx.sessionId)) grantAgentNotesForChat(ctx.sessionId, promotion.target, outcome.grantId);
+  if (outcome.offerTaken) card.offer?.take();
 }
 
 export const requireApprovalPhase: Phase = async (ctx) => {
@@ -384,11 +402,7 @@ export const requireApprovalPhase: Phase = async (ctx) => {
   });
   if (outcome.approved) {
     ctx.approvedByUser = true;
-    if (promotion) {
-      if (!outcome.grantId) throw new Error("approved memory promotion missing canonical grant id");
-      stampApprovedMemoryPromotion(ctx.args, promotion, outcome.grantId);
-      if (outcome.offerTaken) card.offer?.take();
-    }
+    if (promotion) acceptedSave(ctx, promotion, outcome, card);
     rememberApprovedPrivateShares(ctx);
     return CONTINUE;
   }

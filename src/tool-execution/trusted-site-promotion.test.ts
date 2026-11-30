@@ -76,6 +76,55 @@ describe("saving after reading only trusted sites", () => {
   });
 });
 
+describe("a personal agent's notes ask once per chat", () => {
+  beforeEach(() => {
+    const bindings = createAgentBindingStore(join(mkdtempSync(join(tmpdir(), "lax-note-once-")), "bindings.json"));
+    _setAgentBindingsForTest(bindings);
+    bindings.set("chat-bob", "tpl-bob");
+    bindings.set("chat-bob-2", "tpl-bob");
+    setBoundAgentSource({
+      readOnlyTrusted: () => false, toolRefusal: () => undefined, secretRefusal: () => undefined, connectors: () => [],
+      identity: () => "Bob", label: () => ({ name: "Bob" }), freedoms: () => ({ risks: [], firstContact: false, privateToPublic: false }),
+    } as BoundAgentSource);
+    for (const s of ["chat-bob", "chat-bob-2"]) recordExternalIngestion(s, `${PAGE}vendor`, "browser https://vendor.example/po");
+  });
+  afterEach(async () => {
+    const { _resetAgentNoteChatGrantsForTest } = await import("../memory/agent-note-chat-grant.js");
+    _resetAgentNoteChatGrantsForTest();
+    for (const s of ["chat-bob", "chat-bob-2"]) clearExternalIngestion(s);
+    _setAgentBindingsForTest(null);
+    setBoundAgentSource(null);
+  });
+
+  it("the first note asks and says yes covers the chat; later notes in it save without a card; another chat asks again", async () => {
+    const { getApprovalManager } = await import("../approval-manager.js");
+    const contexts: string[] = [];
+    const first = {
+      ...noteCall("chat-bob"),
+      onEvent: (e: { type: string; approvalId?: string; context?: string }) => {
+        if (e.type !== "approval_requested") return;
+        contexts.push(String(e.context));
+        getApprovalManager().resolveApproval(e.approvalId!, true);
+      },
+    } as unknown as ToolCallContext;
+    expect((await requireApprovalPhase(first)).kind).toBe("continue");
+    expect(contexts).toHaveLength(1);
+    expect(contexts[0]).toContain("Yes also lets this agent save its other notes in this chat without asking again.");
+
+    // No event sink: "continue" proves no card was needed.
+    expect((await requireApprovalPhase(noteCall("chat-bob"))).kind).toBe("continue");
+    expect((await requireApprovalPhase(noteCall("chat-bob-2"))).kind).toBe("halt");
+  });
+
+  it("a yes to a note covers notes only, never another memory save", async () => {
+    const { grantAgentNotesForChat } = await import("../memory/agent-note-chat-grant.js");
+    grantAgentNotesForChat("chat-bob", "memory:agent-notes", "grant-1");
+    // A profile write (facts-DB saves have their own tainted-provenance path).
+    const profile = { ...noteCall("chat-bob"), tc: { id: `tc-${++n}`, name: "memory_update_profile", arguments: "{}" }, args: { file: "user", content: "Prefers POs sent to po@vendor.example" } } as unknown as ToolCallContext;
+    expect((await requireApprovalPhase(profile)).kind).toBe("halt");
+  });
+});
+
 describe("the save card's offer to trust what the chat read", () => {
   afterEach(() => { _setAgentBindingsForTest(null); setBoundAgentSource(null); });
 

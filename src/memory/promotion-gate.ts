@@ -292,8 +292,11 @@ export function describePromotionForHuman(promotion: MemoryPromotionClaims, read
   const why = whyAsking(readFrom, inAgentChat);
   // An agent's note is one piece of writing (a heading, numbered steps): shown
   // as written, line breaks and all, never cut into "facts".
+  // Yes covers the agent's later notes in this chat (agent-note-chat-grant.ts),
+  // so the card says so before the user answers.
   if (promotion.target === "memory:agent-notes") {
-    return `Save this to ${friendlyTarget(promotion.target)} so I can use it in future chats?\n\n${shownWhole(promotion.content.trim())}` + why;
+    const once = inAgentChat ? "\n\nYes also lets this agent save its other notes in this chat without asking again." : "";
+    return `Save this to ${friendlyTarget(promotion.target)} so I can use it in future chats?\n\n${shownWhole(promotion.content.trim())}` + why + once;
   }
   // Batched remember: one capability covers several facts (one per line).
   // A human approving 25 facts must SEE all 25, each in full. Same line→fact

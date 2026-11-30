@@ -112,7 +112,8 @@ describe("lease acquisition across real processes", () => {
     }>(output.stdout));
     const winners = results.filter(result => result.ok);
     expect(winners).toHaveLength(1);
-    expect(results.filter(result => result.reason === "held")).toHaveLength(owners.length - 1);
+    // Every loser's reason, so a failure says which answer came back instead of a count.
+    expect(results.filter(result => !result.ok).map(result => result.reason)).toEqual(Array(owners.length - 1).fill("held"));
 
     const winner = winners[0].claim!;
     const staleGeneration = winner.generation - 1;

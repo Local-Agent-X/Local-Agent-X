@@ -148,6 +148,17 @@ describe("packaged native updater UI", () => {
     expect((window as any)._laxNativeInstallerUrl).toBe("https://example.test/update.dmg");
   });
 
+  it("says in Settings why the desktop app cannot update itself", async () => {
+    const reason = "This Linux install is not an AppImage, so the desktop app cannot update itself. To update it, run ./install.sh again in the Local Agent X folder.";
+    loadUI({ state: { phase: "unavailable", currentVersion: "1.0.0", reason: `<b>${reason}</b>` } });
+    await settle();
+    const status = document.getElementById("settings-update-status")!;
+    expect(status.textContent).toContain("You are up to date!");
+    expect(status.textContent).toContain(`<b>${reason}</b>`);
+    expect(status.querySelector("b")).toBeNull();
+    expect(document.getElementById("update-banner")!.textContent).toBe("");
+  });
+
   it("keeps the legacy installer flow when the bridge is absent", async () => {
     loadUI({
       bridge: false,

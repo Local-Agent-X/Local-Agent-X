@@ -495,6 +495,9 @@ describe("Linux desktop rolling release contract", () => {
   it("counts a launch only when the app is ready, nothing has --no-sandbox and a renderer has its own user namespace", () => {
     const appimage = smokeScript.slice(smokeScript.indexOf("smoke_appimage() {"));
     expect(appimage).toMatch(/launch "the AppImage, extracted" ready "\^\$WORK\/appimage_extracted_\[\^\/\]\*\/" "\$WORK\/launch\.log" \\\n {4}env HOME="\$WORK\/home" TMPDIR="\$WORK" APPIMAGE_EXTRACT_AND_RUN=1 xvfb-run -a "\$appimage"\n/);
+    // Ready is the desktop updater's first line, and on an AppImage it is live.
+    expect(smokeScript).toContain("READY='[native-updater] '");
+    expect(smokeScript).toContain('grep -Fq "[native-updater] unavailable" "$log"');
     expect(smokeScript).toContain("No usable sandbox");
     expect(smokeScript).toContain('proc_read link "/proc/$browser/ns/user"');
     expect(smokeScript).toContain('proc_read link "/proc/$renderer/ns/user"');

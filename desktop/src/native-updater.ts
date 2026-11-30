@@ -1,6 +1,7 @@
 import { app, ipcMain, type IpcMainInvokeEvent } from "electron";
 import { autoUpdater } from "electron-updater";
 
+import { LINUX_INSTALL_DOCS_URL, LINUX_REINSTALL_COMMAND } from "./contract/linux-install";
 import { setQuitting, stopServer } from "./server-process";
 import { getMainWindow } from "./window";
 
@@ -21,6 +22,8 @@ export interface NativeUpdaterState {
   transferredBytes?: number;
   totalBytes?: number;
   error?: string;
+  /** Why the app cannot update itself, while the phase is "unavailable". */
+  reason?: string;
 }
 
 interface UpdateInfo {
@@ -49,6 +52,8 @@ interface NativeUpdaterDependencies {
   updater: UpdaterDriver;
   packaged: boolean;
   platform: NodeJS.Platform;
+  /** The running AppImage file (the APPIMAGE variable its runtime sets), if this is one. */
+  appImage?: string;
   currentVersion: string;
   broadcast: (state: NativeUpdaterState) => void;
   prepareToQuit: () => Promise<void>;
@@ -72,13 +77,43 @@ function safeError(error: unknown): string {
     .slice(0, 240);
 }
 
+export interface NativeUpdateSupport {
+  supported: boolean;
+  /** Shown in Settings while unavailable, only when it tells the user
+   *  something they can do. */
+  reason?: string;
+  /** For the log, always, when unavailable. */
+  logReason?: string;
+}
+
+export const LINUX_NOT_APPIMAGE_REASON = "This Linux install is not an AppImage, so the desktop app cannot update itself. "
+  + `To update it, run ${LINUX_REINSTALL_COMMAND} again in the Local Agent X folder (${LINUX_INSTALL_DOCS_URL}).`;
+
+/** Whether this install can replace its own desktop app, and if not, why. */
+export function nativeUpdateSupport(
+  install: Pick<NativeUpdaterDependencies, "packaged" | "platform" | "appImage">,
+): NativeUpdateSupport {
+  // A source build updates with its source; nothing for Settings to say.
+  if (!install.packaged) return { supported: false, logReason: "this desktop app runs from a source build" };
+  if (install.platform === "darwin" || install.platform === "win32") return { supported: true };
+  if (install.platform === "linux") {
+    // electron-updater replaces the AppImage file APPIMAGE names. Any other
+    // Linux install (an unpacked folder, a distribution package) has no file
+    // it may replace.
+    if (install.appImage) return { supported: true };
+    return { supported: false, reason: LINUX_NOT_APPIMAGE_REASON, logReason: LINUX_NOT_APPIMAGE_REASON };
+  }
+  return { supported: false, logReason: `no desktop updater on ${install.platform}` };
+}
+
 export function createNativeUpdater(deps: NativeUpdaterDependencies): NativeUpdaterAdapter {
-  const supported = deps.packaged && (deps.platform === "darwin" || deps.platform === "win32");
+  const { supported, reason, logReason } = nativeUpdateSupport(deps);
   let initialized = false;
   let installing = false;
   let state: NativeUpdaterState = {
     phase: supported ? "idle" : "unavailable",
     currentVersion: deps.currentVersion,
+    ...(reason ? { reason } : {}),
   };
 
   const updateState = (patch: Partial<NativeUpdaterState>): void => {
@@ -100,8 +135,12 @@ export function createNativeUpdater(deps: NativeUpdaterDependencies): NativeUpda
   };
 
   const initialize = (): void => {
-    if (initialized || !supported) return;
+    if (initialized) return;
     initialized = true;
+    if (!supported) {
+      deps.log.info("[native-updater] unavailable:", logReason);
+      return;
+    }
     deps.updater.autoDownload = true;
     deps.updater.autoInstallOnAppQuit = false;
     deps.updater.logger = {
@@ -159,6 +198,7 @@ const adapter = createNativeUpdater({
   updater: autoUpdater,
   packaged: app.isPackaged,
   platform: process.platform,
+  appImage: process.env.APPIMAGE,
   currentVersion: app.getVersion(),
   broadcast: (state) => {
     const window = getMainWindow();

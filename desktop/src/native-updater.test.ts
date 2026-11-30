@@ -34,10 +34,13 @@ vi.mock("./server-process", () => ({
 
 import {
   createNativeUpdater,
+  LINUX_NOT_APPIMAGE_REASON,
+  nativeUpdateSupport,
   setupNativeUpdaterIPC,
   type NativeUpdaterState,
   type UpdaterDriver,
 } from "./native-updater";
+import { LINUX_INSTALL_DOCS_URL, LINUX_REINSTALL_COMMAND } from "./contract/linux-install";
 
 class FakeUpdater extends EventEmitter implements UpdaterDriver {
   autoDownload = false;
@@ -47,20 +50,22 @@ class FakeUpdater extends EventEmitter implements UpdaterDriver {
   quitAndInstall = vi.fn();
 }
 
-function createHarness(overrides?: { packaged?: boolean; platform?: NodeJS.Platform }) {
+function createHarness(overrides?: { packaged?: boolean; platform?: NodeJS.Platform; appImage?: string }) {
   const updater = new FakeUpdater();
   const states: NativeUpdaterState[] = [];
   const prepareToQuit = vi.fn(async () => undefined);
+  const log = { info: vi.fn(), warn: vi.fn(), error: vi.fn() };
   const adapter = createNativeUpdater({
     updater,
     packaged: overrides?.packaged ?? true,
     platform: overrides?.platform ?? "darwin",
+    appImage: overrides?.appImage,
     currentVersion: "1.0.0",
     broadcast: (state) => states.push(state),
     prepareToQuit,
-    log: { info: vi.fn(), warn: vi.fn(), error: vi.fn() },
+    log,
   });
-  return { adapter, updater, states, prepareToQuit };
+  return { adapter, updater, states, prepareToQuit, log };
 }
 
 describe("native updater adapter", () => {
@@ -75,6 +80,58 @@ describe("native updater adapter", () => {
       expect(updater.checkForUpdates).not.toHaveBeenCalled();
       expect(await adapter.install()).toBe(false);
     }
+  });
+
+  it("updates a packaged Linux app only when it runs as an AppImage", async () => {
+    const appImage = createHarness({ platform: "linux", appImage: "/home/u/Apps/Local-Agent-X.AppImage" });
+    expect(appImage.adapter.getState()).toEqual({ phase: "idle", currentVersion: "1.0.0" });
+    appImage.adapter.initialize();
+    await vi.waitFor(() => expect(appImage.updater.checkForUpdates).toHaveBeenCalledOnce());
+
+    for (const options of [
+      { platform: "linux" as NodeJS.Platform },
+      { platform: "linux" as NodeJS.Platform, appImage: "" },
+    ]) {
+      const { adapter, updater } = createHarness(options);
+      adapter.initialize();
+      expect(adapter.getState().phase).toBe("unavailable");
+      expect(adapter.getState().reason).toBe(LINUX_NOT_APPIMAGE_REASON);
+      expect(updater.checkForUpdates).not.toHaveBeenCalled();
+      expect((await adapter.check()).phase).toBe("unavailable");
+      expect(updater.checkForUpdates).not.toHaveBeenCalled();
+    }
+
+    // An AppImage run from a source build is still a source build, and
+    // Settings says nothing about it: there is nothing for the user to do.
+    const loose = createHarness({ packaged: false, platform: "linux", appImage: "/tmp/x.AppImage" });
+    loose.adapter.initialize();
+    expect(loose.adapter.getState()).toEqual({ phase: "unavailable", currentVersion: "1.0.0" });
+    expect(loose.log.info).toHaveBeenCalledWith("[native-updater] unavailable:", expect.stringMatching(/source build/));
+    expect(loose.updater.checkForUpdates).not.toHaveBeenCalled();
+  });
+
+  it("shows a reason only to a Linux install that is not an AppImage, the one the user can act on", () => {
+    expect(nativeUpdateSupport({ packaged: true, platform: "darwin" })).toEqual({ supported: true });
+    expect(nativeUpdateSupport({ packaged: true, platform: "win32" })).toEqual({ supported: true });
+    expect(nativeUpdateSupport({ packaged: true, platform: "linux", appImage: "/a.AppImage" })).toEqual({ supported: true });
+    for (const platform of ["win32", "darwin", "linux"] as NodeJS.Platform[]) {
+      const source = nativeUpdateSupport({ packaged: false, platform });
+      expect(source).toMatchObject({ supported: false, logReason: expect.stringMatching(/source build/) });
+      expect(source.reason).toBeUndefined();
+    }
+    const freebsd = nativeUpdateSupport({ packaged: true, platform: "freebsd" });
+    expect(freebsd).toMatchObject({ supported: false, logReason: expect.stringMatching(/freebsd/) });
+    expect(freebsd.reason).toBeUndefined();
+    expect(nativeUpdateSupport({ packaged: true, platform: "linux" }))
+      .toEqual({ supported: false, reason: LINUX_NOT_APPIMAGE_REASON, logReason: LINUX_NOT_APPIMAGE_REASON });
+  });
+
+  it("sends a Linux install it cannot update to the same place the server's download link does", () => {
+    // The server's stableInstallerUrl("linux", "x64") is LINUX_INSTALL_DOCS_URL
+    // (src/update-service.test.ts); both come from the one contract file.
+    expect(LINUX_NOT_APPIMAGE_REASON).toContain(`run ${LINUX_REINSTALL_COMMAND} again`);
+    expect(LINUX_NOT_APPIMAGE_REASON).toContain(LINUX_INSTALL_DOCS_URL);
+    expect(LINUX_NOT_APPIMAGE_REASON).not.toMatch(/\.AppImage\b|download/i);
   });
 
   it("automatically checks and downloads without auto-installing", async () => {

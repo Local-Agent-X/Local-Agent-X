@@ -92,7 +92,8 @@ function renderSettingsUpdate(data) {
     status.style.color = 'var(--accent)';
     const runtimes = [server.installedElectronVersion ? `Electron ${server.installedElectronVersion}` : '', server.installedChromiumVersion ? `Chromium ${server.installedChromiumVersion}` : ''].filter(Boolean);
     const warning = server.nativeRuntimeCheckError ? ` Browser engine update check warning: ${server.nativeRuntimeCheckError}` : '';
-    status.textContent = `You are up to date! (v${server.localVersion || (state && state.currentVersion) || '0.1.0'})${runtimes.length ? ` — ${runtimes.join(', ')}` : ''}${warning}`;
+    const shell = state && state.phase === 'unavailable' && state.reason ? ` ${state.reason}` : '';
+    status.textContent = `You are up to date! (v${server.localVersion || (state && state.currentVersion) || '0.1.0'})${runtimes.length ? ` — ${runtimes.join(', ')}` : ''}${warning}${shell}`;
   }
 }
 

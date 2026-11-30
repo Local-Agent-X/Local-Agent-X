@@ -14,6 +14,7 @@ import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { safeErrorMessage } from "./server-utils.js";
 import { DESKTOP_ENV } from "./desktop-contract/env.js";
+import { LINUX_INSTALL_DOCS_URL } from "./desktop-contract/linux-install.js";
 import { isLocalOnlyMode, LOCAL_ONLY_BLOCK_MESSAGE } from "./local-only-policy.js";
 import { composeGitArgs, execGit } from "./git-safety.js";
 import { inboxUpdateAvailable, inboxUpdateCurrent } from "./inbox/producers.js";
@@ -95,10 +96,14 @@ function parseRuntimeManifest(value: unknown): RollingRuntimeManifest {
   };
 }
 
-function stableInstallerUrl(platform: NodeJS.Platform): string | undefined {
+/** Where a desktop app too old for the current code gets a new one. Linux has
+ *  no installer program to download: the install is `./install.sh` run again,
+ *  which the desktop app's own text names too (x64 only: no arm64 app yet). */
+export function stableInstallerUrl(platform: NodeJS.Platform, arch: string): string | undefined {
   const releaseRoot = "https://github.com/Local-Agent-X/Local-Agent-X/releases/download/rolling/";
   if (platform === "darwin") return `${releaseRoot}Install.Local.Agent.X.Mac.Installer.dmg`;
   if (platform === "win32") return `${releaseRoot}Install.Local.Agent.X.Windows.Installer.exe`;
+  if (platform === "linux" && arch === "x64") return LINUX_INSTALL_DOCS_URL;
   return undefined;
 }
 
@@ -128,7 +133,7 @@ async function withNativeRuntimeCheck(result: UpdateCheckResult): Promise<Update
       requiredElectronVersion: manifest.electronVersion,
       requiredChromiumVersion: manifest.chromiumVersion,
       nativeUpdateRequired: compareDottedVersions(installedElectronVersion, manifest.electronVersion) < 0,
-      ...(stableInstallerUrl(process.platform) ? { nativeInstallerUrl: stableInstallerUrl(process.platform) } : {}),
+      ...(stableInstallerUrl(process.platform, process.arch) ? { nativeInstallerUrl: stableInstallerUrl(process.platform, process.arch) } : {}),
     };
   } catch (error) {
     return {

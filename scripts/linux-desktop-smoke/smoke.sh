@@ -9,16 +9,18 @@
 #     home. Whether the kernel lets it build its sandbox is the caller's
 #     business: the workflow lifts Ubuntu's AppArmor restriction first.
 #
-# A launch passes only when the app logs that it is ready, no process it
+# A launch passes only when the app logs that it is ready, its desktop updater
+# is live (an AppImage updates itself), no process it
 # started has --no-sandbox, and a renderer runs in a user namespace of its
 # own, apart from the browser process's: Chromium's sandbox at work. Never
 # --no-sandbox, here or anywhere. LAX_SMOKE_DIR names the scratch directory
 # (default: a new one under /tmp); the logs stay there.
 set -euo pipefail
 
-# A fresh home has no config.json, so the app starts its bundled main process,
-# and once Electron is ready it logs that it is looking for the source tree.
-READY='— attempting self-heal'
+# A fresh home has no config.json, so the app starts its bundled main process.
+# Its ready handler starts the desktop updater, whose first line is the ready
+# signal; on an AppImage that line is its update check, never "unavailable".
+READY='[native-updater] '
 # What Chromium prints when it cannot build its sandbox, and refuses to run.
 NO_SANDBOX='No usable sandbox|Failed to move to new namespace|SUID sandbox helper|setuid_sandbox_host|without --no-sandbox'
 APP_BINARY=local-agent-x-desktop
@@ -130,6 +132,10 @@ launch() {
     sandbox) error "$name: Chromium's sandbox could not start, so the AppImage refused to run. Unprivileged user namespaces are blocked; the app is never started with --no-sandbox."; return 1 ;;
     timeout|exited) error "$name: the AppImage never logged that it was ready ($verdict)."; return 1 ;;
   esac
+  if grep -Fq "[native-updater] unavailable" "$log"; then
+    error "$name: the AppImage's desktop updater reported itself unavailable; an AppImage updates itself."
+    return 1
+  fi
   if [ -n "$unsandboxed" ]; then error "$name: an app process ran with --no-sandbox:$unsandboxed"; return 1; fi
   if [ -z "$browser" ] || [ -z "$renderer" ] || [ -z "$browser_ns" ] || [ "$browser_ns" = "$renderer_ns" ]; then
     error "$name: no renderer ran inside Chromium's user-namespace sandbox (browser ${browser:-none} in ${browser_ns:-?}, renderer ${renderer:-none} in ${renderer_ns:-?}), or none ran from $directory."

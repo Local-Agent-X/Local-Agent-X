@@ -204,6 +204,16 @@ describe("signed MCP publisher manifests", () => {
     expect(manifestApi.assessMcpManifest(dataDir, "malformed", { command: binaryPath, manifest: malformed }).trust).toBe("invalid");
   });
 
+  it("refuses a manifest signed by a key on the revocation list", () => {
+    const config: MCPStdioServerConfig = { command: binaryPath, executionMode: "trusted" };
+    config.manifest = signedManifest("revoked-key", config, "1.0.0", privateKey, { keyId: "current" });
+    writePublishers({ acme: { name: "ACME", publicKeys: { current: publicKeyHex } } });
+    expect(manifestApi.assessMcpManifest(dataDir, "revoked-key", config).trust).toBe("verified");
+
+    writePublishers({ acme: { name: "ACME", publicKeys: { current: publicKeyHex } }, revoked: { keyIds: ["acme:current"] } });
+    expect(manifestApi.assessMcpManifest(dataDir, "revoked-key", config)).toMatchObject({ trust: "invalid", reason: "publisher key is revoked" });
+  });
+
   it("accepts a valid upgrade signed by a rotated named key", () => {
     const oldPair = generateKeyPairSync("ed25519");
     const newPair = generateKeyPairSync("ed25519");

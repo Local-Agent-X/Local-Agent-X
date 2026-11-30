@@ -13,7 +13,7 @@ code lines (comments and blank lines are free; tiers, not raw counts, so trivial
 *Oversized*: non-test files over 350 code lines and functions (`file#function`) over 100 of
 their own — the source-hygiene caps; each is held at its size in `.code-size-ratchet`.
 
-**Totals:** 80 top-level dirs · 80 live · 0 with no live importer · 2331 non-test source files · 54 oversized · 279 nearing the size cap.
+**Totals:** 81 top-level dirs · 81 live · 0 with no live importer · 2334 non-test source files · 53 oversized · 282 nearing the size cap.
 
 ## Live directories (by how wired-in they are)
 
@@ -26,7 +26,7 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/session/` | 117 | 18 | L |  |
 | `src/workspace/` | 106 | 4 | M |  |
 | `src/canonical-loop/` | 101 | 309 | XL | 6 |
-| `src/util/` | 92 | 5 | S |  |
+| `src/util/` | 93 | 5 | S |  |
 | `src/providers/` | 80 | 28 | L | 1 |
 | `src/memory/` | 74 | 165 | XL | 1 |
 | `src/data-lineage/` | 66 | 12 | L |  |
@@ -71,10 +71,10 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/agent-guards/` | 10 | 14 | L |  |
 | `src/calendar/` | 10 | 10 | M |  |
 | `src/codex-client/` | 10 | 7 | M |  |
+| `src/plugin-system/` | 10 | 12 | L |  |
 | `src/bridge-voice/` | 9 | 6 | M |  |
 | `src/mcp-client/` | 9 | 15 | L | 1 |
 | `src/messaging-bridge/` | 9 | 4 | S |  |
-| `src/plugin-system/` | 9 | 10 | L |  |
 | `src/screen-stream/` | 9 | 12 | L |  |
 | `src/autopilot/` | 8 | 14 | L | 1 |
 | `src/telegram-bridge/` | 8 | 6 | M |  |
@@ -95,6 +95,7 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/phone-push/` | 3 | 5 | M |  |
 | `src/skins/` | 3 | 5 | M |  |
 | `src/llm-dispatch/` | 2 | 3 | M |  |
+| `src/local-grants/` | 2 | 1 | S |  |
 | `src/manifest-generator/` | 2 | 8 | M |  |
 | `src/agent-migration/` | 1 | 9 | M |  |
 | `src/pricing/` | 1 | 1 | S |  |
@@ -278,7 +279,6 @@ Burn-down targets: find the job that grew and move it to a module named after it
 - `src/mcp-client/manifest.ts#assessMcpManifest`
 - `src/memory/index-schema-migrations.ts#db.transaction:callback`
 - `src/ops/tools/op-submit-async.ts#opSubmitAsyncTool.execute`
-- `src/plugin-system.ts`
 - `src/plugin-system.ts#PluginManager.loadPluginAtPath`
 - `src/providers/adapters/openai-http.ts#OpenAIHttpAdapter.stream`
 - `src/routes/apps.ts#handleAppRoutes`
@@ -317,6 +317,7 @@ In the warning band (a file over 280 code lines, a function over 60 of its own),
 sizes in tens. Before adding to one, find the job that grew and move it to a module named after that
 job. Comments are free: never cut them to fit.
 
+- `src/plugin-system.ts` — 350+ code lines (cap 350)
 - `src/agency/worktree-recovery.ts` — 340+ code lines (cap 350)
 - `src/canonical-loop/container-execution-backend.ts` — 340+ code lines (cap 350)
 - `src/canonical-loop/provider-adapter-factory.ts` — 340+ code lines (cap 350)
@@ -569,12 +570,14 @@ job. Comments are free: never cut them to fit.
 - `src/memory/index-sync.ts#syncIndex` — 60+ own code lines (cap 100)
 - `src/memory/tools/facts.ts#update_fact.execute` — 60+ own code lines (cap 100)
 - `src/ops/tools/op-submit-batch.ts#runDependencyBatch` — 60+ own code lines (cap 100)
+- `src/plugin-system/list-items.ts#call:callback` — 60+ own code lines (cap 100)
 - `src/protocols/variables.ts#createVariableTools` — 60+ own code lines (cap 100)
 - `src/providers/adapters/codex-cli.ts#CodexCliAdapter.stream` — 60+ own code lines (cap 100)
 - `src/response-classifier.ts#classifyCodexResponse` — 60+ own code lines (cap 100)
 - `src/routes/chat/run-chat-turn/canonical-run.ts#runCanonicalChat` — 60+ own code lines (cap 100)
 - `src/routes/health.ts#handleHealthRoutes` — 60+ own code lines (cap 100)
 - `src/routes/mcp.ts#handleMcpRoutes` — 60+ own code lines (cap 100)
+- `src/routes/settings/plugins.ts#handlePluginsRoutes` — 60+ own code lines (cap 100)
 - `src/routes/skins.ts#handleSkinRoutes` — 60+ own code lines (cap 100)
 - `src/sandbox/docker-execution-runtime.ts#DockerCliExecutionRuntime.create` — 60+ own code lines (cap 100)
 - `src/server/bridge-media-forward.ts#forwardBridgeMedia` — 60+ own code lines (cap 100)

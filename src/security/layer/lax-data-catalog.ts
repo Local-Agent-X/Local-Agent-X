@@ -68,6 +68,10 @@ export const LAX_DATA_CATALOG: readonly LaxDataEntry[] = [
   ...at("blocked", "decides which access tokens the app accepts and what each may do", "tokens.json"),
   ...at("blocked", "lists the data flows you approved, which then run without asking", "threat-trust-ledger.json"),
   ...at("blocked", "decides which apps may start conversations with your agents, with your powers", "app-chat-grants.json"),
+  // The operator's grants for unsigned plugins (plugin-system/plugin-grants.ts),
+  // given only through the operator-only grant route: an agent write here
+  // would let it approve its own code into the app's process.
+  ...at("blocked", "decides which unsigned plugins' code loads into the app", "plugin-grants.json"),
   // Which chat is a personal agent's (session/agent-binding.ts). That chat
   // holds only its agent's tools, so a write here would lift the fence off it.
   ...at("blocked", "decides which chat belongs to which personal agent, and so which tools that chat may use", "session-agent-bindings.json"),

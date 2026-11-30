@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { PluginRegistry, PluginRegistryStore } from "../src/plugin-system/registry-store.js";
 import { parsePluginManifest } from "../src/plugin-system/manifest.js";
+import { grantPluginAt } from "./helpers/plugin-grant.js";
 
 let root: string;
 let pluginsDir: string;
@@ -54,6 +55,7 @@ export const ${toolName} = {
       ...(secretName ? { secrets: [{ name: secretName, service: "Example", description: "Plugin token" }] } : {}),
     },
   }), "utf-8");
+  grantPluginAt(dir);
   return dir;
 }
 

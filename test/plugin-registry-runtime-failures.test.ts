@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createPluginRegistryStore } from "../src/plugin-system/registry-store.js";
+import { grantPluginAt } from "./helpers/plugin-grant.js";
 import { PluginToolSurface } from "../src/plugin-system/tool-surface.js";
 import { ToolPolicy } from "../src/tool-policy/index.js";
 import { UnifiedToolRegistry } from "../src/tools/registry.js";
@@ -33,6 +34,7 @@ async function harness(readCommitted?: (path: string, encoding: "utf-8") => stri
   const registryPath = join(root, "plugins", "registry.json");
   const store = createPluginRegistryStore(registryPath, undefined, readCommitted);
   process.env.LAX_DATA_DIR = root;
+  grantPluginAt(pluginDir);
   vi.resetModules();
   const { PluginManager } = await import("../src/plugin-system.js");
   const toolRegistry = new UnifiedToolRegistry();

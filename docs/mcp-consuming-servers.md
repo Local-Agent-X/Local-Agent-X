@@ -109,7 +109,7 @@ Trusted publishers are configured in the existing local store. The legacy single
 }
 ```
 
-Remove a retired key from `publicKeys` after its overlap window. Unknown publishers are not publisher-verified and may run only guarded or with explicit machine-local trust. An unknown key ID for a known publisher, a bad signature, binary/args/config/posture tampering, or a malformed manifest fails closed in every posture.
+Remove a retired key from `publicKeys` after its overlap window. To withdraw a key that may have leaked, list it in the reserved top-level `"revoked"` block as `"<publisher>:<keyId>"` (or `"<publisher>:*"` for every key of that publisher, the only way to revoke a legacy single `publicKey`, which has no key id), for example `"revoked": { "keyIds": ["acme:release-2026"], "entryHashes": [] }` (`entryHashes` revokes plugin entry files by sha256). A revoked key verifies nothing, for MCP manifests and plugins alike, and a malformed `revoked` block counts every key as revoked. Unknown publishers are not publisher-verified and may run only guarded or with explicit machine-local trust. An unknown key ID for a known publisher, a bad signature, binary/args/config/posture tampering, or a malformed manifest fails closed in every posture.
 
 Accepted signed releases are recorded in local `~/.lax/mcp-signed-manifests.json`. A valid higher semantic version advances the record. Lower versions, different manifests reusing an accepted version, removing the manifest, and losing the previously accepted publisher trust are blocked. This prevents downgrade, same-version replay, and signature stripping after an upgrade.
 

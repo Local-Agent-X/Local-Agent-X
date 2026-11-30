@@ -1,27 +1,9 @@
 import { createHash } from "node:crypto";
-import { mkdirSync, readFileSync } from "node:fs";
-import { join } from "node:path";
 
-import { atomicWriteFileSync } from "../server-utils.js";
+import { fingerprintLedger } from "../local-grants/fingerprint-ledger.js";
 import type { MCPStdioServerConfig } from "./types.js";
 
-const LEDGER_FILE = "mcp-local-trust.json";
-
-interface TrustLedger {
-  approved: Record<string, { fingerprint: string; approvedAt: string }>;
-}
-
-function ledgerPath(dataDir: string): string {
-  return join(dataDir, LEDGER_FILE);
-}
-
-function loadLedger(dataDir: string): TrustLedger {
-  try {
-    const parsed = JSON.parse(readFileSync(ledgerPath(dataDir), "utf8")) as Partial<TrustLedger>;
-    if (parsed.approved && typeof parsed.approved === "object") return { approved: parsed.approved };
-  } catch { /* missing or malformed ledgers fail closed */ }
-  return { approved: {} };
-}
+const ledger = fingerprintLedger("mcp-local-trust.json");
 
 export function mcpTrustFingerprint(name: string, config: MCPStdioServerConfig): string {
   const stable = JSON.stringify({
@@ -36,20 +18,11 @@ export function mcpTrustFingerprint(name: string, config: MCPStdioServerConfig):
 }
 
 export function isMcpTrustedLocally(dataDir: string, name: string, config: MCPStdioServerConfig): boolean {
-  const entry = loadLedger(dataDir).approved[name];
-  return entry?.fingerprint === mcpTrustFingerprint(name, config);
-}
-
-function saveLedger(dataDir: string, ledger: TrustLedger): void {
-  mkdirSync(dataDir, { recursive: true, mode: 0o700 });
-  atomicWriteFileSync(ledgerPath(dataDir), JSON.stringify(ledger, null, 2) + "\n", { mode: 0o600 });
+  return ledger.isApproved(dataDir, name, mcpTrustFingerprint(name, config));
 }
 
 export function setMcpLocalTrust(dataDir: string, name: string, config: MCPStdioServerConfig, approved: boolean): void {
-  if (!approved) return revokeMcpLocalTrust(dataDir, name);
-  const ledger = loadLedger(dataDir);
-  ledger.approved[name] = { fingerprint: mcpTrustFingerprint(name, config), approvedAt: new Date().toISOString() };
-  saveLedger(dataDir, ledger);
+  ledger.set(dataDir, name, approved ? mcpTrustFingerprint(name, config) : null);
 }
 
 /**
@@ -59,11 +32,9 @@ export function setMcpLocalTrust(dataDir: string, name: string, config: MCPStdio
  * under that name with the same config.
  */
 export function revokeMcpLocalTrust(dataDir: string, name: string): void {
-  const ledger = loadLedger(dataDir);
-  delete ledger.approved[name];
-  saveLedger(dataDir, ledger);
+  ledger.set(dataDir, name, null);
 }
 
 export function __mcpLocalTrustPathForTests(dataDir: string): string {
-  return ledgerPath(dataDir);
+  return ledger.path(dataDir);
 }

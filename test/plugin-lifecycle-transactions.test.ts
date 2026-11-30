@@ -4,6 +4,7 @@ import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSy
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PluginRegistryContentError, type PluginRegistry, type PluginRegistryStore } from "../src/plugin-system/registry-store.js";
+import { grantPluginAt } from "./helpers/plugin-grant.js";
 
 let root: string;
 let pluginsDir: string;
@@ -50,6 +51,7 @@ function makePlugin(id: string, entry = "export const ready = true;\n"): string 
     entryPoint: "index.mjs",
     tools: ["sample_tool"],
   }), "utf-8");
+  grantPluginAt(dir);
   return dir;
 }
 
@@ -72,6 +74,7 @@ export const ${toolName} = {
     entryPoint: "index.mjs",
     contributions: { tools: [toolName] },
   }), "utf-8");
+  grantPluginAt(dir);
   return dir;
 }
 
@@ -123,6 +126,7 @@ describe("PluginManager lifecycle transactions", () => {
       'parameters: { type: "object", properties: "invalid", required: [] }',
     );
     writeFileSync(entryPath, entry, "utf-8");
+    grantPluginAt(dir);
     const store = memoryStore();
     const { pm, registry, live } = await managerWithSurface(store, "invalid_schema_action");
 

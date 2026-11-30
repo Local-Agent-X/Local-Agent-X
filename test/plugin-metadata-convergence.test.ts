@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { buildPluginList } from "../src/plugin-system/list-items.js";
 import { pluginManifestMetadata, type PluginManifest } from "../src/plugin-system/manifest.js";
 import { createPluginRegistryStore, type PluginRegistry } from "../src/plugin-system/registry-store.js";
+import { grantPluginAt } from "./helpers/plugin-grant.js";
 import type { SecretBlockedPlugin } from "../src/plugin-system/secret-requirements.js";
 import { PluginToolSurface } from "../src/plugin-system/tool-surface.js";
 import { ToolPolicy } from "../src/tool-policy/index.js";
@@ -244,6 +245,7 @@ describe("canonical plugin metadata projection", () => {
     writeFileSync(join(pluginDir, "manifest.json"), manifestContent, "utf-8");
     const previous = process.env.LAX_DATA_DIR;
     process.env.LAX_DATA_DIR = root;
+    grantPluginAt(pluginDir);
     vi.resetModules();
     try {
       const { PluginManager } = await import("../src/plugin-system.js");

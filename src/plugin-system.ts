@@ -3,11 +3,12 @@ import { join, relative, resolve } from "node:path";
 import { getLaxDir } from "./lax-data-dir.js";
 import { pathToFileURL } from "node:url";
 import { createHash } from "node:crypto";
-import { registeredPluginItem, safeLifecyclePersistenceError, safePluginId, safeRestoreError, type PluginListItem } from "./plugin-system/lifecycle-status.js";
+import { pluginRestoreFailure, registeredPluginItem, safeLifecyclePersistenceError, safePluginId, type PluginListItem } from "./plugin-system/lifecycle-status.js";
 import { parsePluginManifest, pluginManifestMetadata, type PluginManifest } from "./plugin-system/manifest.js";
 import { createPluginRegistryStore, isPluginRegistryContentError, isPluginRegistryUnavailableError, normalizePluginRegistryUnavailable, pluginRegistryEntry, withPluginRegistryEntry, type PluginRegistry, type PluginRegistryStore } from "./plugin-system/registry-store.js";
 import { verifyPublisherSignature, type TrustLevel } from "./plugin-system/publisher-trust.js";
-import { assessTrustLevel } from "./plugin-system/integrity.js";
+import { admitPlugin, keepLoadedUnlessRevoked } from "./plugin-system/integrity.js";
+import { pluginEntryPath } from "./plugin-system/plugin-tree-hash.js";
 import { buildPluginList } from "./plugin-system/list-items.js";
 import type { PluginRestoreFailure } from "./plugin-system/list-items.js";
 import { MissingPluginSecretsError, PluginSecretLifecycle, type SecretAvailabilityPort } from "./plugin-system/secret-requirements.js";
@@ -23,6 +24,8 @@ interface LoadedPlugin {
   path: string;
   trustLevel: TrustLevel;
   manifestHash: string;
+  /** The entry hash it was admitted with, which a retry checks against the revocation list. */
+  entryHash: string;
 }
 const pluginsDir = (): string => join(getLaxDir(), "plugins");
 const registryPath = (): string => join(pluginsDir(), "registry.json");
@@ -118,25 +121,14 @@ export class PluginManager {
       throw new Error(`Plugin "${manifest.id}" is already loaded`);
     }
 
-    const entryPath = join(pluginPath, manifest.entryPoint);
+    const entryPath = pluginEntryPath(pluginPath, manifest.entryPoint);
     if (!existsSync(entryPath)) {
       throw new Error(`Entry point not found: ${entryPath}`);
     }
 
     const registeredHash = expectedRegistration?.entryHash ?? pluginRegistryEntry(registry, manifest.id)?.entryHash;
 
-    const trust = assessTrustLevel(manifest, entryPath, registeredHash);
-
-    if (trust.warning) {
-      logger.warn(`  [plugin] ${trust.warning}`);
-    }
-
-    if (trust.trustLevel === "unsigned") {
-      logger.warn(
-        `  [plugin] WARNING: Loading unsigned plugin "${manifest.id}". ` +
-        `In production, this will require explicit user confirmation.`,
-      );
-    }
+    const trust = admitPlugin(manifest, entryPath, registeredHash, currentManifestHash, pluginPath);
 
     if (!expectedRegistration && manifest.contributions?.secrets?.length) {
       this.secretLifecycle.retainCandidate(manifest, pluginPath, trust.trustLevel, currentManifestHash);
@@ -157,15 +149,12 @@ export class PluginManager {
       throw new Error(`Failed to load plugin "${manifest.id}": ${msg}`);
     }
 
-    const executableProvenance = createHash("sha256")
-      .update(`plugin:${manifest.id}\nmanifest:${currentManifestHash}\nentry:${trust.currentHash}`)
-      .digest("hex");
-    preparedTools = this.toolSurface?.prepare(manifest.id, manifest, pluginModule, executableProvenance) ?? null;
+    preparedTools = this.toolSurface?.prepare(manifest.id, manifest, pluginModule, trust.grantHash) ?? null;
     this.secretLifecycle.assertAvailable(manifest, pluginPath, trust.trustLevel, currentManifestHash);
 
     const loadedPlugin: LoadedPlugin = {
       manifest, module: pluginModule, path: pluginPath,
-      trustLevel: trust.trustLevel, manifestHash: currentManifestHash,
+      trustLevel: trust.trustLevel, manifestHash: currentManifestHash, entryHash: trust.currentHash,
     };
 
     if (!expectedRegistration) {
@@ -209,10 +198,8 @@ export class PluginManager {
         this.secretLifecycle.restore(manifest.id, blockedBefore);
         if (restoreErrorBefore) this.restoreErrors.set(manifest.id, restoreErrorBefore); else this.restoreErrors.delete(manifest.id);
       } else if (!(error instanceof MissingPluginSecretsError) && (!expectedRegistration || expectedRegistration.enable) && !this.loaded.has(manifest.id)) {
-        const reason = safeRestoreError(error);
-        if (!this.secretLifecycle.markFailure(manifest.id, reason)) {
-          this.restoreErrors.set(manifest.id, { error: reason, manifest, manifestHash: currentManifestHash });
-        }
+        const failure = pluginRestoreFailure(error, manifest, currentManifestHash);
+        if (!this.secretLifecycle.markFailure(manifest.id, failure.error)) this.restoreErrors.set(manifest.id, failure);
       }
       throw error;
     }
@@ -307,9 +294,9 @@ export class PluginManager {
           logger.warn(`[plugin] Restore deferred for ${safePluginId(id)}: Plugin registry is temporarily unavailable`);
           continue;
         }
-        const reason = safeRestoreError(error);
-        this.restoreErrors.set(id, { error: reason });
-        logger.warn(`[plugin] Restore failed for ${safePluginId(id)}: ${reason}`);
+        const failure = pluginRestoreFailure(error);
+        this.restoreErrors.set(id, failure);
+        logger.warn(`[plugin] Restore failed for ${safePluginId(id)}: ${failure.error}`);
       }
     }
     return results;
@@ -335,8 +322,8 @@ export class PluginManager {
       return await this.secretLifecycle.serializeRetry(id, () => this.retryPluginNow(id));
     } catch (error) {
       if (!(error instanceof MissingPluginSecretsError) && !isPluginRegistryUnavailableError(error)) {
-        const reason = safeRestoreError(error);
-        if (!this.secretLifecycle.markFailure(id, reason)) this.restoreErrors.set(id, { error: reason });
+        const failure = pluginRestoreFailure(error);
+        if (!this.secretLifecycle.markFailure(id, failure.error)) this.restoreErrors.set(id, failure);
       }
       throw error;
     }
@@ -356,7 +343,7 @@ export class PluginManager {
 
   private async retryPluginNow(id: string): Promise<PluginManifest> {
     const loaded = this.loaded.get(id);
-    if (loaded) return loaded.manifest;
+    if (loaded) return keepLoadedUnlessRevoked(loaded, () => this.disablePlugin(id));
     const blocked = this.secretLifecycle.blocked.get(id);
     const entry = pluginRegistryEntry(this.readRegistry(), id);
     const path = blocked?.path ?? entry?.path;
@@ -364,11 +351,7 @@ export class PluginManager {
     if (entry?.enabled === false) throw new Error(`Plugin "${id}" is disabled`);
     if (entry?.enabled) {
       if (!entry.entryHash) throw new Error("Plugin is not integrity-pinned");
-      return this.loadPluginAtPath(path, {
-        id,
-        entryHash: entry.entryHash,
-        manifestHash: entry.manifestHash,
-      });
+      return this.loadPluginAtPath(path, { id, entryHash: entry.entryHash, manifestHash: entry.manifestHash });
     }
     return this.loadPluginAtPath(path);
   }

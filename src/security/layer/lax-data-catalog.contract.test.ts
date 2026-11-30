@@ -78,6 +78,8 @@ function dynamicJoins(files: string[]): Record<string, readonly string[]> {
     "update-recovery.ts: rel": ["update-rollback", "updates"],
     // A PATH directory in a loop that shadows the data-dir name, not the data dir.
     "mcp-client/integrity.ts: command + ext": [],
+    // The shared approval ledger; each caller names its own file.
+    "local-grants/fingerprint-ledger.ts: fileName": ["mcp-local-trust.json", "plugin-grants.json"],
   };
 }
 
@@ -178,9 +180,12 @@ describe("the security switches", () => {
   // cron/jobs.json holds each mission's own autonomy profile, which its
   // unattended runs act under without asking; sync-config.json's repoUrl is
   // where the sync heartbeat pushes memory and chats over git, outside the
-  // egress gate. A card is one click from either.
+  // egress gate. A card is one click from either. plugin-grants.json decides
+  // which unsigned code the app imports, and only the operator's grant route
+  // writes it.
   const SWITCHES = ["settings.json", "config.json", "tool-policy.json", "security.json", "egress-allowlist.json", "autonomy-profile.json",
-    "sandbox-host-acknowledgement.json", "server-sandbox-boot.json", "tokens.json", "threat-trust-ledger.json", "cron/jobs.json", "sync-config.json"];
+    "sandbox-host-acknowledgement.json", "server-sandbox-boot.json", "tokens.json", "threat-trust-ledger.json", "cron/jobs.json", "sync-config.json",
+    "plugin-grants.json"];
 
   // Every action the policy table hands the gate for a call that changes a
   // file, read off the table: the delete went unrefused while a test checked

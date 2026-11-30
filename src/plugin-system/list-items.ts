@@ -23,6 +23,7 @@ export interface PluginRestoreFailure {
   error: string;
   manifest?: PluginManifest;
   manifestHash?: string;
+  approvalHash?: string;
 }
 
 export function buildPluginList(
@@ -87,7 +88,7 @@ export function buildPluginList(
       manifest,
       manifestHash: failure?.manifestHash ?? entry?.manifestHash,
       enabled,
-      status: failure ? "failed" : !enabled ? "disabled" : "registered",
+      status: failure?.approvalHash ? "needs_approval" : failure ? "failed" : !enabled ? "disabled" : "registered",
       trustLevel: null,
       actions: pluginLifecycleActions({
         enable: !enabled && pinnedIdentity && failureIdentity && missingSecrets.length === 0,
@@ -97,6 +98,7 @@ export function buildPluginList(
       }),
       missingSecrets,
       error: failure?.error,
+      approvalHash: failure?.approvalHash,
     });
   });
 }

@@ -279,8 +279,8 @@ export function assessMcpManifest(
       manifestDigest: digest,
     };
   }
-  if (signatureVerdict.status === "unknown-key") {
-    return { trust: "invalid", publisher: manifest.publisher, publisherName: signatureVerdict.publisher.name, version: manifest.version, keyId: manifest.keyId ?? null, reason: "publisher key is not trusted", resolvedPath, sha256, manifestDigest: digest };
+  if (signatureVerdict.status === "unknown-key" || signatureVerdict.status === "revoked-key") {
+    return { trust: "invalid", publisher: manifest.publisher, publisherName: signatureVerdict.publisher.name, version: manifest.version, keyId: manifest.keyId ?? null, reason: signatureVerdict.status === "revoked-key" ? "publisher key is revoked" : "publisher key is not trusted", resolvedPath, sha256, manifestDigest: digest };
   }
   if (signatureVerdict.status !== "valid") {
     return { trust: "invalid", publisher: manifest.publisher, publisherName: signatureVerdict.publisher.name, version: manifest.version, keyId: manifest.keyId ?? null, reason: "publisher signature is invalid", resolvedPath, sha256, manifestDigest: digest };

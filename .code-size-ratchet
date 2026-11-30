@@ -31,8 +31,7 @@ src/config.ts#loadConfig 132
 src/mcp-client/manifest.ts#assessMcpManifest 118
 src/memory/index-schema-migrations.ts#db.transaction:callback 259
 src/ops/tools/op-submit-async.ts#opSubmitAsyncTool.execute 114
-src/plugin-system.ts 366
-src/plugin-system.ts#PluginManager.loadPluginAtPath 136
+src/plugin-system.ts#PluginManager.loadPluginAtPath 122
 src/providers/adapters/openai-http.ts#OpenAIHttpAdapter.stream 137
 src/routes/apps.ts#handleAppRoutes 208
 src/routes/bridges/auth/anthropic.ts#handleAnthropicAuthRoutes 103

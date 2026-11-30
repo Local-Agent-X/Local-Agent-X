@@ -3,6 +3,7 @@ import { existsSync, mkdtempSync, mkdirSync, readFileSync, writeFileSync, rmSync
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createHash, generateKeyPairSync, sign, type KeyObject } from "node:crypto";
+import { grantPluginAt } from "./helpers/plugin-grant.js";
 
 // plugin-system.ts captures PLUGINS_DIR and TRUSTED_PUBLISHERS_PATH at
 // module-load from getLaxDir(), which honors LAX_DATA_DIR. So we set
@@ -53,6 +54,7 @@ function makePlugin(opts: {
   if (opts.signature !== undefined) manifest.signature = opts.signature;
   if (opts.publisher !== undefined) manifest.publisher = opts.publisher;
   writeFileSync(join(dir, "manifest.json"), JSON.stringify(manifest, null, 2), "utf-8");
+  if (opts.signature === undefined) grantPluginAt(dir);
   return dir;
 }
 
@@ -184,6 +186,7 @@ describe("verifySignature via PluginManager.loadPlugin", () => {
       signature: signContent(ENTRY),
       publisher: "acme",
     });
+    grantPluginAt(dir);
 
     const pm = await freshPluginManager();
     const manifest = await pm.loadPlugin(dir);

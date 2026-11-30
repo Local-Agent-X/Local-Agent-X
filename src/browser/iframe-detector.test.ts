@@ -41,6 +41,25 @@ describe("listIframes: whether a verification widget was completed", () => {
     expect(frame.answered).toBe(true);
   });
 
+  // reCAPTCHA's challenge container as it stays after a challenge closes:
+  // still in place at full size, hidden by visibility and opacity.
+  const BFRAME = "https://www.recaptcha.net/recaptcha/api2/bframe?hl=en&v=abc&k=key";
+  it("reports a challenge frame hidden in place as not shown, and an open one as shown", async () => {
+    dom.document.body.innerHTML =
+      `<div style="visibility: hidden; position: absolute; width: 100%; top: 120px; opacity: 0;"><div style="z-index: 2000000000; position: relative;"><iframe title="recaptcha challenge expires in two minutes" src="${BFRAME}"></iframe></div></div>`;
+    expect((await listIframes(page))[0].shown).toBe(false);
+    // Each signal alone is enough.
+    dom.document.body.innerHTML =
+      `<div style="visibility: hidden; position: absolute; width: 100%; top: 120px;"><div><iframe src="${BFRAME}"></iframe></div></div>`;
+    expect((await listIframes(page))[0].shown).toBe(false);
+    dom.document.body.innerHTML =
+      `<div style="position: absolute; width: 100%; top: 120px; opacity: 0;"><div><iframe src="${BFRAME}"></iframe></div></div>`;
+    expect((await listIframes(page))[0].shown).toBe(false);
+    dom.document.body.innerHTML =
+      `<div style="visibility: visible; position: absolute; width: 100%; top: 120px; opacity: 1;"><div><iframe src="${BFRAME}"></iframe></div></div>`;
+    expect((await listIframes(page))[0].shown).toBe(true);
+  });
+
   it("is unanswered for a frame with no response field near it", async () => {
     dom.document.body.innerHTML = `<main><section><div><iframe src="https://js.stripe.com/v3/elements"></iframe></div></section></main>`;
     const [frame] = await listIframes(page);

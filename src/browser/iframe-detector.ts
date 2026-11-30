@@ -15,12 +15,24 @@ export interface IframeInfo {
    *  h-captcha-response, cf-turnstile-response) already holds a token: the
    *  verification this frame shows has been completed. */
   answered: boolean;
+  /** The frame can be seen: not hidden by visibility, nor by a fully
+   *  transparent ancestor. reCAPTCHA keeps its challenge frame in the page
+   *  after use, hidden that way at full size and on screen (Devpost,
+   *  2026-11-30), so a box alone does not mean the user is being asked. */
+  shown: boolean;
 }
 
 export async function listIframes(page: Page): Promise<IframeInfo[]> {
   const pageOrigin = safeOrigin(page.url());
   const script = `(() => {
     const out = [];
+    const isShown = (el) => {
+      if (getComputedStyle(el).visibility !== 'visible') return false;
+      for (let e = el; e && e.nodeType === 1; e = e.parentElement) {
+        if (parseFloat(getComputedStyle(e).opacity) === 0) return false;
+      }
+      return true;
+    };
     for (const f of document.querySelectorAll('iframe, frame')) {
       const r = f.getBoundingClientRect();
       if (r.width === 0 || r.height === 0) continue;
@@ -36,6 +48,7 @@ export async function listIframes(page: Page): Promise<IframeInfo[]> {
         src: src,
         origin: origin,
         answered: answered,
+        shown: isShown(f),
         rect: { x: Math.round(r.x), y: Math.round(r.y),
                 width: Math.round(r.width), height: Math.round(r.height) },
       });
@@ -71,6 +84,7 @@ export async function listIframes(page: Page): Promise<IframeInfo[]> {
         src: src,
         origin: new URL(src).origin,
         answered: !!(field && field.value),
+        shown: isShown(host),
         rect: { x: Math.round(r.x), y: Math.round(r.y),
                 width: Math.round(r.width), height: Math.round(r.height) },
       });

@@ -84,6 +84,7 @@ describe("handleObserve — degraded element extraction", () => {
         rect: { x: 10, y: 10, width: 300, height: 70 },
         crossOrigin: true,
         answered: false,
+        shown: true,
       }],
     });
     const res = await handleObserve(fakeManager(obs));

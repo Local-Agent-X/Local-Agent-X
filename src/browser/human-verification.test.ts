@@ -15,6 +15,7 @@ const frame = (src: string, over: Partial<IframeInfo> = {}): IframeInfo => ({
 	rect: { x: 20, y: 400, width: 304, height: 78 },
 	crossOrigin: true,
 	answered: false,
+	shown: true,
 	...over,
 });
 
@@ -71,6 +72,15 @@ describe("human verification detection", () => {
 
 	it("does not flag a widget the user has already completed", () => {
 		expect(onPage(frame("https://challenges.cloudflare.com/cdn-cgi/challenge-platform/h/g/turnstile/if/ov2", { answered: true }))).toBe(false);
+	});
+
+	// Devpost, 2026-11-30: after a challenge, reCAPTCHA hides its frame where
+	// it stood instead of parking it off-screen. The agent told the user to
+	// tick a box their screen did not show, and the handoff waited for a check
+	// that could never clear.
+	it("does not flag a challenge frame the page has hidden in place", () => {
+		expect(onPage(frame("https://www.recaptcha.net/recaptcha/api2/bframe?hl=en&k=key",
+			{ rect: { x: 300, y: 120, width: 400, height: 580 }, shown: false }))).toBe(false);
 	});
 
 	it("still flags the challenge once it opens on screen, unanswered", () => {

@@ -14,7 +14,7 @@ import { closeSync, fsyncSync, openSync, readFileSync, renameSync, rmSync, write
 import { execSync } from "node:child_process";
 import { join } from "node:path";
 import { getLaxDir } from "../lax-data-dir.js";
-import { revertBranchTo, runRepoBuildAsync } from "../agency/worktree.js";
+import { getBranchHead, revertBranchTo, runRepoBuildAsync } from "../agency/worktree.js";
 
 import { createLogger } from "../logger.js";
 const logger = createLogger("self-edit.rollback");
@@ -127,6 +127,30 @@ export function confirmMergeBoot(): void {
   }
 }
 
+/** Ends a record's watch: a prepared landing hands back the record it replaced. */
+function settleRecord(rec: MergeRecord): void {
+  rec.bootPending = false;
+  rec.surfaced = true;
+  if (rec.landingPending) {
+    if (rec.previousRecord) writeMergeRecord(rec.previousRecord);
+    else rmSync(recordPath(), { force: true });
+  } else writeMergeRecord(rec);
+}
+
+/**
+ * Why the guard must not reset the branch, or null when it is still on the
+ * merge it watches. Once the branch has moved off the merge (a pull, a later
+ * update, a manual reset) the code that failed to boot is no longer what runs,
+ * and resetting to the pre-merge commit would throw away everything since.
+ */
+function branchMovedOffMerge(rec: MergeRecord): string | null {
+  let head: string;
+  try { head = getBranchHead(rec.repoRoot, rec.baseBranch); }
+  catch (e) { return `cannot read ${rec.baseBranch}: ${(e as Error).message.slice(0, 200)}`; }
+  if (head === rec.postSha) return null;
+  return `${rec.baseBranch} is on ${head.slice(0, 8)}, not the merge ${rec.postSha.slice(0, 8)}`;
+}
+
 /**
  * Boot-time crashed-merge guard — the runtime half of the merge safety net.
  *
@@ -143,6 +167,9 @@ export function confirmMergeBoot(): void {
  *     the base branch to the pre-merge SHA and rebuild (so both `tsx src` and
  *     `node dist` runs pick up the good code on the next boot), then clear the
  *     pending flag.
+ *   - It resets only a branch still on the merge (postSha). If the branch has
+ *     moved since (a pull, a later update), the record is cleared and nothing
+ *     is reset: the reset would discard every commit after the merge.
  *
  * The merge commit (postSha) is logged so the operator can redo it if the revert
  * was unwanted. Entirely best-effort: it must never throw out of the boot path.
@@ -175,6 +202,12 @@ export async function revertPendingMergeIfCrashed(): Promise<{ reverted: boolean
         );
         return { reverted: false, detail: "auto-revert skipped: working tree dirty (uncommitted changes preserved)" };
       }
+      const moved = branchMovedOffMerge(rec);
+      if (moved) {
+        logger.warn(`[self-edit.rollback] merge ${rec.postSha.slice(0, 8)} did not bind on the last boot, but ${moved} — auto-revert skipped, record cleared`);
+        settleRecord(rec);
+        return { reverted: false, detail: `auto-revert skipped: ${moved}` };
+      }
       logger.warn(
         [
           `─────────────────────────────────────────────`,
@@ -192,12 +225,7 @@ export async function revertPendingMergeIfCrashed(): Promise<{ reverted: boolean
         const rebuilt = await runRepoBuildAsync(rec.repoRoot, 5 * 60_000);
         detail += rebuilt.ok ? "; rebuilt" : `; rebuild FAILED: ${rebuilt.detail.slice(0, 200)}`;
       }
-      rec.bootPending = false;
-      rec.surfaced = true;
-      if (rec.landingPending) {
-        if (rec.previousRecord) writeMergeRecord(rec.previousRecord);
-        else rmSync(recordPath(), { force: true });
-      } else writeMergeRecord(rec);
+      settleRecord(rec);
       return { reverted: revert.ok, detail };
     }
 

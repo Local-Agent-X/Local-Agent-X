@@ -180,6 +180,67 @@ describe("self-edit-rollback", () => {
     rmSync(repo, { recursive: true, force: true });
   });
 
+  /** A real repo on `main` with one commit per label; returns each commit's sha. */
+  function repoWithCommits(...labels: string[]): { repo: string; shas: string[]; head: () => string } {
+    const repo = mkdtempSync(join(tmpdir(), "self-edit-rollback-repo-"));
+    const g = (cmd: string) => execSync(cmd, { cwd: repo, encoding: "utf-8" }).trim();
+    g("git init -b main");
+    g("git config user.email t@t.t");
+    g("git config user.name t");
+    const shas = labels.map((label) => {
+      writeFileSync(join(repo, "file.txt"), `${label}\n`);
+      g("git add -A");
+      g(`git commit -m ${label}`);
+      return g("git rev-parse HEAD");
+    });
+    return { repo, shas, head: () => g("git rev-parse HEAD") };
+  }
+
+  // 2026-11-30: an update landed b6a547b4 but never confirmed, a `git pull`
+  // then moved main on, and the next boot reset main to the pre-update commit —
+  // discarding the update AND the pull.
+  it("crashed-merge guard leaves a branch that moved past the merge alone", async () => {
+    const { prepareUpdateMerge, readLastMerge, revertPendingMergeIfCrashed } =
+      await import("../src/self-edit/rollback.js");
+    const { repo, shas: [pre, post, pulled], head } = repoWithCommits("base", "update", "pulled");
+    prepareUpdateMerge({ preSha: pre, postSha: post, baseBranch: "main", repoRoot: repo, files: 0, ts: sample.ts });
+
+    const result = await revertPendingMergeIfCrashed();
+
+    expect(result).toMatchObject({ reverted: false });
+    expect(result!.detail).toMatch(/not the merge/);
+    expect(head()).toBe(pulled);
+    expect(readLastMerge()).toBeNull();
+    rmSync(repo, { recursive: true, force: true });
+  });
+
+  it("crashed-merge guard hands back the prior record when it clears a moved landing", async () => {
+    const { prepareUpdateMerge, readLastMerge, recordMerge, revertPendingMergeIfCrashed } =
+      await import("../src/self-edit/rollback.js");
+    const { repo, shas: [pre, post] } = repoWithCommits("base", "update", "pulled");
+    recordMerge(sample);
+    prepareUpdateMerge({ preSha: pre, postSha: post, baseBranch: "main", repoRoot: repo, files: 0, ts: sample.ts });
+
+    await revertPendingMergeIfCrashed();
+
+    expect(readLastMerge()).toMatchObject({ preSha: sample.preSha, postSha: sample.postSha });
+    rmSync(repo, { recursive: true, force: true });
+  });
+
+  it("crashed-merge guard still reverts a merge the branch is on", async () => {
+    const { prepareUpdateMerge, readLastMerge, revertPendingMergeIfCrashed } =
+      await import("../src/self-edit/rollback.js");
+    const { repo, shas: [pre, post], head } = repoWithCommits("base", "update");
+    prepareUpdateMerge({ preSha: pre, postSha: post, baseBranch: "main", repoRoot: repo, files: 0, ts: sample.ts });
+
+    const result = await revertPendingMergeIfCrashed();
+
+    expect(result).toMatchObject({ reverted: true });
+    expect(head()).toBe(pre);
+    expect(readLastMerge()).toBeNull();
+    rmSync(repo, { recursive: true, force: true });
+  }, 6 * 60_000);
+
   it("crashed-merge guard is a no-op once boot is confirmed", async () => {
     const { recordMerge, confirmMergeBoot, revertPendingMergeIfCrashed } =
       await import("../src/self-edit/rollback.js");

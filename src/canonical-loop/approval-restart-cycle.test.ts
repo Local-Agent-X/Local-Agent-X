@@ -151,7 +151,7 @@ describe("durable approval restart cycle", () => {
 
 		const events = w.canonical.readCanonicalEvents(opId);
 		expect(events.map(e => e.type)).toEqual(["approval_requested"]);
-		expect(events[0].body).toEqual({ approvalId, toolName: "bash" });
+		expect(events[0].body).toEqual({ approvalId, toolName: "bash", context: "test ask" });
 	});
 
 	it("step 2 — simulated crash: fresh process state, column + events survive on disk", async () => {

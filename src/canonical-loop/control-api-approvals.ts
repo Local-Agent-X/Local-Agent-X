@@ -40,6 +40,8 @@ import { writeSignalColumn } from "./control-api.js";
 import { emit } from "./event-emitter.js";
 import type { PendingApprovalRecord } from "./types.js";
 
+const CONTEXT_CHARS = 400;
+
 /**
  * Durably record an op-scoped approval ask: write the pendingApproval signal
  * column (latest-wins) and append the `approval_requested` canonical event.
@@ -51,9 +53,13 @@ export function recordApprovalRequested(opId: string, record: PendingApprovalRec
   // OP-9: merge onto the LATEST disk state under the per-op lock so a
   // concurrent pause/cancel/redirect from another writer is preserved.
   writeSignalColumn(opId, op, (c) => { c.pendingApproval = record; });
+  // The card's line says which gate asked and why. The column is cleared when
+  // the card settles, so without it here no record could say afterwards what
+  // the user was asked about (counting cards per gate, 2026-11-30).
   emit(opId, "approval_requested", {
     approvalId: record.approvalId,
     toolName: record.toolName,
+    ...(record.context ? { context: record.context.slice(0, CONTEXT_CHARS) } : {}),
   });
 }
 

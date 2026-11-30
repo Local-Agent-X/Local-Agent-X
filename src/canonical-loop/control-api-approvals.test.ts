@@ -107,7 +107,18 @@ describe("pendingApproval signal column", () => {
     expect(readOp(opId)?.canonical?.pendingApproval).toEqual(rec);
     const evs = eventsOf(opId, "approval_requested");
     expect(evs).toHaveLength(1);
-    expect(evs[0].body).toEqual({ approvalId: "apr-a", toolName: "delete_file" });
+    // The card's line rides along, so a settled card still says why it asked.
+    expect(evs[0].body).toEqual({ approvalId: "apr-a", toolName: "delete_file", context: "irreversible" });
+  });
+
+  it("clips a long card line in the event and leaves it out when there is none", () => {
+    const opId = uid("op-ctx");
+    writeOp(mkOp(opId));
+    recordApprovalRequested(opId, { ...record("apr-long"), context: "x".repeat(900) });
+    recordApprovalRequested(opId, { ...record("apr-none"), context: undefined });
+    const [long, none] = eventsOf(opId, "approval_requested");
+    expect((long.body as { context: string }).context).toHaveLength(400);
+    expect(none.body).toEqual({ approvalId: "apr-none", toolName: "bash" });
   });
 
   it("survives a worker persistOpKeepingSignals RMW from a stale in-memory op", () => {

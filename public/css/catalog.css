@@ -1,0 +1,87 @@
+/* Tools & Integrations as a catalog (settings-catalog.js): a search, a
+   filter, sections of apps, and a panel per app. Theme tokens only, so light,
+   dark and custom themes all carry it; the one exception is each app's own
+   brand colour on its tile. */
+
+#stab-integrations.tab-pane { max-width: 1040px; }
+/* The list held a card grid before (app.css); it now holds sections. */
+#stab-integrations #integrations-list { display: block; }
+.cat [hidden] { display: none !important; }
+
+.cat-head { margin: 2px 0 6px; }
+.cat-title { font-size: 1.45rem; font-weight: 650; color: var(--text); margin: 0 0 4px; letter-spacing: -.01em; font-family: var(--font); }
+.cat-sub { font-size: .85rem; color: var(--muted); margin: 0; }
+
+.cat-bar { position: sticky; top: 0; z-index: 2; display: flex; flex-wrap: wrap; gap: 10px; align-items: center; padding: 12px 0; background: var(--bg); }
+.cat-search { flex: 1 1 300px; display: flex; align-items: center; gap: 8px; height: 38px; padding: 0 12px; background: var(--input-bg); border: 1px solid var(--border); border-radius: 10px; }
+.cat-search:focus-within { border-color: var(--accent); }
+.cat-search svg { flex: none; color: var(--muted); }
+.cat-search input { flex: 1; min-width: 0; border: 0; outline: 0; background: transparent; color: var(--text); font: inherit; font-size: .88rem; }
+.cat-chips { display: flex; gap: 2px; max-width: 100%; overflow-x: auto; scrollbar-width: none; padding: 3px; background: var(--surface-2); border: 1px solid var(--border); border-radius: 10px; }
+.cat-chip { border: 0; background: transparent; color: var(--muted); font: inherit; font-size: .8rem; padding: 6px 12px; border-radius: 7px; cursor: pointer; white-space: nowrap; }
+.cat-chip:hover { color: var(--text); }
+.cat-chip.active { background: var(--surface); color: var(--text); font-weight: 600; box-shadow: 0 1px 2px rgba(0, 0, 0, .1); }
+
+.cat-section { margin: 20px 0 6px; }
+.cat-section-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin-bottom: 4px; }
+.cat-section-head h3 { margin: 0; font-size: 1rem; font-weight: 650; color: var(--text); font-family: var(--font); }
+.cat-section-head p { margin: 2px 0 0; font-size: .78rem; color: var(--muted); }
+.cat-count { font-size: .75rem; color: var(--muted); white-space: nowrap; }
+.cat-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 380px), 1fr)); column-gap: 28px; }
+
+.cat-row { display: flex; align-items: center; gap: 12px; width: 100%; padding: 12px 8px; text-align: left; color: inherit; font: inherit; background: transparent; border: 0; border-bottom: 1px solid var(--border); cursor: pointer; }
+.cat-row:hover, .cat-row:focus-visible { background: var(--hover); border-radius: 8px; outline: none; }
+.cat-tile { flex: none; display: grid; place-items: center; width: 36px; height: 36px; border-radius: 9px; font-family: var(--font); font-size: .95rem; font-weight: 700; color: #fff; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text) 16%, transparent); }
+.cat-tile.lg { width: 48px; height: 48px; border-radius: 12px; font-size: 1.25rem; }
+.cat-row-body { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.cat-row-name { font-size: .9rem; font-weight: 600; color: var(--text); }
+.cat-row-desc { margin-top: 2px; font-size: .8rem; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cat-row-meta { margin-top: 3px; font-size: .72rem; color: var(--muted); }
+.cat-state { flex: none; display: inline-flex; align-items: center; gap: 5px; font-size: .75rem; }
+.cat-state.on { color: var(--ok); }
+.cat-state.off { color: var(--accent); }
+.cat-state.soon { color: var(--muted); }
+.cat-empty { padding: 20px 8px; font-size: .85rem; color: var(--muted); }
+
+/* The MCP, plugin and add-your-own sections keep their own controls. */
+.cat-list > * + * { margin-top: 8px; }
+.cat-add { margin-top: 12px; padding: 0 16px; background: var(--surface); border: 1px solid var(--border); border-radius: 10px; }
+.cat-add > summary { padding: 12px 0; font-size: .85rem; font-weight: 600; color: var(--text); cursor: pointer; list-style: none; }
+.cat-add > summary::-webkit-details-marker { display: none; }
+.cat-add > summary::before { content: "+"; display: inline-block; width: 18px; color: var(--accent); }
+.cat-add[open] > summary::before { content: "\2212"; }
+.cat-add[open] { padding-bottom: 14px; }
+
+/* One app's panel. */
+.cat-scrim { position: fixed; inset: 0; z-index: 9000; display: flex; justify-content: flex-end; background: rgba(10, 10, 20, .32); }
+.cat-panel { width: min(460px, 100%); height: 100%; overflow-y: auto; padding: 22px 24px 32px; background: var(--surface); border-left: 1px solid var(--border); box-shadow: -12px 0 32px rgba(0, 0, 0, .12); animation: cat-in .18s ease-out; outline: none; }
+@keyframes cat-in { from { transform: translateX(24px); opacity: 0; } to { transform: none; opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .cat-panel { animation: none; } }
+.cat-panel-head { display: flex; align-items: flex-start; gap: 14px; }
+.cat-panel-head h2 { margin: 0; font-size: 1.2rem; color: var(--text); font-family: var(--font); }
+.cat-panel-by { margin-top: 3px; font-size: .78rem; color: var(--muted); }
+.cat-close { margin-left: auto; padding: 2px 8px; font-size: 1.4rem; line-height: 1; color: var(--muted); background: transparent; border: 0; border-radius: 6px; cursor: pointer; }
+.cat-close:hover { color: var(--text); background: var(--hover); }
+.cat-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 18px 0 4px; }
+.cat-btn { padding: 8px 16px; font: inherit; font-size: .82rem; font-weight: 600; color: var(--text); background: var(--surface); border: 1px solid var(--border); border-radius: 8px; cursor: pointer; }
+.cat-btn:hover { background: var(--hover); }
+.cat-btn.primary { color: var(--bg); background: var(--accent); border-color: var(--accent); }
+.cat-btn.primary:hover { filter: brightness(1.08); }
+.cat-btn.danger { color: var(--danger); }
+.cat-pill { padding: 3px 10px; font-size: .72rem; color: var(--muted); background: var(--surface-2); border: 1px solid var(--border); border-radius: 999px; }
+.cat-result { margin-top: 10px; padding: 10px 12px; font-size: .8rem; line-height: 1.5; border-radius: 8px; }
+.cat-result.ok { color: var(--ok); background: color-mix(in srgb, var(--ok) 12%, transparent); }
+.cat-result.bad { color: var(--danger); background: var(--danger-bg); }
+.cat-result.busy { color: var(--muted); background: var(--surface-2); }
+.cat-block { margin-top: 20px; }
+.cat-block h4, .cat-block > summary { margin: 0 0 8px; font-size: .72rem; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+.cat-block > summary { cursor: pointer; }
+.cat-block p { margin: 0; font-size: .86rem; line-height: 1.55; color: var(--text); }
+.cat-block p + p { margin-top: 8px; }
+.cat-can { margin: 0; padding: 0; list-style: none; }
+.cat-can li { padding: 6px 0; font-size: .84rem; color: var(--text); border-bottom: 1px dashed var(--border); }
+.cat-can li span { font-size: .76rem; color: var(--muted); }
+.cat-can li.later { color: var(--muted); }
+.cat-steps { padding: 12px 14px; font-size: .82rem; line-height: 1.7; color: var(--text); white-space: pre-wrap; background: var(--surface-2); border: 1px solid var(--border); border-radius: 8px; }
+.cat-link { font-size: .82rem; color: var(--accent); text-decoration: none; }
+.cat-link:hover { text-decoration: underline; }

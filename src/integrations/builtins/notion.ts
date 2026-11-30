@@ -5,6 +5,7 @@ export const notionIntegration: IntegrationDeclaration = {
   name: "Notion",
   icon: "📝",
   description: "Databases, pages, blocks — manage your Notion workspace",
+  category: "work",
   authType: "bearer_token",
   authInstructions: "1. Go to notion.so/my-integrations\n2. Create New Integration\n3. Give it a name and select your workspace\n4. Copy the Internal Integration Secret\n5. In Notion, share the pages/databases you want accessible with your integration",
   baseUrl: "https://api.notion.com/v1",

@@ -9,6 +9,7 @@ export const ebayIntegration: IntegrationDeclaration = {
   name: "eBay",
   icon: "🛒",
   description: "Search eBay listings and read item details. Your orders and inventory need sign-in, which LAX can't do yet",
+  category: "commerce",
   authType: "bearer_token",
   authInstructions: "1. Go to developer.ebay.com and sign in (create a developer account if you have none)\n2. Open Application Keys and create a Production keyset. If eBay asks about marketplace account deletion notifications, apply for the exemption: this integration stores no eBay user data\n3. Copy the App ID (Client ID) and the Cert ID (Client Secret)\n4. Paste both below. LAX trades them for short-lived tokens itself",
   baseUrl: "https://api.ebay.com",

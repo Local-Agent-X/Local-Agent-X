@@ -5,6 +5,7 @@ export const twitterIntegration: IntegrationDeclaration = {
   name: "X",
   icon: "𝕏",
   description: "Read posts and look up profiles on X. Posting needs sign-in, which LAX can't do yet",
+  category: "media",
   authType: "bearer_token",
   authInstructions: "1. Go to developer.x.com\n2. Sign up for a developer account\n3. Create a Project and App\n4. Under Keys and tokens, generate the Bearer Token and copy it\n\nThis token reads only. X charges for API reads: if Test says X refused this read, your X API plan doesn't include it.",
   baseUrl: "https://api.x.com/2",

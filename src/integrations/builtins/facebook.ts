@@ -5,6 +5,7 @@ export const facebookIntegration: IntegrationDeclaration = {
   name: "Facebook",
   icon: "📘",
   description: "Pages, posts, insights — Meta's Graph API for Facebook",
+  category: "media",
   authType: "bearer_token",
   authInstructions: "1. Go to developers.facebook.com\n2. Create an App (Business type)\n3. Add Facebook Login product\n4. Go to Graph API Explorer\n5. Generate a User Access Token with pages_manage_posts, pages_read_engagement\n6. For long-lived tokens: exchange via /oauth/access_token",
   baseUrl: "https://graph.facebook.com/v21.0",

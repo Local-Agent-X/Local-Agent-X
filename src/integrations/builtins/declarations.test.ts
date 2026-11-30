@@ -20,6 +20,12 @@ const EXAMPLE_SITE: Record<string, string> = {
 const withSite = (d: IntegrationDeclaration, template: string) =>
   d.site ? template.split(`{{${d.site.name}}}`).join(EXAMPLE_SITE[d.site.name]) : template;
 
+describe("every built-in", () => {
+  it("has a category, which files it in Settings' catalog", () => {
+    expect(BUILTIN_INTEGRATIONS.filter((d) => !d.category).map((d) => d.id)).toEqual([]);
+  });
+});
+
 describe("every HTTP built-in", () => {
   it.each(http.map((d) => [d.id, d] as const))("%s declares where its credential goes and a check that needs nothing else", (_id, d) => {
     expect(d.auth).toBeDefined();

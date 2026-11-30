@@ -31,6 +31,7 @@ export const githubIntegration: IntegrationDeclaration = {
   name: "GitHub",
   icon: "🐙",
   description: "Repositories, pull requests and issues through the GitHub API, with the access your token grants",
+  category: "developer",
   authType: "bearer_token",
   authInstructions: [
     "Sign in first. Sign in with GitHub through your computer's git login. On a Mac or Linux the agent then pushes the way a developer does: in chat, each push is reviewed before it goes out, and a push that needs your yes shows that review on a card.",

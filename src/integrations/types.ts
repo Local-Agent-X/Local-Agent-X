@@ -111,6 +111,11 @@ export interface IntegrationCheck {
   okField?: string;
 }
 
+/** Where Settings' catalog files an integration. Required on every built-in
+ *  (builtins/declarations.test.ts); a custom integration has none and is
+ *  listed under Custom. */
+export type IntegrationCategory = "developer" | "work" | "communication" | "commerce" | "media";
+
 /**
  * A service that lives at the user's own address (their Shopify store, their
  * Atlassian site): the one value the user gives at setup, which fills
@@ -137,6 +142,7 @@ export interface IntegrationDeclaration {
   name: string;
   icon: string;
   description: string;
+  category?: IntegrationCategory;
   authType: "oauth2" | "api_key" | "bearer_token" | "bot_token";
   authInstructions: string;
   baseUrl: string;

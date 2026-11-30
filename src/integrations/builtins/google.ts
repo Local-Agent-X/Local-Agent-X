@@ -39,6 +39,7 @@ export const googleIntegration: IntegrationDeclaration = {
   name: "YouTube Data API",
   icon: "🔍",
   description: "Search YouTube videos, channels and playlists with a Google API key",
+  category: "media",
   authType: "api_key",
   authInstructions: "1. Go to console.cloud.google.com\n2. Create a project\n3. Enable the YouTube Data API v3\n4. Create credentials → API key\n5. Copy the API key",
   baseUrl: "https://www.googleapis.com",

@@ -5,6 +5,7 @@ export const instagramIntegration: IntegrationDeclaration = {
   name: "Instagram",
   icon: "📷",
   description: "Publish media, read insights, manage Instagram via Meta's Graph API",
+  category: "media",
   authType: "bearer_token",
   authInstructions: "1. Go to developers.facebook.com\n2. Create an App (Business type)\n3. Add Instagram Graph API product\n4. Connect your Instagram Business/Creator account to a Facebook Page\n5. Generate token in Graph API Explorer with instagram_basic, instagram_content_publish\n6. Get your Instagram Business Account ID from /me/accounts → page_id → ?fields=instagram_business_account",
   baseUrl: "https://graph.facebook.com/v21.0",

@@ -15,6 +15,7 @@ export const shopifyIntegration: IntegrationDeclaration = {
   name: "Shopify",
   icon: "🛍️",
   description: "Orders, products, customers and inventory in your Shopify store, read-only unless you grant more",
+  category: "commerce",
   authType: "bearer_token",
   authInstructions: [
     "1. Open dev.shopify.com/dashboard, signed in with your store's Shopify account, and create an app named Local Agent X",
@@ -55,6 +56,7 @@ export const stripeIntegration: IntegrationDeclaration = {
   name: "Stripe",
   icon: "💳",
   description: "Your Stripe balance, payments, customers, invoices and payouts, read-only unless you give the key more",
+  category: "commerce",
   authType: "api_key",
   authInstructions: "1. Open dashboard.stripe.com/apikeys\n2. Create restricted key: name it Local Agent X\n3. Set Read on Balance, Charges and Refunds, Customers, Invoices, PaymentIntents and Payouts; leave everything else at None, so the agent can't move money\n4. Create key, copy it (rk_live_...) and paste it below",
   baseUrl: "https://api.stripe.com/v1",

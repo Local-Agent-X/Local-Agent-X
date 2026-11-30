@@ -9,6 +9,7 @@ export const spotifyIntegration: IntegrationDeclaration = {
   name: "Spotify",
   icon: "🎵",
   description: "Search Spotify's catalog: songs, artists, albums and public playlists. Playback and your own playlists need sign-in, which LAX can't do yet",
+  category: "media",
   authType: "bearer_token",
   authInstructions: "1. Go to developer.spotify.com/dashboard and sign in\n2. Create app: any name and description; for Redirect URI enter http://127.0.0.1:8888/callback (the form needs one, LAX doesn't use it); tick Web API\n3. Open the app's Settings\n4. Copy the Client ID, then View client secret and copy that\n5. Paste both below. LAX trades them for short-lived tokens itself",
   baseUrl: "https://api.spotify.com/v1",

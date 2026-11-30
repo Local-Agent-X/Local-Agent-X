@@ -103,6 +103,22 @@ describe("integration install modal", () => {
     expect(window.document.getElementById("install-modal")).toBeNull();
   });
 
+  // The install route answers a refusal with { error } rather than failing the
+  // request, so the form used to close as if it had worked.
+  it("shows the server's refusal in the form and keeps it open with the values", async () => {
+    const { window, inputs } = await setup(MULTI);
+    (window as unknown as Record<string, unknown>).apiPost = vi.fn(async () => ({ error: "\"evil.example/x\" is not a valid Email address" }));
+    inputs[0].value = "smtp-secret";
+    inputs[2].value = "evil.example/x";
+
+    await window.eval("doInstallIntegration('email')") as Promise<void>;
+
+    const box = window.document.querySelector("#install-modal [data-install-error]") as unknown as HTMLElement;
+    expect(box.style.display).toBe("block");
+    expect(box.textContent).toBe("\"evil.example/x\" is not a valid Email address");
+    expect(inputs[2].value).toBe("evil.example/x");
+  });
+
   it("masks secret fields and leaves a non-secret config field readable", async () => {
     const { inputs } = await setup(MULTI);
 

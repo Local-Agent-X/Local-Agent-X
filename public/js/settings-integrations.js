@@ -212,26 +212,8 @@ async function loadIntegrations() {
   try {
     const list = await apiJson('/api/integrations');
     if (!Array.isArray(list) || list.length === 0) { el.innerHTML = '<p style="color:var(--muted)">No integrations available. Restart the server if you just updated.</p>'; return; }
-    el.innerHTML = list.map(i => `
-      <div style="display:flex;align-items:center;justify-content:space-between;padding:12px;border:1px solid var(--border);border-radius:8px;background:var(--bg2)">
-        <div style="display:flex;align-items:center;gap:10px;flex:1">
-          <span style="font-size:1.4rem">${esc(i.icon || '🔌')}</span>
-          <div>
-            <div style="font-family:var(--mono);font-size:.85rem;font-weight:600;color:var(--text)">${esc(i.name)}</div>
-            <div style="font-size:.7rem;color:var(--muted);margin-top:2px">${esc(i.description)}</div>
-          </div>
-        </div>
-        <div style="display:flex;align-items:center;gap:8px">
-          <span style="font-size:.65rem;padding:3px 8px;border-radius:4px;background:${i.installed ? 'var(--accent)' : 'var(--border)'};color:${i.installed ? '#000' : 'var(--muted)'}" ${i.needsSignIn ? `title="${esc(i.needsSignIn)}"` : ''}>${i.installed ? 'CONNECTED' : i.needsSignIn ? 'NEEDS SIGN-IN (COMING)' : 'NOT SET UP'}</span>
-          ${i.needsSignIn && !i.installed ? '' : i.installed
-            ? `<button class="btn" onclick="testIntegration('${esc(i.id)}')" title="Test" style="padding:4px 8px;font-size:.7rem">Test</button>
-               <button class="btn" onclick="uninstallIntegration('${esc(i.id)}')" title="Disconnect" style="padding:4px 8px;font-size:.7rem;color:var(--danger)">&#10005;</button>`
-            : `<button class="btn" onclick="showInstallModal('${esc(i.id)}')" style="padding:4px 10px;font-size:.7rem;color:var(--accent)" aria-label="Set up ${esc(i.name)}">Set Up ${esc(i.name)}</button>`
-          }
-          ${!i.builtin ? `<button class="btn" onclick="deleteIntegration('${esc(i.id)}')" title="Remove" style="padding:4px 8px;font-size:.7rem;color:var(--danger)">🗑</button>` : ''}
-        </div>
-      </div>
-    `).join('');
+    // Drawn as a catalog: settings-catalog.js.
+    renderIntegrationCatalog(list);
   } catch (e) {
     el.innerHTML = '<p style="color:var(--danger)">Failed to load integrations.</p>';
   }
@@ -280,6 +262,7 @@ async function showInstallModal(id) {
           </div>
           ${saved.length > 0 && saved.length === credentials.filter(c => c.secret !== false).length ? `<div style="font-size:.72rem;color:var(--text);margin-bottom:12px">Your key is already saved. Press Connect to use it, or paste a new one to replace it.</div>` : ''}
           ${fields}
+          <div data-install-error role="alert" style="display:none;color:var(--danger);font-size:.75rem;margin-bottom:12px"></div>
           ${config.docsUrl ? `<div style="margin-bottom:16px"><a href="${/^https?:\/\//i.test(config.docsUrl || '') ? esc(config.docsUrl) : '#'}" target="_blank" style="font-size:.72rem;color:var(--accent)">📄 Official API Docs →</a></div>` : ''}
           <div style="display:flex;gap:8px;justify-content:flex-end">
             <button class="action-btn secondary" onclick="document.getElementById('install-modal').remove()">Cancel</button>
@@ -305,9 +288,18 @@ async function doInstallIntegration(id) {
   const secretValues = {};
   for (const entry of entries) secretValues[entry.name] = entry.value;
   try {
-    await apiPost('/api/integrations/install', { id, secretValues });
+    const result = await apiPost('/api/integrations/install', { id, secretValues });
+    // The route answers a refusal (a store name that isn't one, a missing
+    // value) with { error }, not a throw: say it in the form, keep the values.
+    if (result && result.error) {
+      const box = document.querySelector('#install-modal [data-install-error]');
+      if (box) { box.textContent = result.error; box.style.display = 'block'; } else alert('Set up failed: ' + result.error);
+      return;
+    }
     document.getElementById('install-modal')?.remove();
-    loadIntegrations();
+    await loadIntegrations();
+    // Set up from an app's panel: show it connected, and prove it.
+    if (document.getElementById('cat-panel-scrim')) testIntegration(id);
   } catch (e) {
     alert('Install failed: ' + e.message);
   }
@@ -322,16 +314,21 @@ async function uninstallIntegration(id) {
   } catch (e) { alert('Failed: ' + e.message); }
 }
 
+/** Test an integration's credential. The answer goes in the app's panel when
+ *  one is open, else in an alert. */
 async function testIntegration(id) {
+  const box = document.getElementById('cat-result');
+  const show = (state, text) => {
+    if (box?.isConnected) { box.hidden = false; box.className = 'cat-result ' + state; box.textContent = text; }
+    else if (state !== 'busy') alert(text);
+  };
+  show('busy', 'Testing…');
   try {
     const r = await apiPost('/api/integrations/test', { id });
-    if (r.ok) {
-      alert('Connection successful! (HTTP ' + r.status + ')');
-    } else {
-      alert('Connection failed: ' + (r.reason || r.error || 'HTTP ' + r.status + ' ' + r.statusText));
-    }
+    if (r.ok) show('ok', 'Connected: the service accepted the credential (HTTP ' + r.status + ').');
+    else show('bad', 'Not working: ' + (r.reason || r.error || 'HTTP ' + r.status + ' ' + r.statusText));
   } catch (e) {
-    alert('Test failed: ' + e.message);
+    show('bad', 'Test failed: ' + e.message);
   }
 }
 
@@ -339,6 +336,7 @@ async function deleteIntegration(id) {
   if (!confirm('Remove this custom integration?')) return;
   try {
     await apiFetch('/api/integrations/' + id, { method: 'DELETE' });
+    if (typeof closeCatalogApp === 'function') closeCatalogApp();
     loadIntegrations();
   } catch (e) { alert('Failed: ' + e.message); }
 }

@@ -5,6 +5,7 @@ export const slackIntegration: IntegrationDeclaration = {
   name: "Slack",
   icon: "💬",
   description: "Send messages and list channels and members in your Slack workspace",
+  category: "communication",
   authType: "bot_token",
   authInstructions: "1. Go to api.slack.com/apps\n2. Create New App → From Scratch\n3. Go to OAuth & Permissions\n4. Under Bot Token Scopes add: chat:write, channels:read, users:read\n5. Install to workspace\n6. Copy the Bot User OAuth Token (xoxb-...)\n7. In Slack, invite the app to each channel it should post in (/invite @your-app)",
   baseUrl: "https://slack.com/api",

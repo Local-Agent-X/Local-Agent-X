@@ -30,9 +30,12 @@
  * calls setsid() leaves the group and is not proven; a reused pid is not the
  * shell (liveGroups).
  */
-import { execFileSync } from "node:child_process";
+import { execFile, execFileSync } from "node:child_process";
 import { readdirSync, readFileSync, readlinkSync, realpathSync } from "node:fs";
+import { promisify } from "node:util";
 import { msysParentLinks } from "../msys-process-links.js";
+
+const execFileAsync = promisify(execFile);
 
 export interface Listener { port: number; pid: number }
 /** `pgid`: the process group, where the table reports it (Linux, macOS). */
@@ -48,20 +51,28 @@ const GROUPS_CAP = 1024;
 let cache: { at: number; ports: Set<string> } | null = null;
 let socketCache: { at: number; paths: Set<string> } | null = null;
 const CACHE_MS = 3000;
+// Bumped whenever the owned set changes: an answer computed from a table read
+// before the change is not kept.
+let ownedEpoch = 0;
+let refreshing: Promise<void> | null = null;
+
+function ownedChanged(): void {
+	ownedEpoch++;
+	cache = null;
+	socketCache = null;
+}
 
 export function registerOwnedProcess(pid: number | null | undefined): void {
 	if (typeof pid === "number" && pid > 0) {
 		ownedPids.add(pid);
-		cache = null;
-		socketCache = null;
+		ownedChanged();
 	}
 }
 
 export function unregisterOwnedProcess(pid: number | null | undefined): void {
 	if (typeof pid === "number") {
 		ownedPids.delete(pid);
-		cache = null;
-		socketCache = null;
+		ownedChanged();
 	}
 }
 
@@ -71,8 +82,7 @@ export function registerOwnedGroup(pid: number | null | undefined): void {
 	if (typeof pid !== "number" || pid <= 0) return;
 	ownedGroups.add(pid);
 	for (const g of ownedGroups) { if (ownedGroups.size <= GROUPS_CAP) break; ownedGroups.delete(g); }
-	cache = null;
-	socketCache = null;
+	ownedChanged();
 }
 
 /** The groups still held by a live process. A group whose id a live process
@@ -162,10 +172,15 @@ export function parsePs(out: string): Proc[] {
 	return procs;
 }
 
-function query(): { listeners: Listener[]; procs: Proc[] } {
-	const opts = { encoding: "utf-8" as const, timeout: 5000, windowsHide: true };
+type OsTables = { listeners: Listener[]; procs: Proc[] };
+const QUERY_OPTS = { encoding: "utf-8" as const, timeout: 5000, windowsHide: true };
+const WIN_ARGS = ["-NoProfile", "-NonInteractive", "-Command", WIN_SCRIPT];
+const LSOF_ARGS = ["-nP", "-iTCP", "-sTCP:LISTEN", "-F", "pn"];
+const PS_ARGS = ["-eo", "pid=,ppid=,pgid="];
+
+function query(): OsTables {
 	if (process.platform === "win32") {
-		const table = parseWinTable(execFileSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", WIN_SCRIPT], opts));
+		const table = parseWinTable(execFileSync("powershell.exe", WIN_ARGS, QUERY_OPTS));
 		return { listeners: table.listeners, procs: withParentLinks(table.procs, msysParentLinks()) };
 	}
 	// Linux from /proc alone: a minimal container has neither lsof nor ps
@@ -173,9 +188,34 @@ function query(): { listeners: Listener[]; procs: Proc[] } {
 	// lsof ENOENT", so the agent's own QEMU port was nobody's).
 	if (process.platform === "linux") return queryLinux();
 	return {
-		listeners: parseLsof(execFileSync("lsof", ["-nP", "-iTCP", "-sTCP:LISTEN", "-F", "pn"], opts)),
-		procs: parsePs(execFileSync("ps", ["-eo", "pid=,ppid=,pgid="], opts)),
+		listeners: parseLsof(execFileSync("lsof", LSOF_ARGS, QUERY_OPTS)),
+		procs: parsePs(execFileSync("ps", PS_ARGS, QUERY_OPTS)),
 	};
+}
+
+/** query() without holding the server's thread while the OS answers. The
+ *  Windows script takes about two seconds (the whole process table, 1,657
+ *  processes on the dev box, 2026-11-30); run synchronously it froze the
+ *  server for that long on every tool call while a process_start session
+ *  lived. /proc is read in place: it is fast. */
+async function queryAsync(): Promise<OsTables> {
+	if (process.platform === "win32") {
+		const { stdout } = await execFileAsync("powershell.exe", WIN_ARGS, QUERY_OPTS);
+		const table = parseWinTable(stdout);
+		return { listeners: table.listeners, procs: withParentLinks(table.procs, msysParentLinks()) };
+	}
+	if (process.platform === "linux") return queryLinux();
+	const [lsof, ps] = await Promise.all([execFileAsync("lsof", LSOF_ARGS, QUERY_OPTS), execFileAsync("ps", PS_ARGS, QUERY_OPTS)]);
+	return { listeners: parseLsof(lsof.stdout), procs: parsePs(ps.stdout) };
+}
+
+let tables: { now: () => OsTables; later: () => Promise<OsTables> } = { now: query, later: queryAsync };
+
+/** Test seam: the OS queries (`undefined` restores the real ones). */
+export function _setOwnedListenerQueriesForTest(fake?: { now: () => OsTables; later: () => Promise<OsTables> }): void {
+	tables = fake ?? { now: query, later: queryAsync };
+	cache = null;
+	refreshing = null;
 }
 
 /** The pids listening on a TCP `port`, read from /proc (Linux only; null
@@ -193,26 +233,61 @@ export function linuxListeningPids(port: number): number[] | null {
  *  descendants from orphans (dev-server-readiness reclaimPort). Throws when
  *  the OS query fails; the caller decides what a missing table means. */
 export function processTable(): Proc[] {
-	return query().procs;
+	return tables.now().procs;
+}
+
+function nothingOwned(): boolean {
+	return ownedPids.size === 0 && ownedGroups.size === 0;
+}
+
+function fresh(): boolean {
+	return cache !== null && Date.now() - cache.at < CACHE_MS;
+}
+
+function portsFrom(read: () => OsTables): Set<string> {
+	try {
+		const { listeners, procs } = read();
+		return portsOwnedBy(listeners, procs, ownedPids, pruneGroups(procs));
+	} catch {
+		return new Set();
+	}
 }
 
 /**
  * Loopback ports currently held by a process_start session or its descendants.
  * Empty (and free) when no session is live; otherwise read from the OS at most
  * once per CACHE_MS. A query failure yields the empty set: no evidence, no port.
+ * Synchronous for the security layer's decisions; the tool-call pipeline makes
+ * it current first (ownedLoopbackPortsCurrent), so this reads the OS itself
+ * only for a caller outside the pipeline that finds the answer stale.
  */
 export function ownedLoopbackPorts(): Set<string> {
-	if (ownedPids.size === 0 && ownedGroups.size === 0) return new Set();
-	if (cache && Date.now() - cache.at < CACHE_MS) return cache.ports;
-	let ports: Set<string>;
-	try {
-		const { listeners, procs } = query();
-		ports = portsOwnedBy(listeners, procs, ownedPids, pruneGroups(procs));
-	} catch {
-		ports = new Set();
-	}
-	cache = { at: Date.now(), ports };
+	if (nothingOwned()) return new Set();
+	if (fresh()) return cache!.ports;
+	const at = Date.now();
+	const ports = portsFrom(tables.now);
+	cache = { at, ports };
 	return ports;
+}
+
+/**
+ * Bring ownedLoopbackPorts' answer up to date without holding the server's
+ * thread: the OS is read with an asynchronous query, and the answer is kept,
+ * dated from when the read began, unless the owned set changed meanwhile.
+ * Resolves at once when nothing is owned or the answer is fresh; concurrent
+ * callers share one read. Never rejects.
+ */
+export function ownedLoopbackPortsCurrent(): Promise<void> {
+	if (nothingOwned() || fresh()) return Promise.resolve();
+	refreshing ??= (async () => {
+		const at = Date.now();
+		const epoch = ownedEpoch;
+		let read: OsTables | null = null;
+		try { read = await tables.later(); } catch { /* no evidence, no port, as the synchronous read */ }
+		if (epoch !== ownedEpoch) return;
+		cache = { at, ports: read ? portsFrom(() => read!) : new Set() };
+	})().finally(() => { refreshing = null; });
+	return refreshing;
 }
 
 /** Drop the groups no live process holds, and return the rest. */

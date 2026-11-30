@@ -28,6 +28,7 @@ import { outboundIsTaintFree, withoutUntrustedContent } from "./taint-scope.js";
 import { kernelDenyBlocker, kernelDenyResult } from "./kernel-block.js";
 import { rewritePathForWorktree, searchOutsideWorktree } from "./worktree-paths.js";
 import { blocked } from "../tools/result-helpers.js";
+import { ownedLoopbackPortsCurrent } from "../tools/owned-listeners.js";
 
 export { egressGuardGate, dataLineageGate, canaryEgressGate } from "./egress-gates.js";
 // Tool lookup + arg validation live in arg-validation.ts;
@@ -372,6 +373,10 @@ async function securityAndValidationGates(ctx: ToolCallContext): Promise<PhaseOu
   outcome = await validateArgs(ctx);
   if (outcome.kind !== "continue") return outcome;
 
+  // The security layer's decisions below read, synchronously, the loopback
+  // ports the agent's own servers hold. Reading them is an OS query of about
+  // two seconds on Windows: done here it waits without freezing the server.
+  await ownedLoopbackPortsCurrent();
   outcome = await ariKernelGate(ctx);
   if (outcome.kind !== "continue") return outcome;
   outcome = sessionPolicyGate(ctx);

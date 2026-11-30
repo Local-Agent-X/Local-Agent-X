@@ -1,7 +1,7 @@
 import { describe, it, expect, afterEach } from "vitest";
 import {
-  linuxListeningPids, liveGroups, ownedLoopbackPorts, ownedUnixSockets, parseLsof, parseProcNetTcp, parseProcNetUnix, parseProcStat, parsePs, parseWinTable,
-  portsOwnedBy, registerOwnedProcess, socketsOwnedBy, unregisterOwnedProcess,
+  _setOwnedListenerQueriesForTest, linuxListeningPids, liveGroups, ownedLoopbackPorts, ownedLoopbackPortsCurrent, ownedUnixSockets, parseLsof, parseProcNetTcp,
+  parseProcNetUnix, parseProcStat, parsePs, parseWinTable, portsOwnedBy, registerOwnedProcess, socketsOwnedBy, unregisterOwnedProcess,
 } from "./owned-listeners.js";
 import { evaluateWebFetch } from "../security/layer/network-policy.js";
 
@@ -68,6 +68,91 @@ describe("ownedLoopbackPorts — no live session, no query", () => {
   it("registering a pid that owns no listener yields nothing (and never throws)", () => {
     registerOwnedProcess(424242);
     expect(ownedLoopbackPorts().size).toBe(0);
+  });
+});
+
+// 2026-11-30: with a dev server running from process_start, every tool call's
+// security check read the owned ports synchronously, and on Windows that read
+// is a ~2 s PowerShell query: the server froze 5-8 s at a time, ten times in
+// eleven minutes. The pipeline now makes the answer current asynchronously first.
+describe("ownedLoopbackPortsCurrent — the OS is read without holding the server's thread", () => {
+  const OWNER = 515151;
+  const table = { listeners: [{ port: 2024, pid: 600 }, { port: 5432, pid: 900 }], procs: [{ pid: 600, ppid: OWNER }, { pid: 900, ppid: 1 }] };
+  let syncReads = 0;
+  let asyncReads = 0;
+  let release: (() => void) | null = null;
+  const fake = (gated = false) => ({
+    now: () => { syncReads++; return table; },
+    later: () => {
+      asyncReads++;
+      return new Promise<typeof table>((done) => {
+        if (gated) release = () => done(table);
+        else setTimeout(() => done(table), 5);
+      });
+    },
+  });
+  afterEach(() => {
+    unregisterOwnedProcess(OWNER);
+    unregisterOwnedProcess(OWNER + 1);
+    _setOwnedListenerQueriesForTest(undefined);
+    syncReads = 0;
+    asyncReads = 0;
+    release = null;
+  });
+
+  it("reads asynchronously, and the synchronous answer is then that read's, with no query of its own", async () => {
+    _setOwnedListenerQueriesForTest(fake());
+    registerOwnedProcess(OWNER);
+    await ownedLoopbackPortsCurrent();
+    expect([...ownedLoopbackPorts()]).toEqual(["2024"]);
+    expect(asyncReads).toBe(1);
+    expect(syncReads).toBe(0);
+  });
+
+  it("lets the event loop turn while the OS answers, and callers in the meantime share the one read", async () => {
+    _setOwnedListenerQueriesForTest(fake(true));
+    registerOwnedProcess(OWNER);
+    let ticked = false;
+    setTimeout(() => { ticked = true; }, 0);
+    const first = ownedLoopbackPortsCurrent();
+    const second = ownedLoopbackPortsCurrent();
+    await new Promise((r) => setTimeout(r, 10));
+    expect(ticked).toBe(true);
+    expect(asyncReads).toBe(1);
+    release!();
+    await Promise.all([first, second]);
+    expect(ownedLoopbackPorts().has("2024")).toBe(true);
+    expect(syncReads).toBe(0);
+  });
+
+  it("does not keep an answer read before the owned set changed", async () => {
+    _setOwnedListenerQueriesForTest(fake(true));
+    registerOwnedProcess(OWNER);
+    const pending = ownedLoopbackPortsCurrent();
+    await new Promise((r) => setTimeout(r, 0));
+    registerOwnedProcess(OWNER + 1);
+    release!();
+    await pending;
+    ownedLoopbackPorts();
+    expect(syncReads).toBe(1);
+  });
+
+  it("reads nothing when no process is owned, or when the answer is fresh", async () => {
+    _setOwnedListenerQueriesForTest(fake());
+    await ownedLoopbackPortsCurrent();
+    expect(asyncReads).toBe(0);
+    registerOwnedProcess(OWNER);
+    await ownedLoopbackPortsCurrent();
+    await ownedLoopbackPortsCurrent();
+    expect(asyncReads).toBe(1);
+  });
+
+  it("a failed read is no evidence: no port, and never a rejection", async () => {
+    _setOwnedListenerQueriesForTest({ now: () => { syncReads++; return table; }, later: () => Promise.reject(new Error("powershell timed out")) });
+    registerOwnedProcess(OWNER);
+    await expect(ownedLoopbackPortsCurrent()).resolves.toBeUndefined();
+    expect(ownedLoopbackPorts().size).toBe(0);
+    expect(syncReads).toBe(0);
   });
 });
 

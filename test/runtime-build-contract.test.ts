@@ -16,7 +16,9 @@ const scripts = (JSON.parse(read("package.json")) as { scripts: Record<string, s
 describe("the build a user's machine runs", () => {
   it("build:runtime compiles and checks nothing", () => {
     const steps = scripts["build:runtime"]!.split("&&").map((s) => s.trim());
-    expect(steps).toContain("tsc");
+    // The compile runs tsc through node with an explicit heap
+    // (build-runtime-heap.test.ts), so it is the step that runs tsc, not a bare `tsc`.
+    expect(steps.filter((s) => /\btsc\b/.test(s))).toHaveLength(1);
     expect(steps).toContain("npm run build:ari");
     expect(steps.filter((s) => s.includes("check:"))).toEqual([]);
   });

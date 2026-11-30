@@ -21,6 +21,7 @@ const repoRoot = fileURLToPath(new URL("..", import.meta.url));
  *  modules and other copies listed here. */
 export const INSTALLER_COPIES = [
   { source: "src/desktop-contract/linux-install.ts", copy: "scripts/installer/linux-install.mjs" },
+  { source: "src/sandbox/linux-distro.ts", copy: "scripts/installer/linux-distro.mjs" },
   { source: "src/sandbox/linux-userns.ts", copy: "scripts/installer/linux-userns.mjs" },
   { source: "src/sandbox/trusted-executable.ts", copy: "scripts/installer/trusted-executable.mjs" },
 ];

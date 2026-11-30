@@ -51,7 +51,7 @@ export function checkLinuxSandbox({
   if (works) reporter.ok("bubblewrap works: shell commands will run in the kernel cage");
   else reporter.warn(`The shell cage is unavailable: ${bwrapUnavailableCause({ bwrapInstalled, restriction, osRelease, untrusted: rejected })}. Until then the app runs shell commands unconfined and says so in Settings → Security.`);
   if (restriction === "apparmor") {
-    reporter.warn("This kernel restricts unprivileged user namespaces through AppArmor (kernel.apparmor_restrict_unprivileged_userns=1), which the desktop app's Chromium sandbox also needs.");
+    reporter.warn("This kernel restricts unprivileged user namespaces through AppArmor (kernel.apparmor_restrict_unprivileged_userns=1), which the desktop app's Chromium sandbox also needs; the desktop step says how to allow them.");
   }
   reporter.stepDone("bwrap");
 }

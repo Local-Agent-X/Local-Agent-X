@@ -7,6 +7,7 @@
 // (scripts/installer/linux-userns.mjs, by scripts/check-installer-copies.mjs),
 // so both name the same cause in the same words.
 import { readFileSync } from "node:fs";
+import { distroInstallCommand } from "./linux-distro.mjs";
 function readText(path) {
     try {
         return readFileSync(path, "utf-8").trim();
@@ -15,7 +16,11 @@ function readText(path) {
         return null;
     }
 }
-const SYSCTLS = [
+/** Each kernel setting that can refuse unprivileged user namespaces: where it
+ *  is read, the value that refuses them, its name, and the command that lifts
+ *  it machine-wide. The desktop launcher checks the same list
+ *  (scripts/installer/linux-sandbox-gate.mjs). */
+export const USERNS_SYSCTLS = [
     // Ubuntu 23.10+: a user namespace needs an AppArmor profile that allows it.
     { restriction: "apparmor", path: "/proc/sys/kernel/apparmor_restrict_unprivileged_userns", blocked: "1",
         setting: "kernel.apparmor_restrict_unprivileged_userns=1", lift: "sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0" },
@@ -29,26 +34,13 @@ const SYSCTLS = [
  *  when none does. Null does not prove one can be made: a container's seccomp
  *  filter, for one, is not visible from inside it. */
 export function linuxUsernsRestriction({ read = readText } = {}) {
-    return SYSCTLS.find(({ path, blocked }) => read(path) === blocked)?.restriction ?? null;
+    return USERNS_SYSCTLS.find(({ path, blocked }) => read(path) === blocked)?.restriction ?? null;
 }
-const PACKAGE_MANAGERS = [
-    { ids: ["ubuntu", "debian", "linuxmint", "pop", "elementary", "raspbian"], command: "sudo apt install bubblewrap" },
-    { ids: ["fedora", "rhel", "centos", "rocky", "almalinux", "ol", "amzn"], command: "sudo dnf install bubblewrap" },
-    { ids: ["arch", "manjaro", "endeavouros"], command: "sudo pacman -S bubblewrap" },
-    { ids: ["opensuse", "opensuse-leap", "opensuse-tumbleweed", "sles", "suse"], command: "sudo zypper install bubblewrap" },
-    { ids: ["alpine"], command: "sudo apk add bubblewrap" },
-];
 /** How this distro installs bubblewrap, from /etc/os-release's ID and
  *  ID_LIKE. Printed for the user to run; nothing here runs sudo. */
-export function bubblewrapInstallCommand({ osRelease = readText("/etc/os-release") ?? "" } = {}) {
-    const field = (name) => osRelease.match(new RegExp(`^${name}=["']?([^"'\\n]*)`, "m"))?.[1]?.toLowerCase() ?? "";
-    const ids = [field("ID"), ...field("ID_LIKE").split(/\s+/)].filter(Boolean);
-    for (const id of ids) {
-        const manager = PACKAGE_MANAGERS.find((entry) => entry.ids.includes(id));
-        if (manager)
-            return manager.command;
-    }
-    return "the bubblewrap package from your distribution";
+export function bubblewrapInstallCommand(options = {}) {
+    const name = "bubblewrap";
+    return distroInstallCommand({ apt: name, dnf: name, pacman: name, zypper: name, apk: name }, "the bubblewrap package from your distribution", options);
 }
 /**
  * Why bwrap cannot build the cage, as one clause: not installed where the
@@ -62,7 +54,7 @@ export function bwrapUnavailableCause({ bwrapInstalled, restriction, osRelease, 
             : `${untrusted.join(", ")} ${untrusted.length === 1 ? "is" : "are"} writable by this user, so the cage never uses ${untrusted.length === 1 ? "it" : "them"}; `;
         return `bubblewrap (bwrap) is not installed in a system directory (${skipped}to install it: ${bubblewrapInstallCommand(osRelease === undefined ? {} : { osRelease })})`;
     }
-    const sysctl = SYSCTLS.find((entry) => entry.restriction === restriction);
+    const sysctl = USERNS_SYSCTLS.find((entry) => entry.restriction === restriction);
     if (!sysctl)
         return "bwrap is installed but could not build the cage here (inside a container, its seccomp profile usually refuses user namespaces)";
     const who = restriction === "apparmor" ? "Ubuntu's AppArmor restricts unprivileged user namespaces" : "the kernel refuses unprivileged user namespaces";

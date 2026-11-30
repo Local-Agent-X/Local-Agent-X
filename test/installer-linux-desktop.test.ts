@@ -111,12 +111,13 @@ describe("a Linux feed with nothing to take", () => {
     expect(existsSync(h.paths.desktopEntry)).toBe(false);
   });
 
-  it("keeps an installed app when the feed is gone, and still rewrites its menu entry", async () => {
+  it("keeps an installed app when the feed is gone, and still rewrites its launcher and menu entry", async () => {
     const h = harness({ status: 404 });
     preinstall(h.paths, "0.5.16");
     expect(await installLinuxDesktop(h.context)).toEqual({ appInstalled: true, appBuildPath: h.paths.appImage });
     expect(readFileSync(h.paths.appImage, "utf-8")).toBe("installed-bytes");
     expect(existsSync(h.paths.desktopEntry)).toBe(true);
+    expect(existsSync(h.paths.launcher)).toBe(true);
     expect(h.lines).toContainEqual(expect.stringMatching(/^warn .*\(404\).* Keeping the installed Local Agent X 0\.5\.16\.$/));
   });
 
@@ -181,7 +182,8 @@ describe("Linux desktop install", () => {
     expect(relative(share, h.paths.icon)).toBe(join("icons", "local-agent-x.png"));
     expect(readFileSync(h.paths.icon, "utf-8")).toBe("png-bytes");
     const entry = readFileSync(h.paths.desktopEntry, "utf-8");
-    expect(entry).toContain(`Exec=${desktopExecArgument(h.paths.appImage)}\n`);
+    expect(entry).toContain(`Exec=${desktopExecArgument(h.paths.launcher)}\n`);
+    expect(readFileSync(h.paths.launcher, "utf-8")).toMatch(/^#!\/bin\/sh\n/);
     expect(entry).toContain(`Icon=${h.paths.icon.replace(/\\/g, "\\\\")}\n`);
     expect(entry).not.toContain("--no-sandbox");
     // The class Electron gives the window, as the AppImage's own entry names it.
@@ -195,7 +197,8 @@ describe("Linux desktop install", () => {
     const firstEntry = readFileSync(h.paths.desktopEntry, "utf-8");
     await installLinuxDesktop(h.context);
     expect(readFileSync(h.paths.desktopEntry, "utf-8")).toBe(firstEntry);
-    expect(readdirSync(h.paths.appDirectory).sort()).toEqual(["Local-Agent-X.AppImage", "version"]);
+    expect(readdirSync(h.paths.appDirectory).filter((name) => name.endsWith(".partial"))).toEqual([]);
+    expect(readFileSync(h.paths.appImage, "utf-8")).toBe("appimage-bytes");
   });
 
   it("skips with LAX_SKIP_APP, and on arm64 where no AppImage is built, without a download", async () => {
@@ -205,6 +208,19 @@ describe("Linux desktop install", () => {
       expect(h.feed.calls).toEqual([]);
       expect(existsSync(h.paths.appDirectory)).toBe(false);
     }
+  });
+
+  it("says how to install libfuse 2 when this system lacks it, and is quiet when ldconfig lists it", async () => {
+    const missing = harness();
+    await installLinuxDesktop({ ...missing.context, osRelease: 'ID=ubuntu\nVERSION_ID="24.04"\n' });
+    expect(missing.lines).toContainEqual(expect.stringMatching(/^warn This system has no libfuse 2 .* To install it: sudo apt install libfuse2t64$/));
+    const present = harness();
+    present.context.processes.spawnSync = (cmd: string, args: string[]) => {
+      present.spawned.push([cmd, args]);
+      return { status: 0, stdout: cmd === "ldconfig" ? "\tlibfuse.so.2 (libc6,x86-64) => /lib/x86_64-linux-gnu/libfuse.so.2\n" : "" };
+    };
+    await installLinuxDesktop(present.context);
+    expect(present.lines.some((line) => line.includes("libfuse"))).toBe(false);
   });
 
   it("is what the desktop step runs on Linux", async () => {

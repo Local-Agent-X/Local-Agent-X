@@ -1,28 +1,40 @@
-// The Linux desktop app: one AppImage in the user's own data directory, a
-// menu entry and an icon. Everything lives under ~/.local/share, so nothing
-// here needs root. scripts/uninstall/lax-uninstall.sh removes these same paths.
-import { chmodSync, copyFileSync, existsSync, mkdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
+// The Linux desktop app: one AppImage in the user's own data directory, the
+// launcher the menu entry runs (linux-sandbox-gate.mjs), a menu entry and an
+// icon. Everything lives under ~/.local/share, so nothing here needs root.
+// scripts/uninstall/lax-uninstall.sh removes these same paths.
+import {
+  chmodSync, copyFileSync, existsSync, mkdirSync, realpathSync, renameSync, rmSync, writeFileSync,
+} from "node:fs";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { acquireDesktopPackage, DesktopPackageUnavailable } from "./desktop-package.mjs";
 import { assertUninstallRegistration, stableUninstallerPath } from "./uninstall-registration.mjs";
-import { linuxInstallLayout, readLinuxInstalledVersion, writeLinuxInstalledVersion } from "./linux-install.mjs";
+import { libfuse2InstallCommand, libfuse2Present } from "./linux-appimage-fuse.mjs";
+import {
+  apparmorProfileCommands, apparmorProfileLoaded, linuxInstallLayout, readLinuxInstalledVersion, writeLinuxInstalledVersion,
+} from "./linux-install.mjs";
+import { apparmorProfile, sandboxLauncherScript } from "./linux-sandbox-gate.mjs";
+import { linuxUsernsRestriction, USERNS_SYSCTLS } from "./linux-userns.mjs";
 
 const NOT_INSTALLED = { appInstalled: false, appBuildPath: null };
 
 export function linuxDesktopPaths(home = homedir()) {
   const share = join(home, ".local", "share");
-  // The AppImage and its version file, where the app finds them too
-  // (src/desktop-contract/linux-install.ts). The installer writes the version
-  // of the AppImage it places; the app, when it starts as that AppImage,
-  // writes its own, so after an in-app update the file still names the
-  // version on disk.
-  const { appDirectory, appImage, installedVersion } = linuxInstallLayout(home);
+  // The AppImage, its version file and the AppArmor profile, where the app
+  // finds them too (src/desktop-contract/linux-install.ts). The installer
+  // writes the version of the AppImage it places; the app, when it starts as
+  // that AppImage, writes its own, so after an in-app update the file still
+  // names the version on disk.
+  const { appDirectory, appImage, installedVersion, apparmorProfile } = linuxInstallLayout(home);
   const applicationsDirectory = join(share, "applications");
   return {
     appDirectory,
     appImage,
     installedVersion,
+    launcher: join(appDirectory, "launch"),
+    // Chromium's errors from the last start through the launcher.
+    launchLog: join(appDirectory, "launch.log"),
+    apparmorProfile,
     applicationsDirectory,
     desktopEntry: join(applicationsDirectory, "local-agent-x.desktop"),
     icon: join(share, "icons", "local-agent-x.png"),
@@ -98,8 +110,15 @@ function placeDesktopFiles({ acquired, sourceRoot, paths, reporter }) {
     replaceFile(paths.icon, (staged) => copyFileSync(iconSource, staged), 0o644);
     icon = paths.icon;
   } else reporter.warn(`No app icon at ${iconSource}; the menu entry shows a generic one.`);
+  const profile = apparmorProfile(join(realpathSync(paths.appDirectory), basename(paths.appImage)));
+  if (profile) replaceFile(paths.apparmorProfile, (staged) => writeFileSync(staged, profile), 0o644);
+  else rmSync(paths.apparmorProfile, { force: true });
+  const launcher = sandboxLauncherScript({
+    appImage: paths.appImage, profileSource: profile ? paths.apparmorProfile : null, log: paths.launchLog,
+  });
+  replaceFile(paths.launcher, (staged) => writeFileSync(staged, launcher), 0o755);
   mkdirSync(paths.applicationsDirectory, { recursive: true });
-  const entry = linuxDesktopEntry({ exec: paths.appImage, icon });
+  const entry = linuxDesktopEntry({ exec: paths.launcher, icon });
   replaceFile(paths.desktopEntry, (staged) => writeFileSync(staged, entry), 0o644);
 }
 
@@ -114,6 +133,26 @@ export function installedLinuxDesktopVersion(paths) {
 export function refreshDesktopDatabase(processes, applicationsDirectory) {
   const result = processes.spawnSync("update-desktop-database", [applicationsDirectory], { stdio: "ignore" });
   return result.status === 0;
+}
+
+/** Ubuntu 23.10+: until user namespaces are allowed for the app, its launcher
+ *  says so instead of starting it. Say it now too, with the commands; they
+ *  need sudo, so the user runs them. */
+function warnIfSandboxRestricted({ reporter, paths, readSysctl, profileLoaded = apparmorProfileLoaded }) {
+  if (linuxUsernsRestriction(readSysctl ? { read: readSysctl } : {}) !== "apparmor") return;
+  if (profileLoaded()) return;
+  const fix = existsSync(paths.apparmorProfile)
+    ? `allow them for the app with the AppArmor profile the installer wrote:\n${apparmorProfileCommands(paths.apparmorProfile)}`
+    : `allow them for the whole computer:\n${USERNS_SYSCTLS.find((entry) => entry.restriction === "apparmor").lift}`;
+  reporter.warn(`This computer restricts the user namespaces the desktop app's sandbox needs (kernel.apparmor_restrict_unprivileged_userns=1), so the app will say so instead of starting. To ${fix}`);
+}
+
+/** Stock Ubuntu 22.04+ has no libfuse 2. The launcher still starts the app
+ *  (it extracts itself on each start instead); say how to make starts fast. */
+function warnIfNoLibfuse2({ reporter, processes, osRelease }) {
+  if (libfuse2Present({ spawnSync: processes.spawnSync })) return;
+  reporter.warn("This system has no libfuse 2 (libfuse.so.2), which the AppImage uses to mount itself, so the app will extract itself on every start, which is slower."
+    + ` To install it: ${libfuse2InstallCommand(osRelease === undefined ? {} : { osRelease })}`);
 }
 
 export async function installLinuxDesktop(context) {
@@ -158,6 +197,8 @@ export async function installLinuxDesktop(context) {
   }
   refreshDesktopDatabase(processes, paths.applicationsDirectory);
   if (acquired) reporter.ok(`Local Agent X ${acquired.version} installed to ${paths.appImage}, with a menu entry`);
+  warnIfSandboxRestricted({ reporter, paths, readSysctl: context.readSysctl });
+  warnIfNoLibfuse2({ reporter, processes, osRelease: context.osRelease });
   const registration = assertUninstallRegistration({ sourceRoot, env, home, log: (message) => reporter.warn(message) });
   if (registration.staged) reporter.ok(`Uninstaller staged: bash ${stableUninstallerPath("linux", home)}`);
   return { appInstalled: true, appBuildPath: paths.appImage };

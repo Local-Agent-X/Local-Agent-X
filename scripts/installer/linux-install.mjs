@@ -1,11 +1,12 @@
 // GENERATED from src/desktop-contract/linux-install.ts by scripts/check-installer-copies.mjs --sync. Do not edit.
-// The Linux desktop install: where the installer puts the app, and how the
-// server and the desktop app describe it to the user. Three programs read it:
+// The Linux desktop install: where the installer puts the app, the AppArmor
+// profile that lets its sandbox start, and how the server and the desktop app
+// describe it to the user. Three programs read it:
 // the server, the desktop app (desktop/src/contract/, a copy) and the Linux
 // installer (scripts/installer/linux-install.mjs, generated from this file by
 // scripts/check-installer-copies.mjs, because the installer runs before
 // anything is built).
-import { readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 /** What updates a Linux install the AppImage's own updater cannot: the
  *  installer, run again from the repository the install came from. */
@@ -20,7 +21,43 @@ export function linuxInstallLayout(home) {
         appDirectory,
         appImage: join(appDirectory, "Local-Agent-X.AppImage"),
         installedVersion: join(appDirectory, "version"),
+        apparmorProfile: join(appDirectory, "local-agent-x.apparmor"),
     };
+}
+// Ubuntu 23.10+ lets a program create user namespaces, which Chromium's
+// sandbox needs, only when an AppArmor profile allows it. The installer
+// writes one for the AppImage (scripts/installer/linux-sandbox-gate.mjs); the
+// user installs it with sudo. The installer's launcher and the app's own
+// dialog (desktop/src/linux-sandbox-check.ts) give the same commands and count
+// it as allowing the sandbox on the same facts.
+/** The name the profile loads under. */
+export const APPARMOR_PROFILE_NAME = "local-agent-x";
+/** Where the profile must be installed. */
+export const APPARMOR_PROFILE_TARGET = "/etc/apparmor.d/local-agent-x";
+/** The kernel's list of loaded profiles; root-only on most systems. */
+export const APPARMOR_LOADED_PROFILES = "/sys/kernel/security/apparmor/profiles";
+const shellQuote = (value) => `'${value.replace(/'/g, "'\\''")}'`;
+/** The commands that install the profile the installer wrote at `source`. */
+export function apparmorProfileCommands(source) {
+    return `sudo install -m 644 ${shellQuote(source)} ${APPARMOR_PROFILE_TARGET}\n`
+        + `sudo apparmor_parser -r ${APPARMOR_PROFILE_TARGET}`;
+}
+/**
+ * Whether the profile is installed and loaded. The kernel's list of loaded
+ * profiles is root-only on most systems; when it cannot be read, an installed
+ * file is taken as loaded (apparmor.service loads it at boot).
+ */
+export function apparmorProfileLoaded({ exists = existsSync, readProfiles = () => readFileSync(APPARMOR_LOADED_PROFILES, "utf-8"), } = {}) {
+    if (!exists(APPARMOR_PROFILE_TARGET))
+        return false;
+    let profiles;
+    try {
+        profiles = readProfiles();
+    }
+    catch {
+        return true;
+    }
+    return profiles.split("\n").some((line) => line.startsWith(`${APPARMOR_PROFILE_NAME} `));
 }
 const INSTALLED_VERSION = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/;
 /** The version file's version, or null when it is missing or not a version. */

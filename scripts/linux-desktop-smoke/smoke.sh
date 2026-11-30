@@ -9,6 +9,20 @@
 #     home. Whether the kernel lets it build its sandbox is the caller's
 #     business: the workflow lifts Ubuntu's AppArmor restriction first.
 #
+#   smoke.sh installed <AppImage> <latest-linux.yml>
+#     What a user on stock Ubuntu 24.04 gets. Ubuntu's AppArmor restriction on
+#     unprivileged user namespaces must be on, and stays on. The installer's
+#     own desktop step installs the AppImage into a fresh home from a local
+#     copy of the feed (install-app.mjs), then:
+#       1. as a control, the installed AppImage run directly must be refused
+#          its sandbox, and the launcher must refuse to start it;
+#       2. the AppArmor profile goes in with the commands the installer gives;
+#       3. the menu entry's launcher must start the app mounted with FUSE
+#          (libfuse 2 must be installed),
+#       4. and again with APPIMAGE_EXTRACT_AND_RUN=1, from the extracted copy.
+#     It installs the profile as /etc/apparmor.d/local-agent-x with sudo and
+#     removes it at the end; it refuses to run where that file already exists.
+#
 # A launch passes only when the app logs that it is ready, its desktop updater
 # is live (an AppImage updates itself), no process it
 # started has --no-sandbox, and a renderer runs in a user namespace of its
@@ -119,6 +133,13 @@ launch() {
   if [ -n "$browser" ]; then browser_ns=$(proc_read link "/proc/$browser/ns/user"); fi
   if [ -n "$renderer" ]; then renderer_ns=$(proc_read link "/proc/$renderer/ns/user"); fi
   say "browser ${browser:-none} (user ns ${browser_ns:-?}), renderer ${renderer:-none} (user ns ${renderer_ns:-?})"
+  # Which AppArmor profile each runs under: with the installer's profile, the
+  # app should still be in it after the AppImage runtime's exec.
+  if [ -d /sys/kernel/security/apparmor ]; then
+    for pid in $browser $renderer; do
+      say "AppArmor label of $pid: $(proc_read text "/proc/$pid/attr/current" | tr -d '\n')"
+    done
+  fi
   stop_launch "$runner" "$browser"
   # Extract-and-run lists every file it unpacks; the log is the rest.
   grep -Ev '^/[^ ]*/appimage_extracted_[^ ]*$' "$log" || true
@@ -137,7 +158,8 @@ launch() {
     return 1
   fi
   if [ -n "$unsandboxed" ]; then error "$name: an app process ran with --no-sandbox:$unsandboxed"; return 1; fi
-  if [ -z "$browser" ] || [ -z "$renderer" ] || [ -z "$browser_ns" ] || [ "$browser_ns" = "$renderer_ns" ]; then
+  # Both namespaces must be read: one that cannot be read is no evidence.
+  if [ -z "$browser" ] || [ -z "$renderer" ] || [ -z "$browser_ns" ] || [ -z "$renderer_ns" ] || [ "$browser_ns" = "$renderer_ns" ]; then
     error "$name: no renderer ran inside Chromium's user-namespace sandbox (browser ${browser:-none} in ${browser_ns:-?}, renderer ${renderer:-none} in ${renderer_ns:-?}), or none ran from $directory."
     return 1
   fi
@@ -157,13 +179,103 @@ smoke_appimage() {
     env HOME="$WORK/home" TMPDIR="$WORK" APPIMAGE_EXTRACT_AND_RUN=1 xvfb-run -a "$appimage"
 }
 
+PROFILE_TARGET=/etc/apparmor.d/local-agent-x
+LOADED_PROFILES=/sys/kernel/security/apparmor/profiles
+
+remove_profile() {
+  sudo apparmor_parser -R "$PROFILE_TARGET" 2>/dev/null || true
+  sudo rm -f "$PROFILE_TARGET"
+}
+
+# Whether the dynamic linker can find libfuse.so.2.
+has_libfuse2() {
+  local ldconfig
+  for ldconfig in ldconfig /sbin/ldconfig /usr/sbin/ldconfig; do
+    if command -v "$ldconfig" >/dev/null 2>&1; then
+      "$ldconfig" -p 2>/dev/null | grep -q '^[[:space:]]*libfuse\.so\.2[[:space:]]' && return 0
+      break
+    fi
+  done
+  return 1
+}
+
+# The installed app on a kernel that restricts user namespaces, as a user gets it.
+smoke_installed() {
+  local appimage metadata here restricted
+  appimage=$(realpath "$1")
+  metadata=$(realpath "$2")
+  here=$(dirname "$(realpath "${BASH_SOURCE[0]}")")
+  restricted=$(cat /proc/sys/kernel/apparmor_restrict_unprivileged_userns 2>/dev/null || echo absent)
+  if [ "$restricted" != 1 ]; then
+    error "kernel.apparmor_restrict_unprivileged_userns is $restricted here, not 1. This test is for a kernel that restricts unprivileged user namespaces through AppArmor, as stock Ubuntu 24.04 does, and it never lifts the restriction."
+    return 1
+  fi
+  say "kernel.apparmor_restrict_unprivileged_userns=1: the restriction is on, and stays on."
+  if [ -e "$PROFILE_TARGET" ]; then
+    error "$PROFILE_TARGET exists: this machine has Local Agent X's AppArmor profile, which this test would replace. Run it elsewhere."
+    return 1
+  fi
+  has_libfuse2 || { error "libfuse 2 is not installed (on Ubuntu 24.04: sudo apt install libfuse2t64); one launch mounts the AppImage with FUSE."; return 1; }
+  command -v xvfb-run >/dev/null || { error "xvfb-run is missing (on Ubuntu: sudo apt install xvfb)"; return 1; }
+
+  local home="$WORK/home" commands="$WORK/apparmor-commands.sh"
+  rm -rf "$home"
+  mkdir -p "$home"
+  say "== the installer's desktop step, from a local copy of the feed"
+  node "$here/install-app.mjs" "$home" "$appimage" "$metadata" "$commands"
+  local installed="$home/.local/share/local-agent-x/Local-Agent-X.AppImage"
+  local launcher="$home/.local/share/local-agent-x/launch"
+
+  # The control: without the profile the restriction must bite, or nothing
+  # below proves the profile does anything.
+  launch "control: the installed AppImage run directly, without the profile" refused '/appimage_extracted_[^/]*/' \
+    "$WORK/control.log" env HOME="$home" APPIMAGE_EXTRACT_AND_RUN=1 xvfb-run -a "$installed" || return 1
+  say "== control: the launcher, without the profile"
+  # No display, so it can only print its reason, never pop a dialog up.
+  if env -u DISPLAY -u WAYLAND_DISPLAY -u DBUS_SESSION_BUS_ADDRESS HOME="$home" "$launcher" >"$WORK/launcher-refusal.log" 2>&1; then
+    cat "$WORK/launcher-refusal.log"
+    error "the launcher started the app although the AppArmor profile is not installed."
+    return 1
+  fi
+  cat "$WORK/launcher-refusal.log"
+  if ! grep -Fq "cannot start: this computer restricts the user namespaces its sandbox needs" "$WORK/launcher-refusal.log"; then
+    error "the launcher refused, but not for the AppArmor restriction."
+    return 1
+  fi
+
+  say "== the AppArmor profile, installed with the installer's own commands:"
+  cat "$commands"
+  trap remove_profile EXIT
+  sh -ex "$commands"
+  if ! sudo cat "$LOADED_PROFILES" | grep -q '^local-agent-x '; then
+    error "the profile is not in the kernel's list of loaded profiles after apparmor_parser."
+    return 1
+  fi
+  say "loaded: $(sudo cat "$LOADED_PROFILES" | grep '^local-agent-x ')"
+
+  local status=0
+  launch "the menu entry's launcher, mounted with FUSE" ready '/\.mount_[^/]*/' "$WORK/fuse.log" \
+    env HOME="$home" xvfb-run -a "$launcher" || status=1
+  launch "the menu entry's launcher, extracted (APPIMAGE_EXTRACT_AND_RUN=1)" ready '/appimage_extracted_[^/]*/' "$WORK/extracted.log" \
+    env HOME="$home" APPIMAGE_EXTRACT_AND_RUN=1 xvfb-run -a "$launcher" || status=1
+  if [ "$status" -ne 0 ]; then
+    say "If the AppArmor labels above show the app outside the local-agent-x profile, the profile's allowance did not reach it across the AppImage runtime's exec."
+  fi
+  return "$status"
+}
+
+usage="usage: smoke.sh appimage <AppImage> | smoke.sh installed <AppImage> <latest-linux.yml>"
 case "${1:-}" in
   appimage)
-    [ $# -eq 2 ] || { error "usage: smoke.sh appimage <AppImage>"; exit 2; }
+    [ $# -eq 2 ] || { error "$usage"; exit 2; }
     smoke_appimage "$2"
     ;;
+  installed)
+    [ $# -eq 3 ] || { error "$usage"; exit 2; }
+    smoke_installed "$2" "$3"
+    ;;
   *)
-    error "usage: smoke.sh appimage <AppImage>"
+    error "$usage"
     exit 2
     ;;
 esac

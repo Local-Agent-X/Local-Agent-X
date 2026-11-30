@@ -47,6 +47,7 @@ import {
 import { initializeNativeUpdater } from "./native-updater";
 import { noteRunStart, startCrashDumps, watchChildProcesses } from "./crash-report";
 import { acquireSingleInstance } from "./single-instance";
+import { refuseUnsandboxedLinuxStart } from "./linux-sandbox-check";
 
 // Chromium flags (secure-origin, media, DNS-exfil hardening, in-app CDP
 // endpoint) MUST be applied before app.ready — see chromium-flags.ts.
@@ -54,7 +55,9 @@ applyChromiumLaunchFlags();
 // Before ready, so a crash in startup itself leaves a dump (crash-report.ts).
 startCrashDumps();
 
-app.on("ready", async () => {
+// Linux: a start with Chromium's sandbox off shows why and quits, and the app
+// itself never starts (linux-sandbox-check.ts).
+if (!refuseUnsandboxedLinuxStart()) app.on("ready", async () => {
   loadLAXConfig();
 
   // Sync Windows' own chrome theme to our renderer's theme BEFORE the

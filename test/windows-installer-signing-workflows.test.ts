@@ -510,6 +510,51 @@ describe("Linux desktop rolling release contract", () => {
     }
   });
 
+  it("tests the installed AppImage on stock Ubuntu 24.04 with the AppArmor restriction on, a warning until Linux publishing is on", () => {
+    const apparmor = job("smoke-linux-apparmor");
+    expect(apparmor).toContain("needs: [number-build, build-linux-rolling]");
+    expect(apparmor).toContain("if: needs.number-build.outputs.publish == 'true'");
+    expect(apparmor).toContain("runs-on: ubuntu-24.04\n");
+    expect(apparmor).toContain("continue-on-error: ${{ vars.LINUX_DESKTOP_PUBLISH != 'true' }}\n");
+    expect(apparmor).toContain("retry sudo apt-get install -y -qq xvfb libfuse2t64 fuse3");
+    expect(apparmor).toContain('bash scripts/linux-desktop-smoke/smoke.sh \\\n            installed "${built[0]}" linux-desktop/latest-linux.yml');
+    // The restriction is never lifted here.
+    expect(apparmor).not.toContain("sysctl -w");
+    expect(apparmor).not.toMatch(/^\s+[^#\s].*--no-sandbox/m);
+    const warning = step(apparmor, "Say that Linux downloads stay off");
+    expect(warning).toContain("if: failure() && vars.LINUX_DESKTOP_PUBLISH != 'true'");
+    expect(warning).toContain("::warning title=Linux desktop downloads stay off::");
+    // Once publishing is on, the job is required: publish-linux waits for it.
+    expect(publishLinux).toContain("needs: [publish-rolling, build-linux-rolling, smoke-linux-apparmor]");
+  });
+
+  it("checks the restriction is on, installs with the installer's own module and commands, and launches FUSE-mounted and extracted", () => {
+    const installed = smokeScript.slice(smokeScript.indexOf("smoke_installed() {"), smokeScript.indexOf("\nusage="));
+    const order = [
+      'restricted=$(cat /proc/sys/kernel/apparmor_restrict_unprivileged_userns',
+      'if [ "$restricted" != 1 ]; then',
+      'node "$here/install-app.mjs" "$home" "$appimage" "$metadata" "$commands"',
+      'launch "control: the installed AppImage run directly, without the profile" refused',
+      'if env -u DISPLAY -u WAYLAND_DISPLAY -u DBUS_SESSION_BUS_ADDRESS HOME="$home" "$launcher"',
+      'sh -ex "$commands"',
+      "launch \"the menu entry's launcher, mounted with FUSE\" ready '/\\.mount_[^/]*/'",
+      "launch \"the menu entry's launcher, extracted (APPIMAGE_EXTRACT_AND_RUN=1)\" ready '/appimage_extracted_[^/]*/'",
+    ].map((text) => {
+      const at = installed.indexOf(text);
+      expect(at, text).toBeGreaterThanOrEqual(0);
+      return at;
+    });
+    expect(order).toEqual([...order].sort((a, b) => a - b));
+    expect(installed).not.toContain("sysctl -w");
+    expect(installed).toContain("env HOME=\"$home\" xvfb-run -a \"$launcher\"");
+    expect(installed).toContain("trap remove_profile EXIT");
+
+    const installer = readFileSync(resolve("scripts/linux-desktop-smoke/install-app.mjs"), "utf8");
+    expect(installer).toContain('import { installLinuxDesktop, linuxDesktopPaths } from "../installer/linux-desktop.mjs";');
+    expect(installer).toContain('import { apparmorProfileCommands } from "../installer/linux-install.mjs";');
+    expect(installer).toContain("writeFileSync(commandsOut, `${apparmorProfileCommands(paths.apparmorProfile)}\\n`);");
+  });
+
   it("publishes Windows and macOS without waiting for Linux, and names Linux on the rolling release only when it is on", () => {
     expect(publish).toContain("needs: [build-windows-rolling, build-macos-rolling, gate-tests]\n");
     expect(publish).not.toContain("linux-desktop-rolling");

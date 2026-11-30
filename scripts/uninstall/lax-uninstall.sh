@@ -162,6 +162,12 @@ for f in ${FILES+"${FILES[@]}"}; do
   else rm -f "$f" && REMOVED+=("file -> $f"); fi
 done
 
+# The desktop app's AppArmor profile, when the user installed it, is a system
+# file: removing it needs sudo, so say how instead of trying.
+if [ "$(uname -s)" != "Darwin" ] && [ -e /etc/apparmor.d/local-agent-x ]; then
+  SKIPPED+=("/etc/apparmor.d/local-agent-x (needs sudo: sudo apparmor_parser -R /etc/apparmor.d/local-agent-x && sudo rm /etc/apparmor.d/local-agent-x)")
+fi
+
 # Menus that cache entries drop the removed one at once.
 if [ "$(uname -s)" != "Darwin" ] && [ "$DRY_RUN" != "1" ] && command -v update-desktop-database >/dev/null 2>&1; then
   update-desktop-database "$HOME/.local/share/applications" >/dev/null 2>&1 || true

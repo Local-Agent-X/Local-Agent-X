@@ -875,6 +875,73 @@ jobs:
             desktop/release/latest-linux.yml
           if-no-files-found: error
 
+  # The AppImage as a user on stock Ubuntu 24.04 gets it: the AppArmor
+  # restriction on unprivileged user namespaces stays on, the installer's own
+  # desktop step installs the app and writes its AppArmor profile, the profile
+  # goes in with the commands the installer prints, and the menu entry's
+  # launcher must start the app with Chromium's sandbox both mounted with FUSE
+  # and extracted. scripts/linux-desktop-smoke/smoke.sh `installed` is the test.
+  # Until it has passed, Linux downloads stay off: while LINUX_DESKTOP_PUBLISH
+  # is not 'true' a failure here is a warning and the run stays green; once it
+  # is 'true' this job is required and publish-linux waits for it.
+  smoke-linux-apparmor:
+    name: Linux AppImage under Ubuntu's AppArmor restriction (installed, FUSE and extracted)
+    needs: [number-build, build-linux-rolling]
+    if: needs.number-build.outputs.publish == 'true'
+    runs-on: ubuntu-24.04
+    continue-on-error: ${{ vars.LINUX_DESKTOP_PUBLISH != 'true' }}
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Set up Node 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Download the Linux artifact
+        uses: actions/download-artifact@v8
+        with:
+          name: linux-desktop-rolling
+          path: linux-desktop
+
+      - name: Install xvfb and libfuse 2
+        run: |
+          set -euo pipefail
+          retry() {
+            for attempt in 1 2 3; do
+              "$@" && return 0
+              if [ "$attempt" -lt 3 ]; then
+                echo "::warning::attempt $attempt of '$*' failed; retrying"
+                sleep $((15 * attempt))
+              fi
+            done
+            return 1
+          }
+          retry sudo apt-get update -qq
+          retry sudo apt-get install -y -qq xvfb libfuse2t64 fuse3
+
+      - name: Launch the installed AppImage with the restriction on and the installer's AppArmor profile
+        # Never lifts kernel.apparmor_restrict_unprivileged_userns: the test
+        # checks it reads 1 before anything else. Never --no-sandbox.
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          built=(linux-desktop/Local-Agent-X-Desktop-*-linux-x64.AppImage)
+          if [ "${#built[@]}" -ne 1 ]; then
+            echo "::error::Expected exactly one Linux AppImage, found ${#built[@]}"
+            exit 1
+          fi
+          LAX_SMOKE_DIR="${RUNNER_TEMP}/lax-linux-apparmor-smoke" bash scripts/linux-desktop-smoke/smoke.sh \
+            installed "${built[0]}" linux-desktop/latest-linux.yml
+
+      - name: Say that Linux downloads stay off
+        if: failure() && vars.LINUX_DESKTOP_PUBLISH != 'true'
+        run: >-
+          echo "::warning title=Linux desktop downloads stay off::The installed AppImage did not start
+          with Chromium's sandbox under Ubuntu's AppArmor restriction (see the step above). Linux is
+          not published while LINUX_DESKTOP_PUBLISH is off, so this run stays green; do not turn it on
+          until this job passes (docs/linux.md)."
+
   # Windows and macOS. It never waits for the Linux jobs, so a Linux build
   # that fails, or Linux publishing being off, holds nothing up here.
   publish-rolling:
@@ -1000,13 +1067,14 @@ jobs:
 
   # The Linux AppImage, only while the repository variable LINUX_DESKTOP_PUBLISH
   # is 'true' (Settings → Secrets and variables → Actions → Variables, or
-  # `gh variable set LINUX_DESKTOP_PUBLISH --body true`). It adds files to the
-  # two releases publish-rolling just wrote, after it, and changes nothing
-  # else on them. Turning the variable off again stops new Linux publishes; it
+  # `gh variable set LINUX_DESKTOP_PUBLISH --body true`). It waits for both
+  # Linux launch tests, the AppArmor one included, which is required whenever
+  # the variable is on. It adds files to the two releases publish-rolling just
+  # wrote, after it, and changes nothing else on them. Turning the variable off again stops new Linux publishes; it
   # does not remove what is already on the releases.
   publish-linux:
     name: Publish the Linux AppImage (when LINUX_DESKTOP_PUBLISH is on)
-    needs: [publish-rolling, build-linux-rolling]
+    needs: [publish-rolling, build-linux-rolling, smoke-linux-apparmor]
     if: vars.LINUX_DESKTOP_PUBLISH == 'true'
     runs-on: ubuntu-latest
     steps:

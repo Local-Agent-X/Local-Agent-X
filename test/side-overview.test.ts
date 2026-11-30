@@ -17,7 +17,7 @@ type Work = { now: { title: string; on: string; elapsed: string; tokens: number 
 let api: {
   overviewWork: (feeds: Record<string, Rec>, now: number) => Work;
   overviewSortDocs: (docs: { path: string }[]) => { path: string }[];
-  overviewHtml: (view: { work?: Work; docs?: { path: string }[]; context?: Rec | null }) => string;
+  overviewHtml: (view: { work?: Work; docs?: { path: string }[]; context?: Rec | null; processes?: { id: string; command: string }[] }) => string;
   overviewDocHtml: (doc: { path: string; text: string | null }) => string;
   overviewDocToOpen: (ev: Rec | null) => string;
 };
@@ -87,5 +87,23 @@ describe("overviewHtml", () => {
     expect(el.querySelector(".overview-doc-body")!.innerHTML).toBe("<p>## Chunk 1</p>");
     expect(el.querySelector(".overview-doc-path")!.innerHTML).not.toContain("<b>");
     expect(toEl(api.overviewDocHtml({ path: "spec/plan.md", text: null })).textContent).toContain("Could not read this document");
+  });
+});
+
+// 2026-11-30: the chat said its Gradle build ran in the background (a
+// process_start) while Background said "No background work".
+describe("Background lists the programs the chat started", () => {
+  it("shows a running program by its command, beside the builds", () => {
+    const work: Work = { now: null, background: [{ id: "orch", title: "Build shop-helper" }] };
+    const el = toEl(api.overviewHtml({ work, processes: [{ id: "px-c9995e17", command: "cd android && ./gradlew assembleDebug" }] }));
+    const rows = [...el.querySelectorAll(".overview-bg-title")].map((r) => r.textContent);
+    expect(rows).toEqual(["Build shop-helper", "cd android && ./gradlew assembleDebug"]);
+    expect(el.querySelector('[data-overview-process="px-c9995e17"]')).not.toBeNull();
+    expect(el.textContent).not.toContain("No background work");
+  });
+
+  it("cuts a long command to fit", () => {
+    const el = toEl(api.overviewHtml({ processes: [{ id: "p", command: "x".repeat(200) }] }));
+    expect(el.querySelector(".overview-bg-title")!.textContent!.length).toBe(70);
   });
 });

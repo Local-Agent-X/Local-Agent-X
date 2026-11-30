@@ -64,3 +64,22 @@ describe("GET /api/session-folder", () => {
     expect(await ask("/api/sessions/chat-a", {})).toBeNull();
   });
 });
+
+// 2026-11-30: a chat's Gradle build (process_start) ran while the Overview's
+// Background said there was nothing.
+describe("GET /api/session-folder/processes", () => {
+  it("is the programs this chat started that still run, and no one else's", async () => {
+    const { SESSIONS } = await import("../tools/process-session.js");
+    const proc = (id: string, startedBy: string, exitedAt: number | null) =>
+      SESSIONS.set(id, { sessionId: id, command: `gradlew ${id}`, startedBy, startedAt: 1, exitedAt } as never);
+    proc("px-mine", "chat-p", null);
+    proc("px-done", "chat-p", 5);
+    proc("px-other", "chat-q", null);
+    try {
+      const got = await ask("/api/session-folder/processes?session=chat-p", {});
+      expect(got?.body).toEqual({ processes: [{ id: "px-mine", command: "gradlew px-mine", startedAt: 1 }] });
+    } finally {
+      for (const id of ["px-mine", "px-done", "px-other"]) SESSIONS.delete(id);
+    }
+  });
+});

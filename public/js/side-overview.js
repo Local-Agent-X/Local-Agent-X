@@ -7,6 +7,7 @@
 //   agentFeedsData / visibleAgentFeeds   chat-agent-feeds*.js
 //   window.lastContextStatus             chat-status-bar-indicators.js
 //   GET /api/session-folder/docs, /doc   src/routes/session-folder.ts
+//   GET /api/session-folder/processes    the programs it started, still running
 // A document opens here, rendered with md() (shared.js), with a way back. A
 // build wrote its spec and plan and the owner had no way to read them but to
 // ask (2026-11-25). A reply that closes on a document (wrap_up's `open`: a plan
@@ -22,7 +23,7 @@ var OVERVIEW_DOCS_TTL_MS = 15000;
 // The documents a /greenfield project's owner reads first, in this order.
 var OVERVIEW_DOC_ORDER = ['spec/plan.md', 'spec/product.md', 'spec/constitution.md', 'spec/ledger.md', 'spec/build-state.md'];
 
-var overviewState = { chatId: '', docs: [], docsAt: 0, doc: null, timer: 0 };
+var overviewState = { chatId: '', docs: [], docsAt: 0, doc: null, timer: 0, processes: [] };
 
 function overviewLabel(rec) {
   return String((rec && (rec.name || rec.id)) || '').replace(/^Worker: /, '');
@@ -57,7 +58,13 @@ function overviewSection(label, body) {
   return '<div class="overview-section"><div class="overview-label">' + esc(label) + '</div>' + body + '</div>';
 }
 
-// Pure: the Overview. `view` = { work, docs, context }.
+// Pure: a running program's line: its command, cut to what fits.
+function overviewProcessTitle(p) {
+  var cmd = String((p && p.command) || '').replace(/\s+/g, ' ').trim();
+  return cmd.length > 70 ? cmd.slice(0, 69) + '…' : cmd;
+}
+
+// Pure: the Overview. `view` = { work, docs, context, processes }.
 function overviewHtml(view) {
   var v = view || {};
   var w = v.work || { now: null, background: [] };
@@ -79,9 +86,12 @@ function overviewHtml(view) {
         esc(formatTokens(c.usedTokens || 0)) + ' / ' + esc(formatTokens(c.maxTokens)) + '</span></div>' +
       '<div class="overview-bar"><i style="width:' + Math.min(100, Math.max(0, Math.round(c.percentage || 0))) + '%"></i></div>'
     : '<div class="overview-muted">Not measured yet</div>';
-  var bg = w.background.length
-    ? w.background.slice(0, 8).map(function (b) {
-        return '<div class="overview-row" data-overview-job="' + esc(b.id) + '"><span class="overview-dot"></span><span class="overview-bg-title">' + esc(b.title) + '</span></div>';
+  var procs = (v.processes || []).map(function (p) { return { id: p.id, title: overviewProcessTitle(p), process: true }; });
+  var bgAll = w.background.concat(procs);
+  var bg = bgAll.length
+    ? bgAll.slice(0, 8).map(function (b) {
+        var attr = b.process ? 'data-overview-process' : 'data-overview-job';
+        return '<div class="overview-row" ' + attr + '="' + esc(b.id) + '" title="' + esc(b.title) + '"><span class="overview-dot"></span><span class="overview-bg-title">' + esc(b.title) + '</span></div>';
       }).join('')
     : '<div class="overview-muted">No background work</div>';
   return overviewSection('Now', now) + overviewSection('Plan and spec', docList) + overviewSection('Context', context) + overviewSection('Background', bg);
@@ -110,6 +120,19 @@ async function overviewLoadDocs(force) {
   } catch (e) { overviewState.docs = []; }
 }
 
+async function overviewLoadProcesses() {
+  var chatId = overviewChatId();
+  if (!chatId) { overviewState.processes = []; return; }
+  try {
+    var data = await apiJson('/api/session-folder/processes?session=' + encodeURIComponent(chatId));
+    if (overviewChatId() === chatId) overviewState.processes = (data && Array.isArray(data.processes)) ? data.processes : [];
+  } catch (e) { overviewState.processes = []; }
+}
+
+function overviewRefresh() {
+  overviewLoadProcesses().then(renderOverview);
+}
+
 async function overviewOpenDoc(path) {
   var chatId = overviewChatId();
   var text = null;
@@ -126,7 +149,7 @@ function renderOverview() {
   if (!body) return;
   if (overviewState.doc) { body.innerHTML = overviewDocHtml(overviewState.doc); return; }
   var feeds = typeof visibleAgentFeeds === 'function' ? visibleAgentFeeds() : (typeof agentFeedsData !== 'undefined' ? agentFeedsData : {});
-  body.innerHTML = overviewHtml({ work: overviewWork(feeds, Date.now()), docs: overviewState.docs, context: window.lastContextStatus || null });
+  body.innerHTML = overviewHtml({ work: overviewWork(feeds, Date.now()), docs: overviewState.docs, context: window.lastContextStatus || null, processes: overviewChatId() === overviewState.chatId ? overviewState.processes : [] });
 }
 
 // Pure: the document a live chat event asks to be opened, or ''.
@@ -152,9 +175,9 @@ if (typeof window !== 'undefined' && window.ChatStreamStore && typeof ChatStream
 window.laxOverview = {
   showDoc: overviewShowDoc,
   onTabShown: function () {
-    overviewLoadDocs(false).then(renderOverview);
+    overviewLoadDocs(false).then(overviewRefresh);
     renderOverview();
-    if (!overviewState.timer) overviewState.timer = setInterval(renderOverview, OVERVIEW_REFRESH_MS);
+    if (!overviewState.timer) overviewState.timer = setInterval(overviewRefresh, OVERVIEW_REFRESH_MS);
   },
   onTabHidden: function () {
     if (overviewState.timer) { clearInterval(overviewState.timer); overviewState.timer = 0; }

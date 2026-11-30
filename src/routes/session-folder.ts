@@ -16,6 +16,12 @@
  * side panel's Overview lists and shows them (public/js/side-overview.js): a
  * build wrote its spec and plan and the owner had no way to read them but to
  * ask (2026-11-25).
+ *
+ * GET /api/session-folder/processes?session=<id> — the background programs the
+ * chat started (process_start: a dev server, a Gradle build) that are still
+ * running. The Overview's Background lists them beside its builds: it counted
+ * only builds and delegated agents, so a chat said a build was running in the
+ * background while the panel said there was none (2026-11-30).
  */
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
@@ -23,6 +29,7 @@ import type { RouteHandler } from "../server-context.js";
 import { isValidSessionId, jsonResponse } from "../server-utils.js";
 import { sessionFolderFor } from "../session/project-folder.js";
 import { confineToDir } from "../security/layer/file-access.js";
+import { SESSIONS } from "../tools/process-session.js";
 
 /** Where a project keeps the documents its owner reads, relative to its root. */
 const DOC_DIRS = ["", "spec", "twins"];
@@ -45,10 +52,17 @@ function markdownIn(folder: string, dir: string): Array<{ path: string; size: nu
 export const handleSessionFolderRoute: RouteHandler = async (method, url, req, res, ctx) => {
   if (method !== "GET" || !url.pathname.startsWith("/api/session-folder")) return false;
   const sub = url.pathname.slice("/api/session-folder".length);
-  if (sub !== "" && sub !== "/docs" && sub !== "/doc") return false;
+  if (sub !== "" && sub !== "/docs" && sub !== "/doc" && sub !== "/processes") return false;
   const id = url.searchParams.get("session") ?? "";
   if (!isValidSessionId(id)) {
     jsonResponse(res, 400, { error: "Invalid session ID" }, req);
+    return true;
+  }
+  if (sub === "/processes") {
+    const processes = [...SESSIONS.values()]
+      .filter((p) => p.startedBy === id && p.exitedAt === null)
+      .map((p) => ({ id: p.sessionId, command: p.command, startedAt: p.startedAt }));
+    jsonResponse(res, 200, { processes }, req);
     return true;
   }
   const session = ctx.sessionStore.load(id);

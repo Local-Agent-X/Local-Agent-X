@@ -5,19 +5,31 @@
  * 2026-11-30, so a bare `tsc` crashed out of memory there, failed every update
  * at its build gate, and kept the app from starting after a pull.
  */
+import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
 const scripts = JSON.parse(readFileSync(join(process.cwd(), "package.json"), "utf-8")).scripts as Record<string, string>;
+const compileStep = () => scripts["build:runtime"].split("&&").map((s) => s.trim()).find((s) => /\btsc\b/.test(s));
 
 describe("build:runtime compile heap", () => {
   it("runs tsc with an explicit heap of at least 4 GB", () => {
-    const steps = scripts["build:runtime"].split("&&").map((s) => s.trim());
-    const compile = steps.find((s) => /\btsc\b/.test(s));
+    const compile = compileStep();
     expect(compile, "build:runtime has no tsc step").toBeDefined();
     const heap = /--max-old-space-size=(\d+)/.exec(compile!);
     expect(heap, `tsc runs on the default heap: ${compile}`).not.toBeNull();
     expect(Number(heap![1])).toBeGreaterThanOrEqual(4096);
+  });
+
+  // A git worktree has no node_modules of its own: a step naming
+  // node_modules/typescript by path failed every build there.
+  it("finds TypeScript the way node finds a package, so a worktree compiles too", () => {
+    expect(compileStep()).toBe("node --max-old-space-size=4096 scripts/tsc.mjs");
+    const version = (createRequire(import.meta.url)("typescript/package.json") as { version: string }).version;
+    expect(execFileSync(process.execPath, ["scripts/tsc.mjs", "--version"], { encoding: "utf8" }).trim()).toBe(`Version ${version}`);
+    // The heap flag is the compiler's only while the compiler runs in that process.
+    expect(readFileSync(join(process.cwd(), "scripts", "tsc.mjs"), "utf-8")).not.toMatch(/child_process|spawn|exec/);
   });
 });

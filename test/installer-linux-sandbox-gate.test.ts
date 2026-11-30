@@ -45,6 +45,13 @@ describe("the launcher the menu entry runs", () => {
     expect(script.trimEnd().endsWith('exit "$status"')).toBe(true);
   });
 
+  it("makes the error log readable by its user only, before the app writes to it", () => {
+    const privateLog = `(umask 077 && rm -f '${LOG}' && : >'${LOG}')\n`;
+    expect(script).toContain(privateLog);
+    expect(script.indexOf(privateLog)).toBeLessThan(script.indexOf(start));
+    expect(script).not.toMatch(/^umask /m);
+  });
+
   it("never starts the app without its sandbox, and starts it in one place only, after every check", () => {
     expect(script).not.toContain("--no-sandbox");
     const refused = script.indexOf("  tell \"$reason\"\n  exit 1\nfi\n");

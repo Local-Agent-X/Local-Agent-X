@@ -192,7 +192,9 @@ has_libfuse2() {
   local ldconfig
   for ldconfig in ldconfig /sbin/ldconfig /usr/sbin/ldconfig; do
     if command -v "$ldconfig" >/dev/null 2>&1; then
-      "$ldconfig" -p 2>/dev/null | grep -q '^[[:space:]]*libfuse\.so\.2[[:space:]]' && return 0
+      local libs
+      libs=$("$ldconfig" -p 2>/dev/null) || true
+      printf '%s\n' "$libs" | grep -q '^[[:space:]]*libfuse\.so\.2[[:space:]]' && return 0
       break
     fi
   done
@@ -247,7 +249,9 @@ smoke_installed() {
   cat "$commands"
   trap remove_profile EXIT
   sh -ex "$commands"
-  if ! sudo cat "$LOADED_PROFILES" | grep -q '^local-agent-x '; then
+  local loaded
+  loaded=$(sudo cat "$LOADED_PROFILES") || loaded=''
+  if ! printf '%s\n' "$loaded" | grep -q '^local-agent-x '; then
     error "the profile is not in the kernel's list of loaded profiles after apparmor_parser."
     return 1
   fi

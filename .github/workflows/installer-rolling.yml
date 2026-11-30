@@ -768,6 +768,11 @@ jobs:
     needs: [number-build, gate-tests]
     if: needs.number-build.outputs.publish == 'true'
     runs-on: ubuntu-latest
+    # Until Linux downloads are switched on (LINUX_DESKTOP_PUBLISH), a Linux
+    # build failure is reported but never turns the run red; once on, it gates
+    # publish-linux like any other build.
+    continue-on-error: ${{ vars.LINUX_DESKTOP_PUBLISH != 'true' }}
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v6
 
@@ -890,6 +895,7 @@ jobs:
     if: needs.number-build.outputs.publish == 'true'
     runs-on: ubuntu-24.04
     continue-on-error: ${{ vars.LINUX_DESKTOP_PUBLISH != 'true' }}
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v6
 
@@ -1077,6 +1083,7 @@ jobs:
     needs: [publish-rolling, build-linux-rolling, smoke-linux-apparmor]
     if: vars.LINUX_DESKTOP_PUBLISH == 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - name: Check out the workflow source revision
         uses: actions/checkout@v6

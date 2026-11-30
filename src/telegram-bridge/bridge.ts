@@ -1,12 +1,9 @@
 import { buildMessagingSessionId } from "../session/channel-registry.js";
 
-import {
-  CLAIM_WINDOW_MS,
-  claimWindowRemainingMs,
-  loadAllowedChats,
-  sanitizeChatIds,
-  saveAllowedChats,
-} from "./allowed-chats.js";
+import { sanitizeChatIds } from "./allowed-chats.js";
+import { CLAIMED_REPLY, OwnerLock } from "../messaging-bridge/owner-lock.js";
+import { runDmTurn } from "../messaging-bridge/dm-turn.js";
+import { backoffDelay } from "../messaging-bridge/connection.js";
 
 import { apiCall, sendMessage, sendVoice, sendPhoto, sendVideo } from "./api.js";
 import { describeNonTextMessage, dispatchReply, transcribeInboundVoice } from "./inbound.js";
@@ -18,18 +15,8 @@ import {
   type TelegramUser,
 } from "./types.js";
 
-const CONTROL_COMMAND_IGNORABLE = /[\x00-\x1F\x7F\u00AD\u034F\u061C\u180E\u200B-\u200F\u2028-\u202F\u2060-\u206F\uFEFF\uFFF9-\uFFFB]/g;
-
-function controlCommandKey(text: string): string {
-  return text.replace(CONTROL_COMMAND_IGNORABLE, "").trim().toLowerCase();
-}
-
-/** Exponential poll backoff capped at 60s. Never gives up — the loop retries
- *  indefinitely (only a 401 is terminal); the exponent is clamped so the delay
- *  stays a finite number no matter how long the outage lasts. */
-export function pollBackoffDelay(consecutiveErrors: number): number {
-  return Math.min(5000 * 2 ** Math.min(consecutiveErrors - 1, 10), 60000);
-}
+/** The poll's backoff: the shared bot-channel backoff, where only a 401 is terminal. */
+export const pollBackoffDelay = backoffDelay;
 
 export class TelegramBridge {
   private dataDir: string;
@@ -41,17 +28,16 @@ export class TelegramBridge {
   private pollAbort: AbortController | null = null;
   private polling = false;
   private offset = 0;
-  private processingLock = new Set<string>();
+  private running = new Set<string>();
   private pendingUpdates = new Map<number, { done: boolean; delivered: boolean }>();
   private pendingUpdateOrder: number[] = [];
-  private allowedChatIds: Set<string> = new Set();
-  private claimWindowExpiresAt = 0;
+  private owner: OwnerLock;
 
   constructor(config: TelegramBridgeConfig) {
     this.dataDir = config.dataDir;
     this.getToken = config.getToken;
     this.onMessage = config.onMessage;
-    this.allowedChatIds = loadAllowedChats(this.dataDir);
+    this.owner = new OwnerLock(this.dataDir, "telegram", sanitizeChatIds);
   }
 
   /** Connect: validate token via getMe, start long polling */
@@ -75,7 +61,7 @@ export class TelegramBridge {
       this.botUser = me.result;
 
       // Re-load allowed chats in case config was updated while disconnected
-      this.allowedChatIds = loadAllowedChats(this.dataDir);
+      this.owner.reload();
 
       this.state = "connected";
       logger.info(`[telegram] Connected as @${this.botUser!.username} (${this.botUser!.first_name})`);
@@ -141,25 +127,22 @@ export class TelegramBridge {
       botUsername: this.botUser?.username || null,
       botName: this.botUser?.first_name || null,
       error: this.lastError,
-      allowedChatIds: [...this.allowedChatIds],
-      claimWindowMsRemaining: claimWindowRemainingMs(this.claimWindowExpiresAt, Date.now()),
+      allowedChatIds: this.owner.ids(),
+      claimWindowMsRemaining: this.owner.claimMsRemaining(),
     };
   }
 
   /** Set which chat IDs can message the agent. Empty list clears the owner,
    *  which leaves the bot default-denied until someone claims it again. */
   setAllowedChatIds(ids: string[]): string[] {
-    this.allowedChatIds = sanitizeChatIds(ids.map(String));
-    saveAllowedChats(this.dataDir, this.allowedChatIds);
-    if (this.allowedChatIds.size > 0) this.claimWindowExpiresAt = 0;
-    return [...this.allowedChatIds];
+    return this.owner.set(ids);
   }
 
   /** Whether a message from this chat is the owner's own. The bot is locked
    *  to the chats its owner claimed or allowed, and a private chat is one
    *  person. A group's id is negative: anyone in it can write there. */
   isOwner(chatId: string): boolean {
-    return this.allowedChatIds.has(chatId) && !chatId.startsWith("-");
+    return this.owner.has(chatId) && !chatId.startsWith("-");
   }
 
   /** Open the owner-claim window: the next chat to message the bot becomes
@@ -167,12 +150,7 @@ export class TelegramBridge {
    *  must be cleared first, so a claim window can never silently transfer
    *  ownership away from the current owner. */
   openOwnerClaimWindow(): { ok: boolean; msRemaining: number; error?: string } {
-    if (this.allowedChatIds.size > 0) {
-      return { ok: false, msRemaining: 0, error: "Bot already has an owner. Clear the owner first to re-claim." };
-    }
-    this.claimWindowExpiresAt = Date.now() + CLAIM_WINDOW_MS;
-    logger.info(`[telegram] Owner-claim window open for ${CLAIM_WINDOW_MS / 1000}s`);
-    return { ok: true, msRemaining: CLAIM_WINDOW_MS };
+    return this.owner.openClaim();
   }
 
   // ── Private ──
@@ -267,22 +245,12 @@ export class TelegramBridge {
     // Unowned bot: claimable only inside an operator-opened window. Outside
     // it we default-deny, so a bot whose handle leaked can't be taken over by
     // whoever messages it first.
-    if (this.allowedChatIds.size === 0) {
-      if (claimWindowRemainingMs(this.claimWindowExpiresAt, Date.now()) === 0) {
-        logger.warn(`[telegram] Rejected message from ${chatId} (${senderName}) — bot is unowned and no claim window is open`);
-        await this.sendMessage(chatId, `This bot has no owner yet. Open Settings → Communication → Telegram, click "Claim ownership", then message the bot again within 2 minutes.`);
-        return;
-      }
-      this.setAllowedChatIds([chatId]);
-      logger.info(`[telegram] Owner claimed by chat ${chatId} (${senderName})`);
-      await this.sendMessage(chatId, `Locked to your account. Only you can use this bot now.`);
-    }
-
-    if (!this.allowedChatIds.has(chatId)) {
-      logger.info(`[telegram] Blocked message from unauthorized chat ${chatId} (${senderName})`);
-      await this.sendMessage(chatId, `Access denied. This bot is locked to its owner.`);
+    const admission = this.owner.admit(chatId, senderName);
+    if (!admission.admitted) {
+      await this.sendMessage(chatId, admission.reply);
       return;
     }
+    if (admission.claimed) await this.sendMessage(chatId, CLAIMED_REPLY);
 
     // Inbound voice: try to transcribe via the bridge-voice STT helper
     // BEFORE falling back to the legacy "saved file path" placeholder.
@@ -310,71 +278,18 @@ export class TelegramBridge {
     const safeText = text.slice(0, 80).replace(/[\x00-\x1f\x7f]/g, "");
     logger.info(`[telegram] ${safeName} (${chatId}): ${safeText}${text.length > 80 ? "..." : ""}`);
 
-    // /stop | /cancel — hard-kill the running turn. Intercepted BEFORE the
-    // processingLock bounce so it works mid-turn (the bounce would otherwise
-    // swallow it). Doesn't depend on the model cooperating.
-    const cmd = controlCommandKey(text);
-    if (cmd === "/stop" || cmd === "/cancel") {
-      return this.dispatchInboundReply(token, chatId, await this.onMessage({
-        from: chatId, name: senderName, text: cmd, sessionId,
-        deliveryId: `update:${String(update.update_id)}`,
-        deliveryFingerprint: JSON.stringify(msg),
-        deliveryTarget: chatId, preferVoiceReply,
-      }));
-    }
-
-    if (this.processingLock.has(chatId)) {
-      return this.dispatchInboundReply(token, chatId, await this.onMessage({
-        from: chatId, name: senderName, text, sessionId, intent: "steer",
-        deliveryId: `update:${String(update.update_id)}`,
-        deliveryFingerprint: JSON.stringify(msg), deliveryTarget: chatId, preferVoiceReply,
-      }));
-    }
-
-    // Typing indicator — Telegram's typing state expires in ~5s, so we
-    // re-send every 4s until the turn ends. Without this, long-running
-    // agent turns (30s+) leave the user staring at a blank chat with no
-    // signal that anything is happening.
-    const sendTyping = () => apiCall(token, "sendChatAction", { chat_id: chatId, action: "typing" }).catch(() => {});
-    sendTyping();
-    const typingInterval = setInterval(sendTyping, 4000);
-
-    this.processingLock.add(chatId);
-    try {
-      const reply = await this.onMessage({
+    return runDmTurn({
+      channel: "telegram", key: chatId, onMessage: this.onMessage, running: this.running,
+      message: {
         from: chatId, name: senderName, text, sessionId,
         deliveryId: `update:${String(update.update_id)}`,
         deliveryFingerprint: JSON.stringify(msg),
         deliveryTarget: chatId, preferVoiceReply,
-      });
-      if (!(await this.dispatchInboundReply(token, chatId, reply))) return false;
-    } catch (e) {
-      logger.error(`[telegram] Agent error for ${chatId}:`, (e as Error).message);
-      await this.sendMessage(chatId, "Something went wrong. Try again?");
-      return false;
-    } finally {
-      clearInterval(typingInterval);
-      this.processingLock.delete(chatId);
-      _voiceMirrorForChat.delete(chatId);
-    }
-  }
-
-  private async dispatchInboundReply(
-    token: string,
-    chatId: string,
-    reply: Awaited<ReturnType<TelegramBridgeConfig["onMessage"]>>,
-  ): Promise<boolean> {
-    if (!reply) return true;
-    if (typeof reply === "string") return dispatchReply(token, chatId, reply, reply);
-    if (reply.deferDelivery) return false;
-    let delivered: boolean;
-    try { delivered = await dispatchReply(token, chatId, reply.text, reply.speakable ?? reply.text, reply); }
-    catch (error) {
-      await reply.acknowledgeDelivery?.(false).catch(() => {});
-      throw error;
-    }
-    try { await reply.acknowledgeDelivery?.(delivered); }
-    catch (error) { logger.error(`[telegram] Delivery acknowledgement failed for ${chatId}:`, (error as Error).message); }
-    return delivered;
+      },
+      send: (wire, speakable, progress) => dispatchReply(token, chatId, wire, speakable, progress),
+      // Telegram's typing state expires in ~5s, so it is re-sent every 4s.
+      typing: { send: () => apiCall(token, "sendChatAction", { chat_id: chatId, action: "typing" }), everyMs: 4000 },
+      settled: () => { _voiceMirrorForChat.delete(chatId); },
+    });
   }
 }

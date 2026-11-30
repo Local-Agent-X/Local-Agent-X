@@ -118,3 +118,19 @@ describe("formatForChannel — chunking", () => {
     expect(formatForChannel(long, "web")).toHaveLength(1);
   });
 });
+
+describe("formatForChannel — Discord and Slack", () => {
+  it("keeps Discord's markdown, drops tables it cannot render, and splits under 2,000 characters", () => {
+    const [out] = formatForChannel("**bold** and `code`\n\n| a | b |\n|---|---|\n| 1 | 2 |", "discord");
+    expect(out).toContain("**bold** and `code`");
+    expect(out).not.toContain("|---|");
+    const chunks = formatForChannel("word ".repeat(1000), "discord");
+    expect(chunks.length).toBeGreaterThan(1);
+    expect(chunks.every((c) => c.length <= 2000)).toBe(true);
+  });
+
+  it("turns markdown into Slack's mrkdwn and leaves code alone", () => {
+    const [out] = formatForChannel("## Plan\n**bold** ~~gone~~ [docs](https://x.test)\n`**raw**`", "slack");
+    expect(out).toBe("*Plan*\n*bold* ~gone~ <https://x.test|docs>\n`**raw**`");
+  });
+});

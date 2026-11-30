@@ -20,7 +20,7 @@ import type { ChannelType } from "./session/router.js";
 
 interface ChannelConfig {
   maxTextLength: number;
-  markdownFlavor: "full" | "telegram" | "whatsapp" | "plain";
+  markdownFlavor: "full" | "telegram" | "whatsapp" | "slack" | "plain";
   supportsMedia: boolean;
   supportsButtons: boolean;
   supportsCodeBlocks: boolean;
@@ -50,6 +50,24 @@ const CHANNEL_CONFIGS: Record<ChannelType, ChannelConfig> = {
     supportsMedia: true,
     supportsButtons: false,
     supportsCodeBlocks: false,
+    supportsTables: false,
+  },
+  // Discord renders markdown and code blocks, not tables; a message holds 2,000 characters.
+  discord: {
+    maxTextLength: 2000,
+    markdownFlavor: "full",
+    supportsMedia: true,
+    supportsButtons: false,
+    supportsCodeBlocks: true,
+    supportsTables: false,
+  },
+  // Slack's mrkdwn: *bold*, _italic_, <url|text> links, code blocks.
+  slack: {
+    maxTextLength: 3900,
+    markdownFlavor: "slack",
+    supportsMedia: true,
+    supportsButtons: false,
+    supportsCodeBlocks: true,
     supportsTables: false,
   },
   cli: {
@@ -150,6 +168,8 @@ function convertMarkdown(text: string, flavor: ChannelConfig["markdownFlavor"]):
     return convertToWhatsAppMarkdown(text);
   }
 
+  if (flavor === "slack") return convertToSlackMarkdown(text);
+
   if (flavor === "plain") {
     return stripAllMarkdown(text);
   }
@@ -244,6 +264,18 @@ function convertToWhatsAppMarkdown(text: string): string {
   return restore(result);
 }
 
+/** Slack mrkdwn: *bold*, _italic_, ~strike~, <url|text> links, code blocks kept. */
+function convertToSlackMarkdown(text: string): string {
+  const { masked, restore } = maskCode(text);
+  let result = masked;
+  result = result.replace(/\*\*(.+?)\*\*/g, "*$1*");
+  result = result.replace(/~~(.+?)~~/g, "~$1~");
+  result = result.replace(/^#{1,6}\s+(.+)$/gm, "*$1*");
+  result = result.replace(/\[([^\]]+)\]\(([^)]+)\)/g, "<$2|$1>");
+  result = result.replace(/^[-*+]\s/gm, "- ");
+  return restore(result);
+}
+
 function stripAllMarkdown(text: string): string {
   const { masked, restore } = maskCode(text);
   let result = masked;
@@ -305,7 +337,9 @@ function stripCodeBlocks(text: string): string {
  * Split text into chunks that respect structure.
  * Never splits mid-code-block, mid-list, or mid-paragraph.
  */
-function smartChunk(text: string, maxLen: number): string[] {
+function smartChunk(text: string, limit: number): string[] {
+  // Room for the "(i/n)" marker added below, so a marked part still fits the channel.
+  const maxLen = limit - 16;
   const chunks: string[] = [];
   const lines = text.split("\n");
   let current = "";

@@ -1,15 +1,21 @@
 import { join } from "node:path";
 import type { TelegramBridge } from "../telegram-bridge/index.js";
 import type { WhatsAppBridge } from "../whatsapp-bridge/index.js";
+import type { DiscordBridge } from "../discord-bridge/index.js";
+import type { SlackBridge } from "../slack-bridge/index.js";
 
-export type MessagingChannelId = "telegram" | "whatsapp";
+export type MessagingChannelId = "telegram" | "whatsapp" | "discord" | "slack";
 
 export interface MessagingChannelDefinition {
   readonly id: MessagingChannelId;
-  readonly displayName: "Telegram" | "WhatsApp";
-  readonly sessionPrefix: "tg-" | "wa-";
-  readonly configFile: "telegram-config.json" | "whatsapp-config.json";
-  readonly tokenSecret: "TELEGRAM_BOT_TOKEN" | null;
+  readonly displayName: "Telegram" | "WhatsApp" | "Discord" | "Slack";
+  readonly sessionPrefix: "tg-" | "wa-" | "dc-" | "sl-";
+  readonly configFile: "telegram-config.json" | "whatsapp-config.json" | "discord-config.json" | "slack-config.json";
+  /** The vault secret the bot signs in with. Shared with the channel's
+   *  integration of the same name, so one saved key serves both. */
+  readonly tokenSecret: "TELEGRAM_BOT_TOKEN" | "DISCORD_BOT_TOKEN" | "SLACK_BOT_TOKEN" | null;
+  /** A second secret the live connection needs (Slack's Socket Mode app token). */
+  readonly appTokenSecret: "SLACK_APP_TOKEN" | null;
   readonly authDirectory: "whatsapp-auth" | null;
   readonly authReadyFile: "creds.json" | null;
   readonly supportsQrPairing: boolean;
@@ -22,6 +28,7 @@ const definitions: Record<MessagingChannelId, MessagingChannelDefinition> = {
     sessionPrefix: "tg-",
     configFile: "telegram-config.json",
     tokenSecret: "TELEGRAM_BOT_TOKEN",
+    appTokenSecret: null,
     authDirectory: null,
     authReadyFile: null,
     supportsQrPairing: false,
@@ -32,9 +39,32 @@ const definitions: Record<MessagingChannelId, MessagingChannelDefinition> = {
     sessionPrefix: "wa-",
     configFile: "whatsapp-config.json",
     tokenSecret: null,
+    appTokenSecret: null,
     authDirectory: "whatsapp-auth",
     authReadyFile: "creds.json",
     supportsQrPairing: true,
+  }),
+  discord: Object.freeze({
+    id: "discord",
+    displayName: "Discord",
+    sessionPrefix: "dc-",
+    configFile: "discord-config.json",
+    tokenSecret: "DISCORD_BOT_TOKEN",
+    appTokenSecret: null,
+    authDirectory: null,
+    authReadyFile: null,
+    supportsQrPairing: false,
+  }),
+  slack: Object.freeze({
+    id: "slack",
+    displayName: "Slack",
+    sessionPrefix: "sl-",
+    configFile: "slack-config.json",
+    tokenSecret: "SLACK_BOT_TOKEN",
+    appTokenSecret: "SLACK_APP_TOKEN",
+    authDirectory: null,
+    authReadyFile: null,
+    supportsQrPairing: false,
   }),
 };
 
@@ -44,7 +74,7 @@ export function messagingChannelIds(): MessagingChannelId[] {
 }
 
 export function isMessagingChannelId(value: unknown): value is MessagingChannelId {
-  return value === "telegram" || value === "whatsapp";
+  return typeof value === "string" && Object.prototype.hasOwnProperty.call(definitions, value);
 }
 
 export function getMessagingChannelDefinition(id: MessagingChannelId): MessagingChannelDefinition {
@@ -84,6 +114,8 @@ export function buildMessagingSessionId(id: MessagingChannelId, target: string):
 interface MessagingBridgeMap {
   telegram: TelegramBridge;
   whatsapp: WhatsAppBridge;
+  discord: DiscordBridge;
+  slack: SlackBridge;
 }
 
 const liveBridges: Partial<MessagingBridgeMap> = {};

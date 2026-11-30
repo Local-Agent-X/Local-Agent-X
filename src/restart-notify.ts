@@ -19,6 +19,7 @@ import { formatForChannel } from "./channel-formatter.js";
 import { getTelegramBridgeInstance } from "./telegram-bridge/index.js";
 import { getWhatsAppBridgeInstance } from "./whatsapp-bridge/index.js";
 import {
+  getMessagingBridge,
   isMessagingChannelId,
   parseMessagingSessionTarget,
   type MessagingChannelId,
@@ -108,6 +109,9 @@ export async function sendRestartPingIfPending(connectedChannel: NotifyChannel):
       if (b?.getStatus().state === "connected") {
         await b.sendMessage(n.target, formatForChannel(msg, "telegram").join("\n\n"));
       }
+    } else if (n.channel === "discord" || n.channel === "slack") {
+      const b = getMessagingBridge(n.channel);
+      if (b?.getStatus().state === "connected") await b.sendMessage(n.target, formatForChannel(msg, n.channel).join("\n\n"));
     } else {
       const b = getWhatsAppBridgeInstance();
       const st = b ? await b.getStatus() : null;

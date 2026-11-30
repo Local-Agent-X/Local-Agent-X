@@ -142,14 +142,6 @@ export async function downloadTelegramFile(token: string, fileId: string, kind: 
   const res = await fetch(fileUrl);
   if (!res.ok) throw new Error(`download HTTP ${res.status}`);
   const buf = Buffer.from(await res.arrayBuffer());
-  const { mkdirSync, writeFileSync } = await import("node:fs");
-  const { join } = await import("node:path");
-  const { getLaxDir } = await import("../lax-data-dir.js");
-  const uploadsDir = join(getLaxDir(), "uploads");
-  mkdirSync(uploadsDir, { recursive: true });
-  const ext = (remotePath.split(".").pop() || "bin").toLowerCase();
-  const fname = `tg-${kind}-${Date.now()}.${ext}`;
-  const fullPath = join(uploadsDir, fname);
-  writeFileSync(fullPath, buf);
-  return fullPath;
+  const { saveInboundUpload } = await import("../messaging-bridge/inbound-file.js");
+  return saveInboundUpload(buf, "tg", kind, remotePath.split(".").pop() || "bin");
 }

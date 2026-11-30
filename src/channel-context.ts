@@ -25,13 +25,15 @@ export type ChannelId =
   | "voice"     // live voice conversation (STT in, TTS out)
   | "telegram"
   | "whatsapp"
+  | "discord"
+  | "slack"
   | "cli"
   | "api"       // programmatic POST /api/chat client
   | "cron"      // scheduled mission — no user present
   | "agent";    // sub-agent lane — output consumed by another agent
 
 const ALL_CHANNELS: readonly ChannelId[] = [
-  "web", "mobile", "voice", "telegram", "whatsapp", "cli", "api", "cron", "agent",
+  "web", "mobile", "voice", "telegram", "whatsapp", "discord", "slack", "cli", "api", "cron", "agent",
 ];
 
 /** Channels a client frame may claim as its origin. Only the broker bridge
@@ -57,6 +59,8 @@ export const CHANNEL_DISPLAY_NAMES: Record<ChannelId, string> = {
   voice: "Voice",
   telegram: "Telegram",
   whatsapp: "WhatsApp",
+  discord: "Discord",
+  slack: "Slack",
   cli: "CLI",
   api: "API",
   cron: "Scheduled job",
@@ -92,6 +96,14 @@ const SURFACE_PROSE: Record<ChannelId, string> = {
     "The user is messaging over WhatsApp, usually from their phone and away from the desktop — they " +
     "cannot see the PC screen. Formatting is minimal (*bold*, _italic_); no code blocks, tables, or " +
     "approval cards. Actions needing approval must be confirmed in words or from the desktop app.",
+  discord:
+    "The user is messaging the agent's bot in a Discord direct message, often away from the desktop — " +
+    "they cannot see the PC screen. Markdown and code blocks render; tables do not. No clickable " +
+    "approval cards; actions needing approval must be confirmed in words or from the desktop app.",
+  slack:
+    "The user is messaging the agent's Slack app in a direct message, often away from the desktop — " +
+    "they cannot see the PC screen. Slack formatting only (*bold*, _italic_, code blocks); no tables " +
+    "or approval cards. Actions needing approval must be confirmed in words or from the desktop app.",
   cli:
     "The user is in a plain-text terminal. No markdown rendering, images, or approval cards — plain " +
     "text only.",

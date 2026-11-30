@@ -422,7 +422,7 @@ describe("runCanonicalChat — marks the turn persisted for the chat replay", ()
 // channel is listed: a new one fails to compile until it is decided here.
 describe("runCanonicalChat — media is queued for a bridge only on a messaging turn", () => {
 	const queuesForBridge: Record<ChannelId, boolean> = {
-		web: false, mobile: false, voice: false, telegram: true, whatsapp: true,
+		web: false, mobile: false, voice: false, telegram: true, whatsapp: true, discord: true, slack: true,
 		cli: false, api: false, cron: false, agent: false,
 	};
 

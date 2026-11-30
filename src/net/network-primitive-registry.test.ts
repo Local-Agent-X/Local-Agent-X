@@ -98,6 +98,10 @@ const ACCOUNT_PHONE_AND_CHANNELS: readonly Registered[] = [
   { file: "src/phone-push/send.ts", uses: ["outbound"], why: "the paired phone's alerts, through Expo's push service: data-only, sealed with a key only the phone holds" },
   { file: "src/telegram-bridge/api.ts", uses: ["outbound"], why: "the Telegram Bot API; telegram_send is confined to the owner's authorized chats and judged at dispatch" },
   { file: "src/telegram-bridge/inbound.ts", uses: ["outbound"], why: "downloads an inbound voice note from Telegram's file endpoint" },
+  { file: "src/discord-bridge/api.ts", uses: ["outbound"], why: "Discord's REST API for the owner's DM: the bot's identity, sending replies and files, typing, and fetching an attachment from Discord's own CDN" },
+  { file: "src/discord-bridge/gateway.ts", uses: ["outbound"], why: "Discord's gateway socket, the one connection a bot receives direct messages on" },
+  { file: "src/slack-bridge/api.ts", uses: ["outbound"], why: "Slack's Web API for the owner's DM: identity, sending replies and files, opening the Socket Mode URL, and fetching a shared file from Slack's own host" },
+  { file: "src/slack-bridge/socket.ts", uses: ["outbound"], why: "Slack's Socket Mode connection, which delivers the app's direct messages without a public URL" },
   { file: "src/whatsapp-bridge/index.ts", uses: ["outbound"], why: "the WhatsApp Web session; whatsapp_send is confined to the owner's authorized numbers and judged at dispatch" },
   { file: "src/whatsapp-bridge/message-handler.ts", uses: ["outbound"], why: "downloads inbound WhatsApp media" },
 ];

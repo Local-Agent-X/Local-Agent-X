@@ -10,6 +10,7 @@ import { checkAttachmentPaths } from "../tools/http-egress-guard.js";
 import type { WhatsAppBridge } from "../whatsapp-bridge/index.js";
 import type { TelegramBridge } from "../telegram-bridge/index.js";
 import type { ChannelType } from "../session/router.js";
+import { getMessagingBridge } from "../session/channel-registry.js";
 import { createLogger } from "../logger.js";
 
 const logger = createLogger("server.bridge-media-forward");
@@ -26,12 +27,42 @@ interface ForwardOptions {
   getTelegramBridge: () => TelegramBridge;
 }
 
+const MB = 1024 * 1024;
+
+/** How one channel takes media, addressed to the person the run answers. */
+interface ChannelMedia {
+  text: (text: string) => Promise<boolean>;
+  image: (image: Buffer) => Promise<boolean>;
+  video: (video: Buffer) => Promise<boolean>;
+  maxVideoBytes: number;
+}
+
+/** WhatsApp is addressed by the thread the message came from; the bot
+ *  channels by the sender, whose DM the bridge knows. A channel with no live
+ *  bridge takes nothing. */
+function channelMedia(opts: ForwardOptions): ChannelMedia | null {
+  if (opts.channelType === "whatsapp") {
+    const bridge = opts.getWhatsappBridge();
+    const target = opts.deliveryTarget ?? opts.from;
+    return { text: (t) => bridge.sendMessage(target, t), image: (i) => bridge.sendImage(target, i), video: (v) => bridge.sendVideo(target, v), maxVideoBytes: 16 * MB };
+  }
+  if (opts.channelType === "telegram") {
+    const bridge = opts.getTelegramBridge();
+    return { text: (t) => bridge.sendMessage(opts.from, t), image: (i) => bridge.sendPhoto(opts.from, i), video: (v) => bridge.sendVideo(opts.from, v), maxVideoBytes: 50 * MB };
+  }
+  if (opts.channelType === "discord" || opts.channelType === "slack") {
+    const bridge = getMessagingBridge(opts.channelType);
+    if (!bridge) return null;
+    // A Discord bot may upload 10 MB a file.
+    return { text: (t) => bridge.sendMessage(opts.from, t), image: (i) => bridge.sendPhoto(opts.from, i), video: (v) => bridge.sendVideo(opts.from, v), maxVideoBytes: (opts.channelType === "discord" ? 10 : 50) * MB };
+  }
+  return null;
+}
+
 async function notifyMediaBlocked(opts: ForwardOptions, reason: string): Promise<void> {
   const text = `Couldn't send the attached media: ${reason}`;
-  const target = opts.deliveryTarget ?? opts.from;
   try {
-    if (opts.channelType === "whatsapp") await opts.getWhatsappBridge().sendMessage(target, text);
-    else if (opts.channelType === "telegram") await opts.getTelegramBridge().sendMessage(opts.from, text);
+    await channelMedia(opts)?.text(text);
   } catch (error) {
     logger.warn(`[bridge] block-notice send failed: ${(error as Error).message}`);
   }
@@ -47,9 +78,7 @@ async function sendImage(image: Buffer, opts: ForwardOptions): Promise<boolean> 
     await notifyMediaBlocked(opts, "a security tripwire flagged possible context exfiltration");
     return true;
   }
-  return opts.channelType === "whatsapp"
-    ? opts.getWhatsappBridge().sendImage(opts.deliveryTarget ?? opts.from, image)
-    : opts.getTelegramBridge().sendPhoto(opts.from, image);
+  return (await channelMedia(opts)?.image(image)) ?? true;
 }
 
 export async function forwardBridgeMedia(opts: ForwardOptions): Promise<boolean> {
@@ -86,7 +115,7 @@ export async function forwardBridgeMedia(opts: ForwardOptions): Promise<boolean>
       checkpointBridgeMedia(opts.canonicalOpId, pending);
     }
 
-    const maxBytes = opts.channelType === "whatsapp" ? 16 * 1024 * 1024 : 50 * 1024 * 1024;
+    const maxBytes = channelMedia(opts)?.maxVideoBytes ?? 50 * MB;
     const seenVideos = new Set<string>();
     while (pending.videoPaths.length > 0) {
       const path = pending.videoPaths[0];
@@ -103,10 +132,8 @@ export async function forwardBridgeMedia(opts: ForwardOptions): Promise<boolean>
           if (video && video.length > maxBytes) {
             await notifyMediaBlocked(opts, `the video is ${Math.round(video.length / 1048576)}MB, over the ${Math.round(maxBytes / 1048576)}MB limit`);
           } else if (video) {
-            const sent = opts.channelType === "whatsapp"
-              ? await opts.getWhatsappBridge().sendVideo(opts.deliveryTarget ?? opts.from, video)
-              : await opts.getTelegramBridge().sendVideo(opts.from, video);
-            if (!sent) return false;
+            const sent = await channelMedia(opts)?.video(video);
+            if (sent === false) return false;
           }
         }
       }

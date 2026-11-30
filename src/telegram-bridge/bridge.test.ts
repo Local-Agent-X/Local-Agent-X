@@ -130,7 +130,7 @@ describe("TelegramBridge.pollLoop — outage resilience (BR-4)", () => {
     const onMessage = vi.fn().mockResolvedValue({ text: "wire", speakable: "raw", acknowledgeDelivery });
     const b = makeBridge();
     b.onMessage = onMessage;
-    b.allowedChatIds = new Set(["42"]);
+    b.setAllowedChatIds(["42"]);
     const loop = b.pollLoop("TESTTOKEN");
     await vi.advanceTimersByTimeAsync(1_000);
     await loop;
@@ -152,7 +152,7 @@ describe("TelegramBridge inbound identity", () => {
       onMessage,
     }) as any;
     bridge.state = "connected";
-    bridge.allowedChatIds = new Set(["42"]);
+    bridge.setAllowedChatIds(["42"]);
     await bridge.handleUpdate({
       update_id: 991,
       message: { chat: { id: 42 }, from: { first_name: "Peter" }, text: "hello" },
@@ -173,7 +173,7 @@ describe("TelegramBridge inbound identity", () => {
       onMessage: async () => ({ text: "wire", speakable: "raw", acknowledgeDelivery }),
     }) as any;
     bridge.state = "connected";
-    bridge.allowedChatIds = new Set(["42"]);
+    bridge.setAllowedChatIds(["42"]);
     await bridge.handleUpdate({
       update_id: delivered ? 992 : 993,
       message: { chat: { id: 42 }, from: { first_name: "Peter" }, text: "hello" },
@@ -190,7 +190,7 @@ describe("TelegramBridge inbound identity", () => {
       dataDir: "/nonexistent-telegram-redelivery-test-dir", getToken: () => "TESTTOKEN", onMessage,
     }) as any;
     bridge.state = "connected";
-    bridge.allowedChatIds = new Set(["42"]);
+    bridge.setAllowedChatIds(["42"]);
     const update = { update_id: 994, message: { chat: { id: 42 }, from: { first_name: "Peter" }, text: "hello" } };
     await bridge.handleUpdate(update, "TESTTOKEN");
     await bridge.handleUpdate(update, "TESTTOKEN");
@@ -208,8 +208,8 @@ describe("TelegramBridge inbound identity", () => {
       dataDir: "/nonexistent-telegram-steer-test-dir", getToken: () => "TESTTOKEN", onMessage,
     }) as any;
     bridge.state = "connected";
-    bridge.allowedChatIds = new Set(["42"]);
-    bridge.processingLock.add("42");
+    bridge.setAllowedChatIds(["42"]);
+    bridge.running.add("42");
     const update = { update_id: 995, message: { chat: { id: 42 }, from: { first_name: "Peter" }, text: "make it blue" } };
     await expect(bridge.handleUpdate(update, "TESTTOKEN")).resolves.toBe(false);
     await expect(bridge.handleUpdate(update, "TESTTOKEN")).resolves.toBe(true);
@@ -232,8 +232,8 @@ describe("TelegramBridge inbound identity", () => {
         dataDir: "/nonexistent-telegram-control-test-dir", getToken: () => "TESTTOKEN", onMessage,
       }) as any;
       bridge.state = "connected";
-      bridge.allowedChatIds = new Set(["42"]);
-      bridge.processingLock.add("42");
+      bridge.setAllowedChatIds(["42"]);
+      bridge.running.add("42");
 
       await bridge.handleUpdate({
         update_id: 996,
@@ -256,8 +256,8 @@ describe("TelegramBridge inbound identity", () => {
       dataDir: "/nonexistent-telegram-unicode-test-dir", getToken: () => "TESTTOKEN", onMessage,
     }) as any;
     bridge.state = "connected";
-    bridge.allowedChatIds = new Set(["42"]);
-    bridge.processingLock.add("42");
+    bridge.setAllowedChatIds(["42"]);
+    bridge.running.add("42");
 
     await bridge.handleUpdate({
       update_id: 997,
@@ -275,8 +275,8 @@ describe("TelegramBridge inbound identity", () => {
       dataDir: "/nonexistent-telegram-exact-control-test-dir", getToken: () => "TESTTOKEN", onMessage,
     }) as any;
     bridge.state = "connected";
-    bridge.allowedChatIds = new Set(["42"]);
-    bridge.processingLock.add("42");
+    bridge.setAllowedChatIds(["42"]);
+    bridge.running.add("42");
 
     await bridge.handleUpdate({
       update_id: 998,

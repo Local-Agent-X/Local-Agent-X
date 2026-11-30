@@ -1,6 +1,7 @@
 import type { RouteHandler } from "../../server-context.js";
 import { handleWhatsappRoutes } from "./whatsapp.js";
 import { handleTelegramRoutes } from "./telegram.js";
+import { handleBotChannelRoutes } from "./bot-channels.js";
 import { handleSyncRoutes } from "./sync.js";
 import { handleProtocolRoutes } from "./protocols.js";
 import { handleCronRoutes } from "./cron.js";
@@ -14,6 +15,7 @@ import { handleAuthRoutes } from "./auth.js";
 const handlers: RouteHandler[] = [
   handleWhatsappRoutes,
   handleTelegramRoutes,
+  handleBotChannelRoutes,
   handleSyncRoutes,
   handleProtocolRoutes,
   handleCronRoutes,

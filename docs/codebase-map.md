@@ -13,7 +13,7 @@ code lines (comments and blank lines are free; tiers, not raw counts, so trivial
 *Oversized*: non-test files over 350 code lines and functions (`file#function`) over 100 of
 their own — the source-hygiene caps; each is held at its size in `.code-size-ratchet`.
 
-**Totals:** 77 top-level dirs · 77 live · 0 with no live importer · 2294 non-test source files · 54 oversized · 285 nearing the size cap.
+**Totals:** 80 top-level dirs · 80 live · 0 with no live importer · 2307 non-test source files · 54 oversized · 283 nearing the size cap.
 
 ## Live directories (by how wired-in they are)
 
@@ -23,7 +23,7 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/security/` | 181 | 68 | XL | 2 |
 | `src/tools/` | 163 | 275 | XL | 5 |
 | `src/tool-execution/` | 124 | 95 | XL | 2 |
-| `src/session/` | 109 | 18 | L |  |
+| `src/session/` | 114 | 18 | L |  |
 | `src/workspace/` | 106 | 4 | M |  |
 | `src/canonical-loop/` | 101 | 309 | XL | 6 |
 | `src/util/` | 92 | 5 | S |  |
@@ -60,22 +60,23 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/integrations/` | 17 | 16 | M |  |
 | `src/self-edit/` | 16 | 19 | L | 2 |
 | `src/anthropic-client/` | 15 | 23 | L | 1 |
-| `src/routes/` | 14 | 123 | XL | 13 |
+| `src/routes/` | 14 | 124 | XL | 13 |
 | `src/sync/` | 14 | 28 | L |  |
 | `src/agent-loop/` | 13 | 1 | S |  |
 | `src/app-renderer/` | 13 | 7 | M | 1 |
 | `src/app-scaffold/` | 12 | 7 | M |  |
 | `src/ari-kernel/` | 12 | 12 | M |  |
 | `src/auto-build/` | 12 | 96 | XL | 1 |
-| `src/whatsapp-bridge/` | 11 | 8 | M | 1 |
+| `src/whatsapp-bridge/` | 12 | 8 | M | 1 |
 | `src/agent-guards/` | 10 | 14 | L |  |
 | `src/calendar/` | 10 | 10 | M |  |
 | `src/codex-client/` | 10 | 7 | M |  |
+| `src/bridge-voice/` | 9 | 6 | M |  |
 | `src/mcp-client/` | 9 | 11 | L | 1 |
+| `src/messaging-bridge/` | 9 | 4 | S |  |
 | `src/plugin-system/` | 9 | 10 | L |  |
 | `src/screen-stream/` | 9 | 12 | L |  |
 | `src/autopilot/` | 8 | 14 | L | 1 |
-| `src/bridge-voice/` | 8 | 6 | M |  |
 | `src/telegram-bridge/` | 8 | 6 | M |  |
 | `src/android/` | 7 | 8 | M |  |
 | `src/conversation/` | 7 | 4 | M |  |
@@ -88,9 +89,11 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/language-intel/` | 4 | 7 | M |  |
 | `src/routing/` | 4 | 6 | M |  |
 | `src/types/` | 4 | 3 | S |  |
+| `src/discord-bridge/` | 3 | 4 | M |  |
 | `src/ios/` | 3 | 5 | S |  |
 | `src/phone-push/` | 3 | 5 | M |  |
 | `src/skins/` | 3 | 5 | M |  |
+| `src/slack-bridge/` | 3 | 4 | M |  |
 | `src/llm-dispatch/` | 2 | 3 | M |  |
 | `src/manifest-generator/` | 2 | 8 | M |  |
 | `src/agent-migration/` | 1 | 9 | M |  |
@@ -123,7 +126,7 @@ Loose files at the root of `src/` (entry + cross-cutting surfaces).
 | `src/bridge-media-queue.ts` | S |
 | `src/browser-availability.ts` | S |
 | `src/channel-context.ts` | S |
-| `src/channel-formatter.ts` | S |
+| `src/channel-formatter.ts` | M |
 | `src/circuit-breaker.ts` | S |
 | `src/codex-message-convert.ts` | S |
 | `src/committing-tool-check.ts` | S |
@@ -365,7 +368,6 @@ job. Comments are free: never cut them to fit.
 - `src/memory/tools/save.ts` — 290+ code lines (cap 350)
 - `src/ops/operation-requirements.ts` — 290+ code lines (cap 350)
 - `src/protocols/skills-install.ts` — 290+ code lines (cap 350)
-- `src/telegram-bridge/bridge.ts` — 290+ code lines (cap 350)
 - `src/tool-execution/require-approval.ts` — 290+ code lines (cap 350)
 - `src/auto-build/finish-gates/run.ts` — 280+ code lines (cap 350)
 - `src/browser/downloads.ts` — 280+ code lines (cap 350)
@@ -520,7 +522,6 @@ job. Comments are free: never cut them to fit.
 - `src/server/background-jobs/memory-bg.ts#makeRunMemBg:returned` — 70+ own code lines (cap 100)
 - `src/server/bootstrap-tools.ts#bootstrapTools` — 70+ own code lines (cap 100)
 - `src/server/request-auth.ts#authorizeRequest` — 70+ own code lines (cap 100)
-- `src/telegram-bridge/bridge.ts#TelegramBridge.handleUpdate` — 70+ own code lines (cap 100)
 - `src/tools/app-rebuild-tool.ts#executeAppRebuild` — 70+ own code lines (cap 100)
 - `src/tools/browser-tools/emulate.ts#emulateBesideInAppView` — 70+ own code lines (cap 100)
 - `src/tools/browser-tools/gates.ts#runPreDispatchGates` — 70+ own code lines (cap 100)

@@ -1,6 +1,8 @@
 import { existsSync } from "node:fs";
 import { WhatsAppBridge, setWhatsAppBridgeInstance, type BridgeReply } from "../whatsapp-bridge/index.js";
 import { TelegramBridge, setTelegramBridgeInstance } from "../telegram-bridge/index.js";
+import { DiscordBridge, setDiscordBridgeInstance } from "../discord-bridge/index.js";
+import { SlackBridge, setSlackBridgeInstance } from "../slack-bridge/index.js";
 import { resolveSession, type ChannelType } from "../session/router.js";
 import { detectInjection } from "../sanitize.js";
 import { getVoicePref, setVoicePref, type BridgePlatform } from "../bridge-voice/index.js";
@@ -184,6 +186,8 @@ async function handleVoiceControl(
 export interface BridgeBundle {
   whatsappBridge: WhatsAppBridge;
   telegramBridge: TelegramBridge;
+  discordBridge: DiscordBridge;
+  slackBridge: SlackBridge;
   bridgeMessageHandler: BridgeHandler;
 }
 
@@ -202,8 +206,24 @@ export function bootstrapBridges(deps: {
     onMessage: (payload) => bridgeHandler("telegram", payload),
   });
   setTelegramBridgeInstance(telegramBridge);
+  const discordBridge = new DiscordBridge({
+    dataDir,
+    getToken: () => secretsStore.get(getMessagingChannelDefinition("discord").tokenSecret!) ?? null,
+    onMessage: (payload) => bridgeHandler("discord", payload),
+  });
+  setDiscordBridgeInstance(discordBridge);
+  const slackDefinition = getMessagingChannelDefinition("slack");
+  const slackBridge = new SlackBridge({
+    dataDir,
+    getBotToken: () => secretsStore.get(slackDefinition.tokenSecret!) ?? null,
+    getAppToken: () => secretsStore.get(slackDefinition.appTokenSecret!) ?? null,
+    onMessage: (payload) => bridgeHandler("slack", payload),
+  });
+  setSlackBridgeInstance(slackBridge);
   registerLocalOnlyTeardown("messaging-bridges", () => {
     telegramBridge.disconnect();
+    discordBridge.disconnect();
+    slackBridge.disconnect();
     return whatsappBridge.disconnect(true);
   });
   if (!isLocalOnlyMode() && secretsStore.has(telegramDefinition.tokenSecret!)) {
@@ -214,6 +234,20 @@ export function bootstrapBridges(deps: {
       }
     }).catch(() => {});
   }
+  // A bot that connected once reconnects at boot only when its owner is set:
+  // saving a token alone (for the integration of the same name) never turns
+  // the chat bridge on.
+  for (const [id, bridge] of [["discord", discordBridge], ["slack", slackBridge]] as const) {
+    const definition = getMessagingChannelDefinition(id);
+    const tokens = [definition.tokenSecret, definition.appTokenSecret].filter((name): name is NonNullable<typeof name> => name !== null);
+    if (isLocalOnlyMode() || !tokens.every((name) => secretsStore.has(name)) || bridge.getStatus().allowedChatIds.length === 0) continue;
+    bridge.connect().then((result) => {
+      if (result.state === "connected") {
+        logger.info(`[${id}] Auto-reconnected as ${result.botName ?? "(bot)"}`);
+        void sendRestartPingIfPending(id);
+      }
+    }).catch((e: Error) => logger.warn(`[${id}] Auto-reconnect failed: ${e.message}`));
+  }
   const credentials = messagingChannelAuthReadyPath(dataDir, "whatsapp")!;
   if (!isLocalOnlyMode() && existsSync(credentials)) {
     whatsappBridge.connect().then((result) => {
@@ -223,5 +257,5 @@ export function bootstrapBridges(deps: {
       }
     }).catch((e: Error) => logger.warn(`[whatsapp] Auto-reconnect failed: ${e.message}`));
   }
-  return { whatsappBridge, telegramBridge, bridgeMessageHandler: bridgeHandler };
+  return { whatsappBridge, telegramBridge, discordBridge, slackBridge, bridgeMessageHandler: bridgeHandler };
 }

@@ -28,7 +28,7 @@ export interface TelegramBridgeConfig {
   }) => Promise<string | import("../whatsapp-bridge/index.js").BridgeReply | null>;
 }
 
-export type ConnectionState = "disconnected" | "connecting" | "connected" | "error";
+export type { ConnectionState } from "../messaging-bridge/connection.js";
 
 export interface TelegramUser {
   id: number;

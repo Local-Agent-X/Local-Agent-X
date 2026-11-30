@@ -6,7 +6,9 @@ import {
   getMessagingChannelDefinition,
   messagingChannelAuthPath,
   messagingChannelAuthReadyPath,
+  isMessagingChannelId,
   messagingChannelConfigPath,
+  messagingChannelIds,
   parseMessagingSessionTarget,
 } from "./channel-registry.js";
 import {
@@ -33,6 +35,7 @@ describe("messaging channel registry", () => {
       sessionPrefix: "tg-",
       configFile: "telegram-config.json",
       tokenSecret: "TELEGRAM_BOT_TOKEN",
+      appTokenSecret: null,
       authDirectory: null,
       authReadyFile: null,
       supportsQrPairing: false,
@@ -43,6 +46,7 @@ describe("messaging channel registry", () => {
       sessionPrefix: "wa-",
       configFile: "whatsapp-config.json",
       tokenSecret: null,
+      appTokenSecret: null,
       authDirectory: "whatsapp-auth",
       authReadyFile: "creds.json",
       supportsQrPairing: true,
@@ -62,6 +66,16 @@ describe("messaging channel registry", () => {
     expect(parseMessagingSessionTarget("chat-web-abc")).toBeNull();
     expect(buildMessagingSessionId("telegram", "8199987986")).toBe("tg-8199987986");
     expect(buildMessagingSessionId("whatsapp", "15551234567")).toBe("wa-15551234567");
+  });
+
+  it("adds Discord and Slack as bot channels whose tokens are the integrations' own", () => {
+    expect(messagingChannelIds()).toEqual(["telegram", "whatsapp", "discord", "slack"]);
+    expect(getMessagingChannelDefinition("discord")).toMatchObject({ sessionPrefix: "dc-", configFile: "discord-config.json", tokenSecret: "DISCORD_BOT_TOKEN", appTokenSecret: null });
+    expect(getMessagingChannelDefinition("slack")).toMatchObject({ sessionPrefix: "sl-", configFile: "slack-config.json", tokenSecret: "SLACK_BOT_TOKEN", appTokenSecret: "SLACK_APP_TOKEN" });
+    expect(parseMessagingSessionTarget("dc-123456789012345678")).toEqual({ channel: "discord", target: "123456789012345678" });
+    expect(parseMessagingSessionTarget("sl-U012ABCDEF")).toEqual({ channel: "slack", target: "U012ABCDEF" });
+    expect(isMessagingChannelId("slack")).toBe(true);
+    expect(isMessagingChannelId("toString")).toBe(false);
   });
 
   it("keeps legacy bridge APIs and hot replacement on the same live identity", () => {

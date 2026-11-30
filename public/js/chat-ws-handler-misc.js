@@ -3,6 +3,19 @@
 // settings changes, sidebar pin sync, pinned-app iframe reload, and the
 // legacy agent-* feed events.
 
+/** Panels that re-read their own state when another tab (or the agent) changed it. */
+function refreshChangedPanels(msg) {
+  // An app was allowed to talk to the user's agents, or lost that (apps-chat-grants.js).
+  if (msg.settings.appChatGrants && typeof decorateAppChatGrants === 'function') decorateAppChatGrants();
+  // A personal agent was made, changed or removed (another tab): the sidebar's
+  // Agents section and the menu in its chat re-read (personal-agents.js).
+  if (msg.settings.personalAgents && window.laxPersonalAgents) window.laxPersonalAgents.refresh();
+  // A Discord or Slack bot was connected, disconnected or given an owner (settings-bot-channels.js).
+  if (msg.settings.botChannels && window.laxBotChannels) window.laxBotChannels.refresh(msg.settings.botChannels);
+  // One chat's own model changed (chat-model-pin.js): redraw if it is on screen.
+  if (msg.settings.sessionModel && typeof laxOnSessionModelChanged === 'function') laxOnSessionModelChanged(msg.settings.sessionModel);
+}
+
 function handleSettingsChanged(msg) {
   if (msg.settings.theme && typeof applyTheme === 'function') {
     localStorage.setItem('lax_theme', msg.settings.theme);
@@ -30,13 +43,7 @@ function handleSettingsChanged(msg) {
     _providersCacheTime = 0;
     if (typeof loadProviders === 'function') loadProviders().then(() => updateStatusBar()).catch(() => {});
   }
-  // An app was allowed to talk to the user's agents, or lost that (apps-chat-grants.js).
-  if (msg.settings.appChatGrants && typeof decorateAppChatGrants === 'function') decorateAppChatGrants();
-  // A personal agent was made, changed or removed (another tab): the sidebar's
-  // Agents section and the menu in its chat re-read (personal-agents.js).
-  if (msg.settings.personalAgents && window.laxPersonalAgents) window.laxPersonalAgents.refresh();
-  // One chat's own model changed (chat-model-pin.js): redraw if it is on screen.
-  if (msg.settings.sessionModel && typeof laxOnSessionModelChanged === 'function') laxOnSessionModelChanged(msg.settings.sessionModel);
+  refreshChangedPanels(msg);
   // A local-runtime sweep found a different set (bootstrap-services.ts): the
   // picker re-reads the list, so "Local Models" appears without the user
   // having to switch provider first.

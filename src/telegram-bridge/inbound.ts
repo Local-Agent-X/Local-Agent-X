@@ -1,7 +1,6 @@
-import { basename } from "node:path";
 import { transcribeOggBuffer } from "../bridge-voice/index.js";
 import { sendVoiceOrTextReply, type ReplyDeliveryProgress } from "../bridge-voice/reply.js";
-import { getRuntimeConfig } from "../config.js";
+import { describeFailedFile, describeInboundFile } from "../messaging-bridge/inbound-file.js";
 import { apiCall, downloadTelegramFile, sendMessage, sendVoice } from "./api.js";
 import { _voiceMirrorForChat, logger } from "./types.js";
 
@@ -23,17 +22,10 @@ export async function describeNonTextMessage(msg: any, token: string): Promise<s
   if (!fileId) return "";
   try {
     const localPath = await downloadTelegramFile(token, fileId, kind);
-    // Present the served /uploads URL (same convention web/mobile uploads + the
-    // image/video tools use) as the reference the agent passes to tools — a raw
-    // local path can't be fetched by generate_video/generate_image (xAI side) and
-    // trips the attachment-egress gate. Keep the local path for local-only tools
-    // (transcription, OCR) that read the file directly.
-    const url = `http://127.0.0.1:${getRuntimeConfig().port}/uploads/${basename(localPath)}`;
-    const caption = typeof msg.caption === "string" ? ` Caption: "${msg.caption}".` : "";
-    return `[User sent a ${kind} message via Telegram. Reference URL: ${url} — pass THIS to media tools (generate_video / generate_image / view_image); a local path won't work for those. Local copy: ${localPath} (for transcription / OCR that read the file directly). Metadata: ${extra}.${caption} To hear what was said in a voice note, audio or video, call transcribe_media on the local copy; to SEE a video, call read_video_frames on it; to read text out of an image, call ocr.]`;
+    return describeInboundFile("Telegram", kind, localPath, extra, typeof msg.caption === "string" ? msg.caption : undefined);
   } catch (e) {
     logger.error(`[telegram] Failed to download ${kind}:`, (e as Error).message);
-    return `[User sent a ${kind} message via Telegram but download failed: ${(e as Error).message}. Tell the user you couldn't process it.]`;
+    return describeFailedFile("Telegram", kind, (e as Error).message);
   }
 }
 

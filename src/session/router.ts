@@ -20,7 +20,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { atomicWriteFileSync } from "../util/json-store.js";
 import { join } from "node:path";
 import { getLaxDir } from "../lax-data-dir.js";
-import { getMessagingChannelDefinition, isMessagingChannelId } from "./channel-registry.js";
+import { getMessagingChannelDefinition, isMessagingChannelId, type MessagingChannelId } from "./channel-registry.js";
 import type { ChannelId } from "../channel-context.js";
 
 const linksFile = (): string => join(getLaxDir(), "identity-links.json");
@@ -203,7 +203,7 @@ export function getGroupForUser(channel: ChannelType, channelUserId: string): Id
  * Build a context string for the agent so it knows which channel the user is on.
  */
 export function buildChannelContext(route: SessionRoute): string {
-  const channelNames: Record<Exclude<ChannelType, "telegram" | "whatsapp">, string> = {
+  const channelNames: Record<Exclude<ChannelType, MessagingChannelId>, string> = {
     web: "Web UI",
     mobile: "AgentX mobile app",
     voice: "Voice",

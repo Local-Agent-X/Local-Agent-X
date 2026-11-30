@@ -41,9 +41,9 @@ async function runTelegram(text: string, onMessage: ReturnType<typeof vi.fn>): P
     dataDir: "/nonexistent-channel-parity-telegram", getToken: () => "TESTTOKEN", onMessage,
   }) as any;
   bridge.state = "connected";
-  bridge.allowedChatIds = new Set(["42"]);
+  bridge.setAllowedChatIds(["42"]);
   bridge.ownerVerified = true;
-  bridge.processingLock.add("42");
+  bridge.running.add("42");
   await bridge.handleUpdate({
     update_id: 1001,
     message: { chat: { id: 42 }, from: { first_name: "Peter" }, text },

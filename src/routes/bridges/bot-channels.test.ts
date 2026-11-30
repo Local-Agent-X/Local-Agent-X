@@ -1,0 +1,83 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { Readable } from "node:stream";
+import { handleBotChannelRoutes } from "./bot-channels.js";
+import { DiscordBridge, setDiscordBridgeInstance } from "../../discord-bridge/index.js";
+import { SlackBridge, setSlackBridgeInstance } from "../../slack-bridge/index.js";
+import type { Role } from "../../rbac.js";
+import type { ServerContext } from "../../server-context.js";
+
+type Args = Parameters<typeof handleBotChannelRoutes>;
+
+// Connecting a bot and choosing its owner decide who can drive the agent:
+// the user's routes, refused in an agent's role, and every change reaches
+// every open tab.
+
+let dataDir = "";
+const broadcastAll = vi.fn();
+const saved = new Set<string>();
+
+beforeEach(() => {
+  dataDir = mkdtempSync(join(tmpdir(), "bot-channels-"));
+  broadcastAll.mockClear();
+  saved.clear();
+  setDiscordBridgeInstance(new DiscordBridge({ dataDir, getToken: () => null, onMessage: vi.fn() }));
+  setSlackBridgeInstance(new SlackBridge({ dataDir, getBotToken: () => null, getAppToken: () => null, onMessage: vi.fn() }));
+});
+afterEach(() => {
+  setDiscordBridgeInstance(null);
+  setSlackBridgeInstance(null);
+  rmSync(dataDir, { recursive: true, force: true });
+});
+
+async function call(method: "GET" | "POST", path: string, body: unknown, role: Role = "operator") {
+  const req = Readable.from([Buffer.from(JSON.stringify(body ?? {}))]) as Readable & { headers: Record<string, string> };
+  req.headers = {};
+  const res = {
+    status: 0,
+    body: "",
+    writeHead(status: number) { res.status = status; return res; },
+    setHeader() { return res; },
+    end(chunk?: string) { if (chunk) res.body = chunk; return res; },
+  };
+  const ctx = { dataDir, broadcastAll, secretsStore: { has: (name: string) => saved.has(name) } } as unknown as ServerContext;
+  const handled = await handleBotChannelRoutes(method, new URL(`http://127.0.0.1${path}`), req as unknown as Args[2], res as unknown as Args[3], ctx, role);
+  return { handled, status: res.status, body: res.body ? JSON.parse(res.body) : null };
+}
+
+describe("bot channel routes", () => {
+  it("reports which of the channel's secrets are saved", async () => {
+    saved.add("SLACK_BOT_TOKEN");
+    const r = await call("GET", "/api/bot-channels/slack/status", null);
+    expect(r.body).toMatchObject({ state: "disconnected", hasToken: false, secrets: [{ name: "SLACK_BOT_TOKEN", saved: true }, { name: "SLACK_APP_TOKEN", saved: false }] });
+  });
+
+  it("refuses an agent's request to claim or set the owner, and changes nothing", async () => {
+    const claim = await call("POST", "/api/bot-channels/discord/claim", {}, "agent");
+    const owner = await call("POST", "/api/bot-channels/discord/owner", { chatIds: ["111111111111111111"] }, "agent");
+    expect([claim.status, owner.status]).toEqual([403, 403]);
+    expect((await call("GET", "/api/bot-channels/discord/status", null)).body.allowedChatIds).toEqual([]);
+    expect(broadcastAll).not.toHaveBeenCalled();
+  });
+
+  it("rejects an id that is not the channel's kind before touching a working owner", async () => {
+    await call("POST", "/api/bot-channels/slack/owner", { chatIds: ["U0OWNER01"] });
+    const bad = await call("POST", "/api/bot-channels/slack/owner", { chatIds: ["123456789012345678"] });
+    expect(bad.status).toBe(400);
+    expect(bad.body.error).toContain("member ID");
+    expect((await call("GET", "/api/bot-channels/slack/status", null)).body.allowedChatIds).toEqual(["U0OWNER01"]);
+  });
+
+  it("broadcasts every change so other open tabs repaint", async () => {
+    await call("POST", "/api/bot-channels/discord/owner", { chatIds: ["111111111111111111"] });
+    await call("POST", "/api/bot-channels/discord/disconnect", {});
+    expect(broadcastAll).toHaveBeenCalledTimes(2);
+    expect(broadcastAll).toHaveBeenCalledWith({ type: "settings_changed", settings: { botChannels: "discord" } });
+  });
+
+  it("leaves other paths to other handlers", async () => {
+    expect((await call("GET", "/api/telegram/status", null)).handled).toBe(false);
+  });
+});

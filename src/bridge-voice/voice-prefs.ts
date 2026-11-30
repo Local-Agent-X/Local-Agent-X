@@ -56,8 +56,10 @@ function save(prefs: PrefsFile): void {
   }
 }
 
-/** Returns the per-chat voice preference. Default: false (voice off). */
-export function getVoicePref(platform: BridgePlatform, chatId: string): boolean {
+/** Returns the per-chat voice preference. Default: false (voice off). Only
+ *  Telegram and WhatsApp send voice replies; any other channel is always text. */
+export function getVoicePref(platform: string, chatId: string): boolean {
+  if (platform !== "telegram" && platform !== "whatsapp") return false;
   const prefs = load();
   const bucket = prefs[platform] || {};
   return bucket[chatId] === true;

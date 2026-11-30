@@ -1,9 +1,12 @@
-// ResiliencePolicy — the single seam for "is this error retryable, and how
-// hard should we back off?" Owns error classification (including context
-// overflow, which the turn loop answers with compaction), retryability (error
-// category + explicit tool effect eligibility), the backoff curve, and the circuit
-// thresholds. Executors stay thin: auto-retry.ts runs the loop, circuit-
-// breaker.ts runs the state machine — both read their policy from here.
+// ResiliencePolicy — the single seam for "is this error retryable?" Owns error
+// classification (including context overflow, which the turn loop answers with
+// compaction) and retryability (error category + explicit tool effect
+// eligibility). It also holds the model-call backoff curve (`backoffMs`, used
+// by canonical-loop/adapters/transport-retry.ts) and the tool circuit breaker's
+// thresholds (read by circuit-breaker.ts). Not every wait is here yet:
+// auto-retry.ts (a tool call's retries) keeps its own curve, and
+// ops/heartbeat.ts (per op type) and classifiers/classify-with-llm.ts (the
+// classifier model) keep breakers of their own. Folding those in changes behavior.
 
 import type { ToolDefinition, ToolEffect, ToolResult } from "./types.js";
 import { parseRetryAfter, providerErrorFieldsOf, type ProviderErrorFields } from "./provider-error.js";

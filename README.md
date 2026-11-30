@@ -10,7 +10,7 @@ It's research-grade software, not a polished product. Active development — see
 
 ## System requirements
 
-- **OS**: Windows 10/11, macOS (Apple Silicon or Intel), Debian/Ubuntu Linux.
+- **OS**: Windows 10/11, macOS (Apple Silicon or Intel), Linux (x64 for the desktop app; arm64 runs the server and web UI). See [docs/linux.md](docs/linux.md).
 - **RAM**: 8 GB minimum, 16 GB recommended (Ollama + Chromium + the runtime are each non-trivial).
 - **Network**: ~2.5–3.5 GB of one-time downloads during install (Node, Ollama, the embedding model, npm packages, plus Visual Studio Build Tools on Windows).
 
@@ -48,6 +48,8 @@ Clone or download the repository first, then run the installer for your OS from 
 Each script is a thin wrapper that bootstraps Node + Ollama (if missing) and then runs the shared core at [scripts/install-common.mjs](scripts/install-common.mjs); `install.command` itself just hands off to `install.sh` so there's one source of truth.
 
 **What you end up with on macOS:** a real `Local Agent X.app` in `/Applications`, Spotlight- and Launchpad-launchable. Clicking the red X **hides** the window — the server stays alive in the **menu bar** (top-right, next to the clock) so scheduled missions and background jobs keep running. To actually stop the server, use the menu-bar icon's **Quit** item. Headless mode (`npm run dev`) still works for development and is what install.command uses to seed `dist/` for the packaged app. Set `LAX_SKIP_APP=1` to skip the .app build during install if you only want the headless server.
+
+**What you end up with on Linux:** the desktop app as an AppImage in `~/.local/share/local-agent-x/`, downloaded from the release feed and checked against its SHA-512, with a **Local Agent X** entry in your applications menu. The usual path needs no sudo: Node comes from nodejs.org into `~/.lax/runtime`, and when the shell sandbox needs bubblewrap, the AppImage wants libfuse 2 (missing on stock Ubuntu 22.04 and later), or Ubuntu's AppArmor setting blocks the sandboxes, the installer prints the command to run instead of running it. If the release feed has no Linux AppImage, the install finishes without the desktop app and says so; that is the case until the AppImage passes its launch test on stock Ubuntu 24.04 and the maintainers turn Linux downloads on ([docs/linux.md](docs/linux.md#linux-desktop-downloads-are-off-until-proven)), so for now Linux gets the server and the web UI. It asks for sudo only to fall back to NodeSource's Node when the nodejs.org download fails, or to install Python 3 with apt when it is missing. The app never starts with its sandbox turned off; [docs/linux.md](docs/linux.md) covers the sandboxes, the AppArmor profile, updates and uninstalling. Set `LAX_SKIP_APP=1` for a headless server.
 
 **First-time install on macOS is slow (~3–5 min, ~500 MB)** because it builds the Electron bundle and produces the .app. Subsequent runs are fast (electron-builder caches its downloads).
 

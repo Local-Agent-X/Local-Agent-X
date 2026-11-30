@@ -114,3 +114,61 @@ now honored by the sovits installers). The items below remain.
   ("Sign in with email" on LinkedIn). Do not re-enable the Chrome identity
   override to chase this — that path is already known to break Cloudflare.
 - **Type:** unverified-cause + observability gap · **Severity:** medium
+
+## Linux desktop: gaps a Linux user will meet
+
+The Linux desktop app ships as an x64 AppImage ([linux.md](linux.md)). No
+maintainer runs it on a Linux desktop; the installer was run end to end in
+WSL, and a released AppImage's runtime was started there with and without
+libfuse 2. These gaps are known:
+
+- **No native speech helper.** [desktop/src/native-speech.ts](../desktop/src/native-speech.ts)
+  has a helper for macOS and Windows only; on Linux the voice tier that needs
+  it shows the renderer's "doesn't work in Electron" message.
+- **Phone screen sharing has no Linux capture input.**
+  [src/screen-stream/ffmpeg-capture.ts](../src/screen-stream/ffmpeg-capture.ts)
+  captures with gdigrab (Windows) and avfoundation (macOS); there is no
+  x11grab or PipeWire input.
+- **Start at login does nothing on Linux.** [desktop/src/autostart.ts](../desktop/src/autostart.ts)
+  uses Electron's `app.setLoginItemSettings`, which Electron implements on
+  macOS and Windows only; no `~/.config/autostart` entry is written.
+- **The tray icon needs an AppIndicator host.** Stock GNOME shows none
+  without the AppIndicator extension; closing the window then leaves no
+  visible way back to the running app except the menu entry.
+- **No computer control on Linux.** [src/tools/input-driver.ts](../src/tools/input-driver.ts)
+  refuses every platform but macOS and Windows ("Computer control is only
+  supported on macOS and Windows"); X11 and Wayland are both unbuilt.
+- **Without libfuse 2 the AppImage starts slowly, or not at all outside the
+  menu.** The AppImage runtime electron-builder uses mounts the app with
+  libfuse 2 (`libfuse.so.2`), which stock Ubuntu 22.04 and later do not
+  install (they ship fuse3). The installer prints the command that installs
+  it (`sudo apt install libfuse2t64` on Ubuntu 24.04+, `libfuse2` before),
+  and the menu entry's launcher starts the AppImage with
+  `APPIMAGE_EXTRACT_AND_RUN=1`, which unpacks it on every start. Run directly,
+  the AppImage prints "AppImages require FUSE to run" and exits. A static
+  AppImage runtime, which needs no libfuse, would remove this.
+- **An AppImage's built-in menu entry can add `--no-sandbox`.** electron-builder
+  writes `Exec=AppRun --no-sandbox %U` into the AppImage's own `.desktop`
+  file when `executableArgs` is empty or unset; a non-empty list replaces the
+  flag. AppImage integration tools copy that entry; the
+  app refuses to start that way and says why
+  ([desktop/src/linux-sandbox-check.ts](../desktop/src/linux-sandbox-check.ts)),
+  so the entry the installer writes is the one that works.
+- **Running the AppImage directly on a restricted kernel shows nothing.**
+  On Ubuntu 23.10+ without the AppArmor profile, Chromium aborts before the
+  app's code runs; only the installer's launcher can explain it. Started from
+  a file manager, the app just does not appear.
+- **Linux desktop downloads are off until the AppArmor profile is proven.**
+  The profile follows the one Chromium documents and the one other AppImage
+  apps install, but WSL's kernel has no AppArmor restriction to test it
+  against. The rolling release workflow's `smoke-linux-apparmor` job tests it
+  on GitHub's Ubuntu 24.04 runner with the restriction on, mounted with FUSE
+  and extracted; until that job passes and a maintainer sets
+  `LINUX_DESKTOP_PUBLISH`, no AppImage is published and `./install.sh`
+  installs the server and the web UI only
+  ([linux.md](linux.md#linux-desktop-downloads-are-off-until-proven)).
+- **Linux updates have no publisher signature.** The AppImage is checked
+  only against the SHA-512 in `latest-linux.yml`, from the same GitHub
+  release over HTTPS; see [linux.md](linux.md#updates).
+- **arm64 has no desktop app,** and there is no `.deb`/`.rpm`.
+- **Type:** platform gaps · **Severity:** medium

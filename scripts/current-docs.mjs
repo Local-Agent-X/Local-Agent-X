@@ -30,6 +30,7 @@ export const currentDocs = [
   "docs/hardware-and-no-gpu.md",
   "docs/known-issues.md",
   "docs/learned-protocols.md",
+  "docs/linux.md",
   "docs/mcp-consuming-servers.md",
   "docs/provider-auth.md",
   "docs/release-qualification.md",

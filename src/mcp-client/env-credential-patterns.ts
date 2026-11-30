@@ -1,13 +1,13 @@
 // Shared child-process env policy tables.
 //
-// Consumers — `src/mcp-client/connection.ts` (external MCP server spawns;
+// Consumers — `src/mcp-client/stdio-transport.ts` (external MCP server spawns;
 // default-deny stance), `src/anthropic-client/mcp-config.ts` (warm-pool
 // bridge spawn; trusted code, defense-in-depth), and
 // `src/self-edit/child-env.ts` (the self_edit `claude -p` subprocess;
 // confidentiality scrub so a prompt-injected child can't inherit the
 // user's credentials from env). Keeping the tables in one place prevents
-// drift between the strip passes; the matching function and its callers
-// stay in connection.ts.
+// drift between the strip passes; the matching function stays in
+// mcp-client/child-env.ts and its caller in stdio-transport.ts.
 //
 // Pure data. No logic. Uppercase-canonical forms.
 
@@ -31,7 +31,7 @@ export const DENY_EXACT: readonly string[] = [
 // locale / temp / home — none of which carry credentials. A default-deny
 // child env is built by passing ONLY these through from process.env (plus
 // any explicit per-consumer grants), then running the deny tables above as
-// a final strip. Used by buildMcpChildEnv (connection.ts) and
+// a final strip. Used by buildMcpChildEnv (mcp-client/child-env.ts) and
 // buildSelfEditChildEnv (self-edit/child-env.ts).
 export const ENV_ALLOWLIST: readonly string[] = [
   // Binary resolution

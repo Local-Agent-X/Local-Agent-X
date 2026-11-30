@@ -1,0 +1,216 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+import { MCPRpcSession } from "./rpc-session.js";
+import { type MCPJsonRpcMessage, type MCPTransport, PROTOCOL_VERSION, REQUEST_TIMEOUT_MS } from "./types.js";
+
+/** An in-memory pipe: records what the session sends, delivers what the test replies. */
+class FakeTransport implements MCPTransport {
+  writable = true;
+  sent: MCPJsonRpcMessage[] = [];
+  onMessage: ((message: MCPJsonRpcMessage) => void) | null = null;
+  onClose: ((error: Error) => void) | null = null;
+  async start(): Promise<void> {}
+  send(message: MCPJsonRpcMessage): void { this.sent.push(message); }
+  close(): void { this.writable = false; }
+  deliver(message: unknown): void { this.onMessage?.(message as MCPJsonRpcMessage); }
+  /** The id of the last request the session sent for `method`. */
+  idOf(method: string): number {
+    const sent = [...this.sent].reverse().find(m => m.method === method);
+    if (!sent || typeof sent.id !== "number") throw new Error(`no ${method} request sent`);
+    return sent.id;
+  }
+}
+
+afterEach(() => { vi.useRealTimers(); });
+
+describe("MCPRpcSession requests", () => {
+  it("matches each response to its own request by id, in any order", async () => {
+    const transport = new FakeTransport();
+    const session = new MCPRpcSession(transport, "srv");
+    const first = session.request("a/one", { n: 1 });
+    const second = session.request("a/two", { n: 2 });
+    expect(transport.sent).toEqual([
+      { jsonrpc: "2.0", id: 1, method: "a/one", params: { n: 1 } },
+      { jsonrpc: "2.0", id: 2, method: "a/two", params: { n: 2 } },
+    ]);
+
+    transport.deliver({ jsonrpc: "2.0", id: 2, result: "two" });
+    transport.deliver({ jsonrpc: "2.0", id: 1, result: "one" });
+
+    await expect(first).resolves.toBe("one");
+    await expect(second).resolves.toBe("two");
+  });
+
+  it("times out a request the server never answers, and ignores a late answer", async () => {
+    vi.useFakeTimers();
+    const transport = new FakeTransport();
+    const session = new MCPRpcSession(transport, "srv");
+    const pending = session.request("slow/thing", {});
+    const assertion = expect(pending).rejects.toThrow(`MCP request slow/thing timed out after ${REQUEST_TIMEOUT_MS / 1000}s`);
+
+    vi.advanceTimersByTime(REQUEST_TIMEOUT_MS);
+    await assertion;
+    expect(() => transport.deliver({ jsonrpc: "2.0", id: 1, result: "late" })).not.toThrow();
+  });
+
+  it("turns a JSON-RPC error object into an Error carrying its message", async () => {
+    const transport = new FakeTransport();
+    const session = new MCPRpcSession(transport, "srv");
+    const withMessage = session.request("x", {});
+    const withoutMessage = session.request("y", {});
+
+    transport.deliver({ jsonrpc: "2.0", id: 1, error: { code: -32000, message: "boom" } });
+    transport.deliver({ jsonrpc: "2.0", id: 2, error: { code: -32001 } });
+
+    await expect(withMessage).rejects.toThrow("boom");
+    await expect(withoutMessage).rejects.toThrow('{"code":-32001}');
+  });
+
+  it("refuses to send when the pipe is not writable", async () => {
+    const transport = new FakeTransport();
+    transport.writable = false;
+    const session = new MCPRpcSession(transport, "srv");
+
+    await expect(session.request("x", {})).rejects.toThrow("MCP server srv not connected");
+    session.notify("ping/thing", {});
+    expect(transport.sent).toEqual([]);
+  });
+
+  it("ignores lines that are not JSON-RPC objects", () => {
+    const transport = new FakeTransport();
+    new MCPRpcSession(transport, "srv");
+    for (const junk of [null, 5, "text", { id: 99, result: 1 }]) {
+      expect(() => transport.deliver(junk)).not.toThrow();
+    }
+  });
+});
+
+describe("MCPRpcSession messages the server starts", () => {
+  it("hands a notification (a method, no id) to the notification hook and sends nothing back", async () => {
+    const transport = new FakeTransport();
+    const onNotification = vi.fn();
+    const session = new MCPRpcSession(transport, "srv", { onNotification });
+    const pending = session.request("x", {});
+
+    transport.deliver({ jsonrpc: "2.0", method: "notifications/tools/list_changed" });
+    transport.deliver({ jsonrpc: "2.0", method: "notifications/message", params: { level: "info" } });
+
+    expect(onNotification).toHaveBeenNthCalledWith(1, "notifications/tools/list_changed", undefined);
+    expect(onNotification).toHaveBeenNthCalledWith(2, "notifications/message", { level: "info" });
+    expect(transport.sent).toHaveLength(1);
+    transport.deliver({ jsonrpc: "2.0", id: 1, result: "still pending until now" });
+    await expect(pending).resolves.toBe("still pending until now");
+  });
+
+  it("answers a server→client request with -32601 and never mistakes it for a response", async () => {
+    const transport = new FakeTransport();
+    const onNotification = vi.fn();
+    const session = new MCPRpcSession(transport, "srv", { onNotification });
+    const pending = session.request("tools/call", {});
+
+    // Same id as the client's own in-flight request: a different id space.
+    transport.deliver({ jsonrpc: "2.0", id: 1, method: "sampling/createMessage", params: {} });
+    transport.deliver({ jsonrpc: "2.0", id: "abc", method: "roots/list" });
+
+    expect(transport.sent.slice(1)).toEqual([
+      { jsonrpc: "2.0", id: 1, error: { code: -32601, message: "Method not found: sampling/createMessage" } },
+      { jsonrpc: "2.0", id: "abc", error: { code: -32601, message: "Method not found: roots/list" } },
+    ]);
+    expect(onNotification).not.toHaveBeenCalled();
+    transport.deliver({ jsonrpc: "2.0", id: 1, result: "real" });
+    await expect(pending).resolves.toBe("real");
+  });
+
+  it("answers a server's ping with an empty result, as MCP requires", async () => {
+    const transport = new FakeTransport();
+    const session = new MCPRpcSession(transport, "srv");
+    const pending = session.request("tools/call", {});
+
+    transport.deliver({ jsonrpc: "2.0", id: 1, method: "ping" });
+    transport.deliver({ jsonrpc: "2.0", id: "p2", method: "ping", params: {} });
+
+    expect(transport.sent.slice(1)).toEqual([
+      { jsonrpc: "2.0", id: 1, result: {} },
+      { jsonrpc: "2.0", id: "p2", result: {} },
+    ]);
+    transport.deliver({ jsonrpc: "2.0", id: 1, result: "real" });
+    await expect(pending).resolves.toBe("real");
+  });
+});
+
+describe("MCPRpcSession closing", () => {
+  it("rejects every pending request on close()", async () => {
+    const transport = new FakeTransport();
+    const session = new MCPRpcSession(transport, "srv");
+    const a = session.request("a", {});
+    const b = session.request("b", {});
+
+    session.close(new Error("Disconnecting"));
+
+    await expect(a).rejects.toThrow("Disconnecting");
+    await expect(b).rejects.toThrow("Disconnecting");
+  });
+
+  it("rejects pending requests and calls the close hook when the transport closes", async () => {
+    const transport = new FakeTransport();
+    const onClose = vi.fn();
+    const session = new MCPRpcSession(transport, "srv", { onClose });
+    const pending = session.request("a", {});
+
+    transport.onClose?.(new Error("MCP server srv exited"));
+
+    await expect(pending).rejects.toThrow("MCP server srv exited");
+    expect(onClose).toHaveBeenCalledWith(expect.objectContaining({ message: "MCP server srv exited" }));
+  });
+});
+
+describe("MCPRpcSession.initialize", () => {
+  it("runs the handshake, then lists the tools", async () => {
+    const transport = new FakeTransport();
+    const session = new MCPRpcSession(transport, "srv");
+    const tools = session.initialize();
+
+    expect(transport.sent[0]).toMatchObject({ method: "initialize", params: { protocolVersion: PROTOCOL_VERSION, capabilities: { tools: {} } } });
+    transport.deliver({ jsonrpc: "2.0", id: transport.idOf("initialize"), result: {} });
+    await vi.waitFor(() => expect(transport.sent.map(m => m.method)).toEqual(["initialize", "notifications/initialized", "tools/list"]));
+    expect(transport.sent[1]).not.toHaveProperty("id");
+    transport.deliver({ jsonrpc: "2.0", id: transport.idOf("tools/list"), result: { tools: [{ name: "echo" }] } });
+
+    await expect(tools).resolves.toEqual([{ name: "echo" }]);
+  });
+
+  it("fails with the transport's error when it closed before the handshake could start", async () => {
+    const transport = new FakeTransport();
+    const session = new MCPRpcSession(transport, "srv");
+    transport.writable = false;
+    transport.onClose?.(new Error("MCP server srv exited"));
+
+    await expect(session.initialize()).rejects.toThrow("MCP server srv exited");
+  });
+});
+
+describe("MCPRpcSession.callTool", () => {
+  it("wraps the server's text as external content and keeps its error flag", async () => {
+    const transport = new FakeTransport();
+    const session = new MCPRpcSession(transport, "srv");
+    const call = session.callTool("echo", { text: "hi" });
+
+    expect(transport.sent[0]).toMatchObject({ method: "tools/call", params: { name: "echo", arguments: { text: "hi" } } });
+    transport.deliver({ jsonrpc: "2.0", id: 1, result: { content: [{ type: "text", text: "hello back" }, { type: "image" }], isError: true } });
+
+    const result = await call;
+    expect(result.isError).toBe(true);
+    expect(result.content).toContain("hello back");
+    expect(result.content).toContain("mcp:srv");
+    expect(result.content).not.toBe("hello back");
+  });
+
+  it("reports a failed call as a tool error instead of throwing", async () => {
+    const transport = new FakeTransport();
+    const session = new MCPRpcSession(transport, "srv");
+    const call = session.callTool("echo", {});
+    transport.deliver({ jsonrpc: "2.0", id: 1, error: { message: "no such tool" } });
+
+    await expect(call).resolves.toEqual({ content: "MCP tool error: no such tool", isError: true });
+  });
+});

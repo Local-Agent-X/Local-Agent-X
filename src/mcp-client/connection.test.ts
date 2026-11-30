@@ -297,7 +297,7 @@ describe("MCPConnection.connect — integrity-resolved spawn path", () => {
     Object.assign(proc, {
       stdout,
       stderr,
-      stdin: { writable, write: () => {} },
+      stdin: Object.assign(new EventEmitter(), { writable, write: () => {} }),
       kill: () => {},
       killed: false,
       pid: 12345,

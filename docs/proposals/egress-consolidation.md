@@ -85,9 +85,10 @@ browser scan and the kernel's own exfiltration heuristics each decide "does
 this carry something sensitive" with different code. A fix in one does not
 reach the others.
 
-**G4. MCP servers on Windows run uncaged.** `src/mcp-client/connection.ts`
-cages a server and points it at the proxy only when the posture is sandboxed,
-which today means seatbelt or bwrap. On Windows the server process is spawned
+**G4. MCP servers on Windows run uncaged.** `src/mcp-client/stdio-transport.ts`
+cages a server and points it at the proxy only when the posture that
+`src/mcp-client/connection.ts` decided is sandboxed, which today means seatbelt
+or bwrap. On Windows the server process is spawned
 with the host network and can dial anywhere.
 
 **G5. HTTPS from a caged process is visible only as a host.** The shell and

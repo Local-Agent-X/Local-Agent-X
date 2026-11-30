@@ -13,7 +13,7 @@ code lines (comments and blank lines are free; tiers, not raw counts, so trivial
 *Oversized*: non-test files over 350 code lines and functions (`file#function`) over 100 of
 their own — the source-hygiene caps; each is held at its size in `.code-size-ratchet`.
 
-**Totals:** 80 top-level dirs · 80 live · 0 with no live importer · 2316 non-test source files · 54 oversized · 284 nearing the size cap.
+**Totals:** 80 top-level dirs · 80 live · 0 with no live importer · 2318 non-test source files · 54 oversized · 283 nearing the size cap.
 
 ## Live directories (by how wired-in they are)
 
@@ -47,8 +47,8 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/classifiers/` | 26 | 18 | L |  |
 | `src/protocols/` | 26 | 52 | XL |  |
 | `src/agents/` | 25 | 33 | L |  |
+| `src/sandbox/` | 25 | 17 | L |  |
 | `src/desktop-contract/` | 24 | 11 | M |  |
-| `src/sandbox/` | 24 | 17 | L |  |
 | `src/server/` *(entrypoint)* | 23 | 83 | XL | 3 |
 | `src/cron/` | 22 | 15 | L |  |
 | `src/autonomy/` | 21 | 6 | M |  |
@@ -72,7 +72,7 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/calendar/` | 10 | 10 | M |  |
 | `src/codex-client/` | 10 | 7 | M |  |
 | `src/bridge-voice/` | 9 | 6 | M |  |
-| `src/mcp-client/` | 9 | 11 | L | 1 |
+| `src/mcp-client/` | 9 | 13 | L | 1 |
 | `src/messaging-bridge/` | 9 | 4 | S |  |
 | `src/plugin-system/` | 9 | 10 | L |  |
 | `src/screen-stream/` | 9 | 12 | L |  |
@@ -441,7 +441,6 @@ job. Comments are free: never cut them to fit.
 - `src/canonical-loop/turn-loop/compact-history.ts#summarizeOverThreshold` — 80+ own code lines (cap 100)
 - `src/classifiers/classify-with-llm.ts#classifyWithLLM` — 80+ own code lines (cap 100)
 - `src/cron/cron-service-execute.ts#runJob` — 80+ own code lines (cap 100)
-- `src/mcp-client/connection.ts#MCPConnection.connect` — 80+ own code lines (cap 100)
 - `src/memory/cognitive/proactive/suggestions.ts#analyzeContext` — 80+ own code lines (cap 100)
 - `src/memory/context.ts#buildContextBlockParts` — 80+ own code lines (cap 100)
 - `src/memory/date-parser.ts#parseDateRange` — 80+ own code lines (cap 100)

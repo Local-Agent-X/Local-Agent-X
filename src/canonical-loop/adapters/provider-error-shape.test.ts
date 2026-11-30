@@ -13,10 +13,10 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
-import { PROVIDER_IDS, type ProviderId } from "./provider-ids.js";
-import type { ProviderErrorFields } from "../provider-error.js";
+import { PROVIDER_IDS, type ProviderId } from "../../providers/provider-ids.js";
+import type { ProviderErrorFields } from "../../provider-error.js";
 
-const SRC = join(dirname(fileURLToPath(import.meta.url)), "..");
+const SRC = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 
 /** Each wire, and the file where its reply is read. */
 const WIRES = {
@@ -74,23 +74,23 @@ const providerReq = (baseURL: string) => ({
 /** Each wire's stream, opened the way its adapter opens it. */
 const OPEN: Record<Wire, () => Promise<AsyncIterable<{ type: string }>>> = {
   "anthropic-http": async () => {
-    const { defaultAnthropicTransport } = await import("../canonical-loop/adapters/anthropic-transport.js");
+    const { defaultAnthropicTransport } = await import("./anthropic-transport.js");
     return defaultAnthropicTransport({ credential: "sk-ant-api03-test", source: "secrets-store" }).stream({ ...transportReq(), model: "claude-sonnet-4-6" });
   },
   codex: async () => {
-    const { defaultCodexTransport } = await import("../canonical-loop/adapters/codex-transport.js");
+    const { defaultCodexTransport } = await import("./codex-transport.js");
     return defaultCodexTransport({ credential: "test-token", source: "oauth" }).stream(transportReq());
   },
   "openai-http": async () => {
-    const { OpenAIHttpAdapter } = await import("./adapters/openai-http.js");
+    const { OpenAIHttpAdapter } = await import("../../providers/adapters/openai-http.js");
     return new OpenAIHttpAdapter().stream(providerReq("https://api.example.test/v1"));
   },
   "ollama-native": async () => {
-    const { OllamaNativeAdapter } = await import("./adapters/ollama-native.js");
+    const { OllamaNativeAdapter } = await import("../../providers/adapters/ollama-native.js");
     return new OllamaNativeAdapter().stream({ ...providerReq("http://127.0.0.1:11434/v1"), apiKey: "ollama" });
   },
   "gemini-native": async () => {
-    const { defaultGeminiNativeTransport } = await import("../canonical-loop/adapters/gemini-native-transport.js");
+    const { defaultGeminiNativeTransport } = await import("./gemini-native-transport.js");
     return defaultGeminiNativeTransport().stream({ ...transportReq(), apiKey: "test-key" });
   },
 };
@@ -107,7 +107,7 @@ const BODY: Record<Wire, (status: number) => string> = {
 /** The wire's stream run through the retry seam, as every adapter runs it:
  *  the error event it finally forwards, and how many requests it sent. */
 async function refusedBy(wire: Wire, status: number, headers: Record<string, string>): Promise<{ event: ErrorEvent | undefined; calls: number }> {
-  const { withTransportRetry } = await import("../canonical-loop/adapters/transport-retry.js");
+  const { withTransportRetry } = await import("./transport-retry.js");
   fetchCalls = 0;
   reply = () => new Response(BODY[wire](status), { status, headers: { "content-type": "application/json", ...headers } });
   vi.stubGlobal("fetch", vi.fn(async () => { fetchCalls++; return reply(); }));
@@ -167,7 +167,7 @@ describe("a provider's refused request", () => {
   });
 
   it("on Gemini, takes the wait from the body's RetryInfo when no header gives one", async () => {
-    const { withTransportRetry } = await import("../canonical-loop/adapters/transport-retry.js");
+    const { withTransportRetry } = await import("./transport-retry.js");
     const body = JSON.stringify({ error: { code: 429, status: "RESOURCE_EXHAUSTED", details: [{ "@type": "type.googleapis.com/google.rpc.RetryInfo", retryDelay: "7s" }] } });
     vi.stubGlobal("fetch", vi.fn(async () => new Response(body, { status: 429 })));
     let event: ErrorEvent | undefined;
@@ -178,7 +178,7 @@ describe("a provider's refused request", () => {
   });
 
   it("on Codex, takes the wait from a usage_limit_reached body's resets_in_seconds", async () => {
-    const { withTransportRetry } = await import("../canonical-loop/adapters/transport-retry.js");
+    const { withTransportRetry } = await import("./transport-retry.js");
     const body = JSON.stringify({ error: { type: "usage_limit_reached", message: "The usage limit has been reached", plan_type: "plus", resets_in_seconds: 1800 } });
     vi.stubGlobal("fetch", vi.fn(async () => new Response(body, { status: 429, headers: { "content-type": "application/json" } })));
     let event: ErrorEvent | undefined;

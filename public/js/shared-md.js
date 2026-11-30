@@ -66,8 +66,18 @@ const laxAppOrigins = new Map();
 function refreshLaxAgent() {
   return fetch('/api/agent-origin', { headers: { Authorization: 'Bearer ' + AUTH_TOKEN } })
     .then(r => (r.ok ? r.json() : null))
-    .then(d => { if (d) { laxAgent = d; laxAppOrigins.clear(); } })
+    .then(d => { if (d) { laxAgent = d; laxAppOrigins.clear(); signDrawnFileImages(); } })
     .catch(() => {});
+}
+// An image drawn from /files/ before the capability arrived was asked for
+// without it and refused; ask again with it now.
+function signDrawnFileImages() {
+  if (typeof document === 'undefined' || !laxAgent.filesLinkToken) return;
+  document.querySelectorAll('img[src^="/files/"]').forEach((img) => {
+    const src = img.getAttribute('src');
+    const signed = agentFilesHref(src);
+    if (signed !== src) img.setAttribute('src', signed);
+  });
 }
 const laxAgentReady = refreshLaxAgent();
 
@@ -261,6 +271,25 @@ function md(s) {
     const fileName = clean.split('/').pop();
     return `<a href="${attr(filesUrl(ws ? ws[1] : clean))}" target="_blank" rel="noopener noreferrer" class="md-link file-link file-download">${fileIcon(fileName)} ${esc(fileName)}</a>`;
   }
+  // Where an image the agent embedded by its place in the workspace loads
+  // from: workspace/x.png, a full path into the workspace, a bare relative
+  // x.png, or this app's /files/ address all load through /files/. Null for
+  // anything else. Live 2026-11-29: three charts create_chart had just saved
+  // were embedded as ![Weight](workspace/…/weight.png) and drew as broken
+  // images, because only http(s) and data: sources were allowed.
+  function workspaceImageSrc(src) {
+    const path = workspaceRelative(src.trim().replace(/^file:\/\/\//i, ''));
+    const own = path.match(/^https?:\/\/[^/]+(\/files\/.+)$/);
+    if (own) {
+      try { return new URL(path).origin === location.origin ? agentFilesHref(own[1]) : null; } catch { return null; }
+    }
+    if (/^\/files\/./.test(path)) return agentFilesHref(path);
+    if (!IMAGE_EXT.test(path.replace(/[?#].*$/, ''))) return null;
+    const ws = path.match(/^\.?\/?workspace\/(.+)$/i);
+    if (ws) return filesUrl(ws[1]);
+    if (/^(?![a-z][a-z0-9+.-]*:)(?!\/)/i.test(path)) return filesUrl(path.replace(/^\.\//, ''));
+    return null;
+  }
 
   let h = s;
 
@@ -296,7 +325,7 @@ function md(s) {
 
   // 2. Extract inline images and links before escaping
   h = h.replace(/!\[([^\]]*)\]\(([^)]+)\)/g, (_, alt, src) => {
-    const safeSrc = /^(https?:\/\/|data:image\/)/.test(src) ? src : '#';
+    const safeSrc = workspaceImageSrc(src) || (/^(https?:\/\/|data:image\/)/.test(src) ? src : '#');
     return ph(`<img src="${attr(safeSrc)}" alt="${attr(alt)}" class="inline-chat-img" onclick="openLightbox(this.src)" />`);
   });
   h = h.replace(/\[([^\]]+)\]\(([^)]+)\)/g, (_, text, url) => {

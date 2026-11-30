@@ -134,3 +134,32 @@ describe("md() links files outside the workspace in the desktop app", () => {
     expect(html).toContain('class="inline-code"');
   });
 });
+
+// Live 2026-11-29: create_chart saved three charts and the reply embedded them
+// as ![Weight](workspace/scanprogress-2026/weight.png). md() let an image load
+// only from http(s) or data:, so each drew as a broken image.
+describe("md() shows an image embedded by its place in the workspace", () => {
+  /** The src of each image md() drew. */
+  function imageSrcs(html: string): string[] {
+    const host = document.createElement("div");
+    host.innerHTML = html;
+    return [...host.querySelectorAll("img")].map((img) => img.getAttribute("src") || "");
+  }
+
+  it("loads a workspace path, a full path into the workspace and a bare relative path through /files/", () => {
+    expect(imageSrcs(md("![Weight](workspace/scanprogress-2026/weight.png)"))).toEqual(["/files/scanprogress-2026/weight.png"]);
+    expect(imageSrcs(md("![Weight](C:\\Users\\peter\\Documents\\Local Agent X\\workspace\\scanprogress-2026\\weight.png)"))).toEqual(["/files/scanprogress-2026/weight.png"]);
+    expect(imageSrcs(md("![Weight](/c/Users/peter/Documents/Local Agent X/workspace/charts/w.png)"))).toEqual(["/files/charts/w.png"]);
+    expect(imageSrcs(md("![Weight](file:///C:/Users/peter/Documents/Local Agent X/workspace/charts/w.png)"))).toEqual(["/files/charts/w.png"]);
+    expect(imageSrcs(md("![Weight](scanprogress-2026/weight.png)"))).toEqual(["/files/scanprogress-2026/weight.png"]);
+    expect(imageSrcs(md("![Weight](/files/charts/w.png)"))).toEqual(["/files/charts/w.png"]);
+  });
+
+  it("keeps web and data images as they were, and draws nothing for any other source", () => {
+    expect(imageSrcs(md("![a](https://example.com/a.png)"))).toEqual(["https://example.com/a.png"]);
+    expect(imageSrcs(md("![a](data:image/png;base64,AAAA)"))).toEqual(["data:image/png;base64,AAAA"]);
+    expect(imageSrcs(md("![a](javascript:alert(1))"))).toEqual(["#"]);
+    expect(imageSrcs(md("![a](workspace/tools/setup.exe)"))).toEqual(["#"]);
+    expect(imageSrcs(md("![a](C:\\Users\\peter\\Pictures\\photo.png)"))).toEqual(["#"]);
+  });
+});

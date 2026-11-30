@@ -71,7 +71,7 @@ beforeEach(() => {
   Object.assign(g, load<object>("chat-tool-cards.js", "{ appendToolCardGrouped, attachMediaPreview, toolSummary }"));
   // chat-declassify-action.js also precedes it in app.html: the row renderer
   // asks it which ended calls warrant the security-block notice.
-  Object.assign(g, load<object>("chat-declassify-action.js", "{ isKernelBlockNotice, renderKernelBlockNotice }"));
+  Object.assign(g, load<object>("chat-declassify-action.js", "{ isKernelBlockNotice, renderKernelBlockNotice, standingBlockEnd }"));
   // And chat-file-changes.js: the row renderer asks it which files the turn wrote.
   Object.assign(g, load<object>("chat-file-changes.js", "{ fileChangesOf, renderFileChangesCard, changesNoticeCovers }"));
   Object.assign(g, load<object>("chat-cards.js", "{ cardsOf, renderChatCards }"));

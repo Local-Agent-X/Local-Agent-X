@@ -449,9 +449,9 @@ function _renderAssistantToolArtifacts(bodyEl, data) {
       // The security-block notice sits on the row, AFTER the group and outside
       // it: a kernel quarantine's only control used to be a chip inside the
       // collapsed group, on the card of the blocked call. One notice per row,
-      // for the latest block; chat-declassify-action.js owns the predicate and
+      // for the latest block while it stands; chat-declassify-action.js owns the predicate and
       // the markup (the button only when the block is clearable).
-      const blockEnd = toolEvents.filter(t => t.type === 'end' && isKernelBlockNotice(t.metadata)).pop();
+      const blockEnd = standingBlockEnd(toolEvents);
       if (blockEnd) {
         try { bodyEl.appendChild(renderKernelBlockNotice(blockEnd, (window.activeChat && activeChat.id) || '')); }
         catch (e) { console.error('[chat] block notice render error:', e); }

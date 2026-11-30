@@ -26,7 +26,7 @@ beforeEach(() => {
 	g.esc = (s: unknown) => String(s ?? "");
 	console.error = (...a: unknown[]) => { throw new Error("render error: " + a.map(String).join(" ")); };
 	Object.assign(g, load<object>("chat-tool-cards.js", "{ appendToolCardGrouped, attachMediaPreview, toolSummary }"));
-	Object.assign(g, load<object>("chat-declassify-action.js", "{ isKernelBlockNotice, renderKernelBlockNotice }"));
+	Object.assign(g, load<object>("chat-declassify-action.js", "{ isKernelBlockNotice, renderKernelBlockNotice, standingBlockEnd }"));
 	Object.assign(g, load<object>("chat-file-changes.js", "{ fileChangesOf, renderFileChangesCard, changesNoticeCovers }"));
 	Object.assign(g, load<object>("chat-cards.js", "{ cardsOf, renderChatCards }"));
 	Object.assign(g, load<object>("chat-progress.js", "{ isProgressTool, planOf, wrapUpOf, renderPlanList, renderWrapUp, sessionOffersOf, renderSessionOffer, renderReplyClose }"));

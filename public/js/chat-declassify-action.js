@@ -67,6 +67,37 @@ function isKernelBlockNotice(metadata) {
 }
 
 /**
+ * The block a row's notice is drawn for: its latest, while it still stands.
+ * A call that went through after it means the agent moved past the block (it
+ * was cleared and retried, or worked around), so the row shows no notice: drawn
+ * from the saved events on every render, a cleared block's card stayed above
+ * the task list for the rest of the turn (2026-11-30).
+ */
+function standingBlockEnd(toolEvents) {
+  const ends = (toolEvents || []).filter(t => t && t.type === 'end');
+  let i = ends.length - 1;
+  while (i >= 0 && !isKernelBlockNotice(ends[i].metadata)) {
+    if (ends[i].status !== 'blocked') return null;
+    i--;
+  }
+  if (i < 0 || clearedBlocks.has(blockKey(ends[i]))) return null;
+  return ends[i];
+}
+
+/** Blocks the user cleared from their card on this page. Until the retry's
+ *  first call lands, the cleared block is still the row's latest event, and
+ *  each re-render would draw its card again. */
+const clearedBlocks = new Set();
+function blockKey(endEvt) {
+  return endEvt && endEvt.toolCallId ? String(endEvt.toolCallId) : '';
+}
+function markBlockCleared(card) {
+  const key = card && card.dataset ? card.dataset.blockKey : '';
+  if (key) clearedBlocks.add(key);
+  if (card && card.remove) card.remove();
+}
+
+/**
  * The notice element for one blocked (or re-surfaced) tool end event. Placed
  * by chat-render-artifacts.js on the assistant row, never inside the activity
  * group. The button is appended only for a clearable block; a run-rule
@@ -78,6 +109,7 @@ function renderKernelBlockNotice(endEvt, sessionId) {
   const rule = md.rule || (q && q.rule) || '';
   const el = document.createElement('div');
   el.className = 'kernel-block-notice';
+  if (blockKey(endEvt)) el.dataset.blockKey = blockKey(endEvt);
   if (rule) el.setAttribute('data-rule', String(rule));
   let text;
   if (isAllowHostBlock(md) && md.host === CLOUD_METADATA_ADDRESS) {
@@ -137,6 +169,7 @@ function appendDeclassifyAction(card, sessionId) {
           : 'I cleared the session quarantine (declassified). Retry the step that was blocked.';
         window.sendMessage();
       }
+      markBlockCleared(card);
     }).catch(() => { btn.textContent = '✗ Failed — restart the session'; btn.disabled = false; });
   });
   el.appendChild(btn);
@@ -168,6 +201,7 @@ function appendAllowHostAction(card, host) {
         input.value = 'I allowed ' + host + ' for web access. Retry the step that was blocked.';
         window.sendMessage();
       }
+      markBlockCleared(card);
     }).catch(() => { btn.textContent = '✗ Failed — allow it in Settings → Security → Web access'; btn.disabled = false; });
   });
   el.appendChild(label);

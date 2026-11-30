@@ -42,7 +42,7 @@ beforeEach(() => {
   g.activeChat = { id: "chat-mukgvypc-r1tbc" };
   console.error = (...a: unknown[]) => { throw new Error("render error: " + a.map(String).join(" ")); };
   Object.assign(g, load<object>("chat-tool-cards.js", "{ appendToolCardGrouped, attachMediaPreview, toolSummary }"));
-  Object.assign(g, load<object>("chat-declassify-action.js", "{ isDeclassifiable, isKernelBlockNotice, renderKernelBlockNotice, appendDeclassifyAction }"));
+  Object.assign(g, load<object>("chat-declassify-action.js", "{ isDeclassifiable, isKernelBlockNotice, renderKernelBlockNotice, appendDeclassifyAction, standingBlockEnd }"));
   Object.assign(g, load<object>("chat-file-changes.js", "{ fileChangesOf, renderFileChangesCard, changesNoticeCovers }"));
   Object.assign(g, load<object>("chat-cards.js", "{ cardsOf, renderChatCards }"));
   Object.assign(g, load<object>("chat-progress.js", "{ isProgressTool, planOf, wrapUpOf, renderPlanList, renderWrapUp, sessionOffersOf, renderSessionOffer, renderReplyClose }"));
@@ -211,5 +211,49 @@ describe("a reloaded chat rebuilds the notice from the persisted row", () => {
     const notice = body.querySelector(".kernel-block-notice")!;
     expect(notice.getAttribute("data-rule")).toBe("secret_access_then_any_egress");
     expect(notice.querySelector("button")).toBeNull();
+  });
+});
+
+// 2026-11-30: a `cp` of an app's .env had its output withheld, the row drew a
+// red quarantine card for it, and the card stayed above the task list after
+// Declassify (which cleared 0 entries) and after the agent had moved on.
+describe("the notice goes once the block is over", () => {
+  const TAINT_BLOCK: ToolEvent[] = [
+    { type: "start", name: "http_request", toolCallId: "t1", args: {} },
+    { type: "end", name: "http_request", toolCallId: "t1", status: "blocked", result: "[blocked]", metadata: { layer: "data-lineage", clearable: "declassify" } },
+  ];
+
+  it("a withheld command output draws no notice", () => {
+    const body = render([
+      { type: "start", name: "bash", toolCallId: "w", args: { command: "cp ../app/.env ./.env" } },
+      { type: "end", name: "bash", toolCallId: "w", status: "blocked", result: "[redacted by data-lineage gate]", metadata: { layer: "data-lineage", redacted: true, reason: "bash command referenced sensitive path(s): ./.env" } },
+    ]);
+    expect(body.querySelector(".kernel-block-notice")).toBeNull();
+  });
+
+  it("a call that went through after the block clears the row's notice", () => {
+    const body = render([
+      ...TAINT_BLOCK,
+      { type: "start", name: "process_status", toolCallId: "t2", args: {} },
+      { type: "end", name: "process_status", toolCallId: "t2", status: "ok", result: "running" },
+    ]);
+    expect(body.querySelector(".kernel-block-notice")).toBeNull();
+  });
+
+  it("another refused call after the block keeps the notice", () => {
+    const body = render([
+      ...TAINT_BLOCK,
+      { type: "start", name: "web_fetch", toolCallId: "t3", args: {} },
+      { type: "end", name: "web_fetch", toolCallId: "t3", status: "blocked", result: "[blocked]", metadata: { layer: "egress-guard" } },
+    ]);
+    expect(body.querySelector(".kernel-block-notice")).not.toBeNull();
+  });
+
+  it("Declassify removes the card, and a re-render before the retry's first call does not draw it again", async () => {
+    const body = render(TAINT_BLOCK);
+    (body.querySelector(".kernel-block-notice button") as HTMLButtonElement).click();
+    await new Promise((r) => setTimeout(r, 0));
+    expect(body.querySelector(".kernel-block-notice")).toBeNull();
+    expect(render(TAINT_BLOCK).querySelector(".kernel-block-notice")).toBeNull();
   });
 });

@@ -30,6 +30,7 @@ import { getApprovalManager } from "../../approval-manager.js";
 import { decisionRequiresPrompt, getRiskDecision } from "../../approval-decision.js";
 import { boundAgentBrowser, boundAgentReadOnlyTrusted } from "../../session/agent-binding.js";
 import { blockedSiteOf, blockedSiteRefusal } from "../../agents/personal-browser.js";
+import { rowOfName } from "../../browser/ref-row.js";
 import { blocked, declined, needsUser } from "../result-helpers.js";
 import { toolCallIdOf, unattendedCall, userGrantOf } from "../../tool-execution/internal-args.js";
 
@@ -125,6 +126,19 @@ export async function commitControlOf(action: string, args: Record<string, unkno
   }
 }
 
+/**
+ * A row's own "remove" control: an icon the snapshot named by the row it sits
+ * in ("remove variant (minus circle) · PROTEIN SYNTHESIS PEACH MANGO",
+ * browser/ref-row.ts). It takes one line off a list being filled in, the way a
+ * minus takes back a plus; the user called asking for it "trolling" when Invo
+ * had to undo a variant it added by mistake (2026-11-30). A control named
+ * delete, trash or erase, and a page-level Remove with no row, are deletes and
+ * still ask.
+ */
+export function removesALine(label: string): boolean {
+  return /^(?:remove|minus)\b/i.test(label) && rowOfName(label) !== "";
+}
+
 function siteOf(url: string): string {
   try { return new URL(url).hostname.replace(/^www\./, "") || "this site"; } catch { return "this site"; }
 }
@@ -149,9 +163,10 @@ export async function agentCommitGate(
   if (!commit || !decisionRequiresPrompt(getRiskDecision(commit.kind.risk, sessionId))) return null;
   const site = siteOf(pageUrl);
   // Submitting a form on a site the user trusts this agent to work on is its
-  // job (Apply, Save, Confirm in the inventory system it enters invoices in).
+  // job (Apply, Save, Confirm in the inventory system it enters invoices in),
+  // and so is taking a line back off what it is filling in.
   // Deleting, paying, sending a message and publishing still ask, there too.
-  if (commit.kind.risk === "network-write" && boundAgentReadOnlyTrusted(sessionId, [site])) return null;
+  if ((commit.kind.risk === "network-write" || removesALine(commit.label)) && boundAgentReadOnlyTrusted(sessionId, [site])) return null;
   const ask = `Press "${commit.label}" on ${site}. This would ${commit.kind.doing} there, and this agent asks before it does that.`;
   if (!onEvent || unattendedCall(args)) {
     return needsUser(blocked(

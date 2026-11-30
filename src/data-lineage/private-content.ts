@@ -184,6 +184,16 @@ export function withoutShownLinksTo(sessionId: string, payload: string, host: st
   });
 }
 
+/** The payload without any address on `host`: what is left once a site's
+ *  own addresses, which it already knows, are taken out. */
+export function withoutLinksTo(payload: string, host: string): string {
+  const target = bareHost(host);
+  return payload.replace(LINK, (raw) => {
+    const link = raw.replace(/[.,;:!?]+$/, "");
+    try { return bareHost(new URL(link).hostname) === target ? raw.slice(link.length) : raw; } catch { return raw; }
+  });
+}
+
 const shareKey = (sourceKey: string, destinationKey: string): string => `${sourceKey}\n${destinationKey}`;
 
 /** The user approved sending this source to this destination: later sends of

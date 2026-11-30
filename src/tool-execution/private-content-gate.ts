@@ -26,7 +26,7 @@
 import type { PhaseOutcome, ToolCallContext } from "./context.js";
 import { CONTINUE } from "./context.js";
 import {
-  addressesIn, bareHost, findPrivateContent, hasPrivateReads, privateShareApproved, rememberPrivateShare, withoutShownLinksTo,
+  addressesIn, bareHost, findPrivateContent, hasPrivateReads, privateShareApproved, rememberPrivateShare, withoutLinksTo, withoutShownLinksTo,
   type PrivateContentMatch,
 } from "../data-lineage/private-content.js";
 import { isTrustedDestination, isTrustedEmailRecipient } from "../tools/http-egress-guard.js";
@@ -39,7 +39,7 @@ import { destinationsOf, payloadOf, sendsOffBox, type PrivateGateDeps } from "./
 import { describeDestination, destinationKey, type Destination } from "./send-destinations.js";
 import { UnreadableClipboardError } from "./private-content-computer.js";
 import { egressPayload } from "./egress-payload.js";
-import { personalDocumentPath } from "./private-read-record.js";
+import { BROWSER_LISTS_KEY, personalDocumentPath } from "./private-read-record.js";
 
 export type { PrivateGateDeps } from "./private-content-destinations.js";
 
@@ -97,9 +97,22 @@ function pageTextAlreadyThere(m: PrivateContentMatch, d: Destination, j: Judge):
   return rest !== j.text && !findPrivateContent(j.sessionId, rest).some((left) => left.key === m.key);
 }
 
+/** An address from the browser's tabs, history or bookmarks going to its own
+ *  site: opening a Thrive page found in the open tabs tells Thrive nothing it
+ *  does not have. Asked about anyway, it read as "send your browsing history
+ *  to Thrive?" and the user could not tell what was being asked (2026-11-30).
+ *  Only this source is judged on what is left; anything else the text
+ *  carries (an email inside a query string) is its own match, judged apart. */
+function ownAddressFromLists(m: PrivateContentMatch, d: Destination, j: Judge): boolean {
+  if (m.key !== BROWSER_LISTS_KEY || d.kind !== "site") return false;
+  const rest = withoutLinksTo(j.text, d.host);
+  return rest !== j.text && !findPrivateContent(j.sessionId, rest).some((left) => left.key === m.key);
+}
+
 function chosenFor(m: PrivateContentMatch, d: Destination, j: Judge): boolean {
   if (d.kind === "email" && m.correspondents.includes(d.address)) return true;
   if (pageTextAlreadyThere(m, d, j)) return true;
+  if (ownAddressFromLists(m, d, j)) return true;
   const key = destinationKey(d);
   return j.attended && key !== null && privateShareApproved(j.sessionId, m.key, key);
 }

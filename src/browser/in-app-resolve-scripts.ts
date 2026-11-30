@@ -34,6 +34,7 @@
 import type { DurableRef } from "./observation.js";
 import { EXACT_MATCH_HELPER, FRAME_HELPERS, OCCLUSION_HELPERS } from "./in-app-script-helpers.js";
 import { stableSelectors } from "./stable-ids.js";
+import { ROW_HELPERS, rowOfName } from "./ref-row.js";
 
 /**
  * The in-page name-match accumulator, as a shared source string so the resolver
@@ -107,6 +108,54 @@ const NAME_STRATEGIES_SRC = `({ p, roots, vis, finish, acc, accExact, ROLE_SEL, 
 }`;
 
 /**
+ * The last strategy, a click at the point the snapshot recorded: accepted
+ * only when what is there now proves to be the ref, never on position alone.
+ * In-page source.
+ */
+const COORDS_STRATEGY_SRC = `({ p, vis, acc, ROLE_SEL, lname, env, describe, occluded }) => {
+	// Stored cx/cy are MAIN-page coords (extract.ts offsets frame rects).
+	// If the point lands on an iframe element, descend into its document at
+	// frame-local coords so identity verification sees the REAL target, not
+	// the frame element.
+	let el = document.elementFromPoint(p.cx, p.cy);
+	let lx = p.cx, ly = p.cy;
+	for (let hops = 0; hops < 2 && el && (el.tagName === "IFRAME" || el.tagName === "FRAME"); hops++) {
+		let idoc = null;
+		try { idoc = el.contentDocument; } catch { /* cross-origin */ }
+		if (!idoc) break;
+		const fr = el.getBoundingClientRect();
+		lx -= fr.left; ly -= fr.top;
+		el = idoc.elementFromPoint(lx, ly);
+	}
+	if (!el) {
+		// elementFromPoint returned null → the stored point is outside the
+		// current viewport (page scrolled/re-laid-out since the observation).
+		occluded.push("coords:offscreen(" + ((p.cx | 0)) + "," + ((p.cy | 0)) + ")");
+		return null;
+	}
+	// Every earlier strategy (role+name, text, xpath) missed, so this
+	// pixel is UNVERIFIED after a re-layout. Accept a blind coords click
+	// ONLY on positive identity: the stored name must actually appear on
+	// the hit's role-matching container (known role) or the hit itself
+	// (unknown/absent role), and that element must be visible. No stored
+	// name, or the name isn't there → reject. Over-reject re-snapshots
+	// (safe); a blind click on an unverified hit lands on whatever
+	// unrelated control now sits at the point. (Residual: a container
+	// whose HIDDEN subtree text contains the generic name as a substring
+	// can still over-accept — narrow, name-anchored; see LIVE-VERIFY.)
+	const roleSel = p.role && ROLE_SEL[p.role];
+	const idEl = roleSel ? (el.closest && el.closest(roleSel)) : el;
+	if (lname && idEl && vis(idEl) && acc(idEl).includes(lname)) {
+		const e = env();
+		return { found: true, via: "coords", x: p.cx, y: p.cy, w: p.cw, h: p.ch, dpr: e.dpr, zoom: e.zoom,
+			tag: el.tagName || "", type: ((el.getAttribute && el.getAttribute("type")) || "").toLowerCase(),
+			editable: el.isContentEditable === true };
+	}
+	occluded.push("coords:" + describe(el) + " — element moved or was replaced, re-snapshot");
+	return null;
+}`;
+
+/**
  * The whole ref resolution chain in ONE round-trip: EXACT stable identifier →
  * role+name → visible text (click only) → XPath → stored coords (click only),
  * each strategy searching the ref's frame roots (main document for main-frame
@@ -136,6 +185,7 @@ export function resolutionScript(ref: DurableRef, op: "click" | "fill", mark?: n
 		cw: ref.rect.width,
 		ch: ref.rect.height,
 		op,
+		row: rowOfName(ref.name),
 	});
 	return `(() => {
 	const p = ${params};
@@ -235,8 +285,13 @@ ${EXACT_MATCH_HELPER}
 		if (through) res.through = through;
 		return res;
 	};
+	${ROW_HELPERS}
+	// A textless control the snapshot named by its row is only that row's
+	// control (ref-row.ts): a list that re-rendered since must not hand the
+	// click to the neighbour now sitting at the old point.
+	const sameRow = (el) => !p.row || (el.textContent || "").trim() !== "" || rowMatches(rowContext(el), p.row);
 	if (p.exact && p.exact.length) {
-		const hit = exactMatch(roots, p.exact, vis, finish, p.cx, p.cy);
+		const hit = exactMatch(roots, p.exact, (el) => vis(el) && sameRow(el), finish, p.cx, p.cy);
 		if (hit) return hit;
 	}
 	{
@@ -247,7 +302,7 @@ ${EXACT_MATCH_HELPER}
 		for (const root of roots) {
 			try {
 				const el = root.doc.evaluate(p.xpath, root.doc, null, 9, null).singleNodeValue;
-				if (el && vis(el)) {
+				if (el && vis(el) && sameRow(el)) {
 					const hit = finish(el, root, "xpath");
 					if (hit) return hit;
 				}
@@ -255,45 +310,9 @@ ${EXACT_MATCH_HELPER}
 		}
 	}
 	if (p.op === "click" && p.cw > 0 && p.ch > 0) {
-		// Stored cx/cy are MAIN-page coords (extract.ts offsets frame rects).
-		// If the point lands on an iframe element, descend into its document at
-		// frame-local coords so identity verification sees the REAL target, not
-		// the frame element.
-		let el = document.elementFromPoint(p.cx, p.cy);
-		let lx = p.cx, ly = p.cy;
-		for (let hops = 0; hops < 2 && el && (el.tagName === "IFRAME" || el.tagName === "FRAME"); hops++) {
-			let idoc = null;
-			try { idoc = el.contentDocument; } catch { /* cross-origin */ }
-			if (!idoc) break;
-			const fr = el.getBoundingClientRect();
-			lx -= fr.left; ly -= fr.top;
-			el = idoc.elementFromPoint(lx, ly);
-		}
-		if (el) {
-			// Every earlier strategy (role+name, text, xpath) missed, so this
-			// pixel is UNVERIFIED after a re-layout. Accept a blind coords click
-			// ONLY on positive identity: the stored name must actually appear on
-			// the hit's role-matching container (known role) or the hit itself
-			// (unknown/absent role), and that element must be visible. No stored
-			// name, or the name isn't there → reject. Over-reject re-snapshots
-			// (safe); a blind click on an unverified hit lands on whatever
-			// unrelated control now sits at the point. (Residual: a container
-			// whose HIDDEN subtree text contains the generic name as a substring
-			// can still over-accept — narrow, name-anchored; see LIVE-VERIFY.)
-			const roleSel = p.role && ROLE_SEL[p.role];
-			const idEl = roleSel ? (el.closest && el.closest(roleSel)) : el;
-			if (lname && idEl && vis(idEl) && acc(idEl).includes(lname)) {
-				const e = env();
-				return { found: true, via: "coords", x: p.cx, y: p.cy, w: p.cw, h: p.ch, dpr: e.dpr, zoom: e.zoom,
-					tag: el.tagName || "", type: ((el.getAttribute && el.getAttribute("type")) || "").toLowerCase(),
-					editable: el.isContentEditable === true };
-			}
-			occluded.push("coords:" + describe(el) + " — element moved or was replaced, re-snapshot");
-		} else {
-			// elementFromPoint returned null → the stored point is outside the
-			// current viewport (page scrolled/re-laid-out since the observation).
-			occluded.push("coords:offscreen(" + ((p.cx | 0)) + "," + ((p.cy | 0)) + ")");
-		}
+		const atPoint = ${COORDS_STRATEGY_SRC};
+		const hit = atPoint({ p, vis, acc, ROLE_SEL, lname, env, describe, occluded });
+		if (hit) return hit;
 	}
 	return { found: false, occluded };
 })()`;

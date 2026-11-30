@@ -18,6 +18,7 @@ import type { Frame, Locator, Page } from "playwright";
 import type { DurableRef, ObservationRegistry } from "./observation.js";
 import { waitForStability } from "./stability.js";
 import { stableSelectors } from "./stable-ids.js";
+import { rowContextInPage, rowMatches, rowOfName } from "./ref-row.js";
 import { PASSWORD_FIELD_REFUSAL, PasswordFieldRefused, isPasswordFieldType } from "./password-field-rule.js";
 
 /** What the resolution chain does once it has narrowed to one element.
@@ -178,11 +179,12 @@ const AMBIGUOUS_CANDIDATE_CAP = 12;
 async function pickStable(loc: Locator, ref: DurableRef): Promise<Locator | null> {
   const count = await loc.count();
   if (count === 0) return null;
-  if (count === 1) return loc.first();
-  let best = loc.first();
+  if (count === 1) return (await inRefRow(loc.first(), ref)) ? loc.first() : null;
+  let best: Locator | null = null;
   let bestDist = Number.MAX_VALUE;
   for (let i = 0; i < Math.min(count, AMBIGUOUS_CANDIDATE_CAP); i++) {
     const candidate = loc.nth(i);
+    if (!(await inRefRow(candidate, ref))) continue;
     const box = await candidate.boundingBox().catch(() => null);
     if (!box) continue;
     const dx = box.x + box.width / 2 - ref.rect.x;
@@ -191,6 +193,17 @@ async function pickStable(loc: Locator, ref: DurableRef): Promise<Locator | null
     if (d < bestDist) { bestDist = d; best = candidate; }
   }
   return best;
+}
+
+/** Whether the element is in the row the ref's name says (ref-row.ts). A ref
+ *  with no row, or an element with text of its own, has nothing to check. */
+async function inRefRow(loc: Locator, ref: DurableRef): Promise<boolean> {
+  const want = rowOfName(ref.name);
+  if (!want) return true;
+  const own = await loc.textContent({ timeout: CLICK_TIMEOUT }).catch(() => null);
+  if (own && own.trim()) return true;
+  const seen = await loc.evaluate(rowContextInPage).catch(() => null);
+  return seen !== null && rowMatches(seen, want);
 }
 
 /** Apply the op to a resolved locator. `select` is a distinct DOM operation —
@@ -295,7 +308,7 @@ async function tryResolutionChain(
   if (ref.xpath) {
     try {
       const loc = root.locator(`xpath=${ref.xpath}`);
-      if ((await loc.count()) > 0) {
+      if ((await loc.count()) > 0 && (await inRefRow(loc.first(), ref))) {
         await act(loc.first());
         return { ok: true, via: "xpath", message: `[${ref.id}] ${op} via XPath${viaSuffix}` };
       }

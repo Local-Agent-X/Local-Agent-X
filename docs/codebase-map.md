@@ -13,7 +13,7 @@ code lines (comments and blank lines are free; tiers, not raw counts, so trivial
 *Oversized*: non-test files over 350 code lines and functions (`file#function`) over 100 of
 their own — the source-hygiene caps; each is held at its size in `.code-size-ratchet`.
 
-**Totals:** 80 top-level dirs · 80 live · 0 with no live importer · 2307 non-test source files · 54 oversized · 283 nearing the size cap.
+**Totals:** 80 top-level dirs · 80 live · 0 with no live importer · 2308 non-test source files · 54 oversized · 283 nearing the size cap.
 
 ## Live directories (by how wired-in they are)
 
@@ -30,7 +30,7 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/providers/` | 80 | 28 | L | 1 |
 | `src/memory/` | 74 | 165 | XL | 1 |
 | `src/data-lineage/` | 66 | 12 | L |  |
-| `src/browser/` | 60 | 99 | XL | 4 |
+| `src/browser/` | 60 | 100 | XL | 4 |
 | `src/agency/` | 59 | 42 | XL |  |
 | `src/chat-ws/` | 57 | 25 | L |  |
 | `src/tool-policy/` | 52 | 22 | L |  |
@@ -338,6 +338,7 @@ job. Comments are free: never cut them to fit.
 - `src/tools/edit-tools.ts` — 320+ code lines (cap 350)
 - `src/auto-build/workflow-resolver.ts` — 310+ code lines (cap 350)
 - `src/browser/extract-script.ts` — 310+ code lines (cap 350)
+- `src/browser/in-app-resolve-scripts.ts` — 310+ code lines (cap 350)
 - `src/browser/manager.ts` — 310+ code lines (cap 350)
 - `src/cron/cron-service.ts` — 310+ code lines (cap 350)
 - `src/protocols/index.ts` — 310+ code lines (cap 350)
@@ -360,7 +361,6 @@ job. Comments are free: never cut them to fit.
 - `src/agency/worktree-lifecycle.ts` — 290+ code lines (cap 350)
 - `src/auth/storage.ts` — 290+ code lines (cap 350)
 - `src/auto-build/agents/chunk-runner.ts` — 290+ code lines (cap 350)
-- `src/browser/in-app-resolve-scripts.ts` — 290+ code lines (cap 350)
 - `src/canonical-loop/turn-commit-store.ts` — 290+ code lines (cap 350)
 - `src/context/system-prompt-builder.ts` — 290+ code lines (cap 350)
 - `src/mcp-client/manifest.ts` — 290+ code lines (cap 350)

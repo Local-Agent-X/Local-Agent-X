@@ -63,6 +63,9 @@ export function recordPrivateReadFromResult(
   if (doc) recordPrivateRead(sessionId, { label: doc, key: doc }, content);
 }
 
+/** The source key of the browser's own lists: its history, bookmarks and open tabs. */
+export const BROWSER_LISTS_KEY = "browser:lists";
+
 /**
  * What a browser result showed. Every page counts, signed in or not (the
  * owner's call, 2026-11-28): the browser carries the user's sign-ins, so a
@@ -73,7 +76,7 @@ export function recordPrivateReadFromResult(
  */
 function browserRead(sessionId: string, args: Record<string, unknown>): PrivateRead {
   if (BROWSER_LIST_ACTIONS.has(String(args.action ?? "").toLowerCase())) {
-    return { label: "your browser's history, bookmarks and open tabs", key: "browser:lists", page: {} };
+    return { label: "your browser's history, bookmarks and open tabs", key: BROWSER_LISTS_KEY, page: {} };
   }
   let host = "";
   try { host = bareHost(new URL(lastBrowserPageUrl(sessionId)).hostname); } catch { /* no page on record */ }

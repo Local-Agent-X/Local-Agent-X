@@ -24,6 +24,8 @@
  * plus looksDisabled: aria-disabled, a "disabled" class, or no pointer events.
  */
 
+import { ROW_HELPERS } from "./ref-row.js";
+
 /** Where the extractor looks for controls that are not marked up as controls. */
 export const CLICKABLE_CANDIDATES = "i, svg, img, span, div, li, td, [class*=\"icon\"], [data-testid], [data-test], [data-qa], [data-cy]";
 
@@ -112,29 +114,9 @@ export const CLICKABLE_HELPERS = `
     return classes.slice(0, 2).join(', ');
   };
 
-  // The text of the nearest container that has some beyond the control's own:
-  // which row, card or list item this control acts on.
-  // Text pieces joined by spaces, as a person reads the cells of a row
-  // (textContent runs "CHOCOLATE" and "Protein" together).
-  const spacedText = (node, skip) => {
-    const pieces = [];
-    const walker = (node.ownerDocument || document).createTreeWalker(node, 4);
-    for (let t = walker.nextNode(); t && pieces.length < 40; t = walker.nextNode()) {
-      if (skip && skip.contains(t)) continue;
-      const s = (t.nodeValue || '').trim();
-      if (s) pieces.push(s);
-    }
-    return pieces.join(' ').replace(/\\s+/g, ' ').trim();
-  };
-  const rowContext = (el) => {
-    let node = el.parentElement;
-    for (let i = 0; i < 6 && node && node.tagName !== 'BODY'; i++) {
-      const rest = spacedText(node, el);
-      if (rest.length >= 3) return rest.slice(0, 60);
-      node = node.parentElement;
-    }
-    return '';
-  };
+  // Which row, card or list item this control acts on: one definition, which
+  // the click resolution checks a ref against too (ref-row.ts).
+${ROW_HELPERS}
 
   const looksDisabled = (el) => {
     if (el.getAttribute('aria-disabled') === 'true') return true;

@@ -15,7 +15,7 @@ vi.mock("../../approval-manager.js", () => ({
   }),
 }));
 
-import { agentCommitGate, blockedSiteBlock, blockedSiteResult, commitControlOf } from "./agent-gates.js";
+import { agentCommitGate, blockedSiteBlock, blockedSiteResult, commitControlOf, removesALine } from "./agent-gates.js";
 import { _setAgentBindingsForTest, createAgentBindingStore, setBoundAgentSource, type BoundAgentBrowser, type BoundAgentFreedoms } from "../../session/agent-binding.js";
 import type { ToolRisk } from "../../autonomy/risk.js";
 
@@ -154,6 +154,23 @@ describe("a site the user trusts the agent to work on", () => {
     await agentCommitGate("click", { ref: 4 }, THRIVE, AGENT, sink, page({ id: 4, name: "Pay now" }));
     await agentCommitGate("click", { ref: 5 }, THRIVE, AGENT, sink, page({ id: 5, name: "Send" }));
     expect(approvals.asked.map((a) => (a.args as { control: string }).control)).toEqual(["Delete item", "Pay now", "Send"]);
+  });
+
+  it("takes a line it added back off without asking; a delete, a trash icon or a page-level Remove still ask", async () => {
+    trusted = ["thrivemetrics.com"];
+    const minus = "remove variant 1710296374555681557 (minus circle) · PROTEIN SYNTHESIS PEACH MANGO";
+    expect(await agentCommitGate("click", { ref: 1 }, THRIVE, AGENT, sink, page({ id: 1, name: minus }))).toBeNull();
+    expect(approvals.asked).toEqual([]);
+    await agentCommitGate("click", { ref: 2 }, THRIVE, AGENT, sink, page({ id: 2, name: "delete row (trash) · INVOICE SO-56162" }));
+    await agentCommitGate("click", { ref: 3 }, THRIVE, AGENT, sink, page({ id: 3, name: "Remove" }));
+    expect(approvals.asked.map((a) => (a.args as { control: string }).control)).toEqual(["delete row (trash) · INVOICE SO-56162", "Remove"]);
+    expect(removesALine(minus)).toBe(true);
+  });
+
+  it("a row's remove on a site it does not trust still asks", async () => {
+    trusted = [];
+    await agentCommitGate("click", { ref: 1 }, THRIVE, AGENT, sink, page({ id: 1, name: "remove variant (minus circle) · VANILLA" }));
+    expect(approvals.asked).toHaveLength(1);
   });
 
   it("a site it does not trust still asks before a submit", async () => {

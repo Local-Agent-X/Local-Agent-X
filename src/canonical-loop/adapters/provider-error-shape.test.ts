@@ -7,7 +7,8 @@
 // one a bug showed up on (AGENTS.md: a model-path change lands for every
 // provider). So every provider is listed here with the file that opens its
 // HTTP request, a new provider fails until it has a row, and each wire is
-// driven with a stubbed 429 (Retry-After: 7) and a 503 / 529.
+// driven with a stubbed 429 (Retry-After: 7), a 503 / 529, and a connection
+// refused on this machine and elsewhere.
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -161,6 +162,32 @@ describe("a provider's refused request", () => {
       expect(event).toMatchObject({ type: "error", statusCode: status });
       expect(event?.retryAfterMs).toBeUndefined();
       expect(calls).toBe(3);
+    });
+  });
+
+  // A local runtime that is not running is told apart from a provider that is
+  // down, so the turn loop fails it fast instead of waiting it out
+  // (turn-loop/provider-recovery-ladder.ts). fetch says it only in its cause.
+  describe.each(Object.keys(WIRES) as Wire[])("on %s, a refused connection", (wire) => {
+    async function refusedAt(address: string): Promise<ErrorEvent | undefined> {
+      const { withTransportRetry } = await import("./transport-retry.js");
+      const socket = Object.assign(new Error(`connect ECONNREFUSED ${address}:11434`), { code: "ECONNREFUSED", address, port: 11434, syscall: "connect" });
+      vi.stubGlobal("fetch", vi.fn(async () => { throw new TypeError("fetch failed", { cause: socket }); }));
+      let event: ErrorEvent | undefined;
+      for await (const ev of withTransportRetry(() => streamOf(wire), { label: wire, delay: async () => {} })) {
+        if (ev.type === "error") event = ev as unknown as ErrorEvent;
+      }
+      return event;
+    }
+
+    it("at a loopback address reaches the error event as refusedOnLoopback", async () => {
+      expect(await refusedAt("127.0.0.1")).toMatchObject({ type: "error", refusedOnLoopback: true });
+    });
+
+    it("at a remote address does not", async () => {
+      const event = await refusedAt("203.0.113.7");
+      expect(event).toMatchObject({ type: "error" });
+      expect(event?.refusedOnLoopback).toBeUndefined();
     });
   });
 

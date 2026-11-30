@@ -91,7 +91,7 @@ turn, find its step:
 | 3 | Drain mid-turn user injects into `op_messages` (`chat_turn` / `agent_spawn` only) | `inject-drain.ts` |
 | 4 | beforeTurn middlewares: abort or suspend end the turn, a nudge lands on this turn | `middleware-phases.ts` |
 | 5 | Assemble the turn input (history, compaction) | `build-input.ts` + `compact-history.ts` (delegates to `src/context-manager/`) |
-| 6 | The model call: idle watchdog, report-stream fold, thrown / reported error recovery, model time | `model-call.ts` (+ `idle-watchdog.ts`, `adapter-throw-recovery.ts`, `reported-adapter-recovery.ts`) |
+| 6 | The model call: idle watchdog, report-stream fold, thrown / reported error recovery (a provider briefly down is waited out first), model time | `model-call.ts` (+ `idle-watchdog.ts`, `provider-recovery-ladder.ts`, `adapter-throw-recovery.ts`, `reported-adapter-recovery.ts`) |
 | — | Cancel check | conductor |
 | 7 | afterModelCall middlewares: the first sticky directive, or the idle-watchdog suspend on a stalled worker lane | `middleware-phases.ts` (+ `suspension.ts`) |
 | 8 | Tool dispatch, skipped on an abort or a dispatch-skipping nudge | `dispatch-tools.ts` |
@@ -131,6 +131,7 @@ forbids workspace writes (ledger or enforced plan mode).
 - **Lease** (`lease.ts`): 60s default; `LAX_LEASE_DURATION_MS` overrides within 30s–600s. **Heartbeat** every 10s (`worker-heartbeat.ts`); `claim_lost` is fatal at once; three consecutive transient failures are too.
 - **Recovery:** `recoverStaleOp` evicts the dead worker, emits `lease_lost reason="expired"`, routes `running → queued` or `cancelling → cancelled`. It runs from the boot sweep (`src/server/canonical-loop-bootstrap.ts`) and then on a timer: `RecoveryJanitor` re-sweeps every lease duration for the life of the server. Policy backoff is intentionally not honored — requeue is immediate.
 - **Wall clock** (`worker-wall-clock.ts`): armed on every lane from `contextPack.budget.maxWallTimeMs` and also read synchronously at the turn boundary. An `interactive` op ends `failed / deadline_exceeded`; every other lane ends `succeeded / iteration_checkpoint` with an `iteration_checkpoint { stopReason: "wall-clock" }` record. It never calls `opCancel`.
+- **Provider outage** (`turn-loop/provider-recovery-ladder.ts`): a 5xx, overload, timeout, dropped connection or a rate limit that says when it lifts, before the turn streamed, finalized or dispatched anything, parks the op (`worker-adapter-retry.ts`: `retryNotBefore`, `canonical.providerWait`) and resends it on the same provider and model. Schedule from `ops/heartbeat.ts`: `interactive` 15/30/60 s (about 2 minutes), other lanes 15/30/60/60/60/120/120/120 s (about 10), each jittered by a fifth; a provider's Retry-After is a floor under the step, and no wait exceeds 120 s. A connection refused at a loopback address (a local runtime that is not running) is not waited for: it fails fast, as before. The chat shows the countdown (`provider_retry`); Stop cancels; exhausted, the op fails `adapter_error_exhausted`. Inside one model call, `adapters/transport-retry.ts` already retries three times and honors a Retry-After up to 20 s.
 - **Control precedence:** cancel > pause > redirect. Cancel is mid-stream; pause and redirect apply at the next turn boundary.
 
 ## Boundaries

@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   ProviderHttpError,
   carriedErrorFields,
+  connectionRefusedOnLoopback,
   parseRetryAfter,
   providerErrorCode,
   providerErrorFields,
@@ -201,5 +202,40 @@ describe("the fields of a refused reply", () => {
   it("are carried from one event to the next with no undefined keys", () => {
     expect(carriedErrorFields({ statusCode: 529, retryAfterMs: undefined })).toEqual({ statusCode: 529 });
     expect(Object.keys(carriedErrorFields({}))).toEqual([]);
+  });
+});
+
+describe("a connection refused with no reply", () => {
+  const socket = (address: string) => Object.assign(new Error(`connect ECONNREFUSED ${address}:11434`), { code: "ECONNREFUSED", address, port: 11434, syscall: "connect" });
+  const fetchFailed = (cause: unknown) => new TypeError("fetch failed", { cause });
+
+  it("is on this machine at 127.0.0.0/8, ::1 or localhost, down fetch's cause chain", () => {
+    expect(providerErrorFieldsOf(fetchFailed(socket("127.0.0.1")), NOW)).toEqual({ refusedOnLoopback: true });
+    expect(providerErrorFieldsOf(fetchFailed(socket("127.0.0.2")), NOW)).toEqual({ refusedOnLoopback: true });
+    expect(providerErrorFieldsOf(fetchFailed(socket("::1")), NOW)).toEqual({ refusedOnLoopback: true });
+    // fetch to "localhost" tries both families and reports both.
+    const both = Object.assign(new AggregateError([socket("::1"), socket("127.0.0.1")], ""), { code: "ECONNREFUSED" });
+    expect(connectionRefusedOnLoopback(fetchFailed(both))).toBe(true);
+    // The OpenAI SDK wraps fetch's error once more ("Connection error.").
+    expect(connectionRefusedOnLoopback(new Error("Connection error.", { cause: fetchFailed(socket("127.0.0.1")) }))).toBe(true);
+  });
+
+  it("reads the refusal's text when no socket error is attached", () => {
+    expect(connectionRefusedOnLoopback({ message: "dial tcp [::1]:11434: connect: connection refused" })).toBe(true);
+    expect(connectionRefusedOnLoopback({ message: "connect ECONNREFUSED localhost:1234" })).toBe(true);
+    expect(connectionRefusedOnLoopback({ message: "connect ECONNREFUSED localhost.example.com:443" })).toBe(false);
+    expect(connectionRefusedOnLoopback({ message: "127.0.0.1:11434 returned 503" })).toBe(false);
+  });
+
+  it("is not this machine at any other address, and not a refusal when there was a reply", () => {
+    expect(providerErrorFieldsOf(fetchFailed(socket("203.0.113.7")), NOW)).toEqual({});
+    expect(connectionRefusedOnLoopback(fetchFailed(new Error("getaddrinfo ENOTFOUND localhost")))).toBe(false);
+    expect(providerErrorFieldsOf(Object.assign(new Error("connect ECONNREFUSED 127.0.0.1:80"), { status: 502 }), NOW)).toEqual({ statusCode: 502 });
+  });
+
+  it("is carried from one event to the next", () => {
+    expect(carriedErrorFields({ refusedOnLoopback: true })).toEqual({ refusedOnLoopback: true });
+    expect(carriedErrorFields({ refusedOnLoopback: false })).toEqual({});
+    expect(connectionRefusedOnLoopback({ message: "fetch failed", refusedOnLoopback: true })).toBe(true);
   });
 });

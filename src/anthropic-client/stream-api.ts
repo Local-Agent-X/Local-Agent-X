@@ -12,7 +12,7 @@ import { createLogger } from "../logger.js";
 import { toAnthropicTools } from "../providers/shared/tool-shape.js";
 import { deferSearchLoads } from "./deferred-tools.js";
 import { newSseState, sseEvents } from "./stream-events.js";
-import { providerErrorFields } from "../provider-error.js";
+import { providerErrorFields, providerErrorFieldsOf } from "../provider-error.js";
 
 const logger = createLogger("anthropic-client.stream-api");
 
@@ -404,7 +404,7 @@ export async function* streamViaAPI(options: StreamOptions): AsyncGenerator<Stre
       ...(s.thinkingBlocks.length > 0 ? { thinkingBlocks: s.thinkingBlocks } : {}),
     };
   } catch (e) {
-    yield { type: "error", error: `Anthropic error: ${(e as Error).message?.slice(0, 300)}` };
+    yield { type: "error", error: `Anthropic error: ${(e as Error).message?.slice(0, 300)}`, ...providerErrorFieldsOf(e) };
   } finally {
     conn.clear();
     if (externalAbortHandler && signal) {

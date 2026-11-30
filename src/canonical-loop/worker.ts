@@ -213,7 +213,7 @@ async function drive(op: Op, adapter: Adapter, workerId: string): Promise<void> 
       }
 
       if (r.retryCode) {
-        const outcome = await handleAdapterRetry(op, r.retryCode, r.retryMessage);
+        const outcome = await handleAdapterRetry(op, r.retryCode, r.retryMessage, r.providerWait);
         releaseReason = outcome === "retrying"
           ? (op.lastFailureReason?.startsWith("runtime_failover") ? op.lastFailureReason : `adapter_retry:${r.retryCode}`)
           : "adapter_retry_exhausted";

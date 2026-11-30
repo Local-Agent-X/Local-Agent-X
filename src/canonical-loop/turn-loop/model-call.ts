@@ -10,8 +10,8 @@
  * model-time measurement, and what the call tells decideTurnOutcome
  * (`modelCallSignals`).
  *
- * Does not own: the recovery policies themselves (adapter-throw-recovery.ts,
- * reported-adapter-recovery.ts), the watchdog timer (idle-watchdog.ts), turn
+ * Does not own: the recovery policies themselves (provider-recovery-ladder.ts,
+ * adapter-throw-recovery.ts, reported-adapter-recovery.ts), the watchdog timer (idle-watchdog.ts), turn
  * input assembly (build-input.ts), or anything after the call returns —
  * middleware phases, tool dispatch and commit stay with the conductor
  * (../turn-loop.ts). The adapter never writes; it only reports.
@@ -22,8 +22,9 @@ import type { Op } from "../../ops/types.js";
 import type { DecideOutcomeInput } from "./decide-outcome.js";
 import type { ResolvedTurnLoopDeps } from "./turn-deps.js";
 import type { DriveTurnResult } from "./types.js";
-import { recoverAdapterThrow, clearAdapterThrowStreak } from "./adapter-throw-recovery.js";
+import { recoverAdapterThrow } from "./adapter-throw-recovery.js";
 import { isDroppedTurn, recoverReportedAdapterError } from "./reported-adapter-recovery.js";
+import { clearAdapterThrowStreak, recoverProviderOutage, type TurnActivity } from "./provider-recovery-ladder.js";
 import { elapsedMs, monotonicNow } from "../elapsed.js";
 import { carriedErrorFields, type ProviderErrorFields } from "../../provider-error.js";
 
@@ -83,6 +84,12 @@ export async function runModelCall(
   let sawReasoning = false;
   let sawStreamContent = false;
   let adapterError: AdapterError | null = null;
+  const activityOf = (): TurnActivity => ({ streamed: sawStreamContent, finalized: finalized.length, toolCalls: toolCalls.length, observedTools: observedTools.length });
+  // The adapter's error reports go on the op's record once the call is over,
+  // and not at all when the ladder waits the outage out: the chat shows an
+  // `error` event as an error in the reply, and a wait is a status, not one.
+  const reportedErrors: Array<{ code: string; message: string; retryable: boolean }> = [];
+  const recordReportedErrors = () => { for (const body of reportedErrors) emit(op.id, "error", body); };
 
   // Idle-event detection — provider-agnostic. Watches the report stream
   // for ANY activity (stream chunks, tool calls, finalized messages,
@@ -166,19 +173,28 @@ export async function runModelCall(
       }
       if (r.kind === "error") {
         adapterError = { code: r.code, message: r.message, retryable: r.retryable, ...carriedErrorFields(r) };
-        emit(op.id, "error", { code: r.code, message: r.message, retryable: r.retryable });
+        reportedErrors.push({ code: r.code, message: r.message, retryable: r.retryable });
       }
     });
   } catch (e) {
-    // Thrown (unreported) adapter error — see adapter-throw-recovery.ts.
+    // Thrown (unreported) adapter error: a provider briefly down before the
+    // turn produced anything is waited out (provider-recovery-ladder.ts);
+    // anything else is adapter-throw-recovery.ts's.
     watchdog.disarm();
+    const waiting = recoverProviderOutage(op, e, activityOf());
+    if (waiting) return { kind: "ended", turnResult: waiting };
+    recordReportedErrors();
     return { kind: "ended", turnResult: recoverAdapterThrow(op, e, turnIdx) };
   }
   watchdog.disarm();
   // (read via a typed local: adapterError is assigned inside the stream
   // callback, which TS's narrowing can't see — it types the direct read `never`)
   const reportedError = adapterError as AdapterError | null;
-  const activity = { streamed: sawStreamContent, finalized: finalized.length, toolCalls: toolCalls.length, observedTools: observedTools.length };
+  const activity = activityOf();
+  // The same for a reported one, before the dropped-turn and re-queue paths below.
+  const waiting = reportedError ? recoverProviderOutage(op, reportedError, activity) : undefined;
+  if (waiting) return { kind: "ended", turnResult: waiting };
+  recordReportedErrors();
   // A dropped connection reported as an error is recovered like a thrown one,
   // before the streak is cleared, so its retries stay bounded.
   if (isDroppedTurn(reportedError, activity)) {

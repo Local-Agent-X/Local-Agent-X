@@ -34,7 +34,7 @@ import { appliedContext } from "../../local-runtimes/context-sizing.js";
 import { observeChatResidency, type ReplyDecode } from "../../local-runtimes/context-sizing-adapt.js";
 import { MODEL_KEEP_ALIVE } from "../../local-runtimes/residency.js";
 import { createLogger } from "../../logger.js";
-import { providerErrorFields } from "../../provider-error.js";
+import { providerErrorFields, providerErrorFieldsOf } from "../../provider-error.js";
 
 const logger = createLogger("providers.adapters.ollama-native");
 
@@ -150,7 +150,7 @@ export class OllamaNativeAdapter extends BaseAdapter {
         }
       }
     } catch (e) {
-      yield { type: "error", message: (e as Error).message || "Ollama stream error" };
+      yield { type: "error", message: (e as Error).message || "Ollama stream error", ...providerErrorFieldsOf(e) };
       return;
     }
 
@@ -178,7 +178,7 @@ export class OllamaNativeAdapter extends BaseAdapter {
         yield chunk;
       }
     } catch (e) {
-      yield { type: "error", message: (e as Error).message || "Ollama stream error" };
+      yield { type: "error", message: (e as Error).message || "Ollama stream error", ...providerErrorFieldsOf(e) };
       return;
     }
     // A completed request at the applied size is the moment /api/ps can say

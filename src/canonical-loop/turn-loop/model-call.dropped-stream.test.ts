@@ -9,7 +9,12 @@ const recovery = vi.hoisted(() => ({
 }));
 vi.mock("./adapter-throw-recovery.js", async (orig) => ({
   ...(await orig<typeof import("./adapter-throw-recovery.js")>()),
-  ...recovery,
+  recoverAdapterThrow: recovery.recoverAdapterThrow,
+}));
+// The resume streak is the ladder's (provider-recovery-ladder.ts).
+vi.mock("./provider-recovery-ladder.js", async (orig) => ({
+  ...(await orig<typeof import("./provider-recovery-ladder.js")>()),
+  clearAdapterThrowStreak: recovery.clearAdapterThrowStreak,
 }));
 
 const { runModelCall } = await import("./model-call.js");

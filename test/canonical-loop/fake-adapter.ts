@@ -34,7 +34,7 @@ export interface ScriptedReport {
 export interface TurnPlan {
   reports: ScriptedReport[];
   result: TurnResult;
-  /** Optional: throw a real exception out of runTurn (used for negative tests). */
+  /** Optional: throw a real exception out of runTurn after the reports (used for negative tests). */
   throwInsteadOfReturning?: Error;
 }
 
@@ -195,14 +195,6 @@ export class FakeAdapter implements Adapter {
     plan: TurnPlan,
     report: (r: AdapterReport) => void,
   ): Promise<TurnResult> {
-    if (plan.throwInsteadOfReturning) {
-      // Negative test path: contract says routine errors must surface as
-      // `report({kind: "error"})`, NOT exceptions out of runTurn. We
-      // expose this affordance only so the conformance suite can verify
-      // the caller is robust if a buggy adapter throws.
-      throw plan.throwInsteadOfReturning;
-    }
-
     for (const item of plan.reports) {
       if (this.aborted) break;
       if (item.delayMs && item.delayMs > 0) {
@@ -211,6 +203,15 @@ export class FakeAdapter implements Adapter {
       if (this.aborted) break;
       this.emittedReports.push(item.report);
       report(item.report);
+    }
+
+    if (plan.throwInsteadOfReturning) {
+      // Negative test path: contract says routine errors must surface as
+      // `report({kind: "error"})`, NOT exceptions out of runTurn. We
+      // expose this affordance only so the conformance suite can verify
+      // the caller is robust if a buggy adapter throws. The plan's reports
+      // (a partial the user already saw) go out first.
+      throw plan.throwInsteadOfReturning;
     }
 
     if (this.aborted) {

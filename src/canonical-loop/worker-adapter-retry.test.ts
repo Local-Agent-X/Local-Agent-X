@@ -26,6 +26,14 @@ vi.mock("./runtime-failover.js", async (importOriginal) => {
   return { ...real, attemptRuntimeFailover: failoverMock.attempt };
 });
 
+// The real scheduler runs underneath; the spy records the delay a park asked for.
+const schedulerSpy = vi.hoisted(() => ({ schedule: vi.fn() }));
+vi.mock("./scheduler.js", async (importOriginal) => {
+  const real = await importOriginal<typeof import("./scheduler.js")>();
+  schedulerSpy.schedule.mockImplementation(real.scheduleQueuedRetry);
+  return { ...real, scheduleQueuedRetry: schedulerSpy.schedule };
+});
+
 // op-store binds its base dir at import, so the override must land first.
 const previousDataDir = process.env.LAX_DATA_DIR;
 const dataDir = mkdtempSync(join(tmpdir(), "lax-worker-adapter-retry-"));
@@ -124,6 +132,30 @@ describe("handleAdapterRetry recovery gating", () => {
     expect(outcome).toBe("exhausted");
     expect(readOp(opId)?.canonical?.state).toBe("failed");
     expect(readOp(opId)?.lastFailureReason).toBe("adapter_retry_exhausted:server_error");
+  });
+});
+
+describe("a provider wait and a Stop", () => {
+  it("wakes at once when a Stop reached disk but not the worker's copy of the op", async () => {
+    const opId = uid("stop-during-park");
+    const op = writeRunningOp(opId);
+    // The Stop lands on disk while the worker still holds its older copy.
+    writeOp({ ...readOp(opId)!, canonical: { ...readOp(opId)!.canonical, cancelRequestedAt: new Date().toISOString() } });
+    schedulerSpy.schedule.mockClear();
+
+    const plan = { attempt: 1, of: 3, waitMs: 30_000, waitedMs: 30_000, reason: "overload" as const };
+    expect(await handleAdapterRetry(op, "server_error", "503 overloaded", plan)).toBe("retrying");
+
+    expect(schedulerSpy.schedule).toHaveBeenCalledWith(opId, "interactive", 0);
+  });
+
+  it("waits the planned time when no Stop was asked for", async () => {
+    const opId = uid("park");
+    const op = writeRunningOp(opId);
+    schedulerSpy.schedule.mockClear();
+    const plan = { attempt: 1, of: 3, waitMs: 30_000, waitedMs: 30_000, reason: "overload" as const };
+    expect(await handleAdapterRetry(op, "server_error", "503 overloaded", plan)).toBe("retrying");
+    expect(schedulerSpy.schedule).toHaveBeenCalledWith(opId, "interactive", 30_000);
   });
 });
 

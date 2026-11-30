@@ -125,6 +125,11 @@ export interface CanonicalOpFields {
    * queued while this timestamp is in the future, so process restart resumes
    * the same retry instead of losing an in-memory timer. */
   retryNotBefore?: string | null;
+  /** The provider outage this op is waiting out (turn-loop/provider-recovery-
+   * ladder.ts): the wait it is on, of how many, the time waited so far, and
+   * the failure's category. Durable, so a restart mid-wait resumes the same
+   * count; cleared by the next turn that gets past the model call. */
+  providerWait?: { attempt: number; of: number; waitedMs: number; reason: string } | null;
   /** Durable unattended runtime failover state. Exact identities are
    * content-free and bind every transition to one signed runtime target. */
   runtimeFailover?: RuntimeFailoverState;

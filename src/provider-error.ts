@@ -5,9 +5,12 @@
 // platform's REST API) can use the same one.
 //
 // Classifying the failure stays in resilience-policy.ts; this module only
-// reads the reply. Everything it returns is a number or a short identifier,
-// never a header's raw value or a body, so nothing a secret could ride in
-// leaves here.
+// reads the reply, or, when there was none, whether the connection was
+// refused on this machine. Everything it returns is a number, a flag or a
+// short identifier, never a header's raw value or a body, so nothing a secret
+// could ride in leaves here.
+
+import { isLoopbackAddress } from "./security/layer/ip-classification.js";
 
 export interface ProviderErrorFields {
   /** The HTTP status of the reply that failed the request. */
@@ -16,6 +19,10 @@ export interface ProviderErrorFields {
   retryAfterMs?: number;
   /** The provider's own error code ("rate_limit_error", "RESOURCE_EXHAUSTED"). */
   providerCode?: string;
+  /** No reply at all: the connection was refused at a loopback address
+   *  (localhost, 127.0.0.0/8, ::1), so nothing is listening on this machine,
+   *  a local runtime that is not running (connectionRefusedOnLoopback). */
+  refusedOnLoopback?: boolean;
 }
 
 /** A fetch `Headers`, or a plain record of header names to values. */
@@ -220,7 +227,39 @@ function setFields(fields: ProviderErrorFields): ProviderErrorFields {
   if (typeof fields.statusCode === "number") out.statusCode = fields.statusCode;
   if (typeof fields.retryAfterMs === "number") out.retryAfterMs = fields.retryAfterMs;
   if (typeof fields.providerCode === "string" && CODE_SHAPE.test(fields.providerCode)) out.providerCode = fields.providerCode;
+  if (fields.refusedOnLoopback === true) out.refusedOnLoopback = true;
   return out;
+}
+
+/** localhost, or a loopback address (127.0.0.0/8, ::1), bracketed or not. */
+function isThisMachine(host: string): boolean {
+  const h = host.replace(/^\[|\]$/g, "").toLowerCase();
+  return h === "localhost" || isLoopbackAddress(h);
+}
+
+/** A refusal as text says it: Node's "connect ECONNREFUSED 127.0.0.1:11434",
+ *  Go's "dial tcp [::1]:11434: connect: connection refused". */
+const REFUSED_PHRASE = /\beconnrefused\b|\bconnect(?:ion)?:? (?:connection )?refused\b/i;
+/** A loopback host named in that text, alone or before a port or a path. */
+const LOOPBACK_IN_TEXT = /(?<![\w.:-])(?:localhost|127\.\d{1,3}\.\d{1,3}\.\d{1,3}|\[::1\]|::1)(?=$|[:/\s)\],'"])/i;
+
+/**
+ * Whether a failed call never reached a server because nothing listens at a
+ * loopback address: a local runtime (Ollama, LM Studio, a local proxy) that is
+ * not running. Read from the flag a transport carried (`refusedOnLoopback`),
+ * a socket error's `code` and `address`, or the refusal's text, down the
+ * error's `cause` chain and through an AggregateError's `errors` (fetch to
+ * "localhost" tries ::1 and 127.0.0.1 and reports both). A refusal at any
+ * other address is a remote host, not this machine.
+ */
+export function connectionRefusedOnLoopback(error: unknown, depth = 0): boolean {
+  if (!error || typeof error !== "object" || depth > 5) return false;
+  const e = error as { refusedOnLoopback?: unknown; code?: unknown; address?: unknown; message?: unknown; cause?: unknown; errors?: unknown };
+  if (e.refusedOnLoopback === true) return true;
+  if (e.code === "ECONNREFUSED" && typeof e.address === "string") return isThisMachine(e.address);
+  if (typeof e.message === "string" && REFUSED_PHRASE.test(e.message) && LOOPBACK_IN_TEXT.test(e.message)) return true;
+  const nested = [e.cause, ...(Array.isArray(e.errors) ? e.errors : [])];
+  return nested.some((inner) => connectionRefusedOnLoopback(inner, depth + 1));
 }
 
 /** The fields of a reply that failed: its status, headers and body text. */
@@ -238,6 +277,7 @@ export function carriedErrorFields(event: ProviderErrorFields): ProviderErrorFie
  * `headers` and `code` an HTTP client's error carries (the OpenAI SDK's
  * APIError has all three). A `code` is the provider's only beside an HTTP
  * status: a Node system error's "ECONNRESET" is the socket's, not a reply's.
+ * With no reply, whether the connection was refused on this machine.
  */
 export function providerErrorFieldsOf(error: unknown, now = Date.now()): ProviderErrorFields {
   if (!error || typeof error !== "object") return {};
@@ -250,6 +290,7 @@ export function providerErrorFieldsOf(error: unknown, now = Date.now()): Provide
     providerCode: typeof e.providerCode === "string" ? e.providerCode
       : typeof e.code === "string" && status !== undefined ? e.code
         : error instanceof Error && typeof e.type === "string" && status !== undefined ? e.type : undefined,
+    refusedOnLoopback: status === undefined && connectionRefusedOnLoopback(error),
   });
 }
 

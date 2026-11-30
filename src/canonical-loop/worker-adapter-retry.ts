@@ -1,13 +1,26 @@
 import { decideRecovery } from "../ops/heartbeat.js";
+import { readOp } from "../ops/op-store.js";
 import type { Op } from "../ops/types.js";
-import { emit } from "./event-emitter.js";
+import { emit, publishStreamChunk } from "./event-emitter.js";
 import { persistOpKeepingSignals } from "./op-persist.js";
 import { transitionOp } from "./state-machine.js";
 import { recordTerminalOutcome } from "./turn-loop/record-outcome.js";
+import type { ProviderWaitPlan } from "./turn-loop/provider-recovery-ladder.js";
 import type { CanonicalLane } from "./types.js";
 import { attemptRuntimeFailover } from "./runtime-failover.js";
+import { createLogger } from "../logger.js";
 
-export async function handleAdapterRetry(op: Op, reportedCode: string, message = ""): Promise<"retrying" | "exhausted"> {
+const logger = createLogger("canonical-loop.worker-adapter-retry");
+
+/**
+ * Park the op after a retryable model-call failure and re-enter the scheduler
+ * when its wait is over. `providerWait` (provider-recovery-ladder.ts) is a
+ * provider briefly down: the ladder already chose and bounded the wait, so it
+ * is parked for exactly that. Without it, the op's own retry policy decides.
+ * Either way the opt-in runtime failover is asked first, and only it may
+ * change the provider (never on the interactive lane: runtime-failover.ts).
+ */
+export async function handleAdapterRetry(op: Op, reportedCode: string, message = "", providerWait?: ProviderWaitPlan): Promise<"retrying" | "exhausted"> {
   const code = safeRetryCode(reportedCode);
   const failover = await attemptRuntimeFailover(op, code, message);
   if (failover.kind === "switched") {
@@ -21,6 +34,7 @@ export async function handleAdapterRetry(op: Op, reportedCode: string, message =
     scheduleQueuedRetry(op.id, op.lane as CanonicalLane, failover.delayMs);
     return "retrying";
   }
+  if (providerWait) return parkForProvider(op, code, providerWait, failover.kind === "waiting" ? failover.delayMs : 0);
   // `committingCallsAlreadyMade` is false by CONSTRUCTION, not by assumption:
   // driveTurn only reports a retryCode when the failing turn streamed nothing,
   // finalized nothing and dispatched no tool call at all (the activity guard in
@@ -69,16 +83,46 @@ export async function handleAdapterRetry(op: Op, reportedCode: string, message =
   return "retrying";
 }
 
+/**
+ * One wait of a provider outage: durable (retryNotBefore, and the count the
+ * ladder resumes from after a restart), announced as a countdown the chat
+ * shows, and woken by the scheduler. A Stop that landed meanwhile wakes it at
+ * once so the worker can end it cancelled.
+ */
+async function parkForProvider(op: Op, code: string, plan: ProviderWaitPlan, failoverDelayMs: number): Promise<"retrying"> {
+  const now = Date.now();
+  const delayMs = Math.max(plan.waitMs, failoverDelayMs);
+  if (!op.canonical) op.canonical = {};
+  op.canonical.retryNotBefore = new Date(now + delayMs).toISOString();
+  op.canonical.providerWait = { attempt: plan.attempt, of: plan.of, waitedMs: plan.waitedMs, reason: plan.reason };
+  op.lastFailureAt = new Date(now).toISOString();
+  op.lastFailureReason = `provider_wait:${code}`;
+  persistOpKeepingSignals(op);
+  transitionOp(op, "queued", `provider_wait:${code}`);
+  logger.warn(`[${op.id}] provider unavailable (${plan.reason}); waiting ${Math.round(delayMs / 1000)}s (${plan.attempt}/${plan.of})`);
+  publishStreamChunk(op.id, {
+    providerRetry: { attempt: plan.attempt, of: plan.of, waitMs: delayMs, retryAt: now + delayMs, reason: plan.reason, durable: true },
+  });
+  const { scheduleQueuedRetry } = await import("./scheduler.js");
+  // A Stop that landed while the op was still running saw no queued op to
+  // wake, and may not be on this in-memory copy: read it from disk, so a
+  // cancel during the hand-off never sits out the whole wait.
+  const cancelRequested = op.canonical.cancelRequestedAt || readOp(op.id)?.canonical?.cancelRequestedAt;
+  scheduleQueuedRetry(op.id, op.lane as CanonicalLane, cancelRequested ? 0 : delayMs);
+  return "retrying";
+}
+
 export function clearAdapterRetryState(op: Op): void {
-  if (!op.canonical?.retryNotBefore && !op.canonical?.runtimeFailover
-    && !op.lastFailureReason?.startsWith("adapter_retry:")
-    && !op.lastFailureReason?.startsWith("runtime_failover")) return;
+  const ours = (reason: string | undefined) => !!reason
+    && (reason.startsWith("adapter_retry:") || reason.startsWith("runtime_failover") || reason.startsWith("provider_wait:"));
+  if (!op.canonical?.retryNotBefore && !op.canonical?.runtimeFailover && !op.canonical?.providerWait
+    && !ours(op.lastFailureReason)) return;
   if (op.canonical) {
     op.canonical.retryNotBefore = null;
     op.canonical.runtimeFailover = undefined;
+    op.canonical.providerWait = null;
   }
-  if (op.lastFailureReason?.startsWith("adapter_retry:")
-    || op.lastFailureReason?.startsWith("runtime_failover")) op.lastFailureReason = undefined;
+  if (ours(op.lastFailureReason)) op.lastFailureReason = undefined;
   persistOpKeepingSignals(op);
 }
 

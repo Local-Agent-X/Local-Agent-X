@@ -14,6 +14,10 @@ export interface DriveTurnResult {
   retryCode?: string;
   /** Redacted provider text used only by the canonical failure taxonomy. */
   retryMessage?: string;
+  /** With retryCode: the provider is briefly down, and this is the wait the
+   * worker parks the op for (provider-recovery-ladder.ts) instead of the op's
+   * own retry policy. */
+  providerWait?: import("./provider-recovery-ladder.js").ProviderWaitPlan;
   /**
    * Set when a middleware in the canonical safety stack returned a non-
    * "continue" verdict. The worker uses this to override the natural

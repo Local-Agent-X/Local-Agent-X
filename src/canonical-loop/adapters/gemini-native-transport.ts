@@ -18,7 +18,7 @@
 import type { TransportMessage, TransportTool, TransportEvent } from "./anthropic/types.js";
 import { toGeminiTools } from "../../providers/shared/tool-shape.js";
 import { imagesToOpenAIParts } from "./images-to-openai-parts.js";
-import { providerErrorFields } from "../../provider-error.js";
+import { providerErrorFields, providerErrorFieldsOf } from "../../provider-error.js";
 
 export const GEMINI_BASE = "https://generativelanguage.googleapis.com/v1beta/models";
 
@@ -198,7 +198,7 @@ export function defaultGeminiNativeTransport(): GeminiNativeTransport {
           signal: req.signal,
         });
       } catch (e) {
-        yield { type: "error", code: "transport_exception", message: (e as Error).message, retryable: false };
+        yield { type: "error", code: "transport_exception", message: (e as Error).message, retryable: false, ...providerErrorFieldsOf(e) };
         yield { type: "done" };
         return;
       }
@@ -274,7 +274,7 @@ export function defaultGeminiNativeTransport(): GeminiNativeTransport {
           }
         }
       } catch (e) {
-        yield { type: "error", code: "stream_exception", message: (e as Error).message, retryable: false };
+        yield { type: "error", code: "stream_exception", message: (e as Error).message, retryable: false, ...providerErrorFieldsOf(e) };
       }
       yield { type: "done", stopReason, ...(usage ? { usage } : {}), ...(Object.keys(signatures).length > 0 ? { thoughtSignatures: signatures } : {}) };
     },

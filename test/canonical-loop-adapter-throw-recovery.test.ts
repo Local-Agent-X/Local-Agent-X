@@ -77,7 +77,10 @@ async function awaitTerminal(opId: string, timeoutMs = 5_000): Promise<string> {
   }
 }
 
-const throwingTurn = (msg: string): TurnPlan => ({ ...scriptTurn({}), throwInsteadOfReturning: new Error(msg) });
+// The turn streamed a partial, then threw: the resume path below. A throw
+// before anything streamed is a provider outage the ladder waits out instead
+// (src/canonical-loop/turn-loop/provider-recovery-ladder.test.ts).
+const throwingTurn = (msg: string): TurnPlan => ({ ...scriptTurn({ streamChunks: [{ delta: "Here is the first half" }] }), throwInsteadOfReturning: new Error(msg) });
 
 describe("adapter-throw recovery (feed-back-and-continue, bounded)", () => {
   it("recovers: one transient throw → continue-nudge → next turn succeeds", async () => {

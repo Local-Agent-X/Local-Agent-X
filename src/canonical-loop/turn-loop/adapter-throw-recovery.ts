@@ -9,9 +9,12 @@
  * Recover the way TOOL failures already do (tool-failure-summary.ts): feed the
  * error back to the model as a synthetic user nudge and CONTINUE the loop
  * (terminalReason=null) so it resumes from committed state on the next turn.
- * Bounded by ADAPTER_ERROR_CAP — a hard-down provider would otherwise spin the
- * whole wall-clock budget. After the cap, fall through to a terminal "error"
- * (the floor) so the op finalizes and the spinner clears with a visible reason.
+ * Bounded by the resume streak (RESUME_NUDGE_CAP, provider-recovery-ladder.ts)
+ * — a hard-down provider would otherwise spin the whole wall-clock budget.
+ * After the cap, fall through to a terminal "error" (the floor) so the op
+ * finalizes and the spinner clears with a visible reason. A provider that is
+ * briefly down before the turn produced anything is not resumed here: the
+ * ladder waits it out (model-call.ts asks it first).
  */
 import type { Op } from "../../ops/types.js";
 import type { DriveTurnResult } from "./types.js";
@@ -20,16 +23,7 @@ import { transitionOp } from "../state-machine.js";
 import { appendNudgeAsUserMessage } from "./nudges.js";
 import { classify, type ErrorCategory } from "../../resilience-policy.js";
 import { forceCompactNext } from "./compact-history.js";
-
-// Consecutive THROWN adapter errors per op — provider hangs/timeouts the
-// adapter couldn't convert into a kind:"error" report. Bounds the feed-back-
-// and-continue recovery so a hard-down provider gives up after a few stalls
-// instead of spinning the op's whole wall-clock budget (2h on a chat turn).
-// In-memory by design: a worker crash/recovery resets the count, and op
-// recovery has its own bound (heartbeat.ts retryPolicy). Cleared on any
-// successful model call (model-call.ts) and when the cap is hit.
-const adapterThrowStreaks = new Map<string, number>();
-const ADAPTER_ERROR_CAP = 2;
+import { clearAdapterThrowStreak, RESUME_NUDGE_CAP, takeResumeAttempt } from "./provider-recovery-ladder.js";
 
 // Context-overflow recovery attempts, tracked SEPARATELY from the throw
 // streak: an overflow arrives either as a throw or as a reported kind:"error"
@@ -42,11 +36,6 @@ const OVERFLOW_RETRY_CAP = 2;
 const PERMANENT_REFUSALS: Partial<Record<ErrorCategory, string>> = {
   auth: "credentials", billing: "billing", contentFilter: "content filter",
 };
-
-/** The model call returned (success or reported error) — provider is responding again. */
-export function clearAdapterThrowStreak(opId: string): void {
-  adapterThrowStreaks.delete(opId);
-}
 
 /** The turn actually succeeded (no adapter error) — overflow is resolved. */
 export function clearOverflowAttempts(opId: string): void {
@@ -97,18 +86,17 @@ export function recoverAdapterThrow(op: Op, e: unknown, turnIdx: number): DriveT
   // the model the error was transient. The op fails now, with the reason.
   const permanent = PERMANENT_REFUSALS[category];
   if (permanent) {
-    adapterThrowStreaks.delete(op.id);
+    clearAdapterThrowStreak(op.id);
     emit(op.id, "error", { code: "adapter_error_permanent", message: `The model provider refused the request (${permanent}): ${message}`, retryable: false });
     transitionOp(op, "failed", "adapter_error_permanent", { learnedOutcome: "aborted" });
     return { terminalReason: "error", toolCount: 0, messageCount: 0, cancelled: false };
   }
-  const streak = (adapterThrowStreaks.get(op.id) ?? 0) + 1;
-  if (streak <= ADAPTER_ERROR_CAP) {
-    adapterThrowStreaks.set(op.id, streak);
+  const streak = takeResumeAttempt(op.id);
+  if (streak !== null) {
     // Retract this turn's rendered-but-uncommitted partial (replace:true) so
     // user-view matches the empty committed history the resume-nudge assumes.
     publishStreamChunk(op.id, { replace: true, text: "" });
-    emit(op.id, "error", { code: "adapter_retry", message: `${message} — retrying (${streak}/${ADAPTER_ERROR_CAP})`, retryable: true });
+    emit(op.id, "error", { code: "adapter_retry", message: `${message} — retrying (${streak}/${RESUME_NUDGE_CAP})`, retryable: true });
     appendNudgeAsUserMessage(
       op.id,
       turnIdx + 1,
@@ -117,8 +105,7 @@ export function recoverAdapterThrow(op: Op, e: unknown, turnIdx: number): DriveT
     );
     return { terminalReason: null, toolCount: 0, messageCount: 0, cancelled: false };
   }
-  adapterThrowStreaks.delete(op.id);
-  emit(op.id, "error", { code: "adapter_error_exhausted", message: `The model provider failed ${ADAPTER_ERROR_CAP + 1} times in a row (last: ${message}). Stopping — retry, or switch to a more reliable model.`, retryable: false });
+  emit(op.id, "error", { code: "adapter_error_exhausted", message: `The model provider failed ${RESUME_NUDGE_CAP + 1} times in a row (last: ${message}). Stopping — retry, or switch to a more reliable model.`, retryable: false });
   // commitTurn (the normal terminal path) is what transitions running →
   // failed, and this early return skips it — so fail the op explicitly here,
   // or it would stay "running" and re-create the very hang this fixes.

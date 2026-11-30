@@ -256,20 +256,41 @@ describe("driveTurn — thrown adapter error retries (CL-8)", () => {
 
   it("retracts the partial the user already saw before nudging a resume", async () => {
     const deps = makeDeps();
+    // The user saw a partial: it streamed, then the call threw.
     const throwingAdapter = {
-      runTurn: vi.fn(async () => { throw new Error("xai call threw: operation aborted due to timeout"); }),
+      runTurn: vi.fn(async (_input: unknown, report: (r: unknown) => void) => {
+        report({ kind: "stream_chunk", body: { delta: "Here is the first half" } });
+        throw new Error("xai call threw: operation aborted due to timeout");
+      }),
       abort: vi.fn(),
     } as unknown as Adapter;
     const res = await driveTurn(freshOp(), throwingAdapter, 0, {}, deps);
     // Retry path (streak within cap): loop continues, nothing committed…
     expect(res.terminalReason).toBeNull();
     expect(res.cancelled).toBe(false);
+    expect(res.retryCode).toBeUndefined();
     expect(deps.commitTurn).not.toHaveBeenCalled();
+    expect(appendNudgeAsUserMessage).toHaveBeenCalledTimes(1);
     // …and the orphaned partial bubble is cleared so user-view == committed view.
     expect(publishStreamChunk).toHaveBeenCalledWith(
       expect.any(String),
       { replace: true, text: "" },
     );
+  });
+
+  it("waits out a throw that came before anything streamed, with nothing retracted or nudged", async () => {
+    const deps = makeDeps();
+    const throwingAdapter = {
+      runTurn: vi.fn(async () => { throw new Error("xai call threw: operation aborted due to timeout"); }),
+      abort: vi.fn(),
+    } as unknown as Adapter;
+    const res = await driveTurn(freshOp(), throwingAdapter, 0, {}, deps);
+    // The worker parks the op for the ladder's first wait (provider-recovery-ladder.ts).
+    expect(res).toMatchObject({ terminalReason: null, cancelled: false, retryCode: "provider_unavailable" });
+    expect(res.providerWait).toMatchObject({ attempt: 1, reason: "timeout" });
+    expect(deps.commitTurn).not.toHaveBeenCalled();
+    expect(appendNudgeAsUserMessage).not.toHaveBeenCalled();
+    expect(publishStreamChunk).not.toHaveBeenCalledWith(expect.any(String), { replace: true, text: "" });
   });
 });
 

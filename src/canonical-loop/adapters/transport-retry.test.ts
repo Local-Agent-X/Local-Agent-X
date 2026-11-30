@@ -6,7 +6,7 @@ type Ev =
   | { type: "text"; delta: string }
   | { type: "tool_call"; id: string; name: string; arguments: string }
   | { type: "done" }
-  | { type: "error"; code: string; message: string; retryable?: boolean; statusCode?: number };
+  | { type: "error"; code: string; message: string; retryable?: boolean; statusCode?: number; retryAfterMs?: number; providerCode?: string };
 
 /**
  * Build a stream factory that returns the i-th scripted episode on the i-th
@@ -74,6 +74,24 @@ describe("withTransportRetry", () => {
     const out = await collect(withTransportRetry(factory, { label: "t", delay: noDelay }));
     expect(calls()).toBe(2);
     expect(out).toEqual([{ type: "text", delta: "ok" }, { type: "done" }]);
+  });
+
+  // The same quota words are a limit that lifts when the provider says when,
+  // and an account out of money when it does not: only the first is resent.
+  it("retries a quota 429 that says when it resets, and not one that does not", async () => {
+    const quota = "You exceeded your current quota, please check your plan and billing details.";
+    const withReset = scripted([
+      [{ type: "error", code: "http_429", message: quota, statusCode: 429, retryAfterMs: 17_000, providerCode: "RESOURCE_EXHAUSTED" }],
+      [{ type: "text", delta: "ok" }, { type: "done" }],
+    ]);
+    await collect(withTransportRetry(withReset.factory, { label: "t", delay: noDelay }));
+    expect(withReset.calls()).toBe(2);
+
+    const wall: Ev = { type: "error", code: "http_429", message: quota, statusCode: 429, providerCode: "insufficient_quota" };
+    const noReset = scripted([[wall, { type: "done" }]]);
+    const out = await collect(withTransportRetry(noReset.factory, { label: "t", delay: noDelay }));
+    expect(noReset.calls()).toBe(1);
+    expect(out).toEqual([wall, { type: "done" }]);
   });
 
   it("does NOT retry once content has been emitted — surfaces the error instead", async () => {

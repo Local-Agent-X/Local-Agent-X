@@ -99,6 +99,23 @@ describe("adapter-throw recovery (feed-back-and-continue, bounded)", () => {
     expect(nudge, "expected a continue-nudge user message").toBeDefined();
   });
 
+  // An account out of credit refuses every resend the same way, like a
+  // rejected key: the op fails on the first throw, with the reason.
+  it("permanent: a billing refusal fails the op at once, with no retry", async () => {
+    const op = mkOp("billing");
+    const adapter = new FakeAdapter({ script: [
+      throwingTurn("Your credit balance is too low to access the Anthropic API."),
+      scriptTurn({ text: "should not run", terminal: "done" }),
+    ] });
+    registerAdapterForOp(op.id, () => adapter);
+    canonicalLoopEntry(op);
+
+    expect(await awaitTerminal(op.id)).toBe("failed");
+    expect(adapter.turnInputs.length).toBe(1);
+    const permanent = readCanonicalEvents(op.id).find(e => e.type === "error" && (e.body as { code?: string } | null)?.code === "adapter_error_permanent");
+    expect((permanent?.body as { message?: string } | undefined)?.message).toContain("(billing)");
+  });
+
   it("bounded: a hard-down provider FAILS the op after the cap, never hangs", async () => {
     const op = mkOp("bounded");
     const adapter = new FakeAdapter({ script: [

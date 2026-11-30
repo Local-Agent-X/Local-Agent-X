@@ -18,7 +18,7 @@ import type { DriveTurnResult } from "./types.js";
 import { emit, publishStreamChunk } from "../event-emitter.js";
 import { transitionOp } from "../state-machine.js";
 import { appendNudgeAsUserMessage } from "./nudges.js";
-import { classify } from "../../resilience-policy.js";
+import { classify, type ErrorCategory } from "../../resilience-policy.js";
 import { forceCompactNext } from "./compact-history.js";
 
 // Consecutive THROWN adapter errors per op — provider hangs/timeouts the
@@ -37,6 +37,11 @@ const ADAPTER_ERROR_CAP = 2;
 // force-compact-and-retry loop could spin.
 const overflowAttempts = new Map<string, number>();
 const OVERFLOW_RETRY_CAP = 2;
+
+/** The refusals no retry changes, and how the failure names each. */
+const PERMANENT_REFUSALS: Partial<Record<ErrorCategory, string>> = {
+  auth: "credentials", billing: "billing", contentFilter: "content filter",
+};
 
 /** The model call returned (success or reported error) — provider is responding again. */
 export function clearAdapterThrowStreak(opId: string): void {
@@ -87,12 +92,13 @@ export function recoverAdapterThrow(op: Op, e: unknown, turnIdx: number): DriveT
     const recovered = recoverContextOverflow(op, message, turnIdx);
     if (recovered) return recovered;
   }
-  // A rejected credential or a content filter answers the same way every
-  // time: retrying spends two more calls and tells the model the error was
-  // transient. The op fails now, with the reason.
-  if (category === "auth" || category === "contentFilter") {
+  // A rejected credential, an account out of credit or a content filter
+  // answers the same way every time: retrying spends two more calls and tells
+  // the model the error was transient. The op fails now, with the reason.
+  const permanent = PERMANENT_REFUSALS[category];
+  if (permanent) {
     adapterThrowStreaks.delete(op.id);
-    emit(op.id, "error", { code: "adapter_error_permanent", message: `The model provider refused the request (${category === "auth" ? "credentials" : "content filter"}): ${message}`, retryable: false });
+    emit(op.id, "error", { code: "adapter_error_permanent", message: `The model provider refused the request (${permanent}): ${message}`, retryable: false });
     transitionOp(op, "failed", "adapter_error_permanent", { learnedOutcome: "aborted" });
     return { terminalReason: "error", toolCount: 0, messageCount: 0, cancelled: false };
   }

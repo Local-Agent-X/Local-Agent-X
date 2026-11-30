@@ -23,8 +23,24 @@ describe("classify", () => {
   it("flags rate limits", () => {
     expect(classify(new Error("Rate limit exceeded"))).toBe("rateLimit");
     expect(classify("HTTP 429 Too Many Requests")).toBe("rateLimit");
-    expect(classify(new Error("insufficient_quota: please upgrade"))).toBe("rateLimit");
     expect(classify({ status: 429 })).toBe("rateLimit");
+  });
+
+  // A quota wall that says nothing about when it lifts is an account out of
+  // money, not a limit a wait clears; with a reset it stays a rate limit.
+  it("flags billing", () => {
+    expect(classify(new Error("insufficient_quota: please upgrade"))).toBe("billing");
+    expect(classify(Object.assign(new Error("insufficient_quota: please upgrade"), { retryAfterMs: 30_000 }))).toBe("rateLimit");
+    expect(classify({ status: 402 })).toBe("billing");
+    expect(isRetryable(new Error("insufficient_quota: please upgrade"))).toBe(false);
+  });
+
+  it("flags a model that does not exist", () => {
+    // A bare 404 is read by wording here (a tool's fetched page); a
+    // provider's is a missing model in classifyProviderError.
+    expect(classify({ status: 404 })).toBe("unknown");
+    expect(classify(new Error("model 'llama9' not found, try pulling it first"))).toBe("modelNotFound");
+    expect(classify(new Error("model_not_found"))).toBe("modelNotFound");
   });
 
   it("flags auth", () => {

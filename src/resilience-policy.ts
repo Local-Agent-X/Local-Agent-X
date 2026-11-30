@@ -6,17 +6,22 @@
 // breaker.ts runs the state machine — both read their policy from here.
 
 import type { ToolDefinition, ToolEffect, ToolResult } from "./types.js";
+import { parseRetryAfter, providerErrorFieldsOf, type ProviderErrorFields } from "./provider-error.js";
 
 export type ErrorCategory =
   | "network"
   | "auth"
+  | "billing"
   | "model"
+  | "modelNotFound"
   | "tool"
   | "timeout"
   | "rateLimit"
   | "overload"
   | "contentFilter"
   | "contextOverflow"
+  | "imageCorrupt"
+  | "imageTooLarge"
   | "malformedToolCall"
   | "unknown";
 
@@ -28,7 +33,8 @@ export const CIRCUIT_COOLDOWN_MS = 30_000;
 const UNKNOWN_EFFECT: ToolEffect = Object.freeze({ class: "non-idempotent" });
 
 // Categories worth retrying: the failure is environmental, not the caller's
-// fault. auth/model/tool/contentFilter won't improve on a retry.
+// fault. auth/billing/model/modelNotFound/tool/contentFilter and a rejected
+// image won't improve on a retry.
 const RETRYABLE_CATEGORIES: ReadonlySet<ErrorCategory> = new Set<ErrorCategory>([
   "network",
   "timeout",
@@ -68,11 +74,69 @@ function extractStatusCode(error: unknown): number | undefined {
  */
 interface CategorySignals { category: ErrorCategory; codes?: (code: number) => boolean; phrases: RegExp[] }
 
+/**
+ * Out of money or credit, in the provider's own words: the account cannot pay
+ * for the request, and no retry or wait helps until someone tops it up.
+ * Anthropic's "Your credit balance is too low" (a 400), xAI's "monthly
+ * spending limit" (a 403), OpenRouter's "Insufficient credits" and DeepSeek's
+ * "Insufficient Balance" (402s). Judged ahead of the status code, since these
+ * ride a 400 or a 403 that would otherwise read as a bad request or a
+ * rejected key.
+ */
+const BILLING_PHRASE = /\bcredit balance is too low\b|\bspending limit\b|\bused all available credits\b|\bpayment required\b|\binsufficient[ _](?:credits?|balance|funds)\b|\b(?:HTTP|status|error)[ _:]*402\b/i;
+/**
+ * Looser money wording ("payment declined", "credits exhausted"). A tool's
+ * text about a user's payments app reads the same ("payment webhook failed
+ * with ECONNRESET"), so only a 402 or a 403 makes it billing.
+ */
+const BILLING_ON_REFUSAL = /\b(?:billing|payment)\b[^.\n]{0,40}\b(?:exhausted|hard limit|declined|failed|overdue|inactive|not active|suspended)\b|\bcredits?\b[^.\n]{0,40}\b(?:exhausted|depleted|ran out|run out)\b/i;
+/** The statuses a money refusal rides. A 5xx that mentions billing is the
+ *  overload its status says, and is retried like one. */
+const REFUSAL_STATUS: ReadonlySet<number> = new Set([400, 402, 403, 429]);
+
+/**
+ * A quota refusal, read as a rate limit. "quota" must stand as a word of its
+ * own: in a path ("src/quota/limits.ts"), a filename ("quota_report.csv") or a
+ * disk quota it is a tool's text, not a provider's refusal.
+ */
+const QUOTA_PHRASE = /\binsufficient_quota\b|(?<![\w/\\.-])(?<!\bdisk )quota(?![\w/\\-]|\.\w)/i;
+/** OpenAI's quota wall, which only paying lifts: its insufficient_quota code
+ *  and the sentence that goes with it. A bare "quota exceeded" is a limit. */
+const QUOTA_WALL = /\binsufficient_quota\b|\bcheck your plan and billing details\b|\bexceeded your current quota\b/i;
+/** A quota that names its window ("per minute", Google's "PerDay") resets. */
+const QUOTA_WINDOW = /\b[Pp]er[\s_-](?:second|minute|hour|day)\b|Per(?:Second|Minute|Hour|Day)/;
+/** A quota refusal that calls itself a rate limit lifts, and so does Google's
+ *  RESOURCE_EXHAUSTED, which carries OpenAI's quota sentence word for word. */
+const QUOTA_IS_A_LIMIT = /\brate.?limit|\btoo many requests\b|\bthrottl(?:ed|ing|e)\b|\bRESOURCE_EXHAUSTED\b/i;
+
+/** Whether the refusal says when it lifts: a wait the provider asked for, in
+ *  its fields, headers or wording, a named window, or rate-limit wording. */
+function saysWhenItLifts(error: unknown, message: string): boolean {
+  return providerErrorFieldsOf(error).retryAfterMs !== undefined
+    || parseRetryAfter({ message }) !== undefined
+    || QUOTA_WINDOW.test(message)
+    || QUOTA_IS_A_LIMIT.test(message);
+}
+
+/**
+ * Whether the account cannot pay: a 402; the provider's out-of-credit words on
+ * a refusal's status or on none; looser money words on a 403; or OpenAI's
+ * quota wall with no reset signal (OpenAI's 429 insufficient_quota says
+ * nothing about when it lifts; Gemini's RESOURCE_EXHAUSTED does).
+ */
+function isBillingRefusal(error: unknown, message: string, code: number | undefined): boolean {
+  if (code === 402) return true;
+  if (code !== undefined && !REFUSAL_STATUS.has(code)) return false;
+  if (BILLING_PHRASE.test(message)) return true;
+  if (code === 403 && BILLING_ON_REFUSAL.test(message)) return true;
+  return QUOTA_WALL.test(message) && !saysWhenItLifts(error, message);
+}
+
 const SIGNALS: CategorySignals[] = [
   {
     category: "rateLimit",
     codes: (code) => code === 429,
-    phrases: [/\brate.?limit(?:s|ed|ing)?\b|\brate_limit\b|\btoo many requests\b|\bthrottl(?:ed|ing|e)\b|\bquota\b|\binsufficient_quota\b|\b429\b/i],
+    phrases: [/\brate.?limit(?:s|ed|ing)?\b|\brate_limit\b|\btoo many requests\b|\bthrottl(?:ed|ing|e)\b|\b429\b/i, QUOTA_PHRASE],
   },
   {
     category: "auth",
@@ -123,6 +187,27 @@ const SIGNALS: CategorySignals[] = [
     phrases: [/\boverloaded?\b|\bservice unavailable\b|\b500\b|\b502\b|\b503\b|\b504\b|\b529\b|\bbad gateway\b|\bgateway time/i, /\binternal server error\b|\b(?:at|over) capacity\b/i],
   },
   {
+    // An image the provider will not take because of its size (Anthropic's
+    // "image exceeds 5 MB maximum", "image dimensions exceed max allowed
+    // size"): sent smaller, it is accepted. A size word must come with it, so
+    // "total image count exceeds 100" is not shrunk. Ahead of imageCorrupt, so
+    // "could not process image: too large (8 MB)" is shrunk, not dropped.
+    category: "imageTooLarge",
+    phrases: [
+      /\bimage_too_large\b/i,
+      /\bimages?\b[^.\n]{0,40}\b(?:too large|too big|exceed(?:s|ed)?)\b[^.\n]{0,40}\b(?:[KMG]B|bytes?|pixels?|px|dimensions?|size|resolution)\b/i,
+      /\bimages?\b[^.\n]{0,20}\b(?:size|dimensions?|resolution)\b[^.\n]{0,40}\b(?:too large|too big|exceed(?:s|ed)?)\b/i,
+    ],
+  },
+  {
+    // An image the provider cannot read at all: Anthropic's "Could not process
+    // image", Gemini's "Unable to process input image", Ollama's "failed to
+    // load image" / "image: unknown format". Resending it fails the same way;
+    // the request goes without it.
+    category: "imageCorrupt",
+    phrases: [/\bcould not process image\b|\bunable to process (?:the )?input image\b|\bfailed to (?:load|decode|process|read) (?:the )?image\b|\binvalid image\b|\bunsupported image\b|\bimage\b[^.\n]{0,30}\b(?:unknown format|is corrupt(?:ed)?|could not be decoded)\b/i],
+  },
+  {
     // The request is bigger than the model's window. Providers ship it as HTTP
     // 400 (Anthropic "prompt is too long: X tokens > Y maximum", OpenAI "This
     // model's maximum context length is ..."; Ollama / llama.cpp "request
@@ -134,6 +219,15 @@ const SIGNALS: CategorySignals[] = [
     phrases: [/\b(payload too large|request entity too large|max(_|imum)? tokens?|content too long|prompt is too long|maximum context length|context (length|window|size)\b.{0,60}\bexceed|exceeds?\b.{0,60}\bcontext (length|window|size)|input is too long)\b/i],
   },
   {
+    // The model the request names does not exist, or this key cannot see it:
+    // OpenAI's 404 model_not_found, Anthropic's 404 not_found_error, Ollama's
+    // "model 'x' not found, try pulling it first". Ahead of "model", whose
+    // bare word each of them carries. No status code: a tool's 404 is a page
+    // it fetched; a provider's bare 404 is read in classifyProviderError.
+    category: "modelNotFound",
+    phrases: [/\bmodel_not_found\b|\b(?:unknown|invalid|unsupported) model\b|\bno such model\b|\bmodel\b[^.\n]{0,60}\b(?:not found|does not exist|doesn't exist)\b/i],
+  },
+  {
     category: "model",
     phrases: [/\bcontext.?length\b|\bmax.?tokens\b|\btoken limit\b|\bmodel\b/i],
   },
@@ -143,18 +237,82 @@ const SIGNALS: CategorySignals[] = [
   },
 ];
 
-/** Map any thrown value to a single ErrorCategory: by status code first, then
- *  by wording in category order. */
+/** Map any thrown value to a single ErrorCategory: billing first
+ *  (isBillingRefusal), then by status code, then by wording in category order. */
 export function classify(error: unknown): ErrorCategory {
+  return categorize(error, false);
+}
+
+/** classify(); with `providerReply`, a bare 404 is the model the request
+ *  named, since it was the provider's endpoint that answered. */
+function categorize(error: unknown, providerReply: boolean): ErrorCategory {
   const message = extractMessage(error);
   const code = extractStatusCode(error);
+  if (isBillingRefusal(error, message, code)) return "billing";
   if (code !== undefined) {
+    if (providerReply && code === 404) return "modelNotFound";
     for (const { category, codes } of SIGNALS) if (codes?.(code)) return category;
   }
   for (const { category, phrases } of SIGNALS) {
     if (phrases.some((re) => re.test(message))) return category;
   }
   return "unknown";
+}
+
+/** What a provider's error event says to do next, so a caller reads it here
+ *  instead of re-deriving it from the category. */
+export interface ProviderErrorVerdict {
+  category: ErrorCategory;
+  /** Re-issuing the same request may succeed: the category is transient. */
+  retryable: boolean;
+  /** The wait the provider asked for, in ms, when it said one. */
+  retryAfterMs: number | undefined;
+  hints: {
+    /** The request is over the model's window: compact, then resend. */
+    compact: boolean;
+    /** An image cannot be read: resend without it. */
+    stripImages: boolean;
+    /** An image is too large: resend it smaller. */
+    shrinkImages: boolean;
+  };
+}
+
+/**
+ * Classify a provider's error event (or a transport's): its wording and short
+ * error code, its status, and the wait it asked for, which is what tells a
+ * quota that will lift from one only billing lifts. A local runtime that could
+ * not parse the model's tool call fails the response with a 500 ("failed to
+ * parse tool call ..."); its wording is the diagnosis, and the status would
+ * turn it into a retried overload, so the status is dropped.
+ */
+export function classifyProviderError(ev: ProviderErrorFields & { message?: string; code?: string }): ProviderErrorVerdict {
+  const said = `${ev.message ?? ev.code ?? ""} ${ev.providerCode ?? ""}`.trim();
+  const retryAfterMs = typeof ev.retryAfterMs === "number"
+    ? ev.retryAfterMs
+    : parseRetryAfter({ status: ev.statusCode, message: ev.message });
+  const keepStatus = typeof ev.statusCode === "number" && classify(said) !== "malformedToolCall";
+  const judge = (message: string): ErrorCategory => categorize({
+    message,
+    ...(keepStatus ? { statusCode: ev.statusCode } : {}),
+    ...(retryAfterMs !== undefined ? { retryAfterMs } : {}),
+  }, true);
+  // The short code can say what the wording does not (billing, a missing
+  // model, Google's RESOURCE_EXHAUSTED quota), but it never turns an error
+  // nothing else marks as transient into a retry: a 400 whose code happens to
+  // read "timeout" is still a 400.
+  const withCode = judge(said);
+  const withoutCode = judge(ev.message ?? ev.code ?? "");
+  const category = RETRYABLE_CATEGORIES.has(withCode) && withoutCode === "unknown" ? withoutCode : withCode;
+  return {
+    category,
+    retryable: RETRYABLE_CATEGORIES.has(category),
+    retryAfterMs,
+    hints: {
+      compact: category === "contextOverflow",
+      stripImages: category === "imageCorrupt",
+      shrinkImages: category === "imageTooLarge",
+    },
+  };
 }
 
 /** Resolve canonical effect metadata. Missing metadata fails closed. */

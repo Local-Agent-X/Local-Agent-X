@@ -46,8 +46,25 @@ describe("runtime failover failure taxonomy", () => {
     ["http_402", "billing exhausted", "billing"],
     ["http_500", "", "server_error"],
     ["transport_exception", "getaddrinfo ENOTFOUND api.example.com", "timeout"],
-    ["provider_error", "insufficient_quota: you exceeded your current quota", "rate_limit"],
+    // A quota wall with no reset is the account out of money: it still fails
+    // over, but is not routing evidence against the target.
+    ["provider_error", "insufficient_quota: you exceeded your current quota", "billing"],
+    ["provider_error", "insufficient_quota: you exceeded your current quota, retry after 30s", "rate_limit"],
+    ["http_403", "used all available credits or reached its monthly spending limit", "billing"],
+    ["provider_error", "model 'llama9' not found, try pulling it first", "model_not_found"],
     ["provider_error", "the service is at capacity", "overloaded"],
+    // Failover reads a bare 402/404 and any billing or payment word loosely,
+    // as it always has: each of these failed over before and still does.
+    ["provider_error", "404 page not found", "model_not_found"],
+    ["provider_error", "got 404 from upstream", "model_not_found"],
+    ["provider_error", "upstream returned 402", "billing"],
+    ["provider_error", "billing issue on your account", "billing"],
+    ["provider_error", "payment method is required", "billing"],
+    ["http_429", "rate limit reached, billing tier 1", "billing"],
+    // Anthropic's out-of-credit 400 did not fail over; it is billing now.
+    ["http_400", "Your credit balance is too low to access the Anthropic API.", "billing"],
+    // Gemini's quota 429 with no RetryInfo is a limit that lifts, routing evidence.
+    ["http_429", "Resource has been exhausted (e.g. check quota). RESOURCE_EXHAUSTED", "rate_limit"],
   ])("normalizes %s", (code, message, expected) => {
     expect(normalizeRuntimeFailure(code, message)).toBe(expected);
   });
@@ -60,6 +77,8 @@ describe("runtime failover failure taxonomy", () => {
     ["aborted", "cancelled"],
     ["provider_error", "content_filter: the response was blocked"],
     ["provider_error", "capacity planning doc not found in the index"],
+    ["", "quota_exceeded"],
+    ["", "error: quota_exceeded.ts missing"],
   ])("fails closed for %s", (code, message) => {
     expect(normalizeRuntimeFailure(code, message)).toBeNull();
   });

@@ -35,7 +35,7 @@
  * side-effects (unlike a `bash`/`edit` retry), so this is the one retry the
  * per-turn path was missing.
  */
-import { classify, isRetryable, backoffMs, type ErrorCategory } from "../../resilience-policy.js";
+import { classify, classifyProviderError, isRetryable, backoffMs, type ErrorCategory } from "../../resilience-policy.js";
 import { createLogger } from "../../logger.js";
 import type { ProviderErrorFields } from "../../provider-error.js";
 
@@ -46,25 +46,14 @@ const MAX_TRANSPORT_ATTEMPTS = 3;
 
 /** An error event. `statusCode`, `retryAfterMs` and `providerCode` are what
  *  the provider's reply said, set by every transport where its wire has them
- *  (provider-error-shape.test.ts). classify() reads the status; the backoff
- *  does not yet read the provider's wait. */
+ *  (provider-error-shape.test.ts). classifyProviderError() reads all three
+ *  (the wait tells a quota that lifts from a billing wall); the backoff does
+ *  not yet read the provider's wait. */
 interface ErrorLike extends ProviderErrorFields {
   type: string;
   message?: string;
   code?: string;
   retryable?: boolean;
-}
-
-/**
- * The event as classify() reads it: its status first, then its wording. A
- * local runtime that could not parse the model's tool call fails the response
- * with a 500 ("failed to parse tool call ..."); its wording is the diagnosis,
- * and the status would turn it into a retried overload, so it is dropped.
- */
-function asClassifiable(ev: ErrorLike): { message: string; statusCode?: number } {
-  const message = ev.message ?? ev.code ?? "";
-  if (typeof ev.statusCode !== "number" || classify(message) === "malformedToolCall") return { message };
-  return { message, statusCode: ev.statusCode };
 }
 
 export interface TransportRetryOpts {
@@ -85,7 +74,7 @@ export interface TransportRetryOpts {
  */
 function errorEventIsRetryable(ev: ErrorLike): boolean {
   if (ev.retryable === true) return true;
-  return isRetryable(asClassifiable(ev));
+  return classifyProviderError(ev).retryable;
 }
 
 function abortableDelay(ms: number, signal?: AbortSignal): Promise<void> {
@@ -132,7 +121,7 @@ export async function* withTransportRetry<T extends { type: string }>(
             !emittedContent && attempt < MAX_TRANSPORT_ATTEMPTS && !aborted() && errorEventIsRetryable(e);
           if (canRetry) {
             retry = {
-              category: classify(asClassifiable(e)),
+              category: classifyProviderError(e).category,
               reason: e.message ?? e.code ?? "error",
             };
             break; // abandon this stream (incl. its trailing `done`) and retry

@@ -1,0 +1,225 @@
+/**
+ * The loopback redirect of an OAuth sign-in (RFC 8252 §7.3): listen on a
+ * loopback port for the one browser redirect that carries the authorization
+ * code, check that it echoes the sign-in's `state`, trade the code for tokens
+ * while the browser tab waits, answer the tab, and stop listening. A sign-in
+ * that settles (success, failure, timeout or cancel) always closes the server.
+ *
+ * The OpenAI and xAI sign-ins use it; a new OAuth sign-in imports it rather
+ * than writing its own listener. What differs per provider is an option:
+ * whether the registered redirect pins the exact port, whether a stray or
+ * forged callback ends the sign-in or is answered and ignored, and what the
+ * tab is shown. The only answers this module writes itself are the 404 (other
+ * path), 400 (unparseable request) and 409 (already finished) ones, none of
+ * which carries an error message.
+ */
+import { timingSafeEqual } from "node:crypto";
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
+import { createLogger } from "../logger.js";
+
+const logger = createLogger("auth-loopback");
+
+const DEFAULT_TIMEOUT_MS = 5 * 60 * 1000;
+
+/** What the browser tab is answered. No `contentType` sends no Content-Type header. */
+export interface CallbackResponse {
+  status: number;
+  body: string;
+  contentType?: string;
+}
+
+/** Why a callback on the redirect path was refused. One callback can fail more
+ *  than one way (an `error` with no code), so each fact is reported. */
+export interface InvalidCallback {
+  /** The provider's `error` parameter, when it sent one. */
+  error: string | null;
+  missingCode: boolean;
+  stateMismatch: boolean;
+}
+
+export interface LoopbackCallbackOptions<T> {
+  /** The loopback address to bind, e.g. `127.0.0.1`. */
+  host: string;
+  /** The port to bind (see `portFallback`). */
+  port: number;
+  /** The redirect's path; any other path answers 404. */
+  path: string;
+  /** The `state` sent to /authorize. A callback must echo it exactly. */
+  state: string;
+  /** The host written into the redirect URI when the provider registered a
+   *  name (`localhost`) rather than the bound address. Defaults to `host`. */
+  redirectHost?: string;
+  /** true: take an OS-assigned port when `port` is reserved or taken (RFC 8252
+   *  allows any loopback port). false: the provider registered this exact
+   *  port, so a bind failure fails the sign-in. */
+  portFallback: boolean;
+  /** A callback carrying `error`, no code, or a wrong state. "reject" ends the
+   *  sign-in with that failure; "ignore" answers the tab and keeps waiting
+   *  for the real redirect until the timeout. */
+  onInvalid: "reject" | "ignore";
+  /** The tab's answer to a refused callback. */
+  invalidResponse: (why: InvalidCallback) => CallbackResponse;
+  /** The tab's answer when `exchange` throws. The error can carry the token
+   *  endpoint's reply, so a page shows nothing from it that could hold a secret. */
+  exchangeFailedResponse: (err: Error) => CallbackResponse;
+  /** How long to wait for the redirect. Defaults to five minutes. */
+  timeoutMs?: number;
+  /** Names the sign-in in errors and logs ("xAI OAuth"). */
+  label: string;
+  /** The page the tab shows once `exchange` succeeds. */
+  successPage: string;
+  /** Trades the code for tokens (and stores them). `redirectUri` is the one
+   *  /authorize was given, with the port actually bound. */
+  exchange: (code: string, redirectUri: string) => Promise<T>;
+}
+
+export interface LoopbackCallback<T> {
+  /** The redirect URI for /authorize, once the server is listening. Rejects
+   *  when the port cannot be bound. */
+  redirectUri: Promise<string>;
+  /** Settles once: the exchange's value, or why the sign-in ended. */
+  result: Promise<T>;
+  /** Abandon the sign-in: stop listening and reject `result`. No-op once settled. */
+  close(): void;
+}
+
+function send(res: ServerResponse, reply: CallbackResponse): void {
+  res.writeHead(reply.status, reply.contentType ? { "Content-Type": reply.contentType } : undefined);
+  res.end(reply.body);
+}
+
+/** Constant-time `state` comparison; a different byte length is a mismatch, not a throw. */
+function stateMatches(returned: string | null, expected: string): boolean {
+  if (!returned) return false;
+  const a = Buffer.from(returned);
+  const b = Buffer.from(expected);
+  return a.length === b.length && timingSafeEqual(a, b);
+}
+
+// Bind the loopback callback, preferring `preferredPort` but falling back to an
+// OS-assigned free port on EACCES/EADDRINUSE: on some Windows boxes a fixed port
+// lands in a reserved range (Hyper-V/WSL/Docker) and listen() throws EACCES,
+// crashing /login. RFC 8252 allows any 127.0.0.1 port, so the dynamic port is fine.
+// Once bound, none of this bind's error listeners is left on the server.
+export function listenOnFreePort(server: Server, preferredPort: number, host: string): Promise<number> {
+  const portOf = (): number => (server.address() as { port: number }).port;
+  return new Promise((resolve, reject) => {
+    const onError = (err: NodeJS.ErrnoException): void => {
+      server.removeListener("error", onError);
+      if (err.code === "EACCES" || err.code === "EADDRINUSE") {
+        logger.warn(`[auth-loopback] callback port ${preferredPort} unavailable (${err.code}) — using an OS-assigned port`);
+        server.once("error", reject);
+        server.listen(0, host, () => { server.removeListener("error", reject); resolve(portOf()); });
+      } else {
+        reject(err);
+      }
+    };
+    server.once("error", onError);
+    server.listen(preferredPort, host, () => { server.removeListener("error", onError); resolve(portOf()); });
+  });
+}
+
+function listenOnExactPort(server: Server, port: number, host: string): Promise<number> {
+  return new Promise((resolve, reject) => {
+    server.once("error", reject);
+    server.listen(port, host, () => {
+      server.removeListener("error", reject);
+      resolve((server.address() as { port: number }).port);
+    });
+  });
+}
+
+/** Start listening for the redirect. Never throws: a bind failure rejects both promises. */
+export function startLoopbackCallback<T>(opts: LoopbackCallbackOptions<T>): LoopbackCallback<T> {
+  let redirectUri = "";
+  let settled = false;
+  let exchanging = false;
+  let resolveResult!: (value: T) => void;
+  let rejectResult!: (err: Error) => void;
+  let resolveRedirect!: (uri: string) => void;
+  let rejectRedirect!: (err: Error) => void;
+  const result = new Promise<T>((resolve, reject) => { resolveResult = resolve; rejectResult = reject; });
+  const redirectUriReady = new Promise<string>((resolve, reject) => { resolveRedirect = resolve; rejectRedirect = reject; });
+
+  const finish = (outcome: { value: T } | Error): void => {
+    if (settled) return;
+    settled = true;
+    clearTimeout(timer);
+    server.close();
+    if (outcome instanceof Error) {
+      // Ended before the bind settled (a close() Node answers by cancelling the
+      // pending listen, so the bind never settles): the redirect URI never comes.
+      rejectRedirect(outcome);
+      rejectResult(outcome);
+    } else {
+      resolveResult(outcome.value);
+    }
+  };
+
+  const handle = async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
+    const url = new URL(req.url || "/", `http://${opts.host}`);
+    if (url.pathname !== opts.path) { res.writeHead(404); res.end("Not found"); return; }
+    if (settled || exchanging) {
+      send(res, { status: 409, contentType: "text/html", body: "<html><body><h2>This sign-in already finished</h2><p>You can close this window.</p></body></html>" });
+      return;
+    }
+    const error = url.searchParams.get("error");
+    const code = url.searchParams.get("code");
+    const stateMismatch = !stateMatches(url.searchParams.get("state"), opts.state);
+    if (error || !code || stateMismatch) {
+      logger.warn(`[auth-loopback] ${opts.label}: ${opts.onInvalid === "reject" ? "rejected" : "ignored"} a callback (${error ? "error" : !code ? "no code" : "state mismatch"})`);
+      send(res, opts.invalidResponse({ error, missingCode: !code, stateMismatch }));
+      if (opts.onInvalid === "reject") {
+        finish(new Error(error ? `${opts.label} error: ${error}` : `${opts.label} callback invalid (code missing or state mismatch)`));
+      }
+      return;
+    }
+    exchanging = true;
+    try {
+      const value = await opts.exchange(code, redirectUri);
+      send(res, { status: 200, contentType: "text/html", body: opts.successPage });
+      finish({ value });
+    } catch (e) {
+      const err = e instanceof Error ? e : new Error(String(e));
+      send(res, opts.exchangeFailedResponse(err));
+      finish(err);
+    }
+  };
+
+  // A request the handler cannot parse (a path `new URL` rejects, such as `//`)
+  // is answered 400 and the sign-in keeps waiting; nothing escapes unhandled.
+  const server = createServer((req, res) => {
+    handle(req, res).catch((e: unknown) => {
+      logger.warn(`[auth-loopback] ${opts.label}: could not handle a callback request (${e instanceof Error ? e.message : String(e)})`);
+      if (!res.headersSent) { res.writeHead(400); res.end("Bad request"); }
+    });
+  });
+  const timeoutMs = opts.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+  const timer = setTimeout(() => finish(new Error(`${opts.label} timed out after ${Math.round(timeoutMs / 1000)}s waiting for the browser`)), timeoutMs);
+
+  const bound = opts.portFallback
+    ? listenOnFreePort(server, opts.port, opts.host)
+    : listenOnExactPort(server, opts.port, opts.host);
+  bound.then((port) => {
+    // The bind's listeners are gone: an error on the live server ends the
+    // sign-in, and being handled it never crashes the process.
+    server.on("error", (err) => finish(err));
+    // Ended while the bind was in flight and the server came up anyway: close
+    // it (`redirectUriReady` was already rejected by finish).
+    if (settled) { server.close(); return; }
+    redirectUri = `http://${opts.redirectHost ?? opts.host}:${port}${opts.path}`;
+    logger.info(`[auth-loopback] ${opts.label}: waiting for the callback on ${opts.host}:${port}`);
+    resolveRedirect(redirectUri);
+  }, (err: Error) => finish(err));
+
+  // A bind failure rejects both; a caller awaits one of them, and the other
+  // must not surface as an unhandled rejection.
+  redirectUriReady.catch(() => {});
+  result.catch(() => {});
+
+  return {
+    redirectUri: redirectUriReady,
+    result,
+    close: () => finish(new Error(`${opts.label} was cancelled`)),
+  };
+}

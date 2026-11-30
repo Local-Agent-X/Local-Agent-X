@@ -1,10 +1,11 @@
-import { randomBytes, createHash, timingSafeEqual } from "node:crypto";
-import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
+import { randomBytes } from "node:crypto";
 import { getAuthPath } from "../config.js";
 import type { OAuthTokens } from "../types.js";
 import { isCodexEagerMirrorEnabled, mirrorImpl } from "./codex-mirror.js";
 import { readProviderCredentials, writeProviderCredentials } from "./storage.js";
 import { isLocalOnlyMode, LOCAL_ONLY_BLOCK_MESSAGE } from "../local-only-policy.js";
+import { generatePkce } from "./pkce.js";
+import { startLoopbackCallback, type CallbackResponse, type InvalidCallback, type LoopbackCallback } from "./loopback-callback.js";
 
 import { createLogger } from "../logger.js";
 const logger = createLogger("auth");
@@ -15,14 +16,6 @@ const TOKEN_URL = "https://auth.openai.com/oauth/token";
 const CALLBACK_PORT = 1455;
 const CALLBACK_PATH = "/auth/callback";
 const CLIENT_ID = "app_EMoamEEZ73f0CkXaXp7hrann";
-
-// ── PKCE ──
-
-function generatePkce(): { verifier: string; challenge: string } {
-  const verifier = randomBytes(32).toString("base64url");
-  const challenge = createHash("sha256").update(verifier).digest("base64url");
-  return { verifier, challenge };
-}
 
 // ── Token Storage ──
 
@@ -152,19 +145,74 @@ export async function getApiKey(configApiKey?: string): Promise<string> {
 
 // ── OAuth Login Flow ──
 
-// Pending login state (so the callback server can complete the exchange)
-let pendingLogin: { verifier: string; resolve: (t: OAuthTokens) => void; reject: (e: Error) => void } | null = null;
-let callbackServer: ReturnType<typeof createServer> | null = null;
-let callbackTimeout: ReturnType<typeof setTimeout> | null = null;
+// OpenAI registered this exact redirect for the shared CLI client, so the
+// listener cannot fall back to another port.
+const REDIRECT_URI = `http://localhost:${CALLBACK_PORT}${CALLBACK_PATH}`;
+
+const SUCCESS_PAGE = `
+          <html><body style="background:#0a0a0f;color:#c8d0e0;font-family:'Cascadia Code','Fira Code','Consolas',monospace;display:flex;align-items:center;justify-content:center;height:100vh;margin:0">
+            <div style="text-align:center;background:linear-gradient(165deg,#131325,#0f0f18);border:1px solid #1a1a2e;border-radius:16px;padding:32px 48px;box-shadow:0 8px 60px rgba(0,0,0,.55),0 0 0 1px #30cccc88">
+              <h1 style="color:#40f0f0;letter-spacing:2px;text-shadow:0 0 12px #30cccc88;margin:0 0 8px">Local Agent X</h1>
+              <p style="margin:0">Authentication successful. <span style="color:#666680">You can close this tab.</span></p>
+            </div>
+          </body></html>
+        `;
+
+// Plain-text answers with no Content-Type, as this sign-in has always given.
+// A failed exchange names no reason: the error holds the token endpoint's reply.
+function openaiInvalidCallbackPage(why: InvalidCallback): CallbackResponse {
+  return why.stateMismatch && !why.missingCode
+    ? { status: 400, body: "Invalid state parameter — possible CSRF attack" }
+    : { status: 400, body: "Missing authorization code" };
+}
+const EXCHANGE_FAILED: CallbackResponse = { status: 500, body: "Token exchange failed" };
+
+// The sign-in whose callback is listening, so a second click replaces it.
+let activeCallback: LoopbackCallback<OAuthTokens> | null = null;
+
+async function exchangeCodeForTokens(code: string, verifier: string): Promise<OAuthTokens> {
+  const tokenRes = await fetch(TOKEN_URL, {
+    method: "POST",
+    headers: { "Content-Type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({
+      grant_type: "authorization_code",
+      client_id: CLIENT_ID,
+      code,
+      redirect_uri: REDIRECT_URI,
+      code_verifier: verifier,
+    }),
+    signal: AbortSignal.timeout(15_000),
+  });
+
+  if (!tokenRes.ok) {
+    const body = await tokenRes.text();
+    throw new Error(`Token exchange failed (${tokenRes.status}): ${body}`);
+  }
+
+  const data = (await tokenRes.json()) as {
+    access_token: string;
+    refresh_token: string;
+    expires_in: number;
+    id_token?: string;
+  };
+
+  const tokens: OAuthTokens = {
+    accessToken: data.access_token,
+    refreshToken: data.refresh_token,
+    expiresAt: Date.now() + data.expires_in * 1000,
+    ...(data.id_token ? { idToken: data.id_token } : {}),
+  };
+  saveTokens(tokens);
+  return tokens;
+}
 
 /**
  * Initiate OAuth flow: generates PKCE, starts callback server, returns the auth URL.
  * Does NOT block — call this from an API endpoint and return the URL to the browser.
  */
 export function initiateOAuthLogin(): { authUrl: string; promise: Promise<OAuthTokens> } {
-  // Clean up any prior pending login
-  if (callbackTimeout) clearTimeout(callbackTimeout);
-  if (callbackServer) try { callbackServer.close(); } catch {}
+  // Replace any prior pending login: it holds the one port the redirect names.
+  activeCallback?.close();
 
   const { verifier, challenge } = generatePkce();
   const state = randomBytes(16).toString("hex");
@@ -172,121 +220,23 @@ export function initiateOAuthLogin(): { authUrl: string; promise: Promise<OAuthT
   const authUrl = new URL(AUTH_URL);
   authUrl.searchParams.set("response_type", "code");
   authUrl.searchParams.set("client_id", CLIENT_ID);
-  authUrl.searchParams.set("redirect_uri", `http://localhost:${CALLBACK_PORT}${CALLBACK_PATH}`);
+  authUrl.searchParams.set("redirect_uri", REDIRECT_URI);
   authUrl.searchParams.set("code_challenge", challenge);
   authUrl.searchParams.set("code_challenge_method", "S256");
   authUrl.searchParams.set("state", state);
   authUrl.searchParams.set("scope", "openid profile email offline_access");
   authUrl.searchParams.set("codex_cli_simplified_flow", "true");
 
-  const promise = new Promise<OAuthTokens>((resolve, reject) => {
-    pendingLogin = { verifier, resolve, reject };
-
-    callbackTimeout = setTimeout(() => {
-      if (callbackServer) try { callbackServer.close(); } catch {}
-      pendingLogin = null;
-      reject(new Error("OAuth login timed out after 5 minutes"));
-    }, 5 * 60 * 1000);
-
-    callbackServer = createServer(async (req: IncomingMessage, res: ServerResponse) => {
-      const url = new URL(req.url || "/", `http://127.0.0.1:${CALLBACK_PORT}`);
-
-      if (url.pathname !== CALLBACK_PATH) {
-        res.writeHead(404);
-        res.end("Not found");
-        return;
-      }
-
-      const code = url.searchParams.get("code");
-      const returnedState = url.searchParams.get("state");
-      if (!code) {
-        res.writeHead(400);
-        res.end("Missing authorization code");
-        return;
-      }
-      // Validate state parameter to prevent CSRF
-      const stateValid = returnedState && returnedState.length === state.length &&
-        timingSafeEqual(Buffer.from(returnedState), Buffer.from(state));
-      if (!stateValid) {
-        res.writeHead(400);
-        res.end("Invalid state parameter — possible CSRF attack");
-        logger.warn("[auth] OAuth state mismatch! Expected:", state.slice(0, 8) + "...", "Got:", returnedState?.slice(0, 8) + "...");
-        return;
-      }
-
-      if (!pendingLogin) {
-        res.writeHead(400);
-        res.end("No pending login");
-        return;
-      }
-
-      try {
-        const tokenRes = await fetch(TOKEN_URL, {
-          method: "POST",
-          headers: { "Content-Type": "application/x-www-form-urlencoded" },
-          body: new URLSearchParams({
-            grant_type: "authorization_code",
-            client_id: CLIENT_ID,
-            code,
-            redirect_uri: `http://localhost:${CALLBACK_PORT}${CALLBACK_PATH}`,
-            code_verifier: pendingLogin.verifier,
-          }),
-          signal: AbortSignal.timeout(15_000),
-        });
-
-        if (!tokenRes.ok) {
-          const body = await tokenRes.text();
-          throw new Error(`Token exchange failed (${tokenRes.status}): ${body}`);
-        }
-
-        const data = (await tokenRes.json()) as {
-          access_token: string;
-          refresh_token: string;
-          expires_in: number;
-          id_token?: string;
-        };
-
-        const tokens: OAuthTokens = {
-          accessToken: data.access_token,
-          refreshToken: data.refresh_token,
-          expiresAt: Date.now() + data.expires_in * 1000,
-          ...(data.id_token ? { idToken: data.id_token } : {}),
-        };
-
-        saveTokens(tokens);
-
-        res.writeHead(200, { "Content-Type": "text/html" });
-        res.end(`
-          <html><body style="background:#0a0a0f;color:#c8d0e0;font-family:'Cascadia Code','Fira Code','Consolas',monospace;display:flex;align-items:center;justify-content:center;height:100vh;margin:0">
-            <div style="text-align:center;background:linear-gradient(165deg,#131325,#0f0f18);border:1px solid #1a1a2e;border-radius:16px;padding:32px 48px;box-shadow:0 8px 60px rgba(0,0,0,.55),0 0 0 1px #30cccc88">
-              <h1 style="color:#40f0f0;letter-spacing:2px;text-shadow:0 0 12px #30cccc88;margin:0 0 8px">Local Agent X</h1>
-              <p style="margin:0">Authentication successful. <span style="color:#666680">You can close this tab.</span></p>
-            </div>
-          </body></html>
-        `);
-
-        if (callbackTimeout) clearTimeout(callbackTimeout);
-        callbackServer!.close();
-        callbackServer = null;
-        pendingLogin.resolve(tokens);
-        pendingLogin = null;
-      } catch (err) {
-        res.writeHead(500);
-        res.end("Token exchange failed");
-        if (callbackTimeout) clearTimeout(callbackTimeout);
-        callbackServer!.close();
-        callbackServer = null;
-        pendingLogin?.reject(err as Error);
-        pendingLogin = null;
-      }
-    });
-
-    callbackServer.listen(CALLBACK_PORT, "127.0.0.1", () => {
-      logger.info(`[auth] Waiting for OAuth callback on port ${CALLBACK_PORT}...`);
-    });
+  // A callback with no code or a wrong state (a stale tab, a forged request)
+  // is answered 400 and the real redirect is still awaited.
+  activeCallback = startLoopbackCallback<OAuthTokens>({
+    host: "127.0.0.1", port: CALLBACK_PORT, path: CALLBACK_PATH, redirectHost: "localhost", state,
+    portFallback: false, onInvalid: "ignore", label: "OpenAI OAuth", successPage: SUCCESS_PAGE,
+    invalidResponse: openaiInvalidCallbackPage, exchangeFailedResponse: () => EXCHANGE_FAILED,
+    exchange: (code) => exchangeCodeForTokens(code, verifier),
   });
 
-  return { authUrl: authUrl.toString(), promise };
+  return { authUrl: authUrl.toString(), promise: activeCallback.result };
 }
 
 /**

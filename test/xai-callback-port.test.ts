@@ -5,7 +5,7 @@
 // exercises the same fallback branch as the EACCES this targets.
 import { describe, it, expect, afterEach } from "vitest";
 import { createServer, type Server } from "node:http";
-import { listenOnFreePort } from "../src/auth/xai-login";
+import { listenOnFreePort } from "../src/auth/loopback-callback";
 import { isTerminalRefreshError } from "../src/auth/xai";
 
 const open: Server[] = [];

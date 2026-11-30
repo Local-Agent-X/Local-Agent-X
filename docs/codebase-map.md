@@ -13,7 +13,7 @@ code lines (comments and blank lines are free; tiers, not raw counts, so trivial
 *Oversized*: non-test files over 350 code lines and functions (`file#function`) over 100 of
 their own — the source-hygiene caps; each is held at its size in `.code-size-ratchet`.
 
-**Totals:** 80 top-level dirs · 80 live · 0 with no live importer · 2319 non-test source files · 54 oversized · 283 nearing the size cap.
+**Totals:** 80 top-level dirs · 80 live · 0 with no live importer · 2321 non-test source files · 54 oversized · 282 nearing the size cap.
 
 ## Live directories (by how wired-in they are)
 
@@ -37,7 +37,7 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/local-runtimes/` | 45 | 28 | XL |  |
 | `src/threat/` | 43 | 13 | L |  |
 | `src/agent-store/` | 39 | 8 | M | 1 |
-| `src/auth/` | 37 | 11 | L |  |
+| `src/auth/` | 37 | 13 | L |  |
 | `src/broker-transport/` | 32 | 53 | XL |  |
 | `src/inbox/` | 32 | 8 | M |  |
 | `src/context-manager/` | 31 | 18 | M |  |
@@ -60,10 +60,10 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/cognition/` | 17 | 34 | XL |  |
 | `src/self-edit/` | 16 | 19 | L | 2 |
 | `src/anthropic-client/` | 15 | 23 | L | 1 |
+| `src/app-renderer/` | 14 | 7 | M | 1 |
 | `src/routes/` | 14 | 124 | XL | 13 |
 | `src/sync/` | 14 | 28 | L |  |
 | `src/agent-loop/` | 13 | 1 | S |  |
-| `src/app-renderer/` | 13 | 7 | M | 1 |
 | `src/app-scaffold/` | 12 | 7 | M |  |
 | `src/ari-kernel/` | 12 | 12 | M |  |
 | `src/auto-build/` | 12 | 96 | XL | 1 |
@@ -433,7 +433,6 @@ job. Comments are free: never cut them to fit.
 - `src/tools/read-write-tools.ts#readTool.execute` — 90+ own code lines (cap 100)
 - `src/agent-guards/loop-detection.ts#checkToolLoops` — 80+ own code lines (cap 100)
 - `src/agents/tools.ts#createAgentTools` — 80+ own code lines (cap 100)
-- `src/auth/index.ts#createServer:callback` — 80+ own code lines (cap 100)
 - `src/canonical-loop/adapters/canonical-to-transport.ts#canonicalToTransport` — 80+ own code lines (cap 100)
 - `src/canonical-loop/agent-runner/runtime-surface.ts#rehydrateAgentRuntimeSurface` — 80+ own code lines (cap 100)
 - `src/canonical-loop/chat-runner/seed-messages.ts#seedOpMessages` — 80+ own code lines (cap 100)

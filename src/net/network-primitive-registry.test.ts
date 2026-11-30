@@ -87,11 +87,12 @@ const UPDATES: readonly Registered[] = [
 
 /** Fixed destinations the user configured; replies go to the user. */
 const ACCOUNT_PHONE_AND_CHANNELS: readonly Registered[] = [
-  { file: "src/auth/index.ts", uses: ["outbound", "server"], why: "OpenAI (ChatGPT) OAuth: the token endpoint, and the loopback callback listener" },
+  { file: "src/auth/index.ts", uses: ["outbound"], why: "OpenAI (ChatGPT) OAuth: the token endpoint" },
   { file: "src/auth/anthropic.ts", uses: ["outbound"], why: "Anthropic OAuth token refresh" },
   { file: "src/auth/anthropic-login.ts", uses: ["outbound"], why: "Anthropic OAuth token exchange" },
   { file: "src/auth/xai.ts", uses: ["outbound"], why: "xAI OAuth discovery and refresh" },
-  { file: "src/auth/xai-login.ts", uses: ["outbound", "server"], why: "xAI OAuth token exchange, and the loopback callback listener" },
+  { file: "src/auth/xai-login.ts", uses: ["outbound"], why: "xAI OAuth token exchange" },
+  { file: "src/auth/loopback-callback.ts", uses: ["server"], why: "the OAuth sign-ins' loopback redirect listener (OpenAI, xAI): binds a loopback address only, takes one state-checked redirect, then closes" },
   { file: "src/broker-transport/ws-socket-adapter.ts", uses: ["outbound"], why: "the phone link's broker connection" },
   { file: "src/broker-transport/vendor/account-api.ts", uses: ["outbound"], why: "the account API (device login, registration, pairing); vendored wire contract" },
   { file: "src/webrtc/werift.ts", uses: ["outbound"], why: "WebRTC to the paired phone, relayed through the broker's TURN: the one werift load the screen-stream and voice peers share" },

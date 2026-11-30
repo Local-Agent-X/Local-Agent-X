@@ -1,6 +1,8 @@
-import { randomBytes, createHash, timingSafeEqual } from "node:crypto";
-import { createServer, type Server } from "node:http";
+import { randomBytes } from "node:crypto";
 import { createLogger } from "../logger.js";
+import { generatePkce } from "./pkce.js";
+import { startLoopbackCallback, type CallbackResponse, type InvalidCallback } from "./loopback-callback.js";
+import { escapeHtml } from "../app-renderer/sanitize.js";
 import {
   CLIENT_ID,
   SCOPE,
@@ -27,15 +29,22 @@ const logger = createLogger("auth-xai");
 const CALLBACK_HOST = "127.0.0.1";
 const CALLBACK_PORT = 56121;
 const CALLBACK_PATH = "/callback";
+const SUCCESS_PAGE = `<html><body style="font-family:system-ui;background:#0a0a0f;color:#00ff41;display:flex;align-items:center;justify-content:center;height:100vh;margin:0"><div style="text-align:center"><h2>Connected to xAI Grok!</h2><p>You can close this window and return to Agent X.</p></div></body></html>`;
 
-function escapeHtml(s: string): string {
-  return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+/** The tab's answer to a refused callback: the provider's own `error` code
+ *  (already in the tab's address bar), or a generic invalid-callback page. */
+function xaiInvalidCallbackPage(why: InvalidCallback): CallbackResponse {
+  if (why.error) {
+    return { status: 200, contentType: "text/html", body: `<html><body><h2>Authentication failed</h2><p>${escapeHtml(why.error)}</p><p>You can close this window.</p></body></html>` };
+  }
+  return { status: 400, contentType: "text/html", body: "<html><body><h2>Invalid callback</h2><p>Missing code or state mismatch.</p></body></html>" };
 }
 
-function generatePkce(): { verifier: string; challenge: string } {
-  const verifier = randomBytes(32).toString("base64url");
-  const challenge = createHash("sha256").update(verifier).digest("base64url");
-  return { verifier, challenge };
+/** The tab's answer to a failed exchange. The message is the token endpoint's
+ *  error reply (RFC 6749 §5.2: an error code and description, no credential;
+ *  no tokens exist when it fails), which this page has always shown. */
+function xaiExchangeFailedPage(err: Error): CallbackResponse {
+  return { status: 500, contentType: "text/html", body: `<html><body><h2>Token exchange failed</h2><p>${escapeHtml(err.message)}</p></body></html>` };
 }
 
 // ── In-flight login state ──
@@ -133,28 +142,6 @@ export async function exchangeXaiCodeManually(code: string): Promise<void> {
 
 // ── OAuth Login Flow ──
 
-// Bind the loopback callback, preferring `preferredPort` but falling back to an
-// OS-assigned free port on EACCES/EADDRINUSE: on some Windows boxes the fixed port
-// lands in a reserved range (Hyper-V/WSL/Docker) and listen() throws EACCES,
-// crashing /login. RFC 8252 allows any 127.0.0.1 port, so the dynamic port is fine.
-export function listenOnFreePort(server: Server, preferredPort: number, host: string): Promise<number> {
-  const portOf = (): number => (server.address() as { port: number }).port;
-  return new Promise((resolve, reject) => {
-    const onError = (err: NodeJS.ErrnoException): void => {
-      server.removeListener("error", onError);
-      if (err.code === "EACCES" || err.code === "EADDRINUSE") {
-        logger.warn(`[auth-xai] callback port ${preferredPort} unavailable (${err.code}) — using an OS-assigned port`);
-        server.once("error", reject);
-        server.listen(0, host, () => resolve(portOf()));
-      } else {
-        reject(err);
-      }
-    };
-    server.once("error", onError);
-    server.listen(preferredPort, host, () => resolve(portOf()));
-  });
-}
-
 export async function initiateXaiLogin(): Promise<{ authUrl: string; promise: Promise<void> }> {
   const { verifier, challenge } = generatePkce();
   const state = randomBytes(16).toString("hex");
@@ -167,63 +154,23 @@ export async function initiateXaiLogin(): Promise<{ authUrl: string; promise: Pr
   const endpoints = await fetchOidcDiscovery();
 
   // Bind the callback server BEFORE building redirect_uri — the loopback redirect
-  // must carry whatever port we actually got (the fixed port may be reserved).
-  // The handler reads `redirectUri` only when the browser hits the callback, long
-  // after it's assigned below.
-  let redirectUri = "";
-  let resolveLogin!: () => void;
-  let rejectLogin!: (e: Error) => void;
-  const promise = new Promise<void>((resolve, reject) => { resolveLogin = resolve; rejectLogin = reject; });
-
-  const server = createServer(async (req, res) => {
-    const url = new URL(req.url || "/", redirectUri || `http://${CALLBACK_HOST}`);
-    if (url.pathname !== CALLBACK_PATH) { res.writeHead(404); res.end("Not found"); return; }
-
-    const code = url.searchParams.get("code");
-    const returnedState = url.searchParams.get("state");
-    const error = url.searchParams.get("error");
-
-    if (error) {
-      res.writeHead(200, { "Content-Type": "text/html" });
-      res.end(`<html><body><h2>Authentication failed</h2><p>${escapeHtml(String(error))}</p><p>You can close this window.</p></body></html>`);
-      server.close();
-      rejectLogin(new Error(`xAI OAuth error: ${error}`));
-      return;
-    }
-
-    const stateValid = returnedState && returnedState.length === state.length &&
-      timingSafeEqual(Buffer.from(returnedState), Buffer.from(state));
-    if (!code || !stateValid) {
-      res.writeHead(400, { "Content-Type": "text/html" });
-      res.end(`<html><body><h2>Invalid callback</h2><p>Missing code or state mismatch.</p></body></html>`);
-      server.close();
-      rejectLogin(new Error("xAI OAuth callback invalid (code missing or state mismatch)"));
-      return;
-    }
-
-    try {
+  // must carry whatever port we actually got (the fixed port may be reserved,
+  // so the listener falls back to an OS-assigned one). Any bad callback (an
+  // `error`, no code, a wrong state) ends the sign-in.
+  const callback = startLoopbackCallback<void>({
+    host: CALLBACK_HOST, port: CALLBACK_PORT, path: CALLBACK_PATH, state,
+    portFallback: true, onInvalid: "reject", label: "xAI OAuth", successPage: SUCCESS_PAGE,
+    invalidResponse: xaiInvalidCallbackPage, exchangeFailedResponse: xaiExchangeFailedPage,
+    exchange: async (code, redirectUri) => {
       const tokens = await performXaiTokenExchange({ code, endpoints, redirectUri, verifier, challenge });
       saveXaiTokens(tokens);
       // Clear pending state so a parallel manual paste doesn't double-exchange
       // (xAI invalidates auth codes on first use; the second call would 400).
       pendingXaiLogin = null;
       logger.info("[auth-xai] OAuth tokens saved");
-
-      res.writeHead(200, { "Content-Type": "text/html" });
-      res.end(`<html><body style="font-family:system-ui;background:#0a0a0f;color:#00ff41;display:flex;align-items:center;justify-content:center;height:100vh;margin:0"><div style="text-align:center"><h2>Connected to xAI Grok!</h2><p>You can close this window and return to Agent X.</p></div></body></html>`);
-      server.close();
-      resolveLogin();
-    } catch (e) {
-      res.writeHead(500, { "Content-Type": "text/html" });
-      res.end(`<html><body><h2>Token exchange failed</h2><p>${escapeHtml((e as Error).message)}</p></body></html>`);
-      server.close();
-      rejectLogin(e as Error);
-    }
+    },
   });
-
-  const boundPort = await listenOnFreePort(server, CALLBACK_PORT, CALLBACK_HOST);
-  redirectUri = `http://${CALLBACK_HOST}:${boundPort}${CALLBACK_PATH}`;
-  logger.info(`[auth-xai] Waiting for callback on ${CALLBACK_HOST}:${boundPort}...`);
+  const redirectUri = await callback.redirectUri;
 
   const authUrl = endpoints.authorizationEndpoint + "?" + new URLSearchParams({
     response_type: "code",
@@ -245,7 +192,5 @@ export async function initiateXaiLogin(): Promise<{ authUrl: string; promise: Pr
     expiresAt: Date.now() + PENDING_LOGIN_TTL_MS,
   };
 
-  setTimeout(() => { server.close(); rejectLogin(new Error("xAI OAuth timeout")); }, 5 * 60 * 1000);
-
-  return { authUrl, promise };
+  return { authUrl, promise: callback.result };
 }

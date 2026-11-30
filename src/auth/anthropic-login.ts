@@ -8,12 +8,13 @@
  * login (here). The route in routes/bridges/auth/anthropic.ts is the only
  * caller.
  */
-import { createHash, randomBytes } from "node:crypto";
+import { randomBytes } from "node:crypto";
 import { mkdirSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { createLogger } from "../logger.js";
 import { writeSecretFileAtomic } from "./secret-file.js";
+import { generatePkce } from "./pkce.js";
 import { isLocalOnlyMode, LOCAL_ONLY_BLOCK_MESSAGE } from "../local-only-policy.js";
 import {
   AUTH_URL, CLIENT_ID, CODE_REDIRECT_URI, SCOPES, TOKEN_URL,
@@ -23,12 +24,6 @@ import {
 const logger = createLogger("auth-anthropic");
 
 // ── Paste-the-code OAuth (writes the CLI's own credential store) ──
-
-function generatePkce(): { verifier: string; challenge: string } {
-  const verifier = randomBytes(32).toString("base64url");
-  const challenge = createHash("sha256").update(verifier).digest("base64url");
-  return { verifier, challenge };
-}
 
 // One pending authorization at a time — the verifier/state must survive between
 // "start" (build the URL) and "complete" (exchange the pasted code). In-memory

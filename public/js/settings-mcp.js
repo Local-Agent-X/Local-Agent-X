@@ -38,7 +38,9 @@ function mcpRowDetail(s) {
   if (s.kind === 'remote') {
     return mono(esc(s.url))
       + line(`Remote server (${esc(s.transport)})`, 'var(--muted)')
-      + (s.statusMessage ? line(esc(s.statusMessage), 'var(--muted)') : '');
+      + (s.statusMessage ? line(esc(s.statusMessage), 'var(--muted)') : '')
+      // What the server itself said: its text, so it is quoted apart from ours.
+      + (s.serverText ? line(`The server said: “${esc(s.serverText)}”`, 'var(--muted)') : '');
   }
   const execution = s.executionPosture === 'sandboxed'
     ? `Guarded (${esc(s.sandboxBackend || 'kernel')}; broad host access retained)`

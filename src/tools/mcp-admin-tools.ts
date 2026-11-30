@@ -4,11 +4,20 @@ import type { ToolCallContext } from "../tool-execution/context.js";
 import { addApprovalReason } from "../tool-execution/approval-card-text.js";
 import { MCPManager, expandPlaceholders } from "../mcp-client/index.js";
 import { parseRemoteMcpServer } from "../mcp-client/remote-config.js";
+import { wrapExternalContent } from "../sanitize.js";
 
 const NAME_RE = /^[a-zA-Z0-9_-]{1,64}$/;
 
 const ok = (content: string): ToolResult => ({ content });
 const fail = (content: string): ToolResult => ({ content, isError: true });
+
+/**
+ * Text an MCP server wrote (its tool names, its own error text), as the model
+ * gets it: wrapped as external content, apart from this tool's own words. A
+ * row's server text is already masked and cut (server-status.ts); the wrap
+ * also redacts any known secret.
+ */
+const serverWrote = (name: string, text: string): string => wrapExternalContent(text, `mcp:${name}`);
 
 /**
  * The server an mcp_add_server call adds, exactly as it is stored, or why the
@@ -210,11 +219,12 @@ export function createMcpAdminTools(): ToolDefinition[] {
         );
       }
       if (status.connected) {
-        const toolList = status.tools.length ? ` Tools: ${status.tools.join(", ")}.` : "";
+        const toolList = status.tools.length ? ` Its tools, as the server names them:\n${serverWrote(name, status.tools.join(", "))}` : "";
         return ok(`Connected MCP server "${name}" — ${status.toolCount} tool(s) now available as mcp_${name}_*.${toolList}`);
       }
       if (status.kind === "remote") {
-        return ok(`Added the remote MCP server "${name}" at ${status.url}, but it is not connected: ${status.statusMessage}`);
+        const said = status.serverText ? `\nWhat the server said:\n${serverWrote(name, status.serverText)}` : "";
+        return ok(`Added the remote MCP server "${name}" at ${status.url}, but it is not connected: ${status.statusMessage}${said}`);
       }
       return fail(
         `Added "${name}" but it failed to connect (no tools, no missing secrets). ` +

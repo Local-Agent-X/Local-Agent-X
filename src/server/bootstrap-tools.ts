@@ -121,7 +121,7 @@ export async function bootstrapTools(deps: {
       const taken = toolRegistry.register(tool, {
         defer: true,
         tags: ["mcp", serverName],
-        searchHint: tool.description.slice(0, 80),
+        searchHint: tool.mcpSearchHint,
         mcpSource: serverName,
         sourceFingerprint: tool.mcpSourceFingerprint,
       });

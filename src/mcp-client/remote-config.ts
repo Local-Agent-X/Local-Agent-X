@@ -4,6 +4,8 @@
  * so a remote server reaches mcp.json in one shape whichever of them adds it,
  * stamped with who added it.
  */
+import { createHash } from "node:crypto";
+
 import { isLoopbackUrl } from "../local-only-policy.js";
 import {
   BLOCKED_HOSTNAMES, LOOPBACK_HOSTNAMES, canonicalizeHost, isLocalNetworkName, isPrivateIPv4, isPrivateIPv6,
@@ -166,4 +168,19 @@ export function storedMcpServerProblem(raw: unknown): string | null {
     return "the entry names neither a command (a local server) nor a url (a remote server)";
   }
   return null;
+}
+
+/**
+ * What a remote server's tools are registered under as their source: a
+ * different address, transport, auth or header (a header's secret by name,
+ * never its value; a literal by its hash) is a different source, so what was
+ * decided about the old one does not carry over.
+ */
+export function remoteMcpSourceFingerprint(serverName: string, config: MCPRemoteServerConfig): string {
+  const headers = Object.entries(config.headers ?? {})
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([name, value]) => [name.toLowerCase(), createHash("sha256").update(value).digest("hex")]);
+  return createHash("sha256").update(JSON.stringify({
+    serverName, url: config.url, transport: config.transport ?? "auto", headers, auth: config.auth ?? null,
+  })).digest("hex");
 }

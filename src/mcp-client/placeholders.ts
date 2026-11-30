@@ -16,23 +16,45 @@ const require = createRequire(import.meta.url);
  * crashing the manager.
  */
 type SecretLookup = (name: string) => string | undefined;
+/** Whether the user's approvals let secret `name` go to `destination` (SecretsStore.destinationDecision, ADR 0005). */
+type SecretDestinationCheck = (name: string, destination: string) => boolean;
 
-const defaultLookup: SecretLookup = (name: string) => {
+interface VaultView {
+  get(n: string): string | undefined;
+  destinationDecision(n: string, destination: string): string;
+}
+
+function vault(): VaultView | null {
   try {
     // eslint-disable-next-line @typescript-eslint/no-require-imports
-    const mod = require("../secrets.js") as { getSecretsStoreSingleton?: () => { get(n: string): string | undefined } | null };
-    const store = mod.getSecretsStoreSingleton?.();
-    return store?.get(name);
+    const mod = require("../secrets.js") as { getSecretsStoreSingleton?: () => VaultView | null };
+    return mod.getSecretsStoreSingleton?.() ?? null;
   } catch {
-    return undefined;
+    return null;
   }
+}
+
+const defaultLookup: SecretLookup = (name: string) => vault()?.get(name);
+
+// No vault, no approval: the check fails closed. An MCP server serves every
+// session, so the ladder is asked with none, and a rung that needs one
+// (this session's approval, a job's plan) never lets a value go.
+const defaultDestinationCheck: SecretDestinationCheck = (name, destination) => {
+  const store = vault();
+  return !!store && store.destinationDecision(name, destination) !== "ask";
 };
 
 let secretLookup: SecretLookup = defaultLookup;
+let destinationCheck: SecretDestinationCheck = defaultDestinationCheck;
 
 /** Test seam: override the secret-resolution function. Pass `null` to reset. */
 export function setSecretLookup(fn: SecretLookup | null): void {
   secretLookup = fn ?? defaultLookup;
+}
+
+/** Test seam: override the destination approval check. Pass `null` to reset. */
+export function setSecretDestinationCheck(fn: SecretDestinationCheck | null): void {
+  destinationCheck = fn ?? defaultDestinationCheck;
 }
 
 function lookupSecret(name: string): string | undefined {
@@ -148,4 +170,74 @@ export function expandPlaceholdersDeep(
     missing: Array.from(new Set(allMissing)),
     secretEnvKeys,
   };
+}
+
+/** A remote server's header names a saved secret the user has not approved for its address. */
+export class McpSecretNeedsApproval extends Error {
+  constructor(readonly secretNames: readonly string[], readonly host: string) {
+    super(`needs your approval to send ${secretNames.join(", ")} to ${host}. Approve that address for the secret in Settings → Secrets, then reconnect.`);
+    this.name = "McpSecretNeedsApproval";
+  }
+}
+
+const SECRET_REF_RE = /\$\{secret:([A-Z0-9_]+)\}/g;
+/** A `${...}` reference: a pointer, never a secret. */
+const PLACEHOLDER_REF_RE = /(\$\{[^}]+\})/;
+/** A literal word this long could be a token; a shorter one ("Bearer", "Token") is a scheme or a label. */
+export const LITERAL_TOKEN_MIN = 8;
+
+/** A configured value split on its `${...}` references: literal text at the even indexes, the references at the odd ones. */
+export function splitPlaceholderRefs(value: string): string[] {
+  return value.split(PLACEHOLDER_REF_RE);
+}
+
+/**
+ * The literal text in a remote server's headers that could be a credential
+ * someone pasted in instead of a `${secret:NAME}` reference, by the rule
+ * Settings masks them with (server-status.ts): a value with no reference,
+ * whole, and every literal word of LITERAL_TOKEN_MIN or more characters
+ * outside the references. A whole value shorter than that (`2`, `json`) is
+ * left out: masked out of every reply, it would garble ordinary text.
+ */
+function literalHeaderValues(headers: Record<string, string> | undefined): string[] {
+  const out = new Set<string>();
+  for (const value of Object.values(headers || {})) {
+    const parts = splitPlaceholderRefs(value);
+    if (parts.length === 1 && value.length >= LITERAL_TOKEN_MIN) out.add(value);
+    parts.forEach((part, i) => {
+      if (i % 2 === 0) for (const word of part.match(/\S+/g) ?? []) if (word.length >= LITERAL_TOKEN_MIN) out.add(word);
+    });
+  }
+  return [...out];
+}
+
+/**
+ * A remote server's headers as they are sent to `destination`, resolved at
+ * the moment of sending: only `${secret:NAME}` references expand (as in
+ * expandPlaceholdersDeep), and only for a secret the user's approvals let go
+ * to that address. Throws McpSecretNeedsApproval naming every saved secret
+ * not approved there, or an Error naming a missing one; neither carries a
+ * value. `approvedSecretValues` are the values that went in, for the
+ * send-time judge; they and `literalValues` (literalHeaderValues) are what the
+ * transport masks out of everything the server sends back and every error.
+ */
+export function resolveRemoteHeadersForSend(
+  headers: Record<string, string> | undefined, destination: string,
+): { headers: Record<string, string>; approvedSecretValues: string[]; literalValues: string[] } {
+  const named = new Set<string>();
+  for (const value of Object.values(headers || {})) for (const m of value.matchAll(SECRET_REF_RE)) named.add(m[1]);
+  let host = destination;
+  try { host = new URL(destination).host; } catch { /* the transport refuses an unparseable address */ }
+  const refused = [...named].filter(name => secretLookup(name) && !destinationCheck(name, destination));
+  if (refused.length > 0) throw new McpSecretNeedsApproval(refused, host);
+  const missing: string[] = [];
+  const out: Record<string, string> = {};
+  for (const [key, value] of Object.entries(headers || {})) {
+    const r = secretRefsOnly(value);
+    missing.push(...r.missing);
+    out[key] = r.value;
+  }
+  if (missing.length > 0) throw new Error(`missing secret(s): ${[...new Set(missing)].join(", ")}. Add it in Settings → Secrets.`);
+  const approvedSecretValues = [...named].map(name => secretLookup(name)).filter((v): v is string => !!v);
+  return { headers: out, approvedSecretValues, literalValues: literalHeaderValues(headers) };
 }

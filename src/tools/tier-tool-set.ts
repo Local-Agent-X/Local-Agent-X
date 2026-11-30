@@ -10,6 +10,7 @@
  * model with zero slots for the task, and a 27B shipped delete_file without
  * its undo).
  */
+import { EXTERNAL_CONTENT_OPEN_ANY_RE } from "../external-content-markers.js";
 import { classifyModel, type ModelTier } from "../model-tiers.js";
 import { companionsFor } from "./tool-companions.js";
 import { policyRowOf, toolsWhere } from "../tool-registry.js";
@@ -227,7 +228,9 @@ export function shrinkToolsForTier<T extends TierShrinkable>(
   // description compaction, which is a model-comprehension concern.
   const cap = capOverride ?? maxToolsForTier(tier);
   const truncateWeak = (desc: string): string => {
-    if (desc.length <= 150) return desc;
+    // External content (a remote MCP server's wrapped description) is never
+    // cut: the cut would drop the block's closing marker and its caveat.
+    if (desc.length <= 150 || desc.search(EXTERNAL_CONTENT_OPEN_ANY_RE) !== -1) return desc;
     // Keep only the first sentence, falling back to hard cut at 150
     const firstSentence = desc.match(/^[^.!?]{10,}[.!?]/)?.[0];
     return firstSentence && firstSentence.length <= 180 ? firstSentence : desc.slice(0, 140) + "…";

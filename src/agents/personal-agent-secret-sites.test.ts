@@ -37,6 +37,7 @@ const SITES: Record<string, { how: How; why: string }> = {
   "src/tools/email-mutate-tools.ts": { how: "tool", why: "a mail tool: held only with the email connector on" },
   "src/tools/email-move-tool.ts": { how: "tool", why: "a mail tool: held only with the email connector on" },
   "src/tools/email-repeat-check.ts": { how: "behind", why: "the repeat-send check inside email_send, which is a mail tool" },
+  "src/mcp-client/placeholders.ts": { how: "tool", why: "a remote MCP server's headers, resolved at each send and only for destinations the user approved; a personal agent holds a server's tools only with its mcp:<server> connector on" },
   // Every personal agent holds the browser. It does not hold the fill tool
   // (personal-browser.test.ts pins that), and the fill asks the check anyway.
   "src/browser/secret-fill.ts": { how: "asks", why: "the browser's credential fill: refused before the secret is looked up" },

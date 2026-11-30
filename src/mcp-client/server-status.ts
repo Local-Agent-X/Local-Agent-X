@@ -6,17 +6,15 @@
  * state, and is never put to the local trust checks: they judge a program on
  * this machine, and a remote server has none.
  */
-import { getMcpExecutionPosture } from "./connection.js";
+import { getMcpExecutionPosture, MCP_SSE_TRANSPORT_UNAVAILABLE } from "./connection.js";
 import { isMcpTrustedLocally } from "./local-trust.js";
 import { assessMcpManifest, type MCPManifestTrust } from "./manifest.js";
-import { expandPlaceholdersDeep } from "./placeholders.js";
+import { expandPlaceholdersDeep, LITERAL_TOKEN_MIN, splitPlaceholderRefs } from "./placeholders.js";
 import { storedMcpServerProblem } from "./remote-config.js";
+import { MCPServerError } from "./rpc-session.js";
+import { capMcpServerText, mcpServerTextForLog } from "./server-text.js";
 import type { MCPRemoteServerConfig, MCPRemoteTransportKind, MCPServerConfig, MCPServerOrigin, MCPStdioServerConfig, MCPTool } from "./types.js";
 import { isRemoteMcpServer } from "./types.js";
-
-/** Why a remote server is not connected, until a remote transport exists. */
-export const MCP_REMOTE_TRANSPORT_UNAVAILABLE =
-  "Remote transport not available yet: this version saves remote MCP servers but cannot connect to them.";
 
 /** `needs-authorization`: the server is set up for OAuth and no sign-in has been done. */
 export type MCPRemoteAuthState = "none" | "needs-authorization";
@@ -57,8 +55,14 @@ export interface MCPRemoteServerStatus extends MCPServerStatusBase {
   authState: MCPRemoteAuthState;
   origin: MCPServerOrigin | null;
   executionPosture: "remote";
-  /** Why it is not connected, when it is not. */
+  /** Why it is not connected, when it is not: this client's own words. */
   statusMessage: string | null;
+  /**
+   * What the server itself said about it, kept apart from statusMessage:
+   * masked for secrets, at most MCP_SERVER_TEXT_MAX characters, and untrusted
+   * (shown as data, wrapped as external content before it reaches the model).
+   */
+  serverText: string | null;
 }
 
 /** An entry in mcp.json that is neither a usable local nor remote server; never connected. */
@@ -76,10 +80,6 @@ export interface MCPLiveServer {
   getTools(): MCPTool[];
 }
 
-const PLACEHOLDER_RE = /(\$\{[^}]+\})/;
-/** A literal word this long could be a token; a shorter one ("Bearer", "Token") is a scheme or a label. */
-const MASKED_WORD_MIN = 8;
-
 /**
  * One value as Settings shows it. Placeholder references (`${secret:X}`,
  * `${HOME}`) are safe to surface as-is — they're pointers, not secrets. A
@@ -87,12 +87,14 @@ const MASKED_WORD_MIN = 8;
  * mcp.json against advice never reaches the settings DOM. In a value that
  * mixes the two, every literal word of 8 or more characters outside the
  * references is masked: "Bearer sk-live-abc ${HOME}" shows as
- * "Bearer •••• ${HOME}".
+ * "Bearer •••• ${HOME}". A remote server's transport masks the same literal
+ * text out of what the server sends back (placeholders.ts).
  */
 function maskValue(value: string): string {
-  if (!PLACEHOLDER_RE.test(value)) return "••••••••";
-  return value.split(PLACEHOLDER_RE)
-    .map((part, i) => (i % 2 === 1 ? part : part.replace(/\S+/g, word => (word.length >= MASKED_WORD_MIN ? "••••" : word))))
+  const parts = splitPlaceholderRefs(value);
+  if (parts.length === 1) return "••••••••";
+  return parts
+    .map((part, i) => (i % 2 === 1 ? part : part.replace(/\S+/g, word => (word.length >= LITERAL_TOKEN_MIN ? "••••" : word))))
     .join("");
 }
 
@@ -117,7 +119,39 @@ function baseRow(name: string, raw: MCPServerConfig, live: MCPLiveServer | undef
   };
 }
 
-function remoteRow(base: MCPServerStatusBase, raw: MCPRemoteServerConfig): MCPRemoteServerStatus {
+/** Why a remote server's last connect failed: this client's own words, and what the server itself said, if it said anything. */
+export interface MCPConnectFailure {
+  message: string;
+  /** The server's own text (a JSON-RPC error it answered with), masked by its transport and cut to MCP_SERVER_TEXT_MAX. Untrusted. */
+  serverText: string | null;
+}
+
+/** A failed connect as a row keeps it: an error the server answered with is its text, kept apart from this client's. */
+export function mcpConnectFailure(serverName: string, e: unknown): MCPConnectFailure {
+  if (e instanceof MCPServerError) return { message: `MCP server ${serverName} refused the connect with an error of its own.`, serverText: capMcpServerText(e.message) };
+  return { message: e instanceof Error ? e.message : String(e), serverText: null };
+}
+
+/** A failed connect as one line for a log or the Test button, which never reach the model: the server's text quoted after this client's. */
+export function mcpConnectFailureText(failure: MCPConnectFailure): string {
+  // On one line: what the server wrote can neither forge a log line nor turn this one around.
+  return failure.serverText === null ? failure.message : `${failure.message} It said: ${mcpServerTextForLog(failure.serverText)}`;
+}
+
+/**
+ * Why a remote server is not connected: the older transport it asks for, or
+ * what its last connect attempt failed on (already free of secret values and
+ * URL credentials; http-transport.ts). Nothing while it is connected, disabled
+ * or not yet tried.
+ */
+function remoteStatus(base: MCPServerStatusBase, raw: MCPRemoteServerConfig, lastError: MCPConnectFailure | undefined): MCPConnectFailure | null {
+  if (base.connected || base.disabled) return null;
+  if (raw.transport === "sse") return { message: MCP_SSE_TRANSPORT_UNAVAILABLE, serverText: null };
+  return lastError ?? null;
+}
+
+function remoteRow(base: MCPServerStatusBase, raw: MCPRemoteServerConfig, lastError: MCPConnectFailure | undefined): MCPRemoteServerStatus {
+  const status = remoteStatus(base, raw, lastError);
   return {
     ...base,
     kind: "remote",
@@ -127,7 +161,8 @@ function remoteRow(base: MCPServerStatusBase, raw: MCPRemoteServerConfig): MCPRe
     authState: raw.auth?.type === "oauth" ? "needs-authorization" : "none",
     origin: raw.origin ?? null,
     executionPosture: getMcpExecutionPosture(raw).effective,
-    statusMessage: base.connected ? null : MCP_REMOTE_TRANSPORT_UNAVAILABLE,
+    statusMessage: status?.message ?? null,
+    serverText: status?.serverText ?? null,
   };
 }
 
@@ -154,10 +189,15 @@ function stdioRow(base: MCPServerStatusBase, name: string, raw: MCPStdioServerCo
   };
 }
 
-/** The row for one configured server; an entry that cannot be used is listed with why, and judged no further. */
-export function mcpServerStatus(name: string, raw: MCPServerConfig, live: MCPLiveServer | undefined, dataDir: string, redundant: boolean): MCPServerStatus {
+/**
+ * The row for one configured server; an entry that cannot be used is listed
+ * with why, and judged no further. `lastError` is why its last connect failed.
+ */
+export function mcpServerStatus(
+  name: string, raw: MCPServerConfig, live: MCPLiveServer | undefined, dataDir: string, redundant: boolean, lastError?: MCPConnectFailure,
+): MCPServerStatus {
   const problem = storedMcpServerProblem(raw);
   const base = baseRow(name, raw, live, redundant, problem === null);
   if (problem !== null) return { ...base, kind: "invalid", error: problem };
-  return isRemoteMcpServer(raw) ? remoteRow(base, raw) : stdioRow(base, name, raw, dataDir);
+  return isRemoteMcpServer(raw) ? remoteRow(base, raw, lastError) : stdioRow(base, name, raw, dataDir);
 }

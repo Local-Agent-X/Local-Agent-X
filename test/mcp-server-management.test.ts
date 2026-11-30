@@ -94,10 +94,10 @@ describe("MCP settings disclosure", () => {
   }
 
   it("shows a remote row's address, transport and status, never the local sandbox or signature verdicts", () => {
-    const html = rowDetail({ kind: "remote", url: "https://mcp.example.com/mcp", transport: "auto", executionPosture: "remote", statusMessage: "Remote transport not available yet: this version saves remote MCP servers but cannot connect to them." });
+    const html = rowDetail({ kind: "remote", url: "https://mcp.example.com/mcp", transport: "auto", executionPosture: "remote", statusMessage: "MCP server docs needs your approval to send DOCS_TOKEN to mcp.example.com." });
     expect(html).toContain("https://mcp.example.com/mcp");
     expect(html).toContain("Remote server (auto)");
-    expect(html).toContain("Remote transport not available yet");
+    expect(html).toContain("needs your approval to send DOCS_TOKEN to mcp.example.com");
     expect(html).not.toMatch(/Blocked|Unsigned|Guarded|undefined/);
   });
 

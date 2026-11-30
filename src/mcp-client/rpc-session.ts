@@ -1,3 +1,4 @@
+import { createLogger } from "../logger.js";
 import { wrapExternalContent } from "../sanitize.js";
 import type { ToolResult } from "../types.js";
 import {
@@ -7,10 +8,34 @@ import {
   type PendingRequest,
   PROTOCOL_VERSION,
   REQUEST_TIMEOUT_MS,
+  SUPPORTED_PROTOCOL_VERSIONS,
 } from "./types.js";
+
+const logger = createLogger("mcp-client");
 
 /** JSON-RPC's "Method not found". */
 const METHOD_NOT_FOUND = -32601;
+
+/**
+ * A JSON-RPC error the server sent: its message is the server's own text, as
+ * untrusted as its output (masked by a transport that relays it, not yet
+ * wrapped). Whoever shows it keeps it apart from this client's own words.
+ */
+export class MCPServerError extends Error {}
+
+/** The version a server's `initialize` answer names, when this client speaks it; otherwise null. */
+export function negotiatedProtocolVersion(answered: unknown): string | null {
+  return typeof answered === "string" && SUPPORTED_PROTOCOL_VERSIONS.includes(answered) ? answered : null;
+}
+
+/** A version's shape. The server writes the field, so anything else in it is never quoted. */
+const PROTOCOL_VERSION_SHAPE = /^\d{4}-\d{2}-\d{2}$/;
+
+/** The version a server answered, as an error or a log line names it: its text only when it has a version's shape. */
+function answeredVersionText(answered: unknown): string {
+  if (answered === undefined || answered === null) return "no protocol version";
+  return typeof answered === "string" && PROTOCOL_VERSION_SHAPE.test(answered) ? `protocol version ${answered}` : "an unrecognized protocol version";
+}
 
 export interface MCPRpcSessionHooks {
   /** A message from the server with a method and no id. */
@@ -36,6 +61,7 @@ export class MCPRpcSession {
     this.closed = new Promise<never>((_resolve, reject) => { this.rejectClosed = reject; });
     this.closed.catch(() => { /* observed by the handshake race only */ });
     transport.onMessage = (message) => this.receive(message);
+    transport.onRequestFailed = (id, error) => this.settle(id, { error });
     transport.onClose = (error) => {
       this.rejectClosed(error);
       this.rejectPending(error);
@@ -43,16 +69,33 @@ export class MCPRpcSession {
     };
   }
 
-  /** The MCP handshake, then tool discovery. Resolves with the server's tools. */
+  /**
+   * The MCP handshake, then tool discovery. Resolves with the server's tools.
+   * The server answers `initialize` with the version it will speak, and the
+   * transport is told the one agreed before anything else is sent. One this
+   * client does not speak, or none, fails the handshake over a transport that
+   * requires a version (Streamable HTTP); a stdio server is still spoken to,
+   * as before versions were checked, with a warning.
+   */
   async initialize(): Promise<MCPTool[]> {
-    await Promise.race([this.closed, this.request("initialize", {
+    const init = await Promise.race([this.closed, this.request("initialize", {
       protocolVersion: PROTOCOL_VERSION,
       capabilities: { tools: {} },
       clientInfo: { name: "local-agent-x", version: "1.0.0" },
-    })]);
+    })]) as { protocolVersion?: unknown } | null;
+    const version = negotiatedProtocolVersion(init?.protocolVersion);
+    const unsupported = `MCP server ${this.serverName} speaks ${answeredVersionText(init?.protocolVersion)}, which this client does not support (it supports ${SUPPORTED_PROTOCOL_VERSIONS.join(", ")})`;
+    if (version !== null) this.transport.negotiated?.(version);
+    else if (this.transport.requiresProtocolVersion) throw new Error(`${unsupported}.`);
+    else logger.warn(`[mcp:${this.serverName}] ${unsupported}; continuing, as before versions were checked.`);
     this.notify("notifications/initialized", {});
-    const result = await Promise.race([this.closed, this.request("tools/list", {})]) as { tools: MCPTool[] };
-    return result.tools || [];
+    return this.listTools();
+  }
+
+  /** The server's current tool list. */
+  async listTools(): Promise<MCPTool[]> {
+    const result = await Promise.race([this.closed, this.request("tools/list", {})]) as { tools?: MCPTool[] } | null;
+    return result?.tools || [];
   }
 
   request(method: string, params: unknown): Promise<unknown> {
@@ -99,7 +142,10 @@ export class MCPRpcSession {
       });
       return { content: wrapped, isError: result.isError || false };
     } catch (e) {
-      return { content: `MCP tool error: ${(e as Error).message}`, isError: true };
+      // The server's own error text reaches the model wrapped like its output;
+      // this client's (a timeout, a transport failure, already masked) as is.
+      const text = e instanceof MCPServerError ? wrapExternalContent(e.message, `mcp:${this.serverName}`, { tool: name }) : (e as Error).message;
+      return { content: `MCP tool error: ${text}`, isError: true };
     }
   }
 
@@ -116,12 +162,18 @@ export class MCPRpcSession {
       return;
     }
     if (message.id === undefined || message.id === null) return;
-    const handler = this.pending.get(message.id as number);
+    if (message.error) this.settle(message.id, { error: new MCPServerError(message.error.message || JSON.stringify(message.error)) });
+    else this.settle(message.id, { result: message.result });
+  }
+
+  /** Ends the pending request `id`, if one is waiting. */
+  private settle(id: number | string, outcome: { error: Error } | { result: unknown }): void {
+    const handler = this.pending.get(id as number);
     if (!handler) return;
     clearTimeout(handler.timer);
-    this.pending.delete(message.id as number);
-    if (message.error) handler.reject(new Error(message.error.message || JSON.stringify(message.error)));
-    else handler.resolve(message.result);
+    this.pending.delete(id as number);
+    if ("error" in outcome) handler.reject(outcome.error);
+    else handler.resolve(outcome.result);
   }
 
   // MCP requires a receiver to answer `ping` promptly with an empty result.

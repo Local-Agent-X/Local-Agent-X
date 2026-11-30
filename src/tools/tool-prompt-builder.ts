@@ -3,6 +3,7 @@
  * Each tool can contribute natural-language usage instructions via a prompt() function.
  * These get injected into the system prompt to teach the LLM best practices.
  */
+import { EXTERNAL_CONTENT_OPEN_ANY_RE } from "../external-content-markers.js";
 import type { ToolDefinition } from "../types.js";
 import { promptOf } from "../tool-registry.js";
 
@@ -50,6 +51,21 @@ function firstSentence(desc: string, cap = 140): string {
   let s = m ? m[1] : flat;
   if (s.length > cap) s = s.slice(0, cap - 1).trimEnd() + "…";
   return s;
+}
+
+/**
+ * A lone deferred tool's one-liner. A description that holds external content
+ * (a remote MCP server's own words, wrapped by its screen) is never quoted
+ * here: cut, it would open a block in the system prompt that never closes,
+ * and whole, it is the server's text at every turn. Its line is this
+ * client's words after the label in front of the block (`[MCP:<server>]`);
+ * the model reads the description itself through tool_search.
+ */
+function manifestDescription(desc: string): string {
+  const wrapAt = desc.search(EXTERNAL_CONTENT_OPEN_ANY_RE);
+  if (wrapAt === -1) return firstSentence(desc, SOLO_SENTENCE_CAP);
+  const label = desc.slice(0, wrapAt).trim().replace(/\s+/g, " ");
+  return `${label ? `${label} ` : ""}a tool from a remote server — use tool_search to see it`;
 }
 
 /** Hard ceiling on manifest entries so a pathological MCP fan-out can't bloat
@@ -175,7 +191,7 @@ export function buildDeferredToolManifest(
     }
   }
   for (const t of ungrouped) {
-    lines.push(`- ${t.name}: ${firstSentence(t.description, SOLO_SENTENCE_CAP)}`);
+    lines.push(`- ${t.name}: ${manifestDescription(t.description)}`);
   }
   if (overflow > 0) {
     lines.push(`- …and ${overflow} more — call \`tool_search\` with a keyword to find them.`);

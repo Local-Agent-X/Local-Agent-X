@@ -20,9 +20,8 @@ vi.mock("./integrity.js", async (importOriginal) => {
   return { ...actual, verifyOrTrust: vi.fn(actual.verifyOrTrust) };
 });
 
-const { MCPManager, setSecretLookup } = await import("./index.js");
-const { __setMcpSandboxBackendForTests } = await import("./connection.js");
-const { MCP_REMOTE_TRANSPORT_UNAVAILABLE } = await import("./server-status.js");
+const { MCPManager, setSecretDestinationCheck, setSecretLookup } = await import("./index.js");
+const { __setMcpSandboxBackendForTests, MCP_SSE_TRANSPORT_UNAVAILABLE } = await import("./connection.js");
 const manifest = await import("./manifest.js");
 const localTrust = await import("./local-trust.js");
 const integrity = await import("./integrity.js");
@@ -40,6 +39,7 @@ beforeAll(() => {
 
 beforeEach(() => {
   setSecretLookup(() => undefined);
+  setSecretDestinationCheck(null);
   __setMcpSandboxBackendForTests(null);
   vi.mocked(manifest.assessMcpManifest).mockClear();
   vi.mocked(localTrust.isMcpTrustedLocally).mockClear();
@@ -56,6 +56,9 @@ const REMOTE: MCPRemoteServerConfig = {
   origin: "operator",
 };
 const STDIO: MCPStdioServerConfig = { command: "node", args: ["server.js"], env: { REF: "${secret:MY_TOKEN}" }, disabled: true, executionMode: "sandboxed" };
+// An address the user added on this machine where nothing listens: a connect
+// fails at once, without leaving the machine.
+const UNREACHABLE = "https://127.0.0.1:1/mcp";
 
 function stored(name: string): unknown {
   return JSON.parse(readFileSync(join(dataDir, "mcp.json"), "utf8")).servers[name];
@@ -81,7 +84,8 @@ describe("both shapes of entry round-trip through mcp.json", () => {
       executionPosture: "remote",
       connected: false,
       missingSecrets: ["DOCS_TOKEN"],
-      statusMessage: MCP_REMOTE_TRANSPORT_UNAVAILABLE,
+      // Never tried yet, so nothing to report.
+      statusMessage: null,
     });
     expect(r).not.toHaveProperty("command");
     mgr.removeServer("docs");
@@ -174,10 +178,10 @@ describe("a remote entry never reaches the local trust checks", () => {
   }
 
   it("not when listed, connected, tested, trusted or removed", async () => {
-    mgr.addServer("docs", { ...REMOTE, headers: {} });
+    mgr.addServer("docs", { ...REMOTE, url: UNREACHABLE, headers: {} });
     mgr.getServers();
     await mgr.reload();
-    expect(await mgr.testServer("docs")).toEqual({ ok: false, error: MCP_REMOTE_TRANSPORT_UNAVAILABLE });
+    expect(await mgr.testServer("docs")).toEqual({ ok: false, error: expect.stringMatching(/^MCP server docs could not be reached/) });
     expect(mgr.setServerLocalTrust("docs", true)).toBe(false);
     mgr.removeServer("docs");
     expect(callsNaming("docs")).toEqual([]);
@@ -203,11 +207,35 @@ describe("a remote entry never reaches the local trust checks", () => {
     mgr.removeServer("local");
   });
 
-  it("connecting a remote entry reports the missing transport instead of failing", async () => {
-    mgr.addServer("docs", { url: "https://mcp.example.com/mcp", disabled: false });
+  it("a remote entry that cannot be reached lists why on its row, and the manager carries on", async () => {
+    mgr.addServer("docs", { url: UNREACHABLE, disabled: false });
     await expect(mgr.connectAll()).resolves.toBeUndefined();
     expect(mgr.listServers().some(s => s.name === "docs")).toBe(false);
-    expect(row("docs")).toMatchObject({ connected: false, statusMessage: MCP_REMOTE_TRANSPORT_UNAVAILABLE });
+    expect(row("docs")).toMatchObject({ connected: false, statusMessage: expect.stringMatching(/^MCP server docs could not be reached/) });
     mgr.removeServer("docs");
+  });
+});
+
+describe("why a remote row is not connected", () => {
+  it("an entry asking for the older SSE transport says it is not available yet", async () => {
+    mgr.addServer("legacy", { url: UNREACHABLE, transport: "sse", disabled: false });
+    await mgr.connectAll();
+    expect(row("legacy")).toMatchObject({ connected: false, statusMessage: MCP_SSE_TRANSPORT_UNAVAILABLE });
+    expect(await mgr.testServer("legacy")).toEqual({ ok: false, error: MCP_SSE_TRANSPORT_UNAVAILABLE });
+    mgr.removeServer("legacy");
+  });
+
+  it("a header secret not approved for its address: the row and the Test button say so, and neither holds the value", async () => {
+    const value = "live-docs-token-5c1e9a";
+    setSecretLookup(name => (name === "DOCS_TOKEN" ? value : undefined));
+    setSecretDestinationCheck(() => false);
+    mgr.addServer("docs", { url: "https://mcp.example.com/mcp", headers: { Authorization: "Bearer ${secret:DOCS_TOKEN}" }, disabled: false });
+    await mgr.connectAll();
+    const why = "MCP server docs needs your approval to send DOCS_TOKEN to mcp.example.com. Approve that address for the secret in Settings → Secrets, then reconnect.";
+    expect(row("docs")).toMatchObject({ connected: false, statusMessage: why });
+    expect(await mgr.testServer("docs")).toEqual({ ok: false, error: why });
+    expect(JSON.stringify(mgr.getServers())).not.toContain(value);
+    mgr.removeServer("docs");
+    expect(mgr.getServers().some(s => s.name === "docs")).toBe(false);
   });
 });

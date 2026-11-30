@@ -2,10 +2,24 @@
 // the user adds here is trusted on add — no approval step — and is recorded
 // as the operator's, where one the agent adds is always put to the user. The
 // add changes what every open tab lists, so it broadcasts settings_changed.
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+
+// An added server is connected at once; these tests stay off the network, so
+// a remote server's transport fails the way an unreachable one does.
+vi.mock("../src/mcp-client/http-transport.js", () => ({
+  MCPHttpTransport: class {
+    onMessage = null;
+    onClose = null;
+    writable = false;
+    running = false;
+    async start(): Promise<void> { throw new Error("could not be reached: offline in tests"); }
+    send(): void {}
+    close(): void {}
+  },
+}));
 
 import { MCPManager, setSecretLookup } from "../src/mcp-client/index.js";
 import { __setMcpSandboxBackendForTests } from "../src/mcp-client/connection.js";

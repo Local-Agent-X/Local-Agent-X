@@ -69,7 +69,7 @@ export type MCPServerOrigin = "operator" | "agent";
 export interface MCPRemoteServerConfig {
   url: string;
   transport?: MCPRemoteTransportKind;
-  /** Sent with every request. A credential is a `${secret:NAME}` reference, expanded at connect time. */
+  /** Sent with every request. A credential is a `${secret:NAME}` reference, resolved at each send, only for an address the user approved it for. */
   headers?: Record<string, string>;
   auth?: MCPRemoteAuthConfig;
   disabled?: boolean;
@@ -131,11 +131,42 @@ export interface MCPTransport {
   send(message: MCPJsonRpcMessage): void;
   /** Called with every message the server sends, already parsed. */
   onMessage: ((message: MCPJsonRpcMessage) => void) | null;
+  /**
+   * Called when the transport itself failed one request (it could not reach
+   * the server, or the reply was unreadable): the text is this client's, not
+   * the server's. A transport that cannot fail one request alone (stdio)
+   * never calls it.
+   */
+  onRequestFailed?: ((id: number | string, error: Error) => void) | null;
   /** Called when the pipe fails or the server goes away; nothing more will arrive. */
   onClose: ((error: Error) => void) | null;
   /** Closes the pipe and ends the server. Safe to call more than once. */
   close(): void;
+  /**
+   * The protocol version the handshake settled on, before the session sends
+   * `notifications/initialized`. A transport that carries the version on the
+   * wire (Streamable HTTP's MCP-Protocol-Version header) keeps it; stdio has
+   * nowhere to put it.
+   */
+  negotiated?(protocolVersion: string): void;
+  /**
+   * True when the transport cannot work without a negotiated version (it
+   * sends it on every request), so a server that answers `initialize` with
+   * none this client speaks is refused. Absent (stdio): such a server is still
+   * spoken to, as before version negotiation, with a warning in the log.
+   */
+  readonly requiresProtocolVersion?: boolean;
 }
 
+/** The version this client asks for in `initialize`: the newest it speaks. */
 export const PROTOCOL_VERSION = "2025-11-25";
+/**
+ * Every version a server may answer `initialize` with and still be spoken
+ * to: the ones whose tools/list and tools/call this client reads. Over a
+ * transport that requires a negotiated version (Streamable HTTP), a server
+ * that answers with any other version, or none, is disconnected, as the
+ * protocol's version negotiation requires of a client that does not support
+ * it; a stdio server is kept, with a warning (MCPTransport.requiresProtocolVersion).
+ */
+export const SUPPORTED_PROTOCOL_VERSIONS: readonly string[] = [PROTOCOL_VERSION, "2025-06-18", "2025-03-26", "2024-11-05"];
 export const REQUEST_TIMEOUT_MS = 30_000;

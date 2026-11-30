@@ -22,6 +22,11 @@ export interface RegistryEntry {
   tool: ToolDefinition;
   defer: boolean;
   tags: string[];
+  /**
+   * Text search matches against, never text a model is shown: a remote MCP
+   * server's hint is the start of its own description, unwrapped
+   * (MCPManager.getAllTools). A caller that shows a tool shows its description.
+   */
   searchHint: string;
   /** AriKernel tool class, when this tool participates in the kernel pipeline. */
   toolClass?: ToolClass;

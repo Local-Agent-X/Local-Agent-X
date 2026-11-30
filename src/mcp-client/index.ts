@@ -2,9 +2,8 @@
  * MCP Client — connects to Model Context Protocol servers.
  *
  * Each MCP server is a subprocess (stdio transport) or a remote address (a
- * `url` entry, which is saved and listed but not yet connected: there is no
- * remote transport) that exposes tools, resources, and prompts via JSON-RPC
- * 2.0. This file holds the manager
+ * `url` entry, reached over Streamable HTTP) that exposes tools, resources,
+ * and prompts via JSON-RPC 2.0. This file holds the manager
  * (singleton + config + lifecycle); the connection-per-server logic and
  * placeholder/secret expansion live in src/mcp-client/.
  *
@@ -24,10 +23,10 @@ import { getLaxDir } from "../lax-data-dir.js";
 import { createLogger } from "../logger.js";
 import { getMcpSandboxBackend, MCPConnection } from "./connection.js";
 import { expandPlaceholdersDeep } from "./placeholders.js";
-import { isRemoteMcpServer, type MCPConfig, type MCPServerConfig } from "./types.js";
+import { isRemoteMcpServer, type MCPConfig, type MCPServerConfig, type MCPStdioServerConfig } from "./types.js";
 import { isMcpTrustedLocally, revokeMcpLocalTrust, setMcpLocalTrust } from "./local-trust.js";
 import { mcpToolName } from "./tool-facts.js";
-import { MCP_REMOTE_TRANSPORT_UNAVAILABLE, mcpServerStatus, type MCPServerStatus } from "./server-status.js";
+import { type MCPConnectFailure, mcpConnectFailure, mcpConnectFailureText, mcpServerStatus, type MCPServerStatus } from "./server-status.js";
 import { storedMcpServerProblem } from "./remote-config.js";
 import type { ToolDefinition, ToolResult } from "../types.js";
 import { isLocalOnlyMode } from "../local-only-policy.js";
@@ -47,11 +46,13 @@ export interface MCPExecutionCapability {
   trustedOnly: boolean;
 }
 
-export { expandPlaceholders, setSecretLookup } from "./placeholders.js";
+export { expandPlaceholders, setSecretDestinationCheck, setSecretLookup } from "./placeholders.js";
 
 export class MCPManager {
   private static instance: MCPManager | null = null;
   private connections = new Map<string, MCPConnection>();
+  // Why each remote server's last connect failed, for its Settings row.
+  private remoteConnectErrors = new Map<string, MCPConnectFailure>();
   private configPath: string;
   private dataDir: string;
 
@@ -99,10 +100,6 @@ export class MCPManager {
         logger.info(`[mcp] Skipping "${name}" — tools duplicate native equivalents (see bootstrap-tools.ts filter)`);
         continue;
       }
-      if (isRemoteMcpServer(raw)) {
-        logger.info(`[mcp] Not connecting "${name}" (${raw.url}) — ${MCP_REMOTE_TRANSPORT_UNAVAILABLE}`);
-        continue;
-      }
       if (this.connections.has(name) && this.connections.get(name)!.connected) continue;
 
       // Expand ${HOME}/${secret:...}/etc. before spawning. If a server
@@ -117,16 +114,30 @@ export class MCPManager {
       }
 
       try {
-        const locallyTrusted = isMcpTrustedLocally(this.dataDir, name, raw);
-        const conn = new MCPConnection(name, expanded.config, expanded.secretEnvKeys, locallyTrusted, raw, this.dataDir);
+        const conn = this.newConnection(name, raw, expanded);
         this.connections.set(name, conn);
         await conn.connect();
+        this.remoteConnectErrors.delete(name);
       } catch (e) {
         this.connections.get(name)?.disconnect();
         this.connections.delete(name);
-        logger.warn(`[mcp] Failed to connect to ${name}: ${(e as Error).message}`);
+        const failure = mcpConnectFailure(name, e);
+        if (isRemoteMcpServer(raw)) this.remoteConnectErrors.set(name, failure);
+        logger.warn(`[mcp] Failed to connect to ${name}: ${mcpConnectFailureText(failure)}`);
       }
     }
+  }
+
+  /**
+   * The connection for one entry. A remote one goes as stored: its header
+   * secrets resolve at each send, only where the user approved them
+   * (http-transport.ts), so no expanded copy is kept. A local one runs with
+   * its placeholders expanded.
+   */
+  private newConnection(name: string, raw: MCPServerConfig, expanded: { config: MCPServerConfig; secretEnvKeys: string[] }): MCPConnection {
+    if (isRemoteMcpServer(raw)) return new MCPConnection(name, raw, [], false, raw, this.dataDir);
+    const locallyTrusted = isMcpTrustedLocally(this.dataDir, name, raw);
+    return new MCPConnection(name, expanded.config as MCPStdioServerConfig, expanded.secretEnvKeys, locallyTrusted, raw, this.dataDir);
   }
 
   /**
@@ -172,18 +183,28 @@ export class MCPManager {
     }
   }
 
-  getAllTools(): Array<ToolDefinition & { mcpServerName: string; mcpSourceFingerprint: string }> {
-    const tools: Array<ToolDefinition & { mcpServerName: string; mcpSourceFingerprint: string }> = [];
+  /**
+   * Every connected server's offered tools as agent tools, as the model is
+   * handed them (MCPConnection.offeredTool: a remote server's description
+   * wrapped as external content, with its schema's text, and its schema
+   * holding structure only). `mcpSearchHint` is the plain start of the
+   * description, which tool_search only matches against and never shows.
+   */
+  getAllTools(): Array<ToolDefinition & { mcpServerName: string; mcpSourceFingerprint: string; mcpSearchHint: string }> {
+    const tools: Array<ToolDefinition & { mcpServerName: string; mcpSourceFingerprint: string; mcpSearchHint: string }> = [];
     for (const [serverName, conn] of this.connections) {
       if (!conn.connected) continue;
       for (const mcpTool of conn.getTools()) {
         const toolName = mcpToolName(serverName, mcpTool.name);
+        const offered = conn.offeredTool(mcpTool);
+        const plain = typeof mcpTool.description === "string" && mcpTool.description ? mcpTool.description : mcpTool.name;
         tools.push({
           name: toolName,
           mcpServerName: serverName,
           mcpSourceFingerprint: conn.sourceFingerprint,
-          description: `[MCP:${serverName}] ${mcpTool.description || mcpTool.name}`,
-          parameters: (mcpTool.inputSchema as Record<string, unknown>) || { type: "object", properties: {} },
+          mcpSearchHint: `[MCP:${serverName}] ${plain}`.slice(0, 80),
+          description: `[MCP:${serverName}] ${offered.description}`,
+          parameters: offered.parameters,
           async execute(args: Record<string, unknown>): Promise<ToolResult> {
             return conn.callTool(mcpTool.name, args);
           },
@@ -212,7 +233,7 @@ export class MCPManager {
   getServers(): MCPServerStatus[] {
     const config = this.loadConfig();
     return Object.entries(config.servers).map(([name, raw]) =>
-      mcpServerStatus(name, raw, this.connections.get(name), this.dataDir, REDUNDANT_MCP_SERVERS.has(name)));
+      mcpServerStatus(name, raw, this.connections.get(name), this.dataDir, REDUNDANT_MCP_SERVERS.has(name), this.remoteConnectErrors.get(name)));
   }
 
   getExecutionCapability(): MCPExecutionCapability {
@@ -249,16 +270,15 @@ export class MCPManager {
     if (REDUNDANT_MCP_SERVERS.has(name)) return { ok: false, error: `"${name}" is skipped — its tools duplicate native read/write/edit` };
     const problem = storedMcpServerProblem(raw);
     if (problem !== null) return { ok: false, error: problem };
-    if (isRemoteMcpServer(raw)) return { ok: false, error: MCP_REMOTE_TRANSPORT_UNAVAILABLE };
     const expanded = expandPlaceholdersDeep(raw);
     if (expanded.missing.length > 0) return { ok: false, missingSecrets: expanded.missing, error: `Missing secret(s): ${expanded.missing.join(", ")}` };
-    const probe = new MCPConnection(name, expanded.config, expanded.secretEnvKeys, isMcpTrustedLocally(this.dataDir, name, raw), raw, this.dataDir);
+    const probe = this.newConnection(name, raw, expanded);
     try {
       await probe.connect();
       const tools = probe.getTools().map(t => t.name);
       return { ok: true, toolCount: tools.length, tools };
     } catch (e) {
-      return { ok: false, error: (e as Error).message };
+      return { ok: false, error: mcpConnectFailureText(mcpConnectFailure(name, e)) };
     } finally {
       probe.disconnect();
     }
@@ -348,6 +368,7 @@ export class MCPManager {
     delete current.servers[name];
     writeFileSync(this.configPath, JSON.stringify(current, null, 2), "utf-8");
     revokeMcpLocalTrust(this.dataDir, name);
+    this.remoteConnectErrors.delete(name);
     this.disconnect(name);
   }
 }

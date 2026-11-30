@@ -17,11 +17,14 @@
 import { describe, expect, it, vi, beforeEach } from "vitest";
 import { Readable } from "node:stream";
 
-const fetchCalls: Array<{ url: string; headers: Record<string, string> }> = [];
+const fetchCalls: Array<{ url: string; headers: Record<string, string>; method?: string; body?: string }> = [];
+/** Answers for the next calls, in order; an empty queue answers 200 "{}". */
+const answers: Array<{ status: number; body: string }> = [];
 vi.mock("../../tools/web-egress.js", () => ({
-  canonicalFetch: vi.fn(async (url: string, opts: { headers?: Record<string, string> }) => {
-    fetchCalls.push({ url, headers: { ...(opts.headers ?? {}) } });
-    return { ok: true, status: 200, statusText: "OK" };
+  canonicalFetch: vi.fn(async (url: string, opts: { headers?: Record<string, string>; method?: string; body?: string }) => {
+    fetchCalls.push({ url, headers: { ...(opts.headers ?? {}) }, method: opts.method, body: opts.body });
+    const { status, body } = answers.shift() ?? { status: 200, body: "{}" };
+    return { ok: status >= 200 && status < 300, status, statusText: status === 200 ? "OK" : "Error", text: async () => body };
   }),
 }));
 
@@ -54,6 +57,9 @@ const { googleIntegration } = await import("../../integrations/builtins/google.j
 const { githubIntegration } = await import("../../integrations/builtins/github.js");
 const { notionIntegration } = await import("../../integrations/builtins/notion.js");
 const { discordIntegration } = await import("../../integrations/builtins/discord.js");
+const { slackIntegration } = await import("../../integrations/builtins/slack.js");
+const { spotifyIntegration } = await import("../../integrations/builtins/spotify.js");
+const { ebayIntegration } = await import("../../integrations/builtins/ebay.js");
 const { emailIntegration } = await import("../../integrations/builtins/email.js");
 
 /** The declaration exactly as the registry hands it to the route. */
@@ -82,7 +88,7 @@ async function probe(config: unknown, vaultSeed: Record<string, string>) {
     req as unknown as Parameters<typeof handleIntegrationsRoutes>[2],
     res as unknown as Parameters<typeof handleIntegrationsRoutes>[3],
     {
-      secretsStore: { get: (name: string) => vaultSeed[name] },
+      secretsStore: { get: (name: string) => vaultSeed[name], set: (name: string, value: string) => { vaultSeed[name] = value; } },
       integrations: { get: () => config },
     } as unknown as Parameters<typeof handleIntegrationsRoutes>[4],
     "operator",
@@ -92,6 +98,7 @@ async function probe(config: unknown, vaultSeed: Record<string, string>) {
 
 beforeEach(() => {
   fetchCalls.length = 0;
+  answers.length = 0;
   smtp.transports.length = 0;
   smtp.verifyCount = 0;
   smtp.verifyError = undefined;
@@ -133,7 +140,7 @@ describe("probe is unchanged for bearer-token integrations", () => {
   it("keeps github on Authorization: Bearer with its declared Accept header", async () => {
     const { sent } = await probe(asConfig(githubIntegration), { GITHUB_TOKEN: "ghp-token" });
 
-    expect(sent.url).toBe(githubIntegration.baseUrl + githubIntegration.endpoints.find(e => e.method === "GET")!.path);
+    expect(sent.url).toBe("https://api.github.com/user");
     expect(sent.headers).toEqual({
       "Accept": "application/vnd.github.v3+json",
       "Authorization": "Bearer ghp-token",
@@ -144,7 +151,7 @@ describe("probe is unchanged for bearer-token integrations", () => {
   it("sends discord's bot token as `Authorization: Bot`, never Bearer (Discord answers Bearer with 401)", async () => {
     const { sent } = await probe(asConfig(discordIntegration), { DISCORD_BOT_TOKEN: "bot-token" });
 
-    expect(sent.url).toBe("https://discord.com/api/v10/users/@me/guilds");
+    expect(sent.url).toBe("https://discord.com/api/v10/users/@me");
     expect(sent.headers).toEqual({ Authorization: "Bot bot-token" });
   });
 
@@ -296,7 +303,7 @@ describe("probe places the credential where the declaration says, not where the 
     expect(sent.headers.Authorization).toBeUndefined();
   });
 
-  it("leaves declared headers untouched when the integration names no credential", async () => {
+  it("leaves declared headers untouched, and sends no credential, when the integration names none", async () => {
     // An empty credential name must not become a placeholder that matches
     // everything: a bare "" is contained in every string, which would splice the
     // token between every character of every declared header.
@@ -310,6 +317,58 @@ describe("probe places the credential where the declaration says, not where the 
     const { sent } = await probe(config, { "": "tok" });
 
     expect(sent.headers["X-Static"]).toBe("constant");
-    expect(sent.headers.Authorization).toBe("Bearer tok");
+    expect(sent.headers.Authorization).toBeUndefined();
+  });
+});
+
+// Test used to blank the {placeholders} out of the first GET endpoint and
+// trust any HTTP 200. Each built-in now names its own check, and a failure
+// says why.
+describe("a Test that says why it failed", () => {
+  it("fails Slack when Slack answers 200 with ok:false (it does for any bad token), naming Slack's reason", async () => {
+    answers.push({ status: 200, body: JSON.stringify({ ok: false, error: "invalid_auth" }) });
+    const { res, sent } = await probe(asConfig(slackIntegration), { SLACK_BOT_TOKEN: "xoxb-fake" });
+
+    expect(sent.url).toBe("https://slack.com/api/auth.test");
+    expect(sent.headers.Authorization).toBe("Bearer xoxb-fake");
+    expect(JSON.parse(res.body)).toMatchObject({ ok: false, reason: expect.stringContaining("invalid_auth") });
+  });
+
+  it("passes Slack when Slack says ok:true", async () => {
+    answers.push({ status: 200, body: JSON.stringify({ ok: true, team: "acme" }) });
+    const { res } = await probe(asConfig(slackIntegration), { SLACK_BOT_TOKEN: "xoxb-good" });
+
+    expect(JSON.parse(res.body)).toMatchObject({ ok: true, status: 200 });
+  });
+
+  it("explains a 401 as a rejected credential", async () => {
+    answers.push({ status: 401, body: "{}" });
+    const { res, sent } = await probe(asConfig(notionIntegration), { NOTION_API_KEY: "secret_bad" });
+
+    expect(sent.url).toBe("https://api.notion.com/v1/users/me");
+    expect(JSON.parse(res.body)).toMatchObject({ ok: false, status: 401, reason: expect.stringContaining("rejected the credential") });
+  });
+
+  it("trades Spotify's client ID and secret for a token, keeps it, and checks with it", async () => {
+    answers.push({ status: 200, body: JSON.stringify({ access_token: "app-token", token_type: "Bearer", expires_in: 3600 }) }, { status: 200, body: "{}" });
+    const vault: Record<string, string> = { SPOTIFY_CLIENT_ID: "cid", SPOTIFY_CLIENT_SECRET: "csecret" };
+    const { res } = await probe(asConfig(spotifyIntegration), vault);
+
+    expect(fetchCalls[0]).toMatchObject({ url: "https://accounts.spotify.com/api/token", method: "POST", body: "grant_type=client_credentials" });
+    expect(fetchCalls[0].headers.Authorization).toBe(`Basic ${Buffer.from("cid:csecret").toString("base64")}`);
+    expect(fetchCalls[1].url).toBe("https://api.spotify.com/v1/search?q=test&type=track&limit=1");
+    expect(fetchCalls[1].headers.Authorization).toBe("Bearer app-token");
+    expect(vault.SPOTIFY_ACCESS_TOKEN).toBe("app-token");
+    expect(JSON.parse(res.body).ok).toBe(true);
+  });
+
+  it("says eBay refused the client ID and secret, and checks nothing with no token", async () => {
+    answers.push({ status: 401, body: JSON.stringify({ error: "invalid_client", error_description: "client authentication failed" }) });
+    const { res } = await probe(asConfig(ebayIntegration), { EBAY_CLIENT_ID: "cid", EBAY_CLIENT_SECRET: "wrong" });
+
+    expect(fetchCalls).toHaveLength(1);
+    expect(fetchCalls[0].body).toBe("grant_type=client_credentials&scope=https%3A%2F%2Fapi.ebay.com%2Foauth%2Fapi_scope");
+    expect(JSON.parse(res.body)).toMatchObject({ ok: false, reason: expect.stringContaining("eBay refused the client ID and secret") });
+    expect(JSON.parse(res.body).reason).toContain("client authentication failed");
   });
 });

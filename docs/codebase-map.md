@@ -13,7 +13,7 @@ code lines (comments and blank lines are free; tiers, not raw counts, so trivial
 *Oversized*: non-test files over 350 code lines and functions (`file#function`) over 100 of
 their own — the source-hygiene caps; each is held at its size in `.code-size-ratchet`.
 
-**Totals:** 80 top-level dirs · 80 live · 0 with no live importer · 2308 non-test source files · 54 oversized · 283 nearing the size cap.
+**Totals:** 80 top-level dirs · 80 live · 0 with no live importer · 2311 non-test source files · 54 oversized · 284 nearing the size cap.
 
 ## Live directories (by how wired-in they are)
 
@@ -21,7 +21,7 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 |---|--:|--:|:--:|--:|
 | `src/ops/` | 206 | 33 | XL | 1 |
 | `src/security/` | 181 | 68 | XL | 2 |
-| `src/tools/` | 163 | 275 | XL | 5 |
+| `src/tools/` | 165 | 275 | XL | 5 |
 | `src/tool-execution/` | 124 | 95 | XL | 2 |
 | `src/session/` | 114 | 18 | L |  |
 | `src/workspace/` | 106 | 4 | M |  |
@@ -55,9 +55,9 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/voice/` | 20 | 80 | XL | 1 |
 | `src/net/` | 19 | 12 | L |  |
 | `src/orchestrator/` | 19 | 24 | L |  |
+| `src/integrations/` | 18 | 19 | M |  |
 | `src/persistence/` | 18 | 3 | M |  |
 | `src/cognition/` | 17 | 34 | XL |  |
-| `src/integrations/` | 17 | 16 | M |  |
 | `src/self-edit/` | 16 | 19 | L | 2 |
 | `src/anthropic-client/` | 15 | 23 | L | 1 |
 | `src/routes/` | 14 | 124 | XL | 13 |
@@ -380,6 +380,7 @@ job. Comments are free: never cut them to fit.
 - `src/test-suite.ts` — 280+ code lines (cap 350)
 - `src/tools/build-app-spawn.ts` — 280+ code lines (cap 350)
 - `src/tools/http-egress-guard.ts` — 280+ code lines (cap 350)
+- `src/tools/http-request.ts` — 280+ code lines (cap 350)
 - `src/tools/pdf-tools.ts` — 280+ code lines (cap 350)
 - `src/agency/handler-tools.ts#createHandlerTools` — 100+ own code lines (cap 100)
 - `src/auto-build/workflow-resolver.ts#candidateFromEvidence` — 100+ own code lines (cap 100)
@@ -512,7 +513,6 @@ job. Comments are free: never cut them to fit.
 - `src/protocols/stats-tools.ts#protocol_stats.execute` — 70+ own code lines (cap 100)
 - `src/providers/sanitize.ts#sanitizeHistory` — 70+ own code lines (cap 100)
 - `src/routes/autopilot.ts#handleAutopilotRoutes` — 70+ own code lines (cap 100)
-- `src/routes/bridges/integrations.ts#handleIntegrationsRoutes` — 70+ own code lines (cap 100)
 - `src/routes/chat/delegation-handoff.ts#runDelegationHandoff` — 70+ own code lines (cap 100)
 - `src/routes/issues.ts#handleIssueRoutes` — 70+ own code lines (cap 100)
 - `src/routes/mcp-servers.ts#handleMcpServerRoutes` — 70+ own code lines (cap 100)
@@ -574,6 +574,7 @@ job. Comments are free: never cut them to fit.
 - `src/protocols/variables.ts#createVariableTools` — 60+ own code lines (cap 100)
 - `src/providers/adapters/codex-cli.ts#CodexCliAdapter.stream` — 60+ own code lines (cap 100)
 - `src/response-classifier.ts#classifyCodexResponse` — 60+ own code lines (cap 100)
+- `src/routes/bridges/integrations.ts#handleIntegrationsRoutes` — 60+ own code lines (cap 100)
 - `src/routes/chat/run-chat-turn/canonical-run.ts#runCanonicalChat` — 60+ own code lines (cap 100)
 - `src/routes/health.ts#handleHealthRoutes` — 60+ own code lines (cap 100)
 - `src/routes/mcp.ts#handleMcpRoutes` — 60+ own code lines (cap 100)

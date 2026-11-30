@@ -17,6 +17,7 @@ import { SecretRedirectStopped, startingHeaders } from "./http-request-transport
 import { saveResponseBody } from "./http-download.js";
 import { resolveAgentPath } from "../workspace/paths.js";
 import { bodyFromFile } from "./http-body-file.js";
+import { freshenAppTokens } from "../integrations/app-tokens.js";
 
 export { isCredentialHeader } from "./web-egress.js";
 
@@ -127,15 +128,8 @@ export function createHttpRequestTool(secrets?: SecretsStore): ToolDefinition {
       const paidMedia = boundNames.length > 0 ? paidMediaEndpointKind(url) : null;
       if (paidMedia && !paidMediaApisAllowed()) return err(paidMediaOffMessage(paidMedia));
       if (secrets && boundNames.length > 0) {
-        const missing = boundNames.filter((name) => !secrets.has(name));
-        if (missing.length > 0) {
-          return err(`Missing secrets: ${missing.join(", ")}. Use request_secret to ask the user for these credentials first.`);
-        }
-        const gate = await gateSecretDestinations(
-          boundNames.map((name) => ({ name, destination: url, purpose: `Send ${name} to ${new URL(url).host} (${method} ${url})` })),
-          { store: secrets, sessionId, toolName: "http_request", call: args },
-        );
-        if (!gate.allowed) return gate.result;
+        const notReady = await readyBoundSecrets(secrets, boundNames, { url, method, sessionId, call: args });
+        if (notReady) return notReady;
       }
       /** The bound secrets the ladder does not allow at a redirect target. */
       const unapprovedAt = (location: string): string[] =>
@@ -291,6 +285,31 @@ export function createHttpRequestTool(secrets?: SecretsStore): ToolDefinition {
     },
   };
   return tool;
+}
+
+/**
+ * The vault secrets a request names, made ready to send: a token LAX keeps
+ * for an integration (Spotify, eBay) renewed, every one present, and each
+ * allowed at this destination (ADR 0005), the user asked where its ladder
+ * says to. Null when the request may go; otherwise the result to return.
+ */
+async function readyBoundSecrets(
+  secrets: SecretsStore,
+  names: string[],
+  request: { url: string; method: string; sessionId: string; call: Parameters<typeof gateSecretDestinations>[1]["call"] },
+): Promise<ToolResult | null> {
+  const unrenewed = await freshenAppTokens(names, secrets);
+  if (unrenewed.length > 0) return err(unrenewed.join(" "), { recovery: "Tell the user; the integration's Test in Settings shows the same reason." });
+  const missing = names.filter((name) => !secrets.has(name));
+  if (missing.length > 0) {
+    return err(`Missing secrets: ${missing.join(", ")}. Use request_secret to ask the user for these credentials first.`);
+  }
+  const { url, method, sessionId, call } = request;
+  const gate = await gateSecretDestinations(
+    names.map((name) => ({ name, destination: url, purpose: `Send ${name} to ${new URL(url).host} (${method} ${url})` })),
+    { store: secrets, sessionId, toolName: "http_request", call },
+  );
+  return gate.allowed ? null : gate.result;
 }
 
 /** The result for a request the transport refused or that failed on the wire:

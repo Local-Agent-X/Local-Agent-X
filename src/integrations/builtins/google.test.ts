@@ -74,7 +74,7 @@ describe("google declares only what an api_key can reach", () => {
   it("declares where the key rides, since the API rejects a bearer token", () => {
     // This is what lets the test route and http_request authenticate without
     // either of them knowing the string "google".
-    expect(googleIntegration.headers).toEqual({ "X-Goog-Api-Key": "{{GOOGLE_API_KEY}}" });
+    expect(googleIntegration.auth).toEqual({ type: "header", header: "X-Goog-Api-Key", value: "{{GOOGLE_API_KEY}}" });
   });
 });
 
@@ -95,7 +95,7 @@ describe("agent context for an installed google", () => {
     const registry = new IntegrationRegistry(dir, vault("GOOGLE_API_KEY"));
     registry.markInstalled("google", true);
 
-    expect(registry.getAgentContext()).toContain('Extra headers: {"X-Goog-Api-Key":"{{GOOGLE_API_KEY}}"}');
+    expect(registry.getAgentContext()).toContain('Auth: send the header "X-Goog-Api-Key: {{GOOGLE_API_KEY}}" on every call, exactly as written');
   });
 
   it("leaves the feasibility filter a no-op — nothing is dropped from google", () => {

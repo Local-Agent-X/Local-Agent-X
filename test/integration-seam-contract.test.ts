@@ -805,7 +805,7 @@ describe("seam contract — accepted: a hand-edited secret:false on a custom int
     expect(
       reg.getAgentContext(),
       "ACCEPTED behaviour changed — re-read the reasoning above before updating this test",
-    ).toContain("Auth: {{ACME_TOKEN}}");
+    ).toContain('"Authorization: Bearer {{ACME_TOKEN}}"');
   });
 });
 

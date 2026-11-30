@@ -19,6 +19,8 @@ export const notionIntegration: IntegrationDeclaration = {
     { name: "List Databases", method: "POST", path: "/search", description: "List all databases", params: { filter: { type: "object", description: '{ "property": "object", "value": "database" }' } } },
   ],
   headers: { "Notion-Version": "2022-06-28" },
+  auth: { type: "header", header: "Authorization", value: "Bearer {{NOTION_API_KEY}}" },
+  check: { path: "/users/me" },
   enabled: true,
   installed: false,
   builtin: true,

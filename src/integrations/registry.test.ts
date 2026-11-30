@@ -458,7 +458,7 @@ const PRE_GATE_GITHUB_CONTEXT =
   "Use the secret name as {{SECRET_NAME}} in Authorization headers.\n\n" +
   "### 🐙 GitHub (github)\n" +
   "Base URL: https://api.github.com\n" +
-  "Auth: {{GITHUB_TOKEN}} as Bearer token\n" +
+  'Auth: send the header "Authorization: Bearer {{GITHUB_TOKEN}}" on every call, exactly as written\n' +
   'Extra headers: {"Accept":"application/vnd.github.v3+json"}\n' +
   "Endpoints:\n" +
   "- GET /user/repos — List your repositories\n" +
@@ -538,7 +538,7 @@ describe("agent context credential gate", () => {
     const ctx = registry.getAgentContext();
     expect(ctx).toContain("(acme)");
     // The gate ignores it; the RENDERING still teaches the model both names.
-    expect(ctx).toContain("Auth: {{ACME_TOKEN}}, {{ACME_HOST}} as api_key");
+    expect(ctx).toContain('Auth: send the header "Authorization: Bearer {{ACME_TOKEN}}" on every call, exactly as written\nOther values stored for it: {{ACME_HOST}}');
   });
 
   it("still drops the integration when the secret half of a mixed list is missing", () => {
@@ -772,7 +772,7 @@ describe("agent context for a custom integration that declares no endpoints", ()
       "Use the secret name as {{SECRET_NAME}} in Authorization headers.\n\n" +
       "### 🔌 Acme (acme)\n" +
       "Base URL: https://api.acme.test\n" +
-      "Auth: {{ACME_API_KEY}} as Bearer token\n" +
+      'Auth: send the header "Authorization: Bearer {{ACME_API_KEY}}" on every call, exactly as written\n' +
       "Endpoints:\n\n",
     );
   });
@@ -1023,14 +1023,14 @@ describe("agent context", () => {
       headers: {}, enabled: true, installed: true, builtin: false,
     });
 
-    expect(registry.getAgentContext()).toContain("Auth: {{ACME_TOKEN}}, {{ACME_HOST}} as Bearer token");
+    expect(registry.getAgentContext()).toContain('Auth: send the header "Authorization: Bearer {{ACME_TOKEN}}" on every call, exactly as written\nOther values stored for it: {{ACME_HOST}}');
   });
 
   it("renders a single-credential integration exactly as the pre-list build did", () => {
     const registry = load();
     registry.markInstalled("github", true);
 
-    expect(registry.getAgentContext()).toContain("Auth: {{GITHUB_TOKEN}} as Bearer token");
+    expect(registry.getAgentContext()).toContain('Auth: send the header "Authorization: Bearer {{GITHUB_TOKEN}}" on every call, exactly as written');
   });
 });
 

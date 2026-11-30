@@ -11,6 +11,7 @@ import { toolsTagged } from "../tool-registry.js";
 import { registrableDomain } from "../browser/registrable-domain.js";
 import { getOwnEmailAddresses } from "../tools/email-config.js";
 import { activeIntegrationRegistry } from "./registry.js";
+import { agentSecretNames } from "./auth.js";
 import { integrationConnectorId, mcpConnectorId, normalizeTransport, transportTools, type IntegrationConfig } from "./types.js";
 
 export interface Connector {
@@ -70,7 +71,7 @@ function integrationConnector(integration: IntegrationConfig): Connector {
     description: integration.description,
     carries: (toolName) => tools.includes(toolName),
     toolNames: () => [...tools],
-    secrets: integration.credentials.map((credential) => credential.name),
+    secrets: transport === "http" ? agentSecretNames(integration) : integration.credentials.map((credential) => credential.name),
     ...(apiHost ? { apiHost } : {}),
     signInSites: transport === "http" ? (apiHost ? [registrableDomain(apiHost) ?? apiHost] : []) : mailSignInSites(),
   };

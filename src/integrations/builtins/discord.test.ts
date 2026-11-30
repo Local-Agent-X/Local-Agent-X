@@ -17,7 +17,7 @@ const vault = (...names: string[]): SecretAvailabilityPort => ({ has: (name) => 
 
 describe("discord's bot token", () => {
   it("is declared as `Authorization: Bot`, the only form Discord accepts", () => {
-    expect(discordIntegration.headers).toEqual({ Authorization: "Bot {{DISCORD_BOT_TOKEN}}" });
+    expect(discordIntegration.auth).toEqual({ type: "header", header: "Authorization", value: "Bot {{DISCORD_BOT_TOKEN}}" });
   });
 
   it("is taught to the model as that header, never as a Bearer token", () => {
@@ -25,8 +25,7 @@ describe("discord's bot token", () => {
     registry.markInstalled("discord", true);
     const ctx = registry.getAgentContext();
 
-    expect(ctx).toContain("Auth: {{DISCORD_BOT_TOKEN}} in the headers below, exactly as written");
-    expect(ctx).toContain('Extra headers: {"Authorization":"Bot {{DISCORD_BOT_TOKEN}}"}');
-    expect(ctx).not.toContain("{{DISCORD_BOT_TOKEN}} as Bearer token");
+    expect(ctx).toContain('Auth: send the header "Authorization: Bot {{DISCORD_BOT_TOKEN}}" on every call, exactly as written');
+    expect(ctx).not.toContain("Bearer {{DISCORD_BOT_TOKEN}}");
   });
 });

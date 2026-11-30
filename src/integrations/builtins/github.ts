@@ -58,6 +58,8 @@ export const githubIntegration: IntegrationDeclaration = {
     { name: "List Notifications", method: "GET", path: "/notifications", description: "List notifications" },
   ],
   headers: { "Accept": "application/vnd.github.v3+json" },
+  auth: { type: "header", header: "Authorization", value: "Bearer {{GITHUB_TOKEN}}" },
+  check: { path: "/user" },
   enabled: true,
   installed: false,
   builtin: true,

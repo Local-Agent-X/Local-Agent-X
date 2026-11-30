@@ -27,13 +27,12 @@ import type { IntegrationDeclaration } from "../types.js";
  * api_key carries no scope at all, so the honest value is none, not a shorter
  * false list.
  *
- * `headers` is where the credential's PLACEMENT is now declared. The YouTube
- * Data API takes the key as `X-Goog-Api-Key` (or `?key=`) and NEVER as a bearer
- * token, and `{{SECRET_NAME}}` is the placeholder convention that both
- * http_request and the integration test route already resolve. That one line is
- * what lets both authenticate without either of them knowing the string
- * "google" — and it is also the only thing that told the model where its key
- * goes, which the old declaration never did.
+ * `auth` is where the credential's PLACEMENT is declared. The YouTube Data API
+ * takes the key as `X-Goog-Api-Key` (or `?key=`) and NEVER as a bearer token,
+ * and `{{SECRET_NAME}}` is the placeholder convention http_request and the
+ * connection check both resolve. That one line is what lets both authenticate
+ * without either of them knowing the string "google", and it is also what
+ * tells the model where its key goes.
  */
 export const googleIntegration: IntegrationDeclaration = {
   id: "google",
@@ -51,7 +50,10 @@ export const googleIntegration: IntegrationDeclaration = {
     // resource-part names, not free text.
     { name: "Search YouTube", method: "GET", path: "/youtube/v3/search", description: "Search YouTube videos", params: { part: { type: "string", required: true, description: "Resource parts to return — use \"snippet\"" }, q: { type: "string", required: true, description: "Search query" }, maxResults: { type: "number", description: "Max results" }, type: { type: "string", description: "video, channel, or playlist" } } },
   ],
-  headers: { "X-Goog-Api-Key": "{{GOOGLE_API_KEY}}" },
+  headers: {},
+  auth: { type: "header", header: "X-Goog-Api-Key", value: "{{GOOGLE_API_KEY}}" },
+  // YouTube rejects a search without `part`, so the check names one.
+  check: { path: "/youtube/v3/search", query: "part=snippet&q=test&maxResults=1" },
   enabled: true,
   installed: false,
   builtin: true,

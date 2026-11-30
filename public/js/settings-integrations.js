@@ -222,8 +222,8 @@ async function loadIntegrations() {
           </div>
         </div>
         <div style="display:flex;align-items:center;gap:8px">
-          <span style="font-size:.65rem;padding:3px 8px;border-radius:4px;background:${i.installed ? 'var(--accent)' : 'var(--border)'};color:${i.installed ? '#000' : 'var(--muted)'}">${i.installed ? 'CONNECTED' : 'NOT SET UP'}</span>
-          ${i.installed
+          <span style="font-size:.65rem;padding:3px 8px;border-radius:4px;background:${i.installed ? 'var(--accent)' : 'var(--border)'};color:${i.installed ? '#000' : 'var(--muted)'}" ${i.needsSignIn ? `title="${esc(i.needsSignIn)}"` : ''}>${i.installed ? 'CONNECTED' : i.needsSignIn ? 'NEEDS SIGN-IN (COMING)' : 'NOT SET UP'}</span>
+          ${i.needsSignIn && !i.installed ? '' : i.installed
             ? `<button class="btn" onclick="testIntegration('${esc(i.id)}')" title="Test" style="padding:4px 8px;font-size:.7rem">Test</button>
                <button class="btn" onclick="uninstallIntegration('${esc(i.id)}')" title="Disconnect" style="padding:4px 8px;font-size:.7rem;color:var(--danger)">&#10005;</button>`
             : `<button class="btn" onclick="showInstallModal('${esc(i.id)}')" style="padding:4px 10px;font-size:.7rem;color:var(--accent)" aria-label="Set up ${esc(i.name)}">Set Up ${esc(i.name)}</button>`
@@ -327,7 +327,7 @@ async function testIntegration(id) {
     if (r.ok) {
       alert('Connection successful! (HTTP ' + r.status + ')');
     } else {
-      alert('Connection failed: ' + (r.error || 'HTTP ' + r.status + ' ' + r.statusText));
+      alert('Connection failed: ' + (r.reason || r.error || 'HTTP ' + r.status + ' ' + r.statusText));
     }
   } catch (e) {
     alert('Test failed: ' + e.message);

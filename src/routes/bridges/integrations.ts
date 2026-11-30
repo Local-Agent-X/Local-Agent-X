@@ -3,104 +3,12 @@ import type { Role } from "../../rbac.js";
 import { jsonResponse, safeParseBody } from "../../server-utils.js";
 import { IntegrationRegistry, type IntegrationConfig } from "../../integrations/index.js";
 import { normalizeTransport, type IntegrationTransport } from "../../integrations/types.js";
-import { BUILTIN_INTEGRATIONS } from "../../integrations/builtins/index.js";
-import { canonicalFetch } from "../../tools/web-egress.js";
+import { checkConnection } from "../../integrations/connection-check.js";
+import { authOf } from "../../integrations/auth.js";
+import { forgetAppToken } from "../../integrations/app-tokens.js";
 import { getImapConfig, getSmtpConfig, imapConfigured, ownsEmailConfig, writeEmailCredentials } from "../../tools/email-config.js";
 import { isSecretRequirement } from "../../credentials/requirements.js";
 import { apiHostOf, resolveInstallValues, type InstallBody } from "./integration-install.js";
-
-/**
- * The extra query a connection probe needs on top of the endpoint's path,
- * keyed on the API being probed.
- *
- * This is the honest residue of the `config.id === "google"` special case, and
- * it is deliberately NOT declaration-driven. YouTube Data v3 rejects every
- * request that omits `part`, and `part` takes an enum of resource-part names â€”
- * so filling the endpoint's declared required params with any generic probe
- * value returns 400 for a PERFECTLY VALID key, and the Settings button (which
- * renders `ok: false` as "Connection failed") would tell that user their key is
- * broken. IntegrationEndpoint carries a param's type, requiredness and prose
- * description but no VALUE that is valid for it, so there is nothing generic to
- * key off. An `example`/`default` on the param declaration is what would retire
- * this table; deleting it outright without one would just break the button.
- *
- * The credential's placement is a separate question and does NOT live here â€”
- * see probeHeaders(), which answers it from the declaration.
- */
-const PROBE_QUERY: Record<string, string> = {
-  "/youtube/v3/search": "part=snippet&q=test&maxResults=1",
-};
-
-/**
- * The headers a connection probe sends, with the credential where the
- * INTEGRATION says it goes rather than where this route guesses.
- *
- * An integration that names its primary credential inside a declared header â€”
- * google's `X-Goog-Api-Key: {{GOOGLE_API_KEY}}` â€” gets the token substituted
- * there (discord's `Authorization: Bot {{DISCORD_BOT_TOKEN}}` too, since
- * Discord answers a bot token sent as Bearer with 401). Everything that does
- * not falls through to `Authorization: Bearer`, which is what the other
- * bearer/bot-token builtins want. That is what retired `if (config.id === "google")`: the route no
- * longer knows any integration by name.
- *
- * Only the PRIMARY credential is substituted, and only into a header the
- * integration itself declared. Reaching for the vault's own {{SECRET}} resolver
- * would have been less code and strictly worse: POST /api/integrations accepts
- * an attacker-authored baseUrl AND an attacker-authored header map, so generic
- * resolution would turn the test button into a send-any-stored-secret-anywhere
- * primitive. The single token this route already sent is still the only token
- * it can send.
- */
-function probeHeaders(
-  declared: Record<string, string> | undefined,
-  names: string[],
-  token: string,
-): Record<string, string> {
-  // Always `{{NAME}}`-wrapped, never a bare name: a bare empty name makes
-  // `value.includes("")` true for EVERY header and splices the token between
-  // every character of each one. Wrapping makes the no-credential case an inert
-  // "{{}}" that matches nothing, so the guard cannot be dropped by accident.
-  const placeholders = [...new Set(names.filter(Boolean))].map(n => `{{${n}}}`);
-  const headers: Record<string, string> = {};
-  let carriesCredential = false;
-  for (const [key, value] of Object.entries(declared ?? {})) {
-    let resolved = value;
-    if (typeof resolved === "string") {
-      for (const placeholder of placeholders) {
-        if (!resolved.includes(placeholder)) continue;
-        // split/join, not assignment: a declared header may EMBED the
-        // placeholder in a scheme prefix ("Bearer {{X}}", "Key {{X}}"), and
-        // overwriting the whole value would drop the prefix the API requires.
-        resolved = resolved.split(placeholder).join(token);
-        carriesCredential = true;
-      }
-    }
-    headers[key] = resolved;
-  }
-  if (!carriesCredential) headers["Authorization"] = `Bearer ${token}`;
-  return headers;
-}
-
-/**
- * The credential name a BUILTIN's declared headers were written against.
- *
- * `secretName` is user-authored state â€” a saved integrations.json may point the
- * primary at any vault entry (savedPrimaryName() in registry.ts), and the
- * registry renames the credential but NOT the shipped `headers` map, which
- * still names the default. Matching only the renamed name therefore left
- * google's `X-Goog-Api-Key: {{GOOGLE_API_KEY}}` unsubstituted AND appended a
- * bearer token YouTube rejects, so a perfectly good renamed key reported
- * "Connection failed".
- *
- * Keyed by builtin id, so this can only ever place the integration's OWN token
- * into the integration's OWN shipped header. A custom integration cannot claim
- * a builtin id (the registry seeds builtins first and merges by id), and even
- * if it could, the value substituted is its own primary token â€” never another
- * stored secret.
- */
-const BUILTIN_PRIMARY_NAME = new Map(
-  BUILTIN_INTEGRATIONS.map(d => [d.id, d.credentials[0]?.name ?? ""]),
-);
 
 /**
  * What "test this integration" means for a transport HTTP cannot carry.
@@ -231,6 +139,7 @@ function savedCredentialNames(config: IntegrationConfig, secrets: ServerContext[
 function installIntegration(ctx: ServerContext, role: Role, body: InstallBody): { status: number; data: unknown } {
   const config = ctx.integrations.get(body.id);
   if (!config) return { status: 404, data: { error: "Integration not found" } };
+  if (config.needsSignIn) return { status: 400, data: { error: `${config.name} needs sign-in, which LAX can't do yet: ${config.needsSignIn}` } };
   const resolved = resolveInstallValues(config.credentials, body, (name) => ctx.secretsStore.has(name));
   if ("error" in resolved) return { status: 400, data: { error: resolved.error } };
   // Tying a key already in the vault to a service is the user's call: an
@@ -264,9 +173,12 @@ function installIntegration(ctx: ServerContext, role: Role, body: InstallBody): 
   // otherwise blocked at the first call. Built-ins only: a custom integration's
   // base URL is authored over the network, by the agent as readily as by the
   // user, and must not be a way to widen the agent's own web access.
-  const host = config.builtin ? apiHostOf(config.baseUrl) : null;
-  if (host) {
-    ctx.security.egress.allow(host);
+  // A built-in that trades a client ID for app tokens needs its token server too.
+  const hosts = config.builtin
+    ? [apiHostOf(config.baseUrl), config.auth?.type === "client_credentials" ? apiHostOf(config.auth.tokenUrl) : null].filter((h): h is string => !!h)
+    : [];
+  if (hosts.length > 0) {
+    for (const host of hosts) ctx.security.egress.allow(host);
     ctx.broadcastAll({ type: "settings_changed", settings: { egress: ctx.security.egress.snapshot() } });
   }
   return { status: 200, data: { ok: true, id: body.id, secretName: config.secretName } };
@@ -313,6 +225,9 @@ export const handleIntegrationsRoutes: RouteHandler = async (method, url, req, r
     // `secretName` is derived from credentials[0] and is "" when an integration
     // declares none â€” there is then nothing to delete.
     if (config.secretName) ctx.secretsStore.delete(config.secretName);
+    // The app token LAX kept for it is LAX's own, so it goes too.
+    const auth = authOf(config);
+    if (auth?.type === "client_credentials") { ctx.secretsStore.delete(auth.accessToken); forgetAppToken(auth.accessToken); }
     ctx.integrations.markInstalled(body.id, false);
     json(200, { ok: true, id: body.id }); return true;
   }
@@ -352,23 +267,9 @@ export const handleIntegrationsRoutes: RouteHandler = async (method, url, req, r
     }
     const token = ctx.secretsStore.get(config.secretName);
     if (!token) { json(400, { error: `No credentials found. Save your ${config.secretName} first.` }); return true; }
-    try {
-      const testEndpoint = config.endpoints.find(e => e.method === "GET") || config.endpoints[0];
-      const path = testEndpoint?.path?.replace(/\{[^}]+\}/g, "") || "";
-      const query = PROBE_QUERY[path];
-      const testUrl = config.baseUrl + path + (query ? `?${query}` : "");
-      const headers = probeHeaders(
-        config.headers,
-        [config.secretName, BUILTIN_PRIMARY_NAME.get(config.id) ?? ""],
-        token,
-      );
-      // Route through the SSRF-pinned egress chokepoint (DNS-pin + private-IP
-      // block + per-hop redirect re-validation) instead of a raw fetch â€” this
-      // HTTP route was sending a stored credential to an attacker-influenced
-      // baseUrl past the egress controls the agent's own fetch tools honor.
-      const r = await canonicalFetch(testUrl, { headers, timeoutMs: 10000 });
-      json(200, { ok: r.ok, status: r.status, statusText: r.statusText });
-    } catch (e) { json(200, { ok: false, error: (e as Error).message }); }
+    // The read the integration declares, through the SSRF-pinned egress
+    // chokepoint (integrations/connection-check.ts).
+    json(200, await checkConnection(config, ctx.secretsStore));
     return true;
   }
 

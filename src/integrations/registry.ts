@@ -5,6 +5,7 @@ import { missingSecretCredentials } from "../credentials/requirements.js";
 import type { IntegrationConfig, IntegrationDeclaration, IntegrationEndpoint } from "./types.js";
 import { canAuthTypeReach, integrationConnectorId, normalizeTransport, transportTools, type IntegrationTransport } from "./types.js";
 import { BUILTIN_INTEGRATIONS } from "./builtins/index.js";
+import { describeAuthForAgent, otherHeaders } from "./auth.js";
 import { evaluateEgressForUrl } from "../security/layer/index.js";
 import { isLocalOnlyMode } from "../local-only-policy.js";
 
@@ -64,6 +65,13 @@ function cloneCredentials(credentials: CredentialRequirement[]): CredentialRequi
  * by reference from a list the caller did not own is the bug this chunk was
  * blocked over.
  */
+/** The vault names a declaration itself uses: its credentials and the app
+ *  token LAX keeps for it. */
+function ownNames(declaration: Pick<IntegrationDeclaration, "credentials" | "auth">): string[] {
+  const names = declaration.credentials.map((c) => c.name);
+  return declaration.auth?.type === "client_credentials" ? [...names, declaration.auth.accessToken] : names;
+}
+
 function withPrimaryRenamed(credentials: CredentialRequirement[], name: string): CredentialRequirement[] {
   const [primary, ...rest] = cloneCredentials(credentials);
   return [primary ? { ...primary, name } : { name }, ...rest];
@@ -190,8 +198,12 @@ export class IntegrationRegistry {
             // The builtin's declaration is authoritative; the one user-authored
             // fact inside a saved list is which vault entry the primary points
             // at, so that alone is re-applied.
+            // A saved file echoes the declaration it was written under, so
+            // a primary named after one of the built-in's own current names
+            // (Spotify's old pasted token is now the token LAX keeps) is that
+            // echo, not the user's pick.
             const renamed = savedPrimaryName(s);
-            if (renamed) {
+            if (renamed && !ownNames(existing).includes(renamed)) {
               existing.credentials = withPrimaryRenamed(existing.credentials, renamed);
               existing.secretName = primaryCredentialName(existing.credentials);
             }
@@ -358,16 +370,9 @@ export class IntegrationRegistry {
         continue;
       }
       ctx += `Base URL: ${i.baseUrl}\n`;
-      const credentials = i.credentials.map(c => `{{${c.name}}}`).join(", ");
-      // A declared header that names the credential is where it goes (Discord's
-      // `Bot {{…}}`); "as Bearer token" beside it would contradict it.
-      const placedInHeader = Object.values(i.headers ?? {}).some(v => /\{\{[A-Za-z0-9_]+\}\}/.test(v));
-      ctx += placedInHeader
-        ? `Auth: ${credentials} in the headers below, exactly as written\n`
-        : `Auth: ${credentials} as ${i.authType === "bearer_token" || i.authType === "bot_token" ? "Bearer token" : i.authType}\n`;
-      if (i.headers && Object.keys(i.headers).length > 0) {
-        ctx += `Extra headers: ${JSON.stringify(i.headers)}\n`;
-      }
+      ctx += describeAuthForAgent(i);
+      const extra = otherHeaders(i);
+      if (Object.keys(extra).length > 0) ctx += `Extra headers: ${JSON.stringify(extra)}\n`;
       ctx += `Endpoints:\n`;
       for (const ep of endpoints) {
         ctx += `- ${ep.method} ${ep.path} — ${ep.description}\n`;
@@ -394,6 +399,8 @@ export class IntegrationRegistry {
         { name: "Action Name", method: "GET", path: "/endpoint", description: "What it does", params: {} }
       ],
       headers: {},
+      auth: { type: "header", header: "Authorization", value: "Bearer {{SERVICE_API_KEY}}" },
+      check: { path: "/a-read-that-needs-only-the-key" },
       enabled: true,
       installed: false,
       builtin: false,

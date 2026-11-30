@@ -70,6 +70,34 @@ export const integrationConnectorId = (integrationId: string): string => `integr
 export const mcpConnectorId = (serverName: string): string => `mcp:${serverName}`;
 
 /**
+ * Where an integration's credential goes on every request: the one statement
+ * Settings' Test and the agent's instructions are both built from. Before it,
+ * every token went as `Authorization: Bearer`, which Discord (`Bot <token>`)
+ * answers with 401.
+ */
+export type IntegrationAuth =
+  /** One header; `value` names the credential as {{NAME}} inside whatever the
+   *  service wants around it: "Bearer {{GITHUB_TOKEN}}", "Bot {{DISCORD_BOT_TOKEN}}". */
+  | { type: "header"; header: string; value: string }
+  /** An app token LAX gets from the service with a client ID and secret (the
+   *  OAuth client-credentials grant) and keeps fresh in the vault as
+   *  `accessToken`, sent as `Authorization: Bearer`. Spotify's and eBay's
+   *  tokens last one and two hours, so a pasted one cannot work. Built-ins
+   *  only (integrations/app-tokens.ts): the exchange sends a stored secret to
+   *  `tokenUrl`, which a custom integration's author would choose. */
+  | { type: "client_credentials"; tokenUrl: string; clientId: string; clientSecret: string; accessToken: string; scope?: string };
+
+/** The one read Settings' Test makes to prove the credential works: no
+ *  {placeholders}, nothing but the credential needed. */
+export interface IntegrationCheck {
+  path: string;
+  query?: string;
+  /** For a service that answers a bad token with HTTP 200 (Slack): the JSON
+   *  field that must be `true`. */
+  okField?: string;
+}
+
+/**
  * What an integration DECLARES. `credentials` is the full list of values the
  * integration needs — most services need one token, some (email) need several,
  * and the single-name field this replaced could only ever express the first.
@@ -90,7 +118,16 @@ export interface IntegrationDeclaration {
   credentials: CredentialRequirement[];
   scopes?: string[];
   endpoints: IntegrationEndpoint[];
+  /** Headers every request carries besides the credential (an API version). */
   headers?: Record<string, string>;
+  /** Required on every HTTP built-in (builtins/declarations.test.ts). A custom
+   *  integration without one sends its primary credential as Bearer. */
+  auth?: IntegrationAuth;
+  /** Required on every HTTP built-in. */
+  check?: IntegrationCheck;
+  /** Set when the service needs the user to sign in, which LAX cannot do yet:
+   *  why, in one line. Such an integration cannot be installed. */
+  needsSignIn?: string;
   enabled: boolean;
   installed: boolean;
   builtin: boolean;

@@ -66,6 +66,8 @@ export const TOOL_KEYWORD_MAP: readonly KeywordRoute[] = [
   { keywords: /\bpreview\b/i, toolPrefixes: ["preview_document"] },
   { keywords: /telegram/i, toolPrefixes: ["telegram_"] },
   { keywords: /whats\s*app/i, toolPrefixes: ["whatsapp_"] },
+  { keywords: /\bdiscord\b/i, toolPrefixes: ["discord_"] },
+  { keywords: /\bslack\b/i, toolPrefixes: ["slack_"] },
   { keywords: /\brestart\b|\breboot\b/i, toolPrefixes: ["restart"] },
   { keywords: /check.*updates?\b|updates?\s+(the\s+)?(app|yourself)|new version|upgrade/i, tags: ["updates"] },
   { keywords: /\bmcp\b/i, toolPrefixes: ["mcp_add_server"] },

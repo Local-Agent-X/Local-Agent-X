@@ -50,6 +50,6 @@ describe("notify_user", () => {
 	it("mission_schedule_create tells the agent to send reminders with notify_user", () => {
 		expect(tool("mission_schedule_create").description).toContain(NOTIFY_USER_GUIDANCE);
 		expect(NOTIFY_USER_GUIDANCE).toMatch(/notify_user/);
-		expect(NOTIFY_USER_GUIDANCE).toMatch(/telegram_send or whatsapp_send only when the user asked/);
+		expect(NOTIFY_USER_GUIDANCE).toMatch(/telegram_send, whatsapp_send, discord_send or slack_send only when the user asked/);
 	});
 });

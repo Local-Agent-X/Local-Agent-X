@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { buildRestartPingMessage, resolveNotifyTarget, type RestartNotice } from "../src/restart-notify.js";
 import { restart } from "../src/tools/restart-tool.js";
+import { setMessagingBridge } from "../src/session/channel-registry.js";
 
 const base: RestartNotice = { channel: "telegram", target: "123", reason: "pick up new code", requestedAt: 1000, deadlineMs: 1000 + 120_000 };
 
@@ -30,6 +31,26 @@ describe("resolveNotifyTarget — channel from session id", () => {
   it("returns null for a web session when no bridge is connected", async () => {
     // No bridges connected in the test process → nothing to ping back on.
     expect(await resolveNotifyTarget({ _sessionId: "chat-web-abc" })).toBeNull();
+  });
+
+  it("routes a Discord or Slack DM session back to its owner", async () => {
+    expect(await resolveNotifyTarget({ _sessionId: "dc-111111111111111111" })).toEqual({ channel: "discord", target: "111111111111111111" });
+    expect(await resolveNotifyTarget({ _sessionId: "sl-U0OWNER01" })).toEqual({ channel: "slack", target: "U0OWNER01" });
+  });
+
+  it("falls back to a connected Discord, then Slack, owner for a web session", async () => {
+    const bot = (state: string, owner: string) => ({ getStatus: () => ({ state, botName: "b", error: null, allowedChatIds: [owner], claimWindowMsRemaining: 0 }) }) as never;
+    try {
+      setMessagingBridge("slack", bot("connected", "U0OWNER01"));
+      expect(await resolveNotifyTarget({ _sessionId: "chat-web-abc" })).toEqual({ channel: "slack", target: "U0OWNER01" });
+      setMessagingBridge("discord", bot("connected", "111111111111111111"));
+      expect(await resolveNotifyTarget({ _sessionId: "chat-web-abc" })).toEqual({ channel: "discord", target: "111111111111111111" });
+      setMessagingBridge("discord", bot("disconnected", "111111111111111111"));
+      expect(await resolveNotifyTarget({ _sessionId: "chat-web-abc" })).toEqual({ channel: "slack", target: "U0OWNER01" });
+    } finally {
+      setMessagingBridge("discord", null);
+      setMessagingBridge("slack", null);
+    }
   });
 });
 

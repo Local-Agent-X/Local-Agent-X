@@ -10,6 +10,7 @@ import type { CallContext } from "../tool-execution/context.js";
 import type { PublishKind } from "../publish-operation-table.js";
 import type { IntegrationTransport } from "../integrations/types.js";
 import type { ToolSelectionFacts } from "./tool-tags.js";
+import type { MessagingChannelDefinition } from "../session/channel-registry.js";
 
 export interface ToolRateLimit {
   maxCalls: number;
@@ -135,7 +136,7 @@ export type OutputKind = "command" | "http-body" | "file-content" | "mailbox" | 
 export type DestinationSpec = (
   | { to: "site"; arg: string; allowlisted?: true; optional?: true }
   | { to: "recipients"; args: readonly string[] }
-  | { to: "chat"; app: "Telegram" | "WhatsApp"; arg: string }
+  | { to: "chat"; app: MessagingChannelDefinition["displayName"]; arg: string }
   | { to: "user"; message?: true }
   | { to: "service"; name: string }
   | { to: "model" }

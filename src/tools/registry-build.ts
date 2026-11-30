@@ -41,6 +41,7 @@ import { emailTools } from "./email-tools.js";
 import { calendarTools } from "./calendar-tools.js";
 import { telegramTools } from "./telegram-tools.js";
 import { whatsappTools } from "./whatsapp-tools.js";
+import { botChannelSendTools } from "./bot-channel-send-tools.js";
 import { restartTools } from "./restart-tool.js";
 import { updateTools } from "./update-tools.js";
 import { showUnblockControlTool } from "./unblock-control-tool.js";
@@ -81,7 +82,7 @@ export const allTools: ToolDefinition[] = applyPrompts([
   youtubeAnalyzeTool, createPageTool, extractSiteAssetsTool, connectorCreateTool, appServeBackendTool,
   ...processTools,
   ...spreadsheetTools, ...documentTools, ...presentationTools, ...pdfTools, ...chartTools, brandTool, skinTool, ...previewTools,
-  ...emailTools, ...calendarTools, ...telegramTools, ...whatsappTools, ...clipboardTools, ...sqlTools,
+  ...emailTools, ...calendarTools, ...telegramTools, ...whatsappTools, ...botChannelSendTools, ...clipboardTools, ...sqlTools,
   ...taskTools, wrapUpTool, ...planTools, ...autopilotTools, ...opTools,
   ...restartTools, ...updateTools, showUnblockControlTool,
   {

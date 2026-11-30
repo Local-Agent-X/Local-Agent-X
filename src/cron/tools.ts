@@ -19,7 +19,7 @@ import { inboxAgentNote } from "../inbox/producers.js";
 export const NOTIFY_USER_GUIDANCE =
   "A reminder, or anything the user should hear when the mission runs, goes to them with notify_user " +
   "(their inbox, and their phone rings for it): write the prompt as 'Call notify_user with title \"Reminder: ...\"'. " +
-  "Use telegram_send or whatsapp_send only when the user asked for that channel.";
+  "Use telegram_send, whatsapp_send, discord_send or slack_send only when the user asked for that channel.";
 
 /** How a one-time mission is made (mission_schedule_create `once`). */
 export const ONE_TIME_GUIDANCE =

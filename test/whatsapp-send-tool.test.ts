@@ -77,4 +77,13 @@ describe("whatsapp_send — boundary + confinement", () => {
     expect(r.isError).toBeFalsy();
     expect(sent.map((s) => s.to)).toEqual(["+1 (650) 555-0199"]);
   });
+
+  it("skips the same text to the same number inside the window, however the number is written", async () => {
+    const { bridge, sent } = stubBridge({ phone: "15551234567" });
+    setWhatsAppBridgeInstance(bridge);
+    expect((await whatsappSend.execute({ text: "hi foxtrot" })).isError).toBeFalsy();
+    const again = await whatsappSend.execute({ text: "hi foxtrot", phone: "+1 555 123 4567" });
+    expect(again.metadata).toMatchObject({ skipped: "duplicate" });
+    expect(sent).toHaveLength(1);
+  });
 });

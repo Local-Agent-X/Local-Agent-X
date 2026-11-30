@@ -71,7 +71,8 @@ export function buildRestartPingMessage(n: RestartNotice, now: number): string {
 /**
  * Resolve who to ping back. Prefer the channel the request came in on (derived
  * from the session id: tg-<chatId> / wa-<phone>). For a web/in-app request,
- * fall back to the configured owner on a connected bridge (Telegram first).
+ * fall back to the configured owner on a connected bridge (Telegram, then
+ * WhatsApp, Discord, Slack).
  */
 export async function resolveNotifyTarget(
   args: Record<string, unknown>,
@@ -89,6 +90,10 @@ export async function resolveNotifyTarget(
   if (wa) {
     const st = await wa.getStatus();
     if (st.state === "connected" && st.phone) return { channel: "whatsapp", target: st.phone };
+  }
+  for (const channel of ["discord", "slack"] as const) {
+    const status = getMessagingBridge(channel)?.getStatus();
+    if (status?.state === "connected" && status.allowedChatIds[0]) return { channel, target: status.allowedChatIds[0] };
   }
   return null;
 }

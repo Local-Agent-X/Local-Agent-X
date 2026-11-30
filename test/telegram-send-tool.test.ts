@@ -83,4 +83,13 @@ describe("telegram_send — boundary + confinement", () => {
     expect(r.isError).toBeFalsy();
     expect(sent.map((s) => s.chatId)).toEqual(["456"]);
   });
+
+  it("skips the same text to the same chats inside the window", async () => {
+    const { bridge, sent } = stubBridge({ allowedChatIds: ["123"] });
+    setTelegramBridgeInstance(bridge);
+    expect((await telegramSend.execute({ text: "hi foxtrot" })).isError).toBeFalsy();
+    const again = await telegramSend.execute({ text: "hi foxtrot" });
+    expect(again.metadata).toMatchObject({ skipped: "duplicate" });
+    expect(sent).toHaveLength(1);
+  });
 });

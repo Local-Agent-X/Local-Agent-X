@@ -13,7 +13,7 @@ code lines (comments and blank lines are free; tiers, not raw counts, so trivial
 *Oversized*: non-test files over 350 code lines and functions (`file#function`) over 100 of
 their own — the source-hygiene caps; each is held at its size in `.code-size-ratchet`.
 
-**Totals:** 80 top-level dirs · 80 live · 0 with no live importer · 2327 non-test source files · 54 oversized · 282 nearing the size cap.
+**Totals:** 80 top-level dirs · 80 live · 0 with no live importer · 2329 non-test source files · 54 oversized · 281 nearing the size cap.
 
 ## Live directories (by how wired-in they are)
 
@@ -21,9 +21,9 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 |---|--:|--:|:--:|--:|
 | `src/ops/` | 206 | 33 | XL | 1 |
 | `src/security/` | 181 | 68 | XL | 2 |
-| `src/tools/` | 166 | 276 | XL | 5 |
+| `src/tools/` | 166 | 278 | XL | 5 |
 | `src/tool-execution/` | 124 | 95 | XL | 2 |
-| `src/session/` | 115 | 18 | L |  |
+| `src/session/` | 117 | 18 | L |  |
 | `src/workspace/` | 106 | 4 | M |  |
 | `src/canonical-loop/` | 101 | 309 | XL | 6 |
 | `src/util/` | 92 | 5 | S |  |
@@ -84,16 +84,16 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/credentials/` | 6 | 1 | S |  |
 | `src/publish-review/` | 6 | 10 | M |  |
 | `src/webrtc/` | 6 | 1 | S |  |
+| `src/discord-bridge/` | 4 | 4 | M |  |
 | `src/embedding-providers/` | 4 | 8 | M |  |
 | `src/hooks/` | 4 | 4 | M |  |
 | `src/language-intel/` | 4 | 7 | M |  |
 | `src/routing/` | 4 | 6 | M |  |
+| `src/slack-bridge/` | 4 | 4 | M |  |
 | `src/types/` | 4 | 3 | S |  |
-| `src/discord-bridge/` | 3 | 4 | M |  |
 | `src/ios/` | 3 | 5 | S |  |
 | `src/phone-push/` | 3 | 5 | M |  |
 | `src/skins/` | 3 | 5 | M |  |
-| `src/slack-bridge/` | 3 | 4 | M |  |
 | `src/llm-dispatch/` | 2 | 3 | M |  |
 | `src/manifest-generator/` | 2 | 8 | M |  |
 | `src/agent-migration/` | 1 | 9 | M |  |
@@ -594,7 +594,6 @@ job. Comments are free: never cut them to fit.
 - `src/tools/image-tools/edit-image.ts#editImageTool.execute` — 60+ own code lines (cap 100)
 - `src/tools/process-tools-defs.ts#processRestartTool.execute` — 60+ own code lines (cap 100)
 - `src/tools/project-tools.ts#createProjectTools` — 60+ own code lines (cap 100)
-- `src/tools/telegram-tools.ts#telegramSend.execute` — 60+ own code lines (cap 100)
 - `src/voice/audio-ws.ts#ws.on:callback@208` — 60+ own code lines (cap 100)
 - `src/voice/voice-session/index.ts#createVoiceSessionFactory:returned` — 60+ own code lines (cap 100)
 - `src/voice/voice-session/settings.ts#resolveVoiceSettings` — 60+ own code lines (cap 100)

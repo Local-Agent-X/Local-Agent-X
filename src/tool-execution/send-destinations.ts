@@ -19,7 +19,7 @@ export type Destination =
   | { kind: "service"; name: string }
   /** A messaging chat the tool may reach only because the user authorized it
    *  in Settings; an empty id is the owner's own configured chat. */
-  | { kind: "chat"; app: "Telegram" | "WhatsApp"; id: string }
+  | { kind: "chat"; app: Extract<DestinationSpec, { to: "chat" }>["app"]; id: string }
   | { kind: "unknown"; label: string };
 
 /** The site a URL reaches; a bare host ("acme.com/apply") is read as https. */

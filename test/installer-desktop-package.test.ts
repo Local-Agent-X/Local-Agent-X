@@ -3,7 +3,9 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { acquireDesktopPackage, DESKTOP_FEED_ROOT } from "../scripts/installer/desktop-package.mjs";
+import {
+  acquireDesktopPackage, compareDesktopVersions, DESKTOP_FEED_ROOT, DesktopPackageUnavailable,
+} from "../scripts/installer/desktop-package.mjs";
 import { findWindowsDesktop, windowsDesktopCandidates } from "../scripts/installer/windows-desktop-location.mjs";
 
 const roots: string[] = [];
@@ -149,5 +151,76 @@ describe("installer downloads survive a dropped connection and name the cause", 
       platform: "win32", arch: "x64", retryDelayMs: 0, fetchImpl: async () => { calls += 1; return new Response("nope", { status: 404 }); },
     })).rejects.toThrow(/\(404\)/);
     expect(calls).toBe(1);
+  });
+});
+
+// A feed with nothing to take is not a feed that was tampered with: a caller
+// may go on without the app on the first, and must refuse on the second.
+describe("what the feed cannot offer, and what it got wrong", () => {
+  const unavailable = (call: Promise<unknown>) => expect(call).rejects.toBeInstanceOf(DesktopPackageUnavailable);
+
+  it("an HTTP error, a dropped connection, or no artifact for this platform is DesktopPackageUnavailable", async () => {
+    await unavailable(acquireDesktopPackage({
+      platform: "linux", arch: "x64", retryDelayMs: 0, fetchImpl: async () => new Response("", { status: 404 }),
+    }));
+    await unavailable(acquireDesktopPackage({
+      platform: "linux", arch: "x64", retryDelayMs: 0, fetchImpl: async () => { throw new TypeError("fetch failed"); },
+    }));
+    const metadata = `version: 0.5.3\nfiles:\n  - url: Local-Agent-X-Desktop-0.5.3-linux-arm64.AppImage\n    sha512: ${Buffer.alloc(64).toString("base64")}\n`;
+    await unavailable(acquireDesktopPackage({ platform: "linux", arch: "x64", fetchImpl: async () => new Response(metadata) }));
+  });
+
+  it("a feed older than notOlderThan is DesktopPackageUnavailable, and nothing is downloaded", async () => {
+    const fixture = feed("win32", "x64", Buffer.from("old"));
+    const call = acquireDesktopPackage({
+      platform: "win32", arch: "x64", fetchImpl: fixture.fetchImpl, notOlderThan: "0.5.16",
+    });
+    await unavailable(call);
+    await expect(call).rejects.toThrow("The desktop feed offers 0.5.3, older than the installed 0.5.16.");
+    expect(fixture.calls).toEqual([`${DESKTOP_FEED_ROOT}/latest.yml`]);
+  });
+
+  it("the same or a newer version than notOlderThan is taken", async () => {
+    for (const installed of ["0.5.3", "0.5.2", "0.4.99"]) {
+      const root = mkdtempSync(join(tmpdir(), "lax-package-test-"));
+      roots.push(root);
+      const fixture = feed("win32", "x64", Buffer.from("same"));
+      const acquired = await acquireDesktopPackage({
+        platform: "win32", arch: "x64", fetchImpl: fixture.fetchImpl, temporaryRoot: root, notOlderThan: installed,
+      });
+      expect(acquired.version).toBe("0.5.3");
+      acquired.cleanup();
+    }
+  });
+
+  it("a SHA-512 mismatch or metadata that does not parse is a plain refusal", async () => {
+    const root = mkdtempSync(join(tmpdir(), "lax-package-test-"));
+    roots.push(root);
+    const fixture = feed("win32", "x64", Buffer.from("expected"));
+    const tampered = acquireDesktopPackage({
+      platform: "win32", arch: "x64", temporaryRoot: root,
+      fetchImpl: async (url: string) => url.endsWith(".yml") ? fixture.fetchImpl(url) : new Response("tampered"),
+    });
+    await expect(tampered).rejects.toThrow("SHA-512");
+    await expect(tampered).rejects.not.toBeInstanceOf(DesktopPackageUnavailable);
+    const garbled = acquireDesktopPackage({ platform: "win32", arch: "x64", fetchImpl: async () => new Response("not: yaml") });
+    await expect(garbled).rejects.toThrow("no valid version");
+    await expect(garbled).rejects.not.toBeInstanceOf(DesktopPackageUnavailable);
+  });
+});
+
+describe("compareDesktopVersions", () => {
+  it.each([
+    ["0.5.1", "0.5.16", -1],
+    ["0.5.16", "0.5.1", 1],
+    ["0.10.0", "0.9.9", 1],
+    ["1.0.0", "1.0.0", 0],
+    ["1.0.0-beta.2", "1.0.0", -1],
+    ["1.0.0", "1.0.0-beta.2", 1],
+    ["1.0.0-beta.2", "1.0.0-beta.10", -1],
+    ["1.0.0-alpha", "1.0.0-beta", -1],
+    ["1.0.0-beta", "1.0.0-beta.1", -1],
+  ])("%s against %s is %d", (left, right, expected) => {
+    expect(Math.sign(compareDesktopVersions(left, right))).toBe(expected);
   });
 });

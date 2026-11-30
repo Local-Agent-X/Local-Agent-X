@@ -65,12 +65,18 @@ export function createReporter({ ipcMode = false, stdout = process.stdout, conso
   const log = (message) => emitLog("info", "[install]", "log", message);
   const ok = (message) => emitLog("ok", "[ok]", "log", message);
   const warn = (message) => emitLog("warn", "[warn]", "warn", message);
+  // The current step goes without its component, recorded for the summary and
+  // the install report. A required step that can still go without (the Linux
+  // desktop app while no AppImage is published) calls this instead of fail.
+  const degrade = (message) => {
+    warn(`${message} — continuing without it; the app will run with this feature unavailable.`);
+    degraded.push({ step: currentStepId, message });
+    sortDegraded();
+  };
   const fail = (message) => {
     const required = currentStepId ? STEP_REQUIRED.get(currentStepId) !== false : true;
     if (!required) {
-      warn(`${message} — continuing without it; the app will run with this feature unavailable.`);
-      degraded.push({ step: currentStepId, message });
-      sortDegraded();
+      degrade(message);
       stepDone(currentStepId);
       return;
     }
@@ -88,7 +94,7 @@ export function createReporter({ ipcMode = false, stdout = process.stdout, conso
     exit(1);
   };
   api = {
-    ipcMode, ipc, step, stepDone, log, ok, warn, fail, abort, degraded,
+    ipcMode, ipc, step, stepDone, log, ok, warn, fail, degrade, abort, degraded,
     currentStep: () => currentStepId,
     attachStepLifecycle: (lifecycle) => { stepLifecycle = lifecycle; },
     attachRequiredFailure: (handler) => { requiredFailure = handler; },

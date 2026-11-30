@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { EMBED_MODEL, NODE_MAJOR_MIN } from "./contract.mjs";
 import { resolvePosixShell } from "./windows-tools.mjs";
 import { findWindowsDesktop } from "./windows-desktop-location.mjs";
+import { linuxDesktopPaths, linuxDesktopSupported } from "./linux-desktop.mjs";
 
 const present = (value) => value ? "present" : "absent";
 
@@ -41,7 +42,15 @@ function verifyConfig(context) {
 
 function verifyDesktop(context) {
   const { env = process.env, platform, processes } = context;
-  if (env.LAX_SKIP_APP || platform === "linux") return "present";
+  if (env.LAX_SKIP_APP) return "present";
+  if (platform === "linux") {
+    if (!linuxDesktopSupported(context.arch || process.arch)) return "present";
+    const { appImage } = linuxDesktopPaths(context.homeDirectory || homedir());
+    // Execute bits are read from the host's own filesystem, which on Windows
+    // (where the unit tests run) has none to read.
+    const executable = (path) => process.platform === "win32" || (statSync(path).mode & 0o111) !== 0;
+    return present(existsSync(appImage) && executable(appImage));
+  }
   if (platform === "darwin") {
     const apps = [
       "/Applications/Local Agent X.app",

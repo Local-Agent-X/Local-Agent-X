@@ -2,6 +2,7 @@ import { app, ipcMain, type IpcMainInvokeEvent } from "electron";
 import { autoUpdater } from "electron-updater";
 
 import { LINUX_INSTALL_DOCS_URL, LINUX_REINSTALL_COMMAND } from "./contract/linux-install";
+import { recordLinuxInstalledVersion } from "./linux-installed-version";
 import { setQuitting, stopServer } from "./server-process";
 import { getMainWindow } from "./window";
 
@@ -212,6 +213,9 @@ const adapter = createNativeUpdater({
 });
 
 export function initializeNativeUpdater(): void {
+  // Linux: a relaunched AppImage, after updating itself, tells the installer
+  // which version is now installed (linux-installed-version.ts).
+  recordLinuxInstalledVersion({ platform: process.platform, packaged: app.isPackaged, appImage: process.env.APPIMAGE, version: app.getVersion() });
   adapter.initialize();
 }
 

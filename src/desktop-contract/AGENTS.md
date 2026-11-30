@@ -18,6 +18,7 @@
 | `DESKTOP_ENV` | `desktop/src/server-process.ts` (sets), the server modules that read each name | `test/desktop-server-contract.test.ts` |
 | `validJournal` | `src/update-rollback.ts`, `desktop/src/rollback-journal-heal.ts` | `src/update-rollback.test.ts`, `desktop/src/rollback-journal-heal.test.ts` |
 | `managedRuntimeDir()` | `RUNTIME_NODE_PATH_AUGMENTS` in `scripts/installer/process-tools.mjs` | `test/native-node-path-parity.test.ts` |
+| `linux-install.ts` | the installer's copy, `scripts/installer/linux-install.mjs` (run `node scripts/check-installer-copies.mjs --sync`) | `check:installer-copies`, `test/installer-copies.test.ts` |
 
 ## Tests
 `npx vitest run src/desktop-contract test/desktop-server-contract.test.ts` (PowerShell on Windows)

@@ -103,7 +103,10 @@ if [ "$(uname -s)" = "Darwin" ]; then
   FILES+=("$HOME/Applications/Uninstall Local Agent X.command")
   FILES+=("$HOME/Library/LaunchAgents/com.localagentx.desktop.plist")
 else
+  # The desktop app's menu entry and icon (scripts/installer/linux-desktop.mjs);
+  # the AppImage itself is in ~/.local/share/local-agent-x, removed above.
   FILES+=("$HOME/.local/share/applications/local-agent-x.desktop")
+  FILES+=("$HOME/.local/share/icons/local-agent-x.png")
   FILES+=("$HOME/.config/autostart/local-agent-x.desktop")
 fi
 
@@ -158,6 +161,11 @@ for f in ${FILES+"${FILES[@]}"}; do
   if [ "$DRY_RUN" = "1" ]; then REMOVED+=("[dry-run] file -> $f")
   else rm -f "$f" && REMOVED+=("file -> $f"); fi
 done
+
+# Menus that cache entries drop the removed one at once.
+if [ "$(uname -s)" != "Darwin" ] && [ "$DRY_RUN" != "1" ] && command -v update-desktop-database >/dev/null 2>&1; then
+  update-desktop-database "$HOME/.local/share/applications" >/dev/null 2>&1 || true
+fi
 
 if [ "$DELETE_DATA" = "1" ]; then
   remove_path "$LAX_DIR" "data directory"

@@ -30,15 +30,59 @@ export function parseMetadata(text) {
   return { version, files };
 }
 
+// The feed each platform's electron-builder run publishes, and the artifact
+// in it the installer takes. desktop/package.json's artifactName makes the names.
+const FEEDS = {
+  darwin: { metadataName: "latest-mac.yml", os: "mac", extension: "zip" },
+  win32: { metadataName: "latest.yml", os: "win", extension: "exe" },
+  linux: { metadataName: "latest-linux.yml", os: "linux", extension: "AppImage" },
+};
+
 function expectedArtifact(version, platform, arch) {
-  const os = platform === "darwin" ? "mac" : "win";
-  const extension = platform === "darwin" ? "zip" : "exe";
+  const { os, extension } = FEEDS[platform];
   return `Local-Agent-X-Desktop-${version}-${os}-${arch}.${extension}`;
 }
 
+/**
+ * The feed has nothing this install can take: it is not published, cannot be
+ * reached, does not name this platform's artifact, or offers a version older
+ * than `notOlderThan`. Unlike a SHA-512 mismatch or malformed metadata, none
+ * of this says the feed was tampered with, so a caller may go on without it.
+ */
+export class DesktopPackageUnavailable extends Error {}
+
+/** Semver precedence for the feed's versions: negative when `left` is older. */
+export function compareDesktopVersions(left, right) {
+  const split = (version) => {
+    const [core, prerelease = ""] = version.split(/-(.*)/s);
+    return { numbers: core.split(".").map(Number), prerelease };
+  };
+  const a = split(left);
+  const b = split(right);
+  for (let index = 0; index < 3; index += 1) {
+    if (a.numbers[index] !== b.numbers[index]) return a.numbers[index] < b.numbers[index] ? -1 : 1;
+  }
+  if (a.prerelease === b.prerelease) return 0;
+  if (!a.prerelease || !b.prerelease) return a.prerelease ? -1 : 1;
+  const x = a.prerelease.split(".");
+  const y = b.prerelease.split(".");
+  for (let index = 0; index < Math.min(x.length, y.length); index += 1) {
+    if (x[index] === y[index]) continue;
+    const numeric = /^\d+$/.test(x[index]) && /^\d+$/.test(y[index]);
+    if (numeric) return Number(x[index]) < Number(y[index]) ? -1 : 1;
+    return x[index] < y[index] ? -1 : 1;
+  }
+  return x.length < y.length ? -1 : 1;
+}
+
 async function fetchOk(url, fetchImpl, retryDelayMs) {
-  const response = await fetchWithRetry(url, { fetchImpl, init: { redirect: "follow" }, retryDelayMs });
-  if (!response.ok) throw new Error(`Desktop package request failed (${response.status}) for ${url}.`);
+  let response;
+  try {
+    response = await fetchWithRetry(url, { fetchImpl, init: { redirect: "follow" }, retryDelayMs });
+  } catch (error) {
+    throw new DesktopPackageUnavailable(error.message);
+  }
+  if (!response.ok) throw new DesktopPackageUnavailable(`Desktop package request failed (${response.status}) for ${url}.`);
   return response;
 }
 
@@ -48,17 +92,20 @@ export async function acquireDesktopPackage({
   fetchImpl = globalThis.fetch,
   temporaryRoot = tmpdir(),
   retryDelayMs,
+  notOlderThan = null,
 }) {
-  if (!["darwin", "win32"].includes(platform)) throw new Error(`Unsupported desktop package platform: ${platform}`);
+  if (!Object.hasOwn(FEEDS, platform)) throw new Error(`Unsupported desktop package platform: ${platform}`);
   if (!["x64", "arm64"].includes(arch)) throw new Error(`Unsupported desktop package architecture: ${arch}`);
   if (typeof fetchImpl !== "function") throw new Error("HTTPS download support is unavailable.");
-  const metadataName = platform === "darwin" ? "latest-mac.yml" : "latest.yml";
-  const metadataUrl = `${DESKTOP_FEED_ROOT}/${metadataName}`;
+  const metadataUrl = `${DESKTOP_FEED_ROOT}/${FEEDS[platform].metadataName}`;
   const metadataResponse = await fetchOk(metadataUrl, fetchImpl, retryDelayMs);
   const metadata = parseMetadata(await metadataResponse.text());
+  if (notOlderThan && compareDesktopVersions(metadata.version, notOlderThan) < 0) {
+    throw new DesktopPackageUnavailable(`The desktop feed offers ${metadata.version}, older than the installed ${notOlderThan}.`);
+  }
   const artifactName = expectedArtifact(metadata.version, platform, arch);
   const entry = metadata.files.find((file) => file.url === artifactName);
-  if (!entry) throw new Error(`Desktop metadata does not contain the expected ${artifactName}.`);
+  if (!entry) throw new DesktopPackageUnavailable(`Desktop metadata does not contain the expected ${artifactName}.`);
   if (basename(entry.url) !== entry.url || entry.url.includes("..") || /[\\/]/.test(entry.url)) {
     throw new Error("Desktop metadata contains an unsafe package path.");
   }

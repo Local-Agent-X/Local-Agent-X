@@ -15,7 +15,8 @@
 // text so the user sees something instead of an empty bubble.
 
 import type { AdapterReport } from "../../adapter-contract.js";
-import type { ProviderRequest } from "../../../providers/adapter/types.js";
+import type { ProviderRequest, StreamChunk } from "../../../providers/adapter/types.js";
+import { carriedErrorFields } from "../../../provider-error.js";
 import { hasInjects } from "../../../agent-loop/inject-queue.js";
 import { isLocalModelEndpoint } from "../../../local-runtimes/model-endpoint.js";
 import { markServingChat } from "../../../local-runtimes/residency.js";
@@ -24,7 +25,7 @@ import { refusalError } from "../model-stop.js";
 import { extractToolCallsFromText } from "../tool-call-text-extractor.js";
 import { parseArgs } from "../tool-call-text-repair.js";
 import { createDegenerateStreamGuard, DEGENERATE_STOP, DEGENERATE_STREAM_STOP_REASON, isRuntimeDegenerateAbort } from "../stream-guards.js";
-import { withTransportRetry } from "../transport-retry.js";
+import { forwardRetryNotice, withTransportRetry } from "../transport-retry.js";
 import { chatTransportFor } from "./chat-transport.js";
 import type { StreamOnceResult } from "./types.js";
 
@@ -85,6 +86,7 @@ export async function streamOnce(
         out.interruptedByInject = true;
         break;
       }
+      if (forwardRetryNotice(ev, report)) continue;
       if (ev.type === "text") {
         if (!ev.delta) continue;
         out.assembledText += ev.delta;
@@ -136,15 +138,7 @@ export async function streamOnce(
         continue;
       }
       if (ev.type === "error") {
-        const message = ev.message ?? "transport error";
-        // The runtime stopped a looping reply itself: the guard's event, one
-        // layer down, so the guard's outcome — not a failed op.
-        if (isRuntimeDegenerateAbort(message)) {
-          stopDegenerate(out, report, req.model, message, "runtime");
-          break;
-        }
-        if (!out.firstError) out.firstError = { code: "transport_error", message };
-        report({ kind: "error", code: "transport_error", message, retryable: false });
+        if (recordStreamError(out, report, req.model, ev)) break;
         continue;
       }
       if (ev.type === "done") {
@@ -168,6 +162,28 @@ export async function streamOnce(
   out.rawText = out.assembledText;
   if (!deps.keepCutOffReasoning) promoteCutOffReasoning(out, report);
   return out;
+}
+
+/**
+ * The transport's error event. The runtime stopping a looping reply itself is
+ * the guard's event, one layer down, so the guard's outcome, not a failed op;
+ * anything else is the turn's error, reported with what the provider's reply
+ * said (its status, its wait, its code). Returns whether the stream stops here.
+ */
+function recordStreamError(
+  out: StreamOnceResult,
+  report: (r: AdapterReport) => void,
+  model: string,
+  ev: Extract<StreamChunk, { type: "error" }>,
+): boolean {
+  const message = ev.message ?? "transport error";
+  if (isRuntimeDegenerateAbort(message)) {
+    stopDegenerate(out, report, model, message, "runtime");
+    return true;
+  }
+  if (!out.firstError) out.firstError = { code: "transport_error", message };
+  report({ kind: "error", code: "transport_error", message, retryable: false, ...carriedErrorFields(ev) });
+  return false;
 }
 
 /**

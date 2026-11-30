@@ -19,6 +19,7 @@ import type {
   ToolCall,
   ToolDescriptor,
 } from "./contract-types.js";
+import type { ProviderErrorFields } from "../provider-error.js";
 
 // Re-export the value-shape types so adapter authors can pull everything
 // from a single import surface.
@@ -145,7 +146,17 @@ export type AdapterReport =
    */
   | { kind: "tool_observed"; tool: string }
   | { kind: "message_finalized"; message: CanonicalMessage }
-  | { kind: "error"; code: string; message: string; retryable: boolean };
+  /**
+   * The provider refused or dropped the request before any output and the
+   * adapter is about to re-send it (adapters/transport-retry.ts): `attempt` of
+   * `of`, after `waitMs`, for `reason` (the failure's category). A status, not
+   * content: the loop shows it as one and nothing about the turn changes.
+   * Consumers that don't handle it ignore it, same as `heartbeat`.
+   */
+  | { kind: "retry_notice"; attempt: number; of: number; waitMs: number; reason: string }
+  /** `statusCode`, `retryAfterMs`, `providerCode`: what the provider's reply
+   *  said, carried from the transport's error event where it had them. */
+  | ({ kind: "error"; code: string; message: string; retryable: boolean } & ProviderErrorFields);
 
 /**
  * Error `code` for a request an adapter measured as too big for the model's

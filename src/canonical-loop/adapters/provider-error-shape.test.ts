@@ -2,8 +2,8 @@
 // the reply said: its HTTP status, the wait it asked for, its error code.
 //
 // The retry seam (canonical-loop/adapters/transport-retry.ts) classifies an
-// error by its status first, and a later change can honour the provider's
-// wait; both need every wire to put those on its error event, not only the
+// error by its status first and waits at least the provider's wait; both
+// need every wire to put those on its error event, not only the
 // one a bug showed up on (AGENTS.md: a model-path change lands for every
 // provider). So every provider is listed here with the file that opens its
 // HTTP request, a new provider fails until it has a row, and each wire is
@@ -15,6 +15,18 @@ import { fileURLToPath } from "node:url";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { PROVIDER_IDS, type ProviderId } from "../../providers/provider-ids.js";
 import type { ProviderErrorFields } from "../../provider-error.js";
+import type { AdapterReport, TurnInput } from "../adapter-contract.js";
+
+// The adapters call the retry seam without a delay of their own; here it waits
+// nothing, so a provider's 7 s is asked for and not slept through.
+vi.mock("./transport-retry.js", async (importOriginal) => {
+  const real = await importOriginal<typeof import("./transport-retry.js")>();
+  return {
+    ...real,
+    withTransportRetry: <T extends { type: string }>(make: () => AsyncIterable<T>, opts: Parameters<typeof real.withTransportRetry>[1]) =>
+      real.withTransportRetry(make, { ...opts, delay: async () => {} }),
+  };
+});
 
 const SRC = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 
@@ -186,5 +198,100 @@ describe("a provider's refused request", () => {
       if (ev.type === "error") event = ev as unknown as ErrorEvent;
     }
     expect(event).toMatchObject({ statusCode: 429, retryAfterMs: 1_800_000, providerCode: "usage_limit_reached" });
+  });
+});
+
+// Each adapter's loop over the retry seam: where a re-send's notice becomes a
+// status report and a refusal's status and wait reach the turn loop. Every
+// provider is listed with the call site that serves it, so a new provider
+// fails until it has one.
+type CallSite = "anthropic stream-consume" | "codex" | "gemini-native" | "openai-compat stream-once";
+const CALL_SITE_FILES: Record<CallSite, string> = {
+  "anthropic stream-consume": "canonical-loop/adapters/anthropic/stream-consume.ts",
+  codex: "canonical-loop/adapters/codex.ts",
+  "gemini-native": "canonical-loop/adapters/gemini-native.ts",
+  "openai-compat stream-once": "canonical-loop/adapters/openai-compat/stream-once.ts",
+};
+const PROVIDER_CALL_SITES: Record<ProviderId, CallSite> = {
+  codex: "codex",
+  xai: "openai-compat stream-once",
+  openai: "openai-compat stream-once",
+  anthropic: "anthropic stream-consume",
+  "anthropic-api": "anthropic stream-consume",
+  local: "openai-compat stream-once",
+  "ollama-cloud": "openai-compat stream-once",
+  gemini: "gemini-native",
+  cerebras: "openai-compat stream-once",
+  custom: "openai-compat stream-once",
+};
+
+const turn: TurnInput = { opId: "op-notice", turnIdx: 0, messages: [{ messageId: "m0", role: "user", content: { text: "hi" } }], tools: [] };
+
+/** A transport that refuses every request the same way. */
+function refusing(fields: ProviderErrorFields) {
+  return {
+    async *stream() {
+      yield { type: "error", code: `http_${fields.statusCode}`, message: "slow down", retryable: false, ...fields };
+      yield { type: "done" };
+    },
+  };
+}
+
+/** The reports one call site makes for a provider that refuses every request. */
+async function reportsOf(site: CallSite, status: number, retryAfterSeconds?: number): Promise<AdapterReport[]> {
+  const reports: AdapterReport[] = [];
+  const report = (r: AdapterReport) => { reports.push(r); };
+  const fields: ProviderErrorFields = { statusCode: status, ...(retryAfterSeconds ? { retryAfterMs: retryAfterSeconds * 1000 } : {}) };
+  const transport = refusing(fields) as never;
+  if (site === "anthropic stream-consume") {
+    const { AnthropicAdapter } = await import("./anthropic.js");
+    await new AnthropicAdapter({ transport, model: "claude-sonnet-4-6" }).runTurn(turn, report);
+  } else if (site === "codex") {
+    const { CodexAdapter } = await import("./codex.js");
+    await new CodexAdapter({ transport, model: "gpt-5.5" }).runTurn(turn, report);
+  } else if (site === "gemini-native") {
+    const { GeminiNativeAdapter } = await import("./gemini-native.js");
+    await new GeminiNativeAdapter({ transport, model: "gemini-3.1-pro-preview", apiKey: "k" }).runTurn(turn, report);
+  } else {
+    const { streamOnce } = await import("./openai-compat/stream-once.js");
+    const headers = { "content-type": "application/json", ...(retryAfterSeconds ? { "retry-after": String(retryAfterSeconds) } : {}) };
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(BODY["openai-http"](status), { status, headers })));
+    await streamOnce({ ...providerReq("https://api.example.test/v1"), signal: signal() }, report, { isAborted: () => false });
+  }
+  return reports;
+}
+
+describe("an adapter whose provider refuses before any answer", () => {
+  it("has a call site listed for every provider, each forwarding the notice", () => {
+    expect(Object.keys(PROVIDER_CALL_SITES).sort()).toEqual([...PROVIDER_IDS].sort());
+    for (const file of Object.values(CALL_SITE_FILES)) {
+      expect(readFileSync(join(SRC, file), "utf8"), file).toContain("forwardRetryNotice(ev, report)");
+    }
+  });
+
+  describe.each(Object.keys(CALL_SITE_FILES) as CallSite[])("at %s", (site) => {
+    it("reports a notice before each re-send, as status and never as content", async () => {
+      const reports = await reportsOf(site, 503);
+      expect(reports.filter((r) => r.kind === "retry_notice")).toEqual([
+        { kind: "retry_notice", attempt: 2, of: 3, waitMs: expect.any(Number), reason: "overload" },
+        { kind: "retry_notice", attempt: 3, of: 3, waitMs: expect.any(Number), reason: "overload" },
+      ]);
+      expect(reports.some((r) => r.kind === "stream_chunk" || r.kind === "reasoning_chunk")).toBe(false);
+      expect(reports.find((r) => r.kind === "error")).toMatchObject({ kind: "error", statusCode: 503 });
+    });
+
+    it("waits the provider's Retry-After, and the error it reports in the end carries that wait", async () => {
+      const reports = await reportsOf(site, 429, 7);
+      const notices = reports.filter((r) => r.kind === "retry_notice");
+      expect(notices).toHaveLength(2);
+      for (const n of notices) expect(n).toMatchObject({ waitMs: 7_000, reason: "rateLimit" });
+      expect(reports.find((r) => r.kind === "error")).toMatchObject({ kind: "error", statusCode: 429, retryAfterMs: 7_000 });
+    });
+
+    it("does not wait out a 90 s Retry-After inside the call: no notice, the wait on the error", async () => {
+      const reports = await reportsOf(site, 429, 90);
+      expect(reports.some((r) => r.kind === "retry_notice")).toBe(false);
+      expect(reports.find((r) => r.kind === "error")).toMatchObject({ kind: "error", statusCode: 429, retryAfterMs: 90_000 });
+    });
   });
 });

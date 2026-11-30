@@ -268,6 +268,15 @@ export type ServerEvent =
   // is the human-readable stage name; `elapsedMs` (optional) is time since
   // the prepare phase began, for clients that flag a slow step.
   | { type: "prepare_progress"; step: string; elapsedMs?: number }
+  // The model provider refused or dropped the request before any answer and
+  // it will be re-sent at `retryAt` (epoch ms, the server's clock), `waitMs`
+  // after it was decided: try `attempt` of `of`. A client counts down from
+  // `waitMs` on its own clock, which need not agree with the server's. `durable: false` is the model call's own quick
+  // retry; `true` is the op parked until the provider is back (the user can
+  // press Stop). `reason` is the failure's category, never the provider's
+  // words. A transient status line: the next content, tool call, error or
+  // done supersedes it. Never changes the provider or model.
+  | { type: "provider_retry"; attempt: number; of: number; waitMs: number; retryAt: number; reason: string; durable: boolean; opId?: string }
   // Session-scoped notice that THIS turn is running on `provider`/`model`.
   // `rerouted` is true when the turn did not land on the provider the session
   // asked for — `requestedProvider` names what was asked for and `reason`

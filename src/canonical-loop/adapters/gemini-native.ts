@@ -21,7 +21,8 @@ import { finalizeAssistantRow } from "./finalize-assistant.js";
 import { reasoningPayload, replayableReasoning } from "./row-reasoning.js";
 import type { GeminiCallSignatures } from "./gemini-native-transport.js";
 import { parseArgs } from "./tool-call-text-repair.js";
-import { withTransportRetry } from "./transport-retry.js";
+import { forwardRetryNotice, withTransportRetry } from "./transport-retry.js";
+import { carriedErrorFields } from "../../provider-error.js";
 
 export const GEMINI_NATIVE_ADAPTER_NAME = "gemini-native";
 export const GEMINI_NATIVE_ADAPTER_VERSION = "1.0.0";
@@ -102,6 +103,7 @@ export class GeminiNativeAdapter implements Adapter {
             try { this.aborter?.abort(); } catch { /* already aborted */ }
             break;
           }
+          if (forwardRetryNotice(ev, report)) continue;
           if ((ev.type === "text" || ev.type === "thinking" || ev.type === "tool_call") && firstEventAt === undefined) firstEventAt = Date.now();
           if (ev.type === "thinking") {
             if (ev.delta) { assembledThinking += ev.delta; report({ kind: "reasoning_chunk", delta: ev.delta }); }
@@ -121,7 +123,7 @@ export class GeminiNativeAdapter implements Adapter {
           }
           if (ev.type === "error") {
             if (!firstError) firstError = { code: ev.code, message: ev.message };
-            report({ kind: "error", code: ev.code, message: ev.message, retryable: ev.retryable === true });
+            report({ kind: "error", code: ev.code, message: ev.message, retryable: ev.retryable === true, ...carriedErrorFields(ev) });
             continue;
           }
           if (ev.type === "done") {

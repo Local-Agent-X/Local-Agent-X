@@ -77,6 +77,24 @@ function humanDuration(ms: number): string {
   return [hours, mins].filter(Boolean).join(" ");
 }
 
+/** A `providerRetry` stream marker as the chat's `provider_retry` event, or
+ *  null when the chunk carries none (or a malformed one). */
+function providerRetryEvent(raw: unknown): Extract<ServerEvent, { type: "provider_retry" }> | null {
+  if (!raw || typeof raw !== "object") return null;
+  const r = raw as Record<string, unknown>;
+  const nums = [r.attempt, r.of, r.waitMs, r.retryAt];
+  if (!nums.every((n) => typeof n === "number" && Number.isFinite(n))) return null;
+  return {
+    type: "provider_retry",
+    attempt: r.attempt as number,
+    of: r.of as number,
+    waitMs: r.waitMs as number,
+    retryAt: r.retryAt as number,
+    reason: typeof r.reason === "string" ? r.reason : "unknown",
+    durable: r.durable === true,
+  };
+}
+
 export function createEventPump(opId: string): EventPump {
   const eventQueue: ServerEvent[] = [];
   let waiter: (() => void) | null = null;
@@ -122,7 +140,16 @@ export function createEventPump(opId: string): EventPump {
     const c = chunk as {
       delta?: string; replace?: boolean; text?: string; reasoning?: boolean;
       stopped?: boolean; reason?: string; debug?: string; firedBy?: string;
+      providerRetry?: unknown;
     } | null;
+    // The provider refused the request and it is about to be re-sent
+    // (turn-loop/model-call.ts): a status line, not answer text.
+    const retry = providerRetryEvent(c?.providerRetry);
+    if (retry) {
+      eventQueue.push(retry);
+      wake();
+      return;
+    }
     // Adapter-initiated text replacement (e.g. tool-call-from-text
     // extractor stripping JSON that was already streamed). Forward to
     // the client as a stream event with replace:true so it swaps the

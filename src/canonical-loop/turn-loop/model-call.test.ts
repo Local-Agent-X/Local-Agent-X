@@ -86,6 +86,27 @@ describe("runModelCall — folding the report stream", () => {
     expect(deps.emit).toHaveBeenCalledWith(expect.any(String), "error", { code: "bad_request", message: "nope", retryable: false });
   });
 
+  it("keeps what the provider's reply said on the recorded error", async () => {
+    const call = await returned(scriptedAdapter([
+      { kind: "error", code: "http_400", message: "bad request", retryable: false, statusCode: 400, providerCode: "invalid_request_error" },
+    ] as AdapterReport[]));
+    expect(call.adapterError).toEqual({ code: "http_400", message: "bad request", retryable: false, statusCode: 400, providerCode: "invalid_request_error" });
+  });
+
+  it("publishes a re-send notice as a status marker, never as text or reasoning", async () => {
+    const deps = makeDeps();
+    const before = Date.now();
+    const call = await returned(scriptedAdapter([
+      { kind: "retry_notice", attempt: 2, of: 3, waitMs: 8_000, reason: "overload" },
+    ] as AdapterReport[]), deps);
+    expect(deps.publishStreamChunk).toHaveBeenCalledTimes(1);
+    const marker = deps.publishStreamChunk.mock.calls[0][1] as { providerRetry: Record<string, unknown> };
+    expect(marker).toEqual({ providerRetry: { attempt: 2, of: 3, waitMs: 8_000, reason: "overload", durable: false, retryAt: expect.any(Number) } });
+    expect(marker.providerRetry.retryAt as number).toBeGreaterThanOrEqual(before + 8_000);
+    expect(call.sawReasoning).toBe(false);
+    expect(call.adapterError).toBeNull();
+  });
+
   it("a stall records `stalled` and aborts the adapter with the idle-stalled reason", async () => {
     const deps = makeDeps();
     let onTimeout: () => void = () => {};

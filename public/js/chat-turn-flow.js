@@ -184,6 +184,11 @@ function renderTurnNow(toolEvents, turn) {
     // a.ts"); for the rest it prints the raw arguments, so name the tool alone.
     const summary = toolSummary(call.name, call.args || '');
     what.textContent = summary.startsWith(call.name + ' ') ? 'Running ' + call.name : summary;
+  } else if (t.retry && typeof providerRetryText === 'function') {
+    // The provider refused the request and it is re-sent at retryAt
+    // (chat-provider-retry.js); the tick below counts it down.
+    what.textContent = providerRetryText(t.retry, Date.now());
+    what.dataset.retry = JSON.stringify(t.retry);
   } else if (t.writing) {
     what.textContent = 'Writing';
   } else {
@@ -272,6 +277,8 @@ function _tickTurnNow() {
     if (c && el.dataset.callSince) _setCallClock(c, now - Number(el.dataset.callSince));
     const phrase = el.querySelector('.turn-now-what[data-phrase]');
     if (phrase) phrase.textContent = _thinkingPhrase(now);
+    const retry = el.querySelector('.turn-now-what[data-retry]');
+    if (retry && typeof providerRetryText === 'function') retry.textContent = providerRetryText(JSON.parse(retry.dataset.retry), now);
   });
 }
 if (typeof window !== 'undefined' && !window._turnNowTicker) window._turnNowTicker = setInterval(_tickTurnNow, 1000);

@@ -53,6 +53,7 @@ const ALL_SERVER_EVENT_TYPES: Record<ServerEvent["type"], true> = {
   worker_done: true,
   chat_op_started: true,
   prepare_progress: true,
+  provider_retry: true,
   turn_provider: true,
   inject_queued: true,
   inject_consumed: true,

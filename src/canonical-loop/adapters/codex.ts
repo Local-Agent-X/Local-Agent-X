@@ -21,7 +21,8 @@ import { buildHostedTurnTrace, type HostedTurnOutcome } from "./hosted-turn-trac
 import { finalizeAssistantRow } from "./finalize-assistant.js";
 import { reasoningPayload, replayableReasoning } from "./row-reasoning.js";
 import { parseArgs } from "./tool-call-text-repair.js";
-import { withTransportRetry } from "./transport-retry.js";
+import { forwardRetryNotice, withTransportRetry } from "./transport-retry.js";
+import { carriedErrorFields, type ProviderErrorFields } from "../../provider-error.js";
 import { resolveStepReasoningEffort } from "../step-effort.js";
 import { PROVIDERS } from "../../providers/registry.js";
 
@@ -143,6 +144,7 @@ export class CodexAdapter implements Adapter {
             try { this.aborter?.abort(); } catch { /* already aborted */ }
             break;
           }
+          if (forwardRetryNotice(ev, report)) continue;
           if ((ev.type === "text" || ev.type === "thinking" || ev.type === "tool_call") && firstEventAt === undefined) firstEventAt = Date.now();
           if (ev.type === "text") {
             if ((ev as { delta?: string }).delta?.length === 0) continue;
@@ -167,9 +169,9 @@ export class CodexAdapter implements Adapter {
             continue;
           }
           if (ev.type === "error") {
-            const err = ev as { code: string; message: string; retryable?: boolean };
+            const err = ev as { code: string; message: string; retryable?: boolean } & ProviderErrorFields;
             if (!firstError) firstError = { code: err.code, message: err.message };
-            report({ kind: "error", code: err.code, message: err.message, retryable: err.retryable === true });
+            report({ kind: "error", code: err.code, message: err.message, retryable: err.retryable === true, ...carriedErrorFields(err) });
             continue;
           }
           if (ev.type === "done") {

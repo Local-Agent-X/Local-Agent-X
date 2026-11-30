@@ -251,6 +251,7 @@ function _buildLiveAssistantInto(parent, store) {
     startedMs: store.turnStartedMs,
     tokens: turnTokenEstimate(store),
     writing: !contentIdle && _endsInText(blocks),
+    retry: store._providerRetry || null, // chat-provider-retry.js
   } : null) : null;
   if (nowLine) placeTurnNow(bodyEl, nowLine);
   return div;

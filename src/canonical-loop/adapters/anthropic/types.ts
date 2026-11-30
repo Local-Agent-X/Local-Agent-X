@@ -107,7 +107,23 @@ export interface TransportTool {
   parameters: Record<string, unknown>;
 }
 
+/**
+ * The in-call retry seam is about to re-send the request (transport-retry.ts):
+ * `attempt` is the try it is about to make, of `of`, after `waitMs`. `reason`
+ * is the failure's category ("overload", "rateLimit", "network", "timeout"),
+ * never the provider's words. Not content: no transport yields it, and an
+ * adapter forwards it as a `retry_notice` report, never as text.
+ */
+export interface TransportRetryNotice {
+  type: "retry_notice";
+  attempt: number;
+  of: number;
+  waitMs: number;
+  reason: string;
+}
+
 export type TransportEvent =
+  | TransportRetryNotice
   | { type: "text"; delta: string }
   // Live reasoning-summary delta (Anthropic extended-thinking blocks; the
   // openai-compat and gemini transports also use this shape). The adapter maps

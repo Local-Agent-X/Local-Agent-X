@@ -16,8 +16,9 @@ import type { AdapterReport } from "../../adapter-contract.js";
 import { hasInjects } from "../../../agent-loop/inject-queue.js";
 import { refusalError } from "../model-stop.js";
 import { parseArgs } from "../tool-call-text-repair.js";
-import { withTransportRetry } from "../transport-retry.js";
+import { forwardRetryNotice, withTransportRetry } from "../transport-retry.js";
 import { redactCredentials } from "../../../security/secrets/credentials.js";
+import { carriedErrorFields } from "../../../provider-error.js";
 import type {
   AnthropicTransport,
   AnthropicTransportRequest,
@@ -95,6 +96,7 @@ export async function streamConsume(
         out.interruptedByInject = true;
         break;
       }
+      if (forwardRetryNotice(ev, report)) continue;
       if ((ev.type === "text" || ev.type === "thinking" || ev.type === "tool_call") && out.firstEventAt === undefined) {
         out.firstEventAt = Date.now();
       }
@@ -150,6 +152,7 @@ export async function streamConsume(
           code: ev.code,
           message: redactCredentials(ev.message),
           retryable: ev.retryable === true,
+          ...carriedErrorFields(ev),
         });
         continue;
       }

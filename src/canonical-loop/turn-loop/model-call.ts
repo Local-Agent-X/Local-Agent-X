@@ -25,6 +25,7 @@ import type { DriveTurnResult } from "./types.js";
 import { recoverAdapterThrow, clearAdapterThrowStreak } from "./adapter-throw-recovery.js";
 import { isDroppedTurn, recoverReportedAdapterError } from "./reported-adapter-recovery.js";
 import { elapsedMs, monotonicNow } from "../elapsed.js";
+import { carriedErrorFields, type ProviderErrorFields } from "../../provider-error.js";
 
 /**
  * How often a model call that is only writing a tool call's arguments says so
@@ -34,7 +35,9 @@ import { elapsedMs, monotonicNow } from "../elapsed.js";
  */
 const WRITING_BEAT_MS = 5_000;
 
-export interface AdapterError {
+/** A reported adapter error, with what the provider's reply said when the
+ *  adapter carried it (its status, its wait, its code). */
+export interface AdapterError extends ProviderErrorFields {
   code: string;
   message: string;
   retryable: boolean;
@@ -119,6 +122,13 @@ export async function runModelCall(
         }
         return;
       }
+      if (r.kind === "retry_notice") {
+        // The adapter is about to re-send a request the provider refused.
+        // A status line for whoever watches the op, not content: it never
+        // marks the turn as having streamed (event-pump.ts shows it).
+        publishStreamChunk(op.id, { providerRetry: { attempt: r.attempt, of: r.of, waitMs: r.waitMs, reason: r.reason, retryAt: Date.now() + r.waitMs, durable: false } });
+        return;
+      }
       if (r.kind === "reasoning_chunk") {
         // Live chain-of-thought. Rides the same ephemeral stream bus as text
         // (bus-only, never persisted) with a `reasoning` marker so the pump
@@ -155,7 +165,7 @@ export async function runModelCall(
         return;
       }
       if (r.kind === "error") {
-        adapterError = { code: r.code, message: r.message, retryable: r.retryable };
+        adapterError = { code: r.code, message: r.message, retryable: r.retryable, ...carriedErrorFields(r) };
         emit(op.id, "error", { code: r.code, message: r.message, retryable: r.retryable });
       }
     });

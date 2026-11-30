@@ -66,6 +66,18 @@ describe("event pump op-stream mapping", () => {
     pump.dispose();
   });
 
+  it("maps a provider retry marker to a `provider_retry` status event, not text", async () => {
+    const pump = createEventPump("op-retry");
+    const listener = listeners.get("op-retry")!;
+    listener({ providerRetry: { attempt: 2, of: 3, waitMs: 8_000, retryAt: 1_700_000_008_000, reason: "overload", durable: false } });
+    listener({ providerRetry: { attempt: "two" } });
+    const { events } = await pump.pull();
+    expect(events).toEqual([
+      { type: "provider_retry", attempt: 2, of: 3, waitMs: 8_000, retryAt: 1_700_000_008_000, reason: "overload", durable: false },
+    ]);
+    pump.dispose();
+  });
+
   it("still forwards deltas and drops bare chunks", async () => {
     const pump = createEventPump("op-2");
     const listener = listeners.get("op-2")!;

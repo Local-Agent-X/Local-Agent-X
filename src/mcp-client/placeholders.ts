@@ -230,7 +230,7 @@ export function resolveRemoteHeadersForSend(
   const named = new Set<string>();
   for (const value of Object.values(headers || {})) for (const m of value.matchAll(SECRET_REF_RE)) named.add(m[1]);
   const appHeld = [...named].map(appHeldSecretRefusal).find(Boolean);
-  if (appHeld) throw new Error(`cannot send that header: ${appHeld}.`);
+  if (appHeld) throw new Error(`cannot send that header: ${appHeld}. Sign in to the server from its row in Settings instead.`);
   let host = destination;
   try { host = new URL(destination).host; } catch { /* the transport refuses an unparseable address */ }
   const refused = [...named].filter(name => secretLookup(name) && !destinationCheck(name, destination));

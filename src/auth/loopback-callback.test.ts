@@ -1,7 +1,8 @@
-import { describe, it, expect, afterEach } from "vitest";
-import { createServer, type Server } from "node:http";
+import { describe, it, expect, afterEach, vi } from "vitest";
+import { Agent, createServer, get as httpGet, type Server } from "node:http";
 import { connect } from "node:net";
 import {
+  LoopbackCallbackRefused,
   startLoopbackCallback,
   type InvalidCallback,
   type LoopbackCallback,
@@ -52,6 +53,16 @@ async function freePort(): Promise<number> {
   const port = await new Promise<number>((r) => s.listen(0, "127.0.0.1", () => r((s.address() as { port: number }).port)));
   await new Promise<void>((r) => s.close(() => r()));
   return port;
+}
+
+/** A GET through `agent`, which reuses a connection the listener leaves open, as a browser does. */
+function agentGet(agent: Agent, port: number, path: string): Promise<{ status: number; connection: string | undefined }> {
+  return new Promise((resolve, reject) => {
+    httpGet({ host: "127.0.0.1", port, path, agent }, (res) => {
+      res.resume();
+      res.on("end", () => resolve({ status: res.statusCode ?? 0, connection: res.headers.connection }));
+    }).on("error", reject);
+  });
 }
 
 /** Send a raw request line, which fetch would normalize away. */
@@ -126,11 +137,95 @@ describe("startLoopbackCallback", () => {
     await expect(cb.result).resolves.toBe("tokens-for-real");
   });
 
+  // The user pressed Deny: the provider's redirect carries this sign-in's state and an error. Nothing else can come for that state.
+  it("ends the sign-in on the provider's refusal with the right state, even when set to ignore, and stops listening", async () => {
+    let exchanged = false;
+    const cb = start({ onInvalid: "ignore", exchange: async () => { exchanged = true; return "x"; } });
+    const port = new URL(await cb.redirectUri).port;
+    expect((await hit(cb, `error=access_denied&state=wrong`)).status).toBe(400);
+    expect(await isListening(port)).toBe(true);
+    expect((await hit(cb, `error=access_denied&state=${STATE}`)).status).toBe(400);
+    expect(invalidSeen.at(-1)).toEqual({ error: "access_denied", missingCode: true, stateMismatch: false });
+    const ended = await cb.result.then(() => null, (e: unknown) => e);
+    expect(ended).toBeInstanceOf(LoopbackCallbackRefused);
+    expect((ended as LoopbackCallbackRefused).error).toBe("access_denied");
+    expect(await isListening(port)).toBe(false);
+    expect(exchanged).toBe(false);
+  });
+
+  it("logs ignored callbacks at most once a minute, however many come, and keeps waiting", async () => {
+    const lines: string[] = [];
+    const spies = (["log", "info", "warn", "error", "debug"] as const).map(level =>
+      vi.spyOn(console, level).mockImplementation((...args: unknown[]) => { lines.push(args.map(String).join(" ")); }));
+    try {
+      const cb = start({ onInvalid: "ignore" });
+      for (let i = 0; i < 50; i++) expect((await hit(cb, `code=forged&state=wrong-${i}`)).status).toBe(400);
+      expect(lines.filter(l => l.includes("ignored a callback"))).toHaveLength(1);
+      expect((await hit(cb, `code=real&state=${STATE}`)).status).toBe(200);
+      await expect(cb.result).resolves.toBe("tokens-for-real");
+    } finally {
+      for (const spy of spies) spy.mockRestore();
+    }
+  });
+
+  it("keeps the ignored-callback minute on a monotonic clock: a wall-clock jump neither silences the line nor lets one through early", async () => {
+    const lines: string[] = [];
+    const spies = (["log", "info", "warn", "error", "debug"] as const).map(level =>
+      vi.spyOn(console, level).mockImplementation((...args: unknown[]) => { lines.push(args.map(String).join(" ")); }));
+    // Only the clocks are faked; the listener's own timers and sockets run for real.
+    vi.useFakeTimers({ toFake: ["Date", "performance"] });
+    const ignored = (): number => lines.filter(l => l.includes("ignored a callback")).length;
+    try {
+      const cb = start({ onInvalid: "ignore" });
+      await hit(cb, "code=forged&state=wrong-1");
+      expect(ignored()).toBe(1);
+      // The wall clock goes back an hour while a minute passes: the next one is still logged.
+      vi.setSystemTime(Date.now() - 3_600_000);
+      vi.advanceTimersByTime(60_000);
+      await hit(cb, "code=forged&state=wrong-2");
+      expect(ignored()).toBe(2);
+      // It jumps two hours ahead with no time passing: the one after waits out its minute.
+      vi.setSystemTime(Date.now() + 7_200_000);
+      await hit(cb, "code=forged&state=wrong-3");
+      expect(ignored()).toBe(2);
+      vi.advanceTimersByTime(60_000);
+      await hit(cb, "code=forged&state=wrong-4");
+      expect(ignored()).toBe(3);
+      expect(lines.filter(l => l.includes("ignored a callback")).at(-1)).toContain("(1 more ignored since the last such line)");
+    } finally {
+      vi.useRealTimers();
+      for (const spy of spies) spy.mockRestore();
+    }
+  });
+
   it("ends the sign-in on a provider error, when set to reject", async () => {
     const cb = start();
     await hit(cb, "error=access_denied");
     expect(invalidSeen[0].error).toBe("access_denied");
     await expect(cb.result).rejects.toThrow("Test OAuth error: access_denied");
+  });
+
+  // A browser keeps its connection alive; one left open past a sign-in that
+  // ended would carry the next sign-in's redirect on the same port to the old
+  // listener ("already finished"), and the new one would wait out its time.
+  it("closes the browser's connection with each answer, so a sign-in started at once on the same port gets the next redirect", async () => {
+    const agent = new Agent({ keepAlive: true, maxSockets: 1 });
+    try {
+      const port = await freePort();
+      const first = start({ port, onInvalid: "ignore" });
+      await first.redirectUri;
+      const refused = await agentGet(agent, port, `/callback?error=access_denied&state=${STATE}`);
+      expect(refused).toMatchObject({ status: 400, connection: "close" });
+      await expect(first.result).rejects.toBeInstanceOf(LoopbackCallbackRefused);
+
+      const next = "b".repeat(32);
+      const second = start({ port, onInvalid: "ignore", state: next });
+      await second.redirectUri;
+      expect(await agentGet(agent, port, `/callback?code=again&state=${next}`)).toMatchObject({ status: 200, connection: "close" });
+      await expect(second.result).resolves.toBe("tokens-for-again");
+    } finally {
+      agent.destroy();
+    }
   });
 
   it("answers 404 on any other path and keeps waiting", async () => {

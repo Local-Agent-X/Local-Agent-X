@@ -119,7 +119,7 @@ function remoteAuth(value: unknown): { auth?: MCPRemoteAuthConfig } | { error: s
   if (input.type === "none") return { auth: { type: "none" } };
   if (input.type !== "oauth") return { error: "auth.type must be none or oauth" };
   const auth: MCPRemoteAuthConfig = { type: "oauth" };
-  for (const key of ["scope", "clientId", "clientSecretRef"] as const) {
+  for (const key of ["scope", "clientId", "clientSecretRef", "issuer"] as const) {
     const v = input[key];
     if (v === undefined) continue;
     if (typeof v !== "string" || !v.trim()) return { error: `auth.${key} must be a non-empty string` };
@@ -132,6 +132,7 @@ function remoteAuth(value: unknown): { auth?: MCPRemoteAuthConfig } | { error: s
   if (auth.clientSecretRef && isAppHeldSecretName(auth.clientSecretRef)) {
     return { error: "auth.clientSecretRef names one of Local Agent X's own sign-in entries, never a client secret; name the secret you saved for this client" };
   }
+  if (auth.issuer && !/^https?:\/\/[^\s]+$/.test(auth.issuer)) return { error: "auth.issuer must be the authorization server's address, e.g. https://auth.example.com" };
   return { auth };
 }
 

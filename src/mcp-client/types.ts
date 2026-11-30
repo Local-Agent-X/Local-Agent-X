@@ -52,6 +52,12 @@ export interface MCPRemoteAuthConfig {
   scope?: string;
   clientId?: string;
   clientSecretRef?: string;
+  /**
+   * The authorization server a configured client belongs to. A sign-in the
+   * server sends to any other issuer is refused before the client secret goes
+   * anywhere. Unset: the issuer of the client's first sign-in, while it is kept.
+   */
+  issuer?: string;
 }
 
 /**

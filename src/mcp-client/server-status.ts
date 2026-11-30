@@ -65,6 +65,8 @@ export interface MCPRemoteServerStatus extends MCPServerStatusBase {
   connectedTransport: MCPRemoteWire | null;
   headers: Record<string, string>;
   authState: MCPRemoteAuthState;
+  /** A sign-in (an access or refresh token) is kept for it, whatever authState says: Sign out is offered whenever one is. */
+  signInKept: boolean;
   origin: MCPServerOrigin | null;
   executionPosture: "remote";
   /** Why it is not connected, when it is not; or, while connected, that its tools changed and wait for review. This client's own words. */
@@ -158,9 +160,9 @@ export function mcpConnectFailure(serverName: string, e: unknown): MCPConnectFai
 }
 
 /** Where the server's sign-in stands, as its row shows it. */
-function authState(raw: MCPRemoteServerConfig, live: MCPLiveServer | undefined, lastError: MCPConnectFailure | undefined, connected: boolean): MCPRemoteAuthState {
+function authState(raw: MCPRemoteServerConfig, live: MCPLiveServer | undefined, lastError: MCPConnectFailure | undefined, connected: boolean, kept: boolean): MCPRemoteAuthState {
   if (live?.needsSignIn || (!connected && lastError?.needsSignIn)) return "needs-sign-in";
-  if (hasMcpOAuthTokens(mcpOAuthVault(), raw.url)) return "signed-in";
+  if (kept) return "signed-in";
   return raw.auth?.type === "oauth" ? "needs-sign-in" : "none";
 }
 
@@ -199,6 +201,7 @@ function remoteStatus(base: MCPServerStatusBase, live: MCPLiveServer | undefined
 function remoteRow(base: MCPServerStatusBase, raw: MCPRemoteServerConfig, live: MCPLiveServer | undefined, lastError: MCPConnectFailure | undefined): MCPRemoteServerStatus {
   const toolReview = (base.connected ? live?.toolReview : null) ?? null;
   const status = remoteStatus(base, live, lastError, toolReview);
+  const signInKept = hasMcpOAuthTokens(mcpOAuthVault(), raw.url);
   return {
     ...base,
     kind: "remote",
@@ -206,7 +209,8 @@ function remoteRow(base: MCPServerStatusBase, raw: MCPRemoteServerConfig, live: 
     transport: raw.transport ?? "auto",
     connectedTransport: (base.connected ? live?.remoteWire : null) ?? null,
     headers: maskSecretValues(raw.headers),
-    authState: authState(raw, live, lastError, base.connected),
+    authState: authState(raw, live, lastError, base.connected, signInKept),
+    signInKept,
     origin: raw.origin ?? null,
     executionPosture: getMcpExecutionPosture(raw).effective,
     statusMessage: status?.message ?? null,

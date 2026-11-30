@@ -13,7 +13,7 @@ code lines (comments and blank lines are free; tiers, not raw counts, so trivial
 *Oversized*: non-test files over 350 code lines and functions (`file#function`) over 100 of
 their own — the source-hygiene caps; each is held at its size in `.code-size-ratchet`.
 
-**Totals:** 81 top-level dirs · 81 live · 0 with no live importer · 2373 non-test source files · 52 oversized · 288 nearing the size cap.
+**Totals:** 81 top-level dirs · 81 live · 0 with no live importer · 2375 non-test source files · 52 oversized · 289 nearing the size cap.
 
 ## Live directories (by how wired-in they are)
 
@@ -21,7 +21,7 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 |---|--:|--:|:--:|--:|
 | `src/ops/` | 207 | 33 | XL | 1 |
 | `src/security/` | 187 | 68 | XL | 2 |
-| `src/tools/` | 177 | 279 | XL | 5 |
+| `src/tools/` | 178 | 279 | XL | 5 |
 | `src/tool-execution/` | 126 | 95 | XL | 2 |
 | `src/session/` | 117 | 18 | L |  |
 | `src/workspace/` | 106 | 4 | M |  |
@@ -37,7 +37,7 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/local-runtimes/` | 46 | 28 | XL |  |
 | `src/threat/` | 43 | 13 | L |  |
 | `src/agent-store/` | 40 | 8 | M | 1 |
-| `src/auth/` | 38 | 13 | L |  |
+| `src/auth/` | 39 | 13 | L |  |
 | `src/broker-transport/` | 35 | 56 | XL |  |
 | `src/inbox/` | 33 | 9 | M |  |
 | `src/context-manager/` | 31 | 18 | M |  |
@@ -61,7 +61,7 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/anthropic-client/` | 16 | 23 | L | 1 |
 | `src/self-edit/` | 16 | 19 | L | 2 |
 | `src/app-renderer/` | 15 | 7 | M | 1 |
-| `src/routes/` | 14 | 128 | XL | 12 |
+| `src/routes/` | 14 | 129 | XL | 12 |
 | `src/sync/` | 14 | 28 | L |  |
 | `src/agent-loop/` | 13 | 1 | S |  |
 | `src/app-scaffold/` | 12 | 7 | M |  |
@@ -71,9 +71,9 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/agent-guards/` | 10 | 14 | L |  |
 | `src/calendar/` | 10 | 10 | M |  |
 | `src/codex-client/` | 10 | 7 | M |  |
+| `src/mcp-client/` | 10 | 30 | XL | 1 |
 | `src/plugin-system/` | 10 | 12 | L |  |
 | `src/bridge-voice/` | 9 | 6 | M |  |
-| `src/mcp-client/` | 9 | 29 | XL | 1 |
 | `src/messaging-bridge/` | 9 | 4 | S |  |
 | `src/screen-stream/` | 9 | 12 | L |  |
 | `src/autopilot/` | 8 | 14 | L | 1 |
@@ -355,6 +355,7 @@ job. Comments are free: never cut them to fit.
 - `src/canonical-loop/process-execution-backend.ts` — 300+ code lines (cap 350)
 - `src/canonical-loop/process-relay-journal.ts` — 300+ code lines (cap 350)
 - `src/local-runtimes/certification-runner.ts` — 300+ code lines (cap 350)
+- `src/mcp-client/index.ts` — 300+ code lines (cap 350)
 - `src/memory/index-core.ts` — 300+ code lines (cap 350)
 - `src/memory/promotion-gate.ts` — 300+ code lines (cap 350)
 - `src/tool-execution/sensitive-read-taint.ts` — 300+ code lines (cap 350)

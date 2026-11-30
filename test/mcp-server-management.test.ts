@@ -129,6 +129,56 @@ describe("MCP settings disclosure", () => {
     expect(js).toContain("acceptMcpTools('${esc(s.name)}','${esc(s.toolReview.listing)}')");
     expect(js).toContain("apiPost('/api/mcp/servers/accept-tools', { name, listing })");
   });
+
+  it("marks a remote server that needs a sign-in and offers Sign in, and Sign out whenever a sign-in is kept", () => {
+    const signin = readFileSync(join(process.cwd(), "public/js/settings-mcp-signin.js"), "utf8");
+    const ctx = vm.createContext({ esc: (s: unknown) => String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;") });
+    vm.runInContext(readFileSync(join(process.cwd(), "public/js/settings-mcp.js"), "utf8"), ctx);
+    vm.runInContext(signin, ctx);
+    const page = ctx as unknown as { mcpStatusBadge: (r: Record<string, unknown>) => string; mcpSignInButton: (r: Record<string, unknown>) => string };
+    const row = { kind: "remote", name: "docs", url: "https://mcp.example.com/mcp", transport: "auto", connected: false, authState: "needs-sign-in" };
+    expect(page.mcpStatusBadge(row)).toContain("NEEDS SIGN-IN");
+    expect(page.mcpSignInButton(row)).toContain("signInMcpServer('docs')");
+    expect(page.mcpSignInButton(row)).not.toContain("signOutOfMcpServer");
+    expect(page.mcpSignInButton({ ...row, authState: "signed-in", connected: true, toolCount: 2 })).toContain("signOutOfMcpServer('docs')");
+    // Needing a sign-in while tokens are still kept (renewals refused): both, so the tokens can be removed from the row.
+    const kept = page.mcpSignInButton({ ...row, signInKept: true });
+    expect(kept).toContain("signInMcpServer('docs')");
+    expect(kept).toContain("signOutOfMcpServer('docs')");
+    expect(page.mcpStatusBadge({ ...row, authState: "signed-in", connected: true, toolCount: 2 })).toContain("CONNECTED — 2 tools");
+    expect(page.mcpSignInButton({ ...row, authState: "none" })).toBe("");
+    expect(page.mcpSignInButton({ ...row, disabled: true })).toBe("");
+    expect(page.mcpSignInButton({ kind: "stdio", name: "gh", authState: "needs-sign-in" })).toBe("");
+    // Started only by the user's click, finished by the browser's return or a pasted address.
+    expect(signin).toContain("apiPost('/api/mcp/servers/sign-in', { name })");
+    expect(signin).toContain("apiPost('/api/mcp/servers/sign-in/paste', { name, url: pasted })");
+    expect(signin).toContain("apiPost('/api/mcp/servers/sign-out', { name })");
+    // A double click starts one sign-in.
+    expect(signin).toContain("if (mcpSignInStarting === name) return;");
+    expect(readFileSync(join(process.cwd(), "public/app.html"), "utf8")).toContain('<script src="/js/settings-mcp-signin.js');
+  });
+
+  it("names the host the user will sign in at before the link to it, since the server chose that address", () => {
+    const inserted: string[] = [];
+    const ctx = vm.createContext({
+      esc: (s: unknown) => String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/"/g, "&quot;"),
+      URL, clearTimeout,
+      document: { getElementById: () => null, body: { insertAdjacentHTML: (_where: string, html: string) => { inserted.push(html); } } },
+    });
+    vm.runInContext(readFileSync(join(process.cwd(), "public/js/settings-mcp-signin.js"), "utf8"), ctx);
+    const page = ctx as unknown as { showMcpSignInPanel: (name: string, authUrl: string, mode: string) => void };
+    for (const mode of ["browser", "paste"]) {
+      inserted.length = 0;
+      page.showMcpSignInPanel("docs", "https://auth.example.com:8443/authorize?client_id=c&state=s", mode);
+      const panel = inserted.join("");
+      expect(panel).toContain("You will sign in at <strong>auth.example.com:8443</strong>");
+      expect(panel.indexOf("You will sign in at")).toBeLessThan(panel.indexOf("<a href="));
+    }
+    // A non-ASCII host is named as its punycode, the form a look-alike cannot hide behind.
+    inserted.length = 0;
+    page.showMcpSignInPanel("docs", "https://аuth.example.com/authorize", "browser");
+    expect(inserted.join("")).toContain("You will sign in at <strong>xn--uth-5cd.example.com</strong>");
+  });
 });
 
 describe("MCPManager config mutations", () => {

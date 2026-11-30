@@ -174,6 +174,7 @@ describe("the vault keeps an app-held name from every caller but its owner", () 
 /** Every non-test file that opens the app-held door, and why it may. */
 const DOOR_OPENERS: Record<string, string> = {
   "src/mcp-client/oauth-tokens.ts": "the MCP sign-in's owner: keeps, reads and drops a server's sign-in under names it derives itself, never a name a model chose",
+  "src/mcp-client/oauth-login.ts": "the user's own sign-in from Settings (operator-only routes): keeps the new sign-in and drops the old under the names oauth-tokens.ts derives",
   "src/mcp-client/oauth-bearer.ts": "sends a server's own access token to that server and its refresh token to the token endpoint kept with it",
   "src/mcp-client/server-status.ts": "whether a server's row shows a sign-in kept (a yes or no, never a value)",
   "src/routes/bridges/secrets.ts": "Settings → Secrets, the user's own view: lists and deletes them; rbac.ts refuses the agent every /api/secrets route",

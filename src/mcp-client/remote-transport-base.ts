@@ -99,11 +99,11 @@ export class MCPInitializeRefused extends MCPRequestFailed {
 /**
  * The server answered 401 and only a sign-in by the user can fix it (no
  * sign-in, or one that can no longer be renewed). The words tell the model to
- * tell the user, never to open anything itself.
+ * ask the user, never to open anything itself.
  */
 export class McpNeedsSignIn extends MCPRequestFailed {
   constructor(serverName: string) {
-    super(`MCP server ${serverName} needs the user to sign in, and holds no sign-in that can be renewed: tell the user its tools are unavailable until it has one`);
+    super(`MCP server ${serverName} needs the user to sign in: ask them to press Sign in for it under Settings → Tools & Integrations → MCP Servers, then try again`);
     this.name = "McpNeedsSignIn";
   }
 }

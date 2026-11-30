@@ -1,7 +1,7 @@
 /**
  * The bearer token a remote MCP server's transport sends, from the sign-in
- * kept for it (oauth-tokens.ts). It only reads and renews that sign-in; it
- * never starts one (only the user ever does).
+ * the user made in Settings (oauth-tokens.ts). It only reads and renews that
+ * sign-in; it never starts one (only the user does, from Settings).
  *
  * - The access token goes only on this server's own requests (the transport
  *   refuses any redirect off its origin, and canonicalFetch drops credential
@@ -105,7 +105,7 @@ export function setMcpRenewalClock(next: (() => number) | null): void {
   clock = next ?? (() => performance.now());
 }
 
-/** A new sign-in to `url`, or a sign-out: what its earlier renewals counted no longer applies, and a sign-in that stuck is lifted. */
+/** A new sign-in to `url`, or a sign-out (oauth-login.ts): what its earlier renewals counted no longer applies, and a sign-in that stuck is lifted. */
 export function forgetMcpRenewals(url: string): void {
   ledger.delete(url);
   unproven.delete(url);
@@ -271,7 +271,7 @@ export class McpBearerAuth {
       this.refusedRenewals++;
       if (this.refusedRenewals >= MAX_REFUSED_RENEWALS) {
         this.signInNeededAt = clock();
-        if (stick(this.url)) logger.warn(`[mcp:${this.opts.serverName}] It refused ${this.refusedRenewals} renewed tokens in a row; the user must sign in again`);
+        if (stick(this.url)) logger.warn(`[mcp:${this.opts.serverName}] It refused ${this.refusedRenewals} renewed tokens in a row; the user must sign in again in Settings`);
       } else {
         this.pause("the server refused the token just renewed");
       }
@@ -356,7 +356,7 @@ export class McpBearerAuth {
     if (now?.refresh && now.refresh !== sent) return true;
     dropMcpOAuthTokens(vault, this.url);
     this.signInNeededAt = clock();
-    logger.warn(`[mcp:${this.opts.serverName}] Its sign-in could not be renewed (${reason}); the user must sign in again`);
+    logger.warn(`[mcp:${this.opts.serverName}] Its sign-in could not be renewed (${reason}); the user must sign in again in Settings`);
     return false;
   }
 

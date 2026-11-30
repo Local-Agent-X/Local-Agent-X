@@ -166,6 +166,12 @@ function errorCodeOf(value: unknown): string | undefined {
   return typeof value === "string" && OAUTH_ERROR_CODES.has(value) ? value : undefined;
 }
 
+/** A sign-in the authorization server's redirect refused (its `error`, quoted only from OAUTH_ERROR_CODES), in the user's words. */
+export function mcpSignInRefusal(error: string | null): string {
+  const code = errorCodeOf(error);
+  return `The sign-in was not approved${code ? ` (${code})` : ""}; press Sign in again to try once more`;
+}
+
 /** An answer whose token_type is named and is not Bearer carries a token this client cannot send. */
 function notBearer(answer: TokenAnswer): boolean {
   return answer.token_type !== undefined && (typeof answer.token_type !== "string" || answer.token_type.toLowerCase() !== "bearer");

@@ -188,7 +188,7 @@ describe("registration, authorization and the code exchange", () => {
   it("connects with the bearer token once signed in, and refuses before with a needs-sign-in error", async () => {
     const before = connection();
     const failed = await before.connect().then(() => null, (e: Error) => e);
-    expect(failed?.message).toMatch(/needs the user to sign in.*unavailable until it has one/);
+    expect(failed?.message).toMatch(/needs the user to sign in.*Settings/);
     expect(mcpConnectFailure("docs", failed).needsSignIn).toBe(true);
     const row = mcpServerStatus("docs", remote(), undefined, dir, false, mcpConnectFailure("docs", failed));
     expect(row).toMatchObject({ kind: "remote", authState: "needs-sign-in" });

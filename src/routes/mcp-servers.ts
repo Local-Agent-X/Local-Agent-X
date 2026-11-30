@@ -6,6 +6,7 @@ import type { MCPServerConfig, MCPSignedManifest, MCPStdioServerConfig } from ".
 import { parseRemoteMcpServer } from "../mcp-client/remote-config.js";
 import { MCP_SERVER_CATALOG } from "../mcp-client/catalog.js";
 import { getRuntimeConfig } from "../config.js";
+import { handleMcpSignInRoutes } from "./mcp-sign-in.js";
 
 const NAME_RE = /^[a-zA-Z0-9_-]{1,64}$/;
 
@@ -97,6 +98,8 @@ export const handleMcpServerRoutes: RouteHandler = async (method, url, req, res,
     return true;
   }
   if (!url.pathname.startsWith("/api/mcp/servers")) return false;
+  // Signing in to a remote server and out of it: the user's own, from Settings.
+  if (await handleMcpSignInRoutes(method, url, req, res, ctx, role)) return true;
   const json = (status: number, data: unknown) => jsonResponse(res, status, data, req);
   const mgr = MCPManager.getInstance(ctx.dataDir);
 

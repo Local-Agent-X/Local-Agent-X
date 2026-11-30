@@ -23,7 +23,8 @@ import { getLaxDir } from "../lax-data-dir.js";
 import { createLogger } from "../logger.js";
 import { getMcpSandboxBackend, MCPConnection } from "./connection.js";
 import { expandPlaceholdersDeep } from "./placeholders.js";
-import { isRemoteMcpServer, type MCPConfig, type MCPServerConfig, type MCPStdioServerConfig } from "./types.js";
+import { isRemoteMcpServer, type MCPConfig, type MCPRemoteServerConfig, type MCPServerConfig, type MCPStdioServerConfig } from "./types.js";
+import { cancelMcpSignIn, type McpSignInStatus, mcpSignInStatus, pasteMcpSignIn, signOutMcpServer, startMcpSignIn } from "./oauth-login.js";
 import { isMcpTrustedLocally, revokeMcpLocalTrust, setMcpLocalTrust } from "./local-trust.js";
 import { mcpToolName } from "./tool-facts.js";
 import { clearMcpToolPin, mcpToolReviewAwaitsUser } from "./tool-pin.js";
@@ -381,18 +382,79 @@ export class MCPManager {
     return defaultConfig;
   }
 
-  /** Save a new server config entry. */
+  /** Save a new server config entry. One saved over a remote entry with another address forgets the old address's sign-in. */
   addServer(name: string, config: MCPServerConfig): void {
     const current = this.loadConfig();
+    const before = current.servers[name];
     current.servers[name] = config;
     writeFileSync(this.configPath, JSON.stringify(current, null, 2), "utf-8");
+    this.forgetUnusedSignIn(name, before, current);
+  }
+
+  /**
+   * The entry `name` was `before` and is now what `config` holds (or gone).
+   * When it no longer names that remote address, a sign-in to it in flight
+   * ends, and the sign-in kept for that address is forgotten once no entry
+   * uses it, since no row could sign out of it any more.
+   */
+  private forgetUnusedSignIn(name: string, before: MCPServerConfig | undefined, config: MCPConfig): void {
+    if (!before || !isRemoteMcpServer(before)) return;
+    const uses = (s: MCPServerConfig | undefined): boolean => !!s && isRemoteMcpServer(s) && s.url === before.url;
+    if (uses(config.servers[name])) return;
+    if (Object.values(config.servers).some(uses)) cancelMcpSignIn(name);
+    else signOutMcpServer(name, before);
+  }
+
+  /** The remote entry `name`, when it is one that can be used. */
+  private remoteEntry(name: string): MCPRemoteServerConfig | null {
+    const raw = this.loadConfig().servers[name];
+    return raw && storedMcpServerProblem(raw) === null && isRemoteMcpServer(raw) ? raw : null;
+  }
+
+  /**
+   * The user pressed Sign in on a remote server's row (an operator-only
+   * route, mcp-sign-in.ts): the address their browser opens. When the sign-in
+   * finishes, the server is reconnected with it (oauth-login.ts).
+   */
+  async startSignIn(name: string): Promise<{ authUrl: string; mode: "browser" | "paste" } | { status: number; error: string }> {
+    const entry = this.remoteEntry(name);
+    if (!entry) return { status: 404, error: `No remote server named "${name}"` };
+    const started = await startMcpSignIn(name, entry, { onSignedIn: () => this.reconnect(name) });
+    return "error" in started ? { status: 400, error: started.error } : started;
+  }
+
+  /** The user pasted the address their browser was sent back to. */
+  pasteSignIn(name: string, pasted: string): Promise<{ ok: true } | { error: string }> {
+    return pasteMcpSignIn(name, pasted, { onSignedIn: () => this.reconnect(name) });
+  }
+
+  signInStatus(name: string): McpSignInStatus | null { return mcpSignInStatus(name); }
+
+  /** The user signed out of a remote server: its tokens are forgotten and it reconnects without them. */
+  async signOut(name: string): Promise<"signed-out" | "not-found"> {
+    const entry = this.remoteEntry(name);
+    if (!entry) return "not-found";
+    signOutMcpServer(name, entry);
+    await this.reconnect(name);
+    return "signed-out";
+  }
+
+  /** Connects one server again from its entry, telling the agent's tool list and open Settings tabs. */
+  private async reconnect(name: string): Promise<void> {
+    this.disconnect(name);
+    this.remoteConnectErrors.delete(name);
+    await this.connectAll();
+    this.onToolsChanged?.("local");
+    this.onServersChanged?.();
   }
 
   /** Remove a server config entry. */
   removeServer(name: string): void {
     const current = this.loadConfig();
+    const before = current.servers[name];
     delete current.servers[name];
     writeFileSync(this.configPath, JSON.stringify(current, null, 2), "utf-8");
+    this.forgetUnusedSignIn(name, before, current);
     revokeMcpLocalTrust(this.dataDir, name);
     clearMcpToolPin(this.dataDir, name);
     this.remoteConnectErrors.delete(name);

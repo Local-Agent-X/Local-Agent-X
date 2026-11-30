@@ -47,6 +47,9 @@ describe("parseRemoteMcpServer", () => {
     expect(parseRemoteMcpServer({ url: "https://a.example/", headers: ["x"] }, "operator")).toHaveProperty("error");
     expect(parseRemoteMcpServer({ url: "https://a.example/", auth: { type: "basic" } }, "operator")).toHaveProperty("error");
     expect(parseRemoteMcpServer({ url: "https://a.example/", auth: { type: "oauth", clientSecretRef: "sk-live-raw-secret" } }, "operator")).toHaveProperty("error");
+    expect(parseRemoteMcpServer({ url: "https://a.example/", auth: { type: "oauth", issuer: "auth.example.com" } }, "operator")).toHaveProperty("error");
+    expect(parseRemoteMcpServer({ url: "https://a.example/", auth: { type: "oauth", issuer: "https://auth.example.com" } }, "operator"))
+      .toMatchObject({ config: { auth: { type: "oauth", issuer: "https://auth.example.com" } } });
   });
 
   // A sign-in's own vault entry would go to whatever token endpoint the server names as its client secret.

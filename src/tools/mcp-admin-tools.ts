@@ -101,12 +101,12 @@ function strictWebAccessNote(url: string, thenRetry: boolean): string {
 
 /**
  * For a remote server that needs a sign-in (its row reads needs-sign-in), why
- * it cannot connect yet: LAX uses a sign-in it holds but cannot start one, so
- * the transport's refusal is expected and calling again will not change it.
+ * it cannot connect yet: only the user starts a sign-in, from its Settings
+ * row, so calling again will not change it.
  */
 const OAUTH_SIGN_IN_NOTE = "\nThis server needs the user to sign in with OAuth, and LAX holds no sign-in for it. "
-  + "The entry is saved and will connect once it has one; LAX cannot start that sign-in yet. "
-  + "Tell the user that; calling mcp_add_server again will not connect it before then.";
+  + "The entry is saved and will connect once the user signs in: ask them to press Sign in on its row under Settings → Tools & Integrations → MCP Servers. "
+  + "Calling mcp_add_server again will not connect it before then.";
 
 /**
  * The vault secrets `config` hands to the server: every name the connect-time

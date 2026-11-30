@@ -30,6 +30,7 @@ function mcpStatusBadge(s) {
   if (s.manifestTrust === 'invalid') return pill('var(--danger)', '#fff', 'SIGNATURE INVALID');
   if (s.missingSecrets && s.missingSecrets.length) return pill('var(--warn,#a86)', '#000', 'NEEDS SECRET');
   if (s.disabled) return pill('var(--border)', 'var(--muted)', 'DISABLED');
+  if (s.kind === 'remote' && s.authState === 'needs-sign-in') return pill('var(--warn,#a86)', '#000', 'NEEDS SIGN-IN');
   if (s.connected && mcpToolsAwaitReview(s)) return pill('var(--warn,#a86)', '#000', 'TOOLS CHANGED — REVIEW');
   if (s.connected) return pill('var(--accent)', '#000', `CONNECTED — ${s.toolCount} tool${s.toolCount === 1 ? '' : 's'}`);
   return pill('var(--border)', 'var(--danger)', 'NOT CONNECTED');
@@ -106,6 +107,7 @@ async function loadMcpServers() {
       const reviewBtn = s.connected && mcpToolsAwaitReview(s)
         ? `<button class="btn" onclick="acceptMcpTools('${esc(s.name)}','${esc(s.toolReview.listing)}')" style="padding:4px 8px;font-size:.7rem;color:var(--accent)">Accept changed tools</button>`
         : '';
+      const signInBtn = mcpSignInButton(s);
       const tools = (s.connected && s.tools && s.tools.length)
         ? `<div style="font-size:.66rem;color:var(--muted);margin-top:6px;font-family:var(--mono);word-break:break-word">${esc(s.tools.join(', '))}</div>`
         : '';
@@ -115,7 +117,7 @@ async function loadMcpServers() {
       // An entry the server cannot use has nothing to test or enable either.
       const actions = s.redundant || s.kind === 'invalid'
         ? `<button class="btn" onclick="removeMcpServer('${esc(s.name)}')" title="Remove" style="padding:4px 8px;font-size:.7rem;color:var(--danger)">🗑</button>`
-        : `${secretBtns}${reviewBtn}${toggleBtn}${trustBtn}
+        : `${secretBtns}${signInBtn}${reviewBtn}${toggleBtn}${trustBtn}
            <button class="btn" onclick="testMcpServer('${esc(s.name)}')" style="padding:4px 8px;font-size:.7rem">Test</button>
            <button class="btn" onclick="removeMcpServer('${esc(s.name)}')" title="Remove" style="padding:4px 8px;font-size:.7rem;color:var(--danger)">🗑</button>`;
       const note = s.redundant

@@ -9,9 +9,11 @@
  * than writing its own listener. What differs per provider is an option:
  * whether the registered redirect pins the exact port, whether a stray or
  * forged callback ends the sign-in or is answered and ignored, and what the
- * tab is shown. The only answers this module writes itself are the 404 (other
- * path), 400 (unparseable request) and 409 (already finished) ones, none of
- * which carries an error message.
+ * tab is shown. A refusal that carries the sign-in's own `state` (the user
+ * pressed Deny) ends it either way: nothing else can come for that state.
+ * The only answers this module writes itself are the 404 (other path), 400
+ * (unparseable request) and 409 (already finished) ones, none of which
+ * carries an error message.
  */
 import { timingSafeEqual } from "node:crypto";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
@@ -20,6 +22,8 @@ import { createLogger } from "../logger.js";
 const logger = createLogger("auth-loopback");
 
 const DEFAULT_TIMEOUT_MS = 5 * 60 * 1000;
+/** Ignored callbacks are logged at most this often (the rest are counted into the next line). */
+const INVALID_LOG_INTERVAL_MS = 60_000;
 
 /** What the browser tab is answered. No `contentType` sends no Content-Type header. */
 export interface CallbackResponse {
@@ -57,7 +61,8 @@ export interface LoopbackCallbackOptions<T> {
   portFallback: boolean;
   /** A callback carrying `error`, no code, or a wrong state. "reject" ends the
    *  sign-in with that failure; "ignore" answers the tab and keeps waiting
-   *  for the real redirect until the timeout. */
+   *  for the real redirect until the timeout, except for an `error` with the
+   *  right state, the provider's refusal, which ends it (LoopbackCallbackRefused). */
   onInvalid: "reject" | "ignore";
   /** The tab's answer to a refused callback. */
   invalidResponse: (why: InvalidCallback) => CallbackResponse;
@@ -85,13 +90,29 @@ export interface LoopbackCallback<T> {
   close(): void;
 }
 
+/** The provider refused the sign-in: its callback carried `error` (with the right state, or under "reject"). */
+export class LoopbackCallbackRefused extends Error {
+  /** The provider's `error` parameter, as sent: quote it only after checking it. */
+  readonly error: string;
+  constructor(label: string, error: string) {
+    super(`${label} error: ${error}`);
+    this.name = "LoopbackCallbackRefused";
+    this.error = error;
+  }
+}
+
+/**
+ * Every answer closes the browser's connection: one kept alive past a sign-in
+ * that ended would carry the next sign-in's redirect on the same port to this
+ * listener, which is no longer the one waiting for it.
+ */
 function send(res: ServerResponse, reply: CallbackResponse): void {
-  res.writeHead(reply.status, reply.contentType ? { "Content-Type": reply.contentType } : undefined);
+  res.writeHead(reply.status, { Connection: "close", ...(reply.contentType ? { "Content-Type": reply.contentType } : {}) });
   res.end(reply.body);
 }
 
-/** Constant-time `state` comparison; a different byte length is a mismatch, not a throw. */
-function stateMatches(returned: string | null, expected: string): boolean {
+/** Constant-time `state` comparison; a different byte length is a mismatch, not a throw. A sign-in's pasted fallback checks its state with it too. */
+export function stateMatches(returned: string | null, expected: string): boolean {
   if (!returned) return false;
   const a = Buffer.from(returned);
   const b = Buffer.from(expected);
@@ -160,9 +181,26 @@ export function startLoopbackCallback<T>(opts: LoopbackCallbackOptions<T>): Loop
     }
   };
 
+  // An ignored callback is logged at most once a minute, with how many came
+  // since: the port is in the redirect a remote server's page receives, so that
+  // page can send callbacks for as long as the sign-in waits. The minute is on
+  // a monotonic clock, so a wall-clock jump neither silences the line nor lets
+  // one through early.
+  let lastInvalidLog = -Infinity;
+  let foldedInvalid = 0;
+  const noteInvalid = (why: string, ends: boolean): void => {
+    const now = performance.now();
+    if (opts.onInvalid === "ignore" && !ends && now - lastInvalidLog < INVALID_LOG_INTERVAL_MS) { foldedInvalid++; return; }
+    const more = foldedInvalid > 0 ? ` (${foldedInvalid} more ignored since the last such line)` : "";
+    lastInvalidLog = now;
+    foldedInvalid = 0;
+    const verb = opts.onInvalid === "reject" ? "rejected" : ends ? "ended the sign-in on" : "ignored";
+    logger.warn(`[auth-loopback] ${opts.label}: ${verb} a callback (${why})${more}`);
+  };
+
   const handle = async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
     const url = new URL(req.url || "/", `http://${opts.host}`);
-    if (url.pathname !== opts.path) { res.writeHead(404); res.end("Not found"); return; }
+    if (url.pathname !== opts.path) { send(res, { status: 404, body: "Not found" }); return; }
     if (settled || exchanging) {
       send(res, { status: 409, contentType: "text/html", body: "<html><body><h2>This sign-in already finished</h2><p>You can close this window.</p></body></html>" });
       return;
@@ -171,10 +209,12 @@ export function startLoopbackCallback<T>(opts: LoopbackCallbackOptions<T>): Loop
     const code = url.searchParams.get("code");
     const stateMismatch = !stateMatches(url.searchParams.get("state"), state);
     if (error || !code || stateMismatch) {
-      logger.warn(`[auth-loopback] ${opts.label}: ${opts.onInvalid === "reject" ? "rejected" : "ignored"} a callback (${error ? "error" : !code ? "no code" : "state mismatch"})`);
+      // The provider's refusal of this very sign-in ends it in either mode: waiting on would be for nothing.
+      const refused = !!error && !stateMismatch;
+      noteInvalid(error ? "error" : !code ? "no code" : "state mismatch", refused);
       send(res, opts.invalidResponse({ error, missingCode: !code, stateMismatch }));
-      if (opts.onInvalid === "reject") {
-        finish(new Error(error ? `${opts.label} error: ${error}` : `${opts.label} callback invalid (code missing or state mismatch)`));
+      if (opts.onInvalid === "reject" || refused) {
+        finish(error ? new LoopbackCallbackRefused(opts.label, error) : new Error(`${opts.label} callback invalid (code missing or state mismatch)`));
       }
       return;
     }
@@ -195,7 +235,7 @@ export function startLoopbackCallback<T>(opts: LoopbackCallbackOptions<T>): Loop
   const server = createServer((req, res) => {
     handle(req, res).catch((e: unknown) => {
       logger.warn(`[auth-loopback] ${opts.label}: could not handle a callback request (${e instanceof Error ? e.message : String(e)})`);
-      if (!res.headersSent) { res.writeHead(400); res.end("Bad request"); }
+      if (!res.headersSent) send(res, { status: 400, body: "Bad request" });
     });
   });
   const timeoutMs = opts.timeoutMs ?? DEFAULT_TIMEOUT_MS;

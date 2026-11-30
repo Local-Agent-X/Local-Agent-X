@@ -20,6 +20,7 @@ import {
 } from "./work-tools.js";
 import { postmarkIntegration, resendIntegration, sendgridIntegration, twilioIntegration } from "./send-tools.js";
 import { shopifyIntegration, stripeIntegration } from "./commerce.js";
+import { googleWorkspaceIntegration } from "./google-workspace.js";
 
 export const BUILTIN_INTEGRATIONS: IntegrationDeclaration[] = [
   googleIntegration,
@@ -53,4 +54,5 @@ export const BUILTIN_INTEGRATIONS: IntegrationDeclaration[] = [
   postmarkIntegration,
   shopifyIntegration,
   stripeIntegration,
+  googleWorkspaceIntegration,
 ];

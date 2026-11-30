@@ -72,6 +72,7 @@ function ownNames(declaration: Pick<IntegrationDeclaration, "credentials" | "aut
   const names = declaration.credentials.map((c) => c.name);
   if (declaration.auth?.type === "client_credentials") return [...names, declaration.auth.accessToken];
   if (declaration.auth?.type === "basic") return [...names, declaration.auth.encoded];
+  if (declaration.auth?.type === "oauth") return [...names, declaration.auth.clientId, declaration.auth.clientSecret, declaration.auth.refreshToken, declaration.auth.accessToken];
   return names;
 }
 
@@ -206,7 +207,9 @@ export class IntegrationRegistry {
             // (Spotify's old pasted token is now the token LAX keeps) is that
             // echo, not the user's pick.
             const renamed = savedPrimaryName(s);
-            if (renamed && !ownNames(existing).includes(renamed)) {
+            // A built-in with nothing to paste (a sign-in) has no primary to
+            // rename, so a saved name cannot give it a credential.
+            if (renamed && existing.credentials.length > 0 && !ownNames(existing).includes(renamed)) {
               existing.credentials = withPrimaryRenamed(existing.credentials, renamed);
               existing.secretName = primaryCredentialName(existing.credentials);
             }
@@ -214,6 +217,12 @@ export class IntegrationRegistry {
             // file holds for a built-in, kept only while it still fits.
             if (existing.site && typeof s.siteValue === "string" && siteValueFits(existing.site, s.siteValue)) {
               existing.siteValue = s.siteValue;
+            }
+            // Who signed in, and the optional access they granted.
+            if (existing.auth?.type === "oauth") {
+              const declared = (existing.auth.options ?? []).map((o) => o.id);
+              if (typeof s.oauthAccount === "string") existing.oauthAccount = s.oauthAccount;
+              if (Array.isArray(s.oauthOptions)) existing.oauthOptions = s.oauthOptions.filter((o): o is string => typeof o === "string" && declared.includes(o));
             }
           } else {
             this.integrations.set(s.id, withDerivedSecretName({ ...s, credentials: credentialsFrom(s) ?? [] }));
@@ -255,6 +264,15 @@ export class IntegrationRegistry {
   /** Save the user's address for a built-in that lives at one (a Shopify
    *  store). Null when saved, else why not: the declared pattern is what
    *  keeps the credential on the service's own domain. */
+  /** Record a sign-in: who signed in and the optional access they granted. */
+  setOAuthGrant(id: string, account: string | undefined, options: string[]): void {
+    const config = this.integrations.get(id);
+    if (!config) return;
+    config.oauthAccount = account;
+    config.oauthOptions = options;
+    this.save();
+  }
+
   setSiteValue(id: string, value: string): string | null {
     const config = this.integrations.get(id);
     const site = config?.builtin ? config.site : undefined;
@@ -333,12 +351,16 @@ export class IntegrationRegistry {
       .filter(i => i.installed && i.enabled)
       .map(integration => ({
         integration,
-        endpoints: integration.endpoints.filter(ep => canAuthTypeReach(integration.authType, ep)),
+        // An endpoint that needs optional access is offered only once granted.
+        endpoints: integration.endpoints.filter(ep => canAuthTypeReach(integration.authType, ep) &&
+          (!ep.scopeOption || (integration.oauthOptions ?? []).includes(ep.scopeOption))),
       }))
       .filter(({ integration, endpoints }) =>
         (integration.endpoints.length === 0 || endpoints.length > 0) &&
         missingSecretCredentials(integration.credentials, this.secrets).length === 0 &&
-        baseUrlOf(integration) !== null);
+        baseUrlOf(integration) !== null &&
+        // A sign-in integration is ready once its sign-in is in the vault.
+        (integration.auth?.type !== "oauth" || this.secrets.has(integration.auth.refreshToken)));
   }
 
   /** The integrations that are connected: installed, enabled, and with their

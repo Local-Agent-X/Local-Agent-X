@@ -33,10 +33,19 @@ describe("every HTTP built-in", () => {
     expect(d.check!.path).toMatch(/^\//);
     expect(d.check!.path).not.toContain("{");
     const own = d.credentials.map((c) => c.name);
-    // Test and uninstall read the primary from the vault: it is a secret.
-    expect(d.credentials[0].secret).not.toBe(false);
     const auth = d.auth!;
-    if (auth.type === "header") {
+    // Test and uninstall read the primary from the vault: it is a secret. A
+    // sign-in integration has nothing pasted; its credential is the sign-in.
+    if (auth.type === "oauth") expect(own).toEqual([]);
+    else expect(d.credentials[0].secret).not.toBe(false);
+    if (auth.type === "oauth") {
+      const kept = [auth.clientId, auth.clientSecret, auth.refreshToken, auth.accessToken];
+      expect(new Set(kept).size).toBe(4);
+      for (const url of [auth.authorizeUrl, auth.tokenUrl, auth.revokeUrl ?? "https://x"]) expect(url).toMatch(/^https:\/\//);
+      // An endpoint that needs optional access names an option that exists.
+      const optionIds = (auth.options ?? []).map((o) => o.id);
+      for (const e of d.endpoints) if (e.scopeOption) expect(optionIds, `${e.name}`).toContain(e.scopeOption);
+    } else if (auth.type === "header") {
       expect(named(auth.value).length).toBeGreaterThan(0);
       for (const name of named(auth.value)) expect(own).toContain(name);
     } else if (auth.type === "client_credentials") {
@@ -95,7 +104,19 @@ describe("every HTTP built-in", () => {
       postmark: "https://api.postmarkapp.com/server",
       shopify: "https://yourstore.myshopify.com/admin/api/2026-07/graphql.json",
       stripe: "https://api.stripe.com/v1/balance",
+      "google-workspace": "https://www.googleapis.com/gmail/v1/users/me/profile",
     });
+  });
+
+  it("asks Google to read Gmail, Calendar and Drive and to send mail, and nothing more unless the user adds it", () => {
+    const google = http.find((d) => d.id === "google-workspace")!;
+    const auth = google.auth as Extract<IntegrationDeclaration["auth"], { type: "oauth" }>;
+    const short = (s: string) => s.replace("https://www.googleapis.com/auth/", "");
+    expect(auth.scopes.map(short)).toEqual(["openid", "email", "gmail.readonly", "gmail.send", "calendar.readonly", "drive.readonly"]);
+    expect(Object.fromEntries((auth.options ?? []).map((o) => [o.id, o.scopes.map(short)]))).toEqual({
+      "calendar-write": ["calendar.events"], "drive-write": ["drive.file"], "gmail-organize": ["gmail.modify"],
+    });
+    expect(auth.authorizeParams).toMatchObject({ access_type: "offline", prompt: "consent" });
   });
 
   it("checks a GraphQL service with a POST that must come back with data", () => {

@@ -7,6 +7,8 @@ import { checkConnection } from "../../integrations/connection-check.js";
 import { keptSecretName } from "../../integrations/auth.js";
 import { baseUrlOf, siteUrl } from "../../integrations/site.js";
 import { forgetAppToken } from "../../integrations/app-tokens.js";
+import { laxOAuthClient } from "../../integrations/oauth-clients.js";
+import { revokeSignIn } from "../../integrations/oauth-signin.js";
 import { getMessagingChannelDefinition, messagingChannelIds } from "../../session/channel-registry.js";
 import { getImapConfig, getSmtpConfig, imapConfigured, ownsEmailConfig, writeEmailCredentials } from "../../tools/email-config.js";
 import { isSecretRequirement } from "../../credentials/requirements.js";
@@ -200,7 +202,9 @@ export const handleIntegrationsRoutes: RouteHandler = async (method, url, req, r
   const json = (status: number, data: unknown) => jsonResponse(res, status, data, req);
 
   if (method === "GET" && url.pathname === "/api/integrations") {
-    json(200, ctx.integrations.list()); return true;
+    // A sign-in integration says whether LAX's own app for it is set up, so
+    // Settings knows to offer the user's own instead.
+    json(200, ctx.integrations.list().map((c) => (c.builtin && c.auth?.type === "oauth" ? { ...c, laxAppReady: laxOAuthClient(c.auth.client) !== null } : c))); return true;
   }
   if (method === "GET" && url.pathname === "/api/integrations/schema") {
     json(200, { schema: IntegrationRegistry.getIntegrationSchema() }); return true;
@@ -243,6 +247,13 @@ export const handleIntegrationsRoutes: RouteHandler = async (method, url, req, r
     if (config.secretName && !channel) ctx.secretsStore.delete(config.secretName);
     // The app token LAX kept for it is LAX's own, so it goes too.
     const kept = keptSecretName(config);
+    // A sign-in is revoked at the service first, then forgotten; the user's
+    // own app (its client ID and secret) stays for the next sign-in.
+    if (config.builtin && config.auth?.type === "oauth") {
+      await revokeSignIn(config, ctx.secretsStore);
+      ctx.secretsStore.delete(config.auth.refreshToken);
+      ctx.integrations.setOAuthGrant(config.id, undefined, []);
+    }
     if (kept) { ctx.secretsStore.delete(kept); forgetAppToken(kept); }
     ctx.integrations.markInstalled(body.id, false);
     json(200, { ok: true, id: body.id, ...(channel ? { keptFor: channel.displayName, keptSecret: config.secretName } : {}) }); return true;
@@ -281,8 +292,10 @@ export const handleIntegrationsRoutes: RouteHandler = async (method, url, req, r
       const { status, body: result } = await testNonHttpTransport(config, transport);
       json(status, result); return true;
     }
-    const token = ctx.secretsStore.get(config.secretName);
-    if (!token) { json(400, { error: `No credentials found. Save your ${config.secretName} first.` }); return true; }
+    // A sign-in integration's credential is the sign-in itself.
+    const signIn = config.builtin && config.auth?.type === "oauth" ? config.auth.refreshToken : null;
+    const token = ctx.secretsStore.get(signIn ?? config.secretName);
+    if (!token) { json(400, { error: signIn ? `Not signed in to ${config.name} yet.` : `No credentials found. Save your ${config.secretName} first.` }); return true; }
     // The read the integration declares, through the SSRF-pinned egress
     // chokepoint (integrations/connection-check.ts).
     json(200, await checkConnection(config, ctx.secretsStore));

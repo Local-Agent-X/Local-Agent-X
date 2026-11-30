@@ -18,6 +18,10 @@ export interface IntegrationEndpoint {
    * grant: an app-level key provably cannot reach it.
    */
   authScope?: "app" | "user";
+  /** For a sign-in integration: the `options` id the user must have granted
+   *  for this endpoint to work (Calendar's create event needs "calendar-write").
+   *  Absent: the default access covers it. Not offered to the agent otherwise. */
+  scopeOption?: string;
 }
 
 /**
@@ -97,7 +101,27 @@ export type IntegrationAuth =
   /** HTTP Basic: LAX keeps base64(username:password) in the vault as `encoded`
    *  and the agent sends `Authorization: Basic {{encoded}}` (Jira's email and
    *  API token, Twilio's account SID and auth token). Built-ins only. */
-  | { type: "basic"; username: string; password: string; encoded: string };
+  | { type: "basic"; username: string; password: string; encoded: string }
+  /** The user signs in at the service (OAuth authorization code with PKCE
+   *  through a loopback redirect, integrations/oauth-signin.ts). LAX keeps the
+   *  refresh token in the vault as `refreshToken` and renews `accessToken`
+   *  from it, sent as `Authorization: Bearer`. The app it signs in through is
+   *  the user's own when they stored one (`clientId`/`clientSecret` vault
+   *  entries), else LAX's own app for `client` (integrations/oauth-clients.ts).
+   *  `scopes` are always asked for; each of `options` is the user's to add.
+   *  Built-ins only: the sign-in sends a client secret to `tokenUrl`. */
+  | {
+    type: "oauth"; client: "google"; authorizeUrl: string; tokenUrl: string; revokeUrl?: string;
+    clientId: string; clientSecret: string; refreshToken: string; accessToken: string;
+    scopes: string[]; options?: OAuthScopeOption[]; authorizeParams?: Record<string, string>;
+  };
+
+/** Access a user may add at sign-in, on top of an integration's defaults. */
+export interface OAuthScopeOption {
+  id: string;
+  label: string;
+  scopes: string[];
+}
 
 /** The one read Settings' Test makes to prove the credential works: no
  *  {placeholders}, nothing but the credential needed. */
@@ -182,6 +206,10 @@ export interface IntegrationConfig extends IntegrationDeclaration {
   secretName: string;
   /** The user's address for a `site` integration, as given at setup. */
   siteValue?: string;
+  /** For a sign-in integration: who signed in (their email) and the `options`
+   *  they granted, recorded at sign-in. */
+  oauthAccount?: string;
+  oauthOptions?: string[];
 }
 
 /**

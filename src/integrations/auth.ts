@@ -49,6 +49,7 @@ export function credentialHeader(config: AuthSubject): { header: string; value: 
   if (!auth) return null;
   if (auth.type === "header") return { header: auth.header, value: auth.value };
   if (auth.type === "basic") return { header: "Authorization", value: `Basic ${placeholder(auth.encoded)}` };
+  if (auth.type === "oauth") return { header: "Authorization", value: `Bearer ${placeholder(auth.accessToken)}` };
   return auth.tokenHeader ?? { header: "Authorization", value: `Bearer ${placeholder(auth.accessToken)}` };
 }
 
@@ -56,7 +57,8 @@ export function credentialHeader(config: AuthSubject): { header: string; value: 
  *  encoded Basic pair), or null when the agent sends a stored credential as is. */
 export function keptSecretName(config: AuthSubject): string | null {
   const auth = authOf(config);
-  return auth?.type === "client_credentials" ? auth.accessToken : auth?.type === "basic" ? auth.encoded : null;
+  if (auth?.type === "client_credentials" || auth?.type === "oauth") return auth.accessToken;
+  return auth?.type === "basic" ? auth.encoded : null;
 }
 
 /** The credentials only LAX sends (to the token server, or encoded), never
@@ -64,6 +66,7 @@ export function keptSecretName(config: AuthSubject): string | null {
 function lAXOnlyCredentials(auth: IntegrationAuth | null): string[] {
   if (auth?.type === "client_credentials") return [auth.clientId, auth.clientSecret];
   if (auth?.type === "basic") return [auth.username, auth.password];
+  if (auth?.type === "oauth") return [auth.clientId, auth.clientSecret, auth.refreshToken];
   return [];
 }
 

@@ -43,8 +43,12 @@ function preListConfig(id: string, secretName: string, extra: Record<string, unk
 }
 
 describe("integration credential declarations", () => {
-  it("gives every builtin at least one credential", () => {
+  it("gives every builtin at least one credential, except a sign-in, whose credential is the sign-in", () => {
     for (const declaration of BUILTIN_INTEGRATIONS) {
+      if (declaration.auth?.type === "oauth") {
+        expect(declaration.credentials, `${declaration.id} signs in; nothing is pasted`).toEqual([]);
+        continue;
+      }
       expect(declaration.credentials.length, `${declaration.id} declares no credential`).toBeGreaterThan(0);
       for (const credential of declaration.credentials) {
         expect(credential.name, `${declaration.id} credential name`).toMatch(/^[A-Z][A-Z0-9_]*$/);
@@ -56,7 +60,7 @@ describe("integration credential declarations", () => {
     const registry = load();
     for (const declaration of BUILTIN_INTEGRATIONS) {
       const config = registry.get(declaration.id)!;
-      expect(config.secretName).toBe(declaration.credentials[0].name);
+      expect(config.secretName).toBe(declaration.credentials[0]?.name ?? "");
     }
   });
 
@@ -251,10 +255,16 @@ describe("loading a pre-list integrations.json", () => {
     // be a rename of the primary — not a truncation of the builtin's list. This
     // sweeps every builtin so it grows teeth the moment one declares more than
     // one credential (every builtin declares exactly one today).
-    write(BUILTIN_INTEGRATIONS.map((i) => preListConfig(i.id, `MY_${i.credentials[0].name}`)));
+    const pasted = BUILTIN_INTEGRATIONS.filter((i) => i.credentials.length > 0);
+    write([
+      ...pasted.map((i) => preListConfig(i.id, `MY_${i.credentials[0].name}`)),
+      // A sign-in has no primary: a saved name must not give it one.
+      preListConfig("google-workspace", "INJECTED_SECRET"),
+    ]);
 
     const registry = load();
-    for (const declaration of BUILTIN_INTEGRATIONS) {
+    expect(registry.get("google-workspace")!.credentials).toEqual([]);
+    for (const declaration of pasted) {
       const config = registry.get(declaration.id)!;
       expect(config.credentials.map((c) => c.name), declaration.id).toEqual([
         `MY_${declaration.credentials[0].name}`,
@@ -1176,5 +1186,28 @@ describe("a built-in at the user's own address", () => {
     expect(ctx).toContain("Base URL: https://yourstore.myshopify.com/admin/api/2026-07");
     expect(ctx).toContain('Auth: send the header "X-Shopify-Access-Token: {{SHOPIFY_ACCESS_TOKEN}}"');
     expect(ctx).not.toContain("SHOPIFY_CLIENT_SECRET");
+  });
+});
+
+// A sign-in integration (Google) is told to the agent once its sign-in is in
+// the vault, and an action that needs access the user didn't add is not.
+describe("a sign-in integration", () => {
+  it("is offered once signed in, with only the actions its granted access covers", () => {
+    const signedIn = vault("GOOGLE_REFRESH_TOKEN");
+    const registry = new IntegrationRegistry(dir, signedIn);
+    registry.markInstalled("google-workspace", true);
+    expect(new IntegrationRegistry(dir, vault()).getAgentContext()).not.toContain("(google-workspace)");
+
+    registry.setOAuthGrant("google-workspace", "peter@example.com", []);
+    let ctx = registry.getAgentContext();
+    expect(ctx).toContain("(google-workspace)");
+    expect(ctx).toContain('Auth: send the header "Authorization: Bearer {{GOOGLE_ACCESS_TOKEN}}"');
+    expect(ctx).toContain("- GET /calendar/v3/calendars/primary/events");
+    expect(ctx).not.toContain("- POST /calendar/v3/calendars/primary/events");
+    expect(ctx).not.toMatch(/GOOGLE_REFRESH_TOKEN|GOOGLE_OAUTH_CLIENT_SECRET/);
+
+    registry.setOAuthGrant("google-workspace", "peter@example.com", ["calendar-write"]);
+    ctx = new IntegrationRegistry(dir, signedIn).getAgentContext();
+    expect(ctx).toContain("- POST /calendar/v3/calendars/primary/events");
   });
 });

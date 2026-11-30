@@ -129,3 +129,32 @@ describe("the other kept values", () => {
     expect(vault.get("TWILIO_BASIC_AUTH")).toBe(Buffer.from(`${sid}:auth`).toString("base64"));
   });
 });
+
+// Google's access token lasts an hour; LAX renews it from the refresh token
+// the sign-in kept, through the app the user signed in with.
+describe("a signed-in user's token", () => {
+  beforeEach(() => {
+    vault = new Map([["GOOGLE_REFRESH_TOKEN", "1//r"], ["GOOGLE_OAUTH_CLIENT_ID", "own-id"], ["GOOGLE_OAUTH_CLIENT_SECRET", "own-secret"]]);
+  });
+
+  it("renews from the refresh token through the user's own app", async () => {
+    answer = { status: 200, body: JSON.stringify({ access_token: "ya29.new", expires_in: 3599 }) };
+    expect(await tokens.freshenAppTokens(["GOOGLE_ACCESS_TOKEN"], port())).toEqual([]);
+    expect(calls[0].url).toBe("https://oauth2.googleapis.com/token");
+    expect(Object.fromEntries(new URLSearchParams(calls[0].body))).toEqual({
+      grant_type: "refresh_token", refresh_token: "1//r", client_id: "own-id", client_secret: "own-secret",
+    });
+    expect(vault.get("GOOGLE_ACCESS_TOKEN")).toBe("ya29.new");
+  });
+
+  it("says to sign in again when Google has revoked or expired the sign-in", async () => {
+    answer = { status: 400, body: JSON.stringify({ error: "invalid_grant", error_description: "Token has been expired or revoked." }) };
+    expect(await tokens.freshenAppTokens(["GOOGLE_ACCESS_TOKEN"], port())).toEqual(["Google signed LAX out (the sign-in expired or was revoked). Sign in again in Settings."]);
+  });
+
+  it("asks for a sign-in when there is none to renew", async () => {
+    vault.delete("GOOGLE_REFRESH_TOKEN");
+    expect(await tokens.freshenAppTokens(["GOOGLE_ACCESS_TOKEN"], port())).toEqual(["Not signed in to Google: sign in again in Settings."]);
+    expect(calls).toHaveLength(0);
+  });
+});

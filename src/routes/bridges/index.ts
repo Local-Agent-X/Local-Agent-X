@@ -10,6 +10,7 @@ import { handleCallSystemRoutes, handleSpeechModelRoutes, handleVoiceSetupRoutes
 import { handleVoiceDictateRoutes } from "./voice-dictate.js";
 import { handleSecretsRoutes } from "./secrets.js";
 import { handleIntegrationsRoutes } from "./integrations.js";
+import { handleIntegrationSignInRoutes } from "./integration-signin.js";
 import { handleAuthRoutes } from "./auth.js";
 
 const handlers: RouteHandler[] = [
@@ -25,6 +26,9 @@ const handlers: RouteHandler[] = [
   handleSpeechModelRoutes,
   handleVoiceDictateRoutes,
   handleSecretsRoutes,
+  // Before the integrations routes, whose GET /api/integrations/<id> would
+  // otherwise answer /api/integrations/signin/status.
+  handleIntegrationSignInRoutes,
   handleIntegrationsRoutes,
   handleAuthRoutes,
 ];

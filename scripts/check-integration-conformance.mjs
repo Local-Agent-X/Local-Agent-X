@@ -210,6 +210,9 @@ for (const name of readdirSync(BUILTINS_DIR)) {
       transport: field(text, "transport") ?? "http",
       credentials: credentialNames(text),
       authInstructions: field(text, "authInstructions") ?? "",
+      // A sign-in integration stores its credential through the sign-in
+      // (src/integrations/oauth-signin.ts), not the install form.
+      signIn: /\btype:\s*["']oauth["']/.test(text),
       endpoints,
     });
   }
@@ -315,6 +318,7 @@ for (const i of integrations) {
 }
 
 for (const i of integrations) {
+  if (i.signIn) continue;
   const primary = i.credentials[0];
   if (!primary) { add(`secret:${i.id}`, i.file, "no credentials declared — install path has nothing to store"); continue; }
   const storable = new Set(i.credentials);

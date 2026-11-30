@@ -24,6 +24,7 @@ const CAT_TILES = {
   twilio: ['#F22F46', 'T'], resend: ['#000000', 'R'], sendgrid: ['#1A82E2', 'S'], postmark: ['#FFDE00', 'P', '#1a1a1a'],
   shopify: ['#5E8E3E', 'S'], stripe: ['#635BFF', 'S'], ebay: ['#E53238', 'e'], google: ['#FF0000', '▶'],
   spotify: ['#1DB954', 'S', '#0b2e18'], twitter: ['#000000', 'X'], facebook: ['#0866FF', 'f'], instagram: ['#E1306C', 'I'],
+  'google-workspace': ['#4285F4', 'G'],
 };
 const CAT_CHECK = '<svg width="13" height="13" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8.5l3.2 3L13 4.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 
@@ -48,6 +49,7 @@ function catTile(app, large) {
 function catState(app) {
   if (app.installed) return { cls: 'on', text: 'Connected' };
   if (app.needsSignIn) return { cls: 'soon', text: 'Sign-in coming' };
+  if (app.auth?.type === 'oauth') return { cls: 'off', text: 'Sign in' };
   return { cls: 'off', text: 'Set up' };
 }
 
@@ -135,6 +137,7 @@ function catConnects(app) {
   const auth = app.auth || {};
   const host = catHost(app);
   if (app.transport && app.transport !== 'http') lines.push('Uses your mailbox: its server settings and an app password.');
+  else if (auth.type === 'oauth') lines.push(app.oauthAccount ? `Signed in as ${app.oauthAccount}. LAX keeps the sign-in and renews it itself.` : 'You sign in at the service and approve what your agent may do. LAX keeps the sign-in and renews it itself.');
   else if (auth.type === 'client_credentials') lines.push('Uses your app\'s client ID and secret. LAX trades them for a short-lived token and renews it itself.');
   else if (auth.type === 'basic') lines.push('Uses your sign-in and an API token, sent together the way the service expects.');
   else lines.push('Uses a key or token you paste' + (host && !app.site ? `, sent only to ${host}.` : '.'));
@@ -147,12 +150,22 @@ function catConnects(app) {
 function catCan(app) {
   const endpoints = Array.isArray(app.endpoints) ? app.endpoints : [];
   if (endpoints.length === 0) return '';
-  const later = endpoints.filter(e => e.authScope === 'user' && app.authType !== 'oauth2');
+  // Needs a sign-in LAX can't do yet, or access the user didn't add at sign-in.
+  const granted = new Set(Array.isArray(app.oauthOptions) ? app.oauthOptions : []);
+  const why = e => (e.authScope === 'user' && app.authType !== 'oauth2') ? 'needs sign-in' : (e.scopeOption && !granted.has(e.scopeOption)) ? 'add it at sign-in' : '';
+  const later = endpoints.filter(e => why(e));
   const now = endpoints.filter(e => !later.includes(e));
   // The name only: an endpoint's description is written for the agent (a
   // sample query, a body shape), so it is the hover text, not the line.
-  const item = (e, cls) => `<li${cls ? ` class="${cls}"` : ''} title="${esc(e.description)}">${esc(e.name)}${cls ? ' <span>· needs sign-in</span>' : ''}</li>`;
-  return `<div class="cat-block"><h4>What your agent can do</h4><ul class="cat-can">${now.map(e => item(e)).join('')}${later.map(e => item(e, 'later')).join('')}</ul>${later.length ? '<p style="margin-top:8px;font-size:.76rem;color:var(--muted)">"Needs sign-in": you have to sign in to the service for these, which LAX can\'t do yet.</p>' : ''}</div>`;
+  const item = (e, cls) => `<li${cls ? ` class="${cls}"` : ''} title="${esc(e.description)}">${esc(e.name)}${cls ? ` <span>· ${esc(why(e))}</span>` : ''}</li>`;
+  return `<div class="cat-block"><h4>What your agent can do</h4><ul class="cat-can">${now.map(e => item(e)).join('')}${later.map(e => item(e, 'later')).join('')}</ul>${catCanNotes(later.map(why))}</div>`;
+}
+
+/** What the marks on greyed-out actions mean, for the marks shown. */
+function catCanNotes(reasons) {
+  const note = text => `<p style="margin-top:8px;font-size:.76rem;color:var(--muted)">${text}</p>`;
+  return (reasons.includes('needs sign-in') ? note('"Needs sign-in": you have to sign in to the service for these, which LAX can\'t do yet.') : '')
+    + (reasons.includes('add it at sign-in') ? note('"Add it at sign-in": tick it under Access, then sign in again.') : '');
 }
 
 function catActions(app) {
@@ -163,6 +176,8 @@ function catActions(app) {
       <button class="cat-btn danger" data-cat-id="${id}" onclick="uninstallIntegration(this.dataset.catId)">Disconnect</button>${remove}`;
   }
   if (app.needsSignIn) return `<span class="cat-pill">Sign-in coming</span>${remove}`;
+  // A sign-in app's button sits with its access choices (settings-signin.js).
+  if (app.auth?.type === 'oauth') return remove;
   return `<button class="cat-btn primary" data-cat-id="${id}" onclick="showInstallModal(this.dataset.catId)">Set up</button>${remove}`;
 }
 
@@ -178,10 +193,11 @@ function openCatalogApp(id) {
           <div><h2 id="cat-panel-title">${esc(app.name)}</h2><div class="cat-panel-by">${esc(catMeta(app))} · ${esc(catState(app).text)}</div></div>
           <button class="cat-close" onclick="closeCatalogApp()" aria-label="Close">&times;</button>
         </div>
-        <div class="cat-actions">${catActions(app)}</div>
+        ${catActions(app).trim() ? `<div class="cat-actions">${catActions(app)}</div>` : ''}
         <div id="cat-result" class="cat-result" role="status" aria-live="polite" hidden></div>
         <div class="cat-block"><p>${esc(app.description)}</p>${app.needsSignIn ? `<p style="color:var(--muted)">Why not yet: ${esc(app.needsSignIn)}</p>` : ''}</div>
         <div class="cat-block"><h4>How it connects</h4>${catConnects(app)}</div>
+        ${app.auth?.type === 'oauth' && !app.needsSignIn ? signInBlockHtml(app) : ''}
         ${catCan(app)}
         ${app.installed ? '<div class="cat-block"><h4>Who can use it</h4><p id="cat-agents" style="color:var(--muted)">Checking your agents…</p></div>' : ''}
         ${app.authInstructions ? `<details class="cat-block"${app.installed ? '' : ' open'}><summary>How to set it up</summary><div class="cat-steps">${esc(app.authInstructions)}</div></details>` : ''}

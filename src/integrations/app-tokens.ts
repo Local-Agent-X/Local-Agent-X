@@ -5,7 +5,9 @@
  *    grant). Spotify's last an hour, eBay's two and Shopify's a day, so a
  *    token the user pasted stopped working the same afternoon;
  *  - an HTTP Basic pair, base64(username:password), which a {{NAME}}
- *    placeholder cannot compute (Jira, Twilio).
+ *    placeholder cannot compute (Jira, Twilio);
+ *  - a signed-in user's access token, renewed from the refresh token their
+ *    sign-in left (Google; oauth-signin.ts).
  * http_request asks for them to be freshened before it resolves them.
  *
  * Built-ins only: the exchange sends the client secret to the declaration's
@@ -14,12 +16,14 @@
  * could otherwise name any stored secret and any host.
  */
 import { BUILTIN_INTEGRATIONS } from "./builtins/index.js";
-import { canonicalFetch } from "../tools/web-egress.js";
 import { siteUrl } from "./site.js";
+import { oauthClientFor } from "./oauth-clients.js";
+import { lifetimeMs, postTokenForm } from "./token-request.js";
 import type { IntegrationAuth, IntegrationConfig, IntegrationDeclaration } from "./types.js";
 
 type ClientCredentials = Extract<IntegrationAuth, { type: "client_credentials" }>;
 type Basic = Extract<IntegrationAuth, { type: "basic" }>;
+type OAuth = Extract<IntegrationAuth, { type: "oauth" }>;
 
 /** The vault as the exchange uses it. */
 export interface AppTokenVault {
@@ -27,13 +31,14 @@ export interface AppTokenVault {
   set(name: string, value: string, service?: string): void;
 }
 
-type Owner = { declaration: IntegrationDeclaration; auth: ClientCredentials | Basic };
+type Owner = { declaration: IntegrationDeclaration; auth: ClientCredentials | Basic | OAuth };
 
 /** Each kept value's name, with the built-in that owns it. */
 const OWNERS = new Map<string, Owner>(
   BUILTIN_INTEGRATIONS.flatMap((d): Array<[string, Owner]> => {
     if (d.auth?.type === "client_credentials") return [[d.auth.accessToken, { declaration: d, auth: d.auth }]];
     if (d.auth?.type === "basic") return [[d.auth.encoded, { declaration: d, auth: d.auth }]];
+    if (d.auth?.type === "oauth") return [[d.auth.accessToken, { declaration: d, auth: d.auth }]];
     return [];
   }),
 );
@@ -73,6 +78,13 @@ async function tokenUrlOf(declaration: IntegrationDeclaration, auth: ClientCrede
   return config ? siteUrl(config, auth.tokenUrl) : null;
 }
 
+/** Store a token LAX keeps, fresh for `lifetime` ms less a margin. The sign-in
+ *  (oauth-signin.ts) keeps the first one it is handed this way. */
+export function keepAppToken(name: string, value: string, lifetime: number, service: string, vault: AppTokenVault): void {
+  vault.set(name, value, service);
+  freshUntil.set(name, Date.now() + lifetime - MARGIN_MS);
+}
+
 /**
  * Exchange the client ID and secret for a new token and store it. Null on
  * success, else why it failed, in words for the user. Reached only through
@@ -85,43 +97,41 @@ async function refreshAppToken(declaration: IntegrationDeclaration, auth: Client
   if (!clientId || !clientSecret) return `${service} needs its client ID and client secret saved first.`;
   const tokenUrl = await tokenUrlOf(declaration, auth);
   if (!tokenUrl) return `${service} needs its address saved first: set it up again in Settings.`;
+  // Shopify takes the ID and secret in the form; the others in a Basic header.
   const inBody = auth.sendCredentials === "body";
-  const body = new URLSearchParams({
+  const got = await postTokenForm(tokenUrl, {
     grant_type: "client_credentials",
     ...(inBody ? { client_id: clientId, client_secret: clientSecret } : {}),
     ...(auth.scope ? { scope: auth.scope } : {}),
-  }).toString();
-  let status: number;
-  let text: string;
-  try {
-    const res = await canonicalFetch(tokenUrl, {
-      method: "POST",
-      headers: {
-        ...(inBody ? {} : { Authorization: `Basic ${Buffer.from(`${clientId}:${clientSecret}`).toString("base64")}` }),
-        "Content-Type": "application/x-www-form-urlencoded",
-      },
-      body,
-      timeoutMs: 10_000,
-      // The form body carries the client ID and secret when the service wants
-      // them there; this exchange is what they are stored for.
-      ...(inBody ? { approvedSecretValues: [clientId, clientSecret] } : {}),
-    });
-    status = res.status;
-    text = await res.text();
-  } catch (error) {
-    return `Couldn't reach ${new URL(tokenUrl).host} for a ${service} token: ${(error as Error).message}`;
+  }, inBody ? { approved: [clientId, clientSecret] } : { basic: { clientId, clientSecret } });
+  if (!got.ok) {
+    if (got.error === "unreachable") return `Couldn't get a ${service} token: ${got.said}`;
+    return `${service} refused the client ID and secret (HTTP ${got.status}${got.said ? `: ${got.said}` : ""}).`;
   }
-  let answer: { access_token?: unknown; expires_in?: unknown; error?: unknown; error_description?: unknown; errors?: unknown } = {};
-  try { answer = JSON.parse(text); } catch { /* not JSON: reported by status below */ }
-  if (status < 200 || status >= 300 || typeof answer.access_token !== "string" || !answer.access_token) {
-    const said = typeof answer.error_description === "string" ? answer.error_description
-      : typeof answer.error === "string" ? answer.error
-      : typeof answer.errors === "string" ? answer.errors : "";
-    return `${service} refused the client ID and secret (HTTP ${status}${said ? `: ${said}` : ""}).`;
+  keepAppToken(auth.accessToken, got.accessToken, lifetimeMs(got.answer), service, vault);
+  return null;
+}
+
+/**
+ * Renew a signed-in user's access token from the refresh token the sign-in
+ * kept, through the same app the user signed in with. Null on success, else
+ * why not; a revoked or expired sign-in says to sign in again.
+ */
+async function refreshSignInToken(declaration: IntegrationDeclaration, auth: OAuth, vault: AppTokenVault): Promise<string | null> {
+  const service = declaration.name;
+  const refreshToken = vault.get(auth.refreshToken);
+  if (!refreshToken) return `Not signed in to ${service}: sign in again in Settings.`;
+  const client = oauthClientFor(auth, vault);
+  if (!client) return `The app ${service} was signed in through is no longer set up: sign in again in Settings.`;
+  const got = await postTokenForm(auth.tokenUrl, {
+    grant_type: "refresh_token", refresh_token: refreshToken, client_id: client.clientId, client_secret: client.clientSecret,
+  }, { approved: [refreshToken, client.clientSecret] });
+  if (!got.ok) {
+    if (got.error === "invalid_grant") return `${service} signed LAX out (the sign-in expired or was revoked). Sign in again in Settings.`;
+    if (got.error === "unreachable") return `Couldn't renew the ${service} sign-in: ${got.said}`;
+    return `${service} refused to renew the sign-in (HTTP ${got.status}${got.said ? `: ${got.said}` : ""}).`;
   }
-  vault.set(auth.accessToken, answer.access_token, service);
-  const lifetimeMs = (typeof answer.expires_in === "number" && answer.expires_in > 0 ? answer.expires_in : 3600) * 1000;
-  freshUntil.set(auth.accessToken, Date.now() + lifetimeMs - MARGIN_MS);
+  keepAppToken(auth.accessToken, got.accessToken, lifetimeMs(got.answer), service, vault);
   return null;
 }
 
@@ -145,7 +155,9 @@ export async function freshenAppTokens(names: readonly string[], vault: AppToken
     if ((freshUntil.get(name) ?? 0) > Date.now() && vault.get(name)) continue;
     let pending = inFlight.get(name);
     if (!pending) {
-      pending = refreshAppToken(owner.declaration, owner.auth, vault).finally(() => inFlight.delete(name));
+      const auth = owner.auth;
+      pending = (auth.type === "oauth" ? refreshSignInToken(owner.declaration, auth, vault) : refreshAppToken(owner.declaration, auth, vault))
+        .finally(() => inFlight.delete(name));
       inFlight.set(name, pending);
     }
     const failed = await pending;

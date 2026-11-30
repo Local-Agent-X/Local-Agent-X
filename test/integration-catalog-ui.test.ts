@@ -10,6 +10,7 @@ import { BUILTIN_INTEGRATIONS } from "../src/integrations/builtins/index.js";
 const html = readFileSync(join(process.cwd(), "public", "app.html"), "utf-8");
 const tab = html.slice(html.indexOf('<div id="stab-integrations"'), html.indexOf("<!-- Agent Sync -->"));
 const catalog = readFileSync(join(process.cwd(), "public", "js", "settings-catalog.js"), "utf-8");
+const signin = readFileSync(join(process.cwd(), "public", "js", "settings-signin.js"), "utf-8");
 const integrations = readFileSync(join(process.cwd(), "public", "js", "settings-integrations.js"), "utf-8");
 
 const CONNECTED = new Set(["github", "shopify"]);
@@ -18,12 +19,12 @@ const apps = BUILTIN_INTEGRATIONS.map((d) => ({
   ...(d.id === "shopify" ? { siteValue: "yourstore" } : {}),
 }));
 
-async function setup(testAnswer: Record<string, unknown> = { ok: true, status: 200, statusText: "OK" }) {
+async function setup(testAnswer: Record<string, unknown> = { ok: true, status: 200, statusText: "OK" }, list: unknown[] = apps) {
   const window = new Window({ url: "http://127.0.0.1" });
   window.document.body.innerHTML = tab;
   const runtime = window as unknown as Record<string, unknown>;
   runtime.apiJson = vi.fn(async (path: string) => {
-    if (path === "/api/integrations") return apps;
+    if (path === "/api/integrations") return list;
     if (path === "/api/personal-agents") return { agents: [{ name: "Dotty", personal: { connectors: ["integration:shopify"] } }, { name: "Steve", personal: { connectors: [] } }] };
     return [];
   });
@@ -33,6 +34,7 @@ async function setup(testAnswer: Record<string, unknown> = { ok: true, status: 2
     .replace(/'/g, "&#39;").replace(/"/g, "&quot;");
   runtime.alert = vi.fn();
   window.eval(catalog);
+  window.eval(signin);
   window.eval(integrations);
   await window.eval("loadIntegrations()") as Promise<void>;
   const doc = window.document;
@@ -123,5 +125,42 @@ describe("an app's panel", () => {
     window.eval("openCatalogApp('github')");
     doc.dispatchEvent(new window.KeyboardEvent("keydown", { key: "Escape" }));
     expect(doc.getElementById("cat-panel-scrim")).toBeNull();
+  });
+});
+
+describe("signing in to Google from its panel", () => {
+  async function googleSetup(laxAppReady: boolean) {
+    // The server says whether LAX's own app is set up, in the list it sends.
+    return setup(undefined, apps.map((a) => (a.id === "google-workspace" ? { ...a, laxAppReady } : a)));
+  }
+
+  it("shows Sign in on the row, the access the user can add, and their own app when LAX's isn't set up", async () => {
+    const { window, doc } = await googleSetup(false);
+    expect(doc.querySelector('#integrations-list [data-cat-app="google-workspace"] .cat-state')?.textContent).toBe("Sign in");
+    window.eval("openCatalogApp('google-workspace')");
+    const panel = doc.querySelector(".cat-panel")!;
+    expect([...panel.querySelectorAll("[data-signin-option]")].map((b) => (b as unknown as HTMLElement).dataset.signinOption)).toEqual(["calendar-write", "drive-write", "gmail-organize"]);
+    expect(panel.querySelector("details.cat-own")?.hasAttribute("open")).toBe(true);
+    expect(panel.textContent).toContain("LAX's own Google app isn't set up yet");
+    expect(panel.querySelector('.cat-actions [data-cat-id="google-workspace"]')?.textContent).toBe("Sign in with Google");
+    // Adding events needs the calendar option, which isn't granted yet.
+    expect(panel.textContent).toContain("Add Event · add it at sign-in");
+  });
+
+  it("starts the sign-in with what the user ticked and opens Google", async () => {
+    const { window, doc } = await googleSetup(true);
+    const runtime = window as unknown as Record<string, unknown>;
+    const posted: unknown[] = [];
+    runtime.apiPost = vi.fn(async (_path: string, body: unknown) => { posted.push(body); return { authUrl: "https://accounts.google.com/o/oauth2/v2/auth?x=1" }; });
+    const opened: string[] = [];
+    runtime.open = vi.fn((url: string) => { opened.push(url); return null; });
+    window.eval("openCatalogApp('google-workspace')");
+    (doc.querySelector('[data-signin-option="calendar-write"]') as unknown as HTMLInputElement).checked = true;
+    await window.eval("startCatalogSignIn('google-workspace')") as Promise<void>;
+    expect(posted).toEqual([{ id: "google-workspace", options: ["calendar-write"] }]);
+    expect(opened).toEqual(["https://accounts.google.com/o/oauth2/v2/auth?x=1"]);
+    expect(doc.getElementById("cat-result")?.textContent).toContain("Approve in the browser tab that just opened");
+    // Closing the page stops the sign-in watch it started.
+    await (window as unknown as { happyDOM: { close(): Promise<void> } }).happyDOM.close();
   });
 });

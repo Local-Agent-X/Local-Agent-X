@@ -85,3 +85,9 @@
 .cat-steps { padding: 12px 14px; font-size: .82rem; line-height: 1.7; color: var(--text); white-space: pre-wrap; background: var(--surface-2); border: 1px solid var(--border); border-radius: 8px; }
 .cat-link { font-size: .82rem; color: var(--accent); text-decoration: none; }
 .cat-link:hover { text-decoration: underline; }
+
+/* A sign-in app's access choices and own-app fields (settings-signin.js). */
+.cat-check { display: flex; align-items: center; gap: 8px; padding: 4px 0; font-size: .86rem; color: var(--text); cursor: pointer; }
+.cat-own { margin-top: 10px; }
+.cat-own > summary { font-size: .82rem; color: var(--accent); cursor: pointer; }
+.cat-own .field-input { width: 100%; margin-top: 8px; }

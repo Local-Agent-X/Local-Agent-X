@@ -630,6 +630,18 @@ describe("integration install with multiple declared credentials", () => {
     expect(result.integrations.markInstalled).toHaveBeenCalledWith("github", false);
   });
 
+  // Discord's and Slack's chat channels sign in with the integration's own
+  // token, so disconnecting the integration must not sign the channel out.
+  it("keeps a token a chat channel signs in with, and says so", async () => {
+    const DISCORD = { id: "discord", name: "Discord", builtin: true, baseUrl: "https://discord.com/api/v10", secretName: "DISCORD_BOT_TOKEN", credentials: [{ name: "DISCORD_BOT_TOKEN" }] };
+    const result = await request("/api/integrations/uninstall", { id: "discord" }, DISCORD, [["DISCORD_BOT_TOKEN", "bot"]]);
+
+    expect(result.res.statusCode).toBe(200);
+    expect(JSON.parse(result.res.body)).toEqual({ ok: true, id: "discord", keptFor: "Discord", keptSecret: "DISCORD_BOT_TOKEN" });
+    expect([...result.vault.keys()]).toEqual(["DISCORD_BOT_TOKEN"]);
+    expect(result.integrations.markInstalled).toHaveBeenCalledWith("discord", false);
+  });
+
   // Known limitation, descoped to C7: no builtin declares a second credential
   // today, so the primary IS the whole install. Asserted so the descope is
   // visible rather than discovered.

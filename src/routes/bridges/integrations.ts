@@ -6,6 +6,7 @@ import { normalizeTransport, type IntegrationTransport } from "../../integration
 import { checkConnection } from "../../integrations/connection-check.js";
 import { authOf } from "../../integrations/auth.js";
 import { forgetAppToken } from "../../integrations/app-tokens.js";
+import { getMessagingChannelDefinition, messagingChannelIds } from "../../session/channel-registry.js";
 import { getImapConfig, getSmtpConfig, imapConfigured, ownsEmailConfig, writeEmailCredentials } from "../../tools/email-config.js";
 import { isSecretRequirement } from "../../credentials/requirements.js";
 import { apiHostOf, resolveInstallValues, type InstallBody } from "./integration-install.js";
@@ -224,12 +225,16 @@ export const handleIntegrationsRoutes: RouteHandler = async (method, url, req, r
     // is where multi-credential cleanup becomes a real problem worth solving.
     // `secretName` is derived from credentials[0] and is "" when an integration
     // declares none â€” there is then nothing to delete.
-    if (config.secretName) ctx.secretsStore.delete(config.secretName);
+    // A token a chat channel signs in with (Discord's and Slack's bots share
+    // theirs with the integration) stays: deleting it would sign that channel
+    // out without a word. The Secrets page still deletes it.
+    const channel = messagingChannelIds().map(getMessagingChannelDefinition).find((d) => d.tokenSecret === config.secretName);
+    if (config.secretName && !channel) ctx.secretsStore.delete(config.secretName);
     // The app token LAX kept for it is LAX's own, so it goes too.
     const auth = authOf(config);
     if (auth?.type === "client_credentials") { ctx.secretsStore.delete(auth.accessToken); forgetAppToken(auth.accessToken); }
     ctx.integrations.markInstalled(body.id, false);
-    json(200, { ok: true, id: body.id }); return true;
+    json(200, { ok: true, id: body.id, ...(channel ? { keptFor: channel.displayName, keptSecret: config.secretName } : {}) }); return true;
   }
   if (method === "POST" && url.pathname === "/api/integrations/toggle") {
     const body = await safeParseBody(req) as { id: string; enabled: boolean };

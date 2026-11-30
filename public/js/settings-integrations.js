@@ -316,7 +316,8 @@ async function doInstallIntegration(id) {
 async function uninstallIntegration(id) {
   if (!confirm('Disconnect this integration? The API key will be removed from your secrets vault.')) return;
   try {
-    await apiPost('/api/integrations/uninstall', { id });
+    const r = await apiPost('/api/integrations/uninstall', { id });
+    if (r && r.keptSecret) alert(`Disconnected. ${r.keptSecret} was kept because the ${r.keptFor} chat channel signs in with it; delete it under Secrets if you're done with both.`);
     loadIntegrations();
   } catch (e) { alert('Failed: ' + e.message); }
 }

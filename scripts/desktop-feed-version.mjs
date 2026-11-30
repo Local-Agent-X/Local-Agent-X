@@ -49,11 +49,18 @@ export const COUNTED_PATHS = [
   "desktop/package-lock.json",
   "desktop/src/**",
   "desktop/build/**",
+  "desktop/native/**",
+  "scripts/linux-desktop-smoke/**",
   ".github/workflows/installer-rolling.yml",
 ];
 
 export const PUBLISHING_REF = "refs/heads/main";
-export const FEED_METADATA = ["latest.yml", "latest-mac.yml"];
+export const FEED_METADATA = ["latest.yml", "latest-mac.yml", "latest-linux.yml"];
+/** Metadata that may be missing from the feed: a platform not published yet.
+ *  Linux publishes only once LINUX_DESKTOP_PUBLISH is on (installer-rolling.yml).
+ *  Windows and macOS have always been on the feed, so their metadata missing is
+ *  a failure, never a first build. */
+export const MAY_BE_UNPUBLISHED = ["latest-linux.yml"];
 
 // A Windows file version is four 16-bit numbers; electron-builder writes ours into one.
 const LARGEST_VERSION_PART = 65535;
@@ -140,14 +147,26 @@ export function planRun({ ref, dryRun }) {
   return { publish: true };
 }
 
+/**
+ * The version each platform's published metadata carries. Only metadata in
+ * MAY_BE_UNPUBLISHED may be missing (404): that platform has not been
+ * published yet, so it is left out and the others decide. Any other missing
+ * metadata, or any other failure, fails the run.
+ */
 export async function publishedVersions({ fetchImpl = globalThis.fetch, retryDelayMs } = {}) {
   const versions = [];
+  const unpublished = [];
   for (const name of FEED_METADATA) {
     const url = `${DESKTOP_FEED_ROOT}/${name}`;
     const response = await fetchWithRetry(url, { fetchImpl, init: { redirect: "follow" }, retryDelayMs });
+    if (response.status === 404 && MAY_BE_UNPUBLISHED.includes(name)) {
+      unpublished.push(url);
+      continue;
+    }
     if (!response.ok) throw new Error(`Could not read the published feed (${response.status}) at ${url}.`);
     versions.push(parseMetadata(await response.text()).version);
   }
+  for (const url of unpublished) console.log(`[desktop-feed-version] ${url} is not published yet; this build is its first.`);
   return versions;
 }
 

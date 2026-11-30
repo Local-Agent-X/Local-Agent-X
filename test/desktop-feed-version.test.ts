@@ -10,11 +10,12 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
   COUNTED_PATHS,
   FEED_METADATA,
+  MAY_BE_UNPUBLISHED,
   PUBLISHING_REF,
   countedCommits,
   feedVersion,
@@ -29,6 +30,7 @@ import { DESKTOP_FEED_ROOT } from "../scripts/installer/desktop-package.mjs";
 const roots: string[] = [];
 afterEach(() => {
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
+  vi.restoreAllMocks();
 });
 
 function git(cwd: string, ...args: string[]): string {
@@ -143,20 +145,57 @@ describe("the feed never goes backwards", () => {
     expect(judgeFeed({ built: ["0.5.399", "0.5.400"], published })).toMatchObject({ ok: false });
   });
 
-  it("reads what is published from both platforms' metadata, and fails when it cannot", async () => {
+  it("reads what is published from every platform's metadata, and fails when it cannot", async () => {
     const metadata = (version: string) => `version: ${version}\nfiles:\n  - url: a.exe\n    sha512: ${Buffer.alloc(64).toString("base64")}\n`;
+    const published: Record<string, string> = { "latest.yml": "0.5.13", "latest-mac.yml": "0.5.14", "latest-linux.yml": "0.5.15" };
     const asked: string[] = [];
     const fetchImpl = async (url: string) => {
       asked.push(url);
-      return new Response(metadata(url.endsWith("latest-mac.yml") ? "0.5.14" : "0.5.13"));
+      return new Response(metadata(published[url.slice(url.lastIndexOf("/") + 1)]));
     };
-    expect(await publishedVersions({ fetchImpl })).toEqual(["0.5.13", "0.5.14"]);
+    expect(FEED_METADATA).toEqual(["latest.yml", "latest-mac.yml", "latest-linux.yml"]);
+    expect(await publishedVersions({ fetchImpl })).toEqual(["0.5.13", "0.5.14", "0.5.15"]);
     expect(asked).toEqual(FEED_METADATA.map((name) => `${DESKTOP_FEED_ROOT}/${name}`));
 
     await expect(publishedVersions({ fetchImpl: async () => new Response("gone", { status: 404 }) }))
       .rejects.toThrow(/Could not read the published feed \(404\)/);
     await expect(publishedVersions({ fetchImpl: async () => new Response("<html>") }))
       .rejects.toThrow(/no valid version/);
+  });
+
+  it("counts a platform with no metadata yet as not published, and any other failure as a failure", async () => {
+    const metadata = (version: string) => `version: ${version}\nfiles:\n  - url: a.AppImage\n    sha512: ${Buffer.alloc(64).toString("base64")}\n`;
+    const linuxAnswers = (response: () => Response) => async (url: string) =>
+      (url.endsWith("/latest-linux.yml") ? response() : new Response(metadata("0.5.13")));
+    vi.spyOn(console, "log").mockImplementation(() => undefined);
+
+    // Linux before its first build: the others decide.
+    expect(await publishedVersions({ fetchImpl: linuxAnswers(() => new Response("Not Found", { status: 404 })) }))
+      .toEqual(["0.5.13", "0.5.13"]);
+    await expect(publishedVersions({ fetchImpl: linuxAnswers(() => new Response("busy", { status: 503 })), retryDelayMs: 0 }))
+      .rejects.toThrow(/Could not read the published feed \(503\) at .*latest-linux\.yml/);
+  });
+
+  it.each(["latest.yml", "latest-mac.yml"])("fails when %s is missing: only Linux may be unpublished", async (missing) => {
+    expect(MAY_BE_UNPUBLISHED).toEqual(["latest-linux.yml"]);
+    const metadata = `version: 0.5.13\nfiles:\n  - url: a.exe\n    sha512: ${Buffer.alloc(64).toString("base64")}\n`;
+    const fetchImpl = async (url: string) =>
+      (url.endsWith(`/${missing}`) ? new Response("Not Found", { status: 404 }) : new Response(metadata));
+    const log = vi.spyOn(console, "log").mockImplementation(() => undefined);
+    await expect(publishedVersions({ fetchImpl, retryDelayMs: 0 }))
+      .rejects.toThrow(new RegExp(`Could not read the published feed \\(404\\) at .*/${missing.replace(".", "\\.")}\\.$`));
+    expect(log).not.toHaveBeenCalled();
+  });
+
+  it("refuses a Linux build numbered lower than any platform's feed, Linux's own included", () => {
+    expect(judgeFeed({ built: ["0.5.20", "0.5.20", "0.5.20"], published: ["0.5.19", "0.5.19", "0.5.21"] }))
+      .toMatchObject({ ok: false, message: expect.stringContaining("already at 0.5.21") });
+    expect(judgeFeed({ built: ["0.5.21", "0.5.21", "0.5.21"], published: ["0.5.19", "0.5.19", "0.5.21"] }))
+      .toMatchObject({ ok: true });
+    expect(judgeFeed({ built: ["0.5.22", "0.5.22", "0.5.22"], published: ["0.5.21", "0.5.21"] }))
+      .toMatchObject({ ok: true });
+    // The Linux job built a different number from the other two.
+    expect(judgeFeed({ built: ["0.5.22", "0.5.22", "0.5.23"], published: ["0.5.21"] })).toMatchObject({ ok: false });
   });
 });
 
@@ -215,12 +254,14 @@ describe("the rolling installer workflow numbers its build with that rule", () =
   });
 
   it.each([
-    ["build-windows-rolling", "electron-builder --win"],
-    ["build-macos-rolling", "electron-builder --mac"],
-  ])("%s stamps that number before it builds, and reads no other", (name, build) => {
+    ["build-windows-rolling", "electron-builder --win", "needs: number-build\n"],
+    ["build-macos-rolling", "electron-builder --mac", "needs: number-build\n"],
+    // Linux builds only once the test gate has passed.
+    ["build-linux-rolling", "electron-builder --linux", "needs: [number-build, gate-tests]\n"],
+  ])("%s stamps that number before it builds, and reads no other", (name, build, needs) => {
     const platform = job(name);
     const stamp = platform.indexOf("run: node scripts/desktop-feed-version.mjs stamp");
-    expect(platform).toContain("needs: number-build");
+    expect(platform).toContain(needs);
     expect(platform).toContain("FEED_VERSION: ${{ needs.number-build.outputs.version }}");
     expect(stamp).toBeGreaterThanOrEqual(0);
     expect(stamp).toBeLessThan(platform.indexOf("npm ci"));
@@ -230,21 +271,32 @@ describe("the rolling installer workflow numbers its build with that rule", () =
   });
 
   it("builds, tests and publishes nothing for a dry run or a refused number", () => {
-    for (const name of ["build-windows-rolling", "build-macos-rolling", "gate-tests"]) {
+    for (const name of ["build-windows-rolling", "build-macos-rolling", "build-linux-rolling", "gate-tests"]) {
       expect(job(name), name).toContain("if: needs.number-build.outputs.publish == 'true'");
     }
-    // The publish job runs only when all three ran.
-    expect(job("publish-rolling")).toContain("needs: [build-windows-rolling, build-macos-rolling, gate-tests]");
+    // Windows and macOS publish when their builds and the tests pass; Linux
+    // is not among what they wait for.
+    expect(job("publish-rolling")).toContain("needs: [build-windows-rolling, build-macos-rolling, gate-tests]\n");
+    // Linux publishes after them, only when the repository says so.
+    const linux = job("publish-linux");
+    expect(linux).toMatch(/needs: \[publish-rolling, build-linux-rolling[\],]/);
+    expect(linux).toContain("if: vars.LINUX_DESKTOP_PUBLISH == 'true'\n");
     expect(workflow).toMatch(/workflow_dispatch:\n {4}inputs:\n {6}dry_run:\n[\s\S]*? {8}type: boolean\n {8}default: false\n/);
   });
 
   it("checks the built feed against the published one before it writes either release", () => {
-    const publish = job("publish-rolling");
-    const guard = publish.indexOf("node scripts/desktop-feed-version.mjs guard");
-    expect(guard).toBeGreaterThan(publish.indexOf("uses: actions/download-artifact@"));
-    expect(guard).toBeLessThan(publish.indexOf("uses: softprops/action-gh-release@"));
-    for (const name of FEED_METADATA) {
-      expect(publish.slice(guard, publish.indexOf("- name: Publish signed native desktop update feed"))).toContain(`/desktop/release/${name}`);
+    const guarded = (publish: string, before: string) => {
+      const guard = publish.indexOf("node scripts/desktop-feed-version.mjs guard");
+      expect(guard).toBeGreaterThan(publish.indexOf("uses: actions/download-artifact@"));
+      expect(guard).toBeLessThan(publish.indexOf(before));
+      return publish.slice(guard, publish.indexOf("\n      - name:", guard));
+    };
+    const windowsAndMac = guarded(job("publish-rolling"), "uses: softprops/action-gh-release@");
+    for (const name of ["latest.yml", "latest-mac.yml"]) {
+      expect(windowsAndMac).toMatch(new RegExp(`\\n {10}dist/[a-z-]+/desktop/release/${name.replace(".", "\\.")}(\\n|$)`));
     }
+    expect(windowsAndMac).not.toContain("latest-linux.yml");
+    expect(guarded(job("publish-linux"), "gh release upload")).toContain("guard dist/linux-desktop-rolling/latest-linux.yml");
+    expect(FEED_METADATA).toEqual(["latest.yml", "latest-mac.yml", "latest-linux.yml"]);
   });
 });

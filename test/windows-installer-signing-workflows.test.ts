@@ -439,3 +439,107 @@ describe("signed native desktop rolling release contract", () => {
     );
   });
 });
+
+describe("Linux desktop rolling release contract", () => {
+  const workflow = rollingInstallerWorkflow().replace(/\r\n/g, "\n");
+  const smokeScript = readFileSync(resolve("scripts/linux-desktop-smoke/smoke.sh"), "utf8");
+  const job = (name: string): string => {
+    const start = workflow.indexOf(`\n  ${name}:\n`);
+    expect(start, `the workflow has a ${name} job`).toBeGreaterThanOrEqual(0);
+    const next = workflow.slice(start + 1).search(/\n  [a-z][a-z-]*:\n/);
+    return next < 0 ? workflow.slice(start) : workflow.slice(start, start + 1 + next);
+  };
+  const step = (from: string, name: string): string => {
+    const start = from.indexOf(`- name: ${name}`);
+    expect(start, `step "${name}"`).toBeGreaterThanOrEqual(0);
+    const next = from.indexOf("\n      - ", start + 1);
+    return next < 0 ? from.slice(start) : from.slice(start, next);
+  };
+  const linux = job("build-linux-rolling");
+  const publish = job("publish-rolling");
+  const publishLinux = job("publish-linux");
+
+  it("builds the x64 AppImage only after the test gate, with the pinned electron-builder", () => {
+    expect(workflow.indexOf("\n  build-linux-rolling:\n")).toBeGreaterThan(workflow.indexOf("\n  gate-tests:\n"));
+    expect(linux).toContain("needs: [number-build, gate-tests]");
+    expect(linux).toContain("if: needs.number-build.outputs.publish == 'true'");
+    expect(linux).toContain("runs-on: ubuntu-latest");
+    expect(linux).toContain("retry npm --prefix .. ci");
+    expect(linux).toContain("retry npm ci");
+    expect(linux).toContain("npx --no-install electron-builder --linux AppImage --x64 --publish never");
+    expect(linux).not.toMatch(/npx electron-builder/);
+    for (const strict of ["FFMPEG_STAGE_STRICT", "RIPGREP_STAGE_STRICT", "WHISPER_FETCH_STRICT"]) {
+      expect(linux).toContain(`${strict}: "1"`);
+    }
+  });
+
+  it("smoke-launches it under a virtual display with the Chromium sandbox on, before uploading it", () => {
+    const build = linux.indexOf("electron-builder --linux AppImage");
+    const verify = linux.indexOf("- name: Verify the Linux desktop package before publishing metadata");
+    const smokeAt = linux.indexOf("- name: Smoke-launch the AppImage with Chromium's sandbox on");
+    const upload = linux.indexOf("uses: actions/upload-artifact@");
+    expect(verify).toBeGreaterThan(build);
+    expect(smokeAt).toBeGreaterThan(verify);
+    expect(upload).toBeGreaterThan(smokeAt);
+
+    const smoke = step(linux, "Smoke-launch the AppImage with Chromium's sandbox on");
+    expect(smoke).toContain("retry sudo apt-get install -y -qq xvfb");
+    expect(smoke).toContain("sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0");
+    expect(smoke).toContain('bash scripts/linux-desktop-smoke/smoke.sh \\\n            appimage "desktop/release/Local-Agent-X-Desktop-${VERSION}-linux-x64.AppImage"');
+    // The flag is only ever named in the step's comments, never passed.
+    for (const line of smoke.split("\n").filter((each) => each.includes("--no-sandbox"))) {
+      expect(line.trim().startsWith("#"), line).toBe(true);
+    }
+  });
+
+  it("counts a launch only when the app is ready, nothing has --no-sandbox and a renderer has its own user namespace", () => {
+    const appimage = smokeScript.slice(smokeScript.indexOf("smoke_appimage() {"));
+    expect(appimage).toMatch(/launch "the AppImage, extracted" ready "\^\$WORK\/appimage_extracted_\[\^\/\]\*\/" "\$WORK\/launch\.log" \\\n {4}env HOME="\$WORK\/home" TMPDIR="\$WORK" APPIMAGE_EXTRACT_AND_RUN=1 xvfb-run -a "\$appimage"\n/);
+    expect(smokeScript).toContain("No usable sandbox");
+    expect(smokeScript).toContain('proc_read link "/proc/$browser/ns/user"');
+    expect(smokeScript).toContain('proc_read link "/proc/$renderer/ns/user"');
+    expect(smokeScript).toContain('[ "$browser_ns" = "$renderer_ns" ]');
+    expect(smokeScript).toMatch(/sandbox\) error "\$name: Chromium's sandbox could not start/);
+    expect(smokeScript).toMatch(/if \[ -n "\$unsandboxed" \]; then error "\$name: an app process ran with --no-sandbox/);
+    // The flag is only ever looked for, never passed.
+    for (const line of smokeScript.split("\n").filter((each) => each.includes("--no-sandbox"))) {
+      expect(line, line).toMatch(/^NO_SANDBOX=|^\s*#|case " \$args " in \*" --no-sandbox "\*\)|error "\$name: .*--no-sandbox/);
+    }
+  });
+
+  it("publishes Windows and macOS without waiting for Linux, and names Linux on the rolling release only when it is on", () => {
+    expect(publish).toContain("needs: [build-windows-rolling, build-macos-rolling, gate-tests]\n");
+    expect(publish).not.toContain("linux-desktop-rolling");
+    expect(publish).toContain('pattern: "*-installer-rolling"');
+    const rolling = step(publish, "Publish/refresh the `rolling` pre-release");
+    expect(rolling).toContain("name: ${{ vars.LINUX_DESKTOP_PUBLISH == 'true' && 'Local Agent X — Latest Install (Windows, macOS, Linux)' || 'Local Agent X — Latest Install (Windows + macOS)' }}");
+    // The only Linux words in the release text sit behind the same switch.
+    const body = rolling.slice(rolling.indexOf("body: >"), rolling.indexOf("# Featured"));
+    for (const line of body.split("\n").filter((each) => /linux|appimage/i.test(each))) {
+      expect(line.trim().startsWith("${{ vars.LINUX_DESKTOP_PUBLISH == 'true' && '"), line).toBe(true);
+    }
+    expect(rolling).not.toContain("AppImage\n");
+  });
+
+  it("publishes the AppImage and latest-linux.yml only when LINUX_DESKTOP_PUBLISH is on, after the Windows and macOS publish", () => {
+    expect(publishLinux).toMatch(/needs: \[publish-rolling, build-linux-rolling[\],]/);
+    expect(publishLinux).toContain("if: vars.LINUX_DESKTOP_PUBLISH == 'true'\n");
+    const download = step(publishLinux, "Download the Linux artifact");
+    expect(download).toContain("name: linux-desktop-rolling");
+    expect(step(publishLinux, "Refuse a feed that would go backwards"))
+      .toContain("run: node scripts/desktop-feed-version.mjs guard dist/linux-desktop-rolling/latest-linux.yml");
+    const rename = step(publishLinux, "Name the Linux AppImage for its stable download URL");
+    expect(rename).toContain('cp "${built[0]}" Local-Agent-X-Desktop-linux-x64.AppImage');
+
+    // Files only, so the release text publish-rolling wrote stays; the
+    // AppImage goes up before the metadata that names it.
+    const upload = step(publishLinux, "Publish the AppImage to the update feed and the rolling release");
+    expect(upload).not.toContain("softprops/");
+    const appImage = upload.indexOf('gh release upload desktop-stable --clobber --repo "$GITHUB_REPOSITORY" "$BUILT_APPIMAGE"');
+    const metadata = upload.indexOf("gh release upload desktop-stable --clobber --repo \"$GITHUB_REPOSITORY\" dist/linux-desktop-rolling/latest-linux.yml");
+    expect(appImage).toBeGreaterThan(0);
+    expect(metadata).toBeGreaterThan(appImage);
+    expect(upload).toContain('gh release upload rolling --clobber --repo "$GITHUB_REPOSITORY" Local-Agent-X-Desktop-linux-x64.AppImage');
+    expect(upload).toContain("GH_TOKEN: ${{ github.token }}");
+  });
+});

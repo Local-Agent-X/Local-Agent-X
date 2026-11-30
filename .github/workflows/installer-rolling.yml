@@ -17,6 +17,21 @@ name: Rolling Installer (tracks main)
 # The macOS path is the SAME signing + notarization flow as installer-release.yml
 # (same secrets), so the rolling .dmg is still a one-click, no-Gatekeeper install.
 #
+# Linux gets the desktop app itself, an x64 AppImage, rather than an installer
+# program. It goes on the update feed as latest-linux.yml and on the `rolling`
+# release under a name that never changes:
+#
+#   https://github.com/<owner>/<repo>/releases/download/rolling/Local-Agent-X-Desktop-linux-x64.AppImage
+#
+# It carries no code signature; an installed AppImage updates only to a file
+# whose SHA-512 matches latest-linux.yml, read over HTTPS.
+#
+# Every publishing run builds and launch-tests the AppImage, but only publishes
+# it while the repository variable LINUX_DESKTOP_PUBLISH is 'true'. Unset (the
+# default), nothing Linux reaches either release, the rolling release is titled
+# for Windows and macOS, and the Linux jobs never hold up Windows or macOS:
+# publish-rolling does not wait for them. docs/linux.md says when to turn it on.
+#
 # The version the desktop update feed publishes is worked out here, not read
 # from desktop/package.json as committed: scripts/desktop-feed-version.mjs
 # numbers the build by its history (the `number-build` job), each platform job
@@ -65,6 +80,8 @@ on:
       - "desktop/package-lock.json"
       - "desktop/src/**"
       - "desktop/build/**"
+      - "desktop/native/**"
+      - "scripts/linux-desktop-smoke/**"
       - ".github/workflows/installer-rolling.yml"
   workflow_dispatch:
     inputs:
@@ -742,6 +759,124 @@ jobs:
       - name: Desktop tests (vitest, blocking)
         run: npm run test:desktop
 
+  # The Linux desktop app, an x64 AppImage. It builds only after the test
+  # gate passes, and is launched once under a virtual display before anything
+  # publishes it. It runs on every publishing run, whether or not
+  # LINUX_DESKTOP_PUBLISH is on, and nothing but publish-linux waits for it.
+  build-linux-rolling:
+    name: Linux desktop app (.AppImage, x64)
+    needs: [number-build, gate-tests]
+    if: needs.number-build.outputs.publish == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Set up Node 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Stamp this build's version into the desktop package
+        env:
+          FEED_VERSION: ${{ needs.number-build.outputs.version }}
+        run: node scripts/desktop-feed-version.mjs stamp
+
+      - name: Build the Linux desktop AppImage and update metadata
+        working-directory: desktop
+        env:
+          # A packaged app never ships without the binaries it bundles.
+          FFMPEG_STAGE_STRICT: "1"
+          RIPGREP_STAGE_STRICT: "1"
+          WHISPER_FETCH_STRICT: "1"
+        run: |
+          set -euo pipefail
+          # The runner's network resets an install now and then. `npm ci`
+          # starts from an empty node_modules, so a retry is a clean install;
+          # a third failure is not a flake.
+          retry() {
+            for attempt in 1 2 3; do
+              "$@" && return 0
+              if [ "$attempt" -lt 3 ]; then
+                echo "::warning::attempt $attempt of '$*' failed; retrying"
+                sleep $((15 * attempt))
+              fi
+            done
+            return 1
+          }
+          retry npm --prefix .. ci
+          retry npm ci
+          # On Linux this also rebuilds node-pty against Electron's headers
+          # (native/linux/rebuild-pty.mjs): node-pty ships no Linux prebuild.
+          npm run build
+          # The project's pinned electron-builder, never one npx downloads.
+          npx --no-install electron-builder --linux AppImage --x64 --publish never
+
+      - name: Verify the Linux desktop package before publishing metadata
+        run: |
+          set -euo pipefail
+          VERSION=$(node -p "require('./desktop/package.json').version")
+          APPIMAGE="desktop/release/Local-Agent-X-Desktop-${VERSION}-linux-x64.AppImage"
+          METADATA="desktop/release/latest-linux.yml"
+          RESOURCES="desktop/release/linux-unpacked/resources"
+          for path in "$APPIMAGE" "$METADATA" "$RESOURCES/app-update.yml" "$RESOURCES/rg" "$RESOURCES/ffmpeg" "$RESOURCES/ffprobe"; do
+            if [ ! -f "$path" ]; then
+              echo "::error::Missing required Linux desktop asset: $path"
+              exit 1
+            fi
+          done
+          if [ ! -d "$RESOURCES/whisper-tiny-en" ]; then
+            echo "::error::Missing required Linux desktop asset: $RESOURCES/whisper-tiny-en"
+            exit 1
+          fi
+          if ! grep -Fq "url: $(basename "$APPIMAGE")" "$METADATA"; then
+            echo "::error::latest-linux.yml does not name the exact AppImage."
+            exit 1
+          fi
+
+      - name: Smoke-launch the AppImage with Chromium's sandbox on
+        # Never --no-sandbox, here or anywhere. An AppImage cannot carry a
+        # setuid chrome-sandbox, so on Linux Chromium's sandbox is the one
+        # built on unprivileged user namespaces. Ubuntu 24.04, this runner,
+        # blocks those through AppArmor (kernel.apparmor_restrict_unprivileged_userns=1).
+        # This launch tests the AppImage itself, so it lifts that switch on
+        # this throwaway runner, as the test gate's cage lane does for
+        # bubblewrap. If the sandbox still cannot start, the test fails and
+        # says so; it never runs the app without it. The runner image has no
+        # libfuse2 to mount the AppImage, so it runs extracted
+        # (APPIMAGE_EXTRACT_AND_RUN=1), with APPIMAGE still set.
+        # scripts/linux-desktop-smoke/smoke.sh holds the test and what it
+        # counts as proof.
+        run: |
+          set -euo pipefail
+          retry() {
+            for attempt in 1 2 3; do
+              "$@" && return 0
+              if [ "$attempt" -lt 3 ]; then
+                echo "::warning::attempt $attempt of '$*' failed; retrying"
+                sleep $((15 * attempt))
+              fi
+            done
+            return 1
+          }
+          retry sudo apt-get update -qq
+          retry sudo apt-get install -y -qq xvfb
+          if [ -e /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]; then
+            sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          fi
+          VERSION=$(node -p "require('./desktop/package.json').version")
+          LAX_SMOKE_DIR="${RUNNER_TEMP}/lax-linux-smoke" bash scripts/linux-desktop-smoke/smoke.sh \
+            appimage "desktop/release/Local-Agent-X-Desktop-${VERSION}-linux-x64.AppImage"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: linux-desktop-rolling
+          path: |
+            desktop/release/Local-Agent-X-Desktop-*-linux-x64.AppImage
+            desktop/release/latest-linux.yml
+          if-no-files-found: error
+
+  # Windows and macOS. It never waits for the Linux jobs, so a Linux build
+  # that fails, or Linux publishing being off, holds nothing up here.
   publish-rolling:
     name: Publish/refresh the `rolling` pre-release
     needs: [build-windows-rolling, build-macos-rolling, gate-tests]
@@ -752,9 +887,10 @@ jobs:
         with:
           ref: ${{ github.sha }}
 
-      - name: Download all artifacts
+      - name: Download the Windows and macOS artifacts
         uses: actions/download-artifact@v8
         with:
+          pattern: "*-installer-rolling"
           path: dist
 
       - name: List downloaded artifacts
@@ -807,14 +943,16 @@ jobs:
       - name: Publish signed native desktop update feed
         # One release mutation after both platform jobs succeed keeps metadata
         # and the signed packages it hashes in lockstep at a stable feed URL.
+        # publish-linux adds the Linux AppImage and latest-linux.yml, when on.
         uses: softprops/action-gh-release@b4309332981a82ec1c5618f44dd2e27cc8bfbfda # v3.0.0
         with:
           tag_name: desktop-stable
           name: Local Agent X — Desktop Stable Update Feed
           body: >
-            Signed native desktop packages and updater metadata for installed
-            Local Agent X apps. This fixed release is maintained automatically;
-            use the rolling installer release for first-time installation.
+            Native desktop packages (signed for Windows and macOS) and updater
+            metadata for installed Local Agent X apps. This fixed release is
+            maintained automatically; use the rolling installer release for
+            first-time installation.
           prerelease: false
           make_latest: false
           generate_release_notes: false
@@ -830,11 +968,12 @@ jobs:
 
       - name: Publish/refresh the `rolling` pre-release
         # Re-uses the fixed `rolling` tag and replaces the assets in place, so the
-        # download URLs are stable across re-runs.
+        # download URLs are stable across re-runs. Linux is named only while
+        # LINUX_DESKTOP_PUBLISH is on; publish-linux adds its AppImage.
         uses: softprops/action-gh-release@b4309332981a82ec1c5618f44dd2e27cc8bfbfda # v3.0.0
         with:
           tag_name: rolling
-          name: Local Agent X — Latest Install (Windows + macOS)
+          name: ${{ vars.LINUX_DESKTOP_PUBLISH == 'true' && 'Local Agent X — Latest Install (Windows, macOS, Linux)' || 'Local Agent X — Latest Install (Windows + macOS)' }}
           body: >
             **The recommended download.** Windows + macOS installers that fetch
             the latest source at install time, so a fresh install is always
@@ -842,8 +981,10 @@ jobs:
             one-click in-app update (with a notification banner), so you stay
             current without re-downloading. The Windows .exe is Authenticode-
             signed with Azure Artifact Signing; the macOS .dmg is Developer ID-
-            signed and Apple-notarized. For a specific pinned version, see the
-            individual `vX.Y.Z` releases below.
+            signed and Apple-notarized.
+            ${{ vars.LINUX_DESKTOP_PUBLISH == 'true' && 'On Linux, run `./install.sh` from a clone of this repository: it installs the desktop app, the x64 AppImage below, which is not code-signed and is taken only when its SHA-512 matches the update feed''s. The AppImage on its own, without that install, has no server to start.' || '' }}
+            For a specific pinned version, see the individual `vX.Y.Z` releases
+            below.
           # Featured "Latest" release: non-prerelease + make_latest so new users
           # landing on the releases page get this auto-latest installer first,
           # not a frozen version tag. The `rolling` tag keeps the download URL
@@ -856,3 +997,56 @@ jobs:
             dist/windows-installer-rolling/Install Local Agent X Windows Installer.exe
             dist/macos-installer-rolling/installer/dist-mac/Install Local Agent X Mac Installer.dmg
             runtime-manifest.json
+
+  # The Linux AppImage, only while the repository variable LINUX_DESKTOP_PUBLISH
+  # is 'true' (Settings → Secrets and variables → Actions → Variables, or
+  # `gh variable set LINUX_DESKTOP_PUBLISH --body true`). It adds files to the
+  # two releases publish-rolling just wrote, after it, and changes nothing
+  # else on them. Turning the variable off again stops new Linux publishes; it
+  # does not remove what is already on the releases.
+  publish-linux:
+    name: Publish the Linux AppImage (when LINUX_DESKTOP_PUBLISH is on)
+    needs: [publish-rolling, build-linux-rolling]
+    if: vars.LINUX_DESKTOP_PUBLISH == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out the workflow source revision
+        uses: actions/checkout@v6
+        with:
+          ref: ${{ github.sha }}
+
+      - name: Download the Linux artifact
+        uses: actions/download-artifact@v8
+        with:
+          name: linux-desktop-rolling
+          path: dist/linux-desktop-rolling
+
+      - name: Refuse a feed that would go backwards
+        run: node scripts/desktop-feed-version.mjs guard dist/linux-desktop-rolling/latest-linux.yml
+
+      - name: Name the Linux AppImage for its stable download URL
+        # The feed's copy carries its version in the name; the rolling release
+        # keeps one name, which docs/linux.md and the release text point to.
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          built=(dist/linux-desktop-rolling/Local-Agent-X-Desktop-*-linux-x64.AppImage)
+          if [ "${#built[@]}" -ne 1 ]; then
+            echo "::error::Expected exactly one Linux AppImage, found ${#built[@]}"
+            exit 1
+          fi
+          echo "BUILT_APPIMAGE=${built[0]}" >>"$GITHUB_ENV"
+          cp "${built[0]}" Local-Agent-X-Desktop-linux-x64.AppImage
+
+      - name: Publish the AppImage to the update feed and the rolling release
+        # Files only: `gh release upload` leaves each release's title and text
+        # as publish-rolling wrote them. The AppImage goes up before the
+        # latest-linux.yml that names it, so the feed never points at a file
+        # that is not there yet.
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh release upload desktop-stable --clobber --repo "$GITHUB_REPOSITORY" "$BUILT_APPIMAGE"
+          gh release upload desktop-stable --clobber --repo "$GITHUB_REPOSITORY" dist/linux-desktop-rolling/latest-linux.yml
+          gh release upload rolling --clobber --repo "$GITHUB_REPOSITORY" Local-Agent-X-Desktop-linux-x64.AppImage

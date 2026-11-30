@@ -18,6 +18,7 @@ import { createLogger } from "../../logger.js";
 import { resolveReasoningParam } from "./openai-param-support.js";
 import { isLocalOnlyMode, isLoopbackUrl } from "../../local-only-policy.js";
 import { cacheRoutingHeaders } from "./xai-cache-routing.js";
+import { providerErrorFieldsOf } from "../../provider-error.js";
 import {
   isReasoningEffortRejection,
   isTemperatureRejection,
@@ -290,7 +291,9 @@ export class OpenAIHttpAdapter extends BaseAdapter {
         throw err;
       });
     } catch (e) {
-      yield { type: "error", message: (e as Error).message || "OpenAI stream error" };
+      // The SDK's APIError carries the reply's status, headers (Retry-After,
+      // x-ratelimit-reset-*) and error code; providerErrorFieldsOf reads them.
+      yield { type: "error", message: (e as Error).message || "OpenAI stream error", ...providerErrorFieldsOf(e) };
       return;
     }
 
@@ -363,7 +366,7 @@ export class OpenAIHttpAdapter extends BaseAdapter {
         for (const name of assembleToolCallPieces(toolBuf, delta.tool_calls)) yield { type: "tool_input", name };
       }
     } catch (e) {
-      yield { type: "error", message: (e as Error).message || "OpenAI stream error" };
+      yield { type: "error", message: (e as Error).message || "OpenAI stream error", ...providerErrorFieldsOf(e) };
       return;
     }
 

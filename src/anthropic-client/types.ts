@@ -1,7 +1,10 @@
 import type { ChatCompletionMessageParam } from "openai/resources/chat/completions.js";
 import type { ThinkingBlock } from "./stream-events.js";
+import type { ProviderErrorFields } from "../provider-error.js";
 
-export interface StreamEvent {
+/** `error` on the direct-HTTP path also carries what the reply said: its
+ *  status, the wait it asked for, its error code (provider-error.ts). */
+export interface StreamEvent extends ProviderErrorFields {
   /** `tool_input`: a piece of a tool call the model is still writing (its
    *  `name`, and the piece in `delta`); the whole call follows as `tool_call`. */
   type: "text" | "thinking" | "tool_call" | "tool_input" | "mcp_activity" | "done" | "error";

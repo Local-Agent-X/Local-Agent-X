@@ -1,5 +1,6 @@
 import { createLogger } from "../logger.js";
 import { connectTimeout } from "../providers/connect-timeout.js";
+import { ProviderHttpError, providerErrorFields } from "../provider-error.js";
 
 const logger = createLogger("codex-client.fetch");
 
@@ -26,14 +27,18 @@ export async function fetchCodexOnce(input: FetchOnceInput): Promise<Response> {
     if (res.ok) return res;
 
     const errText = await res.text();
+    // The status, the wait the reply asked for and its error code travel on
+    // the thrown error, for the adapter to put on its error chunk.
+    const fields = providerErrorFields(res.status, res.headers, errText);
     if (res.status === 401 || res.status === 403) {
       logger.error(`[provider] auth ${res.status}:`, errText.slice(0, 300));
-      throw new Error(
+      throw new ProviderHttpError(
         `Provider auth failed (HTTP ${res.status}): the connected session expired. Reconnect the provider to continue.`,
+        fields,
       );
     }
     logger.error(`[provider] API error ${res.status}:`, errText.slice(0, 500));
-    throw new Error(`Provider API error ${res.status}: ${errText.slice(0, 500)}`);
+    throw new ProviderHttpError(`Provider API error ${res.status}: ${errText.slice(0, 500)}`, fields);
   } catch (error) {
     const timedOut = conn.timedOut();
     conn.clear();

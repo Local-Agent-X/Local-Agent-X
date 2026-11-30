@@ -27,6 +27,7 @@ import { imagesToOpenAIParts } from "./images-to-openai-parts.js";
 import { randomId } from "../../util/ids.js";
 import type { CredentialSource } from "../../auth/auth-provider.js";
 import type { StreamEvent } from "../../anthropic-client/types.js";
+import { carriedErrorFields, providerErrorFieldsOf } from "../../provider-error.js";
 
 export function defaultAnthropicTransport(pinned?: { credential: string; source: CredentialSource }): AnthropicTransport {
   return {
@@ -130,11 +131,15 @@ export function defaultAnthropicTransport(pinned?: { credential: string; source:
           } else if (ev.type === "tool_input") {
             yield { type: "tool_input", name: ev.name ?? "" };
           } else if (ev.type === "error") {
+            // The direct-HTTP path sets the reply's status, wait and error
+            // type. The hidden CLI proxy (stream-cli/) cannot: the `claude`
+            // subprocess reports a failure as result text, never the reply.
             yield {
               type: "error",
               code: "transport_error",
               message: scrub(ev.error ?? "unknown anthropic transport error"),
               retryable: false,
+              ...carriedErrorFields(ev),
             };
           } else if (ev.type === "done") {
             yield doneEvent(ev);
@@ -154,6 +159,7 @@ export function defaultAnthropicTransport(pinned?: { credential: string; source:
           code: "transport_exception",
           message: scrub((e as Error).message ?? String(e)),
           retryable: false,
+          ...providerErrorFieldsOf(e),
         };
         yield { type: "done" };
       }

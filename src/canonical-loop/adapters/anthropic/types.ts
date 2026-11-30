@@ -7,6 +7,7 @@
 // but the rule applies transitively — keep this file pure types.
 
 import type { AnthropicEffort } from "../../../anthropic-models.js";
+import type { ProviderErrorFields } from "../../../provider-error.js";
 
 export const ANTHROPIC_ADAPTER_NAME = "anthropic";
 export const ANTHROPIC_ADAPTER_VERSION = "1.0.0";
@@ -117,7 +118,10 @@ export type TransportEvent =
   // take minutes): no text, no call yet, but the stream is alive.
   | { type: "tool_input"; name: string }
   | { type: "tool_observed"; name: string }
-  | { type: "error"; code: string; message: string; retryable?: boolean }
+  // `statusCode`, `retryAfterMs`, `providerCode`: what the provider's reply
+  // said, when there was one (provider-error.ts). Every transport sets them
+  // where its wire has them (provider-error-shape.test.ts).
+  | ({ type: "error"; code: string; message: string; retryable?: boolean } & ProviderErrorFields)
   | {
       type: "done";
       stopReason?: string;

@@ -18,6 +18,7 @@
 import type { TransportMessage, TransportTool, TransportEvent } from "./anthropic/types.js";
 import { toGeminiTools } from "../../providers/shared/tool-shape.js";
 import { imagesToOpenAIParts } from "./images-to-openai-parts.js";
+import { providerErrorFields } from "../../provider-error.js";
 
 export const GEMINI_BASE = "https://generativelanguage.googleapis.com/v1beta/models";
 
@@ -203,11 +204,15 @@ export function defaultGeminiNativeTransport(): GeminiNativeTransport {
       }
       if (!res.ok || !res.body) {
         // retryable:false, as from every transport: transport-retry retries
-        // in the call from the message, which therefore leads with the
-        // status (an HTTP/2 reply has no status text, and the body may be
-        // empty). A true flag would also re-queue the op (transport-retry.ts).
+        // in the call from the status and the message, which therefore leads
+        // with the status (an HTTP/2 reply has no status text, and the body
+        // may be empty). A true flag would also re-queue the op (transport-retry.ts).
+        // Google sends no Retry-After on a 429: the wait rides the body's
+        // RetryInfo ("retryDelay": "7s"), and the code is error.status
+        // ("RESOURCE_EXHAUSTED"); providerErrorFields reads both.
         const text = await res.text().catch(() => "");
-        yield { type: "error", code: `http_${res.status}`, message: `HTTP ${res.status}: ${text.slice(0, 500) || res.statusText}`, retryable: false };
+        const fields = res.ok ? {} : providerErrorFields(res.status, res.headers, text);
+        yield { type: "error", code: `http_${res.status}`, message: `HTTP ${res.status}: ${text.slice(0, 500) || res.statusText}`, retryable: false, ...fields };
         yield { type: "done" };
         return;
       }

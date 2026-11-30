@@ -37,24 +37,34 @@
  */
 import { classify, isRetryable, backoffMs, type ErrorCategory } from "../../resilience-policy.js";
 import { createLogger } from "../../logger.js";
+import type { ProviderErrorFields } from "../../provider-error.js";
 
 const logger = createLogger("canonical-loop.transport-retry");
 
 /** Total attempts: 1 initial + up to 2 retries. */
 const MAX_TRANSPORT_ATTEMPTS = 3;
 
-interface ErrorLike {
+/** An error event. `statusCode`, `retryAfterMs` and `providerCode` are what
+ *  the provider's reply said, set by every transport where its wire has them
+ *  (provider-error-shape.test.ts). classify() reads the status; the backoff
+ *  does not yet read the provider's wait. */
+interface ErrorLike extends ProviderErrorFields {
   type: string;
   message?: string;
   code?: string;
   retryable?: boolean;
-  /** The HTTP status, when the transport attached it (ollama-native.ts). */
-  statusCode?: number;
 }
 
-/** The event as classify() reads it: its status first, then its wording. */
+/**
+ * The event as classify() reads it: its status first, then its wording. A
+ * local runtime that could not parse the model's tool call fails the response
+ * with a 500 ("failed to parse tool call ..."); its wording is the diagnosis,
+ * and the status would turn it into a retried overload, so it is dropped.
+ */
 function asClassifiable(ev: ErrorLike): { message: string; statusCode?: number } {
-  return { message: ev.message ?? ev.code ?? "", ...(typeof ev.statusCode === "number" ? { statusCode: ev.statusCode } : {}) };
+  const message = ev.message ?? ev.code ?? "";
+  if (typeof ev.statusCode !== "number" || classify(message) === "malformedToolCall") return { message };
+  return { message, statusCode: ev.statusCode };
 }
 
 export interface TransportRetryOpts {

@@ -12,6 +12,7 @@ import { createLogger } from "../logger.js";
 import { toAnthropicTools } from "../providers/shared/tool-shape.js";
 import { deferSearchLoads } from "./deferred-tools.js";
 import { newSseState, sseEvents } from "./stream-events.js";
+import { providerErrorFields } from "../provider-error.js";
 
 const logger = createLogger("anthropic-client.stream-api");
 
@@ -326,13 +327,15 @@ export async function* streamViaAPI(options: StreamOptions): AsyncGenerator<Stre
         // Nothing left to retry with. The message names the control as the
         // UI labels it (public/app.html "Anthropic Authentication"), because
         // recovery text a user follows is a UI contract.
-        yield { type: "error", error: SIGN_IN_AGAIN_MESSAGE };
+        yield { type: "error", error: SIGN_IN_AGAIN_MESSAGE, statusCode: 401 };
         return;
       }
       // The OAuth-direct token shape isn't recognized by usesAnthropicSubscriptionAuth;
       // pass an `oauth:`-shaped marker so a 429 still gets the subscription hint.
       const hint = buildAnthropicRateLimitHint(response.status, oauth ? "oauth:direct" : token);
-      yield { type: "error", error: `Anthropic ${response.status}: ${errorText.slice(0, 500)}${hint}` };
+      // The status, the wait it asked for (retry-after, anthropic-ratelimit-*-reset)
+      // and its error type ("overloaded_error") ride beside the message.
+      yield { type: "error", error: `Anthropic ${response.status}: ${errorText.slice(0, 500)}${hint}`, ...providerErrorFields(response.status, response.headers, errorText) };
       return;
     }
 

@@ -184,6 +184,7 @@ Loose files at the root of `src/` (entry + cross-cutting surfaces).
 | `src/project-rosters.ts` | S |
 | `src/prompt-capture.ts` | S |
 | `src/prompt-telemetry.ts` | S |
+| `src/provider-error.ts` | S |
 | `src/publish-operation-table.ts` | S |
 | `src/publish-operation.ts` | S |
 | `src/qualification-boot.ts` | S |

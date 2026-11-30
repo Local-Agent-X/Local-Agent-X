@@ -58,6 +58,14 @@ describe("withTransportRetry", () => {
     expect(out).toEqual([{ type: "text", delta: "ok" }, { type: "done" }]);
   });
 
+  it("reads a local server's 500 that could not parse the tool call by its wording, so it is not retried", async () => {
+    const malformed: Ev = { type: "error", code: "transport_error", message: "500 failed to parse tool call arguments", statusCode: 500 };
+    const { factory, calls } = scripted([[malformed, { type: "done" }]]);
+    const out = await collect(withTransportRetry(factory, { label: "t", delay: noDelay }));
+    expect(calls()).toBe(1);
+    expect(out).toEqual([malformed, { type: "done" }]);
+  });
+
   it("retries a 429 rate-limit error", async () => {
     const { factory, calls } = scripted([
       [{ type: "error", code: "transport_error", message: "rate_limit_error: 429 too many requests" }],

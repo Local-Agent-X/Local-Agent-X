@@ -10,6 +10,7 @@
 import type { ChatCompletionMessageParam } from "openai/resources/chat/completions.js";
 import type { ToolDefinition, ServerEvent } from "../../types.js";
 import type { WireReasoningEffort } from "../reasoning-effort.js";
+import type { ProviderErrorFields } from "../../provider-error.js";
 
 /**
  * Normalized request shape that every adapter accepts. The dispatcher
@@ -88,7 +89,9 @@ export type StreamChunk =
    *  `firstTokenMs` is time-to-first-token measured by the adapter from the
    *  request's start to the first content, reasoning or tool-call delta. */
   | { type: "done"; stopReason: string; responseId?: string; firstTokenMs?: number }
-  | { type: "error"; message: string; statusCode?: number }
+  /** `statusCode`, `retryAfterMs`, `providerCode`: what the provider's reply
+   *  said, when there was one (provider-error.ts, provider-error-shape.test.ts). */
+  | ({ type: "error"; message: string } & ProviderErrorFields)
   | { type: "mcp_activity"; toolName?: string; arguments?: string };
 
 /**

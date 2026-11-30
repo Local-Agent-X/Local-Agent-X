@@ -34,6 +34,7 @@ import { appliedContext } from "../../local-runtimes/context-sizing.js";
 import { observeChatResidency, type ReplyDecode } from "../../local-runtimes/context-sizing-adapt.js";
 import { MODEL_KEEP_ALIVE } from "../../local-runtimes/residency.js";
 import { createLogger } from "../../logger.js";
+import { providerErrorFields } from "../../provider-error.js";
 
 const logger = createLogger("providers.adapters.ollama-native");
 
@@ -129,18 +130,22 @@ export class OllamaNativeAdapter extends BaseAdapter {
     try {
       body = build(flags);
       res = await post(body);
+      // Ollama's error body is {"error": "<text>"} with no code, so only the
+      // status is certain. Ollama itself sends no Retry-After (a full queue
+      // is a bare 503); a proxy in front of it may, and the headers are read.
       if (!res.ok) {
         const message = await errorText(res);
         const healed = this.selfHeal(req, flags, message);
         if (!healed) {
-          yield { type: "error", message: `${res.status} ${message}`, statusCode: res.status };
+          yield { type: "error", message: `${res.status} ${message}`, ...providerErrorFields(res.status, res.headers, message) };
           return;
         }
         flags = healed;
         body = build(flags);
         res = await post(body);
         if (!res.ok) {
-          yield { type: "error", message: `${res.status} ${await errorText(res)}`, statusCode: res.status };
+          const retried = await errorText(res);
+          yield { type: "error", message: `${res.status} ${retried}`, ...providerErrorFields(res.status, res.headers, retried) };
           return;
         }
       }

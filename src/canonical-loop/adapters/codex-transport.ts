@@ -19,6 +19,7 @@ import { imagesToOpenAIParts } from "./images-to-openai-parts.js";
 import type { CredentialSource } from "../../auth/auth-provider.js";
 import type { ReasoningItem } from "../../codex-message-convert.js";
 import type { StreamChunk } from "../../providers/adapter/types.js";
+import { carriedErrorFields, providerErrorFieldsOf } from "../../provider-error.js";
 
 export interface CodexTransportRequest extends AnthropicTransportRequest {
   previousResponseId?: string;
@@ -111,6 +112,7 @@ export function defaultCodexTransport(pinned?: { credential: string; source: Cre
           code: "transport_exception",
           message: scrub((e as Error).message ?? String(e)),
           retryable: false,
+          ...providerErrorFieldsOf(e),
         };
         yield { type: "done" as const };
       }
@@ -173,6 +175,7 @@ async function* transportEvents(stream: AsyncIterable<StreamChunk>, signal: Abor
           code: "transport_error",
           message: scrub(chunk.message),
           retryable: false,
+          ...carriedErrorFields(chunk),
         };
         break;
     }

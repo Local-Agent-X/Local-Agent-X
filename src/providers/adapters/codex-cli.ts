@@ -16,6 +16,7 @@ import { STREAM_CLOSED_STOP, type ProviderRequest, type StreamChunk } from "../a
 import { streamCodexResponse } from "../../codex-client/index.js";
 import { toCodexTools } from "../shared/tool-shape.js";
 import { clampNoneForCloud } from "../reasoning-effort.js";
+import { providerErrorFieldsOf } from "../../provider-error.js";
 
 export class CodexCliAdapter extends BaseAdapter {
   readonly name = "codex-cli";
@@ -92,7 +93,8 @@ export class CodexCliAdapter extends BaseAdapter {
         }
       }
     } catch (e) {
-      yield { type: "error", message: (e as Error).message || "Codex stream error" };
+      // A refused request throws a ProviderHttpError (codex-client/fetch-once.ts).
+      yield { type: "error", message: (e as Error).message || "Codex stream error", ...providerErrorFieldsOf(e) };
     }
   }
 }

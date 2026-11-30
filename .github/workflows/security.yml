@@ -33,7 +33,7 @@ jobs:
           cache: npm
 
       - name: Install dependencies
-        run: npm ci
+        run: node scripts/ci-retry.mjs npm ci
 
       - name: npm audit (production deps)
         run: npm audit --production --audit-level=high
@@ -106,7 +106,7 @@ jobs:
             desktop/package-lock.json
 
       - name: Install dependencies
-        run: npm ci
+        run: node scripts/ci-retry.mjs npm ci
 
       - name: Generate test manifest
         run: npm run test:prepare
@@ -168,7 +168,7 @@ jobs:
       # 'electron'" until desktop's own deps are installed too.
       - name: Install desktop dependencies
         working-directory: desktop
-        run: npm ci
+        run: node ../scripts/ci-retry.mjs npm ci
 
       # Desktop (Electron main) tests run under their OWN vitest config
       # (desktop/vitest.config.ts) via the root vitest binary — the desktop
@@ -266,7 +266,7 @@ jobs:
             desktop/package-lock.json
 
       - name: Install dependencies
-        run: npm ci
+        run: node scripts/ci-retry.mjs npm ci
 
       - name: Generate test manifest
         run: npm run test:prepare
@@ -314,7 +314,7 @@ jobs:
           cache: npm
 
       - name: Install dependencies
-        run: npm ci
+        run: node scripts/ci-retry.mjs npm ci
 
       - name: Boot server + run API harness
         env:
@@ -358,7 +358,7 @@ jobs:
           cache: npm
 
       - name: Install dependencies
-        run: npm ci
+        run: node scripts/ci-retry.mjs npm ci
 
       - name: Build
         run: npm run build

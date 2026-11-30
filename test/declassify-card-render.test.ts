@@ -66,6 +66,13 @@ describe("isDeclassifiable — what the policy layer actually emits", () => {
     expect(isDeclassifiable({ layers: ["tainted-shell", "canary"] })).toBe(true);
   });
 
+  it("a withheld command output is no quarantine: no card, no clear", () => {
+    // sensitive-read-taint.ts redactionStub(): the bytes never reached the model.
+    const stub = { layer: "data-lineage", redacted: true, reason: "bash command referenced sensitive path(s): ./.env" };
+    expect(isDeclassifiable(stub)).toBe(false);
+    expect(isKernelBlockNotice(stub)).toBe(false);
+  });
+
   it("does NOT offer a clear for blocks the user cannot clear", () => {
     // A canary is proof of exfiltration; a host-allowlist block is not a taint.
     expect(isDeclassifiable({ layer: "canary" })).toBe(false);

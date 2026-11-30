@@ -43,6 +43,11 @@ function isAllowHostBlock(metadata) {
 function isDeclassifiable(metadata) {
   const md = metadata || {};
   if (md.clearable === 'declassify') return true;
+  // A withheld output (sensitive-read-taint.ts redactionStub) is layer
+  // "data-lineage" too, but it taints nothing and blocks nothing: drawn as a
+  // quarantine, it showed a red card whose Declassify cleared 0 entries
+  // (2026-11-30, a `cp` of an app's .env).
+  if (md.redacted === true) return false;
   if (LEGACY_TAINT_LAYERS.includes(md.layer)) return true;
   return Array.isArray(md.layers) && md.layers.some(l => LEGACY_TAINT_LAYERS.includes(l));
 }

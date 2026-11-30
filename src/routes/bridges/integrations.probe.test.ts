@@ -53,6 +53,7 @@ const { handleIntegrationsRoutes } = await import("./integrations.js");
 const { googleIntegration } = await import("../../integrations/builtins/google.js");
 const { githubIntegration } = await import("../../integrations/builtins/github.js");
 const { notionIntegration } = await import("../../integrations/builtins/notion.js");
+const { discordIntegration } = await import("../../integrations/builtins/discord.js");
 const { emailIntegration } = await import("../../integrations/builtins/email.js");
 
 /** The declaration exactly as the registry hands it to the route. */
@@ -138,6 +139,13 @@ describe("probe is unchanged for bearer-token integrations", () => {
       "Authorization": "Bearer ghp-token",
     });
     expect(sent.url).not.toContain("?");
+  });
+
+  it("sends discord's bot token as `Authorization: Bot`, never Bearer (Discord answers Bearer with 401)", async () => {
+    const { sent } = await probe(asConfig(discordIntegration), { DISCORD_BOT_TOKEN: "bot-token" });
+
+    expect(sent.url).toBe("https://discord.com/api/v10/users/@me/guilds");
+    expect(sent.headers).toEqual({ Authorization: "Bot bot-token" });
   });
 
   it("keeps notion's declared version header alongside the bearer token", async () => {

@@ -37,10 +37,10 @@ const PROBE_QUERY: Record<string, string> = {
  *
  * An integration that names its primary credential inside a declared header â€”
  * google's `X-Goog-Api-Key: {{GOOGLE_API_KEY}}` â€” gets the token substituted
- * there. Everything that does not falls through to `Authorization: Bearer`,
- * which is what all ten bearer/bot-token builtins want and is byte-identical to
- * what they got before this existed (none of them declares a header naming its
- * credential). That is what retired `if (config.id === "google")`: the route no
+ * there (discord's `Authorization: Bot {{DISCORD_BOT_TOKEN}}` too, since
+ * Discord answers a bot token sent as Bearer with 401). Everything that does
+ * not falls through to `Authorization: Bearer`, which is what the other
+ * bearer/bot-token builtins want. That is what retired `if (config.id === "google")`: the route no
  * longer knows any integration by name.
  *
  * Only the PRIMARY credential is substituted, and only into a header the

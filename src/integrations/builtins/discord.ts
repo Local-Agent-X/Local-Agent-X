@@ -17,7 +17,8 @@ export const discordIntegration: IntegrationDeclaration = {
     { name: "Get User", method: "GET", path: "/users/@me", description: "Get bot user info" },
     { name: "Create Reaction", method: "PUT", path: "/channels/{channel_id}/messages/{message_id}/reactions/{emoji}/@me", description: "Add a reaction to a message" },
   ],
-  headers: {},
+  // Discord takes a bot token only as `Bot <token>`; as `Bearer` it answers 401.
+  headers: { Authorization: "Bot {{DISCORD_BOT_TOKEN}}" },
   enabled: true,
   installed: false,
   builtin: true,

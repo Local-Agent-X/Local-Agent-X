@@ -358,7 +358,13 @@ export class IntegrationRegistry {
         continue;
       }
       ctx += `Base URL: ${i.baseUrl}\n`;
-      ctx += `Auth: ${i.credentials.map(c => `{{${c.name}}}`).join(", ")} as ${i.authType === "bearer_token" || i.authType === "bot_token" ? "Bearer token" : i.authType}\n`;
+      const credentials = i.credentials.map(c => `{{${c.name}}}`).join(", ");
+      // A declared header that names the credential is where it goes (Discord's
+      // `Bot {{…}}`); "as Bearer token" beside it would contradict it.
+      const placedInHeader = Object.values(i.headers ?? {}).some(v => /\{\{[A-Za-z0-9_]+\}\}/.test(v));
+      ctx += placedInHeader
+        ? `Auth: ${credentials} in the headers below, exactly as written\n`
+        : `Auth: ${credentials} as ${i.authType === "bearer_token" || i.authType === "bot_token" ? "Bearer token" : i.authType}\n`;
       if (i.headers && Object.keys(i.headers).length > 0) {
         ctx += `Extra headers: ${JSON.stringify(i.headers)}\n`;
       }

@@ -19,8 +19,9 @@ vi.mock("node:child_process", () => ({
     return child;
   },
 }));
-vi.mock("../secrets.js", () => ({
-  getSecretsStoreSingleton: () => ({ get: (name: string) => (name === "DOOR_PIN" ? "1234" : name === "API" ? "sk-live-abcdefgh12345678" : undefined) }),
+vi.mock("../secrets.js", async (orig) => ({
+  ...(await orig<typeof import("../secrets.js")>()),
+  getSecretsStoreSingleton: () => ({ get: (name: string) => (name === "DOOR_PIN" ? "1234" : name === "API" ? "sk-live-abcdefgh12345678" : name.startsWith("MCP_OAUTH_") ? "rt-held-0123456789abcdef" : undefined) }),
 }));
 
 const { clipboardTools } = await import("./clipboard-tools.js");
@@ -51,5 +52,16 @@ describe("clipboard_read", () => {
 
   it("the description states the secret-shaped limit of masking elsewhere", () => {
     expect(tool("clipboard_write_from_secret").description).toMatch(/masked only when secret-shaped/);
+  });
+});
+
+// A store that handed out an app-held name (the real one reads it as absent) still gets nothing onto the clipboard.
+describe("clipboard_write_from_secret", () => {
+  it("refuses a name the app keeps for an MCP server's sign-in, and writes nothing", async () => {
+    const w = await tool("clipboard_write_from_secret").execute({ name: "MCP_OAUTH_0123456789ABCDEF_DEADBEEF_REFRESH" });
+    expect(w.isError).toBe(true);
+    expect(w.content).toMatch(/keeps for its own sign-ins/);
+    expect(w.content).not.toContain("rt-held");
+    expect(fake.clipboard).toBe("");
   });
 });

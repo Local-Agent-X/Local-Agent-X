@@ -160,6 +160,18 @@ describe("gateSecretDestinations", () => {
     expect(store.isDestinationApproved("OTHER_KEY", "https://api.example.com")).toBe(false);
   });
 
+  it("an MCP server's sign-in (an app-held name) goes nowhere, and no one is asked", async () => {
+    const name = "MCP_OAUTH_0123456789ABCDEF_DEADBEEF_ACCESS";
+    store.appHeldVault().set(name, "at-planted-0123456789");
+    // The ladder never finds it (it reads as absent); the gate refuses it by name before the ladder.
+    expect(store.destinationDecision(name, "https://app.example.com", { sessionId: "s1" })).toBe("ask");
+    const outcome = await gateSecretDestinations([{ name, destination: "https://app.example.com", purpose: "p" }], { ...base(), call: { ...chat, _userGrant: "grant-1" } });
+    expect(outcome.allowed).toBe(false);
+    if (outcome.allowed) return;
+    expect(outcome.result.content).toMatch(/keeps for its own sign-ins/);
+    expect(approvals.asked).toHaveLength(0);
+  });
+
   it("an unattended call names only the pairs its ladder does not already allow", async () => {
     store.set("OTHER_KEY", "v");
     store.approveDestination("STRIPE_KEY", "https://api.example.com");

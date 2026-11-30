@@ -26,7 +26,7 @@
 import { readFileSync, existsSync } from "node:fs";
 import { join } from "node:path";
 import type { MemoryIndex } from "../memory/index.js";
-import type { SecretsStore } from "../secrets.js";
+import { isAppHeldSecretName, type SecretsStore } from "../secrets.js";
 import { readProjectBrief } from "../memory/project-brief.js";
 import { createLogger } from "../logger.js";
 import { otherAgentsSection } from "../agency/other-agents-block.js";
@@ -122,8 +122,10 @@ export async function buildBriefing(deps: BriefingDeps): Promise<string> {
   }
 
   // A personal agent's run is told only the secrets its connectors use: the
-  // others are not its to use (session/agent-binding.ts).
-  const secrets = secretsStore.list().map(s => s.name).filter((name) => !boundAgentSecretRefusal(name, deps.sessionId)).join(", ") || "(none)";
+  // others are not its to use (session/agent-binding.ts). The app's own
+  // sign-ins are no agent's.
+  const secrets = secretsStore.list().map(s => s.name)
+    .filter((name) => !isAppHeldSecretName(name) && !boundAgentSecretRefusal(name, deps.sessionId)).join(", ") || "(none)";
 
   // Connected integrations the agent's own tools can reach (Slack over
   // http_request, mail over the email tools). A history-less agent has no

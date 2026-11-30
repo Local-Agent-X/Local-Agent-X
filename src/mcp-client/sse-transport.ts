@@ -22,7 +22,7 @@
 import type { Response as UndiciResponse } from "undici";
 
 import { createLogger } from "../logger.js";
-import { describeMcpMediaType, MCPRemoteTransportBase, MCPRequestFailed, parseMcpMessages } from "./remote-transport-base.js";
+import { describeMcpMediaType, McpNeedsSignIn, MCPRemoteTransportBase, MCPRequestFailed, parseMcpMessages } from "./remote-transport-base.js";
 import type { SseEvent } from "./sse-parse.js";
 import { type MCPJsonRpcMessage, REQUEST_TIMEOUT_MS } from "./types.js";
 
@@ -177,10 +177,14 @@ export class MCPSseTransport extends MCPRemoteTransportBase {
   private onEnded(error: unknown): boolean {
     const name = this.opts.serverName;
     if (!this.joined) {
-      this.ready.reject(new Error(error === undefined ? `MCP server ${name} closed its event stream without naming a message endpoint` : this.failureText(error)));
+      // A sign-in it needs keeps its class, so the row offers Sign in.
+      this.ready.reject(error instanceof McpNeedsSignIn ? error
+        : new Error(error === undefined ? `MCP server ${name} closed its event stream without naming a message endpoint` : this.failureText(error)));
       return true;
     }
     if (error !== undefined) logger.debug(`[mcp:${name}] Event stream ended: ${this.mask(error)}`);
+    // Only the user's sign-in can reopen it: the connection ends, saying so.
+    if (error instanceof McpNeedsSignIn) { this.fatal(error.message); return true; }
     this.endpoint = null;
     // Sends wait for the next endpoint, a send already waiting included.
     const next = new Waiting<string>();

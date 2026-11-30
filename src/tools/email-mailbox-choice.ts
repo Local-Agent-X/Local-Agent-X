@@ -9,6 +9,7 @@
  * first of those. Every other session (the main chat, a mission) may use any
  * mailbox, and its own is the first one set up.
  */
+import { appHeldSecretRefusal } from "../secrets.js";
 import { boundAgentMailboxes, boundAgentSecretRefusal } from "../session/agent-binding.js";
 import { sessionIdOf } from "../tool-execution/internal-args.js";
 import { findMailbox, getImapConfig, getSmtpConfig, listMailboxes, mailboxPasswordSecretNames, DEFAULT_MAILBOX } from "./email-config.js";
@@ -53,12 +54,17 @@ export function chooseMailbox(sessionId: string | undefined, toolName: string, r
  *  personal agent uses only the passwords of the connectors switched on for
  *  it (session/agent-binding.ts boundAgentSecretRefusal). The mailbox's
  *  connector lists its passwords, so this agrees with the choice above; it is
- *  asked here so the credential never leaves on the choice alone. */
+ *  asked here so the credential never leaves on the choice alone. A password
+ *  entry pointed at one of the app's own names (an MCP sign-in) is refused
+ *  for every session. */
 function mailboxForCall(toolName: string, args: Record<string, unknown>, kind: 0 | 1): MailboxChoice {
   const sessionId = sessionIdOf(args);
   const choice = chooseMailbox(sessionId, toolName, args.mailbox);
   if ("error" in choice) return choice;
-  const refused = boundAgentSecretRefusal(mailboxPasswordSecretNames(choice.id)[kind], sessionId);
+  const password = mailboxPasswordSecretNames(choice.id)[kind];
+  const appHeld = appHeldSecretRefusal(password);
+  if (appHeld) return { error: `That mailbox's password entry cannot be used: ${appHeld}` };
+  const refused = boundAgentSecretRefusal(password, sessionId);
   return refused ? { error: `This agent may not use that mailbox: ${refused}` } : choice;
 }
 

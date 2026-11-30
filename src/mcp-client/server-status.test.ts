@@ -79,7 +79,7 @@ describe("both shapes of entry round-trip through mcp.json", () => {
       kind: "remote",
       url: REMOTE.url,
       transport: "streamable-http",
-      authState: "needs-authorization",
+      authState: "needs-sign-in",
       origin: "operator",
       executionPosture: "remote",
       connected: false,

@@ -1,7 +1,7 @@
 import type { ToolDefinition, ToolResult } from "../types.js";
 import { wrapExternalContent } from "../sanitize.js";
 import { findInBody } from "./paginate-body.js";
-import type { SecretsStore } from "../secrets.js";
+import { appHeldSecretRefusal, type SecretsStore } from "../secrets.js";
 import type { ServerEvent } from "../types.js";
 import { gateSecretDestinations, referencedSecretNames } from "../secret-destination-gate.js";
 import { ok, err, blocked } from "./result-helpers.js";
@@ -298,6 +298,9 @@ async function readyBoundSecrets(
   names: string[],
   request: { url: string; method: string; sessionId: string; call: Parameters<typeof gateSecretDestinations>[1]["call"] },
 ): Promise<ToolResult | null> {
+  // The vault reads the app's own names (an MCP sign-in) as absent; this says why, before "missing" would.
+  const appHeld = names.map((name) => appHeldSecretRefusal(name)).find(Boolean);
+  if (appHeld) return err(`Blocked: ${appHeld}.`, { recovery: "Do not retry with this secret. A remote MCP server's sign-in is used only by its own tools." });
   const unrenewed = await freshenAppTokens(names, secrets);
   if (unrenewed.length > 0) return err(unrenewed.join(" "), { recovery: "Tell the user; the integration's Test in Settings shows the same reason." });
   const missing = names.filter((name) => !secrets.has(name));

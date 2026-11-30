@@ -147,7 +147,10 @@ const clipboardWriteFromSecret: ToolDefinition = {
 
       // Lazy-load secrets module — keeps the clipboard tool decoupled when
       // the vault isn't initialized (test envs, CLI bootstrap, etc.)
-      const { getSecretsStoreSingleton } = await import("../secrets.js");
+      const { appHeldSecretRefusal, getSecretsStoreSingleton } = await import("../secrets.js");
+      // The vault would read an app-held name as absent anyway; this says why.
+      const appHeld = appHeldSecretRefusal(name);
+      if (appHeld) return fail(`${appHeld}.`);
       const store = getSecretsStoreSingleton();
       if (!store) return fail("Secrets vault not initialized.");
       const value = store.get(name);

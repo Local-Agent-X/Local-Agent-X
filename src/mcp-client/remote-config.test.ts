@@ -49,6 +49,18 @@ describe("parseRemoteMcpServer", () => {
     expect(parseRemoteMcpServer({ url: "https://a.example/", auth: { type: "oauth", clientSecretRef: "sk-live-raw-secret" } }, "operator")).toHaveProperty("error");
   });
 
+  // A sign-in's own vault entry would go to whatever token endpoint the server names as its client secret.
+  it("refuses a client secret reference naming one of the app's own sign-in entries, on save and on read", () => {
+    const held = "MCP_OAUTH_0123456789ABCDEF_DEADBEEF_REFRESH";
+    expect(parseRemoteMcpServer({ url: "https://a.example/", auth: { type: "oauth", clientId: "c", clientSecretRef: held } }, "operator"))
+      .toEqual({ error: expect.stringMatching(/own sign-in entries, never a client secret/) });
+    expect(storedMcpServerProblem({ url: "https://a.example/", origin: "operator", auth: { type: "oauth", clientId: "c", clientSecretRef: held } }))
+      .toMatch(/own sign-in entries/);
+    expect(parseRemoteMcpServer({ url: "https://a.example/", auth: { type: "oauth", clientId: "c", clientSecretRef: "DOCS_CLIENT_SECRET" } }, "operator")).toHaveProperty("config");
+    // A user's own secret whose name only starts like one is theirs to name.
+    expect(parseRemoteMcpServer({ url: "https://a.example/", auth: { type: "oauth", clientId: "c", clientSecretRef: "MCP_OAUTH_CLIENT_SECRET" } }, "operator")).toHaveProperty("config");
+  });
+
   it("refuses a header value carrying a bidi override or a zero-width character, which would read differently on the card", () => {
     expect(parseRemoteMcpServer({ url: "https://a.example/", headers: { "X-Team": "abc‮gpj" } }, "operator")).toHaveProperty("error");
     expect(parseRemoteMcpServer({ url: "https://a.example/", headers: { "X-Team": "a​b" } }, "operator")).toHaveProperty("error");

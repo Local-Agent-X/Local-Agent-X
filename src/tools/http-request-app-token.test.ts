@@ -18,14 +18,9 @@ vi.mock("undici", async (importActual) => {
     fetch: async (url: unknown, opts?: { headers?: Record<string, string>; body?: string; method?: string }) => {
       sent.calls.push({ url: String(url), headers: { ...(opts?.headers ?? {}) }, body: opts?.body, method: opts?.method });
       const token = String(url).startsWith("https://accounts.spotify.com/");
-      const h = new Map([["content-type", "application/json"]]);
-      return {
-        status: token ? sent.tokenAnswer.status : 200,
-        statusText: "OK",
-        ok: token ? sent.tokenAnswer.status === 200 : true,
-        headers: { get: (k: string) => h.get(k.toLowerCase()) ?? null, forEach: (cb: (v: string, k: string) => void) => h.forEach((v, k) => cb(v, k)) },
-        text: async () => (token ? sent.tokenAnswer.body : '{"tracks":{"items":[]}}'),
-      };
+      const status = token ? sent.tokenAnswer.status : 200;
+      // A real body: the token answer is read as a capped stream (integrations/token-request.ts).
+      return new Response(token ? sent.tokenAnswer.body : '{"tracks":{"items":[]}}', { status, headers: { "content-type": "application/json" } });
     },
   };
 });

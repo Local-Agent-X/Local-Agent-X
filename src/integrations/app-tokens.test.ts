@@ -7,7 +7,7 @@ let answer = { status: 200, body: JSON.stringify({ access_token: "t1", expires_i
 vi.mock("../tools/web-egress.js", () => ({
   canonicalFetch: vi.fn(async (url: string, opts: { body?: string; headers?: Record<string, string> }) => {
     calls.push({ url, body: opts.body, headers: opts.headers });
-    return { status: answer.status, text: async () => answer.body };
+    return new Response(answer.body, { status: answer.status });
   }),
 }));
 // The server's registry, holding each site integration's address value.

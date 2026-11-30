@@ -7,11 +7,22 @@
  * transport (canonicalFetch), like every other outbound call from this
  * subsystem.
  */
-import { canonicalFetch } from "../tools/web-egress.js";
+import { readCappedText } from "../net/capped-body.js";
+import { canonicalFetch, type CanonicalFetchOptions } from "../tools/web-egress.js";
+
+/**
+ * The most a token answer may be. A token server can be one an arbitrary
+ * remote MCP server named, so its answer is never read whole on trust.
+ */
+const TOKEN_ANSWER_CAP_BYTES = 64 * 1024;
+
+/** What a caller may add to the token request's guarded fetch: where it may be redirected, and a token server on this machine the operator configured. */
+export type TokenFetchOptions = Pick<CanonicalFetchOptions, "operatorLocalService" | "maxRedirects" | "beforeCrossOriginRedirect">;
 
 /** What a token server answers. */
 export interface TokenAnswer {
   access_token?: unknown;
+  token_type?: unknown;
   refresh_token?: unknown;
   expires_in?: unknown;
   scope?: unknown;
@@ -30,20 +41,20 @@ export type TokenResult =
  * POST `form` to `tokenUrl`, or with `method: "GET"` send it as the query.
  * `basic` sends the client ID and secret as an HTTP Basic header instead of
  * in the form. `approved` names the stored values the form carries, which
- * this exchange is what they are kept for.
+ * this exchange is what they are kept for. `fetch` narrows or widens where
+ * the request may go (TokenFetchOptions).
  */
 export async function postTokenForm(
   tokenUrl: string,
   form: Record<string, string>,
-  opts: { basic?: { clientId: string; clientSecret: string }; approved?: string[]; method?: "GET" } = {},
+  opts: { basic?: { clientId: string; clientSecret: string }; approved?: string[]; method?: "GET"; fetch?: TokenFetchOptions } = {},
 ): Promise<TokenResult> {
-  let status: number;
-  let text: string;
+  let res: Awaited<ReturnType<typeof canonicalFetch>>;
   const query = opts.method === "GET";
   try {
     const url = new URL(tokenUrl);
     if (query) for (const [key, value] of Object.entries(form)) url.searchParams.set(key, value);
-    const res = await canonicalFetch(url.toString(), {
+    res = await canonicalFetch(url.toString(), {
       method: query ? "GET" : "POST",
       headers: {
         ...(opts.basic ? { Authorization: `Basic ${Buffer.from(`${opts.basic.clientId}:${opts.basic.clientSecret}`).toString("base64")}` } : {}),
@@ -51,15 +62,20 @@ export async function postTokenForm(
       },
       ...(query ? {} : { body: new URLSearchParams(form).toString() }),
       timeoutMs: 10_000,
+      ...opts.fetch,
       ...(opts.approved?.length ? { approvedSecretValues: opts.approved } : {}),
     });
-    status = res.status;
-    text = await res.text();
   } catch (error) {
     return { ok: false, error: "unreachable", said: `couldn't reach ${new URL(tokenUrl).host}: ${(error as Error).message}` };
   }
-  let answer: TokenAnswer = {};
-  try { answer = JSON.parse(text); } catch { /* not JSON: judged by status below */ }
+  const status = res.status;
+  let text: string;
+  try {
+    text = await readCappedText(res.body as unknown as ReadableStream<Uint8Array> | null, TOKEN_ANSWER_CAP_BYTES);
+  } catch {
+    return { ok: false, status, error: "", said: `the answer from ${new URL(tokenUrl).host} was unreadable or larger than ${TOKEN_ANSWER_CAP_BYTES / 1024} KB` };
+  }
+  const answer: TokenAnswer = oauthAnswerObject(text);
   if (status >= 200 && status < 300 && typeof answer.access_token === "string" && answer.access_token) {
     return { ok: true, accessToken: answer.access_token, answer };
   }
@@ -74,6 +90,21 @@ export async function postTokenForm(
   const said = typeof answer.error_description === "string" ? answer.error_description
     : error || (typeof answer.errors === "string" ? answer.errors : "");
   return { ok: false, status, error, said };
+}
+
+/**
+ * An OAuth server's JSON answer (a token answer, a client registration) as an
+ * object. Anything else (not JSON, or JSON `null`, a number, a string, an
+ * array) reads as `{}`, judged by its status alone, so no answer makes a
+ * caller throw reading a field of it.
+ */
+export function oauthAnswerObject(text: string): Record<string, unknown> {
+  try {
+    const parsed: unknown = JSON.parse(text);
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed as Record<string, unknown> : {};
+  } catch {
+    return {};
+  }
 }
 
 /** How long an answer says its access token lasts, in milliseconds. */

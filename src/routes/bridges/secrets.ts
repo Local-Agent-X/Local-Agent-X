@@ -5,6 +5,7 @@ import { sameSite } from "../../browser/registrable-domain.js";
 import { activeIntegrationRegistry } from "../../integrations/registry.js";
 import { emailPasswordSecretNames } from "../../tools/email-config.js";
 import { helperUsingSecret } from "../../agents/personal-helpers.js";
+import { isAppHeldSecretName } from "../../secrets.js";
 
 /** What reads this secret by its name, or undefined. */
 function fixedNameUser(name: string): string | undefined {
@@ -30,7 +31,8 @@ export const handleSecretsRoutes: RouteHandler = async (method, url, req, res, c
       res.setHeader("X-Lax-Secrets-Quarantined-Count", String(quarantined.length));
       res.setHeader("X-Lax-Secrets-Quarantined-Names", quarantined.map(q => q.name).join(","));
     }
-    json(200, ctx.secretsStore.list()); return true;
+    // The app's own entries (an MCP server's sign-in) too: this is the user's view, and only the user's (rbac.ts).
+    json(200, [...ctx.secretsStore.list(), ...ctx.secretsStore.appHeldVault().list()]); return true;
   }
   // Dedicated read for the quarantine list — UI uses this to render the
   // "these failed to decrypt" section with full metadata.
@@ -41,6 +43,7 @@ export const handleSecretsRoutes: RouteHandler = async (method, url, req, res, c
     const body = await safeParseBody(req) as { name?: string; value?: string; service?: string; account?: string; url?: string; notes?: string };
     const name = body.name?.toUpperCase().replace(/[^A-Z0-9_]/g, "_");
     if (!name || !body.value) { json(400, { error: "name and value are required" }); return true; }
+    if (isAppHeldSecretName(name)) { json(400, { error: `${name} is a name Local Agent X keeps for its own sign-ins; pick another` }); return true; }
     ctx.secretsStore.set(name, body.value, {
       service: body.service,
       account: body.account,
@@ -135,7 +138,7 @@ export const handleSecretsRoutes: RouteHandler = async (method, url, req, res, c
   if (method === "DELETE" && url.pathname.startsWith("/api/secrets/")) {
     const name = decodeURIComponent(url.pathname.split("/").pop()!);
     if (!/^[A-Z0-9_]{1,64}$/i.test(name)) { json(400, { error: "Invalid secret name" }); return true; }
-    const deleted = ctx.secretsStore.delete(name);
+    const deleted = isAppHeldSecretName(name) ? ctx.secretsStore.appHeldVault().delete(name) : ctx.secretsStore.delete(name);
     if (deleted) ctx.broadcastAll({ type: "settings_changed", settings: { secrets: true, plugins: true } });
     json(200, { ok: true, deleted }); return true;
   }

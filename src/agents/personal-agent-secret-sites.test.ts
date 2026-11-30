@@ -74,6 +74,12 @@ describe("where a stored credential leaves for a call", () => {
     }
   });
 
+  // The same sites keep the app's own names (an MCP server's sign-in) from every agent, personal or not.
+  it("a file that asks the check, and an MCP server's secret references, also refuse the app's own names", () => {
+    const refusing = [...Object.entries(SITES).filter(([, { how }]) => how === "asks").map(([file]) => file), "src/mcp-client/placeholders.ts"];
+    for (const file of refusing) expect(readFileSync(file, "utf8"), file).toMatch(/appHeldSecretRefusal\(|isAppHeldSecretName\(/);
+  });
+
   it("every entry says why", () => {
     for (const [file, { why }] of Object.entries(SITES)) expect(why.length, file).toBeGreaterThan(20);
   });

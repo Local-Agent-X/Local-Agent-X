@@ -13,7 +13,7 @@ vi.mock("../tools/web-egress.js", () => ({
   canonicalFetch: vi.fn(async (url: string, opts: { body?: string; method?: string; headers?: Record<string, string> }) => {
     calls.push({ url, method: opts.method ?? "GET", body: opts.body ?? "", authorization: opts.headers?.Authorization });
     const match = [...answers].filter(([prefix]) => url.startsWith(prefix)).sort((a, b) => b[0].length - a[0].length)[0]?.[1];
-    return { status: match ? match.status ?? 200 : 404, text: async () => JSON.stringify(match?.body ?? {}) };
+    return new Response(JSON.stringify(match?.body ?? {}), { status: match ? match.status ?? 200 : 404 });
   }),
 }));
 

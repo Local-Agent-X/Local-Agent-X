@@ -89,6 +89,14 @@ describe("parseManifest", () => {
     expect(parseManifest(JSON.stringify({ ...VALID, upstream: "http://localhost:11434" })).ok).toBe(true);
   });
 
+  it("refuses a secret the app keeps for an MCP server's sign-in", () => {
+    const held = "MCP_OAUTH_0123456789ABCDEF_DEADBEEF_ACCESS";
+    const r = parseManifest(JSON.stringify({ ...VALID, auth: { type: "bearer", secret: held } }));
+    expect(r.ok).toBe(false);
+    expect(!r.ok && r.error).toMatch(/keeps for its own sign-ins/);
+    expect(parseManifest(JSON.stringify({ ...VALID, auth: { type: "header", header: "X-Key", secret: held } })).ok).toBe(false);
+  });
+
   it("requires a secret name for bearer/header auth, header name for header auth", () => {
     expect(parseManifest(JSON.stringify({ ...VALID, auth: { type: "bearer" } })).ok).toBe(false);
     expect(parseManifest(JSON.stringify({ ...VALID, auth: { type: "header", secret: "K" } })).ok).toBe(false);

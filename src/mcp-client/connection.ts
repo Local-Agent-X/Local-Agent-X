@@ -12,7 +12,8 @@ import { assessMcpManifest, mcpRuntimeSourceFingerprint } from "./manifest.js";
 import { MCPRpcSession, MCPServerError } from "./rpc-session.js";
 import { type MCPStdioLaunch, MCPStdioTransport } from "./stdio-transport.js";
 import { MCPHttpTransport } from "./http-transport.js";
-import { MCPInitializeRefused } from "./remote-transport-base.js";
+import { MCPInitializeRefused, McpNeedsSignIn } from "./remote-transport-base.js";
+import { McpBearerAuth } from "./oauth-bearer.js";
 import { MCPSseTransport } from "./sse-transport.js";
 import { remoteMcpSourceFingerprint } from "./remote-config.js";
 import { forgetMcpServerTools, recordMcpServerTools } from "./tool-facts.js";
@@ -37,8 +38,8 @@ export const MCP_RELIST_INTERVAL_MS = 10_000;
 type MCPLiveTransport = MCPTransport & { readonly running: boolean };
 
 /** A remote server's transport on one wire: Streamable HTTP, or the older HTTP+SSE pair. */
-function remoteTransport(serverName: string, config: MCPRemoteServerConfig, wire: MCPRemoteWire): MCPLiveTransport {
-  const opts = { serverName, url: config.url, headers: config.headers, origin: config.origin };
+function remoteTransport(serverName: string, config: MCPRemoteServerConfig, wire: MCPRemoteWire, auth: McpBearerAuth | null): MCPLiveTransport {
+  const opts = { serverName, url: config.url, headers: config.headers, origin: config.origin, ...(auth ? { auth } : {}) };
   return wire === "sse" ? new MCPSseTransport(opts) : new MCPHttpTransport(opts);
 }
 
@@ -151,12 +152,21 @@ export class MCPConnection {
   // Uppercase env-key names whose value came from a vault ${secret:...} — exempt
   // from the credential strip in buildMcpChildEnv (the legitimate injection path).
   private readonly exemptEnvKeys: ReadonlySet<string>;
+  /** A remote server's sign-in, read from the vault at each request (oauth-bearer.ts); null for a local server. */
+  private readonly auth: McpBearerAuth | null;
 
   constructor(serverName: string, private config: MCPStdioServerConfig | MCPRemoteServerConfig, secretEnvKeys: readonly string[] = [],
     private locallyTrusted = false, private trustConfig: MCPStdioServerConfig | MCPRemoteServerConfig = config, private dataDir: string = getLaxDir()) {
     this.serverName = serverName;
     this.exemptEnvKeys = new Set(secretEnvKeys.map(k => k.toUpperCase()));
+    this.auth = isRemoteMcpServer(config) ? new McpBearerAuth({ serverName, config }) : null;
   }
+
+  /** True once the server refused a request that only the user's sign-in can fix. */
+  get needsSignIn(): boolean { return this.auth?.needsSignIn ?? false; }
+
+  /** While the sign-in's renewal waits on a setting the user can change (strict web access): what to change. */
+  get renewalNotice(): string | null { return this.auth?.renewalNotice ?? null; }
 
   /**
    * Connects. A remote entry set to `auto` (or naming no transport) follows
@@ -173,15 +183,15 @@ export class MCPConnection {
     const config = this.config;
     const first: MCPRemoteWire = config.transport === "sse" ? "sse" : "streamable-http";
     try {
-      await this.attach(remoteTransport(this.serverName, config, first), first);
+      await this.attach(remoteTransport(this.serverName, config, first, this.auth), first);
     } catch (e) {
       if ((config.transport ?? "auto") !== "auto" || !(e instanceof MCPInitializeRefused)) throw e;
       logger.info(`[mcp:${this.serverName}] Its address answered Streamable HTTP's initialize with HTTP ${e.status}; trying the older HTTP+SSE transport`);
       try {
-        await this.attach(remoteTransport(this.serverName, config, "sse"), "sse");
+        await this.attach(remoteTransport(this.serverName, config, "sse", this.auth), "sse");
       } catch (sse) {
-        // The server's own error stands as its own; this client's says both tries failed.
-        if (sse instanceof MCPServerError || !(sse instanceof Error)) throw sse;
+        // The server's own error stands as its own, and so does a sign-in it needs; this client's says both tries failed.
+        if (sse instanceof MCPServerError || sse instanceof McpNeedsSignIn || !(sse instanceof Error)) throw sse;
         throw new Error(`${sse.message} (over the older HTTP+SSE transport; Streamable HTTP's initialize was answered HTTP ${e.status})`);
       }
     }
@@ -357,6 +367,8 @@ export class MCPConnection {
    */
   async callTool(name: string, args: Record<string, unknown>): Promise<ToolResult> {
     if (!this.session) return { content: `MCP tool error: MCP server ${this.serverName} not connected`, isError: true };
+    // Nothing is sent while only the user's sign-in can make the server answer (once a minute one goes through to check).
+    if (this.auth?.holdingRequests) return { content: `MCP tool error: ${new McpNeedsSignIn(this.serverName).message}`, isError: true };
     if (isRemoteMcpServer(this.config) && !this.tools.some(t => t.name === name)) {
       return {
         content: `MCP tool error: ${name} is not among MCP server ${this.serverName}'s accepted tools; a new or changed tool is held for review until the user accepts it in Settings → Tools & Integrations → MCP Servers.`,

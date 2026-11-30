@@ -9,6 +9,8 @@
 import { getMcpExecutionPosture } from "./connection.js";
 import { isMcpTrustedLocally } from "./local-trust.js";
 import { assessMcpManifest, type MCPManifestTrust } from "./manifest.js";
+import { hasMcpOAuthTokens, mcpOAuthVault } from "./oauth-tokens.js";
+import { McpNeedsSignIn } from "./remote-transport-base.js";
 import { expandPlaceholdersDeep, LITERAL_TOKEN_MIN, splitPlaceholderRefs } from "./placeholders.js";
 import { storedMcpServerProblem } from "./remote-config.js";
 import { MCPServerError } from "./rpc-session.js";
@@ -19,8 +21,13 @@ import type {
 } from "./types.js";
 import { isRemoteMcpServer } from "./types.js";
 
-/** `needs-authorization`: the server is set up for OAuth and no sign-in has been done. */
-export type MCPRemoteAuthState = "none" | "needs-authorization";
+/**
+ * `needs-sign-in`: the server asked for a bearer token (a 401 with a Bearer
+ * challenge, or a sign-in it would not renew), or its entry is set up for
+ * OAuth, and no sign-in can answer it; only the user signs in, from Settings.
+ * `signed-in`: a sign-in is kept for it. Never a token.
+ */
+export type MCPRemoteAuthState = "none" | "needs-sign-in" | "signed-in";
 
 interface MCPServerStatusBase {
   name: string;
@@ -90,6 +97,10 @@ export interface MCPLiveServer {
   readonly toolReview?: MCPToolReview | null;
   /** The transport a remote server is connected over. */
   readonly remoteWire?: MCPRemoteWire | null;
+  /** A remote server refused a request only the user's sign-in can fix. */
+  readonly needsSignIn?: boolean;
+  /** Its sign-in's renewal waits on a setting the user can change: what to change. */
+  readonly renewalNotice?: string | null;
 }
 
 /**
@@ -136,12 +147,21 @@ export interface MCPConnectFailure {
   message: string;
   /** The server's own text (a JSON-RPC error it answered with), masked by its transport and cut to MCP_SERVER_TEXT_MAX. Untrusted. */
   serverText: string | null;
+  /** The connect was refused for want of the user's sign-in. */
+  needsSignIn?: boolean;
 }
 
 /** A failed connect as a row keeps it: an error the server answered with is its text, kept apart from this client's. */
 export function mcpConnectFailure(serverName: string, e: unknown): MCPConnectFailure {
   if (e instanceof MCPServerError) return { message: `MCP server ${serverName} refused the connect with an error of its own.`, serverText: capMcpServerText(e.message) };
-  return { message: e instanceof Error ? e.message : String(e), serverText: null };
+  return { message: e instanceof Error ? e.message : String(e), serverText: null, ...(e instanceof McpNeedsSignIn ? { needsSignIn: true } : {}) };
+}
+
+/** Where the server's sign-in stands, as its row shows it. */
+function authState(raw: MCPRemoteServerConfig, live: MCPLiveServer | undefined, lastError: MCPConnectFailure | undefined, connected: boolean): MCPRemoteAuthState {
+  if (live?.needsSignIn || (!connected && lastError?.needsSignIn)) return "needs-sign-in";
+  if (hasMcpOAuthTokens(mcpOAuthVault(), raw.url)) return "signed-in";
+  return raw.auth?.type === "oauth" ? "needs-sign-in" : "none";
 }
 
 /** A failed connect as one line for a log or the Test button, which never reach the model: the server's text quoted after this client's. */
@@ -165,10 +185,12 @@ function reviewStatus(review: MCPToolReview): MCPConnectFailure {
 /**
  * Why a remote server is not connected: what its last connect attempt
  * failed on (already free of secret values and URL credentials;
- * remote-transport-base.ts). While connected: that its tools changed and
+ * remote-transport-base.ts). While connected: that its sign-in cannot be
+ * renewed until the user changes a setting, else that its tools changed and
  * wait for review. Nothing otherwise, or while disabled or not yet tried.
  */
-function remoteStatus(base: MCPServerStatusBase, lastError: MCPConnectFailure | undefined, review: MCPToolReview | null): MCPConnectFailure | null {
+function remoteStatus(base: MCPServerStatusBase, live: MCPLiveServer | undefined, lastError: MCPConnectFailure | undefined, review: MCPToolReview | null): MCPConnectFailure | null {
+  if (base.connected && live?.renewalNotice) return { message: live.renewalNotice, serverText: null };
   if (base.connected && review) return reviewStatus(review);
   if (base.connected || base.disabled) return null;
   return lastError ?? null;
@@ -176,7 +198,7 @@ function remoteStatus(base: MCPServerStatusBase, lastError: MCPConnectFailure | 
 
 function remoteRow(base: MCPServerStatusBase, raw: MCPRemoteServerConfig, live: MCPLiveServer | undefined, lastError: MCPConnectFailure | undefined): MCPRemoteServerStatus {
   const toolReview = (base.connected ? live?.toolReview : null) ?? null;
-  const status = remoteStatus(base, lastError, toolReview);
+  const status = remoteStatus(base, live, lastError, toolReview);
   return {
     ...base,
     kind: "remote",
@@ -184,7 +206,7 @@ function remoteRow(base: MCPServerStatusBase, raw: MCPRemoteServerConfig, live: 
     transport: raw.transport ?? "auto",
     connectedTransport: (base.connected ? live?.remoteWire : null) ?? null,
     headers: maskSecretValues(raw.headers),
-    authState: raw.auth?.type === "oauth" ? "needs-authorization" : "none",
+    authState: authState(raw, live, lastError, base.connected),
     origin: raw.origin ?? null,
     executionPosture: getMcpExecutionPosture(raw).effective,
     statusMessage: status?.message ?? null,

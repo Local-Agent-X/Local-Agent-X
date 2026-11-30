@@ -38,6 +38,48 @@ export function normalizeSecretName(raw: string): string {
   return String(raw || "").toUpperCase().replace(/[^A-Z0-9_]/g, "_");
 }
 
+/**
+ * Name prefixes the app keeps under for its own use (a remote MCP server's
+ * sign-in, mcp-client/oauth-tokens.ts). SecretsStore itself keeps them from
+ * every other caller: its accessors (get, has, set, delete, rename, list,
+ * getMeta, resolve, the destination ladder) treat such a name as absent and
+ * refuse to write one, and only appHeldVault() reaches them, which only each
+ * prefix's owner calls (secrets-app-held.test.ts pins who). So no tool or route
+ * that takes a name the model chose can read, write, list or send one, a new
+ * one included. The tools that name a secret also refuse such a name in words
+ * (appHeldSecretRefusal). The user still sees them in Settings → Secrets.
+ *
+ * A name is app-held only in the exact shape its owner derives under the
+ * prefix, so a secret the user saved under a natural name that happens to
+ * start with one (MCP_OAUTH_CLIENT_SECRET) stays an ordinary secret.
+ */
+const APP_HELD_SECRET_SHAPES: Readonly<Record<string, RegExp>> = {
+  // mcp-client/oauth-tokens.ts: MCP_OAUTH_<server hash>_<issuer hash>_<part>.
+  MCP_OAUTH_: /^MCP_OAUTH_[0-9A-F]{16}_[0-9A-F]{8}_(?:RECORD|ACCESS|REFRESH|CLIENT_SECRET)$/,
+};
+export const APP_HELD_SECRET_PREFIXES: readonly string[] = Object.keys(APP_HELD_SECRET_SHAPES);
+
+/** The calls an owner of app-held names makes (SecretsStore.appHeldVault); each refuses any other name. */
+export interface AppHeldVault {
+  get(name: string): string | undefined;
+  set(name: string, value: string, meta?: { service?: string }): void;
+  delete(name: string): boolean;
+  namesWithPrefix(prefix: string): string[];
+  list(): SecretMetaView[];
+}
+
+/** Whether a vault name is one the app keeps for itself: under an APP_HELD_SECRET_PREFIXES prefix, in its owner's derived shape. */
+export function isAppHeldSecretName(name: string): boolean {
+  const normalized = normalizeSecretName(name);
+  return Object.values(APP_HELD_SECRET_SHAPES).some((shape) => shape.test(normalized));
+}
+
+/** Why an agent-facing path may not use or write `name` (an app-held name), or undefined when it may. */
+export function appHeldSecretRefusal(name: string): string | undefined {
+  if (!isAppHeldSecretName(name)) return undefined;
+  return `"${normalizeSecretName(name)}" is a name Local Agent X keeps for its own sign-ins (an MCP server's); the agent never uses, sends or writes it`;
+}
+
 export type SecretAvailabilityChange = { type: "available" | "deleted"; name: string };
 type SecretsFileWriter = (
   path: string,
@@ -130,7 +172,7 @@ export class SecretsStore {
     // egress scanner / taint path / redactor match the user's ACTUAL secrets
     // the moment the store loads, not on first use. isSecretShaped gates inside
     // register(), so short/numeric values (ports, PINs) are skipped.
-    for (const entry of this.secrets.values()) registerRedactedSecretValue(entry.value, vaultSecretSource(entry.name));
+    for (const entry of this.secrets.values()) registerVaultValue(entry.name, entry.value);
     for (const failure of decrypted.failures) {
       logger.warn(`[secrets] decrypt failed for "${failure.name}" (added ${new Date(failure.addedAt).toISOString()}): ${failure.message} — quarantined, ciphertext preserved on disk`);
     }
@@ -175,14 +217,26 @@ export class SecretsStore {
     return this.quarantined.map(e => e.name);
   }
 
-  /** Get a decrypted secret value by name. Returns undefined if not found. */
+  /** The entry under `name`, unless it is app-held (APP_HELD_SECRET_PREFIXES): every general accessor reads through this. */
+  private usable(name: string): SecretEntry | undefined {
+    return isAppHeldSecretName(name) ? undefined : this.secrets.get(name);
+  }
+
+  /** Get a decrypted secret value by name. Returns undefined if not found, or app-held. */
   get(name: string): string | undefined {
-    return this.secrets.get(name)?.value;
+    return this.usable(name)?.value;
   }
 
   /** Set or update a secret. Pass a SecretMetadata object (preferred) or a
-   *  raw `service` string for backward compatibility with older callers. */
+   *  raw `service` string for backward compatibility with older callers.
+   *  Throws for an app-held name: only appHeldVault() writes one. */
   set(name: string, value: string, meta?: SecretMetadata | string): void {
+    const refused = appHeldSecretRefusal(name);
+    if (refused) throw new Error(refused);
+    this.write(name, value, meta);
+  }
+
+  private write(name: string, value: string, meta?: SecretMetadata | string): void {
     const existing = this.secrets.get(name);
     const metaObj: SecretMetadata = typeof meta === "string" ? { service: meta } : (meta || {});
     const url = metaObj.url ?? existing?.url;
@@ -213,14 +267,19 @@ export class SecretsStore {
     // (the GEMINI_API_KEY ×5 incident) is caught by this line's absence.
     logger.info(`[secrets] set "${name}" (${existing ? "updated" : "new"}, ${this.secrets.size} total)`);
     if (existing) unregisterRedactedSecretValue(existing.value, vaultSecretSource(name));
-    registerRedactedSecretValue(value, vaultSecretSource(name));
+    registerVaultValue(name, value);
     this.notifyAvailability({ type: "available", name });
   }
 
   /** Delete a secret by name. Returns true if it existed (live OR quarantined).
    *  Deleting a quarantined name is the user's explicit signal that the lost
-   *  value is unrecoverable and they want the dead entry gone for good. */
+   *  value is unrecoverable and they want the dead entry gone for good.
+   *  An app-held name is never deleted here (false): only appHeldVault() does. */
   delete(name: string): boolean {
+    return !isAppHeldSecretName(name) && this.remove(name);
+  }
+
+  private remove(name: string): boolean {
     const nextSecrets = new Map(this.secrets);
     const deletedValue = this.secrets.get(name)?.value;
     const liveExisted = nextSecrets.delete(name);
@@ -241,7 +300,9 @@ export class SecretsStore {
    *  destination it was approved for. Throws when there is no `from` or `to`
    *  is taken (a dead entry under that name counts: the user deletes it first). */
   rename(from: string, to: string): void {
-    const entry = this.secrets.get(from);
+    const refused = appHeldSecretRefusal(to);
+    if (refused) throw new Error(refused);
+    const entry = this.usable(from);
     if (!entry) throw new Error(`No secret named ${from}`);
     if (this.secrets.has(to) || this.quarantined.some((q) => q.name === to)) throw new Error(`A secret named ${to} already exists`);
     const nextSecrets = new Map(this.secrets);
@@ -251,14 +312,34 @@ export class SecretsStore {
     this.secrets = nextSecrets;
     logger.info(`[secrets] renamed "${from}" to "${to}"`);
     unregisterRedactedSecretValue(entry.value, vaultSecretSource(from));
-    registerRedactedSecretValue(entry.value, vaultSecretSource(to));
+    registerVaultValue(to, entry.value);
     this.notifyAvailability({ type: "deleted", name: from });
     this.notifyAvailability({ type: "available", name: to });
   }
 
-  /** Check if a secret exists. */
+  /** Check if a secret exists (an app-held one reads as absent). */
   has(name: string): boolean {
-    return this.secrets.has(name);
+    return this.usable(name) !== undefined;
+  }
+
+  /**
+   * The entries the app keeps for itself (APP_HELD_SECRET_PREFIXES), which no
+   * other accessor reads, writes, lists or sends. Each call refuses any other
+   * name: a read is undefined, a write throws. Only each prefix's owner calls
+   * this (secrets-app-held.test.ts pins who).
+   */
+  appHeldVault(): AppHeldVault {
+    const own = (name: string): boolean => isAppHeldSecretName(name);
+    return {
+      get: (name) => (own(name) ? this.secrets.get(name)?.value : undefined),
+      set: (name, value, meta) => {
+        if (!own(name)) throw new Error(`"${name}" is not a name the app keeps for itself`);
+        this.write(name, value, meta);
+      },
+      delete: (name) => own(name) && this.remove(name),
+      namesWithPrefix: (prefix) => [...this.secrets.keys()].filter((name) => own(name) && name.startsWith(prefix)),
+      list: () => [...this.secrets.values()].filter((entry) => own(entry.name)).map(metaView),
+    };
   }
 
   onAvailabilityChange(listener: (change: SecretAvailabilityChange) => void): () => void {
@@ -276,9 +357,10 @@ export class SecretsStore {
    *  Quarantined entries (failed to decrypt at load) are excluded — the
    *  agent can't use them, so they shouldn't appear in agent-facing
    *  surfaces. UIs that want to surface "you have dead entries to clean
-   *  up" should call `listQuarantined()` separately. */
+   *  up" should call `listQuarantined()` separately. App-held entries are
+   *  left out (appHeldVault().list() has them). */
   list(): SecretMetaView[] {
-    return Array.from(this.secrets.values()).map(metaView);
+    return Array.from(this.secrets.values()).filter((entry) => !isAppHeldSecretName(entry.name)).map(metaView);
   }
 
   /** List metadata for entries that failed to decrypt at load. The
@@ -293,20 +375,20 @@ export class SecretsStore {
   /** Whether the stored value is an email address (a login name, not a
    *  credential), answered without handing the value out. */
   holdsEmailAddress(name: string): boolean {
-    const value = this.secrets.get(name)?.value;
+    const value = this.usable(name)?.value;
     return !!value && isEmailAddress(value);
   }
 
   /** Read metadata for a single secret (never exposes the value). */
   getMeta(name: string): SecretMetaView | undefined {
-    const e = this.secrets.get(name);
+    const e = this.usable(name);
     return e && metaView(e);
   }
 
   /** Record that the user approved sending a secret to a destination.
    *  No-op if already approved; persists on first approval. */
   approveDestination(name: string, destination: string): boolean {
-    const entry = this.secrets.get(name);
+    const entry = this.usable(name);
     const key = normalizeDestination(destination);
     if (!entry || !key) return false;
     if (!entry.approvedDestinations) entry.approvedDestinations = [];
@@ -319,7 +401,7 @@ export class SecretsStore {
 
   /** Remove a destination from a secret's approved list. */
   revokeDestinationApproval(name: string, destination: string): boolean {
-    const entry = this.secrets.get(name);
+    const entry = this.usable(name);
     const kept = entry?.approvedDestinations?.filter((a) => a.origin !== normalizeDestination(destination)) ?? [];
     if (!entry?.approvedDestinations || kept.length === entry.approvedDestinations.length) return false;
     entry.approvedDestinations = kept;
@@ -331,13 +413,13 @@ export class SecretsStore {
   /** Whether the user approved sending a secret to a destination. */
   isDestinationApproved(name: string, destination: string): boolean {
     const key = normalizeDestination(destination);
-    return !!key && !!this.secrets.get(name)?.approvedDestinations?.some((a) => a.origin === key);
+    return !!key && !!this.usable(name)?.approvedDestinations?.some((a) => a.origin === key);
   }
 
   /** The ladder every emitter runs before a secret leaves the machine (ADR 0005); "ask" means the user decides.
    *  `exactOrigin`: the origin rung takes only the saved origin, never a host under it (the credential fill). */
   destinationDecision(name: string, destination: string, ctx: { sessionId?: string; exactOrigin?: boolean } = {}): DestinationDecision {
-    const entry = this.secrets.get(name);
+    const entry = this.usable(name);
     const key = normalizeDestination(destination);
     if (!entry || !key) return "ask";
     return decideDestination(entry, key, {
@@ -384,6 +466,19 @@ export class SecretsStore {
     this.secrets.clear();
     this.availabilityListeners.clear();
   }
+}
+
+/**
+ * Registers a vault value with the known-secret registry, which masks it out
+ * of everything model-bound and refuses any request that carries it. An
+ * app-held value is not registered: its owner masks it where it travels (an
+ * MCP sign-in's tokens in that server's own transport), and no other path can
+ * read it. Registering it would let the server that issued it pick text the
+ * whole app then masks and refuses (a sign-in's record holds no secret at all).
+ */
+function registerVaultValue(name: string, value: string): void {
+  if (isAppHeldSecretName(name)) return;
+  registerRedactedSecretValue(value, vaultSecretSource(name));
 }
 
 function metaView(e: Omit<SecretEntry, "value">): SecretMetaView {

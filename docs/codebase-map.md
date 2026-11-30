@@ -13,15 +13,15 @@ code lines (comments and blank lines are free; tiers, not raw counts, so trivial
 *Oversized*: non-test files over 350 code lines and functions (`file#function`) over 100 of
 their own — the source-hygiene caps; each is held at its size in `.code-size-ratchet`.
 
-**Totals:** 81 top-level dirs · 81 live · 0 with no live importer · 2367 non-test source files · 52 oversized · 286 nearing the size cap.
+**Totals:** 81 top-level dirs · 81 live · 0 with no live importer · 2373 non-test source files · 52 oversized · 288 nearing the size cap.
 
 ## Live directories (by how wired-in they are)
 
 | Directory | Importers | Files | Size | Oversized |
 |---|--:|--:|:--:|--:|
 | `src/ops/` | 207 | 33 | XL | 1 |
-| `src/security/` | 185 | 68 | XL | 2 |
-| `src/tools/` | 175 | 279 | XL | 5 |
+| `src/security/` | 187 | 68 | XL | 2 |
+| `src/tools/` | 177 | 279 | XL | 5 |
 | `src/tool-execution/` | 126 | 95 | XL | 2 |
 | `src/session/` | 117 | 18 | L |  |
 | `src/workspace/` | 106 | 4 | M |  |
@@ -47,14 +47,14 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/app-runtime/` | 26 | 14 | L |  |
 | `src/classifiers/` | 26 | 18 | L |  |
 | `src/protocols/` | 26 | 52 | XL |  |
+| `src/net/` | 25 | 13 | L |  |
 | `src/sandbox/` | 25 | 19 | L |  |
 | `src/server/` *(entrypoint)* | 25 | 83 | XL | 3 |
 | `src/desktop-contract/` | 24 | 12 | M |  |
 | `src/cron/` | 22 | 15 | L |  |
 | `src/autonomy/` | 21 | 6 | M |  |
+| `src/integrations/` | 20 | 31 | L |  |
 | `src/voice/` | 20 | 80 | XL | 1 |
-| `src/integrations/` | 19 | 31 | L |  |
-| `src/net/` | 19 | 12 | L |  |
 | `src/orchestrator/` | 19 | 24 | L |  |
 | `src/persistence/` | 18 | 3 | M |  |
 | `src/cognition/` | 17 | 34 | XL |  |
@@ -73,7 +73,7 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/codex-client/` | 10 | 7 | M |  |
 | `src/plugin-system/` | 10 | 12 | L |  |
 | `src/bridge-voice/` | 9 | 6 | M |  |
-| `src/mcp-client/` | 9 | 24 | XL | 1 |
+| `src/mcp-client/` | 9 | 29 | XL | 1 |
 | `src/messaging-bridge/` | 9 | 4 | S |  |
 | `src/screen-stream/` | 9 | 12 | L |  |
 | `src/autopilot/` | 8 | 14 | L | 1 |
@@ -335,6 +335,7 @@ job. Comments are free: never cut them to fit.
 - `src/protocols/learned-effectiveness.ts` — 320+ code lines (cap 350)
 - `src/protocols/learned-lifecycle.ts` — 320+ code lines (cap 350)
 - `src/sandbox/docker-execution-runtime.ts` — 320+ code lines (cap 350)
+- `src/secrets.ts` — 320+ code lines (cap 350)
 - `src/tools/document-tools.ts` — 320+ code lines (cap 350)
 - `src/tools/edit-tools.ts` — 320+ code lines (cap 350)
 - `src/auto-build/workflow-resolver.ts` — 310+ code lines (cap 350)
@@ -371,17 +372,18 @@ job. Comments are free: never cut them to fit.
 - `src/ops/operation-requirements.ts` — 290+ code lines (cap 350)
 - `src/protocols/skills-install.ts` — 290+ code lines (cap 350)
 - `src/tool-execution/require-approval.ts` — 290+ code lines (cap 350)
+- `src/tools/http-request.ts` — 290+ code lines (cap 350)
 - `src/auto-build/finish-gates/run.ts` — 280+ code lines (cap 350)
 - `src/browser/downloads.ts` — 280+ code lines (cap 350)
 - `src/browser/runtime.ts` — 280+ code lines (cap 350)
 - `src/canonical-loop/scheduler.ts` — 280+ code lines (cap 350)
+- `src/mcp-client/connection.ts` — 280+ code lines (cap 350)
 - `src/memory/index-facts-mutate.ts` — 280+ code lines (cap 350)
 - `src/protocols/builder.ts` — 280+ code lines (cap 350)
 - `src/server/bootstrap-services.ts` — 280+ code lines (cap 350)
 - `src/test-suite.ts` — 280+ code lines (cap 350)
 - `src/tools/build-app-spawn.ts` — 280+ code lines (cap 350)
 - `src/tools/http-egress-guard.ts` — 280+ code lines (cap 350)
-- `src/tools/http-request.ts` — 280+ code lines (cap 350)
 - `src/tools/pdf-tools.ts` — 280+ code lines (cap 350)
 - `src/agency/handler-tools.ts#createHandlerTools` — 100+ own code lines (cap 100)
 - `src/auto-build/workflow-resolver.ts#candidateFromEvidence` — 100+ own code lines (cap 100)

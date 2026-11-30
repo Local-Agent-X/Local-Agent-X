@@ -26,7 +26,7 @@
 
 import type { ToolDefinition, ToolResult } from "../types.js";
 import type { DestinationDecision, SecretsStore } from "../secrets.js";
-import { deriveOrigin, normalizeSecretName } from "../secrets.js";
+import { appHeldSecretRefusal, deriveOrigin, normalizeSecretName } from "../secrets.js";
 import { getSecretBrowserOps } from "./index.js";
 import { withEmulationNotice } from "../tools/browser-tools/emulation-banner.js";
 import { registerRedactedSecretValue, vaultSecretSource } from "../security/secrets/index.js";
@@ -151,11 +151,12 @@ export function createBrowserSecretFillTool(
       }
       const pressEnter = args.press_enter === true;
       const sessionId = sessionIdOf(args) ?? (getSessionId ? getSessionId() : "default");
-      // A personal agent fills only the secrets of the connectors switched on
+      // Never the app's own names (an MCP sign-in); and a personal agent fills only the secrets of the connectors switched on
       // for it (agents/personal-connectors.ts), asked before anything is looked up.
-      const notThisAgents = boundAgentSecretRefusal(name, sessionId);
+      const appHeld = appHeldSecretRefusal(name);
+      const notThisAgents = appHeld ?? boundAgentSecretRefusal(name, sessionId);
       if (notThisAgents) {
-        auditLog({ event: "fill_denied", secret: name, reason: "not_this_agents", session: sessionId });
+        auditLog({ event: "fill_denied", secret: name, reason: appHeld ? "app_held" : "not_this_agents", session: sessionId });
         return err(`Secret "${name}" was not filled: ${notThisAgents}.`);
       }
       const { withBrowserLock } = await import("./index.js");

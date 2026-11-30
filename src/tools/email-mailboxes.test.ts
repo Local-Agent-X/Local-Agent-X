@@ -16,7 +16,7 @@ import {
   DEFAULT_MAILBOX, emailPasswordSecretNames, findMailbox, getImapConfig, getOwnEmailAddresses, getSmtpConfig, listMailboxes,
   mailboxPasswordName, newMailboxId, removeMailbox, saveMailbox, writeMailboxSetup,
 } from "./email-config.js";
-import { chooseMailbox } from "./email-mailbox-choice.js";
+import { chooseMailbox, imapForCall, smtpForCall } from "./email-mailbox-choice.js";
 import { _setAgentBindingsForTest, createAgentBindingStore, setBoundAgentSource, type BoundAgentSource } from "../session/agent-binding.js";
 
 let dir: string;
@@ -142,5 +142,16 @@ describe("which mailbox a call uses", () => {
   it("an agent with no mailbox for the tool is told so", () => {
     bindSteve(() => []);
     expect(chooseMailbox("chat-steve", "email_read", undefined)).toEqual({ error: expect.stringContaining("No mailbox is switched on") });
+  });
+
+  it("a password entry pointed at one of the app's own names (an MCP sign-in) is refused for every session", () => {
+    const held = "MCP_OAUTH_0123456789ABCDEF_89ABCDEF_ACCESS";
+    writeFileSync(join(dir, "email.json"), JSON.stringify({
+      SMTP_HOST: "smtp.home.test", SMTP_PORT: "465", SMTP_USER: "me@home.test", SMTP_FROM: "Me <me@home.test>", SMTP_PASS_SECRET: held,
+      IMAP_HOST: "imap.home.test", IMAP_USER: "me@home.test",
+    }));
+    expect(smtpForCall("email_send", {})).toMatch(/password entry cannot be used: .*keeps for its own sign-ins/);
+    // The reading side, whose entry is the user's own, is untouched.
+    expect(imapForCall("email_read", {})).toMatchObject({ host: "imap.home.test", pass: "home-pass" });
   });
 });

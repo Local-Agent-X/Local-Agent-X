@@ -19,6 +19,7 @@ import { spawnCommandOf } from "../tools/process-session.js";
 import type { ToolCallContext } from "./context.js";
 import { attendedRun, parkOrRefuse, takeUserGrant } from "./deferred-call.js";
 import { boundAgentSecretRefusal } from "../session/agent-binding.js";
+import { appHeldSecretRefusal } from "../secrets.js";
 
 export const SECRET_USE_TOOL = "use_secret";
 
@@ -37,6 +38,12 @@ export async function secretEnvGate(ctx: ToolCallContext): Promise<SecretEnvGate
   const names = [...new Set(Object.values(secretEnv))].sort();
   const blockedResult = (content: string, recovery: string): ToolResult =>
     ({ content, isError: true, status: "blocked", metadata: { layer: "approval", userHint: USER_HINTS.policy, recovery } });
+  // The app's own names (an MCP sign-in): refused before anyone is asked, under every profile.
+  const appHeld = names.map((name) => appHeldSecretRefusal(name)).find(Boolean);
+  if (appHeld) {
+    return { kind: "blocked", result: blockedResult(`BLOCKED: ${appHeld}.`,
+      "Do not retry with this secret. A remote MCP server's sign-in is used only by its own tools; continue with the rest of the request.") };
+  }
   // A personal agent's chat uses only the secrets of the connectors switched on
   // for it (session/agent-binding.ts): refused before anyone is asked.
   const notThisAgents = names.map((name) => boundAgentSecretRefusal(name, ctx.sessionId)).find(Boolean);

@@ -24,7 +24,8 @@ vi.mock("../../tools/web-egress.js", () => ({
   canonicalFetch: vi.fn(async (url: string, opts: { headers?: Record<string, string>; method?: string; body?: string }) => {
     fetchCalls.push({ url, headers: { ...(opts.headers ?? {}) }, method: opts.method, body: opts.body });
     const { status, body } = answers.shift() ?? { status: 200, body: "{}" };
-    return { ok: status >= 200 && status < 300, status, statusText: status === 200 ? "OK" : "Error", text: async () => body };
+    // A real body: a token answer is read as a capped stream (integrations/token-request.ts).
+    return new Response(body, { status, statusText: status === 200 ? "OK" : "Error" });
   }),
 }));
 

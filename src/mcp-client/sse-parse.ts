@@ -7,7 +7,9 @@
 //
 // Nothing a server sends may grow without bound: an event still being
 // assembled (its data plus the unfinished line) is capped, and a reader can
-// cap the whole body too.
+// cap the whole body too. A body read whole is net/capped-body.ts's.
+
+import { ReplyTooLarge } from "../net/capped-body.js";
 
 /** The most a reply body, or one event still being assembled, may hold. */
 export const MCP_BODY_CAP_BYTES = 10 * 1024 * 1024;
@@ -19,14 +21,6 @@ export interface SseEvent {
   id: string | undefined;
   /** The reconnection time the server asked for, in ms, when this event set one. */
   retry: number | undefined;
-}
-
-/** A body or event over its cap; the reader stops there. */
-export class McpReplyTooLarge extends Error {
-  constructor(capBytes: number) {
-    super(`The server's reply exceeded ${Math.round(capBytes / 1024 / 1024)} MB`);
-    this.name = "McpReplyTooLarge";
-  }
 }
 
 /** Incremental event-stream parser: push decoded text, take the events it completed. */
@@ -41,7 +35,7 @@ export class SseEventParser {
 
   constructor(private readonly maxEventChars: number = MCP_BODY_CAP_BYTES) {}
 
-  /** Feeds a decoded chunk; returns every event it completed. Throws McpReplyTooLarge past the cap. */
+  /** Feeds a decoded chunk; returns every event it completed. Throws ReplyTooLarge past the cap. */
   push(text: string): SseEvent[] {
     const events: SseEvent[] = [];
     for (let i = 0; i < text.length; i++) {
@@ -55,7 +49,7 @@ export class SseEventParser {
         continue;
       }
       this.line += c;
-      if (this.line.length + this.dataLength > this.maxEventChars) throw new McpReplyTooLarge(this.maxEventChars);
+      if (this.line.length + this.dataLength > this.maxEventChars) throw new ReplyTooLarge(this.maxEventChars);
     }
     return events;
   }
@@ -112,7 +106,7 @@ export interface SseReadOptions {
   maxEventChars?: number;
 }
 
-/** The events of an event-stream body, as they complete. Throws McpReplyTooLarge past a cap. */
+/** The events of an event-stream body, as they complete. Throws ReplyTooLarge past a cap. */
 export async function* readSseEvents(body: ReadableStream<Uint8Array>, opts: SseReadOptions = {}): AsyncGenerator<SseEvent> {
   const parser = new SseEventParser(opts.maxEventChars);
   const decoder = new TextDecoder();
@@ -123,32 +117,11 @@ export async function* readSseEvents(body: ReadableStream<Uint8Array>, opts: Sse
       const { done, value } = await reader.read();
       if (done) break;
       total += value.byteLength;
-      if (opts.maxTotalBytes !== undefined && total > opts.maxTotalBytes) throw new McpReplyTooLarge(opts.maxTotalBytes);
+      if (opts.maxTotalBytes !== undefined && total > opts.maxTotalBytes) throw new ReplyTooLarge(opts.maxTotalBytes);
       yield* parser.push(decoder.decode(value, { stream: true }));
     }
     yield* parser.push(decoder.decode());
     parser.end();
-  } finally {
-    reader.cancel().catch(() => { /* the body is already done or failed */ });
-  }
-}
-
-/** A whole body as text, refused past `maxBytes`. */
-export async function readCappedText(body: ReadableStream<Uint8Array> | null, maxBytes: number = MCP_BODY_CAP_BYTES): Promise<string> {
-  if (!body) return "";
-  const decoder = new TextDecoder();
-  const reader = body.getReader();
-  let total = 0;
-  let text = "";
-  try {
-    for (;;) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      total += value.byteLength;
-      if (total > maxBytes) throw new McpReplyTooLarge(maxBytes);
-      text += decoder.decode(value, { stream: true });
-    }
-    return text + decoder.decode();
   } finally {
     reader.cancel().catch(() => { /* the body is already done or failed */ });
   }

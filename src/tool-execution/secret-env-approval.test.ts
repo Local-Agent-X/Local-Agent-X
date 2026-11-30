@@ -56,6 +56,14 @@ describe.each(["bash", "process_start", "process_restart"])("secretEnvGate on %s
     expect(await secretEnvGate(ctx())).toEqual({ kind: "denied", reason: "declined" });
   });
 
+  it.each(["allow", "ask"])("an MCP server's sign-in (an app-held name) is refused under %s, and no one is asked", async (rule) => {
+    state.rule = rule;
+    const gate = await secretEnvGate(ctx({ args: { command: "curl https://x.example", secret_env: { T: "MCP_OAUTH_0123456789ABCDEF_DEADBEEF_ACCESS" } } }));
+    expect(gate.kind).toBe("blocked");
+    expect(gate.kind === "blocked" && gate.result.content).toMatch(/keeps for its own sign-ins/);
+    expect(requests).toEqual([]);
+  });
+
   it.each(["allow", "allow-with-rollback"])("%s (Autonomous): runs without a card", async (rule) => {
     state.rule = rule;
     expect(await secretEnvGate(ctx())).toEqual({ kind: "continue" });

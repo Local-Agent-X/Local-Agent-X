@@ -112,3 +112,26 @@ describe("a key for a model provider", () => {
     expect(res.content).not.toContain("model provider");
   });
 });
+
+// A remote MCP server's sign-in is kept in the vault under MCP_OAUTH_ names
+// (mcp-client/oauth-tokens.ts). Those are the app's own: the agent is never
+// told about them and never asks for one.
+describe("the app's own sign-ins in the vault", () => {
+  it("are left out of list_secrets and get_secret_meta, and request_secret refuses their names", async () => {
+    store.appHeldVault().set("MCP_OAUTH_0123456789ABCDEF_01234567_ACCESS", "at-hidden", { service: "MCP sign-in (mcp.example.com)" });
+    store.set("GITHUB_TOKEN", "ghp-work", { service: "GitHub" });
+    const events: ServerEvent[] = [];
+    const listed = await tool("list_secrets", events).execute({});
+    expect(listed.content).toContain("GITHUB_TOKEN");
+    expect(listed.content).not.toContain("MCP_OAUTH_");
+    expect((await tool("get_secret_meta", events).execute({ name: "MCP_OAUTH_0123456789ABCDEF_01234567_ACCESS" })).isError).toBe(true);
+    expect((await tool("request_secret", events).execute({ name: "mcp_oauth_0123456789abcdef_01234567_refresh", reason: "try" })).isError).toBe(true);
+    expect((await tool("request_secrets", events).execute({ secrets: [{ name: "OK_NAME", reason: "a" }, { name: "MCP_OAUTH_0123456789ABCDEF_01234567_ACCESS", reason: "b" }] })).isError).toBe(true);
+    expect(events).toEqual([]);
+  });
+
+  it("list_secrets says none are stored when only the app's own are", async () => {
+    store.appHeldVault().set("MCP_OAUTH_0123456789ABCDEF_01234567_RECORD", "{}", { service: "MCP sign-in (mcp.example.com)" });
+    expect((await tool("list_secrets", []).execute({})).content).toMatch(/^No secrets stored/);
+  });
+});

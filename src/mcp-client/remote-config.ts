@@ -7,6 +7,7 @@
 import { createHash } from "node:crypto";
 
 import { isLoopbackUrl } from "../local-only-policy.js";
+import { isAppHeldSecretName } from "../secrets.js";
 import {
   BLOCKED_HOSTNAMES, LOOPBACK_HOSTNAMES, canonicalizeHost, isLocalNetworkName, isPrivateIPv4, isPrivateIPv6,
 } from "../security/layer/ip-classification.js";
@@ -59,7 +60,7 @@ function namesLocalOrPrivateHost(hostname: string): boolean {
  * resolves to a private address is the transport's to stop, through
  * canonicalFetch's guard, as for namesLocalOrPrivateHost.
  */
-function namesSingleLabelHost(hostname: string): boolean {
+export function namesSingleLabelHost(hostname: string): boolean {
   const host = canonicalizeHost(hostname);
   return !host.includes(":") && !host.includes(".");
 }
@@ -126,6 +127,10 @@ function remoteAuth(value: unknown): { auth?: MCPRemoteAuthConfig } | { error: s
   }
   if (auth.clientSecretRef && !SECRET_NAME_RE.test(auth.clientSecretRef)) {
     return { error: "auth.clientSecretRef names a saved secret (A-Z, 0-9, _), never the secret itself" };
+  }
+  // A sign-in's own entry is never a client secret: it would go to the token endpoint the server names.
+  if (auth.clientSecretRef && isAppHeldSecretName(auth.clientSecretRef)) {
+    return { error: "auth.clientSecretRef names one of Local Agent X's own sign-in entries, never a client secret; name the secret you saved for this client" };
   }
   return { auth };
 }

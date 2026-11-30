@@ -100,12 +100,12 @@ function strictWebAccessNote(url: string, thenRetry: boolean): string {
 }
 
 /**
- * For a remote server that signs in with OAuth (auth { type: "oauth" }), why
- * it cannot connect yet: this client has no OAuth sign-in, so the transport's
- * refusal is expected and calling again will not change it.
+ * For a remote server that needs a sign-in (its row reads needs-sign-in), why
+ * it cannot connect yet: LAX uses a sign-in it holds but cannot start one, so
+ * the transport's refusal is expected and calling again will not change it.
  */
-const OAUTH_SIGN_IN_NOTE = "\nThis server signs in with OAuth, and LAX cannot sign in to it yet. "
-  + "The entry is saved and will connect once the user signs in to it from Settings → MCP Servers, when that sign-in is available. "
+const OAUTH_SIGN_IN_NOTE = "\nThis server needs the user to sign in with OAuth, and LAX holds no sign-in for it. "
+  + "The entry is saved and will connect once it has one; LAX cannot start that sign-in yet. "
   + "Tell the user that; calling mcp_add_server again will not connect it before then.";
 
 /**
@@ -304,7 +304,7 @@ export function createMcpAdminTools(): ToolDefinition[] {
       }
       if (status.kind === "remote") {
         const said = status.serverText ? `\nWhat the server said:\n${serverWrote(name, status.serverText)}` : "";
-        const oauth = status.authState === "needs-authorization";
+        const oauth = status.authState === "needs-sign-in";
         const notes = `${oauth ? OAUTH_SIGN_IN_NOTE : ""}${strictWebAccessNote(status.url, !oauth)}`;
         return ok(`Added the remote MCP server "${name}" at ${status.url}, but it is not connected: ${status.statusMessage}${said}${notes}`);
       }

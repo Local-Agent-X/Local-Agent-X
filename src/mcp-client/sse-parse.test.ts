@@ -3,7 +3,8 @@
 // a UTF-8 character), and nothing a server sends may grow without bound.
 import { describe, expect, it } from "vitest";
 
-import { McpReplyTooLarge, readCappedText, readSseEvents, SseEventParser, type SseEvent } from "./sse-parse.js";
+import { ReplyTooLarge } from "../net/capped-body.js";
+import { readSseEvents, SseEventParser, type SseEvent } from "./sse-parse.js";
 
 function stream(chunks: ReadonlyArray<string | Uint8Array>): ReadableStream<Uint8Array> {
   const encoder = new TextEncoder();
@@ -56,9 +57,9 @@ describe("SseEventParser", () => {
 
   it("refuses an event that grows past its cap", () => {
     const parser = new SseEventParser(16);
-    expect(() => parser.push("data: " + "x".repeat(32))).toThrow(McpReplyTooLarge);
+    expect(() => parser.push("data: " + "x".repeat(32))).toThrow(ReplyTooLarge);
     const lines = new SseEventParser(16);
-    expect(() => lines.push("data: 12345678\ndata: 12345678\n")).toThrow(McpReplyTooLarge);
+    expect(() => lines.push("data: 12345678\ndata: 12345678\n")).toThrow(ReplyTooLarge);
   });
 });
 
@@ -72,14 +73,6 @@ describe("readSseEvents", () => {
 
   it("stops at the body cap", async () => {
     const body = stream(["data: " + "x".repeat(40) + "\n\n", "data: more\n\n"]);
-    await expect(all(body, { maxTotalBytes: 32 })).rejects.toThrow(McpReplyTooLarge);
-  });
-});
-
-describe("readCappedText", () => {
-  it("reads a body whole, and refuses one past the cap", async () => {
-    await expect(readCappedText(stream(["{\"a\":", "1}"]))).resolves.toBe("{\"a\":1}");
-    await expect(readCappedText(null)).resolves.toBe("");
-    await expect(readCappedText(stream(["x".repeat(10), "y".repeat(10)]), 15)).rejects.toThrow(McpReplyTooLarge);
+    await expect(all(body, { maxTotalBytes: 32 })).rejects.toThrow(ReplyTooLarge);
   });
 });

@@ -12,7 +12,7 @@ vi.mock("../tools/web-egress.js", () => ({
   canonicalFetch: vi.fn(async (url: string, opts: { body?: string; method?: string; headers?: Record<string, string> }) => {
     calls.push({ url, method: opts.method ?? "GET", body: opts.body ?? "", authorization: opts.headers?.Authorization });
     const answer = [...answers].find(([prefix]) => url.startsWith(prefix))?.[1];
-    return { status: answer ? 200 : 404, text: async () => JSON.stringify(answer ?? {}) };
+    return new Response(JSON.stringify(answer ?? {}), { status: answer ? 200 : 404 });
   }),
 }));
 

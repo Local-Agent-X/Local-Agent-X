@@ -1,5 +1,7 @@
 import { homedir } from "node:os";
 
+import { appHeldSecretRefusal, isAppHeldSecretName } from "../secrets.js";
+
 import { isRemoteMcpServer, type MCPRemoteServerConfig, type MCPServerConfig, type MCPStdioServerConfig } from "./types.js";
 import { createRequire } from "node:module";
 const require = createRequire(import.meta.url);
@@ -107,7 +109,8 @@ function secretRefsOnly(input: string): { value: string; missing: string[]; reso
   const missing: string[] = [];
   const resolved: string[] = [];
   const value = input.replace(/\$\{secret:([A-Z0-9_]+)\}/g, (match, name: string) => {
-    const v = lookupSecret(name);
+    // The app's own names (an MCP sign-in) never resolve into a server's config: they read as missing.
+    const v = isAppHeldSecretName(name) ? undefined : lookupSecret(name);
     if (v) { resolved.push(name); return v; }
     missing.push(name);
     return match;
@@ -226,6 +229,8 @@ export function resolveRemoteHeadersForSend(
 ): { headers: Record<string, string>; approvedSecretValues: string[]; literalValues: string[] } {
   const named = new Set<string>();
   for (const value of Object.values(headers || {})) for (const m of value.matchAll(SECRET_REF_RE)) named.add(m[1]);
+  const appHeld = [...named].map(appHeldSecretRefusal).find(Boolean);
+  if (appHeld) throw new Error(`cannot send that header: ${appHeld}.`);
   let host = destination;
   try { host = new URL(destination).host; } catch { /* the transport refuses an unparseable address */ }
   const refused = [...named].filter(name => secretLookup(name) && !destinationCheck(name, destination));

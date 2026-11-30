@@ -20,7 +20,8 @@ import { isLanAddress, isLocalNetworkName } from "./ip-classification.js";
 import { matchEgressList } from "./host-list.js";
 import { isThisMachineHost } from "./loopback-grant.js";
 
-const CLOUD_METADATA_ADDRESS = "169.254.169.254";
+/** The address a cloud server hands its own credentials out at. */
+export const CLOUD_METADATA_ADDRESS = "169.254.169.254";
 
 function refusalText(host: string): string {
   if (host === CLOUD_METADATA_ADDRESS) {

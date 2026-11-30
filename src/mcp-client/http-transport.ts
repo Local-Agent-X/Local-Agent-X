@@ -17,8 +17,9 @@
 import type { Response as UndiciResponse } from "undici";
 
 import { createLogger } from "../logger.js";
-import { describeMcpMediaType, MCPInitializeRefused, MCPRemoteTransportBase, MCPRequestFailed, parseMcpMessages } from "./remote-transport-base.js";
-import { MCP_BODY_CAP_BYTES, readCappedText, readSseEvents } from "./sse-parse.js";
+import { readCappedText } from "../net/capped-body.js";
+import { describeMcpMediaType, MCPInitializeRefused, McpNeedsSignIn, MCPRemoteTransportBase, MCPRequestFailed, parseMcpMessages } from "./remote-transport-base.js";
+import { MCP_BODY_CAP_BYTES, readSseEvents } from "./sse-parse.js";
 import type { MCPJsonRpcMessage } from "./types.js";
 
 const logger = createLogger("mcp-client");
@@ -98,7 +99,7 @@ export class MCPHttpTransport extends MCPRemoteTransportBase {
       return;
     }
     if (type.startsWith("application/json")) {
-      yield* parseMcpMessages(await readCappedText(r.body as unknown as ReadableStream<Uint8Array> | null));
+      yield* parseMcpMessages(await readCappedText(r.body as unknown as ReadableStream<Uint8Array> | null, MCP_BODY_CAP_BYTES));
       return;
     }
     await r.body?.cancel();
@@ -158,7 +159,8 @@ export class MCPHttpTransport extends MCPRemoteTransportBase {
       },
       ended: e => {
         if (e !== undefined) logger.debug(`[mcp:${this.opts.serverName}] Listen stream ended: ${this.mask(e)}`);
-        return false;
+        // Only the user's sign-in reopens it; requests still say so.
+        return e instanceof McpNeedsSignIn;
       },
     }).finally(() => { this.listening = false; });
   }

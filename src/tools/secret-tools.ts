@@ -1,5 +1,5 @@
 import type { ToolDefinition, ToolResult, ServerEvent } from "../types.js";
-import type { SecretsStore } from "../secrets.js";
+import { appHeldSecretRefusal, isAppHeldSecretName, type SecretsStore } from "../secrets.js";
 import { onEventOf } from "../tool-execution/internal-args.js";
 import { modelProviderKeyGuidance, modelProviderOfSecret } from "../providers/model-provider-keys.js";
 
@@ -9,6 +9,11 @@ function ok(content: string): ToolResult {
 
 function err(content: string): ToolResult {
   return { content, isError: true };
+}
+
+/** The refusal for a name the app keeps for itself (isAppHeldSecretName). */
+function appHeldRefusal(name: string): ToolResult {
+  return err(`${appHeldSecretRefusal(name)}. Pick another name.`);
 }
 
 /**
@@ -63,6 +68,7 @@ export function createSecretTools(
       if (!name) {
         return err("Secret name is required.");
       }
+      if (isAppHeldSecretName(name)) return appHeldRefusal(name);
 
       // A stored name is never re-prompted or replaced from here (ADR 0005):
       // say what it is, so the model can use it or pick a distinct name.
@@ -157,6 +163,8 @@ export function createSecretTools(
       if (normalized.length === 0) {
         return err("request_secrets needs at least one entry with a name + reason.");
       }
+      const held = normalized.find(s => isAppHeldSecretName(s.name));
+      if (held) return appHeldRefusal(held.name);
 
       const missing = normalized.filter(s => !secrets.has(s.name));
       const existing = normalized.filter(s => secrets.has(s.name)).map(s => s.name);
@@ -200,7 +208,8 @@ export function createSecretTools(
       properties: {},
     },
     async execute() {
-      const list = secrets.list();
+      // The app's own sign-ins are not the agent's to use.
+      const list = secrets.list().filter(s => !isAppHeldSecretName(s.name));
       if (list.length === 0) {
         return ok("No secrets stored. Use request_secret to ask the user for credentials.");
       }
@@ -234,7 +243,7 @@ export function createSecretTools(
     async execute(args) {
       const name = String(args.name || "").trim();
       if (!name) return err("name is required.");
-      const meta = secrets.getMeta(name);
+      const meta = isAppHeldSecretName(name) ? undefined : secrets.getMeta(name);
       if (!meta) return err(`No secret named '${name}'. Use list_secrets to see what's stored.`);
       const parts = [
         `name: ${meta.name}`,

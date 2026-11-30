@@ -34,7 +34,7 @@ import { Agent, fetch as undiciFetch } from "undici";
 import type { Response as UndiciResponse } from "undici";
 import type { RouteHandler } from "../server-context.js";
 import { jsonResponse, safeErrorMessage } from "../server-utils.js";
-import { getSecretsStoreSingleton } from "../secrets.js";
+import { appHeldSecretRefusal, getSecretsStoreSingleton } from "../secrets.js";
 import { getLaxDir } from "../lax-data-dir.js";
 import { createLogger } from "../logger.js";
 import { type SignedAuthConfig, validateSignedAuth, signRequest } from "./connector-signing.js";
@@ -113,6 +113,8 @@ export function parseManifest(raw: string): { ok: true; manifest: ConnectorManif
   } else if (authType !== "none") {
     return { ok: false, error: `auth.type must be "bearer", "header", "signed", or "none"` };
   }
+  const appHeld = authType === "none" ? undefined : referencedSecrets(auth as ConnectorManifest["auth"]).map(appHeldSecretRefusal).find(Boolean);
+  if (appHeld) return { ok: false, error: `auth names a secret it may not: ${appHeld}` };
 
   if (!Array.isArray(m.allow) || m.allow.length === 0) {
     return { ok: false, error: "allow must be a non-empty array of \"METHOD /path\" entries" };

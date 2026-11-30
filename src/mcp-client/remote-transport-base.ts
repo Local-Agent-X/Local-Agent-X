@@ -30,12 +30,15 @@ import type { Response as UndiciResponse } from "undici";
 
 import { createLogger } from "../logger.js";
 import { parseRetryAfter, type HeaderSource } from "../provider-error.js";
+import { readCappedText, ReplyTooLarge } from "../net/capped-body.js";
 import { redactCredentials } from "../security/secrets/index.js";
 import { canonicalFetch, EgressRedirectBlocked } from "../tools/web-egress.js";
+import type { McpBearerAuth } from "./oauth-bearer.js";
+import { parseBearerChallenge } from "./oauth-discovery.js";
 import { McpSecretNeedsApproval, resolveRemoteHeadersForSend } from "./placeholders.js";
 import { negotiatedProtocolVersion } from "./rpc-session.js";
 import { McpServerDrivenLog } from "./server-text.js";
-import { McpReplyTooLarge, readCappedText, readSseEvents, type SseEvent } from "./sse-parse.js";
+import { readSseEvents, type SseEvent } from "./sse-parse.js";
 import { type MCPJsonRpcMessage, type MCPServerOrigin, type MCPTransport, REQUEST_TIMEOUT_MS } from "./types.js";
 
 const logger = createLogger("mcp-client");
@@ -73,6 +76,8 @@ export interface MCPRemoteTransportOptions {
   /** As stored: `${secret:NAME}` references, resolved at each send. */
   headers?: Record<string, string>;
   origin?: MCPServerOrigin;
+  /** The user's sign-in to this server (oauth-bearer.ts), sent as `Authorization: Bearer` on every request to it. */
+  auth?: McpBearerAuth;
   /** Test seam: a GET stream's idle timeout. */
   listenIdleMs?: number;
   /** Test seam: a GET stream's reopening backoff (LISTEN_RETRY_MS, LISTEN_RETRY_MAX_MS, LISTEN_STABLE_MS). */
@@ -89,6 +94,18 @@ export class MCPRequestFailed extends Error {}
  */
 export class MCPInitializeRefused extends MCPRequestFailed {
   constructor(message: string, readonly status: number) { super(message); }
+}
+
+/**
+ * The server answered 401 and only a sign-in by the user can fix it (no
+ * sign-in, or one that can no longer be renewed). The words tell the model to
+ * tell the user, never to open anything itself.
+ */
+export class McpNeedsSignIn extends MCPRequestFailed {
+  constructor(serverName: string) {
+    super(`MCP server ${serverName} needs the user to sign in, and holds no sign-in that can be renewed: tell the user its tools are unavailable until it has one`);
+    this.name = "McpNeedsSignIn";
+  }
 }
 
 /** What a transport does with its GET stream (streamLoop). */
@@ -274,33 +291,56 @@ export abstract class MCPRemoteTransportBase implements MCPTransport {
 
   private resolveHeaders(): { headers: Record<string, string>; approvedSecretValues: string[] } {
     const resolved = resolveRemoteHeadersForSend(this.opts.headers, this.opts.url);
-    // Longest first, so a whole value is masked before a word inside it.
-    this.secretValues = [...resolved.approvedSecretValues, ...resolved.literalValues].sort((a, b) => b.length - a.length);
+    // Longest first, so a whole value is masked before a word inside it. A sign-in's tokens are masked too.
+    this.secretValues = [...resolved.approvedSecretValues, ...resolved.literalValues, ...(this.opts.auth?.secretValues() ?? [])].sort((a, b) => b.length - a.length);
     return resolved;
   }
 
-  /** One request through the guarded fetch: to the address, or to `url` on its origin (the HTTP+SSE message endpoint). */
+  /**
+   * One request through the guarded fetch: to the address, or to `url` on its
+   * origin (the HTTP+SSE message endpoint), with the sign-in's bearer token
+   * when there is one. A 401 gets at most one retry, with a renewed token;
+   * past that, a server that needs the user to sign in fails McpNeedsSignIn.
+   */
   protected async fetch(
     method: string, body: string | undefined, extra: Record<string, string>,
-    opts: { url?: string; timeoutMs?: number; idleTimeoutMs?: number; ownSignal?: boolean } = {},
+    opts: { url?: string; timeoutMs?: number; idleTimeoutMs?: number; ownSignal?: boolean } = {}, retried = false,
   ): Promise<UndiciResponse> {
+    const bearer = (await this.opts.auth?.bearer()) ?? null;
+    // After the bearer, so a token renewed for this very request is in the mask set its answer is relayed through.
     const { headers: auth, approvedSecretValues } = this.resolveHeaders();
-    const headers: Record<string, string> = { ...auth, ...extra, ...this.requestHeaders() };
+    const headers: Record<string, string> = { ...auth, ...extra, ...this.requestHeaders(), ...(bearer ? { Authorization: `Bearer ${bearer}` } : {}) };
     const target = opts.url ?? this.opts.url;
+    let r: UndiciResponse;
     try {
-      return await canonicalFetch(target, {
+      r = await canonicalFetch(target, {
         method, body, headers,
         timeoutMs: opts.timeoutMs ?? REQUEST_TIMEOUT_MS,
         idleTimeoutMs: opts.idleTimeoutMs ?? (method === "POST" ? REQUEST_TIMEOUT_MS : undefined),
         signal: opts.ownSignal ? undefined : this.abort.signal,
         operatorLocalService: this.opts.origin === "operator" ? this.opts.url : undefined,
+        // Never the bearer: it travels in a header the send judge does not read, and an approved value is cut from what it does read.
         approvedSecretValues,
-        // Neither the session nor any header follows a request off its origin.
+        // Neither the session nor any header (the bearer token included) follows a request off its origin.
         beforeCrossOriginRedirect: () => { throw new Error(REDIRECT_OFF_ORIGIN_REFUSED); },
       });
     } catch (e) {
       throw this.redirectRefusal(e);
     }
+    const signIn = this.opts.auth;
+    // A session's closing DELETE never starts a renewal, nor says anything about the sign-in.
+    if (!signIn || method === "DELETE") return r;
+    if (r.status !== 401) { if (r.ok) signIn.answered(bearer); return r; }
+    // A retry's 401 is still told (a renewed token refused at once counts against the renewal), but never renews again.
+    const renewed = await signIn.unauthorized(bearer, parseBearerChallenge(r.headers.get("www-authenticate")), !retried) && !retried;
+    if (renewed) { await r.body?.cancel(); return this.fetch(method, body, extra, opts, true); }
+    if (signIn.needsSignIn) { await r.body?.cancel(); throw new McpNeedsSignIn(this.opts.serverName); }
+    if (signIn.renewalPaused) {
+      await r.body?.cancel();
+      const why = signIn.renewalNotice ?? "try again in a few minutes";
+      throw new MCPRequestFailed(`MCP server ${this.opts.serverName}'s sign-in could not be renewed just now: ${why}`);
+    }
+    return r;
   }
 
   /**
@@ -358,7 +398,7 @@ export abstract class MCPRemoteTransportBase implements MCPTransport {
     const name = this.opts.serverName;
     return e instanceof MCPRequestFailed ? e.message
       : e instanceof McpSecretNeedsApproval ? `MCP server ${name} ${e.message}`
-        : e instanceof McpReplyTooLarge ? `MCP server ${name}: ${e.message}`
+        : e instanceof ReplyTooLarge ? `MCP server ${name}: ${e.message}`
           : `MCP server ${name} could not be reached: ${this.mask(e)}`;
   }
 

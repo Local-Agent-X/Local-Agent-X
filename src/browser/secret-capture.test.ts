@@ -71,6 +71,20 @@ describe("browser_capture_to_secret", () => {
     expect(set).toHaveBeenCalledWith(SECRET_NAME, SECRET_VALUE, expect.objectContaining({ service: "Clover" }));
   });
 
+  it("refuses a name the app keeps for an MCP server's sign-in before reading the page or touching the vault", async () => {
+    const { store, set } = buildStore(undefined);
+    const readValue = vi.fn(async () => pageValue);
+    currentOps = { ...buildOps(), readValue };
+    const tool = createBrowserSecretCaptureTool(store, () => "test-session");
+
+    const result = await tool.execute({ name: "mcp_oauth_0123456789ABCDEF_DEADBEEF_RECORD", text_selector: "code#token" });
+
+    expect(result.isError).toBe(true);
+    expect(result.content).toMatch(/keeps for its own sign-ins/);
+    expect(readValue).not.toHaveBeenCalled();
+    expect(set).not.toHaveBeenCalled();
+  });
+
   it("refuses an existing name with its service and account, names a distinct one, and does NOT touch the vault", async () => {
     const existing: SecretMetaView = { name: SECRET_NAME, service: "Clover", account: "owner@shop.example", addedAt: 0, updatedAt: 0 };
     const { store, set } = buildStore(existing);

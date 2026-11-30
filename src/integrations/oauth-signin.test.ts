@@ -14,8 +14,8 @@ let apiAnswer: Record<string, unknown> = {};
 vi.mock("../tools/web-egress.js", () => ({
   canonicalFetch: vi.fn(async (url: string, opts: { body?: string; method?: string }) => {
     tokenCalls.push({ url, body: opts.body ?? "" });
-    if (opts.method !== "POST") return { status: 200, text: async () => JSON.stringify(apiAnswer) };
-    return { status: tokenAnswer.access_token ? 200 : 400, text: async () => JSON.stringify(tokenAnswer) };
+    if (opts.method !== "POST") return new Response(JSON.stringify(apiAnswer), { status: 200 });
+    return new Response(JSON.stringify(tokenAnswer), { status: tokenAnswer.access_token ? 200 : 400 });
   }),
 }));
 

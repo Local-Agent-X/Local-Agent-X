@@ -10,7 +10,7 @@ import { join } from "node:path";
 const preBlessed = vi.hoisted(() => new Set<string>());
 vi.mock("./ops/pre-bless.js", () => ({ getActivePreBlessedSecrets: () => preBlessed }));
 
-import { SecretsStore, normalizeDestination } from "./secrets.js";
+import { SecretsStore, isAppHeldSecretName, normalizeDestination } from "./secrets.js";
 
 let dir: string;
 beforeEach(() => { dir = mkdtempSync(join(tmpdir(), "lax-secrets-destinations-")); preBlessed.clear(); });
@@ -252,5 +252,49 @@ describe("rename", () => {
     expect(() => store.rename("MISSING", "C")).toThrow(/No secret/);
     expect(store.get("A")).toBe("one");
     expect(store.get("B")).toBe("two");
+  });
+});
+
+describe("appHeldVault", () => {
+  it("lists the app-held names under a prefix, never a value, and none past a delete", () => {
+    const store = new SecretsStore(dir);
+    const own = store.appHeldVault();
+    const ab = "MCP_OAUTH_00000000000000AB_00000001_";
+    own.set(`${ab}ACCESS`, "tok-a");
+    own.set(`${ab}REFRESH`, "tok-r");
+    own.set("MCP_OAUTH_00000000000000CD_00000001_ACCESS", "tok-c");
+    store.set("GITHUB_TOKEN", "ghp");
+    expect(own.namesWithPrefix("MCP_OAUTH_00000000000000AB_").sort()).toEqual([`${ab}ACCESS`, `${ab}REFRESH`]);
+    own.delete(`${ab}REFRESH`);
+    expect(own.namesWithPrefix("MCP_OAUTH_00000000000000AB_")).toEqual([`${ab}ACCESS`]);
+    expect(own.namesWithPrefix("")).not.toContain("GITHUB_TOKEN");
+    expect(own.namesWithPrefix("NOPE_")).toEqual([]);
+  });
+
+  it("reads and writes only app-held names", () => {
+    const store = new SecretsStore(dir);
+    store.set("GITHUB_TOKEN", "ghp-user");
+    const own = store.appHeldVault();
+    expect(own.get("GITHUB_TOKEN")).toBeUndefined();
+    expect(own.delete("GITHUB_TOKEN")).toBe(false);
+    expect(() => own.set("GITHUB_TOKEN", "x")).toThrow(/not a name the app keeps/);
+    expect(store.get("GITHUB_TOKEN")).toBe("ghp-user");
+  });
+
+  it("holds only the derived shape under a prefix: a user's own MCP_OAUTH_CLIENT_SECRET stays an ordinary secret", () => {
+    const derived = ["RECORD", "ACCESS", "REFRESH", "CLIENT_SECRET"].map((part) => `MCP_OAUTH_0123456789ABCDEF_DEADBEEF_${part}`);
+    for (const name of derived) expect(isAppHeldSecretName(name), name).toBe(true);
+    // The same shape in another spelling normalizes to it.
+    expect(isAppHeldSecretName("mcp_oauth_0123456789abcdef_deadbeef_access")).toBe(true);
+    for (const name of [
+      "MCP_OAUTH_CLIENT_SECRET", "MCP_OAUTH_TOKEN", "MCP_OAUTH_", "MCP_OAUTH_0123456789ABCDEF_DEADBEEF_OTHER",
+      "MCP_OAUTH_0123456789ABCDEF_DEADBEE_ACCESS", "MCP_OAUTH_0123456789ABCDEG_DEADBEEF_ACCESS", "X_MCP_OAUTH_0123456789ABCDEF_DEADBEEF_ACCESS",
+    ]) expect(isAppHeldSecretName(name), name).toBe(false);
+    const store = new SecretsStore(dir);
+    store.set("MCP_OAUTH_CLIENT_SECRET", "my-client-secret-0123");
+    expect(store.get("MCP_OAUTH_CLIENT_SECRET")).toBe("my-client-secret-0123");
+    expect(store.list().map((m) => m.name)).toContain("MCP_OAUTH_CLIENT_SECRET");
+    expect(store.appHeldVault().get("MCP_OAUTH_CLIENT_SECRET")).toBeUndefined();
+    expect(store.appHeldVault().namesWithPrefix("MCP_OAUTH_")).toEqual([]);
   });
 });

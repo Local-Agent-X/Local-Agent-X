@@ -51,6 +51,8 @@ export interface FakeMcpServerOptions {
   legacySse?: boolean;
   /** What a POST to the address is answered with in legacy mode (default 405). */
   legacyPostStatus?: number;
+  /** Legacy mode behind a sign-in: a POST to the address is refused before any token is checked (only the GET stream route is protected). */
+  legacyPostBeforeAuth?: boolean;
 }
 
 export class FakeMcpHttpServer {
@@ -108,10 +110,43 @@ export class FakeMcpHttpServer {
     await new Promise<void>(resolve => this.server?.close(() => resolve()) ?? resolve());
   }
 
+  /**
+   * A protected resource (the OAuth tests): when set, every MCP request must
+   * carry `Authorization: Bearer <one of these>`, and any other is answered
+   * 401 with a Bearer challenge naming `challengeMetadata`.
+   */
+  acceptTokens: Set<string> | null = null;
+  /** Served at /.well-known/oauth-protected-resource/mcp when set (RFC 9728). */
+  protectedResource: Record<string, unknown> | null = null;
+  /** The challenge's resource_metadata: default the address above; null sends a Bearer challenge naming none. */
+  challengeMetadata: string | null | undefined = undefined;
+
   private handle(req: SeenRequest, res: ServerResponse): void {
     this.seen.push(req);
     if (this.intercept?.(req, res)) return;
+    if (this.answerAsProtectedResource(req, res)) return;
     this.respond(req, res);
+  }
+
+  /** The protected-resource metadata, and the 401 a request without an accepted token gets; true when it answered. */
+  private answerAsProtectedResource(req: SeenRequest, res: ServerResponse): boolean {
+    const origin = new URL(this.url).origin;
+    const path = new URL(req.path, origin).pathname;
+    if (path.startsWith("/.well-known/")) {
+      if (this.protectedResource && path === "/.well-known/oauth-protected-resource/mcp") {
+        res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(this.protectedResource));
+      } else {
+        res.writeHead(404).end();
+      }
+      return true;
+    }
+    if (!this.acceptTokens) return false;
+    if (this.opts.legacySse && this.opts.legacyPostBeforeAuth && req.method === "POST" && path === new URL(this.url).pathname) return false;
+    const header = req.headers.authorization ?? "";
+    if (header.startsWith("Bearer ") && this.acceptTokens.has(header.slice(7))) return false;
+    const metadata = this.challengeMetadata === undefined ? `${origin}/.well-known/oauth-protected-resource/mcp` : this.challengeMetadata;
+    res.writeHead(401, { "www-authenticate": metadata ? `Bearer error="invalid_token", resource_metadata="${metadata}"` : "Bearer" }).end();
+    return true;
   }
 
   /** The default answer to `req`: an interceptor that held a request can hand it back here. */

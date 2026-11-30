@@ -12,7 +12,7 @@
 // The model orchestrates but never touches the plaintext.
 
 import type { ToolDefinition, ToolResult } from "../types.js";
-import type { SecretsStore } from "../secrets.js";
+import { appHeldSecretRefusal, type SecretsStore } from "../secrets.js";
 import { getSecretBrowserOps } from "./index.js";
 import { withEmulationNotice } from "../tools/browser-tools/emulation-banner.js";
 import { sessionIdOf } from "../tool-execution/internal-args.js";
@@ -94,6 +94,9 @@ export function createBrowserSecretCaptureTool(
       const rawName = String(args.name || "");
       const name = rawName.toUpperCase().replace(/[^A-Z0-9_]/g, "_");
       if (!name) return err("Secret name is required.");
+      // Refused before the page is touched: the app's own names are never the model's to write.
+      const appHeld = appHeldSecretRefusal(name);
+      if (appHeld) return err(`${appHeld}. Capture it under another name.`);
       const account = args.account ? String(args.account) : undefined;
 
       // The model creates, never replaces (ADR 0005). Capture auto-runs because

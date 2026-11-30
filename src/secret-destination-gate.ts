@@ -16,7 +16,7 @@
 // yes is.
 
 import { getApprovalManager } from "./approval-manager.js";
-import { normalizeDestination, type SecretsStore } from "./secrets.js";
+import { appHeldSecretRefusal, normalizeDestination, type SecretsStore } from "./secrets.js";
 import { declined, err, needsUser } from "./tools/result-helpers.js";
 import { onEventOf, toolCallIdOf, unattendedCall, userGrantOf } from "./tool-execution/internal-args.js";
 import { boundAgentSecretRefusal } from "./session/agent-binding.js";
@@ -144,6 +144,11 @@ export async function gateSecretDestinations(
   pairs: SecretDestinationPair[],
   ask: SecretDestinationCall,
 ): Promise<SecretDestinationOutcome> {
+  // The app's own names (an MCP sign-in) go nowhere from here, whatever the ladder says.
+  const appHeld = pairs.map((p) => appHeldSecretRefusal(p.name)).find(Boolean);
+  if (appHeld) {
+    return { allowed: false, result: err(`Blocked: ${appHeld}.`, { recovery: "Do not retry with this secret. A remote MCP server's sign-in is used only by its own tools; continue with the rest of the request." }) };
+  }
   // A personal agent's chat uses only the secrets of the connectors switched
   // on for it (session/agent-binding.ts). Refused before the ladder: no yes to
   // a destination card stands in for the switch.

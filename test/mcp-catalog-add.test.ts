@@ -137,12 +137,12 @@ describe("mcp_add_server({ catalogId })", () => {
     expect(stored("no-catalog")).toMatchObject({ url: "https://mcp.linear.app/mcp", origin: "agent" });
   });
 
-  it("tells the agent an OAuth entry is saved but cannot sign in yet, and not to call again", async () => {
+  it("tells the agent an OAuth entry is saved but needs a sign-in LAX cannot start yet, and not to call again", async () => {
     const r = await tool().execute({ name: "oauth-linear", catalogId: "linear" });
     expect(r.isError).toBeFalsy();
     expect(stored("oauth-linear")).toMatchObject({ auth: { type: "oauth" } });
     const said = String(r.content);
-    expect(said).toContain("\nThis server signs in with OAuth, and LAX cannot sign in to it yet. The entry is saved and will connect once the user signs in to it from Settings → MCP Servers");
+    expect(said).toContain("\nThis server needs the user to sign in with OAuth, and LAX holds no sign-in for it. The entry is saved and will connect once it has one; LAX cannot start that sign-in yet.");
     expect(said).not.toContain("with the same arguments to connect");
     // A server that does not sign in with OAuth is told nothing about it.
     const plain = await tool().execute({ name: "plain-remote", url: "https://mcp.example.com/mcp" });

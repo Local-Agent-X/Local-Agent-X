@@ -1,0 +1,169 @@
+/**
+ * The one reading of a remote MCP server entry from input nobody has checked
+ * yet: the Settings route's body and an mcp_add_server call both come here,
+ * so a remote server reaches mcp.json in one shape whichever of them adds it,
+ * stamped with who added it.
+ */
+import { isLoopbackUrl } from "../local-only-policy.js";
+import {
+  BLOCKED_HOSTNAMES, LOOPBACK_HOSTNAMES, canonicalizeHost, isLocalNetworkName, isPrivateIPv4, isPrivateIPv6,
+} from "../security/layer/ip-classification.js";
+import type { MCPRemoteAuthConfig, MCPRemoteServerConfig, MCPRemoteTransportKind, MCPServerOrigin } from "./types.js";
+
+const TRANSPORTS: readonly MCPRemoteTransportKind[] = ["streamable-http", "sse", "auto"];
+/** An HTTP field name (RFC 9110 token). */
+const HEADER_NAME_RE = /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/;
+/** A vault secret's name, as `${secret:NAME}` spells it (placeholders.ts). */
+const SECRET_NAME_RE = /^[A-Z0-9_]+$/;
+
+export interface RemoteMcpServerInput {
+  url?: unknown;
+  transport?: unknown;
+  headers?: unknown;
+  auth?: unknown;
+}
+
+/**
+ * Whitespace, control characters and invisible format characters (zero-width
+ * spaces, bidi overrides and isolates, the byte-order mark). None belongs in an
+ * address or a header value, and each can make the text a card shows read
+ * differently from what is sent: the URL parser drops a line break or tab from
+ * a path and encodes a space, so an address could carry a paragraph of prose,
+ * and a bidi override reverses what follows it on screen.
+ */
+const DECEPTIVE_CHARS_RE = /[\s\p{Cc}\p{Cf}]/u;
+
+/**
+ * A host on this machine or a private network, by how it is written: a
+ * loopback or local-network name, a cloud-metadata name, or a literal address
+ * the SSRF classifiers (ip-classification.ts) call private or reserved. The
+ * URL parser has already turned 0x7f000001, 2130706433 and 0177.0.0.1 into
+ * 127.0.0.1. A public name that RESOLVES to a private address is not caught
+ * here; the transport must send through canonicalFetch's guard (DNS pinning,
+ * private-IP block), never trust this check alone.
+ */
+function namesLocalOrPrivateHost(hostname: string): boolean {
+  const host = canonicalizeHost(hostname);
+  if (LOOPBACK_HOSTNAMES.has(host) || host.endsWith(".localhost") || isLocalNetworkName(host) || BLOCKED_HOSTNAMES.has(host)) return true;
+  if (/^\d{1,3}(\.\d{1,3}){3}$/.test(host)) return isPrivateIPv4(host);
+  return host.includes(":") && isPrivateIPv6(host);
+}
+
+/**
+ * A one-word host name (`https://intranet/`, `https://nas./`): no public DNS
+ * name is a single label, so only a search domain or a local resolver can
+ * answer it, and what answers is on the local network. An IPv6 literal is an
+ * address, not a name, and is judged above. A dotted public name that
+ * resolves to a private address is the transport's to stop, through
+ * canonicalFetch's guard, as for namesLocalOrPrivateHost.
+ */
+function namesSingleLabelHost(hostname: string): boolean {
+  const host = canonicalizeHost(hostname);
+  return !host.includes(":") && !host.includes(".");
+}
+
+/**
+ * The address checked and stored in its parsed form (`url.href`), so what a
+ * status row, a log line and the approval card show is the address a transport
+ * would contact. Input that does not already read as that form is refused, not
+ * rewritten: a quietly corrected address is one the person adding it never
+ * read. Then: https, or plain http only to this machine (a request to anywhere
+ * else would carry its headers, credentials included, in the clear), and no
+ * user:password part, since a credential belongs in a `${secret:NAME}` header
+ * where the status row and the approval card never show its value. The agent
+ * may not add a server on this machine or the local network at all: an
+ * address it chose could be LAX's own port or another local service. The
+ * user may, in Settings.
+ */
+function remoteUrl(value: unknown, origin: MCPServerOrigin): { url: string } | { error: string } {
+  const raw = typeof value === "string" ? value.trim() : "";
+  if (DECEPTIVE_CHARS_RE.test(raw)) return { error: "url must not contain spaces, line breaks, or invisible or direction-changing characters" };
+  let url: URL;
+  try { url = new URL(raw); } catch { return { error: "url must be a full address, e.g. https://mcp.example.com/mcp" }; }
+  if (origin === "agent" && namesLocalOrPrivateHost(url.hostname)) {
+    return { error: "the agent cannot add a remote MCP server on this machine or the local network; the user can add it in Settings" };
+  }
+  if (origin === "agent" && namesSingleLabelHost(url.hostname)) {
+    return { error: "the agent cannot add a remote MCP server by a one-word host name, which only a local network resolves; give its full public name" };
+  }
+  if (url.protocol !== "https:" && !(url.protocol === "http:" && isLoopbackUrl(url.href))) {
+    return { error: "url must use https (plain http is allowed only to localhost)" };
+  }
+  if (url.username || url.password) return { error: "url must not carry a user name or password; put a credential in a header as ${secret:NAME}" };
+  if (raw !== url.href) return { error: `url must be written exactly as it is read: ${url.href}` };
+  return { url: url.href };
+}
+
+function remoteHeaders(value: unknown): { headers?: Record<string, string> } | { error: string } {
+  if (value === undefined || value === null) return {};
+  if (typeof value !== "object" || Array.isArray(value)) return { error: "headers must be an object of header name to value" };
+  const headers: Record<string, string> = {};
+  for (const [rawName, v] of Object.entries(value as Record<string, unknown>)) {
+    const name = rawName.trim();
+    if (!HEADER_NAME_RE.test(name)) return { error: `"${rawName}" is not a valid header name` };
+    if (typeof v !== "string" || /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(v)) {
+      return { error: `header "${name}" must be a single-line string with no control, line-separator or invisible characters` };
+    }
+    headers[name] = v;
+  }
+  return Object.keys(headers).length > 0 ? { headers } : {};
+}
+
+function remoteAuth(value: unknown): { auth?: MCPRemoteAuthConfig } | { error: string } {
+  if (value === undefined || value === null) return {};
+  if (typeof value !== "object" || Array.isArray(value)) return { error: "auth must be an object" };
+  const input = value as Record<string, unknown>;
+  if (input.type === "none") return { auth: { type: "none" } };
+  if (input.type !== "oauth") return { error: "auth.type must be none or oauth" };
+  const auth: MCPRemoteAuthConfig = { type: "oauth" };
+  for (const key of ["scope", "clientId", "clientSecretRef"] as const) {
+    const v = input[key];
+    if (v === undefined) continue;
+    if (typeof v !== "string" || !v.trim()) return { error: `auth.${key} must be a non-empty string` };
+    auth[key] = v.trim();
+  }
+  if (auth.clientSecretRef && !SECRET_NAME_RE.test(auth.clientSecretRef)) {
+    return { error: "auth.clientSecretRef names a saved secret (A-Z, 0-9, _), never the secret itself" };
+  }
+  return { auth };
+}
+
+/** The remote entry `input` describes, as it is stored, or why it is refused. */
+export function parseRemoteMcpServer(input: RemoteMcpServerInput, origin: MCPServerOrigin): { config: MCPRemoteServerConfig } | { error: string } {
+  const url = remoteUrl(input.url, origin);
+  if ("error" in url) return url;
+  if (input.transport !== undefined && !TRANSPORTS.includes(input.transport as MCPRemoteTransportKind)) {
+    return { error: "transport must be streamable-http, sse or auto" };
+  }
+  const headers = remoteHeaders(input.headers);
+  if ("error" in headers) return headers;
+  const auth = remoteAuth(input.auth);
+  if ("error" in auth) return auth;
+  const config: MCPRemoteServerConfig = { url: url.url, disabled: false, origin };
+  if (input.transport !== undefined) config.transport = input.transport as MCPRemoteTransportKind;
+  if (headers.headers) config.headers = headers.headers;
+  if (auth.auth) config.auth = auth.auth;
+  return { config };
+}
+
+/**
+ * Why an entry already in mcp.json cannot be used, or null when it can. The
+ * file is input nobody has checked either (a hand edit, a synced copy), so a
+ * remote entry is read again under the rules of the adder its `origin` names
+ * (the user's when it names none), and an entry naming both a command and a
+ * url, or neither, is refused: it is listed with this reason and never
+ * connected.
+ */
+export function storedMcpServerProblem(raw: unknown): string | null {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return "the entry is not an object";
+  const entry = raw as Record<string, unknown>;
+  if (entry.url !== undefined && entry.command !== undefined) return "the entry names both a command and a url; a server is one or the other";
+  if (entry.url !== undefined) {
+    const parsed = parseRemoteMcpServer(entry, entry.origin === "agent" ? "agent" : "operator");
+    return "error" in parsed ? parsed.error : null;
+  }
+  if (typeof entry.command !== "string" || !entry.command.trim()) {
+    return "the entry names neither a command (a local server) nor a url (a remote server)";
+  }
+  return null;
+}

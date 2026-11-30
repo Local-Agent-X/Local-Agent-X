@@ -39,6 +39,29 @@ The agent picks up the new tools on next config save (file watcher reloads autom
 
 The agent-facing `mcp_add_server` tool cannot create or approve trusted execution. An unsigned `executionMode: "trusted"` entry written into `mcp.json` by hand also cannot start through boot or the config watcher without matching local approval. Docker shell mode does not transparently containerize MCP servers because arbitrary host-installed MCP executables and their runtimes are not present in the shell image. Binary hash pinning, environment filtering, per-call policy, and output sanitization remain defense-in-depth controls; none makes an unreviewed server safe to run as trusted code.
 
+### Remote servers
+
+An entry with a `url` instead of a `command` is a remote server, reached over the network:
+
+```json
+"docs": {
+  "url": "https://mcp.example.com/mcp",
+  "transport": "auto",
+  "headers": { "Authorization": "Bearer ${secret:DOCS_TOKEN}" },
+  "origin": "operator"
+}
+```
+
+- Its posture is `remote` on every platform. LAX starts no process for it, so the sandbox, local approval, signed manifest and integrity pin above do not apply, and it is never put to them.
+- The url must be `https` (plain `http` only to localhost) and carries no credential; a credential goes in a header as `${secret:NAME}`, expanded at connect time. It must be written exactly as the URL parser reads it (lowercase host, punycode for a non-ASCII name, a path of at least `/`), with no spaces, line breaks, or invisible or direction-changing characters; anything else is refused with the form to use, so the address a card or a log line shows is the one a transport would contact.
+- A header expands only `${secret:NAME}`: `${HOME}`, `${USERPROFILE}` and `~/` are sent as written, never as this machine's paths. Header values refuse control, line-separator and invisible characters.
+- Settings masks a header or env value with no `${...}` reference whole; in a value that mixes references and literal text, each literal word of 8 or more characters is masked (`Bearer sk-live-abc ${HOME}` shows as `Bearer •••• ${HOME}`).
+- One you add in Settings is trusted on add and stamped `origin: "operator"`. One the agent adds with `mcp_add_server` is always put to you first, under every autonomy profile (refused in an unattended run), and is stamped `origin: "agent"`. The card shows the host on its own line (punycode), the whole address, every header with literal values cut to 64 characters, and the saved secrets the headers carry. The agent cannot add a server on this machine or the local network (loopback, private, link-local and unique-local addresses, `localhost` and `.local`-style names, and one-word host names such as `https://intranet/`); you can, in Settings.
+- Removing an entry, whatever its shape, withdraws any local approval held under its name.
+- `origin` is advisory: it is a field in a file anyone who can edit `mcp.json` can set, never proof of who added the entry.
+- An entry with both `command` and `url`, or neither, or a remote entry those rules refuse, is listed in Settings as an invalid entry with the reason and is never connected.
+- The remote transport is not in this version yet: a remote entry is saved and listed, and its status and the Test button say `Remote transport not available yet`.
+
 ### Signed publisher manifests
 
 MCP uses the same raw Ed25519 publisher keys as plugins; there is no second trust root or incompatible signature scheme. A server config may include a `manifest`:

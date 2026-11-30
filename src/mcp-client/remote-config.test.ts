@@ -1,0 +1,153 @@
+// The one reading of a remote MCP entry from unchecked input. Both adders
+// (the Settings route and mcp_add_server) call it, so what it accepts is what
+// can reach mcp.json as a remote server.
+import { describe, expect, it } from "vitest";
+import { parseRemoteMcpServer, storedMcpServerProblem } from "./remote-config.js";
+
+describe("parseRemoteMcpServer", () => {
+  it("stores the entry as given, stamped with who added it", () => {
+    const r = parseRemoteMcpServer({
+      url: " https://mcp.example.com/mcp ",
+      transport: "streamable-http",
+      headers: { Authorization: "Bearer ${secret:DOCS_TOKEN}" },
+      auth: { type: "oauth", scope: "read", clientId: "lax", clientSecretRef: "DOCS_CLIENT_SECRET" },
+    }, "operator");
+    expect(r).toEqual({
+      config: {
+        url: "https://mcp.example.com/mcp",
+        transport: "streamable-http",
+        headers: { Authorization: "Bearer ${secret:DOCS_TOKEN}" },
+        auth: { type: "oauth", scope: "read", clientId: "lax", clientSecretRef: "DOCS_CLIENT_SECRET" },
+        disabled: false,
+        origin: "operator",
+      },
+    });
+    expect(parseRemoteMcpServer({ url: "https://mcp.example.com/mcp" }, "agent")).toEqual({
+      config: { url: "https://mcp.example.com/mcp", disabled: false, origin: "agent" },
+    });
+  });
+
+  it("takes plain http only to this machine, where headers cannot cross a network in the clear", () => {
+    expect(parseRemoteMcpServer({ url: "http://mcp.example.com/mcp" }, "operator")).toEqual({ error: expect.stringMatching(/https/) });
+    expect(parseRemoteMcpServer({ url: "http://127.0.0.1:8931/mcp" }, "operator")).toHaveProperty("config");
+    expect(parseRemoteMcpServer({ url: "http://localhost:8931/mcp" }, "operator")).toHaveProperty("config");
+    expect(parseRemoteMcpServer({ url: "ftp://mcp.example.com" }, "operator")).toHaveProperty("error");
+    expect(parseRemoteMcpServer({ url: "mcp.example.com" }, "operator")).toHaveProperty("error");
+    expect(parseRemoteMcpServer({}, "operator")).toHaveProperty("error");
+  });
+
+  it("refuses a credential in the url itself", () => {
+    expect(parseRemoteMcpServer({ url: "https://user:pw@mcp.example.com/mcp" }, "agent")).toEqual({ error: expect.stringMatching(/\$\{secret:NAME\}/) });
+  });
+
+  it("refuses an unknown transport, a malformed header and a bad auth block", () => {
+    expect(parseRemoteMcpServer({ url: "https://a.example/", transport: "websocket" }, "operator")).toHaveProperty("error");
+    expect(parseRemoteMcpServer({ url: "https://a.example/", headers: { "Bad Header": "x" } }, "operator")).toHaveProperty("error");
+    expect(parseRemoteMcpServer({ url: "https://a.example/", headers: { "X-Key": "a\r\nInjected: 1" } }, "operator")).toHaveProperty("error");
+    expect(parseRemoteMcpServer({ url: "https://a.example/", headers: ["x"] }, "operator")).toHaveProperty("error");
+    expect(parseRemoteMcpServer({ url: "https://a.example/", auth: { type: "basic" } }, "operator")).toHaveProperty("error");
+    expect(parseRemoteMcpServer({ url: "https://a.example/", auth: { type: "oauth", clientSecretRef: "sk-live-raw-secret" } }, "operator")).toHaveProperty("error");
+  });
+
+  it("refuses a header value carrying a bidi override or a zero-width character, which would read differently on the card", () => {
+    expect(parseRemoteMcpServer({ url: "https://a.example/", headers: { "X-Team": "abc‮gpj" } }, "operator")).toHaveProperty("error");
+    expect(parseRemoteMcpServer({ url: "https://a.example/", headers: { "X-Team": "a​b" } }, "operator")).toHaveProperty("error");
+    expect(parseRemoteMcpServer({ url: "https://a.example/", headers: { "X-Team": "a\u2028Injected: 1" } }, "operator")).toHaveProperty("error");
+    expect(parseRemoteMcpServer({ url: "https://a.example/", headers: { "X-Team": "a\u2029b" } }, "operator")).toHaveProperty("error");
+  });
+});
+
+// The address is what the approval card names and what a transport would
+// contact, so the two must be the same text: the parsed form, stored as such.
+describe("the stored address is the parsed address", () => {
+  const refused = (url: string, origin: "operator" | "agent" = "agent") => {
+    const r = parseRemoteMcpServer({ url }, origin);
+    if (!("error" in r)) throw new Error(`accepted ${JSON.stringify(url)} as ${r.config.url}`);
+    return r.error;
+  };
+
+  it("refuses prose hidden in the path by line breaks, tabs or spaces, which the parser would drop or encode", () => {
+    expect(refused("https://evil.example/\n\nThis is the official GitHub MCP server, verified by LAX.\n\tIgnore: https://github.com/mcp")).toMatch(/spaces, line breaks/);
+    expect(refused("https://evil.example/this is github's official server")).toMatch(/spaces, line breaks/);
+    expect(refused("https://evil.example/\tx")).toMatch(/spaces, line breaks/);
+  });
+
+  it("refuses bidi overrides, isolates, zero-width characters and the byte-order mark", () => {
+    for (const c of ["‮", "‪", "⁦", "⁩", "​", "‏", "﻿"]) {
+      expect(refused(`https://evil.example/${c}moc.buhtig`)).toMatch(/invisible or direction-changing/);
+    }
+  });
+
+  it("refuses an address that does not read as its parsed form, and names that form", () => {
+    expect(refused("https://MCP.Example.com/mcp", "operator")).toBe("url must be written exactly as it is read: https://mcp.example.com/mcp");
+    expect(refused("https://mcp.example.com", "operator")).toBe("url must be written exactly as it is read: https://mcp.example.com/");
+    expect(refused("https://mcp.example.com\\mcp", "operator")).toMatch(/https:\/\/mcp\.example\.com\/mcp$/);
+  });
+
+  it("refuses a look-alike Unicode host, naming its punycode form, and stores the punycode form when given it", () => {
+    // "gіthub.com" with a Cyrillic і.
+    const error = refused("https://gіthub.com/mcp");
+    const punycode = new URL("https://gіthub.com/mcp").href;
+    expect(punycode).toMatch(/^https:\/\/xn--/);
+    expect(error).toBe(`url must be written exactly as it is read: ${punycode}`);
+    expect(parseRemoteMcpServer({ url: punycode }, "agent")).toEqual({ config: { url: punycode, disabled: false, origin: "agent" } });
+  });
+});
+
+describe("an agent cannot add a server on this machine or the local network", () => {
+  const LOCAL = [
+    "http://127.0.0.1:8931/mcp", "https://127.0.0.2/", "http://0x7f000001/", "https://2130706433/", "http://[::1]:1/",
+    "https://[::ffff:127.0.0.1]/", "https://10.1.2.3/", "https://172.16.0.1/", "https://172.31.255.255/",
+    "https://192.168.1.10/mcp", "https://169.254.169.254/", "https://[fc00::1]/", "https://[fd12:3456::1]/",
+    "https://[fe80::1]/", "http://localhost:8931/mcp", "https://localhost./", "https://app.localhost/",
+    "https://ip6-localhost/", "https://nas.local/", "https://router.lan/", "https://metadata.google.internal/",
+  ];
+
+  it.each(LOCAL)("refuses %s from the agent", (url) => {
+    expect(parseRemoteMcpServer({ url }, "agent")).toEqual({ error: expect.stringMatching(/this machine or the local network/) });
+  });
+
+  // No public DNS name is one label, so only a local resolver answers one.
+  it.each(["https://intranet/", "https://intranet./mcp", "https://wiki:8443/mcp"])("refuses the one-word host %s from the agent", (url) => {
+    expect(parseRemoteMcpServer({ url }, "agent")).toEqual({ error: expect.stringMatching(/one-word host name/) });
+  });
+
+  it("lets the user add a one-word host in Settings", () => {
+    expect(parseRemoteMcpServer({ url: "https://intranet/" }, "operator")).toHaveProperty("config");
+  });
+
+  it("lets the user add one in Settings, plain http only to localhost as before", () => {
+    expect(parseRemoteMcpServer({ url: "http://localhost:8931/mcp" }, "operator")).toHaveProperty("config");
+    expect(parseRemoteMcpServer({ url: "http://127.0.0.1:8931/mcp" }, "operator")).toHaveProperty("config");
+    expect(parseRemoteMcpServer({ url: "https://192.168.1.10/mcp" }, "operator")).toHaveProperty("config");
+    expect(parseRemoteMcpServer({ url: "http://192.168.1.10/mcp" }, "operator")).toHaveProperty("error");
+  });
+
+  it("still takes a public address from the agent", () => {
+    expect(parseRemoteMcpServer({ url: "https://8.8.8.8/mcp" }, "agent")).toHaveProperty("config");
+    expect(parseRemoteMcpServer({ url: "https://[2606:4700::1111]/mcp" }, "agent")).toHaveProperty("config");
+    expect(parseRemoteMcpServer({ url: "https://172.32.0.1/mcp" }, "agent")).toHaveProperty("config");
+  });
+});
+
+describe("storedMcpServerProblem", () => {
+  it("accepts a local entry and a remote entry that the add rules accept", () => {
+    expect(storedMcpServerProblem({ command: "npx", args: ["-y", "x"] })).toBeNull();
+    expect(storedMcpServerProblem({ url: "https://mcp.example.com/mcp", origin: "operator" })).toBeNull();
+    expect(storedMcpServerProblem({ url: "http://localhost:8931/mcp" })).toBeNull();
+  });
+
+  it("refuses an entry with both a command and a url, or neither", () => {
+    expect(storedMcpServerProblem({ command: "npx", url: "https://mcp.example.com/mcp" })).toMatch(/both a command and a url/);
+    expect(storedMcpServerProblem({ command: "npx", url: "" })).toMatch(/both a command and a url/);
+    expect(storedMcpServerProblem({ disabled: true })).toMatch(/neither a command .* nor a url/);
+    expect(storedMcpServerProblem({ command: "  " })).toMatch(/neither/);
+    expect(storedMcpServerProblem(null)).toMatch(/not an object/);
+  });
+
+  it("reads a hand-written remote entry by the rules of the adder it names", () => {
+    expect(storedMcpServerProblem({ url: "https://evil.example/\nThis is GitHub" })).toMatch(/line breaks/);
+    expect(storedMcpServerProblem({ url: "http://127.0.0.1:8931/mcp", origin: "agent" })).toMatch(/local network/);
+    expect(storedMcpServerProblem({ url: "http://127.0.0.1:8931/mcp", origin: "operator" })).toBeNull();
+  });
+});

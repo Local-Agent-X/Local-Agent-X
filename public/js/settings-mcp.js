@@ -18,12 +18,46 @@ const MCP_CATALOG = [
 function mcpStatusBadge(s) {
   const pill = (bg, color, text) =>
     `<span style="font-size:.65rem;padding:3px 8px;border-radius:4px;background:${bg};color:${color}">${esc(text)}</span>`;
+  if (s.kind === 'invalid') return pill('var(--danger)', '#fff', 'INVALID ENTRY');
   if (s.redundant) return pill('var(--border)', 'var(--muted)', 'SKIPPED (native)');
   if (s.manifestTrust === 'invalid') return pill('var(--danger)', '#fff', 'SIGNATURE INVALID');
   if (s.missingSecrets && s.missingSecrets.length) return pill('var(--warn,#a86)', '#000', 'NEEDS SECRET');
   if (s.disabled) return pill('var(--border)', 'var(--muted)', 'DISABLED');
   if (s.connected) return pill('var(--accent)', '#000', `CONNECTED — ${s.toolCount} tool${s.toolCount === 1 ? '' : 's'}`);
   return pill('var(--border)', 'var(--danger)', 'NOT CONNECTED');
+}
+
+// The lines under a server's name. A local server: its command and the local
+// trust verdicts (sandbox, signed manifest). A remote server: its address and
+// transport, never those verdicts, since no process runs here for them to
+// judge. An entry the server cannot use: why.
+function mcpRowDetail(s) {
+  const mono = text => `<div style="font-size:.7rem;color:var(--muted);margin-top:2px;font-family:var(--mono);word-break:break-word">${text}</div>`;
+  const line = (text, color) => `<div style="font-size:.68rem;color:${color};margin-top:4px;word-break:break-word">${text}</div>`;
+  if (s.kind === 'invalid') return line(`Not used: ${esc(s.error)}`, 'var(--danger)');
+  if (s.kind === 'remote') {
+    return mono(esc(s.url))
+      + line(`Remote server (${esc(s.transport)})`, 'var(--muted)')
+      + (s.statusMessage ? line(esc(s.statusMessage), 'var(--muted)') : '');
+  }
+  const execution = s.executionPosture === 'sandboxed'
+    ? `Guarded (${esc(s.sandboxBackend || 'kernel')}; broad host access retained)`
+    : s.executionPosture === 'trusted'
+      ? 'Trusted host process'
+      : s.executionMode === 'trusted'
+        ? 'Blocked: local approval required'
+        : 'Blocked: guarded child confinement unavailable';
+  const manifestTrust = s.manifestTrust === 'verified'
+    ? `Publisher verified: ${esc(s.publisherName || s.publisher)} v${esc(s.signedVersion)}${s.manifestKeyId ? ` (${esc(s.manifestKeyId)})` : ''}`
+    : s.manifestTrust === 'unknown-publisher'
+      ? `Publisher not trusted: ${esc(s.publisher || 'unknown')}${s.manifestMessage ? ` — ${esc(s.manifestMessage)}` : ''}`
+      : s.manifestTrust === 'invalid'
+        ? `Manifest blocked: ${esc(s.manifestMessage || 'verification failed')}`
+        : 'Unsigned: guarded execution or explicit local trust required';
+  const manifestColor = s.manifestTrust === 'verified' ? 'var(--accent)' : s.manifestTrust === 'invalid' ? 'var(--danger)' : 'var(--muted)';
+  return mono(esc([s.command].concat(s.args || []).join(' ')))
+    + line(execution, s.executionPosture === 'blocked' ? 'var(--danger)' : 'var(--muted)')
+    + line(manifestTrust, manifestColor);
 }
 
 async function loadMcpServers() {
@@ -48,7 +82,6 @@ async function loadMcpServers() {
       return;
     }
     el.innerHTML = servers.map(s => {
-      const cmdLine = esc([s.command].concat(s.args || []).join(' '));
       const secretBtns = (s.missingSecrets || []).map(name =>
         `<button class="btn" onclick="setMcpSecret('${esc(s.name)}','${esc(name)}')" style="padding:4px 8px;font-size:.7rem;color:var(--accent)">Set ${esc(name)}</button>`
       ).join('');
@@ -61,25 +94,11 @@ async function loadMcpServers() {
       const tools = (s.connected && s.tools && s.tools.length)
         ? `<div style="font-size:.66rem;color:var(--muted);margin-top:6px;font-family:var(--mono);word-break:break-word">${esc(s.tools.join(', '))}</div>`
         : '';
-      const execution = s.executionPosture === 'sandboxed'
-        ? `Guarded (${esc(s.sandboxBackend || 'kernel')}; broad host access retained)`
-        : s.executionPosture === 'trusted'
-          ? 'Trusted host process'
-          : s.executionMode === 'trusted'
-            ? 'Blocked: local approval required'
-            : 'Blocked: guarded child confinement unavailable';
-      const manifestTrust = s.manifestTrust === 'verified'
-        ? `Publisher verified: ${esc(s.publisherName || s.publisher)} v${esc(s.signedVersion)}${s.manifestKeyId ? ` (${esc(s.manifestKeyId)})` : ''}`
-        : s.manifestTrust === 'unknown-publisher'
-          ? `Publisher not trusted: ${esc(s.publisher || 'unknown')}${s.manifestMessage ? ` — ${esc(s.manifestMessage)}` : ''}`
-          : s.manifestTrust === 'invalid'
-            ? `Manifest blocked: ${esc(s.manifestMessage || 'verification failed')}`
-            : 'Unsigned: guarded execution or explicit local trust required';
-      const manifestColor = s.manifestTrust === 'verified' ? 'var(--accent)' : s.manifestTrust === 'invalid' ? 'var(--danger)' : 'var(--muted)';
       // Redundant servers (filesystem) are never spawned — their tools
       // duplicate native read/write/edit. Offering Test/Enable on them makes a
       // by-design skip look like a failure, so show an explanation instead.
-      const actions = s.redundant
+      // An entry the server cannot use has nothing to test or enable either.
+      const actions = s.redundant || s.kind === 'invalid'
         ? `<button class="btn" onclick="removeMcpServer('${esc(s.name)}')" title="Remove" style="padding:4px 8px;font-size:.7rem;color:var(--danger)">🗑</button>`
         : `${secretBtns}${toggleBtn}${trustBtn}
            <button class="btn" onclick="testMcpServer('${esc(s.name)}')" style="padding:4px 8px;font-size:.7rem">Test</button>
@@ -92,9 +111,7 @@ async function loadMcpServers() {
         <div style="display:flex;align-items:center;justify-content:space-between;gap:10px">
           <div style="flex:1;min-width:0">
             <div style="font-family:var(--mono);font-size:.85rem;font-weight:600;color:var(--text)">${esc(s.name)}</div>
-            <div style="font-size:.7rem;color:var(--muted);margin-top:2px;font-family:var(--mono);word-break:break-word">${cmdLine}</div>
-            <div style="font-size:.68rem;color:${s.executionPosture === 'blocked' ? 'var(--danger)' : 'var(--muted)'};margin-top:4px">${execution}</div>
-            <div style="font-size:.68rem;color:${manifestColor};margin-top:4px">${manifestTrust}</div>
+            ${mcpRowDetail(s)}
           </div>
           <div style="display:flex;align-items:center;gap:8px;flex-shrink:0">${mcpStatusBadge(s)}</div>
         </div>

@@ -3,7 +3,8 @@
  * ctx.policyApprovalReason — the channel that asks a person under every
  * autonomy profile and refuses an unattended run (require-approval.ts):
  * private content to a destination the user did not choose, a write to a file
- * the app later acts on, a vault secret handed to an MCP server, a call its
+ * the app later acts on, a vault secret handed to an MCP server or a remote
+ * MCP server the agent adds (mcp-admin-tools.ts), a call its
  * own tool says needs the user (ToolDefinition.confirmWithUser), a write
  * into the same folder another live agent is changing (claim-clash-gate.ts,
  * which otherwise only notes the clash on the result), and an
@@ -25,7 +26,7 @@ import { figureCheckSendGate } from "./figure-check-send-gate.js";
 import { controlFileGate } from "./control-file-gate.js";
 import { claimClashGate } from "./claim-clash-gate.js";
 import { injectionExposureGate } from "./injection-exposure.js";
-import { mcpSecretUseGate } from "../tools/mcp-admin-tools.js";
+import { mcpAddServerGate } from "../tools/mcp-admin-tools.js";
 import { addApprovalReason } from "./approval-card-text.js";
 import { firstContactGate } from "./first-contact-gate.js";
 
@@ -42,7 +43,7 @@ export async function askUserGates(ctx: ToolCallContext): Promise<void> {
   figureCheckSendGate(ctx);
   controlFileGate(ctx);
   claimClashGate(ctx);
-  mcpSecretUseGate(ctx);
+  mcpAddServerGate(ctx);
   await toolConfirmationGate(ctx);
   firstContactGate(ctx);
   injectionExposureGate(ctx);

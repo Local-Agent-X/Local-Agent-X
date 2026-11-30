@@ -77,6 +77,23 @@ describe("MCP child execution posture", () => {
     expect(getMcpExecutionPosture({ executionMode: "trusted" }, true)).toMatchObject({ requested: "trusted", effective: "trusted" });
   });
 
+  it("is remote for a remote server on every platform, whatever sandbox the host has", () => {
+    const platform = Object.getOwnPropertyDescriptor(process, "platform")!;
+    try {
+      for (const os of ["darwin", "linux", "win32"] as const) {
+        Object.defineProperty(process, "platform", { ...platform, value: os });
+        // `undefined` leaves the backend unprobed: a remote server must not need it.
+        for (const backend of ["seatbelt", "bwrap", null, undefined] as const) {
+          __setMcpSandboxBackendForTests(backend);
+          expect(getMcpExecutionPosture({ url: "https://mcp.example.com/mcp" }), `${os}/${backend}`)
+            .toEqual({ requested: "remote", effective: "remote", sandboxBackend: null, trustedOnly: false });
+        }
+      }
+    } finally {
+      Object.defineProperty(process, "platform", platform);
+    }
+  });
+
   it("blocks trusted config without separate local approval", () => {
     __setMcpSandboxBackendForTests(null);
     expect(getMcpExecutionPosture({ executionMode: "trusted" })).toMatchObject({ requested: "trusted", effective: "blocked" });

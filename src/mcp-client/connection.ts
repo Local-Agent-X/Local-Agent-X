@@ -3,7 +3,7 @@ import { getLaxDir } from "../lax-data-dir.js";
 import { isSeatbeltAvailable, seatbeltProfileLoads } from "../sandbox/seatbelt.js";
 import { isBwrapAvailable, bwrapGuardedRuns } from "../sandbox/bwrap.js";
 import type { ToolResult } from "../types.js";
-import type { MCPExecutionMode, MCPSandboxBackend, MCPServerConfig, MCPTool } from "./types.js";
+import { isRemoteMcpServer, type MCPExecutionMode, type MCPRemoteServerConfig, type MCPSandboxBackend, type MCPStdioServerConfig, type MCPTool } from "./types.js";
 import { verifyOrTrust } from "./integrity.js";
 import { assessMcpManifest, mcpRuntimeSourceFingerprint } from "./manifest.js";
 import { MCPRpcSession } from "./rpc-session.js";
@@ -35,11 +35,27 @@ export interface MCPExecutionPosture {
   trustedOnly: boolean;
 }
 
+/** A server reached over the network asks for no local execution at all. */
+export interface MCPRemoteExecutionPosture {
+  requested: "remote";
+  effective: "remote";
+  sandboxBackend: null;
+  trustedOnly: false;
+}
+
+/**
+ * How a server runs here. A remote server is `remote` on every platform: LAX
+ * starts no process for it, so there is nothing to sandbox or trust locally,
+ * and the host's sandbox support does not enter into it.
+ */
+export function getMcpExecutionPosture(config: Pick<MCPStdioServerConfig, "executionMode">, locallyTrusted?: boolean, publisherTrusted?: boolean): MCPExecutionPosture;
+export function getMcpExecutionPosture(config: MCPRemoteServerConfig): MCPRemoteExecutionPosture;
 export function getMcpExecutionPosture(
-  config: Pick<MCPServerConfig, "executionMode">,
+  config: Pick<MCPStdioServerConfig, "executionMode"> | MCPRemoteServerConfig,
   locallyTrusted = false,
   publisherTrusted = false,
-): MCPExecutionPosture {
+): MCPExecutionPosture | MCPRemoteExecutionPosture {
+  if (isRemoteMcpServer(config)) return { requested: "remote", effective: "remote", sandboxBackend: null, trustedOnly: false };
   const requested = config.executionMode ?? "sandboxed";
   const backend = getMcpSandboxBackend();
   if (requested === "trusted") {
@@ -72,8 +88,8 @@ export class MCPConnection {
   // from the credential strip in buildMcpChildEnv (the legitimate injection path).
   private readonly exemptEnvKeys: ReadonlySet<string>;
 
-  constructor(serverName: string, private config: MCPServerConfig, secretEnvKeys: readonly string[] = [],
-    private locallyTrusted = false, private trustConfig: MCPServerConfig = config, private dataDir: string = getLaxDir()) {
+  constructor(serverName: string, private config: MCPStdioServerConfig, secretEnvKeys: readonly string[] = [],
+    private locallyTrusted = false, private trustConfig: MCPStdioServerConfig = config, private dataDir: string = getLaxDir()) {
     this.serverName = serverName;
     this.exemptEnvKeys = new Set(secretEnvKeys.map(k => k.toUpperCase()));
   }

@@ -3,7 +3,7 @@ import { mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { atomicWriteFileSync } from "../server-utils.js";
-import type { MCPServerConfig } from "./types.js";
+import type { MCPStdioServerConfig } from "./types.js";
 
 const LEDGER_FILE = "mcp-local-trust.json";
 
@@ -23,7 +23,7 @@ function loadLedger(dataDir: string): TrustLedger {
   return { approved: {} };
 }
 
-export function mcpTrustFingerprint(name: string, config: MCPServerConfig): string {
+export function mcpTrustFingerprint(name: string, config: MCPStdioServerConfig): string {
   const stable = JSON.stringify({
     name,
     command: config.command,
@@ -35,20 +35,33 @@ export function mcpTrustFingerprint(name: string, config: MCPServerConfig): stri
   return createHash("sha256").update(stable).digest("hex");
 }
 
-export function isMcpTrustedLocally(dataDir: string, name: string, config: MCPServerConfig): boolean {
+export function isMcpTrustedLocally(dataDir: string, name: string, config: MCPStdioServerConfig): boolean {
   const entry = loadLedger(dataDir).approved[name];
   return entry?.fingerprint === mcpTrustFingerprint(name, config);
 }
 
-export function setMcpLocalTrust(dataDir: string, name: string, config: MCPServerConfig, approved: boolean): void {
-  const ledger = loadLedger(dataDir);
-  if (approved) {
-    ledger.approved[name] = { fingerprint: mcpTrustFingerprint(name, config), approvedAt: new Date().toISOString() };
-  } else {
-    delete ledger.approved[name];
-  }
+function saveLedger(dataDir: string, ledger: TrustLedger): void {
   mkdirSync(dataDir, { recursive: true, mode: 0o700 });
   atomicWriteFileSync(ledgerPath(dataDir), JSON.stringify(ledger, null, 2) + "\n", { mode: 0o600 });
+}
+
+export function setMcpLocalTrust(dataDir: string, name: string, config: MCPStdioServerConfig, approved: boolean): void {
+  if (!approved) return revokeMcpLocalTrust(dataDir, name);
+  const ledger = loadLedger(dataDir);
+  ledger.approved[name] = { fingerprint: mcpTrustFingerprint(name, config), approvedAt: new Date().toISOString() };
+  saveLedger(dataDir, ledger);
+}
+
+/**
+ * Withdraws whatever approval `name` holds, judged by name alone: a removed
+ * entry may be a remote, malformed or hand-edited one that no fingerprint
+ * describes, and an approval left behind would trust the next entry added
+ * under that name with the same config.
+ */
+export function revokeMcpLocalTrust(dataDir: string, name: string): void {
+  const ledger = loadLedger(dataDir);
+  delete ledger.approved[name];
+  saveLedger(dataDir, ledger);
 }
 
 export function __mcpLocalTrustPathForTests(dataDir: string): string {

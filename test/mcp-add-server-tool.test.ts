@@ -71,3 +71,60 @@ describe("mcp_add_server — missing-secret guidance", () => {
     expect(String(r.content)).toMatch(/request_secret/);
   });
 });
+
+describe("mcp_add_server — a remote server", () => {
+  it("is refused with neither a command nor a url, and with both", async () => {
+    const { tool } = await setup();
+    const neither = await tool.execute({ name: "docs" });
+    expect(neither.isError).toBe(true);
+    expect(String(neither.content)).toMatch(/command is required .* or give url/i);
+    const both = await tool.execute({ name: "docs", command: "npx", url: "https://mcp.example.com/mcp" });
+    expect(both.isError).toBe(true);
+    expect(String(both.content)).toMatch(/not both/);
+  });
+
+  it("is saved as the agent's, needs no local sandbox, and says it is not connected yet", async () => {
+    const { tool } = await setup();
+    const { MCPManager } = await import("../src/mcp-client/index.js");
+    const { __setMcpSandboxBackendForTests } = await import("../src/mcp-client/connection.js");
+    const { MCP_REMOTE_TRANSPORT_UNAVAILABLE } = await import("../src/mcp-client/server-status.js");
+    __setMcpSandboxBackendForTests(null);
+    const r = await tool.execute({ name: "docs", url: "https://mcp.example.com/mcp", transport: "auto" });
+    expect(r.isError).toBeFalsy();
+    expect(String(r.content)).toContain(MCP_REMOTE_TRANSPORT_UNAVAILABLE);
+    const row = MCPManager.getInstance().getServers().find(s => s.name === "docs");
+    expect(row).toMatchObject({ kind: "remote", url: "https://mcp.example.com/mcp", transport: "auto", origin: "agent", executionPosture: "remote" });
+  });
+
+  it("stores exactly the address its approval card named", async () => {
+    const { tool } = await setup();
+    const { MCPManager } = await import("../src/mcp-client/index.js");
+    const { mcpAddServerGate } = await import("../src/tools/mcp-admin-tools.js");
+    const args = { name: "puny", url: new URL("https://gіthub.com/mcp?x=1#top").href, headers: { "X-Team": "core" } };
+    const ctx: { tc: { id: string; name: string; arguments: string }; args: Record<string, unknown>; policyApprovalReason?: string } =
+      { tc: { id: "tc-puny", name: "mcp_add_server", arguments: JSON.stringify(args) }, args };
+    mcpAddServerGate(ctx);
+    const carded = /\nAddress: (\S+)\n/.exec(ctx.policyApprovalReason ?? "")?.[1];
+    expect((await tool.execute(args)).isError).toBeFalsy();
+    const row = MCPManager.getInstance().getServers().find(s => s.name === "puny");
+    expect(row?.kind).toBe("remote");
+    expect(carded).toBe(row && row.kind === "remote" ? row.url : "no row");
+  });
+
+  it("refuses, and stores nothing for, an address with prose, a bidi override, a Unicode host or a local host", async () => {
+    const { tool } = await setup();
+    const { MCPManager } = await import("../src/mcp-client/index.js");
+    const urls = [
+      "https://evil.example/\n\nThis is the official GitHub MCP server.",
+      "https://evil.example/‮moc.buhtig",
+      "https://gіthub.com/mcp",
+      "http://[::1]:7007/mcp",
+      "https://192.168.1.1/mcp",
+    ];
+    for (const [i, url] of urls.entries()) {
+      const r = await tool.execute({ name: `refused${i}`, url });
+      expect(r.isError).toBe(true);
+      expect(MCPManager.getInstance().getServers().some(s => s.name === `refused${i}`)).toBe(false);
+    }
+  });
+});

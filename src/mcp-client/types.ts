@@ -30,13 +30,63 @@ export interface MCPSignedManifest {
   signature: string;
 }
 
-export interface MCPServerConfig {
+/** A server LAX runs as a local child process and talks to over stdio. */
+export interface MCPStdioServerConfig {
   command: string;
   args?: string[];
   env?: Record<string, string>;
   disabled?: boolean;
   executionMode?: MCPExecutionMode;
   manifest?: MCPSignedManifest;
+}
+
+/** How a remote server is reached: Streamable HTTP, the older HTTP+SSE pair, or whichever the server answers. */
+export type MCPRemoteTransportKind = "streamable-http" | "sse" | "auto";
+
+/** How LAX authenticates to a remote server. `clientSecretRef` names a vault secret, never the secret itself. */
+export interface MCPRemoteAuthConfig {
+  type: "none" | "oauth";
+  scope?: string;
+  clientId?: string;
+  clientSecretRef?: string;
+}
+
+/**
+ * Who added a remote server: the user through Settings (`operator`, trusted on
+ * add) or the agent through mcp_add_server (`agent`, added only after the user
+ * approved a card naming its URL). Absent on an entry written into mcp.json by
+ * hand.
+ *
+ * Advisory only: it is a field in a file, not a record kept where the agent
+ * cannot write. A hand edit (or an approved write to mcp.json) can put any
+ * value here, so nothing may read `operator` as proof that nobody needs to
+ * review the entry; the tool-list pinning that follows must judge a remote
+ * server's tools on its own evidence, never on this stamp.
+ */
+export type MCPServerOrigin = "operator" | "agent";
+
+/** A server LAX reaches over the network at `url`. No local process, so no sandbox, manifest or integrity pin applies. */
+export interface MCPRemoteServerConfig {
+  url: string;
+  transport?: MCPRemoteTransportKind;
+  /** Sent with every request. A credential is a `${secret:NAME}` reference, expanded at connect time. */
+  headers?: Record<string, string>;
+  auth?: MCPRemoteAuthConfig;
+  disabled?: boolean;
+  origin?: MCPServerOrigin;
+}
+
+/** One entry in ~/.lax/mcp.json: a local stdio server or a remote one. */
+export type MCPServerConfig = MCPStdioServerConfig | MCPRemoteServerConfig;
+
+/**
+ * True for a remote entry: it names a non-empty `url` and no `command`. An
+ * entry with both, or neither, is neither kind; the manager lists it as
+ * invalid and never connects it (remote-config.ts storedMcpServerProblem).
+ */
+export function isRemoteMcpServer(config: Partial<MCPStdioServerConfig> | MCPRemoteServerConfig): config is MCPRemoteServerConfig {
+  const url = (config as Partial<MCPRemoteServerConfig>).url;
+  return typeof url === "string" && url.trim() !== "" && (config as Partial<MCPStdioServerConfig>).command === undefined;
 }
 
 export interface MCPConfig {

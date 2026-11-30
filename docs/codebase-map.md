@@ -13,14 +13,14 @@ code lines (comments and blank lines are free; tiers, not raw counts, so trivial
 *Oversized*: non-test files over 350 code lines and functions (`file#function`) over 100 of
 their own — the source-hygiene caps; each is held at its size in `.code-size-ratchet`.
 
-**Totals:** 80 top-level dirs · 80 live · 0 with no live importer · 2329 non-test source files · 54 oversized · 281 nearing the size cap.
+**Totals:** 80 top-level dirs · 80 live · 0 with no live importer · 2331 non-test source files · 54 oversized · 279 nearing the size cap.
 
 ## Live directories (by how wired-in they are)
 
 | Directory | Importers | Files | Size | Oversized |
 |---|--:|--:|:--:|--:|
 | `src/ops/` | 206 | 33 | XL | 1 |
-| `src/security/` | 181 | 68 | XL | 2 |
+| `src/security/` | 182 | 68 | XL | 2 |
 | `src/tools/` | 166 | 278 | XL | 5 |
 | `src/tool-execution/` | 124 | 95 | XL | 2 |
 | `src/session/` | 117 | 18 | L |  |
@@ -72,7 +72,7 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/calendar/` | 10 | 10 | M |  |
 | `src/codex-client/` | 10 | 7 | M |  |
 | `src/bridge-voice/` | 9 | 6 | M |  |
-| `src/mcp-client/` | 9 | 13 | L | 1 |
+| `src/mcp-client/` | 9 | 15 | L | 1 |
 | `src/messaging-bridge/` | 9 | 4 | S |  |
 | `src/plugin-system/` | 9 | 10 | L |  |
 | `src/screen-stream/` | 9 | 12 | L |  |
@@ -374,7 +374,6 @@ job. Comments are free: never cut them to fit.
 - `src/browser/downloads.ts` — 280+ code lines (cap 350)
 - `src/browser/runtime.ts` — 280+ code lines (cap 350)
 - `src/canonical-loop/scheduler.ts` — 280+ code lines (cap 350)
-- `src/mcp-client/index.ts` — 280+ code lines (cap 350)
 - `src/memory/index-facts-mutate.ts` — 280+ code lines (cap 350)
 - `src/protocols/builder.ts` — 280+ code lines (cap 350)
 - `src/server/bootstrap-services.ts` — 280+ code lines (cap 350)
@@ -515,7 +514,6 @@ job. Comments are free: never cut them to fit.
 - `src/routes/bridges/integrations.ts#handleIntegrationsRoutes` — 70+ own code lines (cap 100)
 - `src/routes/chat/delegation-handoff.ts#runDelegationHandoff` — 70+ own code lines (cap 100)
 - `src/routes/issues.ts#handleIssueRoutes` — 70+ own code lines (cap 100)
-- `src/routes/mcp-servers.ts#handleMcpServerRoutes` — 70+ own code lines (cap 100)
 - `src/screen-capture.ts#captureScreen` — 70+ own code lines (cap 100)
 - `src/security/layer/network-dns.ts#resolveAndPinHost` — 70+ own code lines (cap 100)
 - `src/security/layer/shell-nested-commands.ts#splitNestedCommands` — 70+ own code lines (cap 100)

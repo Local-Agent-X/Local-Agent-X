@@ -2,7 +2,8 @@ import { timingSafeEqual } from "node:crypto";
 import type { RouteHandler } from "../server-context.js";
 import { jsonResponse, safeParseBody } from "../server-utils.js";
 import { MCPManager } from "../mcp-client/index.js";
-import type { MCPServerConfig, MCPSignedManifest } from "../mcp-client/types.js";
+import type { MCPServerConfig, MCPSignedManifest, MCPStdioServerConfig } from "../mcp-client/types.js";
+import { parseRemoteMcpServer } from "../mcp-client/remote-config.js";
 import { getRuntimeConfig } from "../config.js";
 
 const NAME_RE = /^[a-zA-Z0-9_-]{1,64}$/;
@@ -13,6 +14,50 @@ function hasOperatorToken(req: import("node:http").IncomingMessage): boolean {
   const provided = header.startsWith("Bearer ") ? header.slice(7) : "";
   if (!expected || provided.length !== expected.length) return false;
   try { return timingSafeEqual(Buffer.from(provided), Buffer.from(expected)); } catch { return false; }
+}
+
+interface AddServerBody {
+  name?: string; command?: string; args?: unknown; env?: unknown; executionMode?: unknown; manifest?: unknown;
+  url?: unknown; transport?: unknown; headers?: unknown; auth?: unknown;
+}
+
+/**
+ * The entry a Settings add stores: a local server (`command`) or a remote one
+ * (`url`). A remote server the user adds here is trusted on add (the owner's
+ * ruling): it is stamped `operator` and goes in with no further approval,
+ * where the agent's mcp_add_server always puts one to the user.
+ */
+function serverConfigFromBody(body: AddServerBody, sandboxSupported: boolean): { config: MCPServerConfig } | { status: number; error: string } {
+  const command = typeof body.command === "string" ? body.command.trim() : "";
+  const hasUrl = typeof body.url === "string" && body.url.trim() !== "";
+  if (hasUrl && command) return { status: 400, error: "Give either a command (local server) or a url (remote server), not both" };
+  if (hasUrl) {
+    const remote = parseRemoteMcpServer(body, "operator");
+    return "error" in remote ? { status: 400, error: remote.error } : remote;
+  }
+  if (!command) return { status: 400, error: "Command is required for a local server, or a url for a remote one" };
+  if (body.executionMode !== "sandboxed" && body.executionMode !== "trusted") {
+    return { status: 400, error: "executionMode must be sandboxed or trusted" };
+  }
+  if (body.executionMode === "sandboxed" && !sandboxSupported) {
+    return { status: 409, error: "MCP child sandboxing is unavailable on this platform. Choose trusted only after reviewing the server code." };
+  }
+  const args = Array.isArray(body.args) ? body.args.filter(a => typeof a === "string") as string[] : [];
+  const env: Record<string, string> = {};
+  if (body.env && typeof body.env === "object") {
+    for (const [k, v] of Object.entries(body.env as Record<string, unknown>)) {
+      if (typeof v === "string" && k.trim()) env[k.trim()] = v;
+    }
+  }
+  const config: MCPStdioServerConfig = { command, args, disabled: false, executionMode: body.executionMode };
+  if (Object.keys(env).length > 0) config.env = env;
+  if (body.manifest !== undefined) {
+    if (!body.manifest || typeof body.manifest !== "object" || Array.isArray(body.manifest)) {
+      return { status: 400, error: "manifest must be a signed MCP manifest object" };
+    }
+    config.manifest = body.manifest as MCPSignedManifest;
+  }
+  return { config };
 }
 
 /**
@@ -35,37 +80,17 @@ export const handleMcpServerRoutes: RouteHandler = async (method, url, req, res,
   }
 
   if (method === "POST" && url.pathname === "/api/mcp/servers") {
-    const body = await safeParseBody(req) as { name?: string; command?: string; args?: unknown; env?: unknown; executionMode?: unknown; manifest?: unknown } | null;
+    const body = await safeParseBody(req) as AddServerBody | null;
     if (body === null) { json(400, { error: "Invalid JSON" }); return true; }
     const name = (body.name || "").trim();
-    const command = (body.command || "").trim();
     if (!NAME_RE.test(name)) { json(400, { error: "Server name must be 1-64 chars: letters, digits, _ or -" }); return true; }
-    if (!command) { json(400, { error: "Command is required" }); return true; }
-    if (body.executionMode !== "sandboxed" && body.executionMode !== "trusted") {
-      json(400, { error: "executionMode must be sandboxed or trusted" }); return true;
-    }
-    if (body.executionMode === "sandboxed" && !mgr.getExecutionCapability().sandboxSupported) {
-      json(409, { error: "MCP child sandboxing is unavailable on this platform. Choose trusted only after reviewing the server code." }); return true;
-    }
+    const parsed = serverConfigFromBody(body, mgr.getExecutionCapability().sandboxSupported);
+    if ("error" in parsed) { json(parsed.status, { error: parsed.error }); return true; }
     if (mgr.getServers().some(s => s.name === name)) { json(409, { error: `A server named "${name}" already exists` }); return true; }
 
-    const args = Array.isArray(body.args) ? body.args.filter(a => typeof a === "string") as string[] : [];
-    const env: Record<string, string> = {};
-    if (body.env && typeof body.env === "object") {
-      for (const [k, v] of Object.entries(body.env as Record<string, unknown>)) {
-        if (typeof v === "string" && k.trim()) env[k.trim()] = v;
-      }
-    }
-    const config: MCPServerConfig = { command, args, disabled: false, executionMode: body.executionMode };
-    if (Object.keys(env).length > 0) config.env = env;
-    if (body.manifest !== undefined) {
-      if (!body.manifest || typeof body.manifest !== "object" || Array.isArray(body.manifest)) {
-        json(400, { error: "manifest must be a signed MCP manifest object" }); return true;
-      }
-      config.manifest = body.manifest as MCPSignedManifest;
-    }
-    mgr.addServer(name, config);
+    mgr.addServer(name, parsed.config);
     await mgr.reload();
+    ctx.broadcastAll({ type: "settings_changed", settings: { mcpServers: true } });
     json(200, { ok: true, name });
     return true;
   }

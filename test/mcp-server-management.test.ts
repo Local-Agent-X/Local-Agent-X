@@ -15,6 +15,7 @@ import { describe, it, expect, beforeEach } from "vitest";
 import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import vm from "node:vm";
 
 async function freshManager() {
   const { MCPManager } = await import("../src/mcp-client/index.js");
@@ -82,6 +83,30 @@ describe("MCP settings disclosure", () => {
     expect(js).toContain("{ name, command, args, env, executionMode, ...(manifest ? { manifest } : {}) }");
     expect(js).toContain("Publisher verified:");
     expect(js).toContain("Manifest blocked:");
+  });
+
+  // The row is built by the page's own function, run in a bare context.
+  function rowDetail(row: Record<string, unknown>): string {
+    const js = readFileSync(join(process.cwd(), "public/js/settings-mcp.js"), "utf8");
+    const ctx = vm.createContext({ esc: (s: unknown) => String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;") });
+    vm.runInContext(js, ctx);
+    return (ctx as unknown as { mcpRowDetail: (r: Record<string, unknown>) => string }).mcpRowDetail(row);
+  }
+
+  it("shows a remote row's address, transport and status, never the local sandbox or signature verdicts", () => {
+    const html = rowDetail({ kind: "remote", url: "https://mcp.example.com/mcp", transport: "auto", executionPosture: "remote", statusMessage: "Remote transport not available yet: this version saves remote MCP servers but cannot connect to them." });
+    expect(html).toContain("https://mcp.example.com/mcp");
+    expect(html).toContain("Remote server (auto)");
+    expect(html).toContain("Remote transport not available yet");
+    expect(html).not.toMatch(/Blocked|Unsigned|Guarded|undefined/);
+  });
+
+  it("shows why an invalid entry is not used, and a local row as before", () => {
+    expect(rowDetail({ kind: "invalid", error: "the entry names both a command and a url" })).toContain("Not used: the entry names both a command and a url");
+    const local = rowDetail({ kind: "stdio", command: "npx", args: ["-y", "x"], executionMode: "sandboxed", executionPosture: "blocked", manifestTrust: "unsigned" });
+    expect(local).toContain("npx -y x");
+    expect(local).toContain("Blocked: guarded child confinement unavailable");
+    expect(local).toContain("Unsigned: guarded execution or explicit local trust required");
   });
 });
 

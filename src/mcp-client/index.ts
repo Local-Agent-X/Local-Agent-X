@@ -1,8 +1,10 @@
 /**
  * MCP Client — connects to Model Context Protocol servers.
  *
- * Each MCP server is a subprocess (stdio transport) that exposes tools,
- * resources, and prompts via JSON-RPC 2.0. This file holds the manager
+ * Each MCP server is a subprocess (stdio transport) or a remote address (a
+ * `url` entry, which is saved and listed but not yet connected: there is no
+ * remote transport) that exposes tools, resources, and prompts via JSON-RPC
+ * 2.0. This file holds the manager
  * (singleton + config + lifecycle); the connection-per-server logic and
  * placeholder/secret expansion live in src/mcp-client/.
  *
@@ -10,7 +12,8 @@
  * {
  *   "servers": {
  *     "github": { "command": "npx", "args": ["-y", "@modelcontextprotocol/server-github"], "env": { "GITHUB_TOKEN": "..." } },
- *     "filesystem": { "command": "npx", "args": ["-y", "@modelcontextprotocol/server-filesystem", "/home/user/docs"] }
+ *     "filesystem": { "command": "npx", "args": ["-y", "@modelcontextprotocol/server-filesystem", "/home/user/docs"] },
+ *     "docs": { "url": "https://mcp.example.com/mcp", "headers": { "Authorization": "Bearer ${secret:DOCS_TOKEN}" }, "origin": "operator" }
  *   }
  * }
  */
@@ -19,12 +22,13 @@ import { existsSync, readFileSync, writeFileSync, mkdirSync, watch as fsWatch, t
 import { join } from "node:path";
 import { getLaxDir } from "../lax-data-dir.js";
 import { createLogger } from "../logger.js";
-import { getMcpExecutionPosture, getMcpSandboxBackend, MCPConnection } from "./connection.js";
+import { getMcpSandboxBackend, MCPConnection } from "./connection.js";
 import { expandPlaceholdersDeep } from "./placeholders.js";
-import type { MCPConfig, MCPServerConfig } from "./types.js";
-import { isMcpTrustedLocally, setMcpLocalTrust } from "./local-trust.js";
+import { isRemoteMcpServer, type MCPConfig, type MCPServerConfig } from "./types.js";
+import { isMcpTrustedLocally, revokeMcpLocalTrust, setMcpLocalTrust } from "./local-trust.js";
 import { mcpToolName } from "./tool-facts.js";
-import { assessMcpManifest, type MCPManifestTrust } from "./manifest.js";
+import { MCP_REMOTE_TRANSPORT_UNAVAILABLE, mcpServerStatus, type MCPServerStatus } from "./server-status.js";
+import { storedMcpServerProblem } from "./remote-config.js";
 import type { ToolDefinition, ToolResult } from "../types.js";
 import { isLocalOnlyMode } from "../local-only-policy.js";
 
@@ -37,47 +41,10 @@ const logger = createLogger("mcp-client");
 // the result.
 const REDUNDANT_MCP_SERVERS = new Set<string>(["filesystem"]);
 
-export interface MCPServerStatus {
-  name: string;
-  command: string;
-  args: string[];
-  env: Record<string, string>;
-  disabled: boolean;
-  redundant: boolean;
-  connected: boolean;
-  toolCount: number;
-  tools: string[];
-  missingSecrets: string[];
-  executionMode: "sandboxed" | "trusted";
-  executionPosture: "sandboxed" | "trusted" | "blocked";
-  sandboxBackend: "seatbelt" | "bwrap" | null;
-  locallyTrusted: boolean;
-  manifestTrust: MCPManifestTrust;
-  publisher: string | null;
-  publisherName: string | null;
-  signedVersion: string | null;
-  manifestKeyId: string | null;
-  manifestMessage: string | null;
-}
-
 export interface MCPExecutionCapability {
   sandboxSupported: boolean;
   sandboxBackend: "seatbelt" | "bwrap" | null;
   trustedOnly: boolean;
-}
-
-/**
- * Mask env values for display. Placeholder references (`${secret:X}`,
- * `${HOME}`) are safe to surface as-is — they're pointers, not secrets. A
- * literal inlined value gets masked so a raw token someone pasted into
- * mcp.json against advice never reaches the settings DOM.
- */
-function maskEnv(env?: Record<string, string>): Record<string, string> {
-  const out: Record<string, string> = {};
-  for (const [k, v] of Object.entries(env || {})) {
-    out[k] = /\$\{[^}]+\}/.test(v) ? v : "••••••••";
-  }
-  return out;
 }
 
 export { expandPlaceholders, setSecretLookup } from "./placeholders.js";
@@ -113,6 +80,14 @@ export class MCPManager {
     if (isLocalOnlyMode()) { this.disconnectAll(); return; }
     const config = this.loadConfig();
     for (const [name, raw] of Object.entries(config.servers)) {
+      // An entry no adder would have written (both command and url, neither,
+      // or a remote address the add rules refuse) is never connected; its
+      // Settings row says why.
+      const problem = storedMcpServerProblem(raw);
+      if (problem !== null) {
+        if (!raw?.disabled) logger.warn(`[mcp] Not connecting "${name}": ${problem}`);
+        continue;
+      }
       if (raw.disabled) continue;
       // Skip servers whose tools we'd unconditionally filter as redundant.
       // The MCP filesystem server emits read/write/edit/list tools that
@@ -122,6 +97,10 @@ export class MCPManager {
       // subprocess spawn on every boot. Skip the connection entirely.
       if (REDUNDANT_MCP_SERVERS.has(name)) {
         logger.info(`[mcp] Skipping "${name}" — tools duplicate native equivalents (see bootstrap-tools.ts filter)`);
+        continue;
+      }
+      if (isRemoteMcpServer(raw)) {
+        logger.info(`[mcp] Not connecting "${name}" (${raw.url}) — ${MCP_REMOTE_TRANSPORT_UNAVAILABLE}`);
         continue;
       }
       if (this.connections.has(name) && this.connections.get(name)!.connected) continue;
@@ -225,43 +204,15 @@ export class MCPManager {
   /**
    * Full view for the settings UI: every server in the config file (not just
    * the connected ones `listServers` returns) merged with live connection
-   * state and unresolved-secret info. `env` values that are literal inlined
-   * strings are masked — only `${...}` placeholder references pass through —
-   * so a token someone inlined against advice never lands in the DOM.
+   * state and unresolved-secret info. `env` and `headers` values that are
+   * literal inlined strings are masked — only `${...}` placeholder references
+   * pass through — so a token someone inlined against advice never lands in
+   * the DOM. The row itself is built in server-status.ts.
    */
   getServers(): MCPServerStatus[] {
     const config = this.loadConfig();
-    const out: MCPServerStatus[] = [];
-    for (const [name, raw] of Object.entries(config.servers)) {
-      const conn = this.connections.get(name);
-      const { missing } = expandPlaceholdersDeep(raw);
-      const locallyTrusted = isMcpTrustedLocally(this.dataDir, name, raw);
-      const manifest = assessMcpManifest(this.dataDir, name, raw);
-      const posture = getMcpExecutionPosture(raw, locallyTrusted, manifest.trust === "verified");
-      out.push({
-        name,
-        command: raw.command,
-        args: raw.args ?? [],
-        env: maskEnv(raw.env),
-        disabled: !!raw.disabled,
-        redundant: REDUNDANT_MCP_SERVERS.has(name),
-        connected: conn?.connected ?? false,
-        toolCount: conn?.getTools().length ?? 0,
-        tools: conn?.getTools().map(t => t.name) ?? [],
-        missingSecrets: missing,
-        executionMode: posture.requested,
-        executionPosture: posture.effective,
-        sandboxBackend: posture.sandboxBackend,
-        locallyTrusted,
-        manifestTrust: manifest.trust,
-        publisher: manifest.publisher ?? null,
-        publisherName: manifest.publisherName ?? null,
-        signedVersion: manifest.version ?? null,
-        manifestKeyId: manifest.keyId ?? null,
-        manifestMessage: manifest.reason ?? null,
-      });
-    }
-    return out;
+    return Object.entries(config.servers).map(([name, raw]) =>
+      mcpServerStatus(name, raw, this.connections.get(name), this.dataDir, REDUNDANT_MCP_SERVERS.has(name)));
   }
 
   getExecutionCapability(): MCPExecutionCapability {
@@ -271,7 +222,7 @@ export class MCPManager {
 
   setServerLocalTrust(name: string, approved: boolean): boolean {
     const server = this.loadConfig().servers[name];
-    if (!server || server.executionMode !== "trusted") return false;
+    if (!server || storedMcpServerProblem(server) !== null || isRemoteMcpServer(server) || server.executionMode !== "trusted") return false;
     setMcpLocalTrust(this.dataDir, name, server, approved);
     return true;
   }
@@ -296,6 +247,9 @@ export class MCPManager {
     const raw = config.servers[name];
     if (!raw) return { ok: false, error: `Server "${name}" not found` };
     if (REDUNDANT_MCP_SERVERS.has(name)) return { ok: false, error: `"${name}" is skipped — its tools duplicate native read/write/edit` };
+    const problem = storedMcpServerProblem(raw);
+    if (problem !== null) return { ok: false, error: problem };
+    if (isRemoteMcpServer(raw)) return { ok: false, error: MCP_REMOTE_TRANSPORT_UNAVAILABLE };
     const expanded = expandPlaceholdersDeep(raw);
     if (expanded.missing.length > 0) return { ok: false, missingSecrets: expanded.missing, error: `Missing secret(s): ${expanded.missing.join(", ")}` };
     const probe = new MCPConnection(name, expanded.config, expanded.secretEnvKeys, isMcpTrustedLocally(this.dataDir, name, raw), raw, this.dataDir);
@@ -391,10 +345,9 @@ export class MCPManager {
   /** Remove a server config entry. */
   removeServer(name: string): void {
     const current = this.loadConfig();
-    const removed = current.servers[name];
     delete current.servers[name];
     writeFileSync(this.configPath, JSON.stringify(current, null, 2), "utf-8");
-    if (removed) setMcpLocalTrust(this.dataDir, name, removed, false);
+    revokeMcpLocalTrust(this.dataDir, name);
     this.disconnect(name);
   }
 }

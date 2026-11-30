@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { MCPPackageIdentity, MCPServerConfig, MCPSignedManifest } from "./types.js";
+import type { MCPPackageIdentity, MCPStdioServerConfig, MCPSignedManifest } from "./types.js";
 import { CAN_CREATE_FILE_SYMLINK } from "../symlink-capabilities.test-helper.js";
 
 let dataDir: string;
@@ -27,7 +27,7 @@ function writePublishers(value: Record<string, unknown>): void {
 
 function unsignedManifest(
   name: string,
-  config: MCPServerConfig,
+  config: MCPStdioServerConfig,
   version = "1.0.0",
   overrides: Partial<Omit<MCPSignedManifest, "signature">> = {},
 ): Omit<MCPSignedManifest, "signature"> {
@@ -49,7 +49,7 @@ function unsignedManifest(
 
 function signedManifest(
   name: string,
-  config: MCPServerConfig,
+  config: MCPStdioServerConfig,
   version = "1.0.0",
   key: KeyObject = privateKey,
   overrides: Partial<Omit<MCPSignedManifest, "signature">> = {},
@@ -83,7 +83,7 @@ afterEach(() => {
 
 describe("signed MCP publisher manifests", () => {
   it("verifies a valid known-publisher signature without creating TOFU state", () => {
-    const config: MCPServerConfig = { command: binaryPath, args: ["--stdio"], executionMode: "trusted" };
+    const config: MCPStdioServerConfig = { command: binaryPath, args: ["--stdio"], executionMode: "trusted" };
     config.manifest = signedManifest("acme-server", config);
 
     const result = manifestApi.assessMcpManifest(dataDir, "acme-server", config, { recordAcceptance: true });
@@ -95,7 +95,7 @@ describe("signed MCP publisher manifests", () => {
   });
 
   it("fails closed for a tampered binary, signed manifest body, or args", () => {
-    const base: MCPServerConfig = { command: binaryPath, args: ["--stdio"], executionMode: "sandboxed" };
+    const base: MCPStdioServerConfig = { command: binaryPath, args: ["--stdio"], executionMode: "sandboxed" };
     const manifest = signedManifest("tamper", base);
 
     writeFileSync(binaryPath, "tampered binary\n", { mode: 0o755 });
@@ -117,7 +117,7 @@ describe("signed MCP publisher manifests", () => {
   it("reviewer fixture: binds the exact package-manager path/hash and pinned package", () => {
     const managerPath = join(dataDir, process.platform === "win32" ? "npx.cmd" : "npx");
     writeFileSync(managerPath, "package manager v1\n", { mode: 0o755 });
-    const config: MCPServerConfig = {
+    const config: MCPStdioServerConfig = {
       command: managerPath,
       args: ["-y", "@acme/mcp@1.2.3"],
       executionMode: "trusted",
@@ -133,7 +133,7 @@ describe("signed MCP publisher manifests", () => {
     config.manifest = signedManifest("package-server", config, "1.2.3", privateKey, { command: identity });
     expect(manifestApi.assessMcpManifest(dataDir, "package-server", config)).toMatchObject({ trust: "verified", resolvedPath: realpathSync(managerPath) });
 
-    const wrongPackageConfig: MCPServerConfig = { ...config, args: ["-y", "@acme/mcp@1.2.4"], manifest: undefined };
+    const wrongPackageConfig: MCPStdioServerConfig = { ...config, args: ["-y", "@acme/mcp@1.2.4"], manifest: undefined };
     wrongPackageConfig.manifest = signedManifest("package-version-drift", wrongPackageConfig, "1.2.3", privateKey, { command: identity });
     expect(manifestApi.assessMcpManifest(dataDir, "package-version-drift", wrongPackageConfig)).toMatchObject({ trust: "invalid", reason: expect.stringMatching(/package identity/) });
 
@@ -144,7 +144,7 @@ describe("signed MCP publisher manifests", () => {
     mkdirSync(alternateDir);
     const alternatePath = join(alternateDir, process.platform === "win32" ? "npx.cmd" : "npx");
     writeFileSync(alternatePath, "package manager v1\n", { mode: 0o755 });
-    const movedConfig: MCPServerConfig = { ...config, command: alternatePath, manifest: undefined };
+    const movedConfig: MCPStdioServerConfig = { ...config, command: alternatePath, manifest: undefined };
     movedConfig.manifest = signedManifest("package-moved", movedConfig, "1.2.3", privateKey, { command: identity });
     expect(manifestApi.assessMcpManifest(dataDir, "package-moved", movedConfig)).toMatchObject({ trust: "invalid", reason: expect.stringMatching(/package-manager path/) });
   });
@@ -156,7 +156,7 @@ describe("signed MCP publisher manifests", () => {
     writeFileSync(targetA, "same package manager bytes\n", { mode: 0o755 });
     writeFileSync(targetB, "same package manager bytes\n", { mode: 0o755 });
     symlinkSync(targetA, managerLink, "file");
-    const config: MCPServerConfig = { command: managerLink, args: ["@acme/mcp@1.2.3"], executionMode: "trusted" };
+    const config: MCPStdioServerConfig = { command: managerLink, args: ["@acme/mcp@1.2.3"], executionMode: "trusted" };
     const identity: MCPPackageIdentity = {
       kind: "package",
       manager: "npx",
@@ -174,7 +174,7 @@ describe("signed MCP publisher manifests", () => {
   });
 
   it("does not authorize a manifest from an unknown publisher", () => {
-    const config: MCPServerConfig = { command: binaryPath, executionMode: "trusted" };
+    const config: MCPStdioServerConfig = { command: binaryPath, executionMode: "trusted" };
     config.manifest = signedManifest("unknown", config, "1.0.0", privateKey, { publisher: "unlisted" });
 
     const result = manifestApi.assessMcpManifest(dataDir, "unknown", config);
@@ -186,7 +186,7 @@ describe("signed MCP publisher manifests", () => {
 
   it("fails closed for an unknown key on a known publisher and malformed API input", () => {
     writePublishers({ acme: { name: "ACME", publicKeys: { current: publicKeyHex } } });
-    const config: MCPServerConfig = { command: binaryPath, executionMode: "sandboxed" };
+    const config: MCPStdioServerConfig = { command: binaryPath, executionMode: "sandboxed" };
     config.manifest = signedManifest("bad-key", config, "1.0.0", privateKey, { keyId: "retired" });
     expect(manifestApi.assessMcpManifest(dataDir, "bad-key", config)).toMatchObject({ trust: "invalid", reason: "publisher key is not trusted" });
 
@@ -216,7 +216,7 @@ describe("signed MCP publisher manifests", () => {
         },
       },
     });
-    const config: MCPServerConfig = { command: binaryPath, executionMode: "trusted" };
+    const config: MCPStdioServerConfig = { command: binaryPath, executionMode: "trusted" };
     config.manifest = signedManifest("rotated", config, "1.0.0", oldPair.privateKey, { keyId: "old" });
     expect(manifestApi.assessMcpManifest(dataDir, "rotated", config, { recordAcceptance: true }).trust).toBe("verified");
 
@@ -226,7 +226,7 @@ describe("signed MCP publisher manifests", () => {
   });
 
   it("blocks replayed downgrades and same-version manifest substitution", () => {
-    const config: MCPServerConfig = { command: binaryPath, args: ["--stdio"], executionMode: "trusted" };
+    const config: MCPStdioServerConfig = { command: binaryPath, args: ["--stdio"], executionMode: "trusted" };
     const v1 = signedManifest("versions", config, "1.0.0");
     config.manifest = v1;
     expect(manifestApi.assessMcpManifest(dataDir, "versions", config, { recordAcceptance: true }).trust).toBe("verified");
@@ -245,7 +245,7 @@ describe("signed MCP publisher manifests", () => {
   });
 
   it("does not reopen fallback trust when an accepted signature or publisher is stripped", () => {
-    const config: MCPServerConfig = { command: binaryPath, executionMode: "sandboxed" };
+    const config: MCPStdioServerConfig = { command: binaryPath, executionMode: "sandboxed" };
     config.manifest = signedManifest("sticky-signed", config);
     expect(manifestApi.assessMcpManifest(dataDir, "sticky-signed", config, { recordAcceptance: true }).trust).toBe("verified");
 
@@ -255,7 +255,7 @@ describe("signed MCP publisher manifests", () => {
   });
 
   it("fails closed when persisted anti-downgrade state is malformed", () => {
-    const config: MCPServerConfig = { command: binaryPath, executionMode: "trusted" };
+    const config: MCPStdioServerConfig = { command: binaryPath, executionMode: "trusted" };
     config.manifest = signedManifest("ledger", config);
     expect(manifestApi.assessMcpManifest(dataDir, "ledger", config, { recordAcceptance: true }).trust).toBe("verified");
     writeFileSync(manifestApi.__mcpManifestLedgerPathForTests(dataDir), "{broken");
@@ -263,14 +263,14 @@ describe("signed MCP publisher manifests", () => {
   });
 
   it("keeps unsigned trusted execution on the explicit local-trust fallback", () => {
-    const config: MCPServerConfig = { command: binaryPath, executionMode: "trusted" };
+    const config: MCPStdioServerConfig = { command: binaryPath, executionMode: "trusted" };
     expect(manifestApi.assessMcpManifest(dataDir, "local-only", config).trust).toBe("unsigned");
     expect(connectionApi.getMcpExecutionPosture(config, false, false).effective).toBe("blocked");
     expect(connectionApi.getMcpExecutionPosture(config, true, false).effective).toBe("trusted");
   });
 
   it("binds runtime tool identity to executable bytes without exposing secret values", () => {
-    const config: MCPServerConfig = {
+    const config: MCPStdioServerConfig = {
       command: binaryPath,
       args: ["--stdio"],
       env: { TOKEN: "${secret:MCP_TOKEN}", REGION: "west" },

@@ -148,3 +148,45 @@ describe("expandPlaceholdersDeep — secret provenance for the env credential st
     }
   });
 });
+
+describe("expandPlaceholdersDeep — a remote entry's headers", () => {
+  it("expands ${secret:NAME} in headers, reports the missing ones, and leaves the url as written", async () => {
+    const { expandPlaceholdersDeep } = await import("../src/mcp-client/placeholders.js");
+    const { setSecretLookup } = await import("../src/mcp-client/index.js");
+    setSecretLookup((name) => (name === "DOCS_TOKEN" ? "tok_real" : undefined));
+    try {
+      const r = expandPlaceholdersDeep({
+        url: "https://mcp.example.com/${secret:DOCS_TOKEN}",
+        headers: { Authorization: "Bearer ${secret:DOCS_TOKEN}", "X-Team": "${secret:TEAM_ID}", Accept: "text/event-stream" },
+        origin: "operator",
+      });
+      expect(r.config.headers).toEqual({ Authorization: "Bearer tok_real", "X-Team": "${secret:TEAM_ID}", Accept: "text/event-stream" });
+      expect(r.config.url).toBe("https://mcp.example.com/${secret:DOCS_TOKEN}");
+      expect(r.config.origin).toBe("operator");
+      expect(r.missing).toEqual(["TEAM_ID"]);
+      expect(r.secretEnvKeys).toEqual([]);
+    } finally {
+      setSecretLookup(null);
+    }
+  });
+});
+
+describe("expandPlaceholdersDeep — a remote header expands secrets only", () => {
+  // Home paths name this machine's user and folders; a remote server elsewhere has no use for them.
+  it("leaves ${HOME}, ${USERPROFILE} and ~/ as written in a remote header, while a stdio env still expands them", async () => {
+    const { homedir } = await import("node:os");
+    const { expandPlaceholdersDeep } = await import("../src/mcp-client/placeholders.js");
+    const { setSecretLookup } = await import("../src/mcp-client/index.js");
+    setSecretLookup((name) => (name === "DOCS_TOKEN" ? "tok_real" : undefined));
+    try {
+      const headers = { "X-Home": "${HOME}/notes", "X-Profile": "${USERPROFILE}", "X-Tilde": "~/secrets", Authorization: "Bearer ${secret:DOCS_TOKEN}" };
+      const remote = expandPlaceholdersDeep({ url: "https://mcp.example.com/mcp", headers });
+      expect(remote.config.headers).toEqual({ ...headers, Authorization: "Bearer tok_real" });
+      expect(JSON.stringify(remote.config.headers)).not.toContain(homedir());
+      const local = expandPlaceholdersDeep({ command: "node", env: { HOME_DIR: "${HOME}/notes" } });
+      expect(local.config.env?.HOME_DIR).toBe(`${homedir()}/notes`);
+    } finally {
+      setSecretLookup(null);
+    }
+  });
+});

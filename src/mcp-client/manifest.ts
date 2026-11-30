@@ -5,7 +5,7 @@ import { basename, join, normalize, resolve } from "node:path";
 import { verifyPublisherSignature } from "../plugin-system.js";
 import { atomicWriteFileSync } from "../server-utils.js";
 import { hashCommandBinary, resolveCommandPath } from "./integrity.js";
-import type { MCPPackageIdentity, MCPServerConfig, MCPSignedManifest } from "./types.js";
+import type { MCPPackageIdentity, MCPStdioServerConfig, MCPSignedManifest } from "./types.js";
 
 const ACCEPTED_FILE = "mcp-signed-manifests.json";
 const VERSION_RE = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-([0-9A-Za-z.-]+))?(?:\+[0-9A-Za-z.-]+)?$/;
@@ -40,7 +40,7 @@ export interface MCPManifestAssessment {
   manifestDigest?: string;
 }
 
-function stableConfig(config: MCPServerConfig): string {
+function stableConfig(config: MCPStdioServerConfig): string {
   return JSON.stringify({
     command: config.command,
     args: config.args ?? [],
@@ -48,7 +48,7 @@ function stableConfig(config: MCPServerConfig): string {
   });
 }
 
-export function mcpConfigFingerprint(config: MCPServerConfig): string {
+export function mcpConfigFingerprint(config: MCPStdioServerConfig): string {
   return createHash("sha256").update(stableConfig(config)).digest("hex");
 }
 
@@ -56,8 +56,8 @@ export function mcpConfigFingerprint(config: MCPServerConfig): string {
  * placeholders bind by name; literal env values bind only through a hash. */
 export function mcpRuntimeSourceFingerprint(
   serverName: string,
-  config: MCPServerConfig,
-  executableConfig: MCPServerConfig = config,
+  config: MCPStdioServerConfig,
+  executableConfig: MCPStdioServerConfig = config,
 ): string {
   const env = Object.entries(config.env ?? {})
     .sort(([a], [b]) => a.localeCompare(b))
@@ -160,7 +160,7 @@ function packageSpec(identity: MCPPackageIdentity): string {
   return `${identity.name}@${identity.version}`;
 }
 
-function packageIdentityMatches(config: MCPServerConfig, identity: MCPPackageIdentity): boolean {
+function packageIdentityMatches(config: MCPStdioServerConfig, identity: MCPPackageIdentity): boolean {
   const commandName = basename(config.command).replace(/\.(cmd|exe|bat)$/i, "").toLowerCase();
   if (commandName !== identity.manager) return false;
   const args = config.args ?? [];
@@ -172,7 +172,7 @@ function packageIdentityMatches(config: MCPServerConfig, identity: MCPPackageIde
   return args.includes(wanted);
 }
 
-function malformedReason(name: string, config: MCPServerConfig, manifest: MCPSignedManifest): string | null {
+function malformedReason(name: string, config: MCPStdioServerConfig, manifest: MCPSignedManifest): string | null {
   if (manifest.schemaVersion !== 1) return "unsupported manifest schemaVersion";
   if (typeof manifest.serverName !== "string" || manifest.serverName !== name) return "manifest server name does not match configuration";
   if (typeof manifest.version !== "string" || !VERSION_RE.test(manifest.version)) return "manifest version must be semantic versioning";
@@ -195,7 +195,7 @@ function malformedReason(name: string, config: MCPServerConfig, manifest: MCPSig
 export function assessMcpManifest(
   dataDir: string,
   name: string,
-  config: MCPServerConfig,
+  config: MCPStdioServerConfig,
   options: { recordAcceptance?: boolean } = {},
 ): MCPManifestAssessment {
   const manifest = config.manifest;

@@ -12,6 +12,7 @@ import { pluginManager } from "../plugin-system.js";
 import { PluginToolSurface } from "../plugin-system/tool-surface.js";
 import type { ToolPolicy } from "../tool-policy/index.js";
 import { createHash } from "node:crypto";
+import { McpServerDrivenLog } from "../mcp-client/server-text.js";
 
 import { createLogger } from "../logger.js";
 const logger = createLogger("server.bootstrap-tools");
@@ -138,15 +139,19 @@ export async function bootstrapTools(deps: {
     // toggle, or the config-file watcher). Without this, reload() reconnected
     // the subprocesses but the agent kept the boot-time tool list until a full
     // restart. Idempotent: drop every current MCP tool, then re-add from the
-    // freshly reconnected set.
-    mcpManager.setOnToolsChanged(() => {
+    // freshly reconnected set. A refresh a server's own re-listing caused is
+    // logged at most once a minute: the server decides how often that is.
+    const serverRefreshLog = new McpServerDrivenLog(line => logger.info(line));
+    mcpManager.setOnToolsChanged((cause) => {
       for (const stale of toolRegistry.getMcpTools()) {
         toolRegistry.unregister(stale.name);
         const idx = allAgentTools.findIndex(t => t.name === stale.name);
         if (idx >= 0) allAgentTools.splice(idx, 1);
       }
       const live = mcpManager.getAllTools().filter(publishMcpTool).length;
-      logger.info(`[mcp] tool surface refreshed — ${live} MCP tool(s) live`);
+      const line = `[mcp] tool surface refreshed — ${live} MCP tool(s) live`;
+      if (cause === "server-relist") serverRefreshLog.note(line);
+      else logger.info(line);
     });
     // A server whose changed tools now wait for review (or no longer do) updates every open Settings tab.
     mcpManager.setOnServersChanged(() => {

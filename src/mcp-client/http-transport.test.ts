@@ -308,7 +308,7 @@ describe("what a server can make this client send", () => {
     const logs = captureLogs();
     const posted = s.posted().length;
     // Only the re-listing's clock is faked: the fake server answers in real time.
-    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date", "performance"] });
     try {
       s.push(Array.from({ length: 1_000 }, () => ({ jsonrpc: "2.0", method: "notifications/tools/list_changed" })) as unknown as MCPJsonRpcMessage);
       await realUntil(() => expect(s.posted()).toHaveLength(posted + 1));
@@ -320,6 +320,36 @@ describe("what a server can make this client send", () => {
       await realSleep(100);
       expect(s.posted().slice(posted)).toEqual(["tools/list", "tools/list"]);
       expect(logs.filter(l => l.includes("tool list changed"))).toEqual([]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("spaces re-listings by a monotonic clock: a wall-clock jump neither stretches the wait nor cuts it short", async () => {
+    const s = await server({ listen: true });
+    const conn = connection(remote(s.url));
+    await conn.connect();
+    await vi.waitFor(() => expect(s.listenerCount).toBe(1));
+    const lists = () => s.posted().filter(m => m === "tools/list").length;
+    const LIST_CHANGED: MCPJsonRpcMessage = { jsonrpc: "2.0", method: "notifications/tools/list_changed" };
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date", "performance"] });
+    try {
+      s.push(LIST_CHANGED);
+      await realUntil(() => expect(lists()).toBe(2));
+      // The wall clock goes back an hour: the next re-listing still waits one interval, not an hour more.
+      vi.setSystemTime(Date.now() - 3_600_000);
+      s.push(LIST_CHANGED);
+      await realSleep(50);
+      expect(lists()).toBe(2);
+      await vi.advanceTimersByTimeAsync(MCP_RELIST_INTERVAL_MS);
+      await realUntil(() => expect(lists()).toBe(3));
+      // It jumps two hours ahead: a re-listing asked for at once still waits out the interval.
+      vi.setSystemTime(Date.now() + 7_200_000);
+      s.push(LIST_CHANGED);
+      await realSleep(100);
+      expect(lists()).toBe(3);
+      await vi.advanceTimersByTimeAsync(MCP_RELIST_INTERVAL_MS);
+      await realUntil(() => expect(lists()).toBe(4));
     } finally {
       vi.useRealTimers();
     }

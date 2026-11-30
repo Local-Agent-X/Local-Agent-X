@@ -49,6 +49,13 @@ export interface MCPExecutionCapability {
 
 export { expandPlaceholders, setSecretDestinationCheck, setSecretLookup } from "./placeholders.js";
 
+/**
+ * What changed the agent's MCP tools: `server-relist`, a connected server
+ * re-listing its own tools (it decides how often); `local`, a reload, a
+ * config change, the user accepting a review, or local-only mode.
+ */
+export type MCPToolsChangedCause = "server-relist" | "local";
+
 export class MCPManager {
   private static instance: MCPManager | null = null;
   private connections = new Map<string, MCPConnection>();
@@ -117,7 +124,7 @@ export class MCPManager {
       try {
         const conn = this.newConnection(name, raw, expanded);
         // A listing judged again while connected changes what the agent sees.
-        conn.onToolListChanged = () => this.onToolsChanged?.();
+        conn.onToolListChanged = () => this.onToolsChanged?.("server-relist");
         // One that changed what waits for review changes the server's Settings row.
         conn.onToolReviewChanged = () => this.onServersChanged?.();
         this.connections.set(name, conn);
@@ -154,7 +161,7 @@ export class MCPManager {
   async reload(): Promise<void> {
     this.disconnectAll();
     await this.connectAll();
-    this.onToolsChanged?.();
+    this.onToolsChanged?.("local");
   }
 
   private fileWatcher: FSWatcher | null = null;
@@ -290,15 +297,18 @@ export class MCPManager {
   }
 
   /**
-   * Register a callback fired after every `reload()`. bootstrap-tools uses it
-   * to re-sync the live `allAgentTools` array + registry from the reconnected
+   * Register a callback fired after every `reload()`, and whenever what the
+   * agent may see of a server's tools changed. bootstrap-tools uses it to
+   * re-sync the live `allAgentTools` array + registry from the reconnected
    * servers, so adding/removing/toggling a server (via the UI or the config
-   * watcher) updates the agent's tool surface without a restart.
+   * watcher) updates the agent's tool surface without a restart. `cause` says
+   * whether a connected server's own re-listing changed it, which the server
+   * can make happen as often as it likes, or something on this side did.
    */
-  setOnToolsChanged(cb: () => void): void {
+  setOnToolsChanged(cb: (cause: MCPToolsChangedCause) => void): void {
     this.onToolsChanged = cb;
   }
-  private onToolsChanged: (() => void) | null = null;
+  private onToolsChanged: ((cause: MCPToolsChangedCause) => void) | null = null;
 
   /**
    * Register a callback fired when a server's row changed on its own (a
@@ -318,7 +328,7 @@ export class MCPManager {
     }
     this.connections.clear();
   }
-  suspendForLocalOnly(): void { this.disconnectAll(); this.onToolsChanged?.(); }
+  suspendForLocalOnly(): void { this.disconnectAll(); this.onToolsChanged?.("local"); }
 
   /** Disconnect a specific server. */
   disconnect(serverName: string): void {
@@ -402,7 +412,7 @@ export class MCPManager {
     if (!conn || !review || !mcpToolReviewAwaitsUser(review)) return "not-found";
     if (review.listing !== listing) return "stale";
     conn.acceptListedTools();
-    this.onToolsChanged?.();
+    this.onToolsChanged?.("local");
     return "accepted";
   }
 }

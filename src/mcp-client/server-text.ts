@@ -41,7 +41,9 @@ export const MCP_SERVER_DRIVEN_LOG_INTERVAL_MS = 60_000;
  * One kind of log line a server's messages make this client write, at most
  * once per interval: the ones in between are counted, and the next line says
  * how many it stands for. A server that sends a thousand messages in a second
- * costs one line, not a thousand.
+ * costs one line, not a thousand. The interval is measured with
+ * performance.now(), so a wall-clock jump back cannot silence the line until
+ * the clock catches up, nor a jump ahead let one through early.
  */
 export class McpServerDrivenLog {
   private lastAt = -Infinity;
@@ -50,7 +52,7 @@ export class McpServerDrivenLog {
   constructor(
     private readonly write: (line: string) => void,
     private readonly intervalMs = MCP_SERVER_DRIVEN_LOG_INTERVAL_MS,
-    private readonly now: () => number = Date.now,
+    private readonly now: () => number = () => performance.now(),
   ) {}
 
   /** Writes `line` (this client's words, or server text made safe) now, or counts it toward the next one. */

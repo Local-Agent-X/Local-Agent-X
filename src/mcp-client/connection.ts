@@ -132,7 +132,11 @@ export class MCPConnection {
   private relisting: Promise<void> | null = null;
   /** The server said its tools changed while a re-listing was in flight: one more follows it, however many times it said so. */
   private relistAgain = false;
-  /** When the last re-listing started, by Date.now(). */
+  /**
+   * When the last re-listing started, by performance.now(): a monotonic
+   * clock, so a wall-clock change (a time sync, a DST or manual change) can
+   * neither stretch the wait before the next one nor cut it short.
+   */
   private lastRelistAt = -Infinity;
   /** The one re-listing waiting out MCP_RELIST_INTERVAL_MS, if any. */
   private relistTimer: ReturnType<typeof setTimeout> | null = null;
@@ -242,13 +246,13 @@ export class MCPConnection {
   private relist(): void {
     if (this.relisting) { this.relistAgain = true; return; }
     if (this.relistTimer) return;
-    const wait = this.lastRelistAt + MCP_RELIST_INTERVAL_MS - Date.now();
+    const wait = this.lastRelistAt + MCP_RELIST_INTERVAL_MS - performance.now();
     if (wait > 0) {
       this.relistTimer = setTimeout(() => { this.relistTimer = null; this.relist(); }, wait);
       this.relistTimer.unref?.();
       return;
     }
-    this.lastRelistAt = Date.now();
+    this.lastRelistAt = performance.now();
     this.relisting = this.listAndJudge().finally(() => {
       this.relisting = null;
       if (!this.relistAgain) return;

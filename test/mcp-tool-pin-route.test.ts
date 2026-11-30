@@ -66,8 +66,8 @@ afterEach(async () => {
 
 const LIST_CHANGED: MCPJsonRpcMessage = { jsonrpc: "2.0", method: "notifications/tools/list_changed" };
 const lists = () => fake.posted().filter(m => m === "tools/list");
-/** Fakes only the re-listing's clock (its timer and Date): the fake server answers in real time, waited on with realUntil and realSleep. */
-const fakeRelistClock = () => { vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] }); };
+/** Fakes only the re-listing's clocks (its timer, performance.now, and Date for the log's interval): the fake server answers in real time, waited on with realUntil and realSleep. */
+const fakeRelistClock = () => { vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date", "performance"] }); };
 const visible = () => mgr.getAllTools().map(t => t.name).sort();
 
 /** Every line the logger writes, whatever its level. */
@@ -263,8 +263,12 @@ describe("a server that keeps saying its tools changed", () => {
     expect(lists()).toHaveLength(8);
     // Each listing flipped what the agent sees and what waits for review: one call of each per listing.
     expect([toolsChanged, serversChanged]).toEqual([7, 7]);
-    // Four of the seven held the changed tool; one line says so.
-    expect(logs.filter(l => l.includes("Tools held"))).toEqual([expect.stringContaining("search changed its description")]);
+    // Four of the seven held the changed tool, over one minute on the log's monotonic clock: one line says so,
+    // and the fourth, a minute after the first, writes the next one, counting the two between.
+    expect(logs.filter(l => l.includes("Tools held"))).toEqual([
+      expect.stringContaining("search changed its description"),
+      expect.stringMatching(/search changed its description.*\(2 more like it since the last such line\)/),
+    ]);
   });
 });
 

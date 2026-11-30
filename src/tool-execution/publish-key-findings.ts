@@ -61,6 +61,7 @@ function findingsIn(part: ChangeSetPart, file: FileDiff): ReviewFinding[] {
     seenLines.add(line);
     return [{
       severity: "red",
+      fromKeyScan: true,
       location: `${file.path}:${line}`,
       problem: `This would publish ${secretMatchPhrase(added.text, match, "here")}, which could be a password or access key.`,
       why: `Once it is in a ${where} others can read, it cannot be taken back; a real key would have to be replaced.`,

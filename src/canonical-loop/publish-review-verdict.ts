@@ -34,6 +34,9 @@ export interface ReviewFinding {
   problem: string;
   why: string;
   fix: string;
+  /** Added by the key scan (tool-execution/publish-key-findings.ts), not the
+   *  reviewer: the user answers it on the card, so it is not a follow-up. */
+  fromKeyScan?: true;
 }
 
 /**
@@ -50,6 +53,8 @@ export type PublishReviewStatus = ReviewVerdict | "FAILED" | "UNKNOWN" | "EMPTY"
 export interface PublishReview {
   status: PublishReviewStatus;
   findings: ReviewFinding[];
+  /** The repository the reviewed change set publishes from (its first part). */
+  repoRoot?: string;
   /** FAILED / UNKNOWN: why there is no verdict. */
   reason?: string;
   /** The review op, when one ran. */

@@ -561,6 +561,27 @@ describe("announcePublishReview — the user sees the findings without the model
   });
 });
 
+// The owner, 2026-11-30: findings approved past on a card were out of sight and forgotten.
+describe("rememberPublishFollowUps — what shipped with findings stays until cleared", () => {
+  it("a publish that ran over AMBER pins its findings for that repository; a failed one does not", async () => {
+    const { rememberPublishFollowUps } = await import("./publish-review-gate.js");
+    const { openPublishFollowUps } = await import("../inbox/publish-follow-ups.js");
+    fake(AMBER, "fp-followups-failed");
+    const failed = ctx({ sessionId: session("Power") });
+    await requireApprovalPhase(failed);
+    failed.result = { content: "rejected", isError: true };
+    rememberPublishFollowUps(failed);
+    expect(openPublishFollowUps(["/repo"])).toEqual([]);
+
+    fake(AMBER, "fp-followups-ran");
+    const ran = ctx({ sessionId: session("Power") });
+    await requireApprovalPhase(ran);
+    ran.result = { content: "pushed" };
+    rememberPublishFollowUps(ran);
+    expect(openPublishFollowUps(["/repo/src"])).toEqual(["amber src/dedupe.ts:40: 24h check then insert is racy Fix: unique constraint"]);
+  });
+});
+
 describe("a git push is routine: it asks only when it is tainted", () => {
   for (const lane of ["local", "cron"] as const) {
     it(`${lane} + Power + FAILED review: the push runs, no card, and the model reads it went out unreviewed`, async () => {

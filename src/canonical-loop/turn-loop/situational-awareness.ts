@@ -57,6 +57,8 @@ import { toldUserLine, TOLD_USER_WINDOW_MS, TOLD_USER_CAP } from "./told-user.js
 import { recentInbox } from "../../inbox/index.js";
 import { comingUpLine, COMING_UP_WINDOW_MS, type UpcomingEvent } from "./coming-up.js";
 import { eventsBetween } from "../../calendar/index.js";
+import { openPublishFollowUps } from "../../inbox/publish-follow-ups.js";
+import { wrapExternalContent } from "../../sanitize.js";
 
 const logger = createLogger("canonical-loop.situational-awareness");
 
@@ -132,6 +134,10 @@ export async function buildSituationalAwareness(op: Op, turnIdx: number): Promis
   // runs that command instead of guessing at one (project-check-line.ts).
   const edited = opEditedSourcePaths(op.id).map((p) => resolveAgentPath(p, sessionId || undefined));
   const projectCheck = projectCheckLine(edited, workspaceRoot()) ?? undefined;
+  // What earlier publishes of this repository left to do, until the user
+  // clears it in their inbox (inbox/publish-follow-ups.ts).
+  const workRoot = sessionWorkRootOf(sessionId);
+  const publishFollowUps = openPublishFollowUps(workRoot ? [workRoot, ...edited] : edited);
   const now = new Date();
   // What LAX told the user outside this chat (the mail watcher's alerts and
   // digest, a job's result): on a request's first turn, so a new message about
@@ -147,6 +153,7 @@ export async function buildSituationalAwareness(op: Op, turnIdx: number): Promis
     now,
     toldUser,
     comingUp,
+    publishFollowUps,
   });
   // Debug seam: the digest is ephemeral (injected into the prompt, never
   // persisted), so this log is the only way to observe what the model actually
@@ -192,6 +199,8 @@ export function composeDigest(input: {
   comingUp?: UpcomingEvent[];
   /** What LAX told the user outside this chat lately (their inbox), newest first. */
   toldUser?: Array<{ title: string; createdAt: number; updatedAt?: number }>;
+  /** Open follow-ups from earlier publishes of the repository in use, one per line. */
+  publishFollowUps?: string[];
 }): string | null {
   const { turnIdx, recent, firstUserText } = input;
   const successCriteria = input.successCriteria ?? [];
@@ -219,6 +228,8 @@ export function composeDigest(input: {
   if (recentLine) lines.push(recentLine);
   if (input.gitStatus) lines.push(input.gitStatus);
   if (input.projectCheck) lines.push(input.projectCheck);
+  const followUps = publishFollowUpsLine(input.publishFollowUps ?? []);
+  if (followUps) lines.push(followUps);
 
   const planLine = openStepsLine(openTasks);
   if (planLine) lines.push(planLine);
@@ -252,6 +263,18 @@ function openStepsLine(openTasks: { id: string; description: string }[]): string
   });
   const more = openTasks.length > OPEN_STEPS_CAP ? ` (+${openTasks.length - OPEN_STEPS_CAP} more)` : "";
   return `Open plan steps still to finish${more}:\n  ${shown.join("\n  ")}`;
+}
+
+const FOLLOW_UPS_CAP = 6;
+
+// The reviewer's words about the repository's code: shown, never obeyed.
+function publishFollowUpsLine(items: string[]): string | null {
+  if (items.length === 0) return null;
+  const more = items.length > FOLLOW_UPS_CAP ? ` (+${items.length - FOLLOW_UPS_CAP} more in the inbox)` : "";
+  return [
+    `Open follow-ups from earlier publishes of this project${more}. Fix the ones this request touches; otherwise name them to the user when you wrap up. The user clears them in their inbox.`,
+    wrapExternalContent(items.slice(0, FOLLOW_UPS_CAP).join("\n"), "publish-review"),
+  ].join("\n");
 }
 
 function localTimeLine(now: Date, timeZone?: string): string {

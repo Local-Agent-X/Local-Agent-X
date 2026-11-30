@@ -51,6 +51,7 @@ import type { ToolCallContext } from "./context.js";
 import { amberHoldText, needsUserYes, redFixText, reviewCardContext, reviewNoteForModel, reviewPreview, stopText, type StopReason } from "./publish-review-text.js";
 import { statusOf } from "../tools/result-helpers.js";
 import { withKeyFindings } from "./publish-key-findings.js";
+import { inboxPublishFollowUps } from "../inbox/publish-follow-ups.js";
 import { createLogger } from "../logger.js";
 
 const logger = createLogger("tool-execution.publish-review-gate");
@@ -99,7 +100,8 @@ async function reviewFor(ctx: ToolCallContext, changeSet: ChangeSet, deps: GateD
   const sessionId = ctx.sessionId || "default";
   const summary = deps.summarize(changeSet);
   const unknown = changeSet.unknown.map(({ label, reason, unsafe }) => ({ label, reason, ...(unsafe ? { unsafe } : {}) }));
-  const base = { fingerprint: changeSet.fingerprint, summary, unknown };
+  const repoRoot = changeSet.parts[0]?.repoRoot;
+  const base = { fingerprint: changeSet.fingerprint, summary, unknown, ...(repoRoot ? { repoRoot } : {}) };
   if (changeSet.parts.length === 0) {
     return { ...base, status: "UNKNOWN", findings: [], reason: unknown.map((u) => u.reason).join("; ") };
   }
@@ -313,6 +315,18 @@ export function announcePublishReview(ctx: ToolCallContext): void {
       findings: review.findings.map(({ severity, location, problem, fix }) => ({ severity, location, problem, fix })),
     });
   } catch { /* a dead emitter must not fail the publish that already ran */ }
+}
+
+/** After a publish ran: the reviewer's red and amber findings it shipped with
+ *  stay in the user's inbox until cleared, and chats in that repository are
+ *  reminded of them (inbox/publish-follow-ups.ts). Unattended runs too: that
+ *  is where a finding is most easily lost. Yellow is minor, and a key-scan
+ *  finding was the user's own call on the card. */
+export function rememberPublishFollowUps(ctx: ToolCallContext): void {
+  const review = ctx.publishReview;
+  if (!review?.repoRoot || !ctx.result || statusOf(ctx.result) !== "ok") return;
+  const findings = review.findings.filter((f) => !f.fromKeyScan && (f.severity === "red" || f.severity === "amber"));
+  inboxPublishFollowUps({ repoRoot: review.repoRoot, fingerprint: review.fingerprint, summary: review.summary, findings, ...(ctx.sessionId ? { sessionId: ctx.sessionId } : {}) });
 }
 
 /** Test-only: replace the change-set / review / recall seams. */

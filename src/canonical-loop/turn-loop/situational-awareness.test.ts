@@ -22,6 +22,15 @@ describe("composeDigest", () => {
     expect(composeDigest({ turnIdx: 3, recent: [], firstUserText: "", projectCheck: line })).toContain(line);
   });
 
+  it("lists open follow-ups from earlier publishes, fenced and capped", () => {
+    const items = Array.from({ length: 8 }, (_, i) => `amber src/f${i}.ts:1: problem ${i} Fix: fix ${i}`);
+    const d = composeDigest({ turnIdx: 0, recent: [], firstUserText: "", publishFollowUps: items })!;
+    expect(d).toContain("Open follow-ups from earlier publishes of this project (+2 more in the inbox)");
+    expect(d).toContain("amber src/f5.ts:1: problem 5");
+    expect(d).not.toContain("src/f6.ts");
+    expect(d).toContain("publish-review");
+  });
+
   it("returns null when there's nothing useful (turn 0, no recent actions)", () => {
     expect(composeDigest({ turnIdx: 0, recent: [], firstUserText: "x" })).toBeNull();
   });

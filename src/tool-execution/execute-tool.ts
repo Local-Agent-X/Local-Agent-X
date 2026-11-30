@@ -18,7 +18,7 @@ import { announceNoticedDeletes, preauthorizeUnnamedDeletes } from "./unnamed-de
 import { captureRollbackPhase, recordFileChanges } from "./capture-rollback.js";
 import { emitTraceStartPhase, emitTraceCompletePhase } from "./emit-trace.js";
 import { runSandboxedPhase } from "./run-sandboxed.js";
-import { announcePublishReview, attachPublishReviewNote } from "./publish-review-gate.js";
+import { announcePublishReview, attachPublishReviewNote, rememberPublishFollowUps } from "./publish-review-gate.js";
 import { auditPhase } from "./audit-tool-call.js";
 import { hasCapability, pathSpecsForCall } from "../tool-registry.js";
 import { createLogger } from "../logger.js";
@@ -113,6 +113,7 @@ async function executeSingleTool(
     recordFileChanges(ctx);
     attachPublishReviewNote(ctx);
     announcePublishReview(ctx);
+    rememberPublishFollowUps(ctx);
     await emitTraceCompletePhase(ctx);
     // Record the successful execution AFTER sandbox so a subsequent
     // identical call within the TTL window short-circuits in

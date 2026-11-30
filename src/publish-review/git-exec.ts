@@ -85,6 +85,9 @@ export function runGit(
     }, opts.timeoutMs ?? GIT_LOCAL_TIMEOUT_MS);
     timer.unref?.();
     child.stdout?.on("data", (chunk: Buffer) => {
+      // A killed git can still deliver output it had already written (Windows,
+      // 2026-11-30); the result is settled and the hash digested by then.
+      if (settled) return;
       hash.update(chunk);
       if (kept >= keep) { truncated = true; return; }
       const room = keep - kept;

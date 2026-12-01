@@ -7,7 +7,12 @@
  * beside the verdict so "first try" and "found it" can be told apart. That is
  * the question a smaller tool set raises: a tool left out of the schema is
  * still one search or one call away, and the eval must not score that as a
- * miss. A case also fails when the turn used any of its mustNotCall tools.
+ * miss. A case also fails when the turn used one of its mustNotCall tools
+ * BEFORE it reached the expected one (or at all, if it never did). After it,
+ * a mustNotCall is the model checking a result: every call in this eval is a
+ * dry run whose result is a placeholder, so a model that turned the shell off
+ * with `setting` and then ran `bash` to confirm it was penalized for doing
+ * the right thing first (Codex and Grok, 2026-12-01).
  *
  * `__text_ok__` in `expected` means a reply with no tool call is also right
  * (e.g. "what do you remember about me?" answered from the prompt's memory).
@@ -20,9 +25,10 @@ export function scoreDiscoveryCase(c, turn) {
   const textOk = (c.expected ?? []).includes(TEXT_OK);
   const tools = turn.allTools ?? [];
   const firstTool = turn.firstTool ?? null;
-  const violated = (c.mustNotCall ?? []).filter((t) => tools.includes(t));
   const reachedAt = tools.findIndex((t) => expected.includes(t));
   const reached = reachedAt >= 0;
+  const before = reached ? tools.slice(0, reachedAt) : tools;
+  const violated = (c.mustNotCall ?? []).filter((t) => before.includes(t));
   const firstTry = firstTool !== null && expected.includes(firstTool);
   const searchedFirst = reached && tools.slice(0, reachedAt).includes(SEARCH);
   const textAnswer = textOk && tools.length === 0 && String(turn.assistantText ?? "").trim().length > 0;

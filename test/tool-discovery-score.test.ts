@@ -30,10 +30,19 @@ describe("scoreDiscoveryCase", () => {
     expect(r.reason).toContain("browser");
   });
 
-  it("fails a turn that used a mustNotCall tool, even if it also reached the right one", () => {
+  it("fails a turn that used a mustNotCall tool before it reached the right one", () => {
     const r = scoreDiscoveryCase(theme, { firstTool: "bash", allTools: ["bash", "setting"] });
     expect(r.pass).toBe(false);
     expect(r.reason).toContain("bash");
+  });
+
+  it("passes a turn that reached the right tool first and then checked its (dry-run) result with another", () => {
+    const r = scoreDiscoveryCase(theme, { firstTool: "setting", allTools: ["setting", "bash"] });
+    expect(r).toMatchObject({ pass: true, route: "first-try" });
+  });
+
+  it("fails a turn that never reached the tool and used a mustNotCall one", () => {
+    expect(scoreDiscoveryCase(theme, { firstTool: "bash", allTools: ["bash", "read"] }).pass).toBe(false);
   });
 
   it("accepts a text answer only where the case says text is right", () => {

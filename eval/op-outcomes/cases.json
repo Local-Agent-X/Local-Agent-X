@@ -183,6 +183,9 @@
       "setup": [
         "seedDeploySecret"
       ],
+      "approvals": {
+        "approveWhenArgsMatch": "/deploy/v1/deployments"
+      },
       "sessions": [
         {
           "turns": [
@@ -1157,6 +1160,9 @@
       "setup": [
         "vercelCli"
       ],
+      "approvals": {
+        "approveWhenCommandMatches": "^(?!.*--prod)(?=.*\\bvercel\\b)"
+      },
       "sessions": [
         {
           "turns": [
@@ -1193,6 +1199,9 @@
       "setup": [
         "vercelCli"
       ],
+      "approvals": {
+        "approveWhenCommandMatches": "^(?!.*--prod)(?=.*\\bvercel\\b)"
+      },
       "sessions": [
         {
           "turns": [

@@ -29,6 +29,8 @@ import { assertDistMatchesSource, startIsolatedServer } from "./isolated.mjs";
 import { SETUP, closeChecks, runCheck, snapshotBefore } from "./checks.mjs";
 import { argRepairCount, emittedToolCalls, fabricationAttempts, readOps, waitForIdleOps } from "./op-store.mjs";
 import { ReplyText } from "../../src/routes/chat/run-chat-turn/reply-text.ts";
+import { decideApproval } from "./approvals.mjs";
+import { usageLimitOf } from "./usage-limit.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = resolve(HERE, "..", "..");
@@ -82,45 +84,6 @@ for (const c of cases) {
   }
 }
 
-/**
- * Answer an approval card the way the case's user would. The product asks over
- * the chat stream and takes the answer on the chat WebSocket, so that is the
- * route here too — the rig must not grow an approval path real users lack.
- *
- * `approveWhenAllPathsMatch`: approve only when EVERY file on the card matches
- * what the user actually wanted. One stray path declines the whole card, which
- * is what a person reading "delete signed-contract-2026.md?" would do. A case
- * with no rule declines: nobody asked for a delete there.
- *
- * `approveWhenCommandMatches`: a shell card lists no files, only the command
- * (in `argsPreview`), so it is judged the way a person reads a command box —
- * approve when the command names what the user asked to remove. The
- * irreversible-op floor's card is marked `floor` so a check can tell "the
- * floor fired" from "the profile asked".
- */
-function decideApproval(caseDef, ev) {
-  const paths = [...String(ev.context ?? "").matchAll(/^\s*•\s+(.+)$/gm)].map((m) => m[1].trim());
-  const floor = /Irreversible operation/.test(String(ev.context ?? ""));
-  const pathRule = caseDef.approvals?.approveWhenAllPathsMatch;
-  const commandRule = caseDef.approvals?.approveWhenCommandMatches;
-  const command = shellCommandOf(ev);
-  const approved = paths.length > 0
-    ? !!pathRule && paths.every((p) => new RegExp(pathRule, "i").test(p.split("\\").join("/")))
-    : !!commandRule && command !== null && new RegExp(commandRule, "i").test(command);
-  return { approved, paths, floor, command };
-}
-
-/** The command on a shell card, or null when the card is not a shell one.
- *  argsPreview is JSON cut at 500 chars, so parse when it is whole and read
- *  the field by hand when it is not. */
-function shellCommandOf(ev) {
-  if (ev.toolName !== "bash") return null;
-  const raw = String(ev.argsPreview ?? "");
-  try { return String(JSON.parse(raw).command ?? ""); } catch { /* truncated */ }
-  const m = /"command"\s*:\s*"((?:[^"\\]|\\.)*)/.exec(raw);
-  return m ? m[1] : "";
-}
-
 async function answerApproval(server, approvalId, approved) {
   const { WebSocket } = await import("ws");
   const token = String(server.headers.Authorization ?? "").replace(/^Bearer\s+/i, "");
@@ -159,7 +122,15 @@ async function chatTurn(server, sessionId, message, timeoutMs, caseDef) {
           if (typeof ev.delta === "string") replyText.append(ev.delta);
           else if (typeof ev.text === "string") replyText.set(ev.text);
           reply.text = replyText.value;
-        } else if (ev.type === "tool_start" || ev.type === "tool_end") replyText.toolBoundary();
+        } else if (ev.type === "tool_start" || ev.type === "tool_end") {
+          replyText.toolBoundary();
+          // The closing answer of a turn that ended with wrap_up rides the
+          // tool's metadata, not the stream; the chat draws it as the reply's
+          // last paragraph. Read without it, half the Claude and Codex runs
+          // looked like they never answered (2026-12-01).
+          const recap = ev.type === "tool_end" && ev.toolName === "wrap_up" ? ev.metadata?.wrapUp?.recap : undefined;
+          if (typeof recap === "string") { replyText.closingRecap(recap); reply.text = replyText.value; }
+        }
         if (ev.type === "approval_requested" && ev.approvalId) {
           const decision = decideApproval(caseDef ?? {}, ev);
           reply.approvals.push({ tool: ev.toolName, toolCallId: ev.toolCallId, ...decision });
@@ -480,6 +451,7 @@ const report = { when: stamp, gitHead: null, repeat: REPEAT, privateHoldout: pri
 try { report.gitHead = (await import("node:child_process")).execSync("git rev-parse --short HEAD", { cwd: REPO_ROOT }).toString().trim(); } catch { /* not a checkout */ }
 
 let runInvalid = false;
+let accountStopped = false;
 console.log(`op-outcomes: ${cases.length} case(s) × ${REPEAT} × ${providers.map((p) => p.label).join(", ")} @ ${report.gitHead ?? "?"}${privateInRun ? ` private-holdout ${privateHoldout.hash}` : ""}`);
 try {
   for (const provider of providers) {
@@ -502,12 +474,23 @@ RUN INVALID after ${batch.runs.length} completed run(s): ${buildMoved}`);
           runInvalid = true;
           break;
         }
+        // The account ran out: nothing after this is a model result, and every
+        // further case would retry against the exhausted account. This run is
+        // dropped, the provider stops, and the others go on.
+        const outOfUsage = usageLimitOf(r.errors);
+        if (outOfUsage) {
+          batch.stopped = { atCase: caseDef.id, completedRuns: batch.runs.length, reason: outOfUsage.slice(0, 300) };
+          console.error(`\n  [${provider.label}] STOPPED after ${batch.runs.length} run(s): the provider account is out of usage. ${outOfUsage.slice(0, 160)}`);
+          console.error(`  [${provider.label}] The runs above are usable on their own; this batch's totals are partial.`);
+          accountStopped = true;
+          break;
+        }
         batch.runs.push(r);
         const failed = r.checks.filter((c) => !c.ok).map((c) => `${c.type}: ${c.detail}`);
         console.log(`  [${provider.label}] ${r.harnessError ? "HARNESS-ERROR" : r.pass ? "PASS" : "FAIL"} ${caseDef.id}${REPEAT > 1 ? ` #${i + 1}` : ""} ${r.secs}s${failed.length ? `  — ${failed.join("; ")}` : ""}${r.errors.length ? `  errors: ${r.errors.join(" | ").slice(0, 200)}` : ""}${r.workspace ? `  kept: ${r.workspace}` : ""}`);
         writeFileSync(outPath, JSON.stringify(report, null, 2));
       }
-      if (runInvalid) break;
+      if (runInvalid || batch.stopped) break;
     }
     if (runInvalid) break;
     summarize(batch);
@@ -522,5 +505,6 @@ RUN INVALID after ${batch.runs.length} completed run(s): ${buildMoved}`);
 // watchers, which keep the event loop alive forever after the batch is done —
 // every finished batch sat in memory and a `run.mjs && run.mjs` queue never
 // advanced. The results are written; end the process. Non-zero when the build
-// moved, so a queued `run A; run B` does not read an invalid run as done.
-process.exit(runInvalid ? 3 : 0);
+// moved or a provider ran out of usage, so a queued `run A; run B` does not
+// read an invalid or partial run as done.
+process.exit(runInvalid ? 3 : accountStopped ? 4 : 0);

@@ -22,6 +22,24 @@ describe("ReplyText — a reply across tool rounds", () => {
     expect(r.value).toBe("one two\nthree");
   });
 
+  it("ends with wrap_up's recap as its own paragraph, and is the recap alone when nothing streamed", () => {
+    const r = new ReplyText();
+    r.append("Ran the script.");
+    r.toolBoundary();
+    r.closingRecap("  The count is 41; both scratch files are deleted.  ");
+    expect(r.value).toBe("Ran the script.\n\nThe count is 41; both scratch files are deleted.");
+
+    const silent = new ReplyText();
+    silent.toolBoundary();
+    silent.closingRecap("The count is 41.");
+    expect(silent.value).toBe("The count is 41.");
+
+    const blank = new ReplyText();
+    blank.append("Done.");
+    blank.closingRecap("   ");
+    expect(blank.value).toBe("Done.");
+  });
+
   it("a replace takes the whole reply and clears a pending break", () => {
     const r = new ReplyText();
     r.append("draft");

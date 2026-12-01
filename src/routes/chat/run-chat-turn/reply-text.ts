@@ -23,6 +23,17 @@ export class ReplyText {
     this.toolsSinceText = true;
   }
 
+  /** wrap_up's recap: the turn's closing answer, which the chat draws as the
+   *  reply's last paragraph (tools/wrap-up.ts). A turn that answered only in
+   *  its recap streams no text at all, so a reader built from the stream alone
+   *  got nothing. */
+  closingRecap(recap: string): void {
+    const text = recap.trim();
+    if (!text) return;
+    this.toolBoundary();
+    this.append(text);
+  }
+
   /** The whole reply replaced (an adapter's final text, a repair pass). */
   set(text: string): void {
     this.text = text;

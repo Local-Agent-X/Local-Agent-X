@@ -127,7 +127,7 @@
     },
     "personal-agents.ts": {
       "upstream": "packages/protocol/src/personal-agents.ts",
-      "sha256": "144b07be04f4a34f5e82a3d3dde9ddb40ea955eeeedcac250d6bd97f6f6a6a16"
+      "sha256": "23739b4ec3108b5ad72eb5b92985c8fa00174936535e3381db04e7466a590178"
     }
   }
 }

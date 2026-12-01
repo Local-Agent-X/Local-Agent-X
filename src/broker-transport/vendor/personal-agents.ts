@@ -38,6 +38,15 @@ export const personalAgentApprovalsPath = (id: string): string => `${personalAge
 export const personalAgentTriggersPath = (id: string): string => `${personalAgentPath(id)}/triggers`;
 /** Run one job now (POST, no body → { ok, runId }). */
 export const personalAgentJobRunPath = (id: string, jobId: string): string => `${personalAgentPath(id)}/jobs/${seg(jobId)}/run`;
+/** Its notes: GET → { notes, max }, PUT { notes } → { notes }; "" removes them. The desktop checks
+ *  a write like any memory write and refuses text that reads as a planted instruction. */
+export const personalAgentNotesPath = (id: string): string => `${personalAgentPath(id)}/notes`;
+/** Its browser: GET → PersonalAgentBrowser. */
+export const personalAgentBrowserPath = (id: string): string => `${personalAgentPath(id)}/browser`;
+/** Sign its own browser out of one site (POST { site }) or of everything (POST, no body).
+ *  Refused (409) while it uses the user's sign-ins: those are the user's. */
+export const personalAgentSignOutPath = (id: string): string => `${personalAgentBrowserPath(id)}/sign-out`;
+export const personalAgentSignOutAllPath = (id: string): string => `${personalAgentBrowserPath(id)}/sign-out-all`;
 
 /** The kinds of action an agent can be set free to take without asking. */
 export const FREEABLE_ACTIONS = ["external-comms", "network-write", "workspace-write", "publish"] as const;
@@ -187,6 +196,18 @@ export interface PersonalAgentTriggerStatus {
   lastLookAt?: number;
   lastFiredAt?: number;
   note?: string;
+}
+
+/** An agent's browser as its settings show it. `listed`: false when the desktop could not
+ *  ask what the profile is signed in to. `sites`: what its browser carries a sign-in for (its
+ *  own profile's, or the user's when shared). `otherDoors`: a service whose connector is off
+ *  for it that its browser still reaches, signed in. */
+export interface PersonalAgentBrowser {
+  mode: "own" | "shared";
+  listed: boolean;
+  sites: Array<{ site: string; hosts: string[] }>;
+  blockedSites: string[];
+  otherDoors: Array<{ connectorId: string; name: string; site: string }>;
 }
 
 /** A draft an agent wants approved: the inbox item, the tool and the arguments it
@@ -399,4 +420,30 @@ export function parsePersonalAgentDraft(raw: unknown): PersonalAgentDraft | null
   const args = r ? asRecord(r.args) : null;
   if (!r || !item || !toolName || !args) return null;
   return { item, toolName, args, edited: r.edited === true };
+}
+
+/** The notes body; null when it is not one. */
+export function parsePersonalAgentNotes(raw: unknown): { notes: string; max: number | null } | null {
+  const r = asRecord(raw);
+  const notes = r ? asString(r.notes) : null;
+  if (!r || notes === null) return null;
+  return { notes, max: asNumber(r.max) };
+}
+
+/** The browser body; null when it is not one. */
+export function parsePersonalAgentBrowser(raw: unknown): PersonalAgentBrowser | null {
+  const r = asRecord(raw);
+  if (!r || (r.mode !== "own" && r.mode !== "shared")) return null;
+  const sites = Array.isArray(r.sites)
+    ? r.sites.flatMap((s) => { const sr = asRecord(s); const site = sr ? asString(sr.site) : null; return sr && site ? [{ site, hosts: strings(sr.hosts) }] : []; })
+    : [];
+  const otherDoors = Array.isArray(r.otherDoors)
+    ? r.otherDoors.flatMap((d) => {
+      const dr = asRecord(d);
+      const connectorId = dr ? asString(dr.connectorId) : null;
+      const site = dr ? asString(dr.site) : null;
+      return dr && connectorId && site ? [{ connectorId, name: asString(dr.name) ?? connectorId, site }] : [];
+    })
+    : [];
+  return { mode: r.mode, listed: r.listed === true, sites, blockedSites: strings(r.blockedSites), otherDoors };
 }

@@ -320,7 +320,7 @@ describe("HttpTunnelBridge — personal agents", () => {
     return { status: t.lastRes().status, fetched: fetchImpl.mock.calls.length > 0 };
   };
 
-  it("reaches the list, an agent, its change, activity, approvals, triggers, a run now and a draft's read and edit", async () => {
+  it("reaches the list, an agent, its change, activity, approvals, triggers, a run now, its notes and browser, and a draft's read and edit", async () => {
     for (const [method, path] of [
       ["GET", "/api/personal-agents"],
       ["GET", "/api/personal-agents/tpl-1-abc"],
@@ -332,6 +332,11 @@ describe("HttpTunnelBridge — personal agents", () => {
       ["GET", "/api/personal-agents/tpl-1-abc/approvals"],
       ["GET", "/api/personal-agents/tpl-1-abc/triggers"],
       ["POST", "/api/personal-agents/tpl-1-abc/jobs/job-1/run"],
+      ["GET", "/api/personal-agents/tpl-1-abc/notes"],
+      ["PUT", "/api/personal-agents/tpl-1-abc/notes"],
+      ["GET", "/api/personal-agents/tpl-1-abc/browser"],
+      ["POST", "/api/personal-agents/tpl-1-abc/browser/sign-out"],
+      ["POST", "/api/personal-agents/tpl-1-abc/browser/sign-out-all"],
       ["GET", "/api/inbox/draft?id=in-1"],
       ["POST", "/api/inbox/edit"],
     ] as const) {
@@ -346,8 +351,11 @@ describe("HttpTunnelBridge — personal agents", () => {
       ["POST", "/api/personal-agents/tpl-1-abc"],
       ["PUT", "/api/personal-agents/tpl-1-abc"],
       ["POST", "/api/personal-agents/suggest-capabilities"],
-      ["PUT", "/api/personal-agents/tpl-1-abc/notes"],
-      ["POST", "/api/personal-agents/tpl-1-abc/browser/sign-out-all"],
+      ["DELETE", "/api/personal-agents/tpl-1-abc/notes"],
+      ["POST", "/api/personal-agents/tpl-1-abc/notes"],
+      ["PUT", "/api/personal-agents/tpl-1-abc/browser"],
+      ["GET", "/api/personal-agents/tpl-1-abc/browser/sign-out"],
+      ["POST", "/api/personal-agents/tpl-1-abc/browser/sign-in"],
       ["GET", "/api/personal-agents/tpl-1-abc/jobs/job-1/run"],
       ["POST", "/api/personal-agents/tpl-1-abc%2Fjobs%2Fjob-1%2Frun"],
       ["POST", "/api/inbox/act"],

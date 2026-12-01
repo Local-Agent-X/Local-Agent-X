@@ -6,13 +6,14 @@
 import { describe, expect, it } from "vitest";
 import {
   FREEABLE_ACTIONS as PHONE_FREEABLE, isPersonalAgentsChangedFrame, parsePersonalAgent,
-  type PersonalAgent, type PersonalAgentActivity, type PersonalAgentApprovalRow, type PersonalAgentCapability, type PersonalAgentPatch,
+  type PersonalAgent, type PersonalAgentActivity, type PersonalAgentBrowser, type PersonalAgentApprovalRow, type PersonalAgentCapability, type PersonalAgentPatch,
 } from "./vendor/protocol.js";
 import { FREEABLE_ACTIONS } from "../agents/types.js";
 import type { PersonalAgentView, updatePersonalAgent } from "../agents/personal.js";
 import type { ActivityEntry } from "../agents/activity.js";
 import type { ApprovalRecordRow } from "../agents/approval-record.js";
 import type { CapabilityView } from "../agents/personal-capabilities.js";
+import type { AgentBrowserState } from "../agents/personal-browser-admin.js";
 import { PERSONAL_AGENTS_CHANGED_FRAME } from "../agents/personal-agent-save.js";
 import { ChatBridge, type LoopbackChatSocket } from "./chat-bridge.js";
 import type { ControlTransport } from "../screen-stream/peer.js";
@@ -23,10 +24,11 @@ const rowFits: PersonalAgent = {} as ListRow;
 const activityFits: PersonalAgentActivity = {} as ActivityEntry;
 const approvalFits: PersonalAgentApprovalRow = {} as ApprovalRecordRow;
 const capabilityFits: PersonalAgentCapability = {} as CapabilityView;
+const browserFits: PersonalAgentBrowser = {} as AgentBrowserState;
 // Every field the phone may change is one the desktop's change takes.
 type DesktopPatchKeys = keyof Parameters<typeof updatePersonalAgent>[1];
 const patchFits: DesktopPatchKeys[] = [] as Array<keyof PersonalAgentPatch>;
-void [rowFits, activityFits, approvalFits, capabilityFits, patchFits];
+void [rowFits, activityFits, approvalFits, capabilityFits, browserFits, patchFits];
 
 describe("personal agents contract with the phone", () => {
   it("the phone frees exactly the actions the desktop can free", () => {

@@ -61,7 +61,9 @@
 // agent (POST to the list) and deleting one (DELETE) stay on the desktop, so no
 // method but those named below reaches these paths. It also reads an agent's
 // activity, its approval record, its triggers' status, and the connector and
-// capability catalogs its settings switch from. /api/inbox/draft and
+// capability catalogs its settings switch from; since 2026-12-01 it also reads
+// and edits an agent's notes and signs the agent's own browser out of a site
+// (never the user's shared sign-ins, which the route refuses). /api/inbox/draft and
 // /api/inbox/edit read and change an agent's open draft before the user answers
 // it (routes/inbox.ts), the bell's Edit; answering stays the phone's inbox frames.
 // The broker phone is NOT an operator: nothing else on the operator API is in.
@@ -87,6 +89,11 @@ export const DEVICE_HTTP_ROUTES: ReadonlyArray<{ path: RegExp; methods: readonly
   { path: /^\/api\/personal-agents\/[^/]+\/approvals$/, methods: ["GET"] },
   { path: /^\/api\/personal-agents\/[^/]+\/triggers$/, methods: ["GET"] },
   { path: /^\/api\/personal-agents\/[^/]+\/jobs\/[^/]+\/run$/, methods: ["POST"] },
+  // Its notes (a write passes the memory gate, memory/agent-notes.ts) and its
+  // own browser: what it is signed in to, and signing it out of one site or all.
+  { path: /^\/api\/personal-agents\/[^/]+\/notes$/, methods: ["GET", "PUT"] },
+  { path: /^\/api\/personal-agents\/[^/]+\/browser$/, methods: ["GET"] },
+  { path: /^\/api\/personal-agents\/[^/]+\/browser\/sign-out(?:-all)?$/, methods: ["POST"] },
   { path: /^\/api\/inbox\/draft$/, methods: ["GET"] },
   { path: /^\/api\/inbox\/edit$/, methods: ["POST"] },
 ];

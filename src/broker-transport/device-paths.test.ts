@@ -23,6 +23,9 @@ describe("device allowlist", () => {
       "GET ^\\/api\\/personal-agents\\/[^/]+\\/approvals$",
       "GET ^\\/api\\/personal-agents\\/[^/]+\\/triggers$",
       "POST ^\\/api\\/personal-agents\\/[^/]+\\/jobs\\/[^/]+\\/run$",
+      "GET,PUT ^\\/api\\/personal-agents\\/[^/]+\\/notes$",
+      "GET ^\\/api\\/personal-agents\\/[^/]+\\/browser$",
+      "POST ^\\/api\\/personal-agents\\/[^/]+\\/browser\\/sign-out(?:-all)?$",
       "GET ^\\/api\\/inbox\\/draft$",
       "POST ^\\/api\\/inbox\\/edit$",
     ]);

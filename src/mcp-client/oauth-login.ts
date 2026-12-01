@@ -219,7 +219,7 @@ export async function startMcpSignIn(serverName: string, config: MCPRemoteServer
     if (pinned) throw new McpOAuthError(pinned);
     // A server now sending sign-ins elsewhere: the old issuer's long-lived credentials go first.
     bindMcpOAuthIssuer(vault, config.url, discovery.issuer);
-    for (const url of [discovery.metadata.token_endpoint, discovery.metadata.registration_endpoint]) if (url) await assertMcpOAuthEgress(url);
+    for (const url of [discovery.metadata.token_endpoint, discovery.metadata.registration_endpoint]) if (url) await assertMcpOAuthEgress(url, reach);
     let holder: Pending | null = null;
     callback = startLoopbackCallback<void>({
       host: opts.callbackHost ?? "127.0.0.1", port: preferredPort(config.url), path: CALLBACK_PATH, state, portFallback: true,

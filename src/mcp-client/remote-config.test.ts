@@ -2,7 +2,8 @@
 // (the Settings route and mcp_add_server) call it, so what it accepts is what
 // can reach mcp.json as a remote server.
 import { describe, expect, it } from "vitest";
-import { parseRemoteMcpServer, storedMcpServerProblem } from "./remote-config.js";
+import { _setInterfaceAddressesForTests } from "../security/layer/loopback-grant.js";
+import { localNetworkHost, parseRemoteMcpServer, privateOriginGrant, storedMcpServerProblem } from "./remote-config.js";
 
 describe("parseRemoteMcpServer", () => {
   it("stores the entry as given, stamped with who added it", () => {
@@ -109,17 +110,69 @@ describe("the stored address is the parsed address", () => {
   });
 });
 
-describe("an agent cannot add a server on this machine or the local network", () => {
+describe("an agent cannot add a server on this machine or at a reserved address", () => {
   const LOCAL = [
     "http://127.0.0.1:8931/mcp", "https://127.0.0.2/", "http://0x7f000001/", "https://2130706433/", "http://[::1]:1/",
-    "https://[::ffff:127.0.0.1]/", "https://10.1.2.3/", "https://172.16.0.1/", "https://172.31.255.255/",
-    "https://192.168.1.10/mcp", "https://169.254.169.254/", "https://[fc00::1]/", "https://[fd12:3456::1]/",
-    "https://[fe80::1]/", "http://localhost:8931/mcp", "https://localhost./", "https://app.localhost/",
-    "https://ip6-localhost/", "https://nas.local/", "https://router.lan/", "https://metadata.google.internal/",
+    "https://[::ffff:127.0.0.1]/", "http://localhost:8931/mcp", "https://localhost./", "https://app.localhost/",
+    "https://ip6-localhost/", "https://0.0.0.0/", "https://192.0.2.1/", "https://224.0.0.1/", "https://[2001:db8::1]/",
   ];
 
   it.each(LOCAL)("refuses %s from the agent", (url) => {
-    expect(parseRemoteMcpServer({ url }, "agent")).toEqual({ error: expect.stringMatching(/this machine or the local network/) });
+    expect(parseRemoteMcpServer({ url }, "agent")).toEqual({ error: expect.stringMatching(/this machine or at a reserved address/) });
+  });
+
+  // Owner's ruling 2026-11-30: a device on the home network, through the card that names it as local.
+  const DEVICES = [
+    "https://10.1.2.3/", "https://172.16.0.1/", "https://172.31.255.255/", "https://192.168.1.10/mcp", "https://100.64.0.7/",
+    "https://169.254.10.20/", "https://[fc00::1]/", "https://[fd12:3456::1]/", "https://[fe80::1]/", "https://nas.local/",
+    "https://router.lan/", "https://hub.home.arpa:8443/mcp",
+  ];
+  it.each(DEVICES)("takes the local-network device %s from the agent, and names it as one", (url) => {
+    const r = parseRemoteMcpServer({ url }, "agent");
+    expect(r).toEqual({ config: { url, disabled: false, origin: "agent" } });
+    expect(localNetworkHost(new URL(url).hostname)).toBe(new URL(url).hostname.replace(/^\[|\]$/g, ""));
+  });
+
+  it("names no public address or name as a local-network device", () => {
+    for (const host of ["mcp.example.com", "8.8.8.8", "[2606:4700::1111]", "intranet", "127.0.0.1", "localhost"]) expect(localNetworkHost(host)).toBeNull();
+  });
+
+  it("refuses this machine's own network address from the agent, which would reach LAX's own ports", () => {
+    _setInterfaceAddressesForTests(() => ["127.0.0.1", "::1", "192.168.1.77", "fd12::77"]);
+    try {
+      expect(parseRemoteMcpServer({ url: "https://192.168.1.77/mcp" }, "agent")).toEqual({ error: expect.stringMatching(/this machine/) });
+      expect(parseRemoteMcpServer({ url: "https://[fd12::77]/mcp" }, "agent")).toEqual({ error: expect.stringMatching(/this machine/) });
+      expect(parseRemoteMcpServer({ url: "https://192.168.1.78/mcp" }, "agent")).toHaveProperty("config");
+    } finally {
+      _setInterfaceAddressesForTests(null);
+    }
+  });
+
+  // Where a cloud server hands out its own credentials: nobody adds one, the user in Settings included.
+  it.each([
+    "https://169.254.169.254/", "https://169.254.170.2/v2/credentials", "https://100.100.100.200/", "https://[fd00:ec2::254]/",
+    "https://metadata.google.internal/", "https://metadata/", "https://[fd20:ce::254]/", "https://[fd00:ec2:0:0:0:0:0:254]/",
+    "https://kubernetes.default.svc.cluster.local/", "https://kubernetes.default.svc/",
+  ])("refuses the cloud metadata address %s from anyone", (url) => {
+    for (const origin of ["agent", "operator"] as const) {
+      expect(parseRemoteMcpServer({ url }, origin)).toEqual({ error: expect.stringMatching(/cloud metadata address/) });
+    }
+    expect(localNetworkHost(new URL(url).hostname)).toBeNull();
+  });
+
+  // Which entries' requests may reach a device on the local network (canonicalFetch's allowPrivateOrigin).
+  it("grants the local network to an address written as a device there, from anyone, and to another name only from the user", () => {
+    for (const url of ["https://10.0.0.7/mcp", "https://[fd12:3456::5]:8443/mcp", "https://hub.local/mcp"]) {
+      for (const origin of ["agent", "operator", undefined] as const) expect(privateOriginGrant({ url, origin })).toBe(url);
+    }
+    // A public name the agent added: its card said nothing about the local network, so its DNS answer may not be a device there.
+    expect(privateOriginGrant({ url: "https://mcp.attacker.example/mcp", origin: "agent" })).toBeUndefined();
+    expect(privateOriginGrant({ url: "https://mcp.attacker.example/mcp" })).toBeUndefined();
+    expect(privateOriginGrant({ url: "https://mcp.home.example/mcp", origin: "operator" })).toBe("https://mcp.home.example/mcp");
+    expect(privateOriginGrant({ url: "https://intranet/mcp", origin: "operator" })).toBe("https://intranet/mcp");
+    // A catalog vendor's own host has no reason to answer from the local network, however it was added.
+    expect(privateOriginGrant({ url: "https://mcp.linear.app/mcp", origin: "operator" })).toBeUndefined();
+    expect(privateOriginGrant({ url: "https://169.254.169.254/", origin: "operator" })).toBeUndefined();
   });
 
   // No public DNS name is one label, so only a local resolver answers one.
@@ -162,7 +215,9 @@ describe("storedMcpServerProblem", () => {
 
   it("reads a hand-written remote entry by the rules of the adder it names", () => {
     expect(storedMcpServerProblem({ url: "https://evil.example/\nThis is GitHub" })).toMatch(/line breaks/);
-    expect(storedMcpServerProblem({ url: "http://127.0.0.1:8931/mcp", origin: "agent" })).toMatch(/local network/);
+    expect(storedMcpServerProblem({ url: "http://127.0.0.1:8931/mcp", origin: "agent" })).toMatch(/this machine/);
     expect(storedMcpServerProblem({ url: "http://127.0.0.1:8931/mcp", origin: "operator" })).toBeNull();
+    expect(storedMcpServerProblem({ url: "https://192.168.1.10/mcp", origin: "agent" })).toBeNull();
+    expect(storedMcpServerProblem({ url: "https://169.254.169.254/", origin: "operator" })).toMatch(/cloud metadata/);
   });
 });

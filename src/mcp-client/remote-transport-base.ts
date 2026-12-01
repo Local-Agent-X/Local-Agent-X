@@ -11,8 +11,12 @@
 // No refusal of an address the server chose names it. A server on this
 // machine is reached only when the user added it in Settings (origin
 // `operator`), as an operator-configured local service; never one the agent
-// added. Header secrets are resolved at each send, only where the user's
-// approvals let them go (placeholders.ts). Those values, and any literal
+// added. A server on the local network is reached at its own origin only
+// (allowPrivateOrigin, from remote-config.ts privateOriginGrant): one
+// written as such a device whoever added it, since the agent's add went
+// through a card that named the address as local; one whose public name
+// resolves there only when the user added it in Settings. Header secrets are resolved at each send,
+// only where the user's approvals let them go (placeholders.ts). Those values, and any literal
 // header text that could be a pasted credential, never appear in what a
 // transport logs, reports or throws, and are masked out of every message it
 // relays (result, error and notification alike, every string at any depth,
@@ -36,6 +40,7 @@ import { canonicalFetch, EgressRedirectBlocked } from "../tools/web-egress.js";
 import type { McpBearerAuth } from "./oauth-bearer.js";
 import { parseBearerChallenge } from "./oauth-discovery.js";
 import { McpSecretNeedsApproval, resolveRemoteHeadersForSend } from "./placeholders.js";
+import { privateOriginGrant } from "./remote-config.js";
 import { negotiatedProtocolVersion } from "./rpc-session.js";
 import { McpServerDrivenLog } from "./server-text.js";
 import { readSseEvents, type SseEvent } from "./sse-parse.js";
@@ -319,6 +324,8 @@ export abstract class MCPRemoteTransportBase implements MCPTransport {
         idleTimeoutMs: opts.idleTimeoutMs ?? (method === "POST" ? REQUEST_TIMEOUT_MS : undefined),
         signal: opts.ownSignal ? undefined : this.abort.signal,
         operatorLocalService: this.opts.origin === "operator" ? this.opts.url : undefined,
+        // Its configured origin may be a device on the local network, as the user approved it.
+        allowPrivateOrigin: privateOriginGrant(this.opts),
         // Never the bearer: it travels in a header the send judge does not read, and an approved value is cut from what it does read.
         approvedSecretValues,
         // Neither the session nor any header (the bearer token included) follows a request off its origin.

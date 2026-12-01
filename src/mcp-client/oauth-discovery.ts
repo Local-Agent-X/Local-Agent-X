@@ -15,8 +15,9 @@
  *   one on a private network (a private, link-local or cloud-metadata address,
  *   a `.local` or one-word name) only for a server the user added on such a network
  *   (McpOAuthReach.lanAllowed), and then the web-access policy still decides,
- *   in its own words; any other reserved address, and a `.localhost` name,
- *   never;
+ *   in its own words; the server's own origin on such a network, for any
+ *   approved server, reached as its transport reaches it (allowPrivateOrigin);
+ *   any other reserved address, and a `.localhost` name, never;
  * - metadata whose `issuer` is not the authorization server it was fetched
  *   for (RFC 8414 §3.3), with one narrow exception: the document read straight
  *   from the RFC 8414 address derived from a path-scoped issuer may name that
@@ -35,7 +36,7 @@ import { canonicalizeHost, isLanAddress, isLocalNetworkName, isPrivateIPv4, isPr
 import { CLOUD_METADATA_ADDRESS } from "../security/layer/local-network-grant.js";
 import { redactCredentials } from "../security/secrets/index.js";
 import { canonicalFetch, EgressRedirectBlocked, blockedHostOf, assertInitialEgressAllowed, assertLiteralIpEgressAllowed } from "../tools/web-egress.js";
-import { namesSingleLabelHost } from "./remote-config.js";
+import { localNetworkHost, namesSingleLabelHost, privateOriginGrant } from "./remote-config.js";
 import { PROTOCOL_VERSION, type MCPRemoteServerConfig } from "./types.js";
 
 /** The most a metadata document may be. */
@@ -68,6 +69,8 @@ export interface McpOAuthReach {
    * on such a network may be tried too, as the web-access policy allows.
    */
   lanAllowed?: boolean;
+  /** The server's own address when its origin may be a device on the local network, as its transport reaches it (remote-config.ts privateOriginGrant). */
+  privateOrigin?: string;
 }
 
 /**
@@ -81,6 +84,13 @@ function privateNetworkHost(url: URL): boolean {
   return isLanAddress(host) || isLocalNetworkName(host) || (namesSingleLabelHost(host) && !isLoopbackUrl(url.href));
 }
 
+/** Whether `value` is on the server's own origin and that origin is a device on the local network (remote-config.ts localNetworkHost). */
+function onServerPrivateOrigin(value: string, reach: McpOAuthReach): boolean {
+  let url: URL;
+  try { url = new URL(value); } catch { return false; }
+  return url.origin === new URL(reach.serverUrl).origin && localNetworkHost(url.hostname) !== null;
+}
+
 /** A literal address no public service lives at (this network, multicast, documentation, reserved). */
 function reservedAddress(url: URL): boolean {
   const host = canonicalizeHost(url.hostname);
@@ -91,7 +101,10 @@ function reservedAddress(url: URL): boolean {
 export function mcpOAuthReach(config: Pick<MCPRemoteServerConfig, "url" | "origin">): McpOAuthReach {
   let lan = false;
   try { lan = privateNetworkHost(new URL(config.url)); } catch { /* not an address: no network of its own */ }
-  return { serverUrl: config.url, localAllowed: config.origin === "operator" && isLoopbackUrl(config.url), lanAllowed: config.origin === "operator" && lan };
+  return {
+    serverUrl: config.url, localAllowed: config.origin === "operator" && isLoopbackUrl(config.url), lanAllowed: config.origin === "operator" && lan,
+    privateOrigin: privateOriginGrant(config),
+  };
 }
 
 /** What a 401's Bearer challenge says (RFC 6750 §3, RFC 9728 §5.1). */
@@ -150,8 +163,10 @@ export function mcpOAuthEndpointProblem(value: string, reach: McpOAuthReach): st
   if (url.protocol !== "https:") return "does not use https";
   // A name under .localhost is this machine's (RFC 6761) without reading as loopback here: no sign-in server is one.
   if (canonicalizeHost(url.hostname).endsWith(".localhost")) return "is a name only this machine answers; no sign-in server uses one";
-  // Never named, and never offered as something to allow: a server elsewhere chose it.
-  if (privateNetworkHost(url)) return reach.lanAllowed ? null : "is on a private network, which only a server you added in Settings on that network may use";
+  // Never named, and never offered as something to allow: a server elsewhere chose it. The server's own origin is the one it was approved at.
+  if (privateNetworkHost(url)) {
+    return reach.lanAllowed || onServerPrivateOrigin(url.href, reach) ? null : "is on a private network, which only a server you added in Settings on that network may use";
+  }
   return reservedAddress(url) ? "is a reserved address no sign-in server uses" : null;
 }
 
@@ -201,9 +216,12 @@ export async function mcpOAuthStrictlyRefusedHost(url: string): Promise<string |
  * refuse `url`; any other refusal as mcpOAuthRequestError puts it. A literal
  * IP address is judged as the fetch would judge it (as in
  * mcpOAuthStrictlyRefusedHost), so a public one off the allowlist is named
- * before the user is sent to approve, not after.
+ * before the user is sent to approve, not after. A local-network endpoint on
+ * the server's own origin is left to the fetch, which reaches it as the
+ * transport does (allowPrivateOrigin); discovery has already reached it.
  */
-export async function assertMcpOAuthEgress(url: string): Promise<void> {
+export async function assertMcpOAuthEgress(url: string, reach?: McpOAuthReach): Promise<void> {
+  if (reach && onServerPrivateOrigin(url, reach)) return;
   try {
     assertInitialEgressAllowed(url);
     if (!isLoopbackUrl(url)) await assertLiteralIpEgressAllowed(url);
@@ -212,10 +230,17 @@ export async function assertMcpOAuthEgress(url: string): Promise<void> {
   }
 }
 
-/** The canonicalFetch options every sign-in request shares: no hop off the origin, and this machine only as `reach` allows. */
-export function mcpOAuthFetchOptions(url: string, reach: McpOAuthReach): { operatorLocalService?: string; maxRedirects: number; beforeCrossOriginRedirect: () => never } {
+/**
+ * The canonicalFetch options every sign-in request shares: no hop off the
+ * origin, this machine only as `reach` allows, and the server's own origin
+ * reachable on the local network as its transport reaches it.
+ */
+export function mcpOAuthFetchOptions(url: string, reach: McpOAuthReach): {
+  operatorLocalService?: string; allowPrivateOrigin?: string; maxRedirects: number; beforeCrossOriginRedirect: () => never;
+} {
   return {
     operatorLocalService: reach.localAllowed && isLoopbackUrl(url) ? url : undefined,
+    allowPrivateOrigin: reach.privateOrigin,
     maxRedirects: 3,
     beforeCrossOriginRedirect: () => { throw new McpOAuthError("A sign-in request was redirected to another origin; refused"); },
   };

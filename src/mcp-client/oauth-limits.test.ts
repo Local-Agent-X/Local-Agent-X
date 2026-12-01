@@ -41,7 +41,7 @@ import { FakeOAuthServer } from "./fake-oauth-server.test-helper.js";
 import { forgetMcpRenewals, McpBearerAuth, setMcpRenewalClock } from "./oauth-bearer.js";
 import { configuredMcpOAuthClient, exchangeMcpAuthorizationCode, mcpAuthorizationUrl, type McpOAuthClient, registerMcpOAuthClient } from "./oauth-client.js";
 import {
-  assertMcpOAuthEgress, discoverMcpAuthorization, mcpOAuthEndpointProblem, mcpOAuthReach, mcpOAuthRequestError, mcpOAuthStrictlyRefusedHost, parseBearerChallenge,
+  assertMcpOAuthEgress, discoverMcpAuthorization, mcpOAuthEndpointProblem, mcpOAuthFetchOptions, mcpOAuthReach, mcpOAuthRequestError, mcpOAuthStrictlyRefusedHost, parseBearerChallenge,
   strictWebAccessMessage, type McpAuthChallenge,
 } from "./oauth-discovery.js";
 import { loadMcpOAuth, mcpOAuthPrefix, type McpOAuthVault, saveMcpOAuth, setMcpOAuthVault } from "./oauth-tokens.js";
@@ -158,6 +158,25 @@ describe("an authorization server on a private network", () => {
     const failed = await discoverMcpAuthorization(mcpOAuthReach({ url: mcp.url, origin: "operator" }), null).then(() => null, (e: Error) => e);
     expect(failed?.message).toMatch(/private network/);
     expect(failed?.message).not.toMatch(/169\.254|Allow|Web access/);
+  });
+
+  // An approved server on the home network (the agent's add included) signs in at its own origin, reached as its transport reaches it.
+  it("is the server's own origin for any approved server on the local network, and no other address there", async () => {
+    const agentLan = mcpOAuthReach({ url: "https://10.1.2.3/mcp", origin: "agent" });
+    expect(mcpOAuthEndpointProblem("https://10.1.2.3/token", agentLan)).toBeNull();
+    expect(mcpOAuthEndpointProblem("https://10.1.2.3:8443/token", agentLan)).toMatch(/private network/);
+    expect(mcpOAuthEndpointProblem("http://10.1.2.3/token", agentLan)).toMatch(/https/);
+    expect(mcpOAuthFetchOptions("https://10.1.2.3/token", agentLan).allowPrivateOrigin).toBe("https://10.1.2.3/mcp");
+    await expect(assertMcpOAuthEgress("https://10.1.2.3/token", agentLan)).resolves.toBeUndefined();
+    await expect(assertMcpOAuthEgress("https://10.1.2.4/token", agentLan)).rejects.toThrow(/on your local network/);
+    await expect(assertMcpOAuthEgress("https://10.1.2.3/token")).rejects.toThrow(/on your local network/);
+
+    // A public name keeps the DNS-rebinding refusal unless the user added it in Settings, and a catalog vendor's always does.
+    const publicName = (origin: "agent" | "operator", url = "https://mcp.home.example/mcp") =>
+      mcpOAuthFetchOptions(`${new URL(url).origin}/token`, mcpOAuthReach({ url, origin })).allowPrivateOrigin;
+    expect(publicName("agent")).toBeUndefined();
+    expect(publicName("operator")).toBe("https://mcp.home.example/mcp");
+    expect(publicName("operator", "https://mcp.notion.com/mcp")).toBeUndefined();
   });
 
   it("may be tried for a server the user added on such a network, and the policy's refusal is told in the user's words", () => {

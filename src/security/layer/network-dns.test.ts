@@ -96,3 +96,25 @@ describe("resolveAndPinHost — a device the user allowed by name", () => {
     expect((await resolveAndPinHost("router.home.internal", new Set(["router.home.internal"]))).ok).toBe(false);
   });
 });
+
+// A dialer holding its own approval of one name (an MCP server the user
+// approved by that name) may let it answer with a device on the local
+// network, through its own judge of each answer; loopback and reserved
+// answers stay refused whatever the judge says.
+describe("resolveAndPinHost — a LAN answer the caller approved", () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  it("passes a LAN answer the judge accepts, any name, and pins it", async () => {
+    vi.spyOn(dns, "lookup").mockResolvedValue([{ address: "192.168.1.50", family: 4 }, { address: "fd12::5", family: 6 }] as never);
+    expect(await resolveAndPinHost("mcp.home.example", new Set(), () => true)).toEqual({ ok: true, pin: { address: "192.168.1.50", family: 4 } });
+  });
+
+  it("refuses a LAN answer the judge refuses, and loopback or reserved answers it would accept", async () => {
+    vi.spyOn(dns, "lookup").mockResolvedValue([{ address: "169.254.169.254", family: 4 }] as never);
+    expect((await resolveAndPinHost("mcp.home.example", new Set(), (ip) => ip !== "169.254.169.254")).ok).toBe(false);
+    for (const address of ["127.0.0.1", "0.0.0.0", "192.0.2.1"]) {
+      vi.spyOn(dns, "lookup").mockResolvedValue([{ address, family: 4 }] as never);
+      expect((await resolveAndPinHost("mcp.home.example", new Set(), () => true)).ok, address).toBe(false);
+    }
+  });
+});

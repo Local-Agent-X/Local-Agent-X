@@ -9,8 +9,11 @@ import { createHash } from "node:crypto";
 import { isLoopbackUrl } from "../local-only-policy.js";
 import { isAppHeldSecretName } from "../secrets.js";
 import {
-  BLOCKED_HOSTNAMES, LOOPBACK_HOSTNAMES, canonicalizeHost, isLocalNetworkName, isPrivateIPv4, isPrivateIPv6,
+  LOOPBACK_HOSTNAMES, canonicalizeHost, isLanAddress, isLocalNetworkName, isPrivateIPv4, isPrivateIPv6,
 } from "../security/layer/ip-classification.js";
+import { isCloudMetadataHost } from "../security/layer/local-network-grant.js";
+import { isThisMachineHost } from "../security/layer/loopback-grant.js";
+import { MCP_SERVER_CATALOG } from "./catalog.js";
 import type { MCPRemoteAuthConfig, MCPRemoteServerConfig, MCPRemoteTransportKind, MCPServerOrigin } from "./types.js";
 
 const TRANSPORTS: readonly MCPRemoteTransportKind[] = ["streamable-http", "sse", "auto"];
@@ -37,17 +40,52 @@ export interface RemoteMcpServerInput {
 const DECEPTIVE_CHARS_RE = /[\s\p{Cc}\p{Cf}]/u;
 
 /**
- * A host on this machine or a private network, by how it is written: a
- * loopback or local-network name, a cloud-metadata name, or a literal address
- * the SSRF classifiers (ip-classification.ts) call private or reserved. The
- * URL parser has already turned 0x7f000001, 2130706433 and 0177.0.0.1 into
- * 127.0.0.1. A public name that RESOLVES to a private address is not caught
- * here; the transport must send through canonicalFetch's guard (DNS pinning,
- * private-IP block), never trust this check alone.
+ * The host, canonicalized, when the address names a device on the local
+ * network by how it is written: a literal address in the ranges such a device
+ * holds (isLanAddress: private, shared, link-local, unique-local) or a name
+ * only such a network answers (`.local`, `.lan`, `.internal`, `.home.arpa`).
+ * Never a cloud metadata endpoint. Null for anything else; a public name that
+ * resolves to such a device is not known here.
  */
-function namesLocalOrPrivateHost(hostname: string): boolean {
+export function localNetworkHost(hostname: string): string | null {
   const host = canonicalizeHost(hostname);
-  if (LOOPBACK_HOSTNAMES.has(host) || host.endsWith(".localhost") || isLocalNetworkName(host) || BLOCKED_HOSTNAMES.has(host)) return true;
+  if (isCloudMetadataHost(host)) return null;
+  return isLanAddress(host) || isLocalNetworkName(host) ? host : null;
+}
+
+/**
+ * The address whose origin an entry's requests may reach a device on the
+ * local network at (canonicalFetch's allowPrivateOrigin), or undefined. An
+ * address written as such a device gets it, whoever added it: the agent's
+ * add went through a card that named it local. Any other name gets it only
+ * when the user added it in Settings, and then it may resolve to a device on
+ * the network; never a catalog vendor's host, which has no reason to, nor a
+ * cloud metadata endpoint (canonicalFetch refuses one anyway). A
+ * public name the agent added keeps the DNS-rebinding refusal: its card said
+ * nothing about the local network.
+ */
+export function privateOriginGrant(config: Pick<MCPRemoteServerConfig, "url" | "origin">): string | undefined {
+  let host: string;
+  try { host = canonicalizeHost(new URL(config.url).hostname); } catch { return undefined; }
+  if (localNetworkHost(host) !== null) return config.url;
+  if (config.origin !== "operator" || isCloudMetadataHost(host)) return undefined;
+  return MCP_SERVER_CATALOG.some(e => e.kind === "remote" && e.hosts.includes(host)) ? undefined : config.url;
+}
+
+/**
+ * A host on this machine or at a reserved address, by how it is written: a
+ * loopback name, a literal address this machine's interfaces hold, or a
+ * literal address the SSRF classifiers (ip-classification.ts) call private
+ * or reserved that is no local-network device. The URL parser has already
+ * turned 0x7f000001, 2130706433 and 0177.0.0.1 into 127.0.0.1. A public name
+ * that RESOLVES to a private address is not caught here; the transport sends
+ * through canonicalFetch's guard (DNS pinning, private-IP block), which lets
+ * only the server's own configured name answer with a local-network device.
+ */
+function namesThisMachineOrReservedHost(hostname: string): boolean {
+  const host = canonicalizeHost(hostname);
+  if (LOOPBACK_HOSTNAMES.has(host) || host.endsWith(".localhost") || isThisMachineHost(host)) return true;
+  if (localNetworkHost(host) !== null) return false;
   if (/^\d{1,3}(\.\d{1,3}){3}$/.test(host)) return isPrivateIPv4(host);
   return host.includes(":") && isPrivateIPv6(host);
 }
@@ -58,7 +96,7 @@ function namesLocalOrPrivateHost(hostname: string): boolean {
  * answer it, and what answers is on the local network. An IPv6 literal is an
  * address, not a name, and is judged above. A dotted public name that
  * resolves to a private address is the transport's to stop, through
- * canonicalFetch's guard, as for namesLocalOrPrivateHost.
+ * canonicalFetch's guard, as for namesThisMachineOrReservedHost.
  */
 export function namesSingleLabelHost(hostname: string): boolean {
   const host = canonicalizeHost(hostname);
@@ -73,18 +111,26 @@ export function namesSingleLabelHost(hostname: string): boolean {
  * read. Then: https, or plain http only to this machine (a request to anywhere
  * else would carry its headers, credentials included, in the clear), and no
  * user:password part, since a credential belongs in a `${secret:NAME}` header
- * where the status row and the approval card never show its value. The agent
- * may not add a server on this machine or the local network at all: an
- * address it chose could be LAX's own port or another local service. The
- * user may, in Settings.
+ * where the status row and the approval card never show its value. Nobody
+ * adds a cloud metadata endpoint, where a cloud server hands out its own
+ * credentials. The agent may not add a server on this machine or at a
+ * reserved address: an address it chose could be LAX's own port or another
+ * local service. The user may add one on this machine, in Settings. A device
+ * on the local network either may add (the owner's ruling, 2026-11-30); the
+ * agent's add goes to the user on a card that says the address is local
+ * (mcp-admin-tools.ts), except by a one-word name, which says nothing about
+ * where it is.
  */
 function remoteUrl(value: unknown, origin: MCPServerOrigin): { url: string } | { error: string } {
   const raw = typeof value === "string" ? value.trim() : "";
   if (DECEPTIVE_CHARS_RE.test(raw)) return { error: "url must not contain spaces, line breaks, or invisible or direction-changing characters" };
   let url: URL;
   try { url = new URL(raw); } catch { return { error: "url must be a full address, e.g. https://mcp.example.com/mcp" }; }
-  if (origin === "agent" && namesLocalOrPrivateHost(url.hostname)) {
-    return { error: "the agent cannot add a remote MCP server on this machine or the local network; the user can add it in Settings" };
+  if (isCloudMetadataHost(canonicalizeHost(url.hostname))) {
+    return { error: "url is a cloud metadata address, where a cloud server hands out its own credentials; no MCP server is added there" };
+  }
+  if (origin === "agent" && namesThisMachineOrReservedHost(url.hostname)) {
+    return { error: "the agent cannot add a remote MCP server on this machine or at a reserved address; the user can add one on this machine in Settings" };
   }
   if (origin === "agent" && namesSingleLabelHost(url.hostname)) {
     return { error: "the agent cannot add a remote MCP server by a one-word host name, which only a local network resolves; give its full public name" };

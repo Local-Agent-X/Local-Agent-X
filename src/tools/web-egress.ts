@@ -3,8 +3,12 @@ import type { RequestInit as UndiciRequestInit, Response as UndiciResponse } fro
 import { getInternalAgentToken } from "../rbac.js";
 import { USER_HINTS, type BlockAction, type ToolResult } from "../types.js";
 import { resolveAndPinHost, evaluateEgressForUrl, currentEgressAllowlist } from "../security/layer/index.js";
-import { isLoopbackHost, loopbackPinFor } from "../security/layer/ip-classification.js";
+import { canonicalizeHost, isLanAddress, isLocalNetworkName, isLoopbackHost, loopbackPinFor } from "../security/layer/ip-classification.js";
+import { isCloudMetadataHost } from "../security/layer/local-network-grant.js";
+import { isThisMachineHost } from "../security/layer/loopback-grant.js";
+import { loadEgressConfig } from "../security/layer/network-policy.js";
 import { reservedLoopbackPorts } from "../security/layer/security-config.js";
+import { isLocalOnlyMode } from "../local-only-policy.js";
 import { assertSendAllowed } from "../net/egress-send.js";
 import { fetchDeadline, type FetchDeadline } from "./fetch-deadline.js";
 
@@ -194,37 +198,51 @@ type PinLookupCallback = (
  *  path. Literal-IP SSRF is therefore enforced synchronously before connect by
  *  assertLiteralIpEgressAllowed, called on the initial URL and every redirect
  *  hop. (The literal pass-through below remains for the rare case undici does
- *  hand us a literal, and to keep this dispatcher self-consistent.) */
-export function createPinningDispatcher(): Agent {
-  return new Agent({
-    connect: {
-      lookup: (hostname: string, _opts: unknown, cb: PinLookupCallback) => {
-        // A loopback alias name is PINNED to the literal loopback address rather
-        // than resolved. Resolving would fail-closed on the loopback answer the
-        // name exists to give (re-breaking the localhost:<devPort> fetch one
-        // layer below the policy gate that just allowed it), and pinning to the
-        // literal is strictly STRONGER than resolving: a poisoned hosts entry
-        // cannot redirect these names off-box. Authorization already happened —
-        // assertLiteralIpEgressAllowed runs the port-checked policy on these
-        // names on the initial URL and every redirect hop.
-        const bare = hostname.replace(/^\[/, "").replace(/\]$/, "").toLowerCase();
-        const loopback = loopbackPinFor(bare);
-        if (loopback) {
-          cb(null, [loopback]);
-          return;
-        }
-        resolveAndPinHost(hostname, currentEgressAllowlist()).then((r) => {
-          if (!r.ok) { cb(new Error(r.reason), []); return; }
-          if (r.pin === null) {
-            const family = hostname.includes(":") ? 6 : 4;
-            cb(null, [{ address: hostname, family }]);
-          } else {
-            cb(null, [{ address: r.pin.address, family: r.pin.family }]);
-          }
-        }).catch((e) => cb(e instanceof Error ? e : new Error(String(e)), []));
-      },
-    },
-  });
+ *  hand us a literal, and to keep this dispatcher self-consistent.)
+ *
+ *  `approvedName`: a host name whose own approval lets it answer with a
+ *  device on the local network (see pinningLookup). */
+export function createPinningDispatcher(approvedName?: string): Agent {
+  return new Agent({ connect: { lookup: pinningLookup(approvedName) } });
+}
+
+/** A LAN answer an approved name may give: never this machine's own address, never a cloud metadata endpoint. */
+const approvedLanAnswer = (ip: string): boolean => !isThisMachineHost(ip) && !isCloudMetadataHost(canonicalizeHost(ip));
+
+/**
+ * The pinning dispatcher's connect-time lookup. Every name is resolved and
+ * pinned by resolveAndPinHost; `approvedName` alone (canonicalFetch's
+ * allowPrivateOrigin, the one host an approved MCP server was configured by)
+ * may answer with a local-network address, and only that name: the exception
+ * follows the spelling the user approved, never whatever else resolves there.
+ */
+export function pinningLookup(approvedName?: string): (hostname: string, opts: unknown, cb: PinLookupCallback) => void {
+  return (hostname, _opts, cb) => {
+    // A loopback alias name is PINNED to the literal loopback address rather
+    // than resolved. Resolving would fail-closed on the loopback answer the
+    // name exists to give (re-breaking the localhost:<devPort> fetch one
+    // layer below the policy gate that just allowed it), and pinning to the
+    // literal is strictly STRONGER than resolving: a poisoned hosts entry
+    // cannot redirect these names off-box. Authorization already happened —
+    // assertLiteralIpEgressAllowed runs the port-checked policy on these
+    // names on the initial URL and every redirect hop.
+    const bare = hostname.replace(/^\[/, "").replace(/\]$/, "").toLowerCase();
+    const loopback = loopbackPinFor(bare);
+    if (loopback) {
+      cb(null, [loopback]);
+      return;
+    }
+    const lan = approvedName !== undefined && canonicalizeHost(hostname) === approvedName ? approvedLanAnswer : undefined;
+    resolveAndPinHost(hostname, currentEgressAllowlist(), lan).then((r) => {
+      if (!r.ok) { cb(new Error(r.reason), []); return; }
+      if (r.pin === null) {
+        const family = hostname.includes(":") ? 6 : 4;
+        cb(null, [{ address: hostname, family }]);
+      } else {
+        cb(null, [{ address: r.pin.address, family: r.pin.family }]);
+      }
+    }).catch((e) => cb(e instanceof Error ? e : new Error(String(e)), []));
+  };
 }
 
 const CREDENTIAL_HEADERS = new Set(["authorization", "proxy-authorization", "cookie", "api-key", "private-token"]);
@@ -271,6 +289,20 @@ export interface CanonicalFetchOptions {
    *  model's argument. A configured URL that is not loopback, a reserved port,
    *  and every redirect hop get the full policy. */
   operatorLocalService?: string;
+  /**
+   * The address of an MCP server the user approved (added in Settings, or the
+   * agent's add through its approval card): requests to exactly its origin
+   * (scheme, host and port) may reach a device on the local network (a
+   * private, shared, link-local or unique-local address, or a `.local`-style
+   * name), and a name it was configured by may resolve to one. Under strict
+   * web access the allowlist still decides the host, and strict local-only
+   * mode refuses it as any host off this machine. Never this machine (its
+   * grant is operatorLocalService), never a cloud metadata endpoint, and
+   * never any other origin: a redirect hop off it, to another private
+   * address included, gets the full policy. Set only by the MCP remote
+   * transports and that server's sign-in requests, from its stored entry.
+   */
+  allowPrivateOrigin?: string;
   /** Called with the target before a redirect to another origin is followed;
    *  throw to stop there, so nothing is sent to that origin (http_request: a
    *  secret the request carries is not approved at the new origin). */
@@ -291,6 +323,49 @@ function onOperatorLocalService(url: string, service: string | undefined): boole
   const host = base.hostname.replace(/^\[/, "").replace(/\]$/, "").toLowerCase();
   const port = base.port || (base.protocol === "https:" ? "443" : "80");
   return target.origin === base.origin && isLoopbackHost(host) && !reservedLoopbackPorts().has(port);
+}
+
+/**
+ * The host `url` names when it is on the approved private origin (see
+ * CanonicalFetchOptions.allowPrivateOrigin), canonicalized, or null: another
+ * origin, this machine, or a cloud metadata endpoint is never on it.
+ */
+function approvedPrivateHost(url: string, approved: string | undefined): string | null {
+  if (!approved) return null;
+  let target: URL;
+  let base: URL;
+  try { target = new URL(url); base = new URL(approved); } catch { return null; }
+  const host = canonicalizeHost(target.hostname);
+  if (target.origin !== base.origin || isThisMachineHost(host) || isCloudMetadataHost(host)) return null;
+  return host;
+}
+
+/**
+ * Whether `url` is a local-network device on the approved private origin
+ * that the policy checks would refuse as one, and need not: under permissive
+ * web access it passes them. Under strict web access it is judged as any
+ * host is, the allowlist deciding (an allowed device passes there too).
+ * Under strict local-only mode it is judged as any host is too, and refused:
+ * that boundary is the user's, above every grant.
+ */
+function privateDeviceApproved(url: string, approved: string | undefined): boolean {
+  const host = approvedPrivateHost(url, approved);
+  if (host === null || !(isLanAddress(host) || isLocalNetworkName(host))) return false;
+  return !isLocalOnlyMode() && loadEgressConfig().mode !== "strict";
+}
+
+/**
+ * The dispatcher for one hop: the shared one, or, for a name on the approved
+ * private origin, one whose DNS pin lets that exact name answer with a
+ * device on the local network. One per name, kept like the shared one.
+ */
+const approvedNameDispatchers = new Map<string, Agent>();
+function dispatcherFor(url: string, approved: string | undefined): Agent {
+  const host = approvedPrivateHost(url, approved);
+  if (host === null || isLiteralIpHost(host)) return pinnedDispatcher();
+  let d = approvedNameDispatchers.get(host);
+  if (!d) { d = createPinningDispatcher(host); approvedNameDispatchers.set(host, d); }
+  return d;
 }
 
 /** Schemes a canonicalFetch is allowed to dial. A redirect that bounces to
@@ -372,15 +447,18 @@ async function fetchEveryHop(url: string, opts: CanonicalFetchOptions, signal: A
     headers: opts.headers ?? {},
     signal,
     redirect: "manual",
-    dispatcher: pinnedDispatcher(),
+    dispatcher: dispatcherFor(currentUrl, opts.allowPrivateOrigin),
   };
 
   // Pre-connect checks on the INITIAL url: scheme, the web-access policy for
   // a hostname (strict-mode allowlist), and literal-IP SSRF (the pinning
-  // dispatcher's connect.lookup never fires for a literal IP).
+  // dispatcher's connect.lookup never fires for a literal IP). An approved
+  // MCP server's local-network device passes the last two (allowPrivateOrigin).
   assertHttpScheme(currentUrl);
-  assertInitialEgressAllowed(currentUrl);
-  if (!onOperatorLocalService(currentUrl, opts.operatorLocalService)) await assertLiteralIpEgressAllowed(currentUrl);
+  if (!privateDeviceApproved(currentUrl, opts.allowPrivateOrigin)) {
+    assertInitialEgressAllowed(currentUrl);
+    if (!onOperatorLocalService(currentUrl, opts.operatorLocalService)) await assertLiteralIpEgressAllowed(currentUrl);
+  }
   // The bytes themselves, judged before they leave (net/egress-send.ts).
   await assertSendAllowed(currentUrl, fetchOpts.body as string | FormData | undefined, opts.approvedSecretValues);
   let r = await undiciFetch(currentUrl, fetchOpts);
@@ -391,9 +469,13 @@ async function fetchEveryHop(url: string, opts: CanonicalFetchOptions, signal: A
     // Validate the redirect target BEFORE following: scheme, cross-host egress
     // allowlist, and literal-IP SSRF on every hop (same-host included — a 302
     // to a literal private/metadata/NAT64/6to4 IP bypasses the dispatcher).
+    // A hop is on the approved private origin or it gets the full policy: a
+    // redirect to any other private address is refused as for any caller.
     assertHttpScheme(location);
-    assertRedirectEgressAllowed(currentUrl, location);
-    await assertLiteralIpEgressAllowed(location);
+    if (!privateDeviceApproved(location, opts.allowPrivateOrigin)) {
+      assertRedirectEgressAllowed(currentUrl, location);
+      await assertLiteralIpEgressAllowed(location);
+    }
     // A provider's bearer (an image API key, a subscription token) is for the
     // origin it was sent to: a hop to another origin goes without it, and the
     // caller may refuse the hop outright first.
@@ -409,6 +491,7 @@ async function fetchEveryHop(url: string, opts: CanonicalFetchOptions, signal: A
       fetchOpts.body = undefined;
     }
     currentUrl = location;
+    fetchOpts.dispatcher = dispatcherFor(currentUrl, opts.allowPrivateOrigin);
     await assertSendAllowed(currentUrl, fetchOpts.body as string | FormData | undefined, opts.approvedSecretValues);
     r = await undiciFetch(currentUrl, fetchOpts);
     redirects++;

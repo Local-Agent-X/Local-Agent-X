@@ -106,6 +106,25 @@ describe("the reason an mcp_add_server call is put to the user", () => {
     );
   });
 
+  // Owner's ruling 2026-11-30: an agent may add a server on the home network,
+  // only through a card that says plainly the address is on the local network.
+  it.each([
+    ["https://10.1.2.3:8443/mcp", "10.1.2.3"],
+    ["https://192.168.1.50/mcp", "192.168.1.50"],
+    ["https://[fd12:3456::5]/mcp", "fd12:3456::5"],
+    ["https://[fe80::1]/mcp", "fe80::1"],
+    ["https://nas.local/mcp", "nas.local"],
+  ])("says plainly that %s is a device on the local network", (url, device) => {
+    const reason = reasonFor({ ...REMOTE, url }) ?? "";
+    expect(reason).toContain(`\nHost: ${new URL(url).host}\n${device} is a device on your local network, not a site on the internet. `
+      + "Approving lets LAX reach it for this server only.\nAddress: ");
+  });
+
+  it("says nothing about the local network for a public address", () => {
+    expect(reasonFor(REMOTE)).not.toContain("local network");
+    expect(reasonFor({ ...REMOTE, url: "https://8.8.8.8/mcp" })).not.toContain("local network");
+  });
+
   it("names every header a remote server would be sent, and every secret those headers carry", () => {
     const reason = reasonFor({ ...REMOTE, headers: { Authorization: "Bearer ${secret:DOCS_TOKEN}", "X-Team": "${secret:TEAM_ID}", Accept: "json" } });
     expect(reason).toContain("\nAddress: https://mcp.example.com/mcp\n");
@@ -206,6 +225,26 @@ describe("approval of an mcp_add_server call that hands over a secret", () => {
     expect(approval.kind).toBe("continue");
     expect(cards).toHaveLength(1);
     expect(cards[0].context).toContain("https://mcp.example.com/mcp");
+  });
+
+  it.each(["Power", "Autonomous"] as const)("puts a 10.x server to the user on %s with the local-network wording, and runs it only once approved", async (profile) => {
+    const lan = { name: "hub", url: "https://10.0.0.7:8443/mcp" };
+    const cards: Array<Extract<ServerEvent, { type: "approval_requested" }>> = [];
+    const declined = await dispatch(lan, {
+      sessionId: session(profile),
+      onEvent: (e) => { if (e.type === "approval_requested") { cards.push(e); getApprovalManager().resolveApproval(e.approvalId, false); } },
+    });
+    expect(declined.approval.kind).toBe("halt");
+    expect(declined.c.allowed).toBe(false);
+    const approved = await dispatch(lan, {
+      sessionId: session(profile),
+      onEvent: (e) => { if (e.type === "approval_requested") { cards.push(e); getApprovalManager().resolveApproval(e.approvalId, true); } },
+    });
+    expect(approved.approval.kind).toBe("continue");
+    expect(cards).toHaveLength(2);
+    for (const card of cards) expect(card.context).toContain("10.0.0.7 is a device on your local network");
+    const unattended = await dispatch(lan, { sessionId: session(profile), callContext: "cron" });
+    expect(unattended.approval.kind).toBe("halt");
   });
 
   it("does not add a remote server when the user declines, or when nobody can be asked", async () => {

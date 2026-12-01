@@ -58,6 +58,10 @@ async function lookupAll(host: string): Promise<Array<{ address: string; family:
  *    `trustedNames` (the web-access allowlist) may resolve to a LAN address,
  *    the user having allowed that device by name.
  *    A caller that passes no list gets the strict rule.
+ *    `approvedLanAnswer`: the one other exception, for a dialer that holds
+ *    its own approval of this exact name (canonicalFetch's allowPrivateOrigin,
+ *    an MCP server the user approved): a LAN answer it accepts passes, any
+ *    name. Loopback and reserved answers stay refused either way.
  *  - DNS failure or timeout: fail-closed (ok: false), the cause in the reason.
  *
  *  NOTE: loopback stays fail-closed here even for the `localhost` alias family,
@@ -65,7 +69,9 @@ async function lookupAll(host: string): Promise<Array<{ address: string; family:
  *  self-port / localServicePorts grant. Callers that legitimately dial a
  *  loopback alias authorize it against evaluateWebFetch (which does see the
  *  port) and skip this resolve — see web-egress.ts createPinningDispatcher. */
-export async function resolveAndPinHost(host: string, trustedNames: ReadonlySet<string> = new Set()): Promise<
+export async function resolveAndPinHost(
+  host: string, trustedNames: ReadonlySet<string> = new Set(), approvedLanAnswer?: (ip: string) => boolean,
+): Promise<
   | { ok: true; pin: { address: string; family: 4 | 6 } | null }
   | { ok: false; reason: string }
 > {
@@ -134,7 +140,7 @@ export async function resolveAndPinHost(host: string, trustedNames: ReadonlySet<
   // wildcard either; loopback and reserved answers stay refused.
   const userDevice = isLocalNetworkName(host) && trustedNames.has(host);
   const refusedAnswer = (ip: string, isPrivate: (ip: string) => boolean) =>
-    isPrivate(ip) && !(userDevice && isLanAddress(ip));
+    isPrivate(ip) && !(isLanAddress(ip) && (userDevice || approvedLanAnswer?.(ip) === true));
   const notAllowedYet = isLocalNetworkName(host)
     ? ` If ${host} is a device on the user's own network, the user can allow it in Settings → Security → Web access.`
     : ` If it is a device on the user's own network, the user can allow its address in Settings → Security → Web access.`;

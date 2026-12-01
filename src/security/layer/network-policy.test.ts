@@ -289,6 +289,10 @@ describe("evaluateWebFetch — operator-named local runtime carve-out (C7)", () 
   it("cloud metadata stays blocked even when named (link-local IP and .internal alias)", () => {
     expect(named("http://169.254.169.254:80/", ["169.254.169.254:80"]).allowed).toBe(false);
     expect(named("http://metadata.google.internal:80/", ["metadata.google.internal:80"]).allowed).toBe(false);
+    // Every address on the one list (local-network-grant.ts isCloudMetadataHost), not just the common one.
+    for (const entry of ["169.254.170.2:80", "100.100.100.200:80", "[fd20:ce::254]:80", "[fd00:ec2::254]:80"]) {
+      expect(named(`http://${entry}/`, [entry]).allowed, entry).toBe(false);
+    }
   });
 
   it("blocked hostnames stay blocked even when named (localhost is not a nameable entry)", () => {

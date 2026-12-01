@@ -3,7 +3,7 @@ import { isRemoteMcpServer, type MCPRemoteServerConfig, type MCPServerConfig } f
 import type { ToolCallContext } from "../tool-execution/context.js";
 import { addApprovalReason } from "../tool-execution/approval-card-text.js";
 import { MCPManager, expandPlaceholders } from "../mcp-client/index.js";
-import { parseRemoteMcpServer } from "../mcp-client/remote-config.js";
+import { localNetworkHost, parseRemoteMcpServer } from "../mcp-client/remote-config.js";
 import { MCP_SERVER_CATALOG, findMcpCatalogEntry, mcpCatalogAddInput } from "../mcp-client/catalog.js";
 import { evaluateEgressForUrl } from "../security/layer/index.js";
 import { wrapExternalContent } from "../sanitize.js";
@@ -152,15 +152,21 @@ function cardHeaderValue(value: string): string {
  * The card for a remote server the agent adds: always asked. It names the
  * host on a line of its own in the form a transport contacts (punycode, so a
  * look-alike name cannot pass for another), the whole stored address, every
- * header sent there, and any saved secret those headers carry.
+ * header sent there, and any saved secret those headers carry. A device on
+ * the local network is said to be one, in plain words (the owner's ruling,
+ * 2026-11-30): approving lets LAX reach that device for this server.
  */
 function remoteAddReason(name: string, config: MCPRemoteServerConfig, secrets: string[]): string {
   const one = secrets.length === 1;
   const headers = Object.entries(config.headers ?? {}).map(([header, value]) => `\nHeader ${header}: ${cardHeaderValue(value)}`).join("");
   const sends = secrets.length === 0 ? ""
     : `\nEvery request to it would carry your saved ${one ? "secret" : "secrets"} ${secrets.join(", ")}.`;
+  const url = new URL(config.url);
+  const device = localNetworkHost(url.hostname);
+  const local = device === null ? ""
+    : `\n${device} is a device on your local network, not a site on the internet. Approving lets LAX reach it for this server only.`;
   return `The agent wants to connect the remote MCP server "${name}".`
-    + `\nHost: ${new URL(config.url).host}`
+    + `\nHost: ${url.host}${local}`
     + `\nAddress: ${config.url}${headers}${sends}`
     + "\nIts tools would become available to the agent, and what the agent sends them goes to that address. "
     + "Approve it only if you asked to connect this server.";
@@ -229,7 +235,7 @@ export function createMcpAdminTools(): ToolDefinition[] {
       "${secret:POSTGRES_URL}); " +
       "puppeteer (npx -y @modelcontextprotocol/server-puppeteer, no secret). Use executionMode=sandboxed. " +
       "Trusted host execution can only be added and approved by the user in authenticated Settings. " +
-      "For a server hosted elsewhere, give url (a public https address; not this machine or the local network) instead of command, with any credential as a header " +
+      "For a server hosted elsewhere, give url (an https address, on the internet or a device on the user's local network; never this machine) instead of command, with any credential as a header " +
       "(e.g. {\"Authorization\": \"Bearer ${secret:NAME}\"}); the user is always asked to approve a remote server. " +
       "For a server in LAX's catalog, give only name and catalogId instead: it fills in the vendor's own address, transport and sign-in " +
       `(catalog ids: ${MCP_SERVER_CATALOG.map(e => e.id).join(", ")}); the user is asked to approve every catalog add. ` +

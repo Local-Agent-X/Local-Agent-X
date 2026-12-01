@@ -183,7 +183,8 @@ describe("mcp_add_server — a remote server", () => {
       "https://evil.example/‮moc.buhtig",
       "https://gіthub.com/mcp",
       "http://[::1]:7007/mcp",
-      "https://192.168.1.1/mcp",
+      "https://169.254.169.254/mcp",
+      "https://router/mcp",
     ];
     for (const [i, url] of urls.entries()) {
       const r = await tool.execute({ name: `refused${i}`, url });

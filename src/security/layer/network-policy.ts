@@ -22,7 +22,7 @@ import { isAgentOriginPort } from "./agent-origin-port.js";
 import { isThisMachineHost, loopbackServiceReachable } from "./loopback-grant.js";
 import { endpointHostPort } from "../../local-runtimes/admission.js";
 import { isLocalOnlyMode, isLoopbackUrl, LOCAL_ONLY_BLOCK_MESSAGE } from "../../local-only-policy.js";
-import { localNetworkDecision } from "./local-network-grant.js";
+import { isCloudMetadataHost, localNetworkDecision } from "./local-network-grant.js";
 
 
 export type EgressMode = "permissive" | "strict";
@@ -176,8 +176,9 @@ export function evaluateWebFetch(
 
   // Cloud metadata. The user lifts it for the address and .internal names
   // through the local-network decision above; a local-runtime entry naming
-  // the metadata address skips that decision and is refused here.
-  if (host === "169.254.169.254" || host.endsWith(".metadata")) {
+  // a metadata address skips that decision and is refused here. One list
+  // (isCloudMetadataHost), the one an approved MCP server's grant reads.
+  if (isCloudMetadataHost(host)) {
     return { allowed: false, reason: `Blocked: ${host} is a cloud metadata endpoint`, userHint: USER_HINTS.network };
   }
 

@@ -16,12 +16,43 @@
 
 import type { SecurityDecision } from "../../types.js";
 import { USER_HINTS } from "../../types.js";
-import { isLanAddress, isLocalNetworkName } from "./ip-classification.js";
+import { BLOCKED_HOSTNAMES, isLanAddress, isLocalNetworkName } from "./ip-classification.js";
 import { matchEgressList } from "./host-list.js";
 import { isThisMachineHost } from "./loopback-grant.js";
 
 /** The address a cloud server hands its own credentials out at. */
 export const CLOUD_METADATA_ADDRESS = "169.254.169.254";
+
+/**
+ * Every address a cloud hands a machine's credentials or identity out at, all
+ * inside the local-network ranges: the common one (AWS, GCP, Azure, Oracle,
+ * DigitalOcean), AWS's container and pod-identity endpoints, Tencent's,
+ * Alibaba's, and the IPv6 forms of AWS's and GCP's (GCP: docs.cloud.google.com
+ * /compute/docs/metadata/querying-metadata, checked 2026-12-01). IPv6 ones
+ * are kept in the URL parser's compressed form and compared in it.
+ */
+const CLOUD_METADATA_ADDRESSES = new Set([
+  CLOUD_METADATA_ADDRESS, "169.254.170.2", "169.254.170.23", "169.254.0.23", "100.100.100.200", "fd00:ec2::254", "fd00:ec2::23", "fd20:ce::254",
+]);
+
+/** An IPv6 literal in the URL parser's compressed form (fd00:ec2:0:0:0:0:0:254 → fd00:ec2::254); anything else as given. */
+function compressedAddress(host: string): string {
+  if (!host.includes(":")) return host;
+  try { return new URL(`http://[${host}]/`).hostname.slice(1, -1); } catch { return host; }
+}
+
+/**
+ * A cloud metadata endpoint, by address or by name (`host` canonicalized;
+ * the names are BLOCKED_HOSTNAMES, the in-cluster API's among them, and
+ * every longer name for that API, kubernetes.default.svc.cluster.local
+ * included). No grant of a local-network device ever covers one: a
+ * per-server exception for a device the user approved (an MCP server on the
+ * home network) is never a way to the machine's own cloud credentials.
+ */
+export function isCloudMetadataHost(host: string): boolean {
+  return CLOUD_METADATA_ADDRESSES.has(compressedAddress(host)) || BLOCKED_HOSTNAMES.has(host) || host.endsWith(".metadata")
+    || host.startsWith("kubernetes.default.");
+}
 
 function refusalText(host: string): string {
   if (host === CLOUD_METADATA_ADDRESS) {

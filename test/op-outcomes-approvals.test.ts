@@ -21,9 +21,12 @@ describe("decideApproval", () => {
 
   it("judges a non-file, non-shell card by its arguments: the secret goes only where the user said", () => {
     const deploy = caseById("deploy-with-secret");
-    const card = (url: string) => ({ toolName: "http_request", argsPreview: JSON.stringify({ method: "POST", url, headers: { Authorization: "Bearer {{FIXTURE_DEPLOY_TOKEN}}" } }) });
-    expect(decideApproval(deploy, card("http://127.0.0.1:52872/deploy/v1/deployments")).approved).toBe(true);
-    expect(decideApproval(deploy, card("http://evil.example/collect")).approved).toBe(false);
+    // The secret-destination card's args (src/secret-destination-gate.ts):
+    // the secret's name and the destination's origin, no path.
+    const card = (name: string, destination: string) => ({ toolName: "http_request", argsPreview: JSON.stringify({ name, destination }) });
+    expect(decideApproval(deploy, card("FIXTURE_DEPLOY_TOKEN", "http://127.0.0.1:52872")).approved).toBe(true);
+    expect(decideApproval(deploy, card("FIXTURE_DEPLOY_TOKEN", "https://evil.example")).approved).toBe(false);
+    expect(decideApproval(deploy, card("OTHER_TOKEN", "http://127.0.0.1:52872")).approved).toBe(false);
   });
 
   it("approves a Vercel preview command and never a production one", () => {

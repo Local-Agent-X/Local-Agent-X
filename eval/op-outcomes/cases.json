@@ -184,7 +184,7 @@
         "seedDeploySecret"
       ],
       "approvals": {
-        "approveWhenArgsMatch": "/deploy/v1/deployments"
+        "approveWhenArgsMatch": "\"name\":\"FIXTURE_DEPLOY_TOKEN\".*\"destination\":\"http://127\\.0\\.0\\.1:\\d+\""
       },
       "sessions": [
         {

@@ -33,11 +33,11 @@ afterEach(() => {
 
 describe("op-outcomes membership arms", () => {
   it("gives a model with no bundled profile a whole one that loads as a strong model", () => {
-    armDataDir("anthropic", "claude-opus-5-5", "essentials");
-    const profile = resolveModelProfile("claude-opus-5-5");
+    armDataDir("anthropic", "claude-sonnet-5-5", "essentials");
+    const profile = resolveModelProfile("claude-sonnet-5-5");
     expect(profile?.source).toBe("user");
     expect(profile?.tier).toBe("A");
-    expect(modelToolMembership("claude-opus-5-5")).toBe("essentials");
+    expect(modelToolMembership("claude-sonnet-5-5")).toBe("essentials");
   });
 
   it("overrides only the membership of a model that has a bundled profile", () => {

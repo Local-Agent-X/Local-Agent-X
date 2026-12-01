@@ -110,7 +110,9 @@ describe("EXP-18 tool membership", () => {
   });
 
   it("an unprofiled strong model is untouched — the whole catalog, as before", async () => {
-    const set = await turn("claude-opus-5-5", "delete the old build folder");
+    // claude-opus-5-5 has a bundled profile since 2026-12-01 (slim set by
+    // default); claude-sonnet-5-5 has none.
+    const set = await turn("claude-sonnet-5-5", "delete the old build folder");
     expect(set.length).toBeGreaterThan(60);
   });
 
@@ -133,5 +135,17 @@ describe("EXP-18 tool membership", () => {
     // A strong profile that says catalog is the unprofiled behaviour.
     declareProfile("strong-catalog-test", "catalog", "A");
     expect((await turn("strong-catalog-test", "delete the old build folder")).length).toBeGreaterThan(60);
+  });
+
+  // 2026-12-01: the default models ship the slim set (config/model-profiles,
+  // measured on the op-outcomes dev split and eval/tool-discovery).
+  it.each(["claude-opus-5-5", "gpt-6.2-sol", "grok-4.7"])("%s ships the slim set by default, setting included", async (model) => {
+    _resetModelProfilesForTests();
+    expect(resolveModelProfile(model)?.source).toBe("bundled");
+    const set = await turn(model, "switch to dark mode");
+    expect(set.length).toBeLessThan(50);
+    expect(set).toContain("setting");
+    expect(set).toContain("tool_search");
+    expect(set).not.toContain("extra_tool_39");
   });
 });

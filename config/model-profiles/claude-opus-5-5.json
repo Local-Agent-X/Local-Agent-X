@@ -1,0 +1,75 @@
+{
+  "id": "claude-opus-5-5",
+  "runtime": {
+    "name": "anthropic",
+    "version": null,
+    "weightQuant": null,
+    "kvCacheQuant": null
+  },
+  "tier": "A",
+  "contextWindow": 1000000,
+  "usableContext": 800000,
+  "nativeToolCalls": true,
+  "structuredOutput": "native_tools",
+  "supportedCombos": {
+    "toolsAndSchema": true,
+    "schemaAndThinking": true,
+    "toolsAndThinking": true
+  },
+  "parallelToolCalls": true,
+  "thinking": {
+    "supported": true,
+    "mode": "all",
+    "budgetTokens": null,
+    "budgetMechanism": "native"
+  },
+  "sampling": {
+    "toolStep": {
+      "temperature": null,
+      "topP": null,
+      "topK": null,
+      "minP": null,
+      "repeatPenalty": null,
+      "presencePenalty": null
+    },
+    "diverse": {
+      "temperature": null,
+      "topP": null,
+      "topK": null,
+      "minP": null,
+      "repeatPenalty": null,
+      "presencePenalty": null
+    },
+    "source": "Codex subscription route; LAX sends no sampling overrides to it. Recorded, not tuned."
+  },
+  "maxTokens": {
+    "toolCall": 16384,
+    "contentTool": 16384,
+    "planOrReport": 16384
+  },
+  "toolRouting": "message",
+  "stablePrefix": false,
+  "nudgeInToolDescription": false,
+  "toolMembership": "essentials",
+  "maxToolsExposed": 30,
+  "toolsPerTurn": null,
+  "fewShotExamples": 0,
+  "stateBlock": true,
+  "stepScopedContext": false,
+  "criticPass": {
+    "plan": false,
+    "riskyActions": false
+  },
+  "bestOfN": {
+    "toolStep": 1,
+    "planning": 1,
+    "riskyActions": 1
+  },
+  "roles": {
+    "router": null,
+    "planner": null,
+    "coder": null
+  },
+  "kernelPolicy": "workspace-assistant",
+  "notes": "Slim tool set (2026-12-01): the ONLY field that departs from an unprofiled strong model is toolMembership (\"essentials\" = the medium essential set, ranks 1-39, plus the message picks). Measured on the op-outcomes dev split x3 (all tools vs slim: Opus 80/96 vs 82/96, GPT 6.2 42/50 vs 41/50 before its usage limit, Grok 81/96 vs 81/96, gates 0/0) at 33-40% fewer prompt tokens per task, and on eval/tool-discovery (58 everyday requests; Opus 54 vs 54, GPT 54 vs 54, Grok 58 vs 56). The other fields are the accessor defaults; contextWindow is read only by the local-runtimes cache."
+}

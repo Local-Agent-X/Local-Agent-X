@@ -71,6 +71,23 @@ describe("canonical inbound channel runner", () => {
     expect(acknowledgeInboundDelivery).toHaveBeenCalledWith(claim, true);
   });
 
+  it("replies with the closing recap of a turn that answered only there, not \"Done.\"", async () => {
+    runChatTurn.mockImplementation(async ({ sseSink }) => {
+      sseSink({ type: "chat_op_started", opId: "op-1" });
+      sseSink({ type: "tool_start", toolName: "bash" });
+      sseSink({ type: "tool_end", toolName: "bash", result: "41" });
+      sseSink({ type: "tool_start", toolName: "wrap_up" });
+      sseSink({ type: "tool_end", toolName: "wrap_up", result: "Shown.", metadata: { wrapUp: { recap: "There are 41 items.", ask: "Delete the scratch files?", actions: ["Yes", "No"] } } });
+    });
+    const run = createInboundChannelRunner({ getContext: async () => context });
+    await run("telegram", { from: "42", name: "Peter", text: "count them", sessionId: "telegram-42", deliveryId: "d1", deliveryFingerprint: "wire" });
+    // `speakable` is the raw answer; `text` is the same after Telegram's markdown escaping.
+    expect(markInboundResponseReady).toHaveBeenCalledWith(claim, {
+      text: "There are 41 items\\.\n\nDelete the scratch files? \\(Yes / No\\)",
+      speakable: "There are 41 items.\n\nDelete the scratch files? (Yes / No)",
+    });
+  });
+
   it("tells the turn who sent the message: the bridge's owner, or the person by name", async () => {
     const run = createInboundChannelRunner({ getContext: async () => context });
     const from = (id: string, name: string) => ({ from: id, name, text: "hi", sessionId: `whatsapp-${id}` });

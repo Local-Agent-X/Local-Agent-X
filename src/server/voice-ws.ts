@@ -14,6 +14,7 @@ import type { ToolPolicy } from "../tool-policy/index.js";
 import type { RBACManager } from "../rbac.js";
 import { createLogger } from "../logger.js";
 import { VoiceTurnHygiene } from "./voice-turn-hygiene.js";
+import { closingAnswerOf } from "../tools/wrap-up.js";
 import { warmModel } from "../local-runtimes/residency.js";
 import { createPromptTelemetry } from "../prompt-telemetry.js";
 import { buildVoicePromptSplit } from "./voice-prompt-plan.js";
@@ -234,6 +235,11 @@ export async function setupVoiceWs(deps: {
         } else if (event.type === "visual" && onVisual) {
           // Forward the visual directive through to the voice WebSocket.
           onVisual(event.kind, event.value, event.durationMs);
+        } else if (event.type === "tool_end" && event.toolName === "wrap_up") {
+          // The turn's closing answer rides wrap_up's recap, not the stream;
+          // a turn that answered only there was silent on voice.
+          const closing = closingAnswerOf(event);
+          if (closing) onDelta(hygiene.said(`\n\n${closing}`));
         } else if (event.type === "tool_end" && onCard && isCardMetadata(event.metadata)) {
           // A card the agent showed: drawn in the chat as the reply is spoken.
           onCard(event.metadata.card);

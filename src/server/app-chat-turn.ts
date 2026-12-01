@@ -46,6 +46,7 @@ import { abortTurn, hasActiveTurn } from "../session/turn-lock.js";
 import { expandSlashCommand } from "../slash-commands.js";
 import type { ServerContext } from "../server-context.js";
 import type { ServerEvent } from "../types.js";
+import { closingAnswerOf } from "../tools/wrap-up.js";
 import { agentBindings } from "../session/agent-binding.js";
 import { listPersonalAgents } from "../agents/personal.js";
 
@@ -200,6 +201,7 @@ export function bindAppThread(appId: string, thread: string, agentId: string): A
  */
 export async function runAppChatTurn(ctx: ServerContext, turn: AppChatTurn, send: (event: AppChatEvent) => void): Promise<void> {
   const sessionId = appChatSessionId(turn.appId, turn.thread);
+  let sentText = false;
   try {
     recordExternalIngestion(sessionId);
     if (turn.agent) send({ type: "agent", ...turn.agent });
@@ -211,8 +213,18 @@ export async function runAppChatTurn(ctx: ServerContext, turn: AppChatTurn, send
       ctx,
       requestRole: "operator",
       sseSink: (event) => {
+        // The closing answer of a turn that ended with wrap_up rides its
+        // recap, not the stream; a page that read only the stream showed nothing.
+        const closing = closingAnswerOf(event);
+        if (closing) {
+          send({ type: "delta", text: sentText ? `\n\n${closing}` : closing });
+          sentText = true;
+          return;
+        }
         const page = toPageEvent(event);
-        if (page) send(page);
+        if (!page) return;
+        if ((page.type === "delta" || page.type === "replace") && page.text.length > 0) sentText = true;
+        send(page);
       },
       channel: "api",
       bridgeContext: appChatContext(turn.appId, turn.thread, turn.persona, turn.agent?.name),

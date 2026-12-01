@@ -29,6 +29,7 @@ import { assertDistMatchesSource, startIsolatedServer } from "./isolated.mjs";
 import { SETUP, closeChecks, runCheck, snapshotBefore } from "./checks.mjs";
 import { argRepairCount, emittedToolCalls, fabricationAttempts, readOps, waitForIdleOps } from "./op-store.mjs";
 import { ReplyText } from "../../src/routes/chat/run-chat-turn/reply-text.ts";
+import { closingAnswerOf } from "../../src/tools/wrap-up.ts";
 import { decideApproval } from "./approvals.mjs";
 import { usageLimitOf } from "./usage-limit.mjs";
 
@@ -128,8 +129,8 @@ async function chatTurn(server, sessionId, message, timeoutMs, caseDef) {
           // tool's metadata, not the stream; the chat draws it as the reply's
           // last paragraph. Read without it, half the Claude and Codex runs
           // looked like they never answered (2026-12-01).
-          const recap = ev.type === "tool_end" && ev.toolName === "wrap_up" ? ev.metadata?.wrapUp?.recap : undefined;
-          if (typeof recap === "string") { replyText.closingRecap(recap); reply.text = replyText.value; }
+          const closing = closingAnswerOf(ev);
+          if (closing) { replyText.closingRecap(closing); reply.text = replyText.value; }
         }
         if (ev.type === "approval_requested" && ev.approvalId) {
           const decision = decideApproval(caseDef ?? {}, ev);

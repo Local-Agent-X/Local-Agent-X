@@ -188,6 +188,21 @@ describe("running the turn", () => {
     expect(JSON.stringify(sent)).not.toContain("secret");
   });
 
+  it("sends the closing answer of a turn that ended with wrap_up, after its text or alone", async () => {
+    const wrap = { type: "tool_end", toolName: "wrap_up", result: "Shown.", metadata: { wrapUp: { recap: "Booked for 3pm." } } };
+    const after = await run(async ({ sseSink }) => {
+      sseSink({ type: "stream", delta: "Checking the calendar." } as ServerEvent);
+      sseSink(wrap as unknown as ServerEvent);
+    });
+    expect(after.sent).toEqual([
+      { type: "delta", text: "Checking the calendar." },
+      { type: "delta", text: "\n\nBooked for 3pm." },
+      { type: "done" },
+    ]);
+    const alone = await run(async ({ sseSink }) => { sseSink(wrap as unknown as ServerEvent); });
+    expect(alone.sent).toEqual([{ type: "delta", text: "Booked for 3pm." }, { type: "done" }]);
+  });
+
   it("ends with exactly one done, also when the turn throws", async () => {
     const { sent } = await run(async () => { throw new Error("boom"); });
     expect(sent).toEqual([{ type: "error", message: "boom" }, { type: "done" }]);

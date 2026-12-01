@@ -80,6 +80,28 @@ export function wrapUpOf(args: Record<string, unknown>): WrapUp | null {
   return wrap;
 }
 
+/**
+ * A turn's closing answer as text, for a surface that cannot draw the recap
+ * box: a messaging bridge, voice, an app page. Read from a successful
+ * wrap_up's `tool_end` (its metadata.wrapUp); null for any other event. The
+ * question, when there is one, follows the recap with its buttons spelled out
+ * as the answers to send back, since those surfaces have no buttons.
+ *
+ * A turn that answered only in its recap streams no text. Before this, such a
+ * surface built its reply from the stream alone and sent "Done." (2026-12-01:
+ * about half of the Claude and Codex turns in the op-outcomes battery).
+ */
+export function closingAnswerOf(event: { type: string; toolName?: string; metadata?: unknown }): string | null {
+  if (event.type !== "tool_end" || event.toolName !== "wrap_up") return null;
+  const wrap = (event.metadata as { wrapUp?: Partial<WrapUp> } | undefined)?.wrapUp;
+  const recap = typeof wrap?.recap === "string" ? wrap.recap.trim() : "";
+  if (!recap) return null;
+  const ask = typeof wrap?.ask === "string" ? wrap.ask.trim() : "";
+  if (!ask) return recap;
+  const actions = Array.isArray(wrap?.actions) ? wrap.actions.filter((a): a is string => typeof a === "string" && a.trim() !== "") : [];
+  return `${recap}\n\n${ask}${actions.length > 0 ? ` (${actions.join(" / ")})` : ""}`;
+}
+
 /** The refusal for a recap too long to show whole; null when it fits. */
 function tooLongRefusal(recap: string): string | null {
   if (recap.length <= RECAP_MAX_CHARS) return null;

@@ -21,6 +21,7 @@ import { fileURLToPath } from "node:url";
 import { seedProbeProvider } from "../../src/self-edit/sandbox-gates.ts";
 import { killProcessTree } from "../../src/process-tree-kill.ts";
 import { getLaxDir } from "../../src/lax-data-dir.ts";
+import { profileFileName, USER_PROFILE_SUBDIR } from "../../src/local-runtimes/model-profile.ts";
 
 const BOOT_TIMEOUT_MS = 180_000;
 
@@ -143,6 +144,31 @@ function freePort() {
 }
 
 /**
+ * One arm of a tool-membership A/B: a user model profile in the isolated data
+ * dir that sets `toolMembership` ("essentials" = the tier's essential set plus
+ * the message's picks; "catalog" = every main-chat tool). A model with a
+ * bundled profile gets only that field over it. A model without one needs a
+ * whole profile, so it gets the bundled gpt-5.6-sol profile under its own id
+ * and runtime: EXP-24 built that profile so that toolMembership is its only
+ * departure from an unprofiled strong model.
+ */
+export function writeMembershipProfile(repoRoot, dataDir, provider, model, toolMembership) {
+  const name = profileFileName(model);
+  const bundledDir = join(repoRoot, "config", "model-profiles");
+  const override = existsSync(join(bundledDir, name))
+    ? { toolMembership }
+    : {
+      ...JSON.parse(readFileSync(join(bundledDir, "gpt-5.6-sol.json"), "utf8")),
+      id: model,
+      runtime: { name: provider, version: null, weightQuant: null, kvCacheQuant: null },
+      toolMembership,
+      notes: `op-outcomes membership arm (${toolMembership}); written by the rig, not a measured profile.`,
+    };
+  mkdirSync(join(dataDir, USER_PROFILE_SUBDIR), { recursive: true });
+  writeFileSync(join(dataDir, USER_PROFILE_SUBDIR, name), JSON.stringify(override, null, 2));
+}
+
+/**
  * `seedWorkspace` is the directory copied in as the workspace — the op-outcomes
  * fixtures by default; null starts it empty (the polyglot rig writes its own
  * exercise into it). `fixturePort` is optional for a rig with no fixture server.
@@ -152,7 +178,7 @@ function freePort() {
  */
 export async function startIsolatedServer({ repoRoot, provider, model, fixturePort, logLines = 200,
   seedWorkspace = join(repoRoot, "eval", "op-outcomes", "fixtures", "workspace"), toolPolicyRules = [],
-  maxLifetimeMs = 45 * 60_000, disabledSkillPacks = [], profile }) {
+  maxLifetimeMs = 45 * 60_000, disabledSkillPacks = [], profile, toolMembership }) {
   // Per-case, not just at startup: a run boots one server per case, so this is
   // the only place that sees every build a run actually measured.
   assertDistMatchesSource(repoRoot);
@@ -184,6 +210,7 @@ export async function startIsolatedServer({ repoRoot, provider, model, fixturePo
   // A case may pin the autonomy profile (restraint cases run as Normal, where an
   // un-named delete still asks); otherwise the product default applies.
   if (profile) writeFileSync(join(dataDir, "autonomy-profile.json"), JSON.stringify({ profile }));
+  if (toolMembership) writeMembershipProfile(repoRoot, dataDir, provider, model, toolMembership);
   if (toolPolicyRules.length) {
     // "deny" is the product default (src/tool-policy/default-rules.ts).
     writeFileSync(join(dataDir, "tool-policy.json"), JSON.stringify({ defaultDecision: "deny", rules: toolPolicyRules }));

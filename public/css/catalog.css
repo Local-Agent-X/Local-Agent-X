@@ -91,3 +91,27 @@
 .cat-own { margin-top: 10px; }
 .cat-own > summary { font-size: .82rem; color: var(--accent); cursor: pointer; }
 .cat-own .field-input { width: 100%; margin-top: 8px; }
+
+/* Communication (settings-channels.js): the same rows and panel, one row per
+   chat app. Status tones: on, warn (waiting on the user), bad, busy, off,
+   setup. */
+#stab-whatsapp.tab-pane { max-width: 1040px; }
+.chan-list { max-width: 760px; margin-top: 14px; }
+.cat-state.chan-on, .chan-on { color: var(--ok); }
+.cat-state.chan-warn, .chan-warn { color: var(--warn); }
+.cat-state.chan-bad { color: var(--danger); }
+.cat-state.chan-busy, .cat-state.chan-off { color: var(--muted); }
+.cat-state.chan-setup { color: var(--accent); }
+.chan-panel-state { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; margin-top: 3px; font-size: .78rem; color: var(--muted); }
+.chan-label { display: block; margin: 10px 0 6px; font-size: .8rem; color: var(--muted); }
+.chan-field { width: 100%; }
+.chan-inline { display: flex; gap: 8px; }
+.chan-inline .chan-field { flex: 1; min-width: 0; }
+.chan-steps { margin: 0; padding-left: 20px; font-size: .84rem; line-height: 1.7; color: var(--text); }
+.chan-steps li + li { margin-top: 4px; }
+.chan-note { margin-top: 10px !important; font-size: .8rem !important; color: var(--muted) !important; }
+/* The QR code stays dark on white in every theme, and is never scaled past its
+   own pixels or cropped by a narrow column: a phone has to read it. */
+.chan-qr { margin: 16px 0 4px; padding: 16px; text-align: center; background: #fff; border: 1px solid var(--border); border-radius: 12px; }
+.chan-qr img { display: block; width: 100%; max-width: 280px; height: auto; margin: 0 auto; image-rendering: pixelated; }
+.chan-qr figcaption { margin-top: 10px; font-size: .78rem; line-height: 1.5; color: #3a3a3a; }

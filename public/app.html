@@ -38,7 +38,7 @@
 <link rel="icon" type="image/x-icon" href="/favicon.ico"/>
 <link rel="icon" type="image/png" sizes="192x192" href="/favicon.png"/>
 <link rel="stylesheet" href="/css/app.css?v=vb67"/>
-<link rel="stylesheet" href="/css/catalog.css?v=v2"/>
+<link rel="stylesheet" href="/css/catalog.css?v=v3"/>
 <link rel="stylesheet" href="/css/browser-workspace.css?v=v3"/>
 <link rel="stylesheet" href="/vendor/xterm/xterm.css?v=v1"/>
 <link rel="stylesheet" href="/css/voice-sphere.css?v=vb2"/>
@@ -1158,42 +1158,42 @@
           <div class="toggle-row"><div><div class="toggle-label">Allow self-edits and autopilot</div><div class="toggle-desc">User-owned control — the agent can never flip this itself</div></div><div id="tp-toggle-developer-mode" class="toggle" onclick="toolPolicyToggle('developer_mode', this)"></div></div>
         </div>
       </div>
-      <!-- WhatsApp -->
+      <!-- Communication: one row per chat app, a side panel per app (settings-channels.js) -->
       <div id="stab-whatsapp" class="tab-pane">
-        <div class="section-card">
-          <div class="section-title">WhatsApp Bridge</div>
-          <div class="section-desc">Chat with your agent from anywhere via WhatsApp. Scan QR code to connect — no API keys needed.</div>
-          <div id="wa-status-box" style="margin:16px 0;padding:16px;border:1px solid var(--border);border-radius:8px">
-            <div style="display:flex;align-items:center;gap:10px;margin-bottom:8px">
-              <span style="font-size:1.4rem">📱</span>
-              <div style="flex:1">
-                <div id="wa-state" style="font-family:var(--mono);font-size:.85rem;font-weight:600">Checking...</div>
-                <div id="wa-phone" style="font-size:.72rem;color:var(--muted)"></div>
-              </div>
-              <span id="wa-badge" style="font-size:.65rem;padding:3px 10px;border-radius:4px;background:var(--border);color:var(--muted)">...</span>
-            </div>
-            <div id="wa-qr-box" style="display:none;text-align:center;margin:16px 0;padding:20px;background:#fff;border-radius:12px;max-width:300px;margin-left:auto;margin-right:auto">
-              <img id="wa-qr-img" style="width:260px;height:260px" alt="QR Code"/>
-              <div style="color:#333;font-size:.7rem;margin-top:8px">Scan with WhatsApp → Linked Devices</div>
-            </div>
-            <div id="wa-error" style="display:none;color:var(--danger);font-size:.75rem;margin:8px 0"></div>
-            <div style="display:flex;gap:8px;margin-top:12px">
-              <button class="action-btn primary" id="wa-connect-btn" onclick="waConnect()">Connect</button>
-              <button class="action-btn" id="wa-disconnect-btn" onclick="waDisconnect()" style="display:none">Disconnect</button>
-              <button class="action-btn" id="wa-reset-btn" onclick="waReset()" style="color:var(--danger)">Reset</button>
-            </div>
+        <div class="cat chan">
+          <div class="cat-head">
+            <h2 class="cat-title">Communication</h2>
+            <p class="cat-sub">Talk to your agent from the chat apps you already use. Each one answers only you.</p>
           </div>
-          <div class="section-title" style="margin-top:4px">How It Works</div>
-          <div style="font-size:.78rem;color:var(--muted);line-height:1.9">
-            <div>1. Click <strong style="color:var(--text)">Connect</strong> — a QR code appears</div>
-            <div>2. Open WhatsApp → <strong style="color:var(--text)">Linked Devices</strong> → <strong style="color:var(--text)">Link a Device</strong></div>
-            <div>3. Scan the QR code</div>
-            <div>4. <strong style="color:var(--text)">Message yourself</strong> — the agent replies in the same chat</div>
-            <div style="margin-top:6px;color:var(--accent)">Session persists across restarts — no re-scan needed.</div>
-          </div>
+          <div id="chan-list" class="chan-list"></div>
         </div>
-        <!-- Telegram, Discord and Slack bots: drawn by settings-bot-channels.js -->
-        <div id="bot-channel-cards"></div>
+        <!-- Each channel's controls. Opening a channel moves its body into the panel. -->
+        <div id="chan-stash" class="cat" hidden>
+          <div id="chan-body-whatsapp">
+            <div class="cat-actions">
+              <button class="cat-btn primary" id="wa-connect-btn" onclick="waConnect()">Connect</button>
+              <button class="cat-btn" id="wa-disconnect-btn" onclick="waDisconnect()" hidden>Disconnect</button>
+              <button class="cat-btn danger" id="wa-reset-btn" onclick="waReset()" hidden>Unlink phone</button>
+            </div>
+            <div id="wa-error" class="cat-result bad" role="alert" hidden></div>
+            <figure id="wa-qr-box" class="chan-qr" hidden>
+              <img id="wa-qr-img" alt="WhatsApp link code"/>
+              <figcaption>On your phone: WhatsApp → Linked devices → Link a device. The code changes every 20 seconds.</figcaption>
+            </figure>
+            <div class="cat-block"><p>Chat with your agent from WhatsApp. Link your phone once with a QR code; no API keys needed.</p></div>
+            <details class="cat-block" data-chan-steps open><summary>How it works</summary>
+              <ol class="chan-steps">
+                <li>Click <strong>Connect</strong> and a QR code appears.</li>
+                <li>On your phone, open WhatsApp → <strong>Linked devices</strong> → <strong>Link a device</strong>.</li>
+                <li>Scan the code.</li>
+                <li><strong>Message yourself</strong>: the agent replies in the same chat.</li>
+              </ol>
+              <p class="chan-note">The link survives restarts, so you scan once.</p>
+            </details>
+          </div>
+          <!-- Telegram, Discord and Slack: drawn by settings-bot-channels.js -->
+          <div id="bot-channel-cards"></div>
+        </div>
       </div>
       <!-- Mobile app / phone pairing -->
       <div id="stab-mobile" class="tab-pane">
@@ -2013,8 +2013,9 @@
 <script src="/js/chat.js?v=vd6"></script>
 <script src="/js/secret-modal.js?v=v1"></script>
 <!-- settings.js modules — load BEFORE settings.js for the same reason. -->
-<script src="/js/settings-whatsapp.js?v=v1"></script>
-<script src="/js/settings-bot-channels.js?v=v2"></script>
+<script src="/js/settings-channels.js?v=v1"></script>
+<script src="/js/settings-whatsapp.js?v=v2"></script>
+<script src="/js/settings-bot-channels.js?v=v3"></script>
 <script src="/js/settings-onboarding-oauth.js?v=v3"></script>
 <script src="/js/settings-onboarding.js?v=v2"></script>
 <script src="/js/settings-anthropic.js?v=v1"></script>

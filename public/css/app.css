@@ -1053,11 +1053,6 @@ body.platform-win .settings-overlay{top:32px}
 #stab-image.tab-pane{max-width:1280px}
 #stab-image.tab-pane.active{display:block;columns:2;column-gap:16px}
 #stab-image .section-card{margin:0 0 16px;break-inside:avoid;-webkit-column-break-inside:avoid}
-/* Communications: two mirrored bridge cards, equal height (stretch) so the
-   pair lines up cleanly. Future channels wrap into the 2-col grid. */
-#stab-whatsapp.tab-pane{max-width:1280px}
-#stab-whatsapp.tab-pane.active{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;align-items:stretch}
-#stab-whatsapp .section-card{margin-bottom:0}
 /* Integrations: the service list fills the width as a 2-up grid instead of a
    narrow single column of rows. */
 #stab-integrations.tab-pane{max-width:1100px}
@@ -1066,7 +1061,6 @@ body.platform-win .settings-overlay{top:32px}
    (one breakpoint, so cards drop cleanly instead of reflowing column count). */
 @media (max-width:900px){
   #stab-image.tab-pane.active{columns:1}
-  #stab-whatsapp.tab-pane.active{grid-template-columns:1fr}
   #integrations-list{grid-template-columns:1fr}
 }
 #stab-memory.tab-pane{max-width:1280px}

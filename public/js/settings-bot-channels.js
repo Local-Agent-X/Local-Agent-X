@@ -1,7 +1,9 @@
 // ── Settings: Telegram, Discord and Slack bots ──
 //
-// One card per bot channel, drawn from the table below: its tokens, its
-// connection, and its owner. Backend: src/routes/bridges/bot-channels.ts over
+// Each bot channel's controls, drawn from the table below: its tokens, its
+// connection, and its owner. They sit in the channel's side panel on the
+// Communication page (settings-channels.js), which shows the state this
+// reports. Backend: src/routes/bridges/bot-channels.ts over
 // the bridges in src/telegram-bridge/, src/discord-bridge/ and
 // src/slack-bridge/. Tokens are saved to the secrets vault (POST /api/secrets)
 // before Connect, so a plaintext token never round-trips through settings.json.
@@ -67,60 +69,48 @@ function botEl(id, part) { return document.getElementById(`bot-${id}-${part}`); 
 
 function botCardHtml(c) {
   const inputs = c.secrets.map((s) => `
-    <label style="font-size:.72rem;color:var(--muted);display:block;margin:8px 0 4px">${s.label}</label>
-    <input class="field-input" id="bot-${c.id}-secret-${s.name}" type="password" placeholder="${s.placeholder}" style="width:100%" autocomplete="off"/>`).join('');
+    <label class="chan-label" for="bot-${c.id}-secret-${s.name}">${s.label}</label>
+    <input class="field-input chan-field" id="bot-${c.id}-secret-${s.name}" type="password" placeholder="${s.placeholder}" autocomplete="off"/>`).join('');
+  const inputmode = c.ownerInputmode ? ` inputmode="${c.ownerInputmode}"` : '';
   return `
-    <div class="section-title">${c.title}</div>
-    <div class="section-desc">${c.desc}</div>
-    <div style="margin:16px 0;padding:16px;border:1px solid var(--border);border-radius:8px">
-      <div style="display:flex;align-items:center;gap:10px;margin-bottom:8px">
-        <span style="font-size:1.4rem">${c.icon}</span>
-        <div style="flex:1">
-          <div id="bot-${c.id}-state" style="font-family:var(--mono);font-size:.85rem;font-weight:600">Checking...</div>
-          <div id="bot-${c.id}-name" style="font-size:.72rem;color:var(--muted)"></div>
-        </div>
-        <span id="bot-${c.id}-badge" style="font-size:.65rem;padding:3px 10px;border-radius:4px;background:var(--border);color:var(--muted)">...</span>
-      </div>
-      <div id="bot-${c.id}-tokens" style="margin:12px 0">${inputs}</div>
-      <div id="bot-${c.id}-error" style="display:none;color:var(--danger);font-size:.75rem;margin:8px 0"></div>
-      <div style="display:flex;gap:8px;margin-top:12px">
-        <button class="action-btn primary" id="bot-${c.id}-connect" onclick="botConnect('${c.id}')">Connect</button>
-        <button class="action-btn" id="bot-${c.id}-disconnect" onclick="botDisconnect('${c.id}')" style="display:none">Disconnect</button>
-      </div>
+    <div class="cat-actions">
+      <button class="cat-btn primary" id="bot-${c.id}-connect" onclick="botConnect('${c.id}')">Connect</button>
+      <button class="cat-btn danger" id="bot-${c.id}-disconnect" onclick="botDisconnect('${c.id}')" hidden>Disconnect</button>
     </div>
-    <div id="bot-${c.id}-owner" style="display:none;margin:16px 0;padding:16px;border:1px solid var(--border);border-radius:8px">
-      <div style="font-family:var(--mono);font-size:.75rem;font-weight:600;margin-bottom:4px">Owner</div>
-      <div id="bot-${c.id}-owner-state" style="font-size:.72rem;color:var(--muted);margin-bottom:10px"></div>
-      <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
-        <button class="action-btn primary" id="bot-${c.id}-claim" onclick="botClaim('${c.id}')">Claim ownership</button>
-        <button class="action-btn" id="bot-${c.id}-clear" onclick="botClearOwner('${c.id}')" style="display:none;color:var(--danger)">Clear owner</button>
+    <div id="bot-${c.id}-error" class="cat-result bad" role="alert" hidden></div>
+    <div class="cat-block"><p>${c.desc}</p></div>
+    <div id="bot-${c.id}-tokens" class="cat-block"><h4>${c.secrets.length > 1 ? 'Tokens' : 'Token'}</h4>${inputs}</div>
+    <div id="bot-${c.id}-owner" class="cat-block" hidden>
+      <h4>Owner</h4>
+      <p id="bot-${c.id}-owner-state"></p>
+      <div class="cat-actions">
+        <button class="cat-btn primary" id="bot-${c.id}-claim" onclick="botClaim('${c.id}')">Claim ownership</button>
+        <button class="cat-btn danger" id="bot-${c.id}-clear" onclick="botClearOwner('${c.id}')" hidden>Clear owner</button>
       </div>
-      <div style="margin-top:10px">
-        <label style="font-size:.72rem;color:var(--muted);display:block;margin-bottom:4px">${c.ownerHint}</label>
-        <div style="display:flex;gap:8px">
-          <input class="field-input" id="bot-${c.id}-owner-input" type="text"${c.ownerInputmode ? ` inputmode="${c.ownerInputmode}"` : ''} placeholder="${c.ownerPlaceholder}" style="flex:1" autocomplete="off"/>
-          <button class="action-btn" onclick="botSaveOwner('${c.id}')">Save</button>
-        </div>
+      <label class="chan-label" for="bot-${c.id}-owner-input">${c.ownerHint}</label>
+      <div class="chan-inline">
+        <input class="field-input chan-field" id="bot-${c.id}-owner-input" type="text"${inputmode} placeholder="${c.ownerPlaceholder}" autocomplete="off"/>
+        <button class="cat-btn" onclick="botSaveOwner('${c.id}')">Save</button>
       </div>
-      <div id="bot-${c.id}-owner-error" style="display:none;color:var(--danger);font-size:.75rem;margin-top:8px"></div>
+      <div id="bot-${c.id}-owner-error" class="cat-result bad" role="alert" hidden></div>
     </div>
-    <div class="section-title" style="margin-top:4px">${c.title} Setup</div>
-    <div style="font-size:.78rem;color:var(--muted);line-height:1.9">
-      ${c.steps.map((s, i) => `<div>${i + 1}. ${s}</div>`).join('')}
-      ${c.note ? `<div style="margin-top:6px;color:var(--accent)">${c.note}</div>` : ''}
-    </div>`;
+    <details class="cat-block" data-chan-steps open><summary>How to set it up</summary>
+      <ol class="chan-steps">${c.steps.map((s) => `<li>${s}</li>`).join('')}</ol>
+      ${c.note ? `<p class="chan-note">${c.note}</p>` : ''}
+    </details>`;
 }
 
-/** Draw the cards once into #bot-channel-cards, then read each status. */
+/** Draw each channel's controls once into #bot-channel-cards, then read each status. */
 function botChannelsInit() {
   const host = document.getElementById('bot-channel-cards');
   if (!host) return;
   if (!host.dataset.drawn) {
     for (const c of BOT_CHANNELS) {
-      const card = document.createElement('div');
-      card.className = 'section-card';
-      card.innerHTML = botCardHtml(c);
-      host.appendChild(card);
+      if (document.getElementById('chan-body-' + c.id)) continue;
+      const body = document.createElement('div');
+      body.id = 'chan-body-' + c.id;
+      body.innerHTML = botCardHtml(c);
+      host.appendChild(body);
     }
     host.dataset.drawn = '1';
   }
@@ -131,41 +121,42 @@ function botShowError(id, part, msg) {
   const el = botEl(id, part);
   if (!el) return;
   el.textContent = msg || '';
-  el.style.display = msg ? '' : 'none';
+  el.hidden = !msg;
+}
+
+/** What the Communication list shows for a bot channel (settings-channels.js). */
+function botView(d) {
+  if (d.state === 'connected') {
+    const who = d.botUsername ? '@' + d.botUsername : d.botName || 'Your bot';
+    return { tone: 'on', label: 'Connected', detail: who + ((d.allowedChatIds || []).length ? ' · locked to you' : ' · no owner yet: claim it') };
+  }
+  if (d.state === 'error') return { tone: 'bad', label: 'Error', detail: d.error || 'Could not connect' };
+  if (d.state === 'connecting') return { tone: 'busy', label: 'Connecting…', detail: '' };
+  return d.hasToken ? { tone: 'off', label: 'Off', detail: 'Token saved: connect to start' } : { tone: 'setup', label: 'Set up', detail: '' };
 }
 
 async function botCheckStatus(id) {
   let d;
   try { d = await apiJson(`/api/bot-channels/${id}/status`); } catch { return; }
-  const state = botEl(id, 'state');
-  if (!state) return;
-  const name = botEl(id, 'name');
-  const badge = botEl(id, 'badge');
-  const tokens = botEl(id, 'tokens');
   const connect = botEl(id, 'connect');
-  const disconnect = botEl(id, 'disconnect');
+  if (!connect) return;
   const on = d.state === 'connected';
   botShowError(id, 'error', d.state === 'error' ? d.error : '');
-  state.textContent = on ? 'Connected' : d.state === 'error' ? 'Error' : d.state === 'connecting' ? 'Connecting...' : 'Disconnected';
-  state.style.color = on ? 'var(--accent)' : d.state === 'error' ? 'var(--danger)' : 'var(--muted)';
-  name.textContent = on ? (d.botUsername ? '@' + d.botUsername : d.botName || '') : d.hasToken ? 'Tokens saved — click Connect' : 'Not set up';
-  badge.textContent = on ? 'CONNECTED' : d.state === 'error' ? 'ERROR' : 'OFF';
-  badge.style.background = on ? 'var(--accent)' : d.state === 'error' ? 'var(--danger)' : 'var(--border)';
-  badge.style.color = on ? '#000' : d.state === 'error' ? '#fff' : 'var(--muted)';
-  tokens.style.display = on ? 'none' : '';
-  connect.style.display = on ? 'none' : '';
-  disconnect.style.display = on ? '' : 'none';
+  botEl(id, 'tokens').hidden = on;
+  connect.hidden = on;
+  botEl(id, 'disconnect').hidden = !on;
   for (const s of d.secrets || []) {
     const input = document.getElementById(`bot-${id}-secret-${s.name}`);
-    if (input && s.saved) input.placeholder = 'Saved in vault (leave blank to use it)';
+    if (input && s.saved) input.placeholder = 'Saved in your vault (leave blank to keep it)';
   }
   botRenderOwner(id, d);
+  window.laxChannels?.update(id, botView(d));
 }
 
 function botRenderOwner(id, d) {
   const box = botEl(id, 'owner');
   if (!box) return;
-  box.style.display = d.state === 'connected' ? '' : 'none';
+  box.hidden = d.state !== 'connected';
   if (d.state !== 'connected') return botStopCountdown(id);
   const state = botEl(id, 'owner-state');
   const claim = botEl(id, 'claim');
@@ -173,22 +164,22 @@ function botRenderOwner(id, d) {
   const owners = d.allowedChatIds || [];
   const msLeft = d.claimWindowMsRemaining || 0;
   if (owners.length > 0) {
-    state.textContent = 'Locked to ' + owners.join(', ');
-    state.style.color = 'var(--accent)';
-    claim.style.display = 'none';
-    clear.style.display = '';
+    state.textContent = 'Only ' + owners.join(', ') + ' can use this bot.';
+    state.className = 'chan-on';
+    claim.hidden = true;
+    clear.hidden = false;
     botStopCountdown(id);
   } else if (msLeft > 0) {
-    state.style.color = 'var(--warn)';
+    state.className = 'chan-warn';
     claim.disabled = true;
-    clear.style.display = 'none';
+    clear.hidden = true;
     botStartCountdown(id, Date.now() + msLeft);
   } else {
-    state.textContent = 'Unowned — nobody can message this bot yet.';
-    state.style.color = 'var(--muted)';
-    claim.style.display = '';
+    state.textContent = 'No owner yet, so nobody can message this bot.';
+    state.className = '';
+    claim.hidden = false;
     claim.disabled = false;
-    clear.style.display = 'none';
+    clear.hidden = true;
     botStopCountdown(id);
   }
 }
@@ -214,7 +205,7 @@ function botStopCountdown(id) {
 async function botConnect(id) {
   const c = BOT_CHANNELS.find((x) => x.id === id);
   const btn = botEl(id, 'connect');
-  if (btn) { btn.textContent = 'Connecting...'; btn.disabled = true; }
+  if (btn) { btn.textContent = 'Connecting…'; btn.disabled = true; }
   botShowError(id, 'error', '');
   try {
     for (const s of c.secrets) {

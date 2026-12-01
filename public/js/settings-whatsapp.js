@@ -1,9 +1,10 @@
 // ── Settings: WhatsApp Bridge ──
 //
 // QR-pair / status / connect / disconnect / reset for the WhatsApp bridge.
-// Backend lives in src/whatsapp-bridge.ts. Polls /api/whatsapp/status every
-// 3s while connecting (auto-stops after 2min so a stuck "scan QR" page
-// doesn't burn a request loop forever).
+// Backend lives in src/whatsapp-bridge/. Its controls sit in the channel
+// panel (settings-channels.js), which shows the state this reports. Polls
+// /api/whatsapp/status every 3s while connecting (auto-stops after 2min so
+// a stuck "scan QR" page doesn't burn a request loop forever).
 //
 // Extracted from settings.js.
 //
@@ -12,57 +13,36 @@
 
 let _waPollTimer = null;
 
+/** What the Communication list shows for WhatsApp (settings-channels.js). */
+function waView(d) {
+  if (d.state === 'connected') return { tone: 'on', label: 'Connected', detail: (d.phone ? '+' + d.phone + ' · ' : '') + 'replies in your own chat' };
+  if (d.state === 'qr') return { tone: 'warn', label: 'Scan to link', detail: 'WhatsApp → Linked devices → Link a device' };
+  if (d.state === 'disconnected') {
+    if (d.error) return { tone: 'bad', label: 'Stopped', detail: d.error };
+    return d.hasSavedSession ? { tone: 'off', label: 'Off', detail: 'Phone linked: connect to resume' } : { tone: 'setup', label: 'Set up', detail: '' };
+  }
+  return { tone: 'busy', label: 'Connecting…', detail: 'Reaching WhatsApp' };
+}
+
 async function waCheckStatus() {
   try {
     const d = await apiJson('/api/whatsapp/status');
-    const stateEl = document.getElementById('wa-state');
-    const phoneEl = document.getElementById('wa-phone');
-    const badgeEl = document.getElementById('wa-badge');
-    const errorEl = document.getElementById('wa-error');
     const qrBox = document.getElementById('wa-qr-box');
     const connectBtn = document.getElementById('wa-connect-btn');
     const disconnectBtn = document.getElementById('wa-disconnect-btn');
-    if (!stateEl) return d;
-
-    errorEl && (errorEl.style.display = 'none');
-
-    if (d.state === 'connected') {
-      stateEl.textContent = 'Connected';
-      stateEl.style.color = 'var(--accent)';
-      phoneEl.textContent = d.phone ? '+' + d.phone : '';
-      badgeEl.textContent = 'CONNECTED';
-      badgeEl.style.background = 'var(--accent)'; badgeEl.style.color = '#000';
-      if (qrBox) qrBox.style.display = 'none';
-      if (connectBtn) connectBtn.style.display = 'none';
-      if (disconnectBtn) disconnectBtn.style.display = '';
-      waStopPoll();
-    } else if (d.state === 'qr' && (d.qrImageUrl || d.qr)) {
-      stateEl.textContent = 'Scan QR Code';
-      stateEl.style.color = 'var(--warn)';
-      phoneEl.textContent = 'Waiting for scan...';
-      badgeEl.textContent = 'SCAN ME'; badgeEl.style.background = 'var(--warn)'; badgeEl.style.color = '#000';
-      if (qrBox) qrBox.style.display = '';
-      if (connectBtn) connectBtn.style.display = 'none';
-      if (disconnectBtn) disconnectBtn.style.display = '';
-      const img = document.getElementById('wa-qr-img');
-      if (img && d.qrImageUrl) img.src = d.qrImageUrl;
-      waStartPoll();
-    } else if (d.state === 'disconnected') {
-      stateEl.textContent = 'Disconnected'; stateEl.style.color = 'var(--muted)';
-      phoneEl.textContent = d.hasSavedSession ? 'Saved session — click Connect to resume' : 'Not set up';
-      badgeEl.textContent = 'OFF'; badgeEl.style.background = 'var(--border)'; badgeEl.style.color = 'var(--muted)';
-      if (qrBox) qrBox.style.display = 'none';
-      if (connectBtn) connectBtn.style.display = '';
-      if (disconnectBtn) disconnectBtn.style.display = 'none';
-      if (d.error && errorEl) { errorEl.textContent = d.error; errorEl.style.display = ''; }
-      waStopPoll();
-    } else {
-      stateEl.textContent = 'Connecting...'; stateEl.style.color = 'var(--info)';
-      phoneEl.textContent = '';
-      badgeEl.textContent = 'CONNECTING'; badgeEl.style.background = 'var(--info)'; badgeEl.style.color = '#000';
-      if (connectBtn) connectBtn.style.display = 'none';
-      waStartPoll();
-    }
+    const resetBtn = document.getElementById('wa-reset-btn');
+    const errorEl = document.getElementById('wa-error');
+    if (!connectBtn) return d;
+    const showQr = d.state === 'qr' && !!d.qrImageUrl;
+    if (showQr) document.getElementById('wa-qr-img').src = d.qrImageUrl;
+    qrBox.hidden = !showQr;
+    connectBtn.hidden = d.state !== 'disconnected';
+    disconnectBtn.hidden = d.state === 'disconnected';
+    resetBtn.hidden = !d.hasSavedSession;
+    errorEl.textContent = d.state === 'disconnected' && d.error ? d.error : '';
+    errorEl.hidden = !errorEl.textContent;
+    window.laxChannels?.update('whatsapp', waView(d));
+    if (d.state === 'connected' || d.state === 'disconnected') waStopPoll(); else waStartPoll();
     return d;
   } catch (e) {
     waStopPoll();
@@ -81,7 +61,7 @@ function waStopPoll() {
 
 async function waConnect() {
   const btn = document.getElementById('wa-connect-btn');
-  if (btn) { btn.textContent = 'Connecting...'; btn.disabled = true; }
+  if (btn) { btn.textContent = 'Connecting…'; btn.disabled = true; }
   try {
     await apiPost('/api/whatsapp/connect', {});
     waStartPoll();
@@ -100,7 +80,7 @@ async function waDisconnect() {
 }
 
 async function waReset() {
-  if (!confirm('Clear saved session? You will need to scan QR again.')) return;
+  if (!confirm('Unlink this phone? You will need to scan a QR code again to use WhatsApp.')) return;
   try {
     console.log('[wa] Resetting...');
     await apiPost('/api/whatsapp/reset', {});

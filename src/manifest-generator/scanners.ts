@@ -30,7 +30,7 @@ export function scanSettingsTabs(): TabEntry[] {
     { name: "Media", id: "stab-image", description: "Image/video generation, speech-to-text (Whisper), text-to-speech (Kokoro/Piper)" },
     { name: "Security", id: "stab-security", description: "Tool policy toggles (bash, HTTP, browser), file access modes, approval settings, developer mode" },
     { name: "Secrets", id: "stab-secrets", description: "The vault: stored credentials, their services and approved destinations" },
-    { name: "Communication", id: "stab-whatsapp", description: "WhatsApp Bridge QR connect, Telegram bot setup" },
+    { name: "Communication", id: "stab-whatsapp", description: "Chat with the agent from WhatsApp (QR link), Telegram, Discord and Slack (own bot, owner-locked)" },
     { name: "Mobile", id: "stab-mobile", description: "Phone pairing for remote screen, voice and control" },
     { name: "Tools & Integrations", id: "stab-integrations", description: "Connected APIs, MCP servers & custom integration manager" },
     { name: "Protocols", id: "stab-protocols", description: "Saved and learned protocols (reusable workflows)" },

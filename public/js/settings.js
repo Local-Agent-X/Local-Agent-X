@@ -83,6 +83,7 @@ function init_settings() {
   if (typeof loadAndroidSdkStatus === 'function') loadAndroidSdkStatus();
   if (typeof loadMcpServers === 'function') loadMcpServers();
   if (window.laxMailboxes) window.laxMailboxes.init();
+  if (window.laxChannels) window.laxChannels.init();
   waCheckStatus();
   if (window.laxBotChannels) window.laxBotChannels.init();
   mobileInitTabVisibility();

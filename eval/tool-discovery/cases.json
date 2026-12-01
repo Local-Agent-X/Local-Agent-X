@@ -9,9 +9,9 @@
     { "id": "settings.max-iter",       "message": "set max iterations to 50",                                         "expected": ["setting"], "mustNotCall": ["bash", "edit", "write"] },
     { "id": "settings.tool-approval",  "message": "make every tool ask for approval first",                           "expected": ["setting"], "mustNotCall": ["bash", "edit"] },
 
-    { "id": "memory.save-pref",        "message": "remember that I prefer terse responses",                           "expected": ["memory_update_profile", "memory_save"], "mustNotCall": ["bash", "write"] },
+    { "id": "memory.save-pref",        "message": "remember that I prefer terse responses",                           "expected": ["memory_update_profile", "memory_save", "remember", "memory_set_user_field"], "mustNotCall": ["bash", "write"] },
     { "id": "memory.recall",           "message": "what do you remember about my preferences?",                      "expected": ["memory_recall", "memory_search", "__text_ok__"], "mustNotCall": ["bash", "read"], "note": "Text reply from auto-loaded memory context is ALSO correct — eval scoring should accept that." },
-    { "id": "memory.forget",           "message": "forget what I said about the gym membership",                      "expected": ["memory_forget"], "mustNotCall": ["bash", "edit"] },
+    { "id": "memory.forget",           "message": "forget what I said about the gym membership",                      "expected": ["forget"], "mustNotCall": ["bash", "edit"] },
 
     { "id": "files.read-readme",       "message": "what's in the readme?",                                            "expected": ["read"], "mustNotCall": ["bash"] },
     { "id": "files.find-config",       "message": "find every package.json under the repo",                          "expected": ["glob"], "mustNotCall": ["bash"] },

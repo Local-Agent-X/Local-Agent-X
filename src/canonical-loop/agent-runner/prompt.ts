@@ -6,7 +6,7 @@ import type { LocalModelCapabilityProfile } from "../../local-runtimes/index.js"
 import type { CanonicalAgentOptions } from "./types.js";
 import { foldSystemRowsIntoPrompt } from "../chat-runner/message-convert.js";
 import { appendSystemPromptSection } from "../../context/system-prompt-builder.js";
-import { localPromptSplit, recalledContextText } from "../chat-runner/local-prompt-split.js";
+import { localPromptSplit, trailingRowText } from "../chat-runner/local-prompt-split.js";
 
 /** Final section-aware prompt seam shared by every non-chat canonical caller. */
 export async function prepareCanonicalAgentPrompt(
@@ -79,5 +79,5 @@ export function splitForChatThread(options: CanonicalAgentOptions, sessionId: st
   }, sessionId);
   if (!split) return null;
   options.systemPrompt = split.head;
-  return recalledContextText(split.tail);
+  return trailingRowText(split);
 }

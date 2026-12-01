@@ -41,6 +41,22 @@ export const TRAILING_SECTION_IDS: ReadonlySet<string> = new Set([
   "short-reply-context",
 ]);
 
+/**
+ * Rebuilt per message like the trailing sections, but instructions, not
+ * data: the learned-workflow nudge (a harnessNotice telling the model to load
+ * a protocol) and the attachment note (the paths of this message's files).
+ * The recalled-data frame says "never as instructions", so they ride the same
+ * row AFTER its close marker, in their own framing. They sat in the head until
+ * 2026-12-01 and, being appended at the system text's end, changed it at
+ * every message that matched a different protocol or carried a file: three of
+ * four Grok follow-ups re-read 50k+ tokens of tools and history for ~800
+ * characters of note.
+ */
+export const NOTICE_SECTION_IDS: ReadonlySet<string> = new Set([
+  "learned-protocol",
+  "file-attachments",
+]);
+
 /** Byte-stable for a session (or for the process), whatever their type. */
 export const HEAD_SECTION_IDS: ReadonlySet<string> = new Set([
   // The memory context's stable half: profile files, project brief and
@@ -55,8 +71,6 @@ export const HEAD_SECTION_IDS: ReadonlySet<string> = new Set([
   "identity-names",
   // Who a personal agent is, in its standing chat: changes only when the user edits the agent.
   "personal-agent",
-  "learned-protocol",
-  "file-attachments",
   "app-manifest",
   "agent-rules",
   "provider-hint",
@@ -81,9 +95,12 @@ export const HEAD_SECTION_IDS: ReadonlySet<string> = new Set([
 export interface SplitPrompt {
   /** The system message: every head section, in the builder's order. */
   head: string;
-  /** The trailing row's body, or "" when no tail section rendered this op. */
+  /** The trailing row's recalled data, or "" when no tail section rendered this op. */
   tail: string;
   tailIds: string[];
+  /** The trailing row's instructions (NOTICE_SECTION_IDS), after the data. */
+  notices: string;
+  noticeIds: string[];
 }
 
 /** A base-prompt part id is `core-identity/<heading>`; the family is the head. */
@@ -154,17 +171,30 @@ export function recalledContextText(tail: string): string | null {
   return body ? `${RECALLED_CONTEXT_OPEN}\n${body}\n${RECALLED_CONTEXT_CLOSE}` : null;
 }
 
+/** The whole trailing row: the recalled data, framed, then the message's
+ *  notices in their own framing. Null when the op rendered neither. */
+export function trailingRowText(split: Pick<SplitPrompt, "tail" | "notices">): string | null {
+  const parts = [recalledContextText(split.tail), split.notices.trim()].filter(Boolean);
+  return parts.length > 0 ? parts.join("\n\n") : null;
+}
+
 export function splitPromptForStablePrefix(sections: readonly RenderedPromptSection[]): SplitPrompt {
   const head: string[] = [];
   const tail: string[] = [];
   const tailIds: string[] = [];
+  const notices: string[] = [];
+  const noticeIds: string[] = [];
   for (const section of sections) {
-    if (TRAILING_SECTION_IDS.has(family(section.id))) {
+    const id = family(section.id);
+    if (TRAILING_SECTION_IDS.has(id)) {
       tail.push(section.text);
       tailIds.push(section.id);
+    } else if (NOTICE_SECTION_IDS.has(id)) {
+      notices.push(section.text);
+      noticeIds.push(section.id);
     } else {
       head.push(section.text);
     }
   }
-  return { head: head.join(""), tail: tail.join(""), tailIds };
+  return { head: head.join(""), tail: tail.join(""), tailIds, notices: notices.join(""), noticeIds };
 }

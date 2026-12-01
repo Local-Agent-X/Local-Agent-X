@@ -13,7 +13,8 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, it, expect } from "vitest";
-import { HEAD_SECTION_IDS, TRAILING_SECTION_IDS, localPromptSplit, recalledContextText, splitPromptForStablePrefix } from "./local-prompt-split.js";
+import { HEAD_SECTION_IDS, NOTICE_SECTION_IDS, TRAILING_SECTION_IDS, localPromptSplit, recalledContextText, splitPromptForStablePrefix, trailingRowText } from "./local-prompt-split.js";
+import { PROVIDER_IDS, type ProviderId } from "../../providers/provider-ids.js";
 import { RECALLED_CONTEXT_CLOSE, RECALLED_CONTEXT_OPEN } from "../../harness-text.js";
 import type { RenderedPromptSection } from "../../context/system-prompt-builder.js";
 
@@ -71,19 +72,90 @@ describe("splitPromptForStablePrefix", () => {
     expect(tail).toBe("");
   });
 
-  it("the two sets are disjoint", () => {
-    for (const id of TRAILING_SECTION_IDS) expect(HEAD_SECTION_IDS.has(id), id).toBe(false);
+  it("the three sets are disjoint", () => {
+    for (const id of TRAILING_SECTION_IDS) expect(HEAD_SECTION_IDS.has(id) || NOTICE_SECTION_IDS.has(id), id).toBe(false);
+    for (const id of NOTICE_SECTION_IDS) expect(HEAD_SECTION_IDS.has(id), id).toBe(false);
   });
 
-  it("every section id the builders emit is classified as head or tail", () => {
+  it("every section id the builders emit is classified as head, tail or notice", () => {
     const emitted = emittedSectionIds();
     expect(emitted.size).toBeGreaterThan(20);
-    const unclassified = [...emitted].filter((id) => !HEAD_SECTION_IDS.has(id) && !TRAILING_SECTION_IDS.has(id));
-    expect(unclassified, "add each to HEAD_SECTION_IDS (session-stable) or TRAILING_SECTION_IDS (rebuilt per op)").toEqual([]);
+    const classified = (id: string) => HEAD_SECTION_IDS.has(id) || TRAILING_SECTION_IDS.has(id) || NOTICE_SECTION_IDS.has(id);
+    const unclassified = [...emitted].filter((id) => !classified(id));
+    expect(unclassified, "add each to HEAD_SECTION_IDS (session-stable), TRAILING_SECTION_IDS (per-op data) or NOTICE_SECTION_IDS (per-message instructions)").toEqual([]);
     // And nothing classified is a ghost the builders no longer emit.
     // `core-identity` is the family of every base-prompt part (core-identity/<heading>).
-    const ghosts = [...HEAD_SECTION_IDS, ...TRAILING_SECTION_IDS].filter((id) => id !== "core-identity" && !emitted.has(id));
+    const ghosts = [...HEAD_SECTION_IDS, ...TRAILING_SECTION_IDS, ...NOTICE_SECTION_IDS].filter((id) => id !== "core-identity" && !emitted.has(id));
     expect(ghosts).toEqual([]);
+  });
+});
+
+/**
+ * The learned-workflow nudge and the attachment note change with every
+ * message. In the head they changed the system text's last ~800 characters,
+ * and a Grok follow-up re-read 50k+ tokens of tools and history behind them
+ * (2026-12-01: 20,864 of 75,334 cached). Two messages that differ only in
+ * those notes must now send the same system text.
+ */
+describe("per-message notices", () => {
+  const prompt = (protocol: string, attachment: string) => [
+    section("core-identity/identity", "IDENTITY ", "static"),
+    section("tool-guidance", "TOOLS ", "static"),
+    section("relevant-memories", "RECALL "),
+    section("learned-protocol", protocol),
+    section("file-attachments", attachment),
+  ];
+
+  it("leave the head, so two messages with different notices send one system text", () => {
+    const a = splitPromptForStablePrefix(prompt("[HARNESS NOTE: LEARNED WORKFLOW] load jobs_logo", ""));
+    const b = splitPromptForStablePrefix(prompt("[HARNESS NOTE: LEARNED WORKFLOW] load memory_recall", "The user attached SO-56162.pdf"));
+    expect(a.head).toBe("IDENTITY TOOLS ");
+    expect(b.head).toBe(a.head);
+    expect(b.notices).toBe("[HARNESS NOTE: LEARNED WORKFLOW] load memory_recallThe user attached SO-56162.pdf");
+    expect(b.noticeIds).toEqual(["learned-protocol", "file-attachments"]);
+  });
+
+  it("ride the trailing row after the recalled-data close marker, still read as instructions", () => {
+    const row = trailingRowText(splitPromptForStablePrefix(prompt("[HARNESS NOTE: LEARNED WORKFLOW] load x", "")))!;
+    expect(row).toBe(`${RECALLED_CONTEXT_OPEN}\nRECALL\n${RECALLED_CONTEXT_CLOSE}\n\n[HARNESS NOTE: LEARNED WORKFLOW] load x`);
+    expect(row.indexOf("LEARNED WORKFLOW")).toBeGreaterThan(row.indexOf(RECALLED_CONTEXT_CLOSE));
+    // Notices alone still make a row; nothing makes none.
+    expect(trailingRowText({ tail: "", notices: " NOTE " })).toBe("NOTE");
+    expect(trailingRowText({ tail: " ", notices: "" })).toBeNull();
+  });
+
+  /**
+   * Every provider, so a new one fails here until it is placed. `split`: its
+   * cache keys on the prompt's token prefix with the system text first, so the
+   * notices go to the trailing row. `whole`: it keeps one system prompt, whose
+   * per-message memory sections already change at every message; moving the
+   * notices alone would leave that prompt as volatile as before. Anthropic
+   * splits its own [stable | volatile] system blocks (build-system-prompt.ts
+   * stableSystemPrefixLength) and the notices sit in the volatile block.
+   */
+  const PLACEMENT: Record<ProviderId, "split" | "whole"> = {
+    xai: "split",
+    local: "split",
+    codex: "whole",
+    openai: "whole",
+    anthropic: "whole",
+    "anthropic-api": "whole",
+    "ollama-cloud": "whole",
+    gemini: "whole",
+    cerebras: "whole",
+    custom: "whole",
+  };
+
+  it.each([...PROVIDER_IDS])("%s: notices are placed as its prompt caching needs", (provider) => {
+    expect(PLACEMENT[provider], `place ${provider} in PLACEMENT`).toBeDefined();
+    const split = localPromptSplit({ provider, model: provider === "local" ? "qwen3.8:27b" : "m", renderedPromptSections: prompt("NUDGE", "FILES") }, `s-notice-${provider}`);
+    if (PLACEMENT[provider] === "split") {
+      expect(split?.head).not.toContain("NUDGE");
+      expect(trailingRowText(split!)).toContain("NUDGEFILES");
+    } else {
+      // The whole prompt is the system message: the notices are in it.
+      expect(split).toBeNull();
+    }
   });
 });
 

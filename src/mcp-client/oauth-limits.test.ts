@@ -9,12 +9,17 @@
 // - a 401 to a server reached with a static key keeps its old meaning;
 // - renewals are bounded over time (a renewed token refused at once, or
 //   within 30 s of its renewal on the monotonic clock, backs off; three in a
-//   row need a sign-in; at most six a 401 asks for per address in ten
-//   minutes, even from a server that takes each token once under a ping
-//   flood; either need for a sign-in sticks through a 2xx until a sign-in
-//   or sign-out, its line written once; the backoff and the one-minute hold
-//   are on the monotonic clock too) and a short-lived token is not renewed
-//   before every request;
+//   row need a sign-in; at most six that a 401 asks for or whose token is
+//   refused at once per address in ten minutes, even from a server that
+//   takes each token once under a ping flood, its tokens long-lived or
+//   short; either need for a sign-in sticks through a 2xx until a sign-in
+//   or sign-out, which starts over every live connection to the address,
+//   its line written once; the backoff and the one-minute hold are on the
+//   monotonic clock too), a short-lived token is not renewed before every
+//   request, and one the server keeps taking is renewed for as long as it
+//   runs;
+// - a request that went out with no token, the kept one expired and not
+//   renewable, is not sent again with none;
 // - one renewal per server address, and a refused one that another renewal
 //   overtook keeps the sign-in;
 // - the token endpoint's text is quoted only as a registered error code, a
@@ -68,6 +73,7 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
+  vi.useRealTimers();
   vi.restoreAllMocks();
   setMcpRenewalClock(null);
   for (const close of closers.splice(0).reverse()) await close();
@@ -421,7 +427,7 @@ describe("renewals over time", () => {
       await vi.waitFor(() => expect(replies).toBe(i + 1));
     }
     expect(refreshGrants()).toBe(6);
-    expect(logged.filter(l => /asked for 6 renewals within 10 minutes/.test(l))).toHaveLength(1);
+    expect(logged.filter(l => /6 of its renewals within 10 minutes were asked for by a 401 or refused at once/.test(l))).toHaveLength(1);
     expect(logged.length).toBeLessThan(10);
     expect(conn.needsSignIn).toBe(true);
   });
@@ -451,49 +457,203 @@ describe("renewals over time", () => {
     expect(refreshGrants()).toBe(2);
   });
 
-  it("a server that takes each new token once, then refuses it while flooding pings, gets a bounded number of renewals over an hour", async () => {
-    // Faked before the connection is made, so its sign-in reads the same clocks as the test.
-    vi.useFakeTimers({ toFake: ["Date", "performance"] });
-    const mcp = await protectedServer({ listen: true });
-    const config: MCPRemoteServerConfig = { url: mcp.url, transport: "streamable-http", origin: "operator" };
+  // Long-lived tokens are renewed when a 401 asks; ones that last 1 s (taken as 30 s) are renewed before they expire, which no 401 asks for.
+  for (const [kind, lifetimeS] of [["long-lived", 3600], ["short-lived", 1]] as const) {
+    it(`a server that takes each new ${kind} token once, then refuses it while flooding pings, gets a bounded number of renewals over an hour`, async () => {
+      as.accessLifetimeS = lifetimeS;
+      const { mcp, config, conn } = await pingedConnection();
+      takeEachTokenOnce(mcp);
+      const writes = vi.spyOn(vault, "set");
+      const logged = captureLog();
+      const grantsAt = await pingRounds(mcp, 120);
+      // An hour of pings, each answer refused: a handful of renewals, never more than six in any ten minutes.
+      expect(mcp.seen.filter(q => q.method === "POST" && !q.body?.method).length).toBeGreaterThan(200);
+      // Each renewal is one refresh POST and three vault writes; past six, the server needs a sign-in and none is sent.
+      expect(grantsAt.length).toBe(6);
+      for (const t of grantsAt) expect(grantsAt.filter(u => u >= t && u - t < 10 * 60_000).length).toBeLessThanOrEqual(6);
+      expect(writes.mock.calls.length).toBeLessThanOrEqual(3 * grantsAt.length);
+      expect(conn.needsSignIn).toBe(true);
+      expect(mcpServerStatus("docs", config, conn, dir, false)).toMatchObject({ authState: "needs-sign-in" });
+      expect(logged.filter(l => /6 of its renewals within 10 minutes were asked for by a 401 or refused at once/.test(l))).toHaveLength(1);
+      // One line per renewal refused, not one per refusal: six at most.
+      expect(logged.filter(l => /Its sign-in could not be renewed/.test(l)).length).toBeLessThanOrEqual(6);
+    });
+  }
+
+  it("short-lived tokens the server keeps taking are renewed before they expire for as long as it runs, with no sign-in needed", async () => {
+    as.accessLifetimeS = 1;
+    const { mcp, config, conn } = await pingedConnection();
+    const logged = captureLog();
+    const grantsAt = await pingRounds(mcp, 40);
+    // Twenty fake minutes at one renewal per 30 s token: well past six in ten minutes, and none of them counts.
+    expect(grantsAt.length).toBeGreaterThanOrEqual(30);
+    expect(conn.needsSignIn).toBe(false);
+    expect(mcpServerStatus("docs", config, conn, dir, false)).toMatchObject({ authState: "signed-in" });
+    expect(logged.filter(l => /renewals within|Its sign-in could not be renewed/.test(l))).toEqual([]);
+  });
+
+  it("a token renewed before expiry and first refused more than ten minutes later counts from the refusal, not the renewal", async () => {
+    const mcp = await protectedServer();
+    const config: MCPRemoteServerConfig = { url: mcp.url, origin: "operator" };
     await signIn(config, await challengeOf(mcp.url, "POST"));
+    // The hour-long token has 30 s left: the next request renews it first, with no 401 asking.
+    const now = Date.now() + 3_570_000;
+    let mono = 0;
+    setMcpRenewalClock(() => mono);
+    const auth = new McpBearerAuth({ serverName: "docs", config, vault: () => vault, now: () => now });
+    const renewed = await auth.bearer();
+    expect(refreshGrants()).toBe(1);
+    // The server never takes it, and first refuses it eleven minutes on: that refusal counts.
+    mono += 11 * 60_000;
+    expect(await auth.unauthorized(renewed, null)).toBe(false);
+    // So five renewals a 401 asks for fill the ten-minute window, and the sixth is not sent.
+    for (let i = 0; i < 5; i++) {
+      mono += 31_000;
+      expect(await auth.unauthorized(loadMcpOAuth(vault, mcp.url)!.access!, null)).toBe(true);
+      auth.answered(loadMcpOAuth(vault, mcp.url)!.access!);
+    }
+    expect(refreshGrants()).toBe(6);
+    mono += 31_000;
+    expect(await auth.unauthorized(loadMcpOAuth(vault, mcp.url)!.access!, null)).toBe(false);
+    expect(auth.needsSignIn).toBe(true);
+    expect(refreshGrants()).toBe(6);
+  });
+
+  it("a sign-in or sign-out starts over the counts of every live connection to the address, not only the one it reconnects", async () => {
+    const mcp = await protectedServer();
+    const config: MCPRemoteServerConfig = { url: mcp.url, origin: "operator" };
+    await signIn(config, await challengeOf(mcp.url, "POST"));
+    // The server refuses every token, the renewed ones included.
+    mcp.acceptTokens!.clear();
+    as.onAccessToken = () => {};
+    let mono = 0;
+    setMcpRenewalClock(() => mono);
+    /** One request's 401 and its retry's, with the renewed token refused at once; true when the address then needs a sign-in. */
+    const refusedRound = async (auth: McpBearerAuth): Promise<boolean> => {
+      expect(await auth.unauthorized(loadMcpOAuth(vault, mcp.url)!.access!, null)).toBe(true);
+      expect(await auth.unauthorized(loadMcpOAuth(vault, mcp.url)!.access!, null, false)).toBe(false);
+      return auth.needsSignIn;
+    };
+    // The entry the user signs in through has two refused renewals in a row...
+    const first = new McpBearerAuth({ serverName: "docs", config, vault: () => vault });
+    for (let round = 1; round <= 2; round++) {
+      expect(await refusedRound(first)).toBe(false);
+      mono += 11 * 60_000;
+    }
+    // ...and so has a second Settings entry with the same address, the last one still backing off.
+    const second = new McpBearerAuth({ serverName: "docs-copy", config, vault: () => vault });
+    expect(await refusedRound(second)).toBe(false);
+    mono += 11 * 60_000;
+    expect(await refusedRound(second)).toBe(false);
+    // The first entry's third makes the address need a sign-in that sticks, while the second still backs off.
+    mono += 1000;
+    expect(await refusedRound(first)).toBe(true);
+    expect(second.renewalPaused).toBe(true);
+    expect(await second.unauthorized(loadMcpOAuth(vault, mcp.url)!.access!, null)).toBe(false);
+    expect(second.needsSignIn).toBe(true);
+    expect(second.holdingRequests).toBe(true);
+
+    // The sign-in reconnects `first` only; `second` keeps its instance, and starts over all the same.
+    forgetMcpRenewals(mcp.url);
+    expect(second.needsSignIn).toBe(false);
+    expect(second.holdingRequests).toBe(false);
+    expect(second.renewalPaused).toBe(false);
+    // Its refused count starts over too: three more in a row, not one, before it needs a sign-in again.
+    for (let round = 1; round <= 3; round++) {
+      mono += 11 * 60_000;
+      expect(await refusedRound(second)).toBe(round === 3);
+    }
+  });
+
+  it("a request that went out with no token, the kept one expired and not renewable, is not sent again with none", async () => {
+    const mcp = await protectedServer();
+    const config: MCPRemoteServerConfig = { url: mcp.url, transport: "streamable-http", origin: "operator" };
+    const { record, signedIn } = await signIn(config, await challengeOf(mcp.url, "POST"));
     const conn = connection(config);
     await conn.connect();
-    await vi.waitFor(() => expect(mcp.listenerCount).toBe(1));
-    const used = new Set<string>();
-    mcp.intercept = req => {
-      const token = (req.headers.authorization ?? "").replace(/^Bearer /, "");
-      if (req.method === "POST" && mcp.acceptTokens!.has(token)) {
-        if (used.has(token)) mcp.acceptTokens!.delete(token); else used.add(token);
-      }
-      return false;
-    };
-    const writes = vi.spyOn(vault, "set");
-    const logged: string[] = [];
-    for (const level of ["log", "info", "warn", "error", "debug"] as const) vi.spyOn(console, level).mockImplementation((...a: unknown[]) => { logged.push(a.map(String).join(" ")); });
-    const grantsAt: number[] = [];
-    try {
-      const start = Date.now();
-      for (let step = 0; step < 120; step++) {
-        for (let i = 0; i < 20; i++) mcp.push({ jsonrpc: "2.0", id: `ping-${step}-${i}`, method: "ping" });
-        await realSleep(40);
-        while (refreshGrants() > grantsAt.length) grantsAt.push(Date.now() - start);
-        vi.advanceTimersByTime(30_000);
-      }
-    } finally {
-      vi.useRealTimers();
+    const expire = () => saveMcpOAuth(vault, { ...record, expiresAt: Date.now() - 1000 }, { access: signedIn.access, refresh: signedIn.refresh });
+    // Backing off: the token expired, and the token endpoint does not answer.
+    expire();
+    as.answerToken = form => form.get("grant_type") === "refresh_token" ? { status: 503, body: {} } : null;
+    const calls = () => mcp.seen.filter(q => q.body?.method === "tools/call").length;
+    const before = calls();
+    expect((await conn.callTool("echo", { text: "x" })).content).toMatch(/could not be renewed just now/);
+    expect(calls() - before).toBe(1);
+    expect(refreshGrants()).toBe(1);
+
+    // Stuck: the address used its six renewals, then the token expired.
+    as.answerToken = null;
+    forgetMcpRenewals(mcp.url);
+    let mono = 0;
+    setMcpRenewalClock(() => mono);
+    const auth = new McpBearerAuth({ serverName: "docs", config, vault: () => vault });
+    for (let i = 0; i < 6; i++) {
+      expect(await auth.unauthorized(loadMcpOAuth(vault, mcp.url)!.access!, null)).toBe(true);
+      auth.answered(loadMcpOAuth(vault, mcp.url)!.access!);
+      mono += 31_000;
     }
-    // An hour of pings, each answer refused: a handful of renewals, never more than six in any ten minutes.
-    expect(mcp.seen.filter(q => q.method === "POST" && !q.body?.method).length).toBeGreaterThan(200);
-    // Each renewal is one refresh POST and three vault writes; past six, the server needs a sign-in and none is sent.
-    expect(grantsAt.length).toBe(6);
-    for (const t of grantsAt) expect(grantsAt.filter(u => u >= t && u - t < 10 * 60_000).length).toBeLessThanOrEqual(6);
-    expect(writes.mock.calls.length).toBeLessThanOrEqual(3 * grantsAt.length);
-    expect(conn.needsSignIn).toBe(true);
-    expect(mcpServerStatus("docs", config, conn, dir, false)).toMatchObject({ authState: "needs-sign-in" });
-    expect(logged.filter(l => /asked for 6 renewals within 10 minutes/.test(l))).toHaveLength(1);
+    expect(await auth.unauthorized(loadMcpOAuth(vault, mcp.url)!.access!, null)).toBe(false);
+    expect(auth.needsSignIn).toBe(true);
+    const kept = loadMcpOAuth(vault, mcp.url)!;
+    saveMcpOAuth(vault, { ...kept.record, expiresAt: Date.now() - 1000 }, { access: kept.access, refresh: kept.refresh });
+    expect(await auth.bearer()).toBeNull();
+    expect(await auth.unauthorized(null, null)).toBe(false);
+    expect(auth.needsSignIn).toBe(true);
   });
 });
+
+/**
+ * A signed-in connection to a server that pings it, with Date and performance
+ * faked from before the connection is made, so its sign-in reads the same
+ * clocks as the test (pingRounds advances them, then restores them, as
+ * afterEach does after a failure).
+ */
+async function pingedConnection() {
+  vi.useFakeTimers({ toFake: ["Date", "performance"] });
+  const mcp = await protectedServer({ listen: true });
+  const config: MCPRemoteServerConfig = { url: mcp.url, transport: "streamable-http", origin: "operator" };
+  await signIn(config, await challengeOf(mcp.url, "POST"));
+  const conn = connection(config);
+  await conn.connect();
+  await vi.waitFor(() => expect(mcp.listenerCount).toBe(1));
+  return { mcp, config, conn };
+}
+
+/** The server takes each token it accepts on one request more after the first, then refuses it. */
+function takeEachTokenOnce(mcp: FakeMcpHttpServer): void {
+  const used = new Set<string>();
+  mcp.intercept = req => {
+    const token = (req.headers.authorization ?? "").replace(/^Bearer /, "");
+    if (req.method === "POST" && mcp.acceptTokens!.has(token)) {
+      if (used.has(token)) mcp.acceptTokens!.delete(token); else used.add(token);
+    }
+    return false;
+  };
+}
+
+/** Every line written to the console from now on. */
+function captureLog(): string[] {
+  const logged: string[] = [];
+  for (const level of ["log", "info", "warn", "error", "debug"] as const) vi.spyOn(console, level).mockImplementation((...a: unknown[]) => { logged.push(a.map(String).join(" ")); });
+  return logged;
+}
+
+/** `steps` rounds of twenty pings from the server, 30 fake seconds apart: when each refresh grant came, from the start. */
+async function pingRounds(mcp: FakeMcpHttpServer, steps: number): Promise<number[]> {
+  const grantsAt: number[] = [];
+  try {
+    const start = Date.now();
+    for (let step = 0; step < steps; step++) {
+      for (let i = 0; i < 20; i++) mcp.push({ jsonrpc: "2.0", id: `ping-${step}-${i}`, method: "ping" });
+      await realSleep(40);
+      while (refreshGrants() > grantsAt.length) grantsAt.push(Date.now() - start);
+      vi.advanceTimersByTime(30_000);
+    }
+  } finally {
+    vi.useRealTimers();
+  }
+  return grantsAt;
+}
 
 describe("one renewal per server address", () => {
   it("two connections that see the same 401 share one renewal of a rotating refresh token, and both keep the sign-in", async () => {

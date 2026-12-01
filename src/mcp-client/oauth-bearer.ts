@@ -11,7 +11,9 @@
  *   connection to the same address (one renewal in flight per server URL, so
  *   a rotating refresh token is never spent twice); a request already sent
  *   with an older token just retries with the new one. Each request is
- *   retried at most once.
+ *   retried at most once, and never one sent with no token because the one
+ *   kept has expired and cannot be renewed yet (it would go out with none
+ *   again).
  * - A refresh the authorization server refuses (the grant is gone) drops the
  *   tokens and leaves the server needing sign-in, unless another renewal
  *   saved a newer refresh token meanwhile. One that could not get an answer,
@@ -24,18 +26,28 @@
  * - The server decides when it answers 401, so renewals are also bounded per
  *   server URL over time, shared by every connection to it: a 401 for the
  *   token renewed last, less than MIN_TOKEN_LIFETIME_S ago, is a renewed token
- *   refused at once even when the server took it in between, and a 401 may
- *   ask for at most MAX_RENEWALS_PER_WINDOW renewals in RENEWAL_WINDOW_MS.
+ *   refused at once even when the server took it in between. At most
+ *   MAX_RENEWALS_PER_WINDOW renewals count in RENEWAL_WINDOW_MS: one a 401
+ *   asked for, and one before expiry whose token was refused at once (so a
+ *   short-lived token, renewed before expiry, is bounded the same way). A
+ *   refused renewal counts from its refusal, not from when it was made. The
+ *   tradeoff, taken knowingly: an honest server slow to recognise a new token
+ *   (eventually consistent) that refuses each one once before taking it,
+ *   with tokens lasting about 90 s or less, passes the cap within minutes and
+ *   needs a sign-in, where before it was only backed off. Such servers are
+ *   rare; should one appear, a 2xx for a token refused once could take that
+ *   refusal back out of the count.
  * - Past that cap, or after three renewed tokens in a row are refused at
  *   once, the address needs a sign-in, and that sticks: no renewal of any
  *   kind is sent to it, from any connection, and no answer from the server,
  *   a 2xx included, lifts it; only a new sign-in or a sign-out does
- *   (forgetMcpRenewals), or a restart. Its line is written once, when it
- *   starts. So neither a server that refuses every token, nor one that takes
- *   each new token once and then refuses it (answering 2xx in between), nor
- *   a token endpoint that keeps failing or issues dead tokens, can make this
- *   client loop or write a line per refusal. A renewal that strict web access
- *   refuses is not sent, and says which host to allow.
+ *   (forgetMcpRenewals, which starts every live connection's own counts over
+ *   too), or a restart. Its line is written once, when it starts. So neither
+ *   a server that refuses every token, nor one that takes each new token once
+ *   and then refuses it (answering 2xx in between, its tokens long-lived or
+ *   short), nor a token endpoint that keeps failing or issues dead tokens, can
+ *   make this client loop or write a line per refusal. A renewal that strict
+ *   web access refuses is not sent, and says which host to allow.
  * - Every interval here (the renewal bounds, the backoff, the one-minute hold
  *   below) is measured on a monotonic clock (performance.now()), so a
  *   wall-clock jump neither stretches nor ends one early; only a token's
@@ -78,10 +90,11 @@ const SIGN_IN_RECHECK_MS = 60_000;
 /** A 401 for a token renewed less than this long ago is a renewed token refused at once: the least lifetime a token is taken to have (MIN_TOKEN_LIFETIME_S in oauth-client.ts). */
 const RENEWED_RECENTLY_MS = 30_000;
 /**
- * The most renewals a 401 may ask for per server URL in any RENEWAL_WINDOW_MS;
- * past that, the address needs a sign-in that sticks. A renewal before expiry
- * is not counted: its pace is the token's own lifetime, which the
- * authorization server sets.
+ * The most renewals that count per server URL in any RENEWAL_WINDOW_MS: one a
+ * 401 asked for, and one whose token the server refused at once, whatever
+ * started it. Past that, the address needs a sign-in that sticks. A renewal
+ * before expiry whose token the server takes is not counted: its pace is the
+ * token's own lifetime, which the authorization server sets.
  */
 const MAX_RENEWALS_PER_WINDOW = 6;
 const RENEWAL_WINDOW_MS = 10 * 60_000;
@@ -93,11 +106,14 @@ const unproven = new Map<string, string>();
 /**
  * Per server URL, shared by every connection to it, by `clock`: the token the
  * last renewal gave and when (the token cleared once a 401 counted it), when
- * each renewal a 401 asked for was made within RENEWAL_WINDOW_MS, and whether
- * the address needs a sign-in that sticks (`stuck`, see the header).
+ * each renewal that counts (MAX_RENEWALS_PER_WINDOW) was made within
+ * RENEWAL_WINDOW_MS, whether the last renewal is among them (`lastCounted`),
+ * and whether the address needs a sign-in that sticks (`stuck`, the header).
  */
-interface RenewalLedger { token: string; at: number; asked: number[]; stuck: boolean }
+interface RenewalLedger { token: string; at: number; counted: number[]; lastCounted: boolean; stuck: boolean }
 const ledger = new Map<string, RenewalLedger>();
+/** Per server URL, how many times forgetMcpRenewals ran, so every live connection to it starts its own counts over too. */
+const generations = new Map<string, number>();
 let clock: () => number = () => performance.now();
 
 /** Test seam: the monotonic clock every interval here is measured on (not a token's expiry). Pass null for performance.now(). */
@@ -105,33 +121,54 @@ export function setMcpRenewalClock(next: (() => number) | null): void {
   clock = next ?? (() => performance.now());
 }
 
-/** A new sign-in to `url`, or a sign-out (oauth-login.ts): what its earlier renewals counted no longer applies, and a sign-in that stuck is lifted. */
+/**
+ * A new sign-in to `url`, or a sign-out (oauth-login.ts): what its earlier
+ * renewals counted no longer applies, and a sign-in that stuck is lifted, on
+ * every connection to it (another entry with the same address included).
+ */
 export function forgetMcpRenewals(url: string): void {
   ledger.delete(url);
   unproven.delete(url);
+  generations.set(url, (generations.get(url) ?? 0) + 1);
 }
 
 function ledgerOf(url: string): RenewalLedger {
   let entry = ledger.get(url);
-  if (!entry) ledger.set(url, entry = { token: "", at: clock(), asked: [], stuck: false });
+  if (!entry) ledger.set(url, entry = { token: "", at: clock(), counted: [], lastCounted: false, stuck: false });
   return entry;
 }
 
-/** How many renewals a 401 asked for at `url` within the window. */
-function askedInWindow(url: string): number {
+/** How many renewals of `url` that count were made within the window. */
+function countedInWindow(url: string): number {
   const entry = ledger.get(url);
   if (!entry) return 0;
-  entry.asked = entry.asked.filter(t => clock() - t < RENEWAL_WINDOW_MS);
-  return entry.asked.length;
+  entry.counted = entry.counted.filter(t => clock() - t < RENEWAL_WINDOW_MS);
+  return entry.counted.length;
 }
 
-/** Notes a renewal of `url` that gave `token`; `asked`: a 401 asked for it. */
+/** Notes a renewal of `url` that gave `token`; `asked`: a 401 asked for it, so it counts. */
 function noteRenewal(url: string, token: string, asked: boolean): void {
-  askedInWindow(url);
+  countedInWindow(url);
   const entry = ledgerOf(url);
   entry.token = token;
   entry.at = clock();
-  if (asked) entry.asked.push(entry.at);
+  entry.lastCounted = asked;
+  if (asked) entry.counted.push(entry.at);
+}
+
+/**
+ * The server refused the token `url`'s last renewal gave at once: that renewal
+ * counts, once, whatever started it. It counts from the refusal, not from the
+ * renewal, so a token renewed before expiry and first refused more than a
+ * window later is still in the window. True when the window is full.
+ */
+function countRefusedRenewal(url: string): boolean {
+  const entry = ledgerOf(url);
+  if (!entry.lastCounted) {
+    entry.lastCounted = true;
+    entry.counted.push(clock());
+  }
+  return countedInWindow(url) >= MAX_RENEWALS_PER_WINDOW;
 }
 
 /** Whether `url` needs a sign-in that only forgetMcpRenewals lifts. */
@@ -174,6 +211,8 @@ export class McpBearerAuth {
   private signInNeededAt: number | null = null;
   /** Why renewal waits, when it is the user's to fix (hold()). */
   private notice: string | null = null;
+  /** The forgetMcpRenewals count for this address this connection's own state was kept under. */
+  private generation: number;
   private readonly vault: () => McpOAuthVault | null;
   /** The wall clock a token's expiry is read by; every interval is on the monotonic `clock`. */
   private readonly now: () => number;
@@ -181,16 +220,34 @@ export class McpBearerAuth {
   constructor(private readonly opts: McpBearerAuthOptions) {
     this.vault = opts.vault ?? mcpOAuthVault;
     this.now = opts.now ?? Date.now;
+    this.generation = generations.get(this.url) ?? 0;
   }
 
   /** True once a request was refused for want of a sign-in this client cannot renew: the user must sign in. */
-  get needsSignIn(): boolean { return this.signInNeededAt !== null || isStuck(this.url); }
+  get needsSignIn(): boolean { return this.synced().signInNeededAt !== null || isStuck(this.url); }
 
   /** True while the server needs sign-in and its requests are answered without contacting it (SIGN_IN_RECHECK_MS). */
-  get holdingRequests(): boolean { return this.signInNeededAt !== null && clock() - this.signInNeededAt < SIGN_IN_RECHECK_MS; }
+  get holdingRequests(): boolean {
+    const at = this.synced().signInNeededAt;
+    return at !== null && clock() - at < SIGN_IN_RECHECK_MS;
+  }
 
   /** True while a renewal that failed waits out its backoff. */
-  get renewalPaused(): boolean { return clock() < this.retryAt; }
+  get renewalPaused(): boolean { return clock() < this.synced().retryAt; }
+
+  /** This connection, its own counts started over when a sign-in or sign-out (forgetMcpRenewals) came since it last looked. */
+  private synced(): this {
+    const current = generations.get(this.url) ?? 0;
+    if (current !== this.generation) {
+      this.generation = current;
+      this.failures = 0;
+      this.retryAt = -Infinity;
+      this.refusedRenewals = 0;
+      this.signInNeededAt = null;
+      this.notice = null;
+    }
+    return this;
+  }
 
   /** While renewal waits because of a setting the user can change (strict web access): what to change, in their words. */
   get renewalNotice(): string | null { return this.renewalPaused ? this.notice : null; }
@@ -228,15 +285,18 @@ export class McpBearerAuth {
 
   /** The token to send now, renewed first when it is about to expire; null when there is no sign-in to send. */
   async bearer(): Promise<string | null> {
-    const s = this.load();
+    const s = this.synced().load();
     if (!s || (!s.access && !s.refresh)) return null;
-    const live = (x: McpOAuthSignIn | null, margin: number): string | null =>
-      x?.access && (x.record.expiresAt === null || x.record.expiresAt - this.now() > margin) ? x.access : null;
-    const fresh = live(s, this.earlyMargin(s.record));
+    const fresh = this.live(s, this.earlyMargin(s.record));
     if (fresh) return fresh;
     await this.refresh();
     // Renewed, or not renewed yet but still valid for now.
-    return live(this.load(), 0);
+    return this.live(this.load(), 0);
+  }
+
+  /** The sign-in's access token when it has more than `margin` ms left, else null. */
+  private live(x: McpOAuthSignIn | null, margin: number): string | null {
+    return x?.access && (x.record.expiresAt === null || x.record.expiresAt - this.now() > margin) ? x.access : null;
   }
 
   /**
@@ -245,6 +305,7 @@ export class McpBearerAuth {
    * needs a sign-in, unless that sticks (the header).
    */
   answered(sent: string | null): void {
+    this.synced();
     if (sent !== null && unproven.get(this.url) === sent) {
       unproven.delete(this.url);
       this.failures = 0;
@@ -260,8 +321,9 @@ export class McpBearerAuth {
    * `mayRenew` false (a request already retried once): nothing is renewed for it.
    */
   async unauthorized(sent: string | null, challenge: McpAuthChallenge | null, mayRenew = true): Promise<boolean> {
-    const s = this.load();
-    if (s?.access && sent !== s.access) return true;
+    const s = this.synced().load();
+    // A newer token is ready, unless this request went out with none because the one kept has expired and could not be renewed (stuck, backing off): sending it again would only go out with none again.
+    if (s?.access && sent !== s.access && (sent !== null || this.live(s, 0))) return true;
     // Already past what a renewal can fix: noted again, so the hold starts over.
     if (this.signInNeededAt !== null || isStuck(this.url)) { this.signInNeededAt = clock(); return false; }
     // A renewed token refused at once: one the server never took, or one renewed so recently that taking it once proves nothing. Counted once.
@@ -269,7 +331,9 @@ export class McpBearerAuth {
     if (sent !== null && (takeRenewedRecently(this.url, sent) || neverTaken)) {
       unproven.delete(this.url);
       this.refusedRenewals++;
-      if (this.refusedRenewals >= MAX_REFUSED_RENEWALS) {
+      if (countRefusedRenewal(this.url)) {
+        this.capReached();
+      } else if (this.refusedRenewals >= MAX_REFUSED_RENEWALS) {
         this.signInNeededAt = clock();
         if (stick(this.url)) logger.warn(`[mcp:${this.opts.serverName}] It refused ${this.refusedRenewals} renewed tokens in a row; the user must sign in again in Settings`);
       } else {
@@ -325,13 +389,7 @@ export class McpBearerAuth {
     const vault = this.vault();
     const s = this.load();
     if (!vault || !s?.refresh || isStuck(this.url)) { this.signInNeededAt = clock(); return false; }
-    if (asked && askedInWindow(this.url) >= MAX_RENEWALS_PER_WINDOW) {
-      this.signInNeededAt = clock();
-      if (stick(this.url)) {
-        logger.warn(`[mcp:${this.opts.serverName}] Its 401s asked for ${MAX_RENEWALS_PER_WINDOW} renewals within ${RENEWAL_WINDOW_MS / 60_000} minutes; no more are sent, and the user must sign in again in Settings`);
-      }
-      return false;
-    }
+    if (asked && countedInWindow(this.url) >= MAX_RENEWALS_PER_WINDOW) { this.capReached(); return false; }
     const sent = s.refresh;
     const result = await requestMcpTokenRefresh(s, s.clientSecret ?? this.configuredClientSecret(), mcpOAuthReach(this.opts.config), this.now);
     if (result.ok) {
@@ -358,6 +416,15 @@ export class McpBearerAuth {
     this.signInNeededAt = clock();
     logger.warn(`[mcp:${this.opts.serverName}] Its sign-in could not be renewed (${reason}); the user must sign in again in Settings`);
     return false;
+  }
+
+  /** MAX_RENEWALS_PER_WINDOW renewals counted within the window: the address needs a sign-in that sticks, its line written once. */
+  private capReached(): void {
+    this.signInNeededAt = clock();
+    if (!stick(this.url)) return;
+    logger.warn(
+      `[mcp:${this.opts.serverName}] ${MAX_RENEWALS_PER_WINDOW} of its renewals within ${RENEWAL_WINDOW_MS / 60_000} minutes were asked for by a 401 or refused at once; no more are sent, and the user must sign in again in Settings`,
+    );
   }
 
   /**

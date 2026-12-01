@@ -7,8 +7,9 @@
 // Extracted from settings.js.
 //
 // External deps:
-//   apiFetch, apiPost   (shared.js)
-//   newChat             (app.js)
+//   apiFetch, apiPost     (shared.js)
+//   newChat               (app.js)
+//   laxProviderRegistry   (provider-registry.js)
 
 let _onboardStep = 0;
 let _onboardProvider = '';
@@ -347,15 +348,27 @@ function selectOnboardVoice(enabled) {
   event.currentTarget.classList.add('selected');
 }
 
-function finishOnboarding() {
+// Lanes whose models are the user's own (what Ollama has pulled, what a custom
+// endpoint serves): their registry default is a placeholder, so onboarding
+// picks none. Ollama Cloud takes the first model its connect step found.
+const OB_OWN_MODEL_LANES = new Set(['local', 'custom', 'ollama-cloud']);
+
+async function finishOnboarding() {
   localStorage.setItem('lax_onboarded', '1');
   // Also save server-side so it survives port changes.
   apiFetch('/api/settings', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ onboarded: true }) }).catch(() => {});
   if (_onboardProvider) {
-    const defaults = { codex: 'gpt-5.5', anthropic: 'claude-opus-5-5', 'anthropic-api': 'claude-opus-5-5', xai: 'grok-4.5', gemini: 'gemini-3.1-pro-preview', local: '', custom: '', 'ollama-cloud': '' };
     const s = JSON.parse(localStorage.getItem('lax_settings') || '{}');
     s.provider = _onboardProvider;
-    if (defaults[_onboardProvider]) s.model = defaults[_onboardProvider];
+    // Every other lane starts on its own declared default (src/providers/
+    // registry.ts, through laxProviderRegistry). A list kept here drifted
+    // behind it, down to a model a ChatGPT plan refuses. With the registry
+    // unreachable, the server runs the lane's default in place of any model
+    // the lane doesn't serve (src/agent-request/resolve-provider.ts).
+    if (!OB_OWN_MODEL_LANES.has(_onboardProvider)) {
+      const lane = (await laxProviderRegistry()).find(p => p.id === _onboardProvider);
+      if (lane && lane.defaultModel) s.model = lane.defaultModel;
+    }
     // Cloud catalog is dynamic — use the first model the connect step found.
     if (_onboardProvider === 'ollama-cloud' && _onboardCloudModel) s.model = _onboardCloudModel;
     localStorage.setItem('lax_settings', JSON.stringify(s));

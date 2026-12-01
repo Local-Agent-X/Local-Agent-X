@@ -195,13 +195,20 @@ body.platform-darwin #sidebar-agents-controls{top:3px;right:14px}
 #sidebar-brand{display:flex;flex-direction:column;align-items:stretch;gap:6px;padding:10px 12px 8px;border-bottom:1px solid var(--border);overflow:hidden}
 #sidebar.collapsed #sidebar-brand{display:none}
 #sidebar-mode-toggle{display:flex;gap:2px;padding:3px;border:1px solid var(--border);border-radius:9px;background:var(--hover)}
-.sidebar-mode-btn{flex:1 1 0;min-width:0;background:transparent;border:1px solid transparent;border-radius:7px;padding:5px 8px;font-size:.74rem;font-family:var(--mono);color:var(--muted);cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;transition:background .15s,color .15s}
+.sidebar-mode-btn{flex:1 1 0;min-width:0;background:transparent;border:1px solid transparent;border-radius:7px;padding:5px 3px;font-size:.74rem;font-family:var(--mono);color:var(--muted);cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;transition:background .15s,color .15s}
 .sidebar-mode-btn:hover{color:var(--text)}
 .sidebar-mode-btn.active{background:var(--bg);color:var(--accent);border-color:var(--border)}
 .sidebar-mode-btn:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
 #new-chat-btn{display:flex;align-items:center;gap:8px;background:transparent;border:none;color:var(--text);border-radius:6px;padding:6px 8px;font-size:.76rem;cursor:pointer;font-family:var(--mono);text-align:left;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #new-chat-btn:hover{background:var(--hover);color:var(--accent)}
-.hidden-in-code-mode{display:none!important}
+.hidden-by-sidebar-mode{display:none!important}
+/* The Agents button's badge: a count of drafts waiting, a pulse while one works. */
+/* A corner marker, so it never takes the label's room in a narrow sidebar. */
+#sidebar-mode-agents{position:relative;overflow:visible}
+.sidebar-mode-badge{display:none;position:absolute;top:-8px;right:-7px;min-width:14px;padding:0 3px;border-radius:7px;font-size:.58rem;line-height:14px;background:var(--accent);color:var(--bg);text-align:center;pointer-events:none}
+.sidebar-mode-badge.waiting{display:inline-block}
+.sidebar-mode-badge.working:not(.waiting){display:inline-block;top:-2px;right:0;min-width:7px;width:7px;height:7px;padding:0;border-radius:50%;animation:dot-pulse 1.5s var(--loop-steps) infinite}
+@media (prefers-reduced-motion: reduce){.sidebar-mode-badge.working{animation:none}}
 /* The code side: one group per project folder, Apps, and the add-folder row. */
 .code-group{padding:6px 0 4px}
 .code-group-header{padding:0 12px}
@@ -251,7 +258,7 @@ body.platform-darwin #sidebar-agents-controls{top:3px;right:14px}
 .collapsed>.collapsible-header .section-chevron,.collapsible-header.collapsed .section-chevron{transform:rotate(-90deg)}
 #pinned-section.collapsed #pinned-list,#agents-section.collapsed #agents-list,#projects-section.collapsed #project-list,#mobile-section.collapsed #mobile-body{display:none}
 #pinned-section.collapsed,#agents-section.collapsed,#projects-section.collapsed{padding-bottom:4px}
-#chats-header.collapsed:not(.hidden-in-code-mode)+#chat-list{display:none}
+#chats-header.collapsed:not(.hidden-by-sidebar-mode)+#chat-list{display:none}
 #mobile-section{padding:4px 0;border-bottom:1px solid var(--border)}
 #mobile-header{padding:6px 12px 4px}
 .mobile-sub-header{padding:6px 12px 2px 20px}

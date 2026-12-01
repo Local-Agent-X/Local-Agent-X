@@ -81,7 +81,7 @@ describe("sidebar-sections.js", () => {
     for (const [name, s] of Object.entries(api.SIDEBAR_SECTIONS as Record<string, { el: string; header: string }>)) {
       expect(html, name).toMatch(new RegExp(`id="${s.header}"[^>]*data-sidebar-section="${name}"[^>]*onclick="toggleSidebarSection\\('${name}', event\\)"`));
     }
-    for (const rule of ["#pinned-section.collapsed #pinned-list", "#agents-section.collapsed #agents-list", "#projects-section.collapsed #project-list", "#mobile-section.collapsed #mobile-body", "#chats-header.collapsed:not(.hidden-in-code-mode)+#chat-list"]) {
+    for (const rule of ["#pinned-section.collapsed #pinned-list", "#agents-section.collapsed #agents-list", "#projects-section.collapsed #project-list", "#mobile-section.collapsed #mobile-body", "#chats-header.collapsed:not(.hidden-by-sidebar-mode)+#chat-list"]) {
       expect(css).toContain(rule);
     }
   });

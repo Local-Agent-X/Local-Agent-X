@@ -37,7 +37,7 @@
 <link rel="preload" href="/hero-master.png" as="image"/>
 <link rel="icon" type="image/x-icon" href="/favicon.ico"/>
 <link rel="icon" type="image/png" sizes="192x192" href="/favicon.png"/>
-<link rel="stylesheet" href="/css/app.css?v=vb67"/>
+<link rel="stylesheet" href="/css/app.css?v=vb68"/>
 <link rel="stylesheet" href="/css/catalog.css?v=v3"/>
 <link rel="stylesheet" href="/css/browser-workspace.css?v=v3"/>
 <link rel="stylesheet" href="/vendor/xterm/xterm.css?v=v1"/>
@@ -104,10 +104,11 @@
 <!-- ═══ SIDEBAR (persists across all pages) ═══ -->
 <div id="sidebar" role="navigation" aria-label="Sidebar navigation">
   <div id="sidebar-header"></div>
-  <!-- Chat / Code toggle (sidebar-mode.js) and the New row it labels. -->
+  <!-- Chat / Agents / Code toggle (sidebar-mode.js) and the New row it labels. -->
   <div id="sidebar-brand">
-    <div id="sidebar-mode-toggle" role="group" aria-label="Chat or code sessions">
+    <div id="sidebar-mode-toggle" role="group" aria-label="Chats, agents or code sessions">
       <button id="sidebar-mode-chat" class="sidebar-mode-btn active" onclick="setSidebarMode('chat')" aria-pressed="true">Chat</button>
+      <button id="sidebar-mode-agents" class="sidebar-mode-btn" onclick="setSidebarMode('agents')" aria-pressed="false">Agents<span id="sidebar-mode-agents-badge" class="sidebar-mode-badge" aria-hidden="true"></span></button>
       <button id="sidebar-mode-code" class="sidebar-mode-btn" onclick="setSidebarMode('code')" aria-pressed="false">Code</button>
     </div>
     <button id="new-chat-btn" onclick="newFromSidebar()"><span aria-hidden="true">+</span> <span id="new-chat-label">New chat</span></button>
@@ -1870,11 +1871,11 @@
      app.js runs the top-level boot last, so it must come after all
      function-defining modules. -->
 <script src="/js/app-state.js?v=v3"></script>
-<script src="/js/sidebar-mode.js?v=v10"></script>
+<script src="/js/sidebar-mode.js?v=v11"></script>
 <script src="/js/sidebar-sections.js?v=v1"></script>
 <script src="/js/app-sync.js?v=v6"></script>
 <script src="/js/app-sidebar-actions.js?v=v13"></script>
-<script src="/js/app-sidebar-render.js?v=v10"></script>
+<script src="/js/app-sidebar-render.js?v=v11"></script>
 <script src="/js/app-sidebar-project-files.js?v=v2"></script>
 <script src="/js/update-progress-bar.js?v=1"></script>
 <script src="/js/app.js?v=va8"></script>
@@ -1908,7 +1909,7 @@
 <script src="/js/chat-tiles-view.js?v=v2"></script>
 <script src="/js/chat-tiles-drag.js?v=v1"></script>
 <script src="/js/chat-collab.js?v=v4"></script>
-<script src="/js/personal-agents.js?v=v15"></script>
+<script src="/js/personal-agents.js?v=v16"></script>
 <script src="/js/personal-agent-trusted.js?v=v2"></script>
 <script src="/js/personal-agent-start.js?v=v1"></script>
 <script src="/js/personal-agent-tools.js?v=v1"></script>

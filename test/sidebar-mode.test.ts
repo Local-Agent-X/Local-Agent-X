@@ -1,4 +1,4 @@
-// The sidebar's Chat / Code toggle (public/js/sidebar-mode.js). A session is a
+// The sidebar's Chat / Agents / Code toggle (public/js/sidebar-mode.js). A session is a
 // chat or a code session (src/session/mode.ts); each side lists only its own,
 // and the code side groups code sessions by the project folder they work in,
 // with the App IDE's sessions under Apps.
@@ -14,7 +14,7 @@ type Chat = { id: string; title: string; mode?: string; projectId?: string; arch
 type Project = { id: string; name: string; workspace?: string; codeFolder?: boolean };
 
 /** The module over a fake DOM: elements by id, each with a class list. */
-function load(state: { chats: Chat[]; projects: Project[]; codeFolders?: Project[]; stored?: string }) {
+function load(state: { chats: Chat[]; projects: Project[]; codeFolders?: Project[]; stored?: string; window?: Record<string, unknown> }) {
   const els = new Map<string, { classes: Set<string>; textContent: string; innerHTML: string; attrs: Record<string, string> }>();
   const el = (id: string) => {
     if (!els.has(id)) els.set(id, { classes: new Set(), textContent: "", innerHTML: "", attrs: {} });
@@ -40,8 +40,8 @@ function load(state: { chats: Chat[]; projects: Project[]; codeFolders?: Project
   const selectChat = (id: string) => selected.push(id);
   // eslint-disable-next-line no-new-func
   const api = new Function("document", "localStorage", "window", "chats", "projects", "codeFolders", "activeChat", "esc", "renderSidebar", "selectChat",
-    `${src}; return { chatModeOf, inSidebarMode, setSidebarMode, renderCodeSidebar, get mode() { return sidebarMode; } };`,
-  )(document, localStorage, {}, state.chats, state.projects, state.codeFolders ?? [], null, esc, renderSidebar, selectChat);
+    `${src}; return { chatModeOf, inSidebarMode, setSidebarMode, renderCodeSidebar, newFromSidebar, paintAgentsTabBadge, get mode() { return sidebarMode; } };`,
+  )(document, localStorage, state.window ?? {}, state.chats, state.projects, state.codeFolders ?? [], null, esc, renderSidebar, selectChat);
   return { api, els, store, renders, listeners, selected };
 }
 
@@ -64,12 +64,46 @@ describe("sidebar-mode.js", () => {
     expect(store.get("lax_sidebar_mode")).toBe("code");
     expect(els.get("new-chat-label")!.textContent).toBe("New code session");
     for (const id of ["pinned-section", "agents-section", "projects-section", "mobile-section", "chats-header"]) {
-      expect(els.get(id)!.classes.has("hidden-in-code-mode"), id).toBe(true);
+      expect(els.get(id)!.classes.has("hidden-by-sidebar-mode"), id).toBe(true);
     }
     expect(els.get("sidebar-mode-code")!.attrs["aria-pressed"]).toBe("true");
     expect(renders).toContain("sidebar");
     api.setSidebarMode("chat");
-    expect(els.get("projects-section")!.classes.has("hidden-in-code-mode")).toBe(false);
+    expect(els.get("projects-section")!.classes.has("hidden-by-sidebar-mode")).toBe(false);
+    // The agents live on their own side now, not under the chats.
+    expect(els.get("agents-section")!.classes.has("hidden-by-sidebar-mode")).toBe(true);
+  });
+
+  it("the Agents side shows the agents and nothing of the chat side, and New makes an agent", () => {
+    const created: string[] = [];
+    const { api, els, store } = load({ chats: [], projects: [], window: { laxPersonalAgents: { create: () => created.push("agent") } } });
+    api.setSidebarMode("agents");
+    expect(store.get("lax_sidebar_mode")).toBe("agents");
+    expect(els.get("sidebar-mode-agents")!.attrs["aria-pressed"]).toBe("true");
+    expect(els.get("sidebar-mode-chat")!.attrs["aria-pressed"]).toBe("false");
+    expect(els.get("new-chat-label")!.textContent).toBe("New agent");
+    expect(els.get("agents-section")!.classes.has("hidden-by-sidebar-mode")).toBe(false);
+    for (const id of ["pinned-section", "projects-section", "mobile-section", "chats-header"]) {
+      expect(els.get(id)!.classes.has("hidden-by-sidebar-mode"), id).toBe(true);
+    }
+    api.newFromSidebar();
+    expect(created).toEqual(["agent"]);
+    expect(load({ chats: [], projects: [], stored: "agents" }).api.mode).toBe("agents");
+    expect(load({ chats: [], projects: [], stored: "rooms" }).api.mode).toBe("chat");
+  });
+
+  it("the Agents button shows drafts waiting, or a pulse while one works", () => {
+    const { api, els } = load({ chats: [], projects: [] });
+    api.paintAgentsTabBadge(true, 3);
+    const badge = els.get("sidebar-mode-agents-badge")!;
+    expect(badge.textContent).toBe("3");
+    expect(badge.classes.has("waiting")).toBe(true);
+    expect(badge.classes.has("working")).toBe(true);
+    api.paintAgentsTabBadge(true, 0);
+    expect(badge.textContent).toBe("");
+    expect(badge.classes.has("waiting")).toBe(false);
+    api.paintAgentsTabBadge(false, 0);
+    expect(badge.classes.has("working")).toBe(false);
   });
 
   it("the code side lists your project folders, then Apps, then sessions with no folder", () => {

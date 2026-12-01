@@ -3,7 +3,7 @@
   "files": {
     "protocol.ts": {
       "upstream": "packages/protocol/src/index.ts",
-      "sha256": "83c652162bb7e9d88dbb0933b933ba5db5253f30ef9c6a98d193396d9b174db1"
+      "sha256": "d7f21faab625945e0feea1b3a69dbf0c4885dda067347b3f9f11b653c21fec8e"
     },
     "guards.ts": {
       "upstream": "packages/protocol/src/guards.ts",
@@ -83,7 +83,7 @@
     },
     "sessions.ts": {
       "upstream": "packages/protocol/src/sessions.ts",
-      "sha256": "8f5d180d7ddcfccc533bd86364939107b7bfde9b077cccd07a12e073246323ab"
+      "sha256": "37a9a4290dc019401d46dcd69cf3abee1d60e575e1bd13856cc2e2b4b7b9e797"
     },
     "file-change.ts": {
       "upstream": "packages/protocol/src/file-change.ts",
@@ -124,6 +124,10 @@
     "hooks.ts": {
       "upstream": "packages/protocol/src/hooks.ts",
       "sha256": "54c7bf6e62c6708d5765b684fc98aa7705372472d53af3f97b94a4f66180232b"
+    },
+    "personal-agents.ts": {
+      "upstream": "packages/protocol/src/personal-agents.ts",
+      "sha256": "144b07be04f4a34f5e82a3d3dde9ddb40ea955eeeedcac250d6bd97f6f6a6a16"
     }
   }
 }

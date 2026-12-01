@@ -37,17 +37,21 @@ function adoptedChat(value: unknown, ctx: { sessionStore: { load(id: string): un
   return { chatId: value };
 }
 
+/** The agents with `working`: a run of it is under way, which the sidebar and
+ *  the phone show. The run handler knows the live runs; the run record is
+ *  written when one ends. */
+function personalAgentsWithWork(ctx: { agentTemplateStore: Parameters<typeof listPersonalAgents>[0] }) {
+  const live = Handler.getInstance().getAgentStatus();
+  const busy = new Set((Array.isArray(live) ? live : [live]).filter((run) => run.status === "working" && run.templateId).map((run) => run.templateId));
+  return listPersonalAgents(ctx.agentTemplateStore).map((agent) => ({ ...agent, working: busy.has(agent.id) }));
+}
+
 export const handlePersonalAgentRoutes: RouteHandler = async (method, url, req, res, ctx, role) => {
   if (url.pathname !== BASE && !url.pathname.startsWith(`${BASE}/`)) return false;
   const json = (status: number, data: unknown) => jsonResponse(res, status, data, req);
 
   if (method === "GET" && url.pathname === BASE) {
-    // `working`: a run of it is under way, which the sidebar shows. The run
-    // handler knows the live runs; the run record is written when one ends.
-    const live = Handler.getInstance().getAgentStatus();
-    const busy = new Set((Array.isArray(live) ? live : [live]).filter((run) => run.status === "working" && run.templateId).map((run) => run.templateId));
-    const agents = listPersonalAgents(ctx.agentTemplateStore).map((agent) => ({ ...agent, working: busy.has(agent.id) }));
-    json(200, { agents });
+    json(200, { agents: personalAgentsWithWork(ctx) });
     return true;
   }
   // What is connected to LAX: the switches an agent's settings show.
@@ -73,6 +77,12 @@ export const handlePersonalAgentRoutes: RouteHandler = async (method, url, req, 
   }
 
   const id = url.pathname.startsWith(`${BASE}/`) ? decodeURIComponent(url.pathname.slice(BASE.length + 1)) : null;
+  // GET /api/personal-agents/<id>: one agent, as the list shows it (the phone's agent page).
+  if (method === "GET" && id !== null && !id.includes("/")) {
+    const agent = personalAgentsWithWork(ctx).find((candidate) => candidate.id === id);
+    json(agent ? 200 : 404, agent ? { agent } : { error: "No such agent" });
+    return true;
+  }
   // GET /api/personal-agents/<id>/activity[/<entry>]: what the agent did, and one entry step by step.
   const activity = method === "GET" && id !== null ? /^([^/]+)\/activity(?:\/(.+))?$/.exec(id) : null;
   if (activity) {

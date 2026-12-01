@@ -4,13 +4,37 @@
 // a conscious, reviewed act — this test makes a drive-by addition fail loudly.
 
 import { describe, it, expect } from "vitest";
-import { DEVICE_HTTP_EXACT, DEVICE_HTTP_PREFIXES, isDeviceAllowedPath } from "./device-paths.js";
+import { DEVICE_HTTP_EXACT, DEVICE_HTTP_PREFIXES, DEVICE_HTTP_ROUTES, isDeviceAllowedPath, isDeviceAllowedRequest } from "./device-paths.js";
 
 describe("device allowlist", () => {
   it("is exactly the reviewed set — widening it requires updating this pin", () => {
     expect([...DEVICE_HTTP_PREFIXES].sort()).toEqual(
       ["/api/apps", "/api/code-folders", "/api/providers", "/api/sessions", "/api/workspace/browse", "/apps/", "/files/", "/local-files/", "/images/", "/uploads/", "/videos/", "/api/voices/setup/call-system", "/api/collab", "/api/sync/device", "/api/connectors/", "/api/human-check/"].sort(),
     );
+  });
+
+  // Personal agents and their drafts (owner's call, 2026-11-30): pinned by
+  // path and method, so a new route or a new method fails here first.
+  it("lets the phone reach personal agents by method, never making or deleting one", () => {
+    expect(DEVICE_HTTP_ROUTES.map((r) => `${r.methods.join(",")} ${r.path.source}`)).toEqual([
+      "GET ^\\/api\\/personal-agents$",
+      "GET,PATCH ^\\/api\\/personal-agents\\/[^/]+$",
+      "GET ^\\/api\\/personal-agents\\/[^/]+\\/activity(?:\\/[^/]+)?$",
+      "GET ^\\/api\\/personal-agents\\/[^/]+\\/approvals$",
+      "GET ^\\/api\\/personal-agents\\/[^/]+\\/triggers$",
+      "POST ^\\/api\\/personal-agents\\/[^/]+\\/jobs\\/[^/]+\\/run$",
+      "GET ^\\/api\\/inbox\\/draft$",
+      "POST ^\\/api\\/inbox\\/edit$",
+    ]);
+    expect(isDeviceAllowedRequest("patch", "/api/personal-agents/tpl-1")).toBe(true);
+    expect(isDeviceAllowedRequest("GET", "/api/apps")).toBe(true);
+    expect(isDeviceAllowedRequest("POST", "/api/personal-agents")).toBe(false);
+    expect(isDeviceAllowedRequest("DELETE", "/api/personal-agents/tpl-1")).toBe(false);
+    expect(isDeviceAllowedRequest("GET", "/api/personal-agents/")).toBe(false);
+    expect(isDeviceAllowedRequest("GET", "/api/personal-agents-other")).toBe(false);
+    // A path alone never lets them in: they are not prefixes.
+    expect(isDeviceAllowedPath("/api/personal-agents")).toBe(false);
+    expect(isDeviceAllowedPath("/api/inbox/edit")).toBe(false);
   });
 
   // The phone shows the desktop's themes (owner's call, 2026-11-29): it reads

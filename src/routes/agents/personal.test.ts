@@ -150,6 +150,16 @@ describe("GET, PATCH and DELETE", () => {
     expect(r.body.agents!.map((a) => a.name)).toEqual(["Steve"]);
   });
 
+  it("reads one agent as the list shows it, for the phone's agent page; an unknown id is a 404", async () => {
+    const { body } = await call("POST", "/api/personal-agents", { name: "Steve", job: "Manage my email." }, "operator");
+    const id = body.agent!.id;
+    const r = await call("GET", `/api/personal-agents/${id}`, undefined, "operator");
+    expect(r.status).toBe(200);
+    expect(r.body.agent).toMatchObject({ id, name: "Steve", working: false });
+    expect((await call("GET", "/api/personal-agents/tpl-nope", undefined, "operator")).status).toBe(404);
+    expect((await call("GET", "/api/personal-agents/builtin-researcher", undefined, "operator")).status).toBe(404);
+  });
+
   it("changes an agent and tells the tabs; an agent's call changes nothing", async () => {
     const { body } = await call("POST", "/api/personal-agents", { name: "Steve", job: "Manage my email." }, "operator");
     const id = body.agent!.id;

@@ -13,7 +13,7 @@ code lines (comments and blank lines are free; tiers, not raw counts, so trivial
 *Oversized*: non-test files over 350 code lines and functions (`file#function`) over 100 of
 their own — the source-hygiene caps; each is held at its size in `.code-size-ratchet`.
 
-**Totals:** 81 top-level dirs · 81 live · 0 with no live importer · 2364 non-test source files · 52 oversized · 286 nearing the size cap.
+**Totals:** 81 top-level dirs · 81 live · 0 with no live importer · 2365 non-test source files · 52 oversized · 287 nearing the size cap.
 
 ## Live directories (by how wired-in they are)
 
@@ -38,7 +38,7 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/threat/` | 43 | 13 | L |  |
 | `src/agent-store/` | 40 | 8 | M | 1 |
 | `src/auth/` | 38 | 13 | L |  |
-| `src/broker-transport/` | 35 | 55 | XL |  |
+| `src/broker-transport/` | 35 | 56 | XL |  |
 | `src/inbox/` | 33 | 9 | M |  |
 | `src/context-manager/` | 31 | 18 | M |  |
 | `src/context/` | 28 | 11 | M |  |
@@ -363,6 +363,7 @@ job. Comments are free: never cut them to fit.
 - `src/agency/worktree-lifecycle.ts` — 290+ code lines (cap 350)
 - `src/auth/storage.ts` — 290+ code lines (cap 350)
 - `src/auto-build/agents/chunk-runner.ts` — 290+ code lines (cap 350)
+- `src/broker-transport/vendor/personal-agents.ts` — 290+ code lines (cap 350)
 - `src/canonical-loop/turn-commit-store.ts` — 290+ code lines (cap 350)
 - `src/context/system-prompt-builder.ts` — 290+ code lines (cap 350)
 - `src/mcp-client/manifest.ts` — 290+ code lines (cap 350)

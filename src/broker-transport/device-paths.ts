@@ -54,6 +54,16 @@
 // sandboxed view with no network). All three answer GET only, so the phone reads
 // themes and never saves, copies or removes one; every other /api/skins path
 // stays out.
+// /api/personal-agents is in by method as well as path, by the owner's call
+// (2026-11-30): the phone lists the user's personal agents, opens one, runs a
+// job now and changes anything in its settings, freedoms included (PATCH, each
+// field held to the same rules as on the desktop, agents/personal.ts). Making an
+// agent (POST to the list) and deleting one (DELETE) stay on the desktop, so no
+// method but those named below reaches these paths. It also reads an agent's
+// activity, its approval record, its triggers' status, and the connector and
+// capability catalogs its settings switch from. /api/inbox/draft and
+// /api/inbox/edit read and change an agent's open draft before the user answers
+// it (routes/inbox.ts), the bell's Edit; answering stays the phone's inbox frames.
 // The broker phone is NOT an operator: nothing else on the operator API is in.
 
 import { isSensitivePath } from "../data-lineage/index.js";
@@ -64,6 +74,22 @@ export const DEVICE_HTTP_PREFIXES = ["/api/apps", "/apps/", "/api/sessions", "/a
 
 /** Endpoints allowed as exactly this path, where a prefix would let in the writes beside them. */
 export const DEVICE_HTTP_EXACT = ["/api/skins", "/api/skins/picture", "/api/skins/effect"];
+
+/** Endpoints allowed only for the methods named: the path alone would let in a
+ *  write beside a read (a DELETE beside a PATCH). One path segment never holds
+ *  a slash, so an id can't stand in for a longer route. */
+export const DEVICE_HTTP_ROUTES: ReadonlyArray<{ path: RegExp; methods: readonly string[] }> = [
+  // The list; POST here makes an agent, which stays on the desktop.
+  { path: /^\/api\/personal-agents$/, methods: ["GET"] },
+  // One agent, or the connectors / capabilities catalog; DELETE stays on the desktop.
+  { path: /^\/api\/personal-agents\/[^/]+$/, methods: ["GET", "PATCH"] },
+  { path: /^\/api\/personal-agents\/[^/]+\/activity(?:\/[^/]+)?$/, methods: ["GET"] },
+  { path: /^\/api\/personal-agents\/[^/]+\/approvals$/, methods: ["GET"] },
+  { path: /^\/api\/personal-agents\/[^/]+\/triggers$/, methods: ["GET"] },
+  { path: /^\/api\/personal-agents\/[^/]+\/jobs\/[^/]+\/run$/, methods: ["POST"] },
+  { path: /^\/api\/inbox\/draft$/, methods: ["GET"] },
+  { path: /^\/api\/inbox\/edit$/, methods: ["POST"] },
+];
 
 /** The prefixes that name a file by its path, whose path is checked here too. */
 const FILE_PATH_PREFIXES = ["/files/", LOCAL_FILES_PREFIX];
@@ -80,4 +106,12 @@ export function isDeviceAllowedPath(pathname: string): boolean {
     return false; // malformed escape: not a path anyone can name
   }
   return rel !== "" && !isSensitivePath(rel);
+}
+
+/** What the tunnel checks: a path the phone may reach with any method, or one of
+ *  the routes it may reach with the methods named. */
+export function isDeviceAllowedRequest(method: string, pathname: string): boolean {
+  if (isDeviceAllowedPath(pathname)) return true;
+  const verb = method.toUpperCase();
+  return DEVICE_HTTP_ROUTES.some((route) => route.path.test(pathname) && route.methods.includes(verb));
 }

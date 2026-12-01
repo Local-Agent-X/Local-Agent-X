@@ -303,3 +303,60 @@ describe("HttpTunnelBridge carries a piece of a file", () => {
     expect(res.headers).toEqual({ "content-type": "video/mp4", "content-range": "bytes 0-3/9000000", "accept-ranges": "bytes" });
   });
 });
+
+// Personal agents from the phone (owner's call, 2026-11-30): everything but
+// making and deleting one. The method is checked as well as the path.
+describe("HttpTunnelBridge — personal agents", () => {
+  const send = async (method: string, path: string): Promise<{ status: number; fetched: boolean }> => {
+    const fetchImpl = vi.fn(async () => fakeResponse(200, "{}"));
+    const bridge = new HttpTunnelBridge({
+      loopback: () => ({ origin: "http://127.0.0.1:7007", token: "op-tok" }),
+      fetchImpl: fetchImpl as unknown as typeof fetch,
+    });
+    const t = new FakeTransport();
+    bridge.attach(t);
+    t.emit({ t: "req", id: "p", method, path, ...(method === "GET" ? {} : { body: "{}" }) });
+    await flush();
+    return { status: t.lastRes().status, fetched: fetchImpl.mock.calls.length > 0 };
+  };
+
+  it("reaches the list, an agent, its change, activity, approvals, triggers, a run now and a draft's read and edit", async () => {
+    for (const [method, path] of [
+      ["GET", "/api/personal-agents"],
+      ["GET", "/api/personal-agents/tpl-1-abc"],
+      ["PATCH", "/api/personal-agents/tpl-1-abc"],
+      ["GET", "/api/personal-agents/connectors"],
+      ["GET", "/api/personal-agents/capabilities"],
+      ["GET", "/api/personal-agents/tpl-1-abc/activity"],
+      ["GET", "/api/personal-agents/tpl-1-abc/activity/run:r1"],
+      ["GET", "/api/personal-agents/tpl-1-abc/approvals"],
+      ["GET", "/api/personal-agents/tpl-1-abc/triggers"],
+      ["POST", "/api/personal-agents/tpl-1-abc/jobs/job-1/run"],
+      ["GET", "/api/inbox/draft?id=in-1"],
+      ["POST", "/api/inbox/edit"],
+    ] as const) {
+      expect(await send(method, path), `${method} ${path}`).toEqual({ status: 200, fetched: true });
+    }
+  });
+
+  it("refuses making or deleting an agent, and every other agent or inbox write, without a fetch", async () => {
+    for (const [method, path] of [
+      ["POST", "/api/personal-agents"],
+      ["DELETE", "/api/personal-agents/tpl-1-abc"],
+      ["POST", "/api/personal-agents/tpl-1-abc"],
+      ["PUT", "/api/personal-agents/tpl-1-abc"],
+      ["POST", "/api/personal-agents/suggest-capabilities"],
+      ["PUT", "/api/personal-agents/tpl-1-abc/notes"],
+      ["POST", "/api/personal-agents/tpl-1-abc/browser/sign-out-all"],
+      ["GET", "/api/personal-agents/tpl-1-abc/jobs/job-1/run"],
+      ["POST", "/api/personal-agents/tpl-1-abc%2Fjobs%2Fjob-1%2Frun"],
+      ["POST", "/api/inbox/act"],
+      ["POST", "/api/inbox/dismiss"],
+      ["GET", "/api/inbox"],
+      ["POST", "/api/inbox/draft"],
+      ["GET", "/api/inbox/edit"],
+    ] as const) {
+      expect(await send(method, path), `${method} ${path}`).toEqual({ status: 403, fetched: false });
+    }
+  });
+});

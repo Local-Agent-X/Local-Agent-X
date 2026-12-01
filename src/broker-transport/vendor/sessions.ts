@@ -7,7 +7,8 @@ import { asNumber, asRecord, asString } from "./guards.js";
 
 /** One conversation in the list. `projectId` is set when it is filed under a project,
  *  `mode` when it is a code session (a chat leaves it out), so each side of a client's
- *  list shows its own. */
+ *  list shows its own. `agentId` is set on a personal agent's standing chat
+ *  (personal-agents.ts), so a client files it under that agent. */
 export type SessionSummary = {
   id: string;
   title: string;
@@ -15,6 +16,7 @@ export type SessionSummary = {
   messageCount: number;
   projectId?: string;
   mode?: "code";
+  agentId?: string;
 };
 
 /** The desktop's chat list changed: a chat was started (on any device), renamed,
@@ -46,6 +48,7 @@ export function parseSessionSummaries(raw: unknown): SessionSummary[] {
     if (!r || id === null || !isValidSessionId(id)) continue;
     const title = asString(r.title);
     const projectId = asString(r.projectId);
+    const agentId = asString(r.agentId);
     out.push({
       id,
       title: title !== null && title.trim() !== "" ? title : "New chat",
@@ -53,6 +56,7 @@ export function parseSessionSummaries(raw: unknown): SessionSummary[] {
       messageCount: asNumber(r.messageCount) ?? 0,
       ...(projectId !== null && projectId !== "" ? { projectId } : {}),
       ...(r.mode === "code" ? { mode: "code" as const } : {}),
+      ...(agentId !== null && agentId !== "" ? { agentId } : {}),
     });
   }
   return out;

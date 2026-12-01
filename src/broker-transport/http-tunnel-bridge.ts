@@ -3,7 +3,7 @@
 //
 // The phone frames an HTTP request; this bridge proxies it to the desktop's OWN loopback
 // server (127.0.0.1:port) and frames the response back. It enforces the device-path
-// allowlist (isDeviceAllowedPath) — so the broker phone gets a NARROW scope, NOT operator
+// allowlist (isDeviceAllowedRequest) — so the broker phone gets a NARROW scope, NOT operator
 // access. The loopback request carries the operator token only to satisfy local auth; the
 // allowlist is the security boundary (see device-paths.ts).
 //
@@ -13,7 +13,7 @@
 // Pure over an injected loopback resolver + fetch so it unit-tests with fakes.
 
 import type { ControlTransport } from "../screen-stream/peer.js";
-import { isDeviceAllowedPath } from "./device-paths.js";
+import { isDeviceAllowedRequest } from "./device-paths.js";
 import { deriveFilesLinkCapability } from "../server/agent-file-links.js";
 import { TUNNEL_MAX_BODY_BYTES, parseTunnelRequest, splitFramed } from "./vendor/protocol.js";
 import type { TunnelRequest, TunnelResponse } from "./vendor/protocol.js";
@@ -118,7 +118,7 @@ export class HttpTunnelBridge implements HttpChannel {
   private async proxy(req: TunnelRequest): Promise<TunnelResponse> {
     // Enforce the device scope: the broker phone reaches ONLY what a tailnet device could.
     const pathname = req.path.split("?")[0] ?? req.path;
-    if (!isDeviceAllowedPath(pathname)) {
+    if (!isDeviceAllowedRequest(req.method, pathname)) {
       return { t: "res", id: req.id, status: 403, body: "forbidden" };
     }
     const { origin, token } = this.deps.loopback();

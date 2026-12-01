@@ -2,8 +2,12 @@
 // authorization server is off the allowlist fails with plain words naming the
 // host to allow in Settings, and nothing allows it on the user's behalf. A
 // renewal whose token endpoint is off the allowlist is never sent, and says
-// the same on the server's row.
+// the same on the server's row. The web-access policy is the real one, in
+// strict mode with only mcp.example.com allowed; only the fetch is faked.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 
 const calls = vi.hoisted(() => [] as string[]);
 
@@ -24,7 +28,6 @@ vi.mock("../tools/web-egress.js", async (importOriginal) => {
       }
       throw blocked(url);
     },
-    assertInitialEgressAllowed: (url: string) => { if (new URL(url).hostname !== "mcp.example.com") throw blocked(url); },
   };
 });
 
@@ -42,8 +45,21 @@ class MemoryVault implements McpOAuthVault {
   namesWithPrefix(prefix: string): string[] { return [...this.values.keys()].filter(n => n.startsWith(prefix)); }
 }
 
-beforeEach(() => { calls.length = 0; });
-afterEach(() => setMcpOAuthVault(null));
+const prevDataDir = process.env.LAX_DATA_DIR;
+let dir: string;
+
+beforeEach(() => {
+  calls.length = 0;
+  dir = mkdtempSync(join(tmpdir(), "lax-mcp-oauth-strict-"));
+  process.env.LAX_DATA_DIR = dir;
+  writeFileSync(join(dir, "security.json"), JSON.stringify({ egressMode: "strict" }));
+  writeFileSync(join(dir, "egress-allowlist.json"), JSON.stringify(["mcp.example.com"]));
+});
+afterEach(() => {
+  setMcpOAuthVault(null);
+  if (prevDataDir === undefined) delete process.env.LAX_DATA_DIR; else process.env.LAX_DATA_DIR = prevDataDir;
+  rmSync(dir, { recursive: true, force: true });
+});
 
 describe("strict web access", () => {
   it("refuses the authorization server's host with a message naming the host to allow", async () => {

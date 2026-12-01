@@ -8,8 +8,8 @@
  *  - A remote entry is a server its vendor runs, at the address and with the
  *    sign-in the vendor's own documentation page (`docsUrl`) gives, read on
  *    the day in `checked`. No third-party or community host is listed.
- *  - A stdio entry mirrors the Settings quick-add list as data until Settings
- *    reads this catalog. Those are the MCP project's reference servers,
+ *  - A stdio entry is one of the servers the old Settings quick-add list
+ *    offered; Settings now lists them from here. Those are the MCP project's reference servers,
  *    archived upstream and no longer maintained (tier `reference`). Slack's
  *    is not listed: npm marks every version of it no longer supported.
  *

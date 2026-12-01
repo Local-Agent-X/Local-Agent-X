@@ -4,7 +4,8 @@ import { jsonResponse, safeParseBody } from "../server-utils.js";
 import { MCPManager } from "../mcp-client/index.js";
 import type { MCPServerConfig, MCPSignedManifest, MCPStdioServerConfig } from "../mcp-client/types.js";
 import { parseRemoteMcpServer } from "../mcp-client/remote-config.js";
-import { MCP_SERVER_CATALOG } from "../mcp-client/catalog.js";
+import { MCP_SERVER_CATALOG, findMcpCatalogEntry, mcpCatalogAddInput } from "../mcp-client/catalog.js";
+import { strictWebAccessRefusedHost } from "../security/layer/index.js";
 import { getRuntimeConfig } from "../config.js";
 import { handleMcpSignInRoutes } from "./mcp-sign-in.js";
 
@@ -20,7 +21,39 @@ function hasOperatorToken(req: import("node:http").IncomingMessage): boolean {
 
 interface AddServerBody {
   name?: string; command?: string; args?: unknown; env?: unknown; executionMode?: unknown; manifest?: unknown;
-  url?: unknown; transport?: unknown; headers?: unknown; auth?: unknown;
+  url?: unknown; transport?: unknown; headers?: unknown; auth?: unknown; catalogId?: unknown;
+}
+
+const CATALOG_FILLED_FIELDS = ["command", "args", "env", "executionMode", "manifest", "url", "transport", "headers", "auth"] as const;
+
+/**
+ * A Settings add of a catalog entry (`catalogId`) as the add by hand of it:
+ * the fields catalog.ts gives for it, so the page never writes a server's
+ * address, sign-in or token header itself, and both adds store the same entry.
+ */
+function bodyFromCatalog(body: AddServerBody): AddServerBody | { status: number; error: string } {
+  if (body.catalogId === undefined) return body;
+  const given = CATALOG_FILLED_FIELDS.filter(key => body[key] !== undefined);
+  if (given.length > 0) return { status: 400, error: `catalogId fills in the server's details itself; give only name and catalogId, not ${given.join(", ")}` };
+  const entry = findMcpCatalogEntry(body.catalogId);
+  if (!entry) return { status: 400, error: `No MCP catalog entry "${String(body.catalogId)}"` };
+  return { name: body.name, ...mcpCatalogAddInput(entry) };
+}
+
+/**
+ * Under strict web access, each catalog entry's hosts (its address's, and the
+ * ones its sign-in is known to reach) that the policy does not allow, by entry
+ * id; empty when every host is reachable. Shown so the user can allow them;
+ * never allowed on their behalf.
+ */
+function catalogHostsToAllow(): Record<string, string[]> {
+  const out: Record<string, string[]> = {};
+  for (const entry of MCP_SERVER_CATALOG) {
+    if (entry.kind !== "remote") continue;
+    const hosts = [...entry.hosts, ...(entry.signInHosts ?? [])].filter(host => strictWebAccessRefusedHost(`https://${host}/`) !== null);
+    if (hosts.length > 0) out[entry.id] = hosts;
+  }
+  return out;
 }
 
 /**
@@ -92,9 +125,10 @@ async function acceptToolsRoute(
  * bridge endpoints (/api/mcp/tools, /api/mcp/call) live in routes/mcp.ts.
  */
 export const handleMcpServerRoutes: RouteHandler = async (method, url, req, res, ctx, role) => {
-  // The servers LAX knows by name (mcp-client/catalog.ts), for the add form.
+  // The servers LAX knows by name (mcp-client/catalog.ts), for the add form,
+  // with the hosts strict web access would have to allow for each.
   if (method === "GET" && url.pathname === "/api/mcp/catalog") {
-    jsonResponse(res, 200, { entries: MCP_SERVER_CATALOG }, req);
+    jsonResponse(res, 200, { entries: MCP_SERVER_CATALOG, hostsToAllow: catalogHostsToAllow() }, req);
     return true;
   }
   if (!url.pathname.startsWith("/api/mcp/servers")) return false;
@@ -109,10 +143,12 @@ export const handleMcpServerRoutes: RouteHandler = async (method, url, req, res,
   }
 
   if (method === "POST" && url.pathname === "/api/mcp/servers") {
-    const body = await safeParseBody(req) as AddServerBody | null;
-    if (body === null) { json(400, { error: "Invalid JSON" }); return true; }
-    const name = (body.name || "").trim();
+    const raw = await safeParseBody(req) as AddServerBody | null;
+    if (raw === null) { json(400, { error: "Invalid JSON" }); return true; }
+    const name = (raw.name || "").trim();
     if (!NAME_RE.test(name)) { json(400, { error: "Server name must be 1-64 chars: letters, digits, _ or -" }); return true; }
+    const body = bodyFromCatalog(raw);
+    if ("error" in body) { json(body.status, { error: body.error }); return true; }
     const parsed = serverConfigFromBody(body, mgr.getExecutionCapability().sandboxSupported);
     if ("error" in parsed) { json(parsed.status, { error: parsed.error }); return true; }
     if (mgr.getServers().some(s => s.name === name)) { json(409, { error: `A server named "${name}" already exists` }); return true; }

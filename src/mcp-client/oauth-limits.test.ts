@@ -32,6 +32,7 @@ import { join } from "node:path";
 
 import { generatePkce } from "../auth/pkce.js";
 import { isAppHeldSecretName } from "../secrets.js";
+import { strictWebAccessRefusedHost } from "../security/layer/index.js";
 import { PRIVATE_ADDRESS_WAY_OUT } from "../security/layer/ip-classification.js";
 import { localNetworkDecision } from "../security/layer/local-network-grant.js";
 import { EgressRedirectBlocked } from "../tools/web-egress.js";
@@ -41,7 +42,7 @@ import { FakeOAuthServer } from "./fake-oauth-server.test-helper.js";
 import { forgetMcpRenewals, McpBearerAuth, setMcpRenewalClock } from "./oauth-bearer.js";
 import { configuredMcpOAuthClient, exchangeMcpAuthorizationCode, mcpAuthorizationUrl, type McpOAuthClient, registerMcpOAuthClient } from "./oauth-client.js";
 import {
-  assertMcpOAuthEgress, discoverMcpAuthorization, mcpOAuthEndpointProblem, mcpOAuthFetchOptions, mcpOAuthReach, mcpOAuthRequestError, mcpOAuthStrictlyRefusedHost, parseBearerChallenge,
+  assertMcpOAuthEgress, discoverMcpAuthorization, mcpOAuthEndpointProblem, mcpOAuthFetchOptions, mcpOAuthReach, mcpOAuthRequestError, parseBearerChallenge,
   strictWebAccessMessage, type McpAuthChallenge,
 } from "./oauth-discovery.js";
 import { loadMcpOAuth, mcpOAuthPrefix, type McpOAuthVault, saveMcpOAuth, setMcpOAuthVault } from "./oauth-tokens.js";
@@ -222,16 +223,16 @@ describe("strict web access and a token endpoint at a literal address", () => {
       serverUrl: config.url, issuer: "https://8.8.8.8", resource: config.url, tokenEndpoint: "https://8.8.8.8/token",
       clientId: "client-1", tokenAuth: "none", registered: true, expiresAt: Date.now() - 1000, issuedAt: Date.now() - 3_600_000,
     }, { access: "at-expired-0123456789AB", refresh: "rt-kept-0123456789abcdefAB" });
-    expect(await mcpOAuthStrictlyRefusedHost("https://8.8.8.8/token")).toBeNull();
+    expect(strictWebAccessRefusedHost("https://8.8.8.8/token")).toBeNull();
     strict(["mcp.example.com"]);
-    expect(await mcpOAuthStrictlyRefusedHost("https://8.8.8.8/token")).toBe("8.8.8.8");
+    expect(strictWebAccessRefusedHost("https://8.8.8.8/token")).toBe("8.8.8.8");
     const auth = new McpBearerAuth({ serverName: "docs", config, vault: () => vault });
     expect(await auth.bearer()).toBeNull();
     expect(auth.renewalNotice).toBe(strictWebAccessMessage("8.8.8.8", "and the sign-in is renewed within a minute"));
     expect(loadMcpOAuth(vault, config.url)?.refresh).toBe("rt-kept-0123456789abcdefAB");
     // A private address and this machine are not the allowlist's to name: the fetch judges them, in their own words.
-    expect(await mcpOAuthStrictlyRefusedHost("https://10.1.2.3/token")).toBeNull();
-    expect(await mcpOAuthStrictlyRefusedHost("http://127.0.0.1:9/token")).toBeNull();
+    expect(strictWebAccessRefusedHost("https://10.1.2.3/token")).toBeNull();
+    expect(strictWebAccessRefusedHost("http://127.0.0.1:9/token")).toBeNull();
   });
 
   it("a public IP address off the allowlist is named by the sign-in's own check, before the user is sent to approve", async () => {

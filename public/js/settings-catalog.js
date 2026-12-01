@@ -1,8 +1,9 @@
 // Tools & Integrations as a catalog: a search, a filter, apps in sections, and
 // a panel per app with what it does, how it connects, who can use it and its
 // own Test. It only draws: settings-integrations.js loads the list and owns
-// setup (the install form), Test and disconnect; settings-mcp.js and the
-// plugin list keep drawing their own sections, which this filters.
+// setup (the install form), Test and disconnect; settings-mcp.js (with its
+// catalog, settings-mcp-catalog.js) and the plugin list keep drawing their own
+// sections, which this filters.
 
 const CAT_CATEGORIES = [
   ['communication', 'Communication'],
@@ -119,6 +120,10 @@ function drawCatalog() {
     section.hidden = !(catFilter === 'all' || catFilter === kind || (catFilter === 'connected' && kind !== 'custom') || (catFilter === 'apps' && kind === 'custom'));
     for (const row of section.querySelectorAll('[data-cat-list] > *')) {
       row.hidden = !!query && !row.textContent.toLowerCase().includes(query);
+    }
+    // What can still be added (the MCP catalog): not under Connected, and not when the search matches none of it.
+    for (const group of section.querySelectorAll('[data-cat-addable]')) {
+      group.hidden = catFilter === 'connected' || (!!query && ![...group.querySelectorAll('[data-cat-list] > *')].some(row => !row.hidden));
     }
   }
   for (const chip of document.querySelectorAll('[data-cat-filter]')) {

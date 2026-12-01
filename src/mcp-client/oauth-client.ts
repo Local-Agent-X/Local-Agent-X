@@ -25,10 +25,11 @@
  */
 import { readCappedText } from "../net/capped-body.js";
 import { canonicalFetch } from "../tools/web-egress.js";
+import { strictWebAccessRefusedHost } from "../security/layer/index.js";
 import { oauthAnswerObject, postTokenForm, type TokenAnswer, type TokenResult } from "../integrations/token-request.js";
 import {
   type McpAuthDiscovery, McpOAuthError, type McpOAuthReach, mcpOAuthEndpointProblem, mcpOAuthFetchOptions, mcpOAuthRequestError,
-  mcpOAuthStrictlyRefusedHost, strictWebAccessMessage,
+  strictWebAccessMessage,
 } from "./oauth-discovery.js";
 import { type McpOAuthRecord, type McpOAuthSignIn, type McpOAuthVault, type McpTokenAuthMethod, saveMcpOAuth } from "./oauth-tokens.js";
 
@@ -290,7 +291,7 @@ export async function requestMcpTokenRefresh(
   if (!refresh) return { ok: false, final: true, reason: "no refresh token is kept" };
   const endpointProblem = mcpOAuthEndpointProblem(record.tokenEndpoint, reach);
   if (endpointProblem) return { ok: false, final: true, reason: `the token endpoint kept with the sign-in ${endpointProblem}` };
-  const strict = await mcpOAuthStrictlyRefusedHost(record.tokenEndpoint);
+  const strict = strictWebAccessRefusedHost(record.tokenEndpoint);
   if (strict) return { ok: false, final: false, reason: `web access does not allow ${strict}`, notice: strictWebAccessMessage(strict, "and the sign-in is renewed within a minute") };
   const got = await postAsClient(record.tokenEndpoint, {
     grant_type: "refresh_token", refresh_token: refresh, resource: record.resource, ...(record.scope ? { scope: record.scope } : {}),

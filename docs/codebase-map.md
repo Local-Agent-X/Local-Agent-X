@@ -13,14 +13,14 @@ code lines (comments and blank lines are free; tiers, not raw counts, so trivial
 *Oversized*: non-test files over 350 code lines and functions (`file#function`) over 100 of
 their own — the source-hygiene caps; each is held at its size in `.code-size-ratchet`.
 
-**Totals:** 82 top-level dirs · 82 live · 0 with no live importer · 2378 non-test source files · 52 oversized · 291 nearing the size cap.
+**Totals:** 82 top-level dirs · 82 live · 0 with no live importer · 2378 non-test source files · 52 oversized · 290 nearing the size cap.
 
 ## Live directories (by how wired-in they are)
 
 | Directory | Importers | Files | Size | Oversized |
 |---|--:|--:|:--:|--:|
 | `src/ops/` | 208 | 33 | XL | 1 |
-| `src/security/` | 187 | 68 | XL | 2 |
+| `src/security/` | 189 | 68 | XL | 2 |
 | `src/tools/` | 177 | 279 | XL | 5 |
 | `src/tool-execution/` | 126 | 95 | XL | 2 |
 | `src/session/` | 117 | 18 | L |  |
@@ -380,7 +380,6 @@ job. Comments are free: never cut them to fit.
 - `src/browser/runtime.ts` — 280+ code lines (cap 350)
 - `src/canonical-loop/scheduler.ts` — 280+ code lines (cap 350)
 - `src/mcp-client/connection.ts` — 280+ code lines (cap 350)
-- `src/mcp-client/oauth-discovery.ts` — 280+ code lines (cap 350)
 - `src/mcp-client/remote-transport-base.ts` — 280+ code lines (cap 350)
 - `src/memory/index-facts-mutate.ts` — 280+ code lines (cap 350)
 - `src/protocols/builder.ts` — 280+ code lines (cap 350)

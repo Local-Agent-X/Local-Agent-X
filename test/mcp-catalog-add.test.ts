@@ -1,8 +1,9 @@
 // The MCP server catalog as Settings and the agent reach it: GET
-// /api/mcp/catalog serves it, and mcp_add_server({ catalogId }) stores exactly
-// the entry an add by hand of the same server stores, put to the user on a
-// card naming its address. Under strict web access its host is not allowed
-// for the user (the allowlist is unchanged); the agent is told which host they must allow.
+// /api/mcp/catalog serves it, and both the Settings add and
+// mcp_add_server({ catalogId }) store exactly the entry an add by hand of the
+// same server stores; the agent's is put to the user on a card naming its
+// address. Under strict web access its host is not allowed for the user (the
+// allowlist is unchanged); Settings and the agent are told which hosts they must allow.
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -82,12 +83,75 @@ function cardFor(args: Record<string, unknown>): string | undefined {
   return ctx.policyApprovalReason;
 }
 
+/** Strict web access with `allowlist`, read from this file's own data dir (test/setup/test-env.ts points HOME at a temp one), for `run`. */
+async function underStrictWebAccess(allowlist: string[], run: () => Promise<void>): Promise<void> {
+  const securityJson = join(getLaxDir(), "security.json");
+  const allowlistJson = join(getLaxDir(), "egress-allowlist.json");
+  writeFileSync(securityJson, JSON.stringify({ egressMode: "strict" }));
+  writeFileSync(allowlistJson, JSON.stringify(allowlist));
+  try {
+    expect(loadEgressConfig().mode).toBe("strict");
+    await run();
+  } finally {
+    rmSync(securityJson, { force: true });
+    rmSync(allowlistJson, { force: true });
+  }
+  expect(loadEgressConfig().mode).toBe("permissive");
+}
+
 describe("GET /api/mcp/catalog", () => {
-  it("serves every catalog entry", async () => {
+  it("serves every catalog entry, and no host to allow while web access is open", async () => {
     const r = await route("GET", "/api/mcp/catalog");
     expect(r.handled).toBe(true);
     expect(r.status).toBe(200);
-    expect(r.body).toEqual({ entries: JSON.parse(JSON.stringify(MCP_SERVER_CATALOG)) });
+    expect(r.body).toEqual({ entries: JSON.parse(JSON.stringify(MCP_SERVER_CATALOG)), hostsToAllow: {} });
+  });
+
+  it("under strict web access, names each entry's hosts the allowlist does not cover, sign-in hosts included, and allows none", async () => {
+    await underStrictWebAccess(["mcp.linear.app", "*.atlassian.com"], async () => {
+      const fileBefore = readFileSync(join(getLaxDir(), "egress-allowlist.json"), "utf8");
+      const hosts = (await route("GET", "/api/mcp/catalog")).body.hostsToAllow as Record<string, string[]>;
+      expect(hosts.linear).toBeUndefined();
+      expect(hosts.atlassian).toBeUndefined();
+      expect(hosts.stripe).toEqual(["mcp.stripe.com", "access.stripe.com"]);
+      expect(hosts.notion).toEqual(["mcp.notion.com"]);
+      // A local entry reaches no host from here.
+      expect(Object.keys(hosts).some(id => id.startsWith("reference-"))).toBe(false);
+      expect(readFileSync(join(getLaxDir(), "egress-allowlist.json"), "utf8")).toBe(fileBefore);
+    });
+  });
+});
+
+describe("POST /api/mcp/servers { catalogId } (the Settings catalog)", () => {
+  const remote = MCP_SERVER_CATALOG.filter(e => e.kind === "remote");
+
+  it.each(remote.map(e => [e.id, e] as const))("stores for %s what the Settings add by its address stores, and tells every tab", async (id, entry) => {
+    const broadcasts: unknown[] = [];
+    const cap = mockResponse();
+    const ctx = { dataDir, broadcastAll: (event: unknown) => { broadcasts.push(event); } } as unknown as ServerContext;
+    await handleMcpServerRoutes("POST", new URL("http://test/api/mcp/servers"), mockJsonRequest({ name: `set-${id}`, catalogId: id }), cap.res, ctx, "operator");
+    expect(cap.status).toBe(200);
+    expect(broadcasts).toEqual([{ type: "settings_changed", settings: { mcpServers: true } }]);
+    expect((await route("POST", "/api/mcp/servers", { name: `hand-${id}`, ...byHand(entry) })).status).toBe(200);
+    expect(stored(`set-${id}`)).toEqual(stored(`hand-${id}`));
+    expect(stored(`set-${id}`)).toMatchObject({ origin: "operator" });
+  });
+
+  it("stores a token entry's header as a ${secret:} reference", async () => {
+    expect((await route("POST", "/api/mcp/servers", { name: "set-gh-ref", catalogId: "github" })).status).toBe(200);
+    expect(stored("set-gh-ref")).toMatchObject({ headers: { Authorization: "Bearer ${secret:GITHUB_TOKEN}" } });
+  });
+
+  it("refuses catalogId with any detail it fills in, or an id it does not know, and stores nothing", async () => {
+    for (const [i, extra] of [{ url: "https://mcp.example.com/mcp" }, { headers: { Authorization: "Bearer abc" } }, { command: "npx" }, { auth: { type: "none" } }].entries()) {
+      const r = await route("POST", "/api/mcp/servers", { name: `set-mixed${i}`, catalogId: "github", ...extra });
+      expect(r.status).toBe(400);
+      expect(String(r.body.error)).toMatch(/give only name and catalogId/);
+      expect(stored(`set-mixed${i}`)).toBeUndefined();
+    }
+    const unknown = await route("POST", "/api/mcp/servers", { name: "set-ghost", catalogId: "mcp-evil-example" });
+    expect(unknown.status).toBe(400);
+    expect(stored("set-ghost")).toBeUndefined();
   });
 });
 
@@ -180,13 +244,9 @@ describe("mcp_add_server({ catalogId })", () => {
   });
 
   it("under strict web access, leaves the allowlist as it was and tells the agent which host the user must allow", async () => {
-    // The real strict policy, read from this file's own data dir (test/setup/test-env.ts points HOME at a temp one).
-    const securityJson = join(getLaxDir(), "security.json");
+    // The real strict policy, read from this file's own data dir.
     const allowlistJson = join(getLaxDir(), "egress-allowlist.json");
-    writeFileSync(securityJson, JSON.stringify({ egressMode: "strict" }));
-    writeFileSync(allowlistJson, JSON.stringify(["example.org"]));
-    try {
-      expect(loadEgressConfig().mode).toBe("strict");
+    await underStrictWebAccess(["example.org"], async () => {
       const before = [...loadEgressConfig().allowlist];
       const fileBefore = readFileSync(allowlistJson, "utf8");
       const r = await tool().execute({ name: "strict-notion", catalogId: "notion" });
@@ -197,11 +257,7 @@ describe("mcp_add_server({ catalogId })", () => {
       expect(String(plain.content)).toContain("Tell the user to allow mcp.example.com in Settings → Security → Web access, then call mcp_add_server again with the same arguments to connect.");
       expect([...loadEgressConfig().allowlist]).toEqual(before);
       expect(readFileSync(allowlistJson, "utf8")).toBe(fileBefore);
-    } finally {
-      rmSync(securityJson, { force: true });
-      rmSync(allowlistJson, { force: true });
-    }
-    expect(loadEgressConfig().mode).toBe("permissive");
+    });
     const open = await tool().execute({ name: "open-notion", catalogId: "notion" });
     expect(String(open.content)).not.toContain("Web access is strict");
   });

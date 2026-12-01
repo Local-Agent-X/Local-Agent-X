@@ -5,7 +5,7 @@ import { addApprovalReason } from "../tool-execution/approval-card-text.js";
 import { MCPManager, expandPlaceholders } from "../mcp-client/index.js";
 import { localNetworkHost, parseRemoteMcpServer } from "../mcp-client/remote-config.js";
 import { MCP_SERVER_CATALOG, findMcpCatalogEntry, mcpCatalogAddInput } from "../mcp-client/catalog.js";
-import { evaluateEgressForUrl } from "../security/layer/index.js";
+import { strictWebAccessRefusedHost } from "../security/layer/index.js";
 import { wrapExternalContent } from "../sanitize.js";
 
 const NAME_RE = /^[a-zA-Z0-9_-]{1,64}$/;
@@ -92,9 +92,8 @@ function catalogServer(name: string, args: Record<string, unknown>): { name: str
  * again is only offered when allowing the host is all the server waits on.
  */
 function strictWebAccessNote(url: string, thenRetry: boolean): string {
-  const decision = evaluateEgressForUrl(url);
-  if (decision.allowed || decision.action?.kind !== "allow-host") return "";
-  const host = decision.action.host;
+  const host = strictWebAccessRefusedHost(url);
+  if (!host) return "";
   const next = thenRetry ? ", then call mcp_add_server again with the same arguments to connect." : " as well.";
   return `\nWeb access is strict and does not allow ${host}. Tell the user to allow ${host} in Settings → Security → Web access${next}`;
 }

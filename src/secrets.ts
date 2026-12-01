@@ -74,6 +74,16 @@ export function isAppHeldSecretName(name: string): boolean {
   return Object.values(APP_HELD_SECRET_SHAPES).some((shape) => shape.test(normalized));
 }
 
+/**
+ * The app-held shapes as pattern sources, the same expressions
+ * isAppHeldSecretName tests, for the Settings page, which must tell such a
+ * name apart before it posts one (GET /api/secrets sends them). A name is
+ * tested after normalizeSecretName.
+ */
+export function appHeldSecretShapeSources(): string[] {
+  return Object.values(APP_HELD_SECRET_SHAPES).map((shape) => shape.source);
+}
+
 /** Why an agent-facing path may not use or write `name` (an app-held name), or undefined when it may. */
 export function appHeldSecretRefusal(name: string): string | undefined {
   if (!isAppHeldSecretName(name)) return undefined;

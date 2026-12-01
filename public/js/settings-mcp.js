@@ -3,17 +3,9 @@
 // UI over ~/.lax/mcp.json (read/written by /api/mcp/servers). Lists configured
 // MCP servers with live connection status + tool counts, supports add / remove /
 // enable-disable / test, and wires missing secrets to the vault. Mirrors the
-// Connected APIs card pattern in settings-integrations.js.
-
-// Recommended servers — one-click prefill for the add form. Matches the set in
-// docs/mcp-consuming-servers.md. Secrets are referenced as ${secret:NAME}; the
-// server is skipped until that secret exists in the vault.
-const MCP_CATALOG = [
-  { id: 'github', name: 'github', icon: '🐙', command: 'npx', args: '-y @modelcontextprotocol/server-github', env: 'GITHUB_PERSONAL_ACCESS_TOKEN=${secret:GITHUB_TOKEN}' },
-  { id: 'postgres', name: 'postgres', icon: '🐘', command: 'npx', args: '-y @modelcontextprotocol/server-postgres ${secret:POSTGRES_URL}', env: '' },
-  { id: 'slack', name: 'slack', icon: '💬', command: 'npx', args: '-y @modelcontextprotocol/server-slack', env: 'SLACK_BOT_TOKEN=${secret:SLACK_BOT_TOKEN}' },
-  { id: 'puppeteer', name: 'puppeteer', icon: '🎭', command: 'npx', args: '-y @modelcontextprotocol/server-puppeteer', env: '' },
-];
+// Connected APIs card pattern in settings-integrations.js. The servers LAX
+// knows by name are drawn by settings-mcp-catalog.js, the Remote (URL) add
+// mode by settings-mcp-remote.js, and sign-in by settings-mcp-signin.js.
 
 // A review holds something to accept: new or changed tools. Tools held only
 // because no model can call their names are listed, never accepted.
@@ -47,6 +39,7 @@ function mcpRowDetail(s) {
   if (s.kind === 'remote') {
     return mono(esc(s.url))
       + line(`Remote server (${esc(s.transport)}${s.connectedTransport && s.connectedTransport !== s.transport ? `, connected over ${esc(s.connectedTransport)}` : ''})`, 'var(--muted)')
+      + line(mcpRemoteAuthText(s), s.authState === 'needs-sign-in' ? 'var(--warn)' : 'var(--muted)')
       + (s.statusMessage ? line(esc(s.statusMessage), s.toolReview ? 'var(--warn,#a86)' : 'var(--muted)') : '')
       // What the server itself wrote: its text, so it is quoted apart from ours.
       + (s.serverText ? line(`${s.toolReview ? 'As the server lists them' : 'The server said'}: “${esc(s.serverText)}”`, 'var(--muted)') : '');
@@ -71,14 +64,34 @@ function mcpRowDetail(s) {
     + line(manifestTrust, manifestColor);
 }
 
+/**
+ * How a remote server signs in, as its row says it: its OAuth sign-in, or the
+ * saved secrets its headers name (by name: the status masks any literal), or
+ * nothing.
+ */
+function mcpRemoteAuthText(s) {
+  if (s.authState === 'needs-sign-in') return 'Sign-in: needed. Press Sign in to connect.';
+  if (s.authState === 'signed-in') return 'Sign-in: signed in. LAX keeps the sign-in and renews it itself.';
+  const secrets = [];
+  for (const [header, value] of Object.entries(s.headers || {})) {
+    for (const m of String(value).matchAll(/\$\{secret:([A-Z0-9_]+)\}/g)) secrets.push(`${esc(m[1])} in ${esc(header)}`);
+  }
+  if (secrets.length) return `Sign-in: your saved ${secrets.join(', ')}`;
+  const headers = Object.keys(s.headers || {});
+  return headers.length ? `Sign-in: sends the ${esc(headers.join(', '))} header` : 'Sign-in: none';
+}
+
 async function loadMcpServers() {
   const el = document.getElementById('mcp-servers-list');
   if (!el) return;
-  renderMcpCatalog();
+  if (typeof mountMcpAddModes === 'function') mountMcpAddModes();
+  let catalogDrawn = null;
   try {
     const data = await apiJson('/api/mcp/servers');
     const servers = (data && data.servers) || [];
     const capability = data && data.execution;
+    // The catalog marks what is already added, and what cannot run guarded here; it draws while the list does.
+    if (typeof renderMcpCatalogEntries === 'function') catalogDrawn = renderMcpCatalogEntries(servers, capability);
     const disclosure = document.getElementById('mcp-execution-disclosure');
     const executionSelect = document.getElementById('mcp-new-execution');
     const sandboxOption = executionSelect && executionSelect.querySelector('option[value="sandboxed"]');
@@ -88,78 +101,60 @@ async function loadMcpServers() {
         : 'Child-process sandbox unavailable on this platform. MCP servers can run only as explicitly trusted host processes after you review their code.';
     }
     if (sandboxOption) sandboxOption.disabled = !!(capability && !capability.sandboxSupported);
-    if (servers.length === 0) {
-      el.innerHTML = '<p style="color:var(--muted)">No MCP servers configured yet. Add one below.</p>';
-      return;
-    }
-    el.innerHTML = servers.map(s => {
-      const secretBtns = (s.missingSecrets || []).map(name =>
-        `<button class="btn" onclick="setMcpSecret('${esc(s.name)}','${esc(name)}')" style="padding:4px 8px;font-size:.7rem;color:var(--accent)">Set ${esc(name)}</button>`
-      ).join('');
-      const toggleBtn = s.redundant ? '' : (s.disabled
-        ? `<button class="btn" onclick="toggleMcpServer('${esc(s.name)}',false)" style="padding:4px 8px;font-size:.7rem;color:var(--accent)">Enable</button>`
-        : `<button class="btn" onclick="toggleMcpServer('${esc(s.name)}',true)" style="padding:4px 8px;font-size:.7rem">Disable</button>`);
-      const trustBtn = s.executionMode !== 'trusted' || s.manifestTrust === 'verified' || s.manifestTrust === 'invalid' ? '' : (s.locallyTrusted
-        ? `<button class="btn" onclick="setMcpTrust('${esc(s.name)}',false)" style="padding:4px 8px;font-size:.7rem">Revoke local trust</button>`
-        : `<button class="btn" onclick="setMcpTrust('${esc(s.name)}',true)" style="padding:4px 8px;font-size:.7rem;color:var(--danger)">Approve trusted execution</button>`);
-      // A remote server whose tools changed keeps only the ones accepted before
-      // until the user accepts the new list (src/mcp-client/tool-pin.ts).
-      const reviewBtn = s.connected && mcpToolsAwaitReview(s)
-        ? `<button class="btn" onclick="acceptMcpTools('${esc(s.name)}','${esc(s.toolReview.listing)}')" style="padding:4px 8px;font-size:.7rem;color:var(--accent)">Accept changed tools</button>`
-        : '';
-      const signInBtn = mcpSignInButton(s);
-      const tools = (s.connected && s.tools && s.tools.length)
-        ? `<div style="font-size:.66rem;color:var(--muted);margin-top:6px;font-family:var(--mono);word-break:break-word">${esc(s.tools.join(', '))}</div>`
-        : '';
-      // Redundant servers (filesystem) are never spawned — their tools
-      // duplicate native read/write/edit. Offering Test/Enable on them makes a
-      // by-design skip look like a failure, so show an explanation instead.
-      // An entry the server cannot use has nothing to test or enable either.
-      const actions = s.redundant || s.kind === 'invalid'
-        ? `<button class="btn" onclick="removeMcpServer('${esc(s.name)}')" title="Remove" style="padding:4px 8px;font-size:.7rem;color:var(--danger)">🗑</button>`
-        : `${secretBtns}${signInBtn}${reviewBtn}${toggleBtn}${trustBtn}
-           <button class="btn" onclick="testMcpServer('${esc(s.name)}')" style="padding:4px 8px;font-size:.7rem">Test</button>
-           <button class="btn" onclick="removeMcpServer('${esc(s.name)}')" title="Remove" style="padding:4px 8px;font-size:.7rem;color:var(--danger)">🗑</button>`;
-      const note = s.redundant
-        ? `<div style="font-size:.68rem;color:var(--muted);margin-top:6px">Not started — native <span style="font-family:var(--mono)">read</span>/<span style="font-family:var(--mono)">write</span>/<span style="font-family:var(--mono)">edit</span> already cover this with full security checks.</div>`
-        : '';
-      return `
-      <div style="padding:12px;border:1px solid var(--border);border-radius:8px;background:var(--bg2);margin-bottom:8px">
-        <div style="display:flex;align-items:center;justify-content:space-between;gap:10px">
-          <div style="flex:1;min-width:0">
-            <div style="font-family:var(--mono);font-size:.85rem;font-weight:600;color:var(--text)">${esc(s.name)}</div>
-            ${mcpRowDetail(s)}
-          </div>
-          <div style="display:flex;align-items:center;gap:8px;flex-shrink:0">${mcpStatusBadge(s)}</div>
-        </div>
-        <div style="display:flex;align-items:center;gap:8px;margin-top:8px;flex-wrap:wrap">${actions}</div>
-        ${note}${tools}
-      </div>`;
-    }).join('');
+    el.innerHTML = servers.length === 0
+      ? '<p style="color:var(--muted)">No MCP servers added yet. Add one from the catalog below, or by hand.</p>'
+      : servers.map(mcpServerRow).join('');
   } catch (e) {
     el.innerHTML = '<p style="color:var(--danger)">Failed to load MCP servers.</p>';
   }
+  await catalogDrawn;
 }
 
-function renderMcpCatalog() {
-  const el = document.getElementById('mcp-catalog');
-  if (!el || el.dataset.rendered) return;
-  el.innerHTML = MCP_CATALOG.map(c =>
-    `<button class="btn" onclick="prefillMcpServer('${esc(c.id)}')" style="padding:5px 10px;font-size:.72rem">${esc(c.icon)} ${esc(c.name)}</button>`
+/** One configured server: its name, what it is, its state and what can be done with it. */
+function mcpServerRow(s) {
+  const secretBtns = (s.missingSecrets || []).map(name =>
+    `<button class="btn" onclick="setMcpSecret('${esc(s.name)}','${esc(name)}')" style="padding:4px 8px;font-size:.7rem;color:var(--accent)">Set ${esc(name)}</button>`
   ).join('');
-  el.dataset.rendered = '1';
-}
-
-function prefillMcpServer(id) {
-  const c = MCP_CATALOG.find(x => x.id === id);
-  if (!c) return;
-  const set = (fid, val) => { const e = document.getElementById(fid); if (e) e.value = val; };
-  set('mcp-new-name', c.name);
-  set('mcp-new-command', c.command);
-  set('mcp-new-args', c.args);
-  set('mcp-new-env', c.env);
-  const execution = document.getElementById('mcp-new-execution');
-  if (execution) execution.value = execution.querySelector('option[value="sandboxed"]')?.disabled ? '' : 'sandboxed';
+  const toggleBtn = s.redundant ? '' : (s.disabled
+    ? `<button class="btn" onclick="toggleMcpServer('${esc(s.name)}',false)" style="padding:4px 8px;font-size:.7rem;color:var(--accent)">Enable</button>`
+    : `<button class="btn" onclick="toggleMcpServer('${esc(s.name)}',true)" style="padding:4px 8px;font-size:.7rem">Disable</button>`);
+  const trustBtn = s.executionMode !== 'trusted' || s.manifestTrust === 'verified' || s.manifestTrust === 'invalid' ? '' : (s.locallyTrusted
+    ? `<button class="btn" onclick="setMcpTrust('${esc(s.name)}',false)" style="padding:4px 8px;font-size:.7rem">Revoke local trust</button>`
+    : `<button class="btn" onclick="setMcpTrust('${esc(s.name)}',true)" style="padding:4px 8px;font-size:.7rem;color:var(--danger)">Approve trusted execution</button>`);
+  // A remote server whose tools changed keeps only the ones accepted before
+  // until the user accepts the new list (src/mcp-client/tool-pin.ts).
+  const reviewBtn = s.connected && mcpToolsAwaitReview(s)
+    ? `<button class="btn" onclick="acceptMcpTools('${esc(s.name)}','${esc(s.toolReview.listing)}')" style="padding:4px 8px;font-size:.7rem;color:var(--accent)">Accept changed tools</button>`
+    : '';
+  const signInBtn = mcpSignInButton(s);
+  const tools = (s.connected && s.tools && s.tools.length)
+    ? `<div style="font-size:.66rem;color:var(--muted);margin-top:6px;font-family:var(--mono);word-break:break-word">${esc(s.tools.join(', '))}</div>`
+    : '';
+  const removeBtn = `<button class="btn" onclick="removeMcpServer('${esc(s.name)}')" style="padding:4px 8px;font-size:.7rem;color:var(--danger)">Remove</button>`;
+  // Redundant servers (filesystem) are never spawned — their tools
+  // duplicate native read/write/edit. Offering Test/Enable on them makes a
+  // by-design skip look like a failure, so show an explanation instead.
+  // An entry the server cannot use has nothing to test or enable either.
+  const actions = s.redundant || s.kind === 'invalid'
+    ? removeBtn
+    : `${secretBtns}${signInBtn}${reviewBtn}${toggleBtn}${trustBtn}
+       <button class="btn" onclick="testMcpServer('${esc(s.name)}')" style="padding:4px 8px;font-size:.7rem">Test</button>
+       ${removeBtn}`;
+  const note = s.redundant
+    ? `<div style="font-size:.68rem;color:var(--muted);margin-top:6px">Not started — native <span style="font-family:var(--mono)">read</span>/<span style="font-family:var(--mono)">write</span>/<span style="font-family:var(--mono)">edit</span> already cover this with full security checks.</div>`
+    : '';
+  return `
+  <div style="padding:12px;border:1px solid var(--border);border-radius:8px;background:var(--bg2);margin-bottom:8px">
+    <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap">
+      <div style="flex:1 1 220px;min-width:0">
+        <div style="font-family:var(--mono);font-size:.85rem;font-weight:600;color:var(--text);word-break:break-word">${esc(s.name)}</div>
+        ${mcpRowDetail(s)}
+      </div>
+      <div style="display:flex;align-items:center;gap:8px;flex-shrink:0">${mcpStatusBadge(s)}</div>
+    </div>
+    <div style="display:flex;align-items:center;gap:8px;margin-top:8px;flex-wrap:wrap">${actions}</div>
+    ${note}${tools}
+  </div>`;
 }
 
 function parseMcpEnv(text) {
@@ -175,6 +170,7 @@ function parseMcpEnv(text) {
 }
 
 async function addMcpServer() {
+  if (typeof currentMcpAddMode === 'function' && currentMcpAddMode() === 'remote') return addRemoteMcpServer();
   const name = document.getElementById('mcp-new-name')?.value?.trim();
   const command = document.getElementById('mcp-new-command')?.value?.trim();
   const argsRaw = document.getElementById('mcp-new-args')?.value?.trim() || '';
@@ -193,7 +189,8 @@ async function addMcpServer() {
   const listEl = document.getElementById('mcp-servers-list');
   if (listEl) listEl.innerHTML = '<p style="color:var(--muted)">Connecting…</p>';
   try {
-    await apiPost('/api/mcp/servers', { name, command, args, env, executionMode, ...(manifest ? { manifest } : {}) });
+    const added = await apiPost('/api/mcp/servers', { name, command, args, env, executionMode, ...(manifest ? { manifest } : {}) });
+    if (added && added.error) throw new Error(added.error);
     if (executionMode === 'trusted' && !manifest && confirm(`Run MCP server "${name}" as a trusted host process? It will have your user account's full host permissions. Approve only after reviewing this exact command and package.`)) {
       await apiPost('/api/mcp/servers/trust', { name, approved: true });
     }

@@ -103,6 +103,19 @@ describe("MCP settings disclosure", () => {
     expect(refused).toContain("The server said: “&lt;i>go away&lt;/i>”");
   });
 
+  it("says how a remote server signs in: its sign-in, the saved secrets its headers name, or nothing", () => {
+    const row = { kind: "remote", url: "https://mcp.example.com/mcp", transport: "streamable-http", connectedTransport: "streamable-http" };
+    expect(rowDetail({ ...row, authState: "none" })).toContain("Sign-in: none");
+    expect(rowDetail({ ...row, authState: "needs-sign-in" })).toContain("Sign-in: needed. Press Sign in to connect.");
+    expect(rowDetail({ ...row, authState: "signed-in" })).toContain("Sign-in: signed in.");
+    expect(rowDetail({ ...row, authState: "none", headers: { Authorization: "Bearer ${secret:DOCS_TOKEN}" } })).toContain("Sign-in: your saved DOCS_TOKEN in Authorization");
+    // A literal the status masked is named by its header, never shown.
+    expect(rowDetail({ ...row, authState: "none", headers: { "X-Key": "••••" } })).toContain("Sign-in: sends the X-Key header");
+    // Connected over what it was told to use: said once.
+    expect(rowDetail(row)).toContain("Remote server (streamable-http)");
+    expect(rowDetail({ ...row, transport: "auto", connectedTransport: "sse" })).toContain("Remote server (auto, connected over sse)");
+  });
+
   it("shows why an invalid entry is not used, and a local row as before", () => {
     expect(rowDetail({ kind: "invalid", error: "the entry names both a command and a url" })).toContain("Not used: the entry names both a command and a url");
     const local = rowDetail({ kind: "stdio", command: "npx", args: ["-y", "x"], executionMode: "sandboxed", executionPosture: "blocked", manifestTrust: "unsigned" });

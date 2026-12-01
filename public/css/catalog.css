@@ -86,6 +86,36 @@
 .cat-link { font-size: .82rem; color: var(--accent); text-decoration: none; }
 .cat-link:hover { text-decoration: underline; }
 
+/* The MCP catalog (settings-mcp-catalog.js): rows like the apps', each with
+   its own Add or Sign in, and the add form's Remote (URL) mode
+   (settings-mcp-remote.js). */
+.mcp-catalog { margin-top: 16px; }
+.mcp-catalog-head { font-size: .85rem; font-weight: 600; color: var(--text); }
+.mcp-catalog-head span { display: block; margin-top: 2px; font-size: .76rem; font-weight: 400; color: var(--muted); }
+.cat-row.mcp-entry { cursor: default; align-items: flex-start; flex-wrap: wrap; }
+.cat-row.mcp-entry .cat-row-body { flex: 1 1 200px; }
+.mcp-entry-act { flex: none; display: flex; align-items: center; gap: 8px; margin-left: auto; }
+.mcp-entry-btn { padding: 6px 14px; font-size: .78rem; }
+.mcp-entry-btn:disabled { opacity: .5; cursor: not-allowed; }
+.mcp-signin-kind { color: var(--text); }
+.mcp-entry-note, .mcp-entry-result { display: block; margin-top: 6px; font-size: .76rem; line-height: 1.45; color: var(--muted); }
+.mcp-entry-note strong { color: var(--text); font-weight: 600; }
+.mcp-entry-result { color: var(--ok); }
+.mcp-entry-result.bad { color: var(--danger); }
+.mcp-entry-token { display: block; margin-top: 10px; }
+.mcp-entry-token .field-input { width: 100%; font-family: var(--mono); font-size: .8rem; }
+.mcp-entry-token .field-hint { display: block; margin-top: 4px; overflow-wrap: anywhere; }
+.mcp-entry-token code, .cat-add code { font-family: var(--mono); font-size: .74rem; }
+.mcp-entry-btns { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.mcp-modes { margin-bottom: 12px; }
+.mcp-modes .cat-chips { display: inline-flex; }
+.mcp-modes .field-hint { margin: 6px 0 0; }
+.mcp-header-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-bottom: 8px; }
+.mcp-header-row > .field-input, .mcp-header-row > .field-select { flex: 1 1 130px; min-width: 0; width: auto; }
+.mcp-header-new { display: flex; flex: 1 1 100%; flex-wrap: wrap; gap: 6px; }
+.mcp-header-new .field-input { flex: 1 1 160px; min-width: 0; }
+.mcp-header-row .cat-btn, #mcp-remote-fields .cat-btn { padding: 6px 12px; font-size: .78rem; }
+
 /* A sign-in app's access choices and own-app fields (settings-signin.js). */
 .cat-check { display: flex; align-items: center; gap: 8px; padding: 4px 0; font-size: .86rem; color: var(--text); cursor: pointer; }
 .cat-own { margin-top: 10px; }

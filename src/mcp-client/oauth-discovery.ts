@@ -35,6 +35,7 @@ import { readCappedText } from "../net/capped-body.js";
 import { canonicalizeHost, isLanAddress, isLocalNetworkName, isPrivateIPv4, isPrivateIPv6 } from "../security/layer/ip-classification.js";
 import { CLOUD_METADATA_ADDRESS } from "../security/layer/local-network-grant.js";
 import { redactCredentials } from "../security/secrets/index.js";
+import { strictWebAccessRefusedHost } from "../security/layer/index.js";
 import { canonicalFetch, EgressRedirectBlocked, blockedHostOf, assertInitialEgressAllowed, assertLiteralIpEgressAllowed } from "../tools/web-egress.js";
 import { localNetworkHost, namesSingleLabelHost, privateOriginGrant } from "./remote-config.js";
 import { PROTOCOL_VERSION, type MCPRemoteServerConfig } from "./types.js";
@@ -183,40 +184,10 @@ export function strictWebAccessMessage(host: string, after = "then sign in again
 }
 
 /**
- * The host the strict web-access allowlist refused, or null for any other
- * refusal. The local-network decision offers the same allow-host way out in
- * every mode (the cloud metadata address included), so a refusal of a host on
- * a private network is never read as the allowlist's.
- */
-function strictlyRefusedHost(e: EgressRedirectBlocked): string | null {
-  if (e.action?.kind !== "allow-host") return null;
-  const host = canonicalizeHost(e.action.host);
-  return isLanAddress(host) || isLocalNetworkName(host) ? null : e.action.host;
-}
-
-/**
- * The host strict web access would refuse `url` for, or null when it would
- * not; any other refusal is the request's own to meet. A literal IP address,
- * which assertInitialEgressAllowed leaves to the fetch, is judged here too, so
- * a public one off the allowlist gets the same notice as a name; this machine
- * stays the fetch's to judge, as the sign-in's reach allows.
- */
-export async function mcpOAuthStrictlyRefusedHost(url: string): Promise<string | null> {
-  try {
-    assertInitialEgressAllowed(url);
-    if (!isLoopbackUrl(url)) await assertLiteralIpEgressAllowed(url);
-    return null;
-  } catch (e) {
-    return e instanceof EgressRedirectBlocked ? strictlyRefusedHost(e) : null;
-  }
-}
-
-/**
  * Throws McpOAuthError naming the host to allow, when strict web access would
  * refuse `url`; any other refusal as mcpOAuthRequestError puts it. A literal
- * IP address is judged as the fetch would judge it (as in
- * mcpOAuthStrictlyRefusedHost), so a public one off the allowlist is named
- * before the user is sent to approve, not after. A local-network endpoint on
+ * IP address is judged as the fetch would judge it, so a public one off the
+ * allowlist is named before the user is sent to approve, not after. A local-network endpoint on
  * the server's own origin is left to the fetch, which reaches it as the
  * transport does (allowPrivateOrigin); discovery has already reached it.
  */
@@ -268,7 +239,7 @@ function webAccessRefusal(e: EgressRedirectBlocked): string {
 export function mcpOAuthRequestError(e: unknown, url: string): McpOAuthError {
   if (e instanceof McpOAuthError) return e;
   if (e instanceof EgressRedirectBlocked) {
-    const strict = strictlyRefusedHost(e);
+    const strict = strictWebAccessRefusedHost(e);
     return new McpOAuthError(strict ? strictWebAccessMessage(strict) : webAccessRefusal(e));
   }
   let host = url;

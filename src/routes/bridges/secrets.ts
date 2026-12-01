@@ -5,7 +5,10 @@ import { sameSite } from "../../browser/registrable-domain.js";
 import { activeIntegrationRegistry } from "../../integrations/registry.js";
 import { emailPasswordSecretNames } from "../../tools/email-config.js";
 import { helperUsingSecret } from "../../agents/personal-helpers.js";
-import { isAppHeldSecretName } from "../../secrets.js";
+import { appHeldSecretShapeSources, isAppHeldSecretName } from "../../secrets.js";
+
+/** GET /api/secrets' header naming the app-held shapes (a JSON array of pattern sources); public/js/settings-mcp-catalog.js reads it. */
+const APP_HELD_SHAPES_HEADER = "X-Lax-Secrets-App-Held-Shapes";
 
 /** What reads this secret by its name, or undefined. */
 function fixedNameUser(name: string): string | undefined {
@@ -32,6 +35,8 @@ export const handleSecretsRoutes: RouteHandler = async (method, url, req, res, c
       res.setHeader("X-Lax-Secrets-Quarantined-Names", quarantined.map(q => q.name).join(","));
     }
     // The app's own entries (an MCP server's sign-in) too: this is the user's view, and only the user's (rbac.ts).
+    // Their shapes go with them, so a page can tell such a name apart, a new one included, before it posts it.
+    res.setHeader(APP_HELD_SHAPES_HEADER, JSON.stringify(appHeldSecretShapeSources()));
     json(200, [...ctx.secretsStore.list(), ...ctx.secretsStore.appHeldVault().list()]); return true;
   }
   // Dedicated read for the quarantine list — UI uses this to render the

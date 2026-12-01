@@ -1,5 +1,5 @@
 import { EgressPolicyState } from "./egress-policy-state.js";
-import type { SecurityDecision } from "../../types.js";
+import type { BlockAction, SecurityDecision } from "../../types.js";
 import { USER_HINTS } from "../../types.js";
 
 import {
@@ -7,6 +7,8 @@ import {
   LOOPBACK_WAY_OUT,
   PRIVATE_ADDRESS_WAY_OUT,
   canonicalizeHost,
+  isLanAddress,
+  isLocalNetworkName,
   isPrivateIPv4,
   isPrivateIPv6,
   isLoopbackHost,
@@ -282,6 +284,22 @@ export function evaluateEgressForUrl(url: string, selfPort = "7007"): SecurityDe
     cfg.localServicePorts,
     cfg.manualHostPorts,
   );
+}
+
+/**
+ * The host strict web access refuses, the one the user can allow in Settings →
+ * Security → Web access; null when nothing is refused, or refused for any
+ * other reason. Given a URL, the policy decides it now (evaluateEgressForUrl);
+ * given a refusal already made (a decision, or an EgressRedirectBlocked), its
+ * way out is read. The local-network decision offers the same allow-host way
+ * out in every mode (the cloud metadata address included), so a refusal of a
+ * host on a private network is never read as the allowlist's.
+ */
+export function strictWebAccessRefusedHost(target: string | { allowed?: boolean; action?: BlockAction }): string | null {
+  const refusal = typeof target === "string" ? evaluateEgressForUrl(target) : target;
+  if (refusal.allowed || refusal.action?.kind !== "allow-host") return null;
+  const host = canonicalizeHost(refusal.action.host);
+  return isLanAddress(host) || isLocalNetworkName(host) ? null : refusal.action.host;
 }
 
 

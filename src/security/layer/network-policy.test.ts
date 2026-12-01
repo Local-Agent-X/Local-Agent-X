@@ -3,7 +3,7 @@ import { promises as dns } from "node:dns";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { resolveAndPinHost, validateUrlWithDns, evaluateWebFetch, evaluateEgressForUrl } from "./network-policy.js";
+import { resolveAndPinHost, validateUrlWithDns, evaluateWebFetch, evaluateEgressForUrl, strictWebAccessRefusedHost } from "./network-policy.js";
 import {
   BLOCKED_HOSTNAMES,
   LOOPBACK_HOSTNAMES,
@@ -738,5 +738,48 @@ describe("evaluateWebFetch — a device on the user's own network is the user's 
     const d = evaluateWebFetch(new Set(["metadata.google.internal"]), true, "7007", "http://metadata.google.internal/", "permissive");
     expect(d.allowed).toBe(false);
     expect(d.action).toBeUndefined();
+  });
+});
+
+// One answer to "which host does strict web access refuse here" for every
+// caller: the MCP catalog's hosts to allow, mcp_add_server's note and the MCP
+// sign-in's notices all read strictWebAccessRefusedHost.
+describe("strictWebAccessRefusedHost", () => {
+  let dir: string;
+  let prev: string | undefined;
+  beforeEach(() => {
+    prev = process.env.LAX_DATA_DIR;
+    dir = mkdtempSync(join(tmpdir(), "lax-strict-host-"));
+    process.env.LAX_DATA_DIR = dir;
+  });
+  afterEach(() => {
+    if (prev === undefined) delete process.env.LAX_DATA_DIR;
+    else process.env.LAX_DATA_DIR = prev;
+    rmSync(dir, { recursive: true, force: true });
+  });
+  const strict = (allow: string[]) => {
+    writeFileSync(join(dir, "security.json"), JSON.stringify({ egressMode: "strict" }));
+    writeFileSync(join(dir, "egress-allowlist.json"), JSON.stringify(allow));
+  };
+
+  it("names a public host off the allowlist, by URL or by the refusal already made, and nothing when permissive", () => {
+    expect(strictWebAccessRefusedHost("https://mcp.example.com/mcp")).toBeNull();
+    strict(["allowed.example.com"]);
+    expect(strictWebAccessRefusedHost("https://mcp.example.com/mcp")).toBe("mcp.example.com");
+    expect(strictWebAccessRefusedHost("https://8.8.8.8/token")).toBe("8.8.8.8");
+    expect(strictWebAccessRefusedHost("https://allowed.example.com/")).toBeNull();
+    expect(strictWebAccessRefusedHost(evaluateEgressForUrl("https://mcp.example.com/mcp"))).toBe("mcp.example.com");
+    expect(strictWebAccessRefusedHost({ action: { kind: "allow-host", host: "mcp.example.com" } })).toBe("mcp.example.com");
+    expect(strictWebAccessRefusedHost({ allowed: true })).toBeNull();
+  });
+
+  it("never reads a host on a private network, or a refusal with no way out, as the allowlist's", () => {
+    strict(["allowed.example.com"]);
+    for (const url of ["http://192.168.1.20:8080/mcp", "https://nas.local/mcp", "http://169.254.169.254/", "http://127.0.0.1:9/token"]) {
+      expect(strictWebAccessRefusedHost(url), url).toBeNull();
+    }
+    // The local-network decision offers allow-host in permissive mode too.
+    expect(strictWebAccessRefusedHost(webFetch("http://192.168.1.20/"))).toBeNull();
+    expect(webFetch("http://192.168.1.20/").action?.kind).toBe("allow-host");
   });
 });

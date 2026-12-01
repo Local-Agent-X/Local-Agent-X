@@ -1,10 +1,12 @@
-// Per-step reasoning-effort routing at the adapter choke points. A
-// `stepEffortHint: "mechanical"` on TurnInput must LOWER the effort placed on
-// the outgoing request to min(sessionEffort, adapterCeiling) — "low" for
-// openai-compat, "medium" for codex (its endpoint empties at "low"); an
-// absent hint must leave the session effort untouched; a session already
-// below the ceiling must never be up-shifted. The classifier that produces
-// the hint is tested in ../step-effort.test.ts — these pin the wire seam only.
+// Per-step reasoning-effort routing at the adapter choke points. On a LOCAL
+// endpoint a `stepEffortHint: "mechanical"` on TurnInput lowers the effort
+// placed on the outgoing request to min(sessionEffort, "low"); an absent hint
+// leaves the session effort untouched; a session already below the ceiling is
+// never up-shifted. On a CLOUD endpoint (Grok, OpenAI, Codex, …) the hint is
+// ignored and every step sends the session effort, because a change between
+// requests costs the prompt cache (variesEffortPerStep, ../step-effort.ts).
+// The classifier that produces the hint is tested in ../step-effort.test.ts —
+// these pin the wire seam only.
 import { describe, it, expect, vi, beforeEach } from "vitest";
 
 vi.mock("./openai-compat/stream-once.js", () => ({
@@ -64,47 +66,42 @@ function makeInput(stepEffortHint?: "mechanical"): TurnInput {
   };
 }
 
-describe("openai-compat per-step effort routing", () => {
+describe("a cloud endpoint keeps the session effort on every step", () => {
+  // An effort that changes between two requests costs a cloud prompt cache
+  // (variesEffortPerStep, step-effort.ts): Grok 4.7 agents re-read a median
+  // 15k uncached tokens on such a step (2026-12-01). So a mechanical hint is
+  // ignored on every cloud endpoint, whichever adapter carries it.
   beforeEach(() => {
     vi.clearAllMocks();
     mockStream.mockResolvedValue(cleanResult());
     mockWindow.mockReturnValue({ tokens: 128_000, provenance: "probed" as const });
   });
 
-  function makeAdapter(reasoningEffort?: ReasoningEffort) {
-    return createOpenAICompatAdapter({
-      model: "gpt-5",
-      baseURL: "https://api.openai.com/v1",
-      apiKey: "sk-test",
-      reasoningEffort,
-    });
-  }
+  // Every OpenAI-compatible cloud endpoint LAX sends to: xAI (Grok), OpenAI,
+  // OpenRouter-style gateways, Ollama Cloud.
+  const cloudEndpoints: Array<[string, string, string]> = [
+    ["Grok", "https://api.x.ai/v1", "grok-4.7"],
+    ["OpenAI", "https://api.openai.com/v1", "gpt-5"],
+    ["Ollama Cloud", "https://ollama.com/v1", "qwen3.6:480b-cloud"],
+  ];
 
-  it("a mechanical hint lowers the effort on the outgoing request to low", async () => {
-    await makeAdapter("high").runTurn(makeInput("mechanical"), () => {});
-    expect(mockStream).toHaveBeenCalledTimes(1);
-    expect(mockStream.mock.calls[0][0].reasoningEffort).toBe("low");
+  it.each(cloudEndpoints)("%s: a mechanical step sends the same effort as a standard one", async (_name, baseURL, model) => {
+    for (const effort of ["high", "medium", "minimal"] as const) {
+      vi.clearAllMocks();
+      mockStream.mockResolvedValue(cleanResult());
+      const adapter = () => createOpenAICompatAdapter({ model, baseURL, apiKey: "k", reasoningEffort: effort });
+      await adapter().runTurn(makeInput(), () => {});
+      await adapter().runTurn(makeInput("mechanical"), () => {});
+      expect(mockStream.mock.calls[1][0].reasoningEffort).toBe(mockStream.mock.calls[0][0].reasoningEffort);
+      expect(mockStream.mock.calls[1][0].reasoningEffort).toBe(effort);
+    }
   });
 
-  it("a standard step (no hint) leaves the session effort untouched", async () => {
-    await makeAdapter("high").runTurn(makeInput(), () => {});
-    expect(mockStream.mock.calls[0][0].reasoningEffort).toBe("high");
-  });
-
-  it("never up-shifts: a minimal session stays minimal on a mechanical step", async () => {
-    await makeAdapter("minimal").runTurn(makeInput("mechanical"), () => {});
-    expect(mockStream.mock.calls[0][0].reasoningEffort).toBe("minimal");
-  });
-
-  it("no configured session effort: standard stays absent, mechanical caps the default", async () => {
-    await makeAdapter(undefined).runTurn(makeInput(), () => {});
+  it("an unset session effort stays unset on a mechanical step too", async () => {
+    await createOpenAICompatAdapter({ model: "grok-4.7", baseURL: "https://api.x.ai/v1", apiKey: "k" }).runTurn(makeInput("mechanical"), () => {});
     expect(mockStream.mock.calls[0][0].reasoningEffort).toBeUndefined();
-    await makeAdapter(undefined).runTurn(makeInput("mechanical"), () => {});
-    expect(mockStream.mock.calls[1][0].reasoningEffort).toBe("low");
   });
-});
 
-describe("codex per-step effort routing", () => {
   function capturingTransport(captured: Array<{ reasoningEffort?: ReasoningEffort }>): CodexTransport {
     return {
       async *stream(req: { reasoningEffort?: ReasoningEffort }) {
@@ -115,53 +112,71 @@ describe("codex per-step effort routing", () => {
     } as unknown as CodexTransport;
   }
 
-  it("a mechanical hint caps the effort handed to the transport at MEDIUM — codex-specific ceiling", async () => {
-    // NOT the default "low" ceiling: the Codex subscription endpoint measured
-    // ~40% empty responses at "low" (codex-client/request.ts:72-73), and the
-    // adapter's empty-turn recovery retries reuse the same capped req before
-    // dying as a false "session expired" — so codex floors at "medium".
-    const captured: Array<{ reasoningEffort?: ReasoningEffort }> = [];
-    const adapter = new CodexAdapter({
-      transport: capturingTransport(captured),
-      model: "gpt-5.5",
-      reasoningEffort: "high",
-    });
-    await adapter.runTurn(makeInput("mechanical"), () => {});
-    expect(captured).toHaveLength(1);
-    expect(captured[0].reasoningEffort).toBe("medium");
+  it("Codex: a mechanical step sends the session effort, at every level", async () => {
+    for (const effort of ["xhigh", "high", "medium", "low"] as const) {
+      const captured: Array<{ reasoningEffort?: ReasoningEffort }> = [];
+      const adapter = new CodexAdapter({ transport: capturingTransport(captured), model: "gpt-6.2-sol", reasoningEffort: effort });
+      await adapter.runTurn(makeInput("mechanical"), () => {});
+      expect(captured[0].reasoningEffort, effort).toBe(effort);
+    }
+  });
+});
+
+describe("a local endpoint still steps down on a mechanical step", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockStream.mockResolvedValue(cleanResult());
+    mockWindow.mockReturnValue({ tokens: 128_000, provenance: "probed" as const });
+    mockLocalModel.mockReturnValue(null);
   });
 
-  it("never up-shifts to the medium ceiling: a low session stays low on a mechanical step", async () => {
-    const captured: Array<{ reasoningEffort?: ReasoningEffort }> = [];
-    const adapter = new CodexAdapter({
-      transport: capturingTransport(captured),
-      model: "gpt-5.5",
-      reasoningEffort: "low",
-    });
-    await adapter.runTurn(makeInput("mechanical"), () => {});
-    expect(captured[0].reasoningEffort).toBe("low");
+  function localAdapter(reasoningEffort?: ReasoningEffort) {
+    return createOpenAICompatAdapter({ model: "qwen3.6:27b", baseURL: "http://127.0.0.1:11434/v1", apiKey: "ollama", reasoningEffort });
+  }
+
+  it("a mechanical hint lowers the effort on the outgoing request to low", async () => {
+    await localAdapter("high").runTurn(makeInput("mechanical"), () => {});
+    expect(mockStream.mock.calls[0][0].reasoningEffort).toBe("low");
   });
 
-  it("a standard step passes the session effort through untouched", async () => {
-    const captured: Array<{ reasoningEffort?: ReasoningEffort }> = [];
-    const adapter = new CodexAdapter({
-      transport: capturingTransport(captured),
-      model: "gpt-5.5",
-      reasoningEffort: "xhigh",
-    });
-    await adapter.runTurn(makeInput(), () => {});
-    expect(captured[0].reasoningEffort).toBe("xhigh");
+  it("a standard step (no hint) leaves the session effort untouched", async () => {
+    await localAdapter("high").runTurn(makeInput(), () => {});
+    expect(mockStream.mock.calls[0][0].reasoningEffort).toBe("high");
   });
 
   it("never up-shifts: a minimal session stays minimal on a mechanical step", async () => {
-    const captured: Array<{ reasoningEffort?: ReasoningEffort }> = [];
-    const adapter = new CodexAdapter({
-      transport: capturingTransport(captured),
-      model: "gpt-5.5",
-      reasoningEffort: "minimal",
-    });
-    await adapter.runTurn(makeInput("mechanical"), () => {});
-    expect(captured[0].reasoningEffort).toBe("minimal");
+    await localAdapter("minimal").runTurn(makeInput("mechanical"), () => {});
+    expect(mockStream.mock.calls[0][0].reasoningEffort).toBe("minimal");
+  });
+});
+
+/**
+ * Every adapter, and whether it can vary effort per step. Claude and Gemini
+ * never read the hint: their effort is set once for the run. A new adapter
+ * fails this test until it is listed with how it meets the cache rule.
+ */
+describe("every provider adapter is accounted for", () => {
+  const ADAPTERS: Record<string, string> = {
+    "anthropic.ts": "never reads stepEffortHint: effort is fixed for the run (a top-level change would also cost Claude's messages cache)",
+    "app-build-adapter.ts": "never reads stepEffortHint: a CLI build subprocess, or an inner adapter listed here",
+    "app-build-verify-adapter.ts": "never reads stepEffortHint: wraps the build adapter and passes its input through",
+    "codex.ts": "cloud: holds the session effort (tested above)",
+    "gemini-native.ts": "never reads stepEffortHint: thinking is set once for the run",
+    "openai-compat.ts": "cloud holds; local steps down unless the level is in the prompt (tested above)",
+  };
+
+  it("lists each adapter that builds requests, and only those read the hint as described", async () => {
+    const { readdirSync, readFileSync } = await import("node:fs");
+    const { dirname, join } = await import("node:path");
+    const { fileURLToPath } = await import("node:url");
+    const dir = dirname(fileURLToPath(import.meta.url));
+    const adapters = readdirSync(dir).filter((f) => /^[a-z-]+\.ts$/.test(f) && !f.endsWith(".test.ts")
+      && /implements Adapter\b/.test(readFileSync(join(dir, f), "utf8")));
+    expect(adapters.sort()).toEqual(Object.keys(ADAPTERS).sort());
+    for (const f of adapters) {
+      const readsHint = /stepEffortHint/.test(readFileSync(join(dir, f), "utf8"));
+      expect(readsHint, f).toBe(!ADAPTERS[f].startsWith("never reads"));
+    }
   });
 });
 

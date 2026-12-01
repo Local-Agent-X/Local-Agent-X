@@ -59,7 +59,7 @@ import { CHAT_IMAGES, IMAGE_LIMITS, ImageRepair, imageWireForBaseURL } from "./i
 import { streamOnce, applyToolCallTextFallback, promoteCutOffReasoning } from "./openai-compat/stream-once.js";
 import { assessOpenAiCompatPreflight, promptExceedsMeasuredWindow } from "./openai-compat/request-preflight.js";
 import { buildTurnTrace } from "./openai-compat/turn-trace.js";
-import { resolveStepReasoningEffort, type ThinkingMode } from "../step-effort.js";
+import { resolveStepReasoningEffort, variesEffortPerStep, type ThinkingMode } from "../step-effort.js";
 import type { WireReasoningEffort } from "../../providers/reasoning-effort.js";
 import { modelAssistantRowShape, modelReplaysReasoning, modelThinking, modelToolStepSampling } from "../../local-runtimes/model-profile.js";
 import { classifyModelStop } from "./model-stop.js";
@@ -161,7 +161,11 @@ export class OpenAICompatAdapter implements Adapter {
    *  every step keeps the session effort. */
   private stepReasoning(input: TurnInput): { thinking: ReturnType<typeof profileThinking>; reasoningEffort: WireReasoningEffort | undefined } {
     const { baseURL, model } = this.opts;
-    const held = !!baseURL && !!model && isLocalModelEndpoint(baseURL) && thinkLevelInPrompt(getLocalModel(baseURL, model)?.thinking);
+    // Effort stays the session's on a cloud endpoint (variesEffortPerStep), and
+    // on a local model whose thinking level is spelled in the prompt.
+    const local = !!baseURL && isLocalModelEndpoint(baseURL);
+    const held = !variesEffortPerStep(local ? "local" : "cloud")
+      || (!!model && thinkLevelInPrompt(getLocalModel(baseURL!, model)?.thinking));
     const stepEffortHint = held ? undefined : input.stepEffortHint;
     const thinking = profileThinking(model, { ...input, stepEffortHint });
     return { thinking, reasoningEffort: resolveStepReasoningEffort(stepEffortHint, this.opts.reasoningEffort, undefined, thinking) };

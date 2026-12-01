@@ -41,6 +41,28 @@ export const MECHANICAL_TOOLS: ReadonlySet<string> = new Set(toolsWhere((row) =>
 export const MECHANICAL_EFFORT_CEILING: ReasoningEffort = "low";
 
 /**
+ * Whether a run on this endpoint may act on the mechanical hint at all.
+ *
+ * Only a local runtime. On a cloud endpoint the prompt cache is invalidated
+ * when the reasoning effort changes between two requests, so a step that drops
+ * to "low" and the step after it that goes back up each re-read the whole
+ * prompt uncached. Measured on Grok 4.7 agents (2026-12-01, 2,503 steps over
+ * two weeks): a step whose effort differed from the previous step's re-read a
+ * median of 15k already-sent tokens and 88% re-read more than 5k; a step with
+ * the same effort, 5k and 52%. Agents switched on about 40% of their steps.
+ * The thinking a mechanical step saves is a few hundred tokens. Codex is held
+ * the same way: its cache use is not recorded, so the cost there is unmeasured,
+ * and an effort that stays put cannot cost it the cache. A local runtime keeps
+ * the down-shift: that is where it was measured to pay (completion tokens per
+ * tool step 57 -> 26 on qwen3.6:27b), and its prefix cache is the token prefix
+ * it rendered, which an effort that the prompt does not spell leaves alone
+ * (openai-compat holds a model whose thinking level IS in the prompt).
+ */
+export function variesEffortPerStep(endpoint: "local" | "cloud"): boolean {
+  return endpoint === "local";
+}
+
+/**
  * Classify a step as mechanical iff:
  *   - no pendingRedirect (a redirect is a NEW USER INSTRUCTION the adapters
  *     append to the outgoing request OUTSIDE `messages` — see

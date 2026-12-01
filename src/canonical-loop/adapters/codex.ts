@@ -24,7 +24,7 @@ import { parseArgs } from "./tool-call-text-repair.js";
 import { forwardRetryNotice, withTransportRetry } from "./transport-retry.js";
 import { IMAGE_LIMITS, ImageRepair, TRANSPORT_IMAGES } from "./image-repair/index.js";
 import { carriedErrorFields, type ProviderErrorFields } from "../../provider-error.js";
-import { resolveStepReasoningEffort } from "../step-effort.js";
+import { resolveStepReasoningEffort, variesEffortPerStep } from "../step-effort.js";
 import { PROVIDERS } from "../../providers/registry.js";
 
 export const CODEX_ADAPTER_NAME = "codex";
@@ -94,6 +94,7 @@ export class CodexAdapter implements Adapter {
     let reasoningItems: unknown[] | undefined;
     let usageInputTokens: number | undefined;
     let usageOutputTokens: number | undefined;
+    let usageCachedTokens: number | undefined;
     // Set when the streaming loop breaks because hasInjects() fired. Distinct
     // from this.aborted (cancel/error path) — terminalReason resolves to
     // "done" so the worker continues to the next iteration where
@@ -114,16 +115,17 @@ export class CodexAdapter implements Adapter {
       maxTokens: this.opts.maxTokens,
       sessionId: this.opts.sessionId,
       previousResponseId: prevResponseId,
-      // Per-step routing: mechanical steps cap at "medium", NOT the default
-      // "low" ceiling — this endpoint measured ~40% EMPTY responses at "low"
-      // (codex-client/request.ts:72-73), and every re-drive of an empty turn
-      // would run at the same capped effort. Never up-shifts. See
-      // step-effort.ts.
+      // A cloud endpoint keeps the session's effort on every step: an effort
+      // that changes between requests costs the prompt cache
+      // (variesEffortPerStep in step-effort.ts). The "medium" ceiling below
+      // applies only if that ever allows Codex a mechanical step — this
+      // endpoint measured ~40% EMPTY responses at "low"
+      // (codex-client/request.ts:72-73).
       // clampNoneForCloud: this adapter passes no thinking profile, so the
       // resolver cannot return "none" today — but the Responses API has no
       // such value, and a type-level guarantee beats a reading of the call.
       reasoningEffort: clampNoneForCloud(
-        resolveStepReasoningEffort(input.stepEffortHint, this.opts.reasoningEffort, "medium") ?? DEFAULT_REASONING_EFFORT,
+        resolveStepReasoningEffort(variesEffortPerStep("cloud") ? input.stepEffortHint : undefined, this.opts.reasoningEffort, "medium") ?? DEFAULT_REASONING_EFFORT,
       ),
       forcedToolChoice,
     };
@@ -183,10 +185,11 @@ export class CodexAdapter implements Adapter {
             providerStop = (ev as { stopReason?: string }).stopReason;
             newResponseId = (ev as { responseId?: string }).responseId;
             reasoningItems = (ev as { reasoningItems?: unknown[] }).reasoningItems;
-            const usage = (ev as { usage?: { inputTokens: number; outputTokens: number } }).usage;
+            const usage = (ev as { usage?: { inputTokens: number; outputTokens: number; cachedTokens?: number } }).usage;
             if (usage) {
               usageInputTokens = usage.inputTokens;
               usageOutputTokens = usage.outputTokens;
+              usageCachedTokens = usage.cachedTokens;
             }
             // A reply the API ended for content policy ("content_filter")
             // carries no text; without this the turn ended "done" and the
@@ -250,6 +253,9 @@ export class CodexAdapter implements Adapter {
       // don't pollute soak with spurious zeros.
       ...(usageInputTokens !== undefined ? { usageInputTokens } : {}),
       ...(usageOutputTokens !== undefined ? { usageOutputTokens } : {}),
+      // Inside usageInputTokens, as openai-compat records Grok's and GPT's;
+      // op-usage.ts and cost-recording.ts read it under this one name.
+      ...(usageCachedTokens !== undefined ? { promptCachedTokens: usageCachedTokens } : {}),
     }, newResponseId);
 
     const sizeCheck = this.checkProviderStateSize(providerState);

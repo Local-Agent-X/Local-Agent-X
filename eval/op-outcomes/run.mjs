@@ -166,11 +166,15 @@ function collectMetrics(dataDir) {
       m.rounds++;
       m.modelMs += turn.modelMs ?? 0;
       m.toolMs += turn.toolDispatchMs ?? 0;
-      m.inputTokens += p.usageInputTokens ?? p.usagePromptTokens ?? 0;
-      m.outputTokens += p.usageOutputTokens ?? p.usageCompletionTokens ?? 0;
       // Anthropic reports cache reads beside input tokens; OpenAI-compatible
-      // endpoints report cached_tokens inside them (promptCachedTokens).
-      // Either way this is "prompt tokens the runtime did not re-process".
+      // endpoints and Codex report cached_tokens INSIDE them
+      // (promptCachedTokens). Both are kept the Anthropic way here, input =
+      // uncached only, so input + cacheRead + cacheWrite is the prompt for
+      // every provider. Added as-is, a Grok run's cached tokens were counted
+      // twice in that sum (2026-12-01).
+      const cachedInside = p.cacheReadTokens === undefined ? (p.promptCachedTokens ?? 0) : 0;
+      m.inputTokens += (p.usageInputTokens ?? p.usagePromptTokens ?? 0) - cachedInside;
+      m.outputTokens += p.usageOutputTokens ?? p.usageCompletionTokens ?? 0;
       m.cacheRead += p.cacheReadTokens ?? p.promptCachedTokens ?? 0;
       m.cacheWrite += p.cacheCreateTokens ?? 0;
       m.ttftMs += p.ttftMs ?? 0;

@@ -125,7 +125,7 @@ async function* transportEvents(stream: AsyncIterable<StreamChunk>, signal: Abor
   // Codex emits a separate `usage` event BEFORE `done`. Buffer it so
   // we can attach to the canonical `done` frame's optional usage
   // field — same shape soak-metrics already reads from anthropic.
-  let pendingUsage: { inputTokens: number; outputTokens: number } | undefined;
+  let pendingUsage: { inputTokens: number; outputTokens: number; cachedTokens?: number } | undefined;
   const reasoningItems: ReasoningItem[] = [];
 
   for await (const chunk of stream) {
@@ -150,10 +150,11 @@ async function* transportEvents(stream: AsyncIterable<StreamChunk>, signal: Abor
         break;
       case "usage": {
         // Codex CLI's separate usage event — buffer until done.
-        const u = chunk as { promptTokens?: number; completionTokens?: number };
+        const u = chunk as { promptTokens?: number; completionTokens?: number; cachedTokens?: number };
         pendingUsage = {
           inputTokens: u.promptTokens ?? 0,
           outputTokens: u.completionTokens ?? 0,
+          ...(u.cachedTokens !== undefined ? { cachedTokens: u.cachedTokens } : {}),
         };
         break;
       }

@@ -25,7 +25,7 @@ export interface CodexStreamState {
   // a live call left in `toolCalls` would otherwise be dispatched a second
   // time if the stream drops before response.completed (e.g. email sent twice).
   consumedToolCallIds: Set<string>;
-  usage: { inputTokens: number; outputTokens: number };
+  usage: { inputTokens: number; outputTokens: number; cachedTokens?: number };
   responseId: string | undefined;
   // Why the response ended, from its terminal event (see stopReasonOf);
   // undefined until one arrives.
@@ -202,6 +202,10 @@ async function* finalizeCompleted(
   if (event.response?.usage) {
     state.usage.inputTokens = event.response.usage.input_tokens || 0;
     state.usage.outputTokens = event.response.usage.output_tokens || 0;
+    // Part of input_tokens, as on every OpenAI-shaped API. Dropped here, Codex
+    // read as never caching anywhere LAX reports usage (2026-12-01).
+    const cached = event.response.usage.input_tokens_details?.cached_tokens;
+    if (typeof cached === "number") state.usage.cachedTokens = cached;
   }
   // Extract tool calls, text, AND reasoning from the completed response.
   // Some Codex responses arrive as a single completed event without streaming

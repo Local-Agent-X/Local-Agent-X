@@ -26,7 +26,11 @@ export function chatUsageIn(dataDir) {
     for (const f of files) {
       try {
         const p = JSON.parse(readFileSync(join(turnsDir, f), "utf8")).turn?.providerState?.providerPayload ?? {};
-        const input = p.usageInputTokens ?? 0, read = p.cacheReadTokens ?? 0, write = p.cacheCreateTokens ?? 0;
+        // Cached tokens inside the input (promptCachedTokens: OpenAI-compatible
+        // endpoints, Codex) move to reads, so input + read + write is the
+        // prompt for every provider, as in run.mjs's metrics.
+        const inside = p.cacheReadTokens === undefined ? (p.promptCachedTokens ?? 0) : 0;
+        const input = (p.usageInputTokens ?? 0) - inside, read = (p.cacheReadTokens ?? 0) + inside, write = p.cacheCreateTokens ?? 0;
         if (u.turns === 0) u.firstPromptTokens = input + read + write;
         u.turns += 1;
         u.inputTokens += input;

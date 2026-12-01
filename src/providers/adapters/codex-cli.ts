@@ -81,6 +81,7 @@ export class CodexCliAdapter extends BaseAdapter {
                 type: "usage",
                 promptTokens: evt.usage.inputTokens,
                 completionTokens: evt.usage.outputTokens,
+                ...(evt.usage.cachedTokens !== undefined ? { cachedTokens: evt.usage.cachedTokens } : {}),
               };
             }
             // Surface any reasoning the inner generator collected at

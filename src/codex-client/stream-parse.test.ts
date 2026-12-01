@@ -125,3 +125,24 @@ describe("the stop reason the API gave", () => {
     expect(createCodexStreamState().stopReason).toBeUndefined();
   });
 });
+
+describe("usage on response.completed", () => {
+  it("keeps the cached part of the input, which Codex reports inside input_tokens", async () => {
+    const state = createCodexStreamState();
+    await drain({
+      type: "response.completed",
+      response: { id: "r1", status: "completed", output: [], usage: { input_tokens: 52_000, output_tokens: 300, input_tokens_details: { cached_tokens: 48_640 } } },
+    } as unknown as CodexStreamEvent, state);
+    // index.ts yields `done` with this state.usage.
+    expect(state.usage).toMatchObject({ inputTokens: 52_000, outputTokens: 300, cachedTokens: 48_640 });
+  });
+
+  it("leaves cachedTokens absent when the response does not report it", async () => {
+    const state = createCodexStreamState();
+    await drain({
+      type: "response.completed",
+      response: { id: "r2", status: "completed", output: [], usage: { input_tokens: 900, output_tokens: 10 } },
+    } as unknown as CodexStreamEvent, state);
+    expect(state.usage.cachedTokens).toBeUndefined();
+  });
+});

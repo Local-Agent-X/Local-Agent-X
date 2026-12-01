@@ -47,6 +47,8 @@ export interface CodexStreamEvent {
     usage?: {
       input_tokens?: number;
       output_tokens?: number;
+      /** The part of input_tokens served from the prompt cache. */
+      input_tokens_details?: { cached_tokens?: number };
     };
   };
 }
@@ -59,7 +61,7 @@ export interface CodexResponse {
     arguments: string;
   }>;
   reasoning: ReasoningItem[];
-  usage: { inputTokens: number; outputTokens: number };
+  usage: { inputTokens: number; outputTokens: number; cachedTokens?: number };
 }
 
 export type CodexStreamYield =
@@ -75,7 +77,7 @@ export type CodexStreamYield =
   | { type: "reasoning"; item: ReasoningItem }
   | {
       type: "done";
-      usage: { inputTokens: number; outputTokens: number; classification?: ClassificationResult };
+      usage: { inputTokens: number; outputTokens: number; cachedTokens?: number; classification?: ClassificationResult };
       responseId?: string;
       /** The response's status ("completed"), or for an incomplete one its
        *  reason ("max_output_tokens", "content_filter"). Absent when the

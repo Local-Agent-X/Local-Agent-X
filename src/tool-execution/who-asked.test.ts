@@ -223,7 +223,7 @@ describe("what counts as a change to the app's own server", () => {
     }
     const port = getRuntimeConfig().port;
     for (const host of ["localhost", "127.0.0.1", "[::1]", "LOCALHOST"]) {
-      expect(await change({ url: `http://${host}:${port}/api/telegram/owner?x=1`, method: "POST" }), host).toBe("POST /api/telegram/owner");
+      expect(await change({ url: `http://${host}:${port}/api/bot-channels/telegram/owner?x=1`, method: "POST" }), host).toBe("POST /api/bot-channels/telegram/owner");
     }
   });
 

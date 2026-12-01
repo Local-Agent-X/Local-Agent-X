@@ -142,8 +142,11 @@ describe("strict local-only policy matrix", () => {
     ["POST", "/api/integrations/test"],
     ["POST", "/api/mcp/servers"],
     ["POST", "/api/sync/push"],
-    ["POST", "/api/telegram/connect"],
+    ["POST", "/api/telegram/send"],
     ["POST", "/api/whatsapp/connect"],
+    ["POST", "/api/bot-channels/telegram/connect"],
+    ["POST", "/api/bot-channels/discord/claim"],
+    ["POST", "/api/bot-channels/slack/owner"],
   ])("blocks direct API bypass %s %s", (method, path) => {
     expect(localOnlyRouteDecision(method, path, strict).allowed).toBe(false);
   });

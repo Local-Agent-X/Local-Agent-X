@@ -1,15 +1,33 @@
-// ── Settings: Discord and Slack bots ──
+// ── Settings: Telegram, Discord and Slack bots ──
 //
 // One card per bot channel, drawn from the table below: its tokens, its
 // connection, and its owner. Backend: src/routes/bridges/bot-channels.ts over
-// the bridges in src/discord-bridge/ and src/slack-bridge/. Tokens are saved
-// to the secrets vault (POST /api/secrets) before Connect, as Telegram's are.
+// the bridges in src/telegram-bridge/, src/discord-bridge/ and
+// src/slack-bridge/. Tokens are saved to the secrets vault (POST /api/secrets)
+// before Connect, so a plaintext token never round-trips through settings.json.
+// WhatsApp pairs by QR code and keeps its own card (settings-whatsapp.js).
 // Cards repaint on a `settings_changed {botChannels}` frame, so another open
 // tab stays in step.
 //
 // External deps from shared.js: apiJson, apiPost
 
 const BOT_CHANNELS = [
+  {
+    id: 'telegram', title: 'Telegram Bot', icon: '✈️',
+    desc: 'Chat with your agent via Telegram. Create a bot with @BotFather, paste the token, connect.',
+    secrets: [{ name: 'TELEGRAM_BOT_TOKEN', label: 'Bot Token', placeholder: 'Paste token from @BotFather' }],
+    ownerHint: 'Or set the chat ID manually (from @userinfobot)',
+    ownerPlaceholder: 'e.g. 123456789',
+    ownerInputmode: 'numeric',
+    steps: [
+      'Message <strong>@BotFather</strong> on Telegram.',
+      'Send <strong>/newbot</strong> and follow the prompts.',
+      'Copy the bot token and paste it above.',
+      'Click <strong>Connect</strong>.',
+      'Click <strong>Claim ownership</strong>, then message your bot within 2 minutes — that chat becomes the owner. Nobody else will be able to use it after that.',
+    ],
+    note: 'Works on multiple devices simultaneously — no conflicts.',
+  },
   {
     id: 'discord', title: 'Discord Bot', icon: '🎮',
     desc: 'Chat with your agent by direct-messaging your own Discord bot. No public URL needed.',
@@ -80,7 +98,7 @@ function botCardHtml(c) {
       <div style="margin-top:10px">
         <label style="font-size:.72rem;color:var(--muted);display:block;margin-bottom:4px">${c.ownerHint}</label>
         <div style="display:flex;gap:8px">
-          <input class="field-input" id="bot-${c.id}-owner-input" type="text" placeholder="${c.ownerPlaceholder}" style="flex:1" autocomplete="off"/>
+          <input class="field-input" id="bot-${c.id}-owner-input" type="text"${c.ownerInputmode ? ` inputmode="${c.ownerInputmode}"` : ''} placeholder="${c.ownerPlaceholder}" style="flex:1" autocomplete="off"/>
           <button class="action-btn" onclick="botSaveOwner('${c.id}')">Save</button>
         </div>
       </div>
@@ -89,6 +107,7 @@ function botCardHtml(c) {
     <div class="section-title" style="margin-top:4px">${c.title} Setup</div>
     <div style="font-size:.78rem;color:var(--muted);line-height:1.9">
       ${c.steps.map((s, i) => `<div>${i + 1}. ${s}</div>`).join('')}
+      ${c.note ? `<div style="margin-top:6px;color:var(--accent)">${c.note}</div>` : ''}
     </div>`;
 }
 
@@ -129,7 +148,7 @@ async function botCheckStatus(id) {
   botShowError(id, 'error', d.state === 'error' ? d.error : '');
   state.textContent = on ? 'Connected' : d.state === 'error' ? 'Error' : d.state === 'connecting' ? 'Connecting...' : 'Disconnected';
   state.style.color = on ? 'var(--accent)' : d.state === 'error' ? 'var(--danger)' : 'var(--muted)';
-  name.textContent = on ? (d.botName || '') : d.hasToken ? 'Tokens saved — click Connect' : 'Not set up';
+  name.textContent = on ? (d.botUsername ? '@' + d.botUsername : d.botName || '') : d.hasToken ? 'Tokens saved — click Connect' : 'Not set up';
   badge.textContent = on ? 'CONNECTED' : d.state === 'error' ? 'ERROR' : 'OFF';
   badge.style.background = on ? 'var(--accent)' : d.state === 'error' ? 'var(--danger)' : 'var(--border)';
   badge.style.color = on ? '#000' : d.state === 'error' ? '#fff' : 'var(--muted)';

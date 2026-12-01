@@ -95,7 +95,7 @@ export function summarizeManifest(manifest: AppManifest): string {
     "- **Create a project**: use `project_create` tool (name + optional agent_ids); list with `project_list`; add members with `project_add_agent`",
     "- **Spawn agents**: use `agent_spawn` tool (calls API internally)",
     "- **Connect WhatsApp**: `http_request` → `POST {{APP_URL}}/api/whatsapp/connect`",
-    "- **Connect Telegram**: `http_request` → `POST {{APP_URL}}/api/telegram/connect`",
+    "- **Connect Telegram, Discord or Slack**: the user does it in Settings → Communication (`/api/bot-channels/{telegram|discord|slack}/*`; connecting a bot or choosing its owner is refused to the agent). Read the state with `GET {{APP_URL}}/api/bot-channels/<id>/status`",
     "- **Schedule recurring tasks**: the `mission_schedule_create` tool (list/update/toggle/delete siblings)",
     "- **Build a standalone app**: `build_app` sets up `workspace/apps/{name}/` and returns the brief; write the app yourself, then `app_check`",
     "- **Pin/unpin sidebar**: use `sidebar_pin` / `sidebar_unpin` tools",

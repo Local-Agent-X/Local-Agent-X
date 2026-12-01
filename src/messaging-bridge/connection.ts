@@ -8,6 +8,8 @@ export interface BotStatus {
   state: ConnectionState;
   /** The bot's own name on the channel, once signed in. */
   botName: string | null;
+  /** The bot's handle, where the channel has one (Telegram's @username). */
+  botUsername?: string | null;
   error: string | null;
   allowedChatIds: string[];
   claimWindowMsRemaining: number;

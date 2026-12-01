@@ -163,7 +163,7 @@ describe("RBAC agent role is fenced out of the cage, autonomy, undo and voice-se
   });
 
   it("leaves the bridge routes that are not sends open to the agent", () => {
-    for (const path of ["/api/whatsapp/status", "/api/whatsapp/connect", "/api/telegram/status", "/api/telegram/connect"]) {
+    for (const path of ["/api/whatsapp/status", "/api/whatsapp/connect", "/api/bot-channels/telegram/status", "/api/bot-channels/telegram/connect"]) {
       expect(rbac.checkEndpoint("agent", "POST", path).allowed, path).toBe(true);
     }
   });

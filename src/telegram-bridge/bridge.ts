@@ -3,7 +3,7 @@ import { buildMessagingSessionId } from "../session/channel-registry.js";
 import { sanitizeChatIds } from "./allowed-chats.js";
 import { CLAIMED_REPLY, OwnerLock } from "../messaging-bridge/owner-lock.js";
 import { runDmTurn } from "../messaging-bridge/dm-turn.js";
-import { backoffDelay } from "../messaging-bridge/connection.js";
+import { backoffDelay, type BotStatus } from "../messaging-bridge/connection.js";
 
 import { apiCall, sendMessage, sendVoice, sendPhoto, sendVideo } from "./api.js";
 import { describeNonTextMessage, dispatchReply, transcribeInboundVoice } from "./inbound.js";
@@ -41,7 +41,7 @@ export class TelegramBridge {
   }
 
   /** Connect: validate token via getMe, start long polling */
-  async connect(): Promise<{ state: ConnectionState; botUsername?: string; botName?: string }> {
+  async connect(): Promise<{ state: ConnectionState; botUsername?: string; botName?: string; error?: string }> {
     // Always stop any existing poll before (re)connecting — prevents duplicate pollers
     this.stopPolling();
 
@@ -49,7 +49,7 @@ export class TelegramBridge {
     if (!token) {
       this.state = "error";
       this.lastError = "No TELEGRAM_BOT_TOKEN configured. Create a bot with @BotFather and save the token.";
-      return { state: "error" };
+      return { state: "error", error: this.lastError };
     }
 
     this.state = "connecting";
@@ -71,7 +71,7 @@ export class TelegramBridge {
       this.state = "error";
       this.lastError = (e as Error).message;
       logger.error("[telegram] Connect failed:", this.lastError);
-      return { state: "error" };
+      return { state: "error", error: this.lastError };
     }
   }
 
@@ -114,14 +114,7 @@ export class TelegramBridge {
   }
 
   /** Get current status */
-  getStatus(): {
-    state: ConnectionState;
-    botUsername: string | null;
-    botName: string | null;
-    error: string | null;
-    allowedChatIds: string[];
-    claimWindowMsRemaining: number;
-  } {
+  getStatus(): BotStatus & { botUsername: string | null } {
     return {
       state: this.state,
       botUsername: this.botUser?.username || null,

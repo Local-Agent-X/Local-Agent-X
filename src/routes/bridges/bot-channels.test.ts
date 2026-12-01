@@ -6,6 +6,7 @@ import { Readable } from "node:stream";
 import { handleBotChannelRoutes } from "./bot-channels.js";
 import { DiscordBridge, setDiscordBridgeInstance } from "../../discord-bridge/index.js";
 import { SlackBridge, setSlackBridgeInstance } from "../../slack-bridge/index.js";
+import { TelegramBridge, setTelegramBridgeInstance } from "../../telegram-bridge/index.js";
 import type { Role } from "../../rbac.js";
 import type { ServerContext } from "../../server-context.js";
 
@@ -25,10 +26,12 @@ beforeEach(() => {
   saved.clear();
   setDiscordBridgeInstance(new DiscordBridge({ dataDir, getToken: () => null, onMessage: vi.fn() }));
   setSlackBridgeInstance(new SlackBridge({ dataDir, getBotToken: () => null, getAppToken: () => null, onMessage: vi.fn() }));
+  setTelegramBridgeInstance(new TelegramBridge({ dataDir, getToken: () => null, onMessage: vi.fn() }));
 });
 afterEach(() => {
   setDiscordBridgeInstance(null);
   setSlackBridgeInstance(null);
+  setTelegramBridgeInstance(null);
   rmSync(dataDir, { recursive: true, force: true });
 });
 
@@ -78,6 +81,48 @@ describe("bot channel routes", () => {
   });
 
   it("leaves other paths to other handlers", async () => {
-    expect((await call("GET", "/api/telegram/status", null)).handled).toBe(false);
+    expect((await call("POST", "/api/telegram/send", { chatId: "1", message: "hi" })).handled).toBe(false);
+    expect((await call("GET", "/api/bot-channels/whatsapp/status", null)).handled).toBe(false);
+  });
+});
+
+// Telegram moved onto these routes from its own; what its old routes did
+// must still hold, and what they lacked (the agent refusal, the broadcast)
+// now applies to it too.
+describe("telegram on the bot channel routes", () => {
+  it("reports its token secret and @username field", async () => {
+    saved.add("TELEGRAM_BOT_TOKEN");
+    const r = await call("GET", "/api/bot-channels/telegram/status", null);
+    expect(r.body).toMatchObject({ state: "disconnected", botUsername: null, hasToken: true, secrets: [{ name: "TELEGRAM_BOT_TOKEN", saved: true }] });
+  });
+
+  // setAllowedChatIds persists at once, so validating after it would clear a
+  // working owner whenever the chat ID was mistyped.
+  it("rejects an unusable chat ID without touching the existing owner", async () => {
+    await call("POST", "/api/bot-channels/telegram/owner", { chatIds: ["42"] });
+    const bad = await call("POST", "/api/bot-channels/telegram/owner", { chatIds: ["not-an-id"] });
+    expect(bad.status).toBe(400);
+    expect(bad.body.error).toMatch(/whole number.*@userinfobot/);
+    expect((await call("GET", "/api/bot-channels/telegram/status", null)).body.allowedChatIds).toEqual(["42"]);
+  });
+
+  it("sets a valid owner and allows an explicit clear", async () => {
+    const set = await call("POST", "/api/bot-channels/telegram/owner", { chatIds: ["123456789"] });
+    expect(set.body).toEqual({ ok: true, chatIds: ["123456789"] });
+    const cleared = await call("POST", "/api/bot-channels/telegram/owner", { chatIds: [] });
+    expect(cleared.body).toEqual({ ok: true, chatIds: [] });
+  });
+
+  it("refuses an agent's claim, owner and connect", async () => {
+    for (const action of ["claim", "owner", "connect", "disconnect"]) {
+      expect((await call("POST", `/api/bot-channels/telegram/${action}`, { chatIds: ["42"] }, "agent")).status, action).toBe(403);
+    }
+    expect(broadcastAll).not.toHaveBeenCalled();
+  });
+
+  it("says why a connect with no token failed, and broadcasts it", async () => {
+    const r = await call("POST", "/api/bot-channels/telegram/connect", {});
+    expect(r.body).toMatchObject({ state: "error", error: expect.stringContaining("@BotFather") });
+    expect(broadcastAll).toHaveBeenCalledWith({ type: "settings_changed", settings: { botChannels: "telegram" } });
   });
 });

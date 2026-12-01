@@ -367,5 +367,5 @@ async function addCustomIntegration() {
 }
 
 // WhatsApp Bridge UI moved to /js/settings-whatsapp.js
-// Telegram Bot UI moved to /js/settings-telegram.js
+// Telegram Bot UI lives in /js/settings-bot-channels.js
 

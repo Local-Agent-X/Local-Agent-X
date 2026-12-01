@@ -120,7 +120,7 @@ export function localOnlyRouteDecision(
   if (method !== "GET" && (
     pathname.startsWith("/api/integrations") || pathname.startsWith("/api/mcp/servers") ||
     pathname.startsWith("/api/sync/") || pathname.startsWith("/api/telegram/") ||
-    pathname.startsWith("/api/whatsapp/")
+    pathname.startsWith("/api/whatsapp/") || pathname.startsWith("/api/bot-channels/")
   )) return { allowed: false, reason: LOCAL_ONLY_BLOCK_MESSAGE };
   return { allowed: true };
 }

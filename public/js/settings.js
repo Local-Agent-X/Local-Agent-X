@@ -84,7 +84,6 @@ function init_settings() {
   if (typeof loadMcpServers === 'function') loadMcpServers();
   if (window.laxMailboxes) window.laxMailboxes.init();
   waCheckStatus();
-  tgCheckStatus();
   if (window.laxBotChannels) window.laxBotChannels.init();
   mobileInitTabVisibility();
 }

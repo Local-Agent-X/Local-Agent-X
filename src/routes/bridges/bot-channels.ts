@@ -1,7 +1,8 @@
-// Settings routes for the bot channels that came after Telegram (Discord,
-// Slack): status, connect, disconnect, and who owns the bot. One route set
-// for both, keyed by the channel id; the bridges share their shape
-// (messaging-bridge/connection.ts BotStatus).
+// Settings routes for the bot channels (Telegram, Discord, Slack): status,
+// connect, disconnect, and who owns the bot. One route set for all of them,
+// keyed by the channel id; the bridges share their shape
+// (messaging-bridge/connection.ts BotStatus). WhatsApp pairs by QR code and
+// has its own routes (whatsapp.ts).
 //
 // Connecting a bot and choosing its owner decide who can drive the agent, so
 // they are the signed-in user's: a request in an agent's role is refused.
@@ -11,11 +12,26 @@ import { jsonResponse, safeErrorMessage, safeParseBody } from "../../server-util
 import { getMessagingBridge, getMessagingChannelDefinition } from "../../session/channel-registry.js";
 import { sanitizeDiscordIds } from "../../discord-bridge/index.js";
 import { sanitizeSlackIds } from "../../slack-bridge/index.js";
+import { sanitizeChatIds } from "../../telegram-bridge/allowed-chats.js";
 
-const BOT_CHANNELS = { discord: sanitizeDiscordIds, slack: sanitizeSlackIds } as const;
+/** Each channel's owner-id check, and what to tell someone whose ids fail it. */
+const BOT_CHANNELS = {
+  telegram: {
+    sanitize: sanitizeChatIds,
+    badIds: "No valid chat IDs. A Telegram chat ID is a whole number — get yours from @userinfobot.",
+  },
+  discord: {
+    sanitize: sanitizeDiscordIds,
+    badIds: "No valid user IDs. A Discord user ID is a long number: turn on Developer Mode, then right-click your name → Copy User ID.",
+  },
+  slack: {
+    sanitize: sanitizeSlackIds,
+    badIds: "No valid member IDs. A Slack member ID starts with U: open your profile → ⋮ → Copy member ID.",
+  },
+} as const;
 type BotChannel = keyof typeof BOT_CHANNELS;
 
-const ROUTE = /^\/api\/bot-channels\/(discord|slack)\/(status|connect|disconnect|claim|owner)$/;
+const ROUTE = /^\/api\/bot-channels\/(telegram|discord|slack)\/(status|connect|disconnect|claim|owner)$/;
 
 /** The vault secrets the channel needs, and which are saved. */
 function secretsOf(ctx: ServerContext, id: BotChannel): { name: string; saved: boolean }[] {
@@ -52,10 +68,8 @@ export const handleBotChannelRoutes: RouteHandler = async (method, url, req, res
     const requested = (body as { chatIds?: unknown } | null)?.chatIds;
     if (!Array.isArray(requested)) { json(400, { error: "chatIds must be an array" }); return true; }
     // Validate before saving: a typo must not clear a working owner.
-    if (requested.length > 0 && BOT_CHANNELS[id](requested.map(String)).size === 0) {
-      json(400, { error: id === "discord"
-        ? "No valid user IDs. A Discord user ID is a long number: turn on Developer Mode, then right-click your name → Copy User ID."
-        : "No valid member IDs. A Slack member ID starts with U: open your profile → ⋮ → Copy member ID." });
+    if (requested.length > 0 && BOT_CHANNELS[id].sanitize(requested.map(String)).size === 0) {
+      json(400, { error: BOT_CHANNELS[id].badIds });
       return true;
     }
     json(200, { ok: true, chatIds: bridge.setAllowedChatIds(requested.map(String)) });

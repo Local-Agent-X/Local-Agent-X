@@ -94,7 +94,11 @@ export const handleChatRoutes: RouteHandler = async (method, url, req, res, ctx,
   if (method === "POST" && url.pathname === "/api/eval/run") {
     const raw = await safeParseBody(req);
     if (!raw) { json(400, { error: "Invalid JSON body" }); return true; }
-    const evalBody = raw as { message?: string; timeoutMs?: number };
+    const evalBody = raw as { message?: string; timeoutMs?: number; untilTurnEnds?: boolean };
+    // By default the envelope returns at the first tool. A discovery eval that
+    // scores "reached the right tool by any route" (tool_search, then the
+    // call) waits for the whole turn instead.
+    const untilTurnEnds = evalBody.untilTurnEnds === true;
     const message = String(evalBody.message || "").trim();
     if (!message) { json(400, { error: "message is required" }); return true; }
     const timeoutMs = Math.min(Math.max(Number(evalBody.timeoutMs) || 60_000, 5_000), 120_000);
@@ -115,7 +119,7 @@ export const handleChatRoutes: RouteHandler = async (method, url, req, res, ctx,
     const captureSink = (event: ServerEvent) => {
       if (event.type === "tool_start") {
         allTools.push(event.toolName);
-        if (!firstTool) { firstTool = event.toolName; resolve(); }
+        if (!firstTool) { firstTool = event.toolName; if (!untilTurnEnds) resolve(); }
       } else if (event.type === "stream") {
         if ("delta" in event && typeof event.delta === "string") assistantText += event.delta;
         else if ("text" in event && typeof event.text === "string") assistantText = event.text;

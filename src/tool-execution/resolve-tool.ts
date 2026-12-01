@@ -22,6 +22,7 @@ import { readOpMessages } from "../canonical-loop/index.js";
 import { READ_DEDUP_STUB_LEAD } from "./read-dedup-evidence.js";
 import { cwdOf, isInternalArgKey, withoutInternalArgs } from "./internal-args.js";
 import { createLogger } from "../logger.js";
+import { DISCOVERY_TOOL } from "../tools/tier-tool-set.js";
 
 const logger = createLogger("tool-execution.resolve");
 
@@ -340,8 +341,11 @@ export const resolvePhase: Phase = async (ctx) => {
 
   // Dry-run short-circuit. tool_start has fired so observers see the
   // chosen tool, but we never dispatch — no policy eval, no approval
-  // prompt, no `tool.execute()`, no side effects.
-  if (sessionId && dryRunSessions.has(sessionId)) {
+  // prompt, no `tool.execute()`, no side effects. tool_search is the one
+  // exception: it only reads the catalog and loads schemas, and it is the
+  // route a discovery eval measures. Faked, a load never happened, so a turn
+  // that searched before calling looked like one that never found the tool.
+  if (sessionId && dryRunSessions.has(sessionId) && tc.name !== DISCOVERY_TOOL) {
     const dryRunResult = `[dry-run] tool_call captured: ${tc.name}. No side effects executed (eval mode).`;
     return terminate(ctx, { rendered: "raw", content: dryRunResult });
   }

@@ -13,7 +13,7 @@ code lines (comments and blank lines are free; tiers, not raw counts, so trivial
 *Oversized*: non-test files over 350 code lines and functions (`file#function`) over 100 of
 their own — the source-hygiene caps; each is held at its size in `.code-size-ratchet`.
 
-**Totals:** 81 top-level dirs · 81 live · 0 with no live importer · 2357 non-test source files · 52 oversized · 286 nearing the size cap.
+**Totals:** 81 top-level dirs · 81 live · 0 with no live importer · 2358 non-test source files · 52 oversized · 286 nearing the size cap.
 
 ## Live directories (by how wired-in they are)
 
@@ -67,7 +67,7 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/app-scaffold/` | 12 | 7 | M |  |
 | `src/ari-kernel/` | 12 | 12 | M |  |
 | `src/auto-build/` | 12 | 96 | XL | 1 |
-| `src/whatsapp-bridge/` | 12 | 8 | M | 1 |
+| `src/whatsapp-bridge/` | 12 | 9 | M | 1 |
 | `src/agent-guards/` | 10 | 14 | L |  |
 | `src/calendar/` | 10 | 10 | M |  |
 | `src/codex-client/` | 10 | 7 | M |  |

@@ -26,6 +26,7 @@ import { loadAllowedNumbers, saveAllowedNumbers, sanitizeNumbers } from "./allow
 import { dispatchReplyToJid } from "./voice-reply.js";
 import { createMessagesUpsertHandler } from "./message-handler.js";
 import { createWhatsAppDurableDrainer } from "./durable-drain.js";
+import { resolveWaVersion } from "./wa-version.js";
 import { createRequire } from "node:module";
 import { messagingChannelAuthPath, messagingChannelAuthReadyPath } from "../session/channel-registry.js";
 const require = createRequire(import.meta.url);
@@ -309,12 +310,15 @@ export class WhatsAppBridge {
   private async startSocket(): Promise<void> {
     const baileys = await import("@whiskeysockets/baileys");
     const makeWASocket = (baileys as any).default ?? baileys.makeWASocket;
-    const { useMultiFileAuthState, DisconnectReason, fetchLatestBaileysVersion, makeCacheableSignalKeyStore } = baileys;
+    const { useMultiFileAuthState, DisconnectReason, makeCacheableSignalKeyStore } = baileys;
 
     mkdirSync(this.authDir, { recursive: true });
 
     const { state, saveCreds } = await useMultiFileAuthState(this.authDir);
-    const { version } = await fetchLatestBaileysVersion();
+    // Read on every (re)connect, so a bridge left retrying picks up the
+    // version WhatsApp starts requiring without a restart.
+    const version = (await resolveWaVersion(baileys)) ?? undefined;
+    logger.info(`[whatsapp] Connecting as WhatsApp Web ${version ? version.join(".") : "(Baileys' built-in version)"}`);
 
     const silentLogger = {
       level: "silent",

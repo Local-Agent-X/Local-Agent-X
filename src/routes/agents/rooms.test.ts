@@ -1,0 +1,121 @@
+/**
+ * The room routes: only the user makes, changes or removes a room; a room is
+ * made with its chat and only of the user's own agents; every write tells the
+ * tabs. And a message in a room's chat goes to the room, not the main agent.
+ */
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { Readable } from "node:stream";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { Role } from "../../rbac.js";
+import type { ServerContext } from "../../server-context.js";
+
+process.env.LAX_DATA_DIR = mkdtempSync(join(tmpdir(), "lax-room-routes-"));
+
+const { AgentTemplateStore } = await import("../../agent-store/index.js");
+const personal = await import("../../agents/personal.js");
+const { createRoomStore, _setRoomStoreForTest, roomStore } = await import("../../rooms/room-store.js");
+const { handleRoomRoutes, ROOMS_CHANGED_FRAME } = await import("./rooms.js");
+const { takeRoomMessage } = await import("../../rooms/room-message.js");
+
+type Args = Parameters<typeof handleRoomRoutes>;
+interface Session { id: string; title: string; messages: Array<{ role: string; content: string }>; createdAt: number; updatedAt: number }
+
+const store = AgentTemplateStore.getInstance();
+const broadcastAll = vi.fn();
+const saved = new Map<string, Session>();
+const ctx = {
+  agentTemplateStore: store,
+  broadcastAll,
+  saveSession: vi.fn(async (session: Session) => { saved.set(session.id, session); }),
+  flushSession: vi.fn(async () => {}),
+  getOrCreateSession: (id: string) => saved.get(id) ?? { id, title: "", messages: [], createdAt: 0, updatedAt: 0 },
+} as unknown as ServerContext;
+
+async function call(method: string, path: string, body: Record<string, unknown> | undefined, role: Role = "operator") {
+  const req = Readable.from(body === undefined ? [] : [Buffer.from(JSON.stringify(body))]) as Readable & { headers: Record<string, string> };
+  req.headers = {};
+  const res = {
+    status: 0,
+    body: "",
+    writeHead(status: number) { res.status = status; return res; },
+    end(chunk?: string) { if (chunk) res.body = chunk; return res; },
+  };
+  const handled = await handleRoomRoutes(method, new URL(`http://127.0.0.1${path}`), req as unknown as Args[2], res as unknown as Args[3], ctx, role);
+  return { handled, status: res.status, body: (res.body ? JSON.parse(res.body) : {}) as { error?: string; room?: { id: string; chatId: string; title: string; members: string[]; hopLimit: number }; rooms?: unknown[] } };
+}
+
+let bob = "";
+let dotty = "";
+
+beforeEach(() => {
+  _setRoomStoreForTest(createRoomStore(join(mkdtempSync(join(tmpdir(), "lax-rooms-")), "rooms.json")));
+  bob = personal.createPersonalAgent({ name: "Bob", job: "Answers supplier mail.", chatId: "chat-bob-rooms" }).id;
+  dotty = personal.createPersonalAgent({ name: "Dotty", job: "Runs the calendar.", chatId: "chat-dotty-rooms" }).id;
+  broadcastAll.mockClear();
+  saved.clear();
+});
+
+afterEach(() => {
+  for (const template of store.list()) if (template.personal) personal.deletePersonalAgent(template.id);
+  _setRoomStoreForTest(null);
+});
+
+describe("/api/rooms", () => {
+  it("makes a room with its own chat, of the user's agents, and tells the tabs", async () => {
+    const { status, body } = await call("POST", "/api/rooms", { title: "# Shop week", members: [bob, dotty] });
+    expect(status).toBe(200);
+    expect(body.room).toMatchObject({ title: "Shop week", members: [bob, dotty], hopLimit: 3 });
+    expect(saved.get(body.room!.chatId)?.title).toBe("# Shop week");
+    expect(broadcastAll).toHaveBeenCalledWith(ROOMS_CHANGED_FRAME);
+    expect(broadcastAll).toHaveBeenCalledWith(expect.objectContaining({ type: "chat_list_changed" }));
+    expect((await call("GET", "/api/rooms", undefined)).body.rooms).toHaveLength(1);
+  });
+
+  it("refuses a room with no name, no agents, someone who is not the user's agent, or a hand-off limit out of range", async () => {
+    expect((await call("POST", "/api/rooms", { title: " ", members: [bob] })).status).toBe(400);
+    expect((await call("POST", "/api/rooms", { title: "Empty", members: [] })).status).toBe(400);
+    expect((await call("POST", "/api/rooms", { title: "Odd", members: [bob, "builtin-coder"] })).body.error).toMatch(/Not one of your agents: builtin-coder/);
+    expect((await call("POST", "/api/rooms", { title: "Busy", members: [bob], hopLimit: 99 })).status).toBe(400);
+    expect(roomStore().list()).toEqual([]);
+  });
+
+  it("changes and removes a room; the chat stays", async () => {
+    const made = (await call("POST", "/api/rooms", { title: "Shop week", members: [bob] })).body.room!;
+    const changed = await call("PATCH", `/api/rooms/${made.id}`, { members: [bob, dotty], hopLimit: 5 });
+    expect(changed.body.room).toMatchObject({ members: [bob, dotty], hopLimit: 5, title: "Shop week" });
+    expect((await call("DELETE", `/api/rooms/${made.id}`, undefined)).status).toBe(200);
+    expect(roomStore().list()).toEqual([]);
+    expect(saved.has(made.chatId)).toBe(true);
+    expect((await call("DELETE", `/api/rooms/${made.id}`, undefined)).status).toBe(404);
+  });
+
+  it("is the user's: an agent can list rooms but not make, change or remove one", async () => {
+    expect((await call("POST", "/api/rooms", { title: "Mine", members: [bob] }, "agent")).status).toBe(403);
+    expect((await call("GET", "/api/rooms", undefined, "agent")).status).toBe(200);
+  });
+
+  it("an agent that is deleted leaves its rooms", async () => {
+    const made = (await call("POST", "/api/rooms", { title: "Shop week", members: [bob, dotty] })).body.room!;
+    roomStore().leaveAll(bob);
+    expect(roomStore().get(made.id)!.members).toEqual([dotty]);
+  });
+});
+
+describe("a message in a room's chat", () => {
+  it("is written to the room and ends the sender's turn, without the main agent", async () => {
+    const made = (await call("POST", "/api/rooms", { title: "Shop week", members: [bob] })).body.room!;
+    const taken = vi.fn();
+    expect(await takeRoomMessage(ctx, made.chatId, "morning all", taken)).toBe(true);
+    expect(taken).toHaveBeenCalledOnce();
+    expect(saved.get(made.chatId)!.messages[0]).toEqual({ role: "user", content: "morning all" });
+    expect(broadcastAll).toHaveBeenCalledWith({ type: "history_changed", sessionId: made.chatId });
+  });
+
+  it("any other chat's is left to the main agent", async () => {
+    const taken = vi.fn();
+    expect(await takeRoomMessage(ctx, "chat-ordinary", "hello", taken)).toBe(false);
+    expect(taken).not.toHaveBeenCalled();
+  });
+});

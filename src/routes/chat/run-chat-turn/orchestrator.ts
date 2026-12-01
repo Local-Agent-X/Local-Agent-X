@@ -5,7 +5,7 @@ import { createLogger } from "../../../logger.js";
 import { runDelegationHandoff } from "../delegation-handoff.js";
 import { createRetryContext, attachRetryContext, detachRetryContext } from "../../../retry-context.js";
 import type { RunChatTurnArgs } from "./types.js";
-import { handleApproveInTurn, expandSlash } from "./slash-interceptors.js";
+import { answeredOutsideTurn, expandSlash } from "./slash-interceptors.js";
 import { userAuthoredRequest } from "../../../slash-commands.js";
 import {
   preparePerTurnRequest, emitContextStatus,
@@ -176,8 +176,7 @@ export async function runChatTurn(args: RunChatTurnArgs): Promise<void> {
     }
   }
 
-  const approve = await handleApproveInTurn(message, sessionId, { sseSink, channel, emitToChat: (event) => ctx.chatWs.emit(sessionId, event) });
-  if (approve.handled) return;
+  if (await answeredOutsideTurn(args, message, channel)) return;
 
   message = await expandSlash(message, sessionId);
 

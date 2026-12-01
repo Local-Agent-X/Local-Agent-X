@@ -64,3 +64,29 @@ describe("the slash popup", () => {
     expect(input.value).toBe(`fix this ${second} `);
   });
 });
+
+describe("the @ popup in a room", () => {
+  const w = window as unknown as Record<string, unknown>;
+  const agents = [
+    { name: "Dotty", description: "📅 Runs the calendar", category: "In this room" },
+    { name: "Bob", description: "🧾 Supplier mail", category: "In this room" },
+    { name: "Steve", description: "📣 Social posts", category: "Joins when asked" },
+  ];
+
+  it("lists the agents to ask, the room's own first, and inserts the one picked", () => {
+    w.activeChat = { id: "chat-room" };
+    w.laxRooms = { isRoomChat: (id: string) => id === "chat-room", mentionable: () => agents };
+    type("can you check @");
+    expect(shownRows()).toEqual(["@Dotty", "@Bob", "@Steve"]);
+    type("can you check @st");
+    expect(shownRows()).toEqual(["@Steve"]);
+    press("Enter");
+    expect(input.value).toBe("can you check @Steve ");
+  });
+
+  it("is only text outside a room: no popup, and Enter is left to send", () => {
+    w.activeChat = { id: "chat-plain" };
+    type("mail me @bob");
+    expect(document.querySelector<HTMLElement>("#slash-popup")!.style.display).toBe("none");
+  });
+});

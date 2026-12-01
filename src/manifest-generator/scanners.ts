@@ -43,12 +43,11 @@ export function scanSettingsTabs(): TabEntry[] {
 
 export function scanAgentTabs(): TabEntry[] {
   return [
-    { name: "Dashboard", id: "agents-tab-dashboard", description: "Active runs and their progress" },
-    { name: "Team", id: "agents-tab-team", description: "Agent roster — spawn, hire, view status of all agents" },
-    { name: "Org Chart", id: "agents-tab-orgchart", description: "Visual hierarchy of agent teams and reporting structure" },
-    { name: "Issues", id: "agents-tab-issues", description: "Issue tracking with status workflow" },
-    { name: "Templates", id: "agents-tab-templates", description: "Agent template library for reusable roles" },
-    { name: "History", id: "agents-tab-history", description: "Agent run history with filtering by status" },
+    { name: "Your agents", id: "hub-grid", description: "Personal agents, their drafts, New agent" },
+    { name: "Agent page", id: "hub-agent", description: "Chat, drafts, jobs, settings, activity" },
+    { name: "Rooms", id: "hub-rooms", description: "Chats where @mentioned agents answer" },
+    { name: "Roles for hand-offs", id: "hub-roles", description: "Role templates chats hand work to" },
+    { name: "All runs", id: "hub-runs", description: "Every run, filterable by status" },
   ];
 }
 

@@ -64,7 +64,10 @@ export type GlobalFrame =
   /** A holder of work claims changed: re-read /api/work-claims (routes/agents/work-claims.ts). */
   | { type: "work_claims_changed" }
   /** A collab started, moved on a round or ended: re-read /api/collab (routes/agents/collab.ts). */
-  | { type: "collab_changed"; id: string };
+  | { type: "collab_changed"; id: string }
+  /** One of the user's agents was asked for help by another agent (or by the main
+   *  agent, `fromAgentId` null): the Agents hub shows the hand-off (agents/personal-asks.ts). */
+  | { type: "agent_ask"; fromAgentId: string | null; toAgentId: string };
 
 export type GlobalFrameType = GlobalFrame["type"];
 
@@ -75,7 +78,7 @@ export const GLOBAL_FRAME_TYPES = [
   "chat_list_changed", "app-files-changed", "app:state", "app:event", "projects_changed", "learning_changed",
   "history_changed", "system_health", "inbox_item", "inbox_changed",
   "agent-spawn", "agent-update", "agent-output", "agent-complete", "workers_snapshot", "process_relay_delivery",
-  "work_claims_changed", "collab_changed",
+  "work_claims_changed", "collab_changed", "agent_ask",
 ] as const satisfies readonly GlobalFrameType[];
 
 type MissingFromList = Exclude<GlobalFrameType, (typeof GLOBAL_FRAME_TYPES)[number]>;

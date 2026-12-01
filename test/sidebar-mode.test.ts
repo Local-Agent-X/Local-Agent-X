@@ -14,7 +14,7 @@ type Chat = { id: string; title: string; mode?: string; projectId?: string; arch
 type Project = { id: string; name: string; workspace?: string; codeFolder?: boolean };
 
 /** The module over a fake DOM: elements by id, each with a class list. */
-function load(state: { chats: Chat[]; projects: Project[]; codeFolders?: Project[]; stored?: string; window?: Record<string, unknown> }) {
+function load(state: { chats: Chat[]; projects: Project[]; codeFolders?: Project[]; stored?: string; window?: Record<string, unknown>; route?: string }) {
   const els = new Map<string, { classes: Set<string>; textContent: string; innerHTML: string; attrs: Record<string, string> }>();
   const el = (id: string) => {
     if (!els.has(id)) els.set(id, { classes: new Set(), textContent: "", innerHTML: "", attrs: {} });
@@ -38,14 +38,33 @@ function load(state: { chats: Chat[]; projects: Project[]; codeFolders?: Project
   const renderSidebar = () => renders.push("sidebar");
   const selected: string[] = [];
   const selectChat = (id: string) => selected.push(id);
+  const routes: string[] = [];
+  let route = state.route ?? "chat";
+  const navigate = (r: string) => { routes.push(r); route = r; };
+  const currentRoute = () => route;
   // eslint-disable-next-line no-new-func
-  const api = new Function("document", "localStorage", "window", "chats", "projects", "codeFolders", "activeChat", "esc", "renderSidebar", "selectChat",
-    `${src}; return { chatModeOf, inSidebarMode, setSidebarMode, renderCodeSidebar, newFromSidebar, paintAgentsTabBadge, get mode() { return sidebarMode; } };`,
-  )(document, localStorage, state.window ?? {}, state.chats, state.projects, state.codeFolders ?? [], null, esc, renderSidebar, selectChat);
-  return { api, els, store, renders, listeners, selected };
+  const api = new Function("document", "localStorage", "window", "chats", "projects", "codeFolders", "activeChat", "esc", "renderSidebar", "selectChat", "navigate", "currentRoute",
+    `${src}; return { chatModeOf, inSidebarMode, setSidebarMode, pickSidebarMode, renderCodeSidebar, newFromSidebar, paintAgentsTabBadge, get mode() { return sidebarMode; } };`,
+  )(document, localStorage, state.window ?? {}, state.chats, state.projects, state.codeFolders ?? [], null, esc, renderSidebar, selectChat, navigate, currentRoute);
+  return { api, els, store, renders, listeners, selected, routes };
 }
 
 describe("sidebar-mode.js", () => {
+  it("opens the Agents hub when the Agents side is picked, and leaves it for Chat or Code", () => {
+    const fromChat = load({ chats: [], projects: [] });
+    fromChat.api.pickSidebarMode("agents");
+    expect(fromChat.routes).toEqual(["agents"]);
+    fromChat.api.pickSidebarMode("code");
+    expect(fromChat.routes).toEqual(["agents", "chat"]);
+    // Off the hub, Chat and Code only switch the list.
+    const onChat = load({ chats: [], projects: [], route: "chat" });
+    onChat.api.pickSidebarMode("code");
+    expect(onChat.routes).toEqual([]);
+    // Switching side from code (setSidebarMode, as opening an agent's chat does) never navigates.
+    onChat.api.setSidebarMode("agents");
+    expect(onChat.routes).toEqual([]);
+  });
+
   it("reads a session's mode from the server field, and an App IDE session by its id", () => {
     const { api } = load({ chats: [], projects: [] });
     expect(api.chatModeOf({ id: "chat-1" })).toBe("chat");

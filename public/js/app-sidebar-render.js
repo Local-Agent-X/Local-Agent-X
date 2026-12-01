@@ -66,8 +66,8 @@ function renderChatList() {
   // The agents side lists the agents themselves (personal-agents.js), no chats.
   if (typeof sidebarMode !== 'undefined' && sidebarMode === 'agents') { el.innerHTML = ''; return; }
 
-  // A personal agent's chat is listed on the Agents side (personal-agents.js), not here.
-  const agentChat = (c) => !!window.laxPersonalAgents && window.laxPersonalAgents.isAgentChat(c.id);
+  // A personal agent's chat and a room are listed on the Agents side (personal-agents.js, rooms.js), not here.
+  const agentChat = (c) => (!!window.laxPersonalAgents && window.laxPersonalAgents.isAgentChat(c.id)) || (!!window.laxRooms && window.laxRooms.isRoomChat(c.id));
   const unassigned = chats.filter(c => !c.projectId && !c.archived && chatModeOf(c) === 'chat' && !agentChat(c));
 
   const waChats = unassigned.filter(c => c.id && c.id.startsWith('wa-'));
@@ -179,4 +179,5 @@ function renderSidebar() {
   renderProjects();
   renderChatList();
   if (window.laxPersonalAgents) window.laxPersonalAgents.renderSection();
+  if (window.laxRooms) window.laxRooms.renderSection();
 }

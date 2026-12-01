@@ -36,10 +36,20 @@ function setSidebarMode(mode) {
   renderSidebar();
 }
 
+/** A click on the toggle: the side changes, and the Agents side opens the
+ *  Agents hub (public/js/agents/hub.js); Chat or Code from the hub goes back
+ *  to the chat page. */
+function pickSidebarMode(mode) {
+  setSidebarMode(mode);
+  if (typeof navigate !== 'function') return;
+  if (sidebarMode === 'agents') navigate('agents');
+  else if (typeof currentRoute === 'function' && currentRoute() === 'agents') navigate('chat');
+}
+
 /** The sections each side shows: the rest are hidden while it shows. */
 const SIDEBAR_SECTIONS_BY_MODE = {
   chat: ['pinned-section', 'projects-section', 'mobile-section', 'chats-header'],
-  agents: ['agents-section'],
+  agents: ['agents-section', 'rooms-section'],
   code: [],
 };
 

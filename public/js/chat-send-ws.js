@@ -45,7 +45,12 @@ function _finalizeWsTurn(streamSessionId, streamChat) {
     // redundant `done` replayed by the stuck-stream watchdog after the row
     // was already finalized (promoteLiveToMessages is idempotent and now
     // returns null on the second call). Skip the persist + rebuild so we
-    // don't re-paint or re-save for a no-op finalize.
+    // don't re-paint or re-save for a no-op finalize. A turn that produced
+    // nothing (a room's message, which the room's agents answer in rows of
+    // their own) still left its empty live bubble on screen, thinking: then
+    // the thread is painted again without it.
+    const viewingEmpty = !!(activeChat && activeChat.id === streamSessionId) && !!document.querySelector('#messages .msg.assistant[data-live="1"]');
+    if (viewingEmpty && typeof renderMessages === 'function') renderMessages();
     return;
   }
   streamChat.updatedAt = Date.now();

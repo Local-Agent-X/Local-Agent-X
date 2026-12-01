@@ -256,8 +256,8 @@ body.platform-darwin #sidebar-agents-controls{top:3px;right:14px}
 .collapsible-header:focus-visible{outline:1px solid var(--accent);outline-offset:-1px}
 .collapsible-header .section-chevron{display:inline-block;font-size:.6rem;margin-right:4px;color:var(--muted);transition:transform .15s}
 .collapsed>.collapsible-header .section-chevron,.collapsible-header.collapsed .section-chevron{transform:rotate(-90deg)}
-#pinned-section.collapsed #pinned-list,#agents-section.collapsed #agents-list,#projects-section.collapsed #project-list,#mobile-section.collapsed #mobile-body{display:none}
-#pinned-section.collapsed,#agents-section.collapsed,#projects-section.collapsed{padding-bottom:4px}
+#pinned-section.collapsed #pinned-list,#agents-section.collapsed #agents-list,#rooms-section.collapsed #rooms-list,#projects-section.collapsed #project-list,#mobile-section.collapsed #mobile-body{display:none}
+#pinned-section.collapsed,#agents-section.collapsed,#rooms-section.collapsed,#projects-section.collapsed{padding-bottom:4px}
 #chats-header.collapsed:not(.hidden-by-sidebar-mode)+#chat-list{display:none}
 #mobile-section{padding:4px 0;border-bottom:1px solid var(--border)}
 #mobile-header{padding:6px 12px 4px}
@@ -1342,25 +1342,7 @@ body.platform-win .settings-overlay{top:32px}
 .app-card-status-suspended{background:var(--danger);color:#fff}
 .app-card-status-archived{background:var(--warn);color:#000}
 
-/* ── Agents Page ── */
-.agents-tabs{display:flex;border-bottom:1px solid var(--border);padding:0}
-.agents-tab{flex:1;background:none;border:none;color:var(--muted);font-family:var(--mono);font-size:.7rem;padding:10px 8px;cursor:pointer;border-bottom:2px solid transparent;text-transform:uppercase;letter-spacing:.5px}
-.agents-tab.active{color:var(--accent);border-bottom-color:var(--accent)}
-.agents-tab-content{display:none;flex-direction:column;flex:1;overflow:hidden}
-.agents-tab-content.active{display:flex}
-/* ── Agents Dashboard ── */
-.dash-stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px;margin-bottom:24px;max-width:900px}
-.dash-stat{padding:12px 14px;border:1px solid var(--border);border-radius:8px;background:var(--surface)}
-.dash-stat-label{font-family:var(--mono);font-size:.6rem;color:var(--muted);text-transform:uppercase;letter-spacing:1px;margin-bottom:4px}
-.dash-stat-value{font-family:var(--mono);font-size:1.4rem;color:var(--accent);font-weight:700;line-height:1}
-.dash-stat-sub{font-size:.62rem;color:var(--muted);margin-top:4px;font-family:var(--mono)}
-.dash-section{margin-bottom:24px;max-width:900px}
-.dash-section-head{display:flex;align-items:baseline;gap:8px;font-family:var(--mono);font-size:.68rem;color:var(--accent);text-transform:uppercase;letter-spacing:1.5px;margin-bottom:10px;padding-bottom:6px;border-bottom:1px solid var(--border)}
-.dash-section-count{color:var(--muted);font-weight:400;font-size:.62rem}
-.dash-section-link{margin-left:auto;color:var(--muted);font-size:.65rem;cursor:pointer;text-transform:none;letter-spacing:.3px}
-.dash-section-link:hover{color:var(--accent)}
-.dash-empty{padding:14px;color:var(--muted);font-size:.74rem;font-style:italic}
-
+/* ── Agent runs and the side panel (the Agents hub: js/agents/history.js, panel.js) ── */
 .agent-history-item{padding:10px 14px;border-bottom:1px solid var(--border);cursor:pointer;transition:background .1s}
 .agent-history-item:hover{background:var(--hover)}
 .agent-history-item.working{border-left:3px solid var(--accent)}
@@ -1381,24 +1363,6 @@ body.platform-win .settings-overlay{top:32px}
 .agent-detail-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px 16px;margin-bottom:16px}
 .agent-detail-field{font-size:.8rem;display:flex;flex-direction:column;gap:2px}
 .agent-detail-label{font-size:.65rem;font-family:var(--mono);color:var(--muted);text-transform:uppercase;letter-spacing:.5px}
-
-/* ── Org Chart ── */
-.org-tree{display:flex;flex-direction:column;align-items:center;gap:0;padding:20px}
-.org-board{background:var(--accent);color:#000;font-weight:700;font-size:.82rem;border-radius:10px;padding:10px 24px;cursor:default}
-.org-children{display:flex;flex-wrap:wrap;justify-content:center;gap:16px;position:relative;padding-top:20px}
-.org-children::before{content:'';position:absolute;top:0;left:50%;width:1px;height:20px;background:var(--border)}
-.org-branch{display:flex;flex-direction:column;align-items:center;position:relative}
-.org-branch::before{content:'';position:absolute;top:-20px;left:50%;width:1px;height:20px;background:var(--border)}
-.org-node{background:var(--surface);border:2px solid var(--border);border-radius:10px;padding:12px 16px;text-align:center;cursor:grab;min-width:140px;transition:border-color .15s,box-shadow .15s,transform .15s;user-select:none}
-.org-node:hover{border-color:var(--accent);box-shadow:0 0 12px color-mix(in srgb, var(--accent) 10%, transparent)}
-.org-node.org-dragging{opacity:.5;transform:scale(.95)}
-.org-node.org-drop-target{border-color:var(--accent);box-shadow:0 0 20px color-mix(in srgb, var(--accent) 20%, transparent);transform:scale(1.03)}
-.org-node-icon{font-size:1.5rem;margin-bottom:4px}
-.org-node-name{font-family:var(--mono);font-size:.78rem;font-weight:600;color:var(--text)}
-.org-node-role{font-size:.65rem;color:var(--muted);margin-top:2px}
-.org-node-heartbeat{font-size:.6rem;margin-top:4px}
-.org-dropzone{border:2px dashed var(--border);border-radius:10px;padding:16px 24px;text-align:center;min-width:140px;transition:border-color .15s}
-.org-dropzone.org-drop-target{border-color:var(--accent)}
 
 /* ── Secret card (rendered inline in the chat flow) ── */
 #secret-modal-overlay{display:none}
@@ -1946,7 +1910,7 @@ body.chat-tiles-dragging .chat-tile,body.chat-tiles-dragging #chat-main{outline:
 .collab-card-actions .own-copy-btn{padding:5px 14px}
 .collab-card-actions .own-copy-btn:disabled{opacity:.5;cursor:default}
 /* ── Personal agents (personal-agents.js): the sidebar section and the settings card ── */
-#agents-section{padding:8px 0;border-bottom:1px solid var(--border)}
+#agents-section,#rooms-section{padding:8px 0;border-bottom:1px solid var(--border)}
 #agents-list{padding:0 4px}
 .agents-empty{padding:4px 8px;font-size:.72rem;color:var(--muted)}
 .agent-item .agent-icon{flex:none;width:18px;text-align:center}

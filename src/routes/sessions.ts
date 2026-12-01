@@ -11,6 +11,7 @@ import { handleSessionBranchRoutes } from "./session-branches.js";
 import { isListedChat } from "../session/remove.js";
 import { handleSessionRemovalRoutes } from "./session-remove.js";
 import { agentBindings } from "../session/agent-binding.js";
+import { roomStore } from "../rooms/room-store.js";
 
 /** A hit of the cross-session search: where in which chat the text was found. */
 export interface SessionSearchHit {
@@ -69,10 +70,14 @@ export const handleSessionRoutes: RouteHandler = async (method, url, req, res, c
     // Chats the user deleted are left out too: kept on disk, gone from every list (session/remove.ts).
     const all = ctx.sessionStore.list();
     // Typed as the phone's row so a renamed field fails here, not in the phone's drawer.
-    // A personal agent's standing chat says whose it is, so the phone files it under the agent.
+    // A personal agent's standing chat says whose it is, so the phone files it under the agent;
+    // a room says which room it is (rooms/room-store.ts), so the phone lists it with the agents.
     const bindings = agentBindings();
+    const rooms = new Map(roomStore().list().map((room) => [room.chatId, room.id]));
     const visible: SessionSummary[] = all.filter(isListedChat).map((row) => {
       const binding = bindings.get(row.id);
+      const roomId = rooms.get(row.id);
+      if (roomId) return { ...row, roomId };
       return binding && !binding.run && !binding.app ? { ...row, agentId: binding.agentId } : row;
     });
     json(200, visible);

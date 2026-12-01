@@ -96,6 +96,17 @@ describe("last-turn controls — rendering gate", () => {
     expect(f.querySelector(".last-turn-actions")).toBeNull();
   });
 
+  it("renders NOTHING in a room, where several agents answer and there is no one turn to re-run", () => {
+    (g.window as unknown as Record<string, unknown>).laxRooms = { isRoomChat: (id: string) => id === "s1" };
+    try {
+      const f = footer();
+      mod.appendLastTurnControls(f);
+      expect(f.querySelector(".last-turn-actions")).toBeNull();
+    } finally {
+      delete (g.window as unknown as Record<string, unknown>).laxRooms;
+    }
+  });
+
   it("is idempotent — a second call does not duplicate the bar", () => {
     const f = footer();
     mod.appendLastTurnControls(f);

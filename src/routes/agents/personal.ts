@@ -20,6 +20,7 @@ import { clearAgentBrowser } from "../../agents/personal-browser-admin.js";
 import { removeAgentJobSchedules } from "../../cron/agent-jobs.js";
 import { capabilityCatalog } from "../../agents/personal-capabilities.js";
 import { suggestCapabilities } from "../../agents/personal-capability-suggest.js";
+import { roomStore } from "../../rooms/room-store.js";
 
 const BASE = "/api/personal-agents";
 
@@ -115,8 +116,9 @@ export const handlePersonalAgentRoutes: RouteHandler = async (method, url, req, 
     if (method === "DELETE") {
       deletePersonalAgent(id!, ctx.agentTemplateStore);
       await removeAgentJobSchedules(ctx.cronService, id!);
-      // Its own sign-ins go with it.
+      // Its own sign-ins go with it, and it leaves every room it was in.
       await clearAgentBrowser(id!);
+      roomStore().leaveAll(id!);
       ctx.broadcastAll(PERSONAL_AGENTS_CHANGED_FRAME);
       json(200, { ok: true });
       return true;

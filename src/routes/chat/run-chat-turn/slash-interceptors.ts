@@ -1,7 +1,8 @@
 import { createLogger } from "../../../logger.js";
 import type { ServerEvent } from "../../../types.js";
-import type { SseSink } from "./types.js";
+import type { RunChatTurnArgs, SseSink } from "./types.js";
 import { isUserChat, sendAppMessageWhenIdle } from "../../../chat-ws/app-message.js";
+import { roomStore } from "../../../rooms/room-store.js";
 
 const logger = createLogger("routes.chat.slash-interceptors");
 
@@ -16,6 +17,23 @@ export function approvedRetryMessage(reason: string): string {
     `(Sent by the app, not typed by the user: the user typed /approve "${reason}", so the step that was blocked may run now, for 30 minutes.)`,
     "Retry the call that was blocked and carry on with what the user asked. If nothing is waiting on that approval any more, say so in one line.",
   ].join("\n");
+}
+
+/**
+ * A message answered without the main agent's turn: a room's, which goes to the
+ * agents it @mentions (rooms/room-message.ts), or a `/approve`. True when the
+ * turn should return. Either ends the sender's turn on the transport it is live on.
+ */
+export async function answeredOutsideTurn(args: RunChatTurnArgs, message: string, channel: string): Promise<boolean> {
+  const { sessionId, sseSink, ctx } = args;
+  const emitToChat = (event: ServerEvent) => ctx.chatWs.emit(sessionId, event);
+  if (roomStore().ofChat(sessionId)) {
+    // The room's code (its agents' runs) is loaded only for a room's message.
+    const { takeRoomMessage } = await import("../../../rooms/room-message.js");
+    const done = { type: "done", usage: { promptTokens: 0, completionTokens: 0, totalTokens: 0 } } as ServerEvent;
+    if (await takeRoomMessage(ctx, sessionId, message, () => (sseSink ? sseSink(done) : emitToChat(done)))) return true;
+  }
+  return (await handleApproveInTurn(message, sessionId, { sseSink, channel, emitToChat })).handled;
 }
 
 /**

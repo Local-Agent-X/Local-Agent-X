@@ -99,7 +99,7 @@ describe("provider registry — one reader", () => {
   });
 
   it("does NOT cache a failure — the picker must recover on the next open", async () => {
-    // agents/team.js cached [] here, so one failed first-open left the model
+    // The Agents page's old team panel cached [] here, so one failed first-open left the model
     // picker empty until a page reload.
     const flaky = load(PROVIDERS, { failFirst: 1 });
     expect(await flaky.registry()).toEqual([]);

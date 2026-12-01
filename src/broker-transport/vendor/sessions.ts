@@ -8,7 +8,9 @@ import { asNumber, asRecord, asString } from "./guards.js";
 /** One conversation in the list. `projectId` is set when it is filed under a project,
  *  `mode` when it is a code session (a chat leaves it out), so each side of a client's
  *  list shows its own. `agentId` is set on a personal agent's standing chat
- *  (personal-agents.ts), so a client files it under that agent. */
+ *  (personal-agents.ts), so a client files it under that agent. `roomId` is set on a
+ *  room: a chat where the user talks with several of their agents, each answering
+ *  when @mentioned, so a client lists it with the agents, not with the user's chats. */
 export type SessionSummary = {
   id: string;
   title: string;
@@ -17,6 +19,7 @@ export type SessionSummary = {
   projectId?: string;
   mode?: "code";
   agentId?: string;
+  roomId?: string;
 };
 
 /** The desktop's chat list changed: a chat was started (on any device), renamed,
@@ -49,6 +52,7 @@ export function parseSessionSummaries(raw: unknown): SessionSummary[] {
     const title = asString(r.title);
     const projectId = asString(r.projectId);
     const agentId = asString(r.agentId);
+    const roomId = asString(r.roomId);
     out.push({
       id,
       title: title !== null && title.trim() !== "" ? title : "New chat",
@@ -57,6 +61,7 @@ export function parseSessionSummaries(raw: unknown): SessionSummary[] {
       ...(projectId !== null && projectId !== "" ? { projectId } : {}),
       ...(r.mode === "code" ? { mode: "code" as const } : {}),
       ...(agentId !== null && agentId !== "" ? { agentId } : {}),
+      ...(roomId !== null && roomId !== "" ? { roomId } : {}),
     });
   }
   return out;

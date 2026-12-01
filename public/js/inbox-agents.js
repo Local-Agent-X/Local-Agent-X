@@ -52,9 +52,13 @@ function setInboxAgentFilter(agentId) {
   if (typeof renderNotifications === 'function') renderNotifications();
 }
 
-/** Open the chat of the agent an item is from; false when it is from none. */
+/** Where an item from one of the user's agents leads: a draft waiting for the
+ *  user to the agent's page on the Agents hub, on its Drafts; anything else to
+ *  the agent's chat, where its report landed. False when it is from no agent. */
 function openInboxAgent(n) {
-  if (!n.from || !window.laxPersonalAgents || typeof window.laxPersonalAgents.openById !== 'function') return false;
+  if (!n.from) return false;
+  if (n.kind === 'approval' && window.laxAgentsHub && window.laxAgentsHub.openAgent(n.from.agentId, 'drafts')) return true;
+  if (!window.laxPersonalAgents || typeof window.laxPersonalAgents.openById !== 'function') return false;
   return window.laxPersonalAgents.openById(n.from.agentId);
 }
 
@@ -65,10 +69,12 @@ function agentWaitingCount(agentId) {
   return items.filter(function (n) { return n.from && n.from.agentId === agentId && inboxIsPinned(n); }).length;
 }
 
-/** The inbox changed: the pill in an agent's chat, and the counts in the sidebar. */
+/** The inbox changed: the pill in an agent's chat, the counts in the sidebar, the Agents hub. */
 function paintAgentWaiting() {
   paintAgentInboxPill();
   if (window.laxPersonalAgents && typeof window.laxPersonalAgents.renderSection === 'function') window.laxPersonalAgents.renderSection();
+  // The hub's drafts tray, its cards' counts, an agent page's Drafts (js/agents/hub.js).
+  if (window.laxAgentsHub) window.laxAgentsHub.repaint();
 }
 
 /** In an agent's chat: how many of its items are waiting for the user. A click

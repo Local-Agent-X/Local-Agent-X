@@ -174,11 +174,9 @@ function dispatchChatWsNonEvent(msg) {
     } catch (e) { console.warn('[history_changed] rehydrate failed', e && e.message); }
   }
 
-  // Projects list changed (agent created/added via project_* tools).
-  // Mirror createProject(): loadProjects() refreshes the Agents-page
-  // dropdown; syncProjectsFromServer() refreshes the chat sidebar.
+  // Projects list changed (agent created/added via project_* tools): the chat
+  // sidebar's project list is read again.
   if (msg.type === 'projects_changed') {
-    try { if (typeof window.loadProjects === 'function') window.loadProjects(); } catch {}
     try { if (typeof window.syncProjectsFromServer === 'function') window.syncProjectsFromServer(); } catch {}
   }
 

@@ -3,8 +3,8 @@
 // A personal agent (src/agents/personal.ts) is a standing teammate with one
 // chat of its own. The sidebar lists them under Pinned; the + makes one; a
 // click opens its chat. In that chat the toolbar shows a menu button that
-// opens the agent's settings: who it is, its jobs (personal-agent-jobs.js),
-// its connectors, what it may do without asking, its model, removing it.
+// opens the agent's settings (personal-agent-settings.js, which the Agents hub
+// also draws in place).
 //
 // The server is the record (GET/POST/PATCH/DELETE /api/personal-agents). The
 // list is re-read on a `settings_changed {personalAgents}` frame, so another
@@ -13,8 +13,8 @@
 //
 // External deps: apiFetch (shared-api.js); chats, saveChats, renderSidebar,
 // selectChat (app-state.js, app-sidebar-render.js, app-sidebar-actions.js);
-// setSidebarMode, sidebarMode (sidebar-mode.js); toggleModelMenu
-// (chat-composer-menus.js).
+// setSidebarMode, sidebarMode (sidebar-mode.js); laxAgentSettings
+// (personal-agent-settings.js).
 
 var laxPersonalAgents = (function () {
   var agents = [];
@@ -56,6 +56,8 @@ var laxPersonalAgents = (function () {
       // Conversations leaves an agent's chat out, so it is drawn again too.
       try { if (typeof renderSidebar === 'function') renderSidebar(); else renderSection(); } catch (e) { renderSection(); }
       paint();
+      // The Agents hub draws the same list (js/agents/hub.js).
+      if (window.laxAgentsHub) window.laxAgentsHub.repaint();
     }).catch(function () { /* the next frame asks again */ });
   }
 
@@ -174,12 +176,13 @@ var laxPersonalAgents = (function () {
     return node;
   }
 
-  function actions(box, primaryLabel) {
+  /** The error line and the Cancel / primary row; Cancel closes the card unless `onCancel` says otherwise. */
+  function actions(box, primaryLabel, onCancel) {
     var error = el('div', 'collab-card-error');
     var row = el('div', 'collab-card-actions');
     var cancel = el('button', 'own-copy-btn quiet', 'Cancel');
     cancel.type = 'button';
-    cancel.addEventListener('click', closeCard);
+    cancel.addEventListener('click', onCancel || closeCard);
     var primary = el('button', 'own-copy-btn', primaryLabel);
     primary.type = 'button';
     row.appendChild(cancel); row.appendChild(primary);
@@ -249,168 +252,11 @@ var laxPersonalAgents = (function () {
     name.focus();
   }
 
-  /** One switch per connector connected to LAX, on where the agent has it. A
-   *  switch the agent has for something no longer connected is listed too, so
-   *  it can be turned off. */
-  function paintConnectors(list, agent, connected) {
-    list.textContent = '';
-    list.dataset.loaded = '1';
-    var on = agent.connectors || [];
-    var rows = connected.slice();
-    on.forEach(function (id) {
-      if (!connected.some(function (c) { return c.id === id; })) rows.push({ id: id, name: id, description: 'No longer connected to LAX', gone: true });
-    });
-    if (rows.length === 0) list.appendChild(el('div', 'collab-card-note', 'Nothing is connected to LAX yet. A key in your vault is not a connection on its own: set up its service under Integrations, then switch it on here.'));
-    // Where a service is connected: a key in the vault becomes a connector there.
-    var more = el('button', 'own-copy-btn quiet', rows.length === 0 ? 'Open Integrations' : 'Connect another service');
-    more.type = 'button';
-    more.addEventListener('click', function () { closeCard(); if (typeof window.openSettings === 'function') window.openSettings('integrations'); });
-    if (rows.length === 0) { list.appendChild(more); return; }
-    rows.forEach(function (c) {
-      var row = el('label', 'agent-connector-row');
-      var box = el('input');
-      box.type = 'checkbox';
-      box.value = c.id;
-      box.checked = on.indexOf(c.id) !== -1;
-      row.appendChild(box);
-      row.appendChild(el('span', 'agent-connector-name', (c.icon ? c.icon + ' ' : '') + c.name));
-      row.appendChild(el('span', 'agent-card-label', c.description || ''));
-      list.appendChild(row);
-      // Which of its actions this agent may take (personal-agent-connector-tools.js).
-      var actions = !c.gone && window.laxAgentConnectorTools ? window.laxAgentConnectorTools.row(c, agent) : null;
-      if (actions) list.appendChild(actions);
-    });
-    list.appendChild(more);
-  }
-
-  function readConnectors(list) {
-    return Array.prototype.filter.call(list.querySelectorAll('.agent-connector-row > input[type=checkbox]'), function (box) { return box.checked; })
-      .map(function (box) { return box.value; });
-  }
-
-  /** The menu in an agent's chat: who it is, its jobs, its connectors, its model, removing it. */
+  /** The menu in an agent's chat: its settings, in a card (personal-agent-settings.js). */
   function openSettings() {
     var a = active();
     var agent = a ? ofChat(a.id) : null;
-    if (!agent || typeof apiFetch !== 'function') return;
-    var box = card(agent.name + '’s settings');
-
-    box.appendChild(el('div', 'agent-card-section', 'Identity'));
-    var name = field(box, 'Name', input(agent.name, '', 60));
-    var icon = field(box, 'Icon', input(agent.icon || '', 'An emoji', 8));
-    var instructions = field(box, 'Instructions', area(agent.instructions, 'How it should work for you', 4, 32000));
-
-    box.appendChild(el('div', 'agent-card-section', 'Jobs'));
-    box.appendChild(el('div', 'collab-card-note', 'What it is for. Other agents read these to decide who can help. A job with a schedule runs on its own: it reads and prepares, and anything that sends or changes something waits for your approval.'));
-    var jobs = el('div', 'agent-jobs');
-    (agent.jobs || []).forEach(function (job) { jobs.appendChild(window.laxAgentJobs.row(job, agent)); });
-    if (window.laxAgentTriggers) window.laxAgentTriggers.paintStatus(jobs, agent);
-    box.appendChild(jobs);
-    var add = el('button', 'own-copy-btn quiet', '+ Add a job');
-    add.type = 'button';
-    add.addEventListener('click', function () { jobs.appendChild(window.laxAgentJobs.row({ name: '', purpose: '' }, agent)); });
-    box.appendChild(add);
-
-    // What it can do, by capability; each opens to its tools (personal-agent-tools.js).
-    box.appendChild(el('div', 'agent-card-section', 'Tools'));
-    box.appendChild(el('div', 'collab-card-note', 'What it can do on its own. Its connectors, browser and helper scripts below add their own. You can also ask your main chat to change these; it shows you the change to approve.'));
-    var tools = el('div', 'agent-tools');
-    box.appendChild(tools);
-    if (window.laxAgentTools) window.laxAgentTools.paint(tools, agent);
-
-    box.appendChild(el('div', 'agent-card-section', 'Connectors'));
-    box.appendChild(el('div', 'collab-card-note', 'What this agent may use, out of what is connected to LAX. Off takes away only this agent’s access: the connection itself stays, for LAX and for your other agents.'));
-    var connectors = el('div', 'agent-connectors');
-    connectors.appendChild(el('div', 'collab-card-note', 'Loading…'));
-    box.appendChild(connectors);
-    apiFetch('/api/personal-agents/connectors').then(function (res) { return res && res.ok ? res.json() : null; }).then(function (data) {
-      var connected = data && Array.isArray(data.connectors) ? data.connectors : [];
-      paintConnectors(connectors, agent, connected);
-      window.laxAgentJobs.paintConnectors(jobs, agent, connected);
-    }).catch(function () { paintConnectors(connectors, agent, []); });
-
-    // Its helper scripts and the keys each gets (personal-agent-helpers.js).
-    box.appendChild(el('div', 'agent-card-section', 'Helper scripts'));
-    var helpers = el('div', 'agent-helpers');
-    box.appendChild(helpers);
-    if (window.laxAgentHelpers) window.laxAgentHelpers.paint(helpers, agent);
-
-    // Whose sign-ins its browser carries, and what it is signed in to (personal-agent-browser.js).
-    box.appendChild(el('div', 'agent-card-section', 'Browser'));
-    var browser = el('div', 'agent-browser');
-    box.appendChild(browser);
-    if (window.laxAgentBrowser) window.laxAgentBrowser.paint(browser, agent, connectors);
-
-    // The sites it may learn from without asking (personal-agent-trusted.js).
-    box.appendChild(el('div', 'agent-card-section', 'Trusted sites'));
-    var trusted = el('div', 'agent-trusted');
-    box.appendChild(trusted);
-    if (window.laxAgentTrusted) window.laxAgentTrusted.paint(trusted, agent);
-
-    // What it may do without asking (personal-agent-permissions.js).
-    box.appendChild(el('div', 'agent-card-section', 'Permissions'));
-    var permissions = el('div', 'agent-permissions');
-    box.appendChild(permissions);
-    if (window.laxAgentPermissions) window.laxAgentPermissions.paintAgent(permissions, agent);
-
-    // What it has learned about how the user wants things done (personal-agent-notes.js).
-    box.appendChild(el('div', 'agent-card-section', 'Notes'));
-    var notes = el('div', 'agent-notes');
-    box.appendChild(notes);
-    if (window.laxAgentNotes) window.laxAgentNotes.paint(notes, agent);
-
-    // What it did, and any run of it again step by step (personal-agent-activity.js).
-    box.appendChild(el('div', 'agent-card-section', 'Activity'));
-    var activity = el('div', 'agent-activity');
-    box.appendChild(activity);
-    if (window.laxAgentActivity) window.laxAgentActivity.paintList(activity, agent);
-
-    box.appendChild(el('div', 'agent-card-section', 'Model'));
-    var model = el('button', 'own-copy-btn quiet', 'Choose the model for this agent');
-    model.type = 'button';
-    model.title = 'The model picked in this chat is the one this agent runs on.';
-    model.addEventListener('click', function () { closeCard(); if (typeof toggleModelMenu === 'function') toggleModelMenu(); });
-    box.appendChild(model);
-
-    box.appendChild(el('div', 'agent-card-section', 'Remove'));
-    var remove = el('button', 'own-copy-btn quiet agent-card-danger', 'Delete ' + agent.name);
-    remove.type = 'button';
-    box.appendChild(remove);
-
-    var ui = actions(box, 'Save');
-    remove.addEventListener('click', function () {
-      if (!window.confirm('Delete ' + agent.name + '? Its chat stays, as an ordinary chat.')) return;
-      send('DELETE', '/api/personal-agents/' + encodeURIComponent(agent.id), undefined, ui).then(function (data) {
-        if (!data) return;
-        closeCard();
-        refresh();
-      });
-    });
-    ui.primary.addEventListener('click', function () {
-      var patch = { name: name.value.trim(), icon: icon.value.trim(), instructions: instructions.value, jobs: window.laxAgentJobs.read(jobs) };
-      // Not sent until the list has loaded: an unloaded list is not "all off".
-      if (connectors.dataset.loaded) {
-        patch.connectors = readConnectors(connectors);
-        if (window.laxAgentConnectorTools) {
-          var narrowedTools = window.laxAgentConnectorTools.read(connectors);
-          // Only connectors still switched on keep a narrowing.
-          patch.connectorTools = {};
-          Object.keys(narrowedTools).forEach(function (id) { if (patch.connectors.indexOf(id) !== -1) patch.connectorTools[id] = narrowedTools[id]; });
-        }
-      }
-      if (permissions.dataset.loaded) patch.freed = window.laxAgentPermissions.readAgent(permissions);
-      if (tools.dataset.loaded) patch.tools = window.laxAgentTools.read(tools);
-      var trustedList = window.laxAgentTrusted ? window.laxAgentTrusted.read(trusted) : undefined;
-      if (trustedList) patch.trustedSites = trustedList;
-      var helperList = window.laxAgentHelpers ? window.laxAgentHelpers.read(helpers) : undefined;
-      if (helperList) patch.helpers = helperList;
-      if (browser.dataset.loaded) { var b = window.laxAgentBrowser.read(browser); patch.browser = b.browser; if (b.blockedSites) patch.blockedSites = b.blockedSites; }
-      send('PATCH', '/api/personal-agents/' + encodeURIComponent(agent.id), patch, ui).then(function (data) {
-        if (!data) return;
-        closeCard();
-        refresh();
-      });
-    });
+    if (agent && window.laxAgentSettings) window.laxAgentSettings.openCard(agent);
   }
 
   function init() {
@@ -431,5 +277,11 @@ var laxPersonalAgents = (function () {
     refreshTimer = setTimeout(function () { refreshTimer = null; refresh(); }, 400);
   }
 
-  return { refresh: refresh, refreshSoon: refreshSoon, renderSection: renderSection, isAgentChat: isAgentChat, ofChat: ofChat, openById: openById, create: create, openSettings: openSettings };
+  return {
+    refresh: refresh, refreshSoon: refreshSoon, renderSection: renderSection, isAgentChat: isAgentChat, ofChat: ofChat, openById: openById, create: create, openSettings: openSettings,
+    /** The agents as last read from the server (the Agents hub draws them). */
+    list: function () { return agents.slice(); },
+    /** The card and form pieces the settings form and the hub build with. */
+    ui: { el: el, card: card, closeCard: closeCard, field: field, input: input, area: area, actions: actions, send: send },
+  };
 })();

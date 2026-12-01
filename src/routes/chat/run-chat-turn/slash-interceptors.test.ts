@@ -2,6 +2,9 @@
 // sink, so the confirmation and the turn's end went nowhere and the chat
 // waited forever, and the agent, which had said it was waiting on this
 // approval, was never told (2026-11-22).
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ServerEvent } from "../../../types.js";
 
@@ -13,7 +16,12 @@ vi.mock("../../../chat-ws/app-message.js", () => ({
   sendAppMessageWhenIdle: (sessionId: string, compose: () => string | null) => { sent.push({ sessionId, text: compose() }); return true; },
 }));
 
-const { approvedRetryMessage, handleApproveCommand, handleApproveInTurn } = await import("./slash-interceptors.js");
+// A room's message is taken by the room (rooms/room-message.ts); here, only that it is handed over.
+const takeRoomMessage = vi.hoisted(() => vi.fn(async (_ctx: unknown, _id: string, _m: string, taken: () => void) => { taken(); return true; }));
+vi.mock("../../../rooms/room-message.js", () => ({ takeRoomMessage }));
+
+const { answeredOutsideTurn, approvedRetryMessage, handleApproveCommand, handleApproveInTurn } = await import("./slash-interceptors.js");
+const { createRoomStore, _setRoomStoreForTest } = await import("../../../rooms/room-store.js");
 const { grantConsent } = await import("../../../threat/consent-store.js");
 
 afterEach(() => { vi.clearAllMocks(); sent.length = 0; });
@@ -71,5 +79,23 @@ describe("/approve", () => {
     expect(await handleApproveCommand("approve the plan", "chat-3", emit)).toEqual({ handled: false });
     expect(emit).not.toHaveBeenCalled();
     expect(grantConsent).not.toHaveBeenCalled();
+  });
+});
+
+describe("a message in a room", () => {
+  afterEach(() => { _setRoomStoreForTest(null); });
+
+  it("goes to the room instead of the main agent's turn, and ends the turn on the live transport", async () => {
+    const rooms = createRoomStore(join(mkdtempSync(join(tmpdir(), "lax-interceptor-rooms-")), "rooms.json"));
+    rooms.create({ chatId: "chat-room-9", title: "Shop week", members: ["a-bob"] });
+    _setRoomStoreForTest(rooms);
+    const toChat: ServerEvent[] = [];
+    const args = { sessionId: "chat-room-9", sseSink: null, ctx: { chatWs: { emit: (_id: string, e: ServerEvent) => { toChat.push(e); } } } } as unknown as Parameters<typeof answeredOutsideTurn>[0];
+    expect(await answeredOutsideTurn(args, "@Bob hi", "web")).toBe(true);
+    expect(takeRoomMessage).toHaveBeenCalledWith(args.ctx, "chat-room-9", "@Bob hi", expect.any(Function));
+    expect(toChat.map((e) => e.type)).toEqual(["done"]);
+    // Another chat's message is left to the turn.
+    expect(await answeredOutsideTurn({ ...args, sessionId: "chat-plain" } as typeof args, "hello", "web")).toBe(false);
+    expect(takeRoomMessage).toHaveBeenCalledOnce();
   });
 });

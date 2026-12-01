@@ -10,6 +10,8 @@ function refreshChangedPanels(msg) {
   // A personal agent was made, changed or removed (another tab): the sidebar's
   // Agents section and the menu in its chat re-read (personal-agents.js).
   if (msg.settings.personalAgents && window.laxPersonalAgents) window.laxPersonalAgents.refresh();
+  // A room was made, changed or removed: the hub's and the sidebar's rooms re-read (rooms.js).
+  if (msg.settings.rooms && window.laxRooms) window.laxRooms.refresh();
   // A Discord or Slack bot was connected, disconnected or given an owner (settings-bot-channels.js).
   if (msg.settings.botChannels && window.laxBotChannels) window.laxBotChannels.refresh(msg.settings.botChannels);
   // A mailbox was added, renamed or removed (settings-mailboxes.js).
@@ -224,6 +226,11 @@ function handleAgentFeedEvent(msg) {
   // A collab started, moved on a round or ended (chat-collab.js).
   if (msg.type === 'collab_changed') {
     if (window.laxCollab) window.laxCollab.refresh();
+    return;
+  }
+  // One agent asked another for help: the Agents hub shows the hand-off (js/agents/hub.js).
+  if (msg.type === 'agent_ask') {
+    if (window.laxAgentsHub) window.laxAgentsHub.flow(msg.fromAgentId, msg.toAgentId);
     return;
   }
   if (msg.type === 'workers_snapshot') {

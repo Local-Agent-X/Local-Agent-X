@@ -75,6 +75,10 @@ export const LAX_DATA_CATALOG: readonly LaxDataEntry[] = [
   // Which chat is a personal agent's (session/agent-binding.ts). That chat
   // holds only its agent's tools, so a write here would lift the fence off it.
   ...at("blocked", "decides which chat belongs to which personal agent, and so which tools that chat may use", "session-agent-bindings.json"),
+  // Which chats are rooms and who is in each (rooms/room-store.ts): a write
+  // here would turn a chat into a room or put an agent in one, deciding which
+  // of the user's agents a message there starts.
+  ...at("blocked", "decides which chats are rooms and which of your agents a message there starts", "rooms.json"),
   // Who each personal agent has written to before (session/agent-contacts.ts):
   // a write here would make a stranger look like someone it already writes to.
   ...at("blocked", "records who each personal agent has written to, which decides when a first message asks you", "agent-contacts.json"),

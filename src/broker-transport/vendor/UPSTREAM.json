@@ -83,7 +83,7 @@
     },
     "sessions.ts": {
       "upstream": "packages/protocol/src/sessions.ts",
-      "sha256": "37a9a4290dc019401d46dcd69cf3abee1d60e575e1bd13856cc2e2b4b7b9e797"
+      "sha256": "887b5213c8161c2ad1f52e60403e7aa35fd2324e7e2204843c01872e61d1db8d"
     },
     "file-change.ts": {
       "upstream": "packages/protocol/src/file-change.ts",

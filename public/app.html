@@ -37,8 +37,9 @@
 <link rel="preload" href="/hero-master.png" as="image"/>
 <link rel="icon" type="image/x-icon" href="/favicon.ico"/>
 <link rel="icon" type="image/png" sizes="192x192" href="/favicon.png"/>
-<link rel="stylesheet" href="/css/app.css?v=vb68"/>
+<link rel="stylesheet" href="/css/app.css?v=vb69"/>
 <link rel="stylesheet" href="/css/catalog.css?v=v3"/>
+<link rel="stylesheet" href="/css/agents-hub.css?v=v1"/>
 <link rel="stylesheet" href="/css/browser-workspace.css?v=v3"/>
 <link rel="stylesheet" href="/vendor/xterm/xterm.css?v=v1"/>
 <link rel="stylesheet" href="/css/voice-sphere.css?v=vb2"/>
@@ -107,9 +108,9 @@
   <!-- Chat / Agents / Code toggle (sidebar-mode.js) and the New row it labels. -->
   <div id="sidebar-brand">
     <div id="sidebar-mode-toggle" role="group" aria-label="Chats, agents or code sessions">
-      <button id="sidebar-mode-chat" class="sidebar-mode-btn active" onclick="setSidebarMode('chat')" aria-pressed="true">Chat</button>
-      <button id="sidebar-mode-agents" class="sidebar-mode-btn" onclick="setSidebarMode('agents')" aria-pressed="false">Agents<span id="sidebar-mode-agents-badge" class="sidebar-mode-badge" aria-hidden="true"></span></button>
-      <button id="sidebar-mode-code" class="sidebar-mode-btn" onclick="setSidebarMode('code')" aria-pressed="false">Code</button>
+      <button id="sidebar-mode-chat" class="sidebar-mode-btn active" onclick="pickSidebarMode('chat')" aria-pressed="true">Chat</button>
+      <button id="sidebar-mode-agents" class="sidebar-mode-btn" onclick="pickSidebarMode('agents')" aria-pressed="false">Agents<span id="sidebar-mode-agents-badge" class="sidebar-mode-badge" aria-hidden="true"></span></button>
+      <button id="sidebar-mode-code" class="sidebar-mode-btn" onclick="pickSidebarMode('code')" aria-pressed="false">Code</button>
     </div>
     <button id="new-chat-btn" onclick="newFromSidebar()"><span aria-hidden="true">+</span> <span id="new-chat-label">New chat</span></button>
   </div>
@@ -129,6 +130,15 @@
       <button class="add-btn" onclick="laxPersonalAgents.create();event.stopPropagation()" title="New agent" aria-label="New agent">+</button>
     </div>
     <div id="agents-list"></div>
+  </div>
+
+  <!-- Rooms: the user and some of their agents in one chat (rooms.js). -->
+  <div id="rooms-section">
+    <div id="rooms-header" class="section-header collapsible-header" data-sidebar-section="rooms" onclick="toggleSidebarSection('rooms', event)" role="button" tabindex="0" title="Click to collapse/expand">
+      <span><span class="section-chevron">&#9662;</span> Rooms</span>
+      <button class="add-btn" onclick="laxRooms.create();event.stopPropagation()" title="New room" aria-label="New room">+</button>
+    </div>
+    <div id="rooms-list"></div>
   </div>
 
   <div id="projects-section">
@@ -161,7 +171,6 @@
 
   <div id="utility-bar" role="toolbar" aria-label="Navigation">
     <button class="util-btn" data-route="apps" onclick="navigate('apps')" aria-label="Apps" title="Apps"><span class="util-icon">&#9638;</span></button>
-    <button class="util-btn" data-route="agents" onclick="navigate('agents')" aria-label="Agents" title="Agents"><span class="util-icon">&#129302;</span></button>
     <button class="util-btn" data-route="missions" onclick="navigate('missions')" aria-label="Missions" title="Missions"><span class="util-icon">&#9889;</span></button>
     <button class="util-btn" onclick="openSettings()" aria-label="Settings" title="Settings"><span class="util-icon">&#9881;</span></button>
     <button class="util-btn" onclick="toggleInboxTab()" aria-label="Inbox" title="Inbox" style="position:relative"><span class="util-icon">&#128276;</span><span id="notif-badge" class="notif-badge" style="display:none"></span></button>
@@ -1741,91 +1750,53 @@
   </div>
 
   <div id="page-agents" class="page">
-    <div style="display:flex;flex-direction:column;flex:1;overflow:hidden">
-      <!-- Page header (matches Apps/Missions/Protocols/Secrets/Settings) -->
+    <!-- The Agents hub (js/agents/hub.js, css/agents-hub.css): the user's
+         personal agents, each agent's page, rooms, roles, every run. -->
+    <div id="agents-hub" class="agents-hub">
       <div class="page-header">
         <h2>AGENTS</h2>
         <div style="flex:1"></div>
-        <select id="agents-project-select" class="field-input" style="font-size:.72rem;padding:4px 10px;min-width:160px" onchange="switchProject(this.value)">
-          <option value="">All Projects</option>
-        </select>
-        <button class="action-btn primary" style="padding:7px 14px;font-size:.78rem" onclick="showNewProjectForm()">+ New Project</button>
+        <button id="hub-new-agent" class="action-btn primary" style="padding:7px 14px;font-size:.78rem">+ New agent</button>
       </div>
-      <!-- Tabs row -->
-      <div style="display:flex;align-items:center;gap:12px;padding:6px 20px;border-bottom:1px solid var(--border);flex-shrink:0;flex-wrap:wrap">
-        <div class="agents-tabs" style="border-bottom:none;padding:0">
-          <button class="agents-tab active" onclick="switchAgentsTab('dashboard',this)">Dashboard</button>
-          <button class="agents-tab" onclick="switchAgentsTab('team',this)">Team</button>
-          <button class="agents-tab" onclick="switchAgentsTab('orgchart',this)">Org Chart</button>
-          <button class="agents-tab" onclick="switchAgentsTab('issues',this)">Issues</button>
-          <button class="agents-tab" onclick="switchAgentsTab('templates',this)">Templates</button>
-          <button class="agents-tab" onclick="switchAgentsTab('history',this)">History</button>
-        </div>
-      </div>
-
-      <!-- Full-width content -->
-      <div style="flex:1;overflow-y:auto;padding:20px">
-        <div id="agents-tab-dashboard" class="agents-tab-content active">
-          <div id="agents-dashboard-scope" style="font-size:.7rem;color:var(--muted);margin-bottom:14px;font-family:var(--mono)"></div>
-          <div class="dash-stats" id="agents-dash-stats"></div>
-          <div class="dash-section">
-            <div class="dash-section-head"><span>Running now</span><span class="dash-section-count" id="dash-running-count"></span></div>
-            <div id="dash-running"></div>
+      <div class="hub-body">
+        <section id="hub-home">
+          <div id="hub-tray" class="hub-tray">
+            <div class="hub-tray-head"><span id="hub-you" class="hub-you" aria-hidden="true">You</span><h3>Waiting for you <span id="hub-tray-count"></span></h3></div>
+            <div id="hub-tray-list"></div>
           </div>
-          <div class="dash-section">
-            <div class="dash-section-head"><span>Recent activity</span><a class="dash-section-link" onclick="switchAgentsTab('history',document.querySelectorAll('.agents-tab')[5])">View all &rarr;</a></div>
-            <div id="dash-recent"></div>
+          <div id="hub-grid" class="hub-grid">
+            <button type="button" id="hub-new-card" class="hub-card hub-new-card">+ New agent</button>
           </div>
-          <div class="dash-section">
-            <div class="dash-section-head"><span>Pending issues</span><a class="dash-section-link" onclick="switchAgentsTab('issues',document.querySelectorAll('.agents-tab')[3])">View all &rarr;</a></div>
-            <div id="dash-issues"></div>
-          </div>
-          <div class="dash-section">
-            <div class="dash-section-head"><span>Templates</span><a class="dash-section-link" onclick="switchAgentsTab('templates',document.querySelectorAll('.agents-tab')[4])">View all &rarr;</a></div>
-            <div id="dash-templates" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:10px"></div>
-          </div>
-        </div>
-
-        <div id="agents-tab-team" class="agents-tab-content">
-          <div id="agents-team-list" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:14px"></div>
-        </div>
-
-        <div id="agents-tab-orgchart" class="agents-tab-content">
-          <div id="orgchart-container" style="width:100%;min-height:500px;overflow:auto"></div>
-        </div>
-
-        <div id="agents-tab-issues" class="agents-tab-content">
-          <div style="max-width:800px">
-            <div style="margin-bottom:12px"><button class="action-btn primary" style="font-size:.72rem" onclick="showIssueForm()">+ New Issue</button></div>
-            <div id="agents-issues-list"></div>
-          </div>
-        </div>
-
-        <div id="agents-tab-templates" class="agents-tab-content">
-          <div style="margin-bottom:12px"><button class="action-btn primary" style="font-size:.72rem" onclick="showTemplateForm()">+ New Template</button></div>
-          <div id="agents-templates-list" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:14px"></div>
-        </div>
-
-        <div id="agents-tab-history" class="agents-tab-content">
-          <div style="max-width:800px">
-            <div style="margin-bottom:12px">
-              <select id="agents-filter-status" class="field-input" style="font-size:.7rem;padding:4px 8px" onchange="loadAgentHistory()">
-                <option value="">All statuses</option><option value="done">Done</option><option value="error">Error</option><option value="timeout">Timeout</option>
-              </select>
-            </div>
+          <p id="hub-empty" class="hub-note" hidden>No agents yet. An agent is a standing teammate with its own chat, jobs and connectors.</p>
+          <div class="hub-section-head"><h3>Rooms</h3><button type="button" id="hub-new-room" class="action-btn secondary" style="font-size:.72rem">+ New room</button></div>
+          <p class="hub-note">A chat with several of your agents: each answers when @mentioned, by you or another agent.</p>
+          <div id="hub-rooms" class="hub-rooms"></div>
+          <details id="hub-roles" class="hub-shelf">
+            <summary>Roles for hand-offs <span id="agents-templates-count"></span></summary>
+            <p class="hub-note">Used when a chat or mission hands work to a role. These are not your agents: they have no chat, jobs or connectors of their own.</p>
+            <div id="agents-templates-list" class="hub-roles"></div>
+            <button type="button" id="hub-new-role" class="action-btn secondary" style="font-size:.72rem;margin-top:10px">+ New role</button>
+          </details>
+          <details id="hub-runs" class="hub-shelf">
+            <summary>All runs</summary>
+            <p class="hub-note">Every run of an agent or a role, newest first.</p>
+            <select id="agents-filter-status" class="field-input" style="font-size:.7rem;padding:4px 8px;margin-bottom:10px">
+              <option value="">All statuses</option><option value="done">Done</option><option value="error">Error</option><option value="timeout">Timeout</option>
+            </select>
             <div id="agents-history-list"></div>
-          </div>
-        </div>
+          </details>
+        </section>
+        <section id="hub-agent" class="hub-agent" hidden></section>
+      </div>
 
-        <!-- Detail panel (shows inline when clicking an agent/issue) -->
-        <div id="agents-detail-overlay" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:5000" onclick="closeAgentDetail()"></div>
-        <div id="agents-detail-panel" style="display:none;position:fixed;top:0;right:0;bottom:0;width:500px;max-width:90vw;background:var(--surface);border-left:1px solid var(--border);z-index:5001;overflow-y:auto;box-shadow:-4px 0 20px rgba(0,0,0,.3)">
-          <div style="display:flex;justify-content:flex-end;padding:12px 16px;border-bottom:1px solid var(--border)">
-            <button onclick="closeAgentDetail()" style="background:none;border:none;color:var(--muted);cursor:pointer;font-size:1.3rem">&times;</button>
-          </div>
-          <div id="agents-detail-view" style="padding:20px 24px"></div>
-          <div id="agents-template-form" style="display:none;padding:20px 24px"></div>
+      <!-- Side panel: a role, an issue or a run (js/agents/panel.js) -->
+      <div id="agents-detail-overlay" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:5000" onclick="closeAgentDetail()"></div>
+      <div id="agents-detail-panel" style="display:none;position:fixed;top:0;right:0;bottom:0;width:500px;max-width:90vw;background:var(--surface);border-left:1px solid var(--border);z-index:5001;overflow-y:auto;box-shadow:-4px 0 20px rgba(0,0,0,.3)">
+        <div style="display:flex;justify-content:flex-end;padding:12px 16px;border-bottom:1px solid var(--border)">
+          <button onclick="closeAgentDetail()" style="background:none;border:none;color:var(--muted);cursor:pointer;font-size:1.3rem">&times;</button>
         </div>
+        <div id="agents-detail-view" style="padding:20px 24px"></div>
+        <div id="agents-template-form" style="display:none;padding:20px 24px"></div>
       </div>
     </div>
   </div>
@@ -1871,11 +1842,11 @@
      app.js runs the top-level boot last, so it must come after all
      function-defining modules. -->
 <script src="/js/app-state.js?v=v3"></script>
-<script src="/js/sidebar-mode.js?v=v11"></script>
-<script src="/js/sidebar-sections.js?v=v1"></script>
+<script src="/js/sidebar-mode.js?v=v13"></script>
+<script src="/js/sidebar-sections.js?v=v2"></script>
 <script src="/js/app-sync.js?v=v6"></script>
 <script src="/js/app-sidebar-actions.js?v=v13"></script>
-<script src="/js/app-sidebar-render.js?v=v11"></script>
+<script src="/js/app-sidebar-render.js?v=v12"></script>
 <script src="/js/app-sidebar-project-files.js?v=v2"></script>
 <script src="/js/update-progress-bar.js?v=1"></script>
 <script src="/js/app.js?v=va8"></script>
@@ -1909,7 +1880,7 @@
 <script src="/js/chat-tiles-view.js?v=v2"></script>
 <script src="/js/chat-tiles-drag.js?v=v1"></script>
 <script src="/js/chat-collab.js?v=v4"></script>
-<script src="/js/personal-agents.js?v=v16"></script>
+<script src="/js/personal-agents.js?v=v17"></script>
 <script src="/js/personal-agent-trusted.js?v=v2"></script>
 <script src="/js/personal-agent-start.js?v=v1"></script>
 <script src="/js/personal-agent-tools.js?v=v1"></script>
@@ -1921,6 +1892,8 @@
 <script src="/js/personal-agent-permissions.js?v=v1"></script>
 <script src="/js/personal-agent-browser.js?v=v1"></script>
 <script src="/js/personal-agent-notes.js?v=v1"></script>
+<script src="/js/personal-agent-settings.js?v=v1"></script>
+<script src="/js/rooms.js?v=v2"></script>
 <script src="/js/chat-tiles.js?v=v8"></script>
 <script src="/js/chat-artifacts.js?v=v9"></script>
 <script src="/js/side-overview.js?v=v2"></script>
@@ -1957,25 +1930,25 @@
 <script src="/js/chat-voice.js?v=v4"></script>
 <script src="/js/chat-dictate-startpaths.js?v=v1"></script>
 <script src="/js/chat-dictate.js?v=v2"></script>
-<script src="/js/chat-slash-popup.js?v=v5"></script>
+<script src="/js/chat-slash-popup.js?v=v6"></script>
 <script src="/js/chat-voice-mic.js?v=v3"></script>
 <script src="/js/chat-voice-ws-handler.js?v=v5"></script>
 <script src="/js/chat-voice-tts.js?v=v3"></script>
 <script src="/js/chat-voice-ui.js?v=v1"></script>
 <script src="/js/chat-extras.js?v=v1"></script>
 <script src="/js/chat-helpers.js?v=v1"></script>
-<script src="/js/chat-retract-actions.js?v=v1"></script>
+<script src="/js/chat-retract-actions.js?v=v2"></script>
 <!-- chat-ws-handler split: per-event-group modules must load BEFORE
      chat-ws-handler.js so its dispatcher can reference handleSettingsChanged,
      dispatchBgOpEvent, dispatchChatStreamEvent, handleAgentFeedEvent,
      renderBuildRunSummary. -->
 <script src="/js/chat-ws-handler-build-summary.js?v=v1"></script>
 <script src="/js/chat-ws-handler-bg-ops.js?v=v5"></script>
-<script src="/js/chat-ws-handler-misc.js?v=v10"></script>
+<script src="/js/chat-ws-handler-misc.js?v=v11"></script>
 <script src="/js/chat-message-echo.js?v=v2"></script>
 <script src="/js/chat-ws-handler-chat-events.js?v=v2"></script>
 <script src="/js/chat-ws-process-relay.js?v=v1"></script>
-<script src="/js/chat-ws-handler.js?v=v7"></script>
+<script src="/js/chat-ws-handler.js?v=v8"></script>
 <!-- chat-ws.js split: durable-approval rediscovery must load BEFORE
      chat-ws.js so its onopen hook + onmessage intercept can reference
      rediscoverPendingApprovals / handleDurableApprovalReply. -->
@@ -2008,7 +1981,7 @@
 <script src="/js/chat-render-live.js?v=v5"></script>
 <!-- chat-send split: dispatch modules must load before chat-send.js so
      sendMessage()'s wsHealthy check can reach _sendMessageWs/_sendMessageHttp. -->
-<script src="/js/chat-send-ws.js?v=v4"></script>
+<script src="/js/chat-send-ws.js?v=v5"></script>
 <script src="/js/chat-send-http.js?v=v5"></script>
 <script src="/js/chat-send.js?v=v12"></script>
 <script src="/js/chat-uploads.js?v=v4"></script>
@@ -2087,7 +2060,7 @@
 <script src="/js/protocols-packs.js"></script>
 <script src="/js/protocols.js"></script>
 <script src="/js/notifications.js?v=v3"></script>
-<script src="/js/inbox-agents.js?v=v2"></script>
+<script src="/js/inbox-agents.js?v=v3"></script>
 <script src="/js/inbox-reply.js?v=v1"></script>
 <script src="/js/inbox-draft-edit.js?v=v1"></script>
 <script src="/js/apps.js?v=v5"></script>
@@ -2108,7 +2081,7 @@
 <script src="/js/apps-ide-agents.js"></script>
 <script src="/js/apps-ide-resize.js?v=v1"></script>
 <script src="/js/apps-ide-snapshots.js?v=v1"></script>
-<script type="module" src="/js/agents.js?v=v4"></script>
+<script type="module" src="/js/agents.js?v=v5"></script>
 <script src="/js/shortcuts.js"></script>
 <script src="/js/app-sidebar-toggle.js?v=v6"></script>
 <script src="/js/desktop-titlebar.js?v=v3"></script>

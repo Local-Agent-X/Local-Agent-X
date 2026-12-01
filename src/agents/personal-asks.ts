@@ -21,7 +21,7 @@ import { getSessionPersister, readRecentSessionMessages } from "../ops/session-b
 import { enqueueCompletion } from "../agency/completion-queue.js";
 import { announceEndedOp } from "../ops/op-report-wake.js";
 import { isUserChat } from "../chat-ws/app-message.js";
-import { boundAgentLabel } from "../session/agent-binding.js";
+import { boundAgentLabel, boundAgentOf } from "../session/agent-binding.js";
 import { humanMessageCount } from "../tool-execution/unnamed-delete-gate.js";
 import { carryAnswerLineage, carryRequestLineage } from "./personal-ask-lineage.js";
 import { inheritInjectionExposure } from "../tool-execution/injection-exposure.js";
@@ -72,16 +72,27 @@ export function askedRow(asker: Asker, agentName: string, request: string): stri
   return `**${asker.label} asked ${agentName}:** ${shown}\n\n${agentName} is working on it; the report lands here when done.`;
 }
 
+/** The open tabs see a hand-off: the Agents hub sends a dot from the asking
+ *  agent's card (the main agent or the user: `fromAgentId` null) to the asked
+ *  one's. Every ask announces itself here, and so does a room (rooms/room-message.ts). */
+export function announceHandOff(fromAgentId: string | null, toAgentId: string): void {
+  const frame = { type: "agent_ask" as const, fromAgentId, toAgentId };
+  void import("../chat-ws/index.js")
+    .then((ws) => ws.broadcastAll(frame))
+    .catch(() => { /* no socket server (a test, a headless run): nothing on screen to move */ });
+}
+
 /**
- * A run was started on this request: carry the asker's lineage to it before
- * its first call, show the request in the agent's chat, and remember whom to
- * answer.
+ * A run of agent `agentId` was started on this request: carry the asker's
+ * lineage to it before its first call, show the request in the agent's chat,
+ * remember whom to answer, and show the hand-off on the open tabs.
  */
-export function noteAsk(runId: string, runSession: string, chatId: string, agentName: string, asker: Asker, request: string): void {
+export function noteAsk(runId: string, runSession: string, chatId: string, agentId: string, agentName: string, asker: Asker, request: string): void {
   if (asker.sessionId) carryRequestLineage(asker.sessionId, runSession);
   getSessionPersister()?.(chatId, askedRow(asker, agentName, request));
   open.set(runId, { asker, agentName, request, runSession });
   if (open.size > OPEN_KEPT) open.delete(open.keys().next().value as string);
+  announceHandOff(boundAgentOf(asker.sessionId) ?? null, agentId);
 }
 
 /** The asker stopped waiting (ask_agent's wait ran out): the answer goes

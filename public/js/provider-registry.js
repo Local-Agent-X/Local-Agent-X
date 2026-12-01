@@ -11,7 +11,7 @@
 //     'undefined' && ...`) to dodge a second fetch, coupling two pages through
 //     a variable name;
 //   - cron-actions.js refetched on every missions-modal open;
-//   - agents/team.js cached [] on failure, so one failed first-open left the
+//   - the Agents page's team panel cached [] on failure, so one failed first-open left the
 //     model picker empty for the rest of the session;
 //   - each rebuilt the same two <select> shapes by hand.
 // All five now call laxProviderRegistry(); the adapters below cover every shape
@@ -32,7 +32,7 @@ var _laxProviderRegistryInFlight = null;
 // Concurrent callers share one request (the apps gallery and the IDE picker can
 // both initialise on the same tick). A FAILURE IS NOT CACHED: the registry is
 // what fills every model picker in the app, and holding an empty result for the
-// session over one transient boot error is how agents/team.js used to strand
+// session over one transient boot error is how the Agents page's team panel used to strand
 // its picker until a reload.
 async function laxProviderRegistry() {
   if (_laxProviderRegistry) return _laxProviderRegistry;

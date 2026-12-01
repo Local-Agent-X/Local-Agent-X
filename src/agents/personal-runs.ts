@@ -95,7 +95,7 @@ export function startPersonalAgentRun(request: PersonalRunRequest, store = Agent
   // Before the run's first model call, so before any tool of it is resolved
   // or called: invokeDefinition returns as soon as the run is under way.
   agentBindings().setRun(runSessionOf(ref.runId), template.id, job?.id);
-  if (request.askedBy) noteAsk(ref.runId, runSessionOf(ref.runId), chatId, template.name, request.askedBy, asked);
+  if (request.askedBy) noteAsk(ref.runId, runSessionOf(ref.runId), chatId, template.id, template.name, request.askedBy, asked);
   return ref;
 }
 

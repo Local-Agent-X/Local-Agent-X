@@ -9,6 +9,10 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ToolDefinition } from "../types.js";
 
+// The open tabs hear each hand-off (the Agents hub draws it).
+const broadcastAll = vi.hoisted(() => vi.fn());
+vi.mock("../chat-ws/index.js", async (importOriginal) => ({ ...(await importOriginal<Record<string, unknown>>()), broadcastAll }));
+
 process.env.LAX_DATA_DIR = mkdtempSync(join(tmpdir(), "lax-personal-asks-"));
 
 const { AgentTemplateStore } = await import("../agent-store/index.js");
@@ -23,6 +27,8 @@ const personal = await import("./personal.js");
 const { runSessionOf, startAskedPersonalRun } = await import("./personal-runs.js");
 const { createAgentTools } = await import("./tools.js");
 const { answerAsker, askerOf, stopWaiting, _resetAsksForTest } = await import("./personal-asks.js");
+// Loaded up front, as in the running server: the hand-off frame goes through it.
+await import("../chat-ws/index.js");
 
 type DriverRequest = Parameters<Parameters<typeof registerAgentRunDriver>[0]>[0];
 
@@ -69,6 +75,12 @@ describe("the main agent asking a personal agent with agent_spawn", () => {
     expect(run.task).toMatch(/not from the user/);
     expect(run.task).toMatch(/waits for the user's yes unless they set you free/);
     expect(run.task).toContain("Email my wife good night");
+  });
+
+  it("tells the open tabs who asked whom, for the Agents hub", async () => {
+    broadcastAll.mockClear();
+    await spawn("Bob", "Email my wife good night");
+    await vi.waitFor(() => expect(broadcastAll).toHaveBeenCalledWith({ type: "agent_ask", fromAgentId: null, toAgentId: bobId }));
   });
 
   it("shows the request in the agent's own chat at once", async () => {

@@ -1,5 +1,7 @@
 /**
- * Slash-command autocomplete popup for the chat input.
+ * Slash-command autocomplete popup for the chat input, and in a room the
+ * same popup for `@`: the agents to ask (rooms.js `mentionable`, the room's
+ * members first, then the user's other agents, who join when mentioned).
  *
  * Behavior matches Claude Code's affordance: typing `/` at the start of
  * any word (first char, or after whitespace) opens a popup listing
@@ -53,9 +55,11 @@
   let highlightedIdx = 0;
   let currentMatches = [];
   let textareaEl = null;
-  // Index of the `/` being completed (start of a word at the cursor) so
-  // selectCurrent replaces just that token, not the whole input.
+  // Index of the `/` (or `@`) being completed (start of a word at the cursor)
+  // so selectCurrent replaces just that token, not the whole input.
   let slashStart = 0;
+  // What is being completed: "/" a command, "@" an agent in a room.
+  let trigger = "/";
 
   function init() {
     textareaEl = document.getElementById("msg-input");
@@ -103,12 +107,14 @@
     // text before the cursor is considered so trailing words don't block it.
     // Underscore allowed for typed protocol names like `instagram_post`.
     const beforeCursor = textareaEl.value.slice(0, textareaEl.selectionStart);
-    const match = beforeCursor.match(/(^|\s)\/([a-zA-Z0-9_-]*)$/);
+    const match = beforeCursor.match(/(^|\s)\/([a-zA-Z0-9_-]*)$/) || beforeCursor.match(/(^|\s)@([^\s@]*)$/);
     if (!match) { closePopup(); return; }
 
-    slashStart = match.index + match[1].length; // index of the `/` itself
+    slashStart = match.index + match[1].length; // index of the `/` or `@` itself
+    trigger = beforeCursor.charAt(slashStart);
     const prefix = match[2].toLowerCase();
-    currentMatches = inDisplayOrder(COMMANDS.filter(c => c.name.toLowerCase().startsWith(prefix)));
+    const choices = trigger === "@" ? mentionable() : COMMANDS;
+    currentMatches = inDisplayOrder(choices.filter(c => c.name.toLowerCase().startsWith(prefix)));
     if (currentMatches.length === 0) { closePopup(); return; }
 
     highlightedIdx = 0;
@@ -160,6 +166,13 @@
     }
   }
 
+  /** In a room, the agents an `@` can ask; anywhere else, none (an @ is just text). */
+  function mentionable() {
+    const chat = window.activeChat;
+    if (!chat || !window.laxRooms || !window.laxRooms.isRoomChat(chat.id)) return [];
+    return window.laxRooms.mentionable(chat.id);
+  }
+
   function selectCurrent() {
     const choice = currentMatches[highlightedIdx];
     if (!choice) return;
@@ -169,7 +182,7 @@
     const value = textareaEl.value;
     const before = value.slice(0, slashStart);
     const after = value.slice(textareaEl.selectionStart);
-    const insert = `/${choice.name} `;
+    const insert = `${trigger}${choice.name} `;
     textareaEl.value = before + insert + after;
     textareaEl.focus();
     const pos = before.length + insert.length;
@@ -202,14 +215,14 @@
       popupEl = document.createElement("div");
       popupEl.id = "slash-popup";
       popupEl.setAttribute("role", "listbox");
-      popupEl.setAttribute("aria-label", "Slash commands");
       document.body.appendChild(popupEl);
     }
 
+    popupEl.setAttribute("aria-label", trigger === "@" ? "Agents to ask" : "Slash commands");
     popupEl.innerHTML = "";
     const header = document.createElement("div");
     header.className = "slash-popup-header";
-    header.textContent = "Slash Commands";
+    header.textContent = trigger === "@" ? "Ask an agent" : "Slash Commands";
     popupEl.appendChild(header);
 
     // currentMatches is already in display order (inDisplayOrder), so a row's
@@ -248,7 +261,7 @@
 
       const name = document.createElement("div");
       name.className = "slash-popup-name";
-      name.textContent = `/${cmd.name}`;
+      name.textContent = `${trigger}${cmd.name}`;
       item.appendChild(name);
 
       const desc = document.createElement("div");

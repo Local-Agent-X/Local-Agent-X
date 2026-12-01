@@ -111,6 +111,9 @@ function appendLastTurnControls(footerEl) {
   if (typeof ChatStreamStore !== 'undefined'
       && ChatStreamStore.isStreaming && ChatStreamStore.isStreaming(activeChat.id)) return;
   if (_lastUserTurnIndex(activeChat.messages) < 0) return;
+  // A room (rooms.js) has no one last turn to re-run: what follows the user's
+  // message is several agents' answers, each a run of its own.
+  if (window.laxRooms && window.laxRooms.isRoomChat(activeChat.id)) return;
 
   const bar = document.createElement('span');
   bar.className = 'last-turn-actions';

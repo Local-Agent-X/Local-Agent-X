@@ -1,5 +1,5 @@
 // ── App Shell: the sidebar's collapsible sections ──
-// Pinned Apps, Agents, Projects, Messaging and Conversations each fold shut
+// Pinned Apps, Agents, Rooms, Projects, Messaging and Conversations each fold shut
 // from their header. A folded section keeps its header and hides its list
 // (app.css, `.collapsed`), so the renderers draw every list as usual and
 // never need to know. Which sections are folded is a per-machine
@@ -11,6 +11,7 @@
 const SIDEBAR_SECTIONS = {
   pinned: { el: 'pinned-section', header: 'pinned-header', key: 'lax_pinned_collapsed' },
   agents: { el: 'agents-section', header: 'agents-header', key: 'lax_agents_collapsed' },
+  rooms: { el: 'rooms-section', header: 'rooms-header', key: 'lax_rooms_collapsed' },
   projects: { el: 'projects-section', header: 'projects-header', key: 'lax_projects_collapsed' },
   messaging: { el: 'mobile-section', header: 'mobile-header', key: 'lax_mobile_collapsed' },
   conversations: { el: 'chats-header', header: 'chats-header', key: 'lax_conversations_collapsed' },

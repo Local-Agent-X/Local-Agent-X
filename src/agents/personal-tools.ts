@@ -56,7 +56,7 @@ function findAgent(named: string, callerId: string | undefined) {
   return otherAgentsOf(callerId).find((agent) => agent.name.toLowerCase() === wanted || agent.id === named.trim());
 }
 
-interface RunOutcome { succeeded: boolean; text: string }
+export interface RunOutcome { succeeded: boolean; text: string }
 
 /** How a run ended, or null while it is still going. Read from the run handler,
  *  which knows the moment a run ends; the stored record answers for a run the
@@ -74,7 +74,9 @@ function outcomeOf(runId: string): RunOutcome | null {
   }
 }
 
-async function finished(runId: string, waitMs: number, sleep: (ms: number) => Promise<void>): Promise<RunOutcome | null> {
+/** Wait for a run to end, up to `waitMs`: how it ended, or null if it is still going.
+ *  ask_agent waits this way, and a room for each agent it addressed (rooms/room-message.ts). */
+export async function awaitRunOutcome(runId: string, waitMs: number, sleep: (ms: number) => Promise<void> = sleepFor): Promise<RunOutcome | null> {
   const until = Date.now() + waitMs;
   for (;;) {
     const outcome = outcomeOf(runId);
@@ -157,7 +159,7 @@ export function createPersonalAgentTools(deps: { waitMs?: number; sleep?: (ms: n
           throw e;
         }
         const runSession = runSessionOf(runId);
-        const run = await finished(runId, deps.waitMs ?? ASK_WAIT_MS, deps.sleep ?? sleepFor);
+        const run = await awaitRunOutcome(runId, deps.waitMs ?? ASK_WAIT_MS, deps.sleep ?? sleepFor);
         if (!run) {
           // Its answer comes back to this chat when it ends, as a notice.
           stopWaiting(runId);

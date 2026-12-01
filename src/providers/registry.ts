@@ -254,13 +254,14 @@ export const PROVIDERS: Record<ProviderId, ProviderMeta> = {
     // ai.google.dev (read 2026-09-27): 3.8 Flash is the current recommendation,
     // 3.1 Pro the only Pro; the 2.5 line is "limited access, not for new
     // projects"; gemini-3-pro-preview and gemini-2.0-flash are shut down.
+    // gemini-2.5-pro and gemini-2.5-flash shut down 2026-12-01 (their calls
+    // reroute to 3.8 Flash and 3.5 Flash-Lite); 2.5 Flash-Lite is not deprecated.
     models: [
       "gemini-4-neon",
       "gemini-4-carbon",
       "gemini-4-argon",
       "gemini-4-hydrogen",
       "gemini-3.1-pro-preview",
-      "gemini-2.5-pro",
       "gemini-3.8-flash",
       "gemini-3.7-flash",
       "gemini-3.6-flash",
@@ -268,7 +269,6 @@ export const PROVIDERS: Record<ProviderId, ProviderMeta> = {
       "gemini-3.5-flash-lite",
       "gemini-3.1-flash-lite",
       "gemini-3-flash-preview",
-      "gemini-2.5-flash",
       "gemini-2.5-flash-lite",
     ],
     // The 2.5 line is "not for new projects": the current Pro and cheapest Flash.

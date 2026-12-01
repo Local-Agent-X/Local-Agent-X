@@ -352,7 +352,7 @@ function finishOnboarding() {
   // Also save server-side so it survives port changes.
   apiFetch('/api/settings', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ onboarded: true }) }).catch(() => {});
   if (_onboardProvider) {
-    const defaults = { codex: 'gpt-5.5', anthropic: 'claude-opus-5-5', 'anthropic-api': 'claude-opus-5-5', xai: 'grok-4.5', gemini: 'gemini-2.5-pro', local: '', custom: '', 'ollama-cloud': '' };
+    const defaults = { codex: 'gpt-5.5', anthropic: 'claude-opus-5-5', 'anthropic-api': 'claude-opus-5-5', xai: 'grok-4.5', gemini: 'gemini-3.1-pro-preview', local: '', custom: '', 'ollama-cloud': '' };
     const s = JSON.parse(localStorage.getItem('lax_settings') || '{}');
     s.provider = _onboardProvider;
     if (defaults[_onboardProvider]) s.model = defaults[_onboardProvider];

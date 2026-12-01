@@ -129,13 +129,13 @@ export const PRICING: Record<string, ModelPricing> = {
   // 2026-09-27). 3.6 / 3.7 / 3.8 Flash are promotional through 2026-12-31 and
   // double on 2027-01-01 — recheck then.
   // gemini-4 neon / carbon / hydrogen: aistudio.google.com/docs/pricing via
-  // LiteLLM, read 2026-11-23.
+  // LiteLLM, read 2026-11-23. Carbon and argon doubled on 2026-12-01 ("$4.00
+  // starting December 1, 2026"; the same page, read that day).
   "gemini-4-neon": { input: 3, output: 15, cacheRead: 0.05 },
-  "gemini-4-carbon": { input: 2, output: 10, cacheRead: 0.05 },
-  "gemini-4-argon": { input: 2, output: 10, cacheRead: 0.05 },
+  "gemini-4-carbon": { input: 4, output: 20, cacheRead: 0.05 },
+  "gemini-4-argon": { input: 4, output: 20, cacheRead: 0.05 },
   "gemini-4-hydrogen": { input: 1.5, output: 7.5, cacheRead: 0.05 },
   "gemini-3.1-pro-preview": { input: 2, output: 12 },
-  "gemini-2.5-pro": { input: 1.25, output: 10 },
   "gemini-3.8-flash": { input: 0.75, output: 3.75 },
   "gemini-3.7-flash": { input: 0.75, output: 3.75 },
   "gemini-3.6-flash": { input: 0.75, output: 3.75 },
@@ -144,7 +144,6 @@ export const PRICING: Record<string, ModelPricing> = {
   "gemini-3.1-flash-lite": { input: 0.25, output: 1.5 },
   "gemini-3-flash-preview": { input: 0.5, output: 3 },
   "gemini-2.5-flash-lite": { input: 0.1, output: 0.4 },
-  "gemini-2.5-flash": { input: 0.3, output: 2.5 },
   // Cerebras (OSS inference — est, not gate-required)
   "gpt-oss-120b": { input: 0.35, output: 0.75 },
   "qwen-3.8-27b": { input: 0.99, output: 1.49 }, // LiteLLM-only: inference-docs.cerebras.ai lists the model, not a rate

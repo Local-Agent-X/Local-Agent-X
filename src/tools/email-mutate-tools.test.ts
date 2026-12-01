@@ -756,7 +756,7 @@ describe("email_delete - refusing ambiguous or unbounded requests", () => {
     const { result } = await del({});
     expect(result.isError).toBe(true);
     expect(String(result.content)).toMatch(/Empty search criteria/);
-    expect(String(result.content)).toMatch(/Pass at least one predicate/);
+    expect(String(result.content)).toMatch(/Pass at least one non-empty filter/);
     expect(String(result.content)).not.toMatch(/containers that hold other folders/);
     expect(String(result.content)).not.toMatch(/Could not open the folder/);
     expect(state.moves).toEqual([]);

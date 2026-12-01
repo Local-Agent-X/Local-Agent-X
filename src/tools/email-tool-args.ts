@@ -14,6 +14,13 @@
  * caught (by the whole-mailbox refusal), and this match set is the input to a
  * move and a delete one chunk over. A wrong guess is at least visible in the
  * result; a drop leaves no signal at all.
+ *
+ * The one exception is a BLANK string (`""` or whitespace), read as absent.
+ * Models routinely fill every optional field with `""`, and a blank names no
+ * value that could be dropped, so it cannot narrow anything. Refusing it made
+ * GPT-family models retry the identical call until the loop aborted. Blanks
+ * everywhere still reach the whole-mailbox refusal in `email-search-query.ts`
+ * and the mutate verbs' "at least one selector" rule.
  */
 type ArgError = { error: string };
 function isArgError(value: unknown): value is ArgError {
@@ -36,9 +43,7 @@ function strArg(args: Record<string, unknown>, field: string): string | ArgError
   if (typeof value !== "string") {
     return { error: `\`${field}\` must be a string, but got ${describeValue(value)}. ${OMIT}` };
   }
-  const trimmed = value.trim();
-  if (!trimmed) return { error: `\`${field}\` was present but empty. ${OMIT}` };
-  return trimmed;
+  return value.trim();
 }
 
 /** Digits-as-a-string are unambiguous and are read as the number they spell;
@@ -87,9 +92,9 @@ function oneUid(raw: unknown, field: string): number | ArgError {
  *
  * Accepts an array, a bare number (one uid), or a comma/space separated string
  * — the three shapes models emit for "these messages". Refuses everything else
- * rather than coercing, and refuses a PRESENT-but-empty set outright: an empty
- * uid list reaching a move is a caller that believes it selected something, and
- * `moveMessages` would answer "moved 0" as if that were a successful no-op.
+ * rather than coercing. A blank set (`[]`, `""`) reads as no uids given, which
+ * every verb then refuses or routes to its other selectors, so it never reaches
+ * `moveMessages` to be answered "moved 0" as if that were a successful no-op.
  *
  * Deduplicated and sorted so `requested` counts messages, not mentions — a
  * repeated uid otherwise inflates the number reported back to the user.
@@ -102,12 +107,16 @@ function uidsArg(args: Record<string, unknown>, field: string): number[] | ArgEr
   else if (typeof value === "number") items = [value];
   else if (typeof value === "string") {
     const trimmed = value.trim();
-    if (!trimmed) return { error: `\`${field}\` was present but empty. ${OMIT}` };
+    // Blank = absent (see the header); a uid list that is present must hold uids.
+    if (!trimmed) return [];
     items = trimmed.split(/[\s,]+/);
   } else {
     return { error: `\`${field}\` must be a list of message UIDs, but got ${describeValue(value)}. ${OMIT}` };
   }
-  if (items.length === 0) return { error: `\`${field}\` was present but empty. ${OMIT}` };
+  // `[]` is the array form of a blank: no uid was named. Every verb then says
+  // it needs uids (move, mark) or falls to its other selectors (delete), so it
+  // never reads as a successful "moved 0".
+  if (items.length === 0) return [];
   const out: number[] = [];
   for (const item of items) {
     const uid = oneUid(item, field);

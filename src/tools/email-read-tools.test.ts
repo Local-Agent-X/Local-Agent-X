@@ -308,13 +308,21 @@ describe("unusable arguments are refused, never dropped", () => {
     }
   });
 
-  it("refuses a predicate that is present but empty rather than ignoring it", async () => {
-    for (const args of [{ from: "" }, { from: "noreply@shop.com", subject: "   " }]) {
-      twoAges();
-      const result = await emailSearch.execute(args);
-      expect(result.isError, JSON.stringify(args)).toBe(true);
-      expect(state.calls).toEqual([]);
-    }
+  // GPT-family models fill every optional field with "". Refusing that made a
+  // model retry the identical call until the loop aborted (2026-11-30).
+  it("reads a blank filter as unset, beside a real one", async () => {
+    twoAges();
+    const result = await emailSearch.execute({ from: "noreply@shop.com", subject: "   ", body: "", query: "", before: "", since: "" });
+    expect(result.isError).toBeFalsy();
+    expect(uidsOf(result)).toEqual([1, 2]);
+  });
+
+  it("refuses all-blank filters as a whole-mailbox search and points at email_read", async () => {
+    twoAges();
+    const result = await emailSearch.execute({ query: "", from: "", subject: "", body: "", unread_only: false });
+    expect(result.isError).toBe(true);
+    expect(String(result.content)).toMatch(/email_read/);
+    expect(state.calls).toEqual([]);
   });
 
   it("reads a spelled-out boolean as itself, not as truthiness", async () => {

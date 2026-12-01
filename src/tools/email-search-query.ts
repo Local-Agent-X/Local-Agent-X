@@ -86,7 +86,7 @@ export function buildSearchQuery(criteria: EmailSearchCriteria, depth = 0): Sear
     query.or = alternatives.map((c) => buildSearchQuery(c, depth + 1));
   }
   if (Object.keys(query).length === 0) {
-    throw new SearchCriteriaError("Empty search criteria: refusing to build a query that matches the entire mailbox. Pass at least one predicate, or use fetchMessages for the most recent messages.");
+    throw new SearchCriteriaError("Empty search criteria: refusing to build a query that matches the entire mailbox. Pass at least one non-empty filter, or call email_read to list the most recent messages.");
   }
   return query;
 }

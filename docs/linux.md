@@ -27,8 +27,9 @@ glibc and libstdc++ versions every binary in it needs and fails if any is newer
 than Ubuntu 24.04's
 ([scripts/linux-desktop-smoke/glibc-floor.mjs](../scripts/linux-desktop-smoke/glibc-floor.mjs)).
 Ubuntu 22.04, Debian 12 and other distributions with an older glibc
-are not supported: nothing tests the app there, and an update may need glibc
-2.39 at any time. When the terminal's native module is what cannot load, the
+are not tested. The app as built today may run there (its binaries currently
+need glibc 2.34), but nothing launch-tests it and an update may need glibc
+2.39 at any time: use them at your own discretion. When the terminal's native module is what cannot load, the
 app still starts and only the Terminal tab is unavailable, with the reason
 (for example ``version `GLIBC_2.42' not found``). The server and web UI have no such floor of their own; they
 run wherever the Node.js build the installer downloads does.

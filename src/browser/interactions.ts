@@ -11,9 +11,13 @@ import { basename } from "node:path";
 import { waitForStability } from "./stability.js";
 import type { InteractionResult, ScrollOptions } from "./backend.js";
 
-// Cheap progress fingerprint: URL + title + text length + element count +
-// scroll position + checked-input count + input/textarea value-length sum +
-// select selected-index sum + aria-expanded count. Deliberately bypasses the
+// Cheap progress fingerprint: URL + title + text length + a hash of the page
+// text + element count + scroll position + checked-input count +
+// input/textarea value-length sum + select selected-index sum + aria-expanded
+// count + pressed/selected/checked count. The text hash is what sees an
+// in-page change that keeps the length: a cart line going from 1 to 2, a
+// total from $12.00 to $24.00. With the length alone, six such clicks in a
+// row read as an agent spinning (2026-11-30). Deliberately bypasses the
 // observation registry so reading it never disturbs the diff state the agent's
 // own observe() calls depend on. A click that toggles a seat (changing the
 // "selected / total" text) or loads new DOM moves one of the first four; a
@@ -21,15 +25,29 @@ import type { InteractionResult, ScrollOptions } from "./backend.js";
 // and the DOM identical still moves scrollY, the checked/selected state, the
 // value-length sum, or the aria-expanded count — so those legitimate edits
 // register as progress, not a stall, which is what makes them safe to TRACK.
-// Only lengths and counts cross the boundary — never a field's value — so no
-// form contents can leak through the fingerprint.
+// Only lengths and counts cross the boundary for fields — never a field's
+// value — so no form contents can leak through the fingerprint; the page text
+// crosses only as a 32-bit hash.
 // Returns "" if the page can't be read (mid-navigation) — the caller treats
 // that as "unknown", not "no progress". See progress-tracker.ts.
+const FINGERPRINT_SCRIPT = `(() => {
+  const text = document.body && document.body.textContent ? document.body.textContent : "";
+  let hash = 2166136261;
+  for (let i = 0; i < text.length; i++) { hash ^= text.charCodeAt(i); hash = Math.imul(hash, 16777619); }
+  return [
+    location.href, document.title, text.length, (hash >>> 0).toString(36),
+    document.querySelectorAll('*').length, window.scrollY,
+    document.querySelectorAll('input:checked').length,
+    [...document.querySelectorAll('input,textarea')].reduce((n, e) => n + (e.value ? e.value.length : 0), 0),
+    [...document.querySelectorAll('select')].reduce((n, e) => n + e.selectedIndex, 0),
+    document.querySelectorAll('[aria-expanded=true]').length,
+    document.querySelectorAll('[aria-pressed=true],[aria-selected=true],[aria-checked=true]').length,
+  ].join('|');
+})()`;
+
 export async function fingerprintPage(page: Page): Promise<string> {
   try {
-    const sig = await page.evaluate(
-      "[location.href, document.title, (document.body && document.body.textContent ? document.body.textContent.length : 0), document.querySelectorAll('*').length, window.scrollY, document.querySelectorAll('input:checked').length, [...document.querySelectorAll('input,textarea')].reduce((n,e)=>n+(e.value?e.value.length:0),0), [...document.querySelectorAll('select')].reduce((n,e)=>n+e.selectedIndex,0), document.querySelectorAll('[aria-expanded=true]').length].join('|')",
-    );
+    const sig = await page.evaluate(FINGERPRINT_SCRIPT);
     return typeof sig === "string" ? sig : "";
   } catch {
     return "";

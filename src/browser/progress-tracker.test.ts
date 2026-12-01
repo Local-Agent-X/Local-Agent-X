@@ -95,6 +95,7 @@ interface FakeDom {
 	scrollY: number;
 	selectIndices: number[]; // selectedIndex of every <select>
 	expandedCount: number; // querySelectorAll('[aria-expanded=true]').length
+	pressedCount?: number; // pressed/selected/checked ARIA states
 }
 
 function baseDom(): FakeDom {
@@ -122,6 +123,7 @@ function fakePage(dom: FakeDom): Page {
 			if (selector === "input,textarea") return dom.fieldValues.map((value) => ({ value }));
 			if (selector === "select") return dom.selectIndices.map((selectedIndex) => ({ selectedIndex }));
 			if (selector === "[aria-expanded=true]") return new Array(dom.expandedCount).fill(0);
+			if (selector === "[aria-pressed=true],[aria-selected=true],[aria-checked=true]") return new Array(dom.pressedCount ?? 0).fill(0);
 			return [];
 		},
 	};
@@ -171,6 +173,24 @@ describe("fingerprintPage — enriched progress signature", () => {
 		const before = await fingerprintPage(fakePage(baseDom()));
 		const after = await fingerprintPage(fakePage({ ...baseDom(), expandedCount: 1 }));
 		expect(after).not.toBe(before);
+	});
+
+	it("MOVES when the page text changes but keeps its length (a cart line from 1 to 2)", async () => {
+		const before = await fingerprintPage(fakePage({ ...baseDom(), bodyText: "Strawberry Qty 1 Total $12.00" }));
+		const after = await fingerprintPage(fakePage({ ...baseDom(), bodyText: "Strawberry Qty 2 Total $24.00" }));
+		expect(after).not.toBe(before);
+	});
+
+	it("MOVES when a toggle button or tab is pressed or selected", async () => {
+		const before = await fingerprintPage(fakePage(baseDom()));
+		const after = await fingerprintPage(fakePage({ ...baseDom(), pressedCount: 1 }));
+		expect(after).not.toBe(before);
+	});
+
+	it("carries the page text only as a hash", async () => {
+		const sig = await fingerprintPage(fakePage({ ...baseDom(), bodyText: "Account 4417 balance" }));
+		expect(sig).not.toContain("4417");
+		expect(sig).not.toContain("balance");
 	});
 
 	it("carries only lengths/counts — never a field's actual text", async () => {

@@ -106,13 +106,13 @@ export const TOOL_POLICIES_NETWORK: Record<string, ToolPolicyRow> = {
   // the integration's context (integrations/types.ts transportTools).
   // email_send attaches local files by path.
   email_send:                  { kernel: "http", ariAction: "post", risk: "external-comms", capabilities: ["egress"], tags: [], destination: [{ to: "recipients", args: ["to", "cc", "bcc"] }], transport: "smtp_imap", category: "connector", pathArgs: [{ arg: "attachments", action: "read", json: true }] },
-  email_read:                  { kernel: "http", ariAction: "get", risk: "network-read", capabilities: ["sensitive-read"], tags: [], output: "mailbox", externalContent: true, transport: "smtp_imap" },
-  email_search:                { kernel: "http", ariAction: "get", risk: "network-read", capabilities: ["sensitive-read"], tags: [], output: "mailbox", externalContent: true, transport: "smtp_imap" },
+  email_read:                  { kernel: "http", ariAction: "get", risk: "network-read", capabilities: ["sensitive-read"], tags: [], output: "mailbox", externalContent: true, transport: "smtp_imap", reads: ["session"] },
+  email_search:                { kernel: "http", ariAction: "get", risk: "network-read", capabilities: ["sensitive-read"], tags: [], output: "mailbox", externalContent: true, transport: "smtp_imap", reads: ["session"] },
   // One message in full (IMAP FETCH) and the mailbox list (IMAP LIST). Both are
   // reads over the same transport as email_read/email_search and carry the same
   // risk class — neither writes, sends, or takes a path argument.
-  email_read_message:          { kernel: "http", ariAction: "get", risk: "network-read", capabilities: ["sensitive-read"], tags: [], output: "mailbox", externalContent: true, transport: "smtp_imap" },
-  email_folders:               { kernel: "http", ariAction: "get", risk: "network-read", capabilities: [], tags: [], externalContent: true, transport: "smtp_imap" },
+  email_read_message:          { kernel: "http", ariAction: "get", risk: "network-read", capabilities: ["sensitive-read"], tags: [], output: "mailbox", externalContent: true, transport: "smtp_imap", reads: ["session"] },
+  email_folders:               { kernel: "http", ariAction: "get", risk: "network-read", capabilities: [], tags: [], externalContent: true, transport: "smtp_imap", reads: ["session"] },
   // email_delete is the canonical destructive class (delete_file, memory_forget,
   // process_kill) and that is what wires the autonomy gating: profiles.ts maps
   // it to deny / ask / allow-with-rollback per profile. It can carry that class
@@ -125,14 +125,14 @@ export const TOOL_POLICIES_NETWORK: Record<string, ToolPolicyRow> = {
   // them under email/web taint, so a turn that has read third-party mail
   // cannot then trash or re-flag it — the shape of an injected "delete all my
   // email". Mapping either to "get" would be lying to the kernel.
-  email_delete:                { kernel: "http", ariAction: "delete", risk: "destructive", capabilities: [], tags: [], externalContent: true, transport: "smtp_imap", undo: { recoverable: "moves the message to the mailbox's Trash — never an expunge (email-imap decision E1)" } },
-  email_mark:                  { kernel: "http", ariAction: "post", risk: "workspace-write", capabilities: [], tags: [], externalContent: true, transport: "smtp_imap" },
+  email_delete:                { kernel: "http", ariAction: "delete", risk: "destructive", capabilities: [], tags: [], externalContent: true, transport: "smtp_imap", reads: ["session"], undo: { recoverable: "moves the message to the mailbox's Trash — never an expunge (email-imap decision E1)" } },
+  email_mark:                  { kernel: "http", ariAction: "post", risk: "workspace-write", capabilities: [], tags: [], externalContent: true, transport: "smtp_imap", reads: ["session"] },
   // email_move files mail into another folder (a Gmail label): a change in the
   // connected mailbox, recoverable (move it back), never to Trash (the tool
   // refuses it). A personal agent is set free for it with "changes something
   // in a connected service".
-  email_move:                  { kernel: "http", ariAction: "post", risk: "network-write", capabilities: [], tags: [], externalContent: true, transport: "smtp_imap" },
-  email_draft:                 { kernel: "http", ariAction: "post", risk: "workspace-write", capabilities: [], tags: [], category: "connector" },
+  email_move:                  { kernel: "http", ariAction: "post", risk: "network-write", capabilities: [], tags: [], externalContent: true, transport: "smtp_imap", reads: ["session"] },
+  email_draft:                 { kernel: "http", ariAction: "post", risk: "workspace-write", capabilities: [], tags: [], category: "connector", reads: ["session"] },
   // email_setup's verify step connects to the model-named SMTP host with the
   // vault password: an off-box sink. It runs the secret destination ladder,
   // whose same-session rung is keyed on the trusted session.

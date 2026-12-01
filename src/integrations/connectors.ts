@@ -9,11 +9,11 @@ import { MCPManager } from "../mcp-client/index.js";
 import { mcpToolFacts } from "../mcp-client/tool-facts.js";
 import { toolsTagged } from "../tool-registry.js";
 import { registrableDomain } from "../browser/registrable-domain.js";
-import { getOwnEmailAddresses } from "../tools/email-config.js";
+import { DEFAULT_MAILBOX, listMailboxes, mailboxPasswordSecretNames, type Mailbox } from "../tools/email-config.js";
 import { activeIntegrationRegistry } from "./registry.js";
 import { agentSecretNames } from "./auth.js";
 import { baseUrlOf } from "./site.js";
-import { integrationConnectorId, mcpConnectorId, normalizeTransport, transportTools, type IntegrationConfig } from "./types.js";
+import { integrationConnectorId, mailboxConnectorId, mcpConnectorId, normalizeTransport, transportTools, type IntegrationConfig } from "./types.js";
 
 export interface Connector {
   /** `integration:<id>` or `mcp:<server>`: what a personal agent's switch names. */
@@ -35,6 +35,10 @@ export interface Connector {
    *  signed in there reaches the service without the connector. An agent's
    *  settings say so when a connector is off and that other door is open. */
   signInSites: readonly string[];
+  /** For an Email connector: which mailbox (tools/email-config.ts) it is.
+   *  Every mailbox carries the same mail tools; this is what an agent's
+   *  switch for one mailbox gives it and the others don't. */
+  mailbox?: string;
 }
 
 function hostOf(baseUrl: string): string | undefined {
@@ -49,11 +53,11 @@ const WEBMAIL: Record<string, readonly string[]> = {
   "icloud.com": ["icloud.com", "apple.com"], "me.com": ["icloud.com", "apple.com"],
 };
 
-/** The sites the configured mailbox is read at on the web. Reads only the
- *  address (never the vault). */
-function mailSignInSites(): string[] {
+/** The sites a mailbox is read at on the web. Reads only the addresses
+ *  (never the vault). */
+function mailSignInSites(addresses: readonly string[]): string[] {
   const sites = new Set<string>();
-  for (const address of getOwnEmailAddresses()) {
+  for (const address of addresses) {
     const domain = address.slice(address.lastIndexOf("@") + 1);
     for (const site of WEBMAIL[domain] ?? [registrableDomain(domain) ?? domain]) sites.add(site);
   }
@@ -73,9 +77,33 @@ function integrationConnector(integration: IntegrationConfig): Connector {
     description: integration.description,
     carries: (toolName) => tools.includes(toolName),
     toolNames: () => [...tools],
-    secrets: transport === "http" ? agentSecretNames(integration) : integration.credentials.map((credential) => credential.name),
+    // Email's also include the vault entries the first mailbox's passwords are
+    // actually read from, which email_setup may have pointed elsewhere.
+    secrets: transport === "http" ? agentSecretNames(integration)
+      : [...new Set([...integration.credentials.map((credential) => credential.name), ...(integration.id === EMAIL_INTEGRATION ? mailboxPasswordSecretNames(DEFAULT_MAILBOX) : [])])],
     ...(apiHost ? { apiHost } : {}),
-    signInSites: transport === "http" ? (apiHost ? [registrableDomain(apiHost) ?? apiHost] : []) : mailSignInSites(),
+    signInSites: transport === "http" ? (apiHost ? [registrableDomain(apiHost) ?? apiHost] : []) : mailSignInSites(defaultMailbox()?.addresses ?? []),
+    ...(integration.id === EMAIL_INTEGRATION ? { mailbox: DEFAULT_MAILBOX } : {}),
+  };
+}
+
+const EMAIL_INTEGRATION = "email";
+
+function defaultMailbox(): Mailbox | undefined {
+  return listMailboxes().find((mailbox) => mailbox.id === DEFAULT_MAILBOX);
+}
+
+/** A mailbox beyond the first, as a connector of its own: the Email
+ *  integration's tools, its own two passwords, its own name. */
+function extraMailboxConnector(email: Connector, mailbox: Mailbox): Connector {
+  return {
+    ...email,
+    id: mailboxConnectorId(mailbox.id),
+    name: `${email.name} · ${mailbox.label}`,
+    description: mailbox.addresses.join(", ") || email.description,
+    secrets: mailboxPasswordSecretNames(mailbox.id),
+    signInSites: mailSignInSites(mailbox.addresses),
+    mailbox: mailbox.id,
   };
 }
 
@@ -99,8 +127,8 @@ function mcpConnector(serverName: string, toolCount: number): Connector {
  *  (tools/email-config.ts), which every email tool already uses. Judged by the
  *  configured address, which reads no secret. */
 function mailboxConnector(integrations: readonly IntegrationConfig[]): IntegrationConfig[] {
-  if (integrations.some((integration) => integration.id === "email") || getOwnEmailAddresses().length === 0) return [];
-  const email = activeIntegrationRegistry()?.get("email");
+  if (integrations.some((integration) => integration.id === EMAIL_INTEGRATION) || listMailboxes().length === 0) return [];
+  const email = activeIntegrationRegistry()?.get(EMAIL_INTEGRATION);
   return email ? [email] : [];
 }
 
@@ -108,7 +136,15 @@ function mailboxConnector(integrations: readonly IntegrationConfig[]): Integrati
  *  integration registry, and for a server that is configured but not connected. */
 export function connectedConnectors(): Connector[] {
   const installed = activeIntegrationRegistry()?.connected() ?? [];
-  const integrations = [...installed, ...mailboxConnector(installed)].map(integrationConnector);
+  const base = installed.map(integrationConnector);
+  const synthesized = mailboxConnector(installed).map(integrationConnector);
+  // The first mailbox is the Email connector itself (`integration:email`, the
+  // switch agents already have); each further one is its own. When only
+  // further ones are set up, the Email connector is their template but is not
+  // listed: nothing would be behind its switch.
+  const email = [...base, ...synthesized].find((connector) => connector.mailbox === DEFAULT_MAILBOX);
+  const extra = email ? listMailboxes().filter((mailbox) => mailbox.id !== DEFAULT_MAILBOX).map((mailbox) => extraMailboxConnector(email, mailbox)) : [];
+  const integrations = [...base, ...(defaultMailbox() ? synthesized : []), ...extra];
   const servers = MCPManager.getInstance().listServers().filter((server) => server.connected).map((server) => mcpConnector(server.name, server.toolCount));
   return [...integrations, ...servers];
 }

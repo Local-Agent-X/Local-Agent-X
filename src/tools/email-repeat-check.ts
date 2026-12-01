@@ -35,18 +35,26 @@ export interface RepeatCheckDeps {
 }
 
 /** Whether the mailbox holds a mail from them after `since`. Null without
- *  IMAP, or when the lookup fails or is slow: the model then decides alone. */
-async function imapRepliedSince(addresses: string[], since: number): Promise<boolean | null> {
-  const cfg = getImapConfig();
-  if (typeof cfg === "string") return null;
-  const lookup = searchMessages(cfg, "INBOX", { anyOf: addresses.map((from) => ({ from })), since: new Date(since) }, 20)
-    .then((page) => page.messages.some((m) => Date.parse(m.date) > since))
-    .catch((e: Error) => { logger.warn(`[email] reply lookup failed: ${e.message}`); return null; });
-  const timeout = new Promise<null>((r) => setTimeout(() => r(null), REPLY_LOOKUP_MS).unref());
-  return Promise.race([lookup, timeout]);
+ *  IMAP, or when the lookup fails or is slow: the model then decides alone.
+ *  `imap` is the mailbox the email is sent from: a reply comes back there. */
+function imapRepliedSince(imap: () => ReturnType<typeof getImapConfig>): RepeatCheckDeps["repliedSince"] {
+  return async (addresses, since) => {
+    const cfg = imap();
+    if (typeof cfg === "string") return null;
+    const lookup = searchMessages(cfg, "INBOX", { anyOf: addresses.map((from) => ({ from })), since: new Date(since) }, 20)
+      .then((page) => page.messages.some((m) => Date.parse(m.date) > since))
+      .catch((e: Error) => { logger.warn(`[email] reply lookup failed: ${e.message}`); return null; });
+    const timeout = new Promise<null>((r) => setTimeout(() => r(null), REPLY_LOOKUP_MS).unref());
+    return Promise.race([lookup, timeout]);
+  };
 }
 
-const DEFAULT_DEPS: RepeatCheckDeps = { repliedSince: imapRepliedSince, judge: sameEmailAgain };
+const DEFAULT_DEPS: RepeatCheckDeps = { repliedSince: imapRepliedSince(() => getImapConfig()), judge: sameEmailAgain };
+
+/** The check's lookups, against the mailbox the email is sent from. */
+export function repeatCheckDepsFor(imap: () => ReturnType<typeof getImapConfig>): RepeatCheckDeps {
+  return { repliedSince: imapRepliedSince(imap), judge: sameEmailAgain };
+}
 
 /** True when the draft answers a message other than the one the earlier
  *  email answered (or the earlier email itself): a reply in a conversation. */

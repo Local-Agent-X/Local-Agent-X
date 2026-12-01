@@ -79,7 +79,8 @@ describe("the integrations catalog", () => {
     window.eval("setCatalogFilter('connected')");
     expect(sectionNames()).toEqual(["Connected"]);
     const shown = () => [...doc.querySelectorAll("[data-cat-kind]")].filter((s) => !(s as unknown as HTMLElement).hidden).map((s) => (s as unknown as HTMLElement).dataset.catKind);
-    expect(shown()).toEqual(["mcp", "plugins"]);
+    // The mailboxes are connected things too (settings-mailboxes.js).
+    expect(shown()).toEqual(["apps", "mcp", "plugins"]);
     window.eval("setCatalogFilter('mcp')");
     expect((doc.getElementById("integrations-list") as unknown as HTMLElement).hidden).toBe(true);
     expect(shown()).toEqual(["mcp"]);

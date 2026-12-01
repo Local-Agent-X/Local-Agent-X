@@ -12,7 +12,8 @@
  * route straight around it.
  */
 import type { ToolDefinition, ToolResult } from "../types.js";
-import { getImapConfig, imapConfigured } from "./email-config.js";
+import { imapConfigured } from "./email-config.js";
+import { MAILBOX_PARAMETER, imapForCall } from "./email-mailbox-choice.js";
 import { argReader } from "./email-tool-args.js";
 import { MailboxOpenError, withSession } from "./email-imap.js";
 import {
@@ -44,6 +45,7 @@ export const emailMark: ToolDefinition = {
   parameters: {
     type: "object",
     properties: {
+      mailbox: MAILBOX_PARAMETER,
       uids: { type: "array", items: { type: "number" }, description: "Message UIDs to mark, as returned by email_read / email_search FROM THE SAME FOLDER as `folder`" },
       read: { type: "boolean", description: "true = mark read, false = mark unread. Omit to leave unchanged." },
       starred: { type: "boolean", description: "true = star, false = unstar. Omit to leave unchanged." },
@@ -52,7 +54,7 @@ export const emailMark: ToolDefinition = {
     required: ["uids", "folder"],
   },
   async execute(args: Record<string, unknown>): Promise<ToolResult> {
-    const cfg = getImapConfig();
+    const cfg = imapForCall("email_mark", args);
     if (typeof cfg === "string") return fail(cfg);
     const read = argReader(args);
     const requestedFolder = read.text("folder") || "INBOX";

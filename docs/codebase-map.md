@@ -13,7 +13,7 @@ code lines (comments and blank lines are free; tiers, not raw counts, so trivial
 *Oversized*: non-test files over 350 code lines and functions (`file#function`) over 100 of
 their own — the source-hygiene caps; each is held at its size in `.code-size-ratchet`.
 
-**Totals:** 81 top-level dirs · 81 live · 0 with no live importer · 2355 non-test source files · 52 oversized · 286 nearing the size cap.
+**Totals:** 81 top-level dirs · 81 live · 0 with no live importer · 2357 non-test source files · 52 oversized · 286 nearing the size cap.
 
 ## Live directories (by how wired-in they are)
 
@@ -21,9 +21,9 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 |---|--:|--:|:--:|--:|
 | `src/ops/` | 207 | 33 | XL | 1 |
 | `src/security/` | 185 | 68 | XL | 2 |
-| `src/tools/` | 169 | 278 | XL | 5 |
-| `src/tool-execution/` | 124 | 95 | XL | 2 |
-| `src/session/` | 117 | 18 | L |  |
+| `src/tools/` | 171 | 279 | XL | 5 |
+| `src/tool-execution/` | 125 | 95 | XL | 2 |
+| `src/session/` | 118 | 18 | L |  |
 | `src/workspace/` | 106 | 4 | M |  |
 | `src/canonical-loop/` | 101 | 314 | XL | 6 |
 | `src/util/` | 93 | 5 | S |  |
@@ -61,7 +61,7 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/anthropic-client/` | 16 | 23 | L | 1 |
 | `src/self-edit/` | 16 | 19 | L | 2 |
 | `src/app-renderer/` | 14 | 7 | M | 1 |
-| `src/routes/` | 14 | 126 | XL | 12 |
+| `src/routes/` | 14 | 127 | XL | 12 |
 | `src/sync/` | 14 | 28 | L |  |
 | `src/agent-loop/` | 13 | 1 | S |  |
 | `src/app-scaffold/` | 12 | 7 | M |  |
@@ -321,13 +321,13 @@ job. Comments are free: never cut them to fit.
 - `src/canonical-loop/container-execution-backend.ts` — 340+ code lines (cap 350)
 - `src/canonical-loop/provider-adapter-factory.ts` — 340+ code lines (cap 350)
 - `src/tools/presentation-tools.ts` — 340+ code lines (cap 350)
+- `src/agents/personal.ts` — 330+ code lines (cap 350)
 - `src/canonical-loop/checkpoint.ts` — 330+ code lines (cap 350)
 - `src/canonical-loop/container-runtime-projection.ts` — 330+ code lines (cap 350)
 - `src/memory/tools/facts.ts` — 330+ code lines (cap 350)
 - `src/net/egress-proxy-core.ts` — 330+ code lines (cap 350)
 - `src/server/background-jobs/index.ts` — 330+ code lines (cap 350)
 - `src/update-rollback.ts` — 330+ code lines (cap 350)
-- `src/agents/personal.ts` — 320+ code lines (cap 350)
 - `src/auto-build/loop/parallel-waves.ts` — 320+ code lines (cap 350)
 - `src/broker-transport/phone-projection.ts` — 320+ code lines (cap 350)
 - `src/browser/layout-report.ts` — 320+ code lines (cap 350)

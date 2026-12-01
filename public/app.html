@@ -1288,6 +1288,10 @@
             </div>
           </div>
           <div id="integrations-list">Loading...</div>
+          <!-- The user's mailboxes: drawn by settings-mailboxes.js -->
+          <section class="cat-section" data-cat-kind="apps" aria-label="Mailboxes" id="mailboxes-section">
+            <div class="cat-section-head"><div><h3>Mailboxes</h3><p>Every mailbox your agent can send from and read. Each personal agent gets a switch per mailbox in its settings. Passwords stay in your encrypted local vault.</p></div></div>
+          </section>
           <section class="cat-section" data-cat-kind="mcp" aria-label="MCP servers">
             <div class="cat-section-head"><div><h3>MCP servers</h3><p>Programs that give your agent extra tools over the <a class="cat-link" href="https://modelcontextprotocol.io/" target="_blank" rel="noopener">Model Context Protocol</a>. MCP servers are third-party programs, not inherently safe. Secrets are read from your encrypted vault; never inline tokens.</p></div></div>
             <div id="mcp-execution-disclosure" style="font-size:.72rem;color:var(--muted);margin:6px 0"></div>
@@ -2099,6 +2103,7 @@
 <script src="/js/settings-catalog.js?v=v2"></script>
 <script src="/js/settings-signin.js?v=v1"></script>
 <script src="/js/settings-integrations.js?v=v5"></script>
+<script src="/js/settings-mailboxes.js?v=v1"></script>
 <script src="/js/settings-mcp.js?v=v2"></script>
 <script src="/js/settings-import-export.js?v=v1"></script>
 <script src="/js/settings-uploads.js?v=v1"></script>

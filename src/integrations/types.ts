@@ -72,6 +72,10 @@ export function transportTools(transport: IntegrationTransport): string[] {
  *  (connectors.ts). An MCP server is `mcp:<name>`. */
 export const integrationConnectorId = (integrationId: string): string => `integration:${integrationId}`;
 export const mcpConnectorId = (serverName: string): string => `mcp:${serverName}`;
+/** A mailbox's connector: the first mailbox is the Email connector itself
+ *  (`integration:email`); each further one is `integration:email:<id>`. */
+export const mailboxConnectorId = (mailboxId: string): string =>
+  mailboxId === "default" ? integrationConnectorId("email") : `${integrationConnectorId("email")}:${mailboxId}`;
 
 /**
  * Where an integration's credential goes on every request: the one statement

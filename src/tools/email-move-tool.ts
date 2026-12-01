@@ -15,7 +15,8 @@
  * Inbox label and adds "Receipts": the message is filed under that label.
  */
 import type { ToolDefinition, ToolResult } from "../types.js";
-import { getImapConfig, imapConfigured } from "./email-config.js";
+import { imapConfigured } from "./email-config.js";
+import { MAILBOX_PARAMETER, imapForCall } from "./email-mailbox-choice.js";
 import { argReader } from "./email-tool-args.js";
 import { MailboxOpenError, withSession, type ImapSession, type MailboxFolder } from "./email-imap.js";
 import {
@@ -67,6 +68,7 @@ export const emailMove: ToolDefinition = {
   parameters: {
     type: "object",
     properties: {
+      mailbox: MAILBOX_PARAMETER,
       uids: { type: "array", items: { type: "number" }, description: "Message UIDs to move, as returned FROM THE SAME FOLDER as `folder`" },
       folder: { type: "string", description: UIDS_FOLDER_PARAM_DESCRIPTION },
       destination: { type: "string", description: "The folder (Gmail: label) to file them in: a `path` from email_folders, or a new name with `create: true`" },
@@ -75,7 +77,7 @@ export const emailMove: ToolDefinition = {
     required: ["uids", "folder", "destination"],
   },
   async execute(args: Record<string, unknown>): Promise<ToolResult> {
-    const cfg = getImapConfig();
+    const cfg = imapForCall("email_move", args);
     if (typeof cfg === "string") return fail(cfg);
     const read = argReader(args);
     const uids = read.uids("uids");

@@ -12,6 +12,7 @@ import { handleSecretsRoutes } from "./secrets.js";
 import { handleIntegrationsRoutes } from "./integrations.js";
 import { handleIntegrationSignInRoutes } from "./integration-signin.js";
 import { handleAuthRoutes } from "./auth.js";
+import { handleMailboxRoutes } from "./mailboxes.js";
 
 const handlers: RouteHandler[] = [
   handleWhatsappRoutes,
@@ -31,6 +32,7 @@ const handlers: RouteHandler[] = [
   handleIntegrationSignInRoutes,
   handleIntegrationsRoutes,
   handleAuthRoutes,
+  handleMailboxRoutes,
 ];
 
 export const handleBridgeRoutes: RouteHandler = async (method, url, req, res, ctx, role) => {

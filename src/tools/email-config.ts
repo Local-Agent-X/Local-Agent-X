@@ -3,12 +3,56 @@ import { writeFileSync, readFileSync, existsSync, mkdirSync } from "node:fs";
 import { getLaxDir } from "../lax-data-dir.js";
 import { getSecretsStoreSingleton } from "../secrets.js";
 
-// Load email config from ~/.lax/email.json (set via Connected APIs UI) or env vars
-function loadEmailJson(): Record<string, string> {
+// Load email config from ~/.lax/email.json (set via Connected APIs UI) or env vars.
+//
+// The file holds one mailbox at its top level (the "default" one, as it always
+// has) and any others under `mailboxes`, keyed by id. Each extra mailbox has
+// the same non-secret keys; its passwords are vault entries of its own
+// (mailboxPasswordName), never another mailbox's and never the environment.
+function readEmailFile(): Record<string, unknown> {
   try {
-    const p = resolve(getLaxDir(), "email.json");
-    return JSON.parse(readFileSync(p, "utf-8"));
+    const parsed: unknown = JSON.parse(readFileSync(resolve(getLaxDir(), "email.json"), "utf-8"));
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed as Record<string, unknown> : {};
   } catch { return {}; }
+}
+
+/** The default mailbox's keys: the file's top-level string values. */
+function loadEmailJson(): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const [key, value] of Object.entries(readEmailFile())) if (typeof value === "string") out[key] = value;
+  return out;
+}
+
+/** The mailbox every caller that names none uses: the one email always had. */
+export const DEFAULT_MAILBOX = "default";
+
+const MAILBOX_ID = /^[a-z0-9][a-z0-9-]{0,23}$/;
+
+/** The extra mailboxes, each as its string keys plus `label`. */
+function storedMailboxes(): Record<string, Record<string, string>> {
+  const raw = readEmailFile().mailboxes;
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return {};
+  const out: Record<string, Record<string, string>> = {};
+  for (const [id, entry] of Object.entries(raw as Record<string, unknown>)) {
+    if (id === DEFAULT_MAILBOX || !MAILBOX_ID.test(id) || !entry || typeof entry !== "object") continue;
+    const fields: Record<string, string> = {};
+    for (const [key, value] of Object.entries(entry as Record<string, unknown>)) if (typeof value === "string") fields[key] = value;
+    out[id] = fields;
+  }
+  return out;
+}
+
+/** The vault entry an extra mailbox's SMTP or IMAP password is stored under
+ *  when Settings saves it. */
+export function mailboxPasswordName(mailboxId: string, kind: "SMTP" | "IMAP"): string {
+  return `EMAIL_${mailboxId.toUpperCase().replace(/-/g, "_")}_${kind}_PASS`;
+}
+
+/** The vault entry an extra mailbox reads its password from: the one
+ *  email_setup pointed it at (an entry the user already had, approved for the
+ *  mail host there), or the one Settings stores it under. */
+function extraPasswordName(mailboxId: string, kind: "SMTP" | "IMAP"): string {
+  return storedMailboxes()[mailboxId]?.[`${kind}_PASS_SECRET`]?.trim() || mailboxPasswordName(mailboxId, kind);
 }
 
 export function vault(key: string): string | undefined {
@@ -37,10 +81,69 @@ function resolvePasswordSecretName(kind: "SMTP" | "IMAP"): string {
   return `${kind}_PASS`;
 }
 
-/** The vault names email reads its two passwords under. Email finds them by
- *  name, so neither can be renamed out from under it. */
+/** The vault names email reads its passwords under, every mailbox's. Email
+ *  finds them by name, so none can be renamed out from under it. */
 export function emailPasswordSecretNames(): string[] {
-  return [resolvePasswordSecretName("SMTP"), resolvePasswordSecretName("IMAP")];
+  return [...new Set([DEFAULT_MAILBOX, ...Object.keys(storedMailboxes())].flatMap(mailboxPasswordSecretNames))];
+}
+
+/** The vault names one mailbox reads its passwords under. */
+export function mailboxPasswordSecretNames(mailboxId: string): string[] {
+  return mailboxId === DEFAULT_MAILBOX
+    ? [resolvePasswordSecretName("SMTP"), resolvePasswordSecretName("IMAP")]
+    : [extraPasswordName(mailboxId, "SMTP"), extraPasswordName(mailboxId, "IMAP")];
+}
+
+/** One mailbox's value for a key. The default mailbox reads as it always has
+ *  (vault, environment, file); an extra one reads only its own entry and its
+ *  own vault names. */
+function mailboxValue(mailboxId: string, key: string): string | undefined {
+  if (mailboxId === DEFAULT_MAILBOX) return env(key);
+  const stored = storedMailboxes()[mailboxId];
+  if (!stored) return undefined;
+  if (key === "SMTP_PASS" || key === "IMAP_PASS") return vault(extraPasswordName(mailboxId, key === "SMTP_PASS" ? "SMTP" : "IMAP"));
+  return stored[key] || undefined;
+}
+
+/** One connected mailbox, as Settings, an agent's switches and the tools name it. */
+export interface Mailbox {
+  id: string;
+  label: string;
+  /** Its own addresses: the From, and the logins when address-shaped. */
+  addresses: string[];
+}
+
+function addressesOf(mailboxId: string): string[] {
+  const out = new Set<string>();
+  for (const key of ["SMTP_FROM", "SMTP_USER", "IMAP_USER"]) {
+    const raw = mailboxValue(mailboxId, key);
+    if (!raw) continue;
+    // SMTP_FROM may be the display form `Name <addr@host>` — keep the address.
+    const angled = /<([^<>]+)>/.exec(raw);
+    const addr = (angled ? angled[1] : raw).trim().toLowerCase();
+    if (addr.includes("@")) out.add(addr);
+  }
+  return [...out];
+}
+
+/** Every mailbox that is set up: the default one first (when it has an
+ *  address), then the others in the order they were added. Reads no secret. */
+export function listMailboxes(): Mailbox[] {
+  const out: Mailbox[] = [];
+  const own = addressesOf(DEFAULT_MAILBOX);
+  if (own.length > 0) out.push({ id: DEFAULT_MAILBOX, label: loadEmailJson().MAILBOX_LABEL || own[0], addresses: own });
+  for (const [id, stored] of Object.entries(storedMailboxes())) {
+    const addresses = addressesOf(id);
+    out.push({ id, label: stored.label || addresses[0] || id, addresses });
+  }
+  return out;
+}
+
+/** The mailbox a name means: its id, its label or one of its addresses, in
+ *  any case. Undefined when no mailbox goes by it. */
+export function findMailbox(name: string): Mailbox | undefined {
+  const wanted = name.trim().toLowerCase();
+  return listMailboxes().find((mailbox) => mailbox.id === wanted || mailbox.label.toLowerCase() === wanted || mailbox.addresses.includes(wanted));
 }
 
 function env(key: string): string | undefined {
@@ -161,6 +264,73 @@ export function writeEmailCredentials(
   return null;
 }
 
+/** A new mailbox's id from its label: short, lowercase, and not one in use. */
+export function newMailboxId(label: string): string {
+  const base = label.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 20) || "mailbox";
+  const taken = new Set([DEFAULT_MAILBOX, ...Object.keys(storedMailboxes())]);
+  if (!taken.has(base)) return base;
+  for (let n = 2; ; n++) if (!taken.has(`${base}-${n}`)) return `${base}-${n}`;
+}
+
+function writeMailboxes(next: Record<string, Record<string, string>>): void {
+  const p = resolve(getLaxDir(), "email.json");
+  mkdirSync(resolve(getLaxDir()), { recursive: true });
+  const file = readEmailFile();
+  if (Object.keys(next).length > 0) file.mailboxes = next; else delete file.mailboxes;
+  writeFileSync(p, JSON.stringify(file, null, 2), { encoding: "utf-8", mode: 0o600 });
+}
+
+/** Save a mailbox's name and non-secret settings. The default mailbox keeps
+ *  its settings where they always were (writeEmailCredentials); an extra one
+ *  is merged into its own entry. Passwords are not taken here: the caller
+ *  stores them in the vault under mailboxPasswordSecretNames(). Returns an
+ *  error instead of writing when a key is not one email holds. */
+export function saveMailbox(mailboxId: string, label: string, values: Record<string, string>, vaultedSecretNames: string[] = []): { error: string } | null {
+  const name = label.trim().slice(0, 60);
+  if (mailboxId === DEFAULT_MAILBOX) {
+    const failed = writeEmailCredentials(values, vaultedSecretNames);
+    if (failed) return failed;
+    if (name) writeEmailJson({ MAILBOX_LABEL: name });
+    return null;
+  }
+  if (!MAILBOX_ID.test(mailboxId)) return { error: `"${mailboxId}" is not a mailbox id` };
+  const unknown = Object.keys(values).filter((key) => !EMAIL_CONFIG_KEYS.has(key));
+  if (unknown.length > 0) return { error: `Email configuration has no field named ${unknown.join(", ")}` };
+  const all = storedMailboxes();
+  all[mailboxId] = { ...all[mailboxId], ...values, ...(name ? { label: name } : {}) };
+  writeMailboxes(all);
+  return null;
+}
+
+/** email_setup's write, after the vault has approved each password for its
+ *  mail host: the settings and the vault entries the passwords are read from.
+ *  Pointers are accepted only here, never from Settings (see EMAIL_CONFIG_KEYS). */
+export function writeMailboxSetup(mailboxId: string, label: string, patch: Record<string, string>): void {
+  const name = label.trim().slice(0, 60);
+  if (mailboxId === DEFAULT_MAILBOX) {
+    writeEmailJson(name ? { ...patch, MAILBOX_LABEL: name } : patch);
+    return;
+  }
+  if (!MAILBOX_ID.test(mailboxId)) throw new Error(`"${mailboxId}" is not a mailbox id`);
+  const all = storedMailboxes();
+  all[mailboxId] = { ...all[mailboxId], ...patch, ...(name ? { label: name } : {}) };
+  writeMailboxes(all);
+}
+
+/** Remove an extra mailbox's settings and return the vault names its
+ *  passwords were under, for the caller to delete. The default mailbox is
+ *  removed by uninstalling Email, not here. */
+export function removeMailbox(mailboxId: string): string[] | { error: string } {
+  if (mailboxId === DEFAULT_MAILBOX) return { error: "the first mailbox is removed from Settings → Connected APIs → Email" };
+  const all = storedMailboxes();
+  if (!all[mailboxId]) return { error: `no mailbox "${mailboxId}"` };
+  delete all[mailboxId];
+  writeMailboxes(all);
+  // Only the entries made for this mailbox: one email_setup pointed it at
+  // was the user's before, and may be in use elsewhere.
+  return [mailboxPasswordName(mailboxId, "SMTP"), mailboxPasswordName(mailboxId, "IMAP")];
+}
+
 /**
  * The account's own email address(es) — the configured SMTP identity (from +
  * login user, plus the IMAP login when address-shaped). The egress guard treats
@@ -169,34 +339,42 @@ export function writeEmailCredentials(
  * vault, so it is safe to call from a scan path.
  */
 export function getOwnEmailAddresses(): string[] {
-  const out = new Set<string>();
-  for (const key of ["SMTP_FROM", "SMTP_USER", "IMAP_USER"]) {
-    const raw = env(key);
-    if (!raw) continue;
-    // SMTP_FROM may be the display form `Name <addr@host>` — keep the address.
-    const angled = /<([^<>]+)>/.exec(raw);
-    const addr = (angled ? angled[1] : raw).trim().toLowerCase();
-    if (addr.includes("@")) out.add(addr);
-  }
+  // Every mailbox's: mail from one of the user's mailboxes to another is the
+  // user writing to themself, not a send to someone new.
+  const out = new Set(addressesOf(DEFAULT_MAILBOX));
+  for (const id of Object.keys(storedMailboxes())) for (const address of addressesOf(id)) out.add(address);
   return [...out];
 }
 
 /** The From address email_send puts on outgoing mail — the email_setup /
  *  Settings-stored value, env fallback. Read-only (no vault). */
-export function getSmtpFrom(): string | undefined {
-  return env("SMTP_FROM");
+export function getSmtpFrom(mailboxId: string = DEFAULT_MAILBOX): string | undefined {
+  return mailboxValue(mailboxId, "SMTP_FROM");
 }
 
-export function getSmtpConfig(): { host: string; port: number; user: string; pass: string; from: string } | string {
-  const host = env("SMTP_HOST");
-  const user = env("SMTP_USER");
-  const pass = env("SMTP_PASS");
-  const from = env("SMTP_FROM");
+/** Where a mailbox's missing settings are put right, for the error text. */
+function setupHint(mailboxId: string): string {
+  return mailboxId === DEFAULT_MAILBOX
+    ? "Go to Settings → Connected APIs → Email (SMTP/IMAP) to set up, or set env vars"
+    : `Mailbox "${mailboxId}" is missing settings; fix it in Settings → Email`;
+}
+
+export function getSmtpConfig(mailboxId: string = DEFAULT_MAILBOX): { host: string; port: number; user: string; pass: string; from: string } | string {
+  const host = mailboxValue(mailboxId, "SMTP_HOST");
+  const user = mailboxValue(mailboxId, "SMTP_USER");
+  const pass = mailboxValue(mailboxId, "SMTP_PASS");
+  const from = mailboxValue(mailboxId, "SMTP_FROM");
   if (!host || !user || !pass || !from) {
     const missing = [!host && "SMTP_HOST", !user && "SMTP_USER", !pass && "SMTP_PASS", !from && "SMTP_FROM"].filter(Boolean);
-    return `Email not configured. Go to Settings → Connected APIs → Email (SMTP/IMAP) to set up, or set env vars: ${missing.join(", ")}`;
+    return `Email not configured. ${setupHint(mailboxId)}: ${missing.join(", ")}`;
   }
-  return { host, port: Number(env("SMTP_PORT")) || 587, user, pass, from };
+  return { host, port: Number(mailboxValue(mailboxId, "SMTP_PORT")) || 587, user, pass, from };
+}
+
+/** Can some mailbox send? What the send tool's availability asks. */
+export function smtpConfigured(mailboxId?: string): boolean {
+  const ids = mailboxId ? [mailboxId] : [DEFAULT_MAILBOX, ...Object.keys(storedMailboxes())];
+  return ids.some((id) => typeof getSmtpConfig(id) !== "string");
 }
 
 /**
@@ -221,23 +399,25 @@ export function getSmtpConfig(): { host: string; port: number; user: string; pas
  * every call so a mailbox the user just configured is usable immediately (see
  * tool-search.ts on why the availability pass is not cached).
  */
-export function imapConfigured(): boolean {
-  return typeof getImapConfig() !== "string";
+export function imapConfigured(mailboxId?: string): boolean {
+  // No mailbox named: can any mailbox be read (a tool's availability).
+  const ids = mailboxId ? [mailboxId] : [DEFAULT_MAILBOX, ...Object.keys(storedMailboxes())];
+  return ids.some((id) => typeof getImapConfig(id) !== "string");
 }
 
-export function getImapConfig(): { host: string; port: number; user: string; pass: string } | string {
-  const host = env("IMAP_HOST");
-  const user = env("IMAP_USER");
-  const pass = env("IMAP_PASS");
+export function getImapConfig(mailboxId: string = DEFAULT_MAILBOX): { host: string; port: number; user: string; pass: string } | string {
+  const host = mailboxValue(mailboxId, "IMAP_HOST");
+  const user = mailboxValue(mailboxId, "IMAP_USER");
+  const pass = mailboxValue(mailboxId, "IMAP_PASS");
   if (!host || !user || !pass) {
     const missing = [!host && "IMAP_HOST", !user && "IMAP_USER", !pass && "IMAP_PASS"].filter(Boolean);
-    return `Email reading not configured. Go to Settings → Connected APIs → Email (SMTP/IMAP) to set up, or set env vars: ${missing.join(", ")}`;
+    return `Email reading not configured. ${setupHint(mailboxId)}: ${missing.join(", ")}`;
   }
-  const port = Number(env("IMAP_PORT")) || 993;
+  const port = Number(mailboxValue(mailboxId, "IMAP_PORT")) || 993;
   // The password leaves the machine on every session open, so the vault's
   // destination ladder (ADR 0005) runs here too. A read tool has no approval
   // card to raise; email_setup is where the user approves the host.
-  const secretName = resolvePasswordSecretName("IMAP");
+  const secretName = mailboxId === DEFAULT_MAILBOX ? resolvePasswordSecretName("IMAP") : extraPasswordName(mailboxId, "IMAP");
   const store = getSecretsStoreSingleton();
   if (store?.has(secretName) && store.destinationDecision(secretName, `imap://${host}:${port}`) === "ask") {
     return `The vault secret "${secretName}" is not approved for imap://${host}:${port}. Run email_setup with that host (the user approves it once); reading is refused until then.`;

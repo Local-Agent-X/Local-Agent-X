@@ -129,6 +129,10 @@ export interface BoundAgentSource {
   secretRefusal(agentId: string, secretName: string, jobId?: string): string | undefined;
   /** The connectors switched on for this agent (integrations/connectors.ts ids). */
   connectors(agentId: string, jobId?: string): readonly string[];
+  /** The mailboxes (tools/email-config.ts ids) whose switch is on for this
+   *  agent and lets it use this mail tool, in the order the user's mailboxes
+   *  are listed. */
+  mailboxes?(agentId: string, toolName: string, jobId?: string): readonly string[];
   /** Who the agent is, as its chat's prompt says it; undefined when it is gone. */
   identity(agentId: string): string | undefined;
   /** The agent's name and icon, and the job's name when a run is for one, as
@@ -235,6 +239,13 @@ export function boundAgentSecretRefusal(secretName: string, sessionId: string | 
 export function boundAgentConnectors(sessionId: string | undefined): ReadonlySet<string> | undefined {
   const binding = sessionId ? agentBindings().get(sessionId) : null;
   return binding ? new Set(source?.connectors(binding.agentId, binding.run?.jobId) ?? []) : undefined;
+}
+
+/** The mailboxes a personal agent's session may use this mail tool on;
+ *  undefined for every other session (which may use every mailbox). */
+export function boundAgentMailboxes(sessionId: string | undefined, toolName: string): readonly string[] | undefined {
+  const binding = sessionId ? agentBindings().get(sessionId) : null;
+  return binding ? source?.mailboxes?.(binding.agentId, toolName, binding.run?.jobId) ?? [] : undefined;
 }
 
 /** The identity section of a bound chat's prompt; empty for every other session. */

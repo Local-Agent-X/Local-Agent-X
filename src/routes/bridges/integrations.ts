@@ -10,7 +10,7 @@ import { forgetAppToken } from "../../integrations/app-tokens.js";
 import { laxOAuthClient } from "../../integrations/oauth-clients.js";
 import { revokeSignIn } from "../../integrations/oauth-signin.js";
 import { getMessagingChannelDefinition, messagingChannelIds } from "../../session/channel-registry.js";
-import { getImapConfig, getSmtpConfig, imapConfigured, ownsEmailConfig, writeEmailCredentials } from "../../tools/email-config.js";
+import { DEFAULT_MAILBOX, getImapConfig, getSmtpConfig, imapConfigured, ownsEmailConfig, writeEmailCredentials } from "../../tools/email-config.js";
 import { isSecretRequirement } from "../../credentials/requirements.js";
 import { apiHostOf, resolveInstallValues, type InstallBody } from "./integration-install.js";
 
@@ -60,12 +60,13 @@ async function testNonHttpTransport(
  * declaration, so this adds no reach: it is the identical connection
  * `email_send` already makes with the identical credential.
  */
-async function testSmtpMailbox(
+export async function testSmtpMailbox(
   transport: Exclude<IntegrationTransport, "http">,
+  mailboxId: string = DEFAULT_MAILBOX,
 ): Promise<Record<string, unknown>> {
-  const cfg = getSmtpConfig();
+  const cfg = getSmtpConfig(mailboxId);
   // A read-only mailbox (IMAP set up, no SMTP) is tested by reading its folder list.
-  if (typeof cfg === "string" && imapConfigured()) return testImapMailbox(transport);
+  if (typeof cfg === "string" && imapConfigured(mailboxId)) return testImapMailbox(transport, mailboxId);
   if (typeof cfg === "string") return { ok: false, transport, error: cfg };
   try {
     // nodemailer loads with the first SMTP check or send, not at server start.
@@ -88,8 +89,8 @@ async function testSmtpMailbox(
 }
 
 /** The IMAP login behind a read-only mailbox's "test": one folder listing. */
-async function testImapMailbox(transport: Exclude<IntegrationTransport, "http">): Promise<Record<string, unknown>> {
-  const cfg = getImapConfig();
+async function testImapMailbox(transport: Exclude<IntegrationTransport, "http">, mailboxId: string = DEFAULT_MAILBOX): Promise<Record<string, unknown>> {
+  const cfg = getImapConfig(mailboxId);
   if (typeof cfg === "string") return { ok: false, transport, error: cfg };
   try {
     const { listFolders } = await import("../../tools/email-imap.js");

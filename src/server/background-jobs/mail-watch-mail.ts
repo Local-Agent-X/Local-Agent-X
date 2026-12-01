@@ -3,21 +3,30 @@
 // has written to. Read-only by construction: it calls only the search, fetch
 // and list operations of src/tools/email-imap.ts, the one owner of IMAP.
 
-import { getImapConfig, getOwnEmailAddresses, imapConfigured } from "../../tools/email-config.js";
+import { getImapConfig, getOwnEmailAddresses, listMailboxes } from "../../tools/email-config.js";
 import { withSession, type EmailSummary, type ImapCredentials, type ImapSession } from "../../tools/email-imap.js";
 import type { MailCheckpoint, MailWatchState } from "./mail-watch-state.js";
 
-/** One mailbox the watcher reads. Every connected account is one; LAX
- *  connects a single IMAP account today, and a second is one more entry. */
+/** One mailbox the watcher reads: every mailbox that can be read is one.
+ *  `id` is its login, lowercased (what the watcher's saved state is keyed
+ *  by); `mailbox` and `label` say which of the user's mailboxes it is. */
 export interface MailAccount {
   id: string;
   creds: ImapCredentials;
+  mailbox?: string;
+  label?: string;
 }
 
 export function mailAccounts(): MailAccount[] {
-  if (!imapConfigured()) return [];
-  const cfg = getImapConfig();
-  return typeof cfg === "string" ? [] : [{ id: cfg.user.toLowerCase(), creds: cfg }];
+  const out: MailAccount[] = [];
+  const mailboxes = listMailboxes();
+  for (const mailbox of mailboxes) {
+    const cfg = getImapConfig(mailbox.id);
+    if (typeof cfg === "string" || out.some((account) => account.id === cfg.user.toLowerCase())) continue;
+    // Named only when there is more than one: with one, saying which is noise.
+    out.push({ id: cfg.user.toLowerCase(), creds: cfg, mailbox: mailbox.id, ...(mailboxes.length > 1 ? { label: mailbox.label } : {}) });
+  }
+  return out;
 }
 
 /** Messages read per account per pass; anything beyond is counted, not read. */

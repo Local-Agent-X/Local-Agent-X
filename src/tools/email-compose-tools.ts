@@ -1,5 +1,18 @@
 import type { ServerEvent, ToolDefinition, ToolResult } from "../types.js";
-import { getSmtpFrom, vault, writeEmailJson } from "./email-config.js";
+import { DEFAULT_MAILBOX, findMailbox, getSmtpFrom, mailboxPasswordName, newMailboxId, vault, writeMailboxSetup } from "./email-config.js";
+import { MAILBOX_PARAMETER, chooseMailbox } from "./email-mailbox-choice.js";
+
+/** The mailbox email_setup writes: the first one when none is named, the one
+ *  going by the name, or a new one by that name. */
+function mailboxToSetUp(name: unknown): { id: string; label: string; secretName(kind: "SMTP" | "IMAP"): string } {
+  const label = typeof name === "string" ? name.trim() : "";
+  const id = !label ? DEFAULT_MAILBOX : findMailbox(label)?.id ?? newMailboxId(label);
+  return {
+    id,
+    label,
+    secretName: (kind) => id === DEFAULT_MAILBOX ? `${kind}_PASS` : mailboxPasswordName(id, kind),
+  };
+}
 import { getSecretsStoreSingleton } from "../secrets.js";
 import { gateSecretDestinations } from "../secret-destination-gate.js";
 import { sessionIdOf } from "../tool-execution/internal-args.js";
@@ -13,6 +26,7 @@ export const emailDraft: ToolDefinition = {
       to: { type: "string", description: "Recipient email address" },
       subject: { type: "string", description: "Email subject line" },
       body: { type: "string", description: "Email body text" },
+      mailbox: MAILBOX_PARAMETER,
     },
     required: ["to", "subject", "body"],
   },
@@ -20,7 +34,10 @@ export const emailDraft: ToolDefinition = {
     const to = String(args.to);
     const subject = String(args.subject);
     const body = String(args.body);
-    const from = getSmtpFrom() || "(not configured — run email_setup)";
+    // The From the send would use: the draft is checked against the same mailbox.
+    const choice = chooseMailbox(sessionIdOf(args), "email_send", args.mailbox);
+    if ("error" in choice) return { content: choice.error, isError: true };
+    const from = getSmtpFrom(choice.id) || "(not configured — run email_setup)";
     const draft = `From: ${from}\nTo: ${to}\nSubject: ${subject}\n\n${body}`;
     return { content: draft, metadata: { status: "draft", to, subject } };
   },
@@ -50,19 +67,21 @@ export const emailSetup: ToolDefinition = {
       imap_user: { type: "string", description: "Optional. IMAP username. Defaults to smtp_user if omitted." },
       imap_secret_name: { type: "string", description: "Vault secret name for the IMAP password. Default: IMAP_PASS. Often the same as smtp_secret_name on Fastmail." },
       verify: { type: "boolean", description: "If true (default), attempt a test connection to SMTP before finalizing config. Prevents bad creds from being silently accepted." },
+      mailbox: { type: "string", description: "Optional. Which mailbox this sets up, by name (e.g. 'Travel'). Leave it out for the first mailbox; a name no mailbox has adds a new one by that name. A new mailbox's passwords default to its own vault entries (EMAIL_<NAME>_SMTP_PASS / _IMAP_PASS)." },
     },
     required: ["smtp_host", "smtp_user", "smtp_from"],
   },
   async execute(args: Record<string, unknown>): Promise<ToolResult> {
+    const target = mailboxToSetUp(args.mailbox);
     const smtpHost = String(args.smtp_host);
     const smtpPort = Number(args.smtp_port) || 587;
     const smtpUser = String(args.smtp_user);
     const smtpFrom = String(args.smtp_from);
-    const smtpSecretName = args.smtp_secret_name ? String(args.smtp_secret_name).trim() : "SMTP_PASS";
+    const smtpSecretName = args.smtp_secret_name ? String(args.smtp_secret_name).trim() : target.secretName("SMTP");
     const imapHost = args.imap_host ? String(args.imap_host) : undefined;
     const imapPort = Number(args.imap_port) || 993;
     const imapUser = args.imap_user ? String(args.imap_user) : smtpUser;
-    const imapSecretName = args.imap_secret_name ? String(args.imap_secret_name).trim() : (imapHost ? "IMAP_PASS" : undefined);
+    const imapSecretName = args.imap_secret_name ? String(args.imap_secret_name).trim() : (imapHost ? target.secretName("IMAP") : undefined);
     const verify = args.verify === false ? false : true;
 
     const smtpPass = vault(smtpSecretName);
@@ -113,7 +132,7 @@ export const emailSetup: ToolDefinition = {
       if (imapSecretName) patch.IMAP_PASS_SECRET = imapSecretName;
     }
     try {
-      writeEmailJson(patch);
+      writeMailboxSetup(target.id, target.label, patch);
     } catch (e) {
       return { content: `Config write failed: ${(e as Error).message}`, isError: true };
     }

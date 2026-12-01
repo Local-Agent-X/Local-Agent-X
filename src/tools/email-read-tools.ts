@@ -1,5 +1,6 @@
 import type { ToolDefinition, ToolResult } from "../types.js";
-import { getImapConfig, imapConfigured } from "./email-config.js";
+import { imapConfigured } from "./email-config.js";
+import { MAILBOX_PARAMETER, imapForCall } from "./email-mailbox-choice.js";
 import { argReader } from "./email-tool-args.js";
 import {
   fetchBody,
@@ -58,6 +59,7 @@ export const emailRead: ToolDefinition = {
   parameters: {
     type: "object",
     properties: {
+      mailbox: MAILBOX_PARAMETER,
       folder: { type: "string", description: "Mailbox folder (default: INBOX)" },
       limit: { type: "number", description: "Maximum messages to return (default: 10)" },
       unread_only: { type: "boolean", description: "Only return unread messages" },
@@ -65,7 +67,7 @@ export const emailRead: ToolDefinition = {
     required: [],
   },
   async execute(args: Record<string, unknown>): Promise<ToolResult> {
-    const cfg = getImapConfig();
+    const cfg = imapForCall("email_read", args);
     if (typeof cfg === "string") return { content: cfg, isError: true };
     const read = argReader(args);
     const folder = read.text("folder") || "INBOX";
@@ -92,6 +94,7 @@ export const emailSearch: ToolDefinition = {
   parameters: {
     type: "object",
     properties: {
+      mailbox: MAILBOX_PARAMETER,
       query: { type: "string", description: "Free-text: matches subject OR sender" },
       from: { type: "string", description: "Sender address or name contains this" },
       subject: { type: "string", description: "Subject contains this" },
@@ -105,7 +108,7 @@ export const emailSearch: ToolDefinition = {
     required: [],
   },
   async execute(args: Record<string, unknown>): Promise<ToolResult> {
-    const cfg = getImapConfig();
+    const cfg = imapForCall("email_search", args);
     if (typeof cfg === "string") return { content: cfg, isError: true };
     const read = argReader(args);
     const folder = read.text("folder") || "INBOX";
@@ -164,13 +167,14 @@ export const emailReadMessage: ToolDefinition = {
   parameters: {
     type: "object",
     properties: {
+      mailbox: MAILBOX_PARAMETER,
       uid: { type: "number", description: "UID of the message, as returned by email_read or email_search" },
       folder: { type: "string", description: "Mailbox folder the uid belongs to (default: INBOX)" },
     },
     required: ["uid"],
   },
   async execute(args: Record<string, unknown>): Promise<ToolResult> {
-    const cfg = getImapConfig();
+    const cfg = imapForCall("email_read_message", args);
     if (typeof cfg === "string") return { content: cfg, isError: true };
     const read = argReader(args);
     const uid = read.count("uid", 0);

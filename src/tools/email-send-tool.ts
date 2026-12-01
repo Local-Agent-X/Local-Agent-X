@@ -3,9 +3,10 @@ import { basename } from "node:path";
 import type { ToolDefinition, ToolResult } from "../types.js";
 import { canonicalizeAttachmentPath } from "./http-egress-guard.js";
 import { fingerprintOf } from "./idempotency.js";
-import { getSmtpConfig } from "./email-config.js";
+import { smtpConfigured } from "./email-config.js";
+import { MAILBOX_PARAMETER, imapForCall, smtpForCall } from "./email-mailbox-choice.js";
 import { addressesIn, recordSent } from "./email-sent-log.js";
-import { repeatSendReason } from "./email-repeat-check.js";
+import { repeatCheckDepsFor, repeatSendReason } from "./email-repeat-check.js";
 import { resolveAgentPath, sessionIdOf } from "../workspace/paths.js";
 import { htmlToText } from "../app-renderer/sanitize.js";
 import { EgressPayloadBlocked, assertMailSendAllowed } from "../net/egress-send.js";
@@ -152,7 +153,7 @@ export const emailSend: ToolDefinition = {
   // credentials are OPTIONAL, so a send-only user has a genuinely working
   // email_send and it must not be hidden because they never set up reading.
   // email_setup is deliberately NOT gated â€” it is how the user gets here.
-  available: () => typeof getSmtpConfig() !== "string",
+  available: () => smtpConfigured(),
   description: 'Send an email via the user\'s configured IMAP/SMTP mailbox (set up with email_setup). ' +
     'Example: to="alice@example.com", subject="Meeting Notes", body="Hi Alice,\\nAttached are the notes.\\nBest, Bob"',
   parameters: {
@@ -167,6 +168,7 @@ export const emailSend: ToolDefinition = {
       in_reply_to: { type: "string", description: "Message-ID of the email being replied to â€” the `messageId` field returned by email_read/email_search. Threads the reply into the existing conversation instead of starting a new one, and prefixes the subject with 'Re: '." },
       references: { type: "string", description: "Optional. The parent message's own References header (space-separated Message-IDs), if known. Improves threading depth; the parent's Message-ID is appended automatically." },
       attachments: { type: "string", description: "JSON array of file paths to attach" },
+      mailbox: MAILBOX_PARAMETER,
     },
     required: ["to", "subject"],
   },
@@ -174,11 +176,11 @@ export const emailSend: ToolDefinition = {
   // first (email-repeat-check.ts): code finds the candidate, a model judges it.
   confirmWithUser: (args) => {
     const composed = composeEmail(args);
-    return "error" in composed ? null : repeatSendReason(composed, emailFingerprint(composed));
+    return "error" in composed ? null : repeatSendReason(composed, emailFingerprint(composed), repeatCheckDepsFor(() => imapForCall("email_send", args)));
   },
   describeCall: (args) => `Email ${String(args.to ?? "")}: "${String(args.subject ?? "")}"`,
   async execute(args: Record<string, unknown>): Promise<ToolResult> {
-    const cfg = getSmtpConfig();
+    const cfg = smtpForCall("email_send", args);
     if (typeof cfg === "string") return { content: cfg, isError: true };
     const composed = composeEmail(args);
     if ("error" in composed) return { content: composed.error, isError: true };

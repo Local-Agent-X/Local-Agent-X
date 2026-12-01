@@ -37,7 +37,8 @@
  * imapflow: a hand-rolled COPY would put the failure back in our own code.
  */
 import type { ToolDefinition, ToolResult } from "../types.js";
-import { getImapConfig, imapConfigured } from "./email-config.js";
+import { imapConfigured } from "./email-config.js";
+import { MAILBOX_PARAMETER, imapForCall } from "./email-mailbox-choice.js";
 import { argReader } from "./email-tool-args.js";
 import {
   buildSearchQuery,
@@ -93,6 +94,7 @@ export const emailDelete: ToolDefinition = {
   parameters: {
     type: "object",
     properties: {
+      mailbox: MAILBOX_PARAMETER,
       uids: { type: "array", items: { type: "number" }, description: "Exact message UIDs to delete, as returned by email_read / email_search FROM THE SAME FOLDER as `folder`, which becomes required. Cannot be combined with the search filters." },
       query: { type: "string", description: "Free-text: matches subject OR sender" },
       from: { type: "string", description: "Sender address or name contains this" },
@@ -108,7 +110,7 @@ export const emailDelete: ToolDefinition = {
     required: [],
   },
   async execute(args: Record<string, unknown>): Promise<ToolResult> {
-    const cfg = getImapConfig();
+    const cfg = imapForCall("email_delete", args);
     if (typeof cfg === "string") return fail(cfg);
     const read = argReader(args);
     const batch = cappedBatch(read);

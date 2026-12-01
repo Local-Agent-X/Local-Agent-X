@@ -159,12 +159,15 @@ export function mailAlertKey(account: string, messageId: string): string {
 
 export function inboxImportantMail(m: {
   account: string; id: string; from: string; subject: string; why: string; travel: boolean;
+  /** Which of the user's mailboxes it came to, when they have more than one. */
+  mailbox?: string;
 }): boolean {
   const sender = m.from.replace(/\s*<[^<>]*>\s*$/, "").trim() || m.from;
+  const where = m.mailbox ? ` In your ${m.mailbox} mailbox.` : "";
   return postToInbox({
     kind: "agent-message",
     title: clip(`${sender}: ${m.subject}`, 120),
-    body: `${m.why}\n\nFrom ${m.from}, "${m.subject}". Ask in chat to read or answer it.`,
+    body: `${m.why}\n\nFrom ${m.from}, "${m.subject}".${where} Ask in chat to read or answer it.`,
     needsYou: false,
     key: mailAlertKey(m.account, m.id),
     // The user says whether it was worth telling them (mail-watch-ratings.ts).

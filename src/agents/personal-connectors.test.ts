@@ -4,7 +4,7 @@
  * host. Off takes only that agent's access away: nothing about the connection
  * is touched.
  */
-import { mkdtempSync, readFileSync, existsSync } from "node:fs";
+import { mkdtempSync, readFileSync, existsSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -18,7 +18,7 @@ const { connectedConnectors } = await import("../integrations/connectors.js");
 const { transportTools } = await import("../integrations/types.js");
 const { MCPManager } = await import("../mcp-client/index.js");
 const { recordMcpServerTools, forgetMcpServerTools } = await import("../mcp-client/tool-facts.js");
-const { boundAgentConnectors, boundAgentSecretRefusal } = await import("../session/agent-binding.js");
+const { boundAgentConnectors, boundAgentMailboxes, boundAgentSecretRefusal } = await import("../session/agent-binding.js");
 const { checkSessionPolicy } = await import("../session/policy.js");
 const { hiddenForSession, toolsTagged } = await import("../tool-registry.js");
 const { gateSecretDestinations } = await import("../secret-destination-gate.js");
@@ -109,6 +109,43 @@ describe("what is connected to LAX", () => {
   it("is empty before the server has registered its integrations", () => {
     setActiveIntegrationRegistry(null);
     expect(connectedConnectors().map((c) => c.kind)).toEqual(["mcp", "mcp"]);
+  });
+});
+
+describe("several mailboxes", () => {
+  const emailFile = join(dataDir, "email.json");
+  beforeEach(() => {
+    writeFileSync(emailFile, JSON.stringify({
+      SMTP_HOST: "smtp.home.test", SMTP_USER: "me@home.test", SMTP_FROM: "me@home.test",
+      mailboxes: { travel: { label: "Travel", SMTP_HOST: "smtp.trips.test", SMTP_USER: "trips@trips.test", SMTP_FROM: "trips@trips.test" } },
+    }));
+  });
+  afterEach(() => rmSync(emailFile, { force: true }));
+
+  it("each further mailbox is a connector of its own, with only its own passwords", () => {
+    const connected = connectedConnectors();
+    expect(connected.find((c) => c.id === "integration:email")?.mailbox).toBe("default");
+    const travel = connected.find((c) => c.id === "integration:email:travel")!;
+    expect(travel).toMatchObject({ mailbox: "travel", name: expect.stringContaining("Travel") });
+    expect(travel.secrets).toEqual(["EMAIL_TRAVEL_SMTP_PASS", "EMAIL_TRAVEL_IMAP_PASS"]);
+    expect(EMAIL_TOOLS.every((tool) => travel.carries(tool))).toBe(true);
+  });
+
+  it("an agent given one mailbox uses that one, with its passwords, and not the other's", () => {
+    const { id, chatId } = steve();
+    turnOn(id, "integration:email:travel");
+    expect(boundAgentMailboxes(chatId, "email_send")).toEqual(["travel"]);
+    expect(boundAgentSecretRefusal("EMAIL_TRAVEL_SMTP_PASS", chatId)).toBeUndefined();
+    expect(boundAgentSecretRefusal("SMTP_PASS", chatId)).toMatch(/belongs to no service/);
+    // The mail tools are its tools: some mailbox carries them.
+    expect(checkSessionPolicy(chatId, "email_send", {})).toBeNull();
+  });
+
+  it("a mailbox left read-only for the agent is not one it sends from", () => {
+    const { id, chatId } = steve();
+    personal.updatePersonalAgent(id, { connectors: ["integration:email", "integration:email:travel"], connectorTools: { "integration:email:travel": ["email_read"] } });
+    expect(boundAgentMailboxes(chatId, "email_send")).toEqual(["default"]);
+    expect(boundAgentMailboxes(chatId, "email_read")).toEqual(["default", "travel"]);
   });
 });
 

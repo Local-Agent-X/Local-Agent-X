@@ -12,6 +12,8 @@ function refreshChangedPanels(msg) {
   if (msg.settings.personalAgents && window.laxPersonalAgents) window.laxPersonalAgents.refresh();
   // A Discord or Slack bot was connected, disconnected or given an owner (settings-bot-channels.js).
   if (msg.settings.botChannels && window.laxBotChannels) window.laxBotChannels.refresh(msg.settings.botChannels);
+  // A mailbox was added, renamed or removed (settings-mailboxes.js).
+  if (msg.settings.mailboxes && window.laxMailboxes) window.laxMailboxes.refresh();
   // One chat's own model changed (chat-model-pin.js): redraw if it is on screen.
   if (msg.settings.sessionModel && typeof laxOnSessionModelChanged === 'function') laxOnSessionModelChanged(msg.settings.sessionModel);
 }

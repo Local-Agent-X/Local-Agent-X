@@ -12,7 +12,8 @@
  * function only issues LIST. No create, rename, subscribe, or delete lives here.
  */
 import type { ToolDefinition, ToolResult } from "../types.js";
-import { getImapConfig, imapConfigured } from "./email-config.js";
+import { imapConfigured } from "./email-config.js";
+import { MAILBOX_PARAMETER, imapForCall } from "./email-mailbox-choice.js";
 import { listFolders, type MailboxFolder } from "./email-imap.js";
 
 /* `imapConfigured` is the SAME function the read tools use, imported from the
@@ -60,9 +61,9 @@ export const emailFolders: ToolDefinition = {
     "label), `specialUse` (the standard role, e.g. \"\\\\Trash\", \"\\\\Sent\", \"\\\\Drafts\", \"\\\\Junk\" — " +
     "null for ordinary folders), and `subscribed`. Identify Trash, Sent, Drafts and Junk by `specialUse`, " +
     "never by name: providers localise and rename them. Read-only; creates and changes nothing.",
-  parameters: { type: "object", properties: {}, required: [] },
-  async execute(): Promise<ToolResult> {
-    const cfg = getImapConfig();
+  parameters: { type: "object", properties: { mailbox: MAILBOX_PARAMETER }, required: [] },
+  async execute(args: Record<string, unknown>): Promise<ToolResult> {
+    const cfg = imapForCall("email_folders", args);
     if (typeof cfg === "string") return { content: cfg, isError: true };
     try {
       const folders = (await listFolders(cfg)).sort(byUsefulness);

@@ -390,6 +390,11 @@ setBoundAgentSource({
     const template = AgentTemplateStore.getInstance().get(agentId);
     return isPersonalAgent(template) ? connectorsFor(template.personal, jobId).map((connector) => connector.id) : [];
   },
+  mailboxes(agentId, toolName, jobId) {
+    const template = AgentTemplateStore.getInstance().get(agentId);
+    if (!isPersonalAgent(template)) return [];
+    return connectorsFor(template.personal, jobId).flatMap((connector) => connector.mailbox && connector.carries(toolName) ? [connector.mailbox] : []);
+  },
   identity(agentId) {
     const template = AgentTemplateStore.getInstance().get(agentId);
     return isPersonalAgent(template) ? personalAgentIdentity(template) : undefined;

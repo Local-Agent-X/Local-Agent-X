@@ -31,11 +31,8 @@ const SITES: Record<string, { how: How; why: string }> = {
   "src/tools/process-tools-defs.ts": { how: "behind", why: "process_start / process_restart: their secret_env passed secretEnvGate" },
   "src/tools/email-config.ts": { how: "behind", why: "the mail credentials' one reader, reached from an agent only through the mail tools below" },
   "src/tools/email-send-tool.ts": { how: "tool", why: "a mail tool: held only with the email connector on" },
-  "src/tools/email-read-tools.ts": { how: "tool", why: "a mail tool: held only with the email connector on" },
-  "src/tools/email-folder-tools.ts": { how: "tool", why: "a mail tool: held only with the email connector on" },
-  "src/tools/email-mark-tool.ts": { how: "tool", why: "a mail tool: held only with the email connector on" },
-  "src/tools/email-mutate-tools.ts": { how: "tool", why: "a mail tool: held only with the email connector on" },
-  "src/tools/email-move-tool.ts": { how: "tool", why: "a mail tool: held only with the email connector on" },
+  // Every mail tool reaches its mailbox's credentials through this one file.
+  "src/tools/email-mailbox-choice.ts": { how: "asks", why: "which mailbox a mail tool's call uses: a mailbox switched on for the agent, and its password then asked of the vault rule" },
   "src/tools/email-repeat-check.ts": { how: "behind", why: "the repeat-send check inside email_send, which is a mail tool" },
   "src/mcp-client/placeholders.ts": { how: "tool", why: "a remote MCP server's headers, resolved at each send and only for destinations the user approved; a personal agent holds a server's tools only with its mcp:<server> connector on" },
   // Every personal agent holds the browser. It does not hold the fill tool
@@ -44,6 +41,7 @@ const SITES: Record<string, { how: How; why: string }> = {
   "src/cron/secret-plan-card.ts": { how: "outside", why: "the card for a scheduled job's key plan, raised in the chat that schedules a mission; a personal agent holds no scheduling tool" },
   "src/server/background-jobs/mail-watch-mail.ts": { how: "outside", why: "the mail watch background job, which runs for the user and not in any agent's session" },
   "src/routes/bridges/integrations.ts": { how: "outside", why: "the Settings routes: the user's own connection test and install" },
+  "src/routes/bridges/mailboxes.ts": { how: "outside", why: "the Settings routes for the user's mailboxes, refused in an agent's role" },
   "src/routes/connector-proxy.ts": { how: "outside", why: "an app's connector proxy, which serves a built app's page and has no chat session" },
   "src/integrations/builtins/email.ts": { how: "outside", why: "the email integration's declaration and its connection test, run from Settings" },
 };

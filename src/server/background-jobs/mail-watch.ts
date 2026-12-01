@@ -210,6 +210,7 @@ async function judgeAndPost(account: MailAccount, mail: NewMail, known: Set<stri
     const id = m.messageId ?? `uid-${mail.checkpoint.uidValidity}-${m.uid}`;
     const posted = inboxImportantMail({
       account: account.id, id, from: m.from, subject: m.subject, why: v.why || "Looks important.", travel: v.category === "travel",
+      ...(account.label ? { mailbox: account.label } : {}),
     });
     if (posted) { important++; noteAlert(mailAlertKey(account.id, id), addressOf(m.from), v.category, now.getTime()); }
     if (v.when) await notePlanFromMail(account.id, m.messageId ?? `uid-${m.uid}`, v.when, d);

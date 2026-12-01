@@ -3,7 +3,8 @@ import { join } from "node:path";
 import type { CredentialRequirement, SecretAvailabilityPort } from "../credentials/requirements.js";
 import { missingSecretCredentials } from "../credentials/requirements.js";
 import type { IntegrationConfig, IntegrationDeclaration, IntegrationEndpoint } from "./types.js";
-import { canAuthTypeReach, integrationConnectorId, normalizeTransport, transportTools, type IntegrationTransport } from "./types.js";
+import { canAuthTypeReach, integrationConnectorId, mailboxConnectorId, normalizeTransport, transportTools, type IntegrationTransport } from "./types.js";
+import { listMailboxes } from "../tools/email-config.js";
 import { BUILTIN_INTEGRATIONS } from "./builtins/index.js";
 import { describeAuthForAgent, otherHeaders, signInSetupNames } from "./auth.js";
 import { baseUrlOf, siteValueFits } from "./site.js";
@@ -388,8 +389,12 @@ export class IntegrationRegistry {
   getAgentContext(opts: { reachableWith?: ReadonlySet<string>; onlyConnectors?: ReadonlySet<string> } = {}): string {
     if (isLocalOnlyMode()) return "";
     const carriedBy = (transport: IntegrationTransport): string[] => (transport === "http" ? ["http_request"] : transportTools(transport));
+    // Email is one integration with a connector per mailbox: an agent with any
+    // of its mailboxes switched on is told about it, and about those mailboxes.
+    const mailboxes = listMailboxes().filter((mailbox) => !opts.onlyConnectors || opts.onlyConnectors.has(mailboxConnectorId(mailbox.id)));
+    const switchedOn = (id: string): boolean => !opts.onlyConnectors || opts.onlyConnectors.has(integrationConnectorId(id)) || (id === "email" && mailboxes.length > 0);
     const installed = this.advertisable()
-      .filter(({ integration }) => !opts.onlyConnectors || opts.onlyConnectors.has(integrationConnectorId(integration.id)))
+      .filter(({ integration }) => switchedOn(integration.id))
       .map(entry => ({ ...entry, transport: normalizeTransport(entry.integration.transport) }))
       .filter(({ transport }) => !opts.reachableWith || carriedBy(transport).some((tool) => opts.reachableWith!.has(tool)));
     if (installed.length === 0) return "";
@@ -419,7 +424,14 @@ export class IntegrationRegistry {
         // headers, seven of which are not vault entries at all; the email_*
         // tools resolve their own credentials, so there was nothing for the
         // model to do with those names but misuse them.
-        ctx += `Reached with the ${transportTools(transport).join(", ")} tools — not http_request.\n\n`;
+        ctx += `Reached with the ${transportTools(transport).join(", ")} tools — not http_request.\n`;
+        // Named only when the user has more than one, so a single-mailbox
+        // prompt stays as it was.
+        if (transport === "smtp_imap" && listMailboxes().length > 1 && mailboxes.length > 0) {
+          ctx += `Mailboxes: ${mailboxes.map((mailbox) => `${mailbox.label} (${mailbox.addresses.join(", ")})`).join("; ")}. `
+            + `Pass \`mailbox\` to choose one; with none, ${mailboxes[0].label} is used.\n`;
+        }
+        ctx += "\n";
         continue;
       }
       ctx += `Base URL: ${baseUrlOf(i)}\n`;

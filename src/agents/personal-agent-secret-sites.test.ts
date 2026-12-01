@@ -39,6 +39,7 @@ const SITES: Record<string, { how: How; why: string }> = {
   // (personal-browser.test.ts pins that), and the fill asks the check anyway.
   "src/browser/secret-fill.ts": { how: "asks", why: "the browser's credential fill: refused before the secret is looked up" },
   "src/cron/secret-plan-card.ts": { how: "outside", why: "the card for a scheduled job's key plan, raised in the chat that schedules a mission; a personal agent holds no scheduling tool" },
+  "src/agents/job-trigger-checks.ts": { how: "outside", why: "a job's mail trigger, run by the trigger pass in no session; it reads only a mailbox the agent's job is switched on to read (job-triggers.ts passes connectorsFor), and hands the run the mail as outside content" },
   "src/server/background-jobs/mail-watch-mail.ts": { how: "outside", why: "the mail watch background job, which runs for the user and not in any agent's session" },
   "src/routes/bridges/integrations.ts": { how: "outside", why: "the Settings routes: the user's own connection test and install" },
   "src/routes/bridges/mailboxes.ts": { how: "outside", why: "the Settings routes for the user's mailboxes, refused in an agent's role" },

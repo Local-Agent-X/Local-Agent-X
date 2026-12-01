@@ -295,6 +295,7 @@ var laxPersonalAgents = (function () {
     box.appendChild(el('div', 'collab-card-note', 'What it is for. Other agents read these to decide who can help. A job with a schedule runs on its own: it reads and prepares, and anything that sends or changes something waits for your approval.'));
     var jobs = el('div', 'agent-jobs');
     (agent.jobs || []).forEach(function (job) { jobs.appendChild(window.laxAgentJobs.row(job, agent)); });
+    if (window.laxAgentTriggers) window.laxAgentTriggers.paintStatus(jobs, agent);
     box.appendChild(jobs);
     var add = el('button', 'own-copy-btn quiet', '+ Add a job');
     add.type = 'button';

@@ -111,6 +111,17 @@ function relayedExposureOf(result: ToolResult): string | undefined {
   return typeof relayed === "string" && relayed.trim() ? relayed.trim() : undefined;
 }
 
+/** A run the app started with outside words in its task (a job's trigger:
+ *  the mail, the page, the webhook's body that started it): screened as a tool
+ *  result would be, and a planted-looking instruction there exposes the run
+ *  from its start. Nobody writes to a run, so it stays exposed. True when it was. */
+export function exposeIfPlanted(sessionId: string, text: string, source: string): boolean {
+  const found = screenUntrustedText(text).finding;
+  if (!found || !found.labels.some(instructsTheModel)) return false;
+  exposures.set(sessionId, { source, humanCount: Number.MAX_SAFE_INTEGER });
+  return true;
+}
+
 /** Has this session read a planted-looking instruction that still stands? */
 export function sessionExposed(sessionId: string): boolean {
   return exposures.has(sessionId);

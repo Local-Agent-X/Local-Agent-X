@@ -73,6 +73,8 @@ var laxAgentJobs = (function () {
       when.appendChild(run);
     }
     row.appendChild(when);
+    // What else starts it: new mail, a changed page, a file, a webhook (personal-agent-triggers.js).
+    if (window.laxAgentTriggers) window.laxAgentTriggers.paint(row, job);
     // Which of the agent's connectors a run of this job holds; filled once they have loaded.
     var uses = el('div', 'agent-job-uses');
     uses.dataset.connectors = job.connectors ? JSON.stringify(job.connectors) : '';
@@ -111,7 +113,10 @@ var laxAgentJobs = (function () {
       var job = { name: row.querySelector('.agent-job-name').value.trim(), purpose: row.querySelector('.agent-job-purpose').value.trim() };
       if (row.dataset.jobId) job.id = row.dataset.jobId;
       var schedule = row.querySelector('.agent-job-schedule').value.trim();
-      if (schedule) { job.schedule = schedule; if (row.querySelector('.agent-job-paused-box').checked) job.paused = true; }
+      var triggers = window.laxAgentTriggers ? window.laxAgentTriggers.read(row) : [];
+      if (schedule) job.schedule = schedule;
+      if (triggers.length > 0) job.triggers = triggers;
+      if ((schedule || triggers.length > 0) && row.querySelector('.agent-job-paused-box').checked) job.paused = true;
       var uses = row.querySelector('.agent-job-uses');
       if (uses.dataset.loaded) {
         var boxes = Array.prototype.slice.call(uses.querySelectorAll('input[type=checkbox]'));

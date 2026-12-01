@@ -11,8 +11,11 @@ import { handleCollabRoutes } from "./collab.js";
 import { handlePersonalAgentRoutes } from "./personal.js";
 import { handlePersonalAgentBrowserRoutes } from "./personal-browser.js";
 import { handlePersonalAgentNotesRoutes } from "./personal-notes.js";
+import { handleJobTriggerRoutes } from "./job-triggers.js";
 
 const SUB_HANDLERS: RouteHandler[] = [
+  // Before the personal-agent routes, whose /api/personal-agents/<id>/… it shares.
+  handleJobTriggerRoutes,
   handlePersonalAgentBrowserRoutes,
   handlePersonalAgentNotesRoutes,
   handlePersonalAgentRoutes,

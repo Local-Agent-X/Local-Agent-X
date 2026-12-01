@@ -32,6 +32,7 @@ import { attemptBackfill, BACKFILL_BOOT_SETTLE_MS } from "./backfill-gate.js";
 import { setLearningNoticesForSession } from "../../chat-ws/state.js";
 import { pendingLearningNotices } from "../../protocols/learned-review-drafting.js";
 import { isLocalOnlyMode, registerLocalOnlyTeardown } from "../../local-only-policy.js";
+import { JOB_TRIGGER_TICK_MS, triggerPass } from "../../agents/job-triggers.js";
 
 const logger = createLogger("server.background-jobs");
 
@@ -54,7 +55,8 @@ export type RegisteredJobName =
   | "plan-reminders"
   | "travel-watch"
   | "update-prepare"
-  | "op-retention";
+  | "op-retention"
+  | "job-triggers";
 
 /**
  * Overlap policy for every registered job, in one place. Not documentation —
@@ -146,6 +148,11 @@ export type RegisteredJobName =
  *     the same mail twice (the inbox key dedupes the item, not the model
  *     call). A dropped tick costs 15 minutes: the next pass reads from the
  *     same checkpoint. The fork settles under its own timeout.
+ *
+ *   job-triggers (skip)
+ *     Looks at each personal-agent job trigger that is due (agents/job-triggers.ts).
+ *     Two passes at once would both read past the same mark and start the same
+ *     job twice. A dropped tick costs 30 seconds: the next pass looks again.
  */
 export const JOB_OVERLAP: Record<RegisteredJobName, OverlapPolicy> = {
   "memory-bg": "skip",
@@ -161,6 +168,7 @@ export const JOB_OVERLAP: Record<RegisteredJobName, OverlapPolicy> = {
   "travel-watch": "skip",
   "update-prepare": "skip",
   "op-retention": "skip",
+  "job-triggers": "skip",
 };
 
 /** Name + declared policy in one spread, so a registration can never carry a
@@ -320,6 +328,20 @@ function registerWatchers(
         const r = await runTravelWatchPass();
         if (r.looked > 0) logger.info(`[travel-watch] looked up ${r.looked} flight(s), ${r.alerts} change(s)`);
       } catch (e) { logger.warn("[travel-watch]", (e as Error).message); }
+    },
+  });
+  // Personal-agent jobs that start when something happens: new mail, a page
+  // that changed, a file in a folder (agents/job-triggers.ts). Each trigger
+  // keeps its own pace; this only asks which are due.
+  scheduler.register({
+    ...withOverlapPolicy("job-triggers"),
+    intervalMs: JOB_TRIGGER_TICK_MS,
+    startupDelayMs: 60 * 1000,
+    run: async () => {
+      try {
+        const n = await triggerPass();
+        if (n > 0) logger.info(`[job-triggers] started ${n} run(s)`);
+      } catch (e) { logger.warn("[job-triggers]", (e as Error).message); }
     },
   });
   // Reminders before commitments on every calendar (plan-reminders.ts).

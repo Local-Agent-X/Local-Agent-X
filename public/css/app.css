@@ -1960,6 +1960,14 @@ body.chat-tiles-dragging .chat-tile,body.chat-tiles-dragging #chat-main{outline:
 .agent-job-paused,.agent-job-use{display:inline-flex;align-items:center;gap:4px;cursor:pointer}
 .agent-job-uses{display:flex;flex-wrap:wrap;align-items:center;gap:10px}
 .agent-job-uses:empty{display:none}
+/* A job's triggers (personal-agent-triggers.js) */
+.agent-job-triggers{display:flex;flex-direction:column;gap:6px}
+.agent-trigger{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
+.agent-trigger .agent-card-input{flex:1;min-width:8em}
+.agent-trigger-kind{min-width:11em;font-weight:600}
+.agent-trigger-status{flex-basis:100%;font-size:.72rem;color:var(--muted)}
+.agent-trigger-status:empty{display:none}
+.agent-trigger-add{max-width:16em}
 .agent-job-free,.agent-free-list{display:flex;flex-wrap:wrap;align-items:center;gap:10px}
 .agent-job-free-action,.agent-free-action,.agent-free-switch{display:inline-flex;align-items:center;gap:4px;cursor:pointer}
 .agent-permissions{display:flex;flex-direction:column;gap:6px}

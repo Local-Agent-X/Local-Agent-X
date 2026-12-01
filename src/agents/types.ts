@@ -89,12 +89,26 @@ export interface PersonalAgentJob {
   /** When the job runs on its own (a mission schedule, cron/). Absent: only
    *  when asked. Set only by the user. */
   schedule?: string;
-  /** A scheduled job the user paused. */
+  /** What else starts the job on its own: new mail, a page that changed, a
+   *  file in a folder, a webhook (agents/job-triggers.ts). Absent: only its
+   *  schedule, or when asked. Set only by the user. */
+  triggers?: JobTrigger[];
+  /** A scheduled job the user paused. A paused job's triggers wait too. */
   paused?: boolean;
   /** What a background run of this job may also do without asking, on top of
    *  what the agent is free to do everywhere. Set only by the user. */
   freed?: Pick<AgentFreedoms, "actions">;
 }
+
+/** Something that starts a job when it happens (agents/job-triggers.ts).
+ *  `id` keys what the trigger has seen so far; for a webhook it is also the
+ *  unguessable part of its address. `everyMinutes` is how often a mailbox or a
+ *  page is looked at (2.5 at the least, 5 when unset). */
+export type JobTrigger =
+  | { id: string; kind: "mail"; mailbox?: string; from?: string; subject?: string; everyMinutes?: number }
+  | { id: string; kind: "page"; url: string; after?: string; before?: string; everyMinutes?: number }
+  | { id: string; kind: "folder"; path: string }
+  | { id: string; kind: "webhook" };
 
 /** The kinds of action a personal agent can be set free to take without
  *  asking, each a risk class of the approval rules (autonomy/profiles.ts):

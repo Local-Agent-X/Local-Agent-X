@@ -31,6 +31,7 @@ import type { Connector } from "../integrations/connectors.js";
 import { forgetApprovalRecord } from "./approval-record.js";
 import { browserCallRefusal, browserOf, browserToolNames, parseBlockedSites, parseBrowserMode } from "./personal-browser.js";
 import { parseTrustedSites, readOnlyTrustedSites, sitesOfSources } from "./personal-trusted-sites.js";
+import { parseTriggers } from "./job-trigger-parse.js";
 
 export type PersonalAgentTemplate = AgentTemplate & { personal: PersonalAgentBlock };
 
@@ -140,6 +141,7 @@ function parseJobs(value: unknown): PersonalAgentJob[] {
     if (job.connectors !== undefined && (!Array.isArray(job.connectors) || job.connectors.some((id) => typeof id !== "string"))) {
       throw new PersonalAgentError("a job's connectors must be a list of connector ids", 400);
     }
+    const triggers = parseTriggers(job.triggers);
     return {
       id: typeof job.id === "string" && /^job-[a-f0-9]{8}$/.test(job.id) ? job.id : jobId(),
       name: typeof job.name === "string" && job.name.trim() ? text(job.name, "a job's name", NAME_MAX) : purpose.slice(0, NAME_MAX),
@@ -147,7 +149,8 @@ function parseJobs(value: unknown): PersonalAgentJob[] {
       ...(Array.isArray(job.connectors) ? { connectors: [...new Set(job.connectors as string[])] } : {}),
       ...(job.freed !== undefined ? { freed: { actions: parseActions((job.freed as { actions?: unknown } | null)?.actions ?? []) } } : {}),
       ...(schedule ? { schedule } : {}),
-      ...(schedule && job.paused === true ? { paused: true } : {}),
+      ...(triggers && triggers.length > 0 ? { triggers } : {}),
+      ...((schedule || triggers?.length) && job.paused === true ? { paused: true } : {}),
     };
   });
 }

@@ -434,6 +434,7 @@ jobs:
             -T /usr/bin/codesign -T /usr/bin/security
           security set-key-partition-list \
             -S apple-tool:,apple: -s -k "$MACOS_KEYCHAIN_PWD" "$KEYCHAIN_PATH"
+          # shellcheck disable=SC2046 # the existing search list, one keychain path per word
           security list-keychains -d user -s "$KEYCHAIN_PATH" \
             $(security list-keychains -d user | tr -d '"')
           rm -f "$CERT_PATH"
@@ -760,7 +761,7 @@ jobs:
         run: npm run test:desktop
 
   # The Linux desktop app, an x64 AppImage. It builds only after the test
-  # gate passes, and is launched once under a virtual display before anything
+  # gate passes, and is launched under a virtual display before anything
   # publishes it. It runs on every publishing run, whether or not
   # LINUX_DESKTOP_PUBLISH is on, and nothing but publish-linux waits for it.
   build-linux-rolling:
@@ -880,6 +881,20 @@ jobs:
             desktop/release/latest-linux.yml
           if-no-files-found: error
 
+      - name: Smoke-launch the installed AppImage through the menu entry's launcher
+        # The installer's desktop step installs the AppImage into a fresh home
+        # and the menu entry's launcher starts it, with the restriction still
+        # lifted by the smoke step above: the launcher and the installed home
+        # with no restriction and no AppArmor profile, beside the launches in
+        # smoke-linux-apparmor. The runner has no libfuse2, so the launcher has
+        # the AppImage extract itself. It runs after the upload so that job
+        # still gets the AppImage when this fails.
+        run: |
+          set -euo pipefail
+          VERSION=$(node -p "require('./desktop/package.json').version")
+          LAX_SMOKE_DIR="${RUNNER_TEMP}/lax-linux-launcher-smoke" bash scripts/linux-desktop-smoke/smoke.sh \
+            launcher "desktop/release/Local-Agent-X-Desktop-${VERSION}-linux-x64.AppImage" desktop/release/latest-linux.yml
+
   # The AppImage as a user on stock Ubuntu 24.04 gets it: the AppArmor
   # restriction on unprivileged user namespaces stays on, the installer's own
   # desktop step installs the app and writes its AppArmor profile, the profile
@@ -939,6 +954,19 @@ jobs:
           fi
           LAX_SMOKE_DIR="${RUNNER_TEMP}/lax-linux-apparmor-smoke" bash scripts/linux-desktop-smoke/smoke.sh \
             installed "${built[0]}" linux-desktop/latest-linux.yml
+
+      - name: Keep the launch test's logs when it fails
+        # The launches' logs, the launcher's log of the app's error output and
+        # what the app wrote in its home; never the AppImage.
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: linux-apparmor-smoke-logs
+          path: |
+            ${{ runner.temp }}/lax-linux-apparmor-smoke
+            !${{ runner.temp }}/lax-linux-apparmor-smoke/**/*.AppImage
+          include-hidden-files: true
+          if-no-files-found: warn
 
       - name: Say that Linux downloads stay off
         if: failure() && vars.LINUX_DESKTOP_PUBLISH != 'true'

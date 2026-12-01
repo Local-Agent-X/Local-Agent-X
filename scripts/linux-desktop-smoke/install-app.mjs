@@ -1,12 +1,13 @@
 #!/usr/bin/env node
 // The Linux installer's own desktop step, run against a local copy of the
-// update feed, for the launch test (smoke.sh installed). It installs the
+// update feed, for the launch tests (smoke.sh launcher and installed). It installs the
 // AppImage into a home directory the way ./install.sh does, then writes the
-// commands the installer gives for its AppArmor profile, for the test to run.
-// Nothing here is a copy of the installer: the paths, the profile and the
-// commands all come from its modules.
+// commands the installer gives for its AppArmor profile, for the test to run,
+// and where it put the AppImage, the launcher and the launcher's log, for the
+// test to start and read. Nothing here is a copy of the installer: the paths,
+// the profile and the commands all come from its modules.
 //
-//   node install-app.mjs <home> <AppImage> <latest-linux.yml> <commands-out>
+//   node install-app.mjs <home> <AppImage> <latest-linux.yml> <commands-out> <paths-out>
 import { createReadStream, existsSync, writeFileSync } from "node:fs";
 import { basename, resolve } from "node:path";
 import { Readable } from "node:stream";
@@ -33,8 +34,15 @@ export function localFeed({ metadata, appImage }) {
   };
 }
 
-async function main([home, appImage, metadata, commandsOut]) {
-  if (!commandsOut) throw new Error("usage: install-app.mjs <home> <AppImage> <latest-linux.yml> <commands-out>");
+/** The installed paths the launch test reads, one `name=path` per line, as
+ *  the installer's own linuxDesktopPaths names them: the launch test keeps no
+ *  copy of where the launcher sends the app's error output. */
+export function installedPathsFile(paths) {
+  return ["appImage", "launcher", "launchLog"].map((name) => `${name}=${paths[name]}\n`).join("");
+}
+
+async function main([home, appImage, metadata, commandsOut, pathsOut]) {
+  if (!pathsOut) throw new Error("usage: install-app.mjs <home> <AppImage> <latest-linux.yml> <commands-out> <paths-out>");
   const reporter = createReporter({ ipcMode: false });
   const result = await installLinuxDesktop({
     reporter,
@@ -50,6 +58,7 @@ async function main([home, appImage, metadata, commandsOut]) {
   const paths = linuxDesktopPaths(resolve(home));
   if (!existsSync(paths.apparmorProfile)) throw new Error(`The installer wrote no AppArmor profile at ${paths.apparmorProfile}.`);
   writeFileSync(commandsOut, `${apparmorProfileCommands(paths.apparmorProfile)}\n`);
+  writeFileSync(pathsOut, installedPathsFile(paths));
   console.log(`[smoke] installed ${paths.appImage}; the AppArmor profile's commands are in ${commandsOut}`);
 }
 

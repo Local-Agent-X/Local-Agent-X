@@ -533,12 +533,19 @@ describe("Linux desktop rolling release contract", () => {
     const order = [
       'restricted=$(cat /proc/sys/kernel/apparmor_restrict_unprivileged_userns',
       'if [ "$restricted" != 1 ]; then',
-      'node "$here/install-app.mjs" "$home" "$appimage" "$metadata" "$commands"',
+      'install_app "$appimage" "$metadata" "$commands"',
+      "installed=$(installed_path appImage)",
+      "launcher=$(installed_path launcher)",
       'launch "control: the installed AppImage run directly, without the profile" refused',
       'if env -u DISPLAY -u WAYLAND_DISPLAY -u DBUS_SESSION_BUS_ADDRESS HOME="$home" "$launcher"',
       'sh -ex "$commands"',
+      // Through the launcher the app's error output is in the launcher's log.
+      "APP_STDERR=$(installed_path launchLog)",
       "launch \"the menu entry's launcher, mounted with FUSE\" ready '/\\.mount_[^/]*/'",
       "launch \"the menu entry's launcher, extracted (APPIMAGE_EXTRACT_AND_RUN=1)\" ready '/appimage_extracted_[^/]*/'",
+      // Run directly, with the profile: the launcher told apart from the profile.
+      'APP_STDERR=""',
+      "launch \"the installed AppImage run directly, with the profile\" ready '/appimage_extracted_[^/]*/' \"$WORK/direct.log\" \\\n    env HOME=\"$home\" APPIMAGE_EXTRACT_AND_RUN=1 xvfb-run -a \"$installed\" || status=1",
     ].map((text) => {
       const at = installed.indexOf(text);
       expect(at, text).toBeGreaterThanOrEqual(0);
@@ -553,6 +560,110 @@ describe("Linux desktop rolling release contract", () => {
     expect(installer).toContain('import { installLinuxDesktop, linuxDesktopPaths } from "../installer/linux-desktop.mjs";');
     expect(installer).toContain('import { apparmorProfileCommands } from "../installer/linux-install.mjs";');
     expect(installer).toContain("writeFileSync(commandsOut, `${apparmorProfileCommands(paths.apparmorProfile)}\\n`);");
+    // Where the app went, the launcher and its log come from the installer's
+    // own paths, never a copy in the script.
+    expect(installer).toContain("writeFileSync(pathsOut, installedPathsFile(paths));");
+    const install = smokeScript.slice(smokeScript.indexOf("install_app() {"), smokeScript.indexOf("\n}\n", smokeScript.indexOf("install_app() {")));
+    expect(install).toContain('node "$HERE/install-app.mjs" "$APP_HOME" "$appimage" "$metadata" "$commands" "$WORK/installed-paths"');
+    expect(smokeScript).not.toContain(".local/share/local-agent-x");
+  });
+
+  it("starts the installed app through the launcher with no restriction, in the build job after the AppImage's own smoke", () => {
+    expect(smokeScript).toMatch(/\nusage="usage: smoke\.sh appimage <AppImage> \| smoke\.sh launcher <AppImage> <latest-linux\.yml> \| smoke\.sh installed <AppImage> <latest-linux\.yml>"\n/);
+    expect(smokeScript).toContain('  launcher)\n    [ $# -eq 3 ] || { error "$usage"; exit 2; }\n    smoke_launcher "$2" "$3"\n');
+    const launcher = smokeScript.slice(smokeScript.indexOf("smoke_launcher() {"), smokeScript.indexOf("\n}\n", smokeScript.indexOf("smoke_launcher() {")));
+    const order = [
+      'install_app "$appimage" "$metadata" "$WORK/apparmor-commands.sh"',
+      "launcher=$(installed_path launcher)",
+      "APP_STDERR=$(installed_path launchLog)",
+      "launch \"the menu entry's launcher, with no restriction on user namespaces\" ready '/(\\.mount_|appimage_extracted_)[^/]*/' \"$WORK/launcher.log\" \\\n    env HOME=\"$APP_HOME\" xvfb-run -a \"$launcher\"",
+    ].map((text) => {
+      const at = launcher.indexOf(text);
+      expect(at, text).toBeGreaterThanOrEqual(0);
+      return at;
+    });
+    expect(order).toEqual([...order].sort((a, b) => a - b));
+    expect(launcher).not.toContain("sysctl");
+
+    const appimageSmoke = linux.indexOf("- name: Smoke-launch the AppImage with Chromium's sandbox on");
+    const upload = linux.indexOf("uses: actions/upload-artifact@");
+    const launcherAt = linux.indexOf("- name: Smoke-launch the installed AppImage through the menu entry's launcher");
+    expect(launcherAt).toBeGreaterThan(appimageSmoke);
+    // After the upload, so smoke-linux-apparmor still gets the AppImage when it fails.
+    expect(launcherAt).toBeGreaterThan(upload);
+    const smoke = step(linux, "Smoke-launch the installed AppImage through the menu entry's launcher");
+    expect(smoke).toContain('LAX_SMOKE_DIR="${RUNNER_TEMP}/lax-linux-launcher-smoke" bash scripts/linux-desktop-smoke/smoke.sh \\\n            launcher "desktop/release/Local-Agent-X-Desktop-${VERSION}-linux-x64.AppImage" desktop/release/latest-linux.yml');
+    expect(smoke).not.toMatch(/^\s+[^#\s].*--no-sandbox/m);
+  });
+
+  it("makes a launch that does not go as expected say why before it is stopped", () => {
+    const launchAt = smokeScript.indexOf("\nlaunch() {");
+    const launch = smokeScript.slice(launchAt, smokeScript.indexOf("\n}\n", launchAt));
+    // A sandbox refusal counts whether Chromium said it on the launch's own
+    // output or in the launcher's log.
+    const refused = smokeScript.slice(smokeScript.indexOf("refused_sandbox() {"), smokeScript.indexOf("\n}\n", smokeScript.indexOf("refused_sandbox() {")));
+    expect(refused).toContain('grep -Eq "$NO_SANDBOX" "$1"');
+    expect(refused).toContain('grep -Eq "$NO_SANDBOX" "$APP_STDERR"');
+    expect(launch).toContain('if refused_sandbox "$log"; then verdict=sandbox; break; fi');
+    expect(launch).not.toContain('grep -Eq "$NO_SANDBOX" "$log"');
+    // Chromium's own logging, on every launch.
+    expect(smokeScript).toMatch(/\nexport ELECTRON_ENABLE_LOGGING=1\n/);
+    expect(smokeScript.indexOf("export ELECTRON_ENABLE_LOGGING=1")).toBeLessThan(launchAt);
+
+    const order = [
+      'if [ "$waited" -eq "$EARLY_SNAPSHOT_SECONDS" ]; then',
+      'if [ "$as_expected" != yes ]; then explain_launch "$runner" "$browser" "$launched" "$unsandboxed"; fi',
+      'stop_launch "$runner" "$browser"',
+      'cp "$APP_STDERR" "$stderr_copy"',
+      '{ grep -Ev "$EXTRACTION_LINE" "$stderr_copy" || true; } | tail -n 200',
+      'new_files "$started"',
+    ].map((text) => {
+      const at = launch.indexOf(text);
+      expect(at, text).toBeGreaterThanOrEqual(0);
+      return at;
+    });
+    expect(order).toEqual([...order].sort((a, b) => a - b));
+    expect(smokeScript).toContain("EARLY_SNAPSHOT_SECONDS=15\n");
+    expect(launch).toMatch(/timeout\|exited\) error "\$name: the AppImage never logged that it was ready .*--no-sandbox:\$\{unsandboxed:- none\}/);
+
+    const explain = smokeScript.slice(smokeScript.indexOf("explain_launch() {"), smokeScript.indexOf("\n}\n", smokeScript.indexOf("explain_launch() {")));
+    for (const part of ['process_table "$runner"', 'browser_report "$browser"', "${unsandboxed:- none}", 'kernel_messages "$since"', 'app_environment "$browser"']) {
+      expect(explain).toContain(part);
+    }
+    const table = smokeScript.slice(smokeScript.indexOf("process_table() {"), smokeScript.indexOf("\n}\n", smokeScript.indexOf("process_table() {")));
+    for (const part of ["ps -o pid=,ppid=,stat=,etime=,nlwp=,wchan:24=", '"/proc/$pid/attr/current"', '"/proc/$pid/ns/user"', '"/proc/$pid/ns/pid"', '"/proc/$pid/cmdline" | cut -c1-300']) {
+      expect(table).toContain(part);
+    }
+    const browser = smokeScript.slice(smokeScript.indexOf("browser_report() {"), smokeScript.indexOf("\n}\n", smokeScript.indexOf("browser_report() {")));
+    expect(browser).toContain("grep -E '^(State|Threads|SigBlk|SigIgn|SigCgt):'");
+    expect(browser).toContain("0x4000");
+    expect(browser).toContain('sudo -n cat "/proc/$browser/stack"');
+    expect(smokeScript).toContain(`KERNEL_DENIALS='apparmor="(DENIED|AUDIT)"|userns|segfault'`);
+    expect(smokeScript).toContain('sudo -n journalctl -k -q --no-pager --since "@$since"');
+    expect(smokeScript).toContain("grep -E '^(XDG_|DBUS_|TMPDIR=|DISPLAY=|WAYLAND_DISPLAY=|HOME=|APPIMAGE|APPDIR=|ELECTRON_)'");
+    const files = smokeScript.slice(smokeScript.indexOf("new_files() {"), smokeScript.indexOf("\n}\n", smokeScript.indexOf("new_files() {")));
+    expect(files).toContain('for dir in "$APP_HOME/.config" "${XDG_CONFIG_HOME:-}" "$APP_HOME/.lax"; do');
+    expect(files).toContain("-newer \"$stamp\"");
+    expect(files).toContain("-name '*.dmp'");
+    const stop = smokeScript.slice(smokeScript.indexOf("stop_launch() {"), smokeScript.indexOf("\n}\n", smokeScript.indexOf("stop_launch() {")));
+    expect(stop).toContain('$(seconds_since "$signalled") s');
+    // The ready wait is shortened only by hand, to see the report; the workflow never does.
+    expect(smokeScript).toContain("READY_SECONDS=${LAX_SMOKE_READY_SECONDS:-120}");
+    expect(workflow).not.toContain("LAX_SMOKE_READY_SECONDS");
+  });
+
+  it("keeps the AppArmor launch test's logs when it fails, without the AppImage", () => {
+    const apparmor = job("smoke-linux-apparmor");
+    const keep = step(apparmor, "Keep the launch test's logs when it fails");
+    expect(keep).toContain("if: failure()\n");
+    expect(keep).toContain("uses: actions/upload-artifact@");
+    expect(keep).toContain("${{ runner.temp }}/lax-linux-apparmor-smoke\n");
+    expect(keep).toContain("!${{ runner.temp }}/lax-linux-apparmor-smoke/**/*.AppImage\n");
+    expect(keep).toContain("include-hidden-files: true");
+    expect(apparmor.indexOf("- name: Keep the launch test's logs when it fails")).toBeGreaterThan(
+      apparmor.indexOf("- name: Launch the installed AppImage with the restriction on and the installer's AppArmor profile"),
+    );
+    expect(apparmor).not.toContain("sysctl -w");
   });
 
   it("publishes Windows and macOS without waiting for Linux, and names Linux on the rolling release only when it is on", () => {

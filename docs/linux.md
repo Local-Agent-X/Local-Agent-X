@@ -35,8 +35,15 @@ running [scripts/linux-desktop-smoke/smoke.sh](../scripts/linux-desktop-smoke/sm
 installs the AppImage with the installer's own desktop step, installs the
 AppArmor profile with the commands the installer prints, and starts the app
 through the menu entry's launcher twice: mounted with FUSE (libfuse 2
-installed) and extracted (`APPIMAGE_EXTRACT_AND_RUN=1`). Each start must show
+installed) and extracted (`APPIMAGE_EXTRACT_AND_RUN=1`). It then starts the
+installed AppImage directly with the profile, which tells the launcher apart
+from the profile; the build job also starts it through the launcher with the
+restriction lifted (`smoke.sh launcher`). Each start must show
 a renderer in a user namespace of its own and no process with `--no-sandbox`.
+A start that does not get there prints why before it is stopped: its
+processes with their AppArmor labels and namespaces, the app's error output
+from the launcher's log, the kernel's AppArmor messages and what the app
+wrote; a failed run of the job keeps those logs as an artifact.
 Before installing the profile it also checks that the AppImage is refused its
 sandbox without it, so a pass means the profile is what lets it start. You can
 run the same test on an Ubuntu 24.04 machine with

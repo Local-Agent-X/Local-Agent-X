@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it } from "vitest";
 
 import { DESKTOP_FEED_ROOT } from "../scripts/installer/desktop-package.mjs";
 import { installLinuxDesktop, linuxDesktopPaths } from "../scripts/installer/linux-desktop.mjs";
-import { localFeed } from "../scripts/linux-desktop-smoke/install-app.mjs";
+import { installedPathsFile, localFeed } from "../scripts/linux-desktop-smoke/install-app.mjs";
 
 const roots: string[] = [];
 afterEach(() => {
@@ -48,5 +48,17 @@ describe("the launch test installs the AppImage the way the installer does", () 
     expect(existsSync(paths.launcher)).toBe(true);
     // A Windows path has backslashes, which an AppArmor profile cannot attach to.
     if (process.platform !== "win32") expect(existsSync(paths.apparmorProfile)).toBe(true);
+  });
+
+  it("tells the test where the installer put the AppImage, the launcher and the launcher's log, from its own paths", () => {
+    const paths = linuxDesktopPaths("/home/someone");
+    const file = installedPathsFile(paths);
+    // smoke.sh reads each with sed -n "s/^<name>=//p": one line per name.
+    const read = (name: string) => file.split("\n").filter((line) => line.startsWith(`${name}=`)).map((line) => line.slice(name.length + 1));
+    expect(read("appImage")).toEqual([paths.appImage]);
+    expect(read("launcher")).toEqual([paths.launcher]);
+    expect(read("launchLog")).toEqual([paths.launchLog]);
+    expect(file.endsWith("\n")).toBe(true);
+    expect(file.trimEnd().split("\n")).toHaveLength(3);
   });
 });

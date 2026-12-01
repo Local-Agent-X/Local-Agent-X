@@ -7,9 +7,9 @@
 // right pane (public/js/terminal-panel.js).
 import { BrowserWindow, ipcMain, type IpcMainInvokeEvent, type WebContents } from "electron";
 import { homedir } from "os";
-import { chmodSync, statSync } from "fs";
+import { chmodSync, existsSync, statSync } from "fs";
 import { dirname, isAbsolute, join } from "path";
-import * as pty from "node-pty";
+import type * as NodePty from "node-pty";
 import { getProjectRoot } from "./config";
 
 const MIN_COLS = 2;
@@ -25,7 +25,7 @@ export const MAX_SHELLS_PER_WINDOW = 8;
 type TerminalSize = { cols: number; rows: number };
 
 interface TerminalSession {
-	process: pty.IPty;
+	process: NodePty.IPty;
 	owner: WebContents;
 	chat: string;
 	disposed: boolean;
@@ -39,6 +39,45 @@ const watchedOwners = new Set<number>();
 
 // A webContents id is a number, so the first ":" always ends it.
 const keyOf = (ownerId: number, chat: string): string => `${ownerId}:${chat}`;
+
+let nodePty: Promise<typeof NodePty> | undefined;
+
+/** node-pty, loaded when a terminal first starts, never at app start. It is
+ *  the desktop app's one native module, and a pty.node the system cannot load
+ *  (built against a newer glibc than the machine's, run 46554703410) threw
+ *  at import, from ipc.ts, and the app died before its first window. Now only
+ *  the terminal is unavailable: every start gets the same error, saying why,
+ *  and the cause is logged once. */
+function loadNodePty(): Promise<typeof NodePty> {
+	nodePty ??= import("node-pty").catch((cause: unknown) => {
+		const detail = compiledPtyLoadError() ?? firstLine(cause);
+		console.error(`[terminal] node-pty could not be loaded; the terminal is unavailable: ${detail}`, cause);
+		throw new Error(`The terminal's native module (node-pty) could not be loaded on this system: ${detail}`);
+	});
+	return nodePty;
+}
+
+const firstLine = (error: unknown): string => (error instanceof Error ? error.message : String(error)).split("\n")[0];
+
+/** Why the pty.node compiled in the build (Linux, where node-pty has no
+ *  prebuild) does not load, or undefined when there is none or it loads.
+ *  node-pty reports only the last folder it tried, so a pty.node needing a
+ *  newer glibc reads "Cannot find module './prebuilds/linux-x64//pty.node'". */
+export function compiledPtyLoadError(resolvePtyDir = () => dirname(require.resolve("node-pty/package.json"))): string | undefined {
+	let built: string;
+	try {
+		built = join(resolvePtyDir(), "build", "Release", "pty.node");
+	} catch {
+		return undefined; // node-pty itself is missing; its own error says so
+	}
+	if (!existsSync(built)) return undefined;
+	try {
+		require(built);
+		return undefined;
+	} catch (error) {
+		return firstLine(error);
+	}
+}
 
 export function validateTerminalWrite(value: unknown): string {
 	if (typeof value !== "string") throw new TypeError("Terminal input must be a string");
@@ -128,7 +167,8 @@ function closeQuietestOver(owner: WebContents): void {
 	}
 }
 
-function createSession(event: IpcMainInvokeEvent, size: TerminalSize, chat: string, folder: unknown): void {
+async function createSession(event: IpcMainInvokeEvent, size: TerminalSize, chat: string, folder: unknown): Promise<void> {
+	const pty = await loadNodePty();
 	if (sessionFor(event, chat)) return;
 	ensureSpawnHelperExecutable();
 	const owner = event.sender;
@@ -159,9 +199,8 @@ function createSession(event: IpcMainInvokeEvent, size: TerminalSize, chat: stri
 }
 
 export function setupTerminalIPC(): void {
-	ipcMain.handle("terminal-create", (event, cols: unknown, rows: unknown, chat: unknown, folder: unknown) => {
-		createSession(event, validateTerminalSize(cols, rows), validateTerminalChat(chat), folder);
-	});
+	ipcMain.handle("terminal-create", (event, cols: unknown, rows: unknown, chat: unknown, folder: unknown) =>
+		createSession(event, validateTerminalSize(cols, rows), validateTerminalChat(chat), folder));
 	ipcMain.handle("terminal-write", (event, value: unknown, chat: unknown) => {
 		const data = validateTerminalWrite(value);
 		const session = sessionFor(event, validateTerminalChat(chat));

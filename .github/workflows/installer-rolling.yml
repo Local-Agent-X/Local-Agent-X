@@ -778,7 +778,8 @@ jobs:
     # (github.com/actions/runner-images/issues/14254): a build pinned there
     # would stop within months. So 24.04, the oldest LTS image GitHub still
     # fully supports, the same image smoke-linux-apparmor launches it on.
-    # docs/linux.md names the glibc and distributions this supports.
+    # docs/linux.md names the glibc and distributions this supports, and the
+    # glibc floor step below fails a build whose binaries need a newer one.
     runs-on: ubuntu-24.04
     # Until Linux downloads are switched on (LINUX_DESKTOP_PUBLISH), a Linux
     # build failure is reported but never turns the run red; once on, it gates
@@ -849,6 +850,18 @@ jobs:
             echo "::error::latest-linux.yml does not name the exact AppImage."
             exit 1
           fi
+
+      - name: Check every binary in the AppImage loads on the oldest supported glibc
+        # Each ELF file it ships (the Electron binary and its libraries,
+        # pty.node, rg, ffmpeg, ffprobe, the AppImage runtime) against the
+        # glibc and libstdc++ of the oldest supported distribution. A file that
+        # needs newer ones is refused by the loader there and the app dies at
+        # start, as pty.node built on ubuntu-latest (26.04) did on 24.04.
+        # scripts/linux-desktop-smoke/glibc-floor.mjs holds the floor.
+        run: |
+          set -euo pipefail
+          VERSION=$(node -p "require('./desktop/package.json').version")
+          node scripts/linux-desktop-smoke/glibc-floor.mjs "desktop/release/Local-Agent-X-Desktop-${VERSION}-linux-x64.AppImage"
 
       - name: Smoke-launch the AppImage with Chromium's sandbox on
         # Never --no-sandbox, here or anywhere. An AppImage cannot carry a

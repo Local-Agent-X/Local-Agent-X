@@ -22,7 +22,11 @@ Fedora 40, Linux Mint 22 and later) meet it too. The AppImage is built on
 GitHub's Ubuntu 24.04 image and launch-tested there, because a native module
 compiled in the build (the terminal's node-pty) needs the build machine's glibc
 or older; ubuntu-22.04 was not chosen because GitHub is retiring that image in
-April 2027. Ubuntu 22.04, Debian 12 and other distributions with an older glibc
+April 2027. Before the AppImage is launched or published, the build reads the
+glibc and libstdc++ versions every binary in it needs and fails if any is newer
+than Ubuntu 24.04's
+([scripts/linux-desktop-smoke/glibc-floor.mjs](../scripts/linux-desktop-smoke/glibc-floor.mjs)).
+Ubuntu 22.04, Debian 12 and other distributions with an older glibc
 are not supported: nothing tests the app there, and an update may need glibc
 2.39 at any time. The server and web UI have no such floor of their own; they
 run wherever the Node.js build the installer downloads does.

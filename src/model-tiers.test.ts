@@ -16,13 +16,7 @@ import { describe, expect, it } from "vitest";
 import { COMPACT_PARAM_DESCRIPTION_MAX, ESSENTIAL_TOOLS_ORDER, compactSchemaDescriptions, shrinkToolsForTier } from "./tools/tier-tool-set.js";
 import { toolManifestTokens } from "./context-manager/request-fit.js";
 import { collectArgViolations } from "./tool-execution/arg-validation.js";
-import { allTools } from "./tools/registry-build.js";
-import { createMemoryTools } from "./memory/tools.js";
-import { createCronTools } from "./cron/tools.js";
-import { createBrowserTools } from "./tools/browser-tools/index.js";
-import { createHttpRequestTool } from "./tools/http-request.js";
-import { imageTools } from "./tools/image-tools/index.js";
-import { createSecretTools } from "./tools/secret-tools.js";
+import { collectRuntimeTools } from "./tools/runtime-tool-names.js";
 import type { ToolDefinition } from "./types.js";
 
 /** Authored bound on a compact description (ToolDefinition.compactDescription). */
@@ -30,24 +24,18 @@ const COMPACT_MAX = 220;
 
 /** The live medium set from the "[tools] Shrunk 63→23" log line: the essentials
  *  plus the intent-slot tools that turn actually admitted. */
-const MEDIUM_SET = [
+const MEDIUM_SET = [...new Set([
   ...ESSENTIAL_TOOLS_ORDER,
   "edit_lines", "multi_edit", "mission_schedule_list", "mission_schedule_create",
-];
+])];
 
-/** Real catalog objects. Memory/cron factories only close over their
- *  dependency (used inside execute), so a stub is enough to read schemas. */
+/** The whole runtime catalog, plugins included (collectRuntimeTools): the
+ *  essentials name app tools (setting, sidebar_pin, agent_spawn, …) that live
+ *  in plugins, not in allTools. */
+const RUNTIME_CATALOG = [...(await collectRuntimeTools()).values()];
+
 function realCatalog(): ToolDefinition[] {
-  const stub = {} as never;
-  return [
-    ...allTools,
-    ...createMemoryTools(stub),
-    ...createCronTools(stub),
-    ...createBrowserTools(),
-    createHttpRequestTool(),
-    ...imageTools,
-    ...createSecretTools(stub),
-  ];
+  return RUNTIME_CATALOG;
 }
 
 function mediumSet(): ToolDefinition[] {
@@ -110,6 +98,7 @@ describe("compactDescription — authored coverage for the medium set", () => {
     expect(byName.get("self_edit")).toMatch(/developer_mode/);
     expect(byName.get("remember")).toMatch(/provenance/);
     expect(byName.get("browser")).toMatch(/screen_capture/);
+    expect(byName.get("setting")).toMatch(/security setting ONLY when the user explicitly asked/);
   });
 });
 
@@ -180,9 +169,18 @@ describe("shrinkToolsForTier — medium manifest size", () => {
     // (brand-match.ts), so its compact text is one short sentence for "none"
     // and the brand the message does not name; ~22 tokens a family. The
     // ceiling moved 10,925 → 11,025.
+    //
+    // Re-measured 2026-12-01: 11,991. Seven essentials joined at ranks 33-39
+    // (setting, agent_spawn, agent_list, task_create, mission_schedule_create,
+    // sidebar_pin, view_image): under essentials membership each was reached
+    // only after a tool_search, on every run of the everyday request that
+    // needed it, and a search is a whole extra step (tier-tool-set.ts). With
+    // compact descriptions they cost ~970 tokens here; mission_schedule_create
+    // was already in this set as an intent-slot pick. The ceiling moved
+    // 11,025 → 12,000.
     expect(before).toBeGreaterThan(12_000);
     expect(after).toBeLessThanOrEqual(before / 2);
-    expect(after).toBeLessThanOrEqual(11_025);
+    expect(after).toBeLessThanOrEqual(12_000);
   });
 
   it("shortens parameter descriptions past the cap and leaves shorter ones verbatim", () => {

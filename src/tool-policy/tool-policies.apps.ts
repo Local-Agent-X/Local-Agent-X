@@ -79,7 +79,7 @@ export const TOOL_POLICIES_APPS: Record<string, ToolPolicyRow> = {
   // "always allow" covers the whole tool, since no call reaches a file, a
   // program, a network or a person. A task carries the session that made it,
   // so the open-steps gate scopes "unfinished work" to this conversation.
-  task_create:    { kernel: "internal", risk: "workspace-write", capabilities: [], tags: ["tasks"], blurb: { say: "add a task to refactor the parser", does: "Create a task." }, wholeToolGrant: true, reads: ["session"], runControl: true, stepListOnly: true, prompt: "Adds one step to this chat's step list. To lay out work with several steps, send the whole plan with update_plan instead." },
+  task_create:    { kernel: "internal", risk: "workspace-write", capabilities: [], essentialRank: 36, tags: ["tasks"], blurb: { say: "add a task to refactor the parser", does: "Create a task." }, wholeToolGrant: true, reads: ["session"], runControl: true, stepListOnly: true, prompt: "Adds one step to this chat's step list. To lay out work with several steps, send the whole plan with update_plan instead." },
   task_get:       { kernel: "internal", risk: "safe", capabilities: [], tags: ["tasks"], blurb: { does: "Get a task's details." }, liveState: "fresh", reads: ["session"] },
   task_list:      { kernel: "internal", risk: "safe", capabilities: [], tags: ["tasks"], blurb: { does: "List tasks." }, liveState: "fresh", reads: ["session"], loop: { discovery: true } },
   task_update:    { kernel: "internal", risk: "workspace-write", capabilities: [], tags: ["tasks"], blurb: { does: "Update a task." }, wholeToolGrant: true, reads: ["session"], runControl: true, stepListOnly: true },
@@ -177,7 +177,7 @@ export const TOOL_POLICIES_APPS: Record<string, ToolPolicyRow> = {
   run_build_plan:        { kernel: "internal", risk: "workspace-write", capabilities: [], tags: ["app-build", "app-build-spec"], blurb: { does: "Run a staged app-build plan." }, timeoutMs: 0, reads: ["session"], reach: { kind: "indirect-network", why: "its builder installs packages and fetches assets" }, pathArgs: [{ arg: "project_dir", action: "read" }], rules: [{ id: "allow-run-build-plan", decision: "allow", reason: "Auto-build loop kickoff", priority: 50 }] },
 
   // ── UI / state / config ──
-  sidebar_pin:    { kernel: "internal", risk: "workspace-write", capabilities: [], tags: [], blurb: { say: "pin this to the sidebar", does: "Pin an item to the sidebar." }, wholeToolGrant: true },
+  sidebar_pin:    { kernel: "internal", risk: "workspace-write", capabilities: [], essentialRank: 38, tags: [], blurb: { say: "pin this to the sidebar", does: "Pin an item to the sidebar." }, wholeToolGrant: true },
   sidebar_unpin:  { kernel: "internal", risk: "workspace-write", capabilities: [], tags: [], blurb: { does: "Unpin a sidebar item." }, wholeToolGrant: true },
   sidebar_clear:  { kernel: "internal", risk: "workspace-write", capabilities: [], tags: [], blurb: { say: "clear the sidebar", does: "Clear the sidebar." }, wholeToolGrant: true, reads: ["session"] },
   // Sends the call's camera frames to the chat model the user is on, as a call's glances already do.
@@ -193,7 +193,7 @@ export const TOOL_POLICIES_APPS: Record<string, ToolPolicyRow> = {
   show_unblock_control: { kernel: "internal", risk: "safe", capabilities: [], tags: [], reads: ["session", "operation"], rules: [{ id: "allow-show-unblock-control", decision: "allow", reason: "Show the user the unblock control for this session (read-only)", priority: 50 }] },
   // Reads this conversation's action ledger, never another's.
   read_my_logs:   { kernel: "internal", risk: "safe", capabilities: [], tags: [], reads: ["session"], rules: [{ id: "allow-read-my-logs", decision: "allow", reason: "Agent's own action history (read-only)", priority: 50 }] },
-  setting:        { kernel: "internal", risk: "workspace-write", capabilities: [], tags: [], blurb: { say: "change the app to dark mode", does: "Change app settings — theme, model, provider, voice, and more." }, rules: [{ id: "allow-setting", decision: "allow", reason: "Agent settings flip (toggles, theme, provider — runtime state user can also change via UI)", priority: 50 }] },
+  setting:        { kernel: "internal", risk: "workspace-write", capabilities: [], essentialRank: 33, tags: [], blurb: { say: "change the app to dark mode", does: "Change app settings — theme, model, provider, voice, and more." }, rules: [{ id: "allow-setting", decision: "allow", reason: "Agent settings flip (toggles, theme, provider — runtime state user can also change via UI)", priority: 50 }] },
   clipboard_read:  { kernel: "internal", risk: "safe", capabilities: [], tags: [], liveState: "poll" },
   clipboard_write: { kernel: "internal", risk: "workspace-write", capabilities: ["egress"], tags: [], destination: [{ to: "user" }] },
 

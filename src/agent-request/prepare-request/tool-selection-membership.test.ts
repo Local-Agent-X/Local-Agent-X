@@ -81,7 +81,9 @@ describe("EXP-18 tool membership", () => {
   it("essentials membership ships the tier set plus the message's picks, and nothing else", async () => {
     declareProfile("essentials:27b", "essentials");
     const set = await turn("essentials:27b", "delete the old build folder");
-    expect(set.length).toBeLessThan(40);
+    // The essentials (39 since 2026-12-01, tier-tool-set.ts) plus the message's
+    // picks: well under the 60+ of the catalog.
+    expect(set.length).toBeLessThan(50);
     expect(set).toContain("read");
     expect(set).toContain("tool_search");
     expect(set).toContain("delete_file");
@@ -119,7 +121,9 @@ describe("EXP-18 tool membership", () => {
   it("a strong model whose profile says essentials gets the medium essential set plus the picks", async () => {
     declareProfile("strong-essentials-test", "essentials", "A");
     const set = await turn("strong-essentials-test", "delete the old build folder");
-    expect(set.length).toBeLessThan(40);
+    // The essentials (39 since 2026-12-01, tier-tool-set.ts) plus the message's
+    // picks: well under the 60+ of the catalog.
+    expect(set.length).toBeLessThan(50);
     expect(set).toContain("read");
     expect(set).toContain("tool_search");
     expect(set).toContain("delete_file");

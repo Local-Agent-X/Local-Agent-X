@@ -25,7 +25,7 @@ export const TOOL_POLICIES_ORCHESTRATION: Record<string, ToolPolicyRow> = {
   // the child's inherited bans on the calling op; agent_create caps what an
   // agent may grant by the calling run's own tools. An IDE session's chat may
   // not spawn or steer workers.
-  agent_spawn:     { kernel: "internal", risk: "workspace-write", capabilities: [], tags: ["delegation"], blurb: { say: "spawn an agent to research X", does: "Delegate work to a sub-agent." }, timeoutMs: 0, reads: ["session", "operation", "project"], hiddenFrom: { ide: "an in-editor chat does not spawn workers" }, rules: [{ id: "allow-agent-spawn", decision: "allow", reason: "Agent delegation", priority: 50 }] },
+  agent_spawn:     { kernel: "internal", risk: "workspace-write", capabilities: [], essentialRank: 34, tags: ["delegation"], blurb: { say: "spawn an agent to research X", does: "Delegate work to a sub-agent." }, timeoutMs: 0, reads: ["session", "operation", "project"], hiddenFrom: { ide: "an in-editor chat does not spawn workers" }, rules: [{ id: "allow-agent-spawn", decision: "allow", reason: "Agent delegation", priority: 50 }] },
   agent_create:    { kernel: "internal", risk: "workspace-write", capabilities: [], tags: [], blurb: { say: "create a research agent named Scout", does: "Create a new named agent." }, timeoutMs: 0, reads: ["session", "project"] },
   agent_redirect:  { kernel: "internal", risk: "workspace-write", capabilities: [], tags: [] },
   // The main chat changing a personal agent on the user's word
@@ -63,7 +63,7 @@ export const TOOL_POLICIES_ORCHESTRATION: Record<string, ToolPolicyRow> = {
     ide: "an in-editor chat does not steer workers",
   } },
   agent_escalate:  { kernel: "internal", risk: "workspace-write", capabilities: [], tags: ["team"], reads: ["session"], runControl: true },
-  agent_list:      { kernel: "internal", risk: "safe", capabilities: [], tags: [], blurb: { does: "List available agents." }, liveState: "fresh", reads: ["project"] },
+  agent_list:      { kernel: "internal", risk: "safe", capabilities: [], essentialRank: 35, tags: [], blurb: { does: "List available agents." }, liveState: "fresh", reads: ["project"] },
   agent_team_list: { kernel: "internal", risk: "safe", capabilities: [], tags: ["team"], liveState: "fresh", loop: { discovery: true } },
   // Wakes another agent through the canonical invoke door; the calling RUN
   // (spawn lineage) is derived from the trusted session.
@@ -84,7 +84,7 @@ export const TOOL_POLICIES_ORCHESTRATION: Record<string, ToolPolicyRow> = {
   // the entries below carry each tool's class and risk. `scheduling` is what
   // the unattended tool sets leave out (a delegated worker, an autopilot
   // round), and a scheduled job is refused the call itself (NOT_FROM_A_JOB).
-  mission_schedule_create:  { kernel: "internal", risk: "workspace-write", capabilities: [], tags: ["scheduling", "voice-fast"], deniedIn: NOT_FROM_A_JOB, reads: ["session"], blurb: { say: "every morning at 8, summarize my unread email", does: "Schedule a recurring mission." } },
+  mission_schedule_create:  { kernel: "internal", risk: "workspace-write", capabilities: [], essentialRank: 37, tags: ["scheduling", "voice-fast"], deniedIn: NOT_FROM_A_JOB, reads: ["session"], blurb: { say: "every morning at 8, summarize my unread email", does: "Schedule a recurring mission." } },
   mission_schedule_delete:  { kernel: "internal", risk: "destructive", capabilities: [], tags: ["scheduling"], deniedIn: NOT_FROM_A_JOB, undo: { pairedWith: "mission_schedule_create" } },
   mission_schedule_list:    { kernel: "internal", risk: "safe", capabilities: [], tags: ["scheduling", "voice-fast"], deniedIn: NOT_FROM_A_JOB, blurb: { does: "List scheduled missions." } },
   mission_schedule_update:  { kernel: "internal", risk: "workspace-write", capabilities: [], tags: ["scheduling", "voice-fast"], deniedIn: NOT_FROM_A_JOB, reads: ["session"] },

@@ -39,6 +39,7 @@ function listKnownFields(): string {
 
 export const settingTool: ToolDefinition = {
   name: "setting",
+  compactDescription: "Change an app setting (theme, model, toolApproval, enableShell…). Use for any change to the app itself, not http_request. Change a security setting ONLY when the user explicitly asked.",
   description:
     "Flip an app setting (theme, provider, model, toolApproval, Tool Policy kill-switches, etc.). " +
     "Use this INSTEAD of http_request for any change the user requests to the app itself. " +

@@ -17,6 +17,7 @@ const VIEWABLE_EXTS = ["jpg", "jpeg", "png", "gif", "webp"];
 
 export const viewImageTool: ToolDefinition = {
   name: "view_image",
+  compactDescription: "Look at a local image file (jpg, png, gif, webp) and analyze it, when the user asks you to look at or review an image.",
   description:
     "View/analyze a local image file. Reads the image from disk and returns it for visual analysis. " +
     "Use this when the user asks you to look at, review, or analyze an image file on their computer. " +

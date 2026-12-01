@@ -72,6 +72,7 @@ export function createAgentTools(): ToolDefinition[] {
   return [
     {
       name: "agent_list",
+      compactDescription: "List the agents you can delegate to (name, role, id). Call before agent_spawn so you pick a real one.",
       description:
         "List the agents you can delegate to. Returns name, role, " +
         "description, and id for each agent on your roster. Use this " +
@@ -120,6 +121,7 @@ export function createAgentTools(): ToolDefinition[] {
 
     {
       name: "agent_spawn",
+      compactDescription: "Run a catalog agent (id or role slug from agent_list) on a task; it reports back when done. No fitting agent: agent_create first. No specific agent needed: op_submit_async.",
       description:
         "Invoke an agent from the catalog on a task. The agent runs " +
         "asynchronously and reports back when done. You MUST pass a " +

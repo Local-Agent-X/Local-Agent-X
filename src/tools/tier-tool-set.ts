@@ -145,6 +145,19 @@ export function toolCapTierForProvider(provider: string, model: string): ModelTi
  *         left unchecked: Terminal-Bench 2.0's losses to Hermes were runs that
  *         stopped one check short (2026-10-23). Below the weak cut: an 8-tool
  *         set keeps its doing tools.
+ *   33-39 setting, agent_spawn, agent_list, task_create, mission_schedule_create,
+ *         sidebar_pin, view_image: the everyday requests about the app itself.
+ *         Under essentials membership on Opus 5.5, GPT 6.2 and Grok 4.7
+ *         (eval/tool-discovery, isolated, 2026-12-01, 58 requests each), every
+ *         one of these was reached only after a tool_search, on every run of
+ *         the request that needed it, and `setting` was 42 of the 87 searches.
+ *         A search is a whole extra step, more than a short request saves by
+ *         the smaller list. "Turn off shell access" failed 6/6 without
+ *         `setting` (the model went to bash) and 4/6 with the full catalog.
+ *         `setting` leads: it is what "dark mode" and "turn X off" need.
+ *         `protocol` was searched as often but stays out: its schema is one of
+ *         the largest (~1.4k tokens) for one kind of request, and the protocol
+ *         nudge already adds it when a saved protocol matches the message.
  */
 export const ESSENTIAL_TOOLS_ORDER: readonly string[] = toolsWhere((row) => row.essentialRank !== undefined)
   .sort((a, b) => (policyRowOf(a)?.essentialRank ?? 0) - (policyRowOf(b)?.essentialRank ?? 0));

@@ -66,6 +66,7 @@ function resolveTask(tasks: Task[], id: string, sessionId: string): { task: Task
 
 const taskCreate: ToolDefinition = {
   name: "task_create",
+  compactDescription: "Create a task to track progress: description, optional id to reference it later, parent_id for a subtask.",
   description:
     'Create a task to track work progress. Example: description="Build the login page". ' +
     'You may pass your own id="setup" to reference it later (an id already in use is an error); otherwise one is assigned. ' +

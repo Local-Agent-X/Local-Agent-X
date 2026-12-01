@@ -1,7 +1,6 @@
 /**
- * How deep research is done: the one written method. The researcher role
- * (agent-roles.ts), the Deep Researcher template (agent-store/template-defaults.ts)
- * and a collab member researching at depth "deep" (collab-messages.ts) all
+ * How deep research is done: the one written method. The Deep Researcher
+ * template (agent-store/template-defaults.ts) and a collab member researching at depth "deep" (collab-messages.ts) all
  * carry this text, so "deep" means one thing.
  *
  * It is instructions for the agent loop, not a loop of its own: the loop that

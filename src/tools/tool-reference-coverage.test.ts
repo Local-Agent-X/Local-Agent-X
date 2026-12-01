@@ -7,7 +7,6 @@ import { AUDIENCES_BY_TOOL } from "./audience-map.js";
 import { TOOL_POLICIES } from "../tool-policy/tool-policies.js";
 import { collectRuntimeToolNames } from "./runtime-tool-names.js";
 import { knownNonToolIdentifiers } from "./tool-name-collections.js";
-import { _seedBuiltinRoles } from "../agency/agent-roles.js";
 import { builtInTemplateDefaults } from "../agent-store/template-defaults.js";
 import { DREAM_TOOL_NAMES } from "../server/background-jobs/prompts.js";
 
@@ -77,12 +76,11 @@ describe("every tool name a referrer uses is a registered tool", () => {
     expect(missing(Object.keys(TOOL_POLICIES).filter((k) => !k.includes("*")))).toEqual([]);
   });
 
-  // A role's tools become its agent's allowedTools (src/agents/catalog.ts): a
+  // A template's tools become its agent's allowedTools (src/agents/catalog.ts): a
   // name that is not a tool is a tool the role silently lacks — researcher,
   // monitor and social-media named browser_navigate and could not browse.
-  it("the built-in agent roles' and templates' tools, and the background jobs' belts", () => {
+  it("the built-in templates' tools, and the background jobs' belts", () => {
     const lists: Array<[string, readonly string[]]> = [
-      ..._seedBuiltinRoles().map((r): [string, readonly string[]] => [`role ${r.name}`, r.suggestedTools]),
       ...builtInTemplateDefaults().map((t): [string, readonly string[]] => [`template ${t.id}`, t.allowedTools]),
       ["DREAM_TOOL_NAMES", DREAM_TOOL_NAMES],
     ];

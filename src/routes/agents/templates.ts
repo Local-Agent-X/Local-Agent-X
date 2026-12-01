@@ -2,7 +2,7 @@ import type { RouteHandler } from "../../server-context.js";
 import { jsonResponse, safeParseBody } from "../../server-utils.js";
 import type { AgentTemplate } from "../../agent-store/index.js";
 import { AgentTemplateSchema, validateBody } from "../../route-schemas.js";
-import { withoutPersonalAgentFields } from "../../agents/personal.js";
+import { isPersonalAgent, withoutPersonalAgentFields } from "../../agents/personal.js";
 import { applyHeartbeat } from "./heartbeat.js";
 
 export const handleAgentTemplateRoutes: RouteHandler = async (method, url, req, res, ctx, _role) => {
@@ -12,8 +12,10 @@ export const handleAgentTemplateRoutes: RouteHandler = async (method, url, req, 
   // canonical store is the source of truth; these routes exist purely so
   // the UI (public/js/agents.js) can reach it over HTTP. LLM agents hit
   // the same store through agent_create / agent_list tools.
+  // The role templates only: a personal agent lives in the same store but is
+  // listed by /api/personal-agents, never as a template.
   if (method === "GET" && url.pathname === "/api/agents/templates") {
-    json(200, ctx.agentTemplateStore.list()); return true;
+    json(200, ctx.agentTemplateStore.list().filter((t) => !isPersonalAgent(t))); return true;
   }
 
   if (method === "POST" && url.pathname === "/api/agents/templates") {

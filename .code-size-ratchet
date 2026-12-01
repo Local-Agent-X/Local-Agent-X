@@ -2,7 +2,7 @@
 # An item may only shrink. When one shrinks, lower its number (--tighten does it); when it is
 # back under the cap, its line goes. Never add a line: move the job that grew into its own module.
 desktop/src/app-menu.ts#setupApplicationMenu 111
-desktop/src/main.ts#app.on:callback@57 105
+desktop/src/main.ts#app.on:callback@60 105
 desktop/src/reconcile.ts#runReconcile 132
 desktop/src/splash.ts#buildSplashDataUrl 142
 public/js/chat-status-bar.js#updateStatusBar 114
@@ -11,7 +11,7 @@ public/js/chat-voice-mic.js#startVoiceMode 139
 public/js/chat-voice-ws-handler.js#handleVoiceWsMessage 158
 src/agent-request/prepare-request.ts#prepareAgentRequest 101
 src/agent-request/resolve-provider.ts#resolveProvider 109
-src/agent-store/template-defaults.ts#builtInTemplateDefaults 170
+src/agent-store/template-defaults.ts#builtInTemplateDefaults 141
 src/anthropic-client/stream-api.ts#streamViaAPI 157
 src/app-renderer/client-script.ts#renderClientScript 137
 src/auto-build/kickoff.ts#createBuildPlanKickoff:returned 101

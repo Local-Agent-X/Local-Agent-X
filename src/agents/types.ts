@@ -1,7 +1,6 @@
 /**
- * Canonical agent types — the single anchor both the legacy template
- * store (src/agent-store.ts, "employees") and the legacy role catalog
- * (src/agency/agent-roles.ts, "agency roles") will converge on.
+ * Canonical agent types — what the catalog (src/agents/catalog.ts) reads
+ * out of the template store (src/agent-store/template-store.ts).
  *
  * Three concepts, deliberately separated where today's code mashes them
  * together:

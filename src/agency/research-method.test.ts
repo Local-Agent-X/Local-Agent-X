@@ -1,18 +1,15 @@
-// Deep research is written once (research-method.ts): the researcher role and
-// the Deep Researcher template both carry it, and a saved Deep Researcher that
+// Deep research is written once (research-method.ts): the Deep Researcher
+// template carries it, and a saved Deep Researcher that
 // still has its first prompt is moved to it without touching a user's edits.
 import { describe, expect, it } from "vitest";
 import { DEEP_RESEARCH_CLAIMS, DEEP_RESEARCH_METHOD } from "./research-method.js";
-import { getRole } from "./agent-roles.js";
 import { builtInTemplateDefaults, deepResearcherPromptRefresh, DEEP_RESEARCHER_OLD_OPENING } from "../agent-store/template-defaults.js";
 
 describe("the one deep research method", () => {
-  it("is carried whole by the researcher role and the Deep Researcher template", () => {
+  it("is carried whole by the Deep Researcher template", () => {
     const template = builtInTemplateDefaults().find((t) => t.id === "builtin-deep-researcher")!;
-    for (const prompt of [getRole("researcher")!.systemPrompt, template.systemPrompt]) {
-      expect(prompt).toContain(DEEP_RESEARCH_METHOD);
-      expect(prompt).toContain(DEEP_RESEARCH_CLAIMS);
-    }
+    expect(template.systemPrompt).toContain(DEEP_RESEARCH_METHOD);
+    expect(template.systemPrompt).toContain(DEEP_RESEARCH_CLAIMS);
     // The worker's own rules stay: it has no channel back to the user, and it pivots when a source fails.
     expect(template.systemPrompt).toContain("NEVER ask the user to clarify");
     expect(template.systemPrompt).toContain("When a source fails");

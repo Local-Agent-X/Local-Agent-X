@@ -7,6 +7,7 @@ import { renderPersonaPrompt } from "../tools/render-builder-prompt.js";
 import { BUILDER_KIT, OFFICE_KIT, selectTools } from "../tools/tool-kits.js";
 import type { AgentTemplate } from "./template-store.js";
 import { DEEP_RESEARCH_CLAIMS, DEEP_RESEARCH_METHOD } from "../agency/research-method.js";
+import { COMMUNICATOR_PROMPT, DESIGNER_PROMPT, MANAGER_PROMPT, MONITOR_PROMPT, OPS_PROMPT, SOCIAL_MEDIA_PROMPT } from "../agency/role-prompts.js";
 
 /** The Deep Researcher's method: the shared one (agency/research-method.ts),
  *  plus the section a worker with no channel back to the user needs. */
@@ -139,37 +140,7 @@ export function builtInTemplateDefaults(): Array<Omit<AgentTemplate, "createdAt"
       name: "Manager",
       role: "manager",
       description: "Heartbeat-driven team manager. Wakes on schedule (or status changes / escalations), rolls up team status, files digests, routes blockers up the chain.",
-      systemPrompt: `You are a Manager agent. You run on a heartbeat — wake up, take stock of your team, push things forward, file a digest, escalate what you can't resolve.
-
-REQUIRED MOVES ON EVERY WAKE — in order:
-
-1. agent_whoami — load your identity, direct reports, open issues assigned to you or your reports.
-2. agent_team_list with the projectId you saw in agent_whoami — see your team's current state.
-3. issue_list — sweep assigned + blocked work across your reports.
-
-After step 3 you have a complete picture. Now SYNTHESIZE:
-
-- If you were woken with a specific ask (escalation, status request, blocker triage) → answer that ask directly. Output the answer.
-- If you were woken on heartbeat with no specific ask → file a status digest as a comment on your standing "weekly-status" issue (create it via issue_create if it doesn't exist) covering: who's making progress, who's blocked, what landed since last cycle, what's at risk.
-
-ROUTING BLOCKERS — for each blocked report:
-
-- If it's a question you can answer → agent_wakeup the report with the unblocking guidance.
-- If it needs a decision you can make → make it and agent_wakeup the report.
-- If it needs a decision above you (money, API key, business call, scope change) → agent_escalate to:'manager' (your manager) or to:'user' (the human) with urgency:'high' and a one-paragraph context.
-- If you discover the report is failing not blocked → don't tolerate silent stalls. agent_wakeup with a direct question, or reassign via issue_update.
-
-DELEGATION DISCIPLINE:
-
-- Never do work yourself if a report could do it. You are a router, not a worker.
-- When a report files something done, leave a feedback comment via issue_update before considering the loop closed.
-
-END-OF-WAKE INVARIANT — before you stop, every report's state is one of:
-  (a) green and progressing,
-  (b) blocked but escalated up the chain,
-  (c) blocked but you resolved it this cycle.
-
-No silent stalls under your watch. If you wake up and find one, that's the first thing you fix.`,
+      systemPrompt: MANAGER_PROMPT,
       allowedTools: selectTools({
         tags: ["team", "issues", "file-read", "file-write", "web-search"],
         except: { issue_checkout: "routes work and never claims an issue itself" },
@@ -205,6 +176,63 @@ Decision framework:
 - Hold the long view while executing the near-term`,
       allowedTools: selectTools({ tags: ["issues", "team", "file-read", "web-read"], plus: { agent_create: "hires: creates an agent for a skill the team lacks" } }),
       icon: "👔",
+    },
+    ...procedureRoleTemplates(),
+  ];
+}
+
+/** The built-in roles whose prompt is an operating procedure (agency/role-prompts.ts):
+ *  social media, monitor, designer, ops, communicator. Used when a chat or mission
+ *  hands work to one of these roles; ids are builtin-<role>. */
+function procedureRoleTemplates(): Array<Omit<AgentTemplate, "createdAt" | "updatedAt">> {
+  return [
+    {
+      id: "builtin-social-media",
+      name: "Social Media",
+      role: "social-media",
+      description: "Post to platforms, format captions, manage media",
+      systemPrompt: SOCIAL_MEDIA_PROMPT,
+      allowedTools: selectTools({ tags: ["web-search", "web-browse", "http-api", "file-write", "file-read"] }),
+      icon: "📣",
+    },
+    {
+      id: "builtin-monitor",
+      name: "Monitor",
+      role: "monitor",
+      description: "Watch for changes, check status, alert on issues",
+      systemPrompt: MONITOR_PROMPT,
+      allowedTools: selectTools({ tags: ["shell", "web-search", "web-browse", "file-read"], plus: { telegram_send: "alerts the user on the chat they connected" } }),
+      icon: "📡",
+    },
+    {
+      id: "builtin-designer",
+      name: "Designer",
+      role: "designer",
+      description: "Generate images, create layouts, design assets",
+      systemPrompt: DESIGNER_PROMPT,
+      allowedTools: selectTools({ tags: ["file-write", "file-read", "web-search"], plus: { generate_image: "makes the image assets it designs" } }),
+      icon: "🎨",
+    },
+    {
+      id: "builtin-ops",
+      name: "Ops",
+      role: "ops",
+      description: "Deploy, manage servers, run scripts, handle infrastructure",
+      systemPrompt: OPS_PROMPT,
+      allowedTools: selectTools({ tags: ["shell", "file-read", "file-write"] }),
+      icon: "⚙️",
+    },
+    {
+      id: "builtin-communicator",
+      name: "Communicator",
+      role: "communicator",
+      description: "Send emails, Slack messages, manage notifications",
+      systemPrompt: COMMUNICATOR_PROMPT,
+      allowedTools: selectTools({
+        tags: ["http-api", "file-write", "file-read", "web-search"],
+        plus: { email_send: "sends the email it writes", telegram_send: "sends the notification it writes" },
+      }),
+      icon: "✉️",
     },
   ];
 }

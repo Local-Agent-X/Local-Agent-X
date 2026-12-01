@@ -28,7 +28,7 @@ interface Registered {
 const REGISTRY: readonly Registered[] = [
   // Deliberate exceptions beside a tag selection, each with its reason in the
   // record. One-name exceptions are checked by selectTools itself.
-  { file: "src/agency/agent-roles.ts", owner: ".plus" },
+  { file: "src/agent-store/template-defaults.ts", owner: ".plus" },
   { file: "src/rbac.ts", owner: ".plus" },
   { file: "src/auto-build/agents/chunk-runner.ts", owner: ".plus" },
   { file: "src/agent-request/prepare-request/tool-selection.ts", owner: "ALSO_BUILDS" },

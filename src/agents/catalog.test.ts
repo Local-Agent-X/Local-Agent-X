@@ -11,9 +11,9 @@ import { AgentCatalog } from "./catalog.js";
 // The template store seeds a "ceo" template, so the CEO is always
 // resolvable by role ("ceo") from the full catalog — that's the
 // bootstrap case the fallback must cover. For an id-based fallback
-// assertion we also use a builtin with NO seeded template counterpart,
-// which the catalog synthesizes as "builtin-<role>": "monitor".
-const KNOWN_BUILTIN_ROLE = "monitor"; // synthesized → id "builtin-monitor"
+// assertion we also use another built-in role,
+// "monitor" (id "builtin-monitor").
+const KNOWN_BUILTIN_ROLE = "monitor"; // id "builtin-monitor"
 
 let project: Project;
 let memberTpl: AgentTemplate;

@@ -301,6 +301,14 @@ describe("connector switches", () => {
 });
 
 describe("the generic template route", () => {
+  it("lists the role templates without the personal agents", async () => {
+    const { body } = await call("POST", "/api/personal-agents", { name: "Steve", job: "Manage my email." }, "operator");
+    const res = await call("GET", "/api/agents/templates", undefined, "operator", handleAgentRoutes);
+    const ids = (res.body as unknown as Array<{ id: string }>).map((t) => t.id);
+    expect(ids).toContain("builtin-researcher");
+    expect(ids).not.toContain(body.agent!.id);
+  });
+
   it("cannot change a personal agent's tools or make a template personal", async () => {
     const { body } = await call("POST", "/api/personal-agents", { name: "Steve", job: "Manage my email." }, "operator");
     const id = body.agent!.id;

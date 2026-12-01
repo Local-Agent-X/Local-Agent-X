@@ -36,6 +36,17 @@
     }
   }
 
+  // Why a shell did not start, in the desktop's words: when its native module
+  // cannot load on this system, saying so beats a bare "failed".
+  // ipcRenderer.invoke puts "Error invoking remote method '<channel>': Error: "
+  // before the main process's message.
+  function startFailure(error) {
+    var reason = String((error && error.message) || '')
+      .replace(/^Error invoking remote method '[^']*': (?:\w*Error: )?/, '').trim();
+    if (reason && !/[.!?]$/.test(reason)) reason += '.';
+    return 'Terminal failed to start' + (reason ? ': ' + reason : '.') + ' Click + to retry.';
+  }
+
   // The pane of one chat's shell; only the chat on screen's is displayed.
   function paneOf(key, host) {
     var shell = shellOf(key);
@@ -143,7 +154,7 @@
         nextTerminal.dispose();
         shell.terminal = null;
         shell.fitAddon = null;
-        showUnavailable('Terminal failed to start. Click + to retry.');
+        showUnavailable(startFailure(error));
       }
     } finally {
       if (shell.generation === run) shell.starting = false;

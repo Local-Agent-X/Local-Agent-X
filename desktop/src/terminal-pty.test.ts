@@ -55,16 +55,16 @@ describe("terminal PTY IPC", () => {
 		setupTerminalIPC();
 	});
 
-	it("creates one session per renderer and routes output only to its owner", () => {
+	it("creates one session per renderer and routes output only to its owner", async () => {
 		const first = fakePty();
 		const second = fakePty();
 		mocks.spawn.mockReturnValueOnce(first).mockReturnValueOnce(second);
 		const ownerA = new FakeOwner(10);
 		const ownerB = new FakeOwner(20);
 
-		invoke("terminal-create", ownerA, 120, 40);
-		invoke("terminal-create", ownerA, 80, 24);
-		invoke("terminal-create", ownerB, 80, 24);
+		await invoke("terminal-create", ownerA, 120, 40);
+		await invoke("terminal-create", ownerA, 80, 24);
+		await invoke("terminal-create", ownerB, 80, 24);
 		first.emitData("A");
 		second.emitData("B");
 
@@ -76,16 +76,16 @@ describe("terminal PTY IPC", () => {
 
 	// One shell per window served every chat, opened in LAX's own folder
 	// (2026-11-22). Each chat now has its own, in its project folder.
-	it("gives each chat its own shell, opened in that chat's folder, and routes I/O by chat", () => {
+	it("gives each chat its own shell, opened in that chat's folder, and routes I/O by chat", async () => {
 		const shellA = fakePty();
 		const shellB = fakePty();
 		mocks.spawn.mockReturnValueOnce(shellA).mockReturnValueOnce(shellB);
 		const owner = new FakeOwner(50);
 		const folder = mkdtempSync(join(tmpdir(), "pty-chat-"));
 		try {
-			invoke("terminal-create", owner, 80, 24, "chat-a", folder);
-			invoke("terminal-create", owner, 80, 24, "chat-b", join(folder, "no-such-folder"));
-			invoke("terminal-create", owner, 80, 24, "chat-a", folder); // already has one
+			await invoke("terminal-create", owner, 80, 24, "chat-a", folder);
+			await invoke("terminal-create", owner, 80, 24, "chat-b", join(folder, "no-such-folder"));
+			await invoke("terminal-create", owner, 80, 24, "chat-a", folder); // already has one
 
 			expect(mocks.spawn).toHaveBeenCalledTimes(2);
 			expect(mocks.spawn.mock.calls[0][2]).toMatchObject({ cwd: folder });
@@ -110,7 +110,7 @@ describe("terminal PTY IPC", () => {
 		}
 	});
 
-	it("past the cap, closes the shell quiet the longest and tells the panel which chat's it was", () => {
+	it("past the cap, closes the shell quiet the longest and tells the panel which chat's it was", async () => {
 		const shells = Array.from({ length: MAX_SHELLS_PER_WINDOW + 1 }, () => fakePty());
 		for (const shell of shells) mocks.spawn.mockReturnValueOnce(shell);
 		const owner = new FakeOwner(60);
@@ -118,13 +118,13 @@ describe("terminal PTY IPC", () => {
 		try {
 			for (let i = 0; i < MAX_SHELLS_PER_WINDOW; i++) {
 				clock.mockReturnValue(1_000 + i);
-				invoke("terminal-create", owner, 80, 24, `chat-${i}`);
+				await invoke("terminal-create", owner, 80, 24, `chat-${i}`);
 			}
 			// chat-0 is the oldest, but it has just printed: chat-1 is the quiet one.
 			clock.mockReturnValue(5_000);
 			shells[0].emitData("still working");
 			clock.mockReturnValue(6_000);
-			invoke("terminal-create", owner, 80, 24, "chat-new");
+			await invoke("terminal-create", owner, 80, 24, "chat-new");
 
 			expect(shells[1].kill).toHaveBeenCalledOnce();
 			expect(shells[0].kill).not.toHaveBeenCalled();
@@ -135,25 +135,25 @@ describe("terminal PTY IPC", () => {
 		}
 	});
 
-	it("closes every chat's shell when the window goes", () => {
+	it("closes every chat's shell when the window goes", async () => {
 		const shellA = fakePty();
 		const shellB = fakePty();
 		mocks.spawn.mockReturnValueOnce(shellA).mockReturnValueOnce(shellB);
 		const owner = new FakeOwner(70);
-		invoke("terminal-create", owner, 80, 24, "chat-a");
-		invoke("terminal-create", owner, 80, 24, "chat-b");
+		await invoke("terminal-create", owner, 80, 24, "chat-a");
+		await invoke("terminal-create", owner, 80, 24, "chat-b");
 		owner.emit("destroyed");
 		expect(shellA.kill).toHaveBeenCalledOnce();
 		expect(shellB.kill).toHaveBeenCalledOnce();
 		expect(owner.listenerCount("destroyed")).toBe(0);
 	});
 
-	it("limits control to the sender and cleans up idempotently", () => {
+	it("limits control to the sender and cleans up idempotently", async () => {
 		const terminal = fakePty();
 		mocks.spawn.mockReturnValue(terminal);
 		const owner = new FakeOwner(30);
 		const other = new FakeOwner(31);
-		invoke("terminal-create", owner, 80, 24);
+		await invoke("terminal-create", owner, 80, 24);
 
 		invoke("terminal-write", other, "ignored");
 		invoke("terminal-write", owner, "dir\r");
@@ -167,11 +167,11 @@ describe("terminal PTY IPC", () => {
 		expect(terminal.kill).toHaveBeenCalledOnce();
 	});
 
-	it("disposes when the renderer is destroyed", () => {
+	it("disposes when the renderer is destroyed", async () => {
 		const terminal = fakePty();
 		mocks.spawn.mockReturnValue(terminal);
 		const owner = new FakeOwner(40);
-		invoke("terminal-create", owner, 80, 24);
+		await invoke("terminal-create", owner, 80, 24);
 		owner.emit("destroyed");
 		expect(terminal.kill).toHaveBeenCalledOnce();
 	});

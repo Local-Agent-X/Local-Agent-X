@@ -134,6 +134,24 @@ describe("terminal side panel", () => {
     expect(term.focus).toHaveBeenCalledOnce();
   });
 
+  // A pty.node the system cannot load used to kill the whole app at start;
+  // now the desktop rejects only the terminal's start, and says why.
+  it("shows why the desktop could not start the shell, without the IPC wrapper", async () => {
+    const restart = () => (window as unknown as { laxTerminalPanel: { restart(): Promise<void> } }).laxTerminalPanel.restart();
+    bridge.create.mockRejectedValueOnce(new Error(
+      "Error invoking remote method 'terminal-create': Error: The terminal's native module (node-pty) could not be loaded on this system: "
+        + "/lib/x86_64-linux-gnu/libc.so.6: version `GLIBC_2.42' not found (required by pty.node)",
+    ));
+    await restart();
+    expect(document.getElementById("terminal-unavailable")!.textContent).toBe(
+      "Terminal failed to start: The terminal's native module (node-pty) could not be loaded on this system: "
+        + "/lib/x86_64-linux-gnu/libc.so.6: version `GLIBC_2.42' not found (required by pty.node). Click + to retry.",
+    );
+    bridge.create.mockRejectedValueOnce(new Error(""));
+    await restart();
+    expect(document.getElementById("terminal-unavailable")!.textContent).toBe("Terminal failed to start. Click + to retry.");
+  });
+
   it("does not reactivate a PTY that exits during creation", async () => {
     var resolveCreate: () => void = () => undefined;
     bridge.create.mockImplementationOnce(() => new Promise<void>((resolve) => { resolveCreate = resolve; }));

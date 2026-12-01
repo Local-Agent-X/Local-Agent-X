@@ -114,7 +114,6 @@ const MODEL_CONTEXTS: Record<string, number> = {
   "gemini-4-argon": 1_048_576,
   "gemini-4-hydrogen": 1_048_576,
   "gemini-3.1-pro-preview": 1_048_576,
-  "gemini-2.5-pro": 1_048_576,
   "gemini-3.8-flash": 1_048_576,
   "gemini-3.7-flash": 1_048_576,
   "gemini-3.6-flash": 1_048_576,
@@ -123,7 +122,6 @@ const MODEL_CONTEXTS: Record<string, number> = {
   "gemini-3.1-flash-lite": 1_048_576,
   "gemini-3-flash-preview": 1_048_576,
   "gemini-2.5-flash-lite": 1_048_576,
-  "gemini-2.5-flash": 1_048_576,
 };
 
 export const DEFAULT_CONTEXT = 128_000;

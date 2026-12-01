@@ -43,6 +43,8 @@ export * from "./apps.js";
 export * from "./sessions.js";
 export * from "./signal-auth.js";
 export * from "./pairing-qr.js";
+export * from "./hooks.js";
+import { parseHookResultFrame, parseHooksRegisterFrame, type HookCallFrame, type HookResultFrame, type HooksRegisterFrame } from "./hooks.js";
 
 export type DeviceRole = "desktop" | "phone";
 
@@ -64,8 +66,8 @@ export type IceServer = {
   credential?: string;
 };
 
-/** client → broker */
-export type ClientFrame = { type: "signal"; signal: RtcSignal };
+/** client → broker. The two hook frames come only from a desktop (hooks.ts). */
+export type ClientFrame = { type: "signal"; signal: RtcSignal } | HooksRegisterFrame | HookResultFrame;
 
 // SHARED ANCHOR: clients import this. Only ever ADD codes — never rename/remove
 // existing ones, or a deployed client's matcher breaks. The chunk-3 additions
@@ -95,12 +97,16 @@ export type BrokerErrorCode =
 // each peer once both are present and gated (constitution §9/§10, product flow 5).
 /** broker → client */
 export type ServerFrame =
-  | { type: "joined"; role: DeviceRole; peerPresent: boolean }
+  // `hooks: true` (to a desktop only) says this broker takes webhook frames
+  // (hooks.ts); a desktop sends its hook list only to a broker that said so.
+  | { type: "joined"; role: DeviceRole; peerPresent: boolean; hooks?: true }
   | { type: "peer-joined" }
   | { type: "peer-left" }
   | { type: "signal"; signal: RtcSignal }
   | { type: "ice-servers"; iceServers: IceServer[]; ttlSeconds: number }
-  | { type: "error"; code: BrokerErrorCode; message: string };
+  | { type: "error"; code: BrokerErrorCode; message: string }
+  // A webhook call, sent only to a desktop (hooks.ts).
+  | HookCallFrame;
 
 // BROKER LIVENESS. A device sends BROKER_PING as a text frame on its broker socket; the
 // rendezvous Durable Object answers BROKER_PONG through its WebSocket auto-response,
@@ -146,6 +152,8 @@ export function parseRtcSignal(raw: unknown): RtcSignal | null {
 
 export function parseClientFrame(raw: unknown): ClientFrame | null {
   const r = asRecord(raw);
+  if (r?.type === "hooks") return parseHooksRegisterFrame(raw);
+  if (r?.type === "hook-result") return parseHookResultFrame(raw);
   if (!r || r.type !== "signal") return null;
   const signal = parseRtcSignal(r.signal);
   return signal ? { type: "signal", signal } : null;

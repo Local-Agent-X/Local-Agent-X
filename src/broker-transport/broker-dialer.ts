@@ -16,6 +16,7 @@ import { ICE_GRACE_MS } from "./vendor/protocol.js";
 import type { SocketAdapter } from "./vendor/socket-adapter.js";
 import { iceSignal, type DialerIceCandidate } from "./ice-signal.js";
 import type { SignalAuthenticator } from "./signal-auth.js";
+import { addHookSender, answerHookCall } from "./hook-bridge.js";
 import { createLogger } from "../logger.js";
 
 const logger = createLogger("broker-transport.dialer");
@@ -82,6 +83,9 @@ export interface BrokerDialerOptions {
   /** Signs every offer and checks every answer against the paired phone's key
    *  (signal-auth.ts). Omitted → offers go unsigned and answers apply unchecked. */
   signalAuth?: SignalAuthenticator;
+  /** This is the pairing's main connection, which answers webhooks (hook-bridge.ts).
+   *  A secondary room (voice) never does: the broker refuses hooks from one. */
+  answersHooks?: boolean;
 }
 
 export abstract class BrokerDialer {
@@ -93,6 +97,9 @@ export abstract class BrokerDialer {
   private authCode: BrokerErrorCode | null = null;
   private readonly logLabel: string;
   private readonly signalAuth: SignalAuthenticator | undefined;
+  private readonly answersHooks: boolean;
+  /** Stops sending the hook list; set once the broker said it takes hooks. */
+  private stopHookSender: (() => void) | null = null;
   /** The offer the current peer sent; an answer is checked against it. */
   private lastOfferSdp: string | null = null;
 
@@ -119,6 +126,7 @@ export abstract class BrokerDialer {
     this.onAuthErrorCb = opts.onAuthError;
     this.logLabel = opts.logLabel ?? "";
     this.signalAuth = opts.signalAuth;
+    this.answersHooks = opts.answersHooks === true;
   }
 
   /** Wire the broker socket. Subclasses MUST call this LAST in their constructor, after
@@ -144,7 +152,10 @@ export abstract class BrokerDialer {
       },
       onStateChange: (state) => {
         if (state === "joined" || state === "peer-present") this.onJoined();
+        this.startHookSender();
       },
+      // A webhook call (hook-bridge.ts): answered in-process, never as an HTTP request.
+      onHook: (call) => { if (this.answersHooks) this.client.sendHookResult(call.id, answerHookCall(call)); },
     });
     this.joinTimer = setTimeout(() => {
       this.joinTimer = null;
@@ -317,7 +328,15 @@ export abstract class BrokerDialer {
     this.started = false;
   }
 
+  /** Once the broker has said it takes hooks: send the list now and on every change. */
+  private startHookSender(): void {
+    if (!this.answersHooks || this.stopHookSender || this.stopped || !this.client.brokerTakesHooks) return;
+    this.stopHookSender = addHookSender((ids) => this.client.sendHooks(ids));
+  }
+
   protected teardown(): void {
+    this.stopHookSender?.();
+    this.stopHookSender = null;
     if (this.stopped) return;
     this.stopped = true;
     this.clearGrace();

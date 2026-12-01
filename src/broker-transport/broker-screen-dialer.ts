@@ -62,6 +62,8 @@ export interface BrokerScreenDialerDeps {
   onAuthError?: (code: import("./vendor/protocol.js").BrokerErrorCode) => void;
   /** Signs offers and checks answers against the paired phone's key (signal-auth.ts). */
   signalAuth?: import("./signal-auth.js").SignalAuthenticator;
+  /** The pairing's main connection, which answers webhooks (hook-bridge.ts). */
+  answersHooks?: boolean;
 }
 
 export class BrokerScreenDialer extends BrokerDialer {
@@ -79,6 +81,7 @@ export class BrokerScreenDialer extends BrokerDialer {
       onClosed: deps.onClosed,
       ...(deps.onAuthError ? { onAuthError: deps.onAuthError } : {}),
       ...(deps.signalAuth ? { signalAuth: deps.signalAuth } : {}),
+      ...(deps.answersHooks ? { answersHooks: true } : {}),
     });
     this.control = deps.control;
     this.chat = deps.chat ?? new NullChatChannel();

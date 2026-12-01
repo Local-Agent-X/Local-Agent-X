@@ -38,8 +38,9 @@ var laxAgentTriggers = (function () {
     if (t.kind === 'mail') return [field('mailbox', t.mailbox, 'Mailbox (blank: the first)', '12em'), field('from', t.from, 'From contains (optional)', '14em'), field('subject', t.subject, 'Subject contains (optional)', '14em'), field('every', t.everyMinutes, 'Check every N min (2.5+, default 5)', '14em')];
     if (t.kind === 'page') return [field('url', t.url, 'https://… the page to watch'), field('after', t.after, 'Only the part after… (optional)', '14em'), field('before', t.before, '…and before (optional)', '12em'), field('every', t.everyMinutes, 'Check every N min (2.5+, default 5)', '14em')];
     if (t.kind === 'folder') return [field('path', t.path, 'Full path of the folder')];
-    var note = el('span', 'agent-card-label');
-    note.textContent = t.id ? 'Call it with POST /api/hooks/' + t.id + ' (a public address comes with the hooks relay).' : 'Save to get its address.';
+    var note = el('span', 'agent-card-label agent-trigger-hook');
+    note.textContent = t.id ? 'POST to the address shown here once it loads.' : 'Save to get its address.';
+    if (t.id) note.dataset.hookId = t.id;
     return [note];
   }
 
@@ -100,6 +101,12 @@ var laxAgentTriggers = (function () {
     if (!agent || !agent.id || typeof apiJson !== 'function') return;
     apiJson('/api/personal-agents/' + encodeURIComponent(agent.id) + '/triggers').then(function (d) {
       var byId = (d && d.triggers) || {};
+      // A webhook's public address: anything that can POST reaches it while
+      // this computer is connected to its paired phone's broker.
+      Array.prototype.forEach.call(container.querySelectorAll('.agent-trigger-hook[data-hook-id]'), function (note) {
+        if (!d || !d.hookBase) return;
+        note.textContent = 'POST to ' + d.hookBase + note.dataset.hookId + ' (works while this computer is paired with your phone; 64 KB at most). Treat the address like a password.';
+      });
       Array.prototype.forEach.call(container.querySelectorAll('.agent-trigger'), function (row) {
         var s = byId[row.dataset.triggerId];
         var out = row.querySelector('.agent-trigger-status');

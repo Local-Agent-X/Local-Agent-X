@@ -18,7 +18,7 @@
 // the machine. Gate/auth errors and the broker's 4401/4403 closes are TERMINAL and
 // surfaced via onError — never a silent hang (constitution §16).
 
-import type { IceServer, RtcSignal, ServerFrame } from "./protocol.js";
+import type { HookCallFrame, IceServer, RtcSignal, ServerFrame } from "./protocol.js";
 import type { BrokerErrorCode } from "./protocol.js";
 import { parseServerFrame } from "./parse-server-frame.js";
 import { serializeClientFrame, type SocketAdapter } from "./socket-adapter.js";
@@ -57,6 +57,8 @@ export interface BrokerClientHooks {
    *  (unauthorized / subscription_inactive / not_paired / turn_unavailable / …) or a
    *  synthetic code for a terminal close; `message` is user-facing copy (§16). */
   onError?(code: BrokerErrorCode, message: string): void;
+  /** A webhook call (desktop only, protocol hooks.ts). Answer it with sendHookResult. */
+  onHook?(call: HookCallFrame): void;
   /** Optional observability: every state transition. */
   onStateChange?(state: BrokerClientState): void;
 }
@@ -75,6 +77,8 @@ export class BrokerClient {
   /** Latches once we reach a terminal state so a trailing close/frame can't
    *  re-fire onError or move the machine backwards. */
   private terminal = false;
+  /** The broker's `joined` said it takes webhook frames (protocol hooks.ts). */
+  private takesHooks = false;
 
   constructor(socket: SocketAdapter, hooks: BrokerClientHooks = {}) {
     this.socket = socket;
@@ -94,6 +98,25 @@ export class BrokerClient {
   sendSignal(signal: RtcSignal): void {
     if (this.terminal) return;
     this.socket.send(serializeClientFrame({ type: "signal", signal }));
+  }
+
+  /** Did the broker say it takes webhook frames (its `joined` carried `hooks`)?
+   *  An older broker refuses them as bad frames, which ends the connection. */
+  get brokerTakesHooks(): boolean {
+    return this.takesHooks;
+  }
+
+  /** Desktop only: the hook ids this desktop answers, replacing the last list.
+   *  Sent only to a broker that takes hooks. */
+  sendHooks(ids: string[]): void {
+    if (this.terminal || !this.takesHooks) return;
+    this.socket.send(serializeClientFrame({ type: "hooks", ids }));
+  }
+
+  /** Desktop only: the answer to one webhook call. */
+  sendHookResult(id: string, status: number): void {
+    if (this.terminal || !this.takesHooks) return;
+    this.socket.send(serializeClientFrame({ type: "hook-result", id, status }));
   }
 
   /** Stop the session locally (user closed the live view). Terminal + idempotent. */
@@ -122,6 +145,7 @@ export class BrokerClient {
       case "joined":
         // We are in the rendezvous. If the peer is already here, jump straight to
         // peer-present (the desktop that arrived second sees this).
+        this.takesHooks = frame.hooks === true;
         this.transition("joined");
         if (frame.peerPresent) this.peerPresent();
         break;
@@ -142,6 +166,9 @@ export class BrokerClient {
         break;
       case "error":
         this.fail(frame.code, frame.message);
+        break;
+      case "hook":
+        this.hooks.onHook?.(frame);
         break;
       default: {
         const _exhaustive: never = frame;

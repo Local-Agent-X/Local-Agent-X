@@ -12,6 +12,7 @@
 import type { RouteHandler } from "../../server-context.js";
 import { jsonResponse } from "../../server-utils.js";
 import { triggerStatus, webhookCalled } from "../../agents/job-triggers.js";
+import { publicHookBase } from "../../broker-transport/hook-bridge.js";
 
 const HOOK = /^\/api\/hooks\/(hook-[a-f0-9]{32})$/;
 const STATUS = /^\/api\/personal-agents\/([^/]+)\/triggers$/;
@@ -33,7 +34,7 @@ export const handleJobTriggerRoutes: RouteHandler = async (method, url, req, res
   const json = (status: number, data: unknown) => jsonResponse(res, status, data, req);
   const status = STATUS.exec(url.pathname);
   if (status && method === "GET") {
-    json(200, { triggers: triggerStatus(decodeURIComponent(status[1])) });
+    json(200, { triggers: triggerStatus(decodeURIComponent(status[1])), hookBase: publicHookBase() });
     return true;
   }
   const hook = HOOK.exec(url.pathname);

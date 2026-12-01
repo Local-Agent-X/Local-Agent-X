@@ -10,6 +10,7 @@ import { isValidSchedule } from "../cron/cron-parser.js";
 import { syncAgentJobSchedules } from "../cron/agent-jobs.js";
 import type { CronService } from "../cron/cron-service.js";
 import { closeAgentBrowser } from "./personal-browser-admin.js";
+import { announceHooks } from "../broker-transport/hook-bridge.js";
 import { PersonalAgentError, updatePersonalAgent, type PersonalAgentView } from "./personal.js";
 
 /** What the tabs redraw on: the sidebar's Agents section and an open settings menu. */
@@ -45,6 +46,8 @@ export async function savePersonalAgentChange(
     jobId: job.id, name: `${agent.name} · ${job.name}`, purpose: job.purpose,
     ...(job.schedule ? { schedule: job.schedule } : {}), ...(job.paused ? { paused: true } : {}),
   })));
+  // A webhook added, removed or paused: the broker learns the new list.
+  announceHooks();
   deps.broadcast(PERSONAL_AGENTS_CHANGED_FRAME);
   return agent;
 }

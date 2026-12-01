@@ -3,7 +3,7 @@
   "files": {
     "protocol.ts": {
       "upstream": "packages/protocol/src/index.ts",
-      "sha256": "fb7518003734c5305e4ca6af19afd1141f8060638dd1762272478606044eda29"
+      "sha256": "83c652162bb7e9d88dbb0933b933ba5db5253f30ef9c6a98d193396d9b174db1"
     },
     "guards.ts": {
       "upstream": "packages/protocol/src/guards.ts",
@@ -35,7 +35,7 @@
     },
     "broker-client.ts": {
       "upstream": "packages/client/src/broker-client.ts",
-      "sha256": "7195b8a4fb597ed9522cc96e4c1b8172ae9c96b14f41c271de9790624a2e9178"
+      "sha256": "a48c6c7283b70511ccb68c598d28ed8d6555bdaa80d9077d92b337c9b623d5f2"
     },
     "connect-url.ts": {
       "upstream": "packages/client/src/connect-url.ts",
@@ -43,7 +43,7 @@
     },
     "parse-server-frame.ts": {
       "upstream": "packages/client/src/parse-server-frame.ts",
-      "sha256": "0023c6fa6380bb3448183314599e637466a33cdade4f01a57311bfee4a19171a"
+      "sha256": "8975130bd010ea31b1f766a819d577af89475bf6e4614bb549e743500fc1bf7f"
     },
     "socket-adapter.ts": {
       "upstream": "packages/client/src/socket-adapter.ts",
@@ -120,6 +120,10 @@
     "turn-files.ts": {
       "upstream": "packages/protocol/src/turn-files.ts",
       "sha256": "2d66558d5775688da9c1e8e88ef539354c77d4e1f16625dcdde306e24a061d51"
+    },
+    "hooks.ts": {
+      "upstream": "packages/protocol/src/hooks.ts",
+      "sha256": "54c7bf6e62c6708d5765b684fc98aa7705372472d53af3f97b94a4f66180232b"
     }
   }
 }

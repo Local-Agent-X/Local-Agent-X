@@ -11,7 +11,7 @@
 // relative path so this file type-strips and runs under `node --test` with no
 // workspace resolution (same convention the broker's gate.ts uses for the data
 // package). Production (tsc/wrangler) maps the alias to the same module.
-import { isDeviceRole, parseRtcSignal } from "./protocol.js";
+import { isDeviceRole, parseHookCallFrame, parseRtcSignal } from "./protocol.js";
 import type { BrokerErrorCode, IceServer, ServerFrame } from "./protocol.js";
 
 // narrowing an untrusted JSON value to an index signature for field checks
@@ -65,7 +65,7 @@ export function parseServerFrame(raw: unknown): ServerFrame | null {
   switch (r.type) {
     case "joined":
       return isDeviceRole(r.role) && typeof r.peerPresent === "boolean"
-        ? { type: "joined", role: r.role, peerPresent: r.peerPresent }
+        ? { type: "joined", role: r.role, peerPresent: r.peerPresent, ...(r.hooks === true ? { hooks: true as const } : {}) }
         : null;
 
     case "peer-joined":
@@ -94,6 +94,10 @@ export function parseServerFrame(raw: unknown): ServerFrame | null {
       return isBrokerErrorCode(r.code) && typeof r.message === "string"
         ? { type: "error", code: r.code, message: r.message }
         : null;
+
+    case "hook":
+      // A webhook call, sent only to a desktop (protocol hooks.ts).
+      return parseHookCallFrame(raw);
 
     default:
       return null;

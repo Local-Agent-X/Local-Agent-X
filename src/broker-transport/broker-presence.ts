@@ -267,7 +267,7 @@ export function defaultPresenceDeps(pairedPhoneId: string, signalAuth?: SignalAu
           return { origin: `http://127.0.0.1:${cfg.port}`, token: cfg.authToken };
         },
       });
-      return new BrokerScreenDialer({ socket, control, chat, http, projection, onClosed, onAuthError, ...(signalAuth ? { signalAuth } : {}) });
+      return new BrokerScreenDialer({ socket, control, chat, http, projection, onClosed, onAuthError, answersHooks: true, ...(signalAuth ? { signalAuth } : {}) });
     },
     reconnectMs: DEFAULT_RECONNECT_MS,
     setTimer: (fn, ms) => setTimeout(fn, ms),

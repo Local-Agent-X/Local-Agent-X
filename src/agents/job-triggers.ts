@@ -25,6 +25,7 @@ import { createLogger } from "../logger.js";
 import { wrapExternalContent } from "../sanitize.js";
 import { exposeIfPlanted } from "../tool-execution/injection-exposure.js";
 import { createJsonStore } from "../util/json-store.js";
+import { setHookHandler } from "../broker-transport/hook-bridge.js";
 import type { MailCheckpoint } from "../server/background-jobs/mail-watch-state.js";
 import { DEFAULT_EVERY_MINUTES } from "./job-trigger-parse.js";
 import { LookFailed, lookAtFolder, lookAtMail, lookAtPage, type PageMark } from "./job-trigger-checks.js";
@@ -205,6 +206,15 @@ function flushPending(now: number, deps: TriggerDeps): number {
   }
   return started;
 }
+
+/** The webhook ids of every job that is not paused: what this desktop answers. */
+export function webhookIds(): string[] {
+  return watchedTriggers().flatMap(({ trigger }) => trigger.kind === "webhook" ? [trigger.id] : []);
+}
+
+// A call that came through the broker's public address is answered here too
+// (broker-transport/hook-bridge.ts), in-process.
+setHookHandler({ ids: webhookIds, answer: (call) => (webhookCalled(call.hookId, call.body, call.contentType) ? 202 : 404) });
 
 /** A webhook's call: the trigger its address names starts its job with what
  *  was sent. False when no job that is not paused has that address. */

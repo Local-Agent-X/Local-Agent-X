@@ -768,7 +768,18 @@ jobs:
     name: Linux desktop app (.AppImage, x64)
     needs: [number-build, gate-tests]
     if: needs.number-build.outputs.publish == 'true'
-    runs-on: ubuntu-latest
+    # An explicit image, never ubuntu-latest: what is compiled here (node-pty's
+    # pty.node, rebuilt against Electron) needs this image's glibc, so the build
+    # image is the oldest Linux the AppImage starts on. When ubuntu-latest moved
+    # to 26.04 (glibc 2.43) its pty.node needed GLIBC_2.42 and the app died at
+    # start on 24.04 (run 46554703410). Ubuntu 22.04 (glibc 2.35) would reach
+    # more machines, but GitHub deprecated ubuntu-22.04 on 2026-09-17, browns it
+    # out from March 2027 and removes it on 2027-04-17
+    # (github.com/actions/runner-images/issues/14254): a build pinned there
+    # would stop within months. So 24.04, the oldest LTS image GitHub still
+    # fully supports, the same image smoke-linux-apparmor launches it on.
+    # docs/linux.md names the glibc and distributions this supports.
+    runs-on: ubuntu-24.04
     # Until Linux downloads are switched on (LINUX_DESKTOP_PUBLISH), a Linux
     # build failure is reported but never turns the run red; once on, it gates
     # publish-linux like any other build.
@@ -1110,7 +1121,7 @@ jobs:
     name: Publish the Linux AppImage (when LINUX_DESKTOP_PUBLISH is on)
     needs: [publish-rolling, build-linux-rolling, smoke-linux-apparmor]
     if: vars.LINUX_DESKTOP_PUBLISH == 'true'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
       - name: Check out the workflow source revision

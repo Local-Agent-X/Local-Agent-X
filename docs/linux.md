@@ -16,6 +16,17 @@ not match your machine, report it.
 There is no `.deb` or `.rpm` package. The AppImage needs no root and updates
 itself in place (see [Updates](#updates)).
 
+The desktop app needs **glibc 2.39 or newer**: Ubuntu 24.04 LTS is the oldest
+supported distribution, and others with glibc 2.39 or later (Debian 13,
+Fedora 40, Linux Mint 22 and later) meet it too. The AppImage is built on
+GitHub's Ubuntu 24.04 image and launch-tested there, because a native module
+compiled in the build (the terminal's node-pty) needs the build machine's glibc
+or older; ubuntu-22.04 was not chosen because GitHub is retiring that image in
+April 2027. Ubuntu 22.04, Debian 12 and other distributions with an older glibc
+are not supported: nothing tests the app there, and an update may need glibc
+2.39 at any time. The server and web UI have no such floor of their own; they
+run wherever the Node.js build the installer downloads does.
+
 ## Linux desktop downloads are off until proven
 
 The AppImage is built and launch-tested on every release build, but it is not

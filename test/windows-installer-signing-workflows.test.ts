@@ -463,7 +463,6 @@ describe("Linux desktop rolling release contract", () => {
     expect(workflow.indexOf("\n  build-linux-rolling:\n")).toBeGreaterThan(workflow.indexOf("\n  gate-tests:\n"));
     expect(linux).toContain("needs: [number-build, gate-tests]");
     expect(linux).toContain("if: needs.number-build.outputs.publish == 'true'");
-    expect(linux).toContain("runs-on: ubuntu-latest");
     expect(linux).toContain("retry npm --prefix .. ci");
     expect(linux).toContain("retry npm ci");
     expect(linux).toContain("npx --no-install electron-builder --linux AppImage --x64 --publish never");
@@ -471,6 +470,23 @@ describe("Linux desktop rolling release contract", () => {
     for (const strict of ["FFMPEG_STAGE_STRICT", "RIPGREP_STAGE_STRICT", "WHISPER_FETCH_STRICT"]) {
       expect(linux).toContain(`${strict}: "1"`);
     }
+  });
+
+  // ubuntu-latest moved to 26.04, whose glibc the rebuilt pty.node then needed,
+  // and the AppImage died at start on 24.04 (run 46554703410). The build image
+  // is the oldest Linux the app starts on, so it is named, and it is the image
+  // the AppArmor launch test runs on.
+  it("runs every Linux desktop job on an explicit Ubuntu image, building on the one it is launch-tested on", () => {
+    const runsOn = (name: string): string => {
+      const lines = job(name).split("\n").filter((line) => line.startsWith("    runs-on: "));
+      expect(lines, `${name} has one runs-on`).toHaveLength(1);
+      return lines[0].slice("    runs-on: ".length).trim();
+    };
+    for (const name of ["build-linux-rolling", "smoke-linux-apparmor", "publish-linux"]) {
+      expect(runsOn(name), name).toBe("ubuntu-24.04");
+    }
+    expect(runsOn("build-linux-rolling")).toBe(runsOn("smoke-linux-apparmor"));
+    expect(linux).toContain("github.com/actions/runner-images/issues/14254");
   });
 
   it("smoke-launches it under a virtual display with the Chromium sandbox on, before uploading it", () => {

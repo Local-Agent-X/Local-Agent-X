@@ -143,8 +143,12 @@ export type AdapterReport =
    * `tool` is the tool name; callers normalize any `mcp__<server>__` prefix
    * downstream, not here. Consumers that don't handle this kind ignore it
    * (graceful degradation), same as `heartbeat`.
+   *
+   * `arguments` is what the provider ran it with, as JSON, where its wire
+   * says (a provider's web search: what it searched for), for the chat's
+   * record of the search (turn-loop/provider-search-record.ts).
    */
-  | { kind: "tool_observed"; tool: string }
+  | { kind: "tool_observed"; tool: string; arguments?: string }
   | { kind: "message_finalized"; message: CanonicalMessage }
   /**
    * The provider refused or dropped the request before any output and the

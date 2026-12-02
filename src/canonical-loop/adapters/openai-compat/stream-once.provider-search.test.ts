@@ -21,7 +21,7 @@ describe("streamOnce and a provider's own search", () => {
     const reports: AdapterReport[] = [];
     const req = { apiKey: "k", baseURL: "https://api.x.ai/v1", model: "grok-4.7", systemPrompt: "", messages: [], tools: [] } as unknown as ProviderRequest;
     const out = await streamOnce(req, (r) => reports.push(r), { isAborted: () => false });
-    expect(reports.filter((r) => r.kind === "tool_observed")).toEqual([{ kind: "tool_observed", tool: "WebSearch" }]);
+    expect(reports.filter((r) => r.kind === "tool_observed")).toEqual([{ kind: "tool_observed", tool: "WebSearch", arguments: "{\"query\":\"node\"}" }]);
     expect(out.pendingToolCalls.map((c) => c.name)).toEqual(["save_note"]);
   });
 });

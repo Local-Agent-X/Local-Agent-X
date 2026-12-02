@@ -165,7 +165,8 @@ export class CodexAdapter implements Adapter {
             continue;
           }
           if (ev.type === "tool_observed") {
-            report({ kind: "tool_observed", tool: (ev as { name: string }).name });
+            const observed = ev as { name: string; arguments?: string };
+            report({ kind: "tool_observed", tool: observed.name, ...(observed.arguments ? { arguments: observed.arguments } : {}) });
             continue;
           }
           if (ev.type === "tool_input") {

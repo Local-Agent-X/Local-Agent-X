@@ -12,6 +12,7 @@ import { isTerminalState, type TerminalState } from "../terminal-states.js";
 import { contextStatusForTokens } from "../../context-manager/status.js";
 import { resolveContextWindow } from "../../context-manager/model-windows.js";
 import type { AnthropicTransport } from "../../context-manager/effective-window.js";
+import { providerSearchEvents } from "./provider-search-events.js";
 
 export interface PumpedEvents {
   events: ServerEvent[];
@@ -142,13 +143,20 @@ export function createEventPump(opId: string): EventPump {
     const c = chunk as {
       delta?: string; replace?: boolean; text?: string; reasoning?: boolean;
       stopped?: boolean; reason?: string; debug?: string; firedBy?: string;
-      providerRetry?: unknown;
+      providerRetry?: unknown; providerSearch?: unknown;
     } | null;
     // The provider refused the request and it is about to be re-sent
     // (turn-loop/model-call.ts): a status line, not answer text.
     const retry = providerRetryEvent(c?.providerRetry);
     if (retry) {
       eventQueue.push(retry);
+      wake();
+      return;
+    }
+    // The provider searched the web on its own servers (turn-loop/provider-search-record.ts).
+    const searched = providerSearchEvents(c?.providerSearch);
+    if (searched) {
+      eventQueue.push(...searched);
       wake();
       return;
     }

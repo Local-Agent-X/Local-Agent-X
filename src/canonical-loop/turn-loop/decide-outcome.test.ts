@@ -577,6 +577,29 @@ describe("decideTurnOutcome — silent browser actions honor explicit continuati
     expect(r.terminalReason).toBe("done");
   });
 
+  // The cards are the answer (2026-12-02: four cards, then a 10 s step only to
+  // write the two paragraphs that could have come with them).
+  describe("show_card", () => {
+    const cards = (n: number) => Array.from({ length: n }, (_, i) => ({ toolCallId: `card-${i}`, tool: "show_card", args: { title: `Place ${i}` } }) as ToolCall);
+    const shown = (calls: ToolCall[]) => ({
+      toolCalls: calls,
+      toolMessages: calls.map((c) => ({ messageId: `tr-${c.toolCallId}`, role: "tool", content: { toolCallId: c.toolCallId, text: "[ok]" } }) as unknown as CommitTurnMessage),
+      toolSummary: calls.map((c) => ({ tool: c.tool, toolCallId: c.toolCallId })) as unknown as ToolCallSummary[],
+      modelSignaledDone: false,
+      modelWantsToContinue: true,
+    });
+
+    it("cards shown beside the reply end the turn, with no step after them", async () => {
+      const r = await decideTurnOutcome(input({ ...shown(cards(4)), assistantText: "I'd pick Harvest for dinner." }));
+      expect(r.terminalReason).toBe("done");
+    });
+
+    it("cards shown with no reply yet keep the turn going, so the reply still gets written", async () => {
+      const r = await decideTurnOutcome(input({ ...shown(cards(4)), assistantText: "" }));
+      expect(r.terminalReason).toBeNull();
+    });
+  });
+
   it("keeps running when a mixed silent batch includes a browser action", async () => {
     const visualCall: ToolCall = {
       toolCallId: "voice-visual-mixed-1",

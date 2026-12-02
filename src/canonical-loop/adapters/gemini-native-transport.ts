@@ -273,7 +273,8 @@ export function defaultGeminiNativeTransport(): GeminiNativeTransport {
         // Google ran its own search for this reply: reported once, with what it searched for.
         if (cand?.groundingMetadata && !grounded) {
           grounded = true;
-          yield { type: "tool_observed", name: PROVIDER_SEARCH_TOOL };
+          const queries = (cand.groundingMetadata as { webSearchQueries?: unknown }).webSearchQueries;
+          yield { type: "tool_observed", name: PROVIDER_SEARCH_TOOL, ...(Array.isArray(queries) && queries.length > 0 ? { arguments: JSON.stringify({ queries }) } : {}) };
         }
         if (cand?.finishReason) stopReason = cand.finishReason;
         // A prompt blocked before generation comes back with NO candidates,

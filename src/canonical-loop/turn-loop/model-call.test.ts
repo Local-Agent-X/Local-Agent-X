@@ -63,6 +63,30 @@ describe("runModelCall — folding the report stream", () => {
     expect(call.adapterError).toBeNull();
   });
 
+  it("shows the provider's own search as it runs and keeps it on the step's reply, for the chat only", async () => {
+    const deps = makeDeps();
+    const call = await returned(scriptedAdapter([
+      { kind: "tool_observed", tool: "WebSearch", arguments: "{\"query\":\"mckinney restaurants\"}" },
+      { kind: "message_finalized", message: { role: "assistant", content: { text: "Try Harvest.", toolCalls: [] } } },
+    ] as AdapterReport[]), deps);
+
+    const shown = deps.publishStreamChunk.mock.calls.map(c => c[1] as { providerSearch?: { id: string; args: unknown } });
+    expect(shown).toEqual([{ providerSearch: { id: expect.stringMatching(/^provider-search-/), args: { query: "mckinney restaurants" } } }]);
+    expect(call.finalized[0].content).toEqual({ text: "Try Harvest.", toolCalls: [], webSearches: [{ query: "mckinney restaurants" }] });
+    expect(call.assistantText).toBe("Try Harvest.");
+    expect(call.observedTools).toEqual(["WebSearch"]);
+  });
+
+  it("an observed tool that is not the provider's search is recorded and not shown", async () => {
+    const deps = makeDeps();
+    const call = await returned(scriptedAdapter([
+      { kind: "tool_observed", tool: "mcp__x__y", arguments: "{}" },
+      { kind: "message_finalized", message: { role: "assistant", content: { text: "done" } } },
+    ] as AdapterReport[]), deps);
+    expect(deps.publishStreamChunk).not.toHaveBeenCalled();
+    expect(call.finalized[0].content).toEqual({ text: "done" });
+  });
+
   it("says a tool call is being written once per stretch, not once per piece", async () => {
     const deps = makeDeps();
     const beats = Array.from({ length: 50 }, () => ({ kind: "heartbeat", writing: "write" }) as AdapterReport);

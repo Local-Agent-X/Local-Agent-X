@@ -50,7 +50,7 @@ describe("Gemini", () => {
     expect(bodies[0]).toContain("googleSearch");
     expect(bodies[1]).not.toContain("googleSearch");
     expect(bodies[1]).toContain("\"web_search\"");
-    expect(events).toContainEqual({ type: "tool_observed", name: "WebSearch" });
+    expect(events).toContainEqual({ type: "tool_observed", name: "WebSearch", arguments: JSON.stringify({ queries: ["node"] }) });
     // The model that refused keeps LAX's search; another model still asks Google.
     expect(JSON.stringify(sentTools("gemini-test-refuses"))).not.toContain("googleSearch");
     expect(sentTools()).toContainEqual(gemini.GEMINI_SEARCH_TOOL);

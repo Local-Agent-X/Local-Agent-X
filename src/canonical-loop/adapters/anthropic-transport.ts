@@ -149,7 +149,7 @@ export function defaultAnthropicTransport(pinned?: { credential: string; source:
             // NOT re-dispatch — the tool already ran. Nameless frames carry no
             // signal, so skip them.
             if (ev.name) {
-              yield { type: "tool_observed", name: ev.name };
+              yield { type: "tool_observed", name: ev.name, ...(ev.arguments ? { arguments: ev.arguments } : {}) };
             }
           }
         }

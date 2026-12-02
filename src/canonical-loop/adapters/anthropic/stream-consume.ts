@@ -145,7 +145,7 @@ export async function streamConsume(
         // its NAME for op-category telemetry only — it already executed, so it
         // must NOT join out.toolCallIds (an outstanding call would change the
         // turn's terminalReason).
-        report({ kind: "tool_observed", tool: ev.name });
+        report({ kind: "tool_observed", tool: ev.name, ...(ev.arguments ? { arguments: ev.arguments } : {}) });
         continue;
       }
       if (ev.type === "error") {

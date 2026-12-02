@@ -78,6 +78,16 @@ describe("event pump op-stream mapping", () => {
     pump.dispose();
   });
 
+  it("maps the provider's own search to the chat's web_search start and end, not text", async () => {
+    const pump = createEventPump("op-search");
+    const listener = listeners.get("op-search")!;
+    listener({ providerSearch: { id: "provider-search-1", args: { query: "mckinney" } } });
+    const { events } = await pump.pull();
+    expect(events.map((e) => `${e.type} ${(e as { toolName?: string }).toolName}`)).toEqual(["tool_start web_search", "tool_end web_search"]);
+    expect(events[0]).toMatchObject({ toolCallId: "provider-search-1", args: { query: "mckinney" } });
+    pump.dispose();
+  });
+
   it("carries what a repaired request changed on its `provider_retry` event", async () => {
     const pump = createEventPump("op-repair");
     const listener = listeners.get("op-repair")!;

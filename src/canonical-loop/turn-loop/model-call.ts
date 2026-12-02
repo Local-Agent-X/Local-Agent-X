@@ -29,6 +29,8 @@ import { clearAdapterThrowStreak, recoverProviderOutage, type TurnActivity } fro
 import { elapsedMs, monotonicNow } from "../elapsed.js";
 import { carriedErrorFields, type ProviderErrorFields } from "../../provider-error.js";
 import { isExternalIngestingTool, recordExternalIngestion } from "../../data-lineage/external.js";
+import { PROVIDER_SEARCH_TOOL } from "../../providers/provider-web-search.js";
+import { providerSearchChunk, providerSearchOf, withProviderSearches, type ProviderSearch } from "./provider-search-record.js";
 
 /**
  * How often a model call that is only writing a tool call's arguments says so
@@ -83,6 +85,7 @@ export async function runModelCall(
   const finalized: CanonicalMessage[] = [];
   const toolCalls: ToolCall[] = [];
   const observedTools: string[] = [];
+  const providerSearches: ProviderSearch[] = [];
   let sawReasoning = false;
   let sawStreamContent = false;
   let adapterError: AdapterError | null = null;
@@ -179,6 +182,12 @@ export async function runModelCall(
         // having taken in web content here (providers/provider-web-search.ts).
         // An mcp__ name is a tool that ran through LAX, which recorded it itself.
         if (op.sessionId && !r.tool.startsWith("mcp__") && isExternalIngestingTool(r.tool)) recordExternalIngestion(op.sessionId, undefined, r.tool);
+        // ...and shown in the chat as the search it was (provider-search-record.ts).
+        if (r.tool === PROVIDER_SEARCH_TOOL) {
+          const search = providerSearchOf(r.arguments);
+          providerSearches.push(search);
+          publishStreamChunk(op.id, providerSearchChunk(search));
+        }
         return;
       }
       if (r.kind === "error") {
@@ -221,13 +230,14 @@ export async function runModelCall(
   const recoveredReport = recoverReportedAdapterError(op, reportedError, turnIdx, activity);
   if (recoveredReport) return { kind: "ended", turnResult: recoveredReport };
   const modelMs = elapsedMs(modelStart);
-  const assistantText = finalized
+  const kept = withProviderSearches(finalized, providerSearches);
+  const assistantText = kept
     .filter(m => m.role === "assistant")
     .map(m => extractText(m.content))
     .join("");
   return {
     kind: "returned",
-    call: { result, finalized, toolCalls, observedTools, sawReasoning, adapterError: reportedError, assistantText, modelMs },
+    call: { result, finalized: kept, toolCalls, observedTools, sawReasoning, adapterError: reportedError, assistantText, modelMs },
   };
 }
 

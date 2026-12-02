@@ -13,6 +13,7 @@ import { parseResultHeader } from "../tools/result-helpers.js";
 import { messageProvenance } from "./session-message-provenance.js";
 import { filesNamedInReply } from "../workspace/named-files.js";
 import type { TurnFileRef } from "../broker-transport/vendor/turn-files.js";
+import { LAX_SEARCH_TOOL, PROVIDER_SEARCH_RESULT } from "../providers/provider-web-search.js";
 import { mediaRefOf, toolMessageBlock, toolMessageMedia, toolMessageMetadata, toolMessageStatus, type ToolEndMedia } from "../tool-execution/tool-message-carry.js";
 
 /**
@@ -70,6 +71,13 @@ function handoffNoticeOf(callId: string, name: string, args: Record<string, unkn
   const h = (metadata?.handoff ?? args) as { folder?: unknown; brief?: unknown };
   if (typeof h.folder !== "string" || typeof h.brief !== "string" || !h.folder || !h.brief) return null;
   return { id: `ch-${callId}`, kind: "handoff", folder: h.folder, brief: h.brief, status: "offered" };
+}
+
+/** What each of a step's provider searches searched for (`_webSearches`, chat-runner/message-convert.ts). */
+function providerSearchesOf(m: ChatCompletionMessageParam): Record<string, unknown>[] {
+  const searches = (m as { _webSearches?: unknown })._webSearches;
+  if (!Array.isArray(searches)) return [];
+  return searches.map((s) => (s && typeof s === "object" && !Array.isArray(s) ? s as Record<string, unknown> : {}));
 }
 
 /**
@@ -158,6 +166,12 @@ export function projectSessionForUI(session: Session): Session {
     }
     if (m.role === "assistant") {
       if (pendingTools.length === 0 && pendingText.length === 0) pendingAt = saidAt(m);
+      // The provider's own searches in this step, before the calls it made
+      // from what they found (canonical-loop/chat-runner/provider-search-events.ts).
+      for (const args of providerSearchesOf(m)) {
+        pendingTools.push({ type: "start", name: LAX_SEARCH_TOOL, args });
+        pendingTools.push({ type: "end", name: LAX_SEARCH_TOOL, allowed: true, result: PROVIDER_SEARCH_RESULT, status: "ok" });
+      }
       const tcalls = (m as unknown as { tool_calls?: Array<{ id: string; function?: { name: string; arguments: string } }> }).tool_calls;
       if (Array.isArray(tcalls)) {
         for (const tc of tcalls) {

@@ -136,7 +136,7 @@ export type TransportEvent =
   // The model is still writing a tool call's arguments (a file's contents can
   // take minutes): no text, no call yet, but the stream is alive.
   | { type: "tool_input"; name: string }
-  | { type: "tool_observed"; name: string }
+  | { type: "tool_observed"; name: string; arguments?: string }
   // `statusCode`, `retryAfterMs`, `providerCode`: what the provider's reply
   // said, when there was one (provider-error.ts). Every transport sets them
   // where its wire has them (provider-error-shape.test.ts).

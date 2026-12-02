@@ -58,7 +58,7 @@ function reportProviderWork(ev: StreamChunk | TransportRetryNotice, report: (r: 
     return true;
   }
   if (ev.type === "mcp_activity") {
-    if (ev.toolName) report({ kind: "tool_observed", tool: ev.toolName });
+    if (ev.toolName) report({ kind: "tool_observed", tool: ev.toolName, ...(ev.arguments ? { arguments: ev.arguments } : {}) });
     return true;
   }
   return false;

@@ -106,6 +106,7 @@ export function opMessageRowToChatParam(row: OpMessageRow): ChatCompletionMessag
     toolCallId?: string;
     kind?: string;
     images?: unknown;
+    webSearches?: unknown;
   };
   const text = typeof content.text === "string" ? content.text : "";
 
@@ -145,6 +146,9 @@ export function opMessageRowToChatParam(row: OpMessageRow): ChatCompletionMessag
     return param;
   }
   if (row.role === "assistant") {
+    // The provider's own searches in this step, for the chat only
+    // (turn-loop/provider-search-record.ts); seed-messages.ts never sends them on.
+    const searched = Array.isArray(content.webSearches) && content.webSearches.length > 0 ? { _webSearches: content.webSearches } : {};
     if (Array.isArray(content.toolCalls) && content.toolCalls.length > 0) {
       return {
         role: "assistant",
@@ -154,10 +158,11 @@ export function opMessageRowToChatParam(row: OpMessageRow): ChatCompletionMessag
           type: "function" as const,
           function: { name: tc.name, arguments: tc.arguments },
         })),
+        ...searched,
       } as ChatCompletionMessageParam;
     }
     if (!text) return null;
-    return { role: "assistant", content: text };
+    return { role: "assistant", content: text, ...searched } as ChatCompletionMessageParam;
   }
   if (row.role === "tool_result") {
     // Tool result rows have two shapes:

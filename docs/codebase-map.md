@@ -13,7 +13,7 @@ code lines (comments and blank lines are free; tiers, not raw counts, so trivial
 *Oversized*: non-test files over 350 code lines and functions (`file#function`) over 100 of
 their own — the source-hygiene caps; each is held at its size in `.code-size-ratchet`.
 
-**Totals:** 83 top-level dirs · 83 live · 0 with no live importer · 2413 non-test source files · 51 oversized · 291 nearing the size cap.
+**Totals:** 83 top-level dirs · 83 live · 0 with no live importer · 2415 non-test source files · 51 oversized · 293 nearing the size cap.
 
 ## Live directories (by how wired-in they are)
 
@@ -25,9 +25,9 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/tool-execution/` | 131 | 97 | XL | 2 |
 | `src/session/` | 126 | 18 | L |  |
 | `src/workspace/` | 106 | 4 | M |  |
-| `src/canonical-loop/` | 104 | 315 | XL | 6 |
+| `src/canonical-loop/` | 104 | 317 | XL | 6 |
 | `src/util/` | 99 | 5 | S |  |
-| `src/providers/` | 82 | 30 | L | 1 |
+| `src/providers/` | 85 | 30 | L | 1 |
 | `src/memory/` | 77 | 166 | XL | 1 |
 | `src/data-lineage/` | 68 | 12 | L |  |
 | `src/browser/` | 60 | 100 | XL | 4 |
@@ -379,6 +379,7 @@ job. Comments are free: never cut them to fit.
 - `src/auto-build/finish-gates/run.ts` — 280+ code lines (cap 350)
 - `src/browser/downloads.ts` — 280+ code lines (cap 350)
 - `src/browser/runtime.ts` — 280+ code lines (cap 350)
+- `src/canonical-loop/chat-runner/event-pump.ts` — 280+ code lines (cap 350)
 - `src/mcp-client/connection.ts` — 280+ code lines (cap 350)
 - `src/mcp-client/remote-transport-base.ts` — 280+ code lines (cap 350)
 - `src/memory/index-facts-mutate.ts` — 280+ code lines (cap 350)
@@ -575,6 +576,7 @@ job. Comments are free: never cut them to fit.
 - `src/memory/index-search/post-process.ts#postProcess` — 60+ own code lines (cap 100)
 - `src/memory/index-search/vector-search-worker.ts#scanChunks` — 60+ own code lines (cap 100)
 - `src/memory/index-sync.ts#syncIndex` — 60+ own code lines (cap 100)
+- `src/memory/session-ui-projection.ts#projectSessionForUI` — 60+ own code lines (cap 100)
 - `src/memory/tools/facts.ts#update_fact.execute` — 60+ own code lines (cap 100)
 - `src/ops/tools/op-status.ts#opStatusTool.execute` — 60+ own code lines (cap 100)
 - `src/ops/tools/op-submit-batch.ts#runDependencyBatch` — 60+ own code lines (cap 100)

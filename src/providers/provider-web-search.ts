@@ -29,6 +29,11 @@ export const LAX_SEARCH_TOOL = "web_search";
  *  data-lineage/external.ts already read as a provider-run web tool. */
 export const PROVIDER_SEARCH_TOOL = "WebSearch";
 
+/** What the chat's entry for a provider's search says it did: it is shown
+ *  under LAX_SEARCH_TOOL (canonical-loop/chat-runner/provider-search-events.ts,
+ *  and memory/session-ui-projection.ts for a reloaded chat). */
+export const PROVIDER_SEARCH_RESULT = "Searched the web on the model provider's own servers.";
+
 /** Each way LAX reaches a model. */
 export type SearchLane = "claude-cli" | "claude-api" | "codex" | "xai" | "gemini" | "openai-compatible" | "ollama";
 

@@ -142,7 +142,7 @@ async function* transportEvents(stream: AsyncIterable<StreamChunk>, signal: Abor
         break;
       case "mcp_activity":
         // The provider ran this tool itself (its own web search): recorded, not dispatched.
-        if (chunk.toolName) yield { type: "tool_observed" as const, name: chunk.toolName };
+        if (chunk.toolName) yield { type: "tool_observed" as const, name: chunk.toolName, ...(chunk.arguments ? { arguments: chunk.arguments } : {}) };
         break;
       case "tool_call":
         yield {

@@ -89,6 +89,10 @@ export const LAX_DATA_CATALOG: readonly LaxDataEntry[] = [
   // agent's prompt on every turn: a write here by anything but its own notes
   // tool, the app or the user's editor would be a standing instruction to it.
   ...at("blocked", "holds each personal agent's notes, which that agent reads as how you want its jobs done", "agent-notes"),
+  // Each personal agent's picture (agents/personal-avatar.ts): only shown,
+  // never acted on, but it is the user's choice of face, which agent_change
+  // also sets only on their yes; a file write here asks the same.
+  ...at("card", "is the picture each of your personal agents shows as its face", "agent-avatars"),
   // A port is an app's browser origin: one written here for another app would
   // hand that app what the first one stored in the browser (app-origins.ts).
   ...at("blocked", "decides which local address each app is served from, which keeps apps apart in the browser", "app-origin-ports.json"),

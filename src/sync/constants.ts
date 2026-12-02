@@ -115,7 +115,13 @@ export const BRAIN_JSON_FILES: readonly string[] = [
 // "skills" and "protocols" (under dataDir / ~/.lax) were removed 2026-05-19.
 // User protocols now live under workspace/protocols/ and ship via the
 // workspace sync (or the syncProtocols-only workspace subset path).
+// A personal agent's picture (agents/personal-avatar.ts) travels with the
+// agent itself, whose record is agent-templates.json; which chat is its own is
+// homed on each computer (agents/personal-chat-home.ts), never synced. Its
+// notes (agent-notes/) stay on each computer: the agent reads them as how to do
+// its jobs, which makes them a control file the sync may not carry.
 export const BRAIN_DIRS: readonly string[] = [
+  "agent-avatars",
   "agent-runs",
   "brands",
   "dashboards",

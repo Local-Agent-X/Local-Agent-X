@@ -91,6 +91,11 @@ export function createAgentBindingStore(file: string | (() => string)) {
       change((draft) => { draft[sessionId] = record; });
       return record;
     },
+    /** Drop one session's binding: that chat becomes an ordinary one. */
+    unbind(sessionId: string): void {
+      if (!bindings()[sessionId]) return;
+      change((draft) => { delete draft[sessionId]; });
+    },
     /** Drop every session bound to `agentId`: its chat becomes an ordinary one. */
     clearAgent(agentId: string): void {
       if (!Object.values(store.load().bindings).some((binding) => binding.agentId === agentId)) return;

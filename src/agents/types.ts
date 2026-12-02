@@ -186,6 +186,10 @@ export interface PersonalAgentBlock {
   /** Where the user put it among their agents (agents/personal-order.ts);
    *  absent until they move one. Set only by the user. */
   order?: number;
+  /** Its standing chat, named in the record so it travels with the agent to
+   *  every computer the user syncs (agents/personal-chat-home.ts). Absent on an
+   *  agent made before the record named it. */
+  chatId?: string;
 }
 
 /** Org-level metadata about an agent definition. Lives separately from

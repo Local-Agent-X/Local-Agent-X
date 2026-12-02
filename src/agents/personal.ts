@@ -238,7 +238,7 @@ export function createPersonalAgent(
     systemPrompt: input.instructions === undefined ? "" : parseInstructions(input.instructions),
     allowedTools: startingTools(input.capabilities),
     ...(typeof input.icon === "string" && input.icon.trim() ? { icon: input.icon.trim().slice(0, 8) } : {}),
-    personal: { jobs },
+    personal: { jobs, chatId: input.chatId },
   }) as PersonalAgentTemplate;
   agentBindings().set(input.chatId, template.id);
   return viewOf(template);

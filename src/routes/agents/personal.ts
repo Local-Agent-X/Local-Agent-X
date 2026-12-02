@@ -25,6 +25,8 @@ import { suggestCapabilities } from "../../agents/personal-capability-suggest.js
 import { roomStore } from "../../rooms/room-store.js";
 import { agentInbox } from "../../agents/agent-inbox.js";
 import { reorderPersonalAgents } from "../../agents/personal-order.js";
+import { homeStandingChats } from "../../agents/personal-chat-home.js";
+import type { ServerContext } from "../../server-context.js";
 
 const BASE = "/api/personal-agents";
 
@@ -40,6 +42,16 @@ function adoptedChat(value: unknown, ctx: { sessionStore: { load(id: string): un
   if (agentBindings().get(value)) return { error: "That chat already belongs to an agent" };
   if (!ctx.sessionStore.load(value)) return { error: "No such chat" };
   return { chatId: value };
+}
+
+/** Every agent with its chat on this computer, an agent synced from another
+ *  one included (agents/personal-chat-home.ts); a chat started for one that
+ *  had none is saved here, empty and titled with its name. */
+async function homeChats(ctx: Pick<ServerContext, "agentTemplateStore" | "sessionStore" | "saveSession" | "broadcastAll">): Promise<void> {
+  const started = homeStandingChats((chatId) => ctx.sessionStore.load(chatId)?.messages.length, ctx.agentTemplateStore);
+  const now = Date.now();
+  for (const chat of started) await ctx.saveSession({ id: chat.chatId, title: chat.name, messages: [], createdAt: now, updatedAt: now });
+  if (started.length) ctx.broadcastAll(PERSONAL_AGENTS_CHANGED_FRAME);
 }
 
 /** The agents with `working`: a run of it is under way, which the sidebar and
@@ -70,6 +82,7 @@ export const handlePersonalAgentRoutes: RouteHandler = async (method, url, req, 
   const json = (status: number, data: unknown) => jsonResponse(res, status, data, req);
 
   if (method === "GET" && url.pathname === BASE) {
+    if (role !== "agent") await homeChats(ctx);
     json(200, { agents: personalAgentsWithWork(ctx) });
     return true;
   }

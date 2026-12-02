@@ -51,7 +51,7 @@ export function convertToPersonalAgent(
     systemPrompt: parsePersonalInstructions(current.systemPrompt ?? ""),
     description: describePersonalJobs(jobs),
     allowedTools: baseTools(),
-    personal: { jobs },
+    personal: { jobs, chatId: input.chatId },
   }) as PersonalAgentTemplate;
   agentBindings().set(input.chatId, template.id);
   return personalAgentViewOf(template);

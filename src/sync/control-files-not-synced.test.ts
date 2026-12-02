@@ -55,6 +55,13 @@ describe("sync leaves the control files on each computer", () => {
     for (const f of CONTROL_FILES_NOT_SYNCED) expect(existsSync(join(syncDir, f)), f).toBe(false);
   });
 
+  // Which machines and apps may call this agent is decided on this computer:
+  // a pull that brought a peer's token hash would let that peer in here.
+  it("the MCP serving settings stay on each computer, and no agent file tool writes them", () => {
+    expect(CONTROL_FILES_NOT_SYNCED).toContain("mcp-serve.json");
+    expect(isLaxControlFile(join(tmpdir(), ".lax", "mcp-serve.json"))).toBe(true);
+  });
+
   it("no file sync carries is a security switch, and the agent cannot plant one in the sync copy without the user", () => {
     const lax = join(tmpdir(), ".lax");
     for (const f of [...BRAIN_JSON_FILES, ...BRAIN_DIRS]) {

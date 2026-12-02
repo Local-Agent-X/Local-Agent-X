@@ -19,7 +19,7 @@ import {
 // every existing `from "./network-policy.js"` import site keeps working.
 import { resolveAndPinHost } from "./network-dns.js";
 export { resolveAndPinHost } from "./network-dns.js";
-import { manualRuntimeHostPorts, liveLocalServicePorts, reservedLoopbackPorts } from "./security-config.js";
+import { manualRuntimeHostPorts, liveLocalServicePorts, isReservedLoopbackPort, reservedLoopbackPortRefusal } from "./security-config.js";
 import { isAgentOriginPort } from "./agent-origin-port.js";
 import { isThisMachineHost, loopbackServiceReachable } from "./loopback-grant.js";
 import { endpointHostPort } from "../../local-runtimes/admission.js";
@@ -96,10 +96,10 @@ export function evaluateWebFetch(
   // Ollama, and the browser proxy remain useful) and reject every other host.
   if (isLocalOnlyMode()) {
     if (!isLoopbackUrl(parsed.href)) return { allowed: false, reason: LOCAL_ONLY_BLOCK_MESSAGE, userHint: USER_HINTS.network };
-    // "Every loopback port" never includes the reserved ones: the in-app
-    // browser's debugging endpoint is withheld from every agent path.
-    if (reservedLoopbackPorts().has(parsed.port)) {
-      return { allowed: false, reason: `Blocked: loopback port ${parsed.port} is reserved for the app's own browser driver`, userHint: USER_HINTS.network };
+    // "Every loopback port" never includes the reserved ones (the in-app
+    // browser's debugging endpoint, the MCP serve port), withheld from every agent path.
+    if (isReservedLoopbackPort(parsed.port, String(selfPort || "7007"))) {
+      return { allowed: false, reason: reservedLoopbackPortRefusal(parsed.port), userHint: USER_HINTS.network };
     }
     return { allowed: true, reason: "Loopback allowed by strict local-only mode" };
   }

@@ -16,6 +16,11 @@ import { evaluateBrowserUrl } from "./browser-egress-eval.js";
 import { reservedLoopbackPorts } from "./security-config.js";
 import { buildSanitizedEnv } from "../../tools/shell-env.js";
 import { isHostContaminationEnvKey } from "../../tools/env-contamination.js";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { mcpServeConfigPath } from "./mcp-serve-port.js";
+import { setAgentOriginPort } from "./agent-origin-port.js";
 
 const CDP = "9222";
 const ctx = { egressAllowlist: new Set<string>(), egressAllowlistConfigured: false, selfPort: "7007", egressMode: "permissive" as const, localServicePorts: new Set<string>(), manualHostPorts: new Set<string>() };
@@ -44,6 +49,7 @@ describe("the reserved CDP port is withheld from every agent path", () => {
 
   it("the browser's localhost carve-out does not reach it", () => {
     expect(evaluateBrowserUrl(`http://127.0.0.1:${CDP}/json/list`, ctx).allowed).toBe(false);
+    expect(evaluateBrowserUrl(`http://127.0.0.1:${CDP}/json/list`, ctx).reason).toMatch(/reserved for the app's own browser driver/);
     expect(evaluateBrowserUrl(`http://localhost:${CDP}/json/version`, ctx).allowed).toBe(false);
     expect(evaluateBrowserUrl("http://localhost:3000/", ctx).allowed).toBe(true);
   });
@@ -58,5 +64,55 @@ describe("the reserved CDP port is withheld from every agent path", () => {
     expect(reservedLoopbackPorts().size).toBe(0);
     localOnly = true;
     expect(evaluateWebFetch(ctx.egressAllowlist, false, "7007", `http://127.0.0.1:${CDP}/`, "permissive", new Set(), new Set()).allowed).toBe(true);
+  });
+});
+
+// The MCP serve port (mcp-serve-port.ts) is withheld the same way, and the
+// refusal names it. A setting that names a port the app itself listens on
+// (the UI origin's, an agent origin's) leaves serving off at boot, so it
+// reserves nothing there: the agent keeps its own API and its apps.
+describe("the MCP serve port is withheld, and a port of the app's own never is", () => {
+  const SERVE = "41003";
+  const AGENT_ORIGIN = "41004";
+  let dir: string;
+  const savedDataDir = process.env.LAX_DATA_DIR;
+  const serveOn = (port: string) => writeFileSync(mcpServeConfigPath(dir), JSON.stringify({ enabled: true, port: Number(port), peers: [] }));
+
+  beforeEach(() => {
+    dir = mkdtempSync(join(tmpdir(), "lax-reserved-serve-"));
+    process.env.LAX_DATA_DIR = dir;
+    localOnly = false;
+    disposable = false;
+  });
+  afterEach(() => {
+    setAgentOriginPort(null);
+    if (savedDataDir === undefined) delete process.env.LAX_DATA_DIR; else process.env.LAX_DATA_DIR = savedDataDir;
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  it("refuses the serve port to the browser and to strict local-only mode, naming it", () => {
+    serveOn(SERVE);
+    const browser = evaluateBrowserUrl(`http://127.0.0.1:${SERVE}/mcp`, ctx);
+    expect(browser.allowed).toBe(false);
+    expect(browser.reason).toMatch(/serves its agent to approved peers/);
+    localOnly = true;
+    const fetch = evaluateWebFetch(ctx.egressAllowlist, false, "7007", `http://127.0.0.1:${SERVE}/mcp`, "permissive", new Set(), new Set());
+    expect(fetch.allowed).toBe(false);
+    expect(fetch.reason).toMatch(/serves its agent to approved peers/);
+  });
+
+  it("a setting naming the UI server's port leaves the agent its own API and app paths", () => {
+    serveOn(ctx.selfPort);
+    expect(evaluateBrowserUrl(`http://127.0.0.1:${ctx.selfPort}/apps/calendar/`, ctx).allowed).toBe(true);
+    localOnly = true;
+    expect(evaluateWebFetch(ctx.egressAllowlist, false, ctx.selfPort, `http://127.0.0.1:${ctx.selfPort}/api/settings`, "permissive", new Set(), new Set()).allowed).toBe(true);
+  });
+
+  it("a setting naming an agent origin's port leaves the agent its apps", () => {
+    setAgentOriginPort(AGENT_ORIGIN);
+    serveOn(AGENT_ORIGIN);
+    expect(evaluateBrowserUrl(`http://127.0.0.1:${AGENT_ORIGIN}/apps/calendar/`, ctx).allowed).toBe(true);
+    localOnly = true;
+    expect(evaluateWebFetch(ctx.egressAllowlist, false, ctx.selfPort, `http://127.0.0.1:${AGENT_ORIGIN}/apps/calendar/`, "permissive", new Set(), new Set()).allowed).toBe(true);
   });
 });

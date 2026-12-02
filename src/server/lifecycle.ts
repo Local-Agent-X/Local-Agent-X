@@ -24,6 +24,8 @@ import type { SecretsStore } from "../secrets.js";
 import type { CronService } from "../cron/cron-service.js";
 import type { AgentSync } from "../sync/index.js";
 import type { RequestHandler } from "./request-handler.js";
+import type { AgentOriginDeps } from "./agent-origin.js";
+import { agentOriginPorts } from "../security/layer/agent-origin-port.js";
 import { createLogger } from "../logger.js";
 import { APP_TURN, OWNER_TURN } from "../session/turn-starter.js";
 const logger = createLogger("server.lifecycle");
@@ -227,6 +229,19 @@ export async function startSecurityKernel(deps: { config: LAXConfig; dataDir: st
     process.exit(1);
   }
   logger.warn(`  [ari] Kernel inactive (LAX_ARI_REQUIRED=false) — gated tools fall back to the other defense layers.`);
+}
+
+/**
+ * The listeners that answer callers other than the UI, started once the
+ * security kernel is up and before the UI socket binds: the agent origin
+ * (workspace apps and files) and, when the user turned serving on, this
+ * machine's agent as an MCP server (src/mcp-serve/). Serving never fails boot,
+ * and never takes the UI's port or an agent origin's.
+ */
+export async function startCallerListeners(deps: AgentOriginDeps): Promise<void> {
+  await (await import("./agent-origin.js")).startAgentOrigin(deps);
+  const refusePorts = [deps.config.port, ...agentOriginPorts().map(Number)];
+  await (await import("../mcp-serve/listener.js")).startMcpServing({ refusePorts });
 }
 
 /**

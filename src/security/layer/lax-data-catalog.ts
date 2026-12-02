@@ -68,6 +68,9 @@ export const LAX_DATA_CATALOG: readonly LaxDataEntry[] = [
   ...at("blocked", "decides which access tokens the app accepts and what each may do", "tokens.json"),
   ...at("blocked", "lists the data flows you approved, which then run without asking", "threat-trust-ledger.json"),
   ...at("blocked", "decides which apps may start conversations with your agents, with your powers", "app-chat-grants.json"),
+  // Whether this machine serves its agent over MCP, on which port, and the
+  // hashed tokens of the machines and apps allowed to call it (mcp-serve/).
+  ...at("blocked", "decides whether other machines and apps may call your agent, and which ones", "mcp-serve.json"),
   // The operator's grants for unsigned plugins (plugin-system/plugin-grants.ts),
   // given only through the operator-only grant route: an agent write here
   // would let it approve its own code into the app's process.

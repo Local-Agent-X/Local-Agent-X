@@ -13,6 +13,8 @@ import type { EgressMode } from "./network-policy.js";
 
 import { createLogger } from "../../logger.js";
 import { electronCdpPort } from "../../browser/electron-cdp.js";
+import { mcpServeReservedPorts } from "./mcp-serve-port.js";
+import { isAgentOriginPort } from "./agent-origin-port.js";
 const logger = createLogger("security.layer-core");
 
 /**
@@ -231,13 +233,36 @@ export function loadLocalServicePorts(): Set<string> {
 
 /** Loopback ports no agent path may reach even when registered: the in-app
  *  browser's debugging port (present only when native driving is on) drives
- *  the user's browser with no credentials. Removed from every live union below
+ *  the user's browser with no credentials, and the port this machine serves
+ *  its agent on over MCP (configured while serving is on, or bound;
+ *  mcp-serve-port.ts) would let the agent start turns as a peer of itself.
+ *  Removed from every live union below
  *  rather than denied downstream — the macOS kernel cannot reliably carve one
  *  port out of an allowed loopback (measured on Darwin 25), and a port that is
  *  never admitted needs no carve-out on any platform. */
 export function reservedLoopbackPorts(): Set<string> {
+  const ports = new Set<string>();
   const cdp = electronCdpPort();
-  return cdp === null ? new Set() : new Set([String(cdp)]);
+  if (cdp !== null) ports.add(String(cdp));
+  for (const serve of mcpServeReservedPorts()) ports.add(serve);
+  return ports;
+}
+
+/** Whether a gate that admits every loopback port, or this server's own,
+ *  must still refuse `port` (reservedLoopbackPorts). A port the app itself
+ *  listens on (the UI origin's `selfPort`, an agent origin's) is never
+ *  withheld: serving never binds one (mcp-serve/listener.ts startMcpServing),
+ *  so a setting that names one, which leaves serving off, must not cost the
+ *  agent its own API or its apps. */
+export function isReservedLoopbackPort(port: string, selfPort: string): boolean {
+  return port !== selfPort && !isAgentOriginPort(port) && reservedLoopbackPorts().has(port);
+}
+
+/** The refusal the agent and the user read for a reserved loopback port, naming what holds it. */
+export function reservedLoopbackPortRefusal(port: string): string {
+  return mcpServeReservedPorts().includes(port)
+    ? `Blocked: loopback port ${port} is where this machine serves its agent to approved peers, which no agent path may call`
+    : `Blocked: loopback port ${port} is reserved for the app's own browser driver`;
 }
 
 /** The loopback ports an agent path may reach NOW: the configured base, the

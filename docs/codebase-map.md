@@ -13,20 +13,20 @@ code lines (comments and blank lines are free; tiers, not raw counts, so trivial
 *Oversized*: non-test files over 350 code lines and functions (`file#function`) over 100 of
 their own — the source-hygiene caps; each is held at its size in `.code-size-ratchet`.
 
-**Totals:** 82 top-level dirs · 82 live · 0 with no live importer · 2389 non-test source files · 53 oversized · 289 nearing the size cap.
+**Totals:** 83 top-level dirs · 83 live · 0 with no live importer · 2394 non-test source files · 53 oversized · 289 nearing the size cap.
 
 ## Live directories (by how wired-in they are)
 
 | Directory | Importers | Files | Size | Oversized |
 |---|--:|--:|:--:|--:|
 | `src/ops/` | 208 | 33 | XL | 1 |
-| `src/security/` | 189 | 68 | XL | 2 |
+| `src/security/` | 192 | 69 | XL | 2 |
 | `src/tools/` | 179 | 279 | XL | 5 |
 | `src/tool-execution/` | 128 | 95 | XL | 2 |
 | `src/session/` | 121 | 18 | L |  |
 | `src/workspace/` | 106 | 4 | M |  |
 | `src/canonical-loop/` | 101 | 314 | XL | 6 |
-| `src/util/` | 96 | 5 | S |  |
+| `src/util/` | 97 | 5 | S |  |
 | `src/providers/` | 79 | 28 | L | 1 |
 | `src/memory/` | 74 | 166 | XL | 1 |
 | `src/data-lineage/` | 66 | 12 | L |  |
@@ -67,11 +67,11 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/app-scaffold/` | 12 | 7 | M |  |
 | `src/ari-kernel/` | 12 | 12 | M |  |
 | `src/auto-build/` | 12 | 96 | XL | 1 |
+| `src/mcp-client/` | 12 | 30 | XL | 1 |
 | `src/whatsapp-bridge/` | 12 | 9 | M | 1 |
 | `src/agent-guards/` | 10 | 14 | L |  |
 | `src/calendar/` | 10 | 10 | M |  |
 | `src/codex-client/` | 10 | 7 | M |  |
-| `src/mcp-client/` | 10 | 30 | XL | 1 |
 | `src/plugin-system/` | 10 | 12 | L |  |
 | `src/bridge-voice/` | 9 | 6 | M |  |
 | `src/messaging-bridge/` | 9 | 4 | S |  |
@@ -99,6 +99,7 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/llm-dispatch/` | 2 | 3 | M |  |
 | `src/manifest-generator/` | 2 | 8 | M |  |
 | `src/agent-migration/` | 1 | 9 | M |  |
+| `src/mcp-serve/` | 1 | 4 | M |  |
 | `src/pricing/` | 1 | 1 | S |  |
 | `src/usage-report/` | 1 | 3 | S |  |
 

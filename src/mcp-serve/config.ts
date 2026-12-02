@@ -1,0 +1,90 @@
+// Whether this machine serves its agent over MCP, on which port, and who may
+// call it: `<lax data dir>/mcp-serve.json`. Off until the user turns it on in
+// Settings. The file never syncs (sync/constants.ts CONTROL_FILES_NOT_SYNCED)
+// and no agent file tool writes it (security/layer/lax-data-catalog.ts,
+// "blocked"): it decides who reaches this agent from outside.
+//
+// The file's name and the rule for its on/off switch and port live in the
+// security layer's leaf (security/layer/mcp-serve-port.ts), which withholds
+// the serve port from every agent path; this module reads the peers.
+import { existsSync, mkdirSync, readFileSync } from "node:fs";
+import { dirname } from "node:path";
+import { getLaxDir } from "../lax-data-dir.js";
+import { DEFAULT_MCP_SERVE_PORT, mcpServeConfigPath, parseMcpServeSwitch } from "../security/layer/mcp-serve-port.js";
+import { atomicWriteFileSync } from "../util/json-store.js";
+
+/**
+ * Who a caller is. `machine`: another Agent X the user paired. `local-app`:
+ * an app on this computer the user approved, which reaches the loopback
+ * listener only. Both are approved peers with the same tools, limits and audit.
+ */
+export type ServePeerKind = "machine" | "local-app";
+export const SERVE_PEER_KINDS: readonly ServePeerKind[] = ["machine", "local-app"];
+
+export interface ServePeer {
+  /** Stable id, never shown as the caller's word. */
+  id: string;
+  kind: ServePeerKind;
+  /** The name the user confirmed when approving it; never one the caller sent. */
+  name: string;
+  /** SHA-256 of the peer's token, hex. The token itself is never stored. */
+  tokenHash: string;
+  createdAt: string;
+}
+
+export interface McpServeConfig {
+  enabled: boolean;
+  port: number;
+  peers: ServePeer[];
+}
+
+const HASH_RE = /^[0-9a-f]{64}$/;
+const ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
+/** No control, format, private-use or unassigned character, and no line or paragraph break. */
+const PRINTABLE_LINE_RE = /^[^\p{C}\p{Zl}\p{Zp}]+$/u;
+
+/**
+ * A peer's name: one line of printable characters, no space at either end, at
+ * most 80 long. Every later reader (the source a peer's message is wrapped
+ * under, the approval card, the panel) takes it from the stored row, so the
+ * row is where the rule holds: issuePeerToken refuses a name that breaks it,
+ * and a stored row that breaks it is dropped.
+ */
+export function isPeerName(name: unknown): name is string {
+  return typeof name === "string" && name.length > 0 && name.length <= 80 && name === name.trim() && PRINTABLE_LINE_RE.test(name);
+}
+
+function parsePeer(raw: unknown): ServePeer | null {
+  if (!raw || typeof raw !== "object") return null;
+  const p = raw as Record<string, unknown>;
+  if (typeof p.id !== "string" || !ID_RE.test(p.id)) return null;
+  if (!SERVE_PEER_KINDS.includes(p.kind as ServePeerKind)) return null;
+  if (!isPeerName(p.name)) return null;
+  if (typeof p.tokenHash !== "string" || !HASH_RE.test(p.tokenHash)) return null;
+  return { id: p.id, kind: p.kind as ServePeerKind, name: p.name, tokenHash: p.tokenHash, createdAt: typeof p.createdAt === "string" ? p.createdAt : "" };
+}
+
+/** The stored settings. A missing or unreadable file is serving off; a malformed peer row is dropped, never half-read. */
+export function readMcpServeConfig(dataDir: string = getLaxDir()): McpServeConfig {
+  const off: McpServeConfig = { enabled: false, port: DEFAULT_MCP_SERVE_PORT, peers: [] };
+  const path = mcpServeConfigPath(dataDir);
+  if (!existsSync(path)) return off;
+  try {
+    const raw = JSON.parse(readFileSync(path, "utf-8")) as Record<string, unknown>;
+    const peers = Array.isArray(raw.peers) ? raw.peers.map(parsePeer).filter((p): p is ServePeer => p !== null) : [];
+    return { ...parseMcpServeSwitch(raw), peers };
+  } catch {
+    return off;
+  }
+}
+
+/**
+ * Writes the settings whole through the canonical atomic writer, which retries
+ * a rename that a reader holding the file blocks for a moment (the browser
+ * egress worker reads it too), readable by this user only.
+ */
+export function writeMcpServeConfig(config: McpServeConfig, dataDir: string = getLaxDir()): void {
+  const path = mcpServeConfigPath(dataDir);
+  mkdirSync(dirname(path), { recursive: true });
+  atomicWriteFileSync(path, JSON.stringify(config, null, 2), { mode: 0o600 });
+}

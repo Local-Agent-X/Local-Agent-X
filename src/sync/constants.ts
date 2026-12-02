@@ -174,13 +174,15 @@ void NEVER_SYNC_DOC; // anchored for grep, not used at runtime
 // Files that decide what the agent may do on THIS computer, which sync
 // neither pushes nor pulls: hooks run commands on every tool call, mcp.json
 // starts MCP servers, security.json opens egress, and tool-policy.json rules
-// which tools run. Older builds synced them, and a pull applied whatever the
+// which tools run, and mcp-serve.json decides who may call this machine's
+// agent. Older builds synced them, and a pull applied whatever the
 // sync repo held, so anything able to write the repo, the agent included,
 // could set them here without the user. They are set up on each computer in
 // Settings; a pull that finds one in the repo names it in its result.
 export const CONTROL_FILES_NOT_SYNCED: readonly string[] = [
   "hooks.json",
   "mcp.json",
+  "mcp-serve.json",
   "security.json",
   "tool-policy.json",
 ];

@@ -1,0 +1,85 @@
+// The JSON-RPC answers this machine gives as an MCP server, as a pure
+// function: version negotiation over every version LAX's own client speaks,
+// ping, the fixed tool listing (its fingerprint snapshotted, because a caller
+// pins it and reviews any change), and the errors for what it does not serve.
+import { describe, expect, it } from "vitest";
+
+import { PROTOCOL_VERSION, SUPPORTED_PROTOCOL_VERSIONS } from "../mcp-client/types.js";
+import { mcpToolListFingerprint } from "../mcp-client/tool-pin.js";
+import { screenRemoteTools } from "../mcp-client/remote-tools.js";
+import { handleServeMessage, isRpcMessage, malformedMessageAnswer, negotiateServeVersion, RPC_INVALID_PARAMS, RPC_INVALID_REQUEST, RPC_METHOD_NOT_FOUND, RPC_PARSE_ERROR, SERVED_TOOLS, type RpcSessionState } from "./rpc-server.js";
+
+const fresh = (): RpcSessionState => ({ protocolVersion: null });
+const ask = (method: string, params: unknown = {}, state = fresh()) => handleServeMessage({ jsonrpc: "2.0", id: 1, method, params }, state).reply;
+
+describe("version negotiation", () => {
+  it.each(SUPPORTED_PROTOCOL_VERSIONS.map((v) => [v]))("answers %s with the same version, and settles it on the session", (version) => {
+    const state = fresh();
+    const reply = ask("initialize", { protocolVersion: version, capabilities: {}, clientInfo: { name: "peer", version: "1" } }, state);
+    expect(reply).toMatchObject({ id: 1, result: { protocolVersion: version, capabilities: { tools: { listChanged: false } }, serverInfo: { name: "local-agent-x" } } });
+    expect(state.protocolVersion).toBe(version);
+  });
+
+  it("answers a version it does not speak, or none, with the newest it does", () => {
+    for (const asked of ["1999-01-01", undefined, 42, "2025-11-25; drop"]) expect(negotiateServeVersion(asked)).toBe(PROTOCOL_VERSION);
+    expect((ask("initialize", { protocolVersion: "1999-01-01" }) as { result: { protocolVersion: string } }).result.protocolVersion).toBe(PROTOCOL_VERSION);
+  });
+});
+
+describe("what it answers", () => {
+  it("ping with an empty result", () => {
+    expect(ask("ping")).toEqual({ jsonrpc: "2.0", id: 1, result: {} });
+  });
+
+  it("tools/list with the fixed tools", () => {
+    const reply = ask("tools/list") as { result: { tools: typeof SERVED_TOOLS } };
+    expect(reply.result.tools.map((t) => t.name)).toEqual(["ask", "task_status", "task_stop"]);
+    expect(reply.result.tools).toBe(SERVED_TOOLS);
+    expect(Object.isFrozen(SERVED_TOOLS)).toBe(true);
+  });
+
+  // A caller pins the listing at first connect and holds back a changed tool
+  // until its user reviews it. Changing this value is changing what every
+  // paired machine and approved app sees: do it on purpose.
+  it("lists tools whose fingerprint is stable", () => {
+    expect(mcpToolListFingerprint(SERVED_TOOLS)).toMatchInlineSnapshot(`"0a05fc81f8e179ff6d2753cfc9328476cd09f6059b51895ae44efb4d624fb900"`);
+  });
+
+  it("lists tools LAX's own client hands a model whole", () => {
+    const screened = screenRemoteTools("peer", SERVED_TOOLS);
+    expect(screened.held).toEqual([]);
+    expect(screened.offered.map((t) => t.tool.name)).toEqual(["ask", "task_status", "task_stop"]);
+  });
+
+  it("an unknown method is JSON-RPC's method-not-found", () => {
+    expect(ask("resources/list")).toMatchObject({ id: 1, error: { code: RPC_METHOD_NOT_FOUND } });
+    expect(ask("sampling/createMessage")).toMatchObject({ error: { code: RPC_METHOD_NOT_FOUND } });
+  });
+
+  it("a call to a tool it does not serve is invalid params; one it serves is not run yet", () => {
+    expect(ask("tools/call", { name: "shell", arguments: {} })).toMatchObject({ error: { code: RPC_INVALID_PARAMS } });
+    expect(ask("tools/call", {})).toMatchObject({ error: { code: RPC_INVALID_PARAMS } });
+    expect(ask("tools/call", { name: "ask", arguments: { message: "hi" } })).toMatchObject({ result: { isError: true } });
+  });
+
+  it("a notification or a response gets no answer", () => {
+    expect(handleServeMessage({ jsonrpc: "2.0", method: "notifications/initialized" }, fresh()).reply).toBeNull();
+    expect(handleServeMessage({ jsonrpc: "2.0", id: 7, result: {} }, fresh()).reply).toBeNull();
+  });
+});
+
+describe("what it reads as a message", () => {
+  it("one JSON-RPC 2.0 object only: no batch, no other version, no odd id", () => {
+    expect(isRpcMessage({ jsonrpc: "2.0", id: 1, method: "ping" })).toBe(true);
+    expect(isRpcMessage([{ jsonrpc: "2.0", id: 1, method: "ping" }])).toBe(false);
+    expect(isRpcMessage({ jsonrpc: "1.0", id: 1, method: "ping" })).toBe(false);
+    expect(isRpcMessage({ jsonrpc: "2.0", id: { x: 1 }, method: "ping" })).toBe(false);
+    expect(isRpcMessage({ jsonrpc: "2.0", id: 1, method: 5 })).toBe(false);
+    expect(isRpcMessage(null)).toBe(false);
+  });
+
+  it("answers an unparsable body and a wrong shape with JSON-RPC's own codes", () => {
+    expect(malformedMessageAnswer(false).reply).toMatchObject({ id: null, error: { code: RPC_PARSE_ERROR } });
+    expect(malformedMessageAnswer(true).reply).toMatchObject({ id: null, error: { code: RPC_INVALID_REQUEST } });
+  });
+});

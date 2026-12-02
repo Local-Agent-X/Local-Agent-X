@@ -75,6 +75,11 @@ export const LAX_DATA_CATALOG: readonly LaxDataEntry[] = [
   // which also counts each one's turns for the day: removing a day's file
   // would give a caller its day's turns again.
   ...at("blocked", "records what other machines and apps asked your agent to do, which decides how many more turns each may start today", "mcp-serve-activity"),
+  // This machine's certificate and key for serving the home network
+  // (mcp-serve/cert.ts): a written pair would make the paired machines refuse
+  // it, or serve under a key the writer knows. The key is refused to reads
+  // too, as an at-rest secret (security/secrets/known-secrets.ts).
+  ...at("blocked", "is this machine's identity to the other machines it serves on your home network: its certificate and private key", "tls"),
   // The tasks their asks answered with (mcp-serve/peer-task-store.ts): a
   // rewritten record would hand a caller another reply, or another's task.
   ...at("blocked", "holds the answers other machines and apps are sent when they check on what they asked your agent to do", "mcp-serve-tasks"),

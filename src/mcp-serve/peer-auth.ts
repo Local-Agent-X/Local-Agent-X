@@ -45,9 +45,14 @@ export function revokePeer(peerId: string, dataDir: string = getLaxDir()): boole
   return true;
 }
 
+/** Whether `token` has a peer token's shape: this app's prefix, and not past any length one could have. Anything else is no token at all. */
+export function isPeerTokenShaped(token: string): boolean {
+  return token.startsWith(PEER_TOKEN_PREFIX) && token.length <= 256;
+}
+
 /** The peer a presented token belongs to, or null. Every stored hash is compared, timing-safe. */
 export function authenticatePeer(token: string, peers: readonly ServePeer[]): ServePeer | null {
-  if (!token.startsWith(PEER_TOKEN_PREFIX) || token.length > 256) return null;
+  if (!isPeerTokenShaped(token)) return null;
   const presented = hashPeerToken(token);
   let match: ServePeer | null = null;
   for (const peer of peers) {
@@ -85,11 +90,13 @@ interface SourceState { failures: number; windowStart: number; lockedUntil: numb
  * loopback every caller shares 127.0.0.1, so a lock on the address alone
  * would keep every approved app out for one app's failures (the reason the UI
  * server's guard exempts loopback). Tokens are 256-bit, so serving a valid
- * one during a lockout costs no protection against guessing. The guard does
- * not bound the work a flood costs: every request, locked out or not, still
+ * one during a lockout costs no protection against guessing. The guard bounds
+ * little of the work a flood costs: a request from a locked-out source with no
+ * token, or nothing shaped like one (isPeerTokenShaped), is answered before
+ * the setting is read, but one with a wrong token of the right shape still
  * reads the setting from disk and hashes its token before the lockout is
- * looked at (the listener's admit step), so all a lockout changes is a 401
- * into a 429. Nothing clears a
+ * looked at (the listener's admit step), so all a lockout changes for it is a
+ * 401 into a 429. Nothing clears a
  * source's count early: one caller's good token must not wipe the failures
  * another caller at the same address built up.
  */

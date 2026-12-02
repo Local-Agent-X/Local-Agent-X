@@ -197,6 +197,33 @@ export function isLanAddress(host: string): boolean {
   return value !== null && LAN_IPV6_RANGES.some((range) => inIPv6Range(value, range));
 }
 
+// The ranges a home network's devices hold, for the MCP serve listener's
+// home-network reach (mcp-serve/home-network.ts): private use and link local,
+// IPv6 unique local and link local. Narrower than the LAN ranges above: shared
+// address space (100.64.0.0/10) is left out, since a carrier's NAT puts other
+// subscribers there, not the user's own devices.
+const HOME_IPV4_RANGES = ["10.0.0.0/8", "169.254.0.0/16", "172.16.0.0/12", "192.168.0.0/16"].map(compileIPv4Range);
+
+/**
+ * Is this socket address, as Node reports it (an IPv4-mapped form or an IPv6
+ * zone included), this computer or a device on a home network: loopback,
+ * private use, link local or unique local? A public address, shared address
+ * space and every special-use range are not.
+ */
+export function isHomeNetworkAddress(address: string | undefined): boolean {
+  if (!address) return false;
+  if (isLoopbackAddress(address)) return true;
+  const h = canonicalizeHost(address).replace(/%.*$/, "");
+  const v4 = parseStrictIPv4(h.startsWith("::ffff:") ? h.slice(7) : h);
+  if (v4) {
+    const value = ipv4Value(v4);
+    return HOME_IPV4_RANGES.some(({ network, mask }) => (value & mask) === network);
+  }
+  if (!h.includes(":")) return false;
+  const value = parseIPv6Value(h);
+  return value !== null && LAN_IPV6_RANGES.some((range) => inIPv6Range(value, range));
+}
+
 function ipv4FromBits(bits: bigint): string {
   const n = Number(bits & 0xffffffffn);
   return `${(n >>> 24) & 0xff}.${(n >>> 16) & 0xff}.${(n >>> 8) & 0xff}.${n & 0xff}`;

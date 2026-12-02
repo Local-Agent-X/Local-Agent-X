@@ -20,7 +20,7 @@ import { authorizeRequest } from "../server/request-auth.js";
 import { getAuthFloodGuard } from "../server-utils.js";
 import type { LAXConfig } from "../types.js";
 import { readMcpServeConfig, writeMcpServeConfig } from "./config.js";
-import { createServeRequestHandler, type McpServeListener, SERVE_BODY_CAP_BYTES, startMcpServeListener, startMcpServing } from "./listener.js";
+import { createServeRequestHandler, type McpServeListener, type McpServing, SERVE_BODY_CAP_BYTES, startMcpServeListener, startMcpServing } from "./listener.js";
 import { issuePeerToken, revokePeer, ServeFloodGuard } from "./peer-auth.js";
 import type { ServedToolRunner } from "./rpc-server.js";
 
@@ -28,6 +28,7 @@ interface Reply { status: number; headers: Record<string, string | string[] | un
 
 let dir: string;
 let listener: McpServeListener | null = null;
+let serving: McpServing | null = null;
 /** The served tools, as a stand-in that answers with the peer and the arguments it was given. */
 const tools = vi.fn<ServedToolRunner>(async (peer, name, args) => ({ content: [{ type: "text", text: `${name} for ${peer.name}: ${JSON.stringify(args)}` }] }));
 
@@ -37,7 +38,9 @@ beforeEach(() => {
 });
 afterEach(async () => {
   await listener?.close();
+  await serving?.close();
   listener = null;
+  serving = null;
   rmSync(dir, { recursive: true, force: true });
 });
 
@@ -174,6 +177,19 @@ describe("tokens", () => {
     const rbac = new RBACManager(dir, "operator-token");
     const ui = authorize("operator-token", rbac);
     expect(ui.status).toBe(0);
+  });
+
+  it("answers a locked-out source's request with nothing shaped like a token before reading the setting", async () => {
+    const { token } = issuePeerToken("machine", "Office PC", dir);
+    const port = await serve(new ServeFloodGuard({ maxFailures: 2 }));
+    for (let i = 0; i < 2; i++) expect((await call(port, { body: rpc("ping") })).status).toBe(401);
+    writeMcpServeConfig({ ...readMcpServeConfig(dir), enabled: false }, dir);
+    expect((await call(port, { body: rpc("ping") })).status).toBe(429);
+    expect((await call(port, { headers: bearer("not-a-peer-token"), body: rpc("ping") })).status).toBe(429);
+    // A token of the right shape is checked against the setting first, which says serving is off.
+    expect((await call(port, { headers: bearer("laxpeer_wrong"), body: rpc("ping") })).status).toBe(503);
+    writeMcpServeConfig({ ...readMcpServeConfig(dir), enabled: true }, dir);
+    expect((await call(port, { headers: bearer(token), body: rpc("initialize") })).status).toBe(200);
   });
 
   it("one peer's good token does not wipe the failures another caller at the same address built up", async () => {
@@ -318,15 +334,16 @@ describe("starting at boot", () => {
     writeMcpServeConfig({ ...readMcpServeConfig(dir), enabled: true, port }, dir);
     expect(await startMcpServing({ refusePorts: [], dataDir: dir, tools })).toBeNull();
     await listener!.close();
-    listener = await startMcpServing({ refusePorts: [], dataDir: dir, tools });
-    expect(listener?.port).toBe(port);
+    serving = await startMcpServing({ refusePorts: [], dataDir: dir, tools });
+    expect(serving?.loopback.port).toBe(port);
+    expect(serving?.homeNetwork).toBeNull();
   });
 
   it("never takes a port of the app's own, so the UI server still binds after it", async () => {
     const port = await freePort();
     writeMcpServeConfig({ ...readMcpServeConfig(dir), enabled: true, port }, dir);
     expect(await startMcpServing({ refusePorts: [port], dataDir: dir, tools })).toBeNull();
-    listener = await startMcpServing({ refusePorts: [], dataDir: dir, tools });
-    expect(listener?.port).toBe(port);
+    serving = await startMcpServing({ refusePorts: [], dataDir: dir, tools });
+    expect(serving?.loopback.port).toBe(port);
   });
 });

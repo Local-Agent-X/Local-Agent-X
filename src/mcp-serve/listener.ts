@@ -4,14 +4,20 @@
 // session. Every other path is 404, the UI server's `/api` included, and the
 // UI server never answers `/mcp`.
 //
+// Two listeners share the handler (serve-reach.ts): this computer's, on
+// 127.0.0.1 over plain HTTP, and, when the owner turned the home network on in
+// Settings, the home network's, over TLS only, on a port of its own.
+//
 // Before a message is read, a request must:
-//   - come from a loopback address (this listener binds 127.0.0.1 only);
+//   - come from an address its listener answers: loopback, or for the home
+//     network listener, this computer or a home network address on both ends;
 //   - carry no Origin header: no web page is a caller, so a browser's request
 //     (a DNS-rebinding page included) is refused whatever else it holds;
 //   - name this listener in its Host header;
 //   - find serving on, at this listener's port, in the setting read for that
-//     request: turning serving off (or moving its port) takes effect at once,
-//     not at the next start;
+//     request (for the home network listener, the home network switch on
+//     too): turning serving or the home network off (or moving a port) takes
+//     effect at once, not at the next start;
 //   - present an approved peer's token (peer-auth.ts). A valid one is served;
 //     a wrong or missing one feeds the listener's own flood guard, which
 //     answers 429 while its source is locked out;
@@ -34,24 +40,25 @@
 // own; the port is withheld from every agent path, configured and bound
 // (security/layer/mcp-serve-port.ts, read by security-config.ts
 // reservedLoopbackPorts).
-import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
+import { createServer, type IncomingMessage, type Server, type ServerOptions, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import { randomBytes } from "node:crypto";
 
 import { createLogger } from "../logger.js";
 import { getLaxDir } from "../lax-data-dir.js";
-import { isLoopbackAddress } from "../security/layer/ip-classification.js";
 import { addMcpServeBoundPort, removeMcpServeBoundPort } from "../security/layer/mcp-serve-port.js";
 import type { MCPJsonRpcMessage } from "../mcp-client/types.js";
-import { peerServing, readMcpServeConfig, type ServePeer } from "./config.js";
-import { authenticatePeer, peerReachesFrom, ServeFloodGuard } from "./peer-auth.js";
+import { serveCertificate, type ServeCertificate } from "./cert.js";
+import { type McpServeConfig, peerServing, readMcpServeConfig, serveLanPort, servingAt, type ServePeer } from "./config.js";
+import { authenticatePeer, isPeerTokenShaped, peerReachesFrom, ServeFloodGuard } from "./peer-auth.js";
 import {
   handleServeMessage, isRpcMessage, malformedMessageAnswer, toolCallReply, type RpcAnswer, type RpcSessionState, type ServedToolCall, type ServedToolRunner,
 } from "./rpc-server.js";
+import { createHomeNetworkServer, HOME_NETWORK_BIND_HOSTS, HOME_NETWORK_REACH, LOOPBACK_REACH, type ServeReach } from "./serve-reach.js";
 
 const logger = createLogger("mcp-serve");
 
-/** The one address the listener binds in this release: this computer only. */
+/** The address this computer's listener binds. */
 const SERVE_HOST = "127.0.0.1";
 /** The largest request body read; a longer one is refused unread. */
 export const SERVE_BODY_CAP_BYTES = 128 * 1024;
@@ -69,6 +76,9 @@ export interface McpServeListenerOptions {
   floodGuard?: ServeFloodGuard;
   /** Runs the served tools for the peer that called them. */
   tools: ServedToolRunner;
+  /** This machine's certificate: given, the listener is the home network's,
+   *  over TLS, on every address; absent, this computer's, plain, on 127.0.0.1. */
+  tls?: ServeCertificate;
 }
 
 export interface McpServeListener {
@@ -118,7 +128,10 @@ function bearerOf(req: IncomingMessage): string {
 class ServeHandler {
   private readonly sessions = new Map<string, ServeSession>();
 
-  constructor(private readonly port: () => number, private readonly dataDir: string, private readonly guard: ServeFloodGuard, private readonly tools: ServedToolRunner) {}
+  constructor(
+    private readonly port: () => number, private readonly dataDir: string, private readonly guard: ServeFloodGuard, private readonly tools: ServedToolRunner,
+    private readonly reach: ServeReach,
+  ) {}
 
   async handle(req: IncomingMessage, res: ServerResponse): Promise<void> {
     try {
@@ -136,22 +149,30 @@ class ServeHandler {
   /** Every check before a message is read; the approved peer, or a refusal. */
   private admit(req: IncomingMessage): ServePeer {
     const source = req.socket.remoteAddress ?? "";
-    if (!isLoopbackAddress(source)) throw new RequestRefused(403, "This listener answers this computer only");
+    if (!this.reach.admits(req.socket)) throw new RequestRefused(403, this.reach.elsewhere);
     if (req.headers.origin !== undefined) throw new RequestRefused(403, "Requests from a web page are not served");
     const port = this.port();
-    const host = req.headers.host;
-    if (host !== `${SERVE_HOST}:${port}` && host !== `localhost:${port}`) throw new RequestRefused(421, "Misdirected request");
+    if (!this.reach.namesListener(req.headers.host, port)) throw new RequestRefused(421, "Misdirected request");
+    // A request with nothing that could be a token is never served: while
+    // its source is locked out it is answered before the setting is read.
+    const token = bearerOf(req);
+    if (!isPeerTokenShaped(token)) this.refuseIfLockedOut(source);
     const config = readMcpServeConfig(this.dataDir);
-    if (!config.enabled || config.port !== port) throw new RequestRefused(503, "Serving is off");
+    if (!servingAt(config, { network: this.reach.network, port })) throw new RequestRefused(503, "Serving is off");
     const path = (req.url ?? "").split("?")[0];
     if (path !== "/mcp") throw new RequestRefused(404, "Not found");
     if (req.method !== "POST" && req.method !== "DELETE") throw new RequestRefused(405, "Method not allowed", { Allow: "POST, DELETE" });
-    const peer = authenticatePeer(bearerOf(req), config.peers);
+    const peer = authenticatePeer(token, config.peers);
     if (peer && peerReachesFrom(peer, source)) return peer;
-    const locked = this.guard.lockedFor(source);
-    if (locked > 0) throw new RequestRefused(429, "Too many failed attempts", { "Retry-After": String(Math.ceil(locked / 1000)) });
+    this.refuseIfLockedOut(source);
     this.guard.recordFailure(source);
     throw new RequestRefused(401, "Unauthorized", { "WWW-Authenticate": "Bearer" });
+  }
+
+  /** A 429 while `source` is locked out for wrong or missing tokens. */
+  private refuseIfLockedOut(source: string): void {
+    const locked = this.guard.lockedFor(source);
+    if (locked > 0) throw new RequestRefused(429, "Too many failed attempts", { "Retry-After": String(Math.ceil(locked / 1000)) });
   }
 
   /** The session a request names, when it is live and this peer's. Another peer's is as unknown as a made-up one. */
@@ -174,7 +195,7 @@ class ServeHandler {
    *  token was valid when the request was admitted, so a revoked one does
    *  not count against its source's flood guard. */
   private stillServes(peer: ServePeer): RequestRefused | null {
-    const serving = peerServing(readMcpServeConfig(this.dataDir), this.port(), peer);
+    const serving = peerServing(readMcpServeConfig(this.dataDir), { network: this.reach.network, port: this.port() }, peer);
     if (serving === "off") return new RequestRefused(503, "Serving is off");
     if (serving === "revoked") return new RequestRefused(401, "Unauthorized", { "WWW-Authenticate": "Bearer" });
     return null;
@@ -240,40 +261,58 @@ class ServeHandler {
   }
 }
 
-/** The serve listener's request handler: `port` is the bound one (the Host header and the setting must name it), `dataDir` where the setting and the approved peers are read. */
-export function createServeRequestHandler(port: () => number, dataDir: string, guard: ServeFloodGuard, tools: ServedToolRunner): (req: IncomingMessage, res: ServerResponse) => Promise<void> {
-  const handler = new ServeHandler(port, dataDir, guard, tools);
+/** The serve listener's request handler: `port` is the bound one (the Host header and the setting must name it), `dataDir` where the setting and the approved peers are read, `reach` which callers it answers (this computer's, unless given). */
+export function createServeRequestHandler(
+  port: () => number, dataDir: string, guard: ServeFloodGuard, tools: ServedToolRunner, reach: ServeReach = LOOPBACK_REACH,
+): (req: IncomingMessage, res: ServerResponse) => Promise<void> {
+  const handler = new ServeHandler(port, dataDir, guard, tools, reach);
   return (req, res) => handler.handle(req, res);
 }
 
+// Node enforces both timeouts only when it sweeps its connections, every
+// connectionsCheckingInterval (30 s by default): 5 s keeps a half-sent
+// header block from holding a slot much past headersTimeout.
+const SERVE_SERVER_OPTIONS: ServerOptions = { requestTimeout: 30_000, headersTimeout: 10_000, connectionsCheckingInterval: 5_000, maxHeaderSize: 16 * 1024 };
+
+/** Codes a bind of `::` fails with where this machine has no IPv6; the next host is tried. */
+const NO_IPV6_CODES = new Set(["EAFNOSUPPORT", "EADDRNOTAVAIL", "EINVAL"]);
+
+/** Binds `server` at the first of `hosts` this machine can bind; the address the OS reports, or the last error. */
+async function bindServe(server: Server, port: number, hosts: readonly string[]): Promise<AddressInfo> {
+  for (let i = 0; ; i++) {
+    try {
+      return await new Promise<AddressInfo>((resolve, reject) => {
+        server.once("error", reject);
+        server.listen(port, hosts[i], () => { server.off("error", reject); resolve(server.address() as AddressInfo); });
+      });
+    } catch (e) {
+      if (i + 1 >= hosts.length || !NO_IPV6_CODES.has((e as NodeJS.ErrnoException).code ?? "")) throw e;
+    }
+  }
+}
+
 /**
- * Binds the serve listener on 127.0.0.1:`port` (0: any free port) and starts
- * answering. While bound, its port is withheld from every agent path
- * (security/layer/mcp-serve-port.ts), whatever the setting says.
+ * Binds a serve listener at `port` (0: any free port) and starts answering:
+ * this computer's on 127.0.0.1, or, given this machine's certificate, the
+ * home network's on every address over TLS (serve-reach.ts). While bound, its
+ * port is withheld from every agent path (security/layer/mcp-serve-port.ts),
+ * whatever the setting says.
  */
-export function startMcpServeListener(opts: McpServeListenerOptions): Promise<McpServeListener> {
-  // Node enforces both timeouts only when it sweeps its connections, every
-  // connectionsCheckingInterval (30 s by default): 5 s keeps a half-sent
-  // header block from holding a slot much past headersTimeout.
-  const server: Server = createServer({ requestTimeout: 30_000, headersTimeout: 10_000, connectionsCheckingInterval: 5_000, maxHeaderSize: 16 * 1024 });
+export async function startMcpServeListener(opts: McpServeListenerOptions): Promise<McpServeListener> {
+  const server: Server = opts.tls ? createHomeNetworkServer(opts.tls, SERVE_SERVER_OPTIONS) : createServer(SERVE_SERVER_OPTIONS);
   server.maxConnections = 64;
   const port = () => (server.address() as AddressInfo | null)?.port ?? opts.port;
-  const handle = createServeRequestHandler(port, opts.dataDir ?? getLaxDir(), opts.floodGuard ?? new ServeFloodGuard(), opts.tools);
+  const reach = opts.tls ? HOME_NETWORK_REACH : LOOPBACK_REACH;
+  const handle = createServeRequestHandler(port, opts.dataDir ?? getLaxDir(), opts.floodGuard ?? new ServeFloodGuard(), opts.tools, reach);
   server.on("request", (req, res) => { void handle(req, res); });
-  return new Promise((resolve, reject) => {
-    server.once("error", reject);
-    server.listen(opts.port, SERVE_HOST, () => {
-      server.off("error", reject);
-      const bound = server.address() as AddressInfo;
-      addMcpServeBoundPort(bound.port);
-      server.once("close", () => removeMcpServeBoundPort(bound.port));
-      resolve({
-        address: bound.address,
-        port: bound.port,
-        close: () => new Promise<void>((done) => { server.close(() => done()); server.closeAllConnections(); }),
-      });
-    });
-  });
+  const bound = await bindServe(server, opts.port, opts.tls ? HOME_NETWORK_BIND_HOSTS : [SERVE_HOST]);
+  addMcpServeBoundPort(bound.port);
+  server.once("close", () => removeMcpServeBoundPort(bound.port));
+  return {
+    address: bound.address,
+    port: bound.port,
+    close: () => new Promise<void>((done) => { server.close(() => done()); server.closeAllConnections(); }),
+  };
 }
 
 export interface McpServingOptions {
@@ -283,13 +322,43 @@ export interface McpServingOptions {
   tools: ServedToolRunner;
 }
 
+/** What boot started: this computer's listener, and the home network's when the owner turned it on and it bound. */
+export interface McpServing {
+  loopback: McpServeListener;
+  homeNetwork: McpServeListener | null;
+  close(): Promise<void>;
+}
+
+/**
+ * The home network listener, when the owner turned it on: on its own port,
+ * never this computer's or one of the app's, and only over TLS. A certificate
+ * that cannot be made or kept leaves the home network off: there is no home
+ * network listener without TLS.
+ */
+async function startHomeNetworkServing(config: McpServeConfig, opts: McpServingOptions, dataDir: string): Promise<McpServeListener | null> {
+  const port = serveLanPort(config);
+  if (port === config.port || opts.refusePorts.includes(port)) {
+    logger.warn(`[mcp-serve] could not serve the home network on port ${port}: this computer's serving or the app itself uses it; pick another port`);
+    return null;
+  }
+  try {
+    const listener = await startMcpServeListener({ port, dataDir, tools: opts.tools, tls: serveCertificate(dataDir) });
+    logger.info(`[mcp-serve] serving this machine's agent to the home network on port ${listener.port}, over TLS`);
+    return listener;
+  } catch (e) {
+    logger.warn(`[mcp-serve] could not serve the home network on port ${port}: ${(e as Error).message}`);
+    return null;
+  }
+}
+
 /**
  * Boot: starts serving when the user turned it on, and never fails boot. A
  * port already in use, or one of the app's own (the UI server binds after
  * this, and losing its port would stop the app starting), is logged and
- * leaves serving off until the next start.
+ * leaves serving off until the next start. The home network listener starts
+ * only beside this computer's, and only when the owner turned it on.
  */
-export async function startMcpServing(opts: McpServingOptions): Promise<McpServeListener | null> {
+export async function startMcpServing(opts: McpServingOptions): Promise<McpServing | null> {
   const dataDir = opts.dataDir ?? getLaxDir();
   const config = readMcpServeConfig(dataDir);
   if (!config.enabled) return null;
@@ -297,12 +366,14 @@ export async function startMcpServing(opts: McpServingOptions): Promise<McpServe
     logger.warn(`[mcp-serve] could not serve on port ${config.port}: the app itself uses it; pick another port for serving`);
     return null;
   }
+  let loopback: McpServeListener;
   try {
-    const listener = await startMcpServeListener({ port: config.port, dataDir, tools: opts.tools });
-    logger.info(`[mcp-serve] serving this machine's agent on ${SERVE_HOST}:${listener.port}`);
-    return listener;
+    loopback = await startMcpServeListener({ port: config.port, dataDir, tools: opts.tools });
+    logger.info(`[mcp-serve] serving this machine's agent on ${SERVE_HOST}:${loopback.port}`);
   } catch (e) {
     logger.warn(`[mcp-serve] could not serve on port ${config.port}: ${(e as Error).message}`);
     return null;
   }
+  const homeNetwork = config.homeNetwork ? await startHomeNetworkServing(config, opts, dataDir) : null;
+  return { loopback, homeNetwork, close: async () => { await Promise.all([loopback.close(), homeNetwork?.close()]); } };
 }

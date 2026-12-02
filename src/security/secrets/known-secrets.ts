@@ -52,6 +52,10 @@ export const APP_AT_REST_SECRET_BASENAMES: ReadonlySet<string> = new Set([
   "auth.json",
   "anthropic-auth.json",
   "xai-auth.json",
+  // mcp-serve/cert.ts — the private key of the certificate this machine
+  // serves its agent to the home network with: whoever reads it can pose as
+  // this machine to every machine paired with it.
+  "mcp-serve-key.pem",
 ]);
 
 /**

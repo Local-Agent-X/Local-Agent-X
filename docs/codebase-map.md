@@ -13,14 +13,14 @@ code lines (comments and blank lines are free; tiers, not raw counts, so trivial
 *Oversized*: non-test files over 350 code lines and functions (`file#function`) over 100 of
 their own — the source-hygiene caps; each is held at its size in `.code-size-ratchet`.
 
-**Totals:** 83 top-level dirs · 83 live · 0 with no live importer · 2415 non-test source files · 51 oversized · 293 nearing the size cap.
+**Totals:** 83 top-level dirs · 83 live · 0 with no live importer · 2417 non-test source files · 51 oversized · 293 nearing the size cap.
 
 ## Live directories (by how wired-in they are)
 
 | Directory | Importers | Files | Size | Oversized |
 |---|--:|--:|:--:|--:|
 | `src/ops/` | 231 | 35 | XL | 1 |
-| `src/security/` | 194 | 69 | XL | 2 |
+| `src/security/` | 195 | 69 | XL | 2 |
 | `src/tools/` | 180 | 279 | XL | 5 |
 | `src/tool-execution/` | 131 | 97 | XL | 2 |
 | `src/session/` | 126 | 18 | L |  |
@@ -94,7 +94,7 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/types/` | 4 | 3 | S |  |
 | `src/ios/` | 3 | 5 | S |  |
 | `src/local-grants/` | 3 | 1 | S |  |
-| `src/mcp-serve/` | 3 | 14 | L |  |
+| `src/mcp-serve/` | 3 | 16 | L |  |
 | `src/phone-push/` | 3 | 5 | M |  |
 | `src/skins/` | 3 | 5 | M |  |
 | `src/llm-dispatch/` | 2 | 3 | M |  |

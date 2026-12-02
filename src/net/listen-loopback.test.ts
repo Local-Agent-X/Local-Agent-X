@@ -15,8 +15,11 @@
 // server's bare `listen()` binds every address (`::`) on a random port. The
 // one bare call that passes is `this.listen()`, a class's own method (the MCP
 // client's event stream), never a socket. A string holding a script is not a
-// call. The serve listener's registered bind is held to 127.0.0.1 by
-// src/mcp-serve/listener.test.ts, which asserts the address the OS reports.
+// call. The serve listener's registered bind is held to 127.0.0.1 for this
+// computer's listener by src/mcp-serve/listener.test.ts, which asserts the
+// address the OS reports; the home network's, the one that binds every
+// address, is held to TLS and home network addresses by
+// src/mcp-serve/home-network.test.ts.
 //
 // A ws server opens a socket of its own when given a port, with no
 // `.listen(` in the source, so every `new WebSocketServer(...)` must say
@@ -37,7 +40,7 @@ const LOOPBACK_HOSTS = new Set(["127.0.0.1", "::1", "localhost"]);
 interface Exception { file: string; calls: number; why: string }
 
 const REGISTERED: readonly Exception[] = [
-  { file: "src/mcp-serve/listener.ts", calls: 1, why: "the MCP serve listener: this machine's agent for approved peers, off by default and token-gated; binds 127.0.0.1 in this release (SERVE_HOST)" },
+  { file: "src/mcp-serve/listener.ts", calls: 1, why: "the MCP serve listener: this machine's agent for approved peers, off by default and token-gated; this computer's binds 127.0.0.1 (SERVE_HOST), the home network's every address over TLS only, when the owner turned it on, answering home network addresses alone (serve-reach.ts)" },
   { file: "src/auth/loopback-callback.ts", calls: 3, why: "the OAuth redirect listener binds the host its callers pass, each a loopback address (auth/index.ts, xai-login.ts, integrations/oauth-signin.ts, mcp-client/oauth-login.ts)" },
   { file: "src/browser/container-bridge-relay.ts", calls: 1, why: "a unix socket path, no network address" },
   { file: "src/browser/egress-worker.ts", calls: 1, why: "a named pipe, no network address" },

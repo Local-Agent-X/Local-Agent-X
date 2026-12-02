@@ -1,5 +1,6 @@
-// Whether this machine serves its agent over MCP, on which port, and who may
-// call it: `<lax data dir>/mcp-serve.json`. Off until the user turns it on in
+// Whether this machine serves its agent over MCP, on which port, whether it
+// also answers the home network (and on which port), and who may call it:
+// `<lax data dir>/mcp-serve.json`. Off until the user turns it on in
 // Settings. The file never syncs (sync/constants.ts CONTROL_FILES_NOT_SYNCED)
 // and no agent file tool writes it (security/layer/lax-data-catalog.ts,
 // "blocked"): it decides who reaches this agent from outside.
@@ -10,7 +11,7 @@
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { getLaxDir } from "../lax-data-dir.js";
-import { DEFAULT_MCP_SERVE_PORT, mcpServeConfigPath, parseMcpServeSwitch } from "../security/layer/mcp-serve-port.js";
+import { DEFAULT_MCP_SERVE_LAN_PORT, mcpServeConfigPath, parseMcpServeSwitch } from "../security/layer/mcp-serve-port.js";
 import { atomicWriteFileSync } from "../util/json-store.js";
 import { stopPeerTasks } from "./peer-tasks.js";
 import { forgetPeerRefusals } from "./activity.js";
@@ -50,8 +51,40 @@ export function peerTurnsPerDay(peer: Pick<ServePeer, "turnsPerDay">): number {
 
 export interface McpServeConfig {
   enabled: boolean;
+  /** The loopback listener's port: this computer only, plain HTTP. */
   port: number;
+  /** Whether serving also answers the home network, over TLS only. The
+   *  owner's switch in Settings, never the agent's (owner's answer to Q4,
+   *  2026-12-01). Absent: off. */
+  homeNetwork?: boolean;
+  /** The home network listener's port. Absent: DEFAULT_MCP_SERVE_LAN_PORT. */
+  lanPort?: number;
   peers: ServePeer[];
+}
+
+/** Which of the two listeners: this computer's (plain HTTP on loopback) or the home network's (TLS). */
+export type ServeNetwork = "loopback" | "home-network";
+
+/** A listener as the setting is checked against it: which one, at the port it is bound to. */
+export interface ServeAt {
+  network: ServeNetwork;
+  port: number;
+}
+
+/** The home network listener's port, as set or by default. */
+export function serveLanPort(config: Pick<McpServeConfig, "lanPort">): number {
+  return config.lanPort ?? DEFAULT_MCP_SERVE_LAN_PORT;
+}
+
+/**
+ * Whether `config` has serving on at the listener `at`: serving on, and for
+ * this computer's listener its port, for the home network's the home network
+ * switch on too and its own port, never the same as this computer's.
+ */
+export function servingAt(config: McpServeConfig, at: ServeAt): boolean {
+  if (!config.enabled) return false;
+  if (at.network === "loopback") return config.port === at.port;
+  return config.homeNetwork === true && serveLanPort(config) === at.port && at.port !== config.port;
 }
 
 const HASH_RE = /^[0-9a-f]{64}$/;
@@ -87,7 +120,7 @@ function parsePeer(raw: unknown): ServePeer | null {
 
 /** The stored settings. A missing or unreadable file is serving off; a malformed peer row is dropped, never half-read. */
 export function readMcpServeConfig(dataDir: string = getLaxDir()): McpServeConfig {
-  const off: McpServeConfig = { enabled: false, port: DEFAULT_MCP_SERVE_PORT, peers: [] };
+  const off: McpServeConfig = { ...parseMcpServeSwitch({}), peers: [] };
   const path = mcpServeConfigPath(dataDir);
   if (!existsSync(path)) return off;
   try {
@@ -100,14 +133,14 @@ export function readMcpServeConfig(dataDir: string = getLaxDir()): McpServeConfi
 }
 
 /**
- * Whether `config` serves `peer` on the listener bound to `port`: `served`,
- * `off` (serving is off, or on another port), or `revoked` (no peer listed
+ * Whether `config` serves `peer` at the listener `at`: `served`, `off`
+ * (serving is off there, or on another port), or `revoked` (no peer listed
  * with that id and token any more). Read again after a request's body and
  * right before a turn starts, so a revoke that lands while a request waits
  * stops it there.
  */
-export function peerServing(config: McpServeConfig, port: number, peer: Pick<ServePeer, "id" | "tokenHash">): "served" | "off" | "revoked" {
-  if (!config.enabled || config.port !== port) return "off";
+export function peerServing(config: McpServeConfig, at: ServeAt, peer: Pick<ServePeer, "id" | "tokenHash">): "served" | "off" | "revoked" {
+  if (!servingAt(config, at)) return "off";
   return config.peers.some((p) => p.id === peer.id && p.tokenHash === peer.tokenHash) ? "served" : "revoked";
 }
 

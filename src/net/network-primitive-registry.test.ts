@@ -154,6 +154,7 @@ const SERVERS: readonly Registered[] = [
   { file: "src/server/agent-origin.ts", uses: ["server"], why: "inbound server: the agent origin's loopback listener for workspace apps and files" },
   { file: "src/server/app-origins.ts", uses: ["server"], why: "inbound server: one loopback listener per app, so each app is its own browser origin" },
   { file: "src/mcp-serve/listener.ts", uses: ["server"], why: "inbound server: this machine's agent as an MCP server, off by default, answering approved peers' tokens on /mcp only" },
+  { file: "src/mcp-serve/serve-reach.ts", uses: ["server"], why: "inbound server: the serve listener's home network TLS server, on only when the owner turns the home network on, dropping any connection off the home network before its handshake" },
   { file: "src/server/ws-operator-auth.ts", uses: ["server"], why: "inbound server: the WebSocket upgrade of every operator endpoint (chat, voice audio), origin-checked and token-gated in one place" },
   { file: "src/canonical-loop/adapters/app-build-smoke-origin.ts", uses: ["server"], why: "inbound server: serves a built app on loopback for the smoke gate" },
   { file: "src/browser/egress-worker.ts", uses: ["server"], why: "local IPC: the browser egress worker's pipe, answering allow/deny asks" },

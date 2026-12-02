@@ -19,7 +19,7 @@ vi.mock("../mcp-serve/listener.js", async (importOriginal) => {
 });
 
 import { startCallerListeners } from "./lifecycle.js";
-import { startMcpServing, type McpServeListener } from "../mcp-serve/listener.js";
+import { startMcpServing, type McpServing } from "../mcp-serve/listener.js";
 import { setAgentOriginPort } from "../security/layer/agent-origin-port.js";
 import { mcpServeConfigPath } from "../security/layer/mcp-serve-port.js";
 import type { AgentOriginDeps } from "./agent-origin.js";
@@ -43,11 +43,11 @@ function serveOn(port: number): void {
   writeFileSync(mcpServeConfigPath(dir), JSON.stringify({ enabled: true, port, peers: [] }));
 }
 
-async function boot(): Promise<McpServeListener | null> {
+async function boot(): Promise<McpServing | null> {
   const deps = { config: { port: UI_PORT }, publicDir: dir, getCtx: () => ({}) } as unknown as AgentOriginDeps;
   await startCallerListeners(deps);
   const results = vi.mocked(startMcpServing).mock.results;
-  return results[results.length - 1].value as Promise<McpServeListener | null>;
+  return results[results.length - 1].value as Promise<McpServing | null>;
 }
 
 beforeEach(() => {
@@ -81,7 +81,7 @@ describe("startCallerListeners", () => {
     serveOn(port);
     const listener = await boot();
     try {
-      expect(listener?.port).toBe(port);
+      expect(listener?.loopback.port).toBe(port);
     } finally {
       await listener?.close();
     }

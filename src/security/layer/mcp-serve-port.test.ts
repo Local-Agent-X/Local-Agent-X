@@ -6,7 +6,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { addMcpServeBoundPort, DEFAULT_MCP_SERVE_PORT, mcpServeConfigPath, mcpServeReservedPorts, readMcpServeSwitch, removeMcpServeBoundPort } from "./mcp-serve-port.js";
+import { addMcpServeBoundPort, DEFAULT_MCP_SERVE_LAN_PORT, DEFAULT_MCP_SERVE_PORT, mcpServeConfigPath, mcpServeReservedPorts, readMcpServeSwitch, removeMcpServeBoundPort } from "./mcp-serve-port.js";
 
 let dir: string;
 beforeEach(() => { dir = mkdtempSync(join(tmpdir(), "lax-mcp-serve-port-")); });
@@ -47,9 +47,25 @@ describe("the serve port the egress gate withholds", () => {
     expect(mcpServeReservedPorts(dir)).toEqual(["41001"]);
   });
 
+  it("is the home network's port too while serving and the home network are both on", () => {
+    setting({ enabled: true, port: 41001, homeNetwork: true, lanPort: 41002 });
+    expect(mcpServeReservedPorts(dir).sort()).toEqual(["41001", "41002"]);
+    setting({ enabled: true, port: 41001, homeNetwork: true });
+    expect(mcpServeReservedPorts(dir).sort()).toEqual(["41001", String(DEFAULT_MCP_SERVE_LAN_PORT)]);
+    setting({ enabled: true, port: 41001, homeNetwork: false, lanPort: 41002 });
+    expect(mcpServeReservedPorts(dir)).toEqual(["41001"]);
+    setting({ enabled: false, port: 41001, homeNetwork: true, lanPort: 41002 });
+    expect(mcpServeReservedPorts(dir)).toEqual([]);
+  });
+
   it("reads the switch with one rule", () => {
-    expect(readMcpServeSwitch(dir)).toEqual({ enabled: false, port: DEFAULT_MCP_SERVE_PORT });
+    const off = { enabled: false, port: DEFAULT_MCP_SERVE_PORT, homeNetwork: false, lanPort: DEFAULT_MCP_SERVE_LAN_PORT };
+    expect(readMcpServeSwitch(dir)).toEqual(off);
     setting({ enabled: true, port: 41001, peers: [] });
-    expect(readMcpServeSwitch(dir)).toEqual({ enabled: true, port: 41001 });
+    expect(readMcpServeSwitch(dir)).toEqual({ ...off, enabled: true, port: 41001 });
+    setting({ enabled: true, port: 41001, homeNetwork: "yes", lanPort: 70000 });
+    expect(readMcpServeSwitch(dir)).toEqual({ ...off, enabled: true, port: 41001 });
+    setting({ enabled: true, port: 41001, homeNetwork: true, lanPort: 41002 });
+    expect(readMcpServeSwitch(dir)).toEqual({ enabled: true, port: 41001, homeNetwork: true, lanPort: 41002 });
   });
 });

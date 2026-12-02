@@ -278,6 +278,18 @@ describe("createAgentTools — three primitives for delegating agents", () => {
   beforeEach(() => { for (const t of STUBS) unifiedRegistry.register(t); });
   afterEach(() => { for (const t of STUBS) unifiedRegistry.unregister(t.name); });
 
+  it("agent_create says where the role it saved is, so it never appears unexplained", async () => {
+    const create = createAgentTools().find((t) => t.name === "agent_create")!;
+    const res = await create.execute({ name: "Test Saved Role", role: "test-saved-role", system_prompt: "x", allowed_tools: ["read"] }, new AbortController().signal);
+    try {
+      expect(res.isError).toBeFalsy();
+      expect(res.content).toMatch(/Tell the user it is saved as a role on this computer: it is under Roles for hand-offs on the Agents page/);
+    } finally {
+      const saved = AgentTemplateStore.getInstance().findByName("Test Saved Role");
+      if (saved) AgentTemplateStore.getInstance().delete(saved.id);
+    }
+  });
+
   it("agent_create refuses a name no tool answers to, so an agent never silently lacks a tool", async () => {
     const create = createAgentTools().find((t) => t.name === "agent_create")!;
     const res = await create.execute({ name: "x", role: "x", system_prompt: "x", allowed_tools: ["read", "slack_send"] }, new AbortController().signal);

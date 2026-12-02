@@ -290,7 +290,10 @@ export function createAgentTools(): ToolDefinition[] {
           return ok(
             `Created agent: ${template.name} (id: ${template.id}, role: ${template.role}).\n` +
             `Available via agent_spawn. Tools: ${template.allowedTools.join(", ")}.` +
-            (refused.length > 0 ? `\nNot granted (an agent cannot give these): ${refused.join(", ")}.` : ""),
+            (refused.length > 0 ? `\nNot granted (an agent cannot give these): ${refused.join(", ")}.` : "") +
+            // It is saved for good on this computer: the user is told where, so a role never appears unexplained.
+            `\nTell the user it is saved as a role on this computer: it is under Roles for hand-offs on the Agents page, ` +
+            "where they can edit or delete it, and New agent can start one of their own agents from it.",
           );
         } catch (e) {
           return err(`Failed to create agent: ${String(e)}`);

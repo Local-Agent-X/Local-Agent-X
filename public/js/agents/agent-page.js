@@ -134,6 +134,21 @@ function reopen() {
   paintSwitch(host.querySelectorAll('.hub-drafts [data-inbox-id]'));
 }
 
+/** Save the agent as a role (routes/agents/role-from-agent.ts), named by the user. */
+async function saveAsRole(agent) {
+  const name = window.prompt('Name the role (it keeps ' + agent.name + '\u2019s instructions; ' + agent.name + ' stays as it is):', agent.name + ' role');
+  if (!name || !name.trim()) return;
+  try {
+    const res = await apiFetch('/api/personal-agents/' + encodeURIComponent(agent.id) + '/save-as-role', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: name.trim() }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) { window.alert(data.error || 'The role was not saved.'); return; }
+    window.loadAgentTemplates?.();
+    window.alert('Saved as the role "' + data.role.name + '". It is under Roles for hand-offs, and New agent can start from it.');
+  } catch { window.alert('Could not reach the server.'); }
+}
+
 /** Build the page for `agent` on `tab`. `opts.back` goes to the home; `opts.tab` hears a tab change. */
 export function paintAgentPage(el, agent, items, tab, opts) {
   host = el;
@@ -146,6 +161,7 @@ export function paintAgentPage(el, agent, items, tab, opts) {
         <h2 class="hub-agent-name" role="button" tabindex="0" title="Rename"></h2>
         <span class="hub-agent-state"></span>
       </div>
+      <button type="button" class="action-btn secondary hub-agent-role" title="Save this agent's instructions as a role, for chats and rooms to hand work to and new agents to start from">Save as a role</button>
       <button type="button" class="action-btn primary hub-agent-chat"></button>
     </div>
     <div class="hub-seg" role="tablist">${TABS.map(([key, label]) => `<button type="button" role="tab" data-tab="${key}">${label}</button>`).join('')}</div>
@@ -162,6 +178,7 @@ export function paintAgentPage(el, agent, items, tab, opts) {
   heading.addEventListener('click', () => renameInPlace(heading));
   heading.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target === heading) { e.preventDefault(); renameInPlace(heading); } });
   host.querySelector('.hub-agent-chat').addEventListener('click', () => window.laxPersonalAgents?.openById(agent.id));
+  host.querySelector('.hub-agent-role').addEventListener('click', () => saveAsRole(agent));
   host.querySelector('.hub-seg').addEventListener('click', (e) => {
     const btn = e.target.closest('button[data-tab]');
     if (!btn) return;

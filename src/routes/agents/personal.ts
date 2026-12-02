@@ -8,7 +8,7 @@ import { jsonResponse, safeParseBody } from "../../server-utils.js";
 import {
   PersonalAgentError, createPersonalAgent, deletePersonalAgent, listPersonalAgents,
 } from "../../agents/personal.js";
-import { convertToPersonalAgent } from "../../agents/personal-convert.js";
+import { personalAgentFromRole } from "../../agents/personal-convert.js";
 import { PERSONAL_AGENTS_CHANGED_FRAME, savePersonalAgentChange } from "../../agents/personal-agent-save.js";
 import { agentBindings } from "../../session/agent-binding.js";
 import { ProjectRosterStore } from "../../project-rosters.js";
@@ -159,7 +159,7 @@ export const handlePersonalAgentRoutes: RouteHandler = async (method, url, req, 
     // chat as the user's (memory, search, the phone) treats this one so too.
     const chatId = adopted?.chatId ?? `chat-${randomBytes(8).toString("hex")}`;
     const agent = typeof body.fromAgent === "string"
-      ? convertToPersonalAgent({
+      ? personalAgentFromRole({
         templateId: body.fromAgent, job: body.job, name: body.name, chatId,
         onATeam: ProjectRosterStore.getInstance().listByAgent(body.fromAgent).length > 0,
       }, ctx.agentTemplateStore)

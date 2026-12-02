@@ -51,6 +51,7 @@
 .hub-roles{display:flex;flex-wrap:wrap;gap:6px}
 .hub-role{display:inline-flex;align-items:center;gap:6px;background:var(--surface-2);border:1px solid transparent;border-radius:8px;padding:4px 10px;font-size:.74rem;color:var(--text);cursor:pointer;font-family:var(--font)}
 .hub-role:hover{border-color:var(--border)}
+.hub-roles-head{font-size:.7rem;color:var(--muted);text-transform:uppercase;letter-spacing:.06em;margin:12px 0 6px}
 
 /* An agent's page */
 .hub-agent-head{display:flex;align-items:center;gap:14px;flex-wrap:wrap}

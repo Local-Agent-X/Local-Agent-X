@@ -1,8 +1,10 @@
 // Roles for hand-offs: the role templates (Researcher, Coder, Code Reviewer, …)
 // a chat or mission hands work to by role (agent_spawn, the Agency planner).
 // They are not the user's personal agents: no chat, jobs or connectors of their
-// own. The hub shows them in a collapsed shelf; a click opens the template in
-// the side panel to edit or delete. GET /api/agents/templates lists only these.
+// own. The hub shows them in a collapsed shelf: your own roles (made here, by a
+// chat, or saved from an agent) apart from the ones built into LAX; a click
+// opens one in the side panel to edit, and yours to delete. New agent starts
+// from any of them. GET /api/agents/templates lists only these.
 
 import { esc } from './helpers.js';
 import { openAgentForm, closeAgentDetail } from './panel.js';
@@ -19,12 +21,16 @@ export async function loadAgentTemplates() {
       list.innerHTML = '<div class="hub-empty">No roles yet.</div>';
       return;
     }
-    list.innerHTML = templates.map(t => `
+    const chip = (t) => `
       <button type="button" class="hub-role" onclick="showTemplateDetail('${esc(t.id)}')" title="${esc(t.description || '')}">
         <span class="hub-role-icon">${t.icon ? esc(t.icon) : '&#129302;'}</span>
         <span class="hub-role-name">${esc(t.name)}</span>
-      </button>
-    `).join('');
+      </button>`;
+    const yours = templates.filter((t) => !t.builtIn);
+    const builtIn = templates.filter((t) => t.builtIn);
+    list.innerHTML = '<div class="hub-roles-head">Your roles</div>'
+      + (yours.length ? `<div class="hub-roles">${yours.map(chip).join('')}</div>` : '<div class="hub-empty">None yet. + New role, Save as a role on an agent\u2019s page, or ask a chat to make one.</div>')
+      + `<div class="hub-roles-head">Built into LAX</div><div class="hub-roles">${builtIn.map(chip).join('')}</div>`;
   } catch { list.innerHTML = '<div class="hub-empty">Failed to load</div>'; }
 }
 
@@ -35,7 +41,7 @@ export function showTemplateForm(existing) {
   const isEdit = !!t.id;
   form.innerHTML = `
     <h2 style="font-family:var(--mono);font-size:1rem;color:var(--accent);margin-bottom:6px">${isEdit ? 'Edit' : 'New'} role</h2>
-    <p class="hub-note">Used when a chat or mission hands work to this role.</p>
+    <p class="hub-note">${t.builtIn ? 'Built into LAX: a change here applies on this computer. ' : ''}Used when a chat or mission hands work to this role, and New agent can start from it.</p>
     <div class="field"><label class="field-label">Name</label><input class="field-input" id="tpl-name" value="${esc(t.name)}" placeholder="e.g. Code Reviewer"></div>
     <div class="field"><label class="field-label">Role</label><input class="field-input" id="tpl-role" value="${esc(t.role)}" placeholder="e.g. reviewer, coder, researcher"></div>
     <div class="field"><label class="field-label">Description</label><input class="field-input" id="tpl-desc" value="${esc(t.description)}" placeholder="What this role does"></div>
@@ -44,7 +50,7 @@ export function showTemplateForm(existing) {
     <div style="display:flex;gap:8px;margin-top:16px">
       <button class="action-btn primary" onclick="saveTemplate('${esc(t.id)}')">${isEdit ? 'Update' : 'Create'}</button>
       <button class="action-btn secondary" onclick="cancelTemplateForm()">Cancel</button>
-      ${isEdit ? `<button class="action-btn danger" onclick="deleteTemplate('${esc(t.id)}')">Delete</button>` : ''}
+      ${isEdit && !t.builtIn ? `<button class="action-btn danger" onclick="deleteTemplate('${esc(t.id)}')">Delete</button>` : ''}
     </div>
   `;
 }

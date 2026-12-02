@@ -323,7 +323,8 @@ describe("the generic template route", () => {
 
 // A saved agent and the chat it already lives in become a personal agent
 // without losing either (Greg, 2026-11-29: Mya, built before the Agents
-// heading existed, with ~8,000 characters of instructions and a chat history).
+// heading existed, with ~8,000 characters of instructions and a chat history):
+// under its own name it becomes the agent; under a new one it is copied.
 describe("POST /api/personal-agents from what the user already has", () => {
   const MYA_RULES = "Keep the family calendars. ".repeat(320).trim();
 
@@ -331,13 +332,19 @@ describe("POST /api/personal-agents from what the user already has", () => {
     return store.create({ name, role: name.toLowerCase(), description: "Calendar and Trello", systemPrompt: MYA_RULES, allowedTools: ["bash", "read"], icon: "🗓" });
   }
 
-  it("takes the new name the user gave it as it becomes a personal agent, and refuses one already taken", async () => {
+  it("under a new name, starts a copy of the role (its icon and instructions) and leaves the role a role; a name taken is refused", async () => {
     const olivia = savedAgent("Olivia");
     const r = await call("POST", "/api/personal-agents", { fromAgent: olivia.id, name: "Donna" }, "operator");
     expect(r.status).toBe(200);
-    expect(r.body.agent!.name).toBe("Donna");
-    expect(store.get(olivia.id)!.name).toBe("Donna");
-    expect(store.get(olivia.id)!.systemPrompt).toBe(MYA_RULES);
+    const donna = store.get(r.body.agent!.id)!;
+    expect(donna.name).toBe("Donna");
+    expect(donna.id).not.toBe(olivia.id);
+    expect(donna.systemPrompt).toBe(MYA_RULES);
+    expect(donna.icon).toBe("🗓");
+    expect(donna.personal?.jobs[0].purpose).toBe("Calendar and Trello");
+    expect(store.get(olivia.id)!.name).toBe("Olivia");
+    expect(store.get(olivia.id)!.personal).toBeUndefined();
+    store.delete(olivia.id);
     const rita = savedAgent("Rita");
     const clash = await call("POST", "/api/personal-agents", { fromAgent: rita.id, name: "donna" }, "operator");
     expect(clash.status).toBe(409);
@@ -380,9 +387,31 @@ describe("POST /api/personal-agents from what the user already has", () => {
     expect(second.status).toBe(400);
   });
 
-  it("refuses a built-in agent", async () => {
-    const r = await call("POST", "/api/personal-agents", { fromAgent: "builtin-researcher" }, "operator");
-    expect(r.status).toBe(409);
+  it("saves an agent as a role under a name of its own, the user's only; the roles list marks which are built in", async () => {
+    const made = await call("POST", "/api/personal-agents", { name: "Mya", job: "Calendars.", instructions: MYA_RULES }, "operator");
+    const id = made.body.agent!.id;
+    const path = `/api/personal-agents/${id}/save-as-role`;
+    expect((await call("POST", path, { name: "Calendar keeper" }, "agent", handleAgentRoutes)).status).toBe(403);
+    const saved = await call("POST", path, { name: "Calendar keeper" }, "operator", handleAgentRoutes);
+    expect(saved.status).toBe(200);
+    const role = store.findByName("Calendar keeper")!;
+    expect(role).toMatchObject({ role: "calendar-keeper", systemPrompt: MYA_RULES });
+    expect(role.personal).toBeUndefined();
+    expect((await call("POST", path, { name: "Mya" }, "operator", handleAgentRoutes)).status).toBe(409);
+    const roles = (await call("GET", "/api/agents/templates", undefined, "operator", handleAgentRoutes)).body as unknown as Array<{ id: string; builtIn: boolean }>;
+    expect(roles.find((r) => r.id === "builtin-researcher")?.builtIn).toBe(true);
+    expect(roles.find((r) => r.id === "app-builder")?.builtIn).toBe(true);
+    expect(roles.find((r) => r.id === role.id)?.builtIn).toBe(false);
+    store.delete(role.id);
+  });
+
+  it("starts from a built-in role only under a name of its own: the role stays built in", async () => {
+    const unnamed = await call("POST", "/api/personal-agents", { fromAgent: "builtin-researcher" }, "operator");
+    expect(unnamed.status).toBe(400);
+    expect(unnamed.body.error).toMatch(/Give the agent a name of its own/);
+    const rita = await call("POST", "/api/personal-agents", { fromAgent: "builtin-researcher", name: "Rita" }, "operator");
+    expect(rita.status).toBe(200);
+    expect(store.get(rita.body.agent!.id)!.systemPrompt).toBe(store.get("builtin-researcher")!.systemPrompt);
     expect(store.get("builtin-researcher")?.personal).toBeUndefined();
   });
 

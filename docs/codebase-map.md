@@ -13,7 +13,7 @@ code lines (comments and blank lines are free; tiers, not raw counts, so trivial
 *Oversized*: non-test files over 350 code lines and functions (`file#function`) over 100 of
 their own — the source-hygiene caps; each is held at its size in `.code-size-ratchet`.
 
-**Totals:** 82 top-level dirs · 82 live · 0 with no live importer · 2386 non-test source files · 53 oversized · 289 nearing the size cap.
+**Totals:** 82 top-level dirs · 82 live · 0 with no live importer · 2387 non-test source files · 53 oversized · 289 nearing the size cap.
 
 ## Live directories (by how wired-in they are)
 
@@ -39,7 +39,7 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/threat/` | 43 | 13 | L |  |
 | `src/auth/` | 39 | 13 | L |  |
 | `src/broker-transport/` | 35 | 56 | XL | 1 |
-| `src/agents/` | 33 | 41 | XL |  |
+| `src/agents/` | 34 | 41 | XL |  |
 | `src/inbox/` | 33 | 9 | M |  |
 | `src/context-manager/` | 31 | 18 | M |  |
 | `src/context/` | 28 | 11 | M |  |
@@ -61,7 +61,7 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/anthropic-client/` | 16 | 23 | L | 1 |
 | `src/self-edit/` | 16 | 19 | L | 2 |
 | `src/app-renderer/` | 15 | 7 | M | 1 |
-| `src/routes/` | 14 | 132 | XL | 12 |
+| `src/routes/` | 14 | 133 | XL | 12 |
 | `src/sync/` | 14 | 28 | L |  |
 | `src/agent-loop/` | 13 | 1 | S |  |
 | `src/app-scaffold/` | 12 | 7 | M |  |

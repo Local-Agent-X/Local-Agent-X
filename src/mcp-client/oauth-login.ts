@@ -81,8 +81,20 @@ function page(title: string, text: string): string {
 }
 const html = (status: number, title: string, text: string): CallbackResponse => ({ status, contentType: "text/html", body: page(title, text) });
 
-/** A stable loopback port per server, so a registered client's redirect usually stays the same between sign-ins. */
-function preferredPort(serverUrl: string): number {
+/**
+ * The loopback port a sign-in asks for, so a registered client's redirect
+ * usually stays the same between sign-ins: the one the client registered for
+ * this server redirects to, else a stable port per server. Windows reserves
+ * ranges of ports (Hyper-V, WSL, Docker: EACCES), so the stable port can be
+ * unbindable on a machine; the listener then takes another, which becomes
+ * the registered client's redirect, and asking for that one next time keeps
+ * the client instead of registering a new one at every sign-in (the stable
+ * port 49796 reserved on CI, 2026-12-02).
+ */
+function preferredPort(serverUrl: string, vault: McpOAuthVault): number {
+  const kept = loadMcpOAuth(vault, serverUrl)?.record;
+  const registered = kept?.registered && kept.redirectUri ? Number(new URL(kept.redirectUri).port) : 0;
+  if (Number.isInteger(registered) && registered > 0) return registered;
   return 40_000 + (createHash("sha256").update(serverUrl).digest().readUInt16BE(0) % 20_000);
 }
 
@@ -222,7 +234,7 @@ export async function startMcpSignIn(serverName: string, config: MCPRemoteServer
     for (const url of [discovery.metadata.token_endpoint, discovery.metadata.registration_endpoint]) if (url) await assertMcpOAuthEgress(url, reach);
     let holder: Pending | null = null;
     callback = startLoopbackCallback<void>({
-      host: opts.callbackHost ?? "127.0.0.1", port: preferredPort(config.url), path: CALLBACK_PATH, state, portFallback: true,
+      host: opts.callbackHost ?? "127.0.0.1", port: preferredPort(config.url, vault), path: CALLBACK_PATH, state, portFallback: true,
       onInvalid: "ignore", label: `MCP server ${serverName} sign-in`, timeoutMs: opts.ttlMs ?? MCP_SIGN_IN_TTL_MS,
       successPage: page("Signed in", "You can close this tab and go back to Local Agent X."),
       invalidResponse: (why) => why.error && !why.stateMismatch
@@ -242,7 +254,7 @@ export async function startMcpSignIn(serverName: string, config: MCPRemoteServer
       // No loopback port: the browser's redirect will not load, and the user pastes its address.
       callback = null;
       mode = "paste";
-      redirectUri = `http://127.0.0.1:${preferredPort(config.url)}${CALLBACK_PATH}`;
+      redirectUri = `http://127.0.0.1:${preferredPort(config.url, vault)}${CALLBACK_PATH}`;
     }
     const client = await clientFor(config, discovery, redirectUri, reach, vault);
     // Another sign-in to this server started (or this one was cancelled) while this one got ready: the newest stands.

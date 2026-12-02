@@ -9,6 +9,7 @@
 // Sign out offered whenever tokens are kept, and sign-out forgetting every
 // token.
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { createHash } from "node:crypto";
 import { createServer, type Server } from "node:http";
 
 import { FakeMcpHttpServer } from "./fake-mcp-http-server.test-helper.js";
@@ -186,6 +187,20 @@ describe("the client and the tokens", () => {
     expect(redirectOf(moved.authUrl)).not.toBe(redirectOf(first.authUrl));
     expect(as.requests("/register")).toHaveLength(2);
     expect(new URL(moved.authUrl).searchParams.get("client_id")).not.toBe(new URL(first.authUrl).searchParams.get("client_id"));
+  });
+
+  it("where the server's stable port is reserved, the next sign-in asks for the port its client was registered with, and reuses the client", async () => {
+    // A Windows machine reserving the stable port's range (EACCES there; held here).
+    const stable = 40_000 + (createHash("sha256").update(mcp.url).digest().readUInt16BE(0) % 20_000);
+    const reserved = createServer();
+    closers.push(() => new Promise<void>(resolve => reserved.close(() => resolve())));
+    await listenWhenFree(reserved, stable);
+    const first = await start();
+    expect(new URL(redirectOf(first.authUrl)).port).not.toBe(String(stable));
+    await redirect(first.authUrl, { code: as.approve(first.authUrl), state: new URL(first.authUrl).searchParams.get("state")! });
+    const again = await start();
+    expect(redirectOf(again.authUrl)).toBe(redirectOf(first.authUrl));
+    expect(as.requests("/register")).toHaveLength(1);
   });
 
   it("uses the configured client and scope instead of registering", async () => {

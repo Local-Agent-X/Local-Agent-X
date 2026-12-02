@@ -14,7 +14,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { dispatchOne } from "./dispatch-one.test-helper.js";
-import { whoAsked } from "./who-asked.js";
+import { peerAsker, whoAsked } from "./who-asked.js";
 import type { CallContext } from "./context.js";
 import { forgetMcpServerTools, recordMcpServerIdentity, recordMcpServerTools } from "../mcp-client/tool-facts.js";
 import { isPeerMcpTool } from "../mcp-client/index.js";
@@ -39,7 +39,9 @@ import { createHandlerTools, Handler } from "../agency/handler.js";
 import { hasInjects } from "../agent-loop/inject-queue.js";
 import { delegationFrom } from "../ops/delegation.js";
 import type { Op } from "../ops/types.js";
-import { agentRunLineage, createAgentOperation, opTakeWordsFrom, persistOpKeepingSignals } from "../canonical-loop/index.js";
+import { opTakeWordsFrom, persistOpKeepingSignals } from "../canonical-loop/index.js";
+import { agentRunLineage, createAgentOperation } from "../canonical-loop/public/test-surface.js";
+import { admitHandedOnWork } from "../mcp-serve/handed-on-admission.js";
 import { peerStarter } from "../mcp-serve/peer-turn.js";
 import type { ServerEvent, ToolDefinition, ToolResult } from "../types.js";
 
@@ -350,6 +352,40 @@ describe("words a peer's turn puts into a run the owner started", () => {
     expect(readOp(own.id)?.canonical?.redirectInstruction?.text).toBe("write it up shorter");
     releaseTurn(session);
     expectRefused(await workerCall(own), by, "the peer's own worker");
+  });
+
+  // The mark is the sender's whole stamp, so the run is the peer's for every
+  // reader of a stamp, not only for this gate: a card in it names the peer
+  // (who-asked.ts peerAsker), and a sub-agent it starts from then on is the
+  // peer's handed-on work, which the scheduler counts against the peer's day
+  // and refuses once the peer is no longer served (mcp-serve/handed-on-admission.ts).
+  it("a peer's ask that messages the owner's worker leaves its id and task on the run: its cards name the peer, and what it hands on is the peer's", async () => {
+    const { agentId, op } = ownerWorker();
+    const asked = { ...PEERS[0][0], peerTask: "ptask_messaged" };
+    startedBy(asked);
+    expect((await sendWords("agent_message", { agent_id: agentId, message: "write it up shorter" })).isError).toBeFalsy();
+    releaseTurn(session);
+    expect(readOp(op.id)?.canonical?.messagedBy).toEqual(asked);
+    expect(readOp(op.id)?.startedBy).toBeUndefined();
+    expect(peerAsker({ sessionId: op.sessionId, operationId: op.id })).toBe("Agent X on Office PC");
+    const sub = createAgentOperation({
+      opType: "agent_spawn", userMessage: "sub-task", contextPack: {} as Op["contextPack"], lane: "agent", sessionId: `agent-sub-${n++}`,
+      ...agentRunLineage({ delegation: delegationFrom(op.sessionId!, op.id) }),
+    });
+    expect(sub.startedBy).toEqual(asked);
+    writeOp(sub);
+    expect(peerAsker({ sessionId: sub.sessionId, operationId: sub.id })).toBe("Agent X on Office PC");
+    // This machine serves no one in this test, so the peer's run is refused before it starts.
+    expect(admitHandedOnWork(sub)).toMatchObject({ code: "caller_not_served" });
+  });
+
+  it("a bridge contact's words mark the run with the contact alone, which no card names", async () => {
+    const { agentId, op } = ownerWorker();
+    startedBy(inboundStarter("telegram", { from: "999", name: "Stranger" }));
+    expect((await sendWords("agent_message", { agent_id: agentId, message: "write it up shorter" })).isError).toBeFalsy();
+    releaseTurn(session);
+    expect(readOp(op.id)?.canonical?.messagedBy).toEqual({ who: "other", by: "a Telegram message from Stranger (999)" });
+    expect(peerAsker({ sessionId: op.sessionId, operationId: op.id })).toBeNull();
   });
 
   it("a message from someone the bridge does not know as the owner cannot make the owner's worker ask another Agent X", async () => {

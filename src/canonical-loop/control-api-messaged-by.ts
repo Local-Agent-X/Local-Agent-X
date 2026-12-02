@@ -11,19 +11,24 @@
 // on the latest disk state under the op's lock, and kept by every write of
 // the loop (op-persist.ts). The first sender stays.
 import { isInteractiveHostOpType, readOp } from "../ops/op-store.js";
-import { LINEAGE_UNREADABLE, type RootStarter } from "../ops/op-starter.js";
+import { LINEAGE_UNREADABLE, opStarterStamp, type RootStarter } from "../ops/op-starter.js";
 import type { OpStartedByOther } from "../ops/types.js";
 import { writeSignalColumn } from "./control-api.js";
 import { createLogger } from "../logger.js";
 
 const logger = createLogger("canonical-loop.messaged-by");
 
-/** Record that `sender` put words into op `opId`. False when it is not on record. */
+/** Record that `sender` put words into op `opId`, with the whole stamp: an
+ *  approved caller's id and task too, so a card in the run names the caller
+ *  (tool-execution/who-asked.ts peerAsker) and what the run hands on from
+ *  then on counts against the caller's day and stops with it
+ *  (mcp-serve/handed-on-admission.ts, handed-on-work.ts). False when it is
+ *  not on record. */
 function noteMessagedBy(opId: string, sender: OpStartedByOther): boolean {
   const op = readOp(opId);
   if (!op) return false;
   try {
-    writeSignalColumn(opId, op, (c) => { c.messagedBy ??= { who: "other", by: sender.by }; });
+    writeSignalColumn(opId, op, (c) => { c.messagedBy ??= opStarterStamp(sender); });
   } catch (e) {
     logger.warn(`[who-asked] op ${opId}: who sent it words could not be recorded: ${(e as Error).message}`);
     return false;

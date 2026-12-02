@@ -253,8 +253,6 @@ export {
 export {
   runAgentViaCanonical,
   agentRunShortfall,
-  agentRunLineage,
-  createAgentOperation,
   type CanonicalAgentOptions,
 } from "./agent-runner.js";
 

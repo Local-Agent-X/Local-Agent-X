@@ -46,7 +46,10 @@ vi.mock("../src/auto-build/tool.js", () => ({
   FEATURE_FLAG_ENV: "LAX_TEST",
 }));
 
-vi.mock("../src/ops/session-bridge.js", () => ({
+// build_plan_resume reads who started the calling turn's work (ops/delegation.ts),
+// which looks the session's ops up: only the broadcast is replaced.
+vi.mock("../src/ops/session-bridge.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../src/ops/session-bridge.js")>()),
   broadcastToSession: vi.fn(),
 }));
 
@@ -388,6 +391,24 @@ describe("a paused or interrupted build at restart", () => {
     const started = startFromSavedState(state.read(dir)!, "sess_seed");
     expect(started.kind).toBe("started");
     expect(startSpy.mock.calls[0][0]).toMatchObject({ opId: "op_seed", finishProgress: finish, landedChunks: [1, 2, 3, 4, 5] });
+  });
+
+  // A build someone else started is theirs on every start again; one they
+  // resume is theirs from then on; the owner's stays the owner's.
+  it("keeps who started the build on a resume, whoever resumes it", () => {
+    const peer = { who: "other" as const, by: "Agent X on Office PC" };
+    const app = { who: "other" as const, by: "Staff Hub on this computer" };
+    const dir = seedProject({ totalChunks: 5, startingChunkOverride: 1, maxChunks: null, resumeAtChunk: 3 });
+    state.write({ ...state.read(dir)!, startedBy: peer });
+    startFromSavedState(state.read(dir)!, "sess_seed");
+    startFromSavedState(state.read(dir)!, "sess_seed", undefined, app);
+    expect(startSpy.mock.calls[0][0]).toMatchObject({ startedBy: peer });
+    expect(startSpy.mock.calls[1][0]).toMatchObject({ startedBy: peer });
+    const owners = seedProject({ totalChunks: 5, startingChunkOverride: 1, maxChunks: null, resumeAtChunk: 3 });
+    startFromSavedState(state.read(owners)!, "sess_seed");
+    startFromSavedState(state.read(owners)!, "sess_seed", undefined, app);
+    expect((startSpy.mock.calls[2][0] as { startedBy?: unknown }).startedBy).toBeUndefined();
+    expect(startSpy.mock.calls[3][0]).toMatchObject({ startedBy: app });
   });
 
   it("a chunk a crash left part-built in the tree goes onto its branch, with its round, before the build starts again", () => {

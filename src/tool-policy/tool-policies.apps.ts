@@ -65,13 +65,13 @@ export const TOOL_POLICIES_APPS: Record<string, ToolPolicyRow> = {
   // false: a real permission grant scored as zero committed work and did not
   // suppress failover, so a replayed turn could double-grant. All actions are
   // reversible, so it is not "destructive" like app_delete.
-  app_permissions: { kernel: "internal", risk: "workspace-write", capabilities: [], tags: [] },
+  app_permissions: { kernel: "internal", risk: "workspace-write", capabilities: [], tags: [], changesApp: { what: "what its apps may do" } },
 
   // ── Issues / tasks (issue_* / task_* globs) ──
   issue_create:   { kernel: "internal", risk: "workspace-write", capabilities: [], tags: ["issues"] },
   issue_list:     { kernel: "internal", risk: "safe", capabilities: [], tags: ["issues"], loop: { discovery: true } },
   // Wakes other agents through the canonical invoke door (spawn lineage from the session).
-  issue_update:   { kernel: "internal", risk: "workspace-write", capabilities: [], tags: ["issues"], reads: ["session"] },
+  issue_update:   { kernel: "internal", risk: "workspace-write", capabilities: [], tags: ["issues"], reads: ["session", "operation"] },
   issue_checkout: { kernel: "internal", risk: "workspace-write", capabilities: [], tags: ["issues"] },
   issue_release:  { kernel: "internal", risk: "workspace-write", capabilities: [], tags: ["issues"], publish: { nothing: "releases the agent's lock on a task-board issue; nothing leaves the machine" } },
   issue_search:   { kernel: "internal", risk: "safe", capabilities: [], tags: ["issues"], loop: { discovery: true } },
@@ -103,7 +103,7 @@ export const TOOL_POLICIES_APPS: Record<string, ToolPolicyRow> = {
   op_redirect:       { kernel: "internal", risk: "workspace-write", capabilities: [], tags: [], blurb: { does: "Redirect a running worker with new instructions." } },
 
   // ── Autopilot (autopilot_* glob) ──
-  autopilot_start:  { kernel: "internal", risk: "workspace-write", capabilities: [], tags: [], blurb: { say: "autopilot: fix Local Agent X's cron edge cases", does: "Start an autonomous session that edits and builds Local Agent X's own source in a git worktree, one commit per round. Not for your own projects. Requires the developer_mode setting; turning it off stops the session." } },
+  autopilot_start:  { kernel: "internal", risk: "workspace-write", capabilities: [], tags: [], changesApp: { what: "its own source" }, blurb: { say: "autopilot: fix Local Agent X's cron edge cases", does: "Start an autonomous session that edits and builds Local Agent X's own source in a git worktree, one commit per round. Not for your own projects. Requires the developer_mode setting; turning it off stops the session." } },
   autopilot_status: { kernel: "internal", risk: "safe", capabilities: [], tags: [], blurb: { does: "Check autopilot status." }, liveState: "fresh" },
   autopilot_stop:   { kernel: "internal", risk: "destructive", capabilities: [], tags: [], blurb: { does: "Stop autopilot." }, undo: { pairedWith: "autopilot_start" } },
 
@@ -132,7 +132,7 @@ export const TOOL_POLICIES_APPS: Record<string, ToolPolicyRow> = {
   // The manifest names the upstream the connector proxy will then reach, so
   // the call is gated as the off-box sink it opens. It runs the secret
   // destination ladder, whose same-session rung is keyed on the session.
-  connector_create:      { kernel: "internal", risk: "workspace-write", capabilities: ["egress"], tags: [], offBoxFetch: true, reads: ["session"], category: "connector",
+  connector_create:      { kernel: "internal", risk: "workspace-write", capabilities: ["egress"], tags: [], changesApp: { what: "the services it connects to" }, offBoxFetch: true, reads: ["session"], category: "connector",
     reach: { kind: "indirect-network", why: "routes an app's traffic to the upstream it names" }, rules: [{ id: "allow-connector-create", decision: "allow", reason: "Define an external-API connector manifest (data file; egress stays gated by the per-manifest allow-list + connector proxy)", priority: 50 }] },
   // Spawns a real dev-server subprocess (via process-session) for a full-stack
   // app, so it's classed "shell" like process_start — the spawned command gets
@@ -172,9 +172,9 @@ export const TOOL_POLICIES_APPS: Record<string, ToolPolicyRow> = {
   // (advisor/lead-channel.ts), for as long as the build takes. Calling it lets
   // the build go on past a batch boundary, which is why it is a write.
   build_next:            { kernel: "internal", risk: "workspace-write", capabilities: [], tags: ["app-build", "app-build-spec"], blurb: { does: "Lead a running app build: wait for its next result or decision." }, timeoutMs: 0, liveState: "poll", reads: ["session"], rules: [{ id: "allow-build-next", decision: "allow", reason: "The build lead waits on its own build", priority: 50 }] },
-  build_plan_resume:     { kernel: "internal", risk: "workspace-write", capabilities: [], tags: ["app-build", "app-build-spec"], blurb: { does: "Resume a paused app build." }, reads: ["session"], pathArgs: [{ arg: "project_dir", action: "read" }], rules: [{ id: "allow-build-plan-resume", decision: "allow", reason: "Auto-build resume handle", priority: 50 }] },
+  build_plan_resume:     { kernel: "internal", risk: "workspace-write", capabilities: [], tags: ["app-build", "app-build-spec"], blurb: { does: "Resume a paused app build." }, reads: ["session", "operation"], startsBuild: { what: "resuming an app build in the background" }, pathArgs: [{ arg: "project_dir", action: "read" }], rules: [{ id: "allow-build-plan-resume", decision: "allow", reason: "Auto-build resume handle", priority: 50 }] },
   build_plan_status:     { kernel: "internal", risk: "safe", capabilities: [], tags: ["app-build", "app-build-spec"], blurb: { does: "Check an app build's status." }, liveState: "fresh", pathArgs: [{ arg: "project_dir", action: "read" }], rules: [{ id: "allow-build-plan-status", decision: "allow", reason: "Auto-build status read", priority: 50 }] },
-  run_build_plan:        { kernel: "internal", risk: "workspace-write", capabilities: [], tags: ["app-build", "app-build-spec"], blurb: { does: "Run a staged app-build plan." }, timeoutMs: 0, reads: ["session"], reach: { kind: "indirect-network", why: "its builder installs packages and fetches assets" }, pathArgs: [{ arg: "project_dir", action: "read" }], rules: [{ id: "allow-run-build-plan", decision: "allow", reason: "Auto-build loop kickoff", priority: 50 }] },
+  run_build_plan:        { kernel: "internal", risk: "workspace-write", capabilities: [], tags: ["app-build", "app-build-spec"], blurb: { does: "Run a staged app-build plan." }, timeoutMs: 0, reads: ["session", "operation"], startsBuild: { what: "a new app build in the background" }, reach: { kind: "indirect-network", why: "its builder installs packages and fetches assets" }, pathArgs: [{ arg: "project_dir", action: "read" }], rules: [{ id: "allow-run-build-plan", decision: "allow", reason: "Auto-build loop kickoff", priority: 50 }] },
 
   // ── UI / state / config ──
   sidebar_pin:    { kernel: "internal", risk: "workspace-write", capabilities: [], essentialRank: 38, tags: [], blurb: { say: "pin this to the sidebar", does: "Pin an item to the sidebar." }, wholeToolGrant: true },
@@ -193,7 +193,7 @@ export const TOOL_POLICIES_APPS: Record<string, ToolPolicyRow> = {
   show_unblock_control: { kernel: "internal", risk: "safe", capabilities: [], tags: [], reads: ["session", "operation"], rules: [{ id: "allow-show-unblock-control", decision: "allow", reason: "Show the user the unblock control for this session (read-only)", priority: 50 }] },
   // Reads this conversation's action ledger, never another's.
   read_my_logs:   { kernel: "internal", risk: "safe", capabilities: [], tags: [], reads: ["session"], rules: [{ id: "allow-read-my-logs", decision: "allow", reason: "Agent's own action history (read-only)", priority: 50 }] },
-  setting:        { kernel: "internal", risk: "workspace-write", capabilities: [], essentialRank: 33, tags: [], blurb: { say: "change the app to dark mode", does: "Change app settings — theme, model, provider, voice, and more." }, rules: [{ id: "allow-setting", decision: "allow", reason: "Agent settings flip (toggles, theme, provider — runtime state user can also change via UI)", priority: 50 }] },
+  setting:        { kernel: "internal", risk: "workspace-write", capabilities: [], essentialRank: 33, tags: [], changesApp: { what: "its settings" }, blurb: { say: "change the app to dark mode", does: "Change app settings — theme, model, provider, voice, and more." }, rules: [{ id: "allow-setting", decision: "allow", reason: "Agent settings flip (toggles, theme, provider — runtime state user can also change via UI)", priority: 50 }] },
   clipboard_read:  { kernel: "internal", risk: "safe", capabilities: [], tags: [], liveState: "poll" },
   clipboard_write: { kernel: "internal", risk: "workspace-write", capabilities: ["egress"], tags: [], destination: [{ to: "user" }] },
 
@@ -203,9 +203,9 @@ export const TOOL_POLICIES_APPS: Record<string, ToolPolicyRow> = {
   // conversational confirm, and (apply_update) the sandbox build/boot/smoke gate.
   // Both ping the requester back on the channel the request came in on
   // (restart-notify.ts resolveNotifyTarget).
-  restart:           { kernel: "internal", risk: "workspace-write", capabilities: [], tags: [], reads: ["session"], rules: [{ id: "allow-restart", decision: "allow", reason: "Restart the server to pick up new code (desktop-gated, cooldown, pings on recovery)", priority: 50 }] },
+  restart:           { kernel: "internal", risk: "workspace-write", capabilities: [], tags: [], reads: ["session"], changesApp: { what: "a restart" }, rules: [{ id: "allow-restart", decision: "allow", reason: "Restart the server to pick up new code (desktop-gated, cooldown, pings on recovery)", priority: 50 }] },
   check_for_updates: { kernel: "internal", risk: "network-read", capabilities: [], tags: ["updates"], rules: [{ id: "allow-check-for-updates", decision: "allow", reason: "Check the main branch for a newer version (read-only)", priority: 50 }] },
-  apply_update:      { kernel: "internal", risk: "destructive", capabilities: [], tags: ["updates"], reads: ["session"], reach: { kind: "indirect-network", why: "downloads the update" }, undo: { irreversible: "the installed app", uncarded: "the update pipeline owns rollback" }, rules: [{ id: "allow-apply-update", decision: "allow", reason: "Download + sandbox-validate + apply a platform update, then relaunch (same gates as self_edit)", priority: 50 }] },
+  apply_update:      { kernel: "internal", risk: "destructive", capabilities: [], tags: ["updates"], reads: ["session"], changesApp: { what: "its version" }, reach: { kind: "indirect-network", why: "downloads the update" }, undo: { irreversible: "the installed app", uncarded: "the update pipeline owns rollback" }, rules: [{ id: "allow-apply-update", decision: "allow", reason: "Download + sandbox-validate + apply a platform update, then relaunch (same gates as self_edit)", priority: 50 }] },
 
   // ── Diagnostics / planning ──
   doctor:          { kernel: "internal", risk: "safe", capabilities: [], tags: [], rules: [{ id: "allow-doctor", decision: "allow", reason: "System self-diagnostics (read-only)", priority: 50 }] },
@@ -304,6 +304,7 @@ export const TOOL_POLICIES_APPS: Record<string, ToolPolicyRow> = {
   // copies in is the `path` arg, gated like any read. The effect code it
   // saves runs only in a sandboxed frame (public/js/skin-effect-frame.js).
   skin: { kernel: "internal", risk: "workspace-write", capabilities: [], tags: [],
+    changesApp: { what: "its look", forActions: ["save", "set_background", "clear_background", "set_effect_code", "apply", "remove"] },
     destructiveActions: {
       remove: "moves a saved theme to the trash and removes it from the user's synced machines",
       clear_background: "moves a theme's background file to the trash",

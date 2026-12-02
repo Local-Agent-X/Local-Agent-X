@@ -54,4 +54,17 @@ export interface RunChatTurnArgs {
    *  means the app posted it into the owner's chat: a caller carrying a
    *  message the owner sent, or another sender's, says so. */
   startedBy?: TurnStarter;
+  /** false: someone other than the owner wrote the message (server/caller-turn.ts),
+   *  so no word of it is read as a slash command, `/approve` included, however
+   *  it is spelled or wrapped. Absent: the owner's message, read as one. */
+  slashCommands?: false;
+  /** The controller the turn's slot in the turn lock holds, when the caller
+   *  must be able to stop this turn and no other (mcp-serve/peer-tasks.ts):
+   *  aborting it stops this turn alone. Such a turn never replaces another
+   *  in the slot: one already there (the owner's, started after the caller
+   *  claimed the thread) refuses it as busy, and one whose controller is
+   *  already aborted takes no slot. Absent: the turn makes its own, and
+   *  replaces a turn there that has not committed, as the owner's next
+   *  message does. */
+  turnAbort?: AbortController;
 }

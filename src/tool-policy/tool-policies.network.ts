@@ -136,7 +136,7 @@ export const TOOL_POLICIES_NETWORK: Record<string, ToolPolicyRow> = {
   // email_setup's verify step connects to the model-named SMTP host with the
   // vault password: an off-box sink. It runs the secret destination ladder,
   // whose same-session rung is keyed on the trusted session.
-  email_setup:                 { kernel: "http", ariAction: "post", risk: "workspace-write", capabilities: ["egress"], tags: [], offBoxFetch: true, reads: ["session"] },
+  email_setup:                 { kernel: "http", ariAction: "post", risk: "workspace-write", capabilities: ["egress"], tags: [], offBoxFetch: true, reads: ["session"], changesApp: { what: "its email accounts" } },
   telegram_send:               { kernel: "http", ariAction: "post", risk: "external-comms", capabilities: ["egress"], tags: [], offBoxFetch: true, destination: [{ to: "chat", app: "Telegram", arg: "chat_id" }], category: "connector", rules: [{ id: "allow-telegram-send", decision: "allow", reason: "Proactive owner DM over the Telegram bridge (egress-gated, confined to authorized chats)", priority: 50 }] },
   whatsapp_send:               { kernel: "http", ariAction: "post", risk: "external-comms", capabilities: ["egress"], tags: [], offBoxFetch: true, destination: [{ to: "chat", app: "WhatsApp", arg: "phone" }], category: "connector", rules: [{ id: "allow-whatsapp-send", decision: "allow", reason: "Proactive owner DM over the WhatsApp bridge (egress-gated, confined to authorized numbers)", priority: 50 }] },
   discord_send:                { kernel: "http", ariAction: "post", risk: "external-comms", capabilities: ["egress"], tags: [], offBoxFetch: true, destination: [{ to: "chat", app: "Discord", arg: "user_id" }], category: "connector", rules: [{ id: "allow-discord-send", decision: "allow", reason: "Proactive owner DM over the Discord bot (egress-gated, confined to the bot's owner)", priority: 50 }] },
@@ -154,7 +154,7 @@ export const TOOL_POLICIES_NETWORK: Record<string, ToolPolicyRow> = {
   calendar_create_event:       { kernel: "internal", risk: "workspace-write", capabilities: [], tags: [] },
   marketplace_search:          { kernel: "http", ariAction: "get", risk: "network-read", capabilities: [], tags: [] },
   marketplace_list:            { kernel: "http", ariAction: "get", risk: "network-read", capabilities: [], tags: [] },
-  marketplace_install:         { kernel: "http", ariAction: "get", risk: "destructive", capabilities: [], tags: [], undo: { recoverable: "a custom protocol it replaces is kept in the recycle bin first (protocols/marketplace.ts)" } },
+  marketplace_install:         { kernel: "http", ariAction: "get", risk: "destructive", capabilities: [], tags: [], changesApp: { what: "the skills it has installed" }, undo: { recoverable: "a custom protocol it replaces is kept in the recycle bin first (protocols/marketplace.ts)" } },
 
   // ── Database ──
   // The file-access gate judges the sql_* database path with the call's

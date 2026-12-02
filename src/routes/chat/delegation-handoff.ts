@@ -21,8 +21,10 @@ import { readOp, tryWithOpLock } from "../../ops/op-store.js";
 import { resolveCredential } from "../../auth/resolve.js";
 import { OP_TYPE } from "../../ops/op-types.js";
 import { appendTurnToSession } from "./append-turn.js";
+import { opStarterStamp } from "../../ops/op-starter.js";
+import type { TurnStarter } from "../../session/turn-starter.js";
 
-async function submitDelegationOp(message: string, sessionId: string, ingressKey?: string): Promise<{ opId: string }> {
+async function submitDelegationOp(message: string, sessionId: string, ingressKey?: string, startedBy?: TurnStarter): Promise<{ opId: string }> {
   const lane = "build" as const;
   // This op registers no per-op adapter: it rides the lane default, which
   // server/canonical-loop-bootstrap.ts sets to the Anthropic adapter for every
@@ -63,6 +65,10 @@ async function submitDelegationOp(message: string, sessionId: string, ingressKey
     createdAt: new Date().toISOString(),
     attemptCount: 0,
   };
+  // The worker is whoever sent the message's, as the chat turn would have been
+  // (ops/op-starter.ts): someone else's message hands off someone else's work.
+  const stamp = opStarterStamp(startedBy);
+  if (stamp) op.startedBy = stamp;
   if (ingressKey) {
     const admitted = tryWithOpLock(opId, () => {
       if (readOp(opId)) return true;
@@ -108,6 +114,8 @@ interface DelegationHandoffArgs {
    *  receive events via chat-ws's own pub/sub (wsChat.onEvent below). */
   sseSink: SseSink;
   ingressKey?: string;
+  /** Who sent the message; absent means the app posted it. */
+  startedBy?: TurnStarter;
 }
 
 interface DelegationHandoffResult {
@@ -125,11 +133,11 @@ interface DelegationHandoffResult {
  * event. Caller is expected to short-circuit (`return true`) afterwards.
  */
 export async function runDelegationHandoff(args: DelegationHandoffArgs): Promise<DelegationHandoffResult> {
-  const { message, sessionId, prepared, ctx, session, requestRole, sseSink, ingressKey } = args;
+  const { message, sessionId, prepared, ctx, session, requestRole, sseSink, ingressKey, startedBy } = args;
 
   const { linkDecisionToOpId } = await import("../../routing/index.js");
 
-  const { opId } = await submitDelegationOp(message, sessionId, ingressKey);
+  const { opId } = await submitDelegationOp(message, sessionId, ingressKey, startedBy);
   // Link the decision entry to this opId so the UI's "Stay inline"
   // button can find + override it later. Saves the full message too
   // so we can re-submit on override.

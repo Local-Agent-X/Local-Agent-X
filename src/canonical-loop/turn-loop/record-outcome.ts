@@ -25,6 +25,7 @@ import { hasExternalIngestion, isExternalIngestingTool } from "../../data-lineag
 import { getTaintSummary } from "../../data-lineage/taint.js";
 import { isReviewWorthy, noteSessionTurn, requestSkillReview } from "../../server/background-jobs/skill-review-queue.js";
 import { boostNudgePriority } from "../../memory/curate-nudge.js";
+import { holdsCallerWrittenText } from "../../memory/synthetic-sessions.js";
 import { getRuntimeConfig } from "../../config.js";
 import { createLogger } from "../../logger.js";
 
@@ -112,6 +113,10 @@ export function requestSkillReviewForOp(op: Op, sessionId: string, turnIdx: numb
   // "the op executing the user's turn" (op-store.ts); `parentOpId` rejects a
   // spawned op that named itself chat_turn.
   if (!isInteractiveHostOpType(op.type) || op.parentOpId) return;
+  // A thread an approved caller writes into (another Agent X's, an app's):
+  // its requests were the caller's, not the user's, so no procedure is
+  // learned from it, as no memory is (memory/synthetic-sessions.ts).
+  if (holdsCallerWrittenText(sessionId)) return;
   if (!getRuntimeConfig().skillReviewEnabled) return;
   const opId = op.id;
   setImmediate(() => runSkillReviewTrigger(opId, sessionId, turnIdx));

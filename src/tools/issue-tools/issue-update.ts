@@ -3,7 +3,8 @@ import { IssueStore, AgentTemplateStore, type IssueStatus } from "../../agent-st
 import { ProjectRosterStore } from "../../project-rosters.js";
 import { rosterForIssue } from "./shared.js";
 import { ok, err } from "../result-helpers.js";
-import { sessionIdOf } from "../../tool-execution/internal-args.js";
+import { operationIdOf, sessionIdOf } from "../../tool-execution/internal-args.js";
+import { delegationFrom } from "../../ops/delegation.js";
 
 export const issueUpdateTool: ToolDefinition = {
   name: "issue_update",
@@ -91,6 +92,9 @@ export const issueUpdateTool: ToolDefinition = {
                 // (broad-sweep, cleanup-verify, codebase-advice) read it as
                 // machine text.
                 harnessAuthoredTask: true,
+                // The wake is the caller's work: who started it is carried on
+                // (a harness-written task keeps only that of the delegation).
+                delegation: delegationFrom(sessionIdOf(args) ?? "", operationIdOf(args)),
               });
               updates.push(`manager ${manager.name} woken`);
             } catch (e) {

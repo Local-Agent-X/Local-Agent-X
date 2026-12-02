@@ -23,6 +23,8 @@ import { acquireTurn, releaseTurn } from "../session/turn-lock.js";
 import { APP_TURN, chatRouteStarter, OWNER_TURN, recordTurnStarter, senderLabel, turnStarterOf, type TurnStarter } from "../session/turn-starter.js";
 import { startAriKernel, stopAriKernel } from "../ari-kernel/lifecycle.js";
 import type { CallContext } from "./context.js";
+import { writeOp } from "../ops/op-store.js";
+import type { Op } from "../ops/types.js";
 import type { ServerEvent, ToolResult } from "../types.js";
 
 const own = (path: string): string => `http://127.0.0.1:${getRuntimeConfig().port}${path}`;
@@ -248,6 +250,38 @@ describe("who asked", () => {
   it("names the run for every call that is not a chat's", () => {
     expect(whoAsked({ callContext: "cron", sessionId: session })).toEqual({ kind: "no-one", run: "a scheduled job" });
     expect(whoAsked({ callContext: "delegated", sessionId: session })).toEqual({ kind: "no-one", run: "a background task" });
+    expect(whoAsked({ callContext: "api", sessionId: session })).toEqual({ kind: "no-one", run: "an API run" });
+  });
+
+  // A worker whose lineage cannot be read to its end may be someone else's:
+  // it is never answered as no-one's, so a gate asks instead.
+  it("a background call whose op lineage loops back on itself is unrecorded, never no-one's", () => {
+    const op = (id: string, parentOpId: string): Op => ({
+      id, parentOpId, type: "freeform", task: "work", contextPack: {} as Op["contextPack"], lane: "background",
+      retryPolicy: { maxRecoveryAttempts: 1, backoffMs: [0] }, ownerId: "local-user", visibility: "private", status: "running",
+      createdAt: new Date().toISOString(), attemptCount: 0,
+    } as Op);
+    const a = `op_who_loop_a_${process.pid}`;
+    const b = `op_who_loop_b_${process.pid}`;
+    writeOp(op(a, b));
+    writeOp(op(b, a));
+    expect(whoAsked({ callContext: "delegated", sessionId: a, operationId: a })).toEqual({ kind: "unrecorded" });
+    expect(whoAsked({ callContext: "cron", sessionId: a, operationId: a })).toEqual({ kind: "unrecorded" });
+  });
+
+  // The Claude CLI lane's tool calls come back through /api/mcp/call with no
+  // op id: the session's running turn still says who asked. Reading it can
+  // only make a call someone else's, never the owner's.
+  it("an API dispatch with no op id, in a turn someone else started, is theirs", () => {
+    turnStartedBy(SAM);
+    expect(whoAsked({ callContext: "api", sessionId: session })).toEqual({ kind: "someone-else", by: SAM.by });
+    expect(whoAsked({ callContext: "delegated", sessionId: session })).toEqual({ kind: "someone-else", by: SAM.by });
+    releaseTurn(session);
+    expect(whoAsked({ callContext: "api", sessionId: session })).toEqual({ kind: "no-one", run: "an API run" });
+  });
+
+  it("an API dispatch in the owner's turn is still nobody typing", () => {
+    turnStartedBy(OWNER_TURN);
     expect(whoAsked({ callContext: "api", sessionId: session })).toEqual({ kind: "no-one", run: "an API run" });
   });
 

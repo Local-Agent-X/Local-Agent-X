@@ -31,7 +31,7 @@ import {
 } from "../data-lineage/private-content.js";
 import { isTrustedDestination, isTrustedEmailRecipient } from "../tools/http-egress-guard.js";
 import { getOwnEmailAddresses } from "../tools/email-config.js";
-import { currentHumanText } from "./unnamed-delete-gate.js";
+import { currentHumanText, outsideMessageOpensTurn } from "./unnamed-delete-gate.js";
 import { addApprovalReason, andList } from "./approval-card-text.js";
 import { boundAgentFreedoms, boundAgentReadOnlyTrusted } from "../session/agent-binding.js";
 import { registrableDomain } from "../browser/registrable-domain.js";
@@ -50,8 +50,11 @@ const pendingShares = new WeakMap<ToolCallContext, Share[]>();
 
 /** Everything the human wrote in this chat, lowercased. Each row is held to
  *  the same test as the delete gate's "what did the user say": not a harness
- *  row, no harness or untrusted-content marker. */
+ *  row, no harness or untrusted-content marker. Nothing, when the message this
+ *  turn answers is someone else's (another Agent X's or an app's): an address
+ *  the user named for their own request is not one they chose for this one. */
 function humanWords(ctx: ToolCallContext): string {
+  if (outsideMessageOpensTurn(ctx.priorMessages)) return "";
   return (ctx.priorMessages ?? []).map((m) => currentHumanText([m])).filter(Boolean).join("\n").toLowerCase();
 }
 

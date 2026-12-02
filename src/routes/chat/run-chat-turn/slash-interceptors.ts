@@ -23,6 +23,7 @@ export function approvedRetryMessage(reason: string): string {
  * A message answered without the main agent's turn: a room's, which goes to the
  * agents it @mentions (rooms/room-message.ts), or a `/approve`. True when the
  * turn should return. Either ends the sender's turn on the transport it is live on.
+ * A message the owner did not write (`slashCommands: false`) is never a `/approve`.
  */
 export async function answeredOutsideTurn(args: RunChatTurnArgs, message: string, channel: string): Promise<boolean> {
   const { sessionId, sseSink, ctx } = args;
@@ -33,6 +34,7 @@ export async function answeredOutsideTurn(args: RunChatTurnArgs, message: string
     const done = { type: "done", usage: { promptTokens: 0, completionTokens: 0, totalTokens: 0 } } as ServerEvent;
     if (await takeRoomMessage(ctx, sessionId, message, () => (sseSink ? sseSink(done) : emitToChat(done)))) return true;
   }
+  if (args.slashCommands === false) return false;
   return (await handleApproveInTurn(message, sessionId, { sseSink, channel, emitToChat })).handled;
 }
 

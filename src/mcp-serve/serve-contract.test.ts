@@ -30,6 +30,7 @@ import { readMcpServeConfig, writeMcpServeConfig } from "./config.js";
 import { type McpServeListener, startMcpServeListener } from "./listener.js";
 import { issuePeerToken } from "./peer-auth.js";
 import { SERVED_TOOLS } from "./rpc-server.js";
+import { askToolResult } from "./served-tools.js";
 
 let serverDir: string;
 let clientDir: string;
@@ -43,7 +44,10 @@ beforeEach(async () => {
   token = issuePeerToken("machine", "Office PC", serverDir).token;
   setSecretLookup((name) => (name === "LAX_PEER_OFFICE" ? token : undefined));
   setSecretDestinationCheck(() => true);
-  listener = await startMcpServeListener({ port: 0, dataDir: serverDir });
+  listener = await startMcpServeListener({
+    port: 0, dataDir: serverDir,
+    tools: async () => askToolResult({ status: "done", task: "ptask_1", thread: "t-1", reply: "Hello from the office." }),
+  });
   writeMcpServeConfig({ ...readMcpServeConfig(serverDir), enabled: true, port: listener.port }, serverDir);
 });
 
@@ -75,8 +79,9 @@ describe("LAX's own MCP client against the serve listener", () => {
     expect(mcpToolListFingerprint(tools)).toBe(mcpToolListFingerprint(SERVED_TOOLS));
     await expect(session.request("ping", {})).resolves.toEqual({});
     const r = await session.callTool("ask", { message: "hello" });
-    expect(r.isError).toBe(true);
+    expect(r.isError).toBe(false);
     expect(r.content).toMatch(/EXTERNAL_UNTRUSTED_CONTENT/);
+    expect(r.content).toContain("status: done\nthread: t-1\n\nHello from the office.");
     transport.close();
   });
 

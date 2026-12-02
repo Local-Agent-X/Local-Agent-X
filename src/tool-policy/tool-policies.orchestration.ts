@@ -26,14 +26,14 @@ export const TOOL_POLICIES_ORCHESTRATION: Record<string, ToolPolicyRow> = {
   // agent may grant by the calling run's own tools. An IDE session's chat may
   // not spawn or steer workers.
   agent_spawn:     { kernel: "internal", risk: "workspace-write", capabilities: [], essentialRank: 34, tags: ["delegation"], blurb: { say: "spawn an agent to research X", does: "Delegate work to a sub-agent." }, timeoutMs: 0, reads: ["session", "operation", "project"], hiddenFrom: { ide: "an in-editor chat does not spawn workers" }, rules: [{ id: "allow-agent-spawn", decision: "allow", reason: "Agent delegation", priority: 50 }] },
-  agent_create:    { kernel: "internal", risk: "workspace-write", capabilities: [], tags: [], blurb: { say: "create a research agent named Scout", does: "Create a new named agent." }, timeoutMs: 0, reads: ["session", "project"] },
+  agent_create:    { kernel: "internal", risk: "workspace-write", capabilities: [], tags: [], changesApp: { what: "its agents" }, blurb: { say: "create a research agent named Scout", does: "Create a new named agent." }, timeoutMs: 0, reads: ["session", "project"] },
   agent_redirect:  { kernel: "internal", risk: "workspace-write", capabilities: [], tags: [] },
   // The main chat changing a personal agent on the user's word
   // (agents/personal-change-tool.ts). `safe` here because the tool asks itself:
   // every change waits for the user's yes on its own card (alwaysAsk), or in
   // the inbox with nobody watching, so a second card from the approval rules
   // would only ask twice. Called with only the agent, it reads.
-  agent_change:    { kernel: "internal", risk: "safe", capabilities: [], tags: [], blurb: { say: "give Invo what he needs to do purchase orders", does: "Change one of your personal agents' jobs, capabilities or picture, on your yes." }, timeoutMs: 0, reads: ["session"] },
+  agent_change:    { kernel: "internal", risk: "safe", capabilities: [], tags: [], changesApp: { what: "its personal agents" }, blurb: { say: "give Invo what he needs to do purchase orders", does: "Change one of your personal agents' jobs, capabilities or picture, on your yes." }, timeoutMs: 0, reads: ["session"] },
   // A personal agent's own two tools (agents/personal-tools.ts); each refuses
   // any other session. Neither puts anything outside the app at stake, so the
   // approval rules let both run: agent_note writes only the calling agent's own
@@ -57,7 +57,7 @@ export const TOOL_POLICIES_ORCHESTRATION: Record<string, ToolPolicyRow> = {
   // An urgent one starts the agent's run, under its own approval rules, as
   // ask_agent does; a run an urgent note started wakes no one in turn.
   leave_note:      { kernel: "internal", risk: "safe", capabilities: [], tags: ["agent-ask"], reads: ["session"], rules: [{ id: "allow-leave-note", decision: "allow", reason: "Leaves a note for one of the user's own personal agents, which acts on it under its own approval rules", priority: 50 }] },
-  ask_agent:       { kernel: "internal", risk: "safe", capabilities: [], tags: ["agent-ask"], reads: ["session"], timeoutMs: 330_000, externalContent: true, rules: [{ id: "allow-ask-agent", decision: "allow", reason: "Asks another of the user's own personal agents, which works under its own approval rules", priority: 50 }] },
+  ask_agent:       { kernel: "internal", risk: "safe", capabilities: [], tags: ["agent-ask"], reads: ["session", "operation"], timeoutMs: 330_000, externalContent: true, rules: [{ id: "allow-ask-agent", decision: "allow", reason: "Asks another of the user's own personal agents, which works under its own approval rules", priority: 50 }] },
   // A room's lead (rooms/room-lead.ts), in a room's chat only (each refuses
   // any other session). room_ask runs the room's agents and helpers, each
   // under its own rules, so whatever they would send or change still waits
@@ -74,12 +74,12 @@ export const TOOL_POLICIES_ORCHESTRATION: Record<string, ToolPolicyRow> = {
     mcp: "it is the reply-to-agent primitive used inside agency, not by the user-facing supervisor",
     ide: "an in-editor chat does not steer workers",
   } },
-  agent_escalate:  { kernel: "internal", risk: "workspace-write", capabilities: [], tags: ["team"], reads: ["session"], runControl: true },
+  agent_escalate:  { kernel: "internal", risk: "workspace-write", capabilities: [], tags: ["team"], reads: ["session", "operation"], runControl: true },
   agent_list:      { kernel: "internal", risk: "safe", capabilities: [], essentialRank: 35, tags: [], blurb: { does: "List available agents." }, liveState: "fresh", reads: ["project"] },
   agent_team_list: { kernel: "internal", risk: "safe", capabilities: [], tags: ["team"], liveState: "fresh", loop: { discovery: true } },
   // Wakes another agent through the canonical invoke door; the calling RUN
   // (spawn lineage) is derived from the trusted session.
-  agent_wakeup:    { kernel: "internal", risk: "workspace-write", capabilities: [], tags: ["team"], reads: ["session"] },
+  agent_wakeup:    { kernel: "internal", risk: "workspace-write", capabilities: [], tags: ["team"], reads: ["session", "operation"] },
   // A hand-over note (and optional claim) to the other agents working in the
   // same project (ADR 0007): it changes nothing the user owns, and whoever
   // shows it to a model frames it as another agent's words.
@@ -96,11 +96,11 @@ export const TOOL_POLICIES_ORCHESTRATION: Record<string, ToolPolicyRow> = {
   // the entries below carry each tool's class and risk. `scheduling` is what
   // the unattended tool sets leave out (a delegated worker, an autopilot
   // round), and a scheduled job is refused the call itself (NOT_FROM_A_JOB).
-  mission_schedule_create:  { kernel: "internal", risk: "workspace-write", capabilities: [], essentialRank: 37, tags: ["scheduling", "voice-fast"], deniedIn: NOT_FROM_A_JOB, reads: ["session"], blurb: { say: "every morning at 8, summarize my unread email", does: "Schedule a recurring mission." } },
-  mission_schedule_delete:  { kernel: "internal", risk: "destructive", capabilities: [], tags: ["scheduling"], deniedIn: NOT_FROM_A_JOB, undo: { pairedWith: "mission_schedule_create" } },
+  mission_schedule_create:  { kernel: "internal", risk: "workspace-write", capabilities: [], essentialRank: 37, tags: ["scheduling", "voice-fast"], deniedIn: NOT_FROM_A_JOB, reads: ["session"], schedulesWork: { what: "a new scheduled mission" }, blurb: { say: "every morning at 8, summarize my unread email", does: "Schedule a recurring mission." } },
+  mission_schedule_delete:  { kernel: "internal", risk: "destructive", capabilities: [], tags: ["scheduling"], deniedIn: NOT_FROM_A_JOB, schedulesWork: { what: "removing a scheduled mission" }, undo: { pairedWith: "mission_schedule_create" } },
   mission_schedule_list:    { kernel: "internal", risk: "safe", capabilities: [], tags: ["scheduling", "voice-fast"], deniedIn: NOT_FROM_A_JOB, blurb: { does: "List scheduled missions." } },
-  mission_schedule_update:  { kernel: "internal", risk: "workspace-write", capabilities: [], tags: ["scheduling", "voice-fast"], deniedIn: NOT_FROM_A_JOB, reads: ["session"] },
-  mission_schedule_toggle:  { kernel: "internal", risk: "workspace-write", capabilities: [], tags: ["scheduling", "voice-fast"], deniedIn: NOT_FROM_A_JOB, blurb: { does: "Enable/disable a scheduled mission." } },
+  mission_schedule_update:  { kernel: "internal", risk: "workspace-write", capabilities: [], tags: ["scheduling", "voice-fast"], deniedIn: NOT_FROM_A_JOB, reads: ["session"], schedulesWork: { what: "changing a scheduled mission" } },
+  mission_schedule_toggle:  { kernel: "internal", risk: "workspace-write", capabilities: [], tags: ["scheduling", "voice-fast"], deniedIn: NOT_FROM_A_JOB, schedulesWork: { what: "turning a scheduled mission on or off" }, blurb: { does: "Enable/disable a scheduled mission." } },
   mission_schedule_reports: { kernel: "internal", risk: "safe", capabilities: [], tags: ["scheduling", "voice-fast"], deniedIn: NOT_FROM_A_JOB },
   // The agent writes to the user in the app (inbox, phone alert): a reminder
   // from a scheduled mission. Delivers only to the user's own inbox.
@@ -115,7 +115,7 @@ export const TOOL_POLICIES_ORCHESTRATION: Record<string, ToolPolicyRow> = {
   // Two cases ask the user under every profile whatever the tier says
   // (mcpAddServerGate, an ask-user gate): a remote server, always, a local
   // one handed a vault secret, and any server added from the catalog.
-  mcp_add_server: { kernel: "internal", risk: "shell", capabilities: [], tags: [], rules: [{ id: "allow-mcp-add-server", decision: "allow", reason: "Add + connect an external MCP server", priority: 50 }] },
+  mcp_add_server: { kernel: "internal", risk: "shell", capabilities: [], tags: [], changesApp: { what: "the servers it connects to" }, rules: [{ id: "allow-mcp-add-server", decision: "allow", reason: "Add + connect an external MCP server", priority: 50 }] },
 
   // ── Protocols ──
   // One collapsed tool (action param) — see src/protocols/protocol-tool.ts.
@@ -129,6 +129,7 @@ export const TOOL_POLICIES_ORCHESTRATION: Record<string, ToolPolicyRow> = {
   // (the calling session, the op it runs in) are declared here.
   protocol: {
     kernel: "internal", risk: "workspace-write", capabilities: [], tags: [], reads: ["session", "operation"],
+    changesApp: { what: "the skills it has installed", forActions: ["install", "update"] },
     destructiveActions: {
       delete: "deletes a saved protocol",
       prune: "bulk-archives unused protocols",

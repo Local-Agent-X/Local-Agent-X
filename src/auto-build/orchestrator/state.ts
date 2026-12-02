@@ -23,6 +23,7 @@ import { existsSync, readFileSync, writeFileSync, renameSync, unlinkSync } from 
 import { join } from "node:path";
 import type { InTreeChunk } from "../loop/types.js";
 import type { FinishProgress } from "../finish-gates/fix-chunk.js";
+import type { OpStartedByOther } from "../../ops/types.js";
 
 export const ORCHESTRATOR_STATE_FILENAME = ".lax-build-run.json";
 /** Pre-rename filename — read (and cleared) for runs started before the rename. */
@@ -83,6 +84,9 @@ export interface OrchestratorState {
   inTreeChunk?: InTreeChunk;
   /** Where the finish checks have got to, so a resume goes on from there. */
   finish?: FinishProgress;
+  /** Who started the build, when someone other than the owner did: its
+   *  workers are theirs (ops/op-starter.ts), on a resume too. */
+  startedBy?: OpStartedByOther;
 }
 
 export function statePath(projectDir: string): string {
@@ -174,6 +178,8 @@ export function makeInitial(opts: {
    *  second restart no longer read the build as past its plan, and judged its
    *  finish checks again. */
   planChunks?: readonly number[];
+  /** Who started the build, when someone other than the owner did. */
+  startedBy?: OpStartedByOther;
 }): OrchestratorState {
   const now = new Date().toISOString();
   const landed = new Set(opts.landedChunks ?? []);
@@ -201,6 +207,7 @@ export function makeInitial(opts: {
     maxChunks: opts.maxChunks ?? null,
     landedChunks: [...new Set(opts.landedChunks ?? [])].sort((a, b) => a - b),
     ...(opts.finish ? { finish: opts.finish } : {}),
+    ...(opts.startedBy ? { startedBy: opts.startedBy } : {}),
   };
 }
 

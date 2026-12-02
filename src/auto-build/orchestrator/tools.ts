@@ -7,7 +7,8 @@
 import { existsSync } from "node:fs";
 import type { ToolDefinition, ToolResult } from "../../types.js";
 import { blocked } from "../../tools/result-helpers.js";
-import { sessionIdOf } from "../../tool-execution/internal-args.js";
+import { operationIdOf, sessionIdOf } from "../../tool-execution/internal-args.js";
+import { delegationFrom } from "../../ops/delegation.js";
 import { AUTO_BUILD_DISABLED_RECOVERY, isFeatureEnabled, FEATURE_FLAG_ENV } from "../tool.js";
 import { isActiveForProject, listActive } from "./manager.js";
 import { leadDecisionsWaitingOn } from "../advisor/lead-decisions.js";
@@ -140,7 +141,10 @@ export const buildPlanResumeTool: ToolDefinition = {
 
     // The one start from saved state (resume.ts): a part-built chunk's work and
     // round, the finish checks' place, and a paused build's id all go on.
-    const kick = startFromSavedState(s, sessionIdOf(args) ?? s.sessionId, hasOverride ? overrideArg : undefined);
+    const kick = startFromSavedState(
+      s, sessionIdOf(args) ?? s.sessionId, hasOverride ? overrideArg : undefined,
+      delegationFrom(sessionIdOf(args) ?? "", operationIdOf(args)).startedBy,
+    );
     if (kick.kind === "invalid") {
       return { content: kick.reason, isError: true };
     }

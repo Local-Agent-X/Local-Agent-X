@@ -42,7 +42,7 @@ describe("what it answers", () => {
   // until its user reviews it. Changing this value is changing what every
   // paired machine and approved app sees: do it on purpose.
   it("lists tools whose fingerprint is stable", () => {
-    expect(mcpToolListFingerprint(SERVED_TOOLS)).toMatchInlineSnapshot(`"0a05fc81f8e179ff6d2753cfc9328476cd09f6059b51895ae44efb4d624fb900"`);
+    expect(mcpToolListFingerprint(SERVED_TOOLS)).toMatchInlineSnapshot(`"a6bd9f1af8ae559259d7b4f50c8cceedcb225fcada78f80db9177419d9ba75af"`);
   });
 
   it("lists tools LAX's own client hands a model whole", () => {
@@ -56,10 +56,18 @@ describe("what it answers", () => {
     expect(ask("sampling/createMessage")).toMatchObject({ error: { code: RPC_METHOD_NOT_FOUND } });
   });
 
-  it("a call to a tool it does not serve is invalid params; one it serves is not run yet", () => {
+  it("a call to a tool it does not serve, or with arguments that are not an object, is invalid params", () => {
     expect(ask("tools/call", { name: "shell", arguments: {} })).toMatchObject({ error: { code: RPC_INVALID_PARAMS } });
     expect(ask("tools/call", {})).toMatchObject({ error: { code: RPC_INVALID_PARAMS } });
-    expect(ask("tools/call", { name: "ask", arguments: { message: "hi" } })).toMatchObject({ result: { isError: true } });
+    expect(ask("tools/call", { name: "ask", arguments: "hi" })).toMatchObject({ error: { code: RPC_INVALID_PARAMS } });
+  });
+
+  it("a call to a tool it serves is handed back to run, with the caller's progress token when it sent one", () => {
+    const call = (params: unknown) => handleServeMessage({ jsonrpc: "2.0", id: 4, method: "tools/call", params }, fresh());
+    expect(call({ name: "ask", arguments: { message: "hi" } })).toEqual({ call: { id: 4, name: "ask", args: { message: "hi" } } });
+    expect(call({ name: "task_status" })).toEqual({ call: { id: 4, name: "task_status", args: {} } });
+    expect(call({ name: "ask", arguments: {}, _meta: { progressToken: 7 } }).call?.progressToken).toBe(7);
+    expect(call({ name: "ask", arguments: {}, _meta: { progressToken: { x: 1 } } }).call).not.toHaveProperty("progressToken");
   });
 
   it("a notification or a response gets no answer", () => {

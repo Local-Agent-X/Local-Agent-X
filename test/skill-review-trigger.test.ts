@@ -384,6 +384,15 @@ describe("skill-review trigger — user-facing ops only", () => {
     },
   );
 
+  it.each(["peer-0123456789ab-weekly", "appchat-0123456789ab-front-desk"])(
+    "does NOT queue for a thread an approved caller writes into (%s): its requests were not the user's",
+    async (sessionId) => {
+      requestSkillReviewForOp(chatOp({ type: "chat_turn" }), sessionId, TERMINAL_TURN);
+      await flushTrigger();
+      expect(peekSkillReviewQueue()).toHaveLength(0);
+    },
+  );
+
   it("does NOT queue for a spawned op that named itself chat_turn", async () => {
     requestSkillReviewForOp(chatOp({ type: "chat_turn", parentOpId: "op-parent" }), "sess-chat", TERMINAL_TURN);
     await flushTrigger();

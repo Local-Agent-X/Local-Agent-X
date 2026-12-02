@@ -234,3 +234,34 @@ describe("createChatOp prompt telemetry", () => {
     expect(persisted.contextPack.promptTelemetry).toEqual(prepared.promptTelemetry);
   });
 });
+
+// A chat turn someone other than the owner started is theirs on its op, so
+// what it submits or spawns stays theirs after the turn (ops/op-starter.ts).
+describe("createChatOp who started it", () => {
+  const prompt = "base system prompt";
+  const prepared = () => ({
+    provider: "openai", model: "qwen-test", maxIterations: 30, systemPrompt: prompt, cleanHistory: [], images: [],
+    renderedPromptSections: [{ id: "core", label: "Core", type: "static" as const, policy: "required" as const, text: prompt, measurement: measurePromptSection("core", "static", prompt) }],
+    promptTelemetry: createPromptTelemetry({
+      profile: "full", provider: "openai", model: "qwen-test", prompt, tools: [], allToolCount: 0, historyMessageCount: 0, sections: [measurePromptSection("core", "static", prompt)],
+    }),
+  });
+
+  it("stamps the op with someone else, and nothing for the owner", async () => {
+    const { acquireTurn, releaseTurn } = await import("../../session/turn-lock.js");
+    const { OWNER_TURN, recordTurnStarter } = await import("../../session/turn-starter.js");
+    const turns: Array<[string, Parameters<typeof recordTurnStarter>[1]]> = [
+      ["sess-peer-op", { who: "other", by: "Agent X on Office PC" }],
+      ["sess-owner-op", OWNER_TURN],
+    ];
+    for (const [sessionId, starter] of turns) {
+      acquireTurn(sessionId, new AbortController());
+      recordTurnStarter(sessionId, starter);
+      await createChatOp({ message: "go", sessionId, prepared: prepared(), tools: [] } as never);
+      releaseTurn(sessionId);
+    }
+    const [peerOp, ownerOp] = writeOp.mock.calls.map((call) => call[0] as { startedBy?: unknown });
+    expect(peerOp.startedBy).toEqual({ who: "other", by: "Agent X on Office PC" });
+    expect(ownerOp.startedBy).toBeUndefined();
+  });
+});

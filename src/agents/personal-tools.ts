@@ -26,7 +26,8 @@ import { addAgentNote, AGENT_NOTES_TARGET } from "../memory/agent-notes.js";
 import { promotionContextFromToolArgs } from "../memory/promotion-gate.js";
 import { wrapExternalContent } from "../sanitize.js";
 import { boundAgentOf } from "../session/agent-binding.js";
-import { sessionIdOf } from "../tool-execution/internal-args.js";
+import { operationIdOf, sessionIdOf } from "../tool-execution/internal-args.js";
+import { delegationFrom } from "../ops/delegation.js";
 import { isPersonalAgent, listPersonalAgents, PersonalAgentError, type PersonalAgentTemplate } from "./personal.js";
 import { runSessionOf, startPersonalAgentRun } from "./personal-runs.js";
 import { carryAnswerLineage } from "./personal-ask-lineage.js";
@@ -153,7 +154,10 @@ export function createPersonalAgentTools(deps: { waitMs?: number; sleep?: (ms: n
         try {
           // Framed as this agent's words, its lineage carried, the request
           // shown in the asked agent's chat (personal-asks.ts).
-          runId = startPersonalAgentRun({ agentId: target.id, task: request, appAuthored: true, askedBy: { sessionId, label: caller.name, waits: true } }).runId;
+          runId = startPersonalAgentRun({
+            agentId: target.id, task: request, appAuthored: true, askedBy: { sessionId, label: caller.name, waits: true },
+            delegation: delegationFrom(sessionId, operationIdOf(args)),
+          }).runId;
         } catch (e) {
           if (e instanceof PersonalAgentError) return err(`${target.name} could not be asked: ${e.message}`);
           throw e;

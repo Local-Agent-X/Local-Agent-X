@@ -209,4 +209,16 @@ describe("delegation-handoff orphaned-ActiveChat net", () => {
     expect(resolveCredential).toHaveBeenCalledWith("anthropic");
     expect(buildContextPack).toHaveBeenCalledWith(expect.objectContaining({ lane: "build", authSource: "oauth" }));
   });
+
+  // A message someone else sent hands off someone else's work: the worker's op
+  // says who, so the gates that decide by who asked refuse it what they would
+  // refuse the turn (ops/op-starter.ts). The owner's hand-off carries nothing.
+  it("stamps the worker's op with who sent the message, when it was not the owner", async () => {
+    const { ctx } = makeCtx();
+    await runDelegationHandoff({ ...makeArgs(ctx), startedBy: { who: "other", by: "Agent X on Office PC" } } as never);
+    await runDelegationHandoff({ ...makeArgs(ctx), startedBy: { who: "owner" } } as never);
+    const ops = canonicalLoopEntry.mock.calls.map((call) => call[0] as Op);
+    expect(ops[0].startedBy).toEqual({ who: "other", by: "Agent X on Office PC" });
+    expect(ops[1].startedBy).toBeUndefined();
+  });
 });

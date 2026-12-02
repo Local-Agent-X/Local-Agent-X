@@ -32,7 +32,7 @@ import type { ToolDefinition } from "../types.js";
 import { getSetting } from "../settings.js";
 import { isGitCheckout } from "./agents-rules.js";
 import { checkScopeEvidence, checkWorkspaceMisroute } from "./scope-gate.js";
-import { checkSelfEditIntent, isAffirmativeGoAhead } from "./intent-gate.js";
+import { selfEditIntentRefusal } from "./intent-gate.js";
 import {
   acquireSelfEditLock,
   buildLiveCallBlockedResponse,
@@ -176,51 +176,8 @@ export const selfEditTool: ToolDefinition = {
     // OR the user's latest message is an explicit affirmative go-ahead. A
     // "mismatch", an "unsure", or a classifier outage all BLOCK: better to ask
     // for one explicit confirmation than to mutate source on a guess.
-    const { user: lastUserMessage, assistant: lastAssistantMessage } = lastTurnOf(args);
-    if (lastUserMessage) {
-      onProgress("Verifying intent against your last message…");
-      const affirmative = isAffirmativeGoAhead(lastUserMessage);
-      let verdict: Awaited<ReturnType<typeof checkSelfEditIntent>> = null;
-      try {
-        verdict = await checkSelfEditIntent(task, lastUserMessage, lastAssistantMessage);
-      } catch { /* classifier unavailable — handled by the fail-closed branch below */ }
-
-      // Allow on a clear "match", or on an explicit go-ahead unless the
-      // classifier positively says the task is off-topic.
-      const allowed = verdict?.verdict === "match"
-        || (affirmative && verdict?.verdict !== "mismatch");
-
-      if (!allowed) {
-        const userQuote = `"${lastUserMessage.slice(0, 200)}${lastUserMessage.length > 200 ? "..." : ""}"`;
-        const taskQuote = `"${task.slice(0, 200)}${task.length > 200 ? "..." : ""}"`;
-        if (verdict?.verdict === "mismatch") {
-          return {
-            content:
-              `BLOCKED — the self_edit task doesn't match what the user is asking for.\n\n` +
-              `User's most recent message: ${userQuote}\n` +
-              `Self_edit task you submitted: ${taskQuote}\n` +
-              `Reason: ${verdict.reason}\n\n` +
-              `If the user wants the change you described, they need to ask for it explicitly. ` +
-              `If you misread their intent, use a different tool. ` +
-              `Common misroutes: "install / launch installer" → bash with winget/brew/apt, "run command" → bash, "edit workspace file" → edit, "change a setting" → the \`setting\` tool.`,
-            isError: true,
-          };
-        }
-        // unsure, or classifier unavailable — the user's last message isn't a
-        // clear request to change source. Don't mutate on a guess; confirm.
-        return {
-          content:
-            `BLOCKED — the user's latest message isn't a clear go-ahead to modify the agent's source code or config/.\n\n` +
-            `User's most recent message: ${userQuote}\n` +
-            `Self_edit task you were about to run: ${taskQuote}\n\n` +
-            `self_edit changes the agent's own code and config/, so it only runs on an explicit request (a bug to fix, ` +
-            `a capability to add, a change to its system prompt or agent rules) or a direct "yes, go ahead". This looked like a question, an observation, ` +
-            `or open brainstorming. Reply in plain text — tell the user what you'd change and ask if they ` +
-            `want it — then wait for their go-ahead before calling self_edit again.`,
-          isError: true,
-        };
-      }
-    }
+    const refusal = await selfEditIntentRefusal(task, lastTurnOf(args), onProgress);
+    if (refusal) return { content: refusal, isError: true };
 
     // Per-session live-call guard. If another self_edit is already running for
     // this session, refuse the new call. Prevents the parallel-worktree mess

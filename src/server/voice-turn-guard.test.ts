@@ -9,6 +9,8 @@ import type { Session } from "../types.js";
 import { canaryWatch, carriedToolRows, carriedHarnessRows, claimVoiceTurn, commitVoiceTurn, isCardMetadata, spokenUserRow, voiceTurnRows } from "./voice-turn-guard.js";
 import { markHarnessRow } from "../harness-rows.js";
 import { turnStarterOf } from "../session/turn-starter.js";
+import { clearExternalIngestion, hasExternalIngestion } from "../data-lineage/external.js";
+import { whoAsked } from "../tool-execution/who-asked.js";
 import type { ThreatEngine } from "../threat/threat-engine.js";
 
 const opRows = new Map<string, { messageId: string; content: string }[]>();
@@ -43,6 +45,29 @@ describe("claimVoiceTurn — the session's one turn slot", () => {
     expect(turnStarterOf(id)).toEqual({ who: "owner" });
     slot!.release();
     expect(turnStarterOf(id)).toBeNull();
+  });
+
+  // The outside-content mark lives in memory only: the owner's first spoken
+  // turn in a thread an approved caller wrote into, after a restart, reads the
+  // caller's rows as a typed turn does, so it must not read as a clean chat.
+  it.each(["peer-0123456789ab-weekly", "appchat-0123456789ab-front-desk"])("marks %s as holding outside content on the owner's spoken turn, as if the server had just started", async (id) => {
+    opened.push(id);
+    clearExternalIngestion(id);
+    const slot = await claimVoiceTurn(id, new AbortController().signal);
+    try {
+      expect(hasExternalIngestion(id)).toBe(true);
+      expect(whoAsked({ callContext: "local", sessionId: id }).kind).toBe("you-read-outside");
+    } finally {
+      slot!.release();
+      clearExternalIngestion(id);
+    }
+  });
+
+  it("leaves the owner's own chat clean on a spoken turn", async () => {
+    const id = sid(); opened.push(id);
+    const slot = await claimVoiceTurn(id, new AbortController().signal);
+    expect(hasExternalIngestion(id)).toBe(false);
+    slot!.release();
   });
 
   it("is refused while a typed turn that has committed something runs", async () => {

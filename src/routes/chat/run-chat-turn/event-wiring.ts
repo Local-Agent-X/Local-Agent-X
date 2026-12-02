@@ -59,6 +59,17 @@ export interface InstallEventWiringInput {
   startedBy?: TurnStarter;
 }
 
+/** The error a turn ends on when the injection canary trips. A caller-started
+ *  turn names this ending by it (server/caller-turn.ts). */
+export const CANARY_TRIP_MESSAGE = "Security alert: prompt injection detected.";
+
+/** What the client's reducer appends to the answer on an error event, and so
+ *  what the delivered mirror (and a repair replace built from it) holds. A
+ *  caller-started turn strips it from a replace (server/caller-turn.ts). */
+export function mirroredErrorText(message: string): string {
+  return `\n\nError: ${message}`;
+}
+
 /** The user's row for this turn, as every device viewing the chat shows it. */
 export function userMessageEvent(text: string, images: ReadonlyArray<{ name: string; url: string }>): ServerEvent {
   return images.length > 0
@@ -70,6 +81,7 @@ export async function installEventWiring(input: InstallEventWiringInput): Promis
   const { sessionId, message, attachments, prepared, ctx, emitSse, abortController } = input;
 
   // The turn slot is held (see abortController above): on record before any tool call.
+  // A thread a caller wrote into is marked as reading outside content there too.
   recordTurnStarter(sessionId, input.startedBy ?? APP_TURN);
   const wsChat = ctx.chatWs.startChat(sessionId);
   input.onChatRegistered(wsChat.abort);
@@ -118,7 +130,7 @@ export async function installEventWiring(input: InstallEventWiringInput): Promis
       canaryBuffer += event.delta; fullResponseText += event.delta;
       if (canaryBuffer.length > 200) canaryBuffer = canaryBuffer.slice(-200);
       const canaryTrip = threatEngine.checkOutput(canaryBuffer) || (fullResponseText.length % 500 < 10 ? threatEngine.checkOutput(fullResponseText) : null);
-      if (canaryTrip) { emitSse({ type: "error", message: "Security alert: prompt injection detected." }); abortController.abort(); return; }
+      if (canaryTrip) { emitSse({ type: "error", message: CANARY_TRIP_MESSAGE }); abortController.abort(); return; }
       // Live answer deltas get ONLY the stateless special-token strip — the
       // full pass needs whole-document context (code spans, tag pairing) a
       // delta lacks. Whatever this misses (split tokens, reasoning tags,
@@ -144,7 +156,7 @@ export async function installEventWiring(input: InstallEventWiringInput): Promis
     if (event.type === "tool_start" || event.type === "tool_end") {
       delivered.toolBoundary();
     } else if (event.type === "error" && event.message) {
-      const errText = `\n\nError: ${event.message}`;
+      const errText = mirroredErrorText(event.message);
       if (!delivered.value.endsWith(errText)) delivered.set(delivered.value + errText);
     } else if (event.type === "done") {
       // Turn end. The client renders the ACCUMULATED deltas — there is no

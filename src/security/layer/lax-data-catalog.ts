@@ -71,6 +71,10 @@ export const LAX_DATA_CATALOG: readonly LaxDataEntry[] = [
   // Whether this machine serves its agent over MCP, on which port, and the
   // hashed tokens of the machines and apps allowed to call it (mcp-serve/).
   ...at("blocked", "decides whether other machines and apps may call your agent, and which ones", "mcp-serve.json"),
+  // What those machines and apps had the agent do (mcp-serve/activity.ts),
+  // which also counts each one's turns for the day: removing a day's file
+  // would give a caller its day's turns again.
+  ...at("blocked", "records what other machines and apps asked your agent to do, which decides how many more turns each may start today", "mcp-serve-activity"),
   // The operator's grants for unsigned plugins (plugin-system/plugin-grants.ts),
   // given only through the operator-only grant route: an agent write here
   // would let it approve its own code into the app's process.

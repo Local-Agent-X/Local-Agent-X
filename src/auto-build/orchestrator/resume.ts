@@ -36,6 +36,8 @@ import { parkStoppedChunk } from "./stopped-run.js";
 import { parkLeftoverChanges } from "../loop/tree-set-aside.js";
 import { landedUnrecorded } from "../loop/carry-over.js";
 import type { FinishProgress } from "../finish-gates/fix-chunk.js";
+import { opStarterStamp } from "../../ops/op-starter.js";
+import type { OpStartedByOther } from "../../ops/types.js";
 
 const logger = createLogger("auto-build.orchestrator.resume");
 
@@ -183,10 +185,15 @@ export type SavedStart =
  * the boot resume, build_plan_resume and the card's Resume (run-control.ts).
  * A paused build keeps its id, so its card goes on.
  */
-export function startFromSavedState(s: state.OrchestratorState, sessionId: string, requestedStartingChunk?: number): SavedStart {
+export function startFromSavedState(
+  s: state.OrchestratorState, sessionId: string, requestedStartingChunk?: number, resumedBy?: OpStartedByOther,
+): SavedStart {
   const saved = readSavedRun(s, requestedStartingChunk);
   if (saved.kind === "invalid") return saved;
   if (saved.kept) logger.info(`[resume] ${s.projectDir}: ${saved.kept}`);
+  // A build someone else started stays theirs, whoever resumes it; one
+  // someone else resumes is theirs from then on.
+  const startedBy = opStarterStamp(s.startedBy) ?? resumedBy;
   const kick = startOrchestration({
     sessionId,
     projectDir: s.projectDir,
@@ -195,6 +202,7 @@ export function startFromSavedState(s: state.OrchestratorState, sessionId: strin
     ...saved.run,
     ...(s.phase === "paused" ? { opId: s.opId } : {}),
     ...DEFAULT_CHUNK_REVIEW,
+    ...(startedBy ? { startedBy } : {}),
   });
   return { kind: "started", opId: kick.opId, initialMessage: kick.initialMessage, window: saved.window, kept: saved.kept };
 }

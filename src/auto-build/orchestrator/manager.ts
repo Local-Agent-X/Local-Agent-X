@@ -38,6 +38,8 @@ import type { OrchestratorState } from "./state.js";
 import * as registry from "./registry.js";
 import { createLogger } from "../../logger.js";
 import { broadcastToSession } from "../../ops/session-bridge.js";
+import { forgetWorkStarter, noteWorkStarter } from "../../ops/op-starter.js";
+import type { OpStartedByOther } from "../../ops/types.js";
 import { updateAppBuildWorkflow } from "../workflow-state.js";
 import { OP_TYPE } from "../../ops/op-types.js";
 import type { FinishProgress } from "../finish-gates/fix-chunk.js";
@@ -97,6 +99,9 @@ export interface StartOrchestrationOptions {
   opId?: string;
   /** Where an earlier run of this build left its finish checks. */
   finishProgress?: FinishProgress;
+  /** Who started the build, when someone other than the owner did: every
+   *  worker it starts is theirs (agents/chunk-runner.ts). */
+  startedBy?: OpStartedByOther;
 }
 
 export interface StartOrchestrationResult {
@@ -137,6 +142,7 @@ export function startOrchestration(opts: StartOrchestrationOptions): StartOrches
     landedChunks: opts.landedChunks,
     finish: opts.finishProgress,
     planChunks: opts.plan.chunks.map((chunk) => chunk.number),
+    ...(opts.startedBy ? { startedBy: opts.startedBy } : {}),
   });
   if (!state.write(initialState)) {
     throw new Error(
@@ -192,6 +198,9 @@ export function startOrchestration(opts: StartOrchestrationOptions): StartOrches
   }
 
   active.set(opId, orch);
+  // The orchestration has an op id and no op record: its workers read who
+  // started it from this note while it runs (ops/op-starter.ts).
+  if (opts.startedBy) noteWorkStarter(opId, opts.startedBy);
 
   broadcastToSession(opts.sessionId, {
     type: "bg_op_started",
@@ -259,6 +268,7 @@ async function runOrchestrationLoop(orch: ActiveOrchestration, opts: StartOrches
     else onLoopCrash(orch, e as Error);
   } finally {
     active.delete(orch.opId);
+    forgetWorkStarter(orch.opId);
   }
 }
 

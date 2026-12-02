@@ -25,6 +25,7 @@ import { runChunkAgent, _clearChunkAgentDefCache } from "./chunk-runner.js";
 import { breakerFindingsTool, chunkReportTool, skepticVerdictTool } from "./report-tools.js";
 import { Handler } from "../../agency/handler.js";
 import { EventBus } from "../../event-bus.js";
+import { forgetWorkStarter, noteWorkStarter } from "../../ops/op-starter.js";
 
 let cancelSpy: ReturnType<typeof vi.spyOn>;
 
@@ -110,6 +111,25 @@ describe("runChunkAgent spawn lineage", () => {
     expect(invokeCalls).toHaveLength(1);
     expect(invokeCalls[0].opts.parentSessionId).toBe("chat-session-1");
     expect(invokeCalls[0].opts.parentAgentId).toBe("orchestrator-op-77");
+    // The owner's build: the worker carries no one else's name.
+    expect(invokeCalls[0].opts.delegation).toBeUndefined();
+  });
+
+  // A build someone else started (manager.ts notes it on the orchestration's
+  // id): every worker it starts is theirs, so its calls are refused a change
+  // to the app as theirs are.
+  it("a worker of a build someone else started carries who started it", async () => {
+    const by = { who: "other" as const, by: "Agent X on Office PC" };
+    noteWorkStarter("orchestrator-op-peer", by);
+    try {
+      const p = runChunkAgent({ role: "chunk-runner-leaf", task: "build it", parentOpId: "orchestrator-op-peer", silenceLimitMs: 60_000 });
+      await EventBus.emit("handler:agent-result", { agentId: RUN_ID, success: true, result: "STATUS: done" });
+      await p;
+      expect(invokeCalls[0].opts.delegation).toEqual({ startedBy: by, inheritedConstraints: { prohibitions: [], phrases: [] } });
+      expect(invokeCalls[0].opts.harnessAuthoredTask).toBe(true);
+    } finally {
+      forgetWorkStarter("orchestrator-op-peer");
+    }
   });
 });
 

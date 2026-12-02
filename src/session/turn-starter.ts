@@ -16,8 +16,17 @@
  * (turn-lock.ts): recorded with the slot held, forgotten when it is released.
  * A dispatch outside any recorded turn reads as null, and the gates treat
  * "nobody on record" as a reason to ask, never as the owner.
+ *
+ * Every turn's start is recorded here, typed, spoken or a caller's, so this is
+ * also where a turn on a thread an approved caller wrote into (an app's or a
+ * paired machine's, memory/synthetic-sessions.ts holdsCallerWrittenText) is
+ * marked as reading outside content: it reads that caller's rows whoever
+ * started it, and the mark lives in memory only, so the owner's first turn
+ * there after a restart, typed or spoken, must not read as a clean chat.
  */
 import { hasActiveTurn, onTurnRelease } from "./turn-lock.js";
+import { holdsCallerWrittenText } from "../memory/synthetic-sessions.js";
+import { recordExternalIngestion } from "../data-lineage/external.js";
 
 export type TurnStarter =
   /** A message the owner sent. */
@@ -41,6 +50,8 @@ export function recordTurnStarter(sessionId: string, starter: TurnStarter): void
   if (!hasActiveTurn(sessionId)) return;
   live.set(sessionId, starter);
   if (starter.who === "owner") ownerSpoke.set(sessionId, Date.now());
+  // After the owner's mark, so the caller's rows count as read since then.
+  if (holdsCallerWrittenText(sessionId)) recordExternalIngestion(sessionId);
   onTurnRelease(sessionId, () => { if (live.get(sessionId) === starter) live.delete(sessionId); });
 }
 

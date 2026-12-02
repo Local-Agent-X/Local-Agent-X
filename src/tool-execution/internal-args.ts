@@ -94,9 +94,16 @@ export function userMessageIdOf(args: Args): string | undefined {
 
 /** The last exchange before a call: self_edit's intent gate reads it, and
  *  op_submit_async reads what the assistant said before the user's last
- *  message (`asked`), the question a short "yes" answers. */
-export function lastTurnOf(args: Args): { user: string; assistant: string; asked: string } {
-  return { user: text(args._lastUserMessage) ?? "", assistant: text(args._lastAssistantMessage) ?? "", asked: text(args._previousAssistantMessage) ?? "" };
+ *  message (`asked`), the question a short "yes" answers. `fromOutside`: the
+ *  newest message is someone else's (another Agent X's, an approved app's),
+ *  and `user` is then empty, never that message. */
+export function lastTurnOf(args: Args): { user: string; assistant: string; asked: string; fromOutside: boolean } {
+  return {
+    user: text(args._lastUserMessage) ?? "",
+    assistant: text(args._lastAssistantMessage) ?? "",
+    asked: text(args._previousAssistantMessage) ?? "",
+    fromOutside: args._lastMessageFromOutside === "true",
+  };
 }
 
 /** The provider and model the chat turn runs on, for a build that should use

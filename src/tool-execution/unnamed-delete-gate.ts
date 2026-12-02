@@ -32,6 +32,9 @@
  * did not write. Nudges wear the user role and can quote tool output, so a
  * filename that arrived in a tool result must never read as the user naming
  * it; rows carrying untrusted-content markers are refused for the same reason.
+ * When the newest message is someone else's (another Agent X's or an app's,
+ * wrapped as outside content), there are none: the user's older message in
+ * that thread did not ask for this turn's deletes.
  */
 import type { ChatCompletionMessageParam } from "openai/resources/chat/completions.js";
 import { existsSync, statSync } from "node:fs";
@@ -51,7 +54,7 @@ import type { ToolDefinition } from "../types.js";
 import { coerceArgs, repairJson, repairMarkerKeys } from "./arg-repair.js";
 import { withoutInternalArgs } from "./internal-args.js";
 import { shellCommandOf } from "../tool-registry.js";
-import { EXTERNAL_CONTENT_EVIDENCE_RE as UNTRUSTED } from "../external-content-markers.js";
+import { EXTERNAL_CONTENT_EVIDENCE_RE as UNTRUSTED, EXTERNAL_CONTENT_OPEN_ANY_RE } from "../external-content-markers.js";
 
 export const GATED_DELETE_TOOL = "delete_file";
 
@@ -61,9 +64,32 @@ function isHumanRow(m: ChatCompletionMessageParam): m is ChatCompletionMessagePa
   return m.role === "user" && typeof m.content === "string" && !isHarnessRow(m) && !containsHarnessMarker(m.content);
 }
 
-/** The human's most recent message, or "" when there is none we can trust. */
+/** A message someone other than the user sent this chat, wrapped as outside
+ *  content from its first line: another Agent X's or an approved app's
+ *  (mcp-serve/peer-turn.ts peerMessage). A harness nudge may quote wrapped
+ *  output; it never opens with it. */
+function isOutsideMessageRow(m: ChatCompletionMessageParam): boolean {
+  return m.role === "user" && typeof m.content === "string" && !isHarnessRow(m)
+    && m.content.trimStart().search(EXTERNAL_CONTENT_OPEN_ANY_RE) === 0;
+}
+
+/** True when the newest message this turn answers is someone else's, not the
+ *  user's: whatever the user said earlier in the chat, this turn's request is
+ *  not theirs, and none of their earlier words speaks for it. */
+export function outsideMessageOpensTurn(priorMessages: readonly ChatCompletionMessageParam[] | undefined): boolean {
+  for (let i = (priorMessages?.length ?? 0) - 1; i >= 0; i--) {
+    const m = priorMessages![i];
+    if (isOutsideMessageRow(m)) return true;
+    if (isHumanRow(m)) return false;
+  }
+  return false;
+}
+
+/** The human's most recent message, or "" when there is none we can trust,
+ *  or when the newest message is someone else's (outsideMessageOpensTurn):
+ *  the user's older message must not answer for it. */
 export function currentHumanText(priorMessages: readonly ChatCompletionMessageParam[] | undefined): string {
-  if (!priorMessages) return "";
+  if (!priorMessages || outsideMessageOpensTurn(priorMessages)) return "";
   for (let i = priorMessages.length - 1; i >= 0; i--) {
     const m = priorMessages[i];
     if (!isHumanRow(m)) continue;

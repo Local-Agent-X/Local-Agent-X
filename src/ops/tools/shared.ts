@@ -197,7 +197,7 @@ export async function buildOpFromArgs(rawArgs: Record<string, unknown>): Promise
   // agents panel's run-lineage tree) and the user's bans recorded on that op,
   // which the worker inherits instead of mining this text for them.
   const callerOpId = operationIdOf(rawArgs);
-  const { parentOpId, inheritedConstraints } = delegationFrom(sessionId, callerOpId);
+  const { parentOpId, inheritedConstraints, startedBy } = delegationFrom(sessionId, callerOpId);
   const preferredProvider = typeof args.preferred_provider === "string"
     ? args.preferred_provider
     : undefined;
@@ -254,6 +254,7 @@ export async function buildOpFromArgs(rawArgs: Record<string, unknown>): Promise
     createdAt: new Date().toISOString(),
     attemptCount: 0,
     ...(parentOpId ? { parentOpId } : {}),
+    ...(startedBy ? { startedBy } : {}),
     ...(Array.isArray(args.depends_on) ? { dependsOn: args.depends_on.map(String) } : {}),
   };
 }

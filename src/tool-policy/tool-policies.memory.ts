@@ -59,6 +59,9 @@ export const TOOL_POLICIES_MEMORY: Record<string, ToolPolicyRow> = {
     kernel: "internal", risk: "workspace-write", capabilities: [], tags: [], timeoutMs: 0, externalContent: true,
     deniedIn: { cron: "a scheduled job does not bring another app's data in: a move is started from a chat the user is in" },
     destructiveActions: { import: "copies another agent app's memories, chats, skills and scheduled jobs into Agent X" },
+    // An import installs skills and creates missions, as marketplace_install
+    // and a scheduled mission do: only the owner asks for that.
+    changesApp: { what: "the skills and jobs it has installed", forActions: ["import"] },
     pathArgs: [{ arg: "path", action: "read" }],
     rules: [{ id: "allow-migrate-agent", decision: "allow", reason: "Bring the user's own data over from another agent app on this computer", priority: 50 }],
   },
@@ -83,5 +86,5 @@ export const TOOL_POLICIES_MEMORY: Record<string, ToolPolicyRow> = {
   // ── Self-edit — sandboxed, but the merge mutates running source ──
   // Its intent gate checks the task against the last exchange; an autopilot
   // run anchors it at the run's checkout.
-  self_edit: { kernel: "internal", risk: "destructive", capabilities: [], tags: [], essentialRank: 7, blurb: { say: "fix a bug in your own code", does: "Modify Agent X's own source or its config/ (system prompt, agent rules) via a coding agent. Requires the developer_mode setting; with it off, customization goes through connector manifests, workspace apps, and settings." }, timeoutMs: 0, reads: ["session", "lastTurn", "cwd"], undo: { irreversible: "the engine's own source", uncarded: "the engine's own source under git (git is the undo); a card per self-repair is the friction it exists to remove" }, rules: [{ id: "allow-self-edit", decision: "allow", reason: "Agent self-repair via Claude Code subprocess", priority: 50 }] },
+  self_edit: { kernel: "internal", risk: "destructive", capabilities: [], tags: [], essentialRank: 7, changesApp: { what: "its own source and config" }, blurb: { say: "fix a bug in your own code", does: "Modify Agent X's own source or its config/ (system prompt, agent rules) via a coding agent. Requires the developer_mode setting; with it off, customization goes through connector manifests, workspace apps, and settings." }, timeoutMs: 0, reads: ["session", "lastTurn", "cwd"], undo: { irreversible: "the engine's own source", uncarded: "the engine's own source under git (git is the undo); a card per self-repair is the friction it exists to remove" }, rules: [{ id: "allow-self-edit", decision: "allow", reason: "Agent self-repair via Claude Code subprocess", priority: 50 }] },
 };

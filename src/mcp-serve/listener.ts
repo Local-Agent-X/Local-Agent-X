@@ -16,8 +16,18 @@
 //     a wrong or missing one feeds the listener's own flood guard, which
 //     answers 429 while its source is locked out;
 //   - fit the body cap.
+// Once the body has arrived, which can take until the request timeout, the
+// setting is read again: a peer revoked, or serving turned off, while it
+// arrived is refused there, and the turn an `ask` starts checks once more
+// right before it opens (peer-turn.ts startPeerTurn).
 // A session id is issued at initialize and bound to the peer whose token
 // opened it: the same id with another peer's token is an unknown session.
+//
+// A tool call runs with the peer that made it (`tools`, served-tools.ts). A
+// call whose caller sent a progress token and accepts an event stream is
+// answered as one that reports every PEER_PROGRESS_EVERY_MS (peer-tasks.ts)
+// that it is still running, as a count and never as text, then carries the
+// result; any other call is answered as one JSON body when it ends.
 //
 // Off by default. startMcpServing starts it at boot, after the security
 // kernel, when the user turned serving on, and never on a port of the app's
@@ -33,9 +43,11 @@ import { getLaxDir } from "../lax-data-dir.js";
 import { isLoopbackAddress } from "../security/layer/ip-classification.js";
 import { addMcpServeBoundPort, removeMcpServeBoundPort } from "../security/layer/mcp-serve-port.js";
 import type { MCPJsonRpcMessage } from "../mcp-client/types.js";
-import { readMcpServeConfig, type ServePeer } from "./config.js";
+import { peerServing, readMcpServeConfig, type ServePeer } from "./config.js";
 import { authenticatePeer, peerReachesFrom, ServeFloodGuard } from "./peer-auth.js";
-import { handleServeMessage, isRpcMessage, malformedMessageAnswer, type RpcAnswer, type RpcSessionState } from "./rpc-server.js";
+import {
+  handleServeMessage, isRpcMessage, malformedMessageAnswer, toolCallReply, type RpcAnswer, type RpcSessionState, type ServedToolCall, type ServedToolRunner,
+} from "./rpc-server.js";
 
 const logger = createLogger("mcp-serve");
 
@@ -55,6 +67,8 @@ export interface McpServeListenerOptions {
   /** Where the setting and the approved peers are read from, on every request (default: the data dir). */
   dataDir?: string;
   floodGuard?: ServeFloodGuard;
+  /** Runs the served tools for the peer that called them. */
+  tools: ServedToolRunner;
 }
 
 export interface McpServeListener {
@@ -88,6 +102,14 @@ async function readCappedBody(req: IncomingMessage): Promise<string> {
   return Buffer.concat(chunks).toString("utf-8");
 }
 
+/** Whether the caller's Accept header takes an event stream (`text/event-stream`, or any type). */
+function acceptsEventStream(req: IncomingMessage): boolean {
+  return (req.headers.accept ?? "").split(",").some((part) => {
+    const type = part.split(";")[0].trim().toLowerCase();
+    return type === "text/event-stream" || type === "text/*" || type === "*/*";
+  });
+}
+
 function bearerOf(req: IncomingMessage): string {
   const header = req.headers.authorization ?? "";
   return header.startsWith("Bearer ") ? header.slice(7).trim() : "";
@@ -96,7 +118,7 @@ function bearerOf(req: IncomingMessage): string {
 class ServeHandler {
   private readonly sessions = new Map<string, ServeSession>();
 
-  constructor(private readonly port: () => number, private readonly dataDir: string, private readonly guard: ServeFloodGuard) {}
+  constructor(private readonly port: () => number, private readonly dataDir: string, private readonly guard: ServeFloodGuard, private readonly tools: ServedToolRunner) {}
 
   async handle(req: IncomingMessage, res: ServerResponse): Promise<void> {
     try {
@@ -148,8 +170,22 @@ class ServeHandler {
     send(res, 200, undefined);
   }
 
+  /** The setting, read now, still serves `peer` here; or a refusal. The
+   *  token was valid when the request was admitted, so a revoked one does
+   *  not count against its source's flood guard. */
+  private stillServes(peer: ServePeer): RequestRefused | null {
+    const serving = peerServing(readMcpServeConfig(this.dataDir), this.port(), peer);
+    if (serving === "off") return new RequestRefused(503, "Serving is off");
+    if (serving === "revoked") return new RequestRefused(401, "Unauthorized", { "WWW-Authenticate": "Bearer" });
+    return null;
+  }
+
   private async post(req: IncomingMessage, res: ServerResponse, peer: ServePeer): Promise<void> {
     const raw = await readCappedBody(req);
+    // The body can take until the request timeout to arrive: a revoke, or
+    // serving turned off, while it did is answered here, before anything runs.
+    const refusal = this.stillServes(peer);
+    if (refusal) throw refusal;
     let parsed: unknown;
     try { parsed = JSON.parse(raw); } catch { return this.answer(res, malformedMessageAnswer(false), 400); }
     if (!isRpcMessage(parsed)) return this.answer(res, malformedMessageAnswer(true), 400);
@@ -158,7 +194,26 @@ class ServeHandler {
     const session = this.sessionFor(req, peer);
     const version = req.headers["mcp-protocol-version"];
     if (version !== undefined && version !== session.state.protocolVersion) throw new RequestRefused(400, "Unsupported protocol version");
-    this.answer(res, handleServeMessage(message, session.state), 200);
+    const answer = handleServeMessage(message, session.state);
+    if (answer.call) return this.runTool(res, answer.call, peer, acceptsEventStream(req));
+    this.answer(res, answer, 200);
+  }
+
+  /** Runs a tool call for `peer` and answers it: as an event stream that
+   *  reports progress when the caller sent a progress token and accepts a
+   *  stream, otherwise as one JSON body. */
+  private async runTool(res: ServerResponse, call: ServedToolCall, peer: ServePeer, streams: boolean): Promise<void> {
+    const stillServed = () => this.stillServes(peer) === null;
+    const token = call.progressToken;
+    if (token === undefined || !streams) return send(res, 200, toolCallReply(call.id, await this.tools(peer, call.name, call.args, { stillServed })));
+    res.writeHead(200, { "Content-Type": "text/event-stream", "Cache-Control": "no-store" });
+    const event = (message: unknown) => { if (!res.writableEnded && !res.destroyed) res.write(`event: message\ndata: ${JSON.stringify(message)}\n\n`); };
+    const progress = (count: number) => event({ jsonrpc: "2.0", method: "notifications/progress", params: { progressToken: token, progress: count } });
+    try {
+      event(toolCallReply(call.id, await this.tools(peer, call.name, call.args, { stillServed, progress })));
+    } finally {
+      res.end();
+    }
   }
 
   private initialize(res: ServerResponse, message: MCPJsonRpcMessage, peer: ServePeer): void {
@@ -178,15 +233,16 @@ class ServeHandler {
     this.sessions.set(id, { peerId, state, lastUsed: now });
   }
 
+  /** Sends a message's answer; a tool call is answered by runTool instead. */
   private answer(res: ServerResponse, answer: RpcAnswer, status: number, headers: Record<string, string> = {}): void {
-    if (answer.reply === null) return send(res, 202, undefined, headers);
+    if (!answer.reply) return send(res, 202, undefined, headers);
     send(res, status, answer.reply, headers);
   }
 }
 
 /** The serve listener's request handler: `port` is the bound one (the Host header and the setting must name it), `dataDir` where the setting and the approved peers are read. */
-export function createServeRequestHandler(port: () => number, dataDir: string, guard: ServeFloodGuard): (req: IncomingMessage, res: ServerResponse) => Promise<void> {
-  const handler = new ServeHandler(port, dataDir, guard);
+export function createServeRequestHandler(port: () => number, dataDir: string, guard: ServeFloodGuard, tools: ServedToolRunner): (req: IncomingMessage, res: ServerResponse) => Promise<void> {
+  const handler = new ServeHandler(port, dataDir, guard, tools);
   return (req, res) => handler.handle(req, res);
 }
 
@@ -202,7 +258,7 @@ export function startMcpServeListener(opts: McpServeListenerOptions): Promise<Mc
   const server: Server = createServer({ requestTimeout: 30_000, headersTimeout: 10_000, connectionsCheckingInterval: 5_000, maxHeaderSize: 16 * 1024 });
   server.maxConnections = 64;
   const port = () => (server.address() as AddressInfo | null)?.port ?? opts.port;
-  const handle = createServeRequestHandler(port, opts.dataDir ?? getLaxDir(), opts.floodGuard ?? new ServeFloodGuard());
+  const handle = createServeRequestHandler(port, opts.dataDir ?? getLaxDir(), opts.floodGuard ?? new ServeFloodGuard(), opts.tools);
   server.on("request", (req, res) => { void handle(req, res); });
   return new Promise((resolve, reject) => {
     server.once("error", reject);
@@ -224,6 +280,7 @@ export interface McpServingOptions {
   /** Ports of the app's own (the UI server's, the agent origins'), never taken by serving. */
   refusePorts: readonly number[];
   dataDir?: string;
+  tools: ServedToolRunner;
 }
 
 /**
@@ -241,7 +298,7 @@ export async function startMcpServing(opts: McpServingOptions): Promise<McpServe
     return null;
   }
   try {
-    const listener = await startMcpServeListener({ port: config.port, dataDir });
+    const listener = await startMcpServeListener({ port: config.port, dataDir, tools: opts.tools });
     logger.info(`[mcp-serve] serving this machine's agent on ${SERVE_HOST}:${listener.port}`);
     return listener;
   } catch (e) {

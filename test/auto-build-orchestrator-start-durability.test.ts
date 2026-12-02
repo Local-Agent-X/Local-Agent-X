@@ -42,6 +42,7 @@ import {
   listActive,
   startOrchestration,
 } from "../src/auto-build/orchestrator/manager.js";
+import { rootStarterOf } from "../src/ops/op-starter.js";
 
 const PLAN = parsePlanText(
   "# Plan\n\n## Phase A\n\n### Chunk 1 — Init\n\n" +
@@ -218,5 +219,35 @@ describe("orchestrator startup durability gate", () => {
         opId: started.opId,
       });
     });
+  });
+});
+
+// A build someone else started: its workers read who started it from the
+// orchestration's id while it runs (ops/op-starter.ts), and the state keeps it
+// for a resume.
+describe("who started the build", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mocks.stateWrite.mockReturnValue(true);
+    mocks.registryRegister.mockReturnValue(true);
+  });
+
+  it("is noted on the orchestration while it runs and kept in its state; forgotten once it ends", async () => {
+    const by = { who: "other" as const, by: "Agent X on Office PC" };
+    let end: (r: unknown) => void = () => {};
+    mocks.runBuildLoop.mockReturnValueOnce(new Promise((r) => { end = r; }));
+    const started = startOrchestration({ ...options(resolve("peer-started")), startedBy: by });
+    expect(rootStarterOf(started.opId)).toEqual(by);
+    expect(mocks.stateWrite.mock.calls[0][0]).toMatchObject({ startedBy: by });
+    end({ status: "complete", lastChunk: 1, chunksCommitted: 1, haltReason: "", outcomes: [], events: [] });
+    await vi.waitFor(() => expect(listActive().some((a) => a.opId === started.opId)).toBe(false));
+    expect(rootStarterOf(started.opId)).toBeNull();
+  });
+
+  it("the owner's build notes nothing", () => {
+    mocks.runBuildLoop.mockReturnValueOnce(new Promise(() => {}));
+    const started = startOrchestration(options(resolve("owner-started")));
+    expect(rootStarterOf(started.opId)).toBeNull();
+    expect("startedBy" in mocks.stateWrite.mock.calls[0][0]).toBe(false);
   });
 });

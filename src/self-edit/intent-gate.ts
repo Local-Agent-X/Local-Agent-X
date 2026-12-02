@@ -89,3 +89,52 @@ export async function checkSelfEditIntent(
     _llm,
   });
 }
+
+/** The last exchange the gate judges the task against (internal-args.ts lastTurnOf). */
+export interface SelfEditLastTurn { user: string; assistant: string; fromOutside: boolean }
+
+/**
+ * Why self_edit refuses this task, by the gate in tool.ts (layer 1), or null
+ * when it may run. Fails closed: only a "match", or an explicit go-ahead the
+ * classifier does not call off-topic, lets it through. A turn someone else's
+ * message opens (another Agent X's, an approved app's) is refused outright:
+ * the user asked for nothing, so there is nothing to match.
+ */
+export async function selfEditIntentRefusal(task: string, turn: SelfEditLastTurn, onProgress: (message: string) => void): Promise<string | null> {
+  if (turn.fromOutside) {
+    return "BLOCKED — the newest message in this chat came from outside this app (another Agent X, or an app on this computer), not from the user.\n\n" +
+      "self_edit changes the agent's own code and config/, so it runs only on the user's own request. Tell them what you would change; they can ask for it themselves.";
+  }
+  const lastUserMessage = turn.user;
+  if (!lastUserMessage) return null;
+  onProgress("Verifying intent against your last message…");
+  const affirmative = isAffirmativeGoAhead(lastUserMessage);
+  let verdict: IntentVerdict | null = null;
+  try {
+    verdict = await checkSelfEditIntent(task, lastUserMessage, turn.assistant);
+  } catch { /* classifier unavailable — handled by the fail-closed branch below */ }
+
+  // Allow on a clear "match", or on an explicit go-ahead unless the
+  // classifier positively says the task is off-topic.
+  if (verdict?.verdict === "match" || (affirmative && verdict?.verdict !== "mismatch")) return null;
+  const userQuote = `"${lastUserMessage.slice(0, 200)}${lastUserMessage.length > 200 ? "..." : ""}"`;
+  const taskQuote = `"${task.slice(0, 200)}${task.length > 200 ? "..." : ""}"`;
+  if (verdict?.verdict === "mismatch") {
+    return `BLOCKED — the self_edit task doesn't match what the user is asking for.\n\n` +
+      `User's most recent message: ${userQuote}\n` +
+      `Self_edit task you submitted: ${taskQuote}\n` +
+      `Reason: ${verdict.reason}\n\n` +
+      `If the user wants the change you described, they need to ask for it explicitly. ` +
+      `If you misread their intent, use a different tool. ` +
+      `Common misroutes: "install / launch installer" → bash with winget/brew/apt, "run command" → bash, "edit workspace file" → edit, "change a setting" → the \`setting\` tool.`;
+  }
+  // unsure, or classifier unavailable — the user's last message isn't a
+  // clear request to change source. Don't mutate on a guess; confirm.
+  return `BLOCKED — the user's latest message isn't a clear go-ahead to modify the agent's source code or config/.\n\n` +
+    `User's most recent message: ${userQuote}\n` +
+    `Self_edit task you were about to run: ${taskQuote}\n\n` +
+    `self_edit changes the agent's own code and config/, so it only runs on an explicit request (a bug to fix, ` +
+    `a capability to add, a change to its system prompt or agent rules) or a direct "yes, go ahead". This looked like a question, an observation, ` +
+    `or open brainstorming. Reply in plain text — tell the user what you'd change and ask if they ` +
+    `want it — then wait for their go-ahead before calling self_edit again.`;
+}

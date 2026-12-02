@@ -241,7 +241,8 @@ export async function startSecurityKernel(deps: { config: LAXConfig; dataDir: st
 export async function startCallerListeners(deps: AgentOriginDeps): Promise<void> {
   await (await import("./agent-origin.js")).startAgentOrigin(deps);
   const refusePorts = [deps.config.port, ...agentOriginPorts().map(Number)];
-  await (await import("../mcp-serve/listener.js")).startMcpServing({ refusePorts });
+  const { servedTools } = await import("../mcp-serve/served-tools.js");
+  await (await import("../mcp-serve/listener.js")).startMcpServing({ refusePorts, tools: servedTools(deps.getCtx) });
 }
 
 /**

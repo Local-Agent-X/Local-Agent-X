@@ -14,6 +14,8 @@ import { preflightCapabilityAwarePrompt } from "../prompt-preflight.js";
 import type { OpenAICompatTarget } from "../adapters/openai-compat.js";
 import { recordHistoryLinks, recordUserLinks } from "../../browser/site-provenance.js";
 import { OP_TYPE } from "../../ops/op-types.js";
+import { opStarterStamp } from "../../ops/op-starter.js";
+import { turnStarterOf } from "../../session/turn-starter.js";
 
 function readChatWallClockMs(): number {
   const raw = parseInt(process.env.LAX_CHAT_WALLCLOCK_MS ?? "7200000", 10);
@@ -82,6 +84,11 @@ export async function createChatOp(ctx: CanonicalChatContext): Promise<CreatedCh
     attemptCount: 0,
     model: ctx.prepared.model,
   };
+  // A turn someone other than the owner started (recorded with the turn's
+  // slot, before this op) is theirs on the op too, so what it submits or
+  // spawns stays theirs after the turn ends (ops/op-starter.ts).
+  const startedBy = opStarterStamp(turnStarterOf(ctx.sessionId));
+  if (startedBy) op.startedBy = startedBy;
 
   trackOpForSession(op.id, ctx.sessionId, ctx.message);
   // Earlier messages too: provenance lives in memory, and a restart would

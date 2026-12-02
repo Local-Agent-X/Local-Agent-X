@@ -5,6 +5,7 @@ import { createLogger } from "../../../logger.js";
 import { runDelegationHandoff } from "../delegation-handoff.js";
 import { createRetryContext, attachRetryContext, detachRetryContext } from "../../../retry-context.js";
 import type { RunChatTurnArgs } from "./types.js";
+import type { AcquireDecision } from "../../../session/turn-lock.js";
 import { answeredOutsideTurn, expandSlash } from "./slash-interceptors.js";
 import { userAuthoredRequest } from "../../../slash-commands.js";
 import {
@@ -156,6 +157,24 @@ async function historyAfterSalvage(session: Session, model: string): Promise<Cha
   }
 }
 
+/** Take the session's turn slot for this turn, or say why it may not. A turn
+ *  with the caller's own controller (RunChatTurnArgs.turnAbort) replaces
+ *  none: stopped before it took the slot, it takes none, and a turn already
+ *  there refuses it (with none there, tryAcquireOrReplace takes the slot
+ *  before it awaits). Any other turn replaces one there that has not
+ *  committed; a committing one refuses it. */
+async function takeTurnSlot(sessionId: string, turnAbort: AbortController, ownController: boolean, origin: string): Promise<AcquireDecision | string> {
+  const { hasActiveTurn, tryAcquireOrReplace } = await import("../../../session/turn-lock.js");
+  if (ownController && turnAbort.signal.aborted) return "This turn was stopped before it started.";
+  if (ownController && hasActiveTurn(sessionId)) return "This conversation is busy with another turn.";
+  const decision = await tryAcquireOrReplace(sessionId, turnAbort, origin);
+  if (decision.allowed) return decision;
+  const prev = decision.previous!;
+  return `Your previous request is still running (started ${Math.round(prev.elapsedMs / 1000)}s ago, ` +
+    `iteration ${prev.iteration}, last action ${prev.lastToolName || "in progress"}). ` +
+    `Cancel it first or wait for it to finish.`;
+}
+
 export async function runChatTurn(args: RunChatTurnArgs): Promise<void> {
   const { sessionId, attachments, projectId, ctx, requestRole, sseSink } = args;
   const channel = args.channel ?? "web";
@@ -178,17 +197,20 @@ export async function runChatTurn(args: RunChatTurnArgs): Promise<void> {
 
   if (await answeredOutsideTurn(args, message, channel)) return;
 
-  message = await expandSlash(message, sessionId);
+  if (args.slashCommands !== false) message = await expandSlash(message, sessionId);
 
   // Fresh user turn → a message while cards were pending means the user
   // answered in words, not clicks: deny those cards (without suppression, so
   // the model can re-raise after reading the reply). Then drop any
   // decline-suppression from the prior turn's tool loop, so a deliberate
-  // re-request ("yes, delete it") prompts normally.
+  // re-request ("yes, delete it") prompts normally. Only the owner re-asks:
+  // a message someone else wrote (a peer's, an app page's, a bridge
+  // stranger's) keeps the owner's declines, so it cannot raise a declined
+  // card again.
   try {
     const { getApprovalManager } = await import("../../../approval-manager.js");
     getApprovalManager().denyPendingForSession(sessionId);
-    getApprovalManager().clearDeclines(sessionId);
+    if (args.slashCommands !== false && args.startedBy?.who !== "other") getApprovalManager().clearDeclines(sessionId);
   } catch {}
 
   // Wait for any in-flight write from a prior turn to land before reading
@@ -251,7 +273,7 @@ export async function runChatTurn(args: RunChatTurnArgs): Promise<void> {
   attachRetryContext(sessionId, retryCtx);
   retryCtxAttached = true;
   logger.info(`[retry] correlationId=${retryCtx.correlationId} sess=${sessionId.slice(0, 16)}`);
-  const { tryAcquireOrReplace, releaseTurn: releaseTurnLock } = await import("../../../session/turn-lock.js");
+  const { releaseTurn: releaseTurnLock } = await import("../../../session/turn-lock.js");
   try {
     const prepared = await preparePerTurnRequest({
       sessionId, message, sessionMessages: session.messages, attachments, ctx,
@@ -339,7 +361,7 @@ export async function runChatTurn(args: RunChatTurnArgs): Promise<void> {
       // simply live after the lock for every path.
       announceProvider();
       const handoff = await runDelegationHandoff({
-        message, sessionId, prepared, ctx, session, requestRole, sseSink, ingressKey: args.ingressKey,
+        message, sessionId, prepared, ctx, session, requestRole, sseSink, ingressKey: args.ingressKey, startedBy: args.startedBy,
       });
       if (handoff.onEventInstalled) onEventInstalled = true;
       if (handoff.doneEmitted) doneEmitted = true;
@@ -359,20 +381,12 @@ export async function runChatTurn(args: RunChatTurnArgs): Promise<void> {
     // and the injection canary cancel, so a replace (registry.abortTurn) or a
     // canary trip actually stops the stream; user-Stop (terminateChat) aborts it
     // via the lock's abortTurn as well as the active-chat's own controller.
-    const turnAbort = new AbortController();
-    const decision = await tryAcquireOrReplace(sessionId, turnAbort, `chat:${prepared.provider}`);
-    if (!decision.allowed) {
-      const prev = decision.previous!;
-      // Refused: a committing turn is already live. Surface the details on
-      // whatever transport is live WITHOUT calling startChat, so the running
-      // turn's active-chat entry (and its stoppability) is left untouched.
-      emitTurnError(
-        `Your previous request is still running (started ${Math.round(prev.elapsedMs / 1000)}s ago, ` +
-        `iteration ${prev.iteration}, last action ${prev.lastToolName || "in progress"}). ` +
-        `Cancel it first or wait for it to finish.`,
-      );
-      return;
-    }
+    const turnAbort = args.turnAbort ?? new AbortController();
+    const decision = await takeTurnSlot(sessionId, turnAbort, args.turnAbort !== undefined, `chat:${prepared.provider}`);
+    // Refused: surface why on whatever transport is live WITHOUT calling
+    // startChat, so a running turn's active-chat entry (and its
+    // stoppability) is left untouched.
+    if (typeof decision === "string") return emitTurnError(decision);
     lockHeld = true;
     // Committed: the lock is ours and the model turn below is going to run.
     announceProvider();

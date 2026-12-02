@@ -4,8 +4,10 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { randomId } from "../src/util/ids.js";
 import { APP_CHAT_SESSION_PREFIX, appChatSessionId } from "../src/server/app-chat-turn.js";
+import { PEER_SESSION_PREFIX, peerSessionId } from "../src/mcp-serve/peer-session.js";
 import {
   CHAT_LIST_HIDDEN_PREFIXES,
+  holdsCallerWrittenText,
   isExcludedFromFailureCounts,
   isExcludedFromSessionSummaries,
   isExcludedFromTranscriptSearch,
@@ -54,6 +56,21 @@ describe("isSyntheticSessionId", () => {
     expect(isHiddenFromChatLists(id)).toBe(false);
     expect(isExcludedFromSessionSummaries(id)).toBe(true);
     expect(isExcludedFromTranscriptSearch(`${id}.jsonl`)).toBe(true);
+  });
+
+  // Derived from the real minter: a thread another Agent X or an app on this
+  // computer holds with this machine's agent (mcp-serve/peer-session.ts).
+  it("classifies a peer's thread like an app's: in the chat list, out of memory, and holding outside content", () => {
+    const id = peerSessionId({ id: "3f1c2d9e-peer" }, "weekly-report");
+    expect(id.startsWith(PEER_SESSION_PREFIX)).toBe(true);
+    expect(SYNTHETIC_SESSION_PREFIXES).toContain(PEER_SESSION_PREFIX);
+    expect(isSyntheticSessionId(id)).toBe(true);
+    expect(isHiddenFromChatLists(id)).toBe(false);
+    expect(isExcludedFromSessionSummaries(id)).toBe(true);
+    expect(isExcludedFromTranscriptSearch(`${id}.jsonl`)).toBe(true);
+    expect(holdsCallerWrittenText(id)).toBe(true);
+    expect(holdsCallerWrittenText(appChatSessionId("staff-hub", "scheduler"))).toBe(true);
+    for (const own of ["chat-abc", "ide-todo-app", "cron-daily-report-1", "wa-111"]) expect(holdsCallerWrittenText(own), own).toBe(false);
   });
 
   it("treats real user conversations as NOT synthetic", () => {

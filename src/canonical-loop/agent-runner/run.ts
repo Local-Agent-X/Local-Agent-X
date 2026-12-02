@@ -77,6 +77,8 @@ export function createAgentOperation(args: {
   sessionId: string;
   taskProvenance?: Op["taskProvenance"];
   delegation?: TaskDelegation;
+  /** Who started the work, when not the owner; kept even for a harness-written task. */
+  startedBy?: Op["startedBy"];
 }): Op {
   return {
     id: newOpId(`op_${args.opType}`),
@@ -86,6 +88,7 @@ export function createAgentOperation(args: {
     taskProvenance: args.taskProvenance,
     ...(args.delegation?.parentOpId ? { parentOpId: args.delegation.parentOpId } : {}),
     ...(args.delegation ? { inheritedConstraints: args.delegation.inheritedConstraints } : {}),
+    ...(args.startedBy ? { startedBy: args.startedBy } : {}),
     contextPack: args.contextPack,
     lane: args.lane,
     retryPolicy: getRetryPolicy(args.opType),
@@ -94,6 +97,19 @@ export function createAgentOperation(args: {
     status: "pending",
     createdAt: new Date().toISOString(),
     attemptCount: 0,
+  };
+}
+
+/** What a run's op records of who asked for it: a harness-written task keeps
+ *  only who started the work (its words are the app's, so it inherits no
+ *  bans), an agent-written one its whole delegation. */
+export function agentRunLineage(
+  options: Pick<CanonicalAgentOptions, "harnessAuthoredTask" | "delegation">,
+): Pick<Parameters<typeof createAgentOperation>[0], "taskProvenance" | "delegation" | "startedBy"> {
+  return {
+    taskProvenance: options.harnessAuthoredTask ? "harness" : options.delegation ? "agent" : undefined,
+    delegation: options.harnessAuthoredTask ? undefined : options.delegation,
+    startedBy: options.delegation?.startedBy,
   };
 }
 
@@ -169,11 +185,7 @@ export async function runAgentViaCanonical(
   const { preparedRuntime, contextPack } = prepared;
   const recalledContext = splitForChatThread(options, sessionId);
 
-  const op = createAgentOperation({
-    opType, userMessage, contextPack, lane, sessionId,
-    taskProvenance: options.harnessAuthoredTask ? "harness" : options.delegation ? "agent" : undefined,
-    delegation: options.harnessAuthoredTask ? undefined : options.delegation,
-  });
+  const op = createAgentOperation({ opType, userMessage, contextPack, lane, sessionId, ...agentRunLineage(options) });
 
   // Resolve and install every non-durable runtime dependency before the op is
   // visible to session tracking or the durable stores. A failed credential,

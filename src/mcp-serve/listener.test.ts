@@ -2,8 +2,10 @@
 // a token is read (a web page's Origin, another Host, another path, a GET, a
 // body past the cap, a source address off this computer, serving turned off),
 // the token and its own flood guard, sessions bound to the peer that opened
-// them, DELETE, and that a peer token is nothing to the UI server.
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+// them, DELETE, that a peer token is nothing to the UI server, and that a tool
+// call runs with the peer that made it, as one JSON body or as an event stream
+// of progress counts and then the result.
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createServer, request } from "node:http";
 import type { AddressInfo } from "node:net";
 import { EventEmitter } from "node:events";
@@ -20,13 +22,19 @@ import type { LAXConfig } from "../types.js";
 import { readMcpServeConfig, writeMcpServeConfig } from "./config.js";
 import { createServeRequestHandler, type McpServeListener, SERVE_BODY_CAP_BYTES, startMcpServeListener, startMcpServing } from "./listener.js";
 import { issuePeerToken, revokePeer, ServeFloodGuard } from "./peer-auth.js";
+import type { ServedToolRunner } from "./rpc-server.js";
 
 interface Reply { status: number; headers: Record<string, string | string[] | undefined>; body: string }
 
 let dir: string;
 let listener: McpServeListener | null = null;
+/** The served tools, as a stand-in that answers with the peer and the arguments it was given. */
+const tools = vi.fn<ServedToolRunner>(async (peer, name, args) => ({ content: [{ type: "text", text: `${name} for ${peer.name}: ${JSON.stringify(args)}` }] }));
 
-beforeEach(() => { dir = mkdtempSync(join(tmpdir(), "lax-mcp-serve-")); });
+beforeEach(() => {
+  dir = mkdtempSync(join(tmpdir(), "lax-mcp-serve-"));
+  tools.mockClear();
+});
 afterEach(async () => {
   await listener?.close();
   listener = null;
@@ -35,7 +43,7 @@ afterEach(async () => {
 
 /** A listener on a free port, with the setting turned on at that port (the listener answers nothing otherwise). */
 async function serve(guard?: ServeFloodGuard): Promise<number> {
-  listener = await startMcpServeListener({ port: 0, dataDir: dir, floodGuard: guard });
+  listener = await startMcpServeListener({ port: 0, dataDir: dir, floodGuard: guard, tools });
   writeMcpServeConfig({ ...readMcpServeConfig(dir), enabled: true, port: listener.port }, dir);
   return listener.port;
 }
@@ -116,7 +124,7 @@ describe("the listener", () => {
   it("refuses a source address off this computer, before reading a token", async () => {
     const { token } = issuePeerToken("machine", "Office PC", dir);
     const guard = new ServeFloodGuard();
-    const handle = createServeRequestHandler(() => 7017, dir, guard);
+    const handle = createServeRequestHandler(() => 7017, dir, guard, tools);
     const req = Object.assign(new EventEmitter(), { method: "POST", url: "/mcp", headers: { host: "127.0.0.1:7017", authorization: `Bearer ${token}` }, socket: { remoteAddress: "192.168.1.20" } }) as unknown as IncomingMessage;
     let status = 0;
     const res = { headersSent: false, writeHead: (s: number) => { status = s; }, end: () => undefined } as unknown as ServerResponse;
@@ -243,27 +251,82 @@ describe("sessions", () => {
   });
 });
 
+describe("tool calls", () => {
+  const callAsk = (port: number, token: string, session: string, meta?: Record<string, unknown>, accept = "application/json, text/event-stream") =>
+    call(port, { headers: bearer(token, { "Mcp-Session-Id": session, Accept: accept }), body: rpc("tools/call", { name: "ask", arguments: { message: "hi" }, ...(meta ? { _meta: meta } : {}) }, 9) });
+
+  it("run with the peer whose token made them, and answer as one JSON body", async () => {
+    const { token, peer } = issuePeerToken("local-app", "Agent hub", dir);
+    const port = await serve();
+    const r = await callAsk(port, token, await openSession(port, token));
+    expect(r.headers["content-type"]).toMatch(/^application\/json/);
+    expect(JSON.parse(r.body)).toEqual({ jsonrpc: "2.0", id: 9, result: { content: [{ type: "text", text: 'ask for Agent hub: {"message":"hi"}' }] } });
+    expect(tools.mock.calls[0][0].id).toBe(peer.id);
+  });
+
+  it("with a progress token, answer as an event stream: a count while it runs, never text, then the result", async () => {
+    const { token } = issuePeerToken("machine", "Office PC", dir);
+    tools.mockImplementationOnce(async (_peer, _name, _args, { progress }) => {
+      progress?.(1);
+      progress?.(2);
+      return { content: [{ type: "text", text: "the reply" }] };
+    });
+    const port = await serve();
+    const r = await callAsk(port, token, await openSession(port, token), { progressToken: "p-1" });
+    expect(r.headers["content-type"]).toMatch(/^text\/event-stream/);
+    const messages = r.body.split("\n").filter((l) => l.startsWith("data: ")).map((l) => JSON.parse(l.slice(6)));
+    expect(messages).toEqual([
+      { jsonrpc: "2.0", method: "notifications/progress", params: { progressToken: "p-1", progress: 1 } },
+      { jsonrpc: "2.0", method: "notifications/progress", params: { progressToken: "p-1", progress: 2 } },
+      { jsonrpc: "2.0", id: 9, result: { content: [{ type: "text", text: "the reply" }] } },
+    ]);
+  });
+
+  it("with a progress token from a caller that does not accept an event stream, answer as one JSON body", async () => {
+    const { token } = issuePeerToken("machine", "Office PC", dir);
+    tools.mockImplementationOnce(async (_peer, _name, _args, { progress }) => {
+      progress?.(1);
+      return { content: [{ type: "text", text: "the reply" }] };
+    });
+    const port = await serve();
+    const r = await callAsk(port, token, await openSession(port, token), { progressToken: "p-1" }, "application/json");
+    expect(r.headers["content-type"]).toMatch(/^application\/json/);
+    expect(JSON.parse(r.body)).toEqual({ jsonrpc: "2.0", id: 9, result: { content: [{ type: "text", text: "the reply" }] } });
+  });
+
+  it("a tool it does not serve, or arguments that are not an object, never reach the runner", async () => {
+    const { token } = issuePeerToken("machine", "Office PC", dir);
+    const port = await serve();
+    const session = await openSession(port, token);
+    for (const params of [{ name: "shell", arguments: {} }, { name: "ask", arguments: ["hi"] }]) {
+      const r = await call(port, { headers: bearer(token, { "Mcp-Session-Id": session }), body: rpc("tools/call", params) });
+      expect(JSON.parse(r.body).error.code).toBe(-32602);
+    }
+    expect(tools).not.toHaveBeenCalled();
+  });
+});
+
 describe("starting at boot", () => {
   it("serves nothing until the user turns it on", async () => {
-    expect(await startMcpServing({ refusePorts: [], dataDir: dir })).toBeNull();
+    expect(await startMcpServing({ refusePorts: [], dataDir: dir, tools })).toBeNull();
     writeMcpServeConfig({ ...readMcpServeConfig(dir), enabled: false, port: 1 }, dir);
-    expect(await startMcpServing({ refusePorts: [], dataDir: dir })).toBeNull();
+    expect(await startMcpServing({ refusePorts: [], dataDir: dir, tools })).toBeNull();
   });
 
   it("binds the configured port once on, and a port in use leaves serving off without throwing", async () => {
     const port = await serve();
     writeMcpServeConfig({ ...readMcpServeConfig(dir), enabled: true, port }, dir);
-    expect(await startMcpServing({ refusePorts: [], dataDir: dir })).toBeNull();
+    expect(await startMcpServing({ refusePorts: [], dataDir: dir, tools })).toBeNull();
     await listener!.close();
-    listener = await startMcpServing({ refusePorts: [], dataDir: dir });
+    listener = await startMcpServing({ refusePorts: [], dataDir: dir, tools });
     expect(listener?.port).toBe(port);
   });
 
   it("never takes a port of the app's own, so the UI server still binds after it", async () => {
     const port = await freePort();
     writeMcpServeConfig({ ...readMcpServeConfig(dir), enabled: true, port }, dir);
-    expect(await startMcpServing({ refusePorts: [port], dataDir: dir })).toBeNull();
-    listener = await startMcpServing({ refusePorts: [], dataDir: dir });
+    expect(await startMcpServing({ refusePorts: [port], dataDir: dir, tools })).toBeNull();
+    listener = await startMcpServing({ refusePorts: [], dataDir: dir, tools });
     expect(listener?.port).toBe(port);
   });
 });

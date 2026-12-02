@@ -5,6 +5,7 @@ import { blocked } from "../tools/result-helpers.js";
 import { DEFAULT_CHUNK_REVIEW } from "./chunk-review/default-review.js";
 import { checkSystemic, readBuildState } from "./failure-recovery.js";
 import { startOrchestration } from "./orchestrator/manager.js";
+import type { OpStartedByOther } from "../ops/types.js";
 import type {
   StartOrchestrationOptions,
   StartOrchestrationResult,
@@ -52,6 +53,8 @@ export interface BuildPlanKickoffInput {
   maxChunks?: unknown;
   sessionId?: unknown;
   signal?: AbortSignal;
+  /** Who started the build, when someone other than the owner did. */
+  startedBy?: OpStartedByOther;
 }
 
 export type BuildPlanKickoff = (input: BuildPlanKickoffInput) => Promise<ToolResult>;
@@ -82,6 +85,17 @@ async function diagnoseSystemic(
   } catch {
     return "";
   }
+}
+
+/** Where the run starts and how many chunks it takes: the caller's numbers
+ *  when they are positive, else the plan's first chunk and all of them. */
+function runWindowOf(input: BuildPlanKickoffInput, firstChunk: number): { startingChunk: number; maxChunks: number | undefined } {
+  const startingChunkArg = Number(input.startingChunk);
+  const maxChunksArg = Number(input.maxChunks);
+  return {
+    startingChunk: Number.isFinite(startingChunkArg) && startingChunkArg > 0 ? Math.floor(startingChunkArg) : firstChunk,
+    maxChunks: Number.isFinite(maxChunksArg) && maxChunksArg > 0 ? Math.floor(maxChunksArg) : undefined,
+  };
 }
 
 export function createBuildPlanKickoff(
@@ -152,14 +166,7 @@ export function createBuildPlanKickoff(
       };
     }
 
-    const startingChunkArg = Number(input.startingChunk);
-    const maxChunksArg = Number(input.maxChunks);
-    const startingChunk = Number.isFinite(startingChunkArg) && startingChunkArg > 0
-      ? Math.floor(startingChunkArg)
-      : plan.chunks[0].number;
-    const maxChunks = Number.isFinite(maxChunksArg) && maxChunksArg > 0
-      ? Math.floor(maxChunksArg)
-      : undefined;
+    const { startingChunk, maxChunks } = runWindowOf(input, plan.chunks[0].number);
     const sessionId = typeof input.sessionId === "string" && input.sessionId.trim()
       ? input.sessionId.trim()
       : `orchestrator-${Date.now().toString(36)}`;
@@ -175,6 +182,7 @@ export function createBuildPlanKickoff(
         startingChunk,
         maxChunks,
         ...DEFAULT_CHUNK_REVIEW,
+        ...(input.startedBy ? { startedBy: input.startedBy } : {}),
       });
     } catch (error) {
       const message = (error as Error).message;

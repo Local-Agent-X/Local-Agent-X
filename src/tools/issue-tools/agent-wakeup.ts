@@ -2,7 +2,8 @@ import type { ToolDefinition } from "../../types.js";
 import { IssueStore, AgentTemplateStore, ProjectStore } from "../../agent-store/index.js";
 import { ProjectRosterStore } from "../../project-rosters.js";
 import { ok, err } from "../result-helpers.js";
-import { sessionIdOf } from "../../tool-execution/internal-args.js";
+import { operationIdOf, sessionIdOf } from "../../tool-execution/internal-args.js";
+import { delegationFrom } from "../../ops/delegation.js";
 
 export const agentWakeupTool: ToolDefinition = {
   name: "agent_wakeup",
@@ -65,6 +66,8 @@ export const agentWakeupTool: ToolDefinition = {
         // parentless root. No parentSessionId — the woken run's report
         // belongs to the issue thread, never to a chat transcript.
         parentAgentId: callerRunIdFromSession(sessionIdOf(args)),
+        // The wake is the caller's work: who started it is carried on.
+        delegation: delegationFrom(sessionIdOf(args) ?? "", operationIdOf(args)),
       });
     } catch (e) {
       return err(`Failed to wake ${target.name}: ${(e as Error).message}`);

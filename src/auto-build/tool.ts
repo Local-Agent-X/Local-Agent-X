@@ -6,7 +6,8 @@
  */
 
 import type { ToolDefinition, ToolResult } from "../types.js";
-import { sessionIdOf } from "../tool-execution/internal-args.js";
+import { operationIdOf, sessionIdOf } from "../tool-execution/internal-args.js";
+import { delegationFrom } from "../ops/delegation.js";
 import { upsertAppBuildWorkflow } from "./workflow-state.js";
 import {
   kickoffBuildPlan,
@@ -62,6 +63,8 @@ export function createRunBuildPlanTool(
         maxChunks: args.max_chunks,
         sessionId,
         signal,
+        // Its workers are the caller's work: who started it is carried on.
+        startedBy: delegationFrom(sessionId ?? "", operationIdOf(args)).startedBy,
       });
       return linkToChat(kick, sessionId);
     },

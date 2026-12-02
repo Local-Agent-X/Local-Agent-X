@@ -28,6 +28,7 @@
 import { killSessionsStartedBy } from "../../tools/process-session.js";
 import type { ChatCompletionMessageParam } from "openai/resources/chat/completions.js";
 import { invokeDefinition, takeRunTranscript } from "../../agents/invoke.js";
+import { LINEAGE_UNREADABLE, rootStarterOf } from "../../ops/op-starter.js";
 import type { AgentDefinition } from "../../agents/types.js";
 import { EventBus } from "../../event-bus.js";
 import { Handler } from "../../agency/handler.js";
@@ -379,6 +380,11 @@ export async function runChunkAgent(opts: ChunkAgentInvocation): Promise<ChunkAg
   // name a run by its task's first line, and "## Working directory" named
   // every build worker the same (label-check, 2026-11-21).
   const fullTask = opts.title ? `${opts.title}\n\n${taskWithCwd}` : taskWithCwd;
+  // Who started the build (manager.ts notes it on the orchestration's id): the
+  // worker is theirs. The task is the harness's, so only that of the
+  // delegation is kept (agent-runner/run.ts).
+  const root = rootStarterOf(opts.parentOpId);
+  const startedBy = root === LINEAGE_UNREADABLE ? undefined : root ?? undefined;
 
   const ref = invokeDefinition(def, fullTask, {
     ...(opts.title ? { nameOverride: opts.title } : {}),
@@ -409,6 +415,7 @@ export async function runChunkAgent(opts: ChunkAgentInvocation): Promise<ChunkAg
     ...(opts.priorMessages ? { priorMessages: opts.priorMessages } : {}),
     ...(opts.keepTranscript ? { keepTranscript: true } : {}),
     ...(opts.touches?.length ? { touches: opts.touches } : {}),
+    ...(startedBy ? { delegation: { startedBy, inheritedConstraints: { prohibitions: [], phrases: [] } } } : {}),
   });
   const agentId = ref.runId;
   // The run reports through its tool into a slot keyed by its session, opened

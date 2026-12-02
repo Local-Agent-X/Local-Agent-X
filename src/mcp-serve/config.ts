@@ -12,6 +12,8 @@ import { dirname } from "node:path";
 import { getLaxDir } from "../lax-data-dir.js";
 import { DEFAULT_MCP_SERVE_PORT, mcpServeConfigPath, parseMcpServeSwitch } from "../security/layer/mcp-serve-port.js";
 import { atomicWriteFileSync } from "../util/json-store.js";
+import { stopPeerTasks } from "./peer-tasks.js";
+import { forgetPeerRefusals } from "./activity.js";
 
 /**
  * Who a caller is. `machine`: another Agent X the user paired. `local-app`:
@@ -30,7 +32,13 @@ export interface ServePeer {
   /** SHA-256 of the peer's token, hex. The token itself is never stored. */
   tokenHash: string;
   createdAt: string;
+  /** Turns it may start in a day, when the user changed it from the default
+   *  (mcp-serve/peer-turn.ts PEER_TURN_LIMITS.turnsPerDay). */
+  turnsPerDay?: number;
 }
+
+/** The most turns a day the setting may give one peer. */
+export const MAX_PEER_TURNS_PER_DAY = 10_000;
 
 export interface McpServeConfig {
   enabled: boolean;
@@ -61,7 +69,12 @@ function parsePeer(raw: unknown): ServePeer | null {
   if (!SERVE_PEER_KINDS.includes(p.kind as ServePeerKind)) return null;
   if (!isPeerName(p.name)) return null;
   if (typeof p.tokenHash !== "string" || !HASH_RE.test(p.tokenHash)) return null;
-  return { id: p.id, kind: p.kind as ServePeerKind, name: p.name, tokenHash: p.tokenHash, createdAt: typeof p.createdAt === "string" ? p.createdAt : "" };
+  const perDay = p.turnsPerDay;
+  const turnsPerDay = Number.isInteger(perDay) && (perDay as number) >= 0 && (perDay as number) <= MAX_PEER_TURNS_PER_DAY ? perDay as number : undefined;
+  return {
+    id: p.id, kind: p.kind as ServePeerKind, name: p.name, tokenHash: p.tokenHash, createdAt: typeof p.createdAt === "string" ? p.createdAt : "",
+    ...(turnsPerDay !== undefined ? { turnsPerDay } : {}),
+  };
 }
 
 /** The stored settings. A missing or unreadable file is serving off; a malformed peer row is dropped, never half-read. */
@@ -79,12 +92,30 @@ export function readMcpServeConfig(dataDir: string = getLaxDir()): McpServeConfi
 }
 
 /**
+ * Whether `config` serves `peer` on the listener bound to `port`: `served`,
+ * `off` (serving is off, or on another port), or `revoked` (no peer listed
+ * with that id and token any more). Read again after a request's body and
+ * right before a turn starts, so a revoke that lands while a request waits
+ * stops it there.
+ */
+export function peerServing(config: McpServeConfig, port: number, peer: Pick<ServePeer, "id" | "tokenHash">): "served" | "off" | "revoked" {
+  if (!config.enabled || config.port !== port) return "off";
+  return config.peers.some((p) => p.id === peer.id && p.tokenHash === peer.tokenHash) ? "served" : "revoked";
+}
+
+/**
  * Writes the settings whole through the canonical atomic writer, which retries
  * a rename that a reader holding the file blocks for a moment (the browser
- * egress worker reads it too), readable by this user only.
+ * egress worker reads it too), readable by this user only. A peer the new
+ * settings no longer serve (revoked, or serving turned off) has its running
+ * turns stopped: its token stops working on the next request, and what it
+ * already started does not run on.
  */
 export function writeMcpServeConfig(config: McpServeConfig, dataDir: string = getLaxDir()): void {
   const path = mcpServeConfigPath(dataDir);
   mkdirSync(dirname(path), { recursive: true });
   atomicWriteFileSync(path, JSON.stringify(config, null, 2), { mode: 0o600 });
+  stopPeerTasks((peerId) => config.enabled && config.peers.some((p) => p.id === peerId), "This machine stopped serving you, so the turn was stopped.");
+  // A revoked peer's refusal counts go with it; turning serving off keeps them.
+  forgetPeerRefusals((peerId) => config.peers.some((p) => p.id === peerId));
 }

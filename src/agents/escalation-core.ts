@@ -21,6 +21,7 @@ import {
 import { ProjectRosterStore } from "../project-rosters.js";
 import { inboxAgentEscalation } from "../inbox/producers.js";
 import { createLogger } from "../logger.js";
+import type { TaskDelegation } from "../ops/types.js";
 
 const logger = createLogger("escalation-core");
 
@@ -38,6 +39,10 @@ export interface EscalationRequest {
    *  Undefined for chat-origin escalations and for the stall watchdog
    *  (ambient trigger — no live caller run). */
   callerRunId?: string;
+  /** The escalating call's delegation (ops/delegation.ts delegationFrom):
+   *  an urgency:'high' wake carries who started the caller's work. Absent
+   *  for the stall watchdog, whose wake is the app's. */
+  delegation?: TaskDelegation;
   to: string; // "manager" | "user" | <agentId>
   context: string;
   urgency: "normal" | "high";
@@ -64,7 +69,7 @@ type ResolvedTarget =
 export async function performEscalation(
   req: EscalationRequest,
 ): Promise<EscalationOutcome> {
-  const { callerAgentId, callerRunId, to, context, urgency, issueId } = req;
+  const { callerAgentId, callerRunId, delegation, to, context, urgency, issueId } = req;
 
   // Caller identity from the template store — chat-origin escalations
   // (no callerAgentId) record "user" as the source.
@@ -132,7 +137,7 @@ export async function performEscalation(
   // next wake.
   if (urgency === "high") {
     try {
-      await wakeTarget(resolved.templateId, callerName, context, resolved.projectId, issueId, callerRunId);
+      await wakeTarget(resolved.templateId, callerName, context, resolved.projectId, issueId, callerRunId, delegation);
     } catch (e) {
       return {
         ok: false,
@@ -224,6 +229,7 @@ async function wakeTarget(
   projectId: string | undefined,
   issueId: string | undefined,
   callerRunId: string | undefined,
+  delegation: TaskDelegation | undefined,
 ): Promise<void> {
   const task =
     `You were escalated to by ${callerName}.\n\n` +
@@ -237,5 +243,6 @@ async function wakeTarget(
     // card/run nests under its caller. No parentSessionId — an escalation
     // wake belongs to the agent org chart, not to any chat transcript.
     parentAgentId: callerRunId,
+    ...(delegation ? { delegation } : {}),
   });
 }

@@ -37,7 +37,12 @@
 // summarized and never recalled as one of their chats; it stays in the chat
 // list (below), because its turns run with the user's powers and they must be
 // able to read what an app had their agents do.
-export const SYNTHETIC_SESSION_PREFIXES = ["dream-", "cron-", "ide-", "eval_", "skill-review-", "failure-review-", "mail-watch-", "travel-watch-", "appchat-"] as const;
+// `peer-` mirrors mcp-serve/peer-session.ts PEER_SESSION_PREFIX: a thread another
+// Agent X the user paired, or an app on this computer they approved, holds
+// with this machine's agent over MCP. Its "user" messages were written by
+// that machine's agent or that app, so the same holds as for `appchat-`:
+// never memory, never summarized or recalled, and in the chat list.
+export const SYNTHETIC_SESSION_PREFIXES = ["dream-", "cron-", "ide-", "eval_", "skill-review-", "failure-review-", "mail-watch-", "travel-watch-", "appchat-", "peer-"] as const;
 
 export function isSyntheticSessionId(id: string): boolean {
   return SYNTHETIC_SESSION_PREFIXES.some((p) => id.startsWith(p));
@@ -74,13 +79,29 @@ const INTERNAL_SCRATCH_PREFIXES: readonly string[] =
 // (test/idle-nudge-headless.test.ts pins it). hidden ⊃ headless is pinned in
 // test/chat-ws-headless-filter.test.ts.
 //
-// `appchat-` is left out too, for the opposite reason to ide-: not because the
-// user is in the conversation, but because they are not, and it acts for them.
+// `appchat-` and `peer-` are left out too, for the opposite reason to ide-:
+// not because the user is in the conversation, but because they are not, and
+// it acts for them.
+const CALLER_THREAD_PREFIXES: readonly string[] = ["appchat-", "peer-"];
+
 export const CHAT_LIST_HIDDEN_PREFIXES: readonly string[] =
-  INTERNAL_SCRATCH_PREFIXES.filter((p) => p !== "appchat-");
+  INTERNAL_SCRATCH_PREFIXES.filter((p) => !CALLER_THREAD_PREFIXES.includes(p));
 
 export function isHiddenFromChatLists(id: string): boolean {
   return CHAT_LIST_HIDDEN_PREFIXES.some((p) => id.startsWith(p));
+}
+
+// ── Caller-written history — the outside-content concern ──
+//
+// A thread an approved caller holds (`appchat-`, `peer-`) has user rows the
+// caller wrote. Whoever starts a turn there, the owner typing into it
+// included, the turn reads that history, so the session counts as holding
+// outside content on every turn, typed, spoken or a caller's
+// (session/turn-starter.ts recordTurnStarter records it).
+// The mark itself lives in memory only (data-lineage/external.ts): without
+// this, the owner's first turn in such a thread after a restart read as clean.
+export function holdsCallerWrittenText(id: string): boolean {
+  return CALLER_THREAD_PREFIXES.some((p) => id.startsWith(p));
 }
 
 // ── Session summaries — the memory-ingestion concern (the FOURTH reader) ──

@@ -9,10 +9,14 @@
  *   you-read-outside  the turn is the owner's, and since their last message
  *                     the chat has read outside content (a web page, an
  *                     email, a fetched file) that could have asked
- *   someone-else      another person's message started the turn
- *   no-one            a scheduled job, a background worker or an API dispatch:
- *                     nobody typed this into a chat
- *   unrecorded        a chat call outside any turn on record
+ *   someone-else      another person's message started the turn, or the work
+ *                     a background task or job belongs to (a worker or
+ *                     sub-agent such a turn submitted, at any depth)
+ *   no-one            a scheduled job, a background worker or an API dispatch
+ *                     of the owner's or the app's: nobody typed this into a chat
+ *   unrecorded        a chat call outside any turn on record, or a call of
+ *                     a background task or job whose lineage could not be
+ *                     read to its end (never taken for the owner's work)
  *
  * "Since the owner's last message" is the owner's ruling (2026-11-28) over
  * the proposal's "for the rest of the chat": a new message from the owner is
@@ -23,6 +27,7 @@
 import type { CallContext, ToolCallContext } from "./context.js";
 import { externalReadsSince } from "../data-lineage/external.js";
 import { ownerLastSpokeAt, turnStarterOf } from "../session/turn-starter.js";
+import { LINEAGE_UNREADABLE, rootStarterOf } from "../ops/op-starter.js";
 
 export type WhoAsked =
   | { kind: "you-clean" }
@@ -37,8 +42,26 @@ const RUNS: Record<Exclude<CallContext, "local">, string> = {
   api: "an API run",
 };
 
-export function whoAsked(ctx: Pick<ToolCallContext, "callContext" | "sessionId">): WhoAsked {
-  if (ctx.callContext !== "local") return { kind: "no-one", run: RUNS[ctx.callContext] };
+/** A call with no chat turn of its own (a background task, a scheduled job,
+ *  an API run) is someone else's when someone else started the work it
+ *  belongs to: its op's stamp or the first one up its spawn lineage
+ *  (ops/op-starter.ts), however long ago their turn ended. A worker or
+ *  sub-agent that a peer's turn submitted is the peer's, never no-one's; one
+ *  whose lineage could not be read is unrecorded, so a gate asks.
+ *
+ *  A call with no op id of its own is read against its session's running
+ *  turn too: a turn's tool calls on the Claude CLI lane come back through
+ *  /api/mcp/call as API dispatches, and a turn someone else started stays
+ *  theirs there. The session id that route takes from its body can only make
+ *  a call someone else's here, never the owner's, so it is safe to read. */
+export function whoAsked(ctx: Pick<ToolCallContext, "callContext" | "sessionId" | "operationId">): WhoAsked {
+  if (ctx.callContext !== "local") {
+    const root = rootStarterOf(ctx.operationId);
+    if (root === LINEAGE_UNREADABLE) return { kind: "unrecorded" };
+    if (root) return { kind: "someone-else", by: root.by };
+    const turn = ctx.operationId ? null : turnStarterOf(ctx.sessionId);
+    return turn?.who === "other" ? { kind: "someone-else", by: turn.by } : { kind: "no-one", run: RUNS[ctx.callContext] };
+  }
   const starter = turnStarterOf(ctx.sessionId);
   if (!starter) return { kind: "unrecorded" };
   if (starter.who === "other") return { kind: "someone-else", by: starter.by };

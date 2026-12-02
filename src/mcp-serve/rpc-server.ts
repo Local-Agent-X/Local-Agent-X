@@ -1,7 +1,9 @@
 // The JSON-RPC side of this machine as an MCP server: a pure function from one
 // message (and the session it arrived on) to its answer. The listener
 // (listener.ts) owns the wire, the token and the session id; nothing here
-// touches a socket or the disk.
+// touches a socket or the disk. A tool call is checked here (a served tool,
+// arguments an object) and handed back for the listener to run with the peer
+// it authenticated (served-tools.ts).
 //
 // It speaks the versions LAX's own MCP client speaks (mcp-client/types.ts),
 // imported rather than copied, so the two sides cannot drift apart. The tools
@@ -12,6 +14,7 @@
 // themselves, and the turn `ask` starts makes its tool calls through
 // src/tool-execution/ like any other turn.
 import { PROTOCOL_VERSION, SUPPORTED_PROTOCOL_VERSIONS, type MCPJsonRpcMessage, type MCPTool } from "../mcp-client/types.js";
+import type { ServePeer } from "./config.js";
 
 /** JSON-RPC's own error codes. */
 export const RPC_PARSE_ERROR = -32700;
@@ -38,7 +41,7 @@ export const SERVED_TOOLS: readonly MCPTool[] = Object.freeze([
       type: "object",
       properties: {
         message: { type: "string", description: "What to ask, in plain words.", maxLength: ASK_MESSAGE_MAX_CHARS },
-        thread: { type: "string", description: "A name for the conversation to continue; leave it out to start a new one.", maxLength: 64 },
+        thread: { type: "string", description: "A name for the conversation to continue; leave it out to start a new one. Reuse one thread for related requests.", maxLength: 64 },
         wait_seconds: { type: "integer", description: "How long to wait for the reply before answering with a task id.", minimum: 0, maximum: ASK_WAIT_MAX_SECONDS },
       },
       required: ["message"],
@@ -65,8 +68,41 @@ export interface RpcSessionState {
   protocolVersion: string | null;
 }
 
-/** One answer: a JSON-RPC message to send back, or nothing (a notification or a response). */
-export type RpcAnswer = { reply: MCPJsonRpcMessage } | { reply: null };
+/** The names of the tools this machine serves. */
+export type ServedToolName = "ask" | "task_status" | "task_stop";
+
+/** A call to a served tool, for the listener to run with the peer whose token it checked. */
+export interface ServedToolCall {
+  id: number | string;
+  name: ServedToolName;
+  args: Record<string, unknown>;
+  /** The caller's `_meta.progressToken`: it asked to hear that a long call is still running. */
+  progressToken?: number | string;
+}
+
+/** What a served tool answers: MCP's tool result, text only. */
+export interface ServedToolResult {
+  content: Array<{ type: "text"; text: string }>;
+  structuredContent?: Record<string, unknown>;
+  isError?: boolean;
+}
+
+/** What the listener hands a served tool with each call. */
+export interface ServedCallScope {
+  /** Whether the setting, read now, still serves the peer: serving on, at
+   *  the listener's port, and the peer listed with the token it called with.
+   *  A turn is started only while it does. */
+  stillServed: () => boolean;
+  /** Called while a long call is still running, with a count that only grows. */
+  progress?: (count: number) => void;
+}
+
+/** Runs a served tool for a peer. */
+export type ServedToolRunner = (peer: ServePeer, name: ServedToolName, args: Record<string, unknown>, scope: ServedCallScope) => Promise<ServedToolResult>;
+
+/** One answer: a JSON-RPC message to send back, nothing (a notification or a
+ *  response), or a tool call for the listener to run and answer. */
+export type RpcAnswer = { reply: MCPJsonRpcMessage | null; call?: never } | { reply?: never; call: ServedToolCall };
 
 /**
  * The version to answer `initialize` with: the one asked for when this
@@ -90,10 +126,21 @@ export function isRpcMessage(message: unknown): message is MCPJsonRpcMessage {
   return m.method === undefined || typeof m.method === "string";
 }
 
+const isObject = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
+
 function callTool(id: number | string, params: unknown): RpcAnswer {
-  const name = params && typeof params === "object" ? (params as { name?: unknown }).name : undefined;
+  const p = isObject(params) ? params : {};
+  const name = p.name;
   if (typeof name !== "string" || !SERVED_TOOLS.some((t) => t.name === name)) return failure(id, RPC_INVALID_PARAMS, "Unknown tool");
-  return result(id, { content: [{ type: "text", text: "This machine does not run this tool yet." }], isError: true });
+  if (p.arguments !== undefined && !isObject(p.arguments)) return failure(id, RPC_INVALID_PARAMS, "arguments must be an object");
+  const token = isObject(p._meta) ? p._meta.progressToken : undefined;
+  const progressToken = typeof token === "string" || (typeof token === "number" && Number.isFinite(token)) ? token : undefined;
+  return { call: { id, name: name as ServedToolName, args: p.arguments ?? {}, ...(progressToken !== undefined ? { progressToken } : {}) } };
+}
+
+/** The JSON-RPC answer to a tool call: its result. */
+export function toolCallReply(id: number | string, value: ServedToolResult): MCPJsonRpcMessage {
+  return { jsonrpc: "2.0", id, result: value };
 }
 
 /**

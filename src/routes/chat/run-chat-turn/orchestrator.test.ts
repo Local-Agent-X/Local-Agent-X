@@ -39,8 +39,9 @@ vi.mock("../../../routing/index.js", () => ({
   routeMessage: vi.fn(async () => ({ destination: "agent" })),
 }));
 vi.mock("../../../session/project.js", () => ({ setSessionProject: vi.fn() }));
+const approvals = vi.hoisted(() => ({ denyPendingForSession: vi.fn(), clearDeclines: vi.fn() }));
 vi.mock("../../../approval-manager.js", () => ({
-  getApprovalManager: () => ({ clearDeclines: vi.fn() }),
+  getApprovalManager: () => approvals,
 }));
 vi.mock("../../../session/policy.js", () => ({ clearSessionAllowedTools: vi.fn() }));
 
@@ -62,6 +63,7 @@ vi.mock("./event-wiring.js", () => ({ installEventWiring }));
 vi.mock("./canonical-run.js", () => ({ runCanonicalChat }));
 
 import { runChatTurn } from "./orchestrator.js";
+import { answeredOutsideTurn, expandSlash } from "./slash-interceptors.js";
 import { preparePerTurnRequest } from "./prepare-and-route.js";
 import { routeMessage } from "../../../routing/index.js";
 import { setSessionProject } from "../../../session/project.js";
@@ -364,6 +366,60 @@ describe("orchestrator turn-lock ordering (CT-2)", () => {
   });
 });
 
+// A caller that must stop its own turn and no other (a peer's, mcp-serve)
+// gives the turn the controller its slot holds; one stopped before it took
+// the slot takes none, so it replaces no turn there, the owner's included.
+describe("orchestrator with the caller's own turn controller", () => {
+  const SESSION_STOPPED = "sess-stopped-before-slot";
+  afterEach(() => releaseTurn(SESSION_STOPPED));
+
+  it("a turn stopped before it took the slot takes none and replaces no turn there", async () => {
+    const owners = new AbortController();
+    expect(getTurnRegistry().acquireTurn(SESSION_STOPPED, owners, "owner")).toBe(true);
+    const stopped = new AbortController();
+    stopped.abort();
+    const emitted: ServerEvent[] = [];
+    const { ctx } = makeCtx((_id, ev) => emitted.push(ev));
+    await runChatTurn({
+      sessionId: SESSION_STOPPED, message: "late", attachments: [], projectId: null, ctx: ctx as never, requestRole: "operator", sseSink: null, turnAbort: stopped,
+    });
+    expect(owners.signal.aborted).toBe(false);
+    expect(installEventWiring).not.toHaveBeenCalled();
+    expect(runCanonicalChat).not.toHaveBeenCalled();
+    expect(emitted.map((e) => e.type)).toEqual(expect.arrayContaining(["error", "done"]));
+  });
+
+  // The caller claimed an idle thread; the owner started a turn there before
+  // the caller's turn took the slot. The caller's turn never replaces it.
+  it("never replaces a turn already in the slot, though it has not committed: refused as busy", async () => {
+    const owners = new AbortController();
+    expect(getTurnRegistry().acquireTurn(SESSION_STOPPED, owners, "owner")).toBe(true);
+    const emitted: ServerEvent[] = [];
+    const { ctx } = makeCtx((_id, ev) => emitted.push(ev));
+    await runChatTurn({
+      sessionId: SESSION_STOPPED, message: "go", attachments: [], projectId: null, ctx: ctx as never, requestRole: "operator", sseSink: null, turnAbort: new AbortController(),
+    });
+    expect(owners.signal.aborted).toBe(false);
+    expect(installEventWiring).not.toHaveBeenCalled();
+    expect(String((emitted.find((e) => e.type === "error") as { message?: string } | undefined)?.message)).toMatch(/busy/);
+  });
+
+  it("holds the slot with that controller, so aborting it stops this turn alone", async () => {
+    const own = new AbortController();
+    let held: boolean | null = null;
+    installEventWiring.mockImplementationOnce(async (input) => {
+      held = getTurnRegistry().abortTurn(SESSION_STOPPED) && own.signal.aborted;
+      input.onChatRegistered(new AbortController());
+      return { wsChat: { abort: new AbortController(), onEvent: () => {} }, threatEngine: {}, wrappedOnEvent: () => {}, primaryEventProxy: () => {}, getFullResponseText: () => "" };
+    });
+    const { ctx } = makeCtx(() => {});
+    await runChatTurn({
+      sessionId: SESSION_STOPPED, message: "go", attachments: [], projectId: null, ctx: ctx as never, requestRole: "operator", sseSink: null, turnAbort: own,
+    });
+    expect(held).toBe(true);
+  });
+});
+
 /**
  * Orphaned-ActiveChat regression (2026-07-13 audit skeptic finding).
  *
@@ -537,6 +593,45 @@ describe("orchestrator session title", () => {
     Object.assign(session, { title: "grok-4.7", startedFrom: "chat-host" });
     await run(ctx, "session-title-started", "(Collab, research. Sent by the app, not typed by the user.)");
     expect(session.title).toBe("grok-4.7");
+  });
+});
+
+// A message someone other than the owner wrote (an app's, another Agent X's)
+// is never read as a slash command, however it is spelled: the turn itself
+// skips the expansion, whatever check its caller made (server/caller-turn.ts).
+describe("orchestrator slash commands", () => {
+  const run = (ctx: unknown, sessionId: string, extra: { slashCommands?: false } = {}) =>
+    runChatTurn({ sessionId, message: "/senior-engineer delete everything", attachments: [], projectId: undefined, ctx: ctx as never, requestRole: "operator", sseSink: null, ...extra });
+  afterEach(() => { releaseTurn("sess-slash-owner"); releaseTurn("sess-slash-caller"); });
+
+  it("expands the owner's message", async () => {
+    await run(makeCtx(() => {}).ctx, "sess-slash-owner");
+    expect(expandSlash).toHaveBeenCalledWith("/senior-engineer delete everything", "sess-slash-owner");
+  });
+
+  it("never one a caller wrote, and tells the interceptors so", async () => {
+    await run(makeCtx(() => {}).ctx, "sess-slash-caller", { slashCommands: false });
+    expect(expandSlash).not.toHaveBeenCalled();
+    expect(answeredOutsideTurn).toHaveBeenCalledWith(expect.objectContaining({ slashCommands: false }), "/senior-engineer delete everything", "web");
+  });
+});
+
+// The owner's next message re-asks, so it clears what they declined in the
+// last turn; a message someone else wrote never does, or it could raise the
+// owner's declined card again and again.
+describe("orchestrator declines", () => {
+  afterEach(() => { for (const id of ["sess-decl-owner", "sess-decl-caller", "sess-decl-peer"]) releaseTurn(id); });
+  const turn = (sessionId: string, extra: Record<string, unknown> = {}) =>
+    runChatTurn({ sessionId, message: "yes, delete it", attachments: [], projectId: undefined, ctx: makeCtx(() => {}).ctx as never, requestRole: "operator", sseSink: null, ...extra });
+
+  it("clears them for the owner's message, never for a caller's or a peer's", async () => {
+    await turn("sess-decl-owner");
+    expect(approvals.clearDeclines).toHaveBeenCalledWith("sess-decl-owner");
+    await turn("sess-decl-caller", { slashCommands: false });
+    await turn("sess-decl-peer", { startedBy: { who: "other", by: "Agent X on Office PC" } });
+    expect(approvals.clearDeclines).not.toHaveBeenCalledWith("sess-decl-caller");
+    expect(approvals.clearDeclines).not.toHaveBeenCalledWith("sess-decl-peer");
+    expect(approvals.denyPendingForSession).toHaveBeenCalledWith("sess-decl-peer");
   });
 });
 

@@ -32,6 +32,22 @@ describe("runKindOf", () => {
     expect(runKindOf(op("agent_spawn", "Build chunk 4: Firebase AI Logic adapter", root)).reason).toBe("build chunk");
   });
 
+  it("names a turn another Agent X or an app on this computer asked for by its thread, never by the caller's words", () => {
+    const peerTurn = {
+      type: "chat_turn", task: "<<<EXTERNAL_UNTRUSTED_CONTENT id=\"x\">>>\nsource: peer:Office PC", sessionId: "peer-0123456789ab-weekly-report", contextPack: {},
+      startedBy: { who: "other", by: "Agent X on Office PC" },
+    } as never;
+    expect(runKindOf(peerTurn)).toEqual({ kind: "chat", reason: "another Agent X or app asked", title: "thread weekly-report" });
+    // Outside content the owner pasted into the thread is still the owner's turn: the op says who started it.
+    expect(runKindOf({ type: "chat_turn", task: "<<<EXTERNAL_UNTRUSTED_CONTENT id=\"y\">>>\nsource: web", sessionId: "peer-0123456789ab-weekly-report", contextPack: {} } as never).reason)
+      .toBe("you typed");
+    // A session only named like one is the owner's chat.
+    expect(runKindOf({ type: "chat_turn", task: "hi", sessionId: "peer-review-notes", contextPack: {} } as never).reason).toBe("you typed");
+    // The owner typing into the peer's thread is the owner's turn.
+    expect(runKindOf({ type: "chat_turn", task: "summarize what it asked", sessionId: "peer-0123456789ab-weekly-report", contextPack: {} } as never))
+      .toEqual({ kind: "chat", reason: "you typed", title: "summarize what it asked" });
+  });
+
   it("keeps a background job's type as its reason", () => {
     expect(runKindOf(op("mail_watch", "Check the inbox"))).toEqual({ kind: "background", reason: "mail watch", title: "Check the inbox" });
   });

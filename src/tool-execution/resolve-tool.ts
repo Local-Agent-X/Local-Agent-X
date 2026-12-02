@@ -21,6 +21,7 @@ import { LIVE_STATE_TOOLS } from "./stateful-tools.js";
 import { readOpMessages } from "../canonical-loop/index.js";
 import { READ_DEDUP_STUB_LEAD } from "./read-dedup-evidence.js";
 import { cwdOf, isInternalArgKey, withoutInternalArgs } from "./internal-args.js";
+import { outsideMessageOpensTurn } from "./unnamed-delete-gate.js";
 import { createLogger } from "../logger.js";
 import { DISCOVERY_TOOL } from "../tools/tier-tool-set.js";
 
@@ -104,6 +105,9 @@ export function withoutRepeatNote(result: string): string {
  * (internal-args.ts lastTurnOf): the last user message, the last assistant
  * text, and what the assistant said just before that user message, the
  * question a short "yes" answers (op_submit_async's casual-reply guard).
+ * A message someone else sent (unnamed-delete-gate.ts outsideMessageOpensTurn:
+ * another Agent X's, an approved app's) is never stamped as the user's: the
+ * stamp then says the newest message came from outside instead.
  */
 export function lastExchangeArgs(priorMessages: ReadonlyArray<{ role?: string; content?: unknown }>): Record<string, string> {
   const out: Record<string, string> = {};
@@ -111,7 +115,8 @@ export function lastExchangeArgs(priorMessages: ReadonlyArray<{ role?: string; c
   const reversed = [...priorMessages].reverse();
   const userAt = reversed.findIndex((m) => isText(m, "user"));
   const lastAssistant = reversed.find((m) => isText(m, "assistant"));
-  if (userAt >= 0) out._lastUserMessage = String(reversed[userAt].content);
+  if (outsideMessageOpensTurn(priorMessages as readonly ChatCompletionMessageParam[])) out._lastMessageFromOutside = "true";
+  else if (userAt >= 0) out._lastUserMessage = String(reversed[userAt].content);
   if (lastAssistant) out._lastAssistantMessage = String(lastAssistant.content);
   const asked = userAt >= 0 ? reversed.slice(userAt + 1).find((m) => isText(m, "assistant")) : undefined;
   if (asked) out._previousAssistantMessage = String(asked.content);

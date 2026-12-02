@@ -21,10 +21,21 @@ export interface InheritedConstraints {
   phrases: string[];
 }
 
+/** Someone other than the owner started the work an op belongs to: another
+ *  person on a bridge, another Agent X or an app on this computer
+ *  (session/turn-starter.ts `{ who: "other" }`). `by` names them for a refusal. */
+export interface OpStartedByOther {
+  who: "other";
+  by: string;
+}
+
 /** Who wrote a delegated task: the delegating op and the user's constraints on it. */
 export interface TaskDelegation {
   parentOpId?: string;
   inheritedConstraints: InheritedConstraints;
+  /** Set when someone other than the owner started the work the delegating
+   *  op belongs to; the new op carries it (Op.startedBy). */
+  startedBy?: OpStartedByOther;
 }
 
 export type OpStatus =
@@ -312,6 +323,15 @@ export interface Op {
    * created before this field existed.
    */
   parentOpId?: string;
+  /**
+   * Set when someone other than the owner started the work this op belongs
+   * to: on a chat turn they started, and on every op such work submits or
+   * spawns (a worker, a sub-agent), however far down. Durable, so a worker
+   * that outlives the turn is still theirs: the gates that decide by who
+   * asked read it (ops/op-starter.ts rootStarterOf,
+   * tool-execution/who-asked.ts). Absent: the owner's work, or the app's.
+   */
+  startedBy?: OpStartedByOther;
   /** Durable canonical-op prerequisite ids. The scheduler consumes no worker
    * capacity until every prerequisite succeeds. */
   dependsOn?: string[];

@@ -90,6 +90,15 @@ describe("self_edit requires developer_mode on every path", () => {
     expect(runSelfEditBypass).not.toHaveBeenCalled();
   });
 
+  it("with developer_mode on, a turn another Agent X's or an app's message opens changes nothing: the user asked for nothing", async () => {
+    setSetting("developer_mode", true);
+    const result = await selfEditTool.execute({ task: TASK, _lastMessageFromOutside: "true" });
+    expect(result.isError).toBe(true);
+    expect(result.content).toContain("came from outside this app");
+    expect(runSelfEditInSandbox).not.toHaveBeenCalled();
+    expect(runSelfEditBypass).not.toHaveBeenCalled();
+  });
+
   it("with developer_mode on, an autopilot session edits in its own worktree", async () => {
     setSetting("developer_mode", true);
     const content = await dispatchInAutopilot();

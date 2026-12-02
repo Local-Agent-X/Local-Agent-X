@@ -8,10 +8,17 @@
  * Read from the op's type and the opening of its task, as each launcher writes
  * it (auto-build/advisor/lead-decisions.ts, chunk-review's skeptic, the finish
  * gates). A task that matches nothing keeps the op type as its reason.
+ *
+ * A turn in a peer thread (mcp-serve/peer-session.ts) whose op records that
+ * someone other than the owner started it (Op.startedBy) was asked by another
+ * Agent X or an app on this computer, so it is named by its thread instead of
+ * by the caller's words. One the owner typed into that thread is theirs like
+ * any other.
  */
 import type { Op } from "../ops/types.js";
 import { APP_MESSAGE_LEAD } from "../harness-text.js";
 import { OP_TYPE } from "../ops/op-types.js";
+import { peerThreadOf } from "../mcp-serve/peer-session.js";
 
 export type RunKind = "chat" | "worker" | "background";
 
@@ -53,8 +60,10 @@ function workerReason(task: string): string {
 
 const humanType = (type: string): string => type.replace(/_/g, " ");
 
-export function runKindOf(op: Pick<Op, "type" | "task"> & { contextPack?: Op["contextPack"] }): RunKindInfo {
+export function runKindOf(op: Pick<Op, "type" | "task"> & Partial<Pick<Op, "sessionId" | "contextPack" | "startedBy">>): RunKindInfo {
   const task = typeof op.task === "string" ? op.task : "";
+  const peerThread = op.type === OP_TYPE.chatTurn && op.startedBy?.who === "other" ? peerThreadOf(op.sessionId) : null;
+  if (peerThread !== null) return { kind: "chat", reason: "another Agent X or app asked", title: `thread ${peerThread}` };
   if (op.type === OP_TYPE.chatTurn || op.type === OP_TYPE.voiceTurn) {
     const { reason, title } = chatReason(task);
     return { kind: "chat", reason: op.type === OP_TYPE.voiceTurn ? `voice: ${reason}` : reason, title };

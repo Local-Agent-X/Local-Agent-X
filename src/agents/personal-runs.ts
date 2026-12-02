@@ -22,6 +22,7 @@ import { personalAgentIdentity } from "./personal-identity.js";
 import { browserToolNames } from "./personal-browser.js";
 import { helperToolNames } from "./personal-helpers.js";
 import type { PersonalAgentJob, RunRef } from "./types.js";
+import type { TaskDelegation } from "../ops/types.js";
 
 /** The session a run's tools execute under (server/handler-events.ts). */
 export const runSessionOf = (runId: string): string => `agent-${runId}`;
@@ -60,6 +61,11 @@ export interface PersonalRunRequest {
   /** Another agent asked for this run (personal-asks.ts): `task` is its
    *  request, framed as its words, and it hears the answer. */
   askedBy?: Asker;
+  /** The asking call's delegation (ops/delegation.ts delegationFrom), so the
+   *  run carries who started the asker's work. A task the app or another
+   *  agent wrote keeps only that of it (agent-runner/run.ts). Absent for the
+   *  owner's own runs: a schedule firing, a job's trigger, Run now. */
+  delegation?: TaskDelegation;
 }
 
 /**
@@ -93,7 +99,10 @@ export function startPersonalAgentRun(request: PersonalRunRequest, store = Agent
     },
     notes.block ? `${task}\n\n${notes.block}` : task,
     // A request from another agent is never mined for the user's constraints.
-    { parentSessionId: chatId, nameOverride: job ? `${template.name} · ${job.name}` : template.name, harnessAuthoredTask: request.appAuthored || !!request.askedBy },
+    {
+      parentSessionId: chatId, nameOverride: job ? `${template.name} · ${job.name}` : template.name, harnessAuthoredTask: request.appAuthored || !!request.askedBy,
+      ...(request.delegation ? { delegation: request.delegation } : {}),
+    },
   );
   // Before the run's first model call, so before any tool of it is resolved
   // or called: invokeDefinition returns as soon as the run is under way.
@@ -110,11 +119,12 @@ export function startForNote(agentId: string, task: string): { runSession: strin
 
 // Every other way to run a personal agent comes through the spawn door
 // (invoke.ts invokeAgent: agent_spawn, wake-ups, escalations): it runs as
-// itself, asked by whoever called.
+// itself, asked by whoever called, and carries who started the caller's work.
 export const startAskedPersonalRun: PersonalRunStarter = (agentId, task, opts) => startPersonalAgentRun({
   agentId,
   task,
   appAuthored: false,
   askedBy: askerOf(opts.parentSessionId ?? (opts.parentAgentId ? `agent-${opts.parentAgentId}` : undefined)),
+  ...(opts.delegation ? { delegation: opts.delegation } : {}),
 });
 setPersonalRunStarter(startAskedPersonalRun);

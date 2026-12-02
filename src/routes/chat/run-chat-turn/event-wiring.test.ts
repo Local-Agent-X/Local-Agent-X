@@ -44,9 +44,11 @@ vi.mock("../system-prompt-augmentations.js", () => ({
 
 import { installEventWiring, userMessageEvent } from "./event-wiring.js";
 import { acquireTurn, releaseTurn } from "../../../session/turn-lock.js";
-import { turnStarterOf, type TurnStarter } from "../../../session/turn-starter.js";
+import { OWNER_TURN, turnStarterOf, type TurnStarter } from "../../../session/turn-starter.js";
+import { clearExternalIngestion, hasExternalIngestion } from "../../../data-lineage/external.js";
+import { whoAsked } from "../../../tool-execution/who-asked.js";
 
-async function makeWiring(startedBy?: TurnStarter) {
+async function makeWiring(startedBy?: TurnStarter, sessionId = "sess-wiring-test") {
 	const sse: ServerEvent[] = [];
 	const ws: ServerEvent[] = [];
 	const abortController = new AbortController();
@@ -63,7 +65,7 @@ async function makeWiring(startedBy?: TurnStarter) {
 		dataDir: "unused-threat-engine-mocked",
 	};
 	const wiring = await installEventWiring({
-		sessionId: "sess-wiring-test",
+		sessionId,
 		message: "hello",
 		typed: "hello",
 		attachments: [],
@@ -93,6 +95,37 @@ describe("who started the turn", () => {
 			releaseTurn(SESSION);
 		}
 		expect(turnStarterOf(SESSION)).toBeNull();
+	});
+});
+
+// The outside-content mark lives in memory only. A thread an approved caller
+// wrote into (a paired machine's `peer-`, an app's `appchat-`) is marked on
+// every turn, whoever starts it: the owner's first turn there after a restart
+// reads the caller's rows too, so it must not read as a clean chat.
+describe("a thread a caller wrote into", () => {
+	it.each(["peer-0123456789ab-weekly", "appchat-0123456789ab-front-desk"])("%s holds outside content on the owner's own turn, as if the server had just started", async (session) => {
+		clearExternalIngestion(session);
+		acquireTurn(session, new AbortController());
+		try {
+			await makeWiring(OWNER_TURN, session);
+			expect(hasExternalIngestion(session)).toBe(true);
+			expect(whoAsked({ callContext: "local", sessionId: session }).kind).toBe("you-read-outside");
+		} finally {
+			releaseTurn(session);
+			clearExternalIngestion(session);
+		}
+	});
+
+	it("the owner's own chat stays clean", async () => {
+		const session = "chat-wiring-clean";
+		acquireTurn(session, new AbortController());
+		try {
+			await makeWiring(OWNER_TURN, session);
+			expect(hasExternalIngestion(session)).toBe(false);
+			expect(whoAsked({ callContext: "local", sessionId: session }).kind).toBe("you-clean");
+		} finally {
+			releaseTurn(session);
+		}
 	});
 });
 

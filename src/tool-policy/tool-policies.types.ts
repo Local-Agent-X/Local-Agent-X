@@ -421,6 +421,28 @@ interface ToolPolicyRowFacts {
    *  Only on a tool in allTools, the set it is applied to
    *  (tool-registration-completeness.test.ts). */
   prompt?: string;
+  /** The call changes Local Agent X itself, in this process: `what` it changes
+   *  ("its settings", "its own source"), in the refusal's words. Only the
+   *  owner asks for that, so a turn someone else started is refused before
+   *  any card (tool-execution/app-change-gate.ts). `forActions`: only these
+   *  values of the `action` arg change it. Absent: the call does not. */
+  changesApp?: { what: string; forActions?: readonly string[] };
+  /** The call sets up, changes or removes work that runs later on its own
+   *  (a scheduled mission): `what` it schedules, in the refusal's words. Only
+   *  the owner schedules work on this machine, so a turn someone else
+   *  started is refused before any card (tool-execution/app-change-gate.ts):
+   *  what it left behind would run on after it, past its limits and its
+   *  revocation. Required on every row tagged `scheduling` that is not
+   *  `safe` (app-change-gate.test.ts). Absent: the call schedules nothing. */
+  schedulesWork?: { what: string };
+  /** The call starts or resumes an app build that runs in the background
+   *  for hours, with workers of its own: `what` it starts, in the refusal's
+   *  words. Only the owner starts a build on this machine, so a turn someone
+   *  else started is refused before any card (tool-execution/app-change-gate.ts):
+   *  the build would run on after the turn, past its limits and its
+   *  revocation. Every `app-build` row that is not `safe` declares it or is
+   *  named with why not (app-change-gate.test.ts). Absent: it starts none. */
+  startsBuild?: { what: string };
   /** Tools that must ship whenever this one does, because its own result text
    *  promises them (delete_file offers restore_file): the tier cap keeps them
    *  (tools/tool-companions.ts). Absent: none. Each is a registered tool

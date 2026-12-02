@@ -18,7 +18,8 @@ import type { ToolDefinition, ToolResult } from "../types.js";
 import { Handler } from "../agency/handler.js";
 import { performEscalation } from "./escalation-core.js";
 import { callerRunIdFromSession } from "./invoke.js";
-import { sessionIdOf } from "../tool-execution/internal-args.js";
+import { operationIdOf, sessionIdOf } from "../tool-execution/internal-args.js";
+import { delegationFrom } from "../ops/delegation.js";
 
 function ok(content: string): ToolResult { return { content }; }
 function err(content: string): ToolResult { return { content, isError: true }; }
@@ -82,6 +83,8 @@ export const agentEscalate: ToolDefinition = {
       // its parentAgentId so it nests under the escalating run in the
       // AGENTS panel / AgentRunStore lineage. Undefined for chat callers.
       callerRunId: callerRunIdFromSession(sessionId),
+      // A wake is the caller's work: who started it is carried on.
+      delegation: delegationFrom(sessionId, operationIdOf(args)),
       to,
       context,
       urgency,

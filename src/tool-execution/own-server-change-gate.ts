@@ -62,8 +62,9 @@ function sourcesRead(sources: readonly string[]): string {
   return ` (${andList(shown)})`;
 }
 
-/** Why the user is asked, in the card's words; null when the call needs no card. */
-function askReason(who: Exclude<WhoAsked, { kind: "someone-else" }>, change: string): string | null {
+/** Why the user is asked to approve a change to the app itself, in the
+ *  card's words; null when the call needs no card. Shared with app-change-gate.ts. */
+export function appChangeAskReason(who: Exclude<WhoAsked, { kind: "someone-else" }>, change: string): string | null {
   const wants = `The agent wants to change Local Agent X itself (${change})`;
   switch (who.kind) {
     case "you-clean": return null;
@@ -76,23 +77,29 @@ function askReason(who: Exclude<WhoAsked, { kind: "someone-else" }>, change: str
   }
 }
 
+/** What a refusal says the owner alone may do, and what the agent tells the
+ *  one who asked; a change to the app itself when absent. */
+export interface OwnerOnlyWords { rule: string; tell: string }
+
+/** The refusal of a change to the app itself in a turn someone else started:
+ *  nothing runs and no card is raised. Shared with app-change-gate.ts. */
+export function refuseChangeBySomeoneElse(ctx: ToolCallContext, by: string, change: string, words?: OwnerOnlyWords): PhaseOutcome {
+  const rule = words ? `${words.rule} (${change}).` : `A change to the app itself (${change}) is made only when its owner asks for it.`;
+  const tell = words?.tell ?? "Tell them this is something only the owner can ask for, from the app or their own account, and continue with the rest of their request.";
+  const result = blocked(
+    `REFUSED: this turn was started by ${by}, not by the owner of this Local Agent X. ${rule}`,
+    { layer: "approval", userHint: USER_HINTS.policy, recovery: `Do not try this another way. ${tell}` },
+  );
+  return terminate(ctx, { rendered: "model", result, allowed: false });
+}
+
 export async function ownServerChangeGate(ctx: ToolCallContext): Promise<PhaseOutcome> {
   const change = await ownServerChange(ctx.tc.name, ctx.args);
   if (!change) return CONTINUE;
   const who = whoAsked(ctx);
   logger.info(`[who-asked] ${change} by ${ctx.tc.name}: ${who.kind} (session ${ctx.sessionId ?? "none"})`);
-  if (who.kind === "someone-else") {
-    const result = blocked(
-      `REFUSED: this turn was started by ${who.by}, not by the owner of this Local Agent X. ` +
-      `A change to the app itself (${change}) is made only when its owner asks for it.`,
-      {
-        layer: "approval", userHint: USER_HINTS.policy,
-        recovery: "Do not try this another way. Tell them this is something only the owner can ask for, from the app or their own account, and continue with the rest of their request.",
-      },
-    );
-    return terminate(ctx, { rendered: "model", result, allowed: false });
-  }
-  const reason = askReason(who, change);
+  if (who.kind === "someone-else") return refuseChangeBySomeoneElse(ctx, who.by, change);
+  const reason = appChangeAskReason(who, change);
   if (reason) addApprovalReason(ctx, reason);
   return CONTINUE;
 }

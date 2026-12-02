@@ -10,7 +10,7 @@ import { join } from "node:path";
 
 import { getAuthFloodGuard } from "../server-utils.js";
 import { DEFAULT_MCP_SERVE_PORT, MCP_SERVE_FILE, mcpServeConfigPath } from "../security/layer/mcp-serve-port.js";
-import { isPeerName, readMcpServeConfig } from "./config.js";
+import { isPeerName, MAX_PEER_TURNS_PER_DAY, readMcpServeConfig } from "./config.js";
 import { authenticatePeer, issuePeerToken, peerReachesFrom, revokePeer, ServeFloodGuard } from "./peer-auth.js";
 
 let dir: string;
@@ -118,6 +118,18 @@ describe("the stored settings", () => {
     expect(config.enabled).toBe(false);
     writeFileSync(mcpServeConfigPath(dir), "{ not json");
     expect(readMcpServeConfig(dir)).toMatchObject({ enabled: false, peers: [] });
+  });
+
+  it("keep a peer's own turns per day when it is a whole number in range, and otherwise leave the default", () => {
+    issuePeerToken("machine", "Office PC", dir);
+    const raw = JSON.parse(readFileSync(mcpServeConfigPath(dir), "utf-8"));
+    const read = (turnsPerDay: unknown) => {
+      writeFileSync(mcpServeConfigPath(dir), JSON.stringify({ ...raw, peers: [{ ...raw.peers[0], turnsPerDay }] }));
+      return readMcpServeConfig(dir).peers[0];
+    };
+    expect(read(50).turnsPerDay).toBe(50);
+    expect(read(0).turnsPerDay).toBe(0);
+    for (const bad of [-1, 2.5, "50", MAX_PEER_TURNS_PER_DAY + 1, null]) expect(read(bad), String(bad)).not.toHaveProperty("turnsPerDay");
   });
 });
 

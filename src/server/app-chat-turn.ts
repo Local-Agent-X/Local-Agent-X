@@ -46,7 +46,7 @@ import { createHash } from "node:crypto";
 import { abortTurn } from "../session/turn-lock.js";
 import type { ServerContext } from "../server-context.js";
 import {
-  callerTurnClaims, fenceCallerText, isOwnerOnlyCommand, runCallerTurn, type CallerRefusal, type CallerTurnEvent,
+  callerTurnClaims, fenceCallerText, isCallerThreadName, isOwnerOnlyCommand, runCallerTurn, type CallerRefusal, type CallerTurnEvent,
 } from "./caller-turn.js";
 import { agentBindings } from "../session/agent-binding.js";
 import { listPersonalAgents } from "../agents/personal.js";
@@ -54,7 +54,6 @@ import { listPersonalAgents } from "../agents/personal.js";
 export const APP_CHAT_SESSION_PREFIX = "appchat-";
 export const APP_CHAT_LIMITS = { messageChars: 8_000, personaChars: 2_000, turnsPerMinute: 20, runningThreads: 2 } as const;
 
-const THREAD_NAME = /^[a-z0-9][a-z0-9_-]{0,31}$/;
 const claimTurn = callerTurnClaims(APP_CHAT_LIMITS, {
   rateLimited: `This app is sending messages too fast (${APP_CHAT_LIMITS.turnsPerMinute} a minute at most).`,
   tooManyThreads: `This app already has ${APP_CHAT_LIMITS.runningThreads} threads answering.`,
@@ -70,7 +69,7 @@ export type AppChatRefusal = CallerRefusal;
 export type AppChatEvent = CallerTurnEvent | { type: "agent"; id: string; name: string; icon?: string };
 
 export function isAppChatThread(thread: string): boolean {
-  return THREAD_NAME.test(thread);
+  return isCallerThreadName(thread);
 }
 
 /** The chat session that is this app's thread. The app id is hashed so the id
@@ -183,7 +182,7 @@ export async function runAppChatTurn(ctx: ServerContext, turn: AppChatTurn, send
     bridgeContext: appChatContext(turn.appId, turn.thread, turn.persona, turn.agent?.name),
     maxHistory: 30,
     sessionTitle: `${turn.appId}: ${turn.thread}`,
-  }, send, () => { if (turn.agent) send({ type: "agent", ...turn.agent }); });
+  }, send, { started: () => { if (turn.agent) send({ type: "agent", ...turn.agent }); } });
 }
 
 /** Stop the thread's running turn. False when none was running. */

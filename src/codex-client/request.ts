@@ -8,7 +8,7 @@ import { convertMessagesToInput } from "../codex-message-convert.js";
 import { DEFAULT_REASONING_EFFORT, type ReasoningEffort } from "../providers/reasoning-effort.js";
 import type { CodexTool } from "./types.js";
 import { withClientToolSearch } from "./client-tool-search.js";
-import { searchesOnProvider, withoutLaxSearch } from "../providers/provider-web-search.js";
+import { searchesOnProvider, withoutLaxSearch, type SearchLane } from "../providers/provider-web-search.js";
 
 /** OpenAI's own web search, run by the Responses API (providers/provider-web-search.ts).
  *  Checked live on the ChatGPT sign-in (2026-12-02): the model opened the page
@@ -81,6 +81,12 @@ export interface BuildBodyInput {
   reasoningEffort?: ReasoningEffort;
   /** The LAX session: its cache key keeps the conversation's prefix cached. */
   sessionId?: string;
+  /** The search lane this request is sent on (provider-web-search.ts):
+   *  "codex" for the ChatGPT sign-in, "xai" for xAI's Responses API. */
+  searchLane?: SearchLane;
+  /** False for a model that takes no reasoning settings: the request then
+   *  carries none. The ChatGPT sign-in's models all reason. */
+  reasoning?: boolean;
 }
 
 function effortForCodexModel(model: string, effort: ReasoningEffort): ReasoningEffort {
@@ -95,7 +101,7 @@ export function buildRequestBody(input: BuildBodyInput): Record<string, unknown>
   // tool_search on the client-run form, so a load never changes `tools`
   // (client-tool-search.ts).
   // A turn that searches on OpenAI's own search sends it in LAX's web_search's place.
-  const providerSearch = searchesOnProvider("codex", input.tools?.map((t) => t.name));
+  const providerSearch = searchesOnProvider(input.searchLane ?? "codex", input.tools?.map((t) => t.name));
   const view = withClientToolSearch(input.model, convertMessagesToInput(input.messages), providerSearch && input.tools ? withoutLaxSearch(input.tools) : input.tools);
   const tools: unknown[] | undefined = providerSearch ? [...(view.tools ?? []), OPENAI_SEARCH_TOOL] : view.tools;
   const body: Record<string, unknown> = {
@@ -104,7 +110,7 @@ export function buildRequestBody(input: BuildBodyInput): Record<string, unknown>
     instructions: input.systemPrompt,
     input: view.input,
     text: { verbosity: "medium" },
-    include: ["reasoning.encrypted_content"],
+    ...(input.reasoning === false ? {} : { include: ["reasoning.encrypted_content"] }),
     store: false,
     // Note: Codex subscription endpoint rejects max_output_tokens (400 error).
     // It has an internal cap we can't raise — means prompts must stay lean.
@@ -122,7 +128,7 @@ export function buildRequestBody(input: BuildBodyInput): Record<string, unknown>
     // a summary when the model actually runs a reasoning pass.
     // GPT-5.6 replaced the older "minimal" wire value with "low". Keep the
     // user-facing level stable while sending the model's accepted enum.
-    reasoning: { effort: reasoningEffort, summary: "auto" },
+    ...(input.reasoning === false ? {} : { reasoning: { effort: reasoningEffort, summary: "auto" } }),
     ...(input.sessionId ? { prompt_cache_key: promptCacheKey(input.sessionId) } : {}),
   };
 

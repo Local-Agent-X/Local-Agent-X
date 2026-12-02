@@ -30,7 +30,7 @@ export const LAX_SEARCH_TOOL = "web_search";
 export const PROVIDER_SEARCH_TOOL = "WebSearch";
 
 /** Each way LAX reaches a model. */
-export type SearchLane = "claude-cli" | "claude-api" | "codex" | "gemini" | "openai-compatible" | "ollama";
+export type SearchLane = "claude-cli" | "claude-api" | "codex" | "xai" | "gemini" | "openai-compatible" | "ollama";
 
 /** How each lane searches: the provider's own search (where it is added), or
  *  LAX's web_search and why the provider's cannot be used there. */
@@ -38,10 +38,12 @@ export const SEARCH_BY_LANE: Record<SearchLane, { provider: string } | { lax: st
   "claude-cli": { provider: "anthropic-client/stream-cli/cli-args.ts: the CLI's WebSearch tool" },
   "claude-api": { provider: "anthropic-client/stream-api.ts: the web_search server tool" },
   codex: { provider: "codex-client/request.ts: the Responses API web_search tool" },
+  xai: { provider: "providers/adapters/xai-responses.ts: Grok's web_search, on xAI's Responses API" },
   gemini: { provider: "canonical-loop/adapters/gemini-native-transport.ts: Google Search grounding" },
   "openai-compatible": {
     lax: "Chat Completions has no hosted search tool beside function tools: OpenAI's is on the Responses API "
-      + "(the ChatGPT sign-in lane, codex), xAI's is on its Responses API, and a local or custom endpoint has none",
+      + "(the ChatGPT sign-in lane, codex; an OpenAI API key stays on Chat Completions), and a local, "
+      + "Cerebras or custom endpoint has none",
   },
   ollama: { lax: "a local model has no provider to search for it" },
 };

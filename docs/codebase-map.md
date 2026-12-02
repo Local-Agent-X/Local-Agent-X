@@ -13,7 +13,7 @@ code lines (comments and blank lines are free; tiers, not raw counts, so trivial
 *Oversized*: non-test files over 350 code lines and functions (`file#function`) over 100 of
 their own — the source-hygiene caps; each is held at its size in `.code-size-ratchet`.
 
-**Totals:** 83 top-level dirs · 83 live · 0 with no live importer · 2412 non-test source files · 51 oversized · 292 nearing the size cap.
+**Totals:** 83 top-level dirs · 83 live · 0 with no live importer · 2413 non-test source files · 51 oversized · 291 nearing the size cap.
 
 ## Live directories (by how wired-in they are)
 
@@ -27,7 +27,7 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/workspace/` | 106 | 4 | M |  |
 | `src/canonical-loop/` | 104 | 315 | XL | 6 |
 | `src/util/` | 99 | 5 | S |  |
-| `src/providers/` | 82 | 29 | L | 1 |
+| `src/providers/` | 82 | 30 | L | 1 |
 | `src/memory/` | 77 | 166 | XL | 1 |
 | `src/data-lineage/` | 68 | 12 | L |  |
 | `src/browser/` | 60 | 100 | XL | 4 |
@@ -69,9 +69,9 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/app-scaffold/` | 12 | 7 | M |  |
 | `src/ari-kernel/` | 12 | 12 | M |  |
 | `src/whatsapp-bridge/` | 12 | 9 | M | 1 |
+| `src/codex-client/` | 11 | 7 | M |  |
 | `src/agent-guards/` | 10 | 14 | L |  |
 | `src/calendar/` | 10 | 10 | M |  |
-| `src/codex-client/` | 10 | 7 | M |  |
 | `src/plugin-system/` | 10 | 12 | L |  |
 | `src/bridge-voice/` | 9 | 6 | M |  |
 | `src/messaging-bridge/` | 9 | 4 | S |  |
@@ -519,7 +519,6 @@ job. Comments are free: never cut them to fit.
 - `src/protocols/index.ts#createCoreProtocolTools` — 70+ own code lines (cap 100)
 - `src/protocols/learned-review-drafting.ts#proposeReviewedProcedure` — 70+ own code lines (cap 100)
 - `src/protocols/stats-tools.ts#protocol_stats.execute` — 70+ own code lines (cap 100)
-- `src/providers/adapters/codex-cli.ts#CodexCliAdapter.stream` — 70+ own code lines (cap 100)
 - `src/providers/sanitize.ts#sanitizeHistory` — 70+ own code lines (cap 100)
 - `src/routes/autopilot.ts#handleAutopilotRoutes` — 70+ own code lines (cap 100)
 - `src/routes/bridges/auth/core-openai.ts#handleCoreAuthRoutes` — 70+ own code lines (cap 100)

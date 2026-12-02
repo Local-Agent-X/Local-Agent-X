@@ -26,6 +26,7 @@ import { extractToolCallsFromText } from "../tool-call-text-extractor.js";
 import { parseArgs } from "../tool-call-text-repair.js";
 import { createDegenerateStreamGuard, DEGENERATE_STOP, DEGENERATE_STREAM_STOP_REASON, isRuntimeDegenerateAbort } from "../stream-guards.js";
 import { forwardRetryNotice, withTransportRetry } from "../transport-retry.js";
+import type { TransportRetryNotice } from "../anthropic/types.js";
 import { chatTransportFor } from "./chat-transport.js";
 import type { ImageRepair } from "../image-repair/index.js";
 import type { ChatCompletionMessageParam } from "openai/resources/chat/completions.js";
@@ -43,6 +44,24 @@ export interface StreamOnceDeps {
   /** The adapter's image repair: a request refused for its images is
    *  changed and sent again (image-repair/). */
   images?: ImageRepair<ChatCompletionMessageParam>;
+}
+
+/**
+ * The provider at work with nothing for LAX to run yet: a tool call it is still
+ * writing (a heartbeat, so the run never reads as stalled) or a tool it ran
+ * itself (Grok's own web search, providers/adapters/xai-responses.ts), recorded
+ * and not dispatched. True when the chunk was one of those.
+ */
+function reportProviderWork(ev: StreamChunk | TransportRetryNotice, report: (r: AdapterReport) => void): boolean {
+  if (ev.type === "tool_input") {
+    report({ kind: "heartbeat", writing: ev.name });
+    return true;
+  }
+  if (ev.type === "mcp_activity") {
+    if (ev.toolName) report({ kind: "tool_observed", tool: ev.toolName });
+    return true;
+  }
+  return false;
 }
 
 export async function streamOnce(
@@ -125,10 +144,7 @@ export async function streamOnce(
         }
         continue;
       }
-      if (ev.type === "tool_input") {
-        report({ kind: "heartbeat", writing: ev.name });
-        continue;
-      }
+      if (reportProviderWork(ev, report)) continue;
       if (ev.type === "tool_call") {
         out.pendingToolCalls.push({ id: ev.id, name: ev.name, arguments: ev.arguments });
         report({ kind: "tool_call_requested", call: { toolCallId: ev.id, tool: ev.name, args: parseArgs(ev.arguments) } });

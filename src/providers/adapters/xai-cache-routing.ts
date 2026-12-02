@@ -14,7 +14,8 @@ import { createHash } from "node:crypto";
 
 export const XAI_CONVERSATION_HEADER = "x-grok-conv-id";
 
-function isXaiEndpoint(baseURL: string | undefined): boolean {
+/** Is this base URL xAI's API? */
+export function isXaiEndpoint(baseURL: string | undefined): boolean {
   if (!baseURL) return false;
   try {
     return new URL(baseURL).hostname === "api.x.ai";

@@ -21,6 +21,7 @@ import {
   type CodexStreamYield,
 } from "./types.js";
 import { buildHeaders, buildRequestBody } from "./request.js";
+import type { SearchLane } from "../providers/provider-web-search.js";
 import { fetchCodexOnce } from "./fetch-once.js";
 import {
   createCodexStreamState,
@@ -52,8 +53,14 @@ export async function* streamCodexResponse(params: {
    * instead of waiting for the 90s silence timeout to trip.
    */
   signal?: AbortSignal;
+  /** Another Responses API than the ChatGPT sign-in's (xAI's): its URL and
+   *  the headers it is sent with, the bearer included. */
+  endpoint?: { url: string; headers: Record<string, string> };
+  /** See BuildBodyInput. */
+  searchLane?: SearchLane;
+  reasoning?: boolean;
 }): AsyncGenerator<CodexStreamYield> {
-  const headers = buildHeaders(params.token, params.sessionId);
+  const headers = params.endpoint?.headers ?? buildHeaders(params.token, params.sessionId);
   const body = buildRequestBody({
     model: params.model,
     systemPrompt: params.systemPrompt,
@@ -62,10 +69,12 @@ export async function* streamCodexResponse(params: {
     toolChoice: params.toolChoice,
     reasoningEffort: params.reasoningEffort,
     sessionId: params.sessionId,
+    searchLane: params.searchLane,
+    reasoning: params.reasoning,
   });
 
   const res = await fetchCodexOnce({
-    url: CODEX_URL,
+    url: params.endpoint?.url ?? CODEX_URL,
     headers,
     body,
     signal: params.signal,

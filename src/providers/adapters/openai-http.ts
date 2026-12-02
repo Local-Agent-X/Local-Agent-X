@@ -18,6 +18,7 @@ import { createLogger } from "../../logger.js";
 import { resolveReasoningParam } from "./openai-param-support.js";
 import { isLocalOnlyMode, isLoopbackUrl } from "../../local-only-policy.js";
 import { cacheRoutingHeaders } from "./xai-cache-routing.js";
+import { searchesOnXai, xaiResponsesStream } from "./xai-responses.js";
 import { providerErrorFieldsOf } from "../../provider-error.js";
 import {
   isReasoningEffortRejection,
@@ -74,10 +75,25 @@ function assembleToolCallPieces(toolBuf: { id: string; name: string; arguments: 
   return writing;
 }
 
+/** The canonical toolChoice in the Chat Completions tool_choice shape. Only
+ *  meaningful when the request ships tools. */
+function chatCompletionsToolChoice(toolChoice: ProviderRequest["toolChoice"]) {
+  if (!toolChoice) return undefined;
+  if (toolChoice === "auto" || toolChoice === "required") return toolChoice;
+  // { type: "tool", name } → OpenAI wants { type: "function", function: { name } }
+  if (toolChoice.type === "tool" && toolChoice.name) {
+    return { type: "function" as const, function: { name: toolChoice.name } };
+  }
+  return undefined;
+}
+
 export class OpenAIHttpAdapter extends BaseAdapter {
   readonly name: string = "openai-http";
 
   async *stream(req: ProviderRequest): AsyncIterable<StreamChunk> {
+    // A Grok step that searches on Grok's own search: xAI runs it only on its
+    // Responses API (xai-responses.ts).
+    if (searchesOnXai(req)) { yield* xaiResponsesStream(req); return; }
     const strictFetch = strictFetchFor(req.baseURL);
     const client = new OpenAI({ apiKey: req.apiKey, baseURL: req.baseURL, defaultHeaders: cacheRoutingHeaders(req.baseURL, req.sessionId), ...CLIENT_RETRY, ...(strictFetch ? { fetch: strictFetch } : {}) });
     const useTools = !hasNoToolSupport(req.baseURL, req.model);
@@ -101,17 +117,7 @@ export class OpenAIHttpAdapter extends BaseAdapter {
     const maxTokensAllowed =
       resolvedMaxTokens !== undefined && !hasParamUnsupported(req.baseURL, req.model, "max_tokens");
 
-    // Translate canonical toolChoice → OpenAI Chat Completions tool_choice
-    // shape. Only meaningful when we're shipping tools this turn.
-    const openaiToolChoice = (() => {
-      if (!useTools || !req.toolChoice) return undefined;
-      if (req.toolChoice === "auto" || req.toolChoice === "required") return req.toolChoice;
-      // { type: "tool", name } → OpenAI wants { type: "function", function: { name } }
-      if (req.toolChoice.type === "tool" && req.toolChoice.name) {
-        return { type: "function" as const, function: { name: req.toolChoice.name } };
-      }
-      return undefined;
-    })();
+    const openaiToolChoice = useTools ? chatCompletionsToolChoice(req.toolChoice) : undefined;
 
     // Single source of truth for the create() body. Each retry branch flips
     // exactly one include-flag off rather than re-specifying the whole body,

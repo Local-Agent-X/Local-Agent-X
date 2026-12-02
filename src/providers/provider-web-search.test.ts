@@ -5,7 +5,7 @@
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterAll, afterEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
 
 const dataDir = mkdtempSync(join(tmpdir(), "lax-provider-search-"));
 const prevDataDir = process.env.LAX_DATA_DIR;
@@ -19,6 +19,8 @@ const { buildRequestBody, OPENAI_SEARCH_TOOL } = await import("../codex-client/r
 const { createCodexStreamState, processCodexEvent } = await import("../codex-client/stream-parse.js");
 const { isExternalIngestingTool } = await import("../data-lineage/external.js");
 const { keyStr } = await import("../anthropic-client/warm-pool/types.js");
+const { searchesOnXai } = await import("./adapters/xai-responses.js");
+const { openaiHttpAdapter } = await import("./adapters/openai-http.js");
 
 type Lane = import("./provider-web-search.js").SearchLane;
 
@@ -29,7 +31,7 @@ const LANES_OF: Record<(typeof PROVIDER_IDS)[number], Lane[]> = {
   codex: ["codex"],
   gemini: ["gemini"],
   openai: ["openai-compatible"],
-  xai: ["openai-compatible"],
+  xai: ["xai"],
   cerebras: ["openai-compatible"],
   "ollama-cloud": ["ollama"],
   local: ["openai-compatible", "ollama"],
@@ -44,7 +46,7 @@ function webAccess(mode: "strict" | "permissive"): void {
   writeFileSync(join(dataDir, "security.json"), JSON.stringify({ egressMode: mode }));
 }
 
-afterEach(() => webAccess("permissive"));
+afterEach(() => { webAccess("permissive"); vi.unstubAllGlobals(); });
 afterAll(() => {
   if (prevDataDir === undefined) delete process.env.LAX_DATA_DIR; else process.env.LAX_DATA_DIR = prevDataDir;
   rmSync(dataDir, { recursive: true, force: true });
@@ -125,6 +127,55 @@ describe("ChatGPT sign-in (codex)", () => {
     const out = [];
     for await (const y of processCodexEvent({ type: "response.output_item.done", item: { type: "web_search_call", action: { type: "search", query: "node" } } } as never, createCodexStreamState(), "gpt-6.2")) out.push(y);
     expect(out).toEqual([{ type: "provider_search", arguments: JSON.stringify({ type: "search", query: "node" }) }]);
+  });
+});
+
+describe("Grok (xAI)", () => {
+  const XAI = "https://api.x.ai/v1";
+  const req = (over: Record<string, unknown> = {}) => ({ apiKey: "tok", baseURL: XAI, model: "grok-4.7", systemPrompt: "sys", messages: [{ role: "user" as const, content: "hi" }], tools: TOOLS, sessionId: "s1", ...over });
+
+  it("a searching step goes to xAI's Responses API; another endpoint, a turn without search, or strict web access does not", () => {
+    expect(searchesOnXai(req() as never)).toBe(true);
+    expect(searchesOnXai(req({ baseURL: "https://api.openai.com/v1" }) as never)).toBe(false);
+    expect(searchesOnXai(req({ tools: [fn("read_file")] }) as never)).toBe(false);
+    webAccess("strict");
+    expect(searchesOnXai(req() as never)).toBe(false);
+  });
+
+  it("sends Grok's search in web_search's place over /v1/responses, and reads its search and tool call back", async () => {
+    const sse = [
+      { type: "response.output_item.done", item: { type: "web_search_call", action: { type: "search", query: "node" } } },
+      { type: "response.output_item.added", item: { type: "function_call", id: "fc_1", call_id: "call_1", name: "read_file" } },
+      { type: "response.function_call_arguments.done", item_id: "fc_1", arguments: "{}" },
+      { type: "response.completed", response: { status: "completed", output: [] } },
+    ].map((e) => `data: ${JSON.stringify(e)}\n\n`).join("");
+    const calls: Array<{ url: string; init: { body: string; headers: Record<string, string> } }> = [];
+    vi.stubGlobal("fetch", vi.fn(async (url: string, init: { body: string; headers: Record<string, string> }) => {
+      calls.push({ url, init });
+      return new Response(sse, { status: 200, headers: { "content-type": "text/event-stream" } });
+    }));
+    const chunks = [];
+    for await (const c of openaiHttpAdapter.stream(req() as never)) chunks.push(c);
+    expect(calls).toHaveLength(1);
+    expect(calls[0].url).toBe("https://api.x.ai/v1/responses");
+    expect(calls[0].init.headers.Authorization).toBe("Bearer tok");
+    expect(calls[0].init.headers["x-grok-conv-id"]).toMatch(/^[0-9a-f]{32}$/);
+    const body = JSON.parse(calls[0].init.body);
+    expect(body.tools.map((t: { name?: string; type: string }) => t.name ?? t.type)).toEqual(["read_file", "web_search"]);
+    expect(body.instructions).toBe("sys");
+    expect(chunks).toContainEqual({ type: "mcp_activity", toolName: "WebSearch", arguments: JSON.stringify({ type: "search", query: "node" }) });
+    expect(chunks.some((c) => c.type === "tool_call" && c.name === "read_file")).toBe(true);
+  });
+
+  it("a model that takes no reasoning settings gets none on the Responses API either", async () => {
+    let body: Record<string, unknown> = {};
+    vi.stubGlobal("fetch", vi.fn(async (_url: string, init: { body: string }) => {
+      body = JSON.parse(init.body);
+      return new Response("data: " + JSON.stringify({ type: "response.completed", response: { status: "completed", output: [] } }) + "\n\n", { status: 200 });
+    }));
+    for await (const _ of openaiHttpAdapter.stream(req({ model: "grok-4.20-0309-non-reasoning" }) as never)) { /* drain */ }
+    expect(body.reasoning).toBeUndefined();
+    expect(body.include).toBeUndefined();
   });
 });
 

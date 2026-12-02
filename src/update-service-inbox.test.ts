@@ -75,3 +75,22 @@ describe("update availability in the inbox", () => {
     expect(updates()[0].resolvedAt).toBeDefined();
   });
 });
+
+describe("the ready flag", () => {
+  const gate = { ok: true, skipped: false, durationMs: 0, detail: "" };
+  const prepared = (upstream: string) => ({
+    route: "git" as const, base: "a".repeat(40), target: upstream, upstream, preparedAt: 0,
+    gates: { deps: gate, build: gate, bind: gate, smoke: gate },
+    worktree: "update-x", worktreePath: "/tmp/update-x", branch: "update/x", depsChanged: false, desktopBuilt: false,
+  });
+
+  it("is set only when the prepared update is the newest on offer, not one a later push superseded", async () => {
+    const { stageReady, takeReady } = await import("./update-staging.js");
+    await stageReady(prepared(`def5678${"0".repeat(33)}`), async () => {});
+    expect((await checkForUpdate(true)).ready).toBe(true);
+
+    git.remoteCommit = "fff0000";
+    expect((await checkForUpdate(true)).ready).toBeUndefined();
+    takeReady();
+  });
+});

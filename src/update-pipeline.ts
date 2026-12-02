@@ -33,7 +33,7 @@ import { landGitUpdate } from "./update-git-land.js";
 
 import { readyUpdate, takeReady, type StagedGitUpdate, type StagedRollingUpdate } from "./update-staging.js";
 import { beginUpdateProgress, endUpdateProgress, updateProgressActive } from "./update-progress.js";
-import { discardStaged } from "./update-background.js";
+import { discardStaged, newestPublishedCommit } from "./update-background.js";
 
 export { validateExtractedUpdate } from "./update-extracted-validation.js";
 export type { ExtractValidation } from "./update-extracted-validation.js";
@@ -155,6 +155,16 @@ export async function landPreparedUpdate(installDir: string): Promise<(GitUpdate
   const staged = takeReady();
   try {
     if (!staged) return null;
+    // A newer version published after this one was prepared: landing it would
+    // leave the user one update behind, asked to update again right after the
+    // restart. Discard it; the full path installs the newest. When the check
+    // itself fails (offline), what is ready is still the newest we know of.
+    const newest = await newestPublishedCommit(installDir).catch(() => null);
+    if (newest && newest !== staged.upstream) {
+      logger.info(`[update] prepared ${staged.upstream.slice(0, 7)} is superseded by ${newest.slice(0, 7)}; installing the newest`);
+      await discardStaged(staged).catch(() => { /* swept at next boot */ });
+      return null;
+    }
     // Prepared already: the bar covers the install alone, 0 → 100 %. A click that
     // joined a preparation still running keeps that run's full bar.
     if (!updateProgressActive()) beginUpdateProgress("installing", Date.now(), ["land"]);

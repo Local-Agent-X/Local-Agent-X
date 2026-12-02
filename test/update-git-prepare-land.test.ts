@@ -145,6 +145,22 @@ describe("the click lands what was prepared in the background", () => {
     expect(readyUpdate()).toBeNull();
   });
 
+  it("discards a prepared update a newer push superseded, so one click installs the newest", async () => {
+    const { landPreparedUpdate } = await import("../src/update-pipeline.js");
+    const { stageReady, readyUpdate } = await import("../src/update-staging.js");
+    g(live, ["reset", "--hard", "origin/main"]);
+    const before = g(live, ["rev-parse", "HEAD"]);
+    pushChange("a.txt", "older\n");
+    const prepared = await prepareGitUpdate(live, "tok", "test");
+    await stageReady(prepared.staged!, async () => {});
+    pushChange("a.txt", "newer\n");
+
+    expect(await landPreparedUpdate(live)).toBeNull();
+    expect(g(live, ["rev-parse", "HEAD"])).toBe(before);
+    expect(readyUpdate()).toBeNull();
+    expect(existsSync(prepared.staged!.worktreePath)).toBe(false);
+  });
+
   it("returns null, so the click runs the full path, when the prepared one no longer fits", async () => {
     const { landPreparedUpdate } = await import("../src/update-pipeline.js");
     const { stageReady, readyUpdate } = await import("../src/update-staging.js");

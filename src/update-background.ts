@@ -50,6 +50,15 @@ async function isGitCheckout(cwd: string): Promise<boolean> {
   try { await execGit(composeGitArgs("rev-parse --short HEAD"), { cwd }); return true; } catch { return false; }
 }
 
+/** The newest published commit, in full: origin/main after a fetch, or the rolling pointer. */
+export async function newestPublishedCommit(cwd: string): Promise<string> {
+  if (await isGitCheckout(cwd)) {
+    await execGit(composeGitArgs("fetch origin main --quiet"), { cwd, timeout: 30_000 });
+    return (await execGit(composeGitArgs("rev-parse origin/main"), { cwd })).trim();
+  }
+  return (await new OTAManager().resolveRollingTarget()).commit;
+}
+
 /** The newest target and when it was published, or null when there is none to prepare. */
 async function newestTarget(git: boolean, cwd: string): Promise<{ target: string; publishedAt: number } | null> {
   if (git) {

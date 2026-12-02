@@ -147,7 +147,13 @@ async function withNativeRuntimeCheck(result: UpdateCheckResult): Promise<Update
 export async function checkForUpdate(force = false): Promise<UpdateCheckResult> {
   const result = await checkForUpdateOnce(force);
   noteUpdateInInbox(result);
-  return result.updateAvailable && readyUpdate() !== null ? { ...result, ready: true } : result;
+  return result.updateAvailable && preparedIsNewest(result) ? { ...result, ready: true } : result;
+}
+
+/** The prepared update is the one on offer, not an older one a newer push superseded. */
+function preparedIsNewest(result: UpdateCheckResult): boolean {
+  const prepared = readyUpdate();
+  return prepared !== null && result.remoteCommit !== "" && prepared.upstream.startsWith(result.remoteCommit);
 }
 
 /** One inbox item per available version; once the install is current an

@@ -73,6 +73,29 @@ describe("/api/rooms", () => {
     expect((await call("GET", "/api/rooms", undefined)).body.rooms).toHaveLength(1);
   });
 
+  it("makes a room with only a goal, and a daily cap of the user's choosing", async () => {
+    const { status, body } = await call("POST", "/api/rooms", { title: "Sale", goal: "Get the shop ready for the sale", members: [], dailyTokenCap: 250_000 });
+    expect(status).toBe(200);
+    expect(body.room).toMatchObject({ goal: "Get the shop ready for the sale", members: [], dailyTokenCap: 250_000 });
+    expect((await call("POST", "/api/rooms", { title: "Tiny", goal: "x", dailyTokenCap: 50 })).status).toBe(400);
+  });
+
+  it("keeps a helper as an agent of the user's own: its own chat, its role's instructions, a member of the room", async () => {
+    const made = (await call("POST", "/api/rooms", { title: "Sale", goal: "Get ready", members: [bob] })).body.room!;
+    const helper = roomStore().addHelper(made.id, { name: "Price checker", roleId: "builtin-researcher", job: "Compares our sale prices with the other shops" })!;
+    expect((await call("POST", `/api/rooms/${made.id}/helpers/${helper.id}/keep`, {}, "agent")).status).toBe(403);
+    const kept = await call("POST", `/api/rooms/${made.id}/helpers/${helper.id}/keep`, {});
+    expect(kept.status).toBe(200);
+    const agent = (kept.body as unknown as { agent: { id: string; name: string; chatId: string; instructions: string } }).agent;
+    expect(agent.name).toBe("Price checker");
+    expect(agent.instructions).toBe(store.get("builtin-researcher")!.systemPrompt);
+    expect(saved.has(agent.chatId)).toBe(true);
+    const room = roomStore().get(made.id)!;
+    expect(room.helpers).toEqual([]);
+    expect(room.members).toEqual([bob, agent.id]);
+    expect((await call("POST", `/api/rooms/${made.id}/helpers/${helper.id}/keep`, {})).status).toBe(404);
+  });
+
   it("refuses a room with no name, no agents, someone who is not the user's agent, or a hand-off limit out of range", async () => {
     expect((await call("POST", "/api/rooms", { title: " ", members: [bob] })).status).toBe(400);
     expect((await call("POST", "/api/rooms", { title: "Empty", members: [] })).status).toBe(400);
@@ -104,13 +127,21 @@ describe("/api/rooms", () => {
 });
 
 describe("a message in a room's chat", () => {
-  it("is written to the room and ends the sender's turn, without the main agent", async () => {
+  it("that @mentions an agent is written to the room and ends the sender's turn, without the main agent", async () => {
     const made = (await call("POST", "/api/rooms", { title: "Shop week", members: [bob] })).body.room!;
     const taken = vi.fn();
-    expect(await takeRoomMessage(ctx, made.chatId, "morning all", taken)).toBe(true);
+    expect(await takeRoomMessage(ctx, made.chatId, "@Bob morning", taken)).toBe(true);
     expect(taken).toHaveBeenCalledOnce();
-    expect(saved.get(made.chatId)!.messages[0]).toEqual({ role: "user", content: "morning all" });
+    expect(saved.get(made.chatId)!.messages[0]).toEqual({ role: "user", content: "@Bob morning" });
     expect(broadcastAll).toHaveBeenCalledWith({ type: "history_changed", sessionId: made.chatId });
+  });
+
+  it("that @mentions no one is left to the turn: the main agent leads the room", async () => {
+    const made = (await call("POST", "/api/rooms", { title: "Shop week", goal: "Get ready for the sale", members: [] })).body.room!;
+    const taken = vi.fn();
+    expect(await takeRoomMessage(ctx, made.chatId, "what's left to do?", taken)).toBe(false);
+    expect(taken).not.toHaveBeenCalled();
+    expect(saved.get(made.chatId)!.messages).toEqual([]);
   });
 
   it("any other chat's is left to the main agent", async () => {

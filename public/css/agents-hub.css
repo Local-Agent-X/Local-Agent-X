@@ -92,3 +92,11 @@
 .hub-room-faces span:first-child{margin-left:0}
 .hub-room-name{font-weight:600;font-size:.82rem}
 .hub-room-who{margin-left:auto;font-size:.72rem;color:var(--muted)}
+
+/* A room's chat: its goal and helpers above the composer (rooms.js) */
+.room-strip{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:0 0 8px;padding:8px 12px;border:1px solid var(--border);border-radius:10px;background:var(--surface);font-size:.76rem;color:var(--text)}
+.room-strip-goal{flex:1;min-width:200px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.room-strip-btn{background:none;border:1px solid var(--border);border-radius:8px;padding:3px 9px;font-size:.72rem;color:var(--accent);cursor:pointer;font-family:var(--font)}
+.room-strip-btn:hover{border-color:var(--accent-dim)}
+.room-strip-btn:disabled{opacity:.5;cursor:default}
+.room-helper{display:inline-flex;align-items:center;gap:6px;background:var(--surface-2);border-radius:8px;padding:2px 2px 2px 8px}

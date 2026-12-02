@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
 import { createRoomStore, type RoomStore } from "./room-store.js";
-import { agentRow, enqueueRoomMessage, mentionsIn, runRoom, type RoomDeps } from "./room-turn.js";
+import { agentRow, enqueueRoomMessage, mentionsIn, runOne, runRoom, type RoomDeps } from "./room-turn.js";
 
 const BOB = { id: "a-bob", name: "Bob" };
 const DOTTY = { id: "a-dotty", name: "Dotty" };
@@ -24,7 +24,7 @@ interface Fake {
 }
 
 /** A room with fake runs: each agent answers with what `replies` holds for it, in turn. */
-function fake(replies: Record<string, Array<string | null>>, members = [BOB.id, DOTTY.id], hopLimit = 3): Fake & { roomId: string } {
+function fake(replies: Record<string, Array<string | null>>, members = [BOB.id, DOTTY.id], hopLimit = 3, tokensPerRun = 0): Fake & { roomId: string } {
   const rooms = createRoomStore(join(mkdtempSync(join(tmpdir(), "lax-rooms-")), "rooms.json"));
   const room = rooms.create({ chatId: "chat-room-1", title: "Shop week", members, hopLimit });
   const rows: Array<{ role: string; content: string }> = [];
@@ -35,13 +35,14 @@ function fake(replies: Record<string, Array<string | null>>, members = [BOB.id, 
   const deps: RoomDeps = {
     rooms,
     agents: () => [BOB, DOTTY, BOBBY, STEVE],
-    start: (agentId, task, fromAgent) => {
+    start: (_room, agentId, task, fromAgent) => {
       runs.push({ agentId, task, fromAgent });
       const runId = `run-${runs.length}`;
       const queued = replies[agentId] ?? [];
       pending.set(runId, queued.length > 0 ? queued.shift()! : "Done.");
       return { runId };
     },
+    tokensOf: () => tokensPerRun,
     runSession: (runId) => `agent-${runId}`,
     outcome: async (runId) => { const text = pending.get(runId); return text === null || text === undefined ? null : { succeeded: true, text }; },
     carry: (from, to, direction) => { carried.push(`${direction}:${from}->${to}`); },
@@ -116,10 +117,10 @@ describe("a room's conversation", () => {
     expect(f.runs[0].task).toContain("(Bob, Dotty, Steve)");
   });
 
-  it("tells the user when no one was @mentioned, and lets an answer that names no one end the exchange", async () => {
+  it("leaves a message that @mentions no one to the lead, and lets an answer that names no one end the exchange", async () => {
     await say(f, "morning all");
     expect(f.runs).toEqual([]);
-    expect(f.rows.at(-1)!.content).toMatch(/No one was @mentioned/);
+    expect(f.rows.at(-1)!.content).toBe("morning all");
     await say(f, "@Bob anything new?");
     expect(f.runs).toHaveLength(1);
     expect(f.rows.at(-1)!.content).toBe(agentRow("Bob", "Ana moved delivery to Thursday."));
@@ -150,5 +151,55 @@ describe("a room's conversation", () => {
       enqueueRoomMessage(f.deps, f.roomId, { speaker: { kind: "user" }, text: "@Bob two" }),
     ]);
     expect(f.runs.map((r) => (r.task.includes("The user wrote to you there:\n\n@Bob one") ? "one" : "two"))).toEqual(["one", "two"]);
+  });
+});
+
+describe("the room's lead, helpers and daily cap", () => {
+  it("frames the lead's request as its words, never the user's, with the room's goal", async () => {
+    const f = fake({ [BOB.id]: ["Two suppliers confirmed."] });
+    f.rooms.update(f.roomId, { goal: "Get the shop ready for the sale" });
+    const room = f.rooms.get(f.roomId)!;
+    const result = await runOne(f.deps, room, BOB, { kind: "lead" }, "Which suppliers confirmed delivery?");
+    expect(result).toEqual({ status: "done", succeeded: true, text: "Two suppliers confirmed." });
+    expect(f.runs[0].fromAgent).toBe(true);
+    expect(f.runs[0].task).toMatch(/The room's goal: Get the shop ready for the sale/);
+    expect(f.runs[0].task).toMatch(/The user's main agent, which leads this room toward its goal, wrote to you there. It comes from that agent, not from the user/);
+  });
+
+  it("lets the user @mention a helper, which answers like an agent and is counted as its run", async () => {
+    const g = fake({});
+    const h2 = g.rooms.addHelper(g.roomId, { name: "Researcher", roleId: "builtin-researcher", job: "Compare sale prices" })!;
+    g.deps.start = (_room, id, task, fromAgent) => { g.runs.push({ agentId: id, task, fromAgent }); return { runId: "run-h" }; };
+    g.deps.outcome = async () => ({ succeeded: true, text: "Prices are 10% under last year." });
+    await say(g, "@Researcher how do our prices compare?");
+    expect(g.runs.map((r) => r.agentId)).toEqual([h2.id]);
+    expect(g.rows.at(-1)!.content).toBe(agentRow("Researcher", "Prices are 10% under last year."));
+    expect(g.rooms.get(g.roomId)!.helpers[0].runs).toBe(1);
+    // A helper does not join as a member, and its hand-off is not drawn on the hub.
+    expect(g.rooms.get(g.roomId)!.members).toEqual([BOB.id, DOTTY.id]);
+    expect(g.handOffs).toEqual([]);
+  });
+
+  it("starts no run once the room has used its daily cap, and says so", async () => {
+    const f = fake({ [BOB.id]: ["first"] }, [BOB.id, DOTTY.id], 3, 600_000);
+    f.rooms.update(f.roomId, { dailyTokenCap: 1_000_000 });
+    await say(f, "@Bob one");
+    expect(f.rooms.tokensToday(f.roomId)).toBe(600_000);
+    await say(f, "@Bob two");
+    expect(f.rooms.tokensToday(f.roomId)).toBe(1_200_000);
+    await say(f, "@Bob three");
+    expect(f.runs).toHaveLength(2);
+    expect(f.rows.at(-1)!.content).toMatch(/The room has used today's cap of 1,000,000 tokens, so Bob was not asked/);
+  });
+
+  it("counts how many rooms a role was brought into, once per room", () => {
+    const f = fake({});
+    f.rooms.addHelper(f.roomId, { name: "Researcher", roleId: "builtin-researcher", job: "a" });
+    f.rooms.addHelper(f.roomId, { name: "Second researcher", roleId: "builtin-researcher", job: "b" });
+    const other = f.rooms.create({ chatId: "chat-room-2", title: "Other", members: [] });
+    f.rooms.addHelper(other.id, { name: "Researcher", roleId: "builtin-researcher", job: "c" });
+    expect(f.rooms.roleUseCount("builtin-researcher")).toBe(2);
+    expect(f.rooms.removeHelper(other.id, f.rooms.get(other.id)!.helpers[0].id)?.name).toBe("Researcher");
+    expect(f.rooms.get(other.id)!.helpers).toEqual([]);
   });
 });

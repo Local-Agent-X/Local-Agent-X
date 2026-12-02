@@ -23,6 +23,7 @@ import {
   type ProductBuildTurn,
 } from "./product-build-routing.js";
 import { deviceToolNamesFor } from "./device-tools.js";
+import { roomToolNamesFor } from "../../rooms/room-lead.js";
 import { owedToolNamesFor, requiredToolFor } from "./session-owed-tools.js";
 import { inSessionOrder, rememberSessionTools, sessionToolsOf } from "./session-tool-memory.js";
 import { boundAgentOf, boundAgentToolRefusal } from "../../session/agent-binding.js";
@@ -128,7 +129,7 @@ async function sessionKitTools(input: ToolSelectionInput, tier: Tier): Promise<T
   const kit = boundAgentOf(input.sessionId)
     ? input.allAgentTools.filter((t) => !boundAgentToolRefusal(t.name, input.sessionId)).map((t) => t.name)
     : selectKit(CODE_SESSION_KIT);
-  const names = new Set([...kit, ...(sessionToolsOf(input.sessionId) ?? []), ...deviceToolNamesFor(input.sessionId), ...owedToolNamesFor(input.sessionId)]);
+  const names = new Set([...kit, ...(sessionToolsOf(input.sessionId) ?? []), ...deviceToolNamesFor(input.sessionId), ...roomToolNamesFor(input.sessionId), ...owedToolNamesFor(input.sessionId)]);
   let tools = withUndoCounterparts(input.allAgentTools.filter((t) => names.has(t.name)), input.allAgentTools);
   // Compaction only, at the set's own size. Handing it the catalog made it
   // fill the set from the tier's essentials instead: a local model's code
@@ -160,10 +161,10 @@ async function withSessionUnion(input: ToolSelectionInput, picked: ToolDefinitio
   const { modelToolRouting } = await import("../../local-runtimes/model-profile.js");
   const sticky = tier === "strong" || modelToolRouting(input.resolvedModel, { provider: input.resolvedProvider, tier }) === "mission";
   const known = sticky ? sessionToolsOf(input.sessionId) : undefined;
-  // A phone app's session always has the device tools (device-tools.ts),
-  // and any session the tools something is waiting on it to call
-  // (session-owed-tools.ts).
-  const union = new Set([...(known ?? []), ...tools.map(t => t.name), ...deviceToolNamesFor(input.sessionId), ...owedToolNamesFor(input.sessionId)]);
+  // A phone app's session always has the device tools (device-tools.ts), a
+  // room its lead's tools (rooms/room-lead.ts), and any session the tools
+  // something is waiting on it to call (session-owed-tools.ts).
+  const union = new Set([...(known ?? []), ...tools.map(t => t.name), ...deviceToolNamesFor(input.sessionId), ...roomToolNamesFor(input.sessionId), ...owedToolNamesFor(input.sessionId)]);
   tools = input.allAgentTools.filter(t => union.has(t.name));
   // The tier's DESCRIPTION compaction at the final set's own size, so every
   // pick survives (711f2cd6). Applied after the union so the bytes are a

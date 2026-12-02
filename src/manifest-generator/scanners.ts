@@ -45,7 +45,7 @@ export function scanAgentTabs(): TabEntry[] {
   return [
     { name: "Your agents", id: "hub-grid", description: "Personal agents, their drafts, New agent" },
     { name: "Agent page", id: "hub-agent", description: "Chat, drafts, jobs, settings, activity" },
-    { name: "Rooms", id: "hub-rooms", description: "Chats where @mentioned agents answer" },
+    { name: "Rooms", id: "hub-rooms", description: "Goals worked on with your agents" },
     { name: "Roles for hand-offs", id: "hub-roles", description: "Role templates chats hand work to" },
     { name: "All runs", id: "hub-runs", description: "Every run, filterable by status" },
   ];

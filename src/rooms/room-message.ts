@@ -1,9 +1,14 @@
 /**
  * A message the user sends in a room. Every chat message, from the desktop,
- * the phone or a bridge, comes through runChatTurn; a room's is taken here
- * instead of starting the main agent's turn: it is written to the room, the
- * sending window's turn is closed at once, and the room's agents answer in the
- * background (room-turn.ts), each reply posted to the room as it comes.
+ * the phone or a bridge, comes through runChatTurn. One that @mentions the
+ * room's agents or helpers is taken here: it is written to the room, the
+ * sending window's turn is closed at once, and those agents answer in the
+ * background (room-turn.ts), each reply posted to the room as it comes. Any
+ * other message is left to the turn: the user's main agent leading the room
+ * (room-lead.ts).
+ *
+ * `roomRunDeps` is how the server runs a room's agents and helpers, shared by
+ * this path and the lead's tools.
  */
 import type { ServerContext } from "../server-context.js";
 import { listPersonalAgents } from "../agents/personal.js";
@@ -12,8 +17,10 @@ import { ASK_WAIT_MS, awaitRunOutcome } from "../agents/personal-tools.js";
 import { carryAnswerLineage, carryRequestLineage } from "../agents/personal-ask-lineage.js";
 import { announceHandOff } from "../agents/personal-asks.js";
 import { readRecentSessionMessages } from "../ops/session-bridge.js";
+import { invokeAgent } from "../agents/invoke.js";
+import { AgentRunStore } from "../agent-store/index.js";
 import { roomStore } from "./room-store.js";
-import { enqueueRoomMessage, type RoomDeps } from "./room-turn.js";
+import { enqueueRoomMessage, mentionsIn, targetsOf, type RoomDeps } from "./room-turn.js";
 
 type SessionCtx = Pick<ServerContext, "getOrCreateSession" | "saveSession" | "flushSession" | "broadcastAll">;
 
@@ -30,31 +37,48 @@ async function appendRow(ctx: SessionCtx, chatId: string, role: "user" | "assist
   ctx.broadcastAll({ type: "history_changed", sessionId: chatId });
 }
 
-/** The room's agents, runs and posting, as the server has them. */
-export function roomDeps(ctx: SessionCtx): RoomDeps {
+/** Start one run in the room: one of the user's agents as itself, or a helper as its role. */
+function startInRoom(room: Parameters<RoomDeps["start"]>[0], targetId: string, task: string, fromAgent: boolean): { runId: string } {
+  const helper = room.helpers.find((h) => h.id === targetId);
+  // A helper's run reports in the room, like any agent a chat spawns.
+  if (helper) return { runId: invokeAgent(helper.roleId, task, { parentSessionId: room.chatId, nameOverride: helper.name }).runId };
+  // A task another agent's words started is the harness's, never mined for the user's constraints.
+  return startPersonalAgentRun({ agentId: targetId, task, appAuthored: fromAgent });
+}
+
+/** The room's agents and runs as the server has them; posting needs a server context (`roomDeps`). */
+export function roomRunDeps(): RoomDeps {
   return {
     rooms: roomStore(),
     agents: () => listPersonalAgents().map(({ id, name }) => ({ id, name })),
-    // A task another agent's words started is the harness's, never mined for the user's constraints.
-    start: (agentId, task, fromAgent) => startPersonalAgentRun({ agentId, task, appAuthored: fromAgent }),
+    start: startInRoom,
+    tokensOf: (runId) => AgentRunStore.getInstance().get(runId)?.tokensUsed ?? 0,
     runSession: runSessionOf,
     outcome: (runId) => awaitRunOutcome(runId, ASK_WAIT_MS),
     carry: (from, to, direction) => { if (direction === "request") carryRequestLineage(from, to); else carryAnswerLineage(from, to); },
     history: (chatId) => readRecentSessionMessages(chatId).map((m) => ({ role: String(m.role), content: textOf(m.content) })),
-    post: (chatId, content) => appendRow(ctx, chatId, "assistant", content),
+    post: async () => { throw new Error("posting to a room needs the server's sessions (roomDeps)"); },
     handOff: announceHandOff,
   };
 }
 
+/** The room's agents, runs and posting, as the server has them. */
+export function roomDeps(ctx: SessionCtx): RoomDeps {
+  return { ...roomRunDeps(), post: (chatId, content) => appendRow(ctx, chatId, "assistant", content) };
+}
+
 /**
- * If `sessionId` is a room, take the user's message: write it, end the
- * sender's turn (`taken`), and hand it to the room's agents. True when it was a room's.
+ * If `sessionId` is a room and the message @mentions its agents or helpers,
+ * take it: write it, end the sender's turn (`taken`), and hand it to them.
+ * True when taken; anything else is the lead's turn.
  */
 export async function takeRoomMessage(ctx: SessionCtx, sessionId: string, message: string, taken: () => void): Promise<boolean> {
   const room = roomStore().ofChat(sessionId);
   if (!room) return false;
+  const deps = roomDeps(ctx);
+  if (mentionsIn(message, targetsOf(deps, room)).length === 0) return false;
   await appendRow(ctx, sessionId, "user", message);
   taken();
-  void enqueueRoomMessage(roomDeps(ctx), room.id, { speaker: { kind: "user" }, text: message });
+  void enqueueRoomMessage(deps, room.id, { speaker: { kind: "user" }, text: message });
   return true;
 }

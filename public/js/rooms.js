@@ -1,12 +1,12 @@
-// ── Rooms: the user and some of their agents in one chat ──
+// ── Rooms: the user and some of their agents working in one chat ──
 //
-// A room (src/rooms/) is a chat where the user talks with several of their
-// personal agents at once. An agent answers when @mentioned, by the user or by
-// another agent; after the room's hand-off limit the word comes back to the
-// user. The server runs that; this module lists the rooms (the sidebar's
-// Agents side, under the agents, and the Agents hub), makes one, and keeps a
-// room's chat out of Conversations. In a room's chat the composer says how to
-// ask an agent.
+// A room (src/rooms/) is a chat with a goal, which the user's main agent leads
+// with their agents and the helpers it brings in; an agent @mentioned (by the
+// user or another agent) answers directly. The server runs that; this module
+// lists the rooms (the sidebar's Agents side, under the agents, and the Agents
+// hub), makes and edits one, keeps a room's chat out of Conversations, and in
+// a room's chat shows its goal and helpers above the composer, each helper
+// with a button to keep it as an agent of the user's own.
 //
 // The server is the record (GET/POST/PATCH/DELETE /api/rooms); the list is
 // re-read on `settings_changed {rooms}` (chat-ws-handler-misc.js).
@@ -65,6 +65,7 @@ var laxRooms = (function () {
   /** The sidebar's rooms, under the agents. */
   function renderSection() {
     paintComposer();
+    paintStrip();
     var list = document.getElementById('rooms-list');
     if (!list) return;
     list.textContent = '';
@@ -93,49 +94,98 @@ var laxRooms = (function () {
     var room = a ? ofChat(a.id) : null;
     if (room) {
       if (input.dataset[PLACEHOLDER_KEY] === undefined) input.dataset[PLACEHOLDER_KEY] = input.placeholder || '';
-      var names = memberNames(room);
-      input.placeholder = 'Message the room. @' + (names[0] || 'name') + ' asks an agent';
+      input.placeholder = 'Tell the room what you need (its lead answers), or @ an agent';
     } else if (input.dataset[PLACEHOLDER_KEY] !== undefined) {
       input.placeholder = input.dataset[PLACEHOLDER_KEY];
       delete input.dataset[PLACEHOLDER_KEY];
     }
   }
 
-  /** The + : a name, the agents in it, and how many hand-offs before it is the user's turn again. */
-  function create() {
-    if (typeof apiFetch !== 'function' || !window.laxPersonalAgents) return;
+  /** The agents to tick in a room's card: on for the room's members. */
+  function agentPicker(box, members) {
     var u = ui();
-    var box = u.card('New room');
-    box.appendChild(u.el('div', 'collab-card-note', 'A chat with several of your agents. Each keeps its own instructions, connectors and approval rules. An agent answers when you @mention it, and can @mention another; after the hand-off limit it is your turn again. @mentioning an agent who is not in the room brings it in.'));
-    var name = u.field(box, 'Name', u.input('', 'Shop week', 80));
     var pick = u.el('div', 'agent-connectors');
-    box.appendChild(u.el('div', 'agent-card-section', 'Agents in it'));
+    box.appendChild(u.el('div', 'agent-card-section', 'Your agents in it (optional)'));
     box.appendChild(pick);
     var agents = window.laxPersonalAgents.list();
-    if (agents.length === 0) pick.appendChild(u.el('div', 'collab-card-note', 'Make an agent first: a room is for your agents.'));
+    if (agents.length === 0) pick.appendChild(u.el('div', 'collab-card-note', 'You have no agents yet. With a goal, the room brings in helpers for what the work needs.'));
     agents.forEach(function (agent) {
       var row = u.el('label', 'agent-connector-row');
       var tick = u.el('input');
       tick.type = 'checkbox';
       tick.value = agent.id;
+      tick.checked = members.indexOf(agent.id) !== -1;
       row.appendChild(tick);
       row.appendChild(u.el('span', 'agent-connector-name', (agent.icon ? agent.icon + ' ' : '') + agent.name));
       pick.appendChild(row);
     });
-    var hops = u.field(box, 'Hand-offs between agents before it is your turn again', u.input('3', '3', 2));
-    var actions = u.actions(box, 'Create');
+    return function () {
+      return Array.prototype.filter.call(pick.querySelectorAll('input[type=checkbox]'), function (t) { return t.checked; }).map(function (t) { return t.value; });
+    };
+  }
+
+  /** The + (a new room), or a room's settings: its name, goal, agents, hand-offs and daily cap. */
+  function create(room) {
+    if (typeof apiFetch !== 'function' || !window.laxPersonalAgents) return;
+    var u = ui();
+    var box = u.card(room ? room.title + ' settings' : 'New room');
+    box.appendChild(u.el('div', 'collab-card-note', 'Give the room a goal and your main agent leads it: it works out what the job needs, asks your agents, and brings in helpers (a Researcher, a Designer, …) when none of yours fits; you can keep a helper as an agent of your own. Write @ and an agent\u2019s name to ask one directly. Each agent keeps its own rules: anything it would send, post or delete waits for your yes.'));
+    var name = u.field(box, 'Name', u.input(room ? room.title : '', 'Shop week', 80));
+    var goal = u.field(box, 'Goal', u.area(room ? room.goal : '', 'Get the shop ready for Saturday\u2019s sale', 3, 2000));
+    var members = agentPicker(box, room ? room.members : []);
+    var hops = u.field(box, 'Hand-offs between agents before it is your turn again', u.input(String(room ? room.hopLimit : 3), '3', 2));
+    var cap = u.field(box, 'Tokens its agents and helpers may use a day', u.input(String(room ? room.dailyTokenCap : 1000000), '1000000', 10));
+    var actions = u.actions(box, room ? 'Save' : 'Create');
     actions.primary.addEventListener('click', function () {
-      var members = Array.prototype.filter.call(pick.querySelectorAll('input[type=checkbox]'), function (t) { return t.checked; }).map(function (t) { return t.value; });
-      var body = { title: name.value.trim(), members: members, hopLimit: Number(hops.value.trim() || '3') };
-      u.send('POST', '/api/rooms', body, actions).then(function (data) {
+      var body = { title: name.value.trim(), goal: goal.value.trim(), members: members(), hopLimit: Number(hops.value.trim() || '3'), dailyTokenCap: Number(cap.value.replace(/[,\s]/g, '') || '1000000') };
+      var path = room ? '/api/rooms/' + encodeURIComponent(room.id) : '/api/rooms';
+      u.send(room ? 'PATCH' : 'POST', path, body, actions).then(function (data) {
         if (!data || !data.room) return;
         u.closeCard();
-        rooms.push(data.room);
-        openRoom(data.room);
+        if (!room) { rooms.push(data.room); openRoom(data.room); }
         refresh();
       });
     });
     name.focus();
+  }
+
+  /** Keep a helper as an agent of the user's own (routes/agents/rooms.ts). */
+  function keepHelper(room, helper, button) {
+    button.disabled = true;
+    apiFetch('/api/rooms/' + encodeURIComponent(room.id) + '/helpers/' + encodeURIComponent(helper.id) + '/keep', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' })
+      .then(function (res) { return res.json().then(function (data) { return { ok: res.ok, data: data }; }); })
+      .then(function (out) {
+        if (!out.ok) { button.disabled = false; button.title = out.data.error || 'Could not keep it'; window.alert(out.data.error || 'Could not keep it'); return; }
+        if (window.laxPersonalAgents) window.laxPersonalAgents.refresh();
+        refresh();
+      })
+      .catch(function () { button.disabled = false; });
+  }
+
+  /** Above a room's composer: its goal, its helpers (each can be kept as an agent), and its settings. */
+  function paintStrip() {
+    var wrapper = document.getElementById('input-wrapper');
+    if (!wrapper) return;
+    var strip = document.getElementById('room-strip');
+    var a = active();
+    var room = a ? ofChat(a.id) : null;
+    if (!room) { if (strip) strip.remove(); return; }
+    var u = ui();
+    if (!strip) { strip = u.el('div', 'room-strip'); strip.id = 'room-strip'; wrapper.parentNode.insertBefore(strip, wrapper); }
+    strip.textContent = '';
+    var goal = strip.appendChild(u.el('div', 'room-strip-goal', room.goal ? 'Goal: ' + room.goal : 'No goal yet: tell the room what it is for, or @mention an agent.'));
+    goal.title = room.goal || '';
+    var settings = strip.appendChild(u.el('button', 'room-strip-btn', 'Settings'));
+    settings.type = 'button';
+    settings.addEventListener('click', function () { create(room); });
+    room.helpers.forEach(function (helper) {
+      var chip = strip.appendChild(u.el('span', 'room-helper'));
+      chip.title = helper.job;
+      chip.appendChild(u.el('span', 'room-helper-name', helper.name + ' (helper)'));
+      var keep = chip.appendChild(u.el('button', 'room-strip-btn', 'Keep as agent'));
+      keep.type = 'button';
+      keep.addEventListener('click', function () { keepHelper(room, helper, keep); });
+    });
   }
 
   if (typeof document !== 'undefined') {
@@ -153,8 +203,9 @@ var laxRooms = (function () {
       return { name: agent.name, description: (agent.icon ? agent.icon + ' ' : '') + (agent.description || ''), category: inRoom ? 'In this room' : 'Joins when asked' };
     };
     var members = agents.filter(function (a) { return room.members.indexOf(a.id) !== -1; }).map(function (a) { return row(a, true); });
+    var helpers = room.helpers.map(function (h) { return { name: h.name, description: h.job, category: 'In this room' }; });
     var others = agents.filter(function (a) { return room.members.indexOf(a.id) === -1; }).map(function (a) { return row(a, false); });
-    return members.concat(others);
+    return members.concat(helpers, others);
   }
 
   return {

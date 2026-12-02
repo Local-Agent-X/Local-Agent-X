@@ -28,6 +28,7 @@ import { sessionWorkRootOf } from "../../workspace/paths.js";
 import type { PendingNotification } from "../../ops/pending-notifications.js";
 import { otherAgentsSection } from "../../agency/other-agents-block.js";
 import { boundAgentConnectors, boundAgentIdentity, boundAgentOf, boundAgentToolRefusal } from "../../session/agent-binding.js";
+import { roomBrief } from "../../rooms/room-lead.js";
 import { toolsTagged } from "../../tool-registry.js";
 import type { ToolTag } from "../../tool-policy/tool-tags.js";
 
@@ -196,16 +197,21 @@ function addProjectSections(builder: SystemPromptBuilder, input: BuildSystemProm
 }
 
 /**
- * A personal agent's standing chat says who the agent is (agents/personal.ts,
- * through session/agent-binding.ts). Static and never shed: the name and jobs
- * change only when the user edits the agent, so the bytes stay in the cached
- * prefix. Every other session gets no section.
+ * What this chat is: a personal agent's standing chat says who the agent is
+ * (agents/personal.ts, through session/agent-binding.ts); a room says what the
+ * room is and that the main agent leads it (rooms/room-lead.ts). Static and
+ * never shed: each changes only when the user edits the agent or the room, so
+ * the bytes stay in the cached prefix. Every other session gets no section.
  */
-function addBoundAgentSection(builder: SystemPromptBuilder, sessionId: string): void {
+function addChatRoleSections(builder: SystemPromptBuilder, sessionId: string): void {
   const identity = boundAgentIdentity(sessionId);
   if (identity) {
     builder.addSection({ id: "personal-agent", label: "Personal Agent", type: "static", policy: "required", priority: "identity", build: () => identity });
   }
+  // A room's chat: the main agent leads the room (rooms/room-lead.ts). Static and
+  // never shed, like the identity above: it changes only when the room does.
+  const room = roomBrief(sessionId);
+  if (room) builder.addSection({ id: "room-lead", label: "Room", type: "static", policy: "required", priority: "identity", build: () => room });
 }
 
 /**
@@ -393,7 +399,7 @@ export async function buildSystemPromptWithTelemetry(
   }
 
   addProjectSections(contextBuilder, input);
-  addBoundAgentSection(contextBuilder, input.sessionId);
+  addChatRoleSections(contextBuilder, input.sessionId);
 
   // Explicit build route only: the background op owns the build and this
   // turn's inline-build tools are stripped (tool-selection.ts); the directive

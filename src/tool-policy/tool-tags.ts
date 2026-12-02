@@ -34,6 +34,7 @@ export const TOOL_TAGS = [
   "delegation",        // starts another agent or worker run
   "agent-notes",       // keeps a personal agent's own notes about how the user wants its jobs done
   "agent-ask",         // asks another of the user's personal agents for help
+  "room",              // the lead's work in a room: asks its agents and helpers, brings in a role (rooms/room-lead.ts)
   "agent-helpers",     // runs one of a personal agent's own registered helper scripts
   "scheduling",        // lists, creates or changes a scheduled mission
   "app-build",         // builds an app, or plans or runs an app build

@@ -13,7 +13,7 @@ code lines (comments and blank lines are free; tiers, not raw counts, so trivial
 *Oversized*: non-test files over 350 code lines and functions (`file#function`) over 100 of
 their own — the source-hygiene caps; each is held at its size in `.code-size-ratchet`.
 
-**Totals:** 82 top-level dirs · 82 live · 0 with no live importer · 2380 non-test source files · 52 oversized · 290 nearing the size cap.
+**Totals:** 82 top-level dirs · 82 live · 0 with no live importer · 2381 non-test source files · 52 oversized · 290 nearing the size cap.
 
 ## Live directories (by how wired-in they are)
 
@@ -21,8 +21,8 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 |---|--:|--:|:--:|--:|
 | `src/ops/` | 208 | 33 | XL | 1 |
 | `src/security/` | 189 | 68 | XL | 2 |
-| `src/tools/` | 177 | 279 | XL | 5 |
-| `src/tool-execution/` | 126 | 95 | XL | 2 |
+| `src/tools/` | 178 | 279 | XL | 5 |
+| `src/tool-execution/` | 127 | 95 | XL | 2 |
 | `src/session/` | 117 | 18 | L |  |
 | `src/workspace/` | 106 | 4 | M |  |
 | `src/canonical-loop/` | 101 | 314 | XL | 6 |
@@ -36,12 +36,12 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/tool-policy/` | 52 | 22 | L |  |
 | `src/local-runtimes/` | 46 | 28 | XL |  |
 | `src/threat/` | 43 | 13 | L |  |
-| `src/agent-store/` | 40 | 8 | M | 1 |
+| `src/agent-store/` | 42 | 8 | M | 1 |
 | `src/auth/` | 39 | 13 | L |  |
 | `src/broker-transport/` | 35 | 56 | XL |  |
 | `src/inbox/` | 33 | 9 | M |  |
+| `src/agents/` | 31 | 37 | XL |  |
 | `src/context-manager/` | 31 | 18 | M |  |
-| `src/agents/` | 30 | 37 | XL |  |
 | `src/context/` | 28 | 11 | M |  |
 | `src/agent-request/` | 27 | 19 | L | 2 |
 | `src/app-runtime/` | 26 | 14 | L |  |
@@ -81,6 +81,7 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/android/` | 7 | 8 | M |  |
 | `src/conversation/` | 7 | 4 | M |  |
 | `src/holdout/` | 7 | 3 | S |  |
+| `src/rooms/` | 7 | 4 | M |  |
 | `src/credentials/` | 6 | 1 | S |  |
 | `src/publish-review/` | 6 | 10 | M |  |
 | `src/webrtc/` | 6 | 1 | S |  |
@@ -88,7 +89,6 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/embedding-providers/` | 4 | 8 | M |  |
 | `src/hooks/` | 4 | 4 | M |  |
 | `src/language-intel/` | 4 | 7 | M |  |
-| `src/rooms/` | 4 | 3 | S |  |
 | `src/routing/` | 4 | 6 | M |  |
 | `src/slack-bridge/` | 4 | 4 | M |  |
 | `src/types/` | 4 | 3 | S |  |

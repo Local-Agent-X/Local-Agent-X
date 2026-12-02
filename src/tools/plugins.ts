@@ -16,6 +16,8 @@ import { createCronTools } from "../cron/cron-service.js";
 import { createHandlerTools } from "../agency/handler.js";
 import { createAgentTools } from "../agents/tools.js";
 import { createPersonalAgentTools } from "../agents/personal-tools.js";
+import { createRoomTools } from "../rooms/room-lead.js";
+import { roomRunDeps } from "../rooms/room-message.js";
 import { createPersonalHelperTools } from "../agents/personal-helper-tools.js";
 import { createAgentChangeTool } from "../agents/personal-change-tool.js";
 import { createProjectTools } from "./project-tools.js";
@@ -193,7 +195,7 @@ export const plugins: ToolPlugin[] = [
   },
   {
     id: "agents",
-    register(ctx) { return [...createAgentTools(), ...createPersonalAgentTools(), ...createPersonalHelperTools(), createAgentChangeTool(ctx.cronService)]; },
+    register(ctx) { return [...createAgentTools(), ...createPersonalAgentTools(), ...createPersonalHelperTools(), createAgentChangeTool(ctx.cronService), ...createRoomTools(roomRunDeps)]; },
   },
   {
     id: "projects",

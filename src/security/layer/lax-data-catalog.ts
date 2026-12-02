@@ -79,6 +79,10 @@ export const LAX_DATA_CATALOG: readonly LaxDataEntry[] = [
   // here would turn a chat into a room or put an agent in one, deciding which
   // of the user's agents a message there starts.
   ...at("blocked", "decides which chats are rooms and which of your agents a message there starts", "rooms.json"),
+  // The notes left for each personal agent (agents/agent-inbox.ts): a write
+  // here could forge a note "from the user", which the agent reads as the
+  // user's own words, or wake an agent.
+  ...at("blocked", "holds the notes left for your agents, which they read as their senders' words, yours included", "agent-inbox.json"),
   // Who each personal agent has written to before (session/agent-contacts.ts):
   // a write here would make a stranger look like someone it already writes to.
   ...at("blocked", "records who each personal agent has written to, which decides when a first message asks you", "agent-contacts.json"),

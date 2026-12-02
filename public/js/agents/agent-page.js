@@ -1,6 +1,7 @@
 // One personal agent's page on the hub, the desktop twin of the phone's
 // AgentDetail (agentxos-mobile app/src/agents/): a button to its chat, then
-// Drafts · Jobs · Settings · Activity under a switch, edited in place.
+// Drafts · Inbox · Jobs · Settings · Activity under a switch, edited in place.
+// Inbox is the notes left for it and by it (agent-notes-panel.js).
 //
 // Drafts are its inbox items waiting for the user, drawn and answered by the
 // inbox's own code (renderInboxItem, bindInboxList), so Approve, Edit and
@@ -14,7 +15,9 @@
 // laxPersonalAgents.openById (personal-agents.js); renderInboxItem,
 // bindInboxList (notifications.js).
 
-const TABS = [['drafts', 'Drafts'], ['jobs', 'Jobs'], ['settings', 'Settings'], ['activity', 'Activity']];
+import { paintNotesPanel, refreshNotesPanel } from './agent-notes-panel.js';
+
+const TABS = [['drafts', 'Drafts'], ['notes', 'Inbox'], ['jobs', 'Jobs'], ['settings', 'Settings'], ['activity', 'Activity']];
 
 let host = null;
 let current = null; // { agentId, tab, opts }
@@ -33,6 +36,7 @@ function paintSwitch(items) {
     btn.textContent = key === 'drafts' && items.length ? `Drafts (${items.length})` : TABS.find(([k]) => k === key)[1];
   });
   host.querySelector('.hub-drafts').hidden = current.tab !== 'drafts';
+  host.querySelector('.hub-notes').hidden = current.tab !== 'notes';
   let first = true;
   host.querySelectorAll('.hub-agent-form [data-tab]').forEach((group) => {
     group.hidden = group.dataset.tab.split(' ').indexOf(current.tab) === -1;
@@ -147,6 +151,7 @@ export function paintAgentPage(el, agent, items, tab, opts) {
     <div class="hub-seg" role="tablist">${TABS.map(([key, label]) => `<button type="button" role="tab" data-tab="${key}">${label}</button>`).join('')}</div>
     <div class="hub-panel">
       <div class="hub-drafts"></div>
+      <div class="hub-notes"></div>
       <div class="hub-agent-form"></div>
     </div>`;
   host.querySelector('.hub-back').addEventListener('click', opts.back);
@@ -166,6 +171,7 @@ export function paintAgentPage(el, agent, items, tab, opts) {
   });
   paintHeader(agent);
   drafts(items);
+  paintNotesPanel(host.querySelector('.hub-notes'), agent);
   paintForm(agent);
   paintSwitch(items);
 }
@@ -175,5 +181,7 @@ export function updateAgentPage(agent, items) {
   if (!host || !current || current.agentId !== agent.id) return;
   paintHeader(agent);
   drafts(items);
+  // A note left or read elsewhere (the phone, an agent's run) shows here too.
+  refreshNotesPanel(host.querySelector('.hub-notes'), agent.id);
   paintSwitch(items);
 }

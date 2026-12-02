@@ -16,6 +16,7 @@ import { AgentTemplateStore } from "../agent-store/index.js";
 import { agentBindings } from "../session/agent-binding.js";
 import { invokeDefinition, setPersonalRunStarter, type PersonalRunStarter } from "./invoke.js";
 import { askedTask, askerOf, noteAsk, type Asker } from "./personal-asks.js";
+import { takeNotes } from "./leave-note-tool.js";
 import { PersonalAgentError, connectorsFor, isPersonalAgent, personalAgentOwnTools, type PersonalAgentTemplate } from "./personal.js";
 import { personalAgentIdentity } from "./personal-identity.js";
 import { browserToolNames } from "./personal-browser.js";
@@ -76,6 +77,8 @@ export function startPersonalAgentRun(request: PersonalRunRequest, store = Agent
   const asked = request.task?.trim() ?? "";
   const task = request.askedBy && asked ? askedTask(request.askedBy, asked) : asked || (job ? `Run your "${job.name}" job now: ${job.purpose}` : "");
   if (!task) throw new PersonalAgentError("a run needs a task or a job", 400);
+  // The notes left for it since it last worked come with the task (agent-inbox.ts).
+  const notes = takeNotes(template.id);
 
   const ref = invokeDefinition(
     {
@@ -88,15 +91,21 @@ export function startPersonalAgentRun(request: PersonalRunRequest, store = Agent
       systemPrompt: personalRunPrompt(template, job),
       allowedTools: personalRunTools(template, job?.id),
     },
-    task,
+    notes.block ? `${task}\n\n${notes.block}` : task,
     // A request from another agent is never mined for the user's constraints.
     { parentSessionId: chatId, nameOverride: job ? `${template.name} · ${job.name}` : template.name, harnessAuthoredTask: request.appAuthored || !!request.askedBy },
   );
   // Before the run's first model call, so before any tool of it is resolved
   // or called: invokeDefinition returns as soon as the run is under way.
   agentBindings().setRun(runSessionOf(ref.runId), template.id, job?.id);
+  notes.carryTo(runSessionOf(ref.runId));
   if (request.askedBy) noteAsk(ref.runId, runSessionOf(ref.runId), chatId, template.id, template.name, request.askedBy, asked);
   return ref;
+}
+
+/** A run an urgent note starts (leave-note-tool.ts): the note comes with its task. */
+export function startForNote(agentId: string, task: string): { runSession: string } {
+  return { runSession: runSessionOf(startPersonalAgentRun({ agentId, task, appAuthored: true }).runId) };
 }
 
 // Every other way to run a personal agent comes through the spawn door

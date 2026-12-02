@@ -13,7 +13,7 @@ code lines (comments and blank lines are free; tiers, not raw counts, so trivial
 *Oversized*: non-test files over 350 code lines and functions (`file#function`) over 100 of
 their own — the source-hygiene caps; each is held at its size in `.code-size-ratchet`.
 
-**Totals:** 82 top-level dirs · 82 live · 0 with no live importer · 2381 non-test source files · 52 oversized · 290 nearing the size cap.
+**Totals:** 82 top-level dirs · 82 live · 0 with no live importer · 2384 non-test source files · 52 oversized · 290 nearing the size cap.
 
 ## Live directories (by how wired-in they are)
 
@@ -21,26 +21,26 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 |---|--:|--:|:--:|--:|
 | `src/ops/` | 208 | 33 | XL | 1 |
 | `src/security/` | 189 | 68 | XL | 2 |
-| `src/tools/` | 178 | 279 | XL | 5 |
-| `src/tool-execution/` | 127 | 95 | XL | 2 |
-| `src/session/` | 117 | 18 | L |  |
+| `src/tools/` | 179 | 279 | XL | 5 |
+| `src/tool-execution/` | 128 | 95 | XL | 2 |
+| `src/session/` | 118 | 18 | L |  |
 | `src/workspace/` | 106 | 4 | M |  |
 | `src/canonical-loop/` | 101 | 314 | XL | 6 |
-| `src/util/` | 95 | 5 | S |  |
+| `src/util/` | 96 | 5 | S |  |
 | `src/providers/` | 79 | 28 | L | 1 |
 | `src/memory/` | 74 | 166 | XL | 1 |
 | `src/data-lineage/` | 66 | 12 | L |  |
 | `src/browser/` | 60 | 100 | XL | 4 |
+| `src/chat-ws/` | 59 | 25 | L |  |
 | `src/agency/` | 58 | 41 | XL |  |
-| `src/chat-ws/` | 58 | 25 | L |  |
 | `src/tool-policy/` | 52 | 22 | L |  |
 | `src/local-runtimes/` | 46 | 28 | XL |  |
 | `src/threat/` | 43 | 13 | L |  |
 | `src/agent-store/` | 42 | 8 | M | 1 |
 | `src/auth/` | 39 | 13 | L |  |
 | `src/broker-transport/` | 35 | 56 | XL |  |
+| `src/agents/` | 33 | 39 | XL |  |
 | `src/inbox/` | 33 | 9 | M |  |
-| `src/agents/` | 31 | 37 | XL |  |
 | `src/context-manager/` | 31 | 18 | M |  |
 | `src/context/` | 28 | 11 | M |  |
 | `src/agent-request/` | 27 | 19 | L | 2 |
@@ -61,7 +61,7 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/anthropic-client/` | 16 | 23 | L | 1 |
 | `src/self-edit/` | 16 | 19 | L | 2 |
 | `src/app-renderer/` | 15 | 7 | M | 1 |
-| `src/routes/` | 14 | 131 | XL | 12 |
+| `src/routes/` | 14 | 132 | XL | 12 |
 | `src/sync/` | 14 | 28 | L |  |
 | `src/agent-loop/` | 13 | 1 | S |  |
 | `src/app-scaffold/` | 12 | 7 | M |  |

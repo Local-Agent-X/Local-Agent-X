@@ -93,6 +93,9 @@ export const DEVICE_HTTP_ROUTES: ReadonlyArray<{ path: RegExp; methods: readonly
   // Its notes (a write passes the memory gate, memory/agent-notes.ts) and its
   // own browser: what it is signed in to, and signing it out of one site or all.
   { path: /^\/api\/personal-agents\/[^/]+\/notes$/, methods: ["GET", "PUT"] },
+  // The notes left for it (agents/agent-inbox.ts): read them, leave one as the user, delete one.
+  { path: /^\/api\/personal-agents\/[^/]+\/inbox$/, methods: ["GET", "POST"] },
+  { path: /^\/api\/personal-agents\/[^/]+\/inbox\/[^/]+$/, methods: ["DELETE"] },
   { path: /^\/api\/personal-agents\/[^/]+\/browser$/, methods: ["GET"] },
   { path: /^\/api\/personal-agents\/[^/]+\/browser\/sign-out(?:-all)?$/, methods: ["POST"] },
   // Its picture (agents/personal-avatar.ts: only a real PNG, JPEG or WebP is kept).

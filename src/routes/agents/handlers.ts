@@ -14,12 +14,14 @@ import { handlePersonalAgentNotesRoutes } from "./personal-notes.js";
 import { handlePersonalAgentAvatarRoutes } from "./personal-avatar.js";
 import { handleJobTriggerRoutes } from "./job-triggers.js";
 import { handleRoomRoutes } from "./rooms.js";
+import { handleAgentInboxRoutes } from "./agent-inbox.js";
 
 const SUB_HANDLERS: RouteHandler[] = [
   // Before the personal-agent routes, whose /api/personal-agents/<id>/… it shares.
   handleJobTriggerRoutes,
   handlePersonalAgentBrowserRoutes,
   handlePersonalAgentNotesRoutes,
+  handleAgentInboxRoutes,
   handlePersonalAgentAvatarRoutes,
   handlePersonalAgentRoutes,
   handleRoomRoutes,

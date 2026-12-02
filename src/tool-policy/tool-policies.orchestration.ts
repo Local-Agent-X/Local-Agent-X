@@ -52,6 +52,11 @@ export const TOOL_POLICIES_ORCHESTRATION: Record<string, ToolPolicyRow> = {
   // egress guard, so strict local-only mode blocks both.
   helper_read:     { kernel: "http", ariAction: "get", risk: "network-read", capabilities: ["sensitive-read"], tags: ["agent-helpers"], reads: ["session"], externalContent: true, timeoutMs: 150_000, reach: { kind: "indirect-network", why: "runs the user's helper program, which calls its service itself" } , rules: [{ id: "allow-helper-read", decision: "allow", reason: "Runs one of the calling personal agent's own helper scripts that only reads, approved by the user by its exact contents", priority: 50 }] },
   helper_run:      { kernel: "http", ariAction: "post", risk: "network-write", capabilities: [], tags: ["agent-helpers"], reads: ["session"], externalContent: true, timeoutMs: 150_000, reach: { kind: "indirect-network", why: "runs the user's helper program, which calls its service itself" } , rules: [{ id: "allow-helper-run", decision: "allow", reason: "Runs one of the calling personal agent's own helper scripts that changes something; the agent's permissions decide whether it asks first", priority: 50 }] },
+  // A note for one of the user's personal agents (agents/leave-note-tool.ts),
+  // read at its next run or chat turn as the sender's words, never the user's.
+  // An urgent one starts the agent's run, under its own approval rules, as
+  // ask_agent does; a run an urgent note started wakes no one in turn.
+  leave_note:      { kernel: "internal", risk: "safe", capabilities: [], tags: ["agent-ask"], reads: ["session"], rules: [{ id: "allow-leave-note", decision: "allow", reason: "Leaves a note for one of the user's own personal agents, which acts on it under its own approval rules", priority: 50 }] },
   ask_agent:       { kernel: "internal", risk: "safe", capabilities: [], tags: ["agent-ask"], reads: ["session"], timeoutMs: 330_000, externalContent: true, rules: [{ id: "allow-ask-agent", decision: "allow", reason: "Asks another of the user's own personal agents, which works under its own approval rules", priority: 50 }] },
   // A room's lead (rooms/room-lead.ts), in a room's chat only (each refuses
   // any other session). room_ask runs the room's agents and helpers, each

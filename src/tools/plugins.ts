@@ -17,6 +17,8 @@ import { createHandlerTools } from "../agency/handler.js";
 import { createAgentTools } from "../agents/tools.js";
 import { createPersonalAgentTools } from "../agents/personal-tools.js";
 import { createRoomTools } from "../rooms/room-lead.js";
+import { createLeaveNoteTool } from "../agents/leave-note-tool.js";
+import { startForNote } from "../agents/personal-runs.js";
 import { roomRunDeps } from "../rooms/room-message.js";
 import { createPersonalHelperTools } from "../agents/personal-helper-tools.js";
 import { createAgentChangeTool } from "../agents/personal-change-tool.js";
@@ -195,7 +197,7 @@ export const plugins: ToolPlugin[] = [
   },
   {
     id: "agents",
-    register(ctx) { return [...createAgentTools(), ...createPersonalAgentTools(), ...createPersonalHelperTools(), createAgentChangeTool(ctx.cronService), ...createRoomTools(roomRunDeps)]; },
+    register(ctx) { return [...createAgentTools(), ...createPersonalAgentTools(), ...createPersonalHelperTools(), createAgentChangeTool(ctx.cronService), ...createRoomTools(roomRunDeps), createLeaveNoteTool(startForNote)]; },
   },
   {
     id: "projects",

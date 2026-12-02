@@ -105,3 +105,13 @@
 .room-strip-btn:hover{border-color:var(--accent-dim)}
 .room-strip-btn:disabled{opacity:.5;cursor:default}
 .room-helper{display:inline-flex;align-items:center;gap:6px;background:var(--surface-2);border-radius:8px;padding:2px 2px 2px 8px}
+
+/* An agent's Notes tab (agent-notes-panel.js) */
+.hub-note-compose{display:flex;flex-direction:column;gap:6px;margin-bottom:12px}
+.hub-note-actions{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.hub-note-urgent{font-size:.74rem;color:var(--muted);display:inline-flex;align-items:center;gap:6px;flex:1}
+.hub-note-row{border-top:1px solid var(--border);padding:10px 0}
+.hub-note-row.unread .hub-note-head span:first-child{color:var(--accent);font-weight:600}
+.hub-note-head{display:flex;align-items:center;gap:10px;font-size:.74rem}
+.hub-note-when{margin-left:auto;color:var(--muted)}
+.hub-note-text{font-size:.82rem;margin-top:4px;white-space:pre-wrap;color:var(--text)}

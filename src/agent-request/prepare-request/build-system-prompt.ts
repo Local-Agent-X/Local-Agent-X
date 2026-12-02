@@ -27,8 +27,9 @@ import { projectDocumentsSection } from "../../memory/project-docs/full-text.js"
 import { sessionWorkRootOf } from "../../workspace/paths.js";
 import type { PendingNotification } from "../../ops/pending-notifications.js";
 import { otherAgentsSection } from "../../agency/other-agents-block.js";
-import { boundAgentConnectors, boundAgentIdentity, boundAgentOf, boundAgentToolRefusal } from "../../session/agent-binding.js";
+import { boundAgentConnectors, boundAgentIdentity, boundAgentOf, boundAgentToolRefusal, agentBindings } from "../../session/agent-binding.js";
 import { roomBrief } from "../../rooms/room-lead.js";
+import { takeNotes } from "../../agents/leave-note-tool.js";
 import { toolsTagged } from "../../tool-registry.js";
 import type { ToolTag } from "../../tool-policy/tool-tags.js";
 
@@ -203,6 +204,18 @@ function addProjectSections(builder: SystemPromptBuilder, input: BuildSystemProm
  * never shed: each changes only when the user edits the agent or the room, so
  * the bytes stay in the cached prefix. Every other session gets no section.
  */
+/** In a personal agent's standing chat, its unread notes. */
+function notesForChatTurn(sessionId: string): string {
+  const agentId = boundAgentOf(sessionId);
+  // Its standing chat only: not a run (its task carries them), not an app's thread with it.
+  if (!agentId || agentBindings().chatOf(agentId) !== sessionId) return "";
+  try {
+    const notes = takeNotes(agentId);
+    notes.carryTo(sessionId);
+    return notes.block;
+  } catch { return ""; /* best-effort: the notes stay unread for the next turn */ }
+}
+
 function addChatRoleSections(builder: SystemPromptBuilder, sessionId: string): void {
   const identity = boundAgentIdentity(sessionId);
   if (identity) {
@@ -314,6 +327,8 @@ export async function buildSystemPromptWithTelemetry(
   // notes (agency/other-agents-block.ts); empty when the chat works alone.
   let otherAgentsBlock = "";
   try { otherAgentsBlock = otherAgentsSection(input.sessionId); } catch { /* best-effort */ }
+  // A personal agent's own chat reads the notes left for it (agents/agent-inbox.ts); a run gets them with its task.
+  const notesForAgent = notesForChatTurn(input.sessionId);
 
   // Short-reply context handling moved to the base system prompt. Two
   // constitutional rules in config/system-prompt.md ("Directives are commands"
@@ -388,6 +403,7 @@ export async function buildSystemPromptWithTelemetry(
   for (const [id, label, policy, text] of [
     ["background-completions", "Background Completions", "required", backgroundCompletionsBlock],
     ["other-agents", "Other Agents", "degradable", otherAgentsBlock],
+    ["agent-notes-left", "Notes Left For The Agent", "required", notesForAgent],
     ["short-reply-context", "Short Reply Context", "required", shortReplyContextBlock],
     ["memory-curate", "Memory Curate", "degradable", input.memoryCurateBlock],
     ["file-access", "File Access", "required", fileAccessBlock],

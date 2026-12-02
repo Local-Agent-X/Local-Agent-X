@@ -42,10 +42,13 @@ export const NATIVE_CLI_TOOL_SET: ReadonlySet<string> = new Set(ENABLED_NATIVE_T
 // left available; only search moves to native.
 const FORCE_NATIVE_DISALLOW = ["mcp__lax__web_search"];
 
-export function disallowedTools(textOnlyMode: boolean): string[] {
+/** `providerSearch`: the turn searches on Claude's own search
+ *  (providers/provider-web-search.ts). A turn that offers no search, or one in
+ *  strict web access, keeps WebSearch off and LAX's MCP search on. */
+export function disallowedTools(textOnlyMode: boolean, providerSearch = false): string[] {
   // Plan mode can't execute tools anyway; keep the native set fully off there so
   // the orchestrator never "searches while thinking".
-  if (textOnlyMode) return DISALLOWED_NATIVE_TOOLS;
+  if (textOnlyMode || !providerSearch) return DISALLOWED_NATIVE_TOOLS;
   return [
     ...DISALLOWED_NATIVE_TOOLS.filter((t) => !ENABLED_NATIVE_TOOLS.includes(t)),
     ...FORCE_NATIVE_DISALLOW,
@@ -56,6 +59,8 @@ export interface CliArgsInput {
   model: string;
   /** When false, --permission-mode plan + no MCP bridge. */
   textOnlyMode: boolean;
+  /** The turn searches on Claude's own search (disallowedTools). */
+  providerSearch: boolean;
 }
 
 export function buildCliArgs(input: CliArgsInput): string[] {
@@ -70,7 +75,7 @@ export function buildCliArgs(input: CliArgsInput): string[] {
     // Text-only (orchestration): plan mode — Claude thinks but can't execute tools
     // Tool mode: bypass all permissions so tools execute immediately
     "--permission-mode", input.textOnlyMode ? "plan" : "bypassPermissions",
-    "--disallowed-tools", disallowedTools(input.textOnlyMode).join(","),
+    "--disallowed-tools", disallowedTools(input.textOnlyMode, input.providerSearch).join(","),
   ];
 }
 

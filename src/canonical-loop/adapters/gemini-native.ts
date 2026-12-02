@@ -110,6 +110,10 @@ export class GeminiNativeAdapter implements Adapter {
           }
           if (forwardRetryNotice(ev, report)) continue;
           if ((ev.type === "text" || ev.type === "thinking" || ev.type === "tool_call") && firstEventAt === undefined) firstEventAt = Date.now();
+          if (ev.type === "tool_observed") {
+            report({ kind: "tool_observed", tool: ev.name });
+            continue;
+          }
           if (ev.type === "thinking") {
             if (ev.delta) { assembledThinking += ev.delta; report({ kind: "reasoning_chunk", delta: ev.delta }); }
             continue;

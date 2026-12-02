@@ -20,6 +20,7 @@ import { createLogger } from "../logger.js";
 
 import { buildCliPrompt } from "./stream-cli/prompt-builder.js";
 import { buildCliArgs, setupMcpConfig, cleanupMcpConfig } from "./stream-cli/cli-args.js";
+import { searchesOnProvider } from "../providers/provider-web-search.js";
 import { startProgressTimer } from "./stream-cli/progress-timer.js";
 import {
   createCliStreamState,
@@ -109,6 +110,7 @@ async function* streamViaWarmPoolPath(options: StreamOptions): AsyncGenerator<St
         sessionId: options.sessionId!,
         laxPort,
         laxToken,
+        providerSearch: searchesOnProvider("claude-cli", tools?.map((t) => t.name)),
       },
       { prompt: fullPrompt, signal: options.signal },
     );
@@ -136,7 +138,7 @@ async function* streamViaColdSpawn(options: StreamOptions): AsyncGenerator<Strea
     tools,
   });
 
-  const args = buildCliArgs({ model, textOnlyMode });
+  const args = buildCliArgs({ model, textOnlyMode, providerSearch: searchesOnProvider("claude-cli", tools?.map((t) => t.name)) });
 
   let laxToken = "";
   let laxPort = 7007;

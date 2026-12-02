@@ -19,6 +19,9 @@ export interface WarmPoolKey {
   laxPort?: number;
   /** Required when sessionId is set. */
   laxToken?: string;
+  /** The process searches on Claude's own search (cli-args.ts disallowedTools).
+   *  In the key, so a turn that may not (strict web access) gets another process. */
+  providerSearch?: boolean;
 }
 
 export interface WarmProcess {
@@ -52,5 +55,5 @@ export interface WarmProcess {
 }
 
 export function keyStr(k: WarmPoolKey): string {
-  return `${k.model}::${k.permissionMode}::${k.sessionId ?? "shared"}`;
+  return `${k.model}::${k.permissionMode}::${k.sessionId ?? "shared"}${k.providerSearch ? "::search" : ""}`;
 }

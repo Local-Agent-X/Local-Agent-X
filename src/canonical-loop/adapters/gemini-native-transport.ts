@@ -17,8 +17,21 @@
 
 import type { TransportMessage, TransportTool, TransportEvent } from "./anthropic/types.js";
 import { toGeminiTools } from "../../providers/shared/tool-shape.js";
+import { PROVIDER_SEARCH_TOOL, searchesOnProvider, withoutLaxSearch } from "../../providers/provider-web-search.js";
 import { imagesToOpenAIParts } from "./images-to-openai-parts.js";
 import { providerErrorFields, providerErrorFieldsOf } from "../../provider-error.js";
+
+/** Google Search grounding: Gemini's own web search (providers/provider-web-search.ts),
+ *  sent beside the function declarations. A grounded reply says so in its
+ *  candidate's groundingMetadata, which is how its search is reported. */
+export const GEMINI_SEARCH_TOOL = { googleSearch: {} } as const;
+
+/** Models whose API refused Google Search beside function declarations (a
+ *  400): Google documents the pairing for Gemini 3 and 4, but it was never
+ *  checked live on generateContent from here, so a refusal is not a broken
+ *  turn: that request is sent again once with LAX's web_search, and when that
+ *  one is taken the model keeps LAX's search for the rest of the process. */
+const searchRefusedBy = new Set<string>();
 
 export const GEMINI_BASE = "https://generativelanguage.googleapis.com/v1beta/models";
 
@@ -166,6 +179,8 @@ function geminiContents(messages: TransportMessage[]): Content[] {
 }
 
 export function buildGeminiBody(req: GeminiNativeRequest): Record<string, unknown> {
+  // A turn that searches on Google's own search sends it in LAX's web_search's place.
+  const providerSearch = !searchRefusedBy.has(req.model) && searchesOnProvider("gemini", req.tools.map((t) => t.name));
   const body: Record<string, unknown> = {
     contents: toGeminiContents(req.messages, req.model),
     generationConfig: {
@@ -174,8 +189,10 @@ export function buildGeminiBody(req: GeminiNativeRequest): Record<string, unknow
     },
   };
   if (req.systemPrompt) body.systemInstruction = { parts: [{ text: req.systemPrompt }] };
-  if (req.tools.length > 0) {
-    body.tools = toGeminiTools(req.tools);
+  const tools = providerSearch ? withoutLaxSearch(req.tools) : req.tools;
+  if (providerSearch) body.tools = [...(tools.length > 0 ? toGeminiTools(tools) : []), GEMINI_SEARCH_TOOL];
+  if (tools.length > 0) {
+    if (!providerSearch) body.tools = toGeminiTools(tools);
     body.toolConfig = req.forcedToolChoice
       ? { functionCallingConfig: { mode: "ANY", allowedFunctionNames: [req.forcedToolChoice.name] } }
       : { functionCallingConfig: { mode: "AUTO" } };
@@ -191,12 +208,16 @@ export function defaultGeminiNativeTransport(): GeminiNativeTransport {
       const url = `${GEMINI_BASE}/${encodeURIComponent(req.model)}:streamGenerateContent?alt=sse&key=${encodeURIComponent(req.apiKey)}`;
       let res: Response;
       try {
-        res = await fetch(url, {
-          method: "POST",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify(buildGeminiBody(req)),
-          signal: req.signal,
-        });
+        const send = () => fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(buildGeminiBody(req)), signal: req.signal });
+        const withSearch = searchesOnProvider("gemini", req.tools.map((t) => t.name)) && !searchRefusedBy.has(req.model);
+        res = await send();
+        if (res.status === 400 && withSearch) {
+          await res.text().catch(() => "");
+          searchRefusedBy.add(req.model);
+          res = await send();
+          // Refused without the search too: the 400 was about something else.
+          if (!res.ok) searchRefusedBy.delete(req.model);
+        }
       } catch (e) {
         yield { type: "error", code: "transport_exception", message: (e as Error).message, retryable: false, ...providerErrorFieldsOf(e) };
         yield { type: "done" };
@@ -223,10 +244,11 @@ export function defaultGeminiNativeTransport(): GeminiNativeTransport {
       let stopReason: string | undefined;
       let usage: { inputTokens: number; outputTokens: number } | undefined;
       const signatures: GeminiCallSignatures = {};
+      let grounded = false;
 
       const handleFrame = function* (json: string): Generator<GeminiTransportEvent> {
         let obj: {
-          candidates?: Array<{ content?: { parts?: Part[] }; finishReason?: string }>;
+          candidates?: Array<{ content?: { parts?: Part[] }; finishReason?: string; groundingMetadata?: { webSearchQueries?: string[] } }>;
           promptFeedback?: { blockReason?: string };
           usageMetadata?: { promptTokenCount?: number; candidatesTokenCount?: number };
         };
@@ -247,6 +269,11 @@ export function defaultGeminiNativeTransport(): GeminiNativeTransport {
             if (typeof sig === "string") signatures[id] = sig;
             yield { type: "tool_call", id, name: fc.name, arguments: JSON.stringify(fc.args ?? {}) };
           }
+        }
+        // Google ran its own search for this reply: reported once, with what it searched for.
+        if (cand?.groundingMetadata && !grounded) {
+          grounded = true;
+          yield { type: "tool_observed", name: PROVIDER_SEARCH_TOOL };
         }
         if (cand?.finishReason) stopReason = cand.finishReason;
         // A prompt blocked before generation comes back with NO candidates,

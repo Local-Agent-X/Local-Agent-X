@@ -164,6 +164,10 @@ export class CodexAdapter implements Adapter {
             if (d) { assembledThinking += d; report({ kind: "reasoning_chunk", delta: d }); }
             continue;
           }
+          if (ev.type === "tool_observed") {
+            report({ kind: "tool_observed", tool: (ev as { name: string }).name });
+            continue;
+          }
           if (ev.type === "tool_input") {
             report({ kind: "heartbeat", writing: (ev as { name: string }).name });
             continue;

@@ -17,6 +17,7 @@ import { streamCodexResponse } from "../../codex-client/index.js";
 import { toCodexTools } from "../shared/tool-shape.js";
 import { clampNoneForCloud } from "../reasoning-effort.js";
 import { providerErrorFieldsOf } from "../../provider-error.js";
+import { PROVIDER_SEARCH_TOOL } from "../provider-web-search.js";
 
 export class CodexCliAdapter extends BaseAdapter {
   readonly name = "codex-cli";
@@ -63,6 +64,9 @@ export class CodexCliAdapter extends BaseAdapter {
             break;
           case "tool_input":
             yield { type: "tool_input", name: evt.name };
+            break;
+          case "provider_search":
+            yield { type: "mcp_activity", toolName: PROVIDER_SEARCH_TOOL, arguments: evt.arguments };
             break;
           case "tool_call":
             yield {

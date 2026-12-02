@@ -4,6 +4,11 @@
  * open tool call, the usage counts, the stop reason, and the response's
  * thinking blocks.
  *
+ * Claude's own web search (server-side-search.ts) streams as a server_tool_use
+ * block, whose input arrives like a tool call's, then the results block. The
+ * API runs it, so it is reported as the provider's search running
+ * (mcp_activity, PROVIDER_SEARCH_TOOL), never as a tool call for LAX to run.
+ *
  * Thinking blocks are kept whole — the summarized text, the signature, and a
  * redacted block's opaque `data` — so the next step of the same tool loop can
  * send them back unchanged (canonical-loop/adapters/row-reasoning.ts). Checked
@@ -13,6 +18,7 @@
  * `signature` in `thinking` block").
  */
 import type { StreamEvent } from "./types.js";
+import { PROVIDER_SEARCH_TOOL } from "../providers/provider-web-search.js";
 
 /** A thinking or redacted_thinking block exactly as the API sent it. */
 export type ThinkingBlock =
@@ -35,13 +41,15 @@ export interface SseState {
   responseText: string;
   thinkingBlocks: ThinkingBlock[];
   openThinking: ThinkingBlock | null;
+  /** The input of the provider-run tool block being streamed, or null. */
+  serverToolArgs: string | null;
 }
 
 export function newSseState(): SseState {
   return {
     toolId: "", toolName: "", toolArgs: "", inputTokens: 0, outputTokens: 0,
     cacheReadTokens: undefined, cacheCreateTokens: undefined, stopReason: undefined,
-    sawText: false, sawToolCall: false, responseText: "", thinkingBlocks: [], openThinking: null,
+    sawText: false, sawToolCall: false, responseText: "", thinkingBlocks: [], openThinking: null, serverToolArgs: null,
   };
 }
 
@@ -66,6 +74,8 @@ export function* sseEvents(parsed: Record<string, unknown>, s: SseState, toolNam
       s.toolId = block.id as string;
       s.toolName = block.name as string;
       s.toolArgs = "";
+    } else if (block?.type === "server_tool_use") {
+      s.serverToolArgs = "";
     } else if (block?.type === "thinking") {
       s.openThinking = { type: "thinking", thinking: String(block.thinking ?? ""), signature: String(block.signature ?? "") };
     } else if (block?.type === "redacted_thinking" && typeof block.data === "string") {
@@ -81,12 +91,16 @@ export function* sseEvents(parsed: Record<string, unknown>, s: SseState, toolNam
       yield { type: "thinking", delta: delta.thinking as string };
     }
     else if (delta?.type === "signature_delta" && typeof delta.signature === "string") { if (open) open.signature += delta.signature; }
+    else if (delta?.type === "input_json_delta" && s.serverToolArgs !== null) s.serverToolArgs += delta.partial_json as string;
     else if (delta?.type === "input_json_delta") {
       s.toolArgs += delta.partial_json as string;
       yield { type: "tool_input", name: toolName(s.toolName), delta: delta.partial_json as string };
     }
   } else if (eventType === "content_block_stop") {
-    if (s.openThinking) {
+    if (s.serverToolArgs !== null) {
+      yield { type: "mcp_activity", name: PROVIDER_SEARCH_TOOL, arguments: s.serverToolArgs || "{}" };
+      s.serverToolArgs = null;
+    } else if (s.openThinking) {
       s.thinkingBlocks.push(s.openThinking);
       s.openThinking = null;
     } else if (s.toolId) {

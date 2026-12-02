@@ -70,6 +70,9 @@ export type CodexStreamYield =
   // A piece of a function call's arguments arrived: the call is still being
   // written (the whole call follows as `tool_call`).
   | { type: "tool_input"; name: string }
+  // OpenAI ran its own web search (request.ts OPENAI_SEARCH_TOOL); `arguments`
+  // is what it searched for. Not a call for LAX to run.
+  | { type: "provider_search"; arguments: string }
   // Live reasoning-summary delta (Responses API `reasoning: { summary }`).
   // Distinct from the end-of-turn `reasoning` item below, which carries the
   // encrypted reasoning payload replayed for context-chaining, not UI text.

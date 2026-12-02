@@ -8,6 +8,12 @@ import { convertMessagesToInput } from "../codex-message-convert.js";
 import { DEFAULT_REASONING_EFFORT, type ReasoningEffort } from "../providers/reasoning-effort.js";
 import type { CodexTool } from "./types.js";
 import { withClientToolSearch } from "./client-tool-search.js";
+import { searchesOnProvider, withoutLaxSearch } from "../providers/provider-web-search.js";
+
+/** OpenAI's own web search, run by the Responses API (providers/provider-web-search.ts).
+ *  Checked live on the ChatGPT sign-in (2026-12-02): the model opened the page
+ *  itself and answered with its link. */
+export const OPENAI_SEARCH_TOOL = { type: "web_search" } as const;
 
 export function extractAccountIdFromJwt(token: string): string | null {
   try {
@@ -88,7 +94,10 @@ export function buildRequestBody(input: BuildBodyInput): Record<string, unknown>
   );
   // tool_search on the client-run form, so a load never changes `tools`
   // (client-tool-search.ts).
-  const view = withClientToolSearch(input.model, convertMessagesToInput(input.messages), input.tools);
+  // A turn that searches on OpenAI's own search sends it in LAX's web_search's place.
+  const providerSearch = searchesOnProvider("codex", input.tools?.map((t) => t.name));
+  const view = withClientToolSearch(input.model, convertMessagesToInput(input.messages), providerSearch && input.tools ? withoutLaxSearch(input.tools) : input.tools);
+  const tools: unknown[] | undefined = providerSearch ? [...(view.tools ?? []), OPENAI_SEARCH_TOOL] : view.tools;
   const body: Record<string, unknown> = {
     model: input.model,
     stream: true,
@@ -122,8 +131,8 @@ export function buildRequestBody(input: BuildBodyInput): Record<string, unknown>
   // Incremental mode will need to work via message-level optimization
   // instead of API-level response chaining.
 
-  if (view.tools && view.tools.length > 0) {
-    body.tools = view.tools;
+  if (tools && tools.length > 0) {
+    body.tools = tools;
     // Responses API tool_choice shape: name lives at the top level, not
     // nested under a `function` object. The Chat Completions shape
     // ({type:"function", function:{name}}) is rejected with 400

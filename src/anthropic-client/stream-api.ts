@@ -11,6 +11,7 @@ import { conversationCacheTtl, hasStableSystemSplit, markConversationCache, spli
 import { createLogger } from "../logger.js";
 import { toAnthropicTools } from "../providers/shared/tool-shape.js";
 import { deferSearchLoads } from "./deferred-tools.js";
+import { CLAUDE_SEARCH_TOOL, claudeSearchPlan } from "./server-side-search.js";
 import { newSseState, sseEvents } from "./stream-events.js";
 import { providerErrorFields, providerErrorFieldsOf } from "../provider-error.js";
 
@@ -92,6 +93,36 @@ function toolsCacheTtl(options: StreamOptions, oauth: boolean): CacheTtl | undef
   return systemPrompt && hasStableSystemSplit(systemPrompt, systemStablePrefixLen) ? "1h" : requestCacheTtl(options, oauth);
 }
 
+/**
+ * The request's tools as the wire carries them, with a map from each wire name
+ * back to the caller's. On the OAuth wire, every tool name must be a bare or
+ * `mcp__` identifier or the billing classifier meters the request as
+ * extra-usage, so outbound names are rewritten and the reverse map serves the
+ * tool_call events surfaced back. Claude's own search goes last when the turn
+ * searches on it (server-side-search.ts).
+ */
+function wireTools(
+  options: StreamOptions,
+  view: ReturnType<typeof deferSearchLoads>,
+  tools: StreamOptions["tools"],
+  oauth: boolean,
+  providerSearch: boolean,
+): { wireToOriginal: Map<string, string>; requestTools: unknown[] | undefined } {
+  const wireToOriginal = new Map<string, string>();
+  if (oauth) {
+    for (const tool of tools ?? []) wireToOriginal.set(toOAuthWireName(tool.name), tool.name);
+  }
+  const anthropicTools = view.tools
+    ? toAnthropicTools(view.tools, {
+        mapName: oauth ? toOAuthWireName : undefined,
+        cacheControlLast: true,
+        cacheTtl: toolsCacheTtl(options, oauth),
+        deferred: view.deferred,
+      })
+    : undefined;
+  return { wireToOriginal, requestTools: providerSearch ? [...(anthropicTools ?? []), CLAUDE_SEARCH_TOOL] : anthropicTools };
+}
+
 function cachedPromptParts(options: StreamOptions, converted: AnthropicMessage[], oauth: boolean): { system: SystemBlock[] | undefined; messages: AnthropicMessage[] } {
   const { systemPrompt, systemStablePrefixLen, cacheConversation, ephemeralTailMessages, messages, cacheFrontierIndex } = options;
   const ttl = requestCacheTtl(options, oauth);
@@ -115,11 +146,14 @@ function cachedPromptParts(options: StreamOptions, converted: AnthropicMessage[]
 }
 
 export async function* streamViaAPI(options: StreamOptions): AsyncGenerator<StreamEvent> {
-  const { token, model, messages, systemPrompt, tools, maxTokens, toolChoice, forcedToolName, signal, temperature, disableThinking, effort, systemStablePrefixLen } = options;
+  const { token, model, messages, systemPrompt, maxTokens, toolChoice, forcedToolName, signal, temperature, disableThinking, effort, systemStablePrefixLen } = options;
   // Subscription OAuth tokens reach the Messages API only when the request wears
   // Claude Code's identity (Bearer + betas + UA + system prefix). This is the
   // only subscription path that streams real thinking text. See oauth-direct.ts.
   const oauth = isDirectOAuthToken(token);
+  // A turn that searches on Claude's own search sends it in LAX's web_search's place.
+  const search = claudeSearchPlan(options.tools);
+  const tools = search.tools;
   const resolvedModel = normalizeAnthropicModel(model, oauth ? "subscription" : "api");
   // max_tokens is REQUIRED on every Messages request. When the caller doesn't set
   // one, derive it from the model's real output ceiling — NOT a flat legacy
@@ -248,23 +282,9 @@ export async function* streamViaAPI(options: StreamOptions): AsyncGenerator<Stre
     ...(plan.effort ? { output_config: { effort: plan.effort } } : {}),
   };
 
-  // On the OAuth wire, every tool name must be a bare or `mcp__` identifier or
-  // the billing classifier meters the request as extra-usage. Rewrite outbound
-  // names and keep a reverse map for the tool_call events we surface back.
-  const wireToOriginal = new Map<string, string>();
-  if (oauth) {
-    for (const tool of tools ?? []) wireToOriginal.set(toOAuthWireName(tool.name), tool.name);
-  }
-  const anthropicTools = view.tools
-    ? toAnthropicTools(view.tools, {
-        mapName: oauth ? toOAuthWireName : undefined,
-        cacheControlLast: true,
-        cacheTtl: toolsCacheTtl(options, oauth),
-        deferred: view.deferred,
-      })
-    : undefined;
+  const { wireToOriginal, requestTools } = wireTools(options, view, tools, oauth, search.providerSearch);
   if (oauth) renameToolUsesForOAuth(body.messages as AnthropicMessage[]);
-  if (anthropicTools?.length) {
+  if (requestTools?.length) {
     // Anthropic prompt caching: mark the LAST tool with cache_control to
     // cache the entire tools array (everything above the marker). First
     // turn pays 1.25× base for cache-write; subsequent turns within the
@@ -272,7 +292,7 @@ export async function* streamViaAPI(options: StreamOptions): AsyncGenerator<Stre
     // FILTERED set (not the whole inventory) and the deferred-tool manifest
     // (build-system-prompt.ts) names the rest, so this cached block — and its
     // cold-write — is sized to the tools actually loaded this turn.
-    body.tools = anthropicTools;
+    body.tools = requestTools;
     const forced = force.toolChoice;
     if (forced) body.tool_choice = forced.type === "tool" && oauth ? { ...forced, name: toOAuthWireName(forced.name) } : forced;
   }

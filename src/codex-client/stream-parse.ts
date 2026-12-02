@@ -120,9 +120,11 @@ export async function* processCodexEvent(
 
   // The client-run tool_search (client-tool-search.ts) arrives whole in its
   // output_item.done: no argument deltas. LAX runs it as its tool_search tool.
+  // OpenAI's own web search (web_search_call) has already run when it is done.
   if (event.type === "response.output_item.done") {
     const item = (event as unknown as Record<string, unknown>).item as Record<string, unknown> | undefined;
     if (item?.type === "tool_search_call") yield* yieldToolSearchCall(item, state);
+    if (item?.type === "web_search_call") yield { type: "provider_search", arguments: JSON.stringify(item.action ?? {}) };
     return;
   }
 

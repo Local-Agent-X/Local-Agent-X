@@ -28,6 +28,7 @@ import { isDroppedTurn, recoverReportedAdapterError } from "./reported-adapter-r
 import { clearAdapterThrowStreak, recoverProviderOutage, type TurnActivity } from "./provider-recovery-ladder.js";
 import { elapsedMs, monotonicNow } from "../elapsed.js";
 import { carriedErrorFields, type ProviderErrorFields } from "../../provider-error.js";
+import { isExternalIngestingTool, recordExternalIngestion } from "../../data-lineage/external.js";
 
 /**
  * How often a model call that is only writing a tool call's arguments says so
@@ -173,6 +174,11 @@ export async function runModelCall(
       }
       if (r.kind === "tool_observed") {
         observedTools.push(r.tool);
+        // A provider's own web search ran on its servers: what it read never
+        // passed LAX's untrusted-content wrapper, so the session is marked as
+        // having taken in web content here (providers/provider-web-search.ts).
+        // An mcp__ name is a tool that ran through LAX, which recorded it itself.
+        if (op.sessionId && !r.tool.startsWith("mcp__") && isExternalIngestingTool(r.tool)) recordExternalIngestion(op.sessionId, undefined, r.tool);
         return;
       }
       if (r.kind === "error") {

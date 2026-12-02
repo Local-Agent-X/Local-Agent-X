@@ -183,6 +183,9 @@ export interface PersonalAgentBlock {
    *  without asking (agents/personal-trusted-sites.ts). Reading anything else
    *  asks as before. Set only by the user. */
   trustedSites?: string[];
+  /** Where the user put it among their agents (agents/personal-order.ts);
+   *  absent until they move one. Set only by the user. */
+  order?: number;
 }
 
 /** Org-level metadata about an agent definition. Lives separately from

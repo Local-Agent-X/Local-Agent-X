@@ -47,11 +47,11 @@ window.laxAgentStart = (function () {
       saved = (Array.isArray(list) ? list : []).filter(function (t) { return !t.personal && String(t.id).indexOf('builtin-') !== 0; });
       saved.forEach(function (t) { option(from.node, t.id, (t.icon ? t.icon + ' ' : '') + t.name); });
     }).catch(function () { /* the choice stays "a new agent" */ });
-    // A saved agent brings its own name and instructions: the name field is
-    // its, and the job defaults to what it was described as.
+    // A saved agent brings its name and instructions: the name field starts as
+    // its name and can be changed ("Olivia" made into "Donna"), and the job
+    // defaults to what it was described as.
     from.node.addEventListener('change', function () {
       var t = saved.filter(function (s) { return s.id === from.node.value; })[0];
-      fields.name.disabled = !!t;
       if (t) { fields.name.value = t.name; if (!fields.job.value.trim()) fields.job.value = t.description || ''; }
       fields.name.dispatchEvent(new Event('input'));
     });

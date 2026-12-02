@@ -2,6 +2,10 @@
   --bg: #0a0a0f; --surface: #0f0f18; --surface-2: #131325;
   --border: #1a1a2e; --accent: #40f0f0; --accent-dim: #30cccc88;
   --danger: #ff3333; --warn: #ffaa00; --info: #33aaff;
+  /* Something of an agent's waits for the user (a draft, a question): the colour that
+     stands out from the accent everything else uses. The theme's danger red unless a
+     theme or skin sets its own. */
+  --attention: var(--danger);
   --text: #c8d0e0; --muted: #666680; --hover: #151528;
   --user-bg: #0d1a2a; --agent-bg: #0f0f1a; --input-bg: #111122;
   --font: 'Segoe UI', system-ui, sans-serif;
@@ -206,7 +210,7 @@ body.platform-darwin #sidebar-agents-controls{top:3px;right:14px}
 /* A corner marker, so it never takes the label's room in a narrow sidebar. */
 #sidebar-mode-agents{position:relative;overflow:visible}
 .sidebar-mode-badge{display:none;position:absolute;top:-8px;right:-7px;min-width:14px;padding:0 3px;border-radius:7px;font-size:.58rem;line-height:14px;background:var(--accent);color:var(--bg);text-align:center;pointer-events:none}
-.sidebar-mode-badge.waiting{display:inline-block}
+.sidebar-mode-badge.waiting{display:inline-block;background:var(--attention);color:#fff}
 .sidebar-mode-badge.working:not(.waiting){display:inline-block;top:-2px;right:0;min-width:7px;width:7px;height:7px;padding:0;border-radius:50%;animation:dot-pulse 1.5s var(--loop-steps) infinite}
 @media (prefers-reduced-motion: reduce){.sidebar-mode-badge.working{animation:none}}
 /* The code side: one group per project folder, Apps, and the add-folder row. */
@@ -309,6 +313,9 @@ body.platform-darwin #sidebar-agents-controls{top:3px;right:14px}
    to match the other icons. */
 #theme-toggle{font-size:.8rem}
 .chat-dot.active-pulse{background:var(--accent)!important;box-shadow:0 0 6px var(--accent);animation:dot-pulse 1.5s var(--loop-steps) infinite}
+/* An agent with something waiting for the user blinks in the attention colour, not the accent. */
+.chat-dot.needs-you{background:var(--attention)!important;box-shadow:0 0 6px var(--attention);animation:dot-pulse 1.5s var(--loop-steps) infinite}
+@media (prefers-reduced-motion: reduce){.chat-dot.needs-you{animation:none}}
 @keyframes dot-pulse{0%,100%{opacity:1}50%{opacity:.5}}
 #stop-btn{width:36px;height:36px;border-radius:50%;border:none;font-size:1rem;cursor:pointer;display:flex;align-items:center;justify-content:center;flex-shrink:0;margin-bottom:2px;transition:all .2s}
 #stop-btn:hover{box-shadow:0 0 12px rgba(255,51,51,.4)}
@@ -1915,7 +1922,7 @@ body.chat-tiles-dragging .chat-tile,body.chat-tiles-dragging #chat-main{outline:
 .agents-empty{padding:4px 8px;font-size:.72rem;color:var(--muted)}
 .agent-item .agent-icon{flex:none;width:18px;text-align:center}
 .agent-item .chat-dot{margin-left:auto}
-.agent-item .agent-waiting{margin-left:auto;flex:none;background:var(--danger);color:#fff;font-size:.62rem;font-weight:700;min-width:16px;height:16px;padding:0 4px;border-radius:8px;display:flex;align-items:center;justify-content:center}
+.agent-item .agent-waiting{margin-left:auto;flex:none;background:var(--attention);color:#fff;font-size:.62rem;font-weight:700;min-width:16px;height:16px;padding:0 4px;border-radius:8px;display:flex;align-items:center;justify-content:center}
 .agent-item .chat-dot+.agent-waiting{margin-left:6px}
 .agent-card-section{font-weight:600;margin-top:6px;padding-top:10px;border-top:1px solid var(--border)}
 .agent-card-field{display:flex;flex-direction:column;gap:4px}

@@ -18,6 +18,7 @@
  */
 import { randomBytes } from "node:crypto";
 import { AgentTemplateStore, type AgentTemplate } from "../agent-store/index.js";
+import { byUserOrder } from "./personal-order.js";
 import { agentBindings, setBoundAgentSource, type BoundAgentFreedoms } from "../session/agent-binding.js";
 import { toolsTagged, type ToolRisk } from "../tool-registry.js";
 import { forgetAgentNotes } from "../memory/agent-notes.js";
@@ -111,7 +112,8 @@ function withAvatar(agentId: string): { avatar?: string } {
 }
 
 export function listPersonalAgents(store = AgentTemplateStore.getInstance()): PersonalAgentView[] {
-  return store.list().filter(isPersonalAgent).map(viewOf).sort((a, b) => a.name.localeCompare(b.name));
+  // In the order the user put them in, the same on the desktop and the phone (personal-order.ts).
+  return store.list().filter(isPersonalAgent).sort(byUserOrder).map(viewOf);
 }
 
 function text(value: unknown, what: string, max: number): string {
@@ -236,37 +238,6 @@ export function createPersonalAgent(
     systemPrompt: input.instructions === undefined ? "" : parseInstructions(input.instructions),
     allowedTools: startingTools(input.capabilities),
     ...(typeof input.icon === "string" && input.icon.trim() ? { icon: input.icon.trim().slice(0, 8) } : {}),
-    personal: { jobs },
-  }) as PersonalAgentTemplate;
-  agentBindings().set(input.chatId, template.id);
-  return viewOf(template);
-}
-
-/**
- * Make a saved agent a personal agent, in place: it keeps its id, name, icon
- * and instructions, and `chatId` becomes its standing chat (a new chat, or one
- * of the user's own with its history; routes/agents/personal.ts checks it).
- * Its tools become a personal agent's starting kit, the way every personal
- * agent starts; access is then given in its settings. A built-in agent, or one
- * on a project's team, is refused: other parts of the app use those as they are.
- */
-export function convertToPersonalAgent(
-  input: { templateId: string; job?: unknown; chatId: string; onATeam: boolean },
-  store = AgentTemplateStore.getInstance(),
-): PersonalAgentView {
-  const current = store.get(input.templateId);
-  if (!current) throw new PersonalAgentError("No such agent", 404);
-  if (isPersonalAgent(current)) throw new PersonalAgentError(`${current.name} is already a personal agent`, 409);
-  if (current.id.startsWith("builtin-")) throw new PersonalAgentError(`${current.name} is built into LAX; create a new agent and give it these instructions instead`, 409);
-  if (input.onATeam) throw new PersonalAgentError(`${current.name} is on a project's team; take it off the team first`, 409);
-  const purpose = typeof input.job === "string" && input.job.trim()
-    ? text(input.job, "what the agent's job is", TEXT_MAX)
-    : (current.description.trim() || `Work as ${current.name}`).slice(0, TEXT_MAX);
-  const jobs: PersonalAgentJob[] = [{ id: jobId(), name: purpose.slice(0, NAME_MAX), purpose }];
-  const template = store.update(current.id, {
-    systemPrompt: parseInstructions(current.systemPrompt ?? ""),
-    description: describeJobs(jobs),
-    allowedTools: baseTools(),
     personal: { jobs },
   }) as PersonalAgentTemplate;
   agentBindings().set(input.chatId, template.id);
@@ -443,3 +414,6 @@ setBoundAgentSource({
     return { name: template.name, ...(template.icon ? { icon: template.icon } : {}), ...(job ? { job } : {}) };
   },
 });
+
+/** For agents/personal-convert.ts, which makes a saved agent a personal agent with these same rules. */
+export { text as personalCheckedText, jobId as newPersonalJobId, parseInstructions as parsePersonalInstructions, describeJobs as describePersonalJobs, viewOf as personalAgentViewOf, NAME_MAX as PERSONAL_NAME_MAX, TEXT_MAX as PERSONAL_TEXT_MAX };

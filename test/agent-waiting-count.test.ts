@@ -57,6 +57,17 @@ describe("the waiting count beside an agent in the sidebar", () => {
     expect(countOf("Steve")).toBeNull();
   });
 
+  it("blinks the agent's dot in the attention colour while something waits, not the accent it works in", () => {
+    const dotOf = (name: string) => Array.from(document.querySelectorAll(".agent-item")).find((r) => r.querySelector(".chat-title")?.textContent === name)?.querySelector(".chat-dot");
+    items = [{ id: "a", needsYou: true, from: { agentId: "tpl-bob", name: "Bob" } }];
+    paintWaiting();
+    expect(dotOf("Bob")?.className).toBe("chat-dot needs-you");
+    expect(dotOf("Steve")).toBeFalsy();
+    items = [];
+    paintWaiting();
+    expect(dotOf("Bob")).toBeFalsy();
+  });
+
   it("goes away when the user has answered the last one", () => {
     items = [{ id: "a", needsYou: true, from: { agentId: "tpl-bob", name: "Bob" } }];
     paintWaiting();

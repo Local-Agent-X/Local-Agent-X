@@ -8,7 +8,7 @@ import { handleProjectFileRoutes } from "./project-files.js";
 import { handleChatStatusRoutes } from "./chats.js";
 import { handleWorkClaimRoutes } from "./work-claims.js";
 import { handleCollabRoutes } from "./collab.js";
-import { handlePersonalAgentRoutes } from "./personal.js";
+import { handleAgentOrderRoute, handlePersonalAgentRoutes } from "./personal.js";
 import { handlePersonalAgentBrowserRoutes } from "./personal-browser.js";
 import { handlePersonalAgentNotesRoutes } from "./personal-notes.js";
 import { handlePersonalAgentAvatarRoutes } from "./personal-avatar.js";
@@ -22,6 +22,7 @@ const SUB_HANDLERS: RouteHandler[] = [
   handlePersonalAgentBrowserRoutes,
   handlePersonalAgentNotesRoutes,
   handleAgentInboxRoutes,
+  handleAgentOrderRoute,
   handlePersonalAgentAvatarRoutes,
   handlePersonalAgentRoutes,
   handleRoomRoutes,

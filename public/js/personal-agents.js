@@ -86,9 +86,10 @@ var laxPersonalAgents = (function () {
       row.appendChild(el('span', 'chat-title', agent.name));
       // Working: a run of it is under way, or its chat is mid-reply.
       var busy = agent.working || (typeof isChatActive === 'function' && agent.chatId && isChatActive(agent.chatId));
-      if (busy) { row.appendChild(el('span', 'chat-dot active-pulse')); row.title = agent.name + ' is working'; }
-      // How many of its inbox items are waiting for the user (inbox-agents.js).
+      // How many of its inbox items are waiting for the user (inbox-agents.js): then its dot
+      // blinks in the attention colour (app.css --attention), not the accent it works in.
       var waiting = typeof agentWaitingCount === 'function' ? agentWaitingCount(agent.id) : 0;
+      if (busy || waiting > 0) { row.appendChild(el('span', 'chat-dot ' + (waiting > 0 ? 'needs-you' : 'active-pulse'))); row.title = agent.name + (waiting > 0 ? ' needs you' : ' is working'); }
       if (waiting > 0) {
         var count = row.appendChild(el('span', 'agent-waiting', waiting > 99 ? '99+' : String(waiting)));
         count.title = waiting === 1 ? '1 waiting for your answer' : waiting + ' waiting for your answer';
@@ -96,8 +97,11 @@ var laxPersonalAgents = (function () {
       }
       row.addEventListener('click', function () { openAgent(agent); });
       row.addEventListener('keydown', function (e) { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openAgent(agent); } });
+      // Dragged (or Alt+arrow) into the user's own order (personal-agent-order.js).
+      if (window.laxAgentOrder) window.laxAgentOrder.mark(row, agent.id);
       list.appendChild(row);
     });
+    if (window.laxAgentOrder) window.laxAgentOrder.wire(list, '.agent-item[data-agent-id]', false);
   }
 
   /** The sidebar's Agents button: a pulse while one works, the drafts waiting (sidebar-mode.js). */

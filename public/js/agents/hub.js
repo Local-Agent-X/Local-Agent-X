@@ -47,6 +47,8 @@ function cardNode(agent) {
   card.innerHTML = '<span class="hub-badge" hidden></span><div class="hub-av"><span class="hub-av-icon"></span></div>'
     + '<div class="hub-card-name"></div><div class="hub-card-what"></div><div class="hub-card-state"></div>';
   card.addEventListener('click', () => openAgentPage(agent.id));
+  // Dragged (or Alt+arrow) into the user's own order (personal-agent-order.js).
+  window.laxAgentOrder?.mark(card, agent.id);
   card.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openAgentPage(agent.id); } });
   return card;
 }
@@ -80,6 +82,7 @@ function paintGrid() {
   const keep = new Set(list.map((a) => a.id));
   grid.querySelectorAll('.hub-card[data-agent-id]').forEach((card) => { if (!keep.has(card.dataset.agentId)) card.remove(); });
   const add = $('hub-new-card');
+  window.laxAgentOrder?.wire(grid, '.hub-card[data-agent-id]', true);
   list.forEach((agent) => {
     let card = grid.querySelector(`.hub-card[data-agent-id="${CSS.escape(agent.id)}"]`);
     if (!card) card = cardNode(agent);

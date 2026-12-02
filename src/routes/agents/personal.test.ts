@@ -331,6 +331,21 @@ describe("POST /api/personal-agents from what the user already has", () => {
     return store.create({ name, role: name.toLowerCase(), description: "Calendar and Trello", systemPrompt: MYA_RULES, allowedTools: ["bash", "read"], icon: "🗓" });
   }
 
+  it("takes the new name the user gave it as it becomes a personal agent, and refuses one already taken", async () => {
+    const olivia = savedAgent("Olivia");
+    const r = await call("POST", "/api/personal-agents", { fromAgent: olivia.id, name: "Donna" }, "operator");
+    expect(r.status).toBe(200);
+    expect(r.body.agent!.name).toBe("Donna");
+    expect(store.get(olivia.id)!.name).toBe("Donna");
+    expect(store.get(olivia.id)!.systemPrompt).toBe(MYA_RULES);
+    const rita = savedAgent("Rita");
+    const clash = await call("POST", "/api/personal-agents", { fromAgent: rita.id, name: "donna" }, "operator");
+    expect(clash.status).toBe(409);
+    expect(clash.body.error).toMatch(/An agent named "donna" already exists/);
+    expect(store.get(rita.id)!.personal).toBeUndefined();
+    store.delete(rita.id);
+  });
+
   it("turns a saved agent into a personal agent in place, keeping its name, icon and full instructions", async () => {
     const mya = savedAgent("Mya");
     const r = await call("POST", "/api/personal-agents", { fromAgent: mya.id, chatId: "chat-mya-history" }, "operator");

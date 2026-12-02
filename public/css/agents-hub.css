@@ -23,7 +23,7 @@
 .hub-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:14px}
 .hub-card{position:relative;text-align:left;background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:16px;cursor:pointer;color:var(--text);font-family:var(--font);transition:transform .2s,border-color .2s}
 .hub-card:hover,.hub-card:focus-visible{transform:translateY(-2px);border-color:var(--accent-dim);outline:none}
-.hub-card.waiting{border-color:var(--accent)}
+.hub-card.waiting{border-color:var(--attention)}
 .hub-new-card{display:grid;place-items:center;min-height:150px;border-style:dashed;background:transparent;color:var(--muted);font-size:.82rem}
 .hub-av{position:relative;width:50px;height:50px;border-radius:50%;background:var(--surface-2);display:grid;place-items:center;font-size:25px;margin-bottom:10px;flex-shrink:0}
 /* An agent's picture fills its circle (agent-face.js). */
@@ -35,8 +35,9 @@
 .hub-card-name{font-weight:650;font-size:.9rem}
 .hub-card-what{font-size:.74rem;color:var(--muted);margin-top:2px;min-height:2.6em;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 .hub-card-state{font-size:.72rem;color:var(--muted);margin-top:8px}
-.hub-card.working .hub-card-state,.hub-card.waiting .hub-card-state{color:var(--accent)}
-.hub-badge{position:absolute;top:12px;right:12px;min-width:22px;height:22px;padding:0 6px;border-radius:11px;background:var(--accent);color:var(--bg);font-size:.72rem;font-weight:700;display:grid;place-items:center}
+.hub-card.working .hub-card-state{color:var(--accent)}
+.hub-card.waiting .hub-card-state{color:var(--attention)}
+.hub-badge{position:absolute;top:12px;right:12px;min-width:22px;height:22px;padding:0 6px;border-radius:11px;background:var(--attention);color:#fff;font-size:.72rem;font-weight:700;display:grid;place-items:center}
 .hub-badge[hidden]{display:none}
 .hub-badge.pop{animation:hub-pop .5s cubic-bezier(.2,1.6,.4,1)}
 @keyframes hub-pop{from{transform:scale(.5)}to{transform:scale(1)}}
@@ -115,3 +116,6 @@
 .hub-note-head{display:flex;align-items:center;gap:10px;font-size:.74rem}
 .hub-note-when{margin-left:auto;color:var(--muted)}
 .hub-note-text{font-size:.82rem;margin-top:4px;white-space:pre-wrap;color:var(--text)}
+
+/* An agent being dragged into a new place (personal-agent-order.js), in the sidebar or on the hub. */
+.agent-dragging{opacity:.45}

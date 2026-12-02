@@ -6,8 +6,9 @@ import { randomBytes } from "node:crypto";
 import type { RouteHandler } from "../../server-context.js";
 import { jsonResponse, safeParseBody } from "../../server-utils.js";
 import {
-  PersonalAgentError, convertToPersonalAgent, createPersonalAgent, deletePersonalAgent, listPersonalAgents,
+  PersonalAgentError, createPersonalAgent, deletePersonalAgent, listPersonalAgents,
 } from "../../agents/personal.js";
+import { convertToPersonalAgent } from "../../agents/personal-convert.js";
 import { PERSONAL_AGENTS_CHANGED_FRAME, savePersonalAgentChange } from "../../agents/personal-agent-save.js";
 import { agentBindings } from "../../session/agent-binding.js";
 import { ProjectRosterStore } from "../../project-rosters.js";
@@ -23,6 +24,7 @@ import { capabilityCatalog } from "../../agents/personal-capabilities.js";
 import { suggestCapabilities } from "../../agents/personal-capability-suggest.js";
 import { roomStore } from "../../rooms/room-store.js";
 import { agentInbox } from "../../agents/agent-inbox.js";
+import { reorderPersonalAgents } from "../../agents/personal-order.js";
 
 const BASE = "/api/personal-agents";
 
@@ -48,6 +50,20 @@ function personalAgentsWithWork(ctx: { agentTemplateStore: Parameters<typeof lis
   const busy = new Set((Array.isArray(live) ? live : [live]).filter((run) => run.status === "working" && run.templateId).map((run) => run.templateId));
   return listPersonalAgents(ctx.agentTemplateStore).map((agent) => ({ ...agent, working: busy.has(agent.id) }));
 }
+
+/** POST /api/personal-agents/order {ids}: the order the user dragged their agents into
+ *  (agents/personal-order.ts); every list of them, the phone's too, shows it. */
+export const handleAgentOrderRoute: RouteHandler = async (method, url, req, res, ctx, role) => {
+  if (method !== "POST" || url.pathname !== `${BASE}/order`) return false;
+  const json = (status: number, data: unknown) => jsonResponse(res, status, data, req);
+  if (role === "agent") { json(403, { error: "Only the user orders their agents" }); return true; }
+  const body = await safeParseBody(req) as { ids?: unknown } | null;
+  const ids = Array.isArray(body?.ids) ? body.ids.filter((id): id is string => typeof id === "string") : [];
+  if (!reorderPersonalAgents(ids, ctx.agentTemplateStore)) { json(400, { error: "Name the agents in their new order" }); return true; }
+  ctx.broadcastAll(PERSONAL_AGENTS_CHANGED_FRAME);
+  json(200, { agents: personalAgentsWithWork(ctx) });
+  return true;
+};
 
 export const handlePersonalAgentRoutes: RouteHandler = async (method, url, req, res, ctx, role) => {
   if (url.pathname !== BASE && !url.pathname.startsWith(`${BASE}/`)) return false;
@@ -144,7 +160,7 @@ export const handlePersonalAgentRoutes: RouteHandler = async (method, url, req, 
     const chatId = adopted?.chatId ?? `chat-${randomBytes(8).toString("hex")}`;
     const agent = typeof body.fromAgent === "string"
       ? convertToPersonalAgent({
-        templateId: body.fromAgent, job: body.job, chatId,
+        templateId: body.fromAgent, job: body.job, name: body.name, chatId,
         onATeam: ProjectRosterStore.getInstance().listByAgent(body.fromAgent).length > 0,
       }, ctx.agentTemplateStore)
       : createPersonalAgent({ name: body.name, job: body.job, icon: body.icon, instructions: body.instructions, capabilities: body.capabilities, chatId }, ctx.agentTemplateStore);

@@ -11,6 +11,7 @@ import { reservedLoopbackPorts } from "../security/layer/security-config.js";
 import { isLocalOnlyMode } from "../local-only-policy.js";
 import { assertSendAllowed } from "../net/egress-send.js";
 import { fetchDeadline, type FetchDeadline } from "./fetch-deadline.js";
+import { onPinnedOrigin, pinnedOriginDispatcher, pinnedReachRefusal, type PinnedLookup, type PinnedOrigin } from "./web-egress-pinned-origin.js";
 
 /** Browser-like identity for agent web fetches. Many commerce/price sites
  *  (PriceCharting, TCGplayer, eBay) reject a non-browser User-Agent with an
@@ -303,6 +304,19 @@ export interface CanonicalFetchOptions {
    * transports and that server's sign-in requests, from its stored entry.
    */
   allowPrivateOrigin?: string;
+  /**
+   * Another Agent X this machine paired with: every request to exactly this
+   * origin goes over a TLS connection whose certificate is the pinned one,
+   * compared when the handshake completes, before a byte of the request is
+   * written; a connection showing any other certificate is closed unwritten
+   * (PinnedCertificateChanged). A self-signed certificate is accepted by this
+   * pin alone, never by its name or an authority, and no TLS session is
+   * resumed, so every connection shows its certificate. The origin must be
+   * https, and a request to its host over plain http is refused. Every other
+   * check still runs (the private-address exception is allowPrivateOrigin's).
+   * Set only by the MCP remote transports, from a paired entry's `tlsPin`.
+   */
+  pinnedOrigin?: PinnedOrigin;
   /** Called with the target before a redirect to another origin is followed;
    *  throw to stop there, so nothing is sent to that origin (http_request: a
    *  secret the request carries is not approved at the new origin). */
@@ -354,17 +368,28 @@ function privateDeviceApproved(url: string, approved: string | undefined): boole
   return !isLocalOnlyMode() && loadEgressConfig().mode !== "strict";
 }
 
+/** Refuses a hop that would reach the pinned server without its pin (web-egress-pinned-origin.ts pinnedReachRefusal). */
+function assertPinnedReach(url: string, pinned: PinnedOrigin | undefined): void {
+  const why = pinnedReachRefusal(url, pinned);
+  if (why) throw new EgressRedirectBlocked(url, why);
+}
+
 /**
  * The dispatcher for one hop: the shared one, or, for a name on the approved
  * private origin, one whose DNS pin lets that exact name answer with a
- * device on the local network. One per name, kept like the shared one.
+ * device on the local network, or, for the pinned origin, one that dials only
+ * its pinned certificate (with that same DNS pin; web-egress-pinned-origin.ts,
+ * one per paired machine). One per name, kept like the shared one.
  */
 const approvedNameDispatchers = new Map<string, Agent>();
-function dispatcherFor(url: string, approved: string | undefined): Agent {
-  const host = approvedPrivateHost(url, approved);
-  if (host === null || isLiteralIpHost(host)) return pinnedDispatcher();
-  let d = approvedNameDispatchers.get(host);
-  if (!d) { d = createPinningDispatcher(host); approvedNameDispatchers.set(host, d); }
+function dispatcherFor(url: string, opts: Pick<CanonicalFetchOptions, "allowPrivateOrigin" | "pinnedOrigin">): Agent {
+  const host = approvedPrivateHost(url, opts.allowPrivateOrigin);
+  const approvedName = host === null || isLiteralIpHost(host) ? undefined : host;
+  const pinned = onPinnedOrigin(url, opts.pinnedOrigin);
+  if (pinned) return pinnedOriginDispatcher(pinned, `${new URL(url).origin}\n${approvedName ?? ""}`, pinningLookup(approvedName) as unknown as PinnedLookup);
+  if (approvedName === undefined) return pinnedDispatcher();
+  let d = approvedNameDispatchers.get(approvedName);
+  if (!d) { d = createPinningDispatcher(approvedName); approvedNameDispatchers.set(approvedName, d); }
   return d;
 }
 
@@ -447,7 +472,7 @@ async function fetchEveryHop(url: string, opts: CanonicalFetchOptions, signal: A
     headers: opts.headers ?? {},
     signal,
     redirect: "manual",
-    dispatcher: dispatcherFor(currentUrl, opts.allowPrivateOrigin),
+    dispatcher: dispatcherFor(currentUrl, opts),
   };
 
   // Pre-connect checks on the INITIAL url: scheme, the web-access policy for
@@ -455,6 +480,7 @@ async function fetchEveryHop(url: string, opts: CanonicalFetchOptions, signal: A
   // dispatcher's connect.lookup never fires for a literal IP). An approved
   // MCP server's local-network device passes the last two (allowPrivateOrigin).
   assertHttpScheme(currentUrl);
+  assertPinnedReach(currentUrl, opts.pinnedOrigin);
   if (!privateDeviceApproved(currentUrl, opts.allowPrivateOrigin)) {
     assertInitialEgressAllowed(currentUrl);
     if (!onOperatorLocalService(currentUrl, opts.operatorLocalService)) await assertLiteralIpEgressAllowed(currentUrl);
@@ -472,6 +498,7 @@ async function fetchEveryHop(url: string, opts: CanonicalFetchOptions, signal: A
     // A hop is on the approved private origin or it gets the full policy: a
     // redirect to any other private address is refused as for any caller.
     assertHttpScheme(location);
+    assertPinnedReach(location, opts.pinnedOrigin);
     if (!privateDeviceApproved(location, opts.allowPrivateOrigin)) {
       assertRedirectEgressAllowed(currentUrl, location);
       await assertLiteralIpEgressAllowed(location);
@@ -491,7 +518,7 @@ async function fetchEveryHop(url: string, opts: CanonicalFetchOptions, signal: A
       fetchOpts.body = undefined;
     }
     currentUrl = location;
-    fetchOpts.dispatcher = dispatcherFor(currentUrl, opts.allowPrivateOrigin);
+    fetchOpts.dispatcher = dispatcherFor(currentUrl, opts);
     await assertSendAllowed(currentUrl, fetchOpts.body as string | FormData | undefined, opts.approvedSecretValues);
     r = await undiciFetch(currentUrl, fetchOpts);
     redirects++;

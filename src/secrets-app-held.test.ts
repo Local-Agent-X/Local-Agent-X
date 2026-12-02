@@ -189,7 +189,7 @@ const DOOR_OPENERS: Record<string, string> = {
   "src/mcp-client/oauth-bearer.ts": "sends a server's own access token to that server and its refresh token to the token endpoint kept with it",
   "src/mcp-client/server-status.ts": "whether a server's row shows a sign-in kept (a yes or no, never a value)",
   "src/routes/bridges/secrets.ts": "Settings → Secrets, the user's own view: lists and deletes them; rbac.ts refuses the agent every /api/secrets route",
-  "src/mcp-client/peer-pairing.ts": "pairing with another Agent X: keeps the token that machine issued, and drops it when the machine is forgotten, under the name it derives from the entry's name, never a name a model chose",
+  "src/mcp-client/peer-pairing.ts": "pairing with another Agent X: keeps the token that machine issued, hands it to the MCP transport only for an entry naming that machine's pin (pairedPeerToken), and drops it when the machine is forgotten, under the name it derives from the entry's name and the pin, never a name a model chose",
 };
 const DOOR = /\.appHeldVault\(|\bmcpOAuthVault\b/;
 
@@ -249,6 +249,13 @@ const PATHS: Record<string, AgentPath> = {
   "http_request {{NAME}} in a body": {
     tools: ["http_request"], says: true,
     drive: async ({ name }) => ofResult(await createHttpRequestTool(store).execute({ ...call, url: "https://api.example.com/x", method: "POST", body: `{"t":"{{${name}}}"}` })),
+  },
+  // The key another Agent X issued at pairing, aimed at that machine's own serving address: still never sent.
+  "http_request {{NAME}} to a paired Agent X's address": {
+    tools: ["http_request"], says: true,
+    drive: async ({ name }) => ofResult(await createHttpRequestTool(store).execute({
+      ...call, url: "https://192.168.1.20:7018/mcp", method: "POST", headers: { Authorization: `Bearer {{${name}}}` }, body: '{"jsonrpc":"2.0","id":1,"method":"tools/list"}',
+    })),
   },
   "the destination gate shared by http_request, connector_create and email_setup": {
     tools: [], says: true,

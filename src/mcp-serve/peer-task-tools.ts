@@ -91,7 +91,9 @@ async function settleFromOp(record: PeerTaskRecord): Promise<PeerTaskRecord> {
   const { extractFinalAssistantText, isTerminalState } = await import("../canonical-loop/index.js");
   if (state === "succeeded") {
     const reply = maskForPeer(extractFinalAssistantText(op.id, PEER_TURN_LIMITS.replyChars * 2), PEER_TURN_LIMITS.replyChars);
-    return keep({ ...record, status: "done", reply });
+    // What the turn read went with the process that ran it, so whether the
+    // reply carries the owner's private content is unknown: it is marked so.
+    return keep({ ...record, status: "done", reply, private: true });
   }
   if (state === "cancelling" || state === "cancelled") return keep({ ...record, status: "failed", error: PEER_FAILURE_WORDS.stopped });
   if (isTerminalState(state)) return keep({ ...record, status: "failed", error: PEER_FAILURE_WORDS.provider });

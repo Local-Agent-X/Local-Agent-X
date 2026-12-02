@@ -13,23 +13,23 @@ code lines (comments and blank lines are free; tiers, not raw counts, so trivial
 *Oversized*: non-test files over 350 code lines and functions (`file#function`) over 100 of
 their own — the source-hygiene caps; each is held at its size in `.code-size-ratchet`.
 
-**Totals:** 83 top-level dirs · 83 live · 0 with no live importer · 2426 non-test source files · 51 oversized · 293 nearing the size cap.
+**Totals:** 83 top-level dirs · 83 live · 0 with no live importer · 2427 non-test source files · 51 oversized · 293 nearing the size cap.
 
 ## Live directories (by how wired-in they are)
 
 | Directory | Importers | Files | Size | Oversized |
 |---|--:|--:|:--:|--:|
 | `src/ops/` | 231 | 35 | XL | 1 |
-| `src/security/` | 197 | 69 | XL | 2 |
-| `src/tools/` | 180 | 279 | XL | 5 |
-| `src/tool-execution/` | 131 | 97 | XL | 2 |
+| `src/security/` | 198 | 69 | XL | 2 |
+| `src/tools/` | 181 | 280 | XL | 5 |
+| `src/tool-execution/` | 132 | 97 | XL | 2 |
 | `src/session/` | 126 | 18 | L |  |
 | `src/workspace/` | 106 | 4 | M |  |
 | `src/canonical-loop/` | 104 | 317 | XL | 6 |
 | `src/util/` | 99 | 5 | S |  |
 | `src/providers/` | 85 | 30 | L | 1 |
 | `src/memory/` | 77 | 166 | XL | 1 |
-| `src/data-lineage/` | 68 | 12 | L |  |
+| `src/data-lineage/` | 69 | 12 | L |  |
 | `src/browser/` | 60 | 100 | XL | 4 |
 | `src/chat-ws/` | 60 | 25 | L |  |
 | `src/agency/` | 58 | 41 | XL |  |
@@ -58,11 +58,11 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/voice/` | 20 | 80 | XL | 1 |
 | `src/orchestrator/` | 19 | 24 | L |  |
 | `src/cognition/` | 17 | 34 | XL |  |
+| `src/mcp-client/` | 17 | 32 | XL | 1 |
 | `src/anthropic-client/` | 16 | 24 | L | 1 |
 | `src/self-edit/` | 16 | 19 | L | 1 |
 | `src/app-renderer/` | 15 | 7 | M | 1 |
 | `src/routes/` | 15 | 134 | XL | 12 |
-| `src/mcp-client/` | 14 | 32 | XL | 1 |
 | `src/sync/` | 14 | 28 | L |  |
 | `src/agent-loop/` | 13 | 1 | S |  |
 | `src/auto-build/` | 13 | 97 | XL |  |
@@ -368,7 +368,9 @@ job. Comments are free: never cut them to fit.
 - `src/auth/storage.ts` — 290+ code lines (cap 350)
 - `src/canonical-loop/turn-commit-store.ts` — 290+ code lines (cap 350)
 - `src/context/system-prompt-builder.ts` — 290+ code lines (cap 350)
+- `src/mcp-client/connection.ts` — 290+ code lines (cap 350)
 - `src/mcp-client/manifest.ts` — 290+ code lines (cap 350)
+- `src/mcp-client/remote-transport-base.ts` — 290+ code lines (cap 350)
 - `src/memory/index-schema-migrations.ts` — 290+ code lines (cap 350)
 - `src/memory/tools/save.ts` — 290+ code lines (cap 350)
 - `src/ops/operation-requirements.ts` — 290+ code lines (cap 350)
@@ -380,8 +382,6 @@ job. Comments are free: never cut them to fit.
 - `src/browser/downloads.ts` — 280+ code lines (cap 350)
 - `src/browser/runtime.ts` — 280+ code lines (cap 350)
 - `src/canonical-loop/chat-runner/event-pump.ts` — 280+ code lines (cap 350)
-- `src/mcp-client/connection.ts` — 280+ code lines (cap 350)
-- `src/mcp-client/remote-transport-base.ts` — 280+ code lines (cap 350)
 - `src/memory/index-facts-mutate.ts` — 280+ code lines (cap 350)
 - `src/protocols/builder.ts` — 280+ code lines (cap 350)
 - `src/server/bootstrap-services.ts` — 280+ code lines (cap 350)

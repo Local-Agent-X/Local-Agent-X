@@ -24,7 +24,7 @@ import type { ServedToolRunner } from "../mcp-serve/rpc-server.js";
 import type { MCPServerConfig } from "./types.js";
 import { postPairMessage, resolvePairTarget } from "./peer-pairing-exchange.js";
 import {
-  cancelPeerPairing, confirmPeerPairing, peerPairings, peerTokenSecretName, startPeerPairing, type PeerEntryStore, type PeerPairingView,
+  cancelPeerPairing, confirmPeerPairing, peerPairings, startPeerPairing, type PeerEntryStore, type PeerPairingView,
 } from "./peer-pairing.js";
 
 let dir: string;
@@ -178,7 +178,7 @@ describe("a machine in the middle", () => {
     expect(readMcpServeConfig(dir).peers).toEqual([]);
     expect(servePairing().view().attempt?.state).toBe("allowed");
     expect(store.entries.size).toBe(0);
-    expect(getSecretsStoreSingleton()!.appHeldVault().get(peerTokenSecretName("office"))).toBeUndefined();
+    expect(getSecretsStoreSingleton()!.appHeldVault().namesWithPrefix("LAX_PEER_")).toEqual([]);
   });
 });
 
@@ -200,7 +200,7 @@ describe("the caller's attempts", () => {
     expect(cancelPeerPairing(started.pairing.id)).toBe(true);
     expect(await settled).toMatchObject({ state: "failed", error: expect.stringContaining("caller with no key") });
     expect(store.entries.size).toBe(0);
-    expect(getSecretsStoreSingleton()!.appHeldVault().get(peerTokenSecretName("office"))).toBeUndefined();
+    expect(getSecretsStoreSingleton()!.appHeldVault().namesWithPrefix("LAX_PEER_")).toEqual([]);
     expect(peerPairings().find((p) => p.id === started.pairing.id)?.state).toBe("failed");
   });
 

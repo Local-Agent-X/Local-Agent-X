@@ -79,6 +79,9 @@ export interface ServedToolCall {
   args: Record<string, unknown>;
   /** The caller's `_meta.progressToken`: it asked to hear that a long call is still running. */
   progressToken?: number | string;
+  /** The caller's `_meta.private`: its request carries its owner's private
+   *  content (the owner's answer to Q3). Honoured from another Agent X only (peer-turn.ts). */
+  privateRequest?: true;
 }
 
 /** What a served tool answers: MCP's tool result, text only. */
@@ -96,6 +99,8 @@ export interface ServedCallScope {
   stillServed: () => boolean;
   /** Called while a long call is still running, with a count that only grows. */
   progress?: (count: number) => void;
+  /** The call said its request carries the caller's owner's private content (`ServedToolCall.privateRequest`). */
+  privateRequest?: true;
 }
 
 /** Runs a served tool for a peer. */
@@ -136,7 +141,8 @@ function callTool(id: number | string, params: unknown): RpcAnswer {
   if (p.arguments !== undefined && !isObject(p.arguments)) return failure(id, RPC_INVALID_PARAMS, "arguments must be an object");
   const token = isObject(p._meta) ? p._meta.progressToken : undefined;
   const progressToken = typeof token === "string" || (typeof token === "number" && Number.isFinite(token)) ? token : undefined;
-  return { call: { id, name: name as ServedToolName, args: p.arguments ?? {}, ...(progressToken !== undefined ? { progressToken } : {}) } };
+  const privateRequest = isObject(p._meta) && p._meta.private === true;
+  return { call: { id, name: name as ServedToolName, args: p.arguments ?? {}, ...(progressToken !== undefined ? { progressToken } : {}), ...(privateRequest ? { privateRequest } : {}) } };
 }
 
 /** The JSON-RPC answer to a tool call: its result. */

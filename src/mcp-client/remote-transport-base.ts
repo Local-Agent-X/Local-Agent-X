@@ -39,6 +39,7 @@ import { redactCredentials } from "../security/secrets/index.js";
 import { canonicalFetch, EgressRedirectBlocked } from "../tools/web-egress.js";
 import type { McpBearerAuth } from "./oauth-bearer.js";
 import { parseBearerChallenge } from "./oauth-discovery.js";
+import { pairedPeerToken } from "./peer-pairing.js";
 import { McpSecretNeedsApproval, resolveRemoteHeadersForSend } from "./placeholders.js";
 import { privateOriginGrant } from "./remote-config.js";
 import { negotiatedProtocolVersion } from "./rpc-session.js";
@@ -83,6 +84,13 @@ export interface MCPRemoteTransportOptions {
   origin?: MCPServerOrigin;
   /** The user's sign-in to this server (oauth-bearer.ts), sent as `Authorization: Bearer` on every request to it. */
   auth?: McpBearerAuth;
+  /**
+   * Another Agent X this machine paired with: its certificate's pin. Every
+   * request goes only over a connection showing it (canonicalFetch's
+   * pinnedOrigin), with the token that machine issued at pairing
+   * (peer-pairing.ts pairedPeerToken, kept for this entry's name and this pin).
+   */
+  peerPin?: string;
   /** Test seam: a GET stream's idle timeout. */
   listenIdleMs?: number;
   /** Test seam: a GET stream's reopening backoff (LISTEN_RETRY_MS, LISTEN_RETRY_MAX_MS, LISTEN_STABLE_MS). */
@@ -156,10 +164,19 @@ export abstract class MCPRemoteTransportBase implements MCPTransport {
   async start(): Promise<void> {
     try {
       this.resolveHeaders();
+      this.peerBearer();
     } catch (e) {
       throw new Error(`MCP server ${this.opts.serverName} ${(e as Error).message}`);
     }
     this.started = true;
+  }
+
+  /** A paired Agent X's token, or null for any other server; throws when pairing kept none for this entry and pin. */
+  private peerBearer(): string | null {
+    if (!this.opts.peerPin) return null;
+    const token = pairedPeerToken(this.opts.serverName, this.opts.peerPin);
+    if (!token) throw new MCPRequestFailed("is another Agent X with no key kept for it on this machine: pair the two machines again in Settings");
+    return token;
   }
 
   get writable(): boolean { return this.started && !this.closed; }
@@ -294,10 +311,11 @@ export abstract class MCPRemoteTransportBase implements MCPTransport {
     });
   }
 
-  private resolveHeaders(): { headers: Record<string, string>; approvedSecretValues: string[] } {
+  private resolveHeaders(peerToken: string | null = null): { headers: Record<string, string>; approvedSecretValues: string[] } {
     const resolved = resolveRemoteHeadersForSend(this.opts.headers, this.opts.url);
-    // Longest first, so a whole value is masked before a word inside it. A sign-in's tokens are masked too.
-    this.secretValues = [...resolved.approvedSecretValues, ...resolved.literalValues, ...(this.opts.auth?.secretValues() ?? [])].sort((a, b) => b.length - a.length);
+    // Longest first, so a whole value is masked before a word inside it. A sign-in's tokens, and a paired machine's, are masked too.
+    this.secretValues = [...resolved.approvedSecretValues, ...resolved.literalValues, ...(this.opts.auth?.secretValues() ?? []), ...(peerToken ? [peerToken] : [])]
+      .sort((a, b) => b.length - a.length);
     return resolved;
   }
 
@@ -311,9 +329,10 @@ export abstract class MCPRemoteTransportBase implements MCPTransport {
     method: string, body: string | undefined, extra: Record<string, string>,
     opts: { url?: string; timeoutMs?: number; idleTimeoutMs?: number; ownSignal?: boolean } = {}, retried = false,
   ): Promise<UndiciResponse> {
-    const bearer = (await this.opts.auth?.bearer()) ?? null;
+    // A paired machine has no sign-in (remote-config.ts refuses one): its bearer is the token pairing kept.
+    const bearer = this.peerBearer() ?? (await this.opts.auth?.bearer()) ?? null;
     // After the bearer, so a token renewed for this very request is in the mask set its answer is relayed through.
-    const { headers: auth, approvedSecretValues } = this.resolveHeaders();
+    const { headers: auth, approvedSecretValues } = this.resolveHeaders(this.opts.peerPin ? bearer : null);
     const headers: Record<string, string> = { ...auth, ...extra, ...this.requestHeaders(), ...(bearer ? { Authorization: `Bearer ${bearer}` } : {}) };
     const target = opts.url ?? this.opts.url;
     let r: UndiciResponse;
@@ -326,6 +345,8 @@ export abstract class MCPRemoteTransportBase implements MCPTransport {
         operatorLocalService: this.opts.origin === "operator" ? this.opts.url : undefined,
         // Its configured origin may be a device on the local network, as the user approved it.
         allowPrivateOrigin: privateOriginGrant(this.opts),
+        // A paired machine answers on its address only with the certificate it was paired with, checked before a byte is sent.
+        ...(this.opts.peerPin ? { pinnedOrigin: { url: this.opts.url, pin: this.opts.peerPin } } : {}),
         // Never the bearer: it travels in a header the send judge does not read, and an approved value is cut from what it does read.
         approvedSecretValues,
         // Neither the session nor any header (the bearer token included) follows a request off its origin.
@@ -394,6 +415,7 @@ export abstract class MCPRemoteTransportBase implements MCPTransport {
   protected async httpError(r: UndiciResponse): Promise<string> {
     const text = await readCappedText(r.body as unknown as ReadableStream<Uint8Array> | null, 4096).catch(() => "");
     const name = this.opts.serverName;
+    if (r.status === 401 && this.opts.peerPin) return `Agent X ${name} no longer accepts this machine's key (its owner may have removed this machine there): pair the two machines again in Settings`;
     if (r.status === 401 || r.status === 403) return `MCP server ${name} refused the request (HTTP ${r.status}): check its credentials`;
     const wait = r.status === 429 || r.status === 503 ? parseRetryAfter({ status: r.status, headers: r.headers as unknown as HeaderSource, message: text }) : undefined;
     const retry = wait !== undefined ? `; try again in ${Math.ceil(wait / 1000)}s` : "";

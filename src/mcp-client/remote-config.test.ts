@@ -2,8 +2,11 @@
 // (the Settings route and mcp_add_server) call it, so what it accepts is what
 // can reach mcp.json as a remote server.
 import { describe, expect, it } from "vitest";
+import { createHash } from "node:crypto";
 import { _setInterfaceAddressesForTests } from "../security/layer/loopback-grant.js";
-import { localNetworkHost, parseRemoteMcpServer, privateOriginGrant, storedMcpServerProblem } from "./remote-config.js";
+import {
+  localNetworkHost, pairedPeerPin, parseRemoteMcpServer, privateOriginGrant, remoteMcpSourceFingerprint, storedMcpServerProblem,
+} from "./remote-config.js";
 
 describe("parseRemoteMcpServer", () => {
   it("stores the entry as given, stamped with who added it", () => {
@@ -219,5 +222,40 @@ describe("storedMcpServerProblem", () => {
     expect(storedMcpServerProblem({ url: "http://127.0.0.1:8931/mcp", origin: "operator" })).toBeNull();
     expect(storedMcpServerProblem({ url: "https://192.168.1.10/mcp", origin: "agent" })).toBeNull();
     expect(storedMcpServerProblem({ url: "https://169.254.169.254/", origin: "operator" })).toMatch(/cloud metadata/);
+  });
+});
+
+describe("another Agent X this machine paired with", () => {
+  const PIN = Array.from({ length: 32 }, (_, i) => (i * 7 % 256).toString(16).padStart(2, "0").toUpperCase()).join(":");
+  const URL_ = "https://192.168.1.20:7018/mcp";
+
+  it("keeps peer and tlsPin as pairing writes them, and reads them back from mcp.json", () => {
+    const r = parseRemoteMcpServer({ url: URL_, peer: true, tlsPin: PIN }, "operator");
+    expect(r).toEqual({ config: { url: URL_, disabled: false, origin: "operator", peer: true, tlsPin: PIN } });
+    if (!("config" in r)) throw new Error("refused");
+    expect(pairedPeerPin(r.config)).toBe(PIN);
+    expect(storedMcpServerProblem(r.config)).toBeNull();
+    expect(pairedPeerPin({ peer: true, tlsPin: "AB" })).toBeNull();
+  });
+
+  it("is never the agent's to add, and takes no header, sign-in, plain http or half of the pair", () => {
+    expect(parseRemoteMcpServer({ url: URL_, peer: true, tlsPin: PIN }, "agent")).toEqual({ error: expect.stringContaining("the agent cannot add another Agent X") });
+    expect(storedMcpServerProblem({ url: URL_, peer: true, tlsPin: PIN, origin: "agent" })).toMatch(/cannot add another Agent X/);
+    expect(parseRemoteMcpServer({ url: URL_, peer: true, tlsPin: PIN, headers: { Authorization: "Bearer ${secret:X}" } }, "operator")).toEqual({ error: expect.stringContaining("no headers or sign-in") });
+    expect(parseRemoteMcpServer({ url: URL_, peer: true, tlsPin: PIN, auth: { type: "none" } }, "operator")).toEqual({ error: expect.stringContaining("no headers or sign-in") });
+    expect(parseRemoteMcpServer({ url: "http://127.0.0.1:7018/mcp", peer: true, tlsPin: PIN }, "operator")).toEqual({ error: expect.stringContaining("only over https") });
+    expect(parseRemoteMcpServer({ url: URL_, peer: true }, "operator")).toEqual({ error: expect.stringContaining("peer and tlsPin go together") });
+    expect(parseRemoteMcpServer({ url: URL_, tlsPin: PIN }, "operator")).toEqual({ error: expect.stringContaining("peer and tlsPin go together") });
+    expect(parseRemoteMcpServer({ url: URL_, peer: true, tlsPin: PIN.toLowerCase() }, "operator")).toEqual({ error: expect.stringContaining("peer and tlsPin go together") });
+  });
+
+  it("a new pin is a new source, and an entry that is no paired machine hashes as before", () => {
+    const plain = { url: URL_, disabled: false, origin: "operator" as const };
+    const before = remoteMcpSourceFingerprint("office", plain);
+    expect(remoteMcpSourceFingerprint("office", { ...plain, peer: true, tlsPin: PIN })).not.toBe(before);
+    const otherPin = PIN.replace(/^../, "FF");
+    expect(remoteMcpSourceFingerprint("office", { ...plain, peer: true, tlsPin: otherPin })).not.toBe(remoteMcpSourceFingerprint("office", { ...plain, peer: true, tlsPin: PIN }));
+    // The hash an entry had before pins existed, written out: its tools' decisions carry over.
+    expect(before).toBe(createHash("sha256").update(JSON.stringify({ serverName: "office", url: URL_, transport: "auto", headers: [], auth: null })).digest("hex"));
   });
 });

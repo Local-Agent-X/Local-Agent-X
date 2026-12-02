@@ -25,6 +25,7 @@
 //   POST /api/mcp-serve/owner/apps/approve       { id, name }
 //   POST /api/mcp-serve/owner/machines/pair      { address, name, myName? }
 //   POST /api/mcp-serve/owner/machines/confirm   { id }
+//   POST /api/mcp-serve/owner/machines/address   { server, address }        a paired machine's new address
 //
 // Every change goes through the setting's one writer (writeMcpServeConfig,
 // which stops a dropped peer's running turns) and is broadcast as
@@ -36,7 +37,7 @@ import type { Role } from "../rbac.js";
 import { jsonResponse, safeParseBody } from "../server-utils.js";
 import { agentOriginPorts } from "../security/layer/agent-origin-port.js";
 import { MCPManager } from "../mcp-client/index.js";
-import { cancelPeerPairing, confirmPeerPairing, forgetPairedMachine, peerPairings, startPeerPairing } from "../mcp-client/peer-pairing.js";
+import { cancelPeerPairing, confirmPeerPairing, forgetPairedMachine, movePairedMachine, peerPairings, startPeerPairing } from "../mcp-client/peer-pairing.js";
 import { isPeerName, peerTurnsPerDay, readMcpServeConfig, serveLanPort, writeMcpServeConfig, type McpServeConfig } from "../mcp-serve/config.js";
 import { revokePeer } from "../mcp-serve/peer-auth.js";
 import { servePairing } from "../mcp-serve/pairing.js";
@@ -180,6 +181,12 @@ async function forgetMachine(body: Body, ctx: ServerContext): Promise<Answer> {
   return forgotten ? { ...ok(), machines: true } : refuse(404, "No paired Agent X by that name");
 }
 
+/** A paired machine's new address (a new DHCP lease): its pin and key stay, so it is not paired again. */
+async function moveMachine(body: Body, ctx: ServerContext): Promise<Answer> {
+  const moved = await movePairedMachine(str(body.server), str(body.address), MCPManager.getInstance(ctx.dataDir));
+  return "error" in moved ? refuse(moved.status, moved.error) : { ...ok({ url: moved.url }), machines: true };
+}
+
 function cancelMachine(body: Body): Answer {
   return cancelPeerPairing(str(body.id)) ? { ...ok(), machines: true } : refuse(404, "No pairing with that id is under way");
 }
@@ -193,7 +200,7 @@ const AGENT_OR_OWNER: Record<string, Action> = {
 /** Changes only the owner makes, in Settings. */
 const OWNER_ONLY: Record<string, Action> = {
   "/owner/serving": ownerServing, "/owner/pairing/allow": allowPairing, "/owner/apps/approve": approveApp,
-  "/owner/machines/pair": pairMachine, "/owner/machines/confirm": confirmMachine,
+  "/owner/machines/pair": pairMachine, "/owner/machines/confirm": confirmMachine, "/owner/machines/address": moveMachine,
 };
 
 /** Every path that changes something, and the owner's alone among them, for the tests that pin who reaches each. */

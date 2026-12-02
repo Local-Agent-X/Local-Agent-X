@@ -27,7 +27,12 @@ export interface RemoteMcpServerInput {
   transport?: unknown;
   headers?: unknown;
   auth?: unknown;
+  peer?: unknown;
+  tlsPin?: unknown;
 }
+
+/** A certificate's SHA-256 pin as a TLS socket reports it (`fingerprint256`): 32 hex pairs, colon-separated, uppercase. */
+const TLS_PIN_RE = /^[0-9A-F]{2}(?::[0-9A-F]{2}){31}$/;
 
 /**
  * Whitespace, control characters and invisible format characters (zero-width
@@ -182,6 +187,27 @@ function remoteAuth(value: unknown): { auth?: MCPRemoteAuthConfig } | { error: s
   return { auth };
 }
 
+/**
+ * Another Agent X this machine paired with (`peer` with its certificate's
+ * `tlsPin`), or nothing. Only the user's side writes one (pairing, from
+ * Settings): the agent never adds another Agent X. It is reached over https
+ * by its pin with the key pairing kept (remote-transport-base.ts), so it
+ * takes no header and no sign-in of its own, and a pin with no `peer` (or the
+ * reverse) is refused rather than half-read.
+ */
+function remotePeer(input: RemoteMcpServerInput, origin: MCPServerOrigin, url: string): { tlsPin?: string } | { error: string } {
+  if (input.peer === undefined && input.tlsPin === undefined) return {};
+  if (origin === "agent") return { error: "the agent cannot add another Agent X; its owner pairs the two machines in Settings" };
+  if (input.peer !== true || typeof input.tlsPin !== "string" || !TLS_PIN_RE.test(input.tlsPin)) {
+    return { error: "peer and tlsPin go together, written by pairing: peer true and the other machine's certificate pin (32 hex pairs, colon-separated)" };
+  }
+  if (new URL(url).protocol !== "https:") return { error: "another Agent X is reached only over https, by the certificate it was paired with" };
+  if (input.headers !== undefined || input.auth !== undefined) {
+    return { error: "another Agent X is reached with the key pairing kept; it takes no headers or sign-in" };
+  }
+  return { tlsPin: input.tlsPin };
+}
+
 /** The remote entry `input` describes, as it is stored, or why it is refused. */
 export function parseRemoteMcpServer(input: RemoteMcpServerInput, origin: MCPServerOrigin): { config: MCPRemoteServerConfig } | { error: string } {
   const url = remoteUrl(input.url, origin);
@@ -193,11 +219,19 @@ export function parseRemoteMcpServer(input: RemoteMcpServerInput, origin: MCPSer
   if ("error" in headers) return headers;
   const auth = remoteAuth(input.auth);
   if ("error" in auth) return auth;
+  const peer = remotePeer(input, origin, url.url);
+  if ("error" in peer) return peer;
   const config: MCPRemoteServerConfig = { url: url.url, disabled: false, origin };
   if (input.transport !== undefined) config.transport = input.transport as MCPRemoteTransportKind;
   if (headers.headers) config.headers = headers.headers;
   if (auth.auth) config.auth = auth.auth;
+  if (peer.tlsPin) Object.assign(config, { peer: true, tlsPin: peer.tlsPin });
   return { config };
+}
+
+/** The pin a paired Agent X's entry is reached by, or null for any other entry. */
+export function pairedPeerPin(config: Pick<MCPRemoteServerConfig, "peer" | "tlsPin">): string | null {
+  return config.peer === true && typeof config.tlsPin === "string" && TLS_PIN_RE.test(config.tlsPin) ? config.tlsPin : null;
 }
 
 /**
@@ -226,13 +260,17 @@ export function storedMcpServerProblem(raw: unknown): string | null {
  * What a remote server's tools are registered under as their source: a
  * different address, transport, auth or header (a header's secret by name,
  * never its value; a literal by its hash) is a different source, so what was
- * decided about the old one does not carry over.
+ * decided about the old one does not carry over. So is a paired Agent X's
+ * certificate pin: a machine paired again is a new source. An entry that is
+ * no paired machine hashes as it did before pins existed.
  */
 export function remoteMcpSourceFingerprint(serverName: string, config: MCPRemoteServerConfig): string {
   const headers = Object.entries(config.headers ?? {})
     .sort(([a], [b]) => a.localeCompare(b))
     .map(([name, value]) => [name.toLowerCase(), createHash("sha256").update(value).digest("hex")]);
+  const pin = pairedPeerPin(config);
   return createHash("sha256").update(JSON.stringify({
     serverName, url: config.url, transport: config.transport ?? "auto", headers, auth: config.auth ?? null,
+    ...(pin ? { peer: true, tlsPin: pin } : {}),
   })).digest("hex");
 }

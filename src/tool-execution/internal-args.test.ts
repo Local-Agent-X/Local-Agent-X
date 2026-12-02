@@ -8,7 +8,7 @@ import { describe, it, expect } from "vitest";
 import { readFileSync } from "node:fs";
 import ts from "typescript";
 import fg from "fast-glob";
-import { sessionIdOf, cwdOf, onEventOf, withoutInternalArgs, callContextOf, unattendedCall, userGrantOf } from "./internal-args.js";
+import { sessionIdOf, cwdOf, onEventOf, withoutInternalArgs, callContextOf, unattendedCall, userGrantOf, privateRequestOf } from "./internal-args.js";
 
 const ACCESSORS = "src/tool-execution/internal-args.ts";
 
@@ -18,6 +18,7 @@ const WRITERS: Record<string, string> = {
   "src/tool-execution/tool-runner.ts": "the runner stamps its progress sink per attempt",
   "src/tool-execution/run-sandboxed.ts": "the sandbox phase stamps the user's one-shot grant for a gate inside the tool",
   "src/tool-execution/enforce-policy.ts": "the worktree gate anchors bash at the agent's worktree",
+  "src/tool-execution/private-content-gate.ts": "the private-content gate marks a request to a paired Agent X that carries the owner's private content",
   "src/tools/plugins.ts": "the build_app binding stamps the chat turn's provider and model",
   "src/tools/browser-tools/gates.ts": "the download gate binds its approval for the page action that follows",
 };
@@ -78,6 +79,9 @@ describe("server-stamped arguments are read through internal-args.ts only", () =
     expect(withoutInternalArgs({ path: "a", _sessionId: "s1", _onEvent: () => {} })).toEqual({ path: "a" });
     expect(callContextOf({ _callContext: "cron" })).toBe("cron");
     expect(callContextOf({ _callContext: "mars" })).toBeUndefined();
+    expect(privateRequestOf({ _privateRequest: "true" })).toBe(true);
+    expect(privateRequestOf({ _privateRequest: true })).toBe(false);
+    expect(privateRequestOf({})).toBe(false);
     expect(unattendedCall({ _callContext: "cron" })).toBe(true);
     expect(unattendedCall({ _callContext: "local" })).toBe(false);
     expect(unattendedCall({})).toBe(false);

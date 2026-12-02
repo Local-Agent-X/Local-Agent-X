@@ -70,6 +70,13 @@ export function userGrantOf(args: Args): string | undefined {
   return text(args._userGrant);
 }
 
+/** The call to another Agent X this machine paired with carries this
+ *  machine's owner's private content (private-content-gate.ts found it in
+ *  what the call sends): the request tells that machine so. */
+export function privateRequestOf(args: Args): boolean {
+  return args._privateRequest === "true";
+}
+
 /** The session's event sink: progress, cards, warnings. Stamped on every
  *  dispatched call; undefined on a path with no listener (a harness command). */
 export function onEventOf(args: Args): ((event: ServerEvent) => void) | undefined {

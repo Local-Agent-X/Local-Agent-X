@@ -156,11 +156,11 @@ describe("pairing another Agent X", () => {
     const entry = store.entries.get("office") as unknown as Record<string, unknown>;
     expect(entry).toMatchObject({ url: `https://${address()}/mcp`, peer: true, tlsPin: serveCertificate(dir).pin, origin: "operator" });
     expect(storedMcpServerProblem(entry)).toBeNull();
-    const token = getSecretsStoreSingleton()!.appHeldVault().get(peerTokenSecretName("office"))!;
+    const token = getSecretsStoreSingleton()!.appHeldVault().get(peerTokenSecretName("office", serveCertificate(dir).pin))!;
     expect(token).toMatch(/^laxpeer_/);
     expect(JSON.stringify(entry)).not.toContain(token);
     // Kept where no tool or route that takes a model's name reaches it.
-    expect(getSecretsStoreSingleton()!.get(peerTokenSecretName("office"))).toBeUndefined();
+    expect(getSecretsStoreSingleton()!.get(peerTokenSecretName("office", serveCertificate(dir).pin))).toBeUndefined();
 
     const peer = readMcpServeConfig(dir).peers.find((p) => p.name === "Laptop")!;
     expect(peer.kind).toBe("machine");
@@ -310,7 +310,7 @@ describe("pairing another Agent X", () => {
       if (!("pairing" in started)) throw new Error(started.error);
       allowShown();
       const settled = await confirmAndSettle(started.pairing.id, store);
-      const token = getSecretsStoreSingleton()!.appHeldVault().get(peerTokenSecretName("office"))!;
+      const token = getSecretsStoreSingleton()!.appHeldVault().get(peerTokenSecretName("office", serveCertificate(dir).pin))!;
       expect(token).toBeTruthy();
       for (const shown of [JSON.stringify(settled), JSON.stringify(servePairing().view()), JSON.stringify(readMcpServeConfig(dir)), ...lines]) {
         expect(shown).not.toContain(token);
@@ -328,7 +328,7 @@ describe("pairing another Agent X", () => {
     allowShown();
     await confirmAndSettle(started.pairing.id, store);
     const vault = getSecretsStoreSingleton()!.appHeldVault();
-    const token = vault.get(peerTokenSecretName("office"))!;
+    const token = vault.get(peerTokenSecretName("office", serveCertificate(dir).pin))!;
     expect((await initialize(lan!.port, token)).status).toBe(200);
 
     expect(revokePeer(readMcpServeConfig(dir).peers[0].id, dir)).toBe(true);
@@ -336,7 +336,7 @@ describe("pairing another Agent X", () => {
 
     expect(await forgetPairedMachine("office", store)).toBe(true);
     expect(store.entries.has("office")).toBe(false);
-    expect(vault.get(peerTokenSecretName("office"))).toBeUndefined();
+    expect(vault.get(peerTokenSecretName("office", serveCertificate(dir).pin))).toBeUndefined();
     expect(await forgetPairedMachine("office", store)).toBe(false);
   });
 });

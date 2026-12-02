@@ -21,6 +21,8 @@ function hasOperatorToken(req: import("node:http").IncomingMessage): boolean {
 interface AddServerBody {
   name?: string; command?: string; args?: unknown; env?: unknown; executionMode?: unknown; manifest?: unknown;
   url?: unknown; transport?: unknown; headers?: unknown; auth?: unknown; catalogId?: unknown;
+  /** A paired Agent X's fields: refused here (serverConfigFromBody). */
+  peer?: unknown; tlsPin?: unknown;
 }
 
 const CATALOG_FILLED_FIELDS = ["command", "args", "env", "executionMode", "manifest", "url", "transport", "headers", "auth"] as const;
@@ -65,6 +67,11 @@ function serverConfigFromBody(body: AddServerBody, sandboxSupported: boolean): {
   const command = typeof body.command === "string" ? body.command.trim() : "";
   const hasUrl = typeof body.url === "string" && body.url.trim() !== "";
   if (hasUrl && command) return { status: 400, error: "Give either a command (local server) or a url (remote server), not both" };
+  // A paired Agent X's entry is written by pairing alone, which checks its
+  // address is on the home network (Q1) and keeps its key: never by an add here.
+  if (body.peer !== undefined || body.tlsPin !== undefined) {
+    return { status: 400, error: "Another Agent X is added by pairing the two machines in Settings, not as an MCP server" };
+  }
   if (hasUrl) {
     const remote = parseRemoteMcpServer(body, "operator");
     return "error" in remote ? { status: 400, error: remote.error } : remote;
@@ -197,7 +204,8 @@ export const handleMcpServerRoutes: RouteHandler = async (method, url, req, res,
     const name = decodeURIComponent(url.pathname.slice("/api/mcp/servers/".length));
     if (!isMcpServerName(name)) { json(400, { error: "Invalid server name" }); return true; }
     // A paired Agent X's token goes with its entry.
-    if (mgr.getServers().some(s => s.name === name && s.kind === "remote" && s.peer)) forgetPeerToken(name);
+    const row = mgr.getServers().find(s => s.name === name);
+    if (row?.kind === "remote" && row.peer) forgetPeerToken(name, row.peer.tlsPin);
     mgr.removeServer(name);
     await mgr.reload();
     json(200, { ok: true, deleted: name });

@@ -308,3 +308,90 @@ describe("MCPRpcSession.callTool", () => {
     await expect(call).resolves.toEqual({ content: "MCP tool error: MCP server srv answered HTTP 500", isError: true });
   });
 });
+
+describe("MCPRpcSession tools/call progress", () => {
+  const progress = (token: unknown) => ({ jsonrpc: "2.0", method: "notifications/progress", params: { progressToken: token, progress: 1 } });
+  const answer = (id: number) => ({ jsonrpc: "2.0", id, result: { content: [{ type: "text", text: "done" }] } });
+  const tokenOf = (m: MCPJsonRpcMessage): unknown => (m.params as { _meta?: { progressToken?: unknown } })._meta?.progressToken;
+
+  it("a call given the tool's timeout carries a progress token of its own; progress for it gives it more time", async () => {
+    vi.useFakeTimers();
+    const transport = new FakeTransport();
+    const session = new MCPRpcSession(transport, "srv");
+    const call = session.callTool("ask", { message: "hi" }, { maxWaitMs: 100_000 });
+    const token = tokenOf(transport.sent[0]);
+    expect(typeof token).toBe("string");
+
+    // Progress every 10 s keeps it waiting past the 30 s request timeout.
+    for (let t = 0; t < 6; t++) { vi.advanceTimersByTime(10_000); transport.deliver(progress(token)); }
+    transport.deliver(answer(transport.idOf("tools/call")));
+    await expect(call).resolves.toMatchObject({ isError: false });
+  });
+
+  it("never waits past the tool's timeout, however long progress keeps coming", async () => {
+    vi.useFakeTimers();
+    const transport = new FakeTransport();
+    const session = new MCPRpcSession(transport, "srv");
+    const call = session.callTool("ask", { message: "hi" }, { maxWaitMs: 45_000 });
+    const token = tokenOf(transport.sent[0]);
+    for (let t = 0; t < 4; t++) { vi.advanceTimersByTime(10_000); transport.deliver(progress(token)); }
+    vi.advanceTimersByTime(5_000);
+    await expect(call).resolves.toMatchObject({ isError: true, content: expect.stringContaining("timed out after 45s") });
+  });
+
+  it("a request carrying the owner's private content says so beside its progress token; any other says nothing", async () => {
+    const transport = new FakeTransport();
+    const session = new MCPRpcSession(transport, "srv");
+    void session.callTool("ask", { message: "hi" }, { maxWaitMs: 100_000, privateRequest: true });
+    void session.callTool("ask", { message: "hi" }, { privateRequest: true });
+    void session.callTool("ask", { message: "hi" }, { maxWaitMs: 100_000 });
+    const metaOf = (m: MCPJsonRpcMessage): unknown => (m.params as { _meta?: unknown })._meta;
+    expect(metaOf(transport.sent[0])).toEqual({ private: true, progressToken: tokenOf(transport.sent[0]) });
+    expect(metaOf(transport.sent[1])).toEqual({ private: true });
+    expect(metaOf(transport.sent[2])).toEqual({ progressToken: tokenOf(transport.sent[2]) });
+    session.close(new Error("test over"));
+  });
+
+  it("progress for another token does not extend the wait", async () => {
+    vi.useFakeTimers();
+    const transport = new FakeTransport();
+    const session = new MCPRpcSession(transport, "srv");
+    const call = session.callTool("ask", { message: "hi" }, { maxWaitMs: 100_000 });
+    const other = session.callTool("ask", { message: "other" }, { maxWaitMs: 100_000 });
+    const otherToken = tokenOf(transport.sent[1]);
+    expect(otherToken).not.toEqual(tokenOf(transport.sent[0]));
+    for (let t = 0; t < 2; t++) {
+      vi.advanceTimersByTime(10_000);
+      for (const token of [otherToken, "lax-999", 1]) transport.deliver(progress(token));
+    }
+    vi.advanceTimersByTime(10_000);
+    await expect(call).resolves.toMatchObject({ isError: true, content: expect.stringContaining(`timed out after ${REQUEST_TIMEOUT_MS / 1000}s`) });
+    transport.deliver(answer(transport.sent[1].id as number));
+    await expect(other).resolves.toMatchObject({ isError: false });
+  });
+
+  it("a call with no timeout of its own carries no progress token and times out as any request does", async () => {
+    vi.useFakeTimers();
+    const transport = new FakeTransport();
+    const session = new MCPRpcSession(transport, "srv");
+    const call = session.callTool("ask", { message: "hi" });
+    expect(transport.sent[0].params).toEqual({ name: "ask", arguments: { message: "hi" } });
+    vi.advanceTimersByTime(REQUEST_TIMEOUT_MS);
+    await expect(call).resolves.toMatchObject({ isError: true, content: expect.stringContaining("timed out") });
+  });
+
+  it("reads the private mark only when told to (a paired machine's connection), and only as true", async () => {
+    const transport = new FakeTransport();
+    const session = new MCPRpcSession(transport, "srv");
+    const marked = { content: [{ type: "text", text: "the balance" }], structuredContent: { status: "done", private: true } };
+    const paired = session.callTool("ask", {}, { privateMark: true });
+    transport.deliver({ jsonrpc: "2.0", id: 1, result: marked });
+    expect((await paired).metadata).toEqual({ peerPrivate: true });
+    const other = session.callTool("ask", {});
+    transport.deliver({ jsonrpc: "2.0", id: 2, result: marked });
+    expect((await other).metadata).toBeUndefined();
+    const unmarked = session.callTool("ask", {}, { privateMark: true });
+    transport.deliver({ jsonrpc: "2.0", id: 3, result: { ...marked, structuredContent: { private: "yes" } } });
+    expect((await unmarked).metadata).toBeUndefined();
+  });
+});

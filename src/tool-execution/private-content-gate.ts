@@ -40,6 +40,7 @@ import { describeDestination, destinationKey, type Destination } from "./send-de
 import { UnreadableClipboardError } from "./private-content-computer.js";
 import { egressPayload } from "./egress-payload.js";
 import { BROWSER_LISTS_KEY, personalDocumentPath } from "./private-read-record.js";
+import { isPairedMachineTool } from "../mcp-client/tool-facts.js";
 
 export type { PrivateGateDeps } from "./private-content-destinations.js";
 
@@ -152,6 +153,16 @@ export async function privateContentGate(ctx: ToolCallContext, deps: PrivateGate
   pendingShares.delete(ctx);
   const sessionId = ctx.sessionId || "default";
   if (!sendsOffBox(ctx.tc.name)) return CONTINUE;
+  // Another Agent X this machine paired with is the owner's own for private
+  // content, both ways (the owner's answer to Q3): no card here, but the mark
+  // travels with the request, so that machine's gate asks before the text goes
+  // anywhere else from there (mcp-serve/peer-turn.ts). Marked whoever runs the
+  // call, a personal agent set free included: the mark is that machine's
+  // protection, not this one's.
+  if (isPairedMachineTool(ctx.tc.name)) {
+    if ((await sourcesSent(ctx, deps, sessionId)).matches.length > 0) ctx.args._privateRequest = "true";
+    return CONTINUE;
+  }
   // A personal agent the user set free to share private content is not asked
   // (session/agent-binding.ts); every other session, and every other agent, is.
   if (boundAgentFreedoms(ctx.sessionId)?.privateToPublic) return CONTINUE;

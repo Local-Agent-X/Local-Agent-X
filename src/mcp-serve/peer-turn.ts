@@ -53,6 +53,7 @@ import { randomBytes } from "node:crypto";
 import { createLogger } from "../logger.js";
 import { redactKnownSecrets, wrapExternalContent } from "../sanitize.js";
 import { redactCredentials } from "../security/secrets/credentials.js";
+import { hasPrivateReads, recordPrivateRead } from "../data-lineage/private-content.js";
 import { ReplyText } from "../routes/chat/run-chat-turn/reply-text.js";
 import type { ServerContext } from "../server-context.js";
 import type { TurnStarter } from "../session/turn-starter.js";
@@ -66,7 +67,7 @@ import { evictIdlePeerThreads, peerThreadsToMakeRoom } from "./peer-threads.js";
 import {
   abortIfStopped, closePeerTask, notePeerTaskOp, openPeerTask, peerTaskSessions, setPeerTaskStatus, waitForPeerTask, type PeerTask,
 } from "./peer-tasks.js";
-import type { PeerTaskRecord } from "./peer-task-store.js";
+import { peerThreadPrivate, type PeerTaskRecord } from "./peer-task-store.js";
 import { ASK_MESSAGE_MAX_CHARS, ASK_WAIT_MAX_SECONDS, type ServedCallScope } from "./rpc-server.js";
 
 export const PEER_TURN_LIMITS = {
@@ -113,7 +114,7 @@ const claimTurn = callerTurnClaims(PEER_TURN_LIMITS, {
 });
 
 export type PeerAskResult =
-  | { status: "done"; task: string; thread: string; reply: string }
+  | { status: "done"; task: string; thread: string; reply: string; private?: true }
   | { status: "failed"; task: string; thread: string; error: string }
   | { status: "running" | "needs_approval"; task: string; thread: string }
   | { status: "refused"; code: string; error: string };
@@ -190,9 +191,9 @@ export function maskForPeer(text: string, cap: number): string {
 /** Where a task stands, as the peer is told it, from the task or its record.
  *  A failed turn sends its error alone: what it streamed before failing may
  *  be what came before a canary trip. */
-export function peerTaskResult(t: Pick<PeerTaskRecord, "task" | "thread" | "status" | "reply" | "error">): PeerAskResult {
+export function peerTaskResult(t: Pick<PeerTaskRecord, "task" | "thread" | "status" | "reply" | "error" | "private">): PeerAskResult {
   const base = { task: t.task, thread: t.thread };
-  if (t.status === "done") return { status: "done", ...base, reply: t.reply ?? "" };
+  if (t.status === "done") return { status: "done", ...base, reply: t.reply ?? "", ...(t.private ? { private: true as const } : {}) };
   if (t.status === "failed") return { status: "failed", ...base, error: t.error ?? PEER_FAILURE_WORDS.internal };
   return { status: t.status, ...base };
 }
@@ -218,6 +219,13 @@ function gather(peer: ServePeer, task: PeerTask, release: () => void): { send: (
         task.error = PEER_FAILURE_WORDS[failure.kind];
       }
       if (!task.error) task.reply = maskForPeer(reply.value.trim(), PEER_TURN_LIMITS.replyChars);
+      // The owner's answer to Q3: the private mark travels with the reply. A
+      // thread that read the owner's mail, documents or browser pages (on any
+      // of its turns in this process) may carry them in what it answers.
+      // The thread's reads in this process are gone after a restart, but its
+      // transcript still holds what they returned, so a thread marked on
+      // record stays marked (peer-task-store.ts peerThreadPrivate).
+      if (!task.error && (hasPrivateReads(task.sessionId) || peerThreadPrivate(task.sessionId))) task.private = true;
     } finally {
       release();
       try {
@@ -267,6 +275,19 @@ async function startPeerTurn(ctx: ServerContext, peer: ServePeer, ask: AskArgs, 
 }
 
 /**
+ * The owner's answer to Q3, both ways: another Agent X the owner paired with
+ * said its request carries its owner's private content, so this machine keeps
+ * the request as its owner's private content too, before the turn reads it:
+ * this machine's gate asks before that text goes anywhere else, and the reply
+ * goes back marked. An app's word is never taken for it (what LAX sends an app
+ * leaves its protections, and an app is not the owner's other machine).
+ */
+function markPrivateRequest(peer: ServePeer, sessionId: string, message: string, scope: ServedCallScope): void {
+  if (!scope.privateRequest || peer.kind !== "machine") return;
+  recordPrivateRead(sessionId, { label: `a request from your other Agent X (${peer.name})` }, message);
+}
+
+/**
  * Run one `ask` for `peer`: refuse it, or start its turn and answer with the
  * reply once the turn ends within the wait, or with its task id while it runs
  * or waits for this machine's owner.
@@ -295,6 +316,7 @@ export async function askPeer(ctx: ServerContext, peer: ServePeer, args: Record<
   if ("code" in opened) return refusePeer(peer, opened);
   const task = opened;
   const { send, end } = gather(peer, task, release);
+  markPrivateRequest(peer, sessionId, ask.message, scope);
   runCallerTurn({
     sessionId,
     message: peerMessage(peer, ask.message),

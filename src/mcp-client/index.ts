@@ -32,6 +32,8 @@ import { type MCPConnectFailure, mcpConnectFailure, mcpConnectFailureText, mcpSe
 import { storedMcpServerProblem } from "./remote-config.js";
 import type { ToolDefinition, ToolResult } from "../types.js";
 import { isLocalOnlyMode } from "../local-only-policy.js";
+import { getToolTimeout } from "../tool-execution/tool-timeout.js";
+import { privateRequestOf, withoutInternalArgs } from "../tool-execution/internal-args.js";
 
 const logger = createLogger("mcp-client");
 
@@ -221,7 +223,9 @@ export class MCPManager {
           description: `[MCP:${serverName}] ${offered.description}`,
           parameters: offered.parameters,
           async execute(args: Record<string, unknown>): Promise<ToolResult> {
-            return conn.callTool(mcpTool.name, args);
+            // A call the server reports progress on waits past the request timeout, but never past the tool's own.
+            // The server is sent the model's arguments only: a stamp is this machine's channel to the tool and never leaves it.
+            return conn.callTool(mcpTool.name, withoutInternalArgs(args), { maxWaitMs: getToolTimeout(toolName), privateRequest: privateRequestOf(args) });
           },
         });
       }

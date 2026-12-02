@@ -28,6 +28,8 @@ export interface PeerTask {
   thread: string;
   status: PeerTaskStatus;
   reply: string;
+  /** The reply may carry the owner's private content: the thread read some (peer-turn.ts). */
+  private?: true;
   error?: string;
   /** The turn's op, once it has one. */
   opId?: string;
@@ -58,7 +60,7 @@ function persist(task: PeerTask): void {
     writePeerTaskRecord({
       schemaVersion: 1, task: task.id, peerId: task.peerId, thread: task.thread, sessionId: task.sessionId, status: task.status,
       ...(task.opId ? { opId: task.opId } : {}),
-      ...(task.status === "done" ? { reply: task.reply } : {}),
+      ...(task.status === "done" ? { reply: task.reply, ...(task.private ? { private: true as const } : {}) } : {}),
       ...(task.status === "failed" && task.error ? { error: task.error } : {}),
       startedAt: task.startedAt, ...(task.endedAt ? { endedAt: task.endedAt } : {}), updatedAt: new Date().toISOString(),
     });

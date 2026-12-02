@@ -22,6 +22,7 @@ vi.mock("../ops/op-store.js", async (importOriginal) => ({
 import { runChatTurn } from "../routes/chat/run-chat-turn.js";
 import { CANARY_TRIP_MESSAGE, mirroredErrorText } from "../routes/chat/run-chat-turn/event-wiring.js";
 import { clearExternalIngestion, hasExternalIngestion } from "../data-lineage/external.js";
+import { clearPrivateContent, findPrivateContent, hasPrivateReads } from "../data-lineage/private-content.js";
 import { registerRedactedSecretValue, unregisterRedactedSecretValue } from "../security/secrets/known-secrets.js";
 import { EXTERNAL_CONTENT_EVIDENCE_RE } from "../external-content-markers.js";
 import { _resetPeerActivityForTest, _setPeerActivityForTest, peerActivity } from "./activity.js";
@@ -141,6 +142,41 @@ describe("the turn a peer starts", () => {
     answerTurns("ok");
     const r = await ask(ctx(), peer(), { message: "hello" }) as Extract<PeerAskResult, { status: "done" }>;
     expect(r.thread).toMatch(/^t-[0-9a-f]{8}$/);
+  });
+});
+
+describe("a request marked private (the owner's answer to Q3, both ways)", () => {
+  const STATEMENT = "Statement for October: checking account ending 4471 closed at 18,240.17 after the mortgage draft and the payroll deposit.";
+  const marked = (c: Parameters<typeof askPeer>[0], p: ServePeer, a: Record<string, unknown>): Promise<PeerAskResult> =>
+    askPeer(c, p, a, { stillServed: () => true, privateRequest: true });
+
+  it("from another Agent X, is the owner's private content here before the turn reads it, and the reply goes back marked", async () => {
+    let privateBeforeTurn: unknown[] = [];
+    vi.mocked(runChatTurn).mockImplementation(async (args) => {
+      privateBeforeTurn = findPrivateContent(args.sessionId, `posting ${STATEMENT}`);
+      args.sseSink?.({ type: "stream", delta: "Filed." } as ServerEvent);
+    });
+    const office = peer();
+    const r = await marked(ctx(), office, { message: `File this: ${STATEMENT}`, thread: "ledger" });
+    expect(privateBeforeTurn).toEqual([expect.objectContaining({ label: "a request from your other Agent X (Office PC)" })]);
+    expect(r).toMatchObject({ status: "done", private: true });
+    clearPrivateContent(peerSessionId(office, "ledger"));
+  });
+
+  it("from an app on this computer, is not taken: an app is not the owner's other machine", async () => {
+    answerTurns("Filed.");
+    const hub = peer({ kind: "local-app", name: "Staff Hub" });
+    const r = await marked(ctx(), hub, { message: `File this: ${STATEMENT}`, thread: "ledger" });
+    expect(hasPrivateReads(peerSessionId(hub, "ledger"))).toBe(false);
+    expect(r).not.toHaveProperty("private");
+  });
+
+  it("unmarked, from another Agent X, is not private here", async () => {
+    answerTurns("Filed.");
+    const office = peer();
+    const r = await ask(ctx(), office, { message: `File this: ${STATEMENT}`, thread: "ledger" });
+    expect(hasPrivateReads(peerSessionId(office, "ledger"))).toBe(false);
+    expect(r).not.toHaveProperty("private");
   });
 });
 

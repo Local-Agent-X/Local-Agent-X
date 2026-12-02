@@ -8,10 +8,19 @@
 //   - the token goes into the vault under a name the app keeps for itself
 //     (peerTokenSecretName, an app-held name: no tool or route that takes a
 //     name the model chose can read, send or write it), never into mcp.json
-//     and never into a log or an answer;
+//     and never into a log or an answer. The name is derived from the entry's
+//     name and the certificate pin together, so the token is found only for an
+//     entry naming that pin (pairedPeerToken): an entry of the same name with
+//     another pin is never sent it;
 //   - the MCP entry is written through the config owner (MCPManager.addServer)
-//     with `peer` and the certificate pin (`tlsPin`), which W4-7's transport
-//     reaches the machine with.
+//     with `peer` and the certificate pin (`tlsPin`), which the transport
+//     reaches the machine with, sending the token only over a connection
+//     showing that pin (remote-transport-base.ts, canonicalFetch's
+//     pinnedOrigin).
+// The machine's address may change (a new DHCP lease): the owner gives the
+// new one in Settings (movePairedMachine), and the pin still proves it is the
+// same machine, so nothing is paired again. A new certificate is a new pin:
+// that machine is paired again.
 // Forgetting the machine removes both. Attempts are held in memory: at most
 // MAX_UNDER_WAY at once and one per entry name, so a second start under a name
 // never overwrites the first one's entry.
@@ -20,7 +29,8 @@ import { getSecretsStoreSingleton } from "../secrets.js";
 import { createLogger } from "../logger.js";
 import { pairingCode, pairingCommitment, PAIRING_NONCE_BYTES, isPairingNonce } from "../mcp-serve/pairing-code.js";
 import { parseRemoteMcpServer } from "./remote-config.js";
-import { isMcpServerName, type MCPRemoteServerConfig, type MCPServerConfig } from "./types.js";
+import { isMcpServerName, type MCPRemoteTransportKind, type MCPServerConfig } from "./types.js";
+import { forgetPinnedOrigin } from "../tools/web-egress-pinned-origin.js";
 import { CertificateChanged, PairingRefused, postPairMessage, resolvePairTarget, type PairTarget } from "./peer-pairing-exchange.js";
 
 const logger = createLogger("mcp-client.peer-pairing");
@@ -38,14 +48,23 @@ const MAX_FINISHED_KEPT = 4;
 const CANCELLED_AFTER_ALLOW =
   "Cancelled on this machine after the other machine's owner allowed it. The other machine now lists this one as a caller with no key; remove it there.";
 
-/** The vault name the token for entry `serverName` is kept under: app-held (secrets.ts APP_HELD_SECRET_SHAPES). */
-export function peerTokenSecretName(serverName: string): string {
-  return `LAX_PEER_${createHash("sha256").update(serverName, "utf-8").digest("hex").slice(0, 16).toUpperCase()}`;
+/** The vault name the token for entry `serverName`, paired with the certificate `pin`, is kept under: app-held (secrets.ts APP_HELD_SECRET_SHAPES). */
+export function peerTokenSecretName(serverName: string, pin: string): string {
+  return `LAX_PEER_${createHash("sha256").update(`${serverName}\n${pin.toUpperCase()}`, "utf-8").digest("hex").slice(0, 16).toUpperCase()}`;
+}
+
+/**
+ * The token the machine paired as `serverName` with certificate `pin` issued
+ * this one, or undefined: the transport's only way to it, which sends it only
+ * over a connection showing that pin.
+ */
+export function pairedPeerToken(serverName: string, pin: string): string | undefined {
+  return getSecretsStoreSingleton()?.appHeldVault().get(peerTokenSecretName(serverName, pin));
 }
 
 /** What pairing needs of the MCP config owner (MCPManager). */
 export interface PeerEntryStore {
-  getServers(): Array<{ name: string; kind: string; peer?: { tlsPin: string } }>;
+  getServers(): Array<{ name: string; kind: string; disabled?: boolean; transport?: MCPRemoteTransportKind; peer?: { tlsPin: string } }>;
   addServer(name: string, config: MCPServerConfig): void;
   removeServer(name: string): void;
   reload(): Promise<unknown>;
@@ -135,11 +154,10 @@ export async function startPeerPairing(input: StartPeerPairing, store: PeerEntry
 async function keepPairing(a: Attempt, token: string, store: PeerEntryStore): Promise<void> {
   const vault = getSecretsStoreSingleton()?.appHeldVault();
   if (!vault) throw new Error("The vault is not open");
-  const parsed = parseRemoteMcpServer({ url: a.url }, "operator");
+  const parsed = parseRemoteMcpServer({ url: a.url, peer: true, tlsPin: a.pin }, "operator");
   if ("error" in parsed) throw new Error(parsed.error);
-  vault.set(peerTokenSecretName(a.serverName), token, { service: `Agent X paired as ${a.serverName}` });
-  const entry: MCPRemoteServerConfig = { ...parsed.config, peer: true, tlsPin: a.pin };
-  store.addServer(a.serverName, entry);
+  vault.set(peerTokenSecretName(a.serverName, a.pin), token, { service: `Agent X paired as ${a.serverName}` });
+  store.addServer(a.serverName, parsed.config);
   await store.reload();
 }
 
@@ -200,14 +218,47 @@ export function cancelPeerPairing(id: string): boolean {
  * no token for it is left here. False when `serverName` is no paired machine.
  */
 export async function forgetPairedMachine(serverName: string, store: PeerEntryStore): Promise<boolean> {
-  if (!store.getServers().some((s) => s.name === serverName && s.kind === "remote" && s.peer)) return false;
+  const pin = pairedRow(serverName, store)?.peer?.tlsPin;
+  if (!pin) return false;
   store.removeServer(serverName);
-  forgetPeerToken(serverName);
+  forgetPeerToken(serverName, pin);
   await store.reload();
   return true;
 }
 
-/** Drops the token kept for entry `serverName`, if any (the entry was removed another way). */
-export function forgetPeerToken(serverName: string): void {
-  getSecretsStoreSingleton()?.appHeldVault().delete(peerTokenSecretName(serverName));
+/** Drops the token kept for entry `serverName` paired with `pin`, if any (the entry was removed another way), and closes the connections kept to that machine. */
+export function forgetPeerToken(serverName: string, pin: string): void {
+  getSecretsStoreSingleton()?.appHeldVault().delete(peerTokenSecretName(serverName, pin));
+  forgetPinnedOrigin(pin);
+}
+
+function pairedRow(serverName: string, store: PeerEntryStore): ReturnType<PeerEntryStore["getServers"]>[number] | undefined {
+  return store.getServers().find((s) => s.name === serverName && s.kind === "remote" && s.peer);
+}
+
+/**
+ * The paired machine `serverName` is now at `address` (its owner typed it in
+ * Settings, as at pairing: this computer or the home network only). Its pin
+ * and its token stay: the pin still proves it is that machine, and a machine
+ * at the new address showing another certificate is refused before anything
+ * is sent to it, with words that say to pair again. Its entry is rewritten
+ * with the new address and reconnected, keeping what the owner set on it:
+ * turned off stays off, and its transport stays.
+ */
+export async function movePairedMachine(serverName: string, address: string, store: PeerEntryStore): Promise<{ url: string } | { status: number; error: string }> {
+  const row = pairedRow(serverName, store);
+  const pin = row?.peer?.tlsPin;
+  if (!row || !pin) return { status: 404, error: `No paired Agent X is named "${serverName}"` };
+  let target: PairTarget;
+  try {
+    target = await resolvePairTarget(address);
+  } catch (e) {
+    if (e instanceof PairingRefused) return { status: 400, error: e.message };
+    throw e;
+  }
+  const parsed = parseRemoteMcpServer({ url: target.url, peer: true, tlsPin: pin, ...(row.transport ? { transport: row.transport } : {}) }, "operator");
+  if ("error" in parsed) return { status: 400, error: parsed.error };
+  store.addServer(serverName, { ...parsed.config, disabled: row.disabled === true });
+  await store.reload();
+  return { url: parsed.config.url };
 }

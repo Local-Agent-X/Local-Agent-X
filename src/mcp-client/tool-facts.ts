@@ -24,6 +24,8 @@ export interface McpToolFacts {
 }
 
 const facts = new Map<string, McpToolFacts>();
+/** Each server's listed tools by the names they register under. Two servers can register the same name (`a` + `b_c`, `a_b` + `c`). */
+const listedBy = new Map<string, Set<string>>();
 
 /** The name a server tool registers under: `mcp_<server>_<tool>`. */
 export function mcpToolName(serverName: string, toolName: string): string {
@@ -32,14 +34,25 @@ export function mcpToolName(serverName: string, toolName: string): string {
 
 /** Record a server's tools as listed at connect; replaces what it listed before. */
 export function recordMcpServerTools(serverName: string, tools: ReadonlyArray<Pick<MCPTool, "name" | "annotations">>): void {
-  forgetMcpServerTools(serverName);
+  dropListing(serverName);
+  const names = new Set<string>();
   for (const tool of tools) {
-    facts.set(mcpToolName(serverName, tool.name), { serverName, readOnly: tool.annotations?.readOnlyHint === true });
+    const name = mcpToolName(serverName, tool.name);
+    facts.set(name, { serverName, readOnly: tool.annotations?.readOnlyHint === true });
+    names.add(name);
   }
+  listedBy.set(serverName, names);
 }
 
-export function forgetMcpServerTools(serverName: string): void {
+function dropListing(serverName: string): void {
   for (const [name, fact] of facts) if (fact.serverName === serverName) facts.delete(name);
+  listedBy.delete(serverName);
+}
+
+/** The server disconnected: its tools are gone, and so is its mark as a paired machine. */
+export function forgetMcpServerTools(serverName: string): void {
+  dropListing(serverName);
+  pairedServers.delete(serverName);
 }
 
 /** The facts for a connected server tool; undefined for any other name. */
@@ -58,10 +71,36 @@ export function mcpToolFacts(name: string): McpToolFacts | undefined {
 // server's tool shares, is still one of theirs.
 const agentXServers = new Set<string>();
 
-/** Record whether the server `serverName` answered `initialize` as another Agent X. */
-export function recordMcpServerIdentity(serverName: string, agentX: boolean): void {
-  if (agentX) agentXServers.add(serverName);
+// The servers that are another Agent X this machine paired with, connected
+// now: the entry carries the pin (`peer`, `tlsPin`) and the connection showed
+// that certificate to a transport sending the token pairing kept. Such a
+// server is another Agent X whatever its `initialize` says, so the server's
+// own answer never takes the loop gate off it. And it is the owner's own
+// machine (the owner's answer to Q3): private content may go to it with no
+// card, and the private mark on its reply is read (isPairedMachineTool).
+// Dropped when it disconnects: a mark of this kind only lets more through.
+const pairedServers = new Set<string>();
+
+/**
+ * Record whether the server `serverName` answered `initialize` as another
+ * Agent X, and whether it is a machine this one paired with (connected by its pin).
+ */
+export function recordMcpServerIdentity(serverName: string, agentX: boolean, paired = false): void {
+  if (agentX || paired) agentXServers.add(serverName);
   else agentXServers.delete(serverName);
+  if (paired) pairedServers.add(serverName);
+  else pairedServers.delete(serverName);
+}
+
+/**
+ * True for a tool of a connected machine this one paired with, by its exact
+ * registered name, and only when every server whose listing registers that
+ * name is a paired one: a tool another server's listing also registers under
+ * that name is never one of the paired machine's.
+ */
+export function isPairedMachineTool(toolName: string): boolean {
+  const owners = [...listedBy].filter(([, names]) => names.has(toolName)).map(([server]) => server);
+  return owners.length > 0 && owners.every((server) => pairedServers.has(server));
 }
 
 /** True for a tool of a server that is another Agent X (a peer). */

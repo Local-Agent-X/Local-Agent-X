@@ -267,13 +267,14 @@ class ServeHandler {
    *  stream, otherwise as one JSON body. */
   private async runTool(res: ServerResponse, call: ServedToolCall, peer: ServePeer, streams: boolean): Promise<void> {
     const stillServed = () => this.stillServes(peer) === null;
+    const marked = call.privateRequest ? { privateRequest: true as const } : {};
     const token = call.progressToken;
-    if (token === undefined || !streams) return send(res, 200, toolCallReply(call.id, await this.tools(peer, call.name, call.args, { stillServed })));
+    if (token === undefined || !streams) return send(res, 200, toolCallReply(call.id, await this.tools(peer, call.name, call.args, { stillServed, ...marked })));
     res.writeHead(200, { "Content-Type": "text/event-stream", "Cache-Control": "no-store" });
     const event = (message: unknown) => { if (!res.writableEnded && !res.destroyed) res.write(`event: message\ndata: ${JSON.stringify(message)}\n\n`); };
     const progress = (count: number) => event({ jsonrpc: "2.0", method: "notifications/progress", params: { progressToken: token, progress: count } });
     try {
-      event(toolCallReply(call.id, await this.tools(peer, call.name, call.args, { stillServed, progress })));
+      event(toolCallReply(call.id, await this.tools(peer, call.name, call.args, { stillServed, progress, ...marked })));
     } finally {
       res.end();
     }

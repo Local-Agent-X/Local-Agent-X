@@ -53,6 +53,8 @@ export interface MCPRpcSessionHooks {
 export class MCPRpcSession {
   private messageId = 0;
   private pending = new Map<number, PendingRequest>();
+  /** A pending request's progress token, and what a progress notification for it does: gives it more time. */
+  private progress = new Map<string, () => void>();
   // Rejects when the transport closes. The handshake races it, so a pipe
   // that fails before or between the handshake's requests still fails it.
   private readonly closed: Promise<never>;
@@ -104,20 +106,44 @@ export class MCPRpcSession {
     return result?.tools || [];
   }
 
-  request(method: string, params: unknown): Promise<unknown> {
+  /**
+   * One request, answered or failed within REQUEST_TIMEOUT_MS. With
+   * `progressUpToMs`, the request carries a progress token of its own
+   * (`_meta.progressToken`), and each progress notification for that token
+   * gives it REQUEST_TIMEOUT_MS more from then, never past `progressUpToMs`
+   * from its start: progress for any other token extends nothing. `meta`
+   * goes in the request's `_meta` beside that token.
+   */
+  request(method: string, params: unknown, opts: { progressUpToMs?: number; meta?: Record<string, unknown> } = {}): Promise<unknown> {
     return new Promise((resolve, reject) => {
       if (!this.transport.writable) {
         reject(new Error(`MCP server ${this.serverName} not connected`));
         return;
       }
       const id = ++this.messageId;
-      const timer = setTimeout(() => {
+      const token = `lax-${id}`;
+      const startedAt = Date.now();
+      const upTo = opts.progressUpToMs;
+      const timedOut = () => {
         this.pending.delete(id);
-        reject(new Error(`MCP request ${method} timed out after ${REQUEST_TIMEOUT_MS / 1000}s`));
-      }, REQUEST_TIMEOUT_MS);
-
-      this.pending.set(id, { resolve, reject, timer });
-      this.transport.send({ jsonrpc: "2.0", id, method, params });
+        this.progress.delete(token);
+        const waited = Math.round((Date.now() - startedAt) / 1000);
+        reject(new Error(`MCP request ${method} timed out after ${waited > REQUEST_TIMEOUT_MS / 1000 ? `${waited}s` : `${REQUEST_TIMEOUT_MS / 1000}s`}`));
+      };
+      const handler: PendingRequest = { resolve, reject, timer: setTimeout(timedOut, upTo === undefined ? REQUEST_TIMEOUT_MS : Math.min(REQUEST_TIMEOUT_MS, upTo)) };
+      this.pending.set(id, handler);
+      if (upTo !== undefined) {
+        this.progress.set(token, () => {
+          const left = startedAt + upTo - Date.now();
+          if (left <= 0) return;
+          clearTimeout(handler.timer);
+          handler.timer = setTimeout(timedOut, Math.min(REQUEST_TIMEOUT_MS, left));
+        });
+      }
+      const meta = { ...opts.meta, ...(upTo !== undefined ? { progressToken: token } : {}) };
+      const sent = Object.keys(meta).length === 0 || !params || typeof params !== "object"
+        ? params : { ...(params as Record<string, unknown>), _meta: meta };
+      this.transport.send({ jsonrpc: "2.0", id, method, params: sent });
     });
   }
 
@@ -126,11 +152,25 @@ export class MCPRpcSession {
     this.transport.send({ jsonrpc: "2.0", method, params });
   }
 
-  async callTool(name: string, args: Record<string, unknown>): Promise<ToolResult> {
+  /**
+   * Calls one tool. `maxWaitMs` (the tool's own timeout; 0 or less, none):
+   * a call the server reports progress on waits up to it (request's
+   * progressUpToMs). `privateMark` (a paired Agent X's connection only): a
+   * reply the server marks as carrying its owner's private content
+   * (`structuredContent.private`) says so in the result's metadata
+   * (`peerPrivate`), which private-read-record.ts reads. `privateRequest`
+   * (the same connection only): the request carries this machine's owner's
+   * private content, and says so (`_meta.private`), so that machine keeps
+   * it as its owner's private content too (the owner's answer to Q3, both ways).
+   */
+  async callTool(name: string, args: Record<string, unknown>, opts: { maxWaitMs?: number; privateMark?: boolean; privateRequest?: boolean } = {}): Promise<ToolResult> {
+    const upTo = opts.maxWaitMs === undefined ? undefined : opts.maxWaitMs > 0 ? opts.maxWaitMs : Number.POSITIVE_INFINITY;
     try {
-      const result = await this.request("tools/call", { name, arguments: args }) as {
+      const meta = opts.privateRequest === true ? { private: true } : undefined;
+      const result = await this.request("tools/call", { name, arguments: args }, { progressUpToMs: upTo, meta }) as {
         content: Array<{ type: string; text?: string }>;
         isError?: boolean;
+        structuredContent?: { private?: unknown } | null;
       };
       const text = (result.content || [])
         .filter(c => c.type === "text" && c.text)
@@ -146,7 +186,8 @@ export class MCPRpcSession {
       const wrapped = wrapExternalContent(raw, `mcp:${this.serverName}`, {
         tool: name,
       });
-      return { content: wrapped, isError: result.isError || false };
+      const marked = opts.privateMark === true && result.structuredContent?.private === true;
+      return { content: wrapped, isError: result.isError || false, ...(marked ? { metadata: { peerPrivate: true } } : {}) };
     } catch (e) {
       // The server's own error text reaches the model wrapped like its output;
       // this client's (a timeout, a transport failure, already masked) as is.
@@ -162,6 +203,10 @@ export class MCPRpcSession {
 
   private receive(message: MCPJsonRpcMessage): void {
     if (!message || typeof message !== "object") return;
+    if (message.method === "notifications/progress" && (message.id === undefined || message.id === null)) {
+      const token = (message.params as { progressToken?: unknown } | null | undefined)?.progressToken;
+      if (typeof token === "string") this.progress.get(token)?.();
+    }
     if (typeof message.method === "string") {
       if (message.id === undefined || message.id === null) this.hooks.onNotification?.(message.method, message.params);
       else this.answerRequest(message.id, message.method);
@@ -178,6 +223,7 @@ export class MCPRpcSession {
     if (!handler) return;
     clearTimeout(handler.timer);
     this.pending.delete(id as number);
+    this.progress.delete(`lax-${String(id)}`);
     if ("error" in outcome) handler.reject(outcome.error);
     else handler.resolve(outcome.result);
   }
@@ -199,5 +245,6 @@ export class MCPRpcSession {
       handler.reject(error);
     }
     this.pending.clear();
+    this.progress.clear();
   }
 }

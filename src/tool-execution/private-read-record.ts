@@ -1,6 +1,7 @@
 // Which successful reads put the user's private content in front of the model:
-// an email body, a page in the user's browser, or a document from the user's
-// own folders (Documents, Desktop, Downloads, OneDrive). The agent's workspace is excluded even when
+// an email body, a page in the user's browser, a document from the user's
+// own folders (Documents, Desktop, Downloads, OneDrive), or a reply from
+// another Agent X this machine paired with that marked it private. The agent's workspace is excluded even when
 // it sits inside Documents, as it does in the packaged app: those are the
 // agent's working files, and counting them would prompt on every deploy.
 // Recorded by fingerprint into data-lineage/private-content.ts; the send-side
@@ -15,6 +16,7 @@ import { declaredPaths, outputOf, pathSpecsForCall } from "../tool-registry.js";
 import { resolveAgentPath } from "../workspace/paths.js";
 import { workspaceRoot } from "../config.js";
 import { pathIsWithin, userContentDirs } from "../security/layer/file-access.js";
+import { isPairedMachineTool, mcpToolFacts } from "../mcp-client/tool-facts.js";
 
 /** The user's own document a read named, or null. Respects action-scoped path specs. */
 function personalDocumentRead(toolName: string, args: Record<string, unknown>, sessionId: string): string | null {
@@ -47,6 +49,13 @@ export function recordPrivateReadFromResult(
 ): void {
   if (!result || result.isError || typeof result.content !== "string" || !result.content) return;
   const content = result.content.slice(0, deliveredChars);
+  if (result.metadata?.peerPrivate === true && isPairedMachineTool(toolName)) {
+    // Another Agent X this machine paired with marked its reply as carrying
+    // its owner's private content (the owner's answer to Q3: the mark travels
+    // with the reply), so the reply is private here too, a source of its own.
+    recordPrivateRead(sessionId, { label: `a reply from your other Agent X (${mcpToolFacts(toolName)?.serverName ?? toolName})` }, content);
+    return;
+  }
   if (outputOf(toolName) === "mailbox") {
     // Only a single message names who already holds it; a search or inbox
     // listing mixes many senders, and trusting all of them would trust the

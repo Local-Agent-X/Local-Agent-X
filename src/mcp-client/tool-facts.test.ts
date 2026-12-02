@@ -1,5 +1,7 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { forgetMcpServerTools, isPeerMcpTool, mcpToolFacts, mcpToolName, recordMcpServerIdentity, recordMcpServerTools } from "./tool-facts.js";
+import {
+  forgetMcpServerTools, isPairedMachineTool, isPeerMcpTool, mcpToolFacts, mcpToolName, recordMcpServerIdentity, recordMcpServerTools,
+} from "./tool-facts.js";
 
 afterEach(() => {
   forgetMcpServerTools("github");
@@ -62,5 +64,40 @@ describe("which tools are another Agent X's (a peer's)", () => {
     expect(isPeerMcpTool("mcp_office_ask")).toBe(true);
     recordMcpServerIdentity("office", false);
     expect(isPeerMcpTool("mcp_office_ask")).toBe(false);
+  });
+});
+
+describe("a machine this one paired with", () => {
+  afterEach(() => { for (const s of ["office", "office_x", "hub"]) { forgetMcpServerTools(s); recordMcpServerIdentity(s, false); } });
+
+  it("is another Agent X whatever it answers, so its own answer never takes the loop gate off it", () => {
+    recordMcpServerIdentity("office", false, true);
+    recordMcpServerTools("office", [{ name: "ask" }]);
+    expect(isPeerMcpTool("mcp_office_ask")).toBe(true);
+    expect(isPairedMachineTool("mcp_office_ask")).toBe(true);
+  });
+
+  it("its tools are the paired machine's by exact name, and none while it is disconnected", () => {
+    recordMcpServerIdentity("office", true, true);
+    recordMcpServerTools("office", [{ name: "ask" }]);
+    expect(isPairedMachineTool("mcp_office_ask")).toBe(true);
+    expect(isPairedMachineTool("mcp_office_ask_more")).toBe(false);
+    // A server added by hand that answers as an Agent X is a peer, never the owner's own machine.
+    recordMcpServerIdentity("hub", true);
+    recordMcpServerTools("hub", [{ name: "ask" }]);
+    expect(isPeerMcpTool("mcp_hub_ask")).toBe(true);
+    expect(isPairedMachineTool("mcp_hub_ask")).toBe(false);
+    forgetMcpServerTools("office");
+    expect(isPairedMachineTool("mcp_office_ask")).toBe(false);
+  });
+
+  it("a name another server's listing also registers is never the paired machine's", () => {
+    recordMcpServerIdentity("office", true, true);
+    recordMcpServerTools("office", [{ name: "x_ask" }]);
+    recordMcpServerTools("office_x", [{ name: "ask" }]);
+    expect(mcpToolName("office", "x_ask")).toBe(mcpToolName("office_x", "ask"));
+    expect(isPairedMachineTool("mcp_office_x_ask")).toBe(false);
+    forgetMcpServerTools("office_x");
+    expect(isPairedMachineTool("mcp_office_x_ask")).toBe(true);
   });
 });

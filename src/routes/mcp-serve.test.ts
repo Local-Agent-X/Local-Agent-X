@@ -150,6 +150,16 @@ describe("every change is broadcast", () => {
     expect(noAttempt).toMatchObject({ status: 409, broadcasts: [] });
     const noPairing = await call("POST", "/api/mcp-serve/owner/machines/confirm", "operator", { id: "none" });
     expect(noPairing).toMatchObject({ status: 404, broadcasts: [] });
+
+    // A paired machine's new address: its pin stays, and the MCP page is told too.
+    const pin = Array.from({ length: 32 }, () => "AB").join(":");
+    fakeServers.entries.set("office", { url: "https://192.168.1.20:7018/mcp", peer: true, tlsPin: pin, origin: "operator" });
+    const moved = await call("POST", "/api/mcp-serve/owner/machines/address", "operator", { server: "office", address: "127.0.0.1:7019" });
+    expect(moved).toMatchObject({ status: 200, broadcasts: [{ type: "settings_changed", settings: { mcpServe: true, mcpServers: true } }] });
+    expect(fakeServers.entries.get("office")).toMatchObject({ url: "https://127.0.0.1:7019/mcp", peer: true, tlsPin: pin });
+    const away = await call("POST", "/api/mcp-serve/owner/machines/address", "operator", { server: "office", address: "8.8.8.8" });
+    expect(away).toMatchObject({ status: 400, broadcasts: [] });
+    expect(fakeServers.entries.get("office")).toMatchObject({ url: "https://127.0.0.1:7019/mcp" });
   });
 });
 

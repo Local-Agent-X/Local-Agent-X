@@ -17,6 +17,7 @@
 // whose turnsPerDay was raised. No agent file tool
 // writes here (security/layer/lax-data-catalog.ts, "blocked"): a rewritten
 // record would hand a caller another reply, or another caller's task.
+import { createHash } from "node:crypto";
 import { existsSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { getLaxDir } from "../lax-data-dir.js";
@@ -39,6 +40,8 @@ export interface PeerTaskRecord {
   opId?: string;
   /** The reply as sent: masked and capped. On `done` only. */
   reply?: string;
+  /** The reply may carry this machine's owner's private content; it is sent with the reply (the owner's answer to Q3). On `done` only. */
+  private?: true;
   /** The fixed words for how it failed. On `failed` only. */
   error?: string;
   startedAt: string;
@@ -52,6 +55,8 @@ export interface PeerTaskRecord {
 export const TASK_ID_RE = /^ptask_[0-9a-f]{24}$/;
 
 const TASKS_DIR = "mcp-serve-tasks";
+/** The threads that answered with the owner's private content (markPeerThreadPrivate). */
+const PRIVATE_THREADS_DIR = "private-threads";
 const KEEP_DAYS = 30;
 const DAY_MS = 86_400_000;
 
@@ -73,6 +78,7 @@ function isRecord(v: unknown): v is PeerTaskRecord {
     && STATUSES.includes(r.status) && typeof r.startedAt === "string" && typeof r.updatedAt === "string"
     && (r.opId === undefined || typeof r.opId === "string")
     && (r.reply === undefined || typeof r.reply === "string")
+    && (r.private === undefined || r.private === true)
     && (r.error === undefined || typeof r.error === "string")
     && (r.endedAt === undefined || typeof r.endedAt === "string");
 }
@@ -91,13 +97,39 @@ function sweepOldRecords(dir: string): void {
   }
 }
 
-/** Write a task's record whole. Throws when it cannot be written. */
+/** Write a task's record whole. Throws when it cannot be written. A reply
+ *  marked private marks its thread too, first (markPeerThreadPrivate). */
 export function writePeerTaskRecord(record: PeerTaskRecord): void {
   if (!TASK_ID_RE.test(record.task)) throw new Error("not a task id");
   const dir = tasksDir();
   ensureDurableDirectory(dir);
   sweepOldRecords(dir);
+  if (record.status === "done" && record.private) markPeerThreadPrivate(record.sessionId);
   atomicWriteFileSync(recordPath(record.task), JSON.stringify(record), { mode: 0o600 });
+}
+
+/** Where a thread's private mark is kept: by a hash of its session id, so the id never becomes a path. */
+function privateThreadPath(sessionId: string): string {
+  return join(tasksDir(), PRIVATE_THREADS_DIR, createHash("sha256").update(sessionId, "utf-8").digest("hex").slice(0, 32));
+}
+
+/**
+ * The thread `sessionId` answered with this machine's owner's private content
+ * once: every later reply in it is marked too, after a restart included, since
+ * its transcript still holds what it read (the reads this process records,
+ * data-lineage/private-content.ts, go with the process). Kept for as long as
+ * the records' folder is, never swept: a thread keeps its history.
+ */
+export function markPeerThreadPrivate(sessionId: string): void {
+  const path = privateThreadPath(sessionId);
+  if (existsSync(path)) return;
+  ensureDurableDirectory(join(tasksDir(), PRIVATE_THREADS_DIR));
+  atomicWriteFileSync(path, "", { mode: 0o600 });
+}
+
+/** Whether the thread `sessionId` answered with private content before (markPeerThreadPrivate). */
+export function peerThreadPrivate(sessionId: string): boolean {
+  return existsSync(privateThreadPath(sessionId));
 }
 
 /** A task's record, or null for an id that is not one, no record, or one that will not read. */

@@ -79,6 +79,22 @@ describe("POST /api/mcp/servers — a remote server", () => {
     expect(broadcasts).toEqual([{ type: "settings_changed", settings: { mcpServers: true } }]);
   });
 
+  it("is refused when it carries a paired Agent X's fields: only pairing in Settings writes those", async () => {
+    const pin = "AB:".repeat(31) + "AB";
+    for (const body of [
+      { name: "office", url: "https://192.168.1.20:7443/mcp", peer: true, tlsPin: pin },
+      { name: "office", url: "https://192.168.1.20:7443/mcp", tlsPin: pin },
+      { name: "office", url: "https://192.168.1.20:7443/mcp", peer: true },
+      { name: "office", command: "node", executionMode: "trusted", peer: true },
+    ]) {
+      const r = await post(body);
+      expect(r.status).toBe(400);
+      expect(r.body.error).toContain("pairing the two machines in Settings");
+    }
+    expect(stored("office")).toBeUndefined();
+    expect(broadcasts).toEqual([]);
+  });
+
   it("needs no local sandbox, since nothing runs here", async () => {
     __setMcpSandboxBackendForTests(null);
     expect((await post({ name: "nosandbox", url: "https://other.example/mcp" })).status).toBe(200);

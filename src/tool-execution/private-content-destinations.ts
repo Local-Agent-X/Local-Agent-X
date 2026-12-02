@@ -16,6 +16,7 @@ import { classifyToolRisk } from "../autonomy/risk.js";
 import { egressPayload } from "./egress-payload.js";
 import { isLiveSpec, resolveSpec, siteOf, unknownDestination, type Destination } from "./send-destinations.js";
 import { computerPayload, queryForegroundApp, readClipboardText, type ForegroundApp } from "./private-content-computer.js";
+import { isPairedMachineTool } from "../mcp-client/tool-facts.js";
 
 export interface PrivateGateDeps {
   /** The page the session's browser is on, for a browser write. */
@@ -88,6 +89,10 @@ async function foregroundDestination(_ctx: ToolCallContext, deps: PrivateGateDep
 /** Where this call would deliver its payload, as its row declares it;
  *  [] when it reaches only the user. */
 export async function destinationsOf(ctx: ToolCallContext, deps: PrivateGateDeps): Promise<Destination[]> {
+  // Another Agent X this machine paired with is the user's own machine (the
+  // owner's answer to Q3): a request carrying private content reaches only
+  // them, and what comes back keeps its private mark (private-read-record.ts).
+  if (isPairedMachineTool(ctx.tc.name)) return [];
   if (ctx.tc.name.startsWith("mcp_")) return [{ kind: "service", name: `the MCP tool ${ctx.tc.name}` }];
   const specs = destinationSpecsOf(ctx.tc.name, ctx.args);
   if (!specs) return [UNKNOWN];

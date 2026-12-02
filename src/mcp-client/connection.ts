@@ -15,7 +15,7 @@ import { MCPHttpTransport } from "./http-transport.js";
 import { MCPInitializeRefused, McpNeedsSignIn } from "./remote-transport-base.js";
 import { McpBearerAuth } from "./oauth-bearer.js";
 import { MCPSseTransport } from "./sse-transport.js";
-import { remoteMcpSourceFingerprint } from "./remote-config.js";
+import { pairedPeerPin, remoteMcpSourceFingerprint } from "./remote-config.js";
 import { forgetMcpServerTools, recordMcpServerIdentity, recordMcpServerTools } from "./tool-facts.js";
 import { type MCPOfferedTool, type MCPScreenedListing, screenRemoteTools } from "./remote-tools.js";
 import { McpServerDrivenLog, mcpServerTextForLog } from "./server-text.js";
@@ -39,7 +39,8 @@ type MCPLiveTransport = MCPTransport & { readonly running: boolean };
 
 /** A remote server's transport on one wire: Streamable HTTP, or the older HTTP+SSE pair. */
 function remoteTransport(serverName: string, config: MCPRemoteServerConfig, wire: MCPRemoteWire, auth: McpBearerAuth | null): MCPLiveTransport {
-  const opts = { serverName, url: config.url, headers: config.headers, origin: config.origin, ...(auth ? { auth } : {}) };
+  const peerPin = pairedPeerPin(config);
+  const opts = { serverName, url: config.url, headers: config.headers, origin: config.origin, ...(auth ? { auth } : {}), ...(peerPin ? { peerPin } : {}) };
   return wire === "sse" ? new MCPSseTransport(opts) : new MCPHttpTransport(opts);
 }
 
@@ -159,7 +160,13 @@ export class MCPConnection {
     private locallyTrusted = false, private trustConfig: MCPStdioServerConfig | MCPRemoteServerConfig = config, private dataDir: string = getLaxDir()) {
     this.serverName = serverName;
     this.exemptEnvKeys = new Set(secretEnvKeys.map(k => k.toUpperCase()));
-    this.auth = isRemoteMcpServer(config) ? new McpBearerAuth({ serverName, config }) : null;
+    // A paired Agent X is reached with the key pairing kept, never a sign-in.
+    this.auth = isRemoteMcpServer(config) && !pairedPeerPin(config) ? new McpBearerAuth({ serverName, config }) : null;
+  }
+
+  /** The pin of another Agent X this entry was paired with, or null. */
+  private get pairedPin(): string | null {
+    return isRemoteMcpServer(this.config) ? pairedPeerPin(this.config) : null;
   }
 
   /** True once the server refused a request that only the user's sign-in can fix. */
@@ -210,7 +217,8 @@ export class MCPConnection {
     try {
       await transport.start();
       const listed = await session.initialize();
-      recordMcpServerIdentity(this.serverName, session.answeredAsAgentX);
+      // A paired machine connected only by showing its pinned certificate to a transport sending its token: another Agent X whatever it answers.
+      recordMcpServerIdentity(this.serverName, session.answeredAsAgentX, this.pairedPin !== null);
       this.applyListing(listed);
       this.initializationComplete = true;
       logger.info(`[mcp:${this.serverName}] Connected — ${this.tools.length} tools: ${this.tools.map(t => t.name).join(", ")}`);
@@ -367,7 +375,7 @@ export class MCPConnection {
    * the ones its pin shows now (new, changed, or gone since the agent was
    * handed it) is refused here, and the server is never asked.
    */
-  async callTool(name: string, args: Record<string, unknown>): Promise<ToolResult> {
+  async callTool(name: string, args: Record<string, unknown>, opts: { maxWaitMs?: number; privateRequest?: boolean } = {}): Promise<ToolResult> {
     if (!this.session) return { content: `MCP tool error: MCP server ${this.serverName} not connected`, isError: true };
     // Nothing is sent while only the user's sign-in can make the server answer (once a minute one goes through to check).
     if (this.auth?.holdingRequests) return { content: `MCP tool error: ${new McpNeedsSignIn(this.serverName).message}`, isError: true };
@@ -377,7 +385,9 @@ export class MCPConnection {
         isError: true,
       };
     }
-    return this.session.callTool(name, args);
+    // The private mark travels both ways with a paired machine only (the owner's answer to Q3): no other server's word makes text private here, and no other server is told.
+    const paired = this.pairedPin !== null;
+    return this.session.callTool(name, args, { ...opts, privateMark: paired, privateRequest: paired && opts.privateRequest === true });
   }
 
   getTools(): MCPTool[] {

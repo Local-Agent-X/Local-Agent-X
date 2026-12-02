@@ -31,6 +31,8 @@ import { getLaxDir } from "../lax-data-dir.js";
 import { isLaxControlFile } from "../security/layer/lax-control-files.js";
 import { acquireTurn, releaseTurn } from "../session/turn-lock.js";
 import { clearExternalIngestion } from "../data-lineage/external.js";
+import { clearPrivateContent } from "../data-lineage/private-content.js";
+import { recordPrivateReadFromResult } from "../tool-execution/private-read-record.js";
 import { _resetPeerActivityForTest, peerActivity, peerRefusals } from "./activity.js";
 import type { ServePeer } from "./config.js";
 import { askPeer, type PeerAskResult } from "./peer-turn.js";
@@ -79,6 +81,26 @@ describe("a caller's own tasks only", () => {
     const office = peer();
     const done = await ask(office, { message: "list", thread: "a" }) as Extract<PeerAskResult, { status: "done" }>;
     expect(await peerTaskStatus(office, { task: done.task })).toEqual({ status: "done", task: done.task, thread: "a", reply: "Three files." });
+    // A thread that read the owner's mail marks its reply private, live and on record.
+    let thread = "";
+    vi.mocked(runChatTurn).mockImplementation(async (args) => {
+      thread = args.sessionId;
+      recordPrivateReadFromResult(args.sessionId, "email_read_message", { uid: 1 }, { content: "From: bank@example.com\n\nYour balance is 18,240.17 after the mortgage draft and payroll." }, 50_000);
+      args.sseSink?.({ type: "stream", delta: "Your balance is 18,240.17." } as ServerEvent);
+    });
+    const marked = await ask(office, { message: "balance?", thread: "p" }) as Extract<PeerAskResult, { status: "done" }>;
+    clearPrivateContent(thread);
+    expect(marked).toMatchObject({ status: "done", private: true });
+    expect(await peerTaskStatus(office, { task: marked.task })).toMatchObject({ status: "done", private: true });
+    expect(readPeerTaskRecord(marked.task)).toMatchObject({ private: true });
+    expect(askToolResult(marked).structuredContent).toMatchObject({ status: "done", private: true });
+    // What this process recorded of the thread's reads is gone (as after a
+    // restart), but the thread's transcript still holds them: its next reply
+    // is marked too, and another thread's is not.
+    vi.mocked(runChatTurn).mockImplementation(async (args) => { args.sseSink?.({ type: "stream", delta: "As I said, 18,240.17." } as ServerEvent); });
+    expect(await ask(office, { message: "and again?", thread: "p" })).toMatchObject({ status: "done", private: true });
+    expect(await ask(office, { message: "and again?", thread: "q" })).not.toHaveProperty("private");
+    expect(await ask(peer(), { message: "and again?", thread: "p" })).not.toHaveProperty("private");
     const unknown = { status: "refused", code: "unknown_task", error: "You have no task with that id on this machine." };
     const laptop = peer({ name: "Laptop" });
     expect(await peerTaskStatus(laptop, { task: done.task })).toEqual(unknown);
@@ -146,7 +168,9 @@ describe("after a restart", () => {
     ops.set("op-restart", { state: "succeeded" });
     finalText.value = `Summary done. Key: sk-ant-api03-${"a".repeat(30)}`;
     const done = await tools.peerTaskStatus(office, { task }) as Extract<PeerAskResult, { status: "done" }>;
-    expect(done).toMatchObject({ status: "done", task, thread: "d" });
+    // What the turn read went with the process that ran it: the reply is marked private, the safer reading.
+    expect(done).toMatchObject({ status: "done", task, thread: "d", private: true });
+    expect(readPeerTaskRecord(task)).toMatchObject({ status: "done", private: true });
     expect(done.reply).toContain("Summary done.");
     expect(done.reply).not.toContain("sk-ant-api03");
     ops.set("op-restart", { state: "failed" });

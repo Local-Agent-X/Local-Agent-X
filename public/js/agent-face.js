@@ -96,6 +96,25 @@ var laxAgentFace = (function () {
     });
   }
 
+  /** Pick a picture for the agent and save it at once: the file dialog, then
+   *  shrink and send. `hooks.saving()` once a file is picked, `hooks.done(version)`
+   *  when saved, `hooks.failed(message)` when not; a cancelled dialog calls none.
+   *  The desktop tells every tab and the phone. */
+  function choose(agent, hooks) {
+    var file = document.createElement('input');
+    file.type = 'file';
+    file.accept = 'image/png,image/jpeg,image/webp';
+    file.addEventListener('change', function () {
+      var picked = file.files && file.files[0];
+      if (!picked) return;
+      if (hooks.saving) hooks.saving();
+      shrink(picked).then(function (image) { return send('PUT', agent, { image: image }); })
+        .then(function (data) { agent.avatar = data.avatar; hooks.done(data.avatar); })
+        .catch(function (e) { hooks.failed(e.message); });
+    });
+    file.click();
+  }
+
   /** The Picture control in an agent's settings: its face, Choose and Remove.
    *  Saved at once; the desktop tells every tab and the phone. */
   function picker(agent) {
@@ -104,14 +123,10 @@ var laxAgentFace = (function () {
     var face = document.createElement('span');
     face.className = 'agent-face agent-face-large';
     paint(face, agent);
-    var file = document.createElement('input');
-    file.type = 'file';
-    file.accept = 'image/png,image/jpeg,image/webp';
-    file.hidden = true;
-    var choose = document.createElement('button');
-    choose.type = 'button';
-    choose.className = 'own-copy-btn quiet';
-    choose.textContent = agent.avatar ? 'Change picture…' : 'Choose a picture…';
+    var chooseBtn = document.createElement('button');
+    chooseBtn.type = 'button';
+    chooseBtn.className = 'own-copy-btn quiet';
+    chooseBtn.textContent = agent.avatar ? 'Change picture…' : 'Choose a picture…';
     var remove = document.createElement('button');
     remove.type = 'button';
     remove.className = 'own-copy-btn quiet';
@@ -122,31 +137,30 @@ var laxAgentFace = (function () {
     function done(version) {
       agent.avatar = version || undefined;
       paint(face, agent);
-      choose.textContent = version ? 'Change picture…' : 'Choose a picture…';
+      chooseBtn.textContent = version ? 'Change picture…' : 'Choose a picture…';
       remove.hidden = !version;
       note.textContent = '';
     }
-    choose.addEventListener('click', function () { file.click(); });
-    file.addEventListener('change', function () {
-      var picked = file.files && file.files[0];
-      file.value = '';
-      if (!picked) return;
-      note.textContent = 'Saving…';
-      shrink(picked).then(function (image) { return send('PUT', agent, { image: image }); })
-        .then(function (data) { done(data.avatar); })
-        .catch(function (e) { note.textContent = e.message; });
-    });
+    var hooks = {
+      saving: function () { note.textContent = 'Saving…'; },
+      done: done,
+      failed: function (message) { note.textContent = message; },
+    };
+    // The face itself opens the dialog too, as on the agent's page.
+    face.classList.add('agent-face-choose');
+    face.title = 'Change picture';
+    face.addEventListener('click', function () { choose(agent, hooks); });
+    chooseBtn.addEventListener('click', function () { choose(agent, hooks); });
     remove.addEventListener('click', function () {
       send('DELETE', agent).then(function () { done(''); }).catch(function (e) { note.textContent = e.message; });
     });
     row.appendChild(face);
-    row.appendChild(choose);
+    row.appendChild(chooseBtn);
     row.appendChild(remove);
-    row.appendChild(file);
     row.appendChild(note);
     return row;
   }
 
-  return { url: url, paint: paint, picker: picker };
+  return { url: url, paint: paint, picker: picker, choose: choose };
 })();
 try { window.laxAgentFace = laxAgentFace; } catch (e) { /* no window: a test */ }

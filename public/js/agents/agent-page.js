@@ -85,6 +85,19 @@ function renameInPlace(heading) {
   box.addEventListener('blur', save);
 }
 
+/** The face in the header changes the agent's picture: a click (or Enter) opens the
+ *  file dialog, and the picture is saved at once (agent-face.js). */
+function choosePicture() {
+  const agent = window.laxPersonalAgents?.list().find((a) => a.id === current.agentId);
+  if (!agent || !window.laxAgentFace) return;
+  const state = host.querySelector('.hub-agent-state');
+  window.laxAgentFace.choose(agent, {
+    saving: () => { state.textContent = 'Saving picture…'; },
+    done: () => { state.textContent = ''; paintHeader(agent); window.laxPersonalAgents?.refresh(); },
+    failed: (message) => { state.textContent = message; },
+  });
+}
+
 function paintHeader(agent) {
   host.classList.toggle('working', !!agent.working);
   const icon = host.querySelector('.hub-av-icon');
@@ -125,7 +138,7 @@ export function paintAgentPage(el, agent, items, tab, opts) {
     <div class="hub-agent-head">
       <button type="button" class="hub-back">‹ Agents</button>
       <div class="hub-agent-title">
-        <div class="hub-av"><span class="hub-av-icon"></span></div>
+        <div class="hub-av hub-av-choose" role="button" tabindex="0" title="Change picture" aria-label="Change picture"><span class="hub-av-icon"></span></div>
         <h2 class="hub-agent-name" role="button" tabindex="0" title="Rename"></h2>
         <span class="hub-agent-state"></span>
       </div>
@@ -137,6 +150,9 @@ export function paintAgentPage(el, agent, items, tab, opts) {
       <div class="hub-agent-form"></div>
     </div>`;
   host.querySelector('.hub-back').addEventListener('click', opts.back);
+  const face = host.querySelector('.hub-av-choose');
+  face.addEventListener('click', choosePicture);
+  face.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); choosePicture(); } });
   const heading = host.querySelector('.hub-agent-name');
   heading.addEventListener('click', () => renameInPlace(heading));
   heading.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target === heading) { e.preventDefault(); renameInPlace(heading); } });

@@ -1,6 +1,8 @@
 /**
  * agent_change: the main chat changing one of the user's personal agents on
- * their word ("Invo now does purchase orders too, give him what he needs").
+ * their word ("Invo now does purchase orders too, give him what he needs"), or
+ * giving it a face: a picture the chat made with generate_image, set as the
+ * agent's picture ("make Bob a headshot").
  *
  * Called with only `agent`, it shows that agent's jobs and capabilities and
  * what else it could be given, so the model can decide what the new job needs.
@@ -23,10 +25,16 @@ import { declined, err, needsUser, ok } from "../tools/result-helpers.js";
 import { onEventOf, sessionIdOf, toolCallIdOf, unattendedCall, userGrantOf } from "../tool-execution/internal-args.js";
 import { isPersonalAgent, PersonalAgentError, type PersonalAgentTemplate } from "./personal.js";
 import { CAPABILITIES, capabilityById, capabilityTools, baseTools } from "./personal-capabilities.js";
-import { savePersonalAgentChange } from "./personal-agent-save.js";
+import { PERSONAL_AGENTS_CHANGED_FRAME, savePersonalAgentChange } from "./personal-agent-save.js";
+import { saveAvatar } from "./personal-avatar.js";
+import { existsSync, readFileSync } from "node:fs";
+import { basename, join } from "node:path";
+import { workspaceDir } from "../tools/image-tools/shared.js";
 
 interface Change {
   patch: Record<string, unknown>;
+  /** A picture from the workspace's images/ to set as its face, by its full path. */
+  picture?: string;
   /** One line per change, for the card and the result. */
   lines: string[];
 }
@@ -80,6 +88,18 @@ function parseNewJobs(value: unknown): Array<{ name: string; purpose: string; sc
   return jobs;
 }
 
+/** The picture named, as a file in the workspace's images/ (where generate_image
+ *  saves): only a bare file name there, so this tool reads no other file. */
+function pictureFile(value: unknown): string | { error: string } | undefined {
+  if (value === undefined || value === null || value === "") return undefined;
+  if (typeof value !== "string") return { error: "picture is the file name of an image in the workspace's images/ folder" };
+  const name = basename(value.trim().replace(/\\/g, "/"));
+  const named = value.trim().replace(/\\/g, "/").replace(/^\/?(workspace\/)?images\//, "");
+  if (named !== name || !/^[\w.-]+\.(png|jpe?g|webp)$/i.test(name)) return { error: "picture is the file name of a PNG, JPEG or WebP in the workspace's images/ folder, as generate_image saved it" };
+  const file = join(workspaceDir("images"), name);
+  return existsSync(file) ? file : { error: `No picture named ${name} in the workspace's images/ folder` };
+}
+
 /** The patch and the lines the card shows, or what is wrong with the request. */
 function buildChange(agent: PersonalAgentTemplate, args: Record<string, unknown>): Change | { error: string } {
   const lines: string[] = [];
@@ -112,7 +132,10 @@ function buildChange(agent: PersonalAgentTemplate, args: Record<string, unknown>
     patch.instructions = [agent.systemPrompt, args.add_instructions.trim()].filter(Boolean).join("\n\n");
     lines.push(`Add to its instructions: ${args.add_instructions.trim()}`);
   }
-  return { patch, lines };
+  const picture = pictureFile(args.picture);
+  if (typeof picture === "object") return picture;
+  if (picture) lines.push(`Set its picture: ${basename(picture)}`);
+  return { patch, lines, ...(picture ? { picture } : {}) };
 }
 
 /** The user's yes to this change: the card in the chat, their Approve from the
@@ -138,7 +161,7 @@ export function createAgentChangeTool(cron: CronService): ToolDefinition {
   return {
     name: "agent_change",
     description:
-      "Change one of the user's personal agents when they ask: give or take away capabilities, add or remove jobs, add to its instructions. " +
+      "Change one of the user's personal agents when they ask: give or take away capabilities, add or remove jobs, add to its instructions, or set its picture (its face in the app) to an image you made with generate_image. " +
       "Call it with only `agent` first to see the agent's jobs and every capability it could have, then decide what the job needs. " +
       "Every change waits for the user's yes on a card. Connectors (email, calendars) and its browser are the user's to switch in the agent's settings.",
     parameters: {
@@ -154,6 +177,7 @@ export function createAgentChangeTool(cron: CronService): ToolDefinition {
         },
         remove_jobs: { type: "array", items: { type: "string" }, description: "Names of jobs to remove" },
         add_instructions: { type: "string", description: "Text added to the end of its instructions" },
+        picture: { type: "string", description: "File name of an image generate_image saved (images/<file>), to set as the agent's picture: a head-and-shoulders portrait, square, face centred, reads best" },
       },
       required: ["agent"],
     },
@@ -167,12 +191,17 @@ export function createAgentChangeTool(cron: CronService): ToolDefinition {
       if (change.lines.length === 0) return ok(describeAgent(agent));
       const yes = await userSaysYes(agent, change, args, sessionId);
       if (yes !== true) return yes;
+      const { broadcastAll } = await import("../chat-ws/index.js");
       try {
-        const { broadcastAll } = await import("../chat-ws/index.js");
-        await savePersonalAgentChange({ cron, broadcast: (frame) => broadcastAll(frame as Parameters<typeof broadcastAll>[0]) }, agent.id, change.patch);
+        if (Object.keys(change.patch).length > 0) await savePersonalAgentChange({ cron, broadcast: (frame) => broadcastAll(frame as Parameters<typeof broadcastAll>[0]) }, agent.id, change.patch);
       } catch (e) {
         if (e instanceof PersonalAgentError) return err(e.message);
         throw e;
+      }
+      if (change.picture) {
+        const saved = await saveAvatar(agent.id, readFileSync(change.picture).toString("base64"));
+        if ("error" in saved) return err(`${agent.name}'s picture was not set: ${saved.error}`);
+        broadcastAll(PERSONAL_AGENTS_CHANGED_FRAME);
       }
       return ok(`Changed ${agent.name}:\n${change.lines.map((line) => `- ${line}`).join("\n")}`);
     },

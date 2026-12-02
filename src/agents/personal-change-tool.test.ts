@@ -6,6 +6,8 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 process.env.LAX_DATA_DIR = mkdtempSync(join(tmpdir(), "lax-agent-change-"));
+const workspace = mkdtempSync(join(tmpdir(), "lax-agent-change-ws-"));
+process.env.LAX_WORKSPACE = workspace;
 
 const asked: Array<{ context: string }> = [];
 let answer = true;
@@ -22,6 +24,14 @@ const { CronService } = await import("../cron/cron-service.js");
 const { agentJobMissions } = await import("../cron/agent-jobs.js");
 const { createPersonalAgent } = await import("./personal.js");
 const { createAgentChangeTool } = await import("./personal-change-tool.js");
+const { avatarVersionOf } = await import("./personal-avatar.js");
+const sharp = (await import("sharp")).default;
+const { mkdirSync, writeFileSync } = await import("node:fs");
+// A picture as generate_image saves it, in the workspace's images/ folder, and one outside it.
+mkdirSync(join(workspace, "images"), { recursive: true });
+const portrait = await sharp({ create: { width: 600, height: 800, channels: 3, background: { r: 200, g: 150, b: 90 } } }).png().toBuffer();
+writeFileSync(join(workspace, "images", "invo-headshot.png"), portrait);
+writeFileSync(join(workspace, "secret.png"), portrait);
 
 const store = AgentTemplateStore.getInstance();
 const cron = new CronService(mkdtempSync(join(tmpdir(), "lax-agent-change-cron-")));
@@ -90,5 +100,31 @@ describe("agent_change", () => {
     expect((await tool.execute({ agent: "Invo", add_capabilities: ["root"], ...inChat })).content).toContain("Not capabilities: root");
     expect((await tool.execute({ agent: "Invo", remove_jobs: ["Travel"], ...inChat })).content).toContain("Invo has no job named travel");
     expect(asked).toHaveLength(0);
+  });
+});
+
+describe("agent_change sets a picture the chat made", () => {
+  it("names it on the card, and sets it as the agent's face on yes", async () => {
+    const r = await tool.execute({ agent: "Invo", picture: "images/invo-headshot.png", ...inChat });
+    expect(asked).toHaveLength(1);
+    expect(asked[0].context).toContain("Set its picture: invo-headshot.png");
+    expect(r.content).toContain("Changed Invo");
+    expect(avatarVersionOf(invoId)).toMatch(/^[0-9a-f]{12}$/);
+    expect(broadcastAll).toHaveBeenCalled();
+  });
+
+  it("sets nothing when the user says no", async () => {
+    answer = false;
+    await tool.execute({ agent: "Invo", picture: "invo-headshot.png", ...inChat });
+    expect(avatarVersionOf(invoId)).toBeUndefined();
+  });
+
+  it("reads only a picture in the workspace's images/ folder, by its file name", async () => {
+    for (const picture of ["../secret.png", "images/../secret.png", join(workspace, "secret.png"), "C:/Windows/win.ini", "images/missing.png", "images/notes.txt"]) {
+      const r = await tool.execute({ agent: "Invo", picture, ...inChat });
+      expect(r.content, picture).toContain("images/ folder");
+    }
+    expect(asked).toHaveLength(0);
+    expect(avatarVersionOf(invoId)).toBeUndefined();
   });
 });

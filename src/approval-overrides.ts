@@ -38,7 +38,7 @@ export const ALWAYS_ASK_SITES: readonly AlwaysAskSite[] = [
   },
   {
     file: "agents/personal-change-tool.ts",
-    what: "the main chat changing one of the user's personal agents (agent_change): its capabilities, jobs or instructions, one card naming every change",
+    what: "the main chat changing one of the user's personal agents (agent_change): its capabilities, jobs, instructions or picture, one card naming every change",
     why: "What a personal agent may hold is the owner's call (2026-11-28 ruling: access is user-only). The main chat may carry a request to change an agent, never grant it: a permissive profile or a remembered grant waiving the card would let one model turn widen another agent's tools, or give one a shell, with no one choosing it.",
   },
   {

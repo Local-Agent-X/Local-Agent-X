@@ -81,6 +81,8 @@ var laxAgentSettings = (function () {
     var identity = section(box, 'settings', 'Identity');
     p.name = u.field(identity, 'Name', u.input(agent.name, '', 60));
     p.icon = u.field(identity, 'Icon', u.input(agent.icon || '', 'An emoji', 8));
+    // Its face: a picture drawn wherever it shows, saved at once (agent-face.js).
+    if (window.laxAgentFace) u.field(identity, 'Picture', window.laxAgentFace.picker(agent));
     p.instructions = u.field(identity, 'Instructions', u.area(agent.instructions, 'How it should work for you', 4, 32000));
 
     var jobsGroup = section(box, 'jobs', 'Jobs', 'What it is for. Other agents read these to decide who can help. A job with a schedule runs on its own: it reads and prepares, and anything that sends or changes something waits for your approval.');

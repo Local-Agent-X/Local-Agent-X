@@ -41,6 +41,10 @@ export const personalAgentJobRunPath = (id: string, jobId: string): string => `$
 /** Its notes: GET → { notes, max }, PUT { notes } → { notes }; "" removes them. The desktop checks
  *  a write like any memory write and refuses text that reads as a planted instruction. */
 export const personalAgentNotesPath = (id: string): string => `${personalAgentPath(id)}/notes`;
+/** Its picture: GET → the image (PNG, JPEG or WebP; add `?v=<avatar>` so a new picture is a new
+ *  address), PUT { image } → { avatar } with a data URL or base64 of one (1.5 MB at most), DELETE
+ *  removes it. Absent until the user gives it one; draw its icon meanwhile. */
+export const personalAgentAvatarPath = (id: string): string => `${personalAgentPath(id)}/avatar`;
 /** Its browser: GET → PersonalAgentBrowser. */
 export const personalAgentBrowserPath = (id: string): string => `${personalAgentPath(id)}/browser`;
 /** Sign its own browser out of one site (POST { site }) or of everything (POST, no body).
@@ -103,6 +107,8 @@ export interface PersonalAgentSummary {
   id: string;
   name: string;
   icon?: string;
+  /** Its picture's version, when it has one (personalAgentAvatarPath). */
+  avatar?: string;
   /** Its jobs in one line. */
   description: string;
   /** Its standing chat; null only if the link was lost. */
@@ -310,10 +316,12 @@ export function parsePersonalAgent(raw: unknown): PersonalAgent | null {
   const name = r ? asString(r.name) : null;
   if (!r || !id || !name) return null;
   const icon = asString(r.icon);
+  const avatar = asString(r.avatar);
   return {
     id,
     name,
     ...(icon ? { icon } : {}),
+    ...(avatar ? { avatar } : {}),
     description: asString(r.description) ?? "",
     chatId: asString(r.chatId),
     working: r.working === true,

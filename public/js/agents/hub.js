@@ -55,7 +55,9 @@ function paintCard(card, agent) {
   const waiting = waitingItems(agent.id).length;
   card.classList.toggle('working', !!agent.working);
   card.classList.toggle('waiting', waiting > 0);
-  card.querySelector('.hub-av-icon').textContent = agent.icon || '🧑‍💼';
+  // Its picture, else its icon (agent-face.js).
+  const icon = card.querySelector('.hub-av-icon');
+  if (window.laxAgentFace) window.laxAgentFace.paint(icon, agent); else icon.textContent = agent?.icon || '🧑‍💼';
   card.querySelector('.hub-card-name').textContent = agent.name;
   card.querySelector('.hub-card-what').textContent = agent.description || '';
   card.querySelector('.hub-card-state').textContent = agent.working ? 'Working…' : (waiting ? waiting + ' waiting for you' : 'Idle');
@@ -120,7 +122,7 @@ function paintRooms() {
     faces.className = 'hub-room-faces';
     room.members.forEach((id) => {
       const face = document.createElement('span');
-      face.textContent = byId.get(id)?.icon || '🧑‍💼';
+      if (window.laxAgentFace) window.laxAgentFace.paint(face, byId.get(id)); else face.textContent = byId.get(id)?.icon || '🧑‍💼';
       faces.appendChild(face);
     });
     const name = document.createElement('span');

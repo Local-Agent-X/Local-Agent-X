@@ -44,7 +44,8 @@ function paintSwitch(items) {
 
 function paintHeader(agent) {
   host.classList.toggle('working', !!agent.working);
-  host.querySelector('.hub-av-icon').textContent = agent.icon || '🧑‍💼';
+  const icon = host.querySelector('.hub-av-icon');
+  if (window.laxAgentFace) window.laxAgentFace.paint(icon, agent); else icon.textContent = agent?.icon || '🧑‍💼';
   host.querySelector('.hub-agent-name').textContent = agent.name;
   host.querySelector('.hub-agent-state').textContent = agent.working ? 'Working' : '';
   const chat = host.querySelector('.hub-agent-chat');

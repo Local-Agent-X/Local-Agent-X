@@ -80,7 +80,9 @@ var laxPersonalAgents = (function () {
       row.setAttribute('tabindex', '0');
       row.setAttribute('aria-current', on ? 'true' : 'false');
       row.title = agent.description || agent.name;
-      row.appendChild(el('span', 'agent-icon', agent.icon || '\u{1F464}'));
+      // Its picture, else its icon (agent-face.js).
+      var icon = row.appendChild(el('span', 'agent-icon agent-face', agent.icon || '\u{1F464}'));
+      if (window.laxAgentFace) window.laxAgentFace.paint(icon, agent);
       row.appendChild(el('span', 'chat-title', agent.name));
       // Working: a run of it is under way, or its chat is mid-reply.
       var busy = agent.working || (typeof isChatActive === 'function' && agent.chatId && isChatActive(agent.chatId));

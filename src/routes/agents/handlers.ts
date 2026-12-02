@@ -11,6 +11,7 @@ import { handleCollabRoutes } from "./collab.js";
 import { handlePersonalAgentRoutes } from "./personal.js";
 import { handlePersonalAgentBrowserRoutes } from "./personal-browser.js";
 import { handlePersonalAgentNotesRoutes } from "./personal-notes.js";
+import { handlePersonalAgentAvatarRoutes } from "./personal-avatar.js";
 import { handleJobTriggerRoutes } from "./job-triggers.js";
 import { handleRoomRoutes } from "./rooms.js";
 
@@ -19,6 +20,7 @@ const SUB_HANDLERS: RouteHandler[] = [
   handleJobTriggerRoutes,
   handlePersonalAgentBrowserRoutes,
   handlePersonalAgentNotesRoutes,
+  handlePersonalAgentAvatarRoutes,
   handlePersonalAgentRoutes,
   handleRoomRoutes,
   handleAgentHistoryRoutes,

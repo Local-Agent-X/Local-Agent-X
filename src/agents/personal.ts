@@ -32,6 +32,7 @@ import { forgetApprovalRecord } from "./approval-record.js";
 import { browserCallRefusal, browserOf, browserToolNames, parseBlockedSites, parseBrowserMode } from "./personal-browser.js";
 import { parseTrustedSites, readOnlyTrustedSites, sitesOfSources } from "./personal-trusted-sites.js";
 import { parseTriggers } from "./job-trigger-parse.js";
+import { avatarVersionOf } from "./personal-avatar.js";
 
 export type PersonalAgentTemplate = AgentTemplate & { personal: PersonalAgentBlock };
 
@@ -40,6 +41,9 @@ export interface PersonalAgentView {
   id: string;
   name: string;
   icon?: string;
+  /** Its picture's version, when the user gave it one (personal-avatar.ts):
+   *  GET /api/personal-agents/<id>/avatar draws it. */
+  avatar?: string;
   description: string;
   instructions: string;
   /** Its standing chat; null only if the link was lost. */
@@ -85,6 +89,7 @@ function viewOf(template: PersonalAgentTemplate): PersonalAgentView {
     id: template.id,
     name: template.name,
     ...(template.icon ? { icon: template.icon } : {}),
+    ...withAvatar(template.id),
     description: template.description,
     instructions: template.systemPrompt,
     chatId: agentBindings().chatOf(template.id),
@@ -98,6 +103,11 @@ function viewOf(template: PersonalAgentTemplate): PersonalAgentView {
     helpers: template.personal.helpers ?? [],
     tools: template.allowedTools,
   };
+}
+
+function withAvatar(agentId: string): { avatar?: string } {
+  const avatar = avatarVersionOf(agentId);
+  return avatar ? { avatar } : {};
 }
 
 export function listPersonalAgents(store = AgentTemplateStore.getInstance()): PersonalAgentView[] {

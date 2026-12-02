@@ -17,6 +17,7 @@ import { listAgentActivity, replayAgentActivity } from "../../agents/activity.js
 import { approvalRecordOf } from "../../agents/approval-record.js";
 import { Handler } from "../../agency/handler.js";
 import { clearAgentBrowser } from "../../agents/personal-browser-admin.js";
+import { removeAvatar } from "../../agents/personal-avatar.js";
 import { removeAgentJobSchedules } from "../../cron/agent-jobs.js";
 import { capabilityCatalog } from "../../agents/personal-capabilities.js";
 import { suggestCapabilities } from "../../agents/personal-capability-suggest.js";
@@ -116,8 +117,9 @@ export const handlePersonalAgentRoutes: RouteHandler = async (method, url, req, 
     if (method === "DELETE") {
       deletePersonalAgent(id!, ctx.agentTemplateStore);
       await removeAgentJobSchedules(ctx.cronService, id!);
-      // Its own sign-ins go with it, and it leaves every room it was in.
+      // Its own sign-ins and its picture go with it, and it leaves every room it was in.
       await clearAgentBrowser(id!);
+      removeAvatar(id!);
       roomStore().leaveAll(id!);
       ctx.broadcastAll(PERSONAL_AGENTS_CHANGED_FRAME);
       json(200, { ok: true });

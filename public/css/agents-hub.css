@@ -26,6 +26,9 @@
 .hub-card.waiting{border-color:var(--accent)}
 .hub-new-card{display:grid;place-items:center;min-height:150px;border-style:dashed;background:transparent;color:var(--muted);font-size:.82rem}
 .hub-av{position:relative;width:50px;height:50px;border-radius:50%;background:var(--surface-2);display:grid;place-items:center;font-size:25px;margin-bottom:10px;flex-shrink:0}
+/* An agent's picture fills its circle (agent-face.js). */
+.hub-av-icon.has-picture{position:absolute;inset:0;border-radius:50%;overflow:hidden}
+.hub-room-faces span.has-picture{overflow:hidden;padding:0}
 .hub-av::after{content:"";position:absolute;inset:-5px;border-radius:50%;border:2px solid var(--accent);opacity:0;transform:scale(.94)}
 .hub-card.working .hub-av::after,.hub-agent.working .hub-av::after{opacity:.55;animation:hub-breathe 2.4s var(--loop-steps) infinite}
 @keyframes hub-breathe{0%,100%{transform:scale(1);opacity:.55}50%{transform:scale(1.08);opacity:.15}}

@@ -33,7 +33,7 @@ export const TOOL_POLICIES_ORCHESTRATION: Record<string, ToolPolicyRow> = {
   // every change waits for the user's yes on its own card (alwaysAsk), or in
   // the inbox with nobody watching, so a second card from the approval rules
   // would only ask twice. Called with only the agent, it reads.
-  agent_change:    { kernel: "internal", risk: "safe", capabilities: [], tags: [], blurb: { say: "give Invo what he needs to do purchase orders", does: "Change one of your personal agents' jobs and capabilities, on your yes." }, timeoutMs: 0, reads: ["session"] },
+  agent_change:    { kernel: "internal", risk: "safe", capabilities: [], tags: [], blurb: { say: "give Invo what he needs to do purchase orders", does: "Change one of your personal agents' jobs, capabilities or picture, on your yes." }, timeoutMs: 0, reads: ["session"] },
   // A personal agent's own two tools (agents/personal-tools.ts); each refuses
   // any other session. Neither puts anything outside the app at stake, so the
   // approval rules let both run: agent_note writes only the calling agent's own

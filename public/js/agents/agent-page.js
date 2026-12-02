@@ -42,11 +42,55 @@ function paintSwitch(items) {
   });
 }
 
+/** The name in the header renames the agent where it stands: a click (or Enter) turns
+ *  it into a box; Enter or leaving it saves, Escape keeps the old name. The Settings
+ *  form's Name box follows, so a later Save there does not put the old name back. */
+function renameInPlace(heading) {
+  const agent = window.laxPersonalAgents?.list().find((a) => a.id === current.agentId);
+  if (!agent || heading.querySelector('input')) return;
+  const was = agent.name;
+  const box = document.createElement('input');
+  box.className = 'hub-agent-name-input';
+  box.value = was;
+  box.maxLength = 60;
+  box.setAttribute('aria-label', 'Agent name');
+  heading.textContent = '';
+  heading.appendChild(box);
+  box.focus();
+  box.select();
+  const state = host.querySelector('.hub-agent-state');
+  let done = false;
+  const finish = (name) => {
+    if (done) return;
+    done = true;
+    heading.textContent = name;
+  };
+  const save = () => {
+    const name = box.value.trim();
+    if (!name || name === was) { finish(was); return; }
+    finish(name);
+    apiFetch('/api/personal-agents/' + encodeURIComponent(agent.id), { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name }) })
+      .then((res) => res.json().catch(() => ({})).then((data) => {
+        if (!res.ok) throw new Error(data.error || 'The name was not saved');
+        const nameBox = host.querySelector('.hub-agent-form [data-tab="settings"] input');
+        if (nameBox && nameBox.value === was) nameBox.value = name;
+        return window.laxPersonalAgents?.refresh();
+      }))
+      .catch((e) => { heading.textContent = was; state.textContent = e.message; });
+  };
+  box.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') { e.preventDefault(); save(); }
+    if (e.key === 'Escape') { e.preventDefault(); finish(was); }
+  });
+  box.addEventListener('blur', save);
+}
+
 function paintHeader(agent) {
   host.classList.toggle('working', !!agent.working);
   const icon = host.querySelector('.hub-av-icon');
   if (window.laxAgentFace) window.laxAgentFace.paint(icon, agent); else icon.textContent = agent?.icon || '🧑‍💼';
-  host.querySelector('.hub-agent-name').textContent = agent.name;
+  const heading = host.querySelector('.hub-agent-name');
+  if (!heading.querySelector('input')) heading.textContent = agent.name;
   host.querySelector('.hub-agent-state').textContent = agent.working ? 'Working' : '';
   const chat = host.querySelector('.hub-agent-chat');
   chat.textContent = 'Chat with ' + agent.name;
@@ -82,7 +126,7 @@ export function paintAgentPage(el, agent, items, tab, opts) {
       <button type="button" class="hub-back">‹ Agents</button>
       <div class="hub-agent-title">
         <div class="hub-av"><span class="hub-av-icon"></span></div>
-        <h2 class="hub-agent-name"></h2>
+        <h2 class="hub-agent-name" role="button" tabindex="0" title="Rename"></h2>
         <span class="hub-agent-state"></span>
       </div>
       <button type="button" class="action-btn primary hub-agent-chat"></button>
@@ -93,6 +137,9 @@ export function paintAgentPage(el, agent, items, tab, opts) {
       <div class="hub-agent-form"></div>
     </div>`;
   host.querySelector('.hub-back').addEventListener('click', opts.back);
+  const heading = host.querySelector('.hub-agent-name');
+  heading.addEventListener('click', () => renameInPlace(heading));
+  heading.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target === heading) { e.preventDefault(); renameInPlace(heading); } });
   host.querySelector('.hub-agent-chat').addEventListener('click', () => window.laxPersonalAgents?.openById(agent.id));
   host.querySelector('.hub-seg').addEventListener('click', (e) => {
     const btn = e.target.closest('button[data-tab]');

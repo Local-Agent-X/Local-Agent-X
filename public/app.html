@@ -37,8 +37,8 @@
 <link rel="preload" href="/hero-master.png" as="image"/>
 <link rel="icon" type="image/x-icon" href="/favicon.ico"/>
 <link rel="icon" type="image/png" sizes="192x192" href="/favicon.png"/>
-<link rel="stylesheet" href="/css/app.css?v=vb72"/>
-<link rel="stylesheet" href="/css/catalog.css?v=v4"/>
+<link rel="stylesheet" href="/css/app.css?v=vb73"/>
+<link rel="stylesheet" href="/css/catalog.css?v=v5"/>
 <link rel="stylesheet" href="/css/agents-hub.css?v=v8"/>
 <link rel="stylesheet" href="/css/browser-workspace.css?v=v3"/>
 <link rel="stylesheet" href="/vendor/xterm/xterm.css?v=v1"/>
@@ -1258,6 +1258,11 @@
             <div class="cat-section-head"><div><h3>MCP servers</h3><p>Programs that give your agent extra tools over the <a class="cat-link" href="https://modelcontextprotocol.io/" target="_blank" rel="noopener">Model Context Protocol</a>. MCP servers are third-party programs, not inherently safe. Secrets are read from your encrypted vault; never inline tokens.</p></div></div>
             <div id="mcp-execution-disclosure" style="font-size:.72rem;color:var(--muted);margin:6px 0"></div>
             <div id="mcp-servers-list" class="cat-list" data-cat-list>Loading...</div>
+            <!-- Pairing this machine with another Agent X, as its caller: drawn by settings-mcp-peer.js -->
+            <details class="cat-add" id="mcp-peer-add">
+              <summary>Add another Agent X</summary>
+              <div id="mcp-peer-add-body"></div>
+            </details>
             <details class="cat-add">
               <summary>Add a server</summary>
               <div style="font-size:.72rem;color:var(--muted);margin-bottom:10px">Add a server the catalog above does not list: a program on this computer, or a remote server by its address.</div>
@@ -1270,6 +1275,11 @@
               <div class="field"><label class="field-label">Signed publisher manifest (optional JSON)</label><textarea class="field-input" id="mcp-new-manifest" rows="4" placeholder="Paste the publisher-provided signed manifest" style="font-family:var(--mono);font-size:.72rem"></textarea><div class="field-hint">Known publisher signatures bind this server, command identity, configuration, version, and execution posture. Invalid signatures are blocked.</div></div>
               <div class="btn-row"><button class="action-btn primary" onclick="addMcpServer()">Add Server</button></div>
             </details>
+          </section>
+          <!-- This machine as an MCP server: drawn by settings-mcp-serve.js -->
+          <section class="cat-section" data-cat-kind="mcp" aria-label="This machine as an MCP server" id="mcp-serve-section">
+            <div class="cat-section-head"><div><h3>This machine as an MCP server</h3><p>Let another Agent X you pair with, or an app on this computer you approve, ask this machine's agent for help. Off until you turn it on. Their requests run with this chat's powers, never change Local Agent X itself, and anything that needs your yes still asks you here.</p></div></div>
+            <div id="mcp-serve-panel" class="mcp-serve">Loading...</div>
           </section>
           <section class="cat-section" data-cat-kind="plugins" aria-label="Plugins">
             <div class="cat-section-head"><div><h3>Plugins</h3><p>Installed plugin tools and the encrypted credentials they still need. Secret values stay in your local vault and are never shown to plugins.</p></div></div>
@@ -1979,7 +1989,8 @@
 <script src="/js/thinking-phrases.js?v=v2"></script>
 <script src="/js/chat-render-window.js?v=v1"></script>
 <script src="/js/chat-app-message.js?v=v4"></script>
-<script src="/js/chat-render.js?v=v13"></script>
+<script src="/js/chat-peer-message.js?v=v1"></script>
+<script src="/js/chat-render.js?v=v14"></script>
 <script src="/js/chat-render-open-state.js?v=v2"></script>
 <script src="/js/chat-render-live.js?v=v5"></script>
 <!-- chat-send split: dispatch modules must load before chat-send.js so
@@ -2037,6 +2048,8 @@
 <script src="/js/settings-mcp-signin.js?v=v1"></script>
 <script src="/js/settings-mcp-catalog.js?v=v1"></script>
 <script src="/js/settings-mcp-remote.js?v=v1"></script>
+<script src="/js/settings-mcp-serve.js?v=v1"></script>
+<script src="/js/settings-mcp-peer.js?v=v1"></script>
 <script src="/js/settings-import-export.js?v=v1"></script>
 <script src="/js/settings-uploads.js?v=v1"></script>
 <script src="/js/settings-voice-engines.js?v=v1"></script>

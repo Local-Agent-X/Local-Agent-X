@@ -155,6 +155,8 @@ function handleSettingsChanged(msg) {
   if (msg.settings.plugins && typeof loadPluginBundles === 'function') loadPluginBundles();
   if (msg.settings.secrets && typeof loadSecrets === 'function') loadSecrets();
   if (msg.settings.mcpServers && typeof loadMcpServers === 'function') loadMcpServers();
+  // Serving, pairing, a caller or an app's request changed (src/routes/mcp-serve.ts, mcp-serve/serve-enrollment.ts).
+  if (msg.settings.mcpServe && typeof loadMcpServe === 'function') loadMcpServe();
   // A mission was created, edited, run, paused or deleted (another tab, the
   // agent): re-read the list, and the open mission's detail with it.
   if (msg.settings.missions && typeof loadCronJobs === 'function') {

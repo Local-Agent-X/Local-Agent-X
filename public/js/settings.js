@@ -82,6 +82,7 @@ function init_settings() {
   if (typeof loadLocalRuntimesEditor === 'function') loadLocalRuntimesEditor();
   if (typeof loadAndroidSdkStatus === 'function') loadAndroidSdkStatus();
   if (typeof loadMcpServers === 'function') loadMcpServers();
+  if (typeof loadMcpServe === 'function') loadMcpServe();
   if (window.laxMailboxes) window.laxMailboxes.init();
   if (window.laxChannels) window.laxChannels.init();
   waCheckStatus();

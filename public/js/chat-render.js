@@ -100,6 +100,9 @@ function renderMessage(msg, ctx) {
     // A message sent from the phone carries its pictures as `images` (chat-message-echo.js).
     const attachments = typeof userRowAttachments === 'function' ? userRowAttachments(msg) : msg.attachments;
     const userEl = addMessageEl('user', displayText, attachments, msg.timestamp);
+    // Another Agent X's or an approved app's message is drawn as from it (chat-peer-message.js).
+    const peer = typeof laxPeerMessage !== 'undefined' && typeof activeChat !== 'undefined' && activeChat ? laxPeerMessage.of(activeChat.id, displayText) : null;
+    if (userEl && peer) return laxPeerMessage.apply(userEl, peer);
     // A message the app sent (a collab's brief) is drawn as one line (chat-app-message.js).
     const appNote = typeof laxAppMessage !== 'undefined' ? laxAppMessage.summaryOf(displayText) : null;
     if (userEl && appNote) return laxAppMessage.apply(userEl, displayText, appNote);

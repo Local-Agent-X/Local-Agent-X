@@ -1895,6 +1895,10 @@ body:not(.agents-panel-open) .side-panel-tab .agent-count,.side-panel-tab:not(.a
 .msg.user.app-message .msg-body{display:block;max-width:100%;background:transparent;border:1px dashed var(--border);border-radius:10px;padding:6px 12px;font-size:.78rem;color:var(--muted);white-space:normal}
 .msg.app-message summary{cursor:pointer}
 .app-message-text{white-space:pre-wrap;margin-top:8px;max-height:50vh;overflow:auto}
+/* A message another Agent X or an approved app sent into its thread (chat-peer-message.js): its name above it, never the owner's bubble. */
+.msg.peer-message{display:flex;flex-direction:column;align-items:flex-start}
+.msg.peer-message .msg-label{display:block;font-size:.72rem;font-weight:600;color:var(--accent);margin:0 0 4px 2px}
+.msg.peer-message .msg-body{background:var(--surface);border:1px solid var(--border);border-left:3px solid var(--accent);border-radius:12px;padding:10px 16px;max-width:85%;white-space:pre-wrap;overflow-wrap:anywhere;color:var(--text)}
 /* A collab's model chats, listed under the chat it was started from (app-sidebar-render.js). */
 .chat-item.collab-sub{margin-left:18px;padding-top:5px;padding-bottom:5px;font-size:.74rem;border-left:1px solid var(--border);border-radius:0 8px 8px 0}
 /* A pane is moved by dragging its head onto another (chat-tiles-drag.js). */

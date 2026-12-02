@@ -14,6 +14,7 @@
 // (tool-execution/own-server-change-gate.ts).
 //
 //   GET  /api/mcp-serve                          status: serving, peers, pairing, waiting apps, paired machines
+//   GET  /api/mcp-serve/activity                 every thread the activity log names, each with its session id
 //   POST /api/mcp-serve/off                      { homeNetworkOnly? }       agent or owner
 //   POST /api/mcp-serve/pairing/open | /close                               agent or owner
 //   POST /api/mcp-serve/peers/revoke             { id }                     agent or owner
@@ -26,6 +27,7 @@
 //   POST /api/mcp-serve/owner/machines/pair      { address, name, myName? }
 //   POST /api/mcp-serve/owner/machines/confirm   { id }
 //   POST /api/mcp-serve/owner/machines/address   { server, address }        a paired machine's new address
+//   POST /api/mcp-serve/owner/peers/limit        { id, turnsPerDay }        a caller's turns a day (Q6)
 //
 // Every change goes through the setting's one writer (writeMcpServeConfig,
 // which stops a dropped peer's running turns) and is broadcast as
@@ -38,13 +40,14 @@ import { jsonResponse, safeParseBody } from "../server-utils.js";
 import { agentOriginPorts } from "../security/layer/agent-origin-port.js";
 import { MCPManager } from "../mcp-client/index.js";
 import { cancelPeerPairing, confirmPeerPairing, forgetPairedMachine, movePairedMachine, peerPairings, startPeerPairing } from "../mcp-client/peer-pairing.js";
-import { isPeerName, peerTurnsPerDay, readMcpServeConfig, serveLanPort, writeMcpServeConfig, type McpServeConfig } from "../mcp-serve/config.js";
+import { isPeerName, MAX_PEER_TURNS_PER_DAY, peerTurnsPerDay, readMcpServeConfig, serveLanPort, writeMcpServeConfig, type McpServeConfig } from "../mcp-serve/config.js";
 import { revokePeer } from "../mcp-serve/peer-auth.js";
 import { servePairing } from "../mcp-serve/pairing.js";
 import { localAppRequests } from "../mcp-serve/app-requests.js";
 import { applyServingSetting, servingNow } from "../mcp-serve/serve-runtime.js";
 import { serveCertificate } from "../mcp-serve/cert.js";
 import { homeNetworkSystemPrompt } from "../mcp-serve/serve-reach.js";
+import { callersFacts, threadActivity } from "../mcp-serve/serve-panel.js";
 
 const PREFIX = "/api/mcp-serve";
 const PLACE = "Settings → This machine as an MCP server";
@@ -63,14 +66,24 @@ function pairedMachines(ctx: ServerContext): Body[] {
     .flatMap((s) => (s.kind === "remote" && s.peer ? [{ server: s.name, url: s.url, tlsPin: s.peer.tlsPin, connected: s.connected }] : []));
 }
 
-/** Everything the panel and the agent may see. Never a token or its hash. */
+/** This machine's name as the panel shows it, and as it offers itself when pairing with another. */
+const thisMachine = (): string => hostname().slice(0, 80);
+
+/**
+ * Everything the panel and the agent may see. Never a token or its hash. What
+ * the operating system may ask (`systemPrompt`) is given before the home
+ * network is turned on too, so the owner reads it before the prompt shows.
+ */
 function status(ctx: ServerContext): Body {
   const config = readMcpServeConfig();
   const lanPort = serveLanPort(config);
+  const facts = callersFacts(ctx, config.peers);
   return {
     serving: { enabled: config.enabled, port: config.port, homeNetwork: config.homeNetwork === true, lanPort, listening: servingNow() },
-    ...(config.enabled && config.homeNetwork ? { pin: serveCertificate().pin, systemPrompt: homeNetworkSystemPrompt(process.platform, lanPort) } : {}),
-    peers: config.peers.map((p) => ({ id: p.id, kind: p.kind, name: p.name, createdAt: p.createdAt, turnsPerDay: peerTurnsPerDay(p) })),
+    thisMachine: thisMachine(),
+    systemPrompt: homeNetworkSystemPrompt(process.platform, lanPort),
+    ...(config.enabled && config.homeNetwork ? { pin: serveCertificate().pin } : {}),
+    peers: config.peers.map((p) => ({ id: p.id, kind: p.kind, name: p.name, createdAt: p.createdAt, turnsPerDay: peerTurnsPerDay(p), ...facts[p.id] })),
     pairing: servePairing().view(),
     appRequests: localAppRequests().waiting(),
     machines: pairedMachines(ctx),
@@ -149,6 +162,19 @@ function allowPairing(body: Body): Answer {
   return ok({ pairing: servePairing().view() });
 }
 
+/** A caller's turns a day (the owner's answer to Q6: 200 unless changed here). */
+function peerLimit(body: Body): Answer {
+  const perDay = body.turnsPerDay;
+  if (!Number.isInteger(perDay) || (perDay as number) < 0 || (perDay as number) > MAX_PEER_TURNS_PER_DAY) {
+    return refuse(400, `turnsPerDay must be a whole number from 0 to ${MAX_PEER_TURNS_PER_DAY}`);
+  }
+  const config = readMcpServeConfig();
+  const id = str(body.id);
+  if (!config.peers.some((p) => p.id === id)) return refuse(404, "No caller with that id");
+  writeMcpServeConfig({ ...config, peers: config.peers.map((p) => (p.id === id ? { ...p, turnsPerDay: perDay as number } : p)) });
+  return ok();
+}
+
 function revoke(body: Body): Answer {
   return revokePeer(str(body.id)) ? ok() : refuse(404, "No caller with that id");
 }
@@ -165,7 +191,7 @@ function declineApp(body: Body): Answer {
 }
 
 async function pairMachine(body: Body, ctx: ServerContext): Promise<Answer> {
-  const myName = str(body.myName) || hostname().slice(0, 80);
+  const myName = str(body.myName) || thisMachine();
   const started = await startPeerPairing({ address: str(body.address), serverName: str(body.name), myName }, MCPManager.getInstance(ctx.dataDir));
   return "error" in started ? refuse(started.status, started.error) : { ...ok({ pairing: started.pairing }), machines: true };
 }
@@ -201,6 +227,7 @@ const AGENT_OR_OWNER: Record<string, Action> = {
 const OWNER_ONLY: Record<string, Action> = {
   "/owner/serving": ownerServing, "/owner/pairing/allow": allowPairing, "/owner/apps/approve": approveApp,
   "/owner/machines/pair": pairMachine, "/owner/machines/confirm": confirmMachine, "/owner/machines/address": moveMachine,
+  "/owner/peers/limit": peerLimit,
 };
 
 /** Every path that changes something, and the owner's alone among them, for the tests that pin who reaches each. */
@@ -226,6 +253,7 @@ export const handleMcpServeRoutes: RouteHandler = async (method, url, req, res, 
   if (url.pathname !== PREFIX && !url.pathname.startsWith(`${PREFIX}/`)) return false;
   const json = (status: number, data: unknown) => jsonResponse(res, status, data, req);
   if (method === "GET" && url.pathname === PREFIX) { json(200, status(ctx)); return true; }
+  if (method === "GET" && url.pathname === `${PREFIX}/activity`) { json(200, { threads: threadActivity(ctx) }); return true; }
   if (method !== "POST") return false;
   const action = actionFor(url.pathname.slice(PREFIX.length), role);
   if (!action) return false;

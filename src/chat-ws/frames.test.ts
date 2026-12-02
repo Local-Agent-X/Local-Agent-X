@@ -38,9 +38,7 @@ const NO_BROWSER_CONSUMER: Record<string, string> = {
 };
 
 /** `settings_changed` keys the tab deliberately does not redraw for, each with why. */
-const SETTINGS_WITHOUT_TAB_HANDLER: Record<string, string> = {
-  mcpServe: "the serving panel (src/mcp-serve/AGENTS.md, W4-9) has not shipped; no tab draws the setting yet, and the panel redraws on this key",
-};
+const SETTINGS_WITHOUT_TAB_HANDLER: Record<string, string> = {};
 
 interface Consumed { name: string; where: string }
 

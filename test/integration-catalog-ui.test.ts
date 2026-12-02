@@ -79,11 +79,13 @@ describe("the integrations catalog", () => {
     window.eval("setCatalogFilter('connected')");
     expect(sectionNames()).toEqual(["Connected"]);
     const shown = () => [...doc.querySelectorAll("[data-cat-kind]")].filter((s) => !(s as unknown as HTMLElement).hidden).map((s) => (s as unknown as HTMLElement).dataset.catKind);
-    // The mailboxes are connected things too (settings-mailboxes.js).
-    expect(shown()).toEqual(["apps", "mcp", "plugins"]);
+    // The mailboxes are connected things too (settings-mailboxes.js), and so
+    // are the callers this machine serves (the second MCP section, settings-mcp-serve.js).
+    expect(shown()).toEqual(["apps", "mcp", "mcp", "plugins"]);
     window.eval("setCatalogFilter('mcp')");
     expect((doc.getElementById("integrations-list") as unknown as HTMLElement).hidden).toBe(true);
-    expect(shown()).toEqual(["mcp"]);
+    expect(shown()).toEqual(["mcp", "mcp"]);
+    expect(doc.getElementById("mcp-serve-section")?.hidden).toBe(false);
     expect(doc.querySelector('[data-cat-filter="mcp"]')?.getAttribute("aria-pressed")).toBe("true");
   });
 });

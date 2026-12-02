@@ -13,7 +13,7 @@ code lines (comments and blank lines are free; tiers, not raw counts, so trivial
 *Oversized*: non-test files over 350 code lines and functions (`file#function`) over 100 of
 their own — the source-hygiene caps; each is held at its size in `.code-size-ratchet`.
 
-**Totals:** 83 top-level dirs · 83 live · 0 with no live importer · 2427 non-test source files · 51 oversized · 293 nearing the size cap.
+**Totals:** 83 top-level dirs · 83 live · 0 with no live importer · 2428 non-test source files · 51 oversized · 293 nearing the size cap.
 
 ## Live directories (by how wired-in they are)
 
@@ -23,7 +23,7 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/security/` | 198 | 69 | XL | 2 |
 | `src/tools/` | 181 | 280 | XL | 5 |
 | `src/tool-execution/` | 132 | 97 | XL | 2 |
-| `src/session/` | 126 | 18 | L |  |
+| `src/session/` | 127 | 18 | L |  |
 | `src/workspace/` | 106 | 4 | M |  |
 | `src/canonical-loop/` | 104 | 317 | XL | 6 |
 | `src/util/` | 99 | 5 | S |  |
@@ -85,7 +85,7 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/credentials/` | 6 | 1 | S |  |
 | `src/publish-review/` | 6 | 10 | M |  |
 | `src/webrtc/` | 6 | 1 | S |  |
-| `src/mcp-serve/` | 5 | 22 | L |  |
+| `src/mcp-serve/` | 5 | 23 | L |  |
 | `src/discord-bridge/` | 4 | 4 | M |  |
 | `src/embedding-providers/` | 4 | 8 | M |  |
 | `src/hooks/` | 4 | 4 | M |  |

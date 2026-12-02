@@ -33,6 +33,8 @@ import { servePairing } from "../mcp-serve/pairing.js";
 import { pairingCommitment } from "../mcp-serve/pairing-code.js";
 import { localAppRequests } from "../mcp-serve/app-requests.js";
 import { servingNow, startServing, stopServing } from "../mcp-serve/serve-runtime.js";
+import { recordPeerTurnEnded, recordPeerTurnStarted } from "../mcp-serve/activity.js";
+import { peerSessionId } from "../mcp-serve/peer-session.js";
 import type { ServedToolRunner } from "../mcp-serve/rpc-server.js";
 import { handleMcpServeRoutes, MCP_SERVE_AGENT_ROUTES, MCP_SERVE_OWNER_ROUTES } from "./mcp-serve.js";
 
@@ -54,6 +56,7 @@ beforeEach(() => {
   process.env.LAX_DATA_DIR = dir;
   setSecretsStoreSingleton(new SecretsStore(join(dir, "vault")));
   fakeServers.entries.clear();
+  chatList = [];
 });
 afterEach(async () => {
   await stopServing();
@@ -66,13 +69,16 @@ afterEach(async () => {
 
 interface Called { status: number; body: Record<string, unknown>; broadcasts: unknown[] }
 
+/** The chat list the panel counts a caller's threads in and marks a thread listed or not. */
+let chatList: Array<{ id: string; updatedAt: number; removedAt?: number }> = [];
+
 async function call(method: string, path: string, role: Role, body: unknown = {}): Promise<Called> {
   let status = 0;
   let text = "";
   const res = { writeHead: (s: number) => { status = s; }, setHeader: () => {}, end: (b: string) => { text = b; } } as unknown as ServerResponse;
   const req = { headers: {}, async *[Symbol.asyncIterator]() { yield Buffer.from(JSON.stringify(body)); } } as unknown as IncomingMessage;
   const broadcastAll = vi.fn();
-  const ctx = { dataDir: dir, config: { port: 1 }, broadcastAll } as unknown as ServerContext;
+  const ctx = { dataDir: dir, config: { port: 1 }, broadcastAll, sessionStore: { list: () => chatList } } as unknown as ServerContext;
   const handled = await handleMcpServeRoutes(method, new URL(`http://localhost${path}`), req, res, ctx, role);
   expect(handled, path).toBe(true);
   return { status, body: JSON.parse(text || "{}"), broadcasts: broadcastAll.mock.calls.map((c) => c[0]) };
@@ -169,9 +175,55 @@ describe("what the routes take and give", () => {
     const { peer, token } = issuePeerToken("machine", "Office PC", dir);
     const shown = await call("GET", "/api/mcp-serve", "agent");
     expect(shown.status).toBe(200);
-    expect(shown.body.peers).toEqual([{ id: peer.id, kind: "machine", name: "Office PC", createdAt: peer.createdAt, turnsPerDay: 200 }]);
+    expect(shown.body.peers).toEqual([{
+      id: peer.id, kind: "machine", name: "Office PC", createdAt: peer.createdAt, turnsPerDay: 200,
+      turnsToday: 0, threads: 0, threadLimit: 50, refusals: {},
+    }]);
+    expect(typeof shown.body.thisMachine).toBe("string");
     expect(JSON.stringify(shown.body)).not.toContain(token);
     expect(JSON.stringify(shown.body)).not.toContain(peer.tokenHash);
+  });
+
+  it("each caller's row counts its turns today and its threads in the chat list", async () => {
+    servingOn(false);
+    const { peer } = issuePeerToken("local-app", "Staff Hub", dir);
+    expect(recordPeerTurnStarted(peer, { task: "t1", thread: "invoices", messageChars: 10 }, 200)).toBe(true);
+    recordPeerTurnEnded(peer, { task: "t1", thread: "invoices", outcome: "done", replyChars: 20 });
+    expect(recordPeerTurnStarted(peer, { task: "t2", thread: "stock", messageChars: 10 }, 200)).toBe(true);
+    chatList = [{ id: peerSessionId(peer, "invoices"), updatedAt: 2 }, { id: peerSessionId(peer, "stock"), updatedAt: 3, removedAt: 3 }];
+    const shown = await call("GET", "/api/mcp-serve", "operator");
+    expect(shown.body.peers).toEqual([expect.objectContaining({ id: peer.id, turnsToday: 2, threads: 1, threadLimit: 50 })]);
+  });
+
+  it("the activity lists every thread a caller used, with the session that opens it, off the chat list too", async () => {
+    servingOn(false);
+    const { peer } = issuePeerToken("machine", "Office PC", dir);
+    recordPeerTurnStarted(peer, { task: "t1", thread: "invoices", messageChars: 10 }, 200);
+    recordPeerTurnEnded(peer, { task: "t1", thread: "invoices", outcome: "failed", replyChars: 0 });
+    recordPeerTurnStarted(peer, { task: "t2", thread: "stock", messageChars: 10 }, 200);
+    chatList = [{ id: peerSessionId(peer, "invoices"), updatedAt: 2 }];
+    const shown = await call("GET", "/api/mcp-serve/activity", "agent");
+    expect(shown.status).toBe(200);
+    const threads = shown.body.threads as Array<Record<string, unknown>>;
+    expect(threads.map((t) => t.thread).sort()).toEqual(["invoices", "stock"]);
+    expect(threads.find((t) => t.thread === "invoices")).toMatchObject({ peerId: peer.id, sessionId: peerSessionId(peer, "invoices"), turns: 1, lastOutcome: "failed", listed: true });
+    expect(threads.find((t) => t.thread === "stock")).toMatchObject({ sessionId: peerSessionId(peer, "stock"), turns: 1, listed: false });
+    expect(threads.find((t) => t.thread === "stock")).not.toHaveProperty("lastOutcome");
+    expect(JSON.stringify(shown.body)).not.toContain(peer.tokenHash);
+  });
+
+  it("the owner changes a caller's turns a day in Settings (Q6); a bad number or an unknown caller changes nothing", async () => {
+    servingOn(false);
+    const { peer } = issuePeerToken("machine", "Office PC", dir);
+    const set = await call("POST", "/api/mcp-serve/owner/peers/limit", "operator", { id: peer.id, turnsPerDay: 40 });
+    expect(set).toMatchObject({ status: 200, broadcasts: [BROADCAST] });
+    expect(readMcpServeConfig(dir).peers[0]).toMatchObject({ id: peer.id, turnsPerDay: 40, tokenHash: peer.tokenHash });
+    for (const turnsPerDay of [-1, 1.5, "40", 10_001]) {
+      expect((await call("POST", "/api/mcp-serve/owner/peers/limit", "operator", { id: peer.id, turnsPerDay })).status, String(turnsPerDay)).toBe(400);
+    }
+    expect(await call("POST", "/api/mcp-serve/owner/peers/limit", "operator", { id: "nobody", turnsPerDay: 5 })).toMatchObject({ status: 404, broadcasts: [] });
+    expect(readMcpServeConfig(dir).peers[0].turnsPerDay).toBe(40);
+    expect((await call("POST", "/api/mcp-serve/owner/peers/limit", "agent", { id: peer.id, turnsPerDay: 9999 })).status).toBe(403);
   });
 
   it("a second caller under an approved caller's name is refused, so cards never name two callers alike", async () => {

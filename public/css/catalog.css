@@ -145,3 +145,37 @@
 .chan-qr { margin: 16px 0 4px; padding: 16px; text-align: center; background: #fff; border: 1px solid var(--border); border-radius: 12px; }
 .chan-qr img { display: block; width: 100%; max-width: 280px; height: auto; margin: 0 auto; image-rendering: pixelated; }
 .chan-qr figcaption { margin-top: 10px; font-size: .78rem; line-height: 1.5; color: #3a3a3a; }
+
+/* This machine as an MCP server (settings-mcp-serve.js) and Add another
+   Agent X (settings-mcp-peer.js): cards that flow across the full width and
+   stack at narrow widths. Theme tokens only. */
+.mcp-serve-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr)); align-items: start; gap: 12px; margin: 10px 0; }
+.mcp-serve-card { min-width: 0; padding: 14px 16px; background: var(--surface); border: 1px solid var(--border); border-radius: 10px; color: var(--text); font-size: .84rem; }
+.mcp-serve-card h4, .mcp-serve-sub { margin: 0 0 8px; font-size: .9rem; font-weight: 650; color: var(--text); font-family: var(--font); }
+.mcp-serve-sub { margin-top: 18px; }
+.mcp-serve-card p { margin: 0 0 8px; overflow-wrap: anywhere; }
+.mcp-serve-warn { border-color: var(--warn); }
+.mcp-serve-note { margin-top: 6px; font-size: .76rem; color: var(--muted); overflow-wrap: anywhere; }
+.mcp-serve-os { padding: 8px 10px; background: var(--surface-2); border-radius: 8px; }
+.mcp-serve-msg { font-size: .8rem; color: var(--danger); overflow-wrap: anywhere; }
+.mcp-serve-msg:empty { display: none; }
+.mcp-serve-switch { display: flex; align-items: center; gap: 8px; font-weight: 600; cursor: pointer; }
+.mcp-serve-inline { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 10px; }
+.mcp-serve-inline label { font-size: .76rem; color: var(--muted); }
+.mcp-serve-inline .field-input { flex: 1 1 120px; min-width: 0; max-width: 260px; }
+.mcp-serve-code { font-family: var(--mono); font-size: 1.6rem; letter-spacing: .12em; color: var(--accent); margin: 6px 0 10px; }
+.mcp-serve-pin { font-family: var(--mono); font-size: .7rem; word-break: break-all; }
+.mcp-serve-caller-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 8px; }
+.mcp-serve-caller-head strong { overflow-wrap: anywhere; }
+.mcp-serve-kind { font-size: .72rem; color: var(--muted); white-space: nowrap; }
+.mcp-serve .btn-row, #mcp-peer-add .btn-row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.mcp-serve .btn.danger, #mcp-peer-add .btn.danger { color: var(--danger); }
+.mcp-serve-threads { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--border); }
+.mcp-serve-thread { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr) auto; grid-template-areas: "who name open" "note note open"; gap: 2px 12px; align-items: center; padding: 10px 4px; border-bottom: 1px solid var(--border); font-size: .84rem; color: var(--text); }
+.mcp-serve-thread-who { grid-area: who; font-weight: 600; overflow-wrap: anywhere; }
+.mcp-serve-thread-name { grid-area: name; overflow-wrap: anywhere; }
+.mcp-serve-thread .mcp-serve-note { grid-area: note; margin: 0; }
+.mcp-serve-thread .btn { grid-area: open; }
+@media (max-width: 560px) {
+  .mcp-serve-thread { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "who open" "name open" "note note"; }
+}

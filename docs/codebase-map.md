@@ -13,7 +13,7 @@ code lines (comments and blank lines are free; tiers, not raw counts, so trivial
 *Oversized*: non-test files over 350 code lines and functions (`file#function`) over 100 of
 their own — the source-hygiene caps; each is held at its size in `.code-size-ratchet`.
 
-**Totals:** 82 top-level dirs · 82 live · 0 with no live importer · 2378 non-test source files · 52 oversized · 290 nearing the size cap.
+**Totals:** 82 top-level dirs · 82 live · 0 with no live importer · 2380 non-test source files · 52 oversized · 290 nearing the size cap.
 
 ## Live directories (by how wired-in they are)
 
@@ -41,7 +41,7 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/broker-transport/` | 35 | 56 | XL |  |
 | `src/inbox/` | 33 | 9 | M |  |
 | `src/context-manager/` | 31 | 18 | M |  |
-| `src/agents/` | 29 | 36 | XL |  |
+| `src/agents/` | 30 | 37 | XL |  |
 | `src/context/` | 28 | 11 | M |  |
 | `src/agent-request/` | 27 | 19 | L | 2 |
 | `src/app-runtime/` | 26 | 14 | L |  |
@@ -61,7 +61,7 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/anthropic-client/` | 16 | 23 | L | 1 |
 | `src/self-edit/` | 16 | 19 | L | 2 |
 | `src/app-renderer/` | 15 | 7 | M | 1 |
-| `src/routes/` | 14 | 130 | XL | 12 |
+| `src/routes/` | 14 | 131 | XL | 12 |
 | `src/sync/` | 14 | 28 | L |  |
 | `src/agent-loop/` | 13 | 1 | S |  |
 | `src/app-scaffold/` | 12 | 7 | M |  |
@@ -320,10 +320,11 @@ job. Comments are free: never cut them to fit.
 - `src/plugin-system.ts` — 350+ code lines (cap 350)
 - `src/server/background-jobs/index.ts` — 350+ code lines (cap 350)
 - `src/agency/worktree-recovery.ts` — 340+ code lines (cap 350)
+- `src/agents/personal.ts` — 340+ code lines (cap 350)
 - `src/canonical-loop/container-execution-backend.ts` — 340+ code lines (cap 350)
 - `src/canonical-loop/provider-adapter-factory.ts` — 340+ code lines (cap 350)
 - `src/tools/presentation-tools.ts` — 340+ code lines (cap 350)
-- `src/agents/personal.ts` — 330+ code lines (cap 350)
+- `src/broker-transport/vendor/personal-agents.ts` — 330+ code lines (cap 350)
 - `src/canonical-loop/checkpoint.ts` — 330+ code lines (cap 350)
 - `src/canonical-loop/container-runtime-projection.ts` — 330+ code lines (cap 350)
 - `src/memory/tools/facts.ts` — 330+ code lines (cap 350)
@@ -331,7 +332,6 @@ job. Comments are free: never cut them to fit.
 - `src/update-rollback.ts` — 330+ code lines (cap 350)
 - `src/auto-build/loop/parallel-waves.ts` — 320+ code lines (cap 350)
 - `src/broker-transport/phone-projection.ts` — 320+ code lines (cap 350)
-- `src/broker-transport/vendor/personal-agents.ts` — 320+ code lines (cap 350)
 - `src/browser/layout-report.ts` — 320+ code lines (cap 350)
 - `src/canonical-loop/adapters/tool-call-text-corpus.ts` — 320+ code lines (cap 350)
 - `src/protocols/learned-effectiveness.ts` — 320+ code lines (cap 350)

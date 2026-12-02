@@ -1,6 +1,11 @@
 // Device REST over the `http` data channel (link.ts). The phone frames an HTTP request;
 // the desktop proxies it to its own loopback server, scoped to the device-path
 // allowlist, and frames the response back, split into chunks when it is large.
+//
+// A request too big for one data-channel message (a picture the phone uploads) is
+// split the same way, but only for a desktop that said it joins them: every response
+// from one carries `joinsChunks: true`. A desktop from before drops chunk frames, so
+// a phone that has not seen the flag sends the request whole, as it always did.
 
 import { asNumber, asRecord, asString, asStringMap } from "./guards.js";
 import { parseChunk, type ChunkFrame } from "./chunks.js";
@@ -28,6 +33,8 @@ export type TunnelResponse = {
   headers?: Record<string, string>;
   enc?: "utf8" | "base64";
   body: string;
+  /** This desktop joins a request the phone sends in chunks (chunks.ts). */
+  joinsChunks?: true;
 };
 
 export function buildTunnelRequest(
@@ -74,5 +81,12 @@ export function parseTunnelInbound(raw: unknown): TunnelResponse | ChunkFrame | 
   const headers = asStringMap(msg.headers);
   if (headers !== null) res.headers = headers;
   if (msg.enc === "utf8" || msg.enc === "base64") res.enc = msg.enc;
+  if (msg.joinsChunks === true) res.joinsChunks = true;
   return res;
+}
+
+/** A frame from the phone, as the desktop reads it: a whole request or one chunk of
+ *  one (a request too big for one message, sent to a desktop that joins them). */
+export function parseTunnelOutbound(raw: unknown): TunnelRequest | ChunkFrame | null {
+  return parseChunk(raw) ?? parseTunnelRequest(raw);
 }

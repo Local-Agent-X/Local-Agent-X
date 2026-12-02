@@ -7,6 +7,7 @@ import { describe, it, expect, vi } from "vitest";
 import { deriveFilesLinkCapability } from "../server/agent-file-links.js";
 import { HttpTunnelBridge } from "./http-tunnel-bridge.js";
 import type { ControlTransport } from "../screen-stream/peer.js";
+import { MAX_CHUNK_CHARS, splitFramed } from "./vendor/protocol.js";
 
 class FakeTransport implements ControlTransport {
   sent: string[] = [];
@@ -337,6 +338,9 @@ describe("HttpTunnelBridge — personal agents", () => {
       ["GET", "/api/personal-agents/tpl-1-abc/browser"],
       ["POST", "/api/personal-agents/tpl-1-abc/browser/sign-out"],
       ["POST", "/api/personal-agents/tpl-1-abc/browser/sign-out-all"],
+      ["GET", "/api/personal-agents/tpl-1-abc/avatar?v=188d4191686b"],
+      ["PUT", "/api/personal-agents/tpl-1-abc/avatar"],
+      ["DELETE", "/api/personal-agents/tpl-1-abc/avatar"],
       ["GET", "/api/inbox/draft?id=in-1"],
       ["POST", "/api/inbox/edit"],
     ] as const) {
@@ -356,6 +360,8 @@ describe("HttpTunnelBridge — personal agents", () => {
       ["PUT", "/api/personal-agents/tpl-1-abc/browser"],
       ["GET", "/api/personal-agents/tpl-1-abc/browser/sign-out"],
       ["POST", "/api/personal-agents/tpl-1-abc/browser/sign-in"],
+      ["POST", "/api/personal-agents/tpl-1-abc/avatar"],
+      ["DELETE", "/api/personal-agents/tpl-1-abc%2Favatar"],
       ["GET", "/api/personal-agents/tpl-1-abc/jobs/job-1/run"],
       ["POST", "/api/personal-agents/tpl-1-abc%2Fjobs%2Fjob-1%2Frun"],
       ["POST", "/api/inbox/act"],
@@ -366,5 +372,51 @@ describe("HttpTunnelBridge — personal agents", () => {
     ] as const) {
       expect(await send(method, path), `${method} ${path}`).toEqual({ status: 403, fetched: false });
     }
+  });
+});
+
+// A request too big for one data-channel message (a picture the phone uploads)
+// arrives in chunks; the desktop joins it and says on every response that it does.
+describe("HttpTunnelBridge joins a request sent in chunks", () => {
+  const setup = () => {
+    const fetchImpl = vi.fn(async (_url: string, init?: RequestInit) => fakeResponse(200, JSON.stringify({ got: String(init?.body ?? "").length })));
+    const bridge = new HttpTunnelBridge({ loopback: () => ({ origin: "http://127.0.0.1:7007", token: "op-tok" }), fetchImpl: fetchImpl as unknown as typeof fetch });
+    const t = new FakeTransport();
+    bridge.attach(t);
+    return { fetchImpl, t };
+  };
+
+  it("proxies the joined request once its last chunk lands, in any order", async () => {
+    const { fetchImpl, t } = setup();
+    const body = JSON.stringify({ image: "x".repeat(MAX_CHUNK_CHARS * 2) });
+    const parts = splitFramed("up-1", JSON.stringify({ t: "req", id: "up-1", method: "PUT", path: "/api/personal-agents/tpl-1/avatar", body, chunked: true }));
+    expect(parts.length).toBeGreaterThan(2);
+    for (const part of parts.slice(1)) t.emit(JSON.parse(part));
+    await flush();
+    expect(fetchImpl).not.toHaveBeenCalled();
+    t.emit(JSON.parse(parts[0]!));
+    await flush();
+    expect(fetchImpl).toHaveBeenCalledWith("http://127.0.0.1:7007/api/personal-agents/tpl-1/avatar", expect.objectContaining({ method: "PUT", body }));
+    expect(t.lastRes()).toMatchObject({ id: "up-1", status: 200, joinsChunks: true });
+  });
+
+  it("says it joins chunks on an ordinary response too, and refuses a split request that is not allowed", async () => {
+    const { fetchImpl, t } = setup();
+    t.emit({ t: "req", id: "a", method: "GET", path: "/api/apps" });
+    await flush();
+    expect(t.lastRes()).toMatchObject({ id: "a", joinsChunks: true });
+    const parts = splitFramed("bad", JSON.stringify({ t: "req", id: "bad", method: "POST", path: "/api/personal-agents", body: "y".repeat(MAX_CHUNK_CHARS * 2) }));
+    for (const part of parts) t.emit(JSON.parse(part));
+    await flush();
+    expect(t.lastRes()).toMatchObject({ id: "bad", status: 403 });
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+  });
+
+  it("drops a split request claiming more chunks than any body may fill", async () => {
+    const { fetchImpl, t } = setup();
+    t.emit({ t: "chunk", id: "huge", i: 0, n: 100_000, b: "{" });
+    await flush();
+    expect(fetchImpl).not.toHaveBeenCalled();
+    expect(t.sent).toHaveLength(0);
   });
 });

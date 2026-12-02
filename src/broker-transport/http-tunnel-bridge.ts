@@ -15,7 +15,7 @@
 import type { ControlTransport } from "../screen-stream/peer.js";
 import { isDeviceAllowedRequest } from "./device-paths.js";
 import { deriveFilesLinkCapability } from "../server/agent-file-links.js";
-import { TUNNEL_MAX_BODY_BYTES, parseTunnelRequest, splitFramed } from "./vendor/protocol.js";
+import { ChunkAssembler, MAX_CHUNK_CHARS, TUNNEL_MAX_BODY_BYTES, parseTunnelOutbound, parseTunnelRequest, splitFramed } from "./vendor/protocol.js";
 import type { TunnelRequest, TunnelResponse } from "./vendor/protocol.js";
 import { createLogger } from "../logger.js";
 
@@ -76,6 +76,8 @@ export interface HttpChannel {
 export class HttpTunnelBridge implements HttpChannel {
   private transport: ControlTransport | null = null;
   private closed = false;
+  /** Joins a request the phone sent in chunks (one too big for one message). */
+  private joiner = new ChunkAssembler();
   private readonly fetchImpl: typeof fetch;
 
   constructor(private readonly deps: HttpTunnelDeps) {
@@ -85,6 +87,8 @@ export class HttpTunnelBridge implements HttpChannel {
   attach(transport: ControlTransport): void {
     if (this.closed) return;
     this.transport = transport; // re-attachable across peer rebuilds (replaces the prior)
+    // A new channel may be a different phone build: no half-joined request carries over.
+    this.joiner = new ChunkAssembler();
     transport.onMessage((text) => void this.handle(text));
     transport.onClose(() => {
       if (this.transport === transport) this.transport = null; // ignore a stale channel's late close
@@ -94,18 +98,32 @@ export class HttpTunnelBridge implements HttpChannel {
   close(): void {
     this.closed = true;
     this.transport = null;
+    this.joiner.clear();
+  }
+
+  /** The request a message completes: itself, or the last chunk of a split one
+   *  (null until then, and for anything that is not a request). */
+  private requestOf(text: string): TunnelRequest | null {
+    const frame = parseTunnelOutbound(JSON.parse(text));
+    if (frame === null || frame.t === "req") return frame;
+    // A split request is held to the same cap as any body (JSON-escaped, so twice it).
+    if (frame.n * MAX_CHUNK_CHARS > 2 * TUNNEL_MAX_BODY_BYTES) return null;
+    const joined = this.joiner.accept(frame);
+    return joined === null ? null : parseTunnelRequest(JSON.parse(joined));
   }
 
   private async handle(text: string): Promise<void> {
     if (this.closed || !this.transport) return;
     let req: TunnelRequest | null;
     try {
-      req = parseTunnelRequest(JSON.parse(text));
+      req = this.requestOf(text);
     } catch {
       return; // non-JSON noise
     }
-    if (req === null) return; // not a well-formed request frame — ignore
-    const res = await this.proxy(req);
+    if (req === null) return; // not a request, or not all of one yet — ignore
+    // Every response says this desktop joins a request sent in chunks, so the
+    // phone splits one too big for one message (vendor/tunnel.ts).
+    const res: TunnelResponse = { ...(await this.proxy(req)), joinsChunks: true };
     if (!this.closed && this.transport) {
       // Only chunk for a phone that advertised reassembly support (req.chunked);
       // otherwise send the whole frame as before — backward-compatible.

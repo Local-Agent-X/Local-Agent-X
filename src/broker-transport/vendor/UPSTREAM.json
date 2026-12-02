@@ -19,7 +19,7 @@
     },
     "tunnel.ts": {
       "upstream": "packages/protocol/src/tunnel.ts",
-      "sha256": "f5c9955094f138437d37b76bad7e9bcf9a924d059cd67e223fb45003ab7c0e6e"
+      "sha256": "883439d6706dd32e8aead70ad793a0fd493ff697c3b9a229193e030f9ecc56a4"
     },
     "chat.ts": {
       "upstream": "packages/protocol/src/chat.ts",
@@ -127,7 +127,7 @@
     },
     "personal-agents.ts": {
       "upstream": "packages/protocol/src/personal-agents.ts",
-      "sha256": "23739b4ec3108b5ad72eb5b92985c8fa00174936535e3381db04e7466a590178"
+      "sha256": "e3da5d1383d4fd6e5b51718c2280d2525333be7bd97936f97654b400647d341b"
     }
   }
 }

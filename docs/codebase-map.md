@@ -13,7 +13,7 @@ code lines (comments and blank lines are free; tiers, not raw counts, so trivial
 *Oversized*: non-test files over 350 code lines and functions (`file#function`) over 100 of
 their own — the source-hygiene caps; each is held at its size in `.code-size-ratchet`.
 
-**Totals:** 82 top-level dirs · 82 live · 0 with no live importer · 2388 non-test source files · 53 oversized · 289 nearing the size cap.
+**Totals:** 82 top-level dirs · 82 live · 0 with no live importer · 2389 non-test source files · 53 oversized · 289 nearing the size cap.
 
 ## Live directories (by how wired-in they are)
 
@@ -23,7 +23,7 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/security/` | 189 | 68 | XL | 2 |
 | `src/tools/` | 179 | 279 | XL | 5 |
 | `src/tool-execution/` | 128 | 95 | XL | 2 |
-| `src/session/` | 120 | 18 | L |  |
+| `src/session/` | 121 | 18 | L |  |
 | `src/workspace/` | 106 | 4 | M |  |
 | `src/canonical-loop/` | 101 | 314 | XL | 6 |
 | `src/util/` | 96 | 5 | S |  |
@@ -49,7 +49,7 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/protocols/` | 26 | 52 | XL |  |
 | `src/net/` | 25 | 13 | L |  |
 | `src/sandbox/` | 25 | 19 | L |  |
-| `src/server/` *(entrypoint)* | 25 | 83 | XL | 3 |
+| `src/server/` *(entrypoint)* | 25 | 84 | XL | 3 |
 | `src/desktop-contract/` | 24 | 12 | M |  |
 | `src/cron/` | 22 | 15 | L |  |
 | `src/autonomy/` | 21 | 6 | M |  |

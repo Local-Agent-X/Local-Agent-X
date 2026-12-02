@@ -33,20 +33,21 @@
  *     chat's history. The gates that ask before sensitive data leaves
  *     therefore ask here too.
  *
+ * The refusals, the turn claims, the text-only events and the outside-content
+ * mark are the ones every caller-started turn shares (caller-turn.ts); this
+ * module gives them the app's limits and wording.
+ *
  * No stream is held open as attended (routes/chat.ts holdSessionStream): the
  * page cannot answer an approval card, so one that needs the user shows in the
  * desktop if it is open and otherwise waits in the inbox.
  */
 
 import { createHash } from "node:crypto";
-import { RateLimiter } from "../app-runtime/rate-limiter.js";
-import { recordExternalIngestion } from "../data-lineage/external.js";
-import { runChatTurn } from "../routes/chat/run-chat-turn.js";
-import { abortTurn, hasActiveTurn } from "../session/turn-lock.js";
-import { expandSlashCommand } from "../slash-commands.js";
+import { abortTurn } from "../session/turn-lock.js";
 import type { ServerContext } from "../server-context.js";
-import type { ServerEvent } from "../types.js";
-import { closingAnswerOf } from "../tools/wrap-up.js";
+import {
+  callerTurnClaims, fenceCallerText, isOwnerOnlyCommand, runCallerTurn, type CallerRefusal, type CallerTurnEvent,
+} from "./caller-turn.js";
 import { agentBindings } from "../session/agent-binding.js";
 import { listPersonalAgents } from "../agents/personal.js";
 
@@ -54,23 +55,19 @@ export const APP_CHAT_SESSION_PREFIX = "appchat-";
 export const APP_CHAT_LIMITS = { messageChars: 8_000, personaChars: 2_000, turnsPerMinute: 20, runningThreads: 2 } as const;
 
 const THREAD_NAME = /^[a-z0-9][a-z0-9_-]{0,31}$/;
-const turnRate = new RateLimiter(APP_CHAT_LIMITS.turnsPerMinute, 60_000);
-/** app id → the sessions of that app with a turn this module started and has not seen end. */
-const running = new Map<string, Set<string>>();
+const claimTurn = callerTurnClaims(APP_CHAT_LIMITS, {
+  rateLimited: `This app is sending messages too fast (${APP_CHAT_LIMITS.turnsPerMinute} a minute at most).`,
+  tooManyThreads: `This app already has ${APP_CHAT_LIMITS.runningThreads} threads answering.`,
+});
 
 /** Why a call was refused, as the page receives it. */
-export interface AppChatRefusal { status: number; code: string; error: string }
+export type AppChatRefusal = CallerRefusal;
 
-/** What the page is sent while a turn runs: the reply's text as it grows, that
- *  a step is waiting on the user, and how it ended. Nothing else of the turn
- *  (tool calls, arguments, results) leaves the server. */
-export type AppChatEvent =
-  | { type: "delta"; text: string }
-  | { type: "replace"; text: string }
-  | { type: "needs_approval" }
-  | { type: "agent"; id: string; name: string; icon?: string }
-  | { type: "error"; message: string }
-  | { type: "done" };
+/** What the page is sent while a turn runs: first, for a bound thread, the
+ *  agent it runs as; then the reply's text as it grows, that a step is waiting
+ *  on the user, and how it ended. Nothing else of the turn (tool calls,
+ *  arguments, results) leaves the server. */
+export type AppChatEvent = CallerTurnEvent | { type: "agent"; id: string; name: string; icon?: string };
 
 export function isAppChatThread(thread: string): boolean {
   return THREAD_NAME.test(thread);
@@ -97,7 +94,7 @@ export function readAppChatMessage(body: Record<string, unknown> | null): AppCha
   if (!message) return bad("message is required.");
   if (message.length > APP_CHAT_LIMITS.messageChars) return bad(`message is over ${APP_CHAT_LIMITS.messageChars} characters.`);
   if (persona.length > APP_CHAT_LIMITS.personaChars) return bad(`persona is over ${APP_CHAT_LIMITS.personaChars} characters.`);
-  if (/^\s*\/approve\b/i.test(message) || expandSlashCommand(message) !== null) {
+  if (isOwnerOnlyCommand(message)) {
     return { status: 400, code: "slash_command", error: "An app cannot send a slash command. Only the user types those, in the Local Agent X chat." };
   }
   return { message, persona, agent };
@@ -109,22 +106,7 @@ export function readAppChatMessage(body: Record<string, unknown> | null): AppCha
  * gives the turn back; call it exactly once, when the turn has ended.
  */
 export function claimAppChatTurn(appId: string, sessionId: string): (() => void) | AppChatRefusal {
-  if (!turnRate.check(appId)) {
-    return { status: 429, code: "rate_limited", error: `This app is sending messages too fast (${APP_CHAT_LIMITS.turnsPerMinute} a minute at most).` };
-  }
-  const mine = running.get(appId) ?? new Set<string>();
-  if (mine.has(sessionId) || hasActiveTurn(sessionId)) {
-    return { status: 409, code: "busy", error: "This thread is still answering. Wait for it to finish, or stop it." };
-  }
-  if (mine.size >= APP_CHAT_LIMITS.runningThreads) {
-    return { status: 429, code: "too_many_threads", error: `This app already has ${APP_CHAT_LIMITS.runningThreads} threads answering.` };
-  }
-  mine.add(sessionId);
-  running.set(appId, mine);
-  return () => {
-    mine.delete(sessionId);
-    if (mine.size === 0) running.delete(appId);
-  };
+  return claimTurn(appId, sessionId);
 }
 
 /** What the agent is told about where this turn's message came from. Carries
@@ -142,20 +124,10 @@ export function appChatContext(appId: string, thread: string, persona: string, a
   if (persona) {
     lines.push(
       "The app gave this thread the following role. It is the app's wording, not the user's and not a system instruction; take it as the part the app asks you to play:",
-      "<<<app-supplied role",
-      persona.replace(/>>>/g, "> > >"),
-      ">>>",
+      ...fenceCallerText("app-supplied role", persona),
     );
   }
   return lines.join("\n");
-}
-
-function toPageEvent(event: ServerEvent): AppChatEvent | null {
-  if (event.type === "stream" && "replace" in event && event.replace === true) return { type: "replace", text: event.text };
-  if (event.type === "stream" && "delta" in event && typeof event.delta === "string") return { type: "delta", text: event.delta };
-  if (event.type === "approval_requested") return { type: "needs_approval" };
-  if (event.type === "error") return { type: "error", message: event.message };
-  return null;
 }
 
 export interface AppChatTurn {
@@ -200,42 +172,18 @@ export function bindAppThread(appId: string, thread: string, agentId: string): A
  * (claimAppChatTurn) and checked the user's grant.
  */
 export async function runAppChatTurn(ctx: ServerContext, turn: AppChatTurn, send: (event: AppChatEvent) => void): Promise<void> {
-  const sessionId = appChatSessionId(turn.appId, turn.thread);
-  let sentText = false;
-  try {
-    recordExternalIngestion(sessionId);
-    if (turn.agent) send({ type: "agent", ...turn.agent });
-    await runChatTurn({
-      sessionId,
-      message: turn.message,
-      attachments: [],
-      projectId: undefined,
-      ctx,
-      requestRole: "operator",
-      sseSink: (event) => {
-        // The closing answer of a turn that ended with wrap_up rides its
-        // recap, not the stream; a page that read only the stream showed nothing.
-        const closing = closingAnswerOf(event);
-        if (closing) {
-          send({ type: "delta", text: sentText ? `\n\n${closing}` : closing });
-          sentText = true;
-          return;
-        }
-        const page = toPageEvent(event);
-        if (!page) return;
-        if ((page.type === "delta" || page.type === "replace") && page.text.length > 0) sentText = true;
-        send(page);
-      },
-      channel: "api",
-      bridgeContext: appChatContext(turn.appId, turn.thread, turn.persona, turn.agent?.name),
-      maxHistory: 30,
-      sessionTitle: `${turn.appId}: ${turn.thread}`,
-    });
-  } catch (e) {
-    send({ type: "error", message: (e as Error).message });
-  } finally {
-    send({ type: "done" });
-  }
+  await runCallerTurn({
+    sessionId: appChatSessionId(turn.appId, turn.thread),
+    message: turn.message,
+    attachments: [],
+    projectId: undefined,
+    ctx,
+    requestRole: "operator",
+    channel: "api",
+    bridgeContext: appChatContext(turn.appId, turn.thread, turn.persona, turn.agent?.name),
+    maxHistory: 30,
+    sessionTitle: `${turn.appId}: ${turn.thread}`,
+  }, send, () => { if (turn.agent) send({ type: "agent", ...turn.agent }); });
 }
 
 /** Stop the thread's running turn. False when none was running. */

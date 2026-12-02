@@ -72,7 +72,7 @@ An entry with a `url` instead of a `command` is a remote server, reached over th
 
 ### Another Agent X you paired with
 
-Pairing with another Agent X (Settings → MCP Servers → **Add another Agent X**; how it goes, and what the other machine lets a caller do, is in [MCP serving](mcp-serving.md#pairing-two-machines)) writes a remote entry of its own shape:
+Pairing with another Agent X (Settings → Tools & Integrations → MCP servers → **Add another Agent X**; how it goes, and what the other machine lets a caller do, is in [MCP serving](mcp-serving.md#pairing-two-machines)) writes a remote entry of its own shape:
 
 ```json
 "office-pc": {

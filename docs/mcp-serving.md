@@ -125,9 +125,15 @@ caller in, never text the caller wrote. Nothing a caller sends can answer a
 card; it hears only that this machine's owner is being asked.
 
 Each caller's threads appear in your chat list, so you can read every step the
-agent took for it. They are kept out of your memory and summaries, because
-their requests were not written by you, and they count as holding outside
-content from their first message. Threads sync like other chats.
+agent took for it. In such a thread the caller's message is shown under the
+caller's name, never as yours. They are kept out of your memory and summaries,
+because their requests were not written by you, and they count as holding
+outside content from their first message. Threads sync like other chats.
+
+The panel in Settings lists each caller with its turns today, its threads in
+your chat list and the asks refused since Local Agent X started, and under
+**Activity** every thread a caller used in the last 30 days, each one click
+from opening, also once it has left the chat list.
 
 ## Limits
 
@@ -147,46 +153,54 @@ kept). A thread idle for less than 7 days, or less than 30 days when the agent
 ran a tool or raised a card in it, is never taken; when none may go, the new
 thread is refused.
 
-The daily limit can be changed for each caller in Settings.
+The turns a day can be changed for each caller in the panel (**Turns a day**),
+from 0 to 10,000.
 
 ## Turning it on
 
-In Settings, the **This machine as an MCP server** panel:
+In Settings, Tools & Integrations, the **This machine as an MCP server** panel:
 
-1. Turn serving on. This computer's listener starts at once.
-2. To pair with another machine, turn the home network on as well. The panel
-   shows this machine's certificate fingerprint and what your operating system
-   may ask.
+1. Turn **Serve this machine's agent** on. This computer's listener starts at
+   once.
+2. To pair with another machine, turn **Answer my home network** on as well.
+   The panel says what your operating system may ask before you turn it on,
+   and once it is on shows this machine's certificate pin.
 
 Turning serving on, opening it to the home network, changing a port, Allow,
-approving an app and pairing are yours alone, in Settings. Your agent cannot do
+approving an app, pairing, giving a paired machine's new address and changing
+a caller's turns a day are yours alone, in Settings. Your agent cannot do
 them, even when you ask it in chat.
 
-What your agent may do when you ask it in chat: show the status, open the
-pairing window, remove a caller, decline an app's request, forget or cancel a
-pairing on its own side, and turn serving or the home network off. Each of
-these only narrows who can reach you. A turn someone else started (a caller,
-a messaging contact) can do none of them.
+What your agent may do when you ask it in chat: show the status and the
+activity, open the pairing window, remove a caller, decline an app's request,
+forget or cancel a pairing on its own side, and turn serving or the home
+network off. Each of these only narrows who can reach you. A turn someone else
+started (a caller, a messaging contact) can do none of them.
 
 ## Pairing two machines
 
 Say you want the laptop to ask the Office PC.
 
-1. **On the Office PC**: turn serving and the home network on, then open the
-   pairing window. It stays open 2 minutes and takes one attempt.
-2. **On the laptop**: in Settings, MCP Servers, choose **Add another Agent X**,
-   give the Office PC's address on your network and a name for it.
+1. **On the Office PC**: turn serving and the home network on, then press
+   **Pair another Agent X** in the panel. The pairing window stays open 2
+   minutes and takes one attempt.
+2. **On the laptop**: in Settings, Tools & Integrations, under the MCP servers
+   list, open **Add another Agent X**, give the Office PC's address on your
+   network and a name for it (letters, digits, `_` or `-`). The laptop offers
+   its computer's name as the name the Office PC will see; you can change it
+   there.
 3. **Both screens now show six digits.** Compare them. If they differ, stop:
    something sits between the two machines. Do not allow it.
-4. **On the laptop**, confirm the codes match. **On the Office PC**, click
+4. **On the laptop**, press **The codes match**. **On the Office PC**, click
    **Allow**, under the name you want the laptop to have there. The attempt
    has 3 minutes to finish.
 
-The laptop now lists the Office PC as an MCP server; its agent reaches it as
-any other MCP tool. The key is kept in the laptop's vault, and the laptop talks
-to the Office PC only over a connection showing the certificate it paired
-with. If the Office PC's address changes, give the new one in Settings on the
-laptop; nothing is paired again. If the Office PC's certificate changes, the
+The laptop now lists the Office PC as an MCP server, and under
+**Paired Agent X machines**; its agent reaches it as any other MCP tool. The
+key is kept in the laptop's vault, and the laptop talks to the Office PC only
+over a connection showing the certificate it paired with. If the Office PC's address
+changes, give the new one under **New address** on the laptop; nothing is
+paired again. If the Office PC's certificate changes, the
 laptop refuses it and says to pair the two machines again.
 
 To let the Office PC ask the laptop too, pair the other way round.
@@ -207,16 +221,17 @@ out once. Then speak MCP (Streamable HTTP) at `/mcp` on the same port, with
 
 ## Taking it back
 
-- **Remove a caller** in the panel (or ask your agent to). Its next request is
+- **Revoke a caller** in the panel (or ask your agent to). Its next request is
   refused, its running turns stop at once, the work its turns handed on is
   cancelled, and background programs started from its threads end.
 - **Turn serving off** to do the same for every caller at once.
 - **Turn the home network off** to refuse every later request on its port at
   once. A machine's turn already running finishes; remove the machine, or turn
   serving off, to stop it too.
-- **Forgetting** a machine you paired with removes its entry and key on this
-  side, but does not tell the other machine, which keeps listing this one
-  until its owner removes it there. Nothing can use that key any more.
+- **Forget** a machine you paired with, under Paired Agent X machines. This
+  removes its entry and key on this side, but does not tell the other machine,
+  which keeps listing this one until its owner removes it there. Nothing can
+  use that key any more.
 
 ## What is not in this wave
 
@@ -228,7 +243,8 @@ out once. Then speak MCP (Streamable HTTP) at `/mcp` on the same port, with
 - **Claude Desktop, Cursor and other MCP clients.** They do not make the
   approval request above, and they would keep the key in their own config
   file and ignore the private mark.
-- **The phone.** The serving settings are not reachable from the phone.
+- **The phone.** The serving settings are not reachable from the phone, and
+  the phone shows a caller's message in its thread as if you had sent it.
 - **Full control for a caller.** No caller can answer cards or act as you.
 
 ## Known limits
@@ -243,8 +259,9 @@ out once. Then speak MCP (Streamable HTTP) at `/mcp` on the same port, with
 - An MCP server you add by hand counts as another Agent X only while it
   answers as one. An app that relays to this Agent X is not one, so a loop
   through it is bounded only by the limits above.
-- A turn someone else started can read the serving status: the callers' names,
-  the switches and a waiting pairing's code, never a key.
+- A turn someone else started can read the serving status and the activity:
+  the callers' names and numbers, the switches, this machine's name, a waiting
+  pairing's code and the threads' names, never a key.
 
 ## For developers
 
@@ -253,7 +270,8 @@ The listeners are `src/mcp-serve/listener.ts` and `src/mcp-serve/serve-reach.ts`
 the turn `src/mcp-serve/peer-turn.ts` (through `src/server/caller-turn.ts`),
 pairing `src/mcp-serve/pairing.ts` and `src/mcp-client/peer-pairing.ts`,
 app requests `src/mcp-serve/app-requests.ts`, the Settings routes
-`src/routes/mcp-serve.ts`. The refusals a caller's turn meets are
+`src/routes/mcp-serve.ts`, the panel `public/js/settings-mcp-serve.js` and
+`public/js/settings-mcp-peer.js` (its numbers from `src/mcp-serve/serve-panel.ts`). The refusals a caller's turn meets are
 `src/tool-execution/app-change-gate.ts`,
 `src/tool-execution/own-server-change-gate.ts` and
 `src/tool-execution/peer-loop-gate.ts`.

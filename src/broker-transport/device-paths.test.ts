@@ -24,6 +24,8 @@ describe("device allowlist", () => {
       "GET ^\\/api\\/personal-agents\\/[^/]+\\/triggers$",
       "POST ^\\/api\\/personal-agents\\/[^/]+\\/jobs\\/[^/]+\\/run$",
       "GET,PUT ^\\/api\\/personal-agents\\/[^/]+\\/notes$",
+      "GET,POST ^\\/api\\/personal-agents\\/[^/]+\\/inbox$",
+      "DELETE ^\\/api\\/personal-agents\\/[^/]+\\/inbox\\/[^/]+$",
       "GET ^\\/api\\/personal-agents\\/[^/]+\\/browser$",
       "POST ^\\/api\\/personal-agents\\/[^/]+\\/browser\\/sign-out(?:-all)?$",
       "GET,PUT,DELETE ^\\/api\\/personal-agents\\/[^/]+\\/avatar$",
@@ -34,6 +36,9 @@ describe("device allowlist", () => {
     expect(isDeviceAllowedRequest("GET", "/api/apps")).toBe(true);
     expect(isDeviceAllowedRequest("POST", "/api/personal-agents")).toBe(false);
     expect(isDeviceAllowedRequest("DELETE", "/api/personal-agents/tpl-1")).toBe(false);
+    // A note in an agent's inbox can be deleted from the phone; the agent itself never.
+    expect(isDeviceAllowedRequest("DELETE", "/api/personal-agents/tpl-1/inbox/note-1")).toBe(true);
+    expect(isDeviceAllowedRequest("DELETE", "/api/personal-agents/tpl-1/inbox")).toBe(false);
     expect(isDeviceAllowedRequest("GET", "/api/personal-agents/")).toBe(false);
     expect(isDeviceAllowedRequest("GET", "/api/personal-agents-other")).toBe(false);
     // A path alone never lets them in: they are not prefixes.

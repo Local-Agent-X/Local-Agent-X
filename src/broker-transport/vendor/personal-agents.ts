@@ -41,6 +41,13 @@ export const personalAgentJobRunPath = (id: string, jobId: string): string => `$
 /** Its notes: GET → { notes, max }, PUT { notes } → { notes }; "" removes them. The desktop checks
  *  a write like any memory write and refuses text that reads as a planted instruction. */
 export const personalAgentNotesPath = (id: string): string => `${personalAgentPath(id)}/notes`;
+/** Its inbox, the notes left for it (by the user's other agents, their main agent, the user) and
+ *  the ones it left: GET → { received, sent, unread }; POST { text, urgent? } leaves one from the
+ *  user → { note, started } (urgent starts the agent now). It reads unread notes at its next run
+ *  or chat; one unread for 14 days expires. */
+export const personalAgentInboxPath = (id: string): string => `${personalAgentPath(id)}/inbox`;
+/** One note in its inbox: DELETE removes it. */
+export const personalAgentInboxNotePath = (id: string, noteId: string): string => `${personalAgentInboxPath(id)}/${seg(noteId)}`;
 /** Its picture: GET → the image (PNG, JPEG or WebP; add `?v=<avatar>` so a new picture is a new
  *  address), PUT { image } → { avatar } with a data URL or base64 of one (5 MB at most), DELETE
  *  removes it. Absent until the user gives it one; draw its icon meanwhile. */
@@ -454,4 +461,48 @@ export function parsePersonalAgentBrowser(raw: unknown): PersonalAgentBrowser | 
     })
     : [];
   return { mode: r.mode, listed: r.listed === true, sites, blockedSites: strings(r.blockedSites), otherDoors };
+}
+
+/** Who left a note: another of the user's agents, the user's main agent, or the user. */
+export type AgentNoteFrom = { kind: "agent"; agentId: string; name: string } | { kind: "main"; name: string } | { kind: "user"; name: string };
+
+/** A note in an agent's inbox. `readAt` is set once the agent read it, or it expired unread. */
+export type AgentNote = {
+  id: string;
+  to: string;
+  from: AgentNoteFrom;
+  text: string;
+  urgent: boolean;
+  createdAt: number;
+  readAt?: number;
+  expired?: true;
+};
+
+function parseAgentNote(raw: unknown): AgentNote | null {
+  const r = asRecord(raw);
+  const f = r ? asRecord(r.from) : null;
+  const id = r ? asString(r.id) : null;
+  const to = r ? asString(r.to) : null;
+  const text = r ? asString(r.text) : null;
+  const name = f ? asString(f.name) : null;
+  if (!r || !f || !id || !to || text === null || !name) return null;
+  const agentId = asString(f.agentId);
+  const from: AgentNoteFrom | null = f.kind === "agent" && agentId ? { kind: "agent", agentId, name } : f.kind === "main" ? { kind: "main", name } : f.kind === "user" ? { kind: "user", name } : null;
+  if (!from) return null;
+  const readAt = asNumber(r.readAt);
+  return {
+    id, to, from, text,
+    urgent: r.urgent === true,
+    createdAt: asNumber(r.createdAt) ?? 0,
+    ...(readAt !== null ? { readAt } : {}),
+    ...(r.expired === true ? { expired: true as const } : {}),
+  };
+}
+
+/** The inbox body; null when it is not one. A note that does not read as one is left out. */
+export function parseAgentInbox(raw: unknown): { received: AgentNote[]; sent: AgentNote[]; unread: number } | null {
+  const r = asRecord(raw);
+  if (!r || !Array.isArray(r.received) || !Array.isArray(r.sent)) return null;
+  const notes = (list: unknown[]) => list.map(parseAgentNote).filter((n): n is AgentNote => n !== null);
+  return { received: notes(r.received), sent: notes(r.sent), unread: asNumber(r.unread) ?? 0 };
 }

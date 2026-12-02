@@ -35,6 +35,9 @@ export const TRAILING_SECTION_IDS: ReadonlySet<string> = new Set([
   "memory-orchestrator",
   "notifications",
   "background-completions",
+  // The notes left for a personal agent, shown in its chat on the turn they are read
+  // (agents/agent-inbox.ts): other agents' words, so data, and gone the next turn.
+  "agent-notes-left",
   "other-agents",
   "memory-curate",
   "turn-directive",
@@ -71,6 +74,8 @@ export const HEAD_SECTION_IDS: ReadonlySet<string> = new Set([
   "identity-names",
   // Who a personal agent is, in its standing chat: changes only when the user edits the agent.
   "personal-agent",
+  // A room's brief for its lead (rooms/room-lead.ts): changes only when the room does.
+  "room-lead",
   "app-manifest",
   "agent-rules",
   "provider-hint",

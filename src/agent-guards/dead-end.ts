@@ -7,6 +7,8 @@
 // purpose: the spin this breaks is the varied one (more files, another
 // pattern, grep then glob). An exact repeat is loop-detection's job.
 
+import { mintedBlockBodies } from "../external-boundaries.js";
+
 export interface DeadEndState { consecutive: number; lastWasEmpty: boolean }
 
 export function createDeadEndState(): DeadEndState {
@@ -30,9 +32,15 @@ export function checkDeadEnd(
   toolResult: string,
   state: DeadEndState,
 ): { nudge: string | null } {
+  // A network tool's result arrives fenced as external content, so "No
+  // results found." sits inside the wrapper, behind its header: judge the
+  // wrapped bodies, not the wrapper (six empty web_search calls in a row went
+  // uncounted, session chat-mx6bl2w3-hug8n, 2026-12-02).
+  const bodies = mintedBlockBodies(toolResult || "");
+  const text = bodies ? bodies.join("\n") : (toolResult || "");
   // Trim to first 400 chars — that's where "no output" / "0 results" land
-  const head = (toolResult || "").slice(0, 400);
-  const tail = (toolResult || "").slice(-800);
+  const head = text.slice(0, 400);
+  const tail = text.slice(-800);
   const isEmpty =
     head.trim().length === 0 ||
     isEmptyResultText(head) ||

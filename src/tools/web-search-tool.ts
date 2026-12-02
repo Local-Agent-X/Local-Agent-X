@@ -11,11 +11,18 @@ interface SearchResult { title: string; url: string; snippet: string }
 
 const UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/125.0 Safari/537.36";
 
+// DuckDuckGo's own "this search found nothing" page. Any other page with no
+// result links is not an answer: it is its bot check (served to LAX on
+// 2026-12-02 for every query) or a layout change, and reporting it as "No
+// results found." sent the model rewording searches that never ran.
+const DDG_NO_RESULTS_RE = /class="no-results"/;
+
 async function searchDDG(query: string, max: number, signal?: AbortSignal): Promise<SearchResult[]> {
   const res = await canonicalFetch(`https://html.duckduckgo.com/html/?q=${encodeURIComponent(query)}`, {
     headers: { "User-Agent": UA, Accept: "text/html", "Accept-Language": "en-US,en;q=0.9" },
     signal,
   });
+  if (!res.ok) throw new Error(`DuckDuckGo answered HTTP ${res.status}`);
   const html = await res.text();
   const results: SearchResult[] = [];
   const blockRe = /<a rel="nofollow" class="result__a" href="([^"]+)"[^>]*>([\s\S]*?)<\/a>[\s\S]*?<a class="result__snippet"[^>]*>([\s\S]*?)<\/a>/g;
@@ -23,6 +30,9 @@ async function searchDDG(query: string, max: number, signal?: AbortSignal): Prom
   while ((m = blockRe.exec(html)) && results.length < max) {
     const url = decodeURIComponent(m[1].replace(/.*uddg=/, "").replace(/&.*/, ""));
     results.push({ title: htmlToText(m[2]), url, snippet: htmlToText(m[3]) });
+  }
+  if (!results.length && !DDG_NO_RESULTS_RE.test(html)) {
+    throw new Error("DuckDuckGo sent a page with no results to read (a bot check or a changed page), so the search did not run");
   }
   return results;
 }
@@ -92,9 +102,9 @@ export function dedupeResults(results: SearchResult[]): SearchResult[] {
 
 export const webSearchTool: ToolDefinition = {
   name: "web_search",
-  compactDescription: "Search the internet. Pass one `query`, or several in `queries` to fan out in parallel (results merged and deduplicated). Returns titles, URLs and snippets.",
+  compactDescription: "Search the web for a fact you lack, not to explain text you were given. One `query`, or several `queries` (parallel, merged, deduped). Returns titles, URLs, snippets.",
   effect: { class: "read-only" },
-  description: "Search the internet. Pass a single `query`, or several in `queries` to fan out and search them in parallel — results are merged and deduplicated. Returns titles, URLs, and snippets.",
+  description: "Search the internet for a fact you lack. Text the user pasted, or something you already know, is answered without searching: explaining pasted lyrics, code or a document needs no search. Pass a single `query`, or several in `queries` to fan out and search them in parallel — results are merged and deduplicated. Returns titles, URLs, and snippets. When search comes back empty or unavailable, answer with what you have and mark the unverified part as unconfirmed; don't reword the same search or chase it across other sites.",
   parameters: {
     type: "object",
     properties: {
@@ -130,7 +140,15 @@ export const webSearchTool: ToolDefinition = {
     // The provider is off the strict-mode allowlist: the same blocked result
     // the dispatch gate emits for web_fetch, so the chat offers "Allow & retry".
     if (!anyFulfilled && blocked) return egressBlockedResult(blocked, "Use results from allowed sites");
-    if (!anyFulfilled) return { content: `Search failed: ${firstErr || "no results"}`, isError: true };
+    // Every provider failed: search itself is down, which is not a query that
+    // found nothing. Rewording will not help, so the result says so.
+    if (!anyFulfilled) {
+      return {
+        content: `Search unavailable: ${firstErr || "no provider answered"}. Rewording the query will not help. ` +
+          "Answer from what you already have and mark anything unverified as unconfirmed.",
+        isError: true,
+      };
+    }
     // Titles and snippets are text a search engine scraped off arbitrary
     // pages: external content, fenced like a fetched page so an instruction
     // planted in a snippet is marked, not obeyed.

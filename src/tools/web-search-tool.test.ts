@@ -137,6 +137,47 @@ describe("web_search execute", () => {
     expect(res.content).toContain("not on the web access allowlist");
   });
 
+  // 2026-12-02: DuckDuckGo served its bot check for every query, the tool
+  // reported "No results found." as a success, and the model reworded six
+  // searches that never ran before chasing the answer across other sites.
+  it("a DuckDuckGo bot check is search unavailable, not a search that found nothing", async () => {
+    fetchStub.fn = vi.fn(async () => new Response(
+      `<html><body><form id="challenge-form">Unfortunately, bots use DuckDuckGo too. Please complete the following challenge.</form></body></html>`,
+      { status: 200, headers: { "content-type": "text/html" } },
+    ));
+    const res = await webSearchTool.execute({ queries: ["Kanye lyrics", "Camp Lo Luchini"] });
+    expect(res.isError).toBe(true);
+    expect(res.content).toMatch(/^Search unavailable: DuckDuckGo sent a page with no results/);
+    expect(res.content).not.toContain("No results found");
+  });
+
+  it("DuckDuckGo's own no-results page is still an empty search, not an outage", async () => {
+    fetchStub.fn = vi.fn(async () => new Response(
+      `<html><body><div class="no-results">No results.</div></body></html>`,
+      { status: 200, headers: { "content-type": "text/html" } },
+    ));
+    const res = await webSearchTool.execute({ query: "zzqqxxnothing" });
+    expect(res.isError).toBeFalsy();
+    expect(res.content).toContain("No results found.");
+  });
+
+  it("a DuckDuckGo error status is search unavailable", async () => {
+    fetchStub.fn = vi.fn(async () => new Response("rate limited", { status: 403 }));
+    const res = await webSearchTool.execute({ query: "x" });
+    expect(res.isError).toBe(true);
+    expect(res.content).toContain("Search unavailable: DuckDuckGo answered HTTP 403");
+  });
+
+  // The guidance rides the tool's own description, which every model reads
+  // when it weighs a search and which sits outside the shed-able prompt budget.
+  it("tells every model to search only for facts it lacks, in both descriptions", () => {
+    for (const text of [webSearchTool.description, webSearchTool.compactDescription!]) {
+      expect(text).toMatch(/fact you lack/);
+      expect(text).toMatch(/not to explain text you were given|explaining pasted lyrics, code or a document needs no search/);
+    }
+    expect(webSearchTool.description).toMatch(/don't reword the same search/);
+  });
+
   it("errors only when every query fails", async () => {
     fetchStub.fn = vi.fn(async () => {
       throw new Error("network down");

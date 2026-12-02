@@ -75,6 +75,7 @@ pinned at `/apps/calendar/`, not `public/calendar.html`. <!-- doc-paths:ignore -
 - **Outbound HTTP from tools goes through `canonicalFetch` / `http_request`'s guard** (`src/tools/web-egress.ts`): DNS pinning, private-IP block, strict-mode allowlist, redirect re-check. Exceptions by protocol: IMAP (email), yt-dlp (youtube). Every file that touches the network itself is registered with its reason in `src/net/network-primitive-registry.test.ts`; a new one fails the build (`check:network-primitives`).
 - **Secrets never appear in source, logs, or tool results.** `{{SECRET_NAME}}` placeholders are resolved only by `http_request`; the shell gets `secret_env`.
 - **Default-deny tool policy.** A tool with no policy entry is blocked.
+- **Serving this agent over MCP (`src/mcp-serve/`) is off by default and is someone else asking.** It listens on loopback, and on the home network over TLS only when the owner turns that on; a caller holds a token of its own, valid on the serve listener only; a caller's `ask` is a chat turn started by someone else, whose words are wrapped outside content and which never changes the app, schedules work, starts a build or calls another Agent X. Turning it on, the home network, Allow and approving an app are the owner's in Settings, never the agent's. The rest is `src/mcp-serve/AGENTS.md`.
 
 ## Adding a tool
 

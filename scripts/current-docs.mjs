@@ -32,6 +32,7 @@ export const currentDocs = [
   "docs/learned-protocols.md",
   "docs/linux.md",
   "docs/mcp-consuming-servers.md",
+  "docs/mcp-serving.md",
   "docs/provider-auth.md",
   "docs/release-qualification.md",
   "docs/runbooks/canonical-loop-rollback.md",

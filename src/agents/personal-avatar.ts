@@ -5,7 +5,7 @@
  * .jpg); none until the user sets one, when its icon is drawn instead.
  *
  * What this module owns: checking a picture the user hands over (a PNG, JPEG
- * or WebP by its own bytes, not by what it claims to be, 1.5 MB at most),
+ * or WebP by its own bytes, not by what it claims to be, 5 MB at most),
  * keeping it, reading it back, and the version a client uses to know it changed.
  * Set and removed only by the user (routes/agents/personal-avatar.ts).
  */
@@ -14,7 +14,7 @@ import { createHash } from "node:crypto";
 import { join } from "node:path";
 import { getLaxDir } from "../lax-data-dir.js";
 
-export const AVATAR_MAX_BYTES = 1.5 * 1024 * 1024;
+export const AVATAR_MAX_BYTES = 5 * 1024 * 1024;
 /** A kept picture is a square this many pixels a side at most. */
 export const AVATAR_SIDE = 512;
 

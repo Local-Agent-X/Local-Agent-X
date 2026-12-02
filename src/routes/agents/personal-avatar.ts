@@ -3,7 +3,7 @@
 // GET    /api/personal-agents/<id>/avatar          → the picture (cached by the
 //                                                   version in the agent's `avatar`)
 // PUT    /api/personal-agents/<id>/avatar { image } → { avatar }  a data URL or base64
-//                                                   of a PNG, JPEG or WebP, 1.5 MB at most
+//                                                   of a PNG, JPEG or WebP, 5 MB at most
 // DELETE /api/personal-agents/<id>/avatar          → its icon is drawn again
 //
 // Reading it is anyone's who can read the agent list; setting and removing it

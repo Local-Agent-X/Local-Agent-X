@@ -42,7 +42,7 @@ export const personalAgentJobRunPath = (id: string, jobId: string): string => `$
  *  a write like any memory write and refuses text that reads as a planted instruction. */
 export const personalAgentNotesPath = (id: string): string => `${personalAgentPath(id)}/notes`;
 /** Its picture: GET → the image (PNG, JPEG or WebP; add `?v=<avatar>` so a new picture is a new
- *  address), PUT { image } → { avatar } with a data URL or base64 of one (1.5 MB at most), DELETE
+ *  address), PUT { image } → { avatar } with a data URL or base64 of one (5 MB at most), DELETE
  *  removes it. Absent until the user gives it one; draw its icon meanwhile. */
 export const personalAgentAvatarPath = (id: string): string => `${personalAgentPath(id)}/avatar`;
 /** Its browser: GET → PersonalAgentBrowser. */

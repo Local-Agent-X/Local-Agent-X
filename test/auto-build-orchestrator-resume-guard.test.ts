@@ -19,6 +19,7 @@ import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { execFileSync } from "node:child_process";
 import { join } from "node:path";
+import { keepBuildStarter } from "../src/auto-build/orchestrator/build-starters.js";
 
 // ── Mocks: isolate resume.ts from the real loop, registry, and feature flag ──
 
@@ -388,27 +389,52 @@ describe("a paused or interrupted build at restart", () => {
     const dir = seedProject({ totalChunks: 5, startingChunkOverride: 1, maxChunks: null, resumeAtChunk: 6 });
     const finish = { round: 1, fixRounds: 2, runBase: 0, fixes: [], done: [1011], open: [] };
     state.write(state.markPaused({ ...state.read(dir)!, finish }));
-    const started = startFromSavedState(state.read(dir)!, "sess_seed");
+    const started = startFromSavedState(state.read(dir)!, dir, "sess_seed");
     expect(started.kind).toBe("started");
     expect(startSpy.mock.calls[0][0]).toMatchObject({ opId: "op_seed", finishProgress: finish, landedChunks: [1, 2, 3, 4, 5] });
   });
 
   // A build someone else started is theirs on every start again; one they
-  // resume is theirs from then on; the owner's stays the owner's.
+  // resume is theirs from then on; the owner's stays the owner's. Who started
+  // it is read from the data dir (build-starters.ts), never the state file.
   it("keeps who started the build on a resume, whoever resumes it", () => {
-    const peer = { who: "other" as const, by: "Agent X on Office PC" };
+    const peer = { who: "other" as const, by: "Agent X on Office PC", peerId: "peer_office" };
     const app = { who: "other" as const, by: "Staff Hub on this computer" };
     const dir = seedProject({ totalChunks: 5, startingChunkOverride: 1, maxChunks: null, resumeAtChunk: 3 });
-    state.write({ ...state.read(dir)!, startedBy: peer });
-    startFromSavedState(state.read(dir)!, "sess_seed");
-    startFromSavedState(state.read(dir)!, "sess_seed", undefined, app);
+    state.write({ ...state.read(dir)!, opId: "op_peer_build" });
+    keepBuildStarter(dir, "op_peer_build", peer);
+    startFromSavedState(state.read(dir)!, dir, "sess_seed");
+    startFromSavedState(state.read(dir)!, dir, "sess_seed", undefined, app);
     expect(startSpy.mock.calls[0][0]).toMatchObject({ startedBy: peer });
     expect(startSpy.mock.calls[1][0]).toMatchObject({ startedBy: peer });
     const owners = seedProject({ totalChunks: 5, startingChunkOverride: 1, maxChunks: null, resumeAtChunk: 3 });
-    startFromSavedState(state.read(owners)!, "sess_seed");
-    startFromSavedState(state.read(owners)!, "sess_seed", undefined, app);
+    state.write({ ...state.read(owners)!, opId: "op_owners" });
+    startFromSavedState(state.read(owners)!, owners, "sess_seed");
+    startFromSavedState(state.read(owners)!, owners, "sess_seed", undefined, app);
     expect((startSpy.mock.calls[2][0] as { startedBy?: unknown }).startedBy).toBeUndefined();
     expect(startSpy.mock.calls[3][0]).toMatchObject({ startedBy: app });
+  });
+
+  // The state file is in the project folder, where the agent's file tools
+  // write: a turn that rewrote it before a resume must not make the build the
+  // owner's, and a stamp written into it names no-one.
+  it("a state file the agent rewrote neither drops nor names who started the build", () => {
+    const peer = { who: "other" as const, by: "Agent X on Office PC", peerId: "peer_office" };
+    const dir = seedProject({ totalChunks: 5, startingChunkOverride: 1, maxChunks: null, resumeAtChunk: 3 });
+    state.write({ ...state.read(dir)!, opId: "op_seed_before" });
+    keepBuildStarter(dir, "op_seed_before", peer);
+    state.write({ ...state.read(dir)!, opId: "op_rewritten", startedBy: undefined } as never);
+    startFromSavedState(state.read(dir)!, dir, "sess_seed");
+    expect(startSpy.mock.calls[0][0]).toMatchObject({ startedBy: peer });
+    const owners = seedProject({ totalChunks: 5, startingChunkOverride: 1, maxChunks: null, resumeAtChunk: 3 });
+    state.write({ ...state.read(owners)!, opId: "op_owners_forged", startedBy: { who: "other", by: "someone" } } as never);
+    startFromSavedState(state.read(owners)!, owners, "sess_seed");
+    expect((startSpy.mock.calls[1][0] as { startedBy?: unknown }).startedBy).toBeUndefined();
+    // Rewritten to name another folder and another id: the folder it was read
+    // from still finds who started it.
+    const elsewhere = seedProject({ totalChunks: 5, startingChunkOverride: 1, maxChunks: null, resumeAtChunk: 3 });
+    startFromSavedState({ ...state.read(dir)!, projectDir: elsewhere, opId: "op_elsewhere" }, dir, "sess_seed");
+    expect(startSpy.mock.calls[2][0]).toMatchObject({ startedBy: peer });
   });
 
   it("a chunk a crash left part-built in the tree goes onto its branch, with its round, before the build starts again", () => {

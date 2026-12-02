@@ -33,8 +33,10 @@ export type TurnStarter =
   | { who: "owner" }
   /** A message the app posted into the owner's chat. */
   | { who: "app" }
-  /** `by` names the sender for a refusal: "a WhatsApp message from Sam (15555550123)". */
-  | { who: "other"; by: string };
+  /** `by` names the sender for a refusal: "a WhatsApp message from Sam (15555550123)".
+   *  An approved caller's `ask` also names the caller and its task
+   *  (ops/types.ts OpStartedByOther), which the turn's op carries on. */
+  | { who: "other"; by: string; peerId?: string; peerTask?: string };
 
 export const OWNER_TURN: TurnStarter = Object.freeze({ who: "owner" });
 export const APP_TURN: TurnStarter = Object.freeze({ who: "app" });

@@ -71,6 +71,10 @@ export interface CallerTurnHooks {
    *  sent; one (the turn's provider) comes right after the turn takes its
    *  session's slot (orchestrator.ts announceProvider). */
   everyEvent?: () => void;
+  /** Runs once the turn has its op, with the op's id; for a turn that hands
+   *  the message to a background worker in place of answering it, with the
+   *  worker's, before that op is queued (RunChatTurnArgs.handedOff). */
+  opStarted?: (opId: string) => void;
 }
 
 /** True for a message only the owner may send: a slash command, `/approve` included. */
@@ -234,7 +238,7 @@ async function failureOf(ending: TurnEnding): Promise<CallerTurnFailure | null> 
  * Answers how the turn failed, or null when it finished.
  */
 export async function runCallerTurn(
-  turn: Omit<RunChatTurnArgs, "sseSink" | "slashCommands">,
+  turn: Omit<RunChatTurnArgs, "sseSink" | "slashCommands" | "handedOff">,
   send: (event: CallerTurnEvent) => void,
   hooks: CallerTurnHooks = {},
 ): Promise<CallerTurnFailure | null> {
@@ -247,7 +251,13 @@ export async function runCallerTurn(
     await runChatTurn({
       ...turn,
       slashCommands: false,
-      sseSink: (event) => { hooks.everyEvent?.(); noteEnding(ending, event); sink(event); },
+      handedOff: (opId) => hooks.opStarted?.(opId),
+      sseSink: (event) => {
+        hooks.everyEvent?.();
+        noteEnding(ending, event);
+        if (event.type === "chat_op_started" && typeof event.opId === "string") hooks.opStarted?.(event.opId);
+        sink(event);
+      },
     });
     failure = await failureOf(ending);
   } catch (e) {

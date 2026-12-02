@@ -221,4 +221,15 @@ describe("delegation-handoff orphaned-ActiveChat net", () => {
     expect(ops[0].startedBy).toEqual({ who: "other", by: "Agent X on Office PC" });
     expect(ops[1].startedBy).toBeUndefined();
   });
+
+  // A caller's turn names the worker as the op it ran as before the worker
+  // can launch: the count of the caller's day reads that, so the ask is not
+  // counted twice, and after a restart its task is settled from the worker.
+  it("names the worker's op to the turn before the op is queued", async () => {
+    const { ctx } = makeCtx();
+    const order: string[] = [];
+    canonicalLoopEntry.mockImplementationOnce((op: { id: string }) => { order.push(`queued ${op.id}`); return storedOps.set(op.id, op); });
+    await runDelegationHandoff({ ...makeArgs(ctx), handedOff: (opId: string) => order.push(`named ${opId}`) } as never);
+    expect(order).toEqual(["named op_freeform_test", "queued op_freeform_test"]);
+  });
 });

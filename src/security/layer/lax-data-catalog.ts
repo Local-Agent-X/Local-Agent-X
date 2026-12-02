@@ -75,6 +75,13 @@ export const LAX_DATA_CATALOG: readonly LaxDataEntry[] = [
   // which also counts each one's turns for the day: removing a day's file
   // would give a caller its day's turns again.
   ...at("blocked", "records what other machines and apps asked your agent to do, which decides how many more turns each may start today", "mcp-serve-activity"),
+  // The tasks their asks answered with (mcp-serve/peer-task-store.ts): a
+  // rewritten record would hand a caller another reply, or another's task.
+  ...at("blocked", "holds the answers other machines and apps are sent when they check on what they asked your agent to do", "mcp-serve-tasks"),
+  // Who started each build when it was not you (auto-build/orchestrator/
+  // build-starters.ts): a removed entry would make a caller's build yours on
+  // its next resume, past that caller's limits and its revoke.
+  ...at("blocked", "decides whose builds the app's running builds are, and so which ones stop when you revoke a machine or app", "build-starters.json"),
   // The operator's grants for unsigned plugins (plugin-system/plugin-grants.ts),
   // given only through the operator-only grant route: an agent write here
   // would let it approve its own code into the app's process.

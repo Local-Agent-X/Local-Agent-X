@@ -59,17 +59,22 @@ import type { TurnStarter } from "../session/turn-starter.js";
 import {
   callerTurnClaims, isCallerThreadName, isOwnerOnlyCommand, runCallerTurn, type CallerRefusal, type CallerTurnEvent, type CallerTurnFailure,
 } from "../server/caller-turn.js";
-import type { ServePeer } from "./config.js";
+import { DEFAULT_PEER_TURNS_PER_DAY, peerTurnsPerDay, type ServePeer } from "./config.js";
 import { countPeerRefusal, recordPeerTurnEnded, recordPeerTurnStarted } from "./activity.js";
 import { peerLabel, peerSessionId } from "./peer-session.js";
 import { evictIdlePeerThreads, peerThreadsToMakeRoom } from "./peer-threads.js";
-import { abortIfStopped, closePeerTask, openPeerTask, peerTaskSessions, setPeerTaskStatus, waitForPeerTask, type PeerTask } from "./peer-tasks.js";
+import {
+  abortIfStopped, closePeerTask, notePeerTaskOp, openPeerTask, peerTaskSessions, setPeerTaskStatus, waitForPeerTask, type PeerTask,
+} from "./peer-tasks.js";
+import type { PeerTaskRecord } from "./peer-task-store.js";
 import { ASK_MESSAGE_MAX_CHARS, ASK_WAIT_MAX_SECONDS, type ServedCallScope } from "./rpc-server.js";
 
 export const PEER_TURN_LIMITS = {
   messageChars: ASK_MESSAGE_MAX_CHARS,
   replyChars: 32_000,
   turnsPerMinute: 20,
+  /** task_status and task_stop calls together, a minute (peer-task-tools.ts). */
+  taskCallsPerMinute: 60,
   /** Turns one peer may have running at once. */
   runningThreads: 2,
   /** Turns all peers together may have running at once. */
@@ -85,7 +90,7 @@ export const PEER_TURN_LIMITS = {
    *  the owner (a product call; src/mcp-serve/AGENTS.md "Owed"). */
   actedThreadKeepDays: 30,
   /** The default; a peer's own setting (`turnsPerDay`) overrides it. */
-  turnsPerDay: 200,
+  turnsPerDay: DEFAULT_PEER_TURNS_PER_DAY,
 } as const;
 
 /** How much of a failed turn's raw error this machine's log keeps. */
@@ -93,7 +98,7 @@ const LOGGED_ERROR_CHARS = 500;
 
 /** What the peer is told of a failed turn, by how it failed: never the raw
  *  error, which can name the provider, its sign-in or a path on this machine. */
-const FAILURE_WORDS: Record<CallerTurnFailure["kind"], string> = {
+export const PEER_FAILURE_WORDS: Record<CallerTurnFailure["kind"], string> = {
   provider: "The model on this machine could not finish the answer. Try again later.",
   stopped: "The turn was stopped on this machine.",
   security: "This machine stopped the turn for its security.",
@@ -116,13 +121,13 @@ export type PeerAskResult =
 const logger = createLogger("mcp-serve");
 
 /** A refusal as the peer receives it, counted (and now and then logged) for the user. */
-function refused(peer: ServePeer, r: CallerRefusal): PeerAskResult {
-  if (countPeerRefusal(peer, r.code)) logger.info(`[mcp-serve] refused an ask from peer ${peer.id}: ${r.code}`);
+export function refusePeer(peer: Pick<ServePeer, "id">, r: CallerRefusal): PeerAskResult {
+  if (countPeerRefusal(peer, r.code)) logger.info(`[mcp-serve] refused a call from peer ${peer.id}: ${r.code}`);
   return { status: "refused", code: r.code, error: r.error };
 }
 
 /** Who started a peer's turn, as the gates that decide by who asked read it. */
-export function peerStarter(peer: Pick<ServePeer, "kind" | "name">): TurnStarter {
+export function peerStarter(peer: Pick<ServePeer, "kind" | "name">): Extract<TurnStarter, { who: "other" }> {
   return { who: "other", by: peerLabel(peer) };
 }
 
@@ -181,13 +186,18 @@ export function maskForPeer(text: string, cap: number): string {
   return masked.length > cap ? `${masked.slice(0, cap)}\n\n[Cut at ${cap.toLocaleString("en-US")} characters.]` : masked;
 }
 
-/** Where a task stands, as the peer is told it. A failed turn sends its error
- *  alone: what it streamed before failing may be what came before a canary trip. */
+/** Where a task stands, as the peer is told it, from the task or its record.
+ *  A failed turn sends its error alone: what it streamed before failing may
+ *  be what came before a canary trip. */
+export function peerTaskResult(t: Pick<PeerTaskRecord, "task" | "thread" | "status" | "reply" | "error">): PeerAskResult {
+  const base = { task: t.task, thread: t.thread };
+  if (t.status === "done") return { status: "done", ...base, reply: t.reply ?? "" };
+  if (t.status === "failed") return { status: "failed", ...base, error: t.error ?? PEER_FAILURE_WORDS.internal };
+  return { status: t.status, ...base };
+}
+
 function resultOf(task: PeerTask): PeerAskResult {
-  const base = { task: task.id, thread: task.thread };
-  if (task.status === "done") return { status: "done", ...base, reply: task.reply };
-  if (task.status === "failed") return { status: "failed", ...base, error: task.error ?? FAILURE_WORDS.internal };
-  return { status: task.status, ...base };
+  return peerTaskResult({ ...task, task: task.id });
 }
 
 /** The turn's events, gathered into the task, and its end. Only its text is
@@ -204,18 +214,17 @@ function gather(peer: ServePeer, task: PeerTask, release: () => void): { send: (
     try {
       if (failure && !task.stopped) {
         logger.warn(`[mcp-serve] peer ${peer.id}'s turn ${task.id} failed (${failure.kind}): ${maskForPeer(failure.message, LOGGED_ERROR_CHARS)}`);
-        task.error = FAILURE_WORDS[failure.kind];
+        task.error = PEER_FAILURE_WORDS[failure.kind];
       }
       if (!task.error) task.reply = maskForPeer(reply.value.trim(), PEER_TURN_LIMITS.replyChars);
     } finally {
       release();
-      closePeerTask(task);
       try {
         recordPeerTurnEnded(peer, { task: task.id, thread: task.thread, outcome: task.error ? "failed" : "done", replyChars: task.reply.length });
       } catch (e) {
         logger.warn(`[mcp-serve] could not record the end of a peer turn: ${(e as Error).message}`);
       }
-      setPeerTaskStatus(task, task.error ? "failed" : "done");
+      closePeerTask(task, task.error ? "failed" : "done");
     }
   };
   return { send, end };
@@ -247,7 +256,7 @@ async function startPeerTurn(ctx: ServerContext, peer: ServePeer, ask: AskArgs, 
   }, peerTaskSessions(peer.id));
   if (room === null) return tooManyConversations();
   const taskId = `ptask_${randomBytes(12).toString("hex")}`;
-  const turnsPerDay = peer.turnsPerDay ?? PEER_TURN_LIMITS.turnsPerDay;
+  const turnsPerDay = peerTurnsPerDay(peer);
   if (!recordPeerTurnStarted(peer, { task: taskId, thread, messageChars: ask.message.length }, turnsPerDay)) {
     return { status: 429, code: "daily_limit", error: `You have had the ${turnsPerDay} turns this machine takes from you in a day. Try again tomorrow.` };
   }
@@ -263,13 +272,13 @@ async function startPeerTurn(ctx: ServerContext, peer: ServePeer, ask: AskArgs, 
  */
 export async function askPeer(ctx: ServerContext, peer: ServePeer, args: Record<string, unknown>, scope: ServedCallScope): Promise<PeerAskResult> {
   const ask = readAskArgs(args);
-  if ("code" in ask) return refused(peer, ask);
+  if ("code" in ask) return refusePeer(peer, ask);
   const thread = ask.thread ?? `t-${randomBytes(4).toString("hex")}`;
   const sessionId = peerSessionId(peer, thread);
   // The claim first: its rate is what bounds how often a peer makes the
   // thread count below read the session list.
   const release = claimTurn(peer.id, sessionId);
-  if (typeof release !== "function") return refused(peer, release);
+  if (typeof release !== "function") return refusePeer(peer, release);
   // Until the task is open, nothing else gives the claim back: a refusal or
   // a throw here must, or the peer (and, past three, every peer) is locked out.
   let opened: PeerTask | CallerRefusal | null = null;
@@ -282,7 +291,7 @@ export async function askPeer(ctx: ServerContext, peer: ServePeer, args: Record<
     logger.info(`[mcp-serve] refused an ask from peer ${peer.id}: this machine stopped serving it before its turn started`);
     return { status: "refused", code: NOT_SERVED.code, error: NOT_SERVED.error };
   }
-  if ("code" in opened) return refused(peer, opened);
+  if ("code" in opened) return refusePeer(peer, opened);
   const task = opened;
   const { send, end } = gather(peer, task, release);
   runCallerTurn({
@@ -296,9 +305,11 @@ export async function askPeer(ctx: ServerContext, peer: ServePeer, args: Record<
     bridgeContext: peerContext(peer, thread),
     maxHistory: 30,
     sessionTitle: `${peerLabel(peer)}: ${thread}`,
-    startedBy: peerStarter(peer),
+    // The peer and the task too, so the work the turn hands on counts
+    // against the peer's day and stops with it (handed-on-admission.ts).
+    startedBy: { ...peerStarter(peer), peerId: peer.id, peerTask: task.id },
     turnAbort: task.turnAbort,
-  }, send, { everyEvent: () => abortIfStopped(task) })
+  }, send, { everyEvent: () => abortIfStopped(task), opStarted: (opId) => notePeerTaskOp(task, opId) })
     .then(end, (e) => end({ kind: "internal", message: (e as Error).message }))
     .catch((e) => logger.warn(`[mcp-serve] a peer turn's end could not be handled: ${(e as Error).message}`));
   await waitForPeerTask(task, ask.waitMs, scope.progress);

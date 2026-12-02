@@ -33,12 +33,20 @@ export interface ServePeer {
   tokenHash: string;
   createdAt: string;
   /** Turns it may start in a day, when the user changed it from the default
-   *  (mcp-serve/peer-turn.ts PEER_TURN_LIMITS.turnsPerDay). */
+   *  (DEFAULT_PEER_TURNS_PER_DAY). The work its turns hand on counts too. */
   turnsPerDay?: number;
 }
 
 /** The most turns a day the setting may give one peer. */
 export const MAX_PEER_TURNS_PER_DAY = 10_000;
+/** Turns a peer may start in a day unless its own setting says otherwise:
+ *  its `ask` turns and every run they hand on. The owner's answer, 2026-12-01. */
+export const DEFAULT_PEER_TURNS_PER_DAY = 200;
+
+/** The turns a day this peer may start. */
+export function peerTurnsPerDay(peer: Pick<ServePeer, "turnsPerDay">): number {
+  return peer.turnsPerDay ?? DEFAULT_PEER_TURNS_PER_DAY;
+}
 
 export interface McpServeConfig {
   enabled: boolean;
@@ -108,14 +116,18 @@ export function peerServing(config: McpServeConfig, port: number, peer: Pick<Ser
  * a rename that a reader holding the file blocks for a moment (the browser
  * egress worker reads it too), readable by this user only. A peer the new
  * settings no longer serve (revoked, or serving turned off) has its running
- * turns stopped: its token stops working on the next request, and what it
- * already started does not run on.
+ * turns stopped, the runs they handed on cancelled (ops and builds, found by
+ * their stamp) and the background programs started in its threads ended: its
+ * token stops working on the next request, and none of that runs on.
  */
 export function writeMcpServeConfig(config: McpServeConfig, dataDir: string = getLaxDir()): void {
   const path = mcpServeConfigPath(dataDir);
+  const before = readMcpServeConfig(dataDir);
   mkdirSync(dirname(path), { recursive: true });
   atomicWriteFileSync(path, JSON.stringify(config, null, 2), { mode: 0o600 });
-  stopPeerTasks((peerId) => config.enabled && config.peers.some((p) => p.id === peerId), "This machine stopped serving you, so the turn was stopped.");
+  const served = (peerId: string) => config.enabled && config.peers.some((p) => p.id === peerId);
+  const dropped = before.enabled ? before.peers.filter((p) => !served(p.id)).map((p) => p.id) : [];
+  stopPeerTasks(served, "This machine stopped serving you, so the turn was stopped.", dropped);
   // A revoked peer's refusal counts go with it; turning serving off keeps them.
   forgetPeerRefusals((peerId) => config.peers.some((p) => p.id === peerId));
 }

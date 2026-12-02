@@ -340,9 +340,18 @@ export function adoptSession(
  * delete the folder (2026-11-26).
  */
 export function killSessionsStartedBy(startedBy: string): number {
+  return killSessionsWhere((s) => s.startedBy === startedBy);
+}
+
+/**
+ * End every running background program `match` picks by who started it and
+ * when, and say how many: the programs an approved caller's turns started,
+ * when this machine stops serving it or it stops a task (mcp-serve/handed-on-work.ts).
+ */
+export function killSessionsWhere(match: (session: Pick<ProcessSession, "startedBy" | "startedAt">) => boolean): number {
   let ended = 0;
   for (const s of SESSIONS.values()) {
-    if (s.startedBy !== startedBy || s.exitedAt !== null) continue;
+    if (s.exitedAt !== null || !match(s)) continue;
     killSession(s);
     ended++;
   }

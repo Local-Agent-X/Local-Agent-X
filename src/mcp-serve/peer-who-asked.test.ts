@@ -42,7 +42,7 @@ import { createAgentTools } from "../agents/tools.js";
 import { createPersonalAgent } from "../agents/personal.js";
 import "../agents/personal-runs.js";
 import { registerAgentRunDriver, _resetAgentRunDriverForTest, type AgentRunDriverRequest } from "../agents/runtime.js";
-import { agentRunLineage, createAgentOperation } from "../canonical-loop/agent-runner/run.js";
+import { agentRunLineage, createAgentOperation } from "../canonical-loop/public/test-surface.js";
 import { agentWakeupTool } from "../tools/issue-tools/agent-wakeup.js";
 
 const own = (path: string): string => `http://127.0.0.1:${getRuntimeConfig().port}${path}`;

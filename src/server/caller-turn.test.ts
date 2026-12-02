@@ -186,4 +186,16 @@ describe("how the turn ended", () => {
     await runCallerTurn(turn("caller-h"), () => {}, { everyEvent: () => { calls++; } });
     expect(calls).toBe(4);
   });
+
+  // A turn that hands the message to a background worker in place of
+  // answering it ran as the worker's op: the adapter hears it as the turn's
+  // op, and the turn's own end is still read from its events, not the worker.
+  it("tells the adapter the op of a worker the turn handed its message to, as the turn's op", async () => {
+    turns.events = [{ type: "stream", delta: "Starting on it." }];
+    const seen: string[] = [];
+    const failure = await runCallerTurn(turn("caller-d"), () => {}, { opStarted: (opId) => seen.push(opId) });
+    (turns.calls[0].handedOff as (opId: string) => void)("op_freeform_worker");
+    expect(seen).toEqual(["op_freeform_worker"]);
+    expect(failure).toBeNull();
+  });
 });

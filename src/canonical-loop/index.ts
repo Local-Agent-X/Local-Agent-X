@@ -100,6 +100,9 @@ export {
   setLaneCapConfigReader,
   wakeExecutionPlacement,
   rebuildDependencyScheduling,
+  registerCallerWorkAdmission,
+  type CallerWorkAdmission,
+  type LaunchRefusal,
 } from "./scheduler.js";
 
 export {

@@ -36,7 +36,7 @@ import { parkStoppedChunk } from "./stopped-run.js";
 import { parkLeftoverChanges } from "../loop/tree-set-aside.js";
 import { landedUnrecorded } from "../loop/carry-over.js";
 import type { FinishProgress } from "../finish-gates/fix-chunk.js";
-import { opStarterStamp } from "../../ops/op-starter.js";
+import { buildStarterOf } from "./build-starters.js";
 import type { OpStartedByOther } from "../../ops/types.js";
 
 const logger = createLogger("auto-build.orchestrator.resume");
@@ -151,7 +151,7 @@ function tryResumeOne(projectDir: string, sessionId: string): { outcome: ResumeO
   // phase === "starting" or "running" — try to resume from resumeAtChunk
   let started: SavedStart;
   try {
-    started = startFromSavedState(s, sessionId);
+    started = startFromSavedState(s, projectDir, sessionId);
   } catch (e) {
     state.write(state.markAbandoned(s, `resume failed: ${(e as Error).message}`));
     unregister(projectDir);
@@ -183,17 +183,22 @@ export type SavedStart =
  * chunk's kept work and round (moved onto its branch first when a quit or a
  * crash left it in the tree), and its finish checks' place. The one start for
  * the boot resume, build_plan_resume and the card's Resume (run-control.ts).
- * A paused build keeps its id, so its card goes on.
+ * A paused build keeps its id, so its card goes on. `readFrom` is the folder
+ * the state file was read from (the registry's entry, or the folder asked
+ * for), which the file's own contents cannot change.
  */
 export function startFromSavedState(
-  s: state.OrchestratorState, sessionId: string, requestedStartingChunk?: number, resumedBy?: OpStartedByOther,
+  s: state.OrchestratorState, readFrom: string, sessionId: string, requestedStartingChunk?: number, resumedBy?: OpStartedByOther,
 ): SavedStart {
   const saved = readSavedRun(s, requestedStartingChunk);
   if (saved.kind === "invalid") return saved;
   if (saved.kept) logger.info(`[resume] ${s.projectDir}: ${saved.kept}`);
   // A build someone else started stays theirs, whoever resumes it; one
-  // someone else resumes is theirs from then on.
-  const startedBy = opStarterStamp(s.startedBy) ?? resumedBy;
+  // someone else resumes is theirs from then on. Who started it is read from
+  // the data dir, never from the state file the agent can write, by the folder
+  // the file was read from: a file rewritten to name another folder and
+  // another id still finds its starter.
+  const startedBy = buildStarterOf(readFrom, s.opId) ?? resumedBy;
   const kick = startOrchestration({
     sessionId,
     projectDir: s.projectDir,

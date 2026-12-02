@@ -24,3 +24,6 @@ export type { CanonicalMessage } from "../contract-types.js";
 // An agent's activity test (agents/activity.test.ts) writes an op's messages
 // as a run would have, then reads them back as steps.
 export { appendOpMessage } from "../store.js";
+// The peer who-asked test (mcp-serve/peer-who-asked.test.ts) makes an agent
+// run's op the way the agent runner makes it, to read who started it.
+export { agentRunLineage, createAgentOperation } from "../agent-runner/run.js";

@@ -24,7 +24,9 @@ import { appendTurnToSession } from "./append-turn.js";
 import { opStarterStamp } from "../../ops/op-starter.js";
 import type { TurnStarter } from "../../session/turn-starter.js";
 
-async function submitDelegationOp(message: string, sessionId: string, ingressKey?: string, startedBy?: TurnStarter): Promise<{ opId: string }> {
+async function submitDelegationOp(
+  message: string, sessionId: string, ingressKey?: string, startedBy?: TurnStarter, handedOff?: (opId: string) => void,
+): Promise<{ opId: string }> {
   const lane = "build" as const;
   // This op registers no per-op adapter: it rides the lane default, which
   // server/canonical-loop-bootstrap.ts sets to the Anthropic adapter for every
@@ -69,6 +71,9 @@ async function submitDelegationOp(message: string, sessionId: string, ingressKey
   // (ops/op-starter.ts): someone else's message hands off someone else's work.
   const stamp = opStarterStamp(startedBy);
   if (stamp) op.startedBy = stamp;
+  // Before the op can launch: a caller's turn names it as the op it ran as,
+  // which the scheduler's count of the caller's day reads (mcp-serve/handed-on-admission.ts).
+  handedOff?.(opId);
   if (ingressKey) {
     const admitted = tryWithOpLock(opId, () => {
       if (readOp(opId)) return true;
@@ -116,6 +121,8 @@ interface DelegationHandoffArgs {
   ingressKey?: string;
   /** Who sent the message; absent means the app posted it. */
   startedBy?: TurnStarter;
+  /** RunChatTurnArgs.handedOff. */
+  handedOff?: (opId: string) => void;
 }
 
 interface DelegationHandoffResult {
@@ -133,11 +140,11 @@ interface DelegationHandoffResult {
  * event. Caller is expected to short-circuit (`return true`) afterwards.
  */
 export async function runDelegationHandoff(args: DelegationHandoffArgs): Promise<DelegationHandoffResult> {
-  const { message, sessionId, prepared, ctx, session, requestRole, sseSink, ingressKey, startedBy } = args;
+  const { message, sessionId, prepared, ctx, session, requestRole, sseSink, ingressKey, startedBy, handedOff } = args;
 
   const { linkDecisionToOpId } = await import("../../routing/index.js");
 
-  const { opId } = await submitDelegationOp(message, sessionId, ingressKey, startedBy);
+  const { opId } = await submitDelegationOp(message, sessionId, ingressKey, startedBy, handedOff);
   // Link the decision entry to this opId so the UI's "Stay inline"
   // button can find + override it later. Saves the full message too
   // so we can re-submit on override.

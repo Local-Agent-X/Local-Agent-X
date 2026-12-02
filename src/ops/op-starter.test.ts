@@ -5,6 +5,9 @@ import { describe, expect, it } from "vitest";
 import { writeOp } from "./op-store.js";
 import { LINEAGE_UNREADABLE, forgetWorkStarter, noteWorkStarter, opStarterStamp, rootStarterOf } from "./op-starter.js";
 import type { Op } from "./types.js";
+import { delegationFrom } from "./delegation.js";
+import { acquireTurn, releaseTurn } from "../session/turn-lock.js";
+import { recordTurnStarter } from "../session/turn-starter.js";
 
 let k = 0;
 function opOnRecord(over: Partial<Op> = {}): Op {
@@ -72,5 +75,22 @@ describe("opStarterStamp", () => {
     expect(opStarterStamp({ who: "owner" })).toBeUndefined();
     expect(opStarterStamp({ who: "app" })).toBeUndefined();
     expect(opStarterStamp(null)).toBeUndefined();
+  });
+
+  // The caller and its ask travel with the work, so the work counts against
+  // the caller's day and stops with it (mcp-serve/handed-on-admission.ts,
+  // handed-on-work.ts).
+  it("keeps the approved caller and its task an ask names, and nothing else, from the turn on down", () => {
+    const asked = { ...SAM, peerId: "peer_1", peerTask: "ptask_1" };
+    expect(opStarterStamp({ ...asked, extra: "dropped" } as never)).toEqual(asked);
+    expect(rootStarterOf(opOnRecord({ parentOpId: opOnRecord({ startedBy: asked }).id }).id)).toEqual(asked);
+    const session = `peer-starter-${process.pid}-${k++}`;
+    acquireTurn(session, new AbortController());
+    try {
+      recordTurnStarter(session, asked);
+      expect(delegationFrom(session).startedBy).toEqual(asked);
+    } finally {
+      releaseTurn(session);
+    }
   });
 });

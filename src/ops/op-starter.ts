@@ -32,9 +32,17 @@ export const LINEAGE_UNREADABLE = "unreadable" as const;
 /** Who started the work, as rootStarterOf answers it. */
 export type RootStarter = OpStartedByOther | null | typeof LINEAGE_UNREADABLE;
 
-/** `starter` as an op records it: only someone other than the owner is recorded. */
-export function opStarterStamp(starter: { who: string; by?: string } | null | undefined): OpStartedByOther | undefined {
-  return starter?.who === "other" && typeof starter.by === "string" ? { who: "other", by: starter.by } : undefined;
+/** `starter` as an op records it: only someone other than the owner is
+ *  recorded, with the approved caller and its task when an `ask` started it. */
+export function opStarterStamp(
+  starter: { who: string; by?: string; peerId?: string; peerTask?: string } | null | undefined,
+): OpStartedByOther | undefined {
+  if (starter?.who !== "other" || typeof starter.by !== "string") return undefined;
+  return {
+    who: "other", by: starter.by,
+    ...(typeof starter.peerId === "string" ? { peerId: starter.peerId } : {}),
+    ...(typeof starter.peerTask === "string" ? { peerTask: starter.peerTask } : {}),
+  };
 }
 
 /** Work with an op id and no op record, by id: who started it, while it runs. */

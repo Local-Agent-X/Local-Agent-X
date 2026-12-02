@@ -361,7 +361,7 @@ export async function runChatTurn(args: RunChatTurnArgs): Promise<void> {
       // simply live after the lock for every path.
       announceProvider();
       const handoff = await runDelegationHandoff({
-        message, sessionId, prepared, ctx, session, requestRole, sseSink, ingressKey: args.ingressKey, startedBy: args.startedBy,
+        message, sessionId, prepared, ctx, session, requestRole, sseSink, ingressKey: args.ingressKey, startedBy: args.startedBy, handedOff: args.handedOff,
       });
       if (handoff.onEventInstalled) onEventInstalled = true;
       if (handoff.doneEmitted) doneEmitted = true;

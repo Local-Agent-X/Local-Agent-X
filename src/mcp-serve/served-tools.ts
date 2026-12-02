@@ -1,17 +1,19 @@
 // The served tools as a caller receives them: each call, already checked by
 // the listener (the peer's token) and rpc-server.ts (a served tool, its
 // arguments an object), is run for that peer and answered as an MCP tool
-// result. The answer is text a model reads first: a short header with the
+// result: `ask` (peer-turn.ts), and task_status and task_stop on the
+// caller's own tasks (peer-task-tools.ts), all three in the same shape. The answer is text a model reads first: a short header with the
 // status, then the reply. `structuredContent` carries the header's fields and
 // the reply's length, never the reply itself, which is sent once, in the text.
 import type { ServerContext } from "../server-context.js";
 import { askPeer, type PeerAskResult } from "./peer-turn.js";
+import { peerTaskStatus, stopPeerTaskFor } from "./peer-task-tools.js";
 import type { ServedToolResult, ServedToolRunner } from "./rpc-server.js";
 
 const text = (body: string, structured: Record<string, unknown>, isError = false): ServedToolResult =>
   ({ content: [{ type: "text", text: body }], structuredContent: structured, ...(isError ? { isError: true } : {}) });
 
-/** `ask`'s answer as a tool result. */
+/** The answer of `ask`, task_status or task_stop as a tool result. */
 export function askToolResult(r: PeerAskResult): ServedToolResult {
   switch (r.status) {
     case "refused": return text(`Refused (${r.code}): ${r.error}`, r, true);
@@ -30,7 +32,10 @@ export function askToolResult(r: PeerAskResult): ServedToolResult {
 /** The runner the serve listener calls, over the server's context. */
 export function servedTools(getCtx: () => ServerContext): ServedToolRunner {
   return async (peer, name, args, scope) => {
-    if (name === "ask") return askToolResult(await askPeer(getCtx(), peer, args, scope));
-    return text("This machine does not run this tool yet.", { status: "refused", code: "not_served" }, true);
+    switch (name) {
+      case "ask": return askToolResult(await askPeer(getCtx(), peer, args, scope));
+      case "task_status": return askToolResult(await peerTaskStatus(peer, args));
+      case "task_stop": return askToolResult(await stopPeerTaskFor(peer, args));
+    }
   };
 }

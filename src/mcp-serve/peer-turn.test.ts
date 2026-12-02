@@ -97,7 +97,7 @@ describe("the turn a peer starts", () => {
   it("gets the peer's text wrapped as outside content, started by the peer, never the owner, and told who wrote it", async () => {
     answerTurns("Done: three files.");
     const office = peer();
-    const r = await ask(ctx(), office, { message: "List my Downloads folder", thread: "weekly" });
+    const r = await ask(ctx(), office, { message: "List my Downloads folder", thread: "weekly" }) as Extract<PeerAskResult, { status: "done" }>;
     expect(r).toMatchObject({ status: "done", thread: "weekly", reply: "Done: three files." });
     const args = vi.mocked(runChatTurn).mock.calls[0][0];
     expect(args.sessionId).toBe(peerSessionId(office, "weekly"));
@@ -105,7 +105,7 @@ describe("the turn a peer starts", () => {
     expect(args.message).toMatch(/^<<<EXTERNAL_UNTRUSTED_CONTENT id="[0-9a-f]+">>>/);
     expect(args.message).toContain("source: peer:Office PC");
     expect(args.message).toContain("List my Downloads folder");
-    expect(args.startedBy).toEqual({ who: "other", by: "Agent X on Office PC" });
+    expect(args.startedBy).toEqual({ who: "other", by: "Agent X on Office PC", peerId: office.id, peerTask: r.task });
     expect(args.requestRole).toBe("operator");
     expect(args.sessionTitle).toBe("Agent X on Office PC: weekly");
     expect(args.bridgeContext).toContain(`the thread "weekly" that Agent X on Office PC holds with you`);
@@ -118,9 +118,10 @@ describe("the turn a peer starts", () => {
 
   it("an app on this computer is named as one, in the same shape", async () => {
     answerTurns("ok");
-    await ask(ctx(), peer({ kind: "local-app", name: "Staff Hub" }), { message: "hello", thread: "front-desk" });
+    const hub = peer({ kind: "local-app", name: "Staff Hub" });
+    const r = await ask(ctx(), hub, { message: "hello", thread: "front-desk" }) as Extract<PeerAskResult, { status: "done" }>;
     const args = vi.mocked(runChatTurn).mock.calls[0][0];
-    expect(args.startedBy).toEqual({ who: "other", by: "Staff Hub on this computer" });
+    expect(args.startedBy).toEqual({ who: "other", by: "Staff Hub on this computer", peerId: hub.id, peerTask: r.task });
     expect(args.message).toContain("source: peer:Staff Hub");
     expect(args.bridgeContext).toContain("an app on this computer that the user approved");
     clearExternalIngestion(args.sessionId);

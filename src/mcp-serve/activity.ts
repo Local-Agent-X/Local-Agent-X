@@ -1,10 +1,13 @@
 // What other machines and apps had this machine's agent do: one row when a
-// peer's turn starts and one when it ends, kept so the user can see it (the
-// serving panel) and so a peer's turns per day are counted across restarts.
+// peer's turn starts and one when it ends, and one when a run its turn handed
+// on starts (a worker, a sub-agent; handed-on-admission.ts), kept so the user
+// can see it (the serving panel) and so a peer's turns per day, the handed-on
+// runs among them, are counted across restarts.
 //
 // A row names the peer by its id, the thread and the task, and says how the
-// turn ended, with sizes in characters. It never holds the message or the
-// reply: the thread itself (a chat in the user's list) is where those are.
+// turn ended, with sizes in characters; a handed-on run's row names its op.
+// It never holds the message or the reply: the thread itself (a chat in the
+// user's list) is where those are.
 //
 // One fsynced JSONL file per local day under `<lax data dir>/mcp-serve-activity/`,
 // appended under a lock (persistence/durable-jsonl.ts), so the count and the
@@ -25,9 +28,12 @@ export type PeerTurnOutcome = "done" | "failed";
 export interface PeerActivity {
   at: string;
   peerId: string;
-  event: "started" | "ended";
+  /** `handed_on`: a run the peer's turn `task` handed on started, op `op`. */
+  event: "started" | "ended" | "handed_on";
   task: string;
   thread: string;
+  /** The handed-on run's op, on `handed_on`. */
+  op?: string;
   /** The message's length, on a start. */
   messageChars?: number;
   /** On an end. */
@@ -55,8 +61,14 @@ function localDay(ms: number): string {
 
 function isActivity(v: unknown): v is PeerActivity {
   const a = v as PeerActivity;
-  return !!a && typeof a.at === "string" && typeof a.peerId === "string" && (a.event === "started" || a.event === "ended")
-    && typeof a.task === "string" && typeof a.thread === "string";
+  return !!a && typeof a.at === "string" && typeof a.peerId === "string"
+    && (a.event === "started" || a.event === "ended" || a.event === "handed_on")
+    && typeof a.task === "string" && typeof a.thread === "string" && (a.op === undefined || typeof a.op === "string");
+}
+
+/** The turns the peer started in a day's rows: its asks and the runs they handed on. */
+function turnsIn(rows: readonly PeerActivity[], peerId: string): number {
+  return rows.filter((r) => r.peerId === peerId && r.event !== "ended").length;
 }
 
 /** Today's file, starting it (and sweeping days past KEEP_DAYS) when it is new. */
@@ -81,9 +93,40 @@ function todaysFile(): string {
  */
 export function recordPeerTurnStarted(peer: Pick<ServePeer, "id">, turn: { task: string; thread: string; messageChars: number }, turnsPerDay: number): boolean {
   const row: PeerActivity = { at: new Date(now()).toISOString(), peerId: peer.id, event: "started", ...turn };
-  const written = updateDurableJsonl(todaysFile(), isActivity, (rows) =>
-    rows.filter((r) => r.peerId === peer.id && r.event === "started").length >= turnsPerDay ? null : row);
+  const written = updateDurableJsonl(todaysFile(), isActivity, (rows) => turnsIn(rows, peer.id) >= turnsPerDay ? null : row);
   return written.appended;
+}
+
+/** The local day before today, by the calendar, so a day of 23 or 25 hours is not skipped. */
+function yesterday(): string {
+  const d = new Date(now());
+  d.setDate(d.getDate() - 1);
+  return localDay(d.getTime());
+}
+
+const countsOp = (peerId: string, op: string) => (r: PeerActivity) => r.peerId === peerId && r.event === "handed_on" && r.op === op;
+
+/**
+ * Record that a run a peer's turn handed on starts, as one of the peer's
+ * turns for the day, unless the peer has had `turnsPerDay` today already:
+ * then nothing is written and the answer is false. A run already counted
+ * today or yesterday (started again after a retry, a restart, or a wait for a
+ * lock or a placement across midnight) is not counted twice; one started
+ * again more than a day after it was counted is counted again.
+ */
+export function recordPeerWorkStarted(peer: Pick<ServePeer, "id">, work: { op: string; task: string; thread: string }, turnsPerDay: number): boolean {
+  const row: PeerActivity = { at: new Date(now()).toISOString(), peerId: peer.id, event: "handed_on", task: work.task, thread: work.thread, op: work.op };
+  const counted = countsOp(peer.id, work.op);
+  const before = join(activityDir(), `${yesterday()}.jsonl`);
+  if (existsSync(before) && readDurableJsonl(before, isActivity).some(counted)) return true;
+  let admitted = false;
+  updateDurableJsonl(todaysFile(), isActivity, (rows) => {
+    if (rows.some(counted)) { admitted = true; return null; }
+    if (turnsIn(rows, peer.id) >= turnsPerDay) return null;
+    admitted = true;
+    return row;
+  });
+  return admitted;
 }
 
 /** Record how a peer's turn ended. */

@@ -18,6 +18,8 @@ import { getRuntimeConfig, workspaceRoot } from "../config.js";
 import type { ProviderId } from "../providers/provider-ids.js";
 import { isLocalModelQualificationBoot } from "../qualification-boot.js";
 import { OTAManager } from "../ota-update.js";
+import { registerCallerWorkAdmission } from "../canonical-loop/index.js";
+import { admitHandedOnWork } from "../mcp-serve/handed-on-admission.js";
 
 const bootLogger = createLogger("server.index");
 
@@ -54,6 +56,21 @@ async function wireDesktopBridge(chatWs: Pick<ReturnType<typeof createHttpServer
   initHistoryRecorder();
 }
 
+/** Auto-resume any orchestrator runs that were in flight when LAX last
+ *  died. Fire-and-forget — never blocks boot. Skips when no in-flight
+ *  registry entries exist (the common case). */
+async function resumeInterruptedBuilds(): Promise<void> {
+  try {
+    const { resumeOrchestrationsAtBoot } = await import("../auto-build/orchestrator/resume.js");
+    const report = await resumeOrchestrationsAtBoot();
+    if (report.attempted > 0) {
+      bootLogger.info(`[orchestrator-resume] scanned ${report.attempted}: ${report.resumed} resumed, ${report.waiting} waiting, ${report.abandoned} abandoned, ${report.cleared} cleared, ${report.skipped} skipped`);
+    }
+  } catch (e) {
+    bootLogger.warn(`[orchestrator-resume] scan failed: ${(e as Error).message}`);
+  }
+}
+
 export async function startServer(config: LAXConfig) {
   // Per-phase boot timing. Boot has crept up to 60-90s on developer
   // machines and we kept guessing which phase. Now every blocking
@@ -88,6 +105,12 @@ export async function startServer(config: LAXConfig) {
     }
   });
 
+  // Before anything can queue an op (the build resume below, the recovery
+  // sweep, a job): a run an approved caller's turn handed on counts against
+  // the caller's day and never starts once it is no longer served. Until this
+  // line such a run fails rather than run uncounted (canonical-loop/scheduler.ts).
+  registerCallerWorkAdmission(admitHandedOnWork);
+
   const services = await phase("bootstrapServices", () => bootstrapServices(config));
   const { security, publicDir, dataDir, toolPolicy, rbac, agentSync, sessionStore, memoryIndex, memoryManager, secretsStore, cronService, integrations } = services;
 
@@ -113,20 +136,7 @@ export async function startServer(config: LAXConfig) {
   // active voice session at its next turn boundary (never cutting off a reply).
   setVoiceProactiveSpeaker(speakToActiveVoice);
 
-  // Auto-resume any orchestrator runs that were in flight when LAX last
-  // died. Fire-and-forget — never blocks boot. Skips when no in-flight
-  // registry entries exist (the common case).
-  void (async () => {
-    try {
-      const { resumeOrchestrationsAtBoot } = await import("../auto-build/orchestrator/resume.js");
-      const report = await resumeOrchestrationsAtBoot();
-      if (report.attempted > 0) {
-        bootLogger.info(`[orchestrator-resume] scanned ${report.attempted}: ${report.resumed} resumed, ${report.waiting} waiting, ${report.abandoned} abandoned, ${report.cleared} cleared, ${report.skipped} skipped`);
-      }
-    } catch (e) {
-      bootLogger.warn(`[orchestrator-resume] scan failed: ${(e as Error).message}`);
-    }
-  })();
+  void resumeInterruptedBuilds();
 
   const tools = await phase("bootstrapTools", () => bootstrapTools({ secretsStore, cronService, memoryIndex, dataDir, toolPolicy }));
   const { allAgentTools, bridgeTools, toolRegistry, activeOnEventBySession, activeBrowserSessionIdRef, activeRuntimeBySession } = tools;

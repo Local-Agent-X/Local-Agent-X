@@ -29,6 +29,45 @@ import { recoverRejectedExecutionLaunch } from "./execution-launch-recovery.js";
 import { DependencySchedulerCoordinator } from "./dependency-scheduler.js";
 
 const logger = createLogger("canonical-loop.scheduler");
+
+/** Why an op may not launch, as its failure says it. */
+export interface LaunchRefusal { code: string; message: string }
+
+/** Whether a run an approved caller's turn handed on may start: null when it may. */
+export type CallerWorkAdmission = (op: Op) => LaunchRefusal | null;
+
+let callerWorkAdmission: CallerWorkAdmission | null = null;
+
+/**
+ * The check every op whose stamp names an approved caller
+ * (Op.startedBy.peerId) passes right before it launches, registered by the
+ * module that serves callers (mcp-serve/handed-on-admission.ts) at boot, so
+ * this loop never imports it. Answers the unregistering function.
+ */
+export function registerCallerWorkAdmission(check: CallerWorkAdmission): () => void {
+  callerWorkAdmission = check;
+  return () => { if (callerWorkAdmission === check) callerWorkAdmission = null; };
+}
+
+/**
+ * Null when `op` may launch as far as who started it goes. A caller's run
+ * fails closed, that op alone: with no check registered it would run
+ * uncounted, and a check that throws (its count's log unwritable, a lock
+ * timeout) must not stop the scheduler, which would leave the op at the head
+ * of the queue and every op behind it, the owner's included, unlaunched.
+ */
+function admitCallerWork(op: Op): LaunchRefusal | null {
+  if (typeof op.startedBy?.peerId !== "string") return null;
+  if (!callerWorkAdmission) {
+    return { code: "caller_admission_unregistered", message: "This machine could not count this work against the caller that started it, so it was not run." };
+  }
+  try {
+    return callerWorkAdmission(op);
+  } catch (error) {
+    logger.error(`caller admission failed for ${op.id}: ${(error as Error).message}`);
+    return { code: "caller_count_unavailable", message: "This machine could not count this work against the caller that started it, so it was not run." };
+  }
+}
 const defaultExecutionBackendResolver = resolveRegisteredExecutionBackend;
 let resolveExecutionBackend = defaultExecutionBackendResolver;
 
@@ -206,6 +245,10 @@ export function pumpScheduler(): void {
       if (applyPreLeaseCancel(op)) { queue.splice(i, 1); continue; }
       const dependencyDisposition = dependencyCoordinator.gate(op);
       if (dependencyDisposition !== "runnable") { queue.splice(i, 1); continue; }
+      // A run an approved caller's turn handed on counts against its day, and
+      // never starts once the caller is no longer served (admitCallerWork).
+      const refusal = admitCallerWork(op);
+      if (refusal) { queue.splice(i, 1); failLaunch(op, refusal.code, refusal.message); continue; }
       let backend: ExecutionBackend;
       let placement;
       try {
@@ -312,12 +355,13 @@ async function launch(
 
 function failPlacement(op: Op, error: Error): void {
   logger.error(`execution placement failed for ${op.id}: ${error.message}`);
-  emit(op.id, "error", {
-    code: "execution_placement_invalid",
-    message: error.message,
-    retryable: false,
-  });
-  try { transitionOp(op, "failed", "execution_placement_invalid"); }
+  failLaunch(op, "execution_placement_invalid", error.message);
+}
+
+/** End a queued op that may not launch: failed, with why. */
+function failLaunch(op: Op, code: string, message: string): void {
+  emit(op.id, "error", { code, message, retryable: false });
+  try { transitionOp(op, "failed", code); }
   catch (transitionError) {
     if (!(transitionError instanceof IllegalTransitionError)) throw transitionError;
   }

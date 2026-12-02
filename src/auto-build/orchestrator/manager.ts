@@ -44,6 +44,7 @@ import { updateAppBuildWorkflow } from "../workflow-state.js";
 import { OP_TYPE } from "../../ops/op-types.js";
 import type { FinishProgress } from "../finish-gates/fix-chunk.js";
 import { endStoppedRun, type BuildStop } from "./stopped-run.js";
+import { keepBuildStarter } from "./build-starters.js";
 
 const logger = createLogger("auto-build.orchestrator");
 
@@ -142,8 +143,12 @@ export function startOrchestration(opts: StartOrchestrationOptions): StartOrches
     landedChunks: opts.landedChunks,
     finish: opts.finishProgress,
     planChunks: opts.plan.chunks.map((chunk) => chunk.number),
-    ...(opts.startedBy ? { startedBy: opts.startedBy } : {}),
   });
+  // Who started it is kept in the data dir, never in the state file the
+  // agent's file tools can write (build-starters.ts).
+  if (!keepBuildStarter(opts.projectDir, opId, opts.startedBy)) {
+    throw new Error("Build orchestration did not start: failed to keep who started it.");
+  }
   if (!state.write(initialState)) {
     throw new Error(
       `Build orchestration did not start: failed to persist ${state.ORCHESTRATOR_STATE_FILENAME}.`,

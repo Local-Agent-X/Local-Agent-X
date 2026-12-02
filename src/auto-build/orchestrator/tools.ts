@@ -142,7 +142,7 @@ export const buildPlanResumeTool: ToolDefinition = {
     // The one start from saved state (resume.ts): a part-built chunk's work and
     // round, the finish checks' place, and a paused build's id all go on.
     const kick = startFromSavedState(
-      s, sessionIdOf(args) ?? s.sessionId, hasOverride ? overrideArg : undefined,
+      s, projectDir, sessionIdOf(args) ?? s.sessionId, hasOverride ? overrideArg : undefined,
       delegationFrom(sessionIdOf(args) ?? "", operationIdOf(args)).startedBy,
     );
     if (kick.kind === "invalid") {

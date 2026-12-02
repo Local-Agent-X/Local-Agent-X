@@ -67,4 +67,9 @@ export interface RunChatTurnArgs {
    *  replaces a turn there that has not committed, as the owner's next
    *  message does. */
   turnAbort?: AbortController;
+  /** Called with the background worker's op id when the turn hands its
+   *  message to one in place of answering it (delegation-handoff.ts), before
+   *  the op is queued: for a caller (server/caller-turn.ts), the worker's op
+   *  is the op its turn ran as. */
+  handedOff?: (opId: string) => void;
 }

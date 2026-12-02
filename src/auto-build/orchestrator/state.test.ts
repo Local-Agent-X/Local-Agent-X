@@ -37,15 +37,6 @@ describe("orchestrator state durability", () => {
   });
 });
 
-describe("who started the build", () => {
-  it("is kept in the state when someone else did, and absent for the owner's build", () => {
-    const by = { who: "other" as const, by: "Agent X on Office PC" };
-    const base = { opId: "op_s", sessionId: "s", projectDir: "C:/p", planPath: "C:/p/spec/plan.md", totalChunks: 3, startingChunk: 1 };
-    expect(makeInitial({ ...base, startedBy: by }).startedBy).toEqual(by);
-    expect("startedBy" in makeInitial(base)).toBe(false);
-  });
-});
-
 // Killed between a chunk's landing and the loop's later callback, the state
 // still named the landed chunk as part-built, and the next start moved its
 // commit off the project to "keep" it (review of the pause work, 2026-11-25).

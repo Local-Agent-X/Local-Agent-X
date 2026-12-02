@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { killSession, killSessionsStartedBy, startSession, type ProcessSession } from "./process-session.js";
+import { killSession, killSessionsStartedBy, killSessionsWhere, startSession, type ProcessSession } from "./process-session.js";
 
 const node = process.platform === "win32" ? process.execPath.replace(/\\/g, "/") : process.execPath;
 const STAY = `"${node}" -e "setInterval(()=>{},1000)"`;
@@ -40,5 +40,22 @@ describe("killSessionsStartedBy", () => {
     expect(unowned.exitedAt).toBeNull();
     // Nothing left of that run's to end.
     expect(killSessionsStartedBy(worker)).toBe(0);
+  }, 60_000);
+});
+
+// An approved caller's turn: what it started in its thread, from its start
+// (mcp-serve/handed-on-work.ts), found by who started it and when.
+describe("killSessionsWhere", () => {
+  it("ends the running programs picked by who started them and when, and no other", async () => {
+    const thread = `peer-abc-${Date.now().toString(36)}`;
+    const earlier = start(thread);
+    const from = Date.now() + 1;
+    while (Date.now() < from) { /* the next program starts after `from` */ }
+    const later = start(thread);
+    const owners = start("owner-chat");
+    expect(killSessionsWhere((s) => s.startedBy === thread && s.startedAt >= from)).toBe(1);
+    expect(await ended(later)).toBe(true);
+    expect(earlier.exitedAt).toBeNull();
+    expect(owners.exitedAt).toBeNull();
   }, 60_000);
 });

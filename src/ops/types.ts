@@ -27,6 +27,12 @@ export interface InheritedConstraints {
 export interface OpStartedByOther {
   who: "other";
   by: string;
+  /** The approved caller whose `ask` started the work (mcp-serve/config.ts
+   *  ServePeer.id), so the work it hands on counts against that caller's day
+   *  and stops when it is revoked (mcp-serve/peer-work.ts). */
+  peerId?: string;
+  /** That `ask`'s task id, so task_stop stops the work its turn handed on. */
+  peerTask?: string;
 }
 
 /** Who wrote a delegated task: the delegating op and the user's constraints on it. */

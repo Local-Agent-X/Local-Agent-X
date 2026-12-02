@@ -27,11 +27,12 @@ import { endStoppedRun } from "./stopped-run.js";
 export type BuildAction = "pause" | "resume" | "cancel";
 export type BuildControlResult = { ok: true } | { ok: false; message: string };
 
-/** The saved state of a build not running in this process, found by its card's id. */
-function savedBuild(opId: string): OrchestratorState | null {
+/** The saved state of a build not running in this process, found by its
+ *  card's id, and the registered folder it was read from. */
+function savedBuild(opId: string): { s: OrchestratorState; readFrom: string } | null {
   for (const entry of listAll()) {
     const s = state.read(entry.projectDir);
-    if (s?.opId === opId) return s;
+    if (s?.opId === opId) return { s, readFrom: entry.projectDir };
   }
   return null;
 }
@@ -52,8 +53,9 @@ export function controlBuild(opId: string, action: BuildAction): BuildControlRes
     stopRun(opId, action === "pause" ? "paused" : "cancelled");
     return { ok: true };
   }
-  const s = savedBuild(opId);
-  if (!s) return { ok: false, message: `no build with id ${opId}` };
+  const saved = savedBuild(opId);
+  if (!saved) return { ok: false, message: `no build with id ${opId}` };
+  const { s } = saved;
   if (action === "pause") {
     return s.phase === "paused" ? { ok: true } : { ok: false, message: `the build is not running (it is ${s.phase})` };
   }
@@ -64,7 +66,7 @@ export function controlBuild(opId: string, action: BuildAction): BuildControlRes
   }
   if (s.phase !== "paused") return { ok: false, message: `the build is ${s.phase}, not paused: ask its chat to resume it` };
   try {
-    const started = startFromSavedState(s, s.sessionId);
+    const started = startFromSavedState(s, saved.readFrom, s.sessionId);
     return started.kind === "started" ? { ok: true } : { ok: false, message: started.reason };
   } catch (e) {
     return { ok: false, message: (e as Error).message };

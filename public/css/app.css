@@ -206,13 +206,12 @@ body.platform-darwin #sidebar-agents-controls{top:3px;right:14px}
 #new-chat-btn{display:flex;align-items:center;gap:8px;background:transparent;border:none;color:var(--text);border-radius:6px;padding:6px 8px;font-size:.76rem;cursor:pointer;font-family:var(--mono);text-align:left;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #new-chat-btn:hover{background:var(--hover);color:var(--accent)}
 .hidden-by-sidebar-mode{display:none!important}
-/* The Agents button's badge: a count of drafts waiting, a pulse while one works. */
-/* A corner marker, so it never takes the label's room in a narrow sidebar. */
-#sidebar-mode-agents{position:relative;overflow:visible}
-.sidebar-mode-badge{display:none;position:absolute;top:-8px;right:-7px;min-width:14px;padding:0 3px;border-radius:7px;font-size:.58rem;line-height:14px;background:var(--accent);color:var(--bg);text-align:center;pointer-events:none}
-.sidebar-mode-badge.waiting{display:inline-block;background:var(--attention);color:#fff}
+/* The bottom bar's Agents button light: a count of drafts waiting, blinking in the
+   attention colour, or a pulse while one works. A corner marker on the icon. */
+.sidebar-mode-badge{display:none;position:absolute;top:-4px;right:-5px;min-width:14px;padding:0 3px;border-radius:7px;font-size:.58rem;line-height:14px;background:var(--accent);color:var(--bg);text-align:center;pointer-events:none}
+.sidebar-mode-badge.waiting{display:inline-block;background:var(--attention);color:#fff;box-shadow:0 0 6px var(--attention);animation:dot-pulse 1.5s var(--loop-steps) infinite}
 .sidebar-mode-badge.working:not(.waiting){display:inline-block;top:-2px;right:0;min-width:7px;width:7px;height:7px;padding:0;border-radius:50%;animation:dot-pulse 1.5s var(--loop-steps) infinite}
-@media (prefers-reduced-motion: reduce){.sidebar-mode-badge.working{animation:none}}
+@media (prefers-reduced-motion: reduce){.sidebar-mode-badge.working,.sidebar-mode-badge.waiting{animation:none}}
 /* The code side: one group per project folder, Apps, and the add-folder row. */
 .code-group{padding:6px 0 4px}
 .code-group-header{padding:0 12px}

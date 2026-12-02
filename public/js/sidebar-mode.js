@@ -1,15 +1,15 @@
-// ── App Shell: the sidebar's Chat / Agents / Code toggle ──
+// ── App Shell: the sidebar's Chat / Code toggle ──
 // A session is a chat or a code session (src/session/mode.ts), fixed when it
 // is created. The toggle picks which side the sidebar shows: the chat side is
-// the user's own chats, projects and bridges; the agents side is the user's
-// personal agents, each opening its standing chat (personal-agents.js); the
-// code side lists code sessions grouped by the project folder each works in,
-// plus the App IDE's sessions under Apps.
+// the user's personal agents (each opening its standing chat, personal-agents.js)
+// and rooms, then their own chats, projects and bridges; the code side lists
+// code sessions grouped by the project folder each works in, plus the App
+// IDE's sessions under Apps. The Agents hub is the bottom bar's Agents button.
 // Which side shows is a per-machine convenience, remembered in localStorage.
 // Reads app-state.js's `chats` / `projects` / `activeChat`; loads after it.
 
 const SIDEBAR_MODE_KEY = 'lax_sidebar_mode';
-const SIDEBAR_MODES = ['chat', 'agents', 'code'];
+const SIDEBAR_MODES = ['chat', 'code'];
 /** A known side, or the chat side. */
 function sidebarModeOf(mode) {
   return SIDEBAR_MODES.includes(mode) ? mode : 'chat';
@@ -36,20 +36,16 @@ function setSidebarMode(mode) {
   renderSidebar();
 }
 
-/** A click on the toggle: the side changes, and the Agents side opens the
- *  Agents hub (public/js/agents/hub.js); Chat or Code from the hub goes back
- *  to the chat page. */
+/** A click on the toggle: the side changes, and from the Agents hub
+ *  (public/js/agents/hub.js) it goes back to the chat page. */
 function pickSidebarMode(mode) {
   setSidebarMode(mode);
-  if (typeof navigate !== 'function') return;
-  if (sidebarMode === 'agents') navigate('agents');
-  else if (typeof currentRoute === 'function' && currentRoute() === 'agents') navigate('chat');
+  if (typeof navigate === 'function' && typeof currentRoute === 'function' && currentRoute() === 'agents') navigate('chat');
 }
 
 /** The sections each side shows: the rest are hidden while it shows. */
 const SIDEBAR_SECTIONS_BY_MODE = {
-  chat: ['pinned-section', 'projects-section', 'mobile-section', 'chats-header'],
-  agents: ['agents-section', 'rooms-section'],
+  chat: ['pinned-section', 'agents-section', 'rooms-section', 'projects-section', 'mobile-section', 'chats-header'],
   code: [],
 };
 
@@ -62,10 +58,10 @@ function renderSidebarModeToggle() {
     btn.setAttribute('aria-pressed', String(sidebarMode === m));
   }
   const label = document.getElementById('new-chat-label');
-  if (label) label.textContent = sidebarMode === 'code' ? 'New code session' : sidebarMode === 'agents' ? 'New agent' : 'New chat';
-  // Pinned apps, chat projects, the messaging bridges and the Conversations
-  // heading belong to the chat side, the personal agents to theirs; the code
-  // side's groups carry their own headings.
+  if (label) label.textContent = sidebarMode === 'code' ? 'New code session' : 'New chat';
+  // Pinned apps, the agents and rooms, chat projects, the messaging bridges and
+  // the Conversations heading belong to the chat side; the code side's groups
+  // carry their own headings.
   const shown = SIDEBAR_SECTIONS_BY_MODE[sidebarMode];
   for (const id of Object.values(SIDEBAR_SECTIONS_BY_MODE).flat()) {
     const el = document.getElementById(id);
@@ -73,23 +69,22 @@ function renderSidebarModeToggle() {
   }
 }
 
-/** The Agents button's badge, seen from any side: a pulse while an agent
- *  works, and how many of their drafts wait for the user (personal-agents.js). */
-function paintAgentsTabBadge(working, waiting) {
-  const badge = document.getElementById('sidebar-mode-agents-badge');
+/** The bottom bar's Agents button, its light seen from any side or page: a
+ *  pulse while an agent works, and, blinking in the attention colour, how many
+ *  of their drafts wait for the user (personal-agents.js). */
+function paintAgentsButton(working, waiting) {
+  const badge = document.getElementById('agents-nav-badge');
   if (!badge) return;
   badge.classList.toggle('working', !!working);
   badge.textContent = waiting > 0 ? (waiting > 99 ? '99+' : String(waiting)) : '';
   badge.classList.toggle('waiting', waiting > 0);
-  const btn = document.getElementById('sidebar-mode-agents');
+  const btn = document.getElementById('agents-nav-btn');
   if (btn) btn.title = waiting > 0 ? 'Agents: ' + waiting + ' waiting for you' : working ? 'Agents: one is working' : 'Agents';
 }
 
-/** The New row: a chat, on the agents side an agent, or on the code side a
- *  session in a folder you pick. */
+/** The New row: a chat, or on the code side a session in a folder you pick. */
 function newFromSidebar() {
   if (sidebarMode === 'code') showCodeFolderChooser();
-  else if (sidebarMode === 'agents' && window.laxPersonalAgents) window.laxPersonalAgents.create();
   else newChat();
 }
 

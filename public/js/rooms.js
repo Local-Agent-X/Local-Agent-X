@@ -57,7 +57,7 @@ var laxRooms = (function () {
 
   function openRoom(room) {
     if (adopt(room)) { try { saveChats(); } catch (e) {} }
-    if (typeof sidebarMode !== 'undefined' && sidebarMode !== 'agents' && typeof setSidebarMode === 'function') setSidebarMode('agents');
+    if (typeof sidebarMode !== 'undefined' && sidebarMode === 'code' && typeof setSidebarMode === 'function') setSidebarMode('chat');
     if (typeof selectChat === 'function') selectChat(room.chatId);
     renderSection();
   }

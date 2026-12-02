@@ -191,8 +191,6 @@ function showHiredAgent(id) {
 }
 
 export function initHub() {
-  // However the hub was reached (Ctrl+J, an inbox item), the sidebar shows the agents' side.
-  if (typeof setSidebarMode === 'function' && window.sidebarMode !== 'agents') setSidebarMode('agents');
   const hub = $('agents-hub');
   if (!hub || hub.dataset.ready) { repaint(); return; }
   hub.dataset.ready = '1';

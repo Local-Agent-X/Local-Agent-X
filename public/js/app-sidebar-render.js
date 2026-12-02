@@ -63,10 +63,8 @@ function renderChatList() {
   if (!el) return;
   // The code side lists code sessions by folder (sidebar-mode.js).
   if (typeof sidebarMode !== 'undefined' && sidebarMode === 'code') { renderCodeSidebar(el); return; }
-  // The agents side lists the agents themselves (personal-agents.js), no chats.
-  if (typeof sidebarMode !== 'undefined' && sidebarMode === 'agents') { el.innerHTML = ''; return; }
 
-  // A personal agent's chat and a room are listed on the Agents side (personal-agents.js, rooms.js), not here.
+  // A personal agent's chat and a room are listed in the Agents and Rooms sections above (personal-agents.js, rooms.js), not here.
   const agentChat = (c) => (!!window.laxPersonalAgents && window.laxPersonalAgents.isAgentChat(c.id)) || (!!window.laxRooms && window.laxRooms.isRoomChat(c.id));
   const unassigned = chats.filter(c => !c.projectId && !c.archived && chatModeOf(c) === 'chat' && !agentChat(c));
 

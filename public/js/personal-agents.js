@@ -104,18 +104,18 @@ var laxPersonalAgents = (function () {
     if (window.laxAgentOrder) window.laxAgentOrder.wire(list, '.agent-item[data-agent-id]', false);
   }
 
-  /** The sidebar's Agents button: a pulse while one works, the drafts waiting (sidebar-mode.js). */
+  /** The bottom bar's Agents button: a pulse while one works, the drafts waiting (sidebar-mode.js). */
   function paintTabBadge() {
-    if (typeof paintAgentsTabBadge !== 'function') return;
+    if (typeof paintAgentsButton !== 'function') return;
     var working = agents.some(function (agent) { return agent.working || (typeof isChatActive === 'function' && agent.chatId && isChatActive(agent.chatId)); });
     var waiting = typeof agentWaitingCount === 'function' ? agents.reduce(function (n, agent) { return n + agentWaitingCount(agent.id); }, 0) : 0;
-    paintAgentsTabBadge(working, waiting);
+    paintAgentsButton(working, waiting);
   }
 
   function openAgent(agent) {
     if (!agent.chatId) return;
     if (adopt(agent)) { try { saveChats(); } catch (e) {} }
-    if (typeof sidebarMode !== 'undefined' && sidebarMode !== 'agents' && typeof setSidebarMode === 'function') setSidebarMode('agents');
+    if (typeof sidebarMode !== 'undefined' && sidebarMode === 'code' && typeof setSidebarMode === 'function') setSidebarMode('chat');
     if (typeof selectChat === 'function') selectChat(agent.chatId);
     renderSection();
     paint();

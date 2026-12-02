@@ -37,7 +37,7 @@
 <link rel="preload" href="/hero-master.png" as="image"/>
 <link rel="icon" type="image/x-icon" href="/favicon.ico"/>
 <link rel="icon" type="image/png" sizes="192x192" href="/favicon.png"/>
-<link rel="stylesheet" href="/css/app.css?v=vb71"/>
+<link rel="stylesheet" href="/css/app.css?v=vb72"/>
 <link rel="stylesheet" href="/css/catalog.css?v=v4"/>
 <link rel="stylesheet" href="/css/agents-hub.css?v=v8"/>
 <link rel="stylesheet" href="/css/browser-workspace.css?v=v3"/>
@@ -105,11 +105,10 @@
 <!-- ═══ SIDEBAR (persists across all pages) ═══ -->
 <div id="sidebar" role="navigation" aria-label="Sidebar navigation">
   <div id="sidebar-header"></div>
-  <!-- Chat / Agents / Code toggle (sidebar-mode.js) and the New row it labels. -->
+  <!-- Chat / Code toggle (sidebar-mode.js) and the New row it labels. -->
   <div id="sidebar-brand">
-    <div id="sidebar-mode-toggle" role="group" aria-label="Chats, agents or code sessions">
+    <div id="sidebar-mode-toggle" role="group" aria-label="Chat or code sessions">
       <button id="sidebar-mode-chat" class="sidebar-mode-btn active" onclick="pickSidebarMode('chat')" aria-pressed="true">Chat</button>
-      <button id="sidebar-mode-agents" class="sidebar-mode-btn" onclick="pickSidebarMode('agents')" aria-pressed="false">Agents<span id="sidebar-mode-agents-badge" class="sidebar-mode-badge" aria-hidden="true"></span></button>
       <button id="sidebar-mode-code" class="sidebar-mode-btn" onclick="pickSidebarMode('code')" aria-pressed="false">Code</button>
     </div>
     <button id="new-chat-btn" onclick="newFromSidebar()"><span aria-hidden="true">+</span> <span id="new-chat-label">New chat</span></button>
@@ -171,6 +170,8 @@
 
   <div id="utility-bar" role="toolbar" aria-label="Navigation">
     <button class="util-btn" data-route="apps" onclick="navigate('apps')" aria-label="Apps" title="Apps"><span class="util-icon">&#9638;</span></button>
+    <!-- The Agents hub (js/agents/hub.js); its light: one working, or drafts waiting (sidebar-mode.js). -->
+    <button id="agents-nav-btn" class="util-btn" data-route="agents" onclick="navigate('agents')" aria-label="Agents" title="Agents" style="position:relative"><span class="util-icon">&#129302;</span><span id="agents-nav-badge" class="sidebar-mode-badge" aria-hidden="true"></span></button>
     <button class="util-btn" data-route="missions" onclick="navigate('missions')" aria-label="Missions" title="Missions"><span class="util-icon">&#9889;</span></button>
     <button class="util-btn" onclick="openSettings()" aria-label="Settings" title="Settings"><span class="util-icon">&#9881;</span></button>
     <button class="util-btn" onclick="toggleInboxTab()" aria-label="Inbox" title="Inbox" style="position:relative"><span class="util-icon">&#128276;</span><span id="notif-badge" class="notif-badge" style="display:none"></span></button>
@@ -1842,11 +1843,11 @@
      app.js runs the top-level boot last, so it must come after all
      function-defining modules. -->
 <script src="/js/app-state.js?v=v3"></script>
-<script src="/js/sidebar-mode.js?v=v13"></script>
+<script src="/js/sidebar-mode.js?v=v14"></script>
 <script src="/js/sidebar-sections.js?v=v2"></script>
 <script src="/js/app-sync.js?v=v6"></script>
 <script src="/js/app-sidebar-actions.js?v=v13"></script>
-<script src="/js/app-sidebar-render.js?v=v12"></script>
+<script src="/js/app-sidebar-render.js?v=v13"></script>
 <script src="/js/app-sidebar-project-files.js?v=v2"></script>
 <script src="/js/update-progress-bar.js?v=1"></script>
 <script src="/js/app.js?v=va8"></script>
@@ -1881,7 +1882,7 @@
 <script src="/js/chat-tiles-drag.js?v=v1"></script>
 <script src="/js/chat-collab.js?v=v4"></script>
 <script src="/js/agent-face.js?v=v2"></script>
-<script src="/js/personal-agents.js?v=v20"></script>
+<script src="/js/personal-agents.js?v=v21"></script>
 <script src="/js/personal-agent-trusted.js?v=v2"></script>
 <script src="/js/personal-agent-start.js?v=v3"></script>
 <script src="/js/personal-agent-tools.js?v=v1"></script>
@@ -1895,7 +1896,7 @@
 <script src="/js/personal-agent-notes.js?v=v1"></script>
 <script src="/js/personal-agent-settings.js?v=v2"></script>
 <script src="/js/personal-agent-order.js?v=v1"></script>
-<script src="/js/rooms.js?v=v3"></script>
+<script src="/js/rooms.js?v=v4"></script>
 <script src="/js/chat-tiles.js?v=v8"></script>
 <script src="/js/chat-artifacts.js?v=v9"></script>
 <script src="/js/side-overview.js?v=v2"></script>
@@ -2085,7 +2086,7 @@
 <script src="/js/apps-ide-agents.js"></script>
 <script src="/js/apps-ide-resize.js?v=v1"></script>
 <script src="/js/apps-ide-snapshots.js?v=v1"></script>
-<script type="module" src="/js/agents.js?v=v8"></script>
+<script type="module" src="/js/agents.js?v=v9"></script>
 <script src="/js/shortcuts.js"></script>
 <script src="/js/app-sidebar-toggle.js?v=v6"></script>
 <script src="/js/desktop-titlebar.js?v=v3"></script>

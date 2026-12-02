@@ -5,7 +5,8 @@
  */
 
 import type { ToolDefinition } from "../../types.js";
-import { sessionIdOf } from "../../tool-execution/internal-args.js";
+import { operationIdOf, sessionIdOf } from "../../tool-execution/internal-args.js";
+import { inSomeoneElsesWork, opOutOfReach } from "./op-reach.js";
 import { schedulerSnapshot, readOpTurns, readCanonicalEvents, awaitCanonicalOp } from "../../canonical-loop/index.js";
 import { readCheckpoint } from "../checkpoint.js";
 import { readEvents } from "../event-log.js";
@@ -17,6 +18,39 @@ import {
   POLL_LOOP_WINDOW_MS,
   RECENT_POLLS,
 } from "./shared.js";
+
+type OpRecord = NonNullable<ReturnType<typeof readOp>>;
+
+const opLines = (ops: OpRecord[]): string =>
+  ops.slice(-10).map(o => `  - ${o.id} [${o.status}] ${o.task.slice(0, 80)}`).join("\n") || "  (none)";
+
+function sessionOps(sessionId: string): OpRecord[] {
+  return (sessionId ? listOpsForSession(sessionId) : []).map(id => readOp(id)).filter((o): o is OpRecord => !!o);
+}
+
+/** The listing for work someone other than the owner started: its own ops
+ *  only, never another session's (op-reach.ts). */
+function sessionOpsListing(sessionId: string): string {
+  return `Your ops (this session):\n${opLines(sessionOps(sessionId))}`;
+}
+
+/** The owner's listing: the scheduler, every active canonical op, and this
+ *  session's ops, else the most recent ops of every session. */
+async function machineOpsListing(sessionId: string): Promise<string> {
+  const snap = schedulerSnapshot();
+  const { listActiveCanonicalOps } = await import("../../canonical-loop/index.js");
+  const canonicalActive = listActiveCanonicalOps();
+  const own = sessionOps(sessionId);
+  const canonicalLine = canonicalActive.length === 0
+    ? ""
+    : `Canonical-loop active: ${canonicalActive.length}\n` +
+      canonicalActive.map(c =>
+        `  - ${c.opId} [${c.state}]  lane=${c.lane ?? "?"}  adapter=${c.adapter ?? "(no turn yet)"}`,
+      ).join("\n") + "\n\n";
+  return `Scheduler: ${snap.activeCount} active, ${snap.queueDepth} queued.\n\n` +
+    canonicalLine +
+    (own.length > 0 ? `Your ops (this session):\n${opLines(own)}` : `Recent ops (all sessions):\n${opLines(listRecentOps(10))}`);
+}
 
 export const opStatusTool: ToolDefinition = {
   name: "op_status",
@@ -32,31 +66,12 @@ export const opStatusTool: ToolDefinition = {
     const sessionId = sessionIdOf(args) ?? "";
 
     if (!args.op_id) {
-      const snap = schedulerSnapshot();
-      const { listActiveCanonicalOps } = await import("../../canonical-loop/index.js");
-      const canonicalActive = listActiveCanonicalOps();
-      const sessionOpIds = sessionId ? listOpsForSession(sessionId) : [];
-      const sessionOpEntries = sessionOpIds
-        .map(id => readOp(id))
-        .filter((o): o is NonNullable<typeof o> => !!o);
-      const recent = sessionOpEntries.length > 0
-        ? sessionOpEntries.slice(-10).map(o => `  - ${o.id} [${o.status}] ${o.task.slice(0, 80)}`).join("\n")
-        : (listRecentOps(10).map(o => `  - ${o.id} [${o.status}] ${o.task.slice(0, 80)}`).join("\n") || "  (none)");
-      const canonicalLine = canonicalActive.length === 0
-        ? ""
-        : `Canonical-loop active: ${canonicalActive.length}\n` +
-          canonicalActive.map(c =>
-            `  - ${c.opId} [${c.state}]  lane=${c.lane ?? "?"}  adapter=${c.adapter ?? "(no turn yet)"}`,
-          ).join("\n") + "\n\n";
-      return {
-        content:
-          `Scheduler: ${snap.activeCount} active, ${snap.queueDepth} queued.\n\n` +
-          canonicalLine +
-          (sessionOpIds.length > 0 ? `Your ops (this session):\n${recent}` : `Recent ops (all sessions):\n${recent}`),
-      };
+      return { content: inSomeoneElsesWork(sessionId, operationIdOf(args)) ? sessionOpsListing(sessionId) : await machineOpsListing(sessionId) };
     }
 
     const opId = String(args.op_id);
+    const outOfReach = opOutOfReach(opId, sessionId, operationIdOf(args));
+    if (outOfReach) return { content: `op_status: ${outOfReach}`, isError: true };
     const op = readOp(opId);
     if (!op) return { content: `op ${opId} not found`, isError: true };
 

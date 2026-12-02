@@ -17,7 +17,7 @@ describe("Handler message-bus → inject-queue bridge", () => {
     const { agentId } = h.attachExternalRun({ name: "peer", role: "coder", task: "do x" });
     expect(hasInjects(`agent-${agentId}`)).toBe(false);
 
-    h.messageAgent(agentId, "use the staging endpoint, not prod");
+    h.messageAgent(agentId, "use the staging endpoint, not prod", null);
     // The bridge pushes via a dynamic import().then(), so let the microtask run.
     await new Promise(resolve => setTimeout(resolve, 0));
 

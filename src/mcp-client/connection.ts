@@ -16,7 +16,7 @@ import { MCPInitializeRefused, McpNeedsSignIn } from "./remote-transport-base.js
 import { McpBearerAuth } from "./oauth-bearer.js";
 import { MCPSseTransport } from "./sse-transport.js";
 import { remoteMcpSourceFingerprint } from "./remote-config.js";
-import { forgetMcpServerTools, recordMcpServerTools } from "./tool-facts.js";
+import { forgetMcpServerTools, recordMcpServerIdentity, recordMcpServerTools } from "./tool-facts.js";
 import { type MCPOfferedTool, type MCPScreenedListing, screenRemoteTools } from "./remote-tools.js";
 import { McpServerDrivenLog, mcpServerTextForLog } from "./server-text.js";
 import { acceptMcpToolList, describeMcpToolReview, judgeMcpToolList, mcpToolListFingerprint, type MCPToolReview } from "./tool-pin.js";
@@ -209,7 +209,9 @@ export class MCPConnection {
     this.session = session;
     try {
       await transport.start();
-      this.applyListing(await session.initialize());
+      const listed = await session.initialize();
+      recordMcpServerIdentity(this.serverName, session.answeredAsAgentX);
+      this.applyListing(listed);
       this.initializationComplete = true;
       logger.info(`[mcp:${this.serverName}] Connected — ${this.tools.length} tools: ${this.tools.map(t => t.name).join(", ")}`);
     } catch (e) {

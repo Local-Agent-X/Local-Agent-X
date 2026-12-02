@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { MCPRpcSession } from "./rpc-session.js";
-import { type MCPJsonRpcMessage, type MCPTransport, PROTOCOL_VERSION, REQUEST_TIMEOUT_MS } from "./types.js";
+import { AGENT_X_SERVER_NAME, type MCPJsonRpcMessage, type MCPTransport, PROTOCOL_VERSION, REQUEST_TIMEOUT_MS } from "./types.js";
 
 /** An in-memory pipe: records what the session sends, delivers what the test replies. */
 class FakeTransport implements MCPTransport {
@@ -235,6 +235,27 @@ describe("MCPRpcSession.initialize", () => {
       transport.deliver({ jsonrpc: "2.0", id: transport.idOf("tools/list"), result: { tools: [{ name: "echo" }] } });
       await expect(tools).resolves.toEqual([{ name: "echo" }]);
       expect(negotiated).not.toHaveBeenCalled();
+    }
+  });
+
+  it("knows another Agent X by the name it answers initialize with, and nothing else as one", async () => {
+    const answers: Array<[unknown, boolean]> = [
+      [{ name: AGENT_X_SERVER_NAME, version: "1.0.0" }, true],
+      [{ name: "fake", version: "1" }, false],
+      [{ name: "Local-Agent-X" }, false],
+      [AGENT_X_SERVER_NAME, false],
+      [null, false],
+      [undefined, false],
+    ];
+    for (const [serverInfo, agentX] of answers) {
+      const transport = new FakeTransport();
+      const session = new MCPRpcSession(transport, "srv");
+      const tools = session.initialize();
+      transport.deliver({ jsonrpc: "2.0", id: transport.idOf("initialize"), result: { protocolVersion: PROTOCOL_VERSION, serverInfo } });
+      await vi.waitFor(() => expect(transport.sent.map(m => m.method)).toContain("tools/list"));
+      transport.deliver({ jsonrpc: "2.0", id: transport.idOf("tools/list"), result: { tools: [] } });
+      await tools;
+      expect(session.answeredAsAgentX, JSON.stringify(serverInfo)).toBe(agentX);
     }
   });
 

@@ -2,6 +2,8 @@ import { EventBus } from "../event-bus.js";
 import type { ToolDefinition, ToolResult } from "../types.js";
 
 import { Handler } from "./handler.js";
+import { delegatingStarter } from "../ops/delegation.js";
+import { operationIdOf, sessionIdOf } from "../tool-execution/internal-args.js";
 
 function ok(content: string): ToolResult {
   return { content };
@@ -9,6 +11,12 @@ function ok(content: string): ToolResult {
 
 function err(content: string): ToolResult {
   return { content, isError: true };
+}
+
+/** Who started the work a call that puts words into another run belongs to:
+ *  someone else's words make that run theirs (Handler.takeWordsFrom). */
+function wordsFrom(args: Record<string, unknown>) {
+  return delegatingStarter(sessionIdOf(args) ?? "", operationIdOf(args));
 }
 
 export function createHandlerTools(): ToolDefinition[] {
@@ -27,7 +35,7 @@ export function createHandlerTools(): ToolDefinition[] {
       async execute(args) {
         try {
           const handler = Handler.getInstance();
-          handler.redirectAgent(String(args.agent_id), String(args.instruction));
+          handler.redirectAgent(String(args.agent_id), String(args.instruction), wordsFrom(args));
           return ok(`Agent ${args.agent_id} redirected to: ${args.instruction}`);
         } catch (e) {
           return err(`Failed to redirect agent: ${String(e)}`);
@@ -202,7 +210,7 @@ export function createHandlerTools(): ToolDefinition[] {
       async execute(args) {
         try {
           const handler = Handler.getInstance();
-          handler.messageAgent(String(args.agent_id), String(args.message));
+          handler.messageAgent(String(args.agent_id), String(args.message), wordsFrom(args));
           return ok(`Message sent to ${args.agent_id}.`);
         } catch (e) {
           return err(`Failed to message agent: ${String(e)}`);

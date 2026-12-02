@@ -16,7 +16,9 @@
  *                     of the owner's or the app's: nobody typed this into a chat
  *   unrecorded        a chat call outside any turn on record, or a call of
  *                     a background task or job whose lineage could not be
- *                     read to its end (never taken for the owner's work)
+ *                     read to its end, or a call with no op id on a thread
+ *                     another Agent X or an app writes into, with no turn
+ *                     on record (never taken for the owner's work)
  *
  * "Since the owner's last message" is the owner's ruling (2026-11-28) over
  * the proposal's "for the rest of the chat": a new message from the owner is
@@ -28,6 +30,7 @@ import type { CallContext, ToolCallContext } from "./context.js";
 import { externalReadsSince } from "../data-lineage/external.js";
 import { ownerLastSpokeAt, turnStarterOf } from "../session/turn-starter.js";
 import { LINEAGE_UNREADABLE, rootStarterOf } from "../ops/op-starter.js";
+import { holdsCallerWrittenText } from "../memory/synthetic-sessions.js";
 
 export type WhoAsked =
   | { kind: "you-clean" }
@@ -53,14 +56,23 @@ const RUNS: Record<Exclude<CallContext, "local">, string> = {
  *  turn too: a turn's tool calls on the Claude CLI lane come back through
  *  /api/mcp/call as API dispatches, and a turn someone else started stays
  *  theirs there. The session id that route takes from its body can only make
- *  a call someone else's here, never the owner's, so it is safe to read. */
+ *  a call someone else's or unrecorded here, never the owner's, so it is
+ *  safe to read. A thread another Agent X or an app writes into
+ *  (holdsCallerWrittenText) with no turn on record is unrecorded, so a gate
+ *  asks: such a call is most likely one of the caller's turn that came back
+ *  after the turn released its slot. */
 export function whoAsked(ctx: Pick<ToolCallContext, "callContext" | "sessionId" | "operationId">): WhoAsked {
   if (ctx.callContext !== "local") {
     const root = rootStarterOf(ctx.operationId);
     if (root === LINEAGE_UNREADABLE) return { kind: "unrecorded" };
     if (root) return { kind: "someone-else", by: root.by };
-    const turn = ctx.operationId ? null : turnStarterOf(ctx.sessionId);
-    return turn?.who === "other" ? { kind: "someone-else", by: turn.by } : { kind: "no-one", run: RUNS[ctx.callContext] };
+    if (ctx.operationId) return { kind: "no-one", run: RUNS[ctx.callContext] };
+    const turn = turnStarterOf(ctx.sessionId);
+    if (turn?.who === "other") return { kind: "someone-else", by: turn.by };
+    // A thread a caller writes into, with no turn on record: most likely a
+    // call of the caller's turn that came back after the turn ended.
+    if (!turn && holdsCallerWrittenText(ctx.sessionId ?? "")) return { kind: "unrecorded" };
+    return { kind: "no-one", run: RUNS[ctx.callContext] };
   }
   const starter = turnStarterOf(ctx.sessionId);
   if (!starter) return { kind: "unrecorded" };

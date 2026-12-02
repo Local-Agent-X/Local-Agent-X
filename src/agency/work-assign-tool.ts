@@ -5,12 +5,14 @@
  *
  * Only the project's orchestrator may call it, and only for a chat known in
  * that project (one holding claims there): it cannot reach an arbitrary
- * conversation. A chat in the middle of a turn gets the task as a message into
+ * conversation, and never from a turn someone other than the owner started.
+ * A chat in the middle of a turn gets the task as a message into
  * that turn (the inject queue); an idle one runs a turn for it
  * (session/assigned-turn.ts), and the orchestrator hears when it settles.
  */
 import type { ToolDefinition, ToolResult } from "../types.js";
 import { sessionIdOf } from "../tool-execution/internal-args.js";
+import { delegatingStarter } from "../ops/delegation.js";
 import { rolesOf } from "./orchestrator-role.js";
 import { holdersOfSession, liveHolders, type HolderView } from "./work-claims.js";
 
@@ -55,6 +57,10 @@ export const workAssignTool: ToolDefinition = {
     if (!sessionId) return err("work_assign needs a session.");
     const roles = rolesOf(sessionId);
     if (roles.length === 0) return err("Only the project's orchestrator hands tasks to other chats. The user makes a chat the orchestrator from the strip above it.");
+    // The chat's turn for the task reads as the owner's work, so a task from
+    // a turn someone else started (a bridge contact, another Agent X, an app)
+    // is never handed on.
+    if (delegatingStarter(sessionId) !== null) return err("This turn was not started by the user, so it hands no task to another chat. Tell whoever asked that the user hands work to other chats here.");
     const task = typeof args.task === "string" ? args.task.trim().slice(0, ASSIGN_TASK_MAX) : "";
     if (!task) return err("task is required.");
     const picked = pickChat(assignableChats(sessionId), String(args.chat ?? ""));

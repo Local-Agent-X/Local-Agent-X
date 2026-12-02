@@ -183,6 +183,9 @@ export {
 
 export { type RedirectSignal } from "./signals.js";
 
+// Words someone other than the owner put into a running op make it theirs.
+export { opTakeWordsFrom } from "./control-api-messaged-by.js";
+
 // ── Durable pending-approval control surface ──────────────────────────────
 export { opResolveApproval, recordApprovalRequested, recordApprovalResolved, readPendingApproval, consumePendingApproval, resolveExpiredPendingApproval, type ApprovalControlResult, type ApprovalControlOk, type ApprovalControlErr, type ApprovalResolution } from "./control-api-approvals.js";
 
@@ -250,6 +253,8 @@ export {
 export {
   runAgentViaCanonical,
   agentRunShortfall,
+  agentRunLineage,
+  createAgentOperation,
   type CanonicalAgentOptions,
 } from "./agent-runner.js";
 

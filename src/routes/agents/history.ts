@@ -87,7 +87,9 @@ export const handleAgentHistoryRoutes: RouteHandler = async (method, url, req, r
         if (!res.ok) { json(404, { error: `op ${agentId} not running` }); return true; }
       } else {
         const handler = (await import("../../agency/handler.js")).Handler.getInstance();
-        handler.redirectAgent(agentId, body.instruction);
+        // The owner's words: work someone else started never reaches this
+        // server (tool-execution/own-server-change-gate.ts).
+        handler.redirectAgent(agentId, body.instruction, null);
       }
       json(200, { ok: true, agentId, instruction: body.instruction });
     } catch (e) { json(404, { error: safeErrorMessage(e) }); }

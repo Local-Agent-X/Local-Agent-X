@@ -2,6 +2,7 @@ import { createLogger } from "../logger.js";
 import { wrapExternalContent } from "../sanitize.js";
 import type { ToolResult } from "../types.js";
 import {
+  AGENT_X_SERVER_NAME,
   type MCPJsonRpcMessage,
   type MCPTool,
   type MCPTransport,
@@ -56,6 +57,10 @@ export class MCPRpcSession {
   // that fails before or between the handshake's requests still fails it.
   private readonly closed: Promise<never>;
   private rejectClosed!: (error: Error) => void;
+  private agentX = false;
+
+  /** The server answered `initialize` as another Agent X (AGENT_X_SERVER_NAME). */
+  get answeredAsAgentX(): boolean { return this.agentX; }
 
   constructor(private readonly transport: MCPTransport, private readonly serverName: string, private readonly hooks: MCPRpcSessionHooks = {}) {
     this.closed = new Promise<never>((_resolve, reject) => { this.rejectClosed = reject; });
@@ -82,7 +87,8 @@ export class MCPRpcSession {
       protocolVersion: PROTOCOL_VERSION,
       capabilities: { tools: {} },
       clientInfo: { name: "local-agent-x", version: "1.0.0" },
-    })]) as { protocolVersion?: unknown } | null;
+    })]) as { protocolVersion?: unknown; serverInfo?: { name?: unknown } | null } | null;
+    this.agentX = init?.serverInfo?.name === AGENT_X_SERVER_NAME;
     const version = negotiatedProtocolVersion(init?.protocolVersion);
     const unsupported = `MCP server ${this.serverName} speaks ${answeredVersionText(init?.protocolVersion)}, which this client does not support (it supports ${SUPPORTED_PROTOCOL_VERSIONS.join(", ")})`;
     if (version !== null) this.transport.negotiated?.(version);

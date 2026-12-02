@@ -11,10 +11,11 @@ import { AgencyMessageBus } from "./message-bus.js";
 import { appendTraceEvent } from "../agents/run-trace.js";
 import { pushCompletionToParent } from "./handler-completion.js";
 import { pushInject } from "../agent-loop/inject-queue.js";
-import { isTerminalCanonicalState, opPause, opResume } from "../canonical-loop/index.js";
+import { isTerminalCanonicalState, opPause, opResume, opTakeWordsFrom } from "../canonical-loop/index.js";
 import { readOp } from "../ops/op-store.js";
 import { listOpsForSession } from "../ops/session-bridge.js";
 import type { Op } from "../ops/types.js";
+import type { RootStarter } from "../ops/op-starter.js";
 import { createLogger } from "../logger.js";
 import { formatAgentDisplayName } from "./agent-display-name.js";
 
@@ -210,9 +211,12 @@ export class Handler {
 
   // -- Redirect -------------------------------------------------------------
 
-  redirectAgent(agentId: string, newInstruction: string): void {
+  /** `from`: who started the work the instruction comes from (null for the
+   *  owner's), as ops/delegation.ts delegatingStarter answers it. */
+  redirectAgent(agentId: string, newInstruction: string, from: RootStarter): void {
     const agent = this.agents.get(agentId);
     if (!agent) throw new Error(`Agent ${agentId} not found`);
+    this.takeWordsFrom(agent, from);
 
     // Deliver the redirect to the RUNNING canonical worker via the inject
     // queue — the same primitive main-chat uses for mid-turn user messages,
@@ -354,9 +358,12 @@ export class Handler {
 
   // -- Message --------------------------------------------------------------
 
-  messageAgent(agentId: string, message: string): void {
+  /** `from`: who started the work the message comes from (null for the
+   *  owner's), as ops/delegation.ts delegatingStarter answers it. */
+  messageAgent(agentId: string, message: string, from: RootStarter): void {
     const agent = this.agents.get(agentId);
     if (!agent) throw new Error(`Agent ${agentId} not found`);
+    this.takeWordsFrom(agent, from);
 
     agent.messageQueue.push(message);
     agent.output.push(`[message-in] ${message}`);
@@ -367,6 +374,23 @@ export class Handler {
   }
 
   // -- Private --------------------------------------------------------------
+
+  /** Words from work someone other than the owner started (a person on a
+   *  bridge, another Agent X, an app on this computer) make the run theirs
+   *  from then on, before it reads them: each op of the run is marked
+   *  (canonical-loop opTakeWordsFrom), so a call only the owner's work may
+   *  make, another Agent X's tool among them, is refused in it as in their
+   *  own work (tool-execution/who-asked.ts). Words that cannot be put on
+   *  record that way are not passed on. */
+  private takeWordsFrom(agent: FieldAgent, from: RootStarter): void {
+    if (from === null) return;
+    const opIds = listOpsForSession(agent.runSessionId ?? `agent-${agent.id}`);
+    if (opIds.length === 0) throw new Error(`Agent ${agent.id} has no running operation to take words from work someone else started`);
+    for (const opId of opIds) {
+      const refused = opTakeWordsFrom(opId, from);
+      if (refused) throw new Error(refused);
+    }
+  }
 
   /** Record one tool call of an externally-driven run. Called by the
    *  canonical-loop driver on each tool_start (server/handler-events.ts).

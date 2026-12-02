@@ -13,22 +13,22 @@ code lines (comments and blank lines are free; tiers, not raw counts, so trivial
 *Oversized*: non-test files over 350 code lines and functions (`file#function`) over 100 of
 their own — the source-hygiene caps; each is held at its size in `.code-size-ratchet`.
 
-**Totals:** 83 top-level dirs · 83 live · 0 with no live importer · 2407 non-test source files · 51 oversized · 291 nearing the size cap.
+**Totals:** 83 top-level dirs · 83 live · 0 with no live importer · 2410 non-test source files · 51 oversized · 292 nearing the size cap.
 
 ## Live directories (by how wired-in they are)
 
 | Directory | Importers | Files | Size | Oversized |
 |---|--:|--:|:--:|--:|
-| `src/ops/` | 224 | 34 | XL | 1 |
+| `src/ops/` | 228 | 35 | XL | 1 |
 | `src/security/` | 193 | 69 | XL | 2 |
 | `src/tools/` | 180 | 279 | XL | 5 |
-| `src/tool-execution/` | 128 | 96 | XL | 2 |
+| `src/tool-execution/` | 131 | 97 | XL | 2 |
 | `src/session/` | 126 | 18 | L |  |
 | `src/workspace/` | 106 | 4 | M |  |
-| `src/canonical-loop/` | 104 | 314 | XL | 6 |
+| `src/canonical-loop/` | 104 | 315 | XL | 6 |
 | `src/util/` | 99 | 5 | S |  |
 | `src/providers/` | 79 | 28 | L | 1 |
-| `src/memory/` | 76 | 166 | XL | 1 |
+| `src/memory/` | 77 | 166 | XL | 1 |
 | `src/data-lineage/` | 67 | 12 | L |  |
 | `src/browser/` | 60 | 100 | XL | 4 |
 | `src/chat-ws/` | 59 | 25 | L |  |
@@ -65,9 +65,9 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/sync/` | 14 | 28 | L |  |
 | `src/agent-loop/` | 13 | 1 | S |  |
 | `src/auto-build/` | 13 | 97 | XL |  |
+| `src/mcp-client/` | 13 | 30 | XL | 1 |
 | `src/app-scaffold/` | 12 | 7 | M |  |
 | `src/ari-kernel/` | 12 | 12 | M |  |
-| `src/mcp-client/` | 12 | 30 | XL | 1 |
 | `src/whatsapp-bridge/` | 12 | 9 | M | 1 |
 | `src/agent-guards/` | 10 | 14 | L |  |
 | `src/calendar/` | 10 | 10 | M |  |
@@ -375,6 +375,7 @@ job. Comments are free: never cut them to fit.
 - `src/protocols/skills-install.ts` — 290+ code lines (cap 350)
 - `src/tool-execution/require-approval.ts` — 290+ code lines (cap 350)
 - `src/tools/http-request.ts` — 290+ code lines (cap 350)
+- `src/agency/handler.ts` — 280+ code lines (cap 350)
 - `src/auto-build/finish-gates/run.ts` — 280+ code lines (cap 350)
 - `src/browser/downloads.ts` — 280+ code lines (cap 350)
 - `src/browser/runtime.ts` — 280+ code lines (cap 350)
@@ -452,7 +453,6 @@ job. Comments are free: never cut them to fit.
 - `src/memory/index-facts.ts#retainSmart` — 80+ own code lines (cap 100)
 - `src/memory/index-search/search.ts#searchInIndex` — 80+ own code lines (cap 100)
 - `src/memory/tools/forget.ts#memory_forget.execute` — 80+ own code lines (cap 100)
-- `src/ops/tools/op-status.ts#opStatusTool.execute` — 80+ own code lines (cap 100)
 - `src/plugin-system/tool-schema.ts#validateSchemaNode` — 80+ own code lines (cap 100)
 - `src/providers/adapters/ollama-native.ts#OllamaNativeAdapter.stream` — 80+ own code lines (cap 100)
 - `src/providers/adapters/openai-http.ts#call:callback` — 80+ own code lines (cap 100)
@@ -576,6 +576,7 @@ job. Comments are free: never cut them to fit.
 - `src/memory/index-search/vector-search-worker.ts#scanChunks` — 60+ own code lines (cap 100)
 - `src/memory/index-sync.ts#syncIndex` — 60+ own code lines (cap 100)
 - `src/memory/tools/facts.ts#update_fact.execute` — 60+ own code lines (cap 100)
+- `src/ops/tools/op-status.ts#opStatusTool.execute` — 60+ own code lines (cap 100)
 - `src/ops/tools/op-submit-batch.ts#runDependencyBatch` — 60+ own code lines (cap 100)
 - `src/plugin-system/list-items.ts#call:callback` — 60+ own code lines (cap 100)
 - `src/protocols/variables.ts#createVariableTools` — 60+ own code lines (cap 100)

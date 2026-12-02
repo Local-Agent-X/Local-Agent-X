@@ -84,6 +84,7 @@ function mergeOwnedColumns(op: Op, opts: PersistOpOptions): void {
   op.canonical.cancelRequestedAt = onDisk.canonical.cancelRequestedAt ?? null;
   op.canonical.pendingApproval = onDisk.canonical.pendingApproval ?? null;
   op.canonical.redirectIngressKeys = onDisk.canonical.redirectIngressKeys;
+  if (onDisk.canonical.messagedBy) op.canonical.messagedBy = onDisk.canonical.messagedBy;
   if (!opts.clearRedirect) {
     op.canonical.redirectInstruction = onDisk.canonical.redirectInstruction ?? null;
     op.canonical.redirectReceivedAt = onDisk.canonical.redirectReceivedAt ?? null;

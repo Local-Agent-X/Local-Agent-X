@@ -9,7 +9,7 @@
 import { getOpLedger } from "../canonical-loop/public/plan-ledger.js";
 import { readOp, isInteractiveHostOpType } from "./op-store.js";
 import { listOpsForSession } from "./session-bridge.js";
-import { LINEAGE_UNREADABLE, opStarterStamp, rootStarterOf } from "./op-starter.js";
+import { LINEAGE_UNREADABLE, MAX_HOPS, opStarterStamp, rootStarterOf, type RootStarter } from "./op-starter.js";
 import { turnStarterOf } from "../session/turn-starter.js";
 import type { TaskDelegation } from "./types.js";
 
@@ -31,6 +31,34 @@ export function delegatingOpId(sessionId: string, callerOpId?: string): string |
   return undefined;
 }
 
+/** Who started the work a call from `sessionId` belongs to, when it was
+ *  someone other than the owner: the session's running turn, else the
+ *  delegating op's lineage (op-starter.ts). Null for the owner's work or the
+ *  app's; LINEAGE_UNREADABLE when the lineage could not be read to its end.
+ *  What a spawned op carries on, and what a call that puts words into
+ *  another run stamps on it (agency/handler.ts). */
+export function delegatingStarter(sessionId: string, callerOpId?: string): RootStarter {
+  return opStarterStamp(turnStarterOf(sessionId)) ?? rootStarterOf(delegatingOpId(sessionId, callerOpId));
+}
+
+/** Whether op `opId` is work a call from `sessionId` (op `callerOpId`)
+ *  started: one of the session's ops, the calling op, or an op below either
+ *  in the spawn lineage (parentOpId). What work someone other than the owner
+ *  started may inspect, stop or redirect (ops/tools/op-reach.ts); a lineage
+ *  that cannot be read to its end is not the caller's. */
+export function opInCallersWork(opId: string, sessionId: string, callerOpId?: string): boolean {
+  const own = new Set(sessionId ? listOpsForSession(sessionId) : []);
+  if (callerOpId) own.add(callerOpId);
+  const seen = new Set<string>();
+  let id: string | undefined = opId;
+  while (id && !seen.has(id) && seen.size < MAX_HOPS) {
+    if (own.has(id)) return true;
+    seen.add(id);
+    try { id = readOp(id)?.parentOpId; } catch { return false; }
+  }
+  return false;
+}
+
 /** Snapshot the delegating op's recorded bans for the task it is writing. An
  *  unidentifiable delegator inherits nothing — the ledger fails open. Who
  *  started the work is carried too, when it was someone other than the owner:
@@ -40,10 +68,10 @@ export function delegatingOpId(sessionId: string, callerOpId?: string): string |
 export function delegationFrom(sessionId: string, callerOpId?: string): TaskDelegation {
   const parentOpId = delegatingOpId(sessionId, callerOpId);
   const ledger = parentOpId ? getOpLedger(parentOpId) : undefined;
-  const root = rootStarterOf(parentOpId);
+  const root = delegatingStarter(sessionId, parentOpId);
   // An unreadable lineage stamps nothing: the new op's parentOpId leads back
   // to it, so its calls read it as unreadable too.
-  const startedBy = opStarterStamp(turnStarterOf(sessionId)) ?? (root === LINEAGE_UNREADABLE ? undefined : root ?? undefined);
+  const startedBy = root === LINEAGE_UNREADABLE ? undefined : root ?? undefined;
   return {
     ...(parentOpId ? { parentOpId } : {}),
     ...(startedBy ? { startedBy } : {}),

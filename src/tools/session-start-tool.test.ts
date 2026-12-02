@@ -3,6 +3,10 @@ import { SESSION_BRIEF_MAX, SESSION_TITLE_MAX, sessionStartTool } from "./sessio
 import { outcomeOf } from "../session/linked-chat.js";
 import { setLinkedChatStarter, type LinkedChatRequest } from "../session/start-linked-chat.js";
 import { clearExternalIngestion, recordExternalIngestion } from "../data-lineage/external.js";
+import { acquireTurn, releaseTurn } from "../session/turn-lock.js";
+import { recordTurnStarter } from "../session/turn-starter.js";
+import { peerStarter } from "../mcp-serve/peer-turn.js";
+import { inboundStarter } from "../server/inbound-channel-runner.js";
 
 describe("session_start", () => {
   it("offers the chat as a card and starts nothing", async () => {
@@ -45,6 +49,27 @@ describe("session_start start:\"now\"", () => {
     expect(asked).toEqual([]);
     expect(r.metadata).toMatchObject({ sessionOffer: { title: "Shop Helper" } });
     expect(r.content).toMatch(/outside content/);
+  });
+
+  // The new chat's turn is the owner's work: one started from a turn another
+  // Agent X, an app or a bridge contact started would pass their words on as
+  // the owner's (a request to another Agent X included), so the owner's tap
+  // is the yes.
+  it.each([
+    peerStarter({ id: "office-pc", kind: "machine", name: "Office PC" }),
+    peerStarter({ id: "staff-hub", kind: "local-app", name: "Staff Hub" }),
+    inboundStarter("telegram", { from: "999", name: "Stranger" }),
+  ])("falls back to the card in a turn someone else started (%o)", async (starter) => {
+    acquireTurn("chat-1", new AbortController());
+    recordTurnStarter("chat-1", starter);
+    try {
+      const r = await now();
+      expect(asked).toEqual([]);
+      expect(r.metadata).toMatchObject({ sessionOffer: { title: "Shop Helper" } });
+      expect(r.content).toMatch(/someone other than the user asked for it/);
+    } finally {
+      releaseTurn("chat-1");
+    }
   });
 
   it("falls back to the card for a delegated, scheduled or unstamped call", async () => {

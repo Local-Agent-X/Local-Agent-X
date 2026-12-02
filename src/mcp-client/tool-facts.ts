@@ -46,3 +46,26 @@ export function forgetMcpServerTools(serverName: string): void {
 export function mcpToolFacts(name: string): McpToolFacts | undefined {
   return facts.get(name);
 }
+
+// The servers that are another Agent X: each answered its last `initialize`
+// as one (types.ts AGENT_X_SERVER_NAME), a paired machine or one added by
+// hand alike. A call to one of their tools has that Agent X run a turn, so
+// the loop gate refuses it in a turn someone else started
+// (tool-execution/peer-loop-gate.ts). Kept across a disconnect, unlike the
+// listing's facts: a mark left over only refuses more, and the server's next
+// initialize under that name replaces it. Matched by the name's prefix, not
+// by the listing, so a tool the listing has not named yet, or a name another
+// server's tool shares, is still one of theirs.
+const agentXServers = new Set<string>();
+
+/** Record whether the server `serverName` answered `initialize` as another Agent X. */
+export function recordMcpServerIdentity(serverName: string, agentX: boolean): void {
+  if (agentX) agentXServers.add(serverName);
+  else agentXServers.delete(serverName);
+}
+
+/** True for a tool of a server that is another Agent X (a peer). */
+export function isPeerMcpTool(toolName: string): boolean {
+  for (const server of agentXServers) if (toolName.startsWith(mcpToolName(server, ""))) return true;
+  return false;
+}

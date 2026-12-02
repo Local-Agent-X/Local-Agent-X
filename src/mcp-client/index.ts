@@ -49,6 +49,8 @@ export interface MCPExecutionCapability {
 }
 
 export { expandPlaceholders, setSecretDestinationCheck, setSecretLookup } from "./placeholders.js";
+/** Whether a tool is another Agent X's (a peer's): the loop gate's lookup (tool-execution/peer-loop-gate.ts). */
+export { isPeerMcpTool } from "./tool-facts.js";
 
 /**
  * What changed the agent's MCP tools: `server-relist`, a connected server

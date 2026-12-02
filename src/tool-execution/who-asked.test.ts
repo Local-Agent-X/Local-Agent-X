@@ -280,6 +280,20 @@ describe("who asked", () => {
     expect(whoAsked({ callContext: "api", sessionId: session })).toEqual({ kind: "no-one", run: "an API run" });
   });
 
+  // A thread another Agent X or an app writes into, with no turn on record:
+  // a call of the caller's turn that came back after the turn ended is never
+  // read as nobody typing, so a gate asks.
+  it("an API dispatch with no op id on a caller's thread with no turn on record is unrecorded", () => {
+    for (const thread of [`peer-${process.pid}-ended`, `appchat-${process.pid}-ended`]) {
+      expect(whoAsked({ callContext: "api", sessionId: thread })).toEqual({ kind: "unrecorded" });
+      expect(whoAsked({ callContext: "delegated", sessionId: thread })).toEqual({ kind: "unrecorded" });
+      acquireTurn(thread, new AbortController());
+      recordTurnStarter(thread, OWNER_TURN);
+      expect(whoAsked({ callContext: "api", sessionId: thread })).toEqual({ kind: "no-one", run: "an API run" });
+      releaseTurn(thread);
+    }
+  });
+
   it("an API dispatch in the owner's turn is still nobody typing", () => {
     turnStartedBy(OWNER_TURN);
     expect(whoAsked({ callContext: "api", sessionId: session })).toEqual({ kind: "no-one", run: "an API run" });

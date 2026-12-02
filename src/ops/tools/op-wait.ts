@@ -7,6 +7,8 @@
 import type { ToolDefinition } from "../../types.js";
 import { awaitCanonicalOp } from "../../canonical-loop/index.js";
 import { formatAwaitedOpResult } from "./op-result-summary.js";
+import { opOutOfReach } from "./op-reach.js";
+import { operationIdOf, sessionIdOf } from "../../tool-execution/internal-args.js";
 
 export const opWaitTool: ToolDefinition = {
   name: "op_wait",
@@ -23,6 +25,8 @@ export const opWaitTool: ToolDefinition = {
   async execute(args) {
     const opId = String(args.op_id || "").trim();
     if (!opId) return { content: "op_wait requires an 'op_id'.", isError: true };
+    const outOfReach = opOutOfReach(opId, sessionIdOf(args) ?? "", operationIdOf(args));
+    if (outOfReach) return { content: `op_wait: ${outOfReach}`, isError: true };
 
     const timeoutMs = typeof args.timeout_ms === "number" ? args.timeout_ms : 30 * 60 * 1000;
     const startMs = Date.now();

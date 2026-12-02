@@ -5,7 +5,7 @@
  * the equivalent snake_case "column" names from the PRD are listed in
  * schema.ts. Everything in this file is additive — no legacy types change.
  */
-import type { OpLane } from "../ops/types.js";
+import type { OpLane, OpStartedByOther } from "../ops/types.js";
 import type { ActionPreview, ToolResultStatus } from "../types.js";
 
 // ── Canonical state machine (PRD §10) ─────────────────────────────────────
@@ -113,6 +113,11 @@ export interface CanonicalOpFields {
   /** Bounded durable dedupe keys for transport-originated redirects. */
   redirectIngressKeys?: string[];
   pendingApproval?: PendingApprovalRecord | null;
+  /** Someone other than the owner put words into the op while it ran (a
+   * message or redirect to an agent run, control-api-messaged-by.ts): the
+   * op is theirs from then on, as if they had started it (ops/op-starter.ts).
+   * The first sender stays; nothing clears it. */
+  messagedBy?: OpStartedByOther;
   currentTurnIdx?: number | null;
   currentCheckpointId?: string | null;
   sessionId?: string | null;

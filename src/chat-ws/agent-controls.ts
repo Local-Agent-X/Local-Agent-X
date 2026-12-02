@@ -21,7 +21,7 @@ export async function handleAgentRedirect(ws: WebSocket, agentId: string, instru
     } else {
       const { Handler } = await import("../agency/handler.js");
       const handler = Handler.getInstance();
-      handler.redirectAgent(agentId, instruction);
+      handler.redirectAgent(agentId, instruction, null); // the owner's, typed on a card
     }
   } catch (e) {
     sendFrame(ws, { type: "error", message: `Redirect failed: ${(e as Error).message}` });

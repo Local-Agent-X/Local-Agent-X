@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { forgetMcpServerTools, mcpToolFacts, mcpToolName, recordMcpServerTools } from "./tool-facts.js";
+import { forgetMcpServerTools, isPeerMcpTool, mcpToolFacts, mcpToolName, recordMcpServerIdentity, recordMcpServerTools } from "./tool-facts.js";
 
 afterEach(() => {
   forgetMcpServerTools("github");
@@ -35,5 +35,32 @@ describe("MCP tool facts", () => {
     forgetMcpServerTools("github");
     expect(mcpToolFacts("mcp_github_new_tool")).toBeUndefined();
     expect(mcpToolFacts("mcp_slack_post_message")).toBeDefined();
+  });
+});
+
+describe("which tools are another Agent X's (a peer's)", () => {
+  afterEach(() => {
+    recordMcpServerIdentity("office", false);
+    forgetMcpServerTools("office");
+  });
+
+  it("are every tool of a server that answered as one, listed or not, and no other server's", () => {
+    recordMcpServerIdentity("office", true);
+    recordMcpServerIdentity("github", false);
+    recordMcpServerTools("office", [{ name: "ask" }]);
+    expect(isPeerMcpTool("mcp_office_ask")).toBe(true);
+    expect(isPeerMcpTool("mcp_office_task_stop")).toBe(true);
+    expect(isPeerMcpTool("mcp_github_create_issue")).toBe(false);
+    expect(isPeerMcpTool("mcp_officehub_ask")).toBe(false);
+    expect(isPeerMcpTool("office_ask")).toBe(false);
+  });
+
+  it("stay a peer's across a disconnect, and stop being one when the name next answers as another server", () => {
+    recordMcpServerIdentity("office", true);
+    recordMcpServerTools("office", [{ name: "ask" }]);
+    forgetMcpServerTools("office");
+    expect(isPeerMcpTool("mcp_office_ask")).toBe(true);
+    recordMcpServerIdentity("office", false);
+    expect(isPeerMcpTool("mcp_office_ask")).toBe(false);
   });
 });

@@ -15,7 +15,9 @@
  * ("start 4 new projects"). That is allowed only from a chat a person is in
  * (the local call context) that has taken in no outside content: a web page,
  * a file or an email that asked for a chat would have to come in through this
- * chat, and then the tap is the user's yes. Otherwise it falls back to the card.
+ * chat, and then the tap is the user's yes. So must a turn someone else
+ * started (a bridge contact, another Agent X, an app): the new chat's turn is
+ * the owner's work. Otherwise it falls back to the card.
  *
  * `folder` starts the chat in Code mode on a new project folder,
  * `workspace/apps/<folder>` (session/start-linked-chat.ts). Either way the new
@@ -26,6 +28,7 @@
 import type { ToolDefinition, ToolResult } from "../types.js";
 import { callContextOf, sessionIdOf } from "../tool-execution/internal-args.js";
 import { hasExternalIngestion } from "../data-lineage/external.js";
+import { delegatingStarter } from "../ops/delegation.js";
 import { getLinkedChatStarter, StartChatError } from "../session/start-linked-chat.js";
 
 /** The offer as the clients draw it (metadata.sessionOffer; agentxos progress.ts). */
@@ -56,6 +59,9 @@ export function startNowRefusal(args: Record<string, unknown>): string | null {
   const sessionId = sessionIdOf(args);
   if (!sessionId) return "the chat it came from is unknown";
   if (hasExternalIngestion(sessionId)) return "this chat has read outside content (a page, a file or a message), so the user's tap is the yes";
+  // The new chat's turn is the app's, the owner's work: words from work
+  // someone else started reach it only through the owner's tap.
+  if (delegatingStarter(sessionId) !== null) return "someone other than the user asked for it, so the user's tap is the yes";
   return null;
 }
 

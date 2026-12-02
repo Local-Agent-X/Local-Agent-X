@@ -5,7 +5,10 @@
 // spawns, wakes or asks carries the stamp on (ops/delegation.ts
 // delegationFrom, passed at every spawn door: ops/spawn-doors.test.ts), so a
 // background worker or a sub-agent that outlives the turn, or one its own
-// workers start, is still theirs.
+// workers start, is still theirs. So is a run the owner started once their
+// work put words into it (a message or a new instruction to it): from then on
+// it is theirs (canonical-loop/control-api-messaged-by.ts, the op's
+// `canonical.messagedBy`), and so is every op below it.
 //
 // Work that has an op id but no op record of its own (a build orchestration,
 // auto-build/orchestrator/manager.ts) notes its starter here while it runs,
@@ -23,7 +26,7 @@ import type { Op, OpStartedByOther } from "./types.js";
 const logger = createLogger("ops.op-starter");
 
 /** How far up the spawn lineage a lookup walks; deeper is not a real chain. */
-const MAX_HOPS = 32;
+export const MAX_HOPS = 32;
 
 /** A lineage that could not be read to its end: an op record that would not
  *  read, a lineage that loops back on itself, or one past MAX_HOPS. */
@@ -72,7 +75,8 @@ function unreadable(opId: string, why: string): typeof LINEAGE_UNREADABLE {
 
 /**
  * Who started the work op `opId` belongs to, when someone other than the
- * owner did: its own stamp, else the first one up its spawn lineage
+ * owner did: its own stamp (or whoever else put words into it), else the
+ * first one up its spawn lineage
  * (parentOpId), which covers an op made before the stamp was carried, else
  * the noted starter of work with no record. Null for the owner's work, a
  * lineage that ends at an op no longer on record, or no op.
@@ -87,7 +91,7 @@ export function rootStarterOf(opId: string | undefined): RootStarter {
     seen.add(id);
     let op: Op | null = null;
     try { op = readOp(id); } catch (e) { return unreadable(opId!, `op ${id} would not read: ${(e as Error).message}`); }
-    const stamp = opStarterStamp(op?.startedBy) ?? (op ? undefined : unrecordedWork.get(id));
+    const stamp = opStarterStamp(op?.startedBy) ?? opStarterStamp(op?.canonical?.messagedBy) ?? (op ? undefined : unrecordedWork.get(id));
     if (stamp) return stamp;
     id = op?.parentOpId;
   }

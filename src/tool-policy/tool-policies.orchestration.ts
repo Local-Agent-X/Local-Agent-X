@@ -27,7 +27,10 @@ export const TOOL_POLICIES_ORCHESTRATION: Record<string, ToolPolicyRow> = {
   // not spawn or steer workers.
   agent_spawn:     { kernel: "internal", risk: "workspace-write", capabilities: [], essentialRank: 34, tags: ["delegation"], blurb: { say: "spawn an agent to research X", does: "Delegate work to a sub-agent." }, timeoutMs: 0, reads: ["session", "operation", "project"], hiddenFrom: { ide: "an in-editor chat does not spawn workers" }, rules: [{ id: "allow-agent-spawn", decision: "allow", reason: "Agent delegation", priority: 50 }] },
   agent_create:    { kernel: "internal", risk: "workspace-write", capabilities: [], tags: [], changesApp: { what: "its agents" }, blurb: { say: "create a research agent named Scout", does: "Create a new named agent." }, timeoutMs: 0, reads: ["session", "project"] },
-  agent_redirect:  { kernel: "internal", risk: "workspace-write", capabilities: [], tags: [] },
+  // agent_redirect and agent_message read the calling session and op: words
+  // from work someone else started make the run they reach theirs first
+  // (agency/handler.ts takeWordsFrom).
+  agent_redirect:  { kernel: "internal", risk: "workspace-write", capabilities: [], tags: [], reads: ["session", "operation"] },
   // The main chat changing a personal agent on the user's word
   // (agents/personal-change-tool.ts). `safe` here because the tool asks itself:
   // every change waits for the user's yes on its own card (alwaysAsk), or in
@@ -70,7 +73,7 @@ export const TOOL_POLICIES_ORCHESTRATION: Record<string, ToolPolicyRow> = {
   agent_cancel:    { kernel: "internal", risk: "destructive", capabilities: [], tags: [], blurb: { does: "Cancel a spawned agent." }, hiddenFrom: { ide: "an in-editor chat does not steer workers" }, undo: { irreversible: "a spawned agent's run", uncarded: "stops a spawned agent's run; nothing the user owns is destroyed" } },
   agent_status:    { kernel: "internal", risk: "safe", capabilities: [], tags: [], blurb: { does: "Check a spawned agent's status." }, liveState: "poll", loop: { discovery: true }, hiddenFrom: { ide: "an in-editor chat does not steer workers" } },
   agent_output:    { kernel: "internal", risk: "safe", capabilities: [], tags: [], blurb: { does: "Get a spawned agent's output." }, liveState: "poll", loop: { discovery: true } },
-  agent_message:   { kernel: "internal", risk: "workspace-write", capabilities: [], tags: [], hiddenFrom: {
+  agent_message:   { kernel: "internal", risk: "workspace-write", capabilities: [], tags: [], reads: ["session", "operation"], hiddenFrom: {
     mcp: "it is the reply-to-agent primitive used inside agency, not by the user-facing supervisor",
     ide: "an in-editor chat does not steer workers",
   } },

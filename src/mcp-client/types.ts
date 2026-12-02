@@ -179,3 +179,10 @@ export const PROTOCOL_VERSION = "2025-11-25";
  */
 export const SUPPORTED_PROTOCOL_VERSIONS: readonly string[] = [PROTOCOL_VERSION, "2025-06-18", "2025-03-26", "2024-11-05"];
 export const REQUEST_TIMEOUT_MS = 30_000;
+/**
+ * The name an Agent X serving its agent over MCP gives in `initialize`
+ * (src/mcp-serve/rpc-server.ts). A server that answers with it is another
+ * Agent X to this client: its tools ask that machine's agent, or an app's, to
+ * run a turn (tool-facts.ts isPeerMcpTool).
+ */
+export const AGENT_X_SERVER_NAME = "local-agent-x";

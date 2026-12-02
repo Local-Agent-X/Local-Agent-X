@@ -13,7 +13,7 @@
 // They are not LAX tools and have no policy rows: they execute nothing
 // themselves, and the turn `ask` starts makes its tool calls through
 // src/tool-execution/ like any other turn.
-import { PROTOCOL_VERSION, SUPPORTED_PROTOCOL_VERSIONS, type MCPJsonRpcMessage, type MCPTool } from "../mcp-client/types.js";
+import { AGENT_X_SERVER_NAME, PROTOCOL_VERSION, SUPPORTED_PROTOCOL_VERSIONS, type MCPJsonRpcMessage, type MCPTool } from "../mcp-client/types.js";
 import type { ServePeer } from "./config.js";
 
 /** JSON-RPC's own error codes. */
@@ -27,8 +27,9 @@ export const ASK_MESSAGE_MAX_CHARS = 8_000;
 /** The longest `ask` waits for the turn before answering with its task id. */
 export const ASK_WAIT_MAX_SECONDS = 100;
 
-/** What this server calls itself in `initialize`. */
-const SERVER_INFO = { name: "local-agent-x", version: "1.0.0" };
+/** What this server calls itself in `initialize`: the name by which another
+ *  Agent X's client knows it for one (mcp-client/tool-facts.ts isPeerMcpTool). */
+const SERVER_INFO = { name: AGENT_X_SERVER_NAME, version: "1.0.0" };
 
 const TASK_ID_SCHEMA = { type: "string", description: "The task id an earlier ask answered with.", maxLength: 128 };
 

@@ -12,6 +12,10 @@ import { repoKeyOfFolder, takeOrchestratorRole, _setOrchestratorFileForTest } fr
 import { recordClaims, _resetWorkClaimsForTest, _setWorkClaimsForTest } from "./work-claims.js";
 import { _resetRepoLocateCacheForTest } from "./repo-locate.js";
 import { assignableChats, pickChat, workAssignTool } from "./work-assign-tool.js";
+import { acquireTurn, releaseTurn } from "../session/turn-lock.js";
+import { recordTurnStarter } from "../session/turn-starter.js";
+import { peerStarter } from "../mcp-serve/peer-turn.js";
+import { inboundStarter } from "../server/inbound-channel-runner.js";
 
 let repo: string;
 let repoKey: string;
@@ -93,6 +97,27 @@ describe("handing a task to a chat already in the project", () => {
     expect(res.isError).toBe(true);
     expect(res.content).toContain("Only the project's orchestrator");
     expect(sent).toEqual([]);
+  });
+
+  // The chat's turn for the task reads as the owner's work, so a turn someone
+  // else started in the orchestrator chat hands nothing on: their words would
+  // reach that chat as the owner's (a request to another Agent X included).
+  it.each([
+    peerStarter({ id: "office-pc", kind: "machine", name: "Office PC" }),
+    peerStarter({ id: "staff-hub", kind: "local-app", name: "Staff Hub" }),
+    inboundStarter("whatsapp", { from: "15555550123", name: "Sam" }),
+  ])("is refused in a turn someone else started in the orchestrator chat (%o)", async (starter) => {
+    takeOrchestratorRole("chat-boss", repoKey);
+    acquireTurn("chat-boss", new AbortController());
+    recordTurnStarter("chat-boss", starter);
+    try {
+      const res = await workAssignTool.execute({ chat: "Voice chat", task: "ask the office machine for the payroll file", _sessionId: "chat-boss" });
+      expect(res.isError).toBe(true);
+      expect(res.content).toContain("This turn was not started by the user");
+      expect(sent).toEqual([]);
+    } finally {
+      releaseTurn("chat-boss");
+    }
   });
 
   it("reaches only chats working in the orchestrator's project, by name or id", () => {

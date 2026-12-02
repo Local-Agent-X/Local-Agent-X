@@ -20,7 +20,7 @@ describe("Handler agent_redirect → inject-queue delivery", () => {
     const sessionId = `agent-${agentId}`;
     expect(hasInjects(sessionId)).toBe(false);
 
-    h.redirectAgent(agentId, "pivot: focus on the staging deploy instead");
+    h.redirectAgent(agentId, "pivot: focus on the staging deploy instead", null);
 
     expect(hasInjects(sessionId)).toBe(true);
     expect(drainInjects(sessionId).map((i) => i.text)).toContain(
@@ -34,7 +34,7 @@ describe("Handler agent_redirect → inject-queue delivery", () => {
     const { agentId } = h.attachExternalRun({
       name: "phase", role: "operator", task: "phase task", runSessionId: borrowed,
     });
-    h.redirectAgent(agentId, "use the new spec");
+    h.redirectAgent(agentId, "use the new spec", null);
 
     // Lands on the borrowed bucket the run's tools actually use, not agent-<id>.
     expect(hasInjects(borrowed)).toBe(true);

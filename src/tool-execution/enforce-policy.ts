@@ -1,5 +1,5 @@
-// Policy phase, in order: tool lookup, arg repair + schema validation, ARI
-// kernel, session policy, worktree path rewrite, pre-dispatch chain (security/
+// Policy phase, in order: tool lookup, arg repair + schema validation, the
+// peer loop gate, ARI kernel, session policy, worktree path rewrite, pre-dispatch chain (security/
 // rbac/tool-policy), egress aggregate, own-server change, private-content,
 // control-file and MCP-secret approval, PreToolUse hook, learned-protocol envelope, circuit breaker, rate
 // limit. Pre-dispatch and unknown-tool failures return BLOCK (audit still
@@ -25,6 +25,7 @@ import { egressAggregateGate, type EgressBlocker } from "./egress-gates.js";
 import { askUserGates } from "./ask-user-gates.js";
 import { ownServerChangeGate } from "./own-server-change-gate.js";
 import { appChangeGate } from "./app-change-gate.js";
+import { peerLoopGate } from "./peer-loop-gate.js";
 import { outboundIsTaintFree, withoutUntrustedContent } from "./taint-scope.js";
 import { kernelDenyBlocker, kernelDenyResult } from "./kernel-block.js";
 import { rewritePathForWorktree, searchOutsideWorktree } from "./worktree-paths.js";
@@ -372,6 +373,10 @@ async function securityAndValidationGates(ctx: ToolCallContext): Promise<PhaseOu
   // path under a template-marker key passed every path gate as no path at
   // all, then became `path` and was written. Hook rewrites re-enter here.
   outcome = await validateArgs(ctx);
+  if (outcome.kind !== "continue") return outcome;
+  // A request to another Agent X in work someone else started is refused
+  // before any gate could put it to the owner on a card.
+  outcome = peerLoopGate(ctx);
   if (outcome.kind !== "continue") return outcome;
 
   // The security layer's decisions below read, synchronously, the loopback

@@ -4,7 +4,10 @@
  */
 
 import type { ToolDefinition } from "../../types.js";
-import { opRedirect } from "../../canonical-loop/index.js";
+import { opRedirect, opTakeWordsFrom } from "../../canonical-loop/index.js";
+import { delegatingStarter } from "../delegation.js";
+import { opOutOfReach } from "./op-reach.js";
+import { operationIdOf, sessionIdOf } from "../../tool-execution/internal-args.js";
 
 export const opRedirectTool: ToolDefinition = {
   name: "op_redirect",
@@ -21,6 +24,13 @@ export const opRedirectTool: ToolDefinition = {
     const opId = String(args.op_id);
     const instruction = String(args.instruction || "").trim();
     if (!instruction) return { content: "op_redirect requires an 'instruction'", isError: true };
+    const sessionId = sessionIdOf(args) ?? "";
+    const callerOpId = operationIdOf(args);
+    const outOfReach = opOutOfReach(opId, sessionId, callerOpId);
+    if (outOfReach) return { content: `op_redirect: ${outOfReach}`, isError: true };
+    // Words from work someone else started make the op theirs first.
+    const refused = opTakeWordsFrom(opId, delegatingStarter(sessionId, callerOpId));
+    if (refused) return { content: `op_redirect: ${refused}`, isError: true };
     const res = opRedirect(opId, instruction, "op_redirect");
     return {
       content: res.ok

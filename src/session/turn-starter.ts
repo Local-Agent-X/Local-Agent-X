@@ -34,8 +34,13 @@ export type TurnStarter =
   /** A message the app posted into the owner's chat. */
   | { who: "app" }
   /** `by` names the sender for a refusal: "a WhatsApp message from Sam (15555550123)".
-   *  An approved caller's `ask` also names the caller and its task
-   *  (ops/types.ts OpStartedByOther), which the turn's op carries on. */
+   *  `peerId`: the sender is a peer this machine serves (another Agent X or an
+   *  app on this computer the owner approved, mcp-serve/config.ts), and `by`
+   *  is its label in the app's words and the name the owner confirmed
+   *  (mcp-serve/peer-session.ts peerLabel), so a card may name it. Absent
+   *  where `by` holds words the sender chose (a bridge contact's name).
+   *  `peerTask`: that peer's `ask` task, so the work its turn hands on stops
+   *  with it. Both travel on the turn's op (ops/types.ts OpStartedByOther). */
   | { who: "other"; by: string; peerId?: string; peerTask?: string };
 
 export const OWNER_TURN: TurnStarter = Object.freeze({ who: "owner" });

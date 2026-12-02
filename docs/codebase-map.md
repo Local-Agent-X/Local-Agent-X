@@ -40,7 +40,7 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/auth/` | 39 | 13 | L |  |
 | `src/broker-transport/` | 35 | 56 | XL | 1 |
 | `src/agents/` | 34 | 42 | XL |  |
-| `src/inbox/` | 33 | 9 | M |  |
+| `src/inbox/` | 34 | 9 | M |  |
 | `src/context-manager/` | 31 | 18 | M |  |
 | `src/context/` | 28 | 11 | M |  |
 | `src/agent-request/` | 27 | 19 | L | 2 |

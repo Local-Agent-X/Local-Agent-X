@@ -13,7 +13,7 @@
 import { createHash } from "node:crypto";
 import { redactString } from "../ops/redactor.js";
 import { inboxStore, postToInbox } from "./index.js";
-import { clip } from "./producers.js";
+import { clip, peerAskedSentence } from "./producers.js";
 import { boundAgentLabel } from "../session/agent-binding.js";
 import type { DeferredCallRecord, InboxAction, InboxItem, InboxLink, InboxResolution, StoredInboxItem } from "./types.js";
 
@@ -90,10 +90,12 @@ function approveSentence(call: DeferredCallRecord): string {
   return `Approve runs this exact call once, now, and remembers that ${remembered} (Settings → Secrets lists it). Decline skips it and remembers nothing.`;
 }
 
-/** What the user approves, as the item shows it: the tool, the arguments that
- *  say what it does to whom, why it needed them, and what Approve does. */
+/** What the user approves, as the item shows it: whose request it is when a
+ *  peer asked, the tool, the arguments that say what it does to whom, why it
+ *  needed them, and what Approve does. */
 function approvalBody(call: DeferredCallRecord, edited: boolean): string {
   return [
+    ...(call.askedBy ? [peerAskedSentence(call.askedBy), ""] : []),
     `Tool: ${call.toolName}`,
     ...describeDeferredArgs(call.args),
     ...(edited ? ["", "You changed this draft. Approve runs it as it reads now."] : []),

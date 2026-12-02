@@ -21,6 +21,20 @@ export function runLabel(kind: string, task: string): string {
   return line ? `${kind} "${clip(line, LABEL_CHARS)}"` : kind;
 }
 
+/** `Chat from Agent X on Office PC`: a run a peer this machine serves asked
+ *  for (tool-execution/who-asked.ts peerAsker), named by who asked and never
+ *  by its task, which is the peer's words or the agent's retelling of them. */
+export function peerRunLabel(kind: string, asker: string): string {
+  return `${kind} from ${asker}`;
+}
+
+/** The sentence a card, and a parked call's item, opens with when a peer this
+ *  machine serves asked for the work: the app's words and the name the owner
+ *  confirmed, so the owner knows whose request they are answering. */
+export function peerAskedSentence(asker: string): string {
+  return `${asker} asked for this, not you.`;
+}
+
 export function inboxAgentEscalation(e: {
   fromAgentId: string;
   fromName: string;

@@ -95,8 +95,12 @@ export interface DeferredCallRecord {
   args: Record<string, unknown>;
   callContext: CallContext;
   reason: string;
-  /** What the run was, in words: the op's task or the cron job's name. */
+  /** What the run was, in words: the op's task or the cron job's name, or
+   *  for a run a peer asked for, the peer (tool-execution/deferred-call.ts). */
   jobLabel: string;
+  /** The peer this machine serves that asked for the run, by its label
+   *  (tool-execution/who-asked.ts peerAsker): the item says so first. */
+  askedBy?: string;
   /** The role the run dispatched as, so RBAC judges the approved call as the
    *  agent that made it, never as the user who said yes. */
   callerRole?: Role;

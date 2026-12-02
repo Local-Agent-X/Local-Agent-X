@@ -29,7 +29,8 @@ export interface OpStartedByOther {
   by: string;
   /** The approved caller whose `ask` started the work (mcp-serve/config.ts
    *  ServePeer.id), so the work it hands on counts against that caller's day
-   *  and stops when it is revoked (mcp-serve/peer-work.ts). */
+   *  and stops when it is revoked (mcp-serve/handed-on-work.ts). `by` is then
+   *  its label, which a card names (session/turn-starter.ts TurnStarter). */
   peerId?: string;
   /** That `ask`'s task id, so task_stop stops the work its turn handed on. */
   peerTask?: string;

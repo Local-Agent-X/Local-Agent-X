@@ -33,11 +33,12 @@ import { getApprovalManager } from "../approval-manager.js";
 import { chatUnattended, isHeadlessSession } from "../chat-ws/broadcast.js";
 import { readOp } from "../ops/op-store.js";
 import { OP_TYPE, ofAutonomousBuild } from "../ops/op-types.js";
-import { runLabel } from "../inbox/producers.js";
+import { peerRunLabel, runLabel } from "../inbox/producers.js";
 import { inboxApprovalRequest } from "../inbox/approvals.js";
 import type { DeferredGrant } from "../inbox/types.js";
 import { cronJobIdOf } from "../cron/cron-session.js";
 import { takeNeedsUser } from "../tools/result-helpers.js";
+import { peerAsker } from "./who-asked.js";
 
 const PARKED_TEXT =
   "This call is now waiting in the user's inbox for their yes; if they approve it, it runs then, on its own. " +
@@ -45,11 +46,16 @@ const PARKED_TEXT =
 const PARKED_RECOVERY =
   "The call is parked in the user's inbox. Continue the rest of the task without it and mention it in your report.";
 
-function jobLabel(ctx: ToolCallContext): string {
+/** The run, as the item names it. A run a peer this machine serves asked for
+ *  is named by the peer, never by its task: the task is the peer's message,
+ *  or the agent's retelling of it, and the owner must not read a request
+ *  someone else wrote as the run's own name. */
+function jobLabel(ctx: ToolCallContext, asker: string | null): string {
   let op: ReturnType<typeof readOp> = null;
   try { op = ctx.operationId ? readOp(ctx.operationId) : null; } catch { /* unreadable op: name the run by its context alone */ }
   const scheduled = op?.type === OP_TYPE.scheduledMission || ctx.callContext === "cron";
-  return runLabel(scheduled ? "Scheduled job" : ctx.callContext === "local" ? "Chat" : "Background task", op?.task ?? "");
+  const kind = scheduled ? "Scheduled job" : ctx.callContext === "local" ? "Chat" : "Background task";
+  return asker ? peerRunLabel(kind, asker) : runLabel(kind, op?.task ?? "");
 }
 
 /**
@@ -117,12 +123,14 @@ export function deferUnattendedCall(ctx: ToolCallContext, reason: string, grant?
   if (buildWorkerCall(ctx)) return null;
   const args = Object.fromEntries(Object.entries(ctx.args).filter(([name]) => !name.startsWith("_")));
   const cronJobId = cronJobIdOf(ctx.sessionId);
+  const asker = peerAsker(ctx);
   const item = inboxApprovalRequest({
     toolName: ctx.tc.name,
     args,
     callContext: ctx.callContext,
     reason,
-    jobLabel: jobLabel(ctx),
+    jobLabel: jobLabel(ctx, asker),
+    ...(asker ? { askedBy: asker } : {}),
     ...(ctx.callerRole ? { callerRole: ctx.callerRole } : {}),
     ...(cronJobId ? { cronJobId } : {}),
     ...(ctx.sessionId ? { sessionId: ctx.sessionId } : {}),

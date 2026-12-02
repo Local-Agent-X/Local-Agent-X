@@ -633,6 +633,18 @@ describe("orchestrator declines", () => {
     expect(approvals.clearDeclines).not.toHaveBeenCalledWith("sess-decl-peer");
     expect(approvals.denyPendingForSession).toHaveBeenCalledWith("sess-decl-peer");
   });
+
+  // A peer claimed an idle thread; the owner started a turn there and it
+  // raised a card before the peer's turn reached the slot. The peer's
+  // message never answers that card: its turn is refused as busy and the
+  // card waits for the owner (no /mcp method reaches approve or decline).
+  it("a turn with the caller's own controller never answers a card pending in its session", async () => {
+    const owners = new AbortController();
+    expect(getTurnRegistry().acquireTurn("sess-decl-peer", owners, "owner")).toBe(true);
+    await turn("sess-decl-peer", { startedBy: { who: "other", by: "Agent X on Office PC", peerId: "office-pc" }, slashCommands: false, turnAbort: new AbortController() });
+    expect(approvals.denyPendingForSession).not.toHaveBeenCalled();
+    expect(owners.signal.aborted).toBe(false);
+  });
 });
 
 // A chat is saved on its first message, so every device lists it while its first

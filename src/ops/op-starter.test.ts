@@ -93,4 +93,13 @@ describe("opStarterStamp", () => {
       releaseTurn(session);
     }
   });
+
+  // A card names a peer by its stamp (tool-execution/who-asked.ts peerAsker),
+  // so the peer travels with the work; nothing else does.
+  it("keeps which peer this machine serves started it, and nothing more", () => {
+    const peer = { who: "other", by: "Agent X on Office PC", peerId: "office-pc" } as const;
+    expect(opStarterStamp(peer)).toEqual(peer);
+    expect(opStarterStamp({ ...peer, peerId: 7 })).toEqual({ who: "other", by: "Agent X on Office PC" });
+    expect(opStarterStamp({ ...peer, extra: "x" } as typeof peer)).toEqual(peer);
+  });
 });

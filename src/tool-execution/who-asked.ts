@@ -69,3 +69,22 @@ export function whoAsked(ctx: Pick<ToolCallContext, "callContext" | "sessionId" 
   const sources = externalReadsSince(sessionId, ownerLastSpokeAt(sessionId));
   return sources ? { kind: "you-read-outside", sources } : { kind: "you-clean" };
 }
+
+/**
+ * The peer this machine serves (another Agent X, or an app on this computer
+ * the owner approved) that asked for the work a card is raised or a call is
+ * parked for, as the card and the inbox item name it: "Agent X on Office PC".
+ * Read from the op's stamp, or the first one up its spawn lineage, so a worker
+ * or sub-agent a peer's turn started is named too; else from the session's
+ * running turn (a call with no op of its own). The label is the app's words
+ * and the name the owner confirmed (mcp-serve/peer-session.ts peerLabel),
+ * never the peer's text. Null for the owner's work and for anyone else's:
+ * a bridge contact's starter carries a name the contact chose, which no
+ * card shows.
+ */
+export function peerAsker(ref: { sessionId?: string; operationId?: string }): string | null {
+  const root = rootStarterOf(ref.operationId);
+  if (root && root !== LINEAGE_UNREADABLE) return root.peerId ? root.by : null;
+  const turn = turnStarterOf(ref.sessionId);
+  return turn?.who === "other" && turn.peerId ? turn.by : null;
+}

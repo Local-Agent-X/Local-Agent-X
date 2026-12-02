@@ -126,9 +126,10 @@ export function refusePeer(peer: Pick<ServePeer, "id">, r: CallerRefusal): PeerA
   return { status: "refused", code: r.code, error: r.error };
 }
 
-/** Who started a peer's turn, as the gates that decide by who asked read it. */
-export function peerStarter(peer: Pick<ServePeer, "kind" | "name">): Extract<TurnStarter, { who: "other" }> {
-  return { who: "other", by: peerLabel(peer) };
+/** Who started a peer's turn, as the gates that decide by who asked read it
+ *  and a card names it (tool-execution/who-asked.ts peerAsker). */
+export function peerStarter(peer: Pick<ServePeer, "id" | "kind" | "name">): Extract<TurnStarter, { who: "other" }> {
+  return { who: "other", by: peerLabel(peer), peerId: peer.id };
 }
 
 /** The peer's message as the turn receives it: outside content, under the peer's name. */
@@ -305,9 +306,9 @@ export async function askPeer(ctx: ServerContext, peer: ServePeer, args: Record<
     bridgeContext: peerContext(peer, thread),
     maxHistory: 30,
     sessionTitle: `${peerLabel(peer)}: ${thread}`,
-    // The peer and the task too, so the work the turn hands on counts
-    // against the peer's day and stops with it (handed-on-admission.ts).
-    startedBy: { ...peerStarter(peer), peerId: peer.id, peerTask: task.id },
+    // The task too, so the work the turn hands on stops with it
+    // (handed-on-work.ts); the peer's id counts it against the peer's day.
+    startedBy: { ...peerStarter(peer), peerTask: task.id },
     turnAbort: task.turnAbort,
   }, send, { everyEvent: () => abortIfStopped(task), opStarted: (opId) => notePeerTaskOp(task, opId) })
     .then(end, (e) => end({ kind: "internal", message: (e as Error).message }))

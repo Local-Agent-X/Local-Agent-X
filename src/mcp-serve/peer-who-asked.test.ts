@@ -121,8 +121,8 @@ function startedBy(starter: Parameters<typeof recordTurnStarter>[1]): void {
 }
 
 const PEERS = [
-  [{ kind: "machine" as const, name: "Office PC" }, "Agent X on Office PC"],
-  [{ kind: "local-app" as const, name: "Staff Hub" }, "Staff Hub on this computer"],
+  [{ id: "office-pc", kind: "machine" as const, name: "Office PC" }, "Agent X on Office PC"],
+  [{ id: "staff-hub", kind: "local-app" as const, name: "Staff Hub" }, "Staff Hub on this computer"],
 ] as const;
 
 /** Every call that changes the app itself in this process, by its policy row. */
@@ -319,10 +319,10 @@ describe("work a peer's turn handed off", () => {
   it("carries who started it to what it submits, and to what that submits after the turn ended", async () => {
     startedBy(peerStarter(PEERS[0][0]));
     const fromTurn = delegationFrom(session);
-    expect(fromTurn.startedBy).toEqual({ who: "other", by: "Agent X on Office PC" });
+    expect(fromTurn.startedBy).toEqual({ who: "other", by: "Agent X on Office PC", peerId: "office-pc" });
     const worker = opOnRecord({ sessionId: session, startedBy: fromTurn.startedBy });
     releaseTurn(session);
-    expect(delegationFrom(worker.id, worker.id)).toMatchObject({ parentOpId: worker.id, startedBy: { who: "other", by: "Agent X on Office PC" } });
+    expect(delegationFrom(worker.id, worker.id)).toMatchObject({ parentOpId: worker.id, startedBy: { who: "other", by: "Agent X on Office PC", peerId: "office-pc" } });
   });
 
   it("carries nothing for the owner's own turn", () => {
@@ -373,7 +373,7 @@ describe("work a peer's turn handed off", () => {
       const result = await spawn.execute({ agent: agent.id, task: "Which invoices are due?", _sessionId: session });
       expect(result.isError, String(result.content)).toBeFalsy();
       expect(started).toHaveLength(1);
-      expect(started[0].delegation?.startedBy).toEqual({ who: "other", by });
+      expect(started[0].delegation?.startedBy).toEqual({ who: "other", by, peerId: peer.id });
       await refusedIn(opOfRun(started[0]), by);
     });
 
@@ -393,7 +393,7 @@ describe("work a peer's turn handed off", () => {
         const result = await agentWakeupTool.execute({ issueId: issue.id, targetAgentId: lead.id, message: "look at this", _sessionId: session });
         expect(result.isError, String(result.content)).toBeFalsy();
         expect(started).toHaveLength(1);
-        expect(started[0].delegation?.startedBy).toEqual({ who: "other", by });
+        expect(started[0].delegation?.startedBy).toEqual({ who: "other", by, peerId: peer.id });
         await refusedIn(opOfRun(started[0]), by);
       } finally {
         IssueStore.getInstance().delete(issue.id);

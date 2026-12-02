@@ -61,6 +61,19 @@ const logger = createLogger("approval-manager");
 // Re-exported so existing importers of the approval surface keep one address.
 import { beginApprovalWait } from "./approval-wait.js";
 import { withoutInternalArgs } from "./tool-execution/internal-args.js";
+import { peerAsker } from "./tool-execution/who-asked.js";
+import { peerAskedSentence } from "./inbox/producers.js";
+
+/**
+ * The card's sentence as the owner reads it. A card raised for work a peer
+ * this machine serves asked for (another Agent X, an app on this computer)
+ * opens by naming the peer in the app's words, whichever gate raised it, so
+ * every card says so and its copy to the phone (inbox/live-approval.ts) too.
+ */
+function cardContext(opts: { sessionId: string; opId?: string; context: string }): string {
+  const asker = peerAsker({ sessionId: opts.sessionId, operationId: opts.opId });
+  return asker ? `${peerAskedSentence(asker)} ${opts.context}`.trim() : opts.context;
+}
 
 /**
  * WHY a denial carries a reason: `requestApproval` resolves false on three
@@ -222,6 +235,7 @@ class ApprovalManager {
     // The card shows what the model asked for; the dispatcher's own `_` keys
     // (session, tool-call id, call context) are not part of it.
     const argsPreview = JSON.stringify(withoutInternalArgs(opts.args)).slice(0, 500);
+    const context = cardContext(opts);
     // Load the durable bridge BEFORE registering the card: every settle path
     // (approve/deny/timeout/superseded/teardown) is synchronous, and this
     // await lets them record durably without one. Best-effort: a failed load
@@ -260,14 +274,14 @@ class ApprovalManager {
         // window ends, not a fresh 5 minutes after the re-ask.
       }, Math.max(1, requestedAt + APPROVAL_TIMEOUT_MS - Date.now()));
 
-      this.pending.set(id, { resolve, timer, sessionId: opts.sessionId, toolName: opts.toolName, args: opts.args, alwaysAsk: !!opts.alwaysAsk, context: opts.context, opId: opts.opId, ...(opts.offer ? { offer: opts.offer } : {}), emit: opts.emit });
+      this.pending.set(id, { resolve, timer, sessionId: opts.sessionId, toolName: opts.toolName, args: opts.args, alwaysAsk: !!opts.alwaysAsk, context, opId: opts.opId, ...(opts.offer ? { offer: opts.offer } : {}), emit: opts.emit });
 
       opts.emit({
         type: "approval_requested",
         approvalId: id,
         toolName: opts.toolName,
         toolCallId: opts.toolCallId,
-        context: opts.context,
+        context,
         argsPreview,
         preview: opts.preview,
         // The absolute instant this ask auto-denies — the SAME arithmetic the
@@ -293,7 +307,7 @@ class ApprovalManager {
           toolName: opts.toolName,
           toolCallId: opts.toolCallId,
           argsPreview,
-          context: opts.context,
+          context,
           ...(opts.preview ? { preview: opts.preview } : {}),
           requestedAt,
         });

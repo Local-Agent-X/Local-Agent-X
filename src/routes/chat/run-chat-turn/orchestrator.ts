@@ -206,10 +206,13 @@ export async function runChatTurn(args: RunChatTurnArgs): Promise<void> {
   // re-request ("yes, delete it") prompts normally. Only the owner re-asks:
   // a message someone else wrote (a peer's, an app page's, a bridge
   // stranger's) keeps the owner's declines, so it cannot raise a declined
-  // card again.
+  // card again. A turn with the caller's own controller (a peer's) never
+  // replaces another, so a card pending in its session is the turn's in the
+  // slot (the owner's, started after the caller claimed the thread), which
+  // refuses this one as busy: it is never this message's to answer.
   try {
     const { getApprovalManager } = await import("../../../approval-manager.js");
-    getApprovalManager().denyPendingForSession(sessionId);
+    if (args.turnAbort === undefined) getApprovalManager().denyPendingForSession(sessionId);
     if (args.slashCommands !== false && args.startedBy?.who !== "other") getApprovalManager().clearDeclines(sessionId);
   } catch {}
 

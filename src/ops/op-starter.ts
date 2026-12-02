@@ -35,7 +35,7 @@ export type RootStarter = OpStartedByOther | null | typeof LINEAGE_UNREADABLE;
 /** `starter` as an op records it: only someone other than the owner is
  *  recorded, with the approved caller and its task when an `ask` started it. */
 export function opStarterStamp(
-  starter: { who: string; by?: string; peerId?: string; peerTask?: string } | null | undefined,
+  starter: { who: string; by?: string; peerId?: unknown; peerTask?: unknown } | null | undefined,
 ): OpStartedByOther | undefined {
   if (starter?.who !== "other" || typeof starter.by !== "string") return undefined;
   return {

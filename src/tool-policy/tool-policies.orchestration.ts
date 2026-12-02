@@ -59,15 +59,15 @@ export const TOOL_POLICIES_ORCHESTRATION: Record<string, ToolPolicyRow> = {
   // read at its next run or chat turn as the sender's words, never the user's.
   // An urgent one starts the agent's run, under its own approval rules, as
   // ask_agent does; a run an urgent note started wakes no one in turn.
-  leave_note:      { kernel: "internal", risk: "safe", capabilities: [], tags: ["agent-ask"], reads: ["session"], rules: [{ id: "allow-leave-note", decision: "allow", reason: "Leaves a note for one of the user's own personal agents, which acts on it under its own approval rules", priority: 50 }] },
+  leave_note:      { kernel: "internal", risk: "safe", capabilities: [], tags: ["agent-ask"], reads: ["session", "operation"], rules: [{ id: "allow-leave-note", decision: "allow", reason: "Leaves a note for one of the user's own personal agents, which acts on it under its own approval rules", priority: 50 }] },
   ask_agent:       { kernel: "internal", risk: "safe", capabilities: [], tags: ["agent-ask"], reads: ["session", "operation"], timeoutMs: 330_000, externalContent: true, rules: [{ id: "allow-ask-agent", decision: "allow", reason: "Asks another of the user's own personal agents, which works under its own approval rules", priority: 50 }] },
   // A room's lead (rooms/room-lead.ts), in a room's chat only (each refuses
   // any other session). room_ask runs the room's agents and helpers, each
   // under its own rules, so whatever they would send or change still waits
   // for the user; their answers are other sessions' words, fenced. Within the
   // room's daily token cap. room_add_helper only records a role in the room.
-  room_ask:        { kernel: "internal", risk: "safe", capabilities: [], tags: ["room"], reads: ["session"], timeoutMs: 330_000, externalContent: true, rules: [{ id: "allow-room-ask", decision: "allow", reason: "Asks the room's agents and helpers, which work under their own approval rules", priority: 50 }] },
-  room_add_helper: { kernel: "internal", risk: "safe", capabilities: [], tags: ["room"], reads: ["session"], rules: [{ id: "allow-room-add-helper", decision: "allow", reason: "Records a role as a helper in the room; it acts only when asked, under its own rules", priority: 50 }] },
+  room_ask:        { kernel: "internal", risk: "safe", capabilities: [], tags: ["room"], reads: ["session", "operation"], timeoutMs: 330_000, externalContent: true, rules: [{ id: "allow-room-ask", decision: "allow", reason: "Asks the room's agents and helpers, which work under their own approval rules", priority: 50 }] },
+  room_add_helper: { kernel: "internal", risk: "safe", capabilities: [], tags: ["room"], changesApp: { what: "the helpers in a room" }, reads: ["session"], rules: [{ id: "allow-room-add-helper", decision: "allow", reason: "Records a role as a helper in the room; it acts only when asked, under its own rules", priority: 50 }] },
   agent_pause:     { kernel: "internal", risk: "workspace-write", capabilities: [], tags: [], hiddenFrom: { ide: "an in-editor chat does not steer workers" } },
   agent_resume:    { kernel: "internal", risk: "workspace-write", capabilities: [], tags: [], hiddenFrom: { ide: "an in-editor chat does not steer workers" } },
   agent_cancel:    { kernel: "internal", risk: "destructive", capabilities: [], tags: [], blurb: { does: "Cancel a spawned agent." }, hiddenFrom: { ide: "an in-editor chat does not steer workers" }, undo: { irreversible: "a spawned agent's run", uncarded: "stops a spawned agent's run; nothing the user owns is destroyed" } },

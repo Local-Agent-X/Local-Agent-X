@@ -28,7 +28,10 @@ export function approvedRetryMessage(reason: string): string {
 export async function answeredOutsideTurn(args: RunChatTurnArgs, message: string, channel: string): Promise<boolean> {
   const { sessionId, sseSink, ctx } = args;
   const emitToChat = (event: ServerEvent) => ctx.chatWs.emit(sessionId, event);
-  if (roomStore().ofChat(sessionId)) {
+  // A room message is taken as the user's words to its agents, so only the
+  // owner's: one a turn someone else started goes to the lead's turn, where
+  // the gates on who asked apply.
+  if (args.startedBy?.who !== "other" && roomStore().ofChat(sessionId)) {
     // The room's code (its agents' runs) is loaded only for a room's message.
     const { takeRoomMessage } = await import("../../../rooms/room-message.js");
     const done = { type: "done", usage: { promptTokens: 0, completionTokens: 0, totalTokens: 0 } } as ServerEvent;

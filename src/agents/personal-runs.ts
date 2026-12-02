@@ -112,9 +112,11 @@ export function startPersonalAgentRun(request: PersonalRunRequest, store = Agent
   return ref;
 }
 
-/** A run an urgent note starts (leave-note-tool.ts): the note comes with its task. */
-export function startForNote(agentId: string, task: string): { runSession: string } {
-  return { runSession: runSessionOf(startPersonalAgentRun({ agentId, task, appAuthored: true }).runId) };
+/** A run an urgent note starts (leave-note-tool.ts): the note comes with its
+ *  task, and the leaving call's delegation when an agent left it (none when
+ *  the owner left it from the agent's page). */
+export function startForNote(agentId: string, task: string, delegation?: TaskDelegation): { runSession: string } {
+  return { runSession: runSessionOf(startPersonalAgentRun({ agentId, task, appAuthored: true, ...(delegation ? { delegation } : {}) }).runId) };
 }
 
 // Every other way to run a personal agent comes through the spawn door

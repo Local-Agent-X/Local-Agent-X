@@ -22,13 +22,13 @@ let bob = "";
 let dotty = "";
 let roomId = "";
 let tools: ToolDefinition[];
-const started: Array<{ id: string; task: string }> = [];
+const started: Array<{ id: string; task: string; delegation?: unknown }> = [];
 
 function deps(): Deps {
   return {
     rooms,
     agents: () => personal.listPersonalAgents().map(({ id, name }) => ({ id, name })),
-    start: (_room, id, task) => { started.push({ id, task }); return { runId: `run-${started.length}` }; },
+    start: (_room, id, task, _fromAgent, delegation) => { started.push({ id, task, delegation }); return { runId: `run-${started.length}` }; },
     tokensOf: () => 1000,
     runSession: (runId) => `agent-${runId}`,
     outcome: async (runId) => ({ succeeded: true, text: `answer from ${runId}` }),
@@ -77,6 +77,8 @@ describe("the room's lead", () => {
     const result = await call("room_ask", { agents: ["Bob", "dotty"], request: "What do you need from the other for Saturday?" });
     expect(result.isError).toBeFalsy();
     expect(started.map((s) => s.id).sort()).toEqual([bob, dotty].sort());
+    // Each run carries the asking call's delegation, so who started the lead's work follows it.
+    expect(started.every((s) => s.delegation && typeof s.delegation === "object")).toBe(true);
     expect(started[0].task).toMatch(/The user's main agent, which leads this room toward its goal, wrote to you there/);
     expect(result.content).toMatch(/Bob answered:/);
     expect(result.content).toMatch(/Dotty answered:/);

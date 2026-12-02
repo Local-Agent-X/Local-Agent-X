@@ -20,6 +20,7 @@ import { readRecentSessionMessages } from "../ops/session-bridge.js";
 import { invokeAgent } from "../agents/invoke.js";
 import { AgentRunStore } from "../agent-store/index.js";
 import { roomStore } from "./room-store.js";
+import type { TaskDelegation } from "../ops/types.js";
 import { enqueueRoomMessage, mentionsIn, targetsOf, type RoomDeps } from "./room-turn.js";
 
 type SessionCtx = Pick<ServerContext, "getOrCreateSession" | "saveSession" | "flushSession" | "broadcastAll">;
@@ -38,12 +39,12 @@ async function appendRow(ctx: SessionCtx, chatId: string, role: "user" | "assist
 }
 
 /** Start one run in the room: one of the user's agents as itself, or a helper as its role. */
-function startInRoom(room: Parameters<RoomDeps["start"]>[0], targetId: string, task: string, fromAgent: boolean): { runId: string } {
+function startInRoom(room: Parameters<RoomDeps["start"]>[0], targetId: string, task: string, fromAgent: boolean, delegation?: TaskDelegation): { runId: string } {
   const helper = room.helpers.find((h) => h.id === targetId);
   // A helper's run reports in the room, like any agent a chat spawns.
-  if (helper) return { runId: invokeAgent(helper.roleId, task, { parentSessionId: room.chatId, nameOverride: helper.name }).runId };
+  if (helper) return { runId: invokeAgent(helper.roleId, task, { parentSessionId: room.chatId, nameOverride: helper.name, ...(delegation ? { delegation } : {}) }).runId };
   // A task another agent's words started is the harness's, never mined for the user's constraints.
-  return startPersonalAgentRun({ agentId: targetId, task, appAuthored: fromAgent });
+  return startPersonalAgentRun({ agentId: targetId, task, appAuthored: fromAgent, ...(delegation ? { delegation } : {}) });
 }
 
 /** The room's agents and runs as the server has them; posting needs a server context (`roomDeps`). */

@@ -105,5 +105,10 @@ describe("a message in a room", () => {
     // Another chat's message is left to the turn.
     expect(await answeredOutsideTurn({ ...args, sessionId: "chat-plain" } as typeof args, "hello", "web")).toBe(false);
     expect(takeRoomMessage).toHaveBeenCalledOnce();
+    // One a turn someone else started is never taken as the user's words to
+    // the room's agents: it is left to the lead's turn, where the gates apply.
+    const other = { ...args, startedBy: { who: "other", by: "Agent X on Office PC" } } as typeof args;
+    expect(await answeredOutsideTurn(other, "@Bob hi", "web")).toBe(false);
+    expect(takeRoomMessage).toHaveBeenCalledOnce();
   });
 });

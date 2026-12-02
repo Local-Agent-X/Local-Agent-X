@@ -25,7 +25,6 @@ const OWNER_OR_APP_ONLY: Readonly<Record<string, string>> = {
   "src/agents/scheduled-run.ts startPersonalAgentRun": "a schedule firing: only the owner schedules work (schedulesWork)",
   "src/agents/scheduled-run.ts invokeAgent": "a schedule firing: only the owner schedules work (schedulesWork)",
   "src/autopilot/round-agent.ts runAgentViaCanonical": "an autopilot round: autopilot starts only on the owner's word (autopilot_start is changesApp)",
-  "src/rooms/room-message.ts startPersonalAgentRun": "a message the owner typed in a room, or a room agent's answer to it; a caller's turn runs in its own thread, never a room",
   "src/routes/agents/personal.ts startPersonalAgentRun": "the owner's Run now, an /api route: a turn someone else started is refused any request to this server (own-server-change-gate.ts)",
   "src/routes/agents/templates.ts invokeDefinition": "the owner's spawn from a template, an /api route: a turn someone else started is refused any request to this server (own-server-change-gate.ts)",
   "src/routes/chat/delegation-handoff.ts runAgentViaCanonical": "the handoff's one-shot acknowledgement, with no tools, in the turn itself; the worker it hands off to is stamped in the same file",

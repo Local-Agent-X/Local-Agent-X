@@ -23,6 +23,7 @@
  */
 import { wrapExternalContent } from "../sanitize.js";
 import type { Room, RoomStore } from "./room-store.js";
+import type { TaskDelegation } from "../ops/types.js";
 
 export interface RoomAgent { id: string; name: string }
 
@@ -35,8 +36,9 @@ export interface RoomDeps {
   /** The user's personal agents. */
   agents(): RoomAgent[];
   /** Start a run of one of the room's agents or helpers (`helper-…`) on `task`;
-   *  `fromAgent` marks a task another agent's words started. */
-  start(room: Room, targetId: string, task: string, fromAgent: boolean): { runId: string };
+   *  `fromAgent` marks a task another agent's words started; `delegation` is
+   *  the asking call's (a lead's room_ask), so the run carries who started that work. */
+  start(room: Room, targetId: string, task: string, fromAgent: boolean, delegation?: TaskDelegation): { runId: string };
   /** Tokens a finished run used (counted toward the room's daily cap). */
   tokensOf(runId: string): number;
   /** The run's session (its lineage lives there). */
@@ -142,7 +144,7 @@ export function noAnswerNote(name: string, result: RunResult, room: Room): strin
  * run under its own rules, what the room read carried to it and what it read
  * carried back, and what it used counted.
  */
-export async function runOne(deps: RoomDeps, room: Room, target: RoomAgent, speaker: Speaker, message: string): Promise<RunResult> {
+export async function runOne(deps: RoomDeps, room: Room, target: RoomAgent, speaker: Speaker, message: string, delegation?: TaskDelegation): Promise<RunResult> {
   if (deps.rooms.tokensToday(room.id) >= room.dailyTokenCap) return { status: "over-cap" };
   const members = targetsOf(deps, room).filter((a) => room.members.includes(a.id) || isHelper(a.id));
   // Everything said so far but the message being answered, which the task carries itself.
@@ -152,7 +154,7 @@ export async function runOne(deps: RoomDeps, room: Room, target: RoomAgent, spea
   if (!isHelper(target.id)) deps.handOff(speaker.kind === "agent" && !isHelper(speaker.agent.id) ? speaker.agent.id : null, target.id);
   let runId: string;
   try {
-    runId = deps.start(room, target.id, roomTask(room, members, speaker, message, earlier), speaker.kind !== "user").runId;
+    runId = deps.start(room, target.id, roomTask(room, members, speaker, message, earlier), speaker.kind !== "user", delegation).runId;
   } catch (e) {
     return { status: "error", message: (e as Error).message };
   }

@@ -16,7 +16,9 @@
  */
 import type { ToolDefinition } from "../types.js";
 import { boundAgentOf } from "../session/agent-binding.js";
-import { sessionIdOf } from "../tool-execution/internal-args.js";
+import { operationIdOf, sessionIdOf } from "../tool-execution/internal-args.js";
+import { delegationFrom } from "../ops/delegation.js";
+import type { TaskDelegation } from "../ops/types.js";
 import { err, ok } from "../tools/result-helpers.js";
 import { isUserChat } from "../chat-ws/app-message.js";
 import { agentInbox, notesBlock, NOTE_MAX, type NoteFrom } from "./agent-inbox.js";
@@ -63,8 +65,10 @@ function senderOf(sessionId: string | undefined): NoteFrom {
   return { kind: "main", name, ...(sessionId ? { sessionId } : {}) };
 }
 
-/** `start` begins a run of the agent (personal-runs.ts), injected to keep this module below it. */
-export function createLeaveNoteTool(start: (agentId: string, task: string) => { runSession: string }): ToolDefinition {
+/** `start` begins a run of the agent (personal-runs.ts), injected to keep this module below it.
+ *  It gets the calling op's delegation, so a run an urgent note starts from
+ *  work someone else started carries who started it. */
+export function createLeaveNoteTool(start: (agentId: string, task: string, delegation: TaskDelegation) => { runSession: string }): ToolDefinition {
   return {
     name: "leave_note",
     description:
@@ -99,7 +103,7 @@ export function createLeaveNoteTool(start: (agentId: string, task: string) => { 
         return ok(`Left a note for ${to.name}. It reads it at the start of its next run or chat.${held}`, { note: note.id });
       }
       try {
-        const { runSession } = start(to.id, URGENT_NOTE_TASK);
+        const { runSession } = start(to.id, URGENT_NOTE_TASK, delegationFrom(sessionId ?? "", operationIdOf(args)));
         noteWokenRun(runSession);
         announceHandOff(from.kind === "agent" ? from.agentId : null, to.id);
       } catch (e) {

@@ -24,8 +24,12 @@ const { handleAgentInboxRoutes } = await import("../routes/agents/agent-inbox.js
 const store = AgentTemplateStore.getInstance();
 let bob = "";
 let dotty = "";
-const woken: Array<{ agentId: string; task: string }> = [];
-const tool = createLeaveNoteTool((agentId, task) => { woken.push({ agentId, task }); return { runSession: `agent-woken-${woken.length}` }; });
+const { acquireTurn, releaseTurn } = await import("../session/turn-lock.js");
+const { recordTurnStarter } = await import("../session/turn-starter.js");
+const { peerStarter } = await import("../mcp-serve/peer-turn.js");
+
+const woken: Array<{ agentId: string; task: string; delegation?: unknown }> = [];
+const tool = createLeaveNoteTool((agentId, task, delegation) => { woken.push({ agentId, task, delegation }); return { runSession: `agent-woken-${woken.length}` }; });
 const leave = (args: Record<string, unknown>, sessionId: string) => tool.execute({ ...args, _sessionId: sessionId });
 
 beforeEach(() => {
@@ -40,6 +44,22 @@ afterEach(() => {
   _setAgentInboxForTest(null);
   _resetAgentRunDriverForTest();
   vi.useRealTimers();
+});
+
+describe("an urgent note left in work someone else started", () => {
+  // The run it starts carries who started that work, so the gates on who
+  // asked, the peer's day and a revoke all reach it (ops/delegation.ts).
+  it("starts a run that carries the starter", async () => {
+    acquireTurn("chat-bob-notes", new AbortController());
+    recordTurnStarter("chat-bob-notes", peerStarter({ id: "office-pc", kind: "machine", name: "Office PC" }));
+    try {
+      await leave({ agent: "Dotty", note: "Hold 2pm today.", urgent: true }, "chat-bob-notes");
+    } finally {
+      releaseTurn("chat-bob-notes");
+    }
+    expect(woken).toHaveLength(1);
+    expect((woken[0].delegation as { startedBy?: { peerId?: string } }).startedBy?.peerId).toBe("office-pc");
+  });
 });
 
 describe("an agent's inbox", () => {
@@ -88,7 +108,7 @@ describe("leave_note", () => {
 
   it("an urgent note starts the agent now; a run an urgent note started cannot wake another", async () => {
     await leave({ agent: "Dotty", note: "Hold 2pm today.", urgent: true }, "chat-bob-notes");
-    expect(woken).toEqual([{ agentId: dotty, task: URGENT_NOTE_TASK }]);
+    expect(woken.map(({ agentId, task }) => ({ agentId, task }))).toEqual([{ agentId: dotty, task: URGENT_NOTE_TASK }]);
     const back = await leave({ agent: "Bob", note: "Held. Need anything else?", urgent: true }, "agent-woken-1");
     expect(back.content).toMatch(/Not woken: this run was itself started by an urgent note/);
     expect(woken).toHaveLength(1);

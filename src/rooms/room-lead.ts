@@ -22,7 +22,8 @@ import { wrapExternalContent } from "../sanitize.js";
 import { listPersonalAgents } from "../agents/personal.js";
 import { AgentCatalog } from "../agents/catalog.js";
 import { toolsTagged } from "../tool-registry.js";
-import { sessionIdOf } from "../tool-execution/internal-args.js";
+import { operationIdOf, sessionIdOf } from "../tool-execution/internal-args.js";
+import { delegationFrom } from "../ops/delegation.js";
 import { err, ok } from "../tools/result-helpers.js";
 import { KEEP_SUGGESTED_AFTER, roomStore, type Room } from "./room-store.js";
 import { noAnswerNote, runOne, targetsOf, type RoomAgent, type RoomDeps } from "./room-turn.js";
@@ -101,7 +102,9 @@ function askTool(deps: () => RoomDeps): ToolDefinition {
       // The user's agents asked here join the room.
       for (const t of targets) if (!t.id.startsWith("helper-")) d.rooms.join(room.id, t.id);
       const fresh = d.rooms.get(room.id) ?? room;
-      const results = await Promise.all(targets.map((t) => runOne(d, fresh, t, { kind: "lead" }, request).then((r) => ({ t, r }))));
+      // Each run carries who started the lead's work, as ask_agent's does.
+      const delegation = delegationFrom(sessionIdOf(args) ?? "", operationIdOf(args));
+      const results = await Promise.all(targets.map((t) => runOne(d, fresh, t, { kind: "lead" }, request, delegation).then((r) => ({ t, r }))));
       return ok(results.map(({ t, r }) => answerBlock(t, r, fresh)).join("\n\n"), { asked: targets.map((t) => t.id) });
     },
   };

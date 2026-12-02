@@ -236,13 +236,18 @@ export async function startSecurityKernel(deps: { config: LAXConfig; dataDir: st
  * security kernel is up and before the UI socket binds: the agent origin
  * (workspace apps and files) and, when the user turned serving on, this
  * machine's agent as an MCP server (src/mcp-serve/). Serving never fails boot,
- * and never takes the UI's port or an agent origin's.
+ * and never takes the UI's port or an agent origin's. An app on this computer
+ * asking to connect is put to the owner as a card pinned in the inbox, and a
+ * pairing window or an app's request that runs out redraws Settings when it does.
  */
 export async function startCallerListeners(deps: AgentOriginDeps): Promise<void> {
   await (await import("./agent-origin.js")).startAgentOrigin(deps);
   const refusePorts = [deps.config.port, ...agentOriginPorts().map(Number)];
+  const { inboxServeAppRequest, inboxServeAppRequestAnswered } = await import("../inbox/producers.js");
+  (await import("../mcp-serve/app-requests.js")).localAppRequests().tellOwnerBy({ asked: inboxServeAppRequest, settled: inboxServeAppRequestAnswered });
+  (await import("../mcp-serve/serve-enrollment.js")).watchEnrollmentLapses();
   const { servedTools } = await import("../mcp-serve/served-tools.js");
-  await (await import("../mcp-serve/listener.js")).startMcpServing({ refusePorts, tools: servedTools(deps.getCtx) });
+  await (await import("../mcp-serve/serve-runtime.js")).startServing({ refusePorts, tools: servedTools(deps.getCtx) });
 }
 
 /**

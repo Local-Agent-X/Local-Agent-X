@@ -2,14 +2,13 @@ import { timingSafeEqual } from "node:crypto";
 import type { RouteHandler } from "../server-context.js";
 import { jsonResponse, safeParseBody } from "../server-utils.js";
 import { MCPManager } from "../mcp-client/index.js";
-import type { MCPServerConfig, MCPSignedManifest, MCPStdioServerConfig } from "../mcp-client/types.js";
+import { isMcpServerName, type MCPServerConfig, type MCPSignedManifest, type MCPStdioServerConfig } from "../mcp-client/types.js";
 import { parseRemoteMcpServer } from "../mcp-client/remote-config.js";
+import { forgetPeerToken } from "../mcp-client/peer-pairing.js";
 import { MCP_SERVER_CATALOG, findMcpCatalogEntry, mcpCatalogAddInput } from "../mcp-client/catalog.js";
 import { strictWebAccessRefusedHost } from "../security/layer/index.js";
 import { getRuntimeConfig } from "../config.js";
 import { handleMcpSignInRoutes } from "./mcp-sign-in.js";
-
-const NAME_RE = /^[a-zA-Z0-9_-]{1,64}$/;
 
 function hasOperatorToken(req: import("node:http").IncomingMessage): boolean {
   const expected = getRuntimeConfig().authToken;
@@ -146,7 +145,7 @@ export const handleMcpServerRoutes: RouteHandler = async (method, url, req, res,
     const raw = await safeParseBody(req) as AddServerBody | null;
     if (raw === null) { json(400, { error: "Invalid JSON" }); return true; }
     const name = (raw.name || "").trim();
-    if (!NAME_RE.test(name)) { json(400, { error: "Server name must be 1-64 chars: letters, digits, _ or -" }); return true; }
+    if (!isMcpServerName(name)) { json(400, { error: "Server name must be 1-64 chars: letters, digits, _ or -" }); return true; }
     const body = bodyFromCatalog(raw);
     if ("error" in body) { json(body.status, { error: body.error }); return true; }
     const parsed = serverConfigFromBody(body, mgr.getExecutionCapability().sandboxSupported);
@@ -196,7 +195,9 @@ export const handleMcpServerRoutes: RouteHandler = async (method, url, req, res,
 
   if (method === "DELETE" && url.pathname.startsWith("/api/mcp/servers/")) {
     const name = decodeURIComponent(url.pathname.slice("/api/mcp/servers/".length));
-    if (!NAME_RE.test(name)) { json(400, { error: "Invalid server name" }); return true; }
+    if (!isMcpServerName(name)) { json(400, { error: "Invalid server name" }); return true; }
+    // A paired Agent X's token goes with its entry.
+    if (mgr.getServers().some(s => s.name === name && s.kind === "remote" && s.peer)) forgetPeerToken(name);
     mgr.removeServer(name);
     await mgr.reload();
     json(200, { ok: true, deleted: name });

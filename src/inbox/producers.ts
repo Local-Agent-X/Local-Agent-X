@@ -156,6 +156,29 @@ export function inboxLessonAnswered(signature: string): void {
   resolveInboxWhere((item) => item.key === lessonKey(signature));
 }
 
+const serveAppKey = (requestId: string): string => `mcp-serve-app:${requestId}`;
+
+/**
+ * An app on this computer asked to use the user's agent
+ * (mcp-serve/app-requests.ts). Nothing is answered here: the owner approves
+ * or declines in Settings, where the same words are shown. Pinned until then,
+ * or until the request lapses.
+ */
+export function inboxServeAppRequest(r: { requestId: string; title: string; card: string }): void {
+  postToInbox({
+    kind: "notice",
+    title: r.title,
+    body: `${r.card}\n\nApprove or decline it in Settings → This machine as an MCP server.`,
+    needsYou: true,
+    key: serveAppKey(r.requestId),
+  });
+}
+
+/** The owner answered the app's request, or it lapsed: the item asking them is done. */
+export function inboxServeAppRequestAnswered(requestId: string): void {
+  resolveInboxWhere((item) => item.key === serveAppKey(requestId));
+}
+
 export function inboxUserNotice(n: { id: string; text: string }): boolean {
   return postToInbox({ kind: "notice", title: n.text, body: "", needsYou: false, key: `notice:${n.id}` }) !== null;
 }

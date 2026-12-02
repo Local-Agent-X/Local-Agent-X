@@ -105,6 +105,7 @@ const ACCOUNT_PHONE_AND_CHANNELS: readonly Registered[] = [
   { file: "src/slack-bridge/socket.ts", uses: ["outbound"], why: "Slack's Socket Mode connection, which delivers the app's direct messages without a public URL" },
   { file: "src/whatsapp-bridge/index.ts", uses: ["outbound"], why: "the WhatsApp Web session; whatsapp_send is confined to the owner's authorized numbers and judged at dispatch" },
   { file: "src/whatsapp-bridge/message-handler.ts", uses: ["outbound"], why: "downloads inbound WhatsApp media" },
+  { file: "src/mcp-client/peer-pairing-exchange.ts", uses: ["outbound"], why: "pairing with another Agent X the owner named in Settings: the TLS connections made without a verified certificate, to a home network address only. The first carries no secret and records the pin, which the code both owners compare covers; every later one carries the attempt id the token is handed to, so it is written only after its handshake showed that pin" },
 ];
 
 /** The user's own mail server, with the vault's mail credential. */

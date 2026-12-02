@@ -86,4 +86,19 @@ describe("startCallerListeners", () => {
       await listener?.close();
     }
   });
+
+  it("puts an app's request to connect to the owner as a card pinned in the inbox", async () => {
+    serveOn(UI_PORT);
+    await boot();
+    const { localAppRequests } = await import("../mcp-serve/app-requests.js");
+    const { inboxStore } = await import("../inbox/index.js");
+    const asked = localAppRequests().request({ name: "Staff Hub" });
+    try {
+      const card = inboxStore().list().find((i) => i.key === `mcp-serve-app:${asked.body.request as string}`);
+      expect(card).toMatchObject({ kind: "notice", needsYou: true });
+      expect(card?.body).toContain("leaves Agent X's protections");
+    } finally {
+      localAppRequests().clear();
+    }
+  });
 });

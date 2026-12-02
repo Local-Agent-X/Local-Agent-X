@@ -80,6 +80,8 @@ export interface MCPRemoteServerStatus extends MCPServerStatusBase {
   serverText: string | null;
   /** New or changed tools held back until the user accepts them (tool-pin.ts); null when none wait. */
   toolReview: MCPToolReview | null;
+  /** Another Agent X this machine paired with, and its certificate pin; absent for any other server. */
+  peer?: { tlsPin: string };
 }
 
 /** An entry in mcp.json that is neither a usable local nor remote server; never connected. */
@@ -216,6 +218,7 @@ function remoteRow(base: MCPServerStatusBase, raw: MCPRemoteServerConfig, live: 
     statusMessage: status?.message ?? null,
     serverText: status?.serverText ?? null,
     toolReview,
+    ...(raw.peer === true && typeof raw.tlsPin === "string" ? { peer: { tlsPin: raw.tlsPin } } : {}),
   };
 }
 

@@ -85,6 +85,15 @@ export const AGENT_DENIED_ROUTES: readonly AgentDeniedRoute[] = [
   // tools directly, so it needs none of them.
   { prefix: "/api/mcp", place: "Settings → Tools & Integrations → MCP Servers" },
 
+  // This machine as an MCP server: the agent may show its status, open a
+  // pairing window, revoke a caller and turn serving off (routes/mcp-serve.ts),
+  // but turning serving or the home network on, moving a port, Allow,
+  // approving an app on this computer and pairing with another Agent X widen
+  // who reaches this agent or whom it reaches, so they are the owner's alone
+  // (the owner's answer to Q4, 2026-12-01). They all sit under this prefix,
+  // and the route refuses any role but the operator's there too.
+  { prefix: "/api/mcp-serve/owner", place: "Settings → This machine as an MCP server" },
+
   // A sync pull writes what the sync repo holds into the data dir, and the
   // agent can write into the sync repo; a configure call points sync at
   // another repository, which the next push uploads the user's memory and

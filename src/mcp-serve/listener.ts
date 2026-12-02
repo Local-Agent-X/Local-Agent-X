@@ -1,8 +1,11 @@
 // The serve listener: this machine's agent as an MCP server, over Streamable
-// HTTP on a port of its own. It serves `/mcp` and nothing else: POST carries
-// one JSON-RPC message, GET is 405 (no server-sent stream), DELETE ends the
-// session. Every other path is 404, the UI server's `/api` included, and the
-// UI server never answers `/mcp`.
+// HTTP on a port of its own. It serves `/mcp`: POST carries one JSON-RPC
+// message, GET is 405 (no server-sent stream), DELETE ends the session. The
+// only other paths, the two ways onto the approved list before a token exists,
+// are serve-enrollment.ts's: `/pair` on the home network's listener (another
+// Agent X pairing, 404 unless the owner opened a pairing window) and
+// `/connect` on this computer's (an app asking the owner). Every other path is
+// 404, the UI server's `/api` included, and the UI server never answers `/mcp`.
 //
 // Two listeners share the handler (serve-reach.ts): this computer's, on
 // 127.0.0.1 over plain HTTP, and, when the owner turned the home network on in
@@ -55,6 +58,7 @@ import {
   handleServeMessage, isRpcMessage, malformedMessageAnswer, toolCallReply, type RpcAnswer, type RpcSessionState, type ServedToolCall, type ServedToolRunner,
 } from "./rpc-server.js";
 import { createHomeNetworkServer, HOME_NETWORK_BIND_HOSTS, HOME_NETWORK_REACH, LOOPBACK_REACH, type ServeReach } from "./serve-reach.js";
+import { answerEnrollment, enrollmentAnswering, ENROLLMENT_BODY_CAP_BYTES, isEnrollmentPath } from "./serve-enrollment.js";
 
 const logger = createLogger("mcp-serve");
 
@@ -98,15 +102,15 @@ function send(res: ServerResponse, status: number, body: unknown, headers: Recor
   res.end(text);
 }
 
-/** The body, or a 413 once it passes the cap. */
-async function readCappedBody(req: IncomingMessage): Promise<string> {
+/** The body, or a 413 once it passes `cap`. */
+async function readCappedBody(req: IncomingMessage, cap = SERVE_BODY_CAP_BYTES): Promise<string> {
   const declared = Number(req.headers["content-length"]);
-  if (Number.isFinite(declared) && declared > SERVE_BODY_CAP_BYTES) throw new RequestRefused(413, "Request body too large");
+  if (Number.isFinite(declared) && declared > cap) throw new RequestRefused(413, "Request body too large");
   const chunks: Buffer[] = [];
   let size = 0;
   for await (const chunk of req) {
     size += (chunk as Buffer).length;
-    if (size > SERVE_BODY_CAP_BYTES) throw new RequestRefused(413, "Request body too large");
+    if (size > cap) throw new RequestRefused(413, "Request body too large");
     chunks.push(chunk as Buffer);
   }
   return Buffer.concat(chunks).toString("utf-8");
@@ -120,6 +124,10 @@ function acceptsEventStream(req: IncomingMessage): boolean {
   });
 }
 
+function pathOf(req: IncomingMessage): string {
+  return (req.url ?? "").split("?")[0];
+}
+
 function bearerOf(req: IncomingMessage): string {
   const header = req.headers.authorization ?? "";
   return header.startsWith("Bearer ") ? header.slice(7).trim() : "";
@@ -130,11 +138,12 @@ class ServeHandler {
 
   constructor(
     private readonly port: () => number, private readonly dataDir: string, private readonly guard: ServeFloodGuard, private readonly tools: ServedToolRunner,
-    private readonly reach: ServeReach,
+    private readonly reach: ServeReach, private readonly pin?: string,
   ) {}
 
   async handle(req: IncomingMessage, res: ServerResponse): Promise<void> {
     try {
+      if (isEnrollmentPath(pathOf(req))) return await this.enroll(req, res);
       const peer = this.admit(req);
       if (req.method === "DELETE") return this.endSession(req, res, peer);
       await this.post(req, res, peer);
@@ -146,8 +155,11 @@ class ServeHandler {
     }
   }
 
-  /** Every check before a message is read; the approved peer, or a refusal. */
-  private admit(req: IncomingMessage): ServePeer {
+  /** The checks every request passes before anything it carries is read: its
+   *  source, no Origin, its Host, the flood guard (`guard`: for a request with
+   *  no token, for every request, or for none), and serving on at this
+   *  listener. The setting as read, and the token. */
+  private reachable(req: IncomingMessage, guard: "tokenless" | "always" | "never" = "tokenless"): { config: McpServeConfig; token: string } {
     const source = req.socket.remoteAddress ?? "";
     if (!this.reach.admits(req.socket)) throw new RequestRefused(403, this.reach.elsewhere);
     if (req.headers.origin !== undefined) throw new RequestRefused(403, "Requests from a web page are not served");
@@ -156,11 +168,17 @@ class ServeHandler {
     // A request with nothing that could be a token is never served: while
     // its source is locked out it is answered before the setting is read.
     const token = bearerOf(req);
-    if (!isPeerTokenShaped(token)) this.refuseIfLockedOut(source);
+    if (guard === "always" || (guard === "tokenless" && !isPeerTokenShaped(token))) this.refuseIfLockedOut(source);
     const config = readMcpServeConfig(this.dataDir);
     if (!servingAt(config, { network: this.reach.network, port })) throw new RequestRefused(503, "Serving is off");
-    const path = (req.url ?? "").split("?")[0];
-    if (path !== "/mcp") throw new RequestRefused(404, "Not found");
+    return { config, token };
+  }
+
+  /** Every check before a message is read; the approved peer, or a refusal. */
+  private admit(req: IncomingMessage): ServePeer {
+    const source = req.socket.remoteAddress ?? "";
+    const { config, token } = this.reachable(req);
+    if (pathOf(req) !== "/mcp") throw new RequestRefused(404, "Not found");
     if (req.method !== "POST" && req.method !== "DELETE") throw new RequestRefused(405, "Method not allowed", { Allow: "POST, DELETE" });
     const peer = authenticatePeer(token, config.peers);
     if (peer && peerReachesFrom(peer, source)) return peer;
@@ -173,6 +191,30 @@ class ServeHandler {
   private refuseIfLockedOut(source: string): void {
     const locked = this.guard.lockedFor(source);
     if (locked > 0) throw new RequestRefused(429, "Too many failed attempts", { "Retry-After": String(Math.ceil(locked / 1000)) });
+  }
+
+  /** Pairing (`/pair`) or an app's request (`/connect`), which come before a
+   *  token: the same checks first, then serve-enrollment.ts answers. On the
+   *  home network the flood guard applies whatever the request carries (a
+   *  made-up bearer included: nothing here reads one), and a refused message
+   *  counts against its source like a wrong token. On this computer's
+   *  listener neither: every app shares 127.0.0.1, and the request caps
+   *  bound `/connect`. A path with nothing to answer here (no window open
+   *  for `/pair`) is 404 before the body is read. */
+  private async enroll(req: IncomingMessage, res: ServerResponse): Promise<void> {
+    const source = req.socket.remoteAddress ?? "";
+    const home = this.reach.network === "home-network";
+    this.reachable(req, home ? "always" : "never");
+    if (req.method !== "POST") throw new RequestRefused(405, "Method not allowed", { Allow: "POST" });
+    const refused = () => { if (home) this.guard.recordFailure(source); return new RequestRefused(404, "Not found"); };
+    const at = { network: this.reach.network, pin: this.pin, dataDir: this.dataDir };
+    if (!enrollmentAnswering(pathOf(req), at)) throw refused();
+    let body: unknown = null;
+    try { body = JSON.parse(await readCappedBody(req, ENROLLMENT_BODY_CAP_BYTES)); } catch (e) { if (e instanceof RequestRefused) throw e; }
+    const answer = answerEnrollment(pathOf(req), body, at);
+    if (!answer) throw refused();
+    if (home && (answer.status === 403 || answer.status === 404)) this.guard.recordFailure(source);
+    send(res, answer.status, answer.body);
   }
 
   /** The session a request names, when it is live and this peer's. Another peer's is as unknown as a made-up one. */
@@ -261,11 +303,11 @@ class ServeHandler {
   }
 }
 
-/** The serve listener's request handler: `port` is the bound one (the Host header and the setting must name it), `dataDir` where the setting and the approved peers are read, `reach` which callers it answers (this computer's, unless given). */
+/** The serve listener's request handler: `port` is the bound one (the Host header and the setting must name it), `dataDir` where the setting and the approved peers are read, `reach` which callers it answers (this computer's, unless given), `pin` the certificate pin the home network's serves, which pairing covers. */
 export function createServeRequestHandler(
-  port: () => number, dataDir: string, guard: ServeFloodGuard, tools: ServedToolRunner, reach: ServeReach = LOOPBACK_REACH,
+  port: () => number, dataDir: string, guard: ServeFloodGuard, tools: ServedToolRunner, reach: ServeReach = LOOPBACK_REACH, pin?: string,
 ): (req: IncomingMessage, res: ServerResponse) => Promise<void> {
-  const handler = new ServeHandler(port, dataDir, guard, tools, reach);
+  const handler = new ServeHandler(port, dataDir, guard, tools, reach, pin);
   return (req, res) => handler.handle(req, res);
 }
 
@@ -303,7 +345,7 @@ export async function startMcpServeListener(opts: McpServeListenerOptions): Prom
   server.maxConnections = 64;
   const port = () => (server.address() as AddressInfo | null)?.port ?? opts.port;
   const reach = opts.tls ? HOME_NETWORK_REACH : LOOPBACK_REACH;
-  const handle = createServeRequestHandler(port, opts.dataDir ?? getLaxDir(), opts.floodGuard ?? new ServeFloodGuard(), opts.tools, reach);
+  const handle = createServeRequestHandler(port, opts.dataDir ?? getLaxDir(), opts.floodGuard ?? new ServeFloodGuard(), opts.tools, reach, opts.tls?.pin);
   server.on("request", (req, res) => { void handle(req, res); });
   const bound = await bindServe(server, opts.port, opts.tls ? HOME_NETWORK_BIND_HOSTS : [SERVE_HOST]);
   addMcpServeBoundPort(bound.port);
@@ -335,7 +377,7 @@ export interface McpServing {
  * that cannot be made or kept leaves the home network off: there is no home
  * network listener without TLS.
  */
-async function startHomeNetworkServing(config: McpServeConfig, opts: McpServingOptions, dataDir: string): Promise<McpServeListener | null> {
+export async function startHomeNetworkServing(config: McpServeConfig, opts: McpServingOptions, dataDir: string): Promise<McpServeListener | null> {
   const port = serveLanPort(config);
   if (port === config.port || opts.refusePorts.includes(port)) {
     logger.warn(`[mcp-serve] could not serve the home network on port ${port}: this computer's serving or the app itself uses it; pick another port`);
@@ -352,6 +394,25 @@ async function startHomeNetworkServing(config: McpServeConfig, opts: McpServingO
 }
 
 /**
+ * This computer's listener, at the setting's port, never one of the app's
+ * own; null, with a warning, when it cannot bind. Never throws.
+ */
+export async function startLoopbackServing(config: McpServeConfig, opts: McpServingOptions, dataDir: string): Promise<McpServeListener | null> {
+  if (opts.refusePorts.includes(config.port)) {
+    logger.warn(`[mcp-serve] could not serve on port ${config.port}: the app itself uses it; pick another port for serving`);
+    return null;
+  }
+  try {
+    const loopback = await startMcpServeListener({ port: config.port, dataDir, tools: opts.tools });
+    logger.info(`[mcp-serve] serving this machine's agent on ${SERVE_HOST}:${loopback.port}`);
+    return loopback;
+  } catch (e) {
+    logger.warn(`[mcp-serve] could not serve on port ${config.port}: ${(e as Error).message}`);
+    return null;
+  }
+}
+
+/**
  * Boot: starts serving when the user turned it on, and never fails boot. A
  * port already in use, or one of the app's own (the UI server binds after
  * this, and losing its port would stop the app starting), is logged and
@@ -362,18 +423,8 @@ export async function startMcpServing(opts: McpServingOptions): Promise<McpServi
   const dataDir = opts.dataDir ?? getLaxDir();
   const config = readMcpServeConfig(dataDir);
   if (!config.enabled) return null;
-  if (opts.refusePorts.includes(config.port)) {
-    logger.warn(`[mcp-serve] could not serve on port ${config.port}: the app itself uses it; pick another port for serving`);
-    return null;
-  }
-  let loopback: McpServeListener;
-  try {
-    loopback = await startMcpServeListener({ port: config.port, dataDir, tools: opts.tools });
-    logger.info(`[mcp-serve] serving this machine's agent on ${SERVE_HOST}:${loopback.port}`);
-  } catch (e) {
-    logger.warn(`[mcp-serve] could not serve on port ${config.port}: ${(e as Error).message}`);
-    return null;
-  }
+  const loopback = await startLoopbackServing(config, opts, dataDir);
+  if (!loopback) return null;
   const homeNetwork = config.homeNetwork ? await startHomeNetworkServing(config, opts, dataDir) : null;
   return { loopback, homeNetwork, close: async () => { await Promise.all([loopback.close(), homeNetwork?.close()]); } };
 }

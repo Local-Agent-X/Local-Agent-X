@@ -83,10 +83,21 @@ export interface MCPRemoteServerConfig {
   auth?: MCPRemoteAuthConfig;
   disabled?: boolean;
   origin?: MCPServerOrigin;
+  /** Another Agent X this machine paired with (peer-pairing.ts); its token is
+   *  in the vault under peerTokenSecretName, never in the entry. Written by
+   *  pairing only. */
+  peer?: true;
+  /** That machine's certificate pin as pairing saw it (`fingerprint256`). */
+  tlsPin?: string;
 }
 
 /** One entry in ~/.lax/mcp.json: a local stdio server or a remote one. */
 export type MCPServerConfig = MCPStdioServerConfig | MCPRemoteServerConfig;
+
+/** Whether `name` can name an entry in mcp.json: 1-64 letters, digits, _ or -. */
+export function isMcpServerName(name: string): boolean {
+  return /^[a-zA-Z0-9_-]{1,64}$/.test(name);
+}
 
 /**
  * True for a remote entry: it names a non-empty `url` and no `command`. An

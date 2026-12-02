@@ -189,6 +189,8 @@ export const CREDENTIAL_PATTERNS: readonly CredentialPattern[] = [
   { type: "api_key", name: "Vercel Token", regex: /\b(vercel_[a-zA-Z0-9_-]{20,})/g },
   { type: "api_key", name: "npm Token", regex: /\b(npm_[a-zA-Z0-9]{36,})/g },
   { type: "api_key", name: "Supabase Token", regex: /\b(sbp_[a-zA-Z0-9]{20,})/g },
+  // A token this app issues another Agent X or an app on this computer (mcp-serve/peer-auth.ts).
+  { type: "api_key", name: "Local Agent X Peer Token", regex: /\b(laxpeer_[A-Za-z0-9_-]{40,})/g },
 
   // ── Cloud provider ──
   { type: "cloud", name: "AWS Access Key", regex: /\b(AKIA[A-Z0-9]{16})/g },

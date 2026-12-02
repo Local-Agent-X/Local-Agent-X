@@ -40,7 +40,8 @@ export function normalizeSecretName(raw: string): string {
 
 /**
  * Name prefixes the app keeps under for its own use (a remote MCP server's
- * sign-in, mcp-client/oauth-tokens.ts). SecretsStore itself keeps them from
+ * sign-in, mcp-client/oauth-tokens.ts; the token another Agent X issued this
+ * machine at pairing, mcp-client/peer-pairing.ts). SecretsStore itself keeps them from
  * every other caller: its accessors (get, has, set, delete, rename, list,
  * getMeta, resolve, the destination ladder) treat such a name as absent and
  * refuse to write one, and only appHeldVault() reaches them, which only each
@@ -56,6 +57,8 @@ export function normalizeSecretName(raw: string): string {
 const APP_HELD_SECRET_SHAPES: Readonly<Record<string, RegExp>> = {
   // mcp-client/oauth-tokens.ts: MCP_OAUTH_<server hash>_<issuer hash>_<part>.
   MCP_OAUTH_: /^MCP_OAUTH_[0-9A-F]{16}_[0-9A-F]{8}_(?:RECORD|ACCESS|REFRESH|CLIENT_SECRET)$/,
+  // mcp-client/peer-pairing.ts: LAX_PEER_<entry-name hash>, the token another Agent X issued this machine.
+  LAX_PEER_: /^LAX_PEER_[0-9A-F]{16}$/,
 };
 export const APP_HELD_SECRET_PREFIXES: readonly string[] = Object.keys(APP_HELD_SECRET_SHAPES);
 
@@ -87,7 +90,7 @@ export function appHeldSecretShapeSources(): string[] {
 /** Why an agent-facing path may not use or write `name` (an app-held name), or undefined when it may. */
 export function appHeldSecretRefusal(name: string): string | undefined {
   if (!isAppHeldSecretName(name)) return undefined;
-  return `"${normalizeSecretName(name)}" is a name Local Agent X keeps for its own sign-ins (an MCP server's); the agent never uses, sends or writes it`;
+  return `"${normalizeSecretName(name)}" is a name Local Agent X keeps for its own sign-ins (an MCP server's, or the key another Agent X issued this machine at pairing); the agent never uses, sends or writes it`;
 }
 
 export type SecretAvailabilityChange = { type: "available" | "deleted"; name: string };

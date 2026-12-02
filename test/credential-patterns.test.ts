@@ -83,6 +83,7 @@ describe("credential-patterns — inline value redaction", () => {
     ["Vercel", `vercel_${TAIL}`],
     ["npm", `npm_abcdefghij1234567890ABCDEFGHIJ123456`],
     ["Supabase", `sbp_${TAIL}`],
+    ["Local Agent X peer token", `laxpeer_${"Q7-x_9".repeat(7)}a`],
     ["SendGrid", `SG.${TAIL}.${TAIL}`],
     ["JWT", `eyJ${"a".repeat(20)}.eyJ${"b".repeat(20)}.${"c".repeat(20)}`],
     ["Bearer header", `Authorization: Bearer ${TAIL}${TAIL}`],

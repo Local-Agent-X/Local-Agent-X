@@ -21,17 +21,25 @@ function hashPeerToken(token: string): Buffer {
   return createHash("sha256").update(token, "utf-8").digest();
 }
 
+/** An approved caller already has the name a new one would take. */
+export class PeerNameTaken extends Error {
+  constructor(name: string) { super(`A caller named "${name}" is already approved`); }
+}
+
 /**
  * Approves a peer: stores its hash and returns the token, the one time it
  * exists in the clear. The caller hands it to the peer and keeps no copy.
  * Throws on a name that breaks the stored rule (`isPeerName`), so no token is
- * handed out for a row that would never be read back.
+ * handed out for a row that would never be read back, and on a name an
+ * approved caller has (`PeerNameTaken`), so no two cards name two callers
+ * alike, whatever was checked before.
  */
 export function issuePeerToken(kind: ServePeerKind, name: string, dataDir: string = getLaxDir()): { peer: ServePeer; token: string } {
   if (!isPeerName(name)) throw new Error("A peer's name is one line of at most 80 printable characters, with no space at either end");
+  const config = readMcpServeConfig(dataDir);
+  if (config.peers.some((p) => p.name === name)) throw new PeerNameTaken(name);
   const token = PEER_TOKEN_PREFIX + randomBytes(32).toString("base64url");
   const peer: ServePeer = { id: randomUUID(), kind, name, tokenHash: hashPeerToken(token).toString("hex"), createdAt: new Date().toISOString() };
-  const config = readMcpServeConfig(dataDir);
   writeMcpServeConfig({ ...config, peers: [...config.peers, peer] }, dataDir);
   return { peer, token };
 }

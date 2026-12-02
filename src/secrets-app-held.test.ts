@@ -88,9 +88,20 @@ afterAll(() => {
   rmSync(dir, { recursive: true, force: true });
 });
 
+/** A name in each prefix's derived shape; a new prefix fails until it has one. */
+const HELD_NAME: Record<string, string> = {
+  MCP_OAUTH_: "MCP_OAUTH_0123456789ABCDEF_DEADBEEF_REFRESH",
+  LAX_PEER_: "LAX_PEER_0123456789ABCDEF",
+};
+const heldName = (prefix: string): string => {
+  const name = HELD_NAME[prefix];
+  if (!name) throw new Error(`enter a name in ${prefix}'s derived shape in HELD_NAME`);
+  return name;
+};
+
 /** An app-held entry under `prefix`, planted the only way one can be: through the vault's appHeldVault(). */
 function plant(prefix: string): { name: string; value: string } {
-  const name = `${prefix}0123456789ABCDEF_DEADBEEF_REFRESH`;
+  const name = heldName(prefix);
   const value = `rt-${randomBytes(12).toString("hex")}`;
   store.appHeldVault().set(name, value, { service: "MCP sign-in (mcp.example.com)" });
   return { name, value };
@@ -163,7 +174,7 @@ describe("the vault keeps an app-held name from every caller but its owner", () 
       const { value } = plant(prefix);
       expect(knownSecretValues()).not.toContain(value);
       const reopened = new SecretsStore(storeDir);
-      expect(reopened.appHeldVault().get(`${prefix}0123456789ABCDEF_DEADBEEF_REFRESH`)).toBe(value);
+      expect(reopened.appHeldVault().get(heldName(prefix))).toBe(value);
       expect(knownSecretValues()).not.toContain(value);
     });
   });
@@ -178,6 +189,7 @@ const DOOR_OPENERS: Record<string, string> = {
   "src/mcp-client/oauth-bearer.ts": "sends a server's own access token to that server and its refresh token to the token endpoint kept with it",
   "src/mcp-client/server-status.ts": "whether a server's row shows a sign-in kept (a yes or no, never a value)",
   "src/routes/bridges/secrets.ts": "Settings → Secrets, the user's own view: lists and deletes them; rbac.ts refuses the agent every /api/secrets route",
+  "src/mcp-client/peer-pairing.ts": "pairing with another Agent X: keeps the token that machine issued, and drops it when the machine is forgotten, under the name it derives from the entry's name, never a name a model chose",
 };
 const DOOR = /\.appHeldVault\(|\bmcpOAuthVault\b/;
 

@@ -19,6 +19,7 @@ export { handleBridgeRoutes } from "./bridges.js";
 export { handleChatRoutes } from "./chat.js";
 export { handleMcpRoutes } from "./mcp.js";
 export { handleMcpServerRoutes } from "./mcp-servers.js";
+export { handleMcpServeRoutes } from "./mcp-serve.js";
 export { handleAutopilotRoutes } from "./autopilot.js";
 export { handleConnectorProxyRoutes } from "./connector-proxy.js";
 export { handleHealthRoutes } from "./health.js";

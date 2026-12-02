@@ -13,14 +13,14 @@ code lines (comments and blank lines are free; tiers, not raw counts, so trivial
 *Oversized*: non-test files over 350 code lines and functions (`file#function`) over 100 of
 their own — the source-hygiene caps; each is held at its size in `.code-size-ratchet`.
 
-**Totals:** 83 top-level dirs · 83 live · 0 with no live importer · 2417 non-test source files · 51 oversized · 293 nearing the size cap.
+**Totals:** 83 top-level dirs · 83 live · 0 with no live importer · 2426 non-test source files · 51 oversized · 293 nearing the size cap.
 
 ## Live directories (by how wired-in they are)
 
 | Directory | Importers | Files | Size | Oversized |
 |---|--:|--:|:--:|--:|
 | `src/ops/` | 231 | 35 | XL | 1 |
-| `src/security/` | 195 | 69 | XL | 2 |
+| `src/security/` | 197 | 69 | XL | 2 |
 | `src/tools/` | 180 | 279 | XL | 5 |
 | `src/tool-execution/` | 131 | 97 | XL | 2 |
 | `src/session/` | 126 | 18 | L |  |
@@ -31,7 +31,7 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/memory/` | 77 | 166 | XL | 1 |
 | `src/data-lineage/` | 68 | 12 | L |  |
 | `src/browser/` | 60 | 100 | XL | 4 |
-| `src/chat-ws/` | 59 | 25 | L |  |
+| `src/chat-ws/` | 60 | 25 | L |  |
 | `src/agency/` | 58 | 41 | XL |  |
 | `src/tool-policy/` | 52 | 22 | L |  |
 | `src/local-runtimes/` | 46 | 28 | XL |  |
@@ -61,11 +61,11 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/anthropic-client/` | 16 | 24 | L | 1 |
 | `src/self-edit/` | 16 | 19 | L | 1 |
 | `src/app-renderer/` | 15 | 7 | M | 1 |
-| `src/routes/` | 15 | 133 | XL | 12 |
+| `src/routes/` | 15 | 134 | XL | 12 |
+| `src/mcp-client/` | 14 | 32 | XL | 1 |
 | `src/sync/` | 14 | 28 | L |  |
 | `src/agent-loop/` | 13 | 1 | S |  |
 | `src/auto-build/` | 13 | 97 | XL |  |
-| `src/mcp-client/` | 13 | 30 | XL | 1 |
 | `src/app-scaffold/` | 12 | 7 | M |  |
 | `src/ari-kernel/` | 12 | 12 | M |  |
 | `src/whatsapp-bridge/` | 12 | 9 | M | 1 |
@@ -85,6 +85,7 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/credentials/` | 6 | 1 | S |  |
 | `src/publish-review/` | 6 | 10 | M |  |
 | `src/webrtc/` | 6 | 1 | S |  |
+| `src/mcp-serve/` | 5 | 22 | L |  |
 | `src/discord-bridge/` | 4 | 4 | M |  |
 | `src/embedding-providers/` | 4 | 8 | M |  |
 | `src/hooks/` | 4 | 4 | M |  |
@@ -94,7 +95,6 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/types/` | 4 | 3 | S |  |
 | `src/ios/` | 3 | 5 | S |  |
 | `src/local-grants/` | 3 | 1 | S |  |
-| `src/mcp-serve/` | 3 | 16 | L |  |
 | `src/phone-push/` | 3 | 5 | M |  |
 | `src/skins/` | 3 | 5 | M |  |
 | `src/llm-dispatch/` | 2 | 3 | M |  |
@@ -525,6 +525,7 @@ job. Comments are free: never cut them to fit.
 - `src/routes/bridges/auth/core-openai.ts#handleCoreAuthRoutes` — 70+ own code lines (cap 100)
 - `src/routes/chat/delegation-handoff.ts#runDelegationHandoff` — 70+ own code lines (cap 100)
 - `src/routes/issues.ts#handleIssueRoutes` — 70+ own code lines (cap 100)
+- `src/routes/mcp-servers.ts#handleMcpServerRoutes` — 70+ own code lines (cap 100)
 - `src/screen-capture.ts#captureScreen` — 70+ own code lines (cap 100)
 - `src/security/layer/network-dns.ts#resolveAndPinHost` — 70+ own code lines (cap 100)
 - `src/security/layer/shell-nested-commands.ts#splitNestedCommands` — 70+ own code lines (cap 100)
@@ -585,7 +586,6 @@ job. Comments are free: never cut them to fit.
 - `src/response-classifier.ts#classifyCodexResponse` — 60+ own code lines (cap 100)
 - `src/routes/chat/run-chat-turn/canonical-run.ts#runCanonicalChat` — 60+ own code lines (cap 100)
 - `src/routes/health.ts#handleHealthRoutes` — 60+ own code lines (cap 100)
-- `src/routes/mcp-servers.ts#handleMcpServerRoutes` — 60+ own code lines (cap 100)
 - `src/routes/mcp.ts#handleMcpRoutes` — 60+ own code lines (cap 100)
 - `src/routes/settings/plugins.ts#handlePluginsRoutes` — 60+ own code lines (cap 100)
 - `src/routes/skins.ts#handleSkinRoutes` — 60+ own code lines (cap 100)

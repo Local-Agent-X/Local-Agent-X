@@ -27,6 +27,7 @@ const h = vi.hoisted(() => ({
   viewsById: new Map<string, unknown>(),
   createCalls: [] as unknown[][],
   paneTabOpener: null as null | ((openerViewId: string, options: unknown) => unknown),
+  agentTabOpened: null as null | ((viewId: string, openerViewId: string) => void),
   closeCalls: [] as string[],
   attachedId: null as string | null,
   poolListener: null as null | (() => void),
@@ -116,6 +117,7 @@ vi.mock("../desktop/src/browser-views", () => ({
   setPoolChangedListener: (fn: (() => void) | null) => { h.poolListener = fn; },
   setAgentViewEvictedNotifier: () => {},
   setPaneTabOpener: (fn: typeof h.paneTabOpener) => { h.paneTabOpener = fn; },
+  setAgentTabOpenedNotifier: (fn: typeof h.agentTabOpened) => { h.agentTabOpened = fn; },
   listBrowserViews: () => h.poolList,
   pingBrowserView: () => ({ ok: true }),
   hideBrowserView: () => { h.hideCalls++; },
@@ -890,6 +892,32 @@ describe("auto-surface + new-tab (browser-ipc.ts)", () => {
     expect(hosted).toBe(h.viewsById.get(mintedId)!.webContents);
     expect(currentNavViewId()).toBe(mintedId);
     expect(h.showCalls).toBe(before + 1); // the pane is open → the tab is shown
+  });
+
+  // Live 2026-12-02: a TurboTax link the agent followed opened a popup window
+  // over the app. The pool now hosts it as another agent view of the chat
+  // (browser-views.ts); here it reaches the server and fronts the chat's pane.
+  it("a page's new-tab open from an agent view is pushed to the server and fronted in its chat's pane", async () => {
+    const { setBrowserUiEventSink } = await import("../desktop/src/browser-perception");
+    const pushed: Array<Record<string, unknown>> = [];
+    setBrowserUiEventSink((msg) => pushed.push(msg));
+    try {
+      h.handlers.get("browser-bind-chat")!({ sender: trustedWC }, "chat-tax");
+      h.viewsById.set("view-chat-tax-shared", { webContents: makeWc("https://tax.example/products") });
+      h.viewsById.set("view-chat-tax-shared-p1", { webContents: makeWc("https://tax.example/documents") });
+      h.handlers.get("browser-switch-view")!({ sender: trustedWC }, "view-chat-tax-shared");
+      h.attachedId = "view-chat-tax-shared";
+      h.showCalls = 0;
+      h.agentTabOpened!("view-chat-tax-shared-p1", "view-chat-tax-shared");
+      expect(pushed).toEqual([expect.objectContaining({
+        type: "lax:browser-agent-tab-opened", viewId: "view-chat-tax-shared-p1", openerViewId: "view-chat-tax-shared",
+      })]);
+      expect(currentNavViewId()).toBe("view-chat-tax-shared-p1");
+      expect(h.showCalls).toBe(1);
+    } finally {
+      setBrowserUiEventSink(null);
+      h.handlers.get("browser-bind-chat")!({ sender: trustedWC }, null);
+    }
   });
 
   it("browser-new-tab is trusted-sender gated", async () => {

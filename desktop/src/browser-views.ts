@@ -20,6 +20,7 @@ import { managePopups, type PopupTracker, type TabOpener } from "./browser-view-
 import { armCoDrive } from "./in-app-browser";
 import { OFFSTAGE_SIZE, parkView, resizeParkedView, unparkView } from "./browser-offstage-host";
 import { isAnyChatsCurrentView } from "./browser-chat-views";
+import { agentBaseViewId } from "./contract/browser-view-ids";
 
 export interface BrowserViewInfo {
 	viewId: string;
@@ -80,12 +81,20 @@ export function setAgentViewEvictedNotifier(fn: ((viewId: string) => void) | nul
 	agentViewEvictedNotifier = fn;
 }
 // Pane seam (wired by browser-ipc): a user view's link that asks for a new tab
-// becomes a pane tab, which only the pane can mint, select and show. Unset, or
-// for an agent view, such a link opens as a managed popup window as before.
+// becomes a pane tab, which only the pane can mint, select and show. Unset,
+// such a link opens as a managed popup window.
 let paneTabOpener: ((openerViewId: string, options: BrowserWindowConstructorOptions) => WebContents) | null = null;
 export function setPaneTabOpener(fn: typeof paneTabOpener): void {
 	paneTabOpener = fn;
 }
+// Agent-tab seam (wired by browser-ipc): told when a page in an agent view
+// opened a tab, which the pool has just minted as another agent view of that
+// chat. The pane surfaces it and the server adds it to the agent's tabs.
+let agentTabOpenedNotifier: ((viewId: string, openerViewId: string) => void) | null = null;
+export function setAgentTabOpenedNotifier(fn: typeof agentTabOpenedNotifier): void {
+	agentTabOpenedNotifier = fn;
+}
+let agentTabSeq = 0;
 
 const pool = new Map<string, PoolEntry>();
 // webContents.id → agentDriven, for the partition layer's per-request
@@ -253,12 +262,32 @@ function giveBlankDocument(wc: WebContents, viewId: string): void {
 	wc.executeJavaScript(`window.name=${JSON.stringify(viewId)}`).catch(() => {});
 }
 
-/** The tab opener for a view's new-tab opens, decided at open time: an
- *  agent view keeps popups, so nothing appears in the user's strip unasked. */
+/** The tab opener for a view's new-tab opens, decided at open time. A user
+ *  view's opens become pane tabs. An agent view's become agent views of the
+ *  same chat, on the same partition: it used to open them as popup windows,
+ *  so a link the agent followed on a site put the site in a small separate
+ *  window over the app instead of the pane (TurboTax, 2026-12-02). An agent
+ *  view whose id names no chat keeps the popup window. */
 function tabOpenerFor(viewId: string): TabOpener | null {
+	const entry = pool.get(viewId);
+	if (!entry) return null;
+	if (entry.agentDriven) {
+		const base = agentBaseViewId(viewId);
+		return base ? (options) => openAgentTab(base, viewId, entry.partition, options) : null;
+	}
 	const opener = paneTabOpener;
-	if (!opener || pool.get(viewId)?.agentDriven !== false) return null;
-	return (options) => opener(viewId, options);
+	return opener ? (options) => opener(viewId, options) : null;
+}
+
+/** Host a page's new-tab open from an agent view as an agent view of its own
+ *  (`<base>-pN`, browser-view-ids.ts). Its opener keeps a reference to it, so a
+ *  page that opens a tab and talks to it still works. */
+function openAgentTab(base: string, openerViewId: string, partition: string, options: BrowserWindowConstructorOptions): WebContents {
+	const viewId = `${base}-p${++agentTabSeq}`;
+	createBrowserView(viewId, { partition, agentDriven: true, openedBy: options });
+	const contents = requireEntry(viewId).view.webContents;
+	agentTabOpenedNotifier?.(viewId, openerViewId);
+	return contents;
 }
 
 /** Enforce MAX_DETACHED_AGENT_VIEWS: close the least-recently-active detached

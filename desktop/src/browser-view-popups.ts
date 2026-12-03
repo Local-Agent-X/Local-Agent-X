@@ -81,8 +81,8 @@ export type TabOpener = (options: BrowserWindowConstructorOptions) => WebContent
 export interface PopupDeps {
 	/** webPreferences for a child window — the view's own, same partition. */
 	webPreferences: () => WebPreferences;
-	/** Asked at open time; null keeps every open a popup window (agent views,
-	 *  and any view while no pane is wired). */
+	/** Asked at open time; null keeps every open a popup window (a user view
+	 *  while no pane is wired, an agent view whose id names no chat). */
 	tabOpener?: () => TabOpener | null;
 }
 

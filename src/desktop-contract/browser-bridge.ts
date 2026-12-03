@@ -216,6 +216,9 @@ export interface BrowserEgressAsk {
 export interface BrowserUiEvent { type: "lax:browser-ui-event"; surface: "browser"; action: string; viewId: string; ts: number; target?: string }
 /** The user closed an agent view from the tab strip; fire-and-forget. */
 export interface BrowserAgentViewClosed { type: "lax:browser-agent-view-closed"; viewId: string; ts: number }
+/** A page in an agent view opened a new tab (`viewId`, a `-pN` agent view the
+ *  desktop minted) from `openerViewId`; fire-and-forget. */
+export interface BrowserAgentTabOpened { type: "lax:browser-agent-tab-opened"; viewId: string; openerViewId: string; ts: number }
 /** A quarantined download reached a terminal state; fire-and-forget. `viewId`
  *  is null for a download no pool view triggered (a popup); the server keeps
  *  only agent-attributed ones. */
@@ -227,4 +230,5 @@ export interface BrowserDownloadEvent {
 
 export const BROWSER_PUSH_TYPES = [
   "lax:browser-egress-ask", "lax:browser-ui-event", "lax:browser-agent-view-closed", "lax:browser-download-event",
+  "lax:browser-agent-tab-opened",
 ] as const;

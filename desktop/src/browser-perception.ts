@@ -27,7 +27,7 @@
  */
 
 import type { WebContents } from "electron";
-import type { BridgeConsoleEntry, BridgeNetworkEntry, BrowserAgentViewClosed, BrowserUiEvent } from "./contract/browser-bridge.js";
+import type { BridgeConsoleEntry, BridgeNetworkEntry, BrowserAgentTabOpened, BrowserAgentViewClosed, BrowserUiEvent } from "./contract/browser-bridge.js";
 
 export type ConsoleEntry = BridgeConsoleEntry;
 export type NetworkEntry = BridgeNetworkEntry;
@@ -88,7 +88,7 @@ export function scrubRingUrl(url: unknown): string {
 }
 
 // ── UI-event sink (desktop → server, fire-and-forget) ─────────
-type UiEventSink = (msg: BrowserUiEvent | BrowserAgentViewClosed) => void;
+type UiEventSink = (msg: BrowserUiEvent | BrowserAgentViewClosed | BrowserAgentTabOpened) => void;
 let uiEventSink: UiEventSink | null = null;
 
 /** Point UI events at the live server child. Re-wired on every (re)spawn
@@ -124,6 +124,18 @@ export function emitAgentViewClosed(viewId: string): void {
 		uiEventSink({ type: "lax:browser-agent-view-closed", viewId, ts: Date.now() });
 	} catch {
 		/* child gone — the backend closes with the session anyway */
+	}
+}
+
+/** Tell the server child a page in one of its agent views opened a tab, which
+ *  the pool minted as agent view `viewId`, so the owning backend lists it and
+ *  drives it. */
+export function emitAgentTabOpened(viewId: string, openerViewId: string): void {
+	if (!uiEventSink) return;
+	try {
+		uiEventSink({ type: "lax:browser-agent-tab-opened", viewId, openerViewId, ts: Date.now() });
+	} catch {
+		/* child gone — the tab still shows in the pane */
 	}
 }
 

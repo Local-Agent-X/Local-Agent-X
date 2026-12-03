@@ -44,6 +44,7 @@ vi.mock("../desktop/src/browser-views", () => ({
   setPoolChangedListener: (fn: (() => void) | null) => { h.poolListener = fn; },
   setAgentViewEvictedNotifier: () => {},
   setPaneTabOpener: () => {},
+  setAgentTabOpenedNotifier: () => {},
   listBrowserViews: () => h.poolList,
   hideBrowserView: () => {},
   setBrowserChatOverlay: () => {},

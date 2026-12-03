@@ -395,6 +395,12 @@ export class ElectronInAppBackend implements BrowserBackend {
 		noteTabClosedExternally(this.tabs, viewId);
 	}
 
+	/** The desktop reported a page in one of this backend's views opened a tab
+	 *  (in-app-tabs TabList.adoptSiteOpened). */
+	noteTabOpenedBySite(viewId: string, openerViewId: string): void {
+		this.tabs.adoptSiteOpened(viewId, openerViewId);
+	}
+
 	/** Wedge recovery (instance.ts resetWedgedBrowser). Soft first: a view that
 	 *  still answers a ping keeps its tab/URL (only observation state resets;
 	 *  returns true). Otherwise drop the views but KEEP the backend — the

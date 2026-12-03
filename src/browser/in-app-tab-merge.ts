@@ -44,6 +44,10 @@ export async function mergeTabs(list: TabList, sessionId?: string): Promise<Merg
 		// listing hiccups — degrade to own-tabs-only, loudly.
 		logger.warn(`[in-app-tabs] desktop view listing failed: ${(e as Error).message}`);
 	}
+	// A tab a page opened from one of our views whose push never reached this
+	// backend (it was minted before the backend existed, or the push was lost)
+	// still joins our tabs here.
+	for (const view of views) if (view.agentDriven === true) list.adoptSiteOpened(view.viewId, null);
 	const liveById = new Map(views.map((view) => [view.viewId, view]));
 	const merged: MergedTab[] = [];
 	for (const [index, tab] of list.all().entries()) {

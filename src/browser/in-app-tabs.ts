@@ -22,6 +22,7 @@ import { browserAbort, browserLifecycle, browserNavigate, type BridgePingResult,
 import { redirectMessage, safeHost } from "./redirect.js";
 import { sensitivePageStub } from "./guards.js";
 import { unregisterAdoptedViews } from "./bridge-perception.js";
+import { agentBaseViewId } from "../desktop-contract/browser-view-ids.js";
 import { createLogger } from "../logger.js";
 
 const logger = createLogger("browser.in-app-tabs");
@@ -99,6 +100,23 @@ export class TabList {
 		tab.state.title = view.title;
 		this.tabs.push(tab);
 		this.activeIdx = this.tabs.length - 1;
+		return tab;
+	}
+
+	/**
+	 * A page in one of this backend's views opened a tab, which the desktop
+	 * minted as an agent view of this session (`<first>-pN`, already live).
+	 * Track it as owned — it closes with the session — and, when the tab that
+	 * opened it is the active one, make it active: the agent's own click put
+	 * it there, and the pane fronts it. Without this the tab was in the pane
+	 * but not in the agent's `tabs`, so it could not reach it. Returns null for
+	 * a view of another session, or one already tracked.
+	 */
+	adoptSiteOpened(viewId: string, openerViewId: string | null): InAppTab | null {
+		if (agentBaseViewId(viewId) !== this.firstViewId || viewId === this.firstViewId || this.has(viewId)) return null;
+		const tab = new InAppTab(viewId, true, true, this.partition);
+		this.tabs.push(tab);
+		if (openerViewId !== null && this.active.viewId === openerViewId) this.activeIdx = this.tabs.length - 1;
 		return tab;
 	}
 

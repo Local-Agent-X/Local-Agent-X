@@ -114,6 +114,21 @@ export function handleAgentViewClosed(msg: Record<string, unknown>): void {
 	agentViewClosedHandler?.(msg.viewId);
 }
 
+// ── Site-opened agent tab ─────────
+// The desktop pushes "lax:browser-agent-tab-opened" when a page in an agent
+// view opens a tab, which it hosts as another agent view of that session. The
+// owning backend adds it to its tabs; a seam for the same reason as above.
+let agentTabOpenedHandler: ((viewId: string, openerViewId: string) => void) | null = null;
+
+export function setAgentTabOpenedHandler(fn: ((viewId: string, openerViewId: string) => void) | null): void {
+	agentTabOpenedHandler = fn;
+}
+
+export function handleAgentTabOpened(msg: Record<string, unknown>): void {
+	if (typeof msg.viewId !== "string" || msg.viewId === "" || typeof msg.openerViewId !== "string") return;
+	agentTabOpenedHandler?.(msg.viewId, msg.openerViewId);
+}
+
 /**
  * Inbound desktop UI-activity message → `ui:browser` bus event. Fire-and-
  * forget on both hops: no reply, and bus emission failures stay in the bus.

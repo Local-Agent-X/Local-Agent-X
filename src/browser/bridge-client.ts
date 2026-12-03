@@ -8,6 +8,7 @@ import { isBrowserOffScreen } from "./off-screen-sessions.js";
 import { browserContainerRelayActivated, relayBrowserAbort, relayBrowserRequest, type BrowserRelayRequest } from "./container-bridge-relay.js";
 import { startEgressWorkerHost } from "./egress-worker-host.js";
 import {
+	handleAgentTabOpened,
 	handleAgentViewClosed,
 	handleBrowserDownloadEvent,
 	handleBrowserUiEvent,
@@ -98,6 +99,11 @@ function ensureListener(): void {
 				rejectPendingForView(msg.viewId, -1);
 				handleAgentViewClosed(msg as unknown as Record<string, unknown>);
 			}
+			return;
+		}
+		if (msg.type === "lax:browser-agent-tab-opened") {
+			// A page in an agent view opened a tab, now an agent view of its own.
+			handleAgentTabOpened(msg as unknown as Record<string, unknown>);
 			return;
 		}
 		if (!RESULT_TYPES.has(msg.type)) return;

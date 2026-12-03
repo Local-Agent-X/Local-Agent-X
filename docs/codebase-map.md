@@ -48,9 +48,9 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/classifiers/` | 26 | 18 | L |  |
 | `src/protocols/` | 26 | 52 | XL |  |
 | `src/server/` *(entrypoint)* | 26 | 84 | XL | 3 |
+| `src/desktop-contract/` | 25 | 12 | M |  |
 | `src/net/` | 25 | 13 | L |  |
 | `src/sandbox/` | 25 | 19 | L |  |
-| `src/desktop-contract/` | 24 | 12 | M |  |
 | `src/cron/` | 22 | 15 | L |  |
 | `src/autonomy/` | 21 | 6 | M |  |
 | `src/integrations/` | 20 | 31 | L |  |

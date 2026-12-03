@@ -2,7 +2,7 @@ import type { Page } from "playwright";
 import { BrowserManager } from "./manager.js";
 import type { BrowserBackend } from "./backend.js";
 import { ElectronInAppBackend } from "./in-app-backend.js";
-import { setAgentViewClosedHandler } from "./bridge-perception.js";
+import { setAgentTabOpenedHandler, setAgentViewClosedHandler } from "./bridge-perception.js";
 import { sessionIdFromViewId } from "../desktop-contract/browser-view-ids.js";
 import { assertOwnBrowserProfileOpen, ownBrowserPartition, ownBrowserProfileDir, ownBrowserProfileKey, resolveBrowserProfile, resolveBrowserSessionId, type OwnBrowserProfile } from "./session-owner-registry.js";
 import { closeSharedBrowser, forceKillSharedBrowser } from "./runtime.js";
@@ -73,6 +73,13 @@ setAgentViewClosedHandler((viewId) => {
 	const sessionId = sessionIdFromViewId(viewId);
 	if (sessionId === undefined) return;
 	inAppBackends.get(sessionId)?.backend.noteViewClosedExternally(viewId);
+});
+// A page in an agent view opened a tab (desktop push): the owning backend adds
+// it to its tabs. No backend → the next `tabs` listing picks it up (mergeTabs).
+setAgentTabOpenedHandler((viewId, openerViewId) => {
+	const sessionId = sessionIdFromViewId(viewId);
+	if (sessionId === undefined) return;
+	inAppBackends.get(sessionId)?.backend.noteTabOpenedBySite(viewId, openerViewId);
 });
 
 /** getCdpBrowserManager was called for a session routed to the in-app backend.

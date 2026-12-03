@@ -40,6 +40,7 @@ import {
 	hideAttachedBrowserView,
 	listBrowserViews,
 	setBrowserChatOverlay,
+	setAgentTabOpenedNotifier,
 	setAgentViewEvictedNotifier,
 	setBrowserViewBounds,
 	setPaneTabOpener,
@@ -54,7 +55,7 @@ import {
 	readNavState,
 	wireNavPushes,
 } from "./browser-ipc-navstate";
-import { emitAgentViewClosed } from "./browser-perception";
+import { emitAgentTabOpened, emitAgentViewClosed } from "./browser-perception";
 import { decideAgentSurface, isSessionAgentView } from "./browser-surface-policy";
 import {
 	boundChat,
@@ -277,6 +278,15 @@ export function setupBrowserIPC(): void {
 		const { view } = openUserTab(options);
 		void prepareEmbeddedChromeIdentityForNavigation(view.webContents);
 		return view.webContents;
+	});
+	// The same open from an agent's page became another agent tab of that
+	// chat (browser-views.ts): it comes to the front of its chat's pane, as
+	// the site asked, and the server adds it to the agent's tabs.
+	setAgentTabOpenedNotifier((viewId, openerViewId) => {
+		const view = getBrowserView(viewId);
+		if (view) void prepareEmbeddedChromeIdentityForNavigation(view.webContents);
+		emitAgentTabOpened(viewId, openerViewId);
+		autoSurfaceAgentView(viewId, sessionIdFromViewId(viewId));
 	});
 	// Pool membership/attachment changes → poke the renderer to re-list, and
 	// give every pool view (incl. agent views minted over the server bridge)

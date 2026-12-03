@@ -124,11 +124,17 @@ export function createOpScanner<T>(
     },
     warm(pause = () => new Promise<void>((resolve) => setImmediate(resolve))) {
       // One pass, however many ask for it: a later caller waits on the first.
+      // It pauses after every WARM_BATCH records it READ, not ops it passed: an
+      // op already known as settled costs nothing, and with the index loaded
+      // from its file nearly all are. Pausing for them anyway spent 4.3 s of
+      // a start waiting behind other work with nothing to read (2026-12-02).
       return (warming ??= (async () => {
-        const ids = list();
-        for (let i = 0; i < ids.length; i++) {
-          visit(ids[i]);
-          if ((i + 1) % WARM_BATCH === 0) await pause();
+        let readSincePause = 0;
+        for (const id of list()) {
+          const before = reads;
+          visit(id);
+          readSincePause += reads - before;
+          if (readSincePause >= WARM_BATCH) { readSincePause = 0; await pause(); }
         }
       })());
     },

@@ -105,6 +105,18 @@ describe("createOpScanner", () => {
     expect(reads).toEqual([]); // the warm pass was the first pass
   });
 
+  it("warm pauses for records it reads, not for ops it already knows are settled", async () => {
+    for (let i = 0; i < 120; i++) record(`op_${i}`, "completed");
+    const s = scanner();
+    s.refresh(); // all 120 known and settled, as after loading the index's file
+    for (let i = 120; i < 130; i++) record(`op_${i}`, "running");
+    let pauses = 0;
+    reads = [];
+    await s.warm(async () => { pauses++; });
+    expect(reads).toHaveLength(10);
+    expect(pauses).toBe(0);
+  });
+
   it("warms once: a caller that asks while the pass is running waits on that pass", async () => {
     for (let i = 0; i < 120; i++) record(`op_${i}`, "completed");
     const s = scanner();

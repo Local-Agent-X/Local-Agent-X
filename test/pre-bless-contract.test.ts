@@ -5,7 +5,7 @@ import { describe, it, expect, vi } from "vitest";
 // Three seams must agree on one thing: the secret-name KEY.
 //   write:    op_submit_async(pre_blessed_secrets) → buildOpFromArgs →
 //             op.contextPack.secrets.preBlessed
-//   read:     collectPreBlessedSecrets(liveOps) → Set<name>
+//   read:     opFactsOf(op).preBlessed (the op index) → collectPreBlessedSecrets → Set<name>
 //   consumer: browser_fill_from_secret normalizes the requested name and does
 //             liveSet.has(name)
 //
@@ -29,6 +29,7 @@ vi.mock("../src/ops/context-pack-builder.js", () => ({
 
 import { buildOpFromArgs } from "../src/ops/tools/shared.js";
 import { collectPreBlessedSecrets } from "../src/ops/pre-bless.js";
+import { opFactsOf } from "../src/ops/op-index.js";
 import { normalizeSecretName } from "../src/secrets.js";
 import type { Op } from "../src/ops/types.js";
 
@@ -41,7 +42,7 @@ describe("pre-bless contract: submit ↔ gate ↔ fill", () => {
     expect(op.contextPack.secrets.preBlessed).toEqual(["GH_TOKEN", "NPM_TOKEN"]);
 
     // READ end, while the op runs, surfaces exactly those names.
-    const live = collectPreBlessedSecrets([{ ...op, status: "running" } as Op]);
+    const live = collectPreBlessedSecrets([opFactsOf({ ...op, status: "running" } as Op)]);
 
     // CONSUMER (secret-fill) normalizes the user's raw request the SAME way → hit.
     expect(live.has(normalizeSecretName("gh-token"))).toBe(true);
@@ -54,14 +55,14 @@ describe("pre-bless contract: submit ↔ gate ↔ fill", () => {
     const op = await buildOpFromArgs({ task: "x", pre_blessed_secrets: ["GH_TOKEN"] });
     const notLive = ["pending", "paused", "completed", "failed", "cancelled", "needs-input"] as const;
     for (const status of notLive) {
-      expect(collectPreBlessedSecrets([{ ...op, status } as Op]).size).toBe(0);
+      expect(collectPreBlessedSecrets([opFactsOf({ ...op, status } as Op)]).size).toBe(0);
     }
-    expect(collectPreBlessedSecrets([{ ...op, status: "running" } as Op]).has("GH_TOKEN")).toBe(true);
+    expect(collectPreBlessedSecrets([opFactsOf({ ...op, status: "running" } as Op)]).has("GH_TOKEN")).toBe(true);
   });
 
   it("no pre_blessed_secrets arg → no preBlessed field, gate stays closed", async () => {
     const op = await buildOpFromArgs({ task: "just research something" });
     expect(op.contextPack.secrets.preBlessed).toBeUndefined();
-    expect(collectPreBlessedSecrets([{ ...op, status: "running" } as Op]).size).toBe(0);
+    expect(collectPreBlessedSecrets([opFactsOf({ ...op, status: "running" } as Op)]).size).toBe(0);
   });
 });

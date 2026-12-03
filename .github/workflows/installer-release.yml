@@ -437,6 +437,10 @@ jobs:
 
           mkdir -p "$MOUNT_DIR"
           hdiutil attach "$RW_DMG" -mountpoint "$MOUNT_DIR" -nobrowse
+          # Keep Spotlight off the scratch volume: indexing a freshly written
+          # volume holds it open, and the detach below then fails with
+          # "Resource busy" (rolling run 47027519929, 2026-12-03).
+          touch "$MOUNT_DIR/.metadata_never_index"
           ditto "$APP_PATH" "$MOUNT_DIR/$(basename "$APP_PATH")"
           # Brand the mounted volume with the LAX icon. .VolumeIcon.icns lives
           # inside the image filesystem, so it survives signing, notarization,
@@ -445,7 +449,16 @@ jobs:
           cp installer/mac-bundle/icon.icns "$MOUNT_DIR/.VolumeIcon.icns"
           SetFile -c icnC "$MOUNT_DIR/.VolumeIcon.icns" || true
           SetFile -a C "$MOUNT_DIR" || true
-          hdiutil detach "$MOUNT_DIR"
+          # Something else (Finder, a scanner) can still hold the volume for a
+          # moment after the copy; give it ~30 s before calling the step failed.
+          # Never -force: this image ships, and a forced unmount can cut a write.
+          detached=""
+          for attempt in 1 2 3 4 5; do
+            if hdiutil detach "$MOUNT_DIR"; then detached=1; break; fi
+            echo "volume busy on detach (attempt ${attempt}/5); retrying"
+            sleep $(( attempt * 3 ))
+          done
+          [ -n "$detached" ] || { echo "::error::could not detach $MOUNT_DIR after 5 attempts"; exit 1; }
 
           hdiutil convert "$RW_DMG" -format UDZO -ov -o "$DMG_PATH"
           rm -f "$RW_DMG"

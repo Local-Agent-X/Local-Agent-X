@@ -21,8 +21,9 @@
  * was the first to need it and kept its own copy.
  */
 import { readdirSync, statSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { createLogger } from "../logger.js";
+import { opIndexFile, type OpIndexPersistence, type PersistedOpEntry } from "./op-index-cache.js";
 import { OPS_BASE, TERMINAL_STATUSES, readOp } from "./op-store.js";
 import type { Op } from "./types.js";
 
@@ -40,6 +41,9 @@ export interface OpScanner<T> {
 }
 
 const WARM_BATCH = 50;
+/** How long newly settled ops wait before the index file is written: a burst
+ *  of them (the first pass on a machine with no file yet) is one write. */
+const SAVE_DELAY_MS = 2_000;
 
 /**
  * Records read by one query, on its caller's thread, from which the query is
@@ -55,6 +59,8 @@ export interface BulkRead { read: number; ms: number }
  * An incremental scan of `opsDir`: `project` is what to keep of an op, and
  * `settled` says the op will never change again. An unreadable record is
  * remembered by its size and mtime and not read again until it changes.
+ * With `persist`, settled ops are loaded from it at the start and saved to it
+ * as more settle, so a new process reads only the ops that are new or open.
  */
 export function createOpScanner<T>(
   opsDir: string,
@@ -62,11 +68,26 @@ export function createOpScanner<T>(
   project: (op: Op) => T,
   settled: (op: Op) => boolean,
   onBulkRead: (pass: BulkRead) => void = () => {},
+  persist?: OpIndexPersistence<T>,
 ): OpScanner<T> {
   const seen = new Map<string, Seen<T>>();
   const values = new Map<string, T>();
   let warming: Promise<void> | undefined;
   let reads = 0;
+  let saveTimer: ReturnType<typeof setTimeout> | undefined;
+
+  for (const [id, { mtimeMs, size, value }] of persist?.load() ?? []) {
+    seen.set(id, { mtimeMs, size, value, settled: true });
+    values.set(id, value);
+  }
+  const settledEntries = function* (): Iterable<[string, PersistedOpEntry<T>]> {
+    for (const [id, e] of seen) if (e.settled && e.value !== undefined) yield [id, { mtimeMs: e.mtimeMs, size: e.size, value: e.value }];
+  };
+  const scheduleSave = (): void => {
+    if (!persist || saveTimer) return;
+    saveTimer = setTimeout(() => { saveTimer = undefined; persist.save(settledEntries()); }, SAVE_DELAY_MS);
+    saveTimer.unref?.();
+  };
 
   const visit = (id: string): void => {
     let entry = seen.get(id);
@@ -80,13 +101,16 @@ export function createOpScanner<T>(
     entry = { mtimeMs: stat.mtimeMs, size: stat.size, value: op ? project(op) : undefined, settled: !!op && settled(op) };
     seen.set(id, entry);
     if (entry.value === undefined) values.delete(id); else values.set(id, entry.value);
+    if (entry.settled && entry.value !== undefined) scheduleSave();
   };
 
   const list = (): string[] => {
     let ids: string[];
     try { ids = readdirSync(opsDir); } catch { ids = []; } // no ops folder yet
     const present = new Set(ids);
-    for (const id of seen.keys()) if (!present.has(id)) { seen.delete(id); values.delete(id); }
+    let pruned = false;
+    for (const [id, e] of seen) if (!present.has(id)) { seen.delete(id); values.delete(id); pruned ||= e.settled; }
+    if (pruned) scheduleSave(); // a pruned op leaves the file too
     return ids;
   };
 
@@ -127,7 +151,15 @@ export interface OpFacts {
   /** When it last moved, in ms: finished, else started, else created. Absent
    *  when none of those dates can be read. */
   endedAt?: number;
+  /** The secret names it pre-blesses (`op.contextPack.secrets.preBlessed`),
+   *  which bless only while it is running (pre-bless.ts). */
+  preBlessed?: string[];
 }
+
+/** What the index keeps of an op, as saved between runs. Raise it whenever
+ *  OpFacts, opFactsOf or isSettled changes: a file saved by another version
+ *  is not loaded. */
+const OP_FACTS_VERSION = "op-facts-2";
 
 const CANONICAL_TERMINAL = new Set(["succeeded", "failed", "cancelled"]);
 
@@ -153,6 +185,7 @@ export function opFactsOf(op: Op): OpFacts {
     open: !isSettled(op),
     hasDependencies: (op.dependsOn?.length ?? 0) > 0,
     ...(endedAt !== undefined ? { endedAt } : {}),
+    ...(op.contextPack?.secrets?.preBlessed?.length ? { preBlessed: [...op.contextPack.secrets.preBlessed] } : {}),
   };
 }
 
@@ -172,8 +205,19 @@ function reportBulkRead(pass: BulkRead): void {
 }
 
 let index: OpScanner<OpFacts> | undefined;
-/** One index per process, over the store op-store reads (OPS_BASE). */
-const theIndex = (): OpScanner<OpFacts> => (index ??= createOpScanner(OPS_BASE, readOp, opFactsOf, isSettled, reportBulkRead));
+/** One index per process, over the store op-store reads (OPS_BASE), with its
+ *  settled ops kept beside the store between runs (op-index-cache.ts). */
+const theIndex = (): OpScanner<OpFacts> => (index ??= createOpScanner(
+  OPS_BASE, readOp, opFactsOf, isSettled, reportBulkRead,
+  opIndexFile<OpFacts>(join(dirname(OPS_BASE), "op-index.json"), OP_FACTS_VERSION),
+));
+
+/** The facts of the ops that match, without reading any of them. */
+export function opFactsWhere(matches: (facts: OpFacts) => boolean): OpFacts[] {
+  const out: OpFacts[] = [];
+  for (const facts of theIndex().refresh().values()) if (matches(facts)) out.push(facts);
+  return out;
+}
 
 /** The ops whose facts match, read fresh from the store, in no set order. */
 export function opsWhere(matches: (facts: OpFacts) => boolean): Op[] {

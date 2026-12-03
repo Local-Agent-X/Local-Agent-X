@@ -2,7 +2,8 @@ import { afterEach, beforeEach, describe, it, expect } from "vitest";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { collectPreBlessedSecrets, createPreBlessScanner } from "./pre-bless.js";
+import { collectPreBlessedSecrets } from "./pre-bless.js";
+import { createOpScanner, opFactsOf } from "./op-index.js";
 import type { Op, OpStatus } from "./types.js";
 
 function op(status: OpStatus, preBlessed?: string[]): Op {
@@ -31,18 +32,18 @@ function op(status: OpStatus, preBlessed?: string[]): Op {
 describe("collectPreBlessedSecrets — liveness-scoped union", () => {
   it("unions preBlessed names across RUNNING ops", () => {
     const ops = [op("running", ["GH_TOKEN", "NPM_TOKEN"]), op("running", ["NPM_TOKEN", "AWS_KEY"])];
-    expect(collectPreBlessedSecrets(ops)).toEqual(new Set(["GH_TOKEN", "NPM_TOKEN", "AWS_KEY"]));
+    expect(collectPreBlessedSecrets(ops.map(opFactsOf))).toEqual(new Set(["GH_TOKEN", "NPM_TOKEN", "AWS_KEY"]));
   });
 
   it("excludes every non-running status (the bless is live only WHILE the op runs)", () => {
     const dead: OpStatus[] = ["pending", "paused", "completed", "failed", "cancelled", "needs-input", "merge-conflict-pending"];
     for (const s of dead) {
-      expect(collectPreBlessedSecrets([op(s, ["SECRET"])])).toEqual(new Set());
+      expect(collectPreBlessedSecrets([opFactsOf(op(s, ["SECRET"]))])).toEqual(new Set());
     }
   });
 
   it("is null-safe for a running op with no preBlessed list", () => {
-    expect(collectPreBlessedSecrets([op("running")])).toEqual(new Set());
+    expect(collectPreBlessedSecrets([opFactsOf(op("running"))])).toEqual(new Set());
   });
 
   it("returns empty for no ops (no auto-approval by default)", () => {
@@ -50,12 +51,12 @@ describe("collectPreBlessedSecrets — liveness-scoped union", () => {
   });
 
   it("a finished op never blesses, even if a sibling running op blesses something else", () => {
-    expect(collectPreBlessedSecrets([op("completed", ["GONE"]), op("running", ["LIVE"])]))
+    expect(collectPreBlessedSecrets([op("completed", ["GONE"]), op("running", ["LIVE"])].map(opFactsOf)))
       .toEqual(new Set(["LIVE"]));
   });
 });
 
-describe("createPreBlessScanner — the op-store scan behind every vault destination check", () => {
+describe("pre-bless over the op index — the store scan behind every vault destination check", () => {
   let dir: string;
   let reads: string[];
   let scan: () => Set<string>;
@@ -69,10 +70,11 @@ describe("createPreBlessScanner — the op-store scan behind every vault destina
   beforeEach(() => {
     dir = mkdtempSync(join(tmpdir(), "pre-bless-"));
     reads = [];
-    scan = createPreBlessScanner(dir, (id) => {
+    const scanner = createOpScanner(dir, (id) => {
       reads.push(id);
       return JSON.parse(readFileSync(join(dir, id, "operation.json"), "utf8")) as Op;
-    });
+    }, opFactsOf, (op) => !opFactsOf(op).open);
+    scan = () => collectPreBlessedSecrets(scanner.refresh().values());
   });
   afterEach(() => rmSync(dir, { recursive: true, force: true }));
 
@@ -132,6 +134,7 @@ describe("createPreBlessScanner — the op-store scan behind every vault destina
   });
 
   it("blesses nothing when the ops directory does not exist yet", () => {
-    expect(createPreBlessScanner(join(dir, "missing"), () => null)()).toEqual(new Set());
+    const missing = createOpScanner(join(dir, "missing"), () => null, opFactsOf, (op) => !opFactsOf(op).open);
+    expect(collectPreBlessedSecrets(missing.refresh().values())).toEqual(new Set());
   });
 });

@@ -21,65 +21,37 @@
  * process boundary, where the fork's map did not.
  */
 
-import { OPS_BASE, TERMINAL_STATUSES, readOp } from "./op-store.js";
-import { createOpScanner } from "./op-index.js";
-import type { Op } from "./types.js";
+import { opFactsWhere, type OpFacts } from "./op-index.js";
 
 /**
- * Pure core: union the preBlessed secret names across the RUNNING ops in `ops`.
- * Exported so the gate logic is unit-testable without touching the op store.
+ * Pure core: union the preBlessed secret names across the RUNNING ops in
+ * `ops` (the op index's facts, `opFactsOf`). Exported so the gate logic is
+ * unit-testable without touching the op store.
  */
-export function collectPreBlessedSecrets(ops: Iterable<Op>): Set<string> {
+export function collectPreBlessedSecrets(ops: Iterable<Pick<OpFacts, "status" | "preBlessed">>): Set<string> {
   const result = new Set<string>();
   for (const op of ops) {
     if (op.status !== "running") continue;
-    const blessed = op.contextPack?.secrets?.preBlessed;
-    if (blessed) for (const name of blessed) result.add(name);
+    for (const name of op.preBlessed ?? []) result.add(name);
   }
   return result;
 }
 
 /**
- * A scan of the op store that re-reads only the operation.json files whose
- * size or mtime changed since its last call, and keeps just what the bless
- * needs: the names a running op blesses (empty for every other op).
+ * The live set of pre-blessed secret names, from the op index (op-index.ts).
  *
- * Why not listOps(): every vault destination check asks this question, and
- * each IMAP tool's availability predicate makes one, so a chat or voice turn
- * asked it six times while building its prompt. listOps() parses every op
- * ever run (2,095 files, 107 MB on the owner's machine), ~450 ms a call, and
- * that was 2.7 s of every turn's wait before its first word. Liveness still
- * comes from disk, so an op a worker process moves to or from "running" is
- * seen on the next call: the supervisor writes operation.json by tmp + rename,
- * which changes its mtime.
- *
- * An op read once in a terminal status is never looked at again: the state
- * machine has no transition out of one, so it can never bless. Without that a
- * stat of every op ever run was ~75 ms a call at 3,844 ops and grew with each
- * op, and a spoken turn made twelve calls. What is left is one directory
- * listing and a stat per op still in flight. The scan itself is op-index.ts's
- * (createOpScanner), shared with every other question about the store.
+ * Every vault destination check asks this, and each IMAP tool's availability
+ * predicate makes one, so a chat or voice turn asks it several times while
+ * building its prompt. The index re-reads only the operation.json files whose
+ * size or mtime changed, never one it read as settled, and it keeps the names
+ * an op blesses among its facts, so an answer reads no record that did not
+ * move. Liveness still comes from disk: an op a worker process moves to or
+ * from "running" is seen on the next call, since the supervisor writes
+ * operation.json by tmp + rename, which changes its mtime. This used to keep
+ * its own scan of the store, which read every op ever run on the first call
+ * after a start: 1.9 s of the server's thread on the request that listed the
+ * mailboxes while the window was loading (2026-12-02).
  */
-export function createPreBlessScanner(
-  opsDir: string,
-  read: (opId: string) => Op | null,
-): () => Set<string> {
-  const scanner = createOpScanner(
-    opsDir, read,
-    (op): readonly string[] => [...collectPreBlessedSecrets([op])],
-    (op) => TERMINAL_STATUSES.includes(op.status),
-  );
-  return () => {
-    const result = new Set<string>();
-    for (const names of scanner.refresh().values()) for (const name of names) result.add(name);
-    return result;
-  };
-}
-
-let scanOpStore: (() => Set<string>) | undefined;
-
-/** The live set of pre-blessed secret names, read from the canonical op store. */
 export function getActivePreBlessedSecrets(): Set<string> {
-  scanOpStore ??= createPreBlessScanner(OPS_BASE, readOp);
-  return scanOpStore();
+  return collectPreBlessedSecrets(opFactsWhere((facts) => facts.status === "running"));
 }

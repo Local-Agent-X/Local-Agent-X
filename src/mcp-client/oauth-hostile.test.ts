@@ -251,6 +251,19 @@ describe("small edges", () => {
   });
 });
 
+describe("an issued value with colons", () => {
+  // Cloudflare's OAuth provider (mcp.cloudflare.com and other servers built on it)
+  // issues `user:grant:secret`: not RFC 6750's b64token, but a credential, and safe in a header.
+  it("is kept as the access and refresh token", async () => {
+    const access = "9f3a1c:Gr4ntAbc:Zx8KqP0vR2mT5wY7";
+    const refresh = "9f3a1c:Gr4ntAbc:Rf2LmN8sQ4tU6vW1";
+    as.answerToken = form => form.get("grant_type") === "authorization_code" ? tokenAnswer(access, { refresh_token: refresh }) : null;
+    const { signedIn } = await signIn();
+    expect(signedIn.access).toBe(access);
+    expect(signedIn.refresh).toBe(refresh);
+  });
+});
+
 describe("an issued value that is ordinary text", () => {
   // No space and long enough, but text an agent reads every day: kept, it would be masked out of its server's replies.
   const TEXT = ["node_modules/.bin/tsc", "api.github.com/repos", "import React from 'react'", "SHOUTING_CONSTANT_NAME", "x".repeat(4097)];

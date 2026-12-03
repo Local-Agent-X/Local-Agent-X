@@ -56,8 +56,6 @@ const GOOGLE_ISSUERS = new Set(["https://accounts.google.com"]);
  * a sentence would hide that sentence.
  */
 const CREDENTIAL_RE = /^[\x21-\x7e]{16,4096}$/;
-/** An access token travels as `Authorization: Bearer`: RFC 6750's b64token. */
-const ACCESS_TOKEN_RE = /^[A-Za-z0-9\-._~+/]+=*$/;
 /** The character kinds a credential mixes; ordinary text (a path, a host name, a word) uses one. */
 const CREDENTIAL_KINDS: readonly RegExp[] = [/[a-z]/, /[A-Z]/, /[0-9]/];
 /** The longest client id this client registers under, and its characters (printable ASCII, no space). */
@@ -133,7 +131,7 @@ export async function registerMcpOAuthClient(discovery: McpAuthDiscovery, redire
     throw new McpOAuthError(`The authorization server registered this client under an id that is not one (over ${MAX_CLIENT_ID_CHARS} characters, or not printable with no space); refused`);
   }
   const secret = typeof answer.client_secret === "string" && answer.client_secret ? answer.client_secret : undefined;
-  if (notACredential(secret, "secret")) throw new McpOAuthError(`The authorization server issued a client secret that is not one (${NOT_A_CREDENTIAL}); refused`);
+  if (notACredential(secret)) throw new McpOAuthError(`The authorization server issued a client secret that is not one (${NOT_A_CREDENTIAL}); refused`);
   return {
     clientId: answer.client_id,
     ...(secret ? { clientSecret: secret } : {}),
@@ -188,16 +186,22 @@ function isCredentialShaped(value: string): boolean {
   return CREDENTIAL_RE.test(value) && CREDENTIAL_KINDS.filter((kind) => kind.test(value)).length >= 2;
 }
 
-/** Whether an issued value is not one this client keeps and sends (isCredentialShaped; an access token also b64token). Absent is fine. */
-function notACredential(value: string | undefined, kind: "access" | "secret"): boolean {
+/**
+ * Whether an issued value is not one this client keeps and sends
+ * (isCredentialShaped). Absent is fine. An access token is not held to RFC
+ * 6750's b64token: servers built on Cloudflare's OAuth provider issue
+ * `user:grant:secret`, and any printable character but the space is safe in
+ * an Authorization header (no CR or LF can reach it).
+ */
+function notACredential(value: string | undefined): boolean {
   if (value === undefined) return false;
-  return !isCredentialShaped(value) || (kind === "access" && !ACCESS_TOKEN_RE.test(value));
+  return !isCredentialShaped(value);
 }
 
 /** Why a token answer's tokens will not be kept (not Bearer, not credentials), or null when they may. */
 function tokenAnswerProblem(access: string, answer: TokenAnswer, refresh: string | undefined): string | null {
   if (notBearer(answer)) return "a token that is not a Bearer token, which this client cannot send";
-  return notACredential(access, "access") || notACredential(refresh, "secret") ? `a token that is not one (${NOT_A_CREDENTIAL})` : null;
+  return notACredential(access) || notACredential(refresh) ? `a token that is not one (${NOT_A_CREDENTIAL})` : null;
 }
 
 /** A token answer with a success status that carried no usable access token: unreadable, not refused. */

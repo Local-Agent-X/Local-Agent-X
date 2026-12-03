@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { readFileSync, writeFileSync, existsSync, mkdirSync } from "node:fs";
+import { readFileSync, writeFileSync, existsSync, mkdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { randomBytes, scryptSync } from "node:crypto";
 import { hostname, userInfo } from "node:os";
@@ -109,6 +109,28 @@ export function dpapiStore(data: Buffer, filePath: string): void {
  */
 export function dpapiRetrieve(filePath: string): Buffer {
   return Buffer.from(runDpapiScript(DPAPI_UNPROTECT_SCRIPT, filePath).trim(), "base64");
+}
+
+// The DPAPI master key, once opened, by the sealed file it came from. It holds
+// only while that file is the one it was opened from: a file replaced or
+// deleted (credentials reset by hand) is opened again. Callers get a copy, so
+// one that wipes its buffer cannot wipe the cache.
+const dpapiKeys = new Map<string, { mtimeMs: number; size: number; key: Buffer }>();
+
+function rememberDpapiKey(filePath: string, key: Buffer): void {
+  try {
+    const { mtimeMs, size } = statSync(filePath);
+    dpapiKeys.set(filePath, { mtimeMs, size, key: Buffer.from(key) });
+  } catch { dpapiKeys.delete(filePath); } // gone already: nothing to remember it by
+}
+
+function rememberedDpapiKey(filePath: string): Buffer | undefined {
+  const hit = dpapiKeys.get(filePath);
+  if (!hit) return undefined;
+  let stat;
+  try { stat = statSync(filePath); } catch { dpapiKeys.delete(filePath); return undefined; } // deleted: forget it
+  if (stat.mtimeMs !== hit.mtimeMs || stat.size !== hit.size) { dpapiKeys.delete(filePath); return undefined; }
+  return Buffer.from(hit.key);
 }
 
 /** Check if DPAPI is available (Windows only) */
@@ -295,25 +317,38 @@ export function getOrCreateMasterKey(dataDir: string): KeychainResult {
     `If you've intentionally rotated credentials, delete ${dpapiPath} AND ${secretsPath} together to start fresh, then re-add your secrets.`;
 
   // ── Try DPAPI (Windows) ──
-  if (dpapiAvailable()) {
-    if (existsSync(dpapiPath)) {
+  // Every DPAPI step is a PowerShell launch, synchronous on the server's one
+  // thread: four of them at boot (a probe and an open, for the secrets store
+  // and again for the audit key) held it for about 3 s on the owner's machine
+  // (2026-12-02). An existing key is opened straight away, since an open that
+  // works shows DPAPI is there; the probe runs only when it fails, to tell
+  // "no DPAPI on this machine" (fall through, as before) from "this key will
+  // not open" (refuse). The opened key is kept for the process.
+  const remembered = process.platform === "win32" ? rememberedDpapiKey(dpapiPath) : undefined;
+  if (remembered) return { key: remembered, provider: "dpapi" };
+  if (process.platform === "win32" && existsSync(dpapiPath)) {
+    let opened: Buffer | undefined;
+    let failure: Error | undefined;
+    try { opened = dpapiRetrieve(dpapiPath); } catch (e) { failure = e as Error; }
+    if (opened || dpapiAvailable()) {
       // Existing key — must load successfully. Don't fall through.
       try {
-        const key = dpapiRetrieve(dpapiPath);
-        if (key.length === 32) {
-          return { key, provider: "dpapi" };
-        }
-        throw new Error(`DPAPI returned ${key.length} bytes (expected 32) — file likely corrupt`);
+        if (!opened) throw failure;
+        if (opened.length !== 32) throw new Error(`DPAPI returned ${opened.length} bytes (expected 32) — file likely corrupt`);
+        rememberDpapiKey(dpapiPath, opened);
+        return { key: opened, provider: "dpapi" };
       } catch (e) {
         assertKeyRecoverySafe(dataDir, "DPAPI", (e as Error).message);
         throw new Error(refuseRotateMessage("DPAPI", (e as Error).message));
       }
     }
+  } else if (dpapiAvailable()) {
     // First-run — no master.dpapi yet. Safe to generate.
     assertKeyRecoverySafe(dataDir, "DPAPI", "protected master key is missing");
     try {
       const key = randomBytes(32);
       dpapiStore(key, dpapiPath);
+      rememberDpapiKey(dpapiPath, key);
       logger.info("[keychain] Master key stored in Windows DPAPI");
       return { key, provider: "dpapi" };
     } catch (e) {

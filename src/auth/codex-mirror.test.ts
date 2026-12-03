@@ -22,6 +22,7 @@ import {
   isCodexAutoInstallEnabled,
   prepareCodexAuthForBuild,
   mirrorImpl,
+  jwtExpiryMs,
 } from "./codex-mirror.js";
 import { saveTokens, loadTokens } from "./index.js";
 import { _resetMasterKeyCacheForTests, ENVELOPE_FORMAT } from "./storage.js";
@@ -216,5 +217,70 @@ describe("prepareCodexAuthForBuild", () => {
     const cleanup = await prepareCodexAuthForBuild();
     expect(mirrorSpy).not.toHaveBeenCalled();
     cleanup();
+  });
+});
+
+// Live hazard (found 2026-12-03 tracing ChatGPT sign-outs): during a build the
+// temporary file and LAX's store hold ONE sign-in, and both sides renew it.
+// A renewal by the Codex CLI spent the refresh token LAX still held, and the
+// file was deleted without reading it back, so LAX's next renewal was refused
+// (invalid_grant) and the user was signed out of ChatGPT.
+describe("a build's temporary file and LAX's store stay one sign-in", () => {
+  function cliRenews(refreshToken: string, accessToken: string): void {
+    const file = JSON.parse(readFileSync(codexPath, "utf-8"));
+    file.tokens.refresh_token = refreshToken;
+    file.tokens.access_token = accessToken;
+    writeFileSync(codexPath, JSON.stringify(file));
+  }
+
+  it("takes back a renewal the Codex CLI made during the build", async () => {
+    saveTokens(makeTokens());
+    const cleanup = await prepareCodexAuthForBuild();
+    const exp = Math.floor(Date.now() / 1000) + 7200;
+    const jwt = `h.${Buffer.from(JSON.stringify({ exp })).toString("base64url")}.s`;
+    cliRenews("refresh-renewed-by-cli", jwt);
+
+    cleanup();
+    const stored = loadTokens();
+    expect(stored?.refreshToken).toBe("refresh-renewed-by-cli");
+    expect(stored?.accessToken).toBe(jwt);
+    expect(stored?.expiresAt).toBe(exp * 1000);
+    expect(stored?.idToken).toBe(makeTokens().idToken); // kept from LAX when the CLI's file lacks it
+    expect(existsSync(codexPath)).toBe(false);
+  });
+
+  it("leaves LAX's store alone when the CLI renewed nothing", async () => {
+    saveTokens(makeTokens({ refreshToken: "refresh-unchanged" }));
+    const cleanup = await prepareCodexAuthForBuild();
+    cleanup();
+    expect(loadTokens()?.refreshToken).toBe("refresh-unchanged");
+    expect(loadTokens()?.accessToken).toBe("access-test");
+  });
+
+  it("writes LAX's own renewal into the file while the build runs", async () => {
+    saveTokens(makeTokens());
+    const cleanup = await prepareCodexAuthForBuild();
+    saveTokens(makeTokens({ refreshToken: "refresh-renewed-by-lax", accessToken: "access-renewed" }));
+    expect(JSON.parse(readFileSync(codexPath, "utf-8")).tokens.refresh_token).toBe("refresh-renewed-by-lax");
+    cleanup();
+    saveTokens(makeTokens({ refreshToken: "after-build" }));
+    expect(existsSync(codexPath)).toBe(false); // no mirror once the build is over
+  });
+
+  it("a second build shares the first's file, which stays until the last one ends", async () => {
+    saveTokens(makeTokens());
+    const first = await prepareCodexAuthForBuild();
+    const second = await prepareCodexAuthForBuild();
+    first();
+    expect(existsSync(codexPath)).toBe(true);
+    cliRenews("refresh-from-second-build", "access-2");
+    second();
+    expect(existsSync(codexPath)).toBe(false);
+    expect(loadTokens()?.refreshToken).toBe("refresh-from-second-build");
+  });
+
+  it("reads a JWT's expiry, and nothing from a token that is not one", () => {
+    expect(jwtExpiryMs(`a.${Buffer.from(JSON.stringify({ exp: 100 })).toString("base64url")}.c`)).toBe(100_000);
+    expect(jwtExpiryMs("opaque-token")).toBeUndefined();
   });
 });

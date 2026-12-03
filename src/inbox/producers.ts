@@ -238,6 +238,27 @@ export function inboxMailWatchProblem(p: { day: string; text: string }): boolean
   }) !== null;
 }
 
+/** A model subscription's sign-in died, or is about to (src/auth/refresh.ts).
+ *  Pinned until the sign-in is healthy again, which resolves it
+ *  (`resolveSignInNotices`); it rings a phone that takes notices, because a
+ *  dead sign-in cuts off a user who is away from the computer. Keyed by day,
+ *  so the same trouble on a later day is news again rather than a resolved
+ *  item's repeat. */
+export function inboxSignInProblem(p: { provider: string; label: string; state: "lost" | "ending"; detail: string; day: string }): boolean {
+  const title = p.state === "lost"
+    ? `${p.label} is signed out`
+    : `${p.label}'s sign-in is about to end`;
+  const body = p.state === "lost"
+    ? `${p.detail}\n\nUntil you sign in again, nothing that runs on ${p.label} works. Settings → General → sign in to ${p.label}.`
+    : `${p.detail}\n\nSign in again soon, while you can, so it doesn't stop while you're away. Settings → General → sign in to ${p.label}.`;
+  return postToInbox({ kind: "notice", title, body, needsYou: true, key: `sign-in:${p.provider}:${p.state}:${p.day}` }) !== null;
+}
+
+/** The provider's sign-in works again: close its open sign-in notices. */
+export function resolveSignInNotices(provider: string): number {
+  return resolveInboxWhere((item) => typeof item.key === "string" && item.key.startsWith(`sign-in:${provider}:`));
+}
+
 /** Two plans at the same time (src/calendar/notice.ts, the mail watcher):
  *  the agent writing to the user, so it rings the phone. Read is enough. */
 export function inboxPlanClash(c: { key: string; title: string; body: string }): boolean {

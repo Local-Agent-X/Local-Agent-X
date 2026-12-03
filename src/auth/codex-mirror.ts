@@ -28,7 +28,7 @@
  * network call + global package install on a fresh laptop just because
  * the user opted into the file mirror.
  */
-import { existsSync, unlinkSync, mkdirSync } from "node:fs";
+import { existsSync, unlinkSync, mkdirSync, readFileSync } from "node:fs";
 import { spawn, spawnSync } from "node:child_process";
 import { join, dirname } from "node:path";
 import { homedir } from "node:os";
@@ -214,20 +214,90 @@ export async function prepareCodexAuthForBuild(): Promise<() => void> {
   const noop = (): void => { /* nothing to undo */ };
   if (isCodexMirrorDisabled() || isCodexEagerMirrorEnabled()) return noop;
 
-  const codexPath = join(homedir(), ".codex", "auth.json");
-  if (existsSync(codexPath)) {
+  const codexPath = codexAuthPath();
+  // A second build while the first's temporary file is up shares it: that
+  // file is LAX's sign-in, not one the user made with `codex login`, and the
+  // first build to finish must not delete it from under the other.
+  if (activeBuildMirrors === 0 && existsSync(codexPath)) {
     logger.info(`[auth] using existing Codex CLI credentials at ${codexPath}; temporary LAX mirror skipped`);
     return noop;
   }
 
-  const { loadTokens } = await import("./index.js");
-  const tokens = loadTokens();
+  const store = await import("./index.js");
+  const tokens = store.loadTokens();
   if (!tokens?.idToken) return noop; // nothing to mirror; Codex falls back to its own login
 
-  mirrorImpl.fn(tokens);
+  if (activeBuildMirrors === 0) mirrorImpl.fn(tokens);
+  activeBuildMirrors++;
+  let released = false;
   return (): void => {
+    if (released) return;
+    released = true;
+    activeBuildMirrors--;
+    if (activeBuildMirrors > 0) return;
+    handBackCodexCliTokens(store, codexPath);
     try { if (existsSync(codexPath)) unlinkSync(codexPath); } catch { /* best-effort */ }
   };
+}
+
+// Builds currently using the temporary mirror. While it is up, the file and
+// LAX's own store are one sign-in held in two places, and both sides renew
+// it: saveTokens rewrites the file on each LAX renewal (codexBuildMirrorActive),
+// and the build's end takes back a renewal the Codex CLI made. Before
+// 2026-12-03 neither happened: a CLI renewal during a build spent the refresh
+// token LAX still held, and LAX's next renewal was refused as invalid_grant,
+// signing the user out of ChatGPT.
+let activeBuildMirrors = 0;
+
+/** True while a build's temporary Codex CLI file is up (saveTokens keeps it
+ *  current). */
+export function codexBuildMirrorActive(): boolean {
+  return activeBuildMirrors > 0;
+}
+
+function codexAuthPath(): string {
+  return join(homedir(), ".codex", "auth.json");
+}
+
+/** Seconds-since-epoch `exp` of a JWT access token, in ms; undefined when it
+ *  is not a readable JWT. */
+export function jwtExpiryMs(token: string): number | undefined {
+  try {
+    const payload = JSON.parse(Buffer.from(token.split(".")[1] ?? "", "base64url").toString("utf8")) as { exp?: unknown };
+    return typeof payload.exp === "number" ? payload.exp * 1000 : undefined;
+  } catch {
+    return undefined; // not a JWT: the caller renews it at once instead
+  }
+}
+
+/** If the Codex CLI renewed the sign-in during the build, the file holds a
+ *  refresh token LAX does not: adopt it, or LAX's own is already spent. */
+export function handBackCodexCliTokens(
+  store: { loadTokens(): OAuthTokens | null; saveTokens(tokens: OAuthTokens): void },
+  codexPath: string = codexAuthPath(),
+): boolean {
+  try {
+    if (!existsSync(codexPath)) return false;
+    const file = JSON.parse(readFileSync(codexPath, "utf8")) as { tokens?: { id_token?: string; access_token?: string; refresh_token?: string; account_id?: string } };
+    const cli = file.tokens;
+    if (!cli?.access_token || !cli.refresh_token) return false;
+    const current = store.loadTokens();
+    if (current?.refreshToken === cli.refresh_token) return false;
+    store.saveTokens({
+      accessToken: cli.access_token,
+      refreshToken: cli.refresh_token,
+      // Unknown expiry: treat it as due, so the timer renews it with the
+      // adopted refresh token rather than trusting a guess.
+      expiresAt: jwtExpiryMs(cli.access_token) ?? Date.now(),
+      ...(cli.id_token ?? current?.idToken ? { idToken: cli.id_token ?? current?.idToken } : {}),
+      ...(cli.account_id || current?.accountId ? { accountId: cli.account_id || current?.accountId } : {}),
+    });
+    logger.info("[auth] took back the ChatGPT sign-in the Codex CLI renewed during the build");
+    return true;
+  } catch (e) {
+    logger.warn(`[auth] could not read back the Codex CLI's sign-in after the build: ${(e as Error).message}`);
+    return false;
+  }
 }
 
 /**

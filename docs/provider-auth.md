@@ -48,12 +48,30 @@ The default Codex app-build bridge first checks for `~/.codex/auth.json`. If the
 CLI-native file already exists, LAX uses it unchanged and does not load or
 mirror LAX OAuth tokens into that path. If no file exists and a build needs one,
 LAX creates a temporary plaintext CLI mirror and removes it after the subprocess
-finishes. `LAX_MIRROR_CODEX_AUTH=1` is the explicit opt-in that lets LAX own and
+finishes. While that temporary file is up, LAX writes its own renewals into it,
+and when the last build using it ends, a renewal the Codex CLI made is taken
+back into LAX's store before the file is removed: both sides hold one sign-in,
+and a refresh token one side spent would otherwise sign the other out.
+`LAX_MIRROR_CODEX_AUTH=1` is the explicit opt-in that lets LAX own and
 persistently replace the plaintext CLI mirror; `LAX_MIRROR_CODEX_AUTH=0`
 disables both the persistent and just-in-time bridge. A separate `codex login`
 remains owned by the CLI. File permissions and full-disk encryption are the
 at-rest protections for CLI-native files unless the CLI itself provides
 stronger storage.
+
+## Renewal and sign-in notices
+
+A background timer (`src/auth/refresh.ts`, every two minutes) renews each
+subscription sign-in LAX owns (ChatGPT/Codex, Anthropic, xAI) before its access
+token runs out; each provider's renewals share one request per process. When a
+provider refuses the refresh token itself (`invalid_grant`), LAX re-reads the
+store first: a newer refresh token there means the failed one was simply old.
+Otherwise the sign-in is lost, and the user gets an inbox notice, which rings a
+phone that takes notices (`src/auth/sign-in-notice.ts`). Anthropic and xAI
+normally issue access tokens for hours; a renewal under an hour long gets an
+"about to end" notice so the user can sign in again before it stops. Each
+notice closes itself when the sign-in renews normally or the user signs in
+again.
 
 ## Failure and recovery
 

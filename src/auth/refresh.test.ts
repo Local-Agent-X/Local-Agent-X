@@ -13,16 +13,28 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 
 const loadAnthropicTokens = vi.fn();
 const refreshAnthropicTokens = vi.fn();
+const loadTokens = vi.fn(() => null);
+const refreshTokens = vi.fn();
+const loadXaiTokens = vi.fn(() => null);
+const refreshXaiTokens = vi.fn();
+const clearXaiTokensIfStill = vi.fn();
+const noteSignInLost = vi.fn();
+const noteSignInEnding = vi.fn();
+const noteSignInHealthy = vi.fn();
 vi.mock("./anthropic.js", () => ({ loadAnthropicTokens, refreshAnthropicTokens }));
-vi.mock("./index.js", () => ({ loadTokens: vi.fn(() => null), refreshTokens: vi.fn() }));
+vi.mock("./index.js", () => ({ loadTokens, refreshTokens }));
+vi.mock("./xai.js", () => ({ loadXaiTokens, refreshXaiTokens, clearXaiTokensIfStill }));
+vi.mock("./sign-in-notice.js", () => ({ ENDING_LIFETIME_MS: 60 * 60 * 1000, noteSignInLost, noteSignInEnding, noteSignInHealthy }));
 
-const { tickAnthropic, isUnrecoverableRefreshError, _resetAbandonedRefreshTokens } =
+const { tickAnthropic, tickCodex, tickXai, startAuthRefreshTimer, stopAuthRefreshTimer, isUnrecoverableRefreshError, _resetAbandonedRefreshTokens } =
   await import("./refresh.js");
 
 const EXPIRED = { accessToken: "a", refreshToken: "dead-token", expiresAt: 1, method: "oauth" as const, provider: "anthropic" as const };
 
 beforeEach(() => {
   vi.clearAllMocks();
+  loadTokens.mockReturnValue(null);
+  loadXaiTokens.mockReturnValue(null);
   _resetAbandonedRefreshTokens();
 });
 
@@ -77,5 +89,97 @@ describe("tickAnthropic give-up behavior", () => {
     await tickAnthropic();
 
     expect(refreshAnthropicTokens).toHaveBeenCalledTimes(2); // tried again for the new token
+  });
+});
+
+const HOUR = 60 * 60 * 1000;
+const DEAD = 'refresh failed (400): {"error":"invalid_grant"}';
+
+// Every subscription sign-in LAX owns renews in the background. xAI was left
+// out until 2026-12-03: a Grok sign-in that sat idle had nothing renewing it
+// and nothing to say it had died (a live Grok sign-out, July 2026).
+describe("every subscription provider renews in the background", () => {
+  it("the timer's first pass renews ChatGPT, Anthropic and xAI when each is due", async () => {
+    loadTokens.mockReturnValue({ accessToken: "c", refreshToken: "c-r", expiresAt: 1 } as never);
+    loadAnthropicTokens.mockReturnValue(EXPIRED);
+    loadXaiTokens.mockReturnValue({ accessToken: "x", refreshToken: "x-r", expiresAt: 1, provider: "xai" } as never);
+    refreshTokens.mockResolvedValue({ accessToken: "c2", refreshToken: "c-r2", expiresAt: Date.now() + 5 * HOUR });
+    refreshAnthropicTokens.mockResolvedValue({ ...EXPIRED, expiresAt: Date.now() + 5 * HOUR });
+    refreshXaiTokens.mockResolvedValue({ accessToken: "x2", refreshToken: "x-r2", expiresAt: Date.now() + 5 * HOUR, provider: "xai" });
+    startAuthRefreshTimer();
+    stopAuthRefreshTimer();
+    await vi.waitFor(() => {
+      expect(refreshTokens).toHaveBeenCalledTimes(1);
+      expect(refreshAnthropicTokens).toHaveBeenCalledTimes(1);
+      expect(refreshXaiTokens).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  it("leaves a sign-in alone while it has more than the window left", async () => {
+    loadXaiTokens.mockReturnValue({ accessToken: "x", refreshToken: "x-r", expiresAt: Date.now() + 5 * HOUR, provider: "xai" } as never);
+    await tickXai();
+    expect(refreshXaiTokens).not.toHaveBeenCalled();
+  });
+});
+
+describe("a refused renewal", () => {
+  it("tells the user the sign-in is lost, once, and clears a dead xAI sign-in", async () => {
+    loadXaiTokens.mockReturnValue({ accessToken: "x", refreshToken: "x-dead", expiresAt: 1, provider: "xai" } as never);
+    refreshXaiTokens.mockRejectedValue(new Error(DEAD));
+    await tickXai();
+    await tickXai();
+    expect(noteSignInLost).toHaveBeenCalledTimes(1);
+    expect(noteSignInLost).toHaveBeenCalledWith("xai", DEAD);
+    expect(clearXaiTokensIfStill).toHaveBeenCalledWith("x-dead");
+  });
+
+  it("is not a lost sign-in when the store already holds a newer refresh token", async () => {
+    loadTokens
+      .mockReturnValueOnce({ accessToken: "c", refreshToken: "c-old", expiresAt: 1 } as never)
+      .mockReturnValue({ accessToken: "c2", refreshToken: "c-new", expiresAt: Date.now() + HOUR } as never);
+    refreshTokens.mockRejectedValue(new Error(DEAD));
+    await tickCodex();
+    expect(noteSignInLost).not.toHaveBeenCalled();
+    loadTokens.mockReturnValue({ accessToken: "c3", refreshToken: "c-old", expiresAt: 1 } as never);
+    await tickCodex();
+    expect(refreshTokens).toHaveBeenCalledTimes(2); // c-old was not given up on
+  });
+
+  it("closes the lost notice when the user signs in again", async () => {
+    loadAnthropicTokens.mockReturnValue(EXPIRED);
+    refreshAnthropicTokens.mockRejectedValue(new Error(DEAD));
+    await tickAnthropic();
+    expect(noteSignInLost).toHaveBeenCalledWith("anthropic", DEAD);
+    loadAnthropicTokens.mockReturnValue({ ...EXPIRED, refreshToken: "signed-in-again", expiresAt: Date.now() + 5 * HOUR });
+    await tickAnthropic();
+    expect(noteSignInHealthy).toHaveBeenCalledWith("anthropic");
+  });
+});
+
+// Live, around 2026-08-25: Anthropic's renewals came back under 15 minutes
+// long, a dozen in a row, and soon after the refresh token was refused.
+describe("a renewal that comes back short", () => {
+  it("warns that an Anthropic or xAI sign-in is about to end", async () => {
+    const short = Date.now() + 10 * 60 * 1000;
+    loadAnthropicTokens.mockReturnValue(EXPIRED);
+    refreshAnthropicTokens.mockResolvedValue({ ...EXPIRED, expiresAt: short });
+    await tickAnthropic();
+    expect(noteSignInEnding).toHaveBeenCalledWith("anthropic", short);
+    expect(noteSignInHealthy).not.toHaveBeenCalled();
+  });
+
+  it("closes the warning when a renewal comes back normal", async () => {
+    loadAnthropicTokens.mockReturnValue(EXPIRED);
+    refreshAnthropicTokens.mockResolvedValue({ ...EXPIRED, expiresAt: Date.now() + 5 * HOUR });
+    await tickAnthropic();
+    expect(noteSignInEnding).not.toHaveBeenCalled();
+    expect(noteSignInHealthy).toHaveBeenCalledWith("anthropic");
+  });
+
+  it("does not read a short ChatGPT token as a warning (its normal lifetime is not known here)", async () => {
+    loadTokens.mockReturnValue({ accessToken: "c", refreshToken: "c-r", expiresAt: 1 } as never);
+    refreshTokens.mockResolvedValue({ accessToken: "c2", refreshToken: "c-r2", expiresAt: Date.now() + 10 * 60 * 1000 });
+    await tickCodex();
+    expect(noteSignInEnding).not.toHaveBeenCalled();
   });
 });

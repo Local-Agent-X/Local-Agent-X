@@ -79,9 +79,22 @@ export function saveAnthropicTokens(tokens: AnthropicTokens): void {
 
 // ── Token Refresh ──
 
-export async function refreshAnthropicTokens(tokens: AnthropicTokens): Promise<AnthropicTokens> {
-  if (tokens.method === "token") return tokens;
-  if (isLocalOnlyMode()) throw new Error(LOCAL_ONLY_BLOCK_MESSAGE);
+// Concurrent refreshes share one request, as the Codex and xAI refreshes do.
+// Two callers that find the token expired at once (the background timer and a
+// turn's lazy refresh, right after the computer wakes) would otherwise each
+// send the same refresh token; the provider rotates it on the first, and the
+// second carries a token that is already spent.
+let inflightRefresh: Promise<AnthropicTokens> | null = null;
+
+export function refreshAnthropicTokens(tokens: AnthropicTokens): Promise<AnthropicTokens> {
+  if (tokens.method === "token") return Promise.resolve(tokens);
+  if (isLocalOnlyMode()) return Promise.reject(new Error(LOCAL_ONLY_BLOCK_MESSAGE));
+  if (inflightRefresh) return inflightRefresh;
+  inflightRefresh = requestAnthropicRefresh(tokens).finally(() => { inflightRefresh = null; });
+  return inflightRefresh;
+}
+
+async function requestAnthropicRefresh(tokens: AnthropicTokens): Promise<AnthropicTokens> {
   const res = await fetch(TOKEN_URL, {
     method: "POST",
     headers: { "Content-Type": "application/json" },

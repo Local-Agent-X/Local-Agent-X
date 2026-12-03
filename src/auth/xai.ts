@@ -1,6 +1,7 @@
 import { existsSync, unlinkSync } from "node:fs";
 import { join } from "node:path";
 import { getLaxDir } from "../lax-data-dir.js";
+import { noteSignInLost } from "./sign-in-notice.js";
 import { readProviderCredentials, writeProviderCredentials } from "./storage.js";
 
 import { createLogger } from "../logger.js";
@@ -113,6 +114,16 @@ export function deleteXaiTokens(): void {
   if (existsSync(authPath)) unlinkSync(authPath);
 }
 
+/** Clear the stored sign-in only while it still holds `deadRefreshToken`.
+ *  A refresh that failed may have raced a newer save (a sign-in, another
+ *  renewal), and deleting the file then threw away a working sign-in along
+ *  with the dead one. Returns whether it cleared. */
+export function clearXaiTokensIfStill(deadRefreshToken: string): boolean {
+  if (loadXaiTokens()?.refreshToken !== deadRefreshToken) return false;
+  deleteXaiTokens();
+  return true;
+}
+
 // ── Token Refresh ──
 
 let inflightRefresh: Promise<XaiTokens> | null = null;
@@ -175,8 +186,15 @@ export async function getXaiApiKey(): Promise<string | null> {
       if (isTerminalRefreshError(msg)) {
         // Quarantine the dead token so status reads "not connected" honestly and
         // we stop hammering xAI with a revoked refresh token on every call.
-        deleteXaiTokens();
+        // A store that already holds a newer refresh token is a working
+        // sign-in: use it instead.
+        if (tokens.refreshToken && !clearXaiTokensIfStill(tokens.refreshToken)) {
+          const replaced = loadXaiTokens();
+          if (replaced && !shouldRefreshXaiToken(replaced)) return replaced.accessToken;
+          return null;
+        }
         logger.warn(`[auth-xai] refresh token dead — cleared, re-login required: ${msg.slice(0, 160)}`);
+        noteSignInLost("xai", msg);
       } else {
         logger.warn(`[auth-xai] refresh failed (transient — keeping token): ${msg.slice(0, 160)}`);
       }

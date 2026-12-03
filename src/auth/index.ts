@@ -1,7 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { getAuthPath } from "../config.js";
 import type { OAuthTokens } from "../types.js";
-import { isCodexEagerMirrorEnabled, mirrorImpl } from "./codex-mirror.js";
+import { codexBuildMirrorActive, isCodexEagerMirrorEnabled, mirrorImpl } from "./codex-mirror.js";
 import { readProviderCredentials, writeProviderCredentials } from "./storage.js";
 import { isLocalOnlyMode, LOCAL_ONLY_BLOCK_MESSAGE } from "../local-only-policy.js";
 import { generatePkce } from "./pkce.js";
@@ -53,8 +53,10 @@ export function saveTokens(tokens: OAuthTokens): void {
   // build_app preserves an existing CLI-native store, or writes and removes
   // a just-in-time mirror when none exists (see prepareCodexAuthForBuild).
   // Opt into the always-on persistent mirror (for running the Codex CLI
-  // directly outside build_app) with LAX_MIRROR_CODEX_AUTH=1.
-  if (isCodexEagerMirrorEnabled()) {
+  // directly outside build_app) with LAX_MIRROR_CODEX_AUTH=1. While a build's
+  // temporary mirror is up, a renewal goes there too: the Codex CLI would
+  // otherwise hold a refresh token this renewal just spent.
+  if (isCodexEagerMirrorEnabled() || codexBuildMirrorActive()) {
     mirrorImpl.fn(tokens);
   }
 }

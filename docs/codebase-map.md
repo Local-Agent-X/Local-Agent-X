@@ -13,7 +13,7 @@ code lines (comments and blank lines are free; tiers, not raw counts, so trivial
 *Oversized*: non-test files over 350 code lines and functions (`file#function`) over 100 of
 their own — the source-hygiene caps; each is held at its size in `.code-size-ratchet`.
 
-**Totals:** 83 top-level dirs · 83 live · 0 with no live importer · 2430 non-test source files · 51 oversized · 292 nearing the size cap.
+**Totals:** 83 top-level dirs · 83 live · 0 with no live importer · 2431 non-test source files · 51 oversized · 292 nearing the size cap.
 
 ## Live directories (by how wired-in they are)
 
@@ -37,10 +37,10 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/local-runtimes/` | 46 | 28 | XL |  |
 | `src/agent-store/` | 45 | 8 | M | 1 |
 | `src/threat/` | 43 | 13 | L |  |
-| `src/auth/` | 39 | 13 | L |  |
+| `src/auth/` | 39 | 14 | L |  |
 | `src/broker-transport/` | 35 | 56 | XL | 1 |
+| `src/inbox/` | 35 | 9 | M |  |
 | `src/agents/` | 34 | 42 | XL |  |
-| `src/inbox/` | 34 | 9 | M |  |
 | `src/context-manager/` | 31 | 18 | M |  |
 | `src/context/` | 28 | 11 | M |  |
 | `src/agent-request/` | 27 | 19 | L | 2 |

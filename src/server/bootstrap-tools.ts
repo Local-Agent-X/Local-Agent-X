@@ -106,9 +106,6 @@ export async function bootstrapTools(deps: {
   try {
     const { MCPManager } = await import("../mcp-client/index.js");
     const mcpManager = MCPManager.getInstance(deps.dataDir);
-    await mcpManager.connectAll();
-    mcpManager.startConfigWatcher();
-    const mcpTools = mcpManager.getAllTools();
     // Redundant servers (filesystem) are skipped at connect time —
     // see REDUNDANT_MCP_SERVERS in src/mcp-client.ts. Native `read`/
     // `write`/`edit`/`bash` already cover those surfaces with full
@@ -117,7 +114,7 @@ export async function bootstrapTools(deps: {
     // A server tool enters the live surface only once the registry took it:
     // one whose name is already a tool from another source is left out, with
     // the name in the log, rather than standing in for that tool.
-    const publishMcpTool = (tool: (typeof mcpTools)[number]): boolean => {
+    const publishMcpTool = (tool: ReturnType<typeof mcpManager.getAllTools>[number]): boolean => {
       const serverName = tool.mcpServerName;
       const taken = toolRegistry.register(tool, {
         defer: true,
@@ -130,11 +127,6 @@ export async function bootstrapTools(deps: {
       else logger.warn(`[mcp] ${serverName} offers "${tool.name}", which is already a tool from another source — not registered`);
       return taken;
     };
-    if (mcpTools.length > 0) {
-      const added = mcpTools.filter(publishMcpTool).length;
-      logger.info(`[mcp] Added ${added} tools from MCP servers`);
-    }
-
     // Re-sync the live tool surface whenever servers reconnect (UI add/remove/
     // toggle, or the config-file watcher). Without this, reload() reconnected
     // the subprocesses but the agent kept the boot-time tool list until a full
@@ -158,6 +150,18 @@ export async function bootstrapTools(deps: {
       void import("../chat-ws/index.js").then(({ broadcastAll }) => broadcastAll({ type: "settings_changed", settings: { mcpServers: true } }));
     });
     process.on("SIGINT", () => { mcpManager.disconnectAll(); });
+
+    // Servers connect after the server is up, never in front of it: each is a
+    // subprocess or a remote handshake, and one `npx mcp-remote` server held
+    // the port closed for 7.3 s of a 9 s start on the owner's machine
+    // (2026-12-02). Its tools join the live surface when it answers, the way a
+    // server added in Settings does. The config watcher starts after the first
+    // pass so a config change cannot reload in the middle of it.
+    void mcpManager.connectAll().then(() => {
+      mcpManager.startConfigWatcher();
+      const added = mcpManager.getAllTools().filter(publishMcpTool).length;
+      if (added > 0) logger.info(`[mcp] Added ${added} tools from MCP servers`);
+    }).catch((e) => logger.warn(`[mcp] MCP client init failed: ${(e as Error).message}`));
   } catch (e) {
     logger.warn(`[mcp] MCP client init failed: ${(e as Error).message}`);
   }

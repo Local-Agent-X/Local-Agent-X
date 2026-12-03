@@ -26,7 +26,9 @@
   // reporting. A window-scoped cap still bounds the traffic but always has
   // budget for a freeze happening now.
   var REPORT_WINDOW_MS = 10 * 60 * 1000;
-  var REPORT_CAP_PER_WINDOW = 20;
+  // One stall now yields up to four entries (longtask, freeze, frame, input),
+  // so the cap is sized for a burst of several stalls inside one window.
+  var REPORT_CAP_PER_WINDOW = 40;
   // Bound on entries held while the server is unreachable. A wedged server is
   // exactly when freezes get recorded, so the queue must survive a failed POST
   // without growing without limit.
@@ -55,6 +57,7 @@
         // A 5xx from a server that is only just coming back is retryable; a 4xx
         // means this batch will never be accepted, so drop it.
         if (!res || (res.status >= 500 && res.status < 600)) requeue(batch);
+        else if (pending.length) armFlush(5000); // a burst left more than one batch
       }).catch(function () { requeue(batch); });
     } catch (e) {
       requeue(batch); // never throw from the probe
@@ -159,6 +162,97 @@
     }, TICK);
   } catch (e) {
     console.info("[freeze-probe] watchdog failed to install:", e && e.message);
+  }
+
+  // --- Probe 3: long animation frames (WHAT ran during the block) ----------
+  // longtask and the watchdog say how long the page was blocked but not by
+  // what: every server.log line read "in:window", which left a recurring
+  // 5-8 s chat-page stall (clicks and typing in the chat box ignored for
+  // 10-20 s) unattributed for months. A long-animation-frame entry names the
+  // scripts that ran in the frame — file, function, char position and what
+  // invoked them (a socket message, a timer, an event listener) — and how much
+  // of the frame was forced style/layout rather than script.
+  var FRAME_THRESHOLD = 500;
+  function shortSrc(url) {
+    if (!url) return "";
+    try {
+      var u = new URL(url, location.href);
+      return u.origin === location.origin ? u.pathname : u.host + u.pathname;
+    } catch (e) {
+      return String(url).slice(0, 120);
+    }
+  }
+  try {
+    if (typeof PerformanceObserver === "function" &&
+        (PerformanceObserver.supportedEntryTypes || []).indexOf("long-animation-frame") !== -1) {
+      new PerformanceObserver(function (list) {
+        var entries = list.getEntries();
+        for (var i = 0; i < entries.length; i++) {
+          var f = entries[i];
+          if (f.duration < FRAME_THRESHOLD) continue;
+          var scripts = (f.scripts || []).slice().sort(function (a, b) {
+            return b.duration - a.duration;
+          }).slice(0, 3).map(function (s) {
+            return {
+              ms: Math.round(s.duration),
+              layoutMs: Math.round(s.forcedStyleAndLayoutDuration || 0),
+              invoker: String(s.invoker || "").slice(0, 80),
+              type: String(s.invokerType || ""),
+              src: shortSrc(s.sourceURL),
+              fn: String(s.sourceFunctionName || "").slice(0, 80),
+              pos: typeof s.sourceCharPosition === "number" ? s.sourceCharPosition : -1,
+            };
+          });
+          var renderMs = f.renderStart ? Math.round(f.startTime + f.duration - f.renderStart) : 0;
+          var entry = {
+            t: stamp(), kind: "frame", ms: Math.round(f.duration),
+            blockMs: Math.round(f.blockingDuration || 0), renderMs: renderMs, scripts: scripts,
+          };
+          record(entry);
+          console.warn("[LONGFRAME] " + entry.ms + "ms", scripts);
+        }
+      }).observe({ type: "long-animation-frame", buffered: false });
+    }
+  } catch (e) {
+    console.info("[freeze-probe] long-animation-frame observer failed to install:", e && e.message);
+  }
+
+  // --- Probe 4: slow input (a click or key the page took long to handle) ----
+  // The direct record of "I clicked the chat box and nothing happened": the
+  // input's wait before its handler ran (delayMs, the page was busy) and its
+  // total time to the next paint, with the element it landed on. A click that
+  // never reaches this page — a native view stacked over the chat — produces
+  // no entry here; the desktop app's native-views.log covers that case.
+  var INPUT_EVENTS = { pointerdown: 1, mousedown: 1, click: 1, keydown: 1 };
+  function describeTarget(el) {
+    if (!el || !el.tagName) return el === null ? "(removed)" : "";
+    var d = el.tagName.toLowerCase();
+    if (el.id) d += "#" + el.id;
+    var cls = typeof el.className === "string" ? el.className.trim().split(/\s+/).slice(0, 2) : [];
+    if (cls.length && cls[0]) d += "." + cls.join(".");
+    return d.slice(0, 80);
+  }
+  try {
+    if (typeof PerformanceObserver === "function" &&
+        (PerformanceObserver.supportedEntryTypes || []).indexOf("event") !== -1) {
+      new PerformanceObserver(function (list) {
+        var entries = list.getEntries();
+        for (var i = 0; i < entries.length; i++) {
+          var ev = entries[i];
+          if (!INPUT_EVENTS[ev.name]) continue;
+          var delay = Math.round(ev.processingStart - ev.startTime);
+          if (delay < 300 && ev.duration < 500) continue;
+          var entry = {
+            t: stamp(), kind: "input", ms: Math.round(ev.duration), delayMs: delay,
+            event: ev.name, target: describeTarget(ev.target),
+          };
+          record(entry);
+          console.warn("[SLOWINPUT] " + ev.name + " waited " + delay + "ms on " + entry.target);
+        }
+      }).observe({ type: "event", durationThreshold: 104, buffered: false });
+    }
+  } catch (e) {
+    console.info("[freeze-probe] event-timing observer failed to install:", e && e.message);
   }
 
   console.info("[freeze-probe] installed — inspect with window.__laxFreezeLog");

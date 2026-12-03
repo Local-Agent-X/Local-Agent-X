@@ -31,9 +31,11 @@ interface Harness {
   pendingTimers(): number;
   /** Make the next POST fail; `undefined` restores success. */
   failNextPost(mode?: "reject" | "500"): void;
+  /** Deliver performance entries of `type` (needs `observers`). */
+  emit(type: string, entries: unknown[]): void;
 }
 
-function loadProbe(): Harness {
+function loadProbe(opts: { observers?: boolean } = {}): Harness {
   let nowMs = 0;
   // The drift watchdog measures with performance.now(); the report window is
   // wall-clock (Date.now()). Both advance together so a driven tick moves both.
@@ -93,6 +95,20 @@ function loadProbe(): Harness {
       return Promise.resolve({ status: 200 });
     },
   };
+  // Performance timeline: off by default (the drift watchdog alone); with
+  // `observers`, a stand-in that lets a test deliver entries by type.
+  const observerByType = new Map<string, (list: { getEntries(): unknown[] }) => void>();
+  if (opts.observers) {
+    ctx.location = { href: "http://127.0.0.1:7007/", origin: "http://127.0.0.1:7007" };
+    ctx.URL = URL;
+    ctx.PerformanceObserver = class {
+      static supportedEntryTypes = ["longtask", "long-animation-frame", "event"];
+      constructor(private readonly cb: (list: { getEntries(): unknown[] }) => void) {}
+      observe(o: { type?: string; entryTypes?: string[] }) {
+        for (const t of o.entryTypes ?? [o.type ?? ""]) observerByType.set(t, this.cb);
+      }
+    };
+  }
   ctx.window = ctx;
   ctx.globalThis = ctx;
 
@@ -120,6 +136,9 @@ function loadProbe(): Harness {
     posted,
     log: () => (ctx.window as { __laxFreezeLog: Array<{ kind: string; ms: number }> }).__laxFreezeLog,
     pendingTimers: () => timers.length,
+    emit(type: string, entries: unknown[]) {
+      observerByType.get(type)?.({ getEntries: () => entries });
+    },
     failNextPost(mode: "reject" | "500" = "reject") {
       failMode = mode;
     },
@@ -229,9 +248,48 @@ describe("renderer freeze probe: delivery", () => {
       h.tick(FREEZE_TICK);
       await h.runNextTimer();
     }
-    // 20 per 10-minute window; the ticks above span far less than that.
-    expect(h.posted.length).toBeLessThanOrEqual(20);
+    // 40 per 10-minute window (one stall can yield longtask, freeze, frame
+    // and input entries); the ticks above span far less than that.
+    expect(h.posted.length).toBeLessThanOrEqual(40);
     // Local evidence is still complete regardless of what was shipped.
     expect(h.log().length).toBeGreaterThan(h.posted.length);
+  });
+});
+
+describe("renderer freeze probe: what blocked the page", () => {
+  it("records the scripts a long frame ran, longest first", () => {
+    const h = loadProbe({ observers: true });
+    h.emit("long-animation-frame", [{
+      duration: 6100, blockingDuration: 6050, startTime: 0, renderStart: 6080,
+      scripts: [
+        { duration: 200, invoker: "TimerHandler:setTimeout", invokerType: "user-callback", sourceURL: "http://127.0.0.1:7007/js/a.js", sourceFunctionName: "small", sourceCharPosition: 10 },
+        { duration: 5800, forcedStyleAndLayoutDuration: 3000, invoker: "WebSocket.onmessage", invokerType: "event-listener", sourceURL: "http://127.0.0.1:7007/js/chat-render.js?v=3", sourceFunctionName: "renderHistory", sourceCharPosition: 4321 },
+      ],
+    }]);
+    const [entry] = h.log() as unknown as Array<{ kind: string; ms: number; blockMs: number; renderMs: number; scripts: Array<Record<string, unknown>> }>;
+    expect(entry).toMatchObject({ kind: "frame", ms: 6100, blockMs: 6050, renderMs: 20 });
+    expect(entry.scripts[0]).toEqual({
+      ms: 5800, layoutMs: 3000, invoker: "WebSocket.onmessage", type: "event-listener",
+      src: "/js/chat-render.js", fn: "renderHistory", pos: 4321,
+    });
+    expect(entry.scripts[1].fn).toBe("small");
+  });
+
+  it("ignores frames under half a second", () => {
+    const h = loadProbe({ observers: true });
+    h.emit("long-animation-frame", [{ duration: 300, startTime: 0, scripts: [] }]);
+    expect(h.log()).toHaveLength(0);
+  });
+
+  it("records a click that waited, with what it landed on", () => {
+    const h = loadProbe({ observers: true });
+    h.emit("event", [
+      { name: "pointerdown", startTime: 100, processingStart: 5500, duration: 5600, target: { tagName: "TEXTAREA", id: "chat-input", className: "composer big extra" } },
+      { name: "pointermove", startTime: 100, processingStart: 5500, duration: 5600, target: null },
+      { name: "click", startTime: 0, processingStart: 20, duration: 120, target: null },
+    ]);
+    expect(h.log()).toEqual([expect.objectContaining({
+      kind: "input", event: "pointerdown", delayMs: 5400, ms: 5600, target: "textarea#chat-input.composer.big",
+    })]);
   });
 });

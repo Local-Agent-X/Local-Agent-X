@@ -18,6 +18,7 @@ import { getSetting, setSetting } from "./settings";
 import { buildSplashDataUrl } from "./splash";
 import { isServerRunning, isQuittingFlag } from "./server-process";
 import { handleWindowOpen, isAppShellUrl, openAccountWindow } from "./app-windows";
+import { startNativeViewLog } from "./native-view-log";
 
 // The in-app account popup lives in app-windows.ts; re-exported so main.ts's
 // existing import path is unchanged. (/apps/<id> links open in the system
@@ -345,6 +346,7 @@ export function createWindow(): void {
   mainWindow.on("closed", () => {
     mainWindow = null;
   });
+  startNativeViewLog(mainWindow);
 
   mainWindow.webContents.setWindowOpenHandler(({ url: openUrl }) => handleWindowOpen(openUrl));
 }

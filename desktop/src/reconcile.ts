@@ -69,10 +69,10 @@ export async function runReconcile(opts: ReconcileOpts): Promise<ReconcileResult
   // Stat-manifest fast path: when the stored manifest matches the tree, the
   // stored hash is reused with ZERO content reads (Defender scans every read
   // on Windows — this was the dominant deterministic launch cost).
+  // The root src/ hash is taken later, and only when the server dist is stale:
+  // see rootSrc below.
   const { hash: currentDesktopSrc, manifest: desktopManifest } = await srcTreeHashCached(
     join(projectRoot, "desktop", "src"), projectRoot, stored?.desktopSrcManifest, stored?.desktopSrc);
-  const { hash: currentRootSrc, manifest: rootManifest } = await srcTreeHashCached(
-    join(projectRoot, "src"), projectRoot, stored?.rootSrcManifest, stored?.rootSrc);
 
   // Misconfigured projectRoot guard. If we found zero .ts files under
   // desktop/src AND the root package-lock.json is missing, the path
@@ -149,8 +149,8 @@ export async function runReconcile(opts: ReconcileOpts): Promise<ReconcileResult
       desktopLock: currentDesktopLock,
       desktopSrc: currentDesktopSrc,
       desktopSrcManifest: desktopManifest,
-      rootSrc: currentRootSrc,
-      rootSrcManifest: rootManifest,
+      // No root src baseline: the first boot that finds the server dist stale
+      // reads it as changed and rebuilds, which is what a stale dist needs.
       lastReconciledAt: new Date().toISOString(),
     });
     const healed = rootDepsMissing || desktopDepsMissing;
@@ -167,8 +167,6 @@ export async function runReconcile(opts: ReconcileOpts): Promise<ReconcileResult
   const rootChanged    = stored.rootLock    !== currentRootLock;
   const desktopChanged = stored.desktopLock !== currentDesktopLock;
   const srcChanged     = stored.desktopSrc  !== currentDesktopSrc;
-  // Missing on pre-field state files → reads as changed → one healing build.
-  const rootSrcChanged = stored.rootSrc     !== currentRootSrc;
 
   if (rootChanged || rootDepsMissing) {
     onStatus?.(rootDepsMissing ? "Restoring components…" : "Updating components…");
@@ -192,6 +190,18 @@ export async function runReconcile(opts: ReconcileOpts): Promise<ReconcileResult
   // update). serverDistFresh is captured ONCE here, before any step below can
   // touch dist, so it reflects the state reconcile was handed.
   const serverDistFresh = await serverDistIsFresh(projectRoot);
+  // The root src hash decides one thing: whether a stale dist is rebuilt. A
+  // fresh dist (every normal boot, and every boot after a gated update, which
+  // ships one) never consults it, so it is not taken: after an update its
+  // manifest never matches, and hashing src/ read every file, 5.7-8.3 s on a
+  // 7.4 GB Ryzen 3 (2026-12-03), with 1.4 s of synchronous stats on the main
+  // thread on every other boot. The stored pair then stays the last one a
+  // stale dist was reconciled against, so a dist that goes stale later with
+  // src changed since still rebuilds.
+  const rootSrc = serverDistFresh ? null
+    : await srcTreeHashCached(join(projectRoot, "src"), projectRoot, stored.rootSrcManifest, stored.rootSrc);
+  // Missing on pre-field state files → reads as changed → one healing build.
+  const rootSrcChanged = rootSrc !== null && stored.rootSrc !== rootSrc.hash;
   if ((rootChanged || rootSrcChanged) && !serverDistFresh) {
     onStatus?.("Building server updates…");
     const rootDist = join(projectRoot, "dist");
@@ -250,11 +260,11 @@ export async function runReconcile(opts: ReconcileOpts): Promise<ReconcileResult
   // Rebuild landed or dist was already current → any pending pre-build marker is resolved.
   if (needsDesktopBuild || desktopMtimeFresh) clearDesktopPrebuildMarker();
 
-  // Record currentRootSrc as the reconciled baseline when dist is known-good
-  // for this src: a build landed, OR src didn't change, OR a gated update
-  // already shipped a fresh dist (serverDistFresh). Withholding it on a FAILED
-  // build is the only case we keep the stale marker, so the next boot retries.
-  const rootSrcReconciled = rootBuildSucceeded || !rootSrcChanged || serverDistFresh;
+  // Record the hash taken above as the reconciled baseline when a build landed
+  // or src didn't change. Withholding it on a FAILED build keeps the stale
+  // marker, so the next boot retries; with no hash taken (dist fresh) the
+  // stored pair stays as it was.
+  const rootSrcReconciled = rootSrc !== null && (rootBuildSucceeded || !rootSrcChanged) ? rootSrc : null;
   saveState({
     version: 2,
     rootLock: currentRootLock,
@@ -263,8 +273,8 @@ export async function runReconcile(opts: ReconcileOpts): Promise<ReconcileResult
     desktopSrcManifest: desktopManifest,
     // Hash and manifest travel together: keeping the stale pair after a
     // failed build makes the next boot re-detect the change and retry.
-    rootSrc: rootSrcReconciled ? currentRootSrc : stored.rootSrc,
-    rootSrcManifest: rootSrcReconciled ? rootManifest : stored.rootSrcManifest,
+    rootSrc: rootSrcReconciled ? rootSrcReconciled.hash : stored.rootSrc,
+    rootSrcManifest: rootSrcReconciled ? rootSrcReconciled.manifest : stored.rootSrcManifest,
     lastReconciledAt: new Date().toISOString(),
   });
 

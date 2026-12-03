@@ -3,7 +3,7 @@
 # back under the cap, its line goes. Never add a line: move the job that grew into its own module.
 desktop/src/app-menu.ts#setupApplicationMenu 111
 desktop/src/main.ts#app.on:callback@60 105
-desktop/src/reconcile.ts#runReconcile 132
+desktop/src/reconcile.ts#runReconcile 130
 desktop/src/splash.ts#buildSplashDataUrl 142
 public/js/chat-status-bar.js#updateStatusBar 114
 public/js/chat-stream-reducer.js#window._chatStreamReduce 166

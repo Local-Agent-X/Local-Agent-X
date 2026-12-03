@@ -27,6 +27,9 @@ vi.mock("./window", () => ({
   }),
 }));
 
+// The module reads the project root at load; never the real ~/.lax config here.
+vi.mock("./config", () => ({ getProjectRoot: () => null }));
+
 vi.mock("./server-process", () => ({
   setQuitting: vi.fn(),
   stopServer: vi.fn(),
@@ -50,7 +53,7 @@ class FakeUpdater extends EventEmitter implements UpdaterDriver {
   quitAndInstall = vi.fn();
 }
 
-function createHarness(overrides?: { packaged?: boolean; platform?: NodeJS.Platform; appImage?: string }) {
+function createHarness(overrides?: { packaged?: boolean; platform?: NodeJS.Platform; appImage?: string; sourceCheckout?: boolean }) {
   const updater = new FakeUpdater();
   const states: NativeUpdaterState[] = [];
   const prepareToQuit = vi.fn(async () => undefined);
@@ -60,6 +63,7 @@ function createHarness(overrides?: { packaged?: boolean; platform?: NodeJS.Platf
     packaged: overrides?.packaged ?? true,
     platform: overrides?.platform ?? "darwin",
     appImage: overrides?.appImage,
+    sourceCheckout: overrides?.sourceCheckout,
     currentVersion: "1.0.0",
     broadcast: (state) => states.push(state),
     prepareToQuit,
@@ -108,6 +112,25 @@ describe("native updater adapter", () => {
     expect(loose.adapter.getState()).toEqual({ phase: "unavailable", currentVersion: "1.0.0" });
     expect(loose.log.info).toHaveBeenCalledWith("[native-updater] unavailable:", expect.stringMatching(/source build/));
     expect(loose.updater.checkForUpdates).not.toHaveBeenCalled();
+  });
+
+  // A packaged app over a git checkout runs the checkout's desktop/dist; its own
+  // version never moves (a local build reads 0.5.13) while the feed numbers
+  // every build of main, so it offered an "update" on every launch (2026-12-03).
+  it("never checks or downloads when the app runs a git checkout, on any platform", async () => {
+    for (const platform of ["win32", "darwin", "linux"] as NodeJS.Platform[]) {
+      const { adapter, updater, log } = createHarness({ platform, appImage: "/a.AppImage", sourceCheckout: true });
+      adapter.initialize();
+      expect(adapter.getState()).toEqual({ phase: "unavailable", currentVersion: "1.0.0" });
+      expect((await adapter.check()).phase).toBe("unavailable");
+      expect(updater.checkForUpdates).not.toHaveBeenCalled();
+      expect(await adapter.install()).toBe(false);
+      expect(log.info).toHaveBeenCalledWith("[native-updater] unavailable:", expect.stringMatching(/git checkout/));
+    }
+    // An installed copy that is not a checkout still updates itself.
+    const installed = createHarness({ platform: "win32", sourceCheckout: false });
+    installed.adapter.initialize();
+    await vi.waitFor(() => expect(installed.updater.checkForUpdates).toHaveBeenCalledOnce());
   });
 
   it("shows a reason only to a Linux install that is not an AppImage, the one the user can act on", () => {

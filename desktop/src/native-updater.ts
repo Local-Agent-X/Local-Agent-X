@@ -1,7 +1,9 @@
 import { app, ipcMain, type IpcMainInvokeEvent } from "electron";
 import { autoUpdater } from "electron-updater";
 
+import { getProjectRoot } from "./config";
 import { LINUX_INSTALL_DOCS_URL, LINUX_REINSTALL_COMMAND } from "./contract/linux-install";
+import { currentGitHead } from "./dist-freshness";
 import { recordLinuxInstalledVersion } from "./linux-installed-version";
 import { setQuitting, stopServer } from "./server-process";
 import { getMainWindow } from "./window";
@@ -52,6 +54,10 @@ export interface UpdaterDriver {
 interface NativeUpdaterDependencies {
   updater: UpdaterDriver;
   packaged: boolean;
+  /** The project this app runs is a git checkout. The packaged app is then
+   *  only a loader (loader.ts) for that checkout's desktop/dist, which updates
+   *  with the checkout. */
+  sourceCheckout?: boolean;
   platform: NodeJS.Platform;
   /** The running AppImage file (the APPIMAGE variable its runtime sets), if this is one. */
   appImage?: string;
@@ -92,10 +98,19 @@ export const LINUX_NOT_APPIMAGE_REASON = "This Linux install is not an AppImage,
 
 /** Whether this install can replace its own desktop app, and if not, why. */
 export function nativeUpdateSupport(
-  install: Pick<NativeUpdaterDependencies, "packaged" | "platform" | "appImage">,
+  install: Pick<NativeUpdaterDependencies, "packaged" | "platform" | "appImage" | "sourceCheckout">,
 ): NativeUpdateSupport {
   // A source build updates with its source; nothing for Settings to say.
   if (!install.packaged) return { supported: false, logReason: "this desktop app runs from a source build" };
+  // So does a packaged app over a git checkout: its code is the checkout's.
+  // Its own version is whatever it was built as (a local build reads 0.5.13)
+  // and the feed numbers every build of main, so it found an "update" on
+  // every launch and downloaded a 200 MB installer that changes no code it
+  // runs (2026-12-03). A newer Electron runtime is still offered: the
+  // server's update check compares it (nativeUpdateRequired).
+  if (install.sourceCheckout) {
+    return { supported: false, logReason: "this desktop app runs a git checkout, which updates its code; the server's update check offers a newer Electron runtime" };
+  }
   if (install.platform === "darwin" || install.platform === "win32") return { supported: true };
   if (install.platform === "linux") {
     // electron-updater replaces the AppImage file APPIMAGE names. Any other
@@ -195,9 +210,11 @@ export function createNativeUpdater(deps: NativeUpdaterDependencies): NativeUpda
   return { initialize, getState: () => ({ ...state }), check, install };
 }
 
+const projectRoot = getProjectRoot();
 const adapter = createNativeUpdater({
   updater: autoUpdater,
   packaged: app.isPackaged,
+  sourceCheckout: projectRoot !== null && currentGitHead(projectRoot) !== null,
   platform: process.platform,
   appImage: process.env.APPIMAGE,
   currentVersion: app.getVersion(),

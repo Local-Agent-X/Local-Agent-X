@@ -78,11 +78,15 @@ describe("every hand-kept list of tool names is registered, and every registered
   let registered: Set<string>;
   let found: ToolNameCollection[];
 
+  // It loads the whole runtime tool catalog (every plugin, as boot does) and
+  // parses every file under src/ and scripts/: about 3 s alone here, past the
+  // 15 s default on a loaded CI runner. The budget is for that work; the
+  // checks below are unchanged.
   it("scans the source tree", async () => {
     registered = await collectRuntimeToolNames();
     found = scanToolNameCollections(process.cwd(), (n) => registered.has(n));
     expect(found.length).toBeGreaterThan(20);
-  });
+  }, 60_000);
 
   it("a collection the scan finds is registered, a source of truth, or declared not a tool list", () => {
     const tables = [...REGISTRY, ...SOURCES_OF_TRUTH, ...NOT_TOOL_LISTS];

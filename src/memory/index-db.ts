@@ -1,14 +1,9 @@
 import { existsSync, copyFileSync, unlinkSync, chmodSync } from "node:fs";
 import Database from "better-sqlite3";
+import { load as loadSqliteVec } from "sqlite-vec";
 
 import { createLogger } from "../logger.js";
 const logger = createLogger("memory.index-db");
-
-let _sqliteVecLoad: ((db: any) => void) | null = null;
-try {
-  const mod = await import("sqlite-vec");
-  _sqliteVecLoad = mod.load;
-} catch {}
 
 /** `onRecreated` hears that the file could not be opened and an empty one
  *  took its place (the old one copied to `movedTo`), so the caller can
@@ -63,13 +58,15 @@ export function openDatabaseSafe(dbPath: string, onRecreated?: (movedTo: string)
     }
   }
 
-  if (_sqliteVecLoad) {
-    try {
-      _sqliteVecLoad(db);
-      logger.info("[memory] sqlite-vec loaded");
-    } catch (e) {
-      logger.info("[memory] sqlite-vec load failed:", (e as Error).message?.slice(0, 100));
-    }
+  // A plain import, not a top-level await: the server is bundled into one file
+  // (scripts/bundle-server.mjs), which cannot hold a module that waits at load.
+  // The package's JS has no side effects; a machine without its native
+  // extension throws here and keeps keyword search (memory/AGENTS.md).
+  try {
+    loadSqliteVec(db);
+    logger.info("[memory] sqlite-vec loaded");
+  } catch (e) {
+    logger.info("[memory] sqlite-vec load failed:", (e as Error).message?.slice(0, 100));
   }
 
   return db;

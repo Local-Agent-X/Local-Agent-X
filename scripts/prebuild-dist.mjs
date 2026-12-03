@@ -7,6 +7,9 @@ import { execSync } from "node:child_process";
 // back to tsx-from-source, so a failed dist build must never block install.
 try {
   execSync("tsc", { stdio: "inherit" });
+  // One file for node to load instead of thousands; the same step
+  // `build:runtime` runs (scripts/bundle-server.mjs says why).
+  execSync("node scripts/bundle-server.mjs", { stdio: "inherit" });
   // tsc ignores .md and .mjs — mirror the bundled SKILL.md bodies and the
   // structure kit into dist/ so the compiled server resolves them. Same copy
   // step the `build` script runs.

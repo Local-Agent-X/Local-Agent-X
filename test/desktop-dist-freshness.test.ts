@@ -7,10 +7,11 @@
 // main-process code — so the boundary is pinned both ways here against real
 // files and explicit mtimes (no mocks; the bug lives in the mtime walk).
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
+import { execFileSync } from "node:child_process";
 import { mkdtempSync, mkdirSync, writeFileSync, utimesSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { serverDistIsFresh, desktopDistIsFresh, currentGitHead } from "../desktop/src/dist-freshness";
+import { serverDistIsFresh, serverBuildIgnores, desktopDistIsFresh, currentGitHead } from "../desktop/src/dist-freshness";
 
 const OLD = new Date("2026-01-01T00:00:00Z");
 const NEW = new Date("2026-01-01T01:00:00Z");
@@ -126,6 +127,75 @@ describe("git-HEAD stamp — catches a pull the mtime sweep misses", () => {
     utimesSync(join(root, "src", "index.ts"), new Date("2026-01-01T05:00:00Z"), new Date("2026-01-01T05:00:00Z"));
     fakeGit(SHA_A, SHA_A); // stamp matches HEAD, but src is newer than dist
     await expect(serverDistIsFresh(root)).resolves.toBe(false);
+  });
+});
+
+// A dev checkout takes commits all day that never touch the build (docs, CI,
+// tests, the desktop app). The exact-commit stamp sent every launch after one
+// of them through tsx, seconds slower, with identical code (2026-12-02). Real
+// git here: the answer comes from `git diff` between the stamp and HEAD.
+describe("git-HEAD stamp — a commit the server build never reads keeps dist current", () => {
+  const git = (...args: string[]) =>
+    execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", "-c", "core.autocrlf=false", "-C", root, ...args], { encoding: "utf-8" }).trim();
+  const commitFile = (path: string, body = "x") => {
+    mkdirSync(join(root, path, ".."), { recursive: true });
+    writeFileSync(join(root, path), body);
+    git("add", "-A");
+    git("commit", "-q", "-m", `touch ${path}`);
+  };
+  /** Build: dist newer than every source, stamped with the commit it came from. */
+  const build = () => {
+    writeAt(join(root, "dist", "index.js"), new Date(Date.now() + 60_000));
+    writeFileSync(join(root, "dist", ".builtref"), git("rev-parse", "HEAD") + "\n");
+  };
+
+  beforeEach(() => {
+    git("init", "-q", "-b", "main");
+    writeFileSync(join(root, ".gitignore"), "dist/\n");
+    commitFile("src/index.ts");
+    build();
+  });
+
+  it("stays fresh after commits to docs, CI, tests, the desktop app, public/ and config/", async () => {
+    for (const path of ["docs/guide.md", ".github/workflows/ci.yml", "test/a.test.ts", "src/x.test.ts", "desktop/src/main.ts", "public/app.html", "config/system-prompt.md", "README.md"]) {
+      commitFile(path);
+    }
+    await expect(serverDistIsFresh(root)).resolves.toBe(true);
+  });
+
+  it("is STALE once a commit changes server source, even if a later one only touched docs", async () => {
+    commitFile("src/tools/thing.ts");
+    commitFile("docs/guide.md");
+    writeAt(join(root, "src", "tools", "thing.ts"), OLD); // mtime alone would call it fresh
+    await expect(serverDistIsFresh(root)).resolves.toBe(false);
+  });
+
+  it("is STALE after a change to a build input outside src/ (dependencies)", async () => {
+    commitFile("package.json", "{}");
+    await expect(serverDistIsFresh(root)).resolves.toBe(false);
+  });
+
+  it("is STALE when the stamp names a commit git does not have", async () => {
+    writeFileSync(join(root, "dist", ".builtref"), "f".repeat(40) + "\n");
+    commitFile("docs/guide.md");
+    await expect(serverDistIsFresh(root)).resolves.toBe(false);
+  });
+
+  it("is STALE when the stamp is not a commit id at all, and never hands it to git", async () => {
+    writeFileSync(join(root, "dist", ".builtref"), "--output=/tmp/x\n");
+    commitFile("docs/guide.md");
+    await expect(serverDistIsFresh(root)).resolves.toBe(false);
+  });
+});
+
+describe("serverBuildIgnores", () => {
+  it("names what the build never reads, and nothing it does", () => {
+    for (const p of ["docs/a.md", ".github/x.yml", "test/a.test.ts", "src/a.test.ts", "desktop/src/main.ts", "installer/x.nsi", "public/app.js", "config/agent-rules.md", "AGENTS.md"]) {
+      expect(serverBuildIgnores(p)).toBe(true);
+    }
+    for (const p of ["src/index.ts", "src/a.test-helper.ts", "package.json", "package-lock.json", "tsconfig.json", "scripts/tsc.mjs", "packages/arikernel/src/x.ts", "src/protocols/bundled/x/SKILL.md.txt"]) {
+      expect(serverBuildIgnores(p)).toBe(false);
+    }
   });
 });
 

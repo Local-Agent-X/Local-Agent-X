@@ -24,7 +24,10 @@
 // sweep alone governs — exactly the pre-existing behavior. It is also
 // monotonic: it can only ADD staleness (→ the correct tsx/rebuild fallback),
 // never call a stale dist fresh. So the worst case it can introduce is one
-// slower boot, never running stale code.
+// slower boot, never running stale code. The server's version
+// (serverStampCoversHead) also accepts a stamp behind HEAD when git shows that
+// every change since it is a path the build never reads; when git cannot say,
+// it is stale as before.
 //
 // OTA caveat the mtime sweep still relies on: copying pre-built dist trees over
 // an install (copyFile stamps copy-time, and `dist` sorts before `src`) leaves
@@ -32,6 +35,7 @@
 // both dist/index.js and desktop/dist/main.js after the copy so validated,
 // freshly-built outputs still read as fresh.
 
+import { execFile } from "child_process";
 import { existsSync, readFileSync } from "fs";
 import { readdir, stat } from "fs/promises";
 import { join } from "path";
@@ -55,7 +59,9 @@ async function distNewerThanSources(distFile: string, srcDir: string): Promise<b
     for (const e of entries) {
       const p = join(dir, e.name);
       if (e.isDirectory()) { stack.push(p); continue; }
-      if (e.name.endsWith(".ts")) files.push(p);
+      // A test never runs in the app, so one checked out after the build
+      // (a commit that only touched tests) does not make the build stale.
+      if (e.name.endsWith(".ts") && !e.name.endsWith(".test.ts")) files.push(p);
     }
     const stats = await Promise.all(files.map(f => stat(f).catch(() => null)));
     if (stats.some(s => s !== null && s.mtimeMs > distMtime)) return false;
@@ -106,10 +112,55 @@ function builtRefFresh(distDir: string, projectRoot: string): boolean {
   }
 }
 
+// What the server build (`npm run build:runtime`: build:ari, tsc over src/,
+// copy-bundled-assets) never reads, so a commit that changes only these leaves
+// a dist built before it exactly as current. Tests compile into dist but never
+// run in the app; public/ and config/ are read from the checkout at runtime.
+// Anything not listed counts as an input: an unknown path keeps the old answer.
+const SERVER_BUILD_UNREAD_DIRS = [".github/", "docs/", "test/", "desktop/", "installer/", "public/", "config/"];
+
+export function serverBuildIgnores(path: string): boolean {
+  return path.endsWith(".md") || path.endsWith(".test.ts") || SERVER_BUILD_UNREAD_DIRS.some((d) => path.startsWith(d));
+}
+
+const FULL_SHA = /^[0-9a-f]{40}$/;
+
+/** The paths changed between two commits, or null when git cannot say (not on
+ *  PATH, a commit it does not have, a stamp that is not a commit). */
+function changedBetween(projectRoot: string, from: string, to: string): Promise<string[] | null> {
+  if (!FULL_SHA.test(from) || !FULL_SHA.test(to)) return Promise.resolve(null);
+  return new Promise((resolve) => {
+    execFile(
+      "git", ["-C", projectRoot, "diff", "--name-only", "--no-renames", from, to],
+      { timeout: 5_000, windowsHide: true, maxBuffer: 16 * 1024 * 1024 },
+      (err, stdout) => resolve(err ? null : stdout.split("\n").map((l) => l.trim()).filter(Boolean)),
+    );
+  });
+}
+
+// The server's stamp check. A stamp behind HEAD is still current when every
+// commit since it changed only what the build never reads: other sessions
+// commit docs, CI and tests to a dev checkout all day, and requiring the exact
+// commit sent every launch after one of them through tsx, seconds slower, with
+// identical code (2026-12-02). git says what changed, off the main thread and
+// only when the stamp and HEAD differ; when it cannot, the dist is stale, as
+// before.
+async function serverStampCoversHead(distDir: string, projectRoot: string): Promise<boolean> {
+  const head = currentGitHead(projectRoot);
+  if (head === null) return true; // not a git checkout — mtime is authoritative
+  const refFile = join(distDir, ".builtref");
+  if (!existsSync(refFile)) return true; // unstamped dist — don't regress
+  let stamp: string;
+  try { stamp = readFileSync(refFile, "utf-8").trim(); } catch { return true; }
+  if (stamp === head) return true;
+  const changed = await changedBetween(projectRoot, stamp, head);
+  return changed !== null && changed.every(serverBuildIgnores);
+}
+
 export async function serverDistIsFresh(projectRoot: string): Promise<boolean> {
   const distDir = join(projectRoot, "dist");
   return await distNewerThanSources(join(distDir, "index.js"), join(projectRoot, "src"))
-    && builtRefFresh(distDir, projectRoot);
+    && await serverStampCoversHead(distDir, projectRoot);
 }
 
 // Desktop (Electron main) counterpart. A gated update pre-builds desktop/dist

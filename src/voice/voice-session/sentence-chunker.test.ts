@@ -25,6 +25,23 @@ describe("sentence chunker", () => {
     ]);
   });
 
+  it("never hands the engine a web address, even one streamed across deltas", () => {
+    // Both speakers (tier 4 and the GPU sidecar) speak what this chunker says, for
+    // every model: GPT-Sol read whole search-result URLs aloud (2026-12-02).
+    const { c, spoken } = chunker();
+    c.feed("Sure, the details are at https://www.reuters.com/mar");
+    c.feed("kets/fed-holds-rates-2026-12-01/. Rates stay put ([apnews.com](https://apnews.com/x)).");
+    c.flushTail();
+    expect(spoken).toEqual(["Sure, the details are at reuters.com.", "Rates stay put."]);
+  });
+
+  it("says nothing for a piece that was only a link", () => {
+    const { c, spoken } = chunker();
+    c.feed("Okay. (https://example.com/a/b)");
+    c.flushTail();
+    expect(spoken).toEqual(["Okay."]);
+  });
+
   it("speaks an unfinished opening at its last clause break once the wait runs out", () => {
     vi.useFakeTimers();
     const { c, spoken } = chunker();

@@ -16,6 +16,9 @@ describe("voice mode prompt section", () => {
     // check-in question instead of the names asked for (2026-11-15).
     expect(tail).toContain("Short means no padding, not less answer");
     expect(tail).toContain("make your best attempt first, then ask");
+    // Links are never spoken: GPT-Sol read out whole search-result URLs that
+    // were never on screen (2026-12-02). The speech path strips them too.
+    expect(tail).toContain("Never say a web address or a link");
   });
 
   it("restates no routing rule of the main prompt", () => {

@@ -17,6 +17,7 @@
 // (2026-11-05). With a comma it ends the piece as the pause it is.
 
 import { SENTENCE_TERMINATOR } from "./turn-runner.js";
+import { linksForSpeech } from "../text-cleaning.js";
 
 /** How long the stream may go quiet inside the opening sentence before part of it is spoken. */
 export const OPENER_WAIT_MS = 250;
@@ -56,7 +57,7 @@ export function createSentenceChunker(
     openerTimer = null;
   };
   const say = (text: string): void => {
-    const t = text.trim();
+    const t = linksForSpeech(text).trim();
     if (!t) return;
     openerDone = true;
     stopTimer();

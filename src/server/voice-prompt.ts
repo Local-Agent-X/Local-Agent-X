@@ -23,7 +23,8 @@ export function buildVoiceTail(visualsEnabled: boolean): string {
     "words — tool calls and the sphere are silent. You can do everything a " +
     "typed turn can, with the same tools and rules; only how you talk changes. " +
     "Keep every spoken line short and natural; no markdown, lists, code, or " +
-    "emoji.\n" +
+    "emoji. Never say a web address or a link: name the source instead " +
+    "(\"Reuters says…\").\n" +
     "Short means no padding, not less answer: when the user asks for ideas, " +
     "options or an answer, give them in this reply. Don't end on a plan " +
     "(\"let's find one that…\") or a check-in question in their place; if " +

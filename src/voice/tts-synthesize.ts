@@ -13,6 +13,7 @@ import { detectCapabilities } from "./capabilities.js";
 import { trySidecarSynth, tryLiteSynth } from "./tts-sidecars.js";
 import { synthesizeKokoro, synthesizePiper, synthesizeWinSapi } from "./tts-local.js";
 import { synthesizeXai } from "./tts-xai.js";
+import { linksForSpeech } from "./text-cleaning.js";
 
 const logger = createLogger("voice");
 
@@ -23,6 +24,7 @@ export async function synthesize(
   voice?: string,
   speed?: number,
 ): Promise<Buffer> {
+  text = linksForSpeech(text);
   const vxPort = Number(process.env.LAX_VOXCPM_PORT) || 7013;
   const cbPort = Number(process.env.LAX_CHATTERBOX_PORT) || 7010;
   const litePort = Number(process.env.LAX_VOICE_PORT) || 7008;

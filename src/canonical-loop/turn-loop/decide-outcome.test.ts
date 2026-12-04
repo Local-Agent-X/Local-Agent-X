@@ -1701,6 +1701,24 @@ describe("decideTurnOutcome — interactive fully-empty turns terminate (no maxT
     expect((await decideTurnOutcome(announced(reply, { turnIdx: 1 }))).terminalReason).toBe("done");
   });
 
+  // 2026-12-03, Codex: the nudge was queued but the adapter's "done" ended the
+  // op anyway. Every adapter says "done" for a text-only turn with no error.
+  it.each(["anthropic", "codex", "openai-compat", "gemini-native"])(
+    "(e6) the re-drive wins over the %s adapter's done for a text-only turn",
+    async () => {
+      const reply = "Nothing you need to do yet. After you approve the plan, I’ll build and test it without per-step sign-offs.";
+      const r = await decideTurnOutcome(announced(reply, { adapterTerminalReason: "done", modelSignaledDone: true, providerStop: "end_turn" }));
+      expect(appendNudgeAsUserMessage).toHaveBeenCalled();
+      expect(r.terminalReason).toBe(null);
+    },
+  );
+
+  it("(e7) an adapter error still ends the turn even when a step was named", async () => {
+    const reply = "The next step is to pinpoint why the on-device request failed.";
+    const r = await decideTurnOutcome(announced(reply, { adapterTerminalReason: "error", adapterError: { code: "stream_error", message: "boom" } }));
+    expect(r.terminalReason).toBe("error");
+  });
+
   it("(e3) it fires once per op — the second announcement ends the turn", async () => {
     expect((await decideTurnOutcome(announced("Let me search the workspace."))).terminalReason).toBe(null);
     const second = await decideTurnOutcome(announced("Let me search the workspace.", { turnIdx: 1 }));

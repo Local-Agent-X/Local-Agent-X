@@ -257,6 +257,11 @@ export async function decideTurnOutcome(in_: DecideOutcomeInput): Promise<Decide
   const announcedOnlyRedrive =
     !middlewareAborted && !middlewareSuspended &&
     redriveAnnouncedOnlyTurn({ op, turnIdx, assistantText, toolCalls });
+  // Every adapter reports a text-only turn as "done" (nothing outstanding), so
+  // the queued nudge must also take that "done" back, or it lands in the
+  // history and the op ends anyway: the owner saw "Your reply ended the turn on
+  // a step you would take yourself" and no step (2026-12-03). An error stays.
+  if (announcedOnlyRedrive && terminalReason === "done" && !adapterError) terminalReason = null;
   if (
     terminalReason === null &&
     !middlewareAborted &&

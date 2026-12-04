@@ -235,6 +235,11 @@ describe("roundPromptTokens — the prompt one round sent, for the context meter
 		expect(roundPromptTokens(t)).toBe(39_000);
 	});
 
+	it("is null for a zero prompt count: an empty usage field, never an empty context", () => {
+		expect(roundPromptTokens(turn("op-rpt-0a", 0, { usageInputTokens: 0, model: "gpt-6.2-sol" }, { adapterName: "codex" }))).toBeNull();
+		expect(roundPromptTokens(turn("op-rpt-0b", 0, { usageInputTokens: 0, cacheReadTokens: 0, model: "claude-sonnet-5" }, {}))).toBeNull();
+	});
+
 	it("is null with no prompt count, with in-stream provider tools, or above what one request can hold", () => {
 		expect(roundPromptTokens(turn("op-rpt-4", 0, { usageOutputTokens: 5, model: "qwen3.6:27b" }, { adapterName: "openai-compat" }))).toBeNull();
 		expect(roundPromptTokens(turn("op-rpt-5", 0, { usageInputTokens: 900, model: "claude-sonnet-5" }, { observedTools: ["read"] }))).toBeNull();

@@ -259,6 +259,10 @@ export function roundPromptTokens(turn: OpTurnRow, transport: AnthropicTransport
 		: 0;
 	const model = payload?.model;
 	const tokens = input + cached;
+	// A request always carries a system prompt, so a zero count is a usage
+	// field the provider left empty, not an empty context: taken as a
+	// measurement it reset the meter from 60K to "0% 0K" mid-turn (2026-12-03).
+	if (tokens <= 0) return null;
 	if (typeof model === "string" && tokens > effectiveContextWindow(model, transport)) return null;
 	return tokens;
 }

@@ -1755,7 +1755,12 @@ body:not(.agents-panel-open) .side-panel-tab .agent-count,.side-panel-tab:not(.a
 /* A reply's changed files (chat-file-changes.js): the "Edited N files" card
    under the reply, and the CHANGES tab's diff of them. */
 .file-changes{margin-top:10px;border:1px solid var(--border);border-radius:8px;overflow:hidden;font-size:.8rem}
-.file-changes-head{display:flex;align-items:center;justify-content:space-between;padding:7px 10px;font-weight:600}
+.file-changes-head{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:7px 10px;font-weight:600}
+.file-changes-toggle{display:flex;align-items:center;gap:8px;flex:1;min-width:0;padding:0;border:0;background:transparent;color:var(--text);font:inherit;text-align:left;cursor:pointer}
+.file-changes-toggle .fc-counts{font-weight:400}
+.fc-chevron{display:inline-block;width:1em;color:var(--muted);transition:transform .15s}
+.file-changes.open .fc-chevron{transform:rotate(90deg)}
+.file-changes-rows[hidden]{display:none}
 .chat-cards{display:flex;gap:10px;margin-top:10px;overflow-x:auto;padding-bottom:4px;scroll-snap-type:x proximity}
 .chat-card{flex:0 0 220px;scroll-snap-align:start;border:1px solid var(--border);border-radius:12px;overflow:hidden;background:var(--surface,transparent);display:flex;flex-direction:column}
 .chat-card-image{aspect-ratio:4/3;background:var(--border);overflow:hidden}

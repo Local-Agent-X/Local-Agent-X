@@ -57,9 +57,22 @@ function renderFileChangesCard(files) {
   const card = document.createElement('div');
   card.className = 'file-changes';
   const verb = files.every(f => f.created) ? 'Created' : 'Edited';
-  card.innerHTML = `<div class="file-changes-head"><span>${verb} ${files.length} file${files.length === 1 ? '' : 's'}</span>` +
-    '<button type="button" class="file-changes-all">See all</button></div>';
+  const total = { added: files.reduce((s, f) => s + f.added, 0), removed: files.reduce((s, f) => s + f.removed, 0) };
+  // The file list starts folded: the head says how many files and lines, and
+  // clicking it drops the rows down.
+  card.innerHTML = '<div class="file-changes-head"><button type="button" class="file-changes-toggle" aria-expanded="false">' +
+    `<span class="fc-chevron" aria-hidden="true">▸</span><span>${verb} ${files.length} file${files.length === 1 ? '' : 's'}</span>` +
+    `<span class="fc-counts">${_countsHTML(total)}</span></button>` +
+    '<button type="button" class="file-changes-all">See all</button></div><div class="file-changes-rows" hidden></div>';
   card.querySelector('.file-changes-all').addEventListener('click', () => openFileChanges(files, null));
+  const toggle = card.querySelector('.file-changes-toggle');
+  const list = card.querySelector('.file-changes-rows');
+  toggle.addEventListener('click', () => {
+    const open = list.hidden;
+    list.hidden = !open;
+    card.classList.toggle('open', open);
+    toggle.setAttribute('aria-expanded', String(open));
+  });
   for (const file of files) {
     const { name, dir } = _splitPath(file.path);
     const row = document.createElement('button');
@@ -68,7 +81,7 @@ function renderFileChangesCard(files) {
     row.title = file.path;
     row.innerHTML = `<span class="fc-name">${esc(name)}</span><span class="fc-dir">${esc(dir)}</span><span class="fc-counts">${_countsHTML(file)}</span>`;
     row.addEventListener('click', () => openFileChanges(files, file.path));
-    card.appendChild(row);
+    list.appendChild(row);
   }
   return card;
 }

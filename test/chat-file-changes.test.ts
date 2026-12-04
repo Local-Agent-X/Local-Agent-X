@@ -70,6 +70,21 @@ describe("the files a reply changed", () => {
     expect(rows).toEqual(["a.ts/repo/src+1 -1", "b.md/repo/docs+3 -0"]);
   });
 
+  it("the file list starts folded under a head with the totals, and the head unfolds it", () => {
+    const card = m.renderFileChangesCard(m.fileChangesOf([end(EDIT_1), end(CREATED)]));
+    const list = card.querySelector(".file-changes-rows") as HTMLElement;
+    const toggle = card.querySelector(".file-changes-toggle") as HTMLElement;
+    expect(list.hidden).toBe(true);
+    expect(toggle.textContent).toContain("+4 -1");
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+    toggle.click();
+    expect(list.hidden).toBe(false);
+    expect(card.classList.contains("open")).toBe(true);
+    expect(toggle.getAttribute("aria-expanded")).toBe("true");
+    toggle.click();
+    expect(list.hidden).toBe(true);
+  });
+
   it("opening a row shows the CHANGES tab with the diff, gaps folded and text kept as text", () => {
     const card = m.renderFileChangesCard(m.fileChangesOf([end(EDIT_1), end(EDIT_2)]));
     (card.querySelector(".file-change-row") as HTMLElement).click();

@@ -176,3 +176,30 @@ describe("the click lands what was prepared in the background", () => {
     expect(existsSync(prepared.staged!.worktreePath)).toBe(false);
   });
 });
+
+// Live 2026-12-03: every update on a Windows install was held as "Local
+// uncommitted changes to tracked files" over a test snapshot whose content was
+// byte-identical to the commit. With core.autocrlf=true Git checks it out with
+// CRLF; a test run rewrote it with LF, and `git status` lists that file as
+// modified even though `git diff` finds no change. The hold now asks about
+// content, and a real local edit still holds.
+describe("what holds an update", () => {
+  const eolLive = join(root, "eol-live");
+
+  it("does not hold an update over a tracked file that differs only in line endings", async () => {
+    g(root, ["clone", "-c", "core.autocrlf=true", origin, eolLive]);
+    const file = join(eolLive, "a.txt");
+    writeFileSync(file, readFileSync(file, "utf-8").replace(/\r\n/g, "\n")); // same content, LF on disk
+    pushChange("b.txt", "eol\n");
+    const r = await prepareGitUpdate(eolLive, "tok", "test");
+    expect(r.held).toBeFalsy();
+    if (r.staged) await discardGitStaged(r.staged, eolLive);
+  });
+
+  it("still holds an update over a real change to a tracked file", async () => {
+    writeFileSync(join(eolLive, "a.txt"), "edited here\n");
+    pushChange("b.txt", "eol 2\n");
+    const r = await prepareGitUpdate(eolLive, "tok", "test");
+    expect(r).toMatchObject({ ok: false, held: true });
+  });
+});

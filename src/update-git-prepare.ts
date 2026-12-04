@@ -36,7 +36,12 @@ async function heldReason(repoRoot: string): Promise<string | null> {
   // landing merge itself fail loudly. Counting untracked here left installs
   // permanently un-updatable over stray files (live case: a workspace
   // symlink the old .gitignore pattern didn't cover).
-  if (await updateGit("git status --porcelain --untracked-files=no", repoRoot)) {
+  // Content, not `git status`: with core.autocrlf=true (Git for Windows), a
+  // tracked file rewritten with LF endings but the same content is listed by
+  // status and found by no diff. A test run rewriting a snapshot that way held
+  // every update on a Windows install (2026-12-03). `git diff HEAD` covers
+  // staged and unstaged changes to tracked files, after line-ending conversion.
+  if (await updateGit("git diff --name-only HEAD --", repoRoot)) {
     return "Local uncommitted changes to tracked files detected. Commit or stash before updating.";
   }
   const localAhead = await updateGit("git rev-list --count origin/main..HEAD", repoRoot) !== "0";

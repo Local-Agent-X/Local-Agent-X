@@ -12,6 +12,7 @@ import { collectCanonicalBrowserEvents, recordCanonicalEvent } from "./session-b
 import { getBus, streamChannel } from "./bus.js";
 import type { CanonicalEvent } from "./types.js";
 import { inboxStore } from "../inbox/index.js";
+import { agentBindings } from "../session/agent-binding.js";
 import { VERIFICATION_OP_TYPE } from "./verification-spend.js";
 import { attemptDeliverableCorrection, correctionContextOf } from "./verification-correct.js";
 import { figureCheckUpdate } from "./figure-check-note.js";
@@ -717,8 +718,8 @@ describe("session-bridge-observer — a checkpoint-stopped op is partial, not co
       type: "bg_op_completed", status: "completed", summary: "APP_READY: /apps/whole/", resultUrl: "/apps/whole/",
     }));
     expect(pushPendingNotification).toHaveBeenCalledWith(sessionId, expect.objectContaining({ opId, status: "completed" }));
-    // The inbox item carries the same link, so the bell can open the result.
-    expect(inboxStore().list().find((i) => i.link?.opId === opId)?.link).toEqual({ sessionId, opId, url: "/apps/whole/" });
+    // A chat's own op is announced in that chat, not posted to the inbox too.
+    expect(inboxStore().list().find((i) => i.link?.opId === opId)).toBeUndefined();
     cancelIdleNudge(sessionId);
   });
 
@@ -742,7 +743,12 @@ describe("session-bridge-observer — a checkpoint-stopped op is partial, not co
 
 describe("session-bridge-observer — the user's inbox", () => {
   const itemFor = (opId: string) => inboxStore().list().filter((i) => i.kind === "job" && i.link?.opId === opId);
-  const finish = (opId: string, type: string, sessionId: string, to: string, task = "summarize the quarterly numbers") => {
+  // The ops below run for one of the user's personal agents, whose runs are
+  // the user's own jobs; an op an ordinary chat started is told in that chat.
+  const AGENT_SESSIONS = ["sess-inbox-1", "sess-inbox-2", "sess-inbox-doc", "sess-inbox-3", "skill-review-1-1"];
+  beforeEach(() => { for (const id of AGENT_SESSIONS) agentBindings().setRun(id, "agent-steve"); });
+  afterEach(() => { for (const id of AGENT_SESSIONS) agentBindings().unbind(id); });
+  const finish =(opId: string, type: string, sessionId: string, to: string, task = "summarize the quarterly numbers") => {
     makeOp(opId, type);
     trackOpForSession(opId, sessionId, task);
     setSessionBroadcaster(vi.fn());
@@ -750,7 +756,16 @@ describe("session-bridge-observer — the user's inbox", () => {
     cancelIdleNudge(sessionId);
   };
 
-  it("a failed background op posts one needs-you job item linked to its chat and op", () => {
+  // Every background task of an app build, finished or failed, landed in the
+  // inbox as well as in the chat that started it (2026-12-03).
+  it("an op an ordinary chat started posts nothing, finished or failed", () => {
+    finish("op_inbox_chat_failed", "research", "sess-inbox-chat", "failed");
+    finish("op_inbox_chat_done", "app_build", "sess-inbox-chat", "succeeded");
+    expect(itemFor("op_inbox_chat_failed")).toEqual([]);
+    expect(itemFor("op_inbox_chat_done")).toEqual([]);
+  });
+
+  it("a personal agent's failed background op posts one needs-you job item linked to its chat and op", () => {
     finish("op_inbox_failed_1", "research", "sess-inbox-1", "failed");
     const items = itemFor("op_inbox_failed_1");
     expect(items).toHaveLength(1);

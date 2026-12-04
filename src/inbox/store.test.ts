@@ -111,6 +111,19 @@ describe("read, dismiss, resolve", () => {
     expect(store.markRead("nope")).toBe(false);
   });
 
+  it("dismissAll clears every item, needs-you ones too, but keeps an approval still waiting for its answer", () => {
+    const store = createInboxStore(file, clock);
+    store.post(info());
+    store.post(urgent());
+    const waiting = store.post({ kind: "approval", title: "Job wants to run bash", body: "why", needsYou: true }).item;
+    const answered = store.post({ kind: "approval", title: "Job wants to run git", body: "why", needsYou: true }).item;
+    store.resolve(answered.id);
+    expect(store.dismissAll()).toBe(3);
+    expect(store.list().map((i) => i.id)).toEqual([waiting.id]);
+    expect(store.counts()).toEqual({ unread: 1, needsYou: 1 });
+    expect(store.dismissAll()).toBe(0);
+  });
+
   it("resolve unpins a needs-you item and marks it read; it stays listed", () => {
     const store = createInboxStore(file, clock);
     const a = store.post(urgent()).item;

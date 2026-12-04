@@ -10,6 +10,7 @@ import type { IntegrationRegistry } from "../integrations/index.js";
 import { registerAgentLifecycleEvents, isOrchestratorChild, agentCompleteChatRow, type PendingAgentMeta } from "./handler-events-agent-result.js";
 import { registerHandlerEvents } from "./handler-events.js";
 import { inboxStore } from "../inbox/index.js";
+import { agentBindings } from "../session/agent-binding.js";
 import { writeOp } from "../ops/op-store.js";
 import type { GlobalFrame } from "../chat-ws/frames.js";
 import { setSessionPersister } from "../ops/session-bridge.js";
@@ -273,15 +274,33 @@ describe("registerHandlerEvents wiring", () => {
 describe("handler:agent-result — the user's inbox", () => {
   const itemFor = (runId: string) => inboxStore().list().filter((i) => i.kind === "job" && i.link?.agentId === runId);
 
-  it("a failed agent run posts a needs-you job item keyed to the run", async () => {
+  // Every agent a build's chat spawned, finished or failed, landed in the
+  // inbox as well as in the chat that spawned it (2026-12-03).
+  it("an agent a chat spawned reports in that chat, not the inbox, finished or failed", async () => {
     const h = harness();
     registerAgentLifecycleEvents({ eventBus: EventBus.getInstance(), ...h });
     await EventBus.emit("handler:agent-spawn", spawnEvent("run-inbox-1", null));
     await EventBus.emit("handler:agent-result", { agentId: "run-inbox-1", result: "could not reach the API", success: false });
-    expect(itemFor("run-inbox-1")).toEqual([expect.objectContaining({
-      needsYou: true, body: "could not reach the API", link: { agentId: "run-inbox-1", sessionId: CHAT },
+    await EventBus.emit("handler:agent-spawn", spawnEvent("run-inbox-1b", null));
+    await EventBus.emit("handler:agent-result", { agentId: "run-inbox-1b", result: "checked", success: true });
+    expect(itemFor("run-inbox-1")).toEqual([]);
+    expect(itemFor("run-inbox-1b")).toEqual([]);
+    expect(h.saved.length).toBeGreaterThan(0);
+  });
+
+  it("a personal agent's run posts a job item keyed to the run, a failure needing the user", async () => {
+    const h = harness();
+    registerAgentLifecycleEvents({ eventBus: EventBus.getInstance(), ...h });
+    agentBindings().set(CHAT, "agent-steve");
+    try {
+      await EventBus.emit("handler:agent-spawn", spawnEvent("run-inbox-steve", null));
+      await EventBus.emit("handler:agent-result", { agentId: "run-inbox-steve", result: "could not reach the API", success: false });
+    } finally {
+      agentBindings().unbind(CHAT);
+    }
+    expect(itemFor("run-inbox-steve")).toEqual([expect.objectContaining({
+      needsYou: true, body: "could not reach the API", link: { agentId: "run-inbox-steve", sessionId: CHAT },
     })]);
-    expect(itemFor("run-inbox-1")[0].title).toMatch(/^Agent .+ failed$/);
   });
 
   it("a finished run's item opens what the run built, resolved from its op", async () => {

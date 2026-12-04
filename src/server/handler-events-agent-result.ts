@@ -3,7 +3,7 @@ import { looksLikeClarificationRequest } from "../agents/result-guard.js";
 import type { AgentRun, AgentRunStore } from "../agent-store/index.js";
 import type { EventBus } from "../event-bus.js";
 import type { GlobalFrame } from "../chat-ws/frames.js";
-import { inboxJobResult } from "../inbox/producers.js";
+import { inboxJobResult, reportsInItsChat } from "../inbox/producers.js";
 import { resultUrlOfOp } from "../canonical-loop/public/op-facts.js";
 import { readOp } from "../ops/op-store.js";
 import { boundAgentOf } from "../session/agent-binding.js";
@@ -144,10 +144,11 @@ export function registerAgentLifecycleEvents(deps: {
       const status: AgentRun["status"] = explicitFailure || guardError ? "failed" : "succeeded";
       const errorField = explicitFailure ? evt.result : guardError;
       agentRunStore.save({ id: evt.agentId, parentAgentId: m.parentAgentId, sessionId: m.sessionId, name: m.name, role: m.role, task: m.task, systemPrompt: m.systemPrompt, status, output: [], result: evt.result || "", toolsUsed: m.toolsUsed, tokensUsed: evt.tokens || 0, startedAt: m.startedAt, completedAt: Date.now(), error: errorField, templateId: m.templateId || undefined, ...(evt.opId ? { opId: evt.opId } : {}) } as AgentRun);
-      // The user's inbox, keyed to the run. An orchestrator child inside a
-      // chat reports to its orchestrator, whose own op is what the user sees;
-      // an agent woken by another agent (no chat) reports to nobody else.
-      if (!(isOrchestratorChild(m) && m.sessionId)) {
+      // The user's inbox, keyed to the run. An agent spawned from one of the
+      // user's chats reports in that chat (the row below; an orchestrator
+      // child to its orchestrator), so only a personal agent's run and an
+      // agent woken by another agent (no chat) are posted here.
+      if (!reportsInItsChat(m.sessionId) && !(isOrchestratorChild(m) && m.sessionId)) {
         // Where the run's result opens (a built app, the newest document it
         // created): the same resolver the background-op card uses.
         const url = status === "succeeded" && evt.opId ? resultUrlOfOp(evt.opId, readOp(evt.opId)) : undefined;

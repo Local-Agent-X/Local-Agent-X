@@ -416,6 +416,7 @@
       <div id="inbox-tab-body" class="side-tab-body" style="display:none">
         <div class="browser-toolbar">
           <button type="button" class="artifact-filter" onclick="markAllInboxRead()">Mark all read</button>
+          <button type="button" class="artifact-filter" onclick="clearAllInbox()" title="Remove every notification except approvals still waiting for your answer">Clear all</button>
         </div>
         <div class="notif-list" id="notif-list"><div class="notif-empty">No notifications yet</div></div>
       </div>
@@ -2078,7 +2079,7 @@
 <script src="/js/protocols-archive.js"></script>
 <script src="/js/protocols-packs.js"></script>
 <script src="/js/protocols.js"></script>
-<script src="/js/notifications.js?v=v3"></script>
+<script src="/js/notifications.js?v=v4"></script>
 <script src="/js/inbox-agents.js?v=v3"></script>
 <script src="/js/inbox-reply.js?v=v1"></script>
 <script src="/js/inbox-draft-edit.js?v=v1"></script>

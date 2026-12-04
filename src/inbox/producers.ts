@@ -5,6 +5,7 @@
 // user's yes has its own builders in approvals.ts.
 
 import { postToInbox, resolveInboxWhere } from "./index.js";
+import { boundAgentOf } from "../session/agent-binding.js";
 import type { InboxFrom, InboxLink } from "./types.js";
 
 /** Whitespace collapsed to one line, cut at `max` characters. */
@@ -59,7 +60,20 @@ export function inboxAgentNote(n: { title: string; body: string }): boolean {
   return postToInbox({ kind: "agent-message", title: n.title, body: n.body, needsYou: true }) !== null;
 }
 
-export type JobOutcome = "completed" | "partial" | "failed" | "cancelled";
+/**
+ * Does a run that ended report in the chat that started it, and so stay out of
+ * the inbox? A background task or a spawned agent an agent started from one of
+ * the user's chats is told in that chat (the op's announcement, the agent's
+ * result row); posting it here as well filled the inbox with every step of an
+ * app build, finished and failed alike (2026-12-03). A personal agent's run
+ * (its chat or its background runs) is the user's own job and is posted, and
+ * so is a run with no chat at all.
+ */
+export function reportsInItsChat(sessionId: string | undefined): boolean {
+  return !!sessionId && boundAgentOf(sessionId) === undefined;
+}
+
+export type JobOutcome ="completed" | "partial" | "failed" | "cancelled";
 
 const OUTCOME_PHRASE: Record<JobOutcome, string> = {
   completed: "finished",

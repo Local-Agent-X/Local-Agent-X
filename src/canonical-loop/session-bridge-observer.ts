@@ -36,7 +36,7 @@ import { isHeadlessSession } from "../chat-ws/broadcast.js";
 import { suspendedWorkerStatus, suspensionLine, turnProgressLine } from "./live-workers.js";
 import { pushPendingNotification } from "../ops/pending-notifications.js";
 import { announceEndedOp } from "../ops/op-report-wake.js";
-import { inboxJobResult, runLabel } from "../inbox/producers.js";
+import { inboxJobResult, reportsInItsChat, runLabel } from "../inbox/producers.js";
 
 import { toSpokenCompletion, redirectAppliedRow, isSidebarSuppressedOpType } from "./session-bridge-extractors.js";
 import { recordCorrectionEvent, recordVerificationEvent } from "./session-bridge-verification.js";
@@ -249,8 +249,9 @@ function recordCanonicalEventWithSink(
           }
           // The user's inbox. A scheduled mission is posted by the cron
           // executor, which alone knows its quality-gate verdict; headless
-          // harness runs are not the user's jobs.
-          if (core && !isHeadlessSession(sessionId) && op?.type !== OP_TYPE.scheduledMission) {
+          // harness runs are not the user's jobs; an op a chat started is
+          // announced in that chat (above), not here too.
+          if (core && !isHeadlessSession(sessionId) && op?.type !== OP_TYPE.scheduledMission && !reportsInItsChat(sessionId)) {
             inboxJobResult({ label: runLabel("Background task", task), outcome: status, summary: persistedSummary, key: `op:${event.opId}`, link: { sessionId, opId: event.opId, ...(resultUrl ? { url: resultUrl } : {}) } });
           }
           if (core) {

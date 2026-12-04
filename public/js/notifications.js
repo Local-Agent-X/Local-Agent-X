@@ -220,6 +220,14 @@ function markAllInboxRead() {
   inboxAct('', 'read-all');
 }
 
+// Clear all: everything goes but an approval still waiting for its answer
+// (the server keeps those; src/inbox/store.ts dismissAll). The tab's own error
+// items go too.
+function clearAllInbox() {
+  _inboxLocal = [];
+  inboxAct('', 'dismiss-all');
+}
+
 // Where an item leads. Agent and issue views live on the Agents page (its
 // module sets the window.* openers); a scheduled run's session is hidden from
 // the chat list, so it opens Missions instead.

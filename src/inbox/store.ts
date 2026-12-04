@@ -40,6 +40,10 @@ export interface InboxStore {
   markRead(id: string): boolean;
   markAllRead(): number;
   dismiss(id: string): boolean;
+  /** The bell's Clear all: dismiss every visible item but an approval still
+   *  waiting for its answer, which clearing would leave its run parked with no
+   *  way to answer it. Returns how many went. */
+  dismissAll(): number;
   resolve(id: string): boolean;
   /** The chat the user's reply to this item opened (reply.ts): its Open goes
    *  there, and a second reply continues it. Marks the item read. */
@@ -194,6 +198,15 @@ export function createInboxStore(filePath: string, clock: () => number = Date.no
     dismiss: (id) => touch(id, (item, now) => {
       if (item.dismissedAt === undefined) item.dismissedAt = now;
       return true;
+    }),
+    dismissAll: () => mutate((items, now) => {
+      let count = 0;
+      for (const item of visible(items)) {
+        if (item.kind === "approval" && isPinned(item)) continue;
+        item.dismissedAt = now;
+        count++;
+      }
+      return count;
     }),
     resolve: (id) => touch(id, (item, now) => {
       if (item.resolvedAt === undefined) item.resolvedAt = now;

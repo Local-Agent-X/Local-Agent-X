@@ -4,6 +4,7 @@
 // POST /api/inbox/read          { id } → mark one read
 // POST /api/inbox/read-all      → mark every visible item read
 // POST /api/inbox/dismiss       { id } → hide it (soft; see src/inbox/store.ts)
+// POST /api/inbox/dismiss-all   → Clear all: hide everything but approvals still waiting
 // POST /api/inbox/resolve       { id } → the user dealt with it
 // POST /api/inbox/act           { id, action: "approve" | "decline" } → answer
 //                               an approval (src/inbox/approvals.ts)
@@ -72,6 +73,14 @@ export function mutateInbox(ctx: ServerContext, action: InboxMutation, id: strin
   if (action === "read_all") { store.markAllRead(); return broadcastChanged(ctx, action); }
   const applied = action === "read" ? store.markRead(id) : action === "dismiss" ? store.dismiss(id) : store.resolve(id);
   return applied ? broadcastChanged(ctx, action, id) : null;
+}
+
+/** The bell's Clear all (store `dismissAll`). Broadcast as a `dismiss` with no
+ *  id, which every client already reads as "ask for the list again" (the
+ *  phone contract's `stale`; the desktop reloads on any change). */
+export function clearInbox(ctx: ServerContext): ChangedFrame {
+  inboxStore().dismissAll();
+  return broadcastChanged(ctx, "dismiss");
 }
 
 /** Answer an approval. Approve runs the stored call as the unattended run
@@ -175,6 +184,13 @@ export const handleInboxRoutes: RouteHandler = async (method, url, req, res, ctx
   if (url.pathname === "/api/inbox/draft" || url.pathname === "/api/inbox/edit") {
     if (role !== "operator" && role !== "user") { json(403, { error: "Reading and changing a draft requires operator or user role" }); return true; }
     return handleDraftRoutes(method, url, req, ctx, json);
+  }
+
+  if (method === "POST" && url.pathname === "/api/inbox/dismiss-all") {
+    if (role !== "operator" && role !== "user") { json(403, { error: "Answering the inbox requires operator or user role" }); return true; }
+    const frame = clearInbox(ctx);
+    json(200, { ok: true, unread: frame.unread, needsYou: frame.needsYou });
+    return true;
   }
 
   const isAct = method === "POST" && url.pathname === "/api/inbox/act";

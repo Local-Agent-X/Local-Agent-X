@@ -113,6 +113,19 @@ describe("mutating POSTs", () => {
     expect(inboxStore().list().map((i) => i.id)).toEqual([plain.id]);
   });
 
+  // There was Mark all read and no way to clear the list (2026-12-03).
+  it("dismiss-all clears everything but an approval still waiting, and tells every client to re-list", async () => {
+    const { urgent } = seed();
+    inboxStore().post({ kind: "agent-message", title: "Ada needs you", body: "help", needsYou: true });
+    const r = await call("POST", "/api/inbox/dismiss-all");
+    expect(r.status).toBe(200);
+    expect(r.body).toMatchObject({ ok: true, unread: 1, needsYou: 1 });
+    expect(inboxStore().list().map((i) => i.id)).toEqual([urgent.id]);
+    // A dismiss with no id is the phone contract's "stale": ask for the list again.
+    expect(r.broadcastAll).toHaveBeenCalledWith({ type: "inbox_changed", action: "dismiss", unread: 1, needsYou: 1 });
+    expect((await call("POST", "/api/inbox/dismiss-all", undefined, "agent")).status).toBe(403);
+  });
+
   it("a missing id is 400 and an unknown id is 404, and neither broadcasts", async () => {
     seed();
     const missing = await call("POST", "/api/inbox/dismiss", {});

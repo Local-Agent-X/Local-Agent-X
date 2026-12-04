@@ -163,6 +163,13 @@ const MSYS_TMP_PATH = /^[/\\]tmp(?:[/\\](.*))?$/;
 // split-brain that silently 404'd / denied attachment reads. Do NOT re-inline
 // this logic at either callsite.
 export function resolveAgentPathFrom(workspace: string, p: string, sessionId?: string): string {
+  return resolveAgentPathIn(workspace, sessionId ? sessionWorkRoots.get(sessionId) : undefined, p);
+}
+
+/** The same resolution with the work root given, for a reader outside the
+ *  turn that knows the session's folder from its record (the Artifacts panel
+ *  opening a file a chat named by a path relative to its project). */
+export function resolveAgentPathIn(workspace: string, workRoot: string | undefined, p: string): string {
   const upload = mapUploadsRef(p);
   if (upload) return upload;
   const msysDrive = mapMsysDrivePath(p);
@@ -177,7 +184,6 @@ export function resolveAgentPathFrom(workspace: string, p: string, sessionId?: s
   if (p === "~") return homedir();
   if (p.startsWith("~/") || p.startsWith("~\\")) return resolve(homedir(), p.slice(2));
   if (isAbsolute(p)) return resolve(p);
-  const workRoot = sessionId ? sessionWorkRoots.get(sessionId) : undefined;
   if (workRoot) return resolve(workRoot, p);
   return resolve(workspace, stripWorkspacePrefix(p));
 }

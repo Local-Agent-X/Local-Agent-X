@@ -18,7 +18,8 @@ import { isSyntheticSessionId } from "../memory/synthetic-sessions.js";
 import { declaredPaths, pathSpecsForCall } from "../tool-registry.js";
 import { signServedMediaPath } from "../server/agent-file-links.js";
 import { workspaceRoot } from "../config.js";
-import { resolveAgentPathFrom } from "../workspace/paths.js";
+import { resolveAgentPathIn } from "../workspace/paths.js";
+import { sessionFolderFor } from "../session/project-folder.js";
 import { workspaceFilesAddress } from "../workspace/named-files.js";
 
 export interface ArtifactItem {
@@ -38,6 +39,11 @@ export interface ArtifactItem {
    *  Office file in its program). Added per response (it follows the token and
    *  the workspace), never cached. */
   openUrl?: string;
+  /** The session's project folder, where a path it named relative ("spec/plan.md")
+   *  lives: the tool resolved it there, not at the workspace root, so a /greenfield
+   *  plan in apps/<app>/spec/ opened "File not found" (2026-12-03). Kept for the
+   *  address, never sent. */
+  folder?: string;
 }
 
 const SERVED_MEDIA_REF = /^\/(?:images|videos|uploads)\/[^?#]+$/;
@@ -47,18 +53,19 @@ const SERVED_MEDIA_REF = /^\/(?:images|videos|uploads)\/[^?#]+$/;
  *  absolute path), resolved by the resolver the tool itself used; the panel only
  *  knew how to open /files/ refs, so a deck the agent made was a row that did
  *  nothing (2026-11-23). */
-function workspaceFilesUrl(ref: string, workspace: string): string | undefined {
+function workspaceFilesUrl(ref: string, workspace: string, folder: string | undefined): string | undefined {
   if (/^[a-z][a-z0-9+.-]*:\/\//i.test(ref) || ref.startsWith("/files/")) return undefined;
-  return workspaceFilesAddress(workspace, resolveAgentPathFrom(workspace, ref));
+  return workspaceFilesAddress(workspace, resolveAgentPathIn(workspace, folder, ref));
 }
 
 /** The item as sent, with what the UI opens for it. */
-function withOpenUrl(item: ArtifactItem, operatorToken: string, workspace: string): ArtifactItem {
+export function withOpenUrl(stored: ArtifactItem, operatorToken: string, workspace: string): ArtifactItem {
+  const { folder, ...item } = stored;
   if (SERVED_MEDIA_REF.test(item.ref)) {
     return { ...item, openUrl: `${item.ref}?sig=${signServedMediaPath(operatorToken, item.ref)}` };
   }
   if (item.type === "link") return item;
-  const openUrl = workspaceFilesUrl(item.ref, workspace);
+  const openUrl = workspaceFilesUrl(item.ref, workspace, folder);
   return openUrl ? { ...item, openUrl } : item;
 }
 
@@ -199,10 +206,11 @@ export const handleArtifactRoutes: RouteHandler = async (method, url, req, res, 
     }
     const session = ctx.sessionStore.load(meta.id);
     if (!session) continue;
+    const folder = sessionFolderFor({ id: meta.id, mode: session.mode, projectId: session.projectId, folder: session.folder });
     const items = extractSessionArtifacts(
       session.messages as ScanMessage[],
       { id: meta.id, title: meta.title, updatedAt: meta.updatedAt },
-    );
+    ).map((item) => (folder ? { ...item, folder } : item));
     scanCache.set(meta.id, { updatedAt: meta.updatedAt, items });
     all.push(...items);
     // A session read from disk is a synchronous parse: let other requests in.

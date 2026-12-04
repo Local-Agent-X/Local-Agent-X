@@ -36,12 +36,22 @@ export function reposOfSession(sessionId: string): string[] {
   return [...keys];
 }
 
+/** The folder a claimed path stands for when there are too many to list: at
+ *  most two folders deep, and never the file itself. Cutting every path to its
+ *  first two segments turned a file one folder down into a "folder"
+ *  (`spec/constitution.md/`, 2026-12-03). A file at the root stays itself. */
+function folderAreaOf(p: string): string {
+  const segments = p.split("/");
+  if (segments.length === 1) return p;
+  return segments.slice(0, Math.min(2, segments.length - 1)).join("/") + "/";
+}
+
 /** A holder's claims as a few areas: the files themselves when few, else
  *  their folders. */
 export function areasOf(h: HolderView): string[] {
   const paths = h.claims.map((c) => c.path);
   if (paths.length <= MAX_AREAS) return paths;
-  const dirs = [...new Set(paths.map((p) => p.split("/").slice(0, 2).join("/") + (p.includes("/") ? "/" : "")))];
+  const dirs = [...new Set(paths.map(folderAreaOf))];
   return dirs.length <= MAX_AREAS ? dirs : [...dirs.slice(0, MAX_AREAS), `+${dirs.length - MAX_AREAS} more`];
 }
 

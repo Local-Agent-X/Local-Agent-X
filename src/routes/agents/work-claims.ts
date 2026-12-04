@@ -79,15 +79,30 @@ export function rowsOfChat(sessionId: string, rows: WorkClaimRow[]): WorkClaimRo
   return rows.filter((r) => r.sessionId === sessionId || onSameErrand(r.sessionId, sessionId));
 }
 
+/** The sessions on the other end of a Code-mode handoff with `sessionId`: the
+ *  chat it was forked from, and the sessions forked from it. */
+export function handoffPartnersOf(sessionId: string, sessions: ReadonlyArray<{ id: string; forkedFrom?: string }>): Set<string> {
+  const partners = new Set<string>();
+  for (const s of sessions) {
+    if (s.forkedFrom === sessionId) partners.add(s.id);
+    if (s.id === sessionId && s.forkedFrom) partners.add(s.forkedFrom);
+  }
+  return partners;
+}
+
 /** The other agents working in the repos `sessionId` works in, each flagged
- *  when its claims overlap that session's: the strip a chat window shows. */
-export function othersInProjectOf(sessionId: string, names?: HolderNames): Array<WorkClaimRow & { clashesWithMe: boolean }> {
+ *  when its claims overlap that session's: the strip a chat window shows. A
+ *  handoff partner is left out while it is only between messages: the chat
+ *  that handed its work to this Code session is done with it, and listing it
+ *  read as a second agent the user never started (2026-12-03). One that is
+ *  working again is listed. */
+export function othersInProjectOf(sessionId: string, names?: HolderNames, handoffPartners: ReadonlySet<string> = new Set()): Array<WorkClaimRow & { clashesWithMe: boolean }> {
   const repos = new Set(reposOfSession(sessionId));
   const all = namedHolders(names);
   const here = all.filter((h) => repos.has(h.repoKey) && h.state !== "recent");
   const mine = here.filter((h) => h.sessionId === sessionId);
   return here
-    .filter((h) => h.sessionId !== sessionId)
+    .filter((h) => h.sessionId !== sessionId && !(handoffPartners.has(h.sessionId) && h.state !== "active"))
     .map((h) => ({ ...rowOf(h, all), clashesWithMe: !onSameErrand(h.sessionId, sessionId) && mine.some((m) => m.repoKey === h.repoKey && overlaps(h, m)) }));
 }
 
@@ -100,7 +115,7 @@ export const handleWorkClaimRoutes: RouteHandler = async (method, url, req, res,
   const names = holderNamesFrom(sessions);
   const holders = workClaimRows(names).filter((row) => row.state !== "recent");
   const forChat = session
-    ? { mine: rowsOfChat(session, holders), others: othersInProjectOf(session, names), ownCopy: ownCopyView(ctx, session, names), orchestrator: orchestratorView(ctx, session, sessions) }
+    ? { mine: rowsOfChat(session, holders), others: othersInProjectOf(session, names, handoffPartnersOf(session, sessions)), ownCopy: ownCopyView(ctx, session, names), orchestrator: orchestratorView(ctx, session, sessions) }
     : {};
   jsonResponse(res, 200, { holders, ...forChat }, req);
   return true;

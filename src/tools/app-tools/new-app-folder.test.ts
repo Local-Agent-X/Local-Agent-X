@@ -13,7 +13,7 @@ vi.mock("../../config.js", () => ({
   workspacePath: (...segments: string[]) => join(workspace, ...segments),
 }));
 
-const { appFolderStartedBy, appStartNote, onAppFolderStarted } = await import("./new-app-folder.js");
+const { appFolderStartedBy, appStartNote, bindToExistingAppFolder, onAppFolderStarted } = await import("./new-app-folder.js");
 const { appRootForSession, describeAppRoot } = await import("./app-root.js");
 const { appDesignBrief, resetDesignDeliveries } = await import("./design-gate.js");
 const { checkAppWrite } = await import("./write-guard.js");
@@ -64,6 +64,26 @@ describe("a chat's first app write", () => {
     expect(start.kit.skipped).toContain("AGENTS.md");
     expect(readFileSync(join(root, "AGENTS.md"), "utf-8")).toBe("mine");
     expect(appStartNote(start)).toMatch(/^Started workspace\/apps\/second\//);
+  });
+
+  it("binds a chat to an app folder made by hand first (git init), without landing the kit", () => {
+    const root = join(workspace, "apps", "android");
+    mkdirSync(join(root, ".git"), { recursive: true });
+    const file = join(root, "spec", "plan.md");
+    expect(appFolderStartedBy(file, sid)).toBeNull();
+    const note = bindToExistingAppFolder(file, sid);
+    expect(note).toContain("This chat now works in workspace/apps/android/");
+    expect(sessionWorkRootOf(sid)?.replace(/\\/g, "/")).toBe(root.replace(/\\/g, "/"));
+    expect(takeBoundFolder(sid)).toBe("apps/android");
+    expect(existsSync(join(root, "AGENTS.md"))).toBe(false);
+  });
+
+  it("leaves a chat that has a folder, and a write outside the apps, alone", () => {
+    setSessionWorkRoot(sid, join(workspace, "apps", "first"));
+    expect(bindToExistingAppFolder(join(workspace, "apps", "other", "a.md"), sid)).toBe("");
+    clearSessionWorkRoot(sid);
+    expect(bindToExistingAppFolder(join(workspace, "notes.md"), sid)).toBe("");
+    expect(sessionWorkRootOf(sid)).toBeFalsy();
   });
 });
 

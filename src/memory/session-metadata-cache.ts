@@ -31,6 +31,8 @@ export interface SessionMetadata {
   /** The chat this one was started from (a linked chat, a build lead): the
    *  sidebar lists it under that chat. */
   startedFrom?: string;
+  /** The chat this session was forked from (a Code-mode handoff's source). */
+  forkedFrom?: string;
   /** Deleted from the chat lists by the user; the transcript is kept (session/remove.ts). */
   removedAt?: number;
 }
@@ -65,6 +67,7 @@ export function metadataOf(session: Session): SessionMetadata {
     projectId: session.projectId,
     ...(sessionModeOf(session) === "code" ? { mode: "code" as const } : {}),
     ...(session.startedFrom ? { startedFrom: session.startedFrom } : {}),
+    ...(session.forkedFrom ? { forkedFrom: session.forkedFrom } : {}),
     ...(session.removedAt ? { removedAt: session.removedAt } : {}),
   };
 }

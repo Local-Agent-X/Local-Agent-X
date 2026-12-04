@@ -16,7 +16,7 @@
 import { applyProjectKit, type ApplyKitResult } from "../../app-scaffold/project-kit.js";
 import { detectProjectKind } from "../../app-scaffold/project-kind.js";
 import { bindSessionFolder } from "../../session/project-folder.js";
-import { appFolderIsNew, appIdOf, appRootAndRel, describeAppRoot } from "./app-root.js";
+import { appFolderIsNew, appIdOf, appRootAndRel, describeAppRoot, workspaceAppRootAndRel } from "./app-root.js";
 
 /** The app folder `filePath` would start, when that folder holds no files yet; null otherwise. */
 export function appFolderStartedBy(filePath: string, sessionId: string | undefined): string | null {
@@ -37,6 +37,21 @@ export function onAppFolderStarted(root: string, sessionId: string | undefined):
   const kind = detectProjectKind(root);
   const kit = applyProjectKit(root, { projectName: appIdOf(root), ...(kind.language === "unknown" ? { sourceRoot: "." } : {}) });
   return { root, bound, kit };
+}
+
+/**
+ * Bind a chat with no project folder to the workspace app a write landed in,
+ * when that folder was NOT new: one the agent made first by hand (`git init`,
+ * `mkdir`) holds files before the first write, so binding only on a new
+ * folder left that chat with no project, and every panel that reads "this
+ * chat's folder" (the Overview's documents, file links) found nothing
+ * (2026-12-03). The structure kit still lands only on a new folder, where it
+ * cannot collide with what is there. The note for the agent, or "".
+ */
+export function bindToExistingAppFolder(filePath: string, sessionId: string | undefined): string {
+  const parts = workspaceAppRootAndRel(filePath);
+  const bound = parts ? bindSessionFolder(sessionId, parts.root) : null;
+  return bound && parts ? `This chat now works in ${describeAppRoot(parts.root)}/: relative paths and bash start there.` : "";
 }
 
 /** What the agent is told on the write that started the app. */

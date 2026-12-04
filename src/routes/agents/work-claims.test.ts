@@ -8,7 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Op } from "../../ops/types.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { handleWorkClaimRoutes, othersInProjectOf, rowsOfChat, workClaimRows } from "./work-claims.js";
+import { handleWorkClaimRoutes, handoffPartnersOf, othersInProjectOf, rowsOfChat, workClaimRows } from "./work-claims.js";
 import { holderNamesFrom, recordClaims, taskTitle, _resetWorkClaimsForTest, _setWorkClaimsForTest } from "../../agency/work-claims.js";
 import { ownCopyView } from "./own-copy.js";
 import { clearSessionOwner, registerChildSessionOwner } from "../../browser/session-owner-registry.js";
@@ -44,6 +44,31 @@ describe("GET /api/work-claims rows", () => {
     const others = othersInProjectOf("chat-a");
     expect(others.map((o) => [o.displayName, o.clashesWithMe]).sort()).toEqual([["Docs", false], ["Fix STT", true]]);
     expect(othersInProjectOf("chat-elsewhere")).toEqual([]);
+  });
+
+  // Six spec files showed as "spec/constitution.md/", files drawn as folders.
+  it("shortens many claimed files to their folders, never a file with a slash", () => {
+    const files = ["constitution", "product", "architecture", "design", "ledger", "plan"].map((n) => join(repo, "spec", `${n}.md`));
+    recordClaims({ sessionId: "chat-many", opId: "op-m", paths: [...files, join(repo, "README.md"), join(repo, "app", "src", "main", "A.kt")], source: "written", displayName: "Many" });
+    const row = workClaimRows().find((r) => r.sessionId === "chat-many")!;
+    expect(row.areas.sort()).toEqual(["README.md", "app/src/", "spec/"]);
+  });
+
+  // "Continue in Code mode" left the source chat listed as "1 other agent
+  // here" in the Code session, idle and done with that work (2026-12-03).
+  it("leaves out a handoff partner between messages, and lists it once it works again", () => {
+    let sourceRunning = false;
+    _setWorkClaimsForTest({ dir: join(repo, "..", "holders2"), readOp: (id) => ({ id, lane: "interactive", status: id === "op-src" && !sourceRunning ? "completed" : "running", task: `task of ${id}`, canonical: { leaseExpiresAt: new Date(Date.now() + 60_000).toISOString() } }) as unknown as Op });
+    recordClaims({ sessionId: "fork-code", opId: "op-code", paths: [join(repo, "spec")], source: "written", displayName: "Code: habit" });
+    recordClaims({ sessionId: "chat-src", opId: "op-src", paths: [join(repo, "spec")], source: "written", displayName: "habit chat" });
+    const partners = handoffPartnersOf("fork-code", [{ id: "fork-code", forkedFrom: "chat-src" }, { id: "chat-src" }]);
+    expect([...partners]).toEqual(["chat-src"]);
+    expect(othersInProjectOf("fork-code").map((o) => o.displayName)).toEqual(["habit chat"]);
+    expect(othersInProjectOf("fork-code", undefined, partners)).toEqual([]);
+    expect([...handoffPartnersOf("chat-src", [{ id: "fork-code", forkedFrom: "chat-src" }])]).toEqual(["fork-code"]);
+    sourceRunning = true;
+    _resetRepoLocateCacheForTest();
+    expect(othersInProjectOf("fork-code", undefined, partners).map((o) => o.displayName)).toEqual(["habit chat"]);
   });
 
   // The panel's "This chat" view: the chat and the agents working for it.

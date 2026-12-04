@@ -6,6 +6,11 @@ vi.mock("../config.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../config.js")>()),
   workspaceRoot: () => WORKSPACE,
 }));
+// A session's project folder as session/project-folder.ts resolves it from the
+// record (that module checks the folder exists; this workspace is not on disk).
+vi.mock("../session/project-folder.js", () => ({
+  sessionFolderFor: (s: { folder?: string }) => (s.folder ? join(WORKSPACE, s.folder) : undefined),
+}));
 
 import { extractSessionArtifacts, handleArtifactRoutes } from "./artifacts.js";
 import { signServedMediaPath } from "../server/agent-file-links.js";
@@ -165,6 +170,25 @@ describe("GET /api/artifacts", () => {
       hosts: undefined,
       "outside.txt": undefined,
     });
+  });
+
+  // A /greenfield chat bound to apps/<app> wrote "spec/plan.md"; the row opened
+  // workspace/spec/plan.md, "File not found" (2026-12-03).
+  it("resolves a path the chat named relative to its project folder there, and never sends the folder", async () => {
+    const call = (name: string, args: Record<string, unknown>) => ({ function: { name, arguments: JSON.stringify(args) } });
+    const session = { id: "folder-s", title: "T", updatedAt: 1, folder: "apps/habit", messages: [{ role: "assistant", content: "", tool_calls: [
+      call("write", { path: "spec/plan.md", content: "x" }),
+    ] }] };
+    const ctx = {
+      config: { authToken: "tok-0123456789" },
+      sessionStore: { list: () => [session], load: () => session },
+    } as unknown as ServerContext;
+    let body = "";
+    const res = { writeHead() { return res; }, setHeader() {}, end(b: string) { body = b; } } as unknown as ServerResponse;
+    await handleArtifactRoutes("GET", new URL("http://127.0.0.1/api/artifacts?session=folder-s"), { headers: {} } as IncomingMessage, res, ctx, "operator" as never);
+    const [row] = JSON.parse(body).artifacts as Array<Record<string, unknown>>;
+    expect(row.openUrl).toBe("/files/apps/habit/spec/plan.md");
+    expect(row).not.toHaveProperty("folder");
   });
 
   // The tab opens on the chat on screen: one chat's artifacts, read without

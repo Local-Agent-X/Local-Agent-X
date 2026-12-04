@@ -14,7 +14,7 @@ import { fileNotFoundError } from "./edit-recovery.js";
 import { binaryContainerRejection, checkEditSyntax, syntaxRejectionMessage } from "./syntax-validate.js";
 import { checkHardcodedHomePath } from "./portable-path-check.js";
 import { checkAppWrite, writeGuardRejectionMessage } from "./app-tools/write-guard.js";
-import { appFolderStartedBy, appStartNote, onAppFolderStarted } from "./app-tools/new-app-folder.js";
+import { appFolderStartedBy, appStartNote, bindToExistingAppFolder, onAppFolderStarted } from "./app-tools/new-app-folder.js";
 import { appUrlHint, cardFileName, servedFileHint } from "./file-hints.js";
 import { connectorManifestWriteRejection } from "./connector-write-guard.js";
 import { buildImportAppendix, isJsFamilyFile } from "./read-imports.js";
@@ -280,7 +280,7 @@ export const writeTool: ToolDefinition = {
       // workspace (R4-19 write leg). The pre-dispatch gate already realpath-
       // confined this path; this closes the leaf-swap TOCTOU at the open.
       writeValidatedFile(filePath, toWrite);
-      const started = starting ? appStartNote(onAppFolderStarted(starting, sessionIdOf(args))) : "";
+      const started = starting ? appStartNote(onAppFolderStarted(starting, sessionIdOf(args))) : bindToExistingAppFolder(filePath, sessionIdOf(args));
       // Non-fatal portability nudge (the file already landed): a machine-specific
       // home path baked into portable source is the "works on my machine" bug.
       const portability = checkHardcodedHomePath(filePath, before, toWrite);

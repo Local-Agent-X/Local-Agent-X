@@ -22,6 +22,10 @@ export interface SessionMetaRow {
   mode?: ChatMode;
   /** The chat's bound folder, workspace-relative (session/project-folder.ts). */
   folder?: string;
+  /** The chat this session was forked from, a Code-mode handoff's source
+   *  (routes/sessions-fork.ts). Kept so the source chat, done with that work,
+   *  is not listed as another agent in the Code session's folder. */
+  forkedFrom?: string;
   /** When the user deleted it from the chat lists (session/remove.ts). */
   removedAt?: number;
 }

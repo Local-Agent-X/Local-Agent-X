@@ -30,7 +30,7 @@ import { applyTerminalEpilogue } from "./terminal-epilogue.js";
 import { runCompletionGates } from "./decide-outcome-run-gates.js";
 import { continuationVetoedTerminal } from "./continuation-guard.js";
 import type { GuardFire } from "./guard-fire.js";
-import { appendEmptyTurnTerminal, appendHonestTerminal, evaluateEmptyInteractiveTurn, redriveAnnouncedOnlyTurn } from "./empty-turn-termination.js";
+import { announcedOnlyOutcome, appendEmptyTurnTerminal, appendHonestTerminal, evaluateEmptyInteractiveTurn } from "./empty-turn-termination.js";
 import { appendMissingToolResults } from "./orphan-tool-results.js";
 import { evaluateCutOffTurn, trimCutOffText, unusableTurnTerminal } from "./cut-off-turn.js";
 import { evaluateMalformedToolCall } from "./malformed-tool-call.js";
@@ -253,20 +253,16 @@ export async function decideTurnOutcome(in_: DecideOutcomeInput): Promise<Decide
   // it.") would terminate here as a tool-less informational turn, leaving the
   // user with a promise and no work. Asked BEFORE the gate because a terminal
   // decision is never taken back; it queues one nudge per op and fires only
-  // when the op has dispatched nothing at all.
-  const announcedOnlyRedrive =
-    !middlewareAborted && !middlewareSuspended &&
-    redriveAnnouncedOnlyTurn({ op, turnIdx, assistantText, toolCalls });
-  // Every adapter reports a text-only turn as "done" (nothing outstanding), so
-  // the queued nudge must also take that "done" back, or it lands in the
-  // history and the op ends anyway: the owner saw "Your reply ended the turn on
-  // a step you would take yourself" and no step (2026-12-03). An error stays.
-  if (announcedOnlyRedrive && terminalReason === "done" && !adapterError) terminalReason = null;
+  // when the op has dispatched nothing at all. A re-drive also takes back the
+  // adapter's "done" (empty-turn-termination.ts announcedOnlyOutcome).
+  const announced = announcedOnlyOutcome({ op, turnIdx, assistantText, toolCalls, terminalReason,
+    middlewareBlocked: middlewareAborted || middlewareSuspended, adapterErrored: !!adapterError });
+  terminalReason = announced.terminalReason;
   if (
     terminalReason === null &&
     !middlewareAborted &&
     !middlewareSuspended &&
-    !announcedOnlyRedrive && !redriven &&
+    !announced.redrive && !redriven &&
     (modelSignaledDone || silentTerminates || noTools || mutationTerminates) &&
     assistantText.trim().length > 0
   ) {

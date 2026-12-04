@@ -163,6 +163,24 @@ export function redriveAnnouncedOnlyTurn(in_: AnnouncedOnlyTurnInput): boolean {
   return nudged;
 }
 
+/**
+ * decide-outcome's whole announced-only step: whether the turn is re-driven,
+ * and the terminal it carries on with. Every adapter reports a text-only turn
+ * as "done" (nothing outstanding), so a queued nudge must also take that
+ * "done" back, or it lands in the history and the op ends anyway: the owner
+ * saw "Your reply ended the turn on a step you would take yourself" and no
+ * step (2026-12-03). An adapter error, an abort or a suspend still wins.
+ */
+export function announcedOnlyOutcome(in_: AnnouncedOnlyTurnInput & {
+  terminalReason: "done" | "error" | null;
+  middlewareBlocked: boolean;
+  adapterErrored: boolean;
+}): { redrive: boolean; terminalReason: "done" | "error" | null } {
+  const redrive = !in_.middlewareBlocked && redriveAnnouncedOnlyTurn(in_);
+  const takeBack = redrive && in_.terminalReason === "done" && !in_.adapterErrored;
+  return { redrive, terminalReason: takeBack ? null : in_.terminalReason };
+}
+
 export interface EmptyInteractiveTurnInput {
   op: Op;
   turnIdx: number;

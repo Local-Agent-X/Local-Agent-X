@@ -135,6 +135,22 @@ export async function inventoryFigures(path: string): Promise<Figure[] | null> {
 }
 
 /**
+ * The files a figures check has work in: each one whose figures were listed
+ * and found, and each one this cannot list (the verifier picks its own values
+ * there). A file read and found to hold no figure, a spec or a plan, has
+ * nothing to hold against a source; checking it anyway sent a verifier off
+ * with no figures to look for and held the reply its full wait (2026-12-03).
+ */
+export async function filesWithFigures(paths: string[]): Promise<string[]> {
+  const out: string[] = [];
+  for (const path of paths) {
+    const figures = await inventoryFigures(path);
+    if (figures === null || figures.length > 0) out.push(path);
+  }
+  return out;
+}
+
+/**
  * How many figures a routine check covers: every one up to seven, then seven
  * plus a quarter of the rest (16 of 40, 31 of 100). The rest are checked when
  * the user asks, or every one from the start when they asked for that.

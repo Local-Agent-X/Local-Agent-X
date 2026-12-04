@@ -132,6 +132,8 @@ function textFor(status: FigureCheckStatus, mismatched: number, files: string[],
     case "corrected": return `Corrected ${some}${where}${beforeDone ? "" : " after this answer"} to match their sources.${restTail(coverage)}`;
     case "mismatch": return `${capitalized(some)}${where} ${mismatched === 1 ? "doesn't" : "don't"} match their sources and couldn't be corrected automatically. Ask me to go through them.${restTail(coverage)}`;
     case "confirmed": {
+      // Listed and found to hold none (figure-check-run.ts planFigureCheck).
+      if (coverage && coverage.total === 0) return `No figures${where} to check against their sources.`;
       if (!coverage || coverage.checked === 0) return `Checked the figures${where} against their sources: they match.`;
       const rest = coverage.total !== null && coverage.checked < coverage.total ? " Ask me to check the rest." : "";
       return `${checkedPhrase(coverage)}${where} against their sources: they match.${rest}`;

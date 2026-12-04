@@ -65,6 +65,14 @@ describe("what a check covers", () => {
     expect(all.batches.flatMap((b) => b.listed)).toHaveLength(40);
   });
 
+  it("a file read and found to hold no figure has nothing to check, not an open-ended pass", async () => {
+    const spec = join(laxDir, `spec-${passes.seq++}.md`);
+    writeFileSync(spec, "# Design\n\nLight background, blue accents, 1 tap to check in.\n");
+    const plan = await planFigureCheck([spec], "routine");
+    expect(plan.batches).toEqual([]);
+    expect(plan.total).toBe(0);
+  });
+
   it("after a correction, the routine re-check takes the corrected figure even when the share is already confirmed", async () => {
     const path = report(10);
     const ids = Array.from({ length: 10 }, (_, i) => `s${i + 1}#1`);

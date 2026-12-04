@@ -48,6 +48,12 @@ describe("the figures check's note on a reply", () => {
     expect(saved("chat-2")[0].text).toBe(text);
   });
 
+  it("a file listed and found to hold no figures says so, not that they match", () => {
+    figureCheckStarted("chat-none", ["/w/spec.md"]);
+    figureCheckUpdate("chat-none", "confirmed", 0, { checked: 0, total: 0 });
+    expect(saved("chat-none")[0].text).toBe("No figures in spec.md to check against their sources.");
+  });
+
   it("a result with no check on record (a restart in between) still lands, as a fresh note", () => {
     figureCheckUpdate("chat-3", "corrected", 1);
     expect(saved("chat-3")).toEqual([expect.objectContaining({ status: "corrected", text: "Corrected 1 figure after this answer to match their sources." })]);

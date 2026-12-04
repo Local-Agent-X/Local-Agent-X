@@ -50,6 +50,7 @@ import { readOp } from "../ops/op-store.js";
 import { listOpsForSession } from "../ops/session-bridge.js";
 import type { Op } from "../ops/types.js";
 import { awaitFigureCheck, figureCheckStarted, figureCheckUpdate } from "./figure-check-note.js";
+import { filesWithFigures } from "./figure-inventory.js";
 
 import { createLogger } from "../logger.js";
 import { OP_TYPE } from "../ops/op-types.js";
@@ -155,7 +156,6 @@ function submitter(): VerificationSubmitter {
 	return submitterOverride
 		?? (async (input) => (await import("./figure-check-run.js")).startFigureCheck(input));
 }
-
 /** Current on-disk signature for one deliverable, or null when it is gone or
  *  unreadable (a vanished file is not currently verifiable — dropped from the
  *  set rather than guessed at). */
@@ -273,7 +273,7 @@ export const CHECK_BEFORE_DONE_WAIT_MS = 180_000;
 export async function checkBeforeDone(
 	sessionId: string, parentOp: Op, current: Map<string, string>, delta: string[],
 	opts: { timeoutMs?: number; signal?: AbortSignal; scope?: FigureCheckScope } = {},
-): Promise<"checked" | "timed-out" | "not-submitted"> {
+): Promise<"checked" | "timed-out" | "not-submitted" | "no-figures"> {
 	const armed = DEBOUNCED.get(sessionId);
 	const changed = new Set(delta);
 	if (armed) {
@@ -281,10 +281,13 @@ export async function checkBeforeDone(
 		DEBOUNCED.delete(sessionId);
 		for (const path of armed.changed) if (artifactSignature(path) !== null) changed.add(path);
 	}
-	const deliverables = [...changed];
 	// Merged, not replaced: a check of one file the user asked for must not
 	// forget that the session's other deliverables were checked.
 	VERIFIED_ARTIFACTS.set(sessionId, new Map([...(VERIFIED_ARTIFACTS.get(sessionId) ?? []), ...current]));
+	const deliverables = await filesWithFigures([...changed]);
+	// Nothing in them to hold against a source: the "done" is not held, and
+	// the files count as checked so the turn's own ending finds nothing new.
+	if (deliverables.length === 0) return "no-figures";
 	PENDING_VERIFIER_SESSIONS.add(sessionId);
 	const result = awaitFigureCheck(sessionId, opts.timeoutMs ?? CHECK_BEFORE_DONE_WAIT_MS, opts.signal);
 	figureCheckStarted(sessionId, deliverables, true);

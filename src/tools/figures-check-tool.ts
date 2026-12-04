@@ -16,6 +16,7 @@ import { resolveAgentPath } from "../workspace/paths.js";
 const RESULT_TEXT: Record<string, string> = {
   off: "The figures check is turned off in Settings (verify deliverables), so nothing was checked. Tell the user.",
   "no-files": "None of those files exists, so nothing was checked.",
+  "no-figures": "Those files hold no figures (amounts, percentages, measurements) to check against a source, so nothing was checked.",
   busy: "A figures check is already running in this chat. Its result lands on the reply's note; try again once it has.",
   "not-submitted": "The check could not start (no model was available to run it). Tell the user the figures were not checked.",
 };

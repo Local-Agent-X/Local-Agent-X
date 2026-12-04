@@ -72,7 +72,9 @@ export async function planFigureCheck(deliverables: string[], scope: FigureCheck
   let total: number | null = 0;
   for (const path of deliverables) {
     const figures = await inventoryFigures(path);
-    if (!figures || figures.length === 0) { unlisted.push(path); total = null; continue; }
+    if (!figures) { unlisted.push(path); total = null; continue; }
+    // Read and found to hold none: nothing to check (filesWithFigures).
+    if (figures.length === 0) continue;
     if (total !== null) total += figures.length;
     const ledger = scope === "all" ? new Map<string, boolean>() : figureLedger(path);
     const confirmed = figures.filter((f) => ledger.get(f.id) === true).length;

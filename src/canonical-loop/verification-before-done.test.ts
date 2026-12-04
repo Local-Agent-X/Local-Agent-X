@@ -108,6 +108,42 @@ describe("a turn that built a deck from outside figures", () => {
     expect(deliverablesToCheck(turn, sessionId, { includeCorrection: true })).toBeNull();
   });
 
+  // 2026-12-03: a /greenfield turn wrote spec files with no figures in them and
+  // its "done" waited the full three minutes, twice, for a verifier with
+  // nothing to look for.
+  it("a turn whose files hold no figures is not held, checked or noted", async () => {
+    const sessionId = session();
+    const spec = join(work, `product-${seq++}.md`);
+    writeFileSync(spec, "# Product\n\nOpen the app to see today's habits and the last 7 days.\n\n| File | Kind |\n|---|---|\n| 01-first-launch.md | checkable |\n");
+    recordExternalIngestion(sessionId, "https://example.com/android-guide", "web_fetch");
+    recordTaskArtifact(sessionId, spec);
+    const turn = op("chat_turn", sessionId);
+    const started = Date.now();
+    expect(await checkFiguresBeforeDone(turn)).toBe("no-figures");
+    expect(Date.now() - started).toBeLessThan(1_000);
+    expect(submitted).toEqual([]);
+    expect(readReplyNotes(join(laxDir, "sessions"), sessionId)).toEqual([]);
+    // Counted as checked: the turn's own ending finds nothing new to check.
+    expect(deliverablesToCheck(turn, sessionId, { includeCorrection: true })).toBeNull();
+  });
+
+  it("a file with a figure in it is still checked beside one with none", async () => {
+    const sessionId = session();
+    const spec = join(work, `plan-${seq++}.md`);
+    const sheet = join(work, `prices-${seq++}.md`);
+    writeFileSync(spec, "# Plan\n\nWrite the specs, then build.\n");
+    writeFileSync(sheet, "# Prices\n\nThe board costs $1,200 and draws 45 W.\n");
+    recordExternalIngestion(sessionId, "https://example.com/prices", "web_fetch");
+    recordTaskArtifact(sessionId, spec);
+    recordTaskArtifact(sessionId, sheet);
+    const turn = op("chat_turn", sessionId);
+    const done = checkFiguresBeforeDone(turn);
+    await new Promise((r) => setTimeout(r, 20));
+    expect(submitted).toEqual([{ sessionId, deliverables: [sheet] }]);
+    figureCheckUpdate(sessionId, "confirmed");
+    expect(await done).toBe("checked");
+  });
+
   it("takes over a check already waiting for the chat to go quiet, and covers its files", async () => {
     const { sessionId, deck } = deckSession();
     const earlier = join(work, "sheet.xlsx");

@@ -226,7 +226,7 @@ export function deliverablesToCheck(op: Op, sessionId: string | undefined, opts:
  * so the reply the user reads covers the checked file. Returns what happened,
  * or "skipped" when nothing was due.
  */
-export async function checkFiguresBeforeDone(op: Op, signal?: AbortSignal): Promise<"checked" | "timed-out" | "not-submitted" | "skipped"> {
+export async function checkFiguresBeforeDone(op: Op, signal?: AbortSignal): Promise<"checked" | "timed-out" | "not-submitted" | "no-figures" | "skipped"> {
 	try {
 		const due = deliverablesToCheck(op, getSessionForOp(op.id));
 		if (!due) return "skipped";
@@ -239,7 +239,7 @@ export async function checkFiguresBeforeDone(op: Op, signal?: AbortSignal): Prom
 
 /** What a check the user asked for came to, and the note it left on the reply. */
 export interface RequestedFigureCheck {
-	result: "checked" | "timed-out" | "not-submitted" | "busy" | "off" | "no-files";
+	result: "checked" | "timed-out" | "not-submitted" | "no-figures" | "busy" | "off" | "no-files";
 	note: string | null;
 }
 

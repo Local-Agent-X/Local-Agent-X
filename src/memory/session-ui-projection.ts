@@ -9,6 +9,7 @@
 import type { ChatCompletionMessageParam } from "openai/resources/chat/completions.js";
 import type { Session, ToolBlockRecord, ToolResultStatus } from "../types.js";
 import { isHarnessRow } from "../harness-rows.js";
+import { isSlashCommandExpansion, userAuthoredRequest } from "../slash-commands.js";
 import { parseResultHeader } from "../tools/result-helpers.js";
 import { messageProvenance } from "./session-message-provenance.js";
 import { filesNamedInReply } from "../workspace/named-files.js";
@@ -160,8 +161,16 @@ export function projectSessionForUI(session: Session): Session {
       // activity bar) before pushing the prompt.
       flushTurn();
       const at = saidAt(m);
+      // A slash command is stored as its expansion (the whole skill body the
+      // model follows); the chat shows what the user typed, "/greenfield ...".
+      const typed = typeof m.content === "string" && isSlashCommandExpansion(m.content)
+        ? userAuthoredRequest(m.content) : undefined;
       // A copy: the stored message is what providers are sent.
-      messages.push(at === undefined ? m : ({ ...m, _at: at } as ChatCompletionMessageParam));
+      messages.push(at === undefined && typed === undefined ? m : ({
+        ...m,
+        ...(typed === undefined ? {} : { content: typed }),
+        ...(at === undefined ? {} : { _at: at }),
+      } as ChatCompletionMessageParam));
       continue;
     }
     if (m.role === "assistant") {

@@ -3,12 +3,13 @@ import { forwardRetryNotice, withTransportRetry } from "./transport-retry.js";
 import type { TransportRetryNotice } from "./anthropic/types.js";
 import type { AdapterReport } from "../adapter-contract.js";
 import { ProviderHttpError } from "../../provider-error.js";
+import { STREAM_CLOSED_STOP } from "../../providers/adapter/types.js";
 
 // A minimal TransportEvent-shaped union for the test.
 type Ev =
   | { type: "text"; delta: string }
   | { type: "tool_call"; id: string; name: string; arguments: string }
-  | { type: "done" }
+  | { type: "done"; stopReason?: string }
   | { type: "error"; code: string; message: string; retryable?: boolean; statusCode?: number; retryAfterMs?: number; providerCode?: string };
 
 /**
@@ -327,7 +328,7 @@ describe("withTransportRetry, a request refused for its images (invariant 6)", (
     const factory = () => (async function* () {
       calls++;
       if (calls === 1) throw new ProviderHttpError("Ollama error 400: this model is missing data required for image input", { statusCode: 400 });
-      yield { type: "done" } as Ev;
+      yield { type: "done", stopReason: "end_turn" } as Ev;
     })();
     const out = await collect(withTransportRetry(factory, { label: "t", delay: noDelay, repair: async () => SAID }));
     expect(calls).toBe(2);
@@ -347,6 +348,59 @@ describe("withTransportRetry, a request refused for its images (invariant 6)", (
     const factory = () => (async function* (): AsyncGenerator<Ev> { throw refusal; })();
     const repair = async (): Promise<string | null> => { throw new Error("Cannot find module 'sharp'"); };
     await expect(collect(withTransportRetry(factory, { label: "t", delay: noDelay, repair }))).rejects.toBe(refusal);
+  });
+});
+
+// 2026-12-03: ChatGPT sent two empty streams in a row and the turn ended on
+// "the sign-in expired"; the next message worked. Each provider's shape of a
+// stream that ended before replying: Anthropic's and Gemini's transports leave
+// the stop unset, the Responses lanes (ChatGPT, xAI), the OpenAI-compatible
+// endpoints and Ollama say STREAM_CLOSED_STOP.
+describe("withTransportRetry, a stream that closes before replying (invariant 7)", () => {
+  type DoneEv = { type: "done"; stopReason?: string };
+  const closedBy: Array<[string, DoneEv]> = [
+    ["anthropic", { type: "done" }],
+    ["gemini", { type: "done" }],
+    ["codex", { type: "done", stopReason: STREAM_CLOSED_STOP }],
+    ["xai-responses", { type: "done", stopReason: STREAM_CLOSED_STOP }],
+    ["openai-compat", { type: "done", stopReason: STREAM_CLOSED_STOP }],
+    ["ollama", { type: "done", stopReason: STREAM_CLOSED_STOP }],
+  ];
+
+  it.each(closedBy)("re-sends a %s stream that closed with nothing, and takes the reply", async (_provider, closed) => {
+    const { factory, calls } = scripted([[closed as Ev], [{ type: "text", delta: "hi" }, { type: "done" }]]);
+    const out = await collect(withTransportRetry(factory, { label: "t", delay: noDelay }));
+    expect(calls()).toBe(2);
+    expect(out).toEqual([notice(2, "network"), { type: "text", delta: "hi" }, { type: "done" }]);
+  });
+
+  it.each(closedBy)("out of tries, the %s stream's done says the stream closed", async (_provider, closed) => {
+    const { factory, calls } = scripted([[closed as Ev]]);
+    const out = await collect(withTransportRetry(factory, { label: "t", delay: noDelay }));
+    expect(calls()).toBe(3);
+    expect(out.at(-1)).toEqual({ ...closed, stopReason: STREAM_CLOSED_STOP });
+  });
+
+  it("a reply that ended cleanly with nothing to say is not re-sent", async () => {
+    const { factory, calls } = scripted([[{ type: "done", stopReason: "end_turn" } as Ev]]);
+    await collect(withTransportRetry(factory, { label: "t", delay: noDelay }));
+    expect(calls()).toBe(1);
+  });
+
+  it("the done after a forwarded error is not a closed stream", async () => {
+    const { factory, calls } = scripted([[{ type: "error", code: "auth", message: "401 invalid api key" }, { type: "done" }]]);
+    const out = await collect(withTransportRetry(factory, { label: "t", delay: noDelay }));
+    expect(calls()).toBe(1);
+    expect(out.at(-1)).toEqual({ type: "done" });
+  });
+
+  it("an aborted turn's empty done is passed through, not re-sent", async () => {
+    const ctl = new AbortController();
+    ctl.abort();
+    const { factory, calls } = scripted([[{ type: "done" }]]);
+    const out = await collect(withTransportRetry(factory, { label: "t", delay: noDelay, signal: ctl.signal }));
+    expect(calls()).toBe(1);
+    expect(out).toEqual([{ type: "done" }]);
   });
 });
 

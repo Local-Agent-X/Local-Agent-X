@@ -17,7 +17,7 @@
  * provider after a mid-chat switch.
  */
 import { randomBytes } from "node:crypto";
-import type { StreamChunk } from "../adapter/types.js";
+import { endOfStreamStop, type StreamChunk } from "../adapter/types.js";
 
 interface ChatLine {
   message?: {
@@ -81,7 +81,7 @@ export async function* parseOllamaChatStream(
 ): AsyncIterable<StreamChunk> {
   const calls: Array<{ id: string; name: string; arguments: string }> = [];
   const seenIds = new Set<string>();
-  let stopReason = "end_turn";
+  let stopReason = ""; // set by the done line (endOfStreamStop)
   let firstTokenMs: number | undefined;
   let usage: { promptTokens: number; completionTokens: number; cachedTokens?: number } | null = null;
 
@@ -127,5 +127,6 @@ export async function* parseOllamaChatStream(
 
   for (const c of calls) yield { type: "tool_call", ...c };
   if (usage) yield { type: "usage", ...usage };
-  yield { type: "done", stopReason, ...(firstTokenMs !== undefined ? { firstTokenMs } : {}) };
+  // Nothing came and no done line closed it: the stream dropped (transport-retry.ts invariant 7).
+  yield { type: "done", stopReason: endOfStreamStop(stopReason, firstTokenMs !== undefined), ...(firstTokenMs !== undefined ? { firstTokenMs } : {}) };
 }

@@ -1647,14 +1647,18 @@ describe("decideTurnOutcome — interactive fully-empty turns terminate (no maxT
   // An expired ChatGPT sign-in comes back as an empty stream, not a 401
   // (2026-06-15). The Codex adapter used to say so itself after two retries;
   // the turn loop owns the empty turn now, and its terminal keeps the hint.
-  it("(e) a stream that closed with no response is re-driven once, then ends naming the sign-in", async () => {
+  // 2026-12-03: it asserted the sign-in had expired when the next message
+  // worked; it now says to send again first, and names the sign-in second.
+  it("(e) a stream that closed with no response is re-driven once, then ends saying to send again, then reconnect", async () => {
     const closed = { adapterTerminalReason: "done" as const, modelSignaledDone: false, providerStop: STREAM_CLOSED_STOP };
     const r1 = await decideTurnOutcome(empty(closed));
     expect(r1.terminalReason).toBeNull();
     expect(assistantTexts(r1)).toEqual([]);
     const r2 = await decideTurnOutcome(empty(closed));
     expect(r2.terminalReason).toBe("done");
-    expect(assistantTexts(r2).join(" ")).toMatch(/closed the stream without sending a response.*sign-in.*expired.*reconnect/i);
+    const said = assistantTexts(r2).join(" ");
+    expect(said).toMatch(/closed the connection without replying.*Send your message again.*sign-in may have lapsed.*reconnect/i);
+    expect(said).not.toMatch(/usually means the sign-in session expired/i);
   });
 
   it("(d) a WORKER turn keeps the adapter's done as-is", async () => {

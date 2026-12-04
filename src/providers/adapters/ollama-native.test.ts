@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { ProviderRequest, StreamChunk } from "../adapter/types.js";
+import { STREAM_CLOSED_STOP, type ProviderRequest, type StreamChunk } from "../adapter/types.js";
 import type { ThinkingSpec } from "../../local-runtimes/types.js";
 import { OllamaNativeAdapter, thinkFor } from "./ollama-native.js";
 import { parseOllamaChatStream } from "./ollama-native-stream.js";
@@ -260,6 +260,18 @@ describe("OllamaNativeAdapter stream", () => {
     for (const c of calls) expect(c.id).toMatch(/^[A-Za-z0-9_-]+$/);
     expect(JSON.parse(calls[0].arguments)).toEqual({ path: "a" });
     expect(chunks.at(-1)).toMatchObject({ type: "done", stopReason: "tool_calls" });
+  });
+
+  // 2026-12-03: an empty stream that dropped read as a clean, empty end_turn,
+  // so the transport retry never re-sent it (transport-retry.ts invariant 7).
+  it("a stream that ends with nothing and no done line is a closed stream", async () => {
+    responses.push(() => ndjson([]));
+    expect((await collect(req())).at(-1)).toMatchObject({ type: "done", stopReason: STREAM_CLOSED_STOP });
+  });
+
+  it("a done line with nothing in it is still the model's own end", async () => {
+    responses.push(() => ndjson([done()]));
+    expect((await collect(req())).at(-1)).toMatchObject({ type: "done", stopReason: "stop" });
   });
 
   it("maps done_reason length", async () => {

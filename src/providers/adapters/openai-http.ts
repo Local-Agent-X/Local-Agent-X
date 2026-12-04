@@ -11,7 +11,7 @@
 
 import OpenAI, { type ClientOptions } from "openai";
 import { BaseAdapter } from "../adapter/base-adapter.js";
-import type { ProviderRequest, StreamChunk } from "../adapter/types.js";
+import { endOfStreamStop, type ProviderRequest, type StreamChunk } from "../adapter/types.js";
 import { toOpenAITools } from "../shared/tool-shape.js";
 import { hasNoToolSupport, markNoToolSupport, hasParamUnsupported, markParamUnsupported } from "../types.js";
 import { createLogger } from "../../logger.js";
@@ -322,7 +322,7 @@ export class OpenAIHttpAdapter extends BaseAdapter {
     let completionTokens = 0;
     let cachedTokens = 0;
     let firstTokenMs: number | undefined;
-    let stopReason = "end_turn";
+    let stopReason = ""; // the wire's finish_reason, once it sends one (endOfStreamStop)
     const toolBuf: { id: string; name: string; arguments: string }[] = [];
 
     try {
@@ -385,7 +385,9 @@ export class OpenAIHttpAdapter extends BaseAdapter {
     if (promptTokens || completionTokens) {
       yield { type: "usage", promptTokens, completionTokens, cachedTokens };
     }
-    yield { type: "done", stopReason, ...(firstTokenMs !== undefined ? { firstTokenMs } : {}) };
+    // Nothing came and no finish_reason closed it: the stream dropped, which
+    // the turn's transport retry re-sends (transport-retry.ts invariant 7).
+    yield { type: "done", stopReason: endOfStreamStop(stopReason, firstTokenMs !== undefined), ...(firstTokenMs !== undefined ? { firstTokenMs } : {}) };
   }
 }
 

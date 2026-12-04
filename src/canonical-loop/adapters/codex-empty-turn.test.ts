@@ -38,9 +38,11 @@ async function run(events: Array<Record<string, unknown>>) {
 }
 
 describe("CodexAdapter leaves empty and cut-off turns to the turn loop", () => {
-  it("a stream that closed with no response is streamed once and reported with its stop, not as an error", async () => {
+  // The transport re-sends the same request (transport-retry.ts invariant 7);
+  // the adapter adds no re-run of its own and reports the stop as it came.
+  it("a stream that closed with no response is re-sent by the transport, then reported with its stop, not as an error", async () => {
     const { transport, reports, result, stopReason } = await run([{ type: "done", stopReason: STREAM_CLOSED_STOP }]);
-    expect(transport.calls).toBe(1);
+    expect(transport.calls).toBe(3);
     expect(reports.some((r) => r.kind === "error")).toBe(false);
     expect(result.terminalReason).toBe("done");
     expect(stopReason).toBe(STREAM_CLOSED_STOP);

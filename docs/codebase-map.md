@@ -13,7 +13,7 @@ code lines (comments and blank lines are free; tiers, not raw counts, so trivial
 *Oversized*: non-test files over 350 code lines and functions (`file#function`) over 100 of
 their own — the source-hygiene caps; each is held at its size in `.code-size-ratchet`.
 
-**Totals:** 83 top-level dirs · 83 live · 0 with no live importer · 2432 non-test source files · 51 oversized · 292 nearing the size cap.
+**Totals:** 83 top-level dirs · 83 live · 0 with no live importer · 2432 non-test source files · 51 oversized · 293 nearing the size cap.
 
 ## Live directories (by how wired-in they are)
 
@@ -27,7 +27,7 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/workspace/` | 106 | 4 | M |  |
 | `src/canonical-loop/` | 104 | 317 | XL | 6 |
 | `src/util/` | 100 | 5 | S |  |
-| `src/providers/` | 85 | 30 | L | 1 |
+| `src/providers/` | 86 | 30 | L | 1 |
 | `src/memory/` | 77 | 166 | XL | 1 |
 | `src/data-lineage/` | 69 | 12 | L |  |
 | `src/browser/` | 60 | 100 | XL | 4 |
@@ -497,6 +497,7 @@ job. Comments are free: never cut them to fit.
 - `src/canonical-loop/adapters/codex.ts#consume` — 70+ own code lines (cap 100)
 - `src/canonical-loop/adapters/gemini-native.ts#GeminiNativeAdapter.runTurn` — 70+ own code lines (cap 100)
 - `src/canonical-loop/adapters/openai-compat/canonical-to-chat-param.ts#canonicalToChatParam` — 70+ own code lines (cap 100)
+- `src/canonical-loop/adapters/transport-retry.ts#withTransportRetry` — 70+ own code lines (cap 100)
 - `src/canonical-loop/chat-runner/register-adapter.ts#registerAdapterForChat` — 70+ own code lines (cap 100)
 - `src/canonical-loop/chat-tool-dispatcher.ts#shapeCallResult` — 70+ own code lines (cap 100)
 - `src/canonical-loop/container-execution-backend.ts#ContainerExecutionBackend.launchOrReattach` — 70+ own code lines (cap 100)

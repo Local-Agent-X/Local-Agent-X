@@ -12,7 +12,7 @@ import {
   isStreamOptionsRejection,
 } from "./openai-param-rejections.js";
 import { markParamUnsupported } from "../types.js";
-import type { ProviderRequest, StreamChunk } from "../adapter/types.js";
+import { STREAM_CLOSED_STOP, type ProviderRequest, type StreamChunk } from "../adapter/types.js";
 
 const createMock = vi.fn();
 const clientOptions = vi.fn();
@@ -90,6 +90,30 @@ describe("the client makes one attempt per call", () => {
     createMock.mockResolvedValueOnce(fakeStream());
     await collect(baseReq());
     expect(clientOptions).toHaveBeenLastCalledWith(expect.objectContaining({ maxRetries: 0, timeout: 2_147_483_647 }));
+  });
+});
+
+// 2026-12-03: an empty stream that dropped read as a clean, empty end_turn,
+// so the transport retry never re-sent it (transport-retry.ts invariant 7).
+describe("a stream that ends before replying", () => {
+  const streamOf = (chunks: unknown[]) => ({
+    controller: { abort: vi.fn() },
+    async *[Symbol.asyncIterator]() { for (const c of chunks) yield c; },
+  });
+
+  it("with nothing and no finish_reason, is a closed stream", async () => {
+    createMock.mockResolvedValueOnce(streamOf([]));
+    expect((await collect(baseReq())).at(-1)).toMatchObject({ type: "done", stopReason: STREAM_CLOSED_STOP });
+  });
+
+  it("with a finish_reason and nothing else, is the model's own end", async () => {
+    createMock.mockResolvedValueOnce(streamOf([{ choices: [{ delta: {}, finish_reason: "stop" }] }]));
+    expect((await collect(baseReq())).at(-1)).toMatchObject({ type: "done", stopReason: "stop" });
+  });
+
+  it("with text and no finish_reason, keeps end_turn: the text is the reply", async () => {
+    createMock.mockResolvedValueOnce(streamOf([{ choices: [{ delta: { content: "hi" } }] }]));
+    expect((await collect(baseReq())).at(-1)).toMatchObject({ type: "done", stopReason: "end_turn" });
   });
 });
 

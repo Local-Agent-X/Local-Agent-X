@@ -96,11 +96,23 @@ export type StreamChunk =
 
 /**
  * A done chunk's stop when the provider's stream ended without the provider's
- * own terminal event, so no stop reason was given. With nothing in the turn,
- * that is how an expired ChatGPT sign-in looks (an empty stream, not a 401),
- * and the turn loop's empty-turn terminal says so (empty-turn-termination.ts).
+ * own terminal event, so no stop reason was given. With nothing in the turn it
+ * is a dropped stream: the transport retry re-sends it (transport-retry.ts
+ * invariant 7), and if every try comes back empty the turn loop's empty-turn
+ * terminal says to send again, then to reconnect (empty-turn-termination.ts).
+ * A lapsed ChatGPT sign-in can look like this too (an empty stream, not a 401).
  */
 export const STREAM_CLOSED_STOP = "stream_closed";
+
+/**
+ * How a stream ended, for a wire whose end is a field it may never send
+ * (OpenAI-compatible finish_reason, Ollama's done line): the reason it gave
+ * (or "abort"), else end_turn when the model sent something, else
+ * STREAM_CLOSED_STOP. `seen` is "" until the wire names one.
+ */
+export function endOfStreamStop(seen: string, gotOutput: boolean): string {
+  return seen || (gotOutput ? "end_turn" : STREAM_CLOSED_STOP);
+}
 
 /**
  * Tool call as emitted in the final response (when not streaming

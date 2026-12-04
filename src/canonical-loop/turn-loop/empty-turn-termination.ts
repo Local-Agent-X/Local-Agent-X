@@ -39,11 +39,14 @@ function userMessageWaiting(op: Op): boolean {
   return !!sessionId && hasInjects(sessionId);
 }
 
-/** The empty turn's terminal when the provider sent no response at all — on
- *  ChatGPT/OpenAI sign-in that is an expired or rotated session (signing in
- *  on another device), which comes back as an empty stream, not a 401. */
+/** The empty turn's terminal when the provider sent no response at all, after
+ *  the transport retried it (transport-retry.ts invariant 7) and the loop
+ *  re-drove it once. A lapsed sign-in can look like this (a ChatGPT sign-in on
+ *  another device ends this one), but so can a provider hiccup that the next
+ *  message clears: it said "the sign-in expired" when the next message worked
+ *  (2026-12-03), so it names both, the likelier first. */
 const STREAM_CLOSED_TERMINAL =
-  "I wasn't able to produce a response: the provider closed the stream without sending a response. This usually means the sign-in session expired (for ChatGPT/OpenAI, signing in on another device does it) — reconnect the provider to continue, or switch providers.";
+  "I wasn't able to produce a response: the provider closed the connection without replying, several times in a row. Send your message again. If it keeps happening, the sign-in may have lapsed (for ChatGPT, signing in on another device ends this one): reconnect the provider in Settings, or switch providers.";
 
 /**
  * Per-op key for the interactive fully-empty-turn counter, held in the same

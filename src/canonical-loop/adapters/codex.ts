@@ -221,9 +221,9 @@ export class CodexAdapter implements Adapter {
     // An empty or cut-off turn is reported as it came back; the turn loop
     // re-drives it. A reply cut off at the output limit carries
     // "max_output_tokens" (cut-off-turn.ts); a stream that closed with no
-    // response, which is how an expired ChatGPT sign-in looks, carries
-    // STREAM_CLOSED_STOP, and the empty-turn terminal names the sign-in
-    // (empty-turn-termination.ts).
+    // response was already re-sent by the transport retry (transport-retry.ts
+    // invariant 7), still carries STREAM_CLOSED_STOP, and the empty-turn
+    // terminal says to send again, then to reconnect (empty-turn-termination.ts).
 
     finalizedMessageId = finalizeAssistantRow("cm", input, {
       text: assembledText,

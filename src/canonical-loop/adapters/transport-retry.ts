@@ -45,6 +45,11 @@
  *      at most once per call and before any content, and it is sent again
  *      at once to the same model, with a notice carrying what changed. That
  *      send is one more than the transient budget, never one of it.
+ *   7. A CLOSED STREAM IS A DROP — a stream that ends before sending anything
+ *      or saying why (no content, no error, no stop reason) is retried like a
+ *      network drop. ChatGPT sent two in a row and the turn ended on "the
+ *      sign-in expired" when the next message worked (2026-12-03). Out of
+ *      tries, its `done` carries STREAM_CLOSED_STOP whichever provider sent it.
  *
  * Re-issuing a failed LLM request is idempotent — it has no machine
  * side-effects (unlike a `bash`/`edit` retry), so this is the one retry the
@@ -55,6 +60,7 @@ import { createLogger } from "../../logger.js";
 import { providerErrorFieldsOf, type ProviderErrorFields } from "../../provider-error.js";
 import type { AdapterReport } from "../adapter-contract.js";
 import type { TransportRetryNotice } from "./anthropic/types.js";
+import { STREAM_CLOSED_STOP } from "../../providers/adapter/types.js";
 
 const logger = createLogger("canonical-loop.transport-retry");
 
@@ -134,6 +140,17 @@ function abortableDelay(ms: number, signal?: AbortSignal): Promise<void> {
   });
 }
 
+/**
+ * A `done` that ends a stream which sent nothing: no stop reason from the
+ * provider (Anthropic's and Gemini's transports leave it unset), or the
+ * Responses and OpenAI-compatible streams' STREAM_CLOSED_STOP. Every
+ * transport reaches this one test, so every provider gets invariant 7.
+ */
+function closedWithoutReply(ev: { type: string }): boolean {
+  const stop = (ev as { stopReason?: string }).stopReason;
+  return !stop || stop === STREAM_CLOSED_STOP;
+}
+
 /** A provider wait too long to sit out inside the call (invariant 4). */
 function waitsPastTheCall(retryAfterMs: number | undefined): boolean {
   return retryAfterMs !== undefined && retryAfterMs > IN_CALL_WAIT_CAP_MS;
@@ -173,10 +190,20 @@ export async function* withTransportRetry<T extends { type: string }>(
 
   for (let attempt = 1; ; attempt++) {
     let emittedContent = false;
+    let forwardedError = false;
     let retry: { category: ErrorCategory; reason: string; retryAfterMs?: number; repair?: string } | null = null;
 
     try {
       for await (const ev of makeStream()) {
+        if (ev.type === "done" && !emittedContent && !forwardedError && !aborted() && closedWithoutReply(ev)) {
+          // Invariant 7: an empty, unterminated stream is a dropped connection.
+          if (attempt < MAX_TRANSPORT_ATTEMPTS + repairSends) {
+            retry = { category: "network", reason: "the stream closed before the provider replied" };
+            break;
+          }
+          yield { ...ev, stopReason: STREAM_CLOSED_STOP };
+          continue;
+        }
         if (ev.type === "error") {
           const e = ev as unknown as ErrorLike;
           const verdict = classifyProviderError(e);
@@ -191,6 +218,7 @@ export async function* withTransportRetry<T extends { type: string }>(
             retry = { category: verdict.category, reason: e.message ?? e.code ?? "error", retryAfterMs: verdict.retryAfterMs };
             break; // abandon this stream (incl. its trailing `done`) and retry
           }
+          forwardedError = true;
           yield ev; // terminal: forward and let the consumer record firstError
           continue;
         }

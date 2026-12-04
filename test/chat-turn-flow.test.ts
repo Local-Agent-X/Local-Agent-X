@@ -198,6 +198,23 @@ describe("a running reply says what it is doing now", () => {
     expect(now.querySelector(".turn-now-what")!.textContent).toBe("Writing");
   });
 
+  // 2026-12-03: the line rode a group above the files card and the step list,
+  // so the bottom of a working reply looked finished.
+  it("a card or step list drawn under the newest group keeps the line at the bottom", () => {
+    const plan = [{ text: "Write specs", status: "completed" }, { text: "Seal scenarios", status: "in_progress" }];
+    const s = store([
+      start("w", "write", "t1", { startedMs: Date.now() }),
+      end("w", "write", "ok", { metadata: { fileChange: { path: "/repo/spec/a.md", created: true, added: 3, removed: 0 } } }),
+      start("p", "update_plan", "t1"), end("p", "update_plan", "ok", { metadata: { plan } }),
+      start("j", "agent_spawn", "t1", { startedMs: Date.now() }),
+    ]);
+    const body = A._buildLiveAssistantInto(document.body, s).querySelector(".msg-body") as HTMLElement;
+    const now = body.lastElementChild as HTMLElement;
+    expect(now.classList.contains("turn-now")).toBe(true);
+    expect(now.classList.contains("on-group")).toBe(false);
+    expect(body.querySelectorAll(".turn-now")).toHaveLength(1);
+  });
+
   it("a tool with its own phrase says it in its own words", () => {
     const bubble = A._buildLiveAssistantInto(document.body, store([start("b", "bash", "t1", { startedMs: Date.now(), args: { command: "npm test" } })]));
     expect(bubble.querySelector(".turn-now-what")!.textContent).toBe("Running: npm test");

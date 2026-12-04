@@ -231,6 +231,9 @@ function _setCallClock(span, ms) {
 // "Used tool_search, ran 2 commands · Thinking… (19s · ↓ ~376 tokens) ›", and
 // the whole line opens the group: the owner asked for one line, not two
 // (2026-11-27). Text after the newest group: the line stays at the bottom.
+// So does anything else drawn under it (the changed-files card, the step list,
+// a recap): the line rode a group far above them and the bottom of a working
+// reply looked finished, with only the stop button saying otherwise (2026-12-03).
 function placeTurnNow(bodyEl, line) {
   const slots = [...bodyEl.children].filter((c) => c.classList.contains('tool-segment'));
   const groups = bodyEl.querySelectorAll('.activity-group');
@@ -239,7 +242,7 @@ function placeTurnNow(bodyEl, line) {
   // The newest group is in the newest segment, and that segment has no text after it.
   const newestSlot = slots[slots.length - 1];
   const newest = !!header && (slots.length === 0 || (newestSlot && newestSlot.contains(group)));
-  if (!newest) { bodyEl.appendChild(line); return; }
+  if (!newest || _shownAfter(bodyEl, group)) { bodyEl.appendChild(line); return; }
   line.classList.add('on-group');
   line.removeAttribute('role');
   line.removeAttribute('tabindex');
@@ -247,6 +250,17 @@ function placeTurnNow(bodyEl, line) {
   header.insertBefore(line, header.querySelector('.activity-chevron'));
 }
 if (typeof window !== 'undefined') window.placeTurnNow = placeTurnNow;
+
+// Is anything drawn below `el` in the reply body: a later sibling of it or of
+// any ancestor up to the body, with something in it?
+function _shownAfter(bodyEl, el) {
+  for (let node = el; node && node !== bodyEl; node = node.parentElement) {
+    for (let next = node.nextElementSibling; next; next = next.nextElementSibling) {
+      if (next.children.length > 0 || (next.textContent || '').trim()) return true;
+    }
+  }
+  return false;
+}
 
 // The live line was clicked: open the group the running call is in (the
 // newest running one in this reply) and bring it into view. The bubble is

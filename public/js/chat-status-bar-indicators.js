@@ -55,6 +55,13 @@ function updateContextBar(event) {
 
   const compactedNote = data.compacted ? ' <span style="color:var(--accent)">(compacted)</span>' : '';
   const tokensK = (data.usedTokens / 1000).toFixed(0);
+  // After a manual compact the old reading no longer holds and the new size is
+  // only known from the next request, so say that instead of a stale number.
+  const reading = data.stale ? 'measured on your next message' : `${data.percentage}% context`;
+  // Compacting rewrites the transcript the running turn is also writing, so
+  // the server refuses it mid-turn; the button says so up front.
+  const turnRunning = typeof activeChat !== 'undefined' && activeChat && typeof ChatStreamStore !== 'undefined'
+    && ChatStreamStore.isStreaming(activeChat.id);
   const maxK = (data.maxTokens / 1000).toFixed(0);
 
   bar.innerHTML = `
@@ -62,9 +69,9 @@ function updateContextBar(event) {
       <div style="flex:1;height:4px;background:var(--border);border-radius:2px;overflow:hidden">
         <div style="height:100%;width:${Math.min(data.percentage, 100)}%;background:${color};border-radius:2px;transition:width .3s"></div>
       </div>
-      <span style="color:${color};white-space:nowrap">${data.percentage}% context${compactedNote}</span>
-      <span style="color:var(--muted);white-space:nowrap">${tokensK}K / ${maxK}K</span>
-      <button class="ctx-action" onclick="compactChat()" title="Summarize the older part of this conversation now, to free context" aria-label="Compact context now">Compact</button>
+      <span style="color:${color};white-space:nowrap">${reading}${compactedNote}</span>
+      <span style="color:var(--muted);white-space:nowrap">${data.stale ? '?' : tokensK}K / ${maxK}K</span>
+      <button class="ctx-action" onclick="compactChat()" ${turnRunning ? 'disabled' : ''} title="${turnRunning ? 'Compact is available when the current turn finishes' : 'Summarize the older part of this conversation now, to free context'}" aria-label="Compact context now">Compact</button>
     </div>
   `;
 }

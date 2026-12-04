@@ -820,6 +820,7 @@ body.platform-darwin #sidebar-agents-controls{top:3px;right:14px}
 #context-bar .ctx-text{color:var(--muted)}
 #context-bar .ctx-action{background:none;border:1px solid var(--border);color:var(--muted);font-family:var(--mono);font-size:.65rem;padding:3px 10px;border-radius:6px;cursor:pointer;margin-left:auto;transition:all .15s}
 #context-bar .ctx-action:hover{border-color:var(--accent);color:var(--accent)}
+#context-bar .ctx-action:disabled{opacity:.45;cursor:not-allowed;border-color:var(--border);color:var(--muted)}
 #input-wrapper{display:flex;position:relative;max-width:var(--chat-column,800px);margin:0 auto;width:100%}
 #ide-plus-btn{width:30px;height:30px;border-radius:50%;border:1px solid var(--border);background:transparent;color:var(--muted);font-size:1.05rem;cursor:pointer;transition:all .2s;display:flex;align-items:center;justify-content:center;flex-shrink:0;margin-bottom:2px}
 #ide-plus-btn:hover{border-color:var(--muted);color:var(--text);background:var(--hover)}

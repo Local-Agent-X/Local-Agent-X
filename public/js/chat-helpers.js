@@ -21,7 +21,15 @@
 // Keeps full chat visible in UI, but tells the server to summarize old messages
 // for the AI. The chat record on disk stays complete.
 async function compactChat() {
-  if (!activeChat) return;
+  if (!activeChat || window.__laxCompacting) return;
+  if (typeof ChatStreamStore !== 'undefined' && ChatStreamStore.isStreaming(activeChat.id)) return;
+  // sendMessage waits on this, so a message typed meanwhile sends after.
+  const run = compactActiveChat();
+  window.__laxCompacting = run;
+  try { await run; } finally { if (window.__laxCompacting === run) window.__laxCompacting = null; }
+}
+
+async function compactActiveChat() {
   console.log('[compact] Starting compact for', activeChat.id, 'with', activeChat.messages.length, 'frontend messages');
 
   const bar = document.getElementById('context-bar');
@@ -38,6 +46,8 @@ async function compactChat() {
     if (data.ok) {
       activeChat.compactedAt = data.compactedAt || activeChat.messages.length - 20;
       saveChats();
+      // The pre-compact reading is now too high; the next request measures it.
+      if (window.lastContextStatus) window.lastContextStatus = Object.assign({}, window.lastContextStatus, { stale: true, compacted: true });
 
       // Show compaction marker in chat
       const el = document.getElementById('messages');

@@ -20,9 +20,22 @@
 //   - feedTTS, flushTTS, stopSpeaking, ttsSentenceBuffer (chat-voice-tts.js)
 //   - detectMood                       (chat-extras.js)
 
+// What runs before any send: a `/collab <question>` opens the collab card
+// instead of sending (chat-collab.js), and a compact in progress rewrites this
+// chat, so the message waits for it and then sends against the compacted chat
+// (the server holds the turn the same way). False when the send is handled.
+async function readyToSend() {
+  if (window.laxCollab && window.laxCollab.takeCommand()) return false;
+  if (window.__laxCompacting) {
+    const bar = document.getElementById('context-bar');
+    if (bar) bar.innerHTML = '<span class="ctx-dot yellow"></span><span class="ctx-text">Compacting context... your message sends when it finishes</span>';
+    await window.__laxCompacting;
+  }
+  return true;
+}
+
 async function sendMessage() {
-  // `/collab <question>` opens the collab card instead of sending (chat-collab.js).
-  if (window.laxCollab && window.laxCollab.takeCommand()) return;
+  if (!(await readyToSend())) return;
   const activeIsStreaming = !!(activeChat && ChatStreamStore.isStreaming(activeChat.id));
   // Step 4 — interject during own-turn:
   // If the active chat is currently streaming (main agent mid-tool-loop),

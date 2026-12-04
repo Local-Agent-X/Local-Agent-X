@@ -1926,7 +1926,7 @@
 <script src="/vendor/xterm/xterm.js?v=v1"></script>
 <script src="/vendor/xterm/addon-fit.js?v=v1"></script>
 <script src="/js/terminal-panel.js?v=v2"></script>
-<script src="/js/chat-status-bar-indicators.js?v=v2"></script>
+<script src="/js/chat-status-bar-indicators.js?v=v3"></script>
 <!-- The renderer's one reader of /api/providers/registry. Must precede every
      consumer: chat-provider-identity, cron-actions, apps, apps-ide, and the
      js/agents/ ES modules (which read it as a global, as they already do for
@@ -1949,7 +1949,7 @@
 <script src="/js/chat-voice-tts.js?v=v3"></script>
 <script src="/js/chat-voice-ui.js?v=v1"></script>
 <script src="/js/chat-extras.js?v=v1"></script>
-<script src="/js/chat-helpers.js?v=v1"></script>
+<script src="/js/chat-helpers.js?v=v2"></script>
 <script src="/js/chat-retract-actions.js?v=v2"></script>
 <!-- chat-ws-handler split: per-event-group modules must load BEFORE
      chat-ws-handler.js so its dispatcher can reference handleSettingsChanged,
@@ -1998,7 +1998,7 @@
      sendMessage()'s wsHealthy check can reach _sendMessageWs/_sendMessageHttp. -->
 <script src="/js/chat-send-ws.js?v=v5"></script>
 <script src="/js/chat-send-http.js?v=v5"></script>
-<script src="/js/chat-send.js?v=v12"></script>
+<script src="/js/chat-send.js?v=v13"></script>
 <script src="/js/chat-uploads.js?v=v4"></script>
 <script src="/js/chat.js?v=vd6"></script>
 <script src="/js/secret-modal.js?v=v1"></script>

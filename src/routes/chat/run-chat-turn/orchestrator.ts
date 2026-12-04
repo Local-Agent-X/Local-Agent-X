@@ -6,6 +6,7 @@ import { runDelegationHandoff } from "../delegation-handoff.js";
 import { createRetryContext, attachRetryContext, detachRetryContext } from "../../../retry-context.js";
 import type { RunChatTurnArgs } from "./types.js";
 import type { AcquireDecision } from "../../../session/turn-lock.js";
+import { settleCompaction } from "../../../session/compaction-hold.js";
 import { answeredOutsideTurn, expandSlash } from "./slash-interceptors.js";
 import { userAuthoredRequest } from "../../../slash-commands.js";
 import {
@@ -175,25 +176,31 @@ async function takeTurnSlot(sessionId: string, turnAbort: AbortController, ownCo
     `Cancel it first or wait for it to finish.`;
 }
 
+/** Stamp the chat's current project onto the session so agent_* tool
+ *  calls auto-scope. A string files the session under that project and null
+ *  takes it out of one; undefined (the caller carried no project) keeps the
+ *  session's project, which getOrCreateSession seeds from the durable field. */
+async function stampSessionProject(sessionId: string, projectId: RunChatTurnArgs["projectId"]): Promise<void> {
+  if (projectId === undefined) return;
+  try {
+    const { setSessionProject } = await import("../../../session/project.js");
+    setSessionProject(sessionId, typeof projectId === "string" ? projectId : null);
+  } catch (e) {
+    logger.warn(`[chat] failed to set session project: ${(e as Error).message}`);
+  }
+}
+
 export async function runChatTurn(args: RunChatTurnArgs): Promise<void> {
   const { sessionId, attachments, projectId, ctx, requestRole, sseSink } = args;
   const channel = args.channel ?? "web";
   let message = args.message;
+  // A compact in progress owns the transcript: this turn starts once it ends,
+  // so it reads (and later saves over) the compacted chat.
+  await settleCompaction(sessionId);
 
   const emitSse = (event: ServerEvent) => { if (sseSink) sseSink(event); };
 
-  // Stamp the chat's current project onto the session so agent_* tool
-  // calls auto-scope. A string files the session under that project and null
-  // takes it out of one; undefined (the caller carried no project) keeps the
-  // session's project, which getOrCreateSession seeds from the durable field.
-  if (projectId !== undefined) {
-    try {
-      const { setSessionProject } = await import("../../../session/project.js");
-      setSessionProject(sessionId, typeof projectId === "string" ? projectId : null);
-    } catch (e) {
-      logger.warn(`[chat] failed to set session project: ${(e as Error).message}`);
-    }
-  }
+  await stampSessionProject(sessionId, projectId);
 
   if (await answeredOutsideTurn(args, message, channel)) return;
 

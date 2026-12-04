@@ -5,6 +5,8 @@ import { MANUAL_COMPACT_KEEP_RECENT } from "../../context-manager/compaction-pol
 import { CompactSchema, validateBody } from "../../route-schemas.js";
 import type { ServerContext } from "../../server-context.js";
 import { jsonResponse, safeParseBody } from "../../server-utils.js";
+import { hasActiveTurn } from "../../session/turn-lock.js";
+import { holdTurnsDuring, isCompactionHeld } from "../../session/compaction-hold.js";
 
 /**
  * Handle POST /api/compact. Builds a summary of older messages and persists
@@ -33,10 +35,23 @@ export async function handleCompactRoute(
   // Read-modify-write of the transcript: flush any in-flight bridge write
   // first, or we'd compact (and persist) a transcript missing the last turn.
   await ctx.flushSession(sessionId);
+  // Compacting rewrites the transcript; a running turn writes it too, and
+  // whichever saved last would drop the other's messages.
+  if (hasActiveTurn(sessionId)) { json(200, { ok: false, reason: TURN_RUNNING }); return true; }
+  if (isCompactionHeld(sessionId)) { json(200, { ok: false, reason: "Already compacting this chat." }); return true; }
+  json(200, await holdTurnsDuring(sessionId, () => compactSession(ctx, sessionId)));
+  return true;
+}
+
+const TURN_RUNNING = "A turn is running. Compact when it finishes.";
+
+/** Summarize the older part of the transcript and save the shortened one.
+ *  Runs inside the compaction hold, so no new turn reads the transcript
+ *  until it returns. */
+async function compactSession(ctx: ServerContext, sessionId: string): Promise<Record<string, unknown>> {
   const session = ctx.getOrCreateSession(sessionId);
   if (session.messages.length < 10) {
-    json(200, { ok: false, reason: `Only ${session.messages.length} messages (need 10+)` });
-    return true;
+    return { ok: false, reason: `Only ${session.messages.length} messages (need 10+)` };
   }
 
   const KEEP_RECENT = Math.min(MANUAL_COMPACT_KEEP_RECENT, session.messages.length - 5);
@@ -63,6 +78,8 @@ export async function handleCompactRoute(
     }
     summaryBody = lines.join("\n");
   }
+  // The summary takes seconds; a turn started meanwhile owns the transcript.
+  if (hasActiveTurn(sessionId)) return { ok: false, reason: TURN_RUNNING };
   const compactSummary =
     `[COMPACTED CONTEXT — ${oldMessages.length} messages summarized]\n${summaryBody}\n[END COMPACTED CONTEXT — ${recentMessages.length} recent messages follow]`;
 
@@ -73,11 +90,11 @@ export async function handleCompactRoute(
   session.updatedAt = Date.now();
   ctx.sessionStore.save(session);
 
-  json(200, {
+  return {
     ok: true,
     compactedAt: oldMessages.length,
     oldCount: oldMessages.length,
     recentCount: recentMessages.length,
-  });
-  return true;
+  };
 }
+

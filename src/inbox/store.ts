@@ -44,6 +44,9 @@ export interface InboxStore {
    *  waiting for its answer, which clearing would leave its run parked with no
    *  way to answer it. Returns how many went. */
   dismissAll(): number;
+  /** The bell's Clear read: the same, for the items the user has read; unread
+   *  ones stay. */
+  dismissRead(): number;
   resolve(id: string): boolean;
   /** The chat the user's reply to this item opened (reply.ts): its Open goes
    *  there, and a second reply continues it. Marks the item read. */
@@ -155,6 +158,18 @@ export function createInboxStore(filePath: string, clock: () => number = Date.no
     return result;
   };
   const visible = (items: StoredInboxItem[]) => items.filter((item) => item.dismissedAt === undefined);
+  // Clear all / Clear read: never an approval still waiting for its answer,
+  // which clearing would leave its run parked with no way to answer it.
+  const dismissWhere = (match: (item: StoredInboxItem) => boolean): number =>
+    mutate((items, now) => {
+      let count = 0;
+      for (const item of visible(items)) {
+        if ((item.kind === "approval" && isPinned(item)) || !match(item)) continue;
+        item.dismissedAt = now;
+        count++;
+      }
+      return count;
+    });
   const touch = (id: string, fn: (item: StoredInboxItem, now: number) => boolean): boolean =>
     mutate((items, now) => {
       const item = items.find((candidate) => candidate.id === id);
@@ -199,15 +214,8 @@ export function createInboxStore(filePath: string, clock: () => number = Date.no
       if (item.dismissedAt === undefined) item.dismissedAt = now;
       return true;
     }),
-    dismissAll: () => mutate((items, now) => {
-      let count = 0;
-      for (const item of visible(items)) {
-        if (item.kind === "approval" && isPinned(item)) continue;
-        item.dismissedAt = now;
-        count++;
-      }
-      return count;
-    }),
+    dismissAll: () => dismissWhere(() => true),
+    dismissRead: () => dismissWhere((item) => item.readAt !== undefined),
     resolve: (id) => touch(id, (item, now) => {
       if (item.resolvedAt === undefined) item.resolvedAt = now;
       if (item.readAt === undefined) item.readAt = now;

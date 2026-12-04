@@ -228,6 +228,12 @@ function clearAllInbox() {
   inboxAct('', 'dismiss-all');
 }
 
+// Clear read: the same for what has been read; unread items stay.
+function clearReadInbox() {
+  _inboxLocal = _inboxLocal.filter(function (n) { return !n.readAt; });
+  inboxAct('', 'dismiss-read');
+}
+
 // Where an item leads. Agent and issue views live on the Agents page (its
 // module sets the window.* openers); a scheduled run's session is hidden from
 // the chat list, so it opens Missions instead.

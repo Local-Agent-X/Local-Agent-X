@@ -126,6 +126,16 @@ describe("mutating POSTs", () => {
     expect((await call("POST", "/api/inbox/dismiss-all", undefined, "agent")).status).toBe(403);
   });
 
+  it("dismiss-read clears only the read items and tells every client to re-list", async () => {
+    const { urgent, plain } = seed();
+    inboxStore().markRead(plain.id);
+    const r = await call("POST", "/api/inbox/dismiss-read");
+    expect(r.status).toBe(200);
+    expect(inboxStore().list().map((i) => i.id)).toEqual([urgent.id]);
+    expect(r.broadcastAll).toHaveBeenCalledWith({ type: "inbox_changed", action: "dismiss", unread: 1, needsYou: 1 });
+    expect((await call("POST", "/api/inbox/dismiss-read", undefined, "agent")).status).toBe(403);
+  });
+
   it("a missing id is 400 and an unknown id is 404, and neither broadcasts", async () => {
     seed();
     const missing = await call("POST", "/api/inbox/dismiss", {});

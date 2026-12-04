@@ -124,6 +124,17 @@ describe("read, dismiss, resolve", () => {
     expect(store.dismissAll()).toBe(0);
   });
 
+  it("dismissRead clears what was read, keeps what was not, and keeps an approval still waiting even when read", () => {
+    const store = createInboxStore(file, clock);
+    const read = store.post(info({ title: "read" })).item;
+    const unread = store.post(urgent()).item;
+    const waiting = store.post({ kind: "approval", title: "Job wants to run bash", body: "why", needsYou: true }).item;
+    store.markRead(read.id);
+    store.markRead(waiting.id);
+    expect(store.dismissRead()).toBe(1);
+    expect(store.list().map((i) => i.id).sort()).toEqual([unread.id, waiting.id].sort());
+  });
+
   it("resolve unpins a needs-you item and marks it read; it stays listed", () => {
     const store = createInboxStore(file, clock);
     const a = store.post(urgent()).item;

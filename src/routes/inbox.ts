@@ -5,6 +5,7 @@
 // POST /api/inbox/read-all      → mark every visible item read
 // POST /api/inbox/dismiss       { id } → hide it (soft; see src/inbox/store.ts)
 // POST /api/inbox/dismiss-all   → Clear all: hide everything but approvals still waiting
+// POST /api/inbox/dismiss-read  → Clear read: the same, for the items already read
 // POST /api/inbox/resolve       { id } → the user dealt with it
 // POST /api/inbox/act           { id, action: "approve" | "decline" } → answer
 //                               an approval (src/inbox/approvals.ts)
@@ -75,11 +76,18 @@ export function mutateInbox(ctx: ServerContext, action: InboxMutation, id: strin
   return applied ? broadcastChanged(ctx, action, id) : null;
 }
 
-/** The bell's Clear all (store `dismissAll`). Broadcast as a `dismiss` with no
- *  id, which every client already reads as "ask for the list again" (the
- *  phone contract's `stale`; the desktop reloads on any change). */
-export function clearInbox(ctx: ServerContext): ChangedFrame {
-  inboxStore().dismissAll();
+const CLEAR_PATHS: Record<string, "all" | "read"> = {
+  "/api/inbox/dismiss-all": "all",
+  "/api/inbox/dismiss-read": "read",
+};
+
+/** The bell's Clear all and Clear read (store `dismissAll` / `dismissRead`).
+ *  Broadcast as a `dismiss` with no id, which every client already reads as
+ *  "ask for the list again" (the phone contract's `stale`; the desktop reloads
+ *  on any change). */
+export function clearInbox(ctx: ServerContext, which: "all" | "read"): ChangedFrame {
+  if (which === "all") inboxStore().dismissAll();
+  else inboxStore().dismissRead();
   return broadcastChanged(ctx, "dismiss");
 }
 
@@ -186,9 +194,10 @@ export const handleInboxRoutes: RouteHandler = async (method, url, req, res, ctx
     return handleDraftRoutes(method, url, req, ctx, json);
   }
 
-  if (method === "POST" && url.pathname === "/api/inbox/dismiss-all") {
+  const clearing = method === "POST" ? CLEAR_PATHS[url.pathname] : undefined;
+  if (clearing) {
     if (role !== "operator" && role !== "user") { json(403, { error: "Answering the inbox requires operator or user role" }); return true; }
-    const frame = clearInbox(ctx);
+    const frame = clearInbox(ctx, clearing);
     json(200, { ok: true, unread: frame.unread, needsYou: frame.needsYou });
     return true;
   }

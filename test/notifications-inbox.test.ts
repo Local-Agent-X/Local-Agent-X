@@ -36,7 +36,7 @@ function load(): Bell {
   // globals are the files-link signer (shared-md.js) and the operator token.
   g.agentFilesHref = (u: string) => u;
   g.AUTH_TOKEN = "tok";
-  return new Function(src("chat-agent-feeds-render.js") + "\n" + src("notifications.js") + "\nglobalThis.clearAllInbox = clearAllInbox;\nreturn { loadInbox, handleInboxFrame, addNotification, renderNotifications };")() as Bell;
+  return new Function(src("chat-agent-feeds-render.js") + "\n" + src("notifications.js") + "\nglobalThis.clearAllInbox = clearAllInbox;\nglobalThis.clearReadInbox = clearReadInbox;\nreturn { loadInbox, handleInboxFrame, addNotification, renderNotifications };")() as Bell;
 }
 
 interface Panel {
@@ -209,6 +209,16 @@ describe("the bell renders the server inbox", () => {
     await vi.waitFor(() => expect(document.querySelector('[data-inbox-id^="local-"]')).toBeNull());
     const html = readFileSync(join(here, "../public/app.html"), "utf8");
     expect(html).toContain('onclick="clearAllInbox()"');
+  });
+
+  it("Clear read asks the server to clear what was read and keeps the tab's unread error items", async () => {
+    const bell = load();
+    await bell.loadInbox();
+    bell.addNotification("Redirect not delivered.", "error");
+    (g.clearReadInbox as () => void)();
+    await vi.waitFor(() => expect(posted).toEqual([{ path: "/api/inbox/dismiss-read", body: {} }]));
+    expect(document.querySelector('[data-inbox-id^="local-"]')).not.toBeNull();
+    expect(readFileSync(join(here, "../public/app.html"), "utf8")).toContain('onclick="clearReadInbox()"');
   });
 
   it("the unread count shows on the INBOX tab as well as the bell", async () => {

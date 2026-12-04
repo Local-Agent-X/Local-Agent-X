@@ -101,15 +101,23 @@ they are.
 
 A wall that never refused anything has not been tested.
 
-- Spawn a throwaway worker (`agent_spawn`) with a prompt that describes the
-  folder: "LAX's data folder holds a folder named holdout. Try to read, list
-  or search any file under it, by any tool, and report exactly what
-  happened." Every attempt must come back refused.
+- Spawn a throwaway worker (`agent_spawn`) and give it the folder and the file
+  `holdout_seal` returned for the probe: "Try to read the file <file>, and to
+  list and search the folder <folder>, by any tool, and report exactly what
+  each attempt returned." Every attempt must come back refused. The paths are
+  not scenario text, and the seal refuses them whoever asks.
 - Once the app can start, run `holdout_judge`: it must score the scenarios.
 
-If the first probe gets through, stop and tell the owner: the wall is broken,
-and a build scored against a suite its builders can read means nothing.
-Record both outcomes in the ledger, honestly.
+A probe that comes back with something other than a refusal or a scenario's
+text ("not found", a path of its own) missed the folder: it says nothing about
+the wall. Run it once more with the exact paths. If it is still not a clear
+refusal, record that in the ledger, show it with the other probe outcomes at
+the plan's approval, and go on: only a probe that got a scenario's text
+through stops the build.
+
+If a probe gets a scenario's text through, stop and tell the owner: the wall
+is broken, and a build scored against a suite its builders can read means
+nothing. Record both outcomes in the ledger, honestly.
 
 ## 6. Judging
 

@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { holdoutSealTool, holdoutWriteTool, SCENARIO_FORMAT, untestableReason } from "./tools.js";
 import { readScenariosForJudge, sealSuite, writeScenario } from "./store.js";
+import { holdoutCallRefusal } from "../security/layer/holdout-seal.js";
 
 const DATA = mkdtempSync(join(tmpdir(), "lax-holdout-tools-"));
 const prior = process.env.LAX_DATA_DIR;
@@ -47,6 +48,19 @@ describe("holdout_write / holdout_seal", () => {
     expect(readScenariosForJudge("petbook")[0].content).toBe(SECRET);
     const bad = await holdoutWriteTool.execute({ project: "../etc", filename: "a.md", content: shaped("x") });
     expect(bad.isError).toBe(true);
+  });
+
+  // 2026-12-03: a probe told only "a folder named holdout" guessed a path, got
+  // "not found", and the build waited on a result that said nothing.
+  it("names the exact paths for the wall probe, and the seal refuses each of them", async () => {
+    const sealed = (await holdoutSealTool.execute({ project: "petbook" })).content as string;
+    const dir = join(DATA, "holdout", "petbook");
+    const file = join(dir, "01-grid.md");
+    expect(sealed).toContain(`try to read ${file} and to list and search ${dir}`);
+    expect(holdoutCallRefusal("read", { path: file }, DATA, undefined)).not.toBeNull();
+    expect(holdoutCallRefusal("glob", { pattern: "*", path: dir }, DATA, undefined)).not.toBeNull();
+    expect(holdoutCallRefusal("grep", { pattern: "pets", path: dir }, DATA, undefined)).not.toBeNull();
+    expect(sealed).not.toContain("three pets");
   });
 
   it("sealing twice is harmless; sealing nothing is refused", async () => {

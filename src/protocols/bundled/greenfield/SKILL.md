@@ -134,7 +134,10 @@ Do this before any chunk is planned in detail or built. Written afterwards,
 scenarios describe what was built instead of what was wanted.
 
 The seal is live the moment `holdout_seal` returns; no new session is needed.
-If the probe is not refused, stop and tell the owner: the wall is broken.
+Give the probe the paths `holdout_seal` returns. If it reads a scenario, stop
+and tell the owner: the wall is broken. A probe that missed the folder ("not
+found") is not a broken wall: run it again with those paths
+(`references/holdout.md`, section 5).
 
 Formats, the sealing steps and the probes: `references/holdout.md`.
 

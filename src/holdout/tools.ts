@@ -8,11 +8,26 @@
  * one can add or change a scenario; only the build's judge reads them.
  */
 import type { ToolDefinition, ToolResult } from "../types.js";
+import { join } from "node:path";
 import { HoldoutError, isSealed, listScenarios, sealSuite, writeScenario } from "./store.js";
+import { projectHoldoutDir } from "./paths.js";
 import { parseScenarioText } from "../auto-build/scenario-scorer/parser.js";
 
 const PROJECT_DESCRIPTION =
   "The project's folder name, the same bare name its build uses (`workspace/apps/<name>`), e.g. `petbook`.";
+
+/**
+ * The paths the wall probe tries (the /greenfield skill's references/holdout.md,
+ * section 5). A probe told only "a folder named holdout" guessed a path, got
+ * "not found", and the build waited on a result that said nothing about the
+ * wall (2026-12-03). The paths are not scenario text, and the seal refuses
+ * them whoever asks.
+ */
+function wallProbePaths(project: string, scenarios: string[]): string {
+  const dir = projectHoldoutDir(project);
+  if (!dir || scenarios.length === 0) return "";
+  return ` For the wall probe, have it try to read ${join(dir, scenarios[0])} and to list and search ${dir}: each must come back refused.`;
+}
 
 function failure(e: unknown): ToolResult {
   if (e instanceof HoldoutError) return { content: e.message, isError: true };
@@ -105,7 +120,8 @@ export const holdoutSealTool: ToolDefinition = {
       const scenarios = already ? listScenarios(project) : sealSuite(project).scenarios;
       return {
         content: `${already ? "Already sealed" : "Sealed"}: ${scenarios.length} scenario${scenarios.length === 1 ? "" : "s"} for ${project}. ` +
-          `Index: ${scenarios.join(", ")}. No agent can read or change them now; the build's judge scores against them.`,
+          `Index: ${scenarios.join(", ")}. No agent can read or change them now; the build's judge scores against them.` +
+          wallProbePaths(project, scenarios),
       };
     } catch (e) {
       return failure(e);

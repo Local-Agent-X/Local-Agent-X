@@ -10,14 +10,28 @@ import { dirname, join } from "node:path";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const src = readFileSync(join(here, "../public/js/android-tab.js"), "utf8");
+const apiSrc = readFileSync(join(here, "../public/js/shared-api.js"), "utf8");
 const viewSrc = readFileSync(join(here, "../public/js/android-view-client.js"), "utf8");
 
 type Device = { serial: string; state: string; model?: string; heldBy?: { sessionId: string; title: string } };
-type Tab = { onTabShown(): void; onTabHidden(): void; refresh(): Promise<void> };
+type Tab = {
+  onTabShown(): void; onTabHidden(): void; refresh(): Promise<void>;
+  start(): Promise<void>; key(name: string): void; input(action: string, args?: Record<string, unknown>): void;
+};
 type ChatEvent = { type: string; toolName?: string };
+type Reply = { status: number; body: unknown };
 
-function load(devices: Device[], chat: { id: string } | null = { id: "chat-a" }) {
+const TOKEN = "app-token";
+
+// The fake server answers as the real one does (src/server/request-auth.ts):
+// a request without the app's token is a 401, whatever the route.
+function load(
+  devices: Device[],
+  chat: { id: string } | null = { id: "chat-a" },
+  routes: Record<string, (body: unknown) => Reply | Promise<Reply>> = {},
+) {
   const fetched: string[] = [];
+  const posted: Array<{ url: string; body: unknown }> = [];
   const switched: string[] = [];
   let onEvent: (sessionId: string, entry: unknown, ev: ChatEvent | null) => void = () => {};
   let shownSerial: (() => string | null) | undefined;
@@ -30,7 +44,17 @@ function load(devices: Device[], chat: { id: string } | null = { id: "chat-a" })
     window: { ChatStreamStore: { subscribeAll: (cb: typeof onEvent) => { onEvent = cb; } } } as { laxAndroidTab?: Tab; ChatStreamStore: unknown },
     ChatStreamStore: { subscribeAll: (cb: typeof onEvent) => { onEvent = cb; } },
     document: { getElementById: element },
-    fetch: async (url: string) => { fetched.push(url); return { json: async () => ({ devices }) }; },
+    AUTH_TOKEN: TOKEN,
+    API: "",
+    fetch: async (url: string, opts: { headers?: Record<string, string>; body?: string } = {}) => {
+      fetched.push(url);
+      const body = opts.body ? JSON.parse(opts.body) : undefined;
+      if (body !== undefined) posted.push({ url, body });
+      const reply: Reply = opts.headers?.Authorization !== `Bearer ${TOKEN}`
+        ? { status: 401, body: { error: "Unauthorized" } }
+        : routes[url.split("?")[0]] ? await routes[url.split("?")[0]](body) : { status: 200, body: { devices } };
+      return { ok: reply.status < 400, status: reply.status, json: async () => reply.body };
+    },
     setInterval: () => 1,
     clearInterval: () => {},
     encodeURIComponent,
@@ -39,12 +63,14 @@ function load(devices: Device[], chat: { id: string } | null = { id: "chat-a" })
     sidePanelTab: "agents",
     toggleAgentFeeds() { page.agentFeedsOpen = !page.agentFeedsOpen; },
     switchSidePanelTab(tab: string) { page.sidePanelTab = tab; switched.push(tab); },
-    attachAndroidView(_canvas: unknown, serial: () => string | null) { shownSerial = serial; return () => {}; },
+    attachAndroidView(_canvas: unknown, serial: () => string | null, send?: unknown) { shownSerial = serial; viewSend = send; return () => {}; },
   };
+  let viewSend: unknown;
   // eslint-disable-next-line no-new-func
-  new Function("page", `with (page) {\n${src}\n}`)(page);
+  new Function("page", `with (page) {\n${apiSrc}\n${src}\n}`)(page);
   return {
-    page, fetched, switched, element,
+    page, fetched, posted, switched, element,
+    viewSend: () => viewSend,
     tab: page.window.laxAndroidTab!,
     emit: (sessionId: string, ev: ChatEvent | null) => onEvent(sessionId, {}, ev),
     shownSerial: () => shownSerial?.() ?? null,
@@ -125,6 +151,80 @@ describe("which device the tab shows", () => {
   });
 });
 
+// The tab used a bare fetch: every route answered 401, and the header read
+// "No device connected." over a phone it was mirroring (2026-12-03).
+describe("the tab speaks to the server with the app's token", () => {
+  it("names the phone it is mirroring", async () => {
+    const t = load([{ serial: "R5CX533P76L", state: "device", model: "SM_S928U1" }]);
+    t.tab.onTabShown();
+    await t.tab.refresh();
+    expect(t.element("android-status").textContent).toBe("R5CX533P76L (SM_S928U1)");
+    expect(t.shownSerial()).toBe("R5CX533P76L");
+  });
+
+  it("a refused status check says so, not that nothing is connected", async () => {
+    const t = load([PHONE], { id: "chat-a" }, { "/api/android/devices": () => ({ status: 403, body: { error: "Forbidden for this role" } }) });
+    await t.tab.refresh();
+    expect(t.element("android-status").textContent).toBe("Status check failed: Forbidden for this role");
+  });
+});
+
+describe("Start Emulator", () => {
+  it("asks the server to start one, holds Start while it boots, then shows the new device", async () => {
+    const devices: Device[] = [];
+    let boot!: () => void;
+    const t = load(devices, { id: "chat-a" }, {
+      "/api/android/emulator/start": () => new Promise<Reply>((resolve) => {
+        boot = () => { devices.push(EMULATOR); resolve({ status: 200, body: { ok: true, message: "booted" } }); };
+      }),
+    });
+    t.tab.onTabShown();
+    const started = t.tab.start();
+    await t.tab.refresh(); // the poll while it boots
+    expect(t.element("android-status").textContent).toContain("Starting emulator");
+    expect(t.element("android-start-btn").disabled).toBe(true);
+    boot();
+    await started;
+    expect(t.posted).toContainEqual({ url: "/api/android/emulator/start", body: {} });
+    expect(t.element("android-status").textContent).toBe("emulator-5554");
+    expect(t.shownSerial()).toBe("emulator-5554");
+    expect(t.element("android-start-btn").disabled).toBe(true);
+  });
+
+  it("says why it could not, and offers Start again", async () => {
+    const t = load([], { id: "chat-a" }, {
+      "/api/android/emulator/start": () => ({ status: 500, body: { ok: false, error: 'AVD "lax_default" not found.' } }),
+    });
+    await t.tab.start();
+    expect(t.element("android-status").textContent).toBe('Failed to start: AVD "lax_default" not found.');
+    expect(t.element("android-start-btn").disabled).toBe(false);
+  });
+});
+
+describe("a hand on the mirrored screen", () => {
+  it("the canvas is given a way to send input, and it reaches the device shown", async () => {
+    const t = load([PHONE]);
+    t.tab.onTabShown();
+    await t.tab.refresh();
+    const send = t.viewSend() as (action: string, args: Record<string, unknown>) => void;
+    expect(typeof send).toBe("function");
+    send("tap", { x: 540, y: 1200 });
+    t.tab.key("back");
+    await new Promise((r) => setTimeout(r, 0));
+    expect(t.posted.filter((p) => p.url === "/api/android/input").map((p) => p.body)).toEqual([
+      { action: "tap", device: "R3GLA04C0JK", x: 540, y: 1200 },
+      { action: "key_event", device: "R3GLA04C0JK", key: "back" },
+    ]);
+  });
+
+  it("goes nowhere while no device is shown", async () => {
+    const t = load([]);
+    await t.tab.refresh();
+    t.tab.input("tap", { x: 1, y: 1 });
+    expect(t.posted).toEqual([]);
+  });
+});
+
 describe("the tab opens itself when the chat's agent uses the android tool", () => {
   const use: ChatEvent = { type: "tool_start", toolName: "android" };
 
@@ -185,6 +285,77 @@ describe("the canvas (android-view-client.js)", () => {
     showing = "emulator-5554";
     v.frame("emulator-5554");
     expect(v.drawn).toEqual(["data:image/png;base64,R3GLA04C0JK", "data:image/png;base64,emulator-5554"]);
+  });
+
+  // The canvas drew the phone and nothing else: a click on it went nowhere
+  // (2026-12-03). It is drawn at the device's size (1080x2340 here) and shown
+  // at half that, 540x1170, at (100, 50) on screen.
+  function touchable() {
+    const handlers: Record<string, (e: Record<string, unknown>) => void> = {};
+    const sent: Array<[string, Record<string, unknown>]> = [];
+    const canvas = {
+      width: 1080, height: 2340, tabIndex: -1, style: {} as Record<string, string>,
+      getContext: () => ({ drawImage() {} }),
+      getBoundingClientRect: () => ({ left: 100, top: 50, width: 540, height: 1170 }),
+      addEventListener: (type: string, fn: (e: Record<string, unknown>) => void) => { handlers[type] = fn; },
+      removeEventListener: (type: string) => { delete handlers[type]; },
+      focus() {},
+    };
+    const page = { window: { desktop: { android: { onFrame() {} } } }, Image: class { onload = null; } };
+    // eslint-disable-next-line no-new-func
+    const attachAndroidView = new Function("page", `with (page) {\n${viewSrc}\nreturn attachAndroidView;\n}`)(page);
+    const detach = attachAndroidView(canvas, "R5CX533P76L", (action: string, args: Record<string, unknown>) => sent.push([action, args]));
+    const fire = (type: string, e: Record<string, unknown>) => handlers[type]?.({ preventDefault() {}, ...e });
+    return { canvas, sent, fire, detach };
+  }
+
+  it("a click taps the device pixel under it", () => {
+    const v = touchable();
+    v.fire("pointerdown", { clientX: 370, clientY: 650 });
+    v.fire("pointerup", { clientX: 372, clientY: 651 });
+    expect(v.sent).toEqual([["tap", { x: 540, y: 1200 }]]);
+    expect(v.canvas.tabIndex).toBe(0);
+  });
+
+  it("a drag swipes from where it started to where it let go", () => {
+    const v = touchable();
+    v.fire("pointerdown", { clientX: 370, clientY: 1000 });
+    v.fire("pointerup", { clientX: 370, clientY: 300 });
+    expect(v.sent).toHaveLength(1);
+    const [action, args] = v.sent[0];
+    expect(action).toBe("swipe");
+    expect(args).toMatchObject({ x: 540, y: 1900, x2: 540, y2: 500 });
+  });
+
+  it("the wheel scrolls: down moves the finger up", () => {
+    const v = touchable();
+    v.fire("wheel", { clientX: 370, clientY: 650, deltaY: 100 });
+    expect(v.sent[0]).toEqual(["swipe", { x: 540, y: 1200, x2: 540, y2: 615, duration_ms: 200 }]);
+  });
+
+  it("typing types a word in one call, and Enter, Backspace and Escape are device keys", async () => {
+    const v = touchable();
+    for (const key of ["W", "a", "t", "e", "r"]) v.fire("keydown", { key });
+    v.fire("keydown", { key: "Enter" });
+    v.fire("keydown", { key: "Backspace" });
+    v.fire("keydown", { key: "Escape" });
+    v.fire("keydown", { key: "c", ctrlKey: true });
+    expect(v.sent).toEqual([
+      ["type_text", { text: "Water" }],
+      ["key_event", { key: "enter" }],
+      ["key_event", { key: "delete" }],
+      ["key_event", { key: "back" }],
+    ]);
+  });
+
+  it("nothing is sent before the first frame gives the canvas a size, or outside the picture", () => {
+    const v = touchable();
+    v.fire("pointerdown", { clientX: 10, clientY: 10 });
+    v.fire("pointerup", { clientX: 10, clientY: 10 });
+    v.canvas.width = 0;
+    v.fire("pointerdown", { clientX: 370, clientY: 650 });
+    v.fire("pointerup", { clientX: 370, clientY: 650 });
+    expect(v.sent).toEqual([]);
   });
 
   it("draws every frame when no device is chosen yet", () => {

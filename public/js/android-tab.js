@@ -16,6 +16,24 @@
   var pollTimer = null;
   var viewDetach = null;
   var currentSerial = null;
+  // While the emulator boots (up to a minute and a half) the poll must not
+  // read "No device connected." over it, nor offer Start a second time.
+  var starting = false;
+
+  // Every route is behind the app's token (shared-api.js). The tab once used a
+  // bare fetch, so each call came back 401: the header read "No device
+  // connected." over a mirrored phone, and Start did nothing (2026-12-03).
+  function api(path, body) {
+    var opts = body === undefined ? {} : {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+    };
+    return apiFetch(path, opts).then(function (res) {
+      return res.json().catch(function () { return {}; }).then(function (data) {
+        if (!res.ok) throw new Error((data && data.error) || 'HTTP ' + res.status);
+        return data;
+      });
+    });
+  }
 
   function setStatus(text) {
     var el = document.getElementById('android-status');
@@ -26,7 +44,7 @@
   function setButtons(serial) {
     var startBtn = document.getElementById('android-start-btn');
     var stopBtn = document.getElementById('android-stop-btn');
-    if (startBtn) startBtn.disabled = !!serial;
+    if (startBtn) startBtn.disabled = !!serial || starting;
     if (stopBtn) stopBtn.disabled = !serial || serial.indexOf('emulator-') !== 0;
   }
 
@@ -74,8 +92,7 @@
   async function refreshStatus() {
     try {
       var asked = currentSerial;
-      var res = await fetch(devicesUrl(asked));
-      var data = await res.json();
+      var data = await api(devicesUrl(asked));
       var device = deviceToShow(data.devices);
       if (device) {
         currentSerial = device.serial;
@@ -85,10 +102,10 @@
         setButtons(device.serial);
         // The device changed (or this is the first look): start its feed now,
         // not at the next poll.
-        if (device.serial !== asked) fetch(devicesUrl(device.serial)).catch(function () {});
+        if (device.serial !== asked) api(devicesUrl(device.serial)).catch(function () {});
       } else {
         currentSerial = null;
-        setStatus(nothingReadyText(data.devices));
+        setStatus(starting ? STARTING_TEXT : nothingReadyText(data.devices));
         setButtons(null);
       }
     } catch (e) {
@@ -96,47 +113,51 @@
     }
   }
 
+  // The route runs the agent's own start_emulator (the default AVD, the same
+  // SDK checks) and starts the new device's feed; the next status read then
+  // shows it and points the canvas at it.
+  var STARTING_TEXT = 'Starting emulator (first boot can take a minute)...';
   async function start() {
-    setStatus('Starting emulator (first boot can take a minute)...');
-    document.getElementById('android-start-btn').disabled = true;
+    if (starting) return;
+    starting = true;
+    setStatus(STARTING_TEXT);
+    setButtons(null);
+    var failed = null;
     try {
-      var res = await fetch('/api/android/emulator/start', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}',
-      });
-      var data = await res.json();
-      if (!data.ok) { setStatus('Failed to start: ' + data.error); document.getElementById('android-start-btn').disabled = false; return; }
-      currentSerial = data.serial;
-      await refreshStatus();
+      await api('/api/android/emulator/start', {});
     } catch (e) {
-      setStatus('Failed to start: ' + e.message);
-      document.getElementById('android-start-btn').disabled = false;
+      failed = e.message;
     }
+    starting = false;
+    await refreshStatus();
+    if (failed) setStatus('Failed to start: ' + failed);
   }
 
   async function stop() {
     if (!currentSerial) return;
     setStatus('Stopping...');
     try {
-      await fetch('/api/android/emulator/stop', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ serial: currentSerial }),
-      });
-    } finally {
-      await refreshStatus();
+      await api('/api/android/emulator/stop', { serial: currentSerial });
+    } catch (e) {
+      setStatus('Failed to stop: ' + e.message);
+      return;
     }
+    await refreshStatus();
   }
 
-  function key(name) {
+  // A hand on the mirrored screen (android-view-client.js) or the toolbar's
+  // Back/Home/Recents: one of the agent's own input actions, on the device shown.
+  function input(action, args) {
     if (!currentSerial) return;
-    fetch('/api/android/key', {
-      method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ serial: currentSerial, key: name }),
-    }).catch(function () {});
+    var body = Object.assign({ action: action, device: currentSerial }, args || {});
+    api('/api/android/input', body).catch(function (e) { setStatus('Input failed: ' + e.message); });
   }
+
+  function key(name) { input('key_event', { key: name }); }
 
   function onTabShown() {
     if (!viewDetach && typeof attachAndroidView === 'function') {
-      viewDetach = attachAndroidView(document.getElementById('android-view-canvas'), function () { return currentSerial; });
+      viewDetach = attachAndroidView(document.getElementById('android-view-canvas'), function () { return currentSerial; }, input);
     }
     refreshStatus();
     if (!pollTimer) pollTimer = setInterval(refreshStatus, POLL_MS);
@@ -161,5 +182,5 @@
   }
   if (window.ChatStreamStore && typeof ChatStreamStore.subscribeAll === 'function') ChatStreamStore.subscribeAll(onChatEvent);
 
-  window.laxAndroidTab = { onTabShown: onTabShown, onTabHidden: onTabHidden, start: start, stop: stop, key: key, refresh: refreshStatus };
+  window.laxAndroidTab = { onTabShown: onTabShown, onTabHidden: onTabHidden, start: start, stop: stop, key: key, input: input, refresh: refreshStatus };
 })();

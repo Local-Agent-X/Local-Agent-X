@@ -16,7 +16,7 @@
  * start (a clean filter on add) runs inside the cage.
  */
 
-import { existsSync, readFileSync, writeFileSync, mkdirSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync, mkdirSync, statSync } from "node:fs";
 import { devNull } from "node:os";
 import { join, isAbsolute } from "node:path";
 import { composeGitArgs, HARNESS_COMMIT_IDENTITY, isNoGitIdentity } from "../git-safety.js";
@@ -63,10 +63,14 @@ const AGENT_REPO_HARDENING = [
 // stays: a repo another account planted above the project must not be adopted.
 const ANY_REPO_OWNER = ["-c", "safe.directory=*"];
 
+function gitUsesWindowsSandboxAccount(): boolean {
+  return process.platform === "win32" && getSandboxMode() === "guarded";
+}
+
 async function gitRun(args: string[], opts: GitRunOptions): Promise<GitRunResult> {
   // Settled first: whether git runs as the Windows sandbox account decides its args.
   await awaitSandboxProof();
-  const winCage = process.platform === "win32" && getSandboxMode() === "guarded";
+  const winCage = gitUsesWindowsSandboxAccount();
   // composeGitArgs prepends `-c gc.auto=0` so no auto-build op (commit / add /
   // init) can trip Git's auto-gc and prune a shared object store — the single
   // git-spawn seam for this module, so every exported helper inherits it.
@@ -107,7 +111,7 @@ export function gitFailText(op: string, r: GitRunResult, timeoutMs?: number): st
   }
   const meaningful = (r.stderr || r.stdout)
     .split(/\r?\n/)
-    .filter(l => l.trim() && !l.startsWith("warning:"))
+    .filter(l => l.trim() && !l.startsWith("warning:") && !(op === "git init" && l.startsWith("hint:")))
     .join("\n")
     .trim() || "(no error output)";
   return `${op} failed: ${meaningful.length > 1500 ? meaningful.slice(0, 1500) + " …[truncated]" : meaningful}`;
@@ -127,6 +131,25 @@ export interface GitBaseline {
   committed: boolean;
 }
 
+export function describeGitBaselineFailure(cwd: string, winCage: boolean, failure: string): string {
+  const account = `Windows sandbox account: ${winCage ? "yes (guarded mode)" : "no"}.`;
+  let state = ".git state could not be inspected.";
+  try {
+    const gitDir = join(cwd, ".git");
+    const entry = statSync(gitDir, { throwIfNoEntry: false });
+    if (!entry) state = ".git is missing.";
+    else if (entry.isFile()) state = ".git is a file.";
+    else if (entry.isDirectory()) {
+      const head = statSync(join(gitDir, "HEAD"), { throwIfNoEntry: false });
+      state = `.git is a directory ${head ? "with" : "without"} HEAD.`;
+      if (!head && failure.startsWith("git init failed:") && failure.includes("cannot lock ref 'HEAD': unable to create directory")) {
+        state += "\ngit created .git but could not write .git/HEAD: this process could not create files in the project folder. Possible causes: folder permissions for the account git ran as, or Windows Controlled Folder Access blocking git.exe.";
+      }
+    }
+  } catch { /* A denied inspection must not replace the original Git failure. */ }
+  return `${account}\n${state}`;
+}
+
 /**
  * Establish the git baseline the loop's rollback/diff machinery requires.
  * The loop can't assume its precondition into existence — nothing upstream
@@ -139,6 +162,15 @@ export interface GitBaseline {
  * to whatever repo contains the project.
  */
 export async function ensureGitBaseline(cwd: string): Promise<GitBaseline> {
+  try {
+    return await establishGitBaseline(cwd);
+  } catch (error) {
+    const failure = error instanceof Error ? error.message : String(error);
+    throw new Error(`${failure}\n${describeGitBaselineFailure(cwd, gitUsesWindowsSandboxAccount(), failure)}`, { cause: error });
+  }
+}
+
+async function establishGitBaseline(cwd: string): Promise<GitBaseline> {
   const inside = await gitRun(["rev-parse", "--is-inside-work-tree"], { cwd });
   let initialized = false;
   if (inside.exitCode !== 0 || inside.stdout.trim() !== "true") {

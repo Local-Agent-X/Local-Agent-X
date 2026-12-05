@@ -30,6 +30,7 @@
 import type { ToolCallContext } from "./context.js";
 import type { ToolResult } from "../types.js";
 import { getApprovalManager } from "../approval-manager.js";
+import { agentInCommand } from "../approval-decision.js";
 import { chatUnattended, isHeadlessSession } from "../chat-ws/broadcast.js";
 import { readOp } from "../ops/op-store.js";
 import { OP_TYPE, ofAutonomousBuild } from "../ops/op-types.js";
@@ -117,7 +118,7 @@ export function nobodyWatching(ctx: Pick<ToolCallContext, "callContext">): strin
  *  nothing was parked: an attended run (it shows a card instead), a harness
  *  run that is not the user's job, or an inbox that could not record it. */
 export function deferUnattendedCall(ctx: ToolCallContext, reason: string, grant?: DeferredGrant): string | null {
-  if (attendedRun(ctx)) return null;
+  if (attendedRun(ctx) || agentInCommand(ctx.sessionId, ctx.operationId)) return null;
   // Harness runs (skill review, dreaming, evals) are not the user's jobs.
   if (ctx.sessionId && isHeadlessSession(ctx.sessionId)) return null;
   if (buildWorkerCall(ctx)) return null;

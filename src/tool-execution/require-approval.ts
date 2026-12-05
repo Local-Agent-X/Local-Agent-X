@@ -6,6 +6,7 @@
 // per-job profile) to grant the tiers it needs.
 
 import { USER_HINTS, type ToolResult } from "../types.js";
+import { agentInCommand } from "../approval-decision.js";
 import {
   type ApprovalDenyReason,
   type ApprovalOutcome,
@@ -172,7 +173,18 @@ function acceptedSave(ctx: ToolCallContext, promotion: MemoryPromotionRequest, o
   if (outcome.offerTaken) card.offer?.take();
 }
 
+function blockUnapprovedCall(ctx: ToolCallContext, content: string, recovery: string) {
+  const result: ToolResult = {
+    content,
+    isError: true,
+    status: "blocked",
+    metadata: { layer: "approval", userHint: USER_HINTS.policy, recovery },
+  };
+  return terminate(ctx, { rendered: "model", result, allowed: false });
+}
+
 export const requireApprovalPhase: Phase = async (ctx) => {
+  const noPrompts = agentInCommand(ctx.sessionId, ctx.operationId);
   const promotion = describeMemoryPromotionRequest(
     ctx.tc.name,
     ctx.args,
@@ -203,21 +215,13 @@ export const requireApprovalPhase: Phase = async (ctx) => {
   // Irreversible-action floor: in an interactive run, force one confirm before a
   // truly-unrecoverable shell op (rm -rf, dd, force-push, …) even if the profile
   // would allow it silently. Unattended runs stay governed by the profile.
-  if (ctx.callContext === "local") {
+  if (ctx.callContext === "local" && !noPrompts) {
     decision = applyIrreversibleFloor(decision, ctx.tc.name, ctx.args, chatTurnOf(ctx.priorMessages), shellTreeDeleteScope(ctx.tc.name, ctx.args, ctx.sessionId));
   }
 
   if (decisionDenies(decision)) {
-    const result: ToolResult = {
-      content: `BLOCKED by profile: ${ctx.tc.name} (risk class denied)`,
-      isError: true,
-      status: "blocked",
-      metadata: {
-        layer: "approval", userHint: USER_HINTS.policy,
-        recovery: "The user's autonomy profile does not allow this kind of action. Tell them what you wanted to do: they can do it, or allow it in Settings → Security → Autonomy. Continue with the rest of the request.",
-      },
-    };
-    return terminate(ctx, { rendered: "model", result, allowed: false });
+    return blockUnapprovedCall(ctx, `BLOCKED by profile: ${ctx.tc.name} (risk class denied)`,
+      "The user's autonomy profile does not allow this kind of action. Tell them what you wanted to do: they can do it, or allow it in Settings → Security → Autonomy. Continue with the rest of the request.");
   }
 
   // Un-named delete floor (unnamed-delete-gate.ts). The batch pre-pass in
@@ -345,6 +349,12 @@ export const requireApprovalPhase: Phase = async (ctx) => {
   // The user's yes to this exact call, given from the inbox (deferred-call.ts),
   // answers this card in any run, alwaysAsk ones included.
   const granted = takeUserGrant(ctx);
+  if (!granted && noPrompts) {
+    if (!policyRequiresPrompt) return CONTINUE;
+    return blockUnapprovedCall(ctx,
+      `BLOCKED in Agent in Command: ${ctx.tc.name} requires separate consent (${whyAPersonIsAsked(ctx, !!promotion, destructive)}).`,
+      "Report the blocked action and reason. Continue with allowed work.");
+  }
 
   // Unattended run, or a chat nobody is attached to: no human to prompt. The
   // profile says "ask" and nothing authorized it, so it does not silently run
@@ -422,6 +432,13 @@ export const requireApprovalPhase: Phase = async (ctx) => {
 
 function buildDenialResult(toolName: string, reason: ApprovalDenyReason | undefined): ToolResult {
   switch (reason) {
+    case "prompts-disabled":
+      return {
+        content: `BLOCKED in Agent in Command: ${toolName} requires separate consent.`,
+        isError: true,
+        status: "blocked",
+        metadata: { layer: "approval", recovery: "Report the blocked action and continue with allowed work." },
+      };
     case "declined":
       // A human said no to THIS call — `declined`, not `blocked`. The tool
       // works and policy doesn't forbid it forever.

@@ -16,8 +16,12 @@ import {
 
 const storeFile = (): string => join(getLaxDir(), "autonomy-profile.json");
 
+export const AGENT_IN_COMMAND = "Agent in Command";
+export type SettingsProfileName = ProfileName | typeof AGENT_IN_COMMAND;
 interface StoredState {
-  profile: ProfileName;
+  profile: SettingsProfileName;
+  acceptedAgentInCommand?: true;
+  fallbackProfile?: ProfileName;
 }
 
 function ensureDir(): void {
@@ -35,25 +39,40 @@ function atomicWrite(path: string, data: string): void {
   }
 }
 
-export function loadProfileName(): ProfileName {
-  if (!existsSync(storeFile())) return DEFAULT_PROFILE;
+function loadStoredProfile(): StoredState {
+  if (!existsSync(storeFile())) return { profile: DEFAULT_PROFILE };
   try {
     const raw = readFileSync(storeFile(), "utf-8");
     const parsed = JSON.parse(raw) as unknown;
     if (parsed && typeof parsed === "object" && "profile" in parsed) {
-      const v = (parsed as { profile: unknown }).profile;
-      if (isProfileName(v)) return v;
+      const { profile: v, acceptedAgentInCommand, fallbackProfile } = parsed as Partial<StoredState>;
+      if (v === AGENT_IN_COMMAND && acceptedAgentInCommand === true && isProfileName(fallbackProfile)) {
+        return { profile: v, acceptedAgentInCommand, fallbackProfile };
+      }
+      if (isProfileName(v)) return { profile: v };
     }
   } catch {
     // Corrupt or unreadable — fall through to default. A broken store
     // shouldn't lock the user out of the agent.
   }
-  return DEFAULT_PROFILE;
+  return { profile: DEFAULT_PROFILE };
 }
 
-export function saveProfileName(name: ProfileName): void {
+export function loadProfileName(): SettingsProfileName {
+  return loadStoredProfile().profile;
+}
+
+export function loadAutonomyRulesProfile(): ProfileName {
+  const state = loadStoredProfile();
+  return state.profile === AGENT_IN_COMMAND ? state.fallbackProfile ?? DEFAULT_PROFILE : state.profile;
+}
+
+export function saveProfileName(name: SettingsProfileName, acceptedAgentInCommand = false): void {
+  if (name === AGENT_IN_COMMAND && !acceptedAgentInCommand) throw new Error("Agent in Command requires explicit consent.");
   ensureDir();
-  const state: StoredState = { profile: name };
+  const state: StoredState = name === AGENT_IN_COMMAND
+    ? { profile: name, acceptedAgentInCommand: true, fallbackProfile: loadAutonomyRulesProfile() }
+    : { profile: name };
   atomicWrite(storeFile(), JSON.stringify(state, null, 2));
 }
 

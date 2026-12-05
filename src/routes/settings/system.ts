@@ -15,6 +15,28 @@ async function windowsCageView(): Promise<Record<string, unknown>> {
   return { ...status, ...await winCageInstallView(status), ...winCageProofView(), ...winCageGrantView() };
 }
 
+const handleAutonomyProfile: RouteHandler = async (method, url, req, res, ctx, role) => {
+  if (url.pathname !== "/api/autonomy/profile") return false;
+  const json = (status: number, data: unknown) => jsonResponse(res, status, data, req);
+  const { AGENT_IN_COMMAND, loadProfileName, saveProfileName } = await import("../../autonomy/profile-store.js");
+  const { PROFILE_NAMES, isProfileName } = await import("../../autonomy/profiles.js");
+  if (method === "GET") {
+    json(200, { profile: loadProfileName(), available: [...PROFILE_NAMES, AGENT_IN_COMMAND] });
+    return true;
+  }
+  if (method !== "POST") return false;
+  if (role !== "operator") { json(403, { error: "Only the owner can change the autonomy profile." }); return true; }
+  const { profile, acceptedAgentInCommand } = JSON.parse(await readBody(req));
+  if (profile !== AGENT_IN_COMMAND && !isProfileName(profile)) { json(400, { error: "Invalid profile" }); return true; }
+  if (profile === AGENT_IN_COMMAND && acceptedAgentInCommand !== true) {
+    json(400, { error: "Accept the Agent in Command risks in Settings first." }); return true;
+  }
+  saveProfileName(profile, acceptedAgentInCommand === true);
+  ctx.broadcastAll({ type: "settings_changed", settings: { autonomyProfile: profile } });
+  json(200, { ok: true, profile });
+  return true;
+};
+
 export const handleSystemRoutes: RouteHandler = async (method, url, req, res, ctx, _role) => {
   const json = (status: number, data: unknown) => jsonResponse(res, status, data, req);
 
@@ -43,23 +65,9 @@ export const handleSystemRoutes: RouteHandler = async (method, url, req, res, ct
     }); return true;
   }
 
-  // Autonomy profile (Safe / Normal / Developer / Power / Autonomous).
-  // Separate from /api/profile above, which is the deployment profile
+  // Autonomy profiles are separate from /api/profile, the deployment profile
   // (home / dev / enterprise) and lives in config.json.
-  if (method === "GET" && url.pathname === "/api/autonomy/profile") {
-    const { loadProfileName } = await import("../../autonomy/profile-store.js");
-    const { PROFILE_NAMES } = await import("../../autonomy/profiles.js");
-    json(200, { profile: loadProfileName(), available: PROFILE_NAMES }); return true;
-  }
-  if (method === "POST" && url.pathname === "/api/autonomy/profile") {
-    const body = await readBody(req);
-    const { profile } = JSON.parse(body);
-    const { isProfileName } = await import("../../autonomy/profiles.js");
-    if (!isProfileName(profile)) { json(400, { error: "Invalid profile" }); return true; }
-    const { saveProfileName } = await import("../../autonomy/profile-store.js");
-    saveProfileName(profile);
-    json(200, { ok: true, profile }); return true;
-  }
+  if (await handleAutonomyProfile(method, url, req, res, ctx, _role)) return true;
 
   // Profile switch
   if (method === "POST" && url.pathname === "/api/profile") {

@@ -3,7 +3,9 @@ import { rmSync } from "node:fs";
 
 import { setAriRequired } from "../ari-kernel/state.js";
 import { getApprovalManager } from "../approval-manager.js";
-import { clearSessionProfile, setSessionProfile } from "../autonomy/profile-store.js";
+import { AGENT_IN_COMMAND, clearSessionProfile, loadProfileName, saveProfileName, setSessionProfile } from "../autonomy/profile-store.js";
+import { listInbox } from "../inbox/index.js";
+import { agentInCommand } from "../approval-decision.js";
 import { workspacePath as configuredWorkspacePath } from "../config.js";
 import { SecurityLayer } from "../security/index.js";
 import { ToolPolicy } from "../tool-policy/index.js";
@@ -96,6 +98,69 @@ afterEach(() => {
 afterAll(() => setAriRequired(true));
 
 describe("canonical dispatcher approval contract", () => {
+  it("keeps caller-started work and pinned job profiles outside Agent in Command", () => {
+    const previous = loadProfileName();
+    saveProfileName(AGENT_IN_COMMAND, true);
+    try {
+      const session = uniqueId("command-owner");
+      const opId = createOp("command-owner");
+      expect(agentInCommand(session, opId)).toBe(true);
+      expect(agentInCommand(session, "missing-op")).toBe(false);
+      expect(agentInCommand(session)).toBe(false);
+      expect(agentInCommand(pinSession("Safe"), opId)).toBe(false);
+      const ownerOp = readOp(opId)!;
+      writeOp({ ...ownerOp, startedBy: { who: "other", by: "test caller" } });
+      expect(agentInCommand(session, opId)).toBe(false);
+      writeOp(ownerOp);
+      saveProfileName("Power");
+      expect(agentInCommand(session, opId)).toBe(false);
+    } finally {
+      saveProfileName(previous, previous === AGENT_IN_COMMAND);
+    }
+  });
+  it.each(["local", "delegated"] as const)("Agent in Command blocks explicit policy confirmations without cards or inbox approvals (%s)", async (callContext) => {
+    const previous = loadProfileName();
+    saveProfileName("Safe");
+    saveProfileName(AGENT_IN_COMMAND, true);
+    try {
+      const sessionId = uniqueId("agent-in-command");
+      sessions.push(sessionId);
+      const opId = createOp("op-agent-in-command");
+      const executions: string[] = [];
+      const events: ServerEvent[] = [];
+      const inboxBefore = listInbox();
+      const pendingBefore = getApprovalManager().pendingCount();
+      const run = (decision: "allow" | "confirm" | "deny") => makeChatToolDispatcher({
+        tools: [mutationTool(executions)],
+        security: new SecurityLayer(configuredWorkspacePath(), "unrestricted"),
+        toolPolicy: new ToolPolicy({
+          defaultDecision: "deny",
+          rules: [{ id: "command-mode-contract", tool: "write", decision, reason: "Contract policy" }],
+        }),
+        sessionId, callContext, opId, onEvent: (event) => events.push(event),
+      }).dispatch({
+        toolCallId: `tc-command-mode-${decision}`,
+        tool: "write",
+        args: { path: configuredWorkspacePath(`command-mode-${decision}.txt`), value: decision },
+      });
+      expect((await run("allow")).status).toBe("ok");
+      expect((await run("confirm")).status).toBe("blocked");
+      expect((await run("deny")).status).toBe("blocked");
+      const gateOutcome = await getApprovalManager().requestApprovalDetailed({
+        toolName: "browser.release_download", toolCallId: "tc-download-review",
+        sessionId, opId, context: "This download needs separate consent.",
+        args: {}, alwaysAsk: true, emit: (event) => events.push(event),
+      });
+      expect(gateOutcome).toEqual({ approved: false, reason: "prompts-disabled" });
+      expect(executions).toEqual(["allow"]);
+      expect(approvalEvents(events)).toEqual([]);
+      expect(getApprovalManager().pendingCount()).toBe(pendingBefore);
+      expect(readOp(opId)?.canonical?.pendingApproval).toBeUndefined();
+      expect(listInbox()).toEqual(inboxBefore);
+    } finally {
+      saveProfileName(previous, previous === AGENT_IN_COMMAND);
+    }
+  });
   it("keeps an Autonomous delegated workspace mutation approval-free", async () => {
     const sessionId = pinSession("Autonomous");
     const opId = createOp("op-autonomous-write");

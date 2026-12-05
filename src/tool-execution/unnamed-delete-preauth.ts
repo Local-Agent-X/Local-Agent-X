@@ -138,8 +138,9 @@ export async function preauthorizeUnnamedDeletes(opts: {
     opId: opts.operationId,
     emit: opts.onEvent,
   });
+  const reason = outcome.reason === "prompts-disabled" ? undefined : outcome.reason;
   for (const c of asking) {
-    recordUnnamedDeleteDecision(c.id, outcome.approved ? { approved: true } : { approved: false, reason: outcome.reason });
+    recordUnnamedDeleteDecision(c.id, outcome.approved ? { approved: true } : { approved: false, reason });
   }
   return announced;
 }

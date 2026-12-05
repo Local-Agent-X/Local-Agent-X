@@ -10,6 +10,7 @@
  * RBAC / approval remain per-user gates outside the pack mechanism.
  */
 import type { SecurityLayer } from "../security/index.js";
+import { agentInCommand } from "../approval-decision.js";
 import { installedToolPolicy, type ToolPolicy } from "../tool-policy/index.js";
 import type { ThreatEngine } from "../threat/threat-engine.js";
 import type { RBACManager, Role } from "../rbac.js";
@@ -360,7 +361,7 @@ export async function assertToolCallAllowed(
       });
     }
 
-    if (decisionRequiresPrompt(decision)) {
+    if (decisionRequiresPrompt(decision) && !agentInCommand(ctx.sessionId, ctx.opId)) {
       const card = approvalCardText({ toolName: call.name, args: call.args, sessionId: ctx.sessionId, destructive, line: ctx.approval.context || "" });
       const approved = await d.getApprovalManager().requestApproval({
         toolName: call.name,

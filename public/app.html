@@ -1055,7 +1055,9 @@
               <option value="Developer">Developer — like Normal, but shell commands and deletes run without asking; Undo restores the files they change (a shell command: the files it names); publishing still asks</option>
               <option value="Power">Power — autonomous for everything except money and secrets (reviewed publishes run)</option>
               <option value="Autonomous">Autonomous — fully unattended; Undo restores the files its actions change (a shell command: the files it names)</option>
+              <option value="Agent in Command">Agent in Command — no approval cards for the owner's work</option>
             </select>
+            <div class="field-hint" id="autonomy-profile-status" role="status"></div>
             <div class="field-hint">"Always for this session" on an approval card remembers your choice until the server restarts.</div>
             <div class="field-hint">Publishing (git push, deploys, package publishes, releases) is always reviewed first by a fresh model that sees exactly what would ship. A red finding goes back to the agent to fix first (two tries, each reviewed again); one still red after that blocks it under every profile unless you override it on the card ("Push anyway"), and so does a review that could not run ("Push unreviewed"); otherwise the profile decides whether you are asked.</div>
           </div>
@@ -1959,7 +1961,7 @@
      renderBuildRunSummary. -->
 <script src="/js/chat-ws-handler-build-summary.js?v=v1"></script>
 <script src="/js/chat-ws-handler-bg-ops.js?v=v5"></script>
-<script src="/js/chat-ws-handler-misc.js?v=v11"></script>
+<script src="/js/chat-ws-handler-misc.js?v=v12"></script>
 <script src="/js/chat-message-echo.js?v=v2"></script>
 <script src="/js/chat-ws-handler-chat-events.js?v=v2"></script>
 <script src="/js/chat-ws-process-relay.js?v=v1"></script>
@@ -2023,7 +2025,7 @@
 <script src="/js/settings-conversation-ingest.js?v=v1"></script>
 <script src="/js/settings-tts.js?v=v1"></script>
 <script src="/js/settings-agent-sync.js?v=v2"></script>
-<script src="/js/settings-file-access.js?v=v1"></script>
+<script src="/js/settings-file-access.js?v=v2"></script>
 <script src="/js/settings-rollback.js?v=v3"></script>
 <script src="/js/settings-run-traces.js?v=v1"></script>
 <script src="/js/settings-audit-log.js?v=v1"></script>

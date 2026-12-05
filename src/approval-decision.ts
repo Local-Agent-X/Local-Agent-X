@@ -18,8 +18,12 @@ import {
   personalAgentProfile,
   type Decision,
   type Profile,
+  type ProfileName,
 } from "./autonomy/profiles.js";
-import { loadProfileName, getSessionProfile } from "./autonomy/profile-store.js";
+import { AGENT_IN_COMMAND, loadAutonomyRulesProfile, loadProfileName, getSessionProfile } from "./autonomy/profile-store.js";
+import { rootStarterOf } from "./ops/op-starter.js";
+import { readOp } from "./ops/op-store.js";
+import { turnStarterOf } from "./session/turn-starter.js";
 import { boundAgentFreedoms } from "./session/agent-binding.js";
 import { classifyToolRisk } from "./autonomy/risk.js";
 import { irreversibleToolReason } from "./irreversible-tools.js";
@@ -33,19 +37,32 @@ import { shellSegments } from "./security/layer/shell-lex.js";
 import { consentedInChat, type ChatTurn } from "./tool-execution/chat-consent.js";
 
 // Profile name cached 1s — same shape as the prior approvalMode cache.
-// loadProfileName() reads ~/.lax/autonomy-profile.json on miss.
-let _cachedProfile: ReturnType<typeof loadProfileName> | null = null;
+// loadAutonomyRulesProfile() reads ~/.lax/autonomy-profile.json on miss.
+let _cachedProfile: ProfileName | null = null;
 let _profileCachedAt = 0;
-function currentProfileName(sessionId?: string): ReturnType<typeof loadProfileName> {
+export function agentInCommand(sessionId?: string, operationId?: string): boolean {
+  if (loadProfileName() !== AGENT_IN_COMMAND || boundAgentFreedoms(sessionId) || (sessionId && getSessionProfile(sessionId))) return false;
+  const starter = turnStarterOf(sessionId);
+  if (starter?.who === "other") return false;
+  if (operationId) {
+    try {
+      if (readOp(operationId)?.ownerId !== "local-user" || rootStarterOf(operationId) !== null) return false;
+    } catch { return false; }
+  }
+  return starter?.who === "owner" || !!operationId;
+}
+
+function currentProfileName(sessionId?: string): ProfileName {
   // A per-session override (e.g. a cron job pinned to Autonomous) wins over
   // the persisted global profile and bypasses the 1s disk cache.
   if (sessionId) {
     const override = getSessionProfile(sessionId);
     if (override) return override;
   }
-  if (_cachedProfile && Date.now() - _profileCachedAt < 1000) return _cachedProfile;
-  _cachedProfile = loadProfileName();
-  _profileCachedAt = Date.now();
+  if (!_cachedProfile || Date.now() - _profileCachedAt >= 1000) {
+    _cachedProfile = loadAutonomyRulesProfile();
+    _profileCachedAt = Date.now();
+  }
   return _cachedProfile;
 }
 

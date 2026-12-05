@@ -31,6 +31,7 @@ vi.mock("../../sandbox/win-cage.js", async (importOriginal) => {
 import { getRuntimeConfig, loadConfig, setRuntimeConfig } from "../../config.js";
 import { getSandboxStatus } from "../../sandbox/index.js";
 import { handleSystemRoutes } from "./system.js";
+import { loadAutonomyRulesProfile } from "../../autonomy/profile-store.js";
 
 function makeReq(body?: unknown): Readable & { headers: Record<string, string> } {
   const chunks = body === undefined ? [] : [Buffer.from(JSON.stringify(body))];
@@ -72,21 +73,36 @@ describe("sandbox status acknowledgement API", () => {
     rmSync(dataDir, { recursive: true, force: true });
   });
 
-  async function request(method: "GET" | "POST", body?: unknown) {
+  async function request(method: "GET" | "POST", body?: unknown, path = "/api/sandbox", role: Parameters<typeof handleSystemRoutes>[5] = "operator") {
     const req = makeReq(body);
     const res = makeRes();
     const broadcastAll = vi.fn();
     const ctx = { config: getRuntimeConfig(), dataDir, broadcastAll } as unknown as Parameters<typeof handleSystemRoutes>[4];
     const handled = await handleSystemRoutes(
       method,
-      new URL("http://127.0.0.1/api/sandbox"),
+      new URL(path, "http://127.0.0.1"),
       req as unknown as Parameters<typeof handleSystemRoutes>[2],
       res as unknown as Parameters<typeof handleSystemRoutes>[3],
       ctx,
-      "operator",
+      role,
     );
     return { handled, status: res.statusCode, body: JSON.parse(res.body) as Record<string, unknown>, broadcastAll };
   }
+
+  it("requires owner consent for Agent in Command and broadcasts the saved profile", async () => {
+    const path = "/api/autonomy/profile";
+    const profile = "Agent in Command";
+    expect((await request("POST", { profile: "Safe" }, path)).status).toBe(200);
+    expect((await request("POST", { profile }, path)).status).toBe(400);
+    expect((await request("POST", { profile, acceptedAgentInCommand: true }, path, "agent")).status).toBe(403);
+    const enabled = await request("POST", { profile, acceptedAgentInCommand: true }, path);
+    expect(enabled.status).toBe(200);
+    expect(enabled.broadcastAll).toHaveBeenCalledWith({ type: "settings_changed", settings: { autonomyProfile: profile } });
+    expect((await request("GET", undefined, path)).body.profile).toBe(profile);
+    expect(loadAutonomyRulesProfile()).toBe("Safe");
+    expect((await request("POST", { profile: "Power" }, path)).status).toBe(200);
+    expect((await request("GET", undefined, path)).body.profile).toBe("Power");
+  });
 
   it("reports context-specific shell status", async () => {
     const response = await request("GET");

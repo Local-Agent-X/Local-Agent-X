@@ -13,7 +13,7 @@ import { join } from "node:path";
 import { cleanupWorktree, createNamedWorktree, runDesktopTscBuildAsync } from "./agency/worktree.js";
 import { linkDirectoryInto } from "./agency/worktree-junctions.js";
 import { createLogger } from "./logger.js";
-import { gateBind, gateBuild, gateDeps, gateSmoke, killProbe, SKIPPED_GATE, BUILD_TIMEOUT_MS } from "./self-edit/sandbox-gates.js";
+import { gateBind, gateBuild, gateDeps, gateSmoke, killProbe, SKIPPED_GATE, BUILD_TIMEOUT_MS, gateDetailTail } from "./self-edit/sandbox-gates.js";
 import { nowSlug, pickProbePort } from "./self-edit/sandbox-naming.js";
 import { getSetting } from "./settings.js";
 import { rmUpdatePathRetry } from "./update-extracted-validation.js";
@@ -115,20 +115,20 @@ async function runGitGates(name: string, authToken: string, remote: string): Pro
   try {
     updateStep("deps");
     const deps = await gateDeps(name);
-    if (!deps.skipped && !deps.ok) return { ok: false, gates: { deps, build: SKIPPED_GATE, bind: SKIPPED_GATE, smoke: SKIPPED_GATE }, detail: `Update blocked at deps gate: ${deps.detail.slice(0, 600)}` };
+    if (!deps.skipped && !deps.ok) return { ok: false, gates: { deps, build: SKIPPED_GATE, bind: SKIPPED_GATE, smoke: SKIPPED_GATE }, detail: `Update blocked at deps gate: ${gateDetailTail(deps.detail)}` };
     updateStep("build");
     const build = await gateBuild(name, undefined, "build:runtime");
     if (build.ok) recordBuildDuration(build.durationMs);
-    if (!build.ok) return { ok: false, gates: { deps, build, bind: SKIPPED_GATE, smoke: SKIPPED_GATE }, detail: `Update blocked at build gate: ${build.detail.slice(0, 600)}` };
+    if (!build.ok) return { ok: false, gates: { deps, build, bind: SKIPPED_GATE, smoke: SKIPPED_GATE }, detail: `Update blocked at build gate: ${gateDetailTail(build.detail)}` };
     updateStep("test");
     const port = await pickProbePort();
     const bindOutcome = await gateBind(name, port, authToken);
     probeProc = bindOutcome.proc;
     probeDataDir = bindOutcome.dataDir;
-    if (!bindOutcome.result.ok) return { ok: false, gates: { deps, build, bind: bindOutcome.result, smoke: SKIPPED_GATE }, detail: `Update blocked at bind gate: ${bindOutcome.result.detail.slice(0, 600)}` };
+    if (!bindOutcome.result.ok) return { ok: false, gates: { deps, build, bind: bindOutcome.result, smoke: SKIPPED_GATE }, detail: `Update blocked at bind gate: ${gateDetailTail(bindOutcome.result.detail)}` };
     const smoke = await gateSmoke(port, authToken);
     const gates = { deps, build, bind: bindOutcome.result, smoke };
-    if (!smoke.ok) return { ok: false, gates, detail: `Update blocked at smoke gate: ${smoke.detail.slice(0, 600)}` };
+    if (!smoke.ok) return { ok: false, gates, detail: `Update blocked at smoke gate: ${gateDetailTail(smoke.detail)}` };
     return { ok: true, gates, detail: "all gates passed" };
   } finally {
     await killProbe(probeProc);
@@ -150,7 +150,7 @@ async function prebuildDesktop(repoRoot: string, wtPath: string, changed: string
   if (!existsSync(liveDeps)) return false;
   linkDirectoryInto(liveDeps, join(wtPath, "desktop", "node_modules"));
   const dt = await runDesktopTscBuildAsync(wtPath, BUILD_TIMEOUT_MS);
-  if (!dt.ok) logger.warn(`[update] desktop prebuild failed in the candidate; the next launch rebuilds it: ${dt.detail.slice(0, 300)}`);
+  if (!dt.ok) logger.warn(`[update] desktop prebuild failed in the candidate; the next launch rebuilds it: ${gateDetailTail(dt.detail, 300)}`);
   return dt.ok;
 }
 

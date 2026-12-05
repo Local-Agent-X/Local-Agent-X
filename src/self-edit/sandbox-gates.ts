@@ -23,14 +23,18 @@ const PROBE_CREDENTIAL_PATH_ENV = "LAX_PROBE_PROVIDER_AUTH_PATH";
 
 // ── Config ─────────────────────────────────────────────────────────────────
 
-export const BUILD_TIMEOUT_MS = 5 * 60_000;
+// A ceiling for a hung command, not a speed target. An update's build:runtime
+// took 125 s on a quiet 4-core, 7.4 GB Ryzen 3 and went past 5 min while the
+// server was still starting (2026-12-05): the gate killed a build that was
+// working and rejected a good update.
+export const BUILD_TIMEOUT_MS = 10 * 60_000;
 // The probe boots the COMPILED server (npm start) in a fresh data dir, which
 // on this machine takes ~46s warm. 60s left almost no margin — a known-good
 // edit bound at 46s and a slightly slower boot (AV scan, cold FS, disk
 // contention) timed out at 60s and stranded a passing edit. The poll loop
 // early-exits the instant the probe process crashes (proc.exitCode !== null),
 // so a higher ceiling only buys margin for slow boots — it never masks a real
-// failure. 150s is comfortably under the 5-min build gate.
+// failure. 150s is comfortably under the build gate's ceiling.
 export const BIND_TIMEOUT_MS = 150_000;
 export const SMOKE_TIMEOUT_MS = 30_000;
 
@@ -53,7 +57,31 @@ export const SKIPPED_GATE: GateResult = { ok: false, skipped: true, durationMs: 
 // (isolateNodeModules) and run a real `npm ci` in an isolated dir. A failing
 // install blocks the merge.
 
-export interface GateRun { ok: boolean; durationMs: number; stdout: string; stderr: string }
+export interface GateRun {
+  ok: boolean; durationMs: number; stdout: string; stderr: string;
+  /** Stopped at BUILD_TIMEOUT_MS while still running: no verdict on the code. */
+  timedOut?: boolean;
+}
+
+/**
+ * What a failed gate command says, ending with its last output, where npm and
+ * tsc put the error (tsc writes its errors to stdout, npm its summary to
+ * stderr, so both are kept). A command stopped at the ceiling says so: the
+ * kill leaves no error, and its output alone read as a failed build.
+ */
+/** A gate detail cut to fit a message: its end, where the error is. Cutting
+ *  from the front kept npm's command header and lost the reason (2026-12-05:
+ *  an update rejected as "build gate failed: > local-agent-x@0.5.13 ..."). */
+export function gateDetailTail(detail: string, max = 600): string {
+  return detail.length <= max ? detail : `…${detail.slice(-max)}`;
+}
+
+export function gateFailureDetail(r: GateRun, what: string): string {
+  const out = `${r.stdout}\n${r.stderr}`.trim();
+  const tail = out ? out.slice(-1500) : `${what} failed (no output)`;
+  if (!r.timedOut) return tail;
+  return `${tail}\n${what} stopped after ${Math.round(BUILD_TIMEOUT_MS / 60_000)} min without finishing: the machine was too busy or too slow, not an error in the code`;
+}
 
 async function runGateCommand(name: string, args: string[], signal: AbortSignal | undefined, env: NodeJS.ProcessEnv): Promise<GateRun> {
   const cwd = getWorktreePath(name);
@@ -78,15 +106,16 @@ function runGateCommandAt(cwd: string, args: string[], signal: AbortSignal | und
     let stdout = "";
     let stderr = "";
     let settled = false;
+    let timedOut = false;
     const finish = (ok: boolean) => {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
       signal?.removeEventListener("abort", abort);
-      resolveRun({ ok, durationMs: Date.now() - start, stdout, stderr });
+      resolveRun({ ok: ok && !timedOut, durationMs: Date.now() - start, stdout, stderr, ...(timedOut ? { timedOut } : {}) });
     };
     const abort = () => { killProcessTree(child, "SIGKILL"); };
-    const timer = setTimeout(abort, BUILD_TIMEOUT_MS);
+    const timer = setTimeout(() => { timedOut = true; abort(); }, BUILD_TIMEOUT_MS);
     child.stdout?.on("data", (chunk: Buffer) => { stdout = (stdout + chunk).slice(-10 * 1024 * 1024); });
     child.stderr?.on("data", (chunk: Buffer) => { stderr = (stderr + chunk).slice(-10 * 1024 * 1024); });
     child.once("error", () => finish(false));
@@ -119,7 +148,7 @@ export async function gateDeps(name: string, signal?: AbortSignal): Promise<Gate
     ok: r.ok,
     skipped: false,
     durationMs: r.durationMs,
-    detail: r.ok ? "isolated npm ci passed" : (r.stderr || r.stdout || "npm ci failed").slice(-1500),
+    detail: r.ok ? "isolated npm ci passed" : gateFailureDetail(r, "npm ci"),
   };
 }
 
@@ -131,7 +160,7 @@ function buildVerdict(r: GateRun): GateResult {
     ok: r.ok,
     skipped: false,
     durationMs: r.durationMs,
-    detail: r.ok ? "build passed" : (r.stderr || r.stdout || "build failed (no output)").slice(-1500),
+    detail: r.ok ? "build passed" : gateFailureDetail(r, "build"),
   };
 }
 

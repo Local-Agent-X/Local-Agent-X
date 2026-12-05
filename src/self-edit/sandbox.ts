@@ -24,7 +24,7 @@ import { type ChildProcess } from "node:child_process";
 import { createNamedWorktree, mergeWorktree, getMergeBaseInfo, getBranchHead, revertBranchTo, runRepoBuildAsync, getMergeDeltaFiles, getMergeDeltaDiff, securitySensitiveChangedFiles } from "../agency/worktree.js";
 import { releaseWorktreeSlot } from "../agency/worktree-core.js";
 import { recordMerge } from "./rollback.js";
-import { gateDeps, gateBuild, gateBind, gateSmoke, killProbe, SKIPPED_GATE, type GateResult } from "./sandbox-gates.js";
+import { gateDeps, gateBuild, gateBind, gateSmoke, killProbe, SKIPPED_GATE, gateDetailTail, type GateResult } from "./sandbox-gates.js";
 import { runSurgeon, formatSurgeonOutput } from "./surgeon.js";
 import { acquireGlobalSelfEditLock, releaseGlobalSelfEditLock, formatGlobalLockBusy } from "./global-lock.js";
 import { fingerprintParentDeps, restoreParentDeps } from "./parent-deps-guard.js";
@@ -145,8 +145,8 @@ export async function runSelfEditInSandbox(opts: SandboxOpts): Promise<SandboxRe
     const deps = await gateDeps(name, signal);
     signal.throwIfAborted();
     if (!deps.skipped && !deps.ok) {
-      logger.warn(`[self-edit.sandbox] deps gate failed: ${deps.detail.slice(0, 200)}`);
-      return failResult(surgeonOutput, branch, { deps, build: SKIPPED_GATE, bind: SKIPPED_GATE, smoke: SKIPPED_GATE }, `Dependency install failed: ${deps.detail.slice(0, 600)}`);
+      logger.warn(`[self-edit.sandbox] deps gate failed: ${gateDetailTail(deps.detail, 200)}`);
+      return failResult(surgeonOutput, branch, { deps, build: SKIPPED_GATE, bind: SKIPPED_GATE, smoke: SKIPPED_GATE }, `Dependency install failed: ${gateDetailTail(deps.detail)}`);
     }
     logger.info(`[self-edit.sandbox] deps gate ${deps.skipped ? "skipped (no dep changes)" : `passed (${deps.durationMs}ms)`}`);
 
@@ -156,8 +156,8 @@ export async function runSelfEditInSandbox(opts: SandboxOpts): Promise<SandboxRe
     const build = await gateBuild(name, signal);
     signal.throwIfAborted();
     if (!build.ok) {
-      logger.warn(`[self-edit.sandbox] build gate failed: ${build.detail.slice(0, 200)}`);
-      return failResult(surgeonOutput, branch, { deps, build, bind: SKIPPED_GATE, smoke: SKIPPED_GATE }, `Build failed: ${build.detail.slice(0, 600)}`);
+      logger.warn(`[self-edit.sandbox] build gate failed: ${gateDetailTail(build.detail, 200)}`);
+      return failResult(surgeonOutput, branch, { deps, build, bind: SKIPPED_GATE, smoke: SKIPPED_GATE }, `Build failed: ${gateDetailTail(build.detail)}`);
     }
     logger.info(`[self-edit.sandbox] build gate passed (${build.durationMs}ms)`);
 
@@ -170,8 +170,8 @@ export async function runSelfEditInSandbox(opts: SandboxOpts): Promise<SandboxRe
     probeProc = bindOutcome.proc;
     probeDataDir = bindOutcome.dataDir;
     if (!bindOutcome.result.ok) {
-      logger.warn(`[self-edit.sandbox] bind gate failed: ${bindOutcome.result.detail.slice(0, 200)}`);
-      return failResult(surgeonOutput, branch, { deps, build, bind: bindOutcome.result, smoke: SKIPPED_GATE }, `Server failed to bind: ${bindOutcome.result.detail.slice(0, 600)}`);
+      logger.warn(`[self-edit.sandbox] bind gate failed: ${gateDetailTail(bindOutcome.result.detail, 200)}`);
+      return failResult(surgeonOutput, branch, { deps, build, bind: bindOutcome.result, smoke: SKIPPED_GATE }, `Server failed to bind: ${gateDetailTail(bindOutcome.result.detail)}`);
     }
     logger.info(`[self-edit.sandbox] bind gate passed (${bindOutcome.result.durationMs}ms)`);
 
@@ -181,8 +181,8 @@ export async function runSelfEditInSandbox(opts: SandboxOpts): Promise<SandboxRe
     const smoke = await gateSmoke(port, opts.authToken, signal);
     signal.throwIfAborted();
     if (!smoke.ok) {
-      logger.warn(`[self-edit.sandbox] smoke gate failed: ${smoke.detail.slice(0, 200)}`);
-      return failResult(surgeonOutput, branch, { deps, build, bind: bindOutcome.result, smoke }, `Agent smoke test failed: ${smoke.detail.slice(0, 600)}`);
+      logger.warn(`[self-edit.sandbox] smoke gate failed: ${gateDetailTail(smoke.detail, 200)}`);
+      return failResult(surgeonOutput, branch, { deps, build, bind: bindOutcome.result, smoke }, `Agent smoke test failed: ${gateDetailTail(smoke.detail)}`);
     }
     logger.info(`[self-edit.sandbox] smoke gate passed (${smoke.durationMs}ms)`);
 
@@ -300,7 +300,7 @@ export async function runSelfEditInSandbox(opts: SandboxOpts): Promise<SandboxRe
         return failResult(
           surgeonOutput, branch,
           { deps, build, bind: bindOutcome.result, smoke },
-          `Merge reverted — post-merge build failed: ${rebuilt.detail.slice(0, 600)}`,
+          `Merge reverted — post-merge build failed: ${gateDetailTail(rebuilt.detail)}`,
         );
       }
       const postSha = getBranchHead(mergeInfo.repoRoot, mergeInfo.baseBranch);

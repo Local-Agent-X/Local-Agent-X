@@ -15,6 +15,7 @@ import { execSync } from "node:child_process";
 import { join } from "node:path";
 import { getLaxDir } from "../lax-data-dir.js";
 import { getBranchHead, revertBranchTo, runRepoBuildAsync } from "../agency/worktree.js";
+import { gateDetailTail } from "./sandbox-gates.js";
 
 import { createLogger } from "../logger.js";
 const logger = createLogger("self-edit.rollback");
@@ -223,7 +224,7 @@ export async function revertPendingMergeIfCrashed(): Promise<{ reverted: boolean
       let detail = revert.ok ? `reverted ${rec.baseBranch} to ${rec.preSha.slice(0, 8)}` : `revert FAILED: ${revert.detail}`;
       if (revert.ok) {
         const rebuilt = await runRepoBuildAsync(rec.repoRoot, 5 * 60_000);
-        detail += rebuilt.ok ? "; rebuilt" : `; rebuild FAILED: ${rebuilt.detail.slice(0, 200)}`;
+        detail += rebuilt.ok ? "; rebuilt" : `; rebuild FAILED: ${gateDetailTail(rebuilt.detail, 200)}`;
       }
       settleRecord(rec);
       return { reverted: revert.ok, detail };

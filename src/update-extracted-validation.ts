@@ -8,7 +8,7 @@ import { runDesktopTscBuildAsync } from "./agency/worktree.js";
 import { linkDirectoryInto, unlinkSharedJunctions } from "./agency/worktree-junctions.js";
 import { createLogger } from "./logger.js";
 import { removeTreeRetrying } from "./util/remove-tree.js";
-import { gateBuildAtAsync, gateBindAt, gateSmoke, killProbe, runNpmAt, SKIPPED_GATE, BUILD_TIMEOUT_MS, type GateResult } from "./self-edit/sandbox-gates.js";
+import { gateBuildAtAsync, gateBindAt, gateSmoke, killProbe, runNpmAt, SKIPPED_GATE, BUILD_TIMEOUT_MS, gateDetailTail, gateFailureDetail, type GateResult } from "./self-edit/sandbox-gates.js";
 import { pickProbePort } from "./self-edit/sandbox-naming.js";
 import type { UpdateGates } from "./update-pipeline.js";
 import { recordBuildDuration, updateStep } from "./update-progress.js";
@@ -67,8 +67,8 @@ export async function validateExtractedUpdate(extractDir: string, installDir: st
       // Async: a synchronous npm ci held the server for its whole run.
       const r = await runNpmAt(extractDir, ["ci"]);
       if (!r.ok) {
-        const detail = (r.stderr || r.stdout || "npm ci failed").slice(-1500);
-        return { ok: false, depsChanged, desktopDepsChanged, detail: `deps gate failed: ${detail.slice(0, 600)}`, gates: { deps: { ok: false, skipped: false, durationMs: r.durationMs, detail }, build: SKIPPED_GATE, bind: SKIPPED_GATE, smoke: SKIPPED_GATE } };
+        const detail = gateFailureDetail(r, "npm ci");
+        return { ok: false, depsChanged, desktopDepsChanged, detail: `deps gate failed: ${gateDetailTail(detail)}`, gates: { deps: { ok: false, skipped: false, durationMs: r.durationMs, detail }, build: SKIPPED_GATE, bind: SKIPPED_GATE, smoke: SKIPPED_GATE } };
       }
       deps = { ok: true, skipped: false, durationMs: r.durationMs, detail: "isolated npm ci passed" };
     } else {
@@ -88,8 +88,8 @@ export async function validateExtractedUpdate(extractDir: string, installDir: st
     if (desktopDepsChanged) {
       const r = await runNpmAt(join(extractDir, "desktop"), ["ci"]);
       if (!r.ok) {
-        const detail = (r.stderr || r.stdout || "npm ci failed").slice(-1500);
-        return { ok: false, depsChanged, desktopDepsChanged, detail: `desktop deps gate failed: ${detail.slice(0, 600)}`, gates: { deps, build: SKIPPED_GATE, bind: SKIPPED_GATE, smoke: SKIPPED_GATE } };
+        const detail = gateFailureDetail(r, "npm ci");
+        return { ok: false, depsChanged, desktopDepsChanged, detail: `desktop deps gate failed: ${gateDetailTail(detail)}`, gates: { deps, build: SKIPPED_GATE, bind: SKIPPED_GATE, smoke: SKIPPED_GATE } };
       }
     } else {
       linkDirectoryInto(join(installDir, "desktop", "node_modules"), join(extractDir, "desktop", "node_modules"));
@@ -98,7 +98,7 @@ export async function validateExtractedUpdate(extractDir: string, installDir: st
     updateStep("build");
     const serverBuild = await gateBuildAtAsync(extractDir, undefined, "build:runtime");
     if (!serverBuild.ok) {
-      return { ok: false, depsChanged, desktopDepsChanged, detail: `build gate failed: ${serverBuild.detail.slice(0, 600)}`, gates: { deps, build: serverBuild, bind: SKIPPED_GATE, smoke: SKIPPED_GATE } };
+      return { ok: false, depsChanged, desktopDepsChanged, detail: `build gate failed: ${gateDetailTail(serverBuild.detail)}`, gates: { deps, build: serverBuild, bind: SKIPPED_GATE, smoke: SKIPPED_GATE } };
     }
     const desktopBuildStarted = Date.now();
     const desktopBuildOutcome = await runDesktopTscBuildAsync(extractDir, BUILD_TIMEOUT_MS);
@@ -109,7 +109,7 @@ export async function validateExtractedUpdate(extractDir: string, installDir: st
       detail: desktopBuildOutcome.ok ? "server + desktop builds passed" : desktopBuildOutcome.detail,
     };
     if (!build.ok) {
-      return { ok: false, depsChanged, desktopDepsChanged, detail: `desktop build gate failed: ${build.detail.slice(0, 600)}`, gates: { deps, build, bind: SKIPPED_GATE, smoke: SKIPPED_GATE } };
+      return { ok: false, depsChanged, desktopDepsChanged, detail: `desktop build gate failed: ${gateDetailTail(build.detail)}`, gates: { deps, build, bind: SKIPPED_GATE, smoke: SKIPPED_GATE } };
     }
 
     recordBuildDuration(build.durationMs);
@@ -119,11 +119,11 @@ export async function validateExtractedUpdate(extractDir: string, installDir: st
     probeProc = bindOutcome.proc;
     probeDataDir = bindOutcome.dataDir;
     if (!bindOutcome.result.ok) {
-      return { ok: false, depsChanged, desktopDepsChanged, detail: `bind gate failed: ${bindOutcome.result.detail.slice(0, 600)}`, gates: { deps, build, bind: bindOutcome.result, smoke: SKIPPED_GATE } };
+      return { ok: false, depsChanged, desktopDepsChanged, detail: `bind gate failed: ${gateDetailTail(bindOutcome.result.detail)}`, gates: { deps, build, bind: bindOutcome.result, smoke: SKIPPED_GATE } };
     }
     const smoke = await gateSmoke(port, authToken);
     if (!smoke.ok) {
-      return { ok: false, depsChanged, desktopDepsChanged, detail: `smoke gate failed: ${smoke.detail.slice(0, 600)}`, gates: { deps, build, bind: bindOutcome.result, smoke } };
+      return { ok: false, depsChanged, desktopDepsChanged, detail: `smoke gate failed: ${gateDetailTail(smoke.detail)}`, gates: { deps, build, bind: bindOutcome.result, smoke } };
     }
     return { ok: true, depsChanged, desktopDepsChanged, detail: "all gates passed", gates: { deps, build, bind: bindOutcome.result, smoke } };
   } finally {

@@ -13,7 +13,7 @@
  */
 
 import { rmSync } from "node:fs";
-import { gateBind, gateSmoke, killProbe } from "../self-edit/sandbox-gates.js";
+import { gateBind, gateSmoke, killProbe, gateDetailTail } from "../self-edit/sandbox-gates.js";
 import { pickProbePort } from "../self-edit/sandbox.js";
 import { getRuntimeConfig } from "../config.js";
 import type { AutopilotConfig, BootProof } from "./types.js";
@@ -33,11 +33,11 @@ export async function runEndOfShiftBootProof(config: AutopilotConfig, signal?: A
   const bind = await gateBind(config.worktreeName, port, authToken, signal);
   try {
     if (!bind.result.ok) {
-      return { status: "failed", detail: `Server failed to bind: ${bind.result.detail.slice(0, 600)}`, durationMs: Date.now() - start };
+      return { status: "failed", detail: `Server failed to bind: ${gateDetailTail(bind.result.detail)}`, durationMs: Date.now() - start };
     }
     const smoke = await gateSmoke(port, authToken, signal);
     if (!smoke.ok) {
-      return { status: "failed", detail: `Smoke check failed: ${smoke.detail.slice(0, 600)}`, durationMs: Date.now() - start };
+      return { status: "failed", detail: `Smoke check failed: ${gateDetailTail(smoke.detail)}`, durationMs: Date.now() - start };
     }
     return {
       status: "passed",

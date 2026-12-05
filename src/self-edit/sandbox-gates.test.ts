@@ -13,10 +13,10 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { activeWorktrees } from "../agency/worktree-core.js";
-import { gateBuild, gateBuildAtAsync, gateDeps } from "./sandbox-gates.js";
+import { BUILD_TIMEOUT_MS, gateBuild, gateBuildAtAsync, gateDeps, gateDetailTail, gateFailureDetail } from "./sandbox-gates.js";
 
 // ── Fixtures ────────────────────────────────────────────────────────────────
 const dirs: string[] = [];
@@ -162,4 +162,51 @@ describe("event-loop occupancy", () => {
     // execSync scored 0 here for the whole npm run — up to BUILD_TIMEOUT_MS.
     expect(ticks).toBeGreaterThan(5);
   }, 120_000);
+});
+
+// ── What a failed gate says ─────────────────────────────────────────────────
+// 2026-12-05: an update was rejected as "build gate failed: > local-agent-x@0.5.13
+// build:runtime ...": the summary kept the first 600 characters (npm's header),
+// and a build the 5-minute ceiling killed read as a failed one. The same build
+// on the same commit passed in 125 s on a quiet machine.
+describe("gate failure detail", () => {
+  it("keeps tsc's errors, which it writes to stdout, beside npm's stderr", async () => {
+    const { dir } = registerTree(`node -e "console.log('src/a.ts(3,1): error TS2304: Cannot find name x.'); console.error('npm error Lifecycle script build failed'); process.exit(2)"`);
+    const r = await gateBuildAtAsync(dir);
+    expect(r.ok).toBe(false);
+    expect(r.detail).toContain("error TS2304");
+    expect(r.detail).toContain("Lifecycle script build failed");
+  }, 120_000);
+
+  it("a build stopped at the ceiling fails and says it was stopped, not that the code is wrong", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      const { dir } = registerTree(`node -e "console.log('compiling...'); setInterval(function () {}, 1000)"`);
+      const run = gateBuildAtAsync(dir);
+      await vi.waitFor(() => expect(vi.getTimerCount()).toBeGreaterThan(0));
+      vi.advanceTimersByTime(BUILD_TIMEOUT_MS);
+      const r = await run;
+      expect(r.ok).toBe(false);
+      expect(r.detail).toMatch(/build stopped after \d+ min without finishing: the machine was too busy or too slow, not an error in the code$/);
+    } finally { vi.useRealTimers(); }
+  }, 120_000);
+
+  it("a command that ended on its own is not called stopped", () => {
+    expect(gateFailureDetail({ ok: false, durationMs: 1, stdout: "out", stderr: "err" }, "build")).toBe("out\nerr");
+    expect(gateFailureDetail({ ok: false, durationMs: 1, stdout: "", stderr: "" }, "npm ci")).toBe("npm ci failed (no output)");
+  });
+
+  it("a summary cut to fit keeps the end, where the error is", () => {
+    const detail = `> local-agent-x@0.5.13 build:runtime
+${"x".repeat(2000)}
+error TS2304: Cannot find name x.`;
+    const cut = gateDetailTail(detail);
+    expect(cut.length).toBeLessThanOrEqual(601);
+    expect(cut.endsWith("error TS2304: Cannot find name x.")).toBe(true);
+    expect(gateDetailTail("short")).toBe("short");
+  });
+
+  it("the ceiling leaves room for a slow machine's update build (125 s quiet, past 5 min while busy)", () => {
+    expect(BUILD_TIMEOUT_MS).toBeGreaterThanOrEqual(10 * 60_000);
+  });
 });

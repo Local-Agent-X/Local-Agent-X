@@ -347,7 +347,8 @@ function runProcess(
  */
 export async function runRepoBuildAsync(repoRoot: string, timeoutMs: number): Promise<{ ok: boolean; detail: string }> {
   const r = await runProcess("npm run build", { cwd: repoRoot, timeoutMs });
-  return { ok: r.ok, detail: r.ok ? "build passed" : (r.stderr || r.stdout || "build failed (no output)").slice(-1500) };
+  return { ok: r.ok, detail: r.ok ? "build passed" : (`${r.stdout}
+${r.stderr}`.trim() || "build failed (no output)").slice(-1500) };
 }
 
 /**
@@ -361,7 +362,8 @@ export async function runRepoBuildAsync(repoRoot: string, timeoutMs: number): Pr
  */
 export async function runDesktopTscBuildAsync(repoRoot: string, timeoutMs: number): Promise<{ ok: boolean; detail: string }> {
   const r = await runProcess("npx tsc --noEmitOnError", { cwd: join(repoRoot, "desktop"), timeoutMs });
-  return { ok: r.ok, detail: r.ok ? "desktop tsc passed" : (r.stderr || r.stdout || "desktop tsc failed (no output)").slice(-1500) };
+  return { ok: r.ok, detail: r.ok ? "desktop tsc passed" : (`${r.stdout}
+${r.stderr}`.trim() || "desktop tsc failed (no output)").slice(-1500) };
 }
 
 /** Run a build/test command inside the worktree. */

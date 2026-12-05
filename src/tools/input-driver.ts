@@ -281,18 +281,35 @@ export async function pressKeys(keyNames: string[], signal?: AbortSignal): Promi
     pressKey: (...k: number[]) => Promise<unknown>;
     releaseKey: (...k: number[]) => Promise<unknown>;
   };
-  await kb.pressKey(...keys);
+  // One key per call, both ways. A multi-key call is read by the provider as
+  // "last key, the rest as its modifiers" and the native side refuses a
+  // modifier that is not alt/ctrl/shift/meta: a chord released in any other
+  // shape threw before releasing anything, and Alt+Tab left Alt and Tab held
+  // at the OS level, so no app could be typed in and Esc closed windows
+  // (2026-12-04). Single keys carry no modifiers, so every release lands.
+  const pressed: number[] = [];
   try {
+    for (const key of keys) {
+      await kb.pressKey(key);
+      pressed.push(key);
+    }
     checkAbort(signal);
   } finally {
-    // ALWAYS release — a thrown abort (or anything) between press and release
-    // must not leave a modifier (cmd/ctrl/shift/alt) latched at the OS level.
-    // A stuck modifier makes every subsequent real keystroke behave as a chord
-    // (Ctrl+key / Shift+key) until the user physically taps that modifier —
-    // the "keyboard keys didn't behave correctly" corruption. Mirrors the
-    // finally-release dragMouse uses for the mouse button.
-    await kb.releaseKey(...[...keys].reverse());
+    // ALWAYS release, last pressed first so modifiers lift last: a thrown
+    // abort (or anything) between press and release must not leave a key
+    // latched. Mirrors the finally-release dragMouse uses for the mouse button.
+    await releaseAll(kb, pressed.reverse());
   }
+}
+
+// Release each key, attempting every one even when one throws (a key left down
+// is worse than a lost error), then surface the first failure.
+async function releaseAll(kb: { releaseKey: (...k: number[]) => Promise<unknown> }, keys: number[]): Promise<void> {
+  let first: unknown;
+  for (const key of keys) {
+    try { await kb.releaseKey(key); } catch (e) { first ??= e; }
+  }
+  if (first !== undefined) throw first;
 }
 
 // User-facing key name → nut.js Key enum member name. Single letters (a-z) and

@@ -13,16 +13,26 @@
 
 import { describe, it, expect, vi, beforeEach } from "vitest";
 
-// Native nut.js stand-in. pressKey resolves; releaseKey is a spy we assert on.
-// checkAbort reads a live `aborted` flag off this signal object.
-const pressKey = vi.fn(async () => {});
-const releaseKey = vi.fn(async () => {});
+// Native nut.js stand-in, modelling how its provider reads a multi-key call:
+// the last key is toggled with the rest as its modifiers, and the native side
+// throws on a modifier that is not alt/ctrl/shift/meta, toggling nothing.
+// `held` is what the OS would show as down. checkAbort reads a live `aborted`
+// flag off the signal object.
+const MODIFIERS = new Set([2, 3, 4]); // LeftControl, LeftShift, LeftAlt
+const held = new Set<number>();
+const toggle = (down: boolean) => async (...keys: number[]) => {
+  const [key, ...mods] = [...keys].reverse();
+  if (mods.some((m) => !MODIFIERS.has(m))) throw new Error("Invalid key flag specified.");
+  for (const k of [key, ...mods]) { if (down) held.add(k); else held.delete(k); }
+};
+const pressKey = vi.fn(toggle(true));
+const releaseKey = vi.fn(toggle(false));
 
 vi.mock("@nut-tree-fork/nut-js", () => ({
   mouse: { config: {}, getPosition: vi.fn(async () => ({ x: 0, y: 0 })) },
   keyboard: { config: {}, pressKey, releaseKey, type: vi.fn(async () => {}) },
   screen: { width: vi.fn(async () => 1408), height: vi.fn(async () => 881) },
-  Key: { A: 1, LeftControl: 2, LeftShift: 3 },
+  Key: { A: 1, LeftControl: 2, LeftShift: 3, LeftAlt: 4, Tab: 5 },
   Point: class { constructor(public x: number, public y: number) {} },
   Button: { LEFT: 0, RIGHT: 1, MIDDLE: 2 },
   straightTo: (p: unknown) => p,
@@ -45,6 +55,7 @@ describe.skipIf(!supported)("pressKeys always releases the chord (no stuck modif
   beforeEach(() => {
     pressKey.mockClear();
     releaseKey.mockClear();
+    held.clear();
   });
 
   it("releases even when abort fires between press and release", async () => {
@@ -55,16 +66,28 @@ describe.skipIf(!supported)("pressKeys always releases the chord (no stuck modif
     const signal = { get aborted() { return ++reads > 1; } } as unknown as AbortSignal;
     await expect(pressKeys(["ctrl", "a"], signal)).rejects.toThrow(/aborted/i);
     // The bug: release skipped → modifier latched. The fix: release still ran.
-    expect(pressKey).toHaveBeenCalledTimes(1);
-    expect(releaseKey).toHaveBeenCalledTimes(1);
-    // Released in REVERSE order (a, then ctrl) so the modifier lifts last.
-    expect(releaseKey.mock.calls[0]).toEqual([1, 2]); // A=1, LeftControl=2 reversed from [ctrl,a]
+    expect(held.size).toBe(0);
+    // One key per release, a before ctrl, so the modifier lifts last.
+    expect(releaseKey.mock.calls).toEqual([[1], [2]]); // A=1, LeftControl=2
   });
 
   it("releases on the normal (non-aborted) path too", async () => {
     await pressKeys(["ctrl", "a"]);
-    expect(pressKey).toHaveBeenCalledTimes(1);
-    expect(releaseKey).toHaveBeenCalledTimes(1);
+    expect(held.size).toBe(0);
+  });
+
+  // Alt+Tab left both keys down at the OS level: no app could be typed in and
+  // Esc closed windows (2026-12-04). The chord was released as one reversed
+  // call, read as Alt with Tab as its modifier, which the native side refused.
+  it("Alt+Tab leaves no key held", async () => {
+    await pressKeys(["alt", "tab"]);
+    expect(held.size).toBe(0);
+  });
+
+  it("a release that fails still releases the other keys", async () => {
+    releaseKey.mockImplementationOnce(async () => { throw new Error("blocked"); });
+    await expect(pressKeys(["ctrl", "shift", "a"])).rejects.toThrow("blocked");
+    expect(held).toEqual(new Set([1])); // only the key whose release threw
   });
 });
 

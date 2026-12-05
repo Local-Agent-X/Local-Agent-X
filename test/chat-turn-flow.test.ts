@@ -49,6 +49,7 @@ beforeEach(() => {
   const flow = load<{ formatElapsed: (ms: number) => string }>("chat-turn-flow.js", "{ isSegmentBreak, toolSegmentsOf, renderTurnNow, activitySummaryOf, turnTokenEstimate, placeTurnNow, openRunningGroup, formatElapsed }");
   Object.assign(g, flow);
   formatElapsed = flow.formatElapsed;
+  Object.assign(g, load<object>("chat-still-working.js", "{ heldByFiguresCheck, placeStillWorking }"));
   A = load<Artifacts>("chat-render-artifacts.js", "{ renderTimelineBlocks, _renderAssistantToolArtifacts, _buildLiveAssistantInto }");
 });
 

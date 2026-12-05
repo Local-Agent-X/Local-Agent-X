@@ -574,6 +574,8 @@ body.platform-darwin #sidebar-agents-controls{top:3px;right:14px}
    quiet line while it runs, the result in the verdict's colour on its edge. */
 .figure-notice{margin:8px 0;padding:6px 12px;border-left:3px solid var(--border);color:var(--muted);font-size:.8rem}
 .figure-notice-checking::before,.figure-notice-correcting::before{content:'';display:inline-block;width:7px;height:7px;margin-right:8px;border-radius:50%;background:var(--accent);animation:turn-now-pulse 1.4s var(--loop-steps) infinite}
+/* A figures check holding the turn, under the reply text (chat-render-artifacts.js): read as a status, not an aside. */
+.still-working.figure-notice{font-style:normal;color:var(--text);border-left-color:var(--accent)}
 .figure-notice-confirmed{border-left-color:var(--ok)}
 .figure-notice-corrected{border-left-color:var(--warn);color:var(--text)}
 .figure-notice-mismatch{border-left-color:var(--danger);color:var(--text)}

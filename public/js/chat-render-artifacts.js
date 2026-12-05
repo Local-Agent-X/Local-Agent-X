@@ -215,21 +215,12 @@ function _buildLiveAssistantInto(parent, store) {
       prependReasoningBlock(bodyEl, reasoning, true);
     }
   }
-  // The model wrote something and moved on to tools (a question it chose to
-  // keep working past, a plan before the work): without this the text reads
-  // as the finished answer while the stop button alone says otherwise. Sits
-  // right under the last text, not at the row's end, because that is where
-  // the reader stopped. finalizeLiveMessageInPlace removes it.
-  if (bodyEl && contentIdle) {
-    const texts = bodyEl.querySelectorAll('.block-text');
-    const lastText = texts[texts.length - 1];
-    if (lastText) {
-      const note = document.createElement('div');
-      note.className = 'still-working';
-      note.textContent = 'Still working — this isn’t the final answer yet.';
-      lastText.insertAdjacentElement('afterend', note);
-    }
-  }
+  // A reply that is not the final answer yet says so under its last text
+  // (chat-still-working.js): the model working past it, or a figures check
+  // holding the turn's "done".
+  const notices = store ? (store.notices || []) : [];
+  const holding = content ? heldByFiguresCheck(notices) : null;
+  if (bodyEl && (contentIdle || holding)) placeStillWorking(bodyEl, holding);
   const toolEvents = store ? (store.toolEvents || []) : [];
   _renderAssistantToolArtifacts(bodyEl || div, {
     toolEvents,
@@ -237,7 +228,8 @@ function _buildLiveAssistantInto(parent, store) {
     chips: store ? (store.chips || []) : [],
     progressByTool: store ? (store.progressByTool || {}) : {},
     approvals: store ? (store.approvals || []) : [],
-    notices: store ? (store.notices || []) : [],
+    // Drawn under the reply text above when it holds the turn; not twice.
+    notices: holding ? notices.filter(n => n !== holding) : notices,
     stopNote: store ? store.stopNote : null,
   });
   // The turn's status line, last, under everything (chat-turn-flow.js): the

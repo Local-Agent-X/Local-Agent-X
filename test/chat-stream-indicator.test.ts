@@ -164,7 +164,7 @@ beforeEach(() => {
 	// production — and the order is load-bearing too, since the beat-parking
 	// subscriber must register before the chip's repaint subscriber.
 	// eslint-disable-next-line no-new-func
-	new Function(read("chat-render-artifacts.js", "thinking-phrases.js", "chat-uploads.js"))();
+	new Function(read("chat-still-working.js", "chat-render-artifacts.js", "thinking-phrases.js", "chat-uploads.js"))();
 });
 
 afterEach(() => { vi.useRealTimers(); });

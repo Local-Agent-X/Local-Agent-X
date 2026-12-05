@@ -17,7 +17,8 @@ const load = <T>(file: string, ret: string): T => {
 	return new Function(`${src}; return ${ret};`)() as T;
 };
 
-type Store = { content: string; blocks: Array<{ type: string; text: string; id: string }>; lastContentMs?: number; toolEvents: unknown[] };
+type Note = { id: string; kind: string; status: string; text: string };
+type Store = { content: string; blocks: Array<{ type: string; text: string; id: string }>; lastContentMs?: number; toolEvents: unknown[]; notices?: Note[] };
 type Artifacts = { _buildLiveAssistantInto: (parent: HTMLElement, store: Store) => HTMLElement };
 let artifacts: Artifacts;
 
@@ -32,6 +33,7 @@ beforeEach(() => {
 	Object.assign(g, load<object>("chat-file-changes.js", "{ fileChangesOf, renderFileChangesCard, changesNoticeCovers }"));
 	Object.assign(g, load<object>("chat-progress.js", "{ isProgressTool, renderReplyClose }"));
 	Object.assign(g, load<object>("chat-turn-flow.js", "{ isSegmentBreak, toolSegmentsOf, renderTurnNow, activitySummaryOf, turnTokenEstimate, placeTurnNow, formatElapsed }"));
+	Object.assign(g, load<object>("chat-still-working.js", "{ heldByFiguresCheck, placeStillWorking }"));
 	artifacts = load<Artifacts>("chat-render-artifacts.js", "{ _buildLiveAssistantInto }");
 });
 
@@ -53,6 +55,32 @@ describe("the live bubble while the model works past its own text", () => {
 			content: question.text, blocks: [question], lastContentMs: Date.now(), toolEvents: [],
 		});
 		expect(row.querySelector(".still-working")).toBeNull();
+	});
+
+	// The reply said it had written and verified the brief while the turn sat
+	// on its figures check, whose note was further up the bubble (2026-12-04).
+	it("a figures check holding the turn is said under the reply at once, and drawn only there", () => {
+		const done = { type: "text", text: "I wrote and verified the handoff brief.", id: "t2" };
+		const checking: Note = { id: "figures-1", kind: "figures", status: "checking", text: "Checking the figures in brief.md against their sources…" };
+		g.renderFigureNotice = (n: Note) => { const el = document.createElement("div"); el.className = "figure-notice"; el.textContent = n.text; return el; };
+		const row = artifacts._buildLiveAssistantInto(document.body, {
+			content: done.text, blocks: [done], lastContentMs: Date.now(), toolEvents: [], notices: [checking],
+		});
+		const next = (row.querySelector(".block-text") as HTMLElement).nextElementSibling as HTMLElement;
+		expect(next.classList.contains("figure-notice-checking")).toBe(true);
+		expect(next.textContent).toBe("Not done yet: checking the figures in brief.md against their sources…");
+		expect(row.querySelectorAll(".figure-notice")).toHaveLength(1);
+	});
+
+	it("a settled figures note is not a hold: it stays with the turn's notices", () => {
+		const done = { type: "text", text: "Done.", id: "t3" };
+		const confirmed: Note = { id: "figures-2", kind: "figures", status: "confirmed", text: "Checked all 4 figures: they match." };
+		g.renderFigureNotice = (n: Note) => { const el = document.createElement("div"); el.className = "figure-notice"; el.textContent = n.text; return el; };
+		const row = artifacts._buildLiveAssistantInto(document.body, {
+			content: done.text, blocks: [done], lastContentMs: Date.now(), toolEvents: [], notices: [confirmed],
+		});
+		expect(row.querySelector(".still-working")).toBeNull();
+		expect(row.querySelector(".figure-notice")!.textContent).toBe("Checked all 4 figures: they match.");
 	});
 
 	it("the finished row carries no caption", () => {

@@ -296,5 +296,8 @@ function appendMessagesInPlace(fromIndex) {
     renderMessage(activeChat.messages[i], {});
   }
   _applyPinBottom(el);
+  // A reader parked at the bottom sees the new rows: a worker's report landing
+  // under a long reply sat below the fold, the chat looking finished (2026-12-04).
+  autoScroll();
   return true;
 }

@@ -252,6 +252,9 @@ function renderMessages() {
     // anchored to the top at send time and stays there straight through
     // finalize — no lurch when the turn completes.
     el.scrollTop = prevScrollTop;
+    // A reader who was following the end keeps following it: rows the rebuild
+    // added below the fold (a worker finishing) are brought into view.
+    autoScroll();
   }
 }
 

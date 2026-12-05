@@ -12,7 +12,7 @@
  *                that is not an archive.
  *   quarantined  everything the inspector cannot vouch for: archives, active
  *                markup, script source, macro documents, bytes with no
- *                recognised signature, a name whose extension promises a
+ *                recognised signature, ZIPs too large for in-memory inspection, a name whose extension promises a
  *                signature the bytes do not carry.
  *   released     text, images, PDFs and valid Office packages under a
  *                matching name.
@@ -154,7 +154,8 @@ const APPROVAL = "requires explicit approval before release.";
 
 function archiveVerdict(ext: string, zip: ZipInspection | null, zipError?: string): DownloadVerdict {
   if (zipError) return { status: "rejected", reason: zipError };
-  if (zip?.macroEnabled || MACRO_EXTENSIONS.has(ext)) return { status: "quarantined", reason: `Macro-enabled documents ${APPROVAL}` };
+  if (!zip) return { status: "quarantined", reason: `Archives too large for automatic inspection ${APPROVAL}` };
+  if (zip.macroEnabled || MACRO_EXTENSIONS.has(ext)) return { status: "quarantined", reason: `Macro-enabled documents ${APPROVAL}` };
   if (OPENDOCUMENT_EXTENSIONS.has(ext)) return { status: "quarantined", reason: `OpenDocument archives ${APPROVAL}` };
   if ([".docx", ".xlsx", ".pptx"].includes(ext)) return { status: "released", reason: "Passed filename, size and Office package structure checks." };
   if (ANDROID_EXTENSIONS.has(ext)) return { status: "released", reason: "Passed filename, size and Android package structure checks." };
@@ -192,5 +193,5 @@ export function downloadVerdict(filename: string, head: Buffer, detected: string
     return { status: "quarantined", reason: `Active HTML or script content ${APPROVAL}` };
   }
   if (FAMILY_EXTENSIONS[family] && !FAMILY_EXTENSIONS[family].has(ext)) return mismatch;
-  return { status: "released", reason: "Passed filename, size and signature checks." };
+  return { status: "released", reason: "Passed filename and signature checks." };
 }

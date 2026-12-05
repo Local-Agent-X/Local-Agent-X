@@ -2,6 +2,7 @@ import { constants, createWriteStream } from "node:fs";
 import { link, lstat, open, rm, unlink } from "node:fs/promises";
 import { createHash } from "node:crypto";
 import { extname, join } from "node:path";
+import { pipeline } from "node:stream/promises";
 import type { BigIntStats } from "node:fs";
 import type { FileHandle } from "node:fs/promises";
 
@@ -43,27 +44,14 @@ function candidatePath(dir: string, filename: string, n: number): string {
 async function copyPinned(handle: FileHandle, partial: string): Promise<string> {
   const out = createWriteStream(partial, { flags: "wx", mode: 0o600 });
   const hash = createHash("sha256");
-  try {
-    for await (const raw of handle.createReadStream({ start: 0, autoClose: false })) {
+  await pipeline(handle.createReadStream({ start: 0, autoClose: false }), async function* (source) {
+    for await (const raw of source) {
       const chunk = Buffer.isBuffer(raw) ? raw : Buffer.from(raw);
       hash.update(chunk);
-      if (!out.write(chunk)) await new Promise<void>((resolveDrain) => out.once("drain", resolveDrain));
+      yield chunk;
     }
-    await new Promise<void>((resolveEnd, rejectEnd) => {
-      out.once("finish", resolveEnd);
-      out.once("error", rejectEnd);
-      out.end();
-    });
-    return hash.digest("hex");
-  } catch (error) {
-    if (!out.closed) {
-      await new Promise<void>((resolveClose) => {
-        out.once("close", resolveClose);
-        out.destroy();
-      });
-    }
-    throw error;
-  }
+  }, out);
+  return hash.digest("hex");
 }
 
 export async function publishVerifiedDownload(

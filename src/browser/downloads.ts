@@ -4,6 +4,7 @@ import { rm, writeFile } from "node:fs/promises";
 import { createHash } from "node:crypto";
 import { basename, extname, join, resolve } from "node:path";
 import type { Readable } from "node:stream";
+import { pipeline } from "node:stream/promises";
 import { getRuntimeConfig } from "../config.js";
 import { createLogger } from "../logger.js";
 import { getBrowserInspectionDir, getBrowserNativeDownloadDir } from "./download-paths.js";
@@ -13,7 +14,8 @@ import { inspectZipFile, type ZipInspection } from "./download-zip.js";
 import { DETECT_HEAD_BYTES, detectType, downloadVerdict, type DownloadStatus } from "./download-policy.js";
 
 const browserLogger = createLogger("browser.downloads");
-export const MAX_BROWSER_DOWNLOAD_BYTES = 100 * 1024 * 1024;
+// ZIP inspection reads the entire archive into memory.
+const MAX_ZIP_INSPECTION_BYTES = 100 * 1024 * 1024;
 
 export type { DownloadStatus };
 export interface DownloadRecord {
@@ -43,7 +45,6 @@ interface InspectInput {
   stream: Readable;
   quarantineDir?: string;
   releaseDir?: string;
-  maxBytes?: number;
 }
 
 const records: DownloadRecord[] = [];
@@ -112,24 +113,21 @@ export async function inspectBrowserDownload(input: InspectInput): Promise<Downl
   let head = Buffer.alloc(0);
   const hash = createHash("sha256");
   try {
-    for await (const raw of input.stream) {
-      const chunk = Buffer.isBuffer(raw) ? raw : Buffer.from(raw);
-      size += chunk.length;
-      const maxBytes = input.maxBytes ?? MAX_BROWSER_DOWNLOAD_BYTES;
-      if (size > maxBytes) throw new Error(`Download exceeds the ${maxBytes} byte size cap.`);
-      if (head.length < DETECT_HEAD_BYTES) head = Buffer.concat([head, chunk]).subarray(0, DETECT_HEAD_BYTES);
-      hash.update(chunk);
-      if (!out.write(chunk)) await new Promise<void>((resolveWrite) => out.once("drain", resolveWrite));
-    }
-    await new Promise<void>((resolveEnd, rejectEnd) => {
-      out.once("finish", resolveEnd);
-      out.once("error", rejectEnd);
-      out.end();
-    });
+    await pipeline(input.stream, async function* (source) {
+      for await (const raw of source) {
+        const chunk = Buffer.isBuffer(raw) ? raw : Buffer.from(raw);
+        size += chunk.length;
+        if (head.length < DETECT_HEAD_BYTES) {
+          head = Buffer.concat([head, chunk.subarray(0, DETECT_HEAD_BYTES - head.length)]);
+        }
+        hash.update(chunk);
+        yield chunk;
+      }
+    }, out);
     const detectedType = detectType(head);
     let zip: ZipInspection | null = null;
     let zipError: string | undefined;
-    if (detectedType === "zip") {
+    if (detectedType === "zip" && size <= MAX_ZIP_INSPECTION_BYTES) {
       try { zip = await inspectZipFile(quarantinePath, filename); }
       catch (error) { zipError = (error as Error).message; }
     }
@@ -153,12 +151,6 @@ export async function inspectBrowserDownload(input: InspectInput): Promise<Downl
     if (records.length > 50) records.shift();
     return record;
   } catch (error) {
-    if (!out.closed) {
-      await new Promise<void>((resolveClose) => {
-        out.once("close", resolveClose);
-        out.destroy();
-      });
-    }
     await rm(quarantinePath, { force: true });
     await rm(metadataPath, { force: true });
     throw error;
@@ -172,7 +164,7 @@ export async function inspectBrowserDownload(input: InspectInput): Promise<Downl
 // the user's own browsing and lands in ~/Downloads, never reaching this seam)
 // and pushes terminal entries over the bridge (browser-downloads-bridge.ts →
 // bridge-perception.handleBrowserDownloadEvent → here). This seam runs the
-// SAME inspection pipeline (inspectBrowserDownload: size cap + sha256 + magic
+// SAME inspection pipeline (inspectBrowserDownload: sha256 + magic
 // detection + policy + quarantine/release) over those bytes, producing a
 // normal DownloadRecord so formatRecentDownloads / approval / release work
 // identically for both backends — one policy implementation, never two.

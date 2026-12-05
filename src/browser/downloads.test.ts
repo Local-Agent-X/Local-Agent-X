@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { existsSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, symlinkSync, truncateSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Readable } from "node:stream";
@@ -127,14 +127,7 @@ describe("browser download quarantine", () => {
     expect(stillChecked.reason).toMatch(/executable/i);
   });
 
-  it("removes oversized and interrupted partial files", async () => {
-    const oversized = dirs();
-    await expect(inspectBrowserDownload({
-      ...oversized, sessionId: "large", sourceUrl: "https://files.test/a.txt", pageUrl: "https://files.test/",
-      suggestedFilename: "a.txt", contentType: "text/plain", stream: stream("123456"), maxBytes: 5,
-    })).rejects.toThrow(/size cap/i);
-    expect(existsSync(oversized.quarantineDir) ? readdirSync(oversized.quarantineDir) : []).toEqual([]);
-
+  it("removes interrupted partial files", async () => {
     const interrupted = dirs();
     async function* partial(): AsyncGenerator<Buffer> {
       yield Buffer.from("partial");
@@ -427,6 +420,32 @@ describe("in-app download ingest (desktop quarantine → canonical records)", ()
       },
     };
   }
+
+  it("releases a PDF above the old 100 MiB cap", async () => {
+    const { entry, dirs } = desktopEntry("desk-large-pdf", "report.pdf", "application/pdf", "%PDF-1.7\n");
+    entry.bytes = 100 * 1024 * 1024 + 1;
+    truncateSync(entry.savePath, entry.bytes);
+
+    const record = await ingestInAppDownload("inapp-large", entry, dirs);
+
+    expect(record).toMatchObject({ status: "released", size: entry.bytes });
+    expect(statSync(record!.releasePath!).size).toBe(entry.bytes);
+    expect(existsSync(entry.savePath)).toBe(false);
+  });
+
+  it("retains a large ZIP-based file for approval without parsing it into memory", async () => {
+    const { entry, dirs } = desktopEntry("desk-large-office", "report.docx", "application/octet-stream",
+      Buffer.from([0x50, 0x4b, 0x03, 0x04]));
+    entry.bytes = 100 * 1024 * 1024 + 1;
+    truncateSync(entry.savePath, entry.bytes);
+
+    const record = await ingestInAppDownload("inapp-large-archive", entry, dirs);
+
+    expect(record).toMatchObject({ status: "quarantined", size: entry.bytes, reason: expect.stringMatching(/too large.*approval/) });
+    expect(statSync(record!.quarantinePath!).size).toBe(entry.bytes);
+    expect(record!.releasePath).toBeUndefined();
+    expect(existsSync(entry.savePath)).toBe(false);
+  });
 
   it("runs the ONE canonical inspection pipeline: safe pdf releases, zip quarantines, executable rejects", async () => {
     const pdf = desktopEntry("desk-pdf-1", "report.pdf", "application/pdf", "%PDF-1.7\nin-app");

@@ -213,10 +213,17 @@ body.platform-darwin #sidebar-agents-controls{top:3px;right:14px}
 .sidebar-mode-badge.working:not(.waiting){display:inline-block;top:-2px;right:0;min-width:7px;width:7px;height:7px;padding:0;border-radius:50%;animation:dot-pulse 1.5s var(--loop-steps) infinite}
 @media (prefers-reduced-motion: reduce){.sidebar-mode-badge.working,.sidebar-mode-badge.waiting{animation:none}}
 /* The code side: one group per project folder, Apps, and the add-folder row. */
-.code-group{padding:6px 0 4px}
-.code-group-header{padding:0 12px}
-.code-group-empty{padding:4px 12px 6px 22px;font-size:.7rem;color:var(--muted)}
+.code-group{padding:4px 0 2px}
+/* Headers share the rows' edges: the name starts where a row's dot does and
+   the + lines up with a row's right end. */
+.section-header.code-group-header,.section-header.code-folders-header{padding:0 4px 0 10px}
+.code-group-empty{padding:4px 12px 6px 31px;font-size:.7rem;color:var(--muted)}
 .code-folders-header{margin:8px 0 2px}
+/* A folder's sessions sit indented under its name; a build's lead one step further. */
+.code-group .chat-item{margin-left:8px;padding-top:6px;padding-bottom:6px}
+.code-group .chat-item.collab-sub{margin-left:26px}
+/* The active mark is painted inside the row, so its dot and title stay in line with the rest. */
+.code-group .chat-item.active{border-left:none;box-shadow:inset 2px 0 0 var(--accent)}
 .code-group-header .code-group-name{font-family:var(--font);font-size:.76rem;text-transform:none;letter-spacing:0;color:var(--text);font-weight:600}
 .code-folder-chooser{position:fixed;right:auto}
 #pinned-section{padding:8px 0;border-bottom:1px solid var(--border)}

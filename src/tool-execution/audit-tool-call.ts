@@ -11,6 +11,7 @@ import { getHookEngine } from "../hooks/hook-engine.js";
 import { logToolUsage, type ToolFailureFields } from "./tool-usage-telemetry.js";
 import { knownFailureNote } from "./known-failure-note.js";
 import { failureRecordOf } from "./failure-record.js";
+import { recordManualReportFailure } from "../manual-reports.js";
 import { actionOf } from "../tools/failure-signature.js";
 import { appendProvenance, type ProvenanceSource } from "../data-lineage/provenance.js";
 import { createTargetPath } from "./create-target-path.js";
@@ -328,6 +329,9 @@ export const auditPhase: Phase = async (ctx) => {
   firePostHook(ctx);
   const failure = failureRecordOf(ctx);
   recordUsage(ctx, failure);
+  // The owner's opt-in report list takes the same failures, so a replay or a
+  // cached result is never a second one.
+  if (failure) recordManualReportFailure(statusOf(ctx.result!), ctx.tc.name, failure.layer, undefined, ctx.operationId);
   recordProvenance(ctx);
   rememberAgentContacts(ctx);
   const media = mediaRefOf(ctx.result!._media);

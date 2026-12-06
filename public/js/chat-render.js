@@ -195,6 +195,10 @@ function renderMessages() {
   const scrollToBottom = !!window._chatScrollBottomNext;
   window._chatScrollBottomNext = false;
   const prevScrollTop = el.scrollTop;
+  // Read before the wipe: every row the rebuild adds runs autoScroll, which
+  // re-reads "scrolled up" from the half-built list, where a reader far up
+  // is a short distance from its end and reads as following.
+  const wasFollowing = !userScrolledUp;
   if (!activeChat || activeChat.messages.length === 0) {
     // Empty-state markup is owned by home-launcher.js (single source of truth
     // for both the classic hero and the flag-gated command-center layout).
@@ -253,7 +257,9 @@ function renderMessages() {
     // finalize — no lurch when the turn completes.
     el.scrollTop = prevScrollTop;
     // A reader who was following the end keeps following it: rows the rebuild
-    // added below the fold (a worker finishing) are brought into view.
+    // added below the fold (a worker finishing) are brought into view. One who
+    // had scrolled up stays where they were.
+    userScrolledUp = !wasFollowing;
     autoScroll();
   }
 }

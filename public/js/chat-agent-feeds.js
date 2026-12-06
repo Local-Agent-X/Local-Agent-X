@@ -139,7 +139,11 @@ function addAgentFeed(agent) {
 function _setAgentStatus(rec, status) {
   rec.status = status;
   if (isTerminalStatus(status) && !rec.endedAt) rec.endedAt = Date.now();
-  if (!isTerminalStatus(status)) { delete rec.endedAt; delete rec.haltReason; }
+  if (!isTerminalStatus(status)) delete rec.endedAt;
+  // A halt belongs to the status it came with; the update that carries one
+  // sets it again after this. Any other status change (failed, then
+  // completed) is no longer that halt.
+  delete rec.haltReason;
 }
 
 function setWorkerFeedText(el, text) {
@@ -289,7 +293,11 @@ function clearFinishedAgentFeeds() {
   var parts = partitionAmbient(shown);
   var tree = buildAgentFeedTree(parts.main);
   var ids = [];
-  for (var i = 0; i < tree.length; i++) if (jobIsFinished(tree[i], shown)) ids = ids.concat(jobCollectIds(tree[i]));
+  // A stopped build waits on the owner: the drawer does not list it, so its
+  // trash button must not drop it either.
+  for (var i = 0; i < tree.length; i++) {
+    if (jobIsFinished(tree[i], shown) && !jobNeedsAction(tree[i], shown)) ids = ids.concat(jobCollectIds(tree[i]));
+  }
   var amb = Object.keys(parts.ambient);
   for (var a = 0; a < amb.length; a++) if (isTerminalStatus(parts.ambient[amb[a]].status)) ids.push(amb[a]);
   for (var k = 0; k < ids.length; k++) { delete agentFeedsData[ids[k]]; delete animatedCardIds[ids[k]]; delete jobsViewState.expanded[ids[k]]; }

@@ -104,14 +104,32 @@ function jobTotals(ids, dataMap) {
 // Pure: the worker rows of a job, grouped into phases. A record may carry a
 // `phase` name (the orchestrator's); rows without one share a single unnamed
 // phase. Order is first-seen, which is arrival order.
+var EARLIER_ATTEMPTS = 'Earlier attempts';
+
+// A stopped build waits on the owner: it stays with the running work, and
+// neither the Finished drawer's trash nor the timed prune removes it.
+function jobNeedsAction(node, dataMap) {
+  return node.kind === 'card' && !!(dataMap[node.id] || {}).haltReason;
+}
+
+// A build's failed workers are earlier attempts only while the build went on
+// past them: it is still running or it finished. A build that stopped or
+// failed shows its failed workers as failed, beside its "Action needed".
+function buildRetriedPastFailures(root) {
+  if (!root || root.type !== 'orchestrator' || root.haltReason) return false;
+  var cls = jobOutcome(root.status).cls;
+  return cls === 'ok' || !isTerminalStatus(root.status);
+}
+
 function jobPhases(node, dataMap) {
   var ids = node.kind === 'group' ? jobCollectIds(node) : jobCollectIds(node).slice(1);
   var phases = [], byTitle = {};
   var root = node.kind === 'card' ? dataMap[node.id] : null;
+  var retried = buildRetriedPastFailures(root);
   for (var i = 0; i < ids.length; i++) {
     var rec = (dataMap || {})[ids[i]] || {};
     var title = typeof rec.phase === 'string' ? rec.phase : '';
-    if (root && root.type === 'orchestrator' && jobOutcome(rec.status).cls === 'failed') title = 'Earlier attempts';
+    if (retried && jobOutcome(rec.status).cls === 'failed') title = EARLIER_ATTEMPTS;
     if (!byTitle[title]) { byTitle[title] = { title: title, ids: [] }; phases.push(byTitle[title]); }
     byTitle[title].ids.push(ids[i]);
   }
@@ -121,7 +139,7 @@ function jobPhases(node, dataMap) {
 function jobRowMark(rec) {
   if (isTerminalStatus(rec.status)) {
     var o = jobOutcome(rec.status);
-    return '<span class="job-row-mark ' + o.cls + '">' + (o.cls === 'ok' ? '&#10003;' : '&#10007;') + '</span>';
+    return '<span class="job-row-mark ' + o.cls + '">' + (o.cls === 'ok' ? '&#10003;' : o.cls === 'activity' ? '&#8226;' : '&#10007;') + '</span>';
   }
   if (jobIsQueued(rec.status)) return '<span class="job-row-mark queued">&#9675;</span>';
   return '<span class="job-row-mark running"><span class="agent-status-dot"></span></span>';
@@ -272,7 +290,7 @@ function renderJobPhase(jobId, phase, dataMap, now, expandedMap, openMap, areasM
   var rows = '';
   for (var i = 0; i < phase.ids.length; i++) {
     var rec = dataMap[phase.ids[i]];
-    if (rec) rows += renderJobRow(phase.title === 'Earlier attempts' ? { ...rec, status: 'activity' } : rec,
+    if (rec) rows += renderJobRow(phase.title === EARLIER_ATTEMPTS ? { ...rec, status: 'activity' } : rec,
       now, !!(expandedMap && expandedMap[rec.id]), areasMap && areasMap[rec.id]);
   }
   // One worker is one row: a "Workers 0/1" head and a column header over it
@@ -404,7 +422,7 @@ function renderBackgroundTasks(dataMap, state, now) {
   var running = '', finished = [], lastChat = '';
   for (var i = 0; i < tree.length; i++) {
     var node = tree[i];
-    if (jobIsFinished(node, dataMap) && !(node.kind === 'card' && dataMap[node.id].haltReason)) { finished.push(node); continue; }
+    if (jobIsFinished(node, dataMap) && !jobNeedsAction(node, dataMap)) { finished.push(node); continue; }
     // With every chat's work listed, each run of jobs sits under its chat's name.
     var chat = st.chatLabel ? st.chatLabel(jobCollectIds(node)[0]) : '';
     if (chat && chat !== lastChat) running += '<div class="job-chat">' + esc(chat) + '</div>';

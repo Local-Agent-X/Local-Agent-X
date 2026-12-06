@@ -230,7 +230,7 @@ export type ServerEvent =
   // but unfinished (checkpoint-stop.ts; stamped by session-bridge-observer).
   // Neither completed nor failed — the card labels it "stopped (unfinished)".
   // Activity-only completions are internal checks, not requests for owner action.
-  | { type: "bg_op_completed"; opId: string; status: "completed" | "partial" | "failed" | "cancelled"; summary: string; filesChanged: string[]; metadata?: Record<string, unknown>; resultUrl?: string; headless?: boolean; activityOnly?: boolean }
+  | { type: "bg_op_completed"; opId: string; status: "completed" | "partial" | "failed" | "cancelled"; summary: string; filesChanged: string[]; metadata?: Record<string, unknown>; resultUrl?: string; headless?: boolean; activityOnly?: boolean; title?: string }
   | { type: "bg_op_nudge"; opIds: string[]; text: string }
   /** A note landing on a reply after it ended: the figures check (memory/reply-notes.ts). */
   | { type: "reply_note"; note: import("../memory/reply-notes.js").ReplyNote }

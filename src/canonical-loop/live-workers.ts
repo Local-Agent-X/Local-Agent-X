@@ -16,7 +16,7 @@ import { isSidebarSuppressedOpType } from "./session-bridge-extractors.js";
 import { readOp } from "../ops/op-store.js";
 import { getSessionForOp, getTaskForOp } from "../ops/session-bridge.js";
 import type { Op } from "../ops/types.js";
-import { DELEGATED_OP_LABEL } from "../ops/op-types.js";
+import { activityOnlyTitle } from "../ops/op-types.js";
 
 export type SuspendedWorkerStatus = "paused" | "blocked" | "stalled";
 
@@ -64,7 +64,8 @@ export function listLiveWorkers(): LiveWorker[] {
     if (!sessionId) continue;
     const op = readOp(active.opId);
     if (!op || (op.type && isSidebarSuppressedOpType(op.type))) continue;
-    const wallProbe = op.type === DELEGATED_OP_LABEL.holdoutWallProbe;
+    const activityTitle = activityOnlyTitle(op.type);
+    const wallProbe = activityTitle !== null;
 
     const status = active.state === "queued" ? "queued" : active.state === "paused" ? suspendedWorkerStatus(op) : "running";
     let lastLine: string | undefined;
@@ -79,7 +80,7 @@ export function listLiveWorkers(): LiveWorker[] {
     out.push({
       opId: active.opId,
       sessionId,
-      task: wallProbe ? "Sealed-test access check" : getTaskForOp(active.opId) ?? op.task ?? "",
+      task: activityTitle ?? getTaskForOp(active.opId) ?? op.task ?? "",
       status,
       ...(op.type ? { opType: op.type } : {}),
       ...(op.parentOpId ? { parentOpId: op.parentOpId } : {}),

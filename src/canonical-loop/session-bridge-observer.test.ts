@@ -156,7 +156,7 @@ describe("session-bridge-observer — terminal release for suppressed op types",
       type: "bg_op_progress", line: expect.stringContaining("read (access blocked)"),
     }));
     expect(broadcast).toHaveBeenCalledWith(sessionId, expect.objectContaining({
-      type: "bg_op_completed", status: "failed", activityOnly: true,
+      type: "bg_op_completed", status: "failed", activityOnly: true, title: "Sealed-test access check",
     }));
     expect(scheduleIdleNudge).not.toHaveBeenCalled();
     expect(pushPendingNotification).not.toHaveBeenCalled();

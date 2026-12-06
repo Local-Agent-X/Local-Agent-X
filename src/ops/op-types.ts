@@ -82,3 +82,10 @@ export const DELEGATED_OP_LABEL = {
   /** The planning agent's read-only check of the sealed scenario boundary. */
   holdoutWallProbe: "holdout_wall_probe",
 } as const;
+
+/** What the owner's surfaces call an op that is recorded, not reported (no
+ *  toast, no inbox item): its model-written task would read as work they
+ *  asked for. Null for every other op. */
+export function activityOnlyTitle(type: string | undefined): string | null {
+  return type === DELEGATED_OP_LABEL.holdoutWallProbe ? "Sealed-test access check" : null;
+}

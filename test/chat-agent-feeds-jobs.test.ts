@@ -19,6 +19,7 @@ let api: {
   jobStallMs: (rec: Agent, now: number) => number;
   jobPhases: (node: unknown, map: Record<string, Agent>) => { title: string; ids: string[] }[];
   jobIsFinished: (node: unknown, map: Record<string, Agent>) => boolean;
+  jobNeedsAction: (node: unknown, map: Record<string, Agent>) => boolean;
   buildAgentFeedTree: (map: Record<string, Agent>) => unknown[];
   renderBackgroundTasks: (map: Record<string, Agent>, state: ViewState, now: number) => string;
   JOB_STALL_MS: number;
@@ -31,7 +32,7 @@ beforeAll(() => {
     readFileSync(join(here, "../public/js/chat-agent-feeds-ambient.js"), "utf8") + "\n" +
     readFileSync(join(here, "../public/js/chat-agent-feeds-jobs.js"), "utf8");
   // eslint-disable-next-line no-new-func
-  const factory = new Function(src + "\nreturn { jobElapsedLabel, jobOutcome, jobStallMs, jobPhases, jobIsFinished, buildAgentFeedTree, renderBackgroundTasks, JOB_STALL_MS };");
+  const factory = new Function(src + "\nreturn { jobElapsedLabel, jobOutcome, jobStallMs, jobPhases, jobIsFinished, jobNeedsAction, buildAgentFeedTree, renderBackgroundTasks, JOB_STALL_MS };");
   api = factory();
 });
 
@@ -122,6 +123,37 @@ describe("renderBackgroundTasks", () => {
     expect(card?.textContent).toContain("Build stopped · Action needed");
     expect(card?.textContent).toContain("Baseline could not be created");
     expect(card?.closest(".job-finished")).toBeNull();
+  });
+
+  // The failed workers of a build that stopped are not earlier attempts:
+  // nothing came after them.
+  it("a stopped build's failed workers stay failed, under their own phase", () => {
+    const map = {
+      root: root({ status: "failed", haltReason: "Chunk 2 could not pass review" }),
+      a: worker("a", { status: "failed", output: "Worker timed out" }),
+    };
+    const tree = api.buildAgentFeedTree(map);
+    expect(api.jobPhases(tree[0], map).map((p) => p.title)).not.toContain("Earlier attempts");
+    const view = toEl(api.renderBackgroundTasks(map, {}, NOW));
+    expect(view.textContent).not.toContain("Earlier attempts");
+    expect(view.querySelector(".job-row-mark.failed")).not.toBeNull();
+  });
+
+  it("a neutral row gets a neutral mark, not a cross", () => {
+    const map = { root: root({ retrying: true }), a: worker("a", { status: "failed" }) };
+    const view = toEl(api.renderBackgroundTasks(map, {}, NOW));
+    const mark = view.querySelector(".job-row-mark.activity");
+    expect(mark?.textContent).toBe("•");
+  });
+
+  it("a stopped build is never in the Finished drawer, so its trash cannot drop it", () => {
+    const map = {
+      root: root({ status: "failed", haltReason: "Baseline could not be created" }),
+      done: worker("done", { parentOpId: undefined, status: "completed" }),
+    };
+    const tree = api.buildAgentFeedTree(map);
+    expect(tree.filter((n) => api.jobNeedsAction(n, map))).toHaveLength(1);
+    expect(api.jobNeedsAction(tree.find((n) => (n as { id: string }).id === "done"), map)).toBe(false);
   });
 
   it("renders a running job: header roll-up, one row per worker with model, tokens and time", () => {

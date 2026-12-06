@@ -2140,7 +2140,7 @@ body.chat-tiles-on:not(.browser-workspace) #chat-tile-head,.chat-tile .chat-tile
 .job-row-mark{display:inline-flex;align-items:center;justify-content:center;width:14px}
 .job-row-mark.ok{color:var(--ok)}
 .job-row-mark.failed{color:var(--danger)}
-.job-row-mark.cancelled,.job-row-mark.queued{color:var(--muted)}
+.job-row-mark.cancelled,.job-row-mark.queued,.job-row-mark.activity{color:var(--muted)}
 .job-row-mark.partial{color:var(--warn)}
 .job-row-mark.running .agent-status-dot{background:var(--accent);box-shadow:0 0 6px var(--accent-dim);animation:agent-pulse 1.5s var(--loop-steps) infinite}
 .job-row-name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -2174,6 +2174,7 @@ body.chat-tiles-on:not(.browser-workspace) #chat-tile-head,.chat-tile .chat-tile
 .job-task-meta{display:flex;align-items:center;gap:10px;font-family:var(--mono);font-size:.62rem;color:var(--muted)}
 .job-task-kind{text-transform:capitalize}
 .job-row-status.ok{color:var(--ok)}
+.job-row-status.activity{color:var(--muted)}
 .job-row-status.failed{color:var(--danger)}
 .job-row-status.partial,.job-row-status.paused{color:var(--warn)}
 .job-task-dismiss{background:none;border:none;color:var(--muted);cursor:pointer;font-size:.95rem;line-height:1;padding:0 4px;border-radius:3px;opacity:.6}

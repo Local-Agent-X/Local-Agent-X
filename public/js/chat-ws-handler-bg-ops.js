@@ -261,6 +261,8 @@ function bgOpToastTitle(status) {
 function handleBgOpCompleted(msg) {
   try {
     const activityOnly = msg.event.activityOnly === true;
+    // The server names an activity-only op (one recorded, not reported).
+    const activityTitle = msg.event.title || 'Background check';
     const statusLabel = activityOnly ? 'activity' : bgOpCardStatus(msg.event.status);
     const filesLine = (msg.event.filesChanged && msg.event.filesChanged.length > 0)
       ? '\n\nfiles: ' + msg.event.filesChanged.slice(0, 5).join(', ')
@@ -275,7 +277,7 @@ function handleBgOpCompleted(msg) {
     if (buildSummary) {
       output = renderBuildRunSummary(meta) + filesLine;
     } else if (activityOnly) {
-      output = 'Sealed-test access check — ' + msg.event.status + ': ' + (msg.event.summary || '(no summary)');
+      output = activityTitle + ' — ' + msg.event.status + ': ' + (msg.event.summary || '(no summary)');
     } else {
       output = (msg.event.summary || '(no summary)') + filesLine;
     }
@@ -299,7 +301,7 @@ function handleBgOpCompleted(msg) {
       addAgentFeed({
         id: msg.event.opId,
         name: buildSummary ? 'Build ' + (meta.project_name || 'project')
-          : activityOnly ? 'Sealed-test access check' : 'Worker: ' + (msg.event.opId || '').slice(0, 60),
+          : activityOnly ? activityTitle : 'Worker: ' + (msg.event.opId || '').slice(0, 60),
         role: 'coder',
         ...(buildSummary ? { type: 'orchestrator' } : {}),
         status: statusLabel,
@@ -314,7 +316,7 @@ function handleBgOpCompleted(msg) {
     var haveCard = typeof agentFeedsData !== 'undefined' && !!agentFeedsData[msg.event.opId];
     if (typeof updateAgentFeed === 'function' && (!headless || haveCard)) {
       var feedUpdate = { status: statusLabel, output: activityOnly ? '\n' + output : output };
-      if (activityOnly) feedUpdate.name = 'Sealed-test access check';
+      if (activityOnly) feedUpdate.name = activityTitle;
       if (buildSummary && meta.phase === 'halted') feedUpdate.haltReason = meta.halt_reason || msg.event.summary;
       // Build_app and any future op type that emits a resultUrl get
       // a clickable "Open" link in the card. updateAgentFeed renders
@@ -331,7 +333,14 @@ function handleBgOpCompleted(msg) {
     // had no signal the work landed. (Followup: add a manual dismiss
     // button + auto-collapse on completion so they don't accumulate
     // visually while still being there for reference.)
-    setTimeout(function() { try { if (typeof removeAgentFeed === 'function') removeAgentFeed(msg.event.opId); } catch {} }, 30 * 60 * 1000);
+    setTimeout(function() {
+      try {
+        var rec = typeof agentFeedsData !== 'undefined' ? agentFeedsData[msg.event.opId] : null;
+        // A stopped build stays until the owner acts on it.
+        if (rec && rec.haltReason) return;
+        if (typeof removeAgentFeed === 'function') removeAgentFeed(msg.event.opId);
+      } catch {}
+    }, 30 * 60 * 1000);
 
     // Note: no synthetic chat message anymore. The agent narrates the
     // completion naturally on the user's NEXT turn via the pending-

@@ -18,6 +18,8 @@ vi.mock("./local-only-policy.js", () => ({
 let dir: string;
 const destination = "https://reports.example.test/submit";
 const model = PROVIDERS.anthropic.models[0]!;
+/** A crash report's file name, as the desktop app writes it. */
+const crashName = (at: number) => `${new Date(at).toISOString().replace(/[:.]/g, "-")}.md`;
 
 beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), "lax-manual-reports-"));
@@ -77,10 +79,27 @@ describe("manual reports", () => {
     vi.stubEnv("LAX_MANUAL_REPORT_URL", "");
     const crashes = join(dir, "crash-reports");
     mkdirSync(crashes);
-    writeFileSync(join(crashes, "2026-12-05T18-21-05-000Z.md"), "Private crash log and file paths");
-    const preview = previewManualReport("desktop-crash", false)!;
+    const name = crashName(Date.now() - 60_000);
+    writeFileSync(join(crashes, name), "Private crash log and file paths");
+    const preview = previewManualReport(`desktop-crash:${name}`, false)!;
     expect(preview).toMatchObject({ destination: null, draftId: null });
-    expect(JSON.parse(preview.body)).toMatchObject({ component: "desktop", outcome: "unclean-exit", model: null });
+    expect(JSON.parse(preview.body)).toMatchObject({ component: "desktop", outcome: "unclean-exit", model: null, day: name.slice(0, 10) });
     expect(preview.body).not.toContain("Private");
+  });
+
+  // Any crash file ever written stood as one undated event forever, and could
+  // be sent again and again.
+  it("lists each recent crash once, drops old ones, and drops one once it is sent", async () => {
+    setManualReportsEnabled(true);
+    const crashes = join(dir, "crash-reports");
+    mkdirSync(crashes);
+    const recent = crashName(Date.now() - 60_000);
+    writeFileSync(join(crashes, recent), "x");
+    writeFileSync(join(crashes, crashName(Date.now() - 30 * 24 * 60 * 60_000)), "x");
+    expect(manualReportOptions().recent.map((e) => e.id)).toEqual([`desktop-crash:${recent}`]);
+    const draft = previewManualReport(`desktop-crash:${recent}`, false)!;
+    expect(await sendManualReport(draft.draftId!)).toBe("sent");
+    expect(manualReportOptions().recent).toEqual([]);
+    expect(previewManualReport(`desktop-crash:${recent}`, false)).toBeNull();
   });
 });

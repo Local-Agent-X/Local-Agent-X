@@ -83,6 +83,35 @@ describe("a worker's report landing under the reply", () => {
 		expect(el.scrollTop).toBe(1000);
 	});
 
+	// Each row the rebuild adds re-reads "scrolled up" from the half-built
+	// list, where a reader far up in history is near its end and read as
+	// following: the rebuild then pulled them to the bottom.
+	it("an in-place rebuild leaves a reader who scrolled up where they are", () => {
+		g.userScrolledUp = true;
+		workerReport();
+		// Half-built, the list ends just below the reader; built, 300px below the fold.
+		let rows = 0;
+		const add = g.addMessageEl as (r: string, t: string) => HTMLElement;
+		// As the real addMessageEl does (chat-helpers.js), each row runs autoScroll.
+		g.addMessageEl = (r: string, t: string) => {
+			rows++;
+			contentBottom = rows < 2 ? 700 : 1900;
+			const div = add(r, t);
+			(g.autoScroll as () => void)();
+			return div;
+		};
+		(window as unknown as Record<string, unknown>)._syncScrollBottomBtn = () => {
+			g.userScrolledUp = contentBottom - el.scrollTop - 600 > 80;
+		};
+		try {
+			api.renderMessages();
+			expect(el.scrollTop).toBe(1000);
+			expect(g.userScrolledUp).toBe(true);
+		} finally {
+			delete (window as unknown as Record<string, unknown>)._syncScrollBottomBtn;
+		}
+	});
+
 	it("an in-place rebuild keeps a following reader at the end", () => {
 		workerReport();
 		contentBottom = 1900;

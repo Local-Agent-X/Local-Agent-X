@@ -51,7 +51,7 @@ import type { CanonicalEvent } from "./types.js";
 
 import { createLogger } from "../logger.js";
 import { createRequire } from "node:module";
-import { DELEGATED_OP_LABEL, OP_TYPE } from "../ops/op-types.js";
+import { activityOnlyTitle, OP_TYPE } from "../ops/op-types.js";
 const require = createRequire(import.meta.url);
 const logger = createLogger("canonical-loop.session-bridge-observer");
 
@@ -122,8 +122,8 @@ function routedOffTheWorkerSurfaces(event: CanonicalEvent, core: boolean, sessio
 }
 
 function workerPresentation(opId: string, op: Op | null | undefined) {
-  const activityOnly = op?.type === DELEGATED_OP_LABEL.holdoutWallProbe;
-  return { activityOnly, task: activityOnly ? "Sealed-test access check" : getTaskForOp(opId) ?? op?.task ?? "" };
+  const title = activityOnlyTitle(op?.type);
+  return { activityOnly: title !== null, task: title ?? getTaskForOp(opId) ?? op?.task ?? "" };
 }
 
 function recordCanonicalEventWithSink(
@@ -218,7 +218,7 @@ function recordCanonicalEventWithSink(
             status,
             summary,
             filesChanged: [],
-            ...(activityOnly ? { activityOnly: true } : resultUrl ? { resultUrl } : {}),
+            ...(activityOnly ? { activityOnly: true, title: task } : resultUrl ? { resultUrl } : {}),
             // Headless session (dream-/skill-review-/eval_): bg_op_completed
             // is GLOBAL, and it must still flow (it's what flips the ambient
             // dock card out of "dreaming" + arms its prune) — but the browser

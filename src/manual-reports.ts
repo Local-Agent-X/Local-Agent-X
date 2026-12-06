@@ -30,10 +30,12 @@ interface ReportEvent {
   model: string | null;
   tool?: string;
   gate?: string;
+  /** An unclean exit's day (UTC), never its time or its report's contents. */
+  day?: string;
 }
 
 const events = new Map<string, ReportEvent>();
-const drafts = new Map<string, { body: string; destination: string; expires: number }>();
+const drafts = new Map<string, { body: string; destination: string; expires: number; eventId: string }>();
 
 function appendBounded<T>(map: Map<string, T>, value: T): string {
   const id = randomUUID();
@@ -78,27 +80,43 @@ function reportDestination(): string | null {
   return null;
 }
 
-function desktopCrash(): ReportEvent | null {
-  try {
-    const files = readdirSync(join(getLaxDir(), "crash-reports"));
-    if (files.some((name) => /^\d{4}-\d{2}-\d{2}T[\d-]+Z\.md$/.test(name))) {
-      return { component: "desktop", outcome: "unclean-exit", model: null };
-    }
-  } catch { /* a clean install has no crash reports directory */ }
-  return null;
+/** How long an unclean exit stays reportable. A crash report is kept on disk
+ *  for the owner; it used to stand as one undated event for as long as any
+ *  such file existed, and could be sent again and again. */
+const CRASH_WINDOW_MS = 14 * 24 * 60 * 60_000;
+const CRASH_FILE = /^(\d{4}-\d{2}-\d{2})T(\d{2})-(\d{2})-(\d{2})-\d{3}Z\.md$/;
+const CRASH_ID = "desktop-crash:";
+/** Crashes sent from this run of the app. */
+const sentCrashes = new Set<string>();
+
+/** One event per recent crash report, named by its file and carrying only its day. */
+function desktopCrashes(now = Date.now()): Array<[string, ReportEvent]> {
+  let files: string[];
+  try { files = readdirSync(join(getLaxDir(), "crash-reports")); }
+  catch { return []; /* a clean install has no crash reports directory */ }
+  return files.flatMap((name): Array<[string, ReportEvent]> => {
+    const m = CRASH_FILE.exec(name);
+    const at = m ? Date.parse(`${m[1]}T${m[2]}:${m[3]}:${m[4]}Z`) : NaN;
+    if (!m || !(now - at <= CRASH_WINDOW_MS) || sentCrashes.has(name)) return [];
+    return [[CRASH_ID + name, { component: "desktop", outcome: "unclean-exit", model: null, day: m[1] }]];
+  });
+}
+
+function eventById(eventId: string): ReportEvent | undefined {
+  if (!eventId.startsWith(CRASH_ID)) return events.get(eventId);
+  return desktopCrashes().find(([id]) => id === eventId)?.[1];
 }
 
 export function manualReportOptions() {
   const enabled = manualReportsEnabled();
-  const crash = enabled ? desktopCrash() : null;
   const recent = enabled ? [...events].reverse().map(([id, event]) => ({ id, ...event })) : [];
-  if (crash) recent.push({ id: "desktop-crash", ...crash });
+  if (enabled) for (const [id, crash] of desktopCrashes()) recent.push({ id, ...crash });
   return { enabled, destination: reportDestination(), recent };
 }
 
 export function previewManualReport(eventId: string, falseAlarm: boolean) {
   if (!manualReportsEnabled()) return null;
-  const event = eventId === "desktop-crash" ? desktopCrash() : events.get(eventId);
+  const event = eventById(eventId);
   if (!event || (falseAlarm && event.outcome !== "blocked")) return null;
   const body = JSON.stringify({
     schemaVersion: 1,
@@ -108,7 +126,7 @@ export function previewManualReport(eventId: string, falseAlarm: boolean) {
     ...(event.outcome === "blocked" ? { possibleFalseAlarm: falseAlarm } : {}),
   }, null, 2);
   const destination = reportDestination();
-  const draftId = destination ? appendBounded(drafts, { body, destination, expires: Date.now() + DRAFT_TTL_MS }) : null;
+  const draftId = destination ? appendBounded(drafts, { body, destination, expires: Date.now() + DRAFT_TTL_MS, eventId }) : null;
   return { body, destination, draftId };
 }
 
@@ -121,6 +139,7 @@ export async function sendManualReport(draftId: string): Promise<"sent" | "inval
       method: "POST", body: draft.body, headers: { "Content-Type": "application/json" }, maxRedirects: 0,
     });
     await response.body?.cancel();
+    if (response.ok && draft.eventId.startsWith(CRASH_ID)) sentCrashes.add(draft.eventId.slice(CRASH_ID.length));
     return response.ok ? "sent" : "failed";
   } catch { return "failed"; }
 }

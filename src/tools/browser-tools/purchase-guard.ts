@@ -120,6 +120,8 @@ export async function purchaseGate(
     context: `${ask} Approve only if this is the order you asked for.`,
     args: { action, site, button: label },
     alwaysAsk: true,
+    // Money: Agent in Command still asks (Peter, 2026-12-06).
+    consent: "money",
     emit: onEvent as (event: ServerEvent) => void,
   });
   if (outcome.approved) return { kind: "order", site, label };

@@ -45,7 +45,7 @@ function showAutonomyProfile(profile) {
   if (select) select.value = profile;
   const status = document.getElementById('autonomy-profile-status');
   if (status) status.textContent = profile === 'Agent in Command'
-    ? 'Agent in Command is on for your work. Security rules that require separate consent block the action without asking. Personal agents and jobs with their own profiles keep those profiles.'
+    ? 'Agent in Command is on for your work: nothing asks first, except a purchase. Anything that would use a stored secret is refused, and a red publish review still blocks. Personal agents, jobs with their own profiles, and work someone else started keep their own rules.'
     : '';
 }
 
@@ -54,7 +54,7 @@ async function setAutonomyProfile(profile) {
   const commandMode = profile === 'Agent in Command';
   if (commandMode && !window.confirm(
     'Enable Agent in Command?\n\n' +
-    'LAX will skip routine confirmations for your work. The agent can act before you review it, including changing or deleting files, sending messages, and publishing changes. Some actions cannot be undone. Security blocks still apply.\n\n' +
+    'LAX will stop asking before it acts on your work, in chats and in your scheduled jobs. The agent can act before you review it, including changing or deleting files, sending messages, changing settings, and publishing changes. Some actions cannot be undone. A purchase still asks you first, anything that would use a stored secret is refused, and security blocks still apply.\n\n' +
     'We strongly recommend against using this mode with smaller local models. They may be more susceptible to prompt injection, where a page, email, or file tricks the agent into taking an action. Frontier models can still be fooled. You can enable this mode with any model.\n\n' +
     'Select OK to accept these risks.'
   )) {

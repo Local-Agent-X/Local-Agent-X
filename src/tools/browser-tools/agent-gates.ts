@@ -33,6 +33,7 @@ import { blockedSiteOf, blockedSiteRefusal } from "../../agents/personal-browser
 import { rowOfName } from "../../browser/ref-row.js";
 import { blocked, declined, needsUser } from "../result-helpers.js";
 import { toolCallIdOf, unattendedCall, userGrantOf } from "../../tool-execution/internal-args.js";
+import { consentOfRisk } from "../../autonomy/agent-in-command.js";
 
 /** What an agent may still do while it stands on a page of a blocked site: leave. */
 const LEAVING = new Set(["navigate", "new_tab", "switch_tab", "close_tab", "close", "tabs", "history", "bookmarks"]);
@@ -181,6 +182,7 @@ export async function agentCommitGate(
     context: `${ask} Approve only if this is what you want done.`,
     args: { action, site, control: commit.label },
     alwaysAsk: true,
+    consent: consentOfRisk(commit.kind.risk),
     emit: onEvent as (event: ServerEvent) => void,
   });
   if (outcome.approved) return null;

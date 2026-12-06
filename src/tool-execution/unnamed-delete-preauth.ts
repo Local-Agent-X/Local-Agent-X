@@ -17,6 +17,8 @@ import { toolMessageStatus } from "./tool-message-carry.js";
 import { resolveAgentPath, sessionWorkRootOf } from "../workspace/paths.js";
 import { pathIsWithin } from "../security/layer/file-access.js";
 import { readOp } from "../ops/op-store.js";
+import { commandAnswer } from "../autonomy/agent-in-command.js";
+import type { CallContext } from "./context.js";
 import {
   GATED_DELETE_TOOL,
   describeUnnamedDeletesForHuman,
@@ -90,8 +92,12 @@ export async function preauthorizeUnnamedDeletes(opts: {
   // trashed-target.ts): delete_file is no route for it and the last copy goes,
   // so it is put to the user under every profile (Peter, 2026-10-02: when the
   // risk is "we're not sure", a card, not a hard block).
-  const rule = getRiskDecision("destructive", opts.sessionId);
+  const work = { sessionId: opts.sessionId, operationId: opts.operationId, callContext: opts.callContext as CallContext };
+  const rule = getRiskDecision("destructive", opts.sessionId, work);
   if (decisionDenies(rule)) return noticed;
+  // Agent in Command answers each of these as the user's yes would, whether
+  // anyone is watching or not (autonomy/agent-in-command.ts).
+  const commanded = commandAnswer("action", work) === "run";
   let asking = gated;
   const trashed: NoticedDelete[] = [];
   if (!decisionRequiresPrompt(rule)) {
@@ -100,12 +106,16 @@ export async function preauthorizeUnnamedDeletes(opts: {
       const shell = !opts.toolCalls.some((tc) => tc.id === c.id && tc.name === GATED_DELETE_TOOL);
       if (shell && c.permanent) asking.push(c);
       else if (shell) recordUnnamedDeleteDecision(c.id, { approved: false, reason: "use-delete-file" });
-      else if (c.folderFiles !== undefined && !canNotice && !buildsOwnFolder(c.path, opts.sessionId, opts.operationId)) recordUnnamedDeleteDecision(c.id, { approved: false, reason: undefined });
+      else if (c.folderFiles !== undefined && !canNotice && !commanded && !buildsOwnFolder(c.path, opts.sessionId, opts.operationId)) recordUnnamedDeleteDecision(c.id, { approved: false, reason: undefined });
       else trashed.push({ id: c.id, path: c.path });
     }
   }
   const announced = canNotice ? [...noticed, ...trashed] : noticed;
   if (asking.length === 0) return announced;
+  if (commanded) {
+    for (const c of asking) recordUnnamedDeleteDecision(c.id, { approved: true });
+    return announced;
+  }
   // Interactive dispatch only, like the irreversible floor: an unattended run
   // is governed by its autonomy profile, which already blocks an unanswerable ask.
   if (opts.callContext !== "local" || !gateAppliesToModel(opts.modelId)) {
@@ -136,11 +146,11 @@ export async function preauthorizeUnnamedDeletes(opts: {
     // A remembered grant must not cover the next, different set of files.
     alwaysAsk: true,
     opId: opts.operationId,
+    consent: "action", callContext: work.callContext,
     emit: opts.onEvent,
   });
-  const reason = outcome.reason === "prompts-disabled" ? undefined : outcome.reason;
   for (const c of asking) {
-    recordUnnamedDeleteDecision(c.id, outcome.approved ? { approved: true } : { approved: false, reason });
+    recordUnnamedDeleteDecision(c.id, outcome.approved ? { approved: true } : { approved: false, reason: outcome.reason === "refused-in-command" ? undefined : outcome.reason });
   }
   return announced;
 }

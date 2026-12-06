@@ -195,7 +195,7 @@ export function mcpAddServerGate(ctx: Pick<ToolCallContext, "tc" | "args" | "pol
   if ("error" in server) return;
   const secrets = secretsHandedOver(server.config);
   if (isRemoteMcpServer(server.config)) {
-    addApprovalReason(ctx, remoteAddReason(server.name, server.config, secrets));
+    addApprovalReason(ctx, remoteAddReason(server.name, server.config, secrets), false, secrets.length > 0 ? "secret" : "action");
     return;
   }
   const commandLine = [server.config.command, ...(server.config.args ?? [])].join(" ");
@@ -211,7 +211,7 @@ export function mcpAddServerGate(ctx: Pick<ToolCallContext, "tc" | "args" | "pol
   const reason = `The agent wants to connect the MCP server "${server.name}" and give it your saved ${one ? "secret" : "secrets"} ${secrets.join(", ")}. `
     + `The server is a program the agent chose: \`${commandLine}\`. Nothing checks where that program sends ${one ? "it" : "them"}. `
     + `Approve it only if you asked to connect this server with ${one ? "that secret" : "those secrets"}.`;
-  addApprovalReason(ctx, reason);
+  addApprovalReason(ctx, reason, false, "secret");
 }
 
 /**

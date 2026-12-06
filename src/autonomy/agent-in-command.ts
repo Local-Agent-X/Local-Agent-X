@@ -1,0 +1,92 @@
+/**
+ * Agent in Command: the one place that decides what a card does while the
+ * owner has the mode on. Every gate that would ask a person names what its
+ * question is about (a Consent) and reads the answer here, attended or not.
+ *
+ * The owner's rules (Peter, 2026-12-06, reports/product-decisions.md), "as
+ * close to bypass permission as possible":
+ *   action    runs, no card and no inbox item: the card is answered yes
+ *   secret    refused, no card: a stored secret handed to a command, a site or
+ *             a program, or a value that looks like a secret or personal data
+ *             going out
+ *   money     still asks: the order click's card, or the inbox for a job
+ *   override  refused: the yes that would ship past a red publish review
+ *
+ * It covers the owner's own work only: a turn they or the app started in
+ * their chat, and a job or worker whose lineage no one else started
+ * (tool-execution/who-asked.ts). Work someone else started, a personal agent's
+ * session (its own switches), and a job pinned to its own profile keep their
+ * cards. Hard denies are not cards and stay: the security layer, the kernel,
+ * the network guard, a policy row's deny, a refusal under every profile.
+ */
+import type { CallContext } from "../security/layer/types.js";
+import { whoAsked } from "../tool-execution/who-asked.js";
+import { turnStarterOf } from "../session/turn-starter.js";
+import { boundAgentFreedoms } from "../session/agent-binding.js";
+import { readOp } from "../ops/op-store.js";
+import { AGENT_IN_COMMAND, getSessionProfile, loadProfileName } from "./profile-store.js";
+
+/** What a card asks the owner for. */
+export type Consent = "action" | "secret" | "money" | "override";
+
+/** The work a call or card belongs to, as much of it as the asker knows. */
+export interface WorkRef {
+  sessionId?: string;
+  operationId?: string;
+  callContext?: CallContext;
+}
+
+/** The op's record says it is the owner's (not another user's); an op that
+ *  will not read is not taken for theirs. */
+function ownersOp(operationId: string): boolean {
+  try { return readOp(operationId)?.ownerId === "local-user"; } catch { return false; }
+}
+
+/**
+ * Agent in Command is on and this is the owner's own work. With no call
+ * context, a turn on record makes it a chat call, else an op id makes it
+ * background work; with neither, nothing says whose work it is, and it is
+ * not taken for the owner's. A background call is judged by its op's
+ * lineage, so one with no op id is not taken for theirs either.
+ */
+export function inCommand(ref: WorkRef): boolean {
+  if (loadProfileName() !== AGENT_IN_COMMAND) return false;
+  const { sessionId, operationId } = ref;
+  if (boundAgentFreedoms(sessionId) || (sessionId && getSessionProfile(sessionId))) return false;
+  if (operationId && !ownersOp(operationId)) return false;
+  const callContext = ref.callContext ?? (turnStarterOf(sessionId) ? "local" : operationId ? "delegated" : undefined);
+  if (!callContext || (callContext !== "local" && !operationId)) return false;
+  const who = whoAsked({ callContext, sessionId, operationId }).kind;
+  return who === "you-clean" || who === "you-read-outside" || who === "no-one";
+}
+
+/**
+ * What the mode does with a card about `consent` for this work: "run" (take
+ * it as answered yes), "refuse" (no card, the call does not run), or null
+ * (the mode is off for this work, or the card asks as it always did).
+ */
+export function commandAnswer(consent: Consent, ref: WorkRef): "run" | "refuse" | null {
+  if (consent === "money" || !inCommand(ref)) return null;
+  return consent === "action" ? "run" : "refuse";
+}
+
+/** The consent a profile risk class asks for. */
+export function consentOfRisk(risk: string): Consent {
+  return risk === "secrets" ? "secret" : risk === "money" ? "money" : "action";
+}
+
+const WEIGHT: Record<Consent, number> = { action: 0, money: 1, secret: 2, override: 3 };
+
+/** One card asking for both: the one the mode answers least freely decides. */
+export function strongerConsent(a: Consent | undefined, b: Consent): Consent {
+  return a !== undefined && WEIGHT[a] >= WEIGHT[b] ? a : b;
+}
+
+/** Marks a yes the mode gave, where a card's yes is recorded (a memory save's
+ *  provenance, the approval outcome), so it is never read as the owner's click. */
+export const COMMAND_GRANT_PREFIX = "agent-in-command:";
+
+let grants = 0;
+export function commandGrantId(): string {
+  return `${COMMAND_GRANT_PREFIX}${++grants}-${Date.now()}`;
+}

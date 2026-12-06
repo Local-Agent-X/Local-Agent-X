@@ -79,7 +79,7 @@ export function needsUserYes(review: PublishReview, ops: readonly PublishOperati
   return needsOverride(review);
 }
 
-export type StopReason = "unattended" | "declined" | "unanswered" | "no-channel";
+export type StopReason = "unattended" | "declined" | "unanswered" | "no-channel" | "in-command";
 
 /** What the model reads when the review stopped the publish: a RED verdict, a
  *  review that could not run, or a publish in the call that could not be
@@ -92,7 +92,9 @@ export function stopText(op: PublishOperation, review: PublishReview, how: StopR
       ? `The user was asked whether to ${anyway} and did not answer.`
       : how === "no-channel"
         ? "Nobody can be asked to override it on this dispatch."
-        : "This is an unattended run, so nobody can override it.";
+        : how === "in-command"
+          ? "Agent in Command is on, and it never overrides the review: only the user can, after turning the mode off."
+          : "This is an unattended run, so nobody can override it.";
   if (partlyReviewed(review)) {
     return [
       `NOT RUN: this ${op.tool} call was stopped because part of what it publishes could not be reviewed: ${notReviewed(review)}. ${why}`,

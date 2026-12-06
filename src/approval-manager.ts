@@ -27,7 +27,9 @@
  */
 
 import type { ActionPreview, ServerEvent } from "./types.js";
-import { agentInCommand, cacheKey, exactKey, DECLINE_SUPPRESS_MS } from "./approval-decision.js";
+import { cacheKey, exactKey, DECLINE_SUPPRESS_MS } from "./approval-decision.js";
+import { commandAnswer, commandGrantId, type Consent } from "./autonomy/agent-in-command.js";
+import type { CallContext } from "./tool-execution/context.js";
 import { ensureDurableBridge, reconcileRecoveredAsk, recordDurableRequest, recordDurableResolve } from "./approval-durable-record.js";
 import { CallGrants } from "./approval-call-grants.js";
 import { createLogger } from "./logger.js";
@@ -89,8 +91,11 @@ function cardContext(opts: { sessionId: string; opId?: string; context: string }
  *                it may legitimately re-raise the request afterwards.
  *                Superseded NEVER seeds the suppression map — a fresh card
  *                after re-reading the reply is the designed flow.
+ *   refused-in-command — Agent in Command refuses this card without asking
+ *                (a stored secret, a red publish review's override:
+ *                autonomy/agent-in-command.ts). Nobody was asked.
  */
-export type ApprovalDenyReason = "declined" | "timeout" | "superseded" | "prompts-disabled";
+export type ApprovalDenyReason = "declined" | "timeout" | "superseded" | "refused-in-command";
 
 export interface ApprovalOutcome {
   approved: boolean;
@@ -200,11 +205,19 @@ class ApprovalManager {
      *  in place of "Always for this session". Approved with it ticked, the
      *  outcome says `offerTaken`; the asker decides what taking it does. */
     offer?: string;
+    /** What the card asks the owner for. Under Agent in Command it decides
+     *  the card without showing it (autonomy/agent-in-command.ts). */
+    consent: Consent;
+    /** Where the call came from, when the asker knows: says whose work the
+     *  card is for, beside the session and op. */
+    callContext?: CallContext;
     emit: (event: ServerEvent) => void;
   }): Promise<ApprovalOutcome> {
     const granted = this.callGrants.take(opts.sessionId, opts.toolName, opts.args);
     if (granted) return { approved: true, grantId: granted };
-    if (agentInCommand(opts.sessionId, opts.opId)) return { approved: false, reason: "prompts-disabled" };
+    const command = commandAnswer(opts.consent, { sessionId: opts.sessionId, operationId: opts.opId, callContext: opts.callContext });
+    if (command === "run") return { approved: true, grantId: commandGrantId() };
+    if (command === "refuse") return { approved: false, reason: "refused-in-command" };
     // Session-scoped auto-approval short-circuit. Key is composite
     // (toolName, argsFingerprint) so a prior grant for one binary/host/dir
     // does not cover unrelated calls under the same tool. Destructive ops
@@ -249,7 +262,6 @@ class ApprovalManager {
     let carriedRequestedAt: number | null = null;
     if (opts.opId) {
       await ensureDurableBridge();
-      if (agentInCommand(opts.sessionId, opts.opId)) return { approved: false, reason: "prompts-disabled" };
       const rec = reconcileRecoveredAsk(
         opts.opId, opts.toolName, argsPreview, (id) => this.pending.has(id), APPROVAL_TIMEOUT_MS,
       );

@@ -115,17 +115,21 @@ export const BLOCKED_WITHOUT_RECOVERY =
  * parkNeedsUser) and the run goes on; an attended run keeps the refusal.
  * `grant` says what the user's yes keeps beyond the one call (the item's
  * wording); it rides `metadata.needsUserGrant` and goes with the mark.
+ * `secret`: the person is needed for a stored secret, which Agent in Command
+ * refuses instead of parking (autonomy/agent-in-command.ts); it rides
+ * `metadata.needsUserSecret`.
  */
-export function needsUser(result: ToolResult, reason: string, grant?: DeferredGrant): ToolResult {
-  return { ...result, metadata: { ...result.metadata, needsUser: reason, ...(grant ? { needsUserGrant: grant } : {}) } } as ToolResult;
+export function needsUser(result: ToolResult, reason: string, grant?: DeferredGrant, secret = false): ToolResult {
+  return { ...result, metadata: { ...result.metadata, needsUser: reason, ...(grant ? { needsUserGrant: grant } : {}), ...(secret ? { needsUserSecret: true } : {}) } } as ToolResult;
 }
 
 /** The reason a result says a person is needed, what the user's yes would keep
- *  (`grant`, for the inbox item's wording), and the result without the mark. */
-export function takeNeedsUser(result: ToolResult): { reason: string; result: ToolResult; grant?: DeferredGrant } | null {
-  const { needsUser: reason, needsUserGrant: grant, ...metadata } = result.metadata ?? {};
+ *  (`grant`, for the inbox item's wording), whether it is for a stored secret,
+ *  and the result without the mark. */
+export function takeNeedsUser(result: ToolResult): { reason: string; result: ToolResult; grant?: DeferredGrant; secret: boolean } | null {
+  const { needsUser: reason, needsUserGrant: grant, needsUserSecret: secret, ...metadata } = result.metadata ?? {};
   if (typeof reason !== "string" || !reason) return null;
-  return { reason, result: { ...result, metadata } as ToolResult, ...(grant ? { grant: grant as DeferredGrant } : {}) };
+  return { reason, result: { ...result, metadata } as ToolResult, ...(grant ? { grant: grant as DeferredGrant } : {}), secret: secret === true };
 }
 
 /** The same result with `extra` merged into its metadata. A merge only adds

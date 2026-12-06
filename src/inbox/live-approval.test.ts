@@ -34,7 +34,7 @@ const CONTEXT = "Sending key.json (it contains GCP Service Account) to expo.dev 
 /** A live card, as a chat turn raises it, and its copy in the inbox. */
 async function liveCard(args: Record<string, unknown> = { action: "upload", ref: 3 }) {
   const events: Array<{ type: string }> = [];
-  const outcome = getApprovalManager().requestApprovalDetailed({
+  const outcome = getApprovalManager().requestApprovalDetailed({ consent: "action",
     toolName: "browser", toolCallId: "t1", sessionId: "chat-live", context: CONTEXT, args, alwaysAsk: true,
     emit: (e) => { events.push(e as { type: string }); },
   });

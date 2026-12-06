@@ -1,0 +1,159 @@
+// Agent in Command, the owner's rules (2026-12-06): every card about the
+// owner's own work is answered yes without showing it, attended or not; one
+// about a stored secret is refused; money still asks; and none of it depends
+// on the profile chosen before the mode. Work someone else started keeps the
+// profile that was chosen before.
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { AGENT_IN_COMMAND, saveProfileName } from "./profile-store.js";
+import { commandAnswer, consentOfRisk, inCommand, strongerConsent, type Consent } from "./agent-in-command.js";
+import { getActiveProfile, getRiskDecision } from "../approval-decision.js";
+import { writeOp } from "../ops/op-store.js";
+import type { Op } from "../ops/types.js";
+import { requireApprovalPhase } from "../tool-execution/require-approval.js";
+import { secretEnvGate } from "../tool-execution/secret-env-approval.js";
+import { runSandboxedPhase } from "../tool-execution/run-sandboxed.js";
+import { addApprovalReason } from "../tool-execution/approval-card-text.js";
+import { commandGrantOf, userGrantOf } from "../tool-execution/internal-args.js";
+import { blocked, needsUser } from "../tools/result-helpers.js";
+import { inboxStore } from "../inbox/index.js";
+import type { CallContext, ToolCallContext } from "../tool-execution/context.js";
+import type { ToolDefinition } from "../types.js";
+
+let dir: string;
+const prev = process.env.LAX_DATA_DIR;
+beforeEach(() => {
+  dir = mkdtempSync(join(tmpdir(), "lax-agent-in-command-"));
+  process.env.LAX_DATA_DIR = dir;
+  // Safe denies destructive, money and secrets: the mode must not inherit it.
+  saveProfileName("Safe");
+  saveProfileName(AGENT_IN_COMMAND, true);
+});
+afterEach(() => {
+  if (prev === undefined) delete process.env.LAX_DATA_DIR; else process.env.LAX_DATA_DIR = prev;
+  rmSync(dir, { recursive: true, force: true });
+});
+
+function op(id: string, startedBy?: Op["startedBy"]): string {
+  writeOp({
+    id, type: "scheduled_mission", task: "nightly", contextPack: {} as Op["contextPack"], lane: "background",
+    retryPolicy: { maxRecoveryAttempts: 1, backoffMs: [1] }, ownerId: "local-user", visibility: "private",
+    status: "running", createdAt: new Date().toISOString(), attemptCount: 0, ...(startedBy ? { startedBy } : {}),
+  } as Op);
+  return id;
+}
+
+function ctx(name: string, args: Record<string, unknown>, callContext: CallContext, operationId: string, over: Partial<ToolCallContext> = {}): ToolCallContext {
+  return {
+    tc: { id: `tc-${Math.random().toString(36).slice(2)}`, name, arguments: JSON.stringify(args) },
+    args, sessionId: `cron-nightly-${operationId}`, callContext, operationId, approvalContext: "", riskLevel: "low", allowed: true, msgs: [],
+    ...over,
+  } as unknown as ToolCallContext;
+}
+
+const parked = () => inboxStore().list().filter((i) => i.kind === "approval");
+
+describe("what the mode answers", () => {
+  it("answers an action yes, refuses a secret and a red review's override, and leaves money to ask", () => {
+    const work = { operationId: op("op_owner"), callContext: "cron" as const };
+    const answers = (["action", "secret", "override", "money"] as Consent[]).map((c) => commandAnswer(c, work));
+    expect(answers).toEqual(["run", "refuse", "refuse", null]);
+  });
+
+  it("is off for work someone else started and when the mode is off", () => {
+    const theirs = { operationId: op("op_theirs", { who: "other", by: "Agent X on Office PC" }), callContext: "delegated" as const };
+    expect(inCommand(theirs)).toBe(false);
+    expect(commandAnswer("action", theirs)).toBeNull();
+    saveProfileName("Power");
+    expect(commandAnswer("action", { operationId: op("op_owner_power"), callContext: "cron" })).toBeNull();
+  });
+
+  it("never takes a background call with no op for the owner's: nothing says whose it is", () => {
+    expect(inCommand({ sessionId: "cron-x-1", callContext: "cron" })).toBe(false);
+  });
+
+  it("weighs one card asking for several things by the one it answers least freely", () => {
+    expect(strongerConsent(undefined, "action")).toBe("action");
+    expect(strongerConsent("money", "action")).toBe("money");
+    expect(strongerConsent("money", "secret")).toBe("secret");
+    expect(consentOfRisk("secrets")).toBe("secret");
+    expect(consentOfRisk("money")).toBe("money");
+    expect(consentOfRisk("destructive")).toBe("action");
+  });
+});
+
+describe("its rules, whatever profile came before", () => {
+  it("lets the owner's work delete, publish and write, asks for money and denies secrets; another's keeps Safe", () => {
+    const owner = { operationId: op("op_owner_rules"), callContext: "cron" as const };
+    expect(getActiveProfile("cron-a", owner).name).toBe("Agent in Command");
+    expect(["destructive", "publish", "workspace-write", "money", "secrets"].map((r) => getRiskDecision(r as never, "cron-a", owner)))
+      .toEqual(["allow", "allow", "allow", "ask", "deny"]);
+    const theirs = { operationId: op("op_theirs_rules", { who: "other", by: "a bridge contact" }), callContext: "delegated" as const };
+    expect(getActiveProfile("op_theirs_rules", theirs).name).toBe("Safe");
+  });
+});
+
+describe("the approval phase", () => {
+  it("runs a call a policy reason would have parked for the owner's job, with no inbox item", async () => {
+    const c = ctx("write", { path: "notes.md", content: "x" }, "cron", op("op_job_write"));
+    addApprovalReason(c, "another agent is changing this file");
+    expect((await requireApprovalPhase(c)).kind).toBe("continue");
+    expect(parked()).toEqual([]);
+  });
+
+  it("refuses a call whose card is about a secret, without asking or parking", async () => {
+    const c = ctx("http_request", { url: "https://example.com", body: "sk-..." }, "cron", op("op_job_secret"));
+    addApprovalReason(c, "This request contains something that looks like an access key.", false, "secret");
+    expect((await requireApprovalPhase(c)).kind).toBe("halt");
+    expect(String(c.result?.content)).toContain("BLOCKED in Agent in Command");
+    expect(parked()).toEqual([]);
+  });
+
+  it("still parks a card about money for the owner's yes", async () => {
+    const c = ctx("setting", { field: "dailyBudgetUsd", value: 50 }, "cron", op("op_job_money"));
+    addApprovalReason(c, "Raise the daily spending cap?", false, "money");
+    expect((await requireApprovalPhase(c)).kind).toBe("halt");
+    expect(parked()).toHaveLength(1);
+  });
+});
+
+describe("a stored secret handed to a command", () => {
+  it("is refused, though the job would have been asked under Normal", async () => {
+    const c = ctx("bash", { command: "gh release list", secret_env: { GH_TOKEN: "GITHUB_TOKEN" } }, "cron", op("op_job_env"));
+    const gate = await secretEnvGate(c);
+    expect(gate.kind).toBe("blocked");
+    expect(parked()).toEqual([]);
+  });
+});
+
+describe("a gate inside the tool", () => {
+  const stub = (execute: ToolDefinition["execute"]) => ({ name: "browser", execute }) as unknown as ToolDefinition;
+  const refusal = () => blocked("BLOCKED: needs a person.", { layer: "browser-sensitive-page", recovery: "This run cannot ask the user." });
+
+  it("reads the mode's yes off the call (an action), never as the user's own", async () => {
+    let seen: { command?: string; user?: string } = {};
+    const c = ctx("browser", { action: "click" }, "cron", op("op_job_browser"), {
+      tool: stub(async (a) => { seen = { command: commandGrantOf(a), user: userGrantOf(a) }; return { content: "clicked" }; }),
+    });
+    await runSandboxedPhase(c);
+    expect(seen.command).toMatch(/^agent-in-command:/);
+    expect(seen.user).toBeUndefined();
+  });
+
+  it("has a stored secret's needs-you refusal refused, not parked; any other is still parked", async () => {
+    const secret = ctx("browser", { action: "fill" }, "cron", op("op_job_fill"), {
+      tool: stub(async () => needsUser(refusal(), "The first use of GITHUB_TOKEN at github.com needs the user's yes.", undefined, true)),
+    });
+    await runSandboxedPhase(secret);
+    expect(secret.result?.metadata?.deferredTo).toBeUndefined();
+    expect(parked()).toEqual([]);
+
+    const captcha = ctx("browser", { action: "click" }, "cron", op("op_job_captcha"), {
+      tool: stub(async () => needsUser(refusal(), "A CAPTCHA is on screen; only a person can complete it.")),
+    });
+    await runSandboxedPhase(captcha);
+    expect(parked()).toHaveLength(1);
+  });
+});

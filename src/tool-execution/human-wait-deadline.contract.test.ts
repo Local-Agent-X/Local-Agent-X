@@ -37,7 +37,7 @@ function askingTool(name: string, opts: { workMs: number; answerAfterMs: number 
       const mgr = getApprovalManager();
       let approvalId = "";
       const emit = (e: ServerEvent) => { if (e.type === "approval_requested") approvalId = e.approvalId; };
-      const pending = mgr.requestApprovalDetailed({
+      const pending = mgr.requestApprovalDetailed({ consent: "action",
         toolName: name,
         // Deliberately NOT the dispatch id: a fallback id like the real call
         // sites use must not break the exclusion.

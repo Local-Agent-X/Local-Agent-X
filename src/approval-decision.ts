@@ -13,6 +13,7 @@
 
 import { dirname as pathDirname, isAbsolute, normalize, resolve as pathResolve } from "node:path";
 import {
+  AGENT_IN_COMMAND_PROFILE,
   decide,
   getProfile,
   personalAgentProfile,
@@ -20,10 +21,8 @@ import {
   type Profile,
   type ProfileName,
 } from "./autonomy/profiles.js";
-import { AGENT_IN_COMMAND, loadAutonomyRulesProfile, loadProfileName, getSessionProfile } from "./autonomy/profile-store.js";
-import { rootStarterOf } from "./ops/op-starter.js";
-import { readOp } from "./ops/op-store.js";
-import { turnStarterOf } from "./session/turn-starter.js";
+import { loadAutonomyRulesProfile, getSessionProfile } from "./autonomy/profile-store.js";
+import { inCommand, type WorkRef } from "./autonomy/agent-in-command.js";
 import { boundAgentFreedoms } from "./session/agent-binding.js";
 import { classifyToolRisk } from "./autonomy/risk.js";
 import { irreversibleToolReason } from "./irreversible-tools.js";
@@ -40,17 +39,9 @@ import { consentedInChat, type ChatTurn } from "./tool-execution/chat-consent.js
 // loadAutonomyRulesProfile() reads ~/.lax/autonomy-profile.json on miss.
 let _cachedProfile: ProfileName | null = null;
 let _profileCachedAt = 0;
-export function agentInCommand(sessionId?: string, operationId?: string): boolean {
-  if (loadProfileName() !== AGENT_IN_COMMAND || boundAgentFreedoms(sessionId) || (sessionId && getSessionProfile(sessionId))) return false;
-  const starter = turnStarterOf(sessionId);
-  if (starter?.who === "other") return false;
-  if (operationId) {
-    try {
-      if (readOp(operationId)?.ownerId !== "local-user" || rootStarterOf(operationId) !== null) return false;
-    } catch { return false; }
-  }
-  return starter?.who === "owner" || !!operationId;
-}
+
+/** The rest of what says whose work a call is, beside its session. */
+export type WorkOf = Omit<WorkRef, "sessionId">;
 
 function currentProfileName(sessionId?: string): ProfileName {
   // A per-session override (e.g. a cron job pinned to Autonomous) wins over
@@ -67,18 +58,22 @@ function currentProfileName(sessionId?: string): ProfileName {
 }
 
 /** The profile governing this session: a personal agent's sessions run under
- *  the personal-agent rules, whatever else is set; otherwise the session's own
- *  override (cron jobs) when one is pinned, else the persisted global one. */
-export function getActiveProfile(sessionId?: string): Profile {
+ *  the personal-agent rules, whatever else is set; the owner's own work under
+ *  Agent in Command's (autonomy/agent-in-command.ts), whichever profile was
+ *  chosen before it; otherwise the session's own override (cron jobs) when
+ *  one is pinned, else the persisted global one. `work` says whose work it is
+ *  beyond the session (a background call's op), so pass it where known. */
+export function getActiveProfile(sessionId?: string, work: WorkOf = {}): Profile {
   const freedoms = boundAgentFreedoms(sessionId);
   if (freedoms) return personalAgentProfile(freedoms.risks);
+  if (inCommand({ sessionId, ...work })) return AGENT_IN_COMMAND_PROFILE;
   return getProfile(currentProfileName(sessionId));
 }
 
 /** What does the active profile say about this tool? Pass `sessionId` so a
  *  per-session profile override (cron jobs) is honored. */
-export function getToolDecision(toolName: string, sessionId?: string): Decision {
-  return decide(getActiveProfile(sessionId), classifyToolRisk(toolName));
+export function getToolDecision(toolName: string, sessionId?: string, work?: WorkOf): Decision {
+  return decide(getActiveProfile(sessionId, work), classifyToolRisk(toolName));
 }
 
 /**
@@ -92,16 +87,16 @@ export function getToolDecision(toolName: string, sessionId?: string): Decision 
  * made it ask before reading a file the user had just given it (2026-11-29).
  * Every other session keeps the tool's tier, as before.
  */
-export function getCallDecision(toolName: string, args: Record<string, unknown>, sessionId?: string): Decision {
+export function getCallDecision(toolName: string, args: Record<string, unknown>, sessionId?: string, work?: WorkOf): Decision {
   if (boundAgentFreedoms(sessionId) && (changesOnlyStepList(toolName) || closesTurn(toolName) || isReadOnlyCall(toolName, args))) return getRiskDecision("safe", sessionId);
-  return getToolDecision(toolName, sessionId);
+  return getToolDecision(toolName, sessionId, work);
 }
 
 /** What does the active profile say about a specific risk tier? Used to
  *  re-decide a call that got RECLASSIFIED (a shell command carrying rm -rf
  *  is decided by the destructive rule, not the shell rule). */
-export function getRiskDecision(risk: Parameters<typeof decide>[1], sessionId?: string): Decision {
-  return decide(getActiveProfile(sessionId), risk);
+export function getRiskDecision(risk: Parameters<typeof decide>[1], sessionId?: string, work?: WorkOf): Decision {
+  return decide(getActiveProfile(sessionId, work), risk);
 }
 
 /** Does this decision require an interactive user prompt before running? */

@@ -93,7 +93,7 @@ async function askOpScoped(opId: string, sessionId: string, args: Record<string,
   let approvalId = "";
   let sawCard: () => void = () => {};
   const cardSeen = new Promise<void>(res => { sawCard = res; });
-  const outcome = getApprovalManager().requestApprovalDetailed({
+  const outcome = getApprovalManager().requestApprovalDetailed({ consent: "action",
     toolName,
     toolCallId: "tc-1",
     sessionId,
@@ -260,7 +260,7 @@ describe("re-ask continuity after recovery", () => {
     const logSpy = vi.spyOn(console, "log");
     try {
       const events: ServerEvent[] = [];
-      const outcome = await getApprovalManager().requestApprovalDetailed({
+      const outcome = await getApprovalManager().requestApprovalDetailed({ consent: "action",
         toolName: "bash", toolCallId: "tc-1", sessionId: uid("sess"), context: "test ask",
         args, alwaysAsk: true, opId, emit: (e) => events.push(e),
       });
@@ -284,7 +284,7 @@ describe("re-ask continuity after recovery", () => {
     writeCrashedOp(opId, rec);
     expect(opResolveApproval(opId, rec.approvalId, false)).toEqual({ ok: true, delivery: "recorded" });
 
-    const outcome = await getApprovalManager().requestApprovalDetailed({
+    const outcome = await getApprovalManager().requestApprovalDetailed({ consent: "action",
       toolName: "bash", toolCallId: "tc-1", sessionId: uid("sess"), context: "test ask",
       args, alwaysAsk: true, opId, emit: () => {},
     });

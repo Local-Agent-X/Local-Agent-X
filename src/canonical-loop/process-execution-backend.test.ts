@@ -353,7 +353,7 @@ describe("process execution backend handoff", () => {
     candidate.canonical!.state = "running";
     writeOp(candidate);
     let approvalId = "";
-    const decision = getApprovalManager().requestApprovalDetailed({
+    const decision = getApprovalManager().requestApprovalDetailed({ consent: "action",
       toolName: "shell",
       toolCallId: "control-call",
       sessionId: candidate.canonical!.sessionId!,

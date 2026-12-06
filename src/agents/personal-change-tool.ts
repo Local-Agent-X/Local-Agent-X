@@ -22,7 +22,7 @@ import { AgentTemplateStore } from "../agent-store/index.js";
 import { getApprovalManager } from "../approval-manager.js";
 import { boundAgentOf } from "../session/agent-binding.js";
 import { declined, err, needsUser, ok } from "../tools/result-helpers.js";
-import { onEventOf, sessionIdOf, toolCallIdOf, unattendedCall, userGrantOf } from "../tool-execution/internal-args.js";
+import { commandGrantOf, onEventOf, sessionIdOf, toolCallIdOf, unattendedCall, userGrantOf } from "../tool-execution/internal-args.js";
 import { isPersonalAgent, PersonalAgentError, type PersonalAgentTemplate } from "./personal.js";
 import { CAPABILITIES, capabilityById, capabilityTools, baseTools } from "./personal-capabilities.js";
 import { PERSONAL_AGENTS_CHANGED_FRAME, savePersonalAgentChange } from "./personal-agent-save.js";
@@ -141,7 +141,7 @@ function buildChange(agent: PersonalAgentTemplate, args: Record<string, unknown>
 /** The user's yes to this change: the card in the chat, their Approve from the
  *  inbox, or a needs-you result that parks the call there. */
 async function userSaysYes(agent: PersonalAgentTemplate, change: Change, args: Record<string, unknown>, sessionId: string): Promise<true | ToolResult> {
-  if (userGrantOf(args)) return true;
+  if (userGrantOf(args) || commandGrantOf(args)) return true;
   const summary = `Change ${agent.name}:\n${change.lines.map((line) => `- ${line}`).join("\n")}`;
   const emit = onEventOf(args);
   if (!emit || unattendedCall(args)) return needsUser(err(`${summary}\nThis needs the user's yes, and nobody is here to give it.`), summary);
@@ -152,6 +152,7 @@ async function userSaysYes(agent: PersonalAgentTemplate, change: Change, args: R
     context: summary,
     args: { agent: agent.name, changes: change.lines },
     alwaysAsk: true,
+    consent: "action",
     emit,
   });
   return asked.approved ? true : declined(`The user said no to changing ${agent.name}. Nothing was changed.`);

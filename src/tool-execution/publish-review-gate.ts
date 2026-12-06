@@ -254,10 +254,14 @@ async function overrideOutcome(ctx: ToolCallContext, op: PublishOperation, revie
     // grant waives it.
     alwaysAsk: true,
     opId: ctx.operationId,
+    // Agent in Command never answers this one: a red finding, or a deploy
+    // nobody reviewed, stays blocked (Peter, 2026-12-06).
+    consent: "override",
+    callContext: ctx.callContext,
     emit: ctx.onEvent,
   });
   if (!outcome.approved) {
-    const how: StopReason = outcome.reason === "declined" ? "declined" : "unanswered";
+    const how: StopReason = outcome.reason === "declined" ? "declined" : outcome.reason === "refused-in-command" ? "in-command" : "unanswered";
     return blocked(stopText(op, review, how), how);
   }
   recordOverride(ctx, op, review, outcome.grantId);

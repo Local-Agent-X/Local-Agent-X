@@ -28,7 +28,7 @@ describe("ApprovalManager with a one-shot grant", () => {
   it("answers the first card for that exact call, even an alwaysAsk one, without showing it; the next one asks", async () => {
     const mgr = getApprovalManager();
     const emit = vi.fn();
-    const ask = { toolName: "bash", toolCallId: "t1", sessionId: "grant-s1", context: "", args: { command: "rm -rf build" }, alwaysAsk: true, emit };
+    const ask = { toolName: "bash", toolCallId: "t1", sessionId: "grant-s1", context: "", args: { command: "rm -rf build" }, alwaysAsk: true, consent: "action" as const, emit };
     const id = mgr.callGrants.grant("grant-s1", "bash", { command: "rm -rf build" });
     expect(await mgr.requestApprovalDetailed(ask)).toEqual({ approved: true, grantId: id });
     expect(emit).not.toHaveBeenCalled();

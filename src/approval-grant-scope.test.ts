@@ -169,7 +169,7 @@ describe("ApprovalManager — a remembered grant reaches only its scope", () => 
     const sessionId = `grant-scope-${process.hrtime.bigint().toString(36)}`;
     let approvalId = "";
     const emit = (e: ServerEvent) => { if (e.type === "approval_requested") approvalId = e.approvalId; };
-    const ask = (path: string) => mgr.requestApproval({ toolName: "edit_lines", toolCallId: path, sessionId, context: "", args: { path, start_line: 1, new_string: path }, emit });
+    const ask = (path: string) => mgr.requestApproval({ consent: "action", toolName: "edit_lines", toolCallId: path, sessionId, context: "", args: { path, start_line: 1, new_string: path }, emit });
 
     const first = ask("/proj/src/a.ts");
     mgr.resolveApproval(approvalId, true, true);

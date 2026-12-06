@@ -92,7 +92,7 @@ async function askOpScoped(opId: string, sessionId: string, args: Record<string,
 	let approvalId = "";
 	let sawCard: () => void = () => {};
 	const cardSeen = new Promise<void>(res => { sawCard = res; });
-	const outcome = w.mgr.requestApprovalDetailed({
+	const outcome = w.mgr.requestApprovalDetailed({ consent: "action",
 		toolName,
 		toolCallId: "tc-1",
 		sessionId,
@@ -223,7 +223,7 @@ describe("durable approval restart cycle", () => {
 		const logSpy = vi.spyOn(console, "log");
 		try {
 			const events: ServerEvent[] = [];
-			const outcome = await w.mgr.requestApprovalDetailed({
+			const outcome = await w.mgr.requestApprovalDetailed({ consent: "action",
 				toolName: "bash",
 				toolCallId: "tc-1",
 				sessionId: uid("sess-redrive"),

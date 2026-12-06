@@ -95,6 +95,7 @@ async function exitEnforcedPlanMode(sid: string, args: Record<string, unknown>):
     context: `Approve this plan to end plan mode and allow changes:\n\n${summary}`,
     args: { summary },
     alwaysAsk: true, // ending a standing user mandate must never auto-approve from cache
+    consent: 'action', // Agent in Command answers it (Peter, 2026-12-06)
     emit,
   }).finally(() => pendingPlanApproval.delete(sid));
   if (!approved) {

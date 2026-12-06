@@ -107,7 +107,7 @@ describe("the live card, when someone is at the screen", () => {
     expect((await liveCard(session, { operationId: op.id })).card.startsWith(`${label} asked for this`)).toBe(true);
 
     const events: ServerEvent[] = [];
-    const answered = getApprovalManager().requestApprovalDetailed({
+    const answered = getApprovalManager().requestApprovalDetailed({ consent: "action",
       toolName: "browser", toolCallId: "tc-browser", sessionId: session, context: "This page asks for a password.", args: { action: "type" },
       emit: (e) => { events.push(e); if (e.type === "approval_requested") getApprovalManager().resolveApproval(e.approvalId, false); },
     });

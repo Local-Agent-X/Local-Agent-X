@@ -34,7 +34,8 @@ export async function secretEnvGate(ctx: ToolCallContext): Promise<SecretEnvGate
   try { secretEnv = secretEnvOf(ctx.args); } catch { return { kind: "continue" }; /* the tool reports the malformed arg */ }
   if (!secretEnv) return { kind: "continue" };
 
-  const rule = getRiskDecision("secrets", ctx.sessionId);
+  // Agent in Command's rules deny it (autonomy/agent-in-command.ts).
+  const rule = getRiskDecision("secrets", ctx.sessionId, ctx);
   const names = [...new Set(Object.values(secretEnv))].sort();
   const blockedResult = (content: string, recovery: string): ToolResult =>
     ({ content, isError: true, status: "blocked", metadata: { layer: "approval", userHint: USER_HINTS.policy, recovery } });
@@ -89,6 +90,7 @@ export async function secretEnvGate(ctx: ToolCallContext): Promise<SecretEnvGate
       `"Always allow" covers ${program} with ${names.length === 1 ? "this secret" : "these secrets"} only.`,
     args: { program, secrets: names },
     opId: ctx.operationId,
+    consent: "secret", callContext: ctx.callContext,
     emit: ctx.onEvent,
   });
   return outcome.approved ? { kind: "continue" } : { kind: "denied", reason: outcome.reason };

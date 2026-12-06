@@ -6,7 +6,8 @@
 // per-job profile) to grant the tiers it needs.
 
 import { USER_HINTS, type ToolResult } from "../types.js";
-import { agentInCommand } from "../approval-decision.js";
+import { commandAnswer, commandGrantId, consentOfRisk, inCommand, strongerConsent, type Consent } from "../autonomy/agent-in-command.js";
+import { classifyToolRisk, type ToolRisk } from "../autonomy/risk.js";
 import {
   type ApprovalDenyReason,
   type ApprovalOutcome,
@@ -184,7 +185,7 @@ function blockUnapprovedCall(ctx: ToolCallContext, content: string, recovery: st
 }
 
 export const requireApprovalPhase: Phase = async (ctx) => {
-  const noPrompts = agentInCommand(ctx.sessionId, ctx.operationId);
+  const commanded = inCommand(ctx);
   const promotion = describeMemoryPromotionRequest(
     ctx.tc.name,
     ctx.args,
@@ -199,30 +200,29 @@ export const requireApprovalPhase: Phase = async (ctx) => {
   // profile table is the single source of truth; there is no confirm floor
   // above it.
   const destructive = destructiveOperationReason(ctx.tc.name, ctx.args, shellTreeDeleteScope(ctx.tc.name, ctx.args, ctx.sessionId));
+  const risk: ToolRisk = destructive ? "destructive" : classifyToolRisk(ctx.tc.name);
   let decision = destructive
-    ? getRiskDecision("destructive", ctx.sessionId)
-    : getCallDecision(ctx.tc.name, ctx.args, ctx.sessionId);
+    ? getRiskDecision("destructive", ctx.sessionId, ctx)
+    : getCallDecision(ctx.tc.name, ctx.args, ctx.sessionId, ctx);
   // A call that PUBLISHES (git push, deploy, package publish, release) is
   // reclassified to the profile's "publish" row the same way; a force-push is
   // both, and the stricter row wins. One lex of the command for shell calls,
   // one Set lookup for everything else.
   const publishOps = publishOperations(ctx.tc.name, ctx.args);
   if (publishOps.length > 0) {
-    const publishDecision = getRiskDecision("publish", ctx.sessionId);
+    const publishDecision = getRiskDecision("publish", ctx.sessionId, ctx);
     decision = destructive ? stricterDecision(decision, publishDecision) : publishDecision;
   }
 
   // Irreversible-action floor: in an interactive run, force one confirm before a
   // truly-unrecoverable shell op (rm -rf, dd, force-push, …) even if the profile
-  // would allow it silently. Unattended runs stay governed by the profile.
-  if (ctx.callContext === "local" && !noPrompts) {
+  // would allow it silently. Unattended runs stay governed by the profile, and
+  // so does Agent in Command, whose point is that nothing routine asks.
+  if (ctx.callContext === "local" && !commanded) {
     decision = applyIrreversibleFloor(decision, ctx.tc.name, ctx.args, chatTurnOf(ctx.priorMessages), shellTreeDeleteScope(ctx.tc.name, ctx.args, ctx.sessionId));
   }
 
-  if (decisionDenies(decision)) {
-    return blockUnapprovedCall(ctx, `BLOCKED by profile: ${ctx.tc.name} (risk class denied)`,
-      "The user's autonomy profile does not allow this kind of action. Tell them what you wanted to do: they can do it, or allow it in Settings → Security → Autonomy. Continue with the rest of the request.");
-  }
+  if (decisionDenies(decision)) return profileDenied(ctx, commanded);
 
   // Un-named delete floor (unnamed-delete-gate.ts). The batch pre-pass in
   // executeToolCalls already showed the user ONE card listing every file this
@@ -349,12 +349,9 @@ export const requireApprovalPhase: Phase = async (ctx) => {
   // The user's yes to this exact call, given from the inbox (deferred-call.ts),
   // answers this card in any run, alwaysAsk ones included.
   const granted = takeUserGrant(ctx);
-  if (!granted && noPrompts) {
-    if (!policyRequiresPrompt) return CONTINUE;
-    return blockUnapprovedCall(ctx,
-      `BLOCKED in Agent in Command: ${ctx.tc.name} requires separate consent (${whyAPersonIsAsked(ctx, !!promotion, destructive)}).`,
-      "Report the blocked action and reason. Continue with allowed work.");
-  }
+  const consent: Consent = strongerConsent(ctx.approvalReasonConsent, decisionRequiresPrompt(decision) ? consentOfRisk(risk) : "action");
+  const answered = granted ? null : answerInCommand(ctx, consent, promotion);
+  if (answered) return answered;
 
   // Unattended run, or a chat nobody is attached to: no human to prompt. The
   // profile says "ask" and nothing authorized it, so it does not silently run
@@ -408,6 +405,7 @@ export const requireApprovalPhase: Phase = async (ctx) => {
     // executeToolCalls as `operationId`): keys the durable pendingApproval
     // column + canonical events. Absent on non-op dispatches.
     opId: ctx.operationId,
+    consent, callContext: ctx.callContext,
     emit: ctx.onEvent,
   });
   if (outcome.approved) {
@@ -430,14 +428,40 @@ export const requireApprovalPhase: Phase = async (ctx) => {
   return terminate(ctx, { rendered: "model", result, allowed: false });
 };
 
+/** What the model reads when Agent in Command refuses a call outright. */
+const COMMAND_SECRET_REFUSAL = (toolName: string) =>
+  `BLOCKED in Agent in Command: ${toolName} would hand over a stored secret, or send something that looks like a secret or personal data, and this mode refuses that without asking.`;
+const COMMAND_SECRET_RECOVERY =
+  "Do not retry it another way. Tell the user what needed the secret or data, so they can do it themselves; continue with the rest of the request.";
+
+/** The profile denies this kind of call: under Agent in Command that is its secrets row. */
+function profileDenied(ctx: ToolCallContext, commanded: boolean) {
+  return commanded
+    ? blockUnapprovedCall(ctx, COMMAND_SECRET_REFUSAL(ctx.tc.name), COMMAND_SECRET_RECOVERY)
+    : blockUnapprovedCall(ctx, `BLOCKED by profile: ${ctx.tc.name} (risk class denied)`,
+      "The user's autonomy profile does not allow this kind of action. Tell them what you wanted to do: they can do it, or allow it in Settings → Security → Autonomy. Continue with the rest of the request.");
+}
+
+/**
+ * Agent in Command decides the card itself, attended or not: it answers yes,
+ * or refuses one about a stored secret; a purchase asks as before (null).
+ */
+function answerInCommand(ctx: ToolCallContext, consent: Consent, promotion: MemoryPromotionRequest | null | undefined) {
+  const command = commandAnswer(consent, ctx);
+  if (command === "refuse") return blockUnapprovedCall(ctx, COMMAND_SECRET_REFUSAL(ctx.tc.name), COMMAND_SECRET_RECOVERY);
+  if (command !== "run") return null;
+  if (promotion) stampApprovedMemoryPromotion(ctx.args, promotion, commandGrantId());
+  return CONTINUE;
+}
+
 function buildDenialResult(toolName: string, reason: ApprovalDenyReason | undefined): ToolResult {
   switch (reason) {
-    case "prompts-disabled":
+    case "refused-in-command":
       return {
-        content: `BLOCKED in Agent in Command: ${toolName} requires separate consent.`,
+        content: COMMAND_SECRET_REFUSAL(toolName),
         isError: true,
         status: "blocked",
-        metadata: { layer: "approval", recovery: "Report the blocked action and continue with allowed work." },
+        metadata: { layer: "approval", userHint: USER_HINTS.policy, recovery: COMMAND_SECRET_RECOVERY },
       };
     case "declined":
       // A human said no to THIS call — `declined`, not `blocked`. The tool

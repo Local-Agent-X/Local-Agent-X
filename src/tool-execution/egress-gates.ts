@@ -235,9 +235,11 @@ function canaryBlocker(ctx: ToolCallContext, judged: EgressJudgement): EgressBlo
 // uses) and CONTINUE — requireApprovalPhase then prompts the user in attended
 // runs and hard-blocks unattended ones, which preserves the injection-safety
 // property (a silent run can never confirm its own exfil). Idempotent under the
-// hook-rewrite re-screen: the same reason is never appended twice.
+// hook-rewrite re-screen: the same reason is never appended twice. Every
+// confirmable finding is a value that looks like a secret or personal data, or
+// a credential file, going out, so the question is a secret one.
 function deferToApproval(ctx: ToolCallContext, blockers: EgressBlocker[]): PhaseOutcome {
-  addApprovalReason(ctx, blockers.map((b) => b.reason).join(" "));
+  addApprovalReason(ctx, blockers.map((b) => b.reason).join(" "), false, "secret");
   return CONTINUE;
 }
 

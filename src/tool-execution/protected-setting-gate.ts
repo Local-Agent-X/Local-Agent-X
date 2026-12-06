@@ -31,6 +31,7 @@
 import type { ServerEvent } from "../types.js";
 import { USER_HINTS } from "../types.js";
 import type { CallContext } from "./context.js";
+import type { Consent } from "../autonomy/agent-in-command.js";
 import { currentSettingValue, isUserOwnedSetting, strictlyTightens } from "../settings-change-direction.js";
 
 /** Minimal shapes borrowed from pre-dispatch so this module stays leaf-level. */
@@ -54,6 +55,8 @@ interface GateApprovalManager {
     args: Record<string, unknown>;
     alwaysAsk: boolean;
     opId?: string;
+    consent: Consent;
+    callContext?: CallContext;
     emit: (event: ServerEvent) => void;
   }): Promise<boolean>;
 }
@@ -63,7 +66,7 @@ interface GateApprovalManager {
 /** An interactive widening the caller's own approval phase must put to the
  *  user; `reason` is the card's question. */
 export class ProtectedSettingNeedsApproval extends Error {
-  constructor(readonly reason: string) {
+  constructor(readonly reason: string, readonly consent: Consent) {
     super(reason);
     this.name = "ProtectedSettingNeedsApproval";
   }
@@ -88,6 +91,9 @@ export function userOwnedFieldOf(call: GateCall): string | null {
   const field = String((call.args as { field?: unknown }).field ?? "");
   return isUserOwnedSetting(field) ? field : null;
 }
+
+/** The user-owned settings that cap what the agent may spend. */
+const SPENDING_CAPS: ReadonlySet<string> = new Set(["dailyBudgetUsd", "sessionBudgetUsd", "modelDailyBudgetsUsd"]);
 
 const usd = (amount: unknown): string => (typeof amount === "number" && amount > 0 ? `$${amount}` : "no cap");
 
@@ -165,9 +171,13 @@ export async function enforceProtectedSettingGate(
     );
   }
 
+  // A spending cap is the owner's money: it still asks under Agent in
+  // Command. Every other widening is answered by it (Peter, 2026-12-06).
+  const consent: Consent = SPENDING_CAPS.has(field) ? "money" : "action";
+
   // Interactive, asked from the tool pipeline: its approval phase shows the
   // card (every time, under every profile) and refuses when it cannot ask.
-  if (!ctx.approval) throw new ProtectedSettingNeedsApproval(describeChange(field, value, readCurrent(field)));
+  if (!ctx.approval) throw new ProtectedSettingNeedsApproval(describeChange(field, value, readCurrent(field)), consent);
 
   // alwaysAsk: a remembered "allow" grant or a permissive autonomy profile must
   // NOT auto-approve handing over a security control or the user's money.
@@ -180,6 +190,8 @@ export async function enforceProtectedSettingGate(
     args: call.args,
     alwaysAsk: true,
     ...(ctx.opId !== undefined ? { opId: ctx.opId } : {}),
+    consent,
+    callContext: ctx.callContext,
     emit: ctx.approval.onEvent,
   });
 

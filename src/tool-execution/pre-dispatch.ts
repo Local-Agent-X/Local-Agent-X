@@ -10,7 +10,8 @@
  * RBAC / approval remain per-user gates outside the pack mechanism.
  */
 import type { SecurityLayer } from "../security/index.js";
-import { agentInCommand } from "../approval-decision.js";
+import { consentOfRisk, inCommand, type Consent } from "../autonomy/agent-in-command.js";
+import { classifyToolRisk } from "../autonomy/risk.js";
 import { installedToolPolicy, type ToolPolicy } from "../tool-policy/index.js";
 import type { ThreatEngine } from "../threat/threat-engine.js";
 import type { RBACManager, Role } from "../rbac.js";
@@ -57,7 +58,10 @@ export class ToolBlocked extends Error {
   readonly userHint?: string;
   /** A user-clickable way out of this block; see SecurityDecision.action. */
   readonly action?: BlockAction;
-  constructor(details: { stage: ToolBlockedStage; disposition?: "hard-deny" | "approval-required"; reason: string; recovery?: string; userHint?: string; action?: BlockAction }) {
+  /** On an approval-required block: what the card asks the owner for, when
+   *  it is more than an action (autonomy/agent-in-command.ts). */
+  readonly consent?: Consent;
+  constructor(details: { stage: ToolBlockedStage; disposition?: "hard-deny" | "approval-required"; reason: string; recovery?: string; userHint?: string; action?: BlockAction; consent?: Consent }) {
     const disposition = details.disposition ?? "hard-deny";
     super(`${disposition === "approval-required" ? "APPROVAL REQUIRED by" : "BLOCKED by"} ${details.stage}: ${details.reason}`);
     this.name = "ToolBlocked";
@@ -67,6 +71,7 @@ export class ToolBlocked extends Error {
     this.recovery = details.recovery;
     this.userHint = details.userHint;
     this.action = details.action;
+    this.consent = details.consent;
   }
 }
 
@@ -323,7 +328,7 @@ export async function assertToolCallAllowed(
     if (outcome === "approved") return;
   } catch (err) {
     if (err instanceof ProtectedSettingNeedsApproval) {
-      throw new ToolBlocked({ stage: "approval", disposition: "approval-required", reason: err.reason, userHint: USER_HINTS.policy });
+      throw new ToolBlocked({ stage: "approval", disposition: "approval-required", reason: err.reason, userHint: USER_HINTS.policy, consent: err.consent });
     }
     if (err instanceof ProtectedSettingDenied) {
       throw new ToolBlocked({
@@ -336,22 +341,32 @@ export async function assertToolCallAllowed(
     throw err;
   }
 
-  // Per-user gate (not a rule pack — interactive consent driven by the
-  // active autonomy profile). The four-valued Decision branches into:
-  // run silently, prompt the user, or block outright.
+  await profileConsentGate(call, ctx, d);
+}
+
+/**
+ * Per-user gate (not a rule pack — interactive consent driven by the
+ * active autonomy profile). The four-valued Decision branches into:
+ * run silently, prompt the user, or block outright.
+ */
+async function profileConsentGate(call: ToolCallShape, ctx: PreDispatchCtx, d: ReturnType<typeof resolvePreDispatchDeps>): Promise<void> {
   if (ctx.approval && ctx.callContext === "local") {
     // Same reclassification as tool-execution/require-approval.ts: an
     // irreversible operation is decided by the profile's destructive tier —
     // no confirm floor above the profile table.
     const destructive = destructiveOperationReason(call.name, call.args, shellTreeDeleteScope(call.name, call.args, ctx.sessionId));
+    const work = { operationId: ctx.opId, callContext: ctx.callContext };
     let decision = destructive
-      ? d.getRiskDecision("destructive", ctx.sessionId)
-      : d.getToolDecision(call.name, ctx.sessionId);
+      ? d.getRiskDecision("destructive", ctx.sessionId, work)
+      : d.getToolDecision(call.name, ctx.sessionId, work);
 
     // Irreversible-action floor (this block is already local-only): force one
     // confirm before a truly-unrecoverable shell op even if the profile allows
-    // it silently. See applyIrreversibleFloor.
-    decision = applyIrreversibleFloor(decision, call.name, call.args, undefined, shellTreeDeleteScope(call.name, call.args, ctx.sessionId));
+    // it silently. See applyIrreversibleFloor. Agent in Command's rules are
+    // the ones that never add it (require-approval.ts).
+    if (!inCommand({ sessionId: ctx.sessionId, ...work })) {
+      decision = applyIrreversibleFloor(decision, call.name, call.args, undefined, shellTreeDeleteScope(call.name, call.args, ctx.sessionId));
+    }
 
     if (decisionDenies(decision)) {
       throw new ToolBlocked({
@@ -361,7 +376,7 @@ export async function assertToolCallAllowed(
       });
     }
 
-    if (decisionRequiresPrompt(decision) && !agentInCommand(ctx.sessionId, ctx.opId)) {
+    if (decisionRequiresPrompt(decision)) {
       const card = approvalCardText({ toolName: call.name, args: call.args, sessionId: ctx.sessionId, destructive, line: ctx.approval.context || "" });
       const approved = await d.getApprovalManager().requestApproval({
         toolName: call.name,
@@ -372,6 +387,7 @@ export async function assertToolCallAllowed(
         args: call.args,
         alwaysAsk: !!destructive,
         opId: ctx.opId,
+        consent: consentOfRisk(destructive ? "destructive" : classifyToolRisk(call.name)), callContext: ctx.callContext,
         emit: ctx.approval.onEvent,
       });
       if (!approved) {

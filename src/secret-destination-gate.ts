@@ -65,7 +65,7 @@ function nobodyToAsk(pairs: SecretDestinationPair[], oneShot: boolean): ToolResu
     `First-use approval required for ${named}. ` +
     `${one ? "This secret was" : "These secrets were"} not captured by the current session, ${one ? "has" : "have"} not been pre-approved, and this call has no way to ask the user.`,
     { recovery: `Ask the user to open ${where} (one click, persists), or to re-run this from the chat, where it asks.` },
-  ), pairs.map((p) => `${p.purpose}: the first use of "${p.name}" at ${shown(p.destination)} needs the user's yes.`).join(" "), kept);
+  ), pairs.map((p) => `${p.purpose}: the first use of "${p.name}" at ${shown(p.destination)} needs the user's yes.`).join(" "), kept, true);
 }
 
 /** Whether a person is watching this call to answer a card: a chat turn with
@@ -97,6 +97,8 @@ export async function askSecretDestinationCard(card: {
     context: card.context,
     args: card.args,
     alwaysAsk: true,
+    // A stored secret: Agent in Command refuses it without asking.
+    consent: "secret",
     emit: onEvent,
   });
   return asked.approved;

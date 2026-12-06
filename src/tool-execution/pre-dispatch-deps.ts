@@ -17,6 +17,8 @@ import { getApprovalManager, getToolDecision, getRiskDecision } from "../approva
 import { hasCapability, type CapabilityClass } from "../tool-registry.js";
 import { opForbidsCapability, opConstraintPhrases, planModeForbidsCapability } from "../canonical-loop/public/plan-ledger.js";
 import type { ServerEvent } from "../types.js";
+import type { Consent } from "../autonomy/agent-in-command.js";
+import type { CallContext } from "./context.js";
 import type { RulePack } from "../tool-policy/evaluator.js";
 import { makeSpendCapPack } from "../tool-policy/packs/spend-cap-pack.js";
 import { makeEgressRefutationPack } from "../tool-policy/packs/egress-refutation-pack.js";
@@ -41,6 +43,9 @@ export interface PreDispatchApprovalManager {
     alwaysAsk: boolean;
     /** Canonical op id — keys the durable pendingApproval column. */
     opId?: string;
+    /** What the card asks for: Agent in Command decides it by this. */
+    consent: Consent;
+    callContext?: CallContext;
     emit: (event: ServerEvent) => void;
   }): Promise<boolean>;
 }

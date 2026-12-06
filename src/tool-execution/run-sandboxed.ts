@@ -9,7 +9,8 @@ import { circuitArgsSig, recordCircuitFailure, recordCircuitSuccess } from "../c
 import { recordToolCall as recordToolStat } from "../tool-tracker.js";
 import { recordToolCall as recordRateLimit } from "./rate-limiter.js";
 import { setPreExecuteTaintFloor, applyResultTaintPolicy, maskDeliveredSecrets } from "./sensitive-read-taint.js";
-import type { Phase } from "./context.js";
+import type { Phase, ToolCallContext } from "./context.js";
+import { commandAnswer, commandGrantId } from "../autonomy/agent-in-command.js";
 import { CONTINUE } from "./context.js";
 import { RetryableToolResultError } from "../resilience-policy.js";
 import { ToolTimeoutError } from "./tool-timeout.js";
@@ -87,6 +88,21 @@ function failureRow(e: unknown, reconciliation: ToolResult | null, progressLog: 
   return reconciliation ?? { content: `Tool error: ${(e as Error).message}`, isError: true };
 }
 
+/**
+ * The user's yes to this exact call, given from the inbox: a gate inside the
+ * tool that would ask a person (a sensitive page, a credential fill) reads it
+ * off the call and proceeds. A grant exists only for the one call the user
+ * approved, so taking it here consumes nothing another call could use.
+ * Without one, Agent in Command's yes for the owner's work
+ * (autonomy/agent-in-command.ts): only the gates whose card is an action read
+ * it, never a stored secret's or an order's.
+ */
+function stampGrants(ctx: ToolCallContext): void {
+  const userGrant = takeUserGrant(ctx);
+  if (userGrant) ctx.args._userGrant = userGrant;
+  else if (commandAnswer("action", ctx) === "run") ctx.args._commandGrant = commandGrantId();
+}
+
 export const runSandboxedPhase: Phase = async (ctx) => {
   const { tc, tool, args, sessionId, signal, onEvent } = ctx;
   // The path spec, if any, whose file the session knows after this call
@@ -97,20 +113,15 @@ export const runSandboxedPhase: Phase = async (ctx) => {
 
   // A cage still proving its fence answers in seconds; that one is a retry,
   // not something to put in front of the user. Any other unattended shell
-  // refusal is parked for the user's yes, and that yes runs it.
+  // refusal is parked for the user's yes, and that yes runs it; so does
+  // Agent in Command's.
   const shellBlock = unattendedShellBlock(tc.name, ctx.callContext);
-  if (shellBlock && (shellBlock.metadata?.proofPending || !takeUserGrant(ctx))) {
+  if (shellBlock && (shellBlock.metadata?.proofPending || !(takeUserGrant(ctx) || commandAnswer("action", ctx) === "run"))) {
     ctx.result = shellBlock.metadata?.proofPending ? shellBlock : parkOrRefuse(ctx, shellBlock.content, shellBlock);
     return CONTINUE;
   }
   noticeHostFallback(ctx);
-
-  // The user's yes to this exact call, given from the inbox: a gate inside the
-  // tool that would ask a person (a sensitive page, a credential fill) reads
-  // it off the call and proceeds. A grant exists only for the one call the
-  // user approved, so taking it here consumes nothing another call could use.
-  const userGrant = takeUserGrant(ctx);
-  if (userGrant) args._userGrant = userGrant;
+  stampGrants(ctx);
 
   // Progress messages double as the timeout path's partial-output capture:
   // withTimeout orphans the execute promise on expiry, so whatever the tool

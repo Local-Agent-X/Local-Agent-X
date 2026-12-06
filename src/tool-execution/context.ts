@@ -8,6 +8,7 @@ import { ok, statusOf } from "../tools/result-helpers.js";
 import { toolMessage } from "./tool-message-carry.js";
 
 import type { CallContext } from "../security/layer/types.js";
+import type { Consent } from "../autonomy/agent-in-command.js";
 
 export type { CallContext };
 
@@ -44,6 +45,12 @@ export interface ToolCallContext {
    *  (approval-card-text.ts addApprovalReason, deferred-call.ts
    *  buildRunsUnasked). Absent or false: at least one is the owner's alone. */
   approvalReasonsBuildRuns?: boolean;
+  /** What the reasons on `policyApprovalReason` ask the owner for, the one the
+   *  mode answers least freely: a stored secret (or a value that looks like a
+   *  secret or personal data going out) Agent in Command refuses, money still
+   *  asks, absent is an action it answers yes (approval-card-text.ts
+   *  addApprovalReason, autonomy/agent-in-command.ts). */
+  approvalReasonConsent?: Consent;
   /** Set by the approval phase when the user said yes to this call, on its
    * card or by a remembered "always allow" for its scope. */
   approvedByUser?: true;

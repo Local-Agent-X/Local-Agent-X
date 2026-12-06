@@ -70,6 +70,13 @@ export function userGrantOf(args: Args): string | undefined {
   return text(args._userGrant);
 }
 
+/** Agent in Command's yes for this call (run-sandboxed.ts), where the owner's
+ *  own work runs without cards (autonomy/agent-in-command.ts). Read only by a
+ *  gate whose card is an action: never one about a stored secret or an order. */
+export function commandGrantOf(args: Args): string | undefined {
+  return text(args._commandGrant);
+}
+
 /** The call to another Agent X this machine paired with carries this
  *  machine's owner's private content (private-content-gate.ts found it in
  *  what the call sends): the request tells that machine so. */

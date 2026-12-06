@@ -26,7 +26,7 @@ import { decisionRequiresPrompt, getRiskDecision } from "../../approval-decision
 import type { SensitivePageCategory } from "../../browser/sensitive-pages.js";
 import type { ToolRisk } from "../../autonomy/risk.js";
 import { createLogger } from "../../logger.js";
-import { toolCallIdOf, unattendedCall, userGrantOf } from "../../tool-execution/internal-args.js";
+import { commandGrantOf, toolCallIdOf, unattendedCall, userGrantOf } from "../../tool-execution/internal-args.js";
 
 const gateLog = createLogger("browser.gates");
 
@@ -76,7 +76,8 @@ export async function runPreDispatchGates(
 ): Promise<PreDispatchOutcome> {
   const halt = (result: ToolResult): PreDispatchOutcome => ({ kind: "halt", result });
   const nobodyToAsk = !onEvent || unattendedCall(args);
-  const granted = userGrantOf(args) !== undefined;
+  // Both cards here are actions, so Agent in Command's yes answers them too.
+  const granted = userGrantOf(args) !== undefined || commandGrantOf(args) !== undefined;
   // Set when an ask-level secret-read approval unlocked this page's
   // stub; the dispatch tail then runs inside runWithSensitiveReadGrant
   // so the unlock is visible to exactly this call's async chain
@@ -100,6 +101,7 @@ export async function runPreDispatchGates(
         context: "Release a quarantined browser download into workspace/downloads. The file remains unavailable to agent tools until approved.",
         args: { action: "release_download", ...approvalBinding },
         alwaysAsk: true,
+        consent: "action",
         emit: onEvent as (event: ServerEvent) => void,
       });
       if (!outcome.approved) return halt(declined(
@@ -142,6 +144,7 @@ export async function runPreDispatchGates(
           context: `${pageDecision.reason} Approve only if you expect this action. Page contents and form values are intentionally omitted.`,
           args: { action, category: pageDecision.category, page: pageDecision.page },
           alwaysAsk: true,
+          consent: "action",
           emit: onEvent as (event: ServerEvent) => void,
         });
         if (!outcome.approved) return halt(declined(

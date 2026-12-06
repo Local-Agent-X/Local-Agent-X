@@ -5,7 +5,9 @@ import { setAriRequired } from "../ari-kernel/state.js";
 import { getApprovalManager } from "../approval-manager.js";
 import { AGENT_IN_COMMAND, clearSessionProfile, loadProfileName, saveProfileName, setSessionProfile } from "../autonomy/profile-store.js";
 import { listInbox } from "../inbox/index.js";
-import { agentInCommand } from "../approval-decision.js";
+import { COMMAND_GRANT_PREFIX, inCommand, type Consent } from "../autonomy/agent-in-command.js";
+import { OWNER_TURN, recordTurnStarter, type TurnStarter } from "../session/turn-starter.js";
+import { acquireTurn, releaseTurn } from "../session/turn-lock.js";
 import { workspacePath as configuredWorkspacePath } from "../config.js";
 import { SecurityLayer } from "../security/index.js";
 import { ToolPolicy } from "../tool-policy/index.js";
@@ -49,6 +51,15 @@ function createOp(label: string): string {
   opIds.push(id);
   return id;
 }
+
+/** A chat turn `starter` started, holding the session's slot as a real turn does. */
+function startTurn(sessionId: string, starter: TurnStarter): void {
+  releaseTurn(sessionId);
+  acquireTurn(sessionId, new AbortController());
+  recordTurnStarter(sessionId, starter);
+  turns.push(sessionId);
+}
+const turns: string[] = [];
 
 function pinSession(profile: Parameters<typeof setSessionProfile>[1]): string {
   const sessionId = uniqueId("dispatcher-approval-session");
@@ -98,33 +109,42 @@ afterEach(() => {
 afterAll(() => setAriRequired(true));
 
 describe("canonical dispatcher approval contract", () => {
-  it("keeps caller-started work and pinned job profiles outside Agent in Command", () => {
+  it("keeps caller-started work, unrecorded chats and pinned job profiles outside Agent in Command", () => {
     const previous = loadProfileName();
     saveProfileName(AGENT_IN_COMMAND, true);
     try {
       const session = uniqueId("command-owner");
       const opId = createOp("command-owner");
-      expect(agentInCommand(session, opId)).toBe(true);
-      expect(agentInCommand(session, "missing-op")).toBe(false);
-      expect(agentInCommand(session)).toBe(false);
-      expect(agentInCommand(pinSession("Safe"), opId)).toBe(false);
+      expect(inCommand({ sessionId: session, operationId: opId })).toBe(true);
+      expect(inCommand({ sessionId: session, operationId: "missing-op" })).toBe(false);
+      expect(inCommand({ sessionId: session })).toBe(false);
+      // A chat call with no turn on record is nobody's, so never the owner's.
+      expect(inCommand({ sessionId: session, operationId: opId, callContext: "local" })).toBe(false);
+      startTurn(session, OWNER_TURN);
+      expect(inCommand({ sessionId: session, callContext: "local" })).toBe(true);
+      startTurn(session, { who: "other", by: "a bridge contact" });
+      expect(inCommand({ sessionId: session, callContext: "local" })).toBe(false);
+      expect(inCommand({ sessionId: pinSession("Safe"), operationId: opId })).toBe(false);
       const ownerOp = readOp(opId)!;
       writeOp({ ...ownerOp, startedBy: { who: "other", by: "test caller" } });
-      expect(agentInCommand(session, opId)).toBe(false);
+      expect(inCommand({ sessionId: uniqueId("command-other"), operationId: opId })).toBe(false);
       writeOp(ownerOp);
       saveProfileName("Power");
-      expect(agentInCommand(session, opId)).toBe(false);
+      expect(inCommand({ sessionId: uniqueId("command-power"), operationId: opId })).toBe(false);
     } finally {
       saveProfileName(previous, previous === AGENT_IN_COMMAND);
     }
   });
-  it.each(["local", "delegated"] as const)("Agent in Command blocks explicit policy confirmations without cards or inbox approvals (%s)", async (callContext) => {
+  it.each(["local", "delegated"] as const)("Agent in Command answers the owner's cards itself, whatever profile came before (%s)", async (callContext) => {
     const previous = loadProfileName();
+    // Safe denies destructive, money and secrets and asks for writes: none of
+    // that may reach the mode's own rules.
     saveProfileName("Safe");
     saveProfileName(AGENT_IN_COMMAND, true);
     try {
       const sessionId = uniqueId("agent-in-command");
       sessions.push(sessionId);
+      if (callContext === "local") startTurn(sessionId, OWNER_TURN);
       const opId = createOp("op-agent-in-command");
       const executions: string[] = [];
       const events: ServerEvent[] = [];
@@ -144,19 +164,32 @@ describe("canonical dispatcher approval contract", () => {
         args: { path: configuredWorkspacePath(`command-mode-${decision}.txt`), value: decision },
       });
       expect((await run("allow")).status).toBe("ok");
-      expect((await run("confirm")).status).toBe("blocked");
+      // A policy row's "confirm" is a card: answered yes, no card shown.
+      expect((await run("confirm")).status).toBe("ok");
+      // A policy row's "deny" is a hard deny: it stays.
       expect((await run("deny")).status).toBe("blocked");
-      const gateOutcome = await getApprovalManager().requestApprovalDetailed({
-        toolName: "browser.release_download", toolCallId: "tc-download-review",
-        sessionId, opId, context: "This download needs separate consent.",
+      const ask = (consent: Consent) => getApprovalManager().requestApprovalDetailed({
+        consent, callContext,
+        toolName: `card.${consent}`, toolCallId: `tc-${consent}`,
+        sessionId, opId, context: "A card.",
         args: {}, alwaysAsk: true, emit: (event) => events.push(event),
       });
-      expect(gateOutcome).toEqual({ approved: false, reason: "prompts-disabled" });
-      expect(executions).toEqual(["allow"]);
+      const action = await ask("action");
+      expect(action.approved).toBe(true);
+      expect(action.grantId?.startsWith(COMMAND_GRANT_PREFIX)).toBe(true);
+      expect(await ask("secret")).toEqual({ approved: false, reason: "refused-in-command" });
+      expect(await ask("override")).toEqual({ approved: false, reason: "refused-in-command" });
+      expect(executions).toEqual(["allow", "confirm"]);
       expect(approvalEvents(events)).toEqual([]);
       expect(getApprovalManager().pendingCount()).toBe(pendingBefore);
       expect(readOp(opId)?.canonical?.pendingApproval).toBeUndefined();
       expect(listInbox()).toEqual(inboxBefore);
+      // Money still asks: the order click's card goes up as before.
+      const money = ask("money");
+      await new Promise((resolve) => setTimeout(resolve, 10));
+      expect(approvalEvents(events).map((event) => event.type)).toEqual(["approval_requested"]);
+      getApprovalManager().clearSession(sessionId);
+      expect((await money).approved).toBe(false);
     } finally {
       saveProfileName(previous, previous === AGENT_IN_COMMAND);
     }

@@ -23,6 +23,7 @@ import { deleteLine } from "./delete-prefix.js";
 import { shellTreeDeleteScope } from "./tree-delete-scope.js";
 import { proofText } from "./shell-proof-text.js";
 import { argsLine } from "./approval-context.js";
+import { strongerConsent, type Consent } from "../autonomy/agent-in-command.js";
 
 /** The destructive reasons that are not deletes (approval-decision.ts
  *  DESTRUCTIVE_COMMAND_PATTERNS), each in plain words. A delete's words come
@@ -127,9 +128,19 @@ export function approvalCardText(input: CardTextInput): { context: string; previ
  * that as much as possible just runs in a build (Peter, 2026-11-28); what stays
  * his is money, stored secrets, what leaves the machine, and files that
  * control the machine or this app. One reason that is his makes the call his.
+ *
+ * `consent`: what the question asks the owner for (autonomy/agent-in-command.ts).
+ * "secret" (a stored secret, or a value that looks like one or like personal
+ * data leaving the machine) is refused under Agent in Command, "money" still
+ * asks there, "action" is answered yes. The reason the mode answers least
+ * freely decides the call.
  */
-export function addApprovalReason(ctx: { policyApprovalReason?: string; approvalReasonsBuildRuns?: boolean }, reason: string, buildRuns = false): void {
+export function addApprovalReason(
+  ctx: { policyApprovalReason?: string; approvalReasonsBuildRuns?: boolean; approvalReasonConsent?: Consent },
+  reason: string, buildRuns = false, consent: Consent = "action",
+): void {
   ctx.approvalReasonsBuildRuns = buildRuns && (ctx.policyApprovalReason ? ctx.approvalReasonsBuildRuns === true : true);
+  ctx.approvalReasonConsent = strongerConsent(ctx.approvalReasonConsent, consent);
   const sentence = asSentence(reason);
   if (!ctx.policyApprovalReason) ctx.policyApprovalReason = sentence;
   else if (!ctx.policyApprovalReason.includes(sentence)) ctx.policyApprovalReason = `${asSentence(ctx.policyApprovalReason)} ${sentence}`;

@@ -37,6 +37,7 @@ import type { Adapter, AdapterReport, TurnInput, TurnResult } from "./adapter-co
 import { anyHeld, reserveOpResources } from "./resource-locks.js";
 import { makeCanonicalLoopContext } from "./middlewares/ctx.test-helper.js";
 import type { Op } from "../ops/types.js";
+import { bootstrapProviderMatrix } from "../ops/provider-matrix.js";
 
 let opSeq = 0;
 const freshOp = (): Op => ({ id: `op-turnloop-${opSeq++}`, type: "chat_turn" }) as unknown as Op;
@@ -80,9 +81,15 @@ function makeDeps() {
   } satisfies TurnLoopDeps;
 }
 
+/** An op on the local model, whose provider holds the GPU. */
+const localModelOp = (): Op => {
+  bootstrapProviderMatrix();
+  return { ...freshOp(), contextPack: { routing: { preferredProvider: "local" } } } as unknown as Op;
+};
+
 describe("driveTurn — build lead GPU handoff", () => {
   it.each(["resume", "cancel"] as const)("lets the build worker use the GPU and can %s while taking it back", async (outcome) => {
-    const op = freshOp();
+    const op = localModelOp();
     const gpu = ["gpu:0"];
     const releaseLead = reserveOpResources(op, [...gpu, "batch:lead"], () => {});
     const stop = new AbortController();
@@ -130,6 +137,53 @@ describe("driveTurn — build lead GPU handoff", () => {
       releaseLead();
     }
     expect(anyHeld(gpu)).toBe(false);
+  });
+
+  // The yield is keyed on the policy row (timeoutMs 0: the call waits on other
+  // work), not on one tool's name: a sub-agent or a waited-on op on the local
+  // model needs the GPU the waiting turn holds as much as a build worker does.
+  it.each([
+    ["op_wait", false],
+    ["agent_spawn", false],
+    ["read_file", true],
+  ] as const)("a turn calling %s keeps its GPU: %s", async (tool, keeps) => {
+    const op = localModelOp();
+    const releaseOp = reserveOpResources(op, ["gpu:0"], () => {});
+    const deps = makeDeps();
+    const adapter = okAdapter();
+    vi.mocked(adapter.runTurn).mockImplementationOnce(async (_input: TurnInput, report: (r: AdapterReport) => void) => {
+      report({ kind: "tool_call_requested", call: { tool, toolCallId: "t", args: {} } });
+      return { providerState: { adapterName: "test", adapterVersion: "1", providerPayload: {} }, terminalReason: "done", modelStop: "ended" };
+    });
+    let heldDuringTool: boolean | undefined;
+    deps.dispatchTools.mockImplementationOnce(async () => {
+      heldDuringTool = anyHeld(["gpu:0"]);
+      return { toolMessages: [], toolSummary: [] };
+    });
+    try {
+      await driveTurn(op, adapter, 0, {}, deps);
+      expect(heldDuringTool).toBe(keeps);
+    } finally {
+      releaseOp();
+    }
+    expect(anyHeld(["gpu:0"])).toBe(false);
+  });
+
+  it("a hosted-model turn that waits gives back nothing, and keeps a lock it took for something else", async () => {
+    const op = freshOp();
+    const releaseOp = reserveOpResources(op, ["batch:lead"], () => {});
+    const deps = makeDeps();
+    const adapter = okAdapter();
+    vi.mocked(adapter.runTurn).mockImplementationOnce(async (_input: TurnInput, report: (r: AdapterReport) => void) => {
+      report({ kind: "tool_call_requested", call: { tool: "build_next", toolCallId: "t", args: {} } });
+      return { providerState: { adapterName: "test", adapterVersion: "1", providerPayload: {} }, terminalReason: "done", modelStop: "ended" };
+    });
+    deps.dispatchTools.mockImplementationOnce(async () => {
+      expect(anyHeld(["batch:lead"])).toBe(true);
+      return { toolMessages: [], toolSummary: [] };
+    });
+    try { await driveTurn(op, adapter, 0, {}, deps); } finally { releaseOp(); }
+    expect(deps.dispatchTools).toHaveBeenCalledOnce();
   });
 });
 

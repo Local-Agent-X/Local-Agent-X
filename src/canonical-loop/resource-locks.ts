@@ -13,8 +13,9 @@
  * deliberately NOT the `withProjectLock` / op-store / browser-mutex promise
  * chain: those block/await a turn. The scheduler must never block its pump, so
  * it needs a synchronous "is this busy right now?" check instead of a lock it
- * can wait on. A running lead that yielded its GPU can await reacquisition
- * outside the pump, before its next model call.
+ * can wait on. A running op whose turn waits on other work (a tool whose policy
+ * row has `timeoutMs: 0`: a build, a sub-agent, a delegated op) yields its
+ * model's locks and awaits them back outside the pump, before its next model call.
  *
  * Single-holder invariant: because the scheduler acquires a lock in the same
  * synchronous pump pass in which it checks `anyHeld` (JS is single-threaded and
@@ -30,7 +31,8 @@ const held = new Set<string>();
 const resumeWaiters = new Set<() => void>();
 
 class OpResourceReservation {
-  private gpuYielded = false;
+  /** The locks given back while the op waits on other work; empty when none are. */
+  private yielded: string[] = [];
   private closed = false;
   private wakeResume?: () => void;
 
@@ -38,16 +40,20 @@ class OpResourceReservation {
     acquire(locks);
   }
 
-  yieldGpu(): void {
-    if (this.closed || this.gpuYielded || !this.locks.includes("gpu:0")) return;
-    this.gpuYielded = true;
-    release(["gpu:0"]);
+  /** Give back the locks the op's model call holds (`modelLocks`, from its
+   *  provider) while a tool of its turn waits on other work. Never a lock the
+   *  op did not take, and never one it took for something other than its model. */
+  yieldWhileWaiting(modelLocks: readonly string[]): void {
+    if (this.closed || this.yielded.length) return;
+    this.yielded = this.locks.filter((key) => modelLocks.includes(key));
+    if (!this.yielded.length) return;
+    release(this.yielded);
     this.onYield();
   }
 
-  resumeGpu(signal?: AbortSignal): boolean | Promise<boolean> {
+  resume(signal?: AbortSignal): boolean | Promise<boolean> {
     if (this.closed || signal?.aborted) return false;
-    if (!this.gpuYielded) return true;
+    if (!this.yielded.length) return true;
     return new Promise<boolean>((resolve) => {
       const finish = (resumed: boolean) => {
         resumeWaiters.delete(wake);
@@ -57,9 +63,9 @@ class OpResourceReservation {
       };
       const wake = () => {
         if (this.closed || signal?.aborted) return finish(false);
-        if (anyHeld(["gpu:0"])) return;
-        acquire(["gpu:0"]);
-        this.gpuYielded = false;
+        if (anyHeld(this.yielded)) return;
+        acquire(this.yielded);
+        this.yielded = [];
         finish(true);
       };
       this.wakeResume = wake;
@@ -73,7 +79,7 @@ class OpResourceReservation {
     if (this.closed) return;
     this.closed = true;
     this.wakeResume?.();
-    release(this.gpuYielded ? this.locks.filter((key) => key !== "gpu:0") : this.locks);
+    release(this.locks.filter((key) => !this.yielded.includes(key)));
   }
 }
 
@@ -86,12 +92,14 @@ export function reserveOpResources(op: object, locks: string[], onYield: () => v
   return () => reservation.close();
 }
 
-export function yieldBuildWaitGpu(op: object): void {
-  reservations.get(op)?.yieldGpu();
+/** The op's turn is about to wait on other work: let that work have the op's model locks. */
+export function yieldModelLocksWhileWaiting(op: object, modelLocks: readonly string[]): void {
+  reservations.get(op)?.yieldWhileWaiting(modelLocks);
 }
 
-export function resumeOpGpu(op: object, signal?: AbortSignal): boolean | Promise<boolean> {
-  return reservations.get(op)?.resumeGpu(signal) ?? !signal?.aborted;
+/** Before the op's next model call: take back what it yielded, once free. */
+export function resumeOpModelLocks(op: object, signal?: AbortSignal): boolean | Promise<boolean> {
+  return reservations.get(op)?.resume(signal) ?? !signal?.aborted;
 }
 
 /** True if ANY lock in `locks` is currently held by an in-flight op. */

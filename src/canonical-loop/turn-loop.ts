@@ -43,8 +43,9 @@ import { commitTurnInput } from "./turn-loop/commit-input.js";
 import { createTurnMiddlewarePhases, directiveSkipsToolDispatch } from "./turn-loop/middleware-phases.js";
 import { runAfterCommit } from "./turn-loop/after-commit.js";
 import { elapsedMs, monotonicNow } from "./elapsed.js";
-import { timeUnboundedTools } from "./worker-wall-clock.js";
-import { resumeOpGpu, yieldBuildWaitGpu } from "./resource-locks.js";
+import { timeUnboundedTools, waitsOnOtherWork } from "./worker-wall-clock.js";
+import { resumeOpModelLocks, yieldModelLocksWhileWaiting } from "./resource-locks.js";
+import { resourceLocksForProvider } from "../ops/provider-matrix.js";
 
 export type { DriveTurnResult, DriveTurnOptions } from "./turn-loop/types.js";
 export type { TurnLoopDeps } from "./turn-loop/turn-deps.js";
@@ -94,7 +95,7 @@ export async function driveTurn(
   await deps.writeLocalDigestRow(op, turnIdx);
   const input = await deps.buildTurnInput(op, turnIdx, pendingRedirect);
 
-  const gpuReady = await resumeOpGpu(op, opts.gpuWaitSignal);
+  const gpuReady = await resumeOpModelLocks(op, opts.gpuWaitSignal);
   if (opts.gpuWaitSignal?.aborted) return cancelledTurn(0);
   if (!gpuReady) throw new TurnCommitFenceError(op.id, "scheduler reservation was evicted");
   const modelCall = await runModelCall(op, adapter, input, turnIdx, deps);
@@ -113,7 +114,7 @@ export async function driveTurn(
   const { toolMessages, toolSummary } = directiveSkipsToolDispatch(middlewareDirective)
     ? { toolMessages: [] as CommitTurnMessage[], toolSummary: [] }
     : await timeUnboundedTools(op.id, call.toolCalls, () => {
-      if (call.toolCalls.some((call) => call.tool === "build_next")) yieldBuildWaitGpu(op);
+      if (waitsOnOtherWork(call.toolCalls)) yieldModelLocksWhileWaiting(op, resourceLocksForProvider(op.contextPack?.routing?.preferredProvider));
       return deps.dispatchTools(op.id, turnIdx, call.toolCalls, opts.isCancelled);
     });
   const toolDispatchMs = elapsedMs(toolDispatchStart);

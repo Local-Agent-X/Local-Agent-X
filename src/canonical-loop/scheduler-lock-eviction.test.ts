@@ -30,7 +30,7 @@ const {
   resetScheduler,
 } = await import("./scheduler.js");
 const { opDir } = await import("../ops/event-log.js");
-const { resumeOpGpu, yieldBuildWaitGpu } = await import("./resource-locks.js");
+const { resumeOpModelLocks, yieldModelLocksWhileWaiting } = await import("./resource-locks.js");
 
 const adapter = { name: "lock-eviction", version: "1" } as Adapter;
 
@@ -113,11 +113,11 @@ describe("scheduler resource-lock ownership under eviction", () => {
     await vi.waitFor(() => expect(backend.starts).toHaveBeenCalledTimes(1));
     submit(builder);
     const runningLead = backend.starts.mock.calls[0][0].op;
-    yieldBuildWaitGpu(runningLead);
+    yieldModelLocksWhileWaiting(runningLead, ["gpu:0"]);
     await vi.waitFor(() => expect(backend.runs.has(builder.id)).toBe(true));
 
     const resumed = vi.fn();
-    const resuming = Promise.resolve(resumeOpGpu(runningLead)).then(resumed);
+    const resuming = Promise.resolve(resumeOpModelLocks(runningLead)).then(resumed);
     await Promise.resolve();
     expect(resumed).not.toHaveBeenCalled();
     backend.runs.get(builder.id)!.resolve();

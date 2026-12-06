@@ -169,7 +169,14 @@ export function holderState(h: WorkHolder): HolderState {
   return age <= RECENT_MS ? "recent" : "gone";
 }
 
-/** Every holder that is not gone, with its state; sweeps the gone ones. */
+/** A claim can outlive its temporary worktree, even after another repo takes
+ *  the path: it then holds nothing in its repo, for the panel, the merge
+ *  overlap check, the other-agents block or a work assignment. */
+function stillItsCheckout(h: WorkHolder): boolean {
+  return locateInRepo(join(h.checkout, ".work-claim"), h.checkout)?.repoKey === h.repoKey;
+}
+
+/** Every holder that is not gone and still in its checkout, with its state; sweeps the gone ones. */
 export function liveHolders(repoKey?: string): HolderView[] {
   const out: HolderView[] = [];
   for (const h of readAll()) {
@@ -179,6 +186,7 @@ export function liveHolders(repoKey?: string): HolderView[] {
       try { rmSync(fileOf(h.sessionId, h.repoKey), { force: true }); cache = null; } catch { /* another reader swept it */ }
       continue;
     }
+    if (!stillItsCheckout(h)) continue;
     out.push({ ...h, state });
   }
   return out;
@@ -204,8 +212,6 @@ const AS_RECORDED: HolderNames = (h) => h.displayName;
 /** The live holders under their names, without the chats that were deleted. */
 export function namedHolders(names: HolderNames = AS_RECORDED): HolderView[] {
   return liveHolders().flatMap((h) => {
-    // Claims can outlive a temporary worktree, even after another repo takes its path.
-    if (locateInRepo(join(h.checkout, ".work-claim"), h.checkout)?.repoKey !== h.repoKey) return [];
     const displayName = names(h);
     return displayName === null ? [] : [{ ...h, displayName }];
   });

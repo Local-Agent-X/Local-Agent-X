@@ -66,9 +66,14 @@ export function unboundedToolMs(opId: string, now = Date.now()): number {
   return w ? w.doneMs + (w.since === null ? 0 : now - w.since) : 0;
 }
 
+/** A turn whose tool calls wait on other work: one of them is unbounded. */
+export function waitsOnOtherWork(calls: ReadonlyArray<{ tool: string }>): boolean {
+  return calls.some((c) => getToolTimeout(c.tool) === 0);
+}
+
 /** Run a turn's tool calls, counting the time as a wait when one of them is unbounded. */
 export async function timeUnboundedTools<T>(opId: string, calls: ReadonlyArray<{ tool: string }>, dispatch: () => Promise<T>): Promise<T> {
-  if (!calls.some((c) => getToolTimeout(c.tool) === 0)) return dispatch();
+  if (!waitsOnOtherWork(calls)) return dispatch();
   const w = unboundedWaits.get(opId) ?? { doneMs: 0, since: null };
   unboundedWaits.set(opId, w);
   const since = Date.now();

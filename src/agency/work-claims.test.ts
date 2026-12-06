@@ -102,6 +102,21 @@ describe("claims between parallel agents", () => {
     expect(findClashes("agent-1", [join(wt, "src", "voice", "stt.ts")])).toEqual([]);
   });
 
+  // The filter sat only in the panel's namedHolders: the merge overlap check,
+  // the other-agents block and findClashes still saw the dead worktree's claim.
+  it("a claim whose worktree path now belongs to another repo holds nothing anywhere", () => {
+    op("op-w", "agent", "running", "Fix STT latency", new Date(Date.now() + 60_000).toISOString());
+    recordClaims({ sessionId: "agent-1", opId: "op-w", paths: [join(wt, "src", "voice", "stt.ts")], source: "written" });
+    expect(findClashes("chat-a", [join(main, "src", "voice", "stt.ts")])).toHaveLength(1);
+
+    // The worktree is removed and another repo is cloned at its path.
+    const other = join(root, "other");
+    mkdirSync(join(other, ".git"), { recursive: true });
+    writeFileSync(join(wt, ".git"), `gitdir: ${join(other, ".git")}\n`);
+    expect(liveHolders().find((h) => h.sessionId === "agent-1")).toBeUndefined();
+    expect(findClashes("chat-a", [join(main, "src", "voice", "stt.ts")])).toEqual([]);
+  });
+
   it("a declared folder covers every file under it, and nothing beside it", () => {
     op("op-a", "interactive", "running", "rework voice", new Date(Date.now() + 60_000).toISOString());
     recordClaims({ sessionId: "chat-a", opId: "op-a", paths: [join(main, "src", "voice")], source: "declared" });

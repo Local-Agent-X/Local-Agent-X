@@ -238,6 +238,7 @@ async function judgeRound(
   const found = attack.length === 0 && rechecks.length === 0 ? [] : await (input.breakers ?? runBreakers)({
     projectDir: opts.projectDir, signal: opts.signal, parentSessionId: opts.parentSessionId, parentOpId: opts.parentOpId,
     attack, rechecks, ...(r.breaks.fixedFrom ? { fixedFrom: r.breaks.fixedFrom } : {}),
+    ...(opts.buildFrom ? { changedFrom: opts.buildFrom } : {}),
   });
   // An angle whose attack never answered attacks again next round; one that ran is done.
   const attackedNames = new Set(attack.map((p) => p.name));

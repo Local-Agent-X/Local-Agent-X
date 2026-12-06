@@ -92,9 +92,27 @@ export const PERSONAS: readonly Persona[] = [
 
 const MAX_FINDINGS = 12;
 
-export function buildBreakerTask(persona: Persona): string {
+/**
+ * What the attack covers: what this build changed. A first build changed the
+ * whole app; a follow-up on a finished one changed only its own part. PC
+ * Lights' one-chunk probe (2026-12-06) had five agents attack the whole
+ * dashboard its earlier build had already attacked and fixed, and its finish
+ * checks ran twice as long as building the probe.
+ */
+function attackScope(changedFrom: string | undefined): string {
+  if (!changedFrom) return "";
+  return (
+    `This build changed the app from commit ${changedFrom}: read \`git diff ${changedFrom} --stat\`, then the diff. ` +
+    `Attack that change and what it reaches: the code it added or changed, what calls it and what it calls. ` +
+    `What it did not touch was built and checked before this build; do not attack it again. When your angle ` +
+    `has nothing in this change to examine, say so in one line and report an empty list.\n\n`
+  );
+}
+
+export function buildBreakerTask(persona: Persona, changedFrom?: string): string {
   return (
     `The app in this project says it is finished. Its spec is in \`spec/\`. Your angle: **${persona.name}**.\n\n` +
+    attackScope(changedFrom) +
     `${persona.hunt}\n\n` +
     `Read the code, run the app's tests and your own probes, and show each finding: the input or case, ` +
     `file:line, and how you showed it. A finding you ran beats one you traced. Report only what you found ` +
@@ -154,6 +172,8 @@ export interface RunBreakersInput {
   rechecks?: readonly Recheck[];
   /** The commit the last round's fixes started from. */
   fixedFrom?: string;
+  /** The commit the build started from: an attack covers what changed since. */
+  changedFrom?: string;
   /** Test seam: the agent call. */
   run?: typeof runChunkAgent;
 }
@@ -166,7 +186,7 @@ export async function runBreakers(input: RunBreakersInput): Promise<BreakerResul
   const probes = join(input.projectDir, SKEPTIC_PROBE_DIR);
   const ownFolder = clearLeftoverProbes(input.projectDir, SKEPTIC_PROBE_DIR);
   const jobs = [
-    ...(input.attack ?? PERSONAS).map((persona) => ({ persona, task: buildBreakerTask(persona), title: `Break it (${persona.name}): the finished app` })),
+    ...(input.attack ?? PERSONAS).map((persona) => ({ persona, task: buildBreakerTask(persona, input.changedFrom), title: `Break it (${persona.name}): the finished app` })),
     ...(input.rechecks ?? []).flatMap((recheck) => {
       const persona = PERSONAS.find((p) => p.name === recheck.persona);
       return persona && recheck.findings.length > 0

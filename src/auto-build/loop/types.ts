@@ -103,6 +103,9 @@ export interface LoopOptions {
   finishProgress?: FinishProgress;
   /** The finish checks' place, each time it moves. */
   onFinishProgress?: (progress: FinishProgress) => void;
+  /** The commit the build started from: the finish checks' break-it agents
+   *  attack what changed since. Absent, they attack the whole app. */
+  buildFrom?: string;
 }
 
 /** A chunk part-built in the project tree. A worktree chunk needs none: its

@@ -83,6 +83,10 @@ export interface OrchestratorState {
   inTreeChunk?: InTreeChunk;
   /** Where the finish checks have got to, so a resume goes on from there. */
   finish?: FinishProgress;
+  /** The commit the build started from: its finish checks attack what changed
+   *  since (finish-gates/breakers.ts). Absent before the project had a commit,
+   *  and in a state file written before it existed: the whole app is attacked. */
+  startSha?: string;
 }
 
 export function statePath(projectDir: string): string {
@@ -174,6 +178,8 @@ export function makeInitial(opts: {
    *  second restart no longer read the build as past its plan, and judged its
    *  finish checks again. */
   planChunks?: readonly number[];
+  /** The commit the build started from. */
+  startSha?: string;
 }): OrchestratorState {
   const now = new Date().toISOString();
   const landed = new Set(opts.landedChunks ?? []);
@@ -201,6 +207,7 @@ export function makeInitial(opts: {
     maxChunks: opts.maxChunks ?? null,
     landedChunks: [...new Set(opts.landedChunks ?? [])].sort((a, b) => a - b),
     ...(opts.finish ? { finish: opts.finish } : {}),
+    ...(opts.startSha ? { startSha: opts.startSha } : {}),
   };
 }
 

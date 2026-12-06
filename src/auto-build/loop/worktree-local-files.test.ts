@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { copyLocalFiles } from "./worktree-local-files.js";
+import { copyLocalFiles, projectOnlyFolders, projectOnlyFoldersNote } from "./worktree-local-files.js";
 
 let root: string;
 let repo: string;
@@ -74,5 +74,44 @@ describe("copyLocalFiles", () => {
     const plain = join(root, "plain");
     mkdirSync(plain);
     expect(copyLocalFiles(plain, worktree)).toEqual([]);
+  });
+});
+
+// PC Lights (2026-12-06): the owner staged NVIDIA's SDK in an ignored folder;
+// the chunk worker, kept to its worktree, never found it and stopped uncompiled.
+describe("projectOnlyFolders", () => {
+  beforeEach(() => {
+    writeFileSync(join(repo, ".gitignore"), [readFileSync(join(repo, ".gitignore"), "utf-8"), ".runtime/", ".skeptic/", ""].join("\n"));
+    mkdirSync(join(repo, ".runtime", "sdk"), { recursive: true });
+    writeFileSync(join(repo, ".runtime", "sdk", "api.h"), "// staged by the owner\n");
+    mkdirSync(join(repo, ".skeptic", "finish-baseline"), { recursive: true });
+    writeFileSync(join(repo, ".skeptic", "finish-baseline", "x.json"), "{}\n");
+  });
+
+  it("names the worktree's project and the ignored folders only the project has", () => {
+    const found = projectOnlyFolders(worktree);
+    expect(found?.projectDir.toLowerCase()).toBe(repo.replace(/\\/g, "/").toLowerCase());
+    expect(found?.folders.sort()).toEqual([".runtime/", "dist/"]);
+  });
+
+  it("leaves out installed folders, the engine's own state and folders the worktree already has", () => {
+    mkdirSync(join(worktree, "dist"));
+    writeFileSync(join(worktree, "dist", "own.js"), "the worktree's own\n");
+    expect(projectOnlyFolders(worktree)?.folders).toEqual([".runtime/"]);
+  });
+
+  it("the note lets the worker read the staged folder where it is and forbids writing there", () => {
+    const note = projectOnlyFoldersNote(worktree);
+    expect(note).toContain("`.runtime/`");
+    expect(note.toLowerCase()).toContain(`${repo.replace(/\\/g, "/").toLowerCase()}/`);
+    expect(note).toMatch(/Never write, delete or build into it/);
+  });
+
+  it("says nothing for the project itself or a folder that is not git", () => {
+    expect(projectOnlyFolders(repo)).toBeNull();
+    expect(projectOnlyFoldersNote(repo)).toBe("");
+    const plain = join(root, "plain");
+    mkdirSync(plain);
+    expect(projectOnlyFoldersNote(plain)).toBe("");
   });
 });

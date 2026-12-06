@@ -376,6 +376,15 @@ describe("the finish rounds converge", () => {
   type BreakArgs = { attack?: Array<{ name: string }>; rechecks?: Array<{ persona: string; findings: Array<{ text: string }> }> };
   const argsOf = (h: ReturnType<typeof harness>, call: number) => (h.runBreakers.mock.calls[call] as unknown[])[0] as BreakArgs;
 
+  it("the attack is aimed at what the build changed since it started, when that is known", async () => {
+    const h = harness([{ suite: { failed: [], unjudged: [] }, found: [] }]);
+    await run(h, opts({ buildFrom: "abc123" }));
+    expect((h.runBreakers.mock.calls[0] as unknown[])[0]).toMatchObject({ changedFrom: "abc123" });
+    const unknown = harness([{ suite: { failed: [], unjudged: [] }, found: [] }]);
+    await run(unknown);
+    expect((unknown.runBreakers.mock.calls[0] as unknown[])[0]).not.toHaveProperty("changedFrom");
+  });
+
   it("round 2 re-checks the fixed findings and does not attack the app again", async () => {
     const h = harness([
       { suite: { failed: [], unjudged: [] }, found: breakers([["critical", "tab leak"]], [], [["medium", "README promises export"], ["low", "typo"]], []) },

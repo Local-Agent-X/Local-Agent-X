@@ -38,6 +38,7 @@ import { SKEPTIC_BAR_BLOCK } from "../chunk-review/skeptic-bar.js";
 import { openReportSlot, takeReport, type BreakerFindingsCall, type ChunkReportCall, type ReportKind, type SkepticVerdictCall } from "./agent-report.js";
 import { join } from "node:path";
 import { clearLeftoverProbes } from "./leftover-probes.js";
+import { projectOnlyFoldersNote } from "../loop/worktree-local-files.js";
 
 export type ChunkAgentRole = "chunk-runner-trunk" | "chunk-runner-leaf" | "scenario-fix" | "chunk-skeptic" | "finish-breaker";
 
@@ -374,6 +375,7 @@ export async function runChunkAgent(opts: ChunkAgentInvocation): Promise<ChunkAg
       `\`cd "${projectRootFwd}"\` first (keep the quotes and forward slashes). The plan ` +
       `file, spec/, source files, and tests all live under that root. Never touch paths ` +
       `outside it, and don't look for the project in the LAX repo or the LAX workspace root.\n\n` +
+      projectOnlyFoldersNote(opts.projectDir) +
       `---\n\n${opts.task}`
     : opts.task;
   // The title leads the task: the agents panel, the work claims and the logs

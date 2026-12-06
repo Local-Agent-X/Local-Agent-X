@@ -45,6 +45,7 @@ import { OP_TYPE } from "../../ops/op-types.js";
 import type { FinishProgress } from "../finish-gates/fix-chunk.js";
 import { endStoppedRun, type BuildStop } from "./stopped-run.js";
 import { keepBuildStarter } from "./build-starters.js";
+import { git } from "../../agency/worktree-core.js";
 
 const logger = createLogger("auto-build.orchestrator");
 
@@ -57,6 +58,21 @@ function syncWorkflowPhase(
     projectDir: orch.projectDir,
     opId: orch.opId,
   });
+}
+
+/**
+ * The commit this build started from. A run that goes on with the plan an
+ * unfinished run left keeps that run's start: a resume must not shrink what the
+ * build changed to what was left. One saved before starts were kept has none,
+ * and neither has a project with no commit yet: the whole app is attacked.
+ */
+export function buildStartSha(projectDir: string, planPath: string, previous: OrchestratorState | null): string | undefined {
+  if (previous && previous.planPath === planPath && previous.phase !== "complete") return previous.startSha;
+  try {
+    return git(["rev-parse", "HEAD"], projectDir);
+  } catch {
+    return undefined; // no commit yet: nothing came before this build
+  }
 }
 
 /** In-memory registry of active orchestrations. Key = opId. */
@@ -143,6 +159,7 @@ export function startOrchestration(opts: StartOrchestrationOptions): StartOrches
     landedChunks: opts.landedChunks,
     finish: opts.finishProgress,
     planChunks: opts.plan.chunks.map((chunk) => chunk.number),
+    startSha: buildStartSha(opts.projectDir, opts.planPath, previousState),
   });
   // Who started it is kept in the data dir, never in the state file the
   // agent's file tools can write (build-starters.ts).
@@ -261,6 +278,7 @@ async function runOrchestrationLoop(orch: ActiveOrchestration, opts: StartOrches
       onEvent: (event) => onLoopEvent(orch, event),
       // Where the build is, kept for a pause or a restart to go on from (run-control.ts).
       ...(opts.finishProgress ? { finishProgress: opts.finishProgress } : {}),
+      ...(orch.liveState.startSha ? { buildFrom: orch.liveState.startSha } : {}),
       onChunkInTree: (inTreeChunk) => persist(orch, { ...orch.liveState, inTreeChunk }),
       onChunkSettled: (n) => persist(orch, state.settleChunk(orch.liveState, n)),
       onFinishProgress: (finish) => persist(orch, { ...orch.liveState, finish }),

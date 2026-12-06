@@ -4,7 +4,7 @@ import { describe, it, expect, vi } from "vitest";
 import { mkdtempSync, rmSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { buildRecheckTask, runBreakers, PERSONAS } from "./breakers.js";
+import { buildBreakerTask, buildRecheckTask, runBreakers, PERSONAS } from "./breakers.js";
 
 type Finding = { severity: "critical" | "high" | "medium" | "low"; text: string };
 const found = (findings: Finding[]) => ({ stdout: "", exitCode: 0, durationMs: 1, breakerFindings: { findings } });
@@ -53,6 +53,27 @@ describe("runBreakers", () => {
     expect(run).toHaveBeenCalledTimes(PERSONAS.length);
     expect(results.every((r) => r.status === "ran" && r.findings.length === 1)).toBe(true);
   }));
+});
+
+// PC Lights' one-chunk probe (2026-12-06): five agents attacked the whole
+// dashboard an earlier build had already attacked and fixed.
+describe("an attack covers what the build changed", () => {
+  it("is aimed at the diff since the build's start, and an angle with nothing there says so", () => inProject(async (dir) => {
+    const run = vi.fn(async () => found([]));
+    await runBreakers({ projectDir: dir, changedFrom: "abc123", run: run as never });
+    expect(run).toHaveBeenCalledTimes(PERSONAS.length);
+    for (const [o] of run.mock.calls as unknown as Array<[{ task: string }]>) {
+      expect(o.task).toContain("git diff abc123 --stat");
+      expect(o.task).toMatch(/do not attack it again/);
+      expect(o.task).toMatch(/nothing in this change to examine/);
+    }
+  }));
+
+  it("without a start commit it attacks the whole app, as a first build always did", () => {
+    const task = buildBreakerTask(PERSONAS[0]);
+    expect(task).not.toContain("git diff");
+    expect(task).toContain("The app in this project says it is finished");
+  });
 });
 
 describe("a re-check of the last round's fixes", () => {

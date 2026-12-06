@@ -30,9 +30,9 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/providers/` | 89 | 31 | L | 1 |
 | `src/memory/` | 77 | 168 | XL | 1 |
 | `src/data-lineage/` | 69 | 12 | L |  |
+| `src/agency/` | 60 | 41 | XL |  |
 | `src/browser/` | 60 | 101 | XL | 4 |
 | `src/chat-ws/` | 60 | 25 | L |  |
-| `src/agency/` | 59 | 41 | XL |  |
 | `src/tool-policy/` | 53 | 22 | L |  |
 | `src/local-runtimes/` | 47 | 28 | XL |  |
 | `src/agent-store/` | 46 | 8 | M | 1 |
@@ -334,6 +334,7 @@ job. Comments are free: never cut them to fit.
 - `src/update-rollback.ts` — 330+ code lines (cap 350)
 - `src/agents/personal.ts` — 320+ code lines (cap 350)
 - `src/auto-build/loop/parallel-waves.ts` — 320+ code lines (cap 350)
+- `src/auto-build/orchestrator/manager.ts` — 320+ code lines (cap 350)
 - `src/broker-transport/phone-projection.ts` — 320+ code lines (cap 350)
 - `src/browser/layout-report.ts` — 320+ code lines (cap 350)
 - `src/canonical-loop/adapters/tool-call-text-corpus.ts` — 320+ code lines (cap 350)
@@ -344,7 +345,6 @@ job. Comments are free: never cut them to fit.
 - `src/tools/document-tools.ts` — 320+ code lines (cap 350)
 - `src/tools/edit-tools.ts` — 320+ code lines (cap 350)
 - `src/agency/worktree-lifecycle.ts` — 310+ code lines (cap 350)
-- `src/auto-build/orchestrator/manager.ts` — 310+ code lines (cap 350)
 - `src/auto-build/workflow-resolver.ts` — 310+ code lines (cap 350)
 - `src/browser/extract-script.ts` — 310+ code lines (cap 350)
 - `src/browser/in-app-resolve-scripts.ts` — 310+ code lines (cap 350)

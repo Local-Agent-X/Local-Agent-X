@@ -102,6 +102,45 @@ describe("read-only said of named inputs is not a no-edit session", () => {
   });
 });
 
+describe("read-only said of a thing being built is not a no-edit session", () => {
+  // The owner clicked the agent's own reply button "Approve read-only probe"
+  // (2026-12-06): "read-only" meant the probe never changes the GPU's
+  // lighting. The confirm read it as a session ban, op_submit carried the ban
+  // to the build worker, and the worker could not write the probe's source.
+  it("the approval that blocked the probe build leaves writes allowed on both tiers", async () => {
+    for (const confirm of [offline, bansWrites]) {
+      expect((await extractConstraints("Approve read-only probe", confirm)).prohibitions).not.toContain("workspace-write");
+    }
+  });
+
+  it("covers the everyday phrasings of the same request", async () => {
+    for (const msg of [
+      "Create a read-only dashboard for the GPU stats.",
+      "Yes, build the read-only lighting probe.",
+      "Go ahead with the read-only NVAPI diagnostic.",
+      "Add a read-only mount for the fixtures and wire the loader to it.",
+    ]) {
+      for (const confirm of [offline, bansWrites]) {
+        const ledger = await extractConstraints(msg, confirm);
+        expect(ledger.prohibitions, msg).not.toContain("workspace-write");
+      }
+    }
+  });
+
+  it("read-only said of the session, the review or the access still bans writes", async () => {
+    for (const msg of [
+      "Read-only session: tell me why the build fails.",
+      "Do a read-only code review of parser.ts.",
+      "Read-only mode please.",
+      "You have read-only access to this repo.",
+      "Keep it read-only for this task.",
+    ]) {
+      const ledger = await extractConstraints(msg, bansWrites);
+      expect(ledger.prohibitions, msg).toContain("workspace-write");
+    }
+  });
+});
+
 describe("a real no-edit session still gets its ban", () => {
   it("diagnose-only requests keep workspace-write", async () => {
     for (const msg of [

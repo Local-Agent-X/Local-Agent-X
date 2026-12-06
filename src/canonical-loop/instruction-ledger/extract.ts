@@ -27,7 +27,7 @@ import type { InstructionLedger, Obligation } from "./ledger.js";
 import type { CapabilityClass } from "../../tool-registry.js";
 import { z } from "zod";
 import { classifySchema } from "../../classifiers/schema-output.js";
-import { vetoWriteBanOnEditDirective } from "./edit-directive.js";
+import { vetoWriteBanOnEditDirective, withoutReadOnlyOfNamedThings } from "./edit-directive.js";
 import { supportedByCues } from "./cue-support.js";
 
 /** What the LLM (or an injected test double) confirms from the gated cues. */
@@ -68,9 +68,13 @@ const PROHIBITION_CUE = new RegExp(
 // "no changes to report" narrates). Widening THIS list costs at most a spare
 // LLM call the confirm stage can reject; widening STRONG_PROHIBITIONS — the
 // LLM-outage determinism floor — is what's forbidden.
+// A "read-only" said of a named thing ("Approve read-only probe", "the volume
+// is read-only") describes that thing; only what is left after removing those
+// is a cue (edit-directive.ts).
+const READ_ONLY_CUE = /\bread[- ]?only\b/gi;
+
 const STANDALONE_CUES: RegExp[] = [
-  // read-only intent
-  /\bread[- ]?only\b/gi,
+  // read-only intent (the bare "read-only" is READ_ONLY_CUE above)
   /\b(?:just|only)\s+tell\s+me\b/gi,
   /\bjust\s+(?:look|review|analy[sz]e)\b/gi,
   /\b(?:look|review|analysis)\s+only\b/gi,
@@ -209,8 +213,8 @@ export interface PhraseGateResult {
 export function phraseGate(userMessage: string): PhraseGateResult {
   const cues: string[] = [];
   const seen = new Set<string>();
-  const collect = (re: RegExp) => {
-    for (const m of userMessage.match(re) ?? []) {
+  const collect = (re: RegExp, text = userMessage) => {
+    for (const m of text.match(re) ?? []) {
       const key = m.trim().toLowerCase();
       if (!seen.has(key)) {
         seen.add(key);
@@ -219,6 +223,7 @@ export function phraseGate(userMessage: string): PhraseGateResult {
     }
   };
   collect(PROHIBITION_CUE);
+  collect(READ_ONLY_CUE, withoutReadOnlyOfNamedThings(userMessage));
   for (const re of STANDALONE_CUES) collect(re);
   for (const re of OBLIGATION_CUES) collect(re);
   for (const re of READ_FIRST_CUES) collect(re);
@@ -268,6 +273,7 @@ HIGH PRECISION RULES:
 - Narration ("I never run the tests"), questions, and negations about outcomes ("don't break the build") are NOT constraints.
 - "I'll test/verify/run/handle it myself" implies the agent should not do that step itself — map to the matching class.
 - "workspace-write" means the user forbade editing files AT ALL (a diagnose/read-only session). A prohibition that only CARVES OUT a subset while the task itself asks for changes is NOT workspace-write — e.g. "remove X but don't change any OTHER feature", "fix the bug but don't touch the tests", "refactor auth but leave the public API alone". If the message asks you to edit/create/remove/rename/refactor anything, do NOT return workspace-write. Conversely, a genuine read-only session that ALSO contains a carve-out phrase ("read-only session, don't touch anything else") IS workspace-write — the carve-out doesn't cancel an explicit read-only instruction.
+- "read-only" said of a thing ("a read-only probe", "build the read-only dashboard", "the volume is read-only") describes that thing and is NOT workspace-write. It is workspace-write only when said of the session or the work itself ("read-only session", "keep it read-only", "a read-only review").
 - When in doubt, return empty arrays.`;
 
 /**

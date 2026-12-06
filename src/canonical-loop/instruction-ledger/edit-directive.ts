@@ -14,14 +14,27 @@ const EDIT_DIRECTIVE =
 
 // "read-only" said of named things — "treat the input files as read-only",
 // "the fixtures are read-only" — keeps the agent off those things, not off
-// every file. Removed before the diagnose-only test. A subject that is the work
-// itself ("this", "it", "everything", "this session") stays a diagnose-only cue.
+// every file. Before a noun — "a read-only probe", "the read-only dashboard" —
+// it describes the thing the work builds. Neither is a diagnose-only cue. A
+// subject that is the work itself ("this", "it", "everything", "this session",
+// "a read-only code review", "read-only access") stays one.
 const THE_WORK = String.raw`(?:this|it|everything|anything|session|mode|task|request|review|work|chat|turn)\b`;
+const WORK_NOUN = String.raw`(?:session|mode|task|request|review|work|chat|turn|pass|look|audit|investigation|analysis|inspection|exploration|access|run|check)s?\b`;
+// Words that can follow a bare "read-only" without naming a thing: "read-only
+// please", "read-only for now", "read-only, and tell me".
+const NOT_A_NOUN = String.raw`(?:please|for|now|until|unless|while|when|and|or|but|so|then|here|today|if|as|from|with|to|on|in|at|by|this|that|it|is|are|was|be|you|i|we|me|ok|okay|thanks|again|only|still|too|yet)\b`;
 const READ_ONLY_OF_NAMED_THINGS = new RegExp(
   String.raw`\b(?:treat|keep|leave|mark|consider)\s+(?!${THE_WORK})[^.?!\n]{1,80}?\s+as\s+read[- ]?only\b` +
-    String.raw`|\b(?!${THE_WORK})\w+\s+(?:is|are)\s+read[- ]?only\b`,
+    String.raw`|\b(?!${THE_WORK})\w+\s+(?:is|are)\s+read[- ]?only\b` +
+    String.raw`|\bread[- ]?only[ \t]+(?!(?:[\w-]+[ \t]+){0,2}${WORK_NOUN})(?!${NOT_A_NOUN})[a-z][\w-]*`,
   "gi",
 );
+
+/** The message with every "read-only" said of a named thing removed — what is
+ *  left is the read-only said of the work itself. Exported for the phrase gate. */
+export function withoutReadOnlyOfNamedThings(userMessage: string): string {
+  return userMessage.replace(READ_ONLY_OF_NAMED_THINGS, " ");
+}
 
 // Diagnose-only cues that stand on their own. Deliberately NOT the generic
 // "don't change/edit X" negation: that is exactly the scoped carve-out ("don't
@@ -60,5 +73,5 @@ export function vetoWriteBanOnEditDirective(prohibitions: readonly CapabilityCla
 
 /** Exported for direct tests. */
 export function directsAnEdit(userMessage: string): boolean {
-  return EDIT_DIRECTIVE.test(userMessage) && !DIAGNOSE_ONLY.test(userMessage.replace(READ_ONLY_OF_NAMED_THINGS, " "));
+  return EDIT_DIRECTIVE.test(userMessage) && !DIAGNOSE_ONLY.test(withoutReadOnlyOfNamedThings(userMessage));
 }

@@ -210,6 +210,8 @@ describe.skipIf(!chromiumAvailable)("the build engine, end to end", () => {
     const retry = script.tasks.filter((t) => t.chunk === 3)[1].task;
     expect(retry).toContain("02-check.md: fail, 3/10. A checked phrase is not on the page.");
     expect(retry).not.toContain('See "No known flags"'); // the judge's verdict, never the scenario's own steps
+    expect(retry).not.toContain("No known flags"); // nor the phrase a failed step checked
+    expect(retry).toContain("step 2 failed in the browser");
     expect(said(events, "Chunk 3 judged: scenarios 0/1 passed")).toHaveLength(1);
     expect(said(events, "Chunk 3 judged: scenarios 1/1 passed")).toHaveLength(1);
   }, 180_000);

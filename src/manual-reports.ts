@@ -14,8 +14,13 @@ import { readOp } from "./ops/op-store.js";
 const CAP = 30;
 const DRAFT_TTL_MS = 10 * 60_000;
 const preferencePath = () => join(getLaxDir(), "manual-reports.json");
-const knownModels = new Set(PROVIDER_IDS.flatMap((id) => PROVIDERS[id].models));
-const knownTools = new Set(Object.keys(TOOL_POLICIES).filter((name) => !name.includes("*")));
+// Read on first use: the audit phase imports this module, and the provider
+// registry is still loading at that point on some import orders.
+let known: { models: Set<string>; tools: Set<string> } | null = null;
+const knownNames = () => known ??= {
+  models: new Set(PROVIDER_IDS.flatMap((id) => PROVIDERS[id].models)),
+  tools: new Set(Object.keys(TOOL_POLICIES).filter((name) => !name.includes("*"))),
+};
 const appVersion = (() => {
   try {
     const version = JSON.parse(readFileSync(join(process.cwd(), "package.json"), "utf8")).version;
@@ -65,8 +70,8 @@ export function recordManualReportFailure(status: unknown, tool: string, layer: 
   appendBounded(events, {
     component: "tool",
     outcome: status === "blocked" ? "blocked" : "failed",
-    model: typeof model === "string" && knownModels.has(model) ? model : null,
-    tool: knownTools.has(tool) ? tool : "other",
+    model: typeof model === "string" && knownNames().models.has(model) ? model : null,
+    tool: knownNames().tools.has(tool) ? tool : "other",
     ...(status === "blocked" ? { gate: isBlockLayer(layer) ? layer : "unknown" } : {}),
   });
 }

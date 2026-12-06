@@ -66,7 +66,10 @@ export async function scoreScenario(opts: ScoreOptions): Promise<ScoreReport> {
     // A step that failed fails the scenario whatever the judge scored, and
     // says so where the fix round reads it: a "10/10, looks good" beside a
     // failed scenario gave the builder nothing to fix.
-    const failedSteps = steps.filter(step => step.status === "fail").map(step => `step ${step.index} failed: ${step.outcome}`);
+    // By number only: a step's outcome quotes the sealed scenario (the phrase
+    // it checks, the selector it used), and these criteria go to the builder,
+    // who never sees the scenarios. The judge read the outcomes themselves.
+    const failedSteps = steps.filter(step => step.status === "fail").map(step => `step ${step.index} failed in the browser`);
     return {
       scenarioPath: opts.scenario.path,
       scenarioTitle: opts.scenario.title,
@@ -75,7 +78,7 @@ export async function scoreScenario(opts: ScoreOptions): Promise<ScoreReport> {
       steps: trace.steps,
       metCriteria: verdict.metCriteria,
       failedCriteria: [...failedSteps, ...verdict.failedCriteria],
-      reasoning: failedSteps.length ? `${failedSteps.join("; ")}. ${verdict.reasoning}` : verdict.reasoning,
+      reasoning: verdict.reasoning,
       durationMs: Date.now() - startedAt,
     };
   } catch (e) {

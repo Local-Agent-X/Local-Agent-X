@@ -183,9 +183,11 @@ export async function runStep(
       break;
     }
   }
-  // Every action ran and the step still never completed: what the app showed
-  // is in the outcomes, and that is judged, like a click that timed out.
-  if (!finished) return { action: actions.join("; "), outcome: `${outcomes.join("; ")}; the step was not completed within ${actions.length} actions`, status: "fail" };
+  // The limit is reached only when every action succeeded (a failed one
+  // returns above): the app did each thing asked of it, and only the planner
+  // never said the step was done. That is no failure of the app; the outcomes,
+  // with this note, go to the judge, who reads the page.
+  if (!finished) return { action: actions.join("; "), outcome: `${outcomes.join("; ")}; the planner took ${actions.length} actions without calling the step done`, status };
   return { action: actions.join("; "), outcome: outcomes.join("; "), status };
 }
 

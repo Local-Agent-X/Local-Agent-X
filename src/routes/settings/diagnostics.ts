@@ -153,7 +153,7 @@ const handleManualReports: RouteHandler = async (method, url, req, res, ctx, rol
   if (url.pathname === "/api/manual-reports/send" && typeof body.draftId === "string") {
     const result = await reports.sendManualReport(body.draftId);
     if (result === "sent") {
-      ctx.broadcastAll({ type: "settings_changed", settings: { manualReportSent: true } });
+      ctx.broadcastAll({ type: "settings_changed", settings: { manualReports: true } });
       json(200, { sent: true });
     } else if (result === "invalid") json(409, { error: "This preview expired or reporting was turned off. Preview the report again." });
     else json(502, { error: "The server did not confirm receipt. Preview again to retry." });

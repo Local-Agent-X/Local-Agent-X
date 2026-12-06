@@ -81,7 +81,9 @@ describe("rolling installer freshness contract", () => {
 
     expect(view).toContain('IsChecked="{Binding InstallOllama}"');
     expect(view).toContain('IsChecked="{Binding InstallOllamaMemoryModel}"');
-    expect(viewModel).toContain("_process.Start(_repoRoot, _source.ResolvedCommit, InstallOllama, InstallOllamaMemoryModel)");
+    expect(viewModel).toContain("_process.Start(_repoRoot, _source.ResolvedCommit, InstallOllama, InstallOllamaMemoryModel, EnableManualReports)");
+    expect(view).toContain('IsChecked="{Binding EnableManualReports}"');
+    expect(process).toContain('psi.Environment["LAX_INSTALL_MANUAL_REPORTS"] = enableManualReports ? "1" : "0"');
     expect(process).toContain('psi.Environment["LAX_INSTALL_OLLAMA"] = installOllama ? "1" : "0"');
     expect(process).toContain('psi.Environment["LAX_INSTALL_OLLAMA_MEMORY_MODEL"] = installOllamaMemoryModel ? "1" : "0"');
     expect(script).toContain('env.LAX_INSTALL_OLLAMA === "1"');

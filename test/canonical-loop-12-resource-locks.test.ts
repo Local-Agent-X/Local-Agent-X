@@ -113,6 +113,23 @@ async function awaitTerminal(opId: string, timeoutMs = 8_000): Promise<void> {
   }
 }
 
+/** An evicted worker no longer owns its op: it stops before its next model
+ *  call (the reservation it would take the GPU back from is gone) and lets go
+ *  of the lease, leaving the op for the replacement recovery launches. It
+ *  never runs the op on to an end of its own. */
+async function awaitEvictedWorkerStopped(opId: string, timeoutMs = 8_000): Promise<void> {
+  const deadline = Date.now() + timeoutMs;
+  for (;;) {
+    const op = readOp(opId);
+    if ((op?.canonical?.leaseOwner ?? null) === null) {
+      expect(op?.canonical?.state, "an evicted worker must not finish the op itself").toBe("running");
+      return;
+    }
+    if (Date.now() > deadline) throw new Error(`evicted worker for ${opId} never stopped`);
+    await new Promise(r => setTimeout(r, 5));
+  }
+}
+
 // ── (a) two gpu:0 ops serialize; the second launches after the first ────────
 
 describe("scheduler serializes ops that share a resource lock", () => {
@@ -265,7 +282,7 @@ describe("evicting a resource-lock holder releases the lock (recovery path)", ()
 
     await awaitTerminal(b.id);
     expect(readOp(b.id)?.canonical?.state).toBe("succeeded");
-    await awaitTerminal(a.id); // drain A's orphaned worker so cleanup is clean
+    await awaitEvictedWorkerStopped(a.id);
   });
 
   it("leaves gpu:0 free (anyHeld === false) after evicting a lone holder", async () => {
@@ -283,6 +300,6 @@ describe("evicting a resource-lock holder releases the lock (recovery path)", ()
     expect(evictWorker(a.id)).toBe(true);
     expect(anyHeld(["gpu:0"]), "gpu:0 must be free right after eviction").toBe(false);
 
-    await awaitTerminal(a.id); // drain A's orphaned worker
+    await awaitEvictedWorkerStopped(a.id);
   });
 });

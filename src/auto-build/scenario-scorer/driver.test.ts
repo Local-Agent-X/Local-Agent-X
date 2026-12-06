@@ -85,10 +85,11 @@ describe("runStep", () => {
     const fn = vi.fn(async () => click("text=Again"));
     const step = await runStep(page, "Click it", "s", 1, fn);
     expect(clicked).toHaveLength(MAX_ACTIONS_PER_STEP);
-    // The app was driven and the step never completed: judged, not unverified.
-    expect(step.status).toBe("fail");
+    // Every click worked; only the planner looped. Not the app's failure: the
+    // step keeps what its actions earned, and the judge reads the note.
+    expect(step.status).toBe("ok");
     expect(step.driverError).toBeUndefined();
-    expect(step.outcome).toContain(`not completed within ${MAX_ACTIONS_PER_STEP} actions`);
+    expect(step.outcome).toContain(`the planner took ${MAX_ACTIONS_PER_STEP} actions without calling the step done`);
   });
 
   it("fails the step at the action that failed, keeping what ran before it", async () => {

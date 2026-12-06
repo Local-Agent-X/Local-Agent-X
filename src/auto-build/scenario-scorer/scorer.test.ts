@@ -27,14 +27,16 @@ const step: ScoreStep = {
 const trace = (steps: ScoreStep[]) => ({ steps, finalUrl: opts.launch.readyUrl, stepScreenshots: [], finalScreenshotBase64: "" });
 
 describe("scenario report", () => {
-  it("a failed step fails the scenario and names the failure, whatever the judge scored", async () => {
+  it("a failed step fails the scenario and names it by number, whatever the judge scored", async () => {
     fake.drive.mockResolvedValueOnce(trace([step]));
     fake.judge.mockResolvedValueOnce({ score: 10, reasoning: "looks good", metCriteria: [], failedCriteria: [] });
     const report = await scoreScenario(opts);
     expect(report.passed).toBe(false);
     expect(report.abortReason).toBeUndefined();
-    expect(report.failedCriteria[0]).toBe("step 1 failed: click failed: locator.click: Timeout 30000ms exceeded");
-    expect(report.reasoning).toMatch(/^step 1 failed: .*\. looks good$/);
+    // The criteria go to the builder, who never sees the scenario: no outcome,
+    // which quotes it (the selector, the phrase checked).
+    expect(report.failedCriteria).toEqual(["step 1 failed in the browser"]);
+    expect(report.reasoning).toBe("looks good");
   });
 
   it("a step the browser could not run leaves the scenario unverified, unjudged", async () => {

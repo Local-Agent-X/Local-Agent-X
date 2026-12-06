@@ -112,6 +112,32 @@ function openCodeFolderMenu(id, e) {
   ]);
 }
 
+// Apps on the Code side groups the apps' code sessions (ide-<appId>). It is
+// not a folder, so nothing can be removed from disk or the server; Hide takes
+// the group off this machine's sidebar until an app is opened in Code again.
+const APPS_GROUP_ID = 'apps';
+const APPS_GROUP_HIDDEN_KEY = 'lax_code_apps_hidden';
+
+function isAppsGroupHidden() {
+  try { return localStorage.getItem(APPS_GROUP_HIDDEN_KEY) === '1'; } catch { return false; }
+}
+
+function hideAppsGroup() {
+  try { localStorage.setItem(APPS_GROUP_HIDDEN_KEY, '1'); } catch {}
+  renderSidebar();
+}
+
+function showAppsGroup() {
+  try { localStorage.setItem(APPS_GROUP_HIDDEN_KEY, '0'); } catch {}
+}
+
+/** Apps' ⋯. */
+function openAppsGroupMenu(e) {
+  openSidebarMenu(e, [
+    ['Hide from sidebar', 'hideAppsGroup()'],
+  ]);
+}
+
 /** A code session's ⋯: rename, and the two kinds of delete (src/session/remove.ts). */
 function openCodeSessionMenu(id, e) {
   openSidebarMenu(e, [

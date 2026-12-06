@@ -137,11 +137,12 @@ function codeSessionTitle(c) {
   return c.title;
 }
 
-/** A group of sessions under its heading. A project folder's (`folderId`)
- *  folds shut from its heading and has a ⋯ and a + (sidebar-menus.js). */
-function codeGroup(title, rows, addAction, folderId) {
+/** A group of sessions under its heading. One with a `folderId` (a project
+ *  folder's, or Apps') folds shut from its heading; `menu` is the call its ⋯
+ *  opens (sidebar-menus.js); `addAction` gives it a +. */
+function codeGroup(title, rows, addAction, folderId, menu) {
   const add = addAction ? `<button class="add-btn" onclick="${addAction};event.stopPropagation()" title="New session in ${esc(title)}" aria-label="New session in ${esc(title)}">+</button>` : '';
-  const more = folderId ? sidebarMoreButton(`openCodeFolderMenu('${folderId}',event)`, title) : '';
+  const more = menu ? sidebarMoreButton(menu, title) : '';
   const folded = folderId && isCodeFolderFolded(folderId);
   const fold = folderId ? ` collapsible-header${folded ? ' collapsed' : ''}" onclick="toggleCodeFolder('${folderId}')" onkeydown="if(event.target===this&&(event.key==='Enter'||event.key===' ')){event.preventDefault();toggleCodeFolder('${folderId}')}" role="button" tabindex="0" aria-expanded="${!folded}` : '';
   const chevron = folderId ? '<span class="section-chevron">&#9662;</span>' : '';
@@ -182,10 +183,12 @@ function renderCodeSidebar(el) {
   const html = [`<div class="section-header code-folders-header"><span>Project folders</span><button class="add-btn" onclick="addProjectFolder();event.stopPropagation()" title="Add a project folder" aria-label="Add a project folder">+</button></div>`];
   if (!folders.length) html.push('<div class="code-group-empty">Add a folder to start coding in it.</div>');
   for (const p of folders) {
-    html.push(codeGroup(p.name, codeRows(code.filter(c => c.projectId === p.id && !c.id.startsWith('ide-'))), `newCodeSession('${p.id}')`, p.id));
+    html.push(codeGroup(p.name, codeRows(code.filter(c => c.projectId === p.id && !c.id.startsWith('ide-'))), `newCodeSession('${p.id}')`, p.id, `openCodeFolderMenu('${p.id}',event)`));
   }
+  // Apps is not a folder: it is there while an app has a code session, and
+  // its ⋯ hides it until the next Edit on an app (openAppCodeSession).
   const apps = code.filter(c => c.id.startsWith('ide-'));
-  if (apps.length) html.push(codeGroup('Apps', apps.map(codeSessionRow)));
+  if (apps.length && !isAppsGroupHidden()) html.push(codeGroup('Apps', apps.map(codeSessionRow), '', APPS_GROUP_ID, 'openAppsGroupMenu(event)'));
   const loose = code.filter(c => !c.id.startsWith('ide-') && !folders.some(p => p.id === c.projectId));
   if (loose.length) html.push(codeGroup('No folder', codeRows(loose)));
   el.innerHTML = html.join('');
@@ -202,6 +205,7 @@ function openAppCodeSession(appId, name) {
   if (!chats.some(c => c.id === id)) {
     chats.unshift({ id, title: name || appId, mode: 'code', messages: [], createdAt: Date.now(), updatedAt: Date.now(), _needsHydrate: true });
   }
+  showAppsGroup();
   if (sidebarMode !== 'code') setSidebarMode('code');
   selectChat(id);
   if (typeof agentFeedsOpen !== 'undefined' && !agentFeedsOpen && typeof toggleAgentFeeds === 'function') toggleAgentFeeds();

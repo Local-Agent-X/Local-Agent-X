@@ -46,7 +46,7 @@ function load(state: { chats: Chat[]; projects: Project[]; codeFolders?: Project
   const currentRoute = () => route;
   // eslint-disable-next-line no-new-func
   const api = new Function("document", "localStorage", "window", "chats", "projects", "codeFolders", "activeChat", "esc", "renderSidebar", "selectChat", "navigate", "currentRoute",
-    `${src}; return { chatModeOf, inSidebarMode, setSidebarMode, pickSidebarMode, renderCodeSidebar, newFromSidebar, paintAgentsButton, toggleCodeFolder, removeCodeFolder, get mode() { return sidebarMode; } };`,
+    `${src}; return { chatModeOf, inSidebarMode, setSidebarMode, pickSidebarMode, renderCodeSidebar, newFromSidebar, paintAgentsButton, toggleCodeFolder, removeCodeFolder, hideAppsGroup, get mode() { return sidebarMode; } };`,
   )(document, localStorage, state.window ?? {}, state.chats, state.projects, state.codeFolders ?? [], null, esc, renderSidebar, selectChat, navigate, currentRoute);
   return { api, els, store, renders, listeners, selected, routes };
 }
@@ -137,9 +137,10 @@ describe("sidebar-mode.js", () => {
     const repo = '<span class="code-group-name"><span class="section-chevron">&#9662;</span>repo</span>';
     expect(at(repo)).toBeGreaterThan(at("<span>Project folders</span>"));
     expect(at("fix the build")).toBeGreaterThan(at(repo));
-    expect(at('<span class="code-group-name">Apps</span>')).toBeGreaterThan(at("fix the build"));
+    const apps = '<span class="code-group-name"><span class="section-chevron">&#9662;</span>Apps</span>';
+    expect(at(apps)).toBeGreaterThan(at("fix the build"));
     // An App IDE session is named after its app, not its instruction block.
-    expect(at(">todo<")).toBeGreaterThan(at('<span class="code-group-name">Apps</span>'));
+    expect(at(">todo<")).toBeGreaterThan(at(apps));
     expect(html).not.toContain("IMPORTANT:");
     expect(at('<span class="code-group-name">No folder</span>')).toBeGreaterThan(at(">todo<"));
     expect(at("stray")).toBeGreaterThan(at('<span class="code-group-name">No folder</span>'));
@@ -202,6 +203,25 @@ describe("sidebar-mode.js", () => {
     try { await api.removeCodeFolder("p1", { stopPropagation() {} }); } finally { delete g.deleteProject; }
     expect(calls[0][0]).toBe("p1");
     expect(calls[0][2]).toMatch(/Remove repo from the sidebar\? The folder on disk is not touched/);
+  });
+
+  it("Apps folds, and its ⋯ hides it until an app is opened in Code again", () => {
+    const chats: Chat[] = [{ id: "ide-todo", title: "todo", mode: "code" }];
+    const { api, store, listeners } = load({ chats, projects: [] });
+    const target = { innerHTML: "" };
+    api.renderCodeSidebar(target);
+    expect(target.innerHTML).toContain("openAppsGroupMenu(event)");
+    expect(target.innerHTML).toContain('onclick="toggleCodeFolder(\'apps\')"');
+    api.hideAppsGroup();
+    expect(store.get("lax_code_apps_hidden")).toBe("1");
+    api.renderCodeSidebar(target);
+    expect(target.innerHTML).not.toContain("Apps");
+    expect(target.innerHTML).not.toContain(">todo<");
+    // Edit on an app (Open in Code) brings the group back.
+    const btn = { getAttribute: (k: string) => (k === "data-open-code" ? "todo" : null) };
+    listeners.find((l) => l.type === "click")!.fn({ target: { closest: (s: string) => (s === "[data-open-code]" ? btn : null) }, preventDefault() {}, stopPropagation() {} });
+    api.renderCodeSidebar(target);
+    expect(target.innerHTML).toContain(">todo<");
   });
 
   // A build's lead chat is started from the chat that started the build, and

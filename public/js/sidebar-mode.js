@@ -126,10 +126,7 @@ function codeSessionRow(c) {
     <div class="chat-item ${active ? 'active' : ''}" onclick="selectChat('${c.id}')" role="option" aria-selected="${active}">
       <span class="chat-dot${pulse}"></span>
       <span class="chat-title">${esc(codeSessionTitle(c))}</span>
-      <span class="chat-actions">
-        <button class="chat-action-btn" onclick="renameChat('${c.id}',event)" title="Rename" aria-label="Rename session">&#9998;</button>
-        <button class="chat-action-btn delete" onclick="deleteChat('${c.id}',event)" title="Delete" aria-label="Delete session">&times;</button>
-      </span>
+      ${sidebarMoreButton(`openCodeSessionMenu('${c.id}',event)`, 'this session')}
     </div>`;
 }
 
@@ -140,12 +137,19 @@ function codeSessionTitle(c) {
   return c.title;
 }
 
-function codeGroup(title, rows, addAction) {
+/** A group of sessions under its heading. A project folder's (`folderId`)
+ *  folds shut from its heading and has a ⋯ and a + (sidebar-menus.js). */
+function codeGroup(title, rows, addAction, folderId) {
   const add = addAction ? `<button class="add-btn" onclick="${addAction};event.stopPropagation()" title="New session in ${esc(title)}" aria-label="New session in ${esc(title)}">+</button>` : '';
+  const more = folderId ? sidebarMoreButton(`openCodeFolderMenu('${folderId}',event)`, title) : '';
+  const folded = folderId && isCodeFolderFolded(folderId);
+  const fold = folderId ? ` collapsible-header${folded ? ' collapsed' : ''}" onclick="toggleCodeFolder('${folderId}')" onkeydown="if(event.target===this&&(event.key==='Enter'||event.key===' ')){event.preventDefault();toggleCodeFolder('${folderId}')}" role="button" tabindex="0" aria-expanded="${!folded}` : '';
+  const chevron = folderId ? '<span class="section-chevron">&#9662;</span>' : '';
+  const body = folded ? '' : (rows.join('') || '<div class="code-group-empty">No sessions yet</div>');
   return `
     <div class="code-group">
-      <div class="section-header code-group-header"><span class="code-group-name">${esc(title)}</span>${add}</div>
-      ${rows.join('') || '<div class="code-group-empty">No sessions yet</div>'}
+      <div class="section-header code-group-header${fold}"><span class="code-group-name">${chevron}${esc(title)}</span><span class="code-group-actions">${more}${add}</span></div>
+      ${body}
     </div>`;
 }
 
@@ -178,7 +182,7 @@ function renderCodeSidebar(el) {
   const html = [`<div class="section-header code-folders-header"><span>Project folders</span><button class="add-btn" onclick="addProjectFolder();event.stopPropagation()" title="Add a project folder" aria-label="Add a project folder">+</button></div>`];
   if (!folders.length) html.push('<div class="code-group-empty">Add a folder to start coding in it.</div>');
   for (const p of folders) {
-    html.push(codeGroup(p.name, codeRows(code.filter(c => c.projectId === p.id && !c.id.startsWith('ide-'))), `newCodeSession('${p.id}')`));
+    html.push(codeGroup(p.name, codeRows(code.filter(c => c.projectId === p.id && !c.id.startsWith('ide-'))), `newCodeSession('${p.id}')`, p.id));
   }
   const apps = code.filter(c => c.id.startsWith('ide-'));
   if (apps.length) html.push(codeGroup('Apps', apps.map(codeSessionRow)));

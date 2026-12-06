@@ -26,9 +26,11 @@ async function newProject() {
   } catch (e) { alert('Failed to create project: ' + (e?.message || e)); }
 }
 
-async function deleteProject(id, e) {
+/** Delete a project, or take a code folder off the Code side (sidebar-mode.js
+ *  passes its own question); either way its chats are kept. */
+async function deleteProject(id, e, question) {
   e.stopPropagation();
-  if (!confirm('Delete this project? Chats inside it will be detached but kept.')) return;
+  if (!confirm(question || 'Delete this project? Chats inside it will be detached but kept.')) return;
   try {
     const res = await fetch(`${API}/api/projects/${id}`, {
       method: 'DELETE',
@@ -118,26 +120,7 @@ function openProjectFromFlyout(id, e) {
   });
 }
 
-// ── Move-to-project context menu ──
-function showMoveMenu(chatId, e) {
-  e.stopPropagation();
-  document.querySelectorAll('.move-menu').forEach(m => m.remove());
-  const menu = document.createElement('div');
-  menu.className = 'move-menu';
-  const chat = chats.find(c => c.id === chatId);
-
-  const projectRows = projects.map(p =>
-    `<div class="move-menu-item" onclick="moveChat('${esc(chatId)}','${esc(p.id)}',event)">&#128193; ${esc(p.name)}</div>`
-  ).join('');
-
-  const removeRow = chat?.projectId ? `<div class="move-menu-item remove" onclick="moveChat('${esc(chatId)}','',event)">Remove from project</div>` : '';
-
-  menu.innerHTML = projectRows + removeRow;
-  if (!menu.innerHTML) menu.innerHTML = '<div class="move-menu-item" style="color:var(--muted)">No projects yet</div>';
-  e.target.closest('.chat-item').appendChild(menu);
-  setTimeout(() => document.addEventListener('click', function h() { menu.remove(); document.removeEventListener('click', h); }), 10);
-}
-
+// Move to project… in a chat's ⋯ menu (sidebar-menus.js) lands here.
 function moveChat(chatId, projectId, e) {
   e.stopPropagation();
   const chat = chats.find(c => c.id === chatId);

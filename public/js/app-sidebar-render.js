@@ -20,9 +20,8 @@ function renderProjectRow(p) {
       <span class="project-arrow">&#9654;</span>
       <span class="project-name">${esc(p.name)}</span>
       ${count ? `<span class="project-count">${count}</span>` : ''}
+      ${sidebarMoreButton(`openProjectMenu('${p.id}',event)`, p.name)}
       <button class="project-new-chat" onclick="newChatInProject('${p.id}',event)" title="New chat in this project">+</button>
-      <button class="project-add-files" onclick="addProjectFiles('${p.id}',event)" title="Add files to this project's documents">&#128206;</button>
-      <button class="project-delete" onclick="deleteProject('${p.id}',event)" title="Delete">&times;</button>
     </div>
     <div class="project-chats">
       ${expanded && typeof renderProjectDocs === 'function' ? renderProjectDocs(p.id) : ''}
@@ -30,10 +29,7 @@ function renderProjectRow(p) {
         <div class="chat-item ${activeChat && activeChat.id === c.id ? 'active' : ''}" onclick="selectChat('${c.id}')">
           <span class="chat-dot${typeof isChatActive==='function'&&isChatActive(c.id)?' active-pulse':''}"></span>
           <span class="chat-title">${esc(c.title)}</span>
-          <span class="chat-actions">
-            <button class="chat-action-btn" onclick="showMoveMenu('${c.id}',event)" title="Move">&#8618;</button>
-            <button class="chat-action-btn delete" onclick="deleteChat('${c.id}',event)" title="Delete">&times;</button>
-          </span>
+          ${sidebarMoreButton(`openChatMenu('${c.id}',event)`, c.title)}
         </div>
       `).join('')}
       ${pChats.length === 0 ? '<div style="padding:4px 8px;font-size:.7rem;color:var(--muted)">No chats</div>' : ''}
@@ -88,15 +84,7 @@ function renderChatList() {
     <div class="chat-item ${activeChat && activeChat.id === c.id ? 'active' : ''}${isPinned ? ' pinned' : ''}" onclick="selectChat('${c.id}')" role="option" aria-selected="${activeChat && activeChat.id === c.id}">
       <span class="chat-dot${typeof isChatActive==='function'&&isChatActive(c.id)?' active-pulse':''}"></span>
       <span class="chat-title">${isPinned ? '<span class="pin-icon" title="Pinned">&#128204;</span> ' : ''}${esc(c.title)}</span>
-      <span class="chat-actions">
-        <button class="chat-action-btn" onclick="renameChat('${c.id}',event)" title="Rename" aria-label="Rename chat">&#9998;</button>
-        <button class="chat-action-btn" onclick="showMoveMenu('${c.id}',event)" title="Move to project" aria-label="Move chat to project">&#128193;</button>
-        <button class="chat-action-btn" onclick="togglePinChat('${c.id}',event)" title="${isPinned ? 'Unpin' : 'Pin'}" aria-label="${isPinned ? 'Unpin chat' : 'Pin chat'}">${isPinned ? '&#128204;' : '&#128392;'}</button>
-        ${c.mode === 'code' ? '' : `<button class="chat-action-btn" onclick="moveChatToCode('${c.id}',event)" title="Continue in a code session" aria-label="Continue in a code session">&#9000;</button>`}
-        <button class="chat-action-btn" onclick="exportChat('${c.id}',event)" title="Export" aria-label="Export chat">&#128190;</button>
-        <button class="chat-action-btn" onclick="archiveChat('${c.id}',event)" title="${c.archived ? 'Unarchive' : 'Archive'}" aria-label="${c.archived ? 'Unarchive chat' : 'Archive chat'}">${c.archived ? '&#128228;' : '&#128230;'}</button>
-        <button class="chat-action-btn delete" onclick="deleteChat('${c.id}',event)" title="Delete" aria-label="Delete chat">&times;</button>
-      </span>
+      ${sidebarMoreButton(`openChatMenu('${c.id}',event)`, c.title)}
     </div>
   `;
   };

@@ -15,7 +15,6 @@ import { DETECT_HEAD_BYTES, detectType, downloadVerdict, type DownloadStatus } f
 
 const browserLogger = createLogger("browser.downloads");
 // ZIP inspection reads the entire archive into memory.
-const MAX_ZIP_INSPECTION_BYTES = 100 * 1024 * 1024;
 
 export type { DownloadStatus };
 export interface DownloadRecord {
@@ -127,7 +126,9 @@ export async function inspectBrowserDownload(input: InspectInput): Promise<Downl
     const detectedType = detectType(head);
     let zip: ZipInspection | null = null;
     let zipError: string | undefined;
-    if (detectedType === "zip" && size <= MAX_ZIP_INSPECTION_BYTES) {
+    // Read from disk entry by entry (zip-directory.ts), so a ZIP of any size
+    // is inspected: none waits for approval unchecked.
+    if (detectedType === "zip") {
       try { zip = await inspectZipFile(quarantinePath, filename); }
       catch (error) { zipError = (error as Error).message; }
     }

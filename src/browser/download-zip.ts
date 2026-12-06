@@ -1,17 +1,13 @@
-import { readFile } from "node:fs/promises";
 import { extname } from "node:path";
-import JSZip from "jszip";
+import { openZipDirectory, type ZipDirectory, type ZipDirectoryEntry } from "./zip-directory.js";
 
 const MAX_ENTRIES = 10_000;
 const MAX_ENTRY_UNCOMPRESSED = 250 * 1024 * 1024;
 const MAX_TOTAL_UNCOMPRESSED = 500 * 1024 * 1024;
 const MAX_EXPANSION_RATIO = 100;
 const MAX_CONTENT_TYPES_BYTES = 1024 * 1024;
-
-interface ZipEntryData {
-  compressedSize?: number;
-  uncompressedSize?: number;
-}
+/** A directory this large lists far more than MAX_ENTRIES names. */
+const MAX_DIRECTORY_BYTES = 64 * 1024 * 1024;
 
 export interface ZipInspection {
   macroEnabled: boolean;
@@ -63,39 +59,39 @@ const OOXML: Record<string, { root: string; main: string; contentType: string }>
 };
 
 export async function inspectZipFile(path: string, filename: string): Promise<ZipInspection> {
-  let zip: JSZip;
+  let zip: ZipDirectory;
   try {
-    zip = await JSZip.loadAsync(await readFile(path), { createFolders: false });
+    zip = await openZipDirectory(path, { maxEntries: MAX_ENTRIES, maxDirectoryBytes: MAX_DIRECTORY_BYTES });
   } catch (error) {
     throw zipError(error);
   }
+  try {
+    return await inspectEntries(zip, filename);
+  } finally {
+    await zip.close();
+  }
+}
 
-  const entries = Object.values(zip.files);
-  if (entries.length > MAX_ENTRIES) throw new Error(`ZIP archive has too many entries (${entries.length}).`);
+async function inspectEntries(zip: ZipDirectory, filename: string): Promise<ZipInspection> {
+  const { entries } = zip;
   let compressedBytes = 0;
   let uncompressedBytes = 0;
   let macroEnabled = false;
-  const names = new Set<string>();
+  const names = new Map<string, ZipDirectoryEntry>();
 
   for (const entry of entries) {
-    const original = entry.unsafeOriginalName ?? entry.name;
-    if (unsafeEntryName(original) || unsafeEntryName(entry.name)) throw new Error(`ZIP path traversal entry rejected: ${original}`);
+    if (unsafeEntryName(entry.name)) throw new Error(`ZIP path traversal entry rejected: ${entry.name}`);
+    if (entry.encrypted) throw new Error("Encrypted archives are not allowed.");
     const name = entry.name.replace(/\\/g, "/");
-    if (typeof entry.unixPermissions === "number" && (entry.unixPermissions & 0o170000) === 0o120000) {
+    if (entry.unixMode !== undefined && (entry.unixMode & 0o170000) === 0o120000) {
       throw new Error(`ZIP symbolic-link entry rejected: ${name}`);
     }
-    names.add(name);
+    names.set(name, entry);
     if (/vbaProject\.bin$|(^|\/)macros\//i.test(name)) macroEnabled = true;
-    if (entry.dir) continue;
-    const data = (entry as unknown as { _data?: ZipEntryData })._data;
-    const compressed = data?.compressedSize;
-    const uncompressed = data?.uncompressedSize;
-    if (!Number.isSafeInteger(compressed) || !Number.isSafeInteger(uncompressed) || compressed! < 0 || uncompressed! < 0) {
-      throw new Error(`ZIP entry has invalid central-directory sizes: ${name}`);
-    }
-    if (uncompressed! > MAX_ENTRY_UNCOMPRESSED) throw new Error(`ZIP entry is too large when expanded: ${name}`);
-    compressedBytes += compressed!;
-    uncompressedBytes += uncompressed!;
+    if (name.endsWith("/")) continue;
+    if (entry.uncompressedSize > MAX_ENTRY_UNCOMPRESSED) throw new Error(`ZIP entry is too large when expanded: ${name}`);
+    compressedBytes += entry.compressedSize;
+    uncompressedBytes += entry.uncompressedSize;
     if (uncompressedBytes > MAX_TOTAL_UNCOMPRESSED) throw new Error("ZIP archive expands beyond the allowed size.");
   }
 
@@ -105,15 +101,16 @@ export async function inspectZipFile(path: string, filename: string): Promise<Zi
 
   const spec = OOXML[extname(filename).toLowerCase()];
   if (spec) {
-    const contentTypes = zip.file("[Content_Types].xml");
-    const contentData = contentTypes && (contentTypes as unknown as { _data?: ZipEntryData })._data;
-    if (!contentTypes || !contentData || (contentData.uncompressedSize ?? Infinity) > MAX_CONTENT_TYPES_BYTES) {
+    const contentTypes = names.get("[Content_Types].xml");
+    if (!contentTypes || contentTypes.uncompressedSize > MAX_CONTENT_TYPES_BYTES) {
       throw new Error("OOXML package is missing a valid [Content_Types].xml.");
     }
-    if (!names.has(spec.main) || ![...names].some((name) => name.startsWith(spec.root) && name !== spec.root)) {
+    if (!names.has(spec.main) || ![...names.keys()].some((name) => name.startsWith(spec.root) && name !== spec.root)) {
       throw new Error(`OOXML package is missing required ${spec.root} structure.`);
     }
-    const xml = await contentTypes.async("string");
+    let xml: string;
+    try { xml = (await zip.read(contentTypes, MAX_CONTENT_TYPES_BYTES)).toString("utf8"); }
+    catch (error) { throw zipError(error); }
     const override = (xml.match(/<Override\b[^>]*>/gi) ?? []).some((tag) => {
       const part = tag.match(/\bPartName\s*=\s*["']([^"']+)["']/i)?.[1];
       const type = tag.match(/\bContentType\s*=\s*["']([^"']+)["']/i)?.[1];

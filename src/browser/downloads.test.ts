@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { existsSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, symlinkSync, truncateSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, symlinkSync, truncateSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Readable } from "node:stream";
@@ -28,6 +28,26 @@ function dirs(): { quarantineDir: string; releaseDir: string } {
   const root = mkdtempSync(join(tmpdir(), "lax-browser-download-"));
   roots.push(root);
   return { quarantineDir: join(root, "private-quarantine"), releaseDir: join(root, "released") };
+}
+
+/** A one-entry stored ZIP at `path` whose entry is `size` zero bytes, written
+ *  sparse: large on disk without being built in memory. Returns its length. */
+function storedZipOnDisk(path: string, name: string, size: number): number {
+  const rawName = Buffer.from(name, "utf8");
+  const local = Buffer.alloc(30);
+  local.writeUInt32LE(0x04034b50, 0); local.writeUInt16LE(20, 4); local.writeUInt16LE(0x0800, 6);
+  local.writeUInt32LE(size, 18); local.writeUInt32LE(size, 22); local.writeUInt16LE(rawName.length, 26);
+  const central = Buffer.alloc(46);
+  central.writeUInt32LE(0x02014b50, 0); central.writeUInt16LE(20, 4); central.writeUInt16LE(20, 6); central.writeUInt16LE(0x0800, 8);
+  central.writeUInt32LE(size, 20); central.writeUInt32LE(size, 24); central.writeUInt16LE(rawName.length, 28);
+  const dirOffset = local.length + rawName.length + size;
+  const eocd = Buffer.alloc(22);
+  eocd.writeUInt32LE(0x06054b50, 0); eocd.writeUInt16LE(1, 8); eocd.writeUInt16LE(1, 10);
+  eocd.writeUInt32LE(central.length + rawName.length, 12); eocd.writeUInt32LE(dirOffset, 16);
+  writeFileSync(path, Buffer.concat([local, rawName]));
+  truncateSync(path, dirOffset);
+  appendFileSync(path, Buffer.concat([central, rawName, eocd]));
+  return statSync(path).size;
 }
 
 function stream(bytes: Buffer | string): Readable {
@@ -433,18 +453,27 @@ describe("in-app download ingest (desktop quarantine → canonical records)", ()
     expect(existsSync(entry.savePath)).toBe(false);
   });
 
-  it("retains a large ZIP-based file for approval without parsing it into memory", async () => {
-    const { entry, dirs } = desktopEntry("desk-large-office", "report.docx", "application/octet-stream",
-      Buffer.from([0x50, 0x4b, 0x03, 0x04]));
-    entry.bytes = 100 * 1024 * 1024 + 1;
-    truncateSync(entry.savePath, entry.bytes);
+  // A ZIP over 100 MiB used to skip inspection and wait for approval unchecked,
+  // so padding a hostile archive past it turned "rejected" into "approve to
+  // release" (2026-12-05). The directory is read from disk, so size changes nothing.
+  it("inspects a ZIP above 100 MiB like any other: a hostile one is rejected", async () => {
+    const { entry, dirs } = desktopEntry("desk-large-evil", "bundle.zip", "application/zip", "");
+    entry.bytes = storedZipOnDisk(entry.savePath, "../outside.txt", 100 * 1024 * 1024 + 1);
 
-    const record = await ingestInAppDownload("inapp-large-archive", entry, dirs);
+    const record = await ingestInAppDownload("inapp-large-evil", entry, dirs);
 
-    expect(record).toMatchObject({ status: "quarantined", size: entry.bytes, reason: expect.stringMatching(/too large.*approval/) });
-    expect(statSync(record!.quarantinePath!).size).toBe(entry.bytes);
-    expect(record!.releasePath).toBeUndefined();
+    expect(record).toMatchObject({ status: "rejected", reason: expect.stringContaining("path traversal") });
     expect(existsSync(entry.savePath)).toBe(false);
+  });
+
+  it("an ordinary ZIP above 100 MiB is inspected and held as an archive, not as too large", async () => {
+    const { entry, dirs } = desktopEntry("desk-large-zip", "bundle.zip", "application/zip", "");
+    entry.bytes = storedZipOnDisk(entry.savePath, "data/blob.bin", 100 * 1024 * 1024 + 1);
+
+    const record = await ingestInAppDownload("inapp-large-zip", entry, dirs);
+
+    expect(record).toMatchObject({ status: "quarantined", size: entry.bytes, reason: "Archive downloads requires explicit approval before release." });
+    expect(statSync(record!.quarantinePath!).size).toBe(entry.bytes);
   });
 
   it("runs the ONE canonical inspection pipeline: safe pdf releases, zip quarantines, executable rejects", async () => {

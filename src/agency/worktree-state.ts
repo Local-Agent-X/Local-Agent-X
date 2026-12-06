@@ -272,6 +272,14 @@ export function revertBranchTo(
   }
 }
 
+/** What a build stopped at its ceiling says. The kill leaves no error, and
+ *  the stop is no verdict on the code: the machine may have been busy or slow,
+ *  or the command hung. Shared by every build path (the gate's npm runner too). */
+export function stoppedWithoutFinishing(what: string, ceilingMs: number): string {
+  const after = ceilingMs < 60_000 ? `${Math.max(1, Math.round(ceilingMs / 1000))} s` : `${Math.round(ceilingMs / 60_000)} min`;
+  return `${what} stopped after ${after} without finishing: no verdict on the code (a busy or slow machine, or a command that hung)`;
+}
+
 /** Output retained per stream, inherited from the maxBuffer of the execSync
  *  twins this runner replaced. */
 const RUNNER_OUTPUT_CAP = 10 * 1024 * 1024;
@@ -335,7 +343,7 @@ function runProcess(
     child.once("error", (e: Error) => finish(false, e.message));
     child.once("exit", code => finish(
       code === 0 && !timedOut && !stopped,
-      timedOut ? `command timed out after ${opts.timeoutMs}ms` : stopped ? "command stopped" : "",
+      timedOut ? `\n${stoppedWithoutFinishing("the command", opts.timeoutMs)}` : stopped ? "command stopped" : "",
     ));
   });
 }

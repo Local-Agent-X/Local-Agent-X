@@ -16,7 +16,8 @@ import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { activeWorktrees } from "../agency/worktree-core.js";
-import { BUILD_TIMEOUT_MS, gateBuild, gateBuildAtAsync, gateDeps, gateDetailTail, gateFailureDetail } from "./sandbox-gates.js";
+import { BUILD_TIMEOUT_MS, gateBuild, gateBuildAtAsync, gateDeps, gateFailureDetail } from "./sandbox-gates.js";
+import { gateDetailTail } from "./gate-detail-tail.js";
 
 // ── Fixtures ────────────────────────────────────────────────────────────────
 const dirs: string[] = [];
@@ -187,7 +188,7 @@ describe("gate failure detail", () => {
       vi.advanceTimersByTime(BUILD_TIMEOUT_MS);
       const r = await run;
       expect(r.ok).toBe(false);
-      expect(r.detail).toMatch(/build stopped after \d+ min without finishing: the machine was too busy or too slow, not an error in the code$/);
+      expect(r.detail).toMatch(/build stopped after \d+ min without finishing: no verdict on the code \(a busy or slow machine, or a command that hung\)$/);
     } finally { vi.useRealTimers(); }
   }, 120_000);
 

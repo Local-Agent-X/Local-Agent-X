@@ -24,7 +24,8 @@ import { type ChildProcess } from "node:child_process";
 import { createNamedWorktree, mergeWorktree, getMergeBaseInfo, getBranchHead, revertBranchTo, runRepoBuildAsync, getMergeDeltaFiles, getMergeDeltaDiff, securitySensitiveChangedFiles } from "../agency/worktree.js";
 import { releaseWorktreeSlot } from "../agency/worktree-core.js";
 import { recordMerge } from "./rollback.js";
-import { gateDeps, gateBuild, gateBind, gateSmoke, killProbe, SKIPPED_GATE, gateDetailTail, type GateResult } from "./sandbox-gates.js";
+import { gateDeps, gateBuild, gateBind, gateSmoke, killProbe, SKIPPED_GATE, BUILD_TIMEOUT_MS, type GateResult } from "./sandbox-gates.js";
+import { gateDetailTail } from "./gate-detail-tail.js";
 import { runSurgeon, formatSurgeonOutput } from "./surgeon.js";
 import { acquireGlobalSelfEditLock, releaseGlobalSelfEditLock, formatGlobalLockBusy } from "./global-lock.js";
 import { fingerprintParentDeps, restoreParentDeps } from "./parent-deps-guard.js";
@@ -294,7 +295,7 @@ export async function runSelfEditInSandbox(opts: SandboxOpts): Promise<SandboxRe
     // gate ever saw. Rebuild the merged main tree; auto-revert if it fails.
     if (mergeInfo) {
       progress("Re-gate: rebuilding merged main…");
-      const rebuilt = await runRepoBuildAsync(mergeInfo.repoRoot, 5 * 60_000);
+      const rebuilt = await runRepoBuildAsync(mergeInfo.repoRoot, BUILD_TIMEOUT_MS);
       if (!rebuilt.ok) {
         revertBranchTo(mergeInfo.repoRoot, mergeInfo.baseBranch, mergeInfo.sha);
         return failResult(

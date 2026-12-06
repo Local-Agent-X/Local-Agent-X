@@ -13,6 +13,7 @@ import { composeGitArgs, execGit } from "./git-safety.js";
 import { isLocalOnlyMode } from "./local-only-policy.js";
 import { createLogger } from "./logger.js";
 import { OTAManager } from "./ota-update.js";
+import { gateDetailTail } from "./self-edit/gate-detail-tail.js";
 import { isSelfEditLockHeldByLiveProcess } from "./self-edit/global-lock.js";
 import { discardGitStaged, prepareGitUpdate } from "./update-git-prepare.js";
 import { upstreamChangesMissing } from "./update-live-deps.js";
@@ -97,7 +98,7 @@ export async function prepareUpdateInBackground(authToken: string, now: () => nu
         await stageReady(r.staged, discardStaged);
         outcome = "prepared";
       } else {
-        logger.info(`[update] background preparation did not finish: ${r.detail.slice(0, 300)}`);
+        logger.info(`[update] background preparation did not finish: ${gateDetailTail(r.detail, 300)}`);
       }
     } catch (e) {
       logger.warn(`[update] background preparation failed: ${(e as Error).message}`);

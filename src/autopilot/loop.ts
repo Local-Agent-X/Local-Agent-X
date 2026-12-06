@@ -16,6 +16,7 @@ import { validateRound, partitionByScope } from "./validate.js";
 import { commitRound } from "./commit.js";
 import { buildRunSummary, renderSummaryMarkdown } from "./summary.js";
 import { runEndOfShiftBootProof } from "./boot-proof.js";
+import { gateDetailTail } from "../self-edit/gate-detail-tail.js";
 import { releaseLock } from "./lock.js";
 import { broadcastStarted, broadcastProgress, broadcastCompleted } from "./sidebar-broadcast.js";
 import { getSetting, onSettingsSaved } from "../settings.js";
@@ -259,8 +260,8 @@ export async function runAutopilotLoop(op: Operation, deps: StartAutopilotDeps):
         void broadcastProgress(op.id, `⏭ Round ${round} no-op (${noopRoundsInARow}/${config.maxNoopRounds})`);
       } else {
         // failed-build / failed-size / failed-test — already reverted
-        addOpEvent(op, "error", `Round ${round} ${validation.outcome}: ${validation.detail.slice(0, 200)}`);
-        void broadcastProgress(op.id, `✗ Round ${round} ${validation.outcome}: ${validation.detail.slice(0, 100)}`);
+        addOpEvent(op, "error", `Round ${round} ${validation.outcome}: ${gateDetailTail(validation.detail, 200)}`);
+        void broadcastProgress(op.id, `✗ Round ${round} ${validation.outcome}: ${gateDetailTail(validation.detail, 100)}`);
       }
 
       const result: RoundResult = {
@@ -362,7 +363,7 @@ async function proveShiftBoots(
     if (signal.aborted) bootProof = { ...bootProof, status: "failed", detail: "Boot proof stopped: developer_mode was turned off." };
     logger.info(`[autopilot.loop] boot proof: ${bootProof.status} (${bootProof.durationMs}ms)`);
     addOpEvent(op, bootProof.status === "passed" ? "info" : "error",
-      `Boot proof ${bootProof.status}: ${bootProof.detail.slice(0, 200)}`);
+      `Boot proof ${bootProof.status}: ${gateDetailTail(bootProof.detail, 200)}`);
     return bootProof;
   } catch (e) {
     logger.warn(`[autopilot.loop] boot proof threw: ${(e as Error).message}`);

@@ -30,7 +30,7 @@ vi.mock("../src/self-edit/sandbox-gates.js", () => ({
   gateBind: vi.fn(),
   gateSmoke: vi.fn(),
   killProbe: vi.fn(),
-  gateDetailTail: (detail: string) => detail,
+  BUILD_TIMEOUT_MS: 10 * 60_000,
 }));
 
 vi.mock("../src/self-edit/global-lock.js", () => ({

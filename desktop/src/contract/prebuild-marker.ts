@@ -12,7 +12,8 @@ import { prebuildMarkerPath } from "./data-dir.js";
 export interface DesktopPrebuildMarker { failedAt: string; detail: string }
 
 export function writeDesktopPrebuildMarker(detail: string, markerPath: string = prebuildMarkerPath()): void {
-  const marker: DesktopPrebuildMarker = { failedAt: new Date().toISOString(), detail: detail.slice(0, 500) };
+  // The end of a build's output is where its error is.
+  const marker: DesktopPrebuildMarker = { failedAt: new Date().toISOString(), detail: detail.length <= 500 ? detail : `…${detail.slice(-500)}` };
   writeFileSync(markerPath, JSON.stringify(marker, null, 2));
 }
 

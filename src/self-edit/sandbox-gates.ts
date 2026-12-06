@@ -10,7 +10,7 @@ import { spawn, type ChildProcess } from "node:child_process";
 import { mkdtempSync, writeFileSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { getWorktreePath, getMergeDeltaFiles, isolateNodeModules, changedFilesTouchDeps } from "../agency/worktree.js";
+import { getWorktreePath, getMergeDeltaFiles, isolateNodeModules, changedFilesTouchDeps, stoppedWithoutFinishing } from "../agency/worktree.js";
 import { killProcessTree } from "../process-tree-kill.js";
 import { runSmokeAssertions } from "./smoke-suite.js";
 import { buildSelfEditChildEnv } from "./child-env.js";
@@ -63,24 +63,18 @@ export interface GateRun {
   timedOut?: boolean;
 }
 
+
 /**
  * What a failed gate command says, ending with its last output, where npm and
  * tsc put the error (tsc writes its errors to stdout, npm its summary to
  * stderr, so both are kept). A command stopped at the ceiling says so: the
  * kill leaves no error, and its output alone read as a failed build.
  */
-/** A gate detail cut to fit a message: its end, where the error is. Cutting
- *  from the front kept npm's command header and lost the reason (2026-12-05:
- *  an update rejected as "build gate failed: > local-agent-x@0.5.13 ..."). */
-export function gateDetailTail(detail: string, max = 600): string {
-  return detail.length <= max ? detail : `…${detail.slice(-max)}`;
-}
-
 export function gateFailureDetail(r: GateRun, what: string): string {
   const out = `${r.stdout}\n${r.stderr}`.trim();
   const tail = out ? out.slice(-1500) : `${what} failed (no output)`;
   if (!r.timedOut) return tail;
-  return `${tail}\n${what} stopped after ${Math.round(BUILD_TIMEOUT_MS / 60_000)} min without finishing: the machine was too busy or too slow, not an error in the code`;
+  return `${tail}\n${stoppedWithoutFinishing(what, BUILD_TIMEOUT_MS)}`;
 }
 
 async function runGateCommand(name: string, args: string[], signal: AbortSignal | undefined, env: NodeJS.ProcessEnv): Promise<GateRun> {

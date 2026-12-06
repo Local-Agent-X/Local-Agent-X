@@ -9,6 +9,7 @@
 // fresh again.
 
 import { createLogger } from "./logger.js";
+import { gateDetailTail } from "./self-edit/gate-detail-tail.js";
 import { prebuildMarkerPath } from "./desktop-contract/data-dir.js";
 import { clearDesktopPrebuildMarker, writeDesktopPrebuildMarker } from "./desktop-contract/prebuild-marker.js";
 
@@ -25,7 +26,7 @@ export function recordDesktopPrebuildOutcome(ok: boolean, detail: string, marker
     clearDesktopPrebuildMarker(markerPath);
     return;
   }
-  logger.warn(`[update] desktop pre-build failed; reconcile will rebuild next boot: ${detail.slice(0, 300)}`);
+  logger.warn(`[update] desktop pre-build failed; reconcile will rebuild next boot: ${gateDetailTail(detail, 300)}`);
   try {
     writeDesktopPrebuildMarker(detail, markerPath);
   } catch (e) {

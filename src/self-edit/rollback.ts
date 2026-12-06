@@ -15,7 +15,8 @@ import { execSync } from "node:child_process";
 import { join } from "node:path";
 import { getLaxDir } from "../lax-data-dir.js";
 import { getBranchHead, revertBranchTo, runRepoBuildAsync } from "../agency/worktree.js";
-import { gateDetailTail } from "./sandbox-gates.js";
+import { BUILD_TIMEOUT_MS } from "./sandbox-gates.js";
+import { gateDetailTail } from "./gate-detail-tail.js";
 
 import { createLogger } from "../logger.js";
 const logger = createLogger("self-edit.rollback");
@@ -223,7 +224,7 @@ export async function revertPendingMergeIfCrashed(): Promise<{ reverted: boolean
       // so a source-only revert would leave it running the bad build.
       let detail = revert.ok ? `reverted ${rec.baseBranch} to ${rec.preSha.slice(0, 8)}` : `revert FAILED: ${revert.detail}`;
       if (revert.ok) {
-        const rebuilt = await runRepoBuildAsync(rec.repoRoot, 5 * 60_000);
+        const rebuilt = await runRepoBuildAsync(rec.repoRoot, BUILD_TIMEOUT_MS);
         detail += rebuilt.ok ? "; rebuilt" : `; rebuild FAILED: ${gateDetailTail(rebuilt.detail, 200)}`;
       }
       settleRecord(rec);

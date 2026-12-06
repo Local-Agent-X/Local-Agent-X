@@ -48,6 +48,7 @@ export {
   // still parks for the whole build.
   runRepoBuildAsync,
   runDesktopTscBuildAsync,
+  stoppedWithoutFinishing,
   runCommandInWorktreeAsync,
   changedFilesTouchDeps,
   securitySensitiveChangedFiles,

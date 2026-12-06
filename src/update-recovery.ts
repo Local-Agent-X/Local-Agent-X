@@ -1,5 +1,6 @@
 import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { gateDetailTail } from "./self-edit/gate-detail-tail.js";
 
 /**
  * Local-only update-health tracking + self-repair. No telemetry, no network —
@@ -56,7 +57,7 @@ export function recordUpdateFailure(laxDir: string, detail: string): UpdateHealt
   const prev = readUpdateHealth(laxDir);
   const next: UpdateHealth = {
     consecutiveFailures: prev.consecutiveFailures + 1,
-    lastError: detail.slice(0, 300),
+    lastError: gateDetailTail(detail, 300),
     repairAttempted: prev.repairAttempted,
   };
   write(laxDir, next);

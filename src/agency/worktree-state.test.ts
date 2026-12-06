@@ -113,7 +113,7 @@ describe("runCommandInWorktreeAsync", () => {
       timeoutMs: 700,
     });
     expect(r.ok).toBe(false);
-    expect(r.stderr).toContain("timed out after 700ms");
+    expect(r.stderr).toContain("the command stopped after 1 s without finishing: no verdict on the code");
     expect(r.durationMs).toBeLessThan(30_000);
   });
 
@@ -259,7 +259,7 @@ describe("timeout tree-kill", () => {
 
     const r = await runCommandInWorktreeAsync(name, { command: "node parent.cjs", timeoutMs: 1_500 });
     expect(r.ok).toBe(false);
-    expect(r.stderr).toContain("timed out");
+    expect(r.stderr).toContain("stopped after");
 
     // Give the kill a beat to propagate, then prove the grandchild stopped
     // writing. Before the fix it kept ticking for its full 60s lifetime.

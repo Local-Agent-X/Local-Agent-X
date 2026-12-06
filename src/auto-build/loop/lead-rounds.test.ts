@@ -47,14 +47,6 @@ describe("planLeadRound", () => {
     }
   });
 
-  it("does not land or order app edits when a required review had no verdict", async () => {
-    const why = "review incomplete: browser driver could not use the selector";
-    const mixed = sentBack("chunk-scenarios");
-    mixed.findings.push({ gate: "review-incomplete", action: "halt", reasoning: why });
-    const { run, ask } = round({ action: "continue", reasoning: "looks fine", instruction: "try again" }, mixed);
-    expect(await run).toEqual({ kind: "halt", reasoning: why });
-    expect(ask).not.toHaveBeenCalled();
-  });
 
   // label-check-sol's chunk 5: a native Android app the judge cannot start, and
   // its lead's "owed" was refused as if a scenario had failed (2026-11-25).

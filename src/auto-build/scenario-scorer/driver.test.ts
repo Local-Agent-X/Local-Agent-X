@@ -3,13 +3,13 @@
 // and the owner-onboarding scenario failed on an app that worked (Shop Helper,
 // 2026-11-29). The browser is a stand-in: what is pinned is how many actions a
 // step takes and how the step is reported.
-import type { Page } from "playwright";
+import { errors, type Page } from "playwright";
 import { describe, expect, it, vi } from "vitest";
 import { endsBeforeItsSend, scenarioWindowWidth, MAX_ACTIONS_PER_STEP, PAGE_AFTER_CHARS, pageTextAfter, runStep } from "./driver.js";
 import { absoluteUrl, appeared, executePlan, fillText, locate } from "./step-actions.js";
 import type { StepActionPlan } from "./step-planner.js";
 
-function fakePage(failOn?: string) {
+function fakePage(failOn?: string, failure?: () => Error) {
   const clicked: string[] = [];
   const page = {
     url: () => "http://127.0.0.1:5173/",
@@ -18,7 +18,10 @@ function fakePage(failOn?: string) {
       innerText: async () => "Sign in",
       first: () => ({
         isDisabled: async () => false,
-        click: async () => { if (selector === failOn) throw new Error(`no element ${selector}`); clicked.push(selector); },
+        click: async () => {
+          if (selector === failOn) throw failure ? failure() : new errors.TimeoutError(`locator.click: Timeout 30000ms exceeded waiting for ${selector}`);
+          clicked.push(selector);
+        },
         fill: async () => {},
       }),
     }),
@@ -82,7 +85,10 @@ describe("runStep", () => {
     const fn = vi.fn(async () => click("text=Again"));
     const step = await runStep(page, "Click it", "s", 1, fn);
     expect(clicked).toHaveLength(MAX_ACTIONS_PER_STEP);
-    expect(step.driverError).toContain("exceeded the action limit");
+    // The app was driven and the step never completed: judged, not unverified.
+    expect(step.status).toBe("fail");
+    expect(step.driverError).toBeUndefined();
+    expect(step.outcome).toContain(`not completed within ${MAX_ACTIONS_PER_STEP} actions`);
   });
 
   it("fails the step at the action that failed, keeping what ran before it", async () => {
@@ -91,8 +97,17 @@ describe("runStep", () => {
     const step = await runStep(page, "Click Sign in, then Missing, then Never", "s", 2, fn);
     expect(clicked).toEqual(["text=Sign in"]);
     expect(step.status).toBe("fail");
-    expect(step.driverError).toContain("click could not execute");
+    // A button the app does not have is the app's failure, judged like any other.
+    expect(step.driverError).toBeUndefined();
+    expect(step.outcome).toContain("click failed: locator.click: Timeout 30000ms exceeded");
     expect(step.action).toBe("click → text=Sign in; click → text=Missing");
+  });
+
+  it("leaves a step unverified only when the browser itself broke", async () => {
+    const { page } = fakePage("text=Save", () => new Error("Target page, context or browser has been closed"));
+    const step = await runStep(page, "Click Save", "s", 1, planner([click("text=Save")]).fn);
+    expect(step.status).toBe("fail");
+    expect(step.driverError).toContain("click could not execute: Target page, context or browser has been closed");
   });
 
   // A step that names several checks was ended at the first, so "lands on the

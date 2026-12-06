@@ -30,7 +30,6 @@ vi.mock("./skeptic.js", () => ({
 }));
 
 const { scoreChunkScenarios, defaultChunkJudge } = await import("./chunk-judge.js");
-const { scoreScenarioFiles } = await import("../scenario-scorer/phase-gate-runner.js");
 const { chunkJudgingFinding, chunkJudgingSummary } = await import("./chunk-verdict.js");
 const { runChunkReviewWithJudgment, isPhaseGatePause } = await import("./index.js");
 const { writeScenario } = await import("../../holdout/store.js");
@@ -197,25 +196,6 @@ describe("defaultChunkJudge", () => {
     expect(after.scenarios).toMatchObject({ owed: true, reason: "no report returned for 03-refund.md" });
   });
 
-  it("ends the scenario stage at ten minutes and still runs the skeptic", async () => {
-    const dirs = projectDirs(); launch(dirs.base);
-    vi.useFakeTimers();
-    try {
-      vi.mocked(scoreScenarioFiles).mockImplementationOnce(({ signal }) => new Promise(resolve => {
-        signal?.addEventListener("abort", () => resolve({ kind: "error", reason: "cancelled", harness: true }), { once: true });
-      }));
-      const judging = defaultChunkJudge(input("2", dirs));
-      await vi.advanceTimersByTimeAsync(10 * 60_000 - 1);
-      expect(fake.skepticCalls).toBe(0);
-      await vi.advanceTimersByTimeAsync(1);
-      expect(await judging).toMatchObject({
-        scenarios: { status: "not-run", reason: expect.stringContaining("10-minute deadline"), owed: true },
-        skeptic: { status: "holds" },
-      });
-    } finally {
-      vi.useRealTimers();
-    }
-  });
 
   it("runs the skeptic even when a scenario failed, so one retry carries both findings", async () => {
     const dirs = projectDirs(); launch(dirs.base);
@@ -384,23 +364,22 @@ describe("the judge stage in the chunk review", () => {
     expect(amended.judging?.skeptic.status).toBe("holds");
   });
 
-  it("halts as incomplete when the judge throws", async () => {
+  it("a judge that throws fails open, recorded as unverified", async () => {
     const o = await review(CLEAN, async () => { throw new Error("playwright missing"); });
-    expect(o.action).toBe("halt");
-    expect(o.findings.at(-1)?.gate).toBe("review-incomplete");
+    expect(o.action).toBe("proceed");
     expect(o.judging?.skeptic).toEqual({ status: "not-run", finding: "the chunk judge crashed: playwright missing" });
     // Both of the judge's checks are owed, by name: until 2026-11-26 a crashed judge left no record the owner saw.
     expect(o.owed?.map((owed) => owed.check)).toEqual(["held-out scenarios", "skeptic review"]);
   });
 
-  it("halts if the skeptic never answered; no scenarios due is not a failure", async () => {
+  it("a skeptic that never answered is owed; nothing due is not", async () => {
     const o = await review(CLEAN, async () => judging({ skeptic: { status: "not-run", finding: "timed out" } }));
-    expect(o.action).toBe("halt");
+    expect(o.action).toBe("proceed");
     expect(o.owed).toEqual([{ check: "skeptic review", why: "the skeptic did not review it: timed out" }]);
     expect((await review(CLEAN, async () => judging({ scenarios: { status: "not-run", reason: "chunk 1 names no sealed scenario", scores: [] } }))).owed).toBeUndefined();
   });
 
-  it("halts after one judge-only retry even when another scenario failed", async () => {
+  it("retries the judge once, then sends back the failure it saw with the gap owed", async () => {
     const j = judging({ skeptic: { status: "not-run", finding: "timed out" } });
     j.scenarios.scores[0].passed = false;
     const judge = vi.fn(async () => j);
@@ -409,9 +388,9 @@ describe("the judge stage in the chunk review", () => {
     expect(judge).toHaveBeenCalledTimes(2);
     expect(judge).toHaveBeenLastCalledWith(expect.objectContaining({ projectDir: "/proj", retryFrom: j }));
     expect(buildExec).toHaveBeenCalledTimes(1);
-    expect(o.action).toBe("halt");
-    expect(o.reasoning).toContain("after a judge-only retry");
-    expect(o.findings.map(f => f.gate)).toEqual(expect.arrayContaining(["chunk-scenarios", "review-incomplete"]));
+    expect(o.action).toBe("push_back");
+    expect(o.findings.map(f => f.gate)).toContain("chunk-scenarios");
+    expect(o.owed).toEqual([{ check: "skeptic review", why: "the skeptic did not review it: timed out" }]);
   });
 
   it("hands genuine failures back only after missing evidence is recovered", async () => {

@@ -177,6 +177,24 @@ export async function executePlan(page: Page, plan: StepActionPlan): Promise<Ste
     }
   } catch (e) {
     const message = (e as Error).message.slice(0, 200);
+    if (appAnswered(e)) return { outcome: `${plan.action} failed: ${message}`, status: "fail" };
     return { outcome: `action threw: ${message}`, status: "fail", driverError: `${plan.action} could not execute: ${message}` };
   }
+}
+
+/**
+ * Whether a thrown action is the app's answer rather than the harness
+ * breaking. A wait that ran out (the element a step names never appeared or
+ * never became usable) and a page the app would not serve are what a missing
+ * feature looks like: the scenario fails and is judged. Only the browser
+ * itself breaking (page or context closed, a selector the planner wrote
+ * wrong) leaves it unjudged. Counting a timed-out click as unjudged let a
+ * chunk whose app had no such button land with its scenario "unverified".
+ */
+export function appAnswered(e: unknown): boolean {
+  // By name: importing playwright's error class here loads playwright for
+  // every module that reaches this one (smoke-import.test.ts).
+  if (e instanceof Error && e.name === "TimeoutError") return true;
+  const message = e instanceof Error ? e.message : String(e);
+  return /\bnet::ERR_|\bNS_ERROR_|Timeout \d+ms exceeded/.test(message);
 }

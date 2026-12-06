@@ -30,8 +30,6 @@ import { runChunkSkeptic } from "./skeptic.js";
 import { isUnjudged } from "../scenario-scorer/types.js";
 import { owedFromScenarioJudging, type ChunkJudge, type ChunkJudgeInput, type ScenarioJudging } from "./chunk-verdict.js";
 
-const SCENARIO_SUITE_DEADLINE_MS = 10 * 60_000;
-
 export async function scoreChunkScenarios(input: ChunkJudgeInput): Promise<ScenarioJudging> {
   const project = basename(input.baseProjectDir);
   const prior = input.retryFrom?.scenarios;
@@ -91,14 +89,10 @@ export async function scoreChunkScenarios(input: ChunkJudgeInput): Promise<Scena
 }
 
 export const defaultChunkJudge: ChunkJudge = async (input) => {
-  const timeout = new AbortController();
-  const timer = setTimeout(() => timeout.abort(new Error("scenario review reached its 10-minute deadline")), SCENARIO_SUITE_DEADLINE_MS);
-  const deadline = timeout.signal;
-  const signal = input.signal ? AbortSignal.any([input.signal, deadline]) : deadline;
-  const scored = await scoreChunkScenarios({ ...input, signal }).finally(() => clearTimeout(timer));
-  const scenarios: ScenarioJudging = deadline.aborted && !input.signal?.aborted && scored.status !== "scored"
-    ? { status: "not-run", reason: "the scenario review reached its 10-minute deadline", scores: scored.scores, owed: true }
-    : scored;
+  // No wall clock over the suite: each scenario has its own deadline
+  // (scorer.ts), and a fixed cap over all of them failed a large suite that
+  // was making progress.
+  const scenarios = await scoreChunkScenarios(input);
   if (input.signal?.aborted) {
     return { scenarios, skeptic: { status: "not-run", finding: "cancelled before the skeptic ran" } };
   }

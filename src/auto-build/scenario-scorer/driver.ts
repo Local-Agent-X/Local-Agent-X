@@ -183,7 +183,9 @@ export async function runStep(
       break;
     }
   }
-  if (!finished) return { action: actions.join("; "), outcome: outcomes.join("; "), status: "fail", driverError: "planner exceeded the action limit without completing the step" };
+  // Every action ran and the step still never completed: what the app showed
+  // is in the outcomes, and that is judged, like a click that timed out.
+  if (!finished) return { action: actions.join("; "), outcome: `${outcomes.join("; ")}; the step was not completed within ${actions.length} actions`, status: "fail" };
   return { action: actions.join("; "), outcome: outcomes.join("; "), status };
 }
 

@@ -73,7 +73,6 @@ export interface SkepticInput {
 /** A skeptic gets a shorter leash than a builder: it reads and runs probes, it
  *  does not build, so 15 minutes with no output or tool call means it hung. */
 const SKEPTIC_SILENCE_LIMIT_MS = 15 * 60_000;
-const SKEPTIC_WALL_LIMIT_MS = 5 * 60_000;
 const MAX_REPORT_CHARS = 4_000;
 
 export function buildSkepticTask(input: Pick<SkepticInput, "chunk" | "claim" | "preSha" | "earlierFindings" | "scenarioEvidence">): string {
@@ -132,17 +131,14 @@ const MAX_FOLLOW_UPS = 12;
 const SKEPTIC_ATTEMPTS = 2;
 
 export async function runChunkSkeptic(input: SkepticInput): Promise<SkepticVerdict> {
-  const endsAt = Date.now() + SKEPTIC_WALL_LIMIT_MS;
-  let verdict = await askSkeptic(input, SKEPTIC_WALL_LIMIT_MS);
+  let verdict = await askSkeptic(input);
   for (let attempt = 1; attempt < SKEPTIC_ATTEMPTS && verdict.status === "not-run" && !input.signal?.aborted; attempt++) {
-    const remaining = endsAt - Date.now();
-    if (remaining <= 0) break;
-    verdict = await askSkeptic(input, remaining);
+    verdict = await askSkeptic(input);
   }
   return verdict;
 }
 
-async function askSkeptic(input: SkepticInput, deadlineMs: number): Promise<SkepticVerdict> {
+async function askSkeptic(input: SkepticInput): Promise<SkepticVerdict> {
   // The probe folder is the skeptic's own: gone when it finishes, so no probe
   // reaches the chunk's commit or the next reviewer, and one a review that
   // never finished left behind is gone before this one starts. A folder of
@@ -157,7 +153,6 @@ async function askSkeptic(input: SkepticInput, deadlineMs: number): Promise<Skep
       title: isFinishFixChunk(input.chunk) ? `Skeptic: ${input.chunk.title}` : `Skeptic: chunk ${input.chunk.number}, ${input.chunk.title}`,
       projectDir: input.projectDir,
       silenceLimitMs: input.silenceLimitMs ?? SKEPTIC_SILENCE_LIMIT_MS,
-      deadlineMs,
       signal: input.signal,
       parentSessionId: input.parentSessionId,
       parentOpId: input.parentOpId,

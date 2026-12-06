@@ -212,18 +212,14 @@ describe("the skeptic's bar", () => {
 });
 
 describe("runChunkSkeptic", () => {
-  it("does not start a second reviewer after the first consumes the wall-clock budget", async () => {
-    let now = 0;
-    const clock = vi.spyOn(Date, "now").mockImplementation(() => now);
-    try {
-      agent.during = () => { now += 5 * 60_000; };
-      agent.result = { stdout: "", exitCode: 124, durationMs: now, error: "reviewer reached its deadline" };
-      const result = await runChunkSkeptic({ chunk, claim: "", preSha: "abc", projectDir: "/proj" });
-      expect(result).toMatchObject({ status: "not-run", finding: expect.stringContaining("deadline") });
-      expect(agent.calls.map(call => call.deadlineMs)).toEqual([5 * 60_000]);
-    } finally {
-      clock.mockRestore();
-    }
+  // A wall clock on real work killed an agent that was working
+  // (chunk-runner.ts): the skeptic is bounded by its silence limit only.
+  it("a skeptic that gave no verdict is asked once more, with no wall-clock cap", async () => {
+    agent.result = { stdout: "", exitCode: 124, durationMs: 1, error: "reviewer went silent" };
+    const result = await runChunkSkeptic({ chunk, claim: "", preSha: "abc", projectDir: "/proj" });
+    expect(result).toMatchObject({ status: "not-run" });
+    expect(agent.calls).toHaveLength(2);
+    expect(agent.calls.every(call => call.deadlineMs === undefined)).toBe(true);
   });
   it("runs the chunk-skeptic role in the chunk's tree and reads the verdict it delivered", async () => {
     agent.result = delivered(broken("the done-when", "empty name accepted."));

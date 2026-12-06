@@ -288,14 +288,12 @@ async function judgeChunk(
   }
   const finding = chunkJudgingFinding(input.chunk.number, judging);
   const unjudged = owedFromJudging(judging);
-  const result = { ...passed, judging, ...(unjudged.length ? { owed: [...(passed.owed ?? []), ...unjudged] } : {}) };
-  const findings = finding ? [...passed.findings, finding] : passed.findings;
-  if (!unjudged.length) return finding ? { ...result, action: finding.action, reasoning: finding.reasoning, findings } : result;
-  const incomplete: GateFinding = {
-    gate: "review-incomplete", action: "halt",
-    reasoning: `Review incomplete${retried ? " after a judge-only retry" : ""}: ${unjudged.map(item => item.why).join("; ")}`,
-  };
-  return { ...result, action: "halt", reasoning: incomplete.reasoning, findings: [...findings, incomplete] };
+  // What the judge still could not do after its retry is owed on the ledger,
+  // and the chunk lands unverified (the owner's call, 2026-12-06): an
+  // unfinished review is not evidence against the builder's work.
+  const result = { ...passed, judging, ...(passed.owed || unjudged.length ? { owed: [...(passed.owed ?? []), ...unjudged] } : {}) };
+  if (!finding) return result;
+  return { ...result, action: finding.action, reasoning: finding.reasoning, findings: [...passed.findings, finding] };
 }
 
 export type { GateFinding, ReviewAction, ChunkReport };

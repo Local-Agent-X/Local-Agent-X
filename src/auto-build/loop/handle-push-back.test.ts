@@ -92,6 +92,23 @@ describe("handlePushBack", () => {
     expect(events.some((e) => e.type === "halt")).toBe(false);
   });
 
+  // The same scenario still failing after one round, with a new finding from
+  // the review, is not "changed nothing": one round is no evidence of being
+  // stuck (the same blockers end it after two).
+  it("one more round when the same scenario still fails but the review found something new", async () => {
+    const failing = (reasoning: string): ChunkReviewOutcome => ({
+      ...pushedBack(reasoning),
+      judging: {
+        scenarios: { status: "scored", reason: "", scores: [{ file: "01-persist.md", score: 4, passed: false, reasoning: "failed", failedCriteria: [] }] },
+        skeptic: { status: "holds", finding: "" },
+      },
+    }) as unknown as ChunkReviewOutcome;
+    rebuilds.outcomes = [failing("the list is empty after reload"), green];
+    const result = await fix(failing("the save button does nothing"));
+    expect(rebuilds.reasons).toHaveLength(2);
+    expect(result.finalAction).toBe("proceed");
+  });
+
   it("stops after the last round even when every round found something new", async () => {
     rebuilds.outcomes = Array.from({ length: MAX_FIX_ROUNDS + 2 }, (_, i) => pushedBack(`a different hole ${i}`));
     const result = await fix(pushedBack("the first hole"));

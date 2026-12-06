@@ -77,14 +77,14 @@ describe("scoreScenarioFiles: a scenario the judge cannot drive", () => {
 });
 
 describe("scoreScenarioFiles", () => {
-  it("retains completed evidence and marks the remaining cases unjudged at the deadline", async () => {
+  // launchApp stops the app on the same signal, so after a cancel the app's
+  // exit is the cancel's doing: it must not read as the app crashing.
+  it("a cancel ends scoring as interrupted, never as the app stopping", async () => {
     const controller = new AbortController();
-    fake.afterScore = () => controller.abort(new Error("review deadline reached"));
+    fake.results = [{ exitAfter: 1 }];
+    fake.afterScore = () => controller.abort(new Error("cancelled"));
     const out = await scoreScenarioFiles({ projectDir: "/proj", launch, scenarioPaths: ["01-a.md", "02-b.md"], signal: controller.signal });
-    expect(out).toMatchObject({ kind: "unjudged", reports: [
-      { scenarioPath: "01-a.md", passed: true },
-      { scenarioPath: "02-b.md", passed: false, abortReason: expect.stringContaining("review deadline") },
-    ] });
+    expect(out).toEqual({ kind: "error", reason: "aborted mid-scoring" });
     expect(fake.calls).toBe(1);
     expect(fake.stopped).toBe(1);
   });

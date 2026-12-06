@@ -63,15 +63,19 @@ export async function scoreScenario(opts: ScoreOptions): Promise<ScoreReport> {
     }, signal);
     signal.throwIfAborted();
 
+    // A step that failed fails the scenario whatever the judge scored, and
+    // says so where the fix round reads it: a "10/10, looks good" beside a
+    // failed scenario gave the builder nothing to fix.
+    const failedSteps = steps.filter(step => step.status === "fail").map(step => `step ${step.index} failed: ${step.outcome}`);
     return {
       scenarioPath: opts.scenario.path,
       scenarioTitle: opts.scenario.title,
       score: verdict.score,
-      passed: verdict.score >= threshold && !steps.some(step => step.status === "fail"),
+      passed: verdict.score >= threshold && failedSteps.length === 0,
       steps: trace.steps,
       metCriteria: verdict.metCriteria,
-      failedCriteria: verdict.failedCriteria,
-      reasoning: verdict.reasoning,
+      failedCriteria: [...failedSteps, ...verdict.failedCriteria],
+      reasoning: failedSteps.length ? `${failedSteps.join("; ")}. ${verdict.reasoning}` : verdict.reasoning,
       durationMs: Date.now() - startedAt,
     };
   } catch (e) {

@@ -283,7 +283,9 @@ export async function handlePushBack(opts: HandlePushBackOptions): Promise<Handl
     const previousBlockers = reviewBlockers(round.outcome);
     const sameBlockers = previousBlockers !== undefined && previousBlockers === reviewBlockers(rebuilt);
     reviewRepeats = sameBlockers ? reviewRepeats + 1 : 0;
-    const stuck = sameFinding(rebuilt, round.outcome) || sameBlockers;
+    // One round that moved nothing ends a lead-less chunk only on the exact
+    // same finding; the same blockers end it after two (below).
+    const stuck = sameFinding(rebuilt, round.outcome);
     repeated = stuck;
     // The same build failure after two fix rounds running: a third will not
     // change it. The chunk waits for the owner with the output, instead of

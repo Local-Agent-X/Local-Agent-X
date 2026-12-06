@@ -13,7 +13,7 @@ code lines (comments and blank lines are free; tiers, not raw counts, so trivial
 *Oversized*: non-test files over 350 code lines and functions (`file#function`) over 100 of
 their own — the source-hygiene caps; each is held at its size in `.code-size-ratchet`.
 
-**Totals:** 83 top-level dirs · 83 live · 0 with no live importer · 2433 non-test source files · 51 oversized · 293 nearing the size cap.
+**Totals:** 83 top-level dirs · 83 live · 0 with no live importer · 2433 non-test source files · 51 oversized · 292 nearing the size cap.
 
 ## Live directories (by how wired-in they are)
 
@@ -553,7 +553,6 @@ job. Comments are free: never cut them to fit.
 - `src/auto-build/loop/merged-regate.ts#reGateMergedTree` — 60+ own code lines (cap 100)
 - `src/auto-build/loop/parallel-waves.ts#runParallelWaves` — 60+ own code lines (cap 100)
 - `src/auto-build/orchestrator/resume.ts#computeResumeWindow` — 60+ own code lines (cap 100)
-- `src/auto-build/scenario-scorer/phase-gate-runner.ts#scoreScenarioFiles` — 60+ own code lines (cap 100)
 - `src/autopilot/round-agent.ts#runAutopilotRound` — 60+ own code lines (cap 100)
 - `src/broker-transport/vendor/voice.ts#parseVoiceEvent` — 60+ own code lines (cap 100)
 - `src/browser/actions.ts#tryResolutionChain` — 60+ own code lines (cap 100)

@@ -40,7 +40,6 @@ export interface GateFinding {
     | "build-exec"
     | "chunk-scenarios"
     | "chunk-unjudged"
-    | "review-incomplete"
     | "build-refused"
     /** The chunk's work conflicts with what landed, or still holds conflict markers. */
     | "worktree-merge"

@@ -268,7 +268,9 @@ function splitPartsToBuild(planPath: string, progress: FinishProgress, landed: S
   if (!existsSync(planPath)) return [];
   const known = new Set(progress.fixes.map((c) => c.number));
   try {
-    return parsePlanFile(planPath).chunks.filter((c) => {
+    // A run in flight reads its plan as resume does, or a legacy plan's
+    // split-off fixes threw here and were never built.
+    return parsePlanFile(planPath, { resumeLegacy: true }).chunks.filter((c) => {
       const parent = splitFromFix(c);
       return parent != null && known.has(parent) && (landed.has(parent) || progress.done.includes(parent)) && !known.has(c.number);
     });

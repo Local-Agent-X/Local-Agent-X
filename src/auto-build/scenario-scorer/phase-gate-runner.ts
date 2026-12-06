@@ -140,20 +140,19 @@ export async function scoreScenarioFiles(opts: ScoreScenarioFilesOptions): Promi
   const scoringLaunch = app.url === launch.readyUrl ? launch : { ...launch, readyUrl: app.url };
 
   const reports: ScoreReport[] = [];
-  const recordInterrupted = (path: string) => {
-    const why = opts.signal?.reason;
-    reports.push(cannotDrive(path, why instanceof Error ? why.message : "scenario review interrupted"));
+  // A cancel is nobody's verdict: the caller reads it off its own signal.
+  const interrupted: PhaseGateRunnerOutcome = { kind: "error", reason: "aborted mid-scoring" };
+  // The app this run started stopped: that is the app failing, not the
+  // harness. Not after a cancel: launchApp stops the app on the same signal.
+  const stopped = (): PhaseGateRunnerOutcome | null => {
+    if (opts.signal?.aborted) return interrupted;
+    return app && app.proc.exitCode !== null
+      ? { kind: "error", reason: `the app stopped running during scoring (exit code ${app.proc.exitCode}): ${app.stderr.slice(-3).join("").slice(0, 300)}` }
+      : null;
   };
-  // The app this run started stopped: that is the app failing, not the harness.
-  const stopped = (): PhaseGateRunnerOutcome | null => app && app.proc.exitCode !== null
-    ? { kind: "error", reason: `the app stopped running during scoring (exit code ${app.proc.exitCode}): ${app.stderr.slice(-3).join("").slice(0, 300)}` }
-    : null;
   try {
     for (const item of read) {
-      if (opts.signal?.aborted) {
-        recordInterrupted(item.path);
-        continue;
-      }
+      if (opts.signal?.aborted) return interrupted;
       if ("report" in item) { reports.push(item.report); continue; }
       const { scenario } = item;
       const dead = stopped();
@@ -170,7 +169,6 @@ export async function scoreScenarioFiles(opts: ScoreScenarioFilesOptions): Promi
       if (isUnjudged(report)) {
         const deadNow = stopped();
         if (deadNow) return deadNow;
-        if (opts.signal?.aborted) { reports.push(report); continue; }
         // One more try: a driver or judge hiccup is the harness's, and the
         // scenario gets a fresh run, told nothing about the first.
         opts.onProgress?.(`could not judge ${scenario.title} (${report.abortReason}); trying once more`);

@@ -22,6 +22,8 @@ import { announcePublishReview, attachPublishReviewNote, rememberPublishFollowUp
 import { auditPhase } from "./audit-tool-call.js";
 import { hasCapability, pathSpecsForCall } from "../tool-registry.js";
 import { createLogger } from "../logger.js";
+import { recordManualReportFailure } from "../manual-reports.js";
+import { toolMessageBlock, toolMessageStatus } from "./tool-message-carry.js";
 import {
   heapRefusalResult, isHeapGuardExempt, maxParallelToolBatch, newHeapGuardTurn, sampleHeapPressure, shouldRefuseToolCall,
   type HeapGuardTurn, type HeapPressure,
@@ -200,9 +202,12 @@ export async function executeToolCalls(
   // — chat-tool-dispatcher's groupMessagesByCall relies on that contiguity.
   const runBatch = (calls: typeof toolCalls): Promise<ChatCompletionMessageParam[][]> => {
     const heap: HeapGuard = { pressure: sampleHeapPressure(), turn };
-    return Promise.all(
-      calls.map((c) => executeSingleTool(c, toolMap, security, toolPolicy, threatEngine, rbac, callerRole, sessionId, onEvent, signal, priorMessages, runId, operationId, callContext, heap)),
-    );
+    return Promise.all(calls.map(async (c) => {
+      const messages = await executeSingleTool(c, toolMap, security, toolPolicy, threatEngine, rbac, callerRole, sessionId, onEvent, signal, priorMessages, runId, operationId, callContext, heap);
+      const result = messages.find((message) => message.role === "tool" && message.tool_call_id === c.id);
+      if (result) recordManualReportFailure(toolMessageStatus(result), c.name, toolMessageBlock(result)?.layer, modelId, operationId);
+      return messages;
+    }));
   };
 
   let i = 0;

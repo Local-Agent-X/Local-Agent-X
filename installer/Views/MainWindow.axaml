@@ -88,6 +88,10 @@
                         </StackPanel>
                     </Border>
 
+                    <CheckBox IsChecked="{Binding EnableManualReports}" Content="Enable manual diagnostic reports"/>
+                    <TextBlock TextWrapping="Wrap" Opacity="0.78" FontSize="12"
+                               Text="Nothing is sent automatically. You can review each report before sending it and change this choice in Settings."/>
+
                     <Border BorderThickness="1" BorderBrush="#33475F" CornerRadius="8" Padding="12,10">
                         <StackPanel Spacing="6">
                             <Grid ColumnDefinitions="*,Auto">

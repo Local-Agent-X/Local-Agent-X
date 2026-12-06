@@ -5,6 +5,7 @@
 
 /** Panels that re-read their own state when another tab (or the agent) changed it. */
 function refreshChangedPanels(msg) {
+  if (msg.settings.manualReports && typeof window.refreshManualReports === 'function') window.refreshManualReports();
   if (msg.settings.autonomyProfile && typeof showAutonomyProfile === 'function') showAutonomyProfile(msg.settings.autonomyProfile);
   // An app was allowed to talk to the user's agents, or lost that (apps-chat-grants.js).
   if (msg.settings.appChatGrants && typeof decorateAppChatGrants === 'function') decorateAppChatGrants();
@@ -264,6 +265,11 @@ function handleAgentFeedEvent(msg) {
     if (typeof updateAgentFeed === 'function') updateAgentFeed(msg.agentId, { output: msg.output });
   } else if (msg.type === 'agent-complete' && msg.agentId) {
     if (typeof updateAgentFeed === 'function') {
+      var parent = typeof agentFeedsData !== 'undefined' && agentFeedsData[msg.parentAgentId];
+      if (parent && parent.type === 'orchestrator' && msg.success === false) {
+        updateAgentFeed(parent.id, { output: '\n' + (msg.displayName || msg.name || 'Build worker') +
+          ' did not finish: ' + (msg.result || 'No worker report.').slice(0, 500) + '\n' });
+      }
       // success is tri-state: true → succeeded, false → failed, absent →
       // completed with UNKNOWN status. The server records "succeeded" for
       // absent (handler-events-agent-result.ts) and its chat row says

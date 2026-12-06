@@ -33,7 +33,8 @@ import { driveTurn, type TurnLoopDeps } from "./turn-loop.js";
 import { emit, publishStreamChunk } from "./event-emitter.js";
 import type { GuardFire } from "./turn-loop/guard-fire.js";
 import { appendNudgeAsUserMessage } from "./turn-loop/nudges.js";
-import type { Adapter, TurnInput } from "./adapter-contract.js";
+import type { Adapter, AdapterReport, TurnInput, TurnResult } from "./adapter-contract.js";
+import { anyHeld, reserveOpResources } from "./resource-locks.js";
 import { makeCanonicalLoopContext } from "./middlewares/ctx.test-helper.js";
 import type { Op } from "../ops/types.js";
 
@@ -78,6 +79,59 @@ function makeDeps() {
     })),
   } satisfies TurnLoopDeps;
 }
+
+describe("driveTurn — build lead GPU handoff", () => {
+  it.each(["resume", "cancel"] as const)("lets the build worker use the GPU and can %s while taking it back", async (outcome) => {
+    const op = freshOp();
+    const gpu = ["gpu:0"];
+    const releaseLead = reserveOpResources(op, [...gpu, "batch:lead"], () => {});
+    const stop = new AbortController();
+    const deps = makeDeps();
+    const adapter = okAdapter();
+    const runTurn = vi.mocked(adapter.runTurn);
+    const nextResult: TurnResult = {
+      providerState: { adapterName: "test", adapterVersion: "1", providerPayload: {} },
+      terminalReason: "done",
+      modelStop: "ended",
+    };
+    runTurn.mockImplementationOnce(async (_input: TurnInput, report: (r: AdapterReport) => void) => {
+      report({ kind: "tool_call_requested", call: { tool: "build_next", toolCallId: "wait", args: {} } });
+      return nextResult;
+    });
+    let releaseBuildWorker = () => {};
+    deps.dispatchTools.mockImplementationOnce(async () => {
+      expect(anyHeld(gpu)).toBe(false);
+      expect(anyHeld(["batch:lead"])).toBe(true);
+      releaseBuildWorker = reserveOpResources(freshOp(), gpu, () => {});
+      return { toolMessages: [], toolSummary: [] };
+    });
+
+    try {
+      await driveTurn(op, adapter, 0, {}, deps);
+      expect(deps.dispatchTools).toHaveBeenCalledOnce();
+      const resumed = driveTurn(op, adapter, 1, { gpuWaitSignal: stop.signal }, deps);
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      expect(runTurn).toHaveBeenCalledTimes(1);
+
+      if (outcome === "cancel") {
+        stop.abort();
+        expect((await resumed).cancelled).toBe(true);
+        releaseLead();
+        expect(anyHeld(gpu)).toBe(true);
+        expect(runTurn).toHaveBeenCalledTimes(1);
+      } else {
+        releaseBuildWorker();
+        expect((await resumed).cancelled).toBe(false);
+        expect(anyHeld(gpu)).toBe(true);
+        expect(runTurn).toHaveBeenCalledTimes(2);
+      }
+    } finally {
+      releaseBuildWorker();
+      releaseLead();
+    }
+    expect(anyHeld(gpu)).toBe(false);
+  });
+});
 
 describe("driveTurn — cancel that lands during verify gates (CL-2)", () => {
   beforeEach(() => vi.clearAllMocks());

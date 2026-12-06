@@ -2111,6 +2111,7 @@ body.chat-tiles-on:not(.browser-workspace) #chat-tile-head,.chat-tile .chat-tile
 .job-empty{text-align:center;padding:20px;color:var(--muted);font-family:var(--mono);font-size:.72rem}
 .job{background:var(--surface-2);border:1px solid var(--border);border-radius:8px;padding:8px 10px;display:flex;flex-direction:column;gap:6px}
 .job.finished{opacity:.8}
+.job.needs-attention{border-left:3px solid var(--danger)}
 .job-head{cursor:pointer;display:flex;flex-direction:column;gap:3px}
 .job-head-row{display:flex;align-items:center;gap:8px}
 .job-head-icon{font-size:.95rem;flex-shrink:0}

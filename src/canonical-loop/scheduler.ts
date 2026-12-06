@@ -11,7 +11,7 @@ import type { CanonicalLane } from "./types.js";
 import type { LAXConfig } from "../types.js";
 import { readOp } from "../ops/op-store.js";
 import { resolveAdapterFactory } from "./runtime.js";
-import { anyHeld, acquire, release, resetResourceLocks } from "./resource-locks.js";
+import { anyHeld, reserveOpResources, resetResourceLocks } from "./resource-locks.js";
 import type { ExecutionBackend, ExecutionHandle } from "./execution-backend.js";
 import { resolveRegisteredExecutionBackend } from "./execution-backend-registry.js";
 import { applyPreLeaseCancel } from "./cancel-handler.js";
@@ -145,7 +145,7 @@ const activeByLane = new Map<CanonicalLane, number>();
 // window would silently skip and STRAND the lock forever (a leaked gpu:0 =
 // permanent deadlock of every local-model op). Keying release off this map
 // instead keeps release independent of the disk re-read.
-const activeLocks = new Map<string, string[] | undefined>();
+const activeLocks = new Map<string, () => void>();
 const deferred = new Map<string, NodeJS.Timeout>();
 let pumping = false;
 const dependencyCoordinator = new DependencySchedulerCoordinator({
@@ -279,11 +279,11 @@ export function pumpScheduler(): void {
       activeByLane.set(q.lane, inUse + 1);
       const reservation = Symbol(q.opId);
       launching.set(q.opId, reservation);
-      const heldLocks = op.resourceLocks ? [...op.resourceLocks] : undefined;
-      acquire(heldLocks); // hold the resource for THIS committed slot
-      activeLocks.set(op.id, heldLocks); // record for disk-free release
+      if (op.resourceLocks?.length) {
+        activeLocks.set(op.id, reserveOpResources(op, [...op.resourceLocks], pumpScheduler));
+      }
       queue.splice(i, 1);
-      void launch(op, factory, backend, placement, heldLocks, reservation);
+      void launch(op, factory, backend, placement, reservation);
     }
   } finally {
     pumping = false;
@@ -295,7 +295,6 @@ async function launch(
   factory: (() => Adapter | Promise<Adapter>) | null,
   backend: ExecutionBackend,
   placement: NonNullable<NonNullable<Op["canonical"]>["executionPlacement"]>,
-  heldLocks: string[] | undefined,
   reservation: symbol,
 ): Promise<void> {
   const lane = op.lane as CanonicalLane;
@@ -332,11 +331,8 @@ async function launch(
       // ONLY when the slot was still ours. If a replacement worker took over via
       // recovery's evictWorker (stillOurs=false, neverRegistered=false), it
       // already re-acquired the lock (a fresh activeLocks entry under the same
-      // opId) and this stale finally must NOT free it or drop its map entry. The
-      // stillOurs guard decides WHETHER to release; releasing the closure's own
-      // resourceLocks (exactly what THIS launch acquired) keeps acquire/release
-      // balanced regardless of the map.
-      release(heldLocks);
+      // opId) and this stale finally must NOT free it or drop its map entry.
+      activeLocks.get(op.id)?.();
       activeLocks.delete(op.id);
     }
     const backendOwnedSettlement = backend.adapterProvisioning === "backend";
@@ -387,7 +383,7 @@ export function evictWorker(opId: string): boolean {
   // map (not `op.resourceLocks`) means a null re-read can never strand a gpu:0 and
   // deadlock every local-model op. Set.delete is idempotent, so a no-lock evict is
   // a harmless no-op.
-  release(activeLocks.get(opId));
+  activeLocks.get(opId)?.();
   activeLocks.delete(opId);
   if (op) {
     const lane = op.lane as CanonicalLane;
@@ -431,6 +427,7 @@ export function resetScheduler(): void {
   active.clear();
   launching.clear();
   activeByLane.clear();
+  for (const close of activeLocks.values()) close();
   activeLocks.clear();
   for (const timer of deferred.values()) clearTimeout(timer);
   deferred.clear();

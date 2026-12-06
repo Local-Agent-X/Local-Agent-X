@@ -14,14 +14,12 @@ import { ownCopyView } from "./own-copy.js";
 import { clearSessionOwner, registerChildSessionOwner } from "../../browser/session-owner-registry.js";
 import type { SessionMetadata } from "../../memory/session-metadata-cache.js";
 import type { Session } from "../../types.js";
-import { _resetRepoLocateCacheForTest } from "../../agency/repo-locate.js";
 
 let repo: string;
 beforeEach(() => {
   const root = mkdtempSync(join(tmpdir(), "lax-rows-"));
   repo = join(root, "repo");
   mkdirSync(join(repo, ".git"), { recursive: true });
-  _resetRepoLocateCacheForTest();
   _setWorkClaimsForTest({ dir: join(root, "holders"), readOp: (id) => ({ id, lane: id === "op-w" ? "agent" : "interactive", status: "running", task: `task of ${id}`, canonical: { leaseExpiresAt: new Date(Date.now() + 60_000).toISOString() } }) as unknown as Op });
 });
 afterEach(() => _resetWorkClaimsForTest());
@@ -46,6 +44,31 @@ describe("GET /api/work-claims rows", () => {
     expect(othersInProjectOf("chat-elsewhere")).toEqual([]);
   });
 
+  it("drops a stale clash when another repository reuses the worktree path", () => {
+    const second = join(repo, "..", "pc-lights");
+    const worktree = join(repo, "..", "autobuild-c2");
+    mkdirSync(worktree);
+    const pointWorktreeAt = (project: string) => {
+      const gitdir = join(project, ".git", "worktrees", "c2");
+      mkdirSync(gitdir, { recursive: true });
+      writeFileSync(join(gitdir, "commondir"), "../..");
+      writeFileSync(join(worktree, ".git"), `gitdir: ${gitdir}`);
+    };
+    const file = "ARCHITECTURE.md";
+    recordClaims({ sessionId: "chat-a", opId: "op-a", paths: [join(repo, file)], source: "written" });
+    pointWorktreeAt(repo);
+    recordClaims({ sessionId: "agent-1", opId: "op-w", paths: [join(worktree, file)], source: "written" });
+    expect(othersInProjectOf("chat-a")).toMatchObject([{ sessionId: "agent-1", clashesWithMe: true }]);
+
+    pointWorktreeAt(second);
+    recordClaims({ sessionId: "agent-1", opId: "op-w", paths: [join(worktree, file)], source: "written" });
+    expect(othersInProjectOf("chat-a")).toEqual([]);
+    expect(workClaimRows()).toMatchObject([
+      expect.objectContaining({ clashesWith: [] }), expect.objectContaining({ clashesWith: [] }),
+    ]);
+    expect(workClaimRows().filter((h) => h.sessionId === "agent-1")).toHaveLength(1);
+  });
+
   // Six spec files showed as "spec/constitution.md/", files drawn as folders.
   it("shortens many claimed files to their folders, never a file with a slash", () => {
     const files = ["constitution", "product", "architecture", "design", "ledger", "plan"].map((n) => join(repo, "spec", `${n}.md`));
@@ -67,7 +90,6 @@ describe("GET /api/work-claims rows", () => {
     expect(othersInProjectOf("fork-code", undefined, partners)).toEqual([]);
     expect([...handoffPartnersOf("chat-src", [{ id: "fork-code", forkedFrom: "chat-src" }])]).toEqual(["fork-code"]);
     sourceRunning = true;
-    _resetRepoLocateCacheForTest();
     expect(othersInProjectOf("fork-code", undefined, partners).map((o) => o.displayName)).toEqual(["habit chat"]);
   });
 
@@ -111,7 +133,6 @@ describe("the strip names chats as the chat list does", () => {
     mkdirSync(own, { recursive: true });
     writeFileSync(join(gitdir, "commondir"), "../..");
     writeFileSync(join(own, ".git"), `gitdir: ${gitdir}`);
-    _resetRepoLocateCacheForTest();
     recordClaims({ sessionId: "chat-shared", opId: "op-s", paths: [join(repo, "a.ts")], source: "written", displayName: "Shared" });
     const ctx = { sessionStore: { load: (id: string) => ({ id, title: id, messages: [], createdAt: 0, updatedAt: 0, folder: repo }) as unknown as Session } };
     // Not written anywhere yet: its project folder is the one the others write.
@@ -156,6 +177,7 @@ describe("a chat's own build workers", () => {
     let rows = Object.fromEntries(workClaimRows().map((r) => [r.sessionId, r]));
     expect(rows["agent-c2"].clashesWith).toEqual([]);
     expect(rows["agent-c3"].clashesWith).toEqual([]);
+    expect(othersInProjectOf("agent-c2")).toMatchObject([{ sessionId: "agent-c3", clashesWithMe: false }]);
     // Someone outside the build in the same folder is still shown, and as a folder.
     recordClaims({ sessionId: "chat-x", opId: "op-chat", paths: [join(repo, "src", "shared", "prompt.ts")], source: "written", displayName: "Your chat" });
     rows = Object.fromEntries(workClaimRows().map((r) => [r.sessionId, r]));

@@ -300,6 +300,7 @@ function onLoopEvent(orch: ActiveOrchestration, event: LoopEvent): void {
     type: "bg_op_progress",
     opId: orch.opId,
     line: forOwner(orch, line),
+    ...(event.type === "subprocess-spawned" ? { retrying: event.data?.retry === true } : {}),
   });
   noteLeadProgress(orch.sessionId, forOwner(orch, line));
 }
@@ -377,6 +378,7 @@ function onLoopCrash(orch: ActiveOrchestration, err: Error): void {
     status: "failed",
     summary: `Build orchestrator crashed: ${err.message}\nState preserved at ${orch.projectDir}/${state.ORCHESTRATOR_STATE_FILENAME}. Run build_plan_resume to retry.`,
     filesChanged: [],
+    metadata: buildSummaryMetadata(orch.liveState),
   });
   reportBuildToChat({
     sessionId: orch.sessionId, opId: orch.opId, projectDir: orch.projectDir,

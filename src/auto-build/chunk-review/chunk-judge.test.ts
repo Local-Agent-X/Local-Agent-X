@@ -30,6 +30,7 @@ vi.mock("./skeptic.js", () => ({
 }));
 
 const { scoreChunkScenarios, defaultChunkJudge } = await import("./chunk-judge.js");
+const { scoreScenarioFiles } = await import("../scenario-scorer/phase-gate-runner.js");
 const { chunkJudgingFinding, chunkJudgingSummary } = await import("./chunk-verdict.js");
 const { runChunkReviewWithJudgment, isPhaseGatePause } = await import("./index.js");
 const { writeScenario } = await import("../../holdout/store.js");
@@ -166,6 +167,56 @@ describe("scoreChunkScenarios", () => {
 });
 
 describe("defaultChunkJudge", () => {
+  it("retries only missing scenarios and keeps both the observed failure and finished skeptic", async () => {
+    const dirs = projectDirs(); launch(dirs.base);
+    fake.scoreOutcome = { kind: "failures", reports: [report("02-checkout.md", 3), { ...report("03-refund.md", 0), abortReason: "bad selector" }], failedReports: [] };
+    const before = await defaultChunkJudge(input("2, 3", dirs));
+    fake.scoreOutcome = { kind: "proceed", reports: [report("03-refund.md", 9)] };
+    const after = await defaultChunkJudge(input("2, 3", dirs, { retryFrom: before }));
+    expect(fake.scoreCalls[1].scenarioPaths.map(p => p.split(/[\\/]/).pop())).toEqual(["03-refund.md"]);
+    expect(fake.skepticCalls).toBe(1);
+    expect(after.scenarios.scores.map(s => [s.file, s.passed, s.unjudged])).toEqual([["02-checkout.md", false, undefined], ["03-refund.md", true, undefined]]);
+  });
+
+  it("retries a missing skeptic without rerunning completed scenarios", async () => {
+    const dirs = projectDirs(); launch(dirs.base);
+    const before = judging({ skeptic: { status: "not-run", finding: "timeout" } });
+    const after = await defaultChunkJudge(input("2", dirs, { retryFrom: before }));
+    expect(fake.scoreCalls).toHaveLength(0);
+    expect(fake.skepticCalls).toBe(1);
+    expect(after.scenarios).toBe(before.scenarios);
+    expect(after.skeptic.status).toBe("holds");
+  });
+
+  it("does not pass a required scenario omitted from the scoring response", async () => {
+    const dirs = projectDirs(); launch(dirs.base);
+    fake.scoreOutcome = { kind: "proceed", reports: [report("02-checkout.md", 9)] };
+    const before = await defaultChunkJudge(input("2, 3", dirs));
+    const after = await defaultChunkJudge(input("2, 3", dirs, { retryFrom: before }));
+    expect(fake.scoreCalls[1].scenarioPaths.map(p => p.split(/[\\/]/).pop())).toEqual(["03-refund.md"]);
+    expect(after.scenarios).toMatchObject({ owed: true, reason: "no report returned for 03-refund.md" });
+  });
+
+  it("ends the scenario stage at ten minutes and still runs the skeptic", async () => {
+    const dirs = projectDirs(); launch(dirs.base);
+    vi.useFakeTimers();
+    try {
+      vi.mocked(scoreScenarioFiles).mockImplementationOnce(({ signal }) => new Promise(resolve => {
+        signal?.addEventListener("abort", () => resolve({ kind: "error", reason: "cancelled", harness: true }), { once: true });
+      }));
+      const judging = defaultChunkJudge(input("2", dirs));
+      await vi.advanceTimersByTimeAsync(10 * 60_000 - 1);
+      expect(fake.skepticCalls).toBe(0);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(await judging).toMatchObject({
+        scenarios: { status: "not-run", reason: expect.stringContaining("10-minute deadline"), owed: true },
+        skeptic: { status: "holds" },
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("runs the skeptic even when a scenario failed, so one retry carries both findings", async () => {
     const dirs = projectDirs(); launch(dirs.base);
     fake.scoreOutcome = { kind: "failures", reports: [report("02-checkout.md", 3)], failedReports: [] };
@@ -333,19 +384,43 @@ describe("the judge stage in the chunk review", () => {
     expect(amended.judging?.skeptic.status).toBe("holds");
   });
 
-  it("a judge that throws fails open, recorded as unverified", async () => {
+  it("halts as incomplete when the judge throws", async () => {
     const o = await review(CLEAN, async () => { throw new Error("playwright missing"); });
-    expect(o.action).toBe("proceed");
+    expect(o.action).toBe("halt");
+    expect(o.findings.at(-1)?.gate).toBe("review-incomplete");
     expect(o.judging?.skeptic).toEqual({ status: "not-run", finding: "the chunk judge crashed: playwright missing" });
     // Both of the judge's checks are owed, by name: until 2026-11-26 a crashed judge left no record the owner saw.
     expect(o.owed?.map((owed) => owed.check)).toEqual(["held-out scenarios", "skeptic review"]);
   });
 
-  it("a skeptic that never answered is owed; nothing due is not", async () => {
+  it("halts if the skeptic never answered; no scenarios due is not a failure", async () => {
     const o = await review(CLEAN, async () => judging({ skeptic: { status: "not-run", finding: "timed out" } }));
-    expect(o.action).toBe("proceed");
+    expect(o.action).toBe("halt");
     expect(o.owed).toEqual([{ check: "skeptic review", why: "the skeptic did not review it: timed out" }]);
     expect((await review(CLEAN, async () => judging({ scenarios: { status: "not-run", reason: "chunk 1 names no sealed scenario", scores: [] } }))).owed).toBeUndefined();
+  });
+
+  it("halts after one judge-only retry even when another scenario failed", async () => {
+    const j = judging({ skeptic: { status: "not-run", finding: "timed out" } });
+    j.scenarios.scores[0].passed = false;
+    const judge = vi.fn(async () => j);
+    const buildExec = vi.fn(noBuild);
+    const o = await review(CLEAN, judge, { buildExec });
+    expect(judge).toHaveBeenCalledTimes(2);
+    expect(judge).toHaveBeenLastCalledWith(expect.objectContaining({ projectDir: "/proj", retryFrom: j }));
+    expect(buildExec).toHaveBeenCalledTimes(1);
+    expect(o.action).toBe("halt");
+    expect(o.reasoning).toContain("after a judge-only retry");
+    expect(o.findings.map(f => f.gate)).toEqual(expect.arrayContaining(["chunk-scenarios", "review-incomplete"]));
+  });
+
+  it("hands genuine failures back only after missing evidence is recovered", async () => {
+    const complete = judging();
+    const judge = vi.fn(async () => complete).mockResolvedValueOnce(judging({ skeptic: { status: "not-run", finding: "timed out" } }));
+    expect((await review(CLEAN, judge)).action).toBe("proceed");
+    complete.scenarios.scores[0].passed = false;
+    judge.mockResolvedValueOnce(judging({ skeptic: { status: "not-run", finding: "timed out" } }));
+    expect((await review(CLEAN, judge)).action).toBe("push_back");
   });
 
   // The build-and-test check failed open with no record: a crash in it read

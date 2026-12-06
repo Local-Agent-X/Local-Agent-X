@@ -4,8 +4,7 @@
  * checkout and every worktree of it share one `repoKey` (the git common dir),
  * so an agent in `agent/ab12` and a chat in the main folder see each other.
  *
- * Read from disk, never by running git: a write call asks this for each of its
- * targets, so it must cost a few stats, cached per folder. A folder with no
+ * Read from disk, never by running git. A folder with no
  * git above it falls back to `fallbackRoot` (the session's project folder)
  * when the file is inside it; anything else is in no coordination space.
  */
@@ -21,9 +20,6 @@ export interface RepoPlace {
   /** The file's path inside that checkout, `/`-separated. */
   rel: string;
 }
-
-const checkoutCache = new Map<string, { repoKey: string; checkout: string } | null>();
-const CACHE_CAP = 2_000;
 
 function realOrSelf(p: string): string {
   try { return realpathSync.native(p); } catch { return p; }
@@ -51,21 +47,17 @@ function commonDirOf(dotGit: string): string | null {
 }
 
 function checkoutOf(dir: string): { repoKey: string; checkout: string } | null {
-  const cached = checkoutCache.get(dir);
-  if (cached !== undefined) return cached;
-  let found: { repoKey: string; checkout: string } | null = null;
+  // The build harness reuses worktree paths, even across different repos.
+  // A folder path is not a stable cache key for its Git identity.
   for (let cur = dir; ; cur = dirname(cur)) {
     const dotGit = join(cur, ".git");
     if (existsSync(dotGit)) {
       const common = commonDirOf(dotGit);
-      if (common) found = { repoKey: keyOf(common), checkout: realOrSelf(cur) };
-      break;
+      return common ? { repoKey: keyOf(common), checkout: realOrSelf(cur) } : null;
     }
     if (dirname(cur) === cur) break;
   }
-  if (checkoutCache.size >= CACHE_CAP) checkoutCache.clear();
-  checkoutCache.set(dir, found);
-  return found;
+  return null;
 }
 
 function within(root: string, p: string): string | null {
@@ -89,9 +81,4 @@ export function locateInRepo(absPath: string, fallbackRoot?: string): RepoPlace 
   const root = realOrSelf(fallbackRoot);
   const rel = within(root, target);
   return rel ? { repoKey: `dir:${keyOf(root)}`, checkout: root, rel } : null;
-}
-
-/** Test seam: forget what folders were placed in. */
-export function _resetRepoLocateCacheForTest(): void {
-  checkoutCache.clear();
 }

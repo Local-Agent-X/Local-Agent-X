@@ -139,6 +139,15 @@ function addAgentFeed(agent) {
 function _setAgentStatus(rec, status) {
   rec.status = status;
   if (isTerminalStatus(status) && !rec.endedAt) rec.endedAt = Date.now();
+  if (!isTerminalStatus(status)) { delete rec.endedAt; delete rec.haltReason; }
+}
+
+function setWorkerFeedText(el, text) {
+  if (!el || el.textContent === text) return;
+  var top = el.scrollTop;
+  var follow = el.clientHeight > 0 && el.scrollHeight - top - el.clientHeight < 40;
+  el.textContent = text;
+  el.scrollTop = follow ? el.scrollHeight : top;
 }
 
 // An update changes a card that exists; it never makes one. Cards come from
@@ -152,6 +161,10 @@ function updateAgentFeed(agentId, update) {
   if (!existing) return;
   existing.seenAt = Date.now();
   if (update.status && update.status !== existing.status) { _setAgentStatus(existing, update.status); statusChanged = true; }
+  if (typeof update.retrying === 'boolean' && update.retrying !== existing.retrying) {
+    existing.retrying = update.retrying;
+    statusChanged = true;
+  }
   // Two streams kept separate so the detail renders them like main chat:
   //   streamText — the worker's LLM text deltas (worker_stream events)
   //   output     — tool-call / lifecycle traces (bg_op_progress, queued,
@@ -161,6 +174,10 @@ function updateAgentFeed(agentId, update) {
   if (update.name) existing.name = update.name;
   if (update.role) existing.role = update.role;
   if (update.resultUrl) existing.resultUrl = update.resultUrl;
+  if (update.haltReason && existing.haltReason !== update.haltReason) {
+    existing.haltReason = update.haltReason;
+    statusChanged = true;
+  }
   // sessionId + lastActivityMs feed the reconnect replay in chat-ws.js and
   // the stall badge: sessionId is set-once, lastActivityMs bumps per signal.
   if (update.sessionId && !existing.sessionId) existing.sessionId = update.sessionId;
@@ -188,22 +205,10 @@ function updateAgentFeed(agentId, update) {
   // targeted write that leaves the user's scroll and open details alone.
   if (!card || statusChanged) { _renderAgentFeedsList(); return; }
   if (update.streamText) {
-    var textEl = card.querySelector('.worker-text');
-    if (textEl) {
-      // Only auto-scroll while the user is pinned near the bottom; a reader
-      // who scrolled up keeps their place.
-      var atBottom = (textEl.scrollHeight - textEl.scrollTop - textEl.clientHeight) < 40;
-      textEl.textContent = existing.streamText || '';
-      if (atBottom) textEl.scrollTop = textEl.scrollHeight;
-    }
+    setWorkerFeedText(card.querySelector('.worker-text'), existing.streamText || '');
   }
   if (update.output) {
-    var toolsBody = card.querySelector('.worker-tools-body');
-    if (toolsBody) {
-      var atBottomT = (toolsBody.scrollHeight - toolsBody.scrollTop - toolsBody.clientHeight) < 40;
-      toolsBody.textContent = existing.output || '';
-      if (atBottomT) toolsBody.scrollTop = toolsBody.scrollHeight;
-    }
+    setWorkerFeedText(card.querySelector('.worker-tools-body'), existing.output || '');
     var countEl = card.querySelector('.worker-tools-count');
     var lines = (existing.output || '').split('\n').filter(function(l) { return l.trim().length > 0; });
     if (countEl) countEl.textContent = String(lines.length);
@@ -339,9 +344,22 @@ function _shownAgentFeeds() {
 function _renderAgentFeedsList() {
   var list = document.getElementById('agent-feeds-list');
   if (!list) return;
+  var listTop = list.scrollTop;
+  var workerScroll = new Map();
+  list.querySelectorAll('.worker-text, .worker-tools-body').forEach(function(el) {
+    if (!el.clientHeight) return;
+    var card = el.closest('.agent-feed-card');
+    var key = card.id + ':' + el.className;
+    workerScroll.set(key, el.scrollHeight - el.scrollTop - el.clientHeight < 40 ? 'end' : el.scrollTop);
+  });
   jobsViewState.chatLabel = typeof agentFeedChatLabel === 'function' ? agentFeedChatLabel : null;
   jobsViewState.areas = typeof workClaimAreasByOp === 'function' ? workClaimAreasByOp() : null;
   list.innerHTML = renderBackgroundTasks(_shownAgentFeeds(), jobsViewState, Date.now());
+  if (workerScroll.size) list.querySelectorAll('.worker-text, .worker-tools-body').forEach(function(el) {
+    var saved = workerScroll.get(el.closest('.agent-feed-card').id + ':' + el.className);
+    if (saved !== undefined) el.scrollTop = saved === 'end' ? el.scrollHeight : saved;
+  });
+  list.scrollTop = listTop;
   // Animate only jobs and tasks that are new this rebuild.
   var fresh = Array.from(list.querySelectorAll('.job, .job-task')).filter(function(el) {
     var key = el.getAttribute('data-job-id') || el.getAttribute('data-agent-row');

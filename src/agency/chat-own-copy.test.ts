@@ -7,7 +7,6 @@ import type { Op } from "../ops/types.js";
 import { anchorOwnCopy, leaveOwnCopy, mergeOwnCopy, ownCopyFolder, ownCopyOf, startOwnCopy, _setOwnCopyFileForTest } from "./chat-own-copy.js";
 import { recordClaims, _resetWorkClaimsForTest, _setWorkClaimsForTest } from "./work-claims.js";
 import { _resetHandoverNotesForTest, _setHandoverNotesForTest } from "./handover-notes.js";
-import { _resetRepoLocateCacheForTest } from "./repo-locate.js";
 import { otherAgentsSection, _resetOtherAgentsBlockForTest } from "./other-agents-block.js";
 
 let repo: string;
@@ -31,7 +30,7 @@ beforeEach(() => {
   g(repo, "config", "core.autocrlf", "false");
   commit(repo, "app.ts", "one\ntwo\nthree\n", "base");
   _setOwnCopyFileForTest(join(root, "session-worktrees.json"));
-  _resetRepoLocateCacheForTest(); _resetOtherAgentsBlockForTest();
+  _resetOtherAgentsBlockForTest();
   _setWorkClaimsForTest({ dir: join(root, "holders"), readOp: (id) => ({ id, lane: "interactive", status: "completed", task: "t" }) as unknown as Op });
   _setHandoverNotesForTest({ dir: join(root, "notes") });
 });

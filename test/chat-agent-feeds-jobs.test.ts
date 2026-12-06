@@ -96,6 +96,34 @@ describe("jobPhases / jobIsFinished", () => {
 });
 
 describe("renderBackgroundTasks", () => {
+  it("keeps failed attempts and probe timeouts in neutral activity while the build retries", () => {
+    const map = {
+      root: root({ retrying: true, output: "Chunk 1 sent back for review findings" }),
+      a: worker("a", { status: "failed", output: "Worker timed out" }),
+      probe: worker("probe", { parentOpId: undefined, status: "activity", output: "read (access blocked)\nReport timed out" }),
+    };
+    const view = toEl(api.renderBackgroundTasks(map, {}, NOW));
+    expect(view.textContent).toContain("Retrying automatically");
+    expect(view.textContent).toContain("Earlier attempts");
+    expect(view.textContent).toContain("Activity log");
+    expect(view.querySelector(".job-table")?.getAttribute("style")).toBe("display:none");
+    expect(view.querySelector(".job-finished-list")?.getAttribute("style")).toBe("display:none");
+    expect(view.textContent).toContain("Report timed out");
+    expect(view.querySelector(".failed, .needs-attention")).toBeNull();
+  });
+
+  it.each([false, true])("shows a real build halt above the Finished drawer (has children: %s)", (withChild) => {
+    const map = {
+      root: root({ status: "failed", haltReason: "Baseline could not be created", output: "Resume after fixing the issue" }),
+      ...(withChild ? { a: worker("a", { status: "failed" }) } : {}),
+    };
+    const view = toEl(api.renderBackgroundTasks(map, {}, NOW));
+    const card = view.querySelector(".job-task.failed, .job.needs-attention");
+    expect(card?.textContent).toContain("Build stopped · Action needed");
+    expect(card?.textContent).toContain("Baseline could not be created");
+    expect(card?.closest(".job-finished")).toBeNull();
+  });
+
   it("renders a running job: header roll-up, one row per worker with model, tokens and time", () => {
     const map = { root: root(), a: worker("a"), b: worker("b", { status: "queued #2", startedAt: undefined, totalTokens: 0 }) };
     const el = toEl(api.renderBackgroundTasks(map, {}, NOW));

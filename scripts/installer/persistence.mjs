@@ -1,4 +1,4 @@
-import { mkdirSync } from "node:fs";
+import { existsSync, mkdirSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { writeDurableJson } from "./checkpoint.mjs";
@@ -18,6 +18,14 @@ export function persistInstallOutcome(context, desktop) {
       });
       reporter.ok(`Recorded installed source commit ${installedCommit.slice(0, 7)}`);
     } catch (error) { reporter.warn(`Couldn't record installed source commit: ${error.message}`); }
+  }
+  if (env.LAX_INSTALL_MANUAL_REPORTS === "1") {
+    try {
+      mutateInstallerDataRoot(context, ["manual-reports.json"], () => {
+        const path = join(dataDirectory, "manual-reports.json");
+        if (!existsSync(path)) writeDurableJson(path, { enabled: true });
+      });
+    } catch (error) { reporter.warn(`Couldn't save manual reporting preference: ${error.message}`); }
   }
   let reportSaved = false;
   try {

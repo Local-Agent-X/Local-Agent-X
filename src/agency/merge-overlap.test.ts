@@ -7,7 +7,7 @@ import type { Op } from "../ops/types.js";
 import { findMergeOverlaps, noteMerged, overlapSummary, type MergeFacts } from "./merge-overlap.js";
 import { recordClaims, _resetWorkClaimsForTest, _setWorkClaimsForTest } from "./work-claims.js";
 import { notesSince, _resetHandoverNotesForTest, _setHandoverNotesForTest } from "./handover-notes.js";
-import { locateInRepo, _resetRepoLocateCacheForTest } from "./repo-locate.js";
+import { locateInRepo } from "./repo-locate.js";
 
 let repo: string;
 let wt: string;
@@ -32,7 +32,6 @@ beforeEach(() => {
   commit(repo, "shared.ts", "a\nb\nc\nd\ne\nf\ng\nh\n", "base");
   commit(repo, "solo.ts", "one\n", "solo");
   g(repo, "worktree", "add", "-q", "-b", "agent/a1", wt);
-  _resetRepoLocateCacheForTest();
   _setWorkClaimsForTest({ dir: join(root, "holders"), readOp: (id) => ({ id, lane: "interactive", status: "running", task: "tune shared", canonical: { leaseExpiresAt: new Date(Date.now() + 60_000).toISOString() } }) as unknown as Op });
   _setHandoverNotesForTest({ dir: join(root, "notes") });
 });

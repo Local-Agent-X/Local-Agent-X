@@ -8,7 +8,6 @@ import type { ToolCallContext } from "./context.js";
 import { claimClashGate, recordWrittenClaims, _resetClaimClashGateForTest } from "./claim-clash-gate.js";
 import { findClashes, recordClaims, _resetWorkClaimsForTest, _setWorkClaimsForTest } from "../agency/work-claims.js";
 import { _resetHandoverNotesForTest, _setHandoverNotesForTest } from "../agency/handover-notes.js";
-import { _resetRepoLocateCacheForTest } from "../agency/repo-locate.js";
 import { _resetTreeChangesForTest, _setSlowStatusMsForTest, changedSinceLastLook, baselineTree } from "../agency/tree-changes.js";
 import { clearSessionWorkRoot, setSessionWorkRoot } from "../workspace/paths.js";
 
@@ -28,7 +27,7 @@ beforeEach(() => {
   writeFileSync(join(repo, "dirty-before.ts"), "v1\n");
   g("add", "-A"); g("commit", "-q", "-m", "base");
   writeFileSync(join(repo, "dirty-before.ts"), "v2 — edited before the agent ran anything\n");
-  _resetRepoLocateCacheForTest(); _resetClaimClashGateForTest(); _resetTreeChangesForTest();
+  _resetClaimClashGateForTest(); _resetTreeChangesForTest();
   // These tests are about which changes are found and credited, not the
   // slow-status skip, which a loaded machine trips (its own test is below).
   _setSlowStatusMsForTest(Number.POSITIVE_INFINITY);

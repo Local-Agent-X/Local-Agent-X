@@ -1,11 +1,14 @@
 import type { RouteHandler } from "../../server-context.js";
-import { jsonResponse } from "../../server-utils.js";
+import { jsonResponse, safeParseBody } from "../../server-utils.js";
 import { getToolStats, getToolSuccessRate, getRecentFailures } from "../../tool-tracker.js";
 import { getCrashReport, getTopCrashPatterns } from "../../crash-analytics.js";
 import { runStartupTests } from "../../startup-test.js";
 
 export const handleDiagnosticsRoutes: RouteHandler = async (method, url, req, res, ctx, _role) => {
   const json = (status: number, data: unknown) => jsonResponse(res, status, data, req);
+  if (url.pathname === "/api/manual-reports" || url.pathname.startsWith("/api/manual-reports/")) {
+    return handleManualReports(method, url, req, res, ctx, _role);
+  }
 
   // Tool stats
   if (method === "GET" && url.pathname === "/api/tools/stats") {
@@ -126,6 +129,38 @@ export const handleDiagnosticsRoutes: RouteHandler = async (method, url, req, re
   return false;
 };
 
+const handleManualReports: RouteHandler = async (method, url, req, res, ctx, role) => {
+  const json = (status: number, data: unknown) => jsonResponse(res, status, data, req);
+  if (role !== "operator") { json(403, { error: "Only the owner can manage reports." }); return true; }
+  const reports = await import("../../manual-reports.js");
+  if (method === "GET" && url.pathname === "/api/manual-reports") {
+    json(200, reports.manualReportOptions()); return true;
+  }
+  if (method !== "POST") return false;
+  const body = await safeParseBody(req);
+  if (!body || Array.isArray(body)) { json(400, { error: "Invalid report request." }); return true; }
+  if (url.pathname === "/api/manual-reports" && typeof body.enabled === "boolean") {
+    reports.setManualReportsEnabled(body.enabled);
+    ctx.broadcastAll({ type: "settings_changed", settings: { manualReports: true } });
+    json(200, reports.manualReportOptions()); return true;
+  }
+  if (url.pathname === "/api/manual-reports/preview" && typeof body.eventId === "string") {
+    const preview = reports.previewManualReport(body.eventId, body.possibleFalseAlarm === true);
+    if (preview) json(200, preview);
+    else json(409, { error: "Enable manual reports and select an available event." });
+    return true;
+  }
+  if (url.pathname === "/api/manual-reports/send" && typeof body.draftId === "string") {
+    const result = await reports.sendManualReport(body.draftId);
+    if (result === "sent") {
+      ctx.broadcastAll({ type: "settings_changed", settings: { manualReportSent: true } });
+      json(200, { sent: true });
+    } else if (result === "invalid") json(409, { error: "This preview expired or reporting was turned off. Preview the report again." });
+    else json(502, { error: "The server did not confirm receipt. Preview again to retry." });
+    return true;
+  }
+  json(400, { error: "Invalid report request." }); return true;
+};
 
 /** Where the tokens went: the most expensive recent runs and what drove each
  *  (usage-report/). GETs that read op records; nothing changes. */

@@ -25,7 +25,7 @@ src/canonical-loop/adapters/openai-compat.ts#OpenAICompatAdapter.runTurn 107
 src/canonical-loop/chat-runner/event-pump.ts#subscribeOpEvents:callback 122
 src/canonical-loop/session-bridge-observer.ts#recordCanonicalEventWithSink 153
 src/canonical-loop/turn-loop/decide-outcome.ts#decideTurnOutcome 107
-src/canonical-loop/worker.ts#drive 184
+src/canonical-loop/worker.ts#drive 183
 src/config.ts#loadConfig 132
 src/mcp-client/manifest.ts#assessMcpManifest 118
 src/memory/index-schema-migrations.ts#db.transaction:callback 259

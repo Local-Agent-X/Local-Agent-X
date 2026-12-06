@@ -59,6 +59,8 @@ export interface SkepticInput {
   /** What earlier reviews sent this chunk back for. Set, this review is a
    *  recheck of those findings (skeptic-bar.ts recheckBlock). */
   earlierFindings?: readonly string[];
+  /** Independent scenario results already obtained for this attempt. */
+  scenarioEvidence?: string;
   /** The tree the chunk was built in (its worktree on the parallel path). */
   projectDir: string;
   /** How long the skeptic may go silent before it counts as hung (default 15 min). */
@@ -71,9 +73,10 @@ export interface SkepticInput {
 /** A skeptic gets a shorter leash than a builder: it reads and runs probes, it
  *  does not build, so 15 minutes with no output or tool call means it hung. */
 const SKEPTIC_SILENCE_LIMIT_MS = 15 * 60_000;
+const SKEPTIC_WALL_LIMIT_MS = 5 * 60_000;
 const MAX_REPORT_CHARS = 4_000;
 
-export function buildSkepticTask(input: Pick<SkepticInput, "chunk" | "claim" | "preSha" | "earlierFindings">): string {
+export function buildSkepticTask(input: Pick<SkepticInput, "chunk" | "claim" | "preSha" | "earlierFindings" | "scenarioEvidence">): string {
   const { chunk } = input;
   const earlier = (input.earlierFindings ?? []).filter((f) => f.trim());
   const recheck = earlier.length > 0;
@@ -85,6 +88,10 @@ export function buildSkepticTask(input: Pick<SkepticInput, "chunk" | "claim" | "
     `Slice: ${chunk.slice || "(none stated)"}\n\n` +
     `Done when:\n${chunk.doneWhen || "(none stated)"}\n\n` +
     `## The builder's claim (its final report)\n\n${report}\n\n` +
+    (input.scenarioEvidence ? `## Independent scenario check for this attempt\n\n${input.scenarioEvidence}\n` +
+      `These are the harness's results, not the builder's claims. The harness owns the scenario gate. ` +
+      `Do not ask the builder to produce these scores or treat the sealed files being inaccessible to you as a defect. ` +
+      `Still reproduce any independent defect you find in the app.\n\n` : "") +
     (finishFix ? FINISH_FIX_BAR_BLOCK : "") +
     (recheck ? recheckBlock(earlier) : "") +
     `## The change\n\n` +
@@ -125,14 +132,17 @@ const MAX_FOLLOW_UPS = 12;
 const SKEPTIC_ATTEMPTS = 2;
 
 export async function runChunkSkeptic(input: SkepticInput): Promise<SkepticVerdict> {
-  let verdict = await askSkeptic(input);
+  const endsAt = Date.now() + SKEPTIC_WALL_LIMIT_MS;
+  let verdict = await askSkeptic(input, SKEPTIC_WALL_LIMIT_MS);
   for (let attempt = 1; attempt < SKEPTIC_ATTEMPTS && verdict.status === "not-run" && !input.signal?.aborted; attempt++) {
-    verdict = await askSkeptic(input);
+    const remaining = endsAt - Date.now();
+    if (remaining <= 0) break;
+    verdict = await askSkeptic(input, remaining);
   }
   return verdict;
 }
 
-async function askSkeptic(input: SkepticInput): Promise<SkepticVerdict> {
+async function askSkeptic(input: SkepticInput, deadlineMs: number): Promise<SkepticVerdict> {
   // The probe folder is the skeptic's own: gone when it finishes, so no probe
   // reaches the chunk's commit or the next reviewer, and one a review that
   // never finished left behind is gone before this one starts. A folder of
@@ -147,6 +157,7 @@ async function askSkeptic(input: SkepticInput): Promise<SkepticVerdict> {
       title: isFinishFixChunk(input.chunk) ? `Skeptic: ${input.chunk.title}` : `Skeptic: chunk ${input.chunk.number}, ${input.chunk.title}`,
       projectDir: input.projectDir,
       silenceLimitMs: input.silenceLimitMs ?? SKEPTIC_SILENCE_LIMIT_MS,
+      deadlineMs,
       signal: input.signal,
       parentSessionId: input.parentSessionId,
       parentOpId: input.parentOpId,

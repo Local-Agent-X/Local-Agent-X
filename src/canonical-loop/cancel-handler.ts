@@ -45,7 +45,7 @@ export interface CancelTracker {
   off: () => void;
 }
 
-export function startCancelTracker(op: Op, adapter: Adapter): CancelTracker {
+export function startCancelTracker(op: Op, adapter: Adapter, onCancel?: () => void): CancelTracker {
   const tracker: CancelTracker = { cancelled: false, abortDone: null, off: () => { /* no-op */ } };
   tracker.off = subscribeOpSignals(op.id, (s) => {
     if (s.kind !== "cancel" || tracker.cancelled) return;
@@ -53,6 +53,7 @@ export function startCancelTracker(op: Op, adapter: Adapter): CancelTracker {
     // Transition to cancelling immediately on signal receipt — PRD §13
     // says cancel is mid-stream and not deferred to a turn boundary.
     safeTransition(op, "cancelling", "cancel_requested");
+    onCancel?.();
     tracker.abortDone = abortWithTimeout(adapter);
   });
   return tracker;

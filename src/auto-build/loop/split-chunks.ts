@@ -30,7 +30,7 @@ const planIn = (tree: string): string => join(tree, "spec", "plan.md");
 export function appendSplitChunks(tree: string, chunk: ParsedChunk, parts: SplitPart[]): number[] | null {
   const path = planIn(tree);
   if (!existsSync(path)) return null;
-  const taken = new Set(parsePlanFile(path).chunks.map((c) => c.number));
+  const taken = new Set(parsePlanFile(path, { resumeLegacy: true }).chunks.map((c) => c.number));
   const numbers: number[] = [];
   for (let n = chunk.number * 100 + 1; numbers.length < parts.length; n++) if (!taken.has(n)) numbers.push(n);
   // Line breaks would end a plan bullet; every other space is the lead's own.
@@ -53,7 +53,7 @@ export function splitOffsToBuild(opts: LoopOptions, result: LoopResult): { plan:
   const known = new Set(opts.plan.chunks.map((c) => c.number));
   let grown: ParsedPlan;
   try {
-    grown = parsePlanFile(opts.planPath);
+    grown = parsePlanFile(opts.planPath, { resumeLegacy: true });
   } catch {
     // A plan that no longer parses grew nothing this run can build; the run
     // ends on the plan it started with, and a resume reports the parse error.

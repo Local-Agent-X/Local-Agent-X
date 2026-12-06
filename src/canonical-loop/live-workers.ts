@@ -16,6 +16,7 @@ import { isSidebarSuppressedOpType } from "./session-bridge-extractors.js";
 import { readOp } from "../ops/op-store.js";
 import { getSessionForOp, getTaskForOp } from "../ops/session-bridge.js";
 import type { Op } from "../ops/types.js";
+import { DELEGATED_OP_LABEL } from "../ops/op-types.js";
 
 export type SuspendedWorkerStatus = "paused" | "blocked" | "stalled";
 
@@ -35,9 +36,9 @@ export function suspensionLine(op: Op | null | undefined): string {
 
 /** What a committed turn did: its tool names, each flagged if it failed, or
  *  "thinking" for a turn with no tools. */
-export function turnProgressLine(turnIdx: number, tools: { tool: string; status?: string }[]): string {
+export function turnProgressLine(turnIdx: number, tools: { tool: string; status?: string }[], wallProbe = false): string {
   const summary = tools.length > 0
-    ? tools.map((t) => (isDispatchFailure(t.status) ? `${t.tool} ✗` : t.tool)).join(", ")
+    ? tools.map((t) => wallProbe && t.status === "blocked" ? `${t.tool} (access blocked)` : isDispatchFailure(t.status) ? `${t.tool} ✗` : t.tool).join(", ")
     : "thinking";
   return `✓ turn ${turnIdx} · ${summary}`;
 }
@@ -63,6 +64,7 @@ export function listLiveWorkers(): LiveWorker[] {
     if (!sessionId) continue;
     const op = readOp(active.opId);
     if (!op || (op.type && isSidebarSuppressedOpType(op.type))) continue;
+    const wallProbe = op.type === DELEGATED_OP_LABEL.holdoutWallProbe;
 
     const status = active.state === "queued" ? "queued" : active.state === "paused" ? suspendedWorkerStatus(op) : "running";
     let lastLine: string | undefined;
@@ -70,14 +72,14 @@ export function listLiveWorkers(): LiveWorker[] {
       lastLine = suspensionLine(op);
     } else {
       const turn = readLatestOpTurn(active.opId);
-      if (turn) lastLine = turnProgressLine(turn.turnIdx, turn.toolCallSummary);
+      if (turn) lastLine = turnProgressLine(turn.turnIdx, turn.toolCallSummary.map(t => ({ tool: t.tool, status: t.resultStatus })), wallProbe);
     }
     const usage = aggregateOpUsage(active.opId);
 
     out.push({
       opId: active.opId,
       sessionId,
-      task: getTaskForOp(active.opId) ?? op.task ?? "",
+      task: wallProbe ? "Sealed-test access check" : getTaskForOp(active.opId) ?? op.task ?? "",
       status,
       ...(op.type ? { opType: op.type } : {}),
       ...(op.parentOpId ? { parentOpId: op.parentOpId } : {}),

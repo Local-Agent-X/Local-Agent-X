@@ -26,8 +26,8 @@ const FIRST_READ_WINDOW_MS = 24 * 60 * 60_000;
 const lastRead = new Map<string, string>();
 
 /** The repos `sessionId` works in: where it holds claims, and its project folder's. */
-export function reposOfSession(sessionId: string): string[] {
-  const keys = new Set(holdersOfSession(sessionId).map((h) => h.repoKey));
+export function reposOfSession(sessionId: string, holders = holdersOfSession(sessionId)): string[] {
+  const keys = new Set(holders.map((h) => h.repoKey));
   const root = sessionWorkRootOf(sessionId);
   if (root) {
     const place = locateInRepo(join(root, ".other-agents"), root);

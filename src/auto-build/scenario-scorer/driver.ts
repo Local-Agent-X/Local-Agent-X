@@ -23,7 +23,7 @@
  */
 
 import { type Page, type Request } from "playwright";
-import type { ParsedScenario, ScoreStep, ScoreStepStatus } from "./types.js";
+import type { ParsedScenario, ScoreStep, ScoreStepStatus, StepExecution } from "./types.js";
 import { chooseStepAction, type StepActionPlan } from "./step-planner.js";
 import { openPageWithConsoleCapture } from "./smoke.js";
 import { readVisiblePage } from "./page-reading.js";
@@ -50,10 +50,13 @@ export async function driveScenario(opts: DriverOptions): Promise<DriverTrace> {
   let opened: Awaited<ReturnType<typeof openPageWithConsoleCapture>> | null = null;
   const stepResults: ScoreStep[] = [];
   const stepScreenshots: string[] = [];
+  const closePage = () => { void opened?.page.close().catch(() => {}); };
 
   try {
     opened = await openPageWithConsoleCapture();
+    opts.signal?.throwIfAborted();
     const page = opened.page;
+    opts.signal?.addEventListener("abort", closePage, { once: true });
     const width = scenarioWindowWidth(opts.scenario);
     if (width) await page.setViewportSize({ width, height: width < 768 ? 800 : 900 }).catch(() => {});
 
@@ -91,7 +94,7 @@ export async function driveScenario(opts: DriverOptions): Promise<DriverTrace> {
       currentStepIndex = i + 1;
       const stepText = opts.scenario.steps[i];
 
-      const ran = await runStep(page, stepText, opts.scenario.title, currentStepIndex);
+      const ran = await runStep(page, stepText, opts.scenario.title, currentStepIndex, chooseStepAction, opts.signal);
       const pageAfter = await pageTextAfter(page);
       stepScreenshots.push(await page.screenshot({ type: "jpeg", quality: 60, fullPage: false }).then((b) => b.toString("base64"), () => ""));
       stepResults.push({
@@ -105,6 +108,7 @@ export async function driveScenario(opts: DriverOptions): Promise<DriverTrace> {
       if (ran.status === "fail") break; // halt scenario on a hard failure
     }
 
+    opts.signal?.throwIfAborted();
     const finalScreenshot = await page.screenshot({ type: "png", fullPage: false }).catch(() => Buffer.alloc(0));
     return {
       steps: stepResults,
@@ -113,6 +117,7 @@ export async function driveScenario(opts: DriverOptions): Promise<DriverTrace> {
       stepScreenshots,
     };
   } finally {
+    opts.signal?.removeEventListener("abort", closePage);
     if (opened) await opened.close();
   }
 }
@@ -132,46 +137,53 @@ export const MAX_ACTIONS_PER_STEP = 6;
 export async function runStep(
   page: Page, stepText: string, scenarioContext: string, stepNumber: number,
   plan: typeof chooseStepAction = chooseStepAction,
-): Promise<{ action: string; outcome: string; status: ScoreStepStatus }> {
+  signal?: AbortSignal,
+): Promise<StepExecution & { action: string }> {
   const actions: string[] = [];
   const outcomes: string[] = [];
   let status: ScoreStepStatus = "ok";
   let reminded = false;
+  let finished = false;
   for (let n = 0; n < MAX_ACTIONS_PER_STEP; n++) {
+    signal?.throwIfAborted();
     let next: StepActionPlan;
     try {
       const snapshot = await takeSnapshot(page);
       const taken = actions.map((a, i) => `${a}: ${outcomes[i]}`);
-      next = await plan({ stepText, snapshot, scenarioContext, stepNumber, actionsTaken: taken });
+      next = await plan({ stepText, snapshot, scenarioContext, stepNumber, actionsTaken: taken, signal });
       // "Type the question and send it": the planner typed, said done, and
       // the question was never sent; twice in one phase (Shop Helper,
       // 2026-11-29). A step that names a send, save or submit after a fill
       // is asked once more for it.
       if (next.action === "done" && !reminded && endsBeforeItsSend(stepText, actions)) {
         reminded = true;
-        next = await plan({ stepText, snapshot, scenarioContext, stepNumber, actionsTaken: [...taken, "(not done yet: the step also says to send, save or submit what was typed; take that action now)"] });
+        next = await plan({ stepText, snapshot, scenarioContext, stepNumber, signal, actionsTaken: [...taken, "(not done yet: the step also says to send, save or submit what was typed; take that action now)"] });
       }
     } catch (e) {
-      return { action: [...actions, "(LLM step-planner failed)"].join("; "), outcome: [...outcomes, (e as Error).message].join("; "), status: "fail" };
+      const message = (e as Error).message;
+      return { action: [...actions, "(LLM step-planner failed)"].join("; "), outcome: [...outcomes, message].join("; "), status: "fail", driverError: `step planner: ${message}` };
     }
     if (next.action === "done") {
-      if (actions.length === 0) return { action: "done", outcome: "the planner found nothing to do", status: "skipped" };
+      if (actions.length === 0) return { action: "done", outcome: "the planner found nothing to do", status: "fail", driverError: "planner ended a step before taking any action" };
+      finished = true;
       break;
     }
     const before = next.action === "click" || next.action === "fill" ? (await readVisiblePage(page)).text : null;
     const ran = await executePlan(page, next);
     actions.push(next.action + (next.selector ? ` → ${next.selector}` : ""));
     outcomes.push(before === null || ran.status === "fail" ? ran.outcome : `${ran.outcome}${appeared(before, (await readVisiblePage(page)).text)}`);
-    if (ran.status === "fail") return { action: actions.join("; "), outcome: outcomes.join("; "), status: "fail" };
+    if (ran.status === "fail") return { ...ran, action: actions.join("; "), outcome: outcomes.join("; ") };
     if (ran.status === "warn") status = "warn";
     // A step that is not driveable is one action on its own. A check is not:
     // a step can name several ("the editor shows, and the footer reads X"),
     // and ending the step at the first left the rest unverified.
     if (next.action === "skip") {
       if (actions.length === 1) status = ran.status;
+      finished = true;
       break;
     }
   }
+  if (!finished) return { action: actions.join("; "), outcome: outcomes.join("; "), status: "fail", driverError: "planner exceeded the action limit without completing the step" };
   return { action: actions.join("; "), outcome: outcomes.join("; "), status };
 }
 

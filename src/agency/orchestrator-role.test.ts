@@ -11,7 +11,6 @@ import {
 import { leaveOwnCopy, ownCopyOf, _setOwnCopyFileForTest } from "./chat-own-copy.js";
 import { recordClaims, _resetWorkClaimsForTest, _setWorkClaimsForTest } from "./work-claims.js";
 import { notesSince, _resetHandoverNotesForTest, _setHandoverNotesForTest } from "./handover-notes.js";
-import { _resetRepoLocateCacheForTest } from "./repo-locate.js";
 import { otherAgentsSection, _resetOtherAgentsBlockForTest } from "./other-agents-block.js";
 import { modelPinFromArg } from "../agents/spawn-model.js";
 
@@ -30,7 +29,7 @@ beforeEach(() => {
   g("add", "-A"); g("commit", "-q", "-m", "base");
   _setOrchestratorFileForTest(join(root, "orchestrators.json"));
   _setOwnCopyFileForTest(join(root, "session-worktrees.json"));
-  _resetRepoLocateCacheForTest(); _resetOtherAgentsBlockForTest();
+  _resetOtherAgentsBlockForTest();
   _setWorkClaimsForTest({ dir: join(root, "holders"), readOp: (id) => ({ id, lane: id.startsWith("op-w") ? "agent" : "interactive", status: "running", task: `task of ${id}`, canonical: { leaseExpiresAt: live() } }) as unknown as Op });
   _setHandoverNotesForTest({ dir: join(root, "notes") });
   repoKey = repoKeyOfFolder(repo)!;

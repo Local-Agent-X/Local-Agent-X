@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, readdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Op } from "../ops/types.js";
-import { locateInRepo, _resetRepoLocateCacheForTest } from "./repo-locate.js";
+import { locateInRepo } from "./repo-locate.js";
 import {
   CHAT_IDLE_HOLD_MS, RECENT_MS, WORKER_START_GRACE_MS, findClashes, liveHolders, noteSessionOp, recordClaims, touchHolders,
   _resetWorkClaimsForTest, _setWorkClaimsForTest,
@@ -41,7 +41,6 @@ beforeEach(() => {
   makeRepo();
   clock = Date.parse("2026-11-09T12:00:00Z");
   ops.clear();
-  _resetRepoLocateCacheForTest();
   _setWorkClaimsForTest({ dir: holders, clock: () => clock, readOp: (id) => (ops.get(id) as Op) ?? null });
 });
 afterEach(() => _resetWorkClaimsForTest());

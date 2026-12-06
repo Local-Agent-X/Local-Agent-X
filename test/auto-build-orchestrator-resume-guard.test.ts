@@ -15,7 +15,7 @@
  */
 
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { execFileSync } from "node:child_process";
 import { join } from "node:path";
@@ -183,6 +183,28 @@ describe("computeResumeWindow (AB-8)", () => {
 // ── AB-8 through the resume path ─────────────────────────────────────────
 
 describe("autoResumeOrchestrations — window clamp (AB-8)", () => {
+  it("resumes the last chunk of an older zero-based plan without rewriting it", () => {
+    const dir = seedProject({ totalChunks: 4, startingChunkOverride: 1, maxChunks: null, resumeAtChunk: 4 });
+    const saved = state.read(dir)!;
+    const legacy = Array.from({ length: 4 }, (_, n) => [
+      `## Chunk ${n} — Feature ${n}`,
+      "- **Kind:** leaf",
+      `- **Covers:** Implement and verify feature ${n}.`,
+      `- **Depends on:** ${n ? `Chunk ${n - 1}` : "nothing"}`,
+      `- **Scenarios:** ${n === 3 ? "all 7 (regression)" : n + 1}`,
+      "",
+    ].join("\n")).join("\n");
+    writeFileSync(saved.planPath, legacy);
+    mockRegistry = [{ projectDir: dir, opId: saved.opId, sessionId: saved.sessionId, registeredAt: saved.startedAt }];
+    expect(autoResumeOrchestrations().resumed).toBe(1);
+    expect(startSpy.mock.calls[0][0]).toMatchObject({
+      startingChunk: 4,
+      plan: { chunks: [{ number: 1 }, { number: 2 }, { number: 3 }, {
+        number: 4, dependsOn: [3], doneWhen: "Implement and verify feature 3.", scenarios: "1, 2, 3, 4, 5, 6, 7",
+      }] },
+    });
+    expect(readFileSync(saved.planPath, "utf8")).toBe(legacy);
+  });
   it("passes the CLAMPED maxChunks to startOrchestration, not the original", () => {
     const dir = seedProject({ totalChunks: 10, startingChunkOverride: 1, maxChunks: 10, resumeAtChunk: 7 });
     mockRegistry = [{ projectDir: dir, opId: "op_seed", sessionId: "sess_seed", registeredAt: new Date().toISOString() }];

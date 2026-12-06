@@ -204,6 +204,8 @@ const AS_RECORDED: HolderNames = (h) => h.displayName;
 /** The live holders under their names, without the chats that were deleted. */
 export function namedHolders(names: HolderNames = AS_RECORDED): HolderView[] {
   return liveHolders().flatMap((h) => {
+    // Claims can outlive a temporary worktree, even after another repo takes its path.
+    if (locateInRepo(join(h.checkout, ".work-claim"), h.checkout)?.repoKey !== h.repoKey) return [];
     const displayName = names(h);
     return displayName === null ? [] : [{ ...h, displayName }];
   });

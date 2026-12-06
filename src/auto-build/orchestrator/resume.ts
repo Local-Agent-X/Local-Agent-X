@@ -27,6 +27,7 @@ import { listAll, unregister } from "./registry.js";
 import * as state from "./state.js";
 import { startOrchestration, isActiveForProject } from "./manager.js";
 import { parsePlanFile } from "../plan-parser.js";
+import { planCoverageProblem, suiteDriveProblem } from "../scenario-coverage.js";
 import { DEFAULT_CHUNK_REVIEW } from "../chunk-review/default-review.js";
 import { broadcastToSession } from "../../ops/session-bridge.js";
 import { isFeatureEnabled } from "../tool.js";
@@ -234,7 +235,9 @@ export function readSavedRun(s: state.OrchestratorState, requestedStartingChunk?
   if (!existsSync(s.planPath)) return { kind: "invalid", reason: "plan file missing" };
   let plan: ParsedPlan;
   try {
-    plan = parsePlanFile(s.planPath);
+    plan = parsePlanFile(s.planPath, { resumeLegacy: true });
+    const uncovered = planCoverageProblem(s.projectDir, plan) ?? suiteDriveProblem(s.projectDir);
+    if (uncovered) return { kind: "invalid", reason: uncovered };
   } catch (e) {
     return { kind: "invalid", reason: `plan parse failed: ${(e as Error).message}` };
   }

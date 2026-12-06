@@ -11,6 +11,7 @@ const fake = vi.hoisted(() => ({
   calls: 0,
   stopped: 0,
   launched: 0,
+  afterScore: undefined as (() => void) | undefined,
 }));
 vi.mock("./app-launcher.js", () => ({
   launchApp: vi.fn(async () => (fake.launched++, {
@@ -31,6 +32,7 @@ vi.mock("./scorer.js", () => ({
     fake.calls++;
     const { exitAfter, ...next } = (fake.results.shift() ?? {}) as { exitAfter?: number };
     if (exitAfter !== undefined) fake.exitCode = exitAfter;
+    fake.afterScore?.();
     return { scenarioPath: opts.scenario.path, scenarioTitle: opts.scenario.path, score: 8, passed: true, steps: [], metCriteria: [], failedCriteria: [], reasoning: "", durationMs: 1, ...next };
   }),
 }));
@@ -40,7 +42,7 @@ const launch = { start: "npm start", readyUrl: "http://127.0.0.1:7070/", readyTi
 const run = (paths: string[]) => scoreScenarioFiles({ projectDir: "/proj", launch, scenarioPaths: paths });
 const crash = (reason: string) => ({ score: 0, passed: false, abortReason: reason });
 
-beforeEach(() => { fake.exitCode = null; fake.results = []; fake.calls = 0; fake.stopped = 0; fake.launched = 0; });
+beforeEach(() => { fake.exitCode = null; fake.results = []; fake.calls = 0; fake.stopped = 0; fake.launched = 0; fake.afterScore = undefined; });
 
 // Every scenario of two builds was a prose paragraph. Each was skipped with a
 // log line and counted nowhere, the run came back "proceed" with no reports,
@@ -75,6 +77,17 @@ describe("scoreScenarioFiles: a scenario the judge cannot drive", () => {
 });
 
 describe("scoreScenarioFiles", () => {
+  it("retains completed evidence and marks the remaining cases unjudged at the deadline", async () => {
+    const controller = new AbortController();
+    fake.afterScore = () => controller.abort(new Error("review deadline reached"));
+    const out = await scoreScenarioFiles({ projectDir: "/proj", launch, scenarioPaths: ["01-a.md", "02-b.md"], signal: controller.signal });
+    expect(out).toMatchObject({ kind: "unjudged", reports: [
+      { scenarioPath: "01-a.md", passed: true },
+      { scenarioPath: "02-b.md", passed: false, abortReason: expect.stringContaining("review deadline") },
+    ] });
+    expect(fake.calls).toBe(1);
+    expect(fake.stopped).toBe(1);
+  });
   it("tries a scenario the harness could not judge once more, and takes the second answer", async () => {
     fake.results = [crash("judge returned unparseable response"), { score: 9, passed: true }];
     const out = await run(["01-a.md"]);

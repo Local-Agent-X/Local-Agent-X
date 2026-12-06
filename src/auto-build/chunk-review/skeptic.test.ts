@@ -15,14 +15,14 @@ const agent = vi.hoisted(() => ({
   result: { stdout: "", exitCode: 0, durationMs: 1 } as AgentResult,
   /** Answers for successive calls, before `result` takes over. */
   queue: [] as AgentResult[],
-  calls: [] as Array<{ role: string; task: string; projectDir?: string }>,
+  calls: [] as Array<{ role: string; task: string; projectDir?: string; deadlineMs?: number }>,
   /** What the skeptic does in the project while it runs (writes a probe). */
   during: undefined as ((projectDir: string) => void) | undefined,
 }));
 
 vi.mock("../agents/chunk-runner.js", () => ({
   SKEPTIC_PROBE_DIR: ".skeptic",
-  runChunkAgent: vi.fn(async (opts: { role: string; task: string; projectDir?: string }) => {
+  runChunkAgent: vi.fn(async (opts: { role: string; task: string; projectDir?: string; deadlineMs?: number }) => {
     agent.calls.push(opts);
     agent.during?.(opts.projectDir!);
     return agent.queue.shift() ?? agent.result;
@@ -82,6 +82,12 @@ describe("skepticVerdictOf", () => {
 });
 
 describe("buildSkepticTask", () => {
+  it("hands the reviewer the result without asking it to re-run the sealed gate", () => {
+    const task = buildSkepticTask({ chunk, claim: "built it", preSha: "abc", scenarioEvidence: "01-live.md: passed (10/10)" });
+    expect(task).toContain("01-live.md: passed (10/10)");
+    expect(task).toContain("Still reproduce any independent defect you find");
+    expect(task).toContain("End by calling skeptic_verdict");
+  });
   it("carries the contract, the claim and the sha the diff starts from", () => {
     const task = buildSkepticTask({ chunk, claim: "STATUS: done\nNOTE: all good", preSha: "abc1234" });
     expect(task).toContain("a visitor books a slot");
@@ -206,6 +212,19 @@ describe("the skeptic's bar", () => {
 });
 
 describe("runChunkSkeptic", () => {
+  it("does not start a second reviewer after the first consumes the wall-clock budget", async () => {
+    let now = 0;
+    const clock = vi.spyOn(Date, "now").mockImplementation(() => now);
+    try {
+      agent.during = () => { now += 5 * 60_000; };
+      agent.result = { stdout: "", exitCode: 124, durationMs: now, error: "reviewer reached its deadline" };
+      const result = await runChunkSkeptic({ chunk, claim: "", preSha: "abc", projectDir: "/proj" });
+      expect(result).toMatchObject({ status: "not-run", finding: expect.stringContaining("deadline") });
+      expect(agent.calls.map(call => call.deadlineMs)).toEqual([5 * 60_000]);
+    } finally {
+      clock.mockRestore();
+    }
+  });
   it("runs the chunk-skeptic role in the chunk's tree and reads the verdict it delivered", async () => {
     agent.result = delivered(broken("the done-when", "empty name accepted."));
     const v = await runChunkSkeptic({ chunk, claim: "STATUS: done", preSha: "abc", projectDir: "/proj/wt" });

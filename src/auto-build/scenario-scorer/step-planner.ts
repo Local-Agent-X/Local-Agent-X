@@ -52,6 +52,7 @@ interface ChooseStepActionInput {
   stepNumber: number;
   /** The actions already taken for this step, each with what happened. */
   actionsTaken?: readonly string[];
+  signal?: AbortSignal;
 }
 
 const STEP_PLANNER_TIMEOUT_MS = 10_000;
@@ -84,6 +85,7 @@ export function buildStepPlannerPrompt(input: ChooseStepActionInput): string {
     `one's full name or its link's exact target (\`a[href="…"]\`) from the snapshot. A selector that matches several is ` +
     `not clicked; the action comes back listing them.\n\n` +
     `Action choice rules:\n` +
+    `  - if a step needs a field on another view, first click the visible tab or link that opens that view. Use the refreshed snapshot to find the field; never fill a hidden field or mark that navigation alone as done\n` +
     `  - click  → button, link, or option the step says to interact with\n` +
     `  - fill   → form field; value is what to type (use scenario context for values like "Maria Lopez")\n` +
     `  - fill with a length → a step that needs N characters (a limit, an overflow): value "a" and value_length N, never the text written out\n` +
@@ -160,6 +162,7 @@ export async function chooseStepAction(input: ChooseStepActionInput): Promise<St
     schema: stepActionPlanSchema,
     shapeHint: STEP_PLANNER_SHAPE_HINT,
     timeoutMs: STEP_PLANNER_TIMEOUT_MS,
+    signal: input.signal,
     maxResponseChars: 2000,
   });
   if (!plan) throw new Error("step planner returned unparseable response");

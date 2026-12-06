@@ -65,6 +65,16 @@ function completedMsg(overrides: Record<string, unknown> = {}, sessionId = "chat
 }
 
 describe("handleBgOpCompleted — headless completions never toast or interrupt (dock only)", () => {
+  it.each([{}, { "op-x": { id: "op-x", status: "working" } }])("records a probe timeout without a failure card or toast", (feeds) => {
+    const h = loadBgOps(feeds);
+    expect(h.dispatchBgOpEventChecked(completedMsg({ activityOnly: true, summary: "deadline exceeded" }))).toBe(true);
+    expect(h.updateAgentFeed).toHaveBeenCalledWith("op-x", {
+      name: "Sealed-test access check", status: "activity", output: "\nSealed-test access check — failed: deadline exceeded",
+    });
+    expect(h.addAgentFeed).not.toHaveBeenCalledWith(expect.objectContaining({ status: "failed" }));
+    expect(h.showNotification).not.toHaveBeenCalled();
+  });
+
 	it("a FAILED dream op (headless:true): no OS toast, no fallback card, dock update still lands", () => {
 		const h = loadBgOps({ "op-dream-1": { id: "op-dream-1", type: "memory_consolidation", status: "working" } });
 		const handled = h.dispatchBgOpEventChecked(completedMsg({ opId: "op-dream-1", headless: true }, "dream-123"));

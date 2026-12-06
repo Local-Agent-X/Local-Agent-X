@@ -219,7 +219,7 @@ export type ServerEvent =
   // `status` (optional) moves the card to a suspended state — paused, blocked
   // (waiting on something) or stalled — and `resumable` says it can be resumed;
   // a worker that goes back to work sends bg_op_started again.
-  | { type: "bg_op_progress"; opId: string; line: string; totalTokens?: number; model?: string; status?: "paused" | "blocked" | "stalled"; resumable?: boolean }
+  | { type: "bg_op_progress"; opId: string; line: string; totalTokens?: number; model?: string; status?: "paused" | "blocked" | "stalled"; resumable?: boolean; retrying?: boolean }
   // `headless` (optional) marks a completion whose originating session is a
   // headless background one (the ONE predicate: chat-ws/state.ts
   // isHeadlessSession — dream-/skill-review-/eval_). Stamped server-side so
@@ -229,7 +229,8 @@ export type ServerEvent =
   // `partial`: the op stopped at an iteration checkpoint with its work saved
   // but unfinished (checkpoint-stop.ts; stamped by session-bridge-observer).
   // Neither completed nor failed — the card labels it "stopped (unfinished)".
-  | { type: "bg_op_completed"; opId: string; status: "completed" | "partial" | "failed" | "cancelled"; summary: string; filesChanged: string[]; metadata?: Record<string, unknown>; resultUrl?: string; headless?: boolean }
+  // Activity-only completions are internal checks, not requests for owner action.
+  | { type: "bg_op_completed"; opId: string; status: "completed" | "partial" | "failed" | "cancelled"; summary: string; filesChanged: string[]; metadata?: Record<string, unknown>; resultUrl?: string; headless?: boolean; activityOnly?: boolean }
   | { type: "bg_op_nudge"; opIds: string[]; text: string }
   /** A note landing on a reply after it ended: the figures check (memory/reply-notes.ts). */
   | { type: "reply_note"; note: import("../memory/reply-notes.js").ReplyNote }

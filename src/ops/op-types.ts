@@ -79,4 +79,6 @@ export const DELEGATED_OP_LABEL = {
   /** A delegated op the model labelled as an app build: it needs the in-process
    *  runtime (dev servers), like a real build. */
   buildApp: "build_app",
+  /** The planning agent's read-only check of the sealed scenario boundary. */
+  holdoutWallProbe: "holdout_wall_probe",
 } as const;

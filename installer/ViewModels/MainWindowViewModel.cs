@@ -40,6 +40,7 @@ public partial class MainWindowViewModel : ObservableObject
     // Independent opt-ins: the runtime can be installed without acquiring any
     // model, and the memory model can be requested for an existing runtime.
     [ObservableProperty] private bool _installOllama = false;
+    [ObservableProperty] private bool _enableManualReports;
     [ObservableProperty] private bool _installOllamaMemoryModel = false;
 
     // Computed flags for XAML IsVisible bindings — CommunityToolkit's
@@ -176,7 +177,7 @@ public partial class MainWindowViewModel : ObservableObject
             if (step != null) step.State = "done";
         }
 
-        _process.Start(_repoRoot, _source.ResolvedCommit, InstallOllama, InstallOllamaMemoryModel);
+        _process.Start(_repoRoot, _source.ResolvedCommit, InstallOllama, InstallOllamaMemoryModel, EnableManualReports);
     }
 
     [RelayCommand]

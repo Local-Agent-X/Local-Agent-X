@@ -100,6 +100,7 @@ function handleBgOpProgress(msg) {
       // that don't emit canonical turn usage → the bar simply stays empty.
       var upd = { output: (msg.event.line || '') + '\n', lastActivityMs: Date.now() };
       if (msg.event.status) upd.status = msg.event.status;
+      if (typeof msg.event.retrying === 'boolean') upd.retrying = msg.event.retrying;
       if (typeof msg.event.totalTokens === 'number') upd.totalTokens = msg.event.totalTokens;
       if (typeof msg.event.model === 'string' && msg.event.model) upd.model = msg.event.model;
       updateAgentFeed(msg.event.opId, upd);
@@ -259,7 +260,8 @@ function bgOpToastTitle(status) {
 
 function handleBgOpCompleted(msg) {
   try {
-    const statusLabel = bgOpCardStatus(msg.event.status);
+    const activityOnly = msg.event.activityOnly === true;
+    const statusLabel = activityOnly ? 'activity' : bgOpCardStatus(msg.event.status);
     const filesLine = (msg.event.filesChanged && msg.event.filesChanged.length > 0)
       ? '\n\nfiles: ' + msg.event.filesChanged.slice(0, 5).join(', ')
       : '';
@@ -268,9 +270,12 @@ function handleBgOpCompleted(msg) {
     // and a Resume affordance. Falls back to plain summary text
     // for other op types or when metadata is absent.
     const meta = msg.event.metadata || {};
+    const buildSummary = meta.kind === 'build-run-summary';
     let output;
-    if (meta.kind === 'build-run-summary') {
+    if (buildSummary) {
       output = renderBuildRunSummary(meta) + filesLine;
+    } else if (activityOnly) {
+      output = 'Sealed-test access check — ' + msg.event.status + ': ' + (msg.event.summary || '(no summary)');
     } else {
       output = (msg.event.summary || '(no summary)') + filesLine;
     }
@@ -289,11 +294,14 @@ function handleBgOpCompleted(msg) {
     // flip its state. addAgentFeed is idempotent on existing IDs.
     // (Skipped for headless: a completion-only card here has no opType, so it
     // would land in the MAIN feed as an interrupting "Worker … failed" card.)
-    if (!headless && typeof addAgentFeed === 'function') {
+    if (!headless && typeof addAgentFeed === 'function' &&
+        !(typeof agentFeedsData !== 'undefined' && agentFeedsData[msg.event.opId])) {
       addAgentFeed({
         id: msg.event.opId,
-        name: 'Worker: ' + (msg.event.opId || '').slice(0, 60),
+        name: buildSummary ? 'Build ' + (meta.project_name || 'project')
+          : activityOnly ? 'Sealed-test access check' : 'Worker: ' + (msg.event.opId || '').slice(0, 60),
         role: 'coder',
+        ...(buildSummary ? { type: 'orchestrator' } : {}),
         status: statusLabel,
         output: '',
         chatId: msg.sessionId,
@@ -305,14 +313,18 @@ function handleBgOpCompleted(msg) {
     // nameless card (late-connect browsers that missed queued/started).
     var haveCard = typeof agentFeedsData !== 'undefined' && !!agentFeedsData[msg.event.opId];
     if (typeof updateAgentFeed === 'function' && (!headless || haveCard)) {
-      var feedUpdate = { status: statusLabel, output: output };
+      var feedUpdate = { status: statusLabel, output: activityOnly ? '\n' + output : output };
+      if (activityOnly) feedUpdate.name = 'Sealed-test access check';
+      if (buildSummary && meta.phase === 'halted') feedUpdate.haltReason = meta.halt_reason || msg.event.summary;
       // Build_app and any future op type that emits a resultUrl get
       // a clickable "Open" link in the card. updateAgentFeed renders
       // the URL into the .agent-feed-result-link element.
       if (msg.event.resultUrl) feedUpdate.resultUrl = msg.event.resultUrl;
       updateAgentFeed(msg.event.opId, feedUpdate);
     }
-    if (!headless && window.desktop) window.desktop.showNotification(bgOpToastTitle(msg.event.status), (msg.event.summary || '').slice(0, 100));
+    if (!headless && !activityOnly && window.desktop) window.desktop.showNotification(
+      buildSummary && meta.phase === 'halted' ? 'Build stopped — action needed' : bgOpToastTitle(msg.event.status),
+      (msg.event.summary || '').slice(0, 100));
     // Keep completed cards visible for 30 min so user has plenty of
     // time to notice them. Previously auto-pruned at 2 min, which
     // meant if user wasn't watching the sidebar in that window they

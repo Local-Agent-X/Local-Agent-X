@@ -128,6 +128,24 @@ describe("handlePushBack with a build lead", () => {
   });
   const keepGoing = { action: "continue", reasoning: "progress", instruction: "close it" };
 
+  it("does not keep rebuilding for the same failed scenario with different scores and wording", async () => {
+    const review = (score: number): ChunkReviewOutcome => ({
+      ...pushedBack(`Different wording at score ${score}`),
+      findings: [{ gate: "chunk-scenarios", action: "push_back", reasoning: "held-out scenario failed" }],
+      judging: {
+        scenarios: { status: "scored", reason: "", scores: [{ file: "01-persist.md", score, passed: false, reasoning: "failed", failedCriteria: [] }] },
+        skeptic: { status: "holds", finding: "" },
+      },
+    });
+    rebuilds.outcomes = [review(5), review(4)];
+    lead.answers = [keepGoing, keepGoing, keepGoing];
+    const result = await ledFix(review(3));
+    expect(rebuilds.reasons).toHaveLength(2);
+    expect(result.finalAction).toBe("halt");
+    expect(result.finalOutcome.reasoning).toContain("same review blockers survived two fix rounds");
+    expect(result.finalOutcome.judging?.scenarios.scores[0].passed).toBe(false);
+  });
+
   it("keeps a chunk going past the fixed rounds while the lead says so, and a repeated finding is the lead's to judge", async () => {
     rebuilds.outcomes = [pushedBack("a"), pushedBack("a"), pushedBack("b"), pushedBack("c"), green];
     lead.answers = Array.from({ length: 5 }, () => keepGoing);

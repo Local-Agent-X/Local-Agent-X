@@ -48,20 +48,8 @@ function syncAgentCardBody(id, rec) {
   var latestEl = card.querySelector('.worker-latest');
   var latest = lines.length > 0 ? lines[lines.length - 1] : null;
   if (latestEl && latest != null && latestEl.textContent !== latest) latestEl.textContent = latest;
-  var toolsBody = card.querySelector('.worker-tools-body');
-  if (toolsBody && toolsBody.textContent !== output) {
-    var atBottomT = (toolsBody.scrollHeight - toolsBody.scrollTop - toolsBody.clientHeight) < 40;
-    toolsBody.textContent = output;
-    if (atBottomT) toolsBody.scrollTop = toolsBody.scrollHeight;
-  }
-  if (rec.streamText) {
-    var textEl = card.querySelector('.worker-text');
-    if (textEl && textEl.textContent !== rec.streamText) {
-      var atBottom = (textEl.scrollHeight - textEl.scrollTop - textEl.clientHeight) < 40;
-      textEl.textContent = rec.streamText;
-      if (atBottom) textEl.scrollTop = textEl.scrollHeight;
-    }
-  }
+  setWorkerFeedText(card.querySelector('.worker-tools-body'), output);
+  if (rec.streamText) setWorkerFeedText(card.querySelector('.worker-text'), rec.streamText);
 }
 
 // Job headers tick too: the elapsed clock on a running job's head row, and its

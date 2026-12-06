@@ -63,6 +63,10 @@ export function runWorker(op: Op, adapter: Adapter): WorkerHandle {
   return { workerId, done };
 }
 
+function workerIterationCadence(op: Op): number {
+  const budget = op.contextPack?.budget?.maxIterations;
+  return typeof budget === "number" && Number.isFinite(budget) && budget > 0 ? budget : DEFAULT_MAX_TURNS;
+}
 
 async function drive(op: Op, adapter: Adapter, workerId: string): Promise<void> {
   // Pre-lease cancel: an opCancel that landed before the scheduler pumped
@@ -88,7 +92,8 @@ async function drive(op: Op, adapter: Adapter, workerId: string): Promise<void> 
 
   // Subscribe BEFORE transitioning to running so any cancel mid-stream
   // during turn 0 is caught by the bus subscription.
-  const tracker: CancelTracker = startCancelTracker(op, adapter);
+  const gpuWait = new AbortController();
+  const tracker: CancelTracker = startCancelTracker(op, adapter, () => gpuWait.abort());
   let leaseLost = false;
   let deadlineExceeded = false;
   let wallClockTimer: { clear(): void } | null = null;
@@ -99,6 +104,7 @@ async function drive(op: Op, adapter: Adapter, workerId: string): Promise<void> 
   // committing the partial turn.
   startHeartbeat(op.id, workerId, leaseClaim, () => {
     leaseLost = true;
+    gpuWait.abort();
     void adapter.abort().catch(() => undefined);
   });
 
@@ -112,7 +118,10 @@ async function drive(op: Op, adapter: Adapter, workerId: string): Promise<void> 
   const wallClockMs = wallClockBudgetMs(op);
   const drivingSince = Date.now();
   if (wallClockMs !== null) {
-    wallClockTimer = armWallClock(adapter, wallClockMs, () => { deadlineExceeded = true; }, { opId: op.id, drivingSince });
+    wallClockTimer = armWallClock(adapter, wallClockMs, () => {
+      deadlineExceeded = true;
+      gpuWait.abort();
+    }, { opId: op.id, drivingSince });
   }
 
   // Seed the initial user op_message before the first driveTurn so the
@@ -137,11 +146,7 @@ async function drive(op: Op, adapter: Adapter, workerId: string): Promise<void> 
     // agent-runner both set contextPack.budget.maxIterations). A worker asked
     // to cap at N must stop at N — not silently run to the fixed floor. Fall
     // back to DEFAULT_MAX_TURNS only when the budget is missing or nonsensical.
-    const budgetIterations = op.contextPack?.budget?.maxIterations;
-    const maxTurns =
-      typeof budgetIterations === "number" && Number.isFinite(budgetIterations) && budgetIterations > 0
-        ? budgetIterations
-        : DEFAULT_MAX_TURNS;
+    const maxTurns = workerIterationCadence(op);
     let count = 0;
     for (;;) {
       activeTurnIdx = turnIdx;
@@ -183,6 +188,7 @@ async function drive(op: Op, adapter: Adapter, workerId: string): Promise<void> 
       count++;
       const r = await driveTurn(op, adapter, turnIdx, {
         leaseClaim,
+        gpuWaitSignal: gpuWait.signal,
         isCancelled: () => tracker.cancelled || leaseLost || deadlineExceeded,
       });
 

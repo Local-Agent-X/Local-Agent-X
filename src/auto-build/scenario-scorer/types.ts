@@ -33,6 +33,13 @@ export interface ProjectLaunchSpec {
 
 export type ScoreStepStatus = "ok" | "warn" | "fail" | "skipped";
 
+export interface StepExecution {
+  outcome: string;
+  status: ScoreStepStatus;
+  /** The driver could not execute the check; no app verdict was observed. */
+  driverError?: string;
+}
+
 export interface ScoreStep {
   /** 1-indexed step number from the scenario. */
   index: number;
@@ -53,6 +60,7 @@ export interface ScoreStep {
   networkFailures: string[];
   /** Status. */
   status: ScoreStepStatus;
+  driverError?: string;
 }
 
 export interface ScoreReport {

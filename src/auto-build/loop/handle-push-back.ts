@@ -118,6 +118,18 @@ function sameFinding(a: ChunkReviewOutcome, b: ChunkReviewOutcome): boolean {
 
 const holdsOn = (o: ChunkReviewOutcome, gate: string) => o.findings.find((f) => f.gate === gate && f.action !== "proceed");
 
+/** Scores and model wording can change without clearing any failed scenario.
+ *  Only count a repeated blocker when the failed set and other gates agree. */
+function reviewBlockers(outcome: ChunkReviewOutcome): string | undefined {
+  const judging = outcome.judging;
+  const failed = judging?.scenarios.scores?.filter(s => !s.passed && !s.unjudged).map(s => s.file).sort() ?? [];
+  const skeptic = judging?.skeptic;
+  const ground = skeptic?.status === "broken" ? skeptic.ground?.replace(/\s+/g, " ").trim().toLowerCase() : undefined;
+  if ((!failed.length && !ground) || (skeptic?.status === "broken" && !ground)) return undefined;
+  const other = outcome.findings.filter(f => f.action !== "proceed" && !["chunk-scenarios", "skeptic"].includes(f.gate));
+  return JSON.stringify([failed, ground, other.map(f => [f.gate, f.reasoning])]);
+}
+
 /** Whether two reviews stopped on the same build failure. A command's output
  *  differs run to run in its timings, so those are left out; any other
  *  difference (another test, another count) is a different failure. */
@@ -168,7 +180,7 @@ async function planRound(opts: HandlePushBackOptions, round: Round): Promise<Rou
     // before retry so the worker and review gates use the amended contract,
     // not the stale object captured at build kickoff.
     try {
-      const plan = parsePlanFile(opts.planPath);
+      const plan = parsePlanFile(opts.planPath, { resumeLegacy: true });
       return {
         kind: "rebuild", plan, chunk: plan.chunks.find((c) => c.number === chunk.number) ?? chunk,
         retryReason: `spec was amended to clarify: ${advice.specAddition.slice(0, 200)}`,
@@ -235,6 +247,7 @@ export async function handlePushBack(opts: HandlePushBackOptions): Promise<Handl
   const earlier: string[] = [...(opts.earlierFindings ?? [])];
   let repeated = false;
   let buildRepeats = 0;
+  let reviewRepeats = 0;
   let transcript = opts.lastTranscript;
 
   for (let n = Math.min(opts.firstRound ?? 1, roundCeiling(opts.chunk, !!opts.buildLead)); ; n++) {
@@ -267,7 +280,10 @@ export async function handlePushBack(opts: HandlePushBackOptions): Promise<Handl
     transcript = latest;
     if (rebuilt.action !== "push_back") return { finalOutcome: rebuilt, finalAction: rebuilt.action };
 
-    const stuck = sameFinding(rebuilt, round.outcome);
+    const previousBlockers = reviewBlockers(round.outcome);
+    const sameBlockers = previousBlockers !== undefined && previousBlockers === reviewBlockers(rebuilt);
+    reviewRepeats = sameBlockers ? reviewRepeats + 1 : 0;
+    const stuck = sameFinding(rebuilt, round.outcome) || sameBlockers;
     repeated = stuck;
     // The same build failure after two fix rounds running: a third will not
     // change it. The chunk waits for the owner with the output, instead of
@@ -277,7 +293,12 @@ export async function handlePushBack(opts: HandlePushBackOptions): Promise<Handl
       emit({ type: "push-back", chunkNumber: next.chunk.number, totalChunks, message: `Chunk ${next.chunk.number}: the same build failure came back unchanged from two fix rounds running — not retrying further.` });
       return { finalOutcome: rebuilt, finalAction: "halt" };
     }
-    // A lead decides what a repeated finding means; the rules stop on it.
+    if (reviewRepeats >= 2) {
+      const reason = `Chunk ${next.chunk.number}: the same review blockers survived two fix rounds — not retrying further.`;
+      emit({ type: "push-back", chunkNumber: next.chunk.number, totalChunks, message: reason });
+      return { finalOutcome: { ...rebuilt, reasoning: `${reason}\n\n${rebuilt.reasoning}` }, finalAction: "halt" };
+    }
+    // Below the repeated-blocker ceiling, the lead can choose a fresh worker.
     const ceiling = roundCeiling(next.chunk, byLead);
     if (byLead && n >= ceiling) {
       const last = await finalLeadSay(opts, { chunk: next.chunk, plan: next.plan, outcome: rebuilt }, n, [...earlier, round.outcome.reasoning], stuck);

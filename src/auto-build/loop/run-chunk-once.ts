@@ -174,7 +174,7 @@ export async function runChunkOnce(opts: RunChunkOnceOptions): Promise<ChunkRevi
     chunkNumber: opts.chunk.number,
     totalChunks: opts.totalChunks,
     message: `Invoked agent ${role}${opts.continueFrom ? " — the same worker, going on" : opts.retryReason ? " — retry" : ""}`,
-    ...(opts.workerIndex !== undefined ? { data: { workerIndex: opts.workerIndex } } : {}),
+    data: { ...(opts.workerIndex !== undefined ? { workerIndex: opts.workerIndex } : {}), retry: !!opts.retryReason },
   });
 
   const subResult = await runChunkAgent({

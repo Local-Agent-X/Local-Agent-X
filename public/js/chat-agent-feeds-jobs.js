@@ -40,6 +40,7 @@ function jobOutcome(status) {
   var s = String(status == null ? '' : status).trim().toLowerCase();
   if (s === 'completed' || s === 'done' || s === 'succeeded') return { label: 'Completed', cls: 'ok' };
   if (s === 'failed' || s === 'error') return { label: 'Failed', cls: 'failed' };
+  if (s === 'activity') return { label: 'Recorded', cls: 'activity' };
   if (s === 'cancelled') return { label: 'Cancelled', cls: 'cancelled' };
   if (s === 'partial') return { label: 'Stopped', cls: 'partial' };
   if (jobIsQueued(s)) return { label: 'Queued', cls: 'queued' };
@@ -106,9 +107,11 @@ function jobTotals(ids, dataMap) {
 function jobPhases(node, dataMap) {
   var ids = node.kind === 'group' ? jobCollectIds(node) : jobCollectIds(node).slice(1);
   var phases = [], byTitle = {};
+  var root = node.kind === 'card' ? dataMap[node.id] : null;
   for (var i = 0; i < ids.length; i++) {
     var rec = (dataMap || {})[ids[i]] || {};
     var title = typeof rec.phase === 'string' ? rec.phase : '';
+    if (root && root.type === 'orchestrator' && jobOutcome(rec.status).cls === 'failed') title = 'Earlier attempts';
     if (!byTitle[title]) { byTitle[title] = { title: title, ids: [] }; phases.push(byTitle[title]); }
     byTitle[title].ids.push(ids[i]);
   }
@@ -269,7 +272,8 @@ function renderJobPhase(jobId, phase, dataMap, now, expandedMap, openMap, areasM
   var rows = '';
   for (var i = 0; i < phase.ids.length; i++) {
     var rec = dataMap[phase.ids[i]];
-    if (rec) rows += renderJobRow(rec, now, !!(expandedMap && expandedMap[rec.id]), areasMap && areasMap[rec.id]);
+    if (rec) rows += renderJobRow(phase.title === 'Earlier attempts' ? { ...rec, status: 'activity' } : rec,
+      now, !!(expandedMap && expandedMap[rec.id]), areasMap && areasMap[rec.id]);
   }
   // One worker is one row: a "Workers 0/1" head and a column header over it
   // read as three bars for one agent (2026-11-25).
@@ -313,7 +317,7 @@ function renderJob(node, dataMap, now, expandedMap, openMap, areasMap) {
   }
   var rootExpanded = !!(root && expandedMap && expandedMap[root.id]);
   var headAttr = root ? ' data-agent-row="' + esc(root.id) + '"' : '';
-  var html = '<div class="job' + (finished ? ' finished' : '') + '" data-job-id="' + esc(jobId) + '">' +
+  var html = '<div class="job' + (finished ? ' finished' : '') + (root && root.haltReason ? ' needs-attention' : '') + '" data-job-id="' + esc(jobId) + '">' +
     '<div class="job-head"' + headAttr + '>' +
       '<div class="job-head-row">' +
         '<span class="job-head-icon">' + icon + '</span>' +
@@ -323,9 +327,12 @@ function renderJob(node, dataMap, now, expandedMap, openMap, areasMap) {
       '<div class="job-head-meta">' +
         '<span>' + totals.agents + ' agent' + (totals.agents === 1 ? '' : 's') + '</span>' +
         (totals.tokens > 0 ? '<span>' + formatTokens(totals.tokens) + ' tokens</span>' : '') +
+        (root && root.haltReason ? '<span class="job-row-status failed">Build stopped · Action needed</span>'
+          : root && root.status === 'working' && root.retrying ? '<span>Retrying automatically</span>' : '') +
         (root ? jobStallBadge(jobHeadRecord(root, ids, dataMap), now) : '') +
       '</div>' +
       (root && jobTaskLine(root) ? '<div class="job-head-task">' + esc(jobTaskLine(root)) + '</div>' : '') +
+      (root && root.haltReason ? '<div class="job-head-task">' + esc(root.haltReason) + ' · Open for resume details.</div>' : '') +
     '</div>' +
     (root ? jobDetailHtml(root, rootExpanded) : '');
   var phases = jobPhases(node, dataMap);
@@ -349,10 +356,12 @@ function renderTaskCard(rec, now, expanded) {
       '</div>' +
       '<div class="job-task-meta">' +
         '<span class="job-task-kind">' + esc(kind) + '</span>' +
-        '<span class="job-row-status ' + o.cls + '">' + esc(o.label) + '</span>' +
+        '<span class="job-row-status ' + o.cls + '">' + esc(rec.haltReason ? 'Build stopped · Action needed'
+          : rec.status === 'working' && rec.retrying ? 'Retrying automatically' : o.label) + '</span>' +
         '<span class="job-row-time">' + jobElapsedLabel(rec.startedAt, rec.endedAt, now) + '</span>' +
         jobStallBadge(rec, now) +
       '</div>' +
+      (rec.haltReason ? '<div class="job-head-task">' + esc(rec.haltReason) + ' · Open for resume details.</div>' : '') +
       '<div class="job-task-stats">' +
         '<span class="job-task-tokens">' + esc(stats.tokens) + '</span>' +
         '<span class="job-task-uses">' + esc(stats.uses) + '</span>' +
@@ -366,19 +375,24 @@ function renderTaskCard(rec, now, expanded) {
 // Pure: the Finished drawer. '' when nothing has finished.
 function renderFinishedDrawer(nodes, dataMap, now, open, expandedMap, openMap) {
   if (!nodes.length) return '';
-  var items = '';
+  var items = '', activity = '';
   for (var i = 0; i < nodes.length; i++) {
     var n = nodes[i];
+    if (n.kind === 'card' && dataMap[n.id].status === 'activity') {
+      activity += renderTaskCard(dataMap[n.id], now, !!(expandedMap && expandedMap[n.id]));
+      continue;
+    }
     items += (n.kind === 'card' && !(n.children || []).length)
       ? renderTaskCard(dataMap[n.id], now, !!(expandedMap && expandedMap[n.id]))
       : renderJob(n, dataMap, now, expandedMap, openMap);
   }
   return '<div class="job-finished' + (open ? ' open' : '') + '">' +
       '<div class="job-finished-head">' +
-        '<span class="job-finished-title" data-finished-toggle>Finished ' + nodes.length + ' <span class="job-phase-chevron">' + (open ? '&#9662;' : '&#9656;') + '</span></span>' +
+        '<span class="job-finished-title" data-finished-toggle>' + (items ? 'Finished' : 'Activity log') + ' ' + nodes.length + ' <span class="job-phase-chevron">' + (open ? '&#9662;' : '&#9656;') + '</span></span>' +
         '<button class="job-finished-clear" title="Clear finished tasks" data-agent-action="clear-finished">&#128465;</button>' +
       '</div>' +
-      '<div class="job-finished-list" style="display:' + (open ? 'block' : 'none') + '">' + items + '</div>' +
+      '<div class="job-finished-list" style="display:' + (open ? 'block' : 'none') + '">' + items +
+        (activity ? '<div class="job-chat">Activity log</div>' + activity : '') + '</div>' +
     '</div>';
 }
 
@@ -390,7 +404,7 @@ function renderBackgroundTasks(dataMap, state, now) {
   var running = '', finished = [], lastChat = '';
   for (var i = 0; i < tree.length; i++) {
     var node = tree[i];
-    if (jobIsFinished(node, dataMap)) { finished.push(node); continue; }
+    if (jobIsFinished(node, dataMap) && !(node.kind === 'card' && dataMap[node.id].haltReason)) { finished.push(node); continue; }
     // With every chat's work listed, each run of jobs sits under its chat's name.
     var chat = st.chatLabel ? st.chatLabel(jobCollectIds(node)[0]) : '';
     if (chat && chat !== lastChat) running += '<div class="job-chat">' + esc(chat) + '</div>';

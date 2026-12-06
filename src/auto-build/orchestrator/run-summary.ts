@@ -30,7 +30,7 @@ export function buildSummaryText(s: OrchestratorState, result: LoopResult): stri
   return lines.join("\n");
 }
 
-export function buildSummaryMetadata(s: OrchestratorState, result: LoopResult): Record<string, unknown> {
+export function buildSummaryMetadata(s: OrchestratorState, result?: LoopResult): Record<string, unknown> {
   return {
     kind: "build-run-summary",
     project_dir: s.projectDir,
@@ -46,7 +46,7 @@ export function buildSummaryMetadata(s: OrchestratorState, result: LoopResult): 
     updated_at: s.updatedAt,
     completed_at: s.completedAt,
     resumable: s.phase === "halted" || s.phase === "abandoned" || s.phase === "paused",
-    per_chunk_verdicts: result.outcomes.map(o => ({ chunk: o.chunkNumber, action: o.action })),
+    per_chunk_verdicts: result?.outcomes.map(o => ({ chunk: o.chunkNumber, action: o.action })) ?? [],
   };
 }
 

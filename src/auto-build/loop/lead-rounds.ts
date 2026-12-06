@@ -85,6 +85,8 @@ async function record(projectDir: string, chunk: ParsedChunk, text: string): Pro
 /** The lead's plan for this round, or null when it gave none (the caller's rules decide). */
 export async function planLeadRound(a: LeadRoundInput): Promise<LeadRoundPlan | null> {
   const { chunk, outcome } = a;
+  const incomplete = outcome.findings.find((f) => f.gate === "review-incomplete");
+  if (incomplete) return { kind: "halt", reasoning: incomplete.reasoning };
   const decision: LeadDecision | null = await (a.ask ?? askLead)(a.lead, {
     chunk: { number: chunk.number, title: chunk.title, slice: chunk.slice, doneWhen: chunk.doneWhen, scenarios: chunk.scenarios },
     totalChunks: a.totalChunks, round: a.round, finding: outcome.reasoning, workerReport: renderChunkReport(outcome.report),

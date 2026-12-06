@@ -51,7 +51,7 @@ import type { CanonicalEvent } from "./types.js";
 
 import { createLogger } from "../logger.js";
 import { createRequire } from "node:module";
-import { OP_TYPE } from "../ops/op-types.js";
+import { DELEGATED_OP_LABEL, OP_TYPE } from "../ops/op-types.js";
 const require = createRequire(import.meta.url);
 const logger = createLogger("canonical-loop.session-bridge-observer");
 
@@ -121,6 +121,11 @@ function routedOffTheWorkerSurfaces(event: CanonicalEvent, core: boolean, sessio
   return true;
 }
 
+function workerPresentation(opId: string, op: Op | null | undefined) {
+  const activityOnly = op?.type === DELEGATED_OP_LABEL.holdoutWallProbe;
+  return { activityOnly, task: activityOnly ? "Sealed-test access check" : getTaskForOp(opId) ?? op?.task ?? "" };
+}
+
 function recordCanonicalEventWithSink(
   event: CanonicalEvent,
   core: boolean,
@@ -134,7 +139,7 @@ function recordCanonicalEventWithSink(
     const op = readOp(event.opId);
     if (op && routedOffTheWorkerSurfaces(event, core, sessionId, op)) return;
 
-    const task = getTaskForOp(event.opId) ?? op?.task ?? "";
+    const { activityOnly, task } = workerPresentation(event.opId, op);
     const b = (event.body ?? {}) as Record<string, unknown>;
 
     switch (event.type) {
@@ -213,7 +218,7 @@ function recordCanonicalEventWithSink(
             status,
             summary,
             filesChanged: [],
-            ...(resultUrl ? { resultUrl } : {}),
+            ...(activityOnly ? { activityOnly: true } : resultUrl ? { resultUrl } : {}),
             // Headless session (dream-/skill-review-/eval_): bg_op_completed
             // is GLOBAL, and it must still flow (it's what flips the ambient
             // dock card out of "dreaming" + arms its prune) — but the browser
@@ -227,7 +232,7 @@ function recordCanonicalEventWithSink(
             summary,
           });
 
-          if (core) pushPendingNotification(sessionId, {
+          if (core && !activityOnly) pushPendingNotification(sessionId, {
             opId: event.opId,
             status,
             summary: persistedSummary,
@@ -238,7 +243,7 @@ function recordCanonicalEventWithSink(
           // If the user is in a live voice session, speak the result at the next
           // turn boundary (no-op otherwise — the chat nudge below still fires).
           // The turn machine queues it so it never cuts off an in-flight reply.
-          if (core) {
+          if (core && !activityOnly) {
             const spoken = proactiveSpeakToSession(
               sessionId,
               status === "partial" ? toSpokenPartial(task) : toSpokenCompletion(task, summary, status, op?.type),
@@ -251,7 +256,7 @@ function recordCanonicalEventWithSink(
           // executor, which alone knows its quality-gate verdict; headless
           // harness runs are not the user's jobs; an op a chat started is
           // announced in that chat (above), not here too.
-          if (core && !isHeadlessSession(sessionId) && op?.type !== OP_TYPE.scheduledMission && !reportsInItsChat(sessionId)) {
+          if (core && !activityOnly && !isHeadlessSession(sessionId) && op?.type !== OP_TYPE.scheduledMission && !reportsInItsChat(sessionId)) {
             inboxJobResult({ label: runLabel("Background task", task), outcome: status, summary: persistedSummary, key: `op:${event.opId}`, link: { sessionId, opId: event.opId, ...(resultUrl ? { url: resultUrl } : {}) } });
           }
           if (core) {
@@ -297,7 +302,7 @@ function recordCanonicalEventWithSink(
         if (emitBrowser) emitBrowser(sessionId, {
           type: "bg_op_progress",
           opId: event.opId,
-          line: turnProgressLine(turnIdx, tools),
+          line: turnProgressLine(turnIdx, tools, activityOnly),
           ...(typeof usage?.totalTokens === "number" ? { totalTokens: usage.totalTokens } : {}),
           ...(typeof model === "string" && model ? { model } : {}),
         } as ServerEvent);

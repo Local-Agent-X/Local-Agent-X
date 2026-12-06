@@ -7,7 +7,7 @@ import type { ToolCallContext } from "./context.js";
 import { claimClashGate, recordWrittenClaims, _resetClaimClashGateForTest } from "./claim-clash-gate.js";
 import { recordClaims, _resetWorkClaimsForTest, _setWorkClaimsForTest } from "../agency/work-claims.js";
 import { postNote, _resetHandoverNotesForTest, _setHandoverNotesForTest } from "../agency/handover-notes.js";
-import { locateInRepo, _resetRepoLocateCacheForTest } from "../agency/repo-locate.js";
+import { locateInRepo } from "../agency/repo-locate.js";
 
 let main: string;
 let wt: string;
@@ -33,7 +33,6 @@ beforeEach(() => {
   ops.clear();
   ops.set("op-other", { id: "op-other", lane: "interactive", status: "running", task: "Rework the voice pipeline", canonical: { leaseExpiresAt: live() } as Op["canonical"] });
   ops.set("op-me", { id: "op-me", lane: "interactive", status: "running", task: "fix tests", canonical: { leaseExpiresAt: live() } as Op["canonical"] });
-  _resetRepoLocateCacheForTest();
   _resetClaimClashGateForTest();
   _setWorkClaimsForTest({ dir: join(root, "holders"), readOp: (id) => (ops.get(id) as Op) ?? null });
   _setHandoverNotesForTest({ dir: join(root, "notes") });

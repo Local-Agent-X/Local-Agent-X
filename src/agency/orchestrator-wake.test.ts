@@ -10,7 +10,6 @@ import {
 } from "./orchestrator-wake.js";
 import { repoKeyOfFolder, takeOrchestratorRole, _setOrchestratorFileForTest } from "./orchestrator-role.js";
 import { recordClaims, _resetWorkClaimsForTest, _setWorkClaimsForTest } from "./work-claims.js";
-import { _resetRepoLocateCacheForTest } from "./repo-locate.js";
 import { assignableChats, pickChat, workAssignTool } from "./work-assign-tool.js";
 import { acquireTurn, releaseTurn } from "../session/turn-lock.js";
 import { recordTurnStarter } from "../session/turn-starter.js";
@@ -27,7 +26,7 @@ beforeEach(() => {
   repo = join(root, "repo");
   mkdirSync(join(repo, ".git"), { recursive: true });
   _setOrchestratorFileForTest(join(root, "orchestrators.json"));
-  _resetRepoLocateCacheForTest(); _resetOrchestratorWakeForTest();
+  _resetOrchestratorWakeForTest();
   _setWorkClaimsForTest({ dir: join(root, "holders"), readOp: (id) => ({ id, lane: id.startsWith("op-w") ? "agent" : "interactive", status: "running", task: `task of ${id}`, canonical: { leaseExpiresAt: new Date(Date.now() + 60_000).toISOString() } }) as unknown as Op });
   repoKey = repoKeyOfFolder(repo)!;
   sent.length = 0;

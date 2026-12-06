@@ -34,7 +34,7 @@
  * vi.mock (turn-loop.test.ts).
  */
 import type { Adapter } from "./adapter-contract.js";
-import type { CommitTurnMessage } from "./checkpoint.js";
+import { TurnCommitFenceError, type CommitTurnMessage } from "./checkpoint.js";
 import type { Op } from "../ops/types.js";
 import type { DriveTurnResult, DriveTurnOptions, MiddlewareDirective } from "./turn-loop/types.js";
 import { resolveTurnLoopDeps, type TurnLoopDeps } from "./turn-loop/turn-deps.js";
@@ -44,6 +44,7 @@ import { createTurnMiddlewarePhases, directiveSkipsToolDispatch } from "./turn-l
 import { runAfterCommit } from "./turn-loop/after-commit.js";
 import { elapsedMs, monotonicNow } from "./elapsed.js";
 import { timeUnboundedTools } from "./worker-wall-clock.js";
+import { resumeOpGpu, yieldBuildWaitGpu } from "./resource-locks.js";
 
 export type { DriveTurnResult, DriveTurnOptions } from "./turn-loop/types.js";
 export type { TurnLoopDeps } from "./turn-loop/turn-deps.js";
@@ -93,6 +94,9 @@ export async function driveTurn(
   await deps.writeLocalDigestRow(op, turnIdx);
   const input = await deps.buildTurnInput(op, turnIdx, pendingRedirect);
 
+  const gpuReady = await resumeOpGpu(op, opts.gpuWaitSignal);
+  if (opts.gpuWaitSignal?.aborted) return cancelledTurn(0);
+  if (!gpuReady) throw new TurnCommitFenceError(op.id, "scheduler reservation was evicted");
   const modelCall = await runModelCall(op, adapter, input, turnIdx, deps);
   if (modelCall.kind === "ended") return modelCall.turnResult;
   const { call } = modelCall;
@@ -108,7 +112,10 @@ export async function driveTurn(
   const toolDispatchStart = monotonicNow();
   const { toolMessages, toolSummary } = directiveSkipsToolDispatch(middlewareDirective)
     ? { toolMessages: [] as CommitTurnMessage[], toolSummary: [] }
-    : await timeUnboundedTools(op.id, call.toolCalls, () => deps.dispatchTools(op.id, turnIdx, call.toolCalls, opts.isCancelled));
+    : await timeUnboundedTools(op.id, call.toolCalls, () => {
+      if (call.toolCalls.some((call) => call.tool === "build_next")) yieldBuildWaitGpu(op);
+      return deps.dispatchTools(op.id, turnIdx, call.toolCalls, opts.isCancelled);
+    });
   const toolDispatchMs = elapsedMs(toolDispatchStart);
   if (opts.isCancelled?.()) return cancelledTurn(toolSummary.length);
 

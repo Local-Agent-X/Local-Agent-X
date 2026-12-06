@@ -3,7 +3,6 @@
 # Lines only shrink or go away (--tighten). Add one only for a copy that must exist, with its reason.
 _internals src x4
 _setLlmCallForTests src x2
-acquire src x2
 AcquireOptions src x2
 ActionTable src x2
 addressesIn src x2
@@ -57,7 +56,6 @@ RecoveryOutcome src x2
 RefusalDetection src x2
 RegistryEntry src x2
 RegressionAuditProviderOverride src x2
-release src x2
 REPEAT_WINDOW_MS src x2
 resolveConflicts src x2
 RestoreResult src x3

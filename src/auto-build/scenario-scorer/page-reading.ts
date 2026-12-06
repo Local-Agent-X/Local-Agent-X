@@ -40,6 +40,7 @@ export async function readVisiblePage(page: Pick<Page, "$$eval">): Promise<PageR
       labels?: ArrayLike<{ innerText?: string }> | null;
       getAttribute(name: string): string | null;
       getClientRects(): { length: number };
+      checkVisibility(options: { visibilityProperty: boolean }): boolean;
     }
     interface Root { children: ArrayLike<El>; querySelectorAll(selectors: string): ArrayLike<El> }
     const body = bodies[0] as unknown as El & Root;
@@ -79,6 +80,7 @@ export async function readVisiblePage(page: Pick<Page, "$$eval">): Promise<PageR
     for (const scope of [body as Root, ...roots.map((r) => r.root)]) {
       for (const el of Array.from(scope.querySelectorAll("input, textarea, select, button"))) {
         if (controls.length >= (maxControls as number)) break;
+        if (!el.checkVisibility({ visibilityProperty: true })) continue;
         // The label a person reads: a field labelled with <label for> read as
         // an unnamed input holding "0", and the planner skipped filling it.
         const labelled = el.labels && el.labels.length ? (el.labels[0].innerText || "").trim() : "";
@@ -93,6 +95,7 @@ export async function readVisiblePage(page: Pick<Page, "$$eval">): Promise<PageR
     for (const scope of [body as Root, ...roots.map((r) => r.root)]) {
       for (const el of Array.from(scope.querySelectorAll("a[href]"))) {
         if (links.length >= (maxControls as number)) break;
+        if (!el.checkVisibility({ visibilityProperty: true })) continue;
         const href = el.getAttribute("href") || "";
         const text = (el.innerText || el.getAttribute("aria-label") || "").replace(/\s+/g, " ").trim().slice(0, 40);
         if (href && !href.startsWith("javascript:")) links.push(`${text || "(no text)"} -> ${href.slice(0, 80)}`);

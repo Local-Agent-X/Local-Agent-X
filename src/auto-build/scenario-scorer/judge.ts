@@ -134,6 +134,7 @@ let injectedVisionDispatch: ((opts: DispatchOptions) => Promise<string | null>) 
 export function _setVisionDispatchForTests(fn: ((opts: DispatchOptions) => Promise<string | null>) | null): void { injectedVisionDispatch = fn; }
 
 export async function judgeScenario(input: JudgeInput, signal?: AbortSignal): Promise<JudgeResult> {
+  signal?.throwIfAborted();
   // With screenshots: the image-carrying dispatch (the app check's vision
   // judge uses it), one shot, parsed as strictly as the text path. A provider
   // that cannot carry images answers null, and the judge scores from text.
@@ -141,7 +142,7 @@ export async function judgeScenario(input: JudgeInput, signal?: AbortSignal): Pr
   // an app that matched its design scored 6/10 on criteria a text-only judge
   // cannot see (Shop Helper, 2026-11-29).
   if (!injectedLlmCall && input.screenshots?.length) {
-    const raw = await (injectedVisionDispatch ?? dispatch)({
+    const vision = (injectedVisionDispatch ?? dispatch)({
       prompt: `${JUDGE_SYSTEM_PROMPT}\n\n---\n\n${buildJudgePrompt(input)}`,
       provider: "auto",
       images: input.screenshots.map((s) => s.base64),
@@ -149,6 +150,13 @@ export async function judgeScenario(input: JudgeInput, signal?: AbortSignal): Pr
       maxTokens: 1500,
       timeoutMs: JUDGE_TIMEOUT_MS * 3,
     });
+    // Vision dispatch has its own request timeout but no caller signal.
+    // Don't hold the scenario's deadline open waiting for its late reply.
+    let abort: (() => void) | undefined;
+    const raw = await (signal ? Promise.race([vision, new Promise<never>((_, reject) => {
+      abort = () => reject(signal.reason);
+      signal.addEventListener("abort", abort, { once: true });
+    })]).finally(() => { if (abort) signal.removeEventListener("abort", abort); }) : vision);
     if (typeof raw === "string" && raw) {
       const seen = parseJudgeResponse(raw);
       if (!seen) throw new Error("judge returned unparseable response");
@@ -156,6 +164,7 @@ export async function judgeScenario(input: JudgeInput, signal?: AbortSignal): Pr
     }
   }
   const prompt = buildJudgePrompt({ ...input, screenshots: undefined });
+  signal?.throwIfAborted();
 
   // Test injection path — keeps deterministic stubs working without a real provider.
   if (injectedLlmCall) {

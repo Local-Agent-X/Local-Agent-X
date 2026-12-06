@@ -62,6 +62,8 @@ export const LAX_DATA_CATALOG: readonly LaxDataEntry[] = [
   ...at("blocked", "decides which websites the agent may reach and which local ports it may use", "security.json"),
   ...at("blocked", "lists the websites the agent may send data to", "egress-allowlist.json"),
   ...at("blocked", "decides how much the agent may do without asking you", "autonomy-profile.json"),
+  ...at("blocked", "records your opt-in to manual diagnostic reports", "manual-reports.json"),
+  ...at("blocked", "holds local desktop crash reports and identifies unclean exits", "crash-reports"),
   ...at("blocked", "records your consent to run the shell without its sandbox", "sandbox-host-acknowledgement.json"),
   ...at("blocked", "decides whether the app's server starts inside its sandbox", "server-sandbox-boot.json"),
   ...at("blocked", "decides which local ports the shell's network proxy listens on, which the Windows cage permits", "shell-proxy-ports.json"),

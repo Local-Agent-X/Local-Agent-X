@@ -13,27 +13,27 @@ code lines (comments and blank lines are free; tiers, not raw counts, so trivial
 *Oversized*: non-test files over 350 code lines and functions (`file#function`) over 100 of
 their own — the source-hygiene caps; each is held at its size in `.code-size-ratchet`.
 
-**Totals:** 83 top-level dirs · 83 live · 0 with no live importer · 2433 non-test source files · 51 oversized · 292 nearing the size cap.
+**Totals:** 83 top-level dirs · 83 live · 0 with no live importer · 2433 non-test source files · 51 oversized · 293 nearing the size cap.
 
 ## Live directories (by how wired-in they are)
 
 | Directory | Importers | Files | Size | Oversized |
 |---|--:|--:|:--:|--:|
-| `src/ops/` | 232 | 36 | XL | 1 |
+| `src/ops/` | 233 | 36 | XL | 1 |
 | `src/security/` | 198 | 69 | XL | 2 |
-| `src/tools/` | 182 | 281 | XL | 5 |
+| `src/tools/` | 183 | 281 | XL | 5 |
 | `src/tool-execution/` | 132 | 97 | XL | 2 |
 | `src/session/` | 130 | 19 | L |  |
 | `src/workspace/` | 106 | 4 | M |  |
 | `src/canonical-loop/` | 104 | 317 | XL | 6 |
-| `src/util/` | 100 | 5 | S |  |
-| `src/providers/` | 86 | 30 | L | 1 |
+| `src/util/` | 101 | 5 | S |  |
+| `src/providers/` | 87 | 30 | L | 1 |
 | `src/memory/` | 77 | 166 | XL | 1 |
 | `src/data-lineage/` | 69 | 12 | L |  |
 | `src/browser/` | 60 | 100 | XL | 4 |
 | `src/chat-ws/` | 60 | 25 | L |  |
 | `src/agency/` | 58 | 41 | XL |  |
-| `src/tool-policy/` | 52 | 22 | L |  |
+| `src/tool-policy/` | 53 | 22 | L |  |
 | `src/local-runtimes/` | 46 | 28 | XL |  |
 | `src/agent-store/` | 45 | 8 | M | 1 |
 | `src/threat/` | 43 | 13 | L |  |
@@ -167,6 +167,7 @@ Loose files at the root of `src/` (entry + cross-cutting surfaces).
 | `src/llm-dispatch.ts` | S |
 | `src/local-only-policy.ts` | S |
 | `src/logger.ts` | S |
+| `src/manual-reports.ts` | S |
 | `src/mcp-bridge.ts` | S |
 | `src/memory-taint.ts` | S |
 | `src/model-fallback.ts` | S |
@@ -390,6 +391,7 @@ job. Comments are free: never cut them to fit.
 - `src/tools/pdf-tools.ts` — 280+ code lines (cap 350)
 - `src/agency/handler-tools.ts#createHandlerTools` — 100+ own code lines (cap 100)
 - `src/auto-build/workflow-resolver.ts#candidateFromEvidence` — 100+ own code lines (cap 100)
+- `src/routes/settings/diagnostics.ts#handleDiagnosticsRoutes` — 100+ own code lines (cap 100)
 - `src/agent-request/prepare-request/build-system-prompt.ts#buildSystemPromptWithTelemetry` — 90+ own code lines (cap 100)
 - `src/agent-request/prepare-request/tool-selection.ts#selectTools` — 90+ own code lines (cap 100)
 - `src/agents/tools.ts#createAgentTools` — 90+ own code lines (cap 100)
@@ -426,7 +428,6 @@ job. Comments are free: never cut them to fit.
 - `src/routes/agents/templates.ts#handleAgentTemplateRoutes` — 90+ own code lines (cap 100)
 - `src/routes/bridges/secrets.ts#handleSecretsRoutes` — 90+ own code lines (cap 100)
 - `src/routes/chat/run-chat-turn/canonical-run.ts#persistTurnState` — 90+ own code lines (cap 100)
-- `src/routes/settings/diagnostics.ts#handleDiagnosticsRoutes` — 90+ own code lines (cap 100)
 - `src/routes/workspace-files.ts#handleWorkspaceFilesRoutes` — 90+ own code lines (cap 100)
 - `src/screen-stream/signaling-machine.ts#signalingReducer` — 90+ own code lines (cap 100)
 - `src/security/layer/network-policy.ts#evaluateWebFetch` — 90+ own code lines (cap 100)
@@ -487,6 +488,7 @@ job. Comments are free: never cut them to fit.
 - `src/anthropic-client/warm-pool/stream-prompt.ts#streamViaWarmPool` — 70+ own code lines (cap 100)
 - `src/ari-kernel/evaluate.ts#ariEvaluate` — 70+ own code lines (cap 100)
 - `src/auto-build/loop/handle-action.ts#handleAction` — 70+ own code lines (cap 100)
+- `src/auto-build/loop/handle-push-back.ts#handlePushBack` — 70+ own code lines (cap 100)
 - `src/auto-build/loop/run.ts#runBuildLoop` — 70+ own code lines (cap 100)
 - `src/autopilot/validate.ts#validateRound` — 70+ own code lines (cap 100)
 - `src/browser/iframe-detector.ts#listIframes` — 70+ own code lines (cap 100)
@@ -547,11 +549,11 @@ job. Comments are free: never cut them to fit.
 - `src/auto-build/chunk-review/gate-build-exec.ts#runBuildExecGate` — 60+ own code lines (cap 100)
 - `src/auto-build/chunk-review/index.ts#reviewChunkWork` — 60+ own code lines (cap 100)
 - `src/auto-build/loop-phase-gate.ts#runAdvisorDrivenRecovery` — 60+ own code lines (cap 100)
-- `src/auto-build/loop/handle-push-back.ts#handlePushBack` — 60+ own code lines (cap 100)
 - `src/auto-build/loop/lead-rounds.ts#planLeadRound` — 60+ own code lines (cap 100)
 - `src/auto-build/loop/merged-regate.ts#reGateMergedTree` — 60+ own code lines (cap 100)
 - `src/auto-build/loop/parallel-waves.ts#runParallelWaves` — 60+ own code lines (cap 100)
 - `src/auto-build/orchestrator/resume.ts#computeResumeWindow` — 60+ own code lines (cap 100)
+- `src/auto-build/scenario-scorer/phase-gate-runner.ts#scoreScenarioFiles` — 60+ own code lines (cap 100)
 - `src/autopilot/round-agent.ts#runAutopilotRound` — 60+ own code lines (cap 100)
 - `src/broker-transport/vendor/voice.ts#parseVoiceEvent` — 60+ own code lines (cap 100)
 - `src/browser/actions.ts#tryResolutionChain` — 60+ own code lines (cap 100)

@@ -25,8 +25,8 @@
  * multi-line done-when with sub-bullets, optional bold markers. The
  * **Files:** bullet is optional — legacy plans predate it and still parse.
  *
- * What it does NOT do: validate the plan, judge chunk ordering, infer
- * missing fields. Garbage in → garbage out. Parser stays mechanical.
+ * Resume also recognizes the older zero-based H2 plan with Kind/Covers.
+ * It preserves the written contract; it does not invent missing requirements.
  */
 
 import { readFileSync, existsSync } from "node:fs";
@@ -34,7 +34,7 @@ import { readFileSync, existsSync } from "node:fs";
 export type ChunkClass = "trunk" | "leaf" | "mixed";
 
 export interface ParsedChunk {
-  /** 1-indexed chunk number from the heading. */
+  /** Runner chunk number; legacy zero-based headings are mapped on resume. */
   number: number;
   /** Chunk title (everything after "Chunk N — " in the H3). */
   title: string;
@@ -87,17 +87,22 @@ export interface ParsedPlan {
  * zero chunks is almost certainly a wrong path or malformed file, and
  * surfacing the error early is better than silently returning {chunks:[]}.
  */
-export function parsePlanFile(path: string): ParsedPlan {
+export function parsePlanFile(path: string, options?: { resumeLegacy?: boolean }): ParsedPlan {
   if (!existsSync(path)) throw new Error(`plan file not found: ${path}`);
   const text = readFileSync(path, "utf-8");
-  return parsePlanText(text);
+  return parsePlanText(text, options);
 }
 
-export function parsePlanText(text: string): ParsedPlan {
+export function parsePlanText(text: string, options?: { resumeLegacy?: boolean }): ParsedPlan {
   const titleMatch = text.match(/^#\s+(.+?)\s*$/m);
   const title = titleMatch ? titleMatch[1].trim() : "";
 
-  const chunks = extractChunks(text);
+  const canonical = extractChunks(text);
+  const legacy = options?.resumeLegacy ? extractChunks(text, true) : [];
+  const chunks = [...legacy, ...canonical];
+  if (legacy.length && new Set(chunks.map(c => c.number)).size !== chunks.length) {
+    throw new Error("plan parser: legacy and current chunk numbers overlap");
+  }
   const phaseGatesRawSection = extractH2Section(text, /^##\s+Phase\s+verification\s+gates\b/im);
   const launchReadinessRows = extractLaunchReadinessRows(text);
 
@@ -127,28 +132,29 @@ export function parsePlanText(text: string): ParsedPlan {
  * most recent H2. Splits on H3 boundaries and slices the body up to the
  * next H2/H3 — preserving sub-bullets inside Done when.
  */
-function extractChunks(text: string): ParsedChunk[] {
+function extractChunks(text: string, legacy = false): ParsedChunk[] {
   const lines = text.split(/\r?\n/);
   const chunks: ParsedChunk[] = [];
 
   // Match the chunk H3. Tolerate em-dash (—), hyphen (-), or colon
   // between the number and title. Title is the rest of the line.
   // Examples: "### Chunk 1 — Project skeleton", "### Chunk 12: Booking lifecycle"
-  const chunkH3 = /^###\s+Chunk\s+(\d+)\s*[—–\-:]\s*(.+?)\s*$/i;
+  const chunkHeading = legacy ? /^##\s+Chunk\s+(\d+)\s*[—–\-:]\s*(.+?)\s*$/i
+    : /^###\s+Chunk\s+(\d+)\s*[—–\-:]\s*(.+?)\s*$/i;
   const phaseH2 = /^##\s+(?!Phase\s+verification\s+gates|Launch\s+readiness|Build\s+loop|Classification)(.+?)\s*$/i;
 
   let currentPhase = "";
   let i = 0;
   while (i < lines.length) {
     const line = lines[i];
-    const phaseMatch = line.match(phaseH2);
+    const chunkMatch = line.match(chunkHeading);
+    const phaseMatch = !chunkMatch && line.match(phaseH2);
     if (phaseMatch) {
       currentPhase = phaseMatch[1].trim();
       i++;
       continue;
     }
 
-    const chunkMatch = line.match(chunkH3);
     if (!chunkMatch) {
       i++;
       continue;
@@ -167,7 +173,7 @@ function extractChunks(text: string): ParsedChunk[] {
     }
 
     const rawSection = lines.slice(startLine, j).join("\n").trimEnd();
-    const fields = parseChunkFields(rawSection);
+    const fields = parseChunkFields(rawSection, legacy);
 
     chunks.push({
       number,
@@ -184,6 +190,15 @@ function extractChunks(text: string): ParsedChunk[] {
     i = j;
   }
 
+  // This format's printed numbers are zero-based; saved run positions and
+  // the commits made by the runner are one-based. Don't guess on other H2 plans.
+  if (legacy && chunks.some((c, index) => c.number !== index)) {
+    throw new Error("plan parser: legacy resume requires consecutive chunks numbered from 0");
+  }
+  if (legacy) for (const chunk of chunks) {
+    chunk.number++;
+    chunk.dependsOn = chunk.dependsOn.map(n => n + 1);
+  }
   return chunks;
 }
 
@@ -204,7 +219,7 @@ interface ChunkFields {
  * new fields. (Sub-bullets are indented so they don't match the
  * column-0 field-bullet regex.)
  */
-function parseChunkFields(rawSection: string): ChunkFields {
+function parseChunkFields(rawSection: string, legacy: boolean): ChunkFields {
   const lines = rawSection.split(/\r?\n/).slice(1); // skip the H3 line itself
 
   const fieldBulletRe = /^[-*]\s+\*\*([A-Za-z][A-Za-z -]+?):\*\*\s*(.*)$/;
@@ -243,14 +258,19 @@ function parseChunkFields(rawSection: string): ChunkFields {
   // Captured IN ADDITION to legacySlice: the same **Files:** text still feeds an
   // empty Slice (back-compat) AND now yields the structured file list.
   const rawFiles = [get("files"), get("files to create")].filter(Boolean).join("\n");
+  const covers = legacy ? get("covers") : "";
+  const scenarios = collapseWhitespace(get("scenarios"));
+  const all = legacy ? /^all\s+(\d+)(?:\s+\(regression\))?$/i.exec(scenarios) : null;
+  const count = all ? Number(all[1]) : 0;
+  if (all && (count < 1 || count > 1_000)) throw new Error("plan parser: invalid legacy scenario count");
 
   return {
-    klass: classifyChunkText(get("class")),
-    slice: collapseWhitespace(get("slice") || legacySlice),
+    klass: classifyChunkText(get("class") || (legacy ? get("kind") : "")),
+    slice: collapseWhitespace(get("slice") || covers || legacySlice),
     dependsOn: parseDependsOn(get("depends on")),
-    footprint: parseFootprint(rawFiles),
-    scenarios: collapseWhitespace(get("scenarios")),
-    doneWhen: get("done when"),
+    footprint: legacy ? [] : parseFootprint(rawFiles),
+    scenarios: all ? Array.from({ length: count }, (_, i) => i + 1).join(", ") : scenarios,
+    doneWhen: get("done when") || (covers ? [covers, get("gate proof")].filter(Boolean).join("\n\n") : ""),
   };
 }
 

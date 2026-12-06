@@ -140,6 +140,10 @@ export async function scoreScenarioFiles(opts: ScoreScenarioFilesOptions): Promi
   const scoringLaunch = app.url === launch.readyUrl ? launch : { ...launch, readyUrl: app.url };
 
   const reports: ScoreReport[] = [];
+  const recordInterrupted = (path: string) => {
+    const why = opts.signal?.reason;
+    reports.push(cannotDrive(path, why instanceof Error ? why.message : "scenario review interrupted"));
+  };
   // The app this run started stopped: that is the app failing, not the harness.
   const stopped = (): PhaseGateRunnerOutcome | null => app && app.proc.exitCode !== null
     ? { kind: "error", reason: `the app stopped running during scoring (exit code ${app.proc.exitCode}): ${app.stderr.slice(-3).join("").slice(0, 300)}` }
@@ -147,7 +151,8 @@ export async function scoreScenarioFiles(opts: ScoreScenarioFilesOptions): Promi
   try {
     for (const item of read) {
       if (opts.signal?.aborted) {
-        return { kind: "error", reason: "aborted mid-scoring" };
+        recordInterrupted(item.path);
+        continue;
       }
       if ("report" in item) { reports.push(item.report); continue; }
       const { scenario } = item;
@@ -165,12 +170,14 @@ export async function scoreScenarioFiles(opts: ScoreScenarioFilesOptions): Promi
       if (isUnjudged(report)) {
         const deadNow = stopped();
         if (deadNow) return deadNow;
-        if (opts.signal?.aborted) return { kind: "error", reason: "aborted mid-scoring" };
+        if (opts.signal?.aborted) { reports.push(report); continue; }
         // One more try: a driver or judge hiccup is the harness's, and the
         // scenario gets a fresh run, told nothing about the first.
         opts.onProgress?.(`could not judge ${scenario.title} (${report.abortReason}); trying once more`);
         report = await score();
       }
+      const deadAfterScore = stopped();
+      if (deadAfterScore) return deadAfterScore;
       reports.push(report);
       opts.onProgress?.(`scored ${scenario.title}: ${isUnjudged(report) ? `COULD NOT JUDGE (${report.abortReason})` : `${report.score}/10 ${report.passed ? "PASS" : "FAIL"}`}`);
     }

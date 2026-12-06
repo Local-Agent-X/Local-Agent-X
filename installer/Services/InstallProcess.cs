@@ -18,7 +18,7 @@ public class InstallProcess
     // landing on the run that followed it.
     private Process? _proc;
 
-    public void Start(string repoRoot, string? installedCommit = null, bool installOllama = false, bool installOllamaMemoryModel = false)
+    public void Start(string repoRoot, string? installedCommit = null, bool installOllama = false, bool installOllamaMemoryModel = false, bool enableManualReports = false)
     {
         var psi = new ProcessStartInfo
         {
@@ -50,6 +50,7 @@ public class InstallProcess
         // never implies downloading a model; every model acquisition is explicit.
         psi.Environment["LAX_INSTALL_OLLAMA"] = installOllama ? "1" : "0";
         psi.Environment["LAX_INSTALL_OLLAMA_MEMORY_MODEL"] = installOllamaMemoryModel ? "1" : "0";
+        psi.Environment["LAX_INSTALL_MANUAL_REPORTS"] = enableManualReports ? "1" : "0";
 
         // The shell network cage step installs a helper machine-wide; it must
         // carry this installer's own publisher signature (provision.ps1

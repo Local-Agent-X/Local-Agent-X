@@ -82,7 +82,7 @@ function tokenBarFillPct(n) {
 // `partial` (stopped at a checkpoint, work saved but unfinished) IS terminal:
 // the op is over and its controls (pause/redirect/cancel) can no longer act.
 const TERMINAL_AGENT_STATUSES = {
-  completed: 1, done: 1, succeeded: 1, failed: 1, cancelled: 1, error: 1, partial: 1
+  completed: 1, done: 1, succeeded: 1, failed: 1, cancelled: 1, error: 1, partial: 1, activity: 1
 };
 function isTerminalStatus(status) {
   return !!TERMINAL_AGENT_STATUSES[String(status == null ? '' : status).trim().toLowerCase()];

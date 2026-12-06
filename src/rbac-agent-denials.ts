@@ -24,6 +24,7 @@ export const AGENT_DENIED_ROUTES: readonly AgentDeniedRoute[] = [
   { prefix: "/api/auth", place: "Settings → Account" },
   { prefix: "/api/audit", place: "Settings → Security → Audit Log" },
   { prefix: "/api/logs", place: "Settings → Security" },
+  { prefix: "/api/manual-reports", place: "Settings → Security → Manual reports" },
 
   // /api/local-runtimes is EGRESS-GRANTING: a POST/DELETE there rewrites
   // settings.localRuntimes, and every entry becomes an exact host:port the

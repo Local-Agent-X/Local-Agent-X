@@ -262,9 +262,7 @@ async function reviewChunkWork(
   };
 }
 
-/** Run the chunk judge and fold its verdict into the outcome. A judge that
- *  throws fails open (an infra crash must not wedge the build), recorded as
- *  unverified on the outcome rather than dropped. */
+/** Keep missing review evidence separate from an observed app failure. */
 async function judgeChunk(
   input: ChunkReviewInput & { projectDir: string },
   run: ChunkJudgeRun,
@@ -272,17 +270,32 @@ async function judgeChunk(
   signal?: AbortSignal,
 ): Promise<ChunkReviewOutcome> {
   const { judge, ...ctx } = run;
-  let judging: ChunkJudging;
-  try {
-    judging = await judge({ ...ctx, chunk: input.chunk, allChunks: input.allChunks, claim: renderChunkReport(passed.report), projectDir: input.projectDir, signal });
-  } catch (e) {
-    const why = `the chunk judge crashed: ${(e as Error).message}`;
-    judging = { scenarios: { status: "not-run", reason: why, scores: [], owed: true }, skeptic: { status: "not-run", finding: why } };
+  const args = { ...ctx, chunk: input.chunk, allChunks: input.allChunks, claim: renderChunkReport(passed.report), projectDir: input.projectDir, signal };
+  const collect = async (retryFrom?: ChunkJudging): Promise<ChunkJudging> => {
+    try {
+      return await judge({ ...args, retryFrom });
+    } catch (e) {
+      const why = `the chunk judge crashed: ${(e as Error).message}`;
+      ctx.onProgress?.(why);
+      return retryFrom ?? { scenarios: { status: "not-run", reason: why, scores: [], owed: true }, skeptic: { status: "not-run", finding: why } };
+    }
+  };
+  let judging = await collect();
+  const retried = !signal?.aborted && owedFromJudging(judging).length > 0;
+  if (retried) {
+    ctx.onProgress?.("retrying incomplete review on the same work, without rerunning the builder");
+    judging = await collect(judging);
   }
   const finding = chunkJudgingFinding(input.chunk.number, judging);
   const unjudged = owedFromJudging(judging);
-  if (!finding) return { ...passed, judging, ...(passed.owed || unjudged.length ? { owed: [...(passed.owed ?? []), ...unjudged] } : {}) };
-  return { ...passed, action: finding.action, reasoning: finding.reasoning, findings: [...passed.findings, finding], judging };
+  const result = { ...passed, judging, ...(unjudged.length ? { owed: [...(passed.owed ?? []), ...unjudged] } : {}) };
+  const findings = finding ? [...passed.findings, finding] : passed.findings;
+  if (!unjudged.length) return finding ? { ...result, action: finding.action, reasoning: finding.reasoning, findings } : result;
+  const incomplete: GateFinding = {
+    gate: "review-incomplete", action: "halt",
+    reasoning: `Review incomplete${retried ? " after a judge-only retry" : ""}: ${unjudged.map(item => item.why).join("; ")}`,
+  };
+  return { ...result, action: "halt", reasoning: incomplete.reasoning, findings: [...findings, incomplete] };
 }
 
 export type { GateFinding, ReviewAction, ChunkReport };

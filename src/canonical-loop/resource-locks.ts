@@ -9,11 +9,12 @@
  *
  * ADVISORY + NON-BLOCKING by design: an op whose lock is already held is
  * SKIPPED and left in the queue (the scheduler tries later ops, then retries it
- * on the next pump when the lock releases) — it is NEVER awaited. This is
+ * on the next pump when the lock releases) — the pump never awaits a lock. This is
  * deliberately NOT the `withProjectLock` / op-store / browser-mutex promise
  * chain: those block/await a turn. The scheduler must never block its pump, so
  * it needs a synchronous "is this busy right now?" check instead of a lock it
- * can wait on. Releasing a lock triggers a re-pump so a skipped op gets retried.
+ * can wait on. A running lead that yielded its GPU can await reacquisition
+ * outside the pump, before its next model call.
  *
  * Single-holder invariant: because the scheduler acquires a lock in the same
  * synchronous pump pass in which it checks `anyHeld` (JS is single-threaded and
@@ -26,6 +27,72 @@
  */
 
 const held = new Set<string>();
+const resumeWaiters = new Set<() => void>();
+
+class OpResourceReservation {
+  private gpuYielded = false;
+  private closed = false;
+  private wakeResume?: () => void;
+
+  constructor(private readonly locks: string[], private readonly onYield: () => void) {
+    acquire(locks);
+  }
+
+  yieldGpu(): void {
+    if (this.closed || this.gpuYielded || !this.locks.includes("gpu:0")) return;
+    this.gpuYielded = true;
+    release(["gpu:0"]);
+    this.onYield();
+  }
+
+  resumeGpu(signal?: AbortSignal): boolean | Promise<boolean> {
+    if (this.closed || signal?.aborted) return false;
+    if (!this.gpuYielded) return true;
+    return new Promise<boolean>((resolve) => {
+      const finish = (resumed: boolean) => {
+        resumeWaiters.delete(wake);
+        this.wakeResume = undefined;
+        signal?.removeEventListener("abort", wake);
+        resolve(resumed);
+      };
+      const wake = () => {
+        if (this.closed || signal?.aborted) return finish(false);
+        if (anyHeld(["gpu:0"])) return;
+        acquire(["gpu:0"]);
+        this.gpuYielded = false;
+        finish(true);
+      };
+      this.wakeResume = wake;
+      resumeWaiters.add(wake);
+      signal?.addEventListener("abort", wake, { once: true });
+      wake();
+    });
+  }
+
+  close(): void {
+    if (this.closed) return;
+    this.closed = true;
+    this.wakeResume?.();
+    release(this.gpuYielded ? this.locks.filter((key) => key !== "gpu:0") : this.locks);
+  }
+}
+
+// Key by the exact launch object, so an evicted turn cannot touch a replacement's reservation.
+const reservations = new WeakMap<object, OpResourceReservation>();
+
+export function reserveOpResources(op: object, locks: string[], onYield: () => void): () => void {
+  const reservation = new OpResourceReservation(locks, onYield);
+  reservations.set(op, reservation);
+  return () => reservation.close();
+}
+
+export function yieldBuildWaitGpu(op: object): void {
+  reservations.get(op)?.yieldGpu();
+}
+
+export function resumeOpGpu(op: object, signal?: AbortSignal): boolean | Promise<boolean> {
+  return reservations.get(op)?.resumeGpu(signal) ?? !signal?.aborted;
+}
 
 /** True if ANY lock in `locks` is currently held by an in-flight op. */
 export function anyHeld(locks: string[] | undefined): boolean {
@@ -37,16 +104,15 @@ export function anyHeld(locks: string[] | undefined): boolean {
 }
 
 /** Mark every lock in `locks` as held. Pair with `release`. No-op if empty. */
-export function acquire(locks: string[] | undefined): void {
-  if (!locks) return;
+function acquire(locks: string[]): void {
   for (const l of locks) held.add(l);
 }
 
 /** Release every lock in `locks`. Idempotent (Set.delete of an absent key is a
  *  no-op). No-op if empty. */
-export function release(locks: string[] | undefined): void {
-  if (!locks) return;
+function release(locks: string[]): void {
   for (const l of locks) held.delete(l);
+  for (const wake of resumeWaiters) wake();
 }
 
 /** Test helper — drop all held locks so suites start from a clean set. */

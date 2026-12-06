@@ -41,6 +41,30 @@ function planner(plans: StepActionPlan[]) {
 const click = (selector: string): StepActionPlan => ({ action: "click", selector });
 
 describe("runStep", () => {
+  it("can reach a required form from another tab without treating the hidden field as available", async ({ skip }) => {
+    const { chromium } = await import("playwright");
+    const browser = await chromium.launch().catch(() => null);
+    if (!browser) return skip("Chromium unavailable");
+    try {
+      const page = await browser.newPage();
+      await page.setContent(`<button onclick="document.querySelector('form').hidden=false">Entry view</button>
+        <form hidden><label>Activity<input></label><button type="button" onclick="document.querySelector('output').textContent=document.querySelector('input').value">Save</button></form><output></output>`);
+      const step = await runStep(page, "Enter rowing and save it", "Entry from another view", 4, async ({ snapshot, actionsTaken }) => {
+        if (!actionsTaken?.length) {
+          expect(snapshot).not.toContain("label=Activity");
+          expect(snapshot).toContain("label=Entry view");
+          return click("text=Entry view");
+        }
+        expect(snapshot).toContain("label=Activity");
+        if (actionsTaken.length === 1) return { action: "fill", selector: "label=Activity", value: "rowing" };
+        if (actionsTaken.length === 2) return click("text=Save");
+        return { action: "done" };
+      });
+      expect(step.status).toBe("ok");
+      expect(await page.locator("output").innerText()).toBe("rowing");
+    } finally { await browser.close(); }
+  });
+
   it("takes every action a step names, telling the planner what it has done so far", async () => {
     const { page, clicked } = fakePage();
     const { fn, asked } = planner([click("text=Sign in"), click("text=Owner Test"), click("role=button[name=/Save/i]")]);
@@ -58,7 +82,7 @@ describe("runStep", () => {
     const fn = vi.fn(async () => click("text=Again"));
     const step = await runStep(page, "Click it", "s", 1, fn);
     expect(clicked).toHaveLength(MAX_ACTIONS_PER_STEP);
-    expect(step.status).toBe("ok");
+    expect(step.driverError).toContain("exceeded the action limit");
   });
 
   it("fails the step at the action that failed, keeping what ran before it", async () => {
@@ -67,6 +91,7 @@ describe("runStep", () => {
     const step = await runStep(page, "Click Sign in, then Missing, then Never", "s", 2, fn);
     expect(clicked).toEqual(["text=Sign in"]);
     expect(step.status).toBe("fail");
+    expect(step.driverError).toContain("click could not execute");
     expect(step.action).toBe("click → text=Sign in; click → text=Missing");
   });
 
@@ -85,14 +110,14 @@ describe("runStep", () => {
     const skipped = await runStep(page, "Decides later", "s", 5, planner([{ action: "skip", reason: "a decision" }]).fn);
     expect(skipped.status).toBe("skipped");
     const nothing = await runStep(page, "Nothing", "s", 6, planner([{ action: "done" }]).fn);
-    expect(nothing.status).toBe("skipped");
+    expect(nothing.driverError).toContain("before taking any action");
   });
 
   it("fails the step when the planner cannot answer", async () => {
     const { page } = fakePage();
     const fn = vi.fn(async () => { throw new Error("step planner timeout"); });
     const step = await runStep(page, "Click it", "s", 1, fn);
-    expect(step).toEqual({ action: "(LLM step-planner failed)", outcome: "step planner timeout", status: "fail" });
+    expect(step).toEqual({ action: "(LLM step-planner failed)", outcome: "step planner timeout", status: "fail", driverError: "step planner: step planner timeout" });
   });
 });
 
@@ -245,7 +270,8 @@ describe("what an action shows at once, and a check across elements", () => {
       const step = await runStep(page, "Clicks Copy", "s", 4, async () => plans.shift()!);
       expect(step.outcome).toContain("the page then showed: Copied");
 
-      const checked = await runStep(page, "Insights shows 1 question", "s", 5, async () => [{ action: "assert-text", value: "Questions\n1" }, { action: "done" }].shift() as StepActionPlan);
+      const checks = planner([{ action: "assert-text", value: "Questions\n1" }]);
+      const checked = await runStep(page, "Insights shows 1 question", "s", 5, checks.fn);
       expect(checked.status).toBe("ok");
     } finally {
       await browser.close();

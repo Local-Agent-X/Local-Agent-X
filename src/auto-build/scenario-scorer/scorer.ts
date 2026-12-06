@@ -39,31 +39,35 @@ export async function scoreScenario(opts: ScoreOptions): Promise<ScoreReport> {
   const startedAt = Date.now();
 
   const wallclock = new AbortController();
-  const wallTimer = setTimeout(() => wallclock.abort(), timeoutMs);
-  if (opts.signal) {
-    if (opts.signal.aborted) wallclock.abort();
-    else opts.signal.addEventListener("abort", () => wallclock.abort(), { once: true });
-  }
+  const wallTimer = setTimeout(() => wallclock.abort(new Error(`scenario review exceeded its ${timeoutMs / 1000}s deadline`)), timeoutMs);
+  const signal = opts.signal ? AbortSignal.any([opts.signal, wallclock.signal]) : wallclock.signal;
+  let steps: ScoreReport["steps"] = [];
 
   try {
+    signal.throwIfAborted();
     const trace = await driveScenario({
       scenario: opts.scenario,
       baseUrl: opts.launch.readyUrl,
-      signal: wallclock.signal,
+      signal,
     });
+    steps = trace.steps;
+    signal.throwIfAborted();
+    const blocked = steps.find(step => step.driverError);
+    if (blocked) throw new Error(`Browser driver could not finish step ${blocked.index}: ${blocked.driverError}`);
 
     const verdict = await judgeScenario({
       scenario: opts.scenario,
       steps: trace.steps,
       finalUrl: trace.finalUrl,
       screenshots: screenshotsForJudge(trace),
-    }, wallclock.signal);
+    }, signal);
+    signal.throwIfAborted();
 
     return {
       scenarioPath: opts.scenario.path,
       scenarioTitle: opts.scenario.title,
       score: verdict.score,
-      passed: verdict.score >= threshold,
+      passed: verdict.score >= threshold && !steps.some(step => step.status === "fail"),
       steps: trace.steps,
       metCriteria: verdict.metCriteria,
       failedCriteria: verdict.failedCriteria,
@@ -71,17 +75,19 @@ export async function scoreScenario(opts: ScoreOptions): Promise<ScoreReport> {
       durationMs: Date.now() - startedAt,
     };
   } catch (e) {
+    const reason = signal.aborted ? signal.reason : e;
+    const message = reason instanceof Error ? reason.message : String(reason);
     return {
       scenarioPath: opts.scenario.path,
       scenarioTitle: opts.scenario.title,
       score: 0,
       passed: false,
-      steps: [],
+      steps,
       metCriteria: [],
       failedCriteria: [],
-      reasoning: `Scorer crashed before producing a verdict: ${(e as Error).message}`,
+      reasoning: `Scenario unverified: ${message}`,
       durationMs: Date.now() - startedAt,
-      abortReason: (e as Error).message,
+      abortReason: message,
     };
   } finally {
     clearTimeout(wallTimer);

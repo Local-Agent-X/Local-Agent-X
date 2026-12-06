@@ -137,6 +137,32 @@ describe("session-bridge-observer — terminal release for suppressed op types",
     expect(listOpsForSession(sessionId)).toEqual([]);
   });
 
+  it("keeps a timed-out sealed-test probe in activity without waking or nudging the chat", () => {
+    const sessionId = "sess-obs-wall-probe";
+    const opId = "op_observer_wall_probe";
+    makeOp(opId, "holdout_wall_probe");
+    trackOpForSession(opId, sessionId, "Independent holdout wall probe");
+    const broadcast = vi.fn();
+    setSessionBroadcaster(broadcast);
+    vi.mocked(scheduleIdleNudge).mockClear();
+    vi.mocked(pushPendingNotification).mockClear();
+
+    recordCanonicalEvent({
+      type: "turn_committed", opId, body: { turnIdx: 1, tools: [{ tool: "read", status: "blocked" }] },
+    } as unknown as CanonicalEvent);
+    recordCanonicalEvent(stateChanged(opId, "failed"));
+
+    expect(broadcast).toHaveBeenCalledWith(sessionId, expect.objectContaining({
+      type: "bg_op_progress", line: expect.stringContaining("read (access blocked)"),
+    }));
+    expect(broadcast).toHaveBeenCalledWith(sessionId, expect.objectContaining({
+      type: "bg_op_completed", status: "failed", activityOnly: true,
+    }));
+    expect(scheduleIdleNudge).not.toHaveBeenCalled();
+    expect(pushPendingNotification).not.toHaveBeenCalled();
+    expect(listOpsForSession(sessionId)).not.toContain(opId);
+  });
+
   it.each(["chat_turn", "agent_spawn", "voice_turn"])(
     "does not install sidebar stream forwarding for suppressed %s ops",
     (type) => {

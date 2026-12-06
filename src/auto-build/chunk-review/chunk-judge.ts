@@ -28,14 +28,21 @@ import { LAUNCH_SPEC_FILENAME, LAUNCH_SPEC_SHAPE, readLaunchSpec } from "../scen
 import { scoreScenarioFiles, sealedScenarioFilesDueAt, sealedScenarioFilesFor } from "../scenario-scorer/phase-gate-runner.js";
 import { runChunkSkeptic } from "./skeptic.js";
 import { isUnjudged } from "../scenario-scorer/types.js";
-import type { ChunkJudge, ChunkJudgeInput, ScenarioJudging } from "./chunk-verdict.js";
+import { owedFromScenarioJudging, type ChunkJudge, type ChunkJudgeInput, type ScenarioJudging } from "./chunk-verdict.js";
+
+const SCENARIO_SUITE_DEADLINE_MS = 10 * 60_000;
 
 export async function scoreChunkScenarios(input: ChunkJudgeInput): Promise<ScenarioJudging> {
   const project = basename(input.baseProjectDir);
-  const files = input.allChunks
+  const prior = input.retryFrom?.scenarios;
+  if (prior && !owedFromScenarioJudging(prior).length) return prior;
+  const due = input.allChunks
     ? sealedScenarioFilesDueAt(project, input.chunk, input.allChunks)
     : sealedScenarioFilesFor(project, [input.chunk]);
+  const completed = new Map(prior?.scores.filter(s => !s.unjudged).map(s => [s.file, s]));
+  const files = due.filter(file => !completed.has(basename(file)));
   if (files.length === 0) {
+    if (prior) return prior;
     const named = sealedScenarioFilesFor(project, [input.chunk]).length > 0;
     const reason = named
       ? `chunk ${input.chunk.number}'s scenarios are judged when the last chunk that names them lands`
@@ -48,9 +55,9 @@ export async function scoreChunkScenarios(input: ChunkJudgeInput): Promise<Scena
   let read = readLaunchSpec(input.projectDir);
   if (read.kind === "absent") read = readLaunchSpec(input.baseProjectDir);
   if (read.kind === "absent") {
-    return { status: "error", reason: `${project} has no ${LAUNCH_SPEC_FILENAME}, so the judge cannot start the app. Write it: ${LAUNCH_SPEC_SHAPE}.`, scores: [] };
+    return { status: "error", reason: `${project} has no ${LAUNCH_SPEC_FILENAME}, so the judge cannot start the app. Write it: ${LAUNCH_SPEC_SHAPE}.`, scores: prior?.scores ?? [], ...(prior ? { owed: true } : {}) };
   }
-  if (read.kind === "invalid") return { status: "error", reason: read.reason, scores: [] };
+  if (read.kind === "invalid") return { status: "error", reason: read.reason, scores: prior?.scores ?? [], ...(prior ? { owed: true } : {}) };
   const launch = read.spec;
 
   input.onProgress?.(`scoring ${files.length} scenario(s) for chunk ${input.chunk.number}`);
@@ -61,31 +68,48 @@ export async function scoreChunkScenarios(input: ChunkJudgeInput): Promise<Scena
   if (outcome.kind === "error" || outcome.kind === "no-spec") {
     // A cancel is not the chunk's fault; anything else (the app would not
     // start, scoring broke) is shown evidence against it.
-    if (input.signal?.aborted) return { status: "not-run", reason: "cancelled while scoring", scores: [] };
+    if (input.signal?.aborted) return { status: "not-run", reason: "cancelled while scoring", scores: prior?.scores ?? [] };
     // The judge's own trouble starting the app is recorded, not charged to
     // the builder: a fix round spent on a busy port fixes nothing.
-    if (outcome.kind === "error" && outcome.harness) return { status: "not-run", reason: `the judge could not start the app (not the app's fault): ${outcome.reason}`, scores: [], owed: true };
-    return { status: "error", reason: outcome.reason, scores: [] };
+    if (outcome.kind === "no-spec" || outcome.harness) return { status: "not-run", reason: `the judge could not score the app (not the app's fault): ${outcome.reason}`, scores: prior?.scores ?? [], owed: true };
+    return { status: "error", reason: outcome.reason, scores: prior?.scores ?? [], ...(prior ? { owed: true } : {}) };
   }
+  const scores = new Map(prior?.scores.map(s => [s.file, s]));
+  for (const r of outcome.reports) {
+    const file = basename(r.scenarioPath);
+    if (completed.has(file)) continue;
+    scores.set(file, { file, score: r.score, passed: r.passed, reasoning: r.reasoning, failedCriteria: r.failedCriteria,
+      ...(isUnjudged(r) ? { unjudged: r.abortReason } : {}) });
+  }
+  const missing = files.map(file => basename(file)).filter(file => !scores.has(file));
   return {
     status: "scored",
-    reason: "",
-    scores: outcome.reports.map(r => ({
-      file: basename(r.scenarioPath), score: r.score, passed: r.passed,
-      reasoning: r.reasoning, failedCriteria: r.failedCriteria,
-      ...(isUnjudged(r) ? { unjudged: r.abortReason } : {}),
-    })),
+    reason: missing.length ? `no report returned for ${missing.join(", ")}` : "",
+    scores: due.flatMap(file => scores.get(basename(file)) ?? []),
+    ...(missing.length ? { owed: true } : {}),
   };
 }
 
 export const defaultChunkJudge: ChunkJudge = async (input) => {
-  const scenarios = await scoreChunkScenarios(input);
+  const timeout = new AbortController();
+  const timer = setTimeout(() => timeout.abort(new Error("scenario review reached its 10-minute deadline")), SCENARIO_SUITE_DEADLINE_MS);
+  const deadline = timeout.signal;
+  const signal = input.signal ? AbortSignal.any([input.signal, deadline]) : deadline;
+  const scored = await scoreChunkScenarios({ ...input, signal }).finally(() => clearTimeout(timer));
+  const scenarios: ScenarioJudging = deadline.aborted && !input.signal?.aborted && scored.status !== "scored"
+    ? { status: "not-run", reason: "the scenario review reached its 10-minute deadline", scores: scored.scores, owed: true }
+    : scored;
   if (input.signal?.aborted) {
     return { scenarios, skeptic: { status: "not-run", finding: "cancelled before the skeptic ran" } };
   }
+  const previousSkeptic = input.retryFrom?.skeptic;
+  if (previousSkeptic && previousSkeptic.status !== "not-run") return { scenarios, skeptic: previousSkeptic };
   input.onProgress?.(`skeptic attacking chunk ${input.chunk.number}`);
   const skeptic = await runChunkSkeptic({
     chunk: input.chunk, claim: input.claim, preSha: input.preSha, projectDir: input.projectDir,
+    scenarioEvidence: scenarios.status === "scored"
+      ? scenarios.scores.map(s => `${s.file}: ${s.unjudged ? "unverified" : `${s.passed ? "passed" : "failed"} (${s.score}/10)`}`).join("\n") || "No verdict."
+      : `No scenario verdict for this attempt (${scenarios.status}).`,
     ...(input.earlierFindings?.length ? { earlierFindings: input.earlierFindings } : {}),
     signal: input.signal, parentSessionId: input.parentSessionId, parentOpId: input.parentOpId,
   });

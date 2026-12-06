@@ -30,6 +30,7 @@ const {
   resetScheduler,
 } = await import("./scheduler.js");
 const { opDir } = await import("../ops/event-log.js");
+const { resumeOpGpu, yieldBuildWaitGpu } = await import("./resource-locks.js");
 
 const adapter = { name: "lock-eviction", version: "1" } as Adapter;
 
@@ -103,6 +104,27 @@ afterAll(() => {
 });
 
 describe("scheduler resource-lock ownership under eviction", () => {
+  it("launches a queued build worker when its lead yields and gives the lock back after the worker exits", async () => {
+    backend = new LockBackend();
+    _setExecutionBackendResolverForTest(() => backend);
+    const lead = makeOp("build-lead", ["gpu:0"]);
+    const builder = makeOp("builder", ["gpu:0"]);
+    submit(lead);
+    await vi.waitFor(() => expect(backend.starts).toHaveBeenCalledTimes(1));
+    submit(builder);
+    const runningLead = backend.starts.mock.calls[0][0].op;
+    yieldBuildWaitGpu(runningLead);
+    await vi.waitFor(() => expect(backend.runs.has(builder.id)).toBe(true));
+
+    const resumed = vi.fn();
+    const resuming = Promise.resolve(resumeOpGpu(runningLead)).then(resumed);
+    await Promise.resolve();
+    expect(resumed).not.toHaveBeenCalled();
+    backend.runs.get(builder.id)!.resolve();
+    await resuming;
+    expect(resumed).toHaveBeenCalledWith(true);
+  });
+
   it("serializes two ops that declare the same singleton lock", async () => {
     backend = new LockBackend();
     _setExecutionBackendResolverForTest(() => backend);

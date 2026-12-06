@@ -1155,6 +1155,26 @@
           <button class="action-btn" id="run-traces-refresh-btn" onclick="loadRunTracesList()" style="margin-top:8px">Refresh</button>
         </div>
         <div class="section-card">
+          <div class="section-title">Manual reports</div>
+          <div class="section-desc">Help improve LAX by reviewing and sending a report about a failure or possible false alarm. Nothing is sent automatically.</div>
+          <label><input type="checkbox" id="manual-reports-enabled" disabled> Enable manual reports</label>
+          <div class="field-hint" id="manual-reports-status" role="status"></div>
+          <div id="manual-reports-controls" hidden>
+            <label class="field-label" for="manual-reports-event">Recent event</label>
+            <select class="field-select" id="manual-reports-event"></select>
+            <label id="manual-reports-alarm-label" hidden><input type="checkbox" id="manual-reports-alarm"> I think this security block was a false alarm</label>
+            <button type="button" class="action-btn" id="manual-reports-refresh">Refresh events</button>
+            <button type="button" class="action-btn" id="manual-reports-preview">Preview report</button>
+            <div id="manual-reports-draft" hidden>
+              <div class="field-hint" id="manual-reports-destination"></div>
+              <div class="field-hint">The recipient receives this JSON. As with any HTTPS request, its network service can see your IP address.</div>
+              <label class="field-label" for="manual-reports-body">Exact report payload</label>
+              <textarea class="field-input" id="manual-reports-body" rows="10" readonly></textarea>
+              <button type="button" class="action-btn" id="manual-reports-send">Send report</button>
+            </div>
+          </div>
+        </div>
+        <div class="section-card">
           <div class="section-title">Audit Log</div>
           <div class="section-desc">Tamper-evident, hash-chained record of audited tool calls and policy decisions. Verify the chain to confirm no entry has been altered.</div>
           <div id="audit-log-list" style="margin-top:8px;font-size:.78rem"></div>
@@ -1962,7 +1982,7 @@
      renderBuildRunSummary. -->
 <script src="/js/chat-ws-handler-build-summary.js?v=v1"></script>
 <script src="/js/chat-ws-handler-bg-ops.js?v=v5"></script>
-<script src="/js/chat-ws-handler-misc.js?v=v12"></script>
+<script src="/js/chat-ws-handler-misc.js?v=v13"></script>
 <script src="/js/chat-message-echo.js?v=v2"></script>
 <script src="/js/chat-ws-handler-chat-events.js?v=v2"></script>
 <script src="/js/chat-ws-process-relay.js?v=v1"></script>
@@ -2030,6 +2050,7 @@
 <script src="/js/settings-rollback.js?v=v3"></script>
 <script src="/js/settings-run-traces.js?v=v1"></script>
 <script src="/js/settings-audit-log.js?v=v1"></script>
+<script src="/js/settings-manual-reports.js?v=v1"></script>
 <script src="/js/settings-sandbox.js?v=v4"></script>
 <script src="/js/settings-web-access.js?v=v1"></script>
 <script src="/js/settings-operator-token.js?v=v1"></script>

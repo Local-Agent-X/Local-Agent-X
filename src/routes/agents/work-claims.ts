@@ -49,11 +49,15 @@ function sharesAFile(a: HolderView, b: HolderView): boolean {
   return a.claims.some((x) => b.claims.some((y) => normRepoPath(x.path) === normRepoPath(y.path)));
 }
 
+function claimsConflict(a: HolderView, b: HolderView): boolean {
+  return a.sessionId !== b.sessionId && a.repoKey === b.repoKey && a.state !== "recent" && b.state !== "recent"
+    && !onSameErrand(a.sessionId, b.sessionId) && !sameBuild(a, b) && overlaps(a, b);
+}
+
 function rowOf(h: HolderView, all: HolderView[]): WorkClaimRow {
   // A run that has ended (`recent`) is not changing anything any more, and
   // workers of one build are the build's to merge (work-claims.ts sameBuild).
-  const clashing = h.state === "recent" ? [] : all.filter((o) => o !== h && o.repoKey === h.repoKey && o.state !== "recent"
-    && !onSameErrand(h.sessionId, o.sessionId) && !sameBuild(h, o) && overlaps(h, o));
+  const clashing = all.filter((o) => claimsConflict(h, o));
   return {
     sessionId: h.sessionId,
     opId: h.opId ?? null,
@@ -97,13 +101,13 @@ export function handoffPartnersOf(sessionId: string, sessions: ReadonlyArray<{ i
  *  read as a second agent the user never started (2026-12-03). One that is
  *  working again is listed. */
 export function othersInProjectOf(sessionId: string, names?: HolderNames, handoffPartners: ReadonlySet<string> = new Set()): Array<WorkClaimRow & { clashesWithMe: boolean }> {
-  const repos = new Set(reposOfSession(sessionId));
   const all = namedHolders(names);
+  const mine = all.filter((h) => h.sessionId === sessionId);
+  const repos = new Set(reposOfSession(sessionId, mine));
   const here = all.filter((h) => repos.has(h.repoKey) && h.state !== "recent");
-  const mine = here.filter((h) => h.sessionId === sessionId);
   return here
     .filter((h) => h.sessionId !== sessionId && !(handoffPartners.has(h.sessionId) && h.state !== "active"))
-    .map((h) => ({ ...rowOf(h, all), clashesWithMe: !onSameErrand(h.sessionId, sessionId) && mine.some((m) => m.repoKey === h.repoKey && overlaps(h, m)) }));
+    .map((h) => ({ ...rowOf(h, all), clashesWithMe: mine.some((m) => claimsConflict(h, m)) }));
 }
 
 export const handleWorkClaimRoutes: RouteHandler = async (method, url, req, res, ctx, role) => {

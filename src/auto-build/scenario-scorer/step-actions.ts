@@ -5,7 +5,7 @@
  * appear. Split from the driver, which walks a scenario's steps.
  */
 import { type Locator, type Page } from "playwright";
-import type { ScoreStepStatus } from "./types.js";
+import type { StepExecution } from "./types.js";
 import type { StepActionPlan } from "./step-planner.js";
 import { readVisiblePage } from "./page-reading.js";
 
@@ -121,11 +121,11 @@ export async function ambiguousMatches(target: Locator): Promise<string[] | null
   return lines && lines.length > 1 ? lines : null;
 }
 
-export async function executePlan(page: Page, plan: StepActionPlan): Promise<{ outcome: string; status: ScoreStepStatus }> {
+export async function executePlan(page: Page, plan: StepActionPlan): Promise<StepExecution> {
   try {
     switch (plan.action) {
       case "click": {
-        if (!plan.selector) return { outcome: "skipped (no selector)", status: "skipped" };
+        if (!plan.selector) return { outcome: "missing click selector", status: "fail", driverError: "missing click selector" };
         const all = locate(page, plan.selector);
         const several = await ambiguousMatches(all);
         if (several) {
@@ -148,19 +148,19 @@ export async function executePlan(page: Page, plan: StepActionPlan): Promise<{ o
         return { outcome: `clicked ${plan.selector}; now at ${page.url()}`, status: "ok" };
       }
       case "fill": {
-        if (!plan.selector) return { outcome: "skipped (no selector)", status: "skipped" };
+        if (!plan.selector) return { outcome: "missing fill selector", status: "fail", driverError: "missing fill selector" };
         const text = fillText(plan);
         await locate(page, plan.selector).first().fill(text, { timeout: STEP_TIMEOUT_MS });
         return { outcome: `filled ${plan.selector} with value of length ${text.length}`, status: "ok" };
       }
       case "navigate": {
-        if (!plan.value) return { outcome: "skipped (no url)", status: "skipped" };
+        if (!plan.value) return { outcome: "missing navigation URL", status: "fail", driverError: "missing navigation URL" };
         const url = absoluteUrl(plan.value, page.url());
         await page.goto(url, { waitUntil: "domcontentloaded", timeout: STEP_TIMEOUT_MS });
         return { outcome: `navigated to ${url}`, status: "ok" };
       }
       case "assert-text": {
-        if (!plan.value) return { outcome: "skipped (no text)", status: "skipped" };
+        if (!plan.value) return { outcome: "missing assertion text", status: "fail", driverError: "missing assertion text" };
         // Visible as one element's text, or anywhere in the page's text with
         // its spacing set aside: "Questions\n1" (a label and its number in two
         // elements) matched no element, on a page that showed it (2026-11-29).
@@ -176,6 +176,7 @@ export async function executePlan(page: Page, plan: StepActionPlan): Promise<{ o
         return { outcome: `unknown action ${plan.action}`, status: "warn" };
     }
   } catch (e) {
-    return { outcome: `action threw: ${(e as Error).message.slice(0, 200)}`, status: "fail" };
+    const message = (e as Error).message.slice(0, 200);
+    return { outcome: `action threw: ${message}`, status: "fail", driverError: `${plan.action} could not execute: ${message}` };
   }
 }

@@ -206,10 +206,13 @@ describe("sidebar-mode.js", () => {
   });
 
   it("Apps folds, and its ⋯ hides it until an app is opened in Code again", () => {
-    const chats: Chat[] = [{ id: "ide-todo", title: "todo", mode: "code" }];
+    // Listed by its app's name, not its first message.
+    const chats: Chat[] = [{ id: "ide-todo", title: "change app to dark mode", mode: "code" }];
     const { api, store, listeners } = load({ chats, projects: [] });
     const target = { innerHTML: "" };
     api.renderCodeSidebar(target);
+    expect(target.innerHTML).toContain(">todo<");
+    expect(target.innerHTML).not.toContain("dark mode");
     expect(target.innerHTML).toContain("openAppsGroupMenu(event)");
     expect(target.innerHTML).toContain('onclick="toggleCodeFolder(\'apps\')"');
     api.hideAppsGroup();

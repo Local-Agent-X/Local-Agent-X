@@ -130,11 +130,11 @@ function codeSessionRow(c) {
     </div>`;
 }
 
-/** An App IDE session (ide-<appId>) is named after its app: its stored title
- *  is the first message, which there is the IDE's own instruction block. */
+/** An App IDE session (ide-<appId>) is listed under Apps by its app's name:
+ *  its stored title is only its first message ("change app to dark mode", or
+ *  the IDE's own instruction block), which there reads as a stray chat. */
 function codeSessionTitle(c) {
-  if (c.id.startsWith('ide-') && (!c.title || /^IMPORTANT:/i.test(c.title))) return c.id.slice(4);
-  return c.title;
+  return c.id.startsWith('ide-') ? c.id.slice(4) : c.title;
 }
 
 /** A group of sessions under its heading. One with a `folderId` (a project

@@ -48,6 +48,41 @@ describe("parseScreen", () => {
   });
 });
 
+describe("parseScreen on a Compose screen", () => {
+  // habit-tracker-android's first screen (2026-12-07): each button is a
+  // clickable View with no label, and its words are child text nodes.
+  const COMPOSE = `<hierarchy><node class="android.view.View" clickable="false" bounds="[0,0][1080,2400]">
+<node text="Today" class="android.widget.TextView" clickable="false" bounds="[40,100][400,180]" />
+<node text="" content-desc="" class="android.view.View" clickable="true" enabled="true" bounds="[40,300][1040,420]">
+  <node text="" content-desc="" class="android.view.View" clickable="false" bounds="[60,320][120,400]" />
+  <node text="Add habit" class="android.widget.TextView" clickable="false" bounds="[140,330][500,390]" />
+</node>
+<node text="" class="android.view.View" clickable="true" enabled="true" bounds="[40,500][1040,620]">
+  <node text="Archived" class="android.widget.TextView" clickable="false" bounds="[60,520][300,600]" />
+  <node text="habits" class="android.widget.TextView" clickable="false" bounds="[320,520][600,600]" />
+</node>
+<node text="" class="android.widget.EditText" clickable="true" enabled="true" bounds="[40,700][1040,820]">
+  <node text="Habit name" class="android.widget.TextView" clickable="false" bounds="[60,710][300,750]" />
+</node>
+<node text="" content-desc="Settings" class="android.view.View" clickable="true" enabled="true" bounds="[900,40][1040,160]">
+  <node text="Gear" class="android.widget.TextView" clickable="false" bounds="[920,60][1020,140]" />
+</node>
+</node></hierarchy>`;
+
+  it("reads a button by the words inside it, a field by its label, and keeps a button's own label", () => {
+    expect(parseScreen(COMPOSE).map(describeElement)).toEqual([
+      `#1 text "Today"`,
+      `#2 button "Add habit"`,
+      `#3 button "Archived habits"`,
+      `#4 field desc "Habit name" [empty]`,
+      `#5 button desc "Settings"`,
+      `#6 text "Gear"`,
+    ]);
+    expect(findElements(parseScreen(COMPOSE), "Habit name").map((e) => e.n)).toEqual([4]);
+    expect(findElements(parseScreen(COMPOSE), "text=Add habit").map((e) => [e.x, e.y])).toEqual([[540, 360]]);
+  });
+});
+
 describe("findElements", () => {
   const els = parseScreen(DUMP);
   const names = (selector: string) => findElements(els, selector).map((e) => e.n);

@@ -36,6 +36,9 @@ export const TRAILING_SECTION_IDS: ReadonlySet<string> = new Set([
   // A fact about this machine learned after the chat's head froze; it changes
   // only when a new one appears (context/system-prompt-builder.ts).
   "machine-facts-since",
+  // What the frozen project catalog and connected-APIs sections no longer
+  // match (context/catalog-sections.ts).
+  "catalog-since",
   "notifications",
   "background-completions",
   // The notes left for a personal agent, shown in its chat on the turn they are read
@@ -86,6 +89,7 @@ export const HEAD_SECTION_IDS: ReadonlySet<string> = new Set([
   "provider-hint",
   "tool-guidance",
   "recall-reflex",
+  // Frozen for the chat; what changed since rides `catalog-since` (context/catalog-sections.ts).
   "project-catalog",
   "integrations",
   "project-rules", // a code session's AGENTS.md (context/project-agents-md.ts): the file's bytes, unchanged turn to turn
@@ -116,6 +120,12 @@ export interface SplitPrompt {
 /** A base-prompt part id is `core-identity/<heading>`; the family is the head. */
 function family(id: string): string {
   return id.includes("/") ? id.slice(0, id.indexOf("/")) : id;
+}
+
+/** Whether a section rides the cached head rather than the trailing row. */
+export function isHeadSection(id: string): boolean {
+  const f = family(id);
+  return !TRAILING_SECTION_IDS.has(f) && !NOTICE_SECTION_IDS.has(f);
 }
 
 type SplitInput = Pick<PreparedAgentRequest, "provider" | "model" | "renderedPromptSections">;

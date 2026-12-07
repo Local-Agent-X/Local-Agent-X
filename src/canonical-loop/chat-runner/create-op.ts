@@ -47,7 +47,7 @@ export async function createChatOp(ctx: CanonicalChatContext): Promise<CreatedCh
     policy: "required",
     text: systemHistory,
   });
-  const resolvedTarget = await preflightCapabilityAwarePrompt(ctx.prepared);
+  const resolvedTarget = await preflightCapabilityAwarePrompt(ctx.prepared, ctx.sessionId);
   ctx.prepared.promptTelemetry = remeasurePromptTelemetry({
     baseline: ctx.prepared.promptTelemetry,
     prompt: ctx.prepared.systemPrompt,

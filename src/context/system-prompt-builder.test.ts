@@ -73,6 +73,7 @@ describe("Context Builder", () => {
       { id: "relevant-memories", policy: "degradable" },
       { id: "memory-orchestrator", policy: "degradable" },
       { id: "machine-facts-since", policy: "degradable" },
+      { id: "catalog-since", policy: "degradable" },
       { id: "canary", policy: "required" },
     ]);
     const renderedIds = new Set(result.renderedSections.map((section) => section.id));
@@ -138,6 +139,7 @@ describe("Context Builder", () => {
       "runtime-context": "safety/required",
       "machine-facts": "facts/degradable",
       "machine-facts-since": "facts/degradable",
+      "catalog-since": "navigation/degradable",
       "app-manifest": "navigation/degradable",
       "agent-rules": "safety/required",
       "provider-hint": "safety/required",

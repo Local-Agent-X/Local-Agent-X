@@ -8,7 +8,7 @@ import {
   type PromptPriority,
   type RenderedPromptSection,
 } from "./system-prompt-builder.js";
-import { applyCapabilityAwarePromptDegradation, promptPriorityOf } from "./prompt-degradation.js";
+import { _resetShedPinsForTests, applyCapabilityAwarePromptDegradation, promptPriorityOf } from "./prompt-degradation.js";
 import { loadSystemPrompt } from "../config-loader.js";
 
 function section(
@@ -448,5 +448,46 @@ describe("priority-class allocation over the real base prompt", () => {
     expect(promptPriorityOf(section("x", "required", "t"))).toBe("safety");
     expect(promptPriorityOf(section("y", "degradable", "t"))).toBe("facts");
     expect(promptPriorityOf({ policy: "required", priority: "tuning" })).toBe("tuning");
+  });
+});
+
+// A section shed from the cached head on one message stays out for the chat:
+// re-decided per message, a grown recall shed a base part and the next, smaller
+// message put it back, each flip a full re-read on a local runtime.
+describe("a chat's shed head sections", () => {
+  const isHead = (id: string) => id !== "relevant-memories";
+  const chat = (sections: RenderedPromptSection[], key = "chat-shed|m") =>
+    applyCapabilityAwarePromptDegradation(sections, profile(8_000), { key, isHead });
+  const message = (recalled: number) => [
+    section("core-identity", "required", "identity", "static"),
+    { ...section("how-to-work", "degradable", "w".repeat(8_000), "static"), priority: "tuning" as const },
+    section("relevant-memories", "degradable", "r".repeat(recalled)),
+  ];
+
+  it("stay shed on a later message that would fit without shedding them", () => {
+    _resetShedPinsForTests();
+    const big = chat(message(14_000));
+    expect(big.telemetry.includedSectionIds).not.toContain("how-to-work");
+    const small = chat(message(100));
+    expect(small.telemetry.includedSectionIds).not.toContain("how-to-work");
+    expect(small.telemetry.includedSectionIds).toContain("relevant-memories");
+    // The same message in a chat that never shed it keeps it.
+    expect(chat(message(100), "other-chat|m").telemetry.includedSectionIds).toContain("how-to-work");
+  });
+
+  it("do not hold back a per-message section the chat shed once", () => {
+    _resetShedPinsForTests();
+    const sections = [
+      section("core-identity", "required", "identity", "static"),
+      section("relevant-memories", "degradable", "r".repeat(30_000)),
+    ];
+    expect(chat(sections).telemetry.includedSectionIds).not.toContain("relevant-memories");
+    expect(chat(message(100)).telemetry.includedSectionIds).toContain("relevant-memories");
+  });
+
+  it("without a chat, decide per message as before", () => {
+    _resetShedPinsForTests();
+    applyCapabilityAwarePromptDegradation(message(14_000), profile(8_000));
+    expect(applyCapabilityAwarePromptDegradation(message(100), profile(8_000)).telemetry.includedSectionIds).toContain("how-to-work");
   });
 });

@@ -13,7 +13,7 @@ code lines (comments and blank lines are free; tiers, not raw counts, so trivial
 *Oversized*: non-test files over 350 code lines and functions (`file#function`) over 100 of
 their own — the source-hygiene caps; each is held at its size in `.code-size-ratchet`.
 
-**Totals:** 84 top-level dirs · 84 live · 0 with no live importer · 2448 non-test source files · 51 oversized · 292 nearing the size cap.
+**Totals:** 84 top-level dirs · 84 live · 0 with no live importer · 2450 non-test source files · 51 oversized · 293 nearing the size cap.
 
 ## Live directories (by how wired-in they are)
 
@@ -21,9 +21,9 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 |---|--:|--:|:--:|--:|
 | `src/ops/` | 233 | 36 | XL | 1 |
 | `src/security/` | 200 | 69 | XL | 2 |
-| `src/tools/` | 184 | 281 | XL | 5 |
+| `src/tools/` | 184 | 282 | XL | 5 |
 | `src/tool-execution/` | 133 | 97 | XL | 2 |
-| `src/session/` | 131 | 19 | L |  |
+| `src/session/` | 132 | 19 | L |  |
 | `src/workspace/` | 106 | 4 | M |  |
 | `src/canonical-loop/` | 105 | 318 | XL | 6 |
 | `src/util/` | 101 | 5 | S |  |
@@ -43,7 +43,7 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/agents/` | 34 | 42 | XL |  |
 | `src/context-manager/` | 31 | 18 | M |  |
 | `src/autonomy/` | 30 | 7 | M |  |
-| `src/context/` | 28 | 11 | M |  |
+| `src/context/` | 28 | 12 | M |  |
 | `src/agent-request/` | 27 | 19 | L | 2 |
 | `src/app-runtime/` | 27 | 14 | L |  |
 | `src/classifiers/` | 26 | 18 | L |  |
@@ -348,7 +348,6 @@ job. Comments are free: never cut them to fit.
 - `src/browser/extract-script.ts` — 310+ code lines (cap 350)
 - `src/browser/in-app-resolve-scripts.ts` — 310+ code lines (cap 350)
 - `src/browser/manager.ts` — 310+ code lines (cap 350)
-- `src/context/system-prompt-builder.ts` — 310+ code lines (cap 350)
 - `src/cron/cron-service.ts` — 310+ code lines (cap 350)
 - `src/protocols/index.ts` — 310+ code lines (cap 350)
 - `src/routes/connector-proxy.ts` — 310+ code lines (cap 350)
@@ -372,6 +371,7 @@ job. Comments are free: never cut them to fit.
 - `src/agency/worktree-lifecycle.ts` — 290+ code lines (cap 350)
 - `src/auth/storage.ts` — 290+ code lines (cap 350)
 - `src/canonical-loop/turn-commit-store.ts` — 290+ code lines (cap 350)
+- `src/context/system-prompt-builder.ts` — 290+ code lines (cap 350)
 - `src/mcp-client/connection.ts` — 290+ code lines (cap 350)
 - `src/mcp-client/manifest.ts` — 290+ code lines (cap 350)
 - `src/mcp-client/remote-transport-base.ts` — 290+ code lines (cap 350)
@@ -415,7 +415,6 @@ job. Comments are free: never cut them to fit.
 - `src/chat-ws/message-router.ts#ws.on:callback` — 90+ own code lines (cap 100)
 - `src/codex-client/index.ts#streamCodexResponse` — 90+ own code lines (cap 100)
 - `src/codex-client/stream-parse.ts#processCodexEvent` — 90+ own code lines (cap 100)
-- `src/context/system-prompt-builder.ts#createSystemPromptBuilder` — 90+ own code lines (cap 100)
 - `src/local-runtimes/certification-runner.ts#runExclusive:callback` — 90+ own code lines (cap 100)
 - `src/memory/auto-extract.ts#autoExtractAndSave` — 90+ own code lines (cap 100)
 - `src/memory/extract.ts#runExtraction` — 90+ own code lines (cap 100)
@@ -447,6 +446,7 @@ job. Comments are free: never cut them to fit.
 - `src/canonical-loop/soak-metrics.ts#finalize` — 80+ own code lines (cap 100)
 - `src/canonical-loop/turn-loop/compact-history.ts#summarizeOverThreshold` — 80+ own code lines (cap 100)
 - `src/classifiers/classify-with-llm.ts#classifyWithLLM` — 80+ own code lines (cap 100)
+- `src/context/system-prompt-builder.ts#createSystemPromptBuilder` — 80+ own code lines (cap 100)
 - `src/cron/cron-service-execute.ts#runJob` — 80+ own code lines (cap 100)
 - `src/keychain.ts#getOrCreateMasterKey` — 80+ own code lines (cap 100)
 - `src/memory/cognitive/proactive/suggestions.ts#analyzeContext` — 80+ own code lines (cap 100)
@@ -573,6 +573,7 @@ job. Comments are free: never cut them to fit.
 - `src/cognition/emotional-memory.ts#EmotionalMemoryImpl.detectEmotion` — 60+ own code lines (cap 100)
 - `src/cognition/emotional-memory.ts#EmotionalMemoryImpl.getEmotionalProfile` — 60+ own code lines (cap 100)
 - `src/cognition/unspoken-detector.ts#UnspokenDetector.detectBehaviorChange` — 60+ own code lines (cap 100)
+- `src/context/prompt-degradation.ts#applyCapabilityAwarePromptDegradation` — 60+ own code lines (cap 100)
 - `src/demo-recorder.ts#DemoRecorder.toMarkdown` — 60+ own code lines (cap 100)
 - `src/llm-dispatch/hosted.ts#callOpenAICompatible` — 60+ own code lines (cap 100)
 - `src/mcp-bridge.ts#handleRequest` — 60+ own code lines (cap 100)

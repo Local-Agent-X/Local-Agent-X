@@ -199,9 +199,10 @@ export function buildDeferredToolManifest(
 
   return (
     `\n\n## More tools available on demand (${deferred.length})\n` +
-    `These tools exist but their full schemas are NOT loaded this turn. To use one, ` +
+    `These tools exist but their full schemas were NOT loaded when this list was made. To use one, ` +
     `call \`tool_search\` (describe what you need, or pass the exact name), then call the ` +
-    `tool it returns. This list is exhaustive: never tell the user a capability is ` +
+    `tool it returns; one that is already among your loaded tools is called directly. ` +
+    `This list is exhaustive: never tell the user a capability is ` +
     `missing or that you lack a tool without first calling \`tool_search\`. The tools ` +
     `loaded above take precedence when they already cover the need.\n` +
     // The legend explains a line SHAPE. On a catalog where nothing collapsed

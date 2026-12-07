@@ -4,6 +4,7 @@ import type { PromptDegradationTelemetry, PromptTelemetry } from "../prompt-tele
 import { remeasurePromptTelemetry } from "../prompt-telemetry.js";
 import type { RenderedPromptSection, SectionAwareSystemPrompt } from "../context/system-prompt-builder.js";
 import { applyCapabilityAwarePromptDegradation } from "../context/prompt-degradation.js";
+import { isHeadSection } from "./chat-runner/local-prompt-split.js";
 import type { OpenAICompatTarget } from "./adapters/openai-compat.js";
 import { createLogger } from "../logger.js";
 
@@ -26,6 +27,7 @@ export interface CapabilityAwarePromptDispatch extends SectionAwareSystemPrompt 
  */
 export async function preflightCapabilityAwarePrompt(
   dispatch: CapabilityAwarePromptDispatch,
+  sessionId?: string,
 ): Promise<OpenAICompatTarget | null> {
   if (dispatch.provider !== "local") return null;
 
@@ -43,6 +45,7 @@ export async function preflightCapabilityAwarePrompt(
   applyCapabilityAwarePromptProfile(
     dispatch,
     localModelEvidenceForResolvedTarget(dispatch.provider, target),
+    sessionId,
   );
   return target;
 }
@@ -50,10 +53,13 @@ export async function preflightCapabilityAwarePrompt(
 export function applyCapabilityAwarePromptProfile(
   dispatch: CapabilityAwarePromptDispatch,
   profile: LocalModelCapabilityProfile | null,
+  /** The chat, so a section it shed stays shed (prompt-degradation.ts ShedPin). */
+  sessionId?: string,
 ): void {
   dispatch.localModelCapabilityProfile = profile;
   const offered = dispatch.renderedPromptSections;
-  const rendered = applyCapabilityAwarePromptDegradation(offered, profile);
+  const pin = sessionId ? { key: `${sessionId}|${dispatch.model}`, isHead: isHeadSection } : undefined;
+  const rendered = applyCapabilityAwarePromptDegradation(offered, profile, pin);
   dispatch.systemPrompt = rendered.prompt;
   dispatch.renderedPromptSections = rendered.sections;
   if (dispatch.promptTelemetry) {

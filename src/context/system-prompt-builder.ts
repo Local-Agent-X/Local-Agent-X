@@ -18,6 +18,7 @@ import type { ToolTag } from "../tool-policy/tool-tags.js";
  *  leaves out what it cannot act on). */
 type AgentHolds = (tag: ToolTag) => boolean;
 import { snapshotForSession } from "./session-prompt-snapshot.js";
+import { catalogSections, catalogSinceSection } from "./catalog-sections.js";
 import { readAgentRulesSection } from "./agents-md-section.js";
 import { runtimeSection } from "./runtime-section.js";
 import { resolveWindowsShell } from "../tools/shell-env.js";
@@ -421,38 +422,17 @@ export function createSystemPromptBuilder(opts: {
   // session what is fetched instead of preloaded (recall-reflex-section.ts).
   builder.addSection(recallReflexSection(opts.mode ?? "chat"));
 
-  // Project catalog — static list of the user's known projects/entities so
-  // the agent recognizes them by name without needing a tool call. Pairs
-  // with the recall reflex above: this section says "these names you
-  // already know exist", and the reflex says "search for the details when
-  // a known name comes up." Cached for 60s in the catalog module. A code
-  // session works in one project folder and fetches the others by search
-  // (the recall section names the tool).
-  if (opts.memoryDir && opts.mode !== "code") {
-    builder.addSection({
-      id: "project-catalog", label: "Project Catalog", type: "static", policy: "degradable", priority: "navigation",
-      build: async () => {
-        try {
-          const { getProjectCatalogSection } = await import("../memory/project-catalog.js");
-          return getProjectCatalogSection(opts.memoryDir!);
-        } catch { return ""; }
-      },
-      shouldInclude: () => !!opts.memoryDir,
-    });
-  }
-
-  if (opts.integrationsContext) {
-    builder.addSection({
-      id: "integrations", label: "Connected APIs", type: "static", policy: "degradable", priority: "navigation",
-      build: () => opts.integrationsContext!,
-      shouldInclude: () => opts.integrationsContext!.length > 0,
-    });
-  }
+  // Project catalog (the user's known projects/entities, so the agent knows
+  // the names without a tool call; the recall reflex above says to search for
+  // the details) and the connected APIs. Both frozen for the chat; what
+  // changed since rides `catalog-since` (catalog-sections.ts).
+  for (const section of catalogSections(opts)) builder.addSection(section);
 
   // ── Dynamic sections (recomputed per request) ──
 
   addRecalledMemorySections(builder, opts);
   builder.addSection(machineFactsSinceSection(opts.sessionId, opts.mode ?? "chat"));
+  builder.addSection(catalogSinceSection(opts));
 
   if (opts.notificationHint) {
     builder.addSection({

@@ -71,14 +71,15 @@ export function fileAccessGroundingBlock(mode: FileAccessMode): string {
  * they must not sit inside a cache-anchored prefix. Each one is here for a
  * checked reason, not a guess:
  *
- *  - `tool-guidance`: contains the deferred-tool manifest, which is the
- *    complement of the selected tool set (buildDeferredToolManifest) — stable
- *    for a session only when the tool set is (profile toolRouting "mission",
- *    or a strong model), per-message otherwise.
- *  - `project-catalog`: derived from the memory dir (60 s cache); the agent
- *    writing a memory mid-op changes it.
- *  - `integrations`: IntegrationRegistry.getAgentContext(), which reflects live
- *    connector state and can change when a connector is added or gated.
+ *  - `tool-guidance`: contains the deferred-tool manifest. A chat keeps the one
+ *    it was given (tools/deferred-manifest-pin.ts) until a tool leaves the
+ *    loaded set or becomes unreachable, so it still moves on a message-routed
+ *    model whose picks shrink; the tools before the system text move with it.
+ *  - `project-catalog`, `integrations`: frozen for the chat since 2026-12-07
+ *    (context/catalog-sections.ts), with changes in the per-message
+ *    `catalog-since`. Still outside the head: they sit after tool-guidance, and
+ *    the gain (a 1-hour instead of a 5-minute breakpoint for ~2 KB) was not
+ *    worth widening what this walk vouches for.
  *
  * `app-manifest` and `agent-rules` used to be listed here. The manifest renders
  * per-app file counts the watcher rewrites during app-build / self_edit; it is
@@ -275,7 +276,8 @@ export async function buildSystemPromptWithTelemetry(
   // cold-start ship task without the proactive memory_search nudge.
   let toolPromptSection = "";
   try {
-    const { buildToolPromptSection, buildDeferredToolManifest } = await import("../../tools/tool-prompt-builder.js");
+    const { buildToolPromptSection } = await import("../../tools/tool-prompt-builder.js");
+    const { sessionDeferredManifest } = await import("../../tools/deferred-manifest-pin.js");
     const { toolsNameableInSession } = await import("../../tools/tool-search.js");
     // Availability gate — the other half of the seam in tool-search.ts. The
     // per-request resolver already withheld unavailable tools from the schema;
@@ -298,8 +300,11 @@ export async function buildSystemPromptWithTelemetry(
     // catalog, so it can still carry an unavailable tool into the schema. That
     // is fail-open and deliberate; see buildDeferredToolManifest's docstring for
     // the full statement of what does and does not hold.
+    // The chat keeps the manifest it was given while it still names every
+    // deferred tool and nothing unreachable (tools/deferred-manifest-pin.ts),
+    // so a tool_search load does not move the cached prefix.
     if (input.loadedTools) {
-      toolPromptSection += buildDeferredToolManifest(availableAgentTools, input.loadedTools);
+      toolPromptSection += sessionDeferredManifest(input.sessionId, availableAgentTools, input.loadedTools);
     }
     // A throw anywhere in this block is SILENT and costs discoverability: the
     // manifest is what makes tool_search reachable for every unloaded tool, so

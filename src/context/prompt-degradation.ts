@@ -104,6 +104,38 @@ function shedCandidates(sections: readonly RenderedPromptSection[]): RenderedPro
 }
 
 /**
+ * Which head sections a chat has already shed, so a later message sheds them
+ * too. Re-decided per message, the set followed that message's size: a recall
+ * that grew the memory block on one message shed a base-prompt part from the
+ * system text, and the next, smaller message put it back, and each flip
+ * re-read the whole prompt on a local runtime. Only head sections are held:
+ * a per-message section (recalled memory, notes) may come back the next
+ * message, since it rides after the cached prefix anyway. Keyed by chat and
+ * model; in this process only (a restart rebuilds the head, one re-read).
+ */
+export interface ShedPin {
+  /** The chat and model, e.g. `${sessionId}|${model}`. */
+  key: string;
+  /** Whether a section id is part of the cached head (local-prompt-split.ts). */
+  isHead: (id: string) => boolean;
+}
+
+const MAX_PINNED_CHATS = 200;
+const shedPins = new Map<string, ReadonlySet<string>>();
+
+function rememberShed(pin: ShedPin, omitted: ReadonlySet<string>): void {
+  const head = [...omitted].filter((id) => pin.isHead(id));
+  shedPins.delete(pin.key);
+  if (head.length > 0) shedPins.set(pin.key, new Set(head));
+  while (shedPins.size > MAX_PINNED_CHATS) shedPins.delete(shedPins.keys().next().value as string);
+}
+
+/** Test seam. */
+export function _resetShedPinsForTests(): void {
+  shedPins.clear();
+}
+
+/**
  * Deterministically remove whole optional sections when a local context window
  * cannot afford the assembled prompt. Every local target is budgeted at
  * PROMPT_WINDOW_SHARE of its measured window (LOCAL_UNKNOWN_CONTEXT when the
@@ -115,13 +147,15 @@ function shedCandidates(sections: readonly RenderedPromptSection[]): RenderedPro
 export function applyCapabilityAwarePromptDegradation(
   sections: readonly RenderedPromptSection[],
   profile: LocalModelCapabilityProfile | null,
+  pin?: ShedPin,
 ): CapabilityAwarePromptResult {
   if (!profile) return fullPromptResult(sections, "not-local-target", null);
 
   const contextWindow = profile.contextWindow ?? LOCAL_UNKNOWN_CONTEXT;
   const promptBudgetTokens = Math.floor(contextWindow * PROMPT_WINDOW_SHARE);
   const fullTokens = sections.reduce((sum, section) => sum + section.measurement.estimatedTokens, 0);
-  if (fullTokens <= promptBudgetTokens) {
+  const shedBefore = (pin && shedPins.get(pin.key)) || new Set<string>();
+  if (fullTokens <= promptBudgetTokens && !sections.some((section) => shedBefore.has(section.id))) {
     const result = fullPromptResult(
       sections,
       profile.contextWindow === null
@@ -140,11 +174,19 @@ export function applyCapabilityAwarePromptDegradation(
 
   let remainingTokens = fullTokens;
   const omitted = new Set<string>();
+  // What this chat shed before goes first and stays out, whatever this message's size.
   for (const section of candidates) {
-    if (remainingTokens <= promptBudgetTokens) break;
+    if (!shedBefore.has(section.id)) continue;
     omitted.add(section.id);
     remainingTokens -= section.measurement.estimatedTokens;
   }
+  for (const section of candidates) {
+    if (remainingTokens <= promptBudgetTokens) break;
+    if (omitted.has(section.id)) continue;
+    omitted.add(section.id);
+    remainingTokens -= section.measurement.estimatedTokens;
+  }
+  if (pin) rememberShed(pin, new Set([...shedBefore, ...omitted]));
 
   const included = sections.filter((section) => !omitted.has(section.id));
   const budgetReason = profile.contextWindow === null

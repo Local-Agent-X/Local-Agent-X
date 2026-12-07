@@ -47,7 +47,7 @@ export async function prepareCanonicalAgentPrompt(
     });
   }
 
-  applyCapabilityAwarePromptProfile(options, profile);
+  applyCapabilityAwarePromptProfile(options, profile, options.sessionId);
   const toolSchemaFormat = toolSchemaFormatForDispatch(
     options.provider,
     options.promptTelemetry.toolSchemaFormat,

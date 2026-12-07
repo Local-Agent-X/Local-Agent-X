@@ -178,6 +178,10 @@ export interface MemorySearchResult {
   /** Present when the snippet is an excerpt: which characters of the chunk it
    *  shows. A consumer must say the hit was cut, never present it as whole. */
   snippetWindow?: { start: number; end: number; total: number };
+  /** Present when the chunk records a conversation: an excerpt of only what
+   *  the user said in it ("" when they said nothing there). Auto-recall shows
+   *  this instead of the snippet (retrieval-format.ts userWordsOf). */
+  userSaid?: string;
   source: CanonicalSource;
   entities?: string[];
   kind?: FactKind;

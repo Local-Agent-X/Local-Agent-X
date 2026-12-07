@@ -96,9 +96,11 @@ export async function buildBriefing(deps: BriefingDeps): Promise<string> {
       maxResults: MAX_RELEVANT_HITS,
       minScore: MIN_RELEVANT_SCORE,
     });
-    if (hits.length > 0) {
-      const rendered = hits
-        .map(h => `- ${h.snippet.replace(/\s+/g, " ").trim().slice(0, 160)}`)
+    // A past exchange shows only what the user said (memory/retrieval-format.ts userWordsOf).
+    const shown = hits.filter(h => h.userSaid !== "");
+    if (shown.length > 0) {
+      const rendered = shown
+        .map(h => `- ${(h.userSaid ?? h.snippet).replace(/\s+/g, " ").trim().slice(0, 160)}`)
         .join("\n");
       relevantBlock = `\nRelevant to this task:\n${cap(rendered, MAX_RELEVANT_CHARS)}`;
     }

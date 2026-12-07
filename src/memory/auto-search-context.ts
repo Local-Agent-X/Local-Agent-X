@@ -123,6 +123,36 @@ function recallRef(r: MemorySearchResult & { id?: number }): string {
   return `p${createHash("sha1").update(`${r.source}\0${r.path}\0${r.startLine}`).digest("hex").slice(0, 10)}`;
 }
 
+/**
+ * Candidates as auto-recall may show them: an exchange where the user said
+ * nothing is dropped (all that is left of it is a past reply), and split parts
+ * of one long reply, which repeat the same opening from the user, collapse to
+ * the first. Everything that is not an exchange passes untouched.
+ */
+function userWordsOnly(candidates: MemorySearchResult[]): MemorySearchResult[] {
+  const seen = new Set<string>();
+  return candidates.filter((r) => {
+    if (r.userSaid === undefined) return true;
+    if (!r.userSaid || seen.has(r.userSaid)) return false;
+    seen.add(r.userSaid);
+    return true;
+  });
+}
+
+/** When a snippet's content was said: the exchange's own time when known,
+ *  else when its chunk last changed; NaN when neither is known. */
+function saidAt(r: MemorySearchResult): number {
+  const at = r.metadata?.datetime ? Date.parse(r.metadata.datetime) : NaN;
+  return !Number.isNaN(at) ? at : (r.updatedAt ?? NaN);
+}
+
+/** Newest first, undated last, so where two entries on one subject differ the
+ *  current one is read first (the reading guidance says the newer wins). */
+function newestFirst(results: MemorySearchResult[]): MemorySearchResult[] {
+  const key = (r: MemorySearchResult) => { const t = saidAt(r); return Number.isNaN(t) ? -Infinity : t; };
+  return [...results].sort((a, b) => key(b) - key(a));
+}
+
 export async function autoSearchContext(
   memory: MemoryIndex,
   userMessage: string,
@@ -166,7 +196,7 @@ export async function autoSearchContext(
     // chunks and current-session chunks are reachable from both passes).
     const sameKeys = new Set(sameSession.map(candidateKey));
     const crossOnly = cross.filter((r) => !sameKeys.has(candidateKey(r)));
-    const candidates = [...sameSession, ...crossOnly];
+    const candidates = userWordsOnly([...sameSession, ...crossOnly]);
 
     if (candidates.length === 0) {
       if (wantCross) {
@@ -207,17 +237,15 @@ export async function autoSearchContext(
     // a caveat that any file/line citations inside may have drifted. `now`
     // is captured once so every entry is scored against a single clock.
     const now = Date.now();
-    const entries = results
+    const entries = newestFirst(results)
       .map((r): RecallEntry => {
         const provenance = r.provenance;
         // A session exchange whose time is known is aged by when it was said,
         // not by when its chunk was last (re)indexed.
-        const saidAt = r.metadata?.datetime ? Date.parse(r.metadata.datetime) : NaN;
-        const ageStr = !Number.isNaN(saidAt)
-          ? `, ${relativeAge(saidAt, now)}`
-          : r.updatedAt !== undefined
-            ? `, ${relativeAge(r.updatedAt, now)}`
-            : (r.metadata?.date ? `, ${r.metadata.date}` : "");
+        const said = saidAt(r);
+        const ageStr = !Number.isNaN(said)
+          ? `, ${relativeAge(said, now)}`
+          : (r.metadata?.date ? `, ${r.metadata.date}` : "");
         const caveat = r.updatedAt !== undefined ? memoryStaleCaveat(r.updatedAt, now) : "";
         const topic = r.metadata?.topic ? `, topic: ${r.metadata.topic}` : "";
         const entities = r.entities?.length ? `, about: ${r.entities.join(",")}` : "";
@@ -230,7 +258,8 @@ export async function autoSearchContext(
         const origin = crossSet.has(r) ? "PAST SESSION — " : "";
         const file = r.source === "project-doc" && r.metadata?.file_path ? `, file: ${r.metadata.file_path}` : "";
         const ref = recallRef(r);
-        return { ref, text: `[${origin}${r.source}, ref: ${ref}${provenanceFields}${file}${entities}${topic}${ageStr}${score}]${caveat}\n${r.snippet.slice(0, 300)}` };
+        const whose = r.userSaid !== undefined ? ", what the user said" : "";
+        return { ref, text: `[${origin}${r.source}, ref: ${ref}${whose}${provenanceFields}${file}${entities}${topic}${ageStr}${score}]${caveat}\n${(r.userSaid ?? r.snippet).slice(0, 300)}` };
       });
     recordProjectDocReads(opts.sessionId, results, (r) => r.snippet.slice(0, 300));
     const recalled: RecalledMemory = { entries, pastSessions: crossInjected > 0 };
@@ -251,6 +280,20 @@ export async function autoSearchContext(
   }
 }
 
+/**
+ * How to read what the user told you. It was read as unverified, so the model
+ * answered "I can't verify what dose you're on" over the user's own word; the
+ * staleness that caution guarded against (an old "10" recalled over a newer
+ * "20") is handled by order instead: entries come newest first and the newer
+ * statement wins.
+ */
+const USER_WORD_GUIDANCE =
+  "What the user said about themselves (their health, routine, numbers,\n" +
+  "plans, choices) is true as of when they said it: take their word, without\n" +
+  "asking them to confirm it again. Entries are newest first; where two on the\n" +
+  "same thing differ, the newer one is current. If the newest may have\n" +
+  "changed since, use it and say when they said it.\n";
+
 /** The RELEVANT MEMORIES block: the system-prompt section on the turn it was
  *  recalled, and the body of the transcript row that carries it after. */
 export function renderRecalledMemory(recalled: RecalledMemory | null): string {
@@ -262,10 +305,12 @@ export function renderRecalledMemory(recalled: RecalledMemory | null): string {
         "--- RELEVANT MEMORIES ---\n" +
         relevant +
         "\n--- END RELEVANT MEMORIES ---\n" +
-        "Reading guidance: entries marked PAST SESSION record PRIOR conversations —\n" +
-        "evidence of what was said and when, not of current runtime, project, or\n" +
-        "task state; verify state with fresh tools before relying on it.\n" +
-        "For more history, call `search_past_sessions`.\n" +
+        "Reading guidance: entries marked PAST SESSION record PRIOR conversations.\n" +
+        USER_WORD_GUIDANCE +
+        "Runtime, project or task state from a past session is a lead: check it\n" +
+        "with fresh tools before relying on it.\n" +
+        "Your own past replies are not shown here; for them and more history,\n" +
+        "call `search_past_sessions`.\n" +
         "<<<END_RETRIEVED_MEMORY_CONTENT>>>"
       )
       : (
@@ -274,7 +319,9 @@ export function renderRecalledMemory(recalled: RecalledMemory | null): string {
         relevant +
         "\n--- END RELEVANT MEMORIES ---\n" +
         "Reading guidance: these snippets are from this session or your stable\n" +
-        "user profile. To pull from past sessions, call `search_past_sessions`.\n" +
+        "user profile.\n" +
+        USER_WORD_GUIDANCE +
+        "To pull from past sessions, call `search_past_sessions`.\n" +
         "<<<END_RETRIEVED_MEMORY_CONTENT>>>"
       );
 }

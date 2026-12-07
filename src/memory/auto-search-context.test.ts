@@ -26,6 +26,8 @@ import { autoSearchContext as recallForTurn, renderRecalledMemory } from "./auto
 const autoSearchContext = async (...args: Parameters<typeof recallForTurn>) => renderRecalledMemory(await recallForTurn(...args));
 import { searchPastSessions } from "./tools/search/search-past-sessions.js";
 import { logMemoryRecall } from "./recall-telemetry.js";
+import { userWordsOf } from "./retrieval-format.js";
+import { toSearchResult } from "./search-helpers.js";
 
 vi.mock("./tools/search/app-matcher.js", () => ({ findMatchingApps: vi.fn(async () => []) }));
 vi.mock("./recall-telemetry.js", () => ({ logMemoryRecall: vi.fn() }));
@@ -149,8 +151,9 @@ describe("autoSearchContext — task-start cross-session recall", () => {
     expect(out).toContain("relevance 0.70");
     expect(out).toContain("Same-session note about the bambu printer nozzles.");
     // Past chats are evidence of what was said; "leads, not proof" read as
-    // "don't trust what the user told you" when challenged (2026-10-08).
-    expect(out).toContain("evidence of what was said and when");
+    // "don't trust what the user told you" when challenged (2026-10-08), and
+    // "verify state" read the same way about a dose they had stated (2026-12-07).
+    expect(out).toContain("true as of when they said it");
     expect(out).not.toContain("leads, not proof");
     expect(out).toContain("call `search_past_sessions`");
     // The cross query went through the shared core (crossSession opt-in).
@@ -302,5 +305,49 @@ describe("searchPastSessions shared core", () => {
       sessionId: "sess-now",
       crossSession: true,
     });
+  });
+});
+
+describe("recall shows what the user said, not past replies", () => {
+  const PAIR = "[user] i just mixed 2ml with r50 now. ill take a dose tomorrow\n\n[assistant] Don't inject the vial you just mixed.";
+
+  it("userWordsOf keeps only the user's side of a transcript pair, a split part and a summary", () => {
+    expect(userWordsOf(PAIR)).toBe("i just mixed 2ml with r50 now. ill take a dose tomorrow");
+    expect(userWordsOf("[user] (system)\n\n[assistant] orphan reply")).toBe("");
+    const summary = "# reta\n\nDate: 2026-09-20\n\n## Key Exchanges\n- User: 25 units 5mg 2x a week\n  Agent: Don't take it.\n- User: thursday for sure\n  Agent: ...";
+    expect(userWordsOf(summary)).toBe("# reta\n\nDate: 2026-09-20\n\n## Key Exchanges\n- User: 25 units 5mg 2x a week\n- User: thursday for sure");
+    // A later chunk of a long summary has no heading; its reply lines still mark it.
+    expect(userWordsOf("- User: thursday for sure\n  Agent: Don't take it.")).toBe("- User: thursday for sure");
+    expect(userWordsOf("Peter takes 5mg of reta twice a week.")).toBeUndefined();
+  });
+
+  it("toSearchResult carries the user's words for an exchange and nothing for other chunks", () => {
+    const hit = toSearchResult({ id: 1, path: "s.jsonl", source: "session", startLine: 1, endLine: 1, text: PAIR, hash: "h", score: 0.9 } as never, 700, "reta dose");
+    expect(hit.userSaid).toBe("i just mixed 2ml with r50 now. ill take a dose tomorrow");
+    const fact = toSearchResult({ id: 2, path: "f.md", source: "memory", startLine: 1, endLine: 1, text: "Peter takes 5mg.", hash: "h", score: 0.9 } as never, 700, "reta dose");
+    expect(fact.userSaid).toBeUndefined();
+  });
+
+  it("auto-recall renders the user's words and drops an exchange with only a reply left", async () => {
+    const { memory } = stubMemory([
+      result({ snippet: PAIR, userSaid: "i just mixed 2ml with r50 now", source: "session", path: "a" }),
+      result({ snippet: "[user] (system)\n\n[assistant] Don't inject anything.", userSaid: "", source: "session", path: "b" }),
+    ]);
+    const block = await autoSearchContext(memory, QUERY);
+    expect(block).toContain("what the user said");
+    expect(block).toContain("i just mixed 2ml with r50 now");
+    expect(block).not.toContain("inject");
+    expect(block).toContain("the newer one is current");
+  });
+
+  it("lists entries newest first, so a newer statement is read before the one it replaced", async () => {
+    const now = Date.now();
+    const { memory } = stubMemory([
+      result({ snippet: "taking 10 units of reta", updatedAt: now - 60 * DAY_MS, score: 0.95, path: "old" }),
+      result({ snippet: "now taking 20 units of reta", updatedAt: now - 2 * DAY_MS, score: 0.6, path: "new" }),
+    ]);
+    const block = await autoSearchContext(memory, QUERY);
+    expect(block.indexOf("now taking 20 units")).toBeGreaterThan(-1);
+    expect(block.indexOf("now taking 20 units")).toBeLessThan(block.indexOf("taking 10 units"));
   });
 });

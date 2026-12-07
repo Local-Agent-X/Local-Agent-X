@@ -112,3 +112,34 @@ export function excerptNote(r: { snippetWindow?: { start: number; end: number; t
     : "";
   return `\n[excerpt: characters ${w.start}–${w.end} of ${w.total}${more}]`;
 }
+
+const PAIR_REPLY = "\n\n[assistant] ";
+const SUMMARY_REPLY_LINE = /^\s*Agent:/;
+
+/**
+ * The user's own words in a chunk that records a conversation, or undefined
+ * when the chunk is not one. Two shapes hold an exchange: a transcript pair
+ * (`[user] … [assistant] …`, chunking.ts formatPair, every split part
+ * repeating the user's opening) and a session summary's Key Exchanges
+ * (`- User: …` / `  Agent: …`, background-jobs/memory-bg.ts). An empty
+ * string means the chunk is an exchange with nothing the user said in it.
+ *
+ * Auto-recall shows only these words. A past reply quoted back as memory read
+ * as the assistant's standing position: one "don't inject" answer was recalled
+ * into every later chat on the subject, and each new turn agreed with it
+ * (2026-12-07). What the assistant said stays reachable on request through
+ * search_past_sessions.
+ */
+export function userWordsOf(text: string): string | undefined {
+  if (text.startsWith("[user] ")) {
+    const reply = text.indexOf(PAIR_REPLY);
+    const said = (reply >= 0 ? text.slice(7, reply) : text.slice(7)).trim();
+    return said === "(system)" ? "" : said;
+  }
+  // A long summary is chunked, so a later chunk can lack the heading: the
+  // reply lines themselves mark it.
+  const lines = text.split("\n");
+  if (!lines.some((line) => SUMMARY_REPLY_LINE.test(line))) return undefined;
+  if (!text.includes("## Key Exchanges") && !lines.some((line) => line.startsWith("- User: "))) return undefined;
+  return lines.filter((line) => !SUMMARY_REPLY_LINE.test(line)).join("\n").trim();
+}

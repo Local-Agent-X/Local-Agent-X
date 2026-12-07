@@ -228,10 +228,15 @@ async function fetchMemoryHits(query: string | undefined, limit: number): Promis
   }
 }
 
-function toMemoryHits(results: Array<{ source?: string; snippet?: string; score: number }>): MemoryHit[] {
-  return results.map(r => ({
-    source: r.source || "memory",
-    snippet: (r.snippet || "").slice(0, 400),
-    score: r.score,
-  }));
+// A past exchange shows only what the user said, as chat recall does
+// (memory/retrieval-format.ts userWordsOf): a past reply pre-loaded as memory
+// reads as a standing position the worker then repeats.
+function toMemoryHits(results: Array<{ source?: string; snippet?: string; userSaid?: string; score: number }>): MemoryHit[] {
+  return results
+    .filter(r => r.userSaid !== "")
+    .map(r => ({
+      source: r.source || "memory",
+      snippet: (r.userSaid ?? r.snippet ?? "").slice(0, 400),
+      score: r.score,
+    }));
 }

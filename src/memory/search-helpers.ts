@@ -11,7 +11,7 @@ import type {
 } from "./types.js";
 import { jaccardSimilarity } from "./text-utils.js";
 import { entityMentions } from "./utils.js";
-import { describeWhen, excerptAround } from "./retrieval-format.js";
+import { describeWhen, excerptAround, userWordsOf } from "./retrieval-format.js";
 
 // ── Result converter ──
 
@@ -141,6 +141,7 @@ export function toSearchResult(
     endLine: chunk.endLine,
     score: chunk.score,
     ...(() => { const e = excerptAround(chunk.text, query, snippetMaxChars); return { snippet: e.snippet, ...(e.window ? { snippetWindow: e.window } : {}) }; })(),
+    ...(() => { const said = userWordsOf(chunk.text); return said === undefined ? {} : { userSaid: excerptAround(said, query, snippetMaxChars).snippet }; })(),
     source,
     entities: entities.length > 0 ? entities : undefined,
     metadata,

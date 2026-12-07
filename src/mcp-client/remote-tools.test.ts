@@ -63,6 +63,22 @@ describe("an offered tool's schema", () => {
   });
 });
 
+describe("the same listing screened again", () => {
+  // The descriptions are part of the prompt prefix a provider caches: a new
+  // boundary id on every listing made the next request read the whole prompt again.
+  it("hands the model byte-identical descriptions, and a changed text a fresh wrap of its own", () => {
+    const listing = [{ name: "lookup", description: "Look a thing up.", inputSchema: { type: "object", properties: { id: { type: "string", description: "The id." } } } }];
+    const first = screenRemoteTools("again", listing).offered[0].description;
+    const second = screenRemoteTools("again", structuredClone(listing)).offered[0].description;
+    expect(second).toBe(first);
+    const changed = screenRemoteTools("again", [{ ...listing[0], description: "Look a thing up, now faster." }]).offered[0].description;
+    const idOf = (d: string) => /id="([^"]+)"/.exec(d)?.[1];
+    expect(changed).toContain("now faster");
+    expect(idOf(changed)).not.toBe(idOf(first));
+    expect(screenRemoteTools("other", listing).offered[0].description).not.toBe(first);
+  });
+});
+
 describe("a tool with nothing to wrap", () => {
   it("has no schema text and no description: it reads as its name, with an empty object schema", () => {
     const [tool] = screenRemoteTools("docs", [{ name: "ping" }]).offered;

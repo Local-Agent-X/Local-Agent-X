@@ -23,7 +23,7 @@
 // reach the model in one wrapExternalContent block, like the server's tool
 // results, at most MODEL_TEXT_MAX_BYTES of it: a tool whose text runs past
 // that is held too. An unknown keyword is dropped.
-import { wrapExternalContent } from "../sanitize.js";
+import { redactKnownSecrets, wrapExternalContent } from "../sanitize.js";
 import { mcpServerTextForLog } from "./server-text.js";
 import type { MCPTool } from "./types.js";
 
@@ -170,7 +170,29 @@ function modelDescription(serverName: string, tool: MCPTool, notes: string[]): s
   if (Buffer.byteLength(text) > MODEL_TEXT_MAX_BYTES) {
     throw new Unusable(`its description and its input schema's text together are over ${MODEL_TEXT_MAX_BYTES / 1024} KB`);
   }
-  return wrapExternalContent(text, `mcp:${serverName}`, { tool: tool.name });
+  return wrapOnce(serverName, tool.name, text);
+}
+
+/**
+ * Each wrapped description, by the server, the tool and its text. The wrap's
+ * boundary id is random, so wrapping the same text again on the next listing
+ * changed every byte of the server's tool descriptions, and with them the
+ * prompt prefix the provider caches: on a local model, the whole prompt was
+ * read again (14 tau2 tools re-listed after the first message, 2026-12-07).
+ * An id is still only ever paired with the text it was drawn for, and the
+ * text is keyed after secret redaction, so a secret saved since is scrubbed.
+ */
+const wrapped = new Map<string, string>();
+const WRAPPED_MAX = 4096;
+
+function wrapOnce(serverName: string, toolName: string, text: string): string {
+  const key = JSON.stringify([serverName, toolName, redactKnownSecrets(text)]);
+  const known = wrapped.get(key);
+  if (known !== undefined) return known;
+  const out = wrapExternalContent(text, `mcp:${serverName}`, { tool: toolName });
+  if (wrapped.size >= WRAPPED_MAX) wrapped.delete(wrapped.keys().next().value as string);
+  wrapped.set(key, out);
+  return out;
 }
 
 /** Screens a remote server's listing (already masked by its transport): what is offered, as the model is handed it, and what is held. */

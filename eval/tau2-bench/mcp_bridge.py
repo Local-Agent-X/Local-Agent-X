@@ -144,6 +144,14 @@ class _Handler(BaseHTTPRequestHandler):
     def log_message(self, *_args: Any) -> None:  # the run's log is tau2's
         pass
 
+    def handle(self) -> None:
+        # LAX's server stopping at the end of a simulation resets its open
+        # keep-alive connection; that is the connection closing, not an error.
+        try:
+            super().handle()
+        except ConnectionError:
+            pass
+
     def do_POST(self) -> None:
         length = int(self.headers.get("Content-Length") or 0)
         try:

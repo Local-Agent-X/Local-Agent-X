@@ -12,8 +12,34 @@ import unittest
 import urllib.error
 import urllib.request
 
+from lax_stream import fold_event
 from mcp_bridge import ToolBridge, mcp_tool
 from run import judge_overrides
+
+
+def fold(events: list[dict]) -> tuple[str, str]:
+    reply, error = "", ""
+    for ev in events:
+        reply, error = fold_event(ev, reply, error)
+    return reply, error
+
+
+class StreamTest(unittest.TestCase):
+    def test_the_customer_gets_the_text_after_the_last_tool_call(self) -> None:
+        events = [{"type": "stream", "delta": "Let me check. "}, {"type": "tool_start", "toolName": "mcp_tau2_x"},
+                  {"type": "stream", "delta": "Your flight "}, {"type": "stream", "delta": "is booked."}, {"type": "done"}]
+        self.assertEqual(fold(events), ("Your flight is booked.", ""))
+
+    def test_a_replace_event_replaces_the_text(self) -> None:
+        self.assertEqual(fold([{"type": "stream", "delta": "draft"}, {"type": "stream", "replace": True, "text": "final"}])[0], "final")
+
+    def test_a_turn_that_stops_says_why(self) -> None:
+        events = [{"type": "tool_start", "toolName": "mcp_tau2_x"}, {"type": "stopped", "reason": "loop_guard"}]
+        self.assertEqual(fold(events), ("", "stopped: loop_guard"))
+
+    def test_errors_and_a_stop_are_all_kept(self) -> None:
+        _, error = fold([{"type": "error", "message": "model timed out"}, {"type": "stopped", "reason": "aborted"}])
+        self.assertEqual(error, "model timed out; stopped: aborted")
 
 
 def rpc(url: str, method: str, params: dict | None = None, rid: int | None = 1) -> tuple[int, dict | None]:

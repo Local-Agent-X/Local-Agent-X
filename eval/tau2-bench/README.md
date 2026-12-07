@@ -27,6 +27,7 @@ What it measures that LAX's other evals don't:
 | `run.py` | `tau2 run` with LAX registered as `--agent lax`. Every other argument is τ²'s own. Adds `--judge-llm` to put every LLM judge of the run on one model. |
 | `lax_agent.py` | The τ² agent. One isolated LAX server and one chat session per simulation; the customer's messages are chat turns. |
 | `mcp_bridge.py` | The domain's tools as a remote MCP server on loopback. A call from LAX is held, handed to τ²'s orchestrator to execute, and answered with τ²'s result. Standard library only. |
+| `lax_stream.py` | Reads a LAX turn's event stream: the customer gets the text after LAX's last tool call; a turn's `stopped` and `error` reasons are saved with the reply (`raw_data.lax_error`), so a reply LAX ended without text says why. |
 | `lax-server.mjs` | Starts the isolated LAX server for one simulation (`eval/op-outcomes/isolated.mjs`: fresh data dir, empty workspace) and stops it, removing its temp dirs, when the simulation ends. |
 | `test_bridge.py` | Tests for the bridge and `run.py`'s options, runnable without τ² or LAX. |
 

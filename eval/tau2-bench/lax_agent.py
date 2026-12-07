@@ -44,6 +44,7 @@ from tau2.data_model.message import (
 from tau2.environment.tool import Tool
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from lax_stream import fold_event  # noqa: E402
 from mcp_bridge import ToolBridge, mcp_tool  # noqa: E402
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -184,7 +185,7 @@ class LaxConversation:
                         ev = json.loads(line[5:].strip())
                     except ValueError:
                         continue
-                    reply, error = _fold_event(ev, reply, error)
+                    reply, error = fold_event(ev, reply, error)
         except Exception as e:  # a dropped stream ends the turn; tau2 sees what was said
             error = f"{type(e).__name__}: {e}"
         self.events.put(("reply", reply.strip(), error))
@@ -207,21 +208,6 @@ class LaxConversation:
                 self.events.put(more)
                 return ("calls", calls)
             calls.append(more[1])
-
-
-def _fold_event(ev: dict, reply: str, error: str) -> tuple[str, str]:
-    """The customer gets the text after LAX's last tool call."""
-    kind = ev.get("type")
-    if kind == "stream":
-        if isinstance(ev.get("delta"), str):
-            return reply + ev["delta"], error
-        if isinstance(ev.get("text"), str):
-            return ev["text"], error
-    elif kind == "tool_start":
-        return "", error
-    elif kind == "error" and ev.get("message"):
-        return reply, str(ev["message"])
-    return reply, error
 
 
 class LaxAgentState(BaseModel):
@@ -266,7 +252,9 @@ class LaxAgent(HalfDuplexAgent[LaxAgentState]):
         _, text, error = ev
         if error:
             state.errors.append(error)
-        return AssistantMessage(role="assistant", content=text or EMPTY_REPLY)
+        # Saved with the simulation, so a reply LAX ended without text says why.
+        raw = {"lax_error": error} if error else None
+        return AssistantMessage(role="assistant", content=text or EMPTY_REPLY, raw_data=raw)
 
     def stop(self, message: Optional[ValidAgentInputMessage] = None, state: Optional[LaxAgentState] = None) -> None:
         self.conversation.close()

@@ -7,7 +7,7 @@ import { parseScreen } from "./android-screen.js";
 import { runStep } from "./driver.js";
 import type { StepActionPlan } from "./step-planner.js";
 
-const device = { apk: "app.apk", package: "com.pmaj.habittracker", serial: "emulator-5554" };
+const device = { apk: "app.apk", package: "com.pmaj.habittracker", serial: "emulator-5554", baseline: { zone: "America/Chicago", screen: "" } };
 
 const node = (attrs: string) => `<node ${attrs} enabled="true" />`;
 function dump(nameText = "") {
@@ -19,7 +19,7 @@ ${node(`text="Delete" class="android.widget.Button" clickable="true" bounds="[0,
 </hierarchy>`;
 }
 
-function fakeIo(screens: string[] = [dump()], keyboardShown = false) {
+function fakeIo(screens: string[] = [dump()], keyboardShown = false, inFront = true) {
   const sent: string[] = [];
   let shown = 0;
   const io: AndroidIo = {
@@ -31,11 +31,15 @@ function fakeIo(screens: string[] = [dump()], keyboardShown = false) {
     openUrl: async (_s, url) => { sent.push(`open ${url}`); },
     shell: async (_s, args) => {
       if (args[0] === "wm") return "Physical size: 1080x2400";
+      if (args[0] === "date") return "2026-12-08 09:00\n";
+      if (args[0] === "getprop") return "Asia/Tokyo\n";
+      if (args[0] === "dumpsys" && args[1] === "activity") return inFront ? "topResumedActivity=ActivityRecord{1 u0 com.pmaj.habittracker/.MainActivity t9}" : "topResumedActivity=ActivityRecord{1 u0 com.google.android.apps.nexuslauncher/.NexusLauncherActivity t1}";
       if (args[0] === "dumpsys") return keyboardShown ? "mInputShown=true" : "mInputShown=false";
       sent.push(`shell ${args.join(" ")}`);
       return "";
     },
     settle: async () => {},
+    startApp: async () => { sent.push("start app"); },
   };
   return { io, sent };
 }
@@ -82,15 +86,45 @@ describe("executeOnScreen", () => {
     expect(sent).toEqual(["tap 500,250", "type aaaaa"]);
   });
 
-  it("goes back, scrolls and opens a deep link; anything else is no phone navigation", async () => {
+  it("goes back, relaunches, scrolls and opens a deep link; anything else is no phone navigation", async () => {
     const { io, sent } = fakeIo();
     await act({ action: "navigate", value: "back" }, io);
+    expect(await act({ action: "navigate", value: "relaunch" }, io)).toMatchObject({ status: "ok", outcome: "closed the app and opened it again, its data kept" });
     await act({ action: "navigate", value: "scroll down" }, io);
     await act({ action: "navigate", value: "habits://today" }, io);
-    expect(sent).toEqual(["key back", "swipe 540,1680->540,720", "open habits://today"]);
-    const r = await act({ action: "navigate", value: "/settings" }, io);
-    expect(r.status).toBe("fail");
-    expect(r.driverError).toMatch(/back, home, scroll/);
+    expect(sent).toEqual(["key back", "shell am force-stop com.pmaj.habittracker", "start app", "swipe 540,1680->540,720", "open habits://today"]);
+    // Home leaves the app, and the planner then wandered into the phone's Settings (2026-12-07).
+    for (const value of ["/settings", "home"]) {
+      const r = await act({ action: "navigate", value }, io);
+      expect(r.status).toBe("fail");
+      expect(r.driverError).toMatch(/back, relaunch, scroll/);
+    }
+  });
+
+  it("changes the phone's clock, zone and screen size for a step that needs it", async () => {
+    const { io, sent } = fakeIo();
+    expect((await act({ action: "navigate", value: "timezone Asia/Tokyo" }, io)).outcome).toBe("set the phone's time zone to Asia/Tokyo");
+    expect(sent).toEqual(["shell cmd alarm set-timezone Asia/Tokyo"]);
+  });
+
+  it("types what adb can and tells the judge which characters it could not", async () => {
+    const { io, sent } = fakeIo();
+    const r = await act({ action: "fill", selector: "#1", value: "Read 📚" }, io);
+    expect(sent).toEqual(["tap 500,250", "shell input keyevent KEYCODE_MOVE_END KEYCODE_DEL KEYCODE_DEL KEYCODE_DEL", "type Read "]);
+    expect(r.status).toBe("warn");
+    expect(r.outcome).toContain("the characters 📚 cannot be typed on the emulator through adb");
+  });
+
+  it("shows the planner the phone's clock and zone, and the zone the scenario began in", async () => {
+    const { io } = fakeIo();
+    const surface = androidSurface(device, io);
+    expect(await surface.snapshot()).toMatch(/\nphone: 2026-12-08 09:00 local time, time zone Asia\/Tokyo \(the scenario started in America\/Chicago\)$/);
+    expect(surface.maxActions).toBe(12);
+  });
+
+  it("tells the planner when the app is no longer on screen, and how to come back", async () => {
+    const { io } = fakeIo([dump()], false, false);
+    expect(await androidSurface(device, io).snapshot()).toMatch(/^app: com\.pmaj\.habittracker is NOT on screen .*navigate "relaunch"/);
   });
 
   it("checks text against the screen as it is now", async () => {

@@ -54,6 +54,8 @@ export interface StepSurface {
   /** The text on view, to tell what an action made appear. */
   visibleText(): Promise<string>;
   execute(plan: StepActionPlan): Promise<StepExecution>;
+  /** The most actions one step may take here; MAX_ACTIONS_PER_STEP when unset. */
+  maxActions?: number;
 }
 
 export function browserSurface(page: Page): StepSurface {
@@ -162,7 +164,7 @@ export async function runStep(
   let status: ScoreStepStatus = "ok";
   let reminded = false;
   let finished = false;
-  for (let n = 0; n < MAX_ACTIONS_PER_STEP; n++) {
+  for (let n = 0; n < (surface.maxActions ?? MAX_ACTIONS_PER_STEP); n++) {
     signal?.throwIfAborted();
     let next: StepActionPlan;
     try {

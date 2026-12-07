@@ -47,8 +47,8 @@ export async function scoreScenario(opts: ScoreOptions): Promise<ScoreReport> {
   try {
     signal.throwIfAborted();
     const android = opts.launch.android;
-    const trace = android?.serial
-      ? await driveAndroidScenario({ scenario: opts.scenario, spec: { ...android, serial: android.serial }, signal })
+    const trace = android?.serial && android.baseline
+      ? await driveAndroidScenario({ scenario: opts.scenario, spec: { ...android, serial: android.serial, baseline: android.baseline }, signal })
       : await driveScenario({ scenario: opts.scenario, baseUrl: opts.launch.readyUrl, signal });
     steps = trace.steps;
     signal.throwIfAborted();

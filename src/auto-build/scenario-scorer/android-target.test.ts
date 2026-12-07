@@ -27,11 +27,17 @@ function deps(over: Partial<AndroidTargetDeps> = {}) {
     build: vi.fn(async () => {}),
     device: vi.fn(async () => "emulator-5554"),
     install: vi.fn(async () => "Performing Streamed Install\nSuccess\n"),
-    close: vi.fn(async () => ""),
+    shell: vi.fn(async (_serial: string, args: string[]) => {
+      if (args[0] === "getprop") return "America/Chicago\n";
+      if (args.join(" ") === "wm size") return "Physical size: 1080x2400\nOverride size: 840x1867\n";
+      return "";
+    }),
     ...over,
   };
   return d;
 }
+
+const sentBy = (d: ReturnType<typeof deps>) => vi.mocked(d.shell).mock.calls.map((c) => c[1].join(" "));
 
 describe("prepareAndroidTarget", () => {
   it("builds the APK, installs it on the emulator and scores against that device", async () => {
@@ -40,9 +46,17 @@ describe("prepareAndroidTarget", () => {
     const target = await prepareAndroidTarget(dir, launch("gradlew.bat assembleDebug"), undefined, d);
     expect(d.build).toHaveBeenCalledWith(dir, "gradlew.bat assembleDebug", 60_000, undefined);
     expect(d.install).toHaveBeenCalledWith("emulator-5554", join(dir, "app", "app-debug.apk"));
-    expect(target.spec).toMatchObject({ serial: "emulator-5554", package: "com.pmaj.habittracker" });
+    expect(target.spec).toMatchObject({ serial: "emulator-5554", package: "com.pmaj.habittracker", baseline: { zone: "America/Chicago", screen: "840x1867" } });
+    vi.mocked(d.shell).mockClear();
     await target.stop();
-    expect(d.close).toHaveBeenCalledWith("emulator-5554", "com.pmaj.habittracker");
+    // Closes the app and puts the emulator back as it found it: real time, its zone, its screen.
+    expect(sentBy(d)).toEqual([
+      "am force-stop com.pmaj.habittracker",
+      expect.stringMatching(/^cmd alarm set-time \d+$/),
+      "cmd time_detector set_auto_detection_enabled true",
+      "cmd alarm set-timezone America/Chicago",
+      "wm size 840x1867",
+    ]);
   });
 
   it("says where the APK should have been when the build left none", async () => {

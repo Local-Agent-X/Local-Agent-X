@@ -16,7 +16,11 @@ import { getSandboxStatus } from "../../sandbox/index.js";
 import { evaluateShellCommand } from "../../security/layer/index.js";
 import { runCaged } from "../../tools/caged-spawn.js";
 import { LaunchRefused } from "./app-launcher.js";
-import type { AndroidLaunchSpec, ProjectLaunchSpec } from "./types.js";
+import type { AndroidLaunchSpec, DeviceBaseline, ProjectLaunchSpec } from "./types.js";
+import { readBaseline, restoreDevice } from "./android-device-state.js";
+
+/** The app on the emulator the judge installed it on, with how that emulator was set before the judge. */
+export type AppOnEmulator = AndroidLaunchSpec & { serial: string; baseline: DeviceBaseline };
 
 /** The emulator LAX's own Android setup creates (src/android/sdk-installer.ts). */
 const DEFAULT_AVD = "lax_default";
@@ -24,7 +28,7 @@ const BOOT_TIMEOUT_MS = 3 * 60_000;
 
 export interface AndroidTarget {
   /** The spec with the device the app was installed on. */
-  spec: AndroidLaunchSpec & { serial: string };
+  spec: AppOnEmulator;
   /** Closes the app and lets the next judging have the emulator. */
   stop: () => Promise<void>;
 }
@@ -45,13 +49,10 @@ export interface AndroidTargetDeps {
   build: (projectDir: string, command: string, timeoutMs: number, signal?: AbortSignal) => Promise<void>;
   device: (spec: AndroidLaunchSpec) => Promise<string>;
   install: (serial: string, apkPath: string) => Promise<string>;
-  close: (serial: string, pkg: string) => Promise<unknown>;
+  shell: (serial: string, args: string[]) => Promise<string>;
 }
 
-const realDeps: AndroidTargetDeps = {
-  build: buildApk, device: emulatorFor, install: installApk,
-  close: (serial, pkg) => adbShell(serial, ["am", "force-stop", pkg]),
-};
+const realDeps: AndroidTargetDeps = { build: buildApk, device: emulatorFor, install: installApk, shell: (serial, args) => adbShell(serial, args) };
 
 export async function prepareAndroidTarget(
   projectDir: string, launch: ProjectLaunchSpec, signal?: AbortSignal, deps: AndroidTargetDeps = realDeps,
@@ -67,11 +68,15 @@ export async function prepareAndroidTarget(
     const serial = await deps.device(spec);
     const said = await deps.install(serial, apk);
     if (!/^Success\s*$/m.test(said)) throw new Error(`the APK did not install on ${serial}: ${said.trim().slice(0, 300)}`);
+    const shell = (args: string[]) => deps.shell(serial, args);
+    const baseline = await readBaseline(shell);
     const stop = async () => {
-      await deps.close(serial, spec.package).catch(() => ""); // already closed, or the emulator is gone
+      // Already closed, or the emulator is gone: nothing left to put back.
+      await shell(["am", "force-stop", spec.package]).catch(() => "");
+      await restoreDevice(shell, baseline).catch(() => undefined);
       release();
     };
-    return { spec: { ...spec, serial }, stop };
+    return { spec: { ...spec, serial, baseline }, stop };
   } catch (e) {
     release();
     throw e;
@@ -102,12 +107,20 @@ async function buildApk(projectDir: string, command: string, timeoutMs: number, 
   if (run.code !== 0) throw new Error(`the APK build (\`${command}\`) failed (exit ${run.code}): ${tail}`);
 }
 
-/** The app opened as if just installed: its data cleared, its crash log
- *  emptied, its first screen in front. */
-export async function openFreshApp(spec: AndroidLaunchSpec & { serial: string }): Promise<void> {
+/** The app opened as if just installed, on the emulator as it was before the
+ *  judge (real clock, starting zone and screen): its data cleared, its crash
+ *  log emptied, its first screen in front. */
+export async function openFreshApp(spec: AppOnEmulator): Promise<void> {
   const { serial } = spec;
+  await restoreDevice((args) => adbShell(serial, args), spec.baseline);
   await adbShell(serial, ["pm", "clear", spec.package]);
   await adbShell(serial, ["logcat", "-b", "crash", "-c"]).catch(() => ""); // an empty crash buffer cannot be cleared on some images
+  await startApp(spec);
+}
+
+/** The app's first screen brought up from closed, its data as it is. */
+export async function startApp(spec: AppOnEmulator): Promise<void> {
+  const { serial } = spec;
   if (!spec.activity) return launchApp(serial, spec.package);
   // ".MainActivity" and "MainActivity" are the package's own; a dotted name is taken as written.
   const activity = `${spec.package}/${spec.activity.includes(".") ? spec.activity : `.${spec.activity}`}`;

@@ -48,6 +48,15 @@ export interface AndroidLaunchSpec {
   avd?: string;
   /** The device the judge installed the app on: set at launch, never read from the file. */
   serial?: string;
+  /** How that device was set before the judge changed it: set at launch, never read from the file. */
+  baseline?: DeviceBaseline;
+}
+
+/** An emulator's settings before the judge touched them, put back after every scenario. */
+export interface DeviceBaseline {
+  zone: string;
+  /** `wm size` override in pixels ("840x1867"), or "" when none was set. */
+  screen: string;
 }
 
 export type ScoreStepStatus = "ok" | "warn" | "fail" | "skipped";

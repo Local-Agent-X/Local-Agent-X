@@ -12,18 +12,21 @@
 
 import { adbShell, dumpUi, keyEvent, openUrl, screenshot, swipe, tap, typeText } from "../../android/index.js";
 import { findElements, parseScreen, screenSnapshot, screenText, type ScreenElement } from "./android-screen.js";
-import { openFreshApp } from "./android-target.js";
+import { changeDevice } from "./android-device-state.js";
+import { openFreshApp, startApp, type AppOnEmulator } from "./android-target.js";
 import { pageAfterText, runStep, type DriverTrace, type StepSurface } from "./driver.js";
 import { chooseStepAction, type StepActionPlan } from "./step-planner.js";
 import { fillText, flatText } from "./step-actions.js";
-import type { AndroidLaunchSpec, ParsedScenario, ScoreStep, StepExecution } from "./types.js";
+import type { ParsedScenario, ScoreStep, StepExecution } from "./types.js";
 
 /** How long the screen is given to answer a tap before it is read again. */
 const SETTLE_MS = 900;
 /** The most characters deleted from a field before typing into it. */
 const MAX_CLEAR = 400;
+/** The most actions one scenario step may take on a phone. */
+export const PHONE_ACTIONS_PER_STEP = 12;
 
-type Device = AndroidLaunchSpec & { serial: string };
+type Device = AppOnEmulator;
 
 export interface AndroidDriverOptions {
   scenario: ParsedScenario;
@@ -45,7 +48,7 @@ export async function driveAndroidScenario(opts: AndroidDriverOptions): Promise<
     signal?.throwIfAborted();
     const ran = await runStep(screen, scenario.steps[i], scenario.title, i + 1, plan, signal);
     const after = await screen.visibleText().catch(() => "");
-    const away = await appInFront(spec).then((front) => (front ? "" : "(the app is no longer on screen) "), () => "");
+    const away = await appInFront(spec, realIo).then((front) => (front ? "" : "(the app is no longer on screen) "), () => "");
     stepScreenshots.push(await screenJpeg(spec.serial));
     steps.push({
       index: i + 1, text: scenario.steps[i], ...ran,
@@ -58,7 +61,7 @@ export async function driveAndroidScenario(opts: AndroidDriverOptions): Promise<
   signal?.throwIfAborted();
   return {
     steps,
-    finalUrl: `android app ${spec.package}${(await appInFront(spec).catch(() => true)) ? "" : " (no longer on screen)"}`,
+    finalUrl: `android app ${spec.package}${(await appInFront(spec, realIo).catch(() => true)) ? "" : " (no longer on screen)"}`,
     finalScreenshotBase64: await screenJpeg(spec.serial),
     stepScreenshots,
   };
@@ -70,7 +73,18 @@ export function androidSurface(device: Device, io: AndroidIo = realIo): StepSurf
   let shown: ScreenElement[] = [];
   const read = async () => parseScreen(await io.dumpUi(device.serial));
   return {
-    snapshot: async () => { shown = await read(); return screenSnapshot(shown, device.package); },
+    // A phone takes more actions per thing than a web form (tap Add, type, tap
+    // Save): "add Walk and Read, then check in Walk" is seven, the browser's
+    // six cut it short, and the app was blamed for the check-in that was never
+    // made (habit-tracker-android, 2026-12-07).
+    maxActions: PHONE_ACTIONS_PER_STEP,
+    snapshot: async () => {
+      shown = await read();
+      // Out of the app (Home, another app, the phone's Settings), the planner is told so and how to come back.
+      const front = await appInFront(device, io).catch(() => true);
+      const app = front ? device.package : `${device.package} is NOT on screen (another app or the home screen is); navigate "relaunch" to return to it`;
+      return `${screenSnapshot(shown, app)}\n${await phoneLine(device, io)}`;
+    },
     visibleText: async () => screenText(await read()),
     execute: async (plan) => executeOnScreen(device, plan, shown.length ? shown : await read(), io),
   };
@@ -86,9 +100,11 @@ export interface AndroidIo {
   openUrl: typeof openUrl;
   shell: typeof adbShell;
   settle: () => Promise<unknown>;
+  /** Brings the app up from closed, its data kept (android-target.ts). */
+  startApp: (device: Device) => Promise<void>;
 }
 
-const realIo: AndroidIo = { dumpUi, tap, typeText, keyEvent, swipe, openUrl, shell: adbShell, settle };
+const realIo: AndroidIo = { dumpUi, tap, typeText, keyEvent, swipe, openUrl, shell: adbShell, settle, startApp };
 
 /** The one element a selector names on screen, or what the planner is told instead. */
 function pickOne(elements: readonly ScreenElement[], selector: string): ScreenElement | StepExecution {
@@ -127,10 +143,21 @@ export async function executeOnScreen(
         // What the field holds goes first: a fill replaces, as the browser's does.
         const held = Math.min(target.text.length, MAX_CLEAR);
         if (held > 0) await io.shell(serial, ["input", "keyevent", "KEYCODE_MOVE_END", ...Array<string>(held).fill("KEYCODE_DEL")]);
-        if (text) await io.typeText(serial, text);
+        // adb types printable ASCII only: "Read 📚" threw inside Android's input
+        // service and left the scenario unjudged (habit-tracker-android,
+        // 2026-12-07). The rest is typed, and the judge is told what was left out.
+        const typeable = text.replace(/[^\x20-\x7E]/gu, "");
+        const left = [...new Set(text.replace(/[\x20-\x7E]/g, ""))].join("");
+        if (typeable) await io.typeText(serial, typeable);
         // The keyboard covers the lower screen, and a tap meant for what it hides would land on a key.
         if (/mInputShown=true/.test(await io.shell(serial, ["dumpsys", "input_method"]).catch(() => ""))) await io.keyEvent(serial, "back");
         await io.settle();
+        if (left) {
+          return {
+            outcome: `typed into ${plan.selector} a value of length ${typeable.length}; the characters ${left} cannot be typed on the emulator through adb, so they were left out (the app is not at fault for their absence)`,
+            status: "warn",
+          };
+        }
         return { outcome: `typed into ${plan.selector} a value of length ${text.length}`, status: "ok" };
       }
       case "navigate": return await navigate(device, (plan.value ?? "").trim(), io);
@@ -154,14 +181,27 @@ export async function executeOnScreen(
 async function navigate(device: Device, where: string, io: AndroidIo): Promise<StepExecution> {
   const { serial } = device;
   const lower = where.toLowerCase();
-  if (lower === "back" || lower === "home") {
-    await io.keyEvent(serial, lower);
+  if (lower === "back") {
+    await io.keyEvent(serial, "back");
     await io.settle();
-    return { outcome: `pressed ${lower}`, status: "ok" };
+    return { outcome: "pressed back", status: "ok" };
+  }
+  // "Close the app and open it again": what survives is the app's to keep.
+  if (lower === "relaunch") {
+    await io.shell(serial, ["am", "force-stop", device.package]);
+    await io.startApp(device);
+    await io.settle();
+    return { outcome: "closed the app and opened it again, its data kept", status: "ok" };
+  }
+  const changed = await changeDevice((args) => io.shell(serial, args), where);
+  if (changed) {
+    await io.settle();
+    return { outcome: changed, status: "ok" };
   }
   const scroll = /^scroll\s+(up|down)$/.exec(lower);
   if (scroll) {
-    const size = /(\d+)x(\d+)/.exec(await io.shell(serial, ["wm", "size"]));
+    const said = await io.shell(serial, ["wm", "size"]);
+    const size = /Override size:\s*(\d+)x(\d+)/.exec(said) ?? /(\d+)x(\d+)/.exec(said);
     const [w, h] = size ? [Number(size[1]), Number(size[2])] : [1080, 2400];
     const [from, to] = scroll[1] === "down" ? [0.7, 0.3] : [0.3, 0.7];
     await io.swipe(serial, w / 2, h * from, w / 2, h * to, 400);
@@ -173,12 +213,27 @@ async function navigate(device: Device, where: string, io: AndroidIo): Promise<S
     await io.settle();
     return { outcome: `opened ${where}`, status: "ok" };
   }
-  return { outcome: `cannot navigate to "${where}" on a phone`, status: "fail", driverError: `navigate needs back, home, scroll up or down, or a deep link; got "${where}"` };
+  return {
+    outcome: `cannot navigate to "${where}" on a phone`, status: "fail",
+    driverError: `navigate needs back, relaunch, scroll up or down, advance N days, date, timezone, screen, or a deep link; got "${where}"`,
+  };
+}
+
+/**
+ * The phone's clock and zone, and the zone the scenario began in. Asked to
+ * "return to the original time zone", the planner skipped the step: nothing it
+ * was shown said which zone that was (habit-tracker-android, 2026-12-07).
+ */
+async function phoneLine(device: Device, io: AndroidIo): Promise<string> {
+  const now = (await io.shell(device.serial, ["date", "+%Y-%m-%d %H:%M"]).catch(() => "")).trim();
+  const zone = (await io.shell(device.serial, ["getprop", "persist.sys.timezone"]).catch(() => "")).trim();
+  if (!now && !zone) return "";
+  return `phone: ${now || "clock unknown"} local time, time zone ${zone || "unknown"} (the scenario started in ${device.baseline.zone || "unknown"})`;
 }
 
 /** Whether the app is the one on screen (a crash or a stray Back leaves it). */
-async function appInFront(device: Device): Promise<boolean> {
-  const said = await adbShell(device.serial, ["dumpsys", "activity", "activities", "|", "grep", "ResumedActivity"]);
+async function appInFront(device: Device, io: AndroidIo): Promise<boolean> {
+  const said = await io.shell(device.serial, ["dumpsys", "activity", "activities", "|", "grep", "ResumedActivity"]);
   return said.includes(`${device.package}/`);
 }
 

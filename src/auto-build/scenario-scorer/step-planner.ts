@@ -132,7 +132,14 @@ function buildAndroidStepPrompt(input: ChooseStepActionInput): string {
     `  - fill   → a text field; value is what to type, and it replaces what the field holds\n` +
     `  - fill with a length → a step that needs N characters: value "a" and value_length N, never the text written out\n` +
     `  - navigate → value "back" (the system Back button), "scroll down" or "scroll up" (to bring more of a list ` +
-    `into view when what the step names is not on the screen), "home", or a deep link the step names\n` +
+    `into view when what the step names is not on the screen), "relaunch" (close the app and open it again, ` +
+    `its data kept), or a deep link the step names\n` +
+    `  - navigate also changes the phone itself when a step needs it: "advance 1 day" (or N minutes, hours, ` +
+    `days: time passing, midnight going by), "date 2026-12-08 23:58" (the phone's local date and time), ` +
+    `"timezone Asia/Tokyo" (the phone moving zones), "screen 360x640" (a smaller or larger phone, in dp). ` +
+    `A step that waits for time to pass or for another day is one of these, never skip\n` +
+    `  - stay inside the app under test: never open the home screen, another app or the phone's Settings; ` +
+    `the controls above are how the phone's clock, zone, size and restarts are changed\n` +
     `  - skip is never for a field or button the step names and the screen lists: fill or tap it\n` +
     `  - assert-text → the step checks something on screen; value is the text that shows it\n` +
     `  - skip   → the step describes thinking, decisions, or something outside the phone\n` +

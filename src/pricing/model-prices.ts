@@ -87,10 +87,11 @@ export const PRICING: Record<string, ModelPricing> = {
   "gpt-6.2-sol-healthcare": { input: 2, output: 10, cacheRead: 0.05 },
   "gpt-6.1-sol-healthcare": { input: 2, output: 10, cacheRead: 0.05 },
   "gpt-6-astra-healthcare": { input: 10, output: 50 },
-  "gpt-5.6-sol": { input: 4, output: 20 },
+  // gpt-5.6-sol: $5 / $30 on OpenAI's pricing page, checked 2026-12-07.
+  "gpt-5.6-sol": { input: 5, output: 30 },
   "gpt-5.6-terra": { input: 2, output: 12 },
   "gpt-5.6-luna": { input: 0.2, output: 1.2 },
-  "gpt-5.6": { input: 4, output: 20 }, // bare alias routes to Sol
+  "gpt-5.6": { input: 5, output: 30 }, // bare alias routes to Sol
   "gpt-5.5-pro": { input: 30, output: 180 },
   "gpt-5.5": { input: 5, output: 30 },
   "gpt-5.4-mini": { input: 0.75, output: 4.50 },

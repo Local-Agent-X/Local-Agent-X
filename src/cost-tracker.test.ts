@@ -35,10 +35,10 @@ describe("getPricing — real rates", () => {
   });
 
   it("prices the gpt-5.6 tiers at their per-tier rates, not a family default", () => {
-    expect(getPricing("gpt-5.6-sol")).toEqual({ input: 4, output: 20 });
+    expect(getPricing("gpt-5.6-sol")).toEqual({ input: 5, output: 30 });
     expect(getPricing("gpt-5.6-terra")).toEqual({ input: 2, output: 12 });
     expect(getPricing("gpt-5.6-luna")).toEqual({ input: 0.2, output: 1.2 });
-    expect(getPricing("gpt-5.6")).toEqual({ input: 4, output: 20 });
+    expect(getPricing("gpt-5.6")).toEqual({ input: 5, output: 30 });
   });
 
   it("still prefix-matches alias suffixes to their base model", () => {

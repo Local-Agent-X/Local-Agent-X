@@ -88,6 +88,8 @@ something about the harness; LAX alone mostly measures the model.
 - Results: `data/simulations/<save-to>/results.json` under the τ² checkout.
   `uv run --project ~/.cache/tau2-bench tau2 view` reads them.
 - `--num-tasks 5` or `--task-ids ...` for a smoke run first.
+- On Windows, set `PYTHONUTF8=1`: τ² prints `τ` and box characters, which
+  the console's default code page cannot encode.
 - `LAX_TAU2_TURN_TIMEOUT_S` (default 1800) caps one customer turn.
 - Retail's NL assertions and airline's communication check are scored by an
   LLM judge. Without `--judge-llm` they use τ²'s OpenAI defaults and need

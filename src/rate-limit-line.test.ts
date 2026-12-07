@@ -1,7 +1,8 @@
 // The line every caller of a rate-limited model joins (rate-limit-line.ts).
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
-  clearRateLimitLines, noteRateLimited, RATE_LIMIT_DEFAULT_COOLDOWN_MS, RATE_LIMIT_SPACING_MS, takePlaceInLine, waitForPlaceInLine,
+  chatCoolDownLeftMs, clearRateLimitLines, noteRateLimited, RATE_LIMIT_BEAT_MS, RATE_LIMIT_DEFAULT_COOLDOWN_MS, RATE_LIMIT_SPACING_MS,
+  takePlaceInLine, waitForPlaceInLine,
 } from "./rate-limit-line.js";
 
 const T0 = 1_800_000_000_000;
@@ -52,5 +53,46 @@ describe("the rate-limit line", () => {
     stop.abort();
     await expect(waiting).resolves.toBeGreaterThan(0);
     expect(await waitForPlaceInLine("sonnet")).toBe(0);
+  });
+
+  it("beats while it waits, so a silence limit longer than the beat never ends a caller in line", async () => {
+    vi.useFakeTimers();
+    try {
+      noteRateLimited("opus", 3 * 60 * 60_000);
+      let beats = 0;
+      const waiting = waitForPlaceInLine("opus", undefined, () => { beats += 1; });
+      await vi.advanceTimersByTimeAsync(3 * 60 * 60_000);
+      await waiting;
+      // One a beat apart through the wait; the wait ends at the last one's tick.
+      const expected = (3 * 60 * 60_000) / RATE_LIMIT_BEAT_MS - 1;
+      expect(beats).toBe(expected);
+      // No beat after the wait is over.
+      await vi.advanceTimersByTimeAsync(5 * RATE_LIMIT_BEAT_MS);
+      expect(beats).toBe(expected);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
+describe("a chat's cool-down", () => {
+  it("is the cool-down of the model the chat was refused on, and nobody else's", () => {
+    noteRateLimited("opus", 90_000, T0, "chat-a");
+    noteRateLimited("sonnet", 30_000, T0);
+    expect(chatCoolDownLeftMs("chat-a", T0)).toBe(90_000);
+    expect(chatCoolDownLeftMs("chat-b", T0)).toBe(0);
+  });
+
+  it("takes no place in line, and ends when the cool-down does", () => {
+    noteRateLimited("opus", 90_000, T0, "chat-a");
+    chatCoolDownLeftMs("chat-a", T0);
+    expect(takePlaceInLine("opus", T0)).toBe(90_000);
+    expect(chatCoolDownLeftMs("chat-a", T0 + 90_000)).toBe(0);
+  });
+
+  it("follows the model's cool-down when another caller's 429 lengthens it", () => {
+    noteRateLimited("opus", 60_000, T0, "chat-a");
+    noteRateLimited("opus", 600_000, T0);
+    expect(chatCoolDownLeftMs("chat-a", T0)).toBe(600_000);
   });
 });

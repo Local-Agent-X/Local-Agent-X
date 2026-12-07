@@ -24,7 +24,7 @@ const { awaitIdle, enqueueOp, pumpScheduler, resetScheduler } = await import("..
 const { registerAdapterForOp, resetCanonicalRuntime } = await import("../runtime.js");
 const { opCancel } = await import("../control-api.js");
 const { subscribeOpStream } = await import("../control-api.js");
-const { clearRateLimitLines, RATE_LIMIT_SPACING_MS } = await import("../../rate-limit-line.js");
+const { chatCoolDownLeftMs, clearRateLimitLines, RATE_LIMIT_SPACING_MS } = await import("../../rate-limit-line.js");
 
 // Every op here runs on "test-model": one test's 429 must not hold the next one's ops in line.
 beforeEach(() => clearRateLimitLines());
@@ -146,6 +146,12 @@ describe("a 429 opens the model's line", () => {
     ladder.recoverProviderOutage(makeOp("background"), limited(30_000), nothing, () => 0.5);
     const chat = ladder.recoverProviderOutage(makeOp("interactive"), limited(30_000), nothing, () => 0.5);
     expect(chat?.providerWait?.waitMs).toBe(30_000);
+  });
+
+  it("records the refused chat, so the app's messages to it wait for the limit", () => {
+    ladder.recoverProviderOutage(makeOp("interactive", { sessionId: "chat-refused" }), limited(30_000), nothing, () => 0.5);
+    expect(chatCoolDownLeftMs("chat-refused")).toBeGreaterThan(0);
+    expect(chatCoolDownLeftMs("chat-other")).toBe(0);
   });
 
   it("an op of another model is not held by it", () => {

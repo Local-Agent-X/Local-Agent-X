@@ -170,7 +170,7 @@ function rateLimitLine(op: Op, category: ErrorCategory, retryAfterMs: number | u
   if (category !== "rateLimit") return 0;
   const asked = retryAfterMs === undefined ? "no wait named" : `asked to wait ${Math.round(retryAfterMs / 1000)}s`;
   logger.warn(`[${op.id}] ${op.model ?? "model"} rate-limited (${asked}): ${rateLimit ?? "no rate-limit headers"}`);
-  noteRateLimited(op.model, retryAfterMs);
+  noteRateLimited(op.model, retryAfterMs, Date.now(), op.sessionId);
   return op.lane === "interactive" ? 0 : takePlaceInLine(op.model);
 }
 

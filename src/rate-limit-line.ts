@@ -19,7 +19,9 @@
  * turn-loop/provider-recovery-ladder.ts (an op parked by a 429, not on the
  * interactive lane: the person waiting in a chat never queues behind a build)
  * and canonical-loop/agent-runner/run.ts (background agent work, before its
- * op exists: a build's agents, reviewers, cron and the rest).
+ * op exists: a build's agents, reviewers, cron and the rest), and
+ * chat-ws/app-message.ts (a message the app posts into a chat whose model is
+ * refusing waits until it is not).
  */
 
 /** The gap between two callers' places in line. */
@@ -35,10 +37,15 @@ interface Line {
 }
 
 const lines = new Map<string, Line>();
+/** The model each chat was last refused on, so a message the app posts into
+ *  that chat can wait for it (chat-ws/app-message.ts). */
+const refusedChats = new Map<string, string>();
 
-/** A 429 from `model`: open its cool-down, or lengthen the one that is open. */
-export function noteRateLimited(model: string | undefined, retryAfterMs: number | undefined, now = Date.now()): void {
+/** A 429 from `model`: open its cool-down, or lengthen the one that is open.
+ *  `sessionId`: the chat whose turn was refused. */
+export function noteRateLimited(model: string | undefined, retryAfterMs: number | undefined, now = Date.now(), sessionId?: string | null): void {
   if (!model) return;
+  if (sessionId) refusedChats.set(sessionId, model);
   const until = now + Math.max(retryAfterMs ?? 0, RATE_LIMIT_DEFAULT_COOLDOWN_MS);
   const line = lines.get(model);
   if (!line || expired(line, now)) {
@@ -68,23 +75,48 @@ export function takePlaceInLine(model: string | undefined, now = Date.now()): nu
   return place - now;
 }
 
+/** How often a caller waiting in line says it is still there. */
+export const RATE_LIMIT_BEAT_MS = 60_000;
+
 /**
  * Wait for this caller's place in `model`'s line, or not at all when it is not
  * refusing; a stop ends the wait at once. The ms waited.
+ *
+ * `onBeat` is called every BEAT_MS of the wait: the caller is alive, only
+ * held. A build's worker waits here for as long as the provider's limit lasts
+ * (hours on a 5-hour window), and its silence limit, which knew nothing of the
+ * wait, ended every worker in line after 30 minutes (2026-12-07).
  */
-export async function waitForPlaceInLine(model: string | undefined, signal?: AbortSignal): Promise<number> {
+export async function waitForPlaceInLine(model: string | undefined, signal?: AbortSignal, onBeat?: () => void): Promise<number> {
   const waitMs = takePlaceInLine(model);
   if (waitMs <= 0 || signal?.aborted) return 0;
   await new Promise<void>((done) => {
     const timer = setTimeout(finish, waitMs);
+    const beat = onBeat ? setInterval(onBeat, RATE_LIMIT_BEAT_MS) : undefined;
     function finish(): void {
       clearTimeout(timer);
+      if (beat) clearInterval(beat);
       signal?.removeEventListener("abort", finish);
       done();
     }
     signal?.addEventListener("abort", finish, { once: true });
   });
   return waitMs;
+}
+
+/**
+ * How long until the model `sessionId` was last refused on takes calls again;
+ * 0 when it is not refusing. Takes no place in line: the chat's own turn is on
+ * the interactive lane, which never queues.
+ */
+export function chatCoolDownLeftMs(sessionId: string, now = Date.now()): number {
+  const model = refusedChats.get(sessionId);
+  const line = model ? lines.get(model) : undefined;
+  if (!line || line.until <= now) {
+    refusedChats.delete(sessionId);
+    return 0;
+  }
+  return line.until - now;
 }
 
 /** The cool-down is over and every place given out has come. */
@@ -95,4 +127,5 @@ function expired(line: Line, now: number): boolean {
 /** Test seam: forget every line. */
 export function clearRateLimitLines(): void {
   lines.clear();
+  refusedChats.clear();
 }

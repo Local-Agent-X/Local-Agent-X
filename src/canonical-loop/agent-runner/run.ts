@@ -126,8 +126,11 @@ async function prepareAgentSubmission(
 ): Promise<{ preparedRuntime: Awaited<ReturnType<typeof resolveAgentProviderRuntime>>; contextPack: Op["contextPack"] } | null> {
   if (options.signal?.aborted) return null;
   // While the model is refusing with a rate limit, background work starts at
-  // its place in line instead of adding a call to the refusal (rate-limit-line.ts).
-  if (lane !== "interactive") await waitForPlaceInLine(options.model, options.signal);
+  // its place in line instead of adding a call to the refusal (rate-limit-line.ts),
+  // beating as it waits so a watcher's silence limit does not end it.
+  if (lane !== "interactive") {
+    await waitForPlaceInLine(options.model, options.signal, () => options.onEvent?.({ type: "op_heartbeat", phase: "model" }));
+  }
   if (options.signal?.aborted) return null;
   const preparedRuntime = await resolveAgentProviderRuntime(options);
   await prepareCanonicalAgentPrompt(

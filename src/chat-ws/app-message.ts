@@ -13,6 +13,7 @@
 import { getChatHandler } from "./chat-handler.js";
 import { hasActiveTurn, onTurnRelease } from "../session/turn-lock.js";
 import { isSyntheticSessionId } from "../memory/synthetic-sessions.js";
+import { chatCoolDownLeftMs } from "../rate-limit-line.js";
 import { createLogger } from "../logger.js";
 
 const logger = createLogger("chat-ws.app-message");
@@ -38,6 +39,14 @@ export function sendAppMessageWhenIdle(sessionId: string, compose: () => string 
     // a turn was lost that way (a build decision then waited out its ten
     // minutes unanswered). Same deferral as the inject router's.
     onTurnRelease(sessionId, () => { setImmediate(() => sendAppMessageWhenIdle(sessionId, compose, onEnded)); });
+    return true;
+  }
+  // The chat's model is refusing with a rate limit: a turn now would fail at
+  // once and leave an error in the chat. A build posted one per chunk it lost
+  // to the limit, every 30 minutes for hours (2026-12-07). Sent when it lifts.
+  const coolDownMs = chatCoolDownLeftMs(sessionId);
+  if (coolDownMs > 0) {
+    setTimeout(() => sendAppMessageWhenIdle(sessionId, compose, onEnded), coolDownMs);
     return true;
   }
   const message = compose();

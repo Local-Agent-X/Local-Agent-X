@@ -165,6 +165,7 @@ export async function updateProjectBrief(
       target: path,
       mode: "overwrite",
       promotion: opts.promotion,
+      assistantRules: true, // a project's conventions, not a stance on the user
     });
     return merged;
   });

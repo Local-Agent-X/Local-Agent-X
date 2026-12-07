@@ -146,6 +146,7 @@ export function recordFailureReview(pattern: FailurePattern, review: ReviewVerdi
       lesson = runMemoryGate({
         content: text, source: "tool", target,
         promotion: createInternalMemoryContext(text, target, "known-failures"),
+        assistantRules: true, // a lesson is a rule for the assistant's own tool use
       }).trim();
       if (!lesson) throw new Error("the lesson was empty");
     } catch (e) {

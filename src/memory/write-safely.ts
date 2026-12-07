@@ -28,6 +28,7 @@ import { redact } from "../security/secrets/index.js";
 import { createLogger } from "../logger.js";
 import { atomicWriteFileSync } from "./utils.js";
 import { PERSONALITY_FILES } from "./personality.js";
+import { newConductRule } from "./conduct-rule.js";
 import type { MemoryIndex } from "./index-core.js";
 import {
   assertMemoryPromotionAllowed,
@@ -63,6 +64,10 @@ export interface MemoryWriteParams {
   threshold?: number;
   mode?: "append" | "overwrite";
   promotion?: MemoryPromotionContext;
+  /** The store holds the assistant's own working rules on purpose (a tool
+   *  lesson, an agent's notes, a project brief), not facts about the user, so
+   *  a rule in it is not checked as a stance on the user (conduct-rule.ts). */
+  assistantRules?: true;
 }
 
 export class MemoryWriteBlocked extends Error {
@@ -129,6 +134,7 @@ export function writeMemorySafely(params: MemoryWriteParams): void {
     target: params.target,
     threshold: params.threshold,
     promotion: params.promotion,
+    assistantRules: params.assistantRules,
   });
   const mode = params.mode ?? "overwrite";
   if (mode === "append") {
@@ -257,6 +263,7 @@ export function runMemoryGate(opts: {
   target: string;
   threshold?: number;
   promotion?: MemoryPromotionContext;
+  assistantRules?: true;
 }): string {
   return applyGateChain({ ...opts, consumePromotion: false });
 }
@@ -268,6 +275,32 @@ interface GateInput {
   threshold?: number;
   promotion?: MemoryPromotionContext;
   consumePromotion?: boolean;
+  assistantRules?: true;
+}
+
+/**
+ * Memory records the user, never a rule for how to treat them
+ * (conduct-rule.ts). One passes only as the user's own word: a write whose
+ * origin is user_statement, which promotion-gate.ts mints only when the user's
+ * message supports it. Sync carries what another machine's gate already
+ * admitted. A file overwrite is checked for rules it adds, not ones it holds.
+ */
+function assertNoConductRule(input: GateInput): void {
+  if (input.assistantRules || input.source === "sync" || input.promotion?.origin === "user_statement") return;
+  const before = input.target && existsSync(input.target) ? safeRead(input.target) : "";
+  const rule = newConductRule(input.content, before);
+  if (rule === undefined) return;
+  throw new MemoryWriteBlocked({
+    reason: `this saves a rule for how to treat the user ("${rule.slice(0, 120)}"), not a fact about them. `
+      + "Save what the user said, did and chose; a rule for how to help them is saved only in their own words.",
+    injectionScore: 0,
+    source: input.source,
+    target: input.target,
+  });
+}
+
+function safeRead(path: string): string {
+  try { return readFileSync(path, "utf-8"); } catch { return ""; } // a directory or unreadable target holds no prior rules
 }
 
 function applyGateChain(input: GateInput): string {
@@ -281,6 +314,7 @@ function applyGateChain(input: GateInput): string {
       target: input.target,
     });
   }
+  assertNoConductRule(input);
   const threshold = input.threshold ?? DEFAULT_THRESHOLD;
   const normalized = normalizeHomoglyphs(stripControlChars(input.content));
 

@@ -37,6 +37,7 @@ export function savePatterns(data: PatternsFile, promotion?: MemoryPromotionCont
     source: "tool",
     target: patternsFile(),
     promotion,
+    assistantRules: true, // learned patterns of when to offer help
   });
   atomicWriteFileSync(patternsFile(), gated);
 }

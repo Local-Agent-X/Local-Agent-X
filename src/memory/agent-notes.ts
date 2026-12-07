@@ -94,7 +94,8 @@ function write(path: string, content: string, promotion: MemoryPromotionContext)
     throw new Error(`the notes would be ${content.length}/${AGENT_NOTES_MAX_CHARS} characters: re-record long sections shorter before adding more`);
   }
   if (!existsSync(dirname(path))) mkdirSync(dirname(path), { recursive: true });
-  writeMemorySafely({ content, source: "tool", target: path, mode: "overwrite", promotion });
+  // An agent's notes are its own working rules, kept with the user's yes.
+  writeMemorySafely({ content, source: "tool", target: path, mode: "overwrite", promotion, assistantRules: true });
 }
 
 /**

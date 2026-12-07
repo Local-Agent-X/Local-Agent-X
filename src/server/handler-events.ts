@@ -27,6 +27,7 @@ import { inheritSessionLineage } from "../canonical-loop/index.js";
 import { AgentWorkspaceError, provisionAgentWorkspace, releaseAgentWorkspace, type AgentWorkspace } from "../agency/agent-workspace.js";
 import { installWorktreeDependencies } from "../agency/worktree-deps.js";
 import { requiredPromptPlan } from "../context/system-prompt-builder.js";
+import { machineFactsText } from "../machine-facts/index.js";
 import { OP_TYPE } from "../ops/op-types.js";
 import { hiddenForSession } from "../tool-registry.js";
 const logger = createLogger("server.handler-events");
@@ -99,8 +100,16 @@ export function buildExecutionRules(platformLine: string, maxIterations: number,
     `- Login safety: if Sign In doesn't advance on FIRST try, pause — don't retry (lockouts). Never read or output password field values.\n` +
     `- Forms: emit multiple fill calls in one turn, then snapshot once. Don't re-observe between independent field fills.\n` +
     (requiresWorktree ? `- Save results to workspace/ as you go. For large files use python -c one-liners, not read.\n` : `- Save exports/screenshots/notes to workspace/. Don't edit repo source.\n`) +
-    `- Final report: lead with the concrete outcome — what you did or found, and where — in the first sentence. Your parent surfaces only a short preview of your report, so a buried result reads as no result. Details and evidence after.\n`
+    `- Final report: lead with the concrete outcome — what you did or found, and where — in the first sentence. Your parent surfaces only a short preview of your report, so a buried result reads as no result. Details and evidence after.\n` +
+    // What this machine allows and has installed, and what it has blocked
+    // before: a build worker plans around it instead of meeting it.
+    machineFactsBlock()
   );
+}
+
+function machineFactsBlock(): string {
+  const facts = machineFactsText();
+  return facts ? `\n${facts}\n` : "";
 }
 
 /** An agent run's tool session becomes the parent chat's child: it drives the

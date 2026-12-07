@@ -222,6 +222,22 @@ function runtimeContextSection(): PromptSection {
 }
 
 /**
+ * What this computer allows and has installed, and how it has stopped
+ * commands before (src/machine-facts/), so a plan is chosen knowing them
+ * rather than learned from a failure. Frozen per session like the app
+ * manifest: a fact probed or seen mid-session reaches the next session.
+ */
+function machineFactsSection(sessionId: string | undefined): PromptSection {
+  return {
+    id: "machine-facts", label: "This Machine", type: "static", policy: "degradable", priority: "facts",
+    build: () => snapshotForSession(sessionId, "machine-facts", async () => {
+      const { machineFactsText } = await import("../machine-facts/index.js");
+      return machineFactsText();
+    }),
+  };
+}
+
+/**
  * App manifest — the agent's map of its own body (auto-generated catalog),
  * frozen per session (session-prompt-snapshot.ts). A code session leaves it out
  * (~2.5k tokens), as it leaves out the matching "How to control your own app"
@@ -339,6 +355,7 @@ export function createSystemPromptBuilder(opts: {
   addBasePromptParts(builder, opts.basePrompt, opts.mode ?? "chat", opts.agentHolds);
 
   builder.addSection(runtimeContextSection());
+  builder.addSection(machineFactsSection(opts.sessionId));
 
   // The agent's and the user's names, in a section no budget can shed. The
   // first-turn identity ask (config/system-prompt.md) keys on them; they also

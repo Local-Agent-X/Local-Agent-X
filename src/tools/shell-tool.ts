@@ -7,6 +7,7 @@ import { detectTargetShell, translateForShell, powershellCmdletHint, quotedGlobH
 import { resolveWindowsShell, recordAvSuspectKill, isLikelyAvKill } from "./shell-env.js";
 import { runCaged, type CagedOutput } from "./caged-spawn.js";
 import { failingTestsSummary } from "./test-failure-summary.js";
+import { noteMachineRefusal } from "./caged-failure-notice.js";
 import { registerOwnedGroup } from "./owned-listeners.js";
 import { workspaceRoot } from "../config.js";
 import { resolveSecretEnv, secretEnvOf, secretEnvProgram, withheldOutputNote, type ResolvedSecretEnv, type SecretEnv } from "./shell-secret-env.js";
@@ -148,6 +149,10 @@ function failureNotices(run: {
     // sandbox and the way through, so the agent reports it right (file first,
     // then network, then loopback; sandbox/denial-hints.ts).
     ...cageDenialNotices(sandboxMode, out, isPortBound),
+    // The machine itself refused (Smart App Control, group policy, antivirus):
+    // say what that means for the approach, and keep it in the machine facts
+    // so the next chat or build plans around it (caged-failure-notice.ts).
+    noteMachineRefusal(out, command),
     // A vendor CLI that fails may have moved past the pinned skill that
     // told the agent to run it (protocols/vendor-drift.ts).
     vendorDriftHint(command, code, stderr),

@@ -2,7 +2,8 @@
 // local database or a local model, the failure the builder reads must say so
 // (GitHub issue #15): the shell tool did, a build's "exited 1" did not.
 import { describe, it, expect } from "vitest";
-import { cagedFailureNotice } from "./caged-failure-notice.js";
+import { cagedFailureNotice, noteMachineRefusal } from "./caged-failure-notice.js";
+import { _resetMachineFactsCache, machineFactsText } from "../machine-facts/index.js";
 import { cageDenialNotices } from "../sandbox/index.js";
 import type { CagedRunOutcome } from "./caged-spawn.js";
 
@@ -40,6 +41,28 @@ describe("cagedFailureNotice", () => {
 
   it("says nothing for an ordinary failure", () => {
     expect(cagedFailureNotice(exited(2, "", "error TS2322: Type 'string' is not assignable to type 'number'.\n"), listening, "win32")).toBe("");
+  });
+});
+
+// The pc-lights build read only "Application Control blocked a file", asked
+// the owner for an exception that does not exist, and the next project never
+// learned it at all (2026-12-06).
+describe("noteMachineRefusal", () => {
+  it("says what a Smart App Control block means for the approach and keeps it for later plans", () => {
+    _resetMachineFactsCache();
+    const note = noteMachineRefusal("Program 'probe-test.exe' failed to run: An Application Control policy has blocked this file", ".\\probe-test.exe");
+    expect(note).toMatch(/^This machine stopped the command: Windows Application Control blocked a file the command loads\./);
+    expect(note).toMatch(/already-signed runtime/);
+    _resetMachineFactsCache();
+    expect(machineFactsText()).toContain("Windows Application Control blocked a file the command loads: 1 time");
+  });
+
+  it("returns nothing and records nothing for an ordinary failure", () => {
+    _resetMachineFactsCache();
+    const before = machineFactsText();
+    expect(noteMachineRefusal("TypeError: x is not a function", "npm test")).toBeNull();
+    _resetMachineFactsCache();
+    expect(machineFactsText()).toBe(before);
   });
 });
 

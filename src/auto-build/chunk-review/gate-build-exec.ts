@@ -25,7 +25,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { runCaged, type CagedRunOutcome } from "../../tools/caged-spawn.js";
-import { machineRefusal } from "../../tools/caged-failure-notice.js";
+import { machineRefusal, noteMachineRefusal } from "../../tools/caged-failure-notice.js";
 import { nodeScriptArgv, npmCommandArgv } from "../../tools/program-argv.js";
 import { structureCheckCommand, structureWarningNote } from "../../app-scaffold/project-kit.js";
 import { tokenizeCommand } from "../../security/layer/shell-lex.js";
@@ -175,6 +175,9 @@ function judgeCommand(command: string, result: CommandResult, structure: string 
   }
   if (outcome.code === 0) return { kind: "passed", ...(command === structure ? { note: structureWarningNote(result.output) ?? undefined } : {}) };
   const what = machineRefusal(outcome);
+  // Kept in the machine facts, so the next build's plan knows this machine
+  // stops it (one build's lesson used to stay in its own build-state.md).
+  const refusalNote = what ? noteMachineRefusal(`${outcome.stdout}\n${outcome.stderr}`, command) : null;
   if (what && owedRefusals.includes(command)) {
     return { kind: "not-run", why: `\`${command}\` cannot finish on this machine (${what}), which the build's lead already put on the owner's list` };
   }
@@ -183,7 +186,7 @@ function judgeCommand(command: string, result: CommandResult, structure: string 
       gate: "build-refused", action: "push_back", refused: { command, what },
       reasoning:
         `\`${command}\` exited ${outcome.code}, and its output shows this machine stopped it: ${what}. ` +
-        `That is not shown to be the code's failure, and it is not a pass. Output tail: ${truncate(outputTail, 500) || "(none)"}`,
+        `That is not shown to be the code's failure, and it is not a pass.${refusalNote ? ` ${refusalNote}` : ""} Output tail: ${truncate(outputTail, 500) || "(none)"}`,
     } };
   }
   if (command === structure) {

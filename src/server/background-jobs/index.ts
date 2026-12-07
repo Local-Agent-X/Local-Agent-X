@@ -33,6 +33,8 @@ import { setLearningNoticesForSession } from "../../chat-ws/state.js";
 import { pendingLearningNotices } from "../../protocols/learned-review-drafting.js";
 import { isLocalOnlyMode, registerLocalOnlyTeardown } from "../../local-only-policy.js";
 import { JOB_TRIGGER_TICK_MS, triggerPass } from "../../agents/job-triggers.js";
+import { registerMachineFacts } from "./machine-facts-job.js";
+import { registerOpRetention } from "./op-retention-job.js";
 
 const logger = createLogger("server.background-jobs");
 
@@ -56,6 +58,7 @@ export type RegisteredJobName =
   | "travel-watch"
   | "update-prepare"
   | "op-retention"
+  | "machine-facts"
   | "job-triggers";
 
 /**
@@ -143,6 +146,11 @@ export type RegisteredJobName =
  *     will send (server/bridge-media-forward.ts). A second pass would only
  *     find them gone; a dropped tick costs a day.
  *
+ *   machine-facts (skip)
+ *     Checks what this computer allows and has installed (machine-facts/)
+ *     and rewrites one JSON file. A second pass at once would run the same
+ *     few version checks and write the same answer; a dropped tick costs a day.
+ *
  *   mail-watch (skip)
  *     Two passes at once would both read past the same checkpoint and raise
  *     the same mail twice (the inbox key dedupes the item, not the model
@@ -168,6 +176,7 @@ export const JOB_OVERLAP: Record<RegisteredJobName, OverlapPolicy> = {
   "travel-watch": "skip",
   "update-prepare": "skip",
   "op-retention": "skip",
+  "machine-facts": "skip",
   "job-triggers": "skip",
 };
 
@@ -259,34 +268,6 @@ function registerUpdatePrepare(scheduler: JobScheduler, foregroundIdle: () => bo
   });
 }
 
-/** Keeps the op store from only ever growing: once a day, while the user is
- *  idle, the records of finished upkeep runs older than a week are deleted,
- *  every finished run drops its copy of the chat (the session log has it), and
- *  the media queues no bridge will send are removed (the step records hold
- *  the same images). */
-function registerOpRetention(scheduler: JobScheduler, foregroundIdle: () => boolean): void {
-  scheduler.register({
-    ...withOverlapPolicy("op-retention"),
-    intervalMs: 24 * 60 * 60 * 1000,
-    startupDelayMs: 20 * 60 * 1000,
-    shouldRun: foregroundIdle,
-    run: async () => {
-      const { pruneFinishedUpkeepOps } = await import("../../ops/op-retention.js");
-      const r = await pruneFinishedUpkeepOps();
-      if (r.pruned > 0 || r.failed > 0) logger.info(`[op-retention] pass: deleted=${r.pruned} failed=${r.failed}`);
-      const { dropFinishedRunsReplayedHistory } = await import("../../canonical-loop/index.js");
-      const t = await dropFinishedRunsReplayedHistory();
-      if (t.trimmed > 0 || t.failed > 0) {
-        logger.info(`[op-retention] chat copies dropped from ${t.trimmed} finished run(s), ${Math.round(t.bytes / 1048576)} MB, failed=${t.failed}`);
-      }
-      const { dropUnsendableBridgeMedia } = await import("../bridge-media-forward.js");
-      const m = await dropUnsendableBridgeMedia();
-      if (m.dropped > 0 || m.failed > 0) {
-        logger.info(`[op-retention] unsent media queues dropped from ${m.dropped} finished run(s), ${Math.round(m.bytes / 1048576)} MB, failed=${m.failed}`);
-      }
-    },
-  });
-}
 
 /**
  * What LAX watches for the user without being asked. New mail, triaged every
@@ -526,7 +507,8 @@ export function startBackgroundJobs(deps: {
 
   registerLearningUpkeep(scheduler, foregroundIdle, { config, dataDir, secretsStore, security, toolPolicy });
   registerUpdatePrepare(scheduler, foregroundIdle, config);
-  registerOpRetention(scheduler, foregroundIdle);
+  registerOpRetention(scheduler, foregroundIdle, withOverlapPolicy("op-retention"));
+  registerMachineFacts(scheduler, withOverlapPolicy("machine-facts"));
   registerWatchers(scheduler, deps);
 
   // Backfill scans every file and re-embeds — see decideBackfill in

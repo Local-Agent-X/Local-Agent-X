@@ -62,6 +62,7 @@ describe("Context Builder", () => {
     expect(builder.getSectionPolicy().map(({ id, policy }) => ({ id, policy }))).toEqual([
       { id: "core-identity/preamble", policy: "required" },
       { id: "runtime-context", policy: "required" },
+      { id: "machine-facts", policy: "degradable" },
       { id: "app-manifest", policy: "degradable" },
       { id: "agent-rules", policy: "required" },
       { id: "provider-hint", policy: "required" },
@@ -134,6 +135,7 @@ describe("Context Builder", () => {
       "core-identity/memory": "navigation/degradable",
       "core-identity/personality": "identity/required",
       "runtime-context": "safety/required",
+      "machine-facts": "facts/degradable",
       "app-manifest": "navigation/degradable",
       "agent-rules": "safety/required",
       "provider-hint": "safety/required",

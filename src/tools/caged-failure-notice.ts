@@ -7,6 +7,7 @@
  * and the builder went off to fix a database that was fine.
  */
 import { cageDenialNotices } from "../sandbox/index.js";
+import { recordMachineRefusal } from "../machine-facts/index.js";
 import type { CagedRunOutcome } from "./caged-spawn.js";
 import { isPortBound } from "./process-session.js";
 
@@ -35,8 +36,16 @@ export function cagedFailureNotice(
  * `npm run check`, the engine read "exited 1", and the worker was sent back
  * round after round to fix code that was fine (2026-11-25).
  */
-const MACHINE_REFUSALS: readonly { what: string; pattern: RegExp }[] = [
-  { what: "Windows Application Control blocked a file the command loads", pattern: /Application Control policy has blocked this file|blocked by (?:your organization's )?(?:Device Guard|Code Integrity)/i },
+const MACHINE_REFUSALS: readonly { what: string; pattern: RegExp; advice?: string }[] = [
+  {
+    what: "Windows Application Control blocked a file the command loads",
+    pattern: /Application Control policy has blocked this file|blocked by (?:your organization's )?(?:Device Guard|Code Integrity)/i,
+    // Smart App Control (the usual cause on a home PC) has no per-program
+    // exception, so the pc-lights build that asked for one ended at paid code
+    // signing (2026-12-06). The way through is an approach needing no new binary.
+    advice: "A program compiled on this machine, or an unsigned native addon, will be blocked every time; " +
+      "use an already-signed runtime (node, python, powershell) or a pure JS/WASM package instead of asking for an exception.",
+  },
   { what: "a group policy on this machine blocks the program", pattern: /This program is blocked by group policy|This app has been blocked by your system administrator/i },
   { what: "this machine's antivirus blocked a file", pattern: /Operation did not complete successfully because the file contains a virus/i },
   { what: "no phone or emulator is connected to this machine", pattern: /no devices\/emulators found|No connected devices|No Android connected device found/i },
@@ -46,6 +55,24 @@ const MACHINE_REFUSALS: readonly { what: string; pattern: RegExp }[] = [
  *  is not a caged run's (an app the judge started that died before it was ready). */
 export function machineRefusalIn(output: string): string | null {
   return MACHINE_REFUSALS.find((r) => r.pattern.test(output))?.what ?? null;
+}
+
+/** What a machine refusal (as machineRefusalIn names it) means for the plan, when known. */
+export function machineRefusalAdvice(what: string): string | undefined {
+  return MACHINE_REFUSALS.find((r) => r.what === what)?.advice;
+}
+
+/**
+ * For a failed command's output: when the machine stopped it, record that in
+ * the machine facts (so every later chat and build plans around it, not only
+ * this one) and return the line saying what it means now; null otherwise.
+ */
+export function noteMachineRefusal(output: string, command: string): string | null {
+  const what = machineRefusalIn(output);
+  if (!what) return null;
+  const advice = machineRefusalAdvice(what);
+  recordMachineRefusal({ what, advice, command });
+  return `This machine stopped the command: ${what}.${advice ? ` ${advice}` : ""}`;
 }
 
 /**

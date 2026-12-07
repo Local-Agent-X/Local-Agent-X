@@ -7,7 +7,7 @@
 import { createLogger } from "../logger.js";
 import { probeMachineFacts } from "./probe.js";
 import { readMachineFacts, withRefusal, writeMachineFacts, type MachineFactsFile } from "./store.js";
-import { renderMachineFacts } from "./render.js";
+import { renderMachineFacts, renderMachineFactsSince } from "./render.js";
 
 export { renderMachineFacts } from "./render.js";
 export type { MachineFactsFile, SeenRefusal } from "./store.js";
@@ -24,6 +24,11 @@ function current(): MachineFactsFile {
 /** The "## This machine" text, or "" before anything is known. */
 export function machineFactsText(): string {
   return renderMachineFacts(current());
+}
+
+/** What is known now that `frozen` (a session's earlier machineFactsText) lacks, or "". */
+export function machineFactsSinceText(frozen: string): string {
+  return renderMachineFactsSince(current(), frozen);
 }
 
 /** Probe again and keep the result; what was seen blocking stays. */

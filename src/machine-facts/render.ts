@@ -44,12 +44,32 @@ function seenLine(s: SeenRefusal, probed: ProbedFacts | undefined): string {
   return `Blocked here before: ${s.what} (${s.count}×, last ${s.lastSeen.slice(0, 10)}, \`${s.example}\`).${advice}`;
 }
 
+/** Each line with the part that names its fact: a recorded block's count and
+ *  date move with every repeat, so only `what` identifies it. */
+function keyedLines(facts: MachineFactsFile): { key: string; line: string }[] {
+  return [
+    ...(facts.probed ? probedLines(facts.probed) : []).map((line) => ({ key: line, line })),
+    ...facts.seen.map((s) => ({ key: `Blocked here before: ${s.what} (`, line: seenLine(s, facts.probed) })),
+  ];
+}
+
 /** The section text, or "" when nothing would trip a plan. */
 export function renderMachineFacts(facts: MachineFactsFile): string {
-  const lines = [
-    ...(facts.probed ? probedLines(facts.probed) : []),
-    ...facts.seen.map((s) => seenLine(s, facts.probed)),
-  ];
+  const lines = keyedLines(facts).map((k) => k.line);
   if (!lines.length) return "";
   return ["## This machine", ...lines.map((l) => `- ${l}`)].join("\n");
+}
+
+/**
+ * The facts a session's frozen section (`frozen`, an earlier
+ * renderMachineFacts) does not hold, or "". A chat's section is frozen at its
+ * first message to keep the prompt cache; a fact probed or a block recorded
+ * after that would otherwise never reach it. The pc-lights chat ran three days
+ * on a section frozen empty 29 seconds before the first probe finished
+ * (2026-12-07). A repeat of a known block adds nothing here.
+ */
+export function renderMachineFactsSince(facts: MachineFactsFile, frozen: string): string {
+  const fresh = keyedLines(facts).filter((k) => !frozen.includes(k.key));
+  if (!fresh.length) return "";
+  return ["## This machine (learned since this chat began)", ...fresh.map((k) => `- ${k.line}`)].join("\n");
 }

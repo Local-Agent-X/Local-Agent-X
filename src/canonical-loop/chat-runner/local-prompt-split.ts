@@ -33,6 +33,9 @@ export const TRAILING_SECTION_IDS: ReadonlySet<string> = new Set([
   "relevant-memories",
   "smart-context",
   "memory-orchestrator",
+  // A fact about this machine learned after the chat's head froze; it changes
+  // only when a new one appears (context/system-prompt-builder.ts).
+  "machine-facts-since",
   "notifications",
   "background-completions",
   // The notes left for a personal agent, shown in its chat on the turn they are read

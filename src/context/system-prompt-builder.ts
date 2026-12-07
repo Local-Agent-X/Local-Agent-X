@@ -242,6 +242,24 @@ function machineFactsSection(sessionId: string | undefined, mode: ChatMode): Pro
 }
 
 /**
+ * What became known about this machine after the session froze the section
+ * above, so a long chat learns it without its cached prefix moving: it sits
+ * with the per-message sections and changes only when a new kind of fact
+ * appears, not when a known block repeats.
+ */
+function machineFactsSinceSection(sessionId: string | undefined, mode: ChatMode): PromptSection {
+  return {
+    id: "machine-facts-since", label: "This Machine (new)", type: "dynamic", policy: "degradable", priority: "facts",
+    shouldInclude: () => mode === "code" && !!sessionId,
+    build: async () => {
+      const { machineFactsText, machineFactsSinceText } = await import("../machine-facts/index.js");
+      const frozen = await snapshotForSession(sessionId, "machine-facts", async () => machineFactsText());
+      return machineFactsSinceText(frozen);
+    },
+  };
+}
+
+/**
  * App manifest — the agent's map of its own body (auto-generated catalog),
  * frozen per session (session-prompt-snapshot.ts). A code session leaves it out
  * (~2.5k tokens), as it leaves out the matching "How to control your own app"
@@ -434,6 +452,7 @@ export function createSystemPromptBuilder(opts: {
   // ── Dynamic sections (recomputed per request) ──
 
   addRecalledMemorySections(builder, opts);
+  builder.addSection(machineFactsSinceSection(opts.sessionId, opts.mode ?? "chat"));
 
   if (opts.notificationHint) {
     builder.addSection({

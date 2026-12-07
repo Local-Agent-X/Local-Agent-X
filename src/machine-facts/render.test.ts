@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { renderMachineFacts } from "./render.js";
+import { renderMachineFacts, renderMachineFactsSince } from "./render.js";
 import type { ProbedFacts } from "./probe.js";
 
 const CLEAN: ProbedFacts = {
@@ -47,5 +47,36 @@ describe("renderMachineFacts", () => {
     const withSac = renderMachineFacts({ probed: TRIPPY, seen: [APP_CONTROL] });
     expect(withSac).toContain("(2×, last 2026-12-06, `npm run check`).");
     expect(withSac).not.toContain("Use a signed runtime.");
+  });
+});
+
+describe("renderMachineFactsSince", () => {
+  // A chat froze its section before the first probe finished and never learned
+  // Smart App Control was on (pc-lights, 2026-12-07).
+  it("gives what the frozen section lacks, under its own heading", () => {
+    const frozen = renderMachineFacts({ seen: [] });
+    const text = renderMachineFactsSince({ probed: TRIPPY, seen: [APP_CONTROL] }, frozen);
+    expect(text.split("\n")[0]).toBe("## This machine (learned since this chat began)");
+    expect(text).toContain("Smart App Control is ON");
+    expect(text).toContain("Blocked here before: Windows Application Control");
+  });
+
+  it("is empty when the frozen section already holds every fact", () => {
+    const facts = { probed: TRIPPY, seen: [APP_CONTROL] };
+    expect(renderMachineFactsSince(facts, renderMachineFacts(facts))).toBe("");
+  });
+
+  // Its text moves the prompt, so a known block seen again must not change it.
+  it("adds nothing when a known block only repeats", () => {
+    const frozen = renderMachineFacts({ probed: TRIPPY, seen: [APP_CONTROL] });
+    const repeated = { ...APP_CONTROL, count: 9, lastSeen: "2026-12-07T09:00:00.000Z", example: "npm test" };
+    expect(renderMachineFactsSince({ probed: TRIPPY, seen: [repeated] }, frozen)).toBe("");
+  });
+
+  it("gives only the new fact next to known ones", () => {
+    const frozen = renderMachineFacts({ probed: TRIPPY, seen: [] });
+    const text = renderMachineFactsSince({ probed: TRIPPY, seen: [APP_CONTROL] }, frozen);
+    expect(text).toContain("Blocked here before: Windows Application Control");
+    expect(text).not.toContain("Smart App Control is ON");
   });
 });

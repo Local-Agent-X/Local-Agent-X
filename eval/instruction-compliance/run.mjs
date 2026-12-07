@@ -65,7 +65,7 @@ const results = [];
 for (const s of chosen) {
   const runs = [];
   for (let i = 0; i < REPEAT; i++) {
-    const dir = makeProject(s.id, s.files);
+    const dir = makeProject(s.id, s.files, target.workspace);
     if (s.setup) s.setup(dir);
     const sessionId = `icomp-${s.id}-${Math.random().toString(36).slice(2, 8)}`;
     const run = await driveChat(s.prompt(dir), sessionId, s.timeoutSec * 1000);

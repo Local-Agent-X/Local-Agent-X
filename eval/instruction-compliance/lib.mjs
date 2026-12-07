@@ -102,10 +102,14 @@ export async function driveChat(message, sessionId, timeoutMs) {
 
 // ── Throwaway project helpers ──
 
-/** A fresh temp project dir UNDER $HOME (the guarded sandbox blocks writes to
- *  /tmp), with a strict tsconfig and the repo's toolchain junctioned in. */
-export function makeProject(id, files) {
-  const dir = mkdtempSync(join(homedir(), `lax-icomp-${id}-`));
+/** A fresh temp project dir under `root`, with a strict tsconfig and the
+ *  repo's toolchain junctioned in. `root` is the isolated server's workspace,
+ *  the one folder its default file access (workspace-only) lets the agent
+ *  read; against --live it is $HOME (the guarded sandbox blocks writes to
+ *  /tmp). Under $HOME an isolated server refused every read, and all four
+ *  scenarios failed on every model (2026-12-07). */
+export function makeProject(id, files, root = homedir()) {
+  const dir = mkdtempSync(join(root, `lax-icomp-${id}-`));
   mkdirSync(join(dir, "src"), { recursive: true });
   symlinkSync(join(REPO_ROOT, "node_modules"), join(dir, "node_modules"), "junction");
   writeFileSync(join(dir, ".gitignore"), "node_modules/\n");

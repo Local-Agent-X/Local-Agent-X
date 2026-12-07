@@ -12,6 +12,7 @@
  * re-opened turn never commits a stale terminal). No parallel decision path.
  */
 import { namedNextStep, namedNextStepNudge } from "./named-next-step.js";
+import { deadEndClose, deadEndCloseNudge } from "./dead-end-close.js";
 import { randomUUID } from "node:crypto";
 import type { CommitTurnMessage } from "../checkpoint.js";
 import { publishStreamChunk } from "../event-emitter.js";
@@ -146,7 +147,7 @@ export function redriveAnnouncedOnlyTurn(in_: AnnouncedOnlyTurnInput): boolean {
   if (op.lane !== "interactive") return false;
   // Called on EVERY interactive turn so the op's own tool history is tracked
   // here rather than threaded through the turn input.
-  const state = getMiddlewareState(op.id, ANNOUNCED_ONLY_TURN_KEY, () => ({ used: false, sawTool: false, namedStepUsed: false }));
+  const state = getMiddlewareState(op.id, ANNOUNCED_ONLY_TURN_KEY, () => ({ used: false, sawTool: false, namedStepUsed: false, deadEndUsed: false }));
   if (toolCalls.length > 0) { state.sawTool = true; return false; }
   if (state.used || userMessageWaiting(op)) return false;
   // A full reply that ends the turn on a step the agent would take itself
@@ -156,6 +157,14 @@ export function redriveAnnouncedOnlyTurn(in_: AnnouncedOnlyTurnInput): boolean {
     const pushed = appendNudgeAsUserMessage(op.id, in_.turnIdx + 1, namedNextStepNudge(step),
       { name: "announced-only", reason: "named-next-step", outcome: "nudge" });
     if (pushed) state.namedStepUsed = true;
+    return pushed;
+  }
+  // A reply that says the request is not done and asks nothing (dead-end-close.ts): once per op.
+  const deadEnd = !state.deadEndUsed ? deadEndClose(assistantText) : null;
+  if (deadEnd) {
+    const pushed = appendNudgeAsUserMessage(op.id, in_.turnIdx + 1, deadEndCloseNudge(deadEnd),
+      { name: "announced-only", reason: "dead-end-close", outcome: "nudge" });
+    if (pushed) state.deadEndUsed = true;
     return pushed;
   }
   if (state.sawTool) return false;

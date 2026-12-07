@@ -45,7 +45,7 @@ import { confineToDir } from "../security/layer/file-access.js";
 import { sessionWorkRootOf } from "../workspace/paths.js";
 import { operationIdOf, sessionIdOf } from "../tool-execution/internal-args.js";
 import { opForbidsCapability, planModeForbidsCapability } from "../canonical-loop/public/plan-ledger.js";
-import { narrationPromisesFollowup } from "../canonical-loop/public/follow-up.js";
+import { deadEndClose, deadEndCloseRefusal, narrationPromisesFollowup } from "../canonical-loop/public/follow-up.js";
 import { isInteractiveHostOpType, readOp } from "../ops/op-store.js";
 import { listOpsForSession } from "../ops/session-bridge.js";
 import {
@@ -183,6 +183,22 @@ function namedNextStepRefusal(opId: string | undefined, recap: string): string |
   );
 }
 
+/**
+ * A close whose recap says the request is not done ("I haven't built the
+ * dashboard's lighting controls", "still has no verified way to command it")
+ * and asks nothing: refused once per request, so the agent tries another route
+ * or asks the one question that unblocks it (turn-loop/dead-end-close.ts).
+ */
+const deadEndPushed = new Set<string>();
+function deadEndRefusal(opId: string | undefined, recap: string): string | null {
+  if (!opId || deadEndPushed.has(opId)) return null;
+  const sentence = deadEndClose(recap);
+  if (!sentence) return null;
+  deadEndPushed.add(opId);
+  if (deadEndPushed.size > 500) deadEndPushed.delete(deadEndPushed.values().next().value!);
+  return deadEndCloseRefusal(sentence);
+}
+
 export const wrapUpTool: ToolDefinition = {
   name: "wrap_up",
   compactDescription: "End a turn that did work: `recap` is your closing answer; optionally one question with 1-2 answer buttons.",
@@ -217,7 +233,8 @@ export const wrapUpTool: ToolDefinition = {
     if (doc) wrapUp.open = doc.path;
     const liveWork = sessionId ? liveBackgroundWork(sessionId) : [];
     if (sessionId && !wrapUp.ask && liveWork.length === 0) {
-      const refusal = openStepsRefusal(sessionId, operationIdOf(args)) ?? namedNextStepRefusal(operationIdOf(args), wrapUp.recap);
+      const refusal = openStepsRefusal(sessionId, operationIdOf(args)) ?? namedNextStepRefusal(operationIdOf(args), wrapUp.recap)
+        ?? deadEndRefusal(operationIdOf(args), wrapUp.recap);
       if (refusal) return { content: refusal, isError: true };
     }
     const op = operationIdOf(args) ? readOp(operationIdOf(args)!) : null;

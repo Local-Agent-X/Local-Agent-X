@@ -336,3 +336,34 @@ describe("wrap_up whose recap names a next step the agent would take", () => {
     expect((await wrapUpTool.execute({ recap: "Installed and launched on the Galaxy. Let me know if you see an error.", ...done })).isError).toBeFalsy();
   });
 });
+
+// pc-lights, 2026-12-06: GPT closed on "I haven't built the dashboard's
+// lighting controls ... still has no verified way to command it", asking
+// nothing. Opus, in the same chat, found another route.
+describe("wrap_up whose recap says the request is not done and asks nothing", () => {
+  let n = 0;
+  function turn(): { _sessionId: string; _operationId: string } {
+    const id = `op_chat_turn_deadend_${++n}`;
+    const sessionId = `chat-deadend-${n}`;
+    writeOp({ ...baseOp(id, OP_TYPE.chatTurn), sessionId, status: "running", createdAt: new Date().toISOString() });
+    return { _sessionId: sessionId, _operationId: id };
+  }
+  const STUCK = "I haven't built the dashboard's lighting controls. The dashboard still has no verified way to command the card.";
+
+  it("is refused once, asking for another route or the one question; the second close goes through", async () => {
+    const t = turn();
+    const first = await wrapUpTool.execute({ recap: STUCK, ...t });
+    expect(first.isError).toBe(true);
+    expect(first.content).toContain("says the request is not done");
+    expect(first.content).toContain("I haven't built the dashboard's lighting controls.");
+    const again = await wrapUpTool.execute({ recap: `${STUCK} I tried NVAPI, the vendor SDK and OpenRGB: none reaches this card.`, ...t });
+    expect(again.isError).toBeFalsy();
+  });
+
+  it("is not refused with a question for the user, or for a finished recap", async () => {
+    const asks = turn();
+    expect((await wrapUpTool.execute({ recap: STUCK, ask: "Try OpenRGB's protocol for this card?", actions: ["Yes"], ...asks })).isError).toBeFalsy();
+    const done = turn();
+    expect((await wrapUpTool.execute({ recap: "Apply Color and Turn Off work; tests pass. Not verified on the case fans.", ...done })).isError).toBeFalsy();
+  });
+});

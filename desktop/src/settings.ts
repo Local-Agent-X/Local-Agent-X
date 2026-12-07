@@ -20,6 +20,10 @@ export interface DesktopSettings {
   // matches the web UI's theme. Renderer toggles push the new value here
   // via IPC.
   theme: "dark" | "light" | "system";
+  // The sound a toast makes and the picked file's name in
+  // ~/.lax/notification-sounds/ (notification-sound.ts).
+  notificationSound: "system" | "none" | "custom";
+  notificationSoundFile: string;
 }
 
 const DEFAULT_SETTINGS: DesktopSettings = {
@@ -29,6 +33,8 @@ const DEFAULT_SETTINGS: DesktopSettings = {
   windowBounds: { width: 1200, height: 800 },
   windowMaximized: true,
   theme: "dark",
+  notificationSound: "system",
+  notificationSoundFile: "",
 };
 
 function load(): DesktopSettings {

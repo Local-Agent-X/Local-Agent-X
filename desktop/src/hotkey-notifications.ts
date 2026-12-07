@@ -5,6 +5,7 @@
 import { globalShortcut, Notification, nativeImage } from "electron";
 import { existsSync } from "fs";
 import { ICON_PATH } from "./config";
+import { takeOverToastSound } from "./notification-sound";
 import { getSetting } from "./settings";
 import { panicAbortServer } from "./server-process";
 import { bringToFront } from "./window";
@@ -51,7 +52,8 @@ const shown = new Set<Notification>();
 export function showNotification(title: string, body: string, onClick?: () => void): Notification | null {
   if (!Notification.isSupported()) return null;
   const icon = existsSync(ICON_PATH) ? nativeImage.createFromPath(ICON_PATH) : undefined;
-  const toast = new Notification({ title, body, icon });
+  // The user's sound plays (or none does) in place of the OS chime.
+  const toast = new Notification({ title, body, icon, silent: takeOverToastSound() });
   shown.add(toast);
   toast.on("click", () => {
     shown.delete(toast);

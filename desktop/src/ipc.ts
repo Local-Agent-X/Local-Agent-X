@@ -21,6 +21,7 @@ import {
 import { showNotification, registerHotkey, registerPanicHotkey } from "./hotkey-notifications";
 import { getMainWindow, toggleWindow, reapplyMainTitleBarOverlay, stepMainZoom, setMainChromeTint } from "./window";
 import { setupApprovalPresenceIPC } from "./approval-presence-ipc";
+import { setupNotificationSoundIPC } from "./notification-sound-ipc";
 import { registerAutostart, unregisterAutostart } from "./autostart";
 import {
   isNativeSpeechAvailable,
@@ -36,6 +37,7 @@ export function setupIPC(): void {
   setupTerminalIPC();
   setupNativeUpdaterIPC();
   setupApprovalPresenceIPC();
+  setupNotificationSoundIPC();
   ipcMain.handle("get-server-status", async () => {
     return {
       running: await isServerRunning(),

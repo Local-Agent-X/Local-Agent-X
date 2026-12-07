@@ -37,6 +37,32 @@ import { contextBridge, ipcRenderer, webUtils } from "electron";
   }
 }
 
+// The user's notification sound, played here because the main process has no
+// audio (notification-sound.ts). A long file is cut off after a few seconds,
+// and a new toast's sound replaces one still playing. The channel name is
+// PLAY_SOUND_CHANNEL there: a sandboxed preload cannot import it.
+{
+  type Player = { play(): Promise<void>; pause(): void; onended: (() => void) | null };
+  const AudioCtor = (globalThis as unknown as { Audio: new (src: string) => Player }).Audio;
+  const MAX_PLAY_MS = 8_000;
+  let stopCurrent: (() => void) | null = null;
+  ipcRenderer.on("play-notification-sound", (_e, sound: { data: Uint8Array; mime: string }) => {
+    stopCurrent?.();
+    const url = URL.createObjectURL(new Blob([sound.data], { type: sound.mime }));
+    const audio = new AudioCtor(url);
+    const stop = () => {
+      clearTimeout(timer);
+      audio.pause();
+      URL.revokeObjectURL(url);
+      if (stopCurrent === stop) stopCurrent = null;
+    };
+    const timer = setTimeout(stop, MAX_PLAY_MS);
+    stopCurrent = stop;
+    audio.onended = stop;
+    audio.play().catch(stop);
+  });
+}
+
 contextBridge.exposeInMainWorld("desktop", {
   // Where a file the user picked or dropped is on this computer, so a chat
   // attachment is handed to the agent by path instead of copied ("" for data
@@ -54,6 +80,14 @@ contextBridge.exposeInMainWorld("desktop", {
   // Notifications
   showNotification: (title: string, body: string) =>
     ipcRenderer.invoke("show-notification", title, body),
+  // The sound a toast makes (notification-sound.ts): "system", "none" or
+  // "custom"; choose opens the file picker, test shows a toast.
+  notificationSound: {
+    get: () => ipcRenderer.invoke("notification-sound-get"),
+    set: (choice: "system" | "none" | "custom") => ipcRenderer.invoke("notification-sound-set", choice),
+    choose: () => ipcRenderer.invoke("notification-sound-choose"),
+    test: () => ipcRenderer.invoke("notification-sound-test"),
+  },
 
   // A chat's approval card, reported so main can reach the user wherever
   // they are (approval-presence.ts): a toast when LAX is behind, the phone

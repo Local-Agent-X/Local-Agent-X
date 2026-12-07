@@ -10,6 +10,7 @@
 
 import type { ScoreOptions, ScoreReport } from "./types.js";
 import { driveScenario, type DriverTrace } from "./driver.js";
+import { driveAndroidScenario } from "./android-driver.js";
 import { judgeScenario } from "./judge.js";
 
 const DEFAULT_THRESHOLD = 7;
@@ -45,15 +46,14 @@ export async function scoreScenario(opts: ScoreOptions): Promise<ScoreReport> {
 
   try {
     signal.throwIfAborted();
-    const trace = await driveScenario({
-      scenario: opts.scenario,
-      baseUrl: opts.launch.readyUrl,
-      signal,
-    });
+    const android = opts.launch.android;
+    const trace = android?.serial
+      ? await driveAndroidScenario({ scenario: opts.scenario, spec: { ...android, serial: android.serial }, signal })
+      : await driveScenario({ scenario: opts.scenario, baseUrl: opts.launch.readyUrl, signal });
     steps = trace.steps;
     signal.throwIfAborted();
     const blocked = steps.find(step => step.driverError);
-    if (blocked) throw new Error(`Browser driver could not finish step ${blocked.index}: ${blocked.driverError}`);
+    if (blocked) throw new Error(`The driver could not finish step ${blocked.index}: ${blocked.driverError}`);
 
     const verdict = await judgeScenario({
       scenario: opts.scenario,

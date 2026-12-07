@@ -9,7 +9,7 @@
 export { androidSdkRoot, checkAndroidSdk, type AndroidSdkAvailability } from "./sdk-paths.js";
 export {
   listDevices, resolveSerial, screenshot, tap, swipe, typeText, keyEvent,
-  installApk, listApps, launchApp, reversePort, openUrl, KEY_EVENTS, dumpLog, deviceInfo,
+  installApk, listApps, launchApp, reversePort, openUrl, KEY_EVENTS, dumpLog, deviceInfo, adbShell, dumpUi,
   type AndroidDevice, type InstalledApp, type DeviceInfo,
 } from "./adb.js";
 export { listAvds, startEmulator, stopEmulator, runningEmulators } from "./emulator.js";

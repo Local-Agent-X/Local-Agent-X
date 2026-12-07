@@ -46,6 +46,24 @@ export interface DriverOptions {
   signal?: AbortSignal;
 }
 
+/** What a step's actions are taken on: the judge's browser page here, an
+ *  Android screen in android-driver.ts. runStep reads the app through it. */
+export interface StepSurface {
+  /** What the planner reads to choose the next action. */
+  snapshot(): Promise<string>;
+  /** The text on view, to tell what an action made appear. */
+  visibleText(): Promise<string>;
+  execute(plan: StepActionPlan): Promise<StepExecution>;
+}
+
+export function browserSurface(page: Page): StepSurface {
+  return {
+    snapshot: () => takeSnapshot(page),
+    visibleText: async () => (await readVisiblePage(page)).text,
+    execute: (plan) => executePlan(page, plan),
+  };
+}
+
 export async function driveScenario(opts: DriverOptions): Promise<DriverTrace> {
   let opened: Awaited<ReturnType<typeof openPageWithConsoleCapture>> | null = null;
   const stepResults: ScoreStep[] = [];
@@ -94,7 +112,7 @@ export async function driveScenario(opts: DriverOptions): Promise<DriverTrace> {
       currentStepIndex = i + 1;
       const stepText = opts.scenario.steps[i];
 
-      const ran = await runStep(page, stepText, opts.scenario.title, currentStepIndex, chooseStepAction, opts.signal);
+      const ran = await runStep(browserSurface(page), stepText, opts.scenario.title, currentStepIndex, chooseStepAction, opts.signal);
       const pageAfter = await pageTextAfter(page);
       stepScreenshots.push(await page.screenshot({ type: "jpeg", quality: 60, fullPage: false }).then((b) => b.toString("base64"), () => ""));
       stepResults.push({
@@ -135,7 +153,7 @@ export const MAX_ACTIONS_PER_STEP = 6;
  * (Shop Helper's owner sign-in, 2026-11-29).
  */
 export async function runStep(
-  page: Page, stepText: string, scenarioContext: string, stepNumber: number,
+  surface: StepSurface, stepText: string, scenarioContext: string, stepNumber: number,
   plan: typeof chooseStepAction = chooseStepAction,
   signal?: AbortSignal,
 ): Promise<StepExecution & { action: string }> {
@@ -148,7 +166,7 @@ export async function runStep(
     signal?.throwIfAborted();
     let next: StepActionPlan;
     try {
-      const snapshot = await takeSnapshot(page);
+      const snapshot = await surface.snapshot();
       const taken = actions.map((a, i) => `${a}: ${outcomes[i]}`);
       next = await plan({ stepText, snapshot, scenarioContext, stepNumber, actionsTaken: taken, signal });
       // "Type the question and send it": the planner typed, said done, and
@@ -168,10 +186,10 @@ export async function runStep(
       finished = true;
       break;
     }
-    const before = next.action === "click" || next.action === "fill" ? (await readVisiblePage(page)).text : null;
-    const ran = await executePlan(page, next);
+    const before = next.action === "click" || next.action === "fill" ? await surface.visibleText() : null;
+    const ran = await surface.execute(next);
     actions.push(next.action + (next.selector ? ` → ${next.selector}` : ""));
-    outcomes.push(before === null || ran.status === "fail" ? ran.outcome : `${ran.outcome}${appeared(before, (await readVisiblePage(page)).text)}`);
+    outcomes.push(before === null || ran.status === "fail" ? ran.outcome : `${ran.outcome}${appeared(before, await surface.visibleText())}`);
     if (ran.status === "fail") return { ...ran, action: actions.join("; "), outcome: outcomes.join("; ") };
     if (ran.status === "warn") status = "warn";
     // A step that is not driveable is one action on its own. A check is not:
@@ -202,7 +220,11 @@ export const PAGE_AFTER_CHARS = 1500;
  * 5/10 whatever the app did (Shop Helper, 2026-11-29).
  */
 export async function pageTextAfter(page: Pick<Page, "$$eval">): Promise<string> {
-  const { text } = await readVisiblePage(page);
+  return pageAfterText((await readVisiblePage(page)).text);
+}
+
+/** A screen's text as the judge reads it per step: one line, cut to PAGE_AFTER_CHARS. */
+export function pageAfterText(text: string): string {
   const flat = text.replace(/[ \t]+/g, " ").replace(/\s*\n\s*/g, " | ").trim();
   return flat.length > PAGE_AFTER_CHARS ? `${flat.slice(0, PAGE_AFTER_CHARS)}…` : flat;
 }

@@ -20,6 +20,12 @@ vi.mock("./app-launcher.js", () => ({
     stdout: [], stderr: ["listen EADDRINUSE\n"], url: "http://127.0.0.1:7070/",
   })),
 }));
+vi.mock("./android-target.js", () => ({
+  prepareAndroidTarget: vi.fn(async (_dir: string, l: { android: object }) => (fake.launched++, {
+    spec: { ...l.android, serial: "emulator-5554" },
+    stop: async () => { fake.stopped++; },
+  })),
+}));
 // A file named "prose" is one the real parser refuses: a paragraph, no steps.
 vi.mock("./parser.js", () => ({
   parseScenarioFile: (path: string) => {
@@ -119,6 +125,24 @@ describe("scoreScenarioFiles", () => {
     expect(fake.calls).toBe(1);
     expect(out).toMatchObject({ kind: "error" });
     if (out.kind === "error") expect(out.reason).toContain("stopped running during scoring (exit code 1)");
+    expect(fake.stopped).toBe(1);
+  });
+});
+
+// A native Android app is installed on the emulator, not started as a server,
+// and its scenarios are scored against the device it went on.
+describe("scoreScenarioFiles: a native Android app", () => {
+  it("installs it, scores each scenario on that emulator, and frees the emulator after", async () => {
+    const { scoreScenario } = await import("./scorer.js");
+    const { launchApp } = await import("./app-launcher.js");
+    vi.mocked(scoreScenario).mockClear();
+    vi.mocked(launchApp).mockClear();
+    const android = { start: "", readyUrl: "", readyTimeoutMs: 5000, android: { apk: "app.apk", package: "com.x.app" } };
+    const out = await scoreScenarioFiles({ projectDir: "/proj", launch: android, scenarioPaths: ["01-a.md", "02-b.md"] });
+    expect(out.kind).toBe("proceed");
+    expect(launchApp).not.toHaveBeenCalled();
+    const launches = vi.mocked(scoreScenario).mock.calls.map((c) => (c[0] as { launch: { android?: { serial?: string } } }).launch.android?.serial);
+    expect(launches).toEqual(["emulator-5554", "emulator-5554"]);
     expect(fake.stopped).toBe(1);
   });
 });

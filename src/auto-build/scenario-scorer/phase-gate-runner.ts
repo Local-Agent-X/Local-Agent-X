@@ -23,6 +23,7 @@ import { projectHoldoutDir } from "../../holdout/paths.js";
 import type { ParsedChunk, ParsedPlan } from "../plan-parser.js";
 import { readLaunchSpec } from "./launch-spec.js";
 import { launchApp, LaunchRefused } from "./app-launcher.js";
+import { prepareAndroidTarget } from "./android-target.js";
 import { machineRefusalIn } from "../../tools/caged-failure-notice.js";
 import { parseScenarioFile } from "./parser.js";
 import { scoreScenario } from "./scorer.js";
@@ -120,24 +121,17 @@ export async function scoreScenarioFiles(opts: ScoreScenarioFilesOptions): Promi
     return { kind: "unjudged", reports, unjudgedReports: reports };
   }
 
-  let app: Awaited<ReturnType<typeof launchApp>> | null = null;
+  let app: StartedApp;
   try {
-    opts.onProgress?.(`starting dev server: ${launch.start}`);
-    app = await launchApp(opts.projectDir, launch, opts.signal, opts.workerIndex ?? 0);
-    opts.onProgress?.(`dev server ready at ${app.url}`);
+    app = await startForScoring(opts);
   } catch (e) {
     const message = (e as Error).message;
     // The machine's or the judge's, not the app's: refused before it started,
     // or stopped by this machine as it started (what it printed says so).
     const harness = e instanceof LaunchRefused || machineRefusalIn(message) !== null;
-    return { kind: "error", reason: `dev server failed to start: ${message}`, ...(harness ? { harness: true } : {}) };
+    return { kind: "error", reason: `${launch.android ? "the Android app could not be installed" : "dev server failed to start"}: ${message}`, ...(harness ? { harness: true } : {}) };
   }
-
-  // Score against the port the server was ACTUALLY pointed at. For worker 0
-  // this is the same object (byte-identical serial path); a parallel worker
-  // gets its allocated url so the driver navigates to the right server, never
-  // the fixed base port another worker may hold.
-  const scoringLaunch = app.url === launch.readyUrl ? launch : { ...launch, readyUrl: app.url };
+  const scoringLaunch = app.scoringLaunch;
 
   const reports: ScoreReport[] = [];
   // A cancel is nobody's verdict: the caller reads it off its own signal.
@@ -146,9 +140,8 @@ export async function scoreScenarioFiles(opts: ScoreScenarioFilesOptions): Promi
   // harness. Not after a cancel: launchApp stops the app on the same signal.
   const stopped = (): PhaseGateRunnerOutcome | null => {
     if (opts.signal?.aborted) return interrupted;
-    return app && app.proc.exitCode !== null
-      ? { kind: "error", reason: `the app stopped running during scoring (exit code ${app.proc.exitCode}): ${app.stderr.slice(-3).join("").slice(0, 300)}` }
-      : null;
+    const exited = app.exited();
+    return exited ? { kind: "error", reason: `the app stopped running during scoring ${exited}` } : null;
   };
   try {
     for (const item of read) {
@@ -188,6 +181,38 @@ export async function scoreScenarioFiles(opts: ScoreScenarioFilesOptions): Promi
   if (failed.length > 0) return { kind: "failures", reports, failedReports: failed, unjudgedReports: unjudged };
   if (unjudged.length > 0) return { kind: "unjudged", reports, unjudgedReports: unjudged };
   return { kind: "proceed", reports };
+}
+
+/** The app a scoring run started, whichever kind it is. */
+interface StartedApp {
+  /** The launch the scenarios are scored against: where the app actually runs. */
+  scoringLaunch: ProjectLaunchSpec;
+  /** How the app ended, once it has; null while it runs. */
+  exited: () => string | null;
+  stop: () => Promise<void>;
+}
+
+async function startForScoring(opts: ScoreScenarioFilesOptions): Promise<StartedApp> {
+  const { launch } = opts;
+  if (launch.android) {
+    opts.onProgress?.(launch.android.build ? `building the APK: ${launch.android.build}` : `installing ${launch.android.apk}`);
+    const target = await prepareAndroidTarget(opts.projectDir, launch, opts.signal);
+    opts.onProgress?.(`installed ${launch.android.package} on ${target.spec.serial}`);
+    // A crash shows in the scenario it happens in (the driver reads the app's crash log).
+    return { scoringLaunch: { ...launch, android: target.spec }, exited: () => null, stop: target.stop };
+  }
+  opts.onProgress?.(`starting dev server: ${launch.start}`);
+  const app = await launchApp(opts.projectDir, launch, opts.signal, opts.workerIndex ?? 0);
+  opts.onProgress?.(`dev server ready at ${app.url}`);
+  return {
+    // Score against the port the server was ACTUALLY pointed at. For worker 0
+    // this is the same object (byte-identical serial path); a parallel worker
+    // gets its allocated url so the driver navigates to the right server, never
+    // the fixed base port another worker may hold.
+    scoringLaunch: app.url === launch.readyUrl ? launch : { ...launch, readyUrl: app.url },
+    exited: () => app.proc.exitCode === null ? null : `(exit code ${app.proc.exitCode}): ${app.stderr.slice(-3).join("").slice(0, 300)}`,
+    stop: app.stop,
+  };
 }
 
 /**

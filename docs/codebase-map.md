@@ -13,15 +13,15 @@ code lines (comments and blank lines are free; tiers, not raw counts, so trivial
 *Oversized*: non-test files over 350 code lines and functions (`file#function`) over 100 of
 their own — the source-hygiene caps; each is held at its size in `.code-size-ratchet`.
 
-**Totals:** 84 top-level dirs · 84 live · 0 with no live importer · 2442 non-test source files · 51 oversized · 292 nearing the size cap.
+**Totals:** 84 top-level dirs · 84 live · 0 with no live importer · 2445 non-test source files · 51 oversized · 292 nearing the size cap.
 
 ## Live directories (by how wired-in they are)
 
 | Directory | Importers | Files | Size | Oversized |
 |---|--:|--:|:--:|--:|
 | `src/ops/` | 233 | 36 | XL | 1 |
-| `src/security/` | 199 | 69 | XL | 2 |
-| `src/tools/` | 183 | 281 | XL | 5 |
+| `src/security/` | 200 | 69 | XL | 2 |
+| `src/tools/` | 184 | 281 | XL | 5 |
 | `src/tool-execution/` | 133 | 97 | XL | 2 |
 | `src/session/` | 131 | 19 | L |  |
 | `src/workspace/` | 106 | 4 | M |  |
@@ -48,10 +48,10 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/app-runtime/` | 27 | 14 | L |  |
 | `src/classifiers/` | 26 | 18 | L |  |
 | `src/protocols/` | 26 | 52 | XL |  |
+| `src/sandbox/` | 26 | 19 | L |  |
 | `src/server/` *(entrypoint)* | 26 | 86 | XL | 3 |
 | `src/desktop-contract/` | 25 | 12 | M |  |
 | `src/net/` | 25 | 13 | L |  |
-| `src/sandbox/` | 25 | 19 | L |  |
 | `src/cron/` | 22 | 15 | L |  |
 | `src/integrations/` | 20 | 31 | L |  |
 | `src/persistence/` | 20 | 3 | M |  |
@@ -65,7 +65,7 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/routes/` | 15 | 135 | XL | 12 |
 | `src/sync/` | 14 | 28 | L |  |
 | `src/agent-loop/` | 13 | 1 | S |  |
-| `src/auto-build/` | 13 | 97 | XL |  |
+| `src/auto-build/` | 13 | 100 | XL |  |
 | `src/app-scaffold/` | 12 | 7 | M |  |
 | `src/ari-kernel/` | 12 | 12 | M |  |
 | `src/whatsapp-bridge/` | 12 | 9 | M | 1 |
@@ -73,12 +73,12 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/agent-guards/` | 10 | 14 | L |  |
 | `src/calendar/` | 10 | 10 | M |  |
 | `src/plugin-system/` | 10 | 12 | L |  |
+| `src/android/` | 9 | 8 | M |  |
 | `src/bridge-voice/` | 9 | 6 | M |  |
 | `src/messaging-bridge/` | 9 | 4 | S |  |
 | `src/screen-stream/` | 9 | 12 | L |  |
 | `src/autopilot/` | 8 | 14 | L | 1 |
 | `src/telegram-bridge/` | 8 | 6 | M |  |
-| `src/android/` | 7 | 8 | M |  |
 | `src/conversation/` | 7 | 4 | M |  |
 | `src/holdout/` | 7 | 3 | S |  |
 | `src/rooms/` | 7 | 4 | M |  |

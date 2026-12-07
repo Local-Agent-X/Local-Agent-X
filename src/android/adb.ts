@@ -136,6 +136,21 @@ export async function reversePort(serial: string, port: number): Promise<void> {
   await runAdbText(["-s", serial, "reverse", `tcp:${port}`, `tcp:${port}`]);
 }
 
+/** `adb shell <args>` on one device, its output as text; throws on a non-zero exit. */
+export async function adbShell(serial: string, args: string[], timeoutMs?: number): Promise<string> {
+  return runAdbText(["-s", serial, "shell", ...args], timeoutMs);
+}
+
+/** The screen's view hierarchy as uiautomator's XML (every node's text,
+ *  description, resource id, class, state and bounds). */
+export async function dumpUi(serial: string): Promise<string> {
+  const file = "/sdcard/lax-ui-dump.xml";
+  await runAdbText(["-s", serial, "shell", "uiautomator", "dump", file], 30_000);
+  const result = await runAdb(["-s", serial, "exec-out", "cat", file], 30_000);
+  if (result.code !== 0) throw new Error(result.stderr.trim() || "could not read the uiautomator dump");
+  return result.stdout.toString("utf8");
+}
+
 export async function openUrl(serial: string, url: string): Promise<void> {
   await runAdbText(["-s", serial, "shell", "am", "start", "-a", "android.intent.action.VIEW", "-d", url]);
 }

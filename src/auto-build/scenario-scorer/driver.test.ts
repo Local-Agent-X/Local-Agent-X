@@ -5,7 +5,7 @@
 // step takes and how the step is reported.
 import { errors, type Page } from "playwright";
 import { describe, expect, it, vi } from "vitest";
-import { endsBeforeItsSend, scenarioWindowWidth, MAX_ACTIONS_PER_STEP, PAGE_AFTER_CHARS, pageTextAfter, runStep } from "./driver.js";
+import { endsBeforeItsSend, scenarioWindowWidth, MAX_ACTIONS_PER_STEP, PAGE_AFTER_CHARS, pageTextAfter, runStep, browserSurface } from "./driver.js";
 import { absoluteUrl, appeared, executePlan, fillText, locate } from "./step-actions.js";
 import type { StepActionPlan } from "./step-planner.js";
 
@@ -52,7 +52,7 @@ describe("runStep", () => {
       const page = await browser.newPage();
       await page.setContent(`<button onclick="document.querySelector('form').hidden=false">Entry view</button>
         <form hidden><label>Activity<input></label><button type="button" onclick="document.querySelector('output').textContent=document.querySelector('input').value">Save</button></form><output></output>`);
-      const step = await runStep(page, "Enter rowing and save it", "Entry from another view", 4, async ({ snapshot, actionsTaken }) => {
+      const step = await runStep(browserSurface(page), "Enter rowing and save it", "Entry from another view", 4, async ({ snapshot, actionsTaken }) => {
         if (!actionsTaken?.length) {
           expect(snapshot).not.toContain("label=Activity");
           expect(snapshot).toContain("label=Entry view");
@@ -71,7 +71,7 @@ describe("runStep", () => {
   it("takes every action a step names, telling the planner what it has done so far", async () => {
     const { page, clicked } = fakePage();
     const { fn, asked } = planner([click("text=Sign in"), click("text=Owner Test"), click("role=button[name=/Save/i]")]);
-    const step = await runStep(page, "Click Sign in, choose the account, then save", "Owner onboarding", 3, fn);
+    const step = await runStep(browserSurface(page), "Click Sign in, choose the account, then save", "Owner onboarding", 3, fn);
     expect(clicked).toEqual(["text=Sign in", "text=Owner Test", "role=button[name=/Save/i]"]);
     expect(step.status).toBe("ok");
     expect(step.action).toBe("click → text=Sign in; click → text=Owner Test; click → role=button[name=/Save/i]");
@@ -83,7 +83,7 @@ describe("runStep", () => {
   it("stops at the cap when the planner never says done", async () => {
     const { page, clicked } = fakePage();
     const fn = vi.fn(async () => click("text=Again"));
-    const step = await runStep(page, "Click it", "s", 1, fn);
+    const step = await runStep(browserSurface(page), "Click it", "s", 1, fn);
     expect(clicked).toHaveLength(MAX_ACTIONS_PER_STEP);
     // Every click worked; only the planner looped. Not the app's failure: the
     // step keeps what its actions earned, and the judge reads the note.
@@ -95,7 +95,7 @@ describe("runStep", () => {
   it("fails the step at the action that failed, keeping what ran before it", async () => {
     const { page, clicked } = fakePage("text=Missing");
     const { fn } = planner([click("text=Sign in"), click("text=Missing"), click("text=Never")]);
-    const step = await runStep(page, "Click Sign in, then Missing, then Never", "s", 2, fn);
+    const step = await runStep(browserSurface(page), "Click Sign in, then Missing, then Never", "s", 2, fn);
     expect(clicked).toEqual(["text=Sign in"]);
     expect(step.status).toBe("fail");
     // A button the app does not have is the app's failure, judged like any other.
@@ -106,7 +106,7 @@ describe("runStep", () => {
 
   it("leaves a step unverified only when the browser itself broke", async () => {
     const { page } = fakePage("text=Save", () => new Error("Target page, context or browser has been closed"));
-    const step = await runStep(page, "Click Save", "s", 1, planner([click("text=Save")]).fn);
+    const step = await runStep(browserSurface(page), "Click Save", "s", 1, planner([click("text=Save")]).fn);
     expect(step.status).toBe("fail");
     expect(step.driverError).toContain("click could not execute: Target page, context or browser has been closed");
   });
@@ -116,23 +116,23 @@ describe("runStep", () => {
   it("makes every check a step names, and reads a step that is not for the browser as one action", async () => {
     const { page } = fakePage();
     const checks = planner([{ action: "assert-text", value: "Store editor" }, { action: "assert-text", value: "Local emulator mode" }]);
-    const checked = await runStep(page, "Lands on the Store editor; the footer reads Local emulator mode", "s", 4, checks.fn);
+    const checked = await runStep(browserSurface(page), "Lands on the Store editor; the footer reads Local emulator mode", "s", 4, checks.fn);
     expect(checked).toEqual({
       action: "assert-text; assert-text",
       outcome: 'asserted "Store editor" visible; asserted "Local emulator mode" visible',
       status: "ok",
     });
     expect(checks.fn).toHaveBeenCalledTimes(3);
-    const skipped = await runStep(page, "Decides later", "s", 5, planner([{ action: "skip", reason: "a decision" }]).fn);
+    const skipped = await runStep(browserSurface(page), "Decides later", "s", 5, planner([{ action: "skip", reason: "a decision" }]).fn);
     expect(skipped.status).toBe("skipped");
-    const nothing = await runStep(page, "Nothing", "s", 6, planner([{ action: "done" }]).fn);
+    const nothing = await runStep(browserSurface(page), "Nothing", "s", 6, planner([{ action: "done" }]).fn);
     expect(nothing.driverError).toContain("before taking any action");
   });
 
   it("fails the step when the planner cannot answer", async () => {
     const { page } = fakePage();
     const fn = vi.fn(async () => { throw new Error("step planner timeout"); });
-    const step = await runStep(page, "Click it", "s", 1, fn);
+    const step = await runStep(browserSurface(page), "Click it", "s", 1, fn);
     expect(step).toEqual({ action: "(LLM step-planner failed)", outcome: "step planner timeout", status: "fail", driverError: "step planner: step planner timeout" });
   });
 });
@@ -240,9 +240,9 @@ describe("the planner's view of where it has been", () => {
     (page as unknown as { url: () => string }).url = () => url;
     const seen: string[] = [];
     const plan = vi.fn(async (input: { snapshot: string }) => { seen.push(input.snapshot); return { action: "done" as const }; });
-    await runStep(page, "Open the budget page", "s", 1, plan);
+    await runStep(browserSurface(page), "Open the budget page", "s", 1, plan);
     url = "http://127.0.0.1:5173/demo/";
-    await runStep(page, "Ask a question on the demo shop", "s", 2, plan);
+    await runStep(browserSurface(page), "Ask a question on the demo shop", "s", 2, plan);
     expect(seen[1]).toContain("pages already visited this scenario (navigate back to any of these): http://127.0.0.1:5173/#/budget | http://127.0.0.1:5173/demo/");
   });
 });
@@ -255,7 +255,7 @@ describe("a step that types and then sends", () => {
     const asked: Array<readonly string[] | undefined> = [];
     const plans: StepActionPlan[] = [{ action: "fill", selector: "textarea", value: "Do you sell creatine?" }, { action: "done" }, click("role=button[name=/Send/i]"), { action: "done" }];
     const fn = vi.fn(async (input: { actionsTaken?: readonly string[] }) => { asked.push(input.actionsTaken); return plans.shift()!; });
-    const step = await runStep(page, "Types 'Do you sell creatine?' and sends it", "s", 3, fn);
+    const step = await runStep(browserSurface(page), "Types 'Do you sell creatine?' and sends it", "s", 3, fn);
     expect(clicked).toEqual(["role=button[name=/Send/i]"]);
     expect(step.action).toBe("fill → textarea; click → role=button[name=/Send/i]");
     expect(asked[2]?.at(-1)).toContain("not done yet");
@@ -283,11 +283,11 @@ describe("what an action shows at once, and a check across elements", () => {
       const page = await browser.newPage();
       await page.setContent(`<button id="c" onclick="this.textContent='Copied'; setTimeout(() => this.textContent='Copy', 300)">Copy</button><dl><dt>Questions</dt><dd>1</dd></dl>`);
       const plans: StepActionPlan[] = [click("#c"), { action: "done" }];
-      const step = await runStep(page, "Clicks Copy", "s", 4, async () => plans.shift()!);
+      const step = await runStep(browserSurface(page), "Clicks Copy", "s", 4, async () => plans.shift()!);
       expect(step.outcome).toContain("the page then showed: Copied");
 
       const checks = planner([{ action: "assert-text", value: "Questions\n1" }]);
-      const checked = await runStep(page, "Insights shows 1 question", "s", 5, checks.fn);
+      const checked = await runStep(browserSurface(page), "Insights shows 1 question", "s", 5, checks.fn);
       expect(checked.status).toBe("ok");
     } finally {
       await browser.close();
@@ -321,7 +321,7 @@ describe("a click on a disabled control", () => {
       await page.setContent(`<button disabled>Delete every question</button>`);
       const started = Date.now();
       const plans: StepActionPlan[] = [click("role=button[name=/Delete every question/i]"), { action: "assert-text", value: "Delete every question" }, { action: "done" }];
-      const step = await runStep(page, "Types delete in lower case; confirm stays disabled", "s", 6, async () => plans.shift()!);
+      const step = await runStep(browserSurface(page), "Types delete in lower case; confirm stays disabled", "s", 6, async () => plans.shift()!);
       expect(step.status).toBe("ok");
       expect(step.outcome).toContain("is disabled, so it was not clicked");
       expect(Date.now() - started).toBeLessThan(10_000);

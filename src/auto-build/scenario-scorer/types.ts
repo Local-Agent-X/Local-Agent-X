@@ -29,6 +29,25 @@ export interface ProjectLaunchSpec {
   testCredentialsEnv?: string;
   /** The app's test mode: plain settings it is started with (launch-spec.ts). */
   env?: Record<string, string>;
+  /** A native Android app: the judge builds it, installs it on an emulator and
+   *  drives its screen (android-target.ts). `start` and `readyUrl` are empty. */
+  android?: AndroidLaunchSpec;
+}
+
+export interface AndroidLaunchSpec {
+  /** Command run to completion in project_dir that builds the APK; absent when
+   *  the APK is built already. */
+  build?: string;
+  /** The APK to install, relative to project_dir. */
+  apk: string;
+  /** The app's package name. */
+  package: string;
+  /** The activity to open (`.MainActivity` or the full name); absent: the launcher's. */
+  activity?: string;
+  /** The emulator (AVD) to boot when none is running. */
+  avd?: string;
+  /** The device the judge installed the app on: set at launch, never read from the file. */
+  serial?: string;
 }
 
 export type ScoreStepStatus = "ok" | "warn" | "fail" | "skipped";

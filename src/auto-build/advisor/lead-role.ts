@@ -58,8 +58,9 @@ export const LEAD_ROLE =
   `owner's list once for the whole build, and later chunks are not asked again. Never "owed" as a request to ` +
   `lift the block (approve a binary, buy signing). If the same output shows real failures beside the refusal, "park".\n` +
   `- The judge could not start the app, so its held-out scenarios were never judged: "continue" when the ` +
-  `launch file can be fixed, or "owed" when the judge cannot drive this kind of app at all (a native phone app ` +
-  `with no URL), naming the scenarios as the owner's check. Unjudged is not failed, and "accept" does not land it.\n` +
+  `launch file can be fixed (a native Android app is judged on an emulator once its launch file has the ` +
+  `Android shape), or "owed" when the judge cannot drive this kind of app at all (a native iOS app), naming the ` +
+  `scenarios as the owner's check. Unjudged is not failed, and "accept" does not land it.\n` +
   `- A contract with no edge: "narrow" it to what has been shown, in a done-when the work already meets. ` +
   `Narrowing is for making the contract smaller, never for asking for more.\n` +
   `- Part of the chunk is done and the rest is real work of its own, not a follow-up: "split". The chunk keeps ` +

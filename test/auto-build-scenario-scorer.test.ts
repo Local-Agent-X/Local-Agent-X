@@ -135,6 +135,40 @@ describe("readLaunchSpec", () => {
     }));
     expect(ok().readyTimeoutMs).toBe(60000);
   });
+
+  it("reads a native Android app's file: what builds it, the APK, the package, and a build-length deadline", () => {
+    writeFileSync(join(dir, LAUNCH_SPEC_FILENAME), JSON.stringify({
+      platform: "android", build: "gradlew.bat assembleDebug", apk: "app/build/outputs/apk/debug/app-debug.apk",
+      package: "com.pmaj.habittracker", activity: ".MainActivity",
+    }));
+    const spec = ok();
+    expect(spec.android).toEqual({
+      build: "gradlew.bat assembleDebug", apk: "app/build/outputs/apk/debug/app-debug.apk",
+      package: "com.pmaj.habittracker", activity: ".MainActivity",
+    });
+    expect(spec.start).toBe("");
+    expect(spec.readyTimeoutMs).toBe(20 * 60_000);
+  });
+
+  it("says what an Android file lacks in the Android shape, not the web one", () => {
+    // label-check-sol's own file (2026-11-26): four sealed scenarios never ran.
+    writeFileSync(join(dir, LAUNCH_SPEC_FILENAME), JSON.stringify({
+      platform: "android", command: "npm run android:preview", readyUrl: null, verification: "docs/android-foundation.md",
+    }));
+    const r = readLaunchSpec(dir);
+    expect(r.kind).toBe("invalid");
+    if (r.kind !== "invalid") return;
+    expect(r.reason).toContain(`has no apk and package (it has: platform, command, readyUrl, verification)`);
+    expect(r.reason).toContain(`"platform": "android", "build": "<command that builds the APK>"`);
+  });
+
+  it("tells a builder with no usable file both shapes", () => {
+    writeFileSync(join(dir, LAUNCH_SPEC_FILENAME), "[]");
+    const r = readLaunchSpec(dir);
+    if (r.kind !== "invalid") throw new Error("expected invalid");
+    expect(r.reason).toContain(`"ready_url"`);
+    expect(r.reason).toContain(`or for a native Android app {"platform": "android"`);
+  });
 });
 
 describe("allocatePort", () => {
@@ -253,6 +287,19 @@ describe("buildStepPlannerPrompt", () => {
     expect(prompt).toContain("Step 3: Click the Continue button");
     expect(prompt).toContain("title: Sign up");
     expect(prompt).toContain("role=button");
+  });
+
+  it("asks for an Android screen's element by number, with phone navigation, and no browser locators", () => {
+    const prompt = buildStepPlannerPrompt({
+      stepText: "Tap Add habit", snapshot: "app: com.x\nscreen elements (1):\n#1 button desc \"Add habit\"",
+      scenarioContext: "First habit", stepNumber: 2, platform: "android",
+    });
+    expect(prompt).toContain("Step 2: Tap Add habit");
+    expect(prompt).toContain("#1 button desc \"Add habit\"");
+    expect(prompt).toContain("`#7`");
+    expect(prompt).toContain(`"back"`);
+    expect(prompt).not.toContain("role=button");
+    expect(prompt).not.toContain("Playwright");
   });
 });
 

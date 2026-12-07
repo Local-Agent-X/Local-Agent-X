@@ -1,0 +1,108 @@
+/**
+ * An Android screen as the judge reads it: uiautomator's view hierarchy
+ * (src/android dumpUi) turned into a numbered list of the elements a person
+ * sees or can touch, and a planner's selector resolved against that list.
+ * Pure: android-driver.ts fetches the dump and taps what this resolves.
+ */
+
+export interface ScreenElement {
+  /** 1-based number in the screen list: the planner's `#N`. */
+  n: number;
+  text: string;
+  desc: string;
+  /** The resource id without its package (`habit_name`, not `com.x:id/habit_name`). */
+  id: string;
+  /** The widget's class without its package (`Button`, `EditText`). */
+  kind: string;
+  clickable: boolean;
+  editable: boolean;
+  checked: boolean | null;
+  enabled: boolean;
+  /** Where to tap: the centre of its bounds. */
+  x: number;
+  y: number;
+}
+
+const ENTITIES: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: "\"", apos: "'" };
+
+function decode(value: string): string {
+  return value.replace(/&(#x?[0-9a-f]+|amp|lt|gt|quot|apos);/gi, (_, e: string) => {
+    if (e[0] !== "#") return ENTITIES[e.toLowerCase()] ?? "";
+    return String.fromCodePoint(e[1] === "x" || e[1] === "X" ? parseInt(e.slice(2), 16) : parseInt(e.slice(1), 10));
+  });
+}
+
+function attrsOf(tag: string): Record<string, string> {
+  const attrs: Record<string, string> = {};
+  for (const m of tag.matchAll(/([\w-]+)="([^"]*)"/g)) attrs[m[1]] = decode(m[2]);
+  return attrs;
+}
+
+/** The elements of a uiautomator dump worth naming: anything with text or a
+ *  description, and anything that can be tapped or typed in. Layout containers
+ *  with neither are left out, so the list reads like the screen. */
+export function parseScreen(xml: string): ScreenElement[] {
+  const out: ScreenElement[] = [];
+  for (const m of xml.matchAll(/<node\b([^>]*?)\/?>/g)) {
+    const a = attrsOf(m[1]);
+    const b = /^\[(-?\d+),(-?\d+)\]\[(-?\d+),(-?\d+)\]$/.exec(a.bounds ?? "");
+    if (!b) continue;
+    const [x1, y1, x2, y2] = b.slice(1).map(Number);
+    if (x2 <= x1 || y2 <= y1) continue; // off screen or collapsed: nobody sees it
+    const kind = (a.class ?? "").split(".").pop() ?? "";
+    const editable = /EditText|TextField/i.test(kind);
+    const clickable = a.clickable === "true" || a["long-clickable"] === "true";
+    const text = (a.text ?? "").trim();
+    const desc = (a["content-desc"] ?? "").trim();
+    if (!text && !desc && !clickable && !editable && a.checkable !== "true") continue;
+    out.push({
+      n: out.length + 1, text, desc, kind, clickable, editable,
+      id: (a["resource-id"] ?? "").replace(/^.*:id\//, ""),
+      checked: a.checkable === "true" ? a.checked === "true" : null,
+      enabled: a.enabled !== "false",
+      x: Math.round((x1 + x2) / 2), y: Math.round((y1 + y2) / 2),
+    });
+  }
+  return out;
+}
+
+/** One line per element, as the planner and the judge read the screen. */
+export function describeElement(e: ScreenElement): string {
+  const role = e.editable ? "field" : e.checked !== null ? "toggle" : e.clickable ? "button" : "text";
+  const label = [e.text && `"${e.text.slice(0, 80)}"`, e.desc && `desc "${e.desc.slice(0, 80)}"`, e.id && `id ${e.id}`].filter(Boolean).join(" ");
+  const state = [e.checked === true && "on", e.checked === false && "off", !e.enabled && "disabled", e.editable && !e.text && "empty"].filter(Boolean).join(", ");
+  return `#${e.n} ${role} ${label || `(${e.kind || "unlabelled"})`}${state ? ` [${state}]` : ""}`;
+}
+
+/** The screen's words in reading order, one element per line: what an action
+ *  made appear is read off this, and the judge's page_after is made of it. */
+export function screenText(elements: readonly ScreenElement[]): string {
+  return elements.map((e) => [e.text, e.desc].filter(Boolean).join(" ")).filter(Boolean).join("\n");
+}
+
+/** The most elements a snapshot lists: a long list is scrolled, not read whole. */
+const MAX_LISTED = 80;
+
+export function screenSnapshot(elements: readonly ScreenElement[], where: string): string {
+  const listed = elements.slice(0, MAX_LISTED).map(describeElement);
+  if (elements.length > MAX_LISTED) listed.push(`(${elements.length - MAX_LISTED} more below the list: scroll to reach them)`);
+  return [`app: ${where}`, `screen elements (${elements.length}):`, ...(listed.length ? listed : ["(nothing on screen)"])].join("\n");
+}
+
+/**
+ * The elements a selector names: `#N`, `text=…`, `desc=…`, `id=…`, or bare
+ * text. Text matches exactly first, then as a case-blind part, so "Save"
+ * names the Save button and not "Saved habits" when both are on screen.
+ */
+export function findElements(elements: readonly ScreenElement[], selector: string): ScreenElement[] {
+  const s = selector.trim();
+  const numbered = /^#(\d+)$/.exec(s);
+  if (numbered) return elements.filter((e) => e.n === Number(numbered[1]));
+  const m = /^(text|desc|id)\s*=\s*(.+)$/is.exec(s);
+  const field = (m?.[1].toLowerCase() ?? "any") as "text" | "desc" | "id" | "any";
+  const wanted = (m ? m[2] : s).trim().replace(/^(["'])(.*)\1$/s, "$2");
+  const valuesOf = (e: ScreenElement) => field === "any" ? [e.text, e.desc, e.id] : [e[field]];
+  const exact = elements.filter((e) => valuesOf(e).some((v) => v && v.toLowerCase() === wanted.toLowerCase()));
+  if (exact.length > 0 || field === "id") return exact;
+  return elements.filter((e) => valuesOf(e).some((v) => v && v.toLowerCase().includes(wanted.toLowerCase())));
+}

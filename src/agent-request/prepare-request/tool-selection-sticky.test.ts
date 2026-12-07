@@ -1,7 +1,7 @@
 /**
- * A local model whose profile routes tools per MISSION gets the session's
- * union, the way strong models always have: the set only grows, so two
- * consecutive messages ship byte-identical tools unless a new one is needed.
+ * A local model whose profile routes tools per MISSION picks its tools on the
+ * session's first message and keeps them: later messages ship byte-identical
+ * tools unless the model loads one by name (tool_search).
  *
  * Why it matters on the local wire: the chat template renders the tool
  * schemas after the system text, so a set that changes 74→75→74 across
@@ -19,11 +19,12 @@ const data = mkdtempSync(join(tmpdir(), "lax-sticky-tools-"));
 process.env.LAX_DATA_DIR = data;
 
 const { selectTools } = await import("./tool-selection.js");
-const { _resetSessionToolsForTests } = await import("./session-tool-memory.js");
+const { _resetSessionToolsForTests, rememberSessionTools } = await import("./session-tool-memory.js");
+const { PROVIDER_IDS } = await import("../../providers/provider-ids.js");
 const { _setToolRAGForTests } = await import("../../tools/tool-rag.js");
 const { applyAudiences } = await import("../../tools/audience-map.js");
 const { ESSENTIAL_TOOLS_ORDER } = await import("../../tools/tier-tool-set.js");
-const { resolveModelProfile, profileFileName, USER_PROFILE_SUBDIR, _resetModelProfilesForTests } = await import("../../local-runtimes/model-profile.js");
+const { resolveModelProfile, profileFileName, USER_PROFILE_SUBDIR, _resetModelProfilesForTests, modelToolRouting } = await import("../../local-runtimes/model-profile.js");
 
 function tool(name: string): ToolDefinition {
   return { name, description: `${name} does a thing.`, parameters: { type: "object", properties: {} }, execute: async () => ({ content: "" }) };
@@ -79,16 +80,42 @@ describe("tool routing per mission", () => {
     expect(names(second)).not.toContain("email_send");
   });
 
-  it("per-mission routing keeps the union: the second set is a superset of the first, and a third identical message changes nothing", async () => {
+  it("per-mission routing picks on the first message only: a later message's index pick does not join the set", async () => {
     declareProfile("mission:27b", "mission");
     const first = await turn("mission:27b", "send an email");
     const second = await turn("mission:27b", "add a calendar entry");
-    const third = await turn("mission:27b", "add a calendar entry");
-    expect(names(second)).toEqual(expect.arrayContaining(names(first)));
-    expect(names(second)).toContain("calendar_add");
+    expect(names(first)).toContain("email_send");
+    expect(names(second)).not.toContain("calendar_add");
     // Byte-identical, not just the same names: descriptions are compacted
     // after the union so the wire bytes are a function of the set alone.
-    expect(JSON.stringify(third)).toBe(JSON.stringify(second));
+    expect(JSON.stringify(second)).toBe(JSON.stringify(first));
+  });
+
+  it("per-mission routing still takes a tool the session loaded by name (tool_search) on its next message", async () => {
+    declareProfile("loaded:27b", "mission");
+    const first = await turn("loaded:27b", "hello");
+    rememberSessionTools("sticky-loaded:27b", ["calendar_add"]);
+    const second = await turn("loaded:27b", "thanks");
+    expect(names(first)).not.toContain("calendar_add");
+    expect(names(second)).toContain("calendar_add");
+    // Appended after the set the session already sent, so only the end of the tools block moves.
+    expect(second.map((t) => t.name).slice(0, first.length)).toEqual(first.map((t) => t.name));
+  });
+
+  // Routing is the profile's call, never the provider's: a mission-routed
+  // profile keeps its set on every provider, and the default is mission for
+  // a local model only.
+  it.each(PROVIDER_IDS.map((p) => [p]))("on provider %s, a mission-routed profile keeps its first message's set", async (provider) => {
+    declareProfile(`each-${provider}:27b`, "mission");
+    const pick = async (message: string) => (await selectTools({
+      message, sessionId: `each-${provider}`, channel: "web", allAgentTools: catalog(), bridgeTools: [],
+      resolvedProvider: provider, resolvedModel: `each-${provider}:27b`,
+    })).tools;
+    const first = await pick("send an email");
+    const second = await pick("add a calendar entry");
+    expect(names(second)).not.toContain("calendar_add");
+    expect(JSON.stringify(second)).toBe(JSON.stringify(first));
+    expect(modelToolRouting("unprofiled-model", { provider })).toBe(provider === "local" ? "mission" : "message");
   });
 
   it("the session's first message ships the same bytes as the next identical one, index ready or not", async () => {

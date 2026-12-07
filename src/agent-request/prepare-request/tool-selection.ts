@@ -212,6 +212,52 @@ async function withSessionUnion(input: ToolSelectionInput, picked: ToolDefinitio
   return tools;
 }
 
+/** This message's picks: the keyword filter, the tier's shrink, then the
+ *  tool index's additions. What withSessionUnion joins to the session's set. */
+async function messagePicks(input: ToolSelectionInput, tier: Tier, shrinkTier: Tier | null, membership: string): Promise<ToolDefinition[]> {
+  const { shrinkToolsForTier } = await import("../../tools/tier-tool-set.js");
+  let tools = filterToolsForMessage(input.allAgentTools, input.message);
+  if (shrinkTier) {
+    const before = tools.length;
+    tools = shrinkToolsForTier(tools, shrinkTier, input.allAgentTools);
+    if (tools.length !== before) {
+      logger.info(`[tools] Shrunk ${before}→${tools.length} for ${tier} model ${input.resolvedModel} (${tools.map(t => t.name).join(",")})`);
+    }
+  }
+  try {
+    const { getToolRAG } = await import("../../tools/tool-rag.js");
+    const rag = getToolRAG();
+    // Do NOT call rag.build() from the chat path — embedding 167 tools
+    // serially on CPU-only Ollama is 50-100s. Pre-warm at server boot
+    // (src/server/index.ts) is the only builder. If a chat beats the
+    // pre-warm we just ship without RAG re-rank this turn.
+    if (!rag.isReady) {
+      logger.info(`[tool-rag] not ready yet — shipping filtered set without RAG re-rank`);
+      return tools;
+    }
+    const ragT0 = Date.now();
+    logger.info(`[step] tool-rag.select START`);
+    // EXP-18: what the index may add. "catalog" pins every main-chat tool,
+    // which re-adds the whole catalog the shrink just cut (65–77 on the
+    // wire, ~19k tokens on the 27B). "essentials" pins the tier set the
+    // shrink produced and lets the index add only the message's picks.
+    const semantic = await rag.select(input.message, input.allAgentTools, {
+      topK: 22,
+      minScore: 0.25,
+      corePinned: membership === "essentials"
+        ? tools.map(t => t.name)
+        : input.allAgentTools.filter(t => t.audiences?.includes("main-chat")).map(t => t.name),
+      includeMCP: true,
+    });
+    const union = new Set([...tools.map(t => t.name), ...semantic.map(t => t.name)]);
+    logger.info(`[step] tool-rag.select ${Date.now() - ragT0}ms picked=${semantic.length}`);
+    return input.allAgentTools.filter(t => union.has(t.name));
+  } catch (e) {
+    logger.warn(`[tool-rag] Skipped: ${(e as Error).message}`);
+    return tools;
+  }
+}
+
 export async function selectTools(input: ToolSelectionInput): Promise<ToolSelectionResult> {
   const isBridge = input.channel === "telegram" || input.channel === "whatsapp";
 
@@ -282,7 +328,6 @@ export async function selectTools(input: ToolSelectionInput): Promise<ToolSelect
   const perMessage = !isBridge && input.mode !== "code" && !boundAgentOf(input.sessionId);
   let tools: ToolDefinition[] = isBridge ? input.bridgeTools : perMessage ? [] : await sessionKitTools(input, tier);
   if (perMessage) {
-    tools = filterToolsForMessage(input.allAgentTools, input.message);
     // EXP-18/EXP-24: "essentials" = the tier's essential set plus the message's
     // picks, undo-paired; "catalog" pins every main-chat tool. An unprofiled
     // model — every frontier model without a profile — is catalog, exactly as
@@ -290,51 +335,23 @@ export async function selectTools(input: ToolSelectionInput): Promise<ToolSelect
     // the MEDIUM tier's essential set as its base: the strong tier never had a
     // shrink of its own (it lazy-loads from the manifest instead), and the
     // medium set is the one the local campaign measured.
-    const { modelToolMembership } = await import("../../local-runtimes/model-profile.js");
-    const membership = modelToolMembership(input.resolvedModel, { provider: input.resolvedProvider, tier });
+    const { modelToolMembership, modelToolRouting } = await import("../../local-runtimes/model-profile.js");
+    const ctx = { provider: input.resolvedProvider, tier };
+    const membership = modelToolMembership(input.resolvedModel, ctx);
     const shrinkTier: Tier | null = tier !== "strong" ? tier : membership === "essentials" ? "medium" : null;
-    if (shrinkTier) {
-      const before = tools.length;
-      tools = shrinkToolsForTier(tools, shrinkTier, input.allAgentTools);
-      if (tools.length !== before) {
-        logger.info(`[tools] Shrunk ${before}→${tools.length} for ${tier} model ${input.resolvedModel} (${tools.map(t => t.name).join(",")})`);
-      }
-    }
-    try {
-      const { getToolRAG } = await import("../../tools/tool-rag.js");
-      const rag = getToolRAG();
-      // Do NOT call rag.build() from the chat path — embedding 167 tools
-      // serially on CPU-only Ollama is 50-100s. Pre-warm at server boot
-      // (src/server/index.ts) is the only builder. If a chat beats the
-      // pre-warm we just ship without RAG re-rank this turn.
-      if (rag.isReady) {
-        const ragT0 = Date.now();
-        logger.info(`[step] tool-rag.select START`);
-        // EXP-18: what the index may add. "catalog" pins every main-chat tool,
-        // which re-adds the whole catalog the shrink just cut (65–77 on the
-        // wire, ~19k tokens on the 27B). "essentials" pins the tier set the
-        // shrink produced and lets the index add only the message's picks.
-        const semantic = await rag.select(input.message, input.allAgentTools, {
-          topK: 22,
-          minScore: 0.25,
-          corePinned: membership === "essentials"
-            ? tools.map(t => t.name)
-            : input.allAgentTools.filter(t => t.audiences?.includes("main-chat")).map(t => t.name),
-          includeMCP: true,
-        });
-        const union = new Set(tools.map(t => t.name));
-        for (const t of semantic) {
-          union.add(t.name);
-        }
-        tools = input.allAgentTools.filter(t => union.has(t.name));
-        logger.info(`[step] tool-rag.select ${Date.now() - ragT0}ms picked=${semantic.length}`);
-      } else {
-        logger.info(`[tool-rag] not ready yet — shipping filtered set without RAG re-rank`);
-      }
-    } catch (e) {
-      logger.warn(`[tool-rag] Skipped: ${(e as Error).message}`);
-    }
-    tools = await withSessionUnion(input, tools, tier, shrinkTier);
+    // A mission-routed session picks its tools on its first message and keeps
+    // that set. After that a tool joins only when something asks for it by
+    // name: tool_search, a call to a tool the schema lacks, the protocol
+    // nudge, a device, room or owed tool (withSessionUnion). The index's
+    // per-message picks are guesses ("change my flight" picked edit_lines and
+    // multi_edit), and each new one moved the tools block and the deferred
+    // manifest in the system text, so the next request re-read the whole
+    // prompt: ~1.4 times per tau2 airline conversation on qwen4, 7-10 s each
+    // on a hybrid model that cannot resume from a partial prefix (2026-12-07).
+    // Message-routed models (every cloud profile today) keep re-picking.
+    const missionSet = modelToolRouting(input.resolvedModel, ctx) === "mission" ? sessionToolsOf(input.sessionId) : undefined;
+    const picked = missionSet && missionSet.size > 0 ? [] : await messagePicks(input, tier, shrinkTier, membership);
+    tools = await withSessionUnion(input, picked, tier, shrinkTier);
   }
 
   // Provider-aware tool cap — LAST, after RAG re-inflation. Tool capacity is a

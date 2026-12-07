@@ -31,6 +31,20 @@ describe("formatFreezeEntry", () => {
       .toBe("[client-freeze] input pointerdown waited 5400ms (total 5600ms) on:textarea#chat-input at:15:02:20.001");
   });
 
+  it("says where typing went when it missed every text field, and what was pressed last", () => {
+    expect(formatFreezeEntry({
+      kind: "keymiss", count: 14, ms: 3200, focus: "body", pressed: "textarea#msg-input", pressedAgoMs: 400, t: "03:49:51.002",
+    })).toBe("[client-freeze] keymiss 14 keys over 3200ms went to:body last-press:textarea#msg-input 400ms before at:03:49:51.002");
+    // A short burst still counts: a stall-sized total is not what makes it real.
+    expect(formatFreezeEntry({ kind: "keymiss", count: 3, ms: 90, focus: "button#send-btn" }))
+      .toBe("[client-freeze] keymiss 3 keys over 90ms went to:button#send-btn");
+  });
+
+  it("drops a keymiss under three keys", () => {
+    expect(formatFreezeEntry({ kind: "keymiss", count: 2, ms: 5000, focus: "body" })).toBeNull();
+    expect(formatFreezeEntry({ kind: "keymiss", count: "lots", focus: "body" })).toBeNull();
+  });
+
   it("keeps the existing longtask and freeze lines", () => {
     expect(formatFreezeEntry({ kind: "longtask", ms: 6239, where: "window", t: "05:45:31.359" }))
       .toBe("[client-freeze] longtask 6239ms in:window at:05:45:31.359");

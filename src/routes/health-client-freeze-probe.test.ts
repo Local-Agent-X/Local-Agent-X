@@ -33,6 +33,12 @@ interface Harness {
   failNextPost(mode?: "reject" | "500"): void;
   /** Deliver performance entries of `type` (needs `observers`). */
   emit(type: string, entries: unknown[]): void;
+  /** Move both clocks without running the watchdog. */
+  advance(ms: number): void;
+  /** Dispatch a DOM event of `type` to the probe's document listeners. */
+  fire(type: string, event: Record<string, unknown>): void;
+  /** Set what has keyboard focus on the page. */
+  focus(el: unknown): void;
 }
 
 function loadProbe(opts: { observers?: boolean } = {}): Harness {
@@ -52,10 +58,13 @@ function loadProbe(opts: { observers?: boolean } = {}): Harness {
   const posted: Array<{ kind: string; ms: number }> = [];
   let failMode: "reject" | "500" | undefined;
 
+  const docListeners = new Map<string, Array<(e: unknown) => void>>();
   const doc = {
     hidden: false,
-    addEventListener(ev: string, fn: () => void) {
-      if (ev === "visibilitychange") visibility.push(fn);
+    activeElement: null as unknown,
+    addEventListener(ev: string, fn: (e: unknown) => void) {
+      if (ev === "visibilitychange") visibility.push(fn as () => void);
+      else docListeners.set(ev, [...(docListeners.get(ev) ?? []), fn]);
     },
   };
 
@@ -141,6 +150,16 @@ function loadProbe(opts: { observers?: boolean } = {}): Harness {
     },
     failNextPost(mode: "reject" | "500" = "reject") {
       failMode = mode;
+    },
+    advance(ms: number) {
+      nowMs += ms;
+      wallMs += ms;
+    },
+    fire(type: string, event: Record<string, unknown>) {
+      for (const fn of docListeners.get(type) ?? []) fn(event);
+    },
+    focus(el: unknown) {
+      doc.activeElement = el;
     },
   };
 }
@@ -291,5 +310,77 @@ describe("renderer freeze probe: what blocked the page", () => {
     expect(h.log()).toEqual([expect.objectContaining({
       kind: "input", event: "pointerdown", delayMs: 5400, ms: 5600, target: "textarea#chat-input.composer.big",
     })]);
+  });
+});
+
+// "I can click around but the chat box won't take typing": the page is not
+// blocked, so only this probe sees it — keys reaching the page with no text
+// field focused.
+describe("renderer freeze probe: typing that misses every text field", () => {
+  const BODY = { tagName: "BODY", className: "" };
+  const COMPOSER = { tagName: "TEXTAREA", id: "msg-input", className: "" };
+
+  function typeKeys(h: Harness, keys: string[], gapMs = 150): void {
+    for (const key of keys) {
+      h.fire("keydown", { key });
+      h.advance(gapMs);
+    }
+  }
+
+  it("records a burst that went to the body, with what was pressed last and never the keys", async () => {
+    const h = loadProbe();
+    h.fire("pointerdown", { target: COMPOSER });
+    h.advance(400);
+    h.focus(BODY);
+    typeKeys(h, ["s", "e", "c", "r", "e", "t"]);
+    await h.runNextTimer(); // the burst ends after two quiet seconds
+    const [entry] = h.log() as unknown as Array<Record<string, unknown>>;
+    expect(entry).toMatchObject({
+      kind: "keymiss", count: 6, ms: 750, focus: "body", pressed: "textarea#msg-input", pressedAgoMs: 400,
+    });
+    expect(JSON.stringify(h.log())).not.toContain("secret");
+    expect(JSON.stringify(h.log())).not.toMatch(/"key"/);
+  });
+
+  it("names a focused field that is read-only or disabled", async () => {
+    const h = loadProbe();
+    h.focus({ ...COMPOSER, readOnly: true });
+    typeKeys(h, ["a", "b", "c"]);
+    await h.runNextTimer();
+    expect(h.log()).toEqual([expect.objectContaining({ kind: "keymiss", focus: "textarea#msg-input[readonly]" })]);
+  });
+
+  it("stays silent while typing goes into a text field", async () => {
+    const h = loadProbe();
+    h.focus(COMPOSER);
+    typeKeys(h, ["h", "e", "l", "l", "o"]);
+    h.focus({ tagName: "INPUT", type: "search", className: "" });
+    typeKeys(h, ["x", "y", "z"]);
+    h.focus({ tagName: "DIV", isContentEditable: true, className: "" });
+    typeKeys(h, ["q", "r", "s"]);
+    expect(h.pendingTimers()).toBe(0);
+    expect(h.log()).toHaveLength(0);
+  });
+
+  it("ignores shortcuts, named keys and a key or two", async () => {
+    const h = loadProbe();
+    h.focus(BODY);
+    for (const e of [{ key: "k", ctrlKey: true }, { key: "p", metaKey: true }, { key: "Escape" }, { key: "ArrowUp" }, { key: "a", isComposing: true }]) {
+      h.fire("keydown", e);
+    }
+    expect(h.pendingTimers()).toBe(0);
+    typeKeys(h, ["j", "k"]);
+    await h.runNextTimer();
+    expect(h.log()).toHaveLength(0);
+  });
+
+  it("splits bursts on a two-second pause", async () => {
+    const h = loadProbe();
+    h.focus(BODY);
+    typeKeys(h, ["a", "b"], 2500);
+    // Each key ended its own one-key burst: nothing recorded.
+    typeKeys(h, ["c", "d", "e"]);
+    await h.runNextTimer();
+    expect(h.log()).toEqual([expect.objectContaining({ kind: "keymiss", count: 3 })]);
   });
 });

@@ -255,5 +255,82 @@
     console.info("[freeze-probe] event-timing observer failed to install:", e && e.message);
   }
 
+  // --- Probe 5: typing that lands outside any text field --------------------
+  // "I can click around but the chat box won't take typing" is not a stall:
+  // the page keeps running, so probes 1-4 stay silent. The keys reach the page
+  // but no text field: focus sits on the body after a re-render removed the
+  // focused element, on a button that kept it after a click, or on a field that
+  // is read-only or disabled. A burst of plain character keys (three or more,
+  // each within two seconds of the last) with no editable element focused is
+  // recorded with where focus sat and what was pressed last. WHICH keys were
+  // pressed is never recorded: it could be anything the user typed. Keys that
+  // never reach this page at all (a native view or another app holding focus)
+  // are in the desktop app's native-views.log.
+  var MISS_BURST = 3;
+  var MISS_GAP_MS = 2000;
+  var TEXT_INPUT_TYPES = { text: 1, search: 1, email: 1, url: 1, tel: 1, password: 1, number: 1, "": 1 };
+  var lastPress = { target: "", at: 0 };
+  var miss = null;
+  var missTimer = 0;
+  function isEditable(el) {
+    if (!el || !el.tagName) return false;
+    if (el.isContentEditable) return true;
+    if (el.disabled || el.readOnly) return false;
+    if (el.tagName === "TEXTAREA") return true;
+    if (el.tagName === "INPUT") return !!TEXT_INPUT_TYPES[String(el.type || "").toLowerCase()];
+    return false;
+  }
+  function describeFocus(el) {
+    if (!el) return "(none)";
+    var d = describeTarget(el);
+    if (el.disabled) d += "[disabled]";
+    if (el.readOnly) d += "[readonly]";
+    return d;
+  }
+  function endMissBurst() {
+    missTimer = 0;
+    var m = miss;
+    miss = null;
+    if (!m || m.count < MISS_BURST) return;
+    var entry = {
+      t: m.t, kind: "keymiss", count: m.count, ms: m.last - m.first, focus: m.focus,
+      pressed: m.pressed, pressedAgoMs: m.pressedAgoMs,
+    };
+    record(entry);
+    console.warn("[KEYMISS] " + m.count + " keys went to " + m.focus + " (last press on " + (m.pressed || "?") + ")");
+  }
+  function onMissKey(e) {
+    if (e.isComposing || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (typeof e.key !== "string" || e.key.length !== 1) return;
+    var el = document.activeElement;
+    if (isEditable(el)) return;
+    var now = Date.now();
+    // A pause longer than the gap ends the burst even if its timer has not
+    // fired yet (a busy or throttled page runs timers late).
+    if (miss && now - miss.last > MISS_GAP_MS) {
+      if (missTimer) clearTimeout(missTimer);
+      endMissBurst();
+    }
+    if (!miss) {
+      miss = {
+        t: stamp(), count: 0, first: now, last: now, focus: describeFocus(el),
+        pressed: lastPress.target, pressedAgoMs: lastPress.at ? now - lastPress.at : -1,
+      };
+    }
+    miss.count++;
+    miss.last = now;
+    if (missTimer) clearTimeout(missTimer);
+    missTimer = setTimeout(endMissBurst, MISS_GAP_MS);
+  }
+  try {
+    // Capture and passive: the probe only watches, it never changes where a key goes.
+    document.addEventListener("pointerdown", function (e) {
+      lastPress = { target: describeTarget(e.target), at: Date.now() };
+    }, { capture: true, passive: true });
+    document.addEventListener("keydown", onMissKey, { capture: true, passive: true });
+  } catch (e) {
+    console.info("[freeze-probe] key-miss probe failed to install:", e && e.message);
+  }
+
   console.info("[freeze-probe] installed — inspect with window.__laxFreezeLog");
 })();

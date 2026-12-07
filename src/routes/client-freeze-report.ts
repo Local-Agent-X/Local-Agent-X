@@ -8,6 +8,9 @@
  *     function, char position, what invoked them) — the "by what" the first
  *     two never had.
  *   - input: a click or key the page took long to handle, and what it hit.
+ *   - keymiss: a burst of typing that reached the page while no text field had
+ *     focus, with where focus sat and what was pressed last ("I can click but
+ *     can't type in the chat box"). Never which keys.
  *
  * Every string is page-supplied, so each is cut to a bound and stripped of
  * control characters before it reaches the log: one entry is one line.
@@ -53,6 +56,14 @@ export function formatFreezeEntry(e: unknown): string | null {
     const delay = ms(r.delayMs);
     if (delay < 200 && total < 200) return null;
     return `[client-freeze] input ${text(r.event, 24) || "?"} waited ${delay}ms (total ${total}ms) on:${text(r.target, 80) || "?"}${atPart}`;
+  }
+  if (r.kind === "keymiss") {
+    const count = Math.min(Math.max(Math.round(Number(r.count) || 0), 0), 10_000);
+    if (count < 3) return null;
+    const pressed = text(r.pressed, 80);
+    const ago = Number(r.pressedAgoMs);
+    const agoPart = Number.isFinite(ago) && ago >= 0 ? ` ${ms(ago)}ms before` : "";
+    return `[client-freeze] keymiss ${count} keys over ${total}ms went to:${text(r.focus, 100) || "?"}${pressed ? ` last-press:${pressed}${agoPart}` : ""}${atPart}`;
   }
   if (total < 200) return null;
   if (r.kind === "frame") {

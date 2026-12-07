@@ -51,10 +51,12 @@ export const LEAD_ROLE =
   `Never park for that, and never write "park" into a done-when.\n` +
   `- This machine stopped the chunk's own build or test command (the finding quotes what it printed: an ` +
   `Application Control or policy block, the shell cage refusing something, no phone connected). No worker can ` +
-  `fix the machine, so do not send it back to "run the full check". If everything else in that output passed, ` +
-  `"owed": the chunk lands, the command goes on the owner's list once for the whole build, and later chunks are ` +
-  `not asked again. If the same output shows real failures beside the refusal, "park". "continue" only with a ` +
-  `change to the project that avoids what the machine blocks (a different tool or package), never "try again".\n` +
+  `fix the machine, so do not send it back to "run the full check". First ask whether the approach needs what ` +
+  `the machine blocks: when another approach avoids it (the finding may say how: no new native binary under ` +
+  `Application Control), "continue" with that change to the project, never "try again". "owed" only when no ` +
+  `approach avoids it and everything else in that output passed: the chunk lands, the command goes on the ` +
+  `owner's list once for the whole build, and later chunks are not asked again. Never "owed" as a request to ` +
+  `lift the block (approve a binary, buy signing). If the same output shows real failures beside the refusal, "park".\n` +
   `- The judge could not start the app, so its held-out scenarios were never judged: "continue" when the ` +
   `launch file can be fixed, or "owed" when the judge cannot drive this kind of app at all (a native phone app ` +
   `with no URL), naming the scenarios as the owner's check. Unjudged is not failed, and "accept" does not land it.\n` +

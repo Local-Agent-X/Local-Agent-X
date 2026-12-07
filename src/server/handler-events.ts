@@ -96,6 +96,7 @@ export function buildExecutionRules(platformLine: string, maxIterations: number,
     `- You have ~${Math.max(40, maxIterations)} tool calls max. Each should do real work.\n` +
     `- After every tool call, briefly check the result matched expectations. If not, change approach — don't repeat the same call.\n` +
     `- If a tool fails twice with the same args, switch tools or arguments.\n` +
+    `- Before an approach that depends on this computer (a program you compile, a native package, admin rights, a toolchain, a device), check it is there and allowed first. When the machine blocks an approach, change the approach; don't look for a way past the block.\n` +
     `- Browser work: navigate → snapshot → click/fill by ref. Use new_tab + switch_tab for multi-site goals. Never start at sso./auth./login. subdomains — go to the main domain.\n` +
     `- Login safety: if Sign In doesn't advance on FIRST try, pause — don't retry (lockouts). Never read or output password field values.\n` +
     `- Forms: emit multiple fill calls in one turn, then snapshot once. Don't re-observe between independent field fills.\n` +

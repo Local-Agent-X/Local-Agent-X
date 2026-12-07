@@ -222,14 +222,18 @@ function runtimeContextSection(): PromptSection {
 }
 
 /**
- * What this computer allows and has installed, and how it has stopped
- * commands before (src/machine-facts/), so a plan is chosen knowing them
- * rather than learned from a failure. Frozen per session like the app
- * manifest: a fact probed or seen mid-session reaches the next session.
+ * What on this computer would trip a plan, and how it has stopped commands
+ * before (src/machine-facts/), so a code session does not relearn it in every
+ * project. Only a code session carries it: an ordinary chat pays its tokens
+ * for nothing, and still gets the check-first rule (config/agent-rules.md)
+ * and the machine's refusal when one happens (tools/caged-failure-notice.ts).
+ * Frozen per session like the app manifest: a fact probed or seen
+ * mid-session reaches the next session.
  */
-function machineFactsSection(sessionId: string | undefined): PromptSection {
+function machineFactsSection(sessionId: string | undefined, mode: ChatMode): PromptSection {
   return {
     id: "machine-facts", label: "This Machine", type: "static", policy: "degradable", priority: "facts",
+    shouldInclude: () => mode === "code",
     build: () => snapshotForSession(sessionId, "machine-facts", async () => {
       const { machineFactsText } = await import("../machine-facts/index.js");
       return machineFactsText();
@@ -355,7 +359,7 @@ export function createSystemPromptBuilder(opts: {
   addBasePromptParts(builder, opts.basePrompt, opts.mode ?? "chat", opts.agentHolds);
 
   builder.addSection(runtimeContextSection());
-  builder.addSection(machineFactsSection(opts.sessionId));
+  builder.addSection(machineFactsSection(opts.sessionId, opts.mode ?? "chat"));
 
   // The agent's and the user's names, in a section no budget can shed. The
   // first-turn identity ask (config/system-prompt.md) keys on them; they also

@@ -54,7 +54,7 @@ describe("noteMachineRefusal", () => {
     expect(note).toMatch(/^This machine stopped the command: Windows Application Control blocked a file the command loads\./);
     expect(note).toMatch(/already-signed runtime/);
     _resetMachineFactsCache();
-    expect(machineFactsText()).toContain("Windows Application Control blocked a file the command loads: 1 time");
+    expect(machineFactsText()).toContain("Windows Application Control blocked a file the command loads (1×");
   });
 
   it("returns nothing and records nothing for an ordinary failure", () => {

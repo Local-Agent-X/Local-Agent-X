@@ -41,17 +41,12 @@ export interface ProbedFacts {
   androidSdk: boolean;
 }
 
-/** Programs checked by their version flag. Gradle is checked by presence
- *  only: its version flag starts a JVM for seconds. */
+/** Only the programs a rendered fact depends on (render.ts): anything else the
+ *  model checks itself when its approach needs it. Gradle is checked by
+ *  presence only: its version flag starts a JVM for seconds. */
 const VERSIONED: ReadonlyArray<[name: string, args: string[]]> = [
   ["git", ["--version"]],
   ["python", ["--version"]],
-  ["java", ["-version"]],
-  ["adb", ["version"]],
-  ["docker", ["--version"]],
-  ["dotnet", ["--version"]],
-  ["cargo", ["--version"]],
-  ["go", ["version"]],
 ];
 const PRESENCE_ONLY = ["gradle"];
 

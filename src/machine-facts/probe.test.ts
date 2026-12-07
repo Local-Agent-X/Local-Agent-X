@@ -35,7 +35,6 @@ describe("probeMachineFacts", () => {
       "git --version": "git version 2.47.1.windows.2",
       "git config --global user.name": "",
       "python --version": "Python 3.12.4",
-      "java -version": 'openjdk version "17.0.12" 2024-07-16\nOpenJDK Runtime',
       "where python": `${homedir()}\\venvs\\hermes\\Scripts\\python.exe\r\nC:\\Python312\\python.exe`,
     });
     const f = await probeMachineFacts(run, "win32", { ANDROID_HOME: "C:/Android" }, NOW);
@@ -43,7 +42,7 @@ describe("probeMachineFacts", () => {
       at: NOW.toISOString(), platform: "win32", smartAppControl: "on", elevated: false,
       gitIdentity: "missing", androidSdk: true, pythonPath: "~/venvs/hermes/Scripts/python.exe",
     });
-    expect(f.tools).toMatchObject({ git: "git version 2.47.1.windows.2", python: "Python 3.12.4", java: 'openjdk version "17.0.12" 2024-07-16', docker: null, gradle: null });
+    expect(f.tools).toMatchObject({ git: "git version 2.47.1.windows.2", python: "Python 3.12.4", gradle: null });
     expect(f.tools.node).toBe(process.version);
   });
 

@@ -57,6 +57,6 @@ describe("machine facts store", () => {
   it("a recorded refusal shows in the text every later prompt reads", () => {
     recordMachineRefusal({ what: BLOCK, advice: "Use a signed runtime.", command: "npm run check" });
     _resetMachineFactsCache();
-    expect(machineFactsText()).toContain(`${BLOCK}: 1 time`);
+    expect(machineFactsText()).toContain(`${BLOCK} (1×`);
   });
 });

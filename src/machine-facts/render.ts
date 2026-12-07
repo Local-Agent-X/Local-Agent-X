@@ -1,68 +1,55 @@
 /**
- * The machine facts as the model reads them: each fact with what it means
- * for a plan, so it is used when choosing an approach rather than learned
- * from a failure. Pure; chat (system-prompt-builder.ts) and every spawned
- * agent and build worker (server/handler-events.ts) render the same text.
+ * The machine facts as the model reads them: only what would trip a plan on
+ * this computer, each with what to do instead, and nothing for what is fine.
+ * A clean machine renders nothing. The model can check anything else itself
+ * when its approach depends on it (config/agent-rules.md); this is what it
+ * would otherwise relearn in every project. Pure; code sessions
+ * (system-prompt-builder.ts) and every spawned agent and build worker
+ * (server/handler-events.ts) render the same text.
  */
-import type { MachineFactsFile } from "./store.js";
+import type { MachineFactsFile, SeenRefusal } from "./store.js";
 import type { ProbedFacts } from "./probe.js";
 
 const SMART_APP_CONTROL =
-  "Smart App Control is ON. Windows refuses to run programs and native addons that are not signed and widely known: " +
-  "anything compiled on this machine, and most npm native addons (`.node` files). There is no per-program exception, " +
-  "not even for the owner, so retrying, asking for approval or buying code signing is not the way through. " +
-  "Choose an approach that needs no new native binary: an already-signed runtime (node, python, powershell) " +
-  "calling vendor-signed libraries, or a pure JS/WASM package.";
+  "Smart App Control is ON: Windows blocks programs compiled here and most native addons (`.node`), with no " +
+  "per-program exception. Use approaches that need no new native binary (node/python calling vendor-signed " +
+  "libraries, or JS/WASM packages).";
 
 const SMART_APP_CONTROL_EVAL =
-  "Smart App Control is in evaluation mode: Windows may switch it on and then block programs compiled on this machine. " +
-  "Prefer approaches that need no new native binary.";
+  "Smart App Control is in evaluation mode and may start blocking programs compiled here. Prefer approaches that need no new native binary.";
 
-function gitLine(id: ProbedFacts["gitIdentity"]): string | null {
-  if (!id || id === "set") return null;
-  const missing = id === "missing" ? "user.name and user.email" : id === "no-name" ? "user.name" : "user.email";
-  return `git has no global ${missing}, so \`git commit\` fails with "Author identity unknown". ` +
-    "Set it inside the project (`git config user.name ...`, `git config user.email ...`, no `--global`) before its first commit; " +
-    "sandboxed commands run as a separate user, so only a project-level identity reaches them.";
-}
+const GIT_IDENTITY =
+  "No git identity is set, so commits fail with \"Author identity unknown\". Set user.name and user.email inside " +
+  "the project (not --global) before its first commit.";
 
-function versionOf(line: string): string {
-  return /\d+(?:\.\d+)+/.exec(line)?.[0] ?? "installed";
-}
-
-function toolsLines(p: ProbedFacts): string[] {
-  const entries = Object.entries(p.tools);
-  const found = entries.filter(([, v]) => v).map(([k, v]) => `${k} ${versionOf(v!)}`);
-  const missing = entries.filter(([, v]) => !v).map(([k]) => k);
-  const lines = [`Installed: ${found.join(", ") || "nothing checked was found"}.`];
-  if (missing.length) lines.push(`Not found on PATH: ${missing.join(", ")}.`);
-  if (p.tools.python && p.pythonPath) lines.push(`Bare \`python\` is ${p.pythonPath}; if that is a virtual environment or a store alias, call the interpreter you mean by its full path.`);
-  if (p.androidSdk) lines.push(`The Android SDK is installed (ANDROID_HOME is set)${p.tools.gradle ? "" : "; there is no global Gradle, so use the project's Gradle wrapper"}.`);
-  return lines;
-}
+/** A bare `python` worth warning about: a virtual environment, conda, or the Microsoft Store alias. */
+const ODD_PYTHON = /venv|conda|WindowsApps/i;
 
 function probedLines(p: ProbedFacts): string[] {
   const lines: string[] = [];
   if (p.smartAppControl === "on") lines.push(SMART_APP_CONTROL);
   if (p.smartAppControl === "evaluation") lines.push(SMART_APP_CONTROL_EVAL);
-  const git = gitLine(p.gitIdentity);
-  if (git) lines.push(git);
-  if (p.elevated === false) lines.push("LAX runs without administrator rights: anything that needs them raises a Windows prompt only the owner can approve.");
-  lines.push(...toolsLines(p));
+  if (p.gitIdentity && p.gitIdentity !== "set") lines.push(GIT_IDENTITY);
+  if (p.tools.python && p.pythonPath && ODD_PYTHON.test(p.pythonPath)) {
+    lines.push(`Bare \`python\` is ${p.pythonPath}; call the interpreter you mean by its full path.`);
+  }
+  if (p.androidSdk && !p.tools.gradle) lines.push("The Android SDK is installed but Gradle is not on PATH: use the project's Gradle wrapper.");
   return lines;
 }
 
-/** The section text, or "" when nothing is known yet. */
+/** A recorded block, with its advice unless a probed line already says it. */
+function seenLine(s: SeenRefusal, probed: ProbedFacts | undefined): string {
+  const covered = probed?.smartAppControl === "on" && /Application Control/.test(s.what);
+  const advice = s.advice && !covered ? ` ${s.advice}` : "";
+  return `Blocked here before: ${s.what} (${s.count}×, last ${s.lastSeen.slice(0, 10)}, \`${s.example}\`).${advice}`;
+}
+
+/** The section text, or "" when nothing would trip a plan. */
 export function renderMachineFacts(facts: MachineFactsFile): string {
-  const lines = facts.probed ? probedLines(facts.probed) : [];
-  const seen = facts.seen.map((s) =>
-    `${s.what}: ${s.count} time${s.count === 1 ? "" : "s"}, last ${s.lastSeen.slice(0, 10)} (\`${s.example}\`).${s.advice ? ` ${s.advice}` : ""}`);
-  if (!lines.length && !seen.length) return "";
-  const head = facts.probed ? `Checked ${facts.probed.at.slice(0, 10)}, outside the sandbox.` : "Not checked yet.";
-  return [
-    "## This machine",
-    `${head} Plan around these before choosing an approach. When the machine blocks an approach, change the approach; don't look for a way past the block or ask the owner to lift it.`,
-    ...lines.map((l) => `- ${l}`),
-    ...(seen.length ? ["Seen blocking commands on this machine:", ...seen.map((l) => `- ${l}`)] : []),
-  ].join("\n");
+  const lines = [
+    ...(facts.probed ? probedLines(facts.probed) : []),
+    ...facts.seen.map((s) => seenLine(s, facts.probed)),
+  ];
+  if (!lines.length) return "";
+  return ["## This machine", ...lines.map((l) => `- ${l}`)].join("\n");
 }

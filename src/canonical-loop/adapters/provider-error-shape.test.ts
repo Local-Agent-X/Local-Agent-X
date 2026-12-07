@@ -150,8 +150,10 @@ describe("a provider's refused request", () => {
 
   describe.each(Object.keys(WIRES) as Wire[])("on %s", (wire) => {
     it("429 with Retry-After: 7 reaches the error event with its status and wait", async () => {
-      const { event, calls } = await refusedBy(wire, 429, { "retry-after": "7" });
+      const { event, calls } = await refusedBy(wire, 429, { "retry-after": "7", "x-ratelimit-remaining-tokens": "0" });
       expect(event).toMatchObject({ type: "error", statusCode: 429, retryAfterMs: 7000 });
+      // Which limit was hit rides the event too, for the recovery ladder's log.
+      expect(event?.rateLimit).toBe("retry-after=7 remaining-tokens=0");
       // classify() reads the status: a 429 is retried, up to the seam's 3 tries.
       expect(calls).toBe(3);
     });

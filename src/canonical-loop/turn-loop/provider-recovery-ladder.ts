@@ -10,8 +10,14 @@
  *    with a countdown the chat shows; the op is then sent again on the same
  *    provider and model. The schedule is the lane's provider-outage policy in
  *    ops/heartbeat.ts: chat about 2 minutes, every other lane about 10, each
- *    step jittered; a provider's own wait is a floor under a step, never a
- *    shorter one, and no wait exceeds PROVIDER_WAIT_CAP_MS. The count rides the op (canonical.providerWait), so
+ *    step jittered, and no step exceeds PROVIDER_WAIT_CAP_MS. A provider's own
+ *    wait is a floor under a step and is waited in full: cut to the cap, it
+ *    sent every op back while the limit still held (2026-12-07, an hour and
+ *    forty minutes of 429s). One that would run past the lane's whole budget
+ *    ends the op at once, saying when the limit lifts. A 429 also opens the
+ *    model's line (rate-limit-line.ts): a background op waits its place in it,
+ *    so ops come back one at a time, and the limit the provider named is
+ *    logged. The count rides the op (canonical.providerWait), so
  *    a restart mid-wait resumes it from retryNotBefore. Stop cancels the parked
  *    op (control-api.ts wakes it, the worker ends it cancelled). Once the waits
  *    are spent the op fails `adapter_error_exhausted` with a reason a person
@@ -39,6 +45,8 @@ import { transitionOp } from "../state-machine.js";
 import { CONTEXT_WINDOW_EXCEEDED_CODE } from "../adapter-contract.js";
 import { classifyProviderError, type ErrorCategory } from "../../resilience-policy.js";
 import { connectionRefusedOnLoopback, providerErrorFieldsOf, type ProviderErrorFields } from "../../provider-error.js";
+import { noteRateLimited, takePlaceInLine } from "../../rate-limit-line.js";
+import { createLogger } from "../../logger.js";
 import {
   getProviderOutagePolicy,
   providerOutageBudgetMs,
@@ -68,6 +76,8 @@ export interface ProviderWaitPlan {
 
 /** The failures a short wait cures without any word from the provider. */
 const WAITED_OUT: ReadonlySet<ErrorCategory> = new Set<ErrorCategory>(["network", "timeout", "overload"]);
+
+const logger = createLogger("canonical-loop.provider-recovery-ladder");
 
 /** A failed call as the ladder reads it: a reported adapter error, or a throw. */
 type FailedCall = { code?: string; message: string; retryable?: boolean } & ProviderErrorFields;
@@ -102,20 +112,22 @@ export function providerOutageCategory(error: unknown, activity: TurnActivity): 
 
 /**
  * The wait before the lane's `attempt`-th re-send: its schedule step moved by
- * up to PROVIDER_OUTAGE_JITTER either way, or the provider's own wait when
- * that is longer (a provider that asks for 1 s while it is down still gets the
- * step), never more than PROVIDER_WAIT_CAP_MS.
+ * up to PROVIDER_OUTAGE_JITTER either way and never more than
+ * PROVIDER_WAIT_CAP_MS, or the provider's own wait when that is longer (a
+ * provider that asks for 1 s while it is down still gets the step). The
+ * provider's wait is not cut: planProviderWait bounds it by the lane's budget.
  */
 export function providerWaitMs(lane: string | undefined, attempt: number, retryAfterMs?: number, random: () => number = Math.random): number {
   const steps = getProviderOutagePolicy(lane).backoffMs;
   const base = steps[Math.min(Math.max(attempt, 1), steps.length) - 1];
-  const step = Math.round(base * (1 + PROVIDER_OUTAGE_JITTER * (2 * random() - 1)));
-  return Math.min(Math.max(step, retryAfterMs ?? 0), PROVIDER_WAIT_CAP_MS);
+  const step = Math.min(Math.round(base * (1 + PROVIDER_OUTAGE_JITTER * (2 * random() - 1))), PROVIDER_WAIT_CAP_MS);
+  return Math.max(step, retryAfterMs ?? 0);
 }
 
 export type ProviderWaitDecision =
   | { kind: "wait"; plan: ProviderWaitPlan }
-  | { kind: "exhausted"; waits: number; waitedMs: number };
+  /** `liftsInMs`: the provider's wait ran past the lane's whole budget, so none was started. */
+  | { kind: "exhausted"; waits: number; waitedMs: number; liftsInMs?: number };
 
 /**
  * The next wait of the outage `op` is in, from the count it carries: or
@@ -129,15 +141,37 @@ export function planProviderWait(op: Op, reason: ErrorCategory, retryAfterMs?: n
   const waitedMs = prior?.waitedMs ?? 0;
   const attempt = waits + 1;
   if (attempt > policy.maxRecoveryAttempts) return { kind: "exhausted", waits, waitedMs };
+  const budget = providerOutageBudgetMs(op.lane);
+  if (retryAfterMs !== undefined && retryAfterMs > budget) return { kind: "exhausted", waits, waitedMs, liftsInMs: retryAfterMs };
   const waitMs = providerWaitMs(op.lane, attempt, retryAfterMs, random);
-  if (waits > 0 && waitedMs + waitMs > providerOutageBudgetMs(op.lane)) return { kind: "exhausted", waits, waitedMs };
+  if (waits > 0 && waitedMs + waitMs > budget) return { kind: "exhausted", waits, waitedMs };
   return { kind: "wait", plan: { attempt, of: policy.maxRecoveryAttempts, waitMs, waitedMs: waitedMs + waitMs, reason } };
 }
 
-function exhaustedReason(waits: number, waitedMs: number, last: string): string {
+function exhaustedReason(waits: number, waitedMs: number, last: string, liftsInMs?: number): string {
+  if (liftsInMs !== undefined) {
+    const at = new Date(Date.now() + liftsInMs).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+    const inMinutes = Math.max(1, Math.round(liftsInMs / 60_000));
+    return `The model provider's rate limit is spent and lifts in about ${inMinutes} minute${inMinutes === 1 ? "" : "s"} (at ${at}; ` +
+      `last error: ${last.slice(0, 200)}). Stopping instead of retrying into it: try again then, or switch to another model.`;
+  }
   const minutes = Math.max(1, Math.round(waitedMs / 60_000));
   const tries = `${waits} ${waits === 1 ? "retry" : "retries"}`;
   return `The model provider stayed unavailable for about ${minutes} minute${minutes === 1 ? "" : "s"} (${tries}; last error: ${last.slice(0, 200)}). Stopping: try again in a few minutes, or switch to another model.`;
+}
+
+/**
+ * A 429 is logged with the limit its headers name, and opens (or lengthens)
+ * the model's line. The wait a background op takes for its place in that line;
+ * 0 for anything else, and on the interactive lane, which never queues behind
+ * background work.
+ */
+function rateLimitLine(op: Op, category: ErrorCategory, retryAfterMs: number | undefined, rateLimit: string | undefined): number {
+  if (category !== "rateLimit") return 0;
+  const asked = retryAfterMs === undefined ? "no wait named" : `asked to wait ${Math.round(retryAfterMs / 1000)}s`;
+  logger.warn(`[${op.id}] ${op.model ?? "model"} rate-limited (${asked}): ${rateLimit ?? "no rate-limit headers"}`);
+  noteRateLimited(op.model, retryAfterMs);
+  return op.lane === "interactive" ? 0 : takePlaceInLine(op.model);
 }
 
 /**
@@ -152,14 +186,18 @@ export function recoverProviderOutage(op: Op, error: unknown, activity: TurnActi
   const outage = providerOutageCategory(error, activity);
   if (!outage) return undefined;
   const failed = failedCallOf(error);
+  const lineWaitMs = rateLimitLine(op, outage.category, outage.retryAfterMs, failed.rateLimit);
   const decision = planProviderWait(op, outage.category, outage.retryAfterMs, random);
   if (decision.kind === "wait") {
+    const extra = Math.max(0, lineWaitMs - decision.plan.waitMs);
+    const plan = extra > 0 ? { ...decision.plan, waitMs: lineWaitMs, waitedMs: decision.plan.waitedMs + extra } : decision.plan;
     return {
       terminalReason: null, toolCount: 0, messageCount: 0, cancelled: false,
-      retryCode: failed.code ?? "provider_unavailable", retryMessage: failed.message, providerWait: decision.plan,
+      retryCode: failed.code ?? "provider_unavailable", retryMessage: failed.message, providerWait: plan,
     };
   }
-  emit(op.id, "error", { code: "adapter_error_exhausted", message: exhaustedReason(decision.waits, decision.waitedMs, failed.message), retryable: false });
+  const reason = exhaustedReason(decision.waits, decision.waitedMs, failed.message, decision.liftsInMs);
+  emit(op.id, "error", { code: "adapter_error_exhausted", message: reason, retryable: false });
   // The outage is over for this op: a failed op keeps no wait to resume.
   if (op.canonical) {
     op.canonical.providerWait = null;

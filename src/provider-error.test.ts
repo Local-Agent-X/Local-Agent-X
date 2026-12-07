@@ -7,6 +7,7 @@ import {
   providerErrorCode,
   providerErrorFields,
   providerErrorFieldsOf,
+  rateLimitSummary,
 } from "./provider-error.js";
 
 const NOW = Date.parse("2026-11-29T12:00:00Z");
@@ -179,7 +180,23 @@ describe("the fields of a refused reply", () => {
   it("are the status, the wait and the code, and never a raw header or body", () => {
     const body = '{"type":"error","error":{"type":"rate_limit_error","message":"sk-ant-secret in a message"}}';
     const fields = providerErrorFields(429, new Headers({ "retry-after": "7", authorization: "Bearer sk-x" }), body, NOW);
-    expect(fields).toEqual({ statusCode: 429, retryAfterMs: 7000, providerCode: "rate_limit_error" });
+    // The rate-limit summary keeps the rate-limit headers only: never authorization.
+    expect(fields).toEqual({ statusCode: 429, retryAfterMs: 7000, providerCode: "rate_limit_error", rateLimit: "retry-after=7" });
+  });
+
+  it("on a 429, name the limit that was hit from the rate-limit headers, and keep no free text", () => {
+    const headers = new Headers({
+      "anthropic-ratelimit-unified-5h-status": "rejected",
+      "anthropic-ratelimit-unified-5h-reset": "1797400000",
+      "anthropic-ratelimit-unified-7d-status": "allowed",
+      "x-ratelimit-limit-requests": "a sentence with spaces, not a value",
+      "retry-after": "3600",
+      authorization: "Bearer sk-x",
+    });
+    expect(rateLimitSummary(429, headers)).toBe(
+      "unified-5h-reset=1797400000 unified-5h-status=rejected unified-7d-status=allowed retry-after=3600");
+    expect(rateLimitSummary(503, headers)).toBeUndefined();
+    expect(rateLimitSummary(429, new Headers({ "content-type": "application/json" }))).toBeUndefined();
   });
 
   it("are read off a ProviderHttpError and off an HTTP client's error", () => {
@@ -188,7 +205,7 @@ describe("the fields of a refused reply", () => {
     const sdkError = Object.assign(new Error("429 Rate limit reached"), {
       status: 429, headers: new Headers({ "retry-after": "7" }), code: "rate_limit_exceeded",
     });
-    expect(providerErrorFieldsOf(sdkError, NOW)).toEqual({ statusCode: 429, retryAfterMs: 7000, providerCode: "rate_limit_exceeded" });
+    expect(providerErrorFieldsOf(sdkError, NOW)).toEqual({ statusCode: 429, retryAfterMs: 7000, providerCode: "rate_limit_exceeded", rateLimit: "retry-after=7" });
     expect(providerErrorFieldsOf("a string")).toEqual({});
   });
 

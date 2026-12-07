@@ -24,6 +24,10 @@ const { awaitIdle, enqueueOp, pumpScheduler, resetScheduler } = await import("..
 const { registerAdapterForOp, resetCanonicalRuntime } = await import("../runtime.js");
 const { opCancel } = await import("../control-api.js");
 const { subscribeOpStream } = await import("../control-api.js");
+const { clearRateLimitLines, RATE_LIMIT_SPACING_MS } = await import("../../rate-limit-line.js");
+
+// Every op here runs on "test-model": one test's 429 must not hold the next one's ops in line.
+beforeEach(() => clearRateLimitLines());
 
 afterAll(() => {
   if (previousDataDir === undefined) delete process.env.LAX_DATA_DIR;
@@ -87,14 +91,15 @@ describe("the schedule", () => {
     expect(steps.reduce((a, b) => a + b, 0)).toBe(585_000);
   });
 
-  it("takes the provider's own wait as a floor under the step, never past 2 minutes", () => {
+  it("takes the provider's own wait as a floor under the step, and waits it in full", () => {
     const mid = () => 0.5;
     // A provider that asks for 1 s while it is down still gets 15/30/60 s.
     expect([1, 2, 3].map((attempt) => ladder.providerWaitMs("interactive", attempt, 1_000, mid))).toEqual([15_000, 30_000, 60_000]);
     expect(ladder.providerWaitMs("background", 1, 45_000, mid)).toBe(45_000);
     expect(ladder.providerWaitMs("background", 3, 45_000, mid)).toBe(60_000);
-    expect(ladder.providerWaitMs("interactive", 1, 30 * 60_000, mid)).toBe(PROVIDER_WAIT_CAP_MS);
-    // The jittered 120 s steps stay under the cap too.
+    // Cut to 2 minutes, a 5-minute wait sent every op back while the limit held (2026-12-07).
+    expect(ladder.providerWaitMs("background", 1, 5 * 60_000, mid)).toBe(5 * 60_000);
+    // The jittered 120 s steps stay under the cap.
     expect(ladder.providerWaitMs("background", 8, undefined, () => 0.999999)).toBe(PROVIDER_WAIT_CAP_MS);
     expect(PROVIDER_WAIT_CAP_MS).toBe(120_000);
   });
@@ -113,6 +118,40 @@ describe("the schedule", () => {
     const op = makeOp("interactive");
     op.canonical!.providerWait = { attempt: 1, of: 3, waitedMs: 120_000, reason: "rateLimit" };
     expect(ladder.planProviderWait(op, "rateLimit", 120_000)).toEqual({ kind: "exhausted", waits: 1, waitedMs: 120_000 });
+  });
+
+  it("ends at once, with when it lifts, a wait longer than the lane's whole budget", () => {
+    expect(ladder.planProviderWait(makeOp("interactive"), "rateLimit", 30 * 60_000))
+      .toEqual({ kind: "exhausted", waits: 0, waitedMs: 0, liftsInMs: 30 * 60_000 });
+    const background = makeOp("background");
+    expect(ladder.planProviderWait(background, "rateLimit", 5 * 60_000, () => 0.5)).toMatchObject({ kind: "wait", plan: { waitMs: 5 * 60_000 } });
+    expect(ladder.planProviderWait(background, "rateLimit", 3 * 60 * 60_000)).toMatchObject({ kind: "exhausted", liftsInMs: 3 * 60 * 60_000 });
+  });
+});
+
+// 2026-12-07: eight Opus agents of one build parked for the same two minutes
+// and came back in the same second, again and again, for an hour and forty
+// minutes. The model's line brings background ops back one at a time.
+describe("a 429 opens the model's line", () => {
+  const limited = (retryAfterMs: number) => ({ code: "http_429", message: "rate limited", retryable: false, statusCode: 429, retryAfterMs, rateLimit: "unified-status=rejected retry-after=30" });
+
+  it("background ops come back one at a time, RATE_LIMIT_SPACING_MS apart", () => {
+    const waits = [0, 1, 2].map(() => ladder.recoverProviderOutage(makeOp("background"), limited(30_000), nothing, () => 0.5)?.providerWait?.waitMs ?? 0);
+    expect(waits[0]).toBeGreaterThanOrEqual(60_000 - 50); // the cool-down: a minute at least
+    expect(waits[1] - waits[0]).toBeGreaterThanOrEqual(RATE_LIMIT_SPACING_MS - 50);
+    expect(waits[2] - waits[1]).toBeGreaterThanOrEqual(RATE_LIMIT_SPACING_MS - 50);
+  });
+
+  it("the chat never queues behind them: it waits only what the provider asked", () => {
+    ladder.recoverProviderOutage(makeOp("background"), limited(30_000), nothing, () => 0.5);
+    const chat = ladder.recoverProviderOutage(makeOp("interactive"), limited(30_000), nothing, () => 0.5);
+    expect(chat?.providerWait?.waitMs).toBe(30_000);
+  });
+
+  it("an op of another model is not held by it", () => {
+    ladder.recoverProviderOutage(makeOp("background"), limited(30_000), nothing, () => 0.5);
+    const other = ladder.recoverProviderOutage(makeOp("background", { model: "other-model" }), overloaded, nothing, () => 0.5);
+    expect(other?.providerWait?.waitMs).toBe(15_000);
   });
 });
 

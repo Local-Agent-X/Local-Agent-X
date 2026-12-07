@@ -51,6 +51,7 @@ import { sealDelegatedRuntime } from "../runtime-integrity.js";
 import { seedOpMessages } from "../chat-runner/seed-messages.js";
 import { collectMessages, mapStopReason } from "./collect-result.js";
 import { prepareCanonicalAgentPrompt, splitForChatThread } from "./prompt.js";
+import { waitForPlaceInLine } from "../../rate-limit-line.js";
 
 const logger = createLogger("canonical-loop.agent-runner");
 
@@ -123,6 +124,10 @@ async function prepareAgentSubmission(
   lane: OpLane,
   wallClockMs: number,
 ): Promise<{ preparedRuntime: Awaited<ReturnType<typeof resolveAgentProviderRuntime>>; contextPack: Op["contextPack"] } | null> {
+  if (options.signal?.aborted) return null;
+  // While the model is refusing with a rate limit, background work starts at
+  // its place in line instead of adding a call to the refusal (rate-limit-line.ts).
+  if (lane !== "interactive") await waitForPlaceInLine(options.model, options.signal);
   if (options.signal?.aborted) return null;
   const preparedRuntime = await resolveAgentProviderRuntime(options);
   await prepareCanonicalAgentPrompt(

@@ -193,6 +193,7 @@ Loose files at the root of `src/` (entry + cross-cutting surfaces).
 | `src/publish-operation-table.ts` | S |
 | `src/publish-operation.ts` | S |
 | `src/qualification-boot.ts` | S |
+| `src/rate-limit-line.ts` | S |
 | `src/rbac-agent-denials.ts` | S |
 | `src/rbac.ts` | M |
 | `src/reap-stale-procs.ts` | S |

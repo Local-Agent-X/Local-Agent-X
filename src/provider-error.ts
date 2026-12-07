@@ -7,7 +7,8 @@
 // Classifying the failure stays in resilience-policy.ts; this module only
 // reads the reply, or, when there was none, whether the connection was
 // refused on this machine. Everything it returns is a number, a flag or a
-// short identifier, never a header's raw value or a body, so nothing a secret
+// short identifier, never a body or a header's free text (a 429's rate-limit
+// summary keeps only status words, numbers and times), so nothing a secret
 // could ride in leaves here.
 
 import { isLoopbackAddress } from "./security/layer/ip-classification.js";
@@ -23,6 +24,10 @@ export interface ProviderErrorFields {
    *  (localhost, 127.0.0.0/8, ::1), so nothing is listening on this machine,
    *  a local runtime that is not running (connectionRefusedOnLoopback). */
   refusedOnLoopback?: boolean;
+  /** On a 429, which limit the provider says was hit, from its rate-limit
+   *  headers (rateLimitSummary): "unified-5h-status=rejected unified-5h-reset=...".
+   *  Logged by the recovery ladder, so a refusal can be traced to its limit. */
+  rateLimit?: string;
 }
 
 /** A fetch `Headers`, or a plain record of header names to values. */
@@ -228,6 +233,7 @@ function setFields(fields: ProviderErrorFields): ProviderErrorFields {
   if (typeof fields.retryAfterMs === "number") out.retryAfterMs = fields.retryAfterMs;
   if (typeof fields.providerCode === "string" && CODE_SHAPE.test(fields.providerCode)) out.providerCode = fields.providerCode;
   if (fields.refusedOnLoopback === true) out.refusedOnLoopback = true;
+  if (typeof fields.rateLimit === "string" && fields.rateLimit) out.rateLimit = fields.rateLimit.slice(0, RATE_LIMIT_SUMMARY_MAX);
   return out;
 }
 
@@ -262,9 +268,37 @@ export function connectionRefusedOnLoopback(error: unknown, depth = 0): boolean 
   return nested.some((inner) => connectionRefusedOnLoopback(inner, depth + 1));
 }
 
+/** A rate-limit header (Anthropic's, OpenAI's and the OpenAI-compatible ones', Retry-After). */
+const RATE_LIMIT_HEADER = /^(?:anthropic-ratelimit-|x-ratelimit-|retry-after)/;
+/** A value kept in the summary: a status word, a number or a time. Anything
+ *  else is left out, so no free text leaves this module. */
+const RATE_LIMIT_VALUE = /^[A-Za-z0-9_.:+-]{1,40}$/;
+const RATE_LIMIT_SUMMARY_MAX = 600;
+
+/**
+ * On a 429, the rate-limit headers as one line ("unified-5h-status=rejected
+ * unified-5h-reset=1797400000 retry-after=3600"), the vendor prefix dropped:
+ * which limit was spent and when it resets. Without it, a night of refusals
+ * on the owner's subscription could not be traced to a limit (pc-lights,
+ * 2026-12-07). Undefined for any other status, or when there are none.
+ */
+export function rateLimitSummary(status: number | undefined, headers: HeaderSource): string | undefined {
+  if (status !== 429) return undefined;
+  const parts: string[] = [];
+  for (const name of headerNames(headers).sort()) {
+    if (!RATE_LIMIT_HEADER.test(name)) continue;
+    const value = headerOf(headers, name)?.trim();
+    if (value && RATE_LIMIT_VALUE.test(value)) parts.push(`${name.replace(/^anthropic-ratelimit-|^x-ratelimit-/, "")}=${value}`);
+  }
+  return parts.length ? parts.join(" ").slice(0, RATE_LIMIT_SUMMARY_MAX) : undefined;
+}
+
 /** The fields of a reply that failed: its status, headers and body text. */
 export function providerErrorFields(status: number, headers: HeaderSource, body: string, now = Date.now()): ProviderErrorFields & { statusCode: number } {
-  return { ...setFields({ retryAfterMs: parseRetryAfter({ status, headers, message: body }, now), providerCode: providerErrorCode(body) }), statusCode: status };
+  return {
+    ...setFields({ retryAfterMs: parseRetryAfter({ status, headers, message: body }, now), providerCode: providerErrorCode(body), rateLimit: rateLimitSummary(status, headers) }),
+    statusCode: status,
+  };
 }
 
 /** The fields an error event already carries, for the layer that re-emits it. */
@@ -291,6 +325,7 @@ export function providerErrorFieldsOf(error: unknown, now = Date.now()): Provide
       : typeof e.code === "string" && status !== undefined ? e.code
         : error instanceof Error && typeof e.type === "string" && status !== undefined ? e.type : undefined,
     refusedOnLoopback: status === undefined && connectionRefusedOnLoopback(error),
+    rateLimit: typeof e.rateLimit === "string" ? e.rateLimit : rateLimitSummary(status, e.headers as HeaderSource),
   });
 }
 
@@ -300,6 +335,7 @@ export class ProviderHttpError extends Error implements ProviderErrorFields {
   readonly statusCode: number;
   readonly retryAfterMs?: number;
   readonly providerCode?: string;
+  readonly rateLimit?: string;
 
   constructor(message: string, fields: ProviderErrorFields & { statusCode: number }) {
     super(message);
@@ -307,5 +343,6 @@ export class ProviderHttpError extends Error implements ProviderErrorFields {
     this.statusCode = fields.statusCode;
     if (fields.retryAfterMs !== undefined) this.retryAfterMs = fields.retryAfterMs;
     if (fields.providerCode !== undefined) this.providerCode = fields.providerCode;
+    if (fields.rateLimit !== undefined) this.rateLimit = fields.rateLimit;
   }
 }

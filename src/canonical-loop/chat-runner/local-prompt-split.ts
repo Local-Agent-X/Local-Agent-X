@@ -77,6 +77,8 @@ export const HEAD_SECTION_IDS: ReadonlySet<string> = new Set([
   // A room's brief for its lead (rooms/room-lead.ts): changes only when the room does.
   "room-lead",
   "app-manifest",
+  // What this computer allows, in a code session (context/system-prompt-builder.ts): snapshotted per session.
+  "machine-facts",
   "agent-rules",
   "provider-hint",
   "tool-guidance",

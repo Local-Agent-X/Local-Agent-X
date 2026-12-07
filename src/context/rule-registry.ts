@@ -73,7 +73,8 @@ export type RuleId =
   | "memory-search-when-unknown"
   | "read-before-you-change"
   | "unverified-claim-is-a-hypothesis"
-  | "sequential-checklist-does-not-block-fanout";
+  | "sequential-checklist-does-not-block-fanout"
+  | "user-runs-their-own-life";
 
 export const RULES: Record<RuleId, Rule> = {
   // The `bash` tool runs POSIX sh even on Windows. Delivered three ways, so a
@@ -249,6 +250,18 @@ export const RULES: Record<RuleId, Rule> = {
     id: "sequential-checklist-does-not-block-fanout",
     summary: "A numbered checklist is for tracking, not a command to work items one at a time — independent pieces still get fanned out.",
     channels: [{ kind: "prompt-part", part: "core-identity/core-rules" }],
+  },
+
+  // Live failure 2026-12-06 (Codex gpt-6.2-sol): the owner said they'd mixed a
+  // vial they have used for months and would dose tomorrow; the model told them
+  // not to, repeated a generic FDA warning, apologized, then warned again.
+  // Nothing in the prompt said whose decision that was, so each provider fell
+  // back on its own caution. In config/agent-rules.md, which is `required`
+  // and never shed, so every provider and every window gets it.
+  "user-runs-their-own-life": {
+    id: "user-runs-their-own-life",
+    summary: "The user's choices about their own life are theirs: answer, don't persuade; a specific new risk is said once, then dropped.",
+    channels: [{ kind: "prompt-part", part: "agent-rules" }],
   },
 };
 

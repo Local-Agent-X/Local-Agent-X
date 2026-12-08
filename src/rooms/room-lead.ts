@@ -21,6 +21,7 @@ import type { ToolDefinition } from "../types.js";
 import { wrapExternalContent } from "../sanitize.js";
 import { listPersonalAgents } from "../agents/personal.js";
 import { AgentCatalog } from "../agents/catalog.js";
+import { builtInTemplateDefaults } from "../agent-store/template-defaults.js";
 import { toolsTagged } from "../tool-registry.js";
 import { operationIdOf, sessionIdOf } from "../tool-execution/internal-args.js";
 import { delegationFrom } from "../ops/delegation.js";
@@ -35,10 +36,18 @@ export function roomToolNamesFor(sessionId: string): string[] {
   return roomStore().ofChat(sessionId) ? toolsTagged("room") : [];
 }
 
-/** The roles the lead can bring in: the role templates, not the user's personal agents. */
+/** The roles the lead can bring in: the role templates, not the user's personal agents.
+ *  In a fixed order (built-ins as shipped, then the user's own by name), never
+ *  the catalog's newest-edited-first: built-ins are seeded a millisecond apart
+ *  or not, so that order moved between runs, and the brief is system prompt. */
 function roles(): Array<{ id: string; name: string; description: string }> {
   const personal = new Set(listPersonalAgents().map((a) => a.id));
-  return AgentCatalog.getInstance().list().filter((d) => !personal.has(d.id)).map(({ id, name, description }) => ({ id, name, description: description ?? "" }));
+  const shipped = builtInTemplateDefaults().map((d) => d.id);
+  const rank = (id: string) => (shipped.includes(id) ? shipped.indexOf(id) : shipped.length);
+  return AgentCatalog.getInstance().list()
+    .filter((d) => !personal.has(d.id))
+    .sort((a, b) => rank(a.id) - rank(b.id) || a.name.localeCompare(b.name))
+    .map(({ id, name, description }) => ({ id, name, description: description ?? "" }));
 }
 
 /** What the room's lead is told, in its system prompt, in a room's chat; null in any other chat. */

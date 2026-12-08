@@ -34,8 +34,8 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/chat-ws/` | 60 | 25 | L |  |
 | `src/agency/` | 58 | 41 | XL |  |
 | `src/tool-policy/` | 53 | 22 | L |  |
+| `src/agent-store/` | 46 | 8 | M | 1 |
 | `src/local-runtimes/` | 46 | 28 | XL |  |
-| `src/agent-store/` | 45 | 8 | M | 1 |
 | `src/threat/` | 43 | 13 | L |  |
 | `src/auth/` | 39 | 14 | L |  |
 | `src/broker-transport/` | 35 | 56 | XL | 1 |

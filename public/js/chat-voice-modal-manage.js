@@ -65,7 +65,7 @@ function openManageClonesModal() {
       // a previous rename ended up with garbage like "Jarvis* (trained)\n
       // 69970259a38c · ★ trained" stored as the name.
       const currentName = row.dataset.name || '';
-      const next = prompt('New name for "' + currentName + '":', currentName);
+      const next = await laxAskText('New name for "' + currentName + '":', currentName);
       if (next === null) return;
       const trimmed = next.trim();
       if (!trimmed || trimmed === currentName) return;

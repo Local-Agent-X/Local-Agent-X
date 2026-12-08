@@ -136,7 +136,7 @@ function reopen() {
 
 /** Save the agent as a role (routes/agents/role-from-agent.ts), named by the user. */
 async function saveAsRole(agent) {
-  const name = window.prompt('Name the role (it keeps ' + agent.name + '\u2019s instructions; ' + agent.name + ' stays as it is):', agent.name + ' role');
+  const name = await window.laxAskText('Name the role (it keeps ' + agent.name + '\u2019s instructions; ' + agent.name + ' stays as it is):', agent.name + ' role');
   if (!name || !name.trim()) return;
   try {
     const res = await apiFetch('/api/personal-agents/' + encodeURIComponent(agent.id) + '/save-as-role', {

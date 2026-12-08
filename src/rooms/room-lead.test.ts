@@ -73,6 +73,16 @@ describe("the room's lead", () => {
     expect(roomBrief("chat-plain")).toBeNull();
   });
 
+  it("lists the roles in the order they ship, whichever was edited last", () => {
+    const before = roomBrief("chat-lead-room")!;
+    // Newest-edited-first would now put Designer ahead of Researcher.
+    store.update("builtin-researcher", {});
+    store.update("builtin-designer", {});
+    const roleLine = (brief: string) => brief.split("\n").find((l) => l.includes("Roles you can bring in"));
+    expect(roleLine(roomBrief("chat-lead-room")!)).toBe(roleLine(before));
+    expect(roomBrief("chat-lead-room")).toMatch(/Roles you can bring in .*Researcher.*Designer/);
+  });
+
   it("asks several at once, fences each answer as its words, and brings an outside agent in", async () => {
     const result = await call("room_ask", { agents: ["Bob", "dotty"], request: "What do you need from the other for Saturday?" });
     expect(result.isError).toBeFalsy();

@@ -26,14 +26,17 @@ export interface AndroidFrameMessage { type: "lax:android-frame"; viewId: string
  *  sent once at boot: main opens a workspace file the user clicks from there,
  *  not from a guess of its own; no reply. */
 export interface WorkspaceRootMessage { type: "lax:workspace-root"; path: string }
+/** The agent started (true) or stopped (false) driving the real mouse and
+ *  keyboard: main shows or takes down the glow around every screen; no reply. */
+export interface ComputerControlMessage { type: "lax:computer-control"; active: boolean }
 
 export type ServerToMainMessage =
   | TrashItemRequest | ProbeAppRequest | CaptureScreenRequest
-  | RestartServerRequest | RelaunchAppRequest | AndroidFrameMessage | WorkspaceRootMessage;
+  | RestartServerRequest | RelaunchAppRequest | AndroidFrameMessage | WorkspaceRootMessage | ComputerControlMessage;
 
 export const SERVER_TO_MAIN_TYPES = [
   "lax:trash-item", "lax:probe-app", "lax:capture-screen", "lax:restart-server", "lax:relaunch-app", "lax:android-frame",
-  "lax:workspace-root",
+  "lax:workspace-root", "lax:computer-control",
 ] as const satisfies readonly ServerToMainMessage["type"][];
 
 // ── Main → server ─────────

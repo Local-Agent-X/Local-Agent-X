@@ -9,6 +9,7 @@ import {
 import { captureScreenInMain } from "./screen-capture-native";
 import { handleAndroidFrameMessage } from "./android-view";
 import { setWorkspaceRoot } from "./open-workspace-file";
+import { setControlGlow } from "./control-glow";
 import { isLoopbackAppUrl } from "./contract/loopback-app-url.js";
 import { isServerToMainMessage, type MainToServerMessage, type ProbeAppError, type ProbeAppReply, type ProbeAppRequest } from "./contract/ipc.js";
 
@@ -23,6 +24,8 @@ import { isServerToMainMessage, type MainToServerMessage, type ProbeAppError, ty
 //   - probe-app: loads a built app in an invisible BrowserWindow and reports
 //     runtime evidence (console errors, failed loads, blankness, optional
 //     screenshot) so the server can verify a build actually renders.
+//   - computer-control: the glow around every screen while the agent drives
+//     the mouse and keyboard (control-glow.ts).
 //   - workspace-root: where the workspace is, for opening the files the user
 //     clicks (open-workspace-file.ts).
 //   - lax:browser-*: drives the in-app browser view pool (lifecycle, navigate,
@@ -51,6 +54,8 @@ export function attachServerBridge(proc: ChildProcess, handlers: ServerBridgeHan
   const reply = (message: MainToServerMessage): void => {
     try { proc.send?.(message); } catch { /* child exited */ }
   };
+  // A server that dies mid-action never sends the "stopped": the glow goes with it.
+  proc.once("exit", () => setControlGlow(false));
   proc.on("message", async (msg: unknown) => {
     if (isBrowserBridgeMessage(msg as { type?: unknown })) {
       await handleBrowserBridgeMessage(proc, msg as Parameters<typeof handleBrowserBridgeMessage>[1]);
@@ -60,6 +65,9 @@ export function attachServerBridge(proc: ChildProcess, handlers: ServerBridgeHan
     switch (msg.type) {
       case "lax:android-frame":
         handleAndroidFrameMessage(msg);
+        return;
+      case "lax:computer-control":
+        setControlGlow(msg.active === true);
         return;
       case "lax:workspace-root":
         setWorkspaceRoot(msg.path);

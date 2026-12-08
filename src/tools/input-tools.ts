@@ -14,6 +14,7 @@
 
 import type { ToolDefinition, ToolResult } from "../types.js";
 import { collapseFamily } from "./shared/collapse-family.js";
+import { withControlGlow } from "./computer-control-glow.js";
 import {
   clickMouse, dragMouse, getMousePosition, getScreenGeometry, moveMouse, pressKeys, typeText,
   InputAbortError, InputPermissionError, InputUnsupportedError,
@@ -70,7 +71,7 @@ const moveTool: ToolDefinition = {
   async execute(args, signal) {
     try {
       const x = Number(args.x), y = Number(args.y);
-      await moveMouse(x, y, signal);
+      await withControlGlow(() => moveMouse(x, y, signal));
       return { content: `Moved cursor to (${x}, ${y}).` };
     } catch (e) { return fail(e); }
   },
@@ -97,7 +98,7 @@ const clickTool: ToolDefinition = {
       const y = args.y != null ? Number(args.y) : undefined;
       const button = asButton(args.button);
       const double = Boolean(args.double);
-      await clickMouse({ x, y, button, double }, signal);
+      await withControlGlow(() => clickMouse({ x, y, button, double }, signal));
       const at = x != null && y != null ? ` at (${x}, ${y})` : "";
       return { content: `${double ? "Double-" : ""}${button}-clicked${at}.` };
     } catch (e) { return fail(e); }
@@ -124,7 +125,7 @@ const dragTool: ToolDefinition = {
     try {
       const from = { x: Number(args.from_x), y: Number(args.from_y) };
       const to = { x: Number(args.to_x), y: Number(args.to_y) };
-      await dragMouse(from, to, asButton(args.button), signal);
+      await withControlGlow(() => dragMouse(from, to, asButton(args.button), signal));
       return { content: `Dragged from (${from.x}, ${from.y}) to (${to.x}, ${to.y}).` };
     } catch (e) { return fail(e); }
   },
@@ -145,7 +146,7 @@ const typeTool: ToolDefinition = {
   async execute(args, signal) {
     try {
       const text = String(args.text ?? "");
-      await typeText(text, signal);
+      await withControlGlow(() => typeText(text, signal));
       return { content: `Typed ${text.length} character${text.length === 1 ? "" : "s"}.` };
     } catch (e) { return fail(e); }
   },
@@ -169,7 +170,7 @@ const pressTool: ToolDefinition = {
     try {
       const keys = Array.isArray(args.keys) ? args.keys.map(String) : [];
       if (keys.length === 0) return { content: "No keys given to press.", isError: true };
-      await pressKeys(keys, signal);
+      await withControlGlow(() => pressKeys(keys, signal));
       return { content: `Pressed ${keys.join("+")}.` };
     } catch (e) { return fail(e); }
   },

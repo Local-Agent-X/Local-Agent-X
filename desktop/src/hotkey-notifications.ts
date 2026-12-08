@@ -8,6 +8,7 @@ import { ICON_PATH } from "./config";
 import { takeOverToastSound } from "./notification-sound";
 import { getSetting } from "./settings";
 import { panicAbortServer } from "./server-process";
+import { setControlGlow } from "./control-glow";
 import { bringToFront } from "./window";
 
 export function registerHotkey(toggleAction: () => void): void {
@@ -31,6 +32,7 @@ export function registerPanicHotkey(): void {
     globalShortcut.register(PANIC_HOTKEY, () => {
       console.warn("[desktop] PANIC hotkey — aborting run + disarming computer control");
       panicAbortServer();
+      setControlGlow(false);
       showNotification("Agent stopped", "The panic hotkey aborted the run and turned off computer control.");
     });
     console.log(`[desktop] Panic hotkey registered: ${PANIC_HOTKEY}`);

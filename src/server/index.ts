@@ -29,6 +29,7 @@ const bootLogger = createLogger("server.index");
 async function wireDesktopBridge(chatWs: Pick<ReturnType<typeof createHttpServer>["chatWs"], "getActiveChats" | "stopChat">): Promise<void> {
   const { registerDesktopPanicHandler, desktopAnnounceWorkspaceRoot } = await import("../desktop-bridge.js");
   const { disarmComputerControl } = await import("../computer-control.js");
+  const { endControlGlow } = await import("../tools/computer-control-glow.js");
   // Main opens the workspace files the user clicks from here (no reply).
   desktopAnnounceWorkspaceRoot(workspaceRoot());
   // Desktop panic hotkey (main → lax:panic-abort): the one reliable way to halt
@@ -37,6 +38,7 @@ async function wireDesktopBridge(chatWs: Pick<ReturnType<typeof createHttpServer
   registerDesktopPanicHandler(() => {
     const active = chatWs.getActiveChats();
     for (const sid of active) chatWs.stopChat(sid);
+    endControlGlow();
     // Both switches are off in the running config before this call returns;
     // the saves and the broadcast to open tabs follow.
     void disarmComputerControl().catch((e) => bootLogger.error(`[panic] disarm failed: ${(e as Error).message}`));

@@ -1,0 +1,150 @@
+/**
+ * Takes model-written rules for how to treat the user out of memory saved
+ * before the write gate refused them (conduct-rule.ts, write-safely.ts).
+ *
+ * The gate stops new ones; this cleans what is already stored on every
+ * install, and what sync brings in from a machine on an older version (sync
+ * writes past the gate). 2026-12-07: the owner's memory still held "Keep
+ * medical safety framing: … do not prescribe peptide dosing" inside a vial
+ * note, and every chat that recalled it lectured them about their own
+ * routine. The owner's call: clean it for every user, not only this one.
+ *
+ * A rule the user asked for stays: one whose words a message of theirs backs
+ * (supportedBy, the promotion gate's test), or a fact whose record says the
+ * user told the agent so (isUserReported). Everything else in the text stays
+ * too; only the rule's clauses go.
+ *
+ * - A fact is replaced by a copy without the rule (same kind, entities,
+ *   origin and dates), and the old one stays as history naming it, so sync
+ *   carries the change and undo can restore it. A fact that was only a rule
+ *   ends with no replacement. Both through invalidateFact's "conduct-rule"
+ *   check.
+ * - A memory file is rewritten without the rule, its old version kept in
+ *   `.history/`. Entity pages (rebuilt from facts), session summaries (their
+ *   agent lines never reach recall) and project briefs (the assistant's own
+ *   working notes) are left alone.
+ *
+ * Zero model calls: a regex over live facts and memory files, with a text
+ * search of past user messages only for a line that holds a rule.
+ */
+import type Database from "better-sqlite3";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { join, relative } from "node:path";
+import { conductRuleIn, withoutConductRules } from "./conduct-rule.js";
+import { userWordsOf } from "./retrieval-format.js";
+import { supportedBy } from "./promotion-gate.js";
+import { isUserReported } from "./fact-provenance-label.js";
+import { invalidateFact } from "./index-facts-invalidate.js";
+import { withFactActor } from "./fact-events.js";
+import { linkFact } from "./fact-links.js";
+import { rowToFact } from "./utils.js";
+import { rewriteMemoryFileKeepingHistory } from "./write-safely.js";
+import type { RetainedFact } from "./types.js";
+import { createLogger } from "../logger.js";
+
+const logger = createLogger("memory.conduct-rule-sweep");
+
+/** Past messages searched for the user's own words behind a rule. */
+const MESSAGES_SEARCHED = 200;
+
+/** The user asked for `rule`: a message of theirs, as indexed from past
+ *  chats, backs its words. */
+export function userAskedFor(db: InstanceType<typeof Database>, hasFts: boolean, rule: string): boolean {
+  const words = [...new Set(rule.toLowerCase().match(/[a-z]{4,}/g) ?? [])];
+  if (words.length === 0) return false;
+  const rows = (hasFts
+    ? db.prepare("SELECT c.text FROM chunks_fts JOIN chunks c ON c.id = chunks_fts.rowid WHERE chunks_fts MATCH ? ORDER BY rank LIMIT ?")
+      .all(words.map((w) => `"${w}"`).join(" OR "), MESSAGES_SEARCHED)
+    : db.prepare("SELECT text FROM chunks WHERE text LIKE ? LIMIT ?")
+      .all(`%${words.reduce((a, b) => (b.length > a.length ? b : a))}%`, MESSAGES_SEARCHED)) as Array<{ text: string }>;
+  return rows.some((r) => {
+    const said = userWordsOf(r.text);
+    return !!said && supportedBy(said, rule);
+  });
+}
+
+export interface ConductFactSweep {
+  /** Facts ended, each with the copy that replaced it (none when the fact was only a rule). */
+  ended: Array<{ fact: RetainedFact; replacement?: RetainedFact }>;
+}
+
+/** Copy fact `id` with `content` in place of its text, or the live fact that
+ *  already says exactly that. */
+function copyWithContent(db: InstanceType<typeof Database>, hasFts: boolean, id: number, content: string): number {
+  const old = db.prepare("SELECT kind, entities FROM facts WHERE id = ?").get(id) as { kind: string; entities: string };
+  const same = db.prepare("SELECT id FROM facts WHERE kind = ? AND content = ? AND entities = ? AND valid_to IS NULL")
+    .get(old.kind, content, old.entities) as { id: number } | undefined;
+  if (same) return same.id;
+  const newId = db.prepare(
+    `INSERT INTO facts (kind, content, entities, confidence, evidence_for, evidence_against, source_file, source_line,
+       timestamp, last_updated, valid_from, provenance, occurred_at, source_message_id)
+     SELECT kind, ?, entities, confidence, evidence_for, evidence_against, source_file, source_line,
+       timestamp, ?, valid_from, provenance, occurred_at, source_message_id FROM facts WHERE id = ?`,
+  ).run(content, Date.now(), id).lastInsertRowid as number;
+  linkFact(db, hasFts, newId, content, JSON.parse(old.entities || "[]") as string[]);
+  return newId;
+}
+
+/** Take the rules out of every live fact that holds one the user did not ask for. */
+export function sweepConductRuleFacts(db: InstanceType<typeof Database>, hasFts: boolean): ConductFactSweep {
+  const result: ConductFactSweep = { ended: [] };
+  const live = db.prepare("SELECT id, content, provenance, source_file FROM facts WHERE valid_to IS NULL")
+    .all() as Array<{ id: number; content: string; provenance: string | null; source_file: string }>;
+  const factById = db.prepare("SELECT * FROM facts WHERE id = ?");
+  for (const row of live) {
+    if (conductRuleIn(row.content) === undefined) continue;
+    if (isUserReported({ provenance: row.provenance, sourceFile: row.source_file })) continue;
+    const cleaned = withoutConductRules(row.content, (rule) => userAskedFor(db, hasFts, rule));
+    if (cleaned.removed.length === 0) continue;
+    const rest = cleaned.text.trim();
+    withFactActor(db, "conduct-rule-sweep", () => {
+      const replacedBy = /\w{3}/.test(rest) ? copyWithContent(db, hasFts, row.id, rest) : undefined;
+      const ended = invalidateFact(db, row.id, {
+        by: "conduct-rule",
+        reason: `took out a model-written rule for how to treat the user: ${cleaned.removed.join(" ")}`,
+        replacedBy,
+      });
+      if (!ended) return;
+      logger.info(`[memory] fact #${row.id}: took out "${cleaned.removed.join(" ")}"${replacedBy ? ` (now #${replacedBy})` : ""}`);
+      result.ended.push({
+        fact: rowToFact(factById.get(row.id) as Record<string, unknown>),
+        replacement: replacedBy ? rowToFact(factById.get(replacedBy) as Record<string, unknown>) : undefined,
+      });
+    });
+  }
+  return result;
+}
+
+/** Folders under the memory dir the file sweep leaves alone (see the header). */
+const LEFT_ALONE = [join("bank", "entities"), "session-summaries", "projects"];
+
+function memoryFiles(dir: string, root: string): string[] {
+  if (!existsSync(dir)) return [];
+  const out: string[] = [];
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    if (entry.name.startsWith(".")) continue;
+    const path = join(dir, entry.name);
+    if (entry.isDirectory()) {
+      if (!LEFT_ALONE.includes(relative(root, path))) out.push(...memoryFiles(path, root));
+    } else if (entry.name.endsWith(".md")) {
+      out.push(path);
+    }
+  }
+  return out;
+}
+
+/** Take the rules the user did not ask for out of every memory file under
+ *  `memoryDir`. Returns each rewritten file with what was taken out. */
+export function sweepConductRuleFiles(memoryDir: string, userAsked: (rule: string) => boolean): Array<{ file: string; removed: string[] }> {
+  const changed: Array<{ file: string; removed: string[] }> = [];
+  for (const file of memoryFiles(memoryDir, memoryDir)) {
+    const text = readFileSync(file, "utf-8");
+    if (conductRuleIn(text) === undefined) continue;
+    const cleaned = withoutConductRules(text, userAsked);
+    if (cleaned.removed.length === 0) continue;
+    rewriteMemoryFileKeepingHistory(file, cleaned.text);
+    logger.info(`[memory] ${relative(memoryDir, file)}: took out "${cleaned.removed.join(" ")}"`);
+    changed.push({ file, removed: cleaned.removed });
+  }
+  return changed;
+}

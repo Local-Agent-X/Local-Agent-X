@@ -27,6 +27,7 @@ import { userNameIn } from "../profile-name.js";
 export abstract class MemoryFactsBase {
   protected abstract db: InstanceType<typeof Database>;
   protected abstract entitiesDir: string;
+  protected abstract memoryDir: string;
   protected abstract dirty: boolean;
   protected abstract hasFts: boolean;
   protected abstract reindexThroughUniversal(
@@ -255,6 +256,18 @@ export abstract class MemoryFactsBase {
     const r = await sweepSupersededFacts(this.db, this.hasFts, (content, candidates) => resolveFact(content, candidates), budget, this.userNames());
     this.refreshEntityPages([...r.ended, ...r.replacing]);
     return { examined: r.examined, replaced: r.ended.length, backlogLeft: r.backlogLeft };
+  }
+
+  /** Take model-written rules for how to treat the user out of live facts and
+   *  memory files (conduct-rule-sweep.ts), and rebuild the pages of the facts
+   *  it changed. */
+  async sweepConductRules(): Promise<{ facts: number; files: number }> {
+    const { sweepConductRuleFacts, sweepConductRuleFiles, userAskedFor } = await import("../conduct-rule-sweep.js");
+    const r = sweepConductRuleFacts(this.db, this.hasFts);
+    this.refreshEntityPages(r.ended.flatMap((e) => (e.replacement ? [e.fact, e.replacement] : [e.fact])));
+    const files = sweepConductRuleFiles(this.memoryDir, (rule) => userAskedFor(this.db, this.hasFts, rule));
+    if (files.length > 0) this.dirty = true;
+    return { facts: r.ended.length, files: files.length };
   }
 
   // ── Reflect ──

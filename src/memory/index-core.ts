@@ -37,7 +37,7 @@ export const SEARCH_SYNC_WAIT_MS = 1_500;
 export class MemoryIndex extends MemoryFactsBase {
   protected db: InstanceType<typeof Database>;
   private dataDir: string;
-  private memoryDir: string;
+  protected memoryDir: string;
   private bankDir: string;
   protected entitiesDir: string;
   private config: MemoryConfig;

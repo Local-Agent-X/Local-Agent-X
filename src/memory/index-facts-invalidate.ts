@@ -4,6 +4,7 @@ import { isUserReported, standsAsHigh } from "./fact-provenance-label.js";
 import { tokenizeStrict } from "./text-utils.js";
 import { namesSameSubject } from "./same-subject.js";
 import { withFactActor } from "./fact-events.js";
+import { conductRuleIn } from "./conduct-rule.js";
 
 const logger = createLogger("memory.index-facts");
 
@@ -15,8 +16,11 @@ const logger = createLogger("memory.index-facts");
  *  the harness wrote, so it is not the user's say-so. "user": the user, in
  *  their own controls (undo, an explicit request handled in code). "repeat":
  *  the repeat sweep ending a statement an older current fact already says
- *  (fact-repeats.ts); `replacedBy` names that older fact. */
-export type InvalidationActor = "agent" | "resolver" | "background" | "user" | "repeat";
+ *  (fact-repeats.ts); `replacedBy` names that older fact. "conduct-rule": the
+ *  sweep taking out a model-written rule for how to treat the user
+ *  (conduct-rule-sweep.ts); `replacedBy`, when there is one, is the same fact
+ *  without the rule. */
+export type InvalidationActor = "agent" | "resolver" | "background" | "user" | "repeat" | "conduct-rule";
 
 /** The statement a resolver judged to replace an existing fact: its origin,
  *  when it was said (its event date when known, else when it was saved), and
@@ -94,6 +98,24 @@ export function repeatMayEnd(db: InstanceType<typeof Database>, id: number, kept
     && standsAsHigh({ provenance: kept.provenance, sourceFile: kept.source_file }, { provenance: ended.provenance, sourceFile: ended.source_file });
 }
 
+/**
+ * Whether fact `id` may be ended for holding a rule for how to treat the user:
+ * the fact holds one (conduct-rule.ts), the record does not say the user told
+ * the agent this, and its replacement, if any, keeps every clause it has from
+ * the fact, so only text is taken out, never changed or added.
+ */
+export function conductRuleMayEnd(db: InstanceType<typeof Database>, id: number, replacedBy: number | undefined): boolean {
+  const read = db.prepare("SELECT content, provenance, source_file FROM facts WHERE id = ?");
+  type Row = { content: string; provenance: string | null; source_file: string };
+  const fact = read.get(id) as Row | undefined;
+  if (!fact || conductRuleIn(fact.content) === undefined) return false;
+  if (isUserReported({ provenance: fact.provenance, sourceFile: fact.source_file })) return false;
+  if (replacedBy === undefined) return true;
+  const replacement = read.get(replacedBy) as Row | undefined;
+  return !!replacement && replacement.content.split(/(?<=[.!?;:])\s+/)
+    .every((clause) => fact.content.includes(clause.trim().replace(/[.;:,]$/, "")));
+}
+
 /** Every end of a fact passes here, and the rules for who may end what are
  *  checked here, not by each caller. */
 /** How many facts are current and how many ended. Ended facts are history and
@@ -119,6 +141,10 @@ export function invalidateFact(
   }
   if (opts.by === "repeat" && !repeatMayEnd(db, id, opts.replacedBy)) {
     logger.info(`[memory] fact #${id} is not a repeat of #${opts.replacedBy}: ${opts.reason ?? ""}`);
+    return false;
+  }
+  if (opts.by === "conduct-rule" && !conductRuleMayEnd(db, id, opts.replacedBy)) {
+    logger.info(`[memory] fact #${id} is not a model-written rule to take out: ${opts.reason ?? ""}`);
     return false;
   }
   if (opts.by === "background" && !backgroundMayEnd(db, id)) {

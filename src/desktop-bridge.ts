@@ -227,6 +227,15 @@ export function desktopAnnounceWorkspaceRoot(path: string): boolean {
   catch (e) { logger.warn(`[bridge] workspace-root send failed: ${(e as Error).message}`); return false; }
 }
 
+/** Fire-and-forget: tell Electron main the agent started or stopped driving
+ *  the mouse and keyboard, so it shows or takes down the screen glow
+ *  (desktop/src/control-glow.ts). Paced by src/tools/computer-control-glow.ts. */
+export function desktopSignalComputerControl(active: boolean): boolean {
+  if (!desktopBridgeAvailable()) return false;
+  try { send({ type: "lax:computer-control", active }); return true; }
+  catch (e) { logger.warn(`[bridge] computer-control send failed: ${(e as Error).message}`); return false; }
+}
+
 /** Fire-and-forget: push one Android device frame to Electron main
  *  (desktop/src/android-view.ts), which relays it to the renderer canvas
  *  sink. No reply — src/android/frame-stream.ts calls this every polled

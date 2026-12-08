@@ -51,7 +51,9 @@ function normalizedWords(text: string): string[] {
     .filter((word) => word.length > 1 && !stop.has(word));
 }
 
-function supportedBy(span: string, proposed: string): boolean {
+/** At least 60% of `proposed`'s words, and every number in it, are in `span`:
+ *  the user's words back it. */
+export function supportedBy(span: string, proposed: string): boolean {
   const evidence = new Set(normalizedWords(span));
   const claims = normalizedWords(proposed);
   if (claims.length === 0) return false;

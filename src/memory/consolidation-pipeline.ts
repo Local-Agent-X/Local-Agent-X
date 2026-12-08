@@ -10,6 +10,9 @@
  *                    as a repeat of it (fact-repeats.ts). Zero-LLM, bounded.
  *      supersede   — stored facts end the older facts they make stale, kept as
  *                    history (supersede-sweep.ts). LLM, bounded per run.
+ *      conduct     — model-written rules for how to treat the user are taken
+ *                    out of stored facts and memory files (conduct-rule-sweep.ts).
+ *                    Zero-LLM; on unless turned off.
  *   4. reflect     — rebuild entity pages from the Facts DB + opinion confidence.
  *
  * These were previously invoked from three scattered places (memory-bg, the
@@ -37,6 +40,8 @@ export interface ConsolidationOptions {
   repeats?: number;
   /** Present → run the supersede sweep over this many stored facts. Absent → skip it. */
   supersede?: number;
+  /** Take model-written rules for how to treat the user out of memory (default true). */
+  conductRules?: boolean;
   /** Run reflect (default true / 7 days). A number sets the lookback days. */
   reflect?: boolean | number;
   /** Ingest operational failures from the action ledger (default true; zero-LLM). */
@@ -48,6 +53,7 @@ export interface ConsolidationSummary {
   consolidation?: ConsolidationReport;
   repeats?: { examined: number; ended: number; backlogLeft: boolean };
   supersession?: { examined: number; replaced: number; backlogLeft: boolean };
+  conductRules?: { facts: number; files: number };
   reflection?: { entitiesUpdated: string[]; opinionsUpdated: number };
   operational?: { ingested: number; scanned: number };
   elapsedMs: number;
@@ -80,6 +86,11 @@ export async function runConsolidation(
     summary.supersession = await memory.sweepSupersededFacts(opts.supersede);
   }
 
+  // Before reflect, so the pages it rebuilds no longer show the rules.
+  if (opts.conductRules !== false) {
+    summary.conductRules = await memory.sweepConductRules();
+  }
+
   if (opts.reflect !== false) {
     const sinceDays = typeof opts.reflect === "number" ? opts.reflect : 7;
     summary.reflection = await memory.reflect(sinceDays);
@@ -95,6 +106,7 @@ export async function runConsolidation(
     `[consolidation] extract=${summary.extraction?.factsExtracted ?? "-"} ` +
     `merged=${summary.consolidation?.mergedCount ?? "-"} ` +
     `replaced=${summary.supersession ? `${summary.supersession.replaced}/${summary.supersession.examined}` : "-"} ` +
+    `conductRules=${summary.conductRules ? `${summary.conductRules.facts}f/${summary.conductRules.files}files` : "-"} ` +
     `reflectEntities=${summary.reflection?.entitiesUpdated.length ?? "-"} ` +
     `opIngested=${summary.operational?.ingested ?? "-"} ` +
     `${summary.elapsedMs}ms`,

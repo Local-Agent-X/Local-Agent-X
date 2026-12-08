@@ -48,3 +48,39 @@ export function newConductRule(next: string, before: string): string | undefined
   }
   return undefined;
 }
+
+const SENTENCES = /(?<=[.!?])\s+/;
+const CLAUSES = /(?<=[.!?;:])\s+/;
+
+/**
+ * `text` with its rules for how to treat the user taken out, line by line, for
+ * the sweep that cleans what was saved before the write gate (conduct-rule-sweep.ts).
+ * A sentence holding such a rule loses every clause that opens as an
+ * imperative, since a rule's lead-in ("Keep medical safety framing:") and its
+ * parts are imperatives too; the facts around it stay. `keep` spares a rule the
+ * user asked for in their own words. A line left with nothing is dropped.
+ */
+export function withoutConductRules(text: string, keep: (rule: string) => boolean = () => false): { text: string; removed: string[] } {
+  const removed: string[] = [];
+  const lines: string[] = [];
+  for (const line of text.split("\n")) {
+    const marker = /^[\s\-*•>]*/.exec(line)![0];
+    const body = line.slice(marker.length);
+    const sentences = body.split(SENTENCES).map((sentence) => {
+      const rule = conductRuleIn(sentence);
+      if (rule === undefined || keep(rule)) return sentence;
+      const kept: string[] = [];
+      for (const clause of sentence.split(CLAUSES)) {
+        if (!IMPERATIVE.test(clause.trim())) { kept.push(clause); continue; }
+        // A lead-in ("Guidance given:") goes with what it introduced.
+        if (kept.length > 0 && kept[kept.length - 1].trim().endsWith(":")) removed.push(kept.pop()!.trim());
+        removed.push(clause.trim());
+      }
+      // A kept fact that led into the rule ends where the rule began.
+      return kept.join(" ").replace(/[;:,]$/, ".");
+    }).filter((sentence) => /\w/.test(sentence));
+    if (sentences.length === 0 && /\w/.test(body)) continue;
+    lines.push(marker + sentences.join(" ").replace(/\s+$/, ""));
+  }
+  return { text: lines.join("\n"), removed };
+}

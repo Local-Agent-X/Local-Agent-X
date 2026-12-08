@@ -194,6 +194,14 @@ function snapshotBeforeOverwrite(target: string, incoming: string): void {
   }
 }
 
+/** Rewrite a memory file that only loses text (conduct-rule-sweep.ts takes
+ *  rules out), keeping the old version in `.history/`. Nothing is added, so
+ *  there is nothing for the gate chain to check. */
+export function rewriteMemoryFileKeepingHistory(target: string, content: string): void {
+  snapshotBeforeOverwrite(target, content);
+  atomicWriteFileSync(target, content);
+}
+
 /**
  * Never lose a fact a profile write couldn't fit. Called by the UNATTENDED
  * profile writers (end-of-turn, auto-extract) once dedupe + compaction have

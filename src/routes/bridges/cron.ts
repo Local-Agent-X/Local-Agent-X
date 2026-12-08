@@ -6,6 +6,7 @@ import { MISSIONS_CHANGED_FRAME } from "../../cron/mission-changes.js";
 import { isImageEngine } from "../../tools/image-tools/image-engine.js";
 import { parseSecretPlan, type SecretPlanPair } from "../../cron/job-secret-plan.js";
 import type { CronJobOptions } from "../../cron/cron-service.js";
+import { parseAllowedTools } from "../../cron/job-tool-limit.js";
 
 /** Check a job body's image engine, browser choice and key plan, and put each
  *  in the form the service stores; why one is not valid, or null. An empty
@@ -16,6 +17,12 @@ function normalizeMissionBody(body: Record<string, unknown>): string | null {
   if (body.useSignedInBrowser !== undefined && typeof body.useSignedInBrowser !== "boolean") return "useSignedInBrowser must be true or false";
   if (body.imageEngine === "") body.imageEngine = undefined;
   if (body.useSignedInBrowser === false) body.useSignedInBrowser = undefined;
+  // A tool limit: [] clears it back to every tool (job-tool-limit.ts).
+  if (body.allowedTools !== undefined) {
+    const limit = parseAllowedTools(body.allowedTools);
+    if ("error" in limit) return limit.error;
+    body.allowedTools = limit.tools;
+  }
   if (body.secretPlan === undefined) return null;
   const parsed = parseSecretPlan(body.secretPlan);
   if ("error" in parsed) return parsed.error;
@@ -23,7 +30,7 @@ function normalizeMissionBody(body: Record<string, unknown>): string | null {
   return null;
 }
 
-type MissionBody = { provider?: string; model?: string; profile?: string; imageEngine?: unknown; useSignedInBrowser?: unknown; secretPlan?: unknown };
+type MissionBody = { provider?: string; model?: string; profile?: string; imageEngine?: unknown; useSignedInBrowser?: unknown; secretPlan?: unknown; allowedTools?: unknown };
 
 /** The options a new job is created with, from a checked body. Saving the
  *  Missions page is the user's approval of its key plan: no card. */
@@ -33,6 +40,7 @@ function missionOptions(body: MissionBody, tz: string | undefined): CronJobOptio
     ...(isImageEngine(body.imageEngine) ? { imageEngine: body.imageEngine } : {}),
     ...(body.useSignedInBrowser === true ? { useSignedInBrowser: true } : {}),
     ...(Array.isArray(body.secretPlan) ? { secretPlan: body.secretPlan as SecretPlanPair[] } : {}),
+    ...(Array.isArray(body.allowedTools) ? { allowedTools: body.allowedTools as string[] } : {}),
   };
 }
 

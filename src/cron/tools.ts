@@ -13,6 +13,13 @@ import { blocked } from "../tools/result-helpers.js";
 import { agentMissionRefusal } from "./job-authority.js";
 import { grantSecretPlanFromChat, SECRET_PLAN_PARAMETER } from "./secret-plan-card.js";
 import { inboxAgentNote } from "../inbox/producers.js";
+import { parseAllowedTools } from "./job-tool-limit.js";
+
+const ALLOWED_TOOLS_PARAMETER = {
+  type: "array",
+  items: { type: "string" },
+  description: "Optional: the only tools the job's runs may use, by exact name (e.g. [\"read\", \"email_read\", \"email_move\", \"notify_user\"]). The app offers only these and refuses any other call. You may set a limit or shorten one; only the user can add a tool to it or remove it.",
+} as const;
 
 /** How a mission tells the user something at run time: the line every mission
  *  prompt that should reach the user is written to use (mission_schedule_create). */
@@ -109,6 +116,7 @@ export function createCronTools(cron: CronService): ToolDefinition[] {
           timezone: { type: "string", description: "Optional IANA timezone the cron expression runs in (e.g. 'America/New_York', 'Europe/London'). Omit for the server's local time. Ignored for fixed intervals. If the user gives a clock time (e.g. '9am daily'), set this to their timezone so it fires at their local time." },
           secrets: SECRET_PLAN_PARAMETER,
           once: { type: "boolean", description: "Run one time only, then switch the mission off, keeping its report (a reminder or a report for a date). Default: recurring." },
+          allowed_tools: ALLOWED_TOOLS_PARAMETER,
         },
         required: ["name", "schedule", "prompt"],
       },
@@ -117,11 +125,13 @@ export function createCronTools(cron: CronService): ToolDefinition[] {
         const schedule = String(args.schedule);
         const prompt = String(args.prompt);
         // A name already in use rewrites that mission's schedule and prompt (CronService.create).
-        const refusal = agentMissionRefusal({ schedule, prompt }, cron.list().find((j) => j.name === name));
+        const limit = parseAllowedTools(args.allowed_tools);
+        if ("error" in limit) return { content: limit.error, isError: true };
+        const refusal = agentMissionRefusal({ schedule, prompt, ...(limit.tools ? { allowedTools: limit.tools } : {}) }, cron.list().find((j) => j.name === name));
         if (refusal) return refused(refusal);
         const tz = typeof args.timezone === "string" && args.timezone.trim() ? args.timezone.trim() : undefined;
         const once = args.once === true;
-        const job = cron.create(name, schedule, prompt, undefined, { tz, ...(once ? { once } : {}) });
+        const job = cron.create(name, schedule, prompt, undefined, { tz, ...(once ? { once } : {}), ...(limit.tools ? { allowedTools: limit.tools } : {}) });
         const keys = await grantSecretPlanFromChat(cron, job, args.secrets, args, "mission_schedule_create");
         const when = job.once ? `runs once at ${job.schedule}, then switches itself off` : `runs every ${job.schedule}`;
         return { content: `Created job "${job.name}" (${job.id}) — ${when}${job.tz ? ` (${job.tz})` : ""}${keys}` };
@@ -153,17 +163,23 @@ export function createCronTools(cron: CronService): ToolDefinition[] {
           prompt: { type: "string", description: "New prompt that the agent will execute each run (optional)" },
           timezone: { type: "string", description: "New IANA timezone for the cron expression (optional, e.g. 'America/New_York'). Pass an empty string to clear it back to server local time." },
           secrets: SECRET_PLAN_PARAMETER,
+          allowed_tools: ALLOWED_TOOLS_PARAMETER,
         },
         required: ["id"],
       },
       async execute(args) {
-        const updates: Record<string, string> = {};
+        const updates: Record<string, unknown> = {};
         if (typeof args.name === "string") updates.name = args.name;
         if (typeof args.schedule === "string") updates.schedule = args.schedule;
         if (typeof args.prompt === "string") updates.prompt = args.prompt;
         if (typeof args.timezone === "string") updates.tz = args.timezone.trim();
+        if (args.allowed_tools !== undefined) {
+          const limit = parseAllowedTools(args.allowed_tools);
+          if ("error" in limit) return { content: limit.error, isError: true };
+          updates.allowedTools = limit.tools ?? [];
+        }
         if (Object.keys(updates).length === 0 && args.secrets === undefined) {
-          return { content: "No fields to update. Provide name, schedule, prompt, timezone, or secrets.", isError: true };
+          return { content: "No fields to update. Provide name, schedule, prompt, timezone, allowed_tools, or secrets.", isError: true };
         }
         const found = findJob(cron, args.id);
         if (!found) return notFound(args.id);
@@ -177,7 +193,7 @@ export function createCronTools(cron: CronService): ToolDefinition[] {
         }
         if (!job) return notFound(args.id);
         const keys = await grantSecretPlanFromChat(cron, job, args.secrets, args, "mission_schedule_update");
-        const changed = Object.keys(updates).map(k => k === "tz" ? "timezone" : k).join(", ");
+        const changed = Object.keys(updates).map(k => k === "tz" ? "timezone" : k === "allowedTools" ? "allowed tools" : k).join(", ");
         return { content: `Updated mission "${job.name}"${changed ? ` (${changed})` : ""}.${keys}` };
       },
     },

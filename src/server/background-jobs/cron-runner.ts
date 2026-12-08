@@ -19,6 +19,8 @@ import { CRON_SYSTEM_PROMPT } from "./prompts.js";
 import { deniedInContext } from "../../tool-registry.js";
 import { stripCronPreamble, stripSaveInstructions } from "./prompt-cleaning.js";
 import { setSessionProfile, clearSessionProfile } from "../../autonomy/profile-store.js";
+import { setSessionAllowedTools, clearSessionAllowedTools } from "../../session/policy.js";
+import { jobToolLimit, limitJobTools } from "../../cron/job-tool-limit.js";
 import { registerSessionOwner, clearSessionOwner, jobBrowserProfile, setJobExistsCheck } from "../../browser/session-owner-registry.js";
 import { broadcastAll } from "../../chat-ws/index.js";
 import { broadcastMissionChanges } from "../../cron/mission-changes.js";
@@ -140,7 +142,10 @@ export function registerCronRunner(deps: CronRunnerDeps): void {
     // (`deniedIn.cron`) are not offered, and the security layer refuses the
     // call if one is named anyway. Writes and shell answer to the same rules as
     // a delegated agent's (security/layer WORKER_CONTEXTS), in the job's folder.
-    const cronTools = prepared.tools.filter(t => !deniedInContext(t.name, "cron"));
+    // A job with a tool limit (CronJob.allowedTools) is offered only those
+    // tools, and its session refuses any other call (set below).
+    const cronTools = limitJobTools(prepared.tools.filter(t => !deniedInContext(t.name, "cron")), jobMeta);
+    const toolLimit = jobToolLimit(jobMeta);
     const missionDir = missionFolder(config.workspace, jobMeta?.name, jobId);
     mkdirSync(missionDir, { recursive: true });
     const workspace = provisionAgentWorkspace({
@@ -176,6 +181,9 @@ export function registerCronRunner(deps: CronRunnerDeps): void {
       // engine off their call's session, and the browser opens on the job's own
       // profile (no saved logins) unless the user let it use theirs.
       if (jobMeta?.profile) setSessionProfile(sessionId, jobMeta.profile);
+      // The tool limit holds at dispatch too: a call by name, or one loaded
+      // through tool_search, to a tool outside it is refused (session/policy.ts).
+      if (toolLimit) setSessionAllowedTools(sessionId, new Set(toolLimit));
       if (jobMeta?.imageEngine) setSessionImageEngine(sessionId, jobMeta.imageEngine);
       registerSessionOwner(sessionId, { browserProfile: jobBrowserProfile(jobId, jobMeta?.useSignedInBrowser) });
       result = await runAgentViaCanonical(wrappedPrompt, [], {
@@ -199,6 +207,7 @@ export function registerCronRunner(deps: CronRunnerDeps): void {
     } finally {
       cronService.unregisterRunAbort(jobId);
       clearSessionProfile(sessionId);
+      if (toolLimit) clearSessionAllowedTools(sessionId);
       clearSessionImageEngine(sessionId);
       // The run's browser goes with the run: its profile persists on disk, the
       // view does not outlive the session that drove it.

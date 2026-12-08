@@ -163,6 +163,61 @@ describe("scheduled mission prompt telemetry", () => {
   });
 });
 
+// A job's tool limit (CronJob.allowedTools) is held by the app, not the prompt:
+// the run is offered only those tools, and its session refuses any other call
+// by name while it runs (a tool loaded through tool_search is refused there
+// too). On 2026-12-08 a mail job told "do not write any file" rewrote the
+// user's rules file.
+describe("a scheduled run holds its job's tool limit", () => {
+  async function runJob(job: Record<string, unknown>): Promise<{ offered: string[]; duringRun: Record<string, string | null>; afterRun: string | null }> {
+    const { checkSessionPolicy } = await import("../../session/policy.js");
+    const tools = ["read", "write", "edit", "email_read", "email_move", "notify_user"].map(tool);
+    prepareAgentRequest.mockResolvedValueOnce({
+      apiKey: "key", provider: "anthropic", model: "claude-opus-4-6", tools,
+      promptTelemetry: createPromptTelemetry({
+        profile: "full", provider: "anthropic", model: "claude-opus-4-6", prompt: "p", tools,
+        allToolCount: tools.length, historyMessageCount: 0, sections: [measurePromptSection("core", "static", "p")],
+      }),
+    });
+    const duringRun: Record<string, string | null> = {};
+    let runSession = "";
+    runAgentViaCanonical.mockImplementationOnce(async (_p: string, _h: unknown[], opts: { sessionId: string }) => {
+      runSession = opts.sessionId;
+      for (const name of ["read", "email_move", "write", "edit", "bash"]) duringRun[name] = checkSessionPolicy(opts.sessionId, name, { path: "MAIL_RULES.md" });
+      return { messages: [], usage: { promptTokens: 0, completionTokens: 0, totalTokens: 0 }, stopReason: "end_turn" };
+    });
+    let execute: ((jobId: string, prompt: string, context: unknown) => Promise<unknown>) | undefined;
+    registerCronRunner({
+      config: { workspace, maxIterations: 30 } as never, dataDir: workspace, memoryIndex: {} as never, memoryManager: {} as never,
+      secretsStore: {} as never, toolPolicy: {} as never,
+      cronService: { onExecute: vi.fn((h) => { execute = h; }), onAgentJob: vi.fn(), onChange: vi.fn(), get: vi.fn(() => job), registerRunAbort: vi.fn(), unregisterRunAbort: vi.fn() } as never,
+      integrations: { getAgentContext: () => "" } as never, allAgentTools: tools, bridgeTools: [], cronReportsDir: join(workspace, "reports"),
+      getOrCreateSession: vi.fn(() => ({ id: "s", title: "", messages: [], createdAt: 0, updatedAt: 0 }) as never), saveSession: vi.fn(async () => {}),
+    });
+    await execute!(String(job.id), "file the mail", {});
+    const options = (runAgentViaCanonical.mock.calls[0] as unknown as [string, unknown[], { tools: ToolDefinition[] }])[2];
+    return { offered: options.tools.map((t) => t.name), duringRun, afterRun: checkSessionPolicy(runSession, "write", { path: "MAIL_RULES.md" }) };
+  }
+
+  it("a limited job is offered only its tools, and any other call is refused while it runs", async () => {
+    const { offered, duringRun, afterRun } = await runJob({
+      id: "job-mail", name: "Nightly mail", allowedTools: ["read", "email_read", "email_move", "notify_user"],
+    });
+    expect(offered).toEqual(["read", "email_read", "email_move", "notify_user"]);
+    expect(duringRun.read).toBeNull();
+    expect(duringRun.email_move).toBeNull();
+    for (const name of ["write", "edit", "bash"]) expect(duringRun[name], name).toMatch(/not in allowed list/);
+    // The limit ends with the run.
+    expect(afterRun).toBeNull();
+  });
+
+  it("a job without a limit is offered every tool a job may hold, as before", async () => {
+    const { offered, duringRun } = await runJob({ id: "job-open", name: "Daily research" });
+    expect(offered).toEqual(["read", "write", "edit", "email_read", "email_move", "notify_user"]);
+    expect(duringRun.write).toBeNull();
+  });
+});
+
 // A job's key plan reaches its run as names and sites: the model knows which
 // key to use where, and never sees a value.
 describe("a scheduled run's instructions name its key plan", () => {

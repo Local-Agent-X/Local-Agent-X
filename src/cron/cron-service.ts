@@ -57,6 +57,8 @@ export interface CronJobOptions {
   secretPlan?: SecretPlanPair[];
   /** Run one time only (CronJob.once). */
   once?: boolean;
+  /** The only tools the job's runs may use (CronJob.allowedTools). */
+  allowedTools?: string[];
   /** false creates the mission switched off: one brought over from another
    *  app, which the user turns on once that app has stopped running it. */
   enabled?: boolean;
@@ -278,6 +280,7 @@ export class CronService {
         ...(opts?.tz !== undefined ? { tz: opts.tz } : {}),
         ...(opts?.secretPlan !== undefined ? { secretPlan: opts.secretPlan } : {}),
         ...(opts?.once !== undefined ? { once: opts.once } : {}),
+        ...(opts?.allowedTools !== undefined ? { allowedTools: opts.allowedTools } : {}),
       }) || existing;
     }
     // The millisecond alone collided: two missions made in one millisecond (a
@@ -297,6 +300,7 @@ export class CronService {
       ...(opts?.useSignedInBrowser ? { useSignedInBrowser: true } : {}),
       ...(opts?.secretPlan?.length ? { secretPlan: opts.secretPlan } : {}),
       ...(opts?.once ? { once: true } : {}),
+      ...(opts?.allowedTools?.length ? { allowedTools: opts.allowedTools } : {}),
       ...(opts?.agent ? { agent: opts.agent } : {}),
     };
     this.jobs_internal.set(id, job);

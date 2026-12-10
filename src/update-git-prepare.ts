@@ -96,7 +96,12 @@ export async function prepareGitUpdate(repoRoot: string, authToken: string, owne
 
   const changed = (await updateGit(`git diff --name-only ${base} HEAD`, wt.path)).split("\n").filter(Boolean);
   const depsChanged = changed.some((f) => f === "package.json" || f === "package-lock.json");
-  const desktopBuilt = await prebuildDesktop(repoRoot, wt.path, changed);
+  const desktop = await prebuildDesktop(repoRoot, wt.path, changed);
+  if (desktop.failed) {
+    cleanupWorktree(name);
+    return { ok: false, ...ids, gates: gated.gates, detail: `Update blocked at desktop build: ${gateDetailTail(desktop.failed)}` };
+  }
+  const desktopBuilt = desktop.built;
   const target = await updateGit("git rev-parse HEAD", wt.path);
   logger.info(`[update] prepared ${remote.slice(0, 7)} in ${name}`);
   return {
@@ -142,17 +147,23 @@ async function runGitGates(name: string, authToken: string, remote: string): Pro
  * main, so landing copies it and the restart is one clean boot (no reconcile
  * rebuild + relaunch). Skipped when the desktop's own dependencies changed:
  * those are installed by the next launch's reconcile, which then builds it.
- * A failed build is not an update failure; reconcile rebuilds at next launch.
+ * A failed build blocks the update: the next launch's reconcile would run the
+ * same compile, fail it, and stop on "Update failed" with no server, and an
+ * install with no server cannot take the fix (2026-12-10, a test file the
+ * desktop compiler refused). The running version stays until a push builds.
  */
-async function prebuildDesktop(repoRoot: string, wtPath: string, changed: string[]): Promise<boolean> {
-  if (!changed.some((f) => f.startsWith("desktop/src/"))) return false;
-  if (changed.some((f) => f === "desktop/package.json" || f === "desktop/package-lock.json")) return false;
+async function prebuildDesktop(repoRoot: string, wtPath: string, changed: string[]): Promise<{ built: boolean; failed?: string }> {
+  if (!changed.some((f) => f.startsWith("desktop/src/"))) return { built: false };
+  if (changed.some((f) => f === "desktop/package.json" || f === "desktop/package-lock.json")) return { built: false };
   const liveDeps = join(repoRoot, "desktop", "node_modules");
-  if (!existsSync(liveDeps)) return false;
+  if (!existsSync(liveDeps)) return { built: false };
   linkDirectoryInto(liveDeps, join(wtPath, "desktop", "node_modules"));
   const dt = await runDesktopTscBuildAsync(wtPath, BUILD_TIMEOUT_MS);
-  if (!dt.ok) logger.warn(`[update] desktop prebuild failed in the candidate; the next launch rebuilds it: ${gateDetailTail(dt.detail, 300)}`);
-  return dt.ok;
+  if (!dt.ok) {
+    logger.warn(`[update] desktop build failed in the candidate; update blocked: ${gateDetailTail(dt.detail, 300)}`);
+    return { built: false, failed: dt.detail };
+  }
+  return { built: true };
 }
 
 /** Removes a prepared git candidate: its worktree and its branch (nothing on it to keep). */

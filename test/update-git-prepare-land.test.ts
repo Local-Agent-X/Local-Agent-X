@@ -40,6 +40,14 @@ vi.mock("../src/self-edit/sandbox-gates.js", async () => {
   };
 });
 
+// The desktop compile is the real step's seam: an update that changes
+// desktop/src builds the Electron main in the candidate before it may land.
+const desktopTsc = vi.hoisted(() => ({ result: { ok: true, detail: "desktop tsc passed" } }));
+vi.mock("../src/agency/worktree.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../src/agency/worktree.js")>()),
+  runDesktopTscBuildAsync: vi.fn(async () => desktopTsc.result),
+}));
+
 const { prepareGitUpdate, discardGitStaged } = await import("../src/update-git-prepare.js");
 const { landGitUpdate } = await import("../src/update-git-land.js");
 const gates = await import("../src/self-edit/sandbox-gates.js");
@@ -183,6 +191,36 @@ describe("the click lands what was prepared in the background", () => {
 // CRLF; a test run rewrote it with LF, and `git status` lists that file as
 // modified even though `git diff` finds no change. The hold now asks about
 // content, and a real local edit still holds.
+describe("an update whose desktop app does not compile", () => {
+  const desk = join(root, "desk-live");
+  it("is blocked, and the install keeps the version it runs", async () => {
+    g(root, ["clone", origin, desk]);
+    const before = g(desk, ["rev-parse", "HEAD"]);
+    mkdirSync(join(desk, "desktop", "node_modules"), { recursive: true });
+    mkdirSync(join(other, "desktop", "src"), { recursive: true });
+    desktopTsc.result = { ok: false, detail: "src/x.test.ts(1,1): error TS1378: Top-level 'await' expressions are only allowed when..." };
+    try {
+      pushChange("desktop/src/x.test.ts", "await 1;\n");
+      const r = await prepareGitUpdate(desk, "tok", "test");
+      expect(r.ok).toBe(false);
+      expect(r.staged).toBeUndefined();
+      expect(r.detail).toMatch(/desktop build.*TS1378/s);
+      expect(g(desk, ["rev-parse", "HEAD"])).toBe(before);
+      expect(existsSync(join(desk, "desktop", "src", "x.test.ts"))).toBe(false);
+    } finally {
+      desktopTsc.result = { ok: true, detail: "desktop tsc passed" };
+    }
+  });
+
+  it("lands once a push fixes it, with the desktop app built in the candidate", async () => {
+    pushChange("desktop/src/x.test.ts", "export {};\n");
+    const r = await prepareGitUpdate(desk, "tok", "test");
+    expect(r.ok).toBe(true);
+    expect(r.staged?.desktopBuilt).toBe(true);
+    if (r.staged) await discardGitStaged(r.staged, desk);
+  });
+});
+
 describe("what holds an update", () => {
   const eolLive = join(root, "eol-live");
 

@@ -204,6 +204,10 @@ if (-not $Yes -and -not $DryRun) {
 # Electron holds file handles inside the install dir; a live server holds the
 # source tree. Kill both before removal or the delete silently half-completes.
 if (-not $DryRun) {
+  # The crash-recovery task first (desktop/src/crash-recovery.ts): stopping the
+  # app below leaves its run marked unfinished, which the task would answer by
+  # starting it again.
+  schtasks /Delete /F /TN 'LocalAgentX Recover' 2>$null | Out-Null
   Get-Process -Name 'LocalAgentX', 'Local Agent X', 'electron' -ErrorAction SilentlyContinue |
     Stop-Process -Force -ErrorAction SilentlyContinue
   # Node processes whose command line points into an install dir (the tsx server).

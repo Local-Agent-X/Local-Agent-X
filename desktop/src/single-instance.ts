@@ -23,9 +23,11 @@
 import { app } from "electron";
 import { setQuitting } from "./server-process";
 import { isStuckOnSplash, showWindow } from "./window";
+import { isRecoverLaunch } from "./crash-recovery";
 
 const LOCK_PAYLOAD = { tag: "shortcut-relaunch" } as const;
 const QUIT_PAYLOAD = { tag: "quit" } as const;
+const RECOVER_PAYLOAD = { tag: "recover" } as const;
 const QUIT_FLAG = "--quit";
 const STUCK_GRACE_MS = 10_000;
 const LOCK_RETRY_DEADLINE_MS = 3_000;
@@ -39,6 +41,13 @@ export async function acquireSingleInstance(onQuitRequest: () => void, argv: str
   if (argv.includes(QUIT_FLAG)) {
     const nothingRunning = app.requestSingleInstanceLock(QUIT_PAYLOAD);
     console.log(nothingRunning ? "[desktop] --quit: no running instance" : "[desktop] --quit: asked the running instance to quit");
+    app.quit();
+    return false;
+  }
+  // A --recover launch (crash-recovery.ts) that finds the app running leaves
+  // quietly: no retry, and the holder does not show its window for it.
+  if (isRecoverLaunch(argv)) {
+    if (app.requestSingleInstanceLock(RECOVER_PAYLOAD)) return true;
     app.quit();
     return false;
   }
@@ -65,6 +74,7 @@ export async function acquireSingleInstance(onQuitRequest: () => void, argv: str
       onQuitRequest();
       return;
     }
+    if (data?.tag === RECOVER_PAYLOAD.tag) return;
     const isShortcutRelaunch = data?.tag === "shortcut-relaunch";
     if (isShortcutRelaunch && isStuckOnSplash(STUCK_GRACE_MS)) {
       console.warn(

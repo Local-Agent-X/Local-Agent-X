@@ -234,7 +234,7 @@ export const bashTool: ToolDefinition = {
       },
       timeout: {
         type: "number",
-        description: "Timeout in milliseconds (default 120000 = 2 min)",
+        description: "Timeout in milliseconds (default 120000 = 2 min). A command given longer moves to the background once it has run 2 minutes: the call returns a process session to check with process_status, and the command keeps running until its timeout.",
       },
     },
     required: ["command"],
@@ -279,9 +279,10 @@ export const bashTool: ToolDefinition = {
     }
 
     // A run scrubbed or withheld for a vault secret keeps its output rules by
-    // running to the end here; any other can be moved to the background when
-    // the user sends a message now (shell-handoff.ts).
-    const sendNowHold = secrets ? null : holdForSendNow(sessionIdOf(args));
+    // running to the end here; any other moves to the background when the
+    // user sends a message now, or once a command given a long timeout has
+    // run two minutes (shell-handoff.ts).
+    const sendNowHold = secrets ? null : holdForSendNow(sessionIdOf(args), { timeoutMs: timeout });
     try {
       // _cwd (worktree, set by enforce-policy) wins; otherwise the WORKSPACE —
       // the same anchor relative agent paths resolve against (workspace/paths.ts)
@@ -317,7 +318,7 @@ export const bashTool: ToolDefinition = {
       if (outcome.kind === "abort") {
         return err("Aborted", { duration_ms: outcome.durationMs });
       }
-      if (outcome.kind === "handoff") return movedToBackgroundResult(outcome, cmd, cwd, timeout);
+      if (outcome.kind === "handoff") return movedToBackgroundResult(outcome, cmd, cwd, timeout, sendNowHold?.reason());
       if (outcome.kind === "timeout") {
         const [stdout, stderr] = [scrub(outcome.stdout), scrub(outcome.stderr)];
         if (withheldRun) return withheldRunResult(withheldRun, `timed out after ${timeout / 1000}s`, stdout, stderr, true, { duration_ms: outcome.durationMs });

@@ -19,6 +19,8 @@ import { CRON_SYSTEM_PROMPT } from "./prompts.js";
 import { deniedInContext } from "../../tool-registry.js";
 import { stripCronPreamble, stripSaveInstructions } from "./prompt-cleaning.js";
 import { setSessionProfile, clearSessionProfile } from "../../autonomy/profile-store.js";
+import { setSessionAllowedTools, clearSessionAllowedTools } from "../../session/policy.js";
+import { jobToolLimit, limitJobTools } from "../../cron/job-tool-limit.js";
 import { registerSessionOwner, clearSessionOwner, jobBrowserProfile, setJobExistsCheck } from "../../browser/session-owner-registry.js";
 import { broadcastAll } from "../../chat-ws/index.js";
 import { broadcastMissionChanges } from "../../cron/mission-changes.js";
@@ -84,6 +86,28 @@ export interface CronRunnerDeps {
   saveSession: (s: Session) => Promise<void>;
 }
 
+/**
+ * Pin a run's session to its job's own settings, and return the unpin.
+ * - Approval profile: without it, ask-tier tools the job needs (network-write,
+ *   comms, money) block unattended under the global profile.
+ * - Tool limit (CronJob.allowedTools): held at dispatch too, so a call by name,
+ *   or one loaded through tool_search, to a tool outside it is refused
+ *   (session/policy.ts).
+ * - Image engine: the image tools read it off their call's session.
+ * None of these may outlive the run.
+ */
+function pinRunToJob(sessionId: string, job: CronJob | null | undefined): () => void {
+  const toolLimit = jobToolLimit(job);
+  if (job?.profile) setSessionProfile(sessionId, job.profile);
+  if (toolLimit) setSessionAllowedTools(sessionId, new Set(toolLimit));
+  if (job?.imageEngine) setSessionImageEngine(sessionId, job.imageEngine);
+  return () => {
+    clearSessionProfile(sessionId);
+    if (toolLimit) clearSessionAllowedTools(sessionId);
+    clearSessionImageEngine(sessionId);
+  };
+}
+
 export function registerCronRunner(deps: CronRunnerDeps): void {
   const {
     config, dataDir, memoryIndex, memoryManager, secretsStore, toolPolicy,
@@ -140,13 +164,18 @@ export function registerCronRunner(deps: CronRunnerDeps): void {
     // (`deniedIn.cron`) are not offered, and the security layer refuses the
     // call if one is named anyway. Writes and shell answer to the same rules as
     // a delegated agent's (security/layer WORKER_CONTEXTS), in the job's folder.
-    const cronTools = prepared.tools.filter(t => !deniedInContext(t.name, "cron"));
+    // A job with a tool limit (CronJob.allowedTools) is offered only those
+    // tools, and its session refuses any other call (set below).
+    const cronTools = limitJobTools(prepared.tools.filter(t => !deniedInContext(t.name, "cron")), jobMeta);
     const missionDir = missionFolder(config.workspace, jobMeta?.name, jobId);
     mkdirSync(missionDir, { recursive: true });
     const workspace = provisionAgentWorkspace({
       agentId: `cron-${jobId}`, runSessionId: sessionId, security: cronSecurity, requiresWorktree: false, workRoot: missionDir, readsBeyondWorkRoot: true,
     });
     let result;
+    // The run's session takes the job's own settings (approval profile, tool
+    // limit, image engine) for this run only; unpinned in finally.
+    const unpinRun = pinRunToJob(sessionId, jobMeta);
     try {
       // The connected integrations the job's tools can reach: the block the
       // prepared (main-chat) prompt carries, which the mission prompt replaces.
@@ -168,15 +197,8 @@ export function registerCronRunner(deps: CronRunnerDeps): void {
       });
       const externalCancelController = new AbortController();
       cronService.registerRunAbort(jobId, externalCancelController);
-      // Pin this run's tool-approval decisions to the job's profile (if set).
-      // Without it, ask-tier tools the job needs (network-write, comms, money)
-      // block unattended under the global profile. Cleared in finally so the
-      // override never outlives the run. The job's image engine and browser
-      // profile ride the same session the same way: the image tools read the
-      // engine off their call's session, and the browser opens on the job's own
-      // profile (no saved logins) unless the user let it use theirs.
-      if (jobMeta?.profile) setSessionProfile(sessionId, jobMeta.profile);
-      if (jobMeta?.imageEngine) setSessionImageEngine(sessionId, jobMeta.imageEngine);
+      // The browser opens on the job's own profile (no saved logins) unless the
+      // user let it use theirs. Cleared in finally with the rest of the run.
       registerSessionOwner(sessionId, { browserProfile: jobBrowserProfile(jobId, jobMeta?.useSignedInBrowser) });
       result = await runAgentViaCanonical(wrappedPrompt, [], {
         apiKey: prepared.apiKey,
@@ -198,8 +220,7 @@ export function registerCronRunner(deps: CronRunnerDeps): void {
       });
     } finally {
       cronService.unregisterRunAbort(jobId);
-      clearSessionProfile(sessionId);
-      clearSessionImageEngine(sessionId);
+      unpinRun();
       // The run's browser goes with the run: its profile persists on disk, the
       // view does not outlive the session that drove it.
       void closeBrowser(sessionId).catch((e: Error) => logger.warn(`[cron] Job ${jobId}: browser close failed: ${e.message}`));

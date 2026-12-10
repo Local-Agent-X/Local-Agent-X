@@ -16,6 +16,7 @@
  */
 import type { CronJob } from "./cron-service-types.js";
 import { samePlan } from "./job-secret-plan.js";
+import { allowedToolsRefusal, parseAllowedTools } from "./job-tool-limit.js";
 
 /** The fields that decide what a mission does when it runs. */
 export const MISSION_CONTENT_FIELDS = ["prompt", "provider", "model"] as const;
@@ -63,6 +64,14 @@ export function agentMissionRefusal(changes: Record<string, unknown>, job: CronJ
   }
   if (changes.secretPlan !== undefined) {
     return "Only the user can choose the saved keys a mission may send, on the Missions page (\"Keys this job may use\"). Without that, each first send of a key to a site waits in their inbox.";
+  }
+  // A tool limit only narrows a run: the agent may set one or shorten it, not
+  // lengthen or clear it (job-tool-limit.ts).
+  if (changes.allowedTools !== undefined) {
+    const parsed = parseAllowedTools(changes.allowedTools);
+    if ("error" in parsed) return parsed.error;
+    const widened = allowedToolsRefusal(parsed.tools, job);
+    if (widened) return widened;
   }
   const held = job ? heldGrants(job) : [];
   if (job && held.length > 0 && changesMissionContent(job, changes)) {

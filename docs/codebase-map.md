@@ -23,7 +23,7 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/security/` | 200 | 69 | XL | 2 |
 | `src/tools/` | 184 | 282 | XL | 5 |
 | `src/tool-execution/` | 133 | 97 | XL | 2 |
-| `src/session/` | 131 | 19 | L |  |
+| `src/session/` | 132 | 19 | L |  |
 | `src/workspace/` | 106 | 4 | M |  |
 | `src/canonical-loop/` | 105 | 318 | XL | 6 |
 | `src/util/` | 101 | 5 | S |  |
@@ -52,7 +52,7 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/server/` *(entrypoint)* | 26 | 86 | XL | 3 |
 | `src/desktop-contract/` | 25 | 12 | M |  |
 | `src/net/` | 25 | 13 | L |  |
-| `src/cron/` | 22 | 15 | L |  |
+| `src/cron/` | 22 | 16 | L |  |
 | `src/integrations/` | 20 | 31 | L |  |
 | `src/persistence/` | 20 | 3 | M |  |
 | `src/voice/` | 20 | 80 | XL | 1 |
@@ -448,6 +448,7 @@ job. Comments are free: never cut them to fit.
 - `src/canonical-loop/turn-loop/compact-history.ts#summarizeOverThreshold` — 80+ own code lines (cap 100)
 - `src/classifiers/classify-with-llm.ts#classifyWithLLM` — 80+ own code lines (cap 100)
 - `src/cron/cron-service-execute.ts#runJob` — 80+ own code lines (cap 100)
+- `src/cron/tools.ts#createCronTools` — 80+ own code lines (cap 100)
 - `src/keychain.ts#getOrCreateMasterKey` — 80+ own code lines (cap 100)
 - `src/memory/cognitive/proactive/suggestions.ts#analyzeContext` — 80+ own code lines (cap 100)
 - `src/memory/context.ts#buildContextBlockParts` — 80+ own code lines (cap 100)
@@ -511,7 +512,6 @@ job. Comments are free: never cut them to fit.
 - `src/codex-client/stream-parse.ts#finalizeCompleted` — 70+ own code lines (cap 100)
 - `src/codex-message-convert.ts#convertMessagesToInput` — 70+ own code lines (cap 100)
 - `src/cognition/milestone-celebrations.ts#buildMilestoneDefs` — 70+ own code lines (cap 100)
-- `src/cron/tools.ts#createCronTools` — 70+ own code lines (cap 100)
 - `src/local-runtimes/context-sizing-adapt.ts#observeChatResidency` — 70+ own code lines (cap 100)
 - `src/memory/auto-search-context.ts#autoSearchContext` — 70+ own code lines (cap 100)
 - `src/memory/dream.ts#buildDreamPromptForBatch` — 70+ own code lines (cap 100)

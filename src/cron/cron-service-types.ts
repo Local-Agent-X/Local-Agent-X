@@ -44,6 +44,12 @@ export interface CronJob {
    *  unattended run only (see setSessionProfile). Undefined = inherit the
    *  global profile — under which ask-tier actions block unattended. */
   profile?: ProfileName;
+  /** The only tools this job's runs may use, by exact name. The runner offers
+   *  just these, and the session policy refuses any other call, by name or
+   *  after tool_search (cron-runner.ts, job-tool-limit.ts). It only ever
+   *  narrows a run: an agent may set it or shorten it, never lengthen or clear
+   *  it (agentMissionRefusal). Undefined or empty = every tool a job may hold. */
+  allowedTools?: string[];
   /** Runs one time only (a reminder or a report for a date). A date cron
    *  ("39 12 8 11 *") matches again every year, so the scheduler switches the
    *  mission off after its scheduled run (cron-service-execute.ts

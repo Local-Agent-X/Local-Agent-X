@@ -13,6 +13,15 @@
  * Only bash calls register; a run whose output is withheld or scrubbed for a
  * vault secret does not (its output rules live in the run), and neither does
  * any other tool: for those the message is read when the step ends.
+ *
+ * A long run moves the same way on its own. A command the model gave a
+ * timeout past LONG_RUN_HANDOFF_MS moves to the background once it has run
+ * that long: a model downloading 37 GB of weights gave bash a timeout long
+ * enough to cover it, and the chat showed nothing for ten and a half minutes
+ * until the user stopped it, sure it was looping (2026-12-10). The command
+ * keeps its timeout, and the agent can tell the user it is running and check
+ * on it. A command on bash's default two-minute timeout ends or times out as
+ * before.
  */
 import type { ToolResult } from "../types.js";
 import type { CagedHandoffOutcome } from "./caged-spawn.js";
@@ -21,17 +30,49 @@ import { running } from "./result-helpers.js";
 
 const WAITING = new Map<string, Set<AbortController>>();
 
+/** How long a command with a longer timeout runs before it moves to the
+ *  background: bash's own default timeout, so a command that would have
+ *  timed out by default keeps going in the background instead. */
+export const LONG_RUN_HANDOFF_MS = 120_000;
+
+let longRunHandoffMs = LONG_RUN_HANDOFF_MS;
+
+/** Test-only: shorten the long-run threshold so a test runs in seconds.
+ *  `undefined` restores the default. */
+export function _setLongRunHandoffMsForTest(ms: number | undefined): void {
+  longRunHandoffMs = ms ?? LONG_RUN_HANDOFF_MS;
+}
+
+/** Why a command moved to the background. */
+export type HandoffReason = "send-now" | "long-run";
+
 /** A bash call the chat `sessionId` is waiting on: `signal` fires when the
- *  user sends a message now. `release` once the run settles, either way. */
-export function holdForSendNow(sessionId: string | undefined): { signal?: AbortSignal; release: () => void } {
-  if (!sessionId) return { release: () => {} };
+ *  user sends a message now, or when a command whose `timeoutMs` is past
+ *  `longRunAfterMs` has run that long; `reason` says which. `release` once
+ *  the run settles, either way. */
+export function holdForSendNow(
+  sessionId: string | undefined,
+  opts: { timeoutMs?: number; longRunAfterMs?: number } = {},
+): { signal?: AbortSignal; release: () => void; reason: () => HandoffReason } {
+  let why: HandoffReason = "send-now";
+  const reason = (): HandoffReason => why;
+  const after = opts.longRunAfterMs ?? longRunHandoffMs;
+  const longRun = opts.timeoutMs !== undefined && opts.timeoutMs > after;
+  if (!sessionId && !longRun) return { release: () => {}, reason };
   const hold = new AbortController();
-  const held = WAITING.get(sessionId) ?? new Set<AbortController>();
-  held.add(hold);
-  WAITING.set(sessionId, held);
+  const timer = longRun ? setTimeout(() => { why = "long-run"; hold.abort(); }, after) : null;
+  timer?.unref?.();
+  const held = sessionId ? WAITING.get(sessionId) ?? new Set<AbortController>() : null;
+  if (sessionId && held) {
+    held.add(hold);
+    WAITING.set(sessionId, held);
+  }
   return {
     signal: hold.signal,
+    reason,
     release: () => {
+      if (timer) clearTimeout(timer);
+      if (!sessionId || !held) return;
       held.delete(hold);
       if (held.size === 0 && WAITING.get(sessionId) === held) WAITING.delete(sessionId);
     },
@@ -56,17 +97,24 @@ export function movedToBackgroundResult(
   command: string,
   cwd: string,
   timeoutMs: number,
+  reason: HandoffReason = "send-now",
 ): ToolResult {
   const startedAt = Date.now() - run.durationMs;
   const session = adoptSession(run.child, command, cwd, run.captured, startedAt, startedAt + timeoutMs);
   const soFar = tailLines((run.captured.stdout + (run.captured.stderr ? `\n[stderr]\n${run.captured.stderr}` : "")).trim(), 40);
   const id = session.sessionId;
+  const ran = Math.round(run.durationMs / 1000);
+  const keeps = `it keeps running until it ends or its ${Math.round(timeoutMs / 1000)}s timeout`;
+  const status = `process_status({"session_id": "${id}"})`;
+  const lead = reason === "long-run"
+    ? `[Still running after ${ran}s, so this command moved to the background as process session ${id}; ${keeps}. ` +
+      `Tell the user it is running and what it is doing, then check on it with ${status} until it ends.`
+    : `[Still running. The user sent a message and asked you to read it now, so after ${ran}s this command ` +
+      `moved to the background as process session ${id}; ${keeps}. ` +
+      `Read the user's message and answer it, then get this command's result with ${status}.`;
   return running(
     id,
-    `[Still running. The user sent a message and asked you to read it now, so after ${Math.round(run.durationMs / 1000)}s this command ` +
-    `moved to the background as process session ${id}; it keeps running until it ends or its ${Math.round(timeoutMs / 1000)}s timeout. ` +
-    `Read the user's message and answer it, then get this command's result with process_status({"session_id": "${id}"}). ` +
-    `Do not run it again: it is still going.]\n\nOutput so far:\n${soFar || "(none yet)"}`,
-    { moved_to_background: true, duration_ms: run.durationMs },
+    `${lead} Do not run it again: it is still going.]\n\nOutput so far:\n${soFar || "(none yet)"}`,
+    { moved_to_background: true, moved_because: reason, duration_ms: run.durationMs },
   );
 }

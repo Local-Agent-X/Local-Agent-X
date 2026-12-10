@@ -8,7 +8,7 @@ import { rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { bashTool } from "./shell-tool.js";
-import { holdForSendNow, sendNow } from "./shell-handoff.js";
+import { _setLongRunHandoffMsForTest, holdForSendNow, sendNow } from "./shell-handoff.js";
 import { SESSIONS, killSession } from "./process-session.js";
 import { statusOf } from "./result-helpers.js";
 
@@ -91,5 +91,41 @@ describe("Send now", () => {
     theirs.release();
     expect(sendNow("chat-b")).toBe(0);
     mine.release();
+  });
+});
+
+// A long run moves on its own (2026-12-10): a model gave bash a timeout long
+// enough for a 37 GB download, and the chat showed nothing for ten and a half
+// minutes until the user stopped it, sure the agent was looping.
+describe("a command given a long timeout", () => {
+  afterEach(() => _setLongRunHandoffMsForTest(undefined));
+
+  it("moves to the background once it has run past the threshold, and keeps running", async () => {
+    _setLongRunHandoffMsForTest(700);
+    const result = await runBash("chat-long-run-1", twoLines(1500), 60_000);
+    expect(statusOf(result)).toBe("running");
+    expect(result.metadata).toMatchObject({ moved_to_background: true, moved_because: "long-run" });
+    expect(result.content).toContain("Tell the user it is running");
+    expect(result.content).toContain("first");
+    const session = SESSIONS.get((result as { session_id?: string }).session_id!)!;
+    await session.exited;
+    expect(session.exitCode).toBe(0);
+    expect(session.stdout).toContain("second");
+  }, 30_000);
+
+  it("leaves a command on bash's default timeout alone: it ends as before", async () => {
+    _setLongRunHandoffMsForTest(5_000);
+    const result = await runBash("chat-long-run-2", twoLines(1500), 4_000); // timeout not past the threshold
+    expect(statusOf(result)).toBe("ok");
+    expect(result.content).toContain("second");
+  }, 30_000);
+
+  it("arms only for a timeout past the threshold, and a sent message still reads as one", () => {
+    expect(holdForSendNow(undefined, { timeoutMs: 120_000, longRunAfterMs: 120_000 }).signal).toBeUndefined();
+    const hold = holdForSendNow("chat-long-run-3", { timeoutMs: 600_000, longRunAfterMs: 120_000 });
+    expect(hold.signal?.aborted).toBe(false);
+    sendNow("chat-long-run-3");
+    expect(hold.reason()).toBe("send-now");
+    hold.release();
   });
 });

@@ -20,3 +20,13 @@ describe("every keyword route reaches a registered tool", () => {
     expect(TOOL_KEYWORD_MAP.filter((route) => (route.tags ?? []).length + (route.toolPrefixes ?? []).length === 0)).toEqual([]);
   });
 });
+
+// Live 2026-12-10: "Show me the clip here in chat" never surfaced send_video,
+// and a local model spent the turn copying the file into a made-up app folder.
+describe("asking to see a clip reaches the video tools", () => {
+  it.each(["Show me the clip here in chat", "send me the mp4", "play the video"])("%s", (message) => {
+    const tags = TOOL_KEYWORD_MAP.filter((route) => route.keywords.test(message)).flatMap((route) => route.tags ?? []);
+    expect(tags).toContain("video");
+    expect(toolsTagged("video")).toContain("send_video");
+  });
+});

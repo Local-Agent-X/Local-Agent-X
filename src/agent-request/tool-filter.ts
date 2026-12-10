@@ -72,7 +72,8 @@ export const TOOL_KEYWORD_MAP: readonly KeywordRoute[] = [
   { keywords: /check.*updates?\b|updates?\s+(the\s+)?(app|yourself)|new version|upgrade/i, tags: ["updates"] },
   { keywords: /\bmcp\b/i, toolPrefixes: ["mcp_add_server"] },
   { keywords: /protocol|skill/i, toolPrefixes: ["protocol"] },
-  { keywords: /\bvideo\b/i, tags: ["video"] },
+  // "Show me the clip" is a request for send_video too (live 2026-12-10).
+  { keywords: /\bvideo\b|\bclip\b|\bmp4\b/i, tags: ["video"] },
   { keywords: /secret|api.?key|credential|\btoken\b/i, tags: ["secret-store"] },
   // Deferred tier: the block notice / declassify control lives on a card that
   // a collapsed group or a reload can hide; these are the words a user reaches

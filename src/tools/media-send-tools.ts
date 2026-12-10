@@ -7,9 +7,14 @@
  * for the model.
  */
 
+import { closeSync, copyFileSync, existsSync, fstatSync, mkdirSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { basename, dirname, join } from "node:path";
 import type { ToolDefinition, ToolResult } from "../types.js";
 import { createLogger } from "../logger.js";
-import { openValidatedRead } from "../security/layer/index.js";
+import { workspacePath } from "../config.js";
+import { openValidatedRead, readValidatedFile } from "../security/layer/index.js";
+import { stagedName } from "./file-delivery-tools.js";
 import { sessionIdOf } from "../workspace/paths.js";
 import { parseMessagingSessionTarget } from "../session/channel-registry.js";
 import { resolveMediaPath } from "./shared/media-path.js";
@@ -28,6 +33,29 @@ function videoLimit(args: Record<string, unknown>): { channel: string; limitMb: 
   return { channel, limitMb: VIDEO_LIMIT_MB[channel] ?? 50 };
 }
 
+/**
+ * The copy of a validated media file the chat can play: under the workspace's
+ * `videos/` or `images/` folder, which the static `/videos/` and `/images/`
+ * routes serve. The chat (desktop and phone) loads a media result by its name
+ * under that route (tool-message-carry.ts mediaRefOf), so a file sent from
+ * anywhere else showed an empty player. Live 2026-12-10: a clip in
+ * ComfyUI/output/video/ was "sent" and never appeared in the phone's chat.
+ * A file already in that folder under a URL-safe name is used as it is;
+ * anything else is copied in under a content-hashed name.
+ */
+function servedMediaCopy(canonicalPath: string, kind: "video" | "image"): { path: string; ref: string } {
+  const dir = workspacePath(kind === "video" ? "videos" : "images");
+  const name = basename(canonicalPath);
+  const inPlace = dirname(canonicalPath).toLowerCase() === dir.toLowerCase() && /^[A-Za-z0-9._-]+$/.test(name);
+  if (inPlace) return { path: canonicalPath, ref: `/${kind}s/${name}` };
+  const sha = createHash("sha256").update(readValidatedFile(canonicalPath)).digest("hex");
+  const staged = stagedName(name, sha);
+  const path = join(dir, staged);
+  mkdirSync(dir, { recursive: true });
+  if (!existsSync(path)) copyFileSync(canonicalPath, path);
+  return { path, ref: `/${kind}s/${staged}` };
+}
+
 function resolveOrRefuse(args: Record<string, unknown>): { filePath: string } | { refused: ToolResult } {
   try {
     return { filePath: resolveMediaPath(String(args.path || ""), sessionIdOf(args)) };
@@ -40,9 +68,9 @@ export const sendVideoTool: ToolDefinition = {
   name: "send_video",
   effect: { class: "non-idempotent" },
   description:
-    "Send a video file from this computer to the user over the current messaging channel (WhatsApp/Telegram). " +
-    "Use when the user asks you to send or share a video file with them. Only delivers on a messaging bridge — " +
-    "on web chat the user is already at the computer with the file. Supports mp4, mov, webm, mkv, avi. " +
+    "Show a video file from this computer to the user: it plays in their chat (desktop or the phone app), and on " +
+    "WhatsApp/Telegram it is sent over that channel. Use when the user asks to see, send or share a video or clip. " +
+    "Supports mp4, mov, webm, mkv, avi. " +
     "WhatsApp caps at 16MB, Telegram at 50MB — enforced per channel.",
   parameters: {
     type: "object",
@@ -52,8 +80,6 @@ export const sendVideoTool: ToolDefinition = {
     required: ["path"],
   },
   async execute(args) {
-    const { existsSync, fstatSync, closeSync } = await import("node:fs");
-
     const resolved = resolveOrRefuse(args);
     if ("refused" in resolved) return resolved.refused;
     const { filePath } = resolved;
@@ -86,10 +112,16 @@ export const sendVideoTool: ToolDefinition = {
       return { content: `Video is ${sizeMb.toFixed(1)}MB — over the ${limitMb}MB ${channel || "messaging"} limit, can't send.`, isError: true };
     }
 
-    logger.info(`[send_video] ${canonicalPath} (${sizeMb.toFixed(1)}MB)`);
+    let served: { path: string; ref: string };
+    try { served = servedMediaCopy(canonicalPath, "video"); } catch (e) {
+      return { content: `Failed to stage ${canonicalPath} for the chat: ${(e as Error).message}`, isError: true };
+    }
+    logger.info(`[send_video] ${canonicalPath} → ${served.ref} (${sizeMb.toFixed(1)}MB)`);
+    // The served ref leads: the phone reads it from the result, and history
+    // keeps only the first 500 characters (same as send_file).
     return {
-      content: `Sending video to the user: ${canonicalPath} (${sizeMb.toFixed(1)}MB).`,
-      _media: { kind: "video", path: canonicalPath, mime: VIDEO_MIME[ext] || "video/mp4" },
+      content: `Sending video to the user: ${served.ref} (${sizeMb.toFixed(1)}MB) — it plays in their chat. Source: ${canonicalPath}.`,
+      _media: { kind: "video", path: served.path, mime: VIDEO_MIME[ext] || "video/mp4" },
     };
   },
 };
@@ -99,10 +131,10 @@ export const sendImageTool: ToolDefinition = {
   name: "send_image",
   effect: { class: "non-idempotent" },
   description:
-    "Send an image FILE from this computer to the user over the current messaging channel (WhatsApp/Telegram) — " +
-    "e.g. a screenshot you captured, or an image you generated/saved to a file. Use when the user asks you to send " +
-    "or share an image with them. Only delivers on a messaging bridge — on web chat the user is already at the " +
-    "computer with the file. Supports png, jpg, gif, webp, bmp. Capped at 10MB.",
+    "Show an image FILE from this computer to the user — e.g. a screenshot you captured, or an image you " +
+    "generated/saved to a file: it shows in their chat (desktop or the phone app), and on WhatsApp/Telegram it is " +
+    "sent over that channel. Use when the user asks to see, send or share an image. " +
+    "Supports png, jpg, gif, webp, bmp. Capped at 10MB.",
   parameters: {
     type: "object",
     properties: {
@@ -111,8 +143,6 @@ export const sendImageTool: ToolDefinition = {
     required: ["path"],
   },
   async execute(args) {
-    const { existsSync, fstatSync, closeSync } = await import("node:fs");
-
     const resolved = resolveOrRefuse(args);
     if ("refused" in resolved) return resolved.refused;
     const { filePath } = resolved;
@@ -139,10 +169,14 @@ export const sendImageTool: ToolDefinition = {
     }
     if (sizeMb > 10) return { content: `Image is ${sizeMb.toFixed(1)}MB — over the 10MB messaging limit, can't send.`, isError: true };
 
-    logger.info(`[send_image] ${canonicalPath} (${sizeMb.toFixed(1)}MB)`);
+    let served: { path: string; ref: string };
+    try { served = servedMediaCopy(canonicalPath, "image"); } catch (e) {
+      return { content: `Failed to stage ${canonicalPath} for the chat: ${(e as Error).message}`, isError: true };
+    }
+    logger.info(`[send_image] ${canonicalPath} → ${served.ref} (${sizeMb.toFixed(1)}MB)`);
     return {
-      content: `Sending image to the user: ${canonicalPath} (${sizeMb.toFixed(1)}MB).`,
-      _media: { kind: "image", path: canonicalPath, mime: IMAGE_MIME[ext] || "image/png" },
+      content: `Sending image to the user: ${served.ref} (${sizeMb.toFixed(1)}MB) — it shows in their chat. Source: ${canonicalPath}.`,
+      _media: { kind: "image", path: served.path, mime: IMAGE_MIME[ext] || "image/png" },
     };
   },
 };

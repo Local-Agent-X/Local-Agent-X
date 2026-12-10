@@ -1,10 +1,10 @@
 /**
- * "Send now": a message the user typed while the agent waits on a shell
- * command is read now, and the command keeps running.
+ * A message the user sends while the agent waits on a shell command is read
+ * now, and the command keeps running.
  *
  * A message typed mid-turn is read at the agent's next step, after every tool
  * call of the current one has returned; a ten-minute polling loop kept "are
- * you stuck?" unread for ten minutes (2026-11-22). The user's Send now moves
+ * you stuck?" unread for ten minutes (2026-11-22). A queued message moves
  * each shell command the chat is waiting on into a process session (the same
  * kind process_start makes): the bash call returns at once with the output so
  * far, the agent's next step reads the message, and process_status reaches the
@@ -109,7 +109,7 @@ export function movedToBackgroundResult(
   const lead = reason === "long-run"
     ? `[Still running after ${ran}s, so this command moved to the background as process session ${id}; ${keeps}. ` +
       `Tell the user it is running and what it is doing, then check on it with ${status} until it ends.`
-    : `[Still running. The user sent a message and asked you to read it now, so after ${ran}s this command ` +
+    : `[Still running. The user sent a message, so after ${ran}s this command ` +
       `moved to the background as process session ${id}; ${keeps}. ` +
       `Read the user's message and answer it, then get this command's result with ${status}.`;
   return running(

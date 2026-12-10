@@ -17,7 +17,7 @@
  * extra turn from what the op COMMITTED, never from the task_* calls that
  * opened the steps: crediting those makes the gate cite itself.
  */
-import type { CanonicalMiddleware, CanonicalLoopContext, CanonicalMiddlewareResult } from "./types.js";
+import { producesWork, type CanonicalMiddleware, type CanonicalLoopContext, type CanonicalMiddlewareResult } from "./types.js";
 import type { Op } from "../../ops/types.js";
 import { getSessionForOp } from "../../ops/session-bridge.js";
 import { delegatedRuntimeSessionOf } from "../delegated-session-lineage.js";
@@ -48,7 +48,7 @@ export const openStepsMiddleware: CanonicalMiddleware = {
   // Both hooks push plan-and-KEEP-WORKING — never against an explicit user
   // prohibition on changing the workspace ("read-only", "don't edit anything").
   // Fail-open: an op with no ledger entry is never suppressed.
-  when: (ctx) => !capabilityForbiddenForOp(ctx.op, "workspace-write"),
+  when: (ctx) => producesWork(ctx) && !capabilityForbiddenForOp(ctx.op, "workspace-write"),
 
   /**
    * Turn-0 plan seed. Worker runs are unattended, so a model that skips

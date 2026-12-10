@@ -27,7 +27,7 @@ import type { Op } from "../../ops/types.js";
 import type { ServerEvent, ToolBlockRecord } from "../../types.js";
 import type { CanonicalMessage, ToolCall, ToolDescriptor } from "../contract-types.js";
 import type { ToolDispatchStatus } from "../types.js";
-import { OP_TYPE } from "../../ops/op-types.js";
+import { ANSWER_ONLY_OP_TYPES, OP_TYPE } from "../../ops/op-types.js";
 
 export interface NudgeMetadata {
   strategyPivot?: {
@@ -208,6 +208,17 @@ export interface CanonicalLoopContext {
  */
 export function isWorkerOp(ctx: CanonicalLoopContext): boolean {
   return ctx.op.lane !== "interactive";
+}
+
+/**
+ * True for a worker whose product is something it makes (a file, a change, a
+ * commit): the ops the push-to-produce middlewares (premature-completion,
+ * open-steps, deliverable-first) exist for. False for an answer-only check
+ * (ANSWER_ONLY_OP_TYPES), which runs on a worker lane but ends, by design,
+ * with a verdict and nothing written.
+ */
+export function producesWork(ctx: CanonicalLoopContext): boolean {
+  return !ANSWER_ONLY_OP_TYPES.has(ctx.op.type);
 }
 
 /**

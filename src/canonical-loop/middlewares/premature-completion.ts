@@ -9,7 +9,7 @@
  * the safety valve: a real research/analysis worker that answers with text gets
  * ONE nudge, re-affirms, and completes.
  */
-import { isWorkerOp, type CanonicalMiddleware } from "./types.js";
+import { isWorkerOp, producesWork, type CanonicalMiddleware } from "./types.js";
 import { getMiddlewareState } from "./state.js";
 import { capabilityForbiddenForOp } from "../instruction-ledger/index.js";
 
@@ -20,7 +20,7 @@ const TASK_MAX = 280;
 export const prematureCompletionMiddleware: CanonicalMiddleware = {
   name: "premature-completion",
 
-  when: isWorkerOp,
+  when: (ctx) => isWorkerOp(ctx) && producesWork(ctx),
 
   afterModelCall(ctx) {
     // This guard purely pushes committing ACTION — never against an explicit

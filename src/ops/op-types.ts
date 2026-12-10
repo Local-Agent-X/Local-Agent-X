@@ -72,6 +72,17 @@ export const UPKEEP_OP_TYPES: ReadonlySet<string> = new Set([
   OP_TYPE.mailWatch, OP_TYPE.travelWatch,
 ]);
 
+/** Checks of someone else's work whose whole product is their final answer: a
+ *  verdict, a review. They read and never write, so "nothing written yet" is how
+ *  they are meant to end, and the nudges that push a worker to write, plan or
+ *  commit must leave them alone. Live 2026-11-25: figures checks were told to
+ *  write the .xlsx/.csv their brief mentions and to "take committing action",
+ *  and one ran out of turns before its verdict. The correction that follows a
+ *  check writes, so it is not one of these. */
+export const ANSWER_ONLY_OP_TYPES: ReadonlySet<string> = new Set([
+  OP_TYPE.verifyDeliverable, OP_TYPE.reviewPublish,
+]);
+
 /** Labels a MODEL gives the ops it delegates (op_submit's `type`, ops/tools/shared.ts)
  *  that the harness still treats specially. Not harness op types: nothing creates them
  *  by these names, a model chooses them. */

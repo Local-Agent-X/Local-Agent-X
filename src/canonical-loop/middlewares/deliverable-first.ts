@@ -18,7 +18,7 @@
  * file-shaped and resolved the way the file tools resolve them
  * (request-named-paths.ts). Inputs already exist and never count.
  */
-import type { CanonicalMiddleware } from "./types.js";
+import { producesWork, type CanonicalMiddleware } from "./types.js";
 import { getMiddlewareState } from "./state.js";
 import { goalRestateAfterTurn } from "../turn-loop/situational-awareness.js";
 import { missingNamedFiles } from "../turn-loop/request-named-paths.js";
@@ -43,6 +43,9 @@ export function deliverableNudge(missing: readonly string[]): string {
 
 export const deliverableFirstMiddleware: CanonicalMiddleware = {
   name: "deliverable-first",
+
+  // A check's brief names the files it reads, not files it makes.
+  when: producesWork,
 
   beforeTurn(ctx) {
     if (ctx.turnIdx < 2 * goalRestateAfterTurn(tierOf(ctx.model))) return { kind: "continue" };

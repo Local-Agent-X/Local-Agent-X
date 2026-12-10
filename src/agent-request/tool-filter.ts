@@ -72,6 +72,15 @@ export const TOOL_KEYWORD_MAP: readonly KeywordRoute[] = [
   { keywords: /check.*updates?\b|updates?\s+(the\s+)?(app|yourself)|new version|upgrade/i, tags: ["updates"] },
   { keywords: /\bmcp\b/i, toolPrefixes: ["mcp_add_server"] },
   { keywords: /protocol|skill/i, toolPrefixes: ["protocol"] },
+  // The look of the app window. A local model asked to change the background
+  // never saw the skin tool and spent 74 commands in the workspace and the
+  // app's own installed files instead (live 2026-12-10). "background" also
+  // means work that runs unattended; those phrasings are left out.
+  {
+    keywords: /\btheme|\bskins?\b|wallpaper|\bbackground\b/i,
+    exclude: /in the background|background (task|job|process|agent|run|work|check|sync|mode)s?\b|backgrounded/i,
+    toolPrefixes: ["skin"],
+  },
   // "Show me the clip" is a request for send_video too (live 2026-12-10).
   { keywords: /\bvideo\b|\bclip\b|\bmp4\b/i, tags: ["video"] },
   { keywords: /secret|api.?key|credential|\btoken\b/i, tags: ["secret-store"] },

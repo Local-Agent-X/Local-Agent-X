@@ -16,7 +16,7 @@ import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { platformRoot } from "../platform-root.js";
 import { BUILTIN_SKIN_PREFIX, findSkin, listSkins, normalizeSkin, saveSkin, type Skin } from "./skin-store.js";
-import { setSkinBackground, setSkinEffectCode } from "./skin-files.js";
+import { addSkinSound, setSkinBackground, setSkinEffectCode } from "./skin-files.js";
 
 /** The days a seasonal skin is on by itself: from `from` up to, not including, `until`; each "MM-DD". */
 export interface SkinSeason { from: string; until: string }
@@ -91,6 +91,7 @@ export async function copyBuiltinSkin(ref: string, as?: string): Promise<Skin> {
   const from = join(builtinSkinsDir(), builtin.slug);
   if (builtin.background) copy = await setSkinBackground(copy.slug, { name: builtin.background, data: readFileSync(join(from, builtin.background)) });
   if (builtin.phoneBackground) copy = await setSkinBackground(copy.slug, { name: builtin.phoneBackground, data: readFileSync(join(from, builtin.phoneBackground)) }, "phone");
+  for (const sound of builtin.sounds ?? []) copy = addSkinSound(copy.slug, { name: sound, data: readFileSync(join(from, sound)) });
   if (builtin.code) {
     copy = setSkinEffectCode(copy.slug, readFileSync(join(from, builtin.code), "utf-8"));
     if (effect) copy = saveSkin({ effect }, copy.slug);

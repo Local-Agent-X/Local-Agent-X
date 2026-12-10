@@ -5,7 +5,7 @@
  * own skin tool).
  */
 import { Readable } from "node:stream";
-import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { ServerContext } from "../server-context.js";
@@ -130,6 +130,41 @@ describe("/api/skins", () => {
     expect(set.body.skin.background).toBe("background.png");
     expect((await call("POST", "/api/skins/background", { skin: "beach", upload: "/uploads/../settings.json", name: "x.png" })).status).toBe(400);
     expect((await call("POST", "/api/skins/remove-background", { skin: "beach" })).body.skin.background).toBeUndefined();
+  });
+
+  // A theme ships its own notification sounds: the desktop app plays one at
+  // random when the user's notification sound is the theme's (skin-sounds.js).
+  it("adds uploaded sounds to a theme, up to ten, refuses big or non-sound files, and removes one", async () => {
+    await call("POST", "/api/skins/save", { skin: { name: "Arcade" } });
+    mkdirSync(uploadsDir(), { recursive: true });
+    for (let i = 1; i <= 11; i++) writeFileSync(join(uploadsDir(), `beep${i}.mp3`), Buffer.alloc(64, i));
+    writeFileSync(join(uploadsDir(), "big.wav"), Buffer.alloc(2 * 1024 * 1024 + 1, 1));
+    writeFileSync(join(uploadsDir(), "notes.txt"), "hi");
+
+    const first = await call("POST", "/api/skins/sound", { skin: "arcade", upload: "/uploads/beep1.mp3", name: "Coin Pickup.mp3" });
+    expect(first.status).toBe(200);
+    expect(first.body.skin.sounds).toEqual(["sound-Coin-Pickup.mp3"]);
+    expect(broadcastAll).toHaveBeenCalledWith({ type: "settings_changed", settings: { skins: true } });
+    expect(existsSync(join(skinsDir(), "arcade", "sound-Coin-Pickup.mp3"))).toBe(true);
+
+    const again = await call("POST", "/api/skins/sound", { skin: "arcade", upload: "/uploads/beep2.mp3", name: "Coin Pickup.mp3" });
+    expect(again.body.skin.sounds, "the same name replaces, it does not add").toHaveLength(1);
+
+    expect((await call("POST", "/api/skins/sound", { skin: "arcade", upload: "/uploads/big.wav", name: "big.wav" })).body.error).toMatch(/over 2 MB/);
+    expect((await call("POST", "/api/skins/sound", { skin: "arcade", upload: "/uploads/notes.txt", name: "notes.txt" })).body.error).toMatch(/can be \.mp3/);
+
+    for (let i = 2; i <= 10; i++) await call("POST", "/api/skins/sound", { skin: "arcade", upload: `/uploads/beep${i}.mp3`, name: `beep${i}.mp3` });
+    expect(findSkin("arcade")!.sounds).toHaveLength(10);
+    const eleventh = await call("POST", "/api/skins/sound", { skin: "arcade", upload: "/uploads/beep11.mp3", name: "beep11.mp3" });
+    expect(eleventh.body.error).toMatch(/up to 10 sounds/);
+
+    const removed = await call("POST", "/api/skins/remove-sound", { skin: "arcade", sound: "sound-beep5.mp3" });
+    expect(removed.body.skin.sounds).toHaveLength(9);
+    expect(removed.body.skin.sounds).not.toContain("sound-beep5.mp3");
+    expect(existsSync(join(skinsDir(), "arcade", "sound-beep5.mp3")), "moved to the trash").toBe(false);
+    // Saving the theme's other fields keeps its sounds.
+    await call("POST", "/api/skins/save", { ref: "arcade", skin: { dim: 0.4 } });
+    expect(findSkin("arcade")!.sounds).toHaveLength(9);
   });
 
   it("reports the skin that is on, and goes back to the built-in look when it is deleted", async () => {

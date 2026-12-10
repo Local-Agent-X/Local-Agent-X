@@ -20,10 +20,11 @@ export interface DesktopSettings {
   // matches the web UI's theme. Renderer toggles push the new value here
   // via IPC.
   theme: "dark" | "light" | "system";
-  // The sound a toast makes and the picked file's name in
-  // ~/.lax/notification-sounds/ (notification-sound.ts).
-  notificationSound: "system" | "none" | "custom";
-  notificationSoundFile: string;
+  // The sound a toast makes, and the names of the user's own sounds in
+  // ~/.lax/notification-sounds/, up to 10, one played at random
+  // (notification-sound.ts).
+  notificationSound: "system" | "none" | "custom" | "theme";
+  notificationSoundFiles: string[];
 }
 
 const DEFAULT_SETTINGS: DesktopSettings = {
@@ -34,13 +35,19 @@ const DEFAULT_SETTINGS: DesktopSettings = {
   windowMaximized: true,
   theme: "dark",
   notificationSound: "system",
-  notificationSoundFile: "",
+  notificationSoundFiles: [],
 };
 
 function load(): DesktopSettings {
   try {
     if (existsSync(DESKTOP_SETTINGS_PATH)) {
       const raw = JSON.parse(readFileSync(DESKTOP_SETTINGS_PATH, "utf-8"));
+      // One sound was kept as notificationSoundFile before a list of them was:
+      // the sound already picked becomes the list's first.
+      if (typeof raw.notificationSoundFile === "string" && !Array.isArray(raw.notificationSoundFiles)) {
+        raw.notificationSoundFiles = raw.notificationSoundFile ? [raw.notificationSoundFile] : [];
+      }
+      delete raw.notificationSoundFile;
       return { ...DEFAULT_SETTINGS, ...raw };
     }
   } catch {}

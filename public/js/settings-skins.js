@@ -100,6 +100,7 @@
         '<label><span class="field-label">Background fit</span><select class="field-select" id="skin-fit">' + options(FITS, s.fit) + '</select></label>' +
         '<label><span class="field-label">Phone picture</span><input type="file" id="skin-phone-file" accept="image/png,image/jpeg,image/gif,image/webp">' +
           '<span class="field-hint">' + (s.phoneBackground ? esc(s.phoneBackground) + ' · <a href="#" id="skin-phone-remove" style="color:var(--accent)">Remove</a>' : 'A tall picture for your phone. Without one, the phone shows the middle of the background. Or ask your agent for a phone version.') + '</span></label>' +
+        soundsField(s) +
       '</div><div class="skin-fields">' +
         slider('skin-opacity', 'Panels: see-through to solid', 15, 100, Math.round(s.opacity * 100), 'How much of the background shows through the sidebars and message box.') +
         slider('skin-blur', 'Background blur', 0, 40, s.blur) +
@@ -121,6 +122,17 @@
       '</div>' +
       '<div class="btn-row"><button type="button" class="action-btn secondary" id="skin-close">Done</button>' +
       '<button type="button" class="action-btn danger" id="skin-delete">Delete theme</button></div>';
+  }
+  /** The theme's notification sounds (src/skins/skin-files.ts): up to 10, one
+   *  played at random when the notification sound is set to the theme's. */
+  function soundsField(s) {
+    var sounds = s.sounds || [];
+    var listed = sounds.map(function (f) {
+      return esc(f.replace(/^sound-/, '')) + ' <a href="#" data-skin-sound="' + esc(f) + '" style="color:var(--accent)">Remove</a>';
+    }).join(' · ');
+    return '<label><span class="field-label">Notification sounds</span>' +
+      (sounds.length < 10 ? '<input type="file" id="skin-sound-file" multiple accept="audio/*,.mp3,.wav,.ogg,.oga,.opus,.m4a,.aac,.flac,.webm">' : '') +
+      '<span class="field-hint">' + (listed || 'Up to 10 short sounds, up to 2 MB each. One plays at random when a notification pops up, if your notification sound is set to the theme\'s.') + '</span></label>';
   }
   function closeEditor() { editing = ''; var ed = $('skin-editor'); if (ed) { ed.style.display = 'none'; ed.innerHTML = ''; } }
 
@@ -175,18 +187,37 @@
     await window.laxSkin.load();
     open(r.skin.slug);
   }
+  /** Upload a file through /api/upload; its url there, for a theme call to copy in. */
+  async function upload(file) {
+    var form = new FormData();
+    form.append('file', file, file.name);
+    var r = await apiFetch('/api/upload', { method: 'POST', body: form });
+    var data = await r.json();
+    if (!r.ok || !data.files || !data.files[0]) throw new Error(data.error || 'Upload failed');
+    return data.files[0].url;
+  }
   async function setBackground(file, screen) {
     if (saveTimer) await save();
     status('Uploading ' + file.name + '…');
     try {
-      var form = new FormData();
-      form.append('file', file, file.name);
-      var r = await apiFetch('/api/upload', { method: 'POST', body: form });
-      var data = await r.json();
-      if (!r.ok || !data.files || !data.files[0]) throw new Error(data.error || 'Upload failed');
+      var url = await upload(file);
       var said = screen === 'phone' ? 'Phone picture set.' : 'Background set.';
-      if (await post('/api/skins/background', { skin: editing, upload: data.files[0].url, name: file.name, screen: screen || 'window' }, said)) { await window.laxSkin.load(); open(editing); }
+      if (await post('/api/skins/background', { skin: editing, upload: url, name: file.name, screen: screen || 'window' }, said)) { await window.laxSkin.load(); open(editing); }
     } catch (e) { status(e.message); }
+  }
+  /** Add each picked file as one of the theme's sounds; one that is refused says why and the rest still go in. */
+  async function addSounds(files) {
+    if (saveTimer) await save();
+    var added = 0;
+    for (var i = 0; i < files.length; i++) {
+      status('Adding ' + files[i].name + '…');
+      try {
+        var url = await upload(files[i]);
+        if (await post('/api/skins/sound', { skin: editing, upload: url, name: files[i].name }, files[i].name + ' added.')) added++;
+        else break;
+      } catch (e) { status(files[i].name + ': ' + e.message); break; }
+    }
+    if (added) { await window.laxSkin.load(); open(editing); if (added > 1) status('Added ' + added + ' sounds.'); }
   }
 
   function wire() {
@@ -209,9 +240,16 @@
     ed.addEventListener('change', function (ev) {
       if (ev.target.id === 'skin-bg-file' && ev.target.files[0]) setBackground(ev.target.files[0], 'window');
       if (ev.target.id === 'skin-phone-file' && ev.target.files[0]) setBackground(ev.target.files[0], 'phone');
+      if (ev.target.id === 'skin-sound-file' && ev.target.files.length) addSounds(Array.prototype.slice.call(ev.target.files));
     });
     ed.addEventListener('click', async function (ev) {
       var id = ev.target.id;
+      var sound = ev.target.getAttribute && ev.target.getAttribute('data-skin-sound');
+      if (sound) {
+        ev.preventDefault();
+        if (await post('/api/skins/remove-sound', { skin: editing, sound: sound }, 'Sound removed.')) { await window.laxSkin.load(); open(editing); }
+        return;
+      }
       if (id === 'skin-close') { if (saveTimer) await save(); closeEditor(); }
       else if (id === 'skin-copy') {
         var made = await post('/api/skins/copy', { skin: editing }, 'Made your own copy. Change anything below.');

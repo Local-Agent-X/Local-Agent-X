@@ -10,7 +10,7 @@ import { getLaxDir } from "../lax-data-dir.js";
 import { writeValidatedFile } from "../security/layer/index.js";
 import { moveToTrash } from "../safe-delete.js";
 import { tombstoneLibraryItemEagerly } from "../sync/tombstones.js";
-import { findSkin, skinDir, writeSkin, type Skin } from "./skin-store.js";
+import { findSkin, MAX_SKIN_SOUNDS, skinDir, writeSkin, type Skin } from "./skin-store.js";
 
 /** What the window can paint behind itself. No SVG: it is a document. */
 export const SKIN_BACKGROUND_EXT = [".png", ".jpg", ".jpeg", ".gif", ".webp", ".mp4", ".webm"] as const;
@@ -88,6 +88,52 @@ export function setSkinEffectCode(ref: string, code: string): Skin {
   writeValidatedFile(join(dir, SKIN_CODE_FILE), code);
   const base = skin.effect ?? { density: 1, speed: 1, size: 1, reactive: false };
   return stamped(skin, { code: SKIN_CODE_FILE, effect: { ...base, kind: "custom" } });
+}
+
+/** What a theme's notification sound can be: what the app window can play. */
+export const SKIN_SOUND_EXT = [".mp3", ".wav", ".ogg", ".oga", ".opus", ".m4a", ".aac", ".flac", ".webm"] as const;
+/** A notification sound plays at most 8 s (the desktop app cuts it off), and
+ *  8 s of uncompressed WAV is 1.4 MB. A theme's sounds travel with it (sync
+ *  carries the theme's folder), so a full set of ten stays near 20 MB at most. */
+export const MAX_SKIN_SOUND_BYTES = 2 * 1024 * 1024;
+
+/** The name a sound is stored under in the theme's folder: `sound-` and the
+ *  file's own name made safe, so it never takes a background's or code's name.
+ *  A name that already starts so (a built-in theme's, copied) is kept. */
+export function skinSoundFileName(original: string): string {
+  const ext = extname(original).toLowerCase();
+  const stem = original.slice(0, original.length - ext.length).replace(/[^A-Za-z0-9._-]+/g, "-").replace(/^[-.]+|[-.]+$/g, "").slice(0, 80);
+  return stem.startsWith("sound-") ? `${stem}${ext}` : `sound-${stem || "1"}${ext}`;
+}
+
+/** Copy a sound into the theme, one of the notification sounds it ships. A
+ *  sound of the same name is replaced. */
+export function addSkinSound(ref: string, file: { name: string; data: Buffer }): Skin {
+  const skin = known(ref);
+  const ext = extname(file.name).toLowerCase();
+  if (!(SKIN_SOUND_EXT as readonly string[]).includes(ext)) {
+    throw new Error(`A theme's sound can be ${SKIN_SOUND_EXT.join(", ")}; not ${ext || "a file without an extension"}.`);
+  }
+  if (!file.data.length) throw new Error("That sound file is empty.");
+  if (file.data.length > MAX_SKIN_SOUND_BYTES) throw new Error("That sound is over 2 MB. Only its first 8 seconds play, so a short MP3 or WAV is plenty.");
+  const name = skinSoundFileName(file.name);
+  const sounds = skin.sounds ?? [];
+  if (!sounds.includes(name) && sounds.length >= MAX_SKIN_SOUNDS) throw new Error(`A theme can have up to ${MAX_SKIN_SOUNDS} sounds. Remove one first.`);
+  const dir = skinDir(skin.slug);
+  mkdirSync(dir, { recursive: true });
+  writeValidatedFile(join(dir, name), file.data);
+  return stamped(skin, { sounds: sounds.includes(name) ? sounds : [...sounds, name] });
+}
+
+/** Take one of the theme's sounds out, to the trash. */
+export async function removeSkinSound(ref: string, name: string): Promise<Skin> {
+  const skin = known(ref);
+  const sounds = skin.sounds ?? [];
+  if (!sounds.includes(name)) return skin;
+  const path = join(skinDir(skin.slug), name);
+  if (existsSync(path)) await moveToTrash(path, `skin_file:${skin.slug}`);
+  const left = sounds.filter((s) => s !== name);
+  return stamped(skin, { sounds: left.length ? left : undefined });
 }
 
 /** Remove a whole skin: its folder goes to the trash (recoverable there),

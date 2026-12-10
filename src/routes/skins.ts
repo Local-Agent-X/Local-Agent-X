@@ -11,6 +11,8 @@
 // POST /api/skins/background         { skin, upload: "/uploads/<file>", name, screen? }  — copies a file the page uploaded
 // POST /api/skins/remove-background  { skin, screen? }
 //      screen "phone": the theme's tall picture for the paired phone (skin-files.ts), else the window's
+// POST /api/skins/sound              { skin, upload: "/uploads/<file>", name }  — adds one of the theme's notification sounds
+// POST /api/skins/remove-sound       { skin, sound }
 // POST /api/skins/remove             { skin }
 // POST /api/skins/copy               { skin }  — the user's own copy of a built-in theme, to change
 // POST /api/skins/season             { keep }  — the answer to the seasonal theme's one-time notice
@@ -30,7 +32,7 @@ import { loadSettings } from "../settings.js";
 import { SKIN_BUILTIN_EFFECTS, findSkin, saveSkin, type SkinInput } from "../skins/skin-store.js";
 import { copyBuiltinSkin, findAnySkin, listAllSkins } from "../skins/builtin-skins.js";
 import { answerSeasonalNotice, pendingSeasonalNotice } from "../skins/seasonal-skin.js";
-import { clearSkinBackground, removeSkin, setSkinBackground, type SkinScreen } from "../skins/skin-files.js";
+import { addSkinSound, clearSkinBackground, removeSkin, removeSkinSound, setSkinBackground, type SkinScreen } from "../skins/skin-files.js";
 import { phoneSkinPicture, skinEffectCode } from "../skins/skin-phone-picture.js";
 import { uploadedFile } from "./brands.js";
 
@@ -106,6 +108,13 @@ export const handleSkinRoutes: RouteHandler = async (method, url, req, res, ctx,
       changed({ skin: await setSkinBackground(skin.slug, { name: basename(str(body.name) || "file"), data }, screenOf(body.screen)) });
       return true;
     }
+    if (url.pathname === "/api/skins/sound") {
+      const data = uploadedFile(str(body.upload));
+      if (!data) { json(400, { error: "Upload the file first." }); return true; }
+      changed({ skin: addSkinSound(skin.slug, { name: basename(str(body.name) || "sound"), data }) });
+      return true;
+    }
+    if (url.pathname === "/api/skins/remove-sound") { changed({ skin: await removeSkinSound(skin.slug, str(body.sound)) }); return true; }
     if (url.pathname === "/api/skins/remove-background") { changed({ skin: await clearSkinBackground(skin.slug, screenOf(body.screen)) }); return true; }
     if (url.pathname === "/api/skins/remove") {
       const wasOn = activeSkinSlug() === skin.slug;

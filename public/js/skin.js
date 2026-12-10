@@ -11,6 +11,7 @@
 //   • panels    → --panel-solid, how solid the sidebars and the composer are
 //                 over it (app.css; the same rule the moving layer uses);
 //   • effect    → handed to skin-effects.js;
+//   • sounds    → the notification sounds it ships, handed to skin-sounds.js;
 //   • graphic   → whether the app's own art behind the chat (#chat-bg) shows.
 //                 A skin says so itself; without a word from it the art shows
 //                 unless the skin has a background, which it would sit on top
@@ -140,6 +141,8 @@
     if (typeof applyTheme === 'function') applyTheme(localStorage.getItem('lax_theme') || 'dark');
     effectOf(skin).then(function (fx) { if (shown === (skin || null) && window.laxEffects) window.laxEffects.setSkinEffect(fx); });
     try { if (skin) localStorage.setItem(CACHE_KEY, JSON.stringify(skin)); else localStorage.removeItem(CACHE_KEY); } catch (e) {}
+    // The theme's notification sounds follow it (skin-sounds.js).
+    document.dispatchEvent(new CustomEvent('lax-skin-painted', { detail: skin || null }));
   }
 
   function find(slug) { return skins.find(function (s) { return s.slug === slug; }) || null; }

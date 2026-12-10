@@ -55,6 +55,10 @@ export interface Skin {
    *  theme can carry its own phone picture; without one the phone uses `background`. */
   phoneBackground?: string;
   code?: string;
+  /** Sounds the theme ships for notifications, file names in its folder
+   *  (skin-files.ts, up to MAX_SKIN_SOUNDS). The desktop app plays one at
+   *  random when the user's notification sound is the theme's. */
+  sounds?: string[];
   fit: SkinFit;
   /** How solid the panels are over the background: 1 hides it, 0.15 nearly shows it all. */
   opacity: number;
@@ -69,7 +73,7 @@ export interface Skin {
   updatedAt: string;
 }
 
-export type SkinInput = Partial<Omit<Skin, "slug" | "updatedAt" | "background" | "phoneBackground" | "code" | "effect">> & {
+export type SkinInput = Partial<Omit<Skin, "slug" | "updatedAt" | "background" | "phoneBackground" | "code" | "sounds" | "effect">> & {
   /** null turns the moving layer off. */
   effect?: Partial<SkinEffect> | null;
 };
@@ -86,6 +90,14 @@ const num = (v: unknown, min: number, max: number, dflt: number): number =>
   typeof v === "number" && Number.isFinite(v) ? Math.min(max, Math.max(min, v)) : dflt;
 const fileName = (v: unknown): string | undefined =>
   typeof v === "string" && /^[A-Za-z0-9][A-Za-z0-9._-]{0,119}$/.test(v) && !v.includes("..") ? v : undefined;
+
+/** How many notification sounds a theme can ship. */
+export const MAX_SKIN_SOUNDS = 10;
+const soundNames = (v: unknown): string[] | undefined => {
+  if (!Array.isArray(v)) return undefined;
+  const names = [...new Set(v.map(fileName).filter((n): n is string => !!n))].slice(0, MAX_SKIN_SOUNDS);
+  return names.length ? names : undefined;
+};
 
 /** The start of every slug of a theme shipped with the app (builtin-skins.ts). */
 export const BUILTIN_SKIN_PREFIX = "lax-";
@@ -138,6 +150,7 @@ export function normalizeSkin(raw: unknown, slug: string): Skin | null {
     background: fileName(raw.background),
     phoneBackground: fileName(raw.phoneBackground),
     code: fileName(raw.code),
+    sounds: soundNames(raw.sounds),
     fit: SKIN_FITS.find((f) => f === raw.fit) ?? "cover",
     opacity: num(raw.opacity, 0.15, 1, 0.8),
     blur: num(raw.blur, 0, 40, 0),
@@ -206,6 +219,7 @@ export function saveSkin(input: SkinInput, ref?: string): Skin {
     background: base.background,
     phoneBackground: base.phoneBackground,
     code: base.code,
+    sounds: base.sounds,
     updatedAt: new Date().toISOString(),
   }, slug);
   if (!skin) throw new Error("That theme could not be saved.");

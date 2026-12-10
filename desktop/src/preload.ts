@@ -80,13 +80,24 @@ contextBridge.exposeInMainWorld("desktop", {
   // Notifications
   showNotification: (title: string, body: string) =>
     ipcRenderer.invoke("show-notification", title, body),
-  // The sound a toast makes (notification-sound.ts): "system", "none" or
-  // "custom"; choose opens the file picker, test shows a toast.
+  // The sound a toast makes (notification-sound.ts): "system", "none",
+  // "custom" (the user's own, up to 10, one at random) or "theme" (the sounds
+  // of the theme that is on). choose opens the file picker to add sounds,
+  // remove takes one out by name, test shows a toast. The skin layer reports
+  // the theme that is on with theme(), and plays one of its sounds when
+  // onPlayThemeSound's callback is called with its index (PLAY_THEME_SOUND_CHANNEL).
   notificationSound: {
     get: () => ipcRenderer.invoke("notification-sound-get"),
-    set: (choice: "system" | "none" | "custom") => ipcRenderer.invoke("notification-sound-set", choice),
+    set: (choice: "system" | "none" | "custom" | "theme") => ipcRenderer.invoke("notification-sound-set", choice),
     choose: () => ipcRenderer.invoke("notification-sound-choose"),
+    remove: (name: string) => ipcRenderer.invoke("notification-sound-remove", name),
     test: () => ipcRenderer.invoke("notification-sound-test"),
+    theme: (info: { name: string; sounds: number }) => ipcRenderer.invoke("notification-sound-theme", info),
+    onPlayThemeSound: (cb: (index: number) => void) => {
+      const handler = (_e: unknown, msg: { index: number }) => cb(msg.index);
+      ipcRenderer.on("play-theme-sound", handler);
+      return () => { ipcRenderer.removeListener("play-theme-sound", handler); };
+    },
   },
 
   // A chat's approval card, reported so main can reach the user wherever

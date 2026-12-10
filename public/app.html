@@ -1446,16 +1446,18 @@
           <div class="appearance-row" style="margin-bottom:0">
             <div>
               <div class="section-title">Notification sound</div>
-              <div class="section-desc" style="margin-bottom:0">What you hear when a notification pops up, such as when the agent is done. Pick any sound file on your computer; a long one stops after a few seconds.</div>
+              <div class="section-desc" style="margin-bottom:0">What you hear when a notification pops up, such as when the agent is done. Add up to 10 sound files and one plays at random each time, or use the sounds the theme you have on comes with. A long sound stops after a few seconds.</div>
             </div>
             <select id="notif-sound-select" class="field-select" style="width:auto;min-width:170px" aria-label="Notification sound">
               <option value="system">System default</option>
-              <option value="custom">My sound</option>
+              <option value="custom">My sounds</option>
+              <option value="theme">The theme's sounds</option>
               <option value="none">No sound</option>
             </select>
           </div>
+          <div id="notif-sound-list" class="notif-sound-list" style="display:flex;flex-wrap:wrap;gap:6px;margin-top:12px"></div>
           <div class="btn-row" style="margin-top:12px;align-items:center">
-            <button type="button" class="action-btn" id="notif-sound-choose">Choose sound file…</button>
+            <button type="button" class="action-btn" id="notif-sound-choose">Add sounds…</button>
             <button type="button" class="action-btn secondary" id="notif-sound-test">Test</button>
             <span id="notif-sound-status" class="field-hint" aria-live="polite"></span>
           </div>
@@ -1866,7 +1868,8 @@
 <script src="/js/skin-effects-builtin.js?v=v1"></script>
 <script src="/js/phrase-rain.js?v=v2"></script>
 <script src="/js/skin-effect-frame.js?v=v1"></script>
-<script src="/js/skin.js?v=v3"></script>
+<script src="/js/skin-sounds.js?v=v1"></script>
+<script src="/js/skin.js?v=v4"></script>
 <script src="/js/skin-season.js?v=v1"></script>
 <script src="/js/shared-desktop.js?v=v1"></script>
 <script src="/js/shared-escape.js?v=v1"></script>
@@ -2082,8 +2085,8 @@
 <script src="/js/settings-watching.js?v=v1"></script>
 <script src="/js/settings-calendars.js?v=v1"></script>
 <script src="/js/settings-brands.js?v=v2"></script>
-<script src="/js/settings-skins.js?v=v3"></script>
-<script src="/js/settings-notification-sound.js?v=v1"></script>
+<script src="/js/settings-skins.js?v=v4"></script>
+<script src="/js/settings-notification-sound.js?v=v2"></script>
 <script src="/js/settings-learned-workflows.js?v=v1"></script>
 <script src="/js/settings-recurring-problems.js?v=v1"></script>
 <script src="/js/settings-memory-changes.js?v=v1"></script>

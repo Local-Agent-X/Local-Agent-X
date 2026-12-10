@@ -13,7 +13,7 @@ import type { Role } from "../rbac.js";
 import { uploadsDir } from "../config.js";
 import { loadSettings, setSetting } from "../settings.js";
 import { findSkin, skinsDir } from "../skins/skin-store.js";
-import { setSkinEffectCode } from "../skins/skin-files.js";
+import { addSkinFile, setSkinEffectCode, setSkinStyle } from "../skins/skin-files.js";
 import { activeSkinSlug, handleSkinRoutes } from "./skins.js";
 
 const broadcastAll = vi.fn();
@@ -186,5 +186,39 @@ describe("/api/skins", () => {
     expect((await call("POST", "/api/skins/remove", { skin: "nope" })).status).toBe(404);
     expect((await call("POST", "/api/skins/save", { skin: {} })).status).toBe(400);
     expect(broadcastAll).not.toHaveBeenCalled();
+  });
+});
+
+describe("/api/skins, a theme's stylesheet and sharing it", () => {
+  async function styled() {
+    const made = (await call("POST", "/api/skins/save", { skin: { name: "Stone" } })).body.skin;
+    addSkinFile(made.slug, { name: "stone.png", data: Buffer.from("89504e470d0a1a0a", "hex") });
+    await setSkinStyle(made.slug, "#sidebar { background: url(stone.png) }");
+    return made.slug as string;
+  }
+
+  it("serves the stylesheet, and never one that fails the check", async () => {
+    const slug = await styled();
+    const served = await call("GET", `/api/skins/style?skin=${slug}`);
+    expect(served.status).toBe(200);
+    expect(served.body).toContain("url(stone.png)");
+    // Edited by hand (or synced in) to reach the network: not served.
+    writeFileSync(join(skinsDir(), slug, "style.css"), "body { background: url(https://evil.example/x.png) }");
+    expect((await call("GET", `/api/skins/style?skin=${slug}`)).status).toBe(404);
+  });
+
+  it("exports a theme as one file and imports it beside the user's own", async () => {
+    const slug = await styled();
+    const exported = await call("GET", `/api/skins/export?skin=${slug}`);
+    expect(exported.status).toBe(200);
+    mkdirSync(uploadsDir(), { recursive: true });
+    writeFileSync(join(uploadsDir(), "shared.laxtheme"), exported.body as Buffer);
+    broadcastAll.mockReset();
+    const imported = await call("POST", "/api/skins/import", { upload: "/uploads/shared.laxtheme" });
+    expect(imported.status).toBe(200);
+    expect(imported.body.skin).toMatchObject({ name: "Stone 2", style: "style.css" });
+    expect(broadcastAll).toHaveBeenCalledWith({ type: "settings_changed", settings: { skins: true } });
+    expect((await call("POST", "/api/skins/import", { upload: "/uploads/missing.laxtheme" })).status).toBe(400);
+    expect((await call("POST", "/api/skins/import", { upload: "/uploads/shared.laxtheme" }, "agent")).status).toBe(403);
   });
 });

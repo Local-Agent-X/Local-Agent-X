@@ -1465,9 +1465,9 @@
         <!-- My themes: the user's own skins (settings-skins.js, src/skins/) -->
         <div class="section-card">
           <div class="section-title">My themes</div>
-          <div class="section-desc">Your own look for the chat window and sidebars: a background picture or video, your colors, see-through panels and a moving layer. Make one here, or ask the agent ("give me a Christmas theme with falling snow"). Themes are kept with your data, so updates never change them. The ones that come with the app are under Theme above; make your own copy of one to change it.</div>
+          <div class="section-desc">Your own look for the chat window and sidebars: a background picture or video, your colors, see-through panels and a moving layer. Make one here, or ask the agent ("give me a Christmas theme with falling snow"). Themes are kept with your data, so updates never change them. Share one with a friend as a single file: it carries the pictures, fonts, sounds and styling. The ones that come with the app are under Theme above; make your own copy of one to change it.</div>
           <div class="theme-grid" id="skin-list"></div>
-          <div class="btn-row" style="margin-top:12px"><button type="button" class="action-btn primary" id="skin-new">New theme</button><span id="skin-status" class="field-hint" aria-live="polite"></span></div>
+          <div class="btn-row" style="margin-top:12px"><button type="button" class="action-btn primary" id="skin-new">New theme</button><button type="button" class="action-btn secondary" id="skin-import">Import a theme</button><input type="file" id="skin-import-file" accept=".laxtheme" style="display:none"><span id="skin-status" class="field-hint" aria-live="polite"></span></div>
         </div>
         <div class="section-card" id="skin-editor" style="display:none"></div>
       </div>
@@ -1869,6 +1869,7 @@
 <script src="/js/phrase-rain.js?v=v2"></script>
 <script src="/js/skin-effect-frame.js?v=v1"></script>
 <script src="/js/skin-sounds.js?v=v1"></script>
+<script src="/js/skin-style.js?v=v1"></script>
 <script src="/js/skin.js?v=v4"></script>
 <script src="/js/skin-season.js?v=v1"></script>
 <script src="/js/shared-desktop.js?v=v1"></script>
@@ -2085,7 +2086,7 @@
 <script src="/js/settings-watching.js?v=v1"></script>
 <script src="/js/settings-calendars.js?v=v1"></script>
 <script src="/js/settings-brands.js?v=v2"></script>
-<script src="/js/settings-skins.js?v=v4"></script>
+<script src="/js/settings-skins.js?v=v5"></script>
 <script src="/js/settings-notification-sound.js?v=v2"></script>
 <script src="/js/settings-learned-workflows.js?v=v1"></script>
 <script src="/js/settings-recurring-problems.js?v=v1"></script>

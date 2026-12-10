@@ -7,6 +7,9 @@
 // GET  /api/skins/picture?skin=<slug> → a skin's background as a phone-sized webp (skin-phone-picture.ts); 404 when it has none
 // GET  /api/skins/effect?skin=<slug>  → a skin's own effect code, as text, for the phone to run in its sandbox; 404 when none
 //      These three are all the paired phone reaches here (broker-transport/device-paths.ts): it reads, never changes.
+// GET  /api/skins/style?skin=<slug>  → the skin's stylesheet, checked again as it is served (skin-style.ts); 404 when none or refused
+// GET  /api/skins/export?skin=<slug> → the theme as one .laxtheme file to share (skin-share.ts)
+// POST /api/skins/import             { upload: "/uploads/<file>" } — a shared theme, added beside the user's own
 // POST /api/skins/save               { ref?, skin: { name, colors, fit, opacity, blur, dim, graphic, effect } }
 // POST /api/skins/background         { skin, upload: "/uploads/<file>", name, screen? }  — copies a file the page uploaded
 // POST /api/skins/remove-background  { skin, screen? }
@@ -24,16 +27,20 @@
 // so the agent principal is refused. Every change broadcasts
 // settings_changed { skins: true }.
 
-import { basename } from "node:path";
+import { readFileSync } from "node:fs";
+import { basename, join } from "node:path";
 import type { RouteHandler } from "../server-context.js";
 import { jsonResponse, safeParseBody } from "../server-utils.js";
 import { applySettings } from "../settings-apply.js";
 import { loadSettings } from "../settings.js";
-import { SKIN_BUILTIN_EFFECTS, findSkin, saveSkin, type SkinInput } from "../skins/skin-store.js";
+import { SKIN_BUILTIN_EFFECTS, findSkin, saveSkin, skinDir, type SkinInput } from "../skins/skin-store.js";
 import { copyBuiltinSkin, findAnySkin, listAllSkins } from "../skins/builtin-skins.js";
 import { answerSeasonalNotice, pendingSeasonalNotice } from "../skins/seasonal-skin.js";
 import { addSkinSound, clearSkinBackground, removeSkin, removeSkinSound, setSkinBackground, type SkinScreen } from "../skins/skin-files.js";
 import { phoneSkinPicture, skinEffectCode } from "../skins/skin-phone-picture.js";
+import { skinFileNames } from "../skins/skin-files.js";
+import { exportSkin, importSkin } from "../skins/skin-share.js";
+import { checkSkinStyle } from "../skins/skin-style.js";
 import { uploadedFile } from "./brands.js";
 
 const str = (v: unknown): string => (typeof v === "string" ? v : "");
@@ -43,6 +50,15 @@ const screenOf = (v: unknown): SkinScreen => (v === "phone" ? "phone" : "window"
 export function activeSkinSlug(): string {
   const slug = str((loadSettings() as Record<string, unknown>).skin);
   return slug && findAnySkin(slug)?.slug === slug ? slug : "";
+}
+
+/** A skin's stylesheet as the window may apply it: checked again here, so a
+ *  file edited by hand or synced in can never reach the window unchecked. */
+function servedStyle(ref: string): string | null {
+  const skin = findSkin(ref);
+  if (!skin?.style) return null;
+  try { return checkSkinStyle(readFileSync(join(skinDir(skin.slug), skin.style), "utf-8"), skinFileNames(skin.slug)); }
+  catch { return null; }
 }
 
 /** The fields the page may set: everything but the files, which have their own calls. */
@@ -76,6 +92,21 @@ export const handleSkinRoutes: RouteHandler = async (method, url, req, res, ctx,
     res.end(code);
     return true;
   }
+  if (method === "GET" && url.pathname === "/api/skins/style") {
+    const css = servedStyle(url.searchParams.get("skin") ?? "");
+    if (css === null) { json(404, { error: "That theme has no stylesheet" }); return true; }
+    res.writeHead(200, { "Content-Type": "text/css; charset=utf-8", "Cache-Control": "no-cache", "X-Content-Type-Options": "nosniff" });
+    res.end(css);
+    return true;
+  }
+  if (method === "GET" && url.pathname === "/api/skins/export") {
+    try {
+      const { fileName, data } = exportSkin(url.searchParams.get("skin") ?? "");
+      res.writeHead(200, { "Content-Type": "application/json", "Content-Disposition": `attachment; filename="${fileName}"`, "Cache-Control": "no-cache", "X-Content-Type-Options": "nosniff" });
+      res.end(data);
+    } catch (e) { json(404, { error: (e as Error).message }); }
+    return true;
+  }
   if (method !== "POST") return false;
   if (role !== "operator" && role !== "user") { json(403, { error: "Changing themes requires operator or user role" }); return true; }
   const body = await safeParseBody(req);
@@ -98,6 +129,12 @@ export const handleSkinRoutes: RouteHandler = async (method, url, req, res, ctx,
     }
     if (url.pathname === "/api/skins/copy") {
       changed({ skin: await copyBuiltinSkin(str(body.skin)) });
+      return true;
+    }
+    if (url.pathname === "/api/skins/import") {
+      const data = uploadedFile(str(body.upload));
+      if (!data) { json(400, { error: "Upload the theme file first." }); return true; }
+      changed({ skin: importSkin(data) });
       return true;
     }
     const skin = findSkin(str(body.skin));

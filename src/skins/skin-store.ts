@@ -59,6 +59,8 @@ export interface Skin {
    *  (skin-files.ts, up to MAX_SKIN_SOUNDS). The desktop app plays one at
    *  random when the user's notification sound is the theme's. */
   sounds?: string[];
+  /** The skin's stylesheet (skin-style.ts), with the pictures and fonts it names beside it. */
+  style?: string;
   fit: SkinFit;
   /** How solid the panels are over the background: 1 hides it, 0.15 nearly shows it all. */
   opacity: number;
@@ -73,7 +75,7 @@ export interface Skin {
   updatedAt: string;
 }
 
-export type SkinInput = Partial<Omit<Skin, "slug" | "updatedAt" | "background" | "phoneBackground" | "code" | "sounds" | "effect">> & {
+export type SkinInput = Partial<Omit<Skin, "slug" | "updatedAt" | "background" | "phoneBackground" | "code" | "sounds" | "style" | "effect">> & {
   /** null turns the moving layer off. */
   effect?: Partial<SkinEffect> | null;
 };
@@ -151,6 +153,7 @@ export function normalizeSkin(raw: unknown, slug: string): Skin | null {
     phoneBackground: fileName(raw.phoneBackground),
     code: fileName(raw.code),
     sounds: soundNames(raw.sounds),
+    style: fileName(raw.style),
     fit: SKIN_FITS.find((f) => f === raw.fit) ?? "cover",
     opacity: num(raw.opacity, 0.15, 1, 0.8),
     blur: num(raw.blur, 0, 40, 0),
@@ -220,6 +223,7 @@ export function saveSkin(input: SkinInput, ref?: string): Skin {
     phoneBackground: base.phoneBackground,
     code: base.code,
     sounds: base.sounds,
+    style: base.style,
     updatedAt: new Date().toISOString(),
   }, slug);
   if (!skin) throw new Error("That theme could not be saved.");

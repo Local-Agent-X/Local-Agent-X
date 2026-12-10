@@ -43,6 +43,7 @@
     if (s.background) parts.push(isVideo(s.background) ? 'video background' : 'picture background');
     if (Object.keys(s.colors || {}).length) parts.push('own colors');
     if (s.effect) parts.push(s.effect.kind === 'custom' ? 'its own moving layer' : s.effect.kind);
+    if (s.style) parts.push('its own styling');
     return parts.join(', ') || 'Nothing set yet';
   }
   function themeCard(s, active, attrs) {
@@ -120,7 +121,9 @@
         slider('skin-fx-size', 'Size', 50, 300, Math.round(fx.size * 100)) +
         '<label class="skin-color"><input type="checkbox" id="skin-fx-reactive"' + (fx.reactive ? ' checked' : '') + '>Grows as the chat\'s context fills</label>' +
       '</div>' +
+      (s.style ? '<div class="field-hint">This theme has its own styling (' + esc(s.style) + '), set by the agent. Ask your agent to change it.</div>' : '') +
       '<div class="btn-row"><button type="button" class="action-btn secondary" id="skin-close">Done</button>' +
+      '<button type="button" class="action-btn secondary" id="skin-share">Share this theme</button>' +
       '<button type="button" class="action-btn danger" id="skin-delete">Delete theme</button></div>';
   }
   /** The theme's notification sounds (src/skins/skin-files.ts): up to 10, one
@@ -220,10 +223,41 @@
     if (added) { await window.laxSkin.load(); open(editing); if (added > 1) status('Added ' + added + ' sounds.'); }
   }
 
+  /** Save the theme as one .laxtheme file, pictures, fonts and sounds included, to send to a friend. */
+  async function share() {
+    if (saveTimer) await save();
+    status('Packing the theme…');
+    try {
+      var r = await apiFetch('/api/skins/export?skin=' + encodeURIComponent(editing));
+      if (!r.ok) { status(((await r.json().catch(function () { return {}; })).error) || 'That theme could not be shared.'); return; }
+      var blob = await r.blob(), a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = editing + '.laxtheme';
+      document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(function () { URL.revokeObjectURL(a.href); }, 10000);
+      status('Saved ' + a.download + '. Send it to a friend; they add it with Import a theme.');
+    } catch (e) { status(e.message); }
+  }
+  /** Add a theme someone shared, beside your own, and turn it on. */
+  async function importTheme(file) {
+    status('Importing ' + file.name + '…');
+    try {
+      var url = await upload(file);
+      var made = await post('/api/skins/import', { upload: url }, 'Imported ' + file.name + '.');
+      if (made) { await window.laxSkin.load(); open(made.skin.slug); status('Imported as ' + made.skin.name + '. It is on now.'); }
+    } catch (e) { status(e.message); }
+  }
+
   function wire() {
     var list = $('skin-list'), ed = $('skin-editor');
     if (!list || !ed) return;
     $('skin-new').addEventListener('click', create);
+    $('skin-import').addEventListener('click', function () { $('skin-import-file').click(); });
+    $('skin-import-file').addEventListener('change', function (ev) {
+      var file = ev.target.files[0];
+      ev.target.value = '';
+      if (file) importTheme(file);
+    });
     list.addEventListener('click', function (ev) {
       var btn = ev.target.closest('[data-skin]');
       if (btn) open(btn.getAttribute('data-skin'));
@@ -251,6 +285,7 @@
         return;
       }
       if (id === 'skin-close') { if (saveTimer) await save(); closeEditor(); }
+      else if (id === 'skin-share') share();
       else if (id === 'skin-copy') {
         var made = await post('/api/skins/copy', { skin: editing }, 'Made your own copy. Change anything below.');
         if (made) { await window.laxSkin.load(); open(made.skin.slug); }

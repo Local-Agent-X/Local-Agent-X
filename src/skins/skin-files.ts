@@ -4,13 +4,14 @@
  * (skin-store.ts), never pointed at where they came from, so a cleared
  * uploads folder never breaks a skin and sync carries them along.
  */
-import { existsSync, mkdirSync, readdirSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readdirSync } from "node:fs";
 import { extname, join } from "node:path";
 import { getLaxDir } from "../lax-data-dir.js";
 import { writeValidatedFile } from "../security/layer/index.js";
 import { moveToTrash } from "../safe-delete.js";
 import { tombstoneLibraryItemEagerly } from "../sync/tombstones.js";
 import { findSkin, MAX_SKIN_SOUNDS, skinDir, writeSkin, type Skin } from "./skin-store.js";
+import { SKIN_ASSET_EXT, SKIN_STYLE_FILE, checkSkinStyle, styleFiles } from "./skin-style.js";
 
 /** What the window can paint behind itself. No SVG: it is a document. */
 export const SKIN_BACKGROUND_EXT = [".png", ".jpg", ".jpeg", ".gif", ".webp", ".mp4", ".webm"] as const;
@@ -144,4 +145,53 @@ export async function removeSkin(ref: string): Promise<Skin> {
   if (!trashed && existsSync(skinDir(skin.slug))) throw new Error(`Theme "${skin.name}" could not be moved to the trash.`);
   tombstoneLibraryItemEagerly(getLaxDir(), "skins", skin.slug);
   return skin;
+}
+
+/** The names of a skin's files, for a stylesheet's url() check. */
+export function skinFileNames(slug: string): Set<string> {
+  const dir = skinDir(slug);
+  return new Set(existsSync(dir) ? readdirSync(dir).filter((f) => f !== "skin.json" && !f.startsWith(".")) : []);
+}
+
+/**
+ * Save the skin's stylesheet (skin-style.ts checks it first) and turn it on
+ * with the skin. Empty text takes the stylesheet out.
+ */
+export async function setSkinStyle(ref: string, css: string): Promise<Skin> {
+  const skin = known(ref);
+  const path = join(skinDir(skin.slug), SKIN_STYLE_FILE);
+  if (!css.trim()) {
+    if (existsSync(path)) await moveToTrash(path, `skin_file:${skin.slug}`);
+    return stamped(skin, { style: undefined });
+  }
+  checkSkinStyle(css, skinFileNames(skin.slug));
+  mkdirSync(skinDir(skin.slug), { recursive: true });
+  writeValidatedFile(path, css);
+  return stamped(skin, { style: SKIN_STYLE_FILE });
+}
+
+/** Copy a picture or font in for the stylesheet to use by name. Replaces a file of that name. */
+export function addSkinFile(ref: string, file: { name: string; data: Buffer }): Skin {
+  const skin = known(ref);
+  const ext = extname(file.name).toLowerCase();
+  if (!(SKIN_ASSET_EXT as readonly string[]).includes(ext)) throw new Error(`A theme's stylesheet can use ${SKIN_ASSET_EXT.join(", ")} files; not ${ext || "a file without an extension"}.`);
+  if (!/^[A-Za-z0-9][A-Za-z0-9._-]{0,119}$/.test(file.name) || file.name.includes("..")) throw new Error(`"${file.name}" is not a usable file name: letters, digits, dots, dashes and underscores only.`);
+  if (file.data.length > MAX_SKIN_FILE_BYTES) throw new Error(`That file is ${Math.round(file.data.length / 1e6)} MB; a theme's files can be up to 10 MB so they sync.`);
+  mkdirSync(skinDir(skin.slug), { recursive: true });
+  writeValidatedFile(join(skinDir(skin.slug), file.name), file.data);
+  return stamped(skin, {});
+}
+
+/** Take a picture or font out, to the trash; refused while the stylesheet still uses it. */
+export async function removeSkinFile(ref: string, name: string): Promise<Skin> {
+  const skin = known(ref);
+  if (!(SKIN_ASSET_EXT as readonly string[]).includes(extname(name).toLowerCase()) || !skinFileNames(skin.slug).has(name)) {
+    throw new Error(`The theme has no picture or font named "${name}".`);
+  }
+  const style = join(skinDir(skin.slug), SKIN_STYLE_FILE);
+  if (skin.style && existsSync(style) && styleFiles(readFileSync(style, "utf-8")).includes(name)) {
+    throw new Error(`The theme's stylesheet still uses ${name}; change the stylesheet first.`);
+  }
+  await moveToTrash(join(skinDir(skin.slug), name), `skin_file:${skin.slug}`);
+  return stamped(skin, {});
 }

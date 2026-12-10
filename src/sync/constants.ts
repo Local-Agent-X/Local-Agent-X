@@ -45,6 +45,8 @@ export const SYNC_EXTENSIONS = new Set([
   ".yaml", ".yml", ".toml", ".svg", ".env.example", ".py", ".sh", ".bat",
   ".sql", ".graphql", ".png", ".jpg", ".jpeg", ".gif", ".webp", ".ico",
   ".bmp", ".mp4", ".webm", ".mov", ".mp3", ".wav", ".ogg", ".pdf", ".csv",
+  // A theme's fonts and sounds (skins/skin-style.ts, skins/skin-files.ts).
+  ".woff2", ".woff", ".ttf", ".otf", ".oga", ".opus", ".m4a", ".aac", ".flac",
 ]);
 
 export const SKIP_DIRS = new Set([

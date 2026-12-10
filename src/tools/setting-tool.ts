@@ -28,6 +28,16 @@ import type { ToolDefinition } from "../types.js";
 import { ok, err, blocked } from "./result-helpers.js";
 import { verifyWriteLanded } from "./verify.js";
 
+/** Tool arguments often arrive as text: "true", "on" or "off" for a switch
+ *  is the switch, not an invalid value (a friend's agent could not turn one on,
+ *  2026-12-10). Anything else is left for the field's own check to refuse. */
+const SWITCH_WORDS: Record<string, boolean> = { true: true, on: true, yes: true, "1": true, false: false, off: false, no: false, "0": false };
+export function switchValue(value: unknown, validate: z.ZodTypeAny): unknown {
+  if (settingValueShape(validate).type !== "boolean") return value;
+  const word = typeof value === "number" ? String(value) : typeof value === "string" ? value.trim().toLowerCase() : null;
+  return word !== null && word in SWITCH_WORDS ? SWITCH_WORDS[word] : value;
+}
+
 function listKnownFields(): string {
   return FLIPPABLE_SETTINGS.filter((s) => s.owner !== "operator").map((s) => {
     const shape = settingValueShape(s.validate);
@@ -77,7 +87,7 @@ export const settingTool: ToolDefinition = {
     const operatorOnly = operatorOnlyRefusal([fieldName]);
     if (operatorOnly) return blocked(operatorOnly, { layer: "operator-only", recovery: "Tell the user where to change it. Do not retry it another way." });
 
-    const parsed = spec.validate.safeParse(args.value);
+    const parsed = spec.validate.safeParse(switchValue(args.value, spec.validate));
     if (!parsed.success) {
       const issue = parsed.error.issues[0];
       return err(

@@ -114,3 +114,30 @@ describe("skin tool", () => {
     expect((await call({ action: "apply", name: "Beach" })).isError).toBe(true);
   });
 });
+
+// A friend's agent built an Old School look (a game font, stone panels,
+// pillars) as a preview app, then could not install it: the only way it knew
+// to change the window was self_edit, which needs a git checkout. Now a theme's
+// stylesheet and files install as data, and the whole theme shares as one file.
+describe("skin tool: a theme's own styling, and sharing it", () => {
+  it("installs a stylesheet with its picture and font, then exports and imports it", async () => {
+    await call({ action: "save", name: "OSRS", apply: false });
+    const dir = join(workspaceRoot(), "skin-in");
+    writeFileSync(join(dir, "stone.png"), Buffer.from("png-bytes"));
+    writeFileSync(join(dir, "rs.woff2"), Buffer.from("wOF2"));
+    expect((await call({ action: "add_file", name: "OSRS", path: join(dir, "stone.png") })).content).toMatch(/url\(stone\.png\)/);
+    expect((await call({ action: "add_file", name: "OSRS", path: join(dir, "rs.woff2"), file_name: "runescape.woff2" })).isError).toBeFalsy();
+    const refused = await call({ action: "set_style", name: "OSRS", code: "body { background: url(https://x.example/a.png) }" });
+    expect(refused.isError).toBe(true);
+    const styled = await call({ action: "set_style", name: "OSRS", code: "@font-face { font-family: RS; src: url(runescape.woff2) } body { font-family: RS } #sidebar { background: url(stone.png) }" });
+    expect(styled.content).toMatch(/Stylesheet: style\.css/);
+    expect((await call({ action: "style_guide" })).content).toMatch(/#chat-main/);
+
+    const exported = await call({ action: "export", name: "OSRS" });
+    expect(exported.content).toMatch(/osrs\.laxtheme/);
+    const imported = await call({ action: "import", path: join(workspaceRoot(), "themes", "osrs.laxtheme") });
+    expect(imported.content).toMatch(/Imported the shared theme as "OSRS 2" \(it is on now\)/);
+    expect(activeSkin()).toBe("osrs-2");
+    expect(findSkin("OSRS 2")).toMatchObject({ style: "style.css" });
+  });
+});

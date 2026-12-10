@@ -30,6 +30,19 @@ describe("setting tool", () => {
     rmSync(dir, { recursive: true, force: true });
   });
 
+  // Tool arguments often arrive as text; a friend's agent could not turn a
+  // switch on with "on" (2026-12-10).
+  it.each([["on", true], ["true", true], ["Yes", true], [1, true], ["off", false], ["false", false], ["0", false]])(
+    "reads %j as the switch it names", async (word, value) => {
+      const r = await run("agentFeedsAutoOpen", word);
+      expect(r.isError, r.content).toBeFalsy();
+      expect(JSON.parse(disk()).agentFeedsAutoOpen).toBe(value);
+    });
+
+  it("still refuses a word that is not on or off", async () => {
+    expect((await run("agentFeedsAutoOpen", "maybe")).isError).toBe(true);
+  });
+
   it("knows the operator-owned settings", () => {
     expect(operatorOwned.length).toBeGreaterThan(0);
   });

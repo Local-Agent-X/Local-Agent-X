@@ -9,8 +9,9 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { contrastRatio } from "../tools/shared/slide-checks.js";
 import { BRAIN_DIRS, MAX_FILE_SIZE, SYNC_EXTENSIONS, TOMBSTONED_BRAIN_DIRS } from "../sync/constants.js";
 import { findSkin, listSkins, normalizeSkin, saveSkin, skinDir, skinsDir } from "./skin-store.js";
+import { SKIN_ASSET_EXT } from "./skin-style.js";
 import {
-  MAX_SKIN_FILE_BYTES, SKIN_BACKGROUND_EXT, SKIN_CODE_FILE, clearSkinBackground, removeSkin, setSkinBackground, setSkinEffectCode,
+  MAX_SKIN_FILE_BYTES, SKIN_BACKGROUND_EXT, SKIN_CODE_FILE, SKIN_SOUND_EXT, clearSkinBackground, removeSkin, setSkinBackground, setSkinEffectCode,
 } from "./skin-files.js";
 
 beforeEach(() => { rmSync(skinsDir(), { recursive: true, force: true }); });
@@ -117,7 +118,7 @@ describe("skins travel with sync", () => {
   it("are a brain folder whose deletes are tombstoned, and every file a skin holds is one sync carries", () => {
     expect(BRAIN_DIRS).toContain("skins");
     expect(TOMBSTONED_BRAIN_DIRS.has("skins")).toBe(true);
-    for (const ext of [...SKIN_BACKGROUND_EXT, ".json", ".js"]) expect(SYNC_EXTENSIONS.has(ext), ext).toBe(true);
+    for (const ext of [...SKIN_BACKGROUND_EXT, ...SKIN_ASSET_EXT, ...SKIN_SOUND_EXT, ".json", ".js", ".css"]) expect(SYNC_EXTENSIONS.has(ext), ext).toBe(true);
     expect(MAX_SKIN_FILE_BYTES).toBeLessThanOrEqual(MAX_FILE_SIZE);
   });
 });

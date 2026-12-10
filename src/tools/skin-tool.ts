@@ -4,22 +4,29 @@
  * here and turns it on, and it shows in the chat window and sidebars at once.
  * The Settings page edits the same library (routes/skins.ts).
  */
-import { basename } from "node:path";
+import { mkdirSync } from "node:fs";
+import { basename, dirname } from "node:path";
 import type { ToolDefinition, ToolResult } from "../types.js";
 import { ok, err } from "./result-helpers.js";
 import { resolveAgentPath, sessionIdOf } from "../workspace/paths.js";
-import { readValidatedFile } from "../security/layer/index.js";
+import { readValidatedFile, writeValidatedFile } from "../security/layer/index.js";
 import { applySettings } from "../settings-apply.js";
 import { loadSettings } from "../settings.js";
 import {
   SKIN_BUILTIN_EFFECTS, SKIN_COLOR_ROLES, SKIN_FITS, findSkin, saveSkin, type Skin, type SkinInput,
 } from "../skins/skin-store.js";
 import {
-  SKIN_BACKGROUND_EXT, SKIN_PHONE_BACKGROUND_EXT, clearSkinBackground, removeSkin, setSkinBackground, setSkinEffectCode, type SkinScreen,
+  SKIN_BACKGROUND_EXT, SKIN_PHONE_BACKGROUND_EXT, addSkinFile, clearSkinBackground, removeSkin, removeSkinFile, setSkinBackground, setSkinEffectCode,
+  setSkinStyle, skinFileNames, type SkinScreen,
 } from "../skins/skin-files.js";
+import { SKIN_ASSET_EXT, SKIN_STYLE_HOOKS } from "../skins/skin-style.js";
+import { THEME_FILE_EXT, exportSkin, importSkin } from "../skins/skin-share.js";
 import { copyBuiltinSkin, findBuiltinSkin, isBuiltinSkin, listAllSkins, type BuiltinSkin } from "../skins/builtin-skins.js";
 
-const ACTIONS = ["list", "get", "save", "set_background", "clear_background", "set_effect_code", "apply", "remove"] as const;
+const ACTIONS = [
+  "list", "get", "save", "set_background", "clear_background", "set_effect_code", "set_style", "add_file", "remove_file",
+  "style_guide", "export", "import", "apply", "remove",
+] as const;
 
 const activeSlug = (): string => String((loadSettings() as Record<string, unknown>).skin ?? "");
 
@@ -35,6 +42,8 @@ export function describeSkin(s: Skin | BuiltinSkin): string {
     `App graphic (the agent figure behind the chat): ${s.graphic ?? !s.background ? "shown" : "hidden"}`,
     `Panels: ${Math.round(s.opacity * 100)}% solid`,
     `Moving layer: ${fx ? `${fx.kind} (density ${fx.density}, speed ${fx.speed}, size ${fx.size}${fx.reactive ? ", grows as context fills" : ""})` : "none"}`,
+    `Stylesheet: ${"style" in s && s.style ? s.style : "none"}`,
+    ...("builtin" in s && s.builtin ? [] : [`Files: ${[...skinFileNames(s.slug)].join(", ") || "none"}`]),
   ].join("\n");
 }
 
@@ -86,6 +95,13 @@ async function run(args: Record<string, unknown>): Promise<ToolResult> {
     await turnOn("");
     return ok("The window is back to its built-in look.");
   }
+  if (action === "style_guide") return ok(styleGuide());
+  if (action === "import") {
+    const path = resolveAgentPath(String(args.path ?? ""), sessionIdOf(args));
+    const skin = importSkin(readValidatedFile(path));
+    if (args.apply !== false) await turnOn(skin.slug);
+    return done(`Imported the shared theme as "${skin.name}"${args.apply !== false ? " (it is on now)" : ""}:`, skin);
+  }
   if (!name) return err(`action "${action}" needs the theme's name.`);
   if (action === "save") {
     const existing = findSkin(name);
@@ -115,6 +131,24 @@ async function run(args: Record<string, unknown>): Promise<ToolResult> {
     return done(`${which} set:${next}`, set);
   }
   if (action === "clear_background") return done(`${which} removed (it is in the trash):`, await clearSkinBackground(skin.slug, screen));
+  if (action === "set_style") {
+    const css = typeof args.code === "string" && args.code.trim() ? args.code
+      : args.path ? readValidatedFile(resolveAgentPath(String(args.path), sessionIdOf(args))).toString("utf-8") : "";
+    return done(css.trim() ? "Stylesheet saved; it shows with the theme:" : "Stylesheet removed:", await setSkinStyle(skin.slug, css));
+  }
+  if (action === "add_file") {
+    const path = resolveAgentPath(String(args.path ?? ""), sessionIdOf(args));
+    const fileName = typeof args.file_name === "string" && args.file_name.trim() ? args.file_name.trim() : basename(path);
+    return done(`Added ${fileName}; the stylesheet uses it as url(${fileName}):`, addSkinFile(skin.slug, { name: fileName, data: readValidatedFile(path) }));
+  }
+  if (action === "remove_file") return done("Removed (it is in the trash):", await removeSkinFile(skin.slug, String(args.file_name ?? "")));
+  if (action === "export") {
+    const { fileName, data } = exportSkin(skin.slug);
+    const path = resolveAgentPath(typeof args.path === "string" && args.path.trim() ? args.path : `themes/${fileName}`, sessionIdOf(args));
+    mkdirSync(dirname(path), { recursive: true });
+    writeValidatedFile(path, data);
+    return ok(`Saved ${skin.name} as ${path} (${Math.round(data.length / 1000)} KB). Send it to the user with send_file; whoever they give it to adds it in Settings → Appearance → Import a theme, or by asking their agent to import it.`, { path });
+  }
   if (action === "set_effect_code") return done("Effect code saved and set as this theme's moving layer:", setSkinEffectCode(skin.slug, String(args.code ?? "")));
   if (action === "remove") {
     const wasOn = activeSlug() === skin.slug;
@@ -123,6 +157,19 @@ async function run(args: Record<string, unknown>): Promise<ToolResult> {
     return ok(`Removed the ${skin.name} theme. Its folder is in the trash, where the user can restore it.`);
   }
   return err(`Unknown action "${action}". One of: ${ACTIONS.join(", ")}.`);
+}
+
+/** What the agent needs to write a theme's stylesheet. */
+function styleGuide(): string {
+  return [
+    "A theme's stylesheet is plain CSS, applied over the app's own after it loads. Parts of the window to style:",
+    ...SKIN_STYLE_HOOKS.map(([sel, what]) => `  ${sel}: ${what}`),
+    "The palette is CSS variables, set from the theme's colors: --bg, --surface, --surface-2, --text, --muted, --accent, --border, --user-bg, --agent-bg, --input-bg.",
+    `Pictures and fonts: add each with add_file (${SKIN_ASSET_EXT.join(", ")}, up to 10 MB), then name it bare: url(stone.png), or in @font-face src: url(runescape.woff2).`,
+    "Not allowed, and refused with the line: a URL that is not one of the theme's own files, @import, @layer, image(), image-set(), and a backslash outside a string.",
+    "While an approval card is waiting the stylesheet is set aside, so Approve and Deny always look like the app's own.",
+    "Check it: set_style, then look at the window (screenshot) in a few layouts.",
+  ].join("\n");
 }
 
 /** Open windows repaint, as after a change made in Settings (routes/skins.ts).
@@ -154,7 +201,11 @@ export const skinTool: ToolDefinition = {
     "set_effect_code (code) is for a moving layer none of the built-in ones covers: plain JavaScript that defines draw(ctx, s, dt), " +
     "and optionally init(s), called every frame on a cleared full-window 2D canvas. s = {w, h, t (seconds), context (0–1, how full the chat's context is), " +
     "busy (the agent is working), mode (\"light\" | \"dark\"), accent, text, bg (CSS colors), density, speed, size, reactive}; dt is seconds since the last frame. " +
-    "It runs in a sandbox with no network, no DOM beyond its canvas and no access to the app, so draw only. Keep it light: it runs behind text the user is reading.",
+    "It runs in a sandbox with no network, no DOM beyond its canvas and no access to the app, so draw only. Keep it light: it runs behind text the user is reading. " +
+    "For a look colors and a background cannot give (a font, stone or wooden panels, a framed message box, picture buttons, pillars), a theme has its own stylesheet: " +
+    "style_guide lists the parts of the window and the rules; add_file (path, optional file_name) copies in a picture or font; set_style (code: the CSS, or path to a .css file; empty removes it) saves it, checked first. " +
+    "This installs on any copy of the app, packaged or not, with no change to the app's code: never use self_edit for a theme. remove_file (file_name) takes a picture or font out. " +
+    `To share a theme: export (optional path; default themes/<name>${THEME_FILE_EXT} in the workspace) writes one file with everything in it, sounds included, to send with send_file; import (path to a ${THEME_FILE_EXT} file) adds one someone shared, under its own name, and turns it on unless apply:false.`,
   parameters: {
     type: "object",
     required: ["action"],
@@ -171,9 +222,10 @@ export const skinTool: ToolDefinition = {
       effect: { description: "(save) The moving layer: {kind, density, speed, size, reactive}, or \"none\"." },
       copy_of: { type: "string", description: "(save) A built-in theme to start the new theme from: its picture, colors and moving layer are copied, then the other fields given are applied." },
       apply: { type: "boolean", description: "(save) false saves without turning it on." },
-      path: { type: "string", description: "(set_background) The picture or video to copy in." },
+      path: { type: "string", description: `(set_background) The picture or video to copy in. (add_file) A picture or font. (set_style) A .css file. (import) A ${THEME_FILE_EXT} file. (export) Where to write the theme file.` },
       screen: { type: "string", enum: ["window", "phone"], description: "(set_background, clear_background) \"phone\": the theme's tall picture for the paired phone. Default window." },
-      code: { type: "string", description: "(set_effect_code) JavaScript defining draw(ctx, s, dt)." },
+      code: { type: "string", description: "(set_effect_code) JavaScript defining draw(ctx, s, dt). (set_style) The stylesheet's CSS." },
+      file_name: { type: "string", description: "(add_file) The name the stylesheet uses for the file, default the file's own. (remove_file) The file to take out." },
     },
   },
   async execute(args) {

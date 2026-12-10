@@ -4,6 +4,8 @@
 import { readFileSync, rmSync } from "fs";
 import { join } from "path";
 import { afterAll, describe, expect, it, vi } from "vitest";
+// vi.mock below is hoisted above this import, so ./settings reads the mocked config.
+import { getSetting, setSetting } from "./settings";
 
 const dir = vi.hoisted(() => ({ path: "" }));
 vi.mock("./config", async () => {
@@ -14,8 +16,6 @@ vi.mock("./config", async () => {
   fs.writeFileSync(path.join(dir.path, "desktop-settings.json"), JSON.stringify({ notificationSound: "custom", notificationSoundFile: "ding.mp3" }));
   return { LAX_DIR: dir.path, DESKTOP_SETTINGS_PATH: path.join(dir.path, "desktop-settings.json") };
 });
-
-const { getSetting, setSetting } = await import("./settings");
 
 afterAll(() => rmSync(dir.path, { recursive: true, force: true }));
 

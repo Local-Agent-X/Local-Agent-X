@@ -83,7 +83,7 @@ describe("buttons that used window.prompt", () => {
     g.apiFetch = async (url: string) => { patched.push(url); return { ok: true }; };
     g.laxAskText = w.laxAskText;
     // Evaluate just renameChat with the globals above in scope.
-    const body = src("app-sidebar-actions.js").match(/async function renameChat[\s\S]*?\n}\n/)![0];
+    const body = src("app-sidebar-actions.js").match(/async function renameChat[\s\S]*?\r?\n}\r?\n/)![0];
     // eslint-disable-next-line no-new-func
     const renameChat = new Function("chats", "saveChats", "renderSidebar", "apiFetch", "laxAskText", `${body}; return renameChat;`)(
       g.chats, g.saveChats, g.renderSidebar, g.apiFetch, g.laxAskText,

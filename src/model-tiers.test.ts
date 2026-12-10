@@ -178,9 +178,16 @@ describe("shrinkToolsForTier — medium manifest size", () => {
     // compact descriptions they cost ~970 tokens here; mission_schedule_create
     // was already in this set as an intent-slot pick. The ceiling moved
     // 11,025 → 12,000.
+    //
+    // Re-measured 2026-12-10: 12,047. mission_schedule_create gained
+    // `allowed_tools`, a mission's tool limit (cron/job-tool-limit.ts): a line
+    // in the prompt is not a control, the limit is. Most of the cost is the
+    // array schema itself; its compact description is one sentence, and
+    // cutting it to a fragment saved under 20 tokens while losing who may
+    // widen the limit. The ceiling moved 12,000 → 12,075.
     expect(before).toBeGreaterThan(12_000);
     expect(after).toBeLessThanOrEqual(before / 2);
-    expect(after).toBeLessThanOrEqual(12_000);
+    expect(after).toBeLessThanOrEqual(12_075);
   });
 
   it("shortens parameter descriptions past the cap and leaves shorter ones verbatim", () => {

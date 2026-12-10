@@ -18,7 +18,7 @@ import { parseAllowedTools } from "./job-tool-limit.js";
 const ALLOWED_TOOLS_PARAMETER = {
   type: "array",
   items: { type: "string" },
-  description: "Optional: the only tools the job's runs may use, by exact name (e.g. [\"read\", \"email_read\", \"email_move\", \"notify_user\"]). The app offers only these and refuses any other call. You may set a limit or shorten one; only the user can add a tool to it or remove it.",
+  description: "Optional: the only tools its runs may use, by exact name. You may set or shorten it; only the user can widen it.",
 } as const;
 
 /** How a mission tells the user something at run time: the line every mission

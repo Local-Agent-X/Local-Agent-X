@@ -7,8 +7,11 @@
  * close to bypass permission as possible":
  *   action    runs, no card and no inbox item: the card is answered yes
  *   secret    refused, no card: a stored secret handed to a command, a site or
- *             a program, or a value that looks like a secret or personal data
- *             going out
+ *             a program, a credential file, or what looks like personal data
+ *             going out. A string the scan only guesses is a key (random-
+ *             looking text, a key shape) is an action and runs: a model name
+ *             was refused as a "secret" (2026-12-09), and the owner ruled
+ *             guesses run as bypass mode would.
  *   money     still asks: the order click's card, or the inbox for a job
  *   override  refused: the yes that would ship past a red publish review
  *

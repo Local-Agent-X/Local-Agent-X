@@ -430,7 +430,7 @@ export const requireApprovalPhase: Phase = async (ctx) => {
 
 /** What the model reads when Agent in Command refuses a call outright. */
 const COMMAND_SECRET_REFUSAL = (toolName: string) =>
-  `BLOCKED in Agent in Command: ${toolName} would hand over a stored secret, or send something that looks like a secret or personal data, and this mode refuses that without asking.`;
+  `BLOCKED in Agent in Command: ${toolName} would hand over a stored secret or a credential file, or send what looks like personal data, and this mode refuses that without asking.`;
 const COMMAND_SECRET_RECOVERY =
   "Do not retry it another way. Tell the user what needed the secret or data, so they can do it themselves; continue with the rest of the request.";
 

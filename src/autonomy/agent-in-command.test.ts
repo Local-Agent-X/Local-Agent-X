@@ -16,6 +16,7 @@ import { requireApprovalPhase } from "../tool-execution/require-approval.js";
 import { secretEnvGate } from "../tool-execution/secret-env-approval.js";
 import { runSandboxedPhase } from "../tool-execution/run-sandboxed.js";
 import { addApprovalReason } from "../tool-execution/approval-card-text.js";
+import { egressAggregateGate } from "../tool-execution/egress-gates.js";
 import { commandGrantOf, userGrantOf } from "../tool-execution/internal-args.js";
 import { blocked, needsUser } from "../tools/result-helpers.js";
 import { inboxStore } from "../inbox/index.js";
@@ -125,6 +126,30 @@ describe("a stored secret handed to a command", () => {
     const gate = await secretEnvGate(c);
     expect(gate.kind).toBe("blocked");
     expect(parked()).toEqual([]);
+  });
+});
+
+describe("what the outbound scan only guesses is a key", () => {
+  // The phone asked for a model by its Hugging Face name and the mode refused
+  // it twice as a "secret": the scan took the name for a random token (2026-12-09).
+  const pull = "ollama pull hf.co/bartowski/OpenUncensored_Qwen4-35B-A3B-Uncensored-GGUF:Q4_K_M";
+
+  it("runs: the guess is an action, not a secret", async () => {
+    const c = ctx("process_start", { command: pull }, "cron", op("op_job_pull"));
+    expect((egressAggregateGate(c)).kind).toBe("continue");
+    expect(c.policyApprovalReason).toMatch(/could be a password or access key/);
+    expect(c.approvalReasonConsent).toBe("action");
+    expect((await requireApprovalPhase(c)).kind).toBe("continue");
+    expect(parked()).toEqual([]);
+  });
+
+  it("still refuses when a finding that does not say what it is rides with the guess", async () => {
+    const c = ctx("process_start", { command: pull }, "cron", op("op_job_pull_file"));
+    const file = { layer: "egress-guard" as const, label: "egress guard", reason: "It attaches ~/.ssh/id_rsa.", recovery: "", userHint: "", confirmable: true };
+    expect((egressAggregateGate(c, [file])).kind).toBe("continue");
+    expect(c.approvalReasonConsent).toBe("secret");
+    expect((await requireApprovalPhase(c)).kind).toBe("halt");
+    expect(String(c.result?.content)).toContain("BLOCKED in Agent in Command");
   });
 });
 

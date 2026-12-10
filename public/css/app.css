@@ -2564,3 +2564,15 @@ body.no-hero #chat-bg{display:none}
 .agent-face-picker{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
 .agent-face-choose{cursor:pointer}
 .agent-face-large{width:48px;height:48px;border-radius:50%;background:var(--surface-2);display:inline-grid;place-items:center;font-size:24px;flex:none}
+
+/* Chat formatting colors, dark themes only: bold, italic, quotes, table headers and
+   inline code otherwise all render in the theme's text color and wash out. Light mode
+   ([data-theme="light"] on <html>, set by shared-theme.js) is unchanged. */
+:root:not([data-theme="light"]) .msg-body strong,
+:root:not([data-theme="light"]) .msg-body b{color:#f2f4f8}
+:root:not([data-theme="light"]) .msg-body em,
+:root:not([data-theme="light"]) .msg-body i{color:#7dd3fc}
+:root:not([data-theme="light"]) .msg-body th{color:#93c5fd}
+:root:not([data-theme="light"]) .msg-body blockquote{color:#5eead4;border-left:3px solid #5eead4;padding-left:10px}
+:root:not([data-theme="light"]) .msg-body .inline-code,
+:root:not([data-theme="light"]) .msg-body :not(pre)>code{color:#f5c542}

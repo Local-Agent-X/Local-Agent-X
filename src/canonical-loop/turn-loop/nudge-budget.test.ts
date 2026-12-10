@@ -18,7 +18,7 @@ vi.mock("./guard-fire.js", () => ({
   directiveFire: vi.fn(),
 }));
 
-const { consumeNudgeBudget, nudgeBudgetFor, nudgesSpent } = await import("./nudge-budget.js");
+const { consumeNudgeBudget, nudgeBudgetAllows, nudgeBudgetFor, nudgesSpent } = await import("./nudge-budget.js");
 const { appendNudgeAsUserMessage } = await import("./nudges.js");
 const { _resetMiddlewareStates } = await import("../middlewares/state.js");
 
@@ -112,6 +112,26 @@ describe("nudge budget", () => {
       expect(consumeNudgeBudget("op-1", fire(g))).toBe(true);
     }
   });
+
+describe("nudgeBudgetAllows", () => {
+  it("answers what consumeNudgeBudget would, and charges nothing", () => {
+    for (let i = 0; i < 4; i++) {
+      expect(nudgeBudgetAllows("op-1", fire("open-steps"))).toBe(true);
+      expect(nudgesSpent("op-1"), "asking is free").toBe(i);
+      consumeNudgeBudget("op-1", fire("open-steps"));
+    }
+    expect(nudgeBudgetAllows("op-1", fire("verify-gate"))).toBe(false);
+    expect(consumeNudgeBudget("op-1", fire("verify-gate"))).toBe(false);
+  });
+
+  it("still allows the guards the budget never refuses", () => {
+    for (let i = 0; i < 4; i++) consumeNudgeBudget("op-1", fire("open-steps"));
+    expect(nudgeBudgetAllows("op-1", fire("loop-detection"))).toBe(true);
+    expect(nudgeBudgetAllows("op-1", fire("budget-ladder"))).toBe(true);
+    expect(nudgeBudgetAllows("op-1", { name: "adapter-throw-recovery", reason: "adapter-retry", outcome: "nudge" })).toBe(true);
+    expect(nudgeBudgetAllows("op-1", fire("spec-audit")), "the evidence pool is separate").toBe(true);
+  });
+});
 
 describe("appendNudgeAsUserMessage", () => {
   it("writes nothing once the budget is gone", () => {

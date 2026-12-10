@@ -24,7 +24,8 @@
  */
 import { hasInjects, opConsumesInjects } from "../../agent-loop/inject-queue.js";
 import { getSessionForOp } from "../../ops/session-bridge.js";
-import { CONTINUATION_INJECT_FIRE, type GuardFire } from "./guard-fire.js";
+import { CONTINUATION_INJECT_FIRE, directiveFire, type GuardFire } from "./guard-fire.js";
+import { nudgeBudgetAllows } from "./nudge-budget.js";
 import type { MiddlewareDirective } from "./types.js";
 import type { Op } from "../../ops/types.js";
 
@@ -56,7 +57,15 @@ export function continuationVetoedTerminal(
   // nudge from also filing a `reopen`, and the chain runner gets it for free —
   // an earlier gate's nudge short-circuits the chain before late-inject
   // evaluates. Both reads below are pure, so the skip changes no behavior.
-  if (middlewareDirective?.kind === "nudge" || failureNudged) return true;
+  if (failureNudged) return true;
+  // The middleware nudge is written only AFTER commit (apply-directive.ts), and
+  // the shared budget can refuse it there. Keeping the turn open for a nudge
+  // that will not be written re-drives the model on a history that ends with
+  // its own reply: it invents something to say, and a second re-drive sends two
+  // assistant messages in a row, which llama.cpp-based servers reject with a
+  // 400 (Ollama chat, 2026-12-10). So veto only when the budget will take it.
+  if (middlewareDirective?.kind === "nudge"
+    && nudgeBudgetAllows(op.id, directiveFire(middlewareDirective))) return true;
   // Only inject-consuming ops (chat_turn + agent_spawn) drain injects into
   // their next turn (see turn-loop.ts drainInjectsIntoTurn and
   // inject-queue.ts opConsumesInjects). A freeform / delegated op sharing a

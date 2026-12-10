@@ -74,26 +74,42 @@ export function nudgeBudgetFor(opType: string | undefined): number {
 
 interface BudgetState { spent: number; verdictSpent: number }
 
+/** Which counter a nudge from `source` would draw on, or null when the op has
+ *  nothing left for it. Exempt and self-bounded guards draw on none. */
+function chargeFor(opId: string, source: GuardFire, state: BudgetState): "none" | "verdict" | "shared" | null {
+  if (EXEMPT_REASONS.has(source.reason) || SELF_BOUNDED_GUARDS.has(source.name)) return "none";
+  // Evidence speaks from its own pool first, then queues for the shared one.
+  if (VERDICT_GUARDS.has(source.name) && state.verdictSpent < VERDICT_POOL) return "verdict";
+  return state.spent < nudgeBudgetFor(readOp(opId)?.type) ? "shared" : null;
+}
+
+function budgetState(opId: string): BudgetState {
+  return getMiddlewareState<BudgetState>(opId, "nudge-budget", () => ({ spent: 0, verdictSpent: 0 }));
+}
+
+/** Would a nudge from `source` be written right now? Charges nothing. For a
+ *  caller that must decide BEFORE the nudge is appended whether the turn goes
+ *  on (continuation-guard.ts): a turn kept open for a nudge the budget then
+ *  refuses re-drives the model with nothing new to answer. */
+export function nudgeBudgetAllows(opId: string, source: GuardFire): boolean {
+  return chargeFor(opId, source, budgetState(opId)) !== null;
+}
+
 /** Charge one nudge against the op's budget. False → the caller must NOT
  *  append: the budget is gone and the turn has to end on what it has. */
 export function consumeNudgeBudget(opId: string, source: GuardFire): boolean {
-  if (EXEMPT_REASONS.has(source.reason) || SELF_BOUNDED_GUARDS.has(source.name)) return true;
-  const state = getMiddlewareState<BudgetState>(opId, "nudge-budget", () => ({ spent: 0, verdictSpent: 0 }));
-  // Evidence speaks from its own pool first, then queues for the shared one.
-  if (VERDICT_GUARDS.has(source.name) && state.verdictSpent < VERDICT_POOL) {
-    state.verdictSpent++;
-    return true;
-  }
-  const budget = nudgeBudgetFor(readOp(opId)?.type);
-  if (state.spent >= budget) {
-    logger.info(`op=${opId} nudge budget spent (${budget}) — "${source.name}" refused`);
+  const state = budgetState(opId);
+  const charge = chargeFor(opId, source, state);
+  if (charge === null) {
+    logger.info(`op=${opId} nudge budget spent (${nudgeBudgetFor(readOp(opId)?.type)}) — "${source.name}" refused`);
     return false;
   }
-  state.spent++;
+  if (charge === "verdict") state.verdictSpent++;
+  else if (charge === "shared") state.spent++;
   return true;
 }
 
 /** Nudges charged to this op so far. */
 export function nudgesSpent(opId: string): number {
-  return getMiddlewareState<BudgetState>(opId, "nudge-budget", () => ({ spent: 0, verdictSpent: 0 })).spent;
+  return budgetState(opId).spent;
 }

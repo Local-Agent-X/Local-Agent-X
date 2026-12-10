@@ -47,17 +47,22 @@ import {
 import { initializeNativeUpdater } from "./native-updater";
 import { noteRunStart, startCrashDumps, watchChildProcesses } from "./crash-report";
 import { acquireSingleInstance } from "./single-instance";
+import { exitIfNothingToRecover, registerCrashRecovery } from "./crash-recovery";
 import { refuseUnsandboxedLinuxStart } from "./linux-sandbox-check";
 
 // Chromium flags (secure-origin, media, DNS-exfil hardening, in-app CDP
 // endpoint) MUST be applied before app.ready — see chromium-flags.ts.
 applyChromiumLaunchFlags();
+// The recovery task's launch, while the app runs or after the owner quit it,
+// exits here before anything starts (crash-recovery.ts).
+const nothingToRecover = exitIfNothingToRecover();
+
 // Before ready, so a crash in startup itself leaves a dump (crash-report.ts).
-startCrashDumps();
+if (!nothingToRecover) startCrashDumps();
 
 // Linux: a start with Chromium's sandbox off shows why and quits, and the app
 // itself never starts (linux-sandbox-check.ts).
-if (!refuseUnsandboxedLinuxStart()) app.on("ready", async () => {
+if (!nothingToRecover && !refuseUnsandboxedLinuxStart()) app.on("ready", async () => {
   loadLAXConfig();
 
   // Sync Windows' own chrome theme to our renderer's theme BEFORE the
@@ -75,13 +80,7 @@ if (!refuseUnsandboxedLinuxStart()) app.on("ready", async () => {
   // or takes over from one stuck on the splash.
   if (!(await acquireSingleInstance(() => { void quitApp(); }))) return;
 
-  // This instance is the app now: record the run, and if the last one never
-  // quit, say so and point at its report (crash-report.ts).
-  const crashReport = noteRunStart();
-  watchChildProcesses();
-  if (crashReport) {
-    showNotification("Local Agent X closed unexpectedly last time", "A crash report was saved. Click to open its folder.", () => shell.showItemInFolder(crashReport));
-  }
+  beginRun();
 
   setupIPC();
 
@@ -302,6 +301,18 @@ if (!refuseUnsandboxedLinuxStart()) app.on("ready", async () => {
 
   showNotification("Local Agent X", alreadyRunning ? "Agent is online." : "Starting up…");
 });
+
+/** This instance is the app now: record the run, keep the task that starts it
+ *  again if it dies without quitting (crash-recovery.ts), and if the last run
+ *  never quit, say so and point at its report (crash-report.ts). */
+function beginRun(): void {
+  const crashReport = noteRunStart();
+  watchChildProcesses();
+  registerCrashRecovery();
+  if (crashReport) {
+    showNotification("Local Agent X closed unexpectedly last time", "A crash report was saved. Click to open its folder.", () => shell.showItemInFolder(crashReport));
+  }
+}
 
 /** Quit for real: the tray's Quit, and a `LocalAgentX.exe --quit` launch
  *  (single-instance.ts). */

@@ -41,6 +41,18 @@ describe("a --quit launch", () => {
   });
 });
 
+describe("an instance the crash-recovery task brought back", () => {
+  it("answers a --quit launch and the owner's shortcut like any other", async () => {
+    const onQuit = vi.fn();
+    expect(await acquireSingleInstance(onQuit, ["LocalAgentX.exe", "--recover"])).toBe(true);
+    expect(fake.secondInstance).not.toBeNull();
+    fake.secondInstance!({}, [], "", { tag: "recover" });
+    expect(onQuit).not.toHaveBeenCalled();
+    fake.secondInstance!({}, [], "", { tag: "quit" });
+    expect(onQuit).toHaveBeenCalledOnce();
+  });
+});
+
 describe("the running instance", () => {
   it("quits the tray's way when a --quit launch asks, and only then", async () => {
     const onQuit = vi.fn();

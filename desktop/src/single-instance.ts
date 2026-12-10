@@ -45,9 +45,15 @@ export async function acquireSingleInstance(onQuitRequest: () => void, argv: str
     return false;
   }
   // A --recover launch (crash-recovery.ts) that finds the app running leaves
-  // quietly: no retry, and the holder does not show its window for it.
+  // quietly: no retry, and the holder does not show its window for it. One
+  // that takes the lock IS the app, and answers later launches like any other:
+  // returning before that left a recovered app deaf to --quit and to the
+  // owner's shortcut, so its window never came up (2026-12-09).
   if (isRecoverLaunch(argv)) {
-    if (app.requestSingleInstanceLock(RECOVER_PAYLOAD)) return true;
+    if (app.requestSingleInstanceLock(RECOVER_PAYLOAD)) {
+      answerLaterLaunches(onQuitRequest);
+      return true;
+    }
     app.quit();
     return false;
   }
@@ -66,7 +72,13 @@ export async function acquireSingleInstance(onQuitRequest: () => void, argv: str
     }
     console.log("[desktop] took over from a stuck previous instance");
   }
+  answerLaterLaunches(onQuitRequest);
+  return true;
+}
 
+/** The lock holder's answer to every later launch: quit for a --quit, nothing
+ *  for a --recover, and otherwise show the window (or yield when stuck). */
+function answerLaterLaunches(onQuitRequest: () => void): void {
   app.on("second-instance", (_event, _argv, _cwd, additionalData) => {
     const data = additionalData as { tag?: string } | undefined;
     if (data?.tag === QUIT_PAYLOAD.tag) {
@@ -87,5 +99,4 @@ export async function acquireSingleInstance(onQuitRequest: () => void, argv: str
     }
     showWindow();
   });
-  return true;
 }

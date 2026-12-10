@@ -29,6 +29,7 @@ import { outboundSecretRecovery } from "./stored-secret-route.js";
 import type { PhaseOutcome, ToolCallContext } from "./context.js";
 import { terminate, CONTINUE } from "./context.js";
 import { addApprovalReason } from "./approval-card-text.js";
+import { strongerConsent, type Consent } from "../autonomy/agent-in-command.js";
 
 // One outbound blocker: the layer that enforces it, a human label for the
 // single-gate "BLOCKED by <label>" line, the specific reason, recovery guidance,
@@ -56,6 +57,11 @@ export interface EgressBlocker {
   clearable?: "declassify";
   /** A user-clickable way out (allow a host for web access); see SecurityDecision.action. */
   action?: BlockAction;
+  /** What a confirmable blocker asks the user about. A random-looking or
+   *  key-shaped string is only the scan's guess ("action"); a credential file
+   *  or personal data going out is a "secret" one, and so is a blocker that
+   *  does not say. Agent in Command answers the first and refuses the second. */
+  consent?: Consent;
 }
 
 // Build the single-gate ToolResult for one blocker. Reproduces the exact
@@ -148,6 +154,7 @@ export function probeEgressGuard(ctx: ToolCallContext): EgressBlocker | null {
     recovery: outboundSecretRecovery(tc.name),
     userHint: USER_HINTS.outboundContent, meta: block.meta,
     confirmable: block.confirmable,
+    consent: block.tier === "advisory" ? "action" : "secret",
   };
 }
 
@@ -235,11 +242,13 @@ function canaryBlocker(ctx: ToolCallContext, judged: EgressJudgement): EgressBlo
 // uses) and CONTINUE — requireApprovalPhase then prompts the user in attended
 // runs and hard-blocks unattended ones, which preserves the injection-safety
 // property (a silent run can never confirm its own exfil). Idempotent under the
-// hook-rewrite re-screen: the same reason is never appended twice. Every
-// confirmable finding is a value that looks like a secret or personal data, or
-// a credential file, going out, so the question is a secret one.
+// hook-rewrite re-screen: the same reason is never appended twice. The question
+// is a secret one unless every finding is only the scan's guess at a key
+// (consent on EgressBlocker): the owner ruled that Agent in Command runs those,
+// as bypass mode would, and still refuses a credential file or personal data.
 function deferToApproval(ctx: ToolCallContext, blockers: EgressBlocker[]): PhaseOutcome {
-  addApprovalReason(ctx, blockers.map((b) => b.reason).join(" "), false, "secret");
+  const consent = blockers.reduce<Consent>((c, b) => strongerConsent(c, b.consent ?? "secret"), "action");
+  addApprovalReason(ctx, blockers.map((b) => b.reason).join(" "), false, consent);
   return CONTINUE;
 }
 

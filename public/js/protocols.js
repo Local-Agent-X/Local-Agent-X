@@ -324,7 +324,9 @@ async function protocolSave() {
 
 async function protocolFork() {
   if (!selectedRecord) return;
-  const newName = prompt('Fork to a new name (leave blank to use "<name>_mine"):', '');
+  const typed = await laxAskText('Fork to a new name (leave blank to use "<name>_mine"):', '');
+  if (typed === null) return; // Cancel no longer forks anyway
+  const newName = typed.trim();
   try {
     const res = await apiFetch(`/api/protocols/${encodeURIComponent(selectedRecord.name)}/fork`, {
       method: 'POST',

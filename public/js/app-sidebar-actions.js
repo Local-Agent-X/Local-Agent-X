@@ -14,7 +14,9 @@ function togglePinChat(id, e) {
 
 // ── Project CRUD ──
 async function newProject() {
-  const name = prompt('Project name:');
+  // laxAskText, not window.prompt, which does nothing in the desktop app.
+  const typed = await laxAskText('Project name:');
+  const name = typed ? typed.trim() : '';
   if (!name) return;
   try {
     await fetch(`${API}/api/projects/from-starter`, {
@@ -317,11 +319,12 @@ async function deleteAllChats(e) {
   await handleChatListChanged();
 }
 
-function renameChat(id, e) {
+async function renameChat(id, e) {
   e.stopPropagation();
   const chat = chats.find(c => c.id === id);
   if (!chat) return;
-  const newTitle = prompt('Rename chat:', chat.title);
+  const typed = await laxAskText('Rename chat:', chat.title);
+  const newTitle = typed ? typed.trim() : '';
   if (!newTitle || newTitle === chat.title) return;
   chat.title = newTitle;
   saveChats(); renderSidebar();

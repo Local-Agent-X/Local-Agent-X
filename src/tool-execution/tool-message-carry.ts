@@ -54,7 +54,9 @@ export function blockRecordOf(result: ToolResult): ToolBlockRecord | undefined {
   const layers = Array.isArray(md.layers) ? md.layers.filter(isBlockLayer) : undefined;
   const recovery = refused ? (typeof md.recovery === "string" && md.recovery ? md.recovery : BLOCKED_WITHOUT_RECOVERY) : undefined;
   const host = md.clearable === "allow-host" && typeof md.host === "string" && md.host ? md.host : undefined;
-  const clearable = md.clearable === "declassify" ? ("declassify" as const) : host ? ("allow-host" as const) : undefined;
+  const clearable = md.clearable === "declassify" ? ("declassify" as const)
+    : host ? ("allow-host" as const)
+    : md.clearable === "threat-consent" ? ("threat-consent" as const) : undefined;
   const quarantine = md.quarantine && typeof md.quarantine === "object" ? (md.quarantine as KernelQuarantine) : undefined;
   const kernel = layer === "arikernel" || layers?.includes("arikernel") === true || quarantine !== undefined;
   const scope = clearable === "declassify" ? ("session-memory" as const) : quarantine ? ("operation" as const) : undefined;
@@ -69,7 +71,8 @@ export function blockRecordOf(result: ToolResult): ToolBlockRecord | undefined {
     ...(quarantine ? { quarantine } : {}),
     ...(scope ? { scope } : {}),
     ...(typeof md.deferredTo === "string" && md.deferredTo ? { deferredTo: md.deferredTo } : {}),
-    notice: clearable === "declassify" ? "declassify-card" : clearable === "allow-host" ? "allow-host-card" : kernel ? "kernel-notice" : "none",
+    notice: clearable === "declassify" ? "declassify-card" : clearable === "allow-host" ? "allow-host-card"
+      : clearable === "threat-consent" ? "threat-consent-card" : kernel ? "kernel-notice" : "none",
   };
 }
 

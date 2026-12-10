@@ -65,7 +65,7 @@ export const USER_HINTS = {
    *  network failure: the destination was never contacted — the security layer
    *  blocked the call because of recorded evidence (the reason line names it). */
   threatRestricted:
-    "A security check is blocking external calls in this session because of earlier evidence (see the reason above) — this is not a network failure; the site was never contacted. Type `/approve <one-line reason>` if this work is legitimate, or keep working locally and the restriction lifts on its own after quiet turns or time.",
+    "A security check is blocking external calls in this session because of earlier evidence (see the reason above) — this is not a network failure; the site was never contacted. Each outside call now asks you on a card first, or the restriction lifts on its own after quiet turns or time.",
   /** Outbound payload blocked for its CONTENT, not its destination: a hardcoded
    *  secret, a sensitive file attachment, session-tainted data, or a tripped
    *  canary token. Must never read as a network failure — the address is fine,
@@ -125,9 +125,9 @@ export const USER_HINTS = {
   /** ENFORCED plan mode — only the user's Plan toggle lifts it, not the model. */
   planModeEnforced:
     "Plan mode is on — I can research and propose changes, but the Plan toggle has to be turned off before I can make any.",
-  /** Threat engine fired on tool result — needs `/approve` to continue. */
+  /** Threat engine fired on tool result — the Approve & retry button lets it through. */
   threatConsent:
-    "Something tripped a safety check — type `/approve <one-line reason>` if this is a legitimate request, or tell me a different approach.",
+    "Something tripped a safety check — press Approve & retry if this is what you asked for, or tell me a different approach.",
   /** Circuit breaker, per-tool rate limit, autopilot self-edit ceiling. */
   retryExhausted:
     "I've tried this several times and it keeps being denied — let's switch approaches; what should we do instead?",

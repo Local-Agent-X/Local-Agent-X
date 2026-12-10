@@ -33,27 +33,30 @@ describe("threatBlockMessage — renders by block kind", () => {
     expect(msg).toMatch(/change approach|different tool|change/i);
   });
 
-  it("an exfil/consent block routes the user to /approve", () => {
+  it("an exfil/consent block says the call ran and points at the Approve button, not a typed /approve", () => {
     const msg = threatBlockMessage("Exfiltration pattern detected: outbound http_request carries secret-shaped content.", false);
-    expect(msg).toMatch(/\/approve/);
-    expect(msg).toMatch(/consent/i);
+    expect(msg).toMatch(/already ran/);
+    expect(msg).toMatch(/Approve & retry button/);
+    expect(msg).not.toMatch(/\/approve/);
+    expect(msg).not.toMatch(/^BLOCKED/);
   });
 });
 
 // The POST-execution (flip-turn) restriction deny in audit-tool-call.ts used to
 // emit "Session threat level elevated" carrying USER_HINTS.network — a lie that
 // sent a live session into a network-debugging flail (2026-07-23). It must now
-// name the real layer (a security restriction) and a real recovery (/approve),
+// name the real layer (a security restriction) and a real recovery (a card per outside call),
 // and must NEVER read as a connectivity failure. The flip-turn path renders from
 // the canonical buildDenyReason in threat-engine-pack.ts — the same function the
 // pre-dispatch pack uses, asserted here at its source.
 describe("buildDenyReason — the flip-turn restriction message is truthful", () => {
-  it("names the evidence + sinks and states /approve recovery, never a network failure", () => {
+  it("names the evidence + sinks and states the card recovery, never a network failure", () => {
     const msg = buildDenyReason({ types: ["exfiltration"], sinks: ["evil.example.com"] });
     expect(msg).toMatch(/security restriction/i);
     expect(msg).toMatch(/exfiltration/);
     expect(msg).toMatch(/evil\.example\.com/);
-    expect(msg).toMatch(/\/approve/);
+    expect(msg).not.toMatch(/\/approve/);
+    expect(msg).toMatch(/card/);
     expect(msg).toMatch(/NOT a network failure/i);
     // The lie this chunk retired: it must not claim a connectivity problem.
     expect(msg).not.toMatch(/can't reach|different address|network address/i);
@@ -62,7 +65,7 @@ describe("buildDenyReason — the flip-turn restriction message is truthful", ()
   it("with no attributable sink it still reads as a security restriction, not a network error", () => {
     const msg = buildDenyReason({ types: ["canary"], sinks: [] });
     expect(msg).toMatch(/security restriction/i);
-    expect(msg).toMatch(/\/approve/);
+    expect(msg).toMatch(/card/);
     expect(msg).not.toMatch(/implicating external sink/); // no empty sink clause
     expect(msg).not.toMatch(/can't reach|different address/i);
   });
@@ -71,7 +74,7 @@ describe("buildDenyReason — the flip-turn restriction message is truthful", ()
     // What audit-tool-call.ts attaches alongside the buildDenyReason message.
     expect(USER_HINTS.threatRestricted).not.toBe(USER_HINTS.network);
     expect(USER_HINTS.threatRestricted).toMatch(/not a network failure/i);
-    expect(USER_HINTS.threatRestricted).toMatch(/\/approve/);
+    expect(USER_HINTS.threatRestricted).toMatch(/card/);
     expect(USER_HINTS.network).not.toMatch(/\/approve/);
   });
 });
@@ -114,7 +117,7 @@ describe("loop ↔ exfil decoupling — end to end through the threat engine", (
     expect(engine.isRestricted()).toBe(false);
   });
 
-  it("an exfil block is unchanged: it scores AND renders the /approve consent template", () => {
+  it("an exfil block is unchanged: it scores AND renders the Approve-button consent message", () => {
     const engine = freshEngine();
     const r = engine.evaluateToolResult(
       "http_request",
@@ -131,6 +134,6 @@ describe("loop ↔ exfil decoupling — end to end through the threat engine", (
     // evidence-gated, sink-scoped restriction model.
     expect(engine.getRestrictionEvidence().types).toContain("exfiltration");
     expect(engine.getRestrictionEvidence().sinks).toContain("example.com");
-    expect(threatBlockMessage(r.reason, !!r.loop)).toMatch(/\/approve/);
+    expect(threatBlockMessage(r.reason, !!r.loop)).toMatch(/Approve & retry button/);
   });
 });

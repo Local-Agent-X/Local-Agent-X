@@ -40,6 +40,16 @@ function isAllowHostBlock(metadata) {
   return md.clearable === 'allow-host' && typeof md.host === 'string' && md.host !== '';
 }
 
+/**
+ * Is this a result the threat monitor withheld that the USER can let through?
+ * The policy layer says so (`metadata.clearable === 'threat-consent'`); the
+ * button sends the same `/approve` a person could type, so one server path
+ * grants the consent and wakes the agent to retry.
+ */
+function isThreatConsentBlock(metadata) {
+  return ((metadata || {}).clearable) === 'threat-consent';
+}
+
 function isDeclassifiable(metadata) {
   const md = metadata || {};
   if (md.clearable === 'declassify') return true;
@@ -60,7 +70,7 @@ function isDeclassifiable(metadata) {
  */
 function isKernelBlockNotice(metadata) {
   const md = metadata || {};
-  if (isDeclassifiable(md) || isAllowHostBlock(md)) return true;
+  if (isDeclassifiable(md) || isAllowHostBlock(md) || isThreatConsentBlock(md)) return true;
   if (md.layer === 'arikernel' || md.layer === 'quarantine-notice') return true;
   if (Array.isArray(md.layers) && md.layers.includes('arikernel')) return true;
   return !!md.quarantine;
@@ -118,6 +128,9 @@ function renderKernelBlockNotice(endEvt, sessionId) {
   } else if (isAllowHostBlock(md)) {
     text = 'Web access: ' + md.host + ' is not on your allowed sites and devices, so the call was refused. '
       + 'Allowing it adds it to Settings → Security → Web access and the agent retries.';
+  } else if (isThreatConsentBlock(md)) {
+    text = 'The threat monitor withheld the result of ' + ((endEvt && endEvt.name) || 'a call')
+      + ' (it had already run). If this is what you asked for, approve it: the agent retries, and the same kind of call is let through for 30 minutes.';
   } else if (isDeclassifiable(md)) {
     text = 'Security block: this session is quarantined by a sensitive read, so outbound calls that could carry that data are refused'
       + (rule ? ' (kernel rule ' + rule + ')' : '') + '. Clearing it is your call.';
@@ -140,6 +153,7 @@ function renderKernelBlockNotice(endEvt, sessionId) {
   el.innerHTML = '<span class="kernel-block-text">' + esc(text) + '</span>';
   if (isAllowHostBlock(md)) appendAllowHostAction(el, md.host);
   else if (isDeclassifiable(md)) appendDeclassifyAction(el, sessionId);
+  else if (isThreatConsentBlock(md)) appendThreatConsentAction(el);
   return el;
 }
 
@@ -208,4 +222,21 @@ function appendAllowHostAction(card, host) {
   el.appendChild(spacer);
   el.appendChild(btn);
   card.appendChild(el);
+}
+
+function appendThreatConsentAction(card) {
+  if (!card || card.querySelector('.threat-consent-action')) return;
+  const btn = document.createElement('button');
+  btn.className = 'chip-action threat-consent-action';
+  btn.textContent = 'Approve & retry';
+  btn.style.cssText = 'margin-top:.4rem;padding:.2rem .6rem;border:1px solid var(--border,#3a3a3a);border-radius:.3rem;background:transparent;color:inherit;font:inherit;cursor:pointer';
+  btn.addEventListener('click', () => {
+    const input = document.getElementById('msg-input');
+    if (!input || typeof window.sendMessage !== 'function') return;
+    btn.disabled = true; btn.textContent = '✓ Approved';
+    input.value = '/approve Approved with the button';
+    window.sendMessage();
+    markBlockCleared(card);
+  });
+  card.appendChild(btn);
 }

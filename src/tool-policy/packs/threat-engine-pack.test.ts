@@ -141,7 +141,11 @@ describe("threat-engine pack — the deny message is truthful", () => {
     expect(d.reason).toMatch(/exfiltration/);
     expect(d.reason).toMatch(/evil\.example/);
     expect(d.reason).toMatch(/NOT a network failure/i);
-    expect(d.reason).toMatch(/\/approve/);
+    // The owner's call on a card (a button, desktop and phone), never a typed /approve.
+    expect(d.reason).not.toMatch(/\/approve/);
+    expect("disposition" in d && d.disposition).toBe("approval-required");
+    // It asks about a secret leaving: Agent in Command refuses it rather than answering yes.
+    expect("consent" in d && d.consent).toBe("secret");
     expect(d.reason).toMatch(/decays/);
     // The old lying hint is gone: nothing claims the URL was unreachable.
     expect(d.reason).not.toMatch(/can't reach/i);

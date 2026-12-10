@@ -86,8 +86,10 @@ export interface ToolBlockRecord {
    *  always present on a refusal. */
   recovery?: string;
   /** "declassify": the user can lift a session taint; "allow-host": the user
-   *  can allow `host` for web access. The chat renders the control off this. */
-  clearable?: "declassify" | "allow-host";
+   *  can allow `host` for web access; "threat-consent": the user can approve
+   *  what the threat monitor withheld (the grant `/approve` gives). The chat,
+   *  desktop and phone, renders the control off this. */
+  clearable?: "declassify" | "allow-host" | "threat-consent";
   /** The host to allow, with clearable "allow-host". */
   host?: string;
   quarantine?: KernelQuarantine;
@@ -96,5 +98,5 @@ export interface ToolBlockRecord {
   /** The inbox item the call is parked in, waiting for the user's yes
    *  (tool-execution/deferred-call.ts). Loop guards read this, not the text. */
   deferredTo?: string;
-  notice: "declassify-card" | "allow-host-card" | "kernel-notice" | "none";
+  notice: "declassify-card" | "allow-host-card" | "threat-consent-card" | "kernel-notice" | "none";
 }

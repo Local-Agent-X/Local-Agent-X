@@ -73,8 +73,18 @@ export function buildDenyReason(evidence: { types: string[]; sinks: string[] }):
   return (
     `Security restriction: this session recorded ${types} evidence;${sinkPart} ` +
     `external calls are blocked by the threat engine. This is NOT a network failure — the destination was never contacted. ` +
-    `Recovery: the user can run /approve <reason> to consent, or the restriction decays on its own with quiet turns/time.`
+    `Recovery: the user is asked on a card for each outside call, or the restriction decays on its own with quiet turns/time.`
   );
+}
+
+/** The card's question for one outside call while the session is restricted:
+ *  what was recorded, and what approving does. */
+export function restrictedCallQuestion(tool: string, evidence: { types: string[]; sinks: string[] }): string {
+  const types = evidence.types.length > 0 ? evidence.types.join(", ") : "a confirmed breach";
+  const sinks = evidence.sinks.length > 0 ? ` involving ${evidence.sinks.join(", ")}` : "";
+  return `Security restriction: the threat monitor recorded ${types}${sinks} earlier in this chat, so outside calls wait for you. ` +
+    `Nothing has been sent; this is NOT a network failure. Approve to let this ${tool} call go out, or deny it; ` +
+    `the restriction also decays on its own with quiet turns/time.`;
 }
 
 export function makeThreatEnginePack(threatEngine: ThreatEngine | undefined): RulePack {
@@ -112,11 +122,16 @@ export function makeThreatEnginePack(threatEngine: ThreatEngine | undefined): Ru
       // Empty sink set: pure canary/credential evidence with no attributable
       // destination → conservative deny of all external calls.
 
+      // The owner's call, on a card (a button on the desktop and the phone),
+      // never a typed command: approving runs this one call. It asks about a
+      // secret, so Agent in Command refuses it rather than answering yes.
       return {
         allowed: false,
+        disposition: "approval-required",
         ruleId: `threat.restricted.${call.name}`,
-        reason: buildDenyReason(evidence),
+        reason: restrictedCallQuestion(call.name, evidence),
         userHint: USER_HINTS.threatRestricted,
+        consent: "secret",
       };
     },
   };

@@ -21,6 +21,7 @@ import { z } from "zod";
 import { createLogger } from "../logger.js";
 import type { BlockAction } from "../types.js";
 import type { CallContext } from "../tool-execution/context.js";
+import type { Consent } from "../autonomy/agent-in-command.js";
 
 const logger = createLogger("policy.evaluator");
 
@@ -78,6 +79,8 @@ export interface PackApprovalRequired {
   reason: string;
   recovery?: string;
   userHint?: string;
+  /** What the card asks the owner for (absent: an action). */
+  consent?: Consent;
 }
 
 export interface PackAllow {
@@ -110,6 +113,8 @@ export interface EvaluatorDeny {
   userHint?: string;
   /** A user-clickable way out of this block; see SecurityDecision.action. */
   action?: BlockAction;
+  /** An approval-required pack's consent (PackApprovalRequired.consent). */
+  consent?: Consent;
 }
 
 export interface EvaluatorAllow {
@@ -145,6 +150,7 @@ export async function evaluate(
         recovery: decision.recovery,
         userHint: decision.userHint,
         ...("action" in decision && decision.action ? { action: decision.action } : {}),
+        ...("consent" in decision && decision.consent ? { consent: decision.consent } : {}),
       };
     }
   }

@@ -63,6 +63,10 @@ export type ToolEndEvent = {
   wrapUp?: WrapUp;
   /** A separate task offered its own chat (session_start), read from `metadata.sessionOffer`. */
   sessionOffer?: SessionOffer;
+  /** The desktop's threat monitor withheld this call's result and the owner can let it
+   *  through: an Approve button that sends `/approve`. Read from the wire's
+   *  `metadata.clearable === "threat-consent"`. */
+  approvable?: true;
 };
 /** The turn finished. `opId` names it, so a resubscribe can say it already holds it. */
 export type DoneEvent = {
@@ -163,6 +167,12 @@ export type ChatOutboundFrame = ChatSendFrame | SubscribeFrame | ChatStopFrame |
 
 // ── parser ──
 
+/** Is this tool result one the desktop's threat monitor withheld and the owner can let
+ *  through (`metadata.clearable === "threat-consent"`)? Live events and history read it alike. */
+export function isApprovableMetadata(metadata: unknown): boolean {
+  return asRecord(metadata)?.clearable === "threat-consent";
+}
+
 /** A tool call ended: its result, and what the desktop attached to it (a write's file
  *  change, a card the agent showed). */
 function parseToolEnd(raw: Record<string, unknown>): ToolEndEvent | null {
@@ -184,6 +194,7 @@ function parseToolEnd(raw: Record<string, unknown>): ToolEndEvent | null {
   if (wrapUp !== null) ev.wrapUp = wrapUp;
   const sessionOffer = parseSessionOfferMetadata(raw.metadata);
   if (sessionOffer !== null) ev.sessionOffer = sessionOffer;
+  if (isApprovableMetadata(raw.metadata)) ev.approvable = true;
   return ev;
 }
 

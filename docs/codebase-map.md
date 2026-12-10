@@ -13,7 +13,7 @@ code lines (comments and blank lines are free; tiers, not raw counts, so trivial
 *Oversized*: non-test files over 350 code lines and functions (`file#function`) over 100 of
 their own — the source-hygiene caps; each is held at its size in `.code-size-ratchet`.
 
-**Totals:** 84 top-level dirs · 84 live · 0 with no live importer · 2452 non-test source files · 51 oversized · 293 nearing the size cap.
+**Totals:** 84 top-level dirs · 84 live · 0 with no live importer · 2452 non-test source files · 51 oversized · 294 nearing the size cap.
 
 ## Live directories (by how wired-in they are)
 
@@ -41,7 +41,7 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/broker-transport/` | 35 | 56 | XL | 1 |
 | `src/inbox/` | 35 | 9 | M |  |
 | `src/agents/` | 34 | 42 | XL |  |
-| `src/autonomy/` | 31 | 7 | M |  |
+| `src/autonomy/` | 32 | 7 | M |  |
 | `src/context-manager/` | 31 | 18 | M |  |
 | `src/context/` | 28 | 12 | M |  |
 | `src/agent-request/` | 27 | 19 | L | 2 |
@@ -388,6 +388,7 @@ job. Comments are free: never cut them to fit.
 - `src/protocols/builder.ts` — 280+ code lines (cap 350)
 - `src/server/bootstrap-services.ts` — 280+ code lines (cap 350)
 - `src/test-suite.ts` — 280+ code lines (cap 350)
+- `src/tool-execution/pre-dispatch.ts` — 280+ code lines (cap 350)
 - `src/tools/build-app-spawn.ts` — 280+ code lines (cap 350)
 - `src/tools/http-egress-guard.ts` — 280+ code lines (cap 350)
 - `src/tools/pdf-tools.ts` — 280+ code lines (cap 350)

@@ -257,3 +257,32 @@ describe("the notice goes once the block is over", () => {
     expect(render(TAINT_BLOCK).querySelector(".kernel-block-notice")).toBeNull();
   });
 });
+
+// A result the threat monitor withheld after the call ran (2026-12-09: the
+// owner, told to type `/approve` after already approving, asked for a button).
+// The button sends the same `/approve` a person could type, so one server path
+// grants the consent and wakes the agent; the phone draws the same button.
+describe("a result the threat monitor withheld", () => {
+  const WITHHELD: ToolEvent[] = [
+    { type: "start", name: "process_start", toolCallId: "w", args: {} },
+    { type: "end", name: "process_start", toolCallId: "w", status: "blocked", result: "WITHHELD by the threat monitor: ...", metadata: { layer: "threat", clearable: "threat-consent" } },
+  ];
+
+  it("renders the notice with an Approve & retry button that sends /approve and clears the card", () => {
+    const sent: string[] = [];
+    const input = document.createElement("textarea");
+    input.id = "msg-input";
+    document.body.appendChild(input);
+    g.sendMessage = () => { sent.push(input.value); };
+    const body = render(WITHHELD);
+    const notice = body.querySelector(".kernel-block-notice")!;
+    expect(notice.textContent).toMatch(/already run/);
+    const btn = notice.querySelector("button")!;
+    expect(btn.textContent).toBe("Approve & retry");
+    btn.click();
+    expect(sent).toEqual(["/approve Approved with the button"]);
+    expect(body.querySelector(".kernel-block-notice")).toBeNull();
+    expect(render(WITHHELD).querySelector(".kernel-block-notice")).toBeNull();
+    delete g.sendMessage;
+  });
+});

@@ -308,3 +308,16 @@ describe("block layers are one closed set on both sides", () => {
     expect(src).not.toMatch(/layer: "unknown"/);
   });
 });
+
+describe("a result the threat monitor withheld", () => {
+  it("keeps its way out on the record, so a reloaded chat and the phone draw the Approve button", () => {
+    const record = blockRecordOf({
+      content: "WITHHELD by the threat monitor: Exfiltration pattern detected",
+      isError: true,
+      status: "blocked",
+      metadata: { layer: "threat", clearable: "threat-consent", recovery: "r" },
+    });
+    expect(record?.clearable).toBe("threat-consent");
+    expect(record?.notice).toBe("threat-consent-card");
+  });
+});

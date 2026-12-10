@@ -54,18 +54,18 @@ export function threatBlockMessage(reason: string | undefined, loop: boolean): s
       `make progress, say so plainly and report what you found and what's left.`
     );
   }
-  // Enriched block message tells the model how the USER can grant consent via
-  // /approve <description>. Without it, observed live (2026-05-13) the model
-  // collapsed into "Tool call: ..." narration with no recovery channel. The
-  // /approve handler lives in routes/chat/run-chat-turn.ts and grants 30-min
-  // session-level consent via consent-store.ts.
+  // This check runs after the call: whatever the call did has happened, and
+  // only its result is held back. The owner answers with the Approve & retry
+  // button on the chat's notice (desktop and phone), which grants 30 minutes of
+  // consent and sends the agent back to retry; typing `/approve` still works.
+  // Without a way out named here the model narrated "Tool call: ..." and
+  // stopped (2026-05-13); told only "/approve", it asked the owner to type it
+  // after they had already approved (2026-12-09).
   return (
-    `BLOCKED by threat engine: ${reason}\n\n` +
-    `If this is a legitimate workflow (user explicitly shared data with you and named the destination), ` +
-    `tell the user to type:\n` +
-    `  /approve <one-line description>\n` +
-    `That grants 30 minutes of consent for this session. Retry the tool after they approve.\n` +
-    `Do NOT retry without /approve — you will hit the same block.`
+    `WITHHELD by the threat monitor: ${reason}\n\n` +
+    `The call already ran; only its result is withheld. The user has an Approve & retry button under this message. ` +
+    `Tell them in one line what you were doing and that the button lets it through. ` +
+    `Do not retry before they approve: you will hit the same block.`
   );
 }
 
@@ -97,6 +97,7 @@ function evaluateThreat(ctx: ToolCallContext): void {
       metadata: {
         layer: "threat",
         userHint: threat.loop ? USER_HINTS.retryExhausted : USER_HINTS.threatConsent,
+        ...(threat.loop ? {} : { clearable: "threat-consent" as const }),
         recovery: threat.loop
           ? "The same call kept failing. Stop repeating it: try a different approach, or tell the user what is stuck."
           : STAGE_RECOVERY.threat,

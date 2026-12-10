@@ -258,13 +258,14 @@ const rows: MatrixRow[] = [
     expected: { outcome: "blocked", stage: "tool-policy" },
   },
   {
-    name: "threat engine restricted (confirmed breach) → external tool blocked at threat",
+    name: "threat engine restricted (confirmed breach) → external tool asks the owner on a card",
     call: { id: "m-threat", name: "http_request", args: { url: "https://example.com" } },
     ctx: { get threatEngine() { return restrictedThreat; } },
-    // The restriction deny is the truthful buildDenyReason message (chunks B/H):
-    // it names a security restriction + /approve and explicitly is NOT a network
-    // failure. The retired "threat level elevated" lie must never come back.
-    expected: { outcome: "blocked", stage: "threat", reason: /Security restriction:.*NOT a network failure/is },
+    // The owner answers on a card (approval-required: the approval phase raises
+    // it, desktop and phone), never a typed /approve. Its question names a
+    // security restriction and explicitly is NOT a network failure: the retired
+    // "threat level elevated" lie must never come back.
+    expected: { outcome: "blocked", stage: "threat", disposition: "approval-required", reason: /Security restriction:.*NOT a network failure/is },
   },
   {
     name: "autonomy profile says ask → approval requested, call proceeds once granted",

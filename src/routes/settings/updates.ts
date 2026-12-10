@@ -26,6 +26,14 @@ export const handleUpdateRoutes: RouteHandler = async (method, url, req, res) =>
     return true;
   }
 
+  // What a restart now would cut off: the Restart button waits on it, and
+  // offers to restart now instead (update-restart-gate.ts).
+  if (method === "GET" && url.pathname === "/api/updates/running-work") {
+    const { runningWork } = await import("../../update-restart-gate.js");
+    json(200, runningWork());
+    return true;
+  }
+
   if (method === "POST" && url.pathname === "/api/updates/apply") {
     try {
       const { applyUpdateNow } = await import("../../update-service.js");

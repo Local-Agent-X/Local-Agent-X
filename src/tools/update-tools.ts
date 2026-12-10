@@ -3,10 +3,10 @@ import { checkForUpdate, applyUpdateNow } from "../update-service.js";
 import { desktopBridgeAvailable, desktopRelaunchApp } from "../desktop-bridge.js";
 import { writeRestartNotice, resolveNotifyTarget } from "../restart-notify.js";
 import { recentlyDone, markDone } from "./idempotency.js";
+import { operationIdOf } from "../tool-execution/internal-args.js";
+import { describeRunningWork, isIdle, restartWhenIdle, runningWork } from "../update-restart-gate.js";
 
 const APPLY_COOLDOWN_MS = 120_000;
-// Let the "applied, relaunching" reply deliver before the app goes down.
-const RELAUNCH_DELAY_MS = 4_000;
 
 export const checkForUpdates: ToolDefinition = {
   name: "check_for_updates",
@@ -36,8 +36,8 @@ export const applyUpdate: ToolDefinition = {
   name: "apply_update",
   description:
     "Download, validate (sandbox build/boot/smoke-test), and apply the available " +
-    "Local Agent X update, then relaunch the app to finish — messaging you when " +
-    "it's back up. Run ONLY after the user confirms. Only works in the desktop " +
+    "Local Agent X update, then relaunch the app to finish once no other work is " +
+    "running — messaging you when it's back up. Run ONLY after the user confirms. Only works in the desktop " +
     "app, and only with a connected Telegram or WhatsApp channel to send that " +
     "message on — refused otherwise (update from Settings → Updates instead). " +
     "If validation fails, nothing is applied and the reason is reported. " +
@@ -64,13 +64,24 @@ export const applyUpdate: ToolDefinition = {
     }
 
     markDone("apply_update", "global", `${result.fromCommit}->${result.toCommit}`);
-    const now = Date.now();
-    // 5-min deadline: a full relaunch + post-update rebuild can be slow.
-    writeRestartNotice({ channel: target.channel, target: target.target, reason: `update to ${result.toCommit}`, requestedAt: now, deadlineMs: now + 300_000 });
     // FULL relaunch (not just a server-child restart): an update can include
-    // desktop/ (Electron-main) changes a child restart can't reload.
-    setTimeout(() => { desktopRelaunchApp(); }, RELAUNCH_DELAY_MS);
-    return { content: `Update applied and validated (${result.fromCommit} → ${result.toCommit}). Relaunching now — I'll message you on ${target.channel} when it's back up (a relaunch + rebuild can take a minute or two).` };
+    // desktop/ (Electron-main) changes a child restart can't reload. It waits
+    // for running work, this reply included (update-restart-gate.ts), and the
+    // back-up ping's clock starts when it really goes down.
+    restartWhenIdle({
+      kind: "app",
+      restart: () => {
+        const now = Date.now();
+        // 5-min deadline: a full relaunch + post-update rebuild can be slow.
+        writeRestartNotice({ channel: target.channel, target: target.target, reason: `update to ${result.toCommit}`, requestedAt: now, deadlineMs: now + 300_000 });
+        desktopRelaunchApp();
+      },
+    });
+    const others = runningWork(operationIdOf(args));
+    const when = isIdle(others)
+      ? "Relaunching as soon as this reply is sent"
+      : `Relaunching once nothing else is running (right now: ${describeRunningWork(others)}), so nothing is cut off`;
+    return { content: `Update applied and validated (${result.fromCommit} → ${result.toCommit}). ${when}; I'll message you on ${target.channel} when it's back up (a relaunch + rebuild can take a minute or two).` };
   },
 };
 

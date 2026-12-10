@@ -21,11 +21,11 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 |---|--:|--:|:--:|--:|
 | `src/ops/` | 233 | 36 | XL | 1 |
 | `src/security/` | 200 | 69 | XL | 2 |
-| `src/tools/` | 184 | 283 | XL | 5 |
-| `src/tool-execution/` | 133 | 97 | XL | 2 |
+| `src/tools/` | 185 | 283 | XL | 5 |
+| `src/tool-execution/` | 135 | 97 | XL | 2 |
 | `src/session/` | 132 | 19 | L |  |
+| `src/canonical-loop/` | 106 | 318 | XL | 6 |
 | `src/workspace/` | 106 | 4 | M |  |
-| `src/canonical-loop/` | 105 | 318 | XL | 6 |
 | `src/util/` | 101 | 5 | S |  |
 | `src/providers/` | 87 | 30 | L | 1 |
 | `src/memory/` | 77 | 168 | XL | 1 |
@@ -248,6 +248,7 @@ Loose files at the root of `src/` (entry + cross-cutting surfaces).
 | `src/update-pipeline.ts` | S |
 | `src/update-progress.ts` | S |
 | `src/update-recovery.ts` | S |
+| `src/update-restart-gate.ts` | S |
 | `src/update-rollback-prune.ts` | S |
 | `src/update-rollback-state.ts` | S |
 | `src/update-rollback.ts` | M |
@@ -354,6 +355,7 @@ job. Comments are free: never cut them to fit.
 - `src/security/layer/security-audit.ts` — 310+ code lines (cap 350)
 - `src/security/layer/shell-detectors.ts` — 310+ code lines (cap 350)
 - `src/tool-execution/side-effect-journal.ts` — 310+ code lines (cap 350)
+- `src/tools/process-session.ts` — 310+ code lines (cap 350)
 - `src/tools/spreadsheet-tools.ts` — 310+ code lines (cap 350)
 - `src/whatsapp-bridge/index.ts` — 310+ code lines (cap 350)
 - `src/auto-build/agents/chunk-runner.ts` — 300+ code lines (cap 350)
@@ -366,7 +368,6 @@ job. Comments are free: never cut them to fit.
 - `src/memory/index-core.ts` — 300+ code lines (cap 350)
 - `src/memory/promotion-gate.ts` — 300+ code lines (cap 350)
 - `src/tool-execution/sensitive-read-taint.ts` — 300+ code lines (cap 350)
-- `src/tools/process-session.ts` — 300+ code lines (cap 350)
 - `src/voice/voice-session/turn-runner.ts` — 300+ code lines (cap 350)
 - `src/agency/worktree-lifecycle.ts` — 290+ code lines (cap 350)
 - `src/auth/storage.ts` — 290+ code lines (cap 350)

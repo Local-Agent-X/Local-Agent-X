@@ -40,6 +40,10 @@ export interface ProcessSession {
   pid: number | null;
   child: ChildProcess | null;
   startedAt: number;
+  /** Set on a command that ends by itself (a bash call moved to the
+   *  background, adoptSession): when its timeout ends it. A program
+   *  process_start runs (a dev server) has none, as it runs until stopped. */
+  endsBy?: number;
   exitedAt: number | null;
   exitCode: number | null;
   /** The POSIX signal that terminated the process, when it exited via a signal
@@ -311,6 +315,7 @@ export function adoptSession(
     pid: child.pid ?? null,
     child,
     startedAt,
+    endsBy: killAt,
     exitedAt: null,
     exitCode: null,
     exitSignal: null,
@@ -464,6 +469,14 @@ export function parseNetstatListenerPids(out: string, port: number): number[] {
  * mentions the file's directory or basename. False negatives are fine (a missed
  * note); we avoid false positives by not matching on partial substrings.
  */
+/** Commands still running that end by themselves (`endsBy`): work a restart
+ *  would cut off. A dev server never ends, so it holds nothing up. */
+export function commandsStillRunning(): number {
+  let n = 0;
+  for (const s of SESSIONS.values()) if (s.exitedAt === null && s.endsBy !== undefined) n++;
+  return n;
+}
+
 export function runningSessionsForPath(absPath: string): { sessionId: string; command: string }[] {
   const target = resolve(absPath);
   const targetDir = dirname(target);

@@ -5,7 +5,9 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const here = dirname(fileURLToPath(import.meta.url));
-const updateSource = readFileSync(join(here, "../public/js/update-banner.js"), "utf8");
+// restart-wait.js loads first in app.html; update-banner.js calls into it.
+const updateSource = readFileSync(join(here, "../public/js/restart-wait.js"), "utf8")
+  + "\n" + readFileSync(join(here, "../public/js/update-banner.js"), "utf8");
 
 function loadUI(options: {
   state?: Record<string, unknown>;
@@ -13,6 +15,8 @@ function loadUI(options: {
   bridge?: boolean;
   getStateError?: Error;
   apply?: { ok: boolean; body: Record<string, unknown> } | Error;
+  /** What /api/updates/running-work answers, call by call; the last repeats. */
+  running?: Array<{ tasks: number; commands: number }>;
 } = {}) {
   document.body.innerHTML =
     '<div id="update-banner" style="display:none"></div><div id="settings-update-status"></div>';
@@ -25,6 +29,10 @@ function loadUI(options: {
   const bridge = { install, check, getState, onState: vi.fn((cb) => listeners.push(cb)) };
   (window as any).desktop = options.bridge === false ? undefined : { nativeUpdater: bridge };
   const apiFetch = vi.fn(async (url: string) => {
+    if (url === "/api/updates/running-work") {
+      const running = options.running ?? [{ tasks: 0, commands: 0 }];
+      return { ok: true, json: async () => (running.length > 1 ? running.shift() : running[0]) };
+    }
     if (url === "/api/updates/apply") {
       const apply = options.apply ?? { ok: true, body: { ok: true } };
       if (apply instanceof Error) throw apply;
@@ -36,7 +44,7 @@ function loadUI(options: {
     "apiFetch",
     "esc",
     `${updateSource}
-     return { renderUpdateBanner, renderSettingsUpdate, nativeUpdaterInstall, laxCheckUpdates };`,
+     return { renderUpdateBanner, renderSettingsUpdate, nativeUpdaterInstall, laxCheckUpdates, laxRestartNow, laxCancelRestartWait };`,
   );
   const api = factory(apiFetch, (value: unknown) =>
     String(value).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;"));
@@ -96,6 +104,57 @@ describe("packaged native updater UI", () => {
     expect(ui.bridge.install).toHaveBeenCalledTimes(1);
     finish(true);
     await Promise.all([first, second]);
+  });
+
+  // Restart to Update used to restart at once, cutting off a chat turn, a build
+  // or a background command still running (restart-wait.js).
+  describe("a restart waits for running work", () => {
+    const ready = { phase: "ready", currentVersion: "1.0.0", availableVersion: "1.1.0" };
+
+    it("waits while work runs, says what for, and restarts once it ends", async () => {
+      vi.useFakeTimers();
+      try {
+        const ui = loadUI({ state: ready, running: [{ tasks: 2, commands: 1 }, { tasks: 1, commands: 0 }, { tasks: 0, commands: 0 }] });
+        await vi.advanceTimersByTimeAsync(0);
+        const done = ui.nativeUpdaterInstall();
+        await vi.advanceTimersByTimeAsync(0);
+        const banner = document.getElementById("update-banner")!;
+        expect(banner.textContent).toContain("2 running tasks and 1 background command");
+        expect(document.getElementById("settings-update-status")!.textContent).toContain("Restart now");
+        expect(ui.bridge.install).not.toHaveBeenCalled();
+        await vi.advanceTimersByTimeAsync(5000);
+        expect(banner.textContent).toContain("1 running task");
+        expect(ui.bridge.install).not.toHaveBeenCalled();
+        await vi.advanceTimersByTimeAsync(5000);
+        await done;
+        expect(ui.bridge.install).toHaveBeenCalledTimes(1);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("restarts at once on Restart now", async () => {
+      const ui = loadUI({ state: ready, running: [{ tasks: 1, commands: 0 }] });
+      await settle();
+      const done = ui.nativeUpdaterInstall();
+      await settle();
+      expect(ui.bridge.install).not.toHaveBeenCalled();
+      ui.laxRestartNow();
+      await done;
+      expect(ui.bridge.install).toHaveBeenCalledTimes(1);
+    });
+
+    it("does not restart on Cancel, and puts the banner back", async () => {
+      const ui = loadUI({ state: ready, running: [{ tasks: 1, commands: 0 }] });
+      await settle();
+      const before = document.getElementById("update-banner")!.innerHTML;
+      const done = ui.nativeUpdaterInstall();
+      await settle();
+      ui.laxCancelRestartWait();
+      await done;
+      expect(ui.bridge.install).not.toHaveBeenCalled();
+      expect(document.getElementById("update-banner")!.innerHTML).toBe(before);
+    });
   });
 
   describe("one restart for a shell update and a code update", () => {

@@ -39,6 +39,7 @@ function nativeUpdateMarkup(state, buttonClass, fallbackHandler) {
 }
 
 function renderUpdateBanner() {
+  if (_laxRestartWait) return laxShowRestartWait(); // restart-wait.js owns the banner while it waits
   const banner = document.getElementById('update-banner');
   if (!banner || sessionStorage.getItem('lax_update_dismissed')) return;
   const state = _laxNativeUpdaterState;
@@ -64,6 +65,7 @@ function renderUpdateBanner() {
 
 function renderSettingsUpdate(data) {
   if (data) _laxServerUpdate = data;
+  if (_laxRestartWait) return laxShowRestartWait();
   const status = document.getElementById('settings-update-status');
   if (!status) return;
   const state = _laxNativeUpdaterState;
@@ -156,15 +158,19 @@ async function applyCodeUpdateBeforeRestart() {
   }
 }
 
-/** After a code update: restart through the shell installer when one is ready too, else a plain relaunch. */
-function laxRelaunchToFinish() {
-  if (nativeUpdaterBridge() && _laxNativeUpdaterState && _laxNativeUpdaterState.phase === 'ready') return nativeUpdaterInstall();
+/** After a code update: restart through the shell installer when one is ready too, else a plain relaunch.
+ *  Either waits first for running work (restart-wait.js). */
+async function laxRelaunchToFinish() {
+  if (!(await laxWaitForRunningWork())) return;
+  if (nativeUpdaterBridge() && _laxNativeUpdaterState && _laxNativeUpdaterState.phase === 'ready') return nativeUpdaterInstall(true);
   return window.desktop.relaunchApp();
 }
 
-async function nativeUpdaterInstall() {
+async function nativeUpdaterInstall(waited) {
   const bridge = nativeUpdaterBridge();
   if (!bridge || _laxNativeInstallPending) return;
+  if (waited !== true && !(await laxWaitForRunningWork())) return;
+  if (_laxNativeInstallPending) return; // a second click got here while the first waited
   _laxNativeInstallPending = true;
   renderUpdateBanner();
   renderSettingsUpdate();

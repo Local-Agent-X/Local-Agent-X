@@ -12,7 +12,7 @@ public/js/chat-voice-ws-handler.js#handleVoiceWsMessage 158
 src/agent-request/prepare-request.ts#prepareAgentRequest 101
 src/agent-request/resolve-provider.ts#resolveProvider 109
 src/agent-store/template-defaults.ts#builtInTemplateDefaults 141
-src/anthropic-client/stream-api.ts#streamViaAPI 148
+src/anthropic-client/stream-api.ts#streamViaAPI 142
 src/app-renderer/client-script.ts#renderClientScript 137
 src/autopilot/loop.ts#runAutopilotLoop 200
 src/benchmark-longmemeval.ts#main 102

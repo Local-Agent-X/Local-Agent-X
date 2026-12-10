@@ -75,46 +75,7 @@ export const handleDiagnosticsRoutes: RouteHandler = async (method, url, req, re
     json(200, { results: await runStartupTests() }); return true;
   }
 
-  // Usage/cost report API
-  if (method === "GET" && url.pathname === "/api/usage") {
-    try {
-      const { getUsageSummary, getBillableCostSince, getModelBreakdown, getResolvedAuthSource } = await import("../../cost-tracker.js");
-      const { getRuntimeConfig } = await import("../../config.js");
-      const period = url.searchParams.get("period") || "today";
-      let since: number | undefined;
-      if (period === "today") { const d = new Date(); d.setHours(0, 0, 0, 0); since = d.getTime(); }
-      else if (period === "week") since = Date.now() - 7 * 86400000;
-      else if (period === "month") since = Date.now() - 30 * 86400000;
-
-      const summary = getUsageSummary({ since });
-      const billable = getBillableCostSince(since);
-      const authSource = getResolvedAuthSource();
-      const cfg = getRuntimeConfig();
-      json(200, {
-        period,
-        totalUsd: summary.totalCostUsd,
-        billableUsd: billable.costUsd,   // real per-call API spend
-        shadowUsd: billable.shadowUsd,   // subscription/local — estimated, not real money
-        inputTokens: summary.totalInputTokens,
-        outputTokens: summary.totalOutputTokens,
-        // Per model: tokens, cost, provider, and whether it's real-money (API key).
-        // Local models report token counts too (cost $0 — free).
-        byModel: getModelBreakdown(since),
-        // Subscription = flat-rate (estimate). local = free. api-key = real per-call.
-        authMode: authSource === "oauth" ? "subscription"
-          : authSource === "sentinel" ? "local"
-          : authSource ? "api-key" : "unknown",
-        budgets: {
-          dailyBudgetUsd: cfg.dailyBudgetUsd ?? 0,
-          sessionBudgetUsd: cfg.sessionBudgetUsd ?? 0,
-          modelDailyBudgetsUsd: cfg.modelDailyBudgetsUsd ?? {},
-        },
-      });
-    } catch (e) { json(500, { error: (e as Error).message }); }
-    return true;
-  }
-
-  if (await handleUsageRunsRoutes(method, url, json)) return true;
+  if (await handleUsageRoutes(method, url, json)) return true;
 
   // Doctor / self-diagnostics API
   if (method === "GET" && url.pathname === "/api/doctor") {
@@ -161,6 +122,60 @@ const handleManualReports: RouteHandler = async (method, url, req, res, ctx, rol
   }
   json(400, { error: "Invalid report request." }); return true;
 };
+
+/** Usage reports: the cost report, the runs that cost most, and the
+ *  subscription's usage windows. GETs only; nothing changes. */
+async function handleUsageRoutes(method: string, url: URL, json: (status: number, data: unknown) => void): Promise<boolean> {
+  // Usage/cost report API
+  if (method === "GET" && url.pathname === "/api/usage") {
+    try {
+      const { getUsageSummary, getBillableCostSince, getModelBreakdown, getResolvedAuthSource } = await import("../../cost-tracker.js");
+      const { getRuntimeConfig } = await import("../../config.js");
+      const period = url.searchParams.get("period") || "today";
+      let since: number | undefined;
+      if (period === "today") { const d = new Date(); d.setHours(0, 0, 0, 0); since = d.getTime(); }
+      else if (period === "week") since = Date.now() - 7 * 86400000;
+      else if (period === "month") since = Date.now() - 30 * 86400000;
+
+      const summary = getUsageSummary({ since });
+      const billable = getBillableCostSince(since);
+      const authSource = getResolvedAuthSource();
+      const cfg = getRuntimeConfig();
+      json(200, {
+        period,
+        totalUsd: summary.totalCostUsd,
+        billableUsd: billable.costUsd,   // real per-call API spend
+        shadowUsd: billable.shadowUsd,   // subscription/local — estimated, not real money
+        inputTokens: summary.totalInputTokens,
+        outputTokens: summary.totalOutputTokens,
+        // Per model: tokens, cost, provider, and whether it's real-money (API key).
+        // Local models report token counts too (cost $0 — free).
+        byModel: getModelBreakdown(since),
+        // Subscription = flat-rate (estimate). local = free. api-key = real per-call.
+        authMode: authSource === "oauth" ? "subscription"
+          : authSource === "sentinel" ? "local"
+          : authSource ? "api-key" : "unknown",
+        budgets: {
+          dailyBudgetUsd: cfg.dailyBudgetUsd ?? 0,
+          sessionBudgetUsd: cfg.sessionBudgetUsd ?? 0,
+          modelDailyBudgetsUsd: cfg.modelDailyBudgetsUsd ?? {},
+        },
+      });
+    } catch (e) { json(500, { error: (e as Error).message }); }
+    return true;
+  }
+  if (await handleUsageRunsRoutes(method, url, json)) return true;
+  return handleUsageLimitsRoute(method, url, json);
+}
+
+/** How much of each subscription's usage windows is spent, as its provider
+ *  last reported it (providers/usage-windows.ts); a theme's overlay reads it. */
+async function handleUsageLimitsRoute(method: string, url: URL, json: (status: number, data: unknown) => void): Promise<boolean> {
+  if (method !== "GET" || url.pathname !== "/api/usage/limits") return false;
+  const { latestProviderUsage } = await import("../../providers/usage-windows.js");
+  json(200, { providers: latestProviderUsage() });
+  return true;
+}
 
 /** Where the tokens went: the most expensive recent runs and what drove each
  *  (usage-report/). GETs that read op records; nothing changes. */

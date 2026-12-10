@@ -6,17 +6,17 @@
  * The file is JSON: { format: "lax-theme", version: 1, skin, files: { name: base64 } }.
  * An import is someone else's data, so nothing in it is trusted: each file is
  * taken only by a plain name with a known extension and size, the stylesheet
- * passes checkSkinStyle (skin-style.ts) and the effect code the same check as
- * one the agent writes, and the skin's fields go through normalizeSkin. It
+ * passes checkSkinStyle (skin-style.ts) and the effect and overlay code the
+ * same check as code the agent writes, and the skin's fields go through normalizeSkin. It
  * lands in a new folder under a name of its own, so it never replaces a theme
- * the user has. Effect code runs only in the sandboxed frame, as always.
+ * the user has. Effect and overlay code run only in the sandboxed frame, as always.
  */
 import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync } from "node:fs";
 import { extname, join } from "node:path";
 import { randomBytes } from "node:crypto";
 import { writeValidatedFile } from "../security/layer/index.js";
 import { findSkin, listSkins, normalizeSkin, skinDir, skinSlug, skinsDir, writeSkin, type Skin } from "./skin-store.js";
-import { MAX_SKIN_CODE_CHARS, MAX_SKIN_FILE_BYTES, MAX_SKIN_SOUND_BYTES, SKIN_BACKGROUND_EXT, SKIN_CODE_FILE, SKIN_SOUND_EXT } from "./skin-files.js";
+import { MAX_SKIN_FILE_BYTES, MAX_SKIN_SOUND_BYTES, SKIN_BACKGROUND_EXT, SKIN_CODE_FILE, SKIN_SCRIPT_FILES, SKIN_SOUND_EXT, drawCodeProblem } from "./skin-files.js";
 import { SKIN_ASSET_EXT, SKIN_STYLE_FILE, checkSkinStyle } from "./skin-style.js";
 
 export const THEME_FILE_EXT = ".laxtheme";
@@ -40,7 +40,7 @@ const isSoundOnly = (name: string): boolean => {
 function shareable(name: string): boolean {
   if (!FILE_NAME.test(name) || name.includes("..")) return false;
   const ext = extname(name).toLowerCase();
-  if (ext === ".js") return name === SKIN_CODE_FILE;
+  if (ext === ".js") return SKIN_SCRIPT_FILES.includes(name);
   if (ext === ".css") return name === SKIN_STYLE_FILE;
   return SHAREABLE_EXT.has(ext);
 }
@@ -97,9 +97,11 @@ function checkedFiles(raw: unknown): Map<string, Buffer> {
     files.set(name, bytes);
   }
   if (total > MAX_THEME_BYTES) throw new ThemeShareError(`The theme's files come to ${Math.round(total / 1e6)} MB; the limit is ${MAX_THEME_BYTES / 1e6} MB.`);
-  const code = files.get(SKIN_CODE_FILE)?.toString("utf-8");
-  if (code !== undefined && (code.length > MAX_SKIN_CODE_CHARS || !/\bfunction\s+draw\s*\(|\bdraw\s*=/.test(code))) {
-    throw new ThemeShareError("The theme's effect code is not a moving layer this app can run.");
+  for (const script of SKIN_SCRIPT_FILES) {
+    const code = files.get(script)?.toString("utf-8");
+    if (code !== undefined && drawCodeProblem(code)) {
+      throw new ThemeShareError(script === SKIN_CODE_FILE ? "The theme's effect code is not a moving layer this app can run." : "The theme's overlay code is not an overlay this app can run.");
+    }
   }
   const style = files.get(SKIN_STYLE_FILE)?.toString("utf-8");
   if (style !== undefined) {
@@ -132,6 +134,7 @@ export function importSkin(data: Buffer | string): Skin {
     phoneBackground: has(parsed.skin.phoneBackground),
     code: has(parsed.skin.code),
     style: has(parsed.skin.style),
+    overlay: isObj(parsed.skin.overlay) && has(parsed.skin.overlay.code) ? parsed.skin.overlay : undefined,
     sounds: Array.isArray(parsed.skin.sounds) ? parsed.skin.sounds.filter((s) => typeof s === "string" && files.has(s)) : undefined,
     updatedAt: new Date().toISOString(),
   }, slug);

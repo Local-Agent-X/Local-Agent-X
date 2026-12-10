@@ -6,7 +6,9 @@
 //   • sandbox="allow-scripts" and no allow-same-origin: no origin, so no
 //     cookies, no storage, and no way to reach this page;
 //   • a policy of default-src 'none': no network at all;
-//   • pointer-events none, behind the UI: it cannot be clicked or cover text.
+//   • pointer-events none: it cannot be clicked. The moving layer sits
+//     behind the UI; a theme's overlay (skin-overlay.js) uses a second frame
+//     made by the same code, in one corner over it.
 // It can draw on its own canvas and read the state this page posts to it
 // (skin-effects.js builds that state), and nothing else. If its code throws,
 // the frame reports once and is removed; the app carries on without it.
@@ -14,9 +16,6 @@
 // The contract the code is written to, as the `skin` tool describes it:
 // define draw(ctx, s, dt), and optionally init(s).
 (function () {
-  var frame = null, timer = 0, getState = null;
-  var lastError = '';
-
   /** Runs inside the frame, before the skin's code. Serialized with toString,
    *  so it may use nothing from this file. */
   function boot() {
@@ -67,38 +66,47 @@
       '<script>' + String(code).replace(/<\/script/gi, '<\\/script') + '</' + 'script>';
   }
 
-  function post() {
-    if (frame && frame.contentWindow && getState) frame.contentWindow.postMessage({ laxFx: 'state', state: getState() }, '*');
-  }
-  function stop() {
-    if (timer) { clearInterval(timer); timer = 0; }
-    if (frame) { frame.remove(); frame = null; }
-    getState = null;
-  }
-  function start(code, stateOf) {
-    stop();
-    lastError = '';
-    getState = stateOf;
-    frame = document.createElement('iframe');
-    frame.id = 'fx-frame';
-    frame.setAttribute('sandbox', 'allow-scripts');
-    frame.setAttribute('aria-hidden', 'true');
-    frame.setAttribute('tabindex', '-1');
-    frame.srcdoc = documentFor(code);
-    document.body.appendChild(frame);
-    timer = setInterval(post, 250);
-  }
-
-  window.addEventListener('message', function (e) {
-    if (!frame || e.source !== frame.contentWindow || !e.data) return;
-    if (e.data.laxFx === 'ready') post();
-    else if (e.data.laxFx === 'error') {
-      lastError = String(e.data.message || 'The effect stopped.');
-      console.warn('[effects] custom effect stopped:', lastError);
-      stop();
-      document.dispatchEvent(new CustomEvent('lax-effect-error', { detail: lastError }));
+  /**
+   * One sandboxed frame with the element id `id`. When its code throws, the
+   * frame is removed and `errorEvent` is dispatched on the document.
+   * start(code, stateOf, parent?) puts it in `parent` (default the body).
+   */
+  function sandboxFrame(id, errorEvent) {
+    var frame = null, timer = 0, getState = null, lastError = '';
+    function post() {
+      if (frame && frame.contentWindow && getState) frame.contentWindow.postMessage({ laxFx: 'state', state: getState() }, '*');
     }
-  });
+    function stop() {
+      if (timer) { clearInterval(timer); timer = 0; }
+      if (frame) { frame.remove(); frame = null; }
+      getState = null;
+    }
+    function start(code, stateOf, parent) {
+      stop();
+      lastError = '';
+      getState = stateOf;
+      frame = document.createElement('iframe');
+      frame.id = id;
+      frame.setAttribute('sandbox', 'allow-scripts');
+      frame.setAttribute('aria-hidden', 'true');
+      frame.setAttribute('tabindex', '-1');
+      frame.srcdoc = documentFor(code);
+      (parent || document.body).appendChild(frame);
+      timer = setInterval(post, 250);
+    }
+    window.addEventListener('message', function (e) {
+      if (!frame || e.source !== frame.contentWindow || !e.data) return;
+      if (e.data.laxFx === 'ready') post();
+      else if (e.data.laxFx === 'error') {
+        lastError = String(e.data.message || 'The code stopped.');
+        console.warn('[' + id + '] theme code stopped:', lastError);
+        stop();
+        document.dispatchEvent(new CustomEvent(errorEvent, { detail: lastError }));
+      }
+    });
+    return { start: start, stop: stop, lastError: function () { return lastError; } };
+  }
 
-  window.laxEffectFrame = { start: start, stop: stop, lastError: function () { return lastError; } };
+  window.laxSandboxFrame = sandboxFrame;
+  window.laxEffectFrame = sandboxFrame('fx-frame', 'lax-effect-error');
 })();

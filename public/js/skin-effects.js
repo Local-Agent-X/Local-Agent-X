@@ -70,6 +70,9 @@
     };
   }
 
+  /** The state a sandboxed frame gets: its own size and clock are its own. */
+  function frameState() { var s = state(performance.now()); delete s.w; delete s.h; delete s.t; return s; }
+
   function fit() {
     if (!canvas) return;
     dpr = Math.min(window.devicePixelRatio || 1, 2);
@@ -124,7 +127,7 @@
     playing = want;
     document.body.classList.add('fx-on'); // lets the panels go see-through (app.css)
     if (want === 'custom') playingCode = fx.code;
-    if (want === 'custom') window.laxEffectFrame.start(fx.code, function () { var s = state(performance.now()); delete s.w; delete s.h; delete s.t; return s; });
+    if (want === 'custom') window.laxEffectFrame.start(fx.code, frameState);
     else playBuiltin(want);
   }
 
@@ -144,7 +147,9 @@
     },
     /** The active skin's effect ({ kind, density, speed, size, reactive, code? }), or null when it has none. */
     setSkinEffect: function (fx) { skinFx = fx || null; slowAt = 0; sync(); },
-    playing: function () { return playing; }
+    playing: function () { return playing; },
+    /** What the theme's overlay draws from too (skin-overlay.js). */
+    frameState: frameState
   };
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', sync);

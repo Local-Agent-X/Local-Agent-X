@@ -11,15 +11,21 @@
 // While an approval card or a threat consent button is waiting, the sheet is
 // set aside (media "not all"), so Approve and Deny always look like the app's
 // own, whatever a shared theme says. It comes back once they are answered.
+// The theme's overlay (skin-overlay.js) is set aside by the same check:
+// laxApprovalWaiting(), and the lax-approval-waiting event when it changes.
 (function () {
-  var styleEl = null, shownKey = '', textOf = {};
+  var styleEl = null, shownKey = '', textOf = {}, wasWaiting = false;
   var WAITING = '.approval-card:not(.approved):not(.denied), .threat-consent-action:not(:disabled)';
 
   function token() { return (typeof AUTH_TOKEN === 'string' && AUTH_TOKEN) || new URLSearchParams(location.search).get('token') || localStorage.getItem('lax_token') || ''; }
 
+  function waiting() { return !!document.querySelector(WAITING); }
   function guard() {
-    if (styleEl) styleEl.media = document.querySelector(WAITING) ? 'not all' : 'all';
+    var now = waiting();
+    if (styleEl) styleEl.media = now ? 'not all' : 'all';
+    if (now !== wasWaiting) { wasWaiting = now; document.dispatchEvent(new CustomEvent('lax-approval-waiting', { detail: now })); }
   }
+  window.laxApprovalWaiting = waiting;
 
   function remove() {
     if (styleEl) styleEl.remove();

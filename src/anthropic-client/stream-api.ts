@@ -14,6 +14,7 @@ import { deferSearchLoads } from "./deferred-tools.js";
 import { CLAUDE_SEARCH_TOOL, claudeSearchPlan } from "./server-side-search.js";
 import { newSseState, sseEvents } from "./stream-events.js";
 import { providerErrorFields, providerErrorFieldsOf } from "../provider-error.js";
+import { recordProviderUsage } from "../providers/usage-windows.js";
 
 const logger = createLogger("anthropic-client.stream-api");
 
@@ -143,6 +144,15 @@ function cachedPromptParts(options: StreamOptions, converted: AnthropicMessage[]
       ttl,
     ),
   };
+}
+
+/** One POST to the Messages API. Every reply's headers say how much of the
+ *  subscription's usage windows is spent, a refusal's included, and are kept
+ *  for the theme overlay's gauge (providers/usage-windows.ts). */
+async function postMessages(headers: Record<string, string>, body: Record<string, unknown>, signal: AbortSignal): Promise<Response> {
+  const response = await fetch(`${API_BASE}/v1/messages`, { method: "POST", headers, body: JSON.stringify(body), signal });
+  recordProviderUsage("anthropic", response.headers);
+  return response;
 }
 
 export async function* streamViaAPI(options: StreamOptions): AsyncGenerator<StreamEvent> {
@@ -306,10 +316,7 @@ export async function* streamViaAPI(options: StreamOptions): AsyncGenerator<Stre
 
   let externalAbortHandler: (() => void) | null = null;
   try {
-    let response = await fetch(`${API_BASE}/v1/messages`, {
-      method: "POST", headers, body: JSON.stringify(body),
-      signal: conn.signal,
-    });
+    let response = await postMessages(headers, body, conn.signal);
 
     // A model whose claude-code version floor is above ours 400s naming the
     // floor; adopt it and resend ONCE (see adoptRequiredClaudeCodeVersion).
@@ -317,7 +324,7 @@ export async function* streamViaAPI(options: StreamOptions): AsyncGenerator<Stre
     if (response.status === 400 && oauth && adoptRequiredClaudeCodeVersion(await response.clone().text().catch(() => ""))) {
       await response.text().catch(() => undefined);
       headers = { ...headers, "user-agent": claudeCodeUserAgent() };
-      response = await fetch(`${API_BASE}/v1/messages`, { method: "POST", headers, body: JSON.stringify(body), signal: conn.signal });
+      response = await postMessages(headers, body, conn.signal);
     }
 
     // A subscription token the API rejects is refreshed and the request sent
@@ -333,10 +340,7 @@ export async function* streamViaAPI(options: StreamOptions): AsyncGenerator<Stre
       if (fresh) {
         await response.text().catch(() => undefined); // drain the rejected response before replacing it
         headers = buildOAuthHeaders(fresh);
-        response = await fetch(`${API_BASE}/v1/messages`, {
-          method: "POST", headers, body: JSON.stringify(body),
-          signal: conn.signal,
-        });
+        response = await postMessages(headers, body, conn.signal);
       }
     }
     conn.clear();

@@ -1,6 +1,7 @@
 import { createLogger } from "../logger.js";
 import { connectTimeout } from "../providers/connect-timeout.js";
 import { ProviderHttpError, providerErrorFields } from "../provider-error.js";
+import { recordProviderUsage } from "../providers/usage-windows.js";
 
 const logger = createLogger("codex-client.fetch");
 
@@ -24,6 +25,8 @@ export async function fetchCodexOnce(input: FetchOnceInput): Promise<Response> {
       signal: conn.signal,
     });
     conn.clear();
+    // A refusal carries the spent window too, so every reply is read.
+    recordProviderUsage("codex", res.headers);
     if (res.ok) return res;
 
     const errText = await res.text();

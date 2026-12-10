@@ -1,0 +1,94 @@
+// Every provider either reports its usage windows or says why it has none.
+//
+// The windows feed a theme's "usage left" gauge (GET /api/usage/limits). The
+// owner's rule is that a model-path change lands for every provider
+// (AGENTS.md), so each file that opens a provider stream is listed here with
+// where its usage comes from, and a new one fails this test until it is added.
+import { readdirSync, readFileSync } from "node:fs";
+import { dirname, join, relative } from "node:path";
+import { fileURLToPath } from "node:url";
+import { afterEach, describe, expect, it } from "vitest";
+import {
+  _resetProviderUsageForTests, anthropicUsageWindows, codexUsageWindows, latestProviderUsage, recordProviderUsage,
+} from "./usage-windows.js";
+
+const SRC = join(dirname(fileURLToPath(import.meta.url)), "..");
+
+const USAGE_SOURCES: Record<string, { reads: string } | { none: string }> = {
+  "canonical-loop/adapters/anthropic-transport.ts": { reads: "anthropic-client/stream-api.ts records the unified-* headers; the CLI route sees no headers" },
+  "canonical-loop/adapters/codex-transport.ts": { reads: "relays providers/adapters/codex-cli.ts" },
+  "providers/adapters/codex-cli.ts": { reads: "codex-client/fetch-once.ts records the x-codex-* headers" },
+  "providers/adapters/openai-http.ts": { none: "Grok, the GPT API and local servers send per-minute rate buckets, not a usage window" },
+  "canonical-loop/adapters/gemini-native-transport.ts": { none: "the Gemini API sends no usage-window headers" },
+  "providers/adapters/ollama-native.ts": { none: "a model on this machine has no usage window" },
+};
+
+function sourceFiles(dir: string): string[] {
+  return readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
+    const p = join(dir, e.name);
+    if (e.isDirectory()) return sourceFiles(p);
+    return e.name.endsWith(".ts") && !e.name.endsWith(".test.ts") ? [p] : [];
+  });
+}
+
+afterEach(() => _resetProviderUsageForTests());
+
+describe("usage windows", () => {
+  it("are accounted for by every file that opens a provider stream", () => {
+    const opens = ["providers", "canonical-loop/adapters", "anthropic-client", "codex-client"]
+      .flatMap((d) => sourceFiles(join(SRC, d)))
+      .filter((f) => /\*\s*stream\(/.test(readFileSync(f, "utf8")))
+      .map((f) => relative(SRC, f).split("\\").join("/"));
+    expect(opens.sort()).toEqual(Object.keys(USAGE_SOURCES).sort());
+  });
+
+  it("are recorded where each reading provider's reply arrives", () => {
+    expect(readFileSync(join(SRC, "anthropic-client/stream-api.ts"), "utf8")).toMatch(/recordProviderUsage\("anthropic", response\.headers\)/);
+    expect(readFileSync(join(SRC, "codex-client/fetch-once.ts"), "utf8")).toMatch(/recordProviderUsage\("codex", res\.headers\)/);
+  });
+
+  it("reads Claude's five-hour and weekly windows (this install's logged headers, 2026-12-10)", () => {
+    const headers = new Headers({
+      "anthropic-ratelimit-unified-5h-utilization": "1.0",
+      "anthropic-ratelimit-unified-5h-reset": "1797400000",
+      "anthropic-ratelimit-unified-7d-utilization": "0.26",
+      "anthropic-ratelimit-unified-status": "rejected",
+    });
+    expect(anthropicUsageWindows(headers)).toEqual([
+      { id: "5h", label: "5-hour", usedFraction: 1, resetsAt: 1_797_400_000_000 },
+      { id: "7d", label: "weekly", usedFraction: 0.26 },
+    ]);
+  });
+
+  it("reads Codex's primary and secondary windows", () => {
+    const headers = new Headers({
+      "x-codex-primary-used-percent": "23",
+      "x-codex-primary-window-minutes": "300",
+      "x-codex-primary-reset-after-seconds": "600",
+      "x-codex-secondary-used-percent": "41.5",
+      "x-codex-secondary-window-minutes": "10080",
+    });
+    expect(codexUsageWindows(headers, 1_000)).toEqual([
+      { id: "300m", label: "5-hour", usedFraction: 0.23, resetsAt: 601_000 },
+      { id: "10080m", label: "weekly", usedFraction: 0.415 },
+    ]);
+  });
+
+  it("keeps nothing from a reply without usage windows (an API key's per-minute limits)", () => {
+    recordProviderUsage("anthropic", new Headers({ "anthropic-ratelimit-requests-remaining": "49" }));
+    recordProviderUsage("codex", new Headers({}));
+    expect(latestProviderUsage()).toEqual([]);
+  });
+
+  it("keeps the latest report per provider, newest first", () => {
+    recordProviderUsage("anthropic", new Headers({ "anthropic-ratelimit-unified-5h-utilization": "0.1" }), 1);
+    recordProviderUsage("codex", new Headers({ "x-codex-primary-used-percent": "5" }), 2);
+    recordProviderUsage("anthropic", new Headers({ "anthropic-ratelimit-unified-5h-utilization": "0.4" }), 3);
+    expect(latestProviderUsage().map((p) => [p.provider, p.windows[0].usedFraction])).toEqual([["anthropic", 0.4], ["codex", 0.05]]);
+  });
+
+  it("never reads a nonsense value as usage", () => {
+    expect(anthropicUsageWindows(new Headers({ "anthropic-ratelimit-unified-5h-utilization": "lots" }))).toEqual([]);
+    expect(anthropicUsageWindows(new Headers({ "anthropic-ratelimit-unified-5h-utilization": "1.7" }))[0].usedFraction).toBe(1);
+  });
+});

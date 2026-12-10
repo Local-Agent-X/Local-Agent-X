@@ -20,6 +20,7 @@ import { getLaxDir } from "../lax-data-dir.js";
 import { brandHex } from "../tools/shared/brand-store.js";
 import { untilContrast } from "../tools/shared/brand-colors.js";
 import { contrastRatio } from "../tools/shared/slide-checks.js";
+import { normalizeOverlay, type SkinOverlay } from "./skin-overlay.js";
 
 export const SKIN_COLOR_ROLES = ["bg", "surface", "text", "accent"] as const;
 export type SkinColorRole = (typeof SKIN_COLOR_ROLES)[number];
@@ -72,10 +73,12 @@ export interface Skin {
    *  background of its own, which would otherwise be drawn under it. */
   graphic?: boolean;
   effect?: SkinEffect;
+  /** A panel drawn on top of the app in one corner (skin-overlay.ts), with its code in overlay.js. */
+  overlay?: SkinOverlay;
   updatedAt: string;
 }
 
-export type SkinInput = Partial<Omit<Skin, "slug" | "updatedAt" | "background" | "phoneBackground" | "code" | "sounds" | "style" | "effect">> & {
+export type SkinInput = Partial<Omit<Skin, "slug" | "updatedAt" | "background" | "phoneBackground" | "code" | "sounds" | "style" | "effect" | "overlay">> & {
   /** null turns the moving layer off. */
   effect?: Partial<SkinEffect> | null;
 };
@@ -160,6 +163,7 @@ export function normalizeSkin(raw: unknown, slug: string): Skin | null {
     dim: num(raw.dim, 0, 0.9, 0.2),
     graphic: typeof raw.graphic === "boolean" ? raw.graphic : undefined,
     effect: normalizeEffect(raw.effect),
+    overlay: normalizeOverlay(raw.overlay, isObj(raw.overlay) ? fileName(raw.overlay.code) : undefined),
     updatedAt: typeof raw.updatedAt === "string" ? raw.updatedAt : new Date(0).toISOString(),
   };
 }
@@ -224,6 +228,7 @@ export function saveSkin(input: SkinInput, ref?: string): Skin {
     code: base.code,
     sounds: base.sounds,
     style: base.style,
+    overlay: base.overlay,
     updatedAt: new Date().toISOString(),
   }, slug);
   if (!skin) throw new Error("That theme could not be saved.");

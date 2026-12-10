@@ -17,15 +17,16 @@ import {
 } from "../skins/skin-store.js";
 import {
   SKIN_BACKGROUND_EXT, SKIN_PHONE_BACKGROUND_EXT, addSkinFile, clearSkinBackground, removeSkin, removeSkinFile, setSkinBackground, setSkinEffectCode,
-  setSkinStyle, skinFileNames, type SkinScreen,
+  setSkinOverlay, setSkinStyle, skinFileNames, type SkinScreen,
 } from "../skins/skin-files.js";
+import { OVERLAY_ACTIONS, OVERLAY_CORNERS, OVERLAY_MAX } from "../skins/skin-overlay.js";
 import { SKIN_ASSET_EXT, SKIN_STYLE_HOOKS } from "../skins/skin-style.js";
 import { THEME_FILE_EXT, exportSkin, importSkin } from "../skins/skin-share.js";
 import { copyBuiltinSkin, findBuiltinSkin, isBuiltinSkin, listAllSkins, type BuiltinSkin } from "../skins/builtin-skins.js";
 
 const ACTIONS = [
   "list", "get", "save", "set_background", "clear_background", "set_effect_code", "set_style", "add_file", "remove_file",
-  "style_guide", "export", "import", "apply", "remove",
+  "style_guide", "export", "import", "apply", "remove", "set_overlay", "clear_overlay",
 ] as const;
 
 const activeSlug = (): string => String((loadSettings() as Record<string, unknown>).skin ?? "");
@@ -43,6 +44,7 @@ export function describeSkin(s: Skin | BuiltinSkin): string {
     `Panels: ${Math.round(s.opacity * 100)}% solid`,
     `Moving layer: ${fx ? `${fx.kind} (density ${fx.density}, speed ${fx.speed}, size ${fx.size}${fx.reactive ? ", grows as context fills" : ""})` : "none"}`,
     `Stylesheet: ${"style" in s && s.style ? s.style : "none"}`,
+    `Overlay: ${"overlay" in s && s.overlay ? `${s.overlay.width}x${s.overlay.height} at ${s.overlay.corner}, click spots: ${s.overlay.spots.map((p) => `${p.label} (${p.action})`).join(", ") || "none"}` : "none"}`,
     ...("builtin" in s && s.builtin ? [] : [`Files: ${[...skinFileNames(s.slug)].join(", ") || "none"}`]),
   ].join("\n");
 }
@@ -149,6 +151,14 @@ async function run(args: Record<string, unknown>): Promise<ToolResult> {
     writeValidatedFile(path, data);
     return ok(`Saved ${skin.name} as ${path} (${Math.round(data.length / 1000)} KB). Send it to the user with send_file; whoever they give it to adds it in Settings → Appearance → Import a theme, or by asking their agent to import it.`, { path });
   }
+  if (action === "set_overlay") {
+    const place = Object.fromEntries(Object.entries({
+      corner: args.corner, width: args.width, height: args.height, offsetX: args.offset_x, offsetY: args.offset_y,
+      spots: typeof args.spots === "string" ? (() => { try { return JSON.parse(args.spots as string); } catch { return undefined; } })() : args.spots,
+    }).filter(([, v]) => v !== undefined));
+    return done("Overlay saved:", await setSkinOverlay(skin.slug, { code: typeof args.code === "string" ? args.code : undefined, place }));
+  }
+  if (action === "clear_overlay") return done("Overlay removed (its code is in the trash):", await setSkinOverlay(skin.slug, { remove: true }));
   if (action === "set_effect_code") return done("Effect code saved and set as this theme's moving layer:", setSkinEffectCode(skin.slug, String(args.code ?? "")));
   if (action === "remove") {
     const wasOn = activeSlug() === skin.slug;
@@ -204,6 +214,11 @@ export const skinTool: ToolDefinition = {
     "It runs in a sandbox with no network, no DOM beyond its canvas and no access to the app, so draw only. Keep it light: it runs behind text the user is reading. " +
     "For a look colors and a background cannot give (a font, stone or wooden panels, a framed message box, picture buttons, pillars), a theme has its own stylesheet: " +
     "style_guide lists the parts of the window and the rules; add_file (path, optional file_name) copies in a picture or font; set_style (code: the CSS, or path to a .css file; empty removes it) saves it, checked first. " +
+    `set_overlay is for something drawn ON TOP of the panels, in one corner (a game HUD: minimap, gauges, a status plate): code is the same kind as set_effect_code's, drawn on a canvas the size of its box, ` +
+    `with s also holding usage: the subscription's windows [{label, used (0–1), resetsIn (seconds)}], empty when the provider reports none. ` +
+    `corner ${OVERLAY_CORNERS.join(" | ")}, width up to ${OVERLAY_MAX.width}, height up to ${OVERLAY_MAX.height}, offset_x and offset_y from the corner (default 12 and 48, clear of the title bar), ` +
+    `spots: up to ${OVERLAY_MAX.spots} click areas [{x, y, w, h, action, label}] in the box, action one of ${Object.keys(OVERLAY_ACTIONS).join(", ")}; the rest of the box lets clicks through. ` +
+    "Call again without code to move it or change its spots; clear_overlay takes it out. It hides while an approval card waits. " +
     "This installs on any copy of the app, packaged or not, with no change to the app's code: never use self_edit for a theme. remove_file (file_name) takes a picture or font out. " +
     `To share a theme: export (optional path; default themes/<name>${THEME_FILE_EXT} in the workspace) writes one file with everything in it, sounds included, to send with send_file; import (path to a ${THEME_FILE_EXT} file) adds one someone shared, under its own name, and turns it on unless apply:false.`,
   parameters: {
@@ -224,7 +239,13 @@ export const skinTool: ToolDefinition = {
       apply: { type: "boolean", description: "(save) false saves without turning it on." },
       path: { type: "string", description: `(set_background) The picture or video to copy in. (add_file) A picture or font. (set_style) A .css file. (import) A ${THEME_FILE_EXT} file. (export) Where to write the theme file.` },
       screen: { type: "string", enum: ["window", "phone"], description: "(set_background, clear_background) \"phone\": the theme's tall picture for the paired phone. Default window." },
-      code: { type: "string", description: "(set_effect_code) JavaScript defining draw(ctx, s, dt). (set_style) The stylesheet's CSS." },
+      code: { type: "string", description: "(set_effect_code, set_overlay) JavaScript defining draw(ctx, s, dt). (set_style) The stylesheet's CSS." },
+      corner: { type: "string", enum: [...OVERLAY_CORNERS], description: "(set_overlay) Which corner of the window the overlay sits in." },
+      width: { type: "number", description: "(set_overlay) The overlay's width in px." },
+      height: { type: "number", description: "(set_overlay) The overlay's height in px." },
+      offset_x: { type: "number", description: "(set_overlay) px in from the corner's side." },
+      offset_y: { type: "number", description: "(set_overlay) px in from the corner's top or bottom." },
+      spots: { type: "array", items: { type: "object" }, description: "(set_overlay) Click areas: [{x, y, w, h, action, label}]." },
       file_name: { type: "string", description: "(add_file) The name the stylesheet uses for the file, default the file's own. (remove_file) The file to take out." },
     },
   },

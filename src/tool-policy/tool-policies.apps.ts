@@ -308,16 +308,17 @@ export const TOOL_POLICIES_APPS: Record<string, ToolPolicyRow> = {
   // copies in is the `path` arg, gated like any read. The effect code it
   // saves runs only in a sandboxed frame (public/js/skin-effect-frame.js).
   skin: { kernel: "internal", risk: "workspace-write", capabilities: [], tags: [],
-    changesApp: { what: "its look", forActions: ["save", "set_background", "clear_background", "set_effect_code", "set_style", "add_file", "remove_file", "import", "apply", "remove"] },
+    changesApp: { what: "its look", forActions: ["save", "set_background", "clear_background", "set_effect_code", "set_style", "add_file", "remove_file", "import", "apply", "remove", "set_overlay", "clear_overlay"] },
     destructiveActions: {
       remove: "moves a saved theme to the trash and removes it from the user's synced machines",
       clear_background: "moves a theme's background file to the trash",
       remove_file: "moves a picture or font of a theme to the trash",
+      clear_overlay: "moves a theme's overlay code to the trash",
     },
     blurb: { say: "give the app a Christmas theme with falling snow", does: "Restyle this app's own window: a background picture or video, colors, see-through panels and a moving layer." },
     rules: [{ id: "allow-skin", decision: "allow", reason: "The user's own look for the app window", priority: 50 }],
     pathArgs: [
-      { arg: "path", action: "read", forActions: ["list", "get", "save", "set_background", "clear_background", "set_effect_code", "set_style", "add_file", "remove_file", "import", "style_guide", "apply", "remove"] },
+      { arg: "path", action: "read", forActions: ["list", "get", "save", "set_background", "clear_background", "set_effect_code", "set_style", "add_file", "remove_file", "import", "style_guide", "apply", "remove", "set_overlay", "clear_overlay"] },
       // A shared theme file is written where the agent says, or to themes/ in the workspace.
       { arg: "path", action: "write", forActions: ["export"] },
     ] },

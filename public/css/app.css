@@ -2525,6 +2525,11 @@ html[data-theme="light"] .tcp-chip{background:color-mix(in srgb, var(--pv-l) 20%
    (skin-effect-frame.js). */
 #skin-bg,#fx-canvas,#fx-frame{position:fixed;inset:0;z-index:0;pointer-events:none}
 #fx-canvas,#fx-frame{width:100%;height:100%;border:0;background:transparent}
+/* A theme's overlay (skin-overlay.js): over the panels, under menus and dialogs; only its spots take clicks. */
+#skin-overlay{position:fixed;z-index:1050;pointer-events:none}
+#skin-overlay-frame{position:absolute;inset:0;width:100%;height:100%;border:0;background:transparent;pointer-events:none}
+.skin-overlay-spot{position:absolute;z-index:1;padding:0;border:0;border-radius:6px;background:transparent;cursor:pointer;pointer-events:auto}
+.skin-overlay-spot:hover,.skin-overlay-spot:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
 #skin-bg{overflow:hidden}
 /* The media overhangs the window by the blur so its edges never show soft. */
 .skin-media{position:absolute;inset:calc(var(--skin-blur,0px) * -2);width:calc(100% + var(--skin-blur,0px) * 4);height:calc(100% + var(--skin-blur,0px) * 4);background-position:center;filter:blur(var(--skin-blur,0px))}

@@ -12,6 +12,7 @@ import { moveToTrash } from "../safe-delete.js";
 import { tombstoneLibraryItemEagerly } from "../sync/tombstones.js";
 import { findSkin, MAX_SKIN_SOUNDS, skinDir, writeSkin, type Skin } from "./skin-store.js";
 import { SKIN_ASSET_EXT, SKIN_STYLE_FILE, checkSkinStyle, styleFiles } from "./skin-style.js";
+import { SKIN_OVERLAY_FILE, normalizeOverlay } from "./skin-overlay.js";
 
 /** What the window can paint behind itself. No SVG: it is a document. */
 export const SKIN_BACKGROUND_EXT = [".png", ".jpg", ".jpeg", ".gif", ".webp", ".mp4", ".webm"] as const;
@@ -20,6 +21,16 @@ export const MAX_SKIN_FILE_BYTES = 10_000_000;
 export const MAX_SKIN_CODE_CHARS = 60_000;
 /** The one name a skin's effect code is stored under. */
 export const SKIN_CODE_FILE = "effect.js";
+/** The code a theme may carry, each run only in the sandboxed frame: the moving layer's and the overlay's. */
+export const SKIN_SCRIPT_FILES: readonly string[] = [SKIN_CODE_FILE, SKIN_OVERLAY_FILE];
+
+/** Why `code` is not drawing code the sandboxed frame can run, or null when it is. */
+export function drawCodeProblem(code: string): string | null {
+  if (!code.trim()) return "The code is empty.";
+  if (code.length > MAX_SKIN_CODE_CHARS) return `The code is ${code.length} characters; the limit is ${MAX_SKIN_CODE_CHARS}.`;
+  if (!/\bfunction\s+draw\s*\(|\bdraw\s*=/.test(code)) return "The code must define draw(ctx, s, dt).";
+  return null;
+}
 
 function known(ref: string): Skin {
   const skin = findSkin(ref);
@@ -81,14 +92,37 @@ export async function clearSkinBackground(ref: string, screen: SkinScreen = "win
  */
 export function setSkinEffectCode(ref: string, code: string): Skin {
   const skin = known(ref);
-  if (!code.trim()) throw new Error("The effect code is empty.");
-  if (code.length > MAX_SKIN_CODE_CHARS) throw new Error(`The effect code is ${code.length} characters; the limit is ${MAX_SKIN_CODE_CHARS}.`);
-  if (!/\bfunction\s+draw\s*\(|\bdraw\s*=/.test(code)) throw new Error("The effect code must define draw(ctx, s, dt).");
+  const problem = drawCodeProblem(code);
+  if (problem) throw new Error(problem.replace("The code", "The effect code"));
   const dir = skinDir(skin.slug);
   mkdirSync(dir, { recursive: true });
   writeValidatedFile(join(dir, SKIN_CODE_FILE), code);
   const base = skin.effect ?? { density: 1, speed: 1, size: 1, reactive: false };
   return stamped(skin, { code: SKIN_CODE_FILE, effect: { ...base, kind: "custom" } });
+}
+
+/**
+ * Save a theme's overlay (skin-overlay.ts): its code, where it sits and its
+ * click spots. Code given replaces overlay.js; without code only the place
+ * and spots change. remove takes the overlay out, its code to the trash.
+ */
+export async function setSkinOverlay(ref: string, change: { code?: string; place?: Record<string, unknown>; remove?: boolean }): Promise<Skin> {
+  const skin = known(ref);
+  const path = join(skinDir(skin.slug), SKIN_OVERLAY_FILE);
+  if (change.remove) {
+    if (existsSync(path)) await moveToTrash(path, `skin_file:${skin.slug}`);
+    return stamped(skin, { overlay: undefined });
+  }
+  if (change.code !== undefined) {
+    const problem = drawCodeProblem(change.code);
+    if (problem) throw new Error(problem.replace("The code", "The overlay code"));
+  } else if (!skin.overlay) throw new Error("This theme has no overlay yet; give its code first.");
+  const overlay = normalizeOverlay({ ...skin.overlay, ...change.place }, SKIN_OVERLAY_FILE);
+  if (change.code !== undefined) {
+    mkdirSync(skinDir(skin.slug), { recursive: true });
+    writeValidatedFile(path, change.code);
+  }
+  return stamped(skin, { overlay });
 }
 
 /** What a theme's notification sound can be: what the app window can play. */

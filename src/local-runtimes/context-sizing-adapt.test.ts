@@ -75,6 +75,16 @@ describe("verification", () => {
     expect(appliedContext(ROOT, MODEL)).toBe(139_264);
   });
 
+  it("leaves a model sized into system memory alone: its spill is the plan (Qwen4 35B-A3B on a 5090, 2026-12-10)", async () => {
+    const store = new ContextSizingStore(join(dir, "local-context-sizing.json"));
+    store.write({ ...persisted()!, reason: "sized_with_ram" });
+    _resetContextSizingForTests();
+    externalVram = 30e9; // a full card too: neither a spill nor contention moves it
+    await observe([chat(SIZED, 40e9, 30e9), embedder]);
+    expect(persisted()).toMatchObject({ numCtx: SIZED, reason: "sized_with_ram", verification: "pending" });
+    expect(appliedContext(ROOT, MODEL)).toBe(SIZED);
+  });
+
   it("ignores a load it did not ask for (someone else loaded another size)", async () => {
     await observe([chat(65_536, 20.6e9, 10e9), embedder]);
     expect(persisted()).toMatchObject({ numCtx: SIZED, verification: "pending" });

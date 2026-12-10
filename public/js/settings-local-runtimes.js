@@ -25,7 +25,7 @@ const LOCAL_CONTEXT_DEFAULT_REASONS = {
   gpu_unknown: "this machine's GPU memory is unknown",
   model_info_incomplete: 'the runtime did not describe the model fully',
   native_below_floor: 'the model window is under 32k',
-  gpu_too_small: 'not enough GPU memory for 32k',
+  gpu_too_small: 'not enough GPU and system memory for 32k',
   spilled_at_floor: 'it spilled out of GPU memory even at 32k',
 };
 
@@ -37,6 +37,9 @@ function localContextText(model) {
     ? `${sizing.gpu.name} (${Math.round(sizing.gpu.totalBytes / (1024 ** 3))} GB${sizing.gpu.source === 'estimated' ? ', estimated' : ''})`
     : 'GPU';
   const reduced = sizing.decidedTokens && sizing.tokens < sizing.decidedTokens ? ', reduced while other models use the GPU' : '';
+  if (sizing.reason === 'sized_with_ram') {
+    return `${Math.round(sizing.tokens / 1024)}k context, sized to ${sizing.gpu ? `your ${gpu} and ` : ''}system memory (part of the model runs from RAM)`;
+  }
   return `${Math.round(sizing.tokens / 1024)}k context, fits your ${gpu}${reduced}`;
 }
 

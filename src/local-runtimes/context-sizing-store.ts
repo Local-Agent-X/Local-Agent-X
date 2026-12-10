@@ -23,7 +23,7 @@ export const SizingRecordSchema = z.object({
   numCtx: z.number().int().positive().nullable(),
   reason: z.enum([
     "declared_fits", "fits_gpu", "native_max_fits", "remote_runtime", "gpu_unknown", "model_info_incomplete",
-    "native_below_floor", "gpu_too_small", "spilled_at_floor",
+    "native_below_floor", "gpu_too_small", "sized_with_ram", "spilled_at_floor",
   ]),
   nativeMax: nullableInt,
   weightsBytes: nullableInt,

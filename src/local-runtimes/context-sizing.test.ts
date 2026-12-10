@@ -19,11 +19,14 @@ let state: FakeRuntimeState;
 let gpu: GpuMemory | null;
 let gpuReads: number;
 let background: string[];
+/** System memory, 64 GB unless a test says otherwise; null = no reading. */
+let ram: number | null;
 
 function deps(): Partial<SizingDeps> {
   return {
     fetchJson: fakeFetchJson(state),
     gpu: async () => { gpuReads++; return gpu; },
+    ram: () => ram,
     // The default file (LAX_DATA_DIR is `dir`): the sync reader uses it too.
     store: new ContextSizingStore(join(dir, "local-context-sizing.json")),
     backgroundModels: async () => background,
@@ -43,6 +46,7 @@ beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), "lax-sizing-"));
   process.env.LAX_DATA_DIR = dir;
   state = referenceRuntime();
+  ram = 64 * 1024 ** 3;
   gpu = RTX_5090;
   gpuReads = 0;
   background = ["mxbai-embed-large"];
@@ -115,11 +119,30 @@ describe("ensureContextDecision", () => {
       .toMatchObject({ numCtx: 262_144, reason: "native_max_fits" });
   });
 
-  it("never sizes up on unknown VRAM", async () => {
+  it("never sizes up with neither a VRAM nor a system-memory reading", async () => {
     gpu = null;
+    ram = null;
     expect(await ensureContextDecision(ROOT, "qwen3.6:27b", { deps: deps() }))
       .toMatchObject({ numCtx: null, reason: "gpu_unknown" });
     expect(appliedContext(ROOT, "qwen3.6:27b")).toBeUndefined();
+  });
+
+  it("with no VRAM reading (an AMD card, no GPU), sizes from system memory", async () => {
+    gpu = null;
+    const record = await ensureContextDecision(ROOT, "qwen3.6:27b", { deps: deps() });
+    expect(record).toMatchObject({ reason: "sized_with_ram" });
+    expect(record!.numCtx!).toBeGreaterThanOrEqual(32_768);
+    expect(appliedContext(ROOT, "qwen3.6:27b")).toBe(record!.numCtx);
+  });
+
+  it("re-decides when the machine's memory changes", async () => {
+    gpu = null;
+    const before = (await ensureContextDecision(ROOT, "qwen3.6:27b", { deps: deps() }))!.numCtx!;
+    restart();
+    ram = 128 * 1024 ** 3;
+    _resetContextSizingForTests();
+    const after = (await ensureContextDecision(ROOT, "qwen3.6:27b", { deps: deps() }))!.numCtx!;
+    expect(after).toBeGreaterThan(before);
   });
 
   it("does not use this machine's GPU for a runtime on another machine", async () => {

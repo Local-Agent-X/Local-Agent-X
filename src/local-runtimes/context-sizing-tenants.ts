@@ -87,7 +87,9 @@ export function fitBesideOthers(record: SizingRecord, othersBytes: number): numb
 export async function fitAroundOtherPrograms(baseUrl: string, model: string, deps: Partial<TenantDeps> = {}): Promise<void> {
   try {
     const record = contextSizingRecord(baseUrl, model);
-    if (!record || record.numCtx === null || record.gpu?.source !== "measured") return;
+    // A model sized into system memory already spills; another program's VRAM
+    // moves more of it to RAM, which Ollama does on its own at the next load.
+    if (!record || record.numCtx === null || record.gpu?.source !== "measured" || record.reason === "sized_with_ram") return;
     const key = sizingKey(baseUrl, model);
     const now = (deps.now ?? Date.now)();
     if (now - (lastCheck.get(key) ?? -Infinity) < CHECK_EVERY_MS) return;

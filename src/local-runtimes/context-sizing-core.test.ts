@@ -150,6 +150,65 @@ describe("chooseContext", () => {
   });
 });
 
+describe("chooseContext: a model past the GPU is sized over GPU + system memory", () => {
+  // Qwen4 35B-A3B Q4_K_M on this 5090 with 64 GB of RAM, as Ollama reported it
+  // (2026-12-10): 38.2 GB of weights against a 30.1 GB GPU budget.
+  const GIB = 1024 ** 3;
+  const qwen4 = { nativeMax: 1_048_576, weightsBytes: 38_207_468_065, kvBytesPerToken: 22_528 };
+  const RAM_64 = 68_321_767_424;
+  const onCard = (gb: number) => ({ name: "g", totalBytes: gb * GIB, source: "measured" as const });
+
+  it("gives Qwen4 on a 5090 a large window instead of the runtime default", () => {
+    expect(chooseContext({ ...qwen4, gpu: RTX_5090, headroomBytes: 624_678_665 }))
+      .toMatchObject({ numCtx: null, reason: "gpu_too_small" });
+    const c = chooseContext({ ...qwen4, gpu: RTX_5090, headroomBytes: 624_678_665, ramTotalBytes: RAM_64 });
+    expect(c).toMatchObject({ numCtx: 253_952, reason: "sized_with_ram" });
+    // The cache stays within a fifth of the GPU budget, so the weights keep most of the card.
+    expect(c.numCtx! * qwen4.kvBytesPerToken * 1.05).toBeLessThanOrEqual(0.2 * 30_147_147_204);
+  });
+
+  it("honors the window the model was built with when memory holds it", () => {
+    expect(chooseContext({ ...qwen4, gpu: RTX_5090, headroomBytes: 0, ramTotalBytes: RAM_64, declaredCtx: 131_072 }))
+      .toMatchObject({ numCtx: 131_072, reason: "sized_with_ram" });
+    expect(chooseContext({ ...qwen4, gpu: onCard(8), headroomBytes: 0, ramTotalBytes: 48 * GIB, declaredCtx: 1_048_576 }).numCtx)
+      .toBeLessThan(1_048_576);
+  });
+
+  it("grows with the card and the memory, and never sizes past what both hold", () => {
+    let last = 0;
+    for (const gb of [8, 12, 16, 24, 32]) {
+      const c = chooseContext({ ...qwen4, gpu: onCard(gb), headroomBytes: 0, ramTotalBytes: 64 * GIB });
+      expect(c.reason).toBe("sized_with_ram");
+      expect(c.numCtx!).toBeGreaterThanOrEqual(Math.max(last, CONTEXT_FLOOR));
+      expect(c.estimatedBytes!).toBeLessThanOrEqual(c.budgetBytes!);
+      last = c.numCtx!;
+    }
+  });
+
+  it("keeps the runtime default when memory cannot hold the model and the floor", () => {
+    expect(chooseContext({ ...qwen4, gpu: onCard(12), headroomBytes: 0, ramTotalBytes: 32 * GIB }))
+      .toMatchObject({ numCtx: null, reason: "gpu_too_small" });
+  });
+
+  it("sizes from system memory alone when there is no GPU reading", () => {
+    const c = chooseContext({ nativeMax: 40_960, weightsBytes: WEIGHTS_8B, kvBytesPerToken: 147_456, gpu: null, headroomBytes: 0, ramTotalBytes: 32 * GIB });
+    expect(c).toMatchObject({ reason: "sized_with_ram" });
+    expect(c.numCtx!).toBeGreaterThanOrEqual(CONTEXT_FLOOR);
+    expect(c.numCtx!).toBeLessThanOrEqual(40_960);
+  });
+
+  it("does not count unified memory twice", () => {
+    const mac = { name: "Apple M3", totalBytes: 24 * GIB, source: "estimated" as const };
+    expect(chooseContext({ ...qwen4, gpu: mac, headroomBytes: 0, ramTotalBytes: 32 * GIB }))
+      .toMatchObject({ numCtx: null, reason: "gpu_too_small" });
+  });
+
+  it("leaves a model that fits the GPU exactly as before", () => {
+    const fits = { nativeMax: 262_144, weightsBytes: WEIGHTS_27B, kvBytesPerToken: 65_536, gpu: RTX_5090, headroomBytes: EMBEDDER_VRAM };
+    expect(chooseContext({ ...fits, ramTotalBytes: RAM_64 })).toEqual(chooseContext(fits));
+  });
+});
+
 describe("residency observation helpers", () => {
   const ps = {
     models: [

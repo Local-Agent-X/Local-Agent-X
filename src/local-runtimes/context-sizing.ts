@@ -19,6 +19,7 @@
  * Verification and contention handling live in context-sizing-adapt.ts.
  */
 import { createHash } from "node:crypto";
+import { totalmem } from "node:os";
 import { createLogger } from "../logger.js";
 import { isLoopbackUrl } from "../local-only-policy.js";
 import {
@@ -36,12 +37,15 @@ const REVALIDATE_MS = 5 * 60_000;
 /** A background model LAX loads itself is loaded at no more than this. */
 const BACKGROUND_NUM_CTX = 16_384;
 /** Bumped when the sizing rule changes, so persisted decisions re-decide.
- *  3: a declared window keeps the safety margin (context-sizing-core.ts). */
-const SIZING_POLICY = 3;
+ *  3: a declared window keeps the safety margin (context-sizing-core.ts).
+ *  4: a model that cannot stay on the GPU is sized over GPU + system memory. */
+const SIZING_POLICY = 4;
 
 export interface SizingDeps {
   fetchJson: (url: string, init?: RequestInit) => Promise<Record<string, unknown> | null>;
   gpu: () => Promise<GpuMemory | null>;
+  /** This machine's system memory in bytes, or null when unknown. */
+  ram: () => number | null;
   store: ContextSizingStore;
   /** Other local models LAX keeps loaded next to the chat model. */
   backgroundModels: () => Promise<string[]>;
@@ -87,6 +91,7 @@ let kvTypeByModel = new Map<string, string | null>();
 const defaultDeps = (): SizingDeps => ({
   fetchJson,
   gpu: machineGpuMemory,
+  ram: () => totalmem() || null,
   store: new ContextSizingStore(),
   backgroundModels: settingsBackgroundModels,
   kvCacheType: (model) => kvTypeByModel.get(model) ?? null,
@@ -213,13 +218,14 @@ async function decide(root: string, model: string, deps: SizingDeps): Promise<Si
   const runtimeVersion = typeof version.version === "string" ? version.version : null;
   const local = isLoopbackUrl(root);
   const gpu = local ? await deps.gpu() : null;
+  const ram = local ? deps.ram() : null;
   const background = (await deps.backgroundModels())
     .filter((m) => ollamaModelKey(m) !== ollamaModelKey(model) && tagRow(tags, m) !== null)
     .sort();
   const kvType = deps.kvCacheType(model);
   // A Modelfile num_ctx change moves the digest. The policy number re-decides
   // records made before a declared num_ctx was honored.
-  const fingerprint = fingerprintOf([tag.digest, runtimeVersion, gpu?.name ?? null, gpu?.totalBytes ?? null, background, kvType, SIZING_POLICY]);
+  const fingerprint = fingerprintOf([tag.digest, runtimeVersion, gpu?.name ?? null, gpu?.totalBytes ?? null, ram, background, kvType, SIZING_POLICY]);
   const persistable = tag.digest !== null && runtimeVersion !== null;
 
   const stored = deps.store.read(key);
@@ -235,7 +241,7 @@ async function decide(root: string, model: string, deps: SizingDeps): Promise<Si
   const nativeMax = info ? nativeContextLength(info) : null;
   const kv = info ? kvBytesPerToken(info, kvType) : null;
   const headroom = gpu && nativeMax !== null && kv !== null ? await headroomBytes(deps, root, background, tags) : 0;
-  const choice = chooseContext({ nativeMax, weightsBytes: tag.size, kvBytesPerToken: kv, gpu, headroomBytes: headroom, declaredCtx });
+  const choice = chooseContext({ nativeMax, weightsBytes: tag.size, kvBytesPerToken: kv, gpu, headroomBytes: headroom, declaredCtx, ramTotalBytes: ram });
   const record: SizingRecord = {
     ...base, nativeMax, kvBytesPerToken: kv, headroomBytes: headroom,
     numCtx: choice.numCtx, reason: choice.reason, budgetBytes: choice.budgetBytes, estimatedBytes: choice.estimatedBytes,
@@ -249,7 +255,7 @@ const gb = (n: number | null) => (n === null ? "?" : `${(n / 1e9).toFixed(1)} GB
 
 async function announce(record: SizingRecord, previous: SizingRecord | null, root: string, model: string): Promise<void> {
   const size = record.numCtx === null ? `runtime default (${record.reason})` : `${record.numCtx.toLocaleString("en-US")} tokens (${record.reason})`;
-  logger.info(`${model}: context ${size}; GPU ${record.gpu?.name ?? "unknown"} ${gb(record.gpu?.totalBytes ?? null)}, weights ${gb(record.weightsBytes)}, KV ${record.kvBytesPerToken ?? "?"} B/token, background headroom ${gb(record.headroomBytes)}, estimate ${gb(record.estimatedBytes)} of ${gb(record.budgetBytes)}`);
+  logger.info(`${model}: context ${size}; GPU ${record.gpu?.name ?? "unknown"} ${gb(record.gpu?.totalBytes ?? null)}, RAM ${gb(totalmem() || null)}, weights ${gb(record.weightsBytes)}, KV ${record.kvBytesPerToken ?? "?"} B/token, background headroom ${gb(record.headroomBytes)}, estimate ${gb(record.estimatedBytes)} of ${gb(record.budgetBytes)}`);
   if (!previous || previous.numCtx === record.numCtx) return;
   // A published certification is fingerprinted on the served window; the new
   // size will invalidate it once the model loads at it. Say so, not silently.

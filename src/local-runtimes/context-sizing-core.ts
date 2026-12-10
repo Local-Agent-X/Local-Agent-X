@@ -48,6 +48,17 @@ export const KV_OVERHEAD_FACTOR = 1.05;
 export function safetyMarginBytes(gpuTotalBytes: number): number {
   return Math.max(2 * GIB, Math.floor(gpuTotalBytes * 0.1));
 }
+/** System memory kept free for the OS, the app and the user's own programs
+ *  when part of a model is sized into RAM. */
+export function ramMarginBytes(ramTotalBytes: number): number {
+  return Math.max(8 * GIB, Math.floor(ramTotalBytes * 0.25));
+}
+/** For a model sized past the GPU, the most of the GPU budget its KV cache may
+ *  take. Ollama keeps a layer's KV beside the layer, so every GB of cache on
+ *  the card moves a GB of weights to system memory, which decodes slower; a
+ *  fifth leaves the weights most of the card while giving a 5090 a ~250k
+ *  window on Qwen4 35B-A3B (22.5 KB/token) and a 16 GB card ~120k. */
+export const SPILL_KV_SHARE = 0.2;
 
 /** Bytes per KV-cache element for OLLAMA_KV_CACHE_TYPE values (ggml block
  *  sizes: q8_0 is 34 bytes per 32 elements, q4_0 18 per 32). Unknown -> f16. */
@@ -133,7 +144,8 @@ export type SizingReason =
   | "gpu_unknown"       // no VRAM figure for this machine (AMD, no driver tool)
   | "model_info_incomplete"
   | "native_below_floor"
-  | "gpu_too_small"     // even CONTEXT_FLOOR would not fit with the headroom
+  | "gpu_too_small"     // even CONTEXT_FLOOR would not fit with the headroom, and system memory is unknown or too small
+  | "sized_with_ram"    // the model cannot stay on the GPU (or there is no GPU reading): sized over GPU + system memory
   | "spilled_at_floor"; // verification saw a spill with nothing smaller to try
 
 export interface SizingInput {
@@ -145,6 +157,9 @@ export interface SizingInput {
   headroomBytes: number;
   /** The num_ctx the model was built with (its Modelfile PARAMETER), or null. */
   declaredCtx?: number | null;
+  /** This machine's system memory. Without it a model that does not fit the
+   *  GPU keeps the runtime default. */
+  ramTotalBytes?: number | null;
 }
 
 export interface SizingChoice {
@@ -179,11 +194,14 @@ export function declaredContextLength(parameters: unknown): number | null {
 export function chooseContext(input: SizingInput): SizingChoice {
   const keep = (reason: SizingReason, budgetBytes: number | null = null): SizingChoice =>
     ({ numCtx: null, reason, estimatedBytes: null, budgetBytes });
-  if (!input.gpu || input.gpu.totalBytes <= 0) return keep("gpu_unknown");
+  const noGpu = !input.gpu || input.gpu.totalBytes <= 0;
+  if (noGpu && !input.ramTotalBytes) return keep("gpu_unknown");
   if (input.nativeMax === null || input.weightsBytes === null || input.kvBytesPerToken === null) {
     return keep("model_info_incomplete");
   }
   if (input.nativeMax < CONTEXT_FLOOR) return keep("native_below_floor");
+  const sized = { nativeMax: input.nativeMax, weightsBytes: input.weightsBytes, kvBytesPerToken: input.kvBytesPerToken, declaredCtx: input.declaredCtx ?? null };
+  if (!input.gpu || input.gpu.totalBytes <= 0) return chooseWithRam(sized, 0, input.ramTotalBytes!) ?? keep("gpu_unknown");
   const budget = input.gpu.totalBytes - safetyMarginBytes(input.gpu.totalBytes) - input.headroomBytes;
   if (input.declaredCtx != null && input.declaredCtx >= CONTEXT_FLOOR) {
     const declared = Math.min(input.declaredCtx, input.nativeMax);
@@ -195,12 +213,57 @@ export function chooseContext(input: SizingInput): SizingChoice {
   const fitting = kvToken > 0 ? Math.floor(forKv / kvToken) : forKv >= 0 ? Infinity : -1;
   const atNative = fitting >= input.nativeMax;
   const numCtx = atNative ? input.nativeMax : roundDownToNotch(fitting);
-  if (numCtx < CONTEXT_FLOOR) return keep("gpu_too_small", budget);
+  if (numCtx < CONTEXT_FLOOR) {
+    // Unified memory (estimated) already counts the system's RAM as the GPU's.
+    const ram = input.gpu.source === "measured" ? input.ramTotalBytes : null;
+    return (ram ? chooseWithRam(sized, Math.max(0, budget), ram) : null) ?? keep("gpu_too_small", budget);
+  }
   return {
     numCtx,
     reason: atNative ? "native_max_fits" : "fits_gpu",
     estimatedBytes: estimateResidentBytes(input.weightsBytes, input.kvBytesPerToken, numCtx),
     budgetBytes: budget,
+  };
+}
+
+/**
+ * The context for a model that cannot run entirely on the GPU (its weights,
+ * or its weights plus a 32k cache, overflow the card) or on a machine with no
+ * GPU reading: Ollama then splits its layers between VRAM and system memory,
+ * which is how a mixture-of-experts model bigger than the card is meant to
+ * run. Without this the runtime default applied, and Ollama's 32,768 on a
+ * 5090 is smaller than LAX's own prompt and tools (Qwen4 35B-A3B at 38 GB,
+ * 2026-12-10).
+ *
+ * The window is the largest that (a) the GPU budget plus system memory less
+ * its margin can hold with the weights, and (b) keeps the KV cache to
+ * SPILL_KV_SHARE of the GPU budget (of usable RAM with no GPU), but never
+ * under CONTEXT_FLOOR while memory holds that. A window the model was built
+ * with is the owner's choice and wins whenever memory holds it. Null when
+ * memory cannot hold the floor: the runtime default stays.
+ */
+function chooseWithRam(
+  m: { nativeMax: number; weightsBytes: number; kvBytesPerToken: number; declaredCtx: number | null },
+  gpuBudget: number,
+  ramTotalBytes: number,
+): SizingChoice | null {
+  const ramBudget = ramTotalBytes - ramMarginBytes(ramTotalBytes);
+  const budget = gpuBudget + ramBudget;
+  const kvToken = m.kvBytesPerToken * KV_OVERHEAD_FACTOR;
+  const free = budget - m.weightsBytes - COMPUTE_RESERVE_BYTES;
+  if (free <= 0) return null;
+  const memoryHolds = kvToken > 0 ? Math.floor(free / kvToken) : Infinity;
+  const share = (gpuBudget > 0 ? gpuBudget : ramBudget) * SPILL_KV_SHARE;
+  const byShare = kvToken > 0 ? Math.floor(share / kvToken) : Infinity;
+  const declared = m.declaredCtx !== null && m.declaredCtx >= CONTEXT_FLOOR ? Math.min(m.declaredCtx, m.nativeMax) : null;
+  const wanted = declared !== null && declared <= memoryHolds
+    ? declared
+    : Math.min(m.nativeMax, memoryHolds, Math.max(byShare, CONTEXT_FLOOR));
+  const numCtx = wanted >= m.nativeMax || wanted === declared ? wanted : roundDownToNotch(wanted);
+  if (numCtx < CONTEXT_FLOOR) return null;
+  return {
+    numCtx, reason: "sized_with_ram",
+    estimatedBytes: estimateResidentBytes(m.weightsBytes, m.kvBytesPerToken, numCtx), budgetBytes: budget,
   };
 }
 

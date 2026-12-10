@@ -192,6 +192,9 @@ export async function observeChatResidency(
   const record = contextSizingRecord(baseUrl, model);
   const applied = appliedContext(baseUrl, model);
   if (!record || applied === undefined) return;
+  // Sized over GPU + system memory: part of it lives in RAM by design, so a
+  // spill or a slower decode is the plan, not a wrong estimate or paging.
+  if (record.reason === "sized_with_ram") return;
   const now = (deps.now ?? Date.now)();
   const rows = parsePsRows(await (deps.ps ?? readPs)(sizingRoot(baseUrl)));
   const row = rows ? findPsRow(rows, model) : null;

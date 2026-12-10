@@ -258,6 +258,13 @@ describe("local-runtime settings context display", () => {
     expect(html).toContain("136k context, fits your NVIDIA GeForce RTX 5090 (32 GB), reduced while other models use the GPU");
   });
 
+  it("says when part of the model runs from system memory", async () => {
+    expect(await render({ tokens: 253_952, decidedTokens: 253_952, reason: "sized_with_ram", verification: "pending", gpu }))
+      .toContain("248k context, sized to your NVIDIA GeForce RTX 5090 (32 GB) and system memory (part of the model runs from RAM)");
+    expect(await render({ tokens: 65_536, decidedTokens: 65_536, reason: "sized_with_ram", verification: "pending", gpu: null }))
+      .toContain("64k context, sized to system memory (part of the model runs from RAM)");
+  });
+
   it("says why it stayed at the runtime default", async () => {
     expect(await render({ tokens: null, decidedTokens: null, reason: "gpu_unknown", verification: "pending", gpu: null }))
       .toContain("runtime default context: this machine&#39;s GPU memory is unknown");

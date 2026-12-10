@@ -54,6 +54,9 @@ export interface ToolCallContext {
   /** Set by the approval phase when the user said yes to this call, on its
    * card or by a remembered "always allow" for its scope. */
   approvedByUser?: true;
+  /** Set by the approval phase when Agent in Command answered this call's
+   * card yes for the owner. Never read as the owner's own click. */
+  approvedInCommand?: true;
   /** Set when this dispatch consumed the user's one-shot yes to this exact
    * call (deferred-call.ts takeUserGrant). Every later gate in the same
    * dispatch that would park, refuse or prompt for want of a person reads it

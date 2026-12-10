@@ -450,6 +450,7 @@ function answerInCommand(ctx: ToolCallContext, consent: Consent, promotion: Memo
   const command = commandAnswer(consent, ctx);
   if (command === "refuse") return blockUnapprovedCall(ctx, COMMAND_SECRET_REFUSAL(ctx.tc.name), COMMAND_SECRET_RECOVERY);
   if (command !== "run") return null;
+  ctx.approvedInCommand = true;
   if (promotion) stampApprovedMemoryPromotion(ctx.args, promotion, commandGrantId());
   return CONTINUE;
 }

@@ -87,6 +87,7 @@ function evaluateThreat(ctx: ToolCallContext): void {
   const threat = threatEngine.evaluateToolResult(tc.name, args, result.content, ctx.allowed, {
     trustedDestination: isTrustedSend(tc.name, args),
     approvedByUser: ctx.approvedByUser === true,
+    approvedInCommand: ctx.approvedInCommand === true,
   });
   if (threat.blocked) {
     ctx.result = {

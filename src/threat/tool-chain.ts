@@ -40,10 +40,16 @@ function hashToolCall(name: string, args: Record<string, unknown>): string {
  * access), or the user approved this call on its card. Either way the send is
  * what the user chose, so a secret in it is audited, not scored as
  * exfiltration (tool-execution/audit-tool-call.ts supplies it).
+ * `approvedInCommand` is the card's yes given by Agent in Command, which the
+ * owner turned on to answer for them; it refuses every card about a stored
+ * secret, so only a guess at one reaches here (autonomy/agent-in-command.ts).
+ * Without it the engine re-judged that guess after the call had run and
+ * told the agent a running download was blocked (2026-12-09).
  */
 export interface SendClearance {
   trustedDestination: boolean;
   approvedByUser: boolean;
+  approvedInCommand?: boolean;
 }
 
 function describeSink(sink: DataAccess): string {
@@ -140,6 +146,7 @@ export class ToolChainAnalyzer {
           return { blocked: false, allowedByConsent: `learned-pattern:${fp}`, exfil };
         }
         const cleared = clearance?.approvedByUser ? "user-approved-send"
+          : clearance?.approvedInCommand ? "agent-in-command"
           : clearance?.trustedDestination ? "trusted-destination" : null;
         if (cleared) return { blocked: false, allowedByConsent: cleared, exfil };
         // Layer A: per-turn consent (chat attachments + directive verbs).

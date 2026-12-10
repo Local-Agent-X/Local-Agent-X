@@ -141,6 +141,9 @@ describe("what the outbound scan only guesses is a key", () => {
     expect(c.approvalReasonConsent).toBe("action");
     expect((await requireApprovalPhase(c)).kind).toBe("continue");
     expect(parked()).toEqual([]);
+    // The threat engine hears the mode's yes, never as the owner's own click.
+    expect(c.approvedInCommand).toBe(true);
+    expect(c.approvedByUser).toBeUndefined();
   });
 
   it("still refuses when a finding that does not say what it is rides with the guess", async () => {

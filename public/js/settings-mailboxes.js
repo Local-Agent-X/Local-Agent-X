@@ -27,7 +27,7 @@
     const remove = m.first ? '' : `<button type="button" class="btn btn-secondary btn-sm" data-mbx-remove="${esc(m.id)}">Remove</button>`;
     return `<div class="cat-row" style="cursor:default">
       <div class="cat-row-body">
-        <span class="cat-row-name">${esc(m.label)}${m.first ? ' <span style="font-weight:400;color:var(--muted)">· first mailbox</span>' : ''}</span>
+        <span class="cat-row-name" data-mbx-name="${esc(m.id)}" data-mbx-label="${esc(m.label)}">${esc(m.label)}${m.first ? ' <span style="font-weight:400;color:var(--muted)">· first mailbox</span>' : ''}</span>
         <span style="font-size:.75rem;color:var(--muted)">${esc(m.addresses.join(', ') || 'no address')} · ${esc(can)}</span>
         <span data-mbx-result="${esc(m.id)}" style="font-size:.75rem;display:none"></span>
       </div>
@@ -62,10 +62,30 @@
     showResult(id, !!r.ok, r.ok ? `Works: ${r.statusText || 'connected'}` : (r.error || 'Failed'));
   }
 
-  async function rename(id) {
-    const label = window.prompt('New name for this mailbox');
-    if (!label || !label.trim()) return;
-    const r = await apiPost(`/api/email/mailboxes/${encodeURIComponent(id)}`, { label: label.trim() });
+  // Rename edits the name in place. Not window.prompt: the desktop app
+  // (Electron 20+) turns prompt() off, so it returned null and Rename did nothing.
+  function startRename(id) {
+    const name = document.querySelector(`[data-mbx-name="${CSS.escape(id)}"]`);
+    if (!name || document.querySelector(`[data-mbx-rename-form="${CSS.escape(id)}"]`)) return;
+    const form = document.createElement('span');
+    form.dataset.mbxRenameForm = id;
+    form.style.cssText = 'display:flex;gap:6px;align-items:center';
+    form.innerHTML = `<input class="field-input" data-mbx-rename-input="${esc(id)}" aria-label="New name for this mailbox" value="${esc(name.dataset.mbxLabel)}" style="flex:1;min-width:0"/>
+      <button type="button" class="btn btn-primary btn-sm" data-mbx-rename-save="${esc(id)}">Save</button>
+      <button type="button" class="btn btn-secondary btn-sm" data-mbx-rename-cancel="${esc(id)}">Cancel</button>`;
+    name.style.display = 'none';
+    name.after(form);
+    const input = form.querySelector('input');
+    input.focus();
+    input.select();
+  }
+
+  async function saveRename(id) {
+    const input = document.querySelector(`[data-mbx-rename-input="${CSS.escape(id)}"]`);
+    if (!input) return;
+    const label = input.value.trim();
+    if (!label) { showResult(id, false, 'Type a name first.'); input.focus(); return; }
+    const r = await apiPost(`/api/email/mailboxes/${encodeURIComponent(id)}`, { label });
     if (r.error) showResult(id, false, r.error); else draw();
   }
 
@@ -111,9 +131,17 @@
         const t = e.target.closest('button');
         if (!t) return;
         if (t.dataset.mbxTest) test(t.dataset.mbxTest);
-        else if (t.dataset.mbxRename) rename(t.dataset.mbxRename);
+        else if (t.dataset.mbxRename) startRename(t.dataset.mbxRename);
+        else if (t.dataset.mbxRenameSave) saveRename(t.dataset.mbxRenameSave);
+        else if (t.dataset.mbxRenameCancel) draw();
         else if (t.dataset.mbxRemove) remove(t.dataset.mbxRemove);
         else if (t.id === 'mbx-add-save') add();
+      });
+      host.addEventListener('keydown', (e) => {
+        const id = e.target.dataset && e.target.dataset.mbxRenameInput;
+        if (!id) return;
+        if (e.key === 'Enter') { e.preventDefault(); saveRename(id); }
+        else if (e.key === 'Escape') { e.preventDefault(); draw(); }
       });
       host.dataset.drawn = '1';
     }

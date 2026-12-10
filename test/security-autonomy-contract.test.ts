@@ -72,7 +72,7 @@ describe("SEAM 1 — THREAT×BROWSER: staging is not scored; a restriction never
     expect(engine.isRestricted()).toBe(false);
   });
 
-  it("IF a session is restricted, the browser deny names the threat layer + /approve, never a network failure", async () => {
+  it("IF a session is restricted, the browser call waits on the owner's approval card, names the threat layer, never a network failure", async () => {
     // Restrict via a REAL blocked exfiltration (records the implicated sink), then
     // drive load past threshold — the same construction the pack unit test uses.
     const engine = freshEngine();
@@ -91,8 +91,12 @@ describe("SEAM 1 — THREAT×BROWSER: staging is not scored; a restriction never
     expect(d.allowed).toBe(false);
     if (d.allowed) return;
     expect(d.reason).toMatch(/security restriction/i);
-    expect(d.reason).toMatch(/threat engine/i);
-    expect(d.reason).toMatch(/\/approve/);
+    expect(d.reason).toMatch(/threat monitor/i);
+    // The owner's call on a card (a button, desktop and phone), never a typed /approve,
+    // and a secret leaving: Agent in Command refuses it rather than answering yes.
+    expect(d.reason).not.toMatch(/\/approve/);
+    expect("disposition" in d && d.disposition).toBe("approval-required");
+    expect("consent" in d && d.consent).toBe("secret");
     expect(d.reason).toMatch(/NOT a network failure/i);
     // The retired lie: nothing may suggest a connectivity/DNS problem.
     expect(d.reason).not.toMatch(/can't reach|different address|network address|unreachable/i);

@@ -23,7 +23,10 @@ const INSTALLS_SKILLS_OR_JOBS = /\bskills?\b|scheduled jobs?|\bmissions?\b/i;
  *  does. A new action is in neither list, so the build fails until someone
  *  decides which it is. */
 const ACTIONS_NOT_CHANGING_APP: Readonly<Record<string, ReadonlyArray<readonly [readonly string[], string]>>> = {
-  skin: [[["list", "get"], "they read the saved themes"]],
+  skin: [
+    [["list", "get", "style_guide"], "they read the saved themes, or the guide to styling one"],
+    [["export"], "it writes a copy of a theme as a file in the workspace, to share; the app looks the same"],
+  ],
   migrate_agent: [[["discover"], "it reads what an import would bring and writes nothing"]],
   protocol: [
     [[

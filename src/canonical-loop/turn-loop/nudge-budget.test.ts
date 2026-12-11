@@ -67,6 +67,13 @@ describe("nudge budget", () => {
     expect(consumeNudgeBudget("op-1", fire("verify-gate"))).toBe(true);
   });
 
+  // A long chat run's status notes (keep-user-posted.ts) must not refuse the
+  // guards that steer the work, and need no pool: they add no model call.
+  it("status notes on a long chat run leave the pool to the guards", () => {
+    for (let i = 0; i < 6; i++) expect(consumeNudgeBudget("op-1", fire("keep-user-posted"))).toBe(true);
+    expect(nudgesSpent("op-1")).toBe(0);
+  });
+
   it("is per-op: a fresh op starts with a full budget", () => {
     for (let i = 0; i < 4; i++) consumeNudgeBudget("op-1", fire("verify-gate"));
     expect(consumeNudgeBudget("op-1", fire("verify-gate"))).toBe(false);

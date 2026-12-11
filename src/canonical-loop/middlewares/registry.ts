@@ -53,6 +53,7 @@ import { postEditDiagnosticsMiddleware } from "./post-edit-diagnostics.js";
 import { externalChangeDiffMiddleware } from "./external-change-diff.js";
 import { instructionLedgerMiddleware } from "./instruction-ledger.js";
 import { thrashGuardMiddleware } from "./thrash-guard.js";
+import { keepUserPostedMiddleware } from "./keep-user-posted.js";
 
 /** One declarative stack entry: the middleware plus its explicit sort key. */
 interface StackEntry {
@@ -133,6 +134,9 @@ const DEFAULT_STACK: StackEntry[] = [
   // repeat-failure, which can't see it: the flips SUCCEED and the failures
   // vary their error text, so no same-error spiral ever forms.
   { order: 270, mw: thrashGuardMiddleware },
+  // Chat turns — after a long stretch with no reply text, ask the model to tell
+  // the user where things stand. Last, so a guard with evidence speaks first.
+  { order: 280, mw: keepUserPostedMiddleware },
 ];
 
 export function getDefaultMiddlewareStack(): CanonicalMiddleware[] {

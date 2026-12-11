@@ -20,6 +20,7 @@ import { readOp } from "../../ops/op-store.js";
 import { getMiddlewareState } from "../middlewares/state.js";
 import { createLogger } from "../../logger.js";
 import type { GuardFire } from "./guard-fire.js";
+import { KEEP_USER_POSTED } from "../middlewares/keep-user-posted.js";
 
 const logger = createLogger("canonical-loop.nudge-budget");
 
@@ -47,8 +48,12 @@ const EXEMPT_REASONS = new Set(["adapter-retry"]);
  * rung was refused and the op wandered on, unsteered, for 60+ turns without
  * writing a line. The pool's own contract is that steering stops when it isn't
  * working; the guards that decide it isn't working must be able to say so.
+ *
+ * keep-user-posted is bounded too (MAX_FIRES), and costs no model call: it
+ * fires only after a turn that called tools, which the loop answers anyway.
+ * In the pool, a long chat run's status notes would refuse the guards above.
  */
-const SELF_BOUNDED_GUARDS = new Set(["budget-ladder", "loop-detection"]);
+const SELF_BOUNDED_GUARDS = new Set(["budget-ladder", "loop-detection", KEEP_USER_POSTED]);
 
 /**
  * Guards that speak from EVIDENCE about the work: a red build, a failing

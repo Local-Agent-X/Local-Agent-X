@@ -66,7 +66,8 @@ export async function executeHarnessCommand(req: HarnessCommand): Promise<Harnes
     controlsApplied: ["HarnessExec", "KillSwitch"],
   });
   const r = await bashTool.execute({ command: req.command, _cwd: req.cwd, timeout: req.timeoutMs }, req.signal);
-  const status = statusOf(r);
+  // A lookup that found nothing reads as done to the model (shell-found-nothing.ts); a check needs exit 0.
+  const status = r.metadata?.found_nothing ? "error" : statusOf(r);
   const exitCode = r.metadata?.exit_code;
   return { ok: status === "ok", status, ...(typeof exitCode === "number" ? { exitCode } : {}), output: r.content ?? "" };
 }

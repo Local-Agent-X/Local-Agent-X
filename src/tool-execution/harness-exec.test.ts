@@ -48,6 +48,12 @@ describe("executeHarnessCommand", () => {
     expect(r).toEqual({ ok: false, status: "error", exitCode: 2, output: "error TS2339" });
   });
 
+  it("a lookup that found nothing is a failed check, though the model reads it as done", async () => {
+    execute.mockResolvedValueOnce({ content: "[exit 1: `test` found nothing.]", metadata: { status: "ok", exit_code: 1, found_nothing: true } as never });
+    const r = await executeHarnessCommand({ command: "test -f dist/index.js", cwd: "/p", timeoutMs: 1000, purpose: "build-verify", opId: "op5" });
+    expect(r).toMatchObject({ ok: false, status: "error", exitCode: 1 });
+  });
+
   it("an unset kill switch fails open, like every other gate", async () => {
     enableShell = undefined;
     const r = await executeHarnessCommand({ command: "x", cwd: "/p", timeoutMs: 1, purpose: "build-verify", opId: "op3" });

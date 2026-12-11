@@ -74,6 +74,7 @@ const EXPECTED_ORDER = [
   "dead-end",
   "repeat-failure",
   "thrash-guard",
+  "keep-user-posted",
 ];
 
 describe("default middleware stack exact order", () => {

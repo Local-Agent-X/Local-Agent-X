@@ -18,6 +18,7 @@ import { vendorDriftHint } from "../protocols/vendor-drift.js";
 import { shellEmulatorHint } from "./android-tools/shell-emulator-hint.js";
 import { printedOnlyText, printOnlyRefusal } from "./shell-noop.js";
 import { unifiedRegistry } from "./registry.js";
+import { foundNothingResult } from "./shell-found-nothing.js";
 
 type WithheldRun = { secrets: ResolvedSecretEnv & { withheld: string }; secretEnv: SecretEnv; command: string; key: string };
 
@@ -387,7 +388,7 @@ export const bashTool: ToolDefinition = {
 
       const out = [stdout, stderr].filter(Boolean).join("\n");
       const notices = failureNotices({ sandboxMode, stdout, stderr, out, cwd, command, code });
-      return err((notices ? notices + "\n" : "") + (out || `Exit code: ${code}`), {
+      return foundNothingResult(command, code, stdout, stderr, durationMs) ?? err((notices ? notices + "\n" : "") + (out || `Exit code: ${code}`), {
         exit_code: code,
         duration_ms: durationMs,
         stderr: stderr || undefined,

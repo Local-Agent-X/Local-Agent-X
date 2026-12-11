@@ -214,8 +214,7 @@ export class Handler {
   /** `from`: who started the work the instruction comes from (null for the
    *  owner's), as ops/delegation.ts delegatingStarter answers it. */
   redirectAgent(agentId: string, newInstruction: string, from: RootStarter): void {
-    const agent = this.agents.get(agentId);
-    if (!agent) throw new Error(`Agent ${agentId} not found`);
+    const agent = this.runTakingWords(agentId, "a redirect");
     this.takeWordsFrom(agent, from);
 
     // Deliver the redirect to the RUNNING canonical worker via the inject
@@ -240,6 +239,20 @@ export class Handler {
       agentId,
       newInstruction,
     });
+  }
+
+  /** The run, if it can still read words put to it. A finished run's loop has
+   *  stopped, so a message or redirect queued for it is read by nothing; that
+   *  used to report success. Say it finished and what to do instead. */
+  private runTakingWords(agentId: string, what: string): FieldAgent {
+    const live = this.agents.get(agentId);
+    if (live && live.status !== "succeeded" && live.status !== "failed") return live;
+    const done = live ?? this.retired.get(agentId);
+    if (!done) throw new Error(`Agent ${agentId} not found`);
+    throw new Error(
+      `Run ${agentId} has finished (${done.status}), so ${what} would reach nothing. ` +
+      `Read what it found with agent_output, then agent_spawn a fresh worker with those findings in its brief.`,
+    );
   }
 
   // -- Pause / Resume -------------------------------------------------------
@@ -361,8 +374,7 @@ export class Handler {
   /** `from`: who started the work the message comes from (null for the
    *  owner's), as ops/delegation.ts delegatingStarter answers it. */
   messageAgent(agentId: string, message: string, from: RootStarter): void {
-    const agent = this.agents.get(agentId);
-    if (!agent) throw new Error(`Agent ${agentId} not found`);
+    const agent = this.runTakingWords(agentId, "a message");
     this.takeWordsFrom(agent, from);
 
     agent.messageQueue.push(message);

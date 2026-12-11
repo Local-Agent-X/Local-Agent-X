@@ -45,6 +45,8 @@ const NOT_FIGURES = [
   new RegExp(`\\b\\d{1,2}\\s+${MONTHS}\\b`, "gi"), // 24 November
   /\b\d{4}-\d{2}-\d{2}\b/g, // 2026-11-24
   /\b\d{1,2}\/\d{1,2}\/\d{2,4}\b/g, // 11/24/2026
+  /\b\d{1,2}:\d{2}(?::\d{2})?(?:\s?[AaPp]\.?[Mm]\b\.?)?/g, // 3:30 AM, 14:05 (its "30" was checked as a figure, 2026-12-11)
+  /\b\d{1,2}\s?[AaPp]\.?[Mm]\b\.?/g, // 11 AM, 7pm
   /\b\d+(?:\.\d+)+\.?[A-Za-z]\b/g, // Table 5.6.A
   /^\s*\d+[.)]\s/g, // list numbering
 ];

@@ -41,9 +41,14 @@ import { createLogger } from "../logger.js";
 
 const logger = createLogger("agents.invoke");
 
+/** Names the roles that do exist, so the caller can retry with one at once
+ *  instead of first having to list the catalog. */
 export class AgentNotFoundError extends Error {
-  constructor(idOrRole: string) {
-    super(`No agent definition found for "${idOrRole}". Check AgentCatalog.list() for available agents.`);
+  constructor(idOrRole: string, roles: readonly string[]) {
+    const known = [...new Set(roles)];
+    super(known.length
+      ? `No agent definition found for "${idOrRole}". Roles you can spawn: ${known.join(", ")}. Pass one of these, or add a new agent with agent_create.`
+      : `No agent definition found for "${idOrRole}": the catalog is empty. Add an agent with agent_create first.`);
     this.name = "AgentNotFoundError";
   }
 }
@@ -63,8 +68,9 @@ export function invokeAgent(
   task: string,
   opts: InvokeOpts = {},
 ): RunRef {
-  const def = AgentCatalog.getInstance().get(idOrRole, opts.scope);
-  if (!def) throw new AgentNotFoundError(idOrRole);
+  const catalog = AgentCatalog.getInstance();
+  const def = catalog.get(idOrRole, opts.scope);
+  if (!def) throw new AgentNotFoundError(idOrRole, catalog.list(opts.scope).map((d) => d.role));
   // One of the user's personal agents runs as itself, whoever asks: in its
   // own chat, under its own tools and rules (agents/personal-runs.ts). Run as
   // a plain worker it would be outside all of that, and out of the user's view.

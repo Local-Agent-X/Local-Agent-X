@@ -13,7 +13,7 @@ code lines (comments and blank lines are free; tiers, not raw counts, so trivial
 *Oversized*: non-test files over 350 code lines and functions (`file#function`) over 100 of
 their own — the source-hygiene caps; each is held at its size in `.code-size-ratchet`.
 
-**Totals:** 85 top-level dirs · 84 live · 1 with no live importer · 2465 non-test source files · 51 oversized · 295 nearing the size cap.
+**Totals:** 84 top-level dirs · 84 live · 0 with no live importer · 2463 non-test source files · 51 oversized · 295 nearing the size cap.
 
 ## Live directories (by how wired-in they are)
 
@@ -106,12 +106,7 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 
 ## No live importer (dead / superseded candidates)
 
-Zero non-test importers. Likely superseded; confirm before tracing into them.
-See ARCHITECTURE.md's "Looks canonical, isn't" table for the curated verdicts.
-
-| Directory | Files | Size |
-|---|--:|:--:|
-| `src/zzprobe/` | 2 | S |
+_None — every directory has at least one live importer._
 
 ## Top-level `src/` files
 

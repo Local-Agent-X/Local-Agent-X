@@ -119,6 +119,14 @@ export const PREFERENCE_SETTINGS: ReadonlyArray<FlippableSetting> = [
     description: "Voice sidecars started when Local Agent X starts (lite, studio, studio-vox). Empty = none; each is started by hand",
   },
   {
+    field: "voiceKeepReady",
+    owner: "agent",
+    validate: z.boolean().nullable(),
+    runtime: false,
+    broadcast: true,
+    description: "Keep the voice models loaded between calls so voice opens instantly. Holds GPU memory (or system memory on CPU) while on. null = auto: on when the machine has room (voice/keep-ready.ts)",
+  },
+  {
     field: "ttsVoice",
     owner: "agent",
     validate: z.string(),

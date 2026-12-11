@@ -277,7 +277,23 @@ export function startTierAndWait(tier: VoiceTier): Promise<StartOutcome> {
   if (pending) return pending;
   const start = spawnTierAndWait(tier).finally(() => startsInFlight.delete(tier.id));
   startsInFlight.set(tier.id, start);
+  void start.then((outcome) => {
+    if (!outcome.ok) return;
+    for (const listener of upListeners) {
+      try { listener(tier.id); } catch (e) { logger.warn(`[voice-setup] sidecar-up listener failed: ${(e as Error).message}`); }
+    }
+  });
   return start;
+}
+
+const upListeners = new Set<(tierId: string) => void>();
+
+/** Called with a tier's id each time its sidecar comes up, started or adopted:
+ *  "keep voice ready" (src/voice/keep-ready.ts) loads Lite's listening model
+ *  then, not at the first call. Returns the unsubscribe. */
+export function onSidecarUp(listener: (tierId: string) => void): () => void {
+  upListeners.add(listener);
+  return () => { upListeners.delete(listener); };
 }
 
 const startsInFlight = new Map<string, Promise<StartOutcome>>();

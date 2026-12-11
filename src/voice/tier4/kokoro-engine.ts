@@ -16,6 +16,7 @@ import { configureHFCache, tier4ModelStatus } from "./voice-clone-loader.js";
 import type { Tier4Config, Tier4Device, Tier4Dtype } from "./types.js";
 import { TIER4_DEFAULTS, TIER4_SAMPLE_RATE } from "./types.js";
 import { envDevice, envDtype, envVoice, envSpeed } from "./env.js";
+import { leaseEngine } from "../warm-engines.js";
 
 type RawAudio = { audio: Float32Array; sampling_rate: number };
 
@@ -44,6 +45,33 @@ export interface KokoroEngineInit {
   onLoad?: (ms: number) => void;
 }
 
+interface LoadedKokoro {
+  tts: KokoroTTSInstance;
+  device: Tier4Device;
+  dtype: Tier4Dtype;
+  fellBack: boolean;
+}
+
+async function loadKokoro(modelId: string, device: Tier4Device, dtype: Tier4Dtype): Promise<LoadedKokoro> {
+  const mod = (await import("kokoro-js")) as unknown as { KokoroTTS: KokoroTTSCtor };
+  try {
+    return { tts: await mod.KokoroTTS.from_pretrained(modelId, { dtype, device }), device, dtype, fellBack: false };
+  } catch (e) {
+    // GPU EP can fail at init (DML kernel coverage gaps, missing CUDA libs,
+    // WebGPU shader compile errors). Fall back to cpu+q8 once - this is the
+    // combo we know works on every machine. CPU/wasm errors surface upward.
+    const requestedNonCpu = device !== "cpu" && device !== "wasm";
+    if (!requestedNonCpu) throw e;
+    if (process.env.LAX_VOICE_DEBUG) {
+      console.warn(
+        `[tier4/kokoro] ${device}+${dtype} init failed (${(e as Error).message}); falling back to cpu+q8`,
+      );
+    }
+    const tts = await mod.KokoroTTS.from_pretrained(modelId, { dtype: "q8", device: "cpu" });
+    return { tts, device: "cpu", dtype: "q8", fellBack: true };
+  }
+}
+
 export async function createKokoroEngine(init: KokoroEngineInit): Promise<KokoroEngine> {
   // Env vars override the static defaults; explicit init.config still wins
   // over env so callers (smoke test, gpu probe) can pin a device for tests.
@@ -61,36 +89,14 @@ export async function createKokoroEngine(init: KokoroEngineInit): Promise<Kokoro
   }
 
   const t0 = Date.now();
-  const mod = (await import("kokoro-js")) as unknown as { KokoroTTS: KokoroTTSCtor };
-
-  let activeDevice: Tier4Device = cfg.device;
-  let activeDtype: Tier4Dtype = cfg.dtype;
-  let fellBack = false;
-  let tts: KokoroTTSInstance;
-  try {
-    tts = await mod.KokoroTTS.from_pretrained(cfg.modelId, {
-      dtype: activeDtype,
-      device: activeDevice,
-    });
-  } catch (e) {
-    // GPU EP can fail at init (DML kernel coverage gaps, missing CUDA libs,
-    // WebGPU shader compile errors). Fall back to cpu+q8 once - this is the
-    // combo we know works on every machine. CPU/wasm errors surface upward.
-    const requestedNonCpu = activeDevice !== "cpu" && activeDevice !== "wasm";
-    if (!requestedNonCpu) throw e;
-    if (process.env.LAX_VOICE_DEBUG) {
-      console.warn(
-        `[tier4/kokoro] ${activeDevice}+${activeDtype} init failed (${(e as Error).message}); falling back to cpu+q8`,
-      );
-    }
-    activeDevice = "cpu";
-    activeDtype = "q8";
-    fellBack = true;
-    tts = await mod.KokoroTTS.from_pretrained(cfg.modelId, {
-      dtype: activeDtype,
-      device: activeDevice,
-    });
-  }
+  // Held between calls while voice is kept ready (warm-engines.ts): loading
+  // the model is most of the wait before a call can talk.
+  const lease = await leaseEngine(
+    `kokoro|${cfg.modelId}|${cfg.device}|${cfg.dtype}`,
+    () => loadKokoro(cfg.modelId, cfg.device, cfg.dtype),
+    () => { /* kokoro-js has no dispose; dropping the reference frees it */ },
+  );
+  const { tts, device: activeDevice, dtype: activeDtype, fellBack } = lease.value;
   const loadMs = Date.now() - t0;
   init.onLoad?.(loadMs);
 
@@ -104,7 +110,7 @@ export async function createKokoroEngine(init: KokoroEngineInit): Promise<Kokoro
         speed: opts?.speed ?? cfg.speed,
       });
     },
-    async close() { closed = true; },
+    async close() { closed = true; lease.release(); },
     get sampleRate() { return TIER4_SAMPLE_RATE; },
     get voice() { return cfg.voice; },
     get modelId() { return cfg.modelId; },

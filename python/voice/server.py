@@ -117,6 +117,7 @@ async def healthz():
         "ok": True,
         "ready": tts_ready,
         "stt": stt_ready,
+        "keep": _keep_stt,
         "tts": tts_ready,
         "gpu": _detect_gpu() or "cpu-only",
     }
@@ -173,19 +174,31 @@ async def synth(req: Request):
 # transcribes on-device sends init with "stt": false and never loads it. When
 # the last call using it ends, the model unloads after STT_IDLE_UNLOAD_S, so a
 # string of calls does not reload it each time.
+#
+# "Keep voice ready" (the app's voiceKeepReady setting) holds it loaded from
+# the moment it is turned on, with no call, and never unloads it: loading is
+# the 6-7 s wait between opening voice and being able to talk. The app sets it
+# with POST /stt/keep at startup and when the setting changes, and every call's
+# init carries it too, so a sidecar started outside the app learns it.
 STT_IDLE_UNLOAD_S = float(os.environ.get("LAX_STT_IDLE_UNLOAD_S", "600"))
 _stt_users = 0
 _stt_unload_task = None
 _stt_lock = asyncio.Lock()
+_keep_stt = False
+
+
+def _cancel_idle_unload():
+    global _stt_unload_task
+    if _stt_unload_task is not None:
+        _stt_unload_task.cancel()
+        _stt_unload_task = None
 
 
 async def _acquire_stt():
-    global _stt_users, _stt_unload_task
+    global _stt_users
     async with _stt_lock:
         _stt_users += 1
-        if _stt_unload_task is not None:
-            _stt_unload_task.cancel()
-            _stt_unload_task = None
+        _cancel_idle_unload()
         # Off the event loop: loading takes seconds and other calls keep speaking.
         await asyncio.get_running_loop().run_in_executor(None, _load_stt)
 
@@ -194,7 +207,7 @@ async def _release_stt():
     global _stt_users, _stt_unload_task
     async with _stt_lock:
         _stt_users = max(0, _stt_users - 1)
-        if _stt_users == 0 and _stt_unload_task is None:
+        if _stt_users == 0 and _stt_unload_task is None and not _keep_stt:
             _stt_unload_task = asyncio.create_task(_unload_stt_when_idle())
 
 
@@ -206,8 +219,43 @@ async def _unload_stt_when_idle():
         return
     async with _stt_lock:
         _stt_unload_task = None
-        if _stt_users == 0:
+        if _stt_users == 0 and not _keep_stt:
             models._unload_stt()
+
+
+async def _set_keep_stt(on: bool):
+    """On: load the listening model now and hold it. Off: free it now unless a
+    call is using it (that call's end frees it after the idle wait)."""
+    global _keep_stt
+    async with _stt_lock:
+        if _keep_stt == on:
+            if not on or models._stt is not None:
+                return
+        _keep_stt = on
+        if on:
+            _cancel_idle_unload()
+            await asyncio.get_running_loop().run_in_executor(None, _load_stt)
+            log.info("keep voice ready: on (listening model held)")
+        else:
+            log.info("keep voice ready: off")
+            if _stt_users == 0:
+                _cancel_idle_unload()
+                models._unload_stt()
+
+
+@app.post("/stt/keep")
+async def stt_keep(req: Request):
+    try:
+        body = await req.json()
+    except Exception:
+        body = {}
+    on = body.get("keep") is True
+    try:
+        await _set_keep_stt(on)
+    except Exception as e:
+        log.exception("keep voice ready failed")
+        return Response(content=json.dumps({"ok": False, "error": str(e)}).encode(), status_code=500, media_type="application/json")
+    return {"ok": True, "keep": _keep_stt, "stt": models._stt is not None}
 
 
 @app.websocket("/voice")
@@ -230,6 +278,8 @@ async def voice_ws(ws: WebSocket):
 
             elif cmd == "init":
                 try:
+                    if isinstance(msg.get("keep"), bool):
+                        await _set_keep_stt(msg["keep"])
                     # "stt": false — the client transcribes itself (a phone on-device).
                     if msg.get("stt", True) is not False and not uses_stt:
                         uses_stt = True

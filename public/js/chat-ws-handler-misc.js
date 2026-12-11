@@ -74,12 +74,14 @@ function handleSettingsChanged(msg) {
   }
   // Voice system switched elsewhere (another window, an API call): this
   // window's cached copy decides which voice list the picker shows, so it
-  // follows before the voice itself does.
-  if ('voiceMode' in msg.settings || 'voiceEngine' in msg.settings || 'voiceTier4Provider' in msg.settings || 'voiceSttProvider' in msg.settings) {
+  // follows before the voice itself does. "Keep voice ready" (voice-keep-ready.js)
+  // redraws too: its switch, or the voice it is decided for, changed.
+  if ('voiceMode' in msg.settings || 'voiceEngine' in msg.settings || 'voiceTier4Provider' in msg.settings || 'voiceSttProvider' in msg.settings || 'voiceKeepReady' in msg.settings) {
     try { const s = JSON.parse(localStorage.getItem('lax_settings') || '{}');
       for (const k of ['voiceMode', 'voiceEngine', 'voiceTier4Provider', 'voiceSttProvider']) if (k in msg.settings) s[k] = msg.settings[k];
       localStorage.setItem('lax_settings', JSON.stringify(s)); } catch { /* corrupt cache: the next page load re-primes it from the server */ }
     if (typeof updateStatusBar === 'function') updateStatusBar(true);
+    if (typeof loadVoiceKeepReady === 'function') loadVoiceKeepReady();
   }
   if ('ttsVoice' in msg.settings && typeof adoptSavedVoice === 'function') adoptSavedVoice(msg.settings.ttsVoice);
   // A sidecar's Auto-start switch flipped in another window: this window's

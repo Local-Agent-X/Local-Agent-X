@@ -18,6 +18,7 @@
 
 import { createRequire } from "node:module";
 import type { ModelPaths } from "./stt-model-fetch.js";
+import { leaseEngineSync, type EngineLease } from "./warm-engines.js";
 
 // sherpa-onnx is a CommonJS native addon. LAX itself runs as ESM ("type":
 // "module"), so the bare `require` identifier doesn't exist at runtime —
@@ -101,8 +102,13 @@ export function createStreamingSTT(paths: ModelPaths, cb: STTCallback = {}): Str
   let lastPartial = "";
   let closed = false;
 
+  // The recognizer is held between calls while voice is kept ready
+  // (warm-engines.ts) and shared by calls at the same time; each call decodes
+  // its own stream.
+  let lease: EngineLease<SherpaRecognizer>;
   try {
-    recognizer = sherpa.createOnlineRecognizer(config);
+    lease = leaseEngineSync(`stt-partial|${paths.encoder}`, () => sherpa.createOnlineRecognizer(config), (r) => { try { r.free(); } catch {} });
+    recognizer = lease.value;
     stream = recognizer.createStream();
   } catch (e) {
     throw new Error(`sherpa-onnx init failed: ${(e as Error).message}`);
@@ -171,7 +177,7 @@ export function createStreamingSTT(paths: ModelPaths, cb: STTCallback = {}): Str
         if (text.length > 0 && text !== lastPartial) cb.onFinal?.(text);
       } catch { /* ignore cleanup errors */ }
       try { stream.free?.(); } catch {}
-      try { recognizer.free(); } catch {}
+      lease.release();
     },
   };
 }

@@ -6,7 +6,7 @@ import { handleSyncRoutes } from "./sync.js";
 import { handleProtocolRoutes } from "./protocols.js";
 import { handleCronRoutes } from "./cron.js";
 import { handleVoiceCloneRoutes } from "./voice-clones.js";
-import { handleCallSystemRoutes, handleSpeechModelRoutes, handleVoiceSetupRoutes } from "./voice-setup.js";
+import { handleCallSystemRoutes, handleKeepVoiceReadyRoutes, handleSpeechModelRoutes, handleVoiceSetupRoutes } from "./voice-setup.js";
 import { handleVoiceDictateRoutes } from "./voice-dictate.js";
 import { handleSecretsRoutes } from "./secrets.js";
 import { handleIntegrationsRoutes } from "./integrations.js";
@@ -25,6 +25,7 @@ const handlers: RouteHandler[] = [
   handleVoiceSetupRoutes,
   handleCallSystemRoutes,
   handleSpeechModelRoutes,
+  handleKeepVoiceReadyRoutes,
   handleVoiceDictateRoutes,
   handleSecretsRoutes,
   // Before the integrations routes, whose GET /api/integrations/<id> would

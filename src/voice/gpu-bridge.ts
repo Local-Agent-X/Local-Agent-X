@@ -14,6 +14,7 @@
 import WebSocket from "ws";
 
 import { createLogger } from "../logger.js";
+import { keepSidecarReady } from "./keep-ready.js";
 const logger = createLogger("voice.gpu-bridge");
 
 export type GPUBridgeCallbacks = {
@@ -105,7 +106,9 @@ export function createGPUBridge(cb: GPUBridgeCallbacks = {}, port: number = DEFA
     ws.on("open", () => {
       connected = true;
       logger.info(`[gpu-bridge] open — sending init`);
-      send({ cmd: "init", stt: opts.stt !== false });
+      // keep: "keep voice ready" (keep-ready.ts), so a sidecar started outside
+      // the app learns it too.
+      send({ cmd: "init", stt: opts.stt !== false, keep: keepSidecarReady() });
     });
 
     ws.on("message", (data: WebSocket.RawData) => {

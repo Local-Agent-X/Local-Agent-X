@@ -19,6 +19,7 @@
 
 import { createRequire } from "node:module";
 import type { WhisperModelPaths } from "./whisper-model-fetch.js";
+import { leaseEngineSync } from "./warm-engines.js";
 
 const requireCJS = createRequire(import.meta.url);
 
@@ -128,38 +129,50 @@ export function buildConfig(paths: WhisperModelPaths, provider: WhisperProvider,
   };
 }
 
-export function createWhisperTranscriber(
-  paths: WhisperModelPaths,
-  opts: WhisperTranscriberOptions = {},
-): WhisperTranscriber {
-  const sherpa = requireCJS("sherpa-onnx") as SherpaModule;
+interface BuiltRecognizer {
+  recognizer: SherpaOfflineRecognizer;
+  activeProvider: WhisperProvider;
+  fellBack: boolean;
+}
 
-  let activeProvider: WhisperProvider = resolveWhisperProvider(opts);
-  let fellBack = false;
-  let recognizer: SherpaOfflineRecognizer;
+function buildRecognizer(paths: WhisperModelPaths, requested: WhisperProvider, language?: string): BuiltRecognizer {
+  const sherpa = requireCJS("sherpa-onnx") as SherpaModule;
   try {
-    recognizer = sherpa.createOfflineRecognizer(buildConfig(paths, activeProvider, 1, opts.language));
+    return { recognizer: sherpa.createOfflineRecognizer(buildConfig(paths, requested, 1, language)), activeProvider: requested, fellBack: false };
   } catch (e) {
     // GPU EP can fail at init (CUDA libs missing, DML kernel coverage gaps,
     // unsupported provider in this sherpa-onnx build). Fall back to CPU
     // once — the user still gets transcripts even on a misconfigured GPU
     // setup. CPU init failures bubble up untouched.
-    if (activeProvider === "cpu") {
+    if (requested === "cpu") {
       throw new Error(`sherpa-onnx ${paths.variant} init failed: ${(e as Error).message}`);
     }
     if (process.env.LAX_VOICE_DEBUG) {
       console.warn(
-        `[whisper] ${activeProvider} init failed (${(e as Error).message}); falling back to cpu`,
+        `[whisper] ${requested} init failed (${(e as Error).message}); falling back to cpu`,
       );
     }
-    activeProvider = "cpu";
-    fellBack = true;
     try {
-      recognizer = sherpa.createOfflineRecognizer(buildConfig(paths, activeProvider, 1, opts.language));
+      return { recognizer: sherpa.createOfflineRecognizer(buildConfig(paths, "cpu", 1, language)), activeProvider: "cpu", fellBack: true };
     } catch (e2) {
       throw new Error(`sherpa-onnx ${paths.variant} init failed: ${(e2 as Error).message}`);
     }
   }
+}
+
+export function createWhisperTranscriber(
+  paths: WhisperModelPaths,
+  opts: WhisperTranscriberOptions = {},
+): WhisperTranscriber {
+  const requested = resolveWhisperProvider(opts);
+  // Held between calls while voice is kept ready (warm-engines.ts). Calls at
+  // the same time share it: each decode makes its own stream.
+  const lease = leaseEngineSync(
+    `stt-final|${paths.variant}|${paths.encoder}|${requested}|${opts.language ?? "en"}`,
+    () => buildRecognizer(paths, requested, opts.language),
+    (r) => { try { r.recognizer.free(); } catch {} },
+  );
+  const { recognizer, activeProvider, fellBack } = lease.value;
 
   let closed = false;
   // Serialize jobs — running two decodes concurrently corrupts the
@@ -196,7 +209,7 @@ export function createWhisperTranscriber(
     close() {
       if (closed) return;
       closed = true;
-      try { recognizer.free(); } catch {}
+      lease.release();
     },
 
     get runtime() { return { provider: activeProvider, fellBack }; },

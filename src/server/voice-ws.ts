@@ -402,7 +402,11 @@ export async function setupVoiceWs(deps: {
       }
     };
 
-    setVoiceSessionFactory(createVoiceSessionFactory(voiceTurnRunner, (name) => secretsStore.get(name) || ""));
+    const voiceSecret = (name: string) => secretsStore.get(name) || "";
+    setVoiceSessionFactory(createVoiceSessionFactory(voiceTurnRunner, voiceSecret));
+    // "Keep voice ready": voice models stay loaded between calls (voice/keep-ready.ts).
+    const { startKeepVoiceReady } = await import("../voice/keep-ready.js");
+    startKeepVoiceReady(voiceSecret);
 
     // A camera watch whose call ended says so in the call's chat thread, since nothing
     // can be said then (voice-session/camera-watch.ts).

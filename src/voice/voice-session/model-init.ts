@@ -77,7 +77,7 @@ export interface ModelInitDeps {
 
 /** A voice nobody configured is the Local tier: in-process Kokoro, heard on
  *  this machine. */
-function isDefaultLocalVoice(s: ResolvedVoiceSettings): boolean {
+export function isDefaultLocalVoice(s: ResolvedVoiceSettings): boolean {
   return s.engine === "tier4" && !s.whisperModel && !process.env.LAX_VOICE_WHISPER_MODEL
     && (!s.tier4Provider || s.tier4Provider === "kokoro")
     && (!s.sttProvider || s.sttProvider === "local-whisper");

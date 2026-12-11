@@ -129,6 +129,7 @@ const LOOPBACK: readonly Registered[] = [
   { file: "src/server/bootstrap-services.ts", uses: ["outbound"], why: "asks the local Ollama to pull the configured embedding model at boot" },
   { file: "src/server/bootstrap-bridges.ts", uses: ["outbound"], why: "the voice chat command calls this server's own voice-setup API" },
   { file: "src/voice/gpu-bridge.ts", uses: ["outbound"], why: "the local GPU voice sidecar's WebSocket" },
+  { file: "src/voice/keep-ready.ts", uses: ["outbound"], why: "the local voice sidecar (127.0.0.1): tells it to hold or free its listening model" },
   { file: "src/voice/tts-sidecars.ts", uses: ["outbound"], why: "health of the local TTS sidecars" },
   { file: "src/voice/tier4/pocket-engine.ts", uses: ["outbound", "server"], why: "the local Pocket TTS sidecar: picks a free loopback port, then polls its health" },
   { file: "src/routes/bridges/voice-clones/sidecar-proxy.ts", uses: ["outbound"], why: "the local voice-clone sidecar's health" },

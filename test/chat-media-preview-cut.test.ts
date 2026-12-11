@@ -120,9 +120,18 @@ describe("attachMediaPreview prefers the carried media over the text", () => {
     expect(srcs(body)).toEqual([`/images/${FILE}`]);
   });
 
-  it("a tool that produces no preview media renders nothing even with a carry", () => {
+  // send_image / send_video promise the file "shows in their chat" and carry
+  // it; before 2026-12-10 only the generating tools were previewed, so a sent
+  // clip showed nowhere.
+  it("a picture a tool sent renders from its carry", () => {
     const { card, body } = cardInBody();
     attach(card, "send_image", "sent", { kind: "image", name: FILE });
+    expect(srcs(body)).toEqual([`/images/${FILE}`]);
+  });
+
+  it("a tool with no carry renders nothing, whatever path its text names", () => {
+    const { card, body } = cardInBody();
+    attach(card, "read_file", `see /images/${FILE}`);
     expect(srcs(body)).toEqual([]);
   });
 });

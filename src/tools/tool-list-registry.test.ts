@@ -38,6 +38,8 @@ const REGISTRY: readonly Registered[] = [
   { file: "src/canonical-loop/adapters/tool-call-text-corpus.ts", owner: "CORPUS_TOOL_NAMES" },
   { file: "src/agent-guards/livelock-shapes.test-helper.ts", owner: "LIVELOCK_SHAPES", literal: "name-set" },
   { file: "src/test-suite.ts", owner: "expected" },
+  // The tools the desktop chat and the phone app play inline by name (turn-files.test.ts holds the desktop's to it).
+  { file: "src/workspace/named-files.ts", owner: "INLINE_MEDIA_TOOLS" },
 ];
 
 /** The tables of tool names the rest of the registry is checked against:

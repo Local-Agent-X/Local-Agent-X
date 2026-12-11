@@ -12,7 +12,7 @@ import { isHarnessRow } from "../harness-rows.js";
 import { isSlashCommandExpansion, userAuthoredRequest } from "../slash-commands.js";
 import { parseResultHeader } from "../tools/result-helpers.js";
 import { messageProvenance } from "./session-message-provenance.js";
-import { filesNamedInReply } from "../workspace/named-files.js";
+import { turnFiles } from "../workspace/named-files.js";
 import type { TurnFileRef } from "../broker-transport/vendor/turn-files.js";
 import { LAX_SEARCH_TOOL, PROVIDER_SEARCH_RESULT } from "../providers/provider-web-search.js";
 import { mediaRefOf, toolMessageBlock, toolMessageMedia, toolMessageMetadata, toolMessageStatus, type ToolEndMedia } from "../tool-execution/tool-message-carry.js";
@@ -140,9 +140,10 @@ export function projectSessionForUI(session: Session): Session {
     if (pendingTools.length > 0) out._tools = pendingTools;
     if (pendingNotices.length > 0) out._notices = pendingNotices;
     if (pendingAt !== undefined) out._at = pendingAt;
-    // The files the reply names, as its live `done` carried them (a device
-    // reloading the chat draws the same ones).
-    if (pendingText.length > 0) out._files = filesNamedInReply(out.content as string);
+    // The files the turn sent and its reply names, as its live `done` carried
+    // them (a device reloading the chat draws the same ones).
+    const delivered = pendingTools.flatMap((t) => (t.type === "end" && t.media ? [{ tool: t.name, ...t.media }] : []));
+    if (pendingText.length > 0 || delivered.length > 0) out._files = turnFiles(out.content as string, delivered);
     messages.push(out);
     pendingTools = [];
     pendingText = [];

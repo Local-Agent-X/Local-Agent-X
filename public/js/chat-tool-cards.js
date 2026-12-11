@@ -350,7 +350,10 @@ function mediaRoutesOf(result, media) {
 
 function attachMediaPreview(card, toolName, result, media) {
   if (!card || (!result && !media)) return;
-  if (!MEDIA_PREVIEW_TOOLS.has(toolName)) return;
+  // A picture or video any tool sent (send_video, send_image) carries `media`;
+  // the media tools' text is scanned too, for rows saved before the carry.
+  const sent = media && (media.kind === 'image' || media.kind === 'video');
+  if (!MEDIA_PREVIEW_TOOLS.has(toolName) && !sent) return;
 
   // Find the assistant message body to host the preview. Fall back to the
   // card itself if we can't locate one (shouldn't happen in practice).

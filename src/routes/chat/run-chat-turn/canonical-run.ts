@@ -12,7 +12,7 @@ import { createLogger } from "../../../logger.js";
 import { markTurnPersisted } from "../../../chat-ws/state.js";
 import { appendTurnToSession } from "../append-turn.js";
 import { claimChatTurn, releaseChatTurn } from "./orphaned-turn.js";
-import { filesNamedInReply } from "../../../workspace/named-files.js";
+import { turnFiles, type DeliveredMedia } from "../../../workspace/named-files.js";
 
 const logger = createLogger("routes.chat.canonical-run");
 
@@ -46,6 +46,11 @@ export interface CanonicalRunResult {
   doneEmitted: boolean;
 }
 
+/** Keep the picture or video a tool sent, for the turn's file list (named-files.ts turnFiles). */
+function noteDeliveredMedia(ev: ServerEvent, into: DeliveredMedia[]): void {
+  if (ev.type === "tool_end" && ev.media) into.push({ tool: ev.toolName, ...ev.media });
+}
+
 export async function runCanonicalChat(input: CanonicalRunInput): Promise<CanonicalRunResult> {
   const {
     message, sessionId, prepared, sessionTools, session, ctx, requestRole,
@@ -54,6 +59,7 @@ export async function runCanonicalChat(input: CanonicalRunInput): Promise<Canoni
   } = input;
 
   const turnStart = Date.now();
+  const deliveredMedia: DeliveredMedia[] = [];
   let canonicalOpId = "";
   let salvaged = false;
   let iterationCheckpoint = false;
@@ -102,7 +108,7 @@ export async function runCanonicalChat(input: CanonicalRunInput): Promise<Canoni
       threatEngine,
       rbac: ctx.rbac,
       callerRole: requestRole,
-      onToolEvent: primaryEventProxy,
+      onToolEvent: (ev) => { noteDeliveredMedia(ev, deliveredMedia); primaryEventProxy(ev); },
       signal: abortSignal,
       queueMediaForBridge: isMessagingChannelId(input.channel),
     });
@@ -137,7 +143,7 @@ export async function runCanonicalChat(input: CanonicalRunInput): Promise<Canoni
     // (session save + memory chunk indexing) ran AFTER this and added 2-3s of
     // phantom streaming to the UI — worse as the session grows. Persistence is
     // server-only state and the client never waits on it, so decouple them.
-    wrappedOnEvent({ type: "done", usage: canonicalUsage, files: filesNamedInReply(getFullResponseText()) });
+    wrappedOnEvent({ type: "done", usage: canonicalUsage, files: turnFiles(getFullResponseText(), deliveredMedia) });
 
     // The stream can end gracefully even on abort (the loop just stops
     // yielding), so detect interruption here too — not only in catch.

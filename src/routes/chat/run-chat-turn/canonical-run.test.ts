@@ -329,6 +329,31 @@ describe("runCanonicalChat — terminal vs recovered stream errors", () => {
 		expect(wrappedOnEvent).toHaveBeenLastCalledWith({ type: "done", usage, files: [] });
 	});
 
+	it("the turn's done lists the video a tool sent, so the phone plays it (2026-12-10)", async () => {
+		const { mkdirSync, writeFileSync } = await import("node:fs");
+		const { join } = await import("node:path");
+		const { workspaceRoot } = await import("../../../config.js");
+		mkdirSync(join(workspaceRoot(), "videos"), { recursive: true });
+		writeFileSync(join(workspaceRoot(), "videos", "19ec8e0f-clip.mp4"), "x");
+		opStateByOp.set("op-sent", "succeeded");
+		runChatViaCanonical.mockImplementationOnce((opts: { onToolEvent: (ev: ServerEvent) => void }) => {
+			opts.onToolEvent({ type: "tool_end", toolName: "send_video", result: "Sending video", allowed: true, media: { kind: "video", name: "19ec8e0f-clip.mp4" } });
+			return streamOf([{ type: "chat_op_started", opId: "op-sent" }, { type: "stream", delta: "Here it is." }, { type: "done", usage }]);
+		});
+		const wrappedOnEvent = vi.fn();
+		const primaryEventProxy = vi.fn();
+		await runCanonicalChat({
+			message: "send the clip", sessionId: `sess-sent-${seq++}`, prepared: { model: "test-model", images: [] } as never,
+			sessionTools: [], session: { messages: [], updatedAt: 0 } as unknown as Session,
+			ctx: { memoryManager: { persistTurn: vi.fn(async () => {}) }, saveSession: vi.fn() } as never,
+			requestRole: "owner" as never, channel: "web", threatEngine: {} as never, abortSignal: new AbortController().signal,
+			primaryEventProxy, wrappedOnEvent, emitSse: vi.fn(), getFullResponseText: () => "Here it is.",
+		});
+		// The phone still gets the tool's event, and the done names the clip.
+		expect(primaryEventProxy).toHaveBeenCalledWith(expect.objectContaining({ type: "tool_end", toolName: "send_video" }));
+		expect(wrappedOnEvent).toHaveBeenLastCalledWith({ type: "done", usage, files: [{ path: "/files/videos/19ec8e0f-clip.mp4", name: "19ec8e0f-clip.mp4", kind: "video" }] });
+	});
+
 	it("a RECOVERED error (compact-and-retry; op succeeded) is never narrated", async () => {
 		opStateByOp.set("op-recovered", "succeeded");
 		const { run, session } = runWith([

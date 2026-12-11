@@ -16,6 +16,12 @@
  * The desktop chat links the same text itself (public/js/shared-md.js md()), where
  * the links sit in the sentence; test/named-files-seam.test.ts holds the two to the
  * same files.
+ *
+ * A picture or video a tool SENT (send_video, send_image) is in the list too
+ * (turnFiles), before what the reply names: the phone plays a video only from a
+ * media tool's result or this list, and send_video is not a media tool there, so
+ * a sent clip showed nowhere and a video the reply happened to name played
+ * instead (2026-12-10).
  */
 import { statSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
@@ -107,4 +113,32 @@ export function filesNamedInReply(reply: string, opts: NamedFilesOptions = {}): 
     else if (m[3] !== undefined && named.folder !== null && /^[^\s/\\]+$/.test(m[3]) && NAMED_EXT.test(m[3])) take(join(named.folder, m[3]));
   }
   return found;
+}
+
+/** The tools whose result the desktop chat and the phone app already play inline
+ *  (public/js/chat-tool-cards.js MEDIA_PREVIEW_TOOLS, agentxos-mobile
+ *  chat/turnMedia.ts MEDIA_TOOLS): listing their file too would show it twice. */
+export const INLINE_MEDIA_TOOLS: ReadonlySet<string> = new Set(["generate_image", "edit_image", "generate_video"]);
+
+/** A picture or video a tool of the turn delivered: the tool, and the file's name
+ *  under workspace/images or workspace/videos (the tool_end event's `media`). */
+export interface DeliveredMedia { tool: string; kind: string; name: string }
+
+/**
+ * The files a device draws for a turn: each picture and video its tools sent that
+ * no device plays from the result, then the files its reply names, each once.
+ */
+export function turnFiles(reply: string, delivered: readonly DeliveredMedia[], opts: NamedFilesOptions = {}): TurnFileRef[] {
+  const workspace = resolve(opts.workspace ?? workspaceRoot());
+  const isFile = opts.isFile ?? isFileOnDisk;
+  const sent: TurnFileRef[] = [];
+  for (const d of delivered) {
+    if (INLINE_MEDIA_TOOLS.has(d.tool) || (d.kind !== "image" && d.kind !== "video") || basename(d.name) !== d.name) continue;
+    const abs = join(workspace, `${d.kind}s`, d.name);
+    const address = workspaceFilesAddress(workspace, abs);
+    if (address === undefined || sent.some((f) => f.path === address) || !isFile(abs)) continue;
+    sent.push({ path: address, name: d.name, kind: d.kind });
+  }
+  const named = filesNamedInReply(reply, opts).filter((f) => !sent.some((s) => s.path === f.path));
+  return [...sent, ...named];
 }

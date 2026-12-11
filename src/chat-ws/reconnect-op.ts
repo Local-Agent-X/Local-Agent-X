@@ -6,11 +6,12 @@
 // subscription bookkeeping and the committed-text join it replays — lives
 // here, because those two exist for this handler alone.
 
+import { win32 } from "node:path";
 import type { WebSocket } from "ws";
 import { createLogger } from "../logger.js";
 import { sendFrame } from "./frames.js";
 import { isSeededHistoryRow } from "../canonical-loop/public/message-ids.js";
-import { filesNamedInReply } from "../workspace/named-files.js";
+import { turnFiles, type DeliveredMedia } from "../workspace/named-files.js";
 
 const logger = createLogger("chat-ws");
 
@@ -56,7 +57,7 @@ export async function handleReconnectOp(ws: WebSocket, sessionId: string, opId: 
     // The files the op's reply names, as the live `done` carries them, so a
     // device that missed it still draws them.
     const filesOfOp = (id: string) => {
-      try { return filesNamedInReply(joinAssistantText(readOpMessages(id))); } catch { return []; }
+      try { const rows = readOpMessages(id); return turnFiles(joinAssistantText(rows), deliveredMediaOf(rows)); } catch { return []; }
     };
     const result = await reconnectOp(opId, sinceSeq < 0 ? OP_EVENTS_FROM_BEGINNING : sinceSeq, (event) => {
       // Translate canonical events to chat ServerEvents and send ONLY
@@ -145,6 +146,21 @@ export async function handleReconnectOp(ws: WebSocket, sessionId: string, opId: 
 // role alone would replay every past assistant reply into the live bubble
 // — and the client would persist that contamination on done — so "hist-"
 // rows are excluded here. Exported for tests.
+/** The pictures and videos an op's tools delivered: each tool row's media
+ *  (chat-tool-dispatcher.ts puts it on the result), named by the call that made it. */
+export function deliveredMediaOf(messages: Array<{ role?: unknown; content?: unknown }>): DeliveredMedia[] {
+  const toolOf = new Map<string, string>();
+  const out: DeliveredMedia[] = [];
+  for (const m of messages) {
+    const content = m.content as { toolCalls?: Array<{ id?: unknown; name?: unknown }>; toolCallId?: unknown; result?: { media?: { kind?: unknown; path?: unknown } } } | null | undefined;
+    if (m.role === "assistant") for (const tc of content?.toolCalls ?? []) if (typeof tc.id === "string" && typeof tc.name === "string") toolOf.set(tc.id, tc.name);
+    const media = m.role === "tool" ? content?.result?.media : undefined;
+    if (!media || typeof media.kind !== "string" || typeof media.path !== "string" || typeof content?.toolCallId !== "string") continue;
+    out.push({ tool: toolOf.get(content.toolCallId) ?? "", kind: media.kind, name: win32.basename(media.path) });
+  }
+  return out;
+}
+
 export function joinAssistantText(messages: Array<{ role?: unknown; content?: unknown; messageId?: unknown }>): string {
   const parts: string[] = [];
   for (const m of messages) {

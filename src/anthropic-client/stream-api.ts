@@ -15,6 +15,7 @@ import { CLAUDE_SEARCH_TOOL, claudeSearchPlan } from "./server-side-search.js";
 import { newSseState, sseEvents } from "./stream-events.js";
 import { providerErrorFields, providerErrorFieldsOf } from "../provider-error.js";
 import { recordProviderUsage } from "../providers/usage-windows.js";
+import { keepAliveFor } from "./cache-keep-alive.js";
 
 const logger = createLogger("anthropic-client.stream-api");
 
@@ -146,6 +147,19 @@ function cachedPromptParts(options: StreamOptions, converted: AnthropicMessage[]
   };
 }
 
+/** The headers of a Messages request: the subscription's identity, or the API key's. */
+function requestHeaders(token: string, oauth: boolean, adaptive: boolean): Record<string, string> {
+  if (oauth) return buildOAuthHeaders(unwrapDirectOAuthToken(token));
+  return {
+    "Content-Type": "application/json",
+    "x-api-key": token,
+    "anthropic-version": ANTHROPIC_VERSION,
+    // interleaved-thinking is GA (auto-enabled) under adaptive thinking; the
+    // beta header is only meaningful for the legacy enabled-thinking models.
+    ...(adaptive ? {} : { "anthropic-beta": "interleaved-thinking-2025-05-14" }),
+  };
+}
+
 /** One POST to the Messages API. Every reply's headers say how much of the
  *  subscription's usage windows is spent, a refusal's included, and are kept
  *  for the theme overlay's gauge (providers/usage-windows.ts). */
@@ -201,16 +215,9 @@ export async function* streamViaAPI(options: StreamOptions): AsyncGenerator<Stre
   // rewrites the front of the prompt (deferred-tools.ts).
   const view = deferSearchLoads(resolvedModel, convertMessages(messages), tools, oauth ? toOAuthWireName : undefined);
 
-  let headers: Record<string, string> = oauth
-    ? buildOAuthHeaders(unwrapDirectOAuthToken(token))
-    : {
-        "Content-Type": "application/json",
-        "x-api-key": token,
-        "anthropic-version": ANTHROPIC_VERSION,
-        // interleaved-thinking is GA (auto-enabled) under adaptive thinking; the
-        // beta header is only meaningful for the legacy enabled-thinking models.
-        ...(adaptive ? {} : { "anthropic-beta": "interleaved-thinking-2025-05-14" }),
-      };
+  let headers = requestHeaders(token, oauth, adaptive);
+  // A person's chat: its cache is kept warm while they are away (cache-keep-alive.ts).
+  const warm = keepAliveFor(options, resolvedModel, oauth, requestCacheTtl(options, oauth));
 
   const body: Record<string, unknown> = {
     model: resolvedModel,
@@ -423,6 +430,7 @@ export async function* streamViaAPI(options: StreamOptions): AsyncGenerator<Stre
       const ratio = total > 0 ? read / total : 0;
       logger.debug(`[cache] model=${resolvedModel} read=${read} created=${cacheCreateTokens ?? 0} uncached=${inputTokens} hit-ratio=${(ratio * 100).toFixed(1)}%`);
     }
+    warm?.arm(body, headers, s);
     yield {
       type: "done", usage: { inputTokens, outputTokens, cacheReadTokens, cacheCreateTokens }, stopReason,
       ...(s.thinkingBlocks.length > 0 ? { thinkingBlocks: s.thinkingBlocks } : {}),

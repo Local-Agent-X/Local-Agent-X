@@ -199,6 +199,7 @@ function cacheFieldsOf(req: AnthropicTransportRequest) {
     systemTailInMessages: req.systemTailInMessages,
     ephemeralTailMessages: req.ephemeralTailMessages,
     cacheFrontierIndex: frontier >= 0 ? frontier : undefined,
+    keepCacheWarm: req.keepCacheWarm,
   };
 }
 

@@ -52,6 +52,9 @@ export interface AnthropicTransportRequest {
   /** Byte length of the stable prefix of systemPrompt — enables the
    *  two-block system cache split in anthropic-client/stream-api.ts. */
   systemStablePrefixLen?: number;
+  /** A person's chat: keep its prompt cache warm while they are away
+   *  (StreamOptions.keepCacheWarm). Needs sessionId. */
+  keepCacheWarm?: boolean;
   /** Mark the last message with a cache breakpoint (history-tier caching).
    *  Only useful when the system prompt is byte-stable across turns. */
   cacheConversation?: boolean;
@@ -207,6 +210,8 @@ export interface AnthropicAdapterOptions {
   effort?: AnthropicEffort;
   /** See AnthropicTransportRequest.systemStablePrefixLen. */
   systemStablePrefixLen?: number;
+  /** See AnthropicTransportRequest.keepCacheWarm. Only the chat runner sets it. */
+  keepCacheWarm?: boolean;
   /** See AnthropicTransportRequest.cacheConversation. Defaults to ON: an adapter's
    *  system prompt is fixed at construction and the instance is reused across the op's
    *  turns, and the volatile tail is excluded per turn (ephemeralTailMessages), so the

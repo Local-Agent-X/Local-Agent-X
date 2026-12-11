@@ -118,6 +118,10 @@ export interface StreamOptions {
    *  instead of rewriting it. Ignored when cacheConversation is off or the row
    *  is not below the main breakpoint. */
   cacheFrontierIndex?: number;
+  /** A person's chat (the chat runner): while they are away, the prompt cache
+   *  is kept from expiring (cache-keep-alive.ts). Needs sessionId. Direct-HTTP
+   *  path only: the CLI proxy sends no request this side could send again. */
+  keepCacheWarm?: boolean;
 }
 
 export interface AnthropicMessage {

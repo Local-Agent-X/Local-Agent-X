@@ -143,6 +143,7 @@ export class AnthropicAdapter implements Adapter {
       disableThinking: this.opts.disableThinking,
       effort: this.opts.effort,
       systemStablePrefixLen: this.opts.systemStablePrefixLen,
+      keepCacheWarm: this.opts.keepCacheWarm,
       cacheConversation: this.opts.cacheConversation ?? true,
       systemTailInMessages: this.opts.systemTailInMessages,
       // Per-turn, from the loop's own input — the digest row build-input.ts

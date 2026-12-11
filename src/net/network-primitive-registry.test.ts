@@ -42,6 +42,7 @@ const ENFORCEMENT_POINTS: readonly Registered[] = [
 /** The conversation goes to the user's chosen model by design. */
 const MODEL_PROVIDERS: readonly Registered[] = [
   { file: "src/anthropic-client/stream-api.ts", uses: ["outbound"], why: "the Anthropic Messages API, the configured provider" },
+  { file: "src/anthropic-client/cache-keep-alive.ts", uses: ["outbound"], why: "the same Anthropic Messages API: a chat's last request sent again with no reply, so its prompt cache does not expire" },
   { file: "src/codex-client/fetch-once.ts", uses: ["outbound"], why: "the ChatGPT/Codex backend, the configured provider" },
   { file: "src/canonical-loop/adapters/gemini-native-transport.ts", uses: ["outbound"], why: "the Gemini API, the configured provider" },
   { file: "src/providers/adapters/openai-http.ts", uses: ["outbound"], why: "an OpenAI-compatible provider endpoint the user configured" },

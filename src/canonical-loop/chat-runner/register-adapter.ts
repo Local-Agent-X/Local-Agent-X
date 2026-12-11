@@ -52,6 +52,9 @@ export async function registerAdapterForChat(
         // subscription token is resolvable; auto-falls back to the CLI proxy
         // otherwise. Sub-agents/builds omit this and stay on the CLI loop.
         preferDirectHttp: true,
+        // A person types into this chat, and may come back after the cache
+        // would have expired: it is kept warm meanwhile (cache-keep-alive.ts).
+        keepCacheWarm: true,
         // Split the system prompt into [stable | volatile] instead of shipping
         // one block. Computed HERE, inside the lazy factory, so it reflects the
         // final prompt: prepare-request appends learned-protocol/file-

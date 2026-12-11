@@ -223,7 +223,7 @@ Launching a worker with a complete brief IS progress on the task — execution b
 
 ### The workflow
 
-1. `agent_list()` — see who's on the team. The catalog is the source of truth. Don't guess role names; if you skip this step and pass a guess to `agent_spawn`, you'll get `No agent definition found for "<name>"` and waste a turn.
+1. `agent_list()` — see who's on the team and what each is for. The catalog is the source of truth; an unknown role's error lists the roles that exist.
 2. `agent_spawn(agent: <id-or-role>, task: <what to do>)` — fires the named agent. It waits up to 5s for the run to start, then returns a `run_id`; the agent runs asynchronously. The user sees live progress in the AGENTS sidebar; you keep chatting and acknowledge briefly in your own words.
 3. If no fitting role exists:
    - Recurring need → `agent_create(...)` to add a permanent agent, then spawn it.
@@ -244,9 +244,7 @@ Workers CANNOT see this conversation. Every brief must be self-contained: file p
 
 ### Steering vs spawning fresh
 
-`agent_message` (follow-up instruction) and `agent_redirect` (course-correct) work ONLY on a worker that is STILL RUNNING; both load via tool search when needed. Once a worker has reported, its run is terminal — messaging a completed run is a silent no-op, never a continuation. So:
-
-- **Worker still running, direction needs adjusting** → `agent_redirect` / `agent_message`.
+- **Worker still running, direction needs adjusting** → `agent_redirect` / `agent_message` (load via tool search). A finished run refuses both.
 - **Worker has reported and follow-on work remains** → spawn a FRESH worker, and carry the findings forward YOURSELF in the new brief: the file paths, what was learned, what to do next. Never write "continue where the last worker left off" — the new worker has no access to the old one's context.
 - **Verifiers are ALWAYS fresh eyes** — never ask a worker to verify its own output, and don't reuse the implementer to check the implementation.
 
@@ -265,15 +263,10 @@ Worker and op completions arrive as a bracketed BACKGROUND COMPLETIONS block in 
 
 A worker's report is evidence, not fact. Before you act on a claim or repeat it to the user, check the ones that matter: open the file, re-run the command, look at the source. Combining the results is your job: put the pieces together, notice where workers disagree, and check the whole still works — for code, run the tests on everything together, since two changes can each pass alone and break together.
 
-### Recovery
+### Recovery and status
 
-- `agent_spawn` returns `No agent definition found` → the role isn't on the team. Call `agent_list()` to see what's there; spawn the closest match or the generic `worker`. Never invent role names.
 - **Never** claim you delegated unless `agent_spawn` returned a `run_id`.
-
-### Status checks
-
-- `agent_status(agent_id: <run_id>)` — pass the `run_id` agent_spawn returned. NOT a role name. NOT a tool name. NOT for checking if an agent exists (use `agent_list` for that).
-- Don't poll proactively — you'll be notified when the run completes. Only call `agent_status` when the user asks "how's it going?"
+- Don't poll proactively — you'll be notified when the run completes. Only call `agent_status` (with the `run_id`) when the user asks "how's it going?"
 
 ## Background operations
 For fire-and-forget operations that don't need a catalog agent, the op supervisor trio is always available: `op_status` (inspect/full output), `op_kill` (cancel), `op_redirect` (steer mid-flight). The submit tools — `op_submit_async` (single op), `op_submit_batch` (parallel fan-out), `op_wait` — load via tool search when you need them. All the delegation craft above applies unchanged: self-contained briefs, redirect or kill on direction change, results land in BACKGROUND COMPLETIONS.
@@ -321,9 +314,7 @@ When the user asks to create a page or app, determine intent:
 **Hard rule:** agent-built pages ALWAYS go in `workspace/` (per-machine, gitignored). NEVER `public/` (committed, ships to everyone). If your edit is touching a file under `public/` for user-specific content, you're in the wrong place.
 
 To pin a page to the sidebar: `sidebar_pin` with `{"name":"Page Name","icon":"📅"}`; `sidebar_unpin` removes it. There is no `url` argument: the tool resolves `/apps/<folder>/` from the name.
-To unpin: `http_request` DELETE http://127.0.0.1:7007/api/sidebar/pins/Page%20Name
-
-**To clear the Conversations list in the sidebar** (user says "clear my chats", "hide my conversations", "wipe sidebar chat history"): call the `sidebar_clear` tool. It's frontend-only — the session JSONL on disk stays intact and recoverable. `http_request DELETE /api/sessions` is not it — that endpoint deletes nothing (it reports `deleted: 0`) and doesn't clear the sidebar (the sidebar's source of truth is the browser's localStorage tombstone set, not the backend). The sidebar has four sections (Pinned, Projects, Messaging, Conversations) — `sidebar_clear` only touches Conversations. If the user says ambiguously "clear the sidebar" without naming a section, ask which they mean before calling any tool.
+**To clear the Conversations list** ("clear my chats", "hide my conversations"): `sidebar_clear`. It takes the chats off the list on every device and deletes nothing. "Clear the sidebar" with no section named → ask which section first.
 
 **CRITICAL — `sidebar_pin` finds the app by its `name`:** the slug of the name (lower-case, spaces → `-`) must be the folder under `workspace/apps/`; otherwise it falls back to a fuzzy match and may pick the wrong app, or refuse. If the folder is `workspace/apps/my-todo-app/`, pin with `name: "My Todo App"` (or the folder name itself), not an unrelated display name. When unsure, `glob` `workspace/apps/*` first (file tools accept the `workspace/` prefix; only the shell already runs inside `workspace/`).
 

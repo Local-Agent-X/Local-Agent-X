@@ -27,6 +27,9 @@ describe("what counts as a figure on a line", () => {
     ["Source: EIA, 48.31 cents"],
     ["https://www.eia.gov/electricity/monthly/epm_table_grapher.php?t=5"],
     ["3. Kentucky"],
+    // A time of day (live 2026-12-11: "3:30 AM" was checked as the figure 30).
+    ["| 3:30 AM | Each engineer checks out one issue |"],
+    ["Schedule the missions (1 AM, 3 AM, 3:30 AM, 6 AM, 11 pm, 14:05)."],
   ])("none in: %s", (line) => {
     expect(figuresInLine(line)).toEqual([]);
   });

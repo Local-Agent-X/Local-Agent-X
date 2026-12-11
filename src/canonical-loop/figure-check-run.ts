@@ -20,7 +20,7 @@
 import type { Op } from "../ops/types.js";
 import type { FigureCheckScope, VerificationSubmitInput } from "./verification-spend.js";
 import { figureLine, inventoryFigures, routineSampleSize, spreadPick, type Figure } from "./figure-inventory.js";
-import { figureLedger, recordCheckedFigures } from "./figure-check-ledger.js";
+import { figureLedger, recordCheckedFigures, type FigureResult } from "./figure-check-ledger.js";
 import { expectFigureCheckRounds, figureCheckUpdate, type FigureCoverage } from "./figure-check-note.js";
 import { isMismatchRow, verificationReport, type VerificationVerdict } from "./session-bridge-extractors.js";
 import { submitVerificationOp } from "./verification-submit.js";
@@ -77,13 +77,14 @@ export async function planFigureCheck(deliverables: string[], scope: FigureCheck
     if (figures.length === 0) continue;
     if (total !== null) total += figures.length;
     const ledger = scope === "all" ? new Map<string, boolean>() : figureLedger(path);
-    const confirmed = figures.filter((f) => ledger.get(f.id) === true).length;
+    // Matched, or looked at and found to have no source: either way it was tried.
+    const tried = figures.filter((f) => ledger.get(f.id) === true || ledger.get(f.id) === "unverified").length;
     // A figure that did not match last time comes first: that is how a correction is proved.
     const failed = figures.filter((f) => ledger.get(f.id) === false);
     const open = [...failed, ...figures.filter((f) => !ledger.has(f.id))];
     // Every figure that did not match is in, however much is confirmed: after a
     // correction the routine re-check is its proof.
-    const want = scope === "routine" ? Math.max(failed.length, routineSampleSize(figures.length) - confirmed) : open.length;
+    const want = scope === "routine" ? Math.max(failed.length, routineSampleSize(figures.length) - tried) : open.length;
     for (const figure of spreadPick(open, want)) listed.push({ n: listed.length + 1, path, figure });
   }
   const batches: Batch[] = [];
@@ -95,11 +96,18 @@ export async function planFigureCheck(deliverables: string[], scope: FigureCheck
   return { batches, total, paths: deliverables };
 }
 
-/** The files' coverage as the ledger has it now. */
+/** The files' coverage as the ledger has it now: settled figures apart from
+ *  the ones no source could be found for. */
 function coverageOf(plan: FigureCheckPlan, unlistedChecked: number): FigureCoverage {
   let checked = unlistedChecked;
-  for (const path of plan.paths) checked += figureLedger(path).size;
-  return { checked, total: plan.total };
+  let unverified = 0;
+  for (const path of plan.paths) {
+    for (const r of figureLedger(path).values()) {
+      if (r === "unverified") unverified++;
+      else checked++;
+    }
+  }
+  return { checked, total: plan.total, ...(unverified ? { unverified } : {}) };
 }
 
 async function launch(run: Run): Promise<boolean> {
@@ -130,11 +138,12 @@ export async function startFigureCheck(input: VerificationSubmitInput): Promise<
   return started;
 }
 
-/** The figures a listed pass settled, by its table's # column: matched or not.
- *  A row marked unverified, or a figure with no row, settles nothing. */
-export function settledFigures(summary: string, listed: Listed[]): Map<Listed, boolean> {
+/** The figures a listed pass answered, by its table's # column: matched, not,
+ *  or "unverified" (the verifier found no source for it). A figure with no row,
+ *  or a match cell that says none of these, was not answered. */
+export function settledFigures(summary: string, listed: Listed[]): Map<Listed, FigureResult> {
   const byN = new Map(listed.map((l) => [l.n, l]));
-  const out = new Map<Listed, boolean>();
+  const out = new Map<Listed, FigureResult>();
   for (const line of summary.split(/\r?\n/)) {
     if (!line.includes("|")) continue;
     const cells = line.split("|").map((c) => c.replace(/[*_`]/g, "").trim()).filter(Boolean);
@@ -144,27 +153,29 @@ export function settledFigures(summary: string, listed: Listed[]): Map<Listed, b
     const verdict = (cells[cells.length - 1] ?? "").toLowerCase();
     if (isMismatchRow(line)) out.set(l, false);
     else if (/^(?:(?:yes|y|match|matches|true)\b|[✓✔✅])/u.test(verdict)) out.set(l, true);
+    else if (/^unverifi/.test(verdict)) out.set(l, "unverified");
   }
   return out;
 }
 
-function recordPass(batch: Batch, summary: string): { checked: number; mismatched: number } {
+function recordPass(batch: Batch, summary: string): { checked: number; mismatched: number; unverified: number } {
   const settled = settledFigures(summary, batch.listed);
   for (const path of batch.deliverables) {
     const results = new Map([...settled].filter(([l]) => l.path === path).map(([l, ok]) => [l.figure.id, ok]));
     recordCheckedFigures(path, results);
   }
   const values = [...settled.values()];
-  return { checked: values.length, mismatched: values.filter((ok) => !ok).length };
+  const unverified = values.filter((r) => r === "unverified").length;
+  return { checked: values.length - unverified, mismatched: values.filter((r) => r === false).length, unverified };
 }
 
 /** What a pass over an unlisted file checked: its table's rows, but only when
  *  its verdict says it checked them. An UNVERIFIABLE pass still writes a table
  *  (each value "unverified"), and live 2026-11-25 a pass that could not open a
  *  corrupted deck was counted as 59 figures checked and reported "they match". */
-function unlistedCounts(report: ReturnType<typeof verificationReport>): { checked: number; mismatched: number } {
+function unlistedCounts(report: ReturnType<typeof verificationReport>): { checked: number; mismatched: number; unverified: number } {
   const checkedIt = report.verdict === "CONFIRMED" || report.verdict === "DISCREPANCIES";
-  return checkedIt ? { checked: report.checked, mismatched: report.mismatched } : { checked: 0, mismatched: 0 };
+  return checkedIt ? { checked: report.checked, mismatched: report.mismatched, unverified: 0 } : { checked: 0, mismatched: 0, unverified: 0 };
 }
 
 function outcomeOf(run: Run): FigureCheckOutcome {

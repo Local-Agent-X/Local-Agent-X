@@ -113,12 +113,31 @@ describe("a run of several passes", () => {
     expect([...ledger.values()].filter((ok) => !ok)).toHaveLength(1);
   });
 
-  it("a figure marked unverified settles nothing, and the note's count says so", async () => {
+  it("a figure marked unverified settles nothing, and the note counts it apart", async () => {
     const path = report(5);
     await startFigureCheck({ parentOp, sessionId: "s-partial", deliverables: [path] });
     const [pass] = passes.submitted;
     const outcome = await figureBatchEnded(pass.id, verdictFor(pass.figures!, "yes", { 1: "unverified", 2: "unverified" }));
-    expect(outcome).toEqual(expect.objectContaining({ verdict: "CONFIRMED", checked: 3, coverage: { checked: 3, total: 5 } }));
+    expect(outcome).toEqual(expect.objectContaining({ verdict: "CONFIRMED", checked: 3, coverage: { checked: 3, total: 5, unverified: 2 } }));
+  });
+
+  // Live 2026-12-11: a plan's own targets (30 tasks, 300-line diffs) went out,
+  // eight of nine came back "unverified", and the note said "Checked 1 of 13
+  // figures … they match". The rest does not send them out again.
+  it("the rest skips a figure found to have no source; all takes it again", async () => {
+    const path = report(10);
+    recordCheckedFigures(path, new Map<string, boolean | "unverified">([["s1#1", true], ["s2#1", "unverified"], ["s3#1", "unverified"]]));
+    const rest = (await planFigureCheck([path], "rest")).batches.flatMap((b) => b.listed.map((l) => l.figure.id));
+    expect(rest).toHaveLength(7);
+    expect(rest).not.toContain("s2#1");
+    expect((await planFigureCheck([path], "all")).batches.flatMap((b) => b.listed)).toHaveLength(10);
+  });
+
+  it("an unverified answer never overwrites a figure that did not match", () => {
+    const path = report(3);
+    recordCheckedFigures(path, new Map([["s1#1", false]]));
+    recordCheckedFigures(path, new Map<string, boolean | "unverified">([["s1#1", "unverified"], ["s2#1", "unverified"]]));
+    expect(figureLedger(path)).toEqual(new Map<string, boolean | "unverified">([["s1#1", false], ["s2#1", "unverified"]]));
   });
 
   // Live 2026-11-25: a deck a correction had corrupted could not be listed, its
@@ -146,6 +165,6 @@ describe("reading a pass's table", () => {
     const listed = [1, 2, 3, 4].map((n) => ({ n, path: "p", figure: { id: `f${n}`, where: "", value: "", context: "" } }));
     const table = ["| # | value | a | b | match? |", "|---|", "| #1 | x | 1 | 1 | ✅ |", "| **#2** | x | 1 | 2 | No |", "| 3 | x | 1 | ? | unverified |"].join("\n");
     const settled = settledFigures(table, listed);
-    expect([...settled].map(([l, ok]) => [l.n, ok])).toEqual([[1, true], [2, false]]);
+    expect([...settled].map(([l, ok]) => [l.n, ok])).toEqual([[1, true], [2, false], [3, "unverified"]]);
   });
 });

@@ -77,10 +77,19 @@ describe("how much of the figures the note says were checked", () => {
     [{ checked: 16, total: 40 }, "Checked 16 of 40 figures in deck.pptx against their sources: they match. Ask me to check the rest."],
     [{ checked: 40, total: 40 }, "Checked all 40 figures in deck.pptx against their sources: they match."],
     [{ checked: 6, total: null }, "Checked 6 figures in deck.pptx against their sources: they match."],
+    [{ checked: 1, total: 13, unverified: 8 }, "Checked 1 of 13 figures in deck.pptx against their sources: it matches. 8 others have no source to check them against. Ask me to check the rest."],
+    [{ checked: 3, total: 4, unverified: 1 }, "Checked 3 of 4 figures in deck.pptx against their sources: they match. 1 other has no source to check it against."],
+    [{ checked: 0, total: 9, unverified: 9 }, "None of the 9 figures looked at in deck.pptx has a source to check it against."],
   ])("confirmed, %o", (coverage, text) => {
     figureCheckStarted("chat-c", ["C:/work/deck.pptx"], true);
     figureCheckUpdate("chat-c", "confirmed", 0, coverage);
     expect(saved("chat-c").at(-1)?.text).toBe(text);
+  });
+
+  it("a check that found no source for any figure says so, not that it could not run", () => {
+    figureCheckStarted("chat-u", ["C:/work/plan.md"], true);
+    figureCheckUpdate("chat-u", "unchecked", 0, { checked: 0, total: 13, unverified: 9 });
+    expect(saved("chat-u").at(-1)?.text).toBe("None of the 9 figures looked at in plan.md has a source to check it against. Ask me to check the rest.");
   });
 
   it("a correction keeps the count it started with, and says what is left", () => {

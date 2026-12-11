@@ -108,9 +108,24 @@ function plural(n: number, word: string): string {
 
 const capitalized = (s: string) => s[0].toUpperCase() + s.slice(1);
 
-/** How much of the files' figures a check covered: `checked` looked at so far,
- *  of `total` listed (null when a file's figures could not be listed). */
-export interface FigureCoverage { checked: number; total: number | null }
+/** How much of the files' figures a check covered: `checked` settled so far
+ *  (matched or not), of `total` listed (null when a file's figures could not be
+ *  listed); `unverified` looked at with no source found, counted apart so a
+ *  plan's own targets are not reported as matching (2026-12-11). */
+export interface FigureCoverage { checked: number; total: number | null; unverified?: number }
+
+/** Figures that were neither checked nor found to have no source. */
+function anyLeft(c: FigureCoverage | undefined): boolean {
+  return !!c && c.total !== null && c.checked + (c.unverified ?? 0) < c.total;
+}
+
+/** " 8 others have no source to check them against." */
+function unverifiedTail(c: FigureCoverage | undefined, others: boolean): string {
+  const u = c?.unverified ?? 0;
+  if (!u) return "";
+  const who = others ? `${u} other${u === 1 ? "" : "s"}` : plural(u, "figure");
+  return ` ${who} ${u === 1 ? "has" : "have"} no source to check ${u === 1 ? "it" : "them"} against.`;
+}
 
 /** "Checked 16 of 40 figures", "Checked all 40 figures", "Checked 6 figures". */
 function checkedPhrase(c: FigureCoverage): string {
@@ -120,7 +135,12 @@ function checkedPhrase(c: FigureCoverage): string {
 
 /** After a correction or mismatch, what is still unchecked. */
 function restTail(c: FigureCoverage | undefined): string {
-  return c && c.total !== null && c.checked < c.total ? ` ${c.checked} of ${plural(c.total, "figure")} checked so far; ask me to check the rest.` : "";
+  return c && anyLeft(c) ? ` ${c.checked} of ${plural(c.total!, "figure")} checked so far; ask me to check the rest.` : "";
+}
+
+/** "None of the 9 figures looked at in plan.md has a source to check it against." */
+function noSource(n: number, where: string): string {
+  return n === 1 ? `The figure looked at${where} has no source to check it against.` : `None of the ${n} figures looked at${where} has a source to check it against.`;
 }
 
 function textFor(status: FigureCheckStatus, mismatched: number, files: string[], beforeDone: boolean, coverage?: FigureCoverage): string {
@@ -134,11 +154,15 @@ function textFor(status: FigureCheckStatus, mismatched: number, files: string[],
     case "confirmed": {
       // Listed and found to hold none (figure-check-run.ts planFigureCheck).
       if (coverage && coverage.total === 0) return `No figures${where} to check against their sources.`;
+      const rest = anyLeft(coverage) ? " Ask me to check the rest." : "";
+      if (coverage && coverage.checked === 0 && coverage.unverified) return `${noSource(coverage.unverified, where)}${rest}`;
       if (!coverage || coverage.checked === 0) return `Checked the figures${where} against their sources: they match.`;
-      const rest = coverage.total !== null && coverage.checked < coverage.total ? " Ask me to check the rest." : "";
-      return `${checkedPhrase(coverage)}${where} against their sources: they match.${rest}`;
+      const verb = coverage.checked === 1 ? "it matches" : "they match";
+      return `${checkedPhrase(coverage)}${where} against their sources: ${verb}.${unverifiedTail(coverage, true)}${rest}`;
     }
-    case "unchecked": return `Couldn't check the figures${where} against their sources.`;
+    case "unchecked":
+      if (coverage?.unverified && coverage.checked === 0) return `${noSource(coverage.unverified, where)}${anyLeft(coverage) ? " Ask me to check the rest." : ""}`;
+      return `Couldn't check the figures${where} against their sources.`;
   }
 }
 

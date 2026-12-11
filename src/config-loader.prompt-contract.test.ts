@@ -45,17 +45,16 @@ describe("supervisor prompt contract — Delegation section", () => {
     expect(section).toContain("guaranteed failures");
   });
 
-  it("scopes steering (agent_message / agent_redirect) to STILL-RUNNING workers only", () => {
+  it("scopes steering (agent_redirect / agent_message) to running workers", () => {
+    // The handler refuses words put to a finished run
+    // (agency/handler-finished-run-words.test.ts), so the prompt only routes.
     const section = delegationSection();
-    expect(section).toMatch(
-      /`agent_message`[^\n]*`agent_redirect`[^\n]*ONLY on a worker that is STILL RUNNING/,
-    );
-    expect(section).toContain("messaging a completed run is a silent no-op");
+    expect(section).toMatch(/still running[^\n]*`agent_redirect` \/ `agent_message`[^\n]*A finished run refuses both/);
   });
 
   it("mandates spawning FRESH after a worker reports (terminal runs never continue)", () => {
     const section = delegationSection();
-    expect(section).toContain("Once a worker has reported, its run is terminal");
+    expect(section).toContain("Worker has reported and follow-on work remains");
     expect(section).toContain("spawn a FRESH worker");
     expect(section).toContain('Never write "continue where the last worker left off"');
   });

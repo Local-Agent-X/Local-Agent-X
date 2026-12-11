@@ -38,7 +38,7 @@ export function createHandlerTools(): ToolDefinition[] {
           handler.redirectAgent(String(args.agent_id), String(args.instruction), wordsFrom(args));
           return ok(`Agent ${args.agent_id} redirected to: ${args.instruction}`);
         } catch (e) {
-          return err(`Failed to redirect agent: ${String(e)}`);
+          return err(`Failed to redirect agent: ${e instanceof Error ? e.message : String(e)}`);
         }
       },
     },
@@ -213,7 +213,7 @@ export function createHandlerTools(): ToolDefinition[] {
           handler.messageAgent(String(args.agent_id), String(args.message), wordsFrom(args));
           return ok(`Message sent to ${args.agent_id}.`);
         } catch (e) {
-          return err(`Failed to message agent: ${String(e)}`);
+          return err(`Failed to message agent: ${e instanceof Error ? e.message : String(e)}`);
         }
       },
     },

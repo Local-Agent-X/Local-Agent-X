@@ -13,7 +13,7 @@ code lines (comments and blank lines are free; tiers, not raw counts, so trivial
 *Oversized*: non-test files over 350 code lines and functions (`file#function`) over 100 of
 their own — the source-hygiene caps; each is held at its size in `.code-size-ratchet`.
 
-**Totals:** 84 top-level dirs · 84 live · 0 with no live importer · 2480 non-test source files · 49 oversized · 297 nearing the size cap.
+**Totals:** 84 top-level dirs · 84 live · 0 with no live importer · 2481 non-test source files · 49 oversized · 298 nearing the size cap.
 
 ## Live directories (by how wired-in they are)
 
@@ -28,7 +28,7 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/workspace/` | 106 | 4 | M |  |
 | `src/util/` | 101 | 5 | S |  |
 | `src/providers/` | 90 | 31 | L | 1 |
-| `src/memory/` | 78 | 168 | XL | 1 |
+| `src/memory/` | 79 | 168 | XL | 1 |
 | `src/data-lineage/` | 70 | 12 | L |  |
 | `src/agency/` | 60 | 45 | XL |  |
 | `src/browser/` | 60 | 101 | XL | 4 |
@@ -63,7 +63,7 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/anthropic-client/` | 16 | 25 | L | 1 |
 | `src/routes/` | 16 | 137 | XL | 12 |
 | `src/app-renderer/` | 15 | 7 | M | 1 |
-| `src/sync/` | 14 | 28 | L |  |
+| `src/sync/` | 14 | 29 | L |  |
 | `src/agent-loop/` | 13 | 1 | S |  |
 | `src/auto-build/` | 13 | 101 | XL |  |
 | `src/app-scaffold/` | 12 | 7 | M |  |
@@ -599,6 +599,7 @@ job. Comments are free: never cut them to fit.
 - `src/server/bridge-media-forward.ts#forwardBridgeMedia` — 60+ own code lines (cap 100)
 - `src/server/workspace-app-serving.ts#serveWorkspaceApp` — 60+ own code lines (cap 100)
 - `src/sync/facts-sync.ts#db.transaction:callback` — 60+ own code lines (cap 100)
+- `src/sync/pull-files/pull-memory.ts#pullMemoryDir` — 60+ own code lines (cap 100)
 - `src/tool-execution/arg-repair.ts#coerceArgs` — 60+ own code lines (cap 100)
 - `src/tool-execution/arg-repair.ts#repairJson` — 60+ own code lines (cap 100)
 - `src/tool-execution/unnamed-delete-preauth.ts#preauthorizeUnnamedDeletes` — 60+ own code lines (cap 100)

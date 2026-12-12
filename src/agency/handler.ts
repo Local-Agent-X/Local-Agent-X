@@ -18,6 +18,7 @@ import type { Op } from "../ops/types.js";
 import type { RootStarter } from "../ops/op-starter.js";
 import { createLogger } from "../logger.js";
 import { formatAgentDisplayName } from "./agent-display-name.js";
+import { registerRunningWorkersProbe } from "./running-workers.js";
 
 const logger = createLogger("agency.handler");
 import type {
@@ -63,6 +64,7 @@ export class Handler {
 
   constructor() {
     this.messageBus = new AgencyMessageBus();
+    registerRunningWorkersProbe((parentSessionId) => this.hasRunningWorkersFor(parentSessionId));
   }
 
   static getInstance(): Handler {

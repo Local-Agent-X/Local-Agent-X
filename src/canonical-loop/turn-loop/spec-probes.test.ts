@@ -91,6 +91,14 @@ describe("classifyProbeRun — the anti-false-nag validity filter", () => {
     expect(classifyProbeRun("error", "Acceptance test failed: Only URLs with a scheme in: file, data, and node are supported by the default ESM loader. On Windows, absolute paths must be valid file:// URLs. Received protocol 'c:'")).toBe("invalid");
   });
 
+  it("a probe tsx/esbuild could not parse is INVALID, not a behavioral miss", () => {
+    // The exact shape from rounding-policy on qwen4 (scoreboard 2026-12-11).
+    const live = "node:internal/modules/run_main:107\n    triggerUncaughtException(\n    ^\nError: Parse error C:\\p\\src\\billing\\.lax-probe-0d00f28a.mjs:34:13\n    at o (file:///C:/x/node_modules/tsx/dist/index.mjs:11:1059) {\n  idx: 1270\n}";
+    expect(classifyProbeRun("error", live)).toBe("invalid");
+    expect(invalidCause(live)).toBe("Error: Parse error C:\\p\\src\\billing\\.lax-probe-0d00f28a.mjs:34:13");
+    expect(classifyProbeRun("error", "Error: Transform failed with 1 error:\n.lax-probe.mjs:3:4: ERROR: Expected \";\"")).toBe("invalid");
+  });
+
   it("environmental (timeout/blocked/aborted) is never a spec miss", () => {
     expect(classifyProbeRun("timeout", "Command timed out after 30s.")).toBe("invalid");
     expect(classifyProbeRun("blocked", "sandbox denied")).toBe("invalid");

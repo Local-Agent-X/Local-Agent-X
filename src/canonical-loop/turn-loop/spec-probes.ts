@@ -85,8 +85,13 @@ export function _resetSpecProbeState(): void {
 // these to INVALID is deliberate: a mis-guessed probe must degrade to silence,
 // never false-red-nag a correct implementation. AssertionError is intentionally
 // absent — that is the one signal we DO treat as a genuine behavioral miss.
+// tsx reports a file it cannot parse as "Parse error <file>:<line>:<col>" (and
+// esbuild as "Transform failed"), not SyntaxError. Read as red, a probe the
+// author wrote unparseable told the model its correct code had a behavioral
+// bug, twice, and the model spent its remaining 4 minutes hunting it
+// (rounding-policy on qwen4, scoreboard 2026-12-11).
 const PROBE_INVALID_RE =
-  /\b(ModuleNotFoundError|ImportError|No module named|SyntaxError|IndentationError|TabError|NameError|AttributeError|TypeError|ReferenceError|ERR_MODULE_NOT_FOUND|ERR_UNKNOWN_FILE_EXTENSION|ERR_UNSUPPORTED_[A-Z_]+|Cannot find module|command not found|not found|No such file|ENOENT|Permission denied|Aborted)\b|Only URLs with a scheme|must be valid file:\/\/ URLs|Received protocol '/i;
+  /\b(Parse error|Transform failed|ModuleNotFoundError|ImportError|No module named|SyntaxError|IndentationError|TabError|NameError|AttributeError|TypeError|ReferenceError|ERR_MODULE_NOT_FOUND|ERR_UNKNOWN_FILE_EXTENSION|ERR_UNSUPPORTED_[A-Z_]+|Cannot find module|command not found|not found|No such file|ENOENT|Permission denied|Aborted)\b|Only URLs with a scheme|must be valid file:\/\/ URLs|Received protocol '/i;
 
 const EXT: Record<ProbeLanguage, string> = { python: "py", node: "mjs", shell: "sh" };
 // `python3 -B`: never write .pyc. Co-locating the probe next to the solution
@@ -273,15 +278,15 @@ function truncateHead(text: string, limit: number): string {
 
 function formatProbeFailureForAgent(probe: OracleProbe, output: string): string {
   return (
-    `STOP — an acceptance check derived from the task spec FAILED against your code.\n\n` +
+    `An acceptance check derived from the task spec failed against your code.\n\n` +
     `Before accepting "done", the harness wrote a ${probe.language} check straight from the task ` +
-    `description — WITHOUT seeing your implementation — and ran it. Your code executed but produced ` +
-    `the wrong result on a case the spec requires:\n\n` +
+    `description — WITHOUT seeing your implementation — and ran it. It failed with:\n\n` +
     "```\n" + truncateHead(output.trim(), NUDGE_BODY_LIMIT) + "\n```\n\n" +
-    `This is a behavioral bug, not a compile error — the code runs but does the wrong thing. Re-read ` +
-    `the spec for the behavior this case exercises and fix the logic. The check ran outside your ` +
-    `workspace and is already gone, so there is no test file to edit or delete — the only way past ` +
-    `this is to make the code correct.`
+    `Re-read the spec for the behavior this case exercises. If your code gets it wrong, fix the logic. ` +
+    `The check was written without seeing your code, so it can also be the one that is wrong (an ` +
+    `invented value, a guessed signature): if the spec's own words support what your code does, say ` +
+    `so in one sentence with the spec text and finish; do not change correct code to fit a guess. ` +
+    `The check ran outside your workspace and is already gone, so there is no test file to edit or delete.`
   );
 }
 

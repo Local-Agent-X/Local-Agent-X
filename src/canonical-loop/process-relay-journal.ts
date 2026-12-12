@@ -13,7 +13,10 @@ import { dirname, join } from "node:path";
 import { ensureDurableDirectory, fsyncDirectory, writeFileDurably } from "../persistence/durable-directory.js";
 import { readRelayAcknowledgements, writeRelayAcknowledgements } from "./process-relay-acks.js";
 import { opDir } from "../ops/event-log.js";
-import { readOp, tryWithOpLock } from "../ops/op-store.js";
+// The op's write lock: a relay write may not be skipped, so it waits as long as
+// any other op write would (a 500 ms try-lock here failed whole runs under load).
+import { readOp, tryWithOpLock, withOpLock } from "../ops/op-store.js";
+import { forgetVerifiedRelayJournal, readVerifiedRelayJournal, type VerifiedRelayJournal } from "./process-relay-journal-read.js";
 import { readCanonicalEvents } from "./store.js";
 import {
   processClaimMatches,
@@ -207,6 +210,7 @@ export function cleanupCompletedProcessRelay(opId: string): boolean {
       return record.targets.some(target => !acknowledged.has(target));
     }))) return false;
     for (const state of states) {
+      forgetVerifiedRelayJournal(state.journalPath);
       rmSync(state.journalPath);
       rmSync(state.ackPath);
     }
@@ -224,26 +228,8 @@ function readGeneration(path: string): ProcessRelayGenerationState {
   return { sealedGeneration, records, acknowledgements, journalPath: path, ackPath: ackPath(opId, generationId) };
 }
 
-function readJournal(path: string): {
-  sealedGeneration: SealedProcessRelayGeneration;
-  records: ProcessRelayRecord[];
-} {
-  const raw = readFileSync(path, "utf8");
-  if (!raw.endsWith("\n")) throw new Error("partial process relay journal tail");
-  const lines = raw.split("\n").filter(Boolean);
-  if (lines.length === 0) throw new Error("empty process relay journal");
-  const sealedGeneration = verifyRelayGeneration(JSON.parse(lines[0]));
-  if (path !== journalPath(sealedGeneration.generation.opId, sealedGeneration.generation.generationId)) {
-    throw new Error("process relay generation path mismatch");
-  }
-  const records: ProcessRelayRecord[] = [];
-  let previousMac = sealedGeneration.mac;
-  for (let index = 1; index < lines.length; index++) {
-    const record = verifyRelayRecord(JSON.parse(lines[index]), sealedGeneration.generation, index, previousMac);
-    records.push(record);
-    previousMac = record.mac;
-  }
-  return { sealedGeneration, records };
+function readJournal(path: string): VerifiedRelayJournal {
+  return readVerifiedRelayJournal(path, sealed => journalPath(sealed.generation.opId, sealed.generation.generationId));
 }
 
 function repairRelayCrashArtifacts(opId: string, directory: string): void {
@@ -303,11 +289,6 @@ function assertCurrentGeneration(claim: ExecutionOwnerClaim, sessionId: string):
 function appendAndFlush(path: string, content: string): void {
   const fd = openSync(path, "a", 0o600);
   try { writeFileSync(fd, content, "utf8"); fsyncSync(fd); } finally { closeSync(fd); }
-}
-function withOpLock<T>(opId: string, fn: () => T): T {
-  const result = tryWithOpLock(opId, fn);
-  if (!result.acquired) throw new Error("process relay operation lock is busy");
-  return result.value;
 }
 
 function sameGenerationIdentity(

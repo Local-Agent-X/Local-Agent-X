@@ -29,10 +29,11 @@ export function readRelayAcknowledgements(
   records: readonly ProcessRelayRecord[],
 ): Map<number, Set<ProcessRelayTarget>> {
   const acknowledgements = new Map<number, Set<ProcessRelayTarget>>();
+  const byCursor = new Map(records.map(record => [record.cursor, record]));
   for (const [cursorText, targets] of Object.entries(readAckState(path, generationId).acknowledgements)) {
     if (!/^[1-9]\d*$/.test(cursorText)) throw new Error("process relay acknowledgement is ambiguous");
     const cursor = Number(cursorText);
-    const record = records.find(candidate => candidate.cursor === cursor);
+    const record = byCursor.get(cursor);
     if (!record || !Number.isSafeInteger(cursor) || targets.some(target => !record.targets.includes(target))) {
       throw new Error("process relay acknowledgement is ambiguous");
     }

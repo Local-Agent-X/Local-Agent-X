@@ -13,7 +13,7 @@ code lines (comments and blank lines are free; tiers, not raw counts, so trivial
 *Oversized*: non-test files over 350 code lines and functions (`file#function`) over 100 of
 their own — the source-hygiene caps; each is held at its size in `.code-size-ratchet`.
 
-**Totals:** 84 top-level dirs · 84 live · 0 with no live importer · 2484 non-test source files · 49 oversized · 297 nearing the size cap.
+**Totals:** 84 top-level dirs · 84 live · 0 with no live importer · 2485 non-test source files · 49 oversized · 297 nearing the size cap.
 
 ## Live directories (by how wired-in they are)
 
@@ -24,7 +24,7 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/tools/` | 189 | 285 | XL | 5 |
 | `src/tool-execution/` | 136 | 99 | XL | 2 |
 | `src/session/` | 132 | 19 | L |  |
-| `src/canonical-loop/` | 108 | 321 | XL | 6 |
+| `src/canonical-loop/` | 108 | 322 | XL | 6 |
 | `src/workspace/` | 106 | 4 | M |  |
 | `src/util/` | 101 | 5 | S |  |
 | `src/providers/` | 90 | 31 | L | 1 |
@@ -360,7 +360,6 @@ job. Comments are free: never cut them to fit.
 - `src/auto-build/agents/chunk-runner.ts` — 300+ code lines (cap 350)
 - `src/autopilot/loop.ts` — 300+ code lines (cap 350)
 - `src/canonical-loop/process-execution-backend.ts` — 300+ code lines (cap 350)
-- `src/canonical-loop/process-relay-journal.ts` — 300+ code lines (cap 350)
 - `src/canonical-loop/scheduler.ts` — 300+ code lines (cap 350)
 - `src/local-runtimes/certification-runner.ts` — 300+ code lines (cap 350)
 - `src/mcp-client/index.ts` — 300+ code lines (cap 350)
@@ -383,6 +382,7 @@ job. Comments are free: never cut them to fit.
 - `src/auto-build/finish-gates/run.ts` — 280+ code lines (cap 350)
 - `src/browser/runtime.ts` — 280+ code lines (cap 350)
 - `src/canonical-loop/chat-runner/event-pump.ts` — 280+ code lines (cap 350)
+- `src/canonical-loop/process-relay-journal.ts` — 280+ code lines (cap 350)
 - `src/memory/index-facts-mutate.ts` — 280+ code lines (cap 350)
 - `src/protocols/builder.ts` — 280+ code lines (cap 350)
 - `src/server/bootstrap-services.ts` — 280+ code lines (cap 350)

@@ -188,6 +188,30 @@ process.exit(0);
       .toEqual(["canonical-core"]);
   });
 
+  it("waits out another process holding the op lock instead of failing the run's write", async () => {
+    // A worker died on 2026-12-12 with "process relay operation lock is busy":
+    // the relay gave up after 500 ms while the server held the lock acknowledging.
+    const { claim, sessionId } = fixture("lock-wait");
+    initializeProcessRelayJournal(claim, sessionId);
+    const held = join(dataDir, `${claim.opId}.held`);
+    const script = join(dataDir, `${claim.opId}-holder.mjs`);
+    writeFileSync(script, `
+import { writeFileSync } from "node:fs";
+import { tryWithOpLock } from ${JSON.stringify(new URL("../src/ops/op-store.ts", import.meta.url).href)};
+const wait = new Int32Array(new SharedArrayBuffer(4));
+tryWithOpLock(process.argv[2], () => { writeFileSync(process.argv[3], "held"); Atomics.wait(wait, 0, 0, 1500); });
+process.exit(0);
+`, "utf8");
+    const env = { ...process.env, LAX_DATA_DIR: dataDir, LAX_AUDIT_KEY: "process-relay-test-key" };
+    const holder = childExit(spawn(process.execPath, ["--import", import.meta.resolve("tsx"), script, claim.opId, held], { env, stdio: "pipe" }));
+    while (!existsSync(held)) await new Promise(resolve => setTimeout(resolve, 10));
+    const started = Date.now();
+    const notice = appendProcessRelayRecord(claim, sessionId, "stream-chunk", { delta: "after the wait" });
+    expect(Date.now() - started).toBeGreaterThan(500);
+    expect(notice.cursor).toBe(1);
+    expect(await holder).toBe(0);
+  }, 30_000);
+
   it("replays old generations before replacements and cleans up only fully acknowledged tails", () => {
     const first = fixture("generations", 1);
     initializeProcessRelayJournal(first.claim, first.sessionId);

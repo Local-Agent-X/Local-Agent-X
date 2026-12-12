@@ -6,10 +6,15 @@
 import type { ParsedConversation } from "../conversation/parsers.js";
 import type { LocalSkillFolder } from "../protocols/skills-install-local.js";
 
-export const SOURCE_AGENTS = ["hermes", "openclaw"] as const;
+export const SOURCE_AGENTS = ["hermes", "openclaw", "claude-code", "codex-cli"] as const;
 export type SourceAgent = (typeof SOURCE_AGENTS)[number];
 
-export const AGENT_LABEL: Record<SourceAgent, string> = { hermes: "Hermes Agent", openclaw: "OpenClaw" };
+export const AGENT_LABEL: Record<SourceAgent, string> = {
+  hermes: "Hermes Agent",
+  openclaw: "OpenClaw",
+  "claude-code": "Claude Code",
+  "codex-cli": "OpenAI Codex",
+};
 
 /** The parts a user can ask for on their own ("just my skills"). */
 export const MIGRATION_PARTS = ["memories", "chats", "skills", "schedules"] as const;

@@ -182,12 +182,17 @@ export async function indexChunksIdempotent(
   };
 }
 
+/** True when the conversation is already imported. Given `messageCount`, an
+ *  import that recorded fewer messages does not count: the conversation grew
+ *  since (a coding session that was resumed), so it is indexed again in place. */
 export function isConversationIngested(
   db: InstanceType<typeof Database>,
-  conversationId: string
+  conversationId: string,
+  messageCount?: number
 ): boolean {
-  const row = db.prepare("SELECT 1 FROM conversation_ingest_log WHERE conversation_id = ?").get(conversationId);
-  return !!row;
+  const row = db.prepare("SELECT message_count FROM conversation_ingest_log WHERE conversation_id = ?").get(conversationId) as { message_count: number | null } | undefined;
+  if (!row) return false;
+  return messageCount === undefined || (row.message_count ?? 0) >= messageCount;
 }
 
 export function markConversationIngested(

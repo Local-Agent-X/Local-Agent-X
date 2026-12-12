@@ -7,6 +7,7 @@
 
 import { createHash } from "node:crypto";
 import { isOpenClawSessionHeader, parseOpenClawSession } from "./parsers-agents.js";
+import { codexEntryShape, parseClaudeCode, parseCodexCLI } from "./parsers-coding-agents.js";
 
 // ── Types ──
 
@@ -32,18 +33,7 @@ export type ConversationFormat =
 
 export function detectFormat(content: string, ext: string): ConversationFormat {
   const trimmed = content.trim();
-  if (ext === ".jsonl" || (trimmed.startsWith("{") && trimmed.includes("\n{"))) {
-    // JSONL — check for Claude Code or Codex patterns
-    const firstLine = trimmed.split("\n")[0];
-    try {
-      const obj = JSON.parse(firstLine);
-      if (obj.type === "session_meta") return "codex-cli";
-      if (obj.type === "human" || obj.type === "assistant" || obj.type === "user") return "claude-code";
-      if (obj.type === "event_msg") return "codex-cli";
-      if (isOpenClawSessionHeader(obj)) return "openclaw";
-    } catch {}
-    return "unknown";
-  }
+  if (ext === ".jsonl" || (trimmed.startsWith("{") && trimmed.includes("\n{"))) return detectJsonlFormat(trimmed);
 
   if (ext === ".json" || trimmed.startsWith("[") || trimmed.startsWith("{")) {
     try {
@@ -65,6 +55,25 @@ export function detectFormat(content: string, ext: string): ConversationFormat {
   return "unknown";
 }
 
+/** Records read to tell a JSONL format apart. A current Claude Code transcript
+ *  opens with bookkeeping records (queue operations, titles, request routes),
+ *  so its first message can sit several lines in. */
+const JSONL_SNIFF_LINES = 50;
+
+function detectJsonlFormat(trimmed: string): ConversationFormat {
+  const lines = trimmed.split("\n", JSONL_SNIFF_LINES);
+  let claudeCode = false;
+  for (const [i, line] of lines.entries()) {
+    let obj: any;
+    try { obj = JSON.parse(line); } catch { continue; }
+    if (!obj || typeof obj !== "object") continue;
+    if (obj.type === "session_meta" || codexEntryShape(obj)) return "codex-cli";
+    if (i === 0 && isOpenClawSessionHeader(obj)) return "openclaw";
+    if (obj.type === "human" || obj.type === "assistant" || obj.type === "user") claudeCode = true;
+  }
+  return claudeCode ? "claude-code" : "unknown";
+}
+
 // ── Main Parser ──
 
 export function parseExportFile(content: string, ext: string): ParsedConversation[] {
@@ -72,8 +81,8 @@ export function parseExportFile(content: string, ext: string): ParsedConversatio
   switch (format) {
     case "chatgpt": return parseChatGPT(JSON.parse(content));
     case "claude-ai": return parseClaudeAI(JSON.parse(content));
-    case "claude-code": return parseClaudeCode(content);
-    case "codex-cli": return parseCodexCLI(content);
+    case "claude-code": return parseClaudeCode(content, contentId(content));
+    case "codex-cli": return parseCodexCLI(content, contentId(content));
     case "openclaw": return parseOpenClawSession(content);
     case "slack": return parseSlack(JSON.parse(content));
     case "generic-json": return parseGenericJSON(JSON.parse(content));
@@ -190,51 +199,6 @@ function parseClaudeAIMessages(msgs: any[], providedId?: string, title?: string)
   return { id: conversationId("claude-ai", messages, providedId), title: title || "Claude.ai conversation", messages, source: "claude-ai" };
 }
 
-// ── Claude Code Parser (JSONL) ──
-
-function parseClaudeCode(content: string): ParsedConversation[] {
-  const lines = content.trim().split("\n").filter(l => l.trim());
-  const messages: ParsedMessage[] = [];
-
-  for (const line of lines) {
-    try {
-      const entry = JSON.parse(line);
-      if (!entry || typeof entry !== "object") continue;
-      const type = entry.type;
-      const text = extractContent(entry.message?.content || entry.content);
-      if (!text) continue;
-      if (type === "human" || type === "user") messages.push({ role: "user", content: text });
-      else if (type === "assistant") messages.push({ role: "assistant", content: text });
-    } catch { /* skip malformed lines */ }
-  }
-
-  if (messages.length < 2) return [];
-  return [{ id: conversationId("claude-code", messages), title: "Claude Code session", messages, source: "claude-code" }];
-}
-
-// ── OpenAI Codex CLI Parser (JSONL) ──
-
-function parseCodexCLI(content: string): ParsedConversation[] {
-  const lines = content.trim().split("\n").filter(l => l.trim());
-  const messages: ParsedMessage[] = [];
-
-  for (const line of lines) {
-    try {
-      const entry = JSON.parse(line);
-      if (entry?.type !== "event_msg") continue;
-      const payload = entry.payload;
-      if (!payload || typeof payload.message !== "string") continue;
-      const text = payload.message.trim();
-      if (!text) continue;
-      if (payload.type === "user_message") messages.push({ role: "user", content: text });
-      else if (payload.type === "agent_message") messages.push({ role: "assistant", content: text });
-    } catch { /* skip */ }
-  }
-
-  if (messages.length < 2) return [];
-  return [{ id: conversationId("codex-cli", messages), title: "Codex CLI session", messages, source: "codex-cli" }];
-}
-
 // ── Slack Parser ──
 
 function parseSlack(data: unknown): ParsedConversation[] {
@@ -316,6 +280,11 @@ function parsePlainText(content: string): ParsedConversation[] {
 // conversation-level skip is keyed on this id) and distinct conversations
 // don't collide. Replaces Date.now() ids (re-imports duplicated) and constant
 // fallbacks like "claude-ai-single" (different conversations collided).
+/** A file's id when it names no session of its own. */
+function contentId(content: string): string {
+  return createHash("sha256").update(content).digest("hex").slice(0, 16);
+}
+
 function conversationId(source: string, messages: ParsedMessage[], providedId?: string | null): string {
   const given = providedId == null ? "" : String(providedId).trim();
   if (given) return given;

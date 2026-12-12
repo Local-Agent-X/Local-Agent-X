@@ -13,7 +13,7 @@ code lines (comments and blank lines are free; tiers, not raw counts, so trivial
 *Oversized*: non-test files over 350 code lines and functions (`file#function`) over 100 of
 their own — the source-hygiene caps; each is held at its size in `.code-size-ratchet`.
 
-**Totals:** 84 top-level dirs · 84 live · 0 with no live importer · 2471 non-test source files · 49 oversized · 296 nearing the size cap.
+**Totals:** 84 top-level dirs · 84 live · 0 with no live importer · 2474 non-test source files · 49 oversized · 296 nearing the size cap.
 
 ## Live directories (by how wired-in they are)
 
@@ -44,10 +44,10 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/autonomy/` | 32 | 7 | M |  |
 | `src/context-manager/` | 32 | 19 | M |  |
 | `src/context/` | 28 | 12 | M |  |
+| `src/protocols/` | 28 | 52 | XL |  |
 | `src/agent-request/` | 27 | 20 | L | 1 |
 | `src/app-runtime/` | 27 | 14 | L |  |
 | `src/classifiers/` | 26 | 18 | L |  |
-| `src/protocols/` | 26 | 52 | XL |  |
 | `src/sandbox/` | 26 | 19 | L |  |
 | `src/server/` *(entrypoint)* | 26 | 87 | XL | 2 |
 | `src/desktop-contract/` | 25 | 12 | M |  |
@@ -75,11 +75,11 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/plugin-system/` | 10 | 12 | L |  |
 | `src/android/` | 9 | 8 | M |  |
 | `src/bridge-voice/` | 9 | 6 | M |  |
+| `src/conversation/` | 9 | 5 | M |  |
 | `src/messaging-bridge/` | 9 | 4 | S |  |
 | `src/screen-stream/` | 9 | 12 | L |  |
 | `src/autopilot/` | 8 | 14 | L | 1 |
 | `src/telegram-bridge/` | 8 | 6 | M |  |
-| `src/conversation/` | 7 | 4 | M |  |
 | `src/holdout/` | 7 | 3 | S |  |
 | `src/rooms/` | 7 | 4 | M |  |
 | `src/credentials/` | 6 | 1 | S |  |
@@ -100,7 +100,7 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/skins/` | 3 | 8 | M |  |
 | `src/llm-dispatch/` | 2 | 3 | M |  |
 | `src/manifest-generator/` | 2 | 8 | M |  |
-| `src/agent-migration/` | 1 | 9 | M |  |
+| `src/agent-migration/` | 1 | 11 | M |  |
 | `src/pricing/` | 1 | 1 | S |  |
 | `src/usage-report/` | 1 | 3 | S |  |
 

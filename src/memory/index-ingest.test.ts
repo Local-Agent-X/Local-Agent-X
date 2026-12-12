@@ -136,3 +136,15 @@ describe("indexChunksIdempotent — overlapping re-indexes of one path", () => {
     expect(rows).toHaveLength(1);
   });
 });
+
+describe("isConversationIngested — a conversation that grew is imported again", () => {
+  it("counts as imported only when the recorded import held at least as many messages", () => {
+    expect(memory.isConversationIngested("claude-code-s1")).toBe(false);
+    memory.markConversationIngested("claude-code-s1", "a session", 0, 4, "claude-code");
+    expect(memory.isConversationIngested("claude-code-s1")).toBe(true);
+    expect(memory.isConversationIngested("claude-code-s1", 4)).toBe(true);
+    expect(memory.isConversationIngested("claude-code-s1", 3)).toBe(true);
+    // Resumed since: six messages now, four imported.
+    expect(memory.isConversationIngested("claude-code-s1", 6)).toBe(false);
+  });
+});

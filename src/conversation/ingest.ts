@@ -234,7 +234,7 @@ async function indexConversations(
   for (const convo of conversations) {
     try {
       // Skip already-ingested conversations
-      if (memory.isConversationIngested(convo.id)) {
+      if (memory.isConversationIngested(convo.id, convo.messages.length)) {
         result.skipped++;
         progress.skipped++;
         onProgress?.(progress);

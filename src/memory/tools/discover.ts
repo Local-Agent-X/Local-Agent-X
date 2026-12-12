@@ -12,6 +12,7 @@ export function createDiscoverTool(_memory: MemoryIndex) {
       "identifies files that look like conversation exports or memory databases, and returns " +
       "ranked candidates. Read-only — does not import or modify anything. " +
       "Use this when the user asks to import memories from another tool by name. " +
+      "Claude Code, OpenAI Codex, Hermes and OpenClaw are not found here: use migrate_agent for them. " +
       "Then call memory_ingest with the chosen path to commit.",
     parameters: {
       type: "object",

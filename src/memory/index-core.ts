@@ -283,8 +283,8 @@ export class MemoryIndex extends MemoryFactsBase {
     };
   }
 
-  isConversationIngested(conversationId: string): boolean {
-    return Ingest.isConversationIngested(this.db, conversationId);
+  isConversationIngested(conversationId: string, messageCount?: number): boolean {
+    return Ingest.isConversationIngested(this.db, conversationId, messageCount);
   }
 
   markConversationIngested(conversationId: string, title: string, createTime: number, messageCount: number, sourceFormat: string): void {

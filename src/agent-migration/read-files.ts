@@ -4,7 +4,7 @@
  * them by name, so a reader cannot open one by mistake).
  */
 import { createHash } from "node:crypto";
-import { lstatSync, readFileSync, readdirSync } from "node:fs";
+import { createReadStream, lstatSync, readFileSync, readdirSync } from "node:fs";
 import { createRequire } from "node:module";
 import type { ParsedConversation } from "../conversation/parsers.js";
 import { AGENT_LABEL, type SourceAgent } from "./types.js";
@@ -29,6 +29,35 @@ export function readText(path: string): string | null {
   const stat = lstatSync(path, { throwIfNoEntry: false });
   if (!stat?.isFile() || stat.size > MAX_TEXT_BYTES) return null;
   try { return readFileSync(path, "utf-8"); } catch { return null; }
+}
+
+/**
+ * The records of a JSONL file, read a chunk at a time so a transcript of
+ * hundreds of megabytes is never held whole and the server keeps answering
+ * while it is read. `mayHold` sees each raw line first: one it rejects is
+ * skipped without being parsed. Links, the files that hold keys and sign-ins,
+ * and malformed lines yield nothing; a read error ends the file with a throw.
+ */
+export async function* jsonlRecords(path: string, mayHold?: (line: string) => boolean): AsyncGenerator<Record<string, unknown>> {
+  if (SECRET_FILE.test(path) || !isFile(path)) return;
+  const parse = (line: string): Record<string, unknown> | null => {
+    if (!line.trim() || (mayHold && !mayHold(line))) return null;
+    try {
+      const entry = JSON.parse(line);
+      return entry && typeof entry === "object" ? (entry as Record<string, unknown>) : null;
+    } catch { return null; } // a torn last line or a malformed record
+  };
+  let rest = "";
+  for await (const chunk of createReadStream(path, { encoding: "utf-8" })) {
+    const lines = (rest + (chunk as string)).split("\n");
+    rest = lines.pop() ?? "";
+    for (const line of lines) {
+      const entry = parse(line);
+      if (entry) yield entry;
+    }
+  }
+  const last = parse(rest);
+  if (last) yield last;
 }
 
 export function readJson(path: string): unknown {

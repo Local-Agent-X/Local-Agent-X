@@ -3,6 +3,8 @@
  * override variable, then the places it installs to by default.
  */
 import { homedir } from "node:os";
+import { claudeCodeHomes, looksLikeClaudeCode, readClaudeCode } from "./claude-code.js";
+import { codexHomes, looksLikeCodex, readCodex } from "./codex.js";
 import { hermesHomes, looksLikeHermes, readHermes } from "./hermes.js";
 import { looksLikeOpenClaw, openClawHomes, readOpenClaw } from "./openclaw.js";
 import { isDir } from "./read-files.js";
@@ -16,6 +18,8 @@ const LAYOUT: Record<SourceAgent, {
 }> = {
   hermes: { homes: hermesHomes, looksLike: looksLikeHermes },
   openclaw: { homes: openClawHomes, looksLike: looksLikeOpenClaw },
+  "claude-code": { homes: claudeCodeHomes, looksLike: looksLikeClaudeCode },
+  "codex-cli": { homes: codexHomes, looksLike: looksLikeCodex },
 };
 
 /** The folders checked for `agent` (or for every known app), for the "nothing found" answer. */
@@ -48,6 +52,13 @@ export function findInstalls(
   return found;
 }
 
-export function readInstall(found: FoundInstall, home = homedir()): MigrationBundle {
-  return found.agent === "hermes" ? readHermes(found.root) : readOpenClaw(found.root, home);
+/** Reads the install. Coding agents' transcripts are streamed, so reading a
+ *  large history keeps the server answering. */
+export async function readInstall(found: FoundInstall, home = homedir()): Promise<MigrationBundle> {
+  switch (found.agent) {
+    case "hermes": return readHermes(found.root);
+    case "openclaw": return readOpenClaw(found.root, home);
+    case "claude-code": return readClaudeCode(found.root);
+    case "codex-cli": return readCodex(found.root, home);
+  }
 }

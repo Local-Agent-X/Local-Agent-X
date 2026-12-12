@@ -9,7 +9,8 @@ export function createIngestTool(memory: MemoryIndex) {
     description:
       "Ingest conversation history from exported chat files into long-term memory. " +
       "Supports ChatGPT, Claude.ai, Claude Code, OpenAI Codex CLI, Slack, and generic JSON. " +
-      "Auto-detects format. Incremental — skips already-ingested conversations.",
+      "Auto-detects format. Incremental — skips already-ingested conversations. " +
+      "For Claude Code, OpenAI Codex, Hermes or OpenClaw data on this computer use migrate_agent instead: it reads the whole app (memory notes, every session, skills).",
     parameters: {
       type: "object",
       properties: {

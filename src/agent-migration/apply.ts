@@ -42,7 +42,7 @@ export interface MigrationOutcome {
 }
 
 export function planMigration(bundle: MigrationBundle, deps: MigrationDeps, parts: ReadonlySet<MigrationPart>): MigrationPlan {
-  const fresh = (list: ParsedConversation[]) => list.filter((c) => !deps.memory.isConversationIngested(c.id));
+  const fresh = (list: ParsedConversation[]) => list.filter((c) => !deps.memory.isConversationIngested(c.id, c.messages.length));
   const docs = parts.has("memories") ? bundle.memoryDocs : [];
   const chats = parts.has("chats") ? bundle.chats : [];
   const memoryDocs = fresh(docs);

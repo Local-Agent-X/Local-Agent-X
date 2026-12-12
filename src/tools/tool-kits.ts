@@ -106,6 +106,39 @@ export function withShellCompanions(tools: readonly string[]): string[] {
   return [...tools, ...companions.filter((name) => !has.has(name))];
 }
 
+/** The kinds of job the harness hands a worker it starts itself
+ *  (docs/proposals/harness-worker-kinds.md). The chat names the kind; the
+ *  harness owns the tools. The team templates (template-defaults.ts) are a
+ *  team's roster, not these: on 2026-12-11 four spawned Coders borrowed the
+ *  team Coder and lacked what the shell's own refusals sent them to. */
+export type WorkerKind = "research" | "code" | "review" | "read-only";
+
+/** What a worker kind holds from its first call (`tools`), and what its job
+ *  may load later (`reach`), each call still judged by the gates. */
+export interface WorkerKit {
+  tools: readonly string[];
+  reach: readonly string[];
+}
+
+/** What a job that changes code reaches beyond its files: the office file a
+ *  deliverable is, the phone a build is tested on, the API a build talks to.
+ *  The build workers' reach (ops/tools/delegated-toolset.ts BUILD_REACH_TOOLS)
+ *  is this set. */
+export const CODE_WORKER_REACH: readonly string[] = selectTools({ tags: ["office-doc", "device", "http-api"] });
+
+/** Each kind's kit. A kind with the shell holds every tool the shell's
+ *  refusals name, or declares in worker-kits.test.ts why it does not. */
+export const WORKER_KITS: Readonly<Record<WorkerKind, WorkerKit>> = {
+  // Reads and searches the web and the workspace, and writes its notes.
+  research: { tools: [...toolsTagged("file-read", "file-search", "web-search", "web-read"), "write"], reach: toolsTagged("office-doc") },
+  // The coding kit and the long-running commands a test suite or a dev server
+  // needs: a full suite outlives the bash timeout, which sends it to process_start.
+  code: { tools: [...CODING_KIT, ...toolsTagged("process")], reach: CODE_WORKER_REACH },
+  // Shows a break with probes it may then remove, and runs the branch's suite.
+  review: { tools: [...REVIEW_KIT, ...toolsTagged("file-delete", "process")], reach: [] },
+  "read-only": { tools: toolsTagged("file-read", "file-search"), reach: [] },
+};
+
 /** The Office umbrella tools (each covers create/edit/read actions). A worker
  *  delegated a deck/doc/sheet/pdf task needs them: its bash is denied in a
  *  delegated session, so without these it has no route to the file at all. */

@@ -24,7 +24,7 @@ import type { ToolDefinition } from "../../types.js";
 import { resolveToolsForRequest, unifiedRegistry } from "../../tools/tool-search.js";
 import { WORKTREE_REQUIRED_TOOLS } from "../../security/layer/types.js";
 import { toolsTagged } from "../../tool-registry.js";
-import { selectTools } from "../../tools/tool-kits.js";
+import { CODE_WORKER_REACH, selectTools } from "../../tools/tool-kits.js";
 import type { OpLane } from "../types.js";
 
 /** Lanes a delegated op can be scheduled on (OpLane minus the agent_spawn lane). */
@@ -80,7 +80,7 @@ export const BUILD_MUTATION_TOOLS: readonly string[] = selectTools({
  * Each call still passes the delegated gate, and one that needs a person is
  * parked in the user's inbox (tool-execution/deferred-call.ts).
  */
-export const BUILD_REACH_TOOLS: readonly string[] = selectTools({ tags: ["office-doc", "device", "http-api"] });
+export const BUILD_REACH_TOOLS: readonly string[] = CODE_WORKER_REACH;
 
 /**
  * Tools a delegated worker must NEVER receive, regardless of what the

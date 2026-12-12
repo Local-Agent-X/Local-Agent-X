@@ -27,6 +27,7 @@ import {
 import { Handler } from "../src/agency/handler.js";
 import { EventBus } from "../src/event-bus.js";
 import type { AgentDefinition } from "../src/agents/types.js";
+import { runToolNames } from "../src/server/handler-events.js";
 
 const TEST_DEF: AgentDefinition = {
   id: "builtin-test-runner",
@@ -113,6 +114,24 @@ describe("invokeDefinition — routes through registered canonical-loop driver",
     expect(r2!.success).toBe(true);
     expect(r2!.result).toBe("driver-done");
     expect(r2!.tokens).toBe(7);
+  });
+
+  // 2026-12-11: four spawned Coders were told "use delete_file" and
+  // "use process_start" by the shell and held neither. The request carries
+  // them, and the driver builds the run from the request, not the template's
+  // saved list (runToolNames).
+  it("a run with the shell is handed the tools the shell's refusals name, and the driver keeps them", async () => {
+    let received: AgentRunDriverRequest | null = null;
+    registerAgentRunDriver(async (req) => { received = req; return { result: "", success: true }; });
+    invokeDefinition({ ...TEST_DEF, allowedTools: ["read", "write", "edit", "bash"] }, "code something", {});
+    await waitFor(() => received !== null);
+    for (const tool of ["delete_file", "restore_file", "process_start", "process_status", "process_kill"]) {
+      expect(received!.tools).toContain(tool);
+    }
+    const savedTemplate = { allowedTools: ["read", "write", "edit", "bash"] };
+    expect(runToolNames(savedTemplate, received!.tools)).toEqual(received!.tools);
+    expect(runToolNames(savedTemplate, [])).toEqual(savedTemplate.allowedTools);
+    expect(runToolNames(null, undefined)).toBeUndefined();
   });
 
   // Regression (2026-07-01 auto-build chunk 1): the chunk worker's project

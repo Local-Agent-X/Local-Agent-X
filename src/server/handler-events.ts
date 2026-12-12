@@ -160,14 +160,16 @@ function identityBlockFor(
     `Use agent_whoami with agentId="${template.id}" to see your full status and assigned issues.\n--- END IDENTITY ---\n`;
 }
 
-/** The names a run's tool list is built from. A personal agent's run brings
- *  its own (its starting tools and its connectors', agents/personal-runs.ts):
- *  its template lists only what it started with. Any other template's list is
- *  the template's, and an agent with no template gets the invocation's. */
-function runToolNames(template: { allowedTools?: string[]; personal?: unknown } | null, invocationTools: string[] | undefined): string[] | undefined {
-  const invoked = invocationTools && invocationTools.length > 0 ? invocationTools : undefined;
-  if (template?.personal && invoked) return invoked;
-  return template?.allowedTools && template.allowedTools.length > 0 ? template.allowedTools : invoked;
+/** The names a run's tool list is built from: the invocation's, which
+ *  agents/invoke.ts built from the template's own list with the project gate,
+ *  the caller's narrowing and the shell's companions applied (a personal
+ *  agent's brings its connectors', agents/personal-runs.ts). The template's
+ *  saved list is only the fallback. Taking it first dropped all of that for
+ *  every templated run: four spawned Coders on 2026-12-11 had no delete_file
+ *  though invoke had added it. */
+export function runToolNames(template: { allowedTools?: string[] } | null, invocationTools: string[] | undefined): string[] | undefined {
+  if (invocationTools && invocationTools.length > 0) return invocationTools;
+  return template?.allowedTools && template.allowedTools.length > 0 ? template.allowedTools : undefined;
 }
 
 /** The tools of `tools` this session may hold: all of them, except in a

@@ -88,7 +88,7 @@ const WAY_OUT: Record<CommandRule["category"], string> = {
   persistence: "There is no shell path for this: tell the user what needs doing and why.",
   "inline-program": "Write the program to a file with the write tool and run the file (perl script.pl).",
   background: "To keep a server or watcher running, start it with the process_start tool: it stays up, " +
-    "process_status reads its output, and process_stop ends it.",
+    "process_status reads its output, and process_kill ends it.",
   credential: "There is no shell path for this: tell the user what needs doing and why.",
   "local-server": "LAX already serves every workspace file: open http://127.0.0.1:<LAX's port>/files/<its path inside the workspace> " +
     "in the browser tool (a write or edit names the exact address). For a project, start its own dev server (its dev script) with process_start.",

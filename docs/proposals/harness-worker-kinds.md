@@ -1,0 +1,142 @@
+# Harness worker kinds
+
+Status: in progress, 2026-12-11. Chunk 1 built (the kits and the refusal test).
+
+## Problem
+
+When the chat agent hands work to a worker, it borrows a **team template**
+(Coder, Researcher, ...) built for an organization's roster. Those templates
+were never designed or maintained as harness workers:
+
+- `agent_spawn` only runs a catalog entry; "inline ad-hoc spawns are not
+  supported". The run's tools are the template's **saved copy** in
+  `~/.lax/agent-templates.json`, frozen at first run, and a spawn can only
+  narrow them.
+- Saved copies drift from the code. On the owner's machine, 2026-12-11:
+  Researcher has no `web_search`; Worker lacks `delete_file`, `restore_file`,
+  `review_changes`, `structural_search`, `bulk_replace`; Manager and CEO lack
+  `work_note` / `agent_escalate` / `agent_create`.
+- The Coder's code default never had `delete_file` or the process tools, so
+  the shell's own refusals ("use delete_file", "use process_start") sent four
+  spawned coders to tools they did not hold. Commit 124cc84b4 patched that for
+  every run with the shell (`withShellCompanions`), but the cause is the path.
+
+The harness's own workers are fine: the build chunk runners, the self-edit
+surgeon and the app builder take kits from `src/tools/tool-kits.ts`
+(`CODING_KIT`, `REVIEW_KIT`, `BUILDER_KIT`), fixed in one place with dated
+reasons. `op_submit_async` workers get `src/ops/tools/delegated-toolset.ts`,
+but off the build lane they are read-only. So there is no harness path for
+"code on a branch of this repo", and the chat used the team Coder.
+
+## Proposal
+
+The chat chooses **what kind of job** it delegates; the harness owns **which
+tools** that job gets. Team templates go back to teams.
+
+### 1. Worker kinds, one owner
+
+`WORKER_KITS` in `src/tools/tool-kits.ts` defines each kind's tools once,
+beside the kits the build workers use:
+
+| Kind | Tools | Workspace | Result |
+|---|---|---|---|
+| `research` | file read/search, web search/read, write notes | workspace only | report |
+| `code` | `CODING_KIT` + process + step list | own worktree, always | merged when the harness's tests show nothing broke, else the branch is kept |
+| `review` | `REVIEW_KIT` + process; writes only to a probe folder | the branch under review | verdict with evidence |
+| `read-only` | file read/search | as given | report |
+
+Each kind also fixes its prompt (the execution rules in
+`server/handler-events.ts`), its turn cap, and its model default: the calling
+chat's model unless the call names one.
+
+### 2. One entry
+
+`agent_spawn` takes `kind` as an alternative to `agent`. It already has what
+a worker needs: `work_dir` and worktree isolation, `touches` claims, `model`,
+and (since 124cc84b4) the wake when the last worker ends. `op_submit_async`'s
+read-only lanes fold into `research` / `read-only` in a later step, so there is
+one way to delegate.
+
+### 3. Reach without bloat
+
+Every schema is re-sent on every model call, so kits stay small (this matters
+most for Qwen 4). A kind lists the tools its job may reach through
+`tool_search`, like `BUILD_REACH_TOOLS` does for build workers; each call
+still passes the delegated gate. The model never writes its own tool list.
+
+### 4. Refusals only name tools the run holds
+
+A test over every kind: every alternative a refusal names (`delete_file`,
+`process_start`, `write`/`edit`, `bulk_replace`) is in every kind that can hit
+that refusal. Today `canonical-loop/unavailable-tool-hint.ts` notices the
+mismatch at run time and only appends "Not available in this run".
+
+### 5. Team templates stay for teams
+
+- `agent_spawn`'s description sends harness work to `kind`; `agent` is for a
+  named agent the user hired or asked for.
+- Built-in templates pick up tools their code default gains, recorded per
+  template (`defaultToolsSeen`) so a tool the user removed stays removed. This
+  replaces the one-off migrations in `agent-store/template-store.ts`.
+
+## Owner decisions (2026-12-11)
+
+1. **A `code` branch merges when the harness's own test run says nothing
+   broke; otherwise it is kept and reported.**
+   - The harness runs the project's tests on the branch, never the worker's
+     claim that they pass.
+   - Compared against the base: it merges when no test that passed on the
+     base fails on the branch. An absolute "all green" never merges a repo
+     whose base is already red (66 failing on LAX's main, 2026-12-11).
+   - No test command in the project: no merge; the branch is kept and the
+     report says why.
+   - The report says what the green covered and what it did not ("214 passed,
+     0 newly failing; not checked: how the page looks").
+   - LAX's own repo is the live app: work on it keeps the self_edit rules
+     (protected files held for the owner).
+   Reason: for an owner who cannot read a diff, "you merge" is not a check;
+   they press the button. The check has to be the harness's.
+2. **Every merge can be undone, and every undo can be redone.**
+   - Undo is a `git revert`, never a reset: nothing is deleted, the work
+     stays in history and on the worker's branch.
+   - Redo reverts the revert, putting the work back as it was. After an undo
+     the button becomes Redo, and the merge's history shows both.
+   - Undo names what it takes out before it runs ("removes the scoreboard,
+     9 files, merged at 9:14; you can redo it"), one confirmation.
+   - Undo refuses when later work builds on the change, and says why,
+     instead of breaking that work.
+3. **Every `code` branch is reviewed by default, before the merge gate.** The
+   reviewer is the same model in a fresh session: its value is a read not
+   anchored on the writer's reasoning, not a different model (a smaller one
+   misses things; a larger one costs on every branch). Another provider is an
+   option. It looks for what tests miss: a weakened test, scope creep, the
+   wrong approach that passes, a change to the check that judges it. Findings
+   go back to the code worker at most twice; then the work is parked with
+   notes. The owner can turn review off. Only `code` is reviewed: `research`
+   produces a report, whose numbers the existing figures check already
+   verifies, and `review` / `read-only` change nothing.
+4. **The chat uses a team template only when the user names one;** harness
+   work uses kinds.
+5. **`research` reaches the web by default,** under the web-access mode that
+   already governs egress.
+
+## Chunks
+
+1. Done: `WORKER_KITS` with the four kinds, and `src/tools/worker-kits.test.ts`,
+   which reads every string in the shell's refusal sources and fails when one
+   names a tool that does not exist (it found `process_stop`) or one a kind
+   with the shell neither holds nor declines with a reason. Found on the way:
+   a templated run took its tools from the saved template, not from the list
+   `agents/invoke.ts` built, so 124cc84b4's shell companions never reached
+   one (`runToolNames`, server/handler-events.ts).
+2. `agent_spawn` `kind` parameter, prompt and turn cap per kind; tool
+   descriptions updated; `docs:generated`.
+3. `code` merge gate (decision 1): harness test run against the base, merge
+   or keep, honest report. Then undo/redo of a merge (decision 2), then the
+   opt-in review loop (decision 3).
+4. Built-in template tool refresh (section 5), replacing the one-off
+   migrations.
+5. Fold `op_submit_async`'s read-only lanes into kinds.
+6. Eval: rerun Primal's Phase 1 brief (four coders on branches) on Claude,
+   Codex, Grok and Qwen 4; pass = no blocked self-cleanup, the chat wakes
+   once, branches reported, no false merge.

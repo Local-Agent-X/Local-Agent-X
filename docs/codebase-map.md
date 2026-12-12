@@ -13,7 +13,7 @@ code lines (comments and blank lines are free; tiers, not raw counts, so trivial
 *Oversized*: non-test files over 350 code lines and functions (`file#function`) over 100 of
 their own — the source-hygiene caps; each is held at its size in `.code-size-ratchet`.
 
-**Totals:** 84 top-level dirs · 84 live · 0 with no live importer · 2490 non-test source files · 49 oversized · 297 nearing the size cap.
+**Totals:** 84 top-level dirs · 84 live · 0 with no live importer · 2492 non-test source files · 49 oversized · 298 nearing the size cap.
 
 ## Live directories (by how wired-in they are)
 
@@ -77,7 +77,7 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/bridge-voice/` | 9 | 6 | M |  |
 | `src/conversation/` | 9 | 5 | M |  |
 | `src/messaging-bridge/` | 9 | 4 | S |  |
-| `src/screen-stream/` | 9 | 12 | L |  |
+| `src/screen-stream/` | 9 | 14 | L |  |
 | `src/autopilot/` | 8 | 14 | L | 1 |
 | `src/telegram-bridge/` | 8 | 6 | M |  |
 | `src/holdout/` | 7 | 3 | S |  |
@@ -385,6 +385,7 @@ job. Comments are free: never cut them to fit.
 - `src/canonical-loop/process-relay-journal.ts` — 280+ code lines (cap 350)
 - `src/memory/index-facts-mutate.ts` — 280+ code lines (cap 350)
 - `src/protocols/builder.ts` — 280+ code lines (cap 350)
+- `src/screen-stream/session.ts` — 280+ code lines (cap 350)
 - `src/server/bootstrap-services.ts` — 280+ code lines (cap 350)
 - `src/test-suite.ts` — 280+ code lines (cap 350)
 - `src/tool-execution/pre-dispatch.ts` — 280+ code lines (cap 350)

@@ -19,6 +19,9 @@ import {
 import { ScreenPeer, type IceServerConfig, type ControlTransport } from "./peer.js";
 import { startCapture, type CaptureHandle } from "./ffmpeg-capture.js";
 import { StreamQuality } from "./stream-quality.js";
+import { startTier } from "./bitrate-ladder.js";
+import { PacketPacer } from "./packet-pacer.js";
+import { StreamStats } from "./stream-stats.js";
 import {
   buildOffer,
   buildIce,
@@ -92,6 +95,9 @@ export class ScreenSession {
   /** Steps the bitrate by the phone's reports; lives as long as the peer, so what it
    *  learned about the link carries over when the live view is reopened. */
   private quality: StreamQuality | null = null;
+  /** The open live view's packet pacer and log lines (packet-pacer.ts, stream-stats.ts). */
+  private pacer: PacketPacer | null = null;
+  private stats: StreamStats | null = null;
   /** Remote-control injector — exists only while a session is live. */
   private input: ScreenInputController | null = null;
   /** Debounced focus probe + last reported editable state (deduped to the phone). */
@@ -251,13 +257,13 @@ export class ScreenSession {
         extraChannels,
       );
       this.peer = peer;
-      const quality = new StreamQuality((kbps) => this.restartCapture(kbps));
-      this.quality = quality;
+      // Made at the first live view, once the route is known (beginCapture).
+      this.quality = null;
       peer.onStreamReport((report) => {
-        if (this.capture) quality.report(report);
+        if (this.capture) this.quality?.report(report);
       });
       peer.onKeyframeRequest(() => {
-        if (this.capture) quality.keyframeRequested();
+        if (this.capture) this.quality?.keyframeRequested();
       });
 
       // Tailnet (deferCapture=false): start ffmpeg now, exactly as before. Broker
@@ -278,7 +284,15 @@ export class ScreenSession {
     if (this.capture || !this.peer) return;
     const peer = this.peer;
 
-    this.startEncoder(peer, rtcId, monitor, this.quality?.bitrateKbps);
+    const route = peer.route();
+    this.quality ??= new StreamQuality((kbps) => this.restartCapture(kbps), Date.now, startTier(route.onLan));
+    const kbps = this.quality.bitrateKbps;
+    const pacer = new PacketPacer(kbps, (packet) => peer.writeRtp(packet));
+    this.pacer = pacer;
+    this.stats = new StreamStats(route.label, () => pacer.takeCounts());
+    this.quality.watch(this.stats);
+    logger.info(`[screen-stream] live view opened over ${route.label} at ${kbps} kbps`);
+    this.startEncoder(peer, rtcId, monitor, kbps);
 
     // Arm remote control for this session + tell the phone how many monitors
     // exist (so it offers swipe-between-screens only when there's more than one).
@@ -290,12 +304,15 @@ export class ScreenSession {
   }
 
   /** Start ffmpeg feeding `peer`'s track as a new stream (see ScreenPeer.startNewStream). */
-  private startEncoder(peer: ScreenPeer, rtcId: string, monitor: number | undefined, bitrateKbps: number | undefined): void {
+  private startEncoder(peer: ScreenPeer, rtcId: string, monitor: number | undefined, bitrateKbps: number): void {
+    const pacer = this.pacer;
+    pacer?.discardQueued();
+    pacer?.setBitrate(bitrateKbps);
     peer.startNewStream();
     this.captureTarget = { rtcId, ...(monitor !== undefined ? { monitor } : {}) };
     this.capture = startCapture(
-      { monitor, rtpPort: this.allocatePort(), ...(bitrateKbps !== undefined ? { bitrateKbps } : {}) },
-      (packet) => peer.writeRtp(packet),
+      { monitor, rtpPort: this.allocatePort(), bitrateKbps },
+      (packet) => (pacer ? pacer.push(packet) : peer.writeRtp(packet)),
       (message) => this.apply({ kind: "fail", rtcId, message }),
     );
   }
@@ -320,6 +337,11 @@ export class ScreenSession {
     }
     this.capture = null;
     this.captureTarget = null;
+    if (this.stats) this.stats.end(this.quality?.bitrateKbps ?? 0);
+    this.quality?.watch(null);
+    this.stats = null;
+    this.pacer?.stop();
+    this.pacer = null;
     this.input = null;
     if (this.focusTimer) {
       clearTimeout(this.focusTimer);

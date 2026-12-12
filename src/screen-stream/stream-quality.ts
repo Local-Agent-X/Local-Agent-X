@@ -6,6 +6,7 @@
 // Pure over an injected restart and clock, so the policy tests without ffmpeg.
 
 import { BitrateLadder, type StreamReport } from "./bitrate-ladder.js";
+import type { StreamStats } from "./stream-stats.js";
 import { createLogger } from "../logger.js";
 
 const logger = createLogger("screen-stream.quality");
@@ -18,12 +19,15 @@ const KEYFRAME_RESTART_MIN_MS = 3000;
 export class StreamQuality {
   private readonly ladder: BitrateLadder;
   private lastRestartAt = Number.NEGATIVE_INFINITY;
+  /** The open live view's stats, if one is open (stream-stats.ts). */
+  private stats: StreamStats | null = null;
 
   constructor(
     private readonly restart: (bitrateKbps: number) => void,
     private readonly now: () => number = Date.now,
+    startTier = 0,
   ) {
-    this.ladder = new BitrateLadder(now);
+    this.ladder = new BitrateLadder(now, startTier);
   }
 
   /** The bitrate a capture should start at now. */
@@ -31,8 +35,16 @@ export class StreamQuality {
     return this.ladder.kbps;
   }
 
+  /** A live view opened (stats) or closed (null). An opening starts a fresh encoder. */
+  watch(stats: StreamStats | null): void {
+    this.stats = stats;
+    if (stats) this.ladder.restarted();
+  }
+
   /** One receiver report from the phone about the running stream. */
   report(r: StreamReport): void {
+    this.stats?.report(r);
+    this.stats?.tick(this.ladder.kbps);
     const next = this.ladder.report(r);
     if (next === null) return;
     const rtt = r.rttMs === undefined ? "" : `, rtt ${Math.round(r.rttMs)}ms`;
@@ -42,13 +54,16 @@ export class StreamQuality {
 
   /** The phone's decoder lost its reference picture. */
   keyframeRequested(): void {
+    this.stats?.keyframeRequested();
     if (this.now() - this.lastRestartAt < KEYFRAME_RESTART_MIN_MS) return;
     logger.info("[screen-stream] keyframe requested by the phone — restarting capture");
+    this.ladder.restarted();
     this.restartAt(this.ladder.kbps);
   }
 
   private restartAt(bitrateKbps: number): void {
     this.lastRestartAt = this.now();
+    this.stats?.restarted();
     this.restart(bitrateKbps);
   }
 }

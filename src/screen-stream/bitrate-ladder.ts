@@ -28,14 +28,26 @@ const CLEAN_RTT_MS = 250;
 const HOLD_MS = 4000;
 /** Stay clean this long before trying the next tier up. */
 const UP_AFTER_MS = 10_000;
+/** A report this soon after the encoder restarted covers the switch itself (a gap and a
+ *  keyframe burst), not the path: it is not counted. The phone reports about once a second. */
+const AFTER_RESTART_MS = 1500;
+
+/** The tier a stream starts at: the top on the home network, the middle off it. A
+ *  cellular path started at the top lost half its packets before the first step
+ *  (field test 2026-12-12), and every step restarts the encoder. */
+export function startTier(onLan: boolean): number {
+  return onLan ? 0 : 2;
+}
 
 export class BitrateLadder {
-  private tier = 0;
+  private tier: number;
   private lastStepAt: number;
+  private lastRestartAt = Number.NEGATIVE_INFINITY;
   private cleanSince: number | null;
   private strained = 0;
 
-  constructor(private readonly now: () => number = Date.now) {
+  constructor(private readonly now: () => number = Date.now, tier = 0) {
+    this.tier = Math.min(Math.max(0, tier), BITRATE_TIERS_KBPS.length - 1);
     this.lastStepAt = now();
     this.cleanSince = this.lastStepAt;
   }
@@ -44,9 +56,15 @@ export class BitrateLadder {
     return BITRATE_TIERS_KBPS[this.tier]!;
   }
 
+  /** The encoder restarted for any reason (a step, a keyframe request, a reopen). */
+  restarted(): void {
+    this.lastRestartAt = this.now();
+  }
+
   /** Fold one report. Returns the new bitrate when the tier changed, else null. */
   report(r: StreamReport): number | null {
     const t = this.now();
+    if (t - this.lastRestartAt < AFTER_RESTART_MS) return null;
     const slow = r.rttMs !== undefined && r.rttMs >= SLOW_RTT_MS;
     const lossy = r.fractionLost >= LOSS;
     this.strained = lossy || slow ? this.strained + 1 : 0;
@@ -64,6 +82,7 @@ export class BitrateLadder {
   private step(tier: number, t: number): number {
     this.tier = tier;
     this.lastStepAt = t;
+    this.lastRestartAt = t;
     this.strained = 0;
     this.cleanSince = null;
     return this.kbps;

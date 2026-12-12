@@ -124,15 +124,21 @@ function checkList(pc: WeriftPeerConnection): PairView[] {
   );
 }
 
+/** The candidate types of the route ICE settled on, or null before one is nominated. */
+export function selectedRoute(pc: WeriftPeerConnection): { desktop: string; phone: string } | null {
+  const pair = pc.iceTransports.map((t) => t.connection.nominated).find((p) => p !== undefined);
+  return pair ? { desktop: pair.localCandidate.type, phone: pair.remoteCandidate.type } : null;
+}
+
 /** Log which route ICE settled on (host / srflx / relay on each side). */
 function logSelectedRoute(pc: WeriftPeerConnection, label: string): void {
   try {
-    const pair = pc.iceTransports.map((t) => t.connection.nominated).find((p) => p !== undefined);
-    if (!pair) {
+    const route = selectedRoute(pc);
+    if (!route) {
       logger.info(`[rtc ${label}] connected; no nominated candidate pair yet`);
       return;
     }
-    logger.info(`[rtc ${label}] route: desktop ${pair.localCandidate.type} ↔ phone ${pair.remoteCandidate.type}`);
+    logger.info(`[rtc ${label}] route: desktop ${route.desktop} ↔ phone ${route.phone}`);
   } catch (e) {
     logger.warn(`[rtc ${label}] could not read the selected route: ${(e as Error).message}`);
   }

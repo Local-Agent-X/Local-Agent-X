@@ -19,7 +19,7 @@ import { loadWerift, type PeerState, type RtcIceCandidate, type WeriftModule } f
 import { DATA_CHANNEL } from "../broker-transport/vendor/protocol.js";
 import { VP8_PAYLOAD_TYPE, VP8_CLOCK_RATE } from "./ffmpeg-capture.js";
 import { createLogger } from "../logger.js";
-import { watchPeerDiagnostics, logChannelState, type PeerDiagnostics } from "./peer-diagnostics.js";
+import { watchPeerDiagnostics, logChannelState, selectedRoute, type PeerDiagnostics } from "./peer-diagnostics.js";
 import { weriftIceServers } from "./ice-servers.js";
 
 const logger = createLogger("screen-stream.peer");
@@ -260,6 +260,18 @@ export class ScreenPeer {
         });
       });
     });
+  }
+
+  /** The route ICE settled on, as "desktop host ↔ phone srflx"; "unknown" before one is
+   *  nominated. `onLan` is true only when both ends are host candidates. */
+  route(): { label: string; onLan: boolean } {
+    try {
+      const r = selectedRoute(this.pc);
+      if (r) return { label: `desktop ${r.desktop} ↔ phone ${r.phone}`, onLan: r.desktop === "host" && r.phone === "host" };
+    } catch (e) {
+      logger.warn(`[screen-stream] could not read the route: ${(e as Error).message}`);
+    }
+    return { label: "unknown route", onLan: false };
   }
 
   /** The phone's decoder lost its reference picture and needs a keyframe (RTCP PLI). */

@@ -18,6 +18,7 @@ import { exportFactsForSync } from "./facts-sync.js";
 import { libraryTombstonePaths, tombstonePaths, writeTombstonesForDeletedApps } from "./tombstones.js";
 import { fileSyncPaths, recordFileDeletions, recordSyncedFiles } from "./file-tombstones.js";
 import { readSyncedNotes, recordSyncedNotes } from "./synced-notes.js";
+import { forgetNoteBase, recordNoteBase } from "./note-merge.js";
 import { pushSessions } from "./push-sessions.js";
 
 const logger = createLogger("sync.push-files");
@@ -41,7 +42,11 @@ function pushMemoryNotes(dataDir: string, syncDir: string): void {
     for (const f of readdirSync(memDir)) {
       if (f.endsWith(".md") && !SYNC_SKIP_MEMORY_FILES.has(f)) {
         localMemFiles.add(f);
-        writeFileSync(join(syncMemDir, f), readFileSync(join(memDir, f), "utf-8"), "utf-8");
+        const content = readFileSync(join(memDir, f), "utf-8");
+        writeFileSync(join(syncMemDir, f), content, "utf-8");
+        // The repo now holds this copy: the base the next pull measures the
+        // other machine's changes against (note-merge.ts).
+        recordNoteBase(dataDir, f, content);
       }
     }
   }
@@ -57,6 +62,7 @@ function pushMemoryNotes(dataDir: string, syncDir: string): void {
   for (const f of readdirSync(syncMemDir)) {
     if (f.endsWith(".md") && ((!localMemFiles.has(f) && synced?.has(f)) || SYNC_SKIP_MEMORY_FILES.has(f))) {
       unlinkSync(join(syncMemDir, f));
+      forgetNoteBase(dataDir, f);
     }
   }
   // Both sides now hold the local notes: a later pull may delete any of them

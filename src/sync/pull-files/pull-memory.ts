@@ -8,6 +8,7 @@ import { writeMemorySafely, MemoryWriteBlocked } from "../../memory/write-safely
 import { createInternalMemoryContext } from "../../memory/promotion-gate.js";
 import { checkMemoryTaint } from "../../sanitize.js";
 import { readSyncedNotes, recordSyncedNotes } from "../synced-notes.js";
+import { forgetNoteBase, mergeNote, readNoteBase, recordNoteBase } from "../note-merge.js";
 
 const logger = createLogger("sync.pull-files.memory");
 
@@ -52,13 +53,21 @@ export function pullMemoryDir(dataDir: string, syncDir: string): void {
       remoteMemFiles.add(f);
       const syncContent = readFileSync(join(syncMemDir, f), "utf-8");
       const localPath = join(memDir, f);
+      // Each side's changes since the base both started from (note-merge.ts).
       const merged = existsSync(localPath)
-        ? unionMerge(readFileSync(localPath, "utf-8"), syncContent)
+        ? mergeNote({
+            note: f,
+            base: readNoteBase(dataDir, f),
+            local: readFileSync(localPath, "utf-8"),
+            remote: syncContent,
+            unionFallback: unionMerge,
+          })
         : syncContent;
 
       if (isDailyChatArchive(f)) {
         // Trust-boundary content — write through unchanged, preserves prior behavior.
         atomicWriteFileSync(localPath, merged);
+        recordNoteBase(dataDir, f, syncContent);
         continue;
       }
 
@@ -81,6 +90,9 @@ export function pullMemoryDir(dataDir: string, syncDir: string): void {
             "sync:curated-memory-file",
           ),
         });
+        // Only a copy that took the repo's version in moves the base: a
+        // rejected pull leaves it, so the next pull merges those changes again.
+        recordNoteBase(dataDir, f, syncContent);
       } catch (e) {
         if (e instanceof MemoryWriteBlocked) {
           logger.warn(`[sync] Rejected ${f}: ${e.reason}`);
@@ -103,6 +115,7 @@ export function pullMemoryDir(dataDir: string, syncDir: string): void {
       if (f.endsWith(".md") && !remoteMemFiles.has(f) && synced?.has(f)) {
         logger.info(`[sync] Deleting ${f} (removed from remote)`);
         unlinkSync(join(memDir, f));
+        forgetNoteBase(dataDir, f);
       }
     }
     recordSyncedNotes(dataDir, remoteMemFiles);

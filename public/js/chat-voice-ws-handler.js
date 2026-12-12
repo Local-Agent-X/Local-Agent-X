@@ -234,7 +234,7 @@ function handleVoiceWsMessage(e) {
       // reports as an error is user-visible now.
       console.warn('[voice]', msg.type, msg.message);
       showVoiceIssueBanner(
-        'Voice pipeline error: ' + String(msg.message || msg.type).slice(0, 140) + ' — ' +
+        'Voice pipeline error: ' + String(msg.message || msg.type).slice(0, 600) + ' — ' +
         'if this keeps happening, use Settings → Media → Repair.');
       break;
   }

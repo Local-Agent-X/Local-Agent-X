@@ -69,7 +69,7 @@ function updateContextBar(event) {
       <div style="flex:1;height:4px;background:var(--border);border-radius:2px;overflow:hidden">
         <div style="height:100%;width:${Math.min(data.percentage, 100)}%;background:${color};border-radius:2px;transition:width .3s"></div>
       </div>
-      <span style="color:${color};white-space:nowrap">${reading}${compactedNote}</span>
+      <button type="button" class="ctx-reading" onclick="window.laxOverview && window.laxOverview.showContext()" title="What the context is spent on" style="color:${color};white-space:nowrap">${reading}${compactedNote}</button>
       <span style="color:var(--muted);white-space:nowrap">${data.stale ? '?' : tokensK}K / ${maxK}K</span>
       <button class="ctx-action" onclick="compactChat()" ${turnRunning ? 'disabled' : ''} title="${turnRunning ? 'Compact is available when the current turn finishes' : 'Summarize the older part of this conversation now, to free context'}" aria-label="Compact context now">Compact</button>
     </div>

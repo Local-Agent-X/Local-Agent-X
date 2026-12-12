@@ -259,6 +259,9 @@ function finalizeLiveMessageInPlace(sessionId, finalizedMsg) {
   if (footer && finalizedMsg.timestamp && typeof formatMsgTime === 'function') {
     footer.innerHTML = `<span class="msg-time">${formatMsgTime(finalizedMsg.timestamp)}</span>`;
   }
+  // What the turn took: "Worked 2m 14s · 48.2k tokens" (chat-tool-call-view.js).
+  const took = typeof turnUsageLabel === 'function' ? turnUsageLabel(finalizedMsg._turn) : '';
+  if (footer && took) footer.insertAdjacentHTML('beforeend', `<span class="msg-turn-usage">${esc(took)}</span>`);
   oldNode.replaceWith(fresh);
   restoreActivityScroll(fresh, activityScroll);
   // This is the last paint the turn gets: the full render that normally hangs

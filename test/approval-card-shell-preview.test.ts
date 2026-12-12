@@ -68,3 +68,40 @@ describe("the settled record of a shell ask", () => {
     expect(rec.querySelector(".approval-record-outcome")?.textContent).toContain("nothing ran");
   });
 });
+
+// 2026-12-11: a file write, a request and a payment each came with a typed
+// preview, and the card drew none of them.
+describe("the other previews on an approval card", () => {
+  const applyActionPreview = new Function(`${previewJs}\nreturn applyActionPreview;`)() as Apply;
+
+  it("shows a file write as its path, its size and its diff, set as text", () => {
+    const el = card();
+    applyActionPreview(el, { kind: "file", path: "src/a.ts", diff: "@@ -1 +1 @@\n-old <b>\n+new", lineCount: { added: 1, removed: 1 }, truncated: true });
+    const box = el.querySelector(".action-preview-file")!;
+    expect(box.textContent).toContain("src/a.ts  +1");
+    expect([...box.querySelectorAll(".action-preview-diff span")].map((s) => s.className)).toEqual(["ctx", "del", "add"]);
+    expect(box.querySelector(".del")!.innerHTML).toContain("&lt;b&gt;");
+    expect(box.textContent).toContain("not shown");
+    expect(el.querySelector(".approval-context")!.nextElementSibling).toBe(box);
+  });
+
+  it("shows a request as its method, address and body, and a payment as its amount and recipient", () => {
+    const net = card();
+    applyActionPreview(net, { kind: "network", method: "POST", url: "https://api.example.com/x", bodyPreview: "{\"a\":1}", bodyTruncated: false, domain: "api.example.com" });
+    expect(net.querySelector(".action-preview-network")!.textContent).toContain("POST https://api.example.com/x");
+    expect(net.querySelector(".action-preview-network")!.textContent).toContain("{\"a\":1}");
+    const pay = card();
+    applyActionPreview(pay, { kind: "money", amount: 12, currency: "USD", recipient: "Acme", source: "Visa 6411", formatted: "$12.00" });
+    expect(pay.querySelector(".action-preview-amount")!.textContent).toBe("$12.00");
+    expect(pay.textContent).toContain("To Acme");
+  });
+
+  it("still draws a shell ask's command, and nothing for a kind it does not know", () => {
+    const sh = card();
+    applyActionPreview(sh, preview);
+    expect(sh.querySelector(".shell-preview-command")!.textContent).toBe(long);
+    const other = card();
+    applyActionPreview(other, { kind: "publish-review", status: "GREEN" });
+    expect(other.querySelector(".shell-preview")).toBeNull();
+  });
+});

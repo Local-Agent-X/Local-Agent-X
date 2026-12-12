@@ -231,7 +231,10 @@ async function autoSummarize() {
       setTimeout(() => { btn.textContent = 'Summarize'; }, 3000);
     }
   } catch (e) {
-    if (btn) { btn.textContent = 'Error'; btn.disabled = false; setTimeout(() => { btn.textContent = 'Summarize'; }, 2000); }
+    if (btn) {
+      btn.textContent = 'Error'; btn.title = (e && e.message) || 'Summarize failed'; btn.disabled = false;
+      setTimeout(() => { btn.textContent = 'Summarize'; btn.title = ''; }, 4000);
+    }
   }
 }
 

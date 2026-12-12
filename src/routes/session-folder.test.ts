@@ -15,12 +15,14 @@ vi.mock("../config.js", async (importOriginal) => ({
 
 const { handleSessionFolderRoute } = await import("./session-folder.js");
 
-async function ask(query: string, sessions: Record<string, { folder?: string }>): Promise<{ status: number; body: Record<string, unknown> } | null> {
+const broadcastAll = vi.fn();
+
+async function ask(query: string, sessions: Record<string, Record<string, unknown>>, opts: { method?: string; role?: string } = {}): Promise<{ status: number; body: Record<string, unknown> } | null> {
   let status = 0;
   let body = "";
   const res = { writeHead(code: number) { status = code; return res; }, setHeader() {}, end(b: string) { body = b; } } as unknown as ServerResponse;
-  const ctx = { sessionStore: { load: (id: string) => (sessions[id] ? { id, ...sessions[id] } : null) } } as unknown as ServerContext;
-  const handled = await handleSessionFolderRoute("GET", new URL(`http://127.0.0.1${query}`), { headers: {} } as IncomingMessage, res, ctx, "operator" as never);
+  const ctx = { broadcastAll, sessionStore: { load: (id: string) => (sessions[id] ? { id, ...sessions[id] } : null) } } as unknown as ServerContext;
+  const handled = await handleSessionFolderRoute(opts.method ?? "GET", new URL(`http://127.0.0.1${query}`), { headers: {} } as IncomingMessage, res, ctx, (opts.role ?? "operator") as never);
   return handled ? { status, body: JSON.parse(body) as Record<string, unknown> } : null;
 }
 
@@ -81,5 +83,73 @@ describe("GET /api/session-folder/processes", () => {
     } finally {
       for (const id of ["px-mine", "px-done", "px-other"]) SESSIONS.delete(id);
     }
+  });
+});
+
+// 2026-12-11: a Background row showed the first 70 characters of a command,
+// and opening it did nothing.
+describe("/api/session-folder/processes/<id>", () => {
+  async function withProcesses(run: () => Promise<void>) {
+    const { SESSIONS } = await import("../tools/process-session.js");
+    const base = { pid: null, child: null, exitCode: null, truncated: false, stderr: "warn: slow", exitedAt: null };
+    SESSIONS.set("pd-mine", { ...base, sessionId: "pd-mine", command: "npm rebuild better-sqlite3 && npx vitest run --maxWorkers=2", cwdHint: "C:/w", startedBy: "chat-p", startedAt: 7, stdout: Array.from({ length: 100 }, (_, i) => `line ${i}`).join("\n") } as never);
+    SESSIONS.set("pd-other", { ...base, sessionId: "pd-other", command: "secret build", startedBy: "chat-q", startedAt: 1, stdout: "" } as never);
+    try { await run(); } finally { SESSIONS.delete("pd-mine"); SESSIONS.delete("pd-other"); }
+  }
+
+  it("is the whole command, where it runs and the end of what it printed", () => withProcesses(async () => {
+    const got = (await ask("/api/session-folder/processes/pd-mine?session=chat-p", {}))?.body;
+    expect(got).toMatchObject({ id: "pd-mine", command: "npm rebuild better-sqlite3 && npx vitest run --maxWorkers=2", cwd: "C:/w", startedAt: 7, errors: "warn: slow" });
+    const lines = String(got?.output).split("\n");
+    expect(lines).toHaveLength(80);
+    expect(lines.at(-1)).toBe("line 99");
+  }));
+
+  it("is not another chat's program", () => withProcesses(async () => {
+    expect((await ask("/api/session-folder/processes/pd-other?session=chat-p", {}))?.status).toBe(404);
+    expect((await ask("/api/session-folder/processes/pd-other/stop?session=chat-p", {}, { method: "POST" }))?.status).toBe(404);
+  }));
+
+  it("is stopped by the owner, which every open tab hears; never by the agent", () => withProcesses(async () => {
+    broadcastAll.mockClear();
+    expect((await ask("/api/session-folder/processes/pd-mine/stop?session=chat-p", {}, { method: "POST", role: "agent" }))?.status).toBe(403);
+    expect(broadcastAll).not.toHaveBeenCalled();
+    expect((await ask("/api/session-folder/processes/pd-mine/stop?session=chat-p", {}, { method: "POST" }))?.body).toEqual({ stopped: "pd-mine" });
+    expect(broadcastAll).toHaveBeenCalledWith({ type: "settings_changed", settings: { processes: true } });
+  }));
+
+  it("refuses a GET stop and a POST read", () => withProcesses(async () => {
+    expect(await ask("/api/session-folder/processes/pd-mine/stop?session=chat-p", {})).toBeNull();
+    expect(await ask("/api/session-folder/processes/pd-mine?session=chat-p", {}, { method: "POST" })).toBeNull();
+  }));
+});
+
+// 2026-12-11: the meter said "20% used" and nothing said what filled it.
+describe("GET /api/session-folder/context", () => {
+  it("is what the conversation the model is sent is spent on, after the checkpoint", async () => {
+    const messages = [
+      { role: "user", content: "old question ".repeat(200) },
+      { role: "assistant", content: "old answer ".repeat(200) },
+      { role: "user", content: "read the file" },
+      { role: "assistant", content: "", tool_calls: [{ id: "c1", type: "function", function: { name: "read_file", arguments: "{\"path\":\"a.ts\"}" } }] },
+      { role: "tool", tool_call_id: "c1", content: "x".repeat(4000) },
+      { role: "assistant", content: "It exports one function." },
+    ];
+    const sessions = { "chat-c": { messages, compactionCheckpoint: { summary: "They asked an old question.", coversThrough: 2 } } };
+    const got = (await ask("/api/session-folder/context?session=chat-c&window=1000000", sessions))?.body as { messages: number; parts: Array<{ key: string; tokens: number; count: number }>; tools: Array<{ name: string; calls: number }> };
+    const part = (k: string) => got.parts.find((p) => p.key === k);
+    expect(got.messages).toBe(5);
+    expect(part("summary")?.count).toBe(1);
+    expect(part("user")?.count).toBe(1);
+    expect(part("replies")?.count).toBe(1);
+    expect(part("toolCalls")?.count).toBe(1);
+    expect(part("toolResults")?.tokens).toBeGreaterThan(900);
+    expect(got.tools).toEqual([{ name: "read_file", tokens: part("toolResults")?.tokens, calls: 1 }]);
+  });
+
+  it("is empty for a chat with no record", async () => {
+    const got = (await ask("/api/session-folder/context?session=chat-none", {}))?.body as { messages: number; tools: unknown[] };
+    expect(got.messages).toBe(0);
+    expect(got.tools).toEqual([]);
   });
 });

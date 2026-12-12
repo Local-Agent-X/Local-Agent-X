@@ -241,6 +241,6 @@ describe("sidebar-mode.js", () => {
     const html = target.innerHTML;
     const order = ["Label Check Sol", "Build lead: label-check-sol", "another session"].map((t) => html.indexOf(t));
     expect(order).toEqual([...order].sort((a, b) => a - b));
-    expect(html).toMatch(/class="chat-item collab-sub "[^>]*>\s*<span class="chat-dot"><\/span>\s*<span class="chat-title">Build lead: label-check-sol/);
+    expect(html).toMatch(/class="chat-item collab-sub "[^>]*>\s*<span class="chat-dot"><\/span>\s*<span class="chat-title"[^>]*>Build lead: label-check-sol/);
   });
 });

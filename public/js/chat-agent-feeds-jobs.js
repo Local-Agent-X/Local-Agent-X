@@ -247,7 +247,9 @@ function jobDetailHtml(rec, expanded) {
 // separate "Working on" strip above, a second row for the same worker (2026-11-25).
 function jobRowAreasHtml(areas) {
   if (!areas || !areas.length) return '';
-  return '<div class="job-row-areas">' + areas.slice(0, 6).map(function(a) { return '<code>' + esc(a) + '</code>'; }).join('') + '</div>';
+  var rest = areas.slice(6);
+  return '<div class="job-row-areas">' + areas.slice(0, 6).map(function(a) { return '<code title="' + esc(a) + '">' + esc(a) + '</code>'; }).join('') +
+    (rest.length ? '<code title="' + esc(rest.join('\n')) + '">+' + rest.length + '</code>' : '') + '</div>';
 }
 
 function renderJobRow(rec, now, expanded, areas) {
@@ -257,7 +259,7 @@ function renderJobRow(rec, now, expanded, areas) {
   return '<div class="job-row ' + o.cls + (stalled ? ' stalled' : '') + (expanded ? ' open' : '') + '" id="agent-row-' + safeId + '" data-agent-row="' + safeId + '">' +
       jobRowMark(rec) +
       '<span class="job-row-name" title="' + esc(rec.currentTask || rec.name || rec.id) + '">' + esc(jobDisplayName(rec)) + '</span>' +
-      '<span class="job-row-model">' + esc(rec.model || '') + '</span>' +
+      '<span class="job-row-model" title="' + esc(rec.model || '') + '">' + esc(rec.model || '') + '</span>' +
       '<span class="job-row-tokens">' + (Number(rec.totalTokens) > 0 ? formatTokens(rec.totalTokens) : '') + '</span>' +
       '<span class="job-row-time">' + jobRowTimeLabel(rec, now) + '</span>' +
     '</div>' +
@@ -276,7 +278,8 @@ function renderPhaseDots(ids, dataMap) {
   for (var i = 0; i < ids.length; i++) {
     var rec = (dataMap || {})[ids[i]] || {};
     var cls = isTerminalStatus(rec.status) ? 'done' : (jobIsQueued(rec.status) ? 'queued' : 'running');
-    html += '<i class="job-dot ' + cls + '"></i>';
+    var label = cls === 'done' ? (rec.status || 'done') : cls;
+    html += '<i class="job-dot ' + cls + '" title="' + esc((rec.name || ids[i]) + ': ' + label) + '"></i>';
   }
   return html;
 }

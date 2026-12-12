@@ -17,19 +17,35 @@
  * build wrote its spec and plan and the owner had no way to read them but to
  * ask (2026-11-25).
  *
- * GET /api/session-folder/processes?session=<id> � the background programs the
+ * GET /api/session-folder/processes?session=<id> — the background programs the
  * chat started (process_start: a dev server, a Gradle build) that are still
  * running. The Overview's Background lists them beside its builds: it counted
  * only builds and delegated agents, so a chat said a build was running in the
  * background while the panel said there was none (2026-11-30).
+ *
+ * GET /api/session-folder/processes/<pid>?session=<id> — one of them: its
+ * whole command, where it runs, when it started and the end of what it
+ * printed. POST …/processes/<pid>/stop?session=<id> — the owner ends it. The
+ * row showed the first 70 characters of a command and opening it did nothing
+ * (2026-12-11).
+ *
+ * GET /api/session-folder/context?session=<id>&window=<tokens> — what the
+ * conversation the model is sent is spent on (context-manager/context-breakdown.ts),
+ * the view sized for the window the meter last reported.
  */
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
-import type { RouteHandler } from "../server-context.js";
+import type { RouteHandler, ServerContext } from "../server-context.js";
 import { isValidSessionId, jsonResponse } from "../server-utils.js";
 import { sessionFolderFor } from "../session/project-folder.js";
 import { confineToDir } from "../security/layer/file-access.js";
-import { SESSIONS } from "../tools/process-session.js";
+import { SESSIONS, killSession, tailLines, type ProcessSession } from "../tools/process-session.js";
+import { applyCheckpoint } from "../context-manager/checkpoint-history.js";
+import { contextBreakdown } from "../context-manager/context-breakdown.js";
+import type { IncomingMessage, ServerResponse } from "node:http";
+
+/** Lines of a program's output the detail shows. */
+const OUTPUT_LINES = 80;
 
 /** Where a project keeps the documents its owner reads, relative to its root. */
 const DOC_DIRS = ["", "spec", "twins"];
@@ -49,13 +65,64 @@ function markdownIn(folder: string, dir: string): Array<{ path: string; size: nu
   }
 }
 
-export const handleSessionFolderRoute: RouteHandler = async (method, url, req, res, ctx) => {
-  if (method !== "GET" || !url.pathname.startsWith("/api/session-folder")) return false;
+function processOf(chatId: string, pid: string): ProcessSession | null {
+  const p = SESSIONS.get(pid);
+  return p && p.startedBy === chatId ? p : null;
+}
+
+function processDetail(p: ProcessSession) {
+  return {
+    id: p.sessionId, command: p.command, cwd: p.cwdHint ?? null, pid: p.pid, startedAt: p.startedAt,
+    endsBy: p.endsBy ?? null, exitedAt: p.exitedAt, exitCode: p.exitCode,
+    output: tailLines(p.stdout, OUTPUT_LINES), errors: tailLines(p.stderr, OUTPUT_LINES), truncated: p.truncated,
+  };
+}
+
+/** /processes/<pid>[/stop]: one program the chat started, or the owner ending it. */
+function handleProcess(method: string, rest: string, chatId: string, req: IncomingMessage, res: ServerResponse, ctx: ServerContext, role: string): boolean {
+  const [pid, action] = rest.split("/");
+  const stop = action === "stop";
+  if ((action && !stop) || method !== (stop ? "POST" : "GET")) return false;
+  const p = processOf(chatId, decodeURIComponent(pid ?? ""));
+  if (!p) {
+    jsonResponse(res, 404, { error: "This chat started no such program" }, req);
+    return true;
+  }
+  if (!stop) {
+    jsonResponse(res, 200, processDetail(p), req);
+    return true;
+  }
+  if (role === "agent" || role === "readonly") {
+    jsonResponse(res, 403, { error: "Only the owner stops a program from the panel; the agent uses process_kill." }, req);
+    return true;
+  }
+  killSession(p);
+  ctx.broadcastAll({ type: "settings_changed", settings: { processes: true } });
+  jsonResponse(res, 200, { stopped: p.sessionId }, req);
+  return true;
+}
+
+/** /context: what the conversation the model is sent is spent on. */
+function handleContext(chatId: string, url: URL, req: IncomingMessage, res: ServerResponse, ctx: ServerContext): void {
+  const session = ctx.sessionStore.load(chatId);
+  const window = Number(url.searchParams.get("window"));
+  const view = session ? applyCheckpoint(session.messages, session.compactionCheckpoint, window > 0 ? window : undefined) : [];
+  jsonResponse(res, 200, { messages: view.length, ...contextBreakdown(view) }, req);
+}
+
+export const handleSessionFolderRoute: RouteHandler = async (method, url, req, res, ctx, role) => {
+  if (!url.pathname.startsWith("/api/session-folder")) return false;
   const sub = url.pathname.slice("/api/session-folder".length);
-  if (sub !== "" && sub !== "/docs" && sub !== "/doc" && sub !== "/processes") return false;
+  const processRest = sub.startsWith("/processes/") ? sub.slice("/processes/".length) : null;
+  if (processRest === null && (method !== "GET" || !["", "/docs", "/doc", "/processes", "/context"].includes(sub))) return false;
   const id = url.searchParams.get("session") ?? "";
   if (!isValidSessionId(id)) {
     jsonResponse(res, 400, { error: "Invalid session ID" }, req);
+    return true;
+  }
+  if (processRest !== null) return handleProcess(method, processRest, id, req, res, ctx, role);
+  if (sub === "/context") {
+    handleContext(id, url, req, res, ctx);
     return true;
   }
   if (sub === "/processes") {

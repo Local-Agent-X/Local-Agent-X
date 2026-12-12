@@ -75,11 +75,11 @@ function paintChatTileHead(head, info) {
     el.style.display = text ? '' : 'none';
     if (title) el.title = title;
   };
-  set('chat-tile-title', info.title || 'Chat');
+  set('chat-tile-title', info.title || 'Chat', info.title);
   set('chat-tile-orch', info.orchestrator ? '◈ Orchestrator' : '', 'This chat hands out the work in this project.');
   set('chat-tile-clash', info.clash ? '⚠' : '', 'Changing the same files as the chat on screen');
   set('chat-tile-state', CHAT_TILE_STATE_LABEL[info.state] || '');
-  set('chat-tile-model', info.model || '');
+  set('chat-tile-model', info.model || '', info.model);
 }
 
 function paintChatTile(el, info) {

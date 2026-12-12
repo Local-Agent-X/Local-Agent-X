@@ -28,7 +28,8 @@ function showRetryError(el, originalMessage, errorMsg) {
 
   el.innerHTML = `<div class="error-retry">
     <div style="color:var(--danger);font-size:.82rem;margin-bottom:6px">Something went wrong</div>
-    <div style="color:var(--muted);font-size:.75rem;margin-bottom:12px">${esc(hint)}</div>
+    <div style="color:var(--muted);font-size:.75rem;margin-bottom:${errorMsg ? 4 : 12}px">${esc(hint)}</div>
+    ${errorMsg ? `<div style="color:var(--muted);font-size:.7rem;font-family:var(--mono);margin-bottom:12px;overflow-wrap:anywhere">${esc(String(errorMsg).slice(0, 500))}</div>` : ''}
     <button class="action-btn primary" style="font-size:.75rem;padding:6px 16px">Retry</button>
   </div>`;
   // Wire retry via a listener, not an inline onclick: originalMessage stays a

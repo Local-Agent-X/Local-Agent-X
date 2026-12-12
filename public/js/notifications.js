@@ -136,6 +136,9 @@ function renderInboxItem(n) {
     + '<span class="notif-time">' + esc(timeAgo(n.updatedAt || n.createdAt)) + '</span></div>'
     + '<div class="notif-title">' + esc(n.title) + '</div>'
     + (n.body ? '<div class="notif-body">' + esc(n.kind === 'approval' ? n.body : inboxClip(n.body, 400)) + '</div>' : '')
+    // The rest of a long body, one click away: it was cut at 400 with no way on (2026-12-11).
+    + (n.body && n.kind !== 'approval' && String(n.body).length > 400
+      ? '<details class="notif-body-more"><summary>Show all</summary><div class="notif-body">' + esc(n.body) + '</div></details>' : '')
     + inboxOpenLink(n)
     + '<div class="notif-actions">' + actions
     // A personal agent's draft can be changed before it is approved (inbox-draft-edit.js).

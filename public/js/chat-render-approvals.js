@@ -191,7 +191,7 @@ function renderApproval(ap) {
   // A publish ask carries its pre-publish review (chat-render-publish-review.js);
   // a shell ask its whole command (chat-render-shell-preview.js).
   if (ap.preview && typeof applyPublishReview === 'function') applyPublishReview(card, ap.preview);
-  if (ap.preview && typeof applyShellPreview === 'function') applyShellPreview(card, ap.preview);
+  if (ap.preview && typeof applyActionPreview === 'function') applyActionPreview(card, ap.preview);
   // Above the buttons — the consequence has to be read before the decision.
   // A null second argument appends, which is the right place anyway. The clock
   // is OPTIONAL: an ask that reaches us without the server's deadline (an

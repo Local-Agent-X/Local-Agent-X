@@ -429,6 +429,10 @@ function _renderAssistantToolArtifacts(bodyEl, data) {
           if (endEvt) byGroup.get(group).ends.push(endEvt);
         }
         if (endEvt) _showCallOutcome(card, te, endEvt);
+        // The call itself above its result: command, diff, clock, Copy (chat-tool-call-view.js).
+        if (typeof decorateToolCard === 'function') {
+          try { decorateToolCard(card, te, endEvt, (data.progressByTool || {})[te.name]); } catch (e) { console.error('[chat] tool call view error:', e); }
+        }
       }
       // Each group says how its own stretch went; only the newest one can
       // still be running.
@@ -523,7 +527,9 @@ function _showCallOutcome(card, te, endEvt) {
     .replace(/<metadata>[\s\S]*?<\/metadata>/g, '')
     .replace(/<content>\n?/g, '').replace(/\n?<\/content>/g, '')
     .trim()
-    .slice(0, 200);
+    // The card scrolls; cut only what would bloat the page. At 200 characters
+    // the end of a test run or a long error was lost (2026-12-11).
+    .slice(0, 20000);
   const fallback = failed
     ? (endEvt.status === 'timeout' ? '✗ Timed out' : '✗ Failed')
     : (endEvt.status === 'declined' ? '✋ Declined'

@@ -49,6 +49,7 @@
     if (split.kept.length) msg._blocks = window._ChatBlocks.snapshotBlocks(split.kept);
     if (e.reasoning) msg._reasoning = e.reasoning;
     if (e.chips.length) msg._chips = [...e.chips];
+    if (e.turnUsage) { msg._turn = e.turnUsage; e.turnUsage = null; }
     if (Object.keys(e.progressByTool).length) msg._progressByTool = { ...e.progressByTool };
     // Approvals ride along as AUDIT RECORDS, not live asks: the turn is over,
     // so nothing on this row can still be answered — not even one whose status

@@ -38,3 +38,58 @@ function applyShellPreview(card, preview) {
   if (line && line.parentNode) line.parentNode.insertBefore(block, line.nextSibling);
   else card.insertBefore(block, card.querySelector('.approval-actions'));
 }
+
+// The other typed previews an ask carries (ActionPreview, server-events.ts):
+// a file write as its diff, a request as its method, address and body, a
+// payment as its amount and recipient. They were sent and nothing drew them:
+// the card showed its one line and the raw arguments folded away (2026-12-11).
+// Model-written text again, so every part is set with textContent.
+function makeActionPreviewBlock(preview) {
+  const box = document.createElement('div');
+  box.className = 'shell-preview action-preview action-preview-' + preview.kind;
+  const line = (cls, text) => { const d = document.createElement('div'); d.className = cls; d.textContent = text; box.appendChild(d); return d; };
+  if (preview.kind === 'file') {
+    const n = preview.lineCount || {};
+    line('shell-preview-cwd', String(preview.path || '') + '  +' + (n.added || 0) + ' \u2212' + (n.removed || 0));
+    if (preview.diff) {
+      const pre = document.createElement('pre');
+      pre.className = 'shell-preview-command action-preview-diff';
+      String(preview.diff).split('\n').forEach((t) => {
+        const s = document.createElement('span');
+        s.className = t.startsWith('+') && !t.startsWith('+++') ? 'add' : t.startsWith('-') && !t.startsWith('---') ? 'del' : 'ctx';
+        s.textContent = t;
+        pre.appendChild(s);
+      });
+      box.appendChild(pre);
+    }
+    if (preview.truncated) line('shell-preview-cwd', 'The rest of the change is not shown.');
+  } else if (preview.kind === 'network') {
+    const pre = document.createElement('pre');
+    pre.className = 'shell-preview-command';
+    pre.textContent = String(preview.method || 'GET') + ' ' + String(preview.url || '');
+    box.appendChild(pre);
+    if (preview.bodyPreview) {
+      const body = document.createElement('pre');
+      body.className = 'shell-preview-command';
+      body.textContent = String(preview.bodyPreview) + (preview.bodyTruncated ? '\n\u2026' : '');
+      box.appendChild(body);
+    }
+  } else if (preview.kind === 'money') {
+    line('action-preview-amount', String(preview.formatted || ''));
+    line('shell-preview-cwd', 'To ' + String(preview.recipient || '?') + (preview.source ? ' \u00b7 from ' + String(preview.source) : ''));
+  } else {
+    return null;
+  }
+  return box;
+}
+
+// Every typed preview on an ask, under the card's line. Shell asks keep their own block above.
+function applyActionPreview(card, preview) {
+  if (!card || !preview) return;
+  if (preview.kind === 'shell') { applyShellPreview(card, preview); return; }
+  const block = makeActionPreviewBlock(preview);
+  if (!block) return;
+  const line = card.querySelector('.approval-context');
+  if (line && line.parentNode) line.parentNode.insertBefore(block, line.nextSibling);
+  else card.insertBefore(block, card.querySelector('.approval-actions'));
+}

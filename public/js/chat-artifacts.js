@@ -109,8 +109,8 @@ function loadArtifacts(force) {
     artifactsCacheFor = wanted;
     artifactsFetchedAt = Date.now();
     renderArtifacts();
-  }).catch(function() {
-    if (list) list.innerHTML = '<div class="artifacts-empty">Failed to load artifacts</div>';
+  }).catch(function(e) {
+    if (list) list.innerHTML = '<div class="artifacts-empty">Failed to load artifacts' + (e && e.message ? ': ' + esc(e.message) : '') + '</div>';
   });
 }
 

@@ -16,6 +16,15 @@
 //                                    chat WS send so this module never
 //                                    touches chat WS state directly)
 
+// The whole call, for the summary's tooltip: the summary is cut to fit the
+// line, and the command or address it cut was nowhere else (2026-12-11).
+function toolCallFull(name, args) {
+  const a = args || {};
+  const main = a.command || a.url || a.query || a.path || a.prompt || a.task;
+  const text = typeof main === 'string' ? main : JSON.stringify(a, null, 1);
+  return (name + ': ' + text).slice(0, 2000);
+}
+
 function toolSummary(name, args) {
   switch (name) {
     case 'browser': {
@@ -123,7 +132,7 @@ function applyApprovalRecordedState(card, approved) {
 function makeToolCard(name, args, riskLevel, context) {
   const card = document.createElement('div'); card.className = 'tool-card'; card.setAttribute('data-tool-name', name);
   card.setAttribute('data-call-count', '1');
-  card.innerHTML = `<div class="tool-header" onclick="this.parentElement.classList.toggle('open')"><span class="indicator"></span><span class="tool-name">${esc(name)}</span><span class="tool-count" style="font-size:.7rem;margin-right:.3rem"></span><span class="tool-summary" style="color:var(--muted);font-size:.72rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1">${esc(toolSummary(name, args))}</span><span class="chevron">&#9654;</span></div>`
+  card.innerHTML = `<div class="tool-header" onclick="this.parentElement.classList.toggle('open')"><span class="indicator"></span><span class="tool-name">${esc(name)}</span><span class="tool-count" style="font-size:.7rem;margin-right:.3rem"></span><span class="tool-summary" title="${esc(toolCallFull(name, args))}" style="color:var(--muted);font-size:.72rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1">${esc(toolSummary(name, args))}</span><span class="chevron">&#9654;</span></div>`
     + `<div class="tool-detail">executing...</div>`;
   return card;
 }
@@ -227,7 +236,7 @@ function appendToolCardGrouped(container, name, args, riskLevel, context) {
     const countEl = last.querySelector('.tool-count');
     if (countEl) countEl.textContent = '×' + count;
     const summary = last.querySelector('.tool-summary');
-    if (summary) summary.textContent = toolSummary(name, args);
+    if (summary) { summary.textContent = toolSummary(name, args); summary.title = toolCallFull(name, args); }
     const detail = last.querySelector('.tool-detail');
     if (detail) {
       const sub = document.createElement('div');

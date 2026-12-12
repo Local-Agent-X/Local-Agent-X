@@ -265,7 +265,8 @@ function handleBgOpCompleted(msg) {
     const activityTitle = msg.event.title || 'Background check';
     const statusLabel = activityOnly ? 'activity' : bgOpCardStatus(msg.event.status);
     const filesLine = (msg.event.filesChanged && msg.event.filesChanged.length > 0)
-      ? '\n\nfiles: ' + msg.event.filesChanged.slice(0, 5).join(', ')
+      ? '\n\nfiles: ' + msg.event.filesChanged.slice(0, 5).join(', ') +
+        (msg.event.filesChanged.length > 5 ? ' +' + (msg.event.filesChanged.length - 5) + ' more' : '')
       : '';
     // Build-orchestrator completions carry structured metadata so we
     // can render a real summary with chunk progress, halt reason,

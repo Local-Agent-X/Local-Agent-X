@@ -20,6 +20,8 @@ function refreshChangedPanels(msg) {
   if (msg.settings.mailboxes && window.laxMailboxes) window.laxMailboxes.refresh();
   // One chat's own model changed (chat-model-pin.js): redraw if it is on screen.
   if (msg.settings.sessionModel && typeof laxOnSessionModelChanged === 'function') laxOnSessionModelChanged(msg.settings.sessionModel);
+  // A background program was stopped from the Overview (another tab): its list re-reads (side-overview.js).
+  if (msg.settings.processes && window.laxOverview) window.laxOverview.refresh();
 }
 
 function handleSettingsChanged(msg) {
@@ -278,8 +280,10 @@ function handleAgentFeedEvent(msg) {
       // "completed" — so only an explicit false may paint the card failed.
       // `msg.success ? … : 'failed'` showed every status-less completion
       // as a failure the server disagreed with.
-      updateAgentFeed(msg.agentId, { status: msg.success === false ? 'failed' : 'succeeded', output: msg.result ? '[Result] ' + msg.result.slice(0, 500) : '' });
-      setTimeout(function() { if (typeof removeAgentFeed === 'function') removeAgentFeed(msg.agentId); }, 10000);
+      updateAgentFeed(msg.agentId, { status: msg.success === false ? 'failed' : 'succeeded', output: msg.result ? '[Result] ' + msg.result.slice(0, 8000) : '' });
+      // A failed agent's card stays until it is dismissed: it went away after
+      // 10 s with the only copy of why it failed (2026-12-11).
+      if (msg.success !== false) setTimeout(function() { if (typeof removeAgentFeed === 'function') removeAgentFeed(msg.agentId); }, 10000);
     }
     routeAgentCompleteToChat(msg);
     if (window.laxPersonalAgents) window.laxPersonalAgents.refreshSoon();

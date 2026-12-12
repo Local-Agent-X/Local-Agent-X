@@ -46,7 +46,7 @@ function workClaimRowHtml(row) {
     + '<div class="work-claim-head"><span class="work-claim-dot"></span>'
     + '<span class="work-claim-name">' + esc(row.displayName || row.sessionId) + '</span>'
     + '<span class="work-claim-meta">' + esc(row.kind) + ' · ' + esc(WORK_CLAIM_STATE[row.state] || row.state) + ' · ' + esc(row.folder || '') + '</span></div>'
-    + (row.task ? '<div class="work-claim-task">' + esc(row.task) + '</div>' : '')
+    + (row.task ? '<div class="work-claim-task" title="' + esc(row.task) + '">' + esc(row.task) + '</div>' : '')
     + (areas ? '<div class="work-claim-areas">' + areas + '</div>' : '')
     + clash + '</div>';
 }

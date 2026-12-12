@@ -13,13 +13,16 @@ import { dirname, join } from "node:path";
 const here = dirname(fileURLToPath(import.meta.url));
 
 type Rec = Record<string, unknown>;
-type Work = { now: { title: string; on: string; elapsed: string; tokens: number } | null; background: { id: string; title: string }[] };
+type Work = { now: { id?: string; title: string; on: string; elapsed: string; tokens: number } | null; background: { id: string; title: string }[] };
 let api: {
   overviewWork: (feeds: Record<string, Rec>, now: number) => Work;
   overviewSortDocs: (docs: { path: string }[]) => { path: string }[];
   overviewHtml: (view: { work?: Work; docs?: { path: string }[]; context?: Rec | null; processes?: { id: string; command: string }[] }) => string;
   overviewDocHtml: (doc: { path: string; text: string | null }) => string;
   overviewDocToOpen: (ev: Rec | null) => string;
+  overviewContextParts: (status: Rec | null, breakdown: Rec | null) => { total: number; measured: boolean; rows: { key: string; tokens: number; count: number; share: number }[] };
+  overviewContextHtml: (status: Rec | null, breakdown: Rec | null) => string;
+  overviewProcessHtml: (p: Rec | null, now: number) => string;
 };
 
 beforeAll(() => {
@@ -28,9 +31,10 @@ beforeAll(() => {
     readFileSync(join(here, "../public/js/chat-agent-feeds-render.js"), "utf8") + "\n" +
     readFileSync(join(here, "../public/js/chat-agent-feeds-ambient.js"), "utf8") + "\n" +
     readFileSync(join(here, "../public/js/chat-agent-feeds-jobs.js"), "utf8") + "\n" +
+    readFileSync(join(here, "../public/js/side-overview-detail.js"), "utf8") + "\n" +
     readFileSync(join(here, "../public/js/side-overview.js"), "utf8");
   // eslint-disable-next-line no-new-func
-  api = new Function("md", src + "\nreturn { overviewWork, overviewSortDocs, overviewHtml, overviewDocHtml, overviewDocToOpen };")((t: string) => `<p>${t}</p>`);
+  api = new Function("md", src + "\nreturn { overviewWork, overviewSortDocs, overviewHtml, overviewDocHtml, overviewDocToOpen, overviewContextParts, overviewContextHtml, overviewProcessHtml };")((t: string) => `<p>${t}</p>`);
 });
 
 const NOW = 1_700_000_000_000;
@@ -44,7 +48,7 @@ describe("overviewWork", () => {
       w2: { id: "w2", name: "Finish fix 1: hostile findings (1 of 4)", status: "working", parentOpId: "orch", startedAt: NOW - 30_000, totalTokens: 2000 },
     };
     const w = api.overviewWork(feeds, NOW);
-    expect(w.now).toMatchObject({ title: "Build label-check-sol (chunks 1-5)", on: "Finish fix 1: hostile findings (1 of 4)", tokens: 3500 });
+    expect(w.now).toMatchObject({ id: "orch", title: "Build label-check-sol (chunks 1-5)", on: "Finish fix 1: hostile findings (1 of 4)", tokens: 3500 });
     expect(w.background.map((b) => b.id)).toEqual(["orch", "w2"]);
   });
 
@@ -63,11 +67,12 @@ describe("overviewHtml", () => {
   });
 
   it("shows what is running, the context used, and nothing made up when unmeasured", () => {
-    const work = { now: { title: "Build label-check-sol", on: "Finish fix 1: hostile findings (1 of 4)", elapsed: "31m", tokens: 0 }, background: [{ id: "orch", title: "Build label-check-sol" }] };
+    const work = { now: { id: "orch", title: "Build label-check-sol", on: "Finish fix 1: hostile findings (1 of 4)", elapsed: "31m", tokens: 0 }, background: [{ id: "orch", title: "Build label-check-sol" }] };
     const el = toEl(api.overviewHtml({ work, context: { percentage: 8, usedTokens: 73_000, maxTokens: 921_000 } }));
     expect(el.querySelector(".overview-now-title")!.textContent).toBe("Build label-check-sol");
     expect(el.textContent).toContain("8% used");
-    expect(el.querySelector("[data-overview-job]")!.getAttribute("data-overview-job")).toBe("orch");
+    expect([...el.querySelectorAll("[data-overview-job]")].map((e) => e.getAttribute("data-overview-job"))).toEqual(["orch", "orch"]);
+    expect(el.querySelector("[data-overview-context]")!.textContent).toContain("8% used");
     expect(toEl(api.overviewHtml({})).textContent).toContain("Not measured yet");
     expect(toEl(api.overviewHtml({})).textContent).toContain("Nothing running in this chat");
   });
@@ -102,8 +107,66 @@ describe("Background lists the programs the chat started", () => {
     expect(el.textContent).not.toContain("No background work");
   });
 
-  it("cuts a long command to fit", () => {
+  // The cut ended in U+FFFD: the file was saved in a Windows code page (2026-12-11).
+  it("cuts a long command to fit, with an ellipsis", () => {
     const el = toEl(api.overviewHtml({ processes: [{ id: "p", command: "x".repeat(200) }] }));
-    expect(el.querySelector(".overview-bg-title")!.textContent!.length).toBe(70);
+    const title = el.querySelector(".overview-bg-title")!.textContent!;
+    expect(title.length).toBe(70);
+    expect(title.endsWith("\u2026")).toBe(true);
+  });
+});
+
+// 2026-12-11: "20% used" said nothing of what filled it, and a Background row
+// showed a cut-off command that opened nothing.
+describe("Context detail", () => {
+  const breakdown = { messages: 12, parts: [
+    { key: "summary", tokens: 0, count: 0 }, { key: "user", tokens: 2_000, count: 4 }, { key: "replies", tokens: 3_000, count: 4 },
+    { key: "toolCalls", tokens: 1_000, count: 6 }, { key: "toolResults", tokens: 14_000, count: 6 },
+  ], tools: [{ name: "read_file", tokens: 10_000, calls: 4 }, { name: "bash", tokens: 4_000, calls: 2 }] };
+
+  it("is the conversation's parts, and the instructions and tools as the rest of the measured total", () => {
+    const view = api.overviewContextParts({ usedTokens: 100_000, maxTokens: 500_000, percentage: 20 }, breakdown);
+    expect(view.total).toBe(100_000);
+    expect(view.rows.map((r) => [r.key, r.tokens, r.share])).toEqual([
+      ["base", 80_000, 80], ["user", 2_000, 2], ["replies", 3_000, 3], ["toolCalls", 1_000, 1], ["toolResults", 14_000, 14],
+    ]);
+  });
+
+  it("never shows a negative rest when the estimate runs over the measurement, or makes one up unmeasured", () => {
+    expect(api.overviewContextParts({ usedTokens: 10_000 }, breakdown).rows.find((r) => r.key === "base")).toBeUndefined();
+    const unmeasured = api.overviewContextParts(null, breakdown);
+    expect(unmeasured.measured).toBe(false);
+    expect(unmeasured.total).toBe(20_000);
+  });
+
+  it("renders the parts and the tools that take the most, with a way back", () => {
+    const el = toEl(api.overviewContextHtml({ usedTokens: 100_000, maxTokens: 500_000, percentage: 20 }, breakdown));
+    expect(el.querySelector("[data-overview-back]")).not.toBeNull();
+    expect(el.textContent).toContain("Instructions and tools");
+    expect(el.textContent).toContain("Tool results");
+    expect([...el.querySelectorAll(".overview-tool-name")].map((e) => e.textContent)).toEqual(["read_file", "bash"]);
+    expect(toEl(api.overviewContextHtml(null, null)).textContent).toContain("Reading this chat");
+  });
+});
+
+describe("Background program detail", () => {
+  const p = { id: "px-1", command: "npm rebuild better-sqlite3 > rebuild.log 2>&1 && npx vitest run --maxWorkers=2 <x>", cwd: "C:/work", pid: 4242, startedAt: NOW - 90_000, exitedAt: null, exitCode: null, output: "ok 1\nok 2", errors: "", truncated: false };
+
+  it("shows the whole command, escaped, where it runs, its output and Stop", () => {
+    const el = toEl(api.overviewProcessHtml(p, NOW));
+    expect(el.querySelector(".overview-command")!.textContent).toBe(p.command);
+    expect(el.querySelector(".overview-command")!.innerHTML).not.toContain("<x>");
+    expect(el.textContent).toContain("C:/work");
+    expect(el.textContent).toContain("1m");
+    expect(el.textContent).toContain("ok 2");
+    expect(el.querySelector('[data-overview-stop="px-1"]')).not.toBeNull();
+  });
+
+  it("has no Stop once it ended, and says so when it is gone", () => {
+    const done = toEl(api.overviewProcessHtml({ ...p, exitedAt: NOW, exitCode: 1 }, NOW));
+    expect(done.querySelector("[data-overview-stop]")).toBeNull();
+    expect(done.textContent).toContain("Exit code");
+    expect(toEl(api.overviewProcessHtml({ id: "px-1", missing: true }, NOW)).textContent).toContain("no longer kept");
+    expect(toEl(api.overviewProcessHtml(null, NOW)).textContent).toContain("Reading this program");
   });
 });

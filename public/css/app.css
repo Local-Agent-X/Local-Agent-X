@@ -366,6 +366,8 @@ body.platform-darwin #sidebar-agents-controls{top:3px;right:14px}
 .notif-title{color:var(--text);font-weight:600}
 .notif-item:not(.unread) .notif-title{font-weight:400}
 .notif-body{color:var(--muted);margin-top:4px;white-space:pre-wrap;overflow-wrap:anywhere}
+.notif-body-more summary{cursor:pointer;color:var(--accent);font-size:.72rem;margin-top:4px}
+.notif-body:has(+ .notif-body-more[open]){display:none}
 .notif-actions{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
 .notif-btn{background:none;border:1px solid var(--border);border-radius:4px;color:var(--text);cursor:pointer;font-size:.65rem;padding:2px 8px}
 .notif-btn:hover:not(:disabled){border-color:var(--accent)}
@@ -616,6 +618,12 @@ body.platform-darwin #sidebar-agents-controls{top:3px;right:14px}
 .shell-preview{margin:6px 0}
 .shell-preview-command{margin:0;padding:8px 10px;background:var(--code-bg);border-radius:6px;font-family:var(--mono);font-size:.78rem;color:var(--text);white-space:pre-wrap;word-break:break-all}
 .shell-preview-cwd{margin-top:4px;font-family:var(--mono);font-size:.72rem;color:var(--muted);overflow-wrap:anywhere}
+.action-preview-diff{max-height:320px;overflow:auto}
+.action-preview-diff span{display:block}
+.action-preview-diff .add{background:color-mix(in srgb, #2ea043 16%, transparent)}
+.action-preview-diff .del{background:color-mix(in srgb, #f85149 16%, transparent)}
+.action-preview-diff .ctx{color:var(--muted)}
+.action-preview-amount{font-size:1rem;font-weight:600;color:var(--text)}
 .approval-args pre{white-space:pre-wrap;word-break:break-all;margin:4px 0 0;padding:6px 8px;background:var(--code-bg);border-radius:4px;max-height:120px;overflow-y:auto}
 .approval-actions{display:flex;align-items:center;gap:10px;margin-top:10px;flex-wrap:wrap}
 .approval-actions button{padding:6px 14px;border-radius:6px;border:1px solid var(--border);cursor:pointer;font-size:.82rem}
@@ -688,8 +696,34 @@ body.platform-darwin #sidebar-agents-controls{top:3px;right:14px}
 .tool-header .indicator.allowed{background:var(--accent);box-shadow:0 0 6px var(--accent-dim)}
 .tool-header .indicator.blocked{background:var(--danger);box-shadow:0 0 6px rgba(255,51,51,.4)}
 .tool-name{color:var(--accent)}
-.tool-detail{display:none;padding:10px 12px;background:var(--code-bg);font-family:var(--mono);font-size:.78rem;color:var(--muted);white-space:pre-wrap;max-height:200px;overflow-y:auto}
+.tool-detail{display:none;padding:10px 12px;background:var(--code-bg);font-family:var(--mono);font-size:.78rem;color:var(--muted);white-space:pre-wrap;max-height:320px;overflow-y:auto}
 .tool-card.open .tool-detail{display:block}
+/* The call above its result (chat-tool-call-view.js) */
+.tool-io{display:none;padding:8px 12px 6px;border-top:1px solid var(--border)}
+.tool-card.open > .tool-io{display:block}
+.tool-io-bar{display:flex;align-items:center;gap:8px;margin-bottom:6px}
+.tool-io-state{font-size:.72rem;color:var(--muted)}
+.tool-io-state.running{color:var(--accent)}
+.tool-io-state.failed{color:var(--danger)}
+.tool-io-actions{margin-left:auto;display:flex;gap:6px}
+.tool-io-btn{font-size:.7rem;padding:2px 8px;border-radius:4px;border:1px solid var(--border);background:var(--surface);color:var(--text);cursor:pointer}
+.tool-io-btn:hover{border-color:var(--accent);color:var(--accent)}
+.tool-io-btn:disabled{opacity:.6;cursor:default}
+.tool-io-path{font-size:.72rem;color:var(--muted);margin-bottom:4px;overflow-wrap:anywhere}
+.tool-io-path code{color:var(--text);font-family:var(--mono)}
+.tool-io-input{font-family:var(--mono);font-size:.74rem;line-height:1.45;background:var(--code-bg);color:var(--text);border-radius:4px;padding:8px 10px;margin:0 0 6px;white-space:pre-wrap;overflow-wrap:anywhere;max-height:320px;overflow:auto}
+.tool-io-shell::before{content:"$ ";color:var(--muted)}
+.tool-io-diff span{display:block}
+.tool-io-diff .add{background:color-mix(in srgb, #2ea043 16%, transparent);color:var(--text)}
+.tool-io-diff .del{background:color-mix(in srgb, #f85149 16%, transparent);color:var(--text)}
+.tool-io-diff .gap{color:var(--muted)}
+.tool-io-diff .ctx{color:var(--muted)}
+.tool-io-live summary{font-size:.72rem;color:var(--muted);cursor:pointer;margin-bottom:4px}
+.tool-detail.tool-detail-full{max-height:600px}
+.ctx-reading{background:none;border:none;padding:0;font:inherit;cursor:pointer;text-decoration:underline dotted}
+/* A running turn's steps stay in view while its work scrolls past (chat-progress.js). */
+.msg[data-live="1"] .chat-plan{position:sticky;bottom:0;z-index:2;background:var(--bg);box-shadow:0 -6px 12px -8px rgba(0,0,0,.35)}
+.msg-turn-usage{font-size:.68rem;color:var(--muted);margin-left:8px}
 /* Card chevron — rotates when open so the click-to-expand affordance is obvious */
 .tool-header .chevron{display:inline-block;transition:transform .15s ease;color:var(--muted);font-size:.65rem}
 .tool-card.open .tool-header .chevron{transform:rotate(90deg)}
@@ -1695,7 +1729,18 @@ body:not(.agents-panel-open) .side-panel-tab .agent-count,.side-panel-tab:not(.a
 .overview-bar i{display:block;height:100%;background:var(--accent)}
 .overview-dot{width:6px;height:6px;border-radius:50%;background:var(--accent);flex-shrink:0}
 .overview-bg-title{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-[data-overview-job]{cursor:pointer}
+[data-overview-job],[data-overview-process],[data-overview-context]{cursor:pointer}
+.overview-open{border-radius:4px;margin:0 -6px;padding-left:6px;padding-right:6px}
+.overview-open:hover{background:color-mix(in srgb, var(--accent) 8%, transparent)}
+.overview-part{margin-bottom:8px}
+.overview-bar-thin{height:3px;margin-top:3px}
+.overview-count{font-size:.68rem;color:var(--muted)}
+.overview-tool-name{font-family:var(--mono);font-size:.72rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.overview-fact{margin-left:0 !important;min-width:84px}
+.overview-fact-value{font-size:.74rem;overflow-wrap:anywhere}
+.overview-output{font-family:var(--mono);font-size:.7rem;line-height:1.45;color:var(--text);background:var(--surface-2);border-radius:4px;padding:8px;margin:0;white-space:pre-wrap;overflow-wrap:anywhere;max-height:360px;overflow:auto}
+.overview-command{max-height:none;margin-bottom:8px}
+.overview-stop{margin-top:8px}
 .overview-doc{display:block;width:100%;text-align:left;background:none;border:none;color:var(--text);font-family:var(--mono);font-size:.72rem;padding:4px 6px;border-radius:4px;cursor:pointer}
 .overview-doc:hover{background:color-mix(in srgb, var(--accent) 8%, transparent);color:var(--accent)}
 .overview-doc-head{display:flex;align-items:center;gap:8px;padding:10px 16px;border-bottom:1px solid var(--border);position:sticky;top:0;background:var(--bg)}

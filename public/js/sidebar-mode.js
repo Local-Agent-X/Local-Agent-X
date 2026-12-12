@@ -125,7 +125,7 @@ function codeSessionRow(c) {
   return `
     <div class="chat-item ${active ? 'active' : ''}" onclick="selectChat('${c.id}')" role="option" aria-selected="${active}">
       <span class="chat-dot${pulse}"></span>
-      <span class="chat-title">${esc(codeSessionTitle(c))}</span>
+      <span class="chat-title" title="${esc(codeSessionTitle(c))}">${esc(codeSessionTitle(c))}</span>
       ${sidebarMoreButton(`openCodeSessionMenu('${c.id}',event)`, 'this session')}
     </div>`;
 }

@@ -130,6 +130,20 @@
     };
   }
 
+  // What a finished turn took, for the line under its reply (chat-render-live.js).
+  function turnUsageOf(e, event, now) {
+    return {
+      tokens: event.usage && typeof event.usage.totalTokens === 'number' ? event.usage.totalTokens : null,
+      durationMs: e.turnStartedMs ? now - e.turnStartedMs : null,
+    };
+  }
+
+  // A tool's latest progress. output: a shell command's last lines, for its
+  // card's live output (chat-tool-call-view.js).
+  function progressEntryOf(event) {
+    return { message: event.message || '', toolCallId: event.toolCallId, output: typeof event.output === 'string' ? event.output : undefined };
+  }
+
   // Clear what the previous turn left on this entry, as startTurn does.
   function wipeTurnScratch(e, B) {
     e.content = '';
@@ -143,6 +157,7 @@
     e.toolEvents = [];
     e.chips = [];
     e.progressByTool = {};
+    e.turnUsage = null;
     e.approvals = [];
     e.notices = [];
     e.stopNote = null;
@@ -306,7 +321,8 @@
         // `media` names the file a media result produced; the inline preview
         // reads it first and scans the text only for a row without one.
         if (!event.toolCallId || !e.toolEvents.some(t => t.type === 'end' && t.toolCallId === event.toolCallId)) {
-          e.toolEvents.push({ type: 'end', name: event.toolName, toolCallId: event.toolCallId, allowed: event.allowed, status: event.status, result, metadata: event.metadata, media: event.media });
+          // endedMs: when it ended, for the card's "ran for" (a reloaded row has none).
+          e.toolEvents.push({ type: 'end', name: event.toolName, toolCallId: event.toolCallId, allowed: event.allowed, status: event.status, result, metadata: event.metadata, media: event.media, endedMs: now });
         }
         e.toolsSinceText = true;
         B.markBlockBoundary(e);
@@ -320,9 +336,7 @@
         e.lastContentMs = now;
         break;
       case 'tool_progress':
-        if (event.toolName) {
-          e.progressByTool[event.toolName] = { message: event.message || '' };
-        }
+        if (event.toolName) e.progressByTool[event.toolName] = progressEntryOf(event);
         e.lastActivityMs = now;
         e.lastContentMs = now;
         break;
@@ -439,6 +453,7 @@
         e.lastActivityMs = now;
         break;
       case 'done':
+        e.turnUsage = turnUsageOf(e, event, now);
         helpers.rememberDoneOp(e, e.opId);
         e.status = 'done';
         e.opId = null;

@@ -51,6 +51,12 @@ function summaryRow(summary: string): ChatCompletionMessageParam {
   } as ChatCompletionMessageParam;
 }
 
+/** Is `msg` the row summaryRow made: the checkpoint's summary of the older messages? */
+export function isCheckpointSummaryRow(msg: ChatCompletionMessageParam): boolean {
+  const content = (msg as { content?: unknown }).content;
+  return msg.role === "system" && typeof content === "string" && content.startsWith("[Earlier in this conversation]\n");
+}
+
 /**
  * The model's view of the past, without deciding anything — the common path:
  * tool output from finished turns stubbed (prune-tool-results.ts) and app

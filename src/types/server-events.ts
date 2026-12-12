@@ -109,7 +109,7 @@ export type ServerEvent =
    *  runs as ordered deltas. `delta` is omitted here. */
   | ({ type: "reasoning"; replace: true; text: string; opId?: string } & TextFrameSeq)
   | { type: "tool_start"; toolName: string; toolCallId?: string; args: unknown; riskLevel?: "low" | "medium" | "high"; context?: string; requiresApproval?: boolean; opId?: string; /** Epoch ms the call started. */ startedAt?: number }
-  | { type: "tool_progress"; toolName: string; toolCallId?: string; message: string; opId?: string }
+  | { type: "tool_progress"; toolName: string; toolCallId?: string; message: string; opId?: string; /** A shell command's output so far, its last lines (scrubbed): the card's live output. */ output?: string }
   /** `metadata` is the tool result's envelope metadata (layer/recovery/userHint,
    *  …) so the UI can key affordances off the blocking layer — e.g. the
    *  declassify-and-retry action on a data-lineage/tainted-shell block.

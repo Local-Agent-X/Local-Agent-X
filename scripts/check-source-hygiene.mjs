@@ -57,6 +57,12 @@
  *    control and bidi ranges with backslash-u escapes, so its own source is
  *    itself clean under every rule above.)
  *
+ *    d. Every file is UTF-8. A file saved in a Windows code page (0x85 for an
+ *       ellipsis, 0x97 for an em dash) reads as U+FFFD, so (b) never sees
+ *       it and the page shows a replacement character: the Overview's
+ *       Background row ended "--max\uFFFD" for two weeks (2026-11-30 to
+ *       2026-12-11).
+ *
  * 2. The code-size caps, by the structure kit's own script
  *    (src/app-scaffold/kit/check-code-size.mjs), so this repo and every
  *    project its agents build run one implementation. Only CODE lines count:
@@ -149,19 +155,46 @@ export function exoticCodePointErrors(rel, text, { test = false } = {}) {
   return errors;
 }
 
+const UTF8 = new TextDecoder("utf-8", { fatal: true });
+
+/**
+ * Gate 1d for a single file: `bytes` must be UTF-8. The error names the line
+ * of the first byte that is not, and the byte.
+ */
+export function encodingErrors(rel, bytes) {
+  try { UTF8.decode(bytes); return []; } catch { /* find the byte below */ }
+  for (let i = 0, line = 1; i < bytes.length; i++) {
+    if (bytes[i] === 0x0a) { line++; continue; }
+    const len = utf8SequenceLength(bytes, i);
+    if (len === 0) return [`${rel}:${line}  byte 0x${bytes[i].toString(16).toUpperCase()} is not UTF-8 — save the file as UTF-8`];
+    i += len - 1;
+  }
+  return [`${rel}  is not UTF-8 — save the file as UTF-8`];
+}
+
+/** Length of the valid UTF-8 sequence starting at `i`, or 0 when it is not one. */
+function utf8SequenceLength(bytes, i) {
+  const b = bytes[i];
+  const len = b < 0x80 ? 1 : b >= 0xc2 && b <= 0xdf ? 2 : b >= 0xe0 && b <= 0xef ? 3 : b >= 0xf0 && b <= 0xf4 ? 4 : 0;
+  if (len <= 1) return len;
+  try { UTF8.decode(bytes.subarray(i, i + len)); return len; } catch { return 0; }
+}
+
 function main() {
   const files = ROOTS.flatMap((r) => walk(join(repoRoot, r)));
   const charErrors = [];
 
   for (const file of files) {
     const rel = relative(repoRoot, file).replace(/\\/g, "/");
-    charErrors.push(...exoticCodePointErrors(rel, readFileSync(file, "utf-8"), { test: isTest(rel) }));
+    const bytes = readFileSync(file);
+    charErrors.push(...encodingErrors(rel, bytes));
+    charErrors.push(...exoticCodePointErrors(rel, bytes.toString("utf-8"), { test: isTest(rel) }));
   }
 
   let failed = false;
   if (charErrors.length) {
     failed = true;
-    console.error("Raw exotic code points in source:");
+    console.error("Raw exotic code points or non-UTF-8 bytes in source:");
     for (const e of charErrors) console.error("  " + e);
   }
   const passOn = process.argv.slice(2).filter((a) => a === "--write-ratchet" || a === "--tighten");

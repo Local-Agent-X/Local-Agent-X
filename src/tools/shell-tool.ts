@@ -86,13 +86,19 @@ const GROUP_LEADER = process.platform === "win32" ? {} : { detached: true, onSpa
 /** The command's progress line in the chat: its output so far, scrubbed, or
  *  a note that the output is withheld. */
 function shellProgress(onEvent: ((e: ServerEvent) => void) | undefined, toolCallId: string | undefined, withheld: boolean, scrub: (line: string) => string) {
-  return progressEmitter(onEvent, toolCallId, (line) => (withheld ? "running — the output goes to your inbox, not the model" : scrub(line)));
+  return progressEmitter(onEvent, toolCallId, (line) => (withheld ? "running — the output goes to your inbox, not the model" : scrub(line)), withheld ? undefined : scrub);
 }
+
+/** How much of a running command's output its card shows live. */
+const LIVE_OUTPUT_CHARS = 6000;
 
 function progressEmitter(
   onEvent: ((e: ServerEvent) => void) | undefined,
   toolCallId: ReturnType<typeof toolCallIdOf>,
   render: (lastLine: string) => string,
+  // The card's live output: the tail of what it printed, through the run's
+  // scrub. Absent for a withheld run, whose output the card never shows.
+  renderOutput?: (tail: string) => string,
 ): { onOutput: (captured: CagedOutput) => void } {
   const INTERVAL_MS = 500;
   const TAIL_CHARS = 200;
@@ -118,7 +124,8 @@ function progressEmitter(
     const lastLine = combined.split(/\r|\n/).filter((l) => l.trim()).slice(-1)[0] || combined.trim();
     const message = render(lastLine).slice(-TAIL_CHARS);
     if (!message) return;
-    try { onEvent({ type: "tool_progress", toolName: "bash", toolCallId, message }); } catch { /* best-effort */ }
+    const live = renderOutput ? renderOutput((output.stdout + (output.stderr ? `\n${output.stderr}` : "")).slice(-LIVE_OUTPUT_CHARS)) : undefined;
+    try { onEvent({ type: "tool_progress", toolName: "bash", toolCallId, message, ...(live ? { output: live } : {}) }); } catch { /* best-effort */ }
   };
   return { onOutput: (captured) => { output = captured; emit(); } };
 }

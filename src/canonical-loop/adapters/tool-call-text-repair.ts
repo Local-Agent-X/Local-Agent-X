@@ -85,9 +85,11 @@ export function scanBalancedObject(s: string, start: number, memo?: BalancedScan
 /**
  * Find balanced-brace JSON object substrings and JSON.parse each. Returns
  * the parse results with their string offsets so the caller can excise
- * consumed regions. Skips malformed JSON without throwing.
+ * consumed regions. Skips malformed JSON without throwing. When `s` is a
+ * code-span-masked shadow, pass the real text as `raw`: braces are found on
+ * the shadow, and the object is parsed from the real bytes at the same offsets.
  */
-export function findJsonObjects(s: string): JsonObjectHit[] {
+export function findJsonObjects(s: string, raw: string = s): JsonObjectHit[] {
   const hits: JsonObjectHit[] = [];
   const memo: BalancedScanMemo = new Map();
   let i = 0;
@@ -96,7 +98,7 @@ export function findJsonObjects(s: string): JsonObjectHit[] {
     const end = scanBalancedObject(s, i, memo);
     if (end === -1) { i++; continue; }
     try {
-      const parsed = JSON.parse(s.slice(i, end));
+      const parsed = JSON.parse(raw.slice(i, end));
       if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
         hits.push({ start: i, end, parsed: parsed as Record<string, unknown> });
       }

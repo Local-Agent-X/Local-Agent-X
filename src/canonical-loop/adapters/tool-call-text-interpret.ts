@@ -41,12 +41,16 @@ export interface SyntaxHit {
 /** One scan's source text plus the balanced-brace memo every payload read
  *  shares — the memo is what keeps a page of unbalanced openers linear. */
 export interface ScanSource {
+  /** What recognizers match on: the code-span-masked shadow when masking. */
   text: string;
+  /** The real text, same length and offsets. Payloads are read from here:
+   *  read from the shadow, inline code in an argument came out as NUL bytes. */
+  raw: string;
   memo: BalancedScanMemo;
 }
 
-export function scanSource(text: string): ScanSource {
-  return { text, memo: new Map() };
+export function scanSource(text: string, raw: string = text): ScanSource {
+  return { text, raw, memo: new Map() };
 }
 
 // ------------------------------------------------------------ JSON payloads
@@ -69,7 +73,7 @@ export function readJsonPayload(src: ScanSource, jsonStart: number): { obj: Reco
   if (balancedEnd === -1) return { obj: null, end: s.length };
   const end = balancedEnd;
   if (end - jsonStart > MAX_ARGS_CHARS) return { obj: null, end };
-  const r = repairJsonText(s.slice(jsonStart, end));
+  const r = repairJsonText(src.raw.slice(jsonStart, end));
   if (r !== null && r.kind !== "structural") {
     const parsed: unknown = JSON.parse(r.text);
     if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {

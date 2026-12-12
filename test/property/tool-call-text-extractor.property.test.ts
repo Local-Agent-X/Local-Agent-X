@@ -15,8 +15,8 @@ const TOOLS = new Set(["browser", "read", "write", "bash", "edit"]);
 const toolName = fc.constantFrom(...TOOLS);
 
 // JSON-safe argument objects: string keys, scalar or shallow values.
-// Backticks are kept out here: inline code inside an argument string is a
-// known failure, pinned separately by the skipped tests at the bottom.
+// Backticks are kept out here: inline code inside an argument string has its
+// own tests at the bottom.
 const noTick = (s: string) => !s.includes("`");
 const jsonScalar = fc.oneof(
   fc.string({ maxLength: 20 }).filter(noTick),
@@ -135,10 +135,9 @@ describe("extractToolCallsFromText (property)", () => {
     .tuple(fc.stringMatching(/^[a-z ]{0,10}$/), fc.stringMatching(/^[a-z ]{1,10}$/), fc.stringMatching(/^[a-z ]{0,10}$/))
     .map(([a, code, b]) => `${a}\`${code}\`${b}`);
 
-  // Minimal counterexample: {"name":"browser","arguments":{"` ":[],"`!":[]}}
-  // -> no call. Cause: findJsonObjects(maskCodeSpans(working)) at
-  // src/canonical-loop/adapters/tool-call-text-extractor.ts:127.
-  it.skip("BUG: drops a naked envelope whose argument string contains inline code", () => {
+  // Was: {"name":"browser","arguments":{"` ":[],"`!":[]}} -> no call, because
+  // findJsonObjects parsed the masked shadow. It now parses the real text.
+  it("keeps a naked envelope whose argument string contains inline code", () => {
     fc.assert(
       fc.property(withInlineCode, (content) => {
         const r = extractToolCallsFromText(envelope("write", { path: "a.md", content }), TOOLS);
@@ -149,11 +148,10 @@ describe("extractToolCallsFromText (property)", () => {
     );
   });
 
-  // Minimal counterexample: <tool_call>{"name":"write","arguments":{"content":"`a`"}}</tool_call>
-  // -> promoted with content "\u0000\u0000\u0000". Cause: the candidate is read
-  // from the masked text, scanSource(maskCodeSpans(text)) at
-  // src/canonical-loop/adapters/tool-call-text-syntaxes.ts:98.
-  it.skip("BUG: a <tool_call> argument containing inline code is promoted with NUL bytes", () => {
+  // Was: <tool_call>{"name":"write","arguments":{"content":"`a`"}}</tool_call>
+  // -> promoted with content "\u0000\u0000\u0000", because the payload was read
+  // from the masked shadow. ScanSource.raw now carries the real text.
+  it("promotes a <tool_call> argument containing inline code byte-for-byte", () => {
     fc.assert(
       fc.property(withInlineCode, (content) => {
         const text = `<tool_call>${envelope("write", { path: "a.md", content })}</tool_call>`;

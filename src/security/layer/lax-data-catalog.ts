@@ -239,6 +239,9 @@ export const LAX_DATA_CATALOG: readonly LaxDataEntry[] = [
   // agency/merge-gate-run.ts: the base's test results a code worker's branch
   // is held to; a forged baseline would let a branch that broke tests merge.
   ...at("card", "holds the test results a worker's change must match before it merges", "merge-gate"),
+  // agency/merge-ledger.ts: each worker merge's before and after commits,
+  // which an undo or redo moves the project's branch to.
+  ...at("card", "records the merges your workers made, which an undo or redo moves your project back or forward to", "agency"),
 
   // The agent's working data: stored, served, shown or played, never acted on.
   ...at("data", "the agent's workspace, where it keeps one inside the data folder: its everyday write zone", "workspace"),

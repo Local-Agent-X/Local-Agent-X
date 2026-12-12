@@ -166,6 +166,7 @@ export function createRelayRecord(
   payload: unknown,
   previousMac: string,
 ): ProcessRelayRecord {
+  payload = withoutUndefinedFields(payload);
   validateRelayPayload(kind, payload, generation.opId);
   if (!Number.isSafeInteger(cursor) || cursor < 1) throw new Error("invalid process relay cursor");
   const targets = relayTargets(kind);
@@ -244,15 +245,38 @@ function relayTargets(kind: ProcessRelayKind): ProcessRelayTarget[] {
   return ["canonical-core", "session-observer", "browser-render"];
 }
 
-function assertJsonValue(value: unknown, depth: number): void {
+/**
+ * The payload as JSON would carry it: an object field whose value is
+ * `undefined` is absent, as `JSON.stringify` and the browser read it. Events
+ * build optional fields that way (`read`'s `metadata.truncated` when the file
+ * was not cut), and refusing them failed every such tool call in a worker
+ * process (2026-12-12). Anything else that is not JSON data is still refused.
+ */
+function withoutUndefinedFields(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(withoutUndefinedFields);
+  if (!value || typeof value !== "object" || Object.getPrototypeOf(value) !== Object.prototype) return value;
+  return Object.fromEntries(Object.entries(value as Record<string, unknown>)
+    .filter(([, child]) => child !== undefined)
+    .map(([key, child]) => [key, withoutUndefinedFields(child)]));
+}
+
+/** `path` names where in the payload a refused value sits, so the error says which field to fix. */
+function assertJsonValue(value: unknown, depth: number, path = "payload"): void {
   if (depth > 24) throw new Error("process relay payload is too deeply nested");
   if (value === null || typeof value === "string" || typeof value === "boolean") return;
   if (typeof value === "number" && Number.isFinite(value)) return;
-  if (Array.isArray(value)) { for (const item of value) assertJsonValue(item, depth + 1); return; }
+  if (Array.isArray(value)) { value.forEach((item, i) => assertJsonValue(item, depth + 1, `${path}[${i}]`)); return; }
   if (!value || typeof value !== "object" || Object.getPrototypeOf(value) !== Object.prototype) {
-    throw new Error("process relay payload is not plain JSON");
+    throw new Error(`process relay payload is not plain JSON: ${path} is ${describeValue(value)}`);
   }
-  for (const child of Object.values(value as Record<string, unknown>)) assertJsonValue(child, depth + 1);
+  for (const [key, child] of Object.entries(value as Record<string, unknown>)) assertJsonValue(child, depth + 1, `${path}.${key}`);
+}
+
+function describeValue(value: unknown): string {
+  if (value === undefined) return "undefined";
+  if (typeof value === "number") return String(value);
+  if (typeof value !== "object" || value === null) return typeof value;
+  return `a ${Object.getPrototypeOf(value)?.constructor?.name ?? "null-prototype"} object`;
 }
 
 function canonicalIso(value: unknown): value is string {

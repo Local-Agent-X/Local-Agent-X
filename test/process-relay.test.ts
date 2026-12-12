@@ -63,6 +63,19 @@ describe("durable process relay", () => {
       { type: "not-a-server-event" }, first.mac)).toThrow("unsupported");
   });
 
+  it("carries a field set to undefined as absent, and still names a value that is not JSON data", () => {
+    // Every worker `read` failed on 2026-12-12: its tool_end metadata had `truncated: undefined`.
+    const { claim, sessionId } = fixture("undefined-field");
+    initializeProcessRelayJournal(claim, sessionId);
+    const toolEnd = { type: "tool_end", toolName: "read", toolCallId: "t1", result: "# README", allowed: true, status: "ok", metadata: { truncated: undefined, lines: 3 } };
+    expect(() => appendProcessRelayRecord(claim, sessionId, "session-event", toolEnd)).not.toThrow();
+    const relayed = readProcessRelayGenerations(claim.opId)[0].records[0].payload as typeof toolEnd;
+    expect(relayed.metadata).toEqual({ lines: 3 });
+    expect("truncated" in relayed.metadata).toBe(false);
+    expect(() => appendProcessRelayRecord(claim, sessionId, "session-event", { ...toolEnd, metadata: { at: new Date() } }))
+      .toThrow("payload.metadata.at is a Date object");
+  });
+
   it("flushes a record before returning its notice and rejects a tampered restart tail", () => {
     const { claim, sessionId } = fixture("durable");
     initializeProcessRelayJournal(claim, sessionId);

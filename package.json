@@ -42,7 +42,9 @@
     "refs": "tsx scripts/refs.ts",
     "docs:generated": "node scripts/regen-generated-docs.mjs",
     "check:generated-docs": "node scripts/regen-generated-docs.mjs --check",
-    "build": "npm run check:source-hygiene && npm run check:no-require && npm run check:docs-consistency && npm run check:doc-paths && npm run check:module-owners && npm run check:canonical && npm run check:tool-registration && npm run check:network-primitives && npm run check:codebase-map && npm run check:vendor-sync && npm run check:desktop-contract && npm run check:desktop-types && npm run check:installer-copies && npm run check:browser-timeline && npm run check:pricing-coverage && npm run check:integrations && npm run build:runtime",
+    "build": "npm run check:source-hygiene && npm run check:no-require && npm run check:docs-consistency && npm run check:doc-paths && npm run check:module-owners && npm run check:canonical && npm run check:tool-registration && npm run check:network-primitives && npm run check:codebase-map && npm run check:vendor-sync && npm run check:desktop-contract && npm run check:desktop-types && npm run check:installer-copies && npm run check:browser-timeline && npm run check:pricing-coverage && npm run check:integrations && npm run check:lint && npm run build:runtime",
+    "lint": "eslint src",
+    "check:lint": "eslint src",
     "build:runtime": "npm run build:ari && node --max-old-space-size=4096 scripts/tsc.mjs && node scripts/bundle-server.mjs && node scripts/copy-bundled-assets.mjs && node scripts/write-built-ref.mjs dist",
     "postinstall": "npm run build:ari && node scripts/prebuild-dist.mjs && node scripts/install-git-hooks.mjs",
     "test": "tsx src/test-suite.ts",
@@ -135,9 +137,12 @@
     "@types/nodemailer": "^7.0.11",
     "@types/ws": "^8.5.0",
     "@vitest/coverage-v8": "^4.1.8",
+    "eslint": "^10.17.0",
+    "fast-check": "^4.11.0",
     "happy-dom": "^20.9.0",
     "png-to-ico": "^3.0.1",
     "tsup": "^8.3.0",
+    "typescript-eslint": "^8.75.0",
     "vitest": "^4.1.8"
   },
   "overrides": {

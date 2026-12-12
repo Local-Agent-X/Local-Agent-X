@@ -47,8 +47,11 @@ function navigate(route) {
   // Handle pinned page via iframe. A pin is agent-built content: agentFrameTarget
   // (shared-md.js) loads it off this origin, cache-busted on every click so an
   // agent's edits show, and says whether the frame may keep that origin.
+  // The pin frame lives in #page-chat beside the right panel: on a pin route
+  // the chat page hosts it (pin-host) without becoming the active page.
   const pinPage = document.getElementById('page-pin');
   const pinIframe = document.getElementById('pin-iframe');
+  const pinHost = document.getElementById('page-chat');
   if (isPin && pinPage && pinIframe) {
     const pinName = route.slice(4); // strip "pin:"
     const pin = _sidebarPins.find(p => p.name === pinName);
@@ -59,9 +62,11 @@ function navigate(route) {
         pinIframe.src = target.src;
       });
       pinPage.classList.add('active');
+      if (pinHost) pinHost.classList.add('pin-host');
     }
   } else if (pinPage) {
     pinPage.classList.remove('active');
+    if (pinHost) pinHost.classList.remove('pin-host');
   }
 
   // Highlight active util button

@@ -37,7 +37,7 @@
 <link rel="preload" href="/hero-master.png" as="image"/>
 <link rel="icon" type="image/x-icon" href="/favicon.ico"/>
 <link rel="icon" type="image/png" sizes="192x192" href="/favicon.png"/>
-<link rel="stylesheet" href="/css/app.css?v=vb77"/>
+<link rel="stylesheet" href="/css/app.css?v=vb78"/>
 <link rel="stylesheet" href="/css/catalog.css?v=v5"/>
 <link rel="stylesheet" href="/css/agents-hub.css?v=v8"/>
 <link rel="stylesheet" href="/css/browser-workspace.css?v=v3"/>
@@ -361,6 +361,11 @@
         </div>
       </div>
     </div>
+    </div>
+    <!-- A pinned app opens here, in place of the chat (#page-chat.pin-host,
+         app.js navigate), so the right panel stays beside it. -->
+    <div id="page-pin">
+      <iframe id="pin-iframe" sandbox="allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox allow-modals allow-downloads allow-pointer-lock" allow="clipboard-write" style="width:100%;height:100%;border:none;background:var(--bg)"></iframe>
     </div>
     <div id="agent-feeds" class="agent-feeds collapsed">
       <div class="agent-feeds-resize-handle" title="Drag to resize · double-click to reset"></div>
@@ -1807,11 +1812,6 @@
     </div>
   </div>
 
-  <!-- Dynamic pinned pages load here via iframe -->
-  <div id="page-pin" class="page" style="flex:1;overflow:hidden">
-    <iframe id="pin-iframe" sandbox="allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox allow-modals allow-downloads allow-pointer-lock" allow="clipboard-write" style="width:100%;height:100%;border:none;background:var(--bg)"></iframe>
-  </div>
-
   <div id="page-agents" class="page">
     <!-- The Agents hub (js/agents/hub.js, css/agents-hub.css): the user's
          personal agents, each agent's page, rooms, roles, every run. -->
@@ -1916,7 +1916,7 @@
 <script src="/js/app-sidebar-render.js?v=v14"></script>
 <script src="/js/app-sidebar-project-files.js?v=v2"></script>
 <script src="/js/update-progress-bar.js?v=1"></script>
-<script src="/js/app.js?v=va8"></script>
+<script src="/js/app.js?v=va9"></script>
 <script src="/js/restart-wait.js?v=1"></script>
 <script src="/js/update-banner.js?v=2"></script>
 <script src="/js/home-launcher.js?v=v1"></script>

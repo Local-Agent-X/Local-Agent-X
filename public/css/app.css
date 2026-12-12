@@ -1694,6 +1694,12 @@ body.app-ready #desktop-titlebar,body.app-ready #sidebar,body.app-ready #main,bo
    (opposite the nav sidebar, which body.sidebar-right sends to the right). The
    panel's divider + resize gutter move to its right edge to match. */
 body.sidebar-right #page-chat{flex-direction:row-reverse}
+/* A pinned app (#page-pin, app.js navigate) takes the chat's place in
+   #page-chat, so the right panel stays beside it on its side. */
+#page-pin{display:none;flex:1;min-width:0;overflow:hidden}
+#page-chat.pin-host{display:flex}
+#page-chat.pin-host > #chat-tiles{display:none}
+#page-chat.pin-host > #page-pin.active{display:flex}
 body.sidebar-right .agent-feeds{border-left:none;border-right:1px solid var(--border)}
 body.sidebar-right .agent-feeds.collapsed{border-right:none}
 body.sidebar-right .agent-feeds-resize-handle{left:auto;right:0}

@@ -23,8 +23,11 @@ import { auditRegressionRisk, AUDIT_EVIDENCE_LIMIT } from "../classifiers/regres
 import { resolveRegressionAuditProvider } from "../providers/resolve-regression-audit-provider.js";
 import { defaultFindConsumers, extractChangedIdentifiers } from "../canonical-loop/public/regression-consumers.js";
 import { join } from "node:path";
+import { createLogger } from "../logger.js";
 import { splitDiff } from "../publish-review/git-queries.js";
 import { composeGitArgs, execGit } from "../git-safety.js";
+
+const logger = createLogger("agency.merge-review");
 
 export type MergeReviewVerdict =
   | { merge: true; note: string }
@@ -66,6 +69,7 @@ export async function reviewWorkerBranch(agentId: string, opts: MergeReviewOptio
     if (diff === TOO_LARGE) return kept(tooLarge(`over ${Math.round(MAX_DIFF_BYTES / 1024)} KB`));
     if (!diff.trim()) return null;
     const review = await reviewDiff(diff, wt.path, opts);
+    logger.info(`[merge-review] ${agentId} round ${round + 1}: ${review.kind === "reviewed" ? `${review.findings.length} finding(s) over ${parts(review.parts)}, callers shown: ${review.callers || "none"}` : review.why}`);
     if (review.kind === "unreviewed") return kept(review.why);
     const rounds = round === 0 ? "" : ` after ${round} round${round === 1 ? "" : "s"} of fixes`;
     if (review.findings.length === 0) {
@@ -97,7 +101,7 @@ function tooLarge(size: string): string {
   return `the change is too large to review in full (${size}): review it by hand or turn off Review workers' code`;
 }
 
-type DiffReview = { kind: "reviewed"; findings: string[]; parts: number } | { kind: "unreviewed"; why: string };
+type DiffReview = { kind: "reviewed"; findings: string[]; parts: number; callers: string } | { kind: "unreviewed"; why: string };
 
 async function reviewDiff(diff: string, worktree: string, opts: MergeReviewOptions): Promise<DiffReview> {
   const files = changedFiles(diff);
@@ -122,7 +126,8 @@ async function reviewDiff(diff: string, worktree: string, opts: MergeReviewOptio
       findings.push(...result);
     }
   }
-  return { kind: "reviewed", findings, parts: chunks.length };
+  const callers = [...consumers.matchAll(/^- (.+)$/gm)].map(m => m[1]).join(", ");
+  return { kind: "reviewed", findings, parts: chunks.length, callers };
 }
 
 function changedFiles(diff: string): string[] {

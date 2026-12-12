@@ -61,25 +61,48 @@ export function _resetRegressionAuditState(): void {
 const GREP_TIMEOUT_MS = 15_000;
 const MAX_IDENTIFIERS = 12;
 const MAX_CONSUMER_FILES = 8;
+const MAX_LINES_PER_CONSUMER = 4;
+const MAX_CONSUMER_LINE_CHARS = 200;
+/** Source files searched for consumers, from the top of the repository. */
+const CONSUMER_PATHSPECS = ["ts", "tsx", "mts", "cts", "js", "jsx", "mjs", "cjs", "vue", "svelte", "py", "go", "rs", "java", "kt", "rb", "php", "cs", "swift"]
+  .map((ext) => `:(top,glob)**/*.${ext}`);
 
-// Best-effort: exported top-level bindings and Drizzle-style table
-// declarations added or changed by the diff. Deliberately narrow (misses
-// re-exports, default exports, non-JS/TS files) — a missed identifier just
-// means the consumer section is shorter, never wrong, which matches the
-// gate's bias-to-no-finding posture.
+// Best-effort: what the diff changed that other files can call. A top-level
+// declaration on an added line (exported or not: CommonJS and Python export
+// by other means), a Drizzle-style table, and the function git names in a
+// hunk's header, which is how a change inside a function body is found (most
+// behavior changes never touch the signature line; until 2026-12-12 those
+// found nothing). Narrow on purpose: a missed identifier just means the
+// consumer section is shorter, never wrong, which matches the gate's
+// bias-to-no-finding posture.
+const DECLARATION = /(?:export\s+)?(?:default\s+)?(?:async\s+)?(?:function\*?|class|interface|type|const|let|var|def|func|fn|pub\s+fn)\s+(\w+)/;
 const IDENTIFIER_PATTERNS: RegExp[] = [
-  /^\+\s*export\s+(?:async\s+)?function\s+(\w+)/,
-  /^\+\s*export\s+(?:const|class|interface|type)\s+(\w+)/,
+  // Top level only (no indent after the +): a local inside a body is no one else's to call.
+  new RegExp(`^\\+${DECLARATION.source}`),
   /^\+.*\bpgTable\(\s*["'`](\w+)["'`]/,
 ];
+/** `@@ -1,4 +1,4 @@ function getUser(id) {`: the enclosing declaration git shows. */
+const HUNK_CONTEXT = /^@@ [^@]* @@\s*(.*)$/;
+const HUNK_DECLARATION = new RegExp(`^\\s*${DECLARATION.source}`);
+/** A top-level declaration on any line of a hunk: added, removed or context. */
+const TOP_LEVEL_DECLARATION = new RegExp(`^[ +-]${DECLARATION.source}`);
 
 export function extractChangedIdentifiers(diffText: string): string[] {
   const found = new Set<string>();
+  // The top-level declaration a changed line sits under: the nearest one above
+  // it in the hunk (context lines count), else the one git names in the hunk's
+  // header (empty when the hunk starts at the top of the file).
+  let enclosing: string | undefined;
   for (const line of diffText.split("\n")) {
     for (const re of IDENTIFIER_PATTERNS) {
       const m = re.exec(line);
       if (m?.[1]) found.add(m[1]);
     }
+    const header = HUNK_CONTEXT.exec(line);
+    if (header) { enclosing = HUNK_DECLARATION.exec(header[1])?.[1]; continue; }
+    if (/^(\+\+\+|---) /.test(line) || line.startsWith("diff --git ")) { enclosing = undefined; continue; }
+    enclosing = TOP_LEVEL_DECLARATION.exec(line)?.[1] ?? enclosing;
+    if (enclosing && /^[+-]/.test(line)) found.add(enclosing);
     if (found.size >= MAX_IDENTIFIERS) break;
   }
   return [...found].slice(0, MAX_IDENTIFIERS);
@@ -101,21 +124,31 @@ export async function defaultFindConsumers(
   if (identifiers.length === 0 || editedAbsPaths.length === 0) return "";
   const pattern = identifiers.map((id) => id.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|");
   try {
-    const out = await cagedGit(["grep", "-l", "-E", "-e", pattern, "--", "*.ts", "*.tsx"], dirname(editedAbsPaths[0]), GREP_TIMEOUT_MS, signal);
+    const out = await cagedGit(
+      ["grep", "-n", "-w", "--full-name", "-E", "-e", pattern, "--", ...CONSUMER_PATHSPECS],
+      dirname(editedAbsPaths[0]), GREP_TIMEOUT_MS, signal,
+    );
     if (out === null) return "";
     const editedNormalized = editedAbsPaths.map((p) => p.replace(/\\/g, "/"));
-    const files = out
-      .split("\n")
-      .map((f) => f.trim())
-      .filter(Boolean)
-      .map((f) => f.replace(/\\/g, "/"))
-      .filter((f) => !editedNormalized.some((edited) => edited.endsWith(f)))
-      .slice(0, MAX_CONSUMER_FILES);
-    if (files.length === 0) return "";
+    const byFile = new Map<string, string[]>();
+    for (const row of out.split("\n")) {
+      const m = /^(.+?):(\d+):(.*)$/.exec(row.trim());
+      if (!m) continue;
+      const file = m[1].replace(/\\/g, "/");
+      if (editedNormalized.some((edited) => edited.endsWith(`/${file}`) || edited === file)) continue;
+      if (!byFile.has(file) && byFile.size >= MAX_CONSUMER_FILES) continue;
+      const lines = byFile.get(file) ?? [];
+      if (lines.length < MAX_LINES_PER_CONSUMER) lines.push(`    ${m[2]}: ${m[3].trim().slice(0, MAX_CONSUMER_LINE_CHARS)}`);
+      byFile.set(file, lines);
+    }
+    if (byFile.size === 0) return "";
+    // The lines themselves, not just the file names: the auditor may flag a
+    // consumer only when its usage is shown to conflict, and a bare name
+    // never showed one (2026-12-12).
     return (
-      `OTHER FILES REFERENCING CHANGED EXPORTS/TABLES (not part of this diff — ` +
-      `NOT proof of breakage on their own, only where to look):\n` +
-      files.map((f) => `- ${f}`).join("\n")
+      `OTHER FILES USING SOMETHING THE DIFF CHANGED (not part of this diff; their lines that ` +
+      `use it — NOT proof of breakage on their own, only where to look):\n` +
+      [...byFile].map(([file, lines]) => `- ${file}\n${lines.join("\n")}`).join("\n")
     );
   } catch {
     return "";

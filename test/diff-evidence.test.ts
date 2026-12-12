@@ -2,9 +2,9 @@
 // patterns come from its diff, so both must reach git as argv entries, never
 // as shell text, while the command still goes through the shell cage.
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 // The cage itself is modelled, as in caged-spawn.test.ts: what goes through
@@ -34,7 +34,10 @@ function repoWith(files: Record<string, string>): string {
   repos.push(repo);
   const g = (...args: string[]) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", ...args], { cwd: repo, stdio: "ignore" });
   g("init", "-q", "-b", "main");
-  for (const [name, body] of Object.entries(files)) writeFileSync(join(repo, name), body);
+  for (const [name, body] of Object.entries(files)) {
+    mkdirSync(dirname(join(repo, name)), { recursive: true });
+    writeFileSync(join(repo, name), body);
+  }
   g("add", "-A");
   g("commit", "-q", "-m", "base");
   return repo;
@@ -60,6 +63,21 @@ describe("defaultFindConsumers", () => {
     const repo = repoWith({ "a.ts": "export const sharedThing = 1;\n", "c.ts": "import { sharedThing } from './a';\n" });
     const out = await defaultFindConsumers(["sharedThing"], [join(repo, "a.ts")]);
     expect(out).toContain("- c.ts");
+  });
+
+  // 2026-12-12: only *.ts was searched and only names were given, so a broken JavaScript caller was never shown.
+  it("shows the lines that use it, in any source language, from anywhere in the repository", async () => {
+    const repo = repoWith({
+      "src/users.js": "function getUser(id) { return null; }\nmodule.exports = { getUser };\n",
+      "greeting.js": "const { getUser } = require('./src/users');\nconst hello = (id) => `Hello, ${getUser(id).name}!`;\n",
+      "tool.py": "from users import getUser\n",
+      "getUserNotes.md": "getUser\n",
+    });
+    const out = await defaultFindConsumers(["getUser"], [join(repo, "src", "users.js")]);
+    expect(out).toContain("- greeting.js\n    1: const { getUser } = require('./src/users');\n    2: const hello = (id) => `Hello, ${getUser(id).name}!`;");
+    expect(out).toContain("- tool.py\n    1: from users import getUser");
+    expect(out).not.toContain("src/users.js");
+    expect(out).not.toContain(".md");
   });
 
   it("hands git a pattern carrying backticks as a pattern, never as a command", async () => {

@@ -25,7 +25,7 @@
 import { z } from "zod";
 import { classifySchema, type ClassifySchemaOptions } from "./schema-output.js";
 
-const SYSTEM_PROMPT = `You are auditing a coding agent's finished, "done" change for regressions its own tests and build did not catch. You receive the CHANGES (a unified diff, or final file contents) and, when available, a list of OTHER FILES in the codebase that reference something the diff changed but were NOT part of the diff. The agent's conversation and reasoning are deliberately hidden from you.
+const SYSTEM_PROMPT = `You are auditing a coding agent's finished, "done" change for regressions its own tests and build did not catch. You receive the CHANGES (a unified diff, or final file contents) and, when available, OTHER FILES in the codebase that use something the diff changed but were NOT part of the diff, each with the lines that use it. The agent's conversation and reasoning are deliberately hidden from you.
 
 Your ONLY job: flag CONCRETE, VERIFIABLE risks in these four categories:
 1. CONSUMER BREAKAGE — the diff changes the behavior (not just the shape) of a shared function/query/table, and a listed other-file consumer's use of it is now inconsistent with the new behavior (e.g. a filter narrowed, a return shape changed, a field removed, a case no longer handled).
@@ -36,7 +36,7 @@ Your ONLY job: flag CONCRETE, VERIFIABLE risks in these four categories:
 HARD RULES:
 - Only flag what the shown evidence PROVES. Never invent risk from missing context, style opinions, or best practices the evidence doesn't establish.
 - If evidence for or against a risk could live in a file you cannot see, or you are at all unsure, do NOT flag it. A false alarm is worse than a miss.
-- The "other files" list, when present, is NOT itself proof of breakage — it only tells you where to look. Flag consumer breakage only when the diff's own behavior change is visible AND the listed file's usage is shown to conflict with it.
+- The "other files" section, when present, is NOT itself proof of breakage — it only tells you where to look. Flag consumer breakage only when the diff's own behavior change is visible AND a listed line's usage is shown to conflict with it (e.g. it uses a result the change can now make null, or relies on an error the change no longer throws).
 - Report the "findings" list: EMPTY when nothing concrete surfaces; otherwise at most 5 entries, each one sentence naming the category, the file, and the concrete evidence.`;
 
 /** Chars of evidence forwarded to the auditor — the caller head-truncates to this. */

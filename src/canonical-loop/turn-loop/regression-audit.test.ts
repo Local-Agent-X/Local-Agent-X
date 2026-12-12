@@ -117,6 +117,47 @@ describe("extractChangedIdentifiers", () => {
     expect(extractChangedIdentifiers(diff)).toEqual(["listJobs", "jobSegments", "job_segments"]);
   });
 
+  it("finds a top-level declaration whether or not it is exported, never a local", () => {
+    const diff = ["+function getUser(id) {", "+def load_rows(path):", "+  const local = 1", "+    function inner() {}"].join("\n");
+    expect(extractChangedIdentifiers(diff)).toEqual(["getUser", "load_rows"]);
+  });
+
+  // 2026-12-12: a change inside a function's body named nothing, so no consumer was ever looked for.
+  it("names the function a hunk's header says the change is in", () => {
+    const diff = [
+      "@@ -4,5 +4,5 @@ function getUser(id) {",
+      "   const user = USERS[id];",
+      "-  if (!user) throw new Error(`no user ${id}`);",
+      "+  if (!user) return null;",
+      "@@ -20,3 +20,3 @@ export async function loadAll(db) {",
+      "+  return db.all();",
+      "@@ -40,2 +40,2 @@ if (ready) { const x = 1;",
+      "+  count++;",
+    ].join("\n");
+    expect(extractChangedIdentifiers(diff)).toEqual(["getUser", "loadAll"]);
+  });
+
+  // The 2026-12-12 proof run: a small file's hunk starts at line 1, so git's header names nothing.
+  it("names the declaration a changed line sits under when the header names none", () => {
+    const diff = [
+      "diff --git a/src/users.js b/src/users.js",
+      "--- a/src/users.js",
+      "+++ b/src/users.js",
+      "@@ -1,10 +1,9 @@",
+      " const USERS = { 1: { name: \"Ada\" } };",
+      " ",
+      "-/** Throws when there is none. */",
+      "+/** Null when there is none. */",
+      " function getUser(id) {",
+      "   const user = USERS[id];",
+      "-  if (!user) throw new Error(`no user ${id}`);",
+      "+  return user || null;",
+      " }",
+    ].join("\n");
+    // The doc comment above it belongs to USERS's block by position; naming one more is harmless.
+    expect(extractChangedIdentifiers(diff)).toEqual(["USERS", "getUser"]);
+  });
+
   it("caps at 12 identifiers", () => {
     const diff = Array.from({ length: 20 }, (_, i) => `+export function fn${i}() {}`).join("\n");
     expect(extractChangedIdentifiers(diff)).toHaveLength(12);

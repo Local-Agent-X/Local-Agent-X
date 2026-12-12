@@ -14,6 +14,9 @@
 import { readFileSync } from "node:fs";
 import { basename, dirname } from "node:path";
 import { runCaged } from "../../tools/caged-spawn.js";
+import { createLogger } from "../../logger.js";
+
+const logger = createLogger("canonical-loop.diff-evidence");
 
 /**
  * git in the agent's repository, under the shell cage like any command the
@@ -23,7 +26,15 @@ import { runCaged } from "../../tools/caged-spawn.js";
  */
 export async function cagedGit(args: string[], cwd: string, timeoutMs: number, signal?: AbortSignal): Promise<string | null> {
   const r = await runCaged({ file: "git", args: ["-c", "core.fsmonitor=false", ...args] }, { cwd, timeoutMs, signal });
-  return r.kind === "exit" && r.code === 0 ? r.stdout : null;
+  if (r.kind === "exit" && r.code === 0) return r.stdout;
+  // `git grep` exits 1 for "no match", which is an answer, not a failure. Any
+  // other failure is said once in the log: an audit that silently read
+  // nothing looks exactly like one that found nothing.
+  if (!(r.kind === "exit" && r.code === 1 && args[0] === "grep") && r.kind !== "abort") {
+    const why = r.kind === "timeout" ? `timed out after ${r.durationMs} ms` : `exit ${r.code}: ${r.stderr.trim().slice(0, 300)}`;
+    logger.warn(`[diff-evidence] git ${args[0]} in ${cwd} failed (${why})`);
+  }
+  return null;
 }
 
 const DIFF_TIMEOUT_MS = 20_000;

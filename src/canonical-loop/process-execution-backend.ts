@@ -315,7 +315,7 @@ function isExactDelegatedRuntime(
   return descriptor?.kind === "delegated-op" && descriptor.adapter === "provider-exact";
 }
 
-function defaultEntryPath(): string {
+export function defaultEntryPath(): string {
   const js = fileURLToPath(new URL("./process-worker-entry.js", import.meta.url));
   if (existsSync(js)) return js;
   return fileURLToPath(new URL("./process-worker-entry.ts", import.meta.url));

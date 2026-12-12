@@ -7,8 +7,10 @@ import { InProcessExecutionBackend } from "./in-process-execution-backend.js";
 import {
   PROCESS_EXECUTION_BACKEND_ID,
   ProcessExecutionBackend,
+  defaultEntryPath,
 } from "./process-execution-backend.js";
 import { runWorker } from "./worker.js";
+import { watchWorkerCode } from "./worker-code-freshness.js";
 import type { Op } from "../ops/types.js";
 import {
   CONTAINER_EXECUTION_BACKEND_ID,
@@ -19,6 +21,10 @@ import {
   createProductionContainerRuntime,
   reopenContainerRuntimeProjection,
 } from "./container-runtime-projection.js";
+
+// Read when this module loads, at boot: the code a worker child would load
+// is compared with it at every placement (worker-code-freshness.ts).
+const workerCode = watchWorkerCode(defaultEntryPath());
 
 const registry = new ExecutionBackendRegistry(IN_PROCESS_EXECUTION_BACKEND_ID);
 registry.register(new InProcessExecutionBackend(runWorker));
@@ -33,7 +39,7 @@ export function resolveRegisteredExecutionBackend(id?: string, op?: Op): Executi
   if (id) return registry.resolve(id);
   const selected = configuredExecutionBackend();
   if (selected) return registry.resolve(selected);
-  if (op && ProcessExecutionBackend.isEligible(op)) return registry.resolve(PROCESS_EXECUTION_BACKEND_ID);
+  if (op && ProcessExecutionBackend.isEligible(op) && workerCode.current()) return registry.resolve(PROCESS_EXECUTION_BACKEND_ID);
   return registry.resolve();
 }
 

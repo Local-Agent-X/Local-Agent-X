@@ -1,7 +1,7 @@
 import type { ServerEvent, ToolDefinition, ToolResult } from '../types.js';
 import { isEnforcedPlanMode, setEnforcedPlanMode } from '../canonical-loop/public/plan-ledger.js';
 import { getApprovalManager } from '../approval-manager.js';
-import { changesOnlyStepList, isReadOnlyCall } from '../tool-registry.js';
+import { changesOnlyStepList, closesTurn, isReadOnlyCall } from '../tool-registry.js';
 import { onEventOf, sessionIdOf, toolCallIdOf } from "../tool-execution/internal-args.js";
 
 // Session-scoped plan mode — each session tracks its own state. This set is
@@ -32,8 +32,13 @@ export { isReadOnlyCall } from '../tool-registry.js';
 // Besides those reads, the step list: laying a plan out as steps is planning,
 // and refusing it cost a round in the first turn of a plan (glasses chat,
 // 2026-11-27). Its row says so (`stepListOnly`); nothing else changes.
+// And the call that ends the turn (wrap_up, `closesTurn` on its row): the
+// prompt asks for it after any multi-step turn, plan mode's research included,
+// so refusing it cost the same round at the other end. It writes only the
+// reply's recap box, to nothing outside the app (its row: kernel internal, no
+// capabilities, a whole-tool grant).
 export function allowedInPlanMode(name: string, args: Record<string, unknown>): boolean {
-  return isReadOnlyCall(name, args) || changesOnlyStepList(name);
+  return isReadOnlyCall(name, args) || changesOnlyStepList(name) || closesTurn(name);
 }
 
 const enterPlanMode: ToolDefinition = {

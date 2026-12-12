@@ -7,10 +7,9 @@
 // (question-turn.ts has the record). A rule a model can skip is a request.
 // Here it is enforced for every model and provider: on such a turn a call that
 // plan mode would refuse is refused (the same predicate, allowedInPlanMode, so
-// there is one answer to "does this call change anything"), except the calls
-// that end the turn, ask the user or write the agent's own memory
-// (allowedWhileAnswering). The refusal tells the model to answer and offer the
-// work as a next step.
+// there is one answer to "does this call change anything"), except a write to
+// the agent's own memory (allowedWhileAnswering). The refusal tells the model
+// to answer and offer the work as a next step.
 //
 // Shell is refused with the rest: a model-written command can change anything,
 // and nothing here can tell one that reads from one that writes. Reading a log
@@ -65,14 +64,12 @@ export function answersAQuestion(operationId: string | undefined): boolean {
   return midTurnMessages(operationId).every(asksOnly);
 }
 
-/** May a turn that answers a question make this call? What plan mode allows,
- *  and what ends the turn, asks the user (wrap_up, ask_user) or writes the
- *  agent's own memory: none of them changes the user's work, and refusing
- *  wrap_up would leave the turn unable to close the way the prompt asks. */
+/** May a turn that answers a question make this call? What plan mode allows
+ *  (reads, the step list, ask_user, wrap_up), and a write to the agent's own
+ *  memory: a question often tells it something worth keeping, and its memory
+ *  is not the user's work. */
 export function allowedWhileAnswering(name: string, args: Record<string, unknown>): boolean {
-  if (allowedInPlanMode(name, args)) return true;
-  const row = policyRowOf(name);
-  return Boolean(row?.closesTurn || row?.asksUser || row?.memoryWrite);
+  return allowedInPlanMode(name, args) || policyRowOf(name)?.memoryWrite === true;
 }
 
 /** Refuse a call that would change something on a turn that answers a

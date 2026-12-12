@@ -136,8 +136,19 @@ describe("plan mode lets the step list through, and nothing else that writes", (
       expect(isReadOnlyCall(name, {}), name).toBe(false);
       expect(allowedInPlanMode(name, {}), name).toBe(true);
     }
-    for (const name of ["write", "edit", "bash", "email_send", "wrap_up", "no_such_tool"]) {
+    for (const name of ["write", "edit", "bash", "email_send", "no_such_tool"]) {
       expect(allowedInPlanMode(name, {}), name).toBe(false);
+    }
+  });
+
+  it("the call that ends the turn is allowed: refusing wrap_up cost a round at the end of every plan", async () => {
+    const { allowedInPlanMode } = await import("./plan-tools.js");
+    expect(isReadOnlyCall("wrap_up", {})).toBe(false);
+    expect(allowedInPlanMode("wrap_up", { recap: "Here is the plan." })).toBe(true);
+    const closing = Object.entries(TOOL_POLICIES).filter(([, row]) => (row as ToolPolicyRow).closesTurn);
+    for (const [name, row] of closing) {
+      const r = row as ToolPolicyRow;
+      expect([name, r.kernel, r.capabilities, r.pathArgs, r.destination]).toEqual([name, "internal", [], undefined, undefined]);
     }
   });
 

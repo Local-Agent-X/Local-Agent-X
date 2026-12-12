@@ -39,7 +39,9 @@ docs/agent-capabilities.md text eol=lf generated-by=docs:capabilities
 # (.code-size-ratchet: check:source-hygiene; .canonical-drift: check:canonical).
 # Like a generated file, two copies of one change made on different bases can
 # differ there and nowhere else, so the updater does not count such a
-# difference as a change (src/update-live-deps.ts). Unlike one, it is never
-# generated afresh: a re-seed would give a file that grew a new, larger entry.
+# difference as a change (src/update-live-deps.ts), and two workers that each
+# tightened it merge entry by entry, each keeping the lower number
+# (src/agency/ratchet-merge.ts). Unlike one, it is never generated afresh: a
+# re-seed would give a file that grew a new, larger entry.
 .code-size-ratchet ratchet
 .canonical-drift   ratchet

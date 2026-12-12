@@ -39,15 +39,23 @@
  * merge that combined both sides generates every declared file again, and
  * commits what changed. There a generator that cannot run leaves the merge as
  * git made it, which is what happened before.
+ *
+ * A file the base marks `ratchet` (a shrink-only list, .code-size-ratchet) is
+ * not generated: it conflicts when two workers each tightened neighbouring
+ * entries, and is merged entry by entry, each keeping the lower number
+ * (ratchet-merge.ts). Both sides changing one entry other than by lowering it
+ * is a decision, and keeps the branch.
  */
 import { existsSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { activeWorktrees, commitPendingWork, commitWithFallbackIdentity, git, gitWritingCommit, logger } from "./worktree-core.js";
 import { ownsWorktree } from "./worktree-recovery.js";
-import { concludeResolvedMerge, conflictedFiles } from "./worktree-merge-conflicts.js";
+import { concludeResolvedMerge, conflictedFiles, mergedRatchetOf, mergeRatchetConflicted } from "./worktree-merge-conflicts.js";
 
 /** The `.gitattributes` attribute naming the package.json script that writes a file. */
 export const GENERATED_BY_ATTRIBUTE = "generated-by";
+/** The `.gitattributes` attribute marking a shrink-only list (ratchet-merge.ts). */
+export const RATCHET_ATTRIBUTE = "ratchet";
 /** A script name that is safe to hand to `npm run` unquoted. */
 const SCRIPT_NAME = /^[A-Za-z0-9][\w:.-]*$/;
 /** A generator is a quick pass over the sources; a minute's margin either way. */
@@ -84,7 +92,7 @@ const lines = (worktreePath: string, args: string[]): string[] => git(args, work
 
 /** Generate `byScript`'s files again in the worktree. The files whose content
  *  changed, or why it could not be done (some files may then be changed). */
-async function regenerate(worktreePath: string, byScript: Map<string, string[]>, run: GeneratorRun): Promise<{ changed: string[] } | { why: string }> {
+async function regenerate(worktreePath: string, byScript: Map<string, string[]>, run: GeneratorRun, settledApart: string[] = []): Promise<{ changed: string[] } | { why: string }> {
   const files = new Set([...byScript.values()].flat());
   for (const [script, written] of byScript) {
     for (const file of written) rmSync(join(worktreePath, file), { force: true });
@@ -93,7 +101,8 @@ async function regenerate(worktreePath: string, byScript: Map<string, string[]>,
     const missing = written.filter((file) => !existsSync(join(worktreePath, file)));
     if (missing.length) return { why: `npm run ${script} did not write ${missing.join(", ")}` };
   }
-  const edited = lines(worktreePath, ["diff", "--name-only"]);
+  // A conflicted ratchet still shows as changed here: it is settled apart, in the commit.
+  const edited = lines(worktreePath, ["diff", "--name-only"]).filter((f) => !settledApart.includes(f));
   const strays = [...edited, ...lines(worktreePath, ["ls-files", "--others", "--exclude-standard"])].filter((f) => !files.has(f));
   if (strays.length) return { why: `the generators also changed ${strays.join(", ")}` };
   return { changed: edited };
@@ -128,7 +137,8 @@ async function refreshAfterCleanMerge(worktreePath: string, baseSha: string, run
   return { ok: true, regenerated: done.changed };
 }
 
-export type BaseMerge = { ok: true; regenerated: string[] } | { ok: false; why: string };
+/** A merge of the base made: the generated files written again, the ratchets merged entry by entry. */
+export type BaseMerge = { ok: true; regenerated: string[]; ratchets?: string[] } | { ok: false; why: string };
 
 /**
  * Merge `baseSha` into the branch checked out at `worktreePath`. A merge whose
@@ -150,6 +160,22 @@ export async function mergeBaseRegenerating(worktreePath: string, baseSha: strin
   return refreshAfterCleanMerge(worktreePath, baseSha, run);
 }
 
+/** Which of `files` the base at `baseSha` marks `ratchet` (ratchet-merge.ts). */
+function ratchetsOf(worktreePath: string, baseSha: string, files: string[]): Set<string> {
+  if (!files.length) return new Set();
+  const fields = git(["check-attr", "-z", `--source=${baseSha}`, RATCHET_ATTRIBUTE, "--", ...files], worktreePath).split("\0");
+  const ratchets = new Set<string>();
+  for (let f = 0; f + 2 < fields.length; f += 3) if (fields[f + 2] === "set") ratchets.add(fields[f]);
+  return ratchets;
+}
+
+/**
+ * A merge that stopped on conflicts, every one in a file the base declares
+ * generated or a ratchet: ratchets merged entry by entry, generated files
+ * generated again. Only ratchets conflicted: the merge is committed, then
+ * refreshed like a clean one, where a generator that cannot run is no reason
+ * to keep the branch.
+ */
 async function settleConflictedMerge(worktreePath: string, baseSha: string, run: GeneratorRun, failure: string): Promise<BaseMerge> {
   const abort = (why: string): BaseMerge => {
     try { git("merge --abort", worktreePath); } catch { /* nothing in progress */ }
@@ -159,15 +185,24 @@ async function settleConflictedMerge(worktreePath: string, baseSha: string, run:
   if (!conflicted.length) return abort(failure);
   const byScript = declaredGenerators(worktreePath, baseSha);
   const declared = new Set([...byScript.values()].flat());
-  if (!conflicted.every((f) => declared.has(f))) return abort(`conflicts in ${conflicted.join(", ")}, not all of them files the base declares generated`);
-  const done = await regenerate(worktreePath, byScript, run);
+  const ratchets = [...ratchetsOf(worktreePath, baseSha, conflicted.filter((f) => !declared.has(f)))];
+  if (!conflicted.every((f) => declared.has(f) || ratchets.includes(f))) {
+    return abort(`conflicts in ${conflicted.join(", ")}, not all of them files the base declares generated or a ratchet`);
+  }
+  const undecided = ratchets.filter((f) => mergedRatchetOf(worktreePath, f) === null);
+  if (undecided.length) return abort(`both sides changed an entry of ${undecided.join(", ")} other than by lowering it`);
+  const generatedConflicts = conflicted.some((f) => declared.has(f));
+  const done = generatedConflicts ? await regenerate(worktreePath, byScript, run, ratchets) : { changed: [] };
   if ("why" in done) return abort(done.why);
   const settled = concludeResolvedMerge(worktreePath, (wt, files) => {
-    if (!files.every((f) => declared.has(f))) return false;
-    git(["add", "--", ...declared], wt);
-    return true;
+    if (!ratchets.every((f) => mergeRatchetConflicted(wt, f))) return false;
+    if (generatedConflicts) git(["add", "--", ...declared], wt);
+    return files.every((f) => declared.has(f) || ratchets.includes(f));
   });
-  return settled ? { ok: true, regenerated: [...new Set([...conflicted, ...done.changed])] } : abort("the regenerated files could not be committed");
+  if (!settled) return abort("the settled files could not be committed");
+  if (generatedConflicts) return { ok: true, regenerated: [...new Set([...conflicted.filter((f) => declared.has(f)), ...done.changed])], ratchets };
+  const refreshed = await refreshAfterCleanMerge(worktreePath, baseSha, run);
+  return { ok: true, regenerated: refreshed.ok ? refreshed.regenerated : [], ratchets };
 }
 
 /** Generators run through the harness seam, recorded against op `opId`. */
@@ -179,17 +214,20 @@ export function harnessGeneratorRun(opId: string, signal?: AbortSignal): Generat
   };
 }
 
-/** What the run's report says about files generated again in a merge. */
-export function regeneratedNote(files: string[], baseBranch: string): string {
-  return `${files.join(", ")}, generated from the sources, ${files.length === 1 ? "was" : "were"} generated again after merging ${baseBranch}, by the repo's own generator.`;
+/** What the run's report says about files a merge settled by rule; "" when none. */
+export function settledNote(regenerated: string[], ratchets: string[], baseBranch: string): string {
+  const parts: string[] = [];
+  if (regenerated.length) parts.push(`${regenerated.join(", ")}, generated from the sources, ${regenerated.length === 1 ? "was" : "were"} generated again after merging ${baseBranch}, by the repo's own generator.`);
+  if (ratchets.length) parts.push(`${ratchets.join(", ")} conflicted with ${baseBranch} and ${ratchets.length === 1 ? "was" : "were"} merged entry by entry, each keeping its lower number.`);
+  return parts.join(" ");
 }
 
 /**
  * Bring code worker `agentId`'s branch up to date with its base, generating
- * its generated files again (above): after the merge gate, whose own merge
+ * its generated files again and merging its ratchets (above): after the merge gate, whose own merge
  * of the base settles them the same way (merge-gate.ts), for a base that
  * moved while the tests ran. Returns a line for the run's report
- * when files were generated again, "" otherwise. A conflict it cannot settle
+ * when files were settled so, "" otherwise. A conflict it cannot settle
  * is left for the merge (worktree-lifecycle.ts), which keeps the branch and
  * says why, as it always has. Merges again when the base moved meanwhile, so
  * the merge that follows has nothing left to combine.
@@ -199,6 +237,7 @@ export async function settleGeneratedConflicts(agentId: string, opId: string, si
   if (!wt || !ownsWorktree(wt)) return "";
   const generate = run ?? harnessGeneratorRun(opId, signal);
   const regenerated = new Set<string>();
+  const ratchets = new Set<string>();
   try {
     if (git(["rev-parse", "--abbrev-ref", "HEAD"], wt.path) !== wt.branch) return "";
     commitPendingWork(agentId, wt.path);
@@ -208,10 +247,11 @@ export async function settleGeneratedConflicts(agentId: string, opId: string, si
       const merged = await mergeBaseRegenerating(wt.path, baseSha, generate);
       if (!merged.ok) { logger.info(`[worktree] ${agentId}: base not merged in ahead of the merge: ${merged.why}`); break; }
       for (const file of merged.regenerated) regenerated.add(file);
+      for (const file of merged.ratchets ?? []) ratchets.add(file);
     }
   } catch (e) {
     logger.warn(`[worktree] ${agentId}: bringing the branch up to date failed: ${(e as Error).message}`);
   }
-  if (!regenerated.size) return "";
-  return `[${regeneratedNote([...regenerated], wt.baseBranch)}]\n\n`;
+  const note = settledNote([...regenerated], [...ratchets], wt.baseBranch);
+  return note ? `[${note}]\n\n` : "";
 }

@@ -51,7 +51,8 @@ describe("a worker's merge of a base that changed generated files", { timeout: 6
     g(["init", "-q"]); g(["config", "user.email", "t@t"]); g(["config", "user.name", "t"]); g(["config", "core.autocrlf", "false"]);
     writeFileSync(join(repo, "package.json"), JSON.stringify({ scripts: { "docs:map": "node gen.js", test: "node -e 0" } }));
     writeFileSync(join(repo, "gen.js"), GENERATOR);
-    writeFileSync(join(repo, ".gitattributes"), "docs/map.md generated-by=docs:map\n");
+    writeFileSync(join(repo, ".gitattributes"), "docs/map.md generated-by=docs:map\n.code-size-ratchet ratchet\n");
+    writeFileSync(join(repo, ".code-size-ratchet"), "# shrink-only\nsrc/a.js#f 120\nsrc/a.js#g 130\n");
     mkdirSync(join(repo, "src"));
     writeFileSync(join(repo, "src", "a.js"), "export const a = 1;\n");
     generate(repo);
@@ -115,6 +116,43 @@ describe("a worker's merge of a base that changed generated files", { timeout: 6
     writeFileSync(join(createWorktree(id, repo)!.path, "src", "b.js"), "export const b = 2;\n");
     expect(await settleGeneratedConflicts(id, "op-test")).toBe("");
     expect(commands).toEqual([]);
+  });
+
+  it("merges a ratchet two workers each tightened, each entry at its lower number, beside a regenerated map", async () => {
+    const { id } = parallelWork({
+      worker: (wt) => writeFileSync(join(wt, ".code-size-ratchet"), "# shrink-only\nsrc/a.js#f 110\nsrc/a.js#g 130\n"),
+      main: () => writeFileSync(join(repo, ".code-size-ratchet"), "# shrink-only\nsrc/a.js#f 120\nsrc/a.js#g 125\n"),
+    });
+    const note = await settleGeneratedConflicts(id, "op-test");
+    expect(note).toMatch(/docs\/map\.md, generated from the sources, was generated again/);
+    expect(note).toMatch(/\.code-size-ratchet conflicted with main and was merged entry by entry/);
+    expect(mergeWorktree(id)).toMatchObject({ merged: true });
+    expect(readFileSync(join(repo, ".code-size-ratchet"), "utf-8")).toBe("# shrink-only\nsrc/a.js#f 110\nsrc/a.js#g 125\n");
+    expect(readFileSync(join(repo, "docs", "map.md"), "utf-8")).toBe("src/a.js\nsrc/b.js\nsrc/c.js\n");
+  });
+
+  it("merges a conflict in the ratchet alone, then refreshes the generated files like a clean merge", async () => {
+    const { id } = parallelWork({
+      workerSkipsMap: true,
+      worker: (wt) => writeFileSync(join(wt, ".code-size-ratchet"), "# shrink-only\nsrc/a.js#f 110\nsrc/a.js#g 130\n"),
+      main: () => writeFileSync(join(repo, ".code-size-ratchet"), "# shrink-only\nsrc/a.js#f 120\nsrc/a.js#g 125\n"),
+    });
+    expect(await settleGeneratedConflicts(id, "op-test")).toMatch(/docs\/map\.md.*generated again.*\.code-size-ratchet conflicted with main/);
+    expect(mergeWorktree(id)).toMatchObject({ merged: true });
+    expect(readFileSync(join(repo, ".code-size-ratchet"), "utf-8")).toBe("# shrink-only\nsrc/a.js#f 110\nsrc/a.js#g 125\n");
+    expect(readFileSync(join(repo, "docs", "map.md"), "utf-8")).toBe("src/a.js\nsrc/b.js\nsrc/c.js\n");
+  });
+
+  it("keeps the branch when a worker changed a ratchet entry other than by lowering it", async () => {
+    const { id } = parallelWork({
+      worker: (wt) => writeFileSync(join(wt, ".code-size-ratchet"), "# shrink-only\nsrc/a.js#f lots\nsrc/a.js#g 130\n"),
+      main: () => writeFileSync(join(repo, ".code-size-ratchet"), "# shrink-only\nsrc/a.js#f 115\nsrc/a.js#g 125\n"),
+    });
+    expect(await settleGeneratedConflicts(id, "op-test")).toBe("");
+    expect(commands).toEqual([]);
+    const merge = mergeWorktree(id);
+    expect(merge.merged).toBe(false);
+    expect(merge.conflicted).toContain(".code-size-ratchet");
   });
 
   it("lets the test gate run on, and report, the regenerated merge", async () => {

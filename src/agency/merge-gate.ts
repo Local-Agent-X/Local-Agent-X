@@ -13,13 +13,13 @@
  * Runs before `mergeWorktree` (worktree-lifecycle.ts), which then lands
  * exactly what was tested: the base merged into the branch here makes its
  * own merge of the base a no-op unless the base moved during the run.
- * Generated files that conflict with the base are regenerated in that merge
- * (worktree-generated-merge.ts); any other conflict leaves the gate nothing
+ * Generated files are regenerated in that merge, and conflicted ratchets
+ * merged entry by entry (worktree-generated-merge.ts); any other conflict leaves the gate nothing
  * to judge and `mergeWorktree` keeps the branch.
  */
 import { isAbsolute, relative } from "node:path";
 import { activeWorktrees, commitPendingWork, git } from "./worktree-core.js";
-import { harnessGeneratorRun, mergeBaseRegenerating, regeneratedNote } from "./worktree-generated-merge.js";
+import { harnessGeneratorRun, mergeBaseRegenerating, settledNote } from "./worktree-generated-merge.js";
 import { ownsWorktree } from "./worktree-recovery.js";
 import { compareRuns, testPlanFor, type RunComparison } from "./merge-gate-tests.js";
 import { baselineRun, runTests, type TestRun } from "./merge-gate-run.js";
@@ -79,8 +79,8 @@ export async function gateCodeMerge(agentId: string, workRoot: string | null, op
   commitPendingWork(agentId, wt.path);
   const baseSha = git(["rev-parse", wt.baseBranch], wt.repoRoot);
   if (!git(["diff", "--name-only", `${baseSha}...HEAD`], wt.path)) return null;
-  // Files the base declares generated are regenerated where they alone
-  // conflict, so the tests run on what will land (worktree-generated-merge.ts).
+  // Generated files regenerated, ratchets merged entry by entry, so the
+  // tests run on what will land (worktree-generated-merge.ts).
   const merged = await mergeBaseRegenerating(wt.path, baseSha, harnessGeneratorRun(opId, signal));
   if (!merged.ok) return null;
   const rel = workRoot ? relative(wt.path, workRoot) : "";
@@ -97,5 +97,6 @@ export async function gateCodeMerge(agentId: string, workRoot: string | null, op
   if (!branch.ok) return kept(`the tests could not be run on the branch: ${branch.why}`);
   const c = await confirmFailures(branch, () => runTests(plan, projectDir, opId, signal), base);
   const verdict = verdictOf(c, plan.runner, wt.baseBranch, wt.branch);
-  return verdict.merge && merged.regenerated.length ? { merge: true, note: `${regeneratedNote(merged.regenerated, wt.baseBranch)} ${verdict.note}` } : verdict;
+  const settled = settledNote(merged.regenerated, merged.ratchets ?? [], wt.baseBranch);
+  return verdict.merge && settled ? { merge: true, note: `${settled} ${verdict.note}` } : verdict;
 }

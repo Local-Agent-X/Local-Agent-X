@@ -18,6 +18,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { git, commitWithFallbackIdentity } from "./worktree-core.js";
+import { mergeRatchetText } from "./ratchet-merge.js";
 
 /** Settle every file in `conflicted` (repo-relative paths) in the worktree at
  *  `worktreePath` and return true, or return false to leave the merge to be
@@ -130,6 +131,25 @@ export function mergeJsonConflicted(worktreePath: string, file: string): boolean
   if (!merged || merged.value === undefined) return false;
   const indent = theirsText.match(/^([ \t]+)"/m)?.[1] ?? "  ";
   writeFileSync(join(worktreePath, file), `${JSON.stringify(merged.value, null, indent)}\n`);
+  git(["add", "--", file], worktreePath);
+  return true;
+}
+
+/** What mergeRatchetConflicted would write for conflicted `file`, or null; changes nothing. */
+export function mergedRatchetOf(worktreePath: string, file: string): string | null {
+  return mergeRatchetText(stage(worktreePath, 1, file), stage(worktreePath, 2, file), stage(worktreePath, 3, file));
+}
+
+/**
+ * Settle a conflicted shrink-only list (a file marked `ratchet`) entry by
+ * entry, each keeping its lower number (ratchet-merge.ts). Returns false,
+ * with the file left conflicted, when both sides changed one entry in a way
+ * that is not a shrink: that is a decision.
+ */
+export function mergeRatchetConflicted(worktreePath: string, file: string): boolean {
+  const merged = mergedRatchetOf(worktreePath, file);
+  if (merged === null) return false;
+  writeFileSync(join(worktreePath, file), merged);
   git(["add", "--", file], worktreePath);
   return true;
 }

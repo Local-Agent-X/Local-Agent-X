@@ -21,7 +21,7 @@
 import { createHash } from "node:crypto";
 import { logRetry } from "../retry-telemetry.js";
 import { isMutationTool, isProgressTool } from "../tool-mutation-check.js";
-import { isCommittingTool } from "../committing-tool-check.js";
+import { isCommittingTool, isLedgerTool } from "../committing-tool-check.js";
 import {
   cycleAbortNote, cycleNudge, detectCycle, mutationTargetKey, noteTurnShape,
   noveltySignature, rememberNovelResult, RESULT_SIG_MEMORY, turnShapeKey,
@@ -406,12 +406,15 @@ export function noteToolResults(
 export type { StrategyPivotPattern, ToolResultObservation } from "./strategy-pivot-pattern.js";
 
 /** The positions of the calls that are stale repeats: the exact call already
- *  succeeded and nothing else has changed since (stale-repeat.ts). */
+ *  succeeded and nothing else has changed since (stale-repeat.ts). A step-list
+ *  call is never one: `update_plan {advance:true}` sent twice advances two
+ *  steps, and the repeat is how it is used. Held back, a worker's list stayed
+ *  a step behind its work (field-agent-4, 2026-12-11). */
 export function staleRepeatCalls(
   toolCalls: Array<{ name: string; arguments: string }>,
   state: LoopState,
 ): number[] {
   return toolCalls.flatMap((call, index) =>
-    isProtectedCommittingCall(call.name) && isStaleRepeat(state.repeatEpochs, successfulCommittingCallKey(call)) ? [index] : []
+    isProtectedCommittingCall(call.name) && !isLedgerTool(call.name) && isStaleRepeat(state.repeatEpochs, successfulCommittingCallKey(call)) ? [index] : []
   );
 }

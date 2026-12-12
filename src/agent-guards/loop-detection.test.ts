@@ -165,6 +165,18 @@ describe("checkToolLoops — exact-repeat", () => {
     expect(state.pendingStrategyPivot).toBe("exact-repeat");
   });
 
+  it("never withholds a step-list call: advancing the plan twice is two steps, not a repeat", () => {
+    const state = createLoopState();
+    for (const name of ["update_plan", "task_update", "wrap_up"]) {
+      const call = { name, arguments: JSON.stringify({ advance: true }) };
+      noteToolResults([call], state, [{ content: "ok", status: "ok" }], { armWorkerPivot: true });
+      expect(staleRepeatCalls([call], state), name).toEqual([]);
+    }
+    const write = { name: "write", arguments: JSON.stringify({ path: "a", content: "b" }) };
+    noteToolResults([write], state, [{ content: "ok", status: "ok" }], { armWorkerPivot: true });
+    expect(staleRepeatCalls([write], state)).toEqual([0]);
+  });
+
   it("successful mutation batches with different arguments remain progress", () => {
     const state = createLoopState();
     for (let i = 0; i < 20; i++) {

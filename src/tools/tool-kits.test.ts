@@ -1,6 +1,34 @@
 import { describe, expect, it } from "vitest";
-import { BUILDER_KIT, CODING_KIT, OFFICE_KIT, selectTools } from "./tool-kits.js";
+import { BUILDER_KIT, CODING_KIT, OFFICE_KIT, selectTools, withShellCompanions } from "./tool-kits.js";
 import { toolsTagged } from "../tool-registry.js";
+import { builtInTemplateDefaults } from "../agent-store/template-defaults.js";
+
+describe("a run with the shell has the tools the shell's refusals send it to", () => {
+  it("a shell run that writes gets delete_file and the process tools; one that does not write gets the process tools", () => {
+    const coder = withShellCompanions(["read", "write", "edit", "bash", "build_app"]);
+    expect(coder).toEqual(expect.arrayContaining(["delete_file", "restore_file", ...toolsTagged("process")]));
+    expect(coder.slice(0, 5)).toEqual(["read", "write", "edit", "bash", "build_app"]);
+    const reviewer = withShellCompanions(["read", "bash"]);
+    expect(reviewer).toEqual(expect.arrayContaining(toolsTagged("process")));
+    expect(reviewer).not.toContain("delete_file");
+  });
+
+  it("a run without the shell is left as it is, and nothing is added twice", () => {
+    expect(withShellCompanions(["read", "write"])).toEqual(["read", "write"]);
+    const full = withShellCompanions(["bash", "write", "delete_file", "process_start"]);
+    expect(full.filter((n) => n === "delete_file")).toHaveLength(1);
+    expect(full.filter((n) => n === "process_start")).toHaveLength(1);
+  });
+
+  it("every built-in template that has the shell ends up able to remove what it made and run a long command", () => {
+    for (const t of builtInTemplateDefaults()) {
+      const tools = withShellCompanions(t.allowedTools);
+      if (!tools.includes("bash")) continue;
+      expect(tools, t.id).toContain("process_start");
+      if (tools.includes("write") || tools.includes("edit")) expect(tools, t.id).toContain("delete_file");
+    }
+  });
+});
 
 describe("a tool set is chosen by what its tools are for", () => {
   it("selects every tool carrying any of the tags, in table order", () => {

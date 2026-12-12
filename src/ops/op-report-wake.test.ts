@@ -15,7 +15,7 @@ vi.mock("../session/turn-lock.js", () => ({
   onTurnRelease: (_s: string, cb: () => void) => { busy.release = cb; },
 }));
 
-import { wakeChatForEndedOp, opReportMessage, _flushOpReportWakeForTest, _resetOpReportWakeForTest } from "./op-report-wake.js";
+import { noteEndedOp, wakeChatForEndedOp, opReportMessage, _flushOpReportWakeForTest, _resetOpReportWakeForTest } from "./op-report-wake.js";
 import { pushPendingNotification, drainPendingNotifications } from "./pending-notifications.js";
 
 const SESSION = "chat-abc";
@@ -40,6 +40,21 @@ describe("op report wake", () => {
     expect(handled[0].sessionId).toBe(SESSION);
     expect(handled[0].message).toContain("not typed by the user");
     expect(handled[0].message).toContain('"Build app "home-remote"" failed');
+  });
+
+  it("an op noted without a wake rides the next wake's report and wakes nothing alone", () => {
+    vi.useFakeTimers();
+    try {
+      noteEndedOp(SESSION, ended("first-worker", "completed"));
+      vi.advanceTimersByTime(60_000);
+      expect(handled).toHaveLength(0);
+      wakeChatForEndedOp(SESSION, ended("last-worker", "completed"));
+      vi.advanceTimersByTime(60_000);
+    } finally {
+      vi.useRealTimers();
+    }
+    expect(handled).toHaveLength(1);
+    expect(handled[0].message).toMatch(/"Build app "first-worker"" finished[\s\S]*"Build app "last-worker"" finished/);
   });
 
   it("reports ops that end together in one turn", () => {

@@ -9,7 +9,7 @@
 import { EventBus } from "../event-bus.js";
 import { AgencyMessageBus } from "./message-bus.js";
 import { appendTraceEvent } from "../agents/run-trace.js";
-import { pushCompletionToParent } from "./handler-completion.js";
+import { chatHasOtherWorkersRunning, pushCompletionToParent } from "./handler-completion.js";
 import { pushInject } from "../agent-loop/inject-queue.js";
 import { isTerminalCanonicalState, opPause, opResume, opTakeWordsFrom } from "../canonical-loop/index.js";
 import { readOp } from "../ops/op-store.js";
@@ -169,16 +169,17 @@ export class Handler {
     if (!agent) return;
     agent.result = outcome.result;
     agent.tokensUsed += outcome.tokens ?? 0;
+    const othersRunning = chatHasOtherWorkersRunning(this.agents.values(), agent);
     if (outcome.success) {
       agent.status = "succeeded";
       agent.output.push(outcome.result);
       this.notifyUpdate(agentId, { type: "complete", data: outcome.result });
-      pushCompletionToParent(agent, "succeeded", outcome.result);
+      pushCompletionToParent(agent, "succeeded", outcome.result, othersRunning);
     } else {
       agent.status = "failed";
       agent.output.push(`[error] ${outcome.result}`);
       this.notifyUpdate(agentId, { type: "error", data: outcome.result });
-      pushCompletionToParent(agent, "failed", outcome.result);
+      pushCompletionToParent(agent, "failed", outcome.result, othersRunning);
     }
     appendTraceEvent(agentId, {
       type: "run_end",
@@ -319,6 +320,16 @@ export class Handler {
   }
 
   // -- Status / Output ------------------------------------------------------
+
+  /** Does a run this chat spawned (not an orchestrator's worker) still run?
+   *  Its end wakes the chat (handler-completion.ts), so the chat is waiting on
+   *  it, not stopping early. */
+  hasRunningWorkersFor(parentSessionId: string): boolean {
+    for (const a of this.agents.values()) {
+      if (a.parentSessionId === parentSessionId && !a.parentAgentId && a.status !== "succeeded" && a.status !== "failed") return true;
+    }
+    return false;
+  }
 
   getAgentStatus(agentId?: string): FieldAgentStatus | FieldAgentStatus[] {
     if (agentId) {

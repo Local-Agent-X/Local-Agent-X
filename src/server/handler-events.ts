@@ -82,6 +82,27 @@ function withTranscript<R extends { success: boolean }>(keep: boolean | undefine
   return { ...result, transcript: messages.filter((m) => m.role !== "system") };
 }
 
+/** Merge a finished run's worktree back and say what happened in its feed.
+ *  `mergeSuccess` false means work was left unmerged by a failure; a run that
+ *  put its work on a branch of its own did what it was asked, and its result
+ *  is prefixed with that branch (`branchNote`), not reported as a failure. */
+async function mergeBackRunWork(agentId: string): Promise<{ mergeSuccess: boolean; mergeFailure: string; branchNote: string }> {
+  try {
+    const { mergeWorktree } = await import("../agency/worktree.js");
+    const mergeResult = mergeWorktree(agentId);
+    const mergeFailure = !mergeResult.merged && mergeResult.error ? mergeResult.error : "";
+    const mergeMsg = mergeResult.merged
+      ? (mergeResult.files > 0 ? `[Merged ${mergeResult.files} files back to main${mergeResult.overlapNote ?? ""}]` : "[No file changes]")
+      : mergeResult.keptOnBranch ? `[Kept on branch ${mergeResult.keptOnBranch}: ${mergeResult.error}]` : `[Merge failed: ${mergeResult.error}]`;
+    EventBus.getInstance().emit("handler:agent-output", { agentId, output: mergeMsg });
+    if (mergeResult.keptOnBranch) return { mergeSuccess: true, mergeFailure, branchNote: `[${mergeResult.files} changed file(s), ${mergeResult.error}]\n\n` };
+    return { mergeSuccess: mergeResult.merged || mergeResult.files === 0, mergeFailure, branchNote: "" };
+  } catch (e) {
+    logger.warn(`[worktree] Merge error: ${(e as Error).message}`);
+    return { mergeSuccess: false, mergeFailure: "", branchNote: "" };
+  }
+}
+
 function unmergedResult(agentId: string, hasWorktree: boolean, mergeFailure: string, agentOutput: string, opId: string | undefined) {
   const branchHint = hasWorktree ? `Run: git merge agent/${agentId}` : "File changes may be lost";
   return { result: `[Agent completed but its changes were not merged — ${mergeFailure || "merge failed"}. ${branchHint}]
@@ -331,21 +352,9 @@ export function registerHandlerEvents(deps: {
       });
       if (agentResult?.messages) agentSession.messages.push(...agentResult.messages);
 
-      let mergeSuccess = true, mergeFailure = "";
-      if (worktreeInfo) {
-        try {
-          const { mergeWorktree } = await import("../agency/worktree.js");
-          const mergeResult = mergeWorktree(agentId);
-          if (!mergeResult.merged && mergeResult.error) mergeFailure = mergeResult.error;
-          const mergeMsg = mergeResult.merged
-            ? (mergeResult.files > 0 ? `[Merged ${mergeResult.files} files back to main${mergeResult.overlapNote ?? ""}]` : "[No file changes]")
-            : `[Merge failed: ${mergeResult.error}]`;
-          eventBus.emit("handler:agent-output", { agentId, output: mergeMsg });
-          if (!mergeResult.merged && mergeResult.files > 0) mergeSuccess = false;
-        } catch (e) { logger.warn(`[worktree] Merge error: ${(e as Error).message}`); mergeSuccess = false; }
-      }
+      const { mergeSuccess, mergeFailure, branchNote } = worktreeInfo ? await mergeBackRunWork(agentId) : { mergeSuccess: true, mergeFailure: "", branchNote: "" };
 
-      const agentOutput = extractAgentOutput(agentSession.messages);
+      const agentOutput = branchNote + extractAgentOutput(agentSession.messages);
       const opId = agentResult.opId;
       if (mergeSuccess) return withTranscript(req.keepTranscript, agentSession.messages, judgeFinishedRun(`${agentId} (${role})`, agentResult, agentOutput));
       return unmergedResult(agentId, !!worktreeInfo, mergeFailure, agentOutput, opId);

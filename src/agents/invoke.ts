@@ -38,6 +38,7 @@ import { EventBus } from "../event-bus.js";
 import { dispatchAgentRun, type AgentRunDriverRequest, type AgentRunDriverResult } from "./runtime.js";
 import { inheritSessionProfile } from "../autonomy/profile-store.js";
 import { createLogger } from "../logger.js";
+import { withShellCompanions } from "../tools/tool-kits.js";
 
 const logger = createLogger("agents.invoke");
 
@@ -104,7 +105,7 @@ export function invokeDefinition(
   task: string,
   opts: InvokeOpts = {},
 ): RunRef {
-  const tools = capTools(applyProjectToolGate(def.allowedTools, opts), opts.toolOverride);
+  const tools = capTools(applyProjectToolGate(withShellCompanions(def.allowedTools), opts), opts.toolOverride);
   const systemPrompt = def.persona
     ? `${def.systemPrompt}\n\n## Persona\n\n${def.persona}`
     : def.systemPrompt;

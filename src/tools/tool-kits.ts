@@ -89,6 +89,23 @@ export const CODE_SESSION_KIT: ToolSelection = {
   },
 };
 
+/** The tools a run with the shell is sent to by the shell's own refusals: a
+ *  `rm` of a file the run made is refused with "use delete_file"
+ *  (security/layer/shell-path-guard.ts), and a command past the bash timeout
+ *  with "use process_start". A run without them was told to use a tool it did
+ *  not have, so it left its probes behind and could not run a full test suite:
+ *  four spawned coders on 2026-12-11 each asked the user to delete their
+ *  scratch files by hand, and one gave up on its suite after the bash timeout.
+ *  Applied to every agent run where its tools are settled (agents/invoke.ts),
+ *  so a saved or user-made template that predates a kit gets them too. */
+export function withShellCompanions(tools: readonly string[]): string[] {
+  const has = new Set(tools);
+  if (!toolsTagged("shell").some((name) => has.has(name))) return [...tools];
+  const writes = toolsTagged("file-write", "file-edit").some((name) => has.has(name));
+  const companions = [...toolsTagged("process"), ...(writes ? toolsTagged("file-delete") : [])];
+  return [...tools, ...companions.filter((name) => !has.has(name))];
+}
+
 /** The Office umbrella tools (each covers create/edit/read actions). A worker
  *  delegated a deck/doc/sheet/pdf task needs them: its bash is denied in a
  *  delegated session, so without these it has no route to the file at all. */

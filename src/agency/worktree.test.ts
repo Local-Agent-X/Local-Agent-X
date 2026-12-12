@@ -381,6 +381,47 @@ describe("concurrent-worktree cap", () => {
     }
   });
 
+  // 2026-12-11: four spawned coders were told to work on improve/<x>. Each
+  // made that branch in its worktree; the merge then took the untouched
+  // agent/<id> branch, logged "Merged 9 files into main" with nothing merged,
+  // and committed a run's leftover scratch file onto its branch first.
+  it("a run that moved to a branch of its own is kept on it, named, and not merged or auto-committed", () => {
+    const { repo, g, baseHead } = initRepo();
+    const clean = `own-branch-${Date.now().toString(36)}`;
+    const dirty = `own-branch-dirty-${Date.now().toString(36)}`;
+    const prevCwd = process.cwd();
+    try {
+      process.chdir(repo);
+      const wt = createWorktree(clean)!;
+      execFileSync("git", ["checkout", "-q", "-b", "improve/scoreboard"], { cwd: wt.path });
+      writeFileSync(join(wt.path, "run.mjs"), "x");
+      execFileSync("git", ["add", "run.mjs"], { cwd: wt.path });
+      execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "scoreboard"], { cwd: wt.path });
+      const res = mergeWorktree(clean);
+      expect(res).toMatchObject({ merged: false, files: 1, keptOnBranch: "improve/scoreboard" });
+      expect(res.error).toContain("branch improve/scoreboard");
+      expect(g(["rev-parse", "main"])).toBe(baseHead);
+      expect(g(["ls-tree", "--name-only", "improve/scoreboard"]).split("\n")).toContain("run.mjs");
+      expect(existsSync(wt.path)).toBe(false);
+
+      const wt2 = createWorktree(dirty)!;
+      execFileSync("git", ["checkout", "-q", "-b", "improve/taskset"], { cwd: wt2.path });
+      writeFileSync(join(wt2.path, ".probe.mjs"), "scratch");
+      const res2 = mergeWorktree(dirty);
+      expect(res2).toMatchObject({ merged: false, keptOnBranch: "improve/taskset" });
+      expect(res2.error).toContain("uncommitted files");
+      expect(g(["rev-parse", "improve/taskset"])).toBe(baseHead); // the scratch file was not committed
+      expect(existsSync(join(wt2.path, ".probe.mjs"))).toBe(true);
+      expect(activeWorktrees.has(dirty)).toBe(false);
+    } finally {
+      process.chdir(prevCwd);
+      activeWorktrees.delete(clean);
+      activeWorktrees.delete(dirty);
+      try { execFileSync("git", ["worktree", "remove", "--force", join(WORKTREE_BASE, dirty)], { cwd: repo }); } catch { /* already gone */ }
+      rmSync(repo, { recursive: true, force: true });
+    }
+  });
+
   // 2026-11-04: an untracked .builtref left at the repo root stopped every
   // in-app update with "uncommitted changes". Untracked files never block the
   // merge-back, nor does an edit to a file the merge does not change

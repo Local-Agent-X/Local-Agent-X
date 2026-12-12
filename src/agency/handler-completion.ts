@@ -6,12 +6,32 @@ import type { FieldAgent } from "./handler-types.js";
 
 const logger = createLogger("agency.handler-completion");
 
+/** Is another run the same chat spawned still going? An orchestrator's
+ *  workers (parentAgentId set) report to the orchestrator, not the chat, so
+ *  they neither count nor are counted. */
+export function chatHasOtherWorkersRunning(agents: Iterable<FieldAgent>, finished: FieldAgent): boolean {
+  if (!finished.parentSessionId) return false;
+  for (const a of agents) {
+    if (a.id === finished.id || a.parentAgentId || a.parentSessionId !== finished.parentSessionId) continue;
+    if (a.status !== "succeeded" && a.status !== "failed") return true;
+  }
+  return false;
+}
+
 /** Push a completion notice onto the parent session's queue so the parent's
- * agent loop sees it on the next iteration without needing to poll. */
+ * agent loop sees it on its next turn without needing to poll, and, for a run
+ * the chat spawned, wake the chat once the last of its runs has ended.
+ *
+ * Without the wake the result only waited for the user's next message: four
+ * workers a chat had spawned all finished, the chat had told the user it would
+ * review their branches when they reported, and it sat idle until the user
+ * asked what was happening (2026-12-11). `othersRunning` holds the wake back
+ * while a sibling is still going, so the chat reviews them together. */
 export function pushCompletionToParent(
   agent: FieldAgent,
   status: "succeeded" | "failed",
   result: string,
+  othersRunning = false,
 ): void {
   const parent = agent.parentSessionId;
   if (!parent) return;
@@ -58,7 +78,7 @@ export function pushCompletionToParent(
   // the AGENTS sidebar card stuck "running" until manual cleanup. With
   // logging the failure becomes greppable in server.log.
   try {
-    import("./completion-queue.js").then(({ enqueueCompletion }) => {
+    Promise.all([import("./completion-queue.js"), import("../ops/op-report-wake.js")]).then(([{ enqueueCompletion }, wake]) => {
       try {
         enqueueCompletion(parent, {
           agentId: agent.id,
@@ -67,6 +87,11 @@ export function pushCompletionToParent(
           result: typeof result === "string" ? result : String(result),
           timestamp: Date.now(),
         });
+        if (!agent.parentAgentId) {
+          const ended = { opId: `agent-${agent.id}`, task: agent.name, status: status === "succeeded" ? "completed" as const : "failed" as const };
+          if (othersRunning) wake.noteEndedOp(parent, ended);
+          else wake.wakeChatForEndedOp(parent, ended);
+        }
       } catch (e) {
         logger.error(`[handler] enqueueCompletion failed for sub-agent ${agent.id} → parent ${parent}: ${(e as Error).message}`);
       }

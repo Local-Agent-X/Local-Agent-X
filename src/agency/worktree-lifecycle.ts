@@ -85,7 +85,7 @@ export function createWorktree(agentId: string, repoDir?: string): { path: strin
 export function mergeWorktree(
   agentId: string,
   opts: { resolveConflicts?: MergeConflictResolver } = {},
-): { merged: boolean; files: number; error?: string; overlaps?: MergeOverlap[]; overlapNote?: string; conflicted?: string[] } {
+): { merged: boolean; files: number; error?: string; overlaps?: MergeOverlap[]; overlapNote?: string; conflicted?: string[]; keptOnBranch?: string } {
   const wt = activeWorktrees.get(agentId);
   if (!wt) return { merged: false, files: 0, error: "No worktree found" };
   if (!ownsWorktree(wt)) {
@@ -94,6 +94,8 @@ export function mergeWorktree(
   }
 
   try {
+    const onBranch = git(["rev-parse", "--abbrev-ref", "HEAD"], wt.path);
+    if (onBranch !== wt.branch) return keepRunsOwnBranch(agentId, wt, onBranch);
     const status = git("status --porcelain", wt.path);
     if (status) {
       git("add -A", wt.path);
@@ -189,6 +191,34 @@ export function mergeWorktree(
     cleanupWorktree(agentId);
     return { merged: false, files: 0, error: (e as Error).message };
   }
+}
+
+/**
+ * A run that left its agent branch for a branch of its own (its brief said
+ * "work on improve/x") is not merged: its branch is the result, and the
+ * user or the chat that spawned it decides what lands. Before, the merge took
+ * the untouched agent branch, merged nothing, and logged "Merged 9 files from
+ * field-agent-1 into main"; first it committed the run's uncommitted scratch
+ * files onto the run's branch as "automated changes" (2026-12-11).
+ *
+ * A clean worktree is removed (its empty agent branch with it). One with
+ * uncommitted files, or a detached HEAD whose commits no branch holds, stays
+ * on disk and the result says where.
+ */
+function keepRunsOwnBranch(agentId: string, wt: NonNullable<ReturnType<typeof activeWorktrees.get>>, onBranch: string) {
+  const detached = onBranch === "HEAD";
+  const dirty = git(["status", "--porcelain"], wt.path) !== "";
+  const files = git(["diff", "--name-only", `${wt.baseBranch}...HEAD`], wt.path).split("\n").filter(Boolean).length;
+  const where = detached ? `a detached HEAD in ${wt.path}` : `branch ${onBranch}`;
+  const left = dirty || detached ? ` The worktree stays at ${wt.path}${dirty ? ": it has uncommitted files" : ""}.` : "";
+  logger.info(`[worktree] Not merging ${agentId}: its work is on ${where}, not ${wt.branch}`);
+  if (dirty || detached) {
+    activeWorktrees.delete(agentId);
+  } else {
+    wt.mergedSuccessfully = true; // nothing on the agent branch to keep
+    cleanupWorktree(agentId);
+  }
+  return { merged: false, files, keptOnBranch: detached ? undefined : onBranch, error: `not merged into ${wt.baseBranch}: the work is on ${where}, which the run made itself.${left}` };
 }
 
 /** Have git delete the worktree's folder where it stands: the path for a

@@ -29,6 +29,7 @@ import { capabilityForbiddenForOp, opForbidsCapability, planModeForbidsCapabilit
 import { isLedgerTool, opCommittedSubstantiveWork } from "../../committing-tool-check.js";
 import { opSourceCheckedSinceLastEdit } from "./verify-gate.js";
 import { classifyModel } from "../../model-tiers.js";
+import { Handler } from "../../agency/handler.js";
 
 /**
  * The session whose step list an op works: the one its own task tools write
@@ -101,6 +102,12 @@ export const openStepsMiddleware: CanonicalMiddleware = {
     // aborting on top of?", where planning counts). Do not unify the two.
     // Read from ctx, never readOpTurns: host.ts already walked these rows.
     if (ctx.substantiveCommittingToolsThisOp.size === 0) return { kind: "continue" };
+    // Waiting on workers it spawned is not stopping early: the steps open are
+    // theirs to finish, and the last one's end wakes this chat with the open
+    // steps named (ops/op-report-wake.ts). Pushed here, a chat with four
+    // workers running spent a turn explaining that neither step could move
+    // yet (2026-12-11).
+    if (Handler.getInstance().hasRunningWorkersFor(sessionId)) return { kind: "continue" };
 
     if (openSetAlreadyPushed(sessionId, open)) return { kind: "continue" };
     // Push again only after NEW work. A model that answered the last push by

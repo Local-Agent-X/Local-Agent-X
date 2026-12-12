@@ -98,12 +98,21 @@ function schedule(sessionId: string): void {
   entry.timer.unref?.();
 }
 
-/** An op `sessionId` started has ended: have its agent report it. */
-export function wakeChatForEndedOp(sessionId: string, op: Ended): void {
+/** An op `sessionId` started has ended, but the chat is not woken yet: it is
+ *  named in the report the next wake sends. Workers a chat spawned together
+ *  end one by one, and the chat is woken once, when the last one ends
+ *  (agency/handler-completion.ts), with all of them in that one report. */
+export function noteEndedOp(sessionId: string, op: Ended): void {
   if (!isUserChat(sessionId)) return;
   const entry = pending.get(sessionId) ?? { ops: [], timer: null };
   if (!entry.ops.some((o) => o.opId === op.opId)) entry.ops.push(op);
   pending.set(sessionId, entry);
+}
+
+/** An op `sessionId` started has ended: have its agent report it. */
+export function wakeChatForEndedOp(sessionId: string, op: Ended): void {
+  if (!isUserChat(sessionId)) return;
+  noteEndedOp(sessionId, op);
   schedule(sessionId);
 }
 

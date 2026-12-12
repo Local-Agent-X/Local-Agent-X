@@ -675,7 +675,7 @@ describe("orchestrator saves a new chat as it starts", () => {
 // `/greenfield`. Follow t..." (2026-11-25): the title came from the expansion.
 describe("titleFromFirstMessage", () => {
   it("names a slash command's chat by what the user typed, and leaves a plain message as it is", async () => {
-    const { titleFromFirstMessage } = await import("./orchestrator.js");
+    const { titleFromFirstMessage } = await import("../../../session/chat-title.js");
     const { expandSlashCommand } = await import("../../../slash-commands.js");
     const expanded = expandSlashCommand("/greenfield Label Check: scan a supplement label and flag interactions")!;
     expect(expanded.agentMessage.startsWith("**SLASH COMMAND**")).toBe(true);

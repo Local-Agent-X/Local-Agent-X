@@ -324,7 +324,8 @@ async function protocolSave() {
 
 async function protocolFork() {
   if (!selectedRecord) return;
-  const newName = prompt('Fork to a new name (leave blank to use "<name>_mine"):', '');
+  const newName = await askText('Fork to a new name (leave blank to use "<name>_mine"):', '');
+  if (newName === null) return;
   try {
     const res = await apiFetch(`/api/protocols/${encodeURIComponent(selectedRecord.name)}/fork`, {
       method: 'POST',

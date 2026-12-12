@@ -63,7 +63,7 @@
   }
 
   async function rename(id) {
-    const label = window.prompt('New name for this mailbox');
+    const label = await window.askText('New name for this mailbox');
     if (!label || !label.trim()) return;
     const r = await apiPost(`/api/email/mailboxes/${encodeURIComponent(id)}`, { label: label.trim() });
     if (r.error) showResult(id, false, r.error); else draw();

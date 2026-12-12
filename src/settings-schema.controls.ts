@@ -195,6 +195,14 @@ export const CONTROL_SETTINGS: ReadonlyArray<FlippableSetting> = [
     description: "Strict local-only mode. Allows only loopback network access and local models; blocks cloud auth, providers, web tools, remote MCP, connectors, integrations, bridges, account presence, sync, and updates",
   },
   {
+    field: "workerCodeReview",
+    owner: "protected", where: "Settings → Security → Autonomy → Review workers' code",
+    validate: z.boolean(),
+    runtime: true,
+    broadcast: true,
+    description: "Review a code worker's change before it merges: a fresh-eyes review by the same model reads the worker's whole diff for broken callers, exposed data, errors that hide failures and weakened tests. Findings go back to the worker to fix, at most twice; a branch with findings left after that, or one the review could not check, is kept on its branch with the findings instead of merged. On by default",
+  },
+  {
     field: "verifyDeliverables",
     owner: "agent",
     validate: z.boolean(),

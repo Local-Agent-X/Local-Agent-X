@@ -162,7 +162,18 @@ mismatch at run time and only appends "Not available in this run".
    edits to them. The step is offered on the worker's card and in Settings →
    Worker merges; its confirmation names the work, the file count, the time
    and the files. The chat's result tells it the owner can undo the merge.
-3c. Review by default (decision 3).
+3c. Done: review by default (decision 3, `src/agency/merge-review.ts`).
+   Before the test gate, the regression auditor (the in-turn gate's reviewer,
+   the same model unless Settings names a second opinion) reads the worker's
+   whole branch diff against its base, with its conversation hidden; a change
+   bigger than one audit is read in parts, by file, then hunk, then line, and
+   one too big for 24 parts is kept for the owner. Findings go back to the
+   same worker run, with its history, at most twice; findings left after
+   that, or a review that cannot run, keep the branch with the reason. The
+   tests then run on the change as the review left it, and both notes lead
+   the merge report. Settings → Security → Autonomy → Review workers' code
+   (`workerCodeReview`, the owner's; on by default) turns it off; the tests
+   run either way.
 4. Built-in template tool refresh (section 5), replacing the one-off
    migrations.
 5. Fold `op_submit_async`'s read-only lanes into kinds.

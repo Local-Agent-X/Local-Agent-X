@@ -197,6 +197,7 @@ export const configSchema = z.object({
   // model run. Consulted live by the verification trigger, so flipping it
   // off skips the pass with no restart.
   verifyDeliverables: z.boolean().default(true),
+  workerCodeReview: z.boolean().default(true),
   // Regression-audit completion gate's optional second-provider audit target.
   // Empty (default) = same-model fresh-context audit. Set to route the diff
   // audit to a genuinely different, already-credentialed provider instead.

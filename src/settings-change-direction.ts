@@ -50,6 +50,8 @@ export const PROTECTED_TIGHTENING: Readonly<Record<string, Tightening>> = {
   developer_mode: { safe: false },
   allowPaidMediaApis: { safe: false },
   localOnlyMode: { safe: true },
+  // On, a code worker's branch is reviewed before it merges (agency/merge-review.ts).
+  workerCodeReview: { safe: true },
   supervisedBrowser: { safe: true },
   browserSecrecy: { safe: "lockdown" },
   toolApproval: { stricterLast: ["auto", "confirm-risky", "confirm-all"] },

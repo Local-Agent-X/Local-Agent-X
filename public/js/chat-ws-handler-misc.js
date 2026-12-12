@@ -177,7 +177,7 @@ function handleSettingsChanged(msg) {
 
 // Settings the Tool Policy card draws besides the three kill-switches above;
 // src/chat-ws/frames.test.ts holds this list against the keys the server sends.
-const TOOL_POLICY_CARD_FIELDS = ['supervisedBrowser', 'browserSecrecy', 'localOnlyMode', 'enableUiEventBus', 'verifyDeliverables', 'regressionAuditProvider', 'regressionAuditModel', 'imageEngine', 'allowPaidMediaApis', 'allowRuntimeFailover'];
+const TOOL_POLICY_CARD_FIELDS = ['supervisedBrowser', 'browserSecrecy', 'localOnlyMode', 'enableUiEventBus', 'verifyDeliverables', 'regressionAuditProvider', 'regressionAuditModel', 'imageEngine', 'allowPaidMediaApis', 'allowRuntimeFailover', 'workerCodeReview'];
 
 function handleSidebarPinsChanged(msg) {
   try {

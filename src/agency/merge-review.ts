@@ -1,0 +1,213 @@
+/**
+ * Review of a code worker's branch before it merges (owner decision 3 in
+ * docs/proposals/harness-worker-kinds.md): on by default for code, by the same
+ * model with fresh eyes, findings go back to the worker at most twice, and a
+ * branch with findings left after that is kept with them rather than merged.
+ *
+ * The reviewer is the regression auditor the turn loop already runs
+ * (classifiers/regression-audit.ts: consumer breakage, data exposure, errors
+ * that mask failures, weakened tests; conversation hidden). Here it reads the
+ * worker's whole change, `git diff <base>...HEAD` in its worktree, rather than
+ * the in-turn gate's evidence: that gate sees only files written with the file
+ * tools, cut off at the auditor's limit, and stands aside for a frontier model
+ * whose own check passed. A change bigger than one audit is reviewed in parts,
+ * split by file and by hunk, so no part of it goes unread.
+ *
+ * Runs before the test gate (merge-gate.ts): the tests then check the change
+ * as the review left it. A review that cannot run keeps the branch, as a test
+ * run that cannot run does: nothing reviewed it.
+ */
+import { activeWorktrees, commitWithFallbackIdentity, git } from "./worktree-core.js";
+import { ownsWorktree } from "./worktree-recovery.js";
+import { auditRegressionRisk, AUDIT_EVIDENCE_LIMIT } from "../classifiers/regression-audit.js";
+import { resolveRegressionAuditProvider } from "../providers/resolve-regression-audit-provider.js";
+import { defaultFindConsumers, extractChangedIdentifiers } from "../canonical-loop/public/regression-consumers.js";
+import { join } from "node:path";
+import { splitDiff } from "../publish-review/git-queries.js";
+import { composeGitArgs, execGit } from "../git-safety.js";
+
+export type MergeReviewVerdict =
+  | { merge: true; note: string }
+  | { merge: false; branch: string; reason: string };
+
+export interface MergeReviewOptions {
+  /** Give the worker the findings and wait for it to finish its reply. */
+  sendBack: (message: string) => Promise<void>;
+  signal?: AbortSignal;
+  audit?: typeof auditRegressionRisk;
+  findConsumers?: typeof defaultFindConsumers;
+}
+
+/** Times findings go back to the worker before the branch is kept. */
+export const REVIEW_SEND_BACKS = 2;
+/** A change needing more audits than this is kept for the owner to review. */
+const MAX_PARTS = 24;
+const PARALLEL_AUDITS = 3;
+/** Generated files a reviewer cannot judge and that would crowd out the code. */
+const SKIPPED = [":(exclude)package-lock.json", ":(exclude)pnpm-lock.yaml", ":(exclude)yarn.lock", ":(exclude)*.min.js"];
+
+/**
+ * Review the worker's branch, sending findings back up to REVIEW_SEND_BACKS
+ * times. Null when there is nothing to review and the merge decides as
+ * before: no worktree of this server's, a run that moved to a branch of its
+ * own, or no change.
+ */
+export async function reviewWorkerBranch(agentId: string, opts: MergeReviewOptions): Promise<MergeReviewVerdict | null> {
+  const wt = activeWorktrees.get(agentId);
+  if (!wt || !ownsWorktree(wt)) return null;
+  for (let round = 0; ; round++) {
+    if (git(["rev-parse", "--abbrev-ref", "HEAD"], wt.path) !== wt.branch) return null;
+    if (git("status --porcelain", wt.path)) {
+      git("add -A", wt.path);
+      commitWithFallbackIdentity(["-m", `Agent ${agentId}: automated changes`], wt.path);
+    }
+    const kept = (reason: string): MergeReviewVerdict => ({ merge: false, branch: wt.branch, reason });
+    const diff = await branchDiff(wt.path, wt.baseBranch);
+    if (diff === TOO_LARGE) return kept(tooLarge(`over ${Math.round(MAX_DIFF_BYTES / 1024)} KB`));
+    if (!diff.trim()) return null;
+    const review = await reviewDiff(diff, wt.path, opts);
+    if (review.kind === "unreviewed") return kept(review.why);
+    const rounds = round === 0 ? "" : ` after ${round} round${round === 1 ? "" : "s"} of fixes`;
+    if (review.findings.length === 0) {
+      return { merge: true, note: `Reviewed by a fresh-eyes audit of the whole change (${parts(review.parts)})${rounds}: no findings.` };
+    }
+    if (round >= REVIEW_SEND_BACKS) {
+      return kept(`the review still found ${review.findings.length} problem(s) after ${REVIEW_SEND_BACKS} rounds of fixes: ${review.findings.join(" | ")}`);
+    }
+    await opts.sendBack(findingsMessage(review.findings, round + 1));
+    if (opts.signal?.aborted) return kept("the run was stopped while fixing the review's findings");
+  }
+}
+
+const TOO_LARGE = Symbol("too large");
+/** More than MAX_PARTS full audits could read: never read further. */
+const MAX_DIFF_BYTES = MAX_PARTS * AUDIT_EVIDENCE_LIMIT;
+
+/** The branch's change against its base, read without holding the server, or TOO_LARGE past what the review can read. */
+async function branchDiff(worktree: string, base: string): Promise<string | typeof TOO_LARGE> {
+  try {
+    return await execGit(composeGitArgs(["diff", `${base}...HEAD`, "--", ".", ...SKIPPED]), { cwd: worktree, maxBuffer: MAX_DIFF_BYTES });
+  } catch (e) {
+    if ((e as { code?: string }).code === "ERR_CHILD_PROCESS_STDIO_MAXBUFFER") return TOO_LARGE;
+    throw e;
+  }
+}
+
+function tooLarge(size: string): string {
+  return `the change is too large to review in full (${size}): review it by hand or turn off Review workers' code`;
+}
+
+type DiffReview = { kind: "reviewed"; findings: string[]; parts: number } | { kind: "unreviewed"; why: string };
+
+async function reviewDiff(diff: string, worktree: string, opts: MergeReviewOptions): Promise<DiffReview> {
+  const files = changedFiles(diff);
+  const consumers = await (opts.findConsumers ?? defaultFindConsumers)(
+    extractChangedIdentifiers(diff), files.map(file => join(worktree, file)), opts.signal,
+  ).catch(() => "");
+  const room = AUDIT_EVIDENCE_LIMIT - consumers.length - 200;
+  const chunks = diffReviewParts(diff, room);
+  if (chunks.length > MAX_PARTS) {
+    return { kind: "unreviewed", why: tooLarge(`${Math.round(diff.length / 1024)} KB, ${chunks.length} parts`) };
+  }
+  const providerOverride = await resolveRegressionAuditProvider().catch(() => null) ?? undefined;
+  const audit = opts.audit ?? auditRegressionRisk;
+  const findings: string[] = [];
+  for (let i = 0; i < chunks.length; i += PARALLEL_AUDITS) {
+    const batch = chunks.slice(i, i + PARALLEL_AUDITS).map((chunk, j) => {
+      const label = chunks.length > 1 ? `PART ${i + j + 1} OF ${chunks.length} OF THE CHANGE\n` : "";
+      return audit({ evidence: `${label}${chunk}${consumers ? `\n\n${consumers}` : ""}`, signal: opts.signal, providerOverride });
+    });
+    for (const result of await Promise.all(batch)) {
+      if (result === null) return { kind: "unreviewed", why: "the review could not run (the reviewing model did not answer), so nothing checked the change" };
+      findings.push(...result);
+    }
+  }
+  return { kind: "reviewed", findings, parts: chunks.length };
+}
+
+function changedFiles(diff: string): string[] {
+  return [...diff.matchAll(/^diff --git a\/(.+?) b\//gm)].map(m => m[1]);
+}
+
+/**
+ * The diff in parts of at most `room` characters: whole files together while
+ * they fit, a file too big for one part by its hunks (each part repeating the
+ * file's header), and a hunk too big for one part by lines.
+ */
+export function diffReviewParts(diff: string, room: number): string[] {
+  const files = splitDiff(diff).map(f => f.text);
+  const pieces = files.flatMap(file => (file.length <= room ? [file] : splitFile(file, room)));
+  const chunks: string[] = [];
+  let current = "";
+  for (const piece of pieces) {
+    if (current && current.length + piece.length > room) { chunks.push(current); current = ""; }
+    current += piece;
+  }
+  if (current) chunks.push(current);
+  return chunks;
+}
+
+function splitFile(file: string, room: number): string[] {
+  const at = file.search(/^@@/m);
+  const header = at > 0 ? file.slice(0, at) : "";
+  const body = at > 0 ? file.slice(at) : file;
+  const space = Math.max(room - header.length, 1_000);
+  const hunks = body.split(/^(?=@@)/m).flatMap(hunk => (hunk.length <= space ? [hunk] : byLines(hunk, space)));
+  const out: string[] = [];
+  let current = "";
+  for (const hunk of hunks) {
+    if (current && current.length + hunk.length > space) { out.push(header + current); current = ""; }
+    current += hunk;
+  }
+  if (current) out.push(header + current);
+  return out;
+}
+
+function byLines(text: string, space: number): string[] {
+  const out: string[] = [];
+  let current = "";
+  for (const line of text.split(/(?<=\n)/)) {
+    if (current && current.length + line.length > space) { out.push(current); current = ""; }
+    current += line.length > space ? line.slice(0, space) : line;
+  }
+  if (current) out.push(current);
+  return out;
+}
+
+function parts(n: number): string {
+  return n === 1 ? "one part" : `${n} parts`;
+}
+
+function findingsMessage(findings: string[], round: number): string {
+  const rows = findings.map((f, i) => `  ${i + 1}. ${f}`).join("\n");
+  return `Before your branch merges, a fresh-eyes review of your whole change (the diff only, not this conversation) found:\n\n${rows}\n\n`
+    + `Fix each real problem now and commit. If one is a false alarm, change nothing for it and say why with a concrete pointer. `
+    + `Your change is reviewed again when you finish (round ${round} of ${REVIEW_SEND_BACKS}); a problem still found after the last round keeps the branch from merging.`;
+}
+
+export interface CodeMergeChecks extends MergeReviewOptions {
+  workRoot: string | null;
+  opId: string;
+  /** Owner's setting (Settings → Security → Review workers' code); the tests run either way. */
+  review: boolean;
+}
+
+/**
+ * Everything that decides whether a code worker's branch merges: the review,
+ * then the harness's tests (merge-gate.ts) on the change as the review left
+ * it. Kept: the branch and why. Otherwise the notes to put before the merge
+ * report (empty when neither had anything to check).
+ */
+export async function checkCodeMerge(agentId: string, checks: CodeMergeChecks): Promise<{ kept: { branch: string; reason: string } } | { notes: string }> {
+  let notes = "";
+  if (checks.review) {
+    const reviewed = await reviewWorkerBranch(agentId, checks);
+    if (reviewed && !reviewed.merge) return { kept: reviewed };
+    if (reviewed) notes += `[${reviewed.note}]\n\n`;
+  }
+  const { gateCodeMerge } = await import("./merge-gate.js");
+  const tested = await gateCodeMerge(agentId, checks.workRoot, checks.opId, checks.signal);
+  if (tested && !tested.merge) return { kept: tested };
+  if (tested) notes += `[${tested.note}]\n\n`;
+  return { notes };
+}

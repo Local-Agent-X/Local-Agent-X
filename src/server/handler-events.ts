@@ -20,6 +20,7 @@ import type { ToolPolicy } from "../tool-policy/index.js";
 import type { AgentRunStore, AgentTemplateStore } from "../agent-store/index.js";
 import type { IntegrationRegistry } from "../integrations/index.js";
 import { createLogger } from "../logger.js";
+import { getRuntimeConfig } from "../config.js";
 import { clearSessionProfile } from "../autonomy/profile-store.js";
 import { setSessionProject } from "../session/project.js";
 import { registerChildSessionOwner, clearSessionOwner } from "../browser/session-owner-registry.js";
@@ -90,19 +91,20 @@ function withTranscript<R extends { success: boolean }>(keep: boolean | undefine
  *  With `gate` (a code worker), the harness's test run decides first
  *  (agency/merge-gate.ts): a branch it keeps is not merged, and says why. */
 type MergeBack = { mergeSuccess: boolean; mergeFailure: string; branchNote: string; keptByGate?: true; undoable?: true };
-async function mergeBackRunWork(agentId: string, label: string, gate?: { workRoot: string | null; opId: string; signal: AbortSignal }): Promise<MergeBack> {
+type CodeMergeGate = { workRoot: string | null; opId: string; signal: AbortSignal; sendBack: (message: string) => Promise<void> };
+async function mergeBackRunWork(agentId: string, label: string, gate?: CodeMergeGate): Promise<MergeBack> {
   try {
     const { mergeWorktree, cleanupWorktree } = await import("../agency/worktree.js");
     let tested = "";
     if (gate) {
-      const { gateCodeMerge } = await import("../agency/merge-gate.js");
-      const verdict = await gateCodeMerge(agentId, gate.workRoot, gate.opId, gate.signal);
-      if (verdict && !verdict.merge) {
+      const { checkCodeMerge } = await import("../agency/merge-review.js");
+      const checked = await checkCodeMerge(agentId, { ...gate, review: getRuntimeConfig().workerCodeReview !== false });
+      if ("kept" in checked) {
         cleanupWorktree(agentId); // not merged: the folder goes, the branch stays
-        EventBus.getInstance().emit("handler:agent-output", { agentId, output: `[Kept on branch ${verdict.branch}, not merged: ${verdict.reason}]` });
-        return { mergeSuccess: false, mergeFailure: `kept on branch ${verdict.branch}: ${verdict.reason}`, branchNote: "", keptByGate: true };
+        EventBus.getInstance().emit("handler:agent-output", { agentId, output: `[Kept on branch ${checked.kept.branch}, not merged: ${checked.kept.reason}]` });
+        return { mergeSuccess: false, mergeFailure: `kept on branch ${checked.kept.branch}: ${checked.kept.reason}`, branchNote: "", keptByGate: true };
       }
-      if (verdict) tested = `[${verdict.note}]\n\n`;
+      tested = checked.notes;
     }
     const mergeResult = mergeWorktree(agentId);
     const mergeFailure = !mergeResult.merged && mergeResult.error ? mergeResult.error : "";
@@ -338,7 +340,7 @@ export function registerHandlerEvents(deps: {
       // cancel it (Handler.cancelAgent → opCancel, routed through canonical
       // via this options.signal).
       const agentSystemPrompt = (systemPrompt || `You are a ${role} agent. Complete the task. STOP if login is needed or after 3 failed attempts. End with a summary.`) + executionRules + identityBlock + parentContext + briefing + workspace.promptBlock;
-      const agentResult = await runAgentViaCanonical(task, agentSession.messages, {
+      const runOptions: Parameters<typeof runAgentViaCanonical>[2] = {
         apiKey, model, provider: provider as AgentOptions["provider"], systemPrompt: agentSystemPrompt,
         renderedPromptSections: requiredPromptPlan("spawned-agent", "Spawned Agent", agentSystemPrompt),
         tools: spawnedTools, security, toolPolicy, sessionId: runSessionId, maxIterations: config.maxIterations, temperature: config.temperature, targetPin: targetPinForModelOverride(modelOverride),
@@ -385,10 +387,16 @@ export function registerHandlerEvents(deps: {
             broadcastAll({ type: "agent-update", agentId, totalTokens: event.totalTokens });
           }
         },
-      });
+      };
+      const agentResult = await runAgentViaCanonical(task, agentSession.messages, runOptions);
       if (agentResult?.messages) agentSession.messages.push(...agentResult.messages);
 
-      const gate = req.mergeGate ? { workRoot: workspace.workRoot, opId: agentResult.opId ?? agentId, signal } : undefined;
+      // The review's findings go back to this same worker, with everything it has done so far.
+      const sendBack = async (message: string): Promise<void> => {
+        const more = await runAgentViaCanonical(message, agentSession.messages, runOptions); // the run's own provenance: who started it stays on its ops
+        if (more?.messages) agentSession.messages.push(...more.messages);
+      };
+      const gate = req.mergeGate ? { workRoot: workspace.workRoot, opId: agentResult.opId ?? agentId, signal, sendBack } : undefined;
       const { mergeSuccess, mergeFailure, branchNote, keptByGate, undoable } = worktreeInfo ? await mergeBackRunWork(agentId, req.task, gate) : { mergeSuccess: true, mergeFailure: "", branchNote: "" } as MergeBack;
       // The card keeps an Undo for the merge (agency/merge-undo.ts).
       if (undoable) broadcastAll({ type: "agent-update", agentId, mergeUndo: "undo" });

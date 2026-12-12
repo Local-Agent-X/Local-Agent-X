@@ -180,6 +180,7 @@ export interface LAXConfig {
    *  before hand-off. Costs one background model run each time it fires.
    *  Not a security kill-switch; user-flippable. */
   verifyDeliverables: boolean;
+  workerCodeReview: boolean;
   /** Optional second-provider audit target for the regression-audit completion
    *  gate (a fresh-eyes pass over every code change, checking for breakage in
    *  untouched files, unfiltered sensitive data, masked errors, weakened

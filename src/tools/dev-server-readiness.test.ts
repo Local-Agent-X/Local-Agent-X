@@ -10,9 +10,10 @@ const seam = vi.hoisted(() => ({
   tableFails: false,
   killed: [] as number[],
 }));
-vi.mock("./process-session.js", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("./process-session.js")>()),
+vi.mock("./port-holders.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("./port-holders.js")>()),
   pidsOnPort: () => seam.holders,
+  pidsOnPortAsync: async () => seam.holders,
 }));
 vi.mock("./owned-listeners.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("./owned-listeners.js")>()),

@@ -10,14 +10,14 @@
  * last time, then evicted. Stdout/stderr buffer is capped per session
  * to bound memory.
  */
-import { execFileSync, type ChildProcess } from "node:child_process";
+import { type ChildProcess } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { dirname, basename, resolve, sep } from "node:path";
 import { killProcessGroup, killProcessGroupSync } from "../process-tree-kill.js";
 import { evaluateShellCommand, registerTrackedShellSessions } from "../security/layer/index.js";
 import { getSandboxMode, getSandboxStatus } from "../sandbox/index.js";
 import { spawnCagedSync } from "./caged-spawn.js";
-import { linuxListeningPids, registerOwnedProcess, unregisterOwnedProcess } from "./owned-listeners.js";
+import { registerOwnedProcess, unregisterOwnedProcess } from "./owned-listeners.js";
 import { workspaceRoot } from "../config.js";
 import { resolveAgentPath } from "../workspace/paths.js";
 import { secretEnvProgram, withheldOutputNote, type ResolvedSecretEnv, type SecretEnv } from "./shell-secret-env.js";
@@ -392,73 +392,6 @@ export function killSessionSync(session: ProcessSession): void {
   const pid = session.child?.pid;
   if (pid) killProcessGroupSync(pid, session.child ?? undefined);
   else session.child?.kill("SIGKILL");
-}
-
-/**
- * Find every PID currently listening on a TCP port, cross-platform and
- * self-contained (the voice-setup pidOnPort is Windows-only and lives in a
- * route module — coupling here would be wrong). Returns integer PIDs, or null
- * when the OS lookup itself failed (timed out, tool missing): "no answer" is
- * not "nothing listening", and a caller that kills or restarts on an empty
- * answer must not act on a missing one. Used by reclaimPort
- * (dev-server-readiness.ts) to free a port held by a stale/orphaned process
- * before starting fresh.
- */
-export function pidsOnPort(port: number): number[] | null {
-  if (!Number.isInteger(port) || port <= 0) return [];
-  try {
-    if (process.platform === "win32") {
-      // netstat, not a PowerShell Get-NetTCPConnection probe: this call is
-      // synchronous and blocks the event loop, and PowerShell startup costs
-      // ~0.5s idle and up to the full timeout on a loaded machine.
-      // The whole socket table comes back; a busy host can exceed the 1 MiB
-      // default buffer, which would read as "nothing listening".
-      const table = execFileSync("netstat.exe", ["-ano"], {
-        encoding: "utf-8", timeout: 5000, windowsHide: true, maxBuffer: 32 * 1024 * 1024,
-      });
-      return parseNetstatListenerPids(table, port);
-    }
-    // Linux from /proc: a minimal container has no lsof (owned-listeners.ts).
-    const fromProc = linuxListeningPids(port);
-    if (fromProc !== null) return fromProc;
-    const out = execFileSync("lsof", ["-ti", `tcp:${port}`, "-sTCP:LISTEN"], { encoding: "utf-8", timeout: 5000 });
-    const pids = new Set<number>();
-    for (const line of out.split(/\r?\n/)) {
-      const n = Number(line.trim());
-      if (Number.isInteger(n) && n > 0) pids.add(n);
-    }
-    return [...pids];
-  } catch (e) {
-    logger.warn(`port ${port} listener lookup failed; who holds it is unknown: ${(e as Error).message}`);
-    return null;
-  }
-}
-
-/** Is something listening on `port`? Null when the OS could not say. */
-export function isPortBound(port: number): boolean | null {
-  const pids = pidsOnPort(port);
-  return pids === null ? null : pids.length > 0;
-}
-
-/**
- * PIDs listening on `port` in `netstat -ano` output. A TCP row is a listener
- * when its foreign address is the unspecified one; the State column is not
- * read because Windows localizes it (LISTENING, ABHÖREN, ...). The port is the
- * text after the local address's last ':', compared whole, so 5180 never
- * matches 51800 and a bracketed IPv6 address parses the same way.
- */
-export function parseNetstatListenerPids(out: string, port: number): number[] {
-  const pids = new Set<number>();
-  for (const line of out.split(/\r?\n/)) {
-    const cols = line.trim().split(/\s+/);
-    if (cols[0] !== "TCP" || cols.length < 4) continue;
-    const [, local, foreign] = cols;
-    if (foreign !== "0.0.0.0:0" && foreign !== "[::]:0") continue;
-    if (Number(local.slice(local.lastIndexOf(":") + 1)) !== port) continue;
-    const pid = Number(cols[cols.length - 1]);
-    if (Number.isInteger(pid) && pid > 0) pids.add(pid);
-  }
-  return [...pids];
 }
 
 /**

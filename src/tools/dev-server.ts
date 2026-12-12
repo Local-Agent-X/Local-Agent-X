@@ -26,7 +26,8 @@
  */
 import { existsSync, rmSync } from "node:fs";
 import { workspacePath } from "../config.js";
-import { SESSIONS, startSession, killSession, killSessionSync, isPortBound } from "./process-session.js";
+import { SESSIONS, startSession, killSession, killSessionSync } from "./process-session.js";
+import { portBoundWithoutWaiting } from "./port-holders.js";
 import { stripRedundantInstall, frontendEnv } from "./dev-server-command.js";
 import { refreshOwnedViteConfig } from "./framework-scaffold-run.js";
 import { reclaimPort, verifyDevServerStartup } from "./dev-server-readiness.js";
@@ -109,7 +110,7 @@ function deps(d: DevServerDeps): Required<DevServerDeps> {
     isAlive: d.isAlive ?? ((sid) => { const s = SESSIONS.get(sid); return !!s && !s.exitedAt; }),
     kill: d.kill ?? ((sid) => { const s = SESSIONS.get(sid); if (s) killSession(s); }),
     killForRespawn: d.killForRespawn ?? d.kill ?? ((sid) => { const s = SESSIONS.get(sid); if (s) killSessionSync(s); }),
-    portBound: d.portBound ?? isPortBound,
+    portBound: d.portBound ?? portBoundWithoutWaiting,
     verifyStartup: d.verifyStartup ?? ((appId, sessionId, port) => { void verifyDevServerStartup(appId, sessionId, port); }),
     sessionStartedAt: d.sessionStartedAt ?? ((sid) => { const s = SESSIONS.get(sid); return s ? s.startedAt : null; }),
     reclaimPort: d.reclaimPort ?? reclaimPort,
@@ -128,8 +129,10 @@ const DEV_SERVER_BIND_GRACE_MS = 30_000;
 
 // How long a session's "port is bound" answer is trusted before the OS is asked
 // again. Every request to an app passes through ensureDevServerRunning (the
-// proxy, each HTML page), and the lookup reads the whole socket table
-// synchronously; a dead port is still noticed within this window.
+// proxy, each HTML page), and each lookup reads the whole socket table; a dead
+// port is still noticed within this window. The default lookup never runs on
+// the server's thread (port-holders.ts portBoundWithoutWaiting): it answers
+// from the last lookup, or "unknown" before the first has landed.
 const PORT_BOUND_TRUST_MS = 5_000;
 const portBoundAt = new Map<string, number>();
 
@@ -252,12 +255,10 @@ export function ensureDevServerRunning(appId: string, d: DevServerDeps = {}): En
   // returns "running", the proxy connects, ECONNREFUSED. Verifying the port
   // makes this self-healing.
   const alive = !!(rec.sessionId && dd.isAlive(rec.sessionId));
-  // An unanswered lookup never kills a live session: the proxy's own connect
-  // reports a dead port, while a kill here would restart a healthy server.
   const port = alive ? livePortState(rec.sessionId!, rec.port, dd) : "unbound";
-  if (alive && port !== "unbound") return { status: "running", record: rec };
+  if (alive && port === "bound") return { status: "running", record: rec };
   if (alive) {
-    // Alive but not yet listening. Distinguish STILL BOOTING from genuinely stuck:
+    // Alive but not known to be listening. Distinguish STILL BOOTING from genuinely stuck:
     // a dev server spawned moments ago hasn't bound its port yet — that's a normal
     // cold start, not a dead session. Killing it here restarts the boot clock, and
     // because the cold-start holding page polls this route every 1.5s, each poll
@@ -267,6 +268,10 @@ export function ensureDevServerRunning(appId: string, d: DevServerDeps = {}): En
     const startedAt = dd.sessionStartedAt(rec.sessionId!);
     const booting = startedAt !== null && Date.now() - startedAt < DEV_SERVER_BIND_GRACE_MS;
     if (booting) return { status: "started", record: rec };
+    // Past the grace, an unanswered lookup never kills a live session: the
+    // proxy's own connect reports a dead port, while a kill here would restart
+    // a healthy server.
+    if (port === "unknown") return { status: "running", record: rec };
     logger.info(`[dev-server] ${appId}: session ${rec.sessionId} alive but port ${rec.port} dead past ${DEV_SERVER_BIND_GRACE_MS / 1000}s — restarting`);
     dd.killForRespawn(rec.sessionId!);
   }

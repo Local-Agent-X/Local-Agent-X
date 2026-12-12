@@ -5,7 +5,7 @@
  * dev-server record store (dev-server-records.ts, and for the same reason: the
  * layer cannot import process-session.ts without a cycle). On Linux the
  * listeners and the process table come from /proc (no lsof or ps, which a
- * minimal container lacks); the port-holder lookup (process-session.ts
+ * minimal container lacks); the port-holder lookup (port-holders.ts
  * pidsOnPort) reads the same table.
  *
  * Evidence, not configuration: a port is reachable because a process the

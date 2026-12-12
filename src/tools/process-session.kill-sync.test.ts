@@ -4,7 +4,8 @@
 import { spawn } from "node:child_process";
 import { createServer } from "node:net";
 import { describe, expect, it } from "vitest";
-import { endAllSessionsNow, killSessionSync, pidsOnPort, SESSIONS, type ProcessSession } from "./process-session.js";
+import { endAllSessionsNow, killSessionSync, SESSIONS, type ProcessSession } from "./process-session.js";
+import { pidsOnPort } from "./port-holders.js";
 
 async function freePort(): Promise<number> {
   const probe = createServer();

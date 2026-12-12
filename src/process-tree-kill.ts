@@ -14,7 +14,7 @@ import { execFileSync, spawn, type ChildProcess } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createRequire } from "node:module";
-import { linkedDescendants, msysParentLinks } from "./msys-process-links.js";
+import { linkedDescendants, msysParentLinks, msysParentLinksAsync } from "./msys-process-links.js";
 const require = createRequire(import.meta.url);
 
 /**
@@ -48,8 +48,7 @@ export function winTreeKillScript(pid: number, links: ReadonlyMap<number, number
 /** How to stop `pid`'s tree on Windows: `taskkill /T` where no Git Bash
  *  process is running (nothing for it to miss, and it is five times faster),
  *  otherwise the walk above. */
-function winTreeKill(pid: number): { file: string; args: string[]; timeoutMs: number } {
-  const links = msysParentLinks();
+function winTreeKill(pid: number, links: ReadonlyMap<number, number>): { file: string; args: string[]; timeoutMs: number } {
   if (links.size === 0) return { file: "taskkill", args: ["/F", "/T", "/PID", String(pid)], timeoutMs: 5000 };
   const powershell = join(process.env.SystemRoot ?? "C:\\Windows", "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
   return { file: powershell, args: ["-NoProfile", "-NonInteractive", "-Command", winTreeKillScript(pid, links)], timeoutMs: 20_000 };
@@ -133,8 +132,13 @@ export function killOrphansOfSync(deadPid: number, startedAtMs: number, endedAtM
 export function killProcessGroup(pid: number, fallbackChild?: ChildProcess): void {
   try {
     if (process.platform === "win32") {
-      const kill = winTreeKill(pid);
-      spawn(kill.file, kill.args, { windowsHide: true, stdio: "ignore", cwd: tmpdir() });
+      // The Git Bash links are read without holding the server's thread: MSYS
+      // `ps -e` took seconds on a loaded machine, and every session stop
+      // froze every request for that long while it ran.
+      void msysParentLinksAsync().then((links) => {
+        const kill = winTreeKill(pid, links);
+        spawn(kill.file, kill.args, { windowsHide: true, stdio: "ignore", cwd: tmpdir() });
+      }).catch(() => { /* best-effort */ });
     } else {
       try { process.kill(-pid, "SIGKILL"); } catch { fallbackChild?.kill("SIGKILL"); }
     }
@@ -152,8 +156,7 @@ export function killProcessGroup(pid: number, fallbackChild?: ChildProcess): voi
 export function killProcessGroupSync(pid: number, fallbackChild?: ChildProcess): void {
   try {
     if (process.platform === "win32") {
-      // eslint-disable-next-line @typescript-eslint/no-require-imports
-      const kill = winTreeKill(pid);
+      const kill = winTreeKill(pid, msysParentLinks());
       execFileSync(kill.file, kill.args, { stdio: "ignore", windowsHide: true, timeout: kill.timeoutMs, cwd: tmpdir() });
     } else {
       try { process.kill(-pid, "SIGKILL"); } catch { fallbackChild?.kill("SIGKILL"); }

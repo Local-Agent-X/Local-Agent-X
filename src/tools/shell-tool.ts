@@ -1,7 +1,7 @@
 import type { ServerEvent, ToolDefinition, ToolResult } from "../types.js";
 import type { SandboxMode } from "../sandbox/types.js";
 import { getSandboxMode, execInSandbox, cageDenialNotices } from "../sandbox/index.js";
-import { isPortBound } from "./process-session.js";
+import { isPortBound } from "./port-holders.js";
 import { ok, err, blocked, timeout as timeoutResult } from "./result-helpers.js";
 import { detectTargetShell, translateForShell, powershellCmdletHint, quotedGlobHint, windowsPathHint, workspacePrefixHint } from "./shell-translate.js";
 import { resolveWindowsShell, recordAvSuspectKill, isLikelyAvKill } from "./shell-env.js";

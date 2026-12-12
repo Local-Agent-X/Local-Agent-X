@@ -11,12 +11,13 @@
  *     idle-sweep-then-reopen path that previously logged "(re)started" and then
  *     silently 502'd, with the child's stderr lost to session eviction).
  *
- * Leaf module (imports only process-session, process-tree-kill, and logging
- * plumbing) so both callers can import it without a cycle.
+ * Leaf module (imports only process-session, port-holders, process-tree-kill,
+ * and logging plumbing) so both callers can import it without a cycle.
  */
 import { mkdirSync, appendFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { SESSIONS, tailLines, pidsOnPort } from "./process-session.js";
+import { SESSIONS, tailLines } from "./process-session.js";
+import { pidsOnPort, pidsOnPortAsync } from "./port-holders.js";
 import { sleep } from "../util/time.js";
 import { processTable, type Proc } from "./owned-listeners.js";
 import { killProcessGroupSync } from "../process-tree-kill.js";
@@ -36,10 +37,10 @@ const BACKEND_POLL_MS = 400;
  *  can hold it open long after the shell itself died. */
 const CRASH_DRAIN_MS = 300;
 
-/** Is something bound to `port`? Async so a caller can swap in a probe that
- *  does not block; the default is the synchronous OS lookup. */
+/** Is something bound to `port`? The default asks the OS without holding the
+ *  server's thread: it is polled every BACKEND_POLL_MS while a server boots. */
 export type BindProbe = (port: number) => Promise<boolean>;
-const pidBindProbe: BindProbe = async (port) => (pidsOnPort(port) ?? []).length > 0;
+const pidBindProbe: BindProbe = async (port) => ((await pidsOnPortAsync(port)) ?? []).length > 0;
 
 /** Human descriptor for how a process died — a signal name when killed by one
  *  (the "code null" case), else the numeric exit code. One formatter so the
@@ -263,7 +264,7 @@ export async function verifyDevServerStartup(appId: string, sessionId: string, p
     persistDevServerStartupFailure(appId, formatBoundThenDied(appId, sessionId, port, {
       code: s.exitCode, signal: s.exitSignal,
       output: tailLines(s.stderr || s.stdout || "", 20).trim(),
-      portStillBound: (pidsOnPort(port) ?? []).length > 0,
+      portStillBound: ((await pidsOnPortAsync(port)) ?? []).length > 0,
     }));
     return;
   }

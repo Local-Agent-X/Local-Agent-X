@@ -71,9 +71,10 @@ const port = vi.hoisted(() => ({
   reclaimed: [] as number[],
   reclaimCalls: [] as number[],
 }));
-vi.mock("./process-session.js", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("./process-session.js")>()),
+vi.mock("./port-holders.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("./port-holders.js")>()),
   pidsOnPort: () => port.holders,
+  pidsOnPortAsync: async () => port.holders,
 }));
 vi.mock("./dev-server-readiness.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("./dev-server-readiness.js")>()),

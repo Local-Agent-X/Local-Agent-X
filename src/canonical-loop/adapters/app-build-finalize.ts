@@ -197,7 +197,7 @@ async function resolveDeps(d: FinalizeFrameworkDeps): Promise<ResolvedFinalizeDe
     return { ...d, awaitCage: d.awaitCage ?? noCageToWaitFor } as ResolvedFinalizeDeps;
   }
   const devServer = await import("../../tools/dev-server.js");
-  const { isPortBound } = await import("../../tools/process-session.js");
+  const { isPortBound } = await import("../../tools/port-holders.js");
   const { runStaticBuild } = await import("../../tools/static-build-run.js");
   const { awaitDevServerCage } = await import("../../tools/dev-server-tools.js");
   return {

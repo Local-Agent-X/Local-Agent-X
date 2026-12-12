@@ -9,7 +9,7 @@
 import { cageDenialNotices } from "../sandbox/index.js";
 import { recordMachineRefusal } from "../machine-facts/index.js";
 import type { CagedRunOutcome } from "./caged-spawn.js";
-import { isPortBound } from "./process-session.js";
+import { isPortBound } from "./port-holders.js";
 
 /**
  * The cage notices for a caged run that exited non-zero, each on its own line

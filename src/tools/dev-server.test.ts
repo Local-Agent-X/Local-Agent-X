@@ -20,7 +20,8 @@ import {
   type DevServerDeps,
 } from "./dev-server.js";
 import { formatBoundThenDied, waitForBackend } from "./dev-server-readiness.js";
-import { SESSIONS, startSession, parseNetstatListenerPids, type ProcessSession } from "./process-session.js";
+import { SESSIONS, startSession, type ProcessSession } from "./process-session.js";
+import { parseNetstatListenerPids } from "./port-holders.js";
 import { appServeBackendTool } from "./dev-server-tools.js";
 import { clearDevServerActivity, devServerActivity } from "./dev-server-access.js";
 
@@ -207,6 +208,20 @@ describe("ensureDevServerRunning — lazy start-on-access", () => {
 
     const res = ensureDevServerRunning("unknown", probeFailed);
     expect(res.status).toBe("running");
+    expect(starts).toHaveLength(1);
+    expect(sessions.get(sid)).toBe(true);
+  });
+
+  it("a booting server with no port answer yet waits on the holding page, and is not killed", () => {
+    // The default lookup answers from the background (port-holders.ts): right
+    // after a start there is no answer yet. That is "still booting", not "running"
+    // (the proxy would hit a port nothing listens on) and never "dead".
+    const { deps, sessions, starts } = fakeDeps();
+    const reg = registerDevServer({ appId: "fresh", command: "vite", port: 5214, cwd: "/tmp/x" }, deps);
+    const sid = reg.ok ? reg.sessionId : "";
+    const noAnswerYet = { ...deps, portBound: () => null };
+
+    expect(ensureDevServerRunning("fresh", noAnswerYet).status).toBe("started");
     expect(starts).toHaveLength(1);
     expect(sessions.get(sid)).toBe(true);
   });

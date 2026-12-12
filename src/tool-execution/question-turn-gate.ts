@@ -60,7 +60,9 @@ export function answersAQuestion(operationId: string | undefined): boolean {
   try { op = readOp(operationId); } catch { return false; /* unreadable op: not known to be a question */ }
   if (!op || !ASKED_BY_A_PERSON.has(op.type)) return false;
   if (op.taskProvenance && op.taskProvenance !== "user") return false;
-  if (!asksOnly(op.task)) return false;
+  // An op read back from disk may carry no task text (an older record, a
+  // fixture): no words, no question.
+  if (typeof op.task !== "string" || !asksOnly(op.task)) return false;
   return midTurnMessages(operationId).every(asksOnly);
 }
 

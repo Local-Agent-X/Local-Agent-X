@@ -93,6 +93,11 @@ describe("question-turn gate", () => {
     expect(answersAQuestion(turn("is it done?", { type: "voice_turn" }))).toBe(true);
     expect(answersAQuestion(undefined)).toBe(false);
     expect(answersAQuestion("op-missing")).toBe(false);
+    // An op read back with no task text (an older record): no question, and no throw in the resolve phase.
+    const bare = turn("");
+    delete ops.get(bare)!.task;
+    expect(answersAQuestion(bare)).toBe(false);
+    expect(call(bare, "bash", { command: "ls" }).outcome.kind).toBe("continue");
   });
 
   it("allowedWhileAnswering is plan mode's line plus the turn's own controls", () => {

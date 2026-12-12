@@ -15,6 +15,8 @@ const src = (f: string) => readFileSync(join(here, "../public/js/" + f), "utf8")
 
 interface FileChanges {
   fileChangesOf(events: unknown[]): Array<{ path: string; added: number; removed: number; edits: unknown[] }>;
+  chatFileChanges(messages: unknown[], live: unknown[]): Array<{ path: string; added: number; removed: number; edits: unknown[] }>;
+  openFileChanges(files: unknown[] | null, focus: string | null, scope?: string): void;
   renderFileChangesCard(files: unknown[]): HTMLElement;
 }
 
@@ -41,7 +43,7 @@ beforeEach(() => {
   g.agentFeedsOpen = true;
   m = new Function(
     "switchSidePanelTab",
-    src("chat-file-changes.js") + "\nreturn { fileChangesOf, renderFileChangesCard, renderFileChangesTab };",
+    src("chat-file-changes.js") + "\nreturn { fileChangesOf, chatFileChanges, openFileChanges, renderFileChangesCard, renderFileChangesTab };",
   )((tab: string) => {
     switchedTo = tab;
     (m as unknown as { renderFileChangesTab(): void }).renderFileChangesTab();
@@ -127,5 +129,23 @@ describe("the files a reply changed", () => {
     const card = m.renderFileChangesCard(m.fileChangesOf([end({ path: "/repo/.env", created: false, added: 1, removed: 1 })]));
     (card.querySelector(".file-changes-all") as HTMLElement).click();
     expect(document.querySelector(".diff-note")!.textContent).toContain("not shown");
+  });
+});
+
+// 2026-12-11: the tab showed one reply's files; nothing showed the whole chat's.
+describe("every file the chat changed", () => {
+  it("gathers each reply's writes and the running turn's, by file", () => {
+    const messages = [{ role: "user", content: "x" }, { role: "assistant", _tools: [end(EDIT_1)] }, { role: "assistant", _tools: [end(CREATED)] }];
+    const files = m.chatFileChanges(messages, [end(EDIT_2)]);
+    expect(files.map((f) => [f.path, f.added, f.edits.length])).toEqual([["/repo/src/a.ts", 3, 2], ["/repo/docs/b.md", 3, 1]]);
+  });
+
+  it("switches the tab between the reply and the whole chat, and its path opens the file at the first change", () => {
+    m.openFileChanges(m.fileChangesOf([end(CREATED)]), null);
+    const list = document.getElementById("changes-list")!;
+    expect([...list.querySelectorAll("[data-scope]")].map((b) => [b.getAttribute("data-scope"), b.classList.contains("active")])).toEqual([["reply", true], ["chat", false]]);
+    const path = list.querySelector<HTMLElement>(".diff-path")!;
+    expect(path.getAttribute("data-open-file")).toBe("/repo/docs/b.md");
+    expect(path.getAttribute("data-line")).toBe("1");
   });
 });

@@ -29,7 +29,7 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/util/` | 101 | 5 | S |  |
 | `src/providers/` | 90 | 31 | L | 1 |
 | `src/memory/` | 77 | 168 | XL | 1 |
-| `src/data-lineage/` | 69 | 12 | L |  |
+| `src/data-lineage/` | 70 | 12 | L |  |
 | `src/agency/` | 60 | 42 | XL |  |
 | `src/browser/` | 60 | 101 | XL | 4 |
 | `src/chat-ws/` | 60 | 25 | L |  |

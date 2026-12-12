@@ -13,7 +13,8 @@
 //
 // Pure HTML: toolCallInput(name, args), toolCallViewHtml(view). The renderer
 // (chat-render-artifacts.js) calls decorateToolCard per card on each paint.
-// External deps at call time: esc, apiJson, apiPost (shared.js), activeChat.
+// External deps at call time: esc, apiJson, apiPost (shared.js), activeChat,
+// formatElapsed (chat-turn-flow.js).
 
 var TOOL_SHELL_NAMES = { bash: 1, powershell: 1, process_start: 1 };
 var TOOL_INPUT_MAX = 20000;
@@ -41,7 +42,7 @@ function toolCallInput(name, args) {
   }
   if ((name === 'edit' || name === 'edit_lines') && typeof a.new_string === 'string') {
     var where = name === 'edit_lines' && a.start_line ? ' lines ' + a.start_line + (a.end_line ? '-' + a.end_line : '') : '';
-    return { kind: 'diff', path: a.path || '', sub: where, diff: toolEditDiff(a.old_string, a.new_string), copy: a.new_string };
+    return { kind: 'diff', path: a.path || '', sub: where, line: Number(a.start_line) || 0, endLine: Number(a.end_line) || 0, diff: toolEditDiff(a.old_string, a.new_string), copy: a.new_string };
   }
   if (name === 'multi_edit' && Array.isArray(a.edits)) {
     var all = [];
@@ -53,7 +54,8 @@ function toolCallInput(name, args) {
   }
   if (name === 'read') {
     var range = a.offset || a.start_line ? 'from line ' + (a.offset || a.start_line) + (a.limit ? ', ' + a.limit + ' lines' : '') : '';
-    return { kind: 'path', path: a.path || '', sub: range, copy: a.path || '' };
+    var from = Number(a.offset || a.start_line) || 0;
+    return { kind: 'path', path: a.path || '', sub: range, line: from, endLine: from && a.limit ? from + Number(a.limit) - 1 : 0, copy: a.path || '' };
   }
   if (name === 'grep' || name === 'glob' || name === 'structural_search') {
     var pat = a.pattern || a.query || '';
@@ -96,16 +98,9 @@ function toolFileChangeDiff(md) {
 function turnUsageLabel(t) {
   if (!t) return '';
   var parts = [];
-  if (typeof t.durationMs === 'number' && t.durationMs > 0) parts.push('Worked ' + toolDurationLabel(t.durationMs));
+  if (typeof t.durationMs === 'number' && t.durationMs > 0) parts.push('Worked ' + formatElapsed(t.durationMs));
   if (typeof t.tokens === 'number' && t.tokens > 0) parts.push((t.tokens >= 1000 ? (t.tokens / 1000).toFixed(1) + 'k' : t.tokens) + ' tokens');
   return parts.join(' · ');
-}
-
-function toolDurationLabel(ms) {
-  var s = Math.max(0, Math.round(ms / 1000));
-  if (s < 60) return s + 's';
-  var m = Math.floor(s / 60);
-  return m < 60 ? m + 'm ' + (s % 60) + 's' : Math.floor(m / 60) + 'h ' + (m % 60) + 'm';
 }
 
 // Pure: the state line. Running: "Running", and the ticker below writes the
@@ -113,20 +108,23 @@ function toolDurationLabel(ms) {
 function toolStateHtml(v) {
   if (v.running) return '<span class="tool-io-state running" data-tool-started="' + Number(v.startedMs || 0) + '">Running</span>';
   var ms = typeof v.durationMs === 'number' ? v.durationMs : (v.startedMs && v.endedMs ? v.endedMs - v.startedMs : null);
-  var took = ms != null ? ' in ' + toolDurationLabel(ms) : '';
+  var took = ms != null ? ' in ' + formatElapsed(ms) : '';
   var exit = v.exitCode != null ? ' · exit ' + v.exitCode : '';
   var facts = v.facts ? ' · ' + v.facts : '';
   return '<span class="tool-io-state ' + (v.failed ? 'failed' : 'done') + '">' + (v.failed ? 'Failed' : 'Done') + took + exit + esc(facts) + '</span>';
 }
 
 function toolInputHtml(input) {
-  var head = input.path ? '<div class="tool-io-path"><code>' + esc(input.path) + '</code>' + (input.sub ? ' <span>' + esc(input.sub) + '</span>' : '') + '</div>'
+  // The path opens the file in the side panel, at the line read or changed (side-overview.js).
+  var link = input.path ? '<button type="button" class="tool-io-file" title="Open ' + esc(input.path) + '" data-open-file="' + esc(input.path) + '"' +
+    (input.line ? ' data-line="' + Number(input.line) + '"' : '') + (input.endLine ? ' data-end-line="' + Number(input.endLine) + '"' : '') + '>' + esc(input.path) + '</button>' : '';
+  var head = input.path ? '<div class="tool-io-path">' + link + (input.sub ? ' <span>' + esc(input.sub) + '</span>' : '') + '</div>'
     : (input.sub ? '<div class="tool-io-path"><span>' + esc(input.sub) + '</span></div>' : '');
   if (input.kind === 'diff') {
     return head + '<pre class="tool-io-input tool-io-diff">' + input.diff.slice(0, 400).map(function (l) {
       if (l.sign === '@') return '<span class="gap">' + esc(l.text) + '</span>';
       return '<span class="' + (l.sign === '-' ? 'del' : l.sign === '+' ? 'add' : 'ctx') + '">' + esc(l.sign + ' ' + l.text) + '</span>';
-    }).join('\n') + '</pre>';
+    }).join('') + '</pre>';
   }
   if (input.kind === 'path') return head;
   return head + (input.text ? '<pre class="tool-io-input' + (input.kind === 'shell' ? ' tool-io-shell' : '') + '">' + esc(String(input.text).slice(0, TOOL_INPUT_MAX)) + '</pre>' : '');
@@ -137,7 +135,10 @@ function toolInputHtml(input) {
 function toolCallViewHtml(view) {
   var input = toolCallInput(view.name, view.args);
   var made = toolFileChangeDiff(view.metadata);
-  if (made) input = { kind: 'diff', path: input.path || (view.metadata.fileChange.path || ''), sub: input.sub, diff: made, copy: input.copy };
+  if (made) {
+    var first = view.metadata.fileChange.hunks[0] || {};
+    input = { kind: 'diff', path: input.path || (view.metadata.fileChange.path || ''), sub: input.sub, line: first.newStart || 0, diff: made, copy: input.copy };
+  }
   var shell = !!TOOL_SHELL_NAMES[view.name];
   var id = esc(view.toolCallId || '');
   var actions = (input.copy ? '<button type="button" class="tool-io-btn" data-tool-copy>Copy</button>' : '') +
@@ -174,7 +175,7 @@ function decorateToolCard(card, te, endEvt, progress) {
     io._html = html;
     io.innerHTML = html;
     var clock = io.querySelector('.tool-io-state.running');
-    if (clock && te.startedMs) clock.textContent = 'Running · ' + toolDurationLabel(Date.now() - te.startedMs);
+    if (clock && te.startedMs) clock.textContent = 'Running · ' + formatElapsed(Date.now() - te.startedMs);
   }
 }
 
@@ -218,7 +219,7 @@ if (typeof document !== 'undefined') {
     var now = Date.now();
     document.querySelectorAll('.tool-io-state.running[data-tool-started]').forEach(function (el) {
       var at = Number(el.getAttribute('data-tool-started'));
-      if (at > 0) el.textContent = 'Running · ' + toolDurationLabel(now - at);
+      if (at > 0) el.textContent = 'Running · ' + formatElapsed(now - at);
     });
   }, 1000);
 }

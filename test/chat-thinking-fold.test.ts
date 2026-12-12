@@ -69,3 +69,19 @@ describe("thinking stretches fold into one row", () => {
 		expect(body.querySelector("img")).toBeNull();
 	});
 });
+
+// 2026-12-11: a finished stretch of thinking says how long it took, as the
+// stamps its block keeps (chat-stream-blocks.js) allow.
+describe("thinking time", () => {
+	const timed = (id: string, t: string, startedMs: number, lastMs: number) => ({ id, type: "reasoning", text: t, startedMs, lastMs }) as Block;
+
+	it("says 'Thought for Ns' once finished, summed over the run's stretches", () => {
+		const body = draw([timed("b1", "a", 1_000, 5_000), timed("b2", "b", 6_000, 14_000), text("t1", "done")]);
+		expect(body.querySelector(".reasoning-summary")!.textContent).toBe("Thought for 12s · 2 steps");
+	});
+
+	it("says Thinking while it streams, and when nothing was timed", () => {
+		expect(draw([timed("b1", "a", 1_000, 5_000)], true).querySelector(".reasoning-summary")!.textContent).toBe("Thinking");
+		expect(draw([think("b1", "a"), text("t1", "x")]).querySelector(".reasoning-summary")!.textContent).toBe("Thinking");
+	});
+});

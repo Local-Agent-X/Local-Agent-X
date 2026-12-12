@@ -86,11 +86,35 @@ function renderFileChangesCard(files) {
   return card;
 }
 
-// The change set the CHANGES tab shows.
+// The change set the CHANGES tab shows. `scope` 'chat': every file the chat
+// on screen changed, across its replies, worked out when the tab paints.
 var fileChangesView = null;
 
-function openFileChanges(files, focusPath) {
-  fileChangesView = { files, focusPath };
+// Every file the chat changed, in the order first touched: each reply's tool
+// events, the finished ones and the running one (chatChangeEvents). The tab
+// showed one reply's files and nothing showed the whole chat's (2026-12-11).
+function chatFileChanges(messages, liveToolEvents) {
+  const events = [];
+  for (const m of messages || []) if (m && Array.isArray(m._tools)) events.push(...m._tools);
+  return fileChangesOf(events.concat(liveToolEvents || []));
+}
+
+function _chatChangeEvents() {
+  const chat = typeof activeChat !== 'undefined' ? activeChat : null;
+  let live = [];
+  try {
+    const e = chat && typeof ChatStreamStore !== 'undefined' && ChatStreamStore.get ? ChatStreamStore.get(chat.id) : null;
+    live = (e && e.toolEvents) || [];
+  } catch (err) { live = []; }
+  return chatFileChanges(chat ? chat.messages : [], live);
+}
+
+function openChatFileChanges() {
+  openFileChanges(null, null, 'chat');
+}
+
+function openFileChanges(files, focusPath, scope) {
+  fileChangesView = { files, focusPath, scope: scope || 'reply', replyFiles: scope === 'chat' ? (fileChangesView && fileChangesView.replyFiles) : files };
   const tabBtn = document.getElementById('side-tab-changes');
   if (tabBtn) tabBtn.style.display = '';
   if (typeof agentFeedsOpen !== 'undefined' && !agentFeedsOpen && typeof toggleAgentFeeds === 'function') toggleAgentFeeds();
@@ -156,17 +180,37 @@ function renderFileChangesTab() {
   const body = document.getElementById('changes-list');
   if (!body) return;
   body.innerHTML = '';
-  if (!fileChangesView || fileChangesView.files.length === 0) {
-    body.innerHTML = '<div class="artifacts-empty">Open a reply\'s changed files to see what changed.</div>';
+  if (!fileChangesView) fileChangesView = { files: null, focusPath: null, scope: 'chat', replyFiles: null };
+  const chatScope = fileChangesView.scope === 'chat';
+  const files = chatScope ? _chatChangeEvents() : (fileChangesView.files || []);
+  // This reply / Whole chat: the reply's files, or every file the chat changed.
+  const bar = document.createElement('div');
+  bar.className = 'diff-scope';
+  bar.innerHTML = (fileChangesView.replyFiles ? '<button type="button" class="artifact-filter" data-scope="reply">This reply</button>' : '') +
+    '<button type="button" class="artifact-filter" data-scope="chat">Whole chat</button>' +
+    `<span class="diff-scope-total">${files.length} file${files.length === 1 ? '' : 's'}</span>`;
+  bar.querySelectorAll('[data-scope]').forEach((b) => {
+    b.classList.toggle('active', b.getAttribute('data-scope') === (chatScope ? 'chat' : 'reply'));
+    b.addEventListener('click', () => {
+      const s = b.getAttribute('data-scope');
+      fileChangesView = s === 'chat' ? { ...fileChangesView, scope: 'chat', focusPath: null } : { ...fileChangesView, scope: 'reply', files: fileChangesView.replyFiles, focusPath: null };
+      renderFileChangesTab();
+    });
+  });
+  body.appendChild(bar);
+  if (files.length === 0) {
+    body.insertAdjacentHTML('beforeend', '<div class="artifacts-empty">' + (chatScope ? 'This chat has not changed any files yet.' : 'Open a reply\'s changed files to see what changed.') + '</div>');
     return;
   }
   let focusEl = null;
-  for (const file of fileChangesView.files) {
+  for (const file of files) {
     const section = document.createElement('section');
     section.className = 'diff-file';
     const head = document.createElement('div');
     head.className = 'diff-file-head';
-    head.innerHTML = `<span class="diff-path"></span><span class="fc-counts">${_countsHTML(file)}</span>` +
+    const firstHunk = (file.edits.find(fc => Array.isArray(fc.hunks) && fc.hunks.length) || { hunks: [{}] }).hunks[0];
+    // The path opens the file itself at the first change (side-overview.js).
+    head.innerHTML = `<button type="button" class="diff-path" title="Open this file" data-open-file="${esc(file.path)}"${firstHunk.newStart ? ` data-line="${Number(firstHunk.newStart)}"` : ''}></button><span class="fc-counts">${_countsHTML(file)}</span>` +
       '<button type="button" class="diff-copy" title="Copy this diff">Copy</button>';
     head.querySelector('.diff-path').textContent = file.path;
     head.querySelector('.diff-copy').addEventListener('click', (e) => {

@@ -41,15 +41,21 @@
 // per-frame live swaps.
 // `text` is one stretch or several (a run folded into one row, one
 // .reasoning-step each, in order).
-function _makeReasoningDetails(text, open, key) {
+// How long a run of thinking took, from its stretches' stamps
+// (chat-stream-blocks.js); 0 when unknown (a reloaded or replayed row).
+function _reasoningLabel(stretchCount, open, ms) {
+  const steps = stretchCount > 1 ? ' · ' + stretchCount + ' steps' : '';
+  return (open || !(ms >= 1000) ? 'Thinking' : 'Thought for ' + formatElapsed(ms)) + steps;
+}
+
+function _makeReasoningDetails(text, open, key, ms) {
   const stretches = Array.isArray(text) ? text : [text];
   const details = document.createElement('details');
   details.className = 'reasoning-block';
   if (key) details.dataset.key = key;
   details.open = !!open;
   details.innerHTML = '<summary class="reasoning-summary"></summary><div class="reasoning-body"></div>';
-  details.querySelector('.reasoning-summary').textContent =
-    stretches.length > 1 ? 'Thinking · ' + stretches.length + ' steps' : 'Thinking';
+  details.querySelector('.reasoning-summary').textContent = _reasoningLabel(stretches.length, open, ms);
   const body = details.querySelector('.reasoning-body');
   const step = (stretch) => {
     const el = document.createElement('div');
@@ -107,7 +113,7 @@ function renderTimelineBlocks(bodyEl, blocks, opts) {
     // Open only while it is the part still streaming. Keyed by its first
     // stretch, which never changes as the run grows.
     const open = live && run.endsAt === blocks.length - 1;
-    bodyEl.appendChild(_makeReasoningDetails(run.stretches, open, run.key));
+    bodyEl.appendChild(_makeReasoningDetails(run.stretches, open, run.key, run.ms));
     run = null;
     rendered = true;
   };
@@ -126,8 +132,9 @@ function renderTimelineBlocks(bodyEl, blocks, opts) {
       // logic; internal formatting is the model's own.
       const text = (b.text || '').replace(/^\s+/, '');
       if (!text) continue;
-      if (!run) run = { stretches: [], key: b.id ? 'r:' + b.id : null, endsAt: i };
+      if (!run) run = { stretches: [], key: b.id ? 'r:' + b.id : null, endsAt: i, ms: 0 };
       run.stretches.push(text);
+      if (typeof b.startedMs === 'number' && typeof b.lastMs === 'number') run.ms += b.lastMs - b.startedMs;
       run.endsAt = i;
       continue;
     }
@@ -451,6 +458,8 @@ function _renderAssistantToolArtifacts(bodyEl, data) {
         try { bodyEl.appendChild(renderKernelBlockNotice(blockEnd, (window.activeChat && activeChat.id) || '')); }
         catch (e) { console.error('[chat] block notice render error:', e); }
       }
+      // The workers the turn started, live, outside the folded group (chat-subagent-cards.js).
+      if (typeof renderSubagentCards === 'function') renderSubagentCards(bodyEl, toolEvents);
       const folded = _drawFileChanges(bodyEl, toolEvents, data.notices || []);
       if (folded) foldedNotices.add(folded);
       // The cards the turn showed (show_card), outside the group too: they are

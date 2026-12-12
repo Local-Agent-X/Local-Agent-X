@@ -20,7 +20,7 @@ let api: {
 };
 
 beforeAll(() => {
-  const src = readFileSync(join(here, "../public/js/shared-escape.js"), "utf8") + "\n" + readFileSync(join(here, "../public/js/chat-tool-call-view.js"), "utf8");
+  const src = ["shared-escape.js", "chat-turn-flow.js", "chat-tool-call-view.js"].map((f) => readFileSync(join(here, "../public/js/" + f), "utf8")).join("\n");
   api = new Function(src + "\nreturn { toolCallInput, toolCallViewHtml, toolResultFacts, turnUsageLabel, decorateToolCard };")();
 });
 
@@ -103,5 +103,16 @@ describe("what a finished turn took", () => {
     expect(api.turnUsageLabel({ durationMs: 134_000, tokens: 48_200 })).toBe("Worked 2m 14s · 48.2k tokens");
     expect(api.turnUsageLabel({ durationMs: null, tokens: 900 })).toBe("900 tokens");
     expect(api.turnUsageLabel(null)).toBe("");
+  });
+});
+
+describe("the path on a card", () => {
+  it("opens the file at the lines read, or at the first change an edit made", () => {
+    const read = toEl(api.toolCallViewHtml({ name: "read", args: { path: "src/a.ts", offset: 40, limit: 20 }, running: false }));
+    const link = read.querySelector<HTMLElement>("[data-open-file]")!;
+    expect([link.getAttribute("data-open-file"), link.getAttribute("data-line"), link.getAttribute("data-end-line")]).toEqual(["src/a.ts", "40", "59"]);
+    const md = { fileChange: { path: "a.ts", added: 1, removed: 0, hunks: [{ oldStart: 7, newStart: 8, lines: ["+x"] }] } };
+    const edit = toEl(api.toolCallViewHtml({ name: "edit", args: { path: "a.ts", old_string: "", new_string: "x" }, running: false, metadata: md }));
+    expect(edit.querySelector("[data-open-file]")!.getAttribute("data-line")).toBe("8");
   });
 });

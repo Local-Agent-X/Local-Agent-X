@@ -42,13 +42,17 @@
     e.blockBoundary = true;
   }
 
+  // A thinking stretch keeps when it started and when its last delta came,
+  // so its block can say "Thought for 12s" (chat-render-artifacts.js).
   function appendLane(e, type, s) {
     if (!s) return;
     const tail = e.blocks[e.blocks.length - 1];
+    const now = Date.now();
     if (tail && tail.type === type && !e.blockBoundary) {
       tail.text += s;
+      if (type === 'reasoning') tail.lastMs = now;
     } else {
-      e.blocks.push({ id: nextId(e), type, text: s });
+      e.blocks.push(type === 'reasoning' ? { id: nextId(e), type, text: s, startedMs: now, lastMs: now } : { id: nextId(e), type, text: s });
     }
     e.blockBoundary = false;
   }

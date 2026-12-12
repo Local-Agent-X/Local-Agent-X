@@ -153,3 +153,24 @@ describe("GET /api/session-folder/context", () => {
     expect(got.tools).toEqual([]);
   });
 });
+
+// 2026-12-11: a card named the file it read or edited and nothing opened it.
+describe("GET /api/session-folder/file", () => {
+  it("is a text file in the chat's folder, by a relative or a full path", async () => {
+    const dir = join(workspace, "apps", "file-app");
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, "main.ts"), "line 1\nline 2");
+    const sessions = { "chat-f": { folder: "apps/file-app" } };
+    expect((await ask("/api/session-folder/file?session=chat-f&path=main.ts", sessions))?.body).toMatchObject({ text: "line 1\nline 2", truncated: false });
+    expect((await ask(`/api/session-folder/file?session=chat-f&path=${encodeURIComponent(join(dir, "main.ts"))}`, sessions))?.body).toMatchObject({ text: "line 1\nline 2" });
+  });
+
+  it("refuses a file outside the chat's folder and the workspace, a sensitive one, and the agent", async () => {
+    const dir = join(workspace, "apps", "file-app");
+    writeFileSync(join(dir, ".env"), "KEY=secret");
+    const sessions = { "chat-f": { folder: "apps/file-app" } };
+    expect((await ask(`/api/session-folder/file?session=chat-f&path=${encodeURIComponent(join(tmpdir(), "elsewhere.txt"))}`, sessions))?.status).toBe(404);
+    expect((await ask("/api/session-folder/file?session=chat-f&path=.env", sessions))?.status).toBe(404);
+    expect((await ask("/api/session-folder/file?session=chat-f&path=main.ts", sessions, { role: "agent" }))?.status).toBe(403);
+  });
+});

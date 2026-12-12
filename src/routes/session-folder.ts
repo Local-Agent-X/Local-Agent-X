@@ -29,6 +29,11 @@
  * row showed the first 70 characters of a command and opening it did nothing
  * (2026-12-11).
  *
+ * GET /api/session-folder/file?session=<id>&path=<path> — a text file in the
+ * chat's folder or the workspace, for a tool card's path link: the card named
+ * the file it read or edited and nothing opened it (2026-12-11). A sensitive
+ * file (a key, a .env) is refused, as its diff is never shown.
+ *
  * GET /api/session-folder/context?session=<id>&window=<tokens> — what the
  * conversation the model is sent is spent on (context-manager/context-breakdown.ts),
  * the view sized for the window the meter last reported.
@@ -42,6 +47,8 @@ import { confineToDir } from "../security/layer/file-access.js";
 import { SESSIONS, killSession, tailLines, type ProcessSession } from "../tools/process-session.js";
 import { applyCheckpoint } from "../context-manager/checkpoint-history.js";
 import { contextBreakdown } from "../context-manager/context-breakdown.js";
+import { isSensitivePath } from "../data-lineage/index.js";
+import { workspaceRoot } from "../config.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
 
 /** Lines of a program's output the detail shows. */
@@ -102,6 +109,40 @@ function handleProcess(method: string, rest: string, chatId: string, req: Incomi
   return true;
 }
 
+/** The most of a file the viewer shows. */
+const MAX_FILE_BYTES = 2_000_000;
+
+/** /file: a text file in the chat's folder or the workspace, or why not. */
+function handleFile(chatId: string, url: URL, req: IncomingMessage, res: ServerResponse, ctx: ServerContext, role: string): void {
+  // The agent reads files through its own tools, under their policy.
+  if (role === "agent") {
+    jsonResponse(res, 403, { error: "The file view is the owner's; the agent uses its read tool." }, req);
+    return;
+  }
+  const rel = url.searchParams.get("path") ?? "";
+  const session = ctx.sessionStore.load(chatId);
+  const folder = sessionFolderFor({ id: chatId, mode: session?.mode, projectId: session?.projectId, folder: session?.folder });
+  const roots = [folder, workspaceRoot()].filter((r): r is string => !!r);
+  const file = rel ? roots.map((r) => confineToDir(r, rel)).find((f) => f !== null) ?? null : null;
+  if (!file || isSensitivePath(file)) {
+    jsonResponse(res, 404, { error: "That file is not one this chat can show" }, req);
+    return;
+  }
+  try {
+    const st = statSync(file);
+    if (!st.isFile()) throw new Error("not a file");
+    const buf = readFileSync(file);
+    const text = buf.subarray(0, MAX_FILE_BYTES).toString("utf-8");
+    if (text.includes("\u0000")) {
+      jsonResponse(res, 415, { error: "Not a text file" }, req);
+      return;
+    }
+    jsonResponse(res, 200, { path: file, text, truncated: buf.length > MAX_FILE_BYTES }, req);
+  } catch {
+    jsonResponse(res, 404, { error: "That file is not one this chat can show" }, req);
+  }
+}
+
 /** /context: what the conversation the model is sent is spent on. */
 function handleContext(chatId: string, url: URL, req: IncomingMessage, res: ServerResponse, ctx: ServerContext): void {
   const session = ctx.sessionStore.load(chatId);
@@ -114,7 +155,7 @@ export const handleSessionFolderRoute: RouteHandler = async (method, url, req, r
   if (!url.pathname.startsWith("/api/session-folder")) return false;
   const sub = url.pathname.slice("/api/session-folder".length);
   const processRest = sub.startsWith("/processes/") ? sub.slice("/processes/".length) : null;
-  if (processRest === null && (method !== "GET" || !["", "/docs", "/doc", "/processes", "/context"].includes(sub))) return false;
+  if (processRest === null && (method !== "GET" || !["", "/docs", "/doc", "/processes", "/context", "/file"].includes(sub))) return false;
   const id = url.searchParams.get("session") ?? "";
   if (!isValidSessionId(id)) {
     jsonResponse(res, 400, { error: "Invalid session ID" }, req);
@@ -123,6 +164,10 @@ export const handleSessionFolderRoute: RouteHandler = async (method, url, req, r
   if (processRest !== null) return handleProcess(method, processRest, id, req, res, ctx, role);
   if (sub === "/context") {
     handleContext(id, url, req, res, ctx);
+    return true;
+  }
+  if (sub === "/file") {
+    handleFile(id, url, req, res, ctx, role);
     return true;
   }
   if (sub === "/processes") {

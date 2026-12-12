@@ -17,12 +17,14 @@ type Work = { now: { id?: string; title: string; on: string; elapsed: string; to
 let api: {
   overviewWork: (feeds: Record<string, Rec>, now: number) => Work;
   overviewSortDocs: (docs: { path: string }[]) => { path: string }[];
-  overviewHtml: (view: { work?: Work; docs?: { path: string }[]; context?: Rec | null; processes?: { id: string; command: string }[] }) => string;
+  overviewHtml: (view: { work?: Work; docs?: { path: string }[]; context?: Rec | null; processes?: { id: string; command: string }[]; changes?: Rec; asked?: number }) => string;
   overviewDocHtml: (doc: { path: string; text: string | null }) => string;
   overviewDocToOpen: (ev: Rec | null) => string;
   overviewContextParts: (status: Rec | null, breakdown: Rec | null) => { total: number; measured: boolean; rows: { key: string; tokens: number; count: number; share: number }[] };
   overviewContextHtml: (status: Rec | null, breakdown: Rec | null) => string;
   overviewProcessHtml: (p: Rec | null, now: number) => string;
+  overviewFileHtml: (f: Rec | null, req: Rec) => string;
+  overviewContentsHtml: (items: Rec[]) => string;
 };
 
 beforeAll(() => {
@@ -34,7 +36,7 @@ beforeAll(() => {
     readFileSync(join(here, "../public/js/side-overview-detail.js"), "utf8") + "\n" +
     readFileSync(join(here, "../public/js/side-overview.js"), "utf8");
   // eslint-disable-next-line no-new-func
-  api = new Function("md", src + "\nreturn { overviewWork, overviewSortDocs, overviewHtml, overviewDocHtml, overviewDocToOpen, overviewContextParts, overviewContextHtml, overviewProcessHtml };")((t: string) => `<p>${t}</p>`);
+  api = new Function("md", src + "\nreturn { overviewWork, overviewSortDocs, overviewHtml, overviewDocHtml, overviewDocToOpen, overviewContextParts, overviewContextHtml, overviewProcessHtml, overviewFileHtml, overviewContentsHtml };")((t: string) => `<p>${t}</p>`);
 });
 
 const NOW = 1_700_000_000_000;
@@ -168,5 +170,33 @@ describe("Background program detail", () => {
     expect(done.textContent).toContain("Exit code");
     expect(toEl(api.overviewProcessHtml({ id: "px-1", missing: true }, NOW)).textContent).toContain("no longer kept");
     expect(toEl(api.overviewProcessHtml(null, NOW)).textContent).toContain("Reading this program");
+  });
+});
+
+describe("Contents, changes and files", () => {
+  it("lists the chat's messages and the files it changed, each one click from the detail", () => {
+    const el = toEl(api.overviewHtml({ asked: 3, changes: { files: 2, added: 10, removed: 4 } }));
+    expect(el.querySelector("[data-overview-contents]")!.textContent).toBe("3 messages from you");
+    expect(el.querySelector("[data-overview-changes]")!.textContent).toContain("2 files");
+    expect(el.querySelector("[data-overview-changes]")!.textContent).toContain("+10");
+    expect(toEl(api.overviewHtml({})).textContent).toContain("No files changed yet");
+  });
+
+  it("jumps to each message, its text on one line and escaped", () => {
+    const el = toEl(api.overviewContentsHtml([{ index: 0, text: "fix the\n<b>build</b>", time: "9:41" }, { index: 1, text: "", time: "" }]));
+    const rows = [...el.querySelectorAll("[data-overview-jump]")];
+    expect(rows.map((r) => r.getAttribute("data-overview-jump"))).toEqual(["0", "1"]);
+    expect(rows[0].querySelector(".overview-toc-text")!.textContent).toBe("fix the <b>build</b>");
+    expect(rows[0].innerHTML).not.toContain("<b>");
+    expect(rows[1].textContent).toContain("(attachment)");
+  });
+
+  it("shows a file numbered with the lines read or changed marked, or why it cannot", () => {
+    const text = Array.from({ length: 30 }, (_, i) => "line " + (i + 1)).join("\n");
+    const el = toEl(api.overviewFileHtml({ path: "/r/a.ts", text }, { path: "/r/a.ts", line: 10, endLine: 12 }));
+    expect([...el.querySelectorAll(".ovf-line.marked")].map((r) => r.getAttribute("data-ovf-line"))).toEqual(["10", "11", "12"]);
+    expect(el.querySelector('[data-ovf-line="1"] .ovf-code')!.textContent).toBe("line 1");
+    expect(toEl(api.overviewFileHtml({ error: "That file is not one this chat can show" }, { path: ".env" })).textContent).toContain("not one this chat can show");
+    expect(toEl(api.overviewFileHtml(null, { path: "a" })).textContent).toContain("Reading this file");
   });
 });

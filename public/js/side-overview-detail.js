@@ -9,6 +9,9 @@
 //   Background  a program the chat started: its whole command, where it runs,
 //               how long, the end of what it printed, and Stop
 //               (GET/POST /api/session-folder/processes/<id>).
+//   Contents    the chat's own messages, each a jump to where it was said.
+//   File        a file a tool card named, at the line it read or changed
+//               (GET /api/session-folder/file).
 // The meter said "20% used" and the row a cut-off command, and clicking either
 // did nothing (2026-12-11).
 //
@@ -107,4 +110,42 @@ function overviewProcessHtml(p, now) {
     (out('Output, last lines', p.output) || overviewSection('Output', '<div class="overview-muted">Nothing printed yet</div>')) +
     out('Errors, last lines', p.errors) +
     (p.truncated ? '<div class="overview-section"><div class="overview-muted">Older output was dropped to keep memory bounded.</div></div>' : '');
+}
+
+var OVERVIEW_FILE_WINDOW = 4000;
+
+// Pure: a file a card named, numbered, the lines `line`..`endLine` marked.
+// `f` = { path, text, truncated } from the route, { error } when refused, or
+// null while loading. Shows OVERVIEW_FILE_WINDOW lines around `line`.
+function overviewFileHtml(f, req) {
+  var head = overviewDetailHead(req.path);
+  if (!f) return head + '<div class="overview-section"><div class="overview-muted">Reading this file&#8230;</div></div>';
+  if (f.error || typeof f.text !== 'string') return head + '<div class="overview-section"><div class="overview-muted">' + esc(f.error || 'Could not read this file') + '</div></div>';
+  var lines = f.text.split(/\r?\n/);
+  var at = Math.max(1, Math.min(Number(req.line) || 1, lines.length));
+  var end = Math.max(at, Math.min(Number(req.endLine) || at, lines.length));
+  var from = Math.max(1, at - Math.floor(OVERVIEW_FILE_WINDOW / 4));
+  var to = Math.min(lines.length, from + OVERVIEW_FILE_WINDOW - 1);
+  var rows = [];
+  for (var n = from; n <= to; n++) {
+    var mark = req.line && n >= at && n <= end ? ' marked' : '';
+    rows.push('<div class="ovf-line' + mark + '" data-ovf-line="' + n + '"><span class="ovf-no">' + n + '</span><span class="ovf-code">' + esc(lines[n - 1]) + '</span></div>');
+  }
+  var note = (from > 1 ? lines.length + ' lines; showing ' + from + '-' + to : '') + (f.truncated ? (from > 1 ? '. ' : '') + 'The file is longer than the view reads.' : '');
+  return head + (note ? '<div class="overview-section"><div class="overview-muted">' + esc(note) + '</div></div>' : '') +
+    '<div class="ovf-body">' + rows.join('') + '</div>';
+}
+
+// Pure: the chat's contents: one line per message the owner sent, newest
+// last, each a jump to it. `items` = [{ index, text, time }]. A long chat had
+// no way to find a part of it but scrolling (2026-12-11).
+function overviewContentsHtml(items) {
+  var head = overviewDetailHead('Contents');
+  if (!items || !items.length) return head + '<div class="overview-section"><div class="overview-muted">No messages in this chat yet</div></div>';
+  return head + '<div class="overview-section">' + items.map(function (it) {
+    var line = String(it.text || '').replace(/\s+/g, ' ').trim();
+    return '<button type="button" class="overview-doc overview-toc" data-overview-jump="' + Number(it.index) + '" title="' + esc(line.slice(0, 400)) + '">' +
+      '<span class="overview-toc-text">' + esc(line.slice(0, 140) || '(attachment)') + '</span>' +
+      (it.time ? '<span class="overview-muted">' + esc(it.time) + '</span>' : '') + '</button>';
+  }).join('') + '</div>';
 }

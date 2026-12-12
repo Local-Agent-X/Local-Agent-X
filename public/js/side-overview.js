@@ -26,9 +26,10 @@ var OVERVIEW_DOCS_TTL_MS = 15000;
 // The documents a /greenfield project's owner reads first, in this order.
 var OVERVIEW_DOC_ORDER = ['spec/plan.md', 'spec/product.md', 'spec/constitution.md', 'spec/ledger.md', 'spec/build-state.md'];
 
-// `doc`, `process` ({ id, detail }) and `context` ({ breakdown }): the detail
+// `doc`, `process` ({ id, detail }), `context` ({ breakdown }) and `file`
+// ({ path, line, endLine, data }), `contents` (true): the detail
 // open in place of the Overview, at most one.
-var overviewState = { chatId: '', docs: [], docsAt: 0, doc: null, process: null, context: null, timer: 0, processes: [] };
+var overviewState = { chatId: '', docs: [], docsAt: 0, doc: null, process: null, context: null, file: null, contents: false, timer: 0, processes: [] };
 
 function overviewLabel(rec) {
   return String((rec && (rec.name || rec.id)) || '').replace(/^Worker: /, '');
@@ -101,7 +102,18 @@ function overviewHtml(view) {
         return '<div class="overview-row overview-open" ' + attr + '="' + esc(b.id) + '" title="' + esc(tip) + '"><span class="overview-dot"></span><span class="overview-bg-title">' + esc(b.title) + '</span></div>';
       }).join('')
     : '<div class="overview-muted">No background work</div>';
-  return overviewSection('Now', now) + overviewSection('Plan and spec', docList) + overviewSection('Context', context) + overviewSection('Background', bg);
+  // Every file the chat changed, one click from its diffs (chat-file-changes.js).
+  var ch = v.changes || null;
+  var changes = ch && ch.files
+    ? '<div class="overview-row overview-open" data-overview-changes title="Every file this chat changed, with its diff"><span>' + ch.files + ' file' + (ch.files === 1 ? '' : 's') + '</span>' +
+      '<span class="overview-muted"><span class="fc-add">+' + ch.added + '</span> <span class="fc-del">-' + ch.removed + '</span></span></div>'
+    : '<div class="overview-muted">No files changed yet</div>';
+  var asked = Number(v.asked) || 0;
+  var contents = asked
+    ? '<div class="overview-row overview-open" data-overview-contents title="Every message you sent here, to jump to"><span>' + asked + ' message' + (asked === 1 ? '' : 's') + ' from you</span></div>'
+    : '<div class="overview-muted">No messages yet</div>';
+  return overviewSection('Now', now) + overviewSection('Contents', contents) + overviewSection('Plan and spec', docList) + overviewSection('Changed in this chat', changes) +
+    overviewSection('Context', context) + overviewSection('Background', bg);
 }
 
 // Pure: one document, rendered, with the way back.
@@ -138,7 +150,7 @@ async function overviewLoadProcesses() {
 
 function overviewRefresh() {
   if (overviewState.process) { overviewLoadProcess(); return; }
-  if (overviewState.doc || overviewState.context) return;
+  if (overviewState.doc || overviewState.context || overviewState.file || overviewState.contents) return;
   overviewLoadProcesses().then(renderOverview);
 }
 
@@ -172,7 +184,35 @@ async function overviewStopProcess(id) {
   overviewLoadProcess();
 }
 
+// Open the panel on a file a card named, at `line` (to `endLine`).
+async function overviewShowFile(path, line, endLine) {
+  overviewShowPanel();
+  overviewCloseDetail();
+  var open = { path: path, line: line, endLine: endLine, data: null };
+  overviewState.file = open;
+  renderOverview();
+  try {
+    var data = await apiJson('/api/session-folder/file?session=' + encodeURIComponent(overviewChatId()) + '&path=' + encodeURIComponent(path));
+    open.data = data && typeof data.text === 'string' ? data : { error: (data && data.error) || 'Could not read this file' };
+  } catch (e) { open.data = { error: 'Could not read this file' }; }
+  if (overviewState.file !== open) return;
+  renderOverview();
+  var row = document.querySelector('#overview-content [data-ovf-line="' + (Number(line) || 1) + '"]');
+  if (row && line) row.scrollIntoView({ block: 'center' });
+}
+
+// The owner's messages on screen, for Contents: what they said and when.
+function overviewUserMessages() {
+  return Array.prototype.map.call(document.querySelectorAll('#messages .msg.user'), function (el, i) {
+    var body = el.querySelector('.msg-body');
+    var time = el.querySelector('.msg-time');
+    return { index: i, text: body ? body.textContent : '', time: time ? time.textContent : '' };
+  });
+}
+
 function overviewCloseDetail() {
+  overviewState.contents = false;
+  overviewState.file = null;
   overviewState.doc = null;
   overviewState.process = null;
   overviewState.context = null;
@@ -195,9 +235,13 @@ function renderOverview() {
   if (!body) return;
   if (overviewState.doc) { body.innerHTML = overviewDocHtml(overviewState.doc); return; }
   if (overviewState.process) { body.innerHTML = overviewProcessHtml(overviewState.process.detail, Date.now()); return; }
+  if (overviewState.contents) { body.innerHTML = overviewContentsHtml(overviewUserMessages()); return; }
+  if (overviewState.file) { body.innerHTML = overviewFileHtml(overviewState.file.data, overviewState.file); return; }
   if (overviewState.context) { body.innerHTML = overviewContextHtml(window.lastContextStatus || null, overviewState.context.breakdown); return; }
   var feeds = typeof visibleAgentFeeds === 'function' ? visibleAgentFeeds() : (typeof agentFeedsData !== 'undefined' ? agentFeedsData : {});
-  body.innerHTML = overviewHtml({ work: overviewWork(feeds, Date.now()), docs: overviewState.docs, context: window.lastContextStatus || null, processes: overviewChatId() === overviewState.chatId ? overviewState.processes : [] });
+  var files = typeof _chatChangeEvents === 'function' ? _chatChangeEvents() : [];
+  var changes = { files: files.length, added: files.reduce(function (n, f) { return n + f.added; }, 0), removed: files.reduce(function (n, f) { return n + f.removed; }, 0) };
+  body.innerHTML = overviewHtml({ asked: document.querySelectorAll('#messages .msg.user').length, changes: changes, work: overviewWork(feeds, Date.now()), docs: overviewState.docs, context: window.lastContextStatus || null, processes: overviewChatId() === overviewState.chatId ? overviewState.processes : [] });
 }
 
 // Pure: the document a live chat event asks to be opened, or ''.
@@ -226,6 +270,7 @@ if (typeof window !== 'undefined' && window.ChatStreamStore && typeof ChatStream
 
 window.laxOverview = {
   showDoc: overviewShowDoc,
+  showFile: overviewShowFile,
   // The context reading under the composer opens what fills it (chat-status-bar-indicators.js).
   showContext: function () { overviewShowPanel(); overviewCloseDetail(); overviewOpenContext(); },
   refresh: function () { if (overviewState.timer) overviewRefresh(); },
@@ -247,12 +292,28 @@ if (typeof document !== 'undefined') {
   document.addEventListener('click', function (e) {
     var t = e.target && e.target.closest ? e.target : null;
     if (!t) return;
+    // A path a tool card or a diff names (chat-tool-call-view.js, chat-file-changes.js).
+    var fileLink = t.closest('[data-open-file]');
+    if (fileLink) {
+      e.preventDefault();
+      e.stopPropagation();
+      overviewShowFile(fileLink.getAttribute('data-open-file'), Number(fileLink.getAttribute('data-line')) || 0, Number(fileLink.getAttribute('data-end-line')) || 0);
+      return;
+    }
     var docBtn = t.closest('[data-overview-doc]');
     if (docBtn) { overviewOpenDoc(docBtn.getAttribute('data-overview-doc')); return; }
     if (t.closest('[data-overview-back]')) { overviewCloseDetail(); renderOverview(); return; }
     var stop = t.closest('[data-overview-stop]');
     if (stop) { stop.disabled = true; overviewStopProcess(stop.getAttribute('data-overview-stop')); return; }
     if (t.closest('[data-overview-context]')) { overviewOpenContext(); return; }
+    if (t.closest('[data-overview-contents]')) { overviewCloseDetail(); overviewState.contents = true; renderOverview(); return; }
+    var jump = t.closest('[data-overview-jump]');
+    if (jump) {
+      var msg = document.querySelectorAll('#messages .msg.user')[Number(jump.getAttribute('data-overview-jump'))];
+      if (msg) { msg.scrollIntoView({ block: 'start', behavior: 'smooth' }); msg.classList.add('msg-jumped'); setTimeout(function () { msg.classList.remove('msg-jumped'); }, 1600); }
+      return;
+    }
+    if (t.closest('[data-overview-changes]') && typeof openChatFileChanges === 'function') { openChatFileChanges(); return; }
     var proc = t.closest('[data-overview-process]');
     if (proc) {
       overviewCloseDetail();

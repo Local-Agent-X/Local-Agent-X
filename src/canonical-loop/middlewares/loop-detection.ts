@@ -169,9 +169,14 @@ export const loopDetectionMiddleware: CanonicalMiddleware = {
       toLoopCalls(ctx.toolCalls), ctx.toolResults, ctx.turnIdx,
       // Writes are stale-repeat's and the step list repeats by design. Shell
       // stays in: a check re-run with the same output (Codex's tsc, three
-      // times on flag-removal-v2) is exactly the repeat to name.
+      // times on flag-removal-v2) is exactly the repeat to name. Status polls
+      // and shell commands that are waiting are left out inside the guard.
       (call) => isLedgerTool(call.name) || (isCommittingTool(call.name) && !hasCapability(call.name, "shell")),
     );
+    // Every lane, interactive included: the message is information, never a
+    // block. It is charged to no budget: this middleware is self-bounded in
+    // turn-loop/nudge-budget.ts, and the guard bounds itself (each call named
+    // once, MAX_MESSAGES per op), so it cannot crowd out the evidence guards.
     const knownNudge: CanonicalMiddlewareResult = known
       ? { kind: "nudge", message: known, reason: KNOWN_RESULT_REASON }
       : { kind: "continue" };

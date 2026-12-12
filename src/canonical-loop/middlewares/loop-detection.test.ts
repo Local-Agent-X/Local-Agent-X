@@ -183,6 +183,31 @@ describe("loop-detection middleware — a read-only call that returns a known re
   });
 });
 
+// Reviewer probes: waiting on a process or a booting server returns the same
+// answer by design, and must not be told "the call cannot work here".
+describe("loop-detection middleware — polling is not a known-result repeat", () => {
+  it("stays quiet on process_status and on a localhost health check, on every lane", async () => {
+    for (const lane of ["interactive", "build"]) {
+      const op = opId();
+      const poll = { tool: "process_status", args: { session_id: "s1" } };
+      const health = { tool: "bash", args: { command: "curl -s localhost:3000/health" } };
+      const turns: Array<[{ tool: string; args: unknown }, string]> = [
+        [poll, "[running=true, exit_code=null, total_bytes=0]"],
+        [health, "curl: (7) Failed to connect to localhost port 3000: Connection refused"],
+        [poll, "[running=true, exit_code=null, total_bytes=0]"],
+        [health, "curl: (7) Failed to connect to localhost port 3000: Connection refused"],
+        [poll, "[running=true, exit_code=null, total_bytes=0]"],
+      ];
+      for (const [i, [call, content]] of turns.entries()) {
+        const ctx = ctxFor(op, lane, [{ content, status: "ok" }], call, i + 1);
+        await loopDetectionMiddleware.afterModelCall!(ctx);
+        const r = await loopDetectionMiddleware.afterToolExecution!(ctx) as { kind: string; reason?: string };
+        expect(r.reason, `${lane} turn ${i + 1}`).not.toBe("known-result-repeat");
+      }
+    }
+  });
+});
+
 // One pivot per turn, whichever detector armed it. The ceiling guard in
 // afterToolExecution compares `lastPivotTurn` to the turn; a NON-cycle pivot
 // must stamp it too, or a pivot offered at beforeTurn is followed by a second

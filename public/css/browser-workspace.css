@@ -14,7 +14,9 @@ body.browser-workspace{
 }
 body.browser-workspace.browser-chat-has-latest{--browser-chat-dock-height:84px}
 body.browser-workspace.browser-chat-latest-open{--browser-chat-dock-height:min(38vh,380px)}
-body.browser-workspace #page-chat{position:relative;flex-direction:row}
+body.browser-workspace #page-row,
+body.browser-workspace #page-chat{position:relative}
+body.browser-workspace #page-chat{flex-direction:row}
 body.browser-workspace #agent-feeds{
   position:absolute;inset:0;z-index:7;width:100%!important;min-width:0!important;
   max-width:none!important;border:0;overflow:hidden;
@@ -126,7 +128,7 @@ body.browser-chat-overlay-renderer > :not(#main){display:none!important}
 /* The overlay view runs the same preload, so body gets platform-darwin and
    #main::before paints the 28px opaque titlebar drag strip across the top of
    the overlay bounds (and turns that strip into a window-drag region). The
-   `#main > :not(#page-chat)` hide below can't catch it — pseudo-elements
+   `#main > :not(#page-row)` hide below can't catch it — pseudo-elements
    aren't element children. */
 body.browser-chat-overlay-renderer::before,
 body.browser-chat-overlay-renderer::after,
@@ -136,7 +138,8 @@ body.browser-chat-overlay-renderer #main{
   position:fixed!important;inset:0!important;width:100%!important;height:100%!important;
   margin:0!important;background:transparent!important;
 }
-body.browser-chat-overlay-renderer #main > :not(#page-chat){display:none!important}
+body.browser-chat-overlay-renderer #main > :not(#page-row),
+body.browser-chat-overlay-renderer #page-row > :not(#page-chat){display:none!important}
 body.browser-chat-overlay-renderer #page-chat{position:fixed!important;inset:0!important}
 body.browser-chat-overlay-renderer #agent-feeds{display:none!important}
 body.browser-chat-overlay-renderer #chat-main{

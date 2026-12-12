@@ -336,6 +336,9 @@ body.platform-darwin #sidebar-agents-controls{top:3px;right:14px}
    the messages tall (the "chat box disappears when I zoom on Windows" bug). With
    it, #main stays viewport-height and #messages scrolls inside it. */
 #main{flex:1;display:flex;flex-direction:column;min-width:0;min-height:0}
+/* Every page and the right panel (#agent-feeds) side by side (app.html), so
+   the panel stays beside whichever page is open. */
+#page-row{flex:1;display:flex;flex-direction:row;min-width:0;min-height:0}
 .page{display:none;flex:1;flex-direction:column;overflow:hidden}
 .page.active{display:flex}
 /* Shared page layout */
@@ -1690,16 +1693,14 @@ body.app-ready #desktop-titlebar,body.app-ready #sidebar,body.app-ready #main,bo
 :root{--feeds-resize-w:5px}
 .agent-feeds{position:relative;width:0;min-width:0;overflow:hidden;background:var(--surface);border-left:1px solid var(--border);display:flex;flex-direction:column}
 .agent-feeds.collapsed{width:0;min-width:0;border-left:none}
-/* Flip: the whole chat row reverses so #agent-feeds docks to the LEFT edge
+/* Flip: the page row reverses so #agent-feeds docks to the LEFT edge
    (opposite the nav sidebar, which body.sidebar-right sends to the right). The
    panel's divider + resize gutter move to its right edge to match. */
-body.sidebar-right #page-chat{flex-direction:row-reverse}
-/* A pinned app (#page-pin, app.js navigate) takes the chat's place in
-   #page-chat, so the right panel stays beside it on its side. */
+body.sidebar-right #page-row{flex-direction:row-reverse}
+/* A pinned app (#page-pin, app.js navigate) is a page in #page-row like the
+   others, so the right panel stays beside it on its side. */
 #page-pin{display:none;flex:1;min-width:0;overflow:hidden}
-#page-chat.pin-host{display:flex}
-#page-chat.pin-host > #chat-tiles{display:none}
-#page-chat.pin-host > #page-pin.active{display:flex}
+#page-pin.active{display:flex}
 body.sidebar-right .agent-feeds{border-left:none;border-right:1px solid var(--border)}
 body.sidebar-right .agent-feeds.collapsed{border-right:none}
 body.sidebar-right .agent-feeds-resize-handle{left:auto;right:0}
@@ -2477,6 +2478,7 @@ body.ide-fullscreen #sidebar,
 body.ide-fullscreen #mobile-menu-btn,
 body.ide-fullscreen #sidebar-controls,
 body.ide-fullscreen #sidebar-agents-controls,
+body.ide-fullscreen #agent-feeds,
 body.ide-fullscreen #sidebar-backdrop{display:none!important}
 
 /* IDE file empty state */

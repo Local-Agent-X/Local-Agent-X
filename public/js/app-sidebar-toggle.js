@@ -55,7 +55,7 @@ function toggleSidePanel(side) {
 function toggleSidebarCollapse() { toggleSidePanel('left'); }
 
 // Flip both panels to the opposite side. body.sidebar-right drives the nav via
-// row-reverse (CSS) and the agents rail via #page-chat row-reverse (CSS); this
+// row-reverse (CSS) and the agents rail via #page-row row-reverse (CSS); this
 // JS only owns the class + persistence. Buttons refresh so each one reads
 // against the panel now under it.
 function flipSidebarSide() {

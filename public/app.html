@@ -37,10 +37,10 @@
 <link rel="preload" href="/hero-master.png" as="image"/>
 <link rel="icon" type="image/x-icon" href="/favicon.ico"/>
 <link rel="icon" type="image/png" sizes="192x192" href="/favicon.png"/>
-<link rel="stylesheet" href="/css/app.css?v=vb78"/>
+<link rel="stylesheet" href="/css/app.css?v=vb79"/>
 <link rel="stylesheet" href="/css/catalog.css?v=v5"/>
 <link rel="stylesheet" href="/css/agents-hub.css?v=v8"/>
-<link rel="stylesheet" href="/css/browser-workspace.css?v=v3"/>
+<link rel="stylesheet" href="/css/browser-workspace.css?v=v4"/>
 <link rel="stylesheet" href="/vendor/xterm/xterm.css?v=v1"/>
 <link rel="stylesheet" href="/css/voice-sphere.css?v=vb2"/>
 <!-- Voice: Three.js (self-hosted ESM build) for the Jarvis sphere.
@@ -212,6 +212,10 @@
     </div>
   </div>
 
+  <!-- ══ PAGE ROW ══ Every page, and the right panel (#agent-feeds) beside
+       whichever one is open: the panel is the window's, not the chat's.
+       body.sidebar-right reverses the row so the panel docks to the left. -->
+  <div id="page-row">
   <!-- ══ CHAT PAGE ══ -->
   <div id="page-chat" class="page active">
     <!-- Tiled chats (chat-tiles.js): a plain wrapper (display:contents) until
@@ -361,138 +365,6 @@
         </div>
       </div>
     </div>
-    </div>
-    <!-- A pinned app opens here, in place of the chat (#page-chat.pin-host,
-         app.js navigate), so the right panel stays beside it. -->
-    <div id="page-pin">
-      <iframe id="pin-iframe" sandbox="allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox allow-modals allow-downloads allow-pointer-lock" allow="clipboard-write" style="width:100%;height:100%;border:none;background:var(--bg)"></iframe>
-    </div>
-    <div id="agent-feeds" class="agent-feeds collapsed">
-      <div class="agent-feeds-resize-handle" title="Drag to resize · double-click to reset"></div>
-      <!-- Tabbed sidebar: AGENTS is one tab among several (chat-artifacts.js owns
-           the switching). Agents keeps all its ids/behaviors; each tab's content
-           lives in its own .side-tab-body wrapper that switching shows/hides.
-           The tab icons are in the top bar (#side-tab-strip). -->
-      <!-- Overview tab: rendered by side-overview.js into #overview-content. -->
-      <div id="overview-tab-body" class="side-tab-body" style="display:none">
-        <div id="overview-content" class="overview"></div>
-      </div>
-      <div id="agents-tab-body" class="side-tab-body">
-        <!-- One list: running jobs and tasks, the Ambient group (dream ☾ and
-             cron ◎ ops), and the Finished drawer. Rendered by
-             renderBackgroundTasks (chat-agent-feeds-jobs.js). -->
-        <!-- Who is working on what, chats and workers alike, and where two of
-             them are in the same files (chat-agent-feeds-claims.js). -->
-        <!-- This chat's agents, or every chat's (chat-agent-feeds-scope.js). -->
-        <div class="agents-controls">
-          <div id="agent-feeds-scope" class="panel-scope" role="group" aria-label="This chat or all chats"></div>
-          <button id="agent-feeds-autoopen-toggle" class="agent-feeds-autoopen on" onclick="toggleAgentFeedsAutoOpen()" title="Auto-open this panel when an agent spawns. Click to toggle.">AUTO</button>
-        </div>
-        <div id="work-claims" class="work-claims" style="display:none"></div>
-        <div id="agent-feeds-list" class="agent-feeds-list"></div>
-      </div>
-      <!-- Preview tab: the code session's app, live (the agent origin, as the
-           App IDE loads it) or its files (apps-ide-tools-files.js's shared
-           loaders), picked by the Preview / Code switch. -->
-      <div id="preview-tab-body" class="side-tab-body preview-tab" style="display:none">
-        <div class="browser-toolbar preview-toolbar">
-          <div class="preview-view-switch" role="group" aria-label="Preview or code">
-            <button type="button" id="preview-view-preview" class="artifact-filter active" onclick="setPreviewView('preview')" aria-pressed="true">Preview</button>
-            <button type="button" id="preview-view-code" class="artifact-filter" onclick="setPreviewView('code')" aria-pressed="false">Code</button>
-          </div>
-          <span id="preview-tab-title" class="preview-tab-title"></span>
-          <button type="button" id="preview-picker-btn" class="artifact-filter" onclick="togglePicker('preview')" title="Select an element on the page to change" aria-pressed="false" style="display:none">Select</button>
-          <button type="button" class="artifact-filter" onclick="refreshPreviewTab()" title="Reload">&#8635;</button>
-        </div>
-        <div id="preview-tab-empty" class="artifacts-empty" style="display:none"></div>
-        <iframe id="preview-tab-frame" class="preview-tab-frame" sandbox="allow-scripts allow-forms allow-popups" allow="clipboard-write"></iframe>
-        <div id="preview-tab-files" class="preview-tab-files" style="display:none">
-          <div id="preview-tab-tree"></div>
-          <div id="preview-tab-viewer" class="preview-tab-viewer" style="display:none">
-            <div class="preview-file-header">
-              <button type="button" class="artifact-filter" onclick="closePreviewFile()">&#8592; Files</button>
-              <span id="preview-tab-file-name"></span>
-            </div>
-            <pre id="preview-tab-file-content"></pre>
-          </div>
-        </div>
-      </div>
-      <!-- Inbox tab: the user inbox (notifications.js renders #notif-list). -->
-      <div id="inbox-tab-body" class="side-tab-body" style="display:none">
-        <div class="browser-toolbar">
-          <button type="button" class="artifact-filter" onclick="markAllInboxRead()">Mark all read</button>
-          <button type="button" class="artifact-filter" onclick="clearReadInbox()" title="Remove the notifications you have read; unread ones and approvals still waiting stay">Clear read</button>
-          <button type="button" class="artifact-filter" onclick="clearAllInbox()" title="Remove every notification except approvals still waiting for your answer">Clear all</button>
-        </div>
-        <div class="notif-list" id="notif-list"><div class="notif-empty">No notifications yet</div></div>
-      </div>
-      <div id="artifacts-tab-body" class="side-tab-body" style="display:none">
-        <!-- This chat's artifacts, or every chat's (chat-artifacts.js). -->
-        <div id="artifacts-scope" class="panel-scope" role="group" aria-label="This chat or all chats"></div>
-        <div id="artifacts-filters" class="artifacts-filters"></div>
-        <div id="artifacts-list" class="artifacts-list"></div>
-      </div>
-      <!-- Changes tab: the diff of a reply's changed files (chat-file-changes.js renders #changes-list). -->
-      <div id="changes-tab-body" class="side-tab-body" style="display:none">
-        <div id="changes-list" class="diff-panel"></div>
-      </div>
-      <!-- Browser tab: the page itself is a native WebContentsView overlay drawn
-           by Electron main; #browser-view-anchor only reserves space and
-           browser-tab.js reports its rect + visibility over window.desktop.browser. -->
-      <div id="browser-tab-body" class="side-tab-body" style="display:none;position:relative">
-        <div id="browser-view-switcher-slot" class="browser-tab-strip" role="tablist" aria-label="Browser tabs"></div>
-        <div id="browser-address-bar" class="browser-toolbar">
-          <button id="browser-nav-back" class="artifact-filter" onclick="window.laxBrowserTab&&laxBrowserTab.goBack()" title="Back" disabled>&#8592;</button>
-          <button id="browser-nav-fwd" class="artifact-filter" onclick="window.laxBrowserTab&&laxBrowserTab.goForward()" title="Forward" disabled>&#8594;</button>
-          <button id="browser-nav-reload" class="artifact-filter" onclick="window.laxBrowserTab&&laxBrowserTab.reload()" title="Reload">&#8635;</button>
-          <input id="browser-url-input" type="text" placeholder="Enter URL" spellcheck="false" autocomplete="off" aria-label="Address bar" list="browser-url-suggestions" style="flex:1;min-width:0;background:transparent;border:1px solid var(--border);color:var(--text);font-family:var(--mono);font-size:.68rem;padding:4px 8px;border-radius:4px;outline:none">
-          <!-- Address-bar suggestions: recent history urls, refreshed by browser-library.js
-               on tab-shown + panel open (no per-keystroke queries). -->
-          <datalist id="browser-url-suggestions"></datalist>
-          <!-- Per-VIEW page zoom (browser-find.js): distinct from the window zoom
-               in the titlebar menu. The % button shows the selected view's factor
-               and resets it. -->
-          <button id="browser-zoom-out" class="artifact-filter" onclick="window.laxBrowserFind&&laxBrowserFind.zoomStep('out')" title="Zoom page out">&#8722;</button>
-          <button id="browser-zoom-reset" class="artifact-filter" onclick="window.laxBrowserFind&&laxBrowserFind.zoomStep('reset')" title="Reset page zoom">100%</button>
-          <button id="browser-zoom-in" class="artifact-filter" onclick="window.laxBrowserFind&&laxBrowserFind.zoomStep('in')" title="Zoom page in">+</button>
-          <button id="browser-library-btn" class="artifact-filter" onclick="window.laxBrowserLibrary&&laxBrowserLibrary.toggle()" title="Bookmarks &amp; history">Library</button>
-          <button id="browser-downloads-btn" class="artifact-filter" onclick="window.laxBrowserDownloads&&laxBrowserDownloads.toggle()" title="Downloads">&#8595;</button>
-        </div>
-        <div id="browser-view-anchor" style="flex:1;min-height:0"></div>
-        <!-- Profile manager overlay. Positioned over the whole pane so the native
-             WebContentsView (browser-tab.js occlusion probe) hides while it's
-             open; closing it reveals the view again. -->
-        <!-- Library (bookmarks + history) overlay — same occlusion contract as the
-             profiles panel above. Populated by browser-library.js. -->
-        <div id="browser-library-panel" style="display:none;position:absolute;inset:0;z-index:5;background:var(--bg);overflow:auto"></div>
-        <!-- Downloads overlay — same occlusion contract. Populated by
-             browser-downloads-panel.js from the desktop bridge. -->
-        <div id="browser-downloads-panel" style="display:none;position:absolute;inset:0;z-index:5;background:var(--bg);overflow:auto"></div>
-      </div>
-      <!-- Android tab: unlike the browser tab there's no native overlay — frames
-           are polled server-side via adb (src/android/frame-stream.ts) and drawn
-           into the canvas below by android-view-client.js. -->
-      <div id="android-tab-body" class="side-tab-body" style="display:none;position:relative">
-        <div id="android-toolbar" class="browser-toolbar">
-          <button id="android-start-btn" class="artifact-filter" onclick="window.laxAndroidTab&&laxAndroidTab.start()">Start Emulator</button>
-          <button id="android-stop-btn" class="artifact-filter" onclick="window.laxAndroidTab&&laxAndroidTab.stop()" disabled>Stop</button>
-          <span id="android-status" style="flex:1;font-family:var(--mono);font-size:.68rem;opacity:.7">No device connected.</span>
-          <button class="artifact-filter" title="Back" onclick="window.laxAndroidTab&&laxAndroidTab.key('back')">&#8592;</button>
-          <button class="artifact-filter" title="Home" onclick="window.laxAndroidTab&&laxAndroidTab.key('home')">&#8226;</button>
-          <button class="artifact-filter" title="Recents" onclick="window.laxAndroidTab&&laxAndroidTab.key('app_switch')">&#9633;</button>
-        </div>
-        <div id="android-view-wrap" style="flex:1;min-height:0;display:flex;align-items:center;justify-content:center;overflow:auto;background:#000">
-          <canvas id="android-view-canvas" style="max-width:100%;max-height:100%"></canvas>
-        </div>
-      </div>
-      <div id="terminal-tab-body" class="side-tab-body terminal-panel" style="display:none">
-        <div class="terminal-tab-strip">
-          <div class="terminal-strip-tab active"><span class="terminal-status-dot"></span><span>Terminal</span></div>
-          <button id="terminal-restart" class="terminal-new-session" type="button" title="Start a fresh terminal" aria-label="Start a fresh terminal">+</button>
-        </div>
-        <div id="terminal-host" class="terminal-host" aria-label="Terminal"></div>
-        <div id="terminal-unavailable" class="terminal-unavailable" style="display:none">Terminal requires the desktop app</div>
-      </div>
     </div>
   </div>
 
@@ -1864,6 +1736,139 @@
       </div>
     </div>
   </div>
+    <!-- A pinned app is a page of its own in #page-row (app.js navigate),
+         so the right panel stays beside it like every other page. -->
+    <div id="page-pin">
+      <iframe id="pin-iframe" sandbox="allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox allow-modals allow-downloads allow-pointer-lock" allow="clipboard-write" style="width:100%;height:100%;border:none;background:var(--bg)"></iframe>
+    </div>
+    <div id="agent-feeds" class="agent-feeds collapsed">
+      <div class="agent-feeds-resize-handle" title="Drag to resize · double-click to reset"></div>
+      <!-- Tabbed sidebar: AGENTS is one tab among several (chat-artifacts.js owns
+           the switching). Agents keeps all its ids/behaviors; each tab's content
+           lives in its own .side-tab-body wrapper that switching shows/hides.
+           The tab icons are in the top bar (#side-tab-strip). -->
+      <!-- Overview tab: rendered by side-overview.js into #overview-content. -->
+      <div id="overview-tab-body" class="side-tab-body" style="display:none">
+        <div id="overview-content" class="overview"></div>
+      </div>
+      <div id="agents-tab-body" class="side-tab-body">
+        <!-- One list: running jobs and tasks, the Ambient group (dream ☾ and
+             cron ◎ ops), and the Finished drawer. Rendered by
+             renderBackgroundTasks (chat-agent-feeds-jobs.js). -->
+        <!-- Who is working on what, chats and workers alike, and where two of
+             them are in the same files (chat-agent-feeds-claims.js). -->
+        <!-- This chat's agents, or every chat's (chat-agent-feeds-scope.js). -->
+        <div class="agents-controls">
+          <div id="agent-feeds-scope" class="panel-scope" role="group" aria-label="This chat or all chats"></div>
+          <button id="agent-feeds-autoopen-toggle" class="agent-feeds-autoopen on" onclick="toggleAgentFeedsAutoOpen()" title="Auto-open this panel when an agent spawns. Click to toggle.">AUTO</button>
+        </div>
+        <div id="work-claims" class="work-claims" style="display:none"></div>
+        <div id="agent-feeds-list" class="agent-feeds-list"></div>
+      </div>
+      <!-- Preview tab: the code session's app, live (the agent origin, as the
+           App IDE loads it) or its files (apps-ide-tools-files.js's shared
+           loaders), picked by the Preview / Code switch. -->
+      <div id="preview-tab-body" class="side-tab-body preview-tab" style="display:none">
+        <div class="browser-toolbar preview-toolbar">
+          <div class="preview-view-switch" role="group" aria-label="Preview or code">
+            <button type="button" id="preview-view-preview" class="artifact-filter active" onclick="setPreviewView('preview')" aria-pressed="true">Preview</button>
+            <button type="button" id="preview-view-code" class="artifact-filter" onclick="setPreviewView('code')" aria-pressed="false">Code</button>
+          </div>
+          <span id="preview-tab-title" class="preview-tab-title"></span>
+          <button type="button" id="preview-picker-btn" class="artifact-filter" onclick="togglePicker('preview')" title="Select an element on the page to change" aria-pressed="false" style="display:none">Select</button>
+          <button type="button" class="artifact-filter" onclick="refreshPreviewTab()" title="Reload">&#8635;</button>
+        </div>
+        <div id="preview-tab-empty" class="artifacts-empty" style="display:none"></div>
+        <iframe id="preview-tab-frame" class="preview-tab-frame" sandbox="allow-scripts allow-forms allow-popups" allow="clipboard-write"></iframe>
+        <div id="preview-tab-files" class="preview-tab-files" style="display:none">
+          <div id="preview-tab-tree"></div>
+          <div id="preview-tab-viewer" class="preview-tab-viewer" style="display:none">
+            <div class="preview-file-header">
+              <button type="button" class="artifact-filter" onclick="closePreviewFile()">&#8592; Files</button>
+              <span id="preview-tab-file-name"></span>
+            </div>
+            <pre id="preview-tab-file-content"></pre>
+          </div>
+        </div>
+      </div>
+      <!-- Inbox tab: the user inbox (notifications.js renders #notif-list). -->
+      <div id="inbox-tab-body" class="side-tab-body" style="display:none">
+        <div class="browser-toolbar">
+          <button type="button" class="artifact-filter" onclick="markAllInboxRead()">Mark all read</button>
+          <button type="button" class="artifact-filter" onclick="clearReadInbox()" title="Remove the notifications you have read; unread ones and approvals still waiting stay">Clear read</button>
+          <button type="button" class="artifact-filter" onclick="clearAllInbox()" title="Remove every notification except approvals still waiting for your answer">Clear all</button>
+        </div>
+        <div class="notif-list" id="notif-list"><div class="notif-empty">No notifications yet</div></div>
+      </div>
+      <div id="artifacts-tab-body" class="side-tab-body" style="display:none">
+        <!-- This chat's artifacts, or every chat's (chat-artifacts.js). -->
+        <div id="artifacts-scope" class="panel-scope" role="group" aria-label="This chat or all chats"></div>
+        <div id="artifacts-filters" class="artifacts-filters"></div>
+        <div id="artifacts-list" class="artifacts-list"></div>
+      </div>
+      <!-- Changes tab: the diff of a reply's changed files (chat-file-changes.js renders #changes-list). -->
+      <div id="changes-tab-body" class="side-tab-body" style="display:none">
+        <div id="changes-list" class="diff-panel"></div>
+      </div>
+      <!-- Browser tab: the page itself is a native WebContentsView overlay drawn
+           by Electron main; #browser-view-anchor only reserves space and
+           browser-tab.js reports its rect + visibility over window.desktop.browser. -->
+      <div id="browser-tab-body" class="side-tab-body" style="display:none;position:relative">
+        <div id="browser-view-switcher-slot" class="browser-tab-strip" role="tablist" aria-label="Browser tabs"></div>
+        <div id="browser-address-bar" class="browser-toolbar">
+          <button id="browser-nav-back" class="artifact-filter" onclick="window.laxBrowserTab&&laxBrowserTab.goBack()" title="Back" disabled>&#8592;</button>
+          <button id="browser-nav-fwd" class="artifact-filter" onclick="window.laxBrowserTab&&laxBrowserTab.goForward()" title="Forward" disabled>&#8594;</button>
+          <button id="browser-nav-reload" class="artifact-filter" onclick="window.laxBrowserTab&&laxBrowserTab.reload()" title="Reload">&#8635;</button>
+          <input id="browser-url-input" type="text" placeholder="Enter URL" spellcheck="false" autocomplete="off" aria-label="Address bar" list="browser-url-suggestions" style="flex:1;min-width:0;background:transparent;border:1px solid var(--border);color:var(--text);font-family:var(--mono);font-size:.68rem;padding:4px 8px;border-radius:4px;outline:none">
+          <!-- Address-bar suggestions: recent history urls, refreshed by browser-library.js
+               on tab-shown + panel open (no per-keystroke queries). -->
+          <datalist id="browser-url-suggestions"></datalist>
+          <!-- Per-VIEW page zoom (browser-find.js): distinct from the window zoom
+               in the titlebar menu. The % button shows the selected view's factor
+               and resets it. -->
+          <button id="browser-zoom-out" class="artifact-filter" onclick="window.laxBrowserFind&&laxBrowserFind.zoomStep('out')" title="Zoom page out">&#8722;</button>
+          <button id="browser-zoom-reset" class="artifact-filter" onclick="window.laxBrowserFind&&laxBrowserFind.zoomStep('reset')" title="Reset page zoom">100%</button>
+          <button id="browser-zoom-in" class="artifact-filter" onclick="window.laxBrowserFind&&laxBrowserFind.zoomStep('in')" title="Zoom page in">+</button>
+          <button id="browser-library-btn" class="artifact-filter" onclick="window.laxBrowserLibrary&&laxBrowserLibrary.toggle()" title="Bookmarks &amp; history">Library</button>
+          <button id="browser-downloads-btn" class="artifact-filter" onclick="window.laxBrowserDownloads&&laxBrowserDownloads.toggle()" title="Downloads">&#8595;</button>
+        </div>
+        <div id="browser-view-anchor" style="flex:1;min-height:0"></div>
+        <!-- Profile manager overlay. Positioned over the whole pane so the native
+             WebContentsView (browser-tab.js occlusion probe) hides while it's
+             open; closing it reveals the view again. -->
+        <!-- Library (bookmarks + history) overlay — same occlusion contract as the
+             profiles panel above. Populated by browser-library.js. -->
+        <div id="browser-library-panel" style="display:none;position:absolute;inset:0;z-index:5;background:var(--bg);overflow:auto"></div>
+        <!-- Downloads overlay — same occlusion contract. Populated by
+             browser-downloads-panel.js from the desktop bridge. -->
+        <div id="browser-downloads-panel" style="display:none;position:absolute;inset:0;z-index:5;background:var(--bg);overflow:auto"></div>
+      </div>
+      <!-- Android tab: unlike the browser tab there's no native overlay — frames
+           are polled server-side via adb (src/android/frame-stream.ts) and drawn
+           into the canvas below by android-view-client.js. -->
+      <div id="android-tab-body" class="side-tab-body" style="display:none;position:relative">
+        <div id="android-toolbar" class="browser-toolbar">
+          <button id="android-start-btn" class="artifact-filter" onclick="window.laxAndroidTab&&laxAndroidTab.start()">Start Emulator</button>
+          <button id="android-stop-btn" class="artifact-filter" onclick="window.laxAndroidTab&&laxAndroidTab.stop()" disabled>Stop</button>
+          <span id="android-status" style="flex:1;font-family:var(--mono);font-size:.68rem;opacity:.7">No device connected.</span>
+          <button class="artifact-filter" title="Back" onclick="window.laxAndroidTab&&laxAndroidTab.key('back')">&#8592;</button>
+          <button class="artifact-filter" title="Home" onclick="window.laxAndroidTab&&laxAndroidTab.key('home')">&#8226;</button>
+          <button class="artifact-filter" title="Recents" onclick="window.laxAndroidTab&&laxAndroidTab.key('app_switch')">&#9633;</button>
+        </div>
+        <div id="android-view-wrap" style="flex:1;min-height:0;display:flex;align-items:center;justify-content:center;overflow:auto;background:#000">
+          <canvas id="android-view-canvas" style="max-width:100%;max-height:100%"></canvas>
+        </div>
+      </div>
+      <div id="terminal-tab-body" class="side-tab-body terminal-panel" style="display:none">
+        <div class="terminal-tab-strip">
+          <div class="terminal-strip-tab active"><span class="terminal-status-dot"></span><span>Terminal</span></div>
+          <button id="terminal-restart" class="terminal-new-session" type="button" title="Start a fresh terminal" aria-label="Start a fresh terminal">+</button>
+        </div>
+        <div id="terminal-host" class="terminal-host" aria-label="Terminal"></div>
+        <div id="terminal-unavailable" class="terminal-unavailable" style="display:none">Terminal requires the desktop app</div>
+      </div>
+    </div>
+  </div>
 
 </div>
 
@@ -1917,7 +1922,7 @@
 <script src="/js/app-sidebar-render.js?v=v14"></script>
 <script src="/js/app-sidebar-project-files.js?v=v2"></script>
 <script src="/js/update-progress-bar.js?v=1"></script>
-<script src="/js/app.js?v=va9"></script>
+<script src="/js/app.js?v=va10"></script>
 <script src="/js/restart-wait.js?v=1"></script>
 <script src="/js/update-banner.js?v=2"></script>
 <script src="/js/home-launcher.js?v=v1"></script>

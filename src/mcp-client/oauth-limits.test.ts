@@ -658,6 +658,30 @@ function captureLog(): string[] {
   return logged;
 }
 
+/** Real time with no new request to the server and no new refresh grant that
+ *  counts as a round of pings having settled. */
+const ROUND_QUIET_MS = 60;
+
+/**
+ * Waits until the client has done all it will with a round of pings: nothing
+ * new reached the server or the authorization server for ROUND_QUIET_MS. A
+ * fixed sleep let a slow machine (a loaded CI runner) carry a round's renewal
+ * past the next 30 fake seconds, which moves the 10-minute window it is
+ * counted in and lets a seventh renewal through.
+ */
+async function roundSettled(mcp: FakeMcpHttpServer): Promise<void> {
+  // Polls counted rather than clocks read: Date and performance are faked here.
+  const poll = 10;
+  let last = "";
+  let quietPolls = 0;
+  while (quietPolls * poll < ROUND_QUIET_MS) {
+    await realSleep(poll);
+    const now = `${mcp.seen.length}/${refreshGrants()}`;
+    quietPolls = now === last ? quietPolls + 1 : 0;
+    last = now;
+  }
+}
+
 /** `steps` rounds of twenty pings from the server, 30 fake seconds apart: when each refresh grant came, from the start. */
 async function pingRounds(mcp: FakeMcpHttpServer, steps: number): Promise<number[]> {
   const grantsAt: number[] = [];
@@ -665,7 +689,7 @@ async function pingRounds(mcp: FakeMcpHttpServer, steps: number): Promise<number
     const start = Date.now();
     for (let step = 0; step < steps; step++) {
       for (let i = 0; i < 20; i++) mcp.push({ jsonrpc: "2.0", id: `ping-${step}-${i}`, method: "ping" });
-      await realSleep(40);
+      await roundSettled(mcp);
       while (refreshGrants() > grantsAt.length) grantsAt.push(Date.now() - start);
       vi.advanceTimersByTime(30_000);
     }

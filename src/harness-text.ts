@@ -278,6 +278,13 @@ export const HARNESS_MARKERS: readonly HarnessMarker[] = [
     emitter: "tool-execution/sensitive-read-taint.ts KEYS_ONLY_NOTE",
   },
   {
+    // Rides a worker's result into the chat when its merge can be undone.
+    id: "worker-merge-undo-note",
+    pattern: /\s*\[The owner can undo this merge, and redo it[^\]\n]{0,200}\]?/g,
+    sample: "[The owner can undo this merge, and redo it, from the worker's card or Settings → Worker merges; undo is a new commit, never a reset.]",
+    emitter: "server/handler-events.ts UNDO_NOTE",
+  },
+  {
     id: "retrieval-results-frame",
     pattern: new RegExp(
       `<\\/?search_results(?:\\s+count="\\d{0,9}")?(?:\\s+query="[^"\\n]{0,120}")?>|${escapeRe(RETRIEVAL_RESULTS_INSTRUCTION)}`,

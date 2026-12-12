@@ -348,7 +348,7 @@ export function registerHandlerEvents(deps: {
         wallClockMs: 0, workRoot: worktreeInfo?.path ?? workspace.workRoot ?? undefined,
         opType: OP_TYPE.agentSpawn,
         lane: "agent",
-        runId: agentId, harnessAuthoredTask: req.harnessAuthoredTask, buildWorker: req.buildWorker, buildReviewer: req.buildReviewer, toolReach: req.toolReach, delegation: req.delegation,
+        runId: agentId, harnessAuthoredTask: req.harnessAuthoredTask, buildWorker: req.buildWorker, buildReviewer: req.buildReviewer, toolReach: req.toolReach,
         signal,
         onEvent: (event) => {
           if (event.type === "stream" && "delta" in event && event.delta) {
@@ -388,12 +388,12 @@ export function registerHandlerEvents(deps: {
           }
         },
       };
-      const agentResult = await runAgentViaCanonical(task, agentSession.messages, runOptions);
+      const agentResult = await runAgentViaCanonical(task, agentSession.messages, { ...runOptions, delegation: req.delegation });
       if (agentResult?.messages) agentSession.messages.push(...agentResult.messages);
 
       // The review's findings go back to this same worker, with everything it has done so far.
       const sendBack = async (message: string): Promise<void> => {
-        const more = await runAgentViaCanonical(message, agentSession.messages, runOptions); // the run's own provenance: who started it stays on its ops
+        const more = await runAgentViaCanonical(message, agentSession.messages, { ...runOptions, delegation: req.delegation }); // the run's own provenance: who started it stays on its ops
         if (more?.messages) agentSession.messages.push(...more.messages);
       };
       const gate = req.mergeGate ? { workRoot: workspace.workRoot, opId: agentResult.opId ?? agentId, signal, sendBack } : undefined;

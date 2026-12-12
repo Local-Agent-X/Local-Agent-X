@@ -204,6 +204,10 @@ export interface AgentTurn {
    * chat route to decide whether the error is transient (rate limit, auth,
    * overload) and eligible for failover to another provider. */
   errorMessage?: string;
+  /** When stopReason is "error", the error's code (e.g. `model_refusal`,
+   *  the same for every provider), so a caller can tell why without parsing
+   *  the message. */
+  errorCode?: string;
   /** True when at least one successful (resultStatus "ok") committing tool
    * ran during the op. Computed from the host.ts ledger in the canonical
    * runner; lets the result-guard suppress false-completion catches. */

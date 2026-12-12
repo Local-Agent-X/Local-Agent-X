@@ -345,7 +345,10 @@ export async function runAgentViaCanonical(
       committedWork,
       opId: op.id,
     };
-    if (errorMessage && stopReason === "error") result.errorMessage = errorMessage;
+    if (errorMessage && stopReason === "error") {
+      result.errorMessage = errorMessage;
+      result.errorCode = errorCode;
+    }
     return result;
   } finally {
     if (options.signal) options.signal.removeEventListener("abort", onSignalAbort);

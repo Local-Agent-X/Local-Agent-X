@@ -13,7 +13,7 @@ code lines (comments and blank lines are free; tiers, not raw counts, so trivial
 *Oversized*: non-test files over 350 code lines and functions (`file#function`) over 100 of
 their own — the source-hygiene caps; each is held at its size in `.code-size-ratchet`.
 
-**Totals:** 84 top-level dirs · 84 live · 0 with no live importer · 2469 non-test source files · 49 oversized · 296 nearing the size cap.
+**Totals:** 84 top-level dirs · 84 live · 0 with no live importer · 2470 non-test source files · 49 oversized · 296 nearing the size cap.
 
 ## Live directories (by how wired-in they are)
 
@@ -24,11 +24,11 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/tools/` | 188 | 284 | XL | 5 |
 | `src/tool-execution/` | 135 | 97 | XL | 2 |
 | `src/session/` | 132 | 19 | L |  |
-| `src/canonical-loop/` | 106 | 319 | XL | 6 |
+| `src/canonical-loop/` | 107 | 319 | XL | 6 |
 | `src/workspace/` | 106 | 4 | M |  |
 | `src/util/` | 101 | 5 | S |  |
 | `src/providers/` | 90 | 31 | L | 1 |
-| `src/memory/` | 77 | 168 | XL | 1 |
+| `src/memory/` | 78 | 168 | XL | 1 |
 | `src/data-lineage/` | 70 | 12 | L |  |
 | `src/agency/` | 60 | 42 | XL |  |
 | `src/browser/` | 60 | 101 | XL | 4 |
@@ -49,7 +49,7 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/classifiers/` | 26 | 18 | L |  |
 | `src/protocols/` | 26 | 52 | XL |  |
 | `src/sandbox/` | 26 | 19 | L |  |
-| `src/server/` *(entrypoint)* | 26 | 86 | XL | 2 |
+| `src/server/` *(entrypoint)* | 26 | 87 | XL | 2 |
 | `src/desktop-contract/` | 25 | 12 | M |  |
 | `src/net/` | 25 | 13 | L |  |
 | `src/cron/` | 22 | 15 | L |  |
@@ -468,7 +468,6 @@ job. Comments are free: never cut them to fit.
 - `src/routes/settings/system.ts#handleSystemRoutes` — 80+ own code lines (cap 100)
 - `src/self-edit/tool.ts#selfEditTool.execute` — 80+ own code lines (cap 100)
 - `src/server/api-request-router.ts#routeApiRequest` — 80+ own code lines (cap 100)
-- `src/server/background-jobs/dream-check.ts#registerDreamRunner:callback` — 80+ own code lines (cap 100)
 - `src/server/bootstrap-services.ts#bootstrapServices` — 80+ own code lines (cap 100)
 - `src/server/bootstrap-services.ts#initOrRefreshEmbeddingProvider` — 80+ own code lines (cap 100)
 - `src/threat/threat-engine.ts#ThreatEngine.evaluateToolResult` — 80+ own code lines (cap 100)
@@ -536,6 +535,7 @@ job. Comments are free: never cut them to fit.
 - `src/screen-capture.ts#captureScreen` — 70+ own code lines (cap 100)
 - `src/security/layer/network-dns.ts#resolveAndPinHost` — 70+ own code lines (cap 100)
 - `src/security/layer/shell-nested-commands.ts#splitNestedCommands` — 70+ own code lines (cap 100)
+- `src/server/background-jobs/dream-check.ts#registerDreamRunner:callback` — 70+ own code lines (cap 100)
 - `src/server/background-jobs/memory-bg.ts#makeRunMemBg:returned` — 70+ own code lines (cap 100)
 - `src/server/bootstrap-tools.ts#bootstrapTools` — 70+ own code lines (cap 100)
 - `src/server/request-auth.ts#authorizeRequest` — 70+ own code lines (cap 100)

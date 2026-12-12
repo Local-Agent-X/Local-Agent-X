@@ -352,6 +352,8 @@ export interface DreamRunResult {
   reason?: string;
   batches: number;
   sessionsReviewed: number;
+  /** Sessions the model refused to read, skipped for good (dream-batch-run.ts). */
+  sessionsSkipped?: number;
 }
 
 export type DreamRunner = (opts: { force?: boolean }) => Promise<DreamRunResult>;

@@ -7,7 +7,8 @@ import type { SecretsStore } from "../../secrets.js";
 import type { ToolPolicy } from "../../tool-policy/index.js";
 import { createLogger } from "../../logger.js";
 import { DREAM_SYSTEM_PROMPT, DREAM_TOOL_NAMES } from "./prompts.js";
-import { registerDreamRunner, type DreamRunResult } from "../../memory/dream.js";
+import { registerDreamRunner, type DreamRunResult, type SessionTranscript } from "../../memory/dream.js";
+import { runDreamBatch } from "./dream-batch-run.js";
 import { renderPromptSection } from "../../context/system-prompt-builder.js";
 import { OP_TYPE } from "../../ops/op-types.js";
 
@@ -61,6 +62,8 @@ export function registerDreamRunnerForServer(deps: DreamCheckDeps): void {
 
       const transcripts = listRecentSessionTranscripts(10);
       const batches = transcripts.length > 0 ? buildDreamBatches(transcripts) : [];
+      const recorded: SessionTranscript[] = [];
+      const skipped: SessionTranscript[] = [];
 
       if (batches.length === 0) {
         const result = await runAgentViaCanonical(buildDreamPrompt(), [], {
@@ -84,25 +87,32 @@ export function registerDreamRunnerForServer(deps: DreamCheckDeps): void {
         dreamSession.messages.push(...result.messages.filter(m => m.role !== "system"));
       } else {
         for (let i = 0; i < batches.length; i++) {
-          const prompt = buildDreamPromptForBatch(batches[i], i, batches.length);
-          const result = await runAgentViaCanonical(prompt, [], {
-            apiKey, model: dreamModel, provider: provider as AgentOptions["provider"],
-            systemPrompt: DREAM_SYSTEM_PROMPT,
-            renderedPromptSections: [renderPromptSection({
-              id: "memory-dream",
-              label: "Memory Dream",
-              type: "static",
-              policy: "required",
-              text: DREAM_SYSTEM_PROMPT,
-            })],
-            tools: dreamTools, security, toolPolicy,
-            sessionId: `${dreamSession.id}-b${i}`, maxIterations: 15, temperature: 0.3,
-            callContext: "delegated",
-            opType: OP_TYPE.memoryConsolidation, lane: "background",
-            harnessAuthoredTask: true,
+          const outcome = await runDreamBatch(batches[i], async (batch) => {
+            const prompt = buildDreamPromptForBatch(batch, i, batches.length);
+            const result = await runAgentViaCanonical(prompt, [], {
+              apiKey, model: dreamModel, provider: provider as AgentOptions["provider"],
+              systemPrompt: DREAM_SYSTEM_PROMPT,
+              renderedPromptSections: [renderPromptSection({
+                id: "memory-dream",
+                label: "Memory Dream",
+                type: "static",
+                policy: "required",
+                text: DREAM_SYSTEM_PROMPT,
+              })],
+              tools: dreamTools, security, toolPolicy,
+              sessionId: `${dreamSession.id}-b${i}`, maxIterations: 15, temperature: 0.3,
+              callContext: "delegated",
+              opType: OP_TYPE.memoryConsolidation, lane: "background",
+              harnessAuthoredTask: true,
+            });
+            dreamSession.messages.push(...result.messages.filter(m => m.role !== "system"));
+            return result;
           });
-          dreamSession.messages.push(...result.messages.filter(m => m.role !== "system"));
+          recorded.push(...outcome.read, ...outcome.skipped);
+          skipped.push(...outcome.skipped);
+          for (const f of outcome.failures) logger.warn(`[dream] Batch ${i + 1}/${batches.length}: ${f}; its sessions stay unread for the next dream`);
         }
+        for (const t of skipped) logger.warn(`[dream] Skipped session ${t.sessionId}: the model refused to read it; it will not be sent again`);
       }
 
       dreamSession.updatedAt = Date.now();
@@ -120,9 +130,10 @@ export function registerDreamRunnerForServer(deps: DreamCheckDeps): void {
       } catch (e) { logger.warn("[dream] Post-dream reindex failed:", (e as Error).message); }
 
       const recentCount = sessionStore.list().filter(s => s.updatedAt > Date.now() - 24 * 60 * 60 * 1000).length;
-      completeDream(recentCount, transcripts);
+      // Only what a run read, or a session the model refused on its own, is marked.
+      completeDream(recentCount, recorded);
       logger.info(`[dream] Memory consolidation finished (${batches.length} batch(es))`);
-      return { ran: true, batches: batches.length, sessionsReviewed: recentCount };
+      return { ran: true, batches: batches.length, sessionsReviewed: recentCount, sessionsSkipped: skipped.length };
     } catch (e) {
       logger.warn("[dream] Failed:", (e as Error).message);
       failDream();

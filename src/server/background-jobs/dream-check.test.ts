@@ -126,4 +126,28 @@ describe("dream op provenance", () => {
     await mocks.runner!({ force: true });
     expect(mocks.completeDream).toHaveBeenCalledWith(0, mocks.transcripts);
   });
+
+  // A failed batch's sessions were once marked read with the rest, so what
+  // was said in them never reached memory (2026-12-11).
+  it("records a failed batch's sessions as unread", async () => {
+    const { registerDreamRunnerForServer } = await import("./dream-check.js");
+    const good = { id: "good", text: "user: hi" };
+    const lost = { id: "lost", text: "user: hello" };
+    mocks.transcripts = [good, lost];
+    mocks.completeDream.mockClear();
+    mocks.runAgent.mockClear();
+    mocks.runAgent
+      .mockResolvedValueOnce({ messages: [], usage: { promptTokens: 0, completionTokens: 0, totalTokens: 0 }, stopReason: "end_turn" })
+      .mockResolvedValueOnce({
+        messages: [], usage: { promptTokens: 0, completionTokens: 0, totalTokens: 0 },
+        stopReason: "error", errorCode: "network_error", errorMessage: "network_error: socket hang up",
+      } as never);
+    registerDreamRunnerForServer({
+      config: {} as never, dataDir: ".", sessionStore: { list: () => [] } as never,
+      secretsStore: {} as never, security: {} as never, toolPolicy: {} as never,
+      allAgentTools: [], saveSession: async () => {},
+    });
+    await mocks.runner!({ force: true });
+    expect(mocks.completeDream).toHaveBeenCalledWith(0, [good]);
+  });
 });

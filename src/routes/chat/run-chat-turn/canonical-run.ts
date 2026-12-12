@@ -89,6 +89,13 @@ export async function runCanonicalChat(input: CanonicalRunInput): Promise<Canoni
       });
       // Lets the chat replay know history fetched from now on holds this turn.
       markTurnPersisted(sessionId);
+      // A chat's first reply names it (session/chat-title.ts); not awaited.
+      if (!interrupted && !terminalError) {
+        const reply = getFullResponseText().trim();
+        void import("../../../session/chat-title.js")
+          .then(({ nameChatFromFirstExchange }) => nameChatFromFirstExchange({ session, reply, save: ctx.saveSession }))
+          .catch(() => {});
+      }
     } catch (e) {
       logger.warn(`[chat] salvage/persist failed (${interrupted ? "interrupted" : terminalError ? "error" : "clean"}): ${(e as Error).message}`);
     } finally {

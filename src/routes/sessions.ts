@@ -159,8 +159,10 @@ export const handleSessionRoutes: RouteHandler = async (method, url, req, res, c
     if (!isValidSessionId(id)) { json(400, { error: "Invalid session ID" }); return true; }
     const body = await safeParseBody(req);
     if (!body || typeof body.title !== "string") { json(400, { error: "title (string) required" }); return true; }
-    const session = ctx.sessionStore.load(id);
-    if (!session) { json(404, { error: "Session not found" }); return true; }
+    if (!ctx.sessionStore.load(id)) { json(404, { error: "Session not found" }); return true; }
+    // The live copy, the one a running turn saves: renaming a copy read from
+    // disk lasted only until the chat's next save wrote the old title back.
+    const session = ctx.getOrCreateSession(id);
     session.title = body.title;
     session.updatedAt = Date.now();
     ctx.saveSession(session);

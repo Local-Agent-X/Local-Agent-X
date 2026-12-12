@@ -14,7 +14,7 @@ function togglePinChat(id, e) {
 
 // ── Project CRUD ──
 async function newProject() {
-  const name = prompt('Project name:');
+  const name = await askText('Project name:');
   if (!name) return;
   try {
     await fetch(`${API}/api/projects/from-starter`, {
@@ -317,11 +317,11 @@ async function deleteAllChats(e) {
   await handleChatListChanged();
 }
 
-function renameChat(id, e) {
+async function renameChat(id, e) {
   e.stopPropagation();
   const chat = chats.find(c => c.id === id);
   if (!chat) return;
-  const newTitle = prompt('Rename chat:', chat.title);
+  const newTitle = await askText('Rename chat:', chat.title);
   if (!newTitle || newTitle === chat.title) return;
   chat.title = newTitle;
   saveChats(); renderSidebar();

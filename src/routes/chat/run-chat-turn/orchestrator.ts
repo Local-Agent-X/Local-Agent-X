@@ -8,7 +8,6 @@ import type { RunChatTurnArgs } from "./types.js";
 import type { AcquireDecision } from "../../../session/turn-lock.js";
 import { settleCompaction } from "../../../session/compaction-hold.js";
 import { answeredOutsideTurn, expandSlash } from "./slash-interceptors.js";
-import { userAuthoredRequest } from "../../../slash-commands.js";
 import {
   preparePerTurnRequest, emitContextStatus,
   filterToolsForSession, applyDiscussPrefix,
@@ -25,6 +24,7 @@ import { applyFolderRule } from "../../../agency/orchestrator-role.js";
 import type { Session } from "../../../types.js";
 import { quietForMs } from "../../../memory/manager.js";
 import { isListedChat } from "../../../session/remove.js";
+import { titleFromFirstMessage } from "../../../session/chat-title.js";
 
 const logger = createLogger("routes.chat.run-turn");
 
@@ -69,14 +69,6 @@ const reconnectHint = (channel: ChannelKind, label: string): string =>
  * finally-block cleanup. The only thing not owned here is HTTP-specific
  * setup (writeHead, heartbeat, res.end) — that stays at the route boundary.
  */
-/** A chat's title from its first message, when nothing else named it: what
- *  the user typed, not a slash command's expansion ("**SLASH COMMAND** — The
- *  user invoked `/greenfield`..." named every /greenfield chat, 2026-11-25). */
-export function titleFromFirstMessage(message: string): string {
-  const typed = userAuthoredRequest(message);
-  return typed.slice(0, 60) + (typed.length > 60 ? "..." : "");
-}
-
 /** The request's durable facts onto the session it addresses. */
 function applyRequestToSession(session: Session, args: RunChatTurnArgs, message: string): void {
   if (session.messages.length === 0) {

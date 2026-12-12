@@ -46,7 +46,7 @@ export async function saveOrphanedChatTurn(op: Op, finished: boolean, ctx: Serve
   const session = ctx.getOrCreateSession(op.sessionId);
   if (session.messages.length === 0) {
     // Named in memory when the turn started, which died with the process.
-    const { titleFromFirstMessage } = await import("./orchestrator.js");
+    const { titleFromFirstMessage } = await import("../../../session/chat-title.js");
     session.title = titleFromFirstMessage(op.task);
   }
   await persistTurnState({

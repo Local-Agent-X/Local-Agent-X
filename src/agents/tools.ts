@@ -18,13 +18,14 @@
  */
 
 import type { ToolDefinition, ToolResult } from "../types.js";
-import type { InvokeScope } from "./types.js";
+import type { InvokeOpts, InvokeScope } from "./types.js";
 import { AgentCatalog } from "./catalog.js";
 import { invokeAgent, awaitAgentRunning, AgentNotFoundError, callerRunIdFromSession } from "./invoke.js";
 import { allowedToolMatcher, resolveToolsForRequest } from "../tools/tool-search.js";
 import { unifiedRegistry } from "../tools/registry.js";
 import { taskNeedsArtifactEdit, canEditArtifacts, spawnMismatchMessage } from "./spawn-guard.js";
 import { modelPinFromArg } from "./spawn-model.js";
+import { WORKER_KINDS, invokeWorkerKind, isWorkerKind, workerKindDefinition, workerKindRefusal } from "./worker-kinds.js";
 import { Handler } from "../agency/handler.js";
 import { delegationFrom } from "../ops/delegation.js";
 import { AgentTemplateStore } from "../agent-store/index.js";
@@ -121,21 +122,21 @@ export function createAgentTools(): ToolDefinition[] {
 
     {
       name: "agent_spawn",
-      compactDescription: "Run a catalog agent (id or role slug from agent_list) on a task; it reports back when done. No fitting agent: agent_create first. No specific agent needed: op_submit_async.",
+      compactDescription: "Start a worker on a task: kind (research, code, review, read-only) for a job, or agent (a named agent from agent_list) when the user names one. It reports back when done.",
       description:
-        "Invoke an agent from the catalog on a task. The agent runs " +
-        "asynchronously and reports back when done. You MUST pass a " +
-        "real catalog entry — either a canonical id (e.g. " +
-        "'builtin-researcher', 'tpl-...') or a role slug (e.g. " +
-        "'researcher'). Use agent_list first if you don't know what's " +
-        "available. If no fitting agent exists, use agent_create to " +
-        "add one, then spawn it. Inline ad-hoc spawns are not " +
-        "supported — the catalog is the source of truth. " +
+        "Start a worker on a task. It runs in the background and reports back when done; when every worker " +
+        "this chat started has finished, the chat is woken with their reports. " +
+        "For a job, pass `kind`: research (finds things out on the web and in files, with sources), code " +
+        "(changes a project in its own copy and tests it; needs work_dir), review (checks a change for what its " +
+        "tests miss; changes nothing), read-only (reads files to answer). The harness decides what each kind holds. " +
+        "Pass `agent` instead only when the user names one of their agents or a team agent (an id like " +
+        "'builtin-researcher' or 'tpl-...', or a role slug from agent_list). " +
         "Siblings: for a background task (one-off or a multi-step goal) with no specific agent, use `op_submit_async`.",
       parameters: {
         type: "object",
         properties: {
-          agent: { type: "string", description: "Canonical agent id OR role slug" },
+          kind: { type: "string", enum: [...WORKER_KINDS], description: "The kind of worker for this job. Pass this or agent." },
+          agent: { type: "string", description: "A named agent: canonical id or role slug. Only when the user names one. Pass this or kind." },
           task: { type: "string", description: "The task for the agent to perform" },
           project_id: { type: "string", description: "Optional project id to scope the lookup + apply project tool gating" },
           name_override: { type: "string", description: "Optional run-specific display name" },
@@ -156,10 +157,14 @@ export function createAgentTools(): ToolDefinition[] {
             description: "The model this run uses, as `provider/model` (e.g. `xai/grok-4.3`, `anthropic/claude-opus-5-5`). Leave it off to use the agent's own default. Use it when the user asked for a particular model on this task.",
           },
         },
-        required: ["agent", "task"],
+        required: ["task"],
       },
       async execute(args) {
         try {
+          const kind = args.kind;
+          if (kind !== undefined && !isWorkerKind(kind)) return err(`kind must be one of: ${WORKER_KINDS.join(", ")}.`);
+          if (kind && args.agent) return err("Pass kind or agent, not both.");
+          if (!kind && !args.agent) return err("Pass kind (research, code, review or read-only) for a job, or agent for an agent the user named.");
           const sessionFromArgs = sessionIdOf(args);
           const scope = parseScope(args);
           const task = String(args.task);
@@ -172,31 +177,30 @@ export function createAgentTools(): ToolDefinition[] {
           // error names capable agents so the caller re-routes — it never
           // discourages delegating itself (always-delegate modes depend on
           // this distinction). See spawn-guard.ts.
-          const def = AgentCatalog.getInstance().get(String(args.agent), scope);
+          const def = kind ? workerKindDefinition(kind) : AgentCatalog.getInstance().get(String(args.agent), scope);
           if (def && taskNeedsArtifactEdit(task) && !canEditArtifacts(def.allowedTools, "delegated")) {
-            const capable = AgentCatalog.getInstance()
-              .list(scope)
-              .filter((d) => canEditArtifacts(d.allowedTools, "delegated"));
+            const capable = kind
+              ? [workerKindDefinition("code")]
+              : AgentCatalog.getInstance().list(scope).filter((d) => canEditArtifacts(d.allowedTools, "delegated"));
             return err(spawnMismatchMessage(def.role, def.allowedTools, capable));
           }
-          const ref = invokeAgent(
-            String(args.agent),
-            task,
-            {
-              parentSessionId: sessionFromArgs,
-              scope,
-              nameOverride: args.name_override ? String(args.name_override) : undefined,
-              workDir: typeof args.work_dir === "string" && args.work_dir.trim() ? args.work_dir : undefined,
-              touches: Array.isArray(args.touches) ? args.touches.filter((p): p is string => typeof p === "string") : undefined,
-              ...(picked ? { modelOverride: picked.pin } : {}),
-              // The task is this agent's words, not the user's: the run inherits
-              // the user's bans from the op calling us instead.
-              delegation: delegationFrom(
-                sessionFromArgs ?? "",
-                operationIdOf(args),
-              ),
-            },
-          );
+          const opts: InvokeOpts = {
+            parentSessionId: sessionFromArgs,
+            scope,
+            nameOverride: args.name_override ? String(args.name_override) : undefined,
+            workDir: typeof args.work_dir === "string" && args.work_dir.trim() ? args.work_dir : undefined,
+            touches: Array.isArray(args.touches) ? args.touches.filter((p): p is string => typeof p === "string") : undefined,
+            ...(picked ? { modelOverride: picked.pin } : {}),
+            // The task is this agent's words, not the user's: the run inherits
+            // the user's bans from the op calling us instead.
+            delegation: delegationFrom(
+              sessionFromArgs ?? "",
+              operationIdOf(args),
+            ),
+          };
+          const refusal = kind ? workerKindRefusal(kind, opts) : null;
+          if (refusal) return err(refusal);
+          const ref = kind ? invokeWorkerKind(kind, task, opts) : invokeAgent(String(args.agent), task, opts);
           // Lifecycle verification: invokeAgent void-fires runAgentViaDriver.
           // A crash during driver init (provider misconfig, missing
           // credentials, malformed system prompt) flips the FieldAgent to

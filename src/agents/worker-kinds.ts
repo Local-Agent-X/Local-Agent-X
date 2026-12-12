@@ -1,0 +1,94 @@
+/**
+ * The workers the harness starts for a job, by kind (research, code, review,
+ * read-only), as opposed to the agents on a team's roster (the catalog's
+ * templates). The chat names the kind; the harness owns what the kind holds
+ * (WORKER_KITS, tools/tool-kits.ts) and how it is told to work (here). On
+ * 2026-12-11 the chat had no other way to hand off code than the team Coder,
+ * whose saved tools left four workers unable to remove their own probes.
+ * Plan: docs/proposals/harness-worker-kinds.md.
+ */
+import type { AgentDefinition, InvokeOpts, RunRef } from "./types.js";
+import { invokeDefinition } from "./invoke.js";
+import { WORKER_KITS, type WorkerKind } from "../tools/tool-kits.js";
+
+export const WORKER_KINDS = Object.keys(WORKER_KITS) as WorkerKind[];
+
+export function isWorkerKind(value: unknown): value is WorkerKind {
+  return typeof value === "string" && (WORKER_KINDS as string[]).includes(value);
+}
+
+interface KindBrief {
+  name: string;
+  description: string;
+  prompt: string;
+}
+
+const BRIEFS: Readonly<Record<WorkerKind, KindBrief>> = {
+  research: {
+    name: "Research worker",
+    description: "Finds things out from the web and the workspace and reports them with sources.",
+    prompt:
+      "You are a research worker. Find out what the task asks, from the web and the files you were pointed at. " +
+      "Say where each fact came from (its URL or file path), and say plainly what you could not find or confirm. " +
+      "Write notes to a file only when the task asks for one. You change nothing else.",
+  },
+  code: {
+    name: "Code worker",
+    description: "Makes a code change in its own copy of the project and tests it.",
+    prompt:
+      "You are a code worker. Make the change the task asks for in the folder you were given; it is your own copy " +
+      "of the project, on its own branch. Stay on that branch: do not create or switch branches, and do not merge " +
+      "anything; the harness takes your branch when you finish. Keep the change to the task. Run the tests that " +
+      "cover what you changed (process_start for a suite that runs long), and never weaken a test to make it pass. " +
+      "Remove probes and scratch files you made with delete_file before you finish. " +
+      "In your report: the files you changed, the tests you ran and their result, and what you did not verify.",
+  },
+  review: {
+    name: "Reviewer",
+    description: "Checks a change for what its tests miss, and shows each problem with evidence.",
+    prompt:
+      "You are a reviewer. You judge the change the task names; you do not fix it. Read the diff and run its tests. " +
+      "Look for what tests miss: a test weakened, skipped or deleted; changes outside the task; an approach that " +
+      "passes but is wrong; a change to the check that judges the work. Show a suspected break with a probe test " +
+      "you write, run and then delete, rather than arguing it. " +
+      "Report your verdict first (approve, or changes needed), then each finding with its file and line and the evidence.",
+  },
+  "read-only": {
+    name: "Read-only worker",
+    description: "Reads and searches files to answer a question, and changes nothing.",
+    prompt:
+      "You are a read-only worker. Read and search to answer the task; change nothing. " +
+      "Answer first, with the file path behind each point.",
+  },
+};
+
+/** The definition a kind runs as: its brief and its kit, no catalog entry. */
+export function workerKindDefinition(kind: WorkerKind): AgentDefinition {
+  const brief = BRIEFS[kind];
+  return {
+    id: `kind-${kind}`,
+    name: brief.name,
+    role: kind,
+    systemPrompt: brief.prompt,
+    allowedTools: [...WORKER_KITS[kind].tools],
+    description: brief.description,
+  };
+}
+
+/** Why a kind cannot start with these options, or null. A code worker changes
+ *  a project, so it needs the folder of that project: without one the run
+ *  would fall back to a worktree of this app's own source. */
+export function workerKindRefusal(kind: WorkerKind, opts: Pick<InvokeOpts, "workDir">): string | null {
+  if (kind === "code" && !opts.workDir) {
+    return "A code worker needs work_dir: the project or repo it changes (an absolute path), or a new folder name under the workspace.";
+  }
+  return null;
+}
+
+/** Start a worker of `kind`. It is a job run: on no team, with its kit and
+ *  the step list as its whole surface. */
+export function invokeWorkerKind(kind: WorkerKind, task: string, opts: InvokeOpts): RunRef {
+  const refusal = workerKindRefusal(kind, opts);
+  if (refusal) throw new Error(refusal);
+  return invokeDefinition(workerKindDefinition(kind), task, { ...opts, jobRun: true });
+}

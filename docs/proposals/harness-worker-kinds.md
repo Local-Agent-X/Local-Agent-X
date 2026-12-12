@@ -1,6 +1,6 @@
 # Harness worker kinds
 
-Status: in progress, 2026-12-11. Chunk 1 built (the kits and the refusal test).
+Status: in progress, 2026-12-11. Chunks 1 and 2 built (the kits, the refusal test, agent_spawn by kind).
 
 ## Problem
 
@@ -129,8 +129,16 @@ mismatch at run time and only appends "Not available in this run".
    a templated run took its tools from the saved template, not from the list
    `agents/invoke.ts` built, so 124cc84b4's shell companions never reached
    one (`runToolNames`, server/handler-events.ts).
-2. `agent_spawn` `kind` parameter, prompt and turn cap per kind; tool
-   descriptions updated; `docs:generated`.
+2. Done: `agent_spawn` takes `kind` (or `agent`, for an agent the user
+   names). Each kind runs as a job run (no team tools) with its kit and its
+   own brief (`src/agents/worker-kinds.ts`); a code worker without work_dir is
+   refused before anything starts. The system prompt's Delegation section
+   sends jobs to kinds. Not done: a turn cap per kind (the loop's progress
+   checks already end a stuck run; a cap would also cut off a long one), and
+   reach: a spawned run cannot load tools mid-run (tool-augmentation.ts
+   bounds the agent lane), so a kind holds only its `tools` until chunk 2b.
+2b. Reach: a kind's run may load the tools in its `reach` by tool_search,
+   and nothing else.
 3. `code` merge gate (decision 1): harness test run against the base, merge
    or keep, honest report. Then undo/redo of a merge (decision 2), then the
    opt-in review loop (decision 3).

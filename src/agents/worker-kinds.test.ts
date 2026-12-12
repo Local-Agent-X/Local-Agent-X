@@ -1,0 +1,90 @@
+// The chat hands a job to a worker by kind, and the harness owns what the
+// kind holds and how it is told to work. On 2026-12-11 the only way to hand
+// off code was the team Coder, whose saved tools left four workers unable to
+// remove their own probes (docs/proposals/harness-worker-kinds.md).
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { WORKER_KINDS, invokeWorkerKind, workerKindDefinition, workerKindRefusal } from "./worker-kinds.js";
+import { WORKER_KITS } from "../tools/tool-kits.js";
+import { createAgentTools } from "./tools.js";
+import { registerAgentRunDriver, _resetAgentRunDriverForTest, type AgentRunDriverRequest } from "./runtime.js";
+import { Handler } from "../agency/handler.js";
+
+beforeEach(() => { _resetAgentRunDriverForTest(); Handler.resetInstance(); });
+afterEach(() => { _resetAgentRunDriverForTest(); Handler.resetInstance(); });
+
+async function until(check: () => boolean): Promise<void> {
+  for (let i = 0; i < 100 && !check(); i++) await new Promise((r) => setTimeout(r, 10));
+}
+
+const spawn = (args: Record<string, unknown>) =>
+  createAgentTools().find((t) => t.name === "agent_spawn")!.execute(args, new AbortController().signal);
+
+describe("a worker kind", () => {
+  it("runs as its kit and its own brief, under its kind's name", () => {
+    for (const kind of WORKER_KINDS) {
+      const def = workerKindDefinition(kind);
+      expect(def.role).toBe(kind);
+      expect(def.allowedTools).toEqual([...WORKER_KITS[kind].tools]);
+      expect(def.systemPrompt.length).toBeGreaterThan(40);
+    }
+  });
+
+  it("tells a code worker to stay on its branch, test, and remove its probes", () => {
+    const prompt = workerKindDefinition("code").systemPrompt;
+    expect(prompt).toMatch(/do not create or switch branches/);
+    expect(prompt).toMatch(/never weaken a test/);
+    expect(prompt).toMatch(/delete_file/);
+  });
+
+  it("tells a reviewer it judges and does not fix", () => {
+    expect(workerKindDefinition("review").systemPrompt).toMatch(/you do not fix it/);
+  });
+
+  it("refuses a code worker with no project folder; the other kinds need none", () => {
+    expect(workerKindRefusal("code", {})).toMatch(/needs work_dir/);
+    expect(workerKindRefusal("code", { workDir: "C:/proj" })).toBeNull();
+    for (const kind of ["research", "review", "read-only"] as const) expect(workerKindRefusal(kind, {})).toBeNull();
+    expect(() => invokeWorkerKind("code", "x", {})).toThrow(/needs work_dir/);
+  });
+
+  it("starts as a job run holding its kit, the shell's companions included", async () => {
+    let received: AgentRunDriverRequest | null = null;
+    registerAgentRunDriver(async (req) => { received = req; return { result: "", success: true }; });
+    invokeWorkerKind("review", "check the branch", { parentSessionId: "chat-1" });
+    await until(() => received !== null);
+    expect(received!.jobRun).toBe(true);
+    expect(received!.role).toBe("review");
+    expect(received!.templateId).toBeUndefined();
+    for (const name of WORKER_KITS.review.tools) expect(received!.tools).toContain(name);
+  });
+});
+
+describe("agent_spawn by kind", () => {
+  it("names the kinds when given one that is not", async () => {
+    const res = await spawn({ kind: "coder", task: "x" });
+    expect(res.isError).toBe(true);
+    expect(res.content).toContain("research, code, review, read-only");
+  });
+
+  it("takes kind or agent, not both and not neither", async () => {
+    expect((await spawn({ kind: "research", agent: "researcher", task: "x" })).content).toMatch(/not both/);
+    expect((await spawn({ task: "x" })).content).toMatch(/Pass kind/);
+  });
+
+  it("refuses a code worker without work_dir before starting anything", async () => {
+    let started = false;
+    registerAgentRunDriver(async () => { started = true; return { result: "", success: true }; });
+    const res = await spawn({ kind: "code", task: "fix the parser" });
+    expect(res.isError).toBe(true);
+    expect(res.content).toMatch(/needs work_dir/);
+    expect(started).toBe(false);
+  });
+
+  it("starts a research worker and says so", async () => {
+    registerAgentRunDriver(() => new Promise(() => {}));
+    const res = await spawn({ kind: "research", task: "find the release date" });
+    expect(res.isError).toBeFalsy();
+    expect(res.content).toMatch(/Agent spawned: field-agent-/);
+    expect(res.content).toMatch(/Role: research/);
+  });
+});

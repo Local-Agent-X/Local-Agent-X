@@ -85,13 +85,23 @@ export function _resetSpecProbeState(): void {
 // these to INVALID is deliberate: a mis-guessed probe must degrade to silence,
 // never false-red-nag a correct implementation. AssertionError is intentionally
 // absent — that is the one signal we DO treat as a genuine behavioral miss.
-// tsx reports a file it cannot parse as "Parse error <file>:<line>:<col>" (and
-// esbuild as "Transform failed"), not SyntaxError. Read as red, a probe the
-// author wrote unparseable told the model its correct code had a behavioral
-// bug, twice, and the model spent its remaining 4 minutes hunting it
-// (rounding-policy on qwen4, scoreboard 2026-12-11).
 const PROBE_INVALID_RE =
-  /\b(Parse error|Transform failed|ModuleNotFoundError|ImportError|No module named|SyntaxError|IndentationError|TabError|NameError|AttributeError|TypeError|ReferenceError|ERR_MODULE_NOT_FOUND|ERR_UNKNOWN_FILE_EXTENSION|ERR_UNSUPPORTED_[A-Z_]+|Cannot find module|command not found|not found|No such file|ENOENT|Permission denied|Aborted)\b|Only URLs with a scheme|must be valid file:\/\/ URLs|Received protocol '/i;
+  /\b(ModuleNotFoundError|ImportError|No module named|SyntaxError|IndentationError|TabError|NameError|AttributeError|TypeError|ReferenceError|ERR_MODULE_NOT_FOUND|ERR_UNKNOWN_FILE_EXTENSION|ERR_UNSUPPORTED_[A-Z_]+|Cannot find module|command not found|not found|No such file|ENOENT|Permission denied|Aborted)\b|Only URLs with a scheme|must be valid file:\/\/ URLs|Received protocol '/i;
+
+// tsx reports a file it cannot parse as "Parse error <file>:<line>:<col>" and
+// esbuild as "Transform failed with N error(s):" followed by "<file>:<line>:<col>:
+// ERROR: ...", not SyntaxError. Read as red, a probe the author wrote
+// unparseable told the model its correct code had a behavioral bug, twice, and
+// the model spent its remaining 4 minutes hunting it (rounding-policy on qwen4,
+// scoreboard 2026-12-11). Both match only when the file named is the probe
+// itself (runProbe's `.lax-probe-*` name) and in the loader's exact casing: the
+// code under test may have a parser of its own that throws "Parse error:
+// unexpected token", and an assertion diff may quote those words. Either is a
+// behavior the probe observed, so it stays red.
+const PROBE_FILE_AT = String.raw`(?:[A-Za-z]:)?[^:\n]*\.lax-probe[^:\n]*:\d+:\d+`;
+const PROBE_UNPARSEABLE_RE = new RegExp(
+  String.raw`\bParse error ${PROBE_FILE_AT}|\bTransform failed with \d+ errors?:[ \t]*\r?\n[ \t]*${PROBE_FILE_AT}`,
+);
 
 const EXT: Record<ProbeLanguage, string> = { python: "py", node: "mjs", shell: "sh" };
 // `python3 -B`: never write .pyc. Co-locating the probe next to the solution
@@ -145,7 +155,7 @@ export type ProbeVerdict = "pass" | "red" | "invalid";
  *  probes of the 2026-11-13 run logged, so their cause could not be read. */
 export function invalidCause(output: string): string {
   const lines = output.split("\n").map((l) => l.trim()).filter(Boolean);
-  return lines.find((l) => PROBE_INVALID_RE.test(l) || /\b\w*Error\b|\bERR_[A-Z_]+/.test(l)) ?? lines[0] ?? "(no output)";
+  return lines.find((l) => PROBE_INVALID_RE.test(l) || PROBE_UNPARSEABLE_RE.test(l) || /\b\w*Error\b|\bERR_[A-Z_]+/.test(l)) ?? lines[0] ?? "(no output)";
 }
 
 /**
@@ -161,7 +171,7 @@ export function classifyProbeRun(status: ToolResultStatus, output: string): Prob
   const verdict = checkVerdict(status);
   if (verdict === "passed") return "pass";
   if (verdict === "none") return "invalid";
-  return PROBE_INVALID_RE.test(output) || TYPEOF_MISS_RE.test(output) ? "invalid" : "red";
+  return PROBE_INVALID_RE.test(output) || PROBE_UNPARSEABLE_RE.test(output) || TYPEOF_MISS_RE.test(output) ? "invalid" : "red";
 }
 
 // A wrong-symbol guess that does NOT throw. In JS a missing export is just
@@ -282,10 +292,12 @@ function formatProbeFailureForAgent(probe: OracleProbe, output: string): string 
     `Before accepting "done", the harness wrote a ${probe.language} check straight from the task ` +
     `description — WITHOUT seeing your implementation — and ran it. It failed with:\n\n` +
     "```\n" + truncateHead(output.trim(), NUDGE_BODY_LIMIT) + "\n```\n\n" +
-    `Re-read the spec for the behavior this case exercises. If your code gets it wrong, fix the logic. ` +
-    `The check was written without seeing your code, so it can also be the one that is wrong (an ` +
-    `invented value, a guessed signature): if the spec's own words support what your code does, say ` +
-    `so in one sentence with the spec text and finish; do not change correct code to fit a guess. ` +
+    `Treat this as a bug in your code: re-read the spec for the behavior this case exercises, find ` +
+    `where your code departs from it, and fix the logic. Then run the case yourself and show the ` +
+    `result. The check was written without seeing your code, so its call or its expected value can ` +
+    `occasionally be a guess; that is not a reason to stop. If after running the case you are sure ` +
+    `the check expects something the spec does not say, keep the code, and show the command you ran, ` +
+    `its output, and the spec text it matches. A quote alone does not settle a failing check. ` +
     `The check ran outside your workspace and is already gone, so there is no test file to edit or delete.`
   );
 }

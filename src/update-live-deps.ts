@@ -41,19 +41,44 @@ export async function upstreamChangesMissing(cwd: string): Promise<number> {
   return missing;
 }
 
-/** Files a build or a check rewrites from the source, so two copies of one
- *  change made on different bases differ there and nowhere else. The docs are
- *  scripts/regen-generated-docs.mjs's; the two ratchets are rewritten by
- *  `--tighten`. A commit that touches only these brings nothing a build here
- *  would not make itself. */
-const REGENERATED_FILES = ["docs/codebase-map.md", "docs/agent-capabilities.md", ".code-size-ratchet", ".canonical-drift"];
+/** Paths handed to one `git check-attr`: well under Windows' command-line limit. */
+const ATTR_BATCH = 200;
 
-/** A commit's change outside the regenerated files, without the line numbers
+/** `git <args>` in `cwd` off the event loop, argv as given (paths may hold spaces). */
+async function gitArgv(args: string[], cwd: string): Promise<string> {
+  return execGit(composeGitArgs(args), { cwd, timeout: GIT_TIMEOUT_MS });
+}
+
+/**
+ * The files commit `sha` changed that a build or a check rewrites, so two
+ * copies of one change made on different bases differ there and nowhere
+ * else. The repo declares them in .gitattributes, read as the commit itself
+ * has it: `generated-by` marks a file generated from the sources (the codebase
+ * map, the capabilities doc; the same list scripts/regen-generated-docs.mjs
+ * and the worker-merge resolver read), and `ratchet` a shrink-only list a
+ * check's `--tighten` rewrites (never generated afresh: re-seeding one would
+ * hide a file that grew). A commit that touches only these brings nothing a
+ * build here would not make itself.
+ */
+async function rewrittenFilesIn(sha: string, cwd: string): Promise<string[]> {
+  const files = (await gitArgv(["show", "--format=", "--name-only", "-z", sha], cwd)).split("\0").map((f) => f.trim()).filter(Boolean);
+  const rewritten = new Set<string>();
+  for (let i = 0; i < files.length; i += ATTR_BATCH) {
+    const fields = (await gitArgv(["check-attr", "-z", `--source=${sha}`, "generated-by", "ratchet", "--", ...files.slice(i, i + ATTR_BATCH)], cwd)).split("\0");
+    for (let f = 0; f + 2 < fields.length; f += 3) {
+      const [file, attr, value] = fields.slice(f, f + 3);
+      if (attr === "generated-by" ? value !== "unspecified" && value !== "unset" : value === "set") rewritten.add(file);
+    }
+  }
+  return [...rewritten];
+}
+
+/** A commit's change outside the files builds rewrite, without the line numbers
  *  and blob ids that differ between copies on different bases: its file
  *  headers and its added and removed lines. Empty when nothing else changed. */
 async function sourceChange(sha: string, cwd: string): Promise<string> {
-  const excluded = REGENERATED_FILES.map((f) => `:(exclude)${f}`).join(" ");
-  const diff = await updateGit(`git show --format= --no-color --no-ext-diff -p ${sha} -- . ${excluded}`, cwd);
+  const excluded = (await rewrittenFilesIn(sha, cwd)).map((f) => `:(exclude,literal)${f}`);
+  const diff = await gitArgv(["show", "--format=", "--no-color", "--no-ext-diff", "-p", sha, "--", ".", ...excluded], cwd);
   return diff.split("\n").filter((l) => /^(diff --git |[+-])/.test(l)).join("\n");
 }
 

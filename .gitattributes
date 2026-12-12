@@ -18,12 +18,30 @@
 # which import a shebang'd script under scripts/.
 *.mjs  text eol=lf
 
+# `generated-by=<package.json script>` marks a file generated from the sources
+# and names the script that writes it: when a code worker's branch conflicts
+# with its base only in such files, the harness regenerates them from the
+# merged sources instead of keeping the branch
+# (src/agency/worktree-generated-merge.ts). It is the one list:
+# scripts/regen-generated-docs.mjs reads it to regenerate them on commit.
+#
 # Generated artifacts that a build gate byte-compares against freshly
 # generated content must keep the generator's line endings in the working
 # tree. gen-codebase-map.mjs emits LF and --check compares raw strings, so
 # without this autocrlf hands Windows a CRLF checkout and `npm run build`
 # fails "stale" on a map that is perfectly current.
-docs/codebase-map.md text eol=lf
+docs/codebase-map.md text eol=lf generated-by=docs:map
 # Same reason, plus it keeps `git status` from reporting a permanent
 # line-ending modification on a doc whose content is actually current.
-docs/agent-capabilities.md text eol=lf
+docs/agent-capabilities.md text eol=lf generated-by=docs:capabilities
+
+# `ratchet` marks a shrink-only list a check rewrites with `--tighten`
+# (.code-size-ratchet: check:source-hygiene; .canonical-drift: check:canonical).
+# Like a generated file, two copies of one change made on different bases can
+# differ there and nowhere else, so the updater does not count such a
+# difference as a change (src/update-live-deps.ts), and two workers that each
+# tightened it merge entry by entry, each keeping the lower number
+# (src/agency/ratchet-merge.ts). Unlike one, it is never generated afresh: a
+# re-seed would give a file that grew a new, larger entry.
+.code-size-ratchet ratchet
+.canonical-drift   ratchet

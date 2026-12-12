@@ -193,6 +193,14 @@ export function commitWithFallbackIdentity(commitArgs: string[], cwd: string): s
   return gitWritingCommit(["commit", ...commitArgs], cwd);
 }
 
+/** Commit whatever agent `agentId` left uncommitted in its worktree at `cwd`,
+ *  so a merge or a review reads all of its work. */
+export function commitPendingWork(agentId: string, cwd: string): void {
+  if (!git("status --porcelain", cwd)) return;
+  git("add -A", cwd);
+  commitWithFallbackIdentity(["-m", `Agent ${agentId}: automated changes`], cwd);
+}
+
 /**
  * Async twin of {@link git} — same argv, same safety flags, same 30s ceiling,
  * same `git <cmd> failed: <stderr>` rejection, but it awaits the child instead

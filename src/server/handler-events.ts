@@ -104,7 +104,11 @@ async function mergeBackRunWork(agentId: string, label: string, gate?: CodeMerge
         EventBus.getInstance().emit("handler:agent-output", { agentId, output: `[Kept on branch ${checked.kept.branch}, not merged: ${checked.kept.reason}]` });
         return { mergeSuccess: false, mergeFailure: `kept on branch ${checked.kept.branch}: ${checked.kept.reason}`, branchNote: "", keptByGate: true };
       }
-      tested = checked.notes;
+      // The gate tested the branch with its base merged in; a base that moved
+      // since is merged in again, files the repo generates regenerated where
+      // they alone conflict (agency/worktree-generated-merge.ts).
+      const { settleGeneratedConflicts } = await import("../agency/worktree-generated-merge.js");
+      tested = checked.notes + await settleGeneratedConflicts(agentId, gate.opId, gate.signal);
     }
     const mergeResult = mergeWorktree(agentId);
     const mergeFailure = !mergeResult.merged && mergeResult.error ? mergeResult.error : "";

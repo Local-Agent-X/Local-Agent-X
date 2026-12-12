@@ -13,9 +13,13 @@
  * Runs before `mergeWorktree` (worktree-lifecycle.ts), which then lands
  * exactly what was tested: the base merged into the branch here makes its
  * own merge of the base a no-op unless the base moved during the run.
+ * Generated files are regenerated in that merge, and conflicted ratchets
+ * merged entry by entry (worktree-generated-merge.ts); any other conflict leaves the gate nothing
+ * to judge and `mergeWorktree` keeps the branch.
  */
 import { isAbsolute, relative } from "node:path";
-import { activeWorktrees, commitWithFallbackIdentity, git, gitWritingCommit } from "./worktree-core.js";
+import { activeWorktrees, commitPendingWork, git } from "./worktree-core.js";
+import { harnessGeneratorRun, mergeBaseRegenerating, settledNote } from "./worktree-generated-merge.js";
 import { ownsWorktree } from "./worktree-recovery.js";
 import { compareRuns, testPlanFor, type RunComparison } from "./merge-gate-tests.js";
 import { baselineRun, runTests, type TestRun } from "./merge-gate-run.js";
@@ -72,18 +76,13 @@ export async function gateCodeMerge(agentId: string, workRoot: string | null, op
   const wt = activeWorktrees.get(agentId);
   if (!wt || !ownsWorktree(wt)) return null;
   if (git(["rev-parse", "--abbrev-ref", "HEAD"], wt.path) !== wt.branch) return null;
-  if (git("status --porcelain", wt.path)) {
-    git("add -A", wt.path);
-    commitWithFallbackIdentity(["-m", `Agent ${agentId}: automated changes`], wt.path);
-  }
+  commitPendingWork(agentId, wt.path);
   const baseSha = git(["rev-parse", wt.baseBranch], wt.repoRoot);
   if (!git(["diff", "--name-only", `${baseSha}...HEAD`], wt.path)) return null;
-  try {
-    gitWritingCommit(["merge", baseSha, "--no-edit"], wt.path);
-  } catch {
-    try { git("merge --abort", wt.path); } catch { /* nothing in progress */ }
-    return null;
-  }
+  // Generated files regenerated, ratchets merged entry by entry, so the
+  // tests run on what will land (worktree-generated-merge.ts).
+  const merged = await mergeBaseRegenerating(wt.path, baseSha, harnessGeneratorRun(opId, signal));
+  if (!merged.ok) return null;
   const rel = workRoot ? relative(wt.path, workRoot) : "";
   const projectRel = rel && !rel.startsWith("..") && !isAbsolute(rel) ? rel : "";
   const projectDir = projectRel ? workRoot! : wt.path;
@@ -97,5 +96,7 @@ export async function gateCodeMerge(agentId: string, workRoot: string | null, op
   const branch = await runTests(plan, projectDir, opId, signal);
   if (!branch.ok) return kept(`the tests could not be run on the branch: ${branch.why}`);
   const c = await confirmFailures(branch, () => runTests(plan, projectDir, opId, signal), base);
-  return verdictOf(c, plan.runner, wt.baseBranch, wt.branch);
+  const verdict = verdictOf(c, plan.runner, wt.baseBranch, wt.branch);
+  const settled = settledNote(merged.regenerated, merged.ratchets ?? [], wt.baseBranch);
+  return verdict.merge && settled ? { merge: true, note: `${settled} ${verdict.note}` } : verdict;
 }

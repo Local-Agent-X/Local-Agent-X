@@ -7,7 +7,7 @@
 import { existsSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 
-import { activeWorktrees, git, gitWritingCommit, commitWithFallbackIdentity, logger, MAX_CONCURRENT_WORKTREES, reRecordUnchangedFiles, WORKTREE_BASE, worktreeRemoveArgs, worktreeSlotAvailable } from "./worktree-core.js";
+import { activeWorktrees, git, gitWritingCommit, commitPendingWork, commitWithFallbackIdentity, logger, MAX_CONCURRENT_WORKTREES, reRecordUnchangedFiles, WORKTREE_BASE, worktreeRemoveArgs, worktreeSlotAvailable } from "./worktree-core.js";
 import { hasVanishedWorktreeAt, linkDirectoryInto, listCheckedOutBranches, unlinkSharedJunctions } from "./worktree-junctions.js";
 import { claimRecoveredWorktree, forgetWorktreeOwnership, ownsWorktree, registerWorktreeOwnership } from "./worktree-recovery.js";
 import { findMergeOverlaps, noteMerged, overlapSummary, type MergeOverlap } from "./merge-overlap.js";
@@ -100,11 +100,7 @@ export function mergeWorktree(
   try {
     const onBranch = git(["rev-parse", "--abbrev-ref", "HEAD"], wt.path);
     if (onBranch !== wt.branch) return keepRunsOwnBranch(agentId, wt, onBranch);
-    const status = git("status --porcelain", wt.path);
-    if (status) {
-      git("add -A", wt.path);
-      commitWithFallbackIdentity(["-m", `Agent ${agentId}: automated changes`], wt.path);
-    }
+    commitPendingWork(agentId, wt.path);
 
     // Merge delta = base tip vs branch head, NOT the working-tree status. A
     // worktree whose changes are already committed (an update merge, a surgeon

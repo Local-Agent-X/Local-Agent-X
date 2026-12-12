@@ -58,7 +58,8 @@ beforeEach(() => {
   upstream = join(root, "upstream");
   git(root, "init", "-q", "-b", "main", upstream);
   git(upstream, "remote", "add", "origin", origin);
-  commit(upstream, "a.txt", "a");
+  // What the repo declares builds rewrite, as LAX's own .gitattributes does.
+  commitFiles(upstream, { "a.txt": "a", ".gitattributes": "docs/codebase-map.md generated-by=docs:map\n.code-size-ratchet ratchet\n" });
   git(upstream, "push", "-q", "origin", "main");
   git(root, "clone", "-q", origin, install);
 });
@@ -109,6 +110,21 @@ describe("upstreamChangesMissing", () => {
     commitFiles(upstream, { "other.txt": "other", "docs/codebase-map.md": "map" });
     publish();
     expect(await upstreamChangesMissing(install)).toBe(1);
+  });
+
+  it("counts a file the repo does not declare rewritten, whatever its name", async () => {
+    commitFiles(install, { "fix.txt": "fix", "docs/notes.md": "here" });
+    commitFiles(upstream, { "fix.txt": "fix", "docs/notes.md": "there" });
+    publish();
+    expect(await upstreamChangesMissing(install)).toBe(1);
+  });
+
+  it("goes by what the commit declares: a generated file it adds is ignored like the map", async () => {
+    const attrs = "docs/codebase-map.md generated-by=docs:map\n.code-size-ratchet ratchet\ndocs/routes.md generated-by=docs:routes\n";
+    commitFiles(install, { "fix.txt": "fix", ".gitattributes": attrs, "docs/routes.md": "routes as built here" });
+    commitFiles(upstream, { "fix.txt": "fix", ".gitattributes": attrs, "docs/routes.md": "routes as built there" });
+    publish();
+    expect(await upstreamChangesMissing(install)).toBe(0);
   });
 
   it("a commit that only regenerates docs is not an update", async () => {

@@ -36,6 +36,14 @@ import {
   type PivotOrigin,
 } from "./strategy-pivot.js";
 
+import { createKnownResultState, noteKnownResultRepeats, type KnownResultState } from "../../agent-guards/known-result-repeat.js";
+import { isCommittingTool, isLedgerTool } from "../../committing-tool-check.js";
+import { hasCapability } from "../../tool-registry.js";
+
+const KNOWN_RESULT_KEY = "known-result-repeat";
+/** The nudge's reason when a read-only call returned what it returned before. */
+export const KNOWN_RESULT_REASON = "known-result-repeat";
+
 function toLoopCalls(toolCalls: { tool: string; args: unknown }[]): { name: string; arguments: string }[] {
   return toolCalls.map(tc => ({
     name: tc.tool,
@@ -156,13 +164,24 @@ export const loopDetectionMiddleware: CanonicalMiddleware = {
       modelTier: loopGuardTier(ctx.model),
       armWorkerPivot: ctx.op.lane !== "interactive",
     });
-    if (ctx.op.lane === "interactive") return { kind: "continue" };
+    const known = noteKnownResultRepeats(
+      getMiddlewareState<KnownResultState>(ctx.op.id, KNOWN_RESULT_KEY, createKnownResultState),
+      toLoopCalls(ctx.toolCalls), ctx.toolResults, ctx.turnIdx,
+      // Writes are stale-repeat's and the step list repeats by design. Shell
+      // stays in: a check re-run with the same output (Codex's tsc, three
+      // times on flag-removal-v2) is exactly the repeat to name.
+      (call) => isLedgerTool(call.name) || (isCommittingTool(call.name) && !hasCapability(call.name, "shell")),
+    );
+    const knownNudge: CanonicalMiddlewareResult = known
+      ? { kind: "nudge", message: known, reason: KNOWN_RESULT_REASON }
+      : { kind: "continue" };
+    if (ctx.op.lane === "interactive") return knownNudge;
     const ceiling = ceilingFor(ctx);
     notePivotEvidence(ceiling, observation.novel);
     if (observation.pendingPivot && ceiling.lastPivotTurn !== ctx.turnIdx) {
       const pattern = observation.pendingPivot;
       return workerStrategyPivot(ctx, ceiling, pattern, consumePivot(state));
     }
-    return { kind: "continue" };
+    return knownNudge;
   },
 };

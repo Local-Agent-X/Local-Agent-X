@@ -95,7 +95,7 @@ export function resolveCandidateName(c: SyntaxCandidate, validToolNames: Set<str
  */
 export function scanTextToolCallSyntaxes(text: string, opts: ScanOptions = {}): SyntaxHit[] {
   if (!text || typeof text !== "string") return [];
-  const src = scanSource(opts.maskCodeSpans ? maskCodeSpans(text) : text);
+  const src = scanSource(opts.maskCodeSpans ? maskCodeSpans(text) : text, text);
   const hits: SyntaxHit[] = [];
   scanWrapperTags(src, hits);
   scanNamedTags(src, hits);

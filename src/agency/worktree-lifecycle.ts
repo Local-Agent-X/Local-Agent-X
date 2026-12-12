@@ -213,6 +213,16 @@ export function mergeWorktree(
 function keepRunsOwnBranch(agentId: string, wt: NonNullable<ReturnType<typeof activeWorktrees.get>>, onBranch: string) {
   const detached = onBranch === "HEAD";
   const dirty = git(["status", "--porcelain"], wt.path) !== "";
+  if (detached && !dirty && onlyLookedAtABranch(wt)) {
+    // A reviewer checked out the branch it reads (2026-12-12): nothing here
+    // is the run's own, so there is nothing to keep and nothing failed.
+    // Before, its run read "failed" with "Run: git merge" for work that was
+    // another run's, already on its branch.
+    logger.info(`[worktree] ${agentId} ended on a detached HEAD a branch already holds, with nothing of its own: nothing to merge`);
+    wt.mergedSuccessfully = true;
+    cleanupWorktree(agentId);
+    return { merged: true, files: 0 };
+  }
   const files = git(["diff", "--name-only", `${wt.baseBranch}...HEAD`], wt.path).split("\n").filter(Boolean).length;
   const where = detached ? `a detached HEAD in ${wt.path}` : `branch ${onBranch}`;
   const left = dirty || detached ? ` The worktree stays at ${wt.path}${dirty ? ": it has uncommitted files" : ""}.` : "";
@@ -224,6 +234,14 @@ function keepRunsOwnBranch(agentId: string, wt: NonNullable<ReturnType<typeof ac
     cleanupWorktree(agentId);
   }
   return { merged: false, files, keptOnBranch: detached ? undefined : onBranch, error: `not merged into ${wt.baseBranch}: the work is on ${where}, which the run made itself.${left}` };
+}
+
+/** The worktree's HEAD is a commit some branch already holds, and its own
+ *  agent branch carries nothing past the base: the run made no commit. */
+function onlyLookedAtABranch(wt: NonNullable<ReturnType<typeof activeWorktrees.get>>): boolean {
+  const holders = git(["for-each-ref", "--contains", "HEAD", "--format=%(refname)", "refs/heads/"], wt.path);
+  if (!holders.trim()) return false;
+  return git(["rev-list", "--count", `${wt.baseBranch}..${wt.branch}`], wt.path) === "0";
 }
 
 /** Have git delete the worktree's folder where it stands: the path for a

@@ -422,6 +422,45 @@ describe("concurrent-worktree cap", () => {
     }
   });
 
+  // 2026-12-12: two reviewers checked out the branch they reviewed, detached,
+  // changed nothing, and each run read "failed" with "Run: git merge".
+  it("a run that only checked out another branch, detached, has nothing to merge and did not fail", () => {
+    const { repo, g, baseHead } = initRepo();
+    const id = `looked-${Date.now().toString(36)}`;
+    const ownId = `detached-own-${Date.now().toString(36)}`;
+    const prevCwd = process.cwd();
+    try {
+      process.chdir(repo);
+      g(["checkout", "-q", "-b", "agent/author"]);
+      writeFileSync(join(repo, "feature.ts"), "export const f = 1;\n");
+      g(["add", "feature.ts"]); g(["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "feature"]);
+      g(["checkout", "-q", "main"]);
+      const wt = createWorktree(id)!;
+      execFileSync("git", ["checkout", "-q", "--detach", "agent/author"], { cwd: wt.path });
+      expect(mergeWorktree(id)).toEqual({ merged: true, files: 0 });
+      expect(existsSync(wt.path)).toBe(false);
+      expect(g(["rev-parse", "main"])).toBe(baseHead);
+      expect(g(["ls-tree", "--name-only", "agent/author"]).split("\n")).toContain("feature.ts");
+
+      // A commit of its own on the detached HEAD is still the run's work, and is kept.
+      const own = createWorktree(ownId)!;
+      execFileSync("git", ["checkout", "-q", "--detach", "agent/author"], { cwd: own.path });
+      writeFileSync(join(own.path, "mine.ts"), "x");
+      execFileSync("git", ["add", "mine.ts"], { cwd: own.path });
+      execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "mine"], { cwd: own.path });
+      const res = mergeWorktree(ownId);
+      expect(res.merged).toBe(false);
+      expect(res.error).toContain("detached HEAD");
+      expect(existsSync(own.path)).toBe(true);
+    } finally {
+      process.chdir(prevCwd);
+      activeWorktrees.delete(id);
+      activeWorktrees.delete(ownId);
+      try { execFileSync("git", ["worktree", "remove", "--force", join(WORKTREE_BASE, ownId)], { cwd: repo }); } catch { /* already gone */ }
+      rmSync(repo, { recursive: true, force: true });
+    }
+  });
+
   // 2026-11-04: an untracked .builtref left at the repo root stopped every
   // in-app update with "uncommitted changes". Untracked files never block the
   // merge-back, nor does an edit to a file the merge does not change

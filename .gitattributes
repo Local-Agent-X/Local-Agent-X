@@ -22,8 +22,8 @@
 # and names the script that writes it: when a code worker's branch conflicts
 # with its base only in such files, the harness regenerates them from the
 # merged sources instead of keeping the branch
-# (src/agency/worktree-generated-merge.ts). Keep it in step with
-# scripts/regen-generated-docs.mjs, which regenerates the same files on commit.
+# (src/agency/worktree-generated-merge.ts). It is the one list:
+# scripts/regen-generated-docs.mjs reads it to regenerate them on commit.
 #
 # Generated artifacts that a build gate byte-compares against freshly
 # generated content must keep the generator's line endings in the working

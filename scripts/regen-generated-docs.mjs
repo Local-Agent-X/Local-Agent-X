@@ -14,6 +14,7 @@
  *   (default)  regenerate and `git add` anything that changed — what the
  *              pre-commit hook runs, so a commit can't be born stale.
  *   --check    regenerate and FAIL if the tree changed — what CI runs.
+ *   --list     print each generated doc and its script, and change nothing.
  *
  * The hook path only fires when staged files could actually move a generated
  * doc, so an unrelated commit pays nothing.
@@ -24,21 +25,28 @@ import { fileURLToPath } from "node:url";
 
 const REPO_ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 
-// Each generated doc, the command that produces it, and why it can drift.
-const GENERATED = [
-  {
-    doc: "docs/codebase-map.md",
-    run: ["node", ["scripts/gen-codebase-map.mjs"]],
-    // Directory membership, importer counts and size tiers — any added,
-    // removed or newly-imported source file can move it.
-    movedBy: (path) => path.startsWith("src/"),
-  },
-  {
-    doc: "docs/agent-capabilities.md",
-    run: ["npx", ["tsx", "scripts/gen-agent-capabilities.ts"]],
-    movedBy: (path) => path.startsWith("src/") || path === "package.json",
-  },
-];
+// Which docs are generated, and the package.json script that writes each,
+// is the repo's `generated-by` attribute in .gitattributes: the one list, read
+// here and by the worker-merge resolver (src/agency/worktree-generated-merge.ts),
+// which regenerates the same files when parallel branches merge.
+//
+// What can move them: directory membership, importer counts and size tiers
+// (the map), the tool tables (agent-capabilities) — any source file, or
+// package.json. A commit that touches neither skips the generators.
+const movedBy = (path) => path.startsWith("src/") || path === "package.json";
+
+/** Each tracked file's `generated-by` script, grouped: [{ script, docs }]. */
+function declaredGenerators() {
+  const tracked = git(["ls-files", "-z"]);
+  const fields = execFileSync("git", ["check-attr", "-z", "--stdin", "generated-by"], { cwd: REPO_ROOT, encoding: "utf-8", input: tracked }).split("\0");
+  const byScript = new Map();
+  for (let i = 0; i + 2 < fields.length; i += 3) {
+    const [doc, , script] = fields.slice(i, i + 3);
+    if (script === "unspecified" || script === "set" || script === "unset") continue;
+    byScript.set(script, [...(byScript.get(script) ?? []), doc]);
+  }
+  return [...byScript].map(([script, docs]) => ({ script, docs }));
+}
 
 const git = (args) => execFileSync("git", args, { cwd: REPO_ROOT, encoding: "utf-8" });
 
@@ -56,23 +64,28 @@ function isDirty(doc) {
   }
 }
 
+if (process.argv.includes("--list")) {
+  // The generated docs and their scripts, as .gitattributes declares them.
+  for (const { script, docs } of declaredGenerators()) for (const doc of docs) console.log(`${doc}\t${script}`);
+  process.exit(0);
+}
+
 const checkMode = process.argv.includes("--check");
 const hookMode = process.argv.includes("--staged-only");
 
 const staged = hookMode ? stagedPaths() : null;
-const targets = GENERATED.filter((g) => !hookMode || staged.some((p) => g.movedBy(p)));
+const targets = hookMode && !staged.some(movedBy) ? [] : declaredGenerators();
 
 if (targets.length === 0) process.exit(0);
 
 const changed = [];
 for (const target of targets) {
-  const [cmd, args] = target.run;
-  execFileSync(cmd, args, { cwd: REPO_ROOT, stdio: "pipe", shell: process.platform === "win32" });
-  if (isDirty(target.doc)) changed.push(target.doc);
+  execFileSync("npm", ["run", "--silent", target.script], { cwd: REPO_ROOT, stdio: "pipe", shell: process.platform === "win32" });
+  changed.push(...target.docs.filter(isDirty));
 }
 
 if (changed.length === 0) {
-  if (!hookMode) console.log(`[generated-docs] up to date (${targets.map((t) => t.doc).join(", ")})`);
+  if (!hookMode) console.log(`[generated-docs] up to date (${targets.flatMap((t) => t.docs).join(", ")})`);
   process.exit(0);
 }
 

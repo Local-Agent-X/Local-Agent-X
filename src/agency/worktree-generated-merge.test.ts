@@ -39,7 +39,7 @@ fs.mkdirSync("docs", { recursive: true });
 fs.writeFileSync("docs/map.md", fs.readdirSync("src").sort().map((f) => "src/" + f).join("\\n") + "\\n");`;
 
 // Real git and `npm run` on Windows: one case is ~15 s alone, longer in a loaded run.
-describe("a worker's merge that conflicts only in generated files", { timeout: 60_000 }, () => {
+describe("a worker's merge of a base that changed generated files", { timeout: 60_000 }, () => {
   let repo: string;
   const g = (args: string[], cwd = repo) => execFileSync("git", args, { cwd, encoding: "utf-8" }).trim();
   const generate = (cwd: string) => execFileSync("node", ["gen.js"], { cwd });
@@ -64,12 +64,12 @@ describe("a worker's merge that conflicts only in generated files", { timeout: 6
 
   /** A worker that adds a source and regenerates the map in its worktree,
    *  while main gains a different source with its own map. */
-  function parallelWork(extra?: { worker?: (wt: string) => void; main?: () => void }): { id: string; wt: string } {
+  function parallelWork(extra?: { worker?: (wt: string) => void; main?: () => void; workerSkipsMap?: true }): { id: string; wt: string } {
     const id = `gm-${Math.random().toString(36).slice(2, 8)}`;
     agents.push(id);
     const wt = createWorktree(id, repo)!.path;
     writeFileSync(join(wt, "src", "b.js"), "export const b = 2;\n");
-    generate(wt);
+    if (!extra?.workerSkipsMap) generate(wt);
     extra?.worker?.(wt);
     writeFileSync(join(repo, "src", "c.js"), "export const c = 3;\n");
     generate(repo);
@@ -81,7 +81,7 @@ describe("a worker's merge that conflicts only in generated files", { timeout: 6
   it("merges with the map generated again from both sides' sources, never one side's copy", async () => {
     const { id } = parallelWork();
     const note = await settleGeneratedConflicts(id, "op-test");
-    expect(note).toMatch(/docs\/map\.md conflicted with main and was generated again/);
+    expect(note).toMatch(/docs\/map\.md, generated from the sources, was generated again after merging main/);
     expect(commands).toEqual(["npm run docs:map"]);
     const merge = mergeWorktree(id);
     expect(merge).toMatchObject({ merged: true });
@@ -89,11 +89,39 @@ describe("a worker's merge that conflicts only in generated files", { timeout: 6
     expect(g(["status", "--porcelain"])).toBe("");
   });
 
+  it("regenerates a map git merged on its own: the side that changed it never saw the other's sources", async () => {
+    // The worker left the map alone, so git takes main's, which has no src/b.js.
+    const { id } = parallelWork({ workerSkipsMap: true });
+    expect(await settleGeneratedConflicts(id, "op-test")).toMatch(/docs\/map\.md, generated from the sources, was generated again/);
+    expect(commands).toEqual(["npm run docs:map"]);
+    expect(mergeWorktree(id)).toMatchObject({ merged: true });
+    expect(readFileSync(join(repo, "docs", "map.md"), "utf-8")).toBe("src/a.js\nsrc/b.js\nsrc/c.js\n");
+  });
+
+  it("leaves a clean merge as git made it when the generator cannot run", async () => {
+    const { id } = parallelWork({
+      workerSkipsMap: true,
+      main: () => writeFileSync(join(repo, "package.json"), JSON.stringify({ scripts: { "docs:map": "node -e process.exit(1)", test: "node -e 0" } })),
+    });
+    expect(await settleGeneratedConflicts(id, "op-test")).toBe("");
+    expect(mergeWorktree(id)).toMatchObject({ merged: true });
+    expect(readFileSync(join(repo, "docs", "map.md"), "utf-8")).toBe("src/a.js\nsrc/c.js\n");
+    expect(g(["status", "--porcelain"])).toBe("");
+  });
+
+  it("does nothing when the base had not moved", async () => {
+    const id = `gm-${Math.random().toString(36).slice(2, 8)}`;
+    agents.push(id);
+    writeFileSync(join(createWorktree(id, repo)!.path, "src", "b.js"), "export const b = 2;\n");
+    expect(await settleGeneratedConflicts(id, "op-test")).toBe("");
+    expect(commands).toEqual([]);
+  });
+
   it("lets the test gate run on, and report, the regenerated merge", async () => {
     const { id } = parallelWork();
     const verdict = await gateCodeMerge(id, null, "op-test");
     expect(verdict).toMatchObject({ merge: true });
-    expect(verdict?.merge && verdict.note).toMatch(/docs\/map\.md conflicted with main and was generated again.*npm test/);
+    expect(verdict?.merge && verdict.note).toMatch(/docs\/map\.md, generated from the sources, was generated again after merging main.*npm test/);
     expect(mergeWorktree(id)).toMatchObject({ merged: true });
     expect(readFileSync(join(repo, "docs", "map.md"), "utf-8")).toBe("src/a.js\nsrc/b.js\nsrc/c.js\n");
   });
@@ -134,5 +162,12 @@ describe("a worker's merge that conflicts only in generated files", { timeout: 6
     expect(await settleGeneratedConflicts(id, "op-test")).toBe("");
     expect(commands).toEqual(["npm run docs:map"]);
     expect(mergeWorktree(id).merged).toBe(false);
+  });
+});
+
+describe("the repo's own list of generated files", () => {
+  it("is what .gitattributes declares, read by the commit hook's regenerator too", () => {
+    const listed = execFileSync("node", ["scripts/regen-generated-docs.mjs", "--list"], { encoding: "utf-8" }).trim().split("\n").sort();
+    expect(listed).toEqual(["docs/agent-capabilities.md\tdocs:capabilities", "docs/codebase-map.md\tdocs:map"]);
   });
 });

@@ -121,8 +121,9 @@ function driveCodex(prompt, dir, timeoutMs, transcriptFile) {
   const t0 = Date.now();
   return new Promise((done) => {
     const child = spawn(process.env.CODEX_BIN ?? "codex",
-      ["exec", "--json", "--full-auto", "--skip-git-repo-check", "-m", CODEX_MODEL, "-C", dir, prompt],
-      { cwd: dir, windowsHide: true, shell: process.platform === "win32", stdio: ["ignore", "pipe", "pipe"] });
+      ["exec", "--json", "-s", "workspace-write", "-c", "approval_policy=never", "--skip-git-repo-check", "-m", CODEX_MODEL, "-C", dir],
+      { cwd: dir, windowsHide: true, shell: process.platform === "win32", stdio: ["pipe", "pipe", "pipe"] });
+    child.stdin.end(prompt);
     let out = "", errText = "";
     child.stdout.on("data", (d) => { out += d; });
     child.stderr.on("data", (d) => { errText += d; });

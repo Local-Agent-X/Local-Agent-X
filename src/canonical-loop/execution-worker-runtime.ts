@@ -4,6 +4,7 @@ import { getRuntimeConfig } from "../config.js";
 import { getLaxDir } from "../lax-data-dir.js";
 import { readOp } from "../ops/op-store.js";
 import { setInternalAgentToken } from "../rbac.js";
+import { SecurityLayer } from "../security/layer/index.js";
 import { getOrInitSecretsStore } from "../secrets.js";
 import { setSessionRelayWriter } from "../ops/session-bridge.js";
 import { buildToolRegistry } from "../tools.js";
@@ -27,6 +28,23 @@ import { rehydrateRecoveredRuntime, resolveAdapterFactory } from "./runtime.js";
 import { runWorker } from "./worker.js";
 
 export class ExecutionWorkerIdentityError extends Error {}
+
+/**
+ * What this worker takes over from the server that started it, before any
+ * tool or policy is built:
+ * - the server's internal agent token, so this worker's self-calls are the
+ *   agent's and never the operator's (tools/web-egress.ts selfCallAuthHeader);
+ * - the server's port, which the loopback rules treat as "this server" and the
+ *   sealed security policy includes. Left at its 7007 default, every worker of
+ *   a server on any other port failed its first turn with
+ *   surface_security_policy_changed (2026-12-12), and its loopback rules
+ *   guarded the wrong port.
+ */
+export function adoptServerIdentity(config: { port?: number }): void {
+  const internalAgentToken = process.env.LAX_INTERNAL_AGENT_TOKEN;
+  if (internalAgentToken) setInternalAgentToken(internalAgentToken);
+  SecurityLayer._selfPort = String(config.port || 7007);
+}
 
 export async function runClaimedExecutionWorker(
   expected: ExecutionOwnerClaim,
@@ -77,10 +95,7 @@ export async function runClaimedExecutionWorker(
     }, 2_000);
     heartbeat.unref?.();
     const config = getRuntimeConfig();
-    // The server's internal agent token, so this worker's self-calls are the
-    // agent's and never the operator's (tools/web-egress.ts selfCallAuthHeader).
-    const internalAgentToken = process.env.LAX_INTERNAL_AGENT_TOKEN;
-    if (internalAgentToken) setInternalAgentToken(internalAgentToken);
+    adoptServerIdentity(config);
     const kernelActive = await startAriKernel(
       join(getLaxDir(), "ari-audit.db"),
       undefined,

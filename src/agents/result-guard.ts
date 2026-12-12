@@ -59,11 +59,40 @@ export interface GuardVerdict {
  *  recommend) are deliberately absent so genuine research reports never
  *  fire. Case-insensitive. */
 const COMMITTING_CLAIM_PHRASES: ReadonlyArray<RegExp> = [
-  /\b(saved|created|wrote|committed|deleted|removed|updated|installed|sent)\b/i,
-  /✅/,
-  /\b(all )?done\b/i,
-  /\b(task |everything )?(is )?complete(d|ly)?\b/i,
+  /\b(saved|created|wrote|committed|deleted|removed|updated|installed|sent)\b/gi,
+  /✅/g,
+  /\b(all )?done\b/gi,
+  /\b(task |everything )?(is )?complete(d|ly)?\b/gi,
 ];
+
+/** A word that turns the clause it opens into a denial: "nothing was
+ *  installed", "Not done:", "no files were created". */
+const NEGATION = /\b(no|not|nothing|never|none|neither|nor|without|cannot)\b|n['’]t\b/i;
+/** Where a clause starts: a sentence end, a list or heading mark, a line break, or a colon or semicolon. */
+const CLAUSE_START = /[.!?;:\n]|(^|\s)[-*•]\s/g;
+
+/**
+ * The report without text it quotes rather than claims: fenced and inline
+ * code, and double-quoted strings (an error message the worker pasted, a
+ * command it ran). Replaced with a clause break so a claim on either side
+ * keeps its own clause.
+ */
+function withoutQuotedText(text: string): string {
+  // The tail window can open inside a code block: then its first fence closes one.
+  const fences = text.split("```").length - 1;
+  if (fences % 2 === 1) text = `.${text.slice(text.indexOf("```") + 3)}`;
+  return text
+    .replace(/```[\s\S]*?(```|$)/g, ".")
+    .replace(/`[^`\n]*`/g, ".")
+    .replace(/"[^"\n]*"|“[^”\n]*”/g, ".");
+}
+
+/** Is the claim at `index` denied within its own clause? */
+function negatedAt(text: string, index: number): boolean {
+  let start = 0;
+  for (const m of text.slice(0, index).matchAll(CLAUSE_START)) start = (m.index ?? 0) + m[0].length;
+  return NEGATION.test(text.slice(start, index));
+}
 
 export interface CompletionGuardVerdict {
   isUnsubstantiated: boolean;
@@ -122,10 +151,14 @@ export function looksLikeUnsubstantiatedCompletion(
   const tail = result.length <= TAIL_WINDOW_CHARS
     ? result
     : result.slice(-TAIL_WINDOW_CHARS);
+  // An honest report of work NOT done ("nothing was installed", "Not done:")
+  // and a quoted error are not claims: only an affirmative claim counts
+  // (2026-12-12: a worker that changed nothing, as told, and said so was
+  // marked a false completion).
+  const prose = withoutQuotedText(tail);
   for (const pattern of COMMITTING_CLAIM_PHRASES) {
-    const match = tail.match(pattern);
-    if (match) {
-      return { isUnsubstantiated: true, matchedPhrase: match[0] };
+    for (const match of prose.matchAll(pattern)) {
+      if (!negatedAt(prose, match.index ?? 0)) return { isUnsubstantiated: true, matchedPhrase: match[0] };
     }
   }
   return { isUnsubstantiated: false };

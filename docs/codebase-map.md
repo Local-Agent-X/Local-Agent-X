@@ -13,7 +13,7 @@ code lines (comments and blank lines are free; tiers, not raw counts, so trivial
 *Oversized*: non-test files over 350 code lines and functions (`file#function`) over 100 of
 their own — the source-hygiene caps; each is held at its size in `.code-size-ratchet`.
 
-**Totals:** 84 top-level dirs · 84 live · 0 with no live importer · 2464 non-test source files · 50 oversized · 296 nearing the size cap.
+**Totals:** 84 top-level dirs · 84 live · 0 with no live importer · 2466 non-test source files · 49 oversized · 296 nearing the size cap.
 
 ## Live directories (by how wired-in they are)
 
@@ -27,14 +27,14 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/canonical-loop/` | 106 | 319 | XL | 6 |
 | `src/workspace/` | 106 | 4 | M |  |
 | `src/util/` | 101 | 5 | S |  |
-| `src/providers/` | 89 | 31 | L | 1 |
+| `src/providers/` | 90 | 31 | L | 1 |
 | `src/memory/` | 77 | 168 | XL | 1 |
 | `src/data-lineage/` | 69 | 12 | L |  |
 | `src/agency/` | 60 | 41 | XL |  |
 | `src/browser/` | 60 | 101 | XL | 4 |
 | `src/chat-ws/` | 60 | 25 | L |  |
 | `src/tool-policy/` | 53 | 22 | L |  |
-| `src/local-runtimes/` | 47 | 28 | XL |  |
+| `src/local-runtimes/` | 48 | 29 | XL |  |
 | `src/agent-store/` | 46 | 8 | M | 1 |
 | `src/threat/` | 43 | 13 | L |  |
 | `src/auth/` | 40 | 14 | L |  |
@@ -44,7 +44,7 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/autonomy/` | 32 | 7 | M |  |
 | `src/context-manager/` | 31 | 18 | M |  |
 | `src/context/` | 28 | 12 | M |  |
-| `src/agent-request/` | 27 | 19 | L | 2 |
+| `src/agent-request/` | 27 | 20 | L | 1 |
 | `src/app-runtime/` | 27 | 14 | L |  |
 | `src/classifiers/` | 26 | 18 | L |  |
 | `src/protocols/` | 26 | 52 | XL |  |
@@ -263,7 +263,6 @@ Loose files at the root of `src/` (entry + cross-cutting surfaces).
 Over a code-size cap, held at their recorded size in `.code-size-ratchet` (they may only shrink).
 Burn-down targets: find the job that grew and move it to a module named after it.
 
-- `src/agent-request/prepare-request.ts#prepareAgentRequest`
 - `src/agent-request/resolve-provider.ts#resolveProvider`
 - `src/agent-store/template-defaults.ts#builtInTemplateDefaults`
 - `src/anthropic-client/stream-api.ts#streamViaAPI`
@@ -394,6 +393,7 @@ job. Comments are free: never cut them to fit.
 - `src/tools/pdf-tools.ts` — 280+ code lines (cap 350)
 - `src/agency/handler-tools.ts#createHandlerTools` — 100+ own code lines (cap 100)
 - `src/auto-build/workflow-resolver.ts#candidateFromEvidence` — 100+ own code lines (cap 100)
+- `src/agent-request/prepare-request.ts#prepareAgentRequest` — 90+ own code lines (cap 100)
 - `src/agent-request/prepare-request/build-system-prompt.ts#buildSystemPromptWithTelemetry` — 90+ own code lines (cap 100)
 - `src/agents/tools.ts#createAgentTools` — 90+ own code lines (cap 100)
 - `src/anthropic-client/stream-cli.ts#streamViaColdSpawn` — 90+ own code lines (cap 100)
@@ -564,7 +564,6 @@ job. Comments are free: never cut them to fit.
 - `src/browser/secret-capture.ts#createBrowserSecretCaptureTool` — 60+ own code lines (cap 100)
 - `src/browser/secret-capture.ts#withBrowserLock:callback` — 60+ own code lines (cap 100)
 - `src/canonical-loop/adapters/app-build-smoke-gate.ts#evaluateSmoke` — 60+ own code lines (cap 100)
-- `src/canonical-loop/adapters/openai-compat/resolve-target.ts#resolveOpenAICompatTarget` — 60+ own code lines (cap 100)
 - `src/canonical-loop/chat-runner/create-op.ts#createChatOp` — 60+ own code lines (cap 100)
 - `src/canonical-loop/chat-runner/message-convert.ts#opMessageRowToChatParam` — 60+ own code lines (cap 100)
 - `src/canonical-loop/execution-worker-runtime.ts#runClaimedExecutionWorker` — 60+ own code lines (cap 100)

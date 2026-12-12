@@ -97,11 +97,19 @@ function finishedTurnsPruned(
  *
  * Pure w.r.t. the session: it never writes. The caller owns persistence, so a
  * failed summarize simply sends more history rather than corrupting a log.
+ *
+ * `windowIsGuess`: the window is a stand-in for a local model not measured yet
+ * (resolveContextWindow's "floor" / "declared"). A cut made against it still
+ * bounds THIS request, but is never offered for persistence: a saved
+ * checkpoint is reused verbatim on every later turn, so one cut against the
+ * 8,192 floor would outlive the guess (2026-12-11: 254 messages summarized to
+ * a tail of 8 for a model serving 253,952).
  */
 export async function checkpointedHistory(
   messages: ChatCompletionMessageParam[],
   session: Pick<Session, "compactionCheckpoint">,
   modelWindowTokens: number,
+  opts: { windowIsGuess?: boolean } = {},
 ): Promise<CheckpointedHistory> {
   const existing = session.compactionCheckpoint;
   const applied = applyCheckpoint(messages, existing, modelWindowTokens);
@@ -126,6 +134,10 @@ export async function checkpointedHistory(
     return { messages: applied };
   }
   const checkpoint = { summary, coversThrough };
+  if (opts.windowIsGuess) {
+    logger.info(`summarized ${coversThrough} messages for this request only (tail ${messages.length - coversThrough}): the window is a guess, so nothing is saved`);
+    return { messages: applyCheckpoint(messages, checkpoint, modelWindowTokens) };
+  }
   logger.info(`checkpointed ${coversThrough} messages (tail ${messages.length - coversThrough})`);
   return { messages: applyCheckpoint(messages, checkpoint, modelWindowTokens), newCheckpoint: checkpoint };
 }

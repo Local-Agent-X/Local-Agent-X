@@ -1,0 +1,38 @@
+/**
+ * The conversation this turn sends: sanitized, then the session's compaction
+ * checkpoint applied (context-manager/checkpoint-history.ts).
+ *
+ * The checkpoint is sized against the model's window, so a local model's
+ * window is settled first (local-runtimes/window-settle.ts): on a model's
+ * first use the window is otherwise the 8,192 floor until the chat request
+ * goes out, and the checkpoint was cut against that. A window still unsettled
+ * after the bounded wait bounds this request but is never saved.
+ *
+ * Cloud providers need no settle: their windows come from the pinned table in
+ * context-manager/model-windows.ts, fixed for the process, so their
+ * provenance is never a local guess and their checkpoints persist as before.
+ */
+import type { AgentRequestInput } from "../types.js";
+import type { CheckpointedHistory } from "../../context-manager/checkpoint-history.js";
+import { checkpointedHistory } from "../../context-manager/checkpoint-history.js";
+import { effectiveContextWindow } from "../../context-manager/effective-window.js";
+import { resolveContextWindow } from "../../context-manager/model-windows.js";
+import { sanitizeHistory } from "../../providers/sanitize.js";
+import { settleLocalModelWindow } from "../../local-runtimes/window-settle.js";
+
+export async function turnHistory(
+  input: Pick<AgentRequestInput, "sessionMessages" | "maxHistory" | "compactionCheckpoint">,
+  resolved: { provider: string; model: string },
+): Promise<CheckpointedHistory> {
+  const sanitized = sanitizeHistory(input.sessionMessages);
+  // Explicit caller cap (voice, sub-agents): no window involved.
+  if (input.maxHistory) return { messages: sanitized.slice(-input.maxHistory) };
+  if (resolved.provider === "local") await settleLocalModelWindow(resolved.model);
+  const { provenance } = resolveContextWindow(resolved.model);
+  return checkpointedHistory(
+    sanitized,
+    { compactionCheckpoint: input.compactionCheckpoint },
+    effectiveContextWindow(resolved.model),
+    { windowIsGuess: provenance === "floor" || provenance === "declared" },
+  );
+}

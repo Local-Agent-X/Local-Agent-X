@@ -57,6 +57,7 @@ export {
   restoreProjectedLocalRuntime,
   type LocalModelCapabilityProfile,
 } from "./cache.js";
+export { settleLocalModelWindow } from "./window-settle.js";
 export {
   certifiedTargetForModel,
   pickCertifiedLocalClassifierTarget,

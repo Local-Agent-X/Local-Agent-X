@@ -12,25 +12,19 @@ import { resolveOpenAICompatTarget } from "./resolve-target.js";
 
 const calls: string[] = [];
 const holdChatModelResidency = vi.fn((..._args: unknown[]) => { calls.push("hold"); });
-const ensureContextDecision = vi.fn(async (..._args: unknown[]) => { calls.push("size"); return null; });
 
 vi.mock("../../../local-runtimes/residency.js", () => ({
   holdChatModelResidency: (...args: unknown[]) => holdChatModelResidency(...args),
 }));
 
-vi.mock("../../../local-runtimes/context-sizing.js", () => ({
-  ensureContextDecision: (...args: unknown[]) => ensureContextDecision(...args),
-}));
-
 const runtimeForModel: { value: unknown } = { value: null };
-const reprobeLocalModelWindow = vi.fn(async (..._args: unknown[]): Promise<number | null> => null);
+// The window settle (local-runtimes/window-settle.ts, tested there) is what
+// finds the runtime and decides its context.
+const settleLocalModelWindow = vi.fn(async (..._args: unknown[]) => { calls.push("settle"); return runtimeForModel.value; });
 
 vi.mock("../../../local-runtimes/index.js", () => ({
   getLocalModelCapabilityProfile: () => null,
-  getRuntimeForModel: () => runtimeForModel.value,
-  getLocalRuntimes: () => [],
-  refreshLocalRuntimes: async () => {},
-  reprobeLocalModelWindow: (...args: unknown[]) => reprobeLocalModelWindow(...args),
+  settleLocalModelWindow: (...args: unknown[]) => settleLocalModelWindow(...args),
 }));
 
 vi.mock("../../../ollama-cloud.js", () => ({
@@ -44,7 +38,7 @@ vi.mock("../../../config.js", () => ({
 
 beforeEach(() => {
   holdChatModelResidency.mockClear();
-  ensureContextDecision.mockClear();
+  settleLocalModelWindow.mockClear();
   calls.length = 0;
   runtimeForModel.value = null;
 });
@@ -61,15 +55,15 @@ describe("resolve-target chat residency", () => {
     expect(holdChatModelResidency).toHaveBeenCalledWith("http://127.0.0.1:11434", "qwen3.6:27b");
   });
 
-  it("decides the model's context before the hold's warm can load it", async () => {
+  it("settles the model's window before the hold's warm can load it", async () => {
     runtimeForModel.value = {
       kind: "ollama",
       endpoint: { baseUrl: "http://127.0.0.1:11434", origin: "auto" },
       chatBaseUrl: "http://127.0.0.1:11434/v1",
     };
     await resolveOpenAICompatTarget("local", { apiKey: "" }, "qwen3.6:27b");
-    expect(ensureContextDecision).toHaveBeenCalledWith("http://127.0.0.1:11434", "qwen3.6:27b", { waitMs: 3_000 });
-    expect(calls).toEqual(["size", "hold"]);
+    expect(settleLocalModelWindow).toHaveBeenCalledWith("qwen3.6:27b");
+    expect(calls).toEqual(["settle", "hold"]);
   });
 
   it("never holds an openai-compat runtime — no /api/generate to warm through", async () => {
@@ -81,7 +75,7 @@ describe("resolve-target chat residency", () => {
     const target = await resolveOpenAICompatTarget("local", { apiKey: "" }, "some-lmstudio-model");
     expect(target?.baseURL).toBe("http://127.0.0.1:1234/v1");
     expect(holdChatModelResidency).not.toHaveBeenCalled();
-    expect(ensureContextDecision).not.toHaveBeenCalled();
+    expect(settleLocalModelWindow).toHaveBeenCalledWith("some-lmstudio-model");
   });
 
   it("holds via config.ollamaUrl on the pre-seam fallback path", async () => {

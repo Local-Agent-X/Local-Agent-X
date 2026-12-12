@@ -52,6 +52,15 @@ describe("deciding when to checkpoint", () => {
     expect(out.messages).toHaveLength(9);
   });
 
+  // A cut against a guessed window (an unmeasured local model's floor) is
+  // saved and reused on every later turn, so it would outlive the guess.
+  it("bounds this request on a guessed window but offers nothing to save", async () => {
+    const out = await checkpointedHistory(conversation(60), {}, 8_000, { windowIsGuess: true });
+    expect(out.newCheckpoint).toBeUndefined();
+    expect(out.messages[0].role).toBe("system");
+    expect(out.messages).toHaveLength(9);
+  });
+
   // The whole point: the old part must be the SAME bytes next message, or the
   // provider's cache prefix breaks on a conversation that didn't change.
   it("reuses an existing checkpoint verbatim instead of re-summarizing", async () => {

@@ -8,10 +8,7 @@
 // unexpected provider switches, and never validated that workers can
 // make Codex perform on long tasks. Workers + fresh context IS the fix.
 
-import { checkpointedHistory } from "../context-manager/checkpoint-history.js";
-import { effectiveContextWindow } from "../context-manager/effective-window.js";
-import { sanitizeHistory } from "../providers/sanitize.js";
-import type { CheckpointedHistory } from "../context-manager/checkpoint-history.js";
+import { turnHistory } from "./prepare-request/turn-history.js";
 import { processAttachments } from "./attachments.js";
 import type { AgentRequestInput, ForcedToolChoice, PreparedAgentRequest } from "./types.js";
 import { resolveProvider } from "./resolve-provider.js";
@@ -224,11 +221,10 @@ export async function prepareAgentRequest(input: AgentRequestInput): Promise<Pre
   // bytes until the tail has grown enough to be worth re-cutting
   // (context-manager/checkpoint-history.ts). A manual /api/compact still
   // arrives as a leading `system` row in sessionMessages and is left alone.
+  // A local model's window is settled first, so the cut is never made against
+  // the unknown-window floor (prepare-request/turn-history.ts).
   end = stepStart("checkpointHistory");
-  const sanitized = sanitizeHistory(input.sessionMessages);
-  const checkpointed: CheckpointedHistory = input.maxHistory
-    ? { messages: sanitized.slice(-input.maxHistory) } // explicit caller cap (voice, sub-agents)
-    : await checkpointedHistory(sanitized, { compactionCheckpoint: input.compactionCheckpoint }, effectiveContextWindow(resolved.model));
+  const checkpointed = await turnHistory(input, resolved);
   const cleanHistory = checkpointed.messages;
   end();
 

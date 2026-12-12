@@ -9,11 +9,6 @@
 import type { OpenAICompatTarget } from "./types.js";
 import type { LocalModelCapabilityProfile } from "../../../local-runtimes/index.js";
 
-/** Longest a turn waits on a context decision (/api/version, /api/tags,
- *  nvidia-smi, and /api/show when nothing is on file). A decision checked in
- *  the last five minutes answers without any request. */
-const CONTEXT_DECISION_WAIT_MS = 3_000;
-
 export function localModelEvidenceForResolvedTarget(
   provider: string,
   target: OpenAICompatTarget,
@@ -56,33 +51,20 @@ export async function resolveOpenAICompatTarget(
       const cloud = getCloudOllamaCallTarget();
       if (cloud) return cloud;
     }
-    const {
-      getLocalModelCapabilityProfile,
-      getRuntimeForModel,
-      getLocalRuntimes,
-      refreshLocalRuntimes,
-      reprobeLocalModelWindow,
-    } =
+    const { getLocalModelCapabilityProfile, settleLocalModelWindow } =
       await import("../../../local-runtimes/index.js");
-    let rt = getRuntimeForModel(model);
-    if (!rt && getLocalRuntimes() === null) {
-      // Boot race: cache never populated. One awaited sweep, then retry —
-      // without this the first post-boot turn would 404 against ollamaUrl
-      // for any non-Ollama model.
-      try { await refreshLocalRuntimes(); } catch { /* fall through */ }
-      rt = getRuntimeForModel(model);
-    }
+    // The runtime serving the model (one awaited sweep on a boot race, so the
+    // first post-boot turn does not 404 against ollamaUrl for a non-Ollama
+    // model), with its window settled BEFORE anything loads it: the hold's
+    // warm below, the chat request, and the window reported to preflight and
+    // compaction all read the same size (window-settle.ts). prepareAgentRequest
+    // has usually settled it already; a repeat answers from memory.
+    const rt = await settleLocalModelWindow(model);
     if (rt) {
       if (rt.kind === "ollama") {
-        // The context this model runs at, decided from its architecture and
-        // this machine's VRAM (context-sizing.ts) BEFORE anything loads it:
-        // the hold's warm below, the chat request, and the window reported to
-        // preflight and compaction all read the same applied size. Bounded
-        // wait — a slow runtime is sized for the next turn, not this one.
-        const { ensureContextDecision } = await import("../../../local-runtimes/context-sizing.js");
-        await ensureContextDecision(rt.endpoint.baseUrl, model, { waitMs: CONTEXT_DECISION_WAIT_MS });
-        // ...and smaller while other programs (a voice engine) hold more VRAM
-        // than that decision left room for, so it does not page this turn.
+        // The decided context, but smaller while other programs (a voice
+        // engine) hold more VRAM than that decision left room for, so it does
+        // not page this turn.
         const { fitAroundOtherPrograms } = await import("../../../local-runtimes/context-sizing-tenants.js");
         await fitAroundOtherPrograms(rt.endpoint.baseUrl, model);
         // Keeps the chat model loaded past Ollama's keep_alive between turns
@@ -92,13 +74,6 @@ export async function resolveOpenAICompatTarget(
         const { holdChatModelResidency } = await import("../../../local-runtimes/residency.js");
         holdChatModelResidency(rt.endpoint.baseUrl, model);
       }
-      // Discovery records a window of null when the model was not loaded at
-      // sweep time, and nothing ever revisited it — so every turn sized itself
-      // against the 8,192 floor while the model served 65,536, until an
-      // unrelated sweep happened to land while it was loaded. Ask once, here,
-      // where we already know the model is the one about to be used. No-ops as
-      // soon as the window is known.
-      await reprobeLocalModelWindow(rt.chatBaseUrl, model);
       return {
         baseURL: rt.chatBaseUrl,
         apiKey: prepared.apiKey || "ollama",

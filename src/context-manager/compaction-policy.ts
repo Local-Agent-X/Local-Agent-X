@@ -150,6 +150,31 @@ export const CHECKPOINT_REFRESH_MIN_GROWTH = 12;
  *  more than its stub would, and costs nothing to keep. */
 export const PRUNED_RESULT_KEEP_CHARS = 200;
 
+/**
+ * The conversation size, in estimated tokens, past which finished turns' tool
+ * output is stubbed whatever the window. A share of the window alone never
+ * fired on the windows models now have: at 45% of 949k a chat carries ~425k
+ * tokens of old dumps before anything is cleared. Measured on
+ * op_chat_turn_1216a539bfeb405b (claude-opus-5-5, 2026-12-11): a one-line
+ * question sent ~174k prompt tokens on each of 13 steps, ~124k of them history
+ * and about 40% of that history test logs, git output and file reads from
+ * earlier turns. Every step re-sends them, on every provider: at a cache read's
+ * price where there is one, at full input price or a local prefill where there
+ * is not, and as model time on each step either way.
+ *
+ * Twice PRUNE_BATCH_MIN_RECLAIM_TOKENS: a conversation this size has dumps
+ * worth clearing. The newest finished turn is never stubbed (its "now edit what
+ * you just read" is the re-read the window-share line was protecting), so this
+ * costs a re-read only of output two or more messages old.
+ */
+export const FINISHED_TURN_PRUNE_AT_TOKENS = 32_768;
+
+/** The conversation size past which finished turns' tool output is stubbed:
+ *  the fixed line above, or toolRoundPruneAtPercent of a smaller window. */
+export function finishedTurnPruneAtTokens(windowTokens: number, compactAt: number = compactAtPercent()): number {
+	return Math.min(FINISHED_TURN_PRUNE_AT_TOKENS, Math.floor(windowTokens * (toolRoundPruneAtPercent(compactAt) / 100)));
+}
+
 // ─── Tool rounds inside one op (canonical-loop/turn-loop/prune-tool-rounds.ts) ─
 
 /**

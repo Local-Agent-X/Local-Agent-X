@@ -31,7 +31,7 @@ import {
   CHECKPOINT_KEEP_RECENT,
   CHECKPOINT_REFRESH_MIN_GROWTH,
   conversationBudgetShare,
-  toolRoundPruneAtPercent,
+  finishedTurnPruneAtTokens,
 } from "./compaction-policy.js";
 import { createLogger } from "../logger.js";
 
@@ -68,7 +68,7 @@ export function applyCheckpoint(
   messages: ChatCompletionMessageParam[],
   checkpoint: { summary: string; coversThrough: number } | undefined,
   // The window the view is sized for. Given, finished turns' tool output stays
-  // whole until the conversation is past toolRoundPruneAtPercent of it.
+  // whole until the conversation is past finishedTurnPruneAtTokens of it.
   windowTokens?: number,
 ): ChatCompletionMessageParam[] {
   const pruned = shortenSpentAppRequests(finishedTurnsPruned(messages, checkpoint, windowTokens));
@@ -79,12 +79,13 @@ export function applyCheckpoint(
 
 /**
  * Tool output from finished turns, stubbed only once the conversation (what is
- * left after the checkpoint) is past toolRoundPruneAtPercent of the window.
- * Stubbing it from the second message on, at any fill, made the model re-read
- * a file it read one message earlier; the same rule as inside one op
- * (canonical-loop/turn-loop/prune-tool-rounds.ts). The view stays a function
- * of the history and the window, so the prefix changes only when the line is
- * crossed or a checkpoint is cut. Without a window: stubbed, as before.
+ * left after the checkpoint) is past finishedTurnPruneAtTokens: a fixed size,
+ * or toolRoundPruneAtPercent of a smaller window. Stubbing it from the second
+ * message on, at any fill, made the model re-read a file it read one message
+ * earlier; waiting for a share of a ~1M window alone let a chat re-send ~50k
+ * tokens of old logs on every step (compaction-policy.ts). The view stays a
+ * function of the history and the window, so the prefix changes only when the
+ * line is crossed or a checkpoint is cut. Without a window: stubbed, as before.
  */
 function finishedTurnsPruned(
   messages: ChatCompletionMessageParam[],
@@ -94,7 +95,7 @@ function finishedTurnsPruned(
   if (windowTokens === undefined) return pruneFinishedTurnToolResults(messages);
   const covered = checkpoint && checkpoint.coversThrough > 0 && checkpoint.coversThrough <= messages.length;
   const view = covered ? [summaryRow(checkpoint.summary), ...messages.slice(checkpoint.coversThrough)] : messages;
-  const due = totalTokens(view) >= windowTokens * (toolRoundPruneAtPercent() / 100);
+  const due = totalTokens(view) >= finishedTurnPruneAtTokens(windowTokens);
   return due ? pruneFinishedTurnToolResults(messages) : messages;
 }
 

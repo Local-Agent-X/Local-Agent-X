@@ -141,9 +141,9 @@ describe("Context detail", () => {
     expect(unmeasured.total).toBe(20_000);
   });
 
-  it("renders the parts and the tools that take the most, with a way back", () => {
+  it("renders the parts and the tools that take the most, to drop down under its row", () => {
     const el = toEl(api.overviewContextHtml({ usedTokens: 100_000, maxTokens: 500_000, percentage: 20 }, breakdown));
-    expect(el.querySelector("[data-overview-back]")).not.toBeNull();
+    expect(el.querySelector("[data-overview-back]")).toBeNull();
     expect(el.textContent).toContain("Instructions and tools");
     expect(el.textContent).toContain("Tool results");
     expect([...el.querySelectorAll(".overview-tool-name")].map((e) => e.textContent)).toEqual(["read_file", "bash"]);
@@ -198,5 +198,31 @@ describe("Contents, changes and files", () => {
     expect(el.querySelector('[data-ovf-line="1"] .ovf-code')!.textContent).toBe("line 1");
     expect(toEl(api.overviewFileHtml({ error: "That file is not one this chat can show" }, { path: ".env" })).textContent).toContain("not one this chat can show");
     expect(toEl(api.overviewFileHtml(null, { path: "a" })).textContent).toContain("Reading this file");
+  });
+});
+
+// 2026-12-11: Context, a background program and Contents opened on a screen of
+// their own; the owner wanted them to drop down under the row clicked.
+describe("dropdowns", () => {
+  const status = { usedTokens: 1000, maxTokens: 10_000, percentage: 10 };
+  it("draw a detail under its own row, the rest of the Overview still there", () => {
+    const el = toEl(api.overviewHtml({ context: status, asked: 2, processes: [{ id: "p1", command: "npm test" }, { id: "p2", command: "npm run dev" }],
+      open: { context: "<i>ctx-detail</i>", processId: "p2", process: "<i>proc-detail</i>" } }));
+    const ctxRow = el.querySelector("[data-overview-context]")!.closest(".overview-drop-row")!;
+    expect(ctxRow.classList.contains("open")).toBe(true);
+    expect(ctxRow.nextElementSibling!.className).toBe("overview-drop");
+    expect(ctxRow.nextElementSibling!.textContent).toBe("ctx-detail");
+    const p2 = el.querySelector('[data-overview-process="p2"]')!.closest(".overview-drop-row")!;
+    expect(p2.nextElementSibling!.textContent).toBe("proc-detail");
+    expect(el.querySelector('[data-overview-process="p1"]')!.closest(".overview-drop-row")!.classList.contains("open")).toBe(false);
+    expect(el.querySelector("[data-overview-contents]")!.closest(".overview-drop-row")!.classList.contains("open")).toBe(false);
+    expect(el.querySelectorAll(".overview-drop")).toHaveLength(2);
+    expect(el.textContent).toContain("Background");
+  });
+
+  it("are closed when nothing is open, each row with its chevron", () => {
+    const el = toEl(api.overviewHtml({ context: status, asked: 1, processes: [{ id: "p1", command: "x" }] }));
+    expect(el.querySelectorAll(".overview-drop")).toHaveLength(0);
+    expect(el.querySelectorAll(".overview-chevron")).toHaveLength(3);
   });
 });

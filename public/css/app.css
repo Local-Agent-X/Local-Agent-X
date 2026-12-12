@@ -1754,6 +1754,12 @@ body:not(.agents-panel-open) .side-panel-tab .agent-count,.side-panel-tab:not(.a
 .overview-dot{width:6px;height:6px;border-radius:50%;background:var(--accent);flex-shrink:0}
 .overview-bg-title{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 [data-overview-job],[data-overview-process],[data-overview-context],[data-overview-changes],[data-overview-contents]{cursor:pointer}
+.overview-chevron{display:inline-block;width:6px;height:6px;margin-left:8px;border-right:1.5px solid var(--muted);border-bottom:1.5px solid var(--muted);transform:rotate(-45deg);transition:transform .15s;vertical-align:middle;flex-shrink:0}
+.overview-drop-row.open .overview-chevron{transform:rotate(45deg)}
+.overview-drop-row .overview-row{align-items:center}
+.overview-drop{margin:8px -6px 4px;border:1px solid var(--border);border-radius:8px;background:var(--surface);max-height:420px;overflow:auto}
+.overview-drop .overview-section{padding:8px 12px}
+.overview-drop .overview-section:last-child{border-bottom:none}
 .overview-toc{display:flex;gap:8px;align-items:baseline;font-family:inherit}
 .overview-toc-text{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .msg-jumped .msg-body{outline:2px solid var(--accent);outline-offset:4px;border-radius:6px;transition:outline-color 1s}

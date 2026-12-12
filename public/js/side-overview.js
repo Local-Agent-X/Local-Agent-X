@@ -26,9 +26,9 @@ var OVERVIEW_DOCS_TTL_MS = 15000;
 // The documents a /greenfield project's owner reads first, in this order.
 var OVERVIEW_DOC_ORDER = ['spec/plan.md', 'spec/product.md', 'spec/constitution.md', 'spec/ledger.md', 'spec/build-state.md'];
 
-// `doc`, `process` ({ id, detail }), `context` ({ breakdown }) and `file`
-// ({ path, line, endLine, data }), `contents` (true): the detail
-// open in place of the Overview, at most one.
+// `doc` and `file` ({ path, line, endLine, data }) take the panel in place of
+// the Overview. `context` ({ breakdown }), `process` ({ id, detail }) and
+// `contents` (true) drop down under their row, each opened and closed by it.
 var overviewState = { chatId: '', docs: [], docsAt: 0, doc: null, process: null, context: null, file: null, contents: false, timer: 0, processes: [] };
 
 function overviewLabel(rec) {
@@ -60,6 +60,17 @@ function overviewSortDocs(docs) {
   return (docs || []).slice().sort(function (a, b) { return rank(a.path) - rank(b.path) || String(a.path).localeCompare(String(b.path)); });
 }
 
+// Pure: a row that drops its detail down under itself: `open` the detail's
+// HTML, or '' while closed. The chevron says which.
+function overviewDropHtml(rowHtml, open) {
+  return '<div class="overview-drop-row' + (open ? ' open' : '') + '">' + rowHtml + '</div>' +
+    (open ? '<div class="overview-drop">' + open + '</div>' : '');
+}
+
+function overviewChevron() {
+  return '<span class="overview-chevron" aria-hidden="true"></span>';
+}
+
 function overviewSection(label, body) {
   return '<div class="overview-section"><div class="overview-label">' + esc(label) + '</div>' + body + '</div>';
 }
@@ -70,9 +81,12 @@ function overviewProcessTitle(p) {
   return cmd.length > 70 ? cmd.slice(0, 69) + '…' : cmd;
 }
 
-// Pure: the Overview. `view` = { work, docs, context, processes }.
+// Pure: the Overview. `view` = { work, docs, context, processes, changes,
+// asked, open }; `open` = { context, contents, processId, process }: the HTML
+// of each detail dropped down, absent while closed.
 function overviewHtml(view) {
   var v = view || {};
+  var o = v.open || {};
   var w = v.work || { now: null, background: [] };
   var now = w.now
     ? '<div class="overview-open" data-overview-job="' + esc(w.now.id) + '" title="Open in Agents">' +
@@ -88,18 +102,19 @@ function overviewHtml(view) {
       }).join('')
     : '<div class="overview-muted">No plan or spec in this chat\'s project yet</div>';
   var c = v.context;
-  var context = '<div class="overview-open" data-overview-context title="What the context is spent on">' + (c && c.maxTokens
+  var context = overviewDropHtml('<div class="overview-open" data-overview-context title="What the context is spent on">' + (c && c.maxTokens
     ? '<div class="overview-row"><span>' + Math.round(c.percentage || 0) + '% used</span><span class="overview-muted">' +
-        esc(formatTokens(c.usedTokens || 0)) + ' / ' + esc(formatTokens(c.maxTokens)) + '</span></div>' +
+        esc(formatTokens(c.usedTokens || 0)) + ' / ' + esc(formatTokens(c.maxTokens)) + overviewChevron() + '</span></div>' +
       '<div class="overview-bar"><i style="width:' + Math.min(100, Math.max(0, Math.round(c.percentage || 0))) + '%"></i></div>'
-    : '<div class="overview-muted">Not measured yet</div>') + '</div>';
+    : '<div class="overview-row"><span class="overview-muted">Not measured yet</span>' + overviewChevron() + '</div>') + '</div>', o.context || '');
   var procs = (v.processes || []).map(function (p) { return { id: p.id, title: overviewProcessTitle(p), process: true }; });
   var bgAll = w.background.concat(procs);
   var bg = bgAll.length
     ? bgAll.slice(0, 8).map(function (b) {
         var attr = b.process ? 'data-overview-process' : 'data-overview-job';
-        var tip = b.process ? 'Open: the whole command, its output and Stop' : 'Open in Agents';
-        return '<div class="overview-row overview-open" ' + attr + '="' + esc(b.id) + '" title="' + esc(tip) + '"><span class="overview-dot"></span><span class="overview-bg-title">' + esc(b.title) + '</span></div>';
+        var tip = b.process ? 'Show the whole command, its output and Stop' : 'Open in Agents';
+        var row = '<div class="overview-row overview-open" ' + attr + '="' + esc(b.id) + '" title="' + esc(tip) + '"><span class="overview-dot"></span><span class="overview-bg-title">' + esc(b.title) + '</span>' + (b.process ? overviewChevron() : '') + '</div>';
+        return b.process ? overviewDropHtml(row, o.processId === b.id ? (o.process || '') : '') : row;
       }).join('')
     : '<div class="overview-muted">No background work</div>';
   // Every file the chat changed, one click from its diffs (chat-file-changes.js).
@@ -110,7 +125,7 @@ function overviewHtml(view) {
     : '<div class="overview-muted">No files changed yet</div>';
   var asked = Number(v.asked) || 0;
   var contents = asked
-    ? '<div class="overview-row overview-open" data-overview-contents title="Every message you sent here, to jump to"><span>' + asked + ' message' + (asked === 1 ? '' : 's') + ' from you</span></div>'
+    ? overviewDropHtml('<div class="overview-row overview-open" data-overview-contents title="Every message you sent here, to jump to"><span>' + asked + ' message' + (asked === 1 ? '' : 's') + ' from you</span>' + overviewChevron() + '</div>', o.contents || '')
     : '<div class="overview-muted">No messages yet</div>';
   return overviewSection('Now', now) + overviewSection('Contents', contents) + overviewSection('Plan and spec', docList) + overviewSection('Changed in this chat', changes) +
     overviewSection('Context', context) + overviewSection('Background', bg);
@@ -149,8 +164,8 @@ async function overviewLoadProcesses() {
 }
 
 function overviewRefresh() {
-  if (overviewState.process) { overviewLoadProcess(); return; }
-  if (overviewState.doc || overviewState.context || overviewState.file || overviewState.contents) return;
+  if (overviewState.doc || overviewState.file) return;
+  if (overviewState.process) overviewLoadProcess();
   overviewLoadProcesses().then(renderOverview);
 }
 
@@ -168,6 +183,8 @@ async function overviewLoadProcess() {
 }
 
 async function overviewOpenContext() {
+  overviewState.doc = null;
+  overviewState.file = null;
   var open = { breakdown: null };
   overviewState.context = open;
   renderOverview();
@@ -233,15 +250,22 @@ async function overviewOpenDoc(path) {
 function renderOverview() {
   var body = document.getElementById('overview-content');
   if (!body) return;
-  if (overviewState.doc) { body.innerHTML = overviewDocHtml(overviewState.doc); return; }
-  if (overviewState.process) { body.innerHTML = overviewProcessHtml(overviewState.process.detail, Date.now()); return; }
-  if (overviewState.contents) { body.innerHTML = overviewContentsHtml(overviewUserMessages()); return; }
-  if (overviewState.file) { body.innerHTML = overviewFileHtml(overviewState.file.data, overviewState.file); return; }
-  if (overviewState.context) { body.innerHTML = overviewContextHtml(window.lastContextStatus || null, overviewState.context.breakdown); return; }
+  if (overviewState.doc) { body._html = ''; body.innerHTML = overviewDocHtml(overviewState.doc); return; }
+  if (overviewState.file) { body._html = ''; body.innerHTML = overviewFileHtml(overviewState.file.data, overviewState.file); return; }
+  var st = overviewState;
+  var open = {
+    context: st.context ? overviewContextHtml(window.lastContextStatus || null, st.context.breakdown) : '',
+    contents: st.contents ? overviewContentsHtml(overviewUserMessages()) : '',
+    processId: st.process ? st.process.id : '',
+    process: st.process ? overviewProcessHtml(st.process.detail, Date.now()) : '',
+  };
   var feeds = typeof visibleAgentFeeds === 'function' ? visibleAgentFeeds() : (typeof agentFeedsData !== 'undefined' ? agentFeedsData : {});
   var files = typeof _chatChangeEvents === 'function' ? _chatChangeEvents() : [];
   var changes = { files: files.length, added: files.reduce(function (n, f) { return n + f.added; }, 0), removed: files.reduce(function (n, f) { return n + f.removed; }, 0) };
-  body.innerHTML = overviewHtml({ asked: document.querySelectorAll('#messages .msg.user').length, changes: changes, work: overviewWork(feeds, Date.now()), docs: overviewState.docs, context: window.lastContextStatus || null, processes: overviewChatId() === overviewState.chatId ? overviewState.processes : [] });
+  var html = overviewHtml({ open: open, asked: document.querySelectorAll('#messages .msg.user').length, changes: changes, work: overviewWork(feeds, Date.now()), docs: overviewState.docs, context: window.lastContextStatus || null, processes: overviewChatId() === overviewState.chatId ? overviewState.processes : [] });
+  // The 2-second refresh redraws only when something changed, so an open
+  // dropdown keeps its scroll and a selection in it survives.
+  if (body._html !== html) { body._html = html; body.innerHTML = html; }
 }
 
 // Pure: the document a live chat event asks to be opened, or ''.
@@ -305,8 +329,11 @@ if (typeof document !== 'undefined') {
     if (t.closest('[data-overview-back]')) { overviewCloseDetail(); renderOverview(); return; }
     var stop = t.closest('[data-overview-stop]');
     if (stop) { stop.disabled = true; overviewStopProcess(stop.getAttribute('data-overview-stop')); return; }
-    if (t.closest('[data-overview-context]')) { overviewOpenContext(); return; }
-    if (t.closest('[data-overview-contents]')) { overviewCloseDetail(); overviewState.contents = true; renderOverview(); return; }
+    if (t.closest('[data-overview-context]')) {
+      if (overviewState.context) { overviewState.context = null; renderOverview(); } else overviewOpenContext();
+      return;
+    }
+    if (t.closest('[data-overview-contents]')) { overviewState.contents = !overviewState.contents; renderOverview(); return; }
     var jump = t.closest('[data-overview-jump]');
     if (jump) {
       var msg = document.querySelectorAll('#messages .msg.user')[Number(jump.getAttribute('data-overview-jump'))];
@@ -316,10 +343,11 @@ if (typeof document !== 'undefined') {
     if (t.closest('[data-overview-changes]') && typeof openChatFileChanges === 'function') { openChatFileChanges(); return; }
     var proc = t.closest('[data-overview-process]');
     if (proc) {
-      overviewCloseDetail();
-      overviewState.process = { id: proc.getAttribute('data-overview-process'), detail: null };
+      var pid = proc.getAttribute('data-overview-process');
+      var same = overviewState.process && overviewState.process.id === pid;
+      overviewState.process = same ? null : { id: pid, detail: null };
       renderOverview();
-      overviewLoadProcess();
+      if (!same) overviewLoadProcess();
       return;
     }
     var job = t.closest('[data-overview-job]');

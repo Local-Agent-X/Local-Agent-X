@@ -1,7 +1,8 @@
 // ── Side panel: Overview details ──
 //
 // What opens when an Overview row is clicked (side-overview.js holds the
-// state, the fetching and the clicks):
+// state, the fetching and the clicks). Context, Background and Contents drop
+// down under their row; a file takes the panel, with the way back:
 //   Context     what the context is spent on: the instructions and tool list
 //               the request carries, the earlier-chat summary, the owner's
 //               messages, replies, tool calls and tool results, and the tools
@@ -56,15 +57,11 @@ function overviewContextParts(status, breakdown) {
 
 // Pure: the Context detail.
 function overviewContextHtml(status, breakdown) {
-  var head = overviewDetailHead('Context');
-  if (!breakdown) return head + '<div class="overview-section"><div class="overview-muted">Reading this chat&#8230;</div></div>';
+  if (!breakdown) return '<div class="overview-section"><div class="overview-muted">Reading this chat&#8230;</div></div>';
   var view = overviewContextParts(status, breakdown);
-  var s = status || {};
-  var summary = view.measured && s.maxTokens
-    ? '<div class="overview-row"><span>' + Math.round(s.percentage || 0) + '% used</span><span class="overview-muted">' +
-        esc(formatTokens(s.usedTokens)) + ' / ' + esc(formatTokens(s.maxTokens)) + '</span></div>' +
-      '<div class="overview-bar"><i style="width:' + Math.min(100, Math.max(0, Math.round(s.percentage || 0))) + '%"></i></div>'
-    : '<div class="overview-muted">Not measured yet: the split below is an estimate of the conversation alone</div>';
+  // The row this drops down from already shows the total used.
+  var summary = view.measured && (status || {}).maxTokens ? ''
+    : overviewSection('Used', '<div class="overview-muted">Not measured yet: the split below is an estimate of the conversation alone</div>');
   var rows = view.rows.length
     ? view.rows.map(function (r) {
         return '<div class="overview-part" title="' + esc(r.hint) + '">' +
@@ -80,7 +77,7 @@ function overviewContextHtml(status, breakdown) {
           '<span class="overview-muted">' + t.calls + (t.calls === 1 ? ' call' : ' calls') + ' · ' + esc(formatTokens(t.tokens)) + '</span></div>';
       }).join(''))
     : '';
-  return head + overviewSection('Used', summary) + overviewSection('Spent on', rows) + toolRows +
+  return summary + overviewSection('Spent on', rows) + toolRows +
     '<div class="overview-section"><div class="overview-muted">The total is what the model last reported; the split is estimated from ' +
     (breakdown.messages || 0) + ' message' + (breakdown.messages === 1 ? '' : 's') + ' the model is sent. Older tool output may already be shortened.</div></div>';
 }
@@ -88,9 +85,8 @@ function overviewContextHtml(status, breakdown) {
 // Pure: one program's detail. `p` from the route, null while loading, or
 // { id, missing: true } once it is gone.
 function overviewProcessHtml(p, now) {
-  var head = overviewDetailHead('Background program');
-  if (!p) return head + '<div class="overview-section"><div class="overview-muted">Reading this program&#8230;</div></div>';
-  if (p.missing) return head + '<div class="overview-section"><div class="overview-muted">This program has ended and is no longer kept.</div></div>';
+  if (!p) return '<div class="overview-section"><div class="overview-muted">Reading this program&#8230;</div></div>';
+  if (p.missing) return '<div class="overview-section"><div class="overview-muted">This program has ended and is no longer kept.</div></div>';
   var done = p.exitedAt != null;
   var facts = [
     ['Running for', done ? '' : jobElapsedLabel(p.startedAt, 0, now)],
@@ -105,8 +101,7 @@ function overviewProcessHtml(p, now) {
   var out = function (label, text) {
     return text ? overviewSection(label, '<pre class="overview-output">' + esc(text) + '</pre>') : '';
   };
-  return head +
-    overviewSection('Command', '<pre class="overview-output overview-command">' + esc(p.command) + '</pre>' + facts + stop) +
+  return overviewSection('Command', '<pre class="overview-output overview-command">' + esc(p.command) + '</pre>' + facts + stop) +
     (out('Output, last lines', p.output) || overviewSection('Output', '<div class="overview-muted">Nothing printed yet</div>')) +
     out('Errors, last lines', p.errors) +
     (p.truncated ? '<div class="overview-section"><div class="overview-muted">Older output was dropped to keep memory bounded.</div></div>' : '');
@@ -140,9 +135,8 @@ function overviewFileHtml(f, req) {
 // last, each a jump to it. `items` = [{ index, text, time }]. A long chat had
 // no way to find a part of it but scrolling (2026-12-11).
 function overviewContentsHtml(items) {
-  var head = overviewDetailHead('Contents');
-  if (!items || !items.length) return head + '<div class="overview-section"><div class="overview-muted">No messages in this chat yet</div></div>';
-  return head + '<div class="overview-section">' + items.map(function (it) {
+  if (!items || !items.length) return '<div class="overview-section"><div class="overview-muted">No messages in this chat yet</div></div>';
+  return '<div class="overview-section">' + items.map(function (it) {
     var line = String(it.text || '').replace(/\s+/g, ' ').trim();
     return '<button type="button" class="overview-doc overview-toc" data-overview-jump="' + Number(it.index) + '" title="' + esc(line.slice(0, 400)) + '">' +
       '<span class="overview-toc-text">' + esc(line.slice(0, 140) || '(attachment)') + '</span>' +

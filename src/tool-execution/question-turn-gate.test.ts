@@ -1,0 +1,104 @@
+// A turn opened with a question answers it and changes nothing — enforced at
+// dispatch, so it holds whatever model runs the turn (2026-12-11: Opus, asked
+// whether an eval was running, edited the eval and started a test run).
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { PROVIDER_IDS } from "../providers/provider-ids.js";
+
+const ops = new Map<string, Record<string, unknown>>();
+const rows = new Map<string, Array<{ role: string; messageId: string; content: { text: string } }>>();
+
+vi.mock("../ops/op-store.js", () => ({ readOp: (id: string) => ops.get(id) ?? null }));
+vi.mock("../canonical-loop/index.js", () => ({ readOpMessages: (id: string) => rows.get(id) ?? [] }));
+
+const { questionTurnGate, answersAQuestion, allowedWhileAnswering } = await import("./question-turn-gate.js");
+const { createContext } = await import("./context.js");
+const { MID_TURN_TEXT_PREFIX } = await import("../canonical-loop/public/message-ids.js");
+type Security = Parameters<typeof createContext>[0]["security"];
+
+let seq = 0;
+function turn(task: string, extra: Record<string, unknown> = {}): string {
+  const id = `op-q-${++seq}`;
+  ops.set(id, { id, type: "chat_turn", lane: "interactive", task, ...extra });
+  rows.set(id, [{ role: "user", messageId: `um-${id}`, content: { text: task } }]);
+  return id;
+}
+
+function midTurn(opId: string, text: string) {
+  rows.get(opId)!.push({ role: "user", messageId: `inject-${opId}-${seq}`, content: { text: `${MID_TURN_TEXT_PREFIX}${text}` } });
+}
+
+function call(opId: string, name: string, args: Record<string, unknown> = {}) {
+  const ctx = createContext({
+    tc: { id: `tc-${++seq}`, name, arguments: JSON.stringify(args) },
+    toolMap: new Map(),
+    security: {} as Security,
+    operationId: opId,
+    callContext: "local",
+  });
+  ctx.args = args;
+  return { outcome: questionTurnGate(ctx), ctx };
+}
+
+beforeEach(() => { ops.clear(); rows.clear(); });
+
+describe("question-turn gate", () => {
+  it("refuses the edit, the shell and the background process the live turn made, on every provider", () => {
+    for (const provider of PROVIDER_IDS) {
+      const op = turn("so theres an eval running right now in the background?", { contextPack: { routing: { preferredProvider: provider } } });
+      for (const [name, args] of [
+        ["edit_lines", { path: "eval/scoreboard/run.mjs", start_line: 124, end_line: 124, new_string: "x" }],
+        ["bash", { command: "npx tsx eval/scoreboard/run.mjs --harnesses codex-cli" }],
+        ["process_start", { command: "npx vitest run" }],
+      ] as const) {
+        const { outcome, ctx } = call(op, name, args);
+        expect([provider, name, outcome.kind]).toEqual([provider, name, "halt"]);
+        expect(ctx.allowed).toBe(false);
+        expect(ctx.result?.metadata?.layer).toBe("question-turn");
+        expect(String(ctx.result?.content)).toContain("answer");
+      }
+    }
+  });
+
+  it("lets the turn read, check a process, lay out steps, ask, remember and close", () => {
+    const op = turn("is the eval still running?");
+    for (const name of ["read", "grep", "process_status", "update_plan", "ask_user", "memory_save", "wrap_up"]) {
+      expect([name, call(op, name, { path: "run.log" }).outcome.kind]).toEqual([name, "continue"]);
+    }
+  });
+
+  it("leaves a turn that asks for something done alone", () => {
+    const op = turn("can you re-run the codex rows of the eval?");
+    expect(call(op, "bash", { command: "npx tsx eval/scoreboard/run.mjs" }).outcome.kind).toBe("continue");
+  });
+
+  it("a mid-turn request lifts it; a mid-turn question does not", () => {
+    const op = turn("is the eval still running?");
+    midTurn(op, "how long is left?");
+    expect(answersAQuestion(op)).toBe(true);
+    midTurn(op, "ok, re-run the codex rows");
+    expect(answersAQuestion(op)).toBe(false);
+    expect(call(op, "bash", { command: "npx tsx eval/scoreboard/run.mjs" }).outcome.kind).toBe("continue");
+  });
+
+  it("a question asked mid-turn into a turn doing work never draws the line", () => {
+    const op = turn("fix the codex rows of the eval");
+    midTurn(op, "is it still running?");
+    expect(answersAQuestion(op)).toBe(false);
+  });
+
+  it("only a turn a person opened: background work and harness-written tasks are not asked", () => {
+    expect(answersAQuestion(turn("is it done?", { type: "agent_spawn", lane: "background" }))).toBe(false);
+    expect(answersAQuestion(turn("is it done?", { taskProvenance: "harness" }))).toBe(false);
+    expect(answersAQuestion(turn("is it done?", { taskProvenance: "agent" }))).toBe(false);
+    expect(answersAQuestion(turn("is it done?", { type: "voice_turn" }))).toBe(true);
+    expect(answersAQuestion(undefined)).toBe(false);
+    expect(answersAQuestion("op-missing")).toBe(false);
+  });
+
+  it("allowedWhileAnswering is plan mode's line plus the turn's own controls", () => {
+    expect(allowedWhileAnswering("read", { path: "x" })).toBe(true);
+    expect(allowedWhileAnswering("wrap_up", {})).toBe(true);
+    expect(allowedWhileAnswering("write", { path: "x", content: "y" })).toBe(false);
+    expect(allowedWhileAnswering("email_send", { to: "a@b.c" })).toBe(false);
+  });
+});

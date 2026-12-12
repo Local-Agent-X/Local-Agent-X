@@ -21,6 +21,19 @@ function step(opId: string, opts: { text?: string; calls?: number; type?: string
   return keepUserPostedMiddleware.afterToolExecution!(ctx) as { kind: string; message?: string; reason?: string };
 }
 
+/** A model call's context, as afterModelCall sees it (before tools run). */
+function modelStep(opId: string, opts: { text?: string; calls?: number; provider?: string } = {}) {
+  return makeCanonicalLoopContext({
+    op: { id: opId, type: "chat_turn", lane: "interactive" },
+    provider: opts.provider ?? "local",
+    assistantContent: opts.text ?? "",
+    toolCalls: Array.from({ length: opts.calls ?? 1 }, () => call),
+  });
+}
+
+const after = (ctx: ReturnType<typeof modelStep>) =>
+  keepUserPostedMiddleware.afterModelCall!(ctx) as { kind: string };
+
 beforeEach(() => { vi.useFakeTimers(); vi.setSystemTime(new Date("2026-12-10T21:10:00Z")); });
 afterEach(() => vi.useRealTimers());
 
@@ -74,6 +87,39 @@ describe("keep-user-posted", () => {
       const op = `op-posted-${++seq}`;
       for (let i = 0; i < 12; i++) expect(step(op, { type }).kind).toBe("skipped");
     }
+  });
+
+  // 2026-12-11: two notes, each answered with more tool calls and no word.
+  it("the step after a note runs no tools until it says something, on every provider", () => {
+    for (const provider of PROVIDER_IDS) {
+      const op = `op-posted-${++seq}`;
+      for (let i = 0; i < 8; i++) step(op, { provider });
+      const ctx = modelStep(op, { provider, calls: 2 });
+      const r = keepUserPostedMiddleware.afterModelCall!(ctx) as { kind: string; skipToolDispatch?: boolean; message?: string };
+      expect([provider, r.kind, r.skipToolDispatch]).toEqual([provider, "nudge", true]);
+      expect(r.message).toContain("were not run");
+      expect(ctx.toolCalls).toHaveLength(0);
+    }
+  });
+
+  it("holds back one step per note, then lets a silent model go rather than loop", () => {
+    const op = `op-posted-${++seq}`;
+    for (let i = 0; i < 8; i++) step(op);
+    expect(after(modelStep(op)).kind).toBe("nudge");
+    expect(after(modelStep(op)).kind).toBe("continue");
+  });
+
+  it("a step that writes the update keeps its calls", () => {
+    const op = `op-posted-${++seq}`;
+    for (let i = 0; i < 8; i++) step(op);
+    const ctx = modelStep(op, { text: "Merged the four branches; tests are still running.", calls: 1 });
+    expect(after(ctx).kind).toBe("continue");
+    expect(ctx.toolCalls).toHaveLength(1);
+  });
+
+  it("holds back nothing when no note is owed", () => {
+    const op = `op-posted-${++seq}`;
+    for (let i = 0; i < 5; i++) expect(after(modelStep(op)).kind).toBe("continue");
   });
 
   it("sits last in the stack, so a guard with evidence speaks first", () => {

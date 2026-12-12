@@ -122,6 +122,9 @@ export const USER_HINTS = {
   /** Plan mode is on — only read-only tools allowed. */
   planMode:
     "I'm in plan mode and can only read right now — say \"exit plan mode\" when you want me to start making changes.",
+  /** The turn answers a question (tool-execution/question-turn-gate.ts) — only reads allowed. */
+  questionTurn:
+    "You asked a question, so I'm answering it without changing anything. Say the word if you want me to go ahead and do it.",
   /** ENFORCED plan mode — only the user's Plan toggle lifts it, not the model. */
   planModeEnforced:
     "Plan mode is on — I can research and propose changes, but the Plan toggle has to be turned off before I can make any.",

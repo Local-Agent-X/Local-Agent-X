@@ -14,7 +14,7 @@ export const BLOCK_LAYERS = [
   "session-policy", "security", "rbac", "tool-policy", "threat", "arikernel", "approval",
   "tainted-shell", "hook", "circuit-breaker", "rate-limit",
   // The resolve phase and the runner.
-  "plan-mode", "protected-files", "autopilot", "sandbox", "heap-guard",
+  "plan-mode", "question-turn", "protected-files", "autopilot", "sandbox", "heap-guard",
   "side-effect-journal", "stale-read-guard", "learned-protocol-envelope",
   // Outbound gates (tool-execution/egress-gates.ts, browser/page-egress-taint.ts).
   "egress-guard", "egress-aggregate", "data-lineage", "canary",

@@ -17,6 +17,7 @@ import { getSessionForOp } from "../../ops/session-bridge.js";
 import { recordInjectRun } from "../../chat-ws/state.js";
 import { broadcastToSession } from "../../chat-ws/broadcast.js";
 import { createLogger } from "../../logger.js";
+import { MID_TURN_MESSAGE_PREFIX, MID_TURN_TEXT_PREFIX } from "../public/message-ids.js";
 
 const logger = createLogger("canonical-loop.turn-loop.inject-drain");
 
@@ -48,9 +49,9 @@ export function drainInjectsIntoTurn(op: Op, turnIdx: number): void {
     // does NOT say "this applies to the active task" — the user might
     // be redirecting, and biasing toward continuation would suppress
     // legitimate course corrections.
-    const framed = `[mid-turn user message] ${item.text}`;
+    const framed = `${MID_TURN_TEXT_PREFIX}${item.text}`;
     const row: OpMessageRow = {
-      messageId: `inject-${op.id}-${turnIdx}-${seqInTurn}-${randomUUID().slice(0, 6)}`,
+      messageId: `${MID_TURN_MESSAGE_PREFIX}${op.id}-${turnIdx}-${seqInTurn}-${randomUUID().slice(0, 6)}`,
       opId: op.id,
       turnIdx,
       seqInTurn,

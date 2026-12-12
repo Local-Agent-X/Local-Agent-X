@@ -24,6 +24,7 @@ import { cwdOf, isInternalArgKey, withoutInternalArgs } from "./internal-args.js
 import { outsideMessageOpensTurn } from "./unnamed-delete-gate.js";
 import { createLogger } from "../logger.js";
 import { DISCOVERY_TOOL } from "../tools/tier-tool-set.js";
+import { questionTurnGate } from "./question-turn-gate.js";
 
 const logger = createLogger("tool-execution.resolve");
 
@@ -309,6 +310,9 @@ export const resolvePhase: Phase = async (ctx) => {
     const result = blocked("BLOCKED: Plan mode is active. Only read-only tools are allowed.", { layer: "plan-mode", userHint: USER_HINTS.planMode, recovery: "Keep to read-only tools; call exit_plan_mode when you are ready to make changes." });
     return terminate(ctx, { rendered: "model", result, allowed: false });
   }
+  // A turn opened with a question draws much the same line (question-turn-gate.ts).
+  const asked = questionTurnGate(ctx);
+  if (asked.kind !== "continue") return asked;
 
   // Protected files: block writes/deletes to core engine files that would
   // brick the agent. Keyed on the write-action file family (ARI_ACTION_MAP:

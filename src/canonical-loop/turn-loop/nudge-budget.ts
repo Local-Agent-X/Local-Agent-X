@@ -49,9 +49,10 @@ const EXEMPT_REASONS = new Set(["adapter-retry"]);
  * writing a line. The pool's own contract is that steering stops when it isn't
  * working; the guards that decide it isn't working must be able to say so.
  *
- * keep-user-posted is bounded too (MAX_FIRES), and costs no model call: it
- * fires only after a turn that called tools, which the loop answers anyway.
- * In the pool, a long chat run's status notes would refuse the guards above.
+ * keep-user-posted is bounded too (MAX_FIRES): its note fires only after a turn
+ * that called tools, which the loop answers anyway, and the one step it may
+ * hold back for want of a word to the user is one per note. In the pool, a
+ * long chat run's status notes would refuse the guards above.
  */
 const SELF_BOUNDED_GUARDS = new Set(["budget-ladder", "loop-detection", KEEP_USER_POSTED]);
 

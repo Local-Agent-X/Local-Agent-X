@@ -14,6 +14,18 @@ export const SEEDED_HISTORY_PREFIX = "hist-";
 /** Prefix of the user message a turn was started with. */
 export const USER_MESSAGE_PREFIX = "um-";
 
+/** Prefix of a message the user sent while the turn was running
+ *  (../turn-loop/inject-drain.ts). */
+export const MID_TURN_MESSAGE_PREFIX = "inject-";
+
+/** What a mid-turn message's text opens with, ahead of the user's words. */
+export const MID_TURN_TEXT_PREFIX = "[mid-turn user message] ";
+
+/** A message the user sent while the turn was running. */
+export function isMidTurnMessageRow(messageId: string): boolean {
+  return messageId.startsWith(MID_TURN_MESSAGE_PREFIX);
+}
+
 /** A row replayed from the chat's history, not produced by this op. */
 export function isSeededHistoryRow(messageId: string): boolean {
   return messageId.startsWith(SEEDED_HISTORY_PREFIX);

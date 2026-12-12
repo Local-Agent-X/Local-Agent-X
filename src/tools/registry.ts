@@ -34,6 +34,8 @@ export interface RegistryEntry {
   mcpSource?: string;
   /** Hash-only identity of the executable implementation and its provenance. */
   implementationFingerprint: string;
+  /** Where the tool came from (module, plugin, MCP server), without its code. */
+  provenance: string;
   /** True only when a fresh execution worker can rebuild this exact tool from source. */
   workerReconstructible: boolean;
 }
@@ -93,6 +95,7 @@ export class UnifiedToolRegistry {
       toolClass: opts?.toolClass,
       mcpSource: opts?.mcpSource,
       implementationFingerprint: implementationFingerprintFor(tool, opts),
+      provenance: provenanceOf(opts),
       workerReconstructible: opts?.workerReconstructible === true,
     });
     return true;
@@ -223,13 +226,17 @@ export class UnifiedToolRegistry {
   }
 }
 
+/** A tool's provenance as registered: the code-free half of its fingerprint. */
+export function provenanceOf(opts?: RegisterOptions): string {
+  return `${opts?.sourceFingerprint ?? "registry-inline"}\n${opts?.mcpSource ?? ""}`;
+}
+
 export function implementationFingerprintFor(tool: ToolDefinition, opts?: RegisterOptions): string {
   const source = [
     tool.name,
     String(tool.execute),
     typeof tool.effect === "function" ? String(tool.effect) : JSON.stringify(tool.effect ?? null),
-    opts?.sourceFingerprint ?? "registry-inline",
-    opts?.mcpSource ?? "",
+    provenanceOf(opts),
   ].join("\n");
   return createHash("sha256").update(source).digest("hex");
 }

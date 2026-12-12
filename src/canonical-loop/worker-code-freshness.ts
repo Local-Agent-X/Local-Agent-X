@@ -16,10 +16,53 @@
  * in this process, whose code is the one its tools were fingerprinted from,
  * until LAX restarts.
  */
-import { statSync } from "node:fs";
+import { readFileSync, statSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { createLogger } from "../logger.js";
 
 const logger = createLogger("execution");
+
+/**
+ * The build this process runs: dist/.build-id, a hash of the compiled code
+ * written by scripts/bundle-server.mjs before it bundles the server. The
+ * bundled server and an unbundled worker child print the same function
+ * differently (renamed variables, no comments), so a tool's identity across
+ * the two is this id, not its code text (agent-runner/runtime-surface.ts).
+ *
+ * Null when there is no id to trust: running from source (no dist/ beside
+ * this module), or an id older than the code beside it (tsc ran again without
+ * the bundle step, so the id names an earlier build). Code text is then the
+ * same on both sides and is compared as before.
+ */
+export function readBuildId(
+  idPath: string,
+  codePath: string,
+  stat: (p: string) => number | null = mtimeOf,
+): string | null {
+  const idAt = stat(idPath);
+  const codeAt = stat(codePath);
+  if (idAt === null || codeAt === null || idAt < codeAt) return null;
+  try {
+    return readFileSync(idPath, "utf8").trim() || null;
+  } catch {
+    return null;
+  }
+}
+
+function mtimeOf(path: string): number | null {
+  try { return statSync(path).mtimeMs; } catch { return null; }
+}
+
+// Read once, when this module loads at boot: a rebuild later does not change
+// the code already in memory.
+const BUILD_ID = readBuildId(
+  fileURLToPath(new URL("../.build-id", import.meta.url)),
+  fileURLToPath(new URL("./process-worker-entry.js", import.meta.url)),
+);
+
+export function runningBuildId(): string | null {
+  return BUILD_ID;
+}
 
 function stampOf(path: string): string | null {
   try {

@@ -10,7 +10,7 @@ import { ThreatEngine } from "../../threat/threat-engine.js";
 import { loadToolPolicy, type ToolPolicy } from "../../tool-policy/index.js";
 import { TOOL_POLICIES } from "../../tool-policy/tool-policies.data.js";
 import { matchGlob } from "../../tool-policy/matchers.js";
-import { implementationFingerprintFor, unifiedRegistry } from "../../tools/registry.js";
+import { implementationFingerprintFor, provenanceOf, unifiedRegistry } from "../../tools/registry.js";
 import type { ServerEvent, ToolDefinition } from "../../types.js";
 import type { CallContext } from "../../tool-execution/context.js";
 import { installSessionWorkRoot, sessionWorkRootOf } from "../../workspace/paths.js";
@@ -22,6 +22,7 @@ import { descriptorOwnerSessionId } from "../provider-adapter-factory.js";
 import { bindDelegatedSessionLineage } from "../delegated-session-lineage.js";
 import type { CanonicalAgentOptions } from "./types.js";
 import { RuntimeSurfaceMismatchError, runtimeSurfaceMismatch } from "./runtime-surface-error.js";
+import { runningBuildId } from "../worker-code-freshness.js";
 
 /** The slice of CanonicalAgentOptions the durable surface actually captures.
  *  Narrowed so non-chat callers (delegated ops) can build a surface without
@@ -230,23 +231,37 @@ export function persistRuntimeSurface(
   });
 }
 
+/**
+ * A tool's identity, compared when a delegated run is rebuilt: in a worker
+ * child, or here after a restart. Its contract (name, description,
+ * parameters, flags, policy) and where it came from, plus the code it runs.
+ * Under a built LAX the code is named by the build id, never by the
+ * function's text: the bundled server and an unbundled worker print the same
+ * function differently, and comparing that text refused every worker
+ * (worker-code-freshness.ts). Running from source, both sides print the same
+ * text, and it is compared as before.
+ */
 export function toolFingerprint(tool: ToolDefinition): string {
   const registryEntry = unifiedRegistry.getEntry(tool.name);
-  const implementationFingerprint = implementationFingerprintFor(tool);
+  const registered = registryEntry?.tool === tool;
+  const build = runningBuildId();
   const policies = Object.entries(TOOL_POLICIES)
     .filter(([pattern]) => matchGlob(pattern, tool.name))
     .map(([pattern, policy]) => ({ pattern, policy }));
+  const code = build
+    ? { build, provenance: registered ? registryEntry.provenance : provenanceOf() }
+    : {
+      implementationFingerprint: implementationFingerprintFor(tool),
+      provenanceFingerprint: registered ? registryEntry.implementationFingerprint : implementationFingerprintFor(tool),
+    };
   const identity = {
     name: tool.name,
     description: tool.description,
     parameters: tool.parameters,
-    effect: typeof tool.effect === "function" ? String(tool.effect) : tool.effect,
+    effect: typeof tool.effect === "function" ? (build ? "function" : String(tool.effect)) : tool.effect,
     readOnly: tool.readOnly,
     concurrencySafe: tool.concurrencySafe,
-    implementationFingerprint,
-    provenanceFingerprint: registryEntry?.tool === tool
-      ? registryEntry.implementationFingerprint
-      : implementationFingerprint,
+    ...code,
     policies,
   };
   return hash(stableStringify(identity));

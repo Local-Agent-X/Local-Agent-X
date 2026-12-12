@@ -11,7 +11,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { BUNDLE_MARKER, bundleServer } from "../scripts/bundle-server.mjs";
+import { BUILD_ID_FILE, BUNDLE_MARKER, bundleServer, writeBuildId } from "../scripts/bundle-server.mjs";
 
 const dirs: string[] = [];
 afterEach(() => { for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true }); });
@@ -60,6 +60,27 @@ describe("bundle-server", () => {
       "lib/shared.js": `export const shared = 1;\n`,
     });
     await expect(bundleServer(dist)).rejects.toThrow(/lib\/waits\.js waits at load .* imports other LAX modules/);
+  });
+
+  // The bundle prints a tool's function differently from the unbundled file a
+  // worker child loads; a check comparing that text refused every worker from
+  // the bundled server (2026-12-03 to 12-12). Both sides read the build id.
+  it("stamps a build id the bundle does not change, though it changes the functions' text", async () => {
+    const tool = `export const tool = {\n  async execute(args) {\n    // what the tool does\n    return args.x;\n  },\n};\n`;
+    const dist = fakeDist({
+      "index.js": `import { tool } from "./lib/tool.js";\nimport { args } from "./lib/clash.js";\nconsole.log(JSON.stringify({ text: String(tool.execute), args }));\n`,
+      "lib/tool.js": tool,
+      "lib/clash.js": `export const args = 1;\n`,
+      "worker.js": `import { tool } from "./lib/tool.js";\nconsole.log(JSON.stringify({ text: String(tool.execute) }));\n`,
+    });
+    const workerText = JSON.parse(execFileSync(process.execPath, [join(dist, "worker.js")], { encoding: "utf8" })).text;
+    await bundleServer(dist);
+    const id = readFileSync(join(dist, BUILD_ID_FILE), "utf8").trim();
+    expect(id).toMatch(/^[a-f0-9]{64}$/);
+    expect(run(dist).text).not.toBe(workerText); // the cause, pinned
+    expect(writeBuildId(dist)).toBe(id); // the bundled entry is not part of the id
+    writeFileSync(join(dist, "lib", "tool.js"), tool.replace("args.x", "args.y"));
+    expect(writeBuildId(dist)).not.toBe(id); // a code change is a new build
   });
 
   it("leaves an entry that is already a bundle alone", async () => {

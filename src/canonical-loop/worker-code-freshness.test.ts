@@ -7,7 +7,7 @@ import { describe, it, expect } from "vitest";
 import { mkdtempSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { watchWorkerCode } from "./worker-code-freshness.js";
+import { readBuildId, watchWorkerCode } from "./worker-code-freshness.js";
 
 describe("worker code freshness", () => {
   it("is current until the worker entry is rewritten, then stays stale", () => {
@@ -25,5 +25,21 @@ describe("worker code freshness", () => {
 
   it("changes nothing when there is no entry to compare", () => {
     expect(watchWorkerCode(join(tmpdir(), "no-such-entry.js")).current()).toBe(true);
+  });
+
+  it("trusts a build id only when it is as new as the code beside it", () => {
+    const dir = mkdtempSync(join(tmpdir(), "lax-build-id-"));
+    const id = join(dir, ".build-id");
+    const code = join(dir, "process-worker-entry.js");
+    writeFileSync(id, "abc\n");
+    writeFileSync(code, "export {};\n");
+    utimesSync(code, new Date(1_000_000), new Date(1_000_000));
+    utimesSync(id, new Date(2_000_000), new Date(2_000_000));
+    expect(readBuildId(id, code)).toBe("abc");
+    // tsc ran again without the bundle step: the id names an earlier build.
+    utimesSync(code, new Date(3_000_000), new Date(3_000_000));
+    expect(readBuildId(id, code)).toBeNull();
+    expect(readBuildId(join(dir, "missing"), code)).toBeNull();
+    rmSync(dir, { recursive: true, force: true });
   });
 });

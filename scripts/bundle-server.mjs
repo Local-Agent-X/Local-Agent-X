@@ -31,8 +31,9 @@
  *
  * Usage: node scripts/bundle-server.mjs [distDir]
  */
-import { readFileSync, renameSync, rmSync } from "node:fs";
-import { relative, resolve, sep } from "node:path";
+import { createHash } from "node:crypto";
+import { readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { join, relative, resolve, sep } from "node:path";
 import { pathToFileURL } from "node:url";
 import { build, transform } from "esbuild";
 
@@ -116,12 +117,45 @@ function distPlugin(distDir, entry) {
   };
 }
 
+/** The file beside the bundle naming the build both the server and its workers run. */
+export const BUILD_ID_FILE = ".build-id";
+
+/**
+ * Stamp <distDir>/.build-id with a hash of the compiled code as tsc wrote it,
+ * before the bundle replaces index.js. A delegated worker (a child process)
+ * loads the unbundled files, and the bundle renames variables and drops
+ * comments, so the server and the worker print the same tool's function
+ * differently: a check comparing that text refused every worker from the
+ * bundled server (2026-12-03 to 12-12). Both read this one id instead
+ * (src/canonical-loop/worker-code-freshness.ts). index.js is left out: it is
+ * the bundle afterwards, and the bundle is built from the files hashed here.
+ */
+export function writeBuildId(distDir) {
+  const files = [];
+  const walk = (dir) => {
+    for (const e of readdirSync(dir, { withFileTypes: true })) {
+      const p = join(dir, e.name);
+      if (e.isDirectory()) walk(p);
+      else if (e.name.endsWith(".js")) files.push(toPosix(relative(distDir, p)));
+    }
+  };
+  walk(distDir);
+  const hash = createHash("sha256");
+  for (const rel of files.filter((f) => f !== "index.js").sort()) {
+    hash.update(`${rel}\0`).update(readFileSync(join(distDir, rel))).update("\0");
+  }
+  const id = hash.digest("hex");
+  writeFileSync(join(distDir, BUILD_ID_FILE), `${id}\n`);
+  return id;
+}
+
 /** Bundle <distDir>/index.js in place. Returns what it did, for the log. */
 export async function bundleServer(distDir) {
   const dir = resolve(distDir);
   const entry = resolve(dir, "index.js");
   const head = readFileSync(entry, "utf8").slice(0, BUNDLE_MARKER.length);
   if (head === BUNDLE_MARKER) return { skipped: true, modules: 0, kept: [] };
+  writeBuildId(dir);
   const { plugin, kept, bundled } = distPlugin(dir, entry);
   const out = `${entry}.bundle-tmp`;
   await build({

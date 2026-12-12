@@ -157,6 +157,32 @@ describe("loop-detection middleware — a stale repeat in a batch", () => {
   });
 });
 
+// ice-spill on qwen4 (scoreboard 2026-12-11): read_console at steps 7, 11 and
+// 29 with other calls between, so exact-repeat never saw two in a row.
+describe("loop-detection middleware — a read-only call that returns a known result", () => {
+  it("tells the model after the call comes back unchanged, on every lane", async () => {
+    for (const lane of ["interactive", "build"]) {
+      const op = opId();
+      const consoleCall = { tool: "browser", args: { action: "read_console" } };
+      const refusal = [{ content: "Console capture is not supported on the external-Chrome backend.", status: "ok" as const }];
+      const turns: Array<[typeof consoleCall, typeof refusal]> = [
+        [consoleCall, refusal],
+        [{ tool: "browser", args: { action: "screenshot" } }, [{ content: "image A", status: "ok" }]],
+        [consoleCall, refusal],
+      ];
+      const after: Array<{ kind: string; reason?: string; message?: string }> = [];
+      for (const [i, [call, results]] of turns.entries()) {
+        const ctx = ctxFor(op, lane, results, call, i + 1);
+        await loopDetectionMiddleware.afterModelCall!(ctx);
+        after.push(await loopDetectionMiddleware.afterToolExecution!(ctx) as { kind: string; reason?: string; message?: string });
+      }
+      expect(after.slice(0, 2).map((r) => r.kind), lane).toEqual(["continue", "continue"]);
+      expect(after[2], lane).toMatchObject({ kind: "nudge", reason: "known-result-repeat" });
+      expect(after[2].message).toContain('browser {"action":"read_console"} (same result as step 2)');
+    }
+  });
+});
+
 // One pivot per turn, whichever detector armed it. The ceiling guard in
 // afterToolExecution compares `lastPivotTurn` to the turn; a NON-cycle pivot
 // must stamp it too, or a pivot offered at beforeTurn is followed by a second

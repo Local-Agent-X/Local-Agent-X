@@ -122,7 +122,7 @@ export function createAgentTools(): ToolDefinition[] {
 
     {
       name: "agent_spawn",
-      compactDescription: "Start a worker on a task: kind (research, code, review, read-only) for a job, or agent (a named agent from agent_list) when the user names one. It reports back when done.",
+      compactDescription: "Start a worker on a task; it reports back when done.",
       description:
         "Start a worker on a task. It runs in the background and reports back when done; when every worker " +
         "this chat started has finished, the chat is woken with their reports. " +
@@ -135,10 +135,10 @@ export function createAgentTools(): ToolDefinition[] {
       parameters: {
         type: "object",
         properties: {
-          kind: { type: "string", enum: [...WORKER_KINDS], description: "The kind of worker for this job. Pass this or agent." },
-          agent: { type: "string", description: "A named agent: canonical id or role slug. Only when the user names one. Pass this or kind." },
+          kind: { type: "string", enum: [...WORKER_KINDS], description: "Pass this, or agent." },
+          agent: { type: "string", description: "Only an agent the user names: id or role slug." },
           task: { type: "string", description: "The task for the agent to perform" },
-          project_id: { type: "string", description: "Optional project id to scope the lookup + apply project tool gating" },
+          project_id: { type: "string", description: "Optional project id: scopes the lookup and the project's tool gating" },
           name_override: { type: "string", description: "Optional run-specific display name" },
           work_dir: {
             type: "string",

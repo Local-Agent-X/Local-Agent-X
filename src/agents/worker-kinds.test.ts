@@ -5,6 +5,7 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { WORKER_KINDS, invokeWorkerKind, workerKindDefinition, workerKindRefusal } from "./worker-kinds.js";
 import { WORKER_KITS } from "../tools/tool-kits.js";
+import { toolsTagged } from "../tool-registry.js";
 import { createAgentTools } from "./tools.js";
 import { registerAgentRunDriver, _resetAgentRunDriverForTest, type AgentRunDriverRequest } from "./runtime.js";
 import { Handler } from "../agency/handler.js";
@@ -20,13 +21,21 @@ const spawn = (args: Record<string, unknown>) =>
   createAgentTools().find((t) => t.name === "agent_spawn")!.execute(args, new AbortController().signal);
 
 describe("a worker kind", () => {
-  it("runs as its kit and its own brief, under its kind's name", () => {
+  it("runs as its kit and its own brief, under its kind's name; a kind with reach can search for it", () => {
     for (const kind of WORKER_KINDS) {
       const def = workerKindDefinition(kind);
+      const { tools, reach } = WORKER_KITS[kind];
       expect(def.role).toBe(kind);
-      expect(def.allowedTools).toEqual([...WORKER_KITS[kind].tools]);
+      expect(def.allowedTools).toEqual(reach.length > 0 ? [...tools, "tool_search"] : [...tools]);
+      for (const name of reach) expect(def.systemPrompt).toContain(name);
       expect(def.systemPrompt.length).toBeGreaterThan(40);
     }
+    expect(WORKER_KITS.code.reach).toContain("http_request");
+  });
+
+  it("no kind's reach holds a tool that starts or schedules other work", () => {
+    const forbidden = toolsTagged("delegation", "scheduling");
+    for (const kind of WORKER_KINDS) expect(WORKER_KITS[kind].reach.filter((n) => forbidden.includes(n)), kind).toEqual([]);
   });
 
   it("tells a code worker to stay on its branch, test, and remove its probes", () => {
@@ -47,8 +56,15 @@ describe("a worker kind", () => {
     expect(() => invokeWorkerKind("code", "x", {})).toThrow(/needs work_dir/);
   });
 
-  it("starts as a job run holding its kit, the shell's companions included", async () => {
+  it("starts as a job run holding its kit, with its reach on the request", async () => {
     let received: AgentRunDriverRequest | null = null;
+    registerAgentRunDriver(async (req) => { received = req; return { result: "", success: true }; });
+    invokeWorkerKind("code", "fix it", { workDir: "C:/proj" });
+    await until(() => received !== null);
+    expect(received!.toolReach).toEqual(WORKER_KITS.code.reach);
+    expect(received!.tools).toContain("tool_search");
+    _resetAgentRunDriverForTest();
+    received = null;
     registerAgentRunDriver(async (req) => { received = req; return { result: "", success: true }; });
     invokeWorkerKind("review", "check the branch", { parentSessionId: "chat-1" });
     await until(() => received !== null);

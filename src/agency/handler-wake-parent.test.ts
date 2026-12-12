@@ -52,6 +52,16 @@ describe("the chat that spawned workers hears when they are done", () => {
     expect(noted).toHaveLength(0);
   });
 
+  it("the open-steps gate's probe: a chat has workers running until its last one ends", () => {
+    const h = Handler.getInstance();
+    const a = h.attachExternalRun({ name: "w", role: "coder", task: "a", parentSessionId: CHAT }).agentId;
+    h.attachExternalRun({ name: "o", role: "orchestrator", task: "c", parentSessionId: "chat-other" });
+    expect(h.hasRunningWorkersFor(CHAT)).toBe(true);
+    expect(h.hasRunningWorkersFor("chat-none")).toBe(false);
+    h.finalizeExternalRun(a, { result: "done", success: true });
+    expect(h.hasRunningWorkersFor(CHAT)).toBe(false);
+  });
+
   it("only runs of the same chat count as siblings", () => {
     const run = (id: string, parentSessionId: string | undefined, status: FieldAgent["status"]) => ({ id, parentSessionId, status }) as FieldAgent;
     const done = run("x", CHAT, "succeeded");

@@ -67,6 +67,8 @@ export interface AgentRunDriverRequest {
   buildReviewer?: boolean;
   /** Mirrors InvokeOpts.jobRun. */
   jobRun?: boolean;
+  /** Mirrors InvokeOpts.toolReach. */
+  toolReach?: readonly string[];
   /** Mirrors InvokeOpts.delegation — forwarded so the op is stamped
    *  agent-authored with the delegating op's bans. */
   delegation?: TaskDelegation;

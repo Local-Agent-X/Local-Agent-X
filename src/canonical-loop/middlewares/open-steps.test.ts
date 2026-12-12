@@ -13,10 +13,6 @@ vi.mock("../../tools/task-tools.js", async (original) => ({
 vi.mock("../store.js", () => ({
   readOpTurns: vi.fn(() => []),
 }));
-vi.mock("../../agents/run-trace.js", () => ({ appendTraceEvent: vi.fn() }));
-// A finished worker's completion wakes its chat; nothing to wake here.
-vi.mock("../../agency/completion-queue.js", () => ({ enqueueCompletion: vi.fn() }));
-vi.mock("../../ops/op-report-wake.js", () => ({ wakeChatForEndedOp: vi.fn(), noteEndedOp: vi.fn() }));
 
 import {
   openStepsMiddleware,
@@ -26,6 +22,7 @@ import {
   clearEarnedDoneStateForOp,
   _resetEarnedDoneState,
 } from "./open-steps.js";
+import { registerRunningWorkersProbe } from "../../agency/running-workers.js";
 import type { Op } from "../../ops/types.js";
 import { getSessionForOp } from "../../ops/session-bridge.js";
 import { getOpenTasksForSession } from "../../tools/task-tools.js";
@@ -35,7 +32,6 @@ import { _resetOpLedgers } from "../instruction-ledger/ledger.js";
 import { makeCanonicalLoopContext, type CanonicalLoopContextOverrides } from "./ctx.test-helper.js";
 import { getMiddlewareState } from "./state.js";
 import { createVerifyGateState, noteVerifyEvidence, type VerifyGateState } from "../../agent-guards/index.js";
-import { Handler } from "../../agency/handler.js";
 
 const mockSession = vi.mocked(getSessionForOp);
 const mockOpenTasks = vi.mocked(getOpenTasksForSession);
@@ -117,13 +113,15 @@ describe("open-steps gate", () => {
   it("does not push while workers this chat spawned are still running, and pushes once they are done", async () => {
     mockSession.mockReturnValue("sess-workers");
     mockOpenTasks.mockReturnValue([{ id: "1", description: "Review worker branches" }]);
-    Handler.resetInstance();
-    const h = Handler.getInstance();
-    const { agentId } = h.attachExternalRun({ name: "w", role: "coder", task: "t", parentSessionId: "sess-workers" });
-    expect((await fire(worked())).kind).toBe("continue");
-    h.finalizeExternalRun(agentId, { result: "done", success: true });
-    expect((await fire(worked())).kind).toBe("nudge");
-    Handler.resetInstance();
+    let running = true;
+    registerRunningWorkersProbe((sessionId) => sessionId === "sess-workers" && running);
+    try {
+      expect((await fire(worked())).kind).toBe("continue");
+      running = false;
+      expect((await fire(worked())).kind).toBe("nudge");
+    } finally {
+      registerRunningWorkersProbe(() => false);
+    }
   });
 
   it("does not re-nudge the same open set twice (no-progress guard)", async () => {

@@ -1,6 +1,6 @@
 # Harness worker kinds
 
-Status: in progress, 2026-12-11. Chunks 1 and 2 built (the kits, the refusal test, agent_spawn by kind).
+Status: in progress, 2026-12-11. Chunks 1, 2 and 2b built (the kits, the refusal test, agent_spawn by kind, reach).
 
 ## Problem
 
@@ -136,9 +136,12 @@ mismatch at run time and only appends "Not available in this run".
    sends jobs to kinds. Not done: a turn cap per kind (the loop's progress
    checks already end a stuck run; a cap would also cut off a long one), and
    reach: a spawned run cannot load tools mid-run (tool-augmentation.ts
-   bounds the agent lane), so a kind holds only its `tools` until chunk 2b.
-2b. Reach: a kind's run may load the tools in its `reach` by tool_search,
-   and nothing else.
+   bounds the agent lane), so a kind held only its `tools` until chunk 2b.
+2b. Done: a kind's run carries its reach on its op (`routing.toolReach`),
+   and `canonical-loop/tool-augmentation.ts` admits those tools by tool_search
+   or by name, and nothing else; a spawned run with no reach still loads
+   nothing. A kind with a reach holds tool_search, and its brief names the
+   reach, since tool_search lists every match.
 3. `code` merge gate (decision 1): harness test run against the base, merge
    or keep, honest report. Then undo/redo of a merge (decision 2), then the
    opt-in review loop (decision 3).

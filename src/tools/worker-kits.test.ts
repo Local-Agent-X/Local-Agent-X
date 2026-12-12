@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import ts from "typescript";
 import { policyRowOf, toolsTagged } from "../tool-registry.js";
 import { CODING_KIT, WORKER_KITS, type WorkerKind } from "./tool-kits.js";
-import { unavailableToolsNamed } from "../canonical-loop/unavailable-tool-hint.js";
+import { unavailableToolsNamed } from "../canonical-loop/public/unavailable-tool-hint.js";
 
 // The modules whose refusals a run holding the shell can be given: the shell
 // policy and its detectors, the rm and delete gates, the secret routes, and

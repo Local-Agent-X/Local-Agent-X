@@ -191,16 +191,15 @@ export function createAgentTools(): ToolDefinition[] {
             workDir: typeof args.work_dir === "string" && args.work_dir.trim() ? args.work_dir : undefined,
             touches: Array.isArray(args.touches) ? args.touches.filter((p): p is string => typeof p === "string") : undefined,
             ...(picked ? { modelOverride: picked.pin } : {}),
-            // The task is this agent's words, not the user's: the run inherits
-            // the user's bans from the op calling us instead.
-            delegation: delegationFrom(
-              sessionFromArgs ?? "",
-              operationIdOf(args),
-            ),
           };
+          // The task is this agent's words, not the user's: the run inherits
+          // the user's bans from the op calling us instead.
+          const delegation = delegationFrom(sessionFromArgs ?? "", operationIdOf(args));
           const refusal = kind ? workerKindRefusal(kind, opts) : null;
           if (refusal) return err(refusal);
-          const ref = kind ? invokeWorkerKind(kind, task, opts) : invokeAgent(String(args.agent), task, opts);
+          const ref = kind
+            ? invokeWorkerKind(kind, task, { ...opts, delegation })
+            : invokeAgent(String(args.agent), task, { ...opts, delegation });
           // Lifecycle verification: invokeAgent void-fires runAgentViaDriver.
           // A crash during driver init (provider misconfig, missing
           // credentials, malformed system prompt) flips the FieldAgent to

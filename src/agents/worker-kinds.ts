@@ -62,15 +62,21 @@ const BRIEFS: Readonly<Record<WorkerKind, KindBrief>> = {
   },
 };
 
-/** The definition a kind runs as: its brief and its kit, no catalog entry. */
+/** The definition a kind runs as: its brief and its kit, no catalog entry.
+ *  A kind with a reach also holds tool_search, and its brief names what that
+ *  reach is: tool_search lists every match, and only the reach loads. */
 export function workerKindDefinition(kind: WorkerKind): AgentDefinition {
   const brief = BRIEFS[kind];
+  const { tools, reach } = WORKER_KITS[kind];
+  const reachLine = reach.length > 0
+    ? `\n\nWhen the job needs one of these, load it with tool_search by its exact name: ${reach.join(", ")}. No other tool can be loaded.`
+    : "";
   return {
     id: `kind-${kind}`,
     name: brief.name,
     role: kind,
-    systemPrompt: brief.prompt,
-    allowedTools: [...WORKER_KITS[kind].tools],
+    systemPrompt: brief.prompt + reachLine,
+    allowedTools: reach.length > 0 ? [...tools, "tool_search"] : [...tools],
     description: brief.description,
   };
 }
@@ -86,9 +92,9 @@ export function workerKindRefusal(kind: WorkerKind, opts: Pick<InvokeOpts, "work
 }
 
 /** Start a worker of `kind`. It is a job run: on no team, with its kit and
- *  the step list as its whole surface. */
+ *  the step list as its surface, and its reach loadable on demand. */
 export function invokeWorkerKind(kind: WorkerKind, task: string, opts: InvokeOpts): RunRef {
   const refusal = workerKindRefusal(kind, opts);
   if (refusal) throw new Error(refusal);
-  return invokeDefinition(workerKindDefinition(kind), task, { ...opts, jobRun: true });
+  return invokeDefinition(workerKindDefinition(kind), task, { ...opts, jobRun: true, toolReach: WORKER_KITS[kind].reach });
 }

@@ -98,6 +98,11 @@ export interface ContextPack {
      *  build's agents (op-types.ts ofAutonomousBuild), with its kit as its
      *  whole surface. */
     buildReviewer?: boolean;
+    /** Tools a bounded agent-lane run may load mid-run by tool_search or by
+     *  name, beyond what it started with: a worker kind's reach
+     *  (tools/tool-kits.ts WORKER_KITS). Nothing outside it is ever loaded
+     *  (canonical-loop/tool-augmentation.ts reachOf). */
+    toolReach?: string[];
   };
   /** Content-free prompt sizing captured before dispatch and persisted with the op. */
   promptTelemetry?: PromptTelemetry;

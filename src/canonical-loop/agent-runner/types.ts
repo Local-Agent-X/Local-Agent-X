@@ -93,6 +93,8 @@ export interface CanonicalAgentOptions extends AgentOptions {
   buildWorker?: boolean;
   /** A build's skeptic or break-it agent (ops/types.ts routing.buildReviewer). */
   buildReviewer?: boolean;
+  /** What the run may load mid-run beyond its tools (ops/types.ts routing.toolReach). */
+  toolReach?: readonly string[];
   /** Set when another agent wrote the userMessage (agent_spawn). Stamped as
    *  op.taskProvenance="agent" with the delegating op's bans inherited. */
   delegation?: TaskDelegation;

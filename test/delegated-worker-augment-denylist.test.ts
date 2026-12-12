@@ -76,7 +76,7 @@ afterEach(() => {
 
 /** A persisted delegated op record: the belt (lane + work root) augmentation
  *  reads is the op's own, durable on disk. */
-function persistOp(opId: string, lane: Op["lane"], workRoot?: string, buildWorker = false): void {
+function persistOp(opId: string, lane: Op["lane"], workRoot?: string, buildWorker = false, toolReach?: string[]): void {
   writeOp({
     id: opId,
     type: "freeform",
@@ -93,11 +93,41 @@ function persistOp(opId: string, lane: Op["lane"], workRoot?: string, buildWorke
       context: { recentTurns: [], referencedFiles: [], memoryHits: [], agentsRules: "" },
       capabilities: {},
       budget: { maxIterations: 1, maxTokens: 0, maxWallTimeMs: 1, maxSelfEditCalls: 0 },
-      routing: { lane, ...(workRoot ? { workRoot } : {}), ...(buildWorker ? { buildWorker: true } : {}) },
+      routing: { lane, ...(workRoot ? { workRoot } : {}), ...(buildWorker ? { buildWorker: true } : {}), ...(toolReach ? { toolReach } : {}) },
       secrets: { allowed: [] },
     },
   });
 }
+
+// A worker kind (agents/worker-kinds.ts) runs on the agent lane, bounded to its
+// kit, and may load its reach and nothing else.
+describe("a spawned agent's reach", () => {
+  it("loads a tool its op names as reach, by search and by name, and nothing else", () => {
+    registerAll(["http_request", "presentation", "op_submit_async", "fake_read_only"]);
+    const opId = "op_agent_kind_reach_0001";
+    ops.push(opId);
+    persistOp(opId, "agent", undefined, false, ["http_request", "presentation"]);
+    const toolMap = new Map<string, ToolDefinition>();
+
+    augmentFromToolSearch(toolSearchResult(["http_request", "op_submit_async", "fake_read_only"]), opId, toolMap, undefined, "delegated");
+    expect([...toolMap.keys()]).toEqual(["http_request"]);
+    expect(canCallByName("presentation", opId, toolMap, "delegated")).toBe(true);
+    expect(augmentByName("presentation", opId, toolMap, undefined, "delegated")).toBe(true);
+    expect(canCallByName("fake_read_only", opId, toolMap, "delegated")).toBe(false);
+    expect(augmentByName("op_submit_async", opId, toolMap, undefined, "delegated")).toBe(false);
+  });
+
+  it("a spawned agent with no reach loads nothing", () => {
+    registerAll(["http_request", "fake_read_only"]);
+    const opId = "op_agent_no_reach_0001";
+    ops.push(opId);
+    persistOp(opId, "agent");
+    const toolMap = new Map<string, ToolDefinition>();
+
+    augmentFromToolSearch(toolSearchResult(["http_request", "fake_read_only"]), opId, toolMap, undefined, "delegated");
+    expect(toolMap.size).toBe(0);
+  });
+});
 
 describe("augmentFromToolSearch delegated denylist", () => {
   // A denied tool (op_submit_async — unbounded fan-out) and a benign

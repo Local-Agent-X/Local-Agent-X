@@ -286,6 +286,9 @@ export interface InvokeOpts {
    *  worker or reviewer). It is on no team: it starts without the issue, team
    *  and project-brief tools every other spawned agent carries. */
   jobRun?: boolean;
+  /** Tools the run may load mid-run beyond its own (a worker kind's reach,
+   *  tools/tool-kits.ts WORKER_KITS). Without it a spawned run loads nothing. */
+  toolReach?: readonly string[];
   /** Set when another AGENT wrote `task` (the agent_spawn tool): the
    *  delegating op and the user's bans recorded on it. The op is stamped
    *  taskProvenance="agent" and inherits those bans instead of having the

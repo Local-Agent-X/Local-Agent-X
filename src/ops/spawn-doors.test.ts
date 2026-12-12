@@ -21,6 +21,7 @@ const DOORS = ["invokeAgent", "invokeDefinition", "runAgentViaCanonical", "start
  *  or the app's, never work a turn someone else started hands on. */
 const OWNER_OR_APP_ONLY: Readonly<Record<string, string>> = {
   "src/agents/invoke.ts invokeDefinition": "invokeAgent passes its caller's opts through, delegation included",
+  "src/agents/worker-kinds.ts invokeDefinition": "invokeWorkerKind passes its caller's opts through, delegation included",
   "src/agents/job-triggers.ts startPersonalAgentRun": "a personal agent's job firing on its trigger: a job only the owner sets up (agent_change is changesApp)",
   "src/agents/scheduled-run.ts startPersonalAgentRun": "a schedule firing: only the owner schedules work (schedulesWork)",
   "src/agents/scheduled-run.ts invokeAgent": "a schedule firing: only the owner schedules work (schedulesWork)",

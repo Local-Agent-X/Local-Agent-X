@@ -49,10 +49,11 @@ const logger = createLogger("canonical-loop.tool-augmentation");
 /** What a delegated caller may load, read from its op record (durable, so the
  *  answer is the same at augmentation as at spawn): a spawned agent (the
  *  agent lane) is BOUNDED — its template's allow-list is its whole surface,
- *  resolved in full when it started, so nothing is ever added; a delegated
+ *  resolved in full when it started, so nothing is added but the tools its
+ *  op names as its reach (a worker kind's, routing.toolReach); a delegated
  *  worker (the other lanes) widens freely except for its belt's denylist. */
 type CallerReach =
-  | { bounded: true }
+  | { bounded: true; reach: ReadonlySet<string>; sessionId: string | undefined }
   | { bounded: false; belt: DelegatedBelt | undefined; sessionId: string | undefined };
 
 function reachOf(opId: string, callContext: CallContext | undefined): CallerReach {
@@ -65,7 +66,7 @@ function reachOf(opId: string, callContext: CallContext | undefined): CallerReac
     // Bounded to its small kit, a worker told to test on the phone was refused
     // the phone tool and drove adb through the shell (2026-11-26).
     if (routing?.buildWorker && routing.workRoot) return { bounded: false, belt: { lane: "build", workRoot: routing.workRoot, buildWorker: true }, sessionId: op.sessionId };
-    return { bounded: true };
+    return { bounded: true, reach: new Set(routing?.toolReach ?? []), sessionId: op.sessionId };
   }
   return { bounded: false, belt: op ? { lane: op.lane, workRoot: routing?.workRoot } : undefined, sessionId: op?.sessionId };
 }
@@ -75,10 +76,10 @@ function reachOf(opId: string, callContext: CallContext | undefined): CallerReac
  *  (an in-editor chat does not spawn or steer workers), or refused in this
  *  call context by its own row (a scheduled job does not schedule jobs). */
 function deniedForCaller(name: string, callContext: CallContext | undefined, reach: CallerReach): boolean {
-  if (reach.bounded) return true;
+  if (reach.bounded && !reach.reach.has(name)) return true;
   if (hiddenForSession(name, reach.sessionId)) return true;
   if (callContext && deniedInContext(name, callContext)) return true;
-  return callContext === "delegated" && isDeniedForDelegatedWorker(name, reach.belt);
+  return !reach.bounded && callContext === "delegated" && isDeniedForDelegatedWorker(name, reach.belt);
 }
 
 /** Whether a call to `name` would run for this op: the tool is already offered, or it

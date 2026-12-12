@@ -47,6 +47,12 @@ async function npm(args: string, dir: string, opId: string, purpose: "worktree-d
 const npmCi = (dir: string, opId: string, purpose: "worktree-deps" | "base-deps", signal?: AbortSignal): Promise<InstallResult> =>
   npm("ci", dir, opId, purpose, signal);
 
+/** `npm ci` in a checkout of the owner's repo the harness made for itself
+ *  (the merge gate's checkout of the base), never one an agent works in. */
+export function installLockfileDependencies(dir: string, opId: string, signal?: AbortSignal): Promise<InstallResult> {
+  return npmCi(dir, opId, "base-deps", signal);
+}
+
 /**
  * Write a checkout's lockfile again from its package.json, installing nothing.
  * For the checkout parallel work merged into: two chunks that each added a

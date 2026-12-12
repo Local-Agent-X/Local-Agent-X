@@ -142,9 +142,18 @@ mismatch at run time and only appends "Not available in this run".
    or by name, and nothing else; a spawned run with no reach still loads
    nothing. A kind with a reach holds tool_search, and its brief names the
    reach, since tool_search lists every match.
-3. `code` merge gate (decision 1): harness test run against the base, merge
-   or keep, honest report. Then undo/redo of a merge (decision 2), then the
-   opt-in review loop (decision 3).
+3. Done: the `code` merge gate (decision 1, `src/agency/merge-gate.ts`). A
+   code worker's branch, with its base merged in, runs the project's tests
+   (vitest, jest, pytest, go, cargo per test; an `npm test` script as one
+   result); the base runs them in a checkout of its own, once per commit. The
+   branch merges only when no test that was not failing on the base fails on
+   it (a worker's own new failing test counts) and no passing test is gone;
+   a failure is confirmed by a second branch run, so a flaky test does not
+   keep it. No tests found, or a run that cannot finish, keeps the branch.
+   The result names what ran and what it did not cover. Open: a code worker
+   whose work_dir is not a git repository edits in place, with no branch to
+   gate.
+3b. Undo/redo of a merge (decision 2), then review by default (decision 3).
 4. Built-in template tool refresh (section 5), replacing the one-off
    migrations.
 5. Fold `op_submit_async`'s read-only lanes into kinds.

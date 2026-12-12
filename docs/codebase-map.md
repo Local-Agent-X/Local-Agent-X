@@ -13,7 +13,7 @@ code lines (comments and blank lines are free; tiers, not raw counts, so trivial
 *Oversized*: non-test files over 350 code lines and functions (`file#function`) over 100 of
 their own — the source-hygiene caps; each is held at its size in `.code-size-ratchet`.
 
-**Totals:** 84 top-level dirs · 84 live · 0 with no live importer · 2474 non-test source files · 49 oversized · 296 nearing the size cap.
+**Totals:** 84 top-level dirs · 84 live · 0 with no live importer · 2477 non-test source files · 49 oversized · 297 nearing the size cap.
 
 ## Live directories (by how wired-in they are)
 
@@ -22,7 +22,7 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/ops/` | 235 | 36 | XL | 1 |
 | `src/security/` | 202 | 69 | XL | 2 |
 | `src/tools/` | 188 | 284 | XL | 5 |
-| `src/tool-execution/` | 135 | 97 | XL | 2 |
+| `src/tool-execution/` | 136 | 97 | XL | 2 |
 | `src/session/` | 132 | 19 | L |  |
 | `src/canonical-loop/` | 107 | 320 | XL | 6 |
 | `src/workspace/` | 106 | 4 | M |  |
@@ -30,7 +30,7 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/providers/` | 90 | 31 | L | 1 |
 | `src/memory/` | 78 | 168 | XL | 1 |
 | `src/data-lineage/` | 70 | 12 | L |  |
-| `src/agency/` | 60 | 42 | XL |  |
+| `src/agency/` | 60 | 45 | XL |  |
 | `src/browser/` | 60 | 101 | XL | 4 |
 | `src/chat-ws/` | 60 | 25 | L |  |
 | `src/tool-policy/` | 53 | 22 | L |  |
@@ -386,6 +386,7 @@ job. Comments are free: never cut them to fit.
 - `src/memory/index-facts-mutate.ts` — 280+ code lines (cap 350)
 - `src/protocols/builder.ts` — 280+ code lines (cap 350)
 - `src/server/bootstrap-services.ts` — 280+ code lines (cap 350)
+- `src/server/handler-events.ts` — 280+ code lines (cap 350)
 - `src/test-suite.ts` — 280+ code lines (cap 350)
 - `src/tool-execution/pre-dispatch.ts` — 280+ code lines (cap 350)
 - `src/tools/build-app-spawn.ts` — 280+ code lines (cap 350)

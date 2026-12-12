@@ -69,6 +69,8 @@ export interface AgentRunDriverRequest {
   jobRun?: boolean;
   /** Mirrors InvokeOpts.toolReach. */
   toolReach?: readonly string[];
+  /** Mirrors InvokeOpts.mergeGate. */
+  mergeGate?: boolean;
   /** Mirrors InvokeOpts.delegation — forwarded so the op is stamped
    *  agent-authored with the delegating op's bans. */
   delegation?: TaskDelegation;

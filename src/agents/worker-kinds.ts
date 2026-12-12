@@ -38,7 +38,8 @@ const BRIEFS: Readonly<Record<WorkerKind, KindBrief>> = {
     prompt:
       "You are a code worker. Make the change the task asks for in the folder you were given; it is your own copy " +
       "of the project, on its own branch. Stay on that branch: do not create or switch branches, and do not merge " +
-      "anything; the harness takes your branch when you finish. Keep the change to the task. Run the tests that " +
+      "anything; when you finish, the harness runs the project's tests on your branch and on the base, and merges " +
+      "only if nothing that was not failing before fails now and no passing test is gone. Keep the change to the task. Run the tests that " +
       "cover what you changed (process_start for a suite that runs long), and never weaken a test to make it pass. " +
       "Remove probes and scratch files you made with delete_file before you finish. " +
       "In your report: the files you changed, the tests you ran and their result, and what you did not verify.",
@@ -96,5 +97,7 @@ export function workerKindRefusal(kind: WorkerKind, opts: Pick<InvokeOpts, "work
 export function invokeWorkerKind(kind: WorkerKind, task: string, opts: InvokeOpts): RunRef {
   const refusal = workerKindRefusal(kind, opts);
   if (refusal) throw new Error(refusal);
-  return invokeDefinition(workerKindDefinition(kind), task, { ...opts, jobRun: true, toolReach: WORKER_KITS[kind].reach });
+  return invokeDefinition(workerKindDefinition(kind), task, {
+    ...opts, jobRun: true, toolReach: WORKER_KITS[kind].reach, ...(kind === "code" ? { mergeGate: true } : {}),
+  });
 }

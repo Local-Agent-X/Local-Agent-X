@@ -176,6 +176,7 @@ export function invokeDefinition(
       buildReviewer: opts.buildReviewer,
       jobRun: opts.jobRun,
       toolReach: opts.toolReach,
+      mergeGate: opts.mergeGate,
       delegation: opts.delegation,
       priorMessages: opts.priorMessages,
       keepTranscript: opts.keepTranscript,

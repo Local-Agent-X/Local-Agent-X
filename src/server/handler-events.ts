@@ -85,10 +85,24 @@ function withTranscript<R extends { success: boolean }>(keep: boolean | undefine
 /** Merge a finished run's worktree back and say what happened in its feed.
  *  `mergeSuccess` false means work was left unmerged by a failure; a run that
  *  put its work on a branch of its own did what it was asked, and its result
- *  is prefixed with that branch (`branchNote`), not reported as a failure. */
-async function mergeBackRunWork(agentId: string): Promise<{ mergeSuccess: boolean; mergeFailure: string; branchNote: string }> {
+ *  is prefixed with that branch (`branchNote`), not reported as a failure.
+ *  With `gate` (a code worker), the harness's test run decides first
+ *  (agency/merge-gate.ts): a branch it keeps is not merged, and says why. */
+type MergeBack = { mergeSuccess: boolean; mergeFailure: string; branchNote: string; keptByGate?: true };
+async function mergeBackRunWork(agentId: string, gate?: { workRoot: string | null; opId: string; signal: AbortSignal }): Promise<MergeBack> {
   try {
-    const { mergeWorktree } = await import("../agency/worktree.js");
+    const { mergeWorktree, cleanupWorktree } = await import("../agency/worktree.js");
+    let tested = "";
+    if (gate) {
+      const { gateCodeMerge } = await import("../agency/merge-gate.js");
+      const verdict = await gateCodeMerge(agentId, gate.workRoot, gate.opId, gate.signal);
+      if (verdict && !verdict.merge) {
+        cleanupWorktree(agentId); // not merged: the folder goes, the branch stays
+        EventBus.getInstance().emit("handler:agent-output", { agentId, output: `[Kept on branch ${verdict.branch}, not merged: ${verdict.reason}]` });
+        return { mergeSuccess: false, mergeFailure: `kept on branch ${verdict.branch}: ${verdict.reason}`, branchNote: "", keptByGate: true };
+      }
+      if (verdict) tested = `[${verdict.note}]\n\n`;
+    }
     const mergeResult = mergeWorktree(agentId);
     const mergeFailure = !mergeResult.merged && mergeResult.error ? mergeResult.error : "";
     const mergeMsg = mergeResult.merged
@@ -96,15 +110,18 @@ async function mergeBackRunWork(agentId: string): Promise<{ mergeSuccess: boolea
       : mergeResult.keptOnBranch ? `[Kept on branch ${mergeResult.keptOnBranch}: ${mergeResult.error}]` : `[Merge failed: ${mergeResult.error}]`;
     EventBus.getInstance().emit("handler:agent-output", { agentId, output: mergeMsg });
     if (mergeResult.keptOnBranch) return { mergeSuccess: true, mergeFailure, branchNote: `[${mergeResult.files} changed file(s), ${mergeResult.error}]\n\n` };
-    return { mergeSuccess: mergeResult.merged || mergeResult.files === 0, mergeFailure, branchNote: "" };
+    return { mergeSuccess: mergeResult.merged || mergeResult.files === 0, mergeFailure, branchNote: mergeResult.merged ? tested : "" };
   } catch (e) {
     logger.warn(`[worktree] Merge error: ${(e as Error).message}`);
     return { mergeSuccess: false, mergeFailure: "", branchNote: "" };
   }
 }
 
-function unmergedResult(agentId: string, hasWorktree: boolean, mergeFailure: string, agentOutput: string, opId: string | undefined) {
-  const branchHint = hasWorktree ? `Run: git merge agent/${agentId}` : "File changes may be lost";
+function unmergedResult(agentId: string, hasWorktree: boolean, mergeFailure: string, agentOutput: string, opId: string | undefined, keptByGate?: true) {
+  // A branch the gate kept is broken by its tests: merging it by hand is the
+  // one thing not to suggest.
+  const branchHint = keptByGate ? `The work is on branch agent/${agentId}: fix it there before it can merge`
+    : hasWorktree ? `Run: git merge agent/${agentId}` : "File changes may be lost";
   return { result: `[Agent completed but its changes were not merged — ${mergeFailure || "merge failed"}. ${branchHint}]
 
 ${agentOutput}`, success: false, opId };
@@ -354,12 +371,13 @@ export function registerHandlerEvents(deps: {
       });
       if (agentResult?.messages) agentSession.messages.push(...agentResult.messages);
 
-      const { mergeSuccess, mergeFailure, branchNote } = worktreeInfo ? await mergeBackRunWork(agentId) : { mergeSuccess: true, mergeFailure: "", branchNote: "" };
+      const gate = req.mergeGate ? { workRoot: workspace.workRoot, opId: agentResult.opId ?? agentId, signal } : undefined;
+      const { mergeSuccess, mergeFailure, branchNote, keptByGate } = worktreeInfo ? await mergeBackRunWork(agentId, gate) : { mergeSuccess: true, mergeFailure: "", branchNote: "" } as MergeBack;
 
       const agentOutput = branchNote + extractAgentOutput(agentSession.messages);
       const opId = agentResult.opId;
       if (mergeSuccess) return withTranscript(req.keepTranscript, agentSession.messages, judgeFinishedRun(`${agentId} (${role})`, agentResult, agentOutput));
-      return unmergedResult(agentId, !!worktreeInfo, mergeFailure, agentOutput, opId);
+      return unmergedResult(agentId, !!worktreeInfo, mergeFailure, agentOutput, opId, keptByGate);
     } catch (e) {
       // The folder the task named couldn't be isolated: say exactly why — the
       // path is the spawner's own input — so it can pick another.

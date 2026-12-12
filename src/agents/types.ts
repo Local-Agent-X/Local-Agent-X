@@ -289,6 +289,9 @@ export interface InvokeOpts {
   /** Tools the run may load mid-run beyond its own (a worker kind's reach,
    *  tools/tool-kits.ts WORKER_KITS). Without it a spawned run loads nothing. */
   toolReach?: readonly string[];
+  /** The run's branch merges only when the harness's own test run finds
+   *  nothing newly failing (agency/merge-gate.ts); otherwise it is kept. */
+  mergeGate?: boolean;
   /** Set when another AGENT wrote `task` (the agent_spawn tool): the
    *  delegating op and the user's bans recorded on it. The op is stamped
    *  taskProvenance="agent" and inherits those bans instead of having the

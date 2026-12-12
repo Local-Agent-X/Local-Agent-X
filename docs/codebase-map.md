@@ -13,7 +13,7 @@ code lines (comments and blank lines are free; tiers, not raw counts, so trivial
 *Oversized*: non-test files over 350 code lines and functions (`file#function`) over 100 of
 their own — the source-hygiene caps; each is held at its size in `.code-size-ratchet`.
 
-**Totals:** 84 top-level dirs · 84 live · 0 with no live importer · 2487 non-test source files · 49 oversized · 297 nearing the size cap.
+**Totals:** 84 top-level dirs · 84 live · 0 with no live importer · 2488 non-test source files · 49 oversized · 297 nearing the size cap.
 
 ## Live directories (by how wired-in they are)
 
@@ -22,7 +22,7 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/ops/` | 236 | 36 | XL | 1 |
 | `src/security/` | 203 | 69 | XL | 2 |
 | `src/tools/` | 189 | 285 | XL | 5 |
-| `src/tool-execution/` | 136 | 99 | XL | 2 |
+| `src/tool-execution/` | 137 | 99 | XL | 2 |
 | `src/session/` | 132 | 19 | L |  |
 | `src/canonical-loop/` | 109 | 323 | XL | 6 |
 | `src/workspace/` | 106 | 4 | M |  |
@@ -30,7 +30,7 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/providers/` | 91 | 31 | L | 1 |
 | `src/memory/` | 79 | 168 | XL | 1 |
 | `src/data-lineage/` | 70 | 12 | L |  |
-| `src/agency/` | 61 | 48 | XL |  |
+| `src/agency/` | 61 | 49 | XL |  |
 | `src/browser/` | 60 | 101 | XL | 4 |
 | `src/chat-ws/` | 60 | 25 | L |  |
 | `src/tool-policy/` | 53 | 22 | L |  |
@@ -481,7 +481,6 @@ job. Comments are free: never cut them to fit.
 - `src/tools/web-fetch.ts#webFetchTool.execute` — 80+ own code lines (cap 100)
 - `src/update-extracted-validation.ts#validateExtractedUpdate` — 80+ own code lines (cap 100)
 - `src/voice/gpu-session.ts#createGpuSession` — 80+ own code lines (cap 100)
-- `src/agency/worktree-lifecycle.ts#mergeWorktree` — 70+ own code lines (cap 100)
 - `src/agent-guards/loop-detection.ts#noteToolResults` — 70+ own code lines (cap 100)
 - `src/agent-request/attachments.ts#processAttachments` — 70+ own code lines (cap 100)
 - `src/agents/escalation-core.ts#performEscalation` — 70+ own code lines (cap 100)
@@ -548,6 +547,7 @@ job. Comments are free: never cut them to fit.
 - `src/tools/process-session.ts#startSession` — 70+ own code lines (cap 100)
 - `src/tools/read-imports.ts#buildImportAppendix` — 70+ own code lines (cap 100)
 - `src/voice/tts-model-fetch.ts#doDownload` — 70+ own code lines (cap 100)
+- `src/agency/worktree-lifecycle.ts#mergeWorktree` — 60+ own code lines (cap 100)
 - `src/agent-request/prepare-request/tool-selection.ts#selectTools` — 60+ own code lines (cap 100)
 - `src/agents/invoke.ts#invokeDefinition` — 60+ own code lines (cap 100)
 - `src/auth/anthropic-login.ts#completeAnthropicCliOAuth` — 60+ own code lines (cap 100)

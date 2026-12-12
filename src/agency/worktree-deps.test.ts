@@ -63,6 +63,16 @@ describe("installWorktreeDependencies", () => {
     expect(block).toContain("ENOTFOUND");
     expect(block).toContain("Never link or copy the original repository's node_modules");
   });
+
+  // 2026-12-12: the merge gate's reason was three deprecation warnings, the error itself cut off.
+  it("gives npm's errors as the reason, never its warnings", async () => {
+    harness.result = { ok: false, status: "error", output: "npm warn deprecated a@1\nnpm ERR! code EBUSY\nnpm ERR! resource busy or locked\nnpm warn deprecated b@2\nnpm warn deprecated c@3" };
+    const block = await installWorktreeDependencies(worktree("warned", ["root"]), "agent-run-6");
+    expect(block).toContain("npm ERR! code EBUSY / npm ERR! resource busy or locked");
+    expect(block).not.toContain("deprecated");
+    harness.result = { ok: false, status: "running", output: "npm warn deprecated a@1" };
+    expect(await installWorktreeDependencies(worktree("only-warned", ["root"]), "agent-run-7")).toContain("npm ci ended with status running");
+  });
 });
 
 // The checkout a worktree merges back into: a chunk that added a package

@@ -28,7 +28,8 @@ describe("executeHarnessCommand", () => {
   it("runs the command through bashTool and audits it as allowed", async () => {
     const r = await executeHarnessCommand({ command: "npm run build", cwd: "/p", timeoutMs: 1000, purpose: "build-verify", opId: "op1" });
     expect(r).toEqual({ ok: true, status: "ok", output: "built" });
-    expect(execute).toHaveBeenCalledWith({ command: "npm run build", _cwd: "/p", _signal: undefined, timeout: 1000 });
+    // _runToEnd: never moved to the background (shell-handoff.ts); the caller reads the exit.
+    expect(execute).toHaveBeenCalledWith({ command: "npm run build", _cwd: "/p", _signal: undefined, timeout: 1000, _runToEnd: true });
     expect(record).toHaveBeenCalledWith(expect.objectContaining({ event: "harness_exec", decision: "allow", sessionId: "op1", reason: "build-verify: npm run build" }));
   });
 

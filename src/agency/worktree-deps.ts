@@ -41,7 +41,10 @@ async function npm(args: string, dir: string, opId: string, purpose: "worktree-d
   const { executeHarnessCommand } = await import("../tool-execution/harness-exec.js");
   const r = await executeHarnessCommand({ command: `npm ${args} --no-audit --no-fund`, cwd: dir, timeoutMs: INSTALL_TIMEOUT_MS, purpose, opId, signal });
   if (r.ok) return { ok: true };
-  return { ok: false, why: r.output.trim().split("\n").filter(Boolean).slice(-3).join(" / ").slice(0, 400) || r.status };
+  // npm's warnings (deprecations) say nothing about why it failed, and once
+  // filled the whole reason (2026-12-12); its errors and the rest stay.
+  const lines = r.output.trim().split("\n").map((l) => l.trim()).filter((l) => l && !/^npm warn\b/i.test(l));
+  return { ok: false, why: lines.slice(-3).join(" / ").slice(0, 400) || `npm ${args.split(" ")[0]} ended with status ${r.status}` };
 }
 
 const npmCi = (dir: string, opId: string, purpose: "worktree-deps" | "base-deps", signal?: AbortSignal): Promise<InstallResult> =>

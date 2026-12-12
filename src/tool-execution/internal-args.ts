@@ -97,6 +97,12 @@ export function onProgressOf(args: Args): ((message: string) => void) | undefine
 
 /** The working directory a shell or self_edit was anchored at: a worktree
  *  (enforce-policy.ts), an autopilot checkout, a work root (resolve-tool.ts). */
+/** A harness command (harness-exec.ts) that must run to its end in the call:
+ *  never moved to the background, by a sent message or by running long. */
+export function runsToEndOf(args: Args): boolean {
+  return args._runToEnd === true;
+}
+
 export function cwdOf(args: Args): string | undefined {
   return text(typeof args._cwd === "string" ? args._cwd.trim() : undefined);
 }

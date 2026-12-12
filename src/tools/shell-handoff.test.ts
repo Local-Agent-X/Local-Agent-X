@@ -113,6 +113,18 @@ describe("a command given a long timeout", () => {
     expect(session.stdout).toContain("second");
   }, 30_000);
 
+  // 2026-12-12: the merge gate's `npm ci` of the base was moved at two minutes,
+  // read as failed while it ran on, and every code worker's branch was kept.
+  it("never moves a harness command, which runs to its end and returns its exit", async () => {
+    _setLongRunHandoffMsForTest(700);
+    const cwd = mkdtempSync(join(tmpdir(), "lax-send-now-"));
+    dirs.push(cwd);
+    const result = await bashTool.execute({ command: twoLines(1500), timeout: 60_000, _cwd: cwd, _sessionId: "chat-long-run-h", _runToEnd: true });
+    expect(statusOf(result)).toBe("ok");
+    expect(result.content).toContain("second");
+    expect(result.metadata).not.toHaveProperty("moved_to_background");
+  }, 30_000);
+
   it("leaves a command on bash's default timeout alone: it ends as before", async () => {
     _setLongRunHandoffMsForTest(5_000);
     const result = await runBash("chat-long-run-2", twoLines(1500), 4_000); // timeout not past the threshold

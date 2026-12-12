@@ -65,7 +65,10 @@ export async function executeHarnessCommand(req: HarnessCommand): Promise<Harnes
     reason: `${req.purpose}: ${req.command}`,
     controlsApplied: ["HarnessExec", "KillSwitch"],
   });
-  const r = await bashTool.execute({ command: req.command, _cwd: req.cwd, timeout: req.timeoutMs }, req.signal);
+  // Run to the end: the caller reads the exit. Moved to the background after
+  // two minutes (shell-handoff.ts), a long install or test run read as failed
+  // while it kept running, and its folder could not be removed (2026-12-12).
+  const r = await bashTool.execute({ command: req.command, _cwd: req.cwd, timeout: req.timeoutMs, _runToEnd: true }, req.signal);
   // A lookup that found nothing reads as done to the model (shell-found-nothing.ts); a check needs exit 0.
   const status = r.metadata?.found_nothing ? "error" : statusOf(r);
   const exitCode = r.metadata?.exit_code;

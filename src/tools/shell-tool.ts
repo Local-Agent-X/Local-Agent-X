@@ -12,7 +12,7 @@ import { registerOwnedGroup } from "./owned-listeners.js";
 import { workspaceRoot } from "../config.js";
 import { resolveSecretEnv, secretEnvOf, secretEnvProgram, withheldOutputNote, type ResolvedSecretEnv, type SecretEnv } from "./shell-secret-env.js";
 import { inboxWithheldOutput } from "../inbox/producers.js";
-import { cwdOf, onEventOf, onProgressOf, sessionIdOf, toolCallIdOf } from "../tool-execution/internal-args.js";
+import { cwdOf, onEventOf, onProgressOf, runsToEndOf, sessionIdOf, toolCallIdOf } from "../tool-execution/internal-args.js";
 import { holdForSendNow, movedToBackgroundResult } from "./shell-handoff.js";
 import { vendorDriftHint } from "../protocols/vendor-drift.js";
 import { shellEmulatorHint } from "./android-tools/shell-emulator-hint.js";
@@ -287,10 +287,11 @@ export const bashTool: ToolDefinition = {
     }
 
     // A run scrubbed or withheld for a vault secret keeps its output rules by
-    // running to the end here; any other moves to the background when the
-    // user sends a message now, or once a command given a long timeout has
-    // run two minutes (shell-handoff.ts).
-    const sendNowHold = secrets ? null : holdForSendNow(sessionIdOf(args), { timeoutMs: timeout });
+    // running to the end here, and a harness command (runsToEndOf) because its
+    // caller reads the exit; any other moves to the background when the user
+    // sends a message now, or once a command given a long timeout has run two
+    // minutes (shell-handoff.ts).
+    const sendNowHold = secrets || runsToEndOf(args) ? null : holdForSendNow(sessionIdOf(args), { timeoutMs: timeout });
     try {
       // _cwd (worktree, set by enforce-policy) wins; otherwise the WORKSPACE —
       // the same anchor relative agent paths resolve against (workspace/paths.ts)

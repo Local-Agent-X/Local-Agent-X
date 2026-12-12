@@ -54,7 +54,7 @@ function midTurnMessages(operationId: string): string[] {
 
 /** True when this op is a turn a person opened with a question and has not
  *  since asked, mid-turn, for something to be done. */
-export function answersAQuestion(operationId: string | undefined): boolean {
+export function isQuestionOnlyTurn(operationId: string | undefined): boolean {
   if (!operationId) return false;
   let op: ReturnType<typeof readOp> = null;
   try { op = readOp(operationId); } catch { return false; /* unreadable op: not known to be a question */ }
@@ -77,7 +77,7 @@ export function allowedWhileAnswering(name: string, args: Record<string, unknown
 /** Refuse a call that would change something on a turn that answers a
  *  question. Called by the resolve phase, after plan mode. */
 export function questionTurnGate(ctx: ToolCallContext): PhaseOutcome {
-  if (allowedWhileAnswering(ctx.tc.name, ctx.args) || !answersAQuestion(ctx.operationId)) return CONTINUE;
+  if (allowedWhileAnswering(ctx.tc.name, ctx.args) || !isQuestionOnlyTurn(ctx.operationId)) return CONTINUE;
   logger.info(`[question-turn] ${ctx.tc.name} refused: the turn answers a question (op ${ctx.operationId})`);
   const result = blocked(
     "BLOCKED: The user asked a question, so this turn answers it and changes nothing: only reads are allowed. " +

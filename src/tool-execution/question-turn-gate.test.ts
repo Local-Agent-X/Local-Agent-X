@@ -10,7 +10,7 @@ const rows = new Map<string, Array<{ role: string; messageId: string; content: {
 vi.mock("../ops/op-store.js", () => ({ readOp: (id: string) => ops.get(id) ?? null }));
 vi.mock("../canonical-loop/index.js", () => ({ readOpMessages: (id: string) => rows.get(id) ?? [] }));
 
-const { questionTurnGate, answersAQuestion, allowedWhileAnswering } = await import("./question-turn-gate.js");
+const { questionTurnGate, isQuestionOnlyTurn, allowedWhileAnswering } = await import("./question-turn-gate.js");
 const { createContext } = await import("./context.js");
 const { MID_TURN_TEXT_PREFIX } = await import("../canonical-loop/public/message-ids.js");
 type Security = Parameters<typeof createContext>[0]["security"];
@@ -74,29 +74,29 @@ describe("question-turn gate", () => {
   it("a mid-turn request lifts it; a mid-turn question does not", () => {
     const op = turn("is the eval still running?");
     midTurn(op, "how long is left?");
-    expect(answersAQuestion(op)).toBe(true);
+    expect(isQuestionOnlyTurn(op)).toBe(true);
     midTurn(op, "ok, re-run the codex rows");
-    expect(answersAQuestion(op)).toBe(false);
+    expect(isQuestionOnlyTurn(op)).toBe(false);
     expect(call(op, "bash", { command: "npx tsx eval/scoreboard/run.mjs" }).outcome.kind).toBe("continue");
   });
 
   it("a question asked mid-turn into a turn doing work never draws the line", () => {
     const op = turn("fix the codex rows of the eval");
     midTurn(op, "is it still running?");
-    expect(answersAQuestion(op)).toBe(false);
+    expect(isQuestionOnlyTurn(op)).toBe(false);
   });
 
   it("only a turn a person opened: background work and harness-written tasks are not asked", () => {
-    expect(answersAQuestion(turn("is it done?", { type: "agent_spawn", lane: "background" }))).toBe(false);
-    expect(answersAQuestion(turn("is it done?", { taskProvenance: "harness" }))).toBe(false);
-    expect(answersAQuestion(turn("is it done?", { taskProvenance: "agent" }))).toBe(false);
-    expect(answersAQuestion(turn("is it done?", { type: "voice_turn" }))).toBe(true);
-    expect(answersAQuestion(undefined)).toBe(false);
-    expect(answersAQuestion("op-missing")).toBe(false);
+    expect(isQuestionOnlyTurn(turn("is it done?", { type: "agent_spawn", lane: "background" }))).toBe(false);
+    expect(isQuestionOnlyTurn(turn("is it done?", { taskProvenance: "harness" }))).toBe(false);
+    expect(isQuestionOnlyTurn(turn("is it done?", { taskProvenance: "agent" }))).toBe(false);
+    expect(isQuestionOnlyTurn(turn("is it done?", { type: "voice_turn" }))).toBe(true);
+    expect(isQuestionOnlyTurn(undefined)).toBe(false);
+    expect(isQuestionOnlyTurn("op-missing")).toBe(false);
     // An op read back with no task text (an older record): no question, and no throw in the resolve phase.
     const bare = turn("");
     delete ops.get(bare)!.task;
-    expect(answersAQuestion(bare)).toBe(false);
+    expect(isQuestionOnlyTurn(bare)).toBe(false);
     expect(call(bare, "bash", { command: "ls" }).outcome.kind).toBe("continue");
   });
 

@@ -17,7 +17,12 @@ const fixture = resolve("test/fixtures/side-effect-crash-worker.ts");
 // A test's own budget is the rounds of children it starts one after another:
 // the suite's default is one round and a half, and the restart-sweep test runs
 // three, so it timed out on a slow runner with every child inside its budget.
-const CHILD_TIMEOUT_MS = 10_000;
+// The limit is there to stop a hung child, not to time a healthy one: a child
+// whose tsx transform cache is cold (every CI runner) took over 10 s beside
+// the rest of the suite, and was killed mid-run with nothing wrong (two
+// concurrent children here: 4.9 s idle, about 8 s beside seven more runs with
+// a warm cache, killed at 10 s with a cold one).
+const CHILD_TIMEOUT_MS = 30_000;
 const rounds = (count: number): number => count * CHILD_TIMEOUT_MS + 5_000;
 let root: string;
 let ledger: string;

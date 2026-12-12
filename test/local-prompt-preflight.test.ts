@@ -8,7 +8,8 @@ let useCloudTarget = false;
 vi.mock("../src/config.js", () => ({
   getRuntimeConfig: () => ({ ollamaUrl: "http://127.0.0.1:11434" }),
 }));
-vi.mock("../src/local-runtimes/index.js", () => ({
+vi.mock("../src/local-runtimes/index.js", () => {
+  const mocked = {
   getLocalRuntimes: () => [{
     id: "ollama@127.0.0.1:11434",
     chatBaseUrl: "http://127.0.0.1:11434/v1",
@@ -29,7 +30,22 @@ vi.mock("../src/local-runtimes/index.js", () => ({
   }),
   refreshLocalRuntimes: vi.fn(),
   reprobeLocalModelWindow: vi.fn().mockResolvedValue(null),
-}));
+  };
+  return {
+    ...mocked,
+    // The real settle (local-runtimes/window-settle.ts, tested there) finds
+    // the runtime, sweeping once on a boot race; here it reads this mock.
+    settleLocalModelWindow: async (model: string) => {
+      let rt = mocked.getRuntimeForModel(model);
+      if (!rt && mocked.getLocalRuntimes() === null) {
+        await mocked.refreshLocalRuntimes();
+        rt = mocked.getRuntimeForModel(model);
+      }
+      if (rt) await mocked.reprobeLocalModelWindow(rt.chatBaseUrl, model);
+      return rt;
+    },
+  };
+});
 vi.mock("../src/ollama-cloud.js", () => ({
   isCloudModel: () => useCloudTarget,
   getCloudOllamaCallTarget: () => ({ baseURL: "https://cloud.example/v1", apiKey: "cloud" }),

@@ -25,7 +25,8 @@ let discoveredBackgroundModel: string | null = null;
 vi.mock("../src/config.js", () => ({
   getRuntimeConfig: () => ({ ollamaUrl: "http://127.0.0.1:11434" }),
 }));
-vi.mock("../src/local-runtimes/index.js", () => ({
+vi.mock("../src/local-runtimes/index.js", () => {
+  const mocked = {
   getLocalRuntimes: () => runtimes,
   pickCertifiedLocalClassifierTarget: () => {
     if (!certifiedBackgroundModel) return null;
@@ -65,7 +66,22 @@ vi.mock("../src/local-runtimes/index.js", () => ({
     return runtimes;
   }),
   reprobeLocalModelWindow: vi.fn().mockResolvedValue(null),
-}));
+  };
+  return {
+    ...mocked,
+    // The real settle (local-runtimes/window-settle.ts, tested there) finds
+    // the runtime, sweeping once on a boot race; here it reads this mock.
+    settleLocalModelWindow: async (model: string) => {
+      let rt = mocked.getRuntimeForModel(model);
+      if (!rt && mocked.getLocalRuntimes() === null) {
+        await mocked.refreshLocalRuntimes();
+        rt = mocked.getRuntimeForModel(model);
+      }
+      if (rt) await mocked.reprobeLocalModelWindow(rt.chatBaseUrl, model);
+      return rt;
+    },
+  };
+});
 // The config.ollamaUrl fallback holds the chat model resident, and the hold's
 // warm is a real POST /api/generate to 127.0.0.1:11434 — this file must never
 // reach the developer's live Ollama.

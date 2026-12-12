@@ -206,14 +206,17 @@ export function createWindow(): void {
 
   // Belt-and-suspenders: did-fail-load retry. If the real-app loadURL
   // ever fails (server hiccup mid-session, sleep/wake, restart), retry
-  // up to 90s instead of leaving the renderer on chrome-error.
+  // up to 90s instead of leaving the renderer on chrome-error. Only the
+  // window's own document counts: a frame inside the shell that fails (a pinned
+  // app whose folder is gone answers 404 with X-Frame-Options: DENY) leaves the
+  // shell standing, and reloading it would blank the window and drop the route.
   const LOAD_RETRY_DEADLINE_MS = 90_000;
   const LOAD_RETRY_DELAY_MS = 1_000;
   let retryPending = false;
   let retryStartedAt = 0;
 
-  mainWindow.webContents.on("did-fail-load", (_e, errorCode, _desc, validatedURL) => {
-    if (errorCode === -3) return;
+  mainWindow.webContents.on("did-fail-load", (_e, errorCode, _desc, validatedURL, isMainFrame) => {
+    if (!isMainFrame || errorCode === -3) return;
     if (validatedURL && !validatedURL.startsWith(serverOrigin)) return;
     if (retryPending) return;
     if (retryStartedAt === 0) retryStartedAt = Date.now();

@@ -125,6 +125,31 @@ describe("the main window", () => {
 		expect(mocks.openExternal).not.toHaveBeenCalled();
 	});
 
+	// did-fail-load fires for subframes too. A pinned app whose folder is gone
+	// fails inside #pin-iframe; reloading the window for it blanked the whole
+	// shell and dropped the user back on the home screen.
+	describe("when a load fails", () => {
+		const failLoad = (url: string, isMainFrame: boolean) =>
+			created[0].handlers.get("did-fail-load")?.({}, -27, "ERR_BLOCKED_BY_RESPONSE", url, isMainFrame);
+
+		beforeEach(() => { vi.useFakeTimers(); });
+		afterEach(() => { vi.useRealTimers(); });
+
+		it("leaves the shell alone when a frame inside it fails", () => {
+			created[0].loadURL.mockClear();
+			failLoad(`${ORIGIN}/apps/dino-todo/?_t=1`, false);
+			vi.advanceTimersByTime(5_000);
+			expect(created[0].loadURL).not.toHaveBeenCalled();
+		});
+
+		it("reloads the shell when the window's own document fails", () => {
+			created[0].loadURL.mockClear();
+			failLoad(`${ORIGIN}/?token=tok`, true);
+			vi.advanceTimersByTime(1_000);
+			expect(created[0].loadURL).toHaveBeenCalledWith(expect.stringContaining(ORIGIN));
+		});
+	});
+
 	it("hands an external site to the system browser", () => {
 		navigateMainWindow("https://evil.example/");
 		expect(mocks.openExternal).toHaveBeenCalledWith("https://evil.example/");

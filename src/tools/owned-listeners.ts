@@ -33,7 +33,7 @@
 import { execFile, execFileSync } from "node:child_process";
 import { readdirSync, readFileSync, readlinkSync, realpathSync } from "node:fs";
 import { promisify } from "node:util";
-import { msysParentLinks } from "../msys-process-links.js";
+import { msysParentLinks, msysParentLinksAsync } from "../msys-process-links.js";
 
 const execFileAsync = promisify(execFile);
 
@@ -200,20 +200,25 @@ function query(): OsTables {
  *  lived. /proc is read in place: it is fast. */
 async function queryAsync(): Promise<OsTables> {
 	if (process.platform === "win32") {
-		const { stdout } = await execFileAsync("powershell.exe", WIN_ARGS, QUERY_OPTS);
+		const [{ stdout }, links] = await Promise.all([execFileAsync("powershell.exe", WIN_ARGS, QUERY_OPTS), msysParentLinksAsync()]);
 		const table = parseWinTable(stdout);
-		return { listeners: table.listeners, procs: withParentLinks(table.procs, msysParentLinks()) };
+		return { listeners: table.listeners, procs: withParentLinks(table.procs, links) };
 	}
 	if (process.platform === "linux") return queryLinux();
 	const [lsof, ps] = await Promise.all([execFileAsync("lsof", LSOF_ARGS, QUERY_OPTS), execFileAsync("ps", PS_ARGS, QUERY_OPTS)]);
 	return { listeners: parseLsof(lsof.stdout), procs: parsePs(ps.stdout) };
 }
 
-let tables: { now: () => OsTables; later: () => Promise<OsTables> } = { now: query, later: queryAsync };
+/** `nowStartsNoProcess`: `now` reads the table in place (/proc) rather than
+ *  starting a program, so the server's thread may wait for it. */
+interface OsQueries { now: () => OsTables; later: () => Promise<OsTables>; nowStartsNoProcess: boolean }
+const REAL_QUERIES: OsQueries = { now: query, later: queryAsync, nowStartsNoProcess: process.platform === "linux" };
+let tables: OsQueries = REAL_QUERIES;
 
-/** Test seam: the OS queries (`undefined` restores the real ones). */
-export function _setOwnedListenerQueriesForTest(fake?: { now: () => OsTables; later: () => Promise<OsTables> }): void {
-	tables = fake ?? { now: query, later: queryAsync };
+/** Test seam: the OS queries (`undefined` restores the real ones). A fake's
+ *  `now` counts as starting a process unless it says otherwise. */
+export function _setOwnedListenerQueriesForTest(fake?: { now: () => OsTables; later: () => Promise<OsTables>; nowStartsNoProcess?: boolean }): void {
+	tables = fake ? { ...fake, nowStartsNoProcess: fake.nowStartsNoProcess ?? false } : REAL_QUERIES;
 	cache = null;
 	refreshing = null;
 }
@@ -253,21 +258,36 @@ function portsFrom(read: () => OsTables): Set<string> {
 	}
 }
 
+// How long a stale answer still stands for a synchronous caller while the
+// refresh it started runs: CACHE_MS plus the PowerShell and MSYS `ps` timeouts
+// (5 s each), so one refresh always lands before the answer runs out.
+const STALE_LIMIT_MS = 15_000;
+
 /**
  * Loopback ports currently held by a process_start session or its descendants.
- * Empty (and free) when no session is live; otherwise read from the OS at most
- * once per CACHE_MS. A query failure yields the empty set: no evidence, no port.
- * Synchronous for the security layer's decisions; the tool-call pipeline makes
- * it current first (ownedLoopbackPortsCurrent), so this reads the OS itself
- * only for a caller outside the pipeline that finds the answer stale.
+ * Empty (and free) when no session is live. A query failure yields the empty
+ * set: no evidence, no port. Synchronous for the security layer's decisions,
+ * and it never starts a process on the server's thread: the tool-call pipeline
+ * and canonicalFetch's loopback check make it current first
+ * (ownedLoopbackPortsCurrent); any other caller that finds it stale gets the
+ * last answer (up to STALE_LIMIT_MS old, then none) and starts the refresh.
+ *
+ * 2026-12-11: while an app backend LAX started ran, this read was live, and
+ * called synchronously from every MCP transport fetch it ran PowerShell once
+ * per CACHE_MS on the server's thread, 5-28 s per freeze on a loaded machine;
+ * every app backend request through the connector proxy timed out meanwhile.
  */
 export function ownedLoopbackPorts(): Set<string> {
 	if (nothingOwned()) return new Set();
 	if (fresh()) return cache!.ports;
-	const at = Date.now();
-	const ports = portsFrom(tables.now);
-	cache = { at, ports };
-	return ports;
+	if (tables.nowStartsNoProcess) {
+		const at = Date.now();
+		const ports = portsFrom(tables.now);
+		cache = { at, ports };
+		return ports;
+	}
+	void ownedLoopbackPortsCurrent();
+	return cache !== null && Date.now() - cache.at < STALE_LIMIT_MS ? cache.ports : new Set();
 }
 
 /**

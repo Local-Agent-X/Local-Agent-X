@@ -1,4 +1,4 @@
-import { describe, it, expect, afterEach } from "vitest";
+import { describe, it, expect, afterEach, vi } from "vitest";
 import {
   _setOwnedListenerQueriesForTest, linuxListeningPids, liveGroups, ownedLoopbackPorts, ownedLoopbackPortsCurrent, ownedUnixSockets, parseLsof, parseProcNetTcp,
   parseProcNetUnix, parseProcStat, parsePs, parseWinTable, portsOwnedBy, registerOwnedProcess, socketsOwnedBy, unregisterOwnedProcess,
@@ -133,8 +133,9 @@ describe("ownedLoopbackPortsCurrent — the OS is read without holding the serve
     registerOwnedProcess(OWNER + 1);
     release!();
     await pending;
-    ownedLoopbackPorts();
-    expect(syncReads).toBe(1);
+    expect(ownedLoopbackPorts().size).toBe(0);
+    expect(asyncReads).toBe(2);
+    expect(syncReads).toBe(0);
   });
 
   it("reads nothing when no process is owned, or when the answer is fresh", async () => {
@@ -153,6 +154,67 @@ describe("ownedLoopbackPortsCurrent — the OS is read without holding the serve
     await expect(ownedLoopbackPortsCurrent()).resolves.toBeUndefined();
     expect(ownedLoopbackPorts().size).toBe(0);
     expect(syncReads).toBe(0);
+  });
+});
+
+// 2026-12-11: every MCP transport fetch evaluated egress synchronously, and
+// while an app backend LAX started ran, that ran the PowerShell query on the
+// server's thread once per 3 s: 5-28 s freezes, and every request an app
+// backend got through the connector proxy timed out meanwhile.
+describe("ownedLoopbackPorts — a synchronous caller never starts a process", () => {
+  const OWNER = 525252;
+  const table = { listeners: [{ port: 2024, pid: 600 }], procs: [{ pid: 600, ppid: OWNER }] };
+  let syncReads = 0;
+  let asyncReads = 0;
+  const fake = (nowStartsNoProcess?: boolean) => ({
+    now: () => { syncReads++; return table; },
+    later: async () => { asyncReads++; return table; },
+    ...(nowStartsNoProcess === undefined ? {} : { nowStartsNoProcess }),
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    unregisterOwnedProcess(OWNER);
+    _setOwnedListenerQueriesForTest(undefined);
+    syncReads = 0;
+    asyncReads = 0;
+  });
+
+  it("with no answer yet: none, and the asynchronous read is started", async () => {
+    _setOwnedListenerQueriesForTest(fake());
+    registerOwnedProcess(OWNER);
+    expect(ownedLoopbackPorts().size).toBe(0);
+    expect(syncReads).toBe(0);
+    expect(asyncReads).toBe(1);
+    await ownedLoopbackPortsCurrent();
+    expect(ownedLoopbackPorts().has("2024")).toBe(true);
+    expect(syncReads).toBe(0);
+  });
+
+  it("serves a stale answer while the refresh it starts runs, and none once it is too old", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    let hang = false;
+    _setOwnedListenerQueriesForTest({
+      now: () => { syncReads++; return table; },
+      later: () => { asyncReads++; return hang ? new Promise<typeof table>(() => {}) : Promise.resolve(table); },
+    });
+    registerOwnedProcess(OWNER);
+    await ownedLoopbackPortsCurrent();
+    hang = true; // the OS is slow to answer from here on
+    vi.setSystemTime(Date.now() + 5_000);
+    expect(ownedLoopbackPorts().has("2024")).toBe(true);
+    expect(asyncReads).toBe(2);
+    vi.setSystemTime(Date.now() + 20_000);
+    expect(ownedLoopbackPorts().size).toBe(0);
+    expect(asyncReads).toBe(2); // callers share the one refresh still running
+    expect(syncReads).toBe(0);
+  });
+
+  it("reads in place where that starts no process (/proc)", () => {
+    _setOwnedListenerQueriesForTest(fake(true));
+    registerOwnedProcess(OWNER);
+    expect(ownedLoopbackPorts().has("2024")).toBe(true);
+    expect(syncReads).toBe(1);
+    expect(asyncReads).toBe(0);
   });
 });
 

@@ -11,6 +11,7 @@ import { reservedLoopbackPorts } from "../security/layer/security-config.js";
 import { isLocalOnlyMode } from "../local-only-policy.js";
 import { assertSendAllowed } from "../net/egress-send.js";
 import { fetchDeadline, type FetchDeadline } from "./fetch-deadline.js";
+import { ownedLoopbackPortsCurrent } from "./owned-listeners.js";
 import { onPinnedOrigin, pinnedOriginDispatcher, pinnedReachRefusal, type PinnedLookup, type PinnedOrigin } from "./web-egress-pinned-origin.js";
 
 /** Browser-like identity for agent web fetches. Many commerce/price sites
@@ -146,6 +147,9 @@ export async function assertLiteralIpEgressAllowed(url: string): Promise<void> {
     const { getRuntimeConfig } = await import("../config.js");
     selfPort = String(getRuntimeConfig().port);
   } catch {}
+  // A port a process the agent started holds is admitted on a current answer,
+  // read without holding the server's thread (owned-listeners.ts).
+  await ownedLoopbackPortsCurrent();
   const decision = evaluateEgressForUrl(url, selfPort);
   if (!decision.allowed) {
     throw new EgressRedirectBlocked(url, decision.reason, decision.action);

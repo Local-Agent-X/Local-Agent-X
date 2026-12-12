@@ -25,9 +25,13 @@
  * keeps that shell from replacing itself (KEEP_SHELL), so the pid the server
  * holds is the root MSYS reports.
  */
-import { execFileSync } from "node:child_process";
+import { execFile, execFileSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { promisify } from "node:util";
+
+const execFileAsync = promisify(execFile);
+const PS_OPTS = { encoding: "utf-8" as const, timeout: 5000, windowsHide: true };
 
 /** Appended to a command handed to Git Bash: with a command still to run
  *  after it, bash runs the last command of a script as a child instead of
@@ -67,9 +71,21 @@ export function parseMsysPs(out: string): Map<number, number> {
 export function msysParentLinks(): Map<number, number> {
   if (process.platform !== "win32" || psPath === null) return new Map();
   try {
-    return parseMsysPs(execFileSync(psPath, ["-e"], { encoding: "utf-8", timeout: 5000, windowsHide: true }));
+    return parseMsysPs(execFileSync(psPath, ["-e"], PS_OPTS));
   } catch {
     return new Map();
+  }
+}
+
+/** msysParentLinks without holding the server's thread while `ps` runs: on a
+ *  loaded machine it took seconds, and a caller on the server's thread (the
+ *  owned-port refresh, owned-listeners.ts) froze every request for that long. */
+export async function msysParentLinksAsync(): Promise<Map<number, number>> {
+  if (process.platform !== "win32" || psPath === null) return new Map();
+  try {
+    return parseMsysPs((await execFileAsync(psPath, ["-e"], PS_OPTS)).stdout);
+  } catch {
+    return new Map(); // as the synchronous read: no links is the table Windows already gives
   }
 }
 

@@ -26,6 +26,7 @@ import { registerChildSessionOwner, clearSessionOwner } from "../browser/session
 import { inheritSessionLineage } from "../canonical-loop/index.js";
 import { AgentWorkspaceError, provisionAgentWorkspace, releaseAgentWorkspace, type AgentWorkspace } from "../agency/agent-workspace.js";
 import { installWorktreeDependencies } from "../agency/worktree-deps.js";
+import type { MergeLanding } from "../agency/worktree-lifecycle.js";
 import { requiredPromptPlan } from "../context/system-prompt-builder.js";
 import { machineFactsText } from "../machine-facts/index.js";
 import { OP_TYPE } from "../ops/op-types.js";
@@ -88,8 +89,8 @@ function withTranscript<R extends { success: boolean }>(keep: boolean | undefine
  *  is prefixed with that branch (`branchNote`), not reported as a failure.
  *  With `gate` (a code worker), the harness's test run decides first
  *  (agency/merge-gate.ts): a branch it keeps is not merged, and says why. */
-type MergeBack = { mergeSuccess: boolean; mergeFailure: string; branchNote: string; keptByGate?: true };
-async function mergeBackRunWork(agentId: string, gate?: { workRoot: string | null; opId: string; signal: AbortSignal }): Promise<MergeBack> {
+type MergeBack = { mergeSuccess: boolean; mergeFailure: string; branchNote: string; keptByGate?: true; undoable?: true };
+async function mergeBackRunWork(agentId: string, label: string, gate?: { workRoot: string | null; opId: string; signal: AbortSignal }): Promise<MergeBack> {
   try {
     const { mergeWorktree, cleanupWorktree } = await import("../agency/worktree.js");
     let tested = "";
@@ -109,11 +110,27 @@ async function mergeBackRunWork(agentId: string, gate?: { workRoot: string | nul
       ? (mergeResult.files > 0 ? `[Merged ${mergeResult.files} files back to main${mergeResult.overlapNote ?? ""}]` : "[No file changes]")
       : mergeResult.keptOnBranch ? `[Kept on branch ${mergeResult.keptOnBranch}: ${mergeResult.error}]` : `[Merge failed: ${mergeResult.error}]`;
     EventBus.getInstance().emit("handler:agent-output", { agentId, output: mergeMsg });
+    const undoable = mergeResult.landed ? await recordUndoableMerge(agentId, mergeResult.landed, label) : false;
     if (mergeResult.keptOnBranch) return { mergeSuccess: true, mergeFailure, branchNote: `[${mergeResult.files} changed file(s), ${mergeResult.error}]\n\n` };
-    return { mergeSuccess: mergeResult.merged || mergeResult.files === 0, mergeFailure, branchNote: mergeResult.merged ? tested : "" };
+    return { mergeSuccess: mergeResult.merged || mergeResult.files === 0, mergeFailure, branchNote: mergeResult.merged ? tested + (undoable ? UNDO_NOTE : "") : "", ...(undoable ? { undoable: true } : {}) };
   } catch (e) {
     logger.warn(`[worktree] Merge error: ${(e as Error).message}`);
     return { mergeSuccess: false, mergeFailure: "", branchNote: "" };
+  }
+}
+
+/** What the chat can tell the owner about taking a merge back out. */
+const UNDO_NOTE = "[The owner can undo this merge, and redo it, from the worker's card or Settings → Worker merges; undo is a new commit, never a reset.]\n\n";
+
+/** Keep the merge so the owner can undo it from the worker's card (agency/merge-undo.ts). */
+async function recordUndoableMerge(agentId: string, landed: MergeLanding, label: string): Promise<boolean> {
+  try {
+    const { recordWorkerMerge } = await import("../agency/merge-ledger.js");
+    recordWorkerMerge(agentId, landed, label);
+    return true;
+  } catch (e) {
+    logger.warn(`[worktree] Merge of ${agentId} landed but could not be recorded for undo: ${(e as Error).message}`);
+    return false;
   }
 }
 
@@ -372,7 +389,9 @@ export function registerHandlerEvents(deps: {
       if (agentResult?.messages) agentSession.messages.push(...agentResult.messages);
 
       const gate = req.mergeGate ? { workRoot: workspace.workRoot, opId: agentResult.opId ?? agentId, signal } : undefined;
-      const { mergeSuccess, mergeFailure, branchNote, keptByGate } = worktreeInfo ? await mergeBackRunWork(agentId, gate) : { mergeSuccess: true, mergeFailure: "", branchNote: "" } as MergeBack;
+      const { mergeSuccess, mergeFailure, branchNote, keptByGate, undoable } = worktreeInfo ? await mergeBackRunWork(agentId, req.task, gate) : { mergeSuccess: true, mergeFailure: "", branchNote: "" } as MergeBack;
+      // The card keeps an Undo for the merge (agency/merge-undo.ts).
+      if (undoable) broadcastAll({ type: "agent-update", agentId, mergeUndo: "undo" });
 
       const agentOutput = branchNote + extractAgentOutput(agentSession.messages);
       const opId = agentResult.opId;

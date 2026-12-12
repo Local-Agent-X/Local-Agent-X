@@ -178,6 +178,10 @@ function updateAgentFeed(agentId, update) {
   if (update.name) existing.name = update.name;
   if (update.role) existing.role = update.role;
   if (update.resultUrl) existing.resultUrl = update.resultUrl;
+  if (update.mergeUndo && existing.mergeUndo !== update.mergeUndo) {
+    existing.mergeUndo = update.mergeUndo;
+    statusChanged = true; // the card's control swaps between Undo and Redo
+  }
   if (update.haltReason && existing.haltReason !== update.haltReason) {
     existing.haltReason = update.haltReason;
     statusChanged = true;

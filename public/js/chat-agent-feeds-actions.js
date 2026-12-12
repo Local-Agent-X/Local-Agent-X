@@ -96,6 +96,14 @@ async function onAgentStayInline(agentId) {
   }
 }
 
+// Undo a code worker's merge, or redo the undo (runMergeStepUI,
+// settings-rollback.js, names it and asks once); the card's control swaps.
+async function onAgentMergeStep(agentId) {
+  var action = await runMergeStepUI(agentId);
+  if (!action) return;
+  updateAgentFeed(agentId, { mergeUndo: action === 'undo' ? 'redo' : 'undo', output: '\n[' + (action === 'undo' ? 'Merge undone' : 'Merge redone') + ']' });
+}
+
 function onAgentDismiss(agentId) {
   // Pure UI hide — does NOT cancel/kill the underlying op. Use Cancel
   // (X-shaped circle) to actually kill the worker.
@@ -136,6 +144,7 @@ document.addEventListener('click', function(e) {
       case 'stayinline': onAgentStayInline(id); break;
       case 'cancel': onAgentCancel(id); break;
       case 'dismiss': onAgentDismiss(id); break;
+      case 'merge-step': onAgentMergeStep(id); break;
       case 'clear-finished': clearFinishedAgentFeeds(); break;
     }
     return;

@@ -39,5 +39,27 @@ export const handleRollbackRoutes: RouteHandler = async (method, url, req, res) 
     const result = await rewindToBeforeOp(sessionId, opId);
     json(result.ok ? 200 : 404, result); return true;
   }
+  if (method === "GET" && url.pathname === "/api/merges/list") {
+    const { listMergeRecords, mergeState } = await import("../../agency/merge-ledger.js");
+    json(200, { merges: listMergeRecords(20).map((m) => ({ ...m, state: mergeState(m) })) }); return true;
+  }
+  // Undo of a code worker's merge, and redo of the undo (agency/merge-undo.ts):
+  // `preview` names what the step does, or why it cannot run, for the card's
+  // one confirmation; `action` is the step the owner confirmed.
+  if (method === "POST" && url.pathname === "/api/merges/step") {
+    const { agentId, action, preview } = JSON.parse(await readBody(req));
+    if (typeof agentId !== "string" || !agentId) { json(400, { error: "agentId required" }); return true; }
+    const { previewMergeStep, runMergeStep } = await import("../../agency/merge-undo.js");
+    try {
+      if (preview === true) {
+        const step = previewMergeStep(agentId);
+        json(step ? 200 : 404, step ?? { error: "no merge of that worker is on record" }); return true;
+      }
+      if (action !== "undo" && action !== "redo") { json(400, { error: "action must be undo or redo" }); return true; }
+      json(200, { ok: true, ...runMergeStep(agentId, action) }); return true;
+    } catch (e) {
+      json(409, { ok: false, error: (e as Error).message }); return true;
+    }
+  }
   return false;
 };

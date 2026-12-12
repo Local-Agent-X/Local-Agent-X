@@ -79,13 +79,17 @@ export function createWorktree(agentId: string, repoDir?: string): { path: strin
   }
 }
 
+/** Where a merge put the work: the base moved from `before` to `after`
+ *  (merge-ledger.ts keeps it so the merge can be undone). */
+export interface MergeLanding { repoRoot: string; baseBranch: string; branch: string; before: string; after: string }
+
 /** Merge agent's changes back to the stored base branch. A conflict ends the
  *  merge with the branch kept, unless `resolveConflicts` settles every
  *  conflicted file by a rule of the caller's (worktree-merge-conflicts.ts). */
 export function mergeWorktree(
   agentId: string,
   opts: { resolveConflicts?: MergeConflictResolver } = {},
-): { merged: boolean; files: number; error?: string; overlaps?: MergeOverlap[]; overlapNote?: string; conflicted?: string[]; keptOnBranch?: string } {
+): { merged: boolean; files: number; error?: string; overlaps?: MergeOverlap[]; overlapNote?: string; conflicted?: string[]; keptOnBranch?: string; landed?: MergeLanding } {
   const wt = activeWorktrees.get(agentId);
   if (!wt) return { merged: false, files: 0, error: "No worktree found" };
   if (!ownsWorktree(wt)) {
@@ -168,7 +172,8 @@ export function mergeWorktree(
       noteMerged(mergeFacts, changed, overlaps);
       wt.mergedSuccessfully = true;
       cleanupWorktree(agentId);
-      return { merged: true, files: fileCount, ...(overlaps.length ? { overlaps, overlapNote: overlapSummary(overlaps) } : {}) };
+      const landed = { repoRoot: wt.repoRoot, baseBranch: wt.baseBranch, branch: wt.branch, before: baseSha, after: mergedHead };
+      return { merged: true, files: fileCount, landed, ...(overlaps.length ? { overlaps, overlapNote: overlapSummary(overlaps) } : {}) };
     } catch (mergeErr) {
       // Abort any half-finished worktree-side merge so the preserved agent
       // branch is left clean for the user to merge manually. If no merge was

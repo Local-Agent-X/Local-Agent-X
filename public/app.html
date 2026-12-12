@@ -1150,6 +1150,12 @@
           <button class="action-btn" id="rollback-refresh-btn" onclick="loadRollbackList()" style="margin-top:8px">Refresh</button>
         </div>
         <div class="section-card">
+          <div class="section-title">Worker merges</div>
+          <div class="section-desc">Work a worker merged into a project. Undo takes it out with a new commit, never by deleting history, and Redo puts it back. Undo is refused when later work changed the same files.</div>
+          <div id="merge-list" style="margin-top:8px;font-size:.78rem"></div>
+          <button class="action-btn" onclick="loadMergeList()" style="margin-top:8px">Refresh</button>
+        </div>
+        <div class="section-card">
           <div class="section-title">Run Traces</div>
           <div class="section-desc">Step-by-step activity log for each agent run. Click a run to expand its tool-call timeline.</div>
           <div id="run-traces-list" style="margin-top:8px;font-size:.78rem"></div>
@@ -1929,13 +1935,13 @@
 <!-- chat-agent-feeds split: render + actions before core so the core's
      _renderAgentFeedsList sees renderAgentCard and updateAgentFeed's
      control-button HTML references on*Agent handlers. -->
-<script src="/js/chat-agent-feeds-render.js?v=v6"></script>
+<script src="/js/chat-agent-feeds-render.js?v=v7"></script>
 <script src="/js/chat-agent-feeds-ambient.js?v=v2"></script>
 <script src="/js/chat-agent-feeds-jobs.js?v=v5"></script>
-<script src="/js/chat-agent-feeds-actions.js?v=v3"></script>
+<script src="/js/chat-agent-feeds-actions.js?v=v4"></script>
 <script src="/js/chat-agent-feeds-autoopen.js?v=v1"></script>
 <script src="/js/chat-agent-feeds-scope.js?v=v1"></script>
-<script src="/js/chat-agent-feeds.js?v=v14"></script>
+<script src="/js/chat-agent-feeds.js?v=v15"></script>
 <script src="/js/chat-agent-feeds-resize.js?v=v1"></script>
 <script src="/js/chat-agent-feeds-sync.js?v=v3"></script>
 <script src="/js/chat-agent-feeds-claims.js?v=v10"></script>
@@ -2012,7 +2018,7 @@
      renderBuildRunSummary. -->
 <script src="/js/chat-ws-handler-build-summary.js?v=v1"></script>
 <script src="/js/chat-ws-handler-bg-ops.js?v=v5"></script>
-<script src="/js/chat-ws-handler-misc.js?v=v13"></script>
+<script src="/js/chat-ws-handler-misc.js?v=v14"></script>
 <script src="/js/chat-message-echo.js?v=v2"></script>
 <script src="/js/chat-ws-handler-chat-events.js?v=v2"></script>
 <script src="/js/chat-ws-process-relay.js?v=v1"></script>
@@ -2076,7 +2082,7 @@
 <script src="/js/settings-tts.js?v=v1"></script>
 <script src="/js/settings-agent-sync.js?v=v2"></script>
 <script src="/js/settings-file-access.js?v=v2"></script>
-<script src="/js/settings-rollback.js?v=v3"></script>
+<script src="/js/settings-rollback.js?v=v4"></script>
 <script src="/js/settings-run-traces.js?v=v1"></script>
 <script src="/js/settings-audit-log.js?v=v1"></script>
 <script src="/js/settings-manual-reports.js?v=v1"></script>

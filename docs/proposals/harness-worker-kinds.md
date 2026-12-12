@@ -1,6 +1,6 @@
 # Harness worker kinds
 
-Status: in progress, 2026-12-11. Chunks 1, 2 and 2b built (the kits, the refusal test, agent_spawn by kind, reach).
+Status: in progress, 2026-12-12. Chunks 1, 2, 2b, 3 and 3b built (the kits, the refusal test, agent_spawn by kind, reach, the merge gate, undo/redo).
 
 ## Problem
 
@@ -153,7 +153,16 @@ mismatch at run time and only appends "Not available in this run".
    The result names what ran and what it did not cover. Open: a code worker
    whose work_dir is not a git repository edits in place, with no branch to
    gate.
-3b. Undo/redo of a merge (decision 2), then review by default (decision 3).
+3b. Done: undo/redo of a merge (decision 2). Every worker merge is recorded
+   (`src/agency/merge-ledger.ts`: the commit the base was on, the one it
+   moved to, the files). Undo is a new commit putting those files back as they
+   were; redo is another putting them back as merged (`merge-undo.ts`). Both
+   are refused, with the reason, when later work changed one of those files,
+   when the base no longer holds the merge, or when a checkout of it has
+   edits to them. The step is offered on the worker's card and in Settings →
+   Worker merges; its confirmation names the work, the file count, the time
+   and the files. The chat's result tells it the owner can undo the merge.
+3c. Review by default (decision 3).
 4. Built-in template tool refresh (section 5), replacing the one-off
    migrations.
 5. Fold `op_submit_async`'s read-only lanes into kinds.

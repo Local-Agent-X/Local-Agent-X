@@ -49,3 +49,12 @@ describe("POST /api/rollback/rewind", () => {
     expect((await call("GET", "/api/system-status")).handled).toBe(false);
   });
 });
+
+describe("POST /api/merges/step", () => {
+  it("needs the worker, a known merge, and undo or redo", async () => {
+    expect((await call("POST", "/api/merges/step", { preview: true })).status).toBe(400);
+    expect((await call("POST", "/api/merges/step", { agentId: "no-such-worker-merge", preview: true })).status).toBe(404);
+    expect((await call("POST", "/api/merges/step", { agentId: "no-such-worker-merge", action: "reset" })).status).toBe(400);
+    expect(await call("POST", "/api/merges/step", { agentId: "no-such-worker-merge", action: "undo" })).toMatchObject({ status: 409, json: { ok: false } });
+  });
+});

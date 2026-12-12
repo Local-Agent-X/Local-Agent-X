@@ -96,8 +96,14 @@ function isTerminalStatus(status) {
 // Terminal cards get NO controls. Pause/Redirect/Cancel against a finished op
 // cannot succeed: opRedirect returns not-running and the card's redirect input
 // would accept text, clear itself and look exactly like a delivered message.
-function renderAgentCardControls(safeId, status) {
-  if (isTerminalStatus(status)) return '';
+// A finished code worker whose merge can be undone keeps one control: Undo,
+// then Redo once undone (src/agency/merge-undo.ts).
+function renderAgentCardControls(safeId, status, mergeUndo) {
+  if (isTerminalStatus(status)) {
+    return mergeUndo === 'undo' || mergeUndo === 'redo'
+      ? '<button class="agent-ctrl-btn" data-agent-action="merge-step" data-agent-id="' + safeId + '">' + (mergeUndo === 'undo' ? 'Undo merge' : 'Redo merge') + '</button>'
+      : '';
+  }
   const paused = status === 'paused' || status === 'blocked' || status === 'stalled';
   return (paused
       ? '<button class="agent-ctrl-btn" data-agent-action="resume" data-agent-id="' + safeId + '">Resume</button>'
@@ -299,7 +305,7 @@ function renderAgentCard(agent) {
       '<span class="worker-token-count" style="font-variant-numeric:tabular-nums;font-family:var(--mono,monospace);font-size:.62rem;color:var(--muted,#888);white-space:nowrap;min-width:2.5em;text-align:right">' + esc(tokLabel) + '</span>' +
     '</div>' +
     '<div class="agent-feed-result-link" style="display:' + (agent.resultUrl ? 'block' : 'none') + ';padding:.4rem .55rem;font-size:.75rem;border-top:1px solid var(--border,#333)">' + (agent.resultUrl ? resultLinkHtml(agent.resultUrl) : '') + '</div>' +
-    '<div class="agent-feed-controls">' + renderAgentCardControls(safeId, status) + '</div>' +
+    '<div class="agent-feed-controls">' + renderAgentCardControls(safeId, status, agent.mergeUndo) + '</div>' +
     '<input class="agent-redirect-input" id="agent-redirect-' + safeId + '" data-agent-redirect="' + safeId + '" placeholder="New instructions..." />' +
   '</div>';
 }

@@ -30,6 +30,7 @@ import { auditDoneClaim, AUDIT_EVIDENCE_LIMIT } from "../../classifiers/done-cla
 import { collectDiffEvidence } from "./diff-evidence.js";
 import { locateNamedPath, pathsNamedIn, rootsNamedIn } from "./request-named-paths.js";
 import { createLogger } from "../../logger.js";
+import { readingNote, type ReadingNote } from "./decide-outcome-gate-contract.js";
 import type { Op } from "../../ops/types.js";
 
 const logger = createLogger("canonical-loop.spec-audit");
@@ -102,20 +103,25 @@ export function namedPathEvidence(
   return `FILES THE REQUEST NAMES, AS THEY ARE ON DISK NOW (however they were made):\n${lines.join("\n")}`;
 }
 
-function formatUnmetForAgent(unmet: string[]): string {
-  const rows = unmet.map((u, i) => `  ${i + 1}. ${u}`).join("\n");
-  return (
-    `STOP — before accepting "done", the harness re-read your ORIGINAL request with fresh eyes ` +
-    `against your actual changes (request + diff only, no conversation). These explicitly ` +
-    `requested items appear UNMET:\n\n${rows}\n\n` +
-    `For each item: if it is genuinely done, state exactly where; otherwise do it now. ` +
-    `Do not claim completion while an explicitly requested item is missing.`
-  );
+// What the auditor was shown is part of the note: outside a git repository it
+// reads the contents of the first few edited files, and on the 2026-12-11
+// scoreboard both of its findings were files it had not been shown ("no test
+// files are shown among the changes").
+function formatUnmetForAgent(unmet: string[]): ReadingNote {
+  return readingNote({
+    basis:
+      `A model re-read your original request with fresh eyes against the changes it was shown: ` +
+      `a git diff of the files you edited, or the contents of the first few where there is no ` +
+      `repository. It saw no conversation, no command you ran, and no file outside those.`,
+    finding:
+      `It lists these requested items as not visible in what it was shown:\n\n` +
+      unmet.map((u, i) => `  ${i + 1}. ${u}`).join("\n"),
+  });
 }
 
 export interface SpecAuditGateResult {
-  /** Formatted unmet-items block for the next turn's user message (empty if none). */
-  nudge: string;
+  /** The reading for the next turn's user message (empty if none). */
+  nudge: ReadingNote | "";
   /** True when the gate is suppressing this turn's terminal "done" for one retry. */
   shouldRetry: boolean;
   /** The audit reached the auditor: what spends its once-per-op chance. */

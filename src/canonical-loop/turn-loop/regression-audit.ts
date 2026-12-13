@@ -40,6 +40,7 @@ import { auditRegressionRisk, AUDIT_EVIDENCE_LIMIT } from "../../classifiers/reg
 import { resolveRegressionAuditProvider } from "../../providers/resolve-regression-audit-provider.js";
 import { cagedGit, collectDiffEvidence } from "./diff-evidence.js";
 import { createLogger } from "../../logger.js";
+import { readingNote, type ReadingNote } from "./decide-outcome-gate-contract.js";
 import type { Op } from "../../ops/types.js";
 
 const logger = createLogger("canonical-loop.regression-audit");
@@ -163,20 +164,24 @@ async function defaultCollectEvidence(absPaths: string[], signal?: AbortSignal):
   return consumers ? `${diff}\n\n${consumers}` : diff;
 }
 
-function formatFindingsForAgent(findings: string[]): string {
-  const rows = findings.map((f, i) => `  ${i + 1}. ${f}`).join("\n");
-  return (
-    `STOP — before accepting "done", a second fresh-eyes pass reviewed your ACTUAL DIFF ` +
-    `(no conversation, no rationale) for regressions the request never mentioned and your own ` +
-    `tests may not cover. It found:\n\n${rows}\n\n` +
-    `For each item: if it is a false alarm, say why with a concrete pointer; otherwise fix it now. ` +
-    `Do not claim completion while a real regression is unaddressed.`
-  );
+// Outside a git repository the auditor reads whole files, not a diff, so it
+// cannot tell what the op changed from what was already there: on the
+// 2026-12-11 scoreboard it reported the formatting of a function a rename had
+// not touched, and the model rewrote it.
+function formatFindingsForAgent(findings: string[]): ReadingNote {
+  return readingNote({
+    basis:
+      `A second fresh-eyes pass by a model read the changes it was shown (a git diff of the files ` +
+      `you edited, or their contents where there is no repository) for regressions the request ` +
+      `never mentioned. It saw no conversation and ran nothing, and where it read whole files it ` +
+      `could not tell your change from code that was already there.`,
+    finding: `It reports:\n\n` + findings.map((f, i) => `  ${i + 1}. ${f}`).join("\n"),
+  });
 }
 
 export interface RegressionAuditGateResult {
-  /** Formatted findings block for the next turn's user message (empty if none). */
-  nudge: string;
+  /** The reading for the next turn's user message (empty if none). */
+  nudge: ReadingNote | "";
   /** True when the gate is suppressing this turn's terminal "done" for one retry. */
   shouldRetry: boolean;
   /** The audit reached the auditor: what spends its once-per-op chance. */

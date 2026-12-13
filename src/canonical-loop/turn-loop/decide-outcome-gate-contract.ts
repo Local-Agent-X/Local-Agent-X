@@ -6,7 +6,8 @@
  * Pure extraction from decide-outcome-gates.ts, as decide-outcome-run-gates.ts
  * and empty-turn-termination.ts were from decide-outcome.ts.
  *
- * This is the LEAF of the gate module graph: it imports no gate and no table,
+ * This is the LEAF of the gate module graph: it imports no gate and no table
+ * (only nudges.js, the seam every gate's note is written through),
  * so the gate-definition modules can depend on it while decide-outcome-gates.ts
  * depends on THEM — no import cycle, and no gate object in TDZ if a definition
  * module is ever the entry point. decide-outcome-gates.ts re-exports every type
@@ -19,6 +20,7 @@ import type { Op } from "../../ops/types.js";
 import type { ToolCall } from "../contract-types.js";
 import type { GuardFire } from "./guard-fire.js";
 import type { GuardOutcome, ToolCallSummary } from "../types.js";
+import { appendNudgeAsUserMessage } from "./nudges.js";
 
 /** Everything a completion gate reads about the turn under decision. */
 export interface CompletionGateContext {
@@ -85,14 +87,99 @@ export interface CompletionGateOutput {
   reopenFire?: GuardFire;
 }
 
-/** A named completion gate. `evaluate` runs only while terminalReason is still
- *  "done" — the runner short-circuits the chain on the first reopen. */
-export interface CompletionGate {
-  name: string;
-  evaluate: (ctx: CompletionGateContext) => CompletionGateOutput | Promise<CompletionGateOutput>;
+/**
+ * What a gate's finding rests on. Every gate declares one, and the declaration
+ * decides what the gate is able to say.
+ *
+ *   observed  The harness ran or read something and the result needs no model
+ *             to interpret it: a compiler's exit, an error the page threw, a
+ *             tool result's status, the open-steps list, the inject queue.
+ *   inferred  A model stands between the work and the finding: it wrote the
+ *             check that ran, read the diff, or scored a screenshot. A check a
+ *             model wrote stays inferred when the harness executes it: the run
+ *             shows that the check and the code disagree, not which is wrong.
+ *
+ * An observed gate writes its own note. An inferred gate cannot: it exists
+ * only through `inferredGate`, which takes a `ReadingNote`, and `readingNote`
+ * is the one function that makes one. So the words around a model's reading
+ * are written here, from the declaration: it reaches the working model as a
+ * reading that can be wrong, never as a result.
+ *
+ * Scoreboard 2026-12-11: a completion check sent work back nine times, all
+ * nine inferred, each worded as a result ("FAILED against your code", "This is
+ * a behavioral bug", "UNMET"), all on the local model that was also the judge
+ * (a frontier model that proved its work skips these checks,
+ * finishing-checks.ts), and every task was already passing. Told so, the model
+ * changed a correct `id: number` to a string to agree with a check that had
+ * guessed the type, and reformatted a function a rename task never asked about.
+ */
+export type GateEvidence = "observed" | "inferred";
+
+declare const READING: unique symbol;
+/** A note carrying a model's reading of the work. Only `readingNote` makes one. */
+export type ReadingNote = string & { readonly [READING]: true };
+
+export interface GateReading {
+  /** Who read the work and what they were shown, in a sentence or two. What
+   *  the reader was NOT shown belongs here: it is what lets the working model
+   *  tell a real miss from a reader that could not see. */
+  basis: string;
+  /** What the reader concluded, or the output of the check it wrote. */
+  finding: string;
 }
 
+/**
+ * The note an inferred finding reaches the model in. It says a model read the
+ * work and can be wrong, makes "nothing to change" a complete answer, and asks
+ * for every point to be settled by something shown, so a real miss cannot be
+ * waved off with a statement either.
+ */
+export function readingNote(reading: GateReading): ReadingNote {
+  return (
+    `${reading.basis.trim()} This is a model's reading of your work, not a result the harness ` +
+    `observed, and it can be wrong about work that is correct.\n\n${reading.finding.trim()}\n\n` +
+    `Settle each point with something you can show: run the case, or open the file and point to ` +
+    `the line. If a point is real, fix it. If it is not, change nothing for it and show why: the ` +
+    `command you ran and its output, or the file and line. That is a complete answer. A statement ` +
+    `with nothing shown does not settle a point, and neither does changing working code to agree ` +
+    `with the reading.`
+  ) as ReadingNote;
+}
+
+declare const INFERRED: unique symbol;
+type Evaluate<Out> = (ctx: CompletionGateContext) => Out;
+
+/** A named completion gate. `evaluate` runs only while terminalReason is still
+ *  "done" — the runner short-circuits the chain on the first reopen. An
+ *  inferred gate carries a mark no object literal can supply, so the only way
+ *  to one is `inferredGate`. */
+export type CompletionGate =
+  | { name: string; evidence: "observed"; evaluate: Evaluate<CompletionGateOutput | Promise<CompletionGateOutput>> }
+  | { name: string; evidence: "inferred"; evaluate: Evaluate<Promise<CompletionGateOutput>>; readonly [INFERRED]: true };
+
 export const CONTINUE: CompletionGateOutput = { reopen: false };
+
+/**
+ * The only way to make an inferred gate. `read` does the gate's work and hands
+ * back the reading to put to the model, or null when there is none. The turn
+ * re-opens for the model to answer it; a reading the nudge budget refuses is
+ * not written, so it re-opens nothing.
+ */
+export function inferredGate(
+  name: string,
+  read: (ctx: CompletionGateContext) => Promise<ReadingNote | null>,
+): CompletionGate {
+  return {
+    name,
+    evidence: "inferred",
+    async evaluate(ctx) {
+      const note = await read(ctx);
+      if (!note) return CONTINUE;
+      if (!appendNudgeAsUserMessage(ctx.op.id, ctx.turnIdx + 1, note, gateSource(name, "nudge"))) return CONTINUE;
+      return { reopen: true };
+    },
+  } as CompletionGate;
+}
 
 /** A gate's fire is named for the gate itself. Unlike a middleware — whose
  *  verdict carries its own `reason` field — a completion gate has no separate

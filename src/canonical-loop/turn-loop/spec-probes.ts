@@ -6,8 +6,9 @@
 // lever is CONTEXT control, not a smarter model: the SAME active model (Grok
 // checks Grok, Gemini checks Gemini — routed through the active provider by
 // oracle-probe-gen) authors an acceptance check while it sees ONLY the task
-// spec + the file NAMES, never the code. This gate then EXECUTES that probe so a
-// failure is ground truth (a real traceback), not more fallible model opinion.
+// spec + the file NAMES, never the code. This gate then EXECUTES that probe. The
+// run is observed; the check that ran is still a model's guess, so a failure
+// reaches the working model as a reading (decide-outcome-gate-contract.ts).
 //
 // Called from decide-outcome when terminalReason === "done" AND the op edited
 // source — regardless of whether the model self-verified, because a passing
@@ -38,6 +39,7 @@ import { checkVerdict } from "../../tool-execution/check-verdict.js";
 import type { ToolResultStatus } from "../../types.js";
 import { workspaceRoot } from "../../config.js";
 import { removeLeftovers, snapshotTree } from "./probe-leftovers.js";
+import { readingNote, type ReadingNote } from "./decide-outcome-gate-contract.js";
 import { createLogger } from "../../logger.js";
 import type { Op } from "../../ops/types.js";
 
@@ -286,25 +288,24 @@ function truncateHead(text: string, limit: number): string {
   return `${text.slice(0, limit)}\n… (truncated — ${dropped} more lines)`;
 }
 
-function formatProbeFailureForAgent(probe: OracleProbe, output: string): string {
-  return (
-    `An acceptance check derived from the task spec failed against your code.\n\n` +
-    `Before accepting "done", the harness wrote a ${probe.language} check straight from the task ` +
-    `description — WITHOUT seeing your implementation — and ran it. It failed with:\n\n` +
-    "```\n" + truncateHead(output.trim(), NUDGE_BODY_LIMIT) + "\n```\n\n" +
-    `Treat this as a bug in your code: re-read the spec for the behavior this case exercises, find ` +
-    `where your code departs from it, and fix the logic. Then run the case yourself and show the ` +
-    `result. The check was written without seeing your code, so its call or its expected value can ` +
-    `occasionally be a guess; that is not a reason to stop. If after running the case you are sure ` +
-    `the check expects something the spec does not say, keep the code, and show the command you ran, ` +
-    `its output, and the spec text it matches. A quote alone does not settle a failing check. ` +
-    `The check ran outside your workspace and is already gone, so there is no test file to edit or delete.`
-  );
+// The run is the harness's; the check is a model's. A non-zero exit shows the
+// two disagree, not which is wrong: of the two probes that ran and failed on
+// the 2026-12-11 scoreboard, one had guessed that a numeric id was a string,
+// and the model changed correct code to match it.
+function formatProbeFailureForAgent(probe: OracleProbe, output: string): ReadingNote {
+  return readingNote({
+    basis:
+      `An acceptance check that a model wrote from the task description, without seeing your code, ` +
+      `was run against your code as a ${probe.language} script and exited non-zero. Its calls and ` +
+      `its expected values are that model's guess at what the task requires. The script is already ` +
+      `deleted, so there is no test file to edit.`,
+    finding: "Its output:\n\n```\n" + truncateHead(output.trim(), NUDGE_BODY_LIMIT) + "\n```",
+  });
 }
 
 export interface SpecProbeGateResult {
-  /** Formatted failure block for the next turn's user message (empty if none). */
-  nudge: string;
+  /** The reading for the next turn's user message (empty if none). */
+  nudge: ReadingNote | "";
   /** True when the gate is suppressing this turn's terminal "done" for one retry. */
   shouldRetry: boolean;
 }

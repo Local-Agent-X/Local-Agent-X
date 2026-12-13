@@ -62,6 +62,7 @@ export type {
   CompletionGate,
   CompletionGateContext,
   CompletionGateOutput,
+  GateEvidence,
   GateHonestTerminal,
 } from "./decide-outcome-gate-contract.js";
 
@@ -79,6 +80,7 @@ const logger = createLogger("canonical-loop.framework-serve");
  */
 export const unresolvedToolIntentGate: CompletionGate = {
   name: "unresolved-tool-intent",
+  evidence: "observed",
   evaluate(ctx) {
     const gate = runToolIntentGate(ctx);
     if (gate.shouldRetry) {
@@ -129,6 +131,7 @@ export const unresolvedToolIntentGate: CompletionGate = {
  */
 const failedCallGate: CompletionGate = {
   name: "failed-call",
+  evidence: "observed",
   evaluate(ctx) {
     const gate = runFailedCallGate(ctx);
     if (!gate.shouldRetry) return CONTINUE;
@@ -139,6 +142,7 @@ const failedCallGate: CompletionGate = {
 
 const earnedDoneGate: CompletionGate = {
   name: "earned-done",
+  evidence: "observed",
   evaluate({ op, turnIdx }) {
     const nudge = earnedDoneNudge(op);
     if (nudge) {
@@ -164,6 +168,7 @@ const earnedDoneGate: CompletionGate = {
  */
 const lateInjectGate: CompletionGate = {
   name: "late-inject",
+  evidence: "observed",
   evaluate({ op, turnIdx }) {
     if (!opConsumesInjects(op.type)) return CONTINUE;
     const sessionId = getSessionForOp(op.id);
@@ -209,6 +214,7 @@ const lateInjectGate: CompletionGate = {
  */
 const frameworkServeGate: CompletionGate = {
   name: "framework-serve",
+  evidence: "observed",
   async evaluate({ op, turnIdx }) {
     if (op.type !== OP_TYPE.appBuild || !op.appUrl) return CONTINUE;
     const appName = op.appUrl.match(/\/apps\/([^/]+)\//)?.[1];

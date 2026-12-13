@@ -17,13 +17,18 @@
  * (decide-outcome-run-gates.ts: "the async verify gates (render/build/spec/
  * design)").
  *
- * Nothing here changed in the split: each gate is the same object, with the
- * same doc and the same body, that lived in decide-outcome-gates.ts. ORDER is
+ * EVIDENCE: render-verify and build-verify report what the harness observed
+ * and write their own notes. The other five rest on a model's reading, so they
+ * are made by `inferredGate` and can only hand back a `ReadingNote`
+ * (decide-outcome-gate-contract.ts carries the rule).
+ *
+ * Nothing else here changed in the split: each gate has the same doc and the
+ * same body that lived in decide-outcome-gates.ts. ORDER is
  * NOT declared here — COMPLETION_GATES in decide-outcome-gates.ts remains the
  * single ordering source.
  */
 import { appendNudgeAsUserMessage } from "./nudges.js";
-import { CONTINUE, gateSource, type CompletionGate } from "./decide-outcome-gate-contract.js";
+import { CONTINUE, gateSource, inferredGate, readingNote, type CompletionGate } from "./decide-outcome-gate-contract.js";
 import { recordGuardFire } from "./guard-fire.js";
 import { appIdsTouchedByTurn, registerOpAppTouch, runRenderVerifyGate, turnTouchedAppFiles } from "./render-verify.js";
 import { runBuildVerifyGate } from "./build-verify.js";
@@ -46,6 +51,7 @@ import { userAuthoredRequest } from "../../slash-commands.js";
  */
 export const renderVerifyGate: CompletionGate = {
   name: "render-verify",
+  evidence: "observed",
   async evaluate({ op, turnIdx, toolCalls }) {
     if (!turnTouchedAppFiles(toolCalls)) return CONTINUE;
     // Let the phone-side ingress route this app's runtime errors to this op —
@@ -102,6 +108,7 @@ export const renderVerifyGate: CompletionGate = {
  */
 export const buildVerifyGate: CompletionGate = {
   name: "build-verify",
+  evidence: "observed",
   async evaluate({ op, turnIdx, signal }) {
     if (!opEditedSourceUnverified(op.id)) return CONTINUE;
     const gate = await runBuildVerifyGate(op, { signal });
@@ -133,20 +140,14 @@ export const buildVerifyGate: CompletionGate = {
  * build-verify it records no verdict, because the probe's authorship is fallible
  * and must never demote the outcome label.
  */
-export const specProbeGate: CompletionGate = {
-  name: "spec-probe",
-  async evaluate({ op, turnIdx, signal }) {
-    if (!finishingChecksApply(op)) return CONTINUE;
-    // Starts spec-audit and regression-audit beside it (finishing-checks.ts).
-    const gate = await finishingChecks(op, turnIdx, signal).probe;
-    if (gate.shouldRetry) {
-      dropFinishingChecks(op.id, turnIdx);
-      if (!appendNudgeAsUserMessage(op.id, turnIdx + 1, gate.nudge, gateSource("spec-probe", "nudge"))) return CONTINUE;
-      return { reopen: true };
-    }
-    return CONTINUE;
-  },
-};
+export const specProbeGate = inferredGate("spec-probe", async ({ op, turnIdx, signal }) => {
+  if (!finishingChecksApply(op)) return null;
+  // Starts spec-audit and regression-audit beside it (finishing-checks.ts).
+  const gate = await finishingChecks(op, turnIdx, signal).probe;
+  if (!gate.shouldRetry) return null;
+  dropFinishingChecks(op.id, turnIdx);
+  return gate.nudge || null;
+});
 
 /** The op edited source and a frontier model has not already proven it. */
 function finishingChecksApply(op: Parameters<CompletionGate["evaluate"]>[0]["op"]): boolean {
@@ -162,20 +163,14 @@ function finishingChecksApply(op: Parameters<CompletionGate["evaluate"]>[0]["op"
  * hidden. Runs only when the op edited source. Nudge-only, fires at most once
  * per op, never demotes the label. Contract lives in spec-audit.ts.
  */
-export const specAuditGate: CompletionGate = {
-  name: "spec-audit",
-  async evaluate({ op, turnIdx, signal }) {
-    if (!finishingChecksApply(op)) return CONTINUE;
-    const gate = await finishingChecks(op, turnIdx, signal).spec;
-    if (gate.ran) markSpecAudited(op.id);
-    if (gate.shouldRetry) {
-      dropFinishingChecks(op.id, turnIdx);
-      if (!appendNudgeAsUserMessage(op.id, turnIdx + 1, gate.nudge, gateSource("spec-audit", "nudge"))) return CONTINUE;
-      return { reopen: true };
-    }
-    return CONTINUE;
-  },
-};
+export const specAuditGate = inferredGate("spec-audit", async ({ op, turnIdx, signal }) => {
+  if (!finishingChecksApply(op)) return null;
+  const gate = await finishingChecks(op, turnIdx, signal).spec;
+  if (gate.ran) markSpecAudited(op.id);
+  if (!gate.shouldRetry) return null;
+  dropFinishingChecks(op.id, turnIdx);
+  return gate.nudge || null;
+});
 
 /**
  * Regression-audit gate (the sixth gate). Complements spec-audit — that one
@@ -188,20 +183,13 @@ export const specAuditGate: CompletionGate = {
  * edited source. Nudge-only, fires at most once per op, never demotes the
  * label. Contract lives in regression-audit.ts.
  */
-export const regressionAuditGate: CompletionGate = {
-  name: "regression-audit",
-  async evaluate({ op, turnIdx, signal }) {
-    if (!finishingChecksApply(op)) return CONTINUE;
-    const gate = await finishingChecks(op, turnIdx, signal).regression;
-    dropFinishingChecks(op.id, turnIdx); // the last of the three: done with this turn's set
-    if (gate.ran) markRegressionAudited(op.id);
-    if (gate.shouldRetry) {
-      if (!appendNudgeAsUserMessage(op.id, turnIdx + 1, gate.nudge, gateSource("regression-audit", "nudge"))) return CONTINUE;
-      return { reopen: true };
-    }
-    return CONTINUE;
-  },
-};
+export const regressionAuditGate = inferredGate("regression-audit", async ({ op, turnIdx, signal }) => {
+  if (!finishingChecksApply(op)) return null;
+  const gate = await finishingChecks(op, turnIdx, signal).regression;
+  dropFinishingChecks(op.id, turnIdx); // the last of the three: done with this turn's set
+  if (gate.ran) markRegressionAudited(op.id);
+  return gate.shouldRetry ? gate.nudge || null : null;
+});
 
 /**
  * Design-verify gate (the fifth gate). Runs last of the app-quality gates —
@@ -210,17 +198,14 @@ export const regressionAuditGate: CompletionGate = {
  * rebuild nudge. Nudge-only (records no verdict; never demotes the label).
  * Contract lives in design-verify.ts.
  */
-export const designVerifyGate: CompletionGate = {
-  name: "design-verify",
-  evaluate({ op, turnIdx }) {
-    const gate = runDesignVerifyGate(op);
-    if (gate.shouldRetry) {
-      if (!appendNudgeAsUserMessage(op.id, turnIdx + 1, gate.nudge, gateSource("design-verify", "nudge"))) return CONTINUE;
-      return { reopen: true };
-    }
-    return CONTINUE;
-  },
-};
+export const designVerifyGate = inferredGate("design-verify", async ({ op }) => {
+  const gate = runDesignVerifyGate(op);
+  if (!gate.shouldRetry) return null;
+  return readingNote({
+    basis: "A vision model scored one screenshot of your app's rendered page. It saw the picture, not the code or the page in use.",
+    finding: gate.nudge,
+  });
+});
 
 /**
  * Figures-verify. A turn that built a deliverable (a deck, a sheet, a report)
@@ -233,10 +218,7 @@ export const designVerifyGate: CompletionGate = {
  * found is the note on the reply (figure-check-note.ts), and the agent hears
  * it in its pending notifications.
  */
-export const figuresVerifyGate: CompletionGate = {
-  name: "figures-verify",
-  async evaluate({ op, signal }) {
-    await checkFiguresBeforeDone(op, signal);
-    return CONTINUE;
-  },
-};
+export const figuresVerifyGate = inferredGate("figures-verify", async ({ op, signal }) => {
+  await checkFiguresBeforeDone(op, signal);
+  return null;
+});

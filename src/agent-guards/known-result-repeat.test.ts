@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { createKnownResultState, isStatusPoll, isWaitingShell, MAX_MESSAGES, noteKnownResultRepeats, resultSignature } from "./known-result-repeat.js";
+import { createKnownResultState, isStatusPoll, isWaitingShell, MAX_MESSAGES, noteKnownResultRepeats, REPEAT_ADVICE, resultSignature } from "./known-result-repeat.js";
 
 const none = () => false;
 const call = (name: string, args: unknown) => ({ name, arguments: JSON.stringify(args) });
@@ -15,7 +15,7 @@ describe("noteKnownResultRepeats", () => {
     const msg = noteKnownResultRepeats(s, [console], [refusal], 29, none);
     expect(msg).toContain("REPEATED CALL");
     expect(msg).toContain('browser {"action":"read_console"} (same result as step 12)');
-    expect(msg).toContain("refusal or an error");
+    expect(msg).toContain("The result is a refusal or an error");
   });
 
   it("stays quiet when the repeated call's result changed (a poll that moves)", () => {
@@ -91,15 +91,33 @@ describe("noteKnownResultRepeats", () => {
     }
   });
 
-  it("a repeated check command is named without calling it unworkable", () => {
-    const s = createKnownResultState();
-    const c = call("bash", { command: "npx tsc --noEmit" });
-    const red = { content: "src/a.ts(3,1): error TS2304: Cannot find name 'x'.", status: "error" };
-    noteKnownResultRepeats(s, [c], [red], 1, none);
-    const msg = noteKnownResultRepeats(s, [c], [red], 4, none);
-    expect(msg).toContain("REPEATED CALL");
-    expect(msg).toContain("did not reach what this command checks");
-    expect(msg).not.toContain("cannot work here");
+  // The guard cannot know why a call was repeated, so its advice never depends
+  // on what kind of call it was. Each case below is a reason to repeat that a
+  // kind-specific message got wrong (reviewer, 2026-12-12) or that the waiting
+  // list does not cover: all of them get the one message, true for every reason.
+  it("gives the same advice whatever the call, its status, or the reason it was repeated", () => {
+    const repeats: Array<[string, { name: string; arguments: string }, { content: string; status: string }]> = [
+      ["a check re-run with nothing changed", call("bash", { command: "npx tsc --noEmit" }),
+        { content: "src/a.ts(3,1): error TS2304: Cannot find name 'x'.", status: "error" }],
+      ["waiting on a deploy with web_fetch", call("web_fetch", { url: "https://app.example.com/version" }),
+        { content: "HTTP 502 Bad Gateway", status: "error" }],
+      ["a refusal from the browser", call("browser", { action: "read_console" }),
+        ok("Console capture is not supported on the external-Chrome backend.")],
+      ["a waiting command the list does not name", call("bash", { command: "gh run watch 123 --exit-status" }),
+        ok("Run CI (123) in progress")],
+      ["a status where only a clock moved", call("bash", { command: "./deploy-status.sh" }),
+        ok("deploying, elapsed 1.50s")],
+      ["a file read again", call("read", { path: "/a.ts" }), ok("export const a = 1;")],
+    ];
+    for (const [why, c, result] of repeats) {
+      const s = createKnownResultState();
+      noteKnownResultRepeats(s, [c], [result], 1, none);
+      const later = why === "a status where only a clock moved" ? { ...result, content: "deploying, elapsed 9.75s" } : result;
+      const msg = noteKnownResultRepeats(s, [c], [later], 4, none);
+      expect(msg, why).not.toBeNull();
+      expect(msg!.endsWith(`\n${REPEAT_ADVICE}`), why).toBe(true);
+      expect(msg, why).not.toMatch(/cannot work|will not work|won't work|unworkable/i);
+    }
   });
 
   // Reviewer probe: the old signature folded [12] and [11], and any two 64+ char runs.

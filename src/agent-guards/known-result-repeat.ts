@@ -18,8 +18,10 @@
 //     a local server, a process or port listing, a log tail). The same error
 //     from `curl localhost:3000/health` while a server boots is a poll too.
 // Other shell commands stay in: a check re-run with nothing changed (Codex's
-// tsc, three times on flag-removal-v2) is the repeat to name. Their message
-// says so without calling the command unworkable.
+// tsc, three times on flag-removal-v2) is the repeat to name.
+// Both exclusions cut noise only. They cannot list every way to wait, so a
+// poll they miss is named too, and the message (REPEAT_ADVICE) is written to
+// be true for it: no part of the message depends on which kind of call it is.
 //
 // Bounded by construction: each key is named once, and an op gets at most
 // MAX_MESSAGES of these. That is why it may ride on loop-detection's exemption
@@ -111,7 +113,7 @@ export function noteKnownResultRepeats(
   turn: number,
   skip: (call: { name: string; arguments: string }) => boolean,
 ): string | null {
-  const hits: Array<{ name: string; args: string; turn: number; shell: boolean }> = [];
+  const hits: Array<{ name: string; args: string; turn: number }> = [];
   calls.forEach((call, i) => {
     const result = results[i];
     if (!result || skip(call) || isStatusPoll(call.name)) return;
@@ -121,7 +123,7 @@ export function noteKnownResultRepeats(
     const sig = resultSignature(result.content, result.status);
     const prev = state.byKey.get(key);
     if (prev && prev.sig === sig && prev.turn !== turn) {
-      if (!prev.warned) hits.push({ name: call.name, args: call.arguments, turn: prev.turn, shell: command !== undefined });
+      if (!prev.warned) hits.push({ name: call.name, args: call.arguments, turn: prev.turn });
       prev.warned = true;
       return;
     }
@@ -132,19 +134,28 @@ export function noteKnownResultRepeats(
   if (hits.length === 0 || state.messages >= MAX_MESSAGES) return null;
   state.messages++;
   const lines = hits.map((h) => `- ${h.name} ${h.args.length > 120 ? `${h.args.slice(0, 117)}...` : h.args} (same result as step ${h.turn + 1})`);
-  const head = "REPEATED CALL: these calls returned the same result they returned before (timings and IDs aside):\n"
-    + lines.join("\n") + "\n";
-  if (hits.every((h) => h.shell)) {
-    return head
-      + "Running the same command again without changing anything will print the same output. If you changed "
-      + "something since and expected different output, the change did not reach what this command checks: look "
-      + "at why. If you are waiting on something to finish or start, check on it with the tool made for that "
-      + "(process_status, a log) instead of re-running. Otherwise use the output you already have.";
-  }
-  return head
-    + "Sending them again with the same arguments will return it again. If that result is a refusal or an "
-    + "error, the call cannot work here: use another tool or approach. If you changed "
-    + "something since and expected a different result, either the change did not take effect or this call "
-    + "cannot see it (a canvas drawing does not show in a page snapshot): check it another way. If you are "
-    + "waiting on something, wait before asking again. Otherwise use the result you already have.";
+  return "REPEATED CALL: these calls returned the same result as an earlier step (timings and IDs aside):\n"
+    + lines.join("\n") + "\n" + REPEAT_ADVICE;
 }
+
+/**
+ * The one message body, for every call this guard names. The guard knows a
+ * single fact: the same call returned the same result as before. It cannot
+ * know why the model asked again (waiting on something, checking a change,
+ * stuck on a refusal), and the lists that leave out polls and waiting
+ * commands only cut noise: they can never be complete. So nothing here
+ * depends on a guess. The advice is true for every reason a model repeats a
+ * call and lets the model, which knows why, pick its case. A call those lists
+ * miss gets a true note, never a wrong instruction. The test "gives the same
+ * advice whatever the call" holds that.
+ */
+export const REPEAT_ADVICE =
+  "This note knows only that the result did not change, not why you asked again. Asking again unchanged returns "
+  + "the same result until something it depends on changes. Pick what fits:\n"
+  + "- Waiting for something to start or finish: an unchanged result is normal while it runs. Give it time between "
+  + "checks, or watch it with the tool made for that (process_status, op_wait, a log).\n"
+  + "- You changed something and expected a different result: the change did not reach what this call reads, or "
+  + "the call cannot see it (a canvas drawing does not show in a page snapshot). Find out which before asking again.\n"
+  + "- The result is a refusal or an error: the same call will keep returning it until something else changes. "
+  + "Change the call or use another tool.\n"
+  + "- Otherwise: use the result you already have.";

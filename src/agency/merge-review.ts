@@ -38,17 +38,19 @@ export type MergeReviewVerdict =
 export type KeptBranch = { branch: string; reason: string; unchecked?: true };
 
 /**
- * What a worker's result opens with when its branch was kept because no check
- * could run, for a reason its change cannot have caused (the install or the
- * run on the base, shell access off, a reviewer that did not answer). That
- * run did its work: reporting it failed sent the owner to fix code nothing
- * had faulted (the runs whose install on the base did not finish,
- * 2026-12-12). A branch the tests or the review faulted is still a failed
- * run, and so is one whose own test run gives no results (merge-gate.ts).
+ * What a worker's result opens with when its branch was kept and no check put
+ * the reason on its change: a check that could not run (the install or the
+ * run on the base, shell access off, a reviewer that did not answer), or a
+ * difference from the base that the test runs could not attribute to either
+ * side (merge-gate-attribute.ts). That run did its work: reporting it failed
+ * sent the owner to fix code nothing had faulted (the runs whose install on
+ * the base did not finish, 2026-12-12). A branch the tests or the review
+ * faulted is still a failed run, and so is one whose own test run gives no
+ * results (merge-gate.ts).
  */
 export function uncheckedKeepNote(kept: KeptBranch): string {
-  return `[Not merged: the check could not run (${kept.reason}). The work is kept on branch ${kept.branch}. ` +
-    `Nothing was found wrong with it and nothing verified it, so it has not landed.]\n\n`;
+  return `[Not merged: no check settled whether this work is sound (${kept.reason}). The work is kept on branch ${kept.branch}. ` +
+    `No check put a fault on it and none verified it, so it has not landed.]\n\n`;
 }
 
 /**
@@ -93,10 +95,12 @@ export async function reviewWorkerBranch(agentId: string, opts: MergeReviewOptio
     const kept = (reason: string): MergeReviewVerdict => ({ merge: false, branch: wt.branch, reason });
     const unreviewed = (reason: string): MergeReviewVerdict => ({ merge: false, branch: wt.branch, reason, unchecked: true });
     const diff = await branchDiff(wt.path, wt.baseBranch);
-    if (diff === TOO_LARGE) return unreviewed(tooLarge(`over ${Math.round(MAX_DIFF_BYTES / 1024)} KB`));
+    // Its size is the branch's own doing: kept as the work's fault, not as a check that could not run.
+    if (diff === TOO_LARGE) return kept(tooLarge(`over ${Math.round(MAX_DIFF_BYTES / 1024)} KB`));
     if (!diff.trim()) return null;
     const review = await reviewDiff(diff, wt.path, opts);
     logger.info(`[merge-review] ${agentId} round ${round + 1}: ${review.kind === "reviewed" ? `${review.findings.length} finding(s) over ${parts(review.parts)}, callers shown: ${review.callers || "none"}` : review.why}`);
+    if (review.kind === "too large") return kept(review.why);
     if (review.kind === "unreviewed") return unreviewed(review.why);
     const rounds = round === 0 ? "" : ` after ${round} round${round === 1 ? "" : "s"} of fixes`;
     if (review.findings.length === 0) {
@@ -128,7 +132,7 @@ function tooLarge(size: string): string {
   return `the change is too large to review in full (${size}): review it by hand or turn off Review workers' code`;
 }
 
-type DiffReview = { kind: "reviewed"; findings: string[]; parts: number; callers: string } | { kind: "unreviewed"; why: string };
+type DiffReview = { kind: "reviewed"; findings: string[]; parts: number; callers: string } | { kind: "unreviewed"; why: string } | { kind: "too large"; why: string };
 
 async function reviewDiff(diff: string, worktree: string, opts: MergeReviewOptions): Promise<DiffReview> {
   const files = changedFiles(diff);
@@ -138,7 +142,7 @@ async function reviewDiff(diff: string, worktree: string, opts: MergeReviewOptio
   const room = AUDIT_EVIDENCE_LIMIT - consumers.length - 200;
   const chunks = diffReviewParts(diff, room);
   if (chunks.length > MAX_PARTS) {
-    return { kind: "unreviewed", why: tooLarge(`${Math.round(diff.length / 1024)} KB, ${chunks.length} parts`) };
+    return { kind: "too large", why: tooLarge(`${Math.round(diff.length / 1024)} KB, ${chunks.length} parts`) };
   }
   const providerOverride = await resolveRegressionAuditProvider().catch(() => null) ?? undefined;
   const audit = opts.audit ?? auditRegressionRisk;

@@ -35,25 +35,51 @@ function lockfileFolder(ws: AgentWorkspace): string | null {
   return candidates.find((d) => existsSync(join(d, "package-lock.json"))) ?? null;
 }
 
-type InstallResult = { ok: true } | { ok: false; why: string };
+type InstallResult = { ok: true } | { ok: false; why: string; timedOut?: true };
 
-async function npm(args: string, dir: string, opId: string, purpose: "worktree-deps" | "base-deps", signal?: AbortSignal): Promise<InstallResult> {
+/** For the merge gate's own installs. Nobody waits on those at a prompt, and
+ *  one cut off costs a finished worker its merge: an install whose packages
+ *  were all in place was still downloading one package's binary (ffmpeg-static's
+ *  install script, 30 MB over nine minutes) when the ten minutes ran out
+ *  (2026-12-13). */
+const GATE_INSTALL_TIMEOUT_MS = 30 * 60_000;
+
+async function npm(args: string, dir: string, opId: string, purpose: "worktree-deps" | "base-deps", signal?: AbortSignal, timeoutMs = INSTALL_TIMEOUT_MS): Promise<InstallResult> {
   const { executeHarnessCommand } = await import("../tool-execution/harness-exec.js");
-  const r = await executeHarnessCommand({ command: `npm ${args} --no-audit --no-fund`, cwd: dir, timeoutMs: INSTALL_TIMEOUT_MS, purpose, opId, signal });
+  const r = await executeHarnessCommand({ command: `npm ${args} --no-audit --no-fund`, cwd: dir, timeoutMs, purpose, opId, signal });
   if (r.ok) return { ok: true };
   // npm's warnings (deprecations) say nothing about why it failed, and once
   // filled the whole reason (2026-12-12); its errors and the rest stay.
   const lines = r.output.trim().split("\n").map((l) => l.trim()).filter((l) => l && !/^npm warn\b/i.test(l));
-  return { ok: false, why: lines.slice(-3).join(" / ").slice(0, 400) || `npm ${args.split(" ")[0]} ended with status ${r.status}` };
+  return { ok: false, why: lines.slice(-3).join(" / ").slice(0, 400) || `npm ${args.split(" ")[0]} ended with status ${r.status}`, ...(r.status === "timeout" ? { timedOut: true as const } : {}) };
 }
 
 const npmCi = (dir: string, opId: string, purpose: "worktree-deps" | "base-deps", signal?: AbortSignal): Promise<InstallResult> =>
   npm("ci", dir, opId, purpose, signal);
 
-/** `npm ci` in a checkout of the owner's repo the harness made for itself
- *  (the merge gate's checkout of the base), never one an agent works in. */
-export function installLockfileDependencies(dir: string, opId: string, signal?: AbortSignal): Promise<InstallResult> {
-  return npmCi(dir, opId, "base-deps", signal);
+/**
+ * `npm ci` for the merge gate: in the checkout of the base the harness made
+ * for itself, or in a worker's checkout once the worker has finished and its
+ * install is not the lockfile's (`installedFromLockfile`). Tried a second time
+ * when it fails: what the first try downloaded is in npm's cache and the
+ * packages' own, and a registry that did not answer often does the next time.
+ */
+export async function installLockfileDependencies(dir: string, opId: string, signal?: AbortSignal, purpose: "worktree-deps" | "base-deps" = "base-deps"): Promise<InstallResult> {
+  const first = await npm("ci", dir, opId, purpose, signal, GATE_INSTALL_TIMEOUT_MS);
+  // One that ran into the limit is not tried again: every other gate's run waits behind it.
+  if (first.ok || first.timedOut || signal?.aborted) return first;
+  return npm("ci", dir, opId, purpose, signal, GATE_INSTALL_TIMEOUT_MS);
+}
+
+/**
+ * Whether `npm ci` finished in `dir` for the lockfile it has now. npm writes
+ * `node_modules/.package-lock.json` last, after every package's install
+ * script: an install cut off part-way leaves the packages and not that file.
+ * And a lockfile changed since (a worker added a package) names versions that
+ * are not the installed ones.
+ */
+export function installedFromLockfile(dir: string): boolean {
+  return existsSync(join(dir, "node_modules", ".package-lock.json")) && dependenciesBehindLockfile(dir).length === 0;
 }
 
 /**

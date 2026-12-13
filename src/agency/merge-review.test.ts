@@ -126,6 +126,7 @@ describe("reviewWorkerBranch on a real repository", () => {
     const v = await reviewWorkerBranch(id, { sendBack: async () => {}, audit, findConsumers: noConsumers });
     expect(v).toMatchObject({ merge: false });
     expect(v?.merge === false && v.reason).toMatch(/too large to review/);
+    expect(v && "unchecked" in v).toBe(false); // its size is the branch's own doing
     expect(audit).not.toHaveBeenCalled();
   });
 
@@ -206,8 +207,8 @@ describe("how the run whose branch was kept is reported", () => {
     expect(o).toMatchObject({ mergeSuccess: true, mergeFailure: "" });
     expect("keptByGate" in o).toBe(false);
     expect(o.branchNote).toBe(
-      "[Not merged: the check could not run (the tests could not be run on main to compare against: npm ci failed on the base: ETIMEDOUT). " +
-      "The work is kept on branch agent/w1. Nothing was found wrong with it and nothing verified it, so it has not landed.]\n\n",
+      "[Not merged: no check settled whether this work is sound (the tests could not be run on main to compare against: npm ci failed on the base: ETIMEDOUT). " +
+      "The work is kept on branch agent/w1. No check put a fault on it and none verified it, so it has not landed.]\n\n",
     );
   });
 });

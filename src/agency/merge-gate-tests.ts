@@ -12,12 +12,16 @@
  * merge-gate-run.ts.
  */
 import { existsSync, readFileSync, readdirSync } from "node:fs";
-import { isAbsolute, join, relative } from "node:path";
+import { isAbsolute, join, relative, resolve } from "node:path";
 
 export type TestOutcome = "passed" | "failed" | "skipped";
 
-/** One test id → how it ended. An id is stable across checkouts of one repo:
- *  file paths in it are relative to the project folder. */
+/** One test id → how it ended, in the order the runner reported them. An id
+ *  is meant to be the same across checkouts of one repo: file paths in it are
+ *  relative to the project folder, and the checkout's own path is taken out of
+ *  a test's name (`withoutCheckout`). A name can still change from run to run
+ *  (a random folder, a port); the gate shows that by running the file again
+ *  (`secondLook`) and never reads such a name as an identity. */
 export type TestResults = Map<string, TestOutcome>;
 
 export interface TestPlan {
@@ -45,20 +49,14 @@ export function testFileOf(id: string): string | null {
   return PLAIN_FILE.test(file) ? file : null;
 }
 
-/** More files than this are not run alone: the shell line that names them has a length limit. */
-const FILES_RUN_ALONE = 20;
-
-/** The test files holding `ids`, when the runner can be given files, every id
- *  names one, and they fit one shell line. Null otherwise. */
-export function filesHolding(ids: string[], plan: TestPlan): string[] | null {
-  if (!plan.only) return null;
+/** The test files `ids` name, each once. An id that names none is left out. */
+export function filesOf(ids: Iterable<string>): string[] {
   const files = new Set<string>();
   for (const id of ids) {
     const file = testFileOf(id);
-    if (!file) return null;
-    files.add(file);
+    if (file) files.add(file);
   }
-  return files.size <= FILES_RUN_ALONE ? [...files] : null;
+  return [...files];
 }
 
 /** The npm placeholder `npm init` writes: no tests. */
@@ -177,6 +175,153 @@ export function parseCargoTest(report: string): TestResults {
   return out;
 }
 
+/**
+ * A run's ids with the checkout's own folder taken out of them. A test named
+ * after a file it reads (`it.each(files)`) carries the checkout's path, so the
+ * same test had one name on the base's checkout and another on the branch's,
+ * and read as a passing test gone and a new one added (two in
+ * test/synthetic-sessions.test.ts on LAX, 2026-12-13).
+ */
+export function withoutCheckout(results: TestResults, projectDir: string): TestResults {
+  const native = resolve(projectDir);
+  const forms = [...new Set([native.replace(/\\/g, "\\\\"), native, native.replace(/\\/g, "/")])];
+  const flags = process.platform === "win32" ? "gi" : "g";
+  const paths = forms.map((form) => new RegExp(form.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), flags));
+  const out: TestResults = new Map();
+  for (const [id, outcome] of results) out.set(paths.reduce((name, path) => name.replace(path, "<project>"), id), outcome);
+  return out;
+}
+
+/** Ends the id of a test file that failed to load (parseJestJson). */
+const FILE_ID = " (file)";
+
+/** Where a test sits: its file for vitest and jest, its class, package or
+ *  module for the other runners. A test's place is its order within that. */
+export function groupOf(id: string): string {
+  if (id.endsWith(FILE_ID)) return id.slice(0, -FILE_ID.length);
+  const at = id.indexOf(" > ");
+  if (at >= 0) return id.slice(0, at);
+  const cut = Math.max(id.lastIndexOf("::"), id.lastIndexOf("/"));
+  return cut >= 0 ? id.slice(0, cut) : "";
+}
+
+function byGroup(results: TestResults): Map<string, string[]> {
+  const groups = new Map<string, string[]>();
+  for (const id of results.keys()) {
+    if (id.endsWith(FILE_ID)) continue; // a file that did not load has no place among its tests
+    const group = groupOf(id);
+    const ids = groups.get(group);
+    if (ids) ids.push(id);
+    else groups.set(group, [id]);
+  }
+  return groups;
+}
+
+/**
+ * The tests two runs name differently, matched by where they sit: between the
+ * same two neighbours that both runs name alike, the same number of tests on
+ * each side are the same tests, in order. Returns `b`'s id → `a`'s id.
+ *
+ * `loose` says whether a pair may be matched that way. By default every pair,
+ * which is right for two runs of the same code. For a branch against its base
+ * it must be narrower: a test the branch renamed or replaced sits at the same
+ * place too, so only a name that two runs of the same code gave differently
+ * (`secondLook`) is matched by place.
+ */
+export function sameByPlace(a: TestResults, b: TestResults, loose: (aId: string, bId: string) => boolean = () => true): Map<string, string> {
+  const same = new Map<string, string>();
+  const inA = byGroup(a);
+  for (const [group, bIds] of byGroup(b)) {
+    const aIds = inA.get(group) ?? [];
+    let i = 0, j = 0;
+    for (;;) {
+      const onlyA: string[] = [], onlyB: string[] = [];
+      while (i < aIds.length && !b.has(aIds[i])) onlyA.push(aIds[i++]);
+      while (j < bIds.length && !a.has(bIds[j])) onlyB.push(bIds[j++]);
+      if (onlyA.length === onlyB.length) onlyA.forEach((id, k) => { if (loose(id, onlyB[k])) same.set(onlyB[k], id); });
+      // A neighbour both runs name, in another order: nothing after it has a place.
+      if (i >= aIds.length || j >= bIds.length || aIds[i] !== bIds[j]) break;
+      i++; j++;
+    }
+  }
+  return same;
+}
+
+/**
+ * What a second run of the same code made of the first run's tests. Two runs
+ * of one code that name a test differently show its name is not an identity
+ * (a random temp folder in the name: `...seam-NwSexs...` and `...seam-zAhKpt...`
+ * from two runs of test/named-files-seam.test.ts, 2026-12-13).
+ */
+export function secondLook(first: TestResults, second: TestResults): SecondLook {
+  const same = sameByPlace(first, second);
+  const bySecond = new Map<string, TestOutcome>();
+  const loaded = new Set<string>();
+  for (const [id, outcome] of second) {
+    bySecond.set(same.get(id) ?? id, outcome);
+    if (!id.endsWith(FILE_ID)) loaded.add(groupOf(id));
+  }
+  // A file that failed to load in the first run and gave results in the second loaded there.
+  const outcome = (id: string) => bySecond.get(id) ?? (id.endsWith(FILE_ID) && loaded.has(groupOf(id)) ? "passed" as const : undefined);
+  return { outcome, firstId: (id) => same.get(id) ?? id, results: bySecond, groups: loaded, unstable: new Set(same.values()) };
+}
+
+export interface SecondLook {
+  /** How the second run ended a test, by the first run's id for it. */
+  outcome: (firstId: string) => TestOutcome | undefined;
+  /** The first run's id for one of the second run's. */
+  firstId: (secondId: string) => string;
+  /** The second run's results, under the first run's ids. */
+  results: TestResults;
+  /** The files (classes, packages) whose tests the second run named. */
+  groups: Set<string>;
+  /** The first run's ids that the second run named differently at the same
+   *  place. Only that counts: a test the second run does not have at all (its
+   *  file did not load) says nothing about its name. */
+  unstable: Set<string>;
+}
+
+export interface BaseView {
+  /** Each test's outcome on the base; a test that failed only under the whole suite's load counts as passing. */
+  results: TestResults;
+  /** Failed in a whole run of the base and passed in another run of it, alone or whole. */
+  underLoad: Set<string>;
+  /** Named differently by two runs of the base. */
+  unstable: Set<string>;
+  /** The files (classes, packages) the base has run in two checkouts of it: a
+   *  test there that is not `unstable` had the same name both times. */
+  twice: Set<string>;
+  /** Whole runs of the base these results come from. */
+  wholeRuns: number;
+}
+
+/** Whether two runs of the base have named the tests of `group`. */
+export function ranTwice(base: BaseView, group: string): boolean {
+  return base.wholeRuns > 1 || base.twice.has(group);
+}
+
+/**
+ * What the base's runs showed: its whole run, and its failing tests' files
+ * run alone. A test that fails on the base only under the whole suite's load
+ * is not "already failing" (a branch that breaks it for good would merge, the
+ * gate excusing any failure the base has too), and it is the one kind of test
+ * a branch may fail in its own whole run without being held for it.
+ */
+export function baseView(whole: TestResults, alone?: TestResults): BaseView {
+  const results: TestResults = new Map(whole);
+  const underLoad = new Set<string>();
+  if (!alone) return { results, underLoad, unstable: new Set(), twice: new Set(), wholeRuns: 1 };
+  const look = secondLook(whole, alone);
+  for (const [id, outcome] of whole) {
+    if (outcome !== "failed" || look.outcome(id) !== "passed") continue;
+    results.set(id, "passed");
+    underLoad.add(id);
+  }
+  // `twice` stays empty: a second run in the same checkout cannot show a name
+  // that holds the checkout's own path, and such a name is not an identity.
+  return { results, underLoad, unstable: look.unstable, twice: new Set(), wholeRuns: 1 };
+}
+
 export interface RunComparison {
   /** Failing on the branch and not failing on the base: passed there,
    *  skipped there, or new. Any one keeps the branch: a worker's own new test
@@ -187,6 +332,20 @@ export interface RunComparison {
    *  past a gate that only reads failures. A rename costs a kept branch with
    *  the names listed; a hidden breakage would cost the owner's main. */
   gone: string[];
+  /** Passed on the base, skipped on the branch: it did not run, so nothing
+   *  says it still passes. Skipping the test a change breaks is the same way
+   *  past the gate as deleting it. */
+  skipped: string[];
+  /** Passed on the base under a name that differs between two runs of it, and
+   *  not matched to a test of the branch by place: the branch has another
+   *  number of tests there, so nothing says whether this one is among them. */
+  unplaced: string[];
+  /** Failing on the base and not on the branch under that name: a test the
+   *  branch fails in the same file under a name the base does not have may
+   *  be this one, failing already. */
+  absentFailing: string[];
+  /** The branch's id → the base's, for the tests matched by their place. */
+  same: Map<string, string>;
   /** Failing on the branch and already failing on the base. */
   alreadyFailing: number;
   passed: number;
@@ -195,18 +354,33 @@ export interface RunComparison {
   added: number;
 }
 
-export function compareRuns(base: TestResults, branch: TestResults): RunComparison {
+/** `unstable`: the base's ids that a second run of the base named differently
+ *  (`secondLook`). Only those are matched to the branch's by place. */
+export function compareRuns(base: TestResults, branch: TestResults, unstable: ReadonlySet<string> = new Set()): RunComparison {
+  const same = unstable.size ? sameByPlace(base, branch, (baseId) => unstable.has(baseId)) : new Map<string, string>();
   const newlyFailing: string[] = [];
   const gone: string[] = [];
+  const skipped: string[] = [];
+  const unplaced: string[] = [];
+  const onBranch = new Set<string>();
   let alreadyFailing = 0, passed = 0, failed = 0, added = 0;
   for (const [id, outcome] of branch) {
-    if (!base.has(id)) added++;
+    const baseId = same.get(id) ?? id;
+    const before = base.get(baseId);
+    if (before === undefined) added++;
+    else onBranch.add(baseId);
     if (outcome === "passed") passed++;
+    if (outcome === "skipped" && before === "passed") skipped.push(id);
     if (outcome !== "failed") continue;
     failed++;
-    if (base.get(id) === "failed") alreadyFailing++;
+    if (before === "failed") alreadyFailing++;
     else newlyFailing.push(id);
   }
-  for (const [id, outcome] of base) if (outcome === "passed" && !branch.has(id)) gone.push(id);
-  return { newlyFailing, gone, alreadyFailing, passed, failed, added };
+  const absentFailing: string[] = [];
+  for (const [id, outcome] of base) {
+    if (onBranch.has(id)) continue;
+    if (outcome === "passed") (unstable.has(id) ? unplaced : gone).push(id);
+    else if (outcome === "failed") absentFailing.push(id);
+  }
+  return { newlyFailing, gone, skipped, unplaced, absentFailing, same, alreadyFailing, passed, failed, added };
 }

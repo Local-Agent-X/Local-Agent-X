@@ -562,7 +562,7 @@ describe("E2 — the merged whole", () => {
   // loop walks holds the very objects those modules export.
   it("the table the loop walks is assembled from BOTH gate modules, by identity", () => {
     expect(COMPLETION_GATE_ORDER).toEqual([
-      "render-verify", "build-verify", "spec-probe", "spec-audit", "regression-audit", "design-verify",
+      "render-verify", "build-verify", "spec-probe", "spec-audit", "regression-audit", "orphaned-modules", "design-verify",
       "figures-verify", "unresolved-tool-intent", "failed-call", "earned-done", "late-inject", "framework-serve",
     ]);
     const byName = new Map(COMPLETION_GATES.map(g => [g.name, g]));

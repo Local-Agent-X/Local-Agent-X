@@ -17,6 +17,10 @@ export { _resetOpLedgers } from "../instruction-ledger/ledger.js";
 export { dispatchTools } from "../turn-loop/dispatch-tools.js";
 export { _resetMiddlewareStates } from "../middlewares/state.js";
 export { makeCanonicalLoopContext } from "../middlewares/ctx.test-helper.js";
+// The injection-exposure test (tool-execution/injection-exposure.test.ts) runs
+// the real repeat-failure middleware over audit-phase output, so a note placed
+// ahead of a failure is checked against the signature that middleware takes.
+export { repeatFailureMiddleware } from "../middlewares/repeat-failure.js";
 // The native Ollama transport's test drives the same history rebuild the chat
 // lane uses, so the mapping is checked on what the transport really receives.
 export { canonicalToChatParam } from "../adapters/openai-compat/canonical-to-chat-param.js";

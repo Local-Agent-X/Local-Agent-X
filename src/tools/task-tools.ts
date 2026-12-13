@@ -51,6 +51,17 @@ function sessionOf(args: Record<string, unknown>): string {
   return (sessionIdOf(args) ?? "").trim();
 }
 
+/** An optional text argument as the caller meant it: its text, or undefined
+ *  when it was left out. A caller that has to fill every argument (a strict
+ *  tool schema) sends "" or null for the ones it has nothing to say in, so an
+ *  empty value is an argument not given. It never means "replace what is
+ *  stored with nothing": read that way, a status-only task_update erased the
+ *  task's notes. Every optional argument of the task and plan tools is read
+ *  through here. */
+function given(value: unknown): string | undefined {
+  return typeof value === "string" && value.trim() !== "" ? value : undefined;
+}
+
 /** The task `id` names within the session: an exact id, else the one task
  *  whose id starts with it — task_list prints the first 8 characters of a
  *  generated UUID, and a model that passes those back must land on that task,
@@ -81,7 +92,7 @@ const taskCreate: ToolDefinition = {
     required: ["description"],
   },
   async execute(args: Record<string, unknown>): Promise<ToolResult> {
-    const description = args.description as string;
+    const description = given(args.description);
     if (!description) return { content: "Missing required param: description", isError: true };
     const tasks = loadTasks();
     const sessionId = sessionOf(args);
@@ -92,7 +103,7 @@ const taskCreate: ToolDefinition = {
     // errors instead of finishing (live failure 2026-07-02, food-truck preflight).
     // A taken id is an error, not a silent swap: a swap left the model holding a
     // name that pointed at someone else's task.
-    const requestedId = typeof args.id === "string" && args.id.trim() ? args.id.trim() : undefined;
+    const requestedId = given(args.id)?.trim();
     const taken = requestedId ? tasks.find((t) => t.id === requestedId && inScope(t, sessionId)) : undefined;
     if (taken) {
       return { content: `Task id "${requestedId}" is already taken by "${taken.description}" (${taken.status}). Use task_update to change that task, or pick another id.`, isError: true };
@@ -101,7 +112,7 @@ const taskCreate: ToolDefinition = {
     // A missing parent is coerced to a root task, never an error: the hierarchy
     // is advisory (the open-steps gate scopes by session + status, not by tree),
     // so a dangling parent must not block the actual work.
-    const parentId = args.parent_id as string | undefined;
+    const parentId = given(args.parent_id)?.trim();
     const parent = parentId && tasks.some((t) => t.id === parentId && inScope(t, sessionId)) ? parentId : undefined;
     const ts = now();
     tasks.push({ id, description, status: "pending", parent_id: parent, session_id: sessionId || undefined, created_at: ts, updated_at: ts });
@@ -121,15 +132,17 @@ const taskUpdate: ToolDefinition = {
     properties: {
       id: { type: "string", description: "Task ID, or a unique prefix of it (as task_list prints)" },
       status: { type: "string", enum: ["pending", "in_progress", "completed", "failed"] },
-      output: { type: "string", description: "Task output or result notes" },
+      output: { type: "string", description: "Task output or result notes; replaces the notes stored. Left out or empty, the stored notes are kept." },
     },
     required: ["id"],
   },
   async execute(args: Record<string, unknown>): Promise<ToolResult> {
-    const id = args.id as string;
+    const id = given(args.id)?.trim();
     if (!id) return { content: "Missing required param: id", isError: true };
-    if (args.status && !VALID_STATUSES.has(args.status as string))
-      return { content: `Invalid status: ${args.status}`, isError: true };
+    const status = given(args.status);
+    const output = given(args.output);
+    if (status && !VALID_STATUSES.has(status))
+      return { content: `Invalid status: ${status}`, isError: true };
     const tasks = loadTasks();
     // No upsert: task_list prints 8-character ids, and an update by one of
     // those silently created a second task under the prefix while the real one
@@ -138,8 +151,13 @@ const taskUpdate: ToolDefinition = {
     const found = resolveTask(tasks, id, sessionId);
     if ("error" in found) return { content: found.error, isError: true };
     const { task } = found;
-    if (args.status) task.status = args.status as Task["status"];
-    if (args.output !== undefined) task.output = args.output as string;
+    // Nothing given is nothing changed, and said so: not a refusal (the call
+    // asked for no change), and not "updated" with a new timestamp either.
+    if (!status && output === undefined) {
+      return { content: `Task ${task.id} unchanged (no status or output was given) — status: ${task.status}`, metadata: { plan: planOf(tasks, sessionId) } };
+    }
+    if (status) task.status = status as Task["status"];
+    if (output !== undefined) task.output = output;
     task.updated_at = now();
     saveTasks(tasks);
     return { content: `Task ${task.id} updated — status: ${task.status}`, metadata: { plan: planOf(tasks, sessionId) } };
@@ -165,8 +183,10 @@ const taskList: ToolDefinition = {
       const sessionId = sessionOf(args);
       items = items.filter((t) => inScope(t, sessionId));
     }
-    if (args.status) items = items.filter((t) => t.status === args.status);
-    if (args.parent_id) items = items.filter((t) => t.parent_id === args.parent_id);
+    const status = given(args.status);
+    const parentId = given(args.parent_id)?.trim();
+    if (status) items = items.filter((t) => t.status === status);
+    if (parentId) items = items.filter((t) => t.parent_id === parentId);
     if (items.length === 0) return { content: "No tasks found." };
     const counts: Record<string, number> = {};
     for (const t of items) counts[t.status] = (counts[t.status] || 0) + 1;
@@ -189,7 +209,10 @@ const taskGet: ToolDefinition = {
   async execute(args: Record<string, unknown>): Promise<ToolResult> {
     const tasks = loadTasks();
     const sessionId = sessionOf(args);
-    const found = resolveTask(tasks, String(args.id ?? ""), sessionId);
+    // An empty id is a prefix of every id: it named the session's only task.
+    const id = given(args.id)?.trim();
+    if (!id) return { content: "Missing required param: id", isError: true };
+    const found = resolveTask(tasks, id, sessionId);
     if ("error" in found) return { content: found.error, isError: true };
     const { task } = found;
     const subs = tasks.filter((t) => t.parent_id === task.id && inScope(t, sessionId));
@@ -243,8 +266,8 @@ function replacePlan(tasks: Task[], sessionId: string, items: unknown[]): Task[]
   const steps: Task[] = [];
   for (const raw of items) {
     const o = (raw ?? {}) as Record<string, unknown>;
-    const text = typeof o.content === "string" ? o.content.trim().slice(0, 120) : "";
-    const status = typeof o.status === "string" ? o.status : "pending";
+    const text = given(o.content)?.trim().slice(0, 120) ?? "";
+    const status = given(o.status) ?? "pending";
     if (!text) return "Every step needs its content.";
     if (!VALID_STATUSES.has(status)) return `Invalid status: ${status}`;
     steps.push({ id: randomUUID(), description: text, status: status as Task["status"], session_id: sessionId, created_at: ts, updated_at: ts });

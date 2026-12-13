@@ -255,7 +255,7 @@ export const runSandboxedPhase: Phase = async (ctx) => {
     try { recordFileSeen(sessionId, resolveAgentPath(seenPath, sessionId), view); } catch { /* freshness is best-effort */ }
   }
   enrollCreatedFiles(sessionId, pendingCreates, result);
-  recordWrittenClaims(ctx, result);
+  await recordWrittenClaims(ctx, result);
   try { recordToolStat(tc.name, sessionId || "default", succeeded, durationMs, result.isError ? result.content?.slice(0, 200) : undefined); } catch { /* tracker should never break the call */ }
   try { recordRateLimit(tc.name, sessionId); } catch { /* same */ }
   if (succeeded) {

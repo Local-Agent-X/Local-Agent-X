@@ -15,10 +15,15 @@
  * too large, answers nothing and the session keeps the claims its named writes
  * made. Sibling of work-tree-fingerprint.ts, which hashes the same listing for
  * the loop's work check-in.
+ *
+ * Every look is asynchronous. It runs before and after each shell command of
+ * every agent, and on a busy machine a status of the whole tree takes seconds:
+ * run synchronously, each one froze the server, its chats and its phone and
+ * WhatsApp links for as long as git took (5-13 s, 20 times on 2026-12-13).
  */
-import { statSync } from "node:fs";
+import { stat } from "node:fs/promises";
 import { join } from "node:path";
-import { composeGitArgs, execGitSync } from "../git-safety.js";
+import { composeGitArgs, execGit } from "../git-safety.js";
 
 const MAX_ENTRIES = 5_000;
 /** A status slower than this is not re-run for ten times as long as it took:
@@ -43,11 +48,11 @@ function pathOf(line: string): string {
 
 /** Every changed or untracked file in `checkout` with its size and mtime, or
  *  null when git cannot say. */
-export function treeStamps(checkout: string): Stamps | null {
+export async function treeStamps(checkout: string): Promise<Stamps | null> {
   let porcelain: string;
   try {
-    porcelain = execGitSync(composeGitArgs(["-C", checkout, "status", "--porcelain", "--untracked-files=all"]), {
-      encoding: "utf-8", stdio: ["ignore", "pipe", "ignore"], timeout: 10_000, windowsHide: true, maxBuffer: 16 * 1024 * 1024,
+    porcelain = await execGit(composeGitArgs(["-C", checkout, "status", "--porcelain", "--untracked-files=all"]), {
+      cwd: checkout, timeout: 10_000, maxBuffer: 16 * 1024 * 1024,
     });
   } catch {
     return null;
@@ -59,7 +64,7 @@ export function treeStamps(checkout: string): Stamps | null {
     const rel = pathOf(line);
     if (!rel) continue;
     try {
-      const st = statSync(join(checkout, rel));
+      const st = await stat(join(checkout, rel));
       stamps.set(rel, `${st.size}:${st.mtimeMs}`);
     } catch {
       stamps.set(rel, "gone"); // deleted: still a change this session may have made
@@ -68,9 +73,9 @@ export function treeStamps(checkout: string): Stamps | null {
   return stamps;
 }
 
-function look(k: string, checkout: string): Stamps | null {
+async function look(k: string, checkout: string): Promise<Stamps | null> {
   const started = Date.now();
-  const stamps = treeStamps(checkout);
+  const stamps = await treeStamps(checkout);
   if (!stamps) return null;
   if (snapshots.size >= SNAPSHOT_CAP && !snapshots.has(k)) snapshots.clear();
   snapshots.set(k, { at: Date.now(), costMs: Date.now() - started, stamps });
@@ -78,20 +83,20 @@ function look(k: string, checkout: string): Stamps | null {
 }
 
 /** Take the baseline for `sessionId` in `checkout` if it has none. */
-export function baselineTree(sessionId: string, checkout: string): void {
+export async function baselineTree(sessionId: string, checkout: string): Promise<void> {
   const k = key(sessionId, checkout);
-  if (!snapshots.has(k)) look(k, checkout);
+  if (!snapshots.has(k)) await look(k, checkout);
 }
 
 /** The files that changed in `checkout` since this session last looked,
  *  repo-relative; [] when there is no baseline yet, or the last status was
  *  slow and recent. */
-export function changedSinceLastLook(sessionId: string, checkout: string): string[] {
+export async function changedSinceLastLook(sessionId: string, checkout: string): Promise<string[]> {
   const k = key(sessionId, checkout);
   const prior = snapshots.get(k);
   if (!prior) return [];
   if (prior.costMs > slowStatusMs && Date.now() - prior.at < prior.costMs * 10) return [];
-  const stamps = look(k, checkout);
+  const stamps = await look(k, checkout);
   if (!stamps) return [];
   const changed: string[] = [];
   for (const [rel, stamp] of stamps) if (prior.stamps.get(rel) !== stamp) changed.push(rel);

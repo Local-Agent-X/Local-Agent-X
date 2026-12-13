@@ -51,7 +51,7 @@ interface CheckInState {
 
 const CONTINUE: CheckpointStopDecision = { stop: false, reason: null, detail: null };
 
-export type WorkTreeFingerprint = (root: string) => string | null;
+export type WorkTreeFingerprint = (root: string) => Promise<string | null>;
 
 let fingerprintTree: WorkTreeFingerprint | null = null;
 
@@ -65,17 +65,17 @@ export function registerWorkTreeFingerprint(fn: WorkTreeFingerprint | null): voi
  * check-in turn; there, a root whose fingerprint has not moved for
  * STUCK_AFTER check-ins in a row stops the op.
  */
-export function evaluateWorkCheckIn(
+export async function evaluateWorkCheckIn(
   op: Op,
   completedTurns: number,
   fingerprint: WorkTreeFingerprint | null = fingerprintTree,
-): CheckpointStopDecision {
+): Promise<CheckpointStopDecision> {
   if (op.lane === "interactive") return CONTINUE;
   const root = op.contextPack?.routing?.workRoot;
   if (!root) return CONTINUE;
   if (completedTurns === 0 || completedTurns % CHECK_IN_TURNS !== 0) return CONTINUE;
   if (!fingerprint) return CONTINUE;
-  const current = fingerprint(root);
+  const current = await fingerprint(root);
   if (current === null) return CONTINUE;
   const state = getMiddlewareState<CheckInState>(op.id, CHECK_IN_KEY, () => ({ lastFingerprint: null, unchanged: 0 }));
   const unchanged = state.lastFingerprint !== null && current === state.lastFingerprint;
@@ -93,7 +93,7 @@ export function evaluateWorkCheckIn(
 
 /** The worker's per-turn stops, in order: the op's token ceiling, then the
  *  check-in. One call so the worker's turn loop keeps one seam. */
-export function evaluatePerTurnStop(op: Op, completedTurns: number): CheckpointStopDecision {
+export async function evaluatePerTurnStop(op: Op, completedTurns: number): Promise<CheckpointStopDecision> {
   const ceiling = evaluateTokenCeiling(op);
   return ceiling.stop ? ceiling : evaluateWorkCheckIn(op, completedTurns);
 }

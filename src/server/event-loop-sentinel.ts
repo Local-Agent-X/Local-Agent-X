@@ -43,7 +43,11 @@
  *
  * Overrides:
  *   LAX_LOOP_SENTINEL_WARN_MS      threshold 1, default 5000
- *   LAX_LOOP_SENTINEL_PROFILE_MS   threshold 2, default 30000
+ *   LAX_LOOP_SENTINEL_PROFILE_MS   threshold 2: default 30000 for the post-stall
+ *                                  profile, the warn threshold for the rolling
+ *                                  one (rolling-stall-profile.ts), which holds
+ *                                  the stall itself
+ *   LAX_LOOP_SENTINEL_ROLLING=0    use the post-stall profile, not the rolling one
  *   LAX_LOOP_SENTINEL_STARTUP_WARN_MS    shortest start-up pause logged, default 500
  *   LAX_LOOP_SENTINEL_STARTUP_WINDOW_MS  how long after start they are, default 180000
  *   LAX_LOOP_SENTINEL_PROFILE=0    disable CPU-profile capture entirely
@@ -131,6 +135,9 @@ export interface EventLoopSentinelDeps {
   collectSnapshot?: (lagMs: number) => StallSnapshot;
   /** Kicks off an async capture and synchronously returns its target path. */
   captureProfile?: (lagMs: number) => string;
+  /** Whether an injected captureProfile records the stall itself (as the
+   *  rolling profile does), which moves the profile threshold down to warnMs. */
+  profileRecordsStall?: boolean;
   /** The off-thread in-progress observer. Defaults to the worker-backed one
    *  (event-loop-sentinel-worker.ts); pass null to run on-resume reporting
    *  alone, or a stand-in in tests so no thread is spawned. */
@@ -302,11 +309,15 @@ export function createEventLoopSentinel(deps: EventLoopSentinelDeps = {}): Event
   const log = deps.logger ?? logger;
   const intervalMs = deps.intervalMs ?? SAMPLE_INTERVAL_MS;
   const warnMs = deps.warnMs ?? readMsEnv("LAX_LOOP_SENTINEL_WARN_MS", DEFAULT_WARN_MS);
-  const profileMs = deps.profileMs ?? readMsEnv("LAX_LOOP_SENTINEL_PROFILE_MS", DEFAULT_PROFILE_MS);
   const profileEnabled = deps.profileEnabled ?? process.env.LAX_LOOP_SENTINEL_PROFILE !== "0";
   const profileCooldownMs = deps.profileCooldownMs ?? PROFILE_COOLDOWN_MS;
   const snapshotOf = deps.collectSnapshot ?? collectStallSnapshot;
-  const capture = deps.captureProfile ?? defaultStallCapture(log);
+  const chosen = deps.captureProfile
+    ? { capture: deps.captureProfile, recordsStall: deps.profileRecordsStall ?? false }
+    : profileEnabled ? defaultStallCapture(log) : null;
+  const capture = chosen?.capture ?? (() => "");
+  const profileMs = deps.profileMs
+    ?? readMsEnv("LAX_LOOP_SENTINEL_PROFILE_MS", chosen?.recordsStall ? warnMs : DEFAULT_PROFILE_MS);
   // The worker cannot import getLaxDir (see its header), so the path is
   // resolved here and handed over at spawn. Same warn threshold as this half:
   // one definition of "this loop is stalled", reported from both sides.
@@ -378,7 +389,11 @@ export function createEventLoopSentinel(deps: EventLoopSentinelDeps = {}): Event
     }
     log.error(
       `[loop-sentinel] event loop blocked for ${lagMs}ms (sample interval ${intervalMs}ms) — nothing could be logged while it was blocked; snapshot taken on resume: ${JSON.stringify(snapshot)}` +
-        (profilePath ? ` — post-stall CPU profile (aftermath, not the stall) will be written to ${profilePath}` : ""),
+        (profilePath
+          ? chosen?.recordsStall
+            ? ` — CPU profile holding the stall will be written to ${profilePath}`
+            : ` — post-stall CPU profile (aftermath, not the stall) will be written to ${profilePath}`
+          : ""),
     );
   }
 

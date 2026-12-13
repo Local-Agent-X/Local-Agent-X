@@ -7,15 +7,21 @@
  * LAX_LOOP_SENTINEL_ROLLING=1 a sampling profile runs in fixed windows; the
  * last finished window is kept in memory, and a stall writes both it and the
  * window it interrupted. A blocked loop cannot roll the window, so the stall
- * itself is always inside one of the two. Off by default (it costs a profiler);
- * the eval servers turn it on.
+ * itself is always inside one of the two.
+ *
+ * On by default, LAX_LOOP_SENTINEL_ROLLING=0 turns it off. It used to be off
+ * outside the eval servers, and the stalls users feel are 5-15 s, under the
+ * 30 s that the post-stall profile waits for: twenty of them on 2026-12-13
+ * dropped chats and the phone and WhatsApp links and left no record of what
+ * blocked. Sampling every 5 ms costs little; a stall with no profile costs a
+ * guess.
  */
 import { mkdirSync, writeFile } from "node:fs";
 import { join } from "node:path";
 import { Session } from "node:inspector";
 import { getLaxDir } from "../lax-data-dir.js";
 import type { StallLogger as Logger } from "./event-loop-sentinel.js";
-import { captureStallProfile } from "./event-loop-sentinel.js";
+import { captureStallProfile, pruneOldStallProfiles } from "./event-loop-sentinel.js";
 
 const WINDOW_MS = 30_000;
 /** Microseconds between samples: coarse enough to be cheap over a long run. */
@@ -62,6 +68,7 @@ function startRolling(log: Logger): Rolling | null {
       const dir = join(getLaxDir(), "logs");
       const path = join(dir, `loop-stall-${stamp}.cpuprofile`);
       try { mkdirSync(dir, { recursive: true }); } catch { /* the write reports it */ }
+      pruneOldStallProfiles(dir);
       const earlier = previous;
       busy = true;
       restart()
@@ -79,11 +86,13 @@ function startRolling(log: Logger): Rolling | null {
   };
 }
 
-/** The sentinel's profile capture: rolling when enabled, the post-stall one otherwise. */
-export function defaultStallCapture(log: Logger): Capture {
-  if (process.env.LAX_LOOP_SENTINEL_ROLLING === "1") {
+/** The sentinel's profile capture: rolling unless turned off or unavailable,
+ *  the post-stall one otherwise. `recordsStall` says which: only a rolling
+ *  profile holds the stall itself, so only it is worth taking for a short one. */
+export function defaultStallCapture(log: Logger): { capture: Capture; recordsStall: boolean } {
+  if (process.env.LAX_LOOP_SENTINEL_ROLLING !== "0") {
     rolling ??= startRolling(log);
-    if (rolling) return rolling.flush;
+    if (rolling) return { capture: rolling.flush, recordsStall: true };
   }
-  return (lagMs) => captureStallProfile(lagMs, log);
+  return { capture: (lagMs) => captureStallProfile(lagMs, log), recordsStall: false };
 }

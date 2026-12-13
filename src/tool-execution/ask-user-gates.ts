@@ -42,7 +42,7 @@ export async function askUserGates(ctx: ToolCallContext): Promise<void> {
   await privateContentGate(ctx);
   figureCheckSendGate(ctx);
   controlFileGate(ctx);
-  claimClashGate(ctx);
+  await claimClashGate(ctx);
   mcpAddServerGate(ctx);
   await toolConfirmationGate(ctx);
   firstContactGate(ctx);

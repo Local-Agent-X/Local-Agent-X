@@ -30,12 +30,12 @@ function shellCheckout(ctx: ShellCall): string | null {
 /** Before a shell command runs: look at the checkout again and keep nothing.
  *  Whatever changed since this session's last look was not this command, so
  *  only what changes from here to the look after it can be credited to it. */
-export function baselineBeforeShell(ctx: ShellCall): void {
+export async function baselineBeforeShell(ctx: ShellCall): Promise<void> {
   try {
     const checkout = shellCheckout(ctx);
     if (!checkout) return;
-    baselineTree(ctx.sessionId!, checkout);
-    changedSinceLastLook(ctx.sessionId!, checkout);
+    await baselineTree(ctx.sessionId!, checkout);
+    await changedSinceLastLook(ctx.sessionId!, checkout);
   } catch { /* coordination is best-effort */ }
 }
 
@@ -46,10 +46,10 @@ export function baselineBeforeShell(ctx: ShellCall): void {
  * one folder are each credited only with what they changed. What remains
  * uncertain is two commands changing files in one folder at the same moment.
  */
-export function pathsShellChanged(ctx: ShellCall): string[] {
+export async function pathsShellChanged(ctx: ShellCall): Promise<string[]> {
   const checkout = shellCheckout(ctx);
   if (!checkout) return [];
-  return changedSinceLastLook(ctx.sessionId!, checkout)
+  return (await changedSinceLastLook(ctx.sessionId!, checkout))
     .map((rel) => join(checkout, rel))
     .filter((abs) => !lastWrittenByOther(ctx.sessionId!, abs));
 }

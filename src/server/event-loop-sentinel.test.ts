@@ -225,6 +225,17 @@ describe("event-loop sentinel — threshold 1 snapshot", () => {
     expect(log.error).toHaveBeenCalledTimes(1);
     expect(captureProfile).not.toHaveBeenCalled();
   });
+
+  it("profiles every stall past threshold 1 when the profile holds the stall itself", () => {
+    // The 5-15 s stalls that drop chats and the phone link (2026-12-13) never
+    // reached the 30 s post-stall threshold, so none left a profile.
+    const { log, captureProfile, advanceAndTick } = harness({ profileMs: undefined, profileRecordsStall: true });
+    advanceAndTick(6_000);
+    expect(captureProfile).toHaveBeenCalledTimes(1);
+    const line = String(log.error.mock.calls[0][0]);
+    expect(line).toContain("holding the stall");
+    expect(line).not.toContain("aftermath");
+  });
 });
 
 describe("event-loop sentinel — threshold 2 profile capture", () => {

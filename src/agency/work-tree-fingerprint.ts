@@ -11,15 +11,17 @@
  * hands this function to the loop at boot.
  */
 import { createHash } from "node:crypto";
-import { statSync } from "node:fs";
+import { stat } from "node:fs/promises";
 import { join } from "node:path";
-import { composeGitArgs, execGitSync } from "../git-safety.js";
+import { composeGitArgs, execGit } from "../git-safety.js";
 
-export function workTreeFingerprint(root: string): string | null {
+/** Asynchronous, so a slow status (seconds on a busy machine) never holds the
+ *  server's event loop. */
+export async function workTreeFingerprint(root: string): Promise<string | null> {
   let porcelain: string;
   try {
-    porcelain = execGitSync(composeGitArgs(["-C", root, "status", "--porcelain", "--untracked-files=all"]), {
-      encoding: "utf-8", stdio: ["ignore", "pipe", "ignore"], timeout: 10_000, windowsHide: true, maxBuffer: 16 * 1024 * 1024,
+    porcelain = await execGit(composeGitArgs(["-C", root, "status", "--porcelain", "--untracked-files=all"]), {
+      cwd: root, timeout: 10_000, maxBuffer: 16 * 1024 * 1024,
     });
   } catch {
     return null;
@@ -29,7 +31,7 @@ export function workTreeFingerprint(root: string): string | null {
     const rel = line.slice(3).trim();
     if (!rel) continue;
     try {
-      const st = statSync(join(root, rel.replace(/^"|"$/g, "")));
+      const st = await stat(join(root, rel.replace(/^"|"$/g, "")));
       hash.update(`${rel}:${st.size}:${st.mtimeMs}\n`);
     } catch { /* deleted or renamed away: the porcelain line already carries that */ }
   }

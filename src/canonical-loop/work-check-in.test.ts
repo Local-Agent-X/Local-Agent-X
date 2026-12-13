@@ -23,12 +23,12 @@ function op(lane: Op["lane"], workRoot?: string): Op {
 beforeEach(() => { seq += 100; });
 
 describe("evaluateWorkCheckIn", () => {
-  it("stops a worker whose tree has not changed across STUCK_AFTER check-ins, with its committed turns intact", () => {
+  it("stops a worker whose tree has not changed across STUCK_AFTER check-ins, with its committed turns intact", async () => {
     const o = op("agent", repo);
-    const fingerprint = () => "same";
-    let decision = evaluateWorkCheckIn(o, 0, fingerprint);
+    const fingerprint = async () => "same";
+    let decision = await evaluateWorkCheckIn(o, 0, fingerprint);
     for (let turn = 1; turn <= CHECK_IN_TURNS * (STUCK_AFTER + 1); turn++) {
-      decision = evaluateWorkCheckIn(o, turn, fingerprint);
+      decision = await evaluateWorkCheckIn(o, turn, fingerprint);
       if (decision.stop) {
         expect(turn).toBe(CHECK_IN_TURNS * (STUCK_AFTER + 1));
         break;
@@ -39,37 +39,37 @@ describe("evaluateWorkCheckIn", () => {
     clearMiddlewareStateForOp(o.id);
   });
 
-  it("a change on disk between check-ins resets the count", () => {
+  it("a change on disk between check-ins resets the count", async () => {
     const o = op("build", repo);
     let value = "v1";
-    const fingerprint = () => value;
+    const fingerprint = async () => value;
     for (let turn = 1; turn <= CHECK_IN_TURNS * STUCK_AFTER; turn++) {
       if (turn === CHECK_IN_TURNS * STUCK_AFTER - 1) value = "v2";
-      expect(evaluateWorkCheckIn(o, turn, fingerprint).stop).toBe(false);
+      expect((await evaluateWorkCheckIn(o, turn, fingerprint)).stop).toBe(false);
     }
     clearMiddlewareStateForOp(o.id);
   });
 
-  it("judges only at check-in turns, and never an op without a root, an interactive op, or a non-git root", () => {
-    const stuck = () => "same";
+  it("judges only at check-in turns, and never an op without a root, an interactive op, or a non-git root", async () => {
+    const stuck = async () => "same";
     const withRoot = op("agent", repo);
-    expect(evaluateWorkCheckIn(withRoot, CHECK_IN_TURNS + 1, stuck).stop).toBe(false);
-    expect(evaluateWorkCheckIn(op("agent"), CHECK_IN_TURNS * 10, stuck).stop).toBe(false);
-    expect(evaluateWorkCheckIn(op("interactive", repo), CHECK_IN_TURNS * 10, stuck).stop).toBe(false);
+    expect((await evaluateWorkCheckIn(withRoot, CHECK_IN_TURNS + 1, stuck)).stop).toBe(false);
+    expect((await evaluateWorkCheckIn(op("agent"), CHECK_IN_TURNS * 10, stuck)).stop).toBe(false);
+    expect((await evaluateWorkCheckIn(op("interactive", repo), CHECK_IN_TURNS * 10, stuck)).stop).toBe(false);
     const offGit = op("agent", plain);
-    const unreadable = (root: string) => (root === plain ? null : "same");
-    for (let n = 1; n <= STUCK_AFTER + 2; n++) expect(evaluateWorkCheckIn(offGit, CHECK_IN_TURNS * n, unreadable).stop).toBe(false);
+    const unreadable = async (root: string) => (root === plain ? null : "same");
+    for (let n = 1; n <= STUCK_AFTER + 2; n++) expect((await evaluateWorkCheckIn(offGit, CHECK_IN_TURNS * n, unreadable)).stop).toBe(false);
     clearMiddlewareStateForOp(withRoot.id);
   });
 
-  it("reads unknown until the server registers a fingerprint, then uses it", () => {
+  it("reads unknown until the server registers a fingerprint, then uses it", async () => {
     const o = op("agent", repo);
     registerWorkTreeFingerprint(null);
-    expect(evaluateWorkCheckIn(o, CHECK_IN_TURNS).stop).toBe(false);
-    registerWorkTreeFingerprint(() => "same");
+    expect((await evaluateWorkCheckIn(o, CHECK_IN_TURNS)).stop).toBe(false);
+    registerWorkTreeFingerprint(async () => "same");
     try {
-      let decision = evaluateWorkCheckIn(o, CHECK_IN_TURNS);
-      for (let n = 2; n <= STUCK_AFTER + 1; n++) decision = evaluateWorkCheckIn(o, CHECK_IN_TURNS * n);
+      let decision = await evaluateWorkCheckIn(o, CHECK_IN_TURNS);
+      for (let n = 2; n <= STUCK_AFTER + 1; n++) decision = await evaluateWorkCheckIn(o, CHECK_IN_TURNS * n);
       expect(decision.stop).toBe(true);
     } finally {
       registerWorkTreeFingerprint(null);

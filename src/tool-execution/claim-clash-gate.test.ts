@@ -52,23 +52,23 @@ describe("two workers of one build", () => {
     recordClaims({ sessionId: "agent-w1", opId: "op-w1", paths: [join(wt, "src", "main.tsx")], source: "written", displayName: "agent-w1" });
   });
 
-  it("in the same folder: the retry writes its predecessor's file with no question and no note", () => {
+  it("in the same folder: the retry writes its predecessor's file with no question and no note", async () => {
     const ctx = ctxFor("agent-w2", "op-w2", join(wt, "src", "main.tsx"));
-    claimClashGate(ctx);
+    await claimClashGate(ctx);
     expect(ctx.policyApprovalReason).toBeUndefined();
     expect(ctx.coordinationNote).toBeUndefined();
   });
 
-  it("in different checkouts: a note, never a question", () => {
+  it("in different checkouts: a note, never a question", async () => {
     const ctx = ctxFor("agent-w2", "op-w2", join(main, "src", "main.tsx"));
-    claimClashGate(ctx);
+    await claimClashGate(ctx);
     expect(ctx.policyApprovalReason).toBeUndefined();
     expect(ctx.coordinationNote).toContain("`src/main.tsx` is also being changed by");
   });
 
-  it("a chat that is not part of the build is still asked", () => {
+  it("a chat that is not part of the build is still asked", async () => {
     const ctx = ctxFor("chat-me", "op-me", join(wt, "src", "main.tsx"));
-    claimClashGate(ctx);
+    await claimClashGate(ctx);
     expect(ctx.policyApprovalReason).toMatch(/is changing `src\/main.tsx` in this same folder/);
   });
 });
@@ -85,30 +85,30 @@ describe("a build's reviewers", () => {
     recordClaims({ sessionId: "agent-b1", opId: "op-breaker-1", paths: [join(wt, ".skeptic", "vitest.config.ts")], source: "written", displayName: "Break it (quality)" });
   });
 
-  it("two break-it agents in one folder: no question", () => {
+  it("two break-it agents in one folder: no question", async () => {
     const ctx = ctxFor("agent-b2", "op-breaker-2", join(wt, ".skeptic", "vitest.config.ts"));
-    claimClashGate(ctx);
+    await claimClashGate(ctx);
     expect(ctx.policyApprovalReason).toBeUndefined();
   });
 
-  it("a builder and a reviewer of the build: no question", () => {
+  it("a builder and a reviewer of the build: no question", async () => {
     const ctx = ctxFor("agent-w", "op-builder", join(wt, ".skeptic", "vitest.config.ts"));
-    claimClashGate(ctx);
+    await claimClashGate(ctx);
     expect(ctx.policyApprovalReason).toBeUndefined();
   });
 
-  it("a chat that is not part of the build is still asked", () => {
+  it("a chat that is not part of the build is still asked", async () => {
     const ctx = ctxFor("chat-me", "op-me", join(wt, ".skeptic", "vitest.config.ts"));
-    claimClashGate(ctx);
+    await claimClashGate(ctx);
     expect(ctx.policyApprovalReason).toMatch(/in this same folder/);
   });
 });
 
 describe("writing a file another live agent is changing", () => {
-  it("in another checkout: runs, with a note naming them, their task and their latest note", () => {
+  it("in another checkout: runs, with a note naming them, their task and their latest note", async () => {
     postNote({ sessionId: "chat-other", displayName: "Voice chat", repoKey: locateInRepo(join(main, "x"))!.repoKey, paths: ["src/stt.ts"], text: "moved VAD threshold to 0.6", kind: "agent" });
     const ctx = ctxFor("agent-1", "op-me", join(wt, "src", "stt.ts"));
-    claimClashGate(ctx);
+    await claimClashGate(ctx);
     expect(ctx.policyApprovalReason).toBeUndefined();
     expect(ctx.coordinationNote).toContain("`src/stt.ts` is also being changed by **Voice chat** (chat, working now)");
     expect(ctx.coordinationNote).toContain("Rework the voice pipeline");
@@ -116,38 +116,38 @@ describe("writing a file another live agent is changing", () => {
     expect(ctx.coordinationNote).toContain("work_note");
   });
 
-  it("in the same folder: asks the user, naming who and why", () => {
+  it("in the same folder: asks the user, naming who and why", async () => {
     const ctx = ctxFor("chat-me", "op-me", join(main, "src", "stt.ts"));
-    claimClashGate(ctx);
+    await claimClashGate(ctx);
     expect(ctx.policyApprovalReason).toMatch(/Voice chat \(chat, working now\) is changing `src\/stt.ts` in this same folder/);
     expect(ctx.policyApprovalReason).toContain("overwrite their unfinished edit");
   });
 
-  it("asks once per turn: after the write went through, the next write there only notes", () => {
+  it("asks once per turn: after the write went through, the next write there only notes", async () => {
     const first = ctxFor("chat-me", "op-me", join(main, "src", "stt.ts"));
-    claimClashGate(first);
-    recordWrittenClaims(first, { content: "ok" });
+    await claimClashGate(first);
+    await recordWrittenClaims(first, { content: "ok" });
     const second = ctxFor("chat-me", "op-me", join(main, "src", "stt.ts"));
-    claimClashGate(second);
+    await claimClashGate(second);
     expect(second.policyApprovalReason).toBeUndefined();
     expect(second.coordinationNote).toBeUndefined();
   });
 
-  it("says nothing for a file nobody else claims, and records the writer's own claim", () => {
+  it("says nothing for a file nobody else claims, and records the writer's own claim", async () => {
     const ctx = ctxFor("chat-me", "op-me", join(main, "src", "other.ts"));
-    claimClashGate(ctx);
+    await claimClashGate(ctx);
     expect(ctx.coordinationNote).toBeUndefined();
-    recordWrittenClaims(ctx, { content: "ok" });
+    await recordWrittenClaims(ctx, { content: "ok" });
     const theirs = ctxFor("chat-other", "op-other", join(main, "src", "other.ts"));
-    claimClashGate(theirs);
+    await claimClashGate(theirs);
     expect(theirs.policyApprovalReason).toMatch(/is changing `src\/other.ts`/);
   });
 
-  it("a failed write claims nothing", () => {
+  it("a failed write claims nothing", async () => {
     const ctx = ctxFor("chat-me", "op-me", join(main, "src", "fail.ts"));
-    recordWrittenClaims(ctx, { content: "no", isError: true });
+    await recordWrittenClaims(ctx, { content: "no", isError: true });
     const theirs = ctxFor("chat-other", "op-other", join(main, "src", "fail.ts"));
-    claimClashGate(theirs);
+    await claimClashGate(theirs);
     expect(theirs.coordinationNote).toBeUndefined();
   });
 });

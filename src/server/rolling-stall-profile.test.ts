@@ -23,7 +23,8 @@ function blockTheLoopForTheTest(ms: number): void {
 
 describe("rolling stall profile", () => {
   it("records the blocking function, which an after-the-fact profile cannot", async () => {
-    const capture = defaultStallCapture(log);
+    const { capture, recordsStall } = defaultStallCapture(log);
+    expect(recordsStall).toBe(true);
     await new Promise((r) => setTimeout(r, 200)); // profiler started
     blockTheLoopForTheTest(600);
     const path = capture(600);

@@ -85,10 +85,10 @@ function askReason(clashes: Clash[]): string {
 }
 
 /** Run before approval: raise clashes with other live agents' claims. */
-export function claimClashGate(ctx: ToolCallContext): void {
+export async function claimClashGate(ctx: ToolCallContext): Promise<void> {
   if (!ctx.sessionId) return;
   try { noteSessionOp(ctx.sessionId, ctx.operationId); } catch { /* coordination is best-effort */ }
-  baselineBeforeShell(ctx);
+  await baselineBeforeShell(ctx);
   const targets = writeTargets(ctx).map((t) => t.path);
   if (targets.length === 0) return;
   const seen = raised.get(scopeOf(ctx));
@@ -134,10 +134,10 @@ function noteUnnamedClashes(ctx: ToolCallContext, changed: string[]): void {
 
 /** Run after the tool: a write that went through is this session's claim, and
  *  so is every file its shell command changed without naming (shell-tree-claims.ts). */
-export function recordWrittenClaims(ctx: ToolCallContext, result: ToolResult): void {
+export async function recordWrittenClaims(ctx: ToolCallContext, result: ToolResult): Promise<void> {
   if (!ctx.sessionId || result.isError || ctx.resultReused) return;
   try {
-    const unnamed = pathsShellChanged(ctx);
+    const unnamed = await pathsShellChanged(ctx);
     noteUnnamedClashes(ctx, unnamed);
     const targets = [...writeTargets(ctx).map((t) => t.path), ...unnamed];
     if (targets.length === 0) return;

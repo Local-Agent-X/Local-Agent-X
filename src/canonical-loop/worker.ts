@@ -262,7 +262,7 @@ async function drive(op: Op, adapter: Adapter, workerId: string): Promise<void> 
       // op is provably still `running` and mid-loop, so the transition is legal.
       // The token ceiling, then the work check-in: a worker whose tree has
       // not changed across its last check-ins is stuck (work-check-in.ts).
-      const tokenStop = evaluatePerTurnStop(op, turnIdx);
+      const tokenStop = await evaluatePerTurnStop(op, turnIdx);
       if (tokenStop.stop) {
         // The SAME terminal the cadence branch above takes, not a failure: the
         // op spent what it was given, which for a multi-turn op is an ordinary

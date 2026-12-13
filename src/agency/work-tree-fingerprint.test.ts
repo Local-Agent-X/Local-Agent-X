@@ -19,17 +19,17 @@ afterAll(() => {
 });
 
 describe("workTreeFingerprint", () => {
-  it("is stable while nothing changes and moves when a file is written", () => {
-    const before = workTreeFingerprint(repo);
-    expect(before).toBe(workTreeFingerprint(repo));
+  it("is stable while nothing changes and moves when a file is written", async () => {
+    const before = await workTreeFingerprint(repo);
+    expect(before).toBe(await workTreeFingerprint(repo));
     writeFileSync(join(repo, "b.ts"), "export const b = 2;\n");
-    const added = workTreeFingerprint(repo);
+    const added = await workTreeFingerprint(repo);
     expect(added).not.toBe(before);
     writeFileSync(join(repo, "b.ts"), "export const b = 3;\n");
-    expect(workTreeFingerprint(repo)).not.toBe(added);
+    expect(await workTreeFingerprint(repo)).not.toBe(added);
   });
 
-  it("is null off a git root", () => {
-    expect(workTreeFingerprint(plain)).toBeNull();
+  it("is null off a git root", async () => {
+    expect(await workTreeFingerprint(plain)).toBeNull();
   });
 });

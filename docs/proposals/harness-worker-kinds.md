@@ -188,8 +188,15 @@ mismatch at run time and only appends "Not available in this run".
    the merge report. Settings → Security → Autonomy → Review workers' code
    (`workerCodeReview`, the owner's; on by default) turns it off; the tests
    run either way.
-4. Built-in template tool refresh (section 5), replacing the one-off
-   migrations.
+4. Done: built-in template tool refresh (section 5,
+   `src/agent-store/template-tool-refresh.ts`). Each built-in records the
+   default tools it has seen (`defaultToolsSeen`); at load, a default tool it
+   has not seen is added and a seen tool the default dropped is removed, so a
+   tool the user removed stays removed and one they added stays. A template
+   saved before the record gets every default tool it lacks once, as the
+   one-off migrations did. The two tool migrations (`list_directory` → `glob`,
+   the worker's Office tools) are gone; the prompt, model and strategy
+   migrations are not about tools and stay.
 5. Fold `op_submit_async`'s read-only lanes into kinds.
 6. Eval: rerun Primal's Phase 1 brief (four coders on branches) on Claude,
    Codex, Grok and Qwen 4; pass = no blocked self-cleanup, the chat wakes

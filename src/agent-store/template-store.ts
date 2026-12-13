@@ -11,7 +11,7 @@ import { randomBytes } from "node:crypto";
 import { templatesFile } from "./paths.js";
 import { ProjectRosterStore } from "../project-rosters.js";
 import { builtInTemplateDefaults, deepResearcherPromptRefresh } from "./template-defaults.js";
-import { OFFICE_KIT } from "../tools/tool-kits.js";
+import { refreshTemplateTools } from "./template-tool-refresh.js";
 import { renderPersonaPrompt, appBuilderPersonaRefresh } from "../tools/render-builder-prompt.js";
 import { readTrashRecord, trashRecord } from "../safe-delete.js";
 import { createLogger } from "../logger.js";
@@ -40,6 +40,10 @@ export interface AgentTemplate {
    *  repo. Default false. See AgentDefinition.requiresWorktree for the
    *  canonical doc and AUDIT Cluster 11 for the migration. */
   requiresWorktree?: boolean;
+  /** On a built-in: the default tools it has been brought up to, so a tool
+   *  the default gains reaches it and one the user removed stays removed
+   *  (template-tool-refresh.ts). Written only by the store. */
+  defaultToolsSeen?: string[];
   /** Template-level default provider+model pin. Mirrors
    *  AgentDefinition.defaultModel — the catalog adapter copies it
    *  through. Chunk 4 owns the per-template seed values; this chunk
@@ -59,10 +63,10 @@ export interface AgentTemplate {
 }
 
 export class AgentTemplateStore {
-  private static instance: AgentTemplateStore;
+  private static instance: AgentTemplateStore | undefined;
   private templates: AgentTemplate[] = [];
 
-  private constructor() { this.load(); this.migrateStripDeprecatedOrgFields(); this.migrateAppBuilderTools(); this.migrateWorkerOfficeTools(); this.migrateAppBuilderCodexStrategy(); this.migrateAppBuilderAnthropicStrategy(); this.migrateManagerModel(); this.migrateAppBuilderPersona(); this.migrateDeepResearcherMethod(); this.seedDefaults(); }
+  private constructor() { this.load(); this.migrateStripDeprecatedOrgFields(); this.migrateAppBuilderCodexStrategy(); this.migrateAppBuilderAnthropicStrategy(); this.migrateManagerModel(); this.migrateAppBuilderPersona(); this.migrateDeepResearcherMethod(); this.seedDefaults(); this.refreshBuiltInTools(); }
 
   /**
    * Strip deprecated org-membership fields from persisted templates.
@@ -88,45 +92,6 @@ export class AgentTemplateStore {
       this.persist();
       logger.info("[agents] stripped deprecated org-membership fields from persisted templates");
     }
-  }
-
-  /**
-   * Older seeds of the `app-builder` template included `list_directory` in
-   * allowedTools — that tool isn't registered. The adapter substituted
-   * `glob` at runtime as a workaround; this fixes the template in place.
-   * Idempotent: a template already using `glob` is left alone.
-   */
-  private migrateAppBuilderTools(): void {
-    const t = this.templates.find(x => x.id === "app-builder");
-    if (!t) return;
-    const idx = t.allowedTools.indexOf("list_directory");
-    if (idx < 0) return;
-    if (t.allowedTools.includes("glob")) {
-      t.allowedTools.splice(idx, 1);
-    } else {
-      t.allowedTools[idx] = "glob";
-    }
-    t.updatedAt = Date.now();
-    this.persist();
-    logger.info("[agents] migrated app-builder template: list_directory → glob");
-  }
-
-  /**
-   * Older seeds of `builtin-worker` had no Office tools, and a delegated
-   * worker's bash is denied, so a deck/doc/sheet/pdf task delegated to it had
-   * no route to the file ("no presentation tools exposed"). seedDefaults never
-   * touches an existing template, so append the missing ones here. Idempotent:
-   * a worker already carrying all of them is left alone.
-   */
-  private migrateWorkerOfficeTools(): void {
-    const t = this.templates.find(x => x.id === "builtin-worker");
-    if (!t) return;
-    const missing = OFFICE_KIT.filter(tool => !t.allowedTools.includes(tool));
-    if (missing.length === 0) return;
-    t.allowedTools.push(...missing);
-    t.updatedAt = Date.now();
-    this.persist();
-    logger.info(`[agents] migrated builtin-worker template: + ${missing.join(", ")}`);
   }
 
   /**
@@ -217,6 +182,9 @@ export class AgentTemplateStore {
     this.persist();
     logger.info("[agents] moved the Deep Researcher to the shared research method");
   }
+
+  /** Forget the loaded store, so the next getInstance reads the file again. */
+  static _resetForTest(): void { AgentTemplateStore.instance = undefined; }
 
   static getInstance(): AgentTemplateStore {
     if (!AgentTemplateStore.instance) AgentTemplateStore.instance = new AgentTemplateStore();
@@ -317,7 +285,7 @@ export class AgentTemplateStore {
     let added = 0;
     for (const d of defaults) {
       if (!existingIds.has(d.id)) {
-        this.templates.push({ ...d, createdAt: Date.now(), updatedAt: Date.now() } as AgentTemplate);
+        this.templates.push({ ...d, defaultToolsSeen: [...d.allowedTools], createdAt: Date.now(), updatedAt: Date.now() } as AgentTemplate);
         added++;
       }
     }
@@ -325,6 +293,22 @@ export class AgentTemplateStore {
       this.persist();
       logger.info(`[agents] Seeded ${added} default agent templates`);
     }
+  }
+
+  /** Each built-in's tools follow its code default; the user's own changes
+   *  to them stay (template-tool-refresh.ts). */
+  private refreshBuiltInTools(): void {
+    let touched = false;
+    for (const d of builtInTemplateDefaults()) {
+      const t = this.templates.find((x) => x.id === d.id);
+      const change = t ? refreshTemplateTools(t, d.allowedTools) : null;
+      if (!t || !change) continue;
+      touched = true;
+      if (!change.added.length && !change.removed.length) continue;
+      t.updatedAt = Date.now();
+      logger.info(`[agents] ${d.id} tools follow its default:${change.added.length ? ` + ${change.added.join(", ")}` : ""}${change.removed.length ? ` - ${change.removed.join(", ")}` : ""}`);
+    }
+    if (touched) this.persist();
   }
 
   /**

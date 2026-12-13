@@ -13,7 +13,7 @@ code lines (comments and blank lines are free; tiers, not raw counts, so trivial
 *Oversized*: non-test files over 350 code lines and functions (`file#function`) over 100 of
 their own — the source-hygiene caps; each is held at its size in `.code-size-ratchet`.
 
-**Totals:** 84 top-level dirs · 84 live · 0 with no live importer · 2495 non-test source files · 49 oversized · 299 nearing the size cap.
+**Totals:** 84 top-level dirs · 84 live · 0 with no live importer · 2497 non-test source files · 49 oversized · 299 nearing the size cap.
 
 ## Live directories (by how wired-in they are)
 
@@ -49,7 +49,7 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/agent-request/` | 27 | 20 | L | 1 |
 | `src/app-runtime/` | 27 | 14 | L |  |
 | `src/sandbox/` | 26 | 19 | L |  |
-| `src/server/` *(entrypoint)* | 26 | 87 | XL | 2 |
+| `src/server/` *(entrypoint)* | 26 | 89 | XL | 2 |
 | `src/desktop-contract/` | 25 | 12 | M |  |
 | `src/net/` | 25 | 13 | L |  |
 | `src/cron/` | 22 | 15 | L |  |
@@ -469,7 +469,6 @@ job. Comments are free: never cut them to fit.
 - `src/routes/sessions.ts#handleSessionRoutes` — 80+ own code lines (cap 100)
 - `src/routes/settings/system.ts#handleSystemRoutes` — 80+ own code lines (cap 100)
 - `src/self-edit/tool.ts#selfEditTool.execute` — 80+ own code lines (cap 100)
-- `src/server/api-request-router.ts#routeApiRequest` — 80+ own code lines (cap 100)
 - `src/server/bootstrap-services.ts#bootstrapServices` — 80+ own code lines (cap 100)
 - `src/server/bootstrap-services.ts#initOrRefreshEmbeddingProvider` — 80+ own code lines (cap 100)
 - `src/threat/threat-engine.ts#ThreatEngine.evaluateToolResult` — 80+ own code lines (cap 100)
@@ -536,6 +535,7 @@ job. Comments are free: never cut them to fit.
 - `src/screen-capture.ts#captureScreen` — 70+ own code lines (cap 100)
 - `src/security/layer/network-dns.ts#resolveAndPinHost` — 70+ own code lines (cap 100)
 - `src/security/layer/shell-nested-commands.ts#splitNestedCommands` — 70+ own code lines (cap 100)
+- `src/server/api-request-router.ts#routeApiRequest` — 70+ own code lines (cap 100)
 - `src/server/background-jobs/dream-check.ts#registerDreamRunner:callback` — 70+ own code lines (cap 100)
 - `src/server/background-jobs/memory-bg.ts#makeRunMemBg:returned` — 70+ own code lines (cap 100)
 - `src/server/bootstrap-tools.ts#bootstrapTools` — 70+ own code lines (cap 100)

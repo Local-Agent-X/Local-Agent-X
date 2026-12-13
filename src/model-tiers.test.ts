@@ -184,9 +184,14 @@ describe("shrinkToolsForTier — medium manifest size", () => {
     // without it a new worker started over and the work it would carry on
     // sat unmerged. Its description is one short sentence; ~10 tokens. The
     // ceiling moved 12,000 → 12,050.
+    //
+    // Re-measured 2026-12-13: 12,076. agent_spawn gained `effort`, the
+    // thinking level a run uses when the user asked for one other than the
+    // chat's (spawn-model.ts); its enum is most of the cost, ~34 tokens. The
+    // ceiling moved 12,050 → 12,100.
     expect(before).toBeGreaterThan(12_000);
     expect(after).toBeLessThanOrEqual(before / 2);
-    expect(after).toBeLessThanOrEqual(12_050);
+    expect(after).toBeLessThanOrEqual(12_100);
   });
 
   it("shortens parameter descriptions past the cap and leaves shorter ones verbatim", () => {

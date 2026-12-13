@@ -149,6 +149,7 @@ const failedCallGate: CompletionGate = {
  */
 const orphanedModulesGateDef: CompletionGate = {
   name: "orphaned-modules",
+  evidence: "observed",
   async evaluate({ op, turnIdx }) {
     const nudge = await orphanedModulesGate(op.id);
     if (!nudge) return CONTINUE;

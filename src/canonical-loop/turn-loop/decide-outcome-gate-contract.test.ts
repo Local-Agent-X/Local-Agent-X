@@ -58,6 +58,7 @@ describe("every completion gate declares what its finding rests on", () => {
       "spec-probe": "inferred",
       "spec-audit": "inferred",
       "regression-audit": "inferred",
+      "orphaned-modules": "observed",
       "design-verify": "inferred",
       "figures-verify": "inferred",
       "unresolved-tool-intent": "observed",

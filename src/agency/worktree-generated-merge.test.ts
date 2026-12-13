@@ -32,14 +32,14 @@ vi.mock("../tool-execution/harness-exec.js", () => ({
 import { settleGeneratedConflicts } from "./worktree-generated-merge.js";
 import { gateCodeMerge } from "./merge-gate.js";
 import { createWorktree, cleanupWorktree, mergeWorktree } from "./worktree-lifecycle.js";
+import { REAL_PROCESS_TEST_TIMEOUT_MS } from "../real-process-tests.test-helper.js";
 
 /** The repo's generator: one line per source file, as a codebase map lists modules. */
 const GENERATOR = `const fs = require("fs");
 fs.mkdirSync("docs", { recursive: true });
 fs.writeFileSync("docs/map.md", fs.readdirSync("src").sort().map((f) => "src/" + f).join("\\n") + "\\n");`;
 
-// Real git and `npm run` on Windows: one case is ~15 s alone, longer in a loaded run.
-describe("a worker's merge of a base that changed generated files", { timeout: 60_000 }, () => {
+describe("a worker's merge of a base that changed generated files", { timeout: REAL_PROCESS_TEST_TIMEOUT_MS }, () => {
   let repo: string;
   const g = (args: string[], cwd = repo) => execFileSync("git", args, { cwd, encoding: "utf-8" }).trim();
   const generate = (cwd: string) => execFileSync("node", ["gen.js"], { cwd });

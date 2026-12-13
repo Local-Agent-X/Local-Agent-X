@@ -13,7 +13,7 @@ code lines (comments and blank lines are free; tiers, not raw counts, so trivial
 *Oversized*: non-test files over 350 code lines and functions (`file#function`) over 100 of
 their own — the source-hygiene caps; each is held at its size in `.code-size-ratchet`.
 
-**Totals:** 84 top-level dirs · 84 live · 0 with no live importer · 2493 non-test source files · 49 oversized · 298 nearing the size cap.
+**Totals:** 84 top-level dirs · 84 live · 0 with no live importer · 2494 non-test source files · 49 oversized · 298 nearing the size cap.
 
 ## Live directories (by how wired-in they are)
 
@@ -30,7 +30,7 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/providers/` | 91 | 31 | L | 1 |
 | `src/memory/` | 79 | 168 | XL | 1 |
 | `src/data-lineage/` | 70 | 12 | L |  |
-| `src/agency/` | 61 | 50 | XL |  |
+| `src/agency/` | 61 | 51 | XL |  |
 | `src/browser/` | 60 | 101 | XL | 4 |
 | `src/chat-ws/` | 60 | 25 | L |  |
 | `src/tool-policy/` | 53 | 22 | L |  |
@@ -196,6 +196,7 @@ Loose files at the root of `src/` (entry + cross-cutting surfaces).
 | `src/rate-limit-line.ts` | S |
 | `src/rbac-agent-denials.ts` | S |
 | `src/rbac.ts` | M |
+| `src/real-process-tests.test-helper.ts` | S |
 | `src/reap-stale-procs.ts` | S |
 | `src/replay-test.ts` | S |
 | `src/resilience-policy.ts` | M |
@@ -319,8 +320,8 @@ In the warning band (a file over 280 code lines, a function over 60 of its own),
 sizes in tens. Before adding to one, find the job that grew and move it to a module named after that
 job. Comments are free: never cut them to fit.
 
+- `src/agency/worktree-recovery.ts` — 350+ code lines (cap 350)
 - `src/plugin-system.ts` — 350+ code lines (cap 350)
-- `src/agency/worktree-recovery.ts` — 340+ code lines (cap 350)
 - `src/canonical-loop/checkpoint.ts` — 340+ code lines (cap 350)
 - `src/canonical-loop/container-execution-backend.ts` — 340+ code lines (cap 350)
 - `src/canonical-loop/provider-adapter-factory.ts` — 340+ code lines (cap 350)

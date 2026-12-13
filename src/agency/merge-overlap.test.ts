@@ -8,6 +8,7 @@ import { findMergeOverlaps, noteMerged, overlapSummary, type MergeFacts } from "
 import { recordClaims, _resetWorkClaimsForTest, _setWorkClaimsForTest } from "./work-claims.js";
 import { notesSince, _resetHandoverNotesForTest, _setHandoverNotesForTest } from "./handover-notes.js";
 import { locateInRepo } from "./repo-locate.js";
+import { REAL_PROCESS_TEST_TIMEOUT_MS } from "../real-process-tests.test-helper.js";
 
 let repo: string;
 let wt: string;
@@ -37,7 +38,7 @@ beforeEach(() => {
 });
 afterEach(() => { _resetWorkClaimsForTest(); _resetHandoverNotesForTest(); });
 
-describe("what a merge overlaps", () => {
+describe("what a merge overlaps", { timeout: REAL_PROCESS_TEST_TIMEOUT_MS }, () => {
   it("names a file both sides changed even though git merges it cleanly", () => {
     commit(wt, "shared.ts", "A\nb\nc\nd\ne\nf\ng\nh\n", "branch edits the top");
     commit(repo, "shared.ts", "a\nb\nc\nd\ne\nf\ng\nH\n", "main edits the bottom");

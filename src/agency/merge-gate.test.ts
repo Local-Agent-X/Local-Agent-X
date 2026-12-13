@@ -32,6 +32,7 @@ vi.mock("../tool-execution/harness-exec.js", () => ({
 import { compareRuns, parseCargoTest, parseGoTestJson, parseJestJson, parseJunitXml, testPlanFor } from "./merge-gate-tests.js";
 import { gateCodeMerge, verdictOf } from "./merge-gate.js";
 import { createWorktree, cleanupWorktree } from "./worktree-lifecycle.js";
+import { REAL_PROCESS_TEST_TIMEOUT_MS } from "../real-process-tests.test-helper.js";
 
 const m = (entries: Array<[string, "passed" | "failed" | "skipped"]>) => new Map(entries);
 
@@ -86,7 +87,7 @@ describe("reading each runner's results", () => {
   });
 });
 
-describe("gateCodeMerge on a real repository", () => {
+describe("gateCodeMerge on a real repository", { timeout: REAL_PROCESS_TEST_TIMEOUT_MS }, () => {
   let repo: string;
   const g = (args: string[], cwd = repo) => execFileSync("git", args, { cwd, encoding: "utf-8" }).trim();
   const agents: string[] = [];

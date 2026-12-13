@@ -66,9 +66,9 @@ afterEach(() => {
 // ── Layer 3: every git invocation carries -c gc.auto=0 ───────────────────────
 describe("git safety flags", () => {
   it("composeGitArgs prepends -c gc.auto=0 to array and string commands", () => {
-    expect(GIT_SAFETY_ARGS).toEqual(["-c", "gc.auto=0"]);
-    expect(composeGitArgs(["worktree", "prune"])).toEqual(["-c", "gc.auto=0", "worktree", "prune"]);
-    expect(composeGitArgs("status --porcelain")).toEqual(["-c", "gc.auto=0", "status", "--porcelain"]);
+    expect(GIT_SAFETY_ARGS).toEqual(["-c", "gc.auto=0", "-c", "maintenance.auto=false"]);
+    expect(composeGitArgs(["worktree", "prune"])).toEqual([...GIT_SAFETY_ARGS, "worktree", "prune"]);
+    expect(composeGitArgs("status --porcelain")).toEqual([...GIT_SAFETY_ARGS, "status", "--porcelain"]);
   });
 
   it("git() actually runs with gc.auto disabled", () => {
@@ -78,6 +78,10 @@ describe("git safety flags", () => {
     // the invocation — the belt-and-suspenders that stops auto-gc pruning a
     // shared object store. Fails before the fix (git ran without the flag).
     expect(git(["config", "--get", "gc.auto"], repo)).toBe("0");
+    // A commit does not start the background `git maintenance run --auto`,
+    // which costs a process start (~60 ms on Windows) and, with auto-gc off,
+    // has nothing to do.
+    expect(git(["config", "--get", "maintenance.auto"], repo)).toBe("false");
   });
 });
 
@@ -286,10 +290,10 @@ describe("boot sweep repo scoping", () => {
 // ── Layer 3: update pipeline git commands carry -c gc.auto=0 ──────────────────
 describe("update-pipeline gitSafeCmd", () => {
   it("injects -c gc.auto=0 into fetch / merge / commit, leaves npm alone", () => {
-    expect(gitSafeCmd("git fetch origin main --quiet")).toBe("git -c gc.auto=0 fetch origin main --quiet");
-    expect(gitSafeCmd("git merge origin/main --no-edit")).toBe("git -c gc.auto=0 merge origin/main --no-edit");
-    expect(gitSafeCmd("git commit -m msg")).toBe("git -c gc.auto=0 commit -m msg");
-    expect(gitSafeCmd("git rev-parse HEAD")).toBe("git -c gc.auto=0 rev-parse HEAD");
+    expect(gitSafeCmd("git fetch origin main --quiet")).toBe("git -c gc.auto=0 -c maintenance.auto=false fetch origin main --quiet");
+    expect(gitSafeCmd("git merge origin/main --no-edit")).toBe("git -c gc.auto=0 -c maintenance.auto=false merge origin/main --no-edit");
+    expect(gitSafeCmd("git commit -m msg")).toBe("git -c gc.auto=0 -c maintenance.auto=false commit -m msg");
+    expect(gitSafeCmd("git rev-parse HEAD")).toBe("git -c gc.auto=0 -c maintenance.auto=false rev-parse HEAD");
     expect(gitSafeCmd("npm install")).toBe("npm install");
   });
 });

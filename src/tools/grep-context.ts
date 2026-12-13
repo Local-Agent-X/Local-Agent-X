@@ -8,9 +8,10 @@
  * canonical home.
  */
 
+import { statSync } from "node:fs";
 import { readdir, readFile, stat } from "node:fs/promises";
 import { join, extname } from "node:path";
-import type { ToolResult } from "../types.js";
+import type { PrintedFileText, ToolResult } from "../types.js";
 import { ok, err } from "./result-helpers.js";
 import { resolveAgentPath, sessionIdOf } from "../workspace/paths.js";
 import { onProgressOf } from "../tool-execution/internal-args.js";
@@ -45,6 +46,31 @@ export function modeOf(args: Record<string, unknown>): OutputMode {
 export function contextLines(args: Record<string, unknown>, mode: OutputMode): number {
   if (typeof args.context === "number") return args.context;
   return mode === "content" ? DEFAULT_CONTENT_CONTEXT : 0;
+}
+
+/**
+ * rg's content lines, and whose they are. Asked for `--null`, rg ends the path
+ * on each line with a NUL, so the path is known exactly: read off the printed
+ * `path:12:text` it is a guess (`cfg-1-x.txt:1:a` is line 1 of `cfg-1-x.txt`,
+ * or a context line of `cfg`). The lines come back as rg prints them without
+ * the flag, and the files they belong to are named for the stale-read guard
+ * (types.ts PrintedFileText). One file searched alone is printed with no path.
+ */
+export function attributedLines(out: string, root: string): { lines: string[]; prints?: PrintedFileText } {
+  let rootIsFile = false;
+  try { rootIsFile = statSync(root).isFile(); } catch { /* a root that is gone names no file */ }
+  if (rootIsFile) return { lines: out.split("\n"), prints: /^\d+[:-]/m.test(out) ? { lines: root } : undefined };
+  const paths = new Set<string>();
+  const lines = out.split("\n").map((line) => {
+    const nul = line.indexOf("\0");
+    if (nul === -1) return line;
+    const path = line.slice(0, nul);
+    const rest = line.slice(nul + 1);
+    const sep = /^\d+([:-])/.exec(rest)?.[1];
+    if (sep) paths.add(path);
+    return `${path}${sep ?? ":"}${rest}`;
+  });
+  return paths.size > 0 ? { lines, prints: { located: [...paths] } } : { lines };
 }
 
 export function truncate(lines: string[], limit: number): string {
@@ -165,6 +191,8 @@ export async function fallbackSearch(args: Record<string, unknown>, limit: numbe
   // metadata.truncated is the honest signal on both paths.
   let rendering = true;
   let renderCut = false;
+  // The files whose lines are printed, for the stale-read guard (attributedLines).
+  const printed = new Set<string>();
   const onProgress = onProgressOf(args);
 
   const rootStat = await stat(root).catch(() => null);
@@ -202,6 +230,7 @@ export async function fallbackSearch(args: Record<string, unknown>, limit: numbe
     // merge into one block (no repeated lines), match lines keep `:`
     // separators while context lines use `-`, and `--` separates
     // non-contiguous blocks — including across files, as rg --no-heading does.
+    printed.add(file);
     const matchSet = new Set(matches);
     const blocks: Array<[number, number]> = [];
     for (const idx of matches) {
@@ -224,8 +253,9 @@ export async function fallbackSearch(args: Record<string, unknown>, limit: numbe
   // Zero-match result stays legacy-shaped — same anchored-sentinel reasoning
   // as the rg path in grep-tool.ts.
   if (matchTotal === 0) return ok("No matches found.");
-  return ok(
+  const result = ok(
     truncate(lines, limit),
     resultMeta(args, lines, lines.length > limit || renderCut, matchTotal, fileCount),
   );
+  return printed.size > 0 ? { ...result, _prints: { located: [...printed] } } : result;
 }

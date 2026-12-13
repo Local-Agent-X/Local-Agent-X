@@ -18,9 +18,9 @@ import { timeout, blocked, ok } from "../tools/result-helpers.js";
 import { resolveAgentPath } from "../workspace/paths.js";
 import { pathSpecsForCall, shellCommandOf, waitsForShellCommand } from "../tool-registry.js";
 import { isAbsolute } from "node:path";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync } from "node:fs";
 import { checkFreshness, recordFileSeen, unchangedSinceSeen, seenViewFromReadResult } from "../tools/read-state.js";
-import { shellShowedContent } from "../tools/shell-sightings.js";
+import { shownAndUnchanged } from "../tools/shell-sightings.js";
 import { READ_DEDUP_STUB_LEAD, readContentInView } from "./read-dedup-evidence.js";
 import { getModelView } from "./model-view.js";
 import { attendedHostFallbackNotice, unattendedShellBlock } from "./unattended-shell-gate.js";
@@ -48,13 +48,11 @@ function noticeHostFallback(ctx: Parameters<Phase>[0]): void {
 // create-target-path.ts's mapping — shared with the audit phase's provenance
 // recording, one mapping for both.
 
-/** The file's current text was shown whole by a recent shell command, content
- *  search or read of a file that imports it; if so the session has seen it, and
- *  that is recorded like a read. */
-function currentTextShownByShell(sessionId: string | undefined, path: string): boolean {
-  let text: string;
-  try { text = readFileSync(path, "utf-8"); } catch { return false; } // missing or unreadable: the guard decides as before
-  if (!shellShowedContent(sessionId, text, path)) return false;
+/** A result other than a `read` of the file showed this session the file whole
+ *  (shell-sightings.ts, the one definition), and the file is still that text;
+ *  if so the session has seen it, and that is recorded like a read. */
+function shownByAnotherResult(sessionId: string | undefined, path: string): boolean {
+  if (!shownAndUnchanged(sessionId, path)) return false;
   try { recordFileSeen(sessionId, path); } catch { /* freshness is best-effort */ }
   return true;
 }
@@ -152,10 +150,9 @@ export const runSandboxedPhase: Phase = async (ctx) => {
     const fresh = resolved && guarded ? checkFreshness(sessionId, resolved) : "ok";
     // An unseen file whose edit quotes unique current text is known well
     // enough (edit-pins-content.ts); a changed one still needs a re-read. A
-    // file whose whole current text a shell command, a content search or a
-    // read's appended imports already showed the model has been seen
-    // (shell-sightings.ts), and is recorded so.
-    const shownByShell = resolved !== null && fresh !== "ok" && currentTextShownByShell(sessionId, resolved);
+    // file another result showed the model whole, under the file's own path,
+    // has been seen (shell-sightings.ts), and is recorded so.
+    const shownByShell = resolved !== null && fresh !== "ok" && shownByAnotherResult(sessionId, resolved);
     if (resolved && fresh !== "ok" && !shownByShell && !(fresh === "unseen" && inPlace && editPinsContent(args, resolved))) {
       const verb = inPlace ? "edit" : "overwrite";
       ctx.result = blocked(

@@ -16,6 +16,7 @@ import type { ToolDefinition, ToolResult } from "../types.js";
 import { DESKTOP_ENV } from "../desktop-contract/env.js";
 import { ok, err } from "./result-helpers.js";
 import {
+  attributedLines,
   baseMeta,
   contextLines,
   fallbackSearch,
@@ -89,7 +90,9 @@ function buildRgArgs(args: Record<string, unknown>): string[] {
   if (mode === "files_with_matches") rg.push("-l");
   else if (mode === "count") rg.push("-c");
   else if (mode === "content") {
-    rg.push("-n");
+    // --null ends each line's path with a NUL: whose line it is, exactly
+    // (grep-context.ts attributedLines puts the usual separator back).
+    rg.push("-n", "--null");
     const ctx = contextLines(args, mode);
     // ctx 0 (explicit) omits -C entirely: plain `file:line:text`, no `--`
     // separators — identical to the pre-default behavior.
@@ -213,14 +216,15 @@ export async function runRg(
   // the dead-end detector). Verbatim keeps the sentinel parseable, and a
   // headerless result already parses as status "ok", which is correct.
   if (!out) return ok("No matches found.");
-  const allLines = out.split("\n");
+  const mode = modeOf(args);
+  const attributed = mode === "content" ? attributedLines(out, searchRoot(args)) : { lines: out.split("\n") };
+  const allLines = attributed.lines;
   const body = truncate(allLines, limit);
   const warning = truncated
     ? "\nWARNING: output exceeded the buffer cap — this list is TRUNCATED; narrow the path or use a more specific pattern."
     : partial
       ? `\nWARNING: some paths could not be searched${snippet ? ` (${snippet})` : ""} — results may be incomplete.`
       : "";
-  const mode = modeOf(args);
   // ctx 0 renders match lines only, so the rendered line count IS the exact
   // match count; with context the exact count comes from the second -c pass.
   const matchCount = mode !== "content" ? undefined
@@ -228,7 +232,8 @@ export async function runRg(
     : await rgMatchCount(args, signal, exec);
   const meta = resultMeta(args, allLines, truncated || allLines.length > limit, matchCount);
   if (partial) meta.partial = true;
-  return ok(body + warning, meta);
+  const result = ok(body + warning, meta);
+  return attributed.prints ? { ...result, _prints: attributed.prints } : result;
 }
 
 // ── Tool definition ──

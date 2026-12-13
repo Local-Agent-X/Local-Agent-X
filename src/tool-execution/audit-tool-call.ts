@@ -24,8 +24,8 @@ import { buildDenyReason, restrictedCall } from "../tool-policy/packs/threat-eng
 import { resolveContextWindow } from "../context-manager/model-windows.js";
 import { toolManifestTokens } from "../context-manager/request-fit.js";
 import { DEFAULT_MAX_RESULT_CHARS, READ_MAX_RESULT_CHARS, SHELL_MAX_RESULT_CHARS, toolResultCapChars } from "../context-manager/tool-result-cap.js";
-import { outputOf, waitsForShellCommand } from "../tool-registry.js";
-import { printsOtherFiles, recordShellOutput } from "../tools/shell-sightings.js";
+import { shellCommandOf, waitsForShellCommand } from "../tool-registry.js";
+import { recordShown } from "../tools/shell-sightings.js";
 import { resolveOutputReserve } from "../context-manager/output-reserve.js";
 import { readOp } from "../ops/op-store.js";
 import { resolveOpModel } from "../canonical-loop/public/op-facts.js";
@@ -141,17 +141,18 @@ export function applyBudget(ctx: ToolCallContext): void {
 }
 
 /**
- * What the model is given of a result that prints file text, kept for the
- * stale-read guard (tools/shell-sightings.ts): a shell command's output, a
- * content search, a read that appended its imports. Taken here, after the
- * budget, so a file in the part the budget cut off is not counted as shown.
+ * The files this result showed the session whole, kept for the stale-read
+ * guard (tools/shell-sightings.ts, which holds the one definition of "shown").
+ * Whose text the result prints is the tool's own statement (`_prints`), or for
+ * a shell command the command it ran; nothing is inferred here. Taken after
+ * the budget, so a file in the part the budget cut off is not counted.
  */
-export function recordDeliveredSighting(ctx: ToolCallContext): void {
+function recordDeliveredSighting(ctx: ToolCallContext): void {
   const result = ctx.result!;
   if (result.isError || typeof result.content !== "string") return;
-  const name = ctx.tc.name;
-  const kind = waitsForShellCommand(name) ? "print" : outputOf(name) === "file-content" ? printsOtherFiles(result.metadata) : null;
-  if (kind) recordShellOutput(ctx.sessionId, result.content, kind === "search");
+  const command = waitsForShellCommand(ctx.tc.name) ? shellCommandOf(ctx.tc.name, ctx.args) : undefined;
+  const source = command !== undefined ? { command } : result._prints;
+  if (source) recordShown(ctx.sessionId, result.content, source);
 }
 
 // The cap is a function of the TARGET WINDOW (context-manager/tool-result-cap.ts),
@@ -342,6 +343,7 @@ export function attributePluginRefusal(ctx: ToolCallContext): void {
 export const auditPhase: Phase = async (ctx) => {
   attributePluginRefusal(ctx);
   evaluateThreat(ctx);
+  // The budget first: what is recorded as shown is what was delivered.
   applyBudget(ctx);
   recordDeliveredSighting(ctx);
   firePostHook(ctx);

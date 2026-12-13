@@ -194,7 +194,7 @@ export const readTool: ToolDefinition = {
           Object.assign(importsMeta, appendix.metadata);
         }
       }
-      return ok(warning + header + numbered + importsText, {
+      const result = ok(warning + header + numbered + importsText, {
         path: filePath,
         bytes: content.length,
         total_lines: total,
@@ -211,6 +211,10 @@ export const readTool: ToolDefinition = {
         injection: injectionFinding([...injections, ...importInjections]) ?? undefined,
         ...importsMeta,
       });
+      // A result that prints files beyond the one asked for says whose lines
+      // are whose (types.ts PrintedFileText). The file asked for is recorded as
+      // read by the dispatcher; its imports are known only through this.
+      return Number(importsMeta.imports_included) > 0 ? { ...result, _prints: { numbered: filePath } } : result;
     } catch (e) {
       return err(`Failed to read ${filePath}: ${(e as Error).message}`, { path: filePath });
     }

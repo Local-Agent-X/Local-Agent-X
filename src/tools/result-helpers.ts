@@ -197,7 +197,7 @@ export function withNote(result: ToolResult, note: string | null | undefined, ga
   const content = result.content;
   // `noteLeads` is for a note that warns about the very line it would follow.
   const end = noteLeads ? 0 : failureLeadEnd(result, note.length + gap.length);
-  if (end === 0) return { ...result, content: `${note}${gap}${content}` };
+  if (end === 0) return { ...result, content: content ? `${note}${gap}${content}` : note };
   const rest = content.slice(end).replace(/^\n+/, "");
   return { ...result, content: [content.slice(0, end), note, rest].filter(Boolean).join(gap) };
 }

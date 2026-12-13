@@ -115,6 +115,9 @@ describe("withNote — a note never stands in for a failure's own error", () => 
     const failed = err("Browser error: x");
     expect(withNote(failed, null)).toBe(failed);
     expect(withNote(failed, "")).toBe(failed);
+    // A result with no text of its own is the note, with no gap after it.
+    expect(withNote(err(""), NOTE).content).toBe(NOTE);
+    expect(withNote({ content: "" }, NOTE).content).toBe(NOTE);
   });
 
   // A tripwire for the next note: text written ahead of a result's content by

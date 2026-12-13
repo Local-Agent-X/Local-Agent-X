@@ -89,7 +89,9 @@ function withTranscript<R extends { success: boolean }>(keep: boolean | undefine
  *  put its work on a branch of its own did what it was asked, and its result
  *  is prefixed with that branch (`branchNote`), not reported as a failure.
  *  With `gate` (a code worker), the harness's test run decides first
- *  (agency/merge-gate.ts): a branch it keeps is not merged, and says why. */
+ *  (agency/merge-gate.ts): a branch it keeps is not merged, and says why.
+ *  Kept because no check could run is not a failure either: the result says
+ *  the work is unmerged and unverified (agency/merge-review.ts keptRunOutcome). */
 type MergeBack = { mergeSuccess: boolean; mergeFailure: string; branchNote: string; keptByGate?: true; undoable?: true };
 type CodeMergeGate = { workRoot: string | null; opId: string; signal: AbortSignal; sendBack: (message: string) => Promise<void> };
 async function mergeBackRunWork(agentId: string, label: string, gate?: CodeMergeGate): Promise<MergeBack> {

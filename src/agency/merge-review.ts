@@ -39,10 +39,12 @@ export type KeptBranch = { branch: string; reason: string; unchecked?: true };
 
 /**
  * What a worker's result opens with when its branch was kept because no check
- * could run (the install, a time limit, a report that was not written, a
- * reviewer that did not answer). That run did its work: reporting it failed
- * sent the owner to fix code nothing had faulted (six of eight runs,
- * 2026-12-12). A branch the tests or the review faulted is still a failed run.
+ * could run, for a reason its change cannot have caused (the install or the
+ * run on the base, shell access off, a reviewer that did not answer). That
+ * run did its work: reporting it failed sent the owner to fix code nothing
+ * had faulted (the runs whose install on the base did not finish,
+ * 2026-12-12). A branch the tests or the review faulted is still a failed
+ * run, and so is one whose own test run gives no results (merge-gate.ts).
  */
 export function uncheckedKeepNote(kept: KeptBranch): string {
   return `[Not merged: the check could not run (${kept.reason}). The work is kept on branch ${kept.branch}. ` +

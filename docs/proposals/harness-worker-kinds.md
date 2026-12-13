@@ -153,10 +153,14 @@ mismatch at run time and only appends "Not available in this run".
    keep it, and the base's failures are run alone the same way so such a test
    is not excused as "already failing". One suite runs at a time across
    workers, and a run's limit is twice the suite's last whole run, never
-   under an hour. No tests found, or a run that cannot finish, keeps the
-   branch as "not checked": that run is reported finished with its work
-   unmerged, not failed, since no check faulted it. The result names what
-   ran, how long it took and what it did not cover. Open: a code worker
+   under an hour. A check that could not run for a reason the branch cannot
+   have caused (the base's own run, no tests on either side, shell access
+   off) keeps the branch as "not checked": that run is reported finished
+   with its work unmerged, not failed, since no check faulted it. A branch
+   whose own run gives no results after its base's did, or that has no tests
+   where its base has them, may have caused that and is kept as a failed
+   run. The result names what ran, how long it took and what it did not
+   cover. Open: a code worker
    whose work_dir is not a git repository edits in place, with no branch to
    gate.
 3b. Done: undo/redo of a merge (decision 2). Every worker merge is recorded

@@ -8,8 +8,11 @@
  * The worker's own word that the tests pass is never the check: for an owner
  * who cannot read a diff, a merge the harness did not verify is a merge
  * nobody verified. A project whose tests the gate cannot find or run is kept
- * too, since nothing checked it; that verdict is marked `unchecked`, because
- * a check that did not run found nothing wrong with the work either.
+ * too, since nothing checked it. That verdict is marked `unchecked` only when
+ * the branch cannot be the reason (the base's run, no tests on either side, a
+ * run that never started): a check that did not run found nothing wrong with
+ * the work either. A branch whose own run gives no results, or that has no
+ * tests where its base has them, may have caused that, and is kept as faulted.
  *
  * Both runs are the whole suite, whatever the size of the change. Running
  * only the tests the module graph ties to the changed files (`vitest
@@ -33,9 +36,9 @@ import { ownsWorktree } from "./worktree-recovery.js";
 import { compareRuns, filesHolding, testPlanFor, type RunComparison, type TestPlan } from "./merge-gate-tests.js";
 import { baselineRun, runTests, suiteOf, type TestRun } from "./merge-gate-run.js";
 
-/** `unchecked`: kept because the tests could not be run or read, not for
- *  anything they showed. The branch is kept either way; who is told what
- *  differs (merge-review.ts `uncheckedKeepNote`). */
+/** `unchecked`: kept because the tests could not be run, for a reason the
+ *  branch's change cannot have caused. The branch is kept either way; who is
+ *  told what differs (merge-review.ts `uncheckedKeepNote`). */
 export type MergeGateVerdict =
   | { merge: true; note: string }
   | { merge: false; branch: string; reason: string; unchecked?: true };
@@ -125,18 +128,34 @@ export async function gateCodeMerge(agentId: string, workRoot: string | null, op
   const rel = workRoot ? relative(wt.path, workRoot) : "";
   const projectRel = rel && !rel.startsWith("..") && !isAbsolute(rel) ? rel : "";
   const projectDir = projectRel ? workRoot! : wt.path;
-  // Every reason below is the check failing to run, never the tests failing.
+  // `unchecked` only where the branch cannot be why there is no result: the
+  // base's own run, a project with no tests on either side, a run that never
+  // started. Where the branch's change may be the cause, it counts against it.
   const unchecked = (reason: string): MergeGateVerdict => ({ merge: false, branch: wt.branch, reason, unchecked: true });
+  const faulted = (reason: string): MergeGateVerdict => ({ merge: false, branch: wt.branch, reason });
   const plan = testPlanFor(projectDir);
-  if (!plan) return unchecked(`no tests found in ${projectRel || "the repository root"} (looked for vitest, jest, an npm test script, pytest, go and cargo tests), so nothing checked the change`);
   // One after the other: two suites at once share ports and temp folders,
   // and a collision would read as a failure the branch did not cause. The
   // same holds across workers' gates (merge-gate-run.ts runs one at a time).
   const suite = suiteOf(wt.repoRoot, projectRel);
   const base = await baselineRun(wt.repoRoot, baseSha, projectRel, opId, signal);
   if (!base.ok) return unchecked(`the tests could not be run on ${wt.baseBranch} to compare against: ${base.why}`);
+  if (!plan) {
+    const none = `no tests found in ${projectRel || "the repository root"} (looked for vitest, jest, an npm test script, pytest, go and cargo tests)`;
+    // The base has none either: nothing to check with. The base has them:
+    // the branch took away what runs them, and every test with it.
+    return base.runner === null ? unchecked(`${none}, so nothing checked the change`) : faulted(`${wt.baseBranch} has ${base.runner} tests and this branch has none the harness can run: ${none}`);
+  }
   const branch = await runTests(plan, projectDir, suite, opId, signal);
-  if (!branch.ok) return unchecked(`the tests could not be run on the branch: ${branch.why}`);
+  if (!branch.ok) {
+    // A run that started and gave no results (a broken config, a crash, a
+    // hang into the limit) may be the branch's own doing, and nothing here
+    // can show it is not: reporting it as "nothing found wrong" would let a
+    // branch that breaks its test run read as a finished one.
+    return branch.notStarted
+      ? unchecked(`the tests could not be run on the branch: ${branch.why}`)
+      : faulted(`the tests could not be run on the branch, which its own change may have caused: ${branch.why}`);
+  }
   const confirmed = await confirmFailures(branch, base, plan, (files) => runTests(plan, projectDir, suite, opId, signal, files));
   const verdict = verdictOf(confirmed.c, plan.runner, wt.baseBranch, wt.branch);
   if (!verdict.merge) {

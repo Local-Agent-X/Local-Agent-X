@@ -31,8 +31,10 @@ const FIRST_RUN_LIMIT_MS = 60 * 60_000;
 /** A suite that hangs holds every other gate's run for this long at most. */
 const LONGEST_RUN_LIMIT_MS = 4 * 60 * 60_000;
 
-/** `ms`: how long the run took; absent for results read from an earlier run. */
-export type TestRun = { ok: true; runner: string | null; results: TestResults; ms?: number } | { ok: false; why: string };
+/** `ms`: how long the run took; absent for results read from an earlier run.
+ *  `notStarted`: the runner was never called (shell access off, the run
+ *  stopped), so the code under test cannot be why there are no results. */
+export type TestRun = { ok: true; runner: string | null; results: TestResults; ms?: number } | { ok: false; why: string; notStarted?: true };
 
 function tail(text: string): string {
   return text.trim().split("\n").filter(Boolean).slice(-3).join(" / ").slice(0, 300) || "no output";
@@ -84,7 +86,7 @@ export function runTests(plan: TestPlan, projectDir: string, suite: string, opId
 }
 
 async function runSuite(plan: TestPlan, projectDir: string, suite: string, opId: string, signal?: AbortSignal, onlyFiles?: string[]): Promise<TestRun> {
-  if (signal?.aborted) return { ok: false, why: "the run was stopped before the tests started" };
+  if (signal?.aborted) return { ok: false, why: "the run was stopped before the tests started", notStarted: true };
   if (onlyFiles && !plan.only) return { ok: false, why: `${plan.runner} cannot be given the files to run` };
   const scratch = mkdtempSync(join(tmpdir(), "lax-merge-gate-"));
   const reportFile = join(scratch, "report").replace(/\\/g, "/");
@@ -96,7 +98,7 @@ async function runSuite(plan: TestPlan, projectDir: string, suite: string, opId:
     const { executeHarnessCommand } = await import("../tool-execution/harness-exec.js");
     const command = onlyFiles ? plan.only!(reportFile, onlyFiles) : plan.command(reportFile);
     const r = await executeHarnessCommand({ command, cwd: projectDir, timeoutMs: limit, purpose: "merge-gate", opId, signal });
-    if (r.status === "blocked") return { ok: false, why: `shell access is off: ${r.output}` };
+    if (r.status === "blocked") return { ok: false, why: `shell access is off: ${r.output}`, notStarted: true };
     if (r.status === "timeout") {
       timed(limit);
       return { ok: false, why: `${plan.runner} did not finish in ${Math.round(limit / 60_000)} minutes${onlyFiles ? "" : `; the next run gets ${Math.round(runLimitMs(limit) / 60_000)}`}` };

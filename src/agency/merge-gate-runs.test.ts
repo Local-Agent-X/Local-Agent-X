@@ -128,10 +128,12 @@ describe("gateCodeMerge when a run is flaky, slow, or cannot be made", { timeout
     rmSync(repo, { recursive: true, force: true });
   });
 
-  function worker(file = "notes.md"): string {
+  function worker(file = "notes.md", edit?: (wt: string) => void): string {
     const id = `mgr-${Math.random().toString(36).slice(2, 8)}`;
     agents.push(id);
-    writeFileSync(join(createWorktree(id, repo)!.path, file), "hi");
+    const wt = createWorktree(id, repo)!.path;
+    writeFileSync(join(wt, file), "hi");
+    edit?.(wt);
     return id;
   }
 
@@ -197,17 +199,41 @@ describe("gateCodeMerge when a run is flaky, slow, or cannot be made", { timeout
     expect(runner.calls[1].timeoutMs).toBe(120 * MIN);
   });
 
-  it("keeps a branch unchecked when the runner writes no report, on the base or on the branch", async () => {
-    const id = worker();
+  it("keeps a branch unchecked when the runner writes no report on the base", async () => {
     runner.answer = (call) => (onBase(call) ? { status: "error" } : ran(ALL_PASS));
-    expect(await gateCodeMerge(id, null, "op-test")).toMatchObject({ merge: false, unchecked: true, reason: expect.stringMatching(/could not be run on main.*vitest reported no tests/) });
-    runner.answer = (call) => (onBase(call) ? ran(ALL_PASS) : { status: "error" });
-    expect(await gateCodeMerge(id, null, "op-test")).toMatchObject({ merge: false, unchecked: true, reason: expect.stringMatching(/could not be run on the branch: vitest reported no tests/) });
+    expect(await gateCodeMerge(worker(), null, "op-test")).toMatchObject({ merge: false, unchecked: true, reason: expect.stringMatching(/could not be run on main.*vitest reported no tests/) });
   });
 
-  it("keeps a branch unchecked in a project with no tests", async () => {
+  it("counts it against the branch when its own run gives no results after the base's did", async () => {
+    // A broken config or a crash writes no report; a hang runs into the limit.
+    // Either may be the branch's doing, so neither reads as "nothing found wrong".
+    for (const [status, why] of [["error", /vitest reported no tests/], ["timeout", /vitest did not finish in 60 minutes/]] as const) {
+      runner.answer = (call) => (onBase(call) ? ran(ALL_PASS) : { status });
+      const v = await gateCodeMerge(worker(), null, "op-test");
+      expect(v).toMatchObject({ merge: false, reason: expect.stringMatching(/could not be run on the branch, which its own change may have caused: /) });
+      expect(v?.merge === false && v.reason).toMatch(why);
+      expect(v && "unchecked" in v).toBe(false);
+    }
+  });
+
+  it("keeps a branch unchecked when its run never started: shell access is off", async () => {
+    runner.answer = (call) => (onBase(call) ? ran(ALL_PASS) : { status: "blocked" });
+    expect(await gateCodeMerge(worker(), null, "op-test")).toMatchObject({ merge: false, unchecked: true, reason: expect.stringMatching(/could not be run on the branch: shell access is off/) });
+    expect(runner.calls.filter((c) => !onBase(c))).toHaveLength(1);
+  });
+
+  it("keeps a branch unchecked in a project with no tests on the base either", async () => {
     g(["rm", "-q", "package.json"]); g(["commit", "-qm", "no tests"]);
-    expect(await gateCodeMerge(worker(), null, "op-test")).toMatchObject({ merge: false, unchecked: true, reason: expect.stringMatching(/no tests found/) });
+    expect(await gateCodeMerge(worker(), null, "op-test")).toMatchObject({ merge: false, unchecked: true, reason: expect.stringMatching(/no tests found.*nothing checked the change/) });
+    expect(runner.calls).toHaveLength(0);
+  });
+
+  it("counts it against the branch when it has no tests and its base has them", async () => {
+    runner.answer = () => ran(ALL_PASS);
+    const v = await gateCodeMerge(worker("notes.md", (wt) => rmSync(join(wt, "package.json"))), null, "op-test");
+    expect(v).toMatchObject({ merge: false, reason: expect.stringMatching(/^main has vitest tests and this branch has none the harness can run: no tests found in the repository root/) });
+    expect(v && "unchecked" in v).toBe(false);
+    expect(runner.calls.every(onBase)).toBe(true); // the base's run alone: the branch has nothing to run
   });
 
   it("runs one suite at a time when two workers' gates run together", async () => {

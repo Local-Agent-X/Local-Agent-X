@@ -19,7 +19,10 @@ export interface StreamReport {
   rttMs?: number;
 }
 
-const LOSS = 0.04;
+// Loss bands of WebRTC's own loss-based controller: above 10% step down, 2-10% hold,
+// under 2% the path has room. A 4% step-down line restarted the encoder every ~13 s on
+// a cellular path averaging 1-2% loss in clumps (field test 2026-12-12).
+const LOSS = 0.1;
 const SLOW_RTT_MS = 400;
 const CLEAN_LOSS = 0.02;
 const CLEAN_RTT_MS = 250;
@@ -27,6 +30,11 @@ const CLEAN_RTT_MS = 250;
 const HOLD_MS = 4000;
 /** Stay clean this long before trying the next tier up. */
 const UP_AFTER_MS = 10_000;
+/** A step down this soon after a step up means the probe failed: the wait before the
+ *  next try doubles, up to the cap, so a path that can't hold a tier isn't asked every
+ *  ten seconds (each try is two encoder restarts). */
+const PROBE_FAILED_WITHIN_MS = 15_000;
+const UP_AFTER_MAX_MS = 80_000;
 /** A report this soon after the encoder restarted covers the switch itself (a gap and a
  *  keyframe burst), not the path: it is not counted. The phone reports about once a second. */
 const AFTER_RESTART_MS = 1500;
@@ -52,6 +60,8 @@ export class BitrateLadder {
   private lastStepAt: number;
   private lastRestartAt = Number.NEGATIVE_INFINITY;
   private cleanSince: number | null;
+  private upAfterMs = UP_AFTER_MS;
+  private lastUpAt = Number.NEGATIVE_INFINITY;
   private window: Sample[] = [];
   /** The averages the last step was decided on, for its log line. */
   stepReason: { loss: number; rttMs?: number } = { loss: 0 };
@@ -98,8 +108,14 @@ export class BitrateLadder {
     if (t - this.lastStepAt < HOLD_MS) return null;
     const down = loss >= LOSS || (rtt !== undefined && rtt >= SLOW_RTT_MS);
     this.stepReason = { loss, rttMs: rtt };
-    if (down && this.tier < BITRATE_TIERS_KBPS.length - 1) return this.step(this.tier + 1, t);
-    if (this.cleanSince !== null && t - this.cleanSince >= UP_AFTER_MS && this.tier > 0) return this.step(this.tier - 1, t);
+    if (down && this.tier < BITRATE_TIERS_KBPS.length - 1) {
+      if (t - this.lastUpAt < PROBE_FAILED_WITHIN_MS) this.upAfterMs = Math.min(this.upAfterMs * 2, UP_AFTER_MAX_MS);
+      return this.step(this.tier + 1, t);
+    }
+    if (this.cleanSince !== null && t - this.cleanSince >= this.upAfterMs && this.tier > 0) {
+      this.lastUpAt = t;
+      return this.step(this.tier - 1, t);
+    }
     return null;
   }
 

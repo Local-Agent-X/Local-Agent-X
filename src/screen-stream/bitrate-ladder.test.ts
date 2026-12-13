@@ -107,3 +107,43 @@ describe("BitrateLadder start and restarts", () => {
     expect(ladder.report({ fractionLost: 0.8 })).toBe(BITRATE_TIERS_KBPS[2]);
   });
 });
+
+describe("BitrateLadder loss bands and probes", () => {
+  it("holds its tier at 2-10% loss across the window, and steps down above it", () => {
+    const c = clock();
+    const ladder = new BitrateLadder(c.now, 1);
+    c.advance(5000);
+    for (let i = 0; i < 20; i += 1) {
+      c.advance(250);
+      expect(ladder.report({ fractionLost: 0.06, rttMs: 40 })).toBeNull();
+    }
+    c.advance(250);
+    ladder.report({ fractionLost: 0.3, rttMs: 40 });
+    c.advance(250);
+    expect(ladder.report({ fractionLost: 0.3, rttMs: 40 })).toBe(BITRATE_TIERS_KBPS[2]);
+  });
+
+  it("waits twice as long before retrying after a probe up fails", () => {
+    const c = clock();
+    const ladder = new BitrateLadder(c.now, 2);
+    const clean = () => ladder.report({ fractionLost: 0, rttMs: 30 });
+    const until = (kbps: number, limitMs: number): number => {
+      let waited = 0;
+      while (waited < limitMs) {
+        c.advance(500);
+        waited += 500;
+        if (clean() === kbps) return waited;
+      }
+      return -1;
+    };
+    const first = until(BITRATE_TIERS_KBPS[1], 30_000);
+    expect(first).toBeGreaterThan(0);
+    // The probe fails: heavy loss once the hold after the step up is over.
+    c.advance(4000);
+    ladder.report({ fractionLost: 0.4 });
+    c.advance(500);
+    expect(ladder.report({ fractionLost: 0.4 })).toBe(BITRATE_TIERS_KBPS[2]);
+    const second = until(BITRATE_TIERS_KBPS[1], 60_000);
+    expect(second).toBeGreaterThan(first + 9000);
+  });
+});

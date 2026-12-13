@@ -4,7 +4,7 @@
 // could not express (a browser click, a send to the user's phone, a family's
 // read action) are decided by the facts that make them writes or reads.
 import { afterEach, describe, expect, it } from "vitest";
-import { isReadOnlyCall } from "./plan-tools.js";
+import { allowedInPlanMode, isReadOnlyCall } from "./plan-tools.js";
 import { CREATE_CLASS } from "../tool-execution/create-target-path.js";
 import { createTargetPath } from "../tool-execution/create-target-path.js";
 import { CONTEXT_RESTRICTED_TOOLS } from "../security/layer/index.js";
@@ -27,6 +27,14 @@ describe("plan mode's read-only verdict comes from the row", () => {
       "telegram_send", "whatsapp_send", "issue_create", "task_create", "bash", "android", "mcp_some_server_tool", "no_such_tool"]) {
       expect(isReadOnlyCall(name, {}), name).toBe(false);
     }
+  });
+
+  it("plan mode runs a shell command that only reads, and nothing else through a shell", () => {
+    expect(allowedInPlanMode("bash", { command: "git log --oneline -5 && ls src" })).toBe(true);
+    expect(allowedInPlanMode("bash", { command: "npm test" })).toBe(false);
+    expect(allowedInPlanMode("bash", { command: "echo x > f" })).toBe(false);
+    expect(allowedInPlanMode("bash", {})).toBe(false);
+    expect(allowedInPlanMode("process_start", { command: "ls" })).toBe(false);
   });
 
   it("a browser navigate reads the web; a click, fill or script writes to a page", () => {

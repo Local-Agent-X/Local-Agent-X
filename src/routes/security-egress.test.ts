@@ -88,3 +88,27 @@ describe("/api/security/egress", () => {
     expect(broadcastAll).not.toHaveBeenCalled();
   });
 });
+
+describe("/api/security/egress allowLocalPort", () => {
+  it("adds the port to localServicePorts, answers it, and broadcasts it", async () => {
+    const { ctx, broadcastAll } = mkCtx();
+    const { res, status, body } = mkRes();
+    await handleSecurityRoutes("POST", url("/api/security/egress"), mkReq({ allowLocalPort: "3210" }), res, ctx, "user" as Role);
+    expect(status()).toBe(200);
+    expect(body()).toMatchObject({ ok: true, localServicePorts: ["3210"] });
+    expect(broadcastAll).toHaveBeenCalledWith({ type: "settings_changed", settings: { egress: { mode: "permissive", allowlist: [], configured: false }, localServicePorts: ["3210"] } });
+    expect(JSON.parse(readFileSync(join(dir, "security.json"), "utf-8"))).toEqual({ localServicePorts: [3210] });
+  });
+
+  it("rejects a non-port and the agent role, and writes nothing", async () => {
+    const { ctx, broadcastAll } = mkCtx();
+    const bad = mkRes();
+    await handleSecurityRoutes("POST", url("/api/security/egress"), mkReq({ allowLocalPort: "x" }), bad.res, ctx, "user" as Role);
+    expect(bad.status()).toBe(400);
+    const agent = mkRes();
+    await handleSecurityRoutes("POST", url("/api/security/egress"), mkReq({ allowLocalPort: "3210" }), agent.res, ctx, "agent" as Role);
+    expect(agent.status()).toBe(403);
+    expect(broadcastAll).not.toHaveBeenCalled();
+    expect(() => readFileSync(join(dir, "security.json"))).toThrow();
+  });
+});

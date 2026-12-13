@@ -18,7 +18,7 @@ import { kernelClassForTool } from "../../ari-kernel/tool-class-map.js";
 import { TOOL_PATH_ARGS, declaredPaths, destinationSpecsOf, hasCapability, pathSpecsForCall, type KernelClass, type PathArgSpec } from "../../tool-registry.js";
 import { sessionWorkRootOf } from "../../workspace/paths.js";
 import { evaluateByKernelClass as evaluateKernelClassPolicy } from "./kernel-class-policy.js";
-import { loadLocalServicePorts, liveLocalServicePorts, loadFileAccessMode, loadInlineEvalPolicy, manualRuntimeHostPorts } from "./security-config.js";
+import { configuredLocalServicePorts, loadLocalServicePorts, liveLocalServicePorts, loadFileAccessMode, loadInlineEvalPolicy, manualRuntimeHostPorts } from "./security-config.js";
 import { EgressPolicyState, updateSecurityJson } from "./egress-policy-state.js";
 import { fingerprintSecurityPolicy, restoreSecurityAllowedPaths, restoreSecurityFences, snapshotSecurityRuntime, type SecurityRuntimeIdentity } from "./runtime-state.js";
 import { fenceCallRefusal, type WorktreeFence } from "./worktree-fence.js";
@@ -170,7 +170,9 @@ export class SecurityLayer {
    *  OPERATOR's policy surface, and a container must not fail closed because a
    *  dev server came up on one side. */
   private effectiveLocalServicePorts(): ReadonlySet<string> {
-    return liveLocalServicePorts(this.localServicePorts);
+    // The user's own grants are read fresh too: one allowed from a block's
+    // notice (loopback-grant.ts allowLocalServicePort) applies to the retry.
+    return liveLocalServicePorts(new Set([...this.localServicePorts, ...configuredLocalServicePorts()]));
   }
 
   runtimeIdentity(sessionId?: string): SecurityRuntimeIdentity {

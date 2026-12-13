@@ -86,17 +86,21 @@ export interface ToolBlockRecord {
    *  always present on a refusal. */
   recovery?: string;
   /** "declassify": the user can lift a session taint; "allow-host": the user
-   *  can allow `host` for web access; "threat-consent": the user can approve
-   *  what the threat monitor withheld (the grant `/approve` gives). The chat,
-   *  desktop and phone, renders the control off this. */
-  clearable?: "declassify" | "allow-host" | "threat-consent";
-  /** The host to allow, with clearable "allow-host". */
+   *  can allow `host` for web access; "allow-local-port": the user can allow
+   *  `port` on this machine as a local service; "threat-consent": the user can
+   *  approve what the threat monitor withheld (the grant `/approve` gives).
+   *  The chat, desktop and phone, renders the control off this. */
+  clearable?: "declassify" | "allow-host" | "allow-local-port" | "threat-consent";
+  /** The host to allow, with clearable "allow-host"; the host the refused URL
+   *  named, with "allow-local-port". */
   host?: string;
+  /** The port to allow, with clearable "allow-local-port". */
+  port?: string;
   quarantine?: KernelQuarantine;
   /** Where the block state lives and what ends it. */
   scope?: "operation" | "session-memory";
   /** The inbox item the call is parked in, waiting for the user's yes
    *  (tool-execution/deferred-call.ts). Loop guards read this, not the text. */
   deferredTo?: string;
-  notice: "declassify-card" | "allow-host-card" | "threat-consent-card" | "kernel-notice" | "none";
+  notice: "declassify-card" | "allow-host-card" | "allow-local-port-card" | "threat-consent-card" | "kernel-notice" | "none";
 }

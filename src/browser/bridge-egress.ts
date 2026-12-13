@@ -18,7 +18,7 @@ import { recordCanaryExfilAudit } from "../threat/canaries.js";
 import { scanPageEgress, type PageEgressRequest, type PageEgressVerdict } from "./page-egress-taint.js";
 import { adoptedViewSession } from "./bridge-perception.js";
 import { sessionIdFromViewId } from "../desktop-contract/browser-view-ids.js";
-import type { SecurityDecision } from "../types.js";
+import type { BlockAction, SecurityDecision } from "../types.js";
 import type { BrowserEgressAsk } from "../desktop-contract/browser-bridge.js";
 
 const logger = createLogger("browser-bridge");
@@ -36,8 +36,13 @@ const logger = createLogger("browser-bridge");
 interface RecordedDeny {
 	reason: string;
 	recovery?: string;
+	/** The user's way out of this block (the error card's button), if any. */
+	action?: BlockAction;
 	at: number;
 }
+
+/** A recorded deny as its readers get it. */
+export interface EgressDeny { reason: string; recovery?: string; action?: BlockAction }
 
 const recentDenies = new Map<string, RecordedDeny>();
 const DENY_TTL_MS = 30_000;
@@ -61,13 +66,13 @@ export function denyKey(url: string, viewId?: string): string {
 /** Record a deny for the recent-deny cache. Main thread only — the egress
  *  worker posts its denies to the host, which applies them here (the cache and
  *  the audit trail stay single-writer). */
-export function recordEgressDeny(url: string, viewId: string | undefined, reason: string, recovery?: string): void {
+export function recordEgressDeny(url: string, viewId: string | undefined, reason: string, recovery?: string, action?: BlockAction): void {
 	const key = denyKey(url, viewId);
 	if (!recentDenies.has(key) && recentDenies.size >= DENY_MAX) {
 		const oldest = recentDenies.keys().next().value;
 		if (oldest !== undefined) recentDenies.delete(oldest);
 	}
-	recentDenies.set(key, { reason, recovery, at: Date.now() });
+	recentDenies.set(key, { reason, recovery, ...(action ? { action } : {}), at: Date.now() });
 }
 
 /** Consume the recorded policy deny for this exact view and URL, if recent. */
@@ -85,10 +90,10 @@ export function recentEgressDeny(url: string, viewId?: string): { reason: string
 /** NON-consuming twin of recentEgressDeny — read the recorded deny without
  *  removing it, so a UI surface can show the reason while the navigate error
  *  path still gets its one consume. */
-export function peekEgressDeny(url: string, viewId?: string): { reason: string; recovery?: string } | null {
+export function peekEgressDeny(url: string, viewId?: string): EgressDeny | null {
 	const hit = recentDenies.get(denyKey(url, viewId));
 	if (!hit || Date.now() - hit.at > DENY_TTL_MS) return null;
-	return { reason: hit.reason, recovery: hit.recovery };
+	return { reason: hit.reason, recovery: hit.recovery, ...(hit.action ? { action: hit.action } : {}) };
 }
 
 /** Drop a recorded deny (worker re-allow for the same view+URL — mirrors the
@@ -135,7 +140,7 @@ export interface EgressAskDeps {
 export interface EgressAskOutcome {
 	allowed: boolean;
 	/** Deny detail for the recent-deny cache; absent on allow or evaluation error. */
-	deny?: { reason: string; recovery?: string };
+	deny?: EgressDeny;
 	/** Set when a canary tripped — the caller owes the one-time exfil audit. */
 	canarySessionId?: string;
 }
@@ -160,7 +165,7 @@ export function decideEgressAsk(ask: EgressAskMessage, deps: EgressAskDeps): Egr
 			logger.warn(`[browser-bridge] egress DENY ${ask.url.slice(0, 120)}: ${decision.reason ?? "policy"}`);
 			return {
 				allowed: false,
-				deny: { reason: decision.reason ?? "blocked by the egress policy", recovery: decision.recovery ?? decision.userHint },
+				deny: { reason: decision.reason ?? "blocked by the egress policy", recovery: decision.recovery ?? decision.userHint, ...(decision.action ? { action: decision.action } : {}) },
 			};
 		}
 		const sessionId = typeof ask.viewId === "string" && ask.viewId ? deps.sessionForView(ask.viewId) : undefined;
@@ -208,7 +213,7 @@ export function answerEgressAsk(ask: EgressAskMessage): void {
 	try {
 		const outcome = decideEgressAsk(ask, inLoopEgressDeps());
 		allowed = outcome.allowed;
-		if (outcome.deny) recordEgressDeny(ask.url, ask.viewId, outcome.deny.reason, outcome.deny.recovery);
+		if (outcome.deny) recordEgressDeny(ask.url, ask.viewId, outcome.deny.reason, outcome.deny.recovery, outcome.deny.action);
 		if (outcome.canarySessionId) recordCanaryExfilAudit(outcome.canarySessionId, "browser-page-egress");
 		if (allowed) recentDenies.delete(denyKey(ask.url, ask.viewId));
 	} catch (e) {

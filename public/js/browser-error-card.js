@@ -13,6 +13,10 @@
 // of the bare network-stack string. The lookup is best-effort: any failure
 // (plain-browser page without apiFetch, server down, nothing recorded) leaves
 // the basic card untouched. Styling is inline — app.css stays untouched.
+//
+// A deny that carries the user's way out ("allow-local-port": a server on this
+// PC that LAX did not start) gets an Allow button here. The card is the app's
+// own chrome, outside the page, so the agent driving the view never reaches it.
 (function () {
 	var ERR_BLOCKED_BY_CLIENT = -20;
 	// Monotonic paint id: a deny-reason response landing after the card was
@@ -38,7 +42,45 @@
 				els.recovery.textContent = deny.recovery;
 				els.recovery.style.display = '';
 			}
+			var action = deny.action;
+			if (action && action.kind === 'allow-local-port' && /^\d{1,5}$/.test(String(action.port))) {
+				els.box.insertBefore(allowPortBlock(action, err.url, els.onRetry), els.retry);
+			}
 		}).catch(function () { /* best-effort — the basic card stays */ });
+	}
+
+	// "Allow port N": the port joins this PC's local services (the same list
+	// Settings keeps), then the page loads again.
+	function allowPortBlock(action, url, onRetry) {
+		var wrap = document.createElement('div');
+		wrap.style.cssText = 'display:flex;flex-direction:column;align-items:center;gap:6px;max-width:420px';
+		var note = document.createElement('div');
+		note.style.cssText = 'font-size:.72rem;color:var(--muted)';
+		note.textContent = 'Port ' + action.port + ' on this PC runs a server Local Agent X did not start. ' +
+			'Allow it if it is yours: the agent and this browser can then reach it.';
+		var btn = document.createElement('button');
+		btn.className = 'artifact-filter';
+		btn.id = 'browser-load-error-allow-port';
+		btn.textContent = 'Allow port ' + action.port + ' & reload';
+		btn.addEventListener('click', function () {
+			btn.disabled = true;
+			btn.textContent = 'Allowing…';
+			apiFetch('/api/security/egress', {
+				method: 'POST',
+				headers: { 'Content-Type': 'application/json' },
+				body: JSON.stringify({ allowLocalPort: String(action.port) }),
+			}).then(function (r) { return r.json(); }).then(function (j) {
+				if (!j || j.ok !== true) throw new Error(j && j.error ? j.error : 'allow failed');
+				btn.textContent = 'Allowed';
+				if (onRetry) onRetry(url);
+			}).catch(function () {
+				btn.textContent = 'Could not allow it: add the port in Settings → Security';
+				btn.disabled = false;
+			});
+		});
+		wrap.appendChild(note);
+		wrap.appendChild(btn);
+		return wrap;
 	}
 
 	// "Proceed anyway" past a certificate the browser does not trust. Main only
@@ -108,7 +150,10 @@
 		box.appendChild(btn);
 		if (loadError.canProceed && opts && opts.onProceed) box.appendChild(proceedBlock(loadError, opts.onProceed));
 		anchor.appendChild(box);
-		fetchDenyReason(loadError, opts && opts.viewId, { detail: detail, reason: reason, recovery: recovery }, renderSeq);
+		fetchDenyReason(loadError, opts && opts.viewId, {
+			detail: detail, reason: reason, recovery: recovery, box: box, retry: btn,
+			onRetry: opts && opts.onRetry,
+		}, renderSeq);
 	}
 
 	window.laxBrowserErrorCard = {

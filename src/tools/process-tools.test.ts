@@ -86,8 +86,11 @@ import {
   processStatusTool,
   processKillTool,
   processRestartTool,
+  processListTool,
   runningSessionsForPath,
 } from "./process-tools.js";
+import { forgetKeptProcess, keepProcess, listKeptProcesses } from "./kept-processes.js";
+import { relaunchKeptProcesses } from "./kept-process-boot.js";
 import { SESSIONS, startSession } from "./process-session.js";
 import type { ToolResult } from "../types.js";
 
@@ -514,4 +517,77 @@ describe("process_start / process_restart with secret_env", () => {
     expect(String(rawValue.content)).toMatch(/must name a stored secret/);
     expect(String(rawValue.content)).not.toContain(VALUE);
   });
+});
+
+// A program kept across restarts (keep_running): recorded under ~/.lax, shown
+// by process_list, started again at launch through the same spawn path, and
+// forgotten when it is stopped. 2026-12-12: a game server went down with an
+// app restart, and the agent kept it up with a Windows Startup file instead,
+// in a window LAX could neither show nor stop.
+describe("process_start keep_running", () => {
+  afterEach(() => { for (const k of listKeptProcesses()) forgetKeptProcess(k.key); });
+
+  it("records the program, process_list shows it, and process_kill stops keeping it", async () => {
+    const r = await processStartTool.execute({ command: FOREVER, keep_running: true });
+    const id = sessionIdOf(r);
+    spawned.add(id);
+    await untilStarted(id);
+    const key = String(r.metadata?.kept_as ?? "");
+    expect(key).toMatch(/^kp-/);
+    expect(r.content).toMatch(/starts it again every time/);
+    expect(listKeptProcesses()).toEqual([expect.objectContaining({ key, command: FOREVER })]);
+    expect((await processListTool.execute({})).content).toContain(`[kept ${key}]`);
+
+    await processKillTool.execute({ session_id: id });
+    expect(listKeptProcesses()).toEqual([]);
+  }, 20_000);
+
+  it("without keep_running nothing is kept", async () => {
+    const id = await startForever();
+    expect(SESSIONS.get(id)?.keptAs).toBeUndefined();
+    expect(listKeptProcesses()).toEqual([]);
+  }, 20_000);
+
+  it("process_restart keeps the replacement under the same key, unless keep_running is false", async () => {
+    const r = await processStartTool.execute({ command: FOREVER, keep_running: true });
+    const oldId = sessionIdOf(r);
+    spawned.add(oldId);
+    await untilStarted(oldId);
+    const key = String(r.metadata?.kept_as);
+
+    const again = await processRestartTool.execute({ session_id: oldId });
+    const newId = sessionIdOf(again);
+    spawned.add(newId);
+    expect(again.metadata?.kept_as).toBe(key);
+    expect(SESSIONS.get(newId)?.keptAs).toBe(key);
+    expect(listKeptProcesses().map((k) => k.key)).toEqual([key]);
+    await untilStarted(newId);
+
+    const plain = await processRestartTool.execute({ session_id: newId, keep_running: false });
+    spawned.add(sessionIdOf(plain));
+    expect(plain.metadata?.kept_as).toBeUndefined();
+    expect(listKeptProcesses()).toEqual([]);
+  }, 30_000);
+
+  it("starts again at launch as a session carrying its key; one that cannot start stays on record", async () => {
+    const r = await processStartTool.execute({ command: FOREVER, keep_running: true });
+    const first = sessionIdOf(r);
+    spawned.add(first);
+    await untilStarted(first);
+    const key = String(r.metadata?.kept_as);
+    // The app restarted: the old session is gone, the record is not.
+    const old = SESSIONS.get(first)!;
+    old.keptAs = undefined;
+    await processKillTool.execute({ session_id: first });
+    expect(listKeptProcesses().map((k) => k.key)).toEqual([key]);
+    keepProcess({ command: FOREVER, cwd: join(tmpdir(), `lax-kept-gone-${process.pid}`) }, "kp-broken");
+
+    expect(await relaunchKeptProcesses()).toBe(1);
+    const relaunched = [...SESSIONS.values()].find((s) => s.keptAs === key && s.exitedAt === null)!;
+    expect(relaunched).toBeDefined();
+    spawned.add(relaunched.sessionId);
+    expect(relaunched.command).toBe(FOREVER);
+    expect((await processListTool.execute({})).content).toMatch(/kp-broken {2}kept, not running/);
+    await untilStarted(relaunched.sessionId);
+  }, 30_000);
 });

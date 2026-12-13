@@ -3,10 +3,18 @@
 // re-exports it, so importers are unchanged.
 
 
-/** A control the user can click to end a class of block (see SecurityDecision.action). */
-export interface BlockAction {
-  kind: "allow-host";
-  host: string;
+/** A control the user can click to end a class of block (see SecurityDecision.action).
+ *  "allow-host" names a site or device; "allow-local-port" names a port on this
+ *  machine (`host` as the refused URL spelled it, for the notice). */
+export type BlockAction =
+  | { kind: "allow-host"; host: string }
+  | { kind: "allow-local-port"; host: string; port: string };
+
+/** The block's way out as tool-result metadata the chat notice reads. */
+export function blockActionMetadata(action: BlockAction): { clearable: BlockAction["kind"]; host: string; port?: string } {
+  return action.kind === "allow-local-port"
+    ? { clearable: action.kind, host: action.host, port: action.port }
+    : { clearable: action.kind, host: action.host };
 }
 
 export interface SecurityDecision {
@@ -31,7 +39,8 @@ export interface SecurityDecision {
   /**
    * A control the USER can click to end this class of block: rendered on the
    * chat notice, never re-derived from reason text. "allow-host" adds `host`
-   * to the strict-mode egress allowlist (POST /api/security/egress).
+   * to the strict-mode egress allowlist, "allow-local-port" adds `port` to the
+   * local service ports (both POST /api/security/egress).
    */
   action?: BlockAction;
   quarantined?: boolean;

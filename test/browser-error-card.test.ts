@@ -194,3 +194,33 @@ describe("Proceed anyway past an untrusted certificate", () => {
     expect(document.getElementById("browser-load-error-proceed")).toBeNull();
   });
 });
+
+describe("a local server Local Agent X did not start", () => {
+  it("offers Allow port N & reload, which grants the port and re-navigates", async () => {
+    const posts: Array<{ path: string; body: unknown }> = [];
+    (globalThis as unknown as { apiFetch: unknown }).apiFetch = (path: string, init?: { method?: string; body?: string }) => {
+      apiCalls.push(path);
+      if (init?.method === "POST") {
+        posts.push({ path, body: JSON.parse(init.body ?? "null") });
+        return Promise.resolve({ ok: true, json: () => Promise.resolve({ ok: true }) });
+      }
+      return Promise.resolve({ ok: true, json: () => Promise.resolve({ reason: "not started by Local Agent X", action: { kind: "allow-local-port", host: "localhost", port: "3210" } }) });
+    };
+    failNav(-20, "ERR_BLOCKED_BY_CLIENT", "http://localhost:3210/");
+    await flush();
+    const btn = document.getElementById("browser-load-error-allow-port") as HTMLButtonElement;
+    expect(btn.textContent).toBe("Allow port 3210 & reload");
+    btn.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    await flush();
+    await flush();
+    expect(posts).toEqual([{ path: "/api/security/egress", body: { allowLocalPort: "3210" } }]);
+    expect(bridge.navigate).toHaveBeenCalledWith("http://localhost:3210/");
+  });
+
+  it("is absent for any other deny", async () => {
+    denyResponse = { reason: "host is not on the egress allowlist", action: { kind: "allow-host", host: "x.example" } };
+    failNav(-20, "ERR_BLOCKED_BY_CLIENT", "https://x.example/");
+    await flush();
+    expect(document.getElementById("browser-load-error-allow-port")).toBeNull();
+  });
+});

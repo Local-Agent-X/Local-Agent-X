@@ -208,6 +208,19 @@ export function manualRuntimeHostPorts(): Set<string> {
 }
 
 export function loadLocalServicePorts(): Set<string> {
+  const ports = configuredLocalServicePorts();
+  const ollama = ollamaLoopbackPort();
+  if (ollama) ports.add(ollama);
+  for (const p of localRuntimeLoopbackPorts()) ports.add(p);
+  // Dev servers THIS harness started (app_serve_frontend/app_serve_backend
+  // persisted a record). Closes the registration gap that made the agent unable
+  // to fetch the page of the app it had just served — see devServerLoopbackPorts.
+  for (const p of devServerLoopbackPorts()) ports.add(p);
+  return ports;
+}
+
+/** The ports security.json's `localServicePorts` lists, the user's own grants. */
+export function configuredLocalServicePorts(): Set<string> {
   const ports = new Set<string>();
   try {
     const cfgPath = join(getLaxDir(), "security.json");
@@ -221,13 +234,6 @@ export function loadLocalServicePorts(): Set<string> {
       }
     }
   } catch {}
-  const ollama = ollamaLoopbackPort();
-  if (ollama) ports.add(ollama);
-  for (const p of localRuntimeLoopbackPorts()) ports.add(p);
-  // Dev servers THIS harness started (app_serve_frontend/app_serve_backend
-  // persisted a record). Closes the registration gap that made the agent unable
-  // to fetch the page of the app it had just served — see devServerLoopbackPorts.
-  for (const p of devServerLoopbackPorts()) ports.add(p);
   return ports;
 }
 

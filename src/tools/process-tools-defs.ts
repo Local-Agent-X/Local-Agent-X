@@ -29,8 +29,10 @@ import {
   gcSessions,
   startSession,
   killSession,
+  keepSession,
   tailLines,
 } from "./process-session.js";
+import { forgetKeptProcess, listKeptProcesses } from "./kept-processes.js";
 import { sleep } from "../util/time.js";
 import { resolveSecretEnv, secretEnvOf, type ResolvedSecretEnv, type SecretEnv } from "./shell-secret-env.js";
 
@@ -41,6 +43,16 @@ const SECRET_ENV_PARAM = {
 
 /** The vault values for a call's secret_env, read now, judged against the
  *  command they go to. A string is the refusal. */
+const KEEP_RUNNING_PARAM = {
+  type: "boolean",
+  description: "Start this program again every time Local Agent X starts, until process_kill stops it. For a server the user keeps using (a game, a home dashboard, an app backend outside workspace/apps) that must survive an app restart or update. Instead of a Windows Startup file, a scheduled task or a window of its own: a kept program stays one LAX runs, so its output, its port in the in-app browser and its stop stay here. Only when the user wants it to outlast this task.",
+};
+
+/** The kept-program line a start or restart result carries. */
+function keptNote(key: string | undefined): string {
+  return key ? `\nKept running (${key}): Local Agent X starts it again every time it starts, until process_kill stops it.` : "";
+}
+
 function sessionSecrets(names: SecretEnv | null, command: string): { names: SecretEnv; resolved: ResolvedSecretEnv } | undefined | string {
   if (!names) return undefined;
   const resolved = resolveSecretEnv(names, command);
@@ -60,6 +72,7 @@ export const processStartTool: ToolDefinition = {
       cwd: { type: "string", description: "Working directory (optional)." },
       env: { type: "object", description: "Extra env vars (optional)." },
       secret_env: SECRET_ENV_PARAM,
+      keep_running: KEEP_RUNNING_PARAM,
     },
     required: ["command"],
   },
@@ -86,11 +99,12 @@ export const processStartTool: ToolDefinition = {
     const res = startSession(command, cwd, env, sessionIdOf(args), secrets);
     if ("error" in res) return err(`process_start: spawn failed: ${res.error}`);
     const { session } = res;
+    const kept = args.keep_running === true ? keepSession(session) : undefined;
 
     return running(
       session.sessionId,
-      `Started session ${session.sessionId}: ${command.slice(0, 80)}${command.length > 80 ? "..." : ""}\nPoll with process_status({session_id: "${session.sessionId}"}). Kill with process_kill.`,
-      { command, pid: session.pid },
+      `Started session ${session.sessionId}: ${command.slice(0, 80)}${command.length > 80 ? "..." : ""}\nPoll with process_status({session_id: "${session.sessionId}"}). Kill with process_kill.${keptNote(kept)}`,
+      { command, pid: session.pid, ...(kept ? { kept_as: kept } : {}) },
     );
   },
 };
@@ -150,7 +164,7 @@ export const processStatusTool: ToolDefinition = {
 
 export const processKillTool: ToolDefinition = {
   name: "process_kill",
-  description: "Terminate a running process_start session. No-op if the session has already exited.",
+  description: "Terminate a running process_start session. No-op if the session has already exited. A kept program (keep_running) is stopped for good: it no longer starts with Local Agent X.",
   parameters: {
     type: "object",
     properties: {
@@ -164,7 +178,8 @@ export const processKillTool: ToolDefinition = {
     const session = SESSIONS.get(sessionId);
     if (!session) return err(`process_kill: no such session "${sessionId}"`);
     if (session.exitedAt !== null) {
-      return ok(`Session ${sessionId} already exited (code=${session.exitCode}).`);
+      if (session.keptAs) forgetKeptProcess(session.keptAs);
+      return ok(`Session ${sessionId} already exited (code=${session.exitCode}).${session.keptAs ? " It is no longer kept: it will not start with Local Agent X again." : ""}`);
     }
     try {
       const pid = session.child?.pid;
@@ -199,6 +214,7 @@ export const processRestartTool: ToolDefinition = {
       cwd: { type: "string", description: "Working directory (optional)." },
       env: { type: "object", description: "Extra env vars (optional)." },
       secret_env: { ...SECRET_ENV_PARAM, description: `${SECRET_ENV_PARAM.description} Restarting a session_id with no other change reuses its secret_env.` },
+      keep_running: { ...KEEP_RUNNING_PARAM, description: `${KEEP_RUNNING_PARAM.description} Restarting a kept session keeps the new one unless this is false.` },
     },
     required: [],
   },
@@ -228,6 +244,7 @@ export const processRestartTool: ToolDefinition = {
     const oldSessionId = typeof args.session_id === "string" ? args.session_id.trim() : "";
     const old = oldSessionId ? SESSIONS.get(oldSessionId) : undefined;
     if (oldSessionId && !old) return err(`process_restart: no such session "${oldSessionId}"`);
+    const keepKey = old?.keptAs;
     // Only an unchanged respawn reuses the session's secret_env: the user okayed
     // that program with those secrets, so a new command, cwd or env names it again.
     if (old && !secretEnv && !command && cwd === undefined && env === undefined) secretEnv = old.secretEnv ?? null;
@@ -237,6 +254,9 @@ export const processRestartTool: ToolDefinition = {
       if (!command) command = old.command;
       if (cwd === undefined) cwd = old.cwdHint;
       if (env === undefined) env = old.envHint;
+      // The kept record outlives the swap: a replacement that fails to start
+      // leaves it, so the program still comes back with the next launch.
+      old.keptAs = undefined;
       killSession(old);
       const deadline = Date.now() + 3000;
       while (old.exitedAt === null && Date.now() < deadline) await sleep(100);
@@ -266,6 +286,9 @@ export const processRestartTool: ToolDefinition = {
     const res = startSession(command, cwd, env, sessionIdOf(args), secrets);
     if ("error" in res) return err(`process_restart: spawn failed: ${res.error}`);
     const { session } = res;
+    const keep = args.keep_running === true || (keepKey !== undefined && args.keep_running !== false);
+    const kept = keep ? keepSession(session, keepKey) : undefined;
+    if (!keep && keepKey !== undefined) forgetKeptProcess(keepKey);
 
     // Confirm the new process actually grabbed the port.
     let listenCheck = "skipped (no port)";
@@ -284,8 +307,8 @@ export const processRestartTool: ToolDefinition = {
 
     return running(
       session.sessionId,
-      `Restarted as session ${session.sessionId}: ${command.slice(0, 80)}${command.length > 80 ? "..." : ""}\nListening check: ${listenCheck}\nPoll with process_status({session_id: "${session.sessionId}"}).`,
-      { command, pid: session.pid, bound_port: boundPort },
+      `Restarted as session ${session.sessionId}: ${command.slice(0, 80)}${command.length > 80 ? "..." : ""}\nListening check: ${listenCheck}\nPoll with process_status({session_id: "${session.sessionId}"}).${keptNote(kept)}`,
+      { command, pid: session.pid, bound_port: boundPort, ...(kept ? { kept_as: kept } : {}) },
     );
   },
 };
@@ -294,19 +317,24 @@ export const processRestartTool: ToolDefinition = {
 
 export const processListTool: ToolDefinition = {
   name: "process_list",
-  description: "List all known process_start sessions (running and recently exited). Useful for orienting after a restart or when an earlier session_id was lost.",
+  description: "List all known process_start sessions (running and recently exited), and the kept programs (keep_running) that start with Local Agent X. Useful for orienting after a restart or when an earlier session_id was lost.",
   parameters: { type: "object", properties: {} },
   async execute(): Promise<ToolResult> {
     gcSessions();
-    if (SESSIONS.size === 0) return ok("No active or recent sessions.");
+    const kept = listKeptProcesses();
+    if (SESSIONS.size === 0 && kept.length === 0) return ok("No active or recent sessions.");
     const lines: string[] = [];
+    const short = (cmd: string): string => cmd.length > 60 ? cmd.slice(0, 60) + "..." : cmd;
     for (const s of SESSIONS.values()) {
       const dur = (s.exitedAt ?? Date.now()) - s.startedAt;
       const state = s.exitedAt === null ? "running" : `exited(${s.exitCode})`;
-      const cmd = s.command.length > 60 ? s.command.slice(0, 60) + "..." : s.command;
-      lines.push(`${s.sessionId}  ${state.padEnd(13)}  ${dur}ms  pid=${s.pid ?? "?"}  ${cmd}`);
+      lines.push(`${s.sessionId}  ${state.padEnd(13)}  ${dur}ms  pid=${s.pid ?? "?"}  ${short(s.command)}${s.keptAs ? `  [kept ${s.keptAs}]` : ""}`);
     }
-    return ok(lines.join("\n"), { count: SESSIONS.size });
+    // A kept program with no live session did not start at the last launch,
+    // or ended on its own since: it starts again at the next one.
+    const live = new Set([...SESSIONS.values()].filter((s) => s.exitedAt === null).map((s) => s.keptAs));
+    for (const k of kept) if (!live.has(k.key)) lines.push(`${k.key}  kept, not running  starts with Local Agent X  ${short(k.command)}`);
+    return ok(lines.join("\n"), { count: SESSIONS.size, kept: kept.length });
   },
 };
 

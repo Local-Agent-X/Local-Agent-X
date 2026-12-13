@@ -18,6 +18,7 @@ import {
 } from "./shell-detectors.js";
 import { execBasename } from "./shell-lex.js";
 import { INTERP_EVAL_FLAGS } from "./shell-rules.js";
+import { feedsHeredocToInterpreter } from "./shell-source-text.js";
 
 // A redirect target that is a benign device / fd dup, not a real file.
 const BENIGN_REDIRECT_TARGET = /^\/dev\/(?:null|stdout|stderr|tty|zero|fd\/\d+)$/i;
@@ -133,6 +134,8 @@ export function shellCommandWritesFiles(command: string): boolean {
   // Per-segment above only inspects argv[0]; catch an interpreter buried in a
   // NON-argv0 slot (wrapper/env-prefix/subshell/command-substitution) too.
   if (commandHasInlineInterpreterEval(command)) return true;
+  // A program fed to an interpreter on stdin is the same open body.
+  if (feedsHeredocToInterpreter(command)) return true;
   const stripped = stripQuotedSpans(command);
   const redir = stripped.match(/(?:^|\s)\d*>>?\s*([^\s|;&()<>]+)/);
   if (redir && !BENIGN_REDIRECT_TARGET.test(redir[1])) return true;

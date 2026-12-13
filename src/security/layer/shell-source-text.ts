@@ -181,6 +181,13 @@ export function readSourceText(command: string): SourceText {
   return { command: rebuilt, scripts, programs };
 }
 
+/** Whether a heredoc of `command` is a program an interpreter runs
+ *  (`node - <<'EOF'`, `python3 <<EOF`): as open-ended as `node -e`. */
+export function feedsHeredocToInterpreter(command: string): boolean {
+  const { line, heredocs } = walk(command);
+  return heredocs.length > 0 && readers(line, heredocs).some((k) => k === "program" || k === "interpreter");
+}
+
 /**
  * The text of every command bash runs for `command`: its command line, then
  * each heredoc body a shell runs, read the same way. For a rule that scans

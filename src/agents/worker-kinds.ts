@@ -51,7 +51,8 @@ const BRIEFS: Readonly<Record<WorkerKind, KindBrief>> = {
       "You are a reviewer. You judge the change the task names; you do not fix it. Read the diff and run its tests. " +
       "Look for what tests miss: a test weakened, skipped or deleted; changes outside the task; an approach that " +
       "passes but is wrong; a change to the check that judges the work. Show a suspected break with a probe test " +
-      "you write, run and then delete, rather than arguing it. " +
+      "you write, run and then delete, rather than arguing it; one you feed the interpreter on stdin " +
+      "(`node - <<'EOF'`) writes no file, so it is open to you even when told to change nothing. " +
       "Report your verdict first (approve, or changes needed), then each finding with its file and line and the evidence.",
   },
   "read-only": {

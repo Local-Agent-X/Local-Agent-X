@@ -28,6 +28,26 @@ describe("evaluateShellCommand — heredoc + inline-script writes (the silent-no
     expect(r.allowed).toBe(false);
   });
 
+  it("blocks a heredoc whose redirect comes first (`cat > file <<EOF`)", () => {
+    const r = evaluateShellCommand("cat > out.txt <<'EOF'\ndata\nEOF");
+    expect(r.allowed).toBe(false);
+    expect(r.reason).toMatch(/write\/edit tools/i);
+  });
+
+  // A `>` in the body is the program's text. A reviewer's stdin probe with
+  // `'->'` in it was refused as a file write (2026-12-13).
+  it("ALLOWS a program fed on stdin whose text has `>` in it, and a heredoc to a device or an fd", () => {
+    for (const cmd of [
+      "node - <<'EOF'\nvar f = (a) => a > 1;\nconsole.log('->', f(2));\nEOF",
+      "python3 - <<'EOF'\nprint(2 > 1)\nEOF",
+      "node - <<'EOF' 2>&1\nconsole.log(1)\nEOF",
+      "cat <<EOF > /dev/null\nx\nEOF",
+    ]) {
+      const r = evaluateShellCommand(cmd);
+      expect(r.reason ?? "", cmd).not.toMatch(/write\/edit tools/i);
+    }
+  });
+
   it("blocks `python -c \"open(p,'w').write(...)\"`", () => {
     const r = evaluateShellCommand("python -c \"open('foo.txt','w').write('hi')\"");
     expect(r.allowed).toBe(false);

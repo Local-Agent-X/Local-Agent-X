@@ -20,6 +20,8 @@ describe("shellCommandWritesFiles", () => {
       "touch newfile",                  // create file
       "cat <<'EOF' > f.txt\nhi\nEOF",   // heredoc to file
       "python3 -c \"open('x','w').write('y')\"", // interpreter write
+      "node - <<'EOF'\nrequire('fs').writeFileSync('x','y')\nEOF", // a program on stdin
+      "python3 <<EOF\nprint(1)\nEOF",  // open body, as with -c
     ]) {
       expect(shellCommandWritesFiles(cmd), cmd).toBe(true);
     }

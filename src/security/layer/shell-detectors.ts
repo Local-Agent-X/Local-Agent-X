@@ -21,6 +21,7 @@ import { realpathDeep } from "./file-access.js";
 import { commandPositions, splitRedirections, type CommandPosition } from "./shell-command-positions.js";
 import { laterRunOf, outputFiles } from "./shell-file-runs.js";
 import { editsInPlace } from "./shell-in-place-edit.js";
+import { readSourceText } from "./shell-source-text.js";
 import type { InlineEvalPolicy } from "./types.js";
 import { DECODE_EXEC_REFUSAL, ENCODED_PAYLOAD_REFUSAL, NESTED_COMMAND_WAY_OUT, NETWORK_PROBE_WAY_OUT } from "./shell-refusals.js";
 
@@ -132,14 +133,31 @@ export function detectSecretPlaceholder(command: string): string | null {
   return `Blocked: {{${m[1]}}} secret placeholders are not resolved in shell commands (that would leak the secret into argv / process listings). For a CLI or a background process, pass it as an environment variable instead, with the secret_env argument: secret_env: { "ENV_VAR": "${m[1]}" } and reference $ENV_VAR (the value never enters the command text or your context). For an API, use http_request with {{SECRET_NAME}} in a header. For git over HTTPS the token is supplied via the credential helper, never the URL.`;
 }
 
+// A redirect that writes a file: not an fd dup (`>&2`, its own operator) and
+// not a device.
+const FILE_WRITE_OPS = new Set([">", ">>", ">|", "&>", "&>>"]);
+const DEVICE_TARGET = /^\/dev\/(?:null|stdout|stderr|tty|fd\/\d+)$/i;
+
+/** A command fed a heredoc that also redirects into a file. Read on the line
+ *  bash parses, bodies out (shell-source-text.ts): a `>` in the body is the
+ *  program's text, not a redirect. Read raw, `node - <<'EOF'` with `'->'` in
+ *  its script was refused as a file write, and a reviewer told to change no
+ *  file was left with no way to run a probe (2026-12-13). */
+function heredocWrittenToFile(command: string): boolean {
+  if (!command.includes("<<")) return false;
+  return commandPositions(readSourceText(command).command).positions.some((p) =>
+    p.redirections.some((r) => r.op === "<<")
+    && p.redirections.some((r) => FILE_WRITE_OPS.has(r.op) && !DEVICE_TARGET.test(r.target)));
+}
+
 // Hard-block heredoc + inline-script writes targeting the repo. Workers were
 // using `cat <<EOF > foo` and `python -c "open(...).write(...)"` to "edit"
 // files; bash exits 0 even when the script silently no-ops, so the worker
 // reported success after writing nothing. Force them to use write/edit tools
 // (which return verifiable confirmations).
 export function detectScriptWrite(command: string): string | null {
-  // 1. Heredoc redirected to a file: `<<EOF >`, `<<-EOF >>`, `<<'EOF' > path`, etc.
-  if (/<<-?\s*['"]?\w+['"]?[\s\S]*?>{1,2}\s*\S/.test(command)) {
+  // 1. A heredoc whose command writes a file: `cat <<'EOF' > path`, `cat >> path <<EOF`.
+  if (heredocWrittenToFile(command)) {
     return "Use the write/edit tools instead — bash exit 0 ≠ work done.";
   }
   // 2. python/node/perl/ruby -c "..." that calls open()/write_text/writeFile/etc.

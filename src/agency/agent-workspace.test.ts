@@ -101,6 +101,28 @@ describe("provisionAgentWorkspace — a spawned agent can run commands where it 
     expect(bash(sec, session).allowed).toBe(false);
   });
 
+  // A worker carrying on from one that was cancelled, failed or interrupted
+  // starts from its kept branch and is told so; a name that is not a worker
+  // branch of the repo is refused, never a silent fresh start.
+  it("a run carrying on from a kept worker branch starts with its commits, and only from one", () => {
+    const repo = gitRepo(join(BASE, "carry-repo"));
+    execFileSync("git", ["branch", "agent/field-agent-old"], { cwd: repo, stdio: "ignore" });
+    const sec = new SecurityLayer(roots.workspace, "unrestricted");
+    const session = "agent-run-carry";
+    const agentId = `ws-test-carry-${randomBytes(4).toString("hex")}`;
+    expect(() => provisionAgentWorkspace({ agentId, runSessionId: session, security: sec, requiresWorktree: false, workDir: repo, continueBranch: "main" }))
+      .toThrow(AgentWorkspaceError);
+    expect(() => provisionAgentWorkspace({ agentId, runSessionId: session, security: sec, requiresWorktree: false, workDir: repo, continueBranch: "agent/field-agent-gone" }))
+      .toThrow(/no branch agent\/field-agent-gone/);
+    const ws = provisionAgentWorkspace({ agentId, runSessionId: session, security: sec, requiresWorktree: false, workDir: repo, continueBranch: "agent/field-agent-old" });
+    try {
+      expect(ws.promptBlock).toContain("carries on from agent/field-agent-old");
+    } finally {
+      releaseAgentWorkspace(ws, sec, session);
+      cleanupWorktree(agentId);
+    }
+  });
+
   // The worktree used to anchor relative paths only: in unrestricted mode an
   // absolute path, a cd or a git -C wrote straight into the user's checkout
   // (audit 2026-10-25). The fence refuses that and survives into a forked

@@ -58,6 +58,8 @@ export interface AgentRunDriverRequest {
   workDir?: string;
   /** Mirrors InvokeOpts.touches — the run's declared area of work. */
   touches?: string[];
+  /** Mirrors InvokeOpts.continueBranch. */
+  continueBranch?: string;
   /** Mirrors InvokeOpts.harnessAuthoredTask — the driver forwards it so the
    *  op records taskProvenance="harness" and skips constraint extraction. */
   harnessAuthoredTask?: boolean;

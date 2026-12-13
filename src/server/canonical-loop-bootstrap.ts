@@ -133,6 +133,7 @@ export function bootstrapCanonicalLoop(configReader?: () => LAXConfig, chatCtx?:
       await timed("processRelays", () => reconcilePendingProcessRelaysInBackground());
       await timed("containerExecutions", () => reconcileTerminalContainerExecutions());
       const recovered = await timed("staleOpSweep", () => sweepStaleCanonicalOpsCooperatively());
+      await timed("interruptedWorkers", () => followWorkersInterruptedByRestart(recovered));
       const learned = await timed("learnedOutcomes", () => reconcileCanonicalLearnedOutcomes());
       const dt = Date.now() - t;
       if (recovered.length > 0) {
@@ -150,4 +151,28 @@ export function bootstrapCanonicalLoop(configReader?: () => LAXConfig, chatCtx?:
   // Keep using the same lease-aware sweep after boot so a worker that dies
   // while this server remains alive cannot strand its op until a restart.
   startRecoveryJanitor();
+}
+
+/** Workers the last process was running resume on their own; their ending,
+ *  which died with that process, comes from agency/interrupted-workers.ts. */
+async function followWorkersInterruptedByRestart(recovered: { opId: string; outcome: { kind: string } }[]): Promise<void> {
+  const { readOp } = await import("../ops/op-store.js");
+  const { subscribeOpEvents, isTerminalState } = await import("../canonical-loop/index.js");
+  const { followInterruptedWorkers, interruptedWorkerOf } = await import("../agency/interrupted-workers.js");
+  const workers = recovered.filter((r) => r.outcome.kind === "recovered").flatMap((r) => {
+    const op = readOp(r.opId);
+    const worker = op && interruptedWorkerOf(op);
+    return worker ? [worker] : [];
+  });
+  followInterruptedWorkers(workers, {
+    onEnd: (opId, ended) => {
+      const stop = subscribeOpEvents(opId, (e) => {
+        const to = e.type === "state_changed" ? (e.body as { to?: string } | null)?.to : undefined;
+        if (isTerminalState(to)) ended(to);
+      });
+      const now = readOp(opId)?.canonical?.state;
+      if (isTerminalState(now)) ended(now);
+      return stop;
+    },
+  });
 }

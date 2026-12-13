@@ -28,7 +28,7 @@ export function chatHasOtherWorkersRunning(agents: Iterable<FieldAgent>, finishe
  * asked what was happening (2026-12-11). `othersRunning` holds the wake back
  * while a sibling is still going, so the chat reviews them together. */
 export function pushCompletionToParent(
-  agent: FieldAgent,
+  agent: Pick<FieldAgent, "id" | "name" | "parentSessionId" | "runSessionId" | "parentAgentId">,
   status: "succeeded" | "failed",
   result: string,
   othersRunning = false,

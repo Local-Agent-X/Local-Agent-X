@@ -142,6 +142,10 @@ interface ProvisionOpts {
    *  folder or absolute: claimed for it before it writes (work-claims.ts), so
    *  another agent writing there is told from the start. */
   touches?: readonly string[];
+  /** A kept worker branch (agent/<id>) the run's own branch starts from: a
+   *  worker carrying on from one that was cancelled, failed or interrupted,
+   *  with every commit it made. Only where the run gets a worktree. */
+  continueBranch?: string;
 }
 
 /** The run's declared area becomes its claim, held as a worker's from the
@@ -183,7 +187,8 @@ function provisionFolder(opts: ProvisionOpts): AgentWorkspace {
   if (opts.workDir) {
     const plan = planWorkDir(opts.workDir);
     if (plan.kind === "repo") {
-      const worktree = createWorktree(agentId, plan.repoRoot);
+      const carry = carryOnFrom(plan.repoRoot, opts.continueBranch);
+      const worktree = createWorktree(agentId, plan.repoRoot, carry);
       if (!worktree) throw new AgentWorkspaceError(worktreeRefusal(plan.repoRoot));
       const root = plan.subdir ? join(worktree.path, plan.subdir) : worktree.path;
       security.addAllowedPath(worktree.path, runSessionId);
@@ -192,7 +197,7 @@ function provisionFolder(opts: ProvisionOpts): AgentWorkspace {
       return {
         worktree,
         workRoot: root,
-        promptBlock: `\n\n--- WORK FOLDER ---\nYou work in an isolated git worktree of ${plan.repoRoot} on branch ${worktree.branch}: ${root.replace(/\\/g, "/")}\nRelative paths and bash start here. Commit your changes on this branch; they merge back into ${plan.repoRoot} when you finish.\n--- END WORK FOLDER ---\n`,
+        promptBlock: `\n\n--- WORK FOLDER ---\nYou work in an isolated git worktree of ${plan.repoRoot} on branch ${worktree.branch}: ${root.replace(/\\/g, "/")}\nRelative paths and bash start here. Commit your changes on this branch; they merge back into ${plan.repoRoot} when you finish.\n${carryOnNote(carry)}--- END WORK FOLDER ---\n`,
       };
     }
     anchor(security, runSessionId, plan.path);
@@ -216,7 +221,8 @@ function provisionFolder(opts: ProvisionOpts): AgentWorkspace {
     };
   }
   if (opts.requiresWorktree) {
-    const worktree = createWorktree(agentId);
+    const carry = carryOnFrom(process.cwd(), opts.continueBranch);
+    const worktree = createWorktree(agentId, undefined, carry);
     if (!worktree) {
       throw new AgentWorkspaceError("could not create an isolated worktree of Local Agent X's source (is it running from a git checkout?) — without one this agent cannot run commands");
     }
@@ -225,7 +231,7 @@ function provisionFolder(opts: ProvisionOpts): AgentWorkspace {
     return {
       worktree,
       workRoot: null,
-      promptBlock: `\n\n--- WORKTREE ---\nYou are in an isolated git worktree at: ${worktree.path}\nCode changes: cd here first. Output files (reports, exports) go to ${workspaceRoot()}/ (worktree gets cleaned up).\n--- END WORKTREE ---\n`,
+      promptBlock: `\n\n--- WORKTREE ---\nYou are in an isolated git worktree at: ${worktree.path}\nCode changes: cd here first. Output files (reports, exports) go to ${workspaceRoot()}/ (worktree gets cleaned up).\n${carryOnNote(carry)}--- END WORKTREE ---\n`,
     };
   }
   // No folder named: a scratch folder of the run's own under the workspace,
@@ -240,6 +246,24 @@ function provisionFolder(opts: ProvisionOpts): AgentWorkspace {
     scratch: true,
     promptBlock: `\n\n--- WORK FOLDER ---\nYour own folder for this run: ${scratch.replace(/\\/g, "/")}\nRelative paths and bash start here; put files you make (notes, exports, scripts) here. Do NOT edit Local Agent X's source code.\n--- END WORK FOLDER ---\n`,
   };
+}
+
+/** Where a worker carrying on from an earlier one starts: that worker's kept
+ *  branch, which must be a worker branch of this repository. A name that is
+ *  not one is refused, so the spawner hears why instead of a fresh start. */
+function carryOnFrom(repoDir: string, branch: string | undefined): { startFrom?: string } {
+  if (!branch?.trim()) return {};
+  const name = branch.trim().replace(/^refs\/heads\//, "");
+  if (!/^agent\/[\w.-]+$/.test(name)) throw new AgentWorkspaceError(`continue_branch must be a worker's branch (agent/<id>), not ${branch}`);
+  try { git(["rev-parse", "--verify", "--quiet", `refs/heads/${name}`], repoDir); }
+  catch { throw new AgentWorkspaceError(`there is no branch ${name} in ${repoDir} to carry on from`); }
+  return { startFrom: `refs/heads/${name}` };
+}
+
+function carryOnNote(carry: { startFrom?: string }): string {
+  if (!carry.startFrom) return "";
+  const from = carry.startFrom.replace(/^refs\/heads\//, "");
+  return `This branch carries on from ${from}, an earlier worker's: its commits are already here (git log shows them). Pick up where it stopped; do not redo what it finished.\n`;
 }
 
 /** Undo provisionAgentWorkspace's registrations. Idempotent. A scratch folder

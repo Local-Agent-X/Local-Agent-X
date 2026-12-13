@@ -25,10 +25,10 @@ import { removeWorktreeAside } from "./worktree-set-aside.js";
  *  without isolation instead (label-check chunk 3, 2026-11-22). `--force`
  *  replaces exactly that one record, and is passed only when the folder is
  *  gone and git still lists it. The old worktree's branch is left as it is. */
-function addWorktreeOnNewBranch(repoRoot: string, wtPath: string, branch: string): void {
+function addWorktreeOnNewBranch(repoRoot: string, wtPath: string, branch: string, startFrom = "HEAD"): void {
   const vanished = hasVanishedWorktreeAt(repoRoot, wtPath);
   if (vanished) logger.warn(`[worktree] ${wtPath} is on git's record but its folder is gone; replacing the record`);
-  git(["branch", branch, "HEAD"], repoRoot);
+  git(["branch", branch, startFrom], repoRoot);
   try {
     git(["worktree", "add", ...(vanished ? ["--force"] : []), wtPath, branch], repoRoot);
   } catch (e) {
@@ -42,7 +42,7 @@ function addWorktreeOnNewBranch(repoRoot: string, wtPath: string, branch: string
 /** Create an isolated worktree for an agent, of `repoDir`'s repository (a
  *  user project the agent was sent to) or, by default, of the repo the app
  *  runs from. */
-export function createWorktree(agentId: string, repoDir?: string): { path: string; branch: string; repoRoot: string } | null {
+export function createWorktree(agentId: string, repoDir?: string, opts: { startFrom?: string } = {}): { path: string; branch: string; repoRoot: string } | null {
   let repoRoot: string;
   let baseBranch: string;
   try {
@@ -65,13 +65,13 @@ export function createWorktree(agentId: string, repoDir?: string): { path: strin
   }
   try {
     const wtPath = join(WORKTREE_BASE, agentId);
-    addWorktreeOnNewBranch(repoRoot, wtPath, branch);
+    addWorktreeOnNewBranch(repoRoot, wtPath, branch, opts.startFrom);
 
     const entry = registerWorktreeOwnership(agentId, {
       path: wtPath, branch, baseBranch, repoRoot, runId: agentId, mergedSuccessfully: false,
     }, agentId);
     activeWorktrees.set(agentId, entry);
-    logger.info(`[worktree] Created ${wtPath} on branch ${branch} (base: ${baseBranch})`);
+    logger.info(`[worktree] Created ${wtPath} on branch ${branch} (base: ${baseBranch}${opts.startFrom ? `, carrying on from ${opts.startFrom}` : ""})`);
     return { path: wtPath, branch, repoRoot };
   } catch (e) {
     logger.warn(`[worktree] Failed to create: ${(e as Error).message}`);
@@ -258,6 +258,31 @@ function removeWorktreeInPlace(agentId: string, wt: { path: string; repoRoot: st
   }
 }
 
+/**
+ * Before an unmerged worktree is deleted, its uncommitted files go onto its
+ * branch, which is kept: a worker cancelled, failed or stopped mid-edit keeps
+ * every file it wrote, and a later worker can carry on from the branch. Every
+ * delete of a worker's folder comes here, so no caller has to remember to
+ * commit first (two did not when their own commit failed, 2026-12-13). False
+ * when the files could not be committed: the folder then stays on disk, and
+ * the next boot's recovery finds it (worktree-recovery.ts).
+ */
+function commitUncommittedWork(agentId: string, wt: { path: string; branch: string }): boolean {
+  // No folder, or one git no longer links (its .git file is gone): nothing
+  // there is a commit git could make.
+  if (!existsSync(join(wt.path, ".git"))) return true;
+  try {
+    if (!git(["status", "--porcelain"], wt.path)) return true;
+    git(["add", "-A"], wt.path);
+    commitWithFallbackIdentity(["-m", `Agent ${agentId}: work in progress, kept when its worktree was removed`], wt.path);
+    logger.info(`[worktree] Committed ${agentId}'s uncommitted work to ${wt.branch} before removing its worktree`);
+    return true;
+  } catch (e) {
+    logger.warn(`[worktree] ${agentId}'s uncommitted work could not be committed, so its worktree stays at ${wt.path}: ${(e as Error).message.split("\n")[0]}`);
+    return false;
+  }
+}
+
 /** Remove worktree. Only deletes branch if merge succeeded. */
 export function cleanupWorktree(agentId: string): void {
   const wt = activeWorktrees.get(agentId);
@@ -273,6 +298,10 @@ export function cleanupWorktree(agentId: string): void {
   const stuck = unlinkSharedJunctions(wt.path);
   if (stuck.length) {
     logger.error(`[worktree] Refusing to remove ${agentId}: live node_modules junction(s) still present (${stuck.join(", ")}). Worktree left on disk to protect the parent node_modules.`);
+    activeWorktrees.delete(agentId);
+    return;
+  }
+  if (!wt.mergedSuccessfully && !commitUncommittedWork(agentId, wt)) {
     activeWorktrees.delete(agentId);
     return;
   }

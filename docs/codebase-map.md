@@ -13,13 +13,13 @@ code lines (comments and blank lines are free; tiers, not raw counts, so trivial
 *Oversized*: non-test files over 350 code lines and functions (`file#function`) over 100 of
 their own — the source-hygiene caps; each is held at its size in `.code-size-ratchet`.
 
-**Totals:** 84 top-level dirs · 84 live · 0 with no live importer · 2507 non-test source files · 49 oversized · 302 nearing the size cap.
+**Totals:** 84 top-level dirs · 84 live · 0 with no live importer · 2508 non-test source files · 49 oversized · 303 nearing the size cap.
 
 ## Live directories (by how wired-in they are)
 
 | Directory | Importers | Files | Size | Oversized |
 |---|--:|--:|:--:|--:|
-| `src/ops/` | 238 | 36 | XL | 1 |
+| `src/ops/` | 239 | 36 | XL | 1 |
 | `src/security/` | 205 | 70 | XL | 2 |
 | `src/tools/` | 190 | 287 | XL | 5 |
 | `src/tool-execution/` | 137 | 99 | XL | 2 |
@@ -30,7 +30,7 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/providers/` | 91 | 31 | L | 1 |
 | `src/memory/` | 79 | 168 | XL | 1 |
 | `src/data-lineage/` | 70 | 12 | L |  |
-| `src/agency/` | 61 | 52 | XL |  |
+| `src/agency/` | 61 | 53 | XL |  |
 | `src/browser/` | 60 | 101 | XL | 4 |
 | `src/chat-ws/` | 60 | 25 | L |  |
 | `src/tool-policy/` | 53 | 22 | L |  |
@@ -326,13 +326,13 @@ job. Comments are free: never cut them to fit.
 - `src/canonical-loop/container-execution-backend.ts` — 340+ code lines (cap 350)
 - `src/canonical-loop/provider-adapter-factory.ts` — 340+ code lines (cap 350)
 - `src/tools/presentation-tools.ts` — 340+ code lines (cap 350)
+- `src/agency/worktree-lifecycle.ts` — 330+ code lines (cap 350)
 - `src/canonical-loop/container-runtime-projection.ts` — 330+ code lines (cap 350)
 - `src/memory/tools/facts.ts` — 330+ code lines (cap 350)
 - `src/net/egress-proxy-core.ts` — 330+ code lines (cap 350)
 - `src/server/background-jobs/index.ts` — 330+ code lines (cap 350)
 - `src/tool-execution/require-approval.ts` — 330+ code lines (cap 350)
 - `src/update-rollback.ts` — 330+ code lines (cap 350)
-- `src/agency/worktree-lifecycle.ts` — 320+ code lines (cap 350)
 - `src/agents/personal.ts` — 320+ code lines (cap 350)
 - `src/auto-build/loop/parallel-waves.ts` — 320+ code lines (cap 350)
 - `src/auto-build/orchestrator/manager.ts` — 320+ code lines (cap 350)
@@ -345,6 +345,7 @@ job. Comments are free: never cut them to fit.
 - `src/secrets.ts` — 320+ code lines (cap 350)
 - `src/tools/document-tools.ts` — 320+ code lines (cap 350)
 - `src/tools/edit-tools.ts` — 320+ code lines (cap 350)
+- `src/agency/handler.ts` — 310+ code lines (cap 350)
 - `src/auto-build/workflow-resolver.ts` — 310+ code lines (cap 350)
 - `src/browser/extract-script.ts` — 310+ code lines (cap 350)
 - `src/browser/in-app-resolve-scripts.ts` — 310+ code lines (cap 350)
@@ -354,10 +355,10 @@ job. Comments are free: never cut them to fit.
 - `src/routes/connector-proxy.ts` — 310+ code lines (cap 350)
 - `src/security/layer/security-audit.ts` — 310+ code lines (cap 350)
 - `src/security/layer/shell-detectors.ts` — 310+ code lines (cap 350)
+- `src/server/handler-events.ts` — 310+ code lines (cap 350)
 - `src/tool-execution/side-effect-journal.ts` — 310+ code lines (cap 350)
 - `src/tools/spreadsheet-tools.ts` — 310+ code lines (cap 350)
 - `src/whatsapp-bridge/index.ts` — 310+ code lines (cap 350)
-- `src/agency/handler.ts` — 300+ code lines (cap 350)
 - `src/auto-build/agents/chunk-runner.ts` — 300+ code lines (cap 350)
 - `src/autopilot/loop.ts` — 300+ code lines (cap 350)
 - `src/canonical-loop/process-execution-backend.ts` — 300+ code lines (cap 350)
@@ -366,7 +367,6 @@ job. Comments are free: never cut them to fit.
 - `src/mcp-client/index.ts` — 300+ code lines (cap 350)
 - `src/memory/index-core.ts` — 300+ code lines (cap 350)
 - `src/memory/promotion-gate.ts` — 300+ code lines (cap 350)
-- `src/server/handler-events.ts` — 300+ code lines (cap 350)
 - `src/tool-execution/sensitive-read-taint.ts` — 300+ code lines (cap 350)
 - `src/voice/voice-session/turn-runner.ts` — 300+ code lines (cap 350)
 - `src/auth/storage.ts` — 290+ code lines (cap 350)
@@ -488,6 +488,7 @@ job. Comments are free: never cut them to fit.
 - `src/agent-guards/loop-detection.ts#noteToolResults` — 70+ own code lines (cap 100)
 - `src/agent-request/attachments.ts#processAttachments` — 70+ own code lines (cap 100)
 - `src/agents/escalation-core.ts#performEscalation` — 70+ own code lines (cap 100)
+- `src/agents/invoke.ts#invokeDefinition` — 70+ own code lines (cap 100)
 - `src/agents/personal.ts#updatePersonalAgent` — 70+ own code lines (cap 100)
 - `src/anthropic-client/stream-cli/prompt-builder.ts#buildCliPrompt` — 70+ own code lines (cap 100)
 - `src/anthropic-client/stream-cli/stream-parse.ts#processStreamLine` — 70+ own code lines (cap 100)
@@ -553,9 +554,9 @@ job. Comments are free: never cut them to fit.
 - `src/tools/process-tools-defs.ts#processRestartTool.execute` — 70+ own code lines (cap 100)
 - `src/tools/read-imports.ts#buildImportAppendix` — 70+ own code lines (cap 100)
 - `src/voice/tts-model-fetch.ts#doDownload` — 70+ own code lines (cap 100)
+- `src/agency/agent-workspace.ts#provisionFolder` — 60+ own code lines (cap 100)
 - `src/agency/worktree-lifecycle.ts#mergeWorktree` — 60+ own code lines (cap 100)
 - `src/agent-request/prepare-request/tool-selection.ts#selectTools` — 60+ own code lines (cap 100)
-- `src/agents/invoke.ts#invokeDefinition` — 60+ own code lines (cap 100)
 - `src/auth/anthropic-login.ts#completeAnthropicCliOAuth` — 60+ own code lines (cap 100)
 - `src/auto-build/chunk-review/gate-build-exec.ts#runBuildExecGate` — 60+ own code lines (cap 100)
 - `src/auto-build/chunk-review/index.ts#reviewChunkWork` — 60+ own code lines (cap 100)

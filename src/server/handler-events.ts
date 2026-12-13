@@ -94,7 +94,8 @@ function withTranscript<R extends { success: boolean }>(keep: boolean | undefine
  *  the work is unmerged and unverified (agency/merge-review.ts keptRunOutcome). */
 type MergeBack = { mergeSuccess: boolean; mergeFailure: string; branchNote: string; keptByGate?: true; undoable?: true };
 type CodeMergeGate = { workRoot: string | null; opId: string; signal: AbortSignal; sendBack: (message: string) => Promise<void> };
-async function mergeBackRunWork(agentId: string, label: string, gateIn?: CodeMergeGate): Promise<MergeBack> {
+async function mergeBackRunWork(agentId: string, label: string, gateIn?: CodeMergeGate, unfinished?: string | null): Promise<MergeBack> {
+  if (unfinished) return keepUnfinishedWork(agentId, unfinished);
   // Its status says so for as long as the check runs, not "waiting on its
   // model" from the run's last step; a finding sent back runs the model again.
   const merging = () => { try { Handler.getInstance().noteAgentMerging(agentId); } catch { /* status is best-effort */ } };
@@ -130,6 +131,21 @@ async function mergeBackRunWork(agentId: string, label: string, gateIn?: CodeMer
     logger.warn(`[worktree] Merge error: ${(e as Error).message}`);
     return { mergeSuccess: false, mergeFailure: "", branchNote: "" };
   }
+}
+
+/**
+ * A run that did not finish (cancelled, failed, stopped at its step limit)
+ * does not merge half its work into the base. Everything it wrote goes onto
+ * its branch, which is kept (cleanupWorktree commits what it left), and a new
+ * worker carries on from there. Before, a cancelled worker's partial edits
+ * merged like a finished one's (2026-12-13).
+ */
+export async function keepUnfinishedWork(agentId: string, why: string): Promise<MergeBack> {
+  const { cleanupWorktree } = await import("../agency/worktree.js");
+  cleanupWorktree(agentId);
+  const note = `[Not merged: ${why}. Its work so far is kept on branch agent/${agentId}; agent_spawn with continue_branch "agent/${agentId}" carries it on.]`;
+  EventBus.getInstance().emit("handler:agent-output", { agentId, output: note });
+  return { mergeSuccess: true, mergeFailure: "", branchNote: `${note}\n\n` };
 }
 
 /** What the chat can tell the owner about taking a merge back out. */
@@ -282,7 +298,7 @@ export function registerHandlerEvents(deps: {
     let workspace: AgentWorkspace | null = null;
     try {
       workspace = provisionAgentWorkspace({
-        agentId, runSessionId, security, requiresWorktree, workDir: req.workDir, workRoot: req.workRoot, writesOnlyUnder: req.writesOnlyUnder, touches: req.touches,
+        agentId, runSessionId, security, requiresWorktree, workDir: req.workDir, workRoot: req.workRoot, writesOnlyUnder: req.writesOnlyUnder, touches: req.touches, continueBranch: req.continueBranch,
       });
       workspace.promptBlock += await installWorktreeDependencies(workspace, runSessionId, signal);
       const { resolveProvider } = await import("../agent-request/index.js");
@@ -408,7 +424,7 @@ export function registerHandlerEvents(deps: {
         if (more?.messages) agentSession.messages.push(...more.messages);
       };
       const gate = req.mergeGate ? { workRoot: workspace.workRoot, opId: agentResult.opId ?? agentId, signal, sendBack } : undefined;
-      const { mergeSuccess, mergeFailure, branchNote, keptByGate, undoable } = worktreeInfo ? await mergeBackRunWork(agentId, req.task, gate) : { mergeSuccess: true, mergeFailure: "", branchNote: "" } as MergeBack;
+      const { mergeSuccess, mergeFailure, branchNote, keptByGate, undoable } = worktreeInfo ? await mergeBackRunWork(agentId, req.task, gate, agentRunShortfall(agentResult)) : { mergeSuccess: true, mergeFailure: "", branchNote: "" } as MergeBack;
       // The card keeps an Undo for the merge (agency/merge-undo.ts).
       if (undoable) broadcastAll({ type: "agent-update", agentId, mergeUndo: "undo" });
 

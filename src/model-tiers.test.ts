@@ -178,9 +178,15 @@ describe("shrinkToolsForTier — medium manifest size", () => {
     // compact descriptions they cost ~970 tokens here; mission_schedule_create
     // was already in this set as an intent-slot pick. The ceiling moved
     // 11,025 → 12,000.
+    //
+    // Re-measured 2026-12-13: 12,042. agent_spawn gained `continue_branch`,
+    // the kept branch of a worker that was cancelled, failed or interrupted:
+    // without it a new worker started over and the work it would carry on
+    // sat unmerged. Its description is one short sentence; ~10 tokens. The
+    // ceiling moved 12,000 → 12,050.
     expect(before).toBeGreaterThan(12_000);
     expect(after).toBeLessThanOrEqual(before / 2);
-    expect(after).toBeLessThanOrEqual(12_000);
+    expect(after).toBeLessThanOrEqual(12_050);
   });
 
   it("shortens parameter descriptions past the cap and leaves shorter ones verbatim", () => {

@@ -619,17 +619,14 @@ describe("concurrent-worktree cap", { timeout: REAL_PROCESS_TEST_TIMEOUT_MS }, (
     }
   });
 
-  // OP-5: the aborted-run teardown (handler-events catch) must commit the
-  // agent's uncommitted edits onto the agent branch BEFORE cleanupWorktree
-  // runs `git worktree remove --force`. Otherwise 20 minutes of edits are
-  // destroyed and the "preserved" agent/<id> branch points at base HEAD.
-  //
-  // This asserts BOTH halves of the fix: (1) the pre-fix teardown (cleanup
-  // ALONE — what the catch did) demonstrably loses the WIP, leaving the branch
-  // at base HEAD, and (2) the fixed teardown (commitInWorktree THEN cleanup)
-  // preserves it. If someone reverts the wiring back to cleanup-only, half (2)
-  // becomes unreachable behavior — this locks the ordering the catch depends on.
-  it("aborted teardown loses WIP without a pre-commit but preserves it with one (OP-5)", () => {
+  // OP-5: an aborted run's uncommitted edits must reach the agent branch
+  // before `git worktree remove --force`, or 20 minutes of edits are destroyed
+  // and the "preserved" agent/<id> branch points at base HEAD. The commit used
+  // to be each caller's job, and a caller that skipped it (or whose own commit
+  // failed) lost the files. cleanupWorktree now commits them itself
+  // (2026-12-13), so both teardowns keep the work: with the caller's commit
+  // first, and without one.
+  it("a removed worktree's uncommitted edits stay on its branch, committed first or not (OP-5)", () => {
     const prevCwd = process.cwd();
     const env = { ...process.env };
     // Pre-fix teardown: cleanup with no commit → branch stuck at base HEAD.
@@ -645,11 +642,10 @@ describe("concurrent-worktree cap", { timeout: REAL_PROCESS_TEST_TIMEOUT_MS }, (
       const wtA = createWorktree(idA);
       expect(wtA).not.toBeNull();
       writeFileSync(join(wtA!.path, "wip.txt"), "20 minutes of edits");
-      cleanupWorktree(idA); // pre-fix: no commit first
+      cleanupWorktree(idA); // no commit first: cleanup commits it
       expect(existsSync(wtA!.path)).toBe(false);
-      // The "preserved" branch is empty — the WIP was force-removed and lost.
-      expect(a.g(["rev-parse", branchA])).toBe(a.baseHead);
-      expect(a.g(["ls-tree", "--name-only", branchA]).split("\n")).not.toContain("wip.txt");
+      expect(a.g(["rev-parse", branchA])).not.toBe(a.baseHead);
+      expect(a.g(["ls-tree", "--name-only", branchA]).split("\n")).toContain("wip.txt");
 
       process.chdir(b.repo);
       const wtB = createWorktree(idB);
@@ -670,6 +666,31 @@ describe("concurrent-worktree cap", { timeout: REAL_PROCESS_TEST_TIMEOUT_MS }, (
       Object.assign(process.env, env);
       rmSync(a.repo, { recursive: true, force: true });
       rmSync(b.repo, { recursive: true, force: true });
+    }
+  });
+
+  // A worker cancelled, failed or interrupted keeps its work on its branch; a
+  // new worker carries on from there (agent_spawn continue_branch), with
+  // every commit, and its own branch is what merges.
+  it("a new worker's branch can start from a kept worker branch", () => {
+    const prevCwd = process.cwd();
+    const r = initRepo();
+    try {
+      process.chdir(r.repo);
+      const first = createWorktree("carry-first");
+      writeFileSync(join(first!.path, "half.txt"), "half the work");
+      cleanupWorktree("carry-first");
+      const next = createWorktree("carry-next", undefined, { startFrom: "refs/heads/agent/carry-first" });
+      expect(next).not.toBeNull();
+      expect(readFileSync(join(next!.path, "half.txt"), "utf-8")).toBe("half the work");
+      writeFileSync(join(next!.path, "rest.txt"), "the rest");
+      expect(mergeWorktree("carry-next").merged).toBe(true);
+      expect(r.g(["ls-tree", "--name-only", "main"]).split("\n")).toEqual(expect.arrayContaining(["half.txt", "rest.txt"]));
+    } finally {
+      process.chdir(prevCwd);
+      activeWorktrees.delete("carry-first");
+      activeWorktrees.delete("carry-next");
+      rmSync(r.repo, { recursive: true, force: true });
     }
   });
 

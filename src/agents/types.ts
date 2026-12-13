@@ -267,6 +267,10 @@ export interface InvokeOpts {
    *  folder: claimed for it from the start (agency/agent-workspace.ts), so
    *  other agents writing there are told who is on it. */
   touches?: string[];
+  /** A kept worker branch (agent/<id>) this run carries on from: its own
+   *  branch starts there, with every commit the earlier worker made. For a
+   *  worker that was cancelled, failed or interrupted (agency/agent-workspace.ts). */
+  continueBranch?: string;
   /** True when `task` is harness-composed prose (auto-build chunk workers),
    *  not something the user typed. Threaded to the op as
    *  taskProvenance="harness" so the instruction-ledger middleware skips

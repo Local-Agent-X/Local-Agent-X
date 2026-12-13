@@ -152,6 +152,10 @@ export function createAgentTools(): ToolDefinition[] {
             type: "array", items: { type: "string" },
             description: "Files or folders (relative to work_dir) this agent will change. Claimed for it from the start, so other agents working in the project are told who is on them.",
           },
+          continue_branch: {
+            type: "string",
+            description: "A stopped worker's kept branch (agent/<id>): this worker starts from its commits. Same work_dir as before.",
+          },
           model: {
             type: "string",
             description: "The model this run uses, as `provider/model` (e.g. `xai/grok-4.3`, `anthropic/claude-opus-5-5`). Leave it off to use the agent's own default. Use it when the user asked for a particular model on this task.",
@@ -190,6 +194,7 @@ export function createAgentTools(): ToolDefinition[] {
             nameOverride: args.name_override ? String(args.name_override) : undefined,
             workDir: typeof args.work_dir === "string" && args.work_dir.trim() ? args.work_dir : undefined,
             touches: Array.isArray(args.touches) ? args.touches.filter((p): p is string => typeof p === "string") : undefined,
+            continueBranch: typeof args.continue_branch === "string" && args.continue_branch.trim() ? args.continue_branch : undefined,
             ...(picked ? { modelOverride: picked.pin } : {}),
           };
           // The task is this agent's words, not the user's: the run inherits

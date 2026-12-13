@@ -171,6 +171,7 @@ export function invokeDefinition(
       writesOnlyUnder: opts.writesOnlyUnder,
       workDir: opts.workDir,
       touches: opts.touches,
+      continueBranch: opts.continueBranch,
       harnessAuthoredTask: opts.harnessAuthoredTask,
       buildWorker: opts.buildWorker,
       buildReviewer: opts.buildReviewer,

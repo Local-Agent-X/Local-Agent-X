@@ -100,6 +100,11 @@ export const DEVICE_HTTP_ROUTES: ReadonlyArray<{ path: RegExp; methods: readonly
   { path: /^\/api\/personal-agents\/[^/]+\/browser\/sign-out(?:-all)?$/, methods: ["POST"] },
   // Its picture (agents/personal-avatar.ts: only a real PNG, JPEG or WebP is kept).
   { path: /^\/api\/personal-agents\/[^/]+\/avatar$/, methods: ["GET", "PUT", "DELETE"] },
+  // A big file the phone attaches, sent in pieces (server/upload-parts.ts). The phone
+  // could already put a file in uploads by attaching it inline to a chat message;
+  // this is the same file without holding it all in the phone's memory, stored and
+  // type-checked the same way (server/upload-store.ts). Only these three POSTs.
+  { path: /^\/api\/upload\/parts(?:\/[a-f0-9]{24}(?:\/done)?)?$/, methods: ["POST"] },
   { path: /^\/api\/inbox\/draft$/, methods: ["GET"] },
   { path: /^\/api\/inbox\/edit$/, methods: ["POST"] },
 ];

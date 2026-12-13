@@ -29,6 +29,7 @@ describe("device allowlist", () => {
       "GET ^\\/api\\/personal-agents\\/[^/]+\\/browser$",
       "POST ^\\/api\\/personal-agents\\/[^/]+\\/browser\\/sign-out(?:-all)?$",
       "GET,PUT,DELETE ^\\/api\\/personal-agents\\/[^/]+\\/avatar$",
+      "POST ^\\/api\\/upload\\/parts(?:\\/[a-f0-9]{24}(?:\\/done)?)?$",
       "GET ^\\/api\\/inbox\\/draft$",
       "POST ^\\/api\\/inbox\\/edit$",
     ]);
@@ -44,6 +45,21 @@ describe("device allowlist", () => {
     // A path alone never lets them in: they are not prefixes.
     expect(isDeviceAllowedPath("/api/personal-agents")).toBe(false);
     expect(isDeviceAllowedPath("/api/inbox/edit")).toBe(false);
+  });
+
+  // A big attachment goes up in pieces (server/upload-parts.ts): POST on exactly the
+  // three routes, never the whole-file upload, the uploads list or deleting them.
+  it("lets the phone send an attachment in pieces, and nothing else about uploads", () => {
+    const id = "0123456789abcdef01234567";
+    expect(isDeviceAllowedRequest("POST", "/api/upload/parts")).toBe(true);
+    expect(isDeviceAllowedRequest("POST", `/api/upload/parts/${id}`)).toBe(true);
+    expect(isDeviceAllowedRequest("POST", `/api/upload/parts/${id}/done`)).toBe(true);
+    expect(isDeviceAllowedRequest("GET", "/api/upload/parts")).toBe(false);
+    expect(isDeviceAllowedRequest("POST", `/api/upload/parts/${id}/other`)).toBe(false);
+    expect(isDeviceAllowedRequest("POST", "/api/upload/parts/../uploads")).toBe(false);
+    expect(isDeviceAllowedRequest("POST", "/api/upload")).toBe(false);
+    expect(isDeviceAllowedRequest("DELETE", "/api/uploads")).toBe(false);
+    expect(isDeviceAllowedRequest("GET", "/api/uploads/stats")).toBe(false);
   });
 
   // The phone shows the desktop's themes (owner's call, 2026-11-29): it reads

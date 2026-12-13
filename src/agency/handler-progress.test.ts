@@ -53,6 +53,32 @@ describe("Handler progress (real tool-call counter)", () => {
     expect((h.getAgentStatus(root) as FieldAgentStatus).parentAgentId).toBeUndefined();
   });
 
+  // The phone shows a spawned worker from this line (agentxos workers.ts); it read
+  // "Nothing yet" for a whole four-hour run before it existed (2026-12-13).
+  it("tells the chat that started it what it is doing, once per change", async () => {
+    const { EventBus } = await import("../event-bus.js");
+    const heard: unknown[] = [];
+    const listen = (d: unknown) => { heard.push(d); };
+    EventBus.on("handler:agent-now", listen);
+    try {
+      const h = Handler.getInstance();
+      const { agentId } = h.attachExternalRun({ name: "t", role: "coder", task: "do x", parentSessionId: "chat-1" });
+      h.noteAgentModelWork(agentId, undefined);
+      h.noteAgentModelWork(agentId, undefined); // a heartbeat: nothing new
+      h.noteAgentActivity(agentId, "bash");
+      h.noteAgentMerging(agentId);
+      const { agentId: headless } = h.attachExternalRun({ name: "u", role: "coder", task: "do y" });
+      h.noteAgentActivity(headless, "bash"); // no chat to tell
+      expect(heard).toEqual([
+        { agentId, sessionId: "chat-1", line: "waiting on its model's reply" },
+        { agentId, sessionId: "chat-1", line: "running bash" },
+        { agentId, sessionId: "chat-1", line: "checking its work before merging it (tests and review)" },
+      ]);
+    } finally {
+      EventBus.off("handler:agent-now", listen);
+    }
+  });
+
   it("noteAgentActivity is a no-op for an unknown agent", () => {
     expect(() => Handler.getInstance().noteAgentActivity("nope")).not.toThrow();
   });

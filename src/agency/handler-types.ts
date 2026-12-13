@@ -30,12 +30,17 @@ export interface FieldAgent extends AgencyAgent {
   /** What the run is in the middle of, for whoever asks how it is doing
    *  (handler-status.ts describeAgentNow). */
   nowDoing?: AgentNow;
+  /** The last "now" line announced for it (handler.ts announceNow), so a
+   *  heartbeat that changes nothing sends nothing. */
+  nowLine?: string;
 }
 
 /** `model`: the turn is with the model. `writing`: the model is streaming a
- *  tool call's arguments (a long file). `tool`: a tool is running. */
+ *  tool call's arguments (a long file). `tool`: a tool is running. `merging`:
+ *  the run is over and the harness is checking its work before merging it
+ *  (tests, review), which can take half an hour. */
 export interface AgentNow {
-  what: "model" | "writing" | "tool";
+  what: "model" | "writing" | "tool" | "merging";
   tool?: string;
   /** When this stretch began: the model call, or the tool. */
   since: number;

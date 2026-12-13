@@ -44,6 +44,8 @@ export type ToolStartEvent = {
   riskLevel?: ToolRiskLevel;
   context?: string;
   requiresApproval?: boolean;
+  /** Epoch ms (desktop clock) the call started: a replayed call keeps its age. */
+  startedAt?: number;
 };
 export type ToolProgressEvent = { type: "tool_progress"; toolName: string; toolCallId?: string; message: string };
 export type ToolEndEvent = {
@@ -240,6 +242,8 @@ function parseEvent(raw: Record<string, unknown>): ChatServerEvent | null {
       const context = asString(raw.context);
       if (context !== null) ev.context = context;
       if (typeof raw.requiresApproval === "boolean") ev.requiresApproval = raw.requiresApproval;
+      const startedAt = asNumber(raw.startedAt);
+      if (startedAt !== null) ev.startedAt = startedAt;
       return ev;
     }
     case "tool_progress": {

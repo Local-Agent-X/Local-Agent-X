@@ -42,6 +42,15 @@ describe("describeAgentNow", () => {
     noteAgentNow(a, "writing", "edit", T0 + 55_000);
     expect(describeAgentNow(a, T0 + 60_000)).toContain("10s into this reply");
   });
+
+  // A finished run whose work the harness was still testing read "waiting on its
+  // model's reply for 25m": the run's last step, not what was happening (2026-12-13).
+  it("a run whose work is being checked before merging says so, timed from the check's start", () => {
+    const a = agent();
+    noteAgentNow(a, "model", undefined, T0);
+    noteAgentNow(a, "merging", undefined, T0 + 60_000);
+    expect(describeAgentNow(a, T0 + 25 * 60_000 + 60_000)).toBe("checking its work before merging it (tests and review), for 25m 00s");
+  });
 });
 
 describe("buildAgentStatus", () => {

@@ -70,6 +70,18 @@ export type WorkerCompletedEvent = {
 
 export type WorkerEvent = WorkerQueuedEvent | WorkerStartedEvent | WorkerProgressEvent | WorkerCompletedEvent;
 
+/** A named agent the desktop's chat spawned (`agent_spawn`) is reported in its own
+ *  top-level frames, not as `bg_op_*` events; its id is the worker's `opId`, as in the
+ *  snapshot. `parseWorkerFrames` reads them as worker events:
+ *   - `agent-spawn` (from `parentSessionId`) → `bg_op_started`;
+ *   - `agent-update` with `line` and `sessionId` → `bg_op_progress`. Desktops before
+ *     these two fields send neither, and their updates are skipped;
+ *   - `agent-complete` (from `sessionId`) → `bg_op_completed`: `success: false` is
+ *     failed, anything else completed, and the summary is its result. */
+export type AgentSpawnFrame = { type: "agent-spawn"; agentId: string; parentSessionId: string; task?: string; displayName?: string; parentAgentId?: string | null };
+export type AgentUpdateFrame = { type: "agent-update"; agentId: string; sessionId?: string; line?: string };
+export type AgentCompleteFrame = { type: "agent-complete"; agentId: string; sessionId: string; result?: string; success?: boolean; error?: string };
+
 /** A worker event and the conversation that started the job. */
 export type WorkerEventFrame = { sessionId: string; event: WorkerEvent };
 
@@ -168,10 +180,39 @@ function parseWorkerEvent(raw: Rec): WorkerEvent | null {
   }
 }
 
-/** The worker events in an inbound chat-channel frame, from either wrapping, for any
- *  session. Empty for every other frame and for events this contract does not model. */
+/** A named agent's frame as a worker event (AgentSpawnFrame), or null. A frame with
+ *  no conversation to report to is skipped, as a headless job is. */
+function parseNamedAgentFrame(msg: Rec): WorkerEventFrame | null {
+  const opId = asString(msg.agentId);
+  if (opId === null) return null;
+  if (msg.type === "agent-spawn") {
+    const sessionId = asString(msg.parentSessionId);
+    if (!sessionId) return null;
+    const parentOpId = asString(msg.parentAgentId);
+    const task = asString(msg.task) || asString(msg.displayName) || "";
+    return { sessionId, event: { type: "bg_op_started", opId, task, opType: "agent_spawn", ...(parentOpId ? { parentOpId } : {}) } };
+  }
+  if (msg.type === "agent-update") {
+    const sessionId = asString(msg.sessionId);
+    const line = asString(msg.line);
+    return sessionId && line ? { sessionId, event: { type: "bg_op_progress", opId, line } } : null;
+  }
+  if (msg.type === "agent-complete") {
+    const sessionId = asString(msg.sessionId);
+    if (!sessionId) return null;
+    const summary = asString(msg.result) || asString(msg.error) || "";
+    return { sessionId, event: { type: "bg_op_completed", opId, status: msg.success === false ? "failed" : "completed", summary } };
+  }
+  return null;
+}
+
+/** The worker events in an inbound chat-channel frame, from either wrapping or a named
+ *  agent's own frame, for any session. Empty for every other frame and for events this
+ *  contract does not model. */
 export function parseWorkerFrames(raw: unknown): WorkerEventFrame[] {
   const msg = asRecord(raw);
+  const named = msg === null ? null : parseNamedAgentFrame(msg);
+  if (named !== null) return [named];
   const sessionId = msg === null ? null : asString(msg.sessionId);
   if (msg === null || sessionId === null) return [];
   const events = msg.type === "event" ? [msg.event] : msg.type === "process_relay_delivery" && Array.isArray(msg.events) ? msg.events : [];

@@ -89,6 +89,25 @@ describe("workers contract with the phone", () => {
     ]);
   });
 
+  // A named agent's op is not in the canonical listing, so its row carried no
+  // line, and the phone's Activity for a worker four hours in read "Nothing yet"
+  // (2026-12-13). Its row says what it is doing now.
+  it("a named agent's row carries what it is doing now", () => {
+    const frame = buildWorkersSnapshot({
+      canonical: () => [],
+      autopilot: () => [],
+      agents: () => [
+        { id: "field-agent-8-x", name: "Code worker", task: "Fix", sessionId: "s1", startedAt: Date.UTC(2026, 11, 13), now: "checking its work before merging it (tests and review), for 4m 00s" },
+        { id: "field-agent-9-x", name: "Code worker", task: "Fix", sessionId: "s1", startedAt: Date.UTC(2026, 11, 13) },
+      ],
+    });
+    const workers = parseWorkersSnapshot(JSON.parse(JSON.stringify(frame)))?.workers ?? [];
+    expect(workers.map((w) => [w.opId, w.lastLine])).toEqual([
+      ["field-agent-8-x", "checking its work before merging it (tests and review), for 4m 00s"],
+      ["field-agent-9-x", undefined],
+    ]);
+  });
+
   // After a page load the panel is drawn from this list alone: a chunk worker
   // without its orchestrator as parent was its own card, and the orchestrator
   // read STALLED while the worker ran (label-check, 2026-11-23).

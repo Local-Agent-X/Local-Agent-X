@@ -34,7 +34,7 @@ export type {
   FieldAgentStatus,
 } from "./handler-types.js";
 export { createHandlerTools } from "./handler-tools.js";
-import { buildAgentStatus, noteAgentNow } from "./handler-status.js";
+import { buildAgentStatus, describeAgentStep, noteAgentNow } from "./handler-status.js";
 import { OP_TYPE } from "../ops/op-types.js";
 
 // -- Helpers ----------------------------------------------------------------
@@ -429,12 +429,32 @@ export class Handler {
     agent.toolCalls = (agent.toolCalls ?? 0) + 1;
     if (toolName) agent.output.push(`[tool] ${toolName}...`);
     noteAgentNow(agent, "tool", toolName, Date.now());
+    this.announceNow(agent);
+  }
+
+  /** The run is over and its work is being checked before it merges (handler-status.ts). */
+  noteAgentMerging(agentId: string): void {
+    const agent = this.agents.get(agentId);
+    if (!agent) return;
+    noteAgentNow(agent, "merging", undefined, Date.now());
+    this.announceNow(agent);
   }
 
   /** The run's turn is with its model, or its model is writing a tool call (handler-status.ts). */
   noteAgentModelWork(agentId: string, writing: string | undefined): void {
     const agent = this.agents.get(agentId);
-    if (agent) noteAgentNow(agent, writing === undefined ? "model" : "writing", writing, Date.now());
+    if (!agent) return;
+    noteAgentNow(agent, writing === undefined ? "model" : "writing", writing, Date.now());
+    this.announceNow(agent);
+  }
+
+  /** Tell the chat that started the run what it is doing now, when that changed:
+   *  the phone shows spawned workers from this line (server/handler-events.ts). */
+  private announceNow(agent: FieldAgent): void {
+    const line = agent.nowDoing ? describeAgentStep(agent.nowDoing) : undefined;
+    if (!line || line === agent.nowLine || !agent.parentSessionId) return;
+    agent.nowLine = line;
+    void EventBus.emit("handler:agent-now", { agentId: agent.id, sessionId: agent.parentSessionId, line });
   }
 
 

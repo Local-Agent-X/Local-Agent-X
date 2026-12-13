@@ -23,6 +23,9 @@ export interface EventTopics {
   /** A delegated run is alive with nothing to show: its model is writing a
    *  tool call's arguments (server/handler-events.ts). */
   "handler:agent-activity": { agentId: string };
+  /** What a delegated run is doing changed, as one line for the chat that
+   *  started it (agency/handler.ts; sent to the phone by server/handler-events.ts). */
+  "handler:agent-now": { agentId: string; sessionId: string; line: string };
   /** The user redirected a delegated run (agency/handler.ts). */
   "handler:agent-redirect": { agentId: string; newInstruction: string };
   /** A UI event from the agent's browser (browser/bridge-perception.ts). */
@@ -45,7 +48,7 @@ export type EventPattern = `${string}:*`;
 /** Every topic, for event-bus-topics.test.ts; the compiler checks it matches
  *  EventTopics in both directions. */
 export const EVENT_TOPICS = [
-  "handler:agent-spawn", "handler:agent-result", "handler:agent-output", "handler:agent-activity", "handler:agent-redirect", "ui:browser",
+  "handler:agent-spawn", "handler:agent-result", "handler:agent-output", "handler:agent-activity", "handler:agent-now", "handler:agent-redirect", "ui:browser",
   "projects:changed", "inbox:posted", "inbox:rated",
 ] as const satisfies readonly EventName[];
 type MissingTopic = Exclude<EventName, (typeof EVENT_TOPICS)[number]>;

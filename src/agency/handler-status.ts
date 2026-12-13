@@ -17,6 +17,15 @@ function span(ms: number): string {
   return s < 60 ? `${s}s` : `${Math.floor(s / 60)}m ${String(s % 60).padStart(2, "0")}s`;
 }
 
+/** What a run is doing, as the line a live view adds when it changes (the
+ *  phone's worker Activity). No durations: the view stamps its own time. */
+export function describeAgentStep(n: AgentNow): string {
+  if (n.what === "merging") return "checking its work before merging it (tests and review)";
+  if (n.what === "tool") return `running ${n.tool ?? "a tool"}`;
+  if (n.what === "writing") return `its model is writing a ${n.tool || "tool"} call`;
+  return "waiting on its model's reply";
+}
+
 /**
  * What a running agent is doing now, in words, for the chat that asks. Its
  * output lines only grow when a tool starts, so a model writing eight files
@@ -28,6 +37,7 @@ export function describeAgentNow(agent: FieldAgent, at: number): string | undefi
   const n = agent.nowDoing;
   if (!n || agent.status === "succeeded" || agent.status === "failed") return undefined;
   const heard = `last heard from ${span(at - n.heardAt)} ago`;
+  if (n.what === "merging") return `checking its work before merging it (tests and review), for ${span(at - n.since)}`;
   if (n.what === "tool") return `running ${n.tool ?? "a tool"} for ${span(at - n.since)}`;
   if (n.what === "writing") return `working: its model is writing a ${n.tool || "tool"} call, ${span(at - n.since)} into this reply, ${heard}`;
   return `working: waiting on its model's reply for ${span(at - n.since)} (a long reply can be several minutes of writing files)`;

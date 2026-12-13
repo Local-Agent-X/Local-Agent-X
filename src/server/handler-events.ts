@@ -94,7 +94,12 @@ function withTranscript<R extends { success: boolean }>(keep: boolean | undefine
  *  the work is unmerged and unverified (agency/merge-review.ts keptRunOutcome). */
 type MergeBack = { mergeSuccess: boolean; mergeFailure: string; branchNote: string; keptByGate?: true; undoable?: true };
 type CodeMergeGate = { workRoot: string | null; opId: string; signal: AbortSignal; sendBack: (message: string) => Promise<void> };
-async function mergeBackRunWork(agentId: string, label: string, gate?: CodeMergeGate): Promise<MergeBack> {
+async function mergeBackRunWork(agentId: string, label: string, gateIn?: CodeMergeGate): Promise<MergeBack> {
+  // Its status says so for as long as the check runs, not "waiting on its
+  // model" from the run's last step; a finding sent back runs the model again.
+  const merging = () => { try { Handler.getInstance().noteAgentMerging(agentId); } catch { /* status is best-effort */ } };
+  merging();
+  const gate = gateIn && { ...gateIn, sendBack: async (message: string) => { await gateIn.sendBack(message); merging(); } };
   try {
     const { mergeWorktree, cleanupWorktree } = await import("../agency/worktree.js");
     let tested = "";
@@ -447,6 +452,9 @@ export function registerHandlerEvents(deps: {
   // for chat-initiated spawns only, agent-spawn/agent-complete broadcasts).
   registerAgentLifecycleEvents({ eventBus, pendingMeta, persistRow: (id, row) => getSessionPersister()?.(id, row), agentRunStore, broadcastAll });
   eventBus.on("handler:agent-output", (d) => { broadcastAll({ type: "agent-output", ...d }); });
+  // The line and the chat it reports to: the phone reads a spawned worker's
+  // progress from these (agentxos workers.ts); the desktop card ignores both.
+  eventBus.on("handler:agent-now", (d) => { broadcastAll({ type: "agent-update", agentId: d.agentId, sessionId: d.sessionId, line: d.line }); });
   // The spread must not carry a `type` of its own over the frame's.
   eventBus.on("handler:agent-redirect", (d) => { broadcastAll({ ...d, type: "agent-update", status: "redirected" }); });
 }

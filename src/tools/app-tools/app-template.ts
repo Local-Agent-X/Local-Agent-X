@@ -197,6 +197,8 @@ Files in this directory are served at /apps/<id>/. Paths in index.html resolve r
 You are editing this folder. An index.html starter is already present — modify it in place rather than rewriting from scratch.
 
 Runtime errors in the preview are forwarded back to you automatically. Fix what surfaces.
+
+The owner also opens this app on their phone, where it behaves like a native app: leaving it hides the page, and coming back shows it where it was. When the page is hidden (\`document.hidden\`, the \`visibilitychange\` event), pause anything that runs on its own (a game loop, a countdown, audio) and resume from the same state when it is visible again; keep in-progress state in memory or localStorage rather than resetting it. The phone holds timers and animation frames while the page is hidden, but an app that pauses itself resumes cleanly, for example with a "paused" overlay instead of the player losing a life on the first frame back.
 `;
 }
 

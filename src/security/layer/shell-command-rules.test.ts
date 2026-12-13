@@ -3,6 +3,7 @@
 // words and unrelated later commands they must never mistake for the command.
 import { describe, it, expect } from "vitest";
 import { commandRuleReason, commandRuleRecovery, findCommandRuleHit } from "./shell-command-rules.js";
+import { evaluateShellCommand } from "./shell-policy.js";
 import { commandPositions } from "./shell-command-positions.js";
 import { shellSegments, splitShellSegments } from "./shell-lex.js";
 
@@ -447,6 +448,11 @@ describe("refused: git worktree add, which the scratch_checkout tool does instea
       "git worktree add ../wt main", "git -C /repo worktree add --detach /tmp/wt HEAD", "git.exe worktree add -b x ../x",
       "cd /repo && git worktree add ../y main", "git -c core.longpaths=true worktree add ../z", "git worktree --quiet add ../q",
     ]) expect(ruleOf(cmd), cmd).toBe("git-worktree-add");
+  });
+  it("is refused at the shell policy bash and process_start both call", () => {
+    const verdict = evaluateShellCommand("git worktree add ../wt main");
+    expect(verdict.allowed).toBe(false);
+    expect(evaluateShellCommand("git worktree list").allowed).toBe(true);
   });
   it("names the scratch_checkout tool as the way out", () => {
     const hit = findCommandRuleHit("git worktree add ../wt main", { root: false });

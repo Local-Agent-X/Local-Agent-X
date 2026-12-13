@@ -36,7 +36,7 @@
 			// The policy's reason replaces the bare Chromium string; the URL line
 			// stays so the user still sees what was blocked.
 			els.detail.textContent = err.url;
-			els.reason.textContent = 'Blocked: ' + deny.reason;
+			els.reason.textContent = /^Blocked:/.test(deny.reason) ? deny.reason : 'Blocked: ' + deny.reason;
 			els.reason.style.display = '';
 			if (deny.recovery) {
 				els.recovery.textContent = deny.recovery;

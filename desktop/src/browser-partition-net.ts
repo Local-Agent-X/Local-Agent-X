@@ -39,9 +39,15 @@ export function cacheGet(url: string): boolean | null {
 	return entry.allowed;
 }
 
+/** Only an allow is kept. A deny is asked again on the next request: the user
+ *  lifts one from the block itself (Allow site, Allow port) and reloads at
+ *  once, and a cached deny would refuse that reload for the whole TTL with no
+ *  server trace. A denied URL loads nothing after it, so the cache saves
+ *  little there anyway. */
 export function cacheSet(url: string, allowed: boolean): void {
 	if (decisionCache.has(url)) decisionCache.delete(url);
-	else if (decisionCache.size >= CACHE_MAX_ENTRIES) {
+	if (!allowed) return;
+	if (decisionCache.size >= CACHE_MAX_ENTRIES) {
 		const oldest = decisionCache.keys().next().value;
 		if (oldest !== undefined) decisionCache.delete(oldest);
 	}

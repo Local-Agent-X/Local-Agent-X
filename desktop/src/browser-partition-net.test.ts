@@ -33,9 +33,16 @@ describe("decision cache", () => {
 		expect(cacheGet("https://x/")).toBeNull();
 		cacheSet("https://x/", true);
 		expect(cacheGet("https://x/")).toBe(true);
-		cacheSet("https://y/", false);
-		expect(cacheGet("https://y/")).toBe(false);
 		clearDecisionCache();
+		expect(cacheGet("https://x/")).toBeNull();
+	});
+
+	it("never keeps a deny, so a port or site the user just allowed loads on the reload", () => {
+		clearDecisionCache();
+		cacheSet("http://192.168.1.127:3210/", false);
+		expect(cacheGet("http://192.168.1.127:3210/")).toBeNull();
+		cacheSet("https://x/", true);
+		cacheSet("https://x/", false);
 		expect(cacheGet("https://x/")).toBeNull();
 	});
 });

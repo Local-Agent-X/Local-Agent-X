@@ -105,6 +105,15 @@ describe("browser error card deny-reason rendering", () => {
     expect(anchor.textContent).toContain("https://blocked.example/page");
   });
 
+  it("a policy reason that already says Blocked: is not prefixed twice", async () => {
+    denyResponse = { reason: "Blocked: 192.168.1.127 is a private/reserved IPv4 address." };
+    failNav(-20, "ERR_BLOCKED_BY_CLIENT", "http://192.168.1.127:3210/");
+    await flush();
+
+    const reason = document.getElementById("browser-load-error-reason")!.textContent;
+    expect(reason).toBe("Blocked: 192.168.1.127 is a private/reserved IPv4 address.");
+  });
+
   it("Retry re-navigates to the failed URL — it does NOT reload()", async () => {
     denyResponse = { reason: "policy deny" };
     failNav(-20, "ERR_BLOCKED_BY_CLIENT", "https://blocked.example/page");

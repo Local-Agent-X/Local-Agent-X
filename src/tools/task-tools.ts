@@ -279,12 +279,17 @@ const updatePlan: ToolDefinition = {
     const sessionId = sessionOf(args);
     if (!sessionId) return { content: "update_plan keeps a chat's step list and needs a chat session.", isError: true };
     let tasks = loadTasks();
-    if (Array.isArray(args.items)) {
-      const replaced = replacePlan(tasks, sessionId, args.items);
+    const items = Array.isArray(args.items) ? args.items : undefined;
+    // A caller that has to fill every argument (a strict tool schema) sends
+    // `items: []` beside `advance: true`. An empty list replaces nothing, so
+    // that call is an advance; refusing it cost a step and a resent plan each
+    // time (9 of 9, scoreboard run 2026-12-11).
+    if (args.advance === true && !items?.length) {
+      advance(tasks, sessionId);
+    } else if (items) {
+      const replaced = replacePlan(tasks, sessionId, items);
       if (typeof replaced === "string") return { content: replaced, isError: true };
       tasks = replaced;
-    } else if (args.advance === true) {
-      advance(tasks, sessionId);
     } else {
       return { content: "Pass items (the whole plan) or advance=true.", isError: true };
     }

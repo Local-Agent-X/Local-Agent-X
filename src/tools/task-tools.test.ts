@@ -151,3 +151,47 @@ describe("task_list — session isolation", () => {
     expect(global.content).toContain("current step");
   });
 });
+
+// A caller that must fill every argument sends `items: []` beside
+// `advance: true`. That is an advance: the refusal ("items must hold 1 to 20
+// steps") cost a step and a resent plan 9 times out of 9 in the 2026-12-11
+// scoreboard run.
+describe("update_plan — an empty items list beside advance is an advance", () => {
+  const plan = tool("update_plan");
+  const S = "chat-plan";
+  const steps = [
+    { content: "find the references", status: "in_progress" },
+    { content: "remove the feature", status: "pending" },
+    { content: "run the checks", status: "pending" },
+  ];
+  const statuses = (r: { metadata?: Record<string, unknown> }) => (r.metadata?.plan as { status: string }[]).map((s) => s.status);
+
+  it("advances the list it has, and keeps every step", async () => {
+    await plan.execute({ items: steps, _sessionId: S });
+    const res = await plan.execute({ items: [], advance: true, _sessionId: S });
+    expect(res.isError).toBeFalsy();
+    expect(res.content).toBe("Steps: 1 of 3 done; now: remove the feature.");
+    expect(statuses(res)).toEqual(["completed", "in_progress", "pending"]);
+    const plain = await plan.execute({ advance: true, _sessionId: S });
+    expect(statuses(plain)).toEqual(["completed", "completed", "in_progress"]);
+  });
+
+  it("still refuses an empty list with no advance, and a list over the limit", async () => {
+    await plan.execute({ items: steps, _sessionId: S });
+    for (const args of [{ items: [] }, { items: [], advance: false }]) {
+      const res = await plan.execute({ ...args, _sessionId: S });
+      expect(res.isError).toBe(true);
+      expect(res.content).toBe("items must hold 1 to 20 steps.");
+    }
+    const tooMany = await plan.execute({ items: Array.from({ length: 21 }, (_, i) => ({ content: `s${i}`, status: "pending" })), advance: true, _sessionId: S });
+    expect(tooMany.isError).toBe(true);
+    // None of the refusals touched the list.
+    expect(statuses(await plan.execute({ advance: true, _sessionId: S }))).toEqual(["completed", "in_progress", "pending"]);
+  });
+
+  it("a list that names steps still replaces the plan, advance or not", async () => {
+    await plan.execute({ items: steps, _sessionId: S });
+    const res = await plan.execute({ items: [{ content: "only step", status: "in_progress" }], advance: true, _sessionId: S });
+    expect(statuses(res)).toEqual(["in_progress"]);
+  });
+});

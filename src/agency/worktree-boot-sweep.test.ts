@@ -7,6 +7,7 @@ import { existsSync, mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from "
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { reapWorktreeRemnants } from "./worktree-boot-sweep.js";
+import { markCheckoutInUse, releaseCheckout, worktreeBaseFor } from "./worktree-core.js";
 import { removeTreeRetrying } from "../util/remove-tree.js";
 
 function setUp() {
@@ -58,5 +59,36 @@ describe("removeTreeRetrying", () => {
     expect(existsSync(dir)).toBe(false);
     expect(await removeTreeRetrying(dir, (r) => gaveUp.push(r))).toBe(true);
     expect(gaveUp).toEqual([]);
+  });
+});
+
+describe("a checkout this process is using", () => {
+  it("is not reaped while its .git is still being written", async () => {
+    const root = mkdtempSync(join(tmpdir(), "lax-remnants-inuse-"));
+    const base = join(root, "lax-worktrees");
+    const halfMade = join(base, "base-0123456789-abcdef");
+    mkdirSync(halfMade, { recursive: true });
+    markCheckoutInUse(halfMade);
+    try {
+      expect(await reapWorktreeRemnants(base)).toEqual([]);
+      expect(existsSync(halfMade)).toBe(true);
+    } finally { releaseCheckout(halfMade); }
+    expect(await reapWorktreeRemnants(base)).toEqual([halfMade]);
+  });
+});
+
+describe("worktreeBaseFor: one worktree folder per LAX instance", () => {
+  const home = join(tmpdir(), "home-x");
+  const tmp = join(tmpdir(), "tmp-x");
+  it("the instance on the default data dir uses the temp folder", () => {
+    expect(worktreeBaseFor({}, home, tmp)).toBe(join(tmp, "lax-worktrees"));
+    expect(worktreeBaseFor({ LAX_DATA_DIR: join(home, ".lax") }, home, tmp)).toBe(join(tmp, "lax-worktrees"));
+  });
+  it("an instance on a data dir of its own keeps its worktrees there", () => {
+    const own = join(tmpdir(), "lax-eval-1", "data");
+    expect(worktreeBaseFor({ LAX_DATA_DIR: own }, home, tmp)).toBe(join(own, "worktrees"));
+  });
+  it("LAX_WORKTREE_BASE wins over both", () => {
+    expect(worktreeBaseFor({ LAX_WORKTREE_BASE: "/x/wt", LAX_DATA_DIR: "/y/data" }, home, tmp)).toBe("/x/wt");
   });
 });

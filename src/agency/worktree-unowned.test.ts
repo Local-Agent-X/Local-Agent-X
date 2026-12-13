@@ -12,6 +12,7 @@ vi.mock("../inbox/producers.js", () => ({
 }));
 
 const { judgeUnownedWorktree } = await import("./worktree-unowned.js");
+const { markCheckoutInUse, releaseCheckout } = await import("./worktree-core.js");
 
 const roots: string[] = [];
 
@@ -135,6 +136,17 @@ describe("a folder no record vouches for", () => {
 
     expect(verdict.disposition).toBe("ambiguous");
     expect(existsSync(wt)).toBe(true);
+    expect(kept).toEqual([]);
+  });
+
+  it("is left alone, unreported, while this process uses it", async () => {
+    const { wt } = repoWithWorktree("gate-base");
+    markCheckoutInUse(wt);
+    try {
+      const verdict = await judgeUnownedWorktree(wt, false);
+      expect(verdict).toEqual({ disposition: "ambiguous", reason: "this process is using it" });
+      expect(existsSync(wt)).toBe(true);
+    } finally { releaseCheckout(wt); }
     expect(kept).toEqual([]);
   });
 

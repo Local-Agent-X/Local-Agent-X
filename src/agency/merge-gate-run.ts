@@ -25,7 +25,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { getLaxDir } from "../lax-data-dir.js";
-import { git, logger, WORKTREE_BASE, worktreeRemoveArgs } from "./worktree-core.js";
+import { git, logger, markCheckoutInUse, releaseCheckout, WORKTREE_BASE, worktreeRemoveArgs } from "./worktree-core.js";
 import { installedFromLockfile, installLockfileDependencies } from "./worktree-deps.js";
 import { baseView, filesOf, secondLook, testPlanFor, wholeRunResults, withoutCheckout, type BaseView, type TestOutcome, type TestPlan, type TestResults } from "./merge-gate-tests.js";
 
@@ -259,9 +259,11 @@ export function baselineRun(repoRoot: string, baseSha: string, projectRel: strin
  *  `run` takes. `none`: what a base with no tests the gate can find gives. */
 async function onBase<T>(repoRoot: string, baseSha: string, projectRel: string, opId: string, signal: AbortSignal | undefined, none: T, run: (plan: TestPlan, projectDir: string) => Promise<T | NoRun>): Promise<T | NoRun> {
   const path = join(WORKTREE_BASE, `base-${baseSha.slice(0, 10)}-${randomBytes(3).toString("hex")}`);
+  markCheckoutInUse(path);
   try {
     git(["worktree", "add", "--detach", path, baseSha], repoRoot);
   } catch (e) {
+    releaseCheckout(path);
     return { ok: false, why: `could not check out the base: ${(e as Error).message.split("\n")[0]}` };
   }
   try {
@@ -274,6 +276,7 @@ async function onBase<T>(repoRoot: string, baseSha: string, projectRel: string, 
   } finally {
     try { git(worktreeRemoveArgs(path), repoRoot); }
     catch (e) { logger.warn(`[merge-gate] the base checkout at ${path} could not be removed: ${(e as Error).message.split("\n")[0]}`); }
+    releaseCheckout(path);
   }
 }
 

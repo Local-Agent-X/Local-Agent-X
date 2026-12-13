@@ -17,7 +17,7 @@
 import { existsSync, lstatSync, readdirSync, readFileSync, realpathSync, rmSync } from "node:fs";
 import { dirname, isAbsolute, join, resolve, sep } from "node:path";
 
-import { git, logger, WORKTREE_BASE } from "./worktree-core.js";
+import { checkoutIsInUse, git, logger, WORKTREE_BASE } from "./worktree-core.js";
 import { pruneMergedAgentBranches, unlinkAllShallowReparsePoints } from "./worktree-junctions.js";
 import { removeWorktreeFolder } from "./worktree-leftovers.js";
 
@@ -106,7 +106,7 @@ export async function reapWorktreeRemnants(base = WORKTREE_BASE): Promise<string
   for (const name of names) {
     const path = join(base, name);
     try { if (!lstatSync(path).isDirectory()) continue; } catch { continue; }
-    if (existsSync(join(path, ".git"))) continue;
+    if (existsSync(join(path, ".git")) || checkoutIsInUse(path)) continue;
     const stuck = unlinkAllShallowReparsePoints(path);
     if (stuck.length) {
       logger.warn(`[worktree] leftover ${path} kept: a link inside would not unlink (${stuck.join(", ")})`);

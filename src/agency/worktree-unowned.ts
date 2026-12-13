@@ -26,7 +26,7 @@
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { dirname, isAbsolute, join, resolve } from "node:path";
 
-import { gitAsync, logger, worktreeRemoveArgs } from "./worktree-core.js";
+import { checkoutIsInUse, gitAsync, logger, worktreeRemoveArgs } from "./worktree-core.js";
 import { unlinkAllShallowReparsePoints } from "./worktree-junctions.js";
 import { removeWorktreeFolder } from "./worktree-leftovers.js";
 import { inboxWorktreeKept } from "../inbox/producers.js";
@@ -90,6 +90,7 @@ async function judgeListed(wtPath: string, repoRoot: string): Promise<UnownedVer
  */
 export async function judgeUnownedWorktree(wtPath: string, ownerLive: boolean): Promise<UnownedVerdict> {
   if (ownerLive) return { disposition: "ambiguous", reason: "its recorded owner is still running" };
+  if (checkoutIsInUse(wtPath)) return { disposition: "ambiguous", reason: "this process is using it" };
   if (!existsSync(join(wtPath, ".git"))) return { disposition: "ambiguous", reason: "not a git worktree; left to the leftover sweep" };
   const gitdir = gitdirOf(wtPath);
   if (!gitdir) return keep(wtPath, "it is a repository of its own, not a worktree");

@@ -5,8 +5,8 @@
  */
 
 import { spawn } from "node:child_process";
-import { join } from "node:path";
-import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { homedir, tmpdir } from "node:os";
 
 import { createLogger } from "../logger.js";
 import { composeGitArgs, execGitSync, gitExecutable, HARNESS_COMMIT_IDENTITY, isNoGitIdentity } from "../git-safety.js";
@@ -28,11 +28,23 @@ export interface WorktreeEntry {
   recovered?: boolean;
 }
 
-/** Where every worktree is made. One folder per machine, so a second process
- *  that must not share it sets LAX_WORKTREE_BASE: the unit suite does, because
- *  its build-engine test cleared `autobuild-c1..c3` here by name and deleted a
- *  running build's chunk 3 (2026-11-22). */
-export const WORKTREE_BASE = process.env.LAX_WORKTREE_BASE || join(tmpdir(), "lax-worktrees");
+/** Where this process makes its worktrees: one folder per LAX instance,
+ *  never shared by two processes. The instance on the default data dir uses
+ *  `%TEMP%/lax-worktrees`; one on a data dir of its own (an isolated server, a
+ *  boot check, an eval) uses `<data dir>/worktrees`, so its checkouts go with
+ *  its data and never mix with the live app's: two of a deleted eval's checkouts
+ *  sat in the live app's folder pointing at a repository that no longer existed
+ *  (2026-12-13). LAX_WORKTREE_BASE overrides both: the unit suite sets it,
+ *  because its build-engine test cleared `autobuild-c1..c3` by name and deleted
+ *  a running build's chunk 3 (2026-11-22). */
+export function worktreeBaseFor(env: NodeJS.ProcessEnv, home = homedir(), tmp = tmpdir()): string {
+  if (env.LAX_WORKTREE_BASE) return env.LAX_WORKTREE_BASE;
+  const dataDir = env.LAX_DATA_DIR;
+  const key = (p: string): string => (process.platform === "win32" ? resolve(p).toLowerCase() : resolve(p));
+  if (dataDir && key(dataDir) !== key(join(home, ".lax"))) return join(dataDir, "worktrees");
+  return join(tmp, "lax-worktrees");
+}
+export const WORKTREE_BASE = worktreeBaseFor(process.env);
 export const activeWorktrees = new Map<string, WorktreeEntry>();
 /** Recovered work is quarantined here until its exact durable run resumes. */
 export const pendingRecoveredWorktrees = new Map<string, WorktreeEntry>();
@@ -40,6 +52,19 @@ export const pendingRecoveredWorktrees = new Map<string, WorktreeEntry>();
  *  sits at its start commit, so it reads as merged and not checked out: the
  *  merged-branch sweep must pass over it until the worktree holds it. */
 export const branchesBeingCut = new Set<string>();
+
+/** Checkouts in the worktree base this process is using that carry no
+ *  ownership record (the merge gate's base checkout, the agent's scratch
+ *  checkouts): the boot sweeps pass over them while they are in use. Another
+ *  process never shares this base (see WORKTREE_BASE), so in-process is enough. */
+const checkoutsInUse = new Set<string>();
+const checkoutKey = (path: string): string => {
+  const p = resolve(path);
+  return process.platform === "win32" ? p.toLowerCase() : p;
+};
+export function markCheckoutInUse(path: string): void { checkoutsInUse.add(checkoutKey(path)); }
+export function releaseCheckout(path: string): void { checkoutsInUse.delete(checkoutKey(path)); }
+export function checkoutIsInUse(path: string): boolean { return checkoutsInUse.has(checkoutKey(path)); }
 
 /**
  * Generous global cap on concurrent worktrees, as a cross-source safety

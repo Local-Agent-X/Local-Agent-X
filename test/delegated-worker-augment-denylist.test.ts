@@ -131,9 +131,11 @@ describe("a spawned agent's reach", () => {
 
 describe("augmentFromToolSearch delegated denylist", () => {
   // A denied tool (op_submit_async — unbounded fan-out) and a benign
-  // read-only tool discovered in the same tool_search result.
+  // read-only tool discovered in the same tool_search result. A read-only
+  // worker runs as the research kind, so the benign tool is one that kind
+  // holds: any other is refused it (ops/tools/delegated-toolset.ts).
   const DENIED = "op_submit_async";
-  const ALLOWED = "fake_read_only";
+  const ALLOWED = "web_fetch";
 
   it("drops denied tools when callContext is 'delegated', keeps allowed ones", () => {
     registerAll([DENIED, ALLOWED, "write"]);

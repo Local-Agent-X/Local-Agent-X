@@ -182,7 +182,10 @@ describe("runSpecProbeGate", () => {
   // the check had guessed that a numeric id was a string, and the model changed
   // correct code to match it. Now a real point is fixed, a wrong one is
   // answered with something shown, and a statement alone settles nothing.
-  it("the failure note is a reading: no verdict on the code, and a statement alone does not end the turn", async () => {
+  // What did not change: the harness ran this check and it failed, so the only
+  // way to keep the code is to run the case and show its output alongside the
+  // task text. Pointing at a line of one's own code is not an answer.
+  it("the failure note is a reading: no verdict on the code, and only a run answers it", async () => {
     const r = await runSpecProbeGate(op("wording"), {
       editedPaths: ["/proj/wordy.py"],
       generate: genOk,
@@ -192,6 +195,12 @@ describe("runSpecProbeGate", () => {
     expect(r.nudge).toContain("a model's reading of your work, not a result the harness observed");
     expect(r.nudge).toContain("If a point is real, fix it");
     expect(r.nudge).toContain("A statement with nothing shown does not settle a point");
+    expect(r.nudge).toContain("You must run it: run the case this output describes against your code yourself, and show the command you ran and its output.");
+    expect(r.nudge).toContain("change nothing for it and show why: the command you ran, its output, and the task text that output matches");
+    expect(r.nudge).toContain("A quote alone does not settle a failing check");
+    expect(r.nudge).toContain("neither does pointing to a line of your code");
+    expect(r.nudge).not.toContain("or open the file and point to the line");
+    expect(r.raised).toEqual({ output: "AssertionError: answer('What is 5?') was 0, not 5" });
     expect(r.nudge).not.toMatch(/bug in your code|FAILED|STOP|the wrong result/);
     expect(r.nudge).not.toMatch(/\bfinish\b/i);
     expect(r.nudge).not.toMatch(/one sentence/i);

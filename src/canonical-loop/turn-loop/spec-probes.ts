@@ -39,7 +39,7 @@ import { checkVerdict } from "../../tool-execution/check-verdict.js";
 import type { ToolResultStatus } from "../../types.js";
 import { workspaceRoot } from "../../config.js";
 import { removeLeftovers, snapshotTree } from "./probe-leftovers.js";
-import { readingNote, type ReadingNote } from "./decide-outcome-gate-contract.js";
+import { reading, type Raised } from "./decide-outcome-gate-contract.js";
 import { createLogger } from "../../logger.js";
 import type { Op } from "../../ops/types.js";
 
@@ -292,20 +292,19 @@ function truncateHead(text: string, limit: number): string {
 // two disagree, not which is wrong: of the two probes that ran and failed on
 // the 2026-12-11 scoreboard, one had guessed that a numeric id was a string,
 // and the model changed correct code to match it.
-function formatProbeFailureForAgent(probe: OracleProbe, output: string): ReadingNote {
-  return readingNote({
-    basis:
-      `An acceptance check that a model wrote from the task description, without seeing your code, ` +
-      `was run against your code as a ${probe.language} script and exited non-zero. Its calls and ` +
-      `its expected values are that model's guess at what the task requires. The script is already ` +
-      `deleted, so there is no test file to edit.`,
-    finding: "Its output:\n\n```\n" + truncateHead(output.trim(), NUDGE_BODY_LIMIT) + "\n```",
-  });
+// The harness did run this one, so the note asks for a run in return
+// (READERS["check-author"]): a failing check is not answered by a quote or by
+// pointing at a line.
+function probeFailure(output: string): { raised: Raised; nudge: string } {
+  return reading("check-author", { output: truncateHead(output.trim(), NUDGE_BODY_LIMIT) });
 }
 
 export interface SpecProbeGateResult {
-  /** The reading for the next turn's user message (empty if none). */
-  nudge: ReadingNote | "";
+  /** The note the gate table will write from `raised` (empty if none). */
+  nudge: string;
+  /** What the check's author raised: the failing run's output. The gate hands
+   *  this to the table; it never sends `nudge` itself. */
+  raised?: Raised;
   /** True when the gate is suppressing this turn's terminal "done" for one retry. */
   shouldRetry: boolean;
 }
@@ -398,5 +397,5 @@ export async function runSpecProbeGate(op: Op, opts: SpecProbeOptions = {}): Pro
   if (run.verdict === "pass") return NO_RETRY;
 
   bumpSpecProbeRetries(op.id);
-  return { nudge: formatProbeFailureForAgent(probe, run.output), shouldRetry: true };
+  return { ...probeFailure(run.output), shouldRetry: true };
 }

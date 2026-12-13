@@ -13,7 +13,7 @@ code lines (comments and blank lines are free; tiers, not raw counts, so trivial
 *Oversized*: non-test files over 350 code lines and functions (`file#function`) over 100 of
 their own — the source-hygiene caps; each is held at its size in `.code-size-ratchet`.
 
-**Totals:** 84 top-level dirs · 84 live · 0 with no live importer · 2503 non-test source files · 49 oversized · 300 nearing the size cap.
+**Totals:** 84 top-level dirs · 84 live · 0 with no live importer · 2506 non-test source files · 49 oversized · 300 nearing the size cap.
 
 ## Live directories (by how wired-in they are)
 
@@ -24,7 +24,7 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/tools/` | 190 | 287 | XL | 5 |
 | `src/tool-execution/` | 137 | 99 | XL | 2 |
 | `src/session/` | 133 | 20 | L |  |
-| `src/canonical-loop/` | 109 | 326 | XL | 6 |
+| `src/canonical-loop/` | 109 | 328 | XL | 6 |
 | `src/workspace/` | 107 | 4 | M |  |
 | `src/util/` | 102 | 5 | S |  |
 | `src/providers/` | 91 | 31 | L | 1 |
@@ -86,6 +86,7 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/credentials/` | 6 | 1 | S |  |
 | `src/language-intel/` | 6 | 8 | M |  |
 | `src/webrtc/` | 6 | 1 | S |  |
+| `src/llm-dispatch/` | 5 | 4 | M |  |
 | `src/mcp-serve/` | 5 | 23 | L |  |
 | `src/discord-bridge/` | 4 | 4 | M |  |
 | `src/embedding-providers/` | 4 | 8 | M |  |
@@ -98,7 +99,6 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/local-grants/` | 3 | 1 | S |  |
 | `src/phone-push/` | 3 | 5 | M |  |
 | `src/skins/` | 3 | 8 | M |  |
-| `src/llm-dispatch/` | 2 | 3 | M |  |
 | `src/manifest-generator/` | 2 | 8 | M |  |
 | `src/agent-migration/` | 1 | 11 | M |  |
 | `src/pricing/` | 1 | 1 | S |  |
@@ -415,6 +415,7 @@ job. Comments are free: never cut them to fit.
 - `src/canonical-loop/adapters/openai-compat/stream-once.ts#streamOnce` — 90+ own code lines (cap 100)
 - `src/canonical-loop/checkpoint.ts#commitOwnedTurn` — 90+ own code lines (cap 100)
 - `src/chat-ws/message-router.ts#ws.on:callback` — 90+ own code lines (cap 100)
+- `src/classifiers/classify-with-llm.ts#classifyWithLLM` — 90+ own code lines (cap 100)
 - `src/codex-client/index.ts#streamCodexResponse` — 90+ own code lines (cap 100)
 - `src/codex-client/stream-parse.ts#processCodexEvent` — 90+ own code lines (cap 100)
 - `src/local-runtimes/certification-runner.ts#runExclusive:callback` — 90+ own code lines (cap 100)
@@ -450,7 +451,6 @@ job. Comments are free: never cut them to fit.
 - `src/canonical-loop/checkpoint.ts#projectTurnCommit` — 80+ own code lines (cap 100)
 - `src/canonical-loop/soak-metrics.ts#finalize` — 80+ own code lines (cap 100)
 - `src/canonical-loop/turn-loop/compact-history.ts#summarizeOverThreshold` — 80+ own code lines (cap 100)
-- `src/classifiers/classify-with-llm.ts#classifyWithLLM` — 80+ own code lines (cap 100)
 - `src/context/system-prompt-builder.ts#createSystemPromptBuilder` — 80+ own code lines (cap 100)
 - `src/cron/cron-service-execute.ts#runJob` — 80+ own code lines (cap 100)
 - `src/keychain.ts#getOrCreateMasterKey` — 80+ own code lines (cap 100)

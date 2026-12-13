@@ -6,8 +6,9 @@
  * Pure extraction from decide-outcome-gates.ts, as decide-outcome-run-gates.ts
  * and empty-turn-termination.ts were from decide-outcome.ts.
  *
- * This is the LEAF of the gate module graph: it imports no gate and no table
- * (only nudges.js, the seam every gate's note is written through),
+ * This is the LEAF of the gate module graph: it imports no gate and no table,
+ * and nothing at all at run time (decide-outcome-gate-evidence.ts makes the
+ * gates and writes their notes, from the words declared here),
  * so the gate-definition modules can depend on it while decide-outcome-gates.ts
  * depends on THEM — no import cycle, and no gate object in TDZ if a definition
  * module is ever the entry point. decide-outcome-gates.ts re-exports every type
@@ -20,7 +21,6 @@ import type { Op } from "../../ops/types.js";
 import type { ToolCall } from "../contract-types.js";
 import type { GuardFire } from "./guard-fire.js";
 import type { GuardOutcome, ToolCallSummary } from "../types.js";
-import { appendNudgeAsUserMessage } from "./nudges.js";
 
 /** Everything a completion gate reads about the turn under decision. */
 export interface CompletionGateContext {
@@ -99,11 +99,18 @@ export interface CompletionGateOutput {
  *             model wrote stays inferred when the harness executes it: the run
  *             shows that the check and the code disagree, not which is wrong.
  *
- * An observed gate writes its own note. An inferred gate cannot: it exists
- * only through `inferredGate`, which takes a `ReadingNote`, and `readingNote`
- * is the one function that makes one. So the words around a model's reading
- * are written here, from the declaration: it reaches the working model as a
- * reading that can be wrong, never as a result.
+ * Neither kind is a label the gate picks for itself, and neither kind writes
+ * its own note (decide-outcome-gate-evidence.ts makes the gates and is the one
+ * place a note is written):
+ *
+ *   observed  has to be SHOWN. The table watches the gate's body and counts
+ *             every model asked while it ran. One ask and nothing the body
+ *             found is used. The gate also names what the harness read, from
+ *             the closed list OBSERVED.
+ *   inferred  hands over facts, never prose: which reader (READERS, closed)
+ *             and what it raised (`Raised`). Every other word of the note is
+ *             written below, from the declaration, so a reading reaches the
+ *             working model as a reading that can be wrong, never as a result.
  *
  * Scoreboard 2026-12-11: a completion check sent work back nine times, all
  * nine inferred, each worded as a result ("FAILED against your code", "This is
@@ -115,71 +122,118 @@ export interface CompletionGateOutput {
  */
 export type GateEvidence = "observed" | "inferred";
 
-declare const READING: unique symbol;
-/** A note carrying a model's reading of the work. Only `readingNote` makes one. */
-export type ReadingNote = string & { readonly [READING]: true };
+/** What the harness itself ran or read, for a gate declared observed. Closed:
+ *  a new kind of observation is added here, where it is reviewed. */
+export const OBSERVED = {
+  "page-errors": "errors the app's page reported after it loaded",
+  "command-exit": "the exit and output of the project's build, type-check or tests, run by the harness, or the language service's diagnostics",
+  "import-graph": "which modules import which, resolved by the compiler",
+  "final-text": "the turn's final text",
+  "tool-results": "the status of the turn's tool calls",
+  "step-list": "the op's own list of open steps",
+  "inject-queue": "the session's queue of user follow-ups",
+  "app-files": "the app's files on disk and the dev-server registry",
+} as const;
+export type Observed = keyof typeof OBSERVED;
 
-export interface GateReading {
-  /** Who read the work and what they were shown, in a sentence or two. What
-   *  the reader was NOT shown belongs here: it is what lets the working model
-   *  tell a real miss from a reader that could not see. */
-  basis: string;
-  /** What the reader concluded, or the output of the check it wrote. */
-  finding: string;
+const CAN_BE_WRONG =
+  "This is a model's reading of your work, not a result the harness observed, and it can be wrong about work that is correct.";
+const TAIL = "A statement with nothing shown does not settle a point, and neither does changing working code to agree with the reading.";
+/** Nothing ran: a point is settled by anything shown, a run or a line. */
+const SHOW =
+  `Settle each point with something you can show: run the case, or open the file and point to the line. If a point is real, fix it. ` +
+  `If it is not, change nothing for it and show why: the command you ran and its output, or the file and line. That is a complete answer. ${TAIL}`;
+/** The harness ran a check and it exited non-zero: only a run answers it. */
+const RUN =
+  `You must run it: run the case this output describes against your code yourself, and show the command you ran and its output. ` +
+  `If a point is real, fix it. If it is not, change nothing for it and show why: the command you ran, its output, and the task text that ` +
+  `output matches. That is a complete answer. A quote alone does not settle a failing check, and neither does pointing to a line of your ` +
+  `code: a check that ran and exited non-zero is answered by a run. ${TAIL}`;
+
+/**
+ * The models that read finished work, and every word a note says about one:
+ * who read, what it was shown, what it was not shown (what lets the working
+ * model tell a real miss from a reader that could not see), and what settles
+ * the points. A gate names its reader; it cannot word one.
+ */
+export const READERS = {
+  "check-author": {
+    read:
+      "An acceptance check that a model wrote from the task description, without seeing your code, was run against your code and " +
+      "exited non-zero. Its calls and its expected values are that model's guess at what the task requires. The script is already " +
+      "deleted, so there is no test file to edit.",
+    raised: "Its output:",
+    settle: RUN,
+  },
+  "request-auditor": {
+    read:
+      "A model re-read your original request with fresh eyes against the changes it was shown: a git diff of the files you edited, " +
+      "or the contents of the first few where there is no repository. It saw no conversation, no command you ran, and no file outside those.",
+    raised: "It lists these requested items as not visible in what it was shown:",
+    settle: SHOW,
+  },
+  "regression-auditor": {
+    read:
+      "A second fresh-eyes pass by a model read the changes it was shown (a git diff of the files you edited, or their contents where " +
+      "there is no repository) for regressions the request never mentioned. It saw no conversation and ran nothing, and where it read " +
+      "whole files it could not tell your change from code that was already there.",
+    raised: "It reports:",
+    settle: SHOW,
+  },
+  "screenshot-judge": {
+    read:
+      "A vision model looked at one screenshot of your app's rendered page, judged whether it looks broken, and scored its visual " +
+      "design from 0 (crude or unstyled) to 5 (polished and intentional). It saw the picture, not the code or the page in use. " +
+      "This is NOT a runtime error the page reported: it is what that model made of the picture.",
+    raised: "It raised:",
+    settle: SHOW,
+  },
+  "figure-checker": {
+    read: "A model compared the figures in your deliverable with the sources it could open.",
+    raised: "It reports:",
+    settle: SHOW,
+  },
+} as const;
+export type Reader = keyof typeof READERS;
+
+/** What a reader raised: the points it listed, the output of the check it
+ *  wrote, or both. Facts only: the note around them is not the gate's to write. */
+export interface Raised {
+  points?: readonly string[];
+  output?: string;
 }
 
 /**
- * The note an inferred finding reaches the model in. It says a model read the
- * work and can be wrong, makes "nothing to change" a complete answer, and asks
- * for every point to be settled by something shown, so a real miss cannot be
- * waved off with a statement either.
+ * The note a model's reading reaches the working model in, or null when the
+ * reader raised nothing. It says who read and that they can be wrong, makes
+ * "nothing to change" a complete answer, and asks for every point to be settled
+ * by something shown, so a real miss cannot be waved off with a statement
+ * either. What the reader raised stays inside its own list or fence: a point
+ * is one line under the reader's name, and output cannot close its fence.
  */
-export function readingNote(reading: GateReading): ReadingNote {
-  return (
-    `${reading.basis.trim()} This is a model's reading of your work, not a result the harness ` +
-    `observed, and it can be wrong about work that is correct.\n\n${reading.finding.trim()}\n\n` +
-    `Settle each point with something you can show: run the case, or open the file and point to ` +
-    `the line. If a point is real, fix it. If it is not, change nothing for it and show why: the ` +
-    `command you ran and its output, or the file and line. That is a complete answer. A statement ` +
-    `with nothing shown does not settle a point, and neither does changing working code to agree ` +
-    `with the reading.`
-  ) as ReadingNote;
+export function readingNote(reader: Reader, raised: Raised): string | null {
+  // Shape-checked, not trusted: an `any` handed over as Raised is read as
+  // nothing raised, never thrown on and never passed through as prose.
+  const listed: readonly unknown[] = Array.isArray(raised?.points) ? raised.points : [];
+  const points = listed.map((p) => String(p).replace(/\s+/g, " ").trim()).filter(Boolean).map((p) => `- ${p}`);
+  const output = typeof raised?.output === "string" ? raised.output.trim() : "";
+  const body = [...(points.length ? [points.join("\n")] : []), ...(output ? ["```\n" + output.replaceAll("```", "'''") + "\n```"] : [])];
+  if (body.length === 0) return null;
+  const { read, raised: lead, settle } = READERS[reader];
+  return `${read} ${CAN_BE_WRONG}\n\n${lead}\n\n${body.join("\n\n")}\n\n${settle}`;
 }
 
-declare const INFERRED: unique symbol;
-type Evaluate<Out> = (ctx: CompletionGateContext) => Out;
+/** What a check hands its gate (`raised`), beside the note the table will
+ *  write from it (`nudge`, for logs and tests: the gate never sends it). */
+export const reading = (reader: Reader, raised: Raised): { raised: Raised; nudge: string } =>
+  ({ raised, nudge: readingNote(reader, raised) ?? "" });
 
-/** A named completion gate. `evaluate` runs only while terminalReason is still
- *  "done" — the runner short-circuits the chain on the first reopen. An
- *  inferred gate carries a mark no object literal can supply, so the only way
- *  to one is `inferredGate`. */
-export type CompletionGate =
-  | { name: string; evidence: "observed"; evaluate: Evaluate<CompletionGateOutput | Promise<CompletionGateOutput>> }
-  | { name: string; evidence: "inferred"; evaluate: Evaluate<Promise<CompletionGateOutput>>; readonly [INFERRED]: true };
+/** The name the gate table runs a gate's body under, for the op it is judging
+ *  (llm-dispatch/ask-watch.ts): what lets nudges.ts refuse a note written
+ *  from inside that body. */
+export const gateBodyScope = (opId: string): string => `completion-gate-body:${opId}`;
 
 export const CONTINUE: CompletionGateOutput = { reopen: false };
-
-/**
- * The only way to make an inferred gate. `read` does the gate's work and hands
- * back the reading to put to the model, or null when there is none. The turn
- * re-opens for the model to answer it; a reading the nudge budget refuses is
- * not written, so it re-opens nothing.
- */
-export function inferredGate(
-  name: string,
-  read: (ctx: CompletionGateContext) => Promise<ReadingNote | null>,
-): CompletionGate {
-  return {
-    name,
-    evidence: "inferred",
-    async evaluate(ctx) {
-      const note = await read(ctx);
-      if (!note) return CONTINUE;
-      if (!appendNudgeAsUserMessage(ctx.op.id, ctx.turnIdx + 1, note, gateSource(name, "nudge"))) return CONTINUE;
-      return { reopen: true };
-    },
-  } as CompletionGate;
-}
 
 /** A gate's fire is named for the gate itself. Unlike a middleware — whose
  *  verdict carries its own `reason` field — a completion gate has no separate

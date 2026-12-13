@@ -36,8 +36,8 @@
 import { createLogger } from "../../logger.js";
 import { hasInjects, opConsumesInjects } from "../../agent-loop/inject-queue.js";
 import { getSessionForOp } from "../../ops/session-bridge.js";
-import { appendNudgeAsUserMessage } from "./nudges.js";
-import { CONTINUE, gateSource, type CompletionGate } from "./decide-outcome-gate-contract.js";
+import { CONTINUE, gateSource } from "./decide-outcome-gate-contract.js";
+import { gateTable, observedGate } from "./decide-outcome-gate-evidence.js";
 import { recordGuardFire } from "./guard-fire.js";
 import {
   buildVerifyGate,
@@ -59,8 +59,8 @@ import { selfPort } from "../../security/layer/loopback-grant.js";
  *  definition modules and this one cannot form an import cycle. Re-exported
  *  here because this file is the address every consumer already imports from —
  *  decide-outcome-run-gates.ts, tool-intent-gate.ts and the tests. */
+export type { CompletionGate } from "./decide-outcome-gate-evidence.js";
 export type {
-  CompletionGate,
   CompletionGateContext,
   CompletionGateOutput,
   GateEvidence,
@@ -79,17 +79,14 @@ const logger = createLogger("canonical-loop.framework-serve");
  * WITH an honest terminal the runner appends only if the turn truly stays
  * "done". Contract lives in tool-intent-gate.ts.
  */
-export const unresolvedToolIntentGate: CompletionGate = {
-  name: "unresolved-tool-intent",
-  evidence: "observed",
-  evaluate(ctx) {
+export const unresolvedToolIntentGate = observedGate(
+  "unresolved-tool-intent",
+  "final-text",
+  (ctx) => {
     const gate = runToolIntentGate(ctx);
-    if (gate.shouldRetry) {
-      // A refused nudge wrote nothing, so re-opening would drive a turn the
-      // model has no new instruction for.
-      if (!appendNudgeAsUserMessage(ctx.op.id, ctx.turnIdx + 1, gate.nudge, gateSource("unresolved-tool-intent", "nudge"))) return CONTINUE;
-      return { reopen: true };
-    }
+    // The table writes the note. A refused one wrote nothing, so it re-opens
+    // nothing: the model would have no new instruction for the turn.
+    if (gate.shouldRetry) return { note: gate.nudge };
     if (gate.honestTerminal !== undefined) {
       // tool-intent-gate.ts: "First fire per op → one retry nudge; every later
       // fire → honestTerminal". Only the first speaks through a nudge, so
@@ -112,7 +109,7 @@ export const unresolvedToolIntentGate: CompletionGate = {
     }
     return CONTINUE;
   },
-};
+);
 
 /**
  * Earned-"done" gate (unattended lanes only). Before accepting a worker /
@@ -130,16 +127,10 @@ export const unresolvedToolIntentGate: CompletionGate = {
  * another way or hand the user exactly what needs them. Contract lives in
  * failed-call-gate.ts.
  */
-const failedCallGate: CompletionGate = {
-  name: "failed-call",
-  evidence: "observed",
-  evaluate(ctx) {
-    const gate = runFailedCallGate(ctx);
-    if (!gate.shouldRetry) return CONTINUE;
-    if (!appendNudgeAsUserMessage(ctx.op.id, ctx.turnIdx + 1, gate.nudge, gateSource("failed-call", "nudge"))) return CONTINUE;
-    return { reopen: true };
-  },
-};
+const failedCallGate = observedGate("failed-call", "tool-results", (ctx) => {
+  const gate = runFailedCallGate(ctx);
+  return gate.shouldRetry ? { note: gate.nudge } : CONTINUE;
+});
 
 /**
  * Orphaned-modules gate. A done-claim that leaves behind a module only the
@@ -147,29 +138,15 @@ const failedCallGate: CompletionGate = {
  * modules. Reads the file system, not the model's words. Contract in
  * middlewares/orphaned-modules.ts.
  */
-const orphanedModulesGateDef: CompletionGate = {
-  name: "orphaned-modules",
-  evidence: "observed",
-  async evaluate({ op, turnIdx }) {
-    const nudge = await orphanedModulesGate(op.id);
-    if (!nudge) return CONTINUE;
-    if (!appendNudgeAsUserMessage(op.id, turnIdx + 1, nudge, gateSource("orphaned-modules", "nudge"))) return CONTINUE;
-    return { reopen: true };
-  },
-};
+const orphanedModulesGateDef = observedGate("orphaned-modules", "import-graph", async ({ op }) => {
+  const nudge = await orphanedModulesGate(op.id);
+  return nudge ? { note: nudge } : CONTINUE;
+});
 
-const earnedDoneGate: CompletionGate = {
-  name: "earned-done",
-  evidence: "observed",
-  evaluate({ op, turnIdx }) {
-    const nudge = earnedDoneNudge(op);
-    if (nudge) {
-      if (!appendNudgeAsUserMessage(op.id, turnIdx + 1, nudge, gateSource("earned-done", "nudge"))) return CONTINUE;
-      return { reopen: true };
-    }
-    return CONTINUE;
-  },
-};
+const earnedDoneGate = observedGate("earned-done", "step-list", ({ op }) => {
+  const nudge = earnedDoneNudge(op);
+  return nudge ? { note: nudge } : CONTINUE;
+});
 
 /**
  * Late-inject re-check (CL-5). The pre-commit inject gate at the top ran BEFORE
@@ -184,10 +161,10 @@ const earnedDoneGate: CompletionGate = {
  * The worker-side gate could never see it — by the time the worker runs, the op
  * is already unbound from its session.
  */
-const lateInjectGate: CompletionGate = {
-  name: "late-inject",
-  evidence: "observed",
-  evaluate({ op, turnIdx }) {
+const lateInjectGate = observedGate(
+  "late-inject",
+  "inject-queue",
+  ({ op }) => {
     if (!opConsumesInjects(op.type)) return CONTINUE;
     const sessionId = getSessionForOp(op.id);
     if (sessionId && hasInjects(sessionId)) {
@@ -214,7 +191,7 @@ const lateInjectGate: CompletionGate = {
     }
     return CONTINUE;
   },
-};
+);
 
 /**
  * Framework-serve gate (the live-server guarantee). A framework app_build's dev
@@ -230,10 +207,10 @@ const lateInjectGate: CompletionGate = {
  * no-op for static apps (returns {handled:false}), so a calculator gets nothing.
  * Side-effect only; never re-opens.
  */
-const frameworkServeGate: CompletionGate = {
-  name: "framework-serve",
-  evidence: "observed",
-  async evaluate({ op, turnIdx }) {
+const frameworkServeGate = observedGate(
+  "framework-serve",
+  "app-files",
+  async ({ op, turnIdx }) => {
     if (op.type !== OP_TYPE.appBuild || !op.appUrl) return CONTINUE;
     const appName = op.appUrl.match(/\/apps\/([^/]+)\//)?.[1];
     if (!appName) return CONTINUE;
@@ -269,7 +246,7 @@ const frameworkServeGate: CompletionGate = {
     }
     return CONTINUE;
   },
-};
+);
 
 /**
  * The single ordering source for the completion gates. Evaluated top to bottom
@@ -279,7 +256,7 @@ const frameworkServeGate: CompletionGate = {
  * framework-serve runs LAST so it registers only on a real terminal) and MUST
  * match the sequence documented in decide-outcome.ts.
  */
-export const COMPLETION_GATES: readonly CompletionGate[] = [
+export const COMPLETION_GATES = gateTable([
   renderVerifyGate,
   buildVerifyGate,
   specProbeGate,
@@ -308,7 +285,7 @@ export const COMPLETION_GATES: readonly CompletionGate[] = [
   earnedDoneGate,
   lateInjectGate,
   frameworkServeGate,
-];
+]);
 
 /** The gate names, in order — the documented sequence, for tests/tooling. */
 export const COMPLETION_GATE_ORDER: readonly string[] = COMPLETION_GATES.map(g => g.name);

@@ -40,7 +40,7 @@ import { auditRegressionRisk, AUDIT_EVIDENCE_LIMIT } from "../../classifiers/reg
 import { resolveRegressionAuditProvider } from "../../providers/resolve-regression-audit-provider.js";
 import { cagedGit, collectDiffEvidence } from "./diff-evidence.js";
 import { createLogger } from "../../logger.js";
-import { readingNote, type ReadingNote } from "./decide-outcome-gate-contract.js";
+import { reading, type Raised } from "./decide-outcome-gate-contract.js";
 import type { Op } from "../../ops/types.js";
 
 const logger = createLogger("canonical-loop.regression-audit");
@@ -168,20 +168,12 @@ async function defaultCollectEvidence(absPaths: string[], signal?: AbortSignal):
 // cannot tell what the op changed from what was already there: on the
 // 2026-12-11 scoreboard it reported the formatting of a function a rename had
 // not touched, and the model rewrote it.
-function formatFindingsForAgent(findings: string[]): ReadingNote {
-  return readingNote({
-    basis:
-      `A second fresh-eyes pass by a model read the changes it was shown (a git diff of the files ` +
-      `you edited, or their contents where there is no repository) for regressions the request ` +
-      `never mentioned. It saw no conversation and ran nothing, and where it read whole files it ` +
-      `could not tell your change from code that was already there.`,
-    finding: `It reports:\n\n` + findings.map((f, i) => `  ${i + 1}. ${f}`).join("\n"),
-  });
-}
-
+// (READERS["regression-auditor"] carries those words.)
 export interface RegressionAuditGateResult {
-  /** The reading for the next turn's user message (empty if none). */
-  nudge: ReadingNote | "";
+  /** The note the gate table will write from `raised` (empty if none). */
+  nudge: string;
+  /** The findings the auditor listed. The gate hands these to the table. */
+  raised?: Raised;
   /** True when the gate is suppressing this turn's terminal "done" for one retry. */
   shouldRetry: boolean;
   /** The audit reached the auditor: what spends its once-per-op chance. */
@@ -259,5 +251,5 @@ export async function runRegressionAuditGate(op: Op, opts: RegressionAuditOption
   logger.info(`op=${op.id} fresh-context regression audit (provider=${providerOverride?.provider ?? "same-model"}) → ${findings.length === 0 ? "clean" : `${findings.length} finding(s)`}`);
   if (findings.length === 0) return { ...NO_RETRY, ran: true };
 
-  return { nudge: formatFindingsForAgent(findings), shouldRetry: true, ran: true };
+  return { ...reading("regression-auditor", { points: findings }), shouldRetry: true, ran: true };
 }

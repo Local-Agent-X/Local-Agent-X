@@ -21,6 +21,11 @@ import type { DriveTurnResult } from "./types.js";
 import type { NudgeMetadata } from "../middlewares/types.js";
 import { firedResultFire, recordGuardFire, type GuardFire } from "./guard-fire.js";
 import { consumeNudgeBudget } from "./nudge-budget.js";
+import { gateBodyScope } from "./decide-outcome-gate-contract.js";
+import { insideWatch } from "../../llm-dispatch/ask-watch.js";
+import { createLogger } from "../../logger.js";
+
+const logger = createLogger("canonical-loop.nudges");
 
 // Defined in a leaf module so context/rule-registry.ts can reach the id
 // through public/nudge-ids.js without importing this file's graph.
@@ -39,6 +44,13 @@ export function appendNudgeAsUserMessage(
   metadata?: NudgeMetadata,
   stableMessageId?: string,
 ): boolean {
+  // A completion gate's body does not write to the op it is judging. The gate
+  // table writes the note once the body has returned, in its own words when
+  // the finding is a model's reading (decide-outcome-gate-evidence.ts).
+  if (insideWatch(gateBodyScope(opId))) {
+    logger.error(`op=${opId} "${source.name}" tried to write a note from inside a completion gate's body: refused`);
+    return false;
+  }
   const messages = readOpMessages(opId);
   if (stableMessageId && messages.some(row => row.messageId === stableMessageId)) return false;
   // The ONE place every guard's steering is charged against the op's shared

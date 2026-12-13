@@ -13,6 +13,8 @@ import {
   startRecoveryJanitor,
   lostRegistrationAdapterFactory,
   setRenderProbe,
+  setScreenshotJudge,
+  recordScreenshot,
   registerWorkTreeFingerprint,
   type CanonicalLane,
   type PreviewRuntimeError,
@@ -78,11 +80,17 @@ export function bootstrapCanonicalLoop(configReader?: () => LAXConfig, chatCtx?:
 
   // Wire the headless render probe: when a "done" build touched app files but no
   // open preview reported errors, the render-verify gate loads the app in a
-  // hidden window and — if it captured a screenshot — asks the screenshot judge
-  // whether it looks broken. probeApp returns null on a headless server (no
-  // desktop bridge), so the gate degrades to its no-probe behavior. probeApp and
-  // the judge are imported lazily so this bootstrap module keeps its light static
+  // hidden window. probeApp returns null on a headless server (no desktop
+  // bridge), so the gate degrades to its no-probe behavior. probeApp and the
+  // judge are imported lazily so this bootstrap module keeps its light static
   // graph (the test suite imports it without the provider/dispatch transitive set).
+  //
+  // The probe hands back ONLY what the page itself reported: that is what
+  // render-verify sends to the working model as fact, and it asks no model.
+  // The screenshot of a page that reported nothing is left for the
+  // design-verify gate, which has the screenshot judge read it: what a vision
+  // model makes of a picture is a reading, and reaches the working model as one
+  // (canonical-loop/turn-loop/screenshot-reading.ts).
   setRenderProbe(async (url, appDescription, opId): Promise<PreviewRuntimeError[] | null> => {
     const { probeApp } = await import("../desktop-bridge.js");
     const result = await probeApp(url, { wantScreenshot: true });
@@ -90,22 +98,14 @@ export function bootstrapCanonicalLoop(configReader?: () => LAXConfig, chatCtx?:
     const errors: PreviewRuntimeError[] = result.errors.map((e) => ({
       kind: e.kind, message: e.message, source: e.source, line: e.line, ts: Date.now(),
     }));
-    if (result.screenshotB64) {
-      const { visionVerdictForScreenshot } = await import("../tools/app-tools/vision-verify.js");
-      const { getDesignSpec } = await import("../canonical-loop/index.js");
-      const verdict = await visionVerdictForScreenshot(result.screenshotB64, appDescription, {}, getDesignSpec(opId));
-      if (verdict && !verdict.ok) {
-        errors.push({ kind: "blank", message: `Screenshot looks broken: ${verdict.reason}`, ts: Date.now() });
-      } else if (verdict && verdict.ok && verdict.design) {
-        // App renders fine — stash its design score for the design-verify gate
-        // (decide-outcome runs it last, after the app is proven non-broken /
-        // compiling / behaving). Only when NOT broken: a broken app retries for
-        // brokenness first, and a design nudge over a broken screenshot is noise.
-        const { recordDesignVerdict } = await import("../canonical-loop/index.js");
-        recordDesignVerdict(opId, verdict.design);
-      }
-    }
+    // Only when the page reported nothing: a page with real errors is sent back
+    // for those first, and a reading of its screenshot beside them is noise.
+    if (result.screenshotB64 && errors.length === 0) recordScreenshot(opId, result.screenshotB64, appDescription);
     return errors;
+  });
+  setScreenshotJudge(async (pngB64, appDescription, designSpec) => {
+    const { visionVerdictForScreenshot } = await import("../tools/app-tools/vision-verify.js");
+    return visionVerdictForScreenshot(pngB64, appDescription, {}, designSpec);
   });
 
   // Stale-op recovery sweep is a fire-and-forget — no caller waits for the

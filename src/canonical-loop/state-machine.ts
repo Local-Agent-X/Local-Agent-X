@@ -24,6 +24,7 @@ import { clearEvidenceHistory } from "./middlewares/evidence-history.js";
 import { clearRenderVerifyStateForOp } from "./turn-loop/render-verify.js";
 import { clearBuildVerifyStateForOp } from "./turn-loop/build-verify.js";
 import { clearDesignVerifyStateForOp } from "./turn-loop/design-verify.js";
+import { clearScreenshotStateForOp } from "./turn-loop/screenshot-reading.js";
 import { clearSpecProbeStateForOp } from "./turn-loop/spec-probes.js";
 import { clearSpecAuditStateForOp } from "./turn-loop/spec-audit.js";
 import { clearRegressionAuditStateForOp } from "./turn-loop/regression-audit.js";
@@ -192,6 +193,7 @@ function finalizeTerminalState(op: Op, to: CanonicalState): void {
   clearRenderVerifyStateForOp(op.id);
   clearBuildVerifyStateForOp(op.id);
   clearDesignVerifyStateForOp(op.id);
+  clearScreenshotStateForOp(op.id);
   clearSpecProbeStateForOp(op.id);
   clearSpecAuditStateForOp(op.id);
   clearRegressionAuditStateForOp(op.id);

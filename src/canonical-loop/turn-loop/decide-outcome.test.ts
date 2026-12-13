@@ -920,7 +920,14 @@ describe("decideTurnOutcome — op-outcome telemetry, continued", () => {
       toolCalls: [], toolMessages: [], toolSummary: [], modelSignaledDone: true,
     }));
     expect(runSpecProbeGate).toHaveBeenCalled();
-    expect(appendNudgeAsUserMessage).toHaveBeenCalledWith(op.id, 1, "STOP — acceptance check failed", { name: "spec-probe", reason: "spec-probe", outcome: "nudge" });
+    // The check is a model's, so whatever text it hands back reaches the
+    // working model as the one point its author raised, inside the note the
+    // gate table writes, and never verbatim as the harness's own words.
+    const { readingNote } = await import("./decide-outcome-gate-contract.js");
+    const note = readingNote("check-author", { points: ["STOP — acceptance check failed"] });
+    expect(note).toContain("This is a model's reading of your work, not a result the harness observed");
+    expect(note).toContain("\n\nIts output:\n\n- STOP — acceptance check failed\n\n");
+    expect(appendNudgeAsUserMessage).toHaveBeenCalledWith(op.id, 1, note, { name: "spec-probe", reason: "spec-probe", outcome: "nudge" });
     expect(r.terminalReason).toBeNull();
   });
 

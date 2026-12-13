@@ -57,19 +57,24 @@ const EXEMPT_REASONS = new Set(["adapter-retry"]);
 const SELF_BOUNDED_GUARDS = new Set(["budget-ladder", "loop-detection", KEEP_USER_POSTED]);
 
 /**
- * Guards that speak from EVIDENCE about the work: a red build, a failing
- * acceptance probe, an audit that named unmet requirements, a regression, a
- * design score. Their nudge is the one that can still fix the deliverable.
+ * Guards that speak about the WORK itself, not about how the turn is going.
+ * One of them reports what the harness observed (build-verify: a red build's
+ * own output). The other four carry a model's reading and say so: a check a
+ * model wrote that exited non-zero, an audit's list of items it could not see,
+ * a second pass's list of possible regressions, a screenshot judge's score
+ * (decide-outcome-gate-contract.ts READERS words them). Either way their note
+ * is the one that can still change the deliverable.
  *
  * They lose a flat pool to chatter. muse's wordy op (2026-09-17) spent its 4
- * on "a tool call failed" notices; the spec audit then found 2 unmet items
- * from the request and its nudge was refused, so the op ended one failing
- * test short of green with the verdict in hand and no way to say it.
+ * on "a tool call failed" notices; the spec audit then listed 2 items from the
+ * request and its nudge was refused, so the op ended one failing test short of
+ * green with the audit's list in hand and no way to put it to the model.
  *
- * So they get a SMALL POOL OF THEIR OWN, on top of the shared one: evidence
- * can speak twice however the shared pool was spent, and the shared pool is
+ * So they get a SMALL POOL OF THEIR OWN, on top of the shared one: they can
+ * speak twice however the shared pool was spent, and the shared pool is
  * unchanged for everyone else. Past their own pool they queue for the shared
  * one like any other guard, so this adds a bounded two nudges, not a bypass.
+ * The pool decides only whether a note is written, never how it is worded.
  */
 const VERDICT_GUARDS = new Set(["build-verify", "spec-probe", "spec-audit", "regression-audit", "design-verify"]);
 const VERDICT_POOL = 2;
@@ -84,7 +89,7 @@ interface BudgetState { spent: number; verdictSpent: number }
  *  nothing left for it. Exempt and self-bounded guards draw on none. */
 function chargeFor(opId: string, source: GuardFire, state: BudgetState): "none" | "verdict" | "shared" | null {
   if (EXEMPT_REASONS.has(source.reason) || SELF_BOUNDED_GUARDS.has(source.name)) return "none";
-  // Evidence speaks from its own pool first, then queues for the shared one.
+  // A note about the work draws on its own pool first, then queues for the shared one.
   if (VERDICT_GUARDS.has(source.name) && state.verdictSpent < VERDICT_POOL) return "verdict";
   return state.spent < nudgeBudgetFor(readOp(opId)?.type) ? "shared" : null;
 }

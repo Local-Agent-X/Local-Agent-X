@@ -17,6 +17,7 @@
 // clearDesignVerifyStateForOp (state-machine.ts).
 
 import type { Op } from "../../ops/types.js";
+import { reading, type Raised } from "./decide-outcome-gate-contract.js";
 
 /** The graded design block the screenshot judge produces (see vision-verify.ts).
  *  `score` is an integer 0–5 (5 = polished); `issues` are concrete visible flaws;
@@ -99,54 +100,55 @@ export function _resetDesignVerifyState(): void {
   DESIGN_SPECS.clear();
 }
 
-// Terse, factual nudge — data plus context, no pep-talk (frontier models do worse
-// with encouragement framing). NOT the runtime-error/CSP framing render-verify
-// uses: the app WORKS, so the message is "polish these specific visible problems",
-// carrying the judge's concrete issue list.
-/** Human labels for the per-axis scores, phrased as the fix, not the metric. */
-const DIMENSION_LABELS: Record<keyof NonNullable<DesignScore["dimensions"]>, string> = {
-  hierarchy: "visual hierarchy — make the title dominant and headings clearly distinct from body (size + weight), not near-uniform text",
-  spacing: "spacing & alignment — commit to one spacing scale, add comfortable padding, and align content to a grid instead of cramped/ragged gaps",
-  color: "color & contrast — use a coherent, deliberate palette with legible contrast, not a generic low-contrast template look",
-  states: "states & affordances — add a real empty state, loading and hover/focus/disabled styling; don't ship only the data-full happy path",
+// What the judge raised, as facts: its score, the axes it scored low, and the
+// problems it listed, in its own words. This module used to word the verdict
+// too ("clearly below a polished, intentional result ... Fix the concrete
+// design problems ... Then the work is finished."), which reached the working
+// model as an instruction beside a sentence saying the reading can be wrong.
+// The words around these facts are READERS["screenshot-judge"]'s
+// (decide-outcome-gate-contract.ts), and they say it is a model's reading.
+/** Each axis with what the judge was asked to look at on it (vision-verify.ts). */
+const AXES: Record<keyof NonNullable<DesignScore["dimensions"]>, string> = {
+  hierarchy: "visual hierarchy: one dominant title, headings distinct from body text",
+  spacing: "spacing & alignment: one spacing scale, comfortable padding, content on a grid",
+  color: "color & contrast: a coherent palette with legible contrast",
+  states: "states & affordances: empty, loading, hover, focus and disabled states",
 };
 
-/** The weak axes (≤ the retry threshold), worst first, as a lead-in block —
- *  empty when the judge gave no dimensions or none were weak. Leading with the
- *  named axis turns "scored 3/5" into "hierarchy 2/5: do X", which is actionable. */
-function formatWeakDimensions(dims?: DesignScore["dimensions"]): string {
-  if (!dims) return "";
-  const weak = (Object.keys(DIMENSION_LABELS) as Array<keyof typeof DIMENSION_LABELS>)
+/** The axes the judge scored at or below the retry threshold, lowest first. */
+function weakAxes(dims?: DesignScore["dimensions"]): string[] {
+  if (!dims) return [];
+  return (Object.keys(AXES) as Array<keyof typeof AXES>)
     .map((k) => ({ k, v: dims[k] }))
     .filter((d) => d.v <= RETRY_AT_OR_BELOW)
-    .sort((a, b) => a.v - b.v);
-  if (weak.length === 0) return "";
-  return "Weakest axes, fix these first:\n" +
-    weak.map((d) => `- ${DIMENSION_LABELS[d.k]} (scored ${d.v}/5)`).join("\n") + "\n\n";
+    .sort((a, b) => a.v - b.v)
+    .map((d) => `${AXES[d.k]} (scored ${d.v}/5)`);
 }
 
-export function formatDesignNudgeForAgent(design: DesignScore): string {
+export function designRaised(design: DesignScore): Raised {
+  const weak = weakAxes(design.dimensions);
   const issues = design.issues.slice(0, MAX_ISSUES);
-  const body = issues.length > 0
-    ? issues.map((i) => `- ${i}`).join("\n")
-    : "- generic, unstyled, or template-default look with no clear visual hierarchy";
-  const weakLead = formatWeakDimensions(design.dimensions);
-  return (
-    `Your app runs, but its visual design scored ${design.score}/5 — clearly below a ` +
-    `polished, intentional result. This is NOT a runtime error; the app works.\n\n` +
-    weakLead +
-    `Fix the concrete design problems visible in the rendered page:\n\n` +
-    body +
-    `\n\nRaise the visual quality: legible text contrast, a real visual hierarchy ` +
-    `(size / weight / spacing), deliberate and consistent spacing, real iconography ` +
-    `instead of emoji standing in for UI controls, and a layout that reads as designed ` +
-    `rather than a default template. Then the work is finished.`
-  );
+  return {
+    points: [
+      `visual design scored ${design.score}/5`,
+      ...(weak.length > 0 ? [`Weakest axes, lowest first: ${weak.join("; ")}`] : []),
+      // No problem listed: say so, with what the judge's scale calls a low
+      // score, and invent no problem on its behalf.
+      ...(issues.length > 0 ? issues : ["it listed no specific problem (the low end of its scale is a crude or unstyled look with no clear visual hierarchy)"]),
+    ],
+  };
+}
+
+/** The note the gate table writes for this score (for logs and tests). */
+export function formatDesignNudgeForAgent(design: DesignScore): string {
+  return reading("screenshot-judge", designRaised(design)).nudge;
 }
 
 export interface DesignVerifyGateResult {
-  /** Formatted design-fix block for the next turn's user message (empty if none). */
+  /** The note the gate table will write from `raised` (empty if none). */
   nudge: string;
+  /** What the screenshot judge raised. The gate hands this to the table. */
+  raised?: Raised;
   /** True when the gate is suppressing this turn's terminal "done". */
   shouldRetry: boolean;
   /** Retry cap reached — design still weak, but stop looping. The outcome label
@@ -179,9 +181,10 @@ export function runDesignVerifyGate(op: Op, opts: DesignVerifyOptions = {}): Des
   const design = opts.design ?? drainDesignVerdict(op.id);
   if (!design) return NO_RETRY;
   if (design.score > RETRY_AT_OR_BELOW) return NO_RETRY;
+  const raised = reading("screenshot-judge", designRaised(design));
   if (getDesignVerifyRetries(op.id) >= MAX_RETRIES) {
-    return { nudge: formatDesignNudgeForAgent(design), shouldRetry: false, capReached: true };
+    return { ...raised, shouldRetry: false, capReached: true };
   }
   bumpDesignVerifyRetries(op.id);
-  return { nudge: formatDesignNudgeForAgent(design), shouldRetry: true, capReached: false };
+  return { ...raised, shouldRetry: true, capReached: false };
 }

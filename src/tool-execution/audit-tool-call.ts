@@ -5,7 +5,8 @@
 
 import type { ChatCompletionMessageParam } from "openai/resources/chat/completions.js";
 import { USER_HINTS, isBlockLayer, type ToolResult, type ToolChip } from "../types.js";
-import { renderToolResultForModel, statusOf, withMetadata } from "../tools/result-helpers.js";
+import { failureLead, renderToolResultForModel, statusOf, withMetadata, withNote } from "../tools/result-helpers.js";
+import { screenUntrustedText } from "../sanitize.js";
 import { getActivePluginToolMetadata } from "../plugin-system/tool-metadata.js";
 import { getHookEngine } from "../hooks/hook-engine.js";
 import { logToolUsage, type ToolFailureFields } from "./tool-usage-telemetry.js";
@@ -228,10 +229,21 @@ function harvestChip(ctx: ToolCallContext): void {
   }
 }
 
+/** The result's text with the dispatcher's notes on it, placed by the one rule
+ *  for a note on a result (result-helpers.ts withNote). One exception, on the
+ *  side of the warning: a failure whose own first line is itself shaped like
+ *  an instruction stays under the note that warns about it. */
+function withDispatchNote(result: ToolResult, note: string): string {
+  const lead = failureLead(result, note.length + 1);
+  return withNote(result, note, "\n", lead !== "" && screenUntrustedText(lead).finding !== null).content;
+}
+
 /** Exported for the envelope contract test: the single/multi image split is
  *  the seam that decides what the model actually SEES from a tool call.
- *  `note` (the result screen's, injection-exposure.ts) leads the rendered
- *  text only; the result itself keeps the tool's exact output. `after` follows
+ *  `note` (the result screen's, injection-exposure.ts) is put on the rendered
+ *  text only, by the one rule for a note on a result (result-helpers.ts
+ *  withNote: it leads output, and follows a failure's own first line); the
+ *  result itself keeps the tool's exact output. `after` follows
  *  the tool's output instead: a kept lesson about a failure
  *  (known-failure-note.ts) must not become the result's first line, which is
  *  what the failure nudge, the constraint ledger and the repeat-failure
@@ -251,7 +263,7 @@ export function shapeMsg(ctx: ToolCallContext, note?: string, after?: string): v
   const content = imageData
     ? `Image loaded: ${imageData.path}\nQuestion: ${imageData.question}`
     : renderToolResultForModel(note || after
-      ? { ...result, content: [note, result.content, after].filter(Boolean).join("\n") }
+      ? { ...result, content: [note ? withDispatchNote(result, note) : result.content, after].filter(Boolean).join("\n") }
       : result);
   ctx.msgs.push(toolMessage(tc.id, result, content));
   // _image additionally feeds the model the bytes as a user-vision message.

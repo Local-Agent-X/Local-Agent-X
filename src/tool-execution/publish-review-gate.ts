@@ -49,7 +49,7 @@ import { changeSetIsEmpty, type ChangeSet } from "../publish-review/change-set-t
 import type { PublishReview, PublishReviewRequest, PublishReviewRun } from "../canonical-loop/public/publish-review.js";
 import type { ToolCallContext } from "./context.js";
 import { amberHoldText, needsUserYes, redFixText, reviewCardContext, reviewNoteForModel, reviewPreview, stopText, type StopReason } from "./publish-review-text.js";
-import { statusOf } from "../tools/result-helpers.js";
+import { statusOf, withNote } from "../tools/result-helpers.js";
 import { withKeyFindings } from "./publish-key-findings.js";
 import { inboxPublishFollowUps } from "../inbox/publish-follow-ups.js";
 import { createLogger } from "../logger.js";
@@ -295,10 +295,11 @@ function recordOverride(ctx: ToolCallContext, op: PublishOperation, review: Publ
 }
 
 /** After a publish ran: put its review at the head of the result, where the
- *  model reads it and a size cap cannot cut it. */
+ *  model reads it and a size cap cannot cut it. On a publish that failed the
+ *  failure's own first line stays ahead of it (result-helpers.ts withNote). */
 export function attachPublishReviewNote(ctx: ToolCallContext): void {
   if (!ctx.publishReview || !ctx.result) return;
-  ctx.result = { ...ctx.result, content: `${reviewNoteForModel(ctx.publishReview)}\n\n${ctx.result.content}` };
+  ctx.result = withNote(ctx.result, reviewNoteForModel(ctx.publishReview));
 }
 
 /** After a publish ran: show the user what its review found, under the reply.

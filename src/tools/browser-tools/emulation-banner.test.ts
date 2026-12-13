@@ -11,6 +11,8 @@
 import { describe, expect, it, beforeEach, afterEach } from "vitest";
 import { emulationBanner, withEmulationNotice } from "./emulation-banner.js";
 import { blocked } from "../result-helpers.js";
+import { capWithSpill } from "../result-spill.js";
+import { DEFAULT_MAX_RESULT_CHARS, MIN_RESULT_CAP_CHARS } from "../../context-manager/tool-result-cap.js";
 import {
 	EMULATION_PRESETS,
 	setSessionEmulation,
@@ -91,5 +93,27 @@ describe("withEmulationNotice", () => {
 		expect(withEmulationNotice(SESSION, "evaluate", failed)).toBe(failed);
 		setSessionEmulation(SESSION, EMULATION_PRESETS.iphone);
 		expect(withEmulationNotice(SESSION, "emulate", failed)).toBe(failed);
+	});
+
+	// A failure whose first line was longer than the size budget went out with
+	// no banner at all: the banner sat behind that line and was cut off with it.
+	it("a failure with a first line longer than the size budget still carries the banner", () => {
+		setSessionEmulation(SESSION, EMULATION_PRESETS.iphone);
+		const banner = emulationBanner(SESSION, "evaluate")!;
+		for (const line of [`Browser error: ${"a".repeat(60_000)}`, `Browser error: ${"token ".repeat(12_000)}`]) {
+			const out = withEmulationNotice(SESSION, "evaluate", err(line)).content;
+			expect(capWithSpill(out, MIN_RESULT_CAP_CHARS)).toContain(banner);
+			expect(capWithSpill(out, DEFAULT_MAX_RESULT_CHARS)).toContain(banner);
+			// The failure's own text is all there, in one piece.
+			expect(out).toContain(line);
+		}
+	});
+
+	it("moves no page reading and no later line ahead of the banner", () => {
+		setSessionEmulation(SESSION, EMULATION_PRESETS.iphone);
+		const banner = emulationBanner(SESSION, "click")!;
+		const out = withEmulationNotice(SESSION, "click", err("Browser timeout. Current page state:\n[1] textbox Card number 4111\n[2] link Home")).content;
+		expect(out.slice(0, out.indexOf(banner))).toBe("Browser timeout. Current page state:\n\n");
+		expect(out.indexOf(banner)).toBeLessThan(out.indexOf("[1] textbox"));
 	});
 });

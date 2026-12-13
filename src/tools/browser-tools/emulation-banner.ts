@@ -30,7 +30,7 @@
  */
 
 import type { ToolResult } from "../../types.js";
-import { statusOf } from "../result-helpers.js";
+import { withNote } from "../result-helpers.js";
 import { getSessionEmulation } from "../../browser/emulation.js";
 import { resolveBrowserSessionId } from "../../browser/session-owner-registry.js";
 
@@ -58,22 +58,12 @@ export function emulationBanner(sessionId: string, action: string): string | nul
  *  `screenshot` carries its bitmap on `_image` and its content is still the
  *  text line — so this arm is a type guard, not a live silent path.
  *
- *  A FAILURE keeps the first line of its own error first, then the banner, then
- *  the rest. What reads a failure's opening text as its reason (the
- *  repeat-failure check's signature and its quote, the circuit breaker's log
- *  line) saw only the banner when it led, so a syntax error, a refused script
- *  and a lost ref in one emulated session counted as the same failure three
- *  times and were quoted to the model as the banner (scoreboard run 2026-12-11,
- *  12 of 33 browser errors). Only the first line moves: an error can carry a
- *  page reading under it (a timeout's snapshot), and that still needs the
- *  banner above it. */
+ *  Where the banner sits is withNote's rule (result-helpers.ts), the same for
+ *  every note on a result: it leads a reading, and on a failure it follows the
+ *  failure's own opening (12 of 33 browser errors in the scoreboard run of
+ *  2026-12-11 were read as the banner). An error can carry a page reading
+ *  under its first line (a timeout's snapshot), and that still has the banner
+ *  above it. */
 export function withEmulationNotice(sessionId: string, action: string, result: ToolResult): ToolResult {
-  const banner = emulationBanner(sessionId, action);
-  if (!banner || typeof result.content !== "string") return result;
-  const status = statusOf(result);
-  if (status === "ok" || status === "running") return { ...result, content: `${banner}\n\n${result.content}` };
-  const cut = result.content.indexOf("\n");
-  const reason = cut === -1 ? result.content : result.content.slice(0, cut);
-  const rest = cut === -1 ? "" : result.content.slice(cut).replace(/^\n+/, "");
-  return { ...result, content: [reason, banner, rest].filter(Boolean).join("\n\n") };
+  return withNote(result, emulationBanner(sessionId, action));
 }

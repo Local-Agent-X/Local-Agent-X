@@ -19,7 +19,6 @@ export interface StreamReport {
   rttMs?: number;
 }
 
-const HEAVY_LOSS = 0.1;
 const LOSS = 0.04;
 const SLOW_RTT_MS = 400;
 const CLEAN_LOSS = 0.02;
@@ -31,6 +30,15 @@ const UP_AFTER_MS = 10_000;
 /** A report this soon after the encoder restarted covers the switch itself (a gap and a
  *  keyframe burst), not the path: it is not counted. The phone reports about once a second. */
 const AFTER_RESTART_MS = 1500;
+/** Steps are decided on the reports of this last stretch, averaged. The phone reports
+ *  many times a second, each over a few dozen packets, so one report can say 50% lost
+ *  while the stretch around it lost nothing: on cellular a ladder that stepped on single
+ *  reports restarted the encoder 30 times in 375 s at 0% average loss (2026-12-12). */
+const WINDOW_MS = 2000;
+/** Fewer reports than this in the window is too little to step on. */
+const MIN_REPORTS = 2;
+
+interface Sample { t: number; lost: number; rttMs?: number }
 
 /** The tier a stream starts at: the top on the home network, the middle off it. A
  *  cellular path started at the top lost half its packets before the first step
@@ -44,7 +52,9 @@ export class BitrateLadder {
   private lastStepAt: number;
   private lastRestartAt = Number.NEGATIVE_INFINITY;
   private cleanSince: number | null;
-  private strained = 0;
+  private window: Sample[] = [];
+  /** The averages the last step was decided on, for its log line. */
+  stepReason: { loss: number; rttMs?: number } = { loss: 0 };
 
   constructor(private readonly now: () => number = Date.now, tier = 0) {
     this.tier = Math.min(Math.max(0, tier), BITRATE_TIERS_KBPS.length - 1);
@@ -59,21 +69,35 @@ export class BitrateLadder {
   /** The encoder restarted for any reason (a step, a keyframe request, a reopen). */
   restarted(): void {
     this.lastRestartAt = this.now();
+    this.window = [];
+  }
+
+  /** Average loss (0..1) over the reports of the last stretch; 0 with none. */
+  get recentLoss(): number {
+    return this.window.length ? this.window.reduce((n, s) => n + s.lost, 0) / this.window.length : 0;
+  }
+
+  private recentRttMs(): number | undefined {
+    const rtts = this.window.flatMap((s) => (s.rttMs === undefined ? [] : [s.rttMs]));
+    return rtts.length ? rtts.reduce((n, r) => n + r, 0) / rtts.length : undefined;
   }
 
   /** Fold one report. Returns the new bitrate when the tier changed, else null. */
   report(r: StreamReport): number | null {
     const t = this.now();
     if (t - this.lastRestartAt < AFTER_RESTART_MS) return null;
-    const slow = r.rttMs !== undefined && r.rttMs >= SLOW_RTT_MS;
-    const lossy = r.fractionLost >= LOSS;
-    this.strained = lossy || slow ? this.strained + 1 : 0;
-    const clean = r.fractionLost < CLEAN_LOSS && (r.rttMs === undefined || r.rttMs < CLEAN_RTT_MS);
+    this.window.push({ t, lost: r.fractionLost, rttMs: r.rttMs });
+    while (this.window.length && t - this.window[0]!.t > WINDOW_MS) this.window.shift();
+    if (this.window.length < MIN_REPORTS) return null;
+    const loss = this.recentLoss;
+    const rtt = this.recentRttMs();
+    const clean = loss < CLEAN_LOSS && (rtt === undefined || rtt < CLEAN_RTT_MS);
     if (!clean) this.cleanSince = null;
     else if (this.cleanSince === null) this.cleanSince = t;
 
     if (t - this.lastStepAt < HOLD_MS) return null;
-    const down = r.fractionLost >= HEAVY_LOSS || this.strained >= 2;
+    const down = loss >= LOSS || (rtt !== undefined && rtt >= SLOW_RTT_MS);
+    this.stepReason = { loss, rttMs: rtt };
     if (down && this.tier < BITRATE_TIERS_KBPS.length - 1) return this.step(this.tier + 1, t);
     if (this.cleanSince !== null && t - this.cleanSince >= UP_AFTER_MS && this.tier > 0) return this.step(this.tier - 1, t);
     return null;
@@ -83,7 +107,7 @@ export class BitrateLadder {
     this.tier = tier;
     this.lastStepAt = t;
     this.lastRestartAt = t;
-    this.strained = 0;
+    this.window = [];
     this.cleanSince = null;
     return this.kbps;
   }

@@ -14,6 +14,8 @@ describe("StreamQuality", () => {
     const { quality, restarts, advance } = setup();
     advance(5000);
     quality.report({ fractionLost: 0.25, rttMs: 120 });
+    advance(500);
+    quality.report({ fractionLost: 0.25, rttMs: 120 });
     expect(restarts).toEqual([BITRATE_TIERS_KBPS[1]]);
     expect(quality.bitrateKbps).toBe(BITRATE_TIERS_KBPS[1]);
   });
@@ -39,6 +41,8 @@ describe("StreamQuality", () => {
   it("a bitrate step counts as the keyframe (no second restart right after)", () => {
     const { quality, restarts, advance } = setup();
     advance(5000);
+    quality.report({ fractionLost: 0.5 });
+    advance(500);
     quality.report({ fractionLost: 0.5 });
     quality.keyframeRequested();
     expect(restarts).toEqual([BITRATE_TIERS_KBPS[1]]);

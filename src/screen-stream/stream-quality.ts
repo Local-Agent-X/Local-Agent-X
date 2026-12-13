@@ -47,8 +47,9 @@ export class StreamQuality {
     this.stats?.tick(this.ladder.kbps);
     const next = this.ladder.report(r);
     if (next === null) return;
-    const rtt = r.rttMs === undefined ? "" : `, rtt ${Math.round(r.rttMs)}ms`;
-    logger.info(`[screen-stream] bitrate → ${next} kbps (loss ${(r.fractionLost * 100).toFixed(1)}%${rtt})`);
+    const why = this.ladder.stepReason;
+    const rtt = why.rttMs === undefined ? "" : `, rtt ${Math.round(why.rttMs)}ms`;
+    logger.info(`[screen-stream] bitrate → ${next} kbps (loss ${(why.loss * 100).toFixed(1)}%${rtt} over 2 s)`);
     this.restartAt(next);
   }
 

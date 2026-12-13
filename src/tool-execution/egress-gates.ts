@@ -16,7 +16,7 @@
 // caller exactly once, never inside a probe, so no gate is double-run with a side
 // effect.
 
-import { USER_HINTS, type BlockAction, type BlockLayer, type ToolResult } from "../types.js";
+import { USER_HINTS, blockActionMetadata, type BlockAction, type BlockLayer, type ToolResult } from "../types.js";
 import { checkEgressTaintWithPayload, findTaintInPayload } from "../data-lineage/index.js";
 import { checkCanariesInPayload, recordCanaryExfilAudit } from "../threat/canaries.js";
 import { judgeEgress, type EgressJudgement } from "../net/egress-judge.js";
@@ -71,7 +71,7 @@ function blockerResult(b: EgressBlocker): ToolResult {
     content: `BLOCKED by ${b.label}: ${b.reason}`,
     isError: true,
     status: "blocked",
-    metadata: { layer: b.layer, ...(b.meta ?? {}), recovery: b.recovery, userHint: b.userHint, ...(b.clearable ? { clearable: b.clearable } : {}), ...(b.action ? { clearable: b.action.kind, host: b.action.host } : {}) },
+    metadata: { layer: b.layer, ...(b.meta ?? {}), recovery: b.recovery, userHint: b.userHint, ...(b.clearable ? { clearable: b.clearable } : {}), ...(b.action ? blockActionMetadata(b.action) : {}) },
   };
 }
 
@@ -300,10 +300,10 @@ export function probeEgressCohort(ctx: ToolCallContext): { blockers: EgressBlock
 // quarantine, not that the call will then succeed. Otherwise the first host
 // blocker's "allow this site"; after a declassify-and-retry, a host block
 // surfaces alone with its own control.
-function userWayOut(blockers: EgressBlocker[]): { clearable: "declassify" } | { clearable: "allow-host"; host: string } | Record<string, never> {
+function userWayOut(blockers: EgressBlocker[]): { clearable: "declassify" } | ReturnType<typeof blockActionMetadata> | Record<string, never> {
   if (blockers.some((b) => b.clearable === "declassify")) return { clearable: "declassify" };
   const action = blockers.find((b) => b.action)?.action;
-  return action ? { clearable: action.kind, host: action.host } : {};
+  return action ? blockActionMetadata(action) : {};
 }
 
 // Render ONE response for a list of blockers. A single blocker reproduces the

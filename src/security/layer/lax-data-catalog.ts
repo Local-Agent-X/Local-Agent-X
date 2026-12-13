@@ -133,6 +133,9 @@ export const LAX_DATA_CATALOG: readonly LaxDataEntry[] = [
   // A mission's own autonomy profile lets its unattended runs act without
   // asking, and the mission tools refuse to grant one (cron/job-authority.ts).
   ...at("blocked", "holds your missions and the autonomy profile each one runs under when no one is watching", "cron/jobs.json"),
+  // Every command in it runs again at each launch, with no one asked
+  // (tools/kept-process-boot.ts); only the owner keeps a program running.
+  ...at("blocked", "holds the programs the app starts again every time it starts", "kept-processes.json"),
   // The repository the sync heartbeat pushes memory and chats to over git,
   // a channel the egress gate never sees.
   ...at("blocked", "decides where sync sends your memory and chats", "sync-config.json"),

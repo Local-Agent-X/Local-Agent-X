@@ -286,3 +286,29 @@ describe("a result the threat monitor withheld", () => {
     delete g.sendMessage;
   });
 });
+
+describe("a server on this PC that Local Agent X did not start", () => {
+  const PORT_BLOCK: ToolEvent[] = [
+    { type: "start", name: "http_request", toolCallId: "p", args: { url: "http://localhost:3210/" } },
+    { type: "end", name: "http_request", toolCallId: "p", status: "blocked", result: "[blocked, layer=\"security\", clearable=\"allow-local-port\"]\n...", metadata: { layer: "security", clearable: "allow-local-port", host: "localhost", port: "3210" } },
+  ];
+
+  it("the notice names the port, and Allow & retry grants it and asks the agent to retry", async () => {
+    const posts: Array<[string, unknown]> = [];
+    g.apiPost = async (path: string, body: unknown) => { posts.push([path, body]); return { ok: true }; };
+    const sent: string[] = [];
+    const input = document.createElement("textarea");
+    input.id = "msg-input";
+    document.body.appendChild(input);
+    g.sendMessage = () => { sent.push(input.value); };
+    const notice = render(PORT_BLOCK).querySelector(".kernel-block-notice")!;
+    expect(notice.textContent).toMatch(/Port 3210 on this PC runs a server Local Agent X did not start/);
+    const btn = notice.querySelector("button")!;
+    expect(btn.textContent).toBe("Allow port 3210 & retry");
+    btn.click();
+    await new Promise((r) => setTimeout(r, 0));
+    expect(posts).toEqual([["/api/security/egress", { allowLocalPort: "3210" }]]);
+    expect(sent).toEqual(["I allowed port 3210 on this PC as a local service. Retry the step that was blocked."]);
+    delete g.sendMessage;
+  });
+});

@@ -10,11 +10,35 @@ import { isAriActive, queryAuditLog, getAuditSummary, runBenchmarks } from "../a
 import { ThreatEngine } from "../threat/threat-engine.js";
 import { rotateAuthToken } from "../config.js";
 import { desktopBridgeAvailable, desktopRestartServer } from "../desktop-bridge.js";
+import { allowLocalServicePort, type SecurityLayer } from "../security/index.js";
 
 import { createLogger } from "../logger.js";
 const logger = createLogger("routes.security");
 
-export const handleSecurityRoutes: RouteHandler = async (method, url, req, res, ctx, role) => {
+/** One web-access change from the Settings panel or a block's notice: the
+ *  mode, a site or device on the allowlist, or (`allowLocalPort`) a port on
+ *  this machine the user lets the agent and the in-app browser reach. */
+function applyWebAccessChange(
+  ctx: Parameters<RouteHandler>[4],
+  body: Record<string, unknown>,
+): { egress: ReturnType<SecurityLayer["egress"]["snapshot"]>; localServicePorts?: string[] } | { error: string } {
+  let localServicePorts: string[] | undefined;
+  try {
+    if (body.mode !== undefined) {
+      if (body.mode !== "strict" && body.mode !== "permissive") return { error: "mode must be: strict or permissive" };
+      ctx.security.egress.setMode(body.mode);
+    }
+    if (typeof body.allow === "string") ctx.security.egress.allow(body.allow);
+    if (typeof body.remove === "string") ctx.security.egress.remove(body.remove);
+    if (Array.isArray(body.allowlist)) ctx.security.egress.setAllowlist(body.allowlist.map(String));
+    if (typeof body.allowLocalPort === "string" || typeof body.allowLocalPort === "number") localServicePorts = allowLocalServicePort(body.allowLocalPort);
+  } catch (e) {
+    return { error: (e as Error).message };
+  }
+  return { egress: ctx.security.egress.snapshot(), ...(localServicePorts ? { localServicePorts } : {}) };
+}
+
+export const handleSecurityRoutes: RouteHandler =async (method, url, req, res, ctx, role) => {
   const json = (status: number, data: unknown) => jsonResponse(res, status, data, req);
 
   if (method === "GET" && url.pathname === "/api/security/dashboard") {
@@ -87,21 +111,11 @@ export const handleSecurityRoutes: RouteHandler = async (method, url, req, res, 
   if (method === "POST" && url.pathname === "/api/security/egress") {
     if (role !== "operator" && role !== "user") { json(403, { error: "Changing web access requires operator or user role" }); return true; }
     const body = await safeParseBody(req); if (body === null) { json(400, { error: "Invalid JSON" }); return true; }
-    try {
-      if (body.mode !== undefined) {
-        if (body.mode !== "strict" && body.mode !== "permissive") { json(400, { error: "mode must be: strict or permissive" }); return true; }
-        ctx.security.egress.setMode(body.mode);
-      }
-      if (typeof body.allow === "string") ctx.security.egress.allow(body.allow);
-      if (typeof body.remove === "string") ctx.security.egress.remove(body.remove);
-      if (Array.isArray(body.allowlist)) ctx.security.egress.setAllowlist(body.allowlist.map(String));
-    } catch (e) {
-      json(400, { error: (e as Error).message }); return true;
-    }
-    const egress = ctx.security.egress.snapshot();
-    logger.info(`[security] web access: mode=${egress.mode} allowlist=${egress.allowlist.length} hosts (${role})`);
-    ctx.broadcastAll({ type: "settings_changed", settings: { egress } });
-    json(200, { ok: true, ...egress }); return true;
+    const changed = applyWebAccessChange(ctx, body);
+    if ("error" in changed) { json(400, changed); return true; }
+    logger.info(`[security] web access: mode=${changed.egress.mode} allowlist=${changed.egress.allowlist.length} hosts${changed.localServicePorts ? `, local service ports ${changed.localServicePorts.join(",")}` : ""} (${role})`);
+    ctx.broadcastAll({ type: "settings_changed", settings: { egress: changed.egress, ...(changed.localServicePorts ? { localServicePorts: changed.localServicePorts } : {}) } });
+    json(200, { ok: true, ...changed.egress, ...(changed.localServicePorts ? { localServicePorts: changed.localServicePorts } : {}) }); return true;
   }
 
   // The operator credential: the token the app's own UI authenticates with

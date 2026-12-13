@@ -21,7 +21,7 @@ import { resolveAndPinHost } from "./network-dns.js";
 export { resolveAndPinHost } from "./network-dns.js";
 import { manualRuntimeHostPorts, liveLocalServicePorts, isReservedLoopbackPort, reservedLoopbackPortRefusal } from "./security-config.js";
 import { isAgentOriginPort } from "./agent-origin-port.js";
-import { isThisMachineHost, loopbackServiceReachable } from "./loopback-grant.js";
+import { allowLocalPortAction, isThisMachineHost, loopbackServiceReachable } from "./loopback-grant.js";
 import { endpointHostPort } from "../../local-runtimes/admission.js";
 import { isLocalOnlyMode, isLoopbackUrl, LOCAL_ONLY_BLOCK_MESSAGE } from "../../local-only-policy.js";
 import { isCloudMetadataHost, localNetworkDecision } from "./local-network-grant.js";
@@ -54,6 +54,13 @@ export function pageEgressPolicyUrl(url: string): string {
   if (url.startsWith("wss:")) return `https:${url.slice(4)}`;
   if (url.startsWith("ws:")) return `http:${url.slice(3)}`;
   return url;
+}
+
+/** A refused port on this machine carries the user's way out: allow the port
+ *  (loopback-grant.ts allowLocalPortAction). Nothing for any other host. */
+function thisMachinePortWayOut(host: string, port: string): { action: BlockAction } | Record<string, never> {
+  const action = allowLocalPortAction(host, port);
+  return action ? { action } : {};
 }
 
 export function evaluateWebFetch(
@@ -137,7 +144,7 @@ export function evaluateWebFetch(
   // EVERY loopback port reachable by name, since a name is neither a dotted-quad
   // nor an encoded IP and would sail through to the permissive egress default.
   if (LOOPBACK_HOSTNAMES.has(host)) {
-    return { allowed: false, reason: `Blocked: ${host}${parsed.port ? ":" + parsed.port : ""} is a loopback port that is neither this agent's own server nor a registered local service. ${LOOPBACK_WAY_OUT}`, userHint: USER_HINTS.network, recovery: LOCAL_SERVICE_RECOVERY };
+    return { allowed: false, reason: `Blocked: ${host}${parsed.port ? ":" + parsed.port : ""} is a loopback port that is neither this agent's own server nor a registered local service. ${LOOPBACK_WAY_OUT}`, userHint: USER_HINTS.network, recovery: LOCAL_SERVICE_RECOVERY, ...thisMachinePortWayOut(host, parsed.port) };
   }
 
   // Check blocked hostnames
@@ -153,7 +160,7 @@ export function evaluateWebFetch(
   // IPv4 — strict decimal only; octal (0177.0.0.1) and hex (0x7f.0.0.1) are blocked
   if (/^\d+\.\d+\.\d+\.\d+$/.test(host) || /^0x[0-9a-f]/i.test(host) || /^0[0-7]+\./.test(host)) {
     if (isPrivateIPv4(host) && !operatorNamed) {
-      return { allowed: false, reason: `Blocked: ${host} is a private/reserved IPv4 address. ${PRIVATE_ADDRESS_WAY_OUT}`, userHint: USER_HINTS.network, recovery: LOCAL_SERVICE_RECOVERY };
+      return { allowed: false, reason: `Blocked: ${host} is a private/reserved IPv4 address. ${PRIVATE_ADDRESS_WAY_OUT}`, userHint: USER_HINTS.network, recovery: LOCAL_SERVICE_RECOVERY, ...thisMachinePortWayOut(host, parsed.port) };
     }
   }
   // Block hex integer IPs (e.g., 0x7f000001 = 127.0.0.1)
@@ -172,7 +179,7 @@ export function evaluateWebFetch(
       return { allowed: false, reason: `Blocked: malformed IPv6 address brackets in ${host}`, userHint: USER_HINTS.network };
     }
     if (isPrivateIPv6(cleanHost) && !operatorNamed) {
-      return { allowed: false, reason: `Blocked: ${host} is a private/reserved IPv6 address. ${PRIVATE_ADDRESS_WAY_OUT}`, userHint: USER_HINTS.network, recovery: LOCAL_SERVICE_RECOVERY };
+      return { allowed: false, reason: `Blocked: ${host} is a private/reserved IPv6 address. ${PRIVATE_ADDRESS_WAY_OUT}`, userHint: USER_HINTS.network, recovery: LOCAL_SERVICE_RECOVERY, ...thisMachinePortWayOut(cleanHost, parsed.port) };
     }
   }
 

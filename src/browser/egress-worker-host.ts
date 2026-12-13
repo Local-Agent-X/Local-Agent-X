@@ -167,7 +167,7 @@ function spawnWorker(st: HostState): void {
 			logger.info(`[egress-worker-host] egress worker ready on ${msg.pipeName}`);
 			st.onEndpoint(msg.pipeName);
 		} else if (msg.kind === "deny") {
-			recordEgressDeny(msg.url, msg.viewId, msg.reason, msg.recovery);
+			recordEgressDeny(msg.url, msg.viewId, msg.reason, msg.recovery, msg.action);
 		} else if (msg.kind === "allow-clear") {
 			clearEgressDeny(msg.url, msg.viewId);
 		} else if (msg.kind === "canary") {

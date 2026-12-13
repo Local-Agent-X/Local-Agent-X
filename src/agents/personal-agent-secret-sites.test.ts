@@ -29,6 +29,7 @@ const SITES: Record<string, { how: How; why: string }> = {
   "src/tools/shell-secret-env.ts": { how: "behind", why: "resolves secret_env values for a call secretEnvGate already let through" },
   "src/tools/shell-tool.ts": { how: "behind", why: "bash: its secret_env passed secretEnvGate" },
   "src/tools/process-tools-defs.ts": { how: "behind", why: "process_start / process_restart: their secret_env passed secretEnvGate" },
+  "src/tools/kept-process-boot.ts": { how: "behind", why: "starts a kept program again at launch with the secret_env names its process_start call kept, which passed secretEnvGate on that call; it reads no other name" },
   "src/tools/email-config.ts": { how: "behind", why: "the mail credentials' one reader, reached from an agent only through the mail tools below" },
   "src/tools/email-send-tool.ts": { how: "tool", why: "a mail tool: held only with the email connector on" },
   // Every mail tool reaches its mailbox's credentials through this one file.

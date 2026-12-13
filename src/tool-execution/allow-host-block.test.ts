@@ -11,7 +11,7 @@ import type { ChatCompletionMessageParam } from "openai/resources/chat/completio
 import { SecurityLayer } from "../security/index.js";
 import { assertToolCallAllowed, ToolBlocked } from "./pre-dispatch.js";
 import { enforcePolicyPhase } from "./enforce-policy.js";
-import { blockRecordOf } from "./tool-message-carry.js";
+import { blockRecordOf, toolMessage, toolMessageResult } from "./tool-message-carry.js";
 import { startAriKernel, stopAriKernel } from "../ari-kernel/lifecycle.js";
 import type { ToolCallContext } from "./context.js";
 
@@ -115,5 +115,19 @@ describe("strict web access refusals carry the allow-host action", () => {
     expect(ctx.result?.metadata?.clearable).toBe("allow-host");
     expect(ctx.result?.metadata?.host).toBe("api.other.example");
     expect(blockRecordOf(ctx.result!)?.notice).toBe("allow-host-card");
+  });
+});
+
+describe("a refused port on this machine carries the allow-local-port action", () => {
+  it("the block's metadata, its durable record and the rebuilt result name the port", async () => {
+    await startAriKernel(join(laxDir, "ari-audit.db"), "workspace-assistant", true);
+    const ctx = makeCtx("http_request", { url: "http://127.0.0.1:3210/", method: "GET" });
+    await enforcePolicyPhase(ctx);
+    expect(ctx.allowed).toBe(false);
+    expect(ctx.result?.metadata).toMatchObject({ clearable: "allow-local-port", host: "127.0.0.1", port: "3210" });
+    const record = blockRecordOf(ctx.result!);
+    expect(record).toMatchObject({ clearable: "allow-local-port", host: "127.0.0.1", port: "3210", notice: "allow-local-port-card" });
+    const message = toolMessage("1", ctx.result!);
+    expect(toolMessageResult(message).metadata).toMatchObject({ clearable: "allow-local-port", port: "3210" });
   });
 });

@@ -41,6 +41,16 @@ function isAllowHostBlock(metadata) {
 }
 
 /**
+ * A refused port on this PC (a server LAX did not start: one the agent opened
+ * in its own window, or one the user runs) the USER can allow as a local
+ * service (`metadata.clearable === 'allow-local-port'`, with the port).
+ */
+function isAllowLocalPortBlock(metadata) {
+  const md = metadata || {};
+  return md.clearable === 'allow-local-port' && /^\d{1,5}$/.test(String(md.port || ''));
+}
+
+/**
  * Is this a result the threat monitor withheld that the USER can let through?
  * The policy layer says so (`metadata.clearable === 'threat-consent'`); the
  * button sends the same `/approve` a person could type, so one server path
@@ -70,7 +80,7 @@ function isDeclassifiable(metadata) {
  */
 function isKernelBlockNotice(metadata) {
   const md = metadata || {};
-  if (isDeclassifiable(md) || isAllowHostBlock(md) || isThreatConsentBlock(md)) return true;
+  if (isDeclassifiable(md) || isAllowHostBlock(md) || isAllowLocalPortBlock(md) || isThreatConsentBlock(md)) return true;
   if (md.layer === 'arikernel' || md.layer === 'quarantine-notice') return true;
   if (Array.isArray(md.layers) && md.layers.includes('arikernel')) return true;
   return !!md.quarantine;
@@ -128,6 +138,9 @@ function renderKernelBlockNotice(endEvt, sessionId) {
   } else if (isAllowHostBlock(md)) {
     text = 'Web access: ' + md.host + ' is not on your allowed sites and devices, so the call was refused. '
       + 'Allowing it adds it to Settings → Security → Web access and the agent retries.';
+  } else if (isAllowLocalPortBlock(md)) {
+    text = 'Port ' + md.port + ' on this PC runs a server Local Agent X did not start, so the call was refused. '
+      + 'Allow it if it is yours: it joins your local services in Settings → Security and the agent retries.';
   } else if (isThreatConsentBlock(md)) {
     text = 'The threat monitor withheld the result of ' + ((endEvt && endEvt.name) || 'a call')
       + ' (it had already run). If this is what you asked for, approve it: the agent retries, and the same kind of call is let through for 30 minutes.';
@@ -152,6 +165,7 @@ function renderKernelBlockNotice(endEvt, sessionId) {
   }
   el.innerHTML = '<span class="kernel-block-text">' + esc(text) + '</span>';
   if (isAllowHostBlock(md)) appendAllowHostAction(el, md.host);
+  else if (isAllowLocalPortBlock(md)) appendAllowLocalPortAction(el, String(md.port));
   else if (isDeclassifiable(md)) appendDeclassifyAction(el, sessionId);
   else if (isThreatConsentBlock(md)) appendThreatConsentAction(el);
   return el;
@@ -222,6 +236,28 @@ function appendAllowHostAction(card, host) {
   el.appendChild(spacer);
   el.appendChild(btn);
   card.appendChild(el);
+}
+
+function appendAllowLocalPortAction(card, port) {
+  if (!card || !port || card.querySelector('.allow-local-port-action')) return;
+  const btn = document.createElement('button');
+  btn.className = 'chip-action allow-local-port-action';
+  btn.textContent = 'Allow port ' + port + ' & retry';
+  btn.style.cssText = 'margin-top:.4rem;padding:.2rem .6rem;border:1px solid var(--border,#3a3a3a);border-radius:.3rem;background:transparent;color:inherit;font:inherit;cursor:pointer';
+  btn.addEventListener('click', () => {
+    btn.disabled = true; btn.textContent = '…';
+    apiPost('/api/security/egress', { allowLocalPort: port }).then(j => {
+      if (!j || j.ok !== true) throw new Error(j && j.error ? j.error : 'allow failed');
+      btn.textContent = '✓ Allowed';
+      const input = document.getElementById('msg-input');
+      if (input && typeof window.sendMessage === 'function') {
+        input.value = 'I allowed port ' + port + ' on this PC as a local service. Retry the step that was blocked.';
+        window.sendMessage();
+      }
+      markBlockCleared(card);
+    }).catch(() => { btn.textContent = '✗ Failed — add the port in Settings → Security'; btn.disabled = false; });
+  });
+  card.appendChild(btn);
 }
 
 function appendThreatConsentAction(card) {

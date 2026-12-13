@@ -176,7 +176,7 @@ export const PROVIDERS: Record<ProviderId, ProviderMeta> = {
     // gpt-5-pro, gpt-5.5-pro) are Responses-API-only per their model pages, so
     // they are priced but not offered — the chat adapter cannot drive them.
     models: [
-      "gpt-6.2-sol", "gpt-6.2-astra", "gpt-6.2-astra-law", "gpt-6-astra-law", "gpt-6-rosalind",
+      "gpt-6.3-astra", "gpt-6.2-sol", "gpt-6.2-astra", "gpt-6.2-astra-law", "gpt-6-astra-law", "gpt-6-rosalind",
       "gpt-6.1-sol", "gpt-6-astra", "gpt-6-sol", "gpt-6-luna", "gpt-5.6-sol", "gpt-5.6-terra", "gpt-5.6-luna",
       "gpt-5.4-nano", "gpt-5.2", "gpt-5.1", "gpt-5", "gpt-5-mini", "gpt-5-nano", "gpt-4o", "gpt-4o-mini", "o3-pro",
     ],
@@ -197,12 +197,13 @@ export const PROVIDERS: Record<ProviderId, ProviderMeta> = {
     label: "OpenAI Codex",
     // What a ChatGPT plan serves, as its /models lists it (2026-10-26; the
     // gpt-6.2 pair and the -law / rosalind variants added 2026-11-23 from
-    // OpenAI's pricing page, which lists them for ChatGPT too); the
+    // OpenAI's pricing page, which lists them for ChatGPT too; gpt-6.3-astra
+    // added 2026-12-13, released 2026-12-11 to ChatGPT, Codex and the API); the
     // runtime catalog (model-catalog.ts) tracks changes between releases.
     // gpt-5.5, gpt-5.4 and gpt-5.4-mini are refused on a plan ("not supported
     // when using Codex with a ChatGPT account").
     models: [
-      "gpt-6.2-sol", "gpt-6.2-astra", "gpt-6.2-astra-law", "gpt-6-astra-law", "gpt-6-rosalind",
+      "gpt-6.3-astra", "gpt-6.2-sol", "gpt-6.2-astra", "gpt-6.2-astra-law", "gpt-6-astra-law", "gpt-6-rosalind",
       "gpt-6.1-sol", "gpt-6-astra", "gpt-6-sol", "gpt-6-luna", "gpt-5.6-sol", "gpt-5.6-terra", "gpt-5.6-luna",
     ],
     defaultModel: "gpt-6.2-sol",

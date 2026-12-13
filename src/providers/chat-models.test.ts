@@ -11,6 +11,8 @@ import { describe, it, expect } from "vitest";
 import { readFileSync } from "node:fs";
 import { PROVIDERS, chatModelsFor, providerRegistryView } from "./registry.js";
 import type { ProviderId } from "./provider-ids.js";
+import { PRICING } from "../pricing/model-prices.js";
+import { effectiveContextWindow } from "../context-manager/effective-window.js";
 
 describe("chatModelsFor — picker list derived from the registry", () => {
   it("returns the full model list for a provider with no exclusions", () => {
@@ -25,6 +27,14 @@ describe("chatModelsFor — picker list derived from the registry", () => {
     expect(PROVIDERS.xai.models).toContain("grok-4.20-multi-agent-0309");
     expect(chatModelsFor("xai")).not.toContain("grok-4.20-multi-agent-0309");
     expect(chatModelsFor("xai")).toContain("grok-4.5");
+  });
+
+  // gpt-6.3-astra shipped 2026-12-11 to the API and ChatGPT plans alike: both
+  // OpenAI lanes offer it, priced and windowed like gpt-6.2-astra.
+  it.each(["openai", "codex"] as const)("%s offers gpt-6.3-astra, priced and windowed", (id) => {
+    expect(chatModelsFor(id)).toContain("gpt-6.3-astra");
+    expect(PRICING["gpt-6.3-astra"]).toEqual({ input: 8, output: 40, cacheRead: 0.05 });
+    expect(effectiveContextWindow("gpt-6.3-astra")).toBe(922_000);
   });
 
   it("never hands back the registry's own array to mutate", () => {

@@ -71,6 +71,9 @@ export const PRICING: Record<string, ModelPricing> = {
   // tiered shape, tracked separately.
   // gpt-6.2 pair and domain variants: developers.openai.com/api/docs/pricing
   // via LiteLLM, read 2026-11-23 (cached in $0.10 / $0.40 / $1).
+  // gpt-6.3-astra: its model page, read 2026-12-13: $8 in / $0.40 cached / $40
+  // out, unchanged from gpt-6.2-astra (>272K prompts bill $16 / $60, not modelled).
+  "gpt-6.3-astra": { input: 8, output: 40, cacheRead: 0.05 },
   "gpt-6.2-astra-law": { input: 8, output: 40, cacheRead: 0.05 },
   "gpt-6.2-astra": { input: 8, output: 40, cacheRead: 0.05 },
   "gpt-6.2-sol": { input: 2, output: 10, cacheRead: 0.05 },

@@ -25,6 +25,9 @@ const MODEL_CONTEXTS: Record<string, number> = {
   // minus the 128,000 output reservation, the same on every one of them.
   // gpt-6.2 and the -law / rosalind variants: same 1,050,000 / 128,000 page
   // figures (LiteLLM 922,000 input, 2026-11-23), not yet probed live.
+  // gpt-6.3-astra: its model page, read 2026-12-13, says "1,050,000 context
+  // window", "Maximum input tokens: 922,000", 128,000 max output; not probed live.
+  "gpt-6.3-astra": 922_000,
   "gpt-6.2-astra-law": 922_000,
   "gpt-6.2-astra": 922_000,
   "gpt-6.2-sol": 922_000,

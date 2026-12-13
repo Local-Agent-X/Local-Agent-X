@@ -390,13 +390,43 @@ describe("durable worktree recovery", () => {
     expect(existsSync(join(path, "work.txt"))).toBe(true);
   });
 
-  it("preserves identity drift instead of trusting a stale record", async () => {
+  // A record that no longer matches what git shows is never trusted or
+  // adopted; the folder is judged from facts instead (worktree-unowned.ts).
+  it("never adopts a drifted record; a clean drift whose commits are on a branch goes, the branch stays", async () => {
     const f = fixture("drift");
     run(f.path, ["checkout", "-b", "agent/other"]);
+    writeFileSync(join(f.path, "drift.txt"), "drift\n");
+    run(f.path, ["add", "drift.txt"]);
+    run(f.path, ["commit", "-m", "drift work"]);
+    const tip = run(f.path, ["rev-parse", "HEAD"]).trim();
 
     const result = await reconcileWorktreeBase(f.base, () => false);
 
-    expect(result).toEqual([expect.objectContaining({ disposition: "ambiguous" })]);
+    expect(result).toEqual([expect.objectContaining({ disposition: "disposable" })]);
+    expect(pendingRecoveredWorktrees.has("drift")).toBe(false);
+    expect(existsSync(f.path)).toBe(false);
+    expect(run(f.repo, ["rev-parse", "agent/other"]).trim()).toBe(tip);
+  });
+
+  it("keeps a drifted worktree with uncommitted work, without adopting it", async () => {
+    const f = fixture("drift-dirty");
+    run(f.path, ["checkout", "-b", "agent/other-dirty"]);
+    writeFileSync(join(f.path, "unsaved.txt"), "unsaved\n");
+
+    const result = await reconcileWorktreeBase(f.base, () => false);
+
+    expect(result).toEqual([expect.objectContaining({ disposition: "ambiguous", reason: expect.stringContaining("uncommitted") })]);
+    expect(pendingRecoveredWorktrees.has("drift-dirty")).toBe(false);
+    expect(readFileSync(join(f.path, "unsaved.txt"), "utf-8")).toBe("unsaved\n");
+  });
+
+  it("leaves a drifted worktree alone while its recorded owner still runs", async () => {
+    const f = fixture("drift-live");
+    run(f.path, ["checkout", "-b", "agent/other-live"]);
+
+    const result = await reconcileWorktreeBase(f.base, () => true);
+
+    expect(result).toEqual([expect.objectContaining({ disposition: "ambiguous", reason: expect.stringContaining("still running") })]);
     expect(existsSync(f.path)).toBe(true);
   });
 

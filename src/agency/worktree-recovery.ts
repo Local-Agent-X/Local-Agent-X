@@ -1,10 +1,7 @@
 /** Durable ownership and boot recovery for canonical agent worktrees. */
 
 import { createHash, randomUUID } from "node:crypto";
-import {
-  closeSync, existsSync, fsyncSync, linkSync, lstatSync, mkdirSync, openSync,
-  readdirSync, readFileSync, realpathSync, renameSync, statSync, unlinkSync, writeFileSync,
-} from "node:fs";
+import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, unlinkSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 
 import { atomicWriteFileSync } from "../util/json-store.js";
@@ -15,6 +12,8 @@ import {
 import { unlinkAllShallowReparsePoints } from "./worktree-junctions.js";
 import { commonGitDirFromFiles } from "./git-common-dir.js";
 import { reapAppOwnWorktrees, reapWorktreeRemnants } from "./worktree-boot-sweep.js";
+import { acquireClaimLock, type IncarnationProbe, type RecoveryTestHooks } from "./worktree-claim-lock.js";
+import { judgeUnownedWorktree } from "./worktree-unowned.js";
 import { currentProcessIncarnation, processIncarnationIsLive } from "../persistence/process-incarnation.js";
 import { isSelfEditLockHeldByLiveProcess } from "../self-edit/global-lock.js";
 
@@ -33,13 +32,6 @@ interface OwnershipRecord {
   createdAt: string;
 }
 
-interface ClaimLease {
-  pid: number;
-  incarnation: string;
-  token: string;
-  createdAt: string;
-}
-
 interface GitWorktree { path: string; branch?: string; detached: boolean }
 
 export type RecoveryDisposition = "live" | "recoverable" | "disposable" | "ambiguous";
@@ -50,10 +42,6 @@ export interface WorktreeRecoveryResult {
   reason: string;
 }
 
-type IncarnationProbe = (pid: number, incarnation: string) => boolean;
-export interface RecoveryTestHooks {
-  beforeStaleRename?: (claimPath: string) => void;
-}
 
 function canonical(path: string): string {
   let value: string;
@@ -177,100 +165,6 @@ export function forgetWorktreeOwnership(entry: WorktreeEntry): void {
   try { unlinkSync(worktreeOwnershipRecordPath(entry.path)); } catch { /* absent or newer owner */ }
 }
 
-function validLease(value: unknown): value is ClaimLease {
-  if (!value || typeof value !== "object") return false;
-  const v = value as Record<string, unknown>;
-  return Number.isInteger(v.pid) && (v.pid as number) > 0
-    && typeof v.incarnation === "string" && typeof v.token === "string"
-    && typeof v.createdAt === "string";
-}
-
-function readLease(path: string): ClaimLease | null {
-  try {
-    const value: unknown = JSON.parse(readFileSync(path, "utf-8"));
-    return validLease(value) ? value : null;
-  } catch { return null; }
-}
-
-interface ClaimSnapshot { raw: string; lease: ClaimLease | null }
-
-function readClaimSnapshot(path: string): ClaimSnapshot | null {
-  try {
-    const raw = readFileSync(path, "utf-8");
-    let value: unknown = null;
-    try { value = JSON.parse(raw); } catch { /* malformed prior crash claim */ }
-    return { raw, lease: validLease(value) ? value : null };
-  } catch { return null; }
-}
-
-function cleanupOrphanClaimCandidates(path: string): void {
-  const prefix = `${basename(path)}.candidate-`;
-  const cutoff = Date.now() - 24 * 60 * 60_000;
-  try {
-    for (const name of readdirSync(dirname(path))) {
-      if (!name.startsWith(prefix)) continue;
-      const candidate = join(dirname(path), name);
-      if (statSync(candidate).mtimeMs < cutoff) try { unlinkSync(candidate); } catch { /* live writer */ }
-    }
-  } catch { /* candidate cleanup never decides ownership */ }
-}
-
-interface ClaimLock {
-  owns: () => boolean;
-  release: () => void;
-}
-
-function acquireClaimLock(
-  wtPath: string, probe: IncarnationProbe, hooks?: RecoveryTestHooks,
-): ClaimLock | null {
-  const path = worktreeOwnershipRecordPath(wtPath) + ".claim";
-  const token = randomUUID();
-  const lease: ClaimLease = {
-    pid: process.pid, incarnation: currentProcessIncarnation(), token,
-    createdAt: new Date().toISOString(),
-  };
-  cleanupOrphanClaimCandidates(path);
-  const candidate = `${path}.candidate-${token}`;
-  try {
-    const fd = openSync(candidate, "wx", 0o600);
-    try {
-      writeFileSync(fd, JSON.stringify(lease));
-      fsyncSync(fd);
-    } finally { closeSync(fd); }
-  } catch { return null; }
-  for (let attempt = 0; attempt < 3; attempt++) {
-    try {
-      linkSync(candidate, path);
-      try { unlinkSync(candidate); } catch { /* published claim remains valid */ }
-      const owns = () => readLease(path)?.token === token;
-      return { owns, release: () => {
-        if (readLease(path)?.token === token) try { unlinkSync(path); } catch { /* newer lease */ }
-      } };
-    } catch {
-      const existing = readClaimSnapshot(path);
-      if (existing?.lease && probe(existing.lease.pid, existing.lease.incarnation)) {
-        try { unlinkSync(candidate); } catch { /* private candidate */ }
-        return null;
-      }
-      const stale = `${path}.stale-${randomUUID()}`;
-      hooks?.beforeStaleRename?.(path);
-      try { renameSync(path, stale); } catch { continue; }
-      const moved = readClaimSnapshot(stale);
-      if (!existing || !moved || existing.raw !== moved.raw) {
-        try { renameSync(stale, path); } catch { /* preserve moved claimant lease */ }
-        try { unlinkSync(candidate); } catch { /* private candidate */ }
-        return null;
-      }
-      try { unlinkSync(stale); } catch {
-        try { unlinkSync(candidate); } catch { /* private candidate */ }
-        return null;
-      }
-    }
-  }
-  try { unlinkSync(candidate); } catch { /* private candidate */ }
-  return null;
-}
-
 async function branchIsMerged(record: OwnershipRecord): Promise<boolean> {
   try { await gitAsync(["merge-base", "--is-ancestor", record.branch, record.baseBranch], record.repoRoot); return true; }
   catch { return false; }
@@ -295,14 +189,15 @@ async function classifyDirectory(
   name: string, wtPath: string, base: string, probe: IncarnationProbe,
   hooks?: RecoveryTestHooks,
 ): Promise<WorktreeRecoveryResult> {
+  // No live record that matches what git shows: judged from facts about the folder (worktree-unowned.ts).
+  const unowned = async (record: OwnershipRecord | null): Promise<WorktreeRecoveryResult> => (
+    { name, path: wtPath, ...await judgeUnownedWorktree(wtPath, !!record && probe(record.ownerPid, record.ownerIncarnation)) });
   let worktrees: GitWorktree[];
   try { worktrees = parseWorktreeList(await gitAsync(["worktree", "list", "--porcelain", "-z"], wtPath)); }
-  catch { return { name, path: wtPath, disposition: "ambiguous", reason: "not a verifiable git worktree" }; }
+  catch { return unowned(readRecord(wtPath)); }
   const actual = worktrees.find(w => canonical(w.path) === canonical(wtPath));
   const record = readRecord(wtPath);
-  if (!actual || !record || !identityMatches(record, actual) || record.name !== name) {
-    return { name, path: wtPath, disposition: "ambiguous", reason: "durable identity missing or mismatched" };
-  }
+  if (!actual || !record || !identityMatches(record, actual) || record.name !== name) return unowned(record);
   if (probe(record.ownerPid, record.ownerIncarnation)) {
     return { name, path: wtPath, disposition: "live", reason: `owned by live process ${record.ownerIncarnation}` };
   }
@@ -320,7 +215,7 @@ async function classifyDirectory(
   if (pendingRecoveredWorktrees.has(name)) {
     return { name, path: wtPath, disposition: "ambiguous", reason: "duplicate recovery identity; work preserved" };
   }
-  const claim = acquireClaimLock(wtPath, probe, hooks);
+  const claim = acquireClaimLock(worktreeOwnershipRecordPath(wtPath), probe, hooks);
   if (!claim) return { name, path: wtPath, disposition: "ambiguous", reason: "ownership claim is contested" };
   try {
     if (!claim.owns()) {

@@ -193,6 +193,22 @@ export function inboxServeAppRequestAnswered(requestId: string): void {
   resolveInboxWhere((item) => item.key === serveAppKey(requestId));
 }
 
+/**
+ * A folder in the app's worktree base that the boot sweep kept because
+ * removing it could lose work (src/agency/worktree-unowned.ts). Informational:
+ * keyed by the folder, so the same folder kept for the same reason is not
+ * raised again, and a new reason raises it anew.
+ */
+export function inboxWorktreeKept(k: { path: string; reason: string }): boolean {
+  return postToInbox({
+    kind: "notice",
+    title: "A leftover work folder was kept",
+    body: `${k.path} was left behind by an earlier run, and it was kept because ${k.reason}. Copy or merge what you need from it, then delete the folder; nothing else will remove it.`,
+    needsYou: false,
+    key: `worktree-kept:${k.path}`,
+  }) !== null;
+}
+
 export function inboxUserNotice(n: { id: string; text: string }): boolean {
   return postToInbox({ kind: "notice", title: n.text, body: "", needsYou: false, key: `notice:${n.id}` }) !== null;
 }

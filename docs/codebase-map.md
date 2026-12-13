@@ -13,7 +13,7 @@ code lines (comments and blank lines are free; tiers, not raw counts, so trivial
 *Oversized*: non-test files over 350 code lines and functions (`file#function`) over 100 of
 their own — the source-hygiene caps; each is held at its size in `.code-size-ratchet`.
 
-**Totals:** 84 top-level dirs · 84 live · 0 with no live importer · 2510 non-test source files · 49 oversized · 303 nearing the size cap.
+**Totals:** 84 top-level dirs · 84 live · 0 with no live importer · 2512 non-test source files · 49 oversized · 302 nearing the size cap.
 
 ## Live directories (by how wired-in they are)
 
@@ -30,7 +30,7 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/providers/` | 91 | 31 | L | 1 |
 | `src/memory/` | 79 | 168 | XL | 1 |
 | `src/data-lineage/` | 70 | 12 | L |  |
-| `src/agency/` | 61 | 53 | XL |  |
+| `src/agency/` | 61 | 55 | XL |  |
 | `src/browser/` | 60 | 101 | XL | 4 |
 | `src/chat-ws/` | 60 | 25 | L |  |
 | `src/tool-policy/` | 53 | 22 | L |  |
@@ -38,8 +38,8 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/agent-store/` | 46 | 8 | M | 1 |
 | `src/threat/` | 43 | 13 | L |  |
 | `src/auth/` | 40 | 14 | L |  |
+| `src/inbox/` | 36 | 9 | M |  |
 | `src/broker-transport/` | 35 | 56 | XL | 1 |
-| `src/inbox/` | 35 | 9 | M |  |
 | `src/agents/` | 34 | 43 | XL |  |
 | `src/autonomy/` | 32 | 7 | M |  |
 | `src/context-manager/` | 32 | 19 | M |  |
@@ -53,9 +53,9 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/desktop-contract/` | 25 | 12 | M |  |
 | `src/net/` | 25 | 13 | L |  |
 | `src/cron/` | 22 | 15 | L |  |
+| `src/persistence/` | 21 | 3 | M |  |
 | `src/voice/` | 21 | 83 | XL | 1 |
 | `src/integrations/` | 20 | 31 | L |  |
-| `src/persistence/` | 20 | 3 | M |  |
 | `src/orchestrator/` | 19 | 24 | L |  |
 | `src/self-edit/` | 19 | 20 | L | 1 |
 | `src/cognition/` | 17 | 34 | XL |  |
@@ -320,7 +320,6 @@ In the warning band (a file over 280 code lines, a function over 60 of its own),
 sizes in tens. Before adding to one, find the job that grew and move it to a module named after that
 job. Comments are free: never cut them to fit.
 
-- `src/agency/worktree-recovery.ts` — 350+ code lines (cap 350)
 - `src/plugin-system.ts` — 350+ code lines (cap 350)
 - `src/agency/worktree-lifecycle.ts` — 340+ code lines (cap 350)
 - `src/canonical-loop/checkpoint.ts` — 340+ code lines (cap 350)

@@ -4,6 +4,7 @@ import { dirname, join } from "node:path";
 import { createLogger } from "../logger.js";
 import { sessionLogIsAhead } from "./session-log-ahead.js";
 import { erasedSessions, isErasedCopy } from "./session-tombstones.js";
+import { warnFirstTime } from "./skip-notice.js";
 
 const logger = createLogger("sync.push-sessions");
 
@@ -71,7 +72,7 @@ export async function pushSessions(dataDir: string, syncDir: string): Promise<vo
     // every push fails, commits strand, and the whole sync wedges. One
     // pathological file must never be able to brick all of sync — skip it.
     if (st.size > MAX_SESSION_SYNC_BYTES) {
-      logger.warn(`[sync] skipping oversized session ${f} (${(st.size / 1048576).toFixed(0)} MB > ${MAX_SESSION_SYNC_BYTES / 1048576} MB cap)`);
+      warnFirstTime(logger, `oversized:${f}:${st.size}`, `[sync] skipping oversized session ${f} (${(st.size / 1048576).toFixed(0)} MB > ${MAX_SESSION_SYNC_BYTES / 1048576} MB cap)`);
       continue;
     }
     // A copy of a chat erased on any machine stays out of the mirror (session-tombstones.ts).

@@ -5,6 +5,7 @@ import { extname, join, relative, resolve } from "node:path";
 import { createLogger } from "../logger.js";
 import { MAX_FILE_SIZE, SKIP_DIRS, SYNC_EXTENSIONS } from "./constants.js";
 import { isEngineStateEntry } from "../auto-build/engine-state-files.js";
+import { warnFirstTime } from "./skip-notice.js";
 
 const logger = createLogger("sync.mirror");
 
@@ -35,6 +36,7 @@ export async function mirrorDir(
 ): Promise<void> {
   await mkdir(dest, { recursive: true });
   const srcEntries = new Set<string>();
+  const tooLong: string[] = [];
 
   for (const entry of await readdir(src)) {
     const srcPath = join(src, entry);
@@ -45,7 +47,7 @@ export async function mirrorDir(
     const st = await lstat(srcPath);
     if (st.isSymbolicLink() || isEngineStateEntry(entry, st.isDirectory())) continue;
     if (destPath.length > MAX_DEST_PATH) {
-      logger.warn(`[sync] skipping ${srcPath}: dest path ${destPath.length} chars exceeds git-safe limit ${MAX_DEST_PATH}`);
+      tooLong.push(entry);
       continue;
     }
     if (st.isDirectory()) {
@@ -58,6 +60,11 @@ export async function mirrorDir(
         await writeFile(destPath, await readFile(srcPath));
       }
     }
+  }
+  if (tooLong.length > 0) {
+    // Said once per folder, not once per file on every cycle (skip-notice.ts).
+    const sample = tooLong.slice(0, 3).join(", ");
+    warnFirstTime(logger, `too-long:${src}:${tooLong.length}`, `[sync] skipping ${tooLong.length} entr${tooLong.length === 1 ? "y" : "ies"} in ${src} (${sample}${tooLong.length > 3 ? ", …" : ""}): their synced paths exceed the git-safe limit of ${MAX_DEST_PATH} chars`);
   }
   if (!additiveOnly) {
     // Legacy destructive behavior — only safe for caller-controlled trees
@@ -165,7 +172,7 @@ export async function pullDir(
     const st = await lstat(srcPath);
     if (st.isSymbolicLink() || isEngineStateEntry(entry, st.isDirectory())) continue;
     if (destPath.length > MAX_DEST_PATH) {
-      logger.warn(`[sync] skipping pull of ${srcPath}: dest path ${destPath.length} chars exceeds git-safe limit ${MAX_DEST_PATH}`);
+      warnFirstTime(logger, `too-long-pull:${srcPath}`, `[sync] skipping pull of ${srcPath}: dest path ${destPath.length} chars exceeds git-safe limit ${MAX_DEST_PATH}`);
       continue;
     }
     const entryRel = rel ? `${rel}/${entry}` : entry;

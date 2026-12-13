@@ -41,6 +41,7 @@ export const currentDocs = [
   // Live plans and proposals (not records: they are still being acted on)
   "docs/PRODUCTION-MASTERPLAN.md",
   "docs/proposals/shell-sandbox-reuse-plan.md",
+  "docs/proposals/worker-parity.md",
   "docs/proposals/taint-scoped-to-data-flow.md",
   "docs/proposals/egress-consolidation.md",
   "docs/proposals/security-modes.md",

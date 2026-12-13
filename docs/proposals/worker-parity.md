@@ -1,0 +1,286 @@
+# Worker parity
+
+Every worker LAX starts (a chat's `agent_spawn` kinds, the autonomous build's
+builders, skeptics, breakers and fixers, `op_submit_async` lanes, scheduled
+jobs, LAX's work on its own code) should do what a Claude Code subagent does:
+be told what it needs, hold the tools the job needs, run what it claims, land
+its work through a check, and report what happened. On 2026-12-13 three gaps
+turned up one at a time in one test (a worker's card showed no activity, a
+reviewer's stdin probe was refused as a file write, the reviewer had no bar);
+this plan is the audit that replaces finding them by accident.
+
+## How the gaps were found
+
+Four read-only audits on 2026-12-13, each over one checklist (the brief,
+tools, isolation and landing, verification, the bar, failure handling,
+results, cleanup, provider parity, long runs):
+
+- the chat's workers (`src/agents/`, `src/agency/`, `src/server/handler-events.ts`);
+- the autonomous build (`src/auto-build/`);
+- background and self-edit workers (`src/ops/`, the worker process in
+  `src/canonical-loop/process-execution-backend.ts`, `src/server/background-jobs/`,
+  `src/autopilot/`, `src/self-edit/`);
+- the last 30 days of real runs: 955 agent runs and 1,341 worker ops in
+  `~/.lax` (39,969 tool calls ok, 2,283 error, 589 blocked, 46 timed out).
+
+The largest claims were checked against the code and the recorded runs before
+they went in, and the plan was then attacked by a separate critic, who checked
+twelve claims (eight held) and found the task-list gap's cause was wrong; its
+corrections are folded in. A gap marked *latent* is in the code but did not
+happen in the last 30 days.
+
+## Gaps, by class
+
+Each class is fixed once, at its owner, for every kind of worker; a fix for
+one role with the rest as a follow-up does not close a class.
+
+### A. What a worker is told
+
+1. No structured brief. `agent_spawn` takes free text only
+   (`src/agents/tools.ts`); `src/canonical-loop/agent-runner/run.ts` builds the context pack with
+   `successCriteria: []` and `constraints: []`. Done-when, what is ruled out
+   and the report shape exist only if the chat thinks to write them.
+2. The project's own `AGENTS.md` reaches a code chat
+   (`build-system-prompt.ts` `projectAgentsMd`) and no worker: not a spawned
+   worker, not a build chunk's builder or skeptic.
+3. Wrong lines in every worker's rules (`handler-events.ts`
+   `buildExecutionRules`): "use python -c one-liners, not read" for any run
+   with a worktree, a tool-call cap from `maxIterations` (160 by default),
+   browser and login rules for a
+   code worker that has no browser. Builders also get secrets, user facts and
+   the parent chat's last ten turns; the build reviewers are told `curl` is
+   refused when curl to a granted loopback port is allowed.
+4. Machine facts are a list of problems (`src/machine-facts/probe.ts`
+   probes git, python and gradle; identity appears only when missing). No
+   inventory of installed CLIs and SDKs, no ports in use. `op_submit_async`
+   workers and scheduled jobs get no OS, shell or machine facts at all.
+5. Lessons do not carry: a build's earlier chunks' notes are lost on resume
+   (`auto-build/loop/run.ts` starts `outcomes = []`), and only machine
+   refusals are shared across projects.
+
+### B. Legitimate work the harness refuses
+
+6. Scratch probes and edits through the shell: 246 refusals of "Use the
+   write/edit tools instead" in 30 days, 138 of them throwaway probes. 165
+   finished runs, mostly reviewers, report a check they could not run. The
+   heredoc case is fixed (2026-12-13); `python -c` / `node -e` probes that
+   write a scratch file are not.
+7. A refusal's way out names a tool the run does not hold. 42 `rm`
+   refusals pointed at `delete_file`, and some runs were then told
+   `delete_file` is not available (the audits count 8 to 53 depending on the
+   phrasing matched); the same for `tool_search`. The worker kinds were fixed
+   for shell refusals on 2026-12-11 (`withShellCompanions`,
+   `worker-kits.test.ts`), but not the other guards (fence, egress, approval,
+   check-in), not the build's roles, `op_submit_async` lanes, scheduled jobs
+   or templates, and not the code brief's own "remove probes with
+   delete_file".
+8. A worker cannot reach its own dev server: 38 shell calls and 10 browser
+   navigations to `127.0.0.1` refused.
+9. Missing tools: the code kind has no browser, web search or image view
+   (`tool-kits.ts`); build reviewers cannot see a UI (`chunk-runner.ts`
+   `REVIEWER_REACH`); `op_submit_async` lanes have no shell or process tools;
+   a spawned agent asked to send an email had no `email_send`.
+
+### C. Claims and findings nobody checks
+
+10. A reviewer's finding goes back unchecked: the `review` kind reports
+    straight to the chat; a build skeptic's BROKEN sends a chunk back
+    without a re-run (`chunk-judge.ts`), and its probe folder is deleted
+    before the builder sees it (`skeptic.ts`), so the builder gets prose.
+    161 times in 30 days a fix round closed what was found and the next
+    review found something else.
+11. The pre-merge review never sees the task and cannot run anything
+    (`merge-review.ts` passes no task text to a one-shot classifier).
+12. A builder's "tests pass" is only checked for npm projects
+    (`gate-build-exec.ts` `discoverCommands` reads `package.json` only, though
+    `project-kind.ts` knows pytest, cargo and go).
+13. A worker's claim that the machine blocked it halts a chunk on its word
+    (`gate-done-when.ts` `machineBlocked`).
+14. Self-edit never runs the tests (`src/self-edit/sandbox.ts` gates:
+    deps, build, bind, smoke, refute, the last fail-open).
+
+### D. Where work lands
+
+15. A code worker on a folder that is not a git repo edits the real folder
+    with no gate, review or undo (`handler-events.ts`: no worktree reads as
+    merged). The same for `op_submit_async`'s build lane (`work_root` is a
+    plain folder).
+16. Research and review workers given a repo merge into its branch with no
+    gate: only `code` sets `mergeGate` (`worker-kinds.ts`). The review kind
+    has no write fence (`writesOnlyUnder` is set only by the build).
+17. A build reviewer's shell is not fenced: `filesOnly` fences skip the
+    shell check (`worktree-fence.ts`), so a skeptic's `npm install` or
+    `git checkout` can change the code it reviews and land in the commit.
+18. The merge gate refuses good work: 13 runs in 30 days, none a real
+    regression (a base install failing on npm warnings, vitest taking over
+    30 minutes or reporting no tests, the review model not answering, a
+    reviewer that changed nothing reported as "detached HEAD").
+19. A merge conflict is not sent back to the worker that can fix it
+    (`mergeWorktree` without `resolveConflicts`); a clean merge of parallel
+    chunks that fails tests halts the build (`merged-regate.ts`).
+20. Two build workers writing in one folder parked 29 writes for the owner
+    in 30 days, against the rule that an autonomous build never waits on the
+    owner.
+21. Self-edit undo is a hard reset of the last merge
+    (`self-edit/rollback.ts`), discarding later commits; worker merges undo
+    with a new commit (`merge-undo.ts`).
+
+### E. The worker process
+
+22. *Latent, security.* Settings held in the server's memory do not reach
+    the worker process: a scheduled job's browser profile and approval
+    profile (`cron-runner.ts`), autopilot's worktree anchor and self-edit
+    ceiling (`autopilot/registry.ts`, `resolve-tool.ts`, which fails open).
+    Such a run placed in the worker process would browse with the signed-in
+    profile and edit outside its worktree. All 9 scheduled jobs of the last
+    30 days ran in-process; nothing keeps them there.
+23. Of the events a run in this process sends its caller, a worker-process
+    run sends only tool starts (fixed 2026-12-13), usage and text: not
+    `tool_progress`, `tool_end`, `file_changes`, approvals, review notices.
+24. Relay failures: a payload "not plain JSON" failed every call of one run,
+    "operation lock is busy", 6 runs died with
+    `runtime_reconstruction_failed`, 92 tool calls came back "No result was
+    recorded". A worker-process run dies with the server; only cancel and
+    approval reach it, not pause.
+
+### F. Limits and failure handling
+
+25. A build's build and test commands are cut at 180 s
+    (`gate-build-exec.ts`) and the timeout is charged to the chunk as a hang.
+26. Rate limits spend fix rounds: 22 runs exhausted on 429s while parallel
+    waves shared one account; a rate-limit failure becomes "failed before a
+    report", a push-back.
+27. The work check-in stops a run that changes nothing on disk for 72 turns
+    (`work-check-in.ts`), reviewers included.
+28. Wall clocks of 15 minutes (`op_submit_async`, `runAgent`) and 20
+    (scheduled jobs) cut long work; a cancel is reported as "timed out"
+    (`handler-events.ts`).
+29. Parallel workers start the same app on the same default port.
+
+### G. State and results
+
+30. The task list loses tasks between turns: 553 errors of "No task with id"
+    in 227 runs. A worker holds two step-list tools over one store with
+    opposite rules: `task_create` adds, `update_plan` with `items` replaces
+    the session's whole list (`src/tools/task-tools.ts` `replacePlan`). In
+    225 of the 228 runs the critic checked, an `update_plan(items)` came
+    after the tasks were made: in `op_agent_spawn_01ee8b287397426b` turn 0
+    made `inspect`, `fix`, `verify`, then `update_plan` replaced them. The
+    144 `update_plan` calls with `items: []` and `advance` (gap 33) are the
+    same two-model confusion. *Latent*: the store is one file for every
+    session, rewritten whole with no lock, and a failed parse reads as empty
+    and is saved back, wiping every session's tasks.
+31. What comes back is thin: a resumed worker's own report is dropped
+    (`interrupted-workers.ts`), the wake says the worker's name not its task,
+    an awaited op lists 5 changed files.
+
+### H. Cleanup and providers
+
+32. Servers a spawned worker starts outlive it (the build kills them;
+    `agent_spawn` does not). Kept `agent/<id>` and self-edit branches are
+    never pruned. The boot sweep logged 25,900 "recovery ambiguous" lines for
+    folders already gone.
+33. Provider differences: the worker path skips the chat's tool shrinking
+    for small tiers and Gemini's tool cap (suspected); the build advisor's
+    18 s timeout fails every time on a slow local model.
+
+### I. What a Claude Code subagent has that no class above covers
+
+34. The parent checking a worker's result before it says done is a line in
+    the prompt (`config/system-prompt.md`), nothing more: past the merge
+    gate, a code worker's "tests pass" and a research worker's citations
+    reach the user unchecked.
+35. A follow-up to a finished worker (`agent_message`, `agent_resume`,
+    `agent_redirect`) is untested for keeping the worker's brief and
+    context.
+36. Parallel readers of one checkout, and a brief with no budget or effort
+    field. `system-prompt.md` still says `agent_spawn` "runs a catalog
+    agent", against the kinds it now takes.
+
+## Classes across the gaps
+
+- **Who pays for a fault** (13, 18, 25-28): the harness charges the worker
+  for a fault of the harness or the machine: a timeout read as a hang, a 429
+  as a push-back, a cancel as "timed out", the check-in stopping a reviewer,
+  a merge gate's own failure as the branch's. One failure taxonomy decides
+  who pays.
+- **The probe has no home** (6, 10): a probe can't be written through the
+  shell, and the one a skeptic writes is deleted before the builder sees it.
+- **Read-only is not enforced on every write path** (16, 17).
+- Gap 19 is two cases: the build already resolves conflicts
+  (`parallel-waves.ts`); chat workers, self-edit and update-land do not.
+
+## Chunks
+
+In order: the security fail-open first, then the cheap fixes every later
+measurement depends on, then what makes workers waste or fake work, then
+landing, then the rest. Each chunk ships with tests over every worker kind,
+role and lane it touches, and every provider where the model path is
+involved.
+
+1. **Worker-process state fails closed** (22): a run whose session holds
+   settings the worker process cannot see stays in this process or carries
+   them; a lookup that misses refuses instead of failing open
+   (`resolve-tool.ts`).
+2. **One step-list model** (30): a run holds one step list; `update_plan`
+   reconciles with tasks already made instead of replacing them, and its
+   schema stops inviting `items: []` with `advance`. The store's torn read
+   no longer wipes it.
+3. **Wrong rule lines** (3): the per-kind rules in `buildExecutionRules`
+   and the build reviewers' curl line, ahead of the full brief.
+4. **Every way out names a held tool** (7): one resolver builds a refusal's
+   way out from the run's tools, for every guard, checked over every role,
+   lane, job and template.
+5. **Who pays for a fault** (13, 18, 25-28): the failure taxonomy; a
+   harness or machine fault never spends a worker's fix round or reads as
+   its failure. Ahead of chunk 7, whose evidence the 429s pollute today.
+6. **A run's own scratch** (6, 8, 17), with these invariants:
+   - the scratch is a path the harness grants, checked by
+     `evaluateFileAccess`, outside the work root and never in the merge
+     diff; the shell's write guard is not loosened by guessing what a
+     command writes;
+   - loopback reaches only ports the run's own `process_start` opened
+     (`loopback-grant.ts`), never LAX's own or reserved ports;
+   - `rm` reaches only the scratch; `workspace/` rules are unchanged;
+   - a build reviewer's shell is fenced in the same chunk (gap 17), so
+     reviewers keep a place to run probes when their shell stops reaching
+     the code.
+7. **Findings are checked** (10, 11, 13): a finding carries its probe, kept
+   in the scratch; the harness re-runs it before it sends work back or
+   reaches the chat, and the builder gets the probe. The pre-merge review
+   gets the task. A UI finding waits on chunk 11's tools.
+8. **One brief** (1, 2, 4, 5, 36): one owner builds every worker's brief
+   from fields (goal, done-when, ruled out, report shape, budget, effort),
+   the project's `AGENTS.md`, machine facts with an inventory, and lessons
+   carried across resume and projects. Every role and lane reads it.
+9. **Every project's tests run** (12, 14): commands from `project-kind.ts`
+   for every language; the time limit comes from the project's last run.
+   Self-edit runs the tests against a baseline.
+10. **Every write lands through the gate** (15, 16, 19, 21, 20): a folder
+    that is not a repo is copied to a scratch repo and lands back through
+    the gate (no `.git` in the user's folder, no question to the owner);
+    read-only kinds are enforced on every write path; conflicts go back to
+    the worker; self-edit undo is a new commit; parallel writers in one
+    folder are kept apart.
+11. **Tools per kind** (9).
+12. **Worker-process events and relay** (23, 24): every event the caller
+    gets in this process reaches it from the worker process; the relay
+    failures are pinned.
+13. **Limits** (28, 29): no wall clock cuts a worker that is working (see
+    the spend decision below); ports are handed out and granted.
+14. **The parent checks, follow-ups, results** (31, 34, 35): the harness
+    checks a worker's claims before the chat repeats them; follow-ups keep
+    the worker's brief; what comes back is whole.
+15. **Cleanup and providers** (32, 33), then worker-kinds chunk 6, the
+    cross-provider eval, which measures the result.
+
+## Owner decisions
+
+- Whether a code worker gets the browser, and which profile: the signed-in
+  one carries the user's sessions.
+- A worker's shell on a machine with no sandbox: today it is refused until
+  the owner acknowledges unconfined shell in Settings.
+- Whether a `review` or `research` worker may ever change a repo, or only
+  its own scratch.
+- With no wall clock on working workers, whether a run gets a spend ceiling
+  instead, and at what.

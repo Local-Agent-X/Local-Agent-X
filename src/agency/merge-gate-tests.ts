@@ -293,6 +293,10 @@ export interface BaseView {
   twice: Set<string>;
   /** Whole runs of the base these results come from. */
   wholeRuns: number;
+  /** The test files these results cover, null for the whole suite. The base
+   *  runs only the files where a branch's results can differ from it
+   *  (merge-gate-scope.ts); a test outside them passed on the branch. */
+  files: ReadonlySet<string> | null;
 }
 
 /** Whether two runs of the base have named the tests of `group`. */
@@ -310,7 +314,7 @@ export function ranTwice(base: BaseView, group: string): boolean {
 export function baseView(whole: TestResults, alone?: TestResults): BaseView {
   const results: TestResults = new Map(whole);
   const underLoad = new Set<string>();
-  if (!alone) return { results, underLoad, unstable: new Set(), twice: new Set(), wholeRuns: 1 };
+  if (!alone) return { results, underLoad, unstable: new Set(), twice: new Set(), wholeRuns: 1, files: null };
   const look = secondLook(whole, alone);
   for (const [id, outcome] of whole) {
     if (outcome !== "failed" || look.outcome(id) !== "passed") continue;
@@ -319,7 +323,19 @@ export function baseView(whole: TestResults, alone?: TestResults): BaseView {
   }
   // `twice` stays empty: a second run in the same checkout cannot show a name
   // that holds the checkout's own path, and such a name is not an identity.
-  return { results, underLoad, unstable: look.unstable, twice: new Set(), wholeRuns: 1 };
+  return { results, underLoad, unstable: look.unstable, twice: new Set(), wholeRuns: 1, files: null };
+}
+
+/**
+ * The base's results for `files` run alone: no whole run, so nothing says
+ * which of its tests fail only under the suite's load (a branch's test that
+ * does is settled by the control runs, merge-gate-attribute.ts). `again`: some
+ * of those files run a second time, which shows the names that differ between
+ * two runs of the same code (`twice` stays empty, as in `baseView`).
+ */
+export function scopedBaseView(files: Iterable<string>, alone: TestResults, again?: TestResults): BaseView {
+  const unstable = again ? secondLook(alone, again).unstable : new Set<string>();
+  return { results: new Map(alone), underLoad: new Set(), unstable, twice: new Set(), wholeRuns: 0, files: new Set(files) };
 }
 
 export interface RunComparison {
@@ -355,8 +371,10 @@ export interface RunComparison {
 }
 
 /** `unstable`: the base's ids that a second run of the base named differently
- *  (`secondLook`). Only those are matched to the branch's by place. */
-export function compareRuns(base: TestResults, branch: TestResults, unstable: ReadonlySet<string> = new Set()): RunComparison {
+ *  (`secondLook`). Only those are matched to the branch's by place. `files`:
+ *  the test files the base's results cover (BaseView), null for all; a
+ *  branch's passing test outside them is counted as passing and not as new. */
+export function compareRuns(base: TestResults, branch: TestResults, unstable: ReadonlySet<string> = new Set(), files: ReadonlySet<string> | null = null): RunComparison {
   const same = unstable.size ? sameByPlace(base, branch, (baseId) => unstable.has(baseId)) : new Map<string, string>();
   const newlyFailing: string[] = [];
   const gone: string[] = [];
@@ -365,6 +383,7 @@ export function compareRuns(base: TestResults, branch: TestResults, unstable: Re
   const onBranch = new Set<string>();
   let alreadyFailing = 0, passed = 0, failed = 0, added = 0;
   for (const [id, outcome] of branch) {
+    if (files && outcome === "passed" && !files.has(testFileOf(id) ?? "")) { passed++; continue; }
     const baseId = same.get(id) ?? id;
     const before = base.get(baseId);
     if (before === undefined) added++;
@@ -378,7 +397,7 @@ export function compareRuns(base: TestResults, branch: TestResults, unstable: Re
   }
   const absentFailing: string[] = [];
   for (const [id, outcome] of base) {
-    if (onBranch.has(id)) continue;
+    if (onBranch.has(id) || (files && !files.has(testFileOf(id) ?? ""))) continue;
     if (outcome === "passed") (unstable.has(id) ? unplaced : gone).push(id);
     else if (outcome === "failed") absentFailing.push(id);
   }

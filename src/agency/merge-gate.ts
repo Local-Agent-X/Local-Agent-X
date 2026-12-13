@@ -21,13 +21,17 @@
  * never started or was stopped, or a difference is left that the control
  * runs could not put on either side.
  *
- * Both runs are the whole suite, whatever the size of the change. Running
+ * The branch runs the whole suite, whatever the size of the change. Running
  * only the tests the module graph ties to the changed files (`vitest
  * related`) was tried on LAX (2026-12-12) and left out. A test that reads the
  * source tree from disk (tool-registration-completeness.test.ts walks src/)
  * is tied to the files it reads by no import, so a change can fail a test the
  * graph does not select; and `vitest related` given the changed file as a
  * relative path ran no test and exited 0 there, which reads as a pass.
+ *
+ * The base runs after it, and only the files where the branch's results can
+ * differ from the base's (merge-gate-scope.ts): a branch on which every test
+ * passed and none is missing needs no run of the base at all.
  *
  * Runs before `mergeWorktree` (worktree-lifecycle.ts), which then lands
  * exactly what was tested: the base merged into the branch here makes its
@@ -40,9 +44,10 @@ import { isAbsolute, relative } from "node:path";
 import { activeWorktrees, commitPendingWork, git } from "./worktree-core.js";
 import { harnessGeneratorRun, mergeBaseRegenerating, settledNote } from "./worktree-generated-merge.js";
 import { ownsWorktree } from "./worktree-recovery.js";
-import { testPlanFor, type RunComparison } from "./merge-gate-tests.js";
+import { scopedBaseView, testPlanFor, type RunComparison } from "./merge-gate-tests.js";
 import { attribute, list, type Evidence } from "./merge-gate-attribute.js";
-import { baselineRun, baseSecondLook, readyToRun, runFilesAlone, runWholeSuite, suiteOf } from "./merge-gate-run.js";
+import { baselineRun, baseSecondLook, loadFailuresSeen, readyToRun, runFilesAlone, runWholeSuite, suiteOf, type BaseRun } from "./merge-gate-run.js";
+import { baseScope, knownTests, noteKnownTests } from "./merge-gate-scope.js";
 
 /** `unchecked`: kept for a reason the branch's change is not shown to have
  *  caused. The branch is kept either way; who is told what differs
@@ -72,11 +77,15 @@ export function verdictOf(c: RunComparison, runner: string, base: string, branch
   };
 }
 
-/** How long each run took, for the report: the gate's cost is the owner's to see. */
-function runTimes(baseMs: number | undefined, branchMs: number | undefined, baseBranch: string): string {
+/** What ran and how long it took, for the report: the gate's cost is the
+ *  owner's to see. `scope`: the base's files run (null: its whole suite). */
+function runTimes(baseMs: number | undefined, branchMs: number | undefined, baseBranch: string, scope: string[] | null): string {
   const minutes = (ms: number) => (ms < 60_000 ? "under a minute" : `${Math.round(ms / 60_000)} min`);
+  const branchRan = `The whole suite ran on the branch (${minutes(branchMs ?? 0)})`;
+  if (scope?.length === 0) return ` ${branchRan}; every test passed there and none of ${baseBranch}'s is missing, so ${baseBranch} needed no run.`;
   const baseTook = baseMs === undefined ? "kept from an earlier run" : minutes(baseMs);
-  return ` The whole suite ran on ${baseBranch} (${baseTook}) and on the branch (${minutes(branchMs ?? 0)}).`;
+  const what = scope ? `the ${scope.length} test file(s) where the two could differ` : "the whole suite";
+  return ` ${branchRan}, and ${what} on ${baseBranch} (${baseTook}).`;
 }
 
 /**
@@ -106,9 +115,11 @@ export async function gateCodeMerge(agentId: string, workRoot: string | null, op
   // and a collision would read as a failure the branch did not cause. The
   // same holds across workers' gates (merge-gate-run.ts runs one at a time).
   const suite = suiteOf(wt.repoRoot, projectRel);
-  const base = await baselineRun(wt.repoRoot, baseSha, projectRel, opId, signal);
-  if (!base.ok) return unchecked(`the tests could not be run on ${wt.baseBranch} to compare against: ${base.why}`);
+  const notOnBase = (why: string) => unchecked(`the tests could not be run on ${wt.baseBranch} to compare against: ${why}`);
   if (!plan) {
+    // Whether the base has tests: its checkout is looked at, and nothing run.
+    const base = await baselineRun(wt.repoRoot, baseSha, projectRel, [], opId, signal);
+    if (!base.ok) return notOnBase(base.why);
     const none = `no tests found in ${projectRel || "the repository root"} (looked for vitest, jest, an npm test script, pytest, go and cargo tests)`;
     // The base has none either: nothing to check with. The base has them:
     // the branch took away what runs them, and every test with it.
@@ -134,10 +145,17 @@ export async function gateCodeMerge(agentId: string, workRoot: string | null, op
       ? unchecked(`the tests could not be run on the branch: ${branch.why}`)
       : faulted(`the tests could not be run on the branch, which its own change may have caused: ${branch.why}`);
   }
+  const changed = git(["diff", "--relative", "--name-only", `${baseSha}...HEAD`], projectDir).split("\n").filter(Boolean);
+  const scope = baseScope(branch.results, knownTests(suite), changed, !!plan.only);
+  const base: BaseRun = scope?.length === 0
+    ? { ok: true, runner: plan.runner, ...scopedBaseView([], new Map()) }
+    : await baselineRun(wt.repoRoot, baseSha, projectRel, scope, opId, signal);
+  if (!base.ok) return notOnBase(base.why);
   const evidence: Evidence = {
     canRunFiles: !!plan.only,
     branchAgain: (files) => (files ? runFilesAlone(plan, projectDir, suite, opId, signal, files) : runWholeSuite(plan, projectDir, suite, opId, signal)),
     baseAgain: (files) => baseSecondLook(wt.repoRoot, baseSha, projectRel, files, opId, signal),
+    seenUnderLoad: loadFailuresSeen(suite),
   };
   const found = await attribute(base, branch.results, wt.baseBranch, evidence);
   const verdict = verdictOf(found.c, plan.runner, wt.baseBranch, wt.branch);
@@ -152,5 +170,7 @@ export async function gateCodeMerge(agentId: string, workRoot: string | null, op
   if (found.unattributed.length) return unchecked(`${found.unattributed.join(" ")} Nothing else differs from ${wt.baseBranch} (${coverage(found.c, plan.runner, wt.baseBranch)}).`);
   const excused = found.excused.length ? ` ${found.excused.join(" ")}` : "";
   const settled = settledNote(merged.regenerated, merged.ratchets ?? [], wt.baseBranch);
-  return { merge: true, note: `${settled ? `${settled} ` : ""}${verdict.note}${excused}${runTimes(base.ms, branch.ms, wt.baseBranch)}` };
+  // What merges is the base the next branch is cut from: its tests are the suite's known ones.
+  noteKnownTests(suite, branch.results);
+  return { merge: true, note: `${settled ? `${settled} ` : ""}${verdict.note}${excused}${runTimes(base.ms, branch.ms, wt.baseBranch, scope)}` };
 }

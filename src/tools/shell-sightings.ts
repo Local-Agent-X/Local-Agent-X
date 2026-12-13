@@ -14,7 +14,15 @@
  * A clipped or partial print does not contain the whole text, so it earns
  * nothing, and the guard's protection is unchanged.
  *
- * Only what the model was delivered is kept (the result after redaction), per
+ * The same holds for the two file tools that print files the session did not
+ * `read`: a content search, which with its lines of context often shows a short
+ * file from first line to last, and a read with `include_imports`, which
+ * appends each import numbered like `cat -n`. A model that had read a whole
+ * tree that way wrote the files and was refused all 31 times in the
+ * 2026-12-11 scoreboard run, a read and a second write for each.
+ *
+ * Only what the model was delivered is kept (the result after redaction and
+ * after the size budget cut it, tool-execution/audit-tool-call.ts), per
  * session, bounded, in memory: a restart forgets it, and the next refusal is
  * the honest fallback.
  */
@@ -54,12 +62,48 @@ function readings(out: string): string[] {
   return [out, marked, undoLineNumbers(out), undoLineNumbers(marked)];
 }
 
-/** Whether `content` (a file's current text) appeared whole in a recent shell
- *  result this session was given. An empty file proves nothing. */
-export function shellShowedContent(sessionId: string | undefined, content: string): boolean {
+const samePath = (p: string): string => {
+  const slashed = p.replace(/\\/g, "/");
+  return process.platform === "win32" ? slashed.toLowerCase() : slashed;
+};
+
+/** A content search prints `<path>:<n>:<text>` for a match and `<path>-<n>-<text>`
+ *  for a line of context. Whether `out` holds every line of the file at `path`
+ *  under its own number: the model then read the file as `read` prints it. A
+ *  search that showed some of the lines earns nothing. */
+function searchShowedEveryLine(out: string, path: string, fileLines: string[]): boolean {
+  const prefix = samePath(path);
+  const shown = new Map<number, string>();
+  for (const line of out.split("\n")) {
+    if (samePath(line.slice(0, path.length)) !== prefix) continue;
+    const m = /^[:-](\d+)[:-](.*)$/.exec(line.slice(path.length));
+    if (m) shown.set(Number(m[1]), m[2]);
+  }
+  const last = fileLines.length - 1;
+  return fileLines.every((text, i) => {
+    const got = shown.get(i + 1);
+    return got !== undefined && (i === last ? got.replace(/\s+$/, "") : got) === text;
+  });
+}
+
+/** Whether `content` (a file's current text) appeared whole in a recent result
+ *  this session was given: printed by a shell command or, when the file's
+ *  `path` is passed, line by line in a content search. An empty file proves
+ *  nothing. */
+export function shellShowedContent(sessionId: string | undefined, content: string, path?: string): boolean {
   const text = normalize(content).replace(/\s+$/, "");
   if (!text) return false;
-  return (recent.get(sessionId || "default") ?? []).some((out) => readings(out).some((r) => r.includes(text)));
+  const outputs = recent.get(sessionId || "default") ?? [];
+  if (outputs.some((out) => readings(out).some((r) => r.includes(text)))) return true;
+  return path !== undefined && outputs.some((out) => searchShowedEveryLine(out, path, text.split("\n")));
+}
+
+/** Whether a file tool's result prints the text of files the session's read
+ *  record does not cover, going by its envelope: a content search, or a read
+ *  that appended imports. Kept here so the phase layer does not hardcode those
+ *  tools' metadata (read-state.ts seenViewFromReadResult, same reason). */
+export function printsOtherFiles(metadata: Record<string, unknown> | undefined): boolean {
+  return metadata?.mode === "content" || Number(metadata?.imports_included) > 0;
 }
 
 /** Test-only: forget everything, as a restart does. */

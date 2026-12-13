@@ -24,7 +24,8 @@ import { buildDenyReason, restrictedCall } from "../tool-policy/packs/threat-eng
 import { resolveContextWindow } from "../context-manager/model-windows.js";
 import { toolManifestTokens } from "../context-manager/request-fit.js";
 import { DEFAULT_MAX_RESULT_CHARS, READ_MAX_RESULT_CHARS, SHELL_MAX_RESULT_CHARS, toolResultCapChars } from "../context-manager/tool-result-cap.js";
-import { waitsForShellCommand } from "../tool-registry.js";
+import { outputOf, waitsForShellCommand } from "../tool-registry.js";
+import { printsOtherFiles, recordShellOutput } from "../tools/shell-sightings.js";
 import { resolveOutputReserve } from "../context-manager/output-reserve.js";
 import { readOp } from "../ops/op-store.js";
 import { resolveOpModel } from "../canonical-loop/public/op-facts.js";
@@ -137,6 +138,21 @@ export function applyBudget(ctx: ToolCallContext): void {
   // file is the source, so a spill copy only invited reading the copy in a loop.
   const read = ctx.tc.name === "read" && !result.isError ? budgetReadResult(result, cap) : null;
   ctx.result = read ?? { ...result, content: capWithSpill(result.content, cap) };
+}
+
+/**
+ * What the model is given of a result that prints file text, kept for the
+ * stale-read guard (tools/shell-sightings.ts): a shell command's output, a
+ * content search, a read that appended its imports. Taken here, after the
+ * budget, so a file in the part the budget cut off is not counted as shown.
+ */
+export function recordDeliveredSighting(ctx: ToolCallContext): void {
+  const result = ctx.result!;
+  if (result.isError || typeof result.content !== "string") return;
+  const name = ctx.tc.name;
+  if (waitsForShellCommand(name) || (outputOf(name) === "file-content" && printsOtherFiles(result.metadata))) {
+    recordShellOutput(ctx.sessionId, result.content);
+  }
 }
 
 // The cap is a function of the TARGET WINDOW (context-manager/tool-result-cap.ts),
@@ -328,6 +344,7 @@ export const auditPhase: Phase = async (ctx) => {
   attributePluginRefusal(ctx);
   evaluateThreat(ctx);
   applyBudget(ctx);
+  recordDeliveredSighting(ctx);
   firePostHook(ctx);
   const failure = failureRecordOf(ctx);
   recordUsage(ctx, failure);

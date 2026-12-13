@@ -157,6 +157,57 @@ describe("loop-detection middleware — a stale repeat in a batch", () => {
   });
 });
 
+// ice-spill on qwen4 (scoreboard 2026-12-11): read_console at steps 7, 11 and
+// 29 with other calls between, so exact-repeat never saw two in a row.
+describe("loop-detection middleware — a read-only call that returns a known result", () => {
+  it("tells the model after the call comes back unchanged, on every lane", async () => {
+    for (const lane of ["interactive", "build"]) {
+      const op = opId();
+      const consoleCall = { tool: "browser", args: { action: "read_console" } };
+      const refusal = [{ content: "Console capture is not supported on the external-Chrome backend.", status: "ok" as const }];
+      const turns: Array<[typeof consoleCall, typeof refusal]> = [
+        [consoleCall, refusal],
+        [{ tool: "browser", args: { action: "screenshot" } }, [{ content: "image A", status: "ok" }]],
+        [consoleCall, refusal],
+      ];
+      const after: Array<{ kind: string; reason?: string; message?: string }> = [];
+      for (const [i, [call, results]] of turns.entries()) {
+        const ctx = ctxFor(op, lane, results, call, i + 1);
+        await loopDetectionMiddleware.afterModelCall!(ctx);
+        after.push(await loopDetectionMiddleware.afterToolExecution!(ctx) as { kind: string; reason?: string; message?: string });
+      }
+      expect(after.slice(0, 2).map((r) => r.kind), lane).toEqual(["continue", "continue"]);
+      expect(after[2], lane).toMatchObject({ kind: "nudge", reason: "known-result-repeat" });
+      expect(after[2].message).toContain('browser {"action":"read_console"} (same result as step 2)');
+    }
+  });
+});
+
+// Reviewer probes: waiting on a process or a booting server returns the same
+// answer by design, and must not be told "the call cannot work here".
+describe("loop-detection middleware — polling is not a known-result repeat", () => {
+  it("stays quiet on process_status and on a localhost health check, on every lane", async () => {
+    for (const lane of ["interactive", "build"]) {
+      const op = opId();
+      const poll = { tool: "process_status", args: { session_id: "s1" } };
+      const health = { tool: "bash", args: { command: "curl -s localhost:3000/health" } };
+      const turns: Array<[{ tool: string; args: unknown }, string]> = [
+        [poll, "[running=true, exit_code=null, total_bytes=0]"],
+        [health, "curl: (7) Failed to connect to localhost port 3000: Connection refused"],
+        [poll, "[running=true, exit_code=null, total_bytes=0]"],
+        [health, "curl: (7) Failed to connect to localhost port 3000: Connection refused"],
+        [poll, "[running=true, exit_code=null, total_bytes=0]"],
+      ];
+      for (const [i, [call, content]] of turns.entries()) {
+        const ctx = ctxFor(op, lane, [{ content, status: "ok" }], call, i + 1);
+        await loopDetectionMiddleware.afterModelCall!(ctx);
+        const r = await loopDetectionMiddleware.afterToolExecution!(ctx) as { kind: string; reason?: string };
+        expect(r.reason, `${lane} turn ${i + 1}`).not.toBe("known-result-repeat");
+      }
+    }
+  });
+});
+
 // One pivot per turn, whichever detector armed it. The ceiling guard in
 // afterToolExecution compares `lastPivotTurn` to the turn; a NON-cycle pivot
 // must stamp it too, or a pivot offered at beforeTurn is followed by a second

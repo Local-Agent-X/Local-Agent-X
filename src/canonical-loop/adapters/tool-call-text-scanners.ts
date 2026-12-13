@@ -100,7 +100,7 @@ export function scanNamedTags(src: ScanSource, hits: SyntaxHit[], from = 0, to =
     let argsObj: Record<string, unknown> | null = null;
     if (s[p] === "{") argsObj = bodyJson(src, p, cm.index);
     else {
-      const body = s.slice(p, cm.index);
+      const body = src.raw.slice(p, cm.index);
       const pairs = parseParameterPairs(body);
       if (pairs.count > 0) argsObj = pairs.whole ? pairs.args : null;
       else if (body.trim() === "") argsObj = {};
@@ -116,7 +116,7 @@ export function scanNamedTags(src: ScanSource, hits: SyntaxHit[], from = 0, to =
  *  grammar, a JSON envelope after some preamble, or an empty body with the
  *  name on the opener. */
 function wrapperBodyCandidate(src: ScanSource, tag: string, p: number, bodyEnd: number, nameAttr: string | null): SyntaxCandidate | null {
-  const body = src.text.slice(p, bodyEnd);
+  const body = src.raw.slice(p, bodyEnd);
   const pairs = parseParameterPairs(body);
   if (pairs.count > 0) {
     if (!pairs.whole) return null; // an argument was cut short: part of a call

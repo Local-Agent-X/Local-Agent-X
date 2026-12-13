@@ -124,7 +124,7 @@ export function extractToolCallsFromText(
   // Layer 2 — naked JSON objects (full envelope / browser shorthand).
   // Same masking policy for the naked-JSON layer: a backticked envelope is
   // an example. Positions line up because the mask is length-preserving.
-  for (const obj of findJsonObjects(maskCodeSpans(working))) {
+  for (const obj of findJsonObjects(maskCodeSpans(working), working)) {
     if (syntaxHits.some((h) => obj.start < h.end && h.start < obj.end)) continue;
     for (const call of classifyObject(obj.parsed, validToolNames)) {
       found.push({ start: obj.start, end: obj.end, call });

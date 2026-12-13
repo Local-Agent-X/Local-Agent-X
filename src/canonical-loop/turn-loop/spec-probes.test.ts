@@ -91,6 +91,31 @@ describe("classifyProbeRun — the anti-false-nag validity filter", () => {
     expect(classifyProbeRun("error", "Acceptance test failed: Only URLs with a scheme in: file, data, and node are supported by the default ESM loader. On Windows, absolute paths must be valid file:// URLs. Received protocol 'c:'")).toBe("invalid");
   });
 
+  it("a probe tsx/esbuild could not parse is INVALID, not a behavioral miss", () => {
+    // The exact shape from rounding-policy on qwen4 (scoreboard 2026-12-11).
+    const live = "node:internal/modules/run_main:107\n    triggerUncaughtException(\n    ^\nError: Parse error C:\\p\\src\\billing\\.lax-probe-0d00f28a.mjs:34:13\n    at o (file:///C:/x/node_modules/tsx/dist/index.mjs:11:1059) {\n  idx: 1270\n}";
+    expect(classifyProbeRun("error", live)).toBe("invalid");
+    expect(invalidCause(live)).toBe("Error: Parse error C:\\p\\src\\billing\\.lax-probe-0d00f28a.mjs:34:13");
+    expect(classifyProbeRun("error", "Error: Transform failed with 1 error:\n.lax-probe.mjs:3:4: ERROR: Expected \";\"")).toBe("invalid");
+    expect(classifyProbeRun("error", "Error: Transform failed with 2 errors:\r\n/tmp/w/.lax-probe-1a2b3c4d.mjs:9:1: ERROR: Unexpected \"}\"")).toBe("invalid");
+  });
+
+  it("'Parse error' from the code under test is the code's behavior, so it stays red", () => {
+    // The solution has a parser of its own; the probe fed it input the spec says is valid.
+    const ownParser = "node:internal/modules/run_main:107\n    triggerUncaughtException(\n    ^\n\n" +
+      "Error: Parse error: unexpected token ')' at column 7\n    at parseExpr (file:///C:/p/src/calc.ts:41:11)\n" +
+      "    at file:///C:/p/src/.lax-probe-9f1e2d3c.mjs:5:3";
+    expect(classifyProbeRun("error", ownParser)).toBe("red");
+    expect(classifyProbeRun("error", "Error: parse error at line 3")).toBe("red");
+    // An assertion whose diff quotes the words is a behavioral miss too.
+    const diff = "AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:\n\n" +
+      "'Parse error: missing operand' !== 'Parse error near \"+\"'\n\n    at file:///C:/p/.lax-probe-9f1e2d3c.mjs:12:8";
+    expect(classifyProbeRun("error", diff)).toBe("red");
+    // "Transform failed" in the solution's own output, not esbuild naming the probe.
+    expect(classifyProbeRun("error", "AssertionError: expected 'ok', got 'Transform failed: bad rule'")).toBe("red");
+    expect(classifyProbeRun("error", "Error: Transform failed with 1 error:\nsrc/rules.ts:3:4: ERROR: Expected \";\"")).toBe("red");
+  });
+
   it("environmental (timeout/blocked/aborted) is never a spec miss", () => {
     expect(classifyProbeRun("timeout", "Command timed out after 30s.")).toBe("invalid");
     expect(classifyProbeRun("blocked", "sandbox denied")).toBe("invalid");
@@ -149,6 +174,24 @@ describe("runSpecProbeGate", () => {
     expect(r.nudge).toContain("acceptance check");
     expect(r.nudge).toContain("AssertionError");
     expect(getSpecProbeRetries("b")).toBe(1);
+  });
+
+  // A failing probe must not be dismissable with a quote: the nudge leads with
+  // fixing the code, and the only way to keep the code is to run the case and
+  // show its output alongside the spec text.
+  it("the failure nudge defaults to fixing the logic and does not let a quote end the turn", async () => {
+    const r = await runSpecProbeGate(op("wording"), {
+      editedPaths: ["/proj/wordy.py"],
+      generate: genOk,
+      exec: execWith("red", "AssertionError: answer('What is 5?') was 0, not 5"),
+    });
+    expect(r.nudge).toMatch(/^An acceptance check/);
+    expect(r.nudge).toContain("Treat this as a bug in your code");
+    expect(r.nudge).toContain("fix the logic");
+    expect(r.nudge).toContain("A quote alone does not settle a failing check");
+    expect(r.nudge).not.toMatch(/\bfinish\b/i);
+    expect(r.nudge).not.toMatch(/one sentence/i);
+    expect(r.nudge.indexOf("fix the logic")).toBeLessThan(r.nudge.indexOf("can occasionally be a guess"));
   });
 
   it("caps retries at 2, then goes silent", async () => {

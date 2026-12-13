@@ -36,6 +36,10 @@ export const WORKTREE_BASE = process.env.LAX_WORKTREE_BASE || join(tmpdir(), "la
 export const activeWorktrees = new Map<string, WorktreeEntry>();
 /** Recovered work is quarantined here until its exact durable run resumes. */
 export const pendingRecoveredWorktrees = new Map<string, WorktreeEntry>();
+/** Branches cut for a worktree that git has not checked out yet. Such a branch
+ *  sits at its start commit, so it reads as merged and not checked out: the
+ *  merged-branch sweep must pass over it until the worktree holds it. */
+export const branchesBeingCut = new Set<string>();
 
 /**
  * Generous global cap on concurrent worktrees, as a cross-source safety

@@ -17,7 +17,7 @@ import { execSync } from "node:child_process";
 import { existsSync, readdirSync, lstatSync, realpathSync, unlinkSync, symlinkSync } from "node:fs";
 import { join, resolve, sep } from "node:path";
 
-import { git, logger } from "./worktree-core.js";
+import { branchesBeingCut, git, logger } from "./worktree-core.js";
 
 /**
  * Junction (Windows) or symlink (Unix) a directory from src into dst.
@@ -158,11 +158,14 @@ export function unlinkAllShallowReparsePoints(wtPath: string): string[] {
 }
 
 /** Branch prefixes the merged-branch sweep may delete. Every prefix here is
- *  cut by createNamedWorktree for an app-owned flow, so a human's own branches
- *  never match. autobuild/ names repeat across runs (`autobuild/c<N>` is keyed
- *  by chunk number alone), so a merged leftover MUST be swept or the next run
- *  finds its branch name already taken. */
-const PRUNABLE_AGENT_BRANCH_PREFIXES = ["selfedit/", "autopilot/", "autobuild/"];
+ *  cut by the app for a flow of its own (`agent/<id>` by createWorktree, the
+ *  rest by createNamedWorktree), so a human's own branches never match.
+ *  autobuild/ names repeat across runs (`autobuild/c<N>` is keyed by chunk
+ *  number alone), so a merged leftover MUST be swept or the next run finds its
+ *  branch name already taken. A worker's `agent/<id>` is deleted by its own
+ *  merge; one merged any other way (by hand, or kept and merged later) is
+ *  left to this sweep. */
+const PRUNABLE_AGENT_BRANCH_PREFIXES = ["agent/", "selfedit/", "autopilot/", "autobuild/"];
 
 /** Branches currently checked out by ANY worktree of `repoRoot` (short names).
  *  Throws if git cannot list worktrees — callers decide whether that is fatal. */
@@ -216,7 +219,7 @@ export function pruneMergedAgentBranches(repoRoot: string): void {
 
   let deleted = 0;
   for (const b of branches) {
-    if (!PRUNABLE_AGENT_BRANCH_PREFIXES.some(p => b.startsWith(p)) || checkedOut.has(b)) continue;
+    if (!PRUNABLE_AGENT_BRANCH_PREFIXES.some(p => b.startsWith(p)) || checkedOut.has(b) || branchesBeingCut.has(b)) continue;
     try { git(["branch", "-d", b], repoRoot); deleted++; }
     catch { /* unmerged or still in use — leave it */ }
   }

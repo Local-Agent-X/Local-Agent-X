@@ -322,11 +322,11 @@ job. Comments are free: never cut them to fit.
 
 - `src/agency/worktree-recovery.ts` — 350+ code lines (cap 350)
 - `src/plugin-system.ts` — 350+ code lines (cap 350)
+- `src/agency/worktree-lifecycle.ts` — 340+ code lines (cap 350)
 - `src/canonical-loop/checkpoint.ts` — 340+ code lines (cap 350)
 - `src/canonical-loop/container-execution-backend.ts` — 340+ code lines (cap 350)
 - `src/canonical-loop/provider-adapter-factory.ts` — 340+ code lines (cap 350)
 - `src/tools/presentation-tools.ts` — 340+ code lines (cap 350)
-- `src/agency/worktree-lifecycle.ts` — 330+ code lines (cap 350)
 - `src/canonical-loop/container-runtime-projection.ts` — 330+ code lines (cap 350)
 - `src/memory/tools/facts.ts` — 330+ code lines (cap 350)
 - `src/net/egress-proxy-core.ts` — 330+ code lines (cap 350)

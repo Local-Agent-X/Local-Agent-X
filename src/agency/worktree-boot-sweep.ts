@@ -2,19 +2,20 @@
  * Boot-sweep safety: reap ONLY the app's own %TEMP% worktrees, never a user's
  * live checkout.
  *
- * The boot orphan sweep (reconcileWorktreeBase) finishes with a REPO-GLOBAL
- * `git worktree prune` + a merged-agent-branch delete. That mutation used to run
- * with no cwd, defaulting to process.cwd() = whatever repo the app launched
- * from. On a developer's live checkout that de-registered the user's sibling
- * worktrees and — cascading into Git's default-enabled auto-gc — deleted the now
- * unreachable objects from the shared pack, corrupting the repo ("bad object
- * HEAD"). This module resolves the app's OWN repo explicitly and refuses the
- * repo-global mutation whenever that repo hosts any worktree outside
- * WORKTREE_BASE (the signature of a real working checkout, not a fresh install).
+ * The sweep once ran a REPO-GLOBAL `git worktree prune` with no cwd, so on a
+ * developer's checkout it de-registered the user's sibling worktrees and, via
+ * Git's auto-gc, deleted objects only they reached ("bad object HEAD"). Its
+ * guard then skipped the whole sweep on any repo with a worktree outside
+ * WORKTREE_BASE, which every dev checkout has, so nothing was ever reaped
+ * there: merged agent branches piled up. The two jobs carry different risks
+ * and are now separate. The prune is gone: each record of a worktree under
+ * WORKTREE_BASE whose folder is missing is dropped on its own, and no other
+ * record is touched. Deleting a merged agent branch loses nothing (its commits
+ * are on the base, and git refuses a branch a worktree holds), so it always runs.
  */
 
-import { existsSync, lstatSync, readdirSync, realpathSync } from "node:fs";
-import { join, resolve, sep } from "node:path";
+import { existsSync, lstatSync, readdirSync, readFileSync, realpathSync, rmSync } from "node:fs";
+import { dirname, isAbsolute, join, resolve, sep } from "node:path";
 
 import { git, logger, WORKTREE_BASE } from "./worktree-core.js";
 import { pruneMergedAgentBranches, unlinkAllShallowReparsePoints } from "./worktree-junctions.js";
@@ -32,35 +33,37 @@ function normalizePath(p: string): string {
   return process.platform === "win32" ? value.toLowerCase() : value;
 }
 
-/** Absolute paths of every worktree registered in `repoRoot`. */
-function registeredWorktreePaths(repoRoot: string): string[] {
-  const out: string[] = [];
-  for (const line of git(["worktree", "list", "--porcelain"], repoRoot).split("\n")) {
-    if (line.startsWith("worktree ")) out.push(line.slice("worktree ".length).trim());
-  }
-  return out;
+/** True when `p` is a folder inside `base` (not `base` itself). */
+export function isInsideBase(p: string, base = WORKTREE_BASE): boolean {
+  const root = normalizePath(base);
+  return normalizePath(p).startsWith(root + sep);
 }
 
 /**
- * True when it is SAFE to run a repo-global mutation (worktree prune, merged
- * branch delete) against `repoRoot`: every linked worktree it has registered
- * lives under the app's own WORKTREE_BASE. A repoRoot that hosts ANY linked
- * worktree elsewhere is a user's live checkout (a dev tree with sibling
- * worktrees) — the exact thing the sweep must never prune. If git can't be
- * queried we refuse: any uncertainty errs toward NOT mutating the repo.
+ * Drop git's record of every worktree of `repoRoot` that lives under `base`
+ * and whose folder is gone: what `git worktree prune` does, one record at a
+ * time, so a record of the user's own worktree elsewhere is never touched. A
+ * locked record is left, as git leaves it. Returns the folders dropped.
  */
-export function bootSweepSafeForRepo(repoRoot: string): boolean {
-  let paths: string[];
-  try { paths = registeredWorktreePaths(repoRoot); }
-  catch { return false; }
-  const base = normalizePath(WORKTREE_BASE);
-  const root = normalizePath(repoRoot);
-  for (const p of paths) {
-    const np = normalizePath(p);
-    if (np === root) continue;                                   // the main worktree (the repo itself)
-    if (np !== base && !np.startsWith(base + sep)) return false; // a foreign linked worktree
+export function dropVanishedOwnRecords(repoRoot: string, base = WORKTREE_BASE): string[] {
+  let admin: string;
+  try {
+    const common = git(["rev-parse", "--git-common-dir"], repoRoot);
+    admin = join(isAbsolute(common) ? common : join(repoRoot, common), "worktrees");
+  } catch { return []; }
+  let ids: string[];
+  try { ids = readdirSync(admin); } catch { return []; }
+  const dropped: string[] = [];
+  for (const id of ids) {
+    const record = join(admin, id);
+    let wtPath: string;
+    try { wtPath = dirname(readFileSync(join(record, "gitdir"), "utf-8").trim()); } catch { continue; }
+    if (!isInsideBase(wtPath, base) || existsSync(wtPath) || existsSync(join(record, "locked"))) continue;
+    try { rmSync(record, { recursive: true, force: true }); dropped.push(wtPath); }
+    catch (e) { logger.warn(`[worktree] record of vanished ${wtPath} could not be dropped: ${(e as Error).message}`); }
   }
-  return true;
+  if (dropped.length) logger.info(`[worktree] dropped ${dropped.length} record(s) of worktrees whose folder is gone: ${dropped.join(", ")}`);
+  return dropped;
 }
 
 /** Resolve the repo the app itself runs from (its install / dev checkout). */
@@ -70,19 +73,12 @@ function resolveAppRepoRoot(): string | null {
 }
 
 /**
- * Reap ONLY the app's own orphan worktrees: prune git's stale registry and drop
- * merged agent branches — but NEVER against a user's live checkout. Resolves the
- * app repo explicitly (no silent process.cwd() default in the git ops) and
- * refuses the repo-global mutation unless every linked worktree belongs to
- * WORKTREE_BASE.
+ * Reap the app's own leftovers in `repoRoot`: the records of its vanished
+ * worktrees and its merged agent branches. Never a repo-global prune.
  */
 export function reapAppOwnWorktrees(repoRoot: string | null = resolveAppRepoRoot()): void {
   if (!repoRoot) return;
-  if (!bootSweepSafeForRepo(repoRoot)) {
-    logger.warn(`[worktree] boot sweep: ${repoRoot} hosts worktrees outside ${WORKTREE_BASE} (a live checkout) — skipping repo-global prune/branch cleanup to protect it`);
-    return;
-  }
-  try { git(["worktree", "prune"], repoRoot); } catch { /* current repo unavailable */ }
+  dropVanishedOwnRecords(repoRoot);
   pruneMergedAgentBranches(repoRoot);
 }
 

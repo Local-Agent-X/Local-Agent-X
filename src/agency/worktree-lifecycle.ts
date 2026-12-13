@@ -7,7 +7,7 @@
 import { existsSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 
-import { activeWorktrees, git, gitWritingCommit, commitPendingWork, commitWithFallbackIdentity, logger, MAX_CONCURRENT_WORKTREES, reRecordUnchangedFiles, WORKTREE_BASE, worktreeRemoveArgs, worktreeSlotAvailable } from "./worktree-core.js";
+import { activeWorktrees, branchesBeingCut, git, gitWritingCommit, commitPendingWork, commitWithFallbackIdentity, logger, MAX_CONCURRENT_WORKTREES, reRecordUnchangedFiles, WORKTREE_BASE, worktreeRemoveArgs, worktreeSlotAvailable } from "./worktree-core.js";
 import { hasVanishedWorktreeAt, linkDirectoryInto, listCheckedOutBranches, unlinkSharedJunctions } from "./worktree-junctions.js";
 import { claimRecoveredWorktree, forgetWorktreeOwnership, ownsWorktree, registerWorktreeOwnership } from "./worktree-recovery.js";
 import { findMergeOverlaps, noteMerged, overlapSummary, type MergeOverlap } from "./merge-overlap.js";
@@ -28,15 +28,18 @@ import { removeWorktreeAside } from "./worktree-set-aside.js";
 function addWorktreeOnNewBranch(repoRoot: string, wtPath: string, branch: string, startFrom = "HEAD"): void {
   const vanished = hasVanishedWorktreeAt(repoRoot, wtPath);
   if (vanished) logger.warn(`[worktree] ${wtPath} is on git's record but its folder is gone; replacing the record`);
-  git(["branch", branch, startFrom], repoRoot);
+  branchesBeingCut.add(branch);
   try {
-    git(["worktree", "add", ...(vanished ? ["--force"] : []), wtPath, branch], repoRoot);
-  } catch (e) {
-    // `-d`, never `-D`: the branch sits at HEAD, so only a branch that gained
-    // commits in between survives, and the add's error is the one reported.
-    try { git(["branch", "-d", branch], repoRoot); } catch { /* kept: it carries commits */ }
-    throw e;
-  }
+    git(["branch", branch, startFrom], repoRoot);
+    try {
+      git(["worktree", "add", ...(vanished ? ["--force"] : []), wtPath, branch], repoRoot);
+    } catch (e) {
+      // `-d`, never `-D`: the branch sits at HEAD, so only a branch that gained
+      // commits in between survives, and the add's error is the one reported.
+      try { git(["branch", "-d", branch], repoRoot); } catch { /* kept: it carries commits */ }
+      throw e;
+    }
+  } finally { branchesBeingCut.delete(branch); }
 }
 
 /** Create an isolated worktree for an agent, of `repoDir`'s repository (a

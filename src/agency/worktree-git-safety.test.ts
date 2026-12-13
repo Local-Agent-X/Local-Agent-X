@@ -5,8 +5,8 @@ import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 
-import { git, gitAsync, GIT_OUTPUT_CAP, WORKTREE_BASE } from "./worktree-core.js";
-import { bootSweepSafeForRepo, reapAppOwnWorktrees } from "./worktree-boot-sweep.js";
+import { branchesBeingCut, git, gitAsync, GIT_OUTPUT_CAP, WORKTREE_BASE } from "./worktree-core.js";
+import { reapAppOwnWorktrees } from "./worktree-boot-sweep.js";
 import { composeGitArgs, GIT_SAFETY_ARGS, gitExecutable, gitSafeCmd, realGitBeside } from "../git-safety.js";
 
 // ── Fixtures ────────────────────────────────────────────────────────────────
@@ -241,18 +241,6 @@ describe("git() explicit cwd", () => {
 
 // ── Layer 2: the boot sweep never mutates a user's live checkout ──────────────
 describe("boot sweep repo scoping", () => {
-  it("flags a checkout that hosts a worktree outside WORKTREE_BASE as unsafe", () => {
-    const repo = initRepo();
-    const foreign = foreignDir();
-    run(repo, ["worktree", "add", "-q", "-b", "feature/x", foreign, "main"]);
-    expect(bootSweepSafeForRepo(repo)).toBe(false);
-  });
-
-  it("treats a repo with only its main worktree as safe", () => {
-    const repo = initRepo();
-    expect(bootSweepSafeForRepo(repo)).toBe(true);
-  });
-
   it("does NOT repo-global-prune a live dev checkout", () => {
     const repo = initRepo();
     const foreign = foreignDir();
@@ -284,6 +272,64 @@ describe("boot sweep repo scoping", () => {
     // own orphan registration.
     expect(worktreeCount(repo)).toBe(1);
     expect(existsSync(own)).toBe(false);
+  });
+
+  // A dev checkout always has worktrees of its own elsewhere. The sweep used
+  // to skip everything on such a repo, so the app's leftovers piled up there.
+  it("reaps the app's own vanished record beside a user's vanished one, and only that", () => {
+    const repo = initRepo();
+    const foreign = foreignDir();
+    run(repo, ["worktree", "add", "-q", "-b", "feature/z", foreign, "main"]);
+    rmSync(foreign, { recursive: true, force: true });
+    mkdirSync(WORKTREE_BASE, { recursive: true });
+    const own = join(WORKTREE_BASE, `gitsafety-mixed-${process.pid}-${Date.now()}`);
+    run(repo, ["worktree", "add", "-q", "-b", "agent/mixed", own, "main"]);
+    rmSync(own, { recursive: true, force: true });
+    expect(worktreeCount(repo)).toBe(3);
+
+    reapAppOwnWorktrees(repo);
+
+    const left = run(repo, ["worktree", "list", "--porcelain"]);
+    expect(worktreeCount(repo)).toBe(2);
+    expect(left).not.toContain("gitsafety-mixed");
+  });
+
+  it("keeps a locked record of the app's own vanished worktree, as git prune does", () => {
+    const repo = initRepo();
+    mkdirSync(WORKTREE_BASE, { recursive: true });
+    const own = join(WORKTREE_BASE, `gitsafety-locked-${process.pid}-${Date.now()}`);
+    run(repo, ["worktree", "add", "-q", "--lock", "-b", "agent/locked", own, "main"]);
+    rmSync(own, { recursive: true, force: true });
+
+    reapAppOwnWorktrees(repo);
+
+    expect(worktreeCount(repo)).toBe(2);
+  });
+
+  it("deletes merged agent branches on a repo that also hosts a user's worktree", () => {
+    const repo = initRepo();
+    run(repo, ["worktree", "add", "-q", "-b", "feature/live", foreignDir(), "main"]);
+    run(repo, ["branch", "agent/merged-one", "main"]);
+    run(repo, ["branch", "improve/not-ours", "main"]);
+    run(repo, ["checkout", "-q", "-b", "agent/unmerged", "main"]);
+    writeFileSync(join(repo, "work.txt"), "work\n");
+    run(repo, ["add", "work.txt"]);
+    run(repo, ["commit", "-q", "-m", "work"]);
+    run(repo, ["checkout", "-q", "main"]);
+
+    reapAppOwnWorktrees(repo);
+
+    const branches = run(repo, ["branch", "--format=%(refname:short)"]).split("\n").map(b => b.trim());
+    expect(branches).not.toContain("agent/merged-one");
+    expect(branches).toEqual(expect.arrayContaining(["agent/unmerged", "improve/not-ours", "feature/live", "main"]));
+  });
+
+  it("passes over a branch whose worktree is still being added", () => {
+    const repo = initRepo();
+    run(repo, ["branch", "agent/being-cut", "main"]);
+    branchesBeingCut.add("agent/being-cut");
+    try { reapAppOwnWorktrees(repo); } finally { branchesBeingCut.delete("agent/being-cut"); }
+    expect(run(repo, ["branch", "--list", "agent/being-cut"])).toContain("agent/being-cut");
   });
 });
 

@@ -1,7 +1,8 @@
 import type { ServerEvent, ToolDefinition, ToolResult } from '../types.js';
 import { isEnforcedPlanMode, setEnforcedPlanMode } from '../canonical-loop/public/plan-ledger.js';
 import { getApprovalManager } from '../approval-manager.js';
-import { changesOnlyStepList, closesTurn, isReadOnlyCall } from '../tool-registry.js';
+import { changesOnlyStepList, closesTurn, isReadOnlyCall, policyRowOf } from '../tool-registry.js';
+import { shellCommandOnlyReads } from '../security/layer/shell-read-only.js';
 import { onEventOf, sessionIdOf, toolCallIdOf } from "../tool-execution/internal-args.js";
 
 // Session-scoped plan mode — each session tracks its own state. This set is
@@ -37,8 +38,21 @@ export { isReadOnlyCall } from '../tool-registry.js';
 // so refusing it cost the same round at the other end. It writes only the
 // reply's recap box, to nothing outside the app (its row: kernel internal, no
 // capabilities, a whole-tool grant).
+// And a shell command that only reads (`git log`, `ls`, `cat`, `grep`;
+// security/layer/shell-read-only.ts decides): looking is what both read-only
+// modes are for, and refusing every command left a question about running
+// work answered with a guess ("Eta?", 2026-12-13). Only a tool that runs its
+// command and waits for it (bash): a started process keeps running after.
 export function allowedInPlanMode(name: string, args: Record<string, unknown>): boolean {
-  return isReadOnlyCall(name, args) || changesOnlyStepList(name) || closesTurn(name);
+  return isReadOnlyCall(name, args) || readOnlyShellCall(name, args) || changesOnlyStepList(name) || closesTurn(name);
+}
+
+/** A shell tool's call whose command only reads. */
+export function readOnlyShellCall(name: string, args: Record<string, unknown>): boolean {
+  const shell = policyRowOf(name)?.shellCommand;
+  if (!shell?.waitsForExit) return false;
+  const command = args[shell.arg];
+  return typeof command === "string" && shellCommandOnlyReads(command);
 }
 
 const enterPlanMode: ToolDefinition = {
@@ -49,7 +63,7 @@ const enterPlanMode: ToolDefinition = {
     // Session ID is injected via metadata by the executor
     const sid = sessionIdOf(_args) ?? 'default';
     planModeSessions.add(sid);
-    return { content: 'Plan mode activated. You can only use read-only tools (read, grep, glob, web_search, web_fetch, sql_query, and the read actions of spreadsheet/document/pdf). Use exit_plan_mode when ready to make changes.' };
+    return { content: 'Plan mode activated. You can only use read-only tools (read, grep, glob, web_search, web_fetch, sql_query, the read actions of spreadsheet/document/pdf, and shell commands that only read, such as git log, ls or cat). Use exit_plan_mode when ready to make changes.' };
   },
 };
 

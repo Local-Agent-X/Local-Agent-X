@@ -433,8 +433,11 @@ interface ToolPolicyRowFacts {
    *  started is refused before any card (tool-execution/app-change-gate.ts):
    *  what it left behind would run on after it, past its limits and its
    *  revocation. Required on every row tagged `scheduling` that is not
-   *  `safe` (app-change-gate.test.ts). Absent: the call schedules nothing. */
-  schedulesWork?: { what: string };
+   *  `safe` (app-change-gate.test.ts). `whenArg`: only a call that passes
+   *  that boolean argument as true schedules (process_start's `keep_running`);
+   *  every other row that declares it names one. Absent: the call schedules
+   *  nothing. */
+  schedulesWork?: { what: string; whenArg?: string };
   /** The call starts or resumes an app build that runs in the background
    *  for hours, with workers of its own: `what` it starts, in the refusal's
    *  words. Only the owner starts a build on this machine, so a turn someone

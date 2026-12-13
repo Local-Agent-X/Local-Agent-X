@@ -120,6 +120,13 @@ describe("browser egress deny reason correlation", () => {
 		expect(peekEgressDeny("https://peek.example/p", "view-a-work")).toBeNull(); // consumed above
 	});
 
+	it("a refused local port keeps its allow-local-port action for the error card", () => {
+		const action = { kind: "allow-local-port" as const, host: "localhost", port: "3210" };
+		vi.mocked(evaluateEgressForUrl).mockReturnValue({ allowed: false, reason: "not started by LAX", action });
+		answerEgressAsk({ id: 15, url: "http://localhost:3210/", viewId: "view-a-work" });
+		expect(peekEgressDeny("http://localhost:3210/", "view-a-work")).toMatchObject({ reason: "not started by LAX", action });
+	});
+
 	it("peekEgressDeny respects the TTL", () => {
 		vi.useFakeTimers();
 		vi.setSystemTime(1_000);

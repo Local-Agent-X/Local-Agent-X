@@ -50,6 +50,7 @@ import { deliverableFirstMiddleware } from "./deliverable-first.js";
 import { midTurnStaleMiddleware } from "./mid-turn-stale.js";
 import { verifyGateMiddleware } from "./verify-gate.js";
 import { postEditDiagnosticsMiddleware } from "./post-edit-diagnostics.js";
+import { orphanedModulesMiddleware } from "./orphaned-modules.js";
 import { externalChangeDiffMiddleware } from "./external-change-diff.js";
 import { instructionLedgerMiddleware } from "./instruction-ledger.js";
 import { thrashGuardMiddleware } from "./thrash-guard.js";
@@ -118,6 +119,9 @@ const DEFAULT_STACK: StackEntry[] = [
   // instead of at build time. Sits before dead-end. Fail-open; disable with
   // LAX_POST_EDIT_DIAGNOSTICS=0.
   { order: 245, mw: postEditDiagnosticsMiddleware },
+  // All lanes — before a turn's calls run, record what the files they write or
+  // delete import, for the orphaned-modules completion gate.
+  { order: 246, mw: orphanedModulesMiddleware },
   // All lanes — each turn after tool dispatch, sweep the session's read files
   // for EXTERNAL on-disk changes (an editor save, another agent, a build) and
   // inject compact unified diffs against the session's cached snapshots, so

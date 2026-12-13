@@ -1030,6 +1030,8 @@ describe("completion-gate table — single ordering source", () => {
       "spec-probe",
       "spec-audit",
       "regression-audit",
+      // Modules a removal left with no importer (middlewares/orphaned-modules.ts).
+      "orphaned-modules",
       "design-verify",
       // Holds a deliverable turn's "done" until its figures are checked.
       "figures-verify",

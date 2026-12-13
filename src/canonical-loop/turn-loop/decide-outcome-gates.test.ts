@@ -97,6 +97,7 @@ describe("completion gate order", () => {
       "spec-probe",
       "spec-audit",
       "regression-audit",
+      "orphaned-modules",
       "design-verify",
       "figures-verify",
       "unresolved-tool-intent",

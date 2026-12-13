@@ -35,6 +35,7 @@ import { isLocalOnlyMode, registerLocalOnlyTeardown } from "../../local-only-pol
 import { JOB_TRIGGER_TICK_MS, triggerPass } from "../../agents/job-triggers.js";
 import { registerMachineFacts } from "./machine-facts-job.js";
 import { registerOpRetention } from "./op-retention-job.js";
+import { relaunchKeptProcesses } from "../../tools/kept-process-boot.js";
 
 const logger = createLogger("server.background-jobs");
 
@@ -414,6 +415,10 @@ export function startBackgroundJobs(deps: {
 
   const cronReportsDir = join(dataDir, "cron", "reports");
   if (!existsSync(cronReportsDir)) mkdirSync(cronReportsDir, { recursive: true });
+
+  // Programs the owner asked to keep running (process_start keep_running)
+  // come back with the app. Never throws; one that fails is logged.
+  void relaunchKeptProcesses();
 
   // Foreground-idle gate shared by every LLM-heavy background job. See
   // isForegroundBusy() for why these must not contend with a live turn.

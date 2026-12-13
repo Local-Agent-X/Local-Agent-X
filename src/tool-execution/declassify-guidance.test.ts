@@ -81,7 +81,8 @@ describe("taint recovery guidance", () => {
     const notice = read("public/js/chat-declassify-action.js");
     expect(notice).toMatch(/clearable\s*===\s*'allow-host'/);
     expect(notice).toMatch(/apiPost\('\/api\/security\/egress'/);
-    expect(read("src/tool-execution/enforce-policy.ts")).toMatch(/clearable: e\.action\.kind, host: e\.action\.host/);
+    expect(read("src/tool-execution/enforce-policy.ts")).toMatch(/blockActionMetadata\(e\.action\)/);
+    expect(read("src/security-types.ts")).toMatch(/clearable: action\.kind, host: action\.host/);
     const settings = read("public/js/settings-web-access.js");
     expect(settings).toMatch(/\/api\/security\/egress/);
     expect(settings).toMatch(/function renderWebAccess\(/);

@@ -22,6 +22,7 @@ import { workspaceRoot } from "../config.js";
 import { resolveAgentPath } from "../workspace/paths.js";
 import { secretEnvProgram, withheldOutputNote, type ResolvedSecretEnv, type SecretEnv } from "./shell-secret-env.js";
 import { inboxWithheldOutput } from "../inbox/producers.js";
+import { forgetKeptProcess, keepProcess } from "./kept-processes.js";
 
 import { createLogger } from "../logger.js";
 const logger = createLogger("tools.process");
@@ -37,6 +38,9 @@ export interface ProcessSession {
   /** The secret_env it was started with: names only, never values — those
    *  live in the child's environment and are re-read from the vault on restart. */
   secretEnv?: SecretEnv;
+  /** The kept-program record it runs (kept-processes.ts): LAX starts it again
+   *  at every launch until it is stopped. */
+  keptAs?: string;
   pid: number | null;
   child: ChildProcess | null;
   startedAt: number;
@@ -68,7 +72,22 @@ export interface ProcessSession {
 export const SESSIONS = new Map<string, ProcessSession>();
 
 /**
- * Every background program an agent started is ended with LAX. A session
+ * Keep `session` running across restarts (`keep_running`): record it, or
+ * re-record it under `key` when it replaces a kept one (process_restart).
+ */
+export function keepSession(session: ProcessSession, key?: string): string {
+  session.keptAs = keepProcess({
+    command: session.command,
+    cwd: session.cwdHint ?? "",
+    ...(session.envHint ? { env: session.envHint } : {}),
+    ...(session.secretEnv ? { secretEnv: session.secretEnv } : {}),
+  }, key);
+  return session.keptAs;
+}
+
+/**
+ * Every background program an agent started is ended with LAX (a kept one
+ * starts again with it: kept-process-boot.ts). A session
  * outlives nothing it can still be reached from: after a restart no tool knows
  * it, and on 2026-11-29 a build worker's `npm run dev:all`, started minutes
  * before LAX was restarted, kept port 5173 and the next chunk's judge was
@@ -369,6 +388,9 @@ export function killSessionsWhere(match: (session: Pick<ProcessSession, "started
  * /T on Windows. No-op if already exited.
  */
 export function killSession(session: ProcessSession): void {
+  // Stopping a kept program is the end of keeping it. process_restart keeps the
+  // replacement under the same key once it has started.
+  if (session.keptAs) forgetKeptProcess(session.keptAs);
   if (session.exitedAt !== null) return;
   // Trace the caller: dev-server "code null" deaths are a SIGKILL from here, and
   // the stack tells us WHICH path (lazy-restart kill, idle sweep, shutdown, a

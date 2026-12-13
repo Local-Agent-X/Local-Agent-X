@@ -45,9 +45,14 @@ export function appChangeOf(toolName: string, args: Record<string, unknown>): st
   return spec.what;
 }
 
-/** What work this call would schedule ("a new scheduled mission"), or null. */
-export function scheduledWorkOf(toolName: string): string | null {
-  return policyRowOf(toolName)?.schedulesWork?.what ?? null;
+/** What work this call would schedule ("a new scheduled mission"), or null.
+ *  A row whose scheduling hangs on an argument schedules only when the call
+ *  passes it as true. */
+export function scheduledWorkOf(toolName: string, args: Record<string, unknown> = {}): string | null {
+  const spec = policyRowOf(toolName)?.schedulesWork;
+  if (!spec) return null;
+  if (spec.whenArg !== undefined && args[spec.whenArg] !== true) return null;
+  return spec.what;
 }
 
 /** What build this call would start or resume ("a new app build in the background"), or null. */
@@ -70,7 +75,7 @@ const BUILD_WORDS: OwnerOnlyWords = {
 function ownerOnlyUseOf(toolName: string, args: Record<string, unknown>): { what: string; words?: OwnerOnlyWords } | null {
   const change = appChangeOf(toolName, args);
   if (change) return { what: change };
-  const scheduled = scheduledWorkOf(toolName);
+  const scheduled = scheduledWorkOf(toolName, args);
   if (scheduled) return { what: scheduled, words: SCHEDULING_WORDS };
   const build = buildStartOf(toolName);
   return build ? { what: build, words: BUILD_WORDS } : null;

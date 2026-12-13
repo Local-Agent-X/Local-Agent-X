@@ -50,6 +50,7 @@ import {
 } from "./decide-outcome-verify-gates.js";
 import { runToolIntentGate } from "./tool-intent-gate.js";
 import { runFailedCallGate } from "./failed-call-gate.js";
+import { orphanedModulesGate } from "../middlewares/orphaned-modules.js";
 import { earnedDoneNudge } from "../middlewares/open-steps.js";
 import { OP_TYPE } from "../../ops/op-types.js";
 import { selfPort } from "../../security/layer/loopback-grant.js";
@@ -136,6 +137,22 @@ const failedCallGate: CompletionGate = {
     const gate = runFailedCallGate(ctx);
     if (!gate.shouldRetry) return CONTINUE;
     if (!appendNudgeAsUserMessage(ctx.op.id, ctx.turnIdx + 1, gate.nudge, gateSource("failed-call", "nudge"))) return CONTINUE;
+    return { reopen: true };
+  },
+};
+
+/**
+ * Orphaned-modules gate. A done-claim that leaves behind a module only the
+ * request's changed or deleted files imported reopens once, naming the
+ * modules. Reads the file system, not the model's words. Contract in
+ * middlewares/orphaned-modules.ts.
+ */
+const orphanedModulesGateDef: CompletionGate = {
+  name: "orphaned-modules",
+  async evaluate({ op, turnIdx }) {
+    const nudge = await orphanedModulesGate(op.id);
+    if (!nudge) return CONTINUE;
+    if (!appendNudgeAsUserMessage(op.id, turnIdx + 1, nudge, gateSource("orphaned-modules", "nudge"))) return CONTINUE;
     return { reopen: true };
   },
 };
@@ -272,6 +289,9 @@ export const COMPLETION_GATES: readonly CompletionGate[] = [
   // of the chain, before the state-only gates below. Contract in
   // regression-audit.ts.
   regressionAuditGate,
+  // Dead modules a removal left behind: green type-check, clean grep, and no
+  // diff to audit. Contract in middlewares/orphaned-modules.ts.
+  orphanedModulesGateDef,
   designVerifyGate,
   // Holds the "done" of a turn that built a deliverable from outside figures
   // until they are checked (and corrected); never re-opens. Contract in

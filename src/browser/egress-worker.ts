@@ -49,6 +49,7 @@ import { register } from "node:module";
 import type { TaintEntry } from "../data-lineage/fingerprint.js";
 import type { EgressAskDeps, EgressAskMessage } from "./bridge-egress.js";
 import type { EgressConfig } from "../security/layer/network-policy.js";
+import type { BlockAction } from "../types.js";
 
 // ── Wire types (host + desktop pipe client import these type-only) ─────────
 /** One pipe request. Same shape as the in-loop EgressAskMessage. */
@@ -68,7 +69,7 @@ export type EgressWorkerControl =
 /** Worker → host posts (single-writer side effects stay on the main thread). */
 export type EgressWorkerPost =
 	| { kind: "ready"; pipeName: string }
-	| { kind: "deny"; url: string; viewId: string | undefined; reason: string; recovery?: string }
+	| { kind: "deny"; url: string; viewId: string | undefined; reason: string; recovery?: string; action?: BlockAction }
 	| { kind: "allow-clear"; url: string; viewId: string | undefined }
 	| { kind: "canary"; sessionId: string };
 
@@ -225,7 +226,7 @@ async function runEgressWorker(port: MessagePort, data: EgressWorkerData): Promi
 					if (oldest !== undefined) postedDenyKeys.delete(oldest);
 				}
 				postedDenyKeys.add(key);
-				port.postMessage({ kind: "deny", url: ask.url, viewId: ask.viewId, reason: outcome.deny.reason, recovery: outcome.deny.recovery } satisfies EgressWorkerPost);
+				port.postMessage({ kind: "deny", url: ask.url, viewId: ask.viewId, reason: outcome.deny.reason, recovery: outcome.deny.recovery, action: outcome.deny.action } satisfies EgressWorkerPost);
 			} else if (allowed && postedDenyKeys.delete(key)) {
 				port.postMessage({ kind: "allow-clear", url: ask.url, viewId: ask.viewId } satisfies EgressWorkerPost);
 			}

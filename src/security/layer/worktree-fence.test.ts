@@ -98,6 +98,13 @@ describe("worktree fence — shell", () => {
     expect(refused(`cd ${q(repo)} && find . -name "*.tmp" -delete`)).toBe(true);
   });
 
+  it("reads the read-only modes' answer: sed and awk that print pass, the ones that write do not", () => {
+    expect(refused(`cd ${q(repo)} && sed -n 1,20p src/a.ts && awk '{print $1}' list.txt`)).toBe(false);
+    expect(refused(`cd ${q(repo)} && sed -i 's/a/b/' src/a.ts`)).toBe(true);
+    expect(refused(`cd ${q(repo)} && awk '{ system("rm x") }' list.txt`)).toBe(true);
+    expect(refused(`git -C ${q(repo)} -c core.pager=less log`)).toBe(true);
+  });
+
   it("refuses a redirect or a destination into the repo from anywhere", () => {
     expect(refused(`echo hi > ${q(join(repo, "f.txt"))}`)).toBe(true);
     expect(refused(`cd ${q(repo)} && cat README.md > notes.txt`)).toBe(true);

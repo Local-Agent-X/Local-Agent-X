@@ -27,6 +27,7 @@ export {
 	loadFileAccessModeAtLeast,
 	ollamaPortFromUrl,
 } from "./security-config.js";
+export { allowLocalServicePort } from "./loopback-grant.js";
 export { evaluateShellCommand, detectObfuscation } from "./shell-policy.js";
 export { evaluateShellCommandAndPaths } from "./shell-path-guard.js";
 export { isAppAtRestSecretUnderLax } from "./lax-control-files.js";

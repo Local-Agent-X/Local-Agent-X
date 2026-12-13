@@ -53,9 +53,11 @@ export function blockRecordOf(result: ToolResult): ToolBlockRecord | undefined {
   const layer = isBlockLayer(md.layer) ? md.layer : "unknown";
   const layers = Array.isArray(md.layers) ? md.layers.filter(isBlockLayer) : undefined;
   const recovery = refused ? (typeof md.recovery === "string" && md.recovery ? md.recovery : BLOCKED_WITHOUT_RECOVERY) : undefined;
-  const host = md.clearable === "allow-host" && typeof md.host === "string" && md.host ? md.host : undefined;
+  const host = (md.clearable === "allow-host" || md.clearable === "allow-local-port") && typeof md.host === "string" && md.host ? md.host : undefined;
+  const port = md.clearable === "allow-local-port" && typeof md.port === "string" && /^\d{1,5}$/.test(md.port) ? md.port : undefined;
   const clearable = md.clearable === "declassify" ? ("declassify" as const)
-    : host ? ("allow-host" as const)
+    : port ? ("allow-local-port" as const)
+    : host && md.clearable === "allow-host" ? ("allow-host" as const)
     : md.clearable === "threat-consent" ? ("threat-consent" as const) : undefined;
   const quarantine = md.quarantine && typeof md.quarantine === "object" ? (md.quarantine as KernelQuarantine) : undefined;
   const kernel = layer === "arikernel" || layers?.includes("arikernel") === true || quarantine !== undefined;
@@ -68,10 +70,12 @@ export function blockRecordOf(result: ToolResult): ToolBlockRecord | undefined {
     ...(recovery ? { recovery } : {}),
     ...(clearable ? { clearable } : {}),
     ...(host ? { host } : {}),
+    ...(port ? { port } : {}),
     ...(quarantine ? { quarantine } : {}),
     ...(scope ? { scope } : {}),
     ...(typeof md.deferredTo === "string" && md.deferredTo ? { deferredTo: md.deferredTo } : {}),
     notice: clearable === "declassify" ? "declassify-card" : clearable === "allow-host" ? "allow-host-card"
+      : clearable === "allow-local-port" ? "allow-local-port-card"
       : clearable === "threat-consent" ? "threat-consent-card" : kernel ? "kernel-notice" : "none",
   };
 }
@@ -167,6 +171,7 @@ export function toolMessageResult(message: CarriedToolMessage): ToolResult {
         layer, recovery,
         ...(block?.clearable ? { clearable: block.clearable } : {}),
         ...(block?.host ? { host: block.host } : {}),
+        ...(block?.port ? { port: block.port } : {}),
         ...(block?.deferredTo ? { deferredTo: block.deferredTo } : {}),
       },
     };

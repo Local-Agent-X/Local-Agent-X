@@ -6,6 +6,10 @@
 
 import type { ToolPolicyRow } from "./tool-policies.types.js";
 
+// A program process_start keeps running (keep_running) starts again at every
+// launch of the app, after the turn and its limits: only the owner asks for one.
+const KEPT_PROGRAM = { what: "a program that starts again every time Local Agent X starts", whenArg: "keep_running" } as const;
+
 export const TOOL_POLICIES_CORE: Record<string, ToolPolicyRow> = {
   // ── Shell / subprocess ──
   bash: {
@@ -32,10 +36,10 @@ export const TOOL_POLICIES_CORE: Record<string, ToolPolicyRow> = {
   },
   // The file-access gate judges process_start/_restart's cwd with the call's
   // session (kernel-class-policy.ts); the tool resolves it with the same one.
-  process_start:    { kernel: "shell", ariAction: "exec",    risk: "shell", capabilities: ["egress", "shell"], tags: ["process"], liveState: "poll", shellCommand: { arg: "command" }, secretEnv: true, output: "command", reads: ["session"] },
+  process_start:    { kernel: "shell", ariAction: "exec",    risk: "shell", capabilities: ["egress", "shell"], tags: ["process"], liveState: "poll", shellCommand: { arg: "command" }, secretEnv: true, output: "command", reads: ["session"], schedulesWork: KEPT_PROGRAM },
   process_status:   { kernel: "shell", ariAction: "exec",    risk: "safe", capabilities: [], tags: ["process"], liveState: "poll", output: "command", runControl: true },
   process_kill:     { kernel: "shell", ariAction: "exec",    risk: "destructive", capabilities: [], tags: ["process"], liveState: "poll", undo: { pairedWith: "process_start" }, runControl: true },
-  process_restart:  { kernel: "shell", ariAction: "exec",    risk: "destructive", capabilities: ["egress", "shell"], tags: ["process"], liveState: "poll", shellCommand: { arg: "command" }, secretEnv: true, output: "command", undo: { pairedWith: "process_start" }, reads: ["session"] },
+  process_restart:  { kernel: "shell", ariAction: "exec",    risk: "destructive", capabilities: ["egress", "shell"], tags: ["process"], liveState: "poll", shellCommand: { arg: "command" }, secretEnv: true, output: "command", undo: { pairedWith: "process_start" }, reads: ["session"], schedulesWork: KEPT_PROGRAM },
   process_list:     { kernel: "shell", ariAction: "exec",    risk: "safe", capabilities: [], tags: ["process"], liveState: "poll", output: "command", runControl: true },
 
   // ── Raw filesystem ──

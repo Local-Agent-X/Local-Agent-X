@@ -83,6 +83,11 @@ export const TOOL_POLICIES_ORCHESTRATION: Record<string, ToolPolicyRow> = {
   // Wakes another agent through the canonical invoke door; the calling RUN
   // (spawn lineage) is derived from the trusted session.
   agent_wakeup:    { kernel: "internal", risk: "workspace-write", capabilities: [], tags: ["team"], reads: ["session", "operation"] },
+  // A scratch checkout of any commit (agency/scratch-checkout.ts): a worktree
+  // in the app's own worktree folder, owned by the chat; it removes only that
+  // chat's own, never one holding work. `git worktree add` in the shell is
+  // refused and points here. Runs `npm ci` in the checkout, so it can take minutes.
+  scratch_checkout: { kernel: "internal", risk: "workspace-write", capabilities: [], tags: [], reads: ["session", "operation"], timeoutMs: 0, pathArgs: [{ arg: "repo", action: "read" }, { arg: "path", action: "delete_file" }], blurb: { say: "run the tests on main in a separate checkout", does: "Make a scratch checkout of any commit or branch, and remove it when done." }, rules: [{ id: "allow-checkout", decision: "allow", reason: "Scratch checkout in the app's own worktree folder", priority: 50 }] },
   // A hand-over note (and optional claim) to the other agents working in the
   // same project (ADR 0007): it changes nothing the user owns, and whoever
   // shows it to a model frames it as another agent's words.

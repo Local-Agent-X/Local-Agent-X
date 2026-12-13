@@ -105,7 +105,16 @@ export async function reapWorktreeRemnants(base = WORKTREE_BASE): Promise<string
   const removed: string[] = [];
   for (const name of names) {
     const path = join(base, name);
-    try { if (!lstatSync(path).isDirectory()) continue; } catch { continue; }
+    let entry: ReturnType<typeof lstatSync>;
+    try { entry = lstatSync(path); } catch { continue; }
+    // A plain file here belongs to no worktree (a log a shell command wrote):
+    // the base is the app's, so it goes. A link is never followed or removed.
+    if (entry.isFile()) {
+      try { rmSync(path, { force: true }); removed.push(path); }
+      catch (e) { logger.warn(`[worktree] leftover file ${path} could not be deleted: ${(e as Error).message}`); }
+      continue;
+    }
+    if (!entry.isDirectory()) continue;
     if (existsSync(join(path, ".git")) || checkoutIsInUse(path)) continue;
     const stuck = unlinkAllShallowReparsePoints(path);
     if (stuck.length) {
@@ -119,7 +128,7 @@ export async function reapWorktreeRemnants(base = WORKTREE_BASE): Promise<string
     );
     if (gone) removed.push(path);
   }
-  if (removed.length) logger.info(`[worktree] deleted ${removed.length} leftover folder(s) of removed worktrees: ${removed.join(", ")}`);
+  if (removed.length) logger.info(`[worktree] deleted ${removed.length} leftover(s) in the worktree folder: ${removed.join(", ")}`);
   return removed;
 }
 

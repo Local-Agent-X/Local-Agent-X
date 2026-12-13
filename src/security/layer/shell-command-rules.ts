@@ -93,6 +93,7 @@ const WAY_OUT: Record<CommandRule["category"], string> = {
   "local-server": "LAX already serves every workspace file: open http://127.0.0.1:<LAX's port>/files/<its path inside the workspace> " +
     "in the browser tool (a write or edit names the exact address). For a project, start its own dev server (its dev script) with process_start.",
   opener: "To show a web page use the browser tool; for a file, tell the user where it is.",
+  checkout: "Use the scratch_checkout tool: it makes a checkout of any commit or branch (detached, or on a new branch) with its npm dependencies installed, and removes it when you are done without losing work.",
 };
 
 export function commandRuleReason(hit: CommandRuleVerdict): string {

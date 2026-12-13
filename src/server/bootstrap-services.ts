@@ -25,6 +25,7 @@ import type { LAXConfig } from "../types.js";
 
 import { createLogger } from "../logger.js";
 import { seedSessionProjects } from "../session/project.js";
+import { wireScratchCheckoutAccess } from "../agency/scratch-checkout.js";
 const logger = createLogger("server.bootstrap-services");
 
 export interface BootstrappedServices {
@@ -293,6 +294,8 @@ export async function bootstrapServices(config: LAXConfig): Promise<Bootstrapped
     throw new Error(`AriKernel pre-dispatch gate failed to wire: ${(e as Error).message}`);
   }
   _t();
+  // A chat may write in the scratch checkouts it makes (the scratch_checkout tool).
+  wireScratchCheckoutAccess(security);
 
   const secretsStoreRef: { value: SecretsStore | null } = { value: null };
   _t = _bsT("agentSync+sessionStore");

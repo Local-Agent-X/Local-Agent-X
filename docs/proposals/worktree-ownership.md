@@ -1,6 +1,6 @@
 # Every checkout LAX leaves behind has an owner or a fact-based verdict
 
-Status: plan, not started (2026-12-13).
+Status: built 2026-12-13 (chunks 1-5). Where the build differs from the plan below, the "As built" section says so.
 
 ## What happened
 
@@ -78,3 +78,11 @@ Each chunk is one commit with its own tests. Chunks 1 to 3 are in `src/agency/`.
 - Run an isolated server on its own data dir: spawn two workers, kill the server mid-run, start it again. The sweep must keep the dirty worktree and report it once, dispose of the clean one, and delete the merged branches.
 - Run the live boot on this machine. Its log must no longer say "skipping repo-global prune/branch cleanup", and nothing may be "ambiguous" without a notice.
 - Run the full suite (in the dev checkout, which has `node_modules`), then the build and the boot check.
+
+## As built
+
+- **Chunk 2:** a kept leftover is reported as an informational inbox notice (`inboxWorktreeKept`, keyed by the folder), without keep and delete buttons: the inbox has no actions outside approvals. The notice says how to drop it. Plain files in the base (logs a shell wrote) are deleted by the leftover sweep.
+- **Chunk 3:** no durable record for the merge gate's base checkout. A crashed one is clean and detached at a commit a branch holds, so chunk 2 already removes it. What it lacked was "in use right now". That is an in-process mark (`markCheckoutInUse`) both sweeps respect, which is enough once chunk 5 stops two processes sharing a base.
+- **Chunk 4:** the tool is `scratch_checkout`, not `checkout`, which collides with `git checkout`. It is main-chat only: a worker already works in a worktree of its own. It runs `npm ci` from the lockfile, never a link. Removing refuses while it would lose work, by the same rule the sweep uses (`whatRemovingLoses`). The shell's `git worktree add` is refused by rule `git-worktree-add`.
+- **Chunk 5:** `<data dir>/worktrees` is classed "data" in `lax-data-catalog.ts`. A worker's worktree was already written without a card in `%TEMP%`, so this moves the folder without widening what the agent may write.
+

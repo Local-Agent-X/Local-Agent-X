@@ -9,6 +9,10 @@ import { type CommandPosition } from "./shell-command-positions.js";
 import { execBasename, isShellReparseFlag } from "./shell-lex.js";
 import { INLINE_CODE_PATTERNS, inlineProgramsOf, NETWORK_CLIENT_BINS } from "./shell-rules.js";
 import { ENVIRONMENT_SETUP_OUTPUT } from "./shell-nested-commands.js";
+import { gitCommand, type GitCommand } from "./shell-git-argv.js";
+
+// `git worktree add`, past any option before the verb.
+const isWorktreeAdd = (g: GitCommand): boolean => g.sub === "worktree" && g.rest.find((w) => !w.startsWith("-")) === "add";
 
 // The inline program an interpreter was handed (`python -c "<code>"`, `node -e
 // "<code>"`, an awk program): the word after an eval flag (shell-rules.ts
@@ -19,7 +23,8 @@ function inlineCode(p: CommandPosition): string[] {
 
 export type CommandRuleCategory =
   | "shell-escape" | "privilege" | "disk" | "system-config"
-  | "persistence" | "background" | "inline-program" | "credential" | "obfuscation" | "local-server" | "opener" | "network";
+  | "persistence" | "background" | "inline-program" | "credential" | "obfuscation" | "local-server" | "opener" | "network"
+  | "checkout";
 
 export interface CommandRule {
   id: string;
@@ -176,6 +181,14 @@ export const COMMAND_RULES: readonly CommandRule[] = [
     ["tmux"], (a) => (a[0] ?? "").startsWith("new")),
   binWith("terminal-exec", "shell-escape", "runs a program in a new terminal window",
     ["xterm"], (a) => a.includes("-e")),
+
+  // ── Checkouts ──
+  // A worktree made in the shell belongs to nothing in the app, so nothing
+  // removes it: five sat in the user's home and the app's worktree folder on
+  // 2026-12-13, one linked into the real checkout's node_modules. The
+  // scratch_checkout tool makes the same thing, owned and removed (agency/scratch-checkout.ts).
+  { id: "git-worktree-add", category: "checkout", why: "makes a git worktree that nothing in the app owns or removes",
+    matches: (p) => p.bin === "git" && isWorktreeAdd(gitCommand(argsOf(p))) },
 
   // ── Privilege ──
   { id: "privilege", category: "privilege", why: "runs a command as another user (administrator)",

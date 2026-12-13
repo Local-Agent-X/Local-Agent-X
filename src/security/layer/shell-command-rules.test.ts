@@ -438,3 +438,24 @@ describe("perl -e, ruby -e and php -r follow python -c", () => {
     expect(calls?.kind === "rule" ? calls.rule.id : null).toBe("inline-code");
   });
 });
+
+// A worktree made in the shell belongs to nothing that removes it; the
+// scratch_checkout tool makes the same thing, owned (agency/scratch-checkout.ts).
+describe("refused: git worktree add, which the scratch_checkout tool does instead", () => {
+  it("in every spelling git reads as worktree add", () => {
+    for (const cmd of [
+      "git worktree add ../wt main", "git -C /repo worktree add --detach /tmp/wt HEAD", "git.exe worktree add -b x ../x",
+      "cd /repo && git worktree add ../y main", "git -c core.longpaths=true worktree add ../z", "git worktree --quiet add ../q",
+    ]) expect(ruleOf(cmd), cmd).toBe("git-worktree-add");
+  });
+  it("names the scratch_checkout tool as the way out", () => {
+    const hit = findCommandRuleHit("git worktree add ../wt main", { root: false });
+    expect(hit && commandRuleReason(hit)).toContain("scratch_checkout tool");
+  });
+  it("while the other worktree verbs, and the words as prose, are not this rule", () => {
+    for (const cmd of [
+      "git worktree list", "git worktree remove ../wt", "git worktree prune", `git commit -m "no more git worktree add"`,
+      `echo "git worktree add"`, "grep -rn 'worktree add' src",
+    ]) expect(ruleOf(cmd), cmd).toBeNull();
+  });
+});

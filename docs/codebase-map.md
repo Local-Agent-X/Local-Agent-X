@@ -13,24 +13,24 @@ code lines (comments and blank lines are free; tiers, not raw counts, so trivial
 *Oversized*: non-test files over 350 code lines and functions (`file#function`) over 100 of
 their own — the source-hygiene caps; each is held at its size in `.code-size-ratchet`.
 
-**Totals:** 84 top-level dirs · 84 live · 0 with no live importer · 2512 non-test source files · 49 oversized · 302 nearing the size cap.
+**Totals:** 84 top-level dirs · 84 live · 0 with no live importer · 2514 non-test source files · 49 oversized · 302 nearing the size cap.
 
 ## Live directories (by how wired-in they are)
 
 | Directory | Importers | Files | Size | Oversized |
 |---|--:|--:|:--:|--:|
 | `src/ops/` | 239 | 36 | XL | 1 |
-| `src/security/` | 205 | 70 | XL | 2 |
+| `src/security/` | 206 | 70 | XL | 2 |
 | `src/tools/` | 190 | 287 | XL | 5 |
-| `src/tool-execution/` | 137 | 99 | XL | 2 |
+| `src/tool-execution/` | 138 | 99 | XL | 2 |
 | `src/session/` | 133 | 20 | L |  |
 | `src/canonical-loop/` | 109 | 330 | XL | 6 |
-| `src/workspace/` | 108 | 4 | M |  |
+| `src/workspace/` | 109 | 4 | M |  |
 | `src/util/` | 102 | 5 | S |  |
 | `src/providers/` | 91 | 31 | L | 1 |
 | `src/memory/` | 79 | 168 | XL | 1 |
 | `src/data-lineage/` | 70 | 12 | L |  |
-| `src/agency/` | 61 | 55 | XL |  |
+| `src/agency/` | 62 | 57 | XL |  |
 | `src/browser/` | 60 | 101 | XL | 4 |
 | `src/chat-ws/` | 60 | 25 | L |  |
 | `src/tool-policy/` | 53 | 22 | L |  |
@@ -438,6 +438,7 @@ job. Comments are free: never cut them to fit.
 - `src/security/layer/network-policy.ts#evaluateWebFetch` — 90+ own code lines (cap 100)
 - `src/security/layer/shell-policy.ts#evaluateShellCommand` — 90+ own code lines (cap 100)
 - `src/server/background-jobs/index.ts#startBackgroundJobs` — 90+ own code lines (cap 100)
+- `src/server/bootstrap-services.ts#bootstrapServices` — 90+ own code lines (cap 100)
 - `src/server/handler-events.ts#agentRunDriver` — 90+ own code lines (cap 100)
 - `src/server/inbound-channel-runner.ts#runInboundChannelTurn` — 90+ own code lines (cap 100)
 - `src/server/voice-ws.ts#runVoiceTurn` — 90+ own code lines (cap 100)
@@ -471,7 +472,6 @@ job. Comments are free: never cut them to fit.
 - `src/routes/sessions.ts#handleSessionRoutes` — 80+ own code lines (cap 100)
 - `src/routes/settings/system.ts#handleSystemRoutes` — 80+ own code lines (cap 100)
 - `src/self-edit/tool.ts#selfEditTool.execute` — 80+ own code lines (cap 100)
-- `src/server/bootstrap-services.ts#bootstrapServices` — 80+ own code lines (cap 100)
 - `src/server/bootstrap-services.ts#initOrRefreshEmbeddingProvider` — 80+ own code lines (cap 100)
 - `src/threat/threat-engine.ts#ThreatEngine.evaluateToolResult` — 80+ own code lines (cap 100)
 - `src/tool-execution/sensitive-read-taint.ts#applyResultTaintPolicy` — 80+ own code lines (cap 100)

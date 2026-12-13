@@ -62,6 +62,22 @@ describe("removeTreeRetrying", () => {
   });
 });
 
+describe("a plain file in the worktree folder", () => {
+  it("is deleted, while a link beside it is left", async () => {
+    const root = mkdtempSync(join(tmpdir(), "lax-remnants-files-"));
+    const base = join(root, "lax-worktrees");
+    const target = join(root, "elsewhere");
+    mkdirSync(target, { recursive: true });
+    mkdirSync(base);
+    writeFileSync(join(base, "verify-build.log"), "a log a shell command wrote\n");
+    symlinkSync(target, join(base, "linked"), "junction");
+
+    expect(await reapWorktreeRemnants(base)).toEqual([join(base, "verify-build.log")]);
+    expect(existsSync(join(base, "linked"))).toBe(true);
+    expect(existsSync(target)).toBe(true);
+  });
+});
+
 describe("a checkout this process is using", () => {
   it("is not reaped while its .git is still being written", async () => {
     const root = mkdtempSync(join(tmpdir(), "lax-remnants-inuse-"));

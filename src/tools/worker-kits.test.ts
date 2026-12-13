@@ -46,10 +46,16 @@ const FOR_THE_USER: Readonly<Record<string, string>> = {
   request_secrets: "asks the user for secrets; a worker runs unattended and reports that it needs them",
   browser: "shows pages to the user; a worker checks a page with its tests, or a local server with the shell",
 };
+// A worker works in a worktree of its own, fenced to it, and the merge gate
+// checks the base out for it; a scratch checkout is the main chat's.
+const OWN_WORKTREE: Readonly<Record<string, string>> = {
+  scratch_checkout: "a worker already works in a worktree of its own, and the merge gate checks out the base for it",
+};
 const DECLINED: Readonly<Record<"code" | "review", Readonly<Record<string, string>>>> = {
-  code: FOR_THE_USER,
+  code: { ...FOR_THE_USER, ...OWN_WORKTREE },
   review: {
     ...FOR_THE_USER,
+    ...OWN_WORKTREE,
     edit: "a reviewer changes nothing it reviews; a probe it wrote it rewrites with write",
     bulk_replace: "a reviewer changes nothing it reviews",
     http_request: "a reviewer judges the branch on this machine; a local server it reaches with the shell",

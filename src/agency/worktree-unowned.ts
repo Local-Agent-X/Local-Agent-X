@@ -66,21 +66,46 @@ async function onSomeBranch(commit: string, cwd: string): Promise<boolean> {
   return held.trim().length > 0;
 }
 
-/** Judge a registered worktree git still lists: remove it when that loses nothing. */
-async function judgeListed(wtPath: string, repoRoot: string): Promise<UnownedVerdict> {
+/**
+ * What removing the worktree at `wtPath` would lose, or null when nothing:
+ * no uncommitted change, and every commit it holds is on a branch (its own,
+ * or another's when it is detached). The one rule for the boot sweep and for
+ * the agent's own scratch checkouts (scratch-checkout.ts).
+ */
+export async function whatRemovingLoses(wtPath: string): Promise<string | null> {
   const dirty = await gitAsync(["status", "--porcelain"], wtPath);
-  if (dirty.trim()) return keep(wtPath, "it has uncommitted changes");
-  const head = await gitAsync(["rev-parse", "HEAD"], wtPath);
+  if (dirty.trim()) return "it has uncommitted changes";
   const branch = await gitAsync(["rev-parse", "--abbrev-ref", "HEAD"], wtPath);
-  const detached = branch === "HEAD";
-  if (detached && !(await onSomeBranch(head, wtPath))) return keep(wtPath, `it is at commit ${head.slice(0, 10)}, which no branch holds`);
+  if (branch !== "HEAD") return null;
+  const head = await gitAsync(["rev-parse", "HEAD"], wtPath);
+  return (await onSomeBranch(head, wtPath)) ? null : `it is at commit ${head.slice(0, 10)}, which no branch holds`;
+}
+
+/**
+ * Remove a worktree git lists, links inside it unlinked first: git's own
+ * remove, then the folder when git left it. Null when it is gone, else why not.
+ */
+export async function removeListedWorktree(wtPath: string, repoRoot: string): Promise<string | null> {
   const stuck = unlinkAllShallowReparsePoints(wtPath);
-  if (stuck.length) return keep(wtPath, `a link inside it would not unlink (${stuck.join(", ")})`, false);
-  const why = detached ? "clean, at a commit a branch holds" : `clean; its commits stay on branch ${branch}`;
+  if (stuck.length) return `a link inside it would not unlink (${stuck.join(", ")})`;
   try { await gitAsync(worktreeRemoveArgs(wtPath), repoRoot); }
   catch (e) { logger.warn(`[worktree] git could not remove ${wtPath}: ${(e as Error).message.split("\n")[0]}`); }
-  if (!existsSync(wtPath)) return { disposition: "disposable", reason: why };
-  return deleteFolder(wtPath, why);
+  if (!existsSync(wtPath)) return null;
+  let why = "";
+  const gone = await removeWorktreeFolder(wtPath, (reason) => { why = reason; });
+  return gone ? null : `the folder could not be deleted: ${why}`;
+}
+
+/** Judge a registered worktree git still lists: remove it when that loses nothing. */
+async function judgeListed(wtPath: string, repoRoot: string): Promise<UnownedVerdict> {
+  const loses = await whatRemovingLoses(wtPath);
+  if (loses) return keep(wtPath, loses);
+  const branch = await gitAsync(["rev-parse", "--abbrev-ref", "HEAD"], wtPath);
+  const why = branch === "HEAD" ? "clean, at a commit a branch holds" : `clean; its commits stay on branch ${branch}`;
+  const failed = await removeListedWorktree(wtPath, repoRoot);
+  if (!failed) return { disposition: "disposable", reason: why };
+  logger.warn(`[worktree] ${wtPath} could not be removed: ${failed}`);
+  return { disposition: "ambiguous", reason: `${why}, but ${failed}` };
 }
 
 /**

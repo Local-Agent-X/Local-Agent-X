@@ -115,6 +115,7 @@ demand via tool search and aren't all listed here.)
 - `project_brief_read`
 - `agent_status` — Check a spawned agent's status.
 - `work_note` — Tell the other agents working in this project what you changed and why. _e.g._ "tell the other agents you changed the login flow"
+- `scratch_checkout` — Make a scratch checkout of any commit or branch, and remove it when done. _e.g._ "run the tests on main in a separate checkout"
 - `agent_cancel` — Cancel a spawned agent.
 - `agent_output` — Get a spawned agent's output.
 
@@ -164,4 +165,4 @@ demand via tool search and aren't all listed here.)
 - `figures_check` — Fact-check a deck's or document's figures against independent sources: the rest of them, or every one. _e.g._ "check the rest of the figures in that deck"
 
 ---
-_84 capabilities · 59 with a description · 25 awaiting a blurb (add one to the tool's policy row)._
+_85 capabilities · 60 with a description · 25 awaiting a blurb (add one to the tool's policy row)._

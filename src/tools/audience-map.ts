@@ -191,6 +191,9 @@ export const AUDIENCES_BY_TOOL: Record<string, Audience[]> = {
   // keyword rule resurfaces the whole project_ family on project messages.
   agent_status: ["main-chat"],
   work_note:    ["main-chat", "spawned-agent"],
+  // A scratch checkout (agency/scratch-checkout.ts). Main chat only: a worker
+  // already works in a worktree of its own, fenced to it.
+  scratch_checkout: ["main-chat"],
   // agent_cancel stays eager — same watch-and-cancel contract as op_kill.
   agent_cancel: ["main-chat"],
   agent_output: ["main-chat"],

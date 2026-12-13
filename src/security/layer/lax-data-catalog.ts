@@ -248,6 +248,10 @@ export const LAX_DATA_CATALOG: readonly LaxDataEntry[] = [
 
   // The agent's working data: stored, served, shown or played, never acted on.
   ...at("data", "the agent's workspace, where it keeps one inside the data folder: its everyday write zone", "workspace"),
+  // agency/worktree-core.ts: an instance on a data dir of its own keeps its
+  // worktrees here. A worker's copy of a project, its working space as the
+  // workspace is; nothing in it reaches the project but through a merge and its checks.
+  ...at("data", "the agent's copies of your projects, which reach a project only through a merge and its checks", "worktrees"),
   ...at("data", "files you attach and media the agent makes, served back to you and never read as instructions", "uploads"),
   ...at("data", "copies of images fetched for the agent to look at", "image-cache"),
   ...at("data", "screen recordings kept for you to watch", "recordings"),

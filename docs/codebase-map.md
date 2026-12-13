@@ -63,9 +63,9 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/anthropic-client/` | 16 | 25 | L | 1 |
 | `src/routes/` | 16 | 137 | XL | 12 |
 | `src/app-renderer/` | 15 | 7 | M | 1 |
+| `src/auto-build/` | 14 | 101 | XL |  |
 | `src/sync/` | 14 | 30 | L |  |
 | `src/agent-loop/` | 13 | 1 | S |  |
-| `src/auto-build/` | 13 | 101 | XL |  |
 | `src/app-scaffold/` | 12 | 7 | M |  |
 | `src/ari-kernel/` | 12 | 12 | M |  |
 | `src/whatsapp-bridge/` | 12 | 9 | M | 1 |

@@ -4,6 +4,7 @@
 // remove their own probes (docs/proposals/harness-worker-kinds.md).
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { WORKER_KINDS, invokeWorkerKind, workerKindDefinition, workerKindRefusal } from "./worker-kinds.js";
+import { SKEPTIC_BREAK_GROUNDS } from "../auto-build/chunk-review/skeptic-bar.js";
 import { WORKER_KITS } from "../tools/tool-kits.js";
 import { toolsTagged } from "../tool-registry.js";
 import { createAgentTools } from "./tools.js";
@@ -47,6 +48,18 @@ describe("a worker kind", () => {
 
   it("tells a reviewer it judges and does not fix", () => {
     expect(workerKindDefinition("review").systemPrompt).toMatch(/you do not fix it/);
+  });
+
+  // Held to its task, on the build skeptic's grounds past it (skeptic-bar.ts):
+  // a calculator review buried two arithmetic bugs in fourteen polish items.
+  it("holds a reviewer to the task, on the skeptic's grounds, with the rest a follow-up", () => {
+    const prompt = workerKindDefinition("review").systemPrompt;
+    expect(prompt).toMatch(/something the task asks for that the change does not do/);
+    for (const ground of SKEPTIC_BREAK_GROUNDS.filter((g) => !/done-when|spec\//.test(g))) expect(prompt).toContain(ground);
+    expect(prompt).not.toMatch(/done-when|`spec\/`/);
+    expect(prompt).toMatch(/Everything else is a follow-up/);
+    expect(prompt).toMatch(/Leave out what you think may be intended/);
+    expect(prompt).toMatch(/could not run is a suspicion/);
   });
 
   it("refuses a code worker with no project folder; the other kinds need none", () => {

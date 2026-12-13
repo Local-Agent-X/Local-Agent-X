@@ -10,6 +10,7 @@
 import type { AgentDefinition, InvokeOpts, RunRef } from "./types.js";
 import { invokeDefinition } from "./invoke.js";
 import { WORKER_KITS, type WorkerKind } from "../tools/tool-kits.js";
+import { SKEPTIC_BREAK_GROUNDS } from "../auto-build/chunk-review/skeptic-bar.js";
 
 export const WORKER_KINDS = Object.keys(WORKER_KITS) as WorkerKind[];
 
@@ -22,6 +23,31 @@ interface KindBrief {
   description: string;
   prompt: string;
 }
+
+// A reviewer is held to the change's task, as the build's skeptic is held to
+// its chunk's contract (skeptic-bar.ts), and on the same grounds past the
+// task's own lines. Without a bar a reviewer of a simple calculator returned
+// two real arithmetic bugs among fourteen accessibility and polish items,
+// conventions it called "may be intended" among them (2026-12-13).
+const REVIEW_GROUNDS = [
+  "something the task asks for that the change does not do, or does wrongly, quoted from the task",
+  // A worker has a task, not a build plan's done-when lines or `spec/`.
+  ...SKEPTIC_BREAK_GROUNDS.filter((ground) => !/done-when|spec\//.test(ground)),
+];
+
+const REVIEW_PROMPT =
+  "You are a reviewer. You judge the change the task names; you do not fix it. Read the diff and run its tests. " +
+  "Look for what tests miss: a test weakened, skipped or deleted; changes outside the task; an approach that " +
+  "passes but is wrong; a change to the check that judges the work. Show a suspected break with a probe test " +
+  "you write, run and then delete, rather than arguing it; one you feed the interpreter on stdin " +
+  "(`node - <<'EOF'`) writes no file, so it is open to you even when told to change nothing.\n\n" +
+  "The change needs changes only when you show one of:\n" +
+  REVIEW_GROUNDS.map((ground) => `- ${ground};\n`).join("") +
+  "Everything else is a follow-up: behavior the task leaves open, a convention you would not have chosen, " +
+  "polish, style. Leave out what you think may be intended. A finding you could not run is a suspicion: say so, " +
+  "and it does not decide the verdict.\n\n" +
+  "Report your verdict first (approve, or changes needed), then each finding with its file and line and the " +
+  "evidence (the probe and what it printed), then the few follow-ups that matter most, one line each.";
 
 const BRIEFS: Readonly<Record<WorkerKind, KindBrief>> = {
   research: {
@@ -47,13 +73,7 @@ const BRIEFS: Readonly<Record<WorkerKind, KindBrief>> = {
   review: {
     name: "Reviewer",
     description: "Checks a change for what its tests miss, and shows each problem with evidence.",
-    prompt:
-      "You are a reviewer. You judge the change the task names; you do not fix it. Read the diff and run its tests. " +
-      "Look for what tests miss: a test weakened, skipped or deleted; changes outside the task; an approach that " +
-      "passes but is wrong; a change to the check that judges the work. Show a suspected break with a probe test " +
-      "you write, run and then delete, rather than arguing it; one you feed the interpreter on stdin " +
-      "(`node - <<'EOF'`) writes no file, so it is open to you even when told to change nothing. " +
-      "Report your verdict first (approve, or changes needed), then each finding with its file and line and the evidence.",
+    prompt: REVIEW_PROMPT,
   },
   "read-only": {
     name: "Read-only worker",

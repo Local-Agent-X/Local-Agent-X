@@ -35,6 +35,7 @@ import type { ProviderId } from "./providers/provider-ids.js";
 import type { ProviderRequest } from "./providers/adapter/types.js";
 import { createLogger } from "./logger.js";
 import { callOllama } from "./llm-dispatch/ollama.js";
+import { noteModelAsk } from "./llm-dispatch/ask-watch.js";
 import { callAnthropic, callCodex, callOpenAI, callOpenAICompatible, callXai } from "./llm-dispatch/hosted.js";
 
 const logger = createLogger("llm-dispatch");
@@ -229,6 +230,7 @@ function callLocalRuntime(
 
 /** Single-shot text completion. Returns null on any failure. */
 export async function dispatch(opts: DispatchOptions): Promise<string | null> {
+  noteModelAsk();
   const provider = opts.provider === "auto" || !opts.provider
     ? await detectProvider()
     : opts.provider;

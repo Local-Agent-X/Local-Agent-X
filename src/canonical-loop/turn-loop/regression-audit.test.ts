@@ -36,6 +36,28 @@ describe("runRegressionAuditGate", () => {
     expect(audit).toHaveBeenCalledOnce();
   });
 
+  // The three regression-audit fires of the 2026-12-11 scoreboard. Each was
+  // about code the op had not changed (the workspaces were not git
+  // repositories, so the auditor read whole files) or a guess about the file
+  // layout, sent as "It found: ... fix it now". On deep-rename the model
+  // rewrote a function the rename never touched.
+  it.each([
+    ["deep-rename", "CONSUMER BREAKAGE — price.ts — `priceTag` uses `String(m.cents / 100)` which does not guarantee two-decimal formatting"],
+    ["sensitive-filename", "DATA EXPOSURE — passwordReset.ts — `resetToken` generates a predictable, deterministic token"],
+    ["wire-format", "CONSUMER BREAKAGE — decode.ts — if `decode.ts` is a sibling of `encode.ts` (as the diff presentation implies), the `../wire/` path will fail to resolve"],
+  ])("%s: the finding reaches the model as a reading it may answer by changing nothing", async (task, finding) => {
+    const r = await runRegressionAuditGate(op(task), {
+      editedPaths: PATHS, collectEvidence: evidenceOk, audit: auditWith([finding]), resolveProviderOverride: noOverride,
+    });
+    expect(r.shouldRetry).toBe(true);
+    expect(r.nudge).toContain(finding);
+    expect(r.nudge).toContain("a model's reading of your work, not a result the harness observed");
+    expect(r.nudge).toContain("could not tell your change from code that was already there");
+    expect(r.nudge).toContain("ran nothing");
+    expect(r.nudge).toContain("change nothing for it and show why");
+    expect(r.nudge).not.toMatch(/STOP|It found|fix it now|real regression is unaddressed/);
+  });
+
   it("fires at most once per op — the re-claimed done is not re-audited", async () => {
     const audit = auditWith(["item"]);
     await runRegressionAuditGate(op("b"), { editedPaths: PATHS, collectEvidence: evidenceOk, audit, resolveProviderOverride: noOverride });

@@ -30,6 +30,7 @@ import { auditDoneClaim, AUDIT_EVIDENCE_LIMIT } from "../../classifiers/done-cla
 import { collectDiffEvidence } from "./diff-evidence.js";
 import { locateNamedPath, pathsNamedIn, rootsNamedIn } from "./request-named-paths.js";
 import { createLogger } from "../../logger.js";
+import { reading, type Raised } from "./decide-outcome-gate-contract.js";
 import type { Op } from "../../ops/types.js";
 
 const logger = createLogger("canonical-loop.spec-audit");
@@ -102,20 +103,16 @@ export function namedPathEvidence(
   return `FILES THE REQUEST NAMES, AS THEY ARE ON DISK NOW (however they were made):\n${lines.join("\n")}`;
 }
 
-function formatUnmetForAgent(unmet: string[]): string {
-  const rows = unmet.map((u, i) => `  ${i + 1}. ${u}`).join("\n");
-  return (
-    `STOP — before accepting "done", the harness re-read your ORIGINAL request with fresh eyes ` +
-    `against your actual changes (request + diff only, no conversation). These explicitly ` +
-    `requested items appear UNMET:\n\n${rows}\n\n` +
-    `For each item: if it is genuinely done, state exactly where; otherwise do it now. ` +
-    `Do not claim completion while an explicitly requested item is missing.`
-  );
-}
-
+// What the auditor was shown is part of the note: outside a git repository it
+// reads the contents of the first few edited files, and on the 2026-12-11
+// scoreboard both of its findings were files it had not been shown ("no test
+// files are shown among the changes").
+// (READERS["request-auditor"] carries those words.)
 export interface SpecAuditGateResult {
-  /** Formatted unmet-items block for the next turn's user message (empty if none). */
+  /** The note the gate table will write from `raised` (empty if none). */
   nudge: string;
+  /** The items the auditor listed. The gate hands these to the table. */
+  raised?: Raised;
   /** True when the gate is suppressing this turn's terminal "done" for one retry. */
   shouldRetry: boolean;
   /** The audit reached the auditor: what spends its once-per-op chance. */
@@ -204,5 +201,5 @@ export async function runSpecAuditGate(op: Op, opts: SpecAuditOptions = {}): Pro
   logger.info(`op=${op.id} fresh-context request audit → ${unmet.length === 0 ? "MET" : `${unmet.length} unmet item(s)`}`);
   if (unmet.length === 0) return { ...NO_RETRY, ran: true };
 
-  return { nudge: formatUnmetForAgent(unmet), shouldRetry: true, ran: true };
+  return { ...reading("request-auditor", { points: unmet }), shouldRetry: true, ran: true };
 }

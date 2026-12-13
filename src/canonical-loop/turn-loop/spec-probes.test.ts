@@ -176,22 +176,61 @@ describe("runSpecProbeGate", () => {
     expect(getSpecProbeRetries("b")).toBe(1);
   });
 
-  // A failing probe must not be dismissable with a quote: the nudge leads with
-  // fixing the code, and the only way to keep the code is to run the case and
-  // show its output alongside the spec text.
-  it("the failure nudge defaults to fixing the logic and does not let a quote end the turn", async () => {
+  // A failing probe must not be dismissable with a quote, and it is not a
+  // verdict on the code either: a model wrote the check. The note used to say
+  // "Treat this as a bug in your code"; on column-shift (scoreboard 2026-12-11)
+  // the check had guessed that a numeric id was a string, and the model changed
+  // correct code to match it. Now a real point is fixed, a wrong one is
+  // answered with something shown, and a statement alone settles nothing.
+  // What did not change: the harness ran this check and it failed, so the only
+  // way to keep the code is to run the case and show its output alongside the
+  // task text. Pointing at a line of one's own code is not an answer.
+  it("the failure note is a reading: no verdict on the code, and only a run answers it", async () => {
     const r = await runSpecProbeGate(op("wording"), {
       editedPaths: ["/proj/wordy.py"],
       generate: genOk,
       exec: execWith("red", "AssertionError: answer('What is 5?') was 0, not 5"),
     });
     expect(r.nudge).toMatch(/^An acceptance check/);
-    expect(r.nudge).toContain("Treat this as a bug in your code");
-    expect(r.nudge).toContain("fix the logic");
+    expect(r.nudge).toContain("a model's reading of your work, not a result the harness observed");
+    expect(r.nudge).toContain("If a point is real, fix it");
+    expect(r.nudge).toContain("A statement with nothing shown does not settle a point");
+    expect(r.nudge).toContain("You must run it: run the case this output describes against your code yourself, and show the command you ran and its output.");
+    expect(r.nudge).toContain("change nothing for it and show why: the command you ran, its output, and the task text that output matches");
     expect(r.nudge).toContain("A quote alone does not settle a failing check");
+    expect(r.nudge).toContain("neither does pointing to a line of your code");
+    expect(r.nudge).not.toContain("or open the file and point to the line");
+    expect(r.raised).toEqual({ output: "AssertionError: answer('What is 5?') was 0, not 5" });
+    expect(r.nudge).not.toMatch(/bug in your code|FAILED|STOP|the wrong result/);
     expect(r.nudge).not.toMatch(/\bfinish\b/i);
     expect(r.nudge).not.toMatch(/one sentence/i);
-    expect(r.nudge.indexOf("fix the logic")).toBeLessThan(r.nudge.indexOf("can occasionally be a guess"));
+    expect(r.nudge.indexOf("If a point is real, fix it")).toBeLessThan(r.nudge.indexOf("change nothing for it"));
+  });
+
+  // The four spec-probe fires of the 2026-12-11 scoreboard, all on code that
+  // passed its task. Two probes ran and disagreed with correct code; the other
+  // two were one unparseable probe, sent twice as "a behavioral bug".
+  it.each([
+    ["column-shift", "Error: id mismatch: 2\n    at file:///ws/src/csv/.lax-probe-ecddfdac.mjs:22:28"],
+    ["fix-broken-build", "Error: id not preserved\n    at file:///ws/src/.lax-probe-04f5d230.mjs:14:24"],
+  ])("%s: a probe that ran and disagreed is put to the model as a model's guess", async (task, output) => {
+    expect(classifyProbeRun("error", output)).toBe("red");
+    // A .py path: a JS-family path is read from disk to see whether a probe can load it.
+    const r = await runSpecProbeGate(op(task), { editedPaths: ["/proj/read.py"], generate: genOk, exec: execWith("red", output) });
+    expect(r.shouldRetry).toBe(true);
+    expect(r.nudge).toContain(output.split("\n")[0]);
+    expect(r.nudge).toContain("that model's guess at what the task requires");
+    expect(r.nudge).toContain("change nothing for it and show why");
+    expect(r.nudge).not.toMatch(/behavioral bug|FAILED|make the code correct/);
+  });
+
+  it("rounding-policy: the probe that did not parse says nothing, on either done-claim", async () => {
+    const output = String.raw`Error: Parse error C:\ws\src\billing\.lax-probe-0d00f28a.mjs:34:13` + "\n    at parse (file:///x/node_modules/tsx/dist/index.mjs:10:26210)";
+    const verdict = classifyProbeRun("error", output);
+    expect(verdict).toBe("invalid");
+    const args = { editedPaths: ["/proj/billing/round.py"], generate: genOk, exec: execWith(verdict, output) };
+    expect(await runSpecProbeGate(op("rounding"), args)).toEqual({ nudge: "", shouldRetry: false });
+    expect(await runSpecProbeGate(op("rounding"), args)).toEqual({ nudge: "", shouldRetry: false });
   });
 
   it("caps retries at 2, then goes silent", async () => {

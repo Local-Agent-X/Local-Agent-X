@@ -38,6 +38,7 @@ import { createLogger, type Logger } from "../logger.js";
 import { resolveProviderContext } from "../providers/resolve-provider-context.js";
 import { chatRuntimeFor, resolveBackgroundModel } from "../providers/background-model.js";
 import { resolveProviderCall } from "./classify-with-llm-dispatch.js";
+import { noteModelAsk } from "../llm-dispatch/ask-watch.js";
 import type { ProviderId } from "../providers/provider-ids.js";
 import { PROVIDERS } from "../providers/registry.js";
 
@@ -186,6 +187,7 @@ export function resetClassifierBreakers(): void {
 
 export async function classifyWithLLM<T>(opts: ClassifyOptions<T>): Promise<T | null> {
   const logger = createLogger(`classifier.${opts.category}`);
+  noteModelAsk();
 
   if (opts.envDisableVar && process.env[opts.envDisableVar] === "0") {
     logger.debug(`disabled via ${opts.envDisableVar}=0 — returning null`);

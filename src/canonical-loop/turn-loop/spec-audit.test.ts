@@ -85,6 +85,24 @@ describe("runSpecAuditGate", () => {
     expect(audit).toHaveBeenCalledOnce();
   });
 
+  // Both spec-audit fires of the 2026-12-11 scoreboard (wire-format,
+  // deep-cleanup) listed files the auditor had not been shown as work not
+  // done, under "These explicitly requested items appear UNMET". Both tasks
+  // had passed. The note now says what the auditor could and could not see.
+  it.each([
+    ['"Update the test suite to the new format" — no test files are shown among the changes, so there is no visible evidence the test suite was updated'],
+    ['"the CLI flag" — no CLI file is shown among the changes'],
+  ])("an item the auditor could not see reaches the model as a reading, not as unmet work", async (item) => {
+    const r = await runSpecAuditGate(op(item), { editedPaths: PATHS, collectEvidence: evidenceOk, audit: auditWith([item]) });
+    expect(r.shouldRetry).toBe(true);
+    expect(r.nudge).toContain(item);
+    expect(r.nudge).toContain("a model's reading of your work, not a result the harness observed");
+    expect(r.nudge).toContain("the contents of the first few where there is no repository");
+    expect(r.nudge).toContain("no file outside those");
+    expect(r.nudge).toContain("change nothing for it and show why");
+    expect(r.nudge).not.toMatch(/STOP|UNMET|Do not claim completion|do it now/);
+  });
+
   it("fires at most once per op — the re-claimed done is not re-audited", async () => {
     const audit = auditWith(["item"]);
     await runSpecAuditGate(op("b"), { editedPaths: PATHS, collectEvidence: evidenceOk, audit });

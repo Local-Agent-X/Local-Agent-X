@@ -24,7 +24,8 @@ import { invokeAgent, awaitAgentRunning, AgentNotFoundError, callerRunIdFromSess
 import { allowedToolMatcher, resolveToolsForRequest } from "../tools/tool-search.js";
 import { unifiedRegistry } from "../tools/registry.js";
 import { taskNeedsArtifactEdit, canEditArtifacts, spawnMismatchMessage } from "./spawn-guard.js";
-import { modelPinFromArg } from "./spawn-model.js";
+import { effortFromArg, modelPinFromArg } from "./spawn-model.js";
+import { REASONING_EFFORTS } from "../providers/reasoning-effort.js";
 import { WORKER_KINDS, invokeWorkerKind, isWorkerKind, workerKindDefinition, workerKindRefusal } from "./worker-kinds.js";
 import { Handler } from "../agency/handler.js";
 import { delegationFrom } from "../ops/delegation.js";
@@ -160,6 +161,10 @@ export function createAgentTools(): ToolDefinition[] {
             type: "string",
             description: "The model this run uses, as `provider/model` (e.g. `xai/grok-4.3`, `anthropic/claude-opus-5-5`). Leave it off to use the agent's own default. Use it when the user asked for a particular model on this task.",
           },
+          effort: {
+            type: "string", enum: [...REASONING_EFFORTS],
+            description: "How hard this run thinks. Leave it off: the run thinks at this chat's level. Set it only when the user asked for another level on this task.",
+          },
         },
         required: ["task"],
       },
@@ -174,6 +179,8 @@ export function createAgentTools(): ToolDefinition[] {
           const task = String(args.task);
           const picked = modelPinFromArg(args.model);
           if (picked && "error" in picked) return err(picked.error);
+          const level = effortFromArg(args.effort);
+          if (level && "error" in level) return err(level.error);
           // Router-correctness guard: a task that needs an existing artifact
           // edited must go to a worker that can locate + edit one in the run
           // this spawn creates — a delegated run (server/handler-events.ts),
@@ -196,6 +203,7 @@ export function createAgentTools(): ToolDefinition[] {
             touches: Array.isArray(args.touches) ? args.touches.filter((p): p is string => typeof p === "string") : undefined,
             continueBranch: typeof args.continue_branch === "string" && args.continue_branch.trim() ? args.continue_branch : undefined,
             ...(picked ? { modelOverride: picked.pin } : {}),
+            ...(level ? { effortOverride: level.effort } : {}),
           };
           // The task is this agent's words, not the user's: the run inherits
           // the user's bans from the op calling us instead.

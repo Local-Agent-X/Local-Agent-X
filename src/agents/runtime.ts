@@ -14,6 +14,7 @@
  */
 
 import type { AgentModelPin } from "./types.js";
+import type { ReasoningEffort } from "../providers/reasoning-effort.js";
 import type { ChatCompletionMessageParam } from "openai/resources/chat/completions.js";
 import type { TaskDelegation } from "../ops/types.js";
 import { createLogger } from "../logger.js";
@@ -46,6 +47,9 @@ export interface AgentRunDriverRequest {
    *  roster, template default). When undefined, the driver falls back
    *  to the global default via resolveProvider's normal chain. */
   modelOverride?: AgentModelPin;
+  /** The think level resolveAgentEffort found (the spawner's, else the
+   *  chat's). Undefined: the run reads the owner's setting. */
+  reasoningEffort?: ReasoningEffort;
   /** Absolute dir this run may mutate — the driver registers it with the
    *  security layer for the run's session (and removes it after), giving
    *  delegated bash/write/edit the same standing a worktree grants.

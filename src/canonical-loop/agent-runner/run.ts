@@ -162,6 +162,7 @@ async function prepareAgentSubmission(
   if (options.buildWorker && options.workRoot) contextPack.routing.buildWorker = true;
   if (options.buildReviewer && options.workRoot) contextPack.routing.buildReviewer = true;
   if (options.toolReach?.length) contextPack.routing.toolReach = [...options.toolReach];
+  if (options.reasoningEffort) contextPack.routing.reasoningEffort = options.reasoningEffort;
   if (options.signal?.aborted) return null;
   return { preparedRuntime, contextPack };
 }

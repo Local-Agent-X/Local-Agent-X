@@ -8,6 +8,7 @@
 
 import type { ChatCompletionMessageParam } from "openai/resources/chat/completions.js";
 import type { CredentialSource } from "../auth/auth-provider.js";
+import type { ReasoningEffort } from "../providers/reasoning-effort.js";
 import type { PromptTelemetry } from "../prompt-telemetry.js";
 import type { ThreatEngineState } from "../threat/threat-engine.js";
 import type { CapabilityClass } from "../tool-registry.js";
@@ -103,6 +104,11 @@ export interface ContextPack {
      *  (tools/tool-kits.ts WORKER_KITS). Nothing outside it is ever loaded
      *  (canonical-loop/tool-augmentation.ts reachOf). */
     toolReach?: string[];
+    /** The think level the run was started at (agents/invoke.ts
+     *  resolveAgentEffort), so a run rebuilt after a restart thinks as hard
+     *  as it did before it (runtime-reconstruction.ts). Absent: the owner's
+     *  setting. */
+    reasoningEffort?: ReasoningEffort;
   };
   /** Content-free prompt sizing captured before dispatch and persisted with the op. */
   promptTelemetry?: PromptTelemetry;

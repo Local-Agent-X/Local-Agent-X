@@ -25,6 +25,7 @@
  */
 
 import type { ProviderId } from "../providers/provider-ids.js";
+import type { ReasoningEffort } from "../providers/reasoning-effort.js";
 import type { TaskDelegation } from "../ops/types.js";
 import type { ChatCompletionMessageParam } from "openai/resources/chat/completions.js";
 
@@ -246,6 +247,9 @@ export interface InvokeOpts {
    *  highest-priority override, used by delegation tools that want to
    *  pick a model explicitly for a single invocation. */
   modelOverride?: AgentModelPin;
+  /** Per-run think level, above the chat's own (resolveAgentEffort): a plan
+   *  putting one task at another level than the chat. */
+  effortOverride?: ReasoningEffort;
   /** Absolute dir this run is sanctioned to mutate (e.g. the auto-build
    *  loop's project dir). The driver registers it with the security layer
    *  for the run's session — the same standing a worktree grants — and

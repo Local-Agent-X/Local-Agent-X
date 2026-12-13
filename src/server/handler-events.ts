@@ -275,7 +275,7 @@ export function registerHandlerEvents(deps: {
   // it out to subscribers (chunk-runner, AgentRunStore persistence, UI
   // broadcast) via handler:agent-result / -done / -error.
   const agentRunDriver: AgentRunDriver = async (req, signal) => {
-    const { agentId, task, systemPrompt, role, parentSessionId, templateId, tools: invocationTools, modelOverride } = req;
+    const { agentId, task, systemPrompt, role, parentSessionId, templateId, tools: invocationTools, modelOverride, reasoningEffort } = req;
     logger.info(`[handler] Agent ${agentId} (${role}) starting: ${task.slice(0, 80)}...`);
     const runSessionId = req.sessionId ?? `agent-${agentId}`;
     adoptChildRunSession(runSessionId, parentSessionId, templateId ?? agentId);
@@ -371,6 +371,9 @@ export function registerHandlerEvents(deps: {
         apiKey, model, provider: provider as AgentOptions["provider"], systemPrompt: agentSystemPrompt,
         renderedPromptSections: requiredPromptPlan("spawned-agent", "Spawned Agent", agentSystemPrompt),
         tools: spawnedTools, security, toolPolicy, sessionId: runSessionId, maxIterations: config.maxIterations, temperature: config.temperature, targetPin: targetPinForModelOverride(modelOverride),
+        // The chat's think level (or the spawner's pick), with the chat's model:
+        // resolveAgentEffort. Undefined reads the owner's setting.
+        reasoningEffort,
         callContext: "delegated",
         wallClockMs: 0, workRoot: worktreeInfo?.path ?? workspace.workRoot ?? undefined,
         opType: OP_TYPE.agentSpawn,

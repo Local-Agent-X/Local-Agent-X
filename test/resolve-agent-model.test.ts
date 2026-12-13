@@ -20,7 +20,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, unlinkSync, writeFileSyn
 import { join } from "node:path";
 import { homedir, tmpdir } from "node:os";
 
-import { resolveAgentModel } from "../src/agents/invoke.js";
+import { resolveAgentEffort, resolveAgentModel } from "../src/agents/invoke.js";
 import { ProjectRosterStore } from "../src/project-rosters.js";
 import { createModelPinStore } from "../src/session/model-pin.js";
 import type { AgentDefinition } from "../src/agents/types.js";
@@ -142,5 +142,38 @@ describe("resolveAgentModel — the parent chat's model", () => {
     expect(resolveAgentModel(templated, { parentSessionId: "chat-opus" }, pins)).toEqual({ provider: "xai", model: "grok-4.5" });
     expect(resolveAgentModel({ ...BASE_DEF }, { parentSessionId: "chat-opus", modelOverride: { provider: "codex", model: "gpt-5.5" } }, pins))
       .toEqual({ provider: "codex", model: "gpt-5.5" });
+  });
+});
+
+// Owner decision 2026-12-13: a worker runs on the chat's model AND at the
+// chat's think level; only a plan naming another model or level for a task
+// changes either. That day's workers took the chat's Fable but not its level,
+// and spent 90% of ~20 worker-hours thinking.
+describe("resolveAgentEffort — the parent chat's think level", () => {
+  const dir = mkdtempSync(join(tmpdir(), "resolve-agent-effort-pins-"));
+  const pins = createModelPinStore(join(dir, "pins.json"));
+  pins.set("chat-opus-low", { provider: "anthropic", model: "claude-opus-5-5", effort: "low" });
+  pins.set("chat-no-level", { provider: "anthropic", model: "claude-opus-5-5" });
+  afterAll(() => rmSync(dir, { recursive: true, force: true }));
+
+  it("a worker the chat starts thinks at the chat's level", () => {
+    expect(resolveAgentEffort({ parentSessionId: "chat-opus-low" }, pins)).toBe("low");
+  });
+
+  it("a worker the plan puts on another model keeps the chat's level", () => {
+    const opts = { parentSessionId: "chat-opus-low", modelOverride: { provider: "anthropic" as const, model: "claude-fable-5-2" } };
+    expect(resolveAgentModel({ ...BASE_DEF }, opts, pins)).toEqual({ provider: "anthropic", model: "claude-fable-5-2" });
+    expect(resolveAgentEffort(opts, pins)).toBe("low");
+  });
+
+  it("a level the plan names for the task wins over the chat's", () => {
+    expect(resolveAgentEffort({ parentSessionId: "chat-opus-low", effortOverride: "high" }, pins)).toBe("high");
+    expect(resolveAgentEffort({ effortOverride: "xhigh" }, pins)).toBe("xhigh");
+  });
+
+  it("a chat with no level of its own, or no chat, leaves it to the owner's setting", () => {
+    expect(resolveAgentEffort({ parentSessionId: "chat-no-level" }, pins)).toBeUndefined();
+    expect(resolveAgentEffort({ parentSessionId: "chat-unpinned" }, pins)).toBeUndefined();
+    expect(resolveAgentEffort({}, pins)).toBeUndefined();
   });
 });

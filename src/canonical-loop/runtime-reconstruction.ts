@@ -40,6 +40,7 @@ export function createRecoveredAdapterFactory(
         customBaseURL: getSetting<string>("customBaseUrl"),
         sessionId: descriptor.sessionId,
         systemPrompt,
+        reasoningEffort: op.contextPack.routing.reasoningEffort,
         requireToolOnFirstTurn: descriptor.surface?.kind === "agent-runner",
       });
       const adapter = await factory();

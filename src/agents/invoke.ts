@@ -28,6 +28,7 @@
  */
 
 import type { AgentDefinition, AgentModelPin, InvokeOpts, RunRef } from "./types.js";
+import type { ReasoningEffort } from "../providers/reasoning-effort.js";
 import type { ChatCompletionMessageParam } from "openai/resources/chat/completions.js";
 import { AgentCatalog } from "./catalog.js";
 import { Handler } from "../agency/handler.js";
@@ -116,6 +117,7 @@ export function invokeDefinition(
   // managers knowing only a run id and seeing no team.
   const templateId = AgentTemplateStore.getInstance().get(def.id) ? def.id : undefined;
   const modelOverride = resolveAgentModel(def, opts);
+  const reasoningEffort = resolveAgentEffort(opts);
 
   const { agentId, abortController } = Handler.getInstance().attachExternalRun({
     name,
@@ -167,6 +169,7 @@ export function invokeDefinition(
       sessionId: opts.sessionId,
       templateId,
       modelOverride,
+      reasoningEffort,
       workRoot: opts.workRoot,
       writesOnlyUnder: opts.writesOnlyUnder,
       workDir: opts.workDir,
@@ -394,6 +397,23 @@ export function resolveAgentModel(
   if (def.defaultModel) return def.defaultModel;
   const chat = opts.parentSessionId ? pins.get(opts.parentSessionId) : null;
   return chat ? { provider: chat.provider, model: chat.model } : undefined;
+}
+
+/**
+ * The think level for one invocation (owner decision 2026-12-13): the level
+ * the run's spawner asked for (a plan putting one task at another level), else
+ * the level of the chat that started it, whatever model the run is on, so a
+ * review the user put on another model still thinks as hard as the chat.
+ * Undefined when neither names one: the run then reads the setting the chat
+ * itself reads (provider-adapter-factory.ts). Before this, a worker took the
+ * chat's model but not its level.
+ */
+export function resolveAgentEffort(
+  opts: InvokeOpts,
+  pins: ModelPinStore = sessionModelPins(),
+): ReasoningEffort | undefined {
+  if (opts.effortOverride) return opts.effortOverride;
+  return opts.parentSessionId ? pins.get(opts.parentSessionId)?.effort : undefined;
 }
 
 export function applyProjectToolGate(allowed: string[], opts: InvokeOpts): string[] {

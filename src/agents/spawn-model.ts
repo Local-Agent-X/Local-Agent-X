@@ -6,6 +6,7 @@
  * (ADR 0007 §8).
  */
 import { PROVIDER_IDS, type ProviderId } from "../providers/provider-ids.js";
+import { REASONING_EFFORTS, type ReasoningEffort } from "../providers/reasoning-effort.js";
 import type { AgentModelPin } from "./types.js";
 
 /** Undefined when none was given; an error naming what is wrong otherwise. */
@@ -20,4 +21,13 @@ export function modelPinFromArg(raw: unknown): { pin: AgentModelPin } | { error:
   }
   if (!model) return { error: `model: name the model after the provider, e.g. ${provider}/<model>.` };
   return { pin: { provider: provider as ProviderId, model } };
+}
+
+/** `agent_spawn`'s `effort` argument: the think level a caller picked for
+ *  one run, above the chat's own (invoke.ts resolveAgentEffort). Undefined
+ *  when none was given; an error naming the levels otherwise. */
+export function effortFromArg(raw: unknown): { effort: ReasoningEffort } | { error: string } | undefined {
+  if (raw === undefined || raw === null || raw === "") return undefined;
+  if (!(REASONING_EFFORTS as readonly unknown[]).includes(raw)) return { error: `effort must be one of: ${REASONING_EFFORTS.join(", ")}.` };
+  return { effort: raw as ReasoningEffort };
 }

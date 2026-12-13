@@ -73,6 +73,16 @@ describe("a worker kind", () => {
     expect(received!.templateId).toBeUndefined();
     for (const name of WORKER_KITS.review.tools) expect(received!.tools).toContain(name);
   });
+
+  it("runs on the model and at the level the spawner named for it", async () => {
+    let received: AgentRunDriverRequest | null = null;
+    registerAgentRunDriver(async (req) => { received = req; return { result: "", success: true }; });
+    await spawn({ kind: "review", task: "check the branch", model: "anthropic/claude-fable-5-2", effort: "high" });
+    await until(() => received !== null);
+    expect(received!.modelOverride).toEqual({ provider: "anthropic", model: "claude-fable-5-2" });
+    expect(received!.reasoningEffort).toBe("high");
+    expect((await spawn({ kind: "review", task: "x", effort: "max" })).content).toMatch(/effort must be one of/);
+  });
 });
 
 describe("agent_spawn by kind", () => {

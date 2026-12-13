@@ -29,6 +29,36 @@ export interface TestPlan {
   parse: (report: string, projectDir: string) => TestResults;
   /** False when the runner gives one result for the whole run. */
   perTest: boolean;
+  /** The shell line that runs only `files` (test files, relative to the
+   *  project folder), for a runner that can be given them. */
+  only?: (reportFile: string, files: string[]) => string;
+}
+
+/** A file name that goes into a shell line as it is. A branch names its own
+ *  test files, so anything a shell or the runner would read as more than a
+ *  name is not one. */
+const PLAIN_FILE = /^[\w@.][\w@.+\-/]*$/;
+
+/** The test file a result's id names, when the id names one. */
+export function testFileOf(id: string): string | null {
+  const file = id.endsWith(" (file)") ? id.slice(0, -" (file)".length) : id.includes(" > ") ? id.slice(0, id.indexOf(" > ")) : "";
+  return PLAIN_FILE.test(file) ? file : null;
+}
+
+/** More files than this are not run alone: the shell line that names them has a length limit. */
+const FILES_RUN_ALONE = 20;
+
+/** The test files holding `ids`, when the runner can be given files, every id
+ *  names one, and they fit one shell line. Null otherwise. */
+export function filesHolding(ids: string[], plan: TestPlan): string[] | null {
+  if (!plan.only) return null;
+  const files = new Set<string>();
+  for (const id of ids) {
+    const file = testFileOf(id);
+    if (!file) return null;
+    files.add(file);
+  }
+  return files.size <= FILES_RUN_ALONE ? [...files] : null;
 }
 
 /** The npm placeholder `npm init` writes: no tests. */
@@ -44,8 +74,8 @@ export function testPlanFor(projectDir: string): TestPlan | null {
   if (pkg) {
     const deps = { ...(pkg.dependencies as object ?? {}), ...(pkg.devDependencies as object ?? {}) } as Record<string, string>;
     const script = ((pkg.scripts as Record<string, string> | undefined) ?? {}).test;
-    if (deps.vitest) return jsonRunnerPlan("vitest", (f) => `node_modules/.bin/vitest run --reporter=json --outputFile="${f}"`);
-    if (deps.jest) return jsonRunnerPlan("jest", (f) => `node_modules/.bin/jest --json --outputFile="${f}"`);
+    if (deps.vitest) return jsonRunnerPlan("vitest", (f, files) => `node_modules/.bin/vitest run --reporter=json --outputFile="${f}"${files}`);
+    if (deps.jest) return jsonRunnerPlan("jest", (f, files) => `node_modules/.bin/jest --json --outputFile="${f}"${files && ` --runTestsByPath${files}`}`);
     if (script && !NPM_PLACEHOLDER.test(script)) return wholeRunPlan("npm test", (f) => `npm test > "${f}" 2>&1`);
   }
   if (hasPytest(projectDir)) {
@@ -66,8 +96,9 @@ function hasPytest(dir: string): boolean {
   try { return readdirSync(join(dir, "tests")).some((f) => /^test_.*\.py$/.test(f)); } catch { return false; }
 }
 
-function jsonRunnerPlan(runner: "vitest" | "jest", command: (f: string) => string): TestPlan {
-  return { runner, perTest: true, command, parse: parseJestJson };
+/** `line` takes the files to run, each after a space, or "" for the whole suite. */
+function jsonRunnerPlan(runner: "vitest" | "jest", line: (f: string, files: string) => string): TestPlan {
+  return { runner, perTest: true, command: (f) => line(f, ""), only: (f, files) => line(f, files.map((file) => ` ${file}`).join("")), parse: parseJestJson };
 }
 
 /** A runner the gate cannot read per test: one result, the run's, which the

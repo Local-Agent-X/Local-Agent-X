@@ -8,7 +8,16 @@
  * The worker's own word that the tests pass is never the check: for an owner
  * who cannot read a diff, a merge the harness did not verify is a merge
  * nobody verified. A project whose tests the gate cannot find or run is kept
- * too, since nothing checked it.
+ * too, since nothing checked it; that verdict is marked `unchecked`, because
+ * a check that did not run found nothing wrong with the work either.
+ *
+ * Both runs are the whole suite, whatever the size of the change. Running
+ * only the tests the module graph ties to the changed files (`vitest
+ * related`) was tried on LAX (2026-12-12) and left out. A test that reads the
+ * source tree from disk (tool-registration-completeness.test.ts walks src/)
+ * is tied to the files it reads by no import, so a change can fail a test the
+ * graph does not select; and `vitest related` given the changed file as a
+ * relative path ran no test and exited 0 there, which reads as a pass.
  *
  * Runs before `mergeWorktree` (worktree-lifecycle.ts), which then lands
  * exactly what was tested: the base merged into the branch here makes its
@@ -21,12 +30,15 @@ import { isAbsolute, relative } from "node:path";
 import { activeWorktrees, commitPendingWork, git } from "./worktree-core.js";
 import { harnessGeneratorRun, mergeBaseRegenerating, settledNote } from "./worktree-generated-merge.js";
 import { ownsWorktree } from "./worktree-recovery.js";
-import { compareRuns, testPlanFor, type RunComparison } from "./merge-gate-tests.js";
-import { baselineRun, runTests, type TestRun } from "./merge-gate-run.js";
+import { compareRuns, filesHolding, testPlanFor, type RunComparison, type TestPlan } from "./merge-gate-tests.js";
+import { baselineRun, runTests, suiteOf, type TestRun } from "./merge-gate-run.js";
 
+/** `unchecked`: kept because the tests could not be run or read, not for
+ *  anything they showed. The branch is kept either way; who is told what
+ *  differs (merge-review.ts `uncheckedKeepNote`). */
 export type MergeGateVerdict =
   | { merge: true; note: string }
-  | { merge: false; branch: string; reason: string };
+  | { merge: false; branch: string; reason: string; unchecked?: true };
 
 const NAMED = 5;
 
@@ -55,15 +67,42 @@ export function verdictOf(c: RunComparison, runner: string, base: string, branch
   };
 }
 
-/** The tests failing in both runs: a test that fails once and passes again
- *  is flaky, and keeping a branch for it would teach the owner to ignore the gate. */
-async function confirmFailures(first: TestRun & { ok: true }, rerun: () => Promise<TestRun>, base: TestRun & { ok: true }): Promise<RunComparison> {
+interface Confirmed {
+  c: RunComparison;
+  /** Failed in the first run, passed in the second: not counted, and named in the report. */
+  passedAgain: string[];
+  /** The second run was those tests' files alone, not the whole suite. */
+  alone: boolean;
+  /** Why the second run could not be made; the first run's failures then stand. */
+  noSecondRun?: string;
+}
+
+/**
+ * The tests failing in both runs: a test that fails once and passes again is
+ * flaky, and keeping a branch for it would teach the owner to ignore the gate.
+ *
+ * The second run is the failing tests' own files, alone, where the runner can
+ * be given files (the whole suite again where it cannot, or past the files one
+ * shell line holds). A whole suite run again puts the same load on the same
+ * tests: on LAX's suite 12 tests in 6 files failed in the whole run and passed
+ * with their files run alone (2026-12-12), and a third whole run took as long
+ * as the first two. A test the branch broke fails alone as well.
+ */
+async function confirmFailures(first: TestRun & { ok: true }, base: TestRun & { ok: true }, plan: TestPlan, rerun: (files?: string[]) => Promise<TestRun>): Promise<Confirmed> {
   const c = compareRuns(base.results, first.results);
-  if (!c.newlyFailing.length) return c;
-  const again = await rerun();
-  if (!again.ok) return c;
-  const confirmed = c.newlyFailing.filter((id) => again.results.get(id) !== "passed");
-  return { ...c, newlyFailing: confirmed };
+  if (!c.newlyFailing.length) return { c, passedAgain: [], alone: false };
+  const files = filesHolding(c.newlyFailing, plan);
+  const again = await rerun(files ?? undefined);
+  if (!again.ok) return { c, passedAgain: [], alone: false, noSecondRun: again.why };
+  const passedAgain = c.newlyFailing.filter((id) => again.results.get(id) === "passed");
+  return { c: { ...c, newlyFailing: c.newlyFailing.filter((id) => !passedAgain.includes(id)) }, passedAgain, alone: !!files };
+}
+
+/** How long each run took, for the report: the gate's cost is the owner's to see. */
+function runTimes(base: TestRun & { ok: true }, branch: TestRun & { ok: true }, baseBranch: string): string {
+  const minutes = (ms: number) => (ms < 60_000 ? "under a minute" : `${Math.round(ms / 60_000)} min`);
+  const baseTook = base.ms === undefined ? "kept from an earlier run" : minutes(base.ms);
+  return ` The whole suite ran on ${baseBranch} (${baseTook}) and on the branch (${minutes(branch.ms ?? 0)}).`;
 }
 
 /**
@@ -86,17 +125,28 @@ export async function gateCodeMerge(agentId: string, workRoot: string | null, op
   const rel = workRoot ? relative(wt.path, workRoot) : "";
   const projectRel = rel && !rel.startsWith("..") && !isAbsolute(rel) ? rel : "";
   const projectDir = projectRel ? workRoot! : wt.path;
-  const kept = (reason: string): MergeGateVerdict => ({ merge: false, branch: wt.branch, reason });
+  // Every reason below is the check failing to run, never the tests failing.
+  const unchecked = (reason: string): MergeGateVerdict => ({ merge: false, branch: wt.branch, reason, unchecked: true });
   const plan = testPlanFor(projectDir);
-  if (!plan) return kept(`no tests found in ${projectRel || "the repository root"} (looked for vitest, jest, an npm test script, pytest, go and cargo tests), so nothing checked the change`);
+  if (!plan) return unchecked(`no tests found in ${projectRel || "the repository root"} (looked for vitest, jest, an npm test script, pytest, go and cargo tests), so nothing checked the change`);
   // One after the other: two suites at once share ports and temp folders,
-  // and a collision would read as a failure the branch did not cause.
+  // and a collision would read as a failure the branch did not cause. The
+  // same holds across workers' gates (merge-gate-run.ts runs one at a time).
+  const suite = suiteOf(wt.repoRoot, projectRel);
   const base = await baselineRun(wt.repoRoot, baseSha, projectRel, opId, signal);
-  if (!base.ok) return kept(`the tests could not be run on ${wt.baseBranch} to compare against: ${base.why}`);
-  const branch = await runTests(plan, projectDir, opId, signal);
-  if (!branch.ok) return kept(`the tests could not be run on the branch: ${branch.why}`);
-  const c = await confirmFailures(branch, () => runTests(plan, projectDir, opId, signal), base);
-  const verdict = verdictOf(c, plan.runner, wt.baseBranch, wt.branch);
+  if (!base.ok) return unchecked(`the tests could not be run on ${wt.baseBranch} to compare against: ${base.why}`);
+  const branch = await runTests(plan, projectDir, suite, opId, signal);
+  if (!branch.ok) return unchecked(`the tests could not be run on the branch: ${branch.why}`);
+  const confirmed = await confirmFailures(branch, base, plan, (files) => runTests(plan, projectDir, suite, opId, signal, files));
+  const verdict = verdictOf(confirmed.c, plan.runner, wt.baseBranch, wt.branch);
+  if (!verdict.merge) {
+    // The first run's failures stand: a test did fail, so this is not "unchecked".
+    const unconfirmed = confirmed.noSecondRun ? ` The second run that tells a real failure from a flaky one could not be made: ${confirmed.noSecondRun}.` : "";
+    return { ...verdict, reason: verdict.reason + unconfirmed };
+  }
+  const flaky = confirmed.passedAgain.length
+    ? ` ${confirmed.passedAgain.length} test(s) failed in the whole run and passed when ${confirmed.alone ? "their files were run alone" : "the suite was run again"}, so they are not counted: ${list(confirmed.passedAgain)}.`
+    : "";
   const settled = settledNote(merged.regenerated, merged.ratchets ?? [], wt.baseBranch);
-  return verdict.merge && settled ? { merge: true, note: `${settled} ${verdict.note}` } : verdict;
+  return { merge: true, note: `${settled ? `${settled} ` : ""}${verdict.note}${flaky}${runTimes(base, branch, wt.baseBranch)}` };
 }

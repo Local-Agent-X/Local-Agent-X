@@ -38,13 +38,17 @@ import { createPeerAudioRouter } from "./voice-peer-session.js";
 import type { VoiceDevice } from "../channel-context.js";
 const logger = createLogger("voice.audio-ws");
 
-/** A photo or file the user showed the agent on the call (or the camera's frame),
- *  bytes inline: the chat's attachment shape, which prepareAgentRequest reads. */
+/** A photo or file the user showed the agent on the call (or the camera's frame): the
+ *  chat's attachment shape, which prepareAgentRequest reads. Its bytes are inline
+ *  (`dataUrl`), or already in the uploads folder (`url`): the phone sends a file that is
+ *  not a photo in pieces before it shares it, as it does for a typed message. */
 export interface VoiceAttachment {
   name: string;
   type: string;
   isImage: boolean;
-  dataUrl: string;
+  dataUrl: string | null;
+  /** `/uploads/<file>`, when the bytes are not inline. */
+  url?: string;
   size: number;
   /** A camera frame: the agent sees it on this turn only. It is not kept on the user's
    *  row, so the chat never shows it and later turns never send it again (the agent

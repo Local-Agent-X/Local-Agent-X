@@ -367,3 +367,4 @@ export function createVoiceSessionFactory(runTurn: VoiceTurnRunner, getSecret: S
 
 export type { VoiceTurnInput, VoiceTurnResult, VoiceTurnRunner, SecretLookup } from "./types.js";
 export type { VoiceEngineId } from "./settings.js";
+export { withAttachedFiles, withoutAttachedFiles } from "./utterance-media.js";

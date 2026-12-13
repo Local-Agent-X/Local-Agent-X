@@ -2,7 +2,7 @@
 // once, the camera's frame with every turn while it is open and fresh, and a turn that
 // replaces one the user talked over carries what that turn carried.
 import { describe, it, expect } from "vitest";
-import { CAMERA_FRESH_MS, createUtteranceMedia } from "./utterance-media.js";
+import { CAMERA_FRESH_MS, createUtteranceMedia, withAttachedFiles, withoutAttachedFiles } from "./utterance-media.js";
 
 const photo = { name: "a.jpg", type: "image/jpeg", isImage: true, dataUrl: "data:image/jpeg;base64,AAAA", size: 3 };
 const FRAME = "data:image/jpeg;base64,BBBB";
@@ -40,5 +40,21 @@ describe("utterance media", () => {
     m.forTurn(false); // the turn the user then talked over
     m.setCameraFrame("data:image/jpeg;base64,CCCC");
     expect(m.forTurn(true).map((a) => a.dataUrl)).toEqual([photo.dataUrl, "data:image/jpeg;base64,CCCC"]);
+  });
+});
+
+describe("the files a spoken turn carries, in its text", () => {
+  const pdf = { name: "Notes.pdf", type: "application/pdf", isImage: false, dataUrl: null, url: "/uploads/up-1-Notes.pdf", size: 900 };
+
+  it("lists the files first, as the desktop's chat writes them, and leaves photos out", () => {
+    const said = withAttachedFiles([photo, pdf], "what's in this?");
+    expect(said).toBe("Attached files:\n- Notes.pdf (900 bytes)\n\nwhat's in this?");
+    expect(withAttachedFiles([photo], "look")).toBe("look");
+    expect(withAttachedFiles(undefined, "hi")).toBe("hi");
+  });
+
+  it("gives back the words, so a turn talked over is still found under its list", () => {
+    expect(withoutAttachedFiles(withAttachedFiles([pdf], "read this"))).toBe("read this");
+    expect(withoutAttachedFiles("plain words")).toBe("plain words");
   });
 });

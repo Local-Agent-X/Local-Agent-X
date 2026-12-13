@@ -24,6 +24,22 @@ export interface UtteranceMedia {
   forTurn(continuing: boolean): VoiceAttachment[];
 }
 
+const FILES_HEAD = "Attached files:\n";
+
+/** The words of a turn with the files (not photos) it carries listed first, in the words
+ *  the desktop's chat writes them (public/js/chat-send.js), so the saved message keeps
+ *  the files and every chat shows them on it. */
+export function withAttachedFiles(attachments: readonly VoiceAttachment[] | undefined, text: string): string {
+  const files = (attachments ?? []).filter((a) => !a.isImage);
+  if (files.length === 0) return text;
+  return `${FILES_HEAD}${files.map((f) => `- ${f.name} (${f.size} bytes)`).join("\n")}\n\n${text}`;
+}
+
+/** The words of a saved message, without the file list `withAttachedFiles` put first. */
+export function withoutAttachedFiles(content: string): string {
+  return content.startsWith(FILES_HEAD) ? content.replace(/^Attached files:\n[\s\S]*?\n\n/, "") : content;
+}
+
 function cameraAttachment(dataUrl: string): VoiceAttachment {
   const type = /^data:([^;,]+)/.exec(dataUrl)?.[1] ?? "image/jpeg";
   return { name: "camera.jpg", type, isImage: true, dataUrl, size: 0, glance: true };

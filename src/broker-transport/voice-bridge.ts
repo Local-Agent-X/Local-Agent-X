@@ -125,7 +125,7 @@ export class VoiceBridge implements VoiceChannel {
         if (frame.remember === true && frame.voice) void this.deps.voices?.remember(frame.voice);
         break;
       case "attach":
-        this.session?.onAttach?.(frame.attachments.flatMap(inlineAttachment));
+        this.session?.onAttach?.(frame.attachments.flatMap(sharedAttachment));
         break;
       case "camera":
         this.session?.onCameraFrame?.(frame.frame);
@@ -170,9 +170,17 @@ export class VoiceBridge implements VoiceChannel {
   }
 }
 
-/** A shared attachment with its bytes inline (the parser keeps no other kind). */
-function inlineAttachment(a: ChatAttachment): VoiceAttachment[] {
-  return a.dataUrl === null ? [] : [{ name: a.name, type: a.type, isImage: a.isImage, dataUrl: a.dataUrl, size: a.size }];
+/** A file the phone uploaded: one name directly in the uploads folder, nothing else. */
+const UPLOAD_REF = /^\/uploads\/(?!\.{1,2}$)[^/\\]+$/;
+
+/** A shared attachment the turn can read: its bytes inline, or a file the phone uploaded
+ *  first (a file that is not a photo). Only inline ones were kept, and a file shared on a
+ *  call never reached the agent (2026-12-13). Anything else is dropped. */
+export function sharedAttachment(a: ChatAttachment): VoiceAttachment[] {
+  const base = { name: a.name, type: a.type, isImage: a.isImage, size: a.size };
+  if (a.dataUrl !== null) return [{ ...base, dataUrl: a.dataUrl }];
+  if (a.url !== null && UPLOAD_REF.test(a.url)) return [{ ...base, dataUrl: null, url: a.url }];
+  return [];
 }
 
 /** Inert VoiceChannel: voice stays on the tailnet (screen/chat-only broker build / tests). */

@@ -4,7 +4,7 @@
 // ctx so we can assert the audio router's TTS-rate snoop + barge-in flush.
 
 import { describe, it, expect } from "vitest";
-import { VoiceBridge } from "./voice-bridge.js";
+import { VoiceBridge, sharedAttachment } from "./voice-bridge.js";
 import type { ControlTransport } from "../screen-stream/peer.js";
 import type { VoiceSession, VoiceSessionContext } from "../voice/audio-ws.js";
 import type { PeerAudioSink } from "../voice/voice-peer-session.js";
@@ -187,3 +187,24 @@ describe("VoiceBridge — inbound control → session", () => {
   });
 });
 
+
+describe("sharedAttachment", () => {
+  const file = { name: "Notes.pdf", size: 900_000, type: "application/pdf", isImage: false, dataUrl: null };
+
+  it("keeps a file the phone uploaded first: a file shared on a call never reached the agent (2026-12-13)", () => {
+    expect(sharedAttachment({ ...file, url: "/uploads/up-abc123-Notes.pdf" })).toEqual([
+      { name: "Notes.pdf", size: 900_000, type: "application/pdf", isImage: false, dataUrl: null, url: "/uploads/up-abc123-Notes.pdf" },
+    ]);
+  });
+
+  it("keeps a photo inline", () => {
+    const photo = { name: "a.jpg", size: 3, type: "image/jpeg", isImage: true, url: null, dataUrl: "data:image/jpeg;base64,AAAA" };
+    expect(sharedAttachment(photo)).toEqual([{ name: "a.jpg", size: 3, type: "image/jpeg", isImage: true, dataUrl: "data:image/jpeg;base64,AAAA" }]);
+  });
+
+  it("drops a path that is not one file in the uploads folder", () => {
+    for (const url of ["/uploads/../secrets.json", "/uploads/a/b.txt", "/uploads/..", "C:/Windows/win.ini", "/etc/passwd", "/uploads/a\\..\\b", "", null]) {
+      expect(sharedAttachment({ ...file, url })).toEqual([]);
+    }
+  });
+});

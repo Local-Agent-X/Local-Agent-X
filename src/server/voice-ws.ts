@@ -29,7 +29,7 @@ import { withRecallCarried } from "../agent-request/recall-carry.js";
 import { withCompletionsCarried } from "../agent-request/completion-carry.js";
 import { OP_TYPE } from "../ops/op-types.js";
 import { ThreatEngine } from "../threat/threat-engine.js";
-import type { VoiceTurnInput, VoiceTurnRunner } from "../voice/voice-session/index.js";
+import { withAttachedFiles, withoutAttachedFiles, type VoiceTurnInput, type VoiceTurnRunner } from "../voice/voice-session/index.js";
 import { VOICE_BUSY_REPLY, canaryWatch, carriedToolRows, carriedHarnessRows, claimVoiceTurn, isCardMetadata, commitVoiceTurn, spokenUserRow, voiceTurnRows, type VoiceTurnSlot } from "./voice-turn-guard.js";
 import { createVoiceTurnClock, type VoiceTurnClock } from "./voice-turn-timing.js";
 import { pinnedRequestOverrides } from "../session/model-pin.js";
@@ -117,7 +117,8 @@ async function planSpokenTurn(prepared: PreparedRequest, config: LAXConfig, allA
  *  deleting someone else's turn). */
 function retractContinuedTurn(session: Session, continuationOf: string): void {
   const lastUser = [...userAuthoredRows(session.messages)].reverse().find((m) => m.role === "user");
-  if (!lastUser || typeof lastUser.content !== "string" || lastUser.content !== continuationOf) return;
+  // The saved row lists the files shared with the words first (withAttachedFiles).
+  if (!lastUser || typeof lastUser.content !== "string" || withoutAttachedFiles(lastUser.content) !== continuationOf) return;
   const retracted = retractLastTurn(session.messages, { includeUser: true });
   if (retracted.removed > 0) session.messages = retracted.messages;
 }
@@ -183,13 +184,16 @@ export async function setupVoiceWs(deps: {
 
       const quietFor = quietForMs(session);
       if (continuationOf) retractContinuedTurn(session, continuationOf);
+      // What the user said, with the files they shared on the call listed first: the
+      // model reads the list and the saved message keeps it, as a typed one does.
+      const said = withAttachedFiles(attachments, text);
 
       const prepared = await prepareAgentRequest({
         // The chat's own model and think level, as a typed turn uses them.
         ...pinnedRequestOverrides(sessionId),
         channel: "voice",
         voiceDevice: device,
-        message: text,
+        message: said,
         continuationOf,
         sessionMessages: session.messages,
         sessionId,
@@ -199,7 +203,11 @@ export async function setupVoiceWs(deps: {
         // What the user showed the agent on the call (a photo, a file, the camera's
         // frame): the chat's attachment path, so an image is saved under uploads,
         // shown to the model, and kept on the user's row like a typed one.
-        attachments: attachments?.map((a) => ({ isImage: a.isImage, name: a.name, url: a.dataUrl, ...(a.glance ? { glance: a.glance } : {}) })),
+        // A file arrives already uploaded (`url`), a photo inline (`dataUrl`).
+        attachments: attachments?.flatMap((a) => {
+          const url = a.url ?? a.dataUrl;
+          return url ? [{ isImage: a.isImage, name: a.name, url, ...(a.glance ? { glance: a.glance } : {}) }] : [];
+        }),
         uploadsDir: join(dataDir, "uploads"),
         // No model call before the turn's own (memory relevance by keyword):
         // each was seconds of silence. Tools and prompt are a typed turn's.
@@ -288,7 +296,7 @@ export async function setupVoiceWs(deps: {
       let turnOpId: string | undefined;
       let carried: ReturnType<typeof carriedHarnessRows> = [];
       try {
-        const result = await runAgentViaCanonical(text, prepared.cleanHistory, {
+        const result = await runAgentViaCanonical(said, prepared.cleanHistory, {
           apiKey: prepared.apiKey,
           model: voiceModel,
           provider: prepared.provider as AgentOptions["provider"],
@@ -371,7 +379,7 @@ export async function setupVoiceWs(deps: {
       };
       await commitVoiceTurn({
         session, sessionId, turnSignal: slot.signal, userText: text, replyText: finalAssistantText,
-        rows: withCompletionsCarried(withRecallCarried([spokenUserRow(text, prepared.images), ...carried, assistantRow], prepared.recall), prepared.backgroundCompletions),
+        rows: withCompletionsCarried(withRecallCarried([spokenUserRow(said, prepared.images), ...carried, assistantRow], prepared.recall), prepared.backgroundCompletions),
         turnMessages: await voiceTurnRows(turnOpId),
         memoryManager, saveSession,
       });

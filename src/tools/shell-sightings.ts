@@ -250,6 +250,12 @@ function globbed(pattern: string, names: string[]): string[] {
   return names.filter((name) => re.test(name) && (pattern.startsWith(".") || !name.startsWith(".")));
 }
 
+/** A command that prints the files it is given, where a command starts: at the
+ *  head of a simple command, after a `|` or an opening bracket, or run by
+ *  xargs, -exec, do or then. `echo cat x` is not one. A printer not listed here
+ *  earns nothing, and the guard asks for a read. */
+const PRINTS_FILES = /(?:^|[|({]|\bxargs\s+(?:-\S+\s+)*|-exec\s+|\b(?:do|then|else|sudo)\s+)\s*(?:cat|nl|head|tail|more|less|bat|batcat|type|get-content|gc)(?=\s|$)/i;
+
 const SKIPPED_FOLDERS = new Set(["node_modules", ".git"]);
 
 /** The files under a folder whose name the pattern matches, the way
@@ -272,42 +278,51 @@ function under(dir: string, pattern: string, view: FileView, out: Set<string>): 
  *  brace names nothing; the output's own labels are read for those
  *  (shellShown). A relative path is read from the folder the command had moved
  *  to (`cd`) when it was written; `bases` is every folder the command ran in. */
-function namedByCommand(command: string, view: FileView): { files: string[]; bases: (string | undefined)[] } {
-  const words = [...command.matchAll(/"([^"]*)"|'([^']*)'|[^\s;|&()<>"']+/g)].map((m) => m[1] ?? m[2] ?? m[0]).slice(0, 400);
+function namedByCommand(command: string, view: FileView): { files: string[]; bases: (string | undefined)[]; prints: boolean } {
+  // One unit per simple command or pipeline. Naming a file is not printing it
+  // (`ls .nvmrc`, `wc -l data.json`): a word names a file only in a unit that
+  // prints files, or in the list of a `for` loop whose body does.
+  const units = command.slice(0, 20_000).split(/;|&&|\|\||\r?\n/);
+  const prints = units.map((unit) => PRINTS_FILES.test(unit));
   let base: string | undefined;
   const bases: (string | undefined)[] = [undefined];
   const named = new Set<string>();
   const plain: string[] = [];
   const patterns: string[] = [];
-  for (let i = 0; i < words.length && named.size < MAX_NAMED; i++) {
-    const word = words[i];
-    if (!word || word.startsWith("-") || /[$`{}]/.test(word)) continue;
-    if (words[i - 1] === "cd") {
-      base = view.resolve(word, base) ?? base;
-      if (bases.length < 4) bases.push(base);
-      continue;
+  units.forEach((unit, u) => {
+    const words = [...unit.matchAll(/"([^"]*)"|'([^']*)'|[^\s|&()<>"']+/g)].map((m) => m[1] ?? m[2] ?? m[0]).slice(0, 200);
+    const listed = /^\s*for\s+\w+\s+in\s/.test(unit) && prints.slice(u + 1).some(Boolean);
+    for (let i = 0; i < words.length && named.size < MAX_NAMED; i++) {
+      const word = words[i];
+      if (!word || word.startsWith("-") || /[$`{}]/.test(word)) continue;
+      if (words[i - 1] === "cd") {
+        base = view.resolve(word, base) ?? base;
+        if (bases.length < 4) bases.push(base);
+        continue;
+      }
+      if (!prints[u] && !listed) continue;
+      if (!GLOB.test(word)) {
+        const path = view.resolve(word, base);
+        if (!path) continue;
+        named.add(path);
+        plain.push(path);
+        continue;
+      }
+      const cut = Math.max(word.lastIndexOf("/"), word.lastIndexOf("\\"));
+      if (cut === -1 && patterns.length < 4) patterns.push(word);
+      const folder = cut === -1 ? "." : word.slice(0, cut) || "/";
+      const dir = GLOB.test(folder) ? null : view.resolve(folder, base);
+      if (!dir) continue;
+      const names = view.entries(dir).filter((e) => !e.folder).map((e) => e.name);
+      for (const name of globbed(word.slice(cut + 1), names)) named.add(join(dir, name));
     }
-    if (!GLOB.test(word)) {
-      const path = view.resolve(word, base);
-      if (!path) continue;
-      named.add(path);
-      plain.push(path);
-      continue;
-    }
-    const cut = Math.max(word.lastIndexOf("/"), word.lastIndexOf("\\"));
-    if (cut === -1 && patterns.length < 4) patterns.push(word);
-    const folder = cut === -1 ? "." : word.slice(0, cut) || "/";
-    const dir = GLOB.test(folder) ? null : view.resolve(folder, base);
-    if (!dir) continue;
-    const names = view.entries(dir).filter((e) => !e.folder).map((e) => e.name);
-    for (const name of globbed(word.slice(cut + 1), names)) named.add(join(dir, name));
-  }
+  });
   // Folders are looked for only when the command wrote a bare name pattern.
   const folders = patterns.length > 0 ? plain.slice(0, 16).filter((path) => view.entries(path).length > 0).slice(0, 4) : [];
   for (const folder of folders) {
     for (const pattern of patterns) under(folder, pattern, view, named);
   }
-  return { files: [...named], bases };
+  return { files: [...named], bases, prints: prints.some(Boolean) };
 }
 
 /** The path a line of output is a label for: the whole line once its rule
@@ -322,19 +337,21 @@ interface ShownFile { path: string; text: string }
 interface Candidate extends ShownFile { want: string[] }
 
 /** A shell command's output holds no line numbers and no path of its own, so a
- *  file is attributed in one of two ways: the command names it, and the output
- *  holds every line of it as a run of whole lines; or a line of the output
- *  labels it, and every line of it follows that label. A printed line is given
- *  to one file only, the longest first, so a short file is never found inside
- *  the print of a longer one. Line-end marks and line numbers are taken off
- *  only when the command asked for them.
+ *  file is attributed in one of two ways, and only for a command that prints
+ *  files (PRINTS_FILES): the command gives the file to its printer, and the
+ *  output holds every line of it as a run of whole lines; or a line of the
+ *  output labels it, and every line of it follows that label. A printed line
+ *  is given to one file only, the longest first, so a short file is never
+ *  found inside the print of a longer one. Line-end marks and line numbers are
+ *  taken off only when the command asked for them.
  *
  *  LIMIT, stated because it is real: a shell's output says nothing of where a
- *  line came from, so this is the one source that can be wrong about it.
- *  `echo 20; ls .nvmrc` names `.nvmrc` and prints the one line it holds, and a
- *  command that prints `.nvmrc:` and then `20` from anywhere but a file it
- *  named labels it. In both the session was given the file's exact current
- *  text beside its path, which is what the guard asks; it was not a read. */
+ *  line came from, so this is the one source where attribution is inferred,
+ *  and it can be wrong. `cat $OTHER; cat .nvmrc 2>/dev/null` gives `.nvmrc` to
+ *  a printer, and a `20` on a line of the other file's print is taken for it
+ *  when the second `cat` printed nothing new. The session was then given the
+ *  file's exact current text by a command that printed that file; which lines
+ *  of the output were its own is what cannot be known. */
 function shellShown(delivered: string, command: string, view: FileView): ShownFile[] {
   const known = new Map<string, Candidate | null>();
   // A file longer than the output cannot be whole inside it, so it is not
@@ -350,7 +367,8 @@ function shellShown(delivered: string, command: string, view: FileView): ShownFi
     }
     return known.get(path) ?? null;
   };
-  const { files, bases } = namedByCommand(command, view);
+  const { files, bases, prints } = namedByCommand(command, view);
+  if (!prints) return [];
   const named = files.map(fileAt).filter((f): f is Candidate => f !== null).sort((a, b) => b.want.length - a.want.length);
   const found = new Map<string, ShownFile>();
   const all = readings(delivered, command);

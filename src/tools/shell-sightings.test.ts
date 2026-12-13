@@ -96,16 +96,30 @@ describe("a shell command's output shows the files the command names or the outp
     const view = files({ "/proj/notes.txt": "release\n1.0.0\n", "/proj/version.txt": "1.0.0\n", "/proj/.nvmrc": "20\n" });
     expect(shownPaths("release\n1.0.0\n", { command: "cat notes.txt" }, view)).toEqual(["/proj/notes.txt"]);
     // Named, but its one line sits inside the print of the longer file.
-    expect(shownPaths("release\n1.0.0\n", { command: "cat notes.txt; ls version.txt" }, view)).toEqual(["/proj/notes.txt"]);
+    expect(shownPaths("release\n1.0.0\n", { command: "cat notes.txt; cat version.txt 2>/dev/null" }, view)).toEqual(["/proj/notes.txt"]);
     expect(shownPaths("20\n", { command: "node -p process.versions.node.split('.')[0]" }, view)).toEqual([]);
+  });
+
+  // Naming a file is not printing it.
+  it("never credits a file the command names without giving it to a command that prints files", () => {
+    const view = files({ "/proj/version.txt": "1.0.0\n", "/proj/.nvmrc": "20\n", "/proj/data.json": "{}\n" });
+    expect(shownPaths("20\n.nvmrc\n", { command: "echo 20; ls .nvmrc" }, view)).toEqual([]);
+    expect(shownPaths("release\n1.0.0\n", { command: "cat $NOTES; ls version.txt" }, view)).toEqual([]);
+    expect(shownPaths("{}\n1 data.json\n", { command: "echo '{}' && wc -l data.json" }, view)).toEqual([]);
+    expect(shownPaths("cat .nvmrc\n20\n", { command: "echo cat .nvmrc; echo 20" }, view)).toEqual([]);
+    // Labelled by the output of a command that prints nothing from a file.
+    expect(shownPaths(".nvmrc:\n20\n", { command: "echo .nvmrc:; echo 20" }, view)).toEqual([]);
+    expect(shownPaths("20\n", { command: "cat .nvmrc" }, view)).toEqual(["/proj/.nvmrc"]);
+    expect(shownPaths("20\n", { command: "ls | xargs cat .nvmrc" }, view)).toEqual(["/proj/.nvmrc"]);
   });
 
   it("reads a label only as a whole line with the whole file right under it", () => {
     const view = files({ "/proj/src/a.ts": "one\ntwo\n", "/proj/doc.md": "see src/a.ts\none\ntwo\n" });
-    expect(shownPaths("=== src/a.ts\none\ntwo\n", { command: "print_all" }, view)).toEqual(["/proj/src/a.ts"]);
-    expect(shownPaths("==> src/a.ts <==\none\ntwo\n", { command: "print_all" }, view)).toEqual(["/proj/src/a.ts"]);
-    expect(shownPaths("=== src/a.ts\nzero\none\ntwo\n", { command: "print_all" }, view)).toEqual([]);
-    expect(shownPaths("=== src/a.ts\none\n", { command: "print_all" }, view)).toEqual([]);
+    const loop = { command: "for f in $LIST; do echo \"=== $f\"; cat \"$f\"; done" };
+    expect(shownPaths("=== src/a.ts\none\ntwo\n", loop, view)).toEqual(["/proj/src/a.ts"]);
+    expect(shownPaths("==> src/a.ts <==\none\ntwo\n", { command: "head -n 500 $LIST" }, view)).toEqual(["/proj/src/a.ts"]);
+    expect(shownPaths("=== src/a.ts\nzero\none\ntwo\n", loop, view)).toEqual([]);
+    expect(shownPaths("=== src/a.ts\none\n", loop, view)).toEqual([]);
     // A path written inside a file the command printed is that file's text.
     expect(shownPaths("see src/a.ts\none\ntwo\n", { command: "cat doc.md" }, view)).toEqual(["/proj/doc.md"]);
   });

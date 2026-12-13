@@ -125,15 +125,25 @@ export async function orphanedModules(opId: string): Promise<string[]> {
   return orphans.sort();
 }
 
+/**
+ * The check knows one thing: nothing loads these modules any more. It cannot
+ * know whether all of a module belonged to what the request removed, so the
+ * message never turns "unused" into "delete". On the coding set (qwen4,
+ * 2026-12-12) a "delete it" reading removed a general telemetry helper, a
+ * settings file holding `host` and a generic feature-flag helper, none of them
+ * asked for. Deleting what the request did not name is the user's call.
+ */
 export function orphanedModulesNudge(orphans: string[]): string {
   return (
     "Before you call this done: files you changed or deleted in this request used to import these modules, and " +
     "now no import in the project loads them and no config entry or other file names them:\n\n" +
     `${orphans.map((o) => `  - ${o}`).join("\n")}\n\n` +
-    "A type-check and a grep for the feature's name both pass with dead modules left behind, so check each one now. " +
-    "If nothing uses it and it only served what you removed, delete it and run the project's check again. If something " +
-    "still needs it (a loader this check cannot see), keep it and name what uses it in your answer. Do not delete a " +
-    "module you have not checked."
+    "A type-check and a grep for the feature's name both pass with dead modules left behind. Unused is not the same " +
+    "as part of what you removed, so read each one and pick what fits:\n" +
+    "- Everything in it existed only for what the request removed: delete it and run the project's check again.\n" +
+    "- It holds anything else (a general helper, a setting, an export the request did not mention): keep it, and say " +
+    "in your answer that nothing uses it any more, so the user can decide.\n" +
+    "- Something loads it that this check cannot see: keep it and name what uses it in your answer."
   );
 }
 

@@ -161,6 +161,15 @@ describe("orphanedModulesGate", () => {
     expect(await orphanedModulesGate(op)).toBeNull();
   });
 
+  it("never turns unused into delete: a module holding anything else is kept and reported", async () => {
+    const root = project(FLAG_REMOVAL);
+    const op = await removal(root, ["src/search/beta-search.ts"], { "src/search/beta-search.ts": null });
+    const nudge = (await orphanedModulesGate(op))!;
+    expect(nudge).toContain("Unused is not the same as part of what you removed");
+    expect(nudge).toMatch(/holds anything else[^\n]*keep it[^\n]*the user can decide/);
+    expect(nudge).not.toMatch(/If nothing uses it[^.]*delete it/);
+  });
+
   it("is silent when the request edited no source file", async () => {
     expect(await orphanedModulesGate("op-orphans-none")).toBeNull();
   });

@@ -51,12 +51,23 @@ describe("shellShowedContent", () => {
     expect(shellShowedContent("t", "first\nsecond\nthird\nfourth\n", path)).toBe(false);
   });
 
-  it("knows which file-tool results print other files' text", () => {
-    expect(printsOtherFiles({ mode: "content" })).toBe(true);
-    expect(printsOtherFiles({ imports_included: 2 })).toBe(true);
-    expect(printsOtherFiles({ mode: "files_with_matches" })).toBe(false);
-    expect(printsOtherFiles({ imports_included: 0 })).toBe(false);
-    expect(printsOtherFiles(undefined)).toBe(false);
+  it("knows which file-tool results print other files' text, and how", () => {
+    expect(printsOtherFiles({ mode: "content" })).toBe("search");
+    expect(printsOtherFiles({ imports_included: 2 })).toBe("print");
+    expect(printsOtherFiles({ mode: "files_with_matches" })).toBeNull();
+    expect(printsOtherFiles({ imports_included: 0 })).toBeNull();
+    expect(printsOtherFiles(undefined)).toBeNull();
+  });
+
+  // A search prints lines of many files: a short file's text sitting somewhere
+  // among them shows nothing of that file.
+  it("a search result credits a file only line by line under its path, never by containing its text", () => {
+    recordShellOutput("s", "/proj/package.json:3:  \"version\": \"1.0.0\",", true);
+    expect(shellShowedContent("s", "1.0.0\n", "/proj/version.txt")).toBe(false);
+    expect(shellShowedContent("s", "1.0.0\n")).toBe(false);
+    recordShellOutput("s", "/proj/version.txt:1:1.0.0", true);
+    expect(shellShowedContent("s", "1.0.0\n", "/proj/version.txt")).toBe(true);
+    expect(shellShowedContent("other", "1.0.0\n", "/proj/version.txt")).toBe(false);
   });
 
   it("forgets the oldest outputs past its bound", () => {

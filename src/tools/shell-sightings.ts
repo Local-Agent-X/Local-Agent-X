@@ -32,21 +32,28 @@ const MAX_CHARS = 2 * 1024 * 1024;
 /** Sessions kept; the least recently active is dropped past this. */
 const MAX_SESSIONS = 32;
 
+/** What a command printed, or a read appended. */
 const recent = new Map<string, string[]>();
+/** Content-search results, kept apart: a search prints lines of many files, so
+ *  it shows a file only line by line under that file's path, never by holding
+ *  a short file's text somewhere among them. */
+const searched = new Map<string, string[]>();
 
 const normalize = (s: string): string => s.replace(/\r\n/g, "\n");
 
-/** Remember a shell result the model was given. */
-export function recordShellOutput(sessionId: string | undefined, delivered: string): void {
+/** Remember a result the model was given: a shell command's output, or with
+ *  `fromSearch` a content search's. */
+export function recordShellOutput(sessionId: string | undefined, delivered: string, fromSearch = false): void {
   if (!delivered) return;
+  const store = fromSearch ? searched : recent;
   const key = sessionId || "default";
-  const list = recent.get(key) ?? [];
+  const list = store.get(key) ?? [];
   list.push(normalize(delivered));
   let total = list.reduce((n, s) => n + s.length, 0);
   while (list.length > MAX_OUTPUTS || (total > MAX_CHARS && list.length > 1)) total -= list.shift()!.length;
-  recent.delete(key); // re-insert: Map order is the recency order
-  recent.set(key, list);
-  if (recent.size > MAX_SESSIONS) recent.delete(recent.keys().next().value as string);
+  store.delete(key); // re-insert: Map order is the recency order
+  store.set(key, list);
+  if (store.size > MAX_SESSIONS) store.delete(store.keys().next().value as string);
 }
 
 /** `cat -A`/`-e`/`-E` marks each line end with `$` and a tab as `^I`
@@ -87,26 +94,32 @@ function searchShowedEveryLine(out: string, path: string, fileLines: string[]): 
 }
 
 /** Whether `content` (a file's current text) appeared whole in a recent result
- *  this session was given: printed by a shell command or, when the file's
- *  `path` is passed, line by line in a content search. An empty file proves
- *  nothing. */
+ *  this session was given: printed by a command or, when the file's `path` is
+ *  passed, line by line under that path (a content search, a shell `grep -n`).
+ *  An empty file proves nothing. */
 export function shellShowedContent(sessionId: string | undefined, content: string, path?: string): boolean {
   const text = normalize(content).replace(/\s+$/, "");
   if (!text) return false;
-  const outputs = recent.get(sessionId || "default") ?? [];
-  if (outputs.some((out) => readings(out).some((r) => r.includes(text)))) return true;
-  return path !== undefined && outputs.some((out) => searchShowedEveryLine(out, path, text.split("\n")));
+  const key = sessionId || "default";
+  const printed = recent.get(key) ?? [];
+  if (printed.some((out) => readings(out).some((r) => r.includes(text)))) return true;
+  if (path === undefined) return false;
+  const lines = text.split("\n");
+  return [...printed, ...(searched.get(key) ?? [])].some((out) => searchShowedEveryLine(out, path, lines));
 }
 
-/** Whether a file tool's result prints the text of files the session's read
- *  record does not cover, going by its envelope: a content search, or a read
- *  that appended imports. Kept here so the phase layer does not hardcode those
- *  tools' metadata (read-state.ts seenViewFromReadResult, same reason). */
-export function printsOtherFiles(metadata: Record<string, unknown> | undefined): boolean {
-  return metadata?.mode === "content" || Number(metadata?.imports_included) > 0;
+/** How a file tool's result prints the text of files the session's read record
+ *  does not cover, going by its envelope: a content search ("search"), a read
+ *  that appended imports ("print"), or not at all. Kept here so the phase layer
+ *  does not hardcode those tools' metadata (read-state.ts
+ *  seenViewFromReadResult, same reason). */
+export function printsOtherFiles(metadata: Record<string, unknown> | undefined): "search" | "print" | null {
+  if (metadata?.mode === "content") return "search";
+  return Number(metadata?.imports_included) > 0 ? "print" : null;
 }
 
 /** Test-only: forget everything, as a restart does. */
 export function _resetShellSightingsForTest(): void {
   recent.clear();
+  searched.clear();
 }

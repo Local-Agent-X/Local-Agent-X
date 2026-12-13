@@ -150,9 +150,8 @@ export function recordDeliveredSighting(ctx: ToolCallContext): void {
   const result = ctx.result!;
   if (result.isError || typeof result.content !== "string") return;
   const name = ctx.tc.name;
-  if (waitsForShellCommand(name) || (outputOf(name) === "file-content" && printsOtherFiles(result.metadata))) {
-    recordShellOutput(ctx.sessionId, result.content);
-  }
+  const kind = waitsForShellCommand(name) ? "print" : outputOf(name) === "file-content" ? printsOtherFiles(result.metadata) : null;
+  if (kind) recordShellOutput(ctx.sessionId, result.content, kind === "search");
 }
 
 // The cap is a function of the TARGET WINDOW (context-manager/tool-result-cap.ts),

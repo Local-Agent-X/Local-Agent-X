@@ -1,5 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createHash } from "node:crypto";
+import type { CredentialSource } from "../auth/auth-provider.js";
+import type { DelegatedProviderRuntime } from "../ops/types.js";
+import type { ProviderId } from "../providers/provider-ids.js";
 
 const fixture = vi.hoisted(() => ({
   cloudModels: new Set<string>(),
@@ -9,6 +12,9 @@ const fixture = vi.hoisted(() => ({
   defaultCodexTransport: vi.fn(),
   createAnthropicAdapter: vi.fn(),
   createCodexAdapter: vi.fn(),
+  createOpenAICompatAdapter: vi.fn(),
+  createGeminiNativeAdapter: vi.fn(),
+  savedEffort: undefined as unknown,
   certified: false,
 }));
 
@@ -29,7 +35,12 @@ vi.mock("../ollama-cloud.js", () => ({
   isCloudModel: (model: string) => fixture.cloudModels.has(model),
 }));
 
+vi.mock("../settings.js", () => ({
+  getSetting: (key: string) => key === "reasoningEffort" ? fixture.savedEffort : undefined,
+}));
+
 vi.mock("./adapters/openai-compat.js", () => ({
+  createOpenAICompatAdapter: fixture.createOpenAICompatAdapter,
   resolveOpenAICompatTarget: async (_provider: string, options: { apiKey: string }, model: string) =>
     fixture.cloudModels.has(model)
       ? { baseURL: "https://ollama.example/v1", apiKey: "cloud-secret" }
@@ -39,6 +50,7 @@ vi.mock("./adapters/anthropic-transport.js", () => ({ defaultAnthropicTransport:
 vi.mock("./adapters/codex-transport.js", () => ({ defaultCodexTransport: fixture.defaultCodexTransport }));
 vi.mock("./adapters/anthropic.js", () => ({ createAnthropicAdapter: fixture.createAnthropicAdapter }));
 vi.mock("./adapters/codex.js", () => ({ createCodexAdapter: fixture.createCodexAdapter }));
+vi.mock("./adapters/gemini-native.js", () => ({ createGeminiNativeAdapter: fixture.createGeminiNativeAdapter }));
 
 const {
   assertExactDelegatedRuntime,
@@ -52,6 +64,7 @@ beforeEach(() => {
   delete process.env.LAX_CONTAINER_HOST_GATEWAY;
   fixture.cloudModels.clear();
   fixture.certified = false;
+  fixture.savedEffort = undefined;
   vi.clearAllMocks();
   fixture.defaultAnthropicTransport.mockReturnValue(fixture.anthropicTransport);
   fixture.defaultCodexTransport.mockReturnValue(fixture.codexTransport);
@@ -284,10 +297,11 @@ describe("disableThinking short-path mapping (cross-provider)", () => {
 		);
 	});
 
-	it("leaves effort untouched when the short path is not requested", async () => {
+	it("sends the owner's saved setting when the short path is not requested", async () => {
+		fixture.savedEffort = "high";
 		await buildCodexFactory(undefined);
 		expect(fixture.createCodexAdapter).toHaveBeenLastCalledWith(
-			expect.objectContaining({ reasoningEffort: undefined }),
+			expect.objectContaining({ reasoningEffort: "high" }),
 		);
 	});
 
@@ -362,14 +376,15 @@ describe("effort short-path mapping (cross-provider)", () => {
 		);
 	});
 
-	// Anything above "low" has no faithful equivalent on a runtime with no
-	// effort dial — leave it on its own default rather than silently re-tuning.
+	// An Anthropic level above "low" says nothing about Codex: it runs at the
+	// owner's setting rather than being re-tuned to the Anthropic level.
 	it.each(["medium", "high", "xhigh", "max"] as const)(
-		"%s effort leaves Codex on its own default",
+		"%s effort leaves Codex on the owner's setting",
 		async (effort) => {
+			fixture.savedEffort = "minimal";
 			await buildFactory("codex", { effort });
 			expect(fixture.createCodexAdapter).toHaveBeenLastCalledWith(
-				expect.objectContaining({ reasoningEffort: undefined }),
+				expect.objectContaining({ reasoningEffort: "minimal" }),
 			);
 		},
 	);
@@ -400,5 +415,43 @@ describe("effort short-path mapping (cross-provider)", () => {
 		expect(fixture.createCodexAdapter).toHaveBeenLastCalledWith(
 			expect.objectContaining({ reasoningEffort: "low" }),
 		);
+	});
+});
+
+// A background run (agent_spawn worker, cron, reviewer, resumed op) gives no
+// think level of its own. It runs at the owner's saved setting on every
+// runtime, as a typed chat turn does; before 2026-12-13 Claude ran these at the
+// vendor default (high on Fable) under a "medium" setting, and a worker step
+// took 8-10 minutes. Keyed by runtime, so a new runtime fails to compile here.
+describe("a run that gives no think level uses the owner's setting (every runtime)", () => {
+	const RUNTIMES: Record<DelegatedProviderRuntime, { provider: ProviderId; model: string; authSource: CredentialSource; adapter: () => ReturnType<typeof vi.fn>; level: (args: Record<string, unknown>) => unknown; expected: unknown }> = {
+		anthropic: { provider: "anthropic", model: "claude-fable-5-2", authSource: "env", adapter: () => fixture.createAnthropicAdapter, level: (a) => a.effort, expected: "medium" },
+		codex: { provider: "codex", model: "exact-model", authSource: "oauth", adapter: () => fixture.createCodexAdapter, level: (a) => a.reasoningEffort, expected: "medium" },
+		"openai-compat": { provider: "local", model: "qwen:14b", authSource: "sentinel", adapter: () => fixture.createOpenAICompatAdapter, level: (a) => a.reasoningEffort, expected: "medium" },
+		// Gemini's only knob is its thinking flag: a think level is on or off there.
+		"gemini-native": { provider: "gemini", model: "gemini-4-pro", authSource: "env", adapter: () => fixture.createGeminiNativeAdapter, level: (a) => a.thinking, expected: true },
+	};
+
+	it.each(Object.entries(RUNTIMES))("%s", async (runtime, row) => {
+		fixture.savedEffort = "medium";
+		const resolved = await resolveProviderRuntime(row.provider, row.model, { apiKey: "credential-must-stay-pinned", authSource: row.authSource });
+		expect(resolved.identity.runtime).toBe(runtime);
+		const factory = await createProviderAdapterFactory({ ...resolved.identity, integrity: { scheme: "hmac-sha256-v1", mac: "0".repeat(64) } }, {
+			apiKey: resolved.apiKey,
+			authSource: row.authSource,
+			sessionId: "session-exact",
+		});
+		factory();
+		expect(row.level(row.adapter().mock.lastCall?.[0] as Record<string, unknown>)).toBe(row.expected);
+	});
+
+	it("a caller's own level still wins over the setting", async () => {
+		fixture.savedEffort = "high";
+		const resolved = await resolveProviderRuntime("anthropic", "claude-fable-5-2", { apiKey: "k", authSource: "env" });
+		const factory = await createProviderAdapterFactory({ ...resolved.identity, integrity: { scheme: "hmac-sha256-v1", mac: "0".repeat(64) } }, {
+			apiKey: "k", authSource: "env", sessionId: "s", reasoningEffort: "low",
+		});
+		factory();
+		expect(fixture.createAnthropicAdapter.mock.lastCall?.[0]).toMatchObject({ effort: "low" });
 	});
 });

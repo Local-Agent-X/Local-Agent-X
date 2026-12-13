@@ -89,7 +89,9 @@ function withTranscript<R extends { success: boolean }>(keep: boolean | undefine
  *  put its work on a branch of its own did what it was asked, and its result
  *  is prefixed with that branch (`branchNote`), not reported as a failure.
  *  With `gate` (a code worker), the harness's test run decides first
- *  (agency/merge-gate.ts): a branch it keeps is not merged, and says why. */
+ *  (agency/merge-gate.ts): a branch it keeps is not merged, and says why.
+ *  Kept because no check could run is not a failure either: the result says
+ *  the work is unmerged and unverified (agency/merge-review.ts keptRunOutcome). */
 type MergeBack = { mergeSuccess: boolean; mergeFailure: string; branchNote: string; keptByGate?: true; undoable?: true };
 type CodeMergeGate = { workRoot: string | null; opId: string; signal: AbortSignal; sendBack: (message: string) => Promise<void> };
 async function mergeBackRunWork(agentId: string, label: string, gate?: CodeMergeGate): Promise<MergeBack> {
@@ -97,12 +99,12 @@ async function mergeBackRunWork(agentId: string, label: string, gate?: CodeMerge
     const { mergeWorktree, cleanupWorktree } = await import("../agency/worktree.js");
     let tested = "";
     if (gate) {
-      const { checkCodeMerge } = await import("../agency/merge-review.js");
+      const { checkCodeMerge, keptRunOutcome } = await import("../agency/merge-review.js");
       const checked = await checkCodeMerge(agentId, { ...gate, review: getRuntimeConfig().workerCodeReview !== false });
       if ("kept" in checked) {
         cleanupWorktree(agentId); // not merged: the folder goes, the branch stays
         EventBus.getInstance().emit("handler:agent-output", { agentId, output: `[Kept on branch ${checked.kept.branch}, not merged: ${checked.kept.reason}]` });
-        return { mergeSuccess: false, mergeFailure: `kept on branch ${checked.kept.branch}: ${checked.kept.reason}`, branchNote: "", keptByGate: true };
+        return keptRunOutcome(checked.kept); // failed only when a check faulted the work
       }
       // The gate tested the branch with its base merged in; a base that moved
       // since is merged in again, files the repo generates regenerated where

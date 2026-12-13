@@ -148,9 +148,23 @@ mismatch at run time and only appends "Not available in this run".
    result); the base runs them in a checkout of its own, once per commit. The
    branch merges only when no test that was not failing on the base fails on
    it (a worker's own new failing test counts) and no passing test is gone;
-   a failure is confirmed by a second branch run, so a flaky test does not
-   keep it. No tests found, or a run that cannot finish, keeps the branch.
-   The result names what ran and what it did not cover. Open: a code worker
+   a failing test's file is run again alone, and a test that fails there too
+   keeps the branch. One that passes alone is excused only when the base
+   fails it under its own whole suite as well, or when a second whole run of
+   the branch passes it; otherwise the base is run whole once more as the
+   control, and a test it still passes keeps the branch as not settled. A
+   passing test counts as gone only when two runs of the base gave it the
+   same name (a name that changes from run to run is matched by its place in
+   its file), and a passing test the branch skips keeps it. One suite runs
+   at a time across workers, and a run's limit is twice the base's last
+   whole run, never under an hour; a branch's own run never moves it. A check that could not run for a reason the branch cannot
+   have caused (the base's own run, no tests on either side, shell access
+   off) keeps the branch as "not checked": that run is reported finished
+   with its work unmerged, not failed, since no check faulted it. A branch
+   whose own run gives no results after its base's did, or that has no tests
+   where its base has them, may have caused that and is kept as a failed
+   run. The result names what ran, how long it took and what it did not
+   cover. Open: a code worker
    whose work_dir is not a git repository edits in place, with no branch to
    gate.
 3b. Done: undo/redo of a merge (decision 2). Every worker merge is recorded

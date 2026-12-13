@@ -13,7 +13,7 @@ const { dataDir, testGate } = await vi.hoisted(async () => {
   const { mkdtempSync } = await import("node:fs");
   const { tmpdir } = await import("node:os");
   const { join } = await import("node:path");
-  type Verdict = { merge: true; note: string } | { merge: false; branch: string; reason: string } | null;
+  type Verdict = { merge: true; note: string } | { merge: false; branch: string; reason: string; unchecked?: true } | null;
   return { dataDir: mkdtempSync(join(tmpdir(), "lax-merge-review-data-")), testGate: { verdict: null as Verdict, calls: 0 } };
 });
 // The test gate has its own tests (merge-gate.test.ts); here it only answers.
@@ -21,7 +21,7 @@ vi.mock("./merge-gate.js", () => ({ gateCodeMerge: async () => { testGate.calls+
 vi.mock("../lax-data-dir.js", async (orig) => ({ ...(await orig<object>()), getLaxDir: () => dataDir }));
 vi.mock("../providers/resolve-regression-audit-provider.js", () => ({ resolveRegressionAuditProvider: async () => null }));
 
-import { checkCodeMerge, diffReviewParts, reviewWorkerBranch, REVIEW_SEND_BACKS } from "./merge-review.js";
+import { checkCodeMerge, diffReviewParts, keptRunOutcome, reviewWorkerBranch, REVIEW_SEND_BACKS } from "./merge-review.js";
 import { createWorktree, cleanupWorktree } from "./worktree-lifecycle.js";
 
 type Audit = NonNullable<Parameters<typeof reviewWorkerBranch>[1]["audit"]>;
@@ -126,6 +126,7 @@ describe("reviewWorkerBranch on a real repository", () => {
     const v = await reviewWorkerBranch(id, { sendBack: async () => {}, audit, findConsumers: noConsumers });
     expect(v).toMatchObject({ merge: false });
     expect(v?.merge === false && v.reason).toMatch(/too large to review/);
+    expect(v && "unchecked" in v).toBe(false); // its size is the branch's own doing
     expect(audit).not.toHaveBeenCalled();
   });
 
@@ -181,5 +182,33 @@ describe("checkCodeMerge: the review, then the tests", () => {
     expect(await checkCodeMerge(id, { ...base, review: false, audit })).toEqual({ notes: "[Tests: nothing the base passes broke.]\n\n" });
     expect(audit).not.toHaveBeenCalled();
     expect(testGate.calls).toBe(1);
+  });
+
+  it("marks a branch kept because no check could run, and not one a check faulted", async () => {
+    const unreviewed = await checkCodeMerge(id, { ...base, review: true, audit: async () => null });
+    expect(unreviewed).toMatchObject({ kept: { unchecked: true, reason: expect.stringMatching(/could not run/) } });
+    const faulted = await checkCodeMerge(id, { ...base, review: true, audit: async () => ["value went up"] });
+    expect(faulted).toMatchObject({ kept: { reason: expect.stringMatching(/still found 1 problem/) } });
+    expect("kept" in faulted && "unchecked" in faulted.kept).toBe(false);
+    testGate.verdict = { merge: false, branch: `agent/${id}`, reason: "vitest did not finish in 60 minutes", unchecked: true };
+    expect(await checkCodeMerge(id, { ...base, review: false })).toMatchObject({ kept: { unchecked: true } });
+  });
+});
+
+describe("how the run whose branch was kept is reported", () => {
+  it("is a failed run, told to fix its branch, when a check faulted the work", () => {
+    expect(keptRunOutcome({ branch: "agent/w1", reason: "1 test(s) not failing on main fail on this branch: a > b" })).toEqual({
+      mergeSuccess: false, mergeFailure: "kept on branch agent/w1: 1 test(s) not failing on main fail on this branch: a > b", branchNote: "", keptByGate: true,
+    });
+  });
+
+  it("is a finished run, its result opening with what was not checked, when no check could run", () => {
+    const o = keptRunOutcome({ branch: "agent/w1", reason: "the tests could not be run on main to compare against: npm ci failed on the base: ETIMEDOUT", unchecked: true });
+    expect(o).toMatchObject({ mergeSuccess: true, mergeFailure: "" });
+    expect("keptByGate" in o).toBe(false);
+    expect(o.branchNote).toBe(
+      "[Not merged: no check settled whether this work is sound (the tests could not be run on main to compare against: npm ci failed on the base: ETIMEDOUT). " +
+      "The work is kept on branch agent/w1. No check put a fault on it and none verified it, so it has not landed.]\n\n",
+    );
   });
 });

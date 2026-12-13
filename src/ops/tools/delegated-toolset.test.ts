@@ -16,6 +16,8 @@ import {
   isDeniedForDelegatedWorker,
   type DelegatedOpLane,
 } from "./delegated-toolset.js";
+import { WORKER_KITS } from "../../tools/tool-kits.js";
+import { WORKTREE_REQUIRED_TOOLS } from "../../security/layer/types.js";
 
 const LANES: readonly DelegatedOpLane[] = ["interactive", "build", "background"];
 const WORK_ROOT = "C:/tmp/lax/workspace/apps/proj";
@@ -181,5 +183,37 @@ describe("delegatedToolsetForOp", () => {
     expect(names).toContain("read");
     expect(names).not.toContain("screen_capture");
     expect(names).not.toContain("sidebar_pin");
+  });
+});
+
+// A read-only lane's worker is the research kind (WORKER_KITS): it held the
+// whole spawned-agent audience minus a denylist, so a worker its lane called
+// read-only could send email and chat messages, change settings and write
+// memory, and load nearly anything else by tool_search.
+describe("a read-only lane runs as the research kind", () => {
+  const outside = ["email_send", "telegram_send", "slack_send", "notify_user", "setting", "memory_save", "remember", "browser", "http_request"];
+
+  it("holds the research kit and the step list, and none of what it used to take from the audience", () => {
+    registerAll(["read", "glob", "web_fetch", "web_search", "view_image", "memory_search", "tool_search", "task_create", "wrap_up", ...outside]);
+    for (const lane of ["interactive", "background"] as const) {
+      const names = new Set(delegatedToolsetForOp(lane).map((t) => t.name));
+      for (const name of ["read", "glob", "web_fetch", "web_search", "view_image", "memory_search", "tool_search", "task_create"]) expect(names, `${lane} ${name}`).toContain(name);
+      for (const name of [...outside, "wrap_up"]) expect(names, `${lane} ${name}`).not.toContain(name);
+    }
+  });
+
+  it("may load what the research kind holds by tool_search, and nothing outside it", () => {
+    for (const lane of ["interactive", "background"] as const) {
+      // write and the Office tools write files, so a worker with no work root
+      // was refused them before the fold too (WORKTREE_REQUIRED_TOOLS).
+      for (const name of WORKER_KITS.research.tools) expect(isDeniedForDelegatedWorker(name, { lane }), name).toBe(WORKTREE_REQUIRED_TOOLS.has(name));
+      for (const name of WORKER_KITS.research.reach) expect(isDeniedForDelegatedWorker(name, { lane }), name).toBe(WORKTREE_REQUIRED_TOOLS.has(name));
+      for (const name of outside) expect(isDeniedForDelegatedWorker(name, { lane }), name).toBe(true);
+    }
+  });
+
+  it("while a build worker with a work root keeps what it holds today", () => {
+    expect(isDeniedForDelegatedWorker("http_request", { lane: "build", workRoot: WORK_ROOT })).toBe(false);
+    expect(isDeniedForDelegatedWorker("email_send", { lane: "build", workRoot: WORK_ROOT })).toBe(false);
   });
 });

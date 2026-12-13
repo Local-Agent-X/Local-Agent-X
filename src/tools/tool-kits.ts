@@ -129,8 +129,10 @@ export const CODE_WORKER_REACH: readonly string[] = selectTools({ tags: ["office
 /** Each kind's kit. A kind with the shell holds every tool the shell's
  *  refusals name, or declares in worker-kits.test.ts why it does not. */
 export const WORKER_KITS: Readonly<Record<WorkerKind, WorkerKit>> = {
-  // Reads and searches the web and the workspace, and writes its notes.
-  research: { tools: [...toolsTagged("file-read", "file-search", "web-search", "web-read"), "write"], reach: toolsTagged("office-doc") },
+  // Reads and searches the web, the workspace, images and memory, and writes
+  // its notes. Also what a read-only op_submit_async lane runs as
+  // (ops/tools/delegated-toolset.ts), where a worker with no work root writes nothing.
+  research: { tools: [...toolsTagged("file-read", "file-search", "web-search", "web-read", "image-view", "memory-search"), "write"], reach: toolsTagged("office-doc") },
   // The coding kit and the long-running commands a test suite or a dev server
   // needs: a full suite outlives the bash timeout, which sends it to process_start.
   code: { tools: [...CODING_KIT, ...toolsTagged("process")], reach: CODE_WORKER_REACH },

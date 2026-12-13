@@ -5,13 +5,17 @@
  * their implementation fingerprints match registry state (a later chunk MACs
  * them at spawn).
  *
- * Base surface: the canonical "spawned-agent" audience resolution
- * (src/tools/audience-map.ts via resolveToolsForRequest) — availability-gated,
- * same one source of truth as agent_spawn sub-agents. This module does NOT
- * define a parallel audience system; it only SUBTRACTS from that set, and on
- * the build lane ADDS the mutation belt.
+ * Lanes: interactive and background workers are read-only, and run as the
+ * `research` worker kind (WORKER_KITS, tools/tool-kits.ts): its kit and the
+ * step list, resolved as a kind's job run is, its reach loadable by
+ * tool_search, minus what a worker with no work root may not hold (write).
+ * They used to take the whole spawned-agent audience minus a denylist, so a
+ * worker its lane called read-only held email, chat sends, settings and
+ * memory writes, and could load nearly anything else by tool_search.
  *
- * Lanes: interactive and background workers are read-only. A build worker is
+ * A build worker with a work root keeps the spawned-agent audience
+ * (availability-gated, src/tools/audience-map.ts via resolveToolsForRequest)
+ * minus the denylist, plus the mutation belt. A build worker is
  * submitted with a work root (ops/tools/work-root.ts) and gets the write
  * family plus bash on top, and may hold what its job reaches
  * (BUILD_REACH_TOOLS); confinement is the security layer's existing
@@ -24,7 +28,7 @@ import type { ToolDefinition } from "../../types.js";
 import { resolveToolsForRequest, unifiedRegistry } from "../../tools/tool-search.js";
 import { WORKTREE_REQUIRED_TOOLS } from "../../security/layer/types.js";
 import { toolsTagged } from "../../tool-registry.js";
-import { CODE_WORKER_REACH, selectTools } from "../../tools/tool-kits.js";
+import { CODE_WORKER_REACH, WORKER_KITS, selectTools } from "../../tools/tool-kits.js";
 import type { OpLane } from "../types.js";
 
 /** Lanes a delegated op can be scheduled on (OpLane minus the agent_spawn lane). */
@@ -101,6 +105,12 @@ export const BUILD_REACH_TOOLS: readonly string[] = CODE_WORKER_REACH;
  */
 const DENIED_TOOL_NAMES: ReadonlySet<string> = new Set([...toolsTagged("delegation", "scheduling"), ...WORKTREE_REQUIRED_TOOLS]);
 
+/** What a read-only lane's worker holds and may load: the research kind's kit
+ *  and reach, and tool_search to load that reach. */
+const READ_ONLY_LANE_KIT = WORKER_KITS.research;
+const READ_ONLY_LANE_TOOLS: readonly string[] = [...READ_ONLY_LANE_KIT.tools, "tool_search"];
+const READ_ONLY_LANE_REACH: ReadonlySet<string> = new Set([...READ_ONLY_LANE_TOOLS, ...READ_ONLY_LANE_KIT.reach]);
+
 /** A build worker mutates only when it was submitted with a work root. */
 export function delegatedWorkerMayMutate(belt: DelegatedBelt): boolean {
   return belt.lane === "build" && !!belt.workRoot;
@@ -119,23 +129,28 @@ export function isDeniedForDelegatedWorker(name: string, belt?: DelegatedBelt): 
     if (BUILD_OWN_CONTROLS.includes(name)) return true;
     if (BUILD_WORKER_PROCESS_TOOLS.includes(name)) return false;
   }
-  return DENIED_TOOL_NAMES.has(name);
+  if (DENIED_TOOL_NAMES.has(name)) return true;
+  // The step list is every job run's (tool-search.ts JOB_RUN_TOOLS), not a kit tool.
+  return !(belt && delegatedWorkerMayMutate(belt)) && !READ_ONLY_LANE_REACH.has(name) && !toolsTagged("tasks").includes(name);
 }
 
 /**
- * The tool belt for a delegated worker. Read-only/safe tools the
- * spawned-agent audience carries (read, glob, grep, web_search, web_fetch,
- * tool_search, view_image, …) pass through; the denylist above is subtracted.
- * A build worker with a work root also gets BUILD_MUTATION_TOOLS, pulled from
+ * The tool belt for a delegated worker. A read-only lane's is the research
+ * kind's kit and the step list, availability-gated, minus the denylist. A
+ * build worker with a work root holds the spawned-agent audience minus the
+ * denylist, and also BUILD_MUTATION_TOOLS, pulled from
  * the registry by name because delete_file/restore_file carry a main-chat
  * audience. Only tools actually present in the registry are returned —
  * nothing is fabricated.
  */
 export function delegatedToolsetForOp(lane: DelegatedOpLane, opts: { workRoot?: string } = {}): ToolDefinition[] {
   const belt: DelegatedBelt = { lane, workRoot: opts.workRoot };
+  if (!delegatedWorkerMayMutate(belt)) {
+    return resolveToolsForRequest({ audience: "spawned-agent", templateAllowedTools: [...READ_ONLY_LANE_TOOLS], jobRun: true }, unifiedRegistry.getAll())
+      .filter((tool) => !isDeniedForDelegatedWorker(tool.name, belt));
+  }
   const base = resolveToolsForRequest({ audience: "spawned-agent" }, unifiedRegistry.getAll())
     .filter((tool) => !isDeniedForDelegatedWorker(tool.name, belt));
-  if (!delegatedWorkerMayMutate(belt)) return base;
   const present = new Set(base.map((tool) => tool.name));
   const mutation = BUILD_MUTATION_TOOLS
     .filter((name) => !present.has(name))

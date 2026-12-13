@@ -197,7 +197,16 @@ mismatch at run time and only appends "Not available in this run".
    one-off migrations did. The two tool migrations (`list_directory` → `glob`,
    the worker's Office tools) are gone; the prompt, model and strategy
    migrations are not about tools and stay.
-5. Fold `op_submit_async`'s read-only lanes into kinds.
+5. Done: `op_submit_async`'s read-only lanes (interactive, background, and a
+   build lane with no work root) run as the `research` kind
+   (`ops/tools/delegated-toolset.ts`): its kit and the step list, resolved as
+   a kind's job run is, its reach loadable by tool_search, minus what a worker
+   with no work root may not hold. Before, they took the whole spawned-agent
+   audience minus a denylist: a worker its lane called read-only held
+   email, chat sends, `setting`, `browser` and memory writes, and could load
+   nearly anything else by tool_search. The research kit gained the image
+   viewer and memory search, which those workers used. A build worker with a
+   work root is unchanged; folding it into `code` is not part of this.
 6. Eval: rerun Primal's Phase 1 brief (four coders on branches) on Claude,
    Codex, Grok and Qwen 4; pass = no blocked self-cleanup, the chat wakes
    once, branches reported, no false merge.

@@ -11,9 +11,11 @@
 // the agent's own memory (allowedWhileAnswering). The refusal tells the model
 // to answer and offer the work as a next step.
 //
-// Shell is refused with the rest: a model-written command can change anything,
-// and nothing here can tell one that reads from one that writes. Reading a log
-// still works through read/grep and process_status.
+// A shell command runs when it only reads (`git log`, `ls`, `cat`; plan mode's
+// readOnlyShellCall) and is refused otherwise: a model-written command can
+// change anything, and one that reader cannot vouch for counts as one that
+// does. Live 2026-12-13: "Eta?" about three running workers had its `git log`
+// of their branches refused, and the answer was a guess.
 //
 // Whose words open the turn: `op.task`, the message that started it, fixed at
 // op creation. A message the user sends while it runs can lift the line ("ok,
@@ -80,7 +82,8 @@ export function questionTurnGate(ctx: ToolCallContext): PhaseOutcome {
   if (allowedWhileAnswering(ctx.tc.name, ctx.args) || !isQuestionOnlyTurn(ctx.operationId)) return CONTINUE;
   logger.info(`[question-turn] ${ctx.tc.name} refused: the turn answers a question (op ${ctx.operationId})`);
   const result = blocked(
-    "BLOCKED: The user asked a question, so this turn answers it and changes nothing: only reads are allowed. " +
+    "BLOCKED: The user asked a question, so this turn answers it and changes nothing: only reads are allowed " +
+      "(a shell command runs when it only reads, such as git log, ls, cat or grep with no redirect to a file). " +
       "Answer now from what you have. If doing something would help, offer it in one line and let the user say yes.",
     {
       layer: "question-turn",

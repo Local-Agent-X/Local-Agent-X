@@ -24,7 +24,7 @@ import { pathIsWithin } from "./path-within.js";
 import { realpathDeep, resolveAgentPathFrom } from "../../workspace/paths.js";
 import { placeCd, positionsWithCwd } from "./shell-delete-targets.js";
 import type { CommandPosition } from "./shell-command-positions.js";
-import { gitCommand } from "./shell-git-argv.js";
+import { positionOnlyReads } from "./shell-read-only.js";
 import { declaredPaths, pathSpecsForCall, shellCommandOf } from "../../tool-registry.js";
 import { cwdOf } from "../../tool-execution/internal-args.js";
 
@@ -79,36 +79,8 @@ export function fenceProcessCwdRefusal(fence: WorktreeFence, cwd: string): Secur
   return refuse(`the process would run in ${cwd}. ${ruling(fence)} Start it in ${inWorktree(fence, cwd)}.`);
 }
 
-// ── Commands that cannot change a file (absent a write redirection) ──
-const READ_ONLY_BINS = new Set([
-  "ls", "dir", "cat", "head", "tail", "less", "more", "wc", "grep", "egrep", "fgrep", "rg", "ag", "stat", "file",
-  "md5sum", "sha1sum", "sha256sum", "sha512sum", "test", "[", "echo", "printf", "pwd", "which", "whereis", "realpath",
-  "readlink", "dirname", "basename", "diff", "cmp", "tree", "du", "df", "true", "false", "date", "whoami", "id",
-  "uname", "cut", "tr", "jq", "nl", "od", "hexdump", "strings", "column",
-]);
-const FIND_ACTIONS = new Set(["-delete", "-exec", "-execdir", "-ok", "-okdir", "-fprint", "-fprint0", "-fprintf", "-fls"]);
-const GIT_READ_SUBCOMMANDS = new Set([
-  "status", "log", "diff", "show", "rev-parse", "ls-files", "ls-tree", "blame", "describe", "grep", "cat-file",
-  "shortlog", "rev-list", "merge-base", "for-each-ref", "show-ref", "help", "version",
-]);
-function gitReadOnly(args: string[]): boolean {
-  const { sub, rest } = gitCommand(args);
-  if (GIT_READ_SUBCOMMANDS.has(sub)) return true;
-  const positional = rest.filter((w) => !w.startsWith("-"));
-  if (sub === "branch" || sub === "tag") return positional.length === 0 && rest.every((w) => /^(?:-[alrv]+|--list|--all|--remotes|--verbose|--contains|--merged|--no-merged|--sort=.*|--format=.*)$/.test(w));
-  if (sub === "remote") return positional.length === 0 || (positional.length === 2 && positional[0] === "get-url");
-  if (sub === "config") return rest.some((w) => /^(?:--get|--get-all|--get-regexp|--list|-l)$/.test(w));
-  if (sub === "stash" || sub === "worktree") return positional[0] === "list" || (sub === "stash" && positional[0] === "show");
-  return false;
-}
-
-function readOnly(p: CommandPosition): boolean {
-  const args = p.words.slice(p.at + 1);
-  if (p.bin === "git") return gitReadOnly(args);
-  if (p.bin === "find") return !args.some((w) => FIND_ACTIONS.has(w));
-  if (p.bin === "sort") return !args.some((w) => w === "-o" || w.startsWith("--output"));
-  return READ_ONLY_BINS.has(p.bin);
-}
+// Whether a command can change a file, by its program and arguments, is
+// shell-read-only.ts positionOnlyReads; redirections are judged below.
 
 /** The folder a `git -C <dir>` points the command at, or the position's own. */
 function gitDir(p: CommandPosition, cwd: string | null | undefined): string | null | undefined {
@@ -156,7 +128,7 @@ export function fenceShellRefusal(fence: WorktreeFence, command: string, base: s
   const bareNamesRelative = !process.env.CDPATH && !/\bCDPATH\b/.test(command);
   for (const { position: p, cwd } of positionsWithCwd(command, base, cdLands, bareNamesRelative)) {
     const dir = gitDir(p, cwd);
-    const writes = !readOnly(p);
+    const writes = !positionOnlyReads(p);
     const name = p.words.slice(p.at).join(" ");
     if (dir === null && writes) {
       return refuse(`\`${name}\` runs in a folder this check cannot place (a cd to an expansion, \`~\` or a bare name). ` +

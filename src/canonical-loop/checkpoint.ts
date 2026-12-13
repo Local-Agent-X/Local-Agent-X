@@ -6,8 +6,9 @@ import { isLeaseExpired, withCurrentLeaseClaim, type LeaseClaim } from "./lease.
 import { persistOpKeepingSignalsStrict, StrictOpPersistenceError } from "./op-persist.js";
 import { recordSessionBaselineObservation } from "./session-baseline.js";
 import { transitionOp } from "./state-machine.js";
-import { readCanonicalEvents, readLatestOpTurn, readOpMessages, readOpTurn, readOpTurns } from "./store.js";
+import { listOpTurnIndexes, readCanonicalEvents, readLatestOpTurn, readOpMessages, readOpTurn } from "./store.js";
 import {
+  createTurnReadCache,
   publishTurnCommit,
   quarantineInvalidTurnArtifact,
   readTurnArtifact,
@@ -30,6 +31,7 @@ import type {
   ToolCallSummary,
 } from "./types.js";
 import { createRuntimeRoutingFeedback } from "./runtime-routing-feedback.js";
+import { createProjectionMemo, memoLedgerAdd, memoLedgerHas, type ProjectionMemo } from "./projection-memo.js";
 import { opAnthropicTransport } from "../context-manager/resolve-transport.js";
 
 export interface CommitTurnMessage {
@@ -125,10 +127,14 @@ export function reconcilePublishedTurnCommitsForRecovery(opId: string): boolean 
       const op = readOp(opId);
       if (!op?.canonical?.flagValue) return false;
       let repaired = false;
-      for (const turn of readOpTurns(opId)) {
-        const artifact = readTurnArtifact(opId, turn.turnIdx);
+      // One read cache and one memo for the whole pass: each turn is read once and
+      // each "already projected?" check is a lookup (projection-memo.ts).
+      const cache = createTurnReadCache();
+      const memo = createProjectionMemo(opId);
+      for (const turnIdx of listOpTurnIndexes(opId)) {
+        const artifact = readTurnArtifact(opId, turnIdx, cache);
         if (!artifact || !("turn" in artifact)) continue;
-        projectTurnCommit(op, artifact, "recovery");
+        projectTurnCommit(op, artifact, "recovery", memo);
         repaired = true;
       }
       return repaired;
@@ -244,6 +250,7 @@ function projectTurnCommit(
   op: Op,
   envelope: TurnCommitEnvelope,
   terminalMode: "owned" | "recovery" = "owned",
+  memo?: ProjectionMemo,
 ): void {
   const { turn, messages, projection } = envelope;
   const clearRedirect = turn.redirectConsumed
@@ -254,7 +261,10 @@ function projectTurnCommit(
     if (typeof url === "string" && url) op.appUrl = url;
   }
   projectionHook?.("before_checkpoint");
-  persistCheckpoint(op, turn.turnIdx, clearRedirect);
+  // A recovery pass replays turns in order: a turn below the op's checkpoint changes
+  // nothing on it, and each persist is a durable write of the whole op.
+  const checkpointCurrent = !clearRedirect && (op.canonical?.currentTurnIdx ?? -1) > turn.turnIdx;
+  if (!(memo && checkpointCurrent)) persistCheckpoint(op, turn.turnIdx, clearRedirect);
   projectionHook?.("after_checkpoint");
 
   for (const row of messages) {
@@ -262,16 +272,18 @@ function projectTurnCommit(
       turnIdx: turn.turnIdx,
       role: row.role,
       messageId: row.messageId,
-    });
+    }, memo);
   }
   projectionHook?.("after_message_events");
-  const usage = aggregateOpUsage(op.id);
   // The context meter sizes the round against the op's billing lane, so it is
   // carried on the event: the chat pump has the op id, not the op.
   const transport = opAnthropicTransport(op);
   const promptTokens = roundPromptTokens(turn, transport);
   const roundModel = (turn.providerState.providerPayload as { model?: unknown } | null)?.model;
-  emitOnce(op.id, "turn_committed", (body) => body.turnIdx === turn.turnIdx, {
+  // Totalled only when the event is written: it reads every turn of the op.
+  emitOnce(op.id, "turn_committed", (body) => body.turnIdx === turn.turnIdx, () => {
+    const usage = aggregateOpUsage(op.id);
+    return {
     turnIdx: turn.turnIdx,
     messageCount: messages.length,
     toolCount: turn.toolCallSummary.length,
@@ -284,9 +296,11 @@ function projectTurnCommit(
     ...(promptTokens !== null && typeof roundModel === "string"
       ? { context: { promptTokens, model: roundModel, transport, compacted: turn.providerState.viewCompacted === true } }
       : {}),
-  });
+    };
+  }, memo);
   projectionHook?.("after_turn_event");
-  appendActionLedgerOnce({
+  const ledgerDone = memo !== undefined && memoLedgerHas(memo, projection.sessionId, op.id, turn.turnIdx);
+  if (!ledgerDone) appendActionLedgerOnce({
     ts: turn.createdAt,
     sessionId: projection.sessionId,
     opId: op.id,
@@ -296,6 +310,7 @@ function projectTurnCommit(
     actions: turn.toolCallSummary.map((item) => ({ tool: item.tool, status: item.resultStatus })),
     terminalReason: turn.terminalReason === "cancelled" ? null : turn.terminalReason,
   });
+  if (memo && !ledgerDone) memoLedgerAdd(memo, projection.sessionId, op.id, turn.turnIdx);
   projectionHook?.("after_action_ledger");
   if (turn.redirectConsumed && projection.redirectInstructionId) {
     emitOnce(op.id, "redirect_applied", (body) =>
@@ -303,7 +318,7 @@ function projectTurnCommit(
       turnIdx: turn.turnIdx,
       instructionId: projection.redirectInstructionId,
       ...(projection.redirectText ? { text: projection.redirectText } : {}),
-    });
+    }, memo);
   }
   const terminal = turn.terminalReason === "done" ? "succeeded"
     : turn.terminalReason === "error" ? "failed" : null;
@@ -334,7 +349,7 @@ function projectTurnCommit(
       from: projection.stateBefore ?? "running",
       to: terminal,
       reason: terminalReason,
-    });
+    }, memo);
   }
   projectionHook?.("after_terminal");
 }
@@ -354,11 +369,14 @@ function emitOnce(
   opId: string,
   type: CanonicalEventType,
   matches: (body: Record<string, unknown>) => boolean,
-  body: Record<string, unknown>,
+  body: Record<string, unknown> | (() => Record<string, unknown>),
+  memo?: ProjectionMemo,
 ): void {
-  if (readCanonicalEvents(opId).some((event) =>
-    event.type === type && matches(event.body ?? {}))) return;
-  emitStrict(opId, type, body);
+  const events = memo ? memo.events : readCanonicalEvents(opId);
+  if (events.some((event) => event.type === type && matches(event.body ?? {}))) return;
+  const value = typeof body === "function" ? body() : body;
+  emitStrict(opId, type, value);
+  memo?.events.push({ type, body: value });
 }
 
 function diskRedirectMatches(opId: string, instructionId: string): boolean {

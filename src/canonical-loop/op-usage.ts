@@ -14,7 +14,7 @@
  * corrupt op_turn can never break an op's terminal path.
  */
 import { readOp } from "../ops/op-store.js";
-import { readLatestOpTurn, readOpTurns } from "./store.js";
+import { readOpTurns } from "./store.js";
 import type { OpTurnRow } from "./types.js";
 import { ANTHROPIC_ADAPTER_NAME } from "./adapters/anthropic/types.js";
 import { effectiveContextWindow, type AnthropicTransport } from "../context-manager/effective-window.js";
@@ -65,7 +65,8 @@ export function aggregateOpUsage(opId: string): OpUsageAggregate {
 		// turn's recorded providerPayload.model. Mirrors soak's resolution.
 		const op = readOp(opId);
 		model = (op?.contextPack?.routing as Record<string, unknown> | undefined)?.preferredModel as string | undefined
-			?? (readLatestOpTurn(opId)?.providerState?.providerPayload as Record<string, unknown> | undefined)?.model as string | undefined
+			// The last valid row of the walk above is the latest turn: no second walk.
+			?? (turns[turns.length - 1]?.providerState?.providerPayload as Record<string, unknown> | undefined)?.model as string | undefined
 			?? null;
 	} catch {
 		// Defensive: a corrupt op_turn or missing op must not break the

@@ -237,19 +237,25 @@ export function insertOpTurn(row: OpTurnRow): boolean {
   }
 }
 
+/** The turn indexes an op has on disk, ascending; [] when it has none. Throws when
+ *  the directory exists but can't be read, like the readers that call it. */
+export function listOpTurnIndexes(opId: string): number[] {
+  const dir = opTurnsDir(opId);
+  if (!existsSync(dir)) return [];
+  const idxs: number[] = [];
+  for (const f of readdirSync(dir)) {
+    if (!f.endsWith(".json")) continue;
+    const n = parseInt(f.replace(/\.json$/, ""), 10);
+    if (Number.isFinite(n) && n >= 0) idxs.push(n);
+  }
+  return idxs.sort((a, b) => a - b);
+}
+
 /** Read the latest committed turn (highest turn_idx) or null if none. */
 export function readLatestOpTurn(opId: string): OpTurnRow | null {
-  const dir = opTurnsDir(opId);
-  if (!existsSync(dir)) return null;
   try {
-    const entries = readdirSync(dir).filter((f: string) => f.endsWith(".json"));
-    if (entries.length === 0) return null;
-    const idxs: number[] = [];
-    for (const f of entries) {
-      const n = parseInt(f.replace(/\.json$/, ""), 10);
-      if (Number.isFinite(n) && n >= 0) idxs.push(n);
-    }
-    idxs.sort((a, b) => b - a);
+    const idxs = listOpTurnIndexes(opId).reverse();
+    if (idxs.length === 0) return null;
     const cache = createTurnReadCache();
     for (const turnIdx of idxs) {
       const row = readOpTurn(opId, turnIdx, cache);
@@ -269,16 +275,8 @@ export function readLatestOpTurn(opId: string): OpTurnRow | null {
  * the rounds that happened earlier in a multi-turn op.
  */
 export function readOpTurns(opId: string): OpTurnRow[] {
-  const dir = opTurnsDir(opId);
-  if (!existsSync(dir)) return [];
   try {
-    const entries = readdirSync(dir).filter((f: string) => f.endsWith(".json"));
-    const idxs: number[] = [];
-    for (const f of entries) {
-      const n = parseInt(f.replace(/\.json$/, ""), 10);
-      if (Number.isFinite(n) && n >= 0) idxs.push(n);
-    }
-    idxs.sort((a, b) => a - b);
+    const idxs = listOpTurnIndexes(opId);
     const rows: OpTurnRow[] = [];
     // One cache for the whole walk: each turn artifact is validated against
     // operation.json and the message seeds, and without sharing, every turn

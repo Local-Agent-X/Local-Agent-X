@@ -199,6 +199,15 @@ export interface TurnResult {
    */
   modelStop?: "ended" | "continue";
   /**
+   * Set when the adapter stopped the stream because the user sent a message
+   * mid-turn (the inject interrupt). `thinking` is the reasoning the model had
+   * streamed before the cut: no provider can replay a half-finished reasoning
+   * block, so without this the next call starts its thinking from nothing
+   * (inject-drain.ts hands it back beside the user's message). Absent when the
+   * stream was not cut by the user or had streamed no reasoning.
+   */
+  cutOffByUser?: { thinking: string };
+  /**
    * What this turn sent and what came back, for replay and eval. The adapter
    * only BUILDS it; the store persists it beside the turn record as
    * `op-turns/<idx>.trace.json.gz` (see turn-trace-store.ts). Built by the

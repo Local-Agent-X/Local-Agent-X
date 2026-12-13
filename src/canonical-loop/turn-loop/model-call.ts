@@ -31,6 +31,7 @@ import { carriedErrorFields, type ProviderErrorFields } from "../../provider-err
 import { isExternalIngestingTool, recordExternalIngestion } from "../../data-lineage/external.js";
 import { PROVIDER_SEARCH_TOOL } from "../../providers/provider-web-search.js";
 import { providerSearchChunk, providerSearchOf, withProviderSearches, type ProviderSearch } from "./provider-search-record.js";
+import { holdCutOffThinking } from "./inject-drain.js";
 
 /**
  * How often a model call that is only writing a tool call's arguments says so
@@ -229,6 +230,9 @@ export async function runModelCall(
   // recovery's own attempt cap; success clears the counter.
   const recoveredReport = recoverReportedAdapterError(op, reportedError, turnIdx, activity);
   if (recoveredReport) return { kind: "ended", turnResult: recoveredReport };
+  // A reply the user's mid-turn message stopped: its reasoning goes to the
+  // drain that delivers that message on the next turn (inject-drain.ts).
+  if (result.cutOffByUser) holdCutOffThinking(op.id, result.cutOffByUser.thinking);
   const modelMs = elapsedMs(modelStart);
   const kept = withProviderSearches(finalized, providerSearches);
   const assistantText = kept

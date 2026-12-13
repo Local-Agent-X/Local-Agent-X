@@ -13,7 +13,7 @@ code lines (comments and blank lines are free; tiers, not raw counts, so trivial
 *Oversized*: non-test files over 350 code lines and functions (`file#function`) over 100 of
 their own — the source-hygiene caps; each is held at its size in `.code-size-ratchet`.
 
-**Totals:** 84 top-level dirs · 84 live · 0 with no live importer · 2494 non-test source files · 49 oversized · 298 nearing the size cap.
+**Totals:** 84 top-level dirs · 84 live · 0 with no live importer · 2494 non-test source files · 49 oversized · 299 nearing the size cap.
 
 ## Live directories (by how wired-in they are)
 
@@ -573,6 +573,7 @@ job. Comments are free: never cut them to fit.
 - `src/canonical-loop/recovery.ts#finishRecoveredOp` — 60+ own code lines (cap 100)
 - `src/canonical-loop/turn-loop/build-verify.ts#runBuildVerifyGate` — 60+ own code lines (cap 100)
 - `src/canonical-loop/turn-loop/dispatch-tools.ts#dispatchTools` — 60+ own code lines (cap 100)
+- `src/canonical-loop/turn-loop/model-call.ts#runModelCall` — 60+ own code lines (cap 100)
 - `src/cognition/cross-session-learning/service.ts#CrossSessionLearningService.reconcile` — 60+ own code lines (cap 100)
 - `src/cognition/emotional-memory.ts#EmotionalMemoryImpl.detectEmotion` — 60+ own code lines (cap 100)
 - `src/cognition/emotional-memory.ts#EmotionalMemoryImpl.getEmotionalProfile` — 60+ own code lines (cap 100)

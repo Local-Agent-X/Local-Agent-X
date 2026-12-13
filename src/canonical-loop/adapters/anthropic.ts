@@ -57,7 +57,7 @@ import {
 } from "./anthropic/types.js";
 import { convertTools } from "./anthropic/helpers.js";
 import { streamConsume } from "./anthropic/stream-consume.js";
-import { classifyModelStop } from "./model-stop.js";
+import { classifyModelStop, userCutOff } from "./model-stop.js";
 import { buildHostedTurnTrace } from "./hosted-turn-trace.js";
 import { finalizeAssistantRow } from "./finalize-assistant.js";
 import { reasoningPayload, replayableReasoning } from "./row-reasoning.js";
@@ -232,7 +232,8 @@ export class AnthropicAdapter implements Adapter {
 
     // Real terminal signal — the model's stop_reason, normalized. decide-outcome
     // trusts this over the shape inference when present. See model-stop.ts.
-    return { providerState, terminalReason, modelStop: classifyModelStop(result.providerStop, result.toolCallIds.length), trace: anthropicTrace(req, result, startedAt) };
+    const cutOffByUser = userCutOff(result.interruptedByInject, result.assembledThinking);
+    return { providerState, terminalReason, modelStop: classifyModelStop(result.providerStop, result.toolCallIds.length), trace: anthropicTrace(req, result, startedAt), ...(cutOffByUser ? { cutOffByUser } : {}) };
   }
 
   async abort(reason?: unknown): Promise<void> {

@@ -62,7 +62,7 @@ import { buildTurnTrace } from "./openai-compat/turn-trace.js";
 import { resolveStepReasoningEffort, variesEffortPerStep, type ThinkingMode } from "../step-effort.js";
 import type { WireReasoningEffort } from "../../providers/reasoning-effort.js";
 import { modelAssistantRowShape, modelReplaysReasoning, modelThinking, modelToolStepSampling } from "../../local-runtimes/model-profile.js";
-import { classifyModelStop } from "./model-stop.js";
+import { classifyModelStop, userCutOff } from "./model-stop.js";
 
 export { OPENAI_COMPAT_ADAPTER_NAME, OPENAI_COMPAT_ADAPTER_VERSION } from "./openai-compat/types.js";
 export type { OpenAICompatAdapterOptions, OpenAICompatTarget } from "./openai-compat/types.js";
@@ -92,6 +92,21 @@ function profileThinking(
     mode: thinking.mode,
     step: input.stepEffortHint === "mechanical" ? "mechanical" : "standard",
   };
+}
+
+/** How a turn ended, from its stream: an abort or an error fails it, a
+ *  pending tool call keeps it going, anything else ends it cleanly. */
+function streamTerminalReason(aborted: boolean, result: StreamOnceResult): "done" | "error" | undefined {
+  if (aborted) return "error";
+  if (result.interruptedByInject) return "done";
+  // Degenerate-stream cut: the guard already surfaced its `stopped` notice
+  // and the partial text finalizes in runTurn — the turn ends CLEANLY, never
+  // as an error (an error terminal would fail the op and eat the partial). Its
+  // stop is DEGENERATE_STOP, on which the turn loop re-drives a turn that
+  // made no tool call (turn-loop/cut-off-turn.ts).
+  if (result.stoppedByGuard) return "done";
+  if (result.firstError) return "error";
+  return result.pendingToolCalls.length > 0 ? undefined : "done";
 }
 
 export class OpenAICompatAdapter implements Adapter {
@@ -282,18 +297,7 @@ export class OpenAICompatAdapter implements Adapter {
       report({ kind: "message_finalized", message: msg });
     }
 
-    let terminalReason: "done" | "error" | undefined;
-    if (this.aborted) terminalReason = "error";
-    else if (result.interruptedByInject) terminalReason = "done";
-    // Degenerate-stream cut: the guard already surfaced its `stopped` notice
-    // and the partial text finalizes above — the turn ends CLEANLY, never as
-    // an error (an error terminal would fail the op and eat the partial). Its
-    // stop is DEGENERATE_STOP, on which the turn loop re-drives a turn that
-    // made no tool call (turn-loop/cut-off-turn.ts).
-    else if (result.stoppedByGuard) terminalReason = "done";
-    else if (firstError) terminalReason = "error";
-    else if (pendingToolCalls.length > 0) terminalReason = undefined;
-    else terminalReason = "done";
+    let terminalReason = streamTerminalReason(this.aborted, result);
 
     // The runtime accepted more prompt tokens than the window it has loaded.
     // On Ollama that means it silently dropped the FRONT of the prompt (the
@@ -335,11 +339,13 @@ export class OpenAICompatAdapter implements Adapter {
 
     // Real terminal signal — the provider's finish_reason, normalized. See
     // model-stop.ts; decide-outcome trusts it over the shape inference.
+    const cutOffByUser = userCutOff(result.interruptedByInject, result.assembledThinking);
     return {
       providerState,
       terminalReason,
       modelStop: classifyModelStop(providerStop, pendingToolCalls.length),
       trace: buildTurnTrace({ req, thinking, result, startedAt: turnStartedAt, promptOverWindow }),
+      ...(cutOffByUser ? { cutOffByUser } : {}),
     };
   }
 

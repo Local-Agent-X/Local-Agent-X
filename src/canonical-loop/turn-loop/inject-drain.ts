@@ -21,8 +21,63 @@ import { MID_TURN_MESSAGE_PREFIX, MID_TURN_TEXT_PREFIX } from "../public/message
 
 const logger = createLogger("canonical-loop.turn-loop.inject-drain");
 
+/** The most of a cut-off reply's reasoning handed back, from its end: the
+ *  conclusions come last. 32k characters is about 8k tokens. */
+const CUT_OFF_THINKING_MAX_CHARS = 32_000;
+
+/** Reasoning of a reply the user's message cut off, per op, waiting for the
+ *  drain that delivers that message. One per op: a newer cut replaces it. */
+const cutOffThinking = new Map<string, string>();
+const CUT_OFF_HELD_OPS_MAX = 64;
+
+/**
+ * Keep what the model had reasoned when a mid-turn message stopped its reply
+ * (TurnResult.cutOffByUser). The stream is stopped so the message is read at
+ * once, and no provider can resume a half-finished reasoning block, so the
+ * next call would otherwise plan from nothing. Live 2026-12-12: two messages
+ * asking for a server each threw away minutes of reasoning that had already
+ * decided to start it, and the server came up nine minutes later.
+ */
+export function holdCutOffThinking(opId: string, thinking: string): void {
+  cutOffThinking.delete(opId);
+  cutOffThinking.set(opId, thinking);
+  // An op that ends before its next drain (cancelled, or one that does not
+  // consume injects) never takes its entry; the oldest such go first.
+  while (cutOffThinking.size > CUT_OFF_HELD_OPS_MAX) {
+    const oldest = cutOffThinking.keys().next().value;
+    if (oldest === undefined) break;
+    cutOffThinking.delete(oldest);
+  }
+}
+
+/** The row that hands a cut-off reply's reasoning back, framed as the app's
+ *  note rather than the user's words (`kind: "nudge"` keeps it out of the
+ *  chat as a user bubble; nudges.ts). */
+function cutOffThinkingRow(op: Op, turnIdx: number, seqInTurn: number, thinking: string, now: string): OpMessageRow {
+  const kept = thinking.length > CUT_OFF_THINKING_MAX_CHARS
+    ? `[…the start is left out]\n${thinking.slice(-CUT_OFF_THINKING_MAX_CHARS)}`
+    : thinking;
+  const text = "[Sent by the app, not typed by the user.] Your reply was stopped when the user's message below arrived, "
+    + "so it was never sent. This is your reasoning up to that point. Continue from it rather than working it out again, "
+    + "and if the user asks for something you can do right away, do that first.\n<cut_off_reasoning>\n"
+    + `${kept}\n</cut_off_reasoning>`;
+  return {
+    // A nudge's id, not an inject's: readers of the user's mid-turn words
+    // (isMidTurnMessageRow) must not take this for something the user typed.
+    messageId: `nudge-cutoff-${op.id}-${turnIdx}-${seqInTurn}-${randomUUID().slice(0, 6)}`,
+    opId: op.id,
+    turnIdx,
+    seqInTurn,
+    role: "user",
+    content: { text, kind: "nudge" },
+    createdAt: now,
+  };
+}
+
 export function drainInjectsIntoTurn(op: Op, turnIdx: number): void {
   const sessionId = getSessionForOp(op.id);
+  const thinking = cutOffThinking.get(op.id);
+  cutOffThinking.delete(op.id);
   if (!sessionId) return;
   const injects = drainInjects(sessionId);
   if (injects.length === 0) return;
@@ -39,6 +94,15 @@ export function drainInjectsIntoTurn(op: Op, turnIdx: number): void {
   // user message) so (op_id, turn_idx, seq_in_turn) stays unique.
   let seqInTurn = readOpMessages(op.id).filter(m => m.turnIdx === turnIdx).length;
   const now = new Date().toISOString();
+  // Ahead of the user's message, so the model reads its own unfinished plan
+  // first and the user's words last, as the newest thing in the turn.
+  if (thinking) {
+    const row = cutOffThinkingRow(op, turnIdx, seqInTurn, thinking, now);
+    appendOpMessage(row);
+    emit(op.id, "message_appended", { turnIdx, role: row.role, messageId: row.messageId });
+    logger.info(`[interject-drain] handed back ${thinking.length} chars of cut-off reasoning op=${op.id} turn=${turnIdx}`);
+    seqInTurn += 1;
+  }
   for (const item of injects) {
     // Lightweight temporal-context marker. The model already has the
     // conversation history (so it knows what task is active) — what it

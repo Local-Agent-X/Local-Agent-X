@@ -15,7 +15,7 @@ import type { CanonicalMessage, ProviderStateEnvelope } from "../contract-types.
 import type { GeminiNativeTransport, GeminiNativeRequest } from "./gemini-native-transport.js";
 import { canonicalToTransport } from "./canonical-to-transport.js";
 import { hasInjects } from "../../agent-loop/inject-queue.js";
-import { classifyModelStop, refusalError } from "./model-stop.js";
+import { classifyModelStop, refusalError, userCutOff } from "./model-stop.js";
 import { buildHostedTurnTrace } from "./hosted-turn-trace.js";
 import { finalizeAssistantRow } from "./finalize-assistant.js";
 import { reasoningPayload, replayableReasoning } from "./row-reasoning.js";
@@ -204,7 +204,8 @@ export class GeminiNativeAdapter implements Adapter {
 
     // Real terminal signal — Gemini's finishReason, normalized. See
     // model-stop.ts; decide-outcome trusts it over the shape inference.
-    return { providerState, terminalReason, modelStop: classifyModelStop(providerStop, toolCallIds.length), trace };
+    const cutOffByUser = userCutOff(interruptedByInject, assembledThinking);
+    return { providerState, terminalReason, modelStop: classifyModelStop(providerStop, toolCallIds.length), trace, ...(cutOffByUser ? { cutOffByUser } : {}) };
   }
 
   async abort(reason?: unknown): Promise<void> {

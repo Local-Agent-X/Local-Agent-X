@@ -13,20 +13,20 @@ code lines (comments and blank lines are free; tiers, not raw counts, so trivial
 *Oversized*: non-test files over 350 code lines and functions (`file#function`) over 100 of
 their own — the source-hygiene caps; each is held at its size in `.code-size-ratchet`.
 
-**Totals:** 84 top-level dirs · 84 live · 0 with no live importer · 2497 non-test source files · 49 oversized · 299 nearing the size cap.
+**Totals:** 84 top-level dirs · 84 live · 0 with no live importer · 2503 non-test source files · 49 oversized · 300 nearing the size cap.
 
 ## Live directories (by how wired-in they are)
 
 | Directory | Importers | Files | Size | Oversized |
 |---|--:|--:|:--:|--:|
-| `src/ops/` | 237 | 36 | XL | 1 |
-| `src/security/` | 203 | 69 | XL | 2 |
-| `src/tools/` | 189 | 285 | XL | 5 |
+| `src/ops/` | 238 | 36 | XL | 1 |
+| `src/security/` | 204 | 70 | XL | 2 |
+| `src/tools/` | 190 | 287 | XL | 5 |
 | `src/tool-execution/` | 137 | 99 | XL | 2 |
 | `src/session/` | 133 | 20 | L |  |
-| `src/canonical-loop/` | 109 | 324 | XL | 6 |
-| `src/workspace/` | 106 | 4 | M |  |
-| `src/util/` | 101 | 5 | S |  |
+| `src/canonical-loop/` | 109 | 326 | XL | 6 |
+| `src/workspace/` | 107 | 4 | M |  |
+| `src/util/` | 102 | 5 | S |  |
 | `src/providers/` | 91 | 31 | L | 1 |
 | `src/memory/` | 79 | 168 | XL | 1 |
 | `src/data-lineage/` | 70 | 12 | L |  |
@@ -84,12 +84,12 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/publish-review/` | 7 | 10 | M |  |
 | `src/rooms/` | 7 | 4 | M |  |
 | `src/credentials/` | 6 | 1 | S |  |
+| `src/language-intel/` | 6 | 8 | M |  |
 | `src/webrtc/` | 6 | 1 | S |  |
 | `src/mcp-serve/` | 5 | 23 | L |  |
 | `src/discord-bridge/` | 4 | 4 | M |  |
 | `src/embedding-providers/` | 4 | 8 | M |  |
 | `src/hooks/` | 4 | 4 | M |  |
-| `src/language-intel/` | 4 | 7 | M |  |
 | `src/machine-facts/` | 4 | 4 | S |  |
 | `src/routing/` | 4 | 6 | M |  |
 | `src/slack-bridge/` | 4 | 4 | M |  |
@@ -393,6 +393,7 @@ job. Comments are free: never cut them to fit.
 - `src/tools/build-app-spawn.ts` — 280+ code lines (cap 350)
 - `src/tools/http-egress-guard.ts` — 280+ code lines (cap 350)
 - `src/tools/pdf-tools.ts` — 280+ code lines (cap 350)
+- `src/tools/process-session.ts` — 280+ code lines (cap 350)
 - `src/agency/handler-tools.ts#createHandlerTools` — 100+ own code lines (cap 100)
 - `src/auto-build/workflow-resolver.ts#candidateFromEvidence` — 100+ own code lines (cap 100)
 - `src/agent-request/prepare-request.ts#prepareAgentRequest` — 90+ own code lines (cap 100)
@@ -547,6 +548,7 @@ job. Comments are free: never cut them to fit.
 - `src/tools/image-tools/generate-image.ts#generateImageTool.execute` — 70+ own code lines (cap 100)
 - `src/tools/issue-tools/agent-whoami.ts#agentWhoAmITool.execute` — 70+ own code lines (cap 100)
 - `src/tools/process-session.ts#startSession` — 70+ own code lines (cap 100)
+- `src/tools/process-tools-defs.ts#processRestartTool.execute` — 70+ own code lines (cap 100)
 - `src/tools/read-imports.ts#buildImportAppendix` — 70+ own code lines (cap 100)
 - `src/voice/tts-model-fetch.ts#doDownload` — 70+ own code lines (cap 100)
 - `src/agency/worktree-lifecycle.ts#mergeWorktree` — 60+ own code lines (cap 100)
@@ -613,7 +615,6 @@ job. Comments are free: never cut them to fit.
 - `src/tools/http-request.ts#createHttpRequestTool` — 60+ own code lines (cap 100)
 - `src/tools/image-tools/edit-image.ts#editImageTool.execute` — 60+ own code lines (cap 100)
 - `src/tools/mcp-admin-tools.ts#createMcpAdminTools` — 60+ own code lines (cap 100)
-- `src/tools/process-tools-defs.ts#processRestartTool.execute` — 60+ own code lines (cap 100)
 - `src/tools/project-tools.ts#createProjectTools` — 60+ own code lines (cap 100)
 - `src/voice/audio-ws.ts#ws.on:callback@208` — 60+ own code lines (cap 100)
 - `src/voice/voice-session/index.ts#createVoiceSessionFactory:returned` — 60+ own code lines (cap 100)

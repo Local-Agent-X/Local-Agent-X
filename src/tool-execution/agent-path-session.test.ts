@@ -29,6 +29,8 @@ const NOT_SOURCE = ["**/*.test.ts", "**/*.test-helper.ts"];
 const EXEMPT: Record<string, string> = {
   "src/tools/dev-server.ts: startSession(command, cwd, env)":
     "the dev-server lifecycle passes the app's own absolute directory, never a model-supplied path, and an absolute path resolves the same with or without a session",
+  "src/tools/kept-process-boot.ts: startSession(entry.command, entry.cwd || undefined, entry.env, undefined, secrets)":
+    "a kept program starts again at launch, in no session; its cwd is the session's cwdHint, which startSession already resolved to an absolute path with the call's session when it was kept",
 };
 
 /** "<file>#<function>" → index of its session parameter. */

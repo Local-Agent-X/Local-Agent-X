@@ -70,6 +70,7 @@ const EXPECTED_ORDER = [
   "budget-ladder",
   "deliverable-first",
   "post-edit-diagnostics",
+  "orphaned-modules",
   "external-change-diff",
   "dead-end",
   "repeat-failure",

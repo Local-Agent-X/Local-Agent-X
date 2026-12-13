@@ -728,10 +728,10 @@ describe("evaluateWebFetch — a device on the user's own network is the user's 
     expect(webFetch("http://169.254.169.254/").reason).toMatch(/credentials/);
   });
 
-  it("this machine's own LAN address keeps its per-port grant and is never offered by host", () => {
+  it("this machine's own LAN address keeps its per-port grant: offered by port, never by host", () => {
     const d = evaluateWebFetch(new Set(["192.168.1.50"]), true, "7007", "http://192.168.1.50:9222/", "permissive");
     expect(d.allowed).toBe(false);
-    expect(d.action).toBeUndefined();
+    expect(d.action).toEqual({ kind: "allow-local-port", host: "192.168.1.50", port: "9222" });
   });
 
   it("the hard-blocked metadata names stay hard-blocked", () => {

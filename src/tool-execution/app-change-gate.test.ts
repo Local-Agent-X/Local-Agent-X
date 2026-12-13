@@ -6,6 +6,7 @@ import { beforeAll, describe, expect, it } from "vitest";
 import { TOOL_POLICIES } from "../tool-policy/tool-policies.data.js";
 import { collectRuntimeTools } from "../tools/runtime-tool-names.js";
 import type { ToolDefinition } from "../types.js";
+import { scheduledWorkOf } from "./app-change-gate.js";
 
 /** A name that installs, connects, sets up or sets something of the app's. */
 const CHANGE_SHAPE = /(^|_)(install|uninstall|connect|connector|connectors|setup|setting|settings|permission|permissions|add_server)(_|$)/;
@@ -108,10 +109,19 @@ describe("a family marked for some of its actions", () => {
 });
 
 describe("which tools schedule work", () => {
-  it("every scheduling row that is not read-only declares schedulesWork, and no other row does", () => {
+  it("every scheduling row that is not read-only declares schedulesWork; any other row only behind an argument", () => {
     for (const [name, row] of Object.entries(TOOL_POLICIES)) {
       const schedules = (row.tags ?? []).includes("scheduling") && row.risk !== "safe";
-      expect(row.schedulesWork !== undefined, name).toBe(schedules);
+      if (schedules) expect(row.schedulesWork, name).toBeDefined();
+      else if (row.schedulesWork) expect(row.schedulesWork.whenArg, `${name}: only a scheduling row schedules on every call; name the argument that makes this one schedule`).toBeDefined();
+    }
+  });
+
+  it("a program kept across restarts is scheduling: only keep_running makes process_start schedule", () => {
+    for (const tool of ["process_start", "process_restart"]) {
+      expect(scheduledWorkOf(tool, { command: "node server.js" }), tool).toBeNull();
+      expect(scheduledWorkOf(tool, { command: "node server.js", keep_running: false }), tool).toBeNull();
+      expect(scheduledWorkOf(tool, { command: "node server.js", keep_running: true }), tool).toMatch(/starts again/);
     }
   });
 });

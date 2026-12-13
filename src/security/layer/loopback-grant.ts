@@ -18,7 +18,9 @@ import { isLoopbackHost } from "./ip-classification.js";
 import { isDisposableSandbox } from "./disposable-sandbox.js";
 import { ownedUnixSockets } from "../../tools/owned-listeners.js";
 import { isAgentOriginPort } from "./agent-origin-port.js";
-import { liveLocalServicePorts, reservedLoopbackPorts } from "./security-config.js";
+import { configuredLocalServicePorts, liveLocalServicePorts, reservedLoopbackPorts } from "./security-config.js";
+import { updateSecurityJson } from "./egress-policy-state.js";
+import type { BlockAction } from "../../types.js";
 
 let ownPort = "7007";
 
@@ -79,6 +81,37 @@ export function loopbackServiceReachable(port: string | null, localServicePorts:
   if (port !== null && reservedLoopbackPorts().has(port)) return false;
   if (isDisposableSandbox()) return true;
   return port !== null && localServicePorts.has(port);
+}
+
+/**
+ * The way out a refusal of a port on this machine offers the user: allow that
+ * port as a local service (allowLocalServicePort). A server LAX did not start,
+ * one the agent opened in its own window or one the user runs, is otherwise
+ * refused with no way through but editing security.json. None for a URL with
+ * no port spelled, for this server's own ports, and for a reserved port (the
+ * in-app browser's driver, the MCP serve port), which no grant opens.
+ */
+export function allowLocalPortAction(host: string, port: string): BlockAction | undefined {
+  if (!/^\d{1,5}$/.test(port) || !isThisMachineHost(host) || isOwnServerPort(port) || reservedLoopbackPorts().has(port)) return undefined;
+  return { kind: "allow-local-port", host, port };
+}
+
+/**
+ * The user allowed `port` on this machine from a block's notice: it joins
+ * `localServicePorts` in security.json, the list the egress gate, the shell
+ * rules and the in-app browser all read. Throws for a port no grant may open.
+ * Returns the list as saved.
+ */
+export function allowLocalServicePort(raw: string | number): string[] {
+  const port = String(raw).trim();
+  const n = Number(port);
+  if (!/^\d{1,5}$/.test(port) || n < 1 || n > 65535) throw new Error(`"${port}" is not a port number`);
+  if (isOwnServerPort(port) || reservedLoopbackPorts().has(port)) throw new Error(`port ${port} is Local Agent X's own and cannot be allowed as a local service`);
+  const saved = [...configuredLocalServicePorts()];
+  if (!saved.includes(port)) saved.push(port);
+  const ports = saved.map(Number).sort((a, b) => a - b);
+  updateSecurityJson({ localServicePorts: ports });
+  return ports.map(String);
 }
 
 /** May a shell network client reach this loopback port? */

@@ -66,6 +66,18 @@ describe("question-turn gate", () => {
     }
   });
 
+  it("runs a shell command that only reads, on every provider: the 'Eta?' turn's branch check", () => {
+    // op_chat_turn_af9129b869784f72 (2026-12-13): refused, and the answer was a guess.
+    const check = "cd local-agent-x; for b in agent/w1 agent/w2; do echo \"$b: $(git rev-list --count main..$b 2>/dev/null)\"; git log --format='%h %cr %s' main..$b | head -5; done";
+    for (const provider of PROVIDER_IDS) {
+      const op = turn("Eta?", { contextPack: { routing: { preferredProvider: provider } } });
+      expect([provider, call(op, "bash", { command: check }).outcome.kind]).toEqual([provider, "continue"]);
+      expect([provider, call(op, "bash", { command: "git log -1 && npm test" }).outcome.kind]).toEqual([provider, "halt"]);
+      // A started process keeps running after the turn, whatever its command.
+      expect([provider, call(op, "process_start", { command: "tail -f run.log" }).outcome.kind]).toEqual([provider, "halt"]);
+    }
+  });
+
   it("leaves a turn that asks for something done alone", () => {
     const op = turn("can you re-run the codex rows of the eval?");
     expect(call(op, "bash", { command: "npx tsx eval/scoreboard/run.mjs" }).outcome.kind).toBe("continue");

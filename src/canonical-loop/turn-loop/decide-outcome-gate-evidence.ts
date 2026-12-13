@@ -11,6 +11,9 @@
  *     body found is used.
  *   - `inferredGate` takes a reader and what it raised. The note is
  *     `readingNote`'s (decide-outcome-gate-contract.ts), every word of it.
+ *   - A reading delivers only what its gate has not raised in this request
+ *     (reading-answered.ts): the note says a shown answer is complete, so a
+ *     point the agent has answered is not raised again.
  *   - Neither body can write to the op it is judging: nudges.ts refuses a note
  *     appended from inside one. `deliver` below runs after the body returned.
  *   - A gate is one of these two or it is not a gate: the class has a private
@@ -20,6 +23,7 @@
 import { createLogger } from "../../logger.js";
 import { watchModelAsks } from "../../llm-dispatch/ask-watch.js";
 import { appendNudgeAsUserMessage } from "./nudges.js";
+import { markRaised, notYetRaised } from "./reading-answered.js";
 import {
   CONTINUE,
   OBSERVED,
@@ -101,8 +105,13 @@ export class CompletionGate {
   ): CompletionGate {
     return new CompletionGate(MINT, name, "inferred", reader, async (ctx) => {
       const raised = await watchModelAsks(gateBodyScope(ctx.op.id), () => read(ctx)).result;
-      const note = raised && readingNote(reader, raised);
-      return note ? deliver(name, ctx, note) : CONTINUE;
+      const fresh = raised && notYetRaised(ctx.op.id, name, raised);
+      if (raised && !fresh) logger.info(`op=${ctx.op.id} gate "${name}" raised only what it raised before in this request: not raised again`);
+      const note = fresh && readingNote(reader, fresh);
+      if (!note) return CONTINUE;
+      const out = deliver(name, ctx, note);
+      if (out.reopen) markRaised(ctx.op.id, name, fresh);
+      return out;
     });
   }
 }

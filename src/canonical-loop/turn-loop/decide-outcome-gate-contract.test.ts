@@ -39,6 +39,7 @@ const { recordDesignVerdict, runDesignVerifyGate } = await import("./design-veri
 const probes = await import("./spec-probes.js");
 const spec = await import("./spec-audit.js");
 const regression = await import("./regression-audit.js");
+const { clearRaisedForOp } = await import("./reading-answered.js");
 
 const fn = (f: unknown) => f as ReturnType<typeof vi.fn>;
 const gate = (name: string) => COMPLETION_GATES.find((g) => g.name === name)!;
@@ -51,6 +52,7 @@ const IS_A_READING = "This is a model's reading of your work, not a result the h
 beforeEach(() => {
   vi.clearAllMocks();
   _resetScreenshotState();
+  clearRaisedForOp("op-evidence");
   fn(appendNudgeAsUserMessage).mockReturnValue(true);
   fn(turnTouchedAppFiles).mockReturnValue(false);
   fn(probes.runSpecProbeGate).mockResolvedValue({ nudge: "", shouldRetry: false });
@@ -173,13 +175,25 @@ describe("an inferred finding still gets its turn, as a reading the table words"
   });
 
   it("design-verify: 'looks broken' is put to the model twice per op at most, the cap it had inside render-verify", async () => {
-    setScreenshotJudge(async () => ({ ok: false, reason: "blank white page" }));
+    const reasons = ["blank white page", "header covers the list", "footer cut off"];
+    let i = 0;
+    setScreenshotJudge(async () => ({ ok: false, reason: reasons[i++] }));
     const reopened: boolean[] = [];
-    for (let i = 0; i < 3; i++) {
+    for (let n = 0; n < 3; n++) {
       recordScreenshot("op-evidence", "png", "a todo app");
       reopened.push((await gate("design-verify").evaluate(ctx)).reopen);
     }
     expect(reopened).toEqual([true, true, false]);
+  });
+
+  it("design-verify: the same 'looks broken' on a new picture is what the agent already answered, and is not raised again", async () => {
+    setScreenshotJudge(async () => ({ ok: false, reason: "blank white page" }));
+    const reopened: boolean[] = [];
+    for (let n = 0; n < 2; n++) {
+      recordScreenshot("op-evidence", "png", "a todo app");
+      reopened.push((await gate("design-verify").evaluate(ctx)).reopen);
+    }
+    expect(reopened).toEqual([true, false]);
   });
 
   it("an `any` handed over as what the reader raised is read as nothing raised", () => {

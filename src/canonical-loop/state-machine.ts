@@ -26,6 +26,7 @@ import { clearBuildVerifyStateForOp } from "./turn-loop/build-verify.js";
 import { clearDesignVerifyStateForOp } from "./turn-loop/design-verify.js";
 import { clearScreenshotStateForOp } from "./turn-loop/screenshot-reading.js";
 import { clearSpecProbeStateForOp } from "./turn-loop/spec-probes.js";
+import { clearRaisedForOp } from "./turn-loop/reading-answered.js";
 import { clearSpecAuditStateForOp } from "./turn-loop/spec-audit.js";
 import { clearRegressionAuditStateForOp } from "./turn-loop/regression-audit.js";
 import { clearEarnedDoneStateForOp } from "./middlewares/open-steps.js";
@@ -195,6 +196,7 @@ function finalizeTerminalState(op: Op, to: CanonicalState): void {
   clearDesignVerifyStateForOp(op.id);
   clearScreenshotStateForOp(op.id);
   clearSpecProbeStateForOp(op.id);
+  clearRaisedForOp(op.id);
   clearSpecAuditStateForOp(op.id);
   clearRegressionAuditStateForOp(op.id);
   clearEarnedDoneStateForOp(op.id);

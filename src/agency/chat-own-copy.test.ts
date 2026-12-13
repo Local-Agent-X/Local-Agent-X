@@ -8,6 +8,7 @@ import { anchorOwnCopy, leaveOwnCopy, mergeOwnCopy, ownCopyFolder, ownCopyOf, st
 import { recordClaims, _resetWorkClaimsForTest, _setWorkClaimsForTest } from "./work-claims.js";
 import { _resetHandoverNotesForTest, _setHandoverNotesForTest } from "./handover-notes.js";
 import { otherAgentsSection, _resetOtherAgentsBlockForTest } from "./other-agents-block.js";
+import { REAL_PROCESS_TEST_TIMEOUT_MS } from "../real-process-tests.test-helper.js";
 
 let repo: string;
 let session: string;
@@ -39,7 +40,7 @@ afterEach(() => {
   _setOwnCopyFileForTest(null); _resetWorkClaimsForTest(); _resetHandoverNotesForTest();
 });
 
-describe("a chat's own copy of its project", () => {
+describe("a chat's own copy of its project", { timeout: REAL_PROCESS_TEST_TIMEOUT_MS }, () => {
   it("starts from the last commit, becomes the chat's folder, and merges back", () => {
     const started = startOwnCopy(session, repo);
     expect(started.ok).toBe(true);

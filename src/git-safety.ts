@@ -29,8 +29,12 @@ import { resolve } from "node:path";
 
 import { killOrphansOfSync } from "./process-tree-kill.js";
 
-/** Config flags prepended to EVERY git invocation the app makes. */
-export const GIT_SAFETY_ARGS: readonly string[] = ["-c", "gc.auto=0"];
+/** Config flags prepended to EVERY git invocation the app makes. With auto-gc
+ *  off, the `git maintenance run --auto` that commit, merge and fetch still
+ *  start in the background has nothing to do, and on Windows each start costs
+ *  ~60 ms: three per worker merge (2026-12-12). `maintenance.auto=false` stops
+ *  the start; a git too old to know the key ignores it. */
+export const GIT_SAFETY_ARGS: readonly string[] = ["-c", "gc.auto=0", "-c", "maintenance.auto=false"];
 
 /**
  * The identity the harness commits under when git has none for the repo: its

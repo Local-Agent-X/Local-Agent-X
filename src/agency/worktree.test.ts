@@ -20,6 +20,7 @@ import { getMergeDeltaDiff, getMergeDeltaFiles, securitySensitiveChangedFiles, c
 import { scanWorktreeForStagedSecrets } from "../self-edit/exfil-scan.js";
 import { rewritePathForWorktree, searchOutsideWorktree } from "../tool-execution/worktree-paths.js";
 import { pathSpecsForCall } from "../tool-registry.js";
+import { REAL_PROCESS_TEST_TIMEOUT_MS } from "../real-process-tests.test-helper.js";
 
 /** Rewrite as dispatch does: by the tool's own declared path spec. */
 const rw = (tool: string, raw: string | undefined, wt = WT) =>
@@ -251,7 +252,7 @@ describe("self_edit merge-gate scoping (R6-B1/B2)", () => {
 // contract-compatible — over-cap returns null, the same shape callers already
 // handle as a creation failure. These seed activeWorktrees directly so the cap
 // trips WITHOUT touching git (the registry is the single source of truth).
-describe("concurrent-worktree cap", () => {
+describe("concurrent-worktree cap", { timeout: REAL_PROCESS_TEST_TIMEOUT_MS }, () => {
   // Pad the registry up to the live cap with placeholder entries.
   function fillToCap(): string[] {
     const ids: string[] = [];

@@ -13,6 +13,7 @@ import {
   pendingRecoveredWorktrees, sameBranchFamily, type WorktreeEntry, WORKTREE_BASE, worktreeRemoveArgs, worktreeSlotAvailable,
 } from "./worktree-core.js";
 import { unlinkAllShallowReparsePoints } from "./worktree-junctions.js";
+import { commonGitDirFromFiles } from "./git-common-dir.js";
 import { reapAppOwnWorktrees, reapWorktreeRemnants } from "./worktree-boot-sweep.js";
 import { currentProcessIncarnation, processIncarnationIsLive } from "../persistence/process-incarnation.js";
 import { isSelfEditLockHeldByLiveProcess } from "../self-edit/global-lock.js";
@@ -62,7 +63,8 @@ function canonical(path: string): string {
 }
 
 /**
- * The one git call on this path that is still SYNCHRONOUS, deliberately.
+ * The one git call on this path that is still SYNCHRONOUS, deliberately (and,
+ * where the files answer, no git call at all: commonGitDirFromFiles).
  *
  * It backs worktreeOwnershipRecordPath, so every ownership read and write runs
  * through it â€” readRecord, writeRecord, ownsWorktree, acquireClaimLock. Making
@@ -75,7 +77,7 @@ function canonical(path: string): string {
  * to a chunk that owns that seam and re-establishes the exclusion another way.
  */
 function commonGitDir(cwd: string): string {
-  return resolve(cwd, git(["rev-parse", "--git-common-dir"], cwd));
+  return commonGitDirFromFiles(cwd) ?? resolve(cwd, git(["rev-parse", "--git-common-dir"], cwd));
 }
 
 export function worktreeOwnershipRecordPath(wtPath: string): string {

@@ -15,12 +15,14 @@
 import type { ExportedDeclaration, FileDiagnostic, LanguageIntelProvider, ReferenceHit, SymbolLocation } from "./types.js";
 import { TS_FAMILY_EXT_RE } from "./types.js";
 import type { Reach, ReachLimits } from "./reach.js";
+import type { ImportResolver } from "./module-imports.js";
 import { symbolTargets, type SymbolQueryOptions } from "./symbol-query.js";
 
 export type { ExportedDeclaration, FileDiagnostic, LanguageIntelProvider, ReferenceHit, SymbolLocation } from "./types.js";
 export { IMPORT_LINE } from "./types.js";
 export type { Reach, ReachedDeclaration, ReachLimits } from "./reach.js";
 export { symbolQueryFile, type SymbolQueryOptions } from "./symbol-query.js";
+export type { ImportResolver, ResolvedImport } from "./module-imports.js";
 
 export interface LanguageIntel {
   supports(file: string): boolean;
@@ -35,6 +37,9 @@ export interface LanguageIntel {
   /** How far a change to `start` reaches, hop by hop, and the test files that
    *  use what it reaches (reach.ts). `isTest` says where the walk ends. */
   reach(start: SymbolLocation, depth: number, isTest: (file: string) => boolean, limits?: ReachLimits): Promise<Reach>;
+  /** A resolver for which file each import of a source file loads, as the
+   *  compiler resolves it (module-imports.ts). One per batch of questions. */
+  importResolver(): Promise<ImportResolver>;
   dispose(): void;
 }
 
@@ -120,6 +125,9 @@ export function getLanguageIntel(): LanguageIntel {
 
     reach: async (start, depth, isTest, limits) =>
       (await loadReach()).symbolReach(intel.findReferences, start, depth, isTest, limits),
+
+    // Loaded with the first question, like the providers: it brings the compiler.
+    importResolver: async () => (await import("./module-imports.js")).createImportResolver(),
 
     dispose: disposeLanguageIntel,
   };

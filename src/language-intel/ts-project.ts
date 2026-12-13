@@ -188,12 +188,47 @@ function findTsconfig(dir: string): string | null {
   }
 }
 
+/** Parsed tsconfigs kept for one batch of lookups (a scan of many files), so
+ *  each config is read and its file list expanded once, not once per file. */
+export type ConfigCache = Map<string, ReadConfig | null>;
+
+interface ReadConfig {
+  config: unknown;
+  parsed(): { options: ts.CompilerOptions; files: Set<string> };
+}
+
+function readConfig(configPath: string, cache?: ConfigCache): ReadConfig | null {
+  const key = normCase(configPath);
+  if (cache?.has(key)) return cache.get(key)!;
+  const read = ts.readConfigFile(configPath, ts.sys.readFile);
+  let parsed: { options: ts.CompilerOptions; files: Set<string> } | null = null;
+  const out: ReadConfig | null = read.config === undefined ? null : {
+    config: read.config,
+    parsed: () => {
+      if (parsed !== null) return parsed;
+      const p = ts.parseJsonConfigFileContent(read.config, ts.sys, dirname(configPath));
+      return (parsed = { options: p.options, files: new Set(p.fileNames.map(normCase)) });
+    },
+  };
+  cache?.set(key, out);
+  return out;
+}
+
+/** The compiler options that govern `file`: its owning tsconfig's (owningTsconfig),
+ *  or the defaults a file with no tsconfig gets. What the compiler resolves an
+ *  import with, so a caller resolving imports agrees with the build. */
+export function compilerOptionsFor(file: string, cache: ConfigCache = new Map()): ts.CompilerOptions {
+  const configPath = owningTsconfig(resolve(file), cache);
+  const read = configPath === null ? null : readConfig(configPath, cache);
+  return read === null ? DEFAULT_OPTIONS : read.parsed().options;
+}
+
 /** The tsconfig that governs `file`, picked the way TypeScript's own editor service
  *  picks it: the nearest tsconfig.json when it includes the file, else the project it
  *  references (depth-first) that does, else the nearest one. A Vite root tsconfig.json
  *  is a solution that includes nothing itself; the app's files belong to
  *  tsconfig.app.json, and only that config carries `jsx` and the app's settings. */
-function owningTsconfig(file: string): string | null {
+function owningTsconfig(file: string, cache?: ConfigCache): string | null {
   const nearest = findTsconfig(dirname(file));
   if (nearest === null) return null;
   const target = normCase(file);
@@ -202,11 +237,10 @@ function owningTsconfig(file: string): string | null {
     const key = normCase(configPath);
     if (seen.has(key)) return null;
     seen.add(key);
-    const read = ts.readConfigFile(configPath, ts.sys.readFile);
-    if (read.config === undefined) return null;
+    const read = readConfig(configPath, cache);
+    if (read === null) return null;
     if (!isSolutionTsconfig(read.config)) {
-      const parsed = ts.parseJsonConfigFileContent(read.config, ts.sys, dirname(configPath));
-      if (parsed.fileNames.some((f) => normCase(f) === target)) return configPath;
+      if (read.parsed().files.has(target)) return configPath;
     }
     for (const ref of referencePaths(read.config)) {
       const abs = resolve(dirname(configPath), ref);

@@ -151,3 +151,116 @@ describe("task_list — session isolation", () => {
     expect(global.content).toContain("current step");
   });
 });
+
+// A caller that must fill every argument (a strict tool schema) sends "" or
+// null for the optional ones it has nothing to say in. That is an argument not
+// given, in every task and plan tool: read as "replace with nothing", a
+// status-only task_update erased the task's stored notes.
+describe("an empty optional argument is an argument not given", () => {
+  const S = "chat-empty";
+  const outputOf = async (id: string) => (await get.execute({ id, _sessionId: S })).content.match(/^Output: {6}(.*)$/m)?.[1];
+
+  it.each([[""], ["   "], [null], [undefined]])("task_update with output %j keeps the stored notes", async (empty) => {
+    await create.execute({ description: "build", id: "t", _sessionId: S });
+    await update.execute({ id: "t", output: "login page built and tested", _sessionId: S });
+    const r = await update.execute({ id: "t", status: "completed", output: empty, _sessionId: S });
+    expect(r.isError).toBeFalsy();
+    expect(r.content).toBe("Task t updated — status: completed");
+    expect(await outputOf("t")).toBe("login page built and tested");
+  });
+
+  it("task_update replaces the notes when it is given some, and an empty status changes nothing", async () => {
+    await create.execute({ description: "build", id: "t", _sessionId: S });
+    await update.execute({ id: "t", status: "in_progress", output: "first", _sessionId: S });
+    const r = await update.execute({ id: "t", status: "", output: "second", _sessionId: S });
+    expect(r.content).toBe("Task t updated — status: in_progress");
+    expect(await outputOf("t")).toBe("second");
+  });
+
+  it("task_update given nothing to change says so and leaves the task as it was", async () => {
+    await create.execute({ description: "build", id: "t", _sessionId: S });
+    await update.execute({ id: "t", status: "in_progress", output: "kept", _sessionId: S });
+    const before = (await get.execute({ id: "t", _sessionId: S })).content;
+    const r = await update.execute({ id: "t", status: "", output: "", _sessionId: S });
+    expect(r.isError).toBeFalsy();
+    expect(r.content).toMatch(/^Task t unchanged/);
+    expect((await get.execute({ id: "t", _sessionId: S })).content).toBe(before);
+  });
+
+  it("an empty id names no task: task_get and task_update refuse it instead of taking the session's only task", async () => {
+    await create.execute({ description: "only task", id: "solo", _sessionId: S });
+    for (const id of ["", "  ", null]) {
+      expect((await get.execute({ id, _sessionId: S })).content).toBe("Missing required param: id");
+      expect((await update.execute({ id, status: "completed", _sessionId: S })).isError).toBe(true);
+    }
+    expect((await get.execute({ id: "solo", _sessionId: S })).content).toContain("pending");
+  });
+
+  it("task_create with an empty id or parent_id gets a generated id and a root task", async () => {
+    const r = await create.execute({ description: "no id", id: "", parent_id: "", _sessionId: S });
+    expect(r.isError).toBeFalsy();
+    expect(String(r.metadata?.id)).toMatch(/^[0-9a-f-]{36}$/);
+    expect(r.content).not.toContain("not found");
+    expect((await create.execute({ description: "  ", _sessionId: S })).isError).toBe(true);
+  });
+
+  it("task_list with empty filters lists everything in the session", async () => {
+    await create.execute({ description: "one", id: "a", _sessionId: S });
+    await create.execute({ description: "two", id: "b", parent_id: "a", _sessionId: S });
+    expect((await list.execute({ status: "", parent_id: "", _sessionId: S })).content).toMatch(/^2 tasks/);
+    expect((await list.execute({ parent_id: "a", _sessionId: S })).content).toMatch(/^1 tasks/);
+  });
+
+  it("update_plan refuses a step with empty content, and an empty status is pending", async () => {
+    const plan = tool("update_plan");
+    await plan.execute({ items: [{ content: "keep me", status: "in_progress" }], _sessionId: S });
+    const refused = await plan.execute({ items: [{ content: "  ", status: "pending" }], _sessionId: S });
+    expect(refused.content).toBe("Every step needs its content.");
+    const res = await plan.execute({ items: [{ content: "a", status: "" }, { content: "b", status: null }], _sessionId: S });
+    expect((res.metadata?.plan as { status: string }[]).map((s) => s.status)).toEqual(["pending", "pending"]);
+  });
+});
+
+// A caller that must fill every argument sends `items: []` beside
+// `advance: true`. That is an advance: the refusal ("items must hold 1 to 20
+// steps") cost a step and a resent plan 9 times out of 9 in the 2026-12-11
+// scoreboard run.
+describe("update_plan — an empty items list beside advance is an advance", () => {
+  const plan = tool("update_plan");
+  const S = "chat-plan";
+  const steps = [
+    { content: "find the references", status: "in_progress" },
+    { content: "remove the feature", status: "pending" },
+    { content: "run the checks", status: "pending" },
+  ];
+  const statuses = (r: { metadata?: Record<string, unknown> }) => (r.metadata?.plan as { status: string }[]).map((s) => s.status);
+
+  it("advances the list it has, and keeps every step", async () => {
+    await plan.execute({ items: steps, _sessionId: S });
+    const res = await plan.execute({ items: [], advance: true, _sessionId: S });
+    expect(res.isError).toBeFalsy();
+    expect(res.content).toBe("Steps: 1 of 3 done; now: remove the feature.");
+    expect(statuses(res)).toEqual(["completed", "in_progress", "pending"]);
+    const plain = await plan.execute({ advance: true, _sessionId: S });
+    expect(statuses(plain)).toEqual(["completed", "completed", "in_progress"]);
+  });
+
+  it("still refuses an empty list with no advance, and a list over the limit", async () => {
+    await plan.execute({ items: steps, _sessionId: S });
+    for (const args of [{ items: [] }, { items: [], advance: false }]) {
+      const res = await plan.execute({ ...args, _sessionId: S });
+      expect(res.isError).toBe(true);
+      expect(res.content).toBe("items must hold 1 to 20 steps.");
+    }
+    const tooMany = await plan.execute({ items: Array.from({ length: 21 }, (_, i) => ({ content: `s${i}`, status: "pending" })), advance: true, _sessionId: S });
+    expect(tooMany.isError).toBe(true);
+    // None of the refusals touched the list.
+    expect(statuses(await plan.execute({ advance: true, _sessionId: S }))).toEqual(["completed", "in_progress", "pending"]);
+  });
+
+  it("a list that names steps still replaces the plan, advance or not", async () => {
+    await plan.execute({ items: steps, _sessionId: S });
+    const res = await plan.execute({ items: [{ content: "only step", status: "in_progress" }], advance: true, _sessionId: S });
+    expect(statuses(res)).toEqual(["in_progress"]);
+  });
+});

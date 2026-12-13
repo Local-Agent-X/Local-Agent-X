@@ -5,7 +5,8 @@
 
 import type { ChatCompletionMessageParam } from "openai/resources/chat/completions.js";
 import { USER_HINTS, isBlockLayer, type ToolResult, type ToolChip } from "../types.js";
-import { renderToolResultForModel, statusOf, withMetadata } from "../tools/result-helpers.js";
+import { failureLead, renderToolResultForModel, statusOf, withMetadata, withNote } from "../tools/result-helpers.js";
+import { screenUntrustedText } from "../sanitize.js";
 import { getActivePluginToolMetadata } from "../plugin-system/tool-metadata.js";
 import { getHookEngine } from "../hooks/hook-engine.js";
 import { logToolUsage, type ToolFailureFields } from "./tool-usage-telemetry.js";
@@ -24,7 +25,8 @@ import { buildDenyReason, restrictedCall } from "../tool-policy/packs/threat-eng
 import { resolveContextWindow } from "../context-manager/model-windows.js";
 import { toolManifestTokens } from "../context-manager/request-fit.js";
 import { DEFAULT_MAX_RESULT_CHARS, READ_MAX_RESULT_CHARS, SHELL_MAX_RESULT_CHARS, toolResultCapChars } from "../context-manager/tool-result-cap.js";
-import { waitsForShellCommand } from "../tool-registry.js";
+import { shellCommandOf, waitsForShellCommand } from "../tool-registry.js";
+import { recordShown } from "../tools/shell-sightings.js";
 import { resolveOutputReserve } from "../context-manager/output-reserve.js";
 import { readOp } from "../ops/op-store.js";
 import { resolveOpModel } from "../canonical-loop/public/op-facts.js";
@@ -139,6 +141,21 @@ export function applyBudget(ctx: ToolCallContext): void {
   ctx.result = read ?? { ...result, content: capWithSpill(result.content, cap) };
 }
 
+/**
+ * The files this result showed the session whole, kept for the stale-read
+ * guard (tools/shell-sightings.ts, which holds the one definition of "shown").
+ * Whose text the result prints is the tool's own statement (`_prints`), or for
+ * a shell command the command it ran; nothing is inferred here. Taken after
+ * the budget, so a file in the part the budget cut off is not counted.
+ */
+function recordDeliveredSighting(ctx: ToolCallContext): void {
+  const result = ctx.result!;
+  if (result.isError || typeof result.content !== "string") return;
+  const command = waitsForShellCommand(ctx.tc.name) ? shellCommandOf(ctx.tc.name, ctx.args) : undefined;
+  const source = command !== undefined ? { command } : result._prints;
+  if (source) recordShown(ctx.sessionId, result.content, source);
+}
+
 // The cap is a function of the TARGET WINDOW (context-manager/tool-result-cap.ts),
 // not a flat 50k: on a 65,536-token local model two flat-capped results
 // overflowed the window inside one step (2026-09-08), where compaction cannot
@@ -212,10 +229,21 @@ function harvestChip(ctx: ToolCallContext): void {
   }
 }
 
+/** The result's text with the dispatcher's notes on it, placed by the one rule
+ *  for a note on a result (result-helpers.ts withNote). One exception, on the
+ *  side of the warning: a failure whose own first line is itself shaped like
+ *  an instruction stays under the note that warns about it. */
+function withDispatchNote(result: ToolResult, note: string): string {
+  const lead = failureLead(result, note.length + 1);
+  return withNote(result, note, "\n", lead !== "" && screenUntrustedText(lead).finding !== null).content;
+}
+
 /** Exported for the envelope contract test: the single/multi image split is
  *  the seam that decides what the model actually SEES from a tool call.
- *  `note` (the result screen's, injection-exposure.ts) leads the rendered
- *  text only; the result itself keeps the tool's exact output. `after` follows
+ *  `note` (the result screen's, injection-exposure.ts) is put on the rendered
+ *  text only, by the one rule for a note on a result (result-helpers.ts
+ *  withNote: it leads output, and follows a failure's own first line); the
+ *  result itself keeps the tool's exact output. `after` follows
  *  the tool's output instead: a kept lesson about a failure
  *  (known-failure-note.ts) must not become the result's first line, which is
  *  what the failure nudge, the constraint ledger and the repeat-failure
@@ -235,7 +263,7 @@ export function shapeMsg(ctx: ToolCallContext, note?: string, after?: string): v
   const content = imageData
     ? `Image loaded: ${imageData.path}\nQuestion: ${imageData.question}`
     : renderToolResultForModel(note || after
-      ? { ...result, content: [note, result.content, after].filter(Boolean).join("\n") }
+      ? { ...result, content: [note ? withDispatchNote(result, note) : result.content, after].filter(Boolean).join("\n") }
       : result);
   ctx.msgs.push(toolMessage(tc.id, result, content));
   // _image additionally feeds the model the bytes as a user-vision message.
@@ -327,7 +355,9 @@ export function attributePluginRefusal(ctx: ToolCallContext): void {
 export const auditPhase: Phase = async (ctx) => {
   attributePluginRefusal(ctx);
   evaluateThreat(ctx);
+  // The budget first: what is recorded as shown is what was delivered.
   applyBudget(ctx);
+  recordDeliveredSighting(ctx);
   firePostHook(ctx);
   const failure = failureRecordOf(ctx);
   recordUsage(ctx, failure);

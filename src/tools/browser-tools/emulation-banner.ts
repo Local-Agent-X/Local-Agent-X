@@ -30,6 +30,7 @@
  */
 
 import type { ToolResult } from "../../types.js";
+import { withNote } from "../result-helpers.js";
 import { getSessionEmulation } from "../../browser/emulation.js";
 import { resolveBrowserSessionId } from "../../browser/session-owner-registry.js";
 
@@ -55,9 +56,14 @@ export function emulationBanner(sessionId: string, action: string): string | nul
  *  LIMIT, stated because it is real: a result whose `content` is not a string
  *  is returned unprefixed. No browser or secret action produces one today —
  *  `screenshot` carries its bitmap on `_image` and its content is still the
- *  text line — so this arm is a type guard, not a live silent path. */
+ *  text line — so this arm is a type guard, not a live silent path.
+ *
+ *  Where the banner sits is withNote's rule (result-helpers.ts), the same for
+ *  every note on a result: it leads a reading, and on a failure it follows the
+ *  failure's own opening (12 of 33 browser errors in the scoreboard run of
+ *  2026-12-11 were read as the banner). An error can carry a page reading
+ *  under its first line (a timeout's snapshot), and that still has the banner
+ *  above it. */
 export function withEmulationNotice(sessionId: string, action: string, result: ToolResult): ToolResult {
-  const banner = emulationBanner(sessionId, action);
-  if (!banner || typeof result.content !== "string") return result;
-  return { ...result, content: `${banner}\n\n${result.content}` };
+  return withNote(result, emulationBanner(sessionId, action));
 }

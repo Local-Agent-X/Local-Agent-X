@@ -185,7 +185,26 @@ interface ToolResultBase {
    * off the tool_end event and the persisted carry.
    */
   _media?: { kind: "image" | "video" | "file"; path: string; mime: string; name?: string };
+
+  /**
+   * The files whose text this result prints line by line, each under its own
+   * path. Only the tool knows which file a printed line is of, so it says so
+   * here, and the stale-read guard's record (tools/shell-sightings.ts) takes
+   * nothing else as proof of whose text a line is. Not fed to the model.
+   */
+  _prints?: PrintedFileText;
 }
+
+/**
+ * How a result's content attributes the file text in it.
+ *  - `numbered`: a read that appended its imports. `<n>\t<text>` lines of this
+ *    file, then of each import under its own `--- import: <path> ---` header.
+ *  - `located`: a content search. `<path>:<n>:<text>` and `<path>-<n>-<text>`
+ *    lines of exactly these files, each spelled as the result prints it.
+ *  - `lines`: a content search of this one file. `<n>:<text>` and
+ *    `<n>-<text>` lines, with no path on them.
+ */
+export type PrintedFileText = { numbered: string } | { located: string[] } | { lines: string };
 
 /** `status` is optional (unset, it derives from `isError`). A blocked result
  *  must name the gate that refused it (metadata.layer, one of BLOCK_LAYERS)

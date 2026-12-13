@@ -138,6 +138,70 @@ export function withMetadata(result: ToolResult, extra: Record<string, unknown>)
   return { ...result, metadata: { ...result.metadata, ...extra } } as ToolResult;
 }
 
+/** A failure's first line of up to this length always goes ahead of a note.
+ *  Past what any reader of "the reason" takes (failure-signature.ts keeps 200
+ *  characters, the repeat-failure check quotes 300). */
+export const FAILURE_LEAD_CHARS = 400;
+
+/** A longer first line goes ahead too when it and the note fit in this
+ *  together: inside what the smallest size budget delivers
+ *  (context-manager/tool-result-cap.ts MIN_RESULT_CAP_CHARS, less the room the
+ *  cut takes for its own notice; pinned in result-helpers.test.ts). */
+export const NOTED_FAILURE_ROOM = 3_000;
+
+/** Where a failed result's own first line ends (the line failure-signature.ts
+ *  failureReason calls "the error"); 0 when nothing goes ahead of the note: the
+ *  result worked, or its first line is too long to go first. A line is never
+ *  cut in two to make room: the secret mask runs after a tool's own notes, and
+ *  a note put inside a line could part a value from the name it is known by. */
+function failureLeadEnd(result: ToolResult, noteLength: number): number {
+  const status = statusOf(result);
+  if (status === "ok" || status === "running") return 0;
+  const content = result.content;
+  const lineEnd = content.indexOf("\n", Math.max(0, content.search(/\S/)));
+  const end = lineEnd === -1 ? content.length : lineEnd;
+  return end > Math.max(FAILURE_LEAD_CHARS, NOTED_FAILURE_ROOM - noteLength) ? 0 : end;
+}
+
+/** The part of a failed result withNote puts ahead of a note of this length;
+ *  "" when the note leads. For a seam that has to judge that text first. */
+export function failureLead(result: ToolResult, noteLength: number): string {
+  return typeof result.content === "string" ? result.content.slice(0, failureLeadEnd(result, noteLength)) : "";
+}
+
+/**
+ * THE way a note is put on a tool result: a standing notice about the session,
+ * a screening warning, a review. Every seam that adds one calls this, so the
+ * rule below holds for a note nobody has written yet.
+ *
+ * On a result that worked the note leads. On a failure the failure's own first
+ * line stays first, then the note, then the rest. Whatever reads a failure's
+ * opening as its reason (the repeat-failure check's signature and quote, the
+ * thrash guard, the circuit breaker's log line, the failure record) read the
+ * note when it led: a syntax error, a refused script and a lost ref were one
+ * failure three times, and the note was quoted back to the model as the error
+ * (scoreboard run 2026-12-11).
+ *
+ * Only the first line goes ahead, and only whole: a failure can carry a reading
+ * under it (a timeout's page snapshot), which stays below the note, and the
+ * result's own lines keep their order and their text.
+ *
+ * LIMIT, stated because it is real: a first line too long to fit the smallest
+ * size budget beside the note (NOTED_FAILURE_ROOM) stays under it. Behind such
+ * a line the note was cut off with the rest of the result, and a session was
+ * not told it was emulating; a note that has to reach the model outranks the
+ * order. That failure still opens with the note, the only one that does.
+ */
+export function withNote(result: ToolResult, note: string | null | undefined, gap = "\n\n", noteLeads = false): ToolResult {
+  if (!note || typeof result.content !== "string") return result;
+  const content = result.content;
+  // `noteLeads` is for a note that warns about the very line it would follow.
+  const end = noteLeads ? 0 : failureLeadEnd(result, note.length + gap.length);
+  if (end === 0) return { ...result, content: content ? `${note}${gap}${content}` : note };
+  const rest = content.slice(end).replace(/^\n+/, "");
+  return { ...result, content: [content.slice(0, end), note, rest].filter(Boolean).join(gap) };
+}
+
 /** The rendered result without its status header line — what a person reads
  *  (the user hint, the recovery, the output), not what the model keys on. */
 export function withoutResultHeader(rendered: string): string {

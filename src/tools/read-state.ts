@@ -137,7 +137,12 @@ function canonKey(path: string): string {
   try { return realpathDeep(path); } catch { return path; }
 }
 
-function hash(content: string): string {
+/** A file is hashed as its BYTES. For text that is the same hash its decoded
+ *  string gives; for a file holding bytes that are not text it is not: every
+ *  such byte decodes to the same mark, so the hash of the string called two
+ *  different files one, and an edit went through after one bad byte had been
+ *  swapped for another. */
+function hash(content: string | Buffer): string {
   return createHash("sha1").update(content).digest("hex");
 }
 
@@ -157,8 +162,8 @@ interface DiskSnapshot { content: string; hash: string; mtimeMs: number }
 function readDisk(path: string): DiskSnapshot | null {
   try {
     const mtimeMs = Math.round(statSync(path).mtimeMs);
-    const content = readFileSync(path, "utf-8");
-    return { content, hash: hash(content), mtimeMs };
+    const bytes = readFileSync(path);
+    return { content: bytes.toString("utf-8"), hash: hash(bytes), mtimeMs };
   } catch {
     return null;
   }
@@ -262,7 +267,7 @@ export function unchangedSinceSeen(sessionId: string | undefined, path: string):
   try {
     // Round to match how mtimeMs was stored (readDisk / sweepExternalChanges).
     if (Math.round(statSync(path).mtimeMs) !== entry.mtimeMs) return false;
-    if (hash(readFileSync(path, "utf-8")) !== entry.hash) return false;
+    if (hash(readFileSync(path)) !== entry.hash) return false;
   } catch {
     return false; // missing/unreadable → let the real read report it
   }
@@ -323,12 +328,14 @@ export function sweepExternalChanges(
     entry.missingSweeps = 0;
     if (mtimeMs === entry.mtimeMs) continue;
     let content: string;
+    let diskHash: string;
     try {
-      content = readFileSync(key, "utf-8");
+      const bytes = readFileSync(key);
+      content = bytes.toString("utf-8");
+      diskHash = hash(bytes);
     } catch {
       continue; // race between stat and read — next sweep settles it
     }
-    const diskHash = hash(content);
     if (diskHash === entry.hash) { entry.mtimeMs = mtimeMs; changed = true; continue; } // no-op rewrite
     if (diskHash === entry.notifiedHash) continue; // this exact state was already surfaced
     const diffable = entry.content !== undefined && Buffer.byteLength(content) <= MAX_SNAPSHOT_BYTES;

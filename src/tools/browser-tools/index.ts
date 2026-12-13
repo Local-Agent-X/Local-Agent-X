@@ -28,7 +28,7 @@ import { getToolTimeout } from "../../tool-execution/tool-timeout.js";
 import { withBridgeDeadline } from "../../browser/bridge-deadline.js";
 import { raceWedgeDeadline, WEDGED } from "./wedge-deadline.js";
 import { VALID_ENGINES, withheld } from "./shared.js";
-import { err, blocked } from "../result-helpers.js";
+import { err, blocked, withNote } from "../result-helpers.js";
 import {
   BROWSER_TOOL_NAME,
   BROWSER_TOOL_DESCRIPTION,
@@ -258,10 +258,7 @@ export function createBrowserTools(getSessionId?: () => string): ToolDefinition[
           // ENDS on a secret-bearing page (any action — landing snapshots and
           // post-mutation snapshots carry content at open too) names the
           // cloud provider the contents go to.
-          const openWarning = secrecyOpenWarning(sessionId, manager.getCurrentUrl());
-          return openWarning && typeof finalResult.content === "string"
-            ? { ...finalResult, content: `${openWarning}\n\n${finalResult.content}` }
-            : finalResult;
+          return withNote(finalResult, secrecyOpenWarning(sessionId, manager.getCurrentUrl()));
           };
           return grantedReadUrl
             ? await runWithSensitiveReadGrant(grantedReadUrl, runGated)

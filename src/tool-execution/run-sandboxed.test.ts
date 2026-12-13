@@ -6,12 +6,15 @@
 // writes when it blocks.
 
 import { describe, it, expect, afterEach, vi } from "vitest";
-import { mkdtempSync, rmSync, writeFileSync, readFileSync, utimesSync } from "node:fs";
-import { join } from "node:path";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync, readFileSync, utimesSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { tmpdir } from "node:os";
 import { runSandboxedPhase } from "./run-sandboxed.js";
+import { auditPhase } from "./audit-tool-call.js";
 import type { CallContext, ToolCallContext } from "./context.js";
 import { readTool, editTool, writeTool } from "../tools/file-tools.js";
+import { grepTool } from "../tools/grep-tool.js";
+import { clearSessionWorkRoot, setSessionWorkRoot } from "../workspace/paths.js";
 import type { ToolDefinition } from "../types.js";
 import type { ChatCompletionMessageParam } from "openai/resources/chat/completions";
 import { renderToolResultForModel } from "../tools/result-helpers.js";
@@ -66,6 +69,9 @@ async function run(tool: ToolDefinition, args: Record<string, unknown>, sessionI
   const view = transcripts.get(sessionId) ?? [];
   const ctx = ctxFor(tool, args, sessionId, "local", id, [...view]);
   await runSandboxedPhase(ctx);
+  // The real audit phase, as the dispatcher runs it: the size budget, then the
+  // record of which files the delivered result showed (shell-sightings.ts).
+  await auditPhase(ctx);
   view.push(
     { role: "assistant", content: "", tool_calls: [{ id, type: "function", function: { name: tool.name, arguments: JSON.stringify(args) } }] },
     { role: "tool", tool_call_id: id, content: renderToolResultForModel(ctx.result!) },
@@ -160,6 +166,231 @@ describe("stale-read guard credits a file a shell command showed whole", () => {
     writeFileSync(file, "v2 contents, changed underneath\n", "utf-8");
     const res = await run(writeTool, { path: file, content: "mine\n" }, s);
     expect(res.metadata?.layer).toBe("stale-read-guard");
+  });
+});
+
+// A model reads a small tree with one content search (its lines of context
+// show each short file first line to last) or one read with include_imports,
+// then rewrites the files: all 31 stale-read refusals of the 2026-12-11
+// scoreboard run, a read and a second write each. A file those results showed
+// whole has been seen; one they showed in part, or that changed since, has not.
+describe("stale-read guard credits a file a search or an import expansion showed whole", () => {
+  function tree(files: Record<string, string>): string {
+    const dir = mkdtempSync(join(tmpdir(), "lax-guard-tree-"));
+    dirs.add(dir);
+    for (const [name, body] of Object.entries(files)) writeFileSync(join(dir, name), body, "utf-8");
+    return dir;
+  }
+  const SMALL = "export const legacy = true;\nexport const host = \"localhost\";\n";
+  const LONG = Array.from({ length: 40 }, (_, i) => (i === 20 ? "const legacy = 1;" : `const v${i} = ${i};`)).join("\n") + "\n";
+
+  it("lets a write through after a content search printed every line of the file", async () => {
+    const dir = tree({ "small.ts": SMALL, "long.ts": LONG });
+    const s = freshSession();
+    const found = await run(grepTool, { pattern: "legacy", path: dir, output_mode: "content", context: 4 }, s);
+    expect(found.isError).toBeFalsy();
+    const res = await run(writeTool, { path: join(dir, "small.ts"), content: "export const host = \"localhost\";\n" }, s);
+    expect(res.isError).toBeFalsy();
+    expect(readFileSync(join(dir, "small.ts"), "utf-8")).toBe("export const host = \"localhost\";\n");
+  });
+
+  it("still refuses a file the search showed only part of, one it only listed, and another session's", async () => {
+    const dir = tree({ "small.ts": SMALL, "long.ts": LONG });
+    const s = freshSession();
+    await run(grepTool, { pattern: "legacy", path: dir, output_mode: "content", context: 4 }, s);
+    const partial = await run(writeTool, { path: join(dir, "long.ts"), content: "x\n" }, s);
+    expect(partial.metadata?.layer).toBe("stale-read-guard");
+    expect(readFileSync(join(dir, "long.ts"), "utf-8")).toBe(LONG);
+
+    const listed = freshSession();
+    await run(grepTool, { pattern: "legacy", path: dir, output_mode: "files_with_matches" }, listed);
+    const namedOnly = await run(writeTool, { path: join(dir, "small.ts"), content: "x\n" }, listed);
+    expect(namedOnly.metadata?.layer).toBe("stale-read-guard");
+    const elsewhere = await run(writeTool, { path: join(dir, "small.ts"), content: "x\n" }, freshSession());
+    expect(elsewhere.metadata?.layer).toBe("stale-read-guard");
+    expect(readFileSync(join(dir, "small.ts"), "utf-8")).toBe(SMALL);
+  });
+
+  it("refuses when the file changed after the search showed it", async () => {
+    const dir = tree({ "small.ts": SMALL });
+    const s = freshSession();
+    await run(grepTool, { pattern: "legacy", path: dir, output_mode: "content", context: 4 }, s);
+    writeFileSync(join(dir, "small.ts"), SMALL + "export const added = 1;\n", "utf-8");
+    const res = await run(writeTool, { path: join(dir, "small.ts"), content: "mine\n" }, s);
+    expect(res.metadata?.layer).toBe("stale-read-guard");
+  });
+
+  it("credits an import a read appended whole, and not one it clipped", async () => {
+    // Past the per-import line cap (read-imports.ts), so its tail is never printed.
+    const big = Array.from({ length: 600 }, (_, i) => `export const b${i} = ${i};`).join("\n") + "\n";
+    const dir = tree({
+      "main.ts": "import { helper } from \"./helper.js\";\nimport { b1 } from \"./big.js\";\nconsole.log(helper(), b1);\n",
+      "helper.ts": "export function helper(): number {\n  return 42;\n}\n",
+      "big.ts": big,
+    });
+    const s = freshSession();
+    setSessionWorkRoot(s, dir);
+    try {
+      const read = await run(readTool, { path: join(dir, "main.ts"), include_imports: true, _sessionId: s }, s);
+      expect(read.metadata?.imports_included).toBe(2);
+      expect(read.metadata?.imports_truncated).toBe(true); // big.ts came back clipped
+      const whole = await run(writeTool, { path: join(dir, "helper.ts"), content: "export const helper = (): number => 42;\n" }, s);
+      expect(whole.isError).toBeFalsy();
+      const clipped = await run(writeTool, { path: join(dir, "big.ts"), content: "x\n" }, s);
+      expect(clipped.metadata?.layer).toBe("stale-read-guard");
+      expect(readFileSync(join(dir, "big.ts"), "utf-8")).toBe(big);
+    } finally {
+      clearSessionWorkRoot(s);
+    }
+  });
+
+  // The budget cuts a long result before the model gets it; a file printed in
+  // the part that was cut off was never shown. Through the real audit phase:
+  // recording what was shown ahead of the budget credits this file.
+  it("does not credit a file printed past the point where the result was cut for size", async () => {
+    const file = tmpFile("needle one\nneedle two\n");
+    const other = join(tmpdir(), "other.ts");
+    const padding = Array.from({ length: 3000 }, (_, i) => `${other}:${i + 1}:padding line ${i}`).join("\n");
+    const search = (content: string): ToolDefinition => ({
+      name: "grep",
+      description: "test search",
+      parameters: { type: "object", properties: { pattern: { type: "string" } } },
+      execute: async () => ({ content, metadata: { mode: "content" }, _prints: { located: [other, file] } }),
+    }) as unknown as ToolDefinition;
+    const s = freshSession();
+    const shown = await run(search(`${padding}\n${file}:1:needle one\n${file}:2:needle two`), { pattern: "needle" }, s);
+    expect(shown.content).toMatch(/truncated/);
+    expect(shown.content).not.toContain("needle two");
+    const res = await run(writeTool, { path: file, content: "x\n" }, s);
+    expect(res.metadata?.layer).toBe("stale-read-guard");
+    // The same result, short enough to be delivered whole, does show the file.
+    const whole = freshSession();
+    await run(search(`${file}:1:needle one\n${file}:2:needle two`), { pattern: "needle" }, whole);
+    expect((await run(writeTool, { path: file, content: "x\n" }, whole)).isError).toBeFalsy();
+  });
+});
+
+// The one definition (shell-sightings.ts): a result showed a file when it
+// printed every line of it under that file's own path. The cases below are the
+// ones a review of 2026-12-12 found the first version got wrong.
+describe("stale-read guard never credits text that only appears in another file's output", () => {
+  function tree(files: Record<string, string | Buffer>): string {
+    const dir = mkdtempSync(join(tmpdir(), "lax-guard-shown-"));
+    dirs.add(dir);
+    for (const [name, body] of Object.entries(files)) {
+      mkdirSync(dirname(join(dir, name)), { recursive: true });
+      writeFileSync(join(dir, name), body);
+    }
+    return dir;
+  }
+  const refused = async (path: string, s: string) => (await run(writeTool, { path, content: "mine\n" }, s)).metadata?.layer === "stale-read-guard";
+
+  it("after one read with include_imports, only the files it printed under their own paths can be written", async () => {
+    const before: Record<string, string> = {
+      "main.ts": "import { v } from \"./x/index.js\";\n/*\n1.0.0\n20\n{}\n*/\nexport const main = v;\n",
+      "x/index.ts": "export const v = 1;\n",
+      "y/index.ts": "export const v = 1;\n",
+      "version.txt": "1.0.0\n",
+      ".nvmrc": "20\n",
+      "data.json": "{}\n",
+    };
+    const dir = tree(before);
+    const s = freshSession();
+    setSessionWorkRoot(s, dir);
+    try {
+      const read = await run(readTool, { path: join(dir, "main.ts"), include_imports: true, _sessionId: s }, s);
+      expect(read.metadata?.imports_included).toBe(1);
+      for (const name of ["version.txt", ".nvmrc", "data.json", "y/index.ts"]) {
+        expect(await refused(join(dir, name), s), name).toBe(true);
+        expect(readFileSync(join(dir, name), "utf-8"), name).toBe(before[name]);
+      }
+      expect(await refused(join(dir, "x/index.ts"), s)).toBe(false);
+      expect(await refused(join(dir, "main.ts"), s)).toBe(false);
+    } finally {
+      clearSessionWorkRoot(s);
+    }
+  });
+
+  // `cfg-1-x.txt:1:a` reads as line 1 of `cfg-1-x.txt`, or as a context line
+  // of a file named `cfg` that was never searched.
+  it("a search of cfg-1-x.txt does not credit the file cfg", async () => {
+    const dir = tree({ "cfg-1-x.txt": "a\nb\n", cfg: "x.txt-2-b\n" });
+    const s = freshSession();
+    const found = await run(grepTool, { pattern: "a", path: dir, glob: "cfg-1-*", output_mode: "content", context: 4 }, s);
+    expect(found.content).toContain("cfg-1-x.txt:1:a");
+    expect(await refused(join(dir, "cfg"), s)).toBe(true);
+    expect(readFileSync(join(dir, "cfg"), "utf-8")).toBe("x.txt-2-b\n");
+    expect(await refused(join(dir, "cfg-1-x.txt"), s)).toBe(false);
+  });
+
+  it("a file of the same name and text in another folder is not the file that was searched", async () => {
+    const dir = tree({ "a/index.ts": "export const legacy = 1;\n", "b/index.ts": "export const legacy = 1;\n" });
+    const s = freshSession();
+    await run(grepTool, { pattern: "legacy", path: join(dir, "a"), output_mode: "content" }, s);
+    expect(await refused(join(dir, "b/index.ts"), s)).toBe(true);
+    expect(await refused(join(dir, "a/index.ts"), s)).toBe(false);
+  });
+
+  it("a search aimed at one file counts when it printed the whole file, and two partial searches never add up", async () => {
+    const body = Array.from({ length: 12 }, (_, i) => `line ${i + 1}`).join("\n") + "\n";
+    const dir = tree({ "one.txt": body, "two.txt": body });
+    const s = freshSession();
+    await run(grepTool, { pattern: "line 6$", path: join(dir, "one.txt"), output_mode: "content", context: 20 }, s);
+    expect(await refused(join(dir, "one.txt"), s)).toBe(false);
+    await run(grepTool, { pattern: "line 2$", path: join(dir, "two.txt"), output_mode: "content", context: 4 }, s);
+    await run(grepTool, { pattern: "line 11$", path: join(dir, "two.txt"), output_mode: "content", context: 4 }, s);
+    expect(await refused(join(dir, "two.txt"), s)).toBe(true);
+    expect(readFileSync(join(dir, "two.txt"), "utf-8")).toBe(body);
+  });
+
+  // Decided 2026-12-13: what was shown is the file as it was. Any change since
+  // is refused, whichever result showed it; a shell `cat` used to let the
+  // first three through.
+  it.each([
+    ["its last line was deleted", "one\n"],
+    ["whitespace was added at its end", "one\ntwo\n \n"],
+    ["its line endings were rewritten as CRLF", "one\r\ntwo\r\n"],
+  ])("refuses a file a search or a shell showed once %s", async (_what, after) => {
+    const dir = tree({ "s.txt": "one\ntwo\n" });
+    const file = join(dir, "s.txt");
+    const searched = freshSession();
+    await run(grepTool, { pattern: "one", path: dir, output_mode: "content", context: 4 }, searched);
+    const catted = freshSession();
+    const cat = { name: "bash", description: "test shell", parameters: { type: "object", properties: { command: { type: "string" } } }, execute: async () => ({ content: "one\ntwo\n" }) } as unknown as ToolDefinition;
+    await run(cat, { command: `cat "${file}"` }, catted);
+    writeFileSync(file, after, "utf-8");
+    expect(await refused(file, searched)).toBe(true);
+    expect(await refused(file, catted)).toBe(true);
+    expect(readFileSync(file, "utf-8")).toBe(after);
+    // Unchanged, the same two sightings do clear the write.
+    writeFileSync(file, "one\ntwo\n", "utf-8");
+    expect(await refused(file, searched)).toBe(false);
+    writeFileSync(file, "one\ntwo\n", "utf-8");
+    expect(await refused(file, catted)).toBe(false);
+  });
+
+  // A byte that is not text prints as the same mark whatever it is: a read
+  // shows the mark, never the byte.
+  it("refuses a file whose one invalid byte was swapped for another after it was read, and never credits one a search printed", async () => {
+    const dir = tree({ "bad.txt": Buffer.from([0x61, 0xff, 0x0a]), "bad2.txt": Buffer.from([0x62, 0xff, 0x0a]) });
+    const s = freshSession();
+    await run(readTool, { path: join(dir, "bad.txt") }, s);
+    writeFileSync(join(dir, "bad.txt"), Buffer.from([0x61, 0xfe, 0x0a]));
+    expect(await refused(join(dir, "bad.txt"), s)).toBe(true);
+    expect(readFileSync(join(dir, "bad.txt"))).toEqual(Buffer.from([0x61, 0xfe, 0x0a]));
+    await run(grepTool, { pattern: "b", path: dir, glob: "bad2*", output_mode: "content" }, s);
+    expect(await refused(join(dir, "bad2.txt"), s)).toBe(true);
+  });
+
+  it("never credits a file with a NUL, a UTF-16 file, or one with a line too long to be printed whole", async () => {
+    const dir = tree({
+      "nul.txt": Buffer.from("needle\0tail\n"),
+      "wide.txt": Buffer.from("\ufeffneedle\n", "utf16le"),
+      "long.txt": `needle ${"x".repeat(60_000)}\n`,
+    });
+    const s = freshSession();
+    await run(grepTool, { pattern: "needle", path: dir, output_mode: "content" }, s);
+    for (const name of ["nul.txt", "wide.txt", "long.txt"]) expect(await refused(join(dir, name), s), name).toBe(true);
   });
 });
 

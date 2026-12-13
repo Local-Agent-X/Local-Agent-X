@@ -13,18 +13,18 @@ code lines (comments and blank lines are free; tiers, not raw counts, so trivial
 *Oversized*: non-test files over 350 code lines and functions (`file#function`) over 100 of
 their own — the source-hygiene caps; each is held at its size in `.code-size-ratchet`.
 
-**Totals:** 84 top-level dirs · 84 live · 0 with no live importer · 2516 non-test source files · 49 oversized · 303 nearing the size cap.
+**Totals:** 84 top-level dirs · 84 live · 0 with no live importer · 2517 non-test source files · 49 oversized · 303 nearing the size cap.
 
 ## Live directories (by how wired-in they are)
 
 | Directory | Importers | Files | Size | Oversized |
 |---|--:|--:|:--:|--:|
-| `src/ops/` | 239 | 36 | XL | 1 |
+| `src/ops/` | 240 | 36 | XL | 1 |
 | `src/security/` | 206 | 70 | XL | 2 |
 | `src/tools/` | 190 | 287 | XL | 5 |
 | `src/tool-execution/` | 138 | 99 | XL | 2 |
 | `src/session/` | 133 | 20 | L |  |
-| `src/canonical-loop/` | 109 | 330 | XL | 6 |
+| `src/canonical-loop/` | 109 | 331 | XL | 6 |
 | `src/workspace/` | 109 | 4 | M |  |
 | `src/util/` | 102 | 5 | S |  |
 | `src/providers/` | 94 | 31 | L | 1 |
@@ -88,13 +88,13 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/webrtc/` | 6 | 1 | S |  |
 | `src/llm-dispatch/` | 5 | 4 | M |  |
 | `src/mcp-serve/` | 5 | 23 | L |  |
+| `src/types/` | 5 | 3 | S |  |
 | `src/discord-bridge/` | 4 | 4 | M |  |
 | `src/embedding-providers/` | 4 | 8 | M |  |
 | `src/hooks/` | 4 | 4 | M |  |
 | `src/machine-facts/` | 4 | 4 | S |  |
 | `src/routing/` | 4 | 6 | M |  |
 | `src/slack-bridge/` | 4 | 4 | M |  |
-| `src/types/` | 4 | 3 | S |  |
 | `src/ios/` | 3 | 5 | S |  |
 | `src/local-grants/` | 3 | 1 | S |  |
 | `src/phone-push/` | 3 | 5 | M |  |

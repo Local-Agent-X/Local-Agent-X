@@ -12,6 +12,7 @@ import { getRuntimeConfig } from "../../config.js";
 import { getLaxDir } from "../../lax-data-dir.js";
 import { resolveCredential } from "../../auth/resolve.js";
 import { resolveProvider } from "../../agent-request/resolve-provider.js";
+import { pinnedRequestOverrides } from "../../session/model-pin.js";
 import {
   registerAdapterForOp,
   createProviderAdapterFactory,
@@ -34,6 +35,8 @@ import { resolveSubmittedWorkRoot } from "./work-root.js";
 import { clearSessionWorkRoot, resolveAgentPath, setSessionWorkRoot } from "../../workspace/paths.js";
 import { operationIdOf, sessionIdOf } from "../../tool-execution/internal-args.js";
 import type { Op, OpLane, OpVisibility } from "../types.js";
+import type { ProviderId } from "../../providers/provider-ids.js";
+import type { ReasoningEffort } from "../../providers/reasoning-effort.js";
 
 export interface SubmitArgs {
   task: string;
@@ -73,11 +76,13 @@ export async function configureDelegatedRuntime(
   parentSessionId: string,
 ): Promise<void> {
   const dataDir = getLaxDir();
+  const { routing } = op.contextPack;
   const resolved = await resolveProvider(
     getRuntimeConfig(),
     getOrInitSecretsStore(dataDir),
     dataDir,
-    op.contextPack.routing.preferredProvider,
+    routing.targetPin?.provider ?? routing.preferredProvider,
+    routing.targetPin?.model,
   );
   const runtime = await resolveProviderRuntime(resolved.provider as import("../../providers/provider-ids.js").ProviderId, resolved.model, {
     apiKey: resolved.apiKey,
@@ -151,6 +156,8 @@ export async function configureDelegatedRuntime(
       // Recovery derives this from surface.kind === "agent-runner"; set it here
       // too so first-run and recovered turns force tools identically.
       requireToolOnFirstTurn: true,
+      // Recovery reads the same field (runtime-reconstruction.ts).
+      reasoningEffort: routing.reasoningEffort,
     });
     registerAdapterForOp(op.id, factory);
     // First-run in-process registration: dispatcher + tool list are live
@@ -179,6 +186,26 @@ export function delegatedOwnerSessionId(opId: string, originatingSessionId: stri
   return originatingSessionId || opId;
 }
 
+/**
+ * The model and think level a submitted worker runs on (owner decision
+ * 2026-12-13, as agent_spawn's workers: agents/invoke.ts resolveAgentModel and
+ * resolveAgentEffort): the submitting chat's own. A provider the caller names
+ * for this task wins over the chat's model, and the worker then runs on that
+ * provider's model; the think level stays the chat's either way. A chat with
+ * no pin of its own leaves both to the settings, as the chat itself does.
+ */
+export function chatModelFor(sessionId: string, preferredProvider: string | undefined): {
+  targetPin?: { provider: ProviderId; model?: string };
+  reasoningEffort?: ReasoningEffort;
+} {
+  const chat = sessionId ? pinnedRequestOverrides(sessionId) : {};
+  const onChatModel = chat.providerOverride && (!preferredProvider || preferredProvider === chat.providerOverride);
+  return {
+    ...(onChatModel ? { targetPin: { provider: chat.providerOverride!, ...(chat.modelOverride ? { model: chat.modelOverride } : {}) } } : {}),
+    ...(chat.reasoningEffortOverride ? { reasoningEffort: chat.reasoningEffortOverride } : {}),
+  };
+}
+
 export async function buildOpFromArgs(rawArgs: Record<string, unknown>): Promise<Op> {
   const args = rawArgs as unknown as SubmitArgs;
   const task = String(args.task || "").trim();
@@ -201,6 +228,7 @@ export async function buildOpFromArgs(rawArgs: Record<string, unknown>): Promise
   const preferredProvider = typeof args.preferred_provider === "string"
     ? args.preferred_provider
     : undefined;
+  const { targetPin, reasoningEffort } = chatModelFor(sessionId, preferredProvider);
   // Vetted before the pack is built so a refused build submission costs
   // nothing (no AGENTS.md walk, no memory search). Throws WorkRootRefused.
   const workRoot = resolveSubmittedWorkRoot(args.work_root, lane, sessionId || undefined);
@@ -219,6 +247,7 @@ export async function buildOpFromArgs(rawArgs: Record<string, unknown>): Promise
     memoryQuery: typeof args.memory_query === "string" ? args.memory_query : undefined,
     lane,
     preferredProvider,
+    targetPin,
     budget: {
       maxIterations: typeof args.max_iterations === "number" ? args.max_iterations : 30,
       maxWallTimeMs: typeof args.max_wall_time_ms === "number" ? args.max_wall_time_ms : 15 * 60 * 1000,
@@ -237,6 +266,7 @@ export async function buildOpFromArgs(rawArgs: Record<string, unknown>): Promise
   // belt chooser and augmentation denylist read it, and the AGENTS panel can
   // show where the worker was allowed to write.
   if (workRoot) contextPack.routing.workRoot = workRoot;
+  if (reasoningEffort) contextPack.routing.reasoningEffort = reasoningEffort;
 
   return {
     id: newOpId(`op_${opType}`),

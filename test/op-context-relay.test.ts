@@ -10,6 +10,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { buildOpFromArgs } from "../src/ops/tools/shared.js";
 import { setSessionMessageReader } from "../src/ops/session-bridge.js";
+import { sessionModelPins } from "../src/session/model-pin.js";
 
 describe("op context relay", () => {
   afterEach(() => setSessionMessageReader(() => []));
@@ -40,5 +41,17 @@ describe("op context relay", () => {
     setSessionMessageReader(() => []);
     const op = await buildOpFromArgs({ task: "do a thing", lane: "interactive", _sessionId: "unknown" });
     expect(op.contextPack.context.recentTurns).toEqual([]);
+  });
+
+  // Owner decision 2026-12-13: a worker runs on the chat's model and at its think level.
+  it("runs the worker on the submitting chat's model and think level", async () => {
+    sessionModelPins().set("chat-pinned-model", { provider: "anthropic", model: "claude-opus-5-5", effort: "low" });
+    try {
+      const op = await buildOpFromArgs({ task: "do a thing", lane: "interactive", _sessionId: "chat-pinned-model" });
+      expect(op.contextPack.routing.targetPin).toEqual({ provider: "anthropic", model: "claude-opus-5-5" });
+      expect(op.contextPack.routing.reasoningEffort).toBe("low");
+    } finally {
+      sessionModelPins().clear("chat-pinned-model");
+    }
   });
 });

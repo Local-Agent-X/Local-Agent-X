@@ -23,7 +23,7 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/security/` | 206 | 70 | XL | 2 |
 | `src/tools/` | 190 | 287 | XL | 5 |
 | `src/tool-execution/` | 138 | 99 | XL | 2 |
-| `src/session/` | 133 | 20 | L |  |
+| `src/session/` | 134 | 20 | L |  |
 | `src/canonical-loop/` | 109 | 331 | XL | 6 |
 | `src/workspace/` | 109 | 4 | M |  |
 | `src/util/` | 102 | 5 | S |  |
@@ -462,6 +462,7 @@ job. Comments are free: never cut them to fit.
 - `src/memory/index-facts.ts#retainSmart` — 80+ own code lines (cap 100)
 - `src/memory/index-search/search.ts#searchInIndex` — 80+ own code lines (cap 100)
 - `src/memory/tools/forget.ts#memory_forget.execute` — 80+ own code lines (cap 100)
+- `src/ops/tools/shared.ts#configureDelegatedRuntime` — 80+ own code lines (cap 100)
 - `src/plugin-system/tool-schema.ts#validateSchemaNode` — 80+ own code lines (cap 100)
 - `src/providers/adapters/ollama-native.ts#OllamaNativeAdapter.stream` — 80+ own code lines (cap 100)
 - `src/providers/adapters/openai-http.ts#call:callback` — 80+ own code lines (cap 100)
@@ -524,7 +525,6 @@ job. Comments are free: never cut them to fit.
 - `src/memory/index-facts.ts#retain` — 70+ own code lines (cap 100)
 - `src/memory/manager.ts#MemoryManager.buildTurnContext` — 70+ own code lines (cap 100)
 - `src/memory/tools/search/memory-recall.ts#memory_recall.execute` — 70+ own code lines (cap 100)
-- `src/ops/tools/shared.ts#configureDelegatedRuntime` — 70+ own code lines (cap 100)
 - `src/orchestrator/process-message-impl.ts#processMessageImpl` — 70+ own code lines (cap 100)
 - `src/protocols/index.ts#createCoreProtocolTools` — 70+ own code lines (cap 100)
 - `src/protocols/learned-review-drafting.ts#proposeReviewedProcedure` — 70+ own code lines (cap 100)

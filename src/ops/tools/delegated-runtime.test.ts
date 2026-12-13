@@ -9,6 +9,8 @@ const fixture = vi.hoisted(() => ({
   installRuntime: vi.fn(),
   beltCalls: [] as Array<{ lane: string; workRoot?: string }>,
   allowed: [] as Array<{ path: string; sessionId?: string }>,
+  resolveArgs: [] as Array<{ provider?: string; model?: string }>,
+  pins: {} as Record<string, { providerOverride?: string; modelOverride?: string; reasoningEffortOverride?: string }>,
 }));
 
 vi.mock("../../config.js", () => ({ getRuntimeConfig: () => ({ workspace: "C:/tmp/lax/workspace" }) }));
@@ -17,8 +19,11 @@ vi.mock("../../secrets.js", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../../secrets.js")>();
   return { ...actual, getOrInitSecretsStore: () => ({}) };
 });
+vi.mock("../../session/model-pin.js", () => ({
+  pinnedRequestOverrides: (sessionId: string) => fixture.pins[sessionId] ?? {},
+}));
 vi.mock("../../agent-request/resolve-provider.js", () => ({
-  resolveProvider: async () => ({
+  resolveProvider: async (_config: unknown, _secrets: unknown, _dir: string, provider?: string, model?: string) => (fixture.resolveArgs.push({ provider, model }), {
     provider: "local",
     model: "nondefault-local-model",
     apiKey: "ollama",
@@ -98,7 +103,7 @@ vi.mock("../../canonical-loop/agent-runner/runtime-surface.js", () => ({
 }));
 
 fixture.createFactory.mockResolvedValue(fixture.factory);
-const { configureDelegatedRuntime, delegatedOwnerSessionId } = await import("./shared.js");
+const { chatModelFor, configureDelegatedRuntime, delegatedOwnerSessionId } = await import("./shared.js");
 const { DELEGATED_WORKER_PROMPT, delegatedBuildWorkerPrompt } = await import("../../server/background-jobs/prompts.js");
 
 afterEach(() => {
@@ -106,6 +111,46 @@ afterEach(() => {
   fixture.allowed.length = 0;
   fixture.installRuntime.mockClear();
   fixture.createFactory.mockClear();
+  fixture.resolveArgs.length = 0;
+  fixture.pins = {};
+});
+
+// Owner decision 2026-12-13: a worker runs on the chat's model and at its
+// think level, unless the task names another; agent_spawn's workers already did.
+describe("a submitted worker's model and think level", () => {
+  it("are the submitting chat's own", () => {
+    fixture.pins["chat"] = { providerOverride: "anthropic", modelOverride: "claude-opus-5-5", reasoningEffortOverride: "low" };
+    expect(chatModelFor("chat", undefined)).toEqual({ targetPin: { provider: "anthropic", model: "claude-opus-5-5" }, reasoningEffort: "low" });
+    expect(chatModelFor("chat", "anthropic")).toEqual({ targetPin: { provider: "anthropic", model: "claude-opus-5-5" }, reasoningEffort: "low" });
+  });
+
+  it("leave the model to a provider the task names, and keep the chat's think level", () => {
+    fixture.pins["chat"] = { providerOverride: "anthropic", modelOverride: "claude-opus-5-5", reasoningEffortOverride: "high" };
+    expect(chatModelFor("chat", "openai")).toEqual({ reasoningEffort: "high" });
+  });
+
+  it("are the settings' for a chat with no pin, and for an unattended submission", () => {
+    expect(chatModelFor("chat", undefined)).toEqual({});
+    expect(chatModelFor("", undefined)).toEqual({});
+  });
+
+  it("reach the provider chain and the adapter, where a run rebuilt after a restart reads them too", async () => {
+    const op = {
+      id: "op-chat-model",
+      lane: "interactive",
+      contextPack: { routing: { lane: "interactive", targetPin: { provider: "local", model: "chat-model" }, reasoningEffort: "low" } },
+    } as Op;
+    await configureDelegatedRuntime(op, "chat");
+    expect(fixture.resolveArgs).toEqual([{ provider: "local", model: "chat-model" }]);
+    expect(fixture.createFactory.mock.calls[0][1]).toMatchObject({ reasoningEffort: "low" });
+  });
+
+  it("leave the provider chain to the named provider and the settings without a chat model", async () => {
+    const op = { id: "op-named", lane: "interactive", contextPack: { routing: { lane: "interactive", preferredProvider: "local" } } } as Op;
+    await configureDelegatedRuntime(op, "chat");
+    expect(fixture.resolveArgs).toEqual([{ provider: "local", model: undefined }]);
+    expect(fixture.createFactory.mock.calls[0][1]).toMatchObject({ reasoningEffort: undefined });
+  });
 });
 
 describe("configureDelegatedRuntime", () => {

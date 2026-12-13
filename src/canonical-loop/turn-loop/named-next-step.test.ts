@@ -26,6 +26,6 @@ describe("namedNextStep", () => {
   it("the nudge quotes the step and leaves room to say what stops it", () => {
     const nudge = namedNextStepNudge("The next step is to pinpoint why it failed.");
     expect(nudge).toContain('("The next step is to pinpoint why it failed.")');
-    expect(nudge).toContain("say what in one line");
+    expect(nudge).toContain("This note reads only your words");
   });
 });

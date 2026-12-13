@@ -45,7 +45,7 @@ import { confineToDir } from "../security/layer/file-access.js";
 import { sessionWorkRootOf } from "../workspace/paths.js";
 import { operationIdOf, sessionIdOf } from "../tool-execution/internal-args.js";
 import { opForbidsCapability, planModeForbidsCapability } from "../canonical-loop/public/plan-ledger.js";
-import { deadEndClose, deadEndCloseRefusal, narrationPromisesFollowup } from "../canonical-loop/public/follow-up.js";
+import { closingTextAdvice, deadEndClose, deadEndCloseRefusal, narrationPromisesFollowup } from "../canonical-loop/public/follow-up.js";
 import { isInteractiveHostOpType, readOp } from "../ops/op-store.js";
 import { listOpsForSession } from "../ops/session-bridge.js";
 import {
@@ -163,9 +163,10 @@ function openStepsRefusal(sessionId: string, opId: string | undefined): string |
 }
 
 /**
- * A close whose recap names a next step the agent would take itself, with no
- * question for the user: refused once per request, so it takes that step or
- * says what stops it. A GPT chat testing an app on the owner's phone closed
+ * A close whose recap names a next step in the agent's own words, with no
+ * question for the user: refused once per request. The words alone cannot
+ * say whether the step is owed or offered to the user, so the refusal gives
+ * advice for both (closing-text-advice.ts). A GPT chat testing an app on the owner's phone closed
  * twice in a row on "the next step is to pinpoint why the on-device request
  * failed", and the owner had to type "?" to get it going (Label Check Sol,
  * 2026-11-27). The open-steps refusal above only sees a step list, and this
@@ -176,11 +177,7 @@ function namedNextStepRefusal(opId: string | undefined, recap: string): string |
   if (!opId || nextStepPushed.has(opId) || !narrationPromisesFollowup(recap)) return null;
   nextStepPushed.add(opId);
   if (nextStepPushed.size > 500) nextStepPushed.delete(nextStepPushed.values().next().value!);
-  return (
-    "Not closed: your recap names a next step you would take yourself. Take it now, in this turn. If something " +
-    "stops you (it needs the user, a device, a decision, or it is out of scope), call wrap_up again and say what in " +
-    "the recap, or ask with `ask`: that call will close the turn."
-  );
+  return `Not closed: your recap names a next step in your own words. ${closingTextAdvice("wrap_up")}`;
 }
 
 /**
@@ -197,6 +194,25 @@ function deadEndRefusal(opId: string | undefined, recap: string): string | null 
   deadEndPushed.add(opId);
   if (deadEndPushed.size > 500) deadEndPushed.delete(deadEndPushed.values().next().value!);
   return deadEndCloseRefusal(sentence);
+}
+
+/**
+ * Each refusal tells the agent the next wrap_up closes the turn. The refusals
+ * that read only the recap's words therefore never follow another refusal in
+ * the same request: one of them on that next call would make the promise false.
+ * The open-steps refusal reads the plan, a fact, and refuses again only after
+ * the plan moved (openSetAlreadyPushed).
+ */
+const refusedOps = new Set<string>();
+function closeRefusal(sessionId: string, opId: string | undefined, recap: string): string | null {
+  const wordsMayRefuse = !opId || !refusedOps.has(opId);
+  const refusal = openStepsRefusal(sessionId, opId)
+    ?? (wordsMayRefuse ? namedNextStepRefusal(opId, recap) ?? deadEndRefusal(opId, recap) : null);
+  if (refusal && opId) {
+    refusedOps.add(opId);
+    if (refusedOps.size > 500) refusedOps.delete(refusedOps.values().next().value!);
+  }
+  return refusal;
 }
 
 export const wrapUpTool: ToolDefinition = {
@@ -233,8 +249,7 @@ export const wrapUpTool: ToolDefinition = {
     if (doc) wrapUp.open = doc.path;
     const liveWork = sessionId ? liveBackgroundWork(sessionId) : [];
     if (sessionId && !wrapUp.ask && liveWork.length === 0) {
-      const refusal = openStepsRefusal(sessionId, operationIdOf(args)) ?? namedNextStepRefusal(operationIdOf(args), wrapUp.recap)
-        ?? deadEndRefusal(operationIdOf(args), wrapUp.recap);
+      const refusal = closeRefusal(sessionId, operationIdOf(args), wrapUp.recap);
       if (refusal) return { content: refusal, isError: true };
     }
     const op = operationIdOf(args) ? readOp(operationIdOf(args)!) : null;

@@ -324,7 +324,8 @@ describe("wrap_up whose recap names a next step the agent would take", () => {
     const t = turn();
     const first = await wrapUpTool.execute({ recap: NAMED, ...t });
     expect(first.isError).toBe(true);
-    expect(first.content).toContain("names a next step you would take yourself");
+    expect(first.content).toContain("names a next step in your own words");
+    expect(first.content).toContain("It waits on the user");
     const again = await wrapUpTool.execute({ recap: `${NAMED} I can't: it needs the phone, which is unplugged.`, ...t });
     expect(again.isError).toBeFalsy();
   });
@@ -365,5 +366,26 @@ describe("wrap_up whose recap says the request is not done and asks nothing", ()
     expect((await wrapUpTool.execute({ recap: STUCK, ask: "Try OpenRGB's protocol for this card?", actions: ["Yes"], ...asks })).isError).toBeFalsy();
     const done = turn();
     expect((await wrapUpTool.execute({ recap: "Apply Color and Turn Off work; tests pass. Not verified on the case fans.", ...done })).isError).toBeFalsy();
+  });
+});
+
+// Each refusal says the next wrap_up closes the turn. A recap that names a
+// step AND says something is not done used to be refused twice in a row.
+describe("wrap_up keeps its promise that the next call closes", () => {
+  let n = 0;
+  function turn(): { _sessionId: string; _operationId: string } {
+    const id = `op_chat_turn_promise_${++n}`;
+    const sessionId = `chat-promise-${n}`;
+    writeOp({ ...baseOp(id, OP_TYPE.chatTurn), sessionId, status: "running", createdAt: new Date().toISOString() });
+    return { _sessionId: sessionId, _operationId: id };
+  }
+
+  it("never refuses on the recap's words after another refusal in the same request", async () => {
+    const t = turn();
+    const first = await wrapUpTool.execute({ recap: "Next I'll check the phone logs.", ...t });
+    expect(first.isError).toBe(true);
+    expect(first.content).toContain("The next wrap_up call closes the turn.");
+    const again = await wrapUpTool.execute({ recap: "I haven't built the lighting controls; the card is still blocked.", ...t });
+    expect(again.isError).toBeFalsy();
   });
 });

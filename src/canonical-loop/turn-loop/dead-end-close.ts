@@ -18,6 +18,7 @@
  */
 
 import { findTextToolCallRanges } from "../adapters/tool-call-text-syntaxes.js";
+import { closingTextAdvice } from "./closing-text-advice.js";
 
 const DEAD_END = [
   // "I haven't built the dashboard's lighting controls."
@@ -55,16 +56,16 @@ export function deadEndClose(reply: string): string | null {
 }
 
 const ANOTHER_ROUTE =
-  "Before you stop, look for another route and try it: another API or library, an open-source project that already does " +
+  "look for another route and try it: another API or library, an open-source project that already does " +
   "this, the vendor's own tools, drivers or files on this machine, another language or runtime. If none is left, say so " +
   "plainly and end with the one question or decision of the user's that would unblock it.";
 
 export function deadEndCloseNudge(sentence: string): string {
-  return `Your reply says the request is not done and ends there, asking the user nothing ("${sentence}"). ${ANOTHER_ROUTE}`;
+  return `Your reply says the request is not done and ends there, asking the user nothing ("${sentence}"). ${closingTextAdvice("reply", ANOTHER_ROUTE)}`;
 }
 
 /** wrap_up's refusal of a recap that is a dead end with no `ask` (tools/wrap-up.ts). */
 export function deadEndCloseRefusal(sentence: string): string {
-  return `Not closed: your recap says the request is not done ("${sentence}") and asks the user nothing. ${ANOTHER_ROUTE} ` +
-    "Put that question in `ask`, or call wrap_up again saying why nothing is left: that call will close the turn.";
+  return `Not closed: your recap says the request is not done ("${sentence}") and asks the user nothing. ` +
+    closingTextAdvice("wrap_up", ANOTHER_ROUTE);
 }

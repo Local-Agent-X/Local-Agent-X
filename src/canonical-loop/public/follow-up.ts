@@ -4,3 +4,4 @@
 // either; it must not reach into turn-loop/ for them.
 export { narrationPromisesFollowup } from "../turn-loop/p1-followup-detector.js";
 export { deadEndClose, deadEndCloseRefusal } from "../turn-loop/dead-end-close.js";
+export { closingTextAdvice } from "../turn-loop/closing-text-advice.js";

@@ -15,6 +15,7 @@
  */
 
 import { findTextToolCallRanges } from "../adapters/tool-call-text-syntaxes.js";
+import { closingTextAdvice } from "./closing-text-advice.js";
 
 const ACTION_VERBS =
   "check|run|rerun|look|pinpoint|fix|test|retest|try|retry|investigate|dig|find|debug|inspect|verify|search|read|open|" +
@@ -46,6 +47,5 @@ export function namedNextStep(reply: string): string | null {
 }
 
 export function namedNextStepNudge(step: string): string {
-  return `Your reply ended the turn on a step you would take yourself ("${step}"). Take it now, with tool calls. ` +
-    "If something stops you (it needs the user, a device, a decision, or it is out of scope), say what in one line instead.";
+  return `Your reply ended the turn naming a step in your own words ("${step}"). ${closingTextAdvice("reply")}`;
 }

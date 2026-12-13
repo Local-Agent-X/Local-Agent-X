@@ -12,6 +12,7 @@
  * re-opened turn never commits a stale terminal). No parallel decision path.
  */
 import { namedNextStep, namedNextStepNudge } from "./named-next-step.js";
+import { closingTextAdvice } from "./closing-text-advice.js";
 import { deadEndClose, deadEndCloseNudge } from "./dead-end-close.js";
 import { randomUUID } from "node:crypto";
 import type { CommitTurnMessage } from "../checkpoint.js";
@@ -86,7 +87,7 @@ const ANNOUNCED_ONLY_TURN_KEY = "interactive-announced-only-counter";
 const ANNOUNCED_ONLY_MAX_CHARS = 90;
 const COMMAND_MAX_CHARS = 300;
 export const ANNOUNCED_ONLY_NUDGE =
-  "Your last turn described a command or an intention but made no tool call, so nothing ran. Make the tool call now, then answer from its result.";
+  `Your last turn described a command or an intention but made no tool call, so nothing ran. ${closingTextAdvice("reply")}`;
 
 /**
  * The other half of the same stall: the reply IS the command, typed out as

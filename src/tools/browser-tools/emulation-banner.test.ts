@@ -9,7 +9,8 @@
  * on every browser action.
  */
 import { describe, expect, it, beforeEach, afterEach } from "vitest";
-import { emulationBanner } from "./emulation-banner.js";
+import { emulationBanner, withEmulationNotice } from "./emulation-banner.js";
+import { blocked } from "../result-helpers.js";
 import {
 	EMULATION_PRESETS,
 	setSessionEmulation,
@@ -46,5 +47,49 @@ describe("emulationBanner", () => {
 	it("is silent for `emulate` itself — its own result already says all of it", () => {
 		setSessionEmulation(SESSION, EMULATION_PRESETS.iphone);
 		expect(emulationBanner(SESSION, "emulate")).toBeNull();
+	});
+});
+
+// Twelve of the 33 browser errors in the 2026-12-11 scoreboard run opened with
+// the banner, so the repeat-failure check counted three different errors as
+// one and quoted the banner back to the model as "the failure".
+describe("withEmulationNotice", () => {
+	const err = (content: string) => ({ content, isError: true });
+
+	it("leads a reading with the banner", () => {
+		setSessionEmulation(SESSION, EMULATION_PRESETS.iphone);
+		const banner = emulationBanner(SESSION, "snapshot")!;
+		expect(withEmulationNotice(SESSION, "snapshot", { content: "[1] button Shake" }).content).toBe(`${banner}\n\n[1] button Shake`);
+	});
+
+	it("keeps a failure's own first line first, then the banner", () => {
+		setSessionEmulation(SESSION, EMULATION_PRESETS.iphone);
+		const banner = emulationBanner(SESSION, "evaluate")!;
+		const out = withEmulationNotice(SESSION, "evaluate", err("Browser error: page.evaluate: ReferenceError: cup is not defined"));
+		expect(out.isError).toBe(true);
+		expect(out.content).toBe(`Browser error: page.evaluate: ReferenceError: cup is not defined\n\n${banner}`);
+		const refused = withEmulationNotice(SESSION, "click", blocked("Ref [13] not found", { recovery: "take a fresh observation", layer: "unknown" }));
+		expect(refused.content.startsWith("Ref [13] not found")).toBe(true);
+		expect(refused.content).toContain(banner);
+	});
+
+	it("two different failures no longer open with the same text", () => {
+		setSessionEmulation(SESSION, EMULATION_PRESETS.iphone);
+		const head = (c: string) => withEmulationNotice(SESSION, "evaluate", err(c)).content.slice(0, 200);
+		expect(head("Blocked: script contains restricted pattern (\\beval\\s*\\()")).not.toBe(head("Browser error: evaluate exceeded 12000ms"));
+	});
+
+	it("a page reading under an error still has the banner above it", () => {
+		setSessionEmulation(SESSION, EMULATION_PRESETS.iphone);
+		const banner = emulationBanner(SESSION, "click")!;
+		const out = withEmulationNotice(SESSION, "click", err("Browser timeout (page may still be loading). Current page state:\n\n[1] link Home")).content;
+		expect(out).toBe(`Browser timeout (page may still be loading). Current page state:\n\n${banner}\n\n[1] link Home`);
+	});
+
+	it("changes nothing when the session is not emulating, or for emulate itself", () => {
+		const failed = err("Browser error: x");
+		expect(withEmulationNotice(SESSION, "evaluate", failed)).toBe(failed);
+		setSessionEmulation(SESSION, EMULATION_PRESETS.iphone);
+		expect(withEmulationNotice(SESSION, "emulate", failed)).toBe(failed);
 	});
 });

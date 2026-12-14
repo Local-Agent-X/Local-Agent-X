@@ -404,7 +404,16 @@ undo: reverting the mirror would not take the files back out.
     folder and kept branch, the message its next turn
     (`agents/worker-follow-up.ts`).
 15. **Cleanup and providers** (32, 33), then worker-kinds chunk 6, the
-    cross-provider eval, which measures the result.
+    cross-provider eval, which measures the result. Gap 32 done 2026-12-14: a
+    spawned worker's background programs end with its run, except one it
+    was told to keep running (`tools/process-session.ts` endRunPrograms);
+    the boot sweep's "ambiguous" flood was fixed by 3603521e2; kept
+    `agent/<id>` branches hold unmerged work and are not pruned, as Claude
+    Code does not prune kept worktrees. Gap 33: the worker kits (19 tools
+    at most, plus tool_search) fit Gemini's 21; tier shrinking for workers
+    waits on the qwen 4 eval's evidence; build judgments on local models
+    wait on the owner's call between a time floor and a streaming
+    liveness design.
 
 ## Owner decisions
 

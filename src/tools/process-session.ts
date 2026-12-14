@@ -367,12 +367,18 @@ export function killSessionsStartedBy(startedBy: string): number {
   return killSessionsWhere((s) => s.startedBy === startedBy);
 }
 
+/** A run has ended: the programs it started go with it, except one it was
+ *  told to keep running (keep_running), which LAX keeps across launches. */
+export function endRunPrograms(runSessionId: string): number {
+  return killSessionsWhere((s) => s.startedBy === runSessionId && !s.keptAs);
+}
+
 /**
  * End every running background program `match` picks by who started it and
  * when, and say how many: the programs an approved caller's turns started,
  * when this machine stops serving it or it stops a task (mcp-serve/handed-on-work.ts).
  */
-export function killSessionsWhere(match: (session: Pick<ProcessSession, "startedBy" | "startedAt">) => boolean): number {
+export function killSessionsWhere(match: (session: Pick<ProcessSession, "startedBy" | "startedAt" | "keptAs">) => boolean): number {
   let ended = 0;
   for (const s of SESSIONS.values()) {
     if (s.exitedAt !== null || !match(s)) continue;

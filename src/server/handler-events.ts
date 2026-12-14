@@ -1,3 +1,4 @@
+import { endRunPrograms } from "../tools/process-session.js";
 import { withCitationCheck } from "../agents/citation-check.js";
 import { forgetFolderLanding, landRunInFolder, landsUncheckedInFolder, uncheckedLandingNote } from "../agency/folder-repo.js";
 import { readFileSync, existsSync } from "node:fs";
@@ -290,6 +291,9 @@ function endRunSession(runSessionId: string, agentId: string, req: { sessionId?:
   forgetFolderLanding(agentId);
   if (!req.sessionId) { clearSessionProfile(runSessionId); clearSessionOwner(runSessionId); setSessionProject(runSessionId, null); }
   if (req.jobRun && !req.sessionId) endWorkerRunBrowser(runSessionId);
+  // Servers the run started go with it, as the build's do; one it was told
+  // to keep running (keep_running) stays (worker parity audit, gap 32).
+  if (!req.sessionId) endRunPrograms(runSessionId);
 }
 
 function adoptChildRunSession(runSessionId: string, parentSessionId: string | undefined, agentId: string, jobRun: boolean | undefined): void {

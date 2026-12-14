@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { killSession, killSessionsStartedBy, killSessionsWhere, startSession, type ProcessSession } from "./process-session.js";
+import { endRunPrograms, killSession, killSessionsStartedBy, killSessionsWhere, startSession, type ProcessSession } from "./process-session.js";
 
 const node = process.platform === "win32" ? process.execPath.replace(/\\/g, "/") : process.execPath;
 const STAY = `"${node}" -e "setInterval(()=>{},1000)"`;
@@ -57,5 +57,22 @@ describe("killSessionsWhere", () => {
     expect(await ended(later)).toBe(true);
     expect(earlier.exitedAt).toBeNull();
     expect(owners.exitedAt).toBeNull();
+  }, 60_000);
+});
+
+// A spawned worker's servers outlived it; the build ended its workers' and
+// agent_spawn did not (worker parity audit, gap 32).
+describe("endRunPrograms", () => {
+  it("ends what the finished run started, except a program it was told to keep running", async () => {
+    const run = `agent-run-${Date.now().toString(36)}`;
+    const server = start(run);
+    const kept = start(run);
+    kept.keptAs = "kept-test";
+    const anothers = start(`${run}-other`);
+    expect(endRunPrograms(run)).toBe(1);
+    expect(await ended(server)).toBe(true);
+    expect(kept.exitedAt).toBeNull();
+    expect(anothers.exitedAt).toBeNull();
+    kept.keptAs = undefined;
   }, 60_000);
 });

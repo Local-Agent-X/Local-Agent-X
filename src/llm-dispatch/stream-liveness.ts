@@ -30,8 +30,21 @@ export class LivenessStop extends Error {
  *  at all (a thinking token counts as alive without being answer text). */
 type Delta = { text: string; alive: boolean; done: boolean; final?: Record<string, unknown> };
 
+/** A runtime that fails after answering 200 says so inside the stream:
+ *  Ollama as an `{"error": ...}` line, LM Studio as an SSE chunk carrying
+ *  `error` (measured 2026-12-14: an over-context prompt, streamed, came back
+ *  200 with the 400 inside). Read as text it is an empty answer with no
+ *  reason; it is the call's failure, with the runtime's own words. */
+export class RuntimeStreamError extends Error {}
+function failIfError(o: { error?: unknown }): void {
+  if (o.error === undefined) return;
+  const e = o.error as { message?: unknown } | string;
+  throw new RuntimeStreamError(`the runtime answered with an error: ${typeof e === "string" ? e : String(e?.message ?? JSON.stringify(e))}`);
+}
+
 function ollamaDelta(line: string): Delta {
-  const o = JSON.parse(line) as { response?: string; thinking?: string; done?: boolean };
+  const o = JSON.parse(line) as { response?: string; thinking?: string; done?: boolean; error?: unknown };
+  failIfError(o);
   return { text: o.response ?? "", alive: !!(o.response || o.thinking), done: !!o.done, ...(o.done ? { final: o } : {}) };
 }
 
@@ -39,7 +52,8 @@ function openaiDelta(line: string): Delta {
   if (!line.startsWith("data:")) return { text: "", alive: false, done: false };
   const data = line.slice(5).trim();
   if (data === "[DONE]") return { text: "", alive: false, done: true };
-  const o = JSON.parse(data) as { choices?: Array<{ delta?: { content?: string; reasoning_content?: string; reasoning?: string } }>; usage?: unknown };
+  const o = JSON.parse(data) as { choices?: Array<{ delta?: { content?: string; reasoning_content?: string; reasoning?: string } }>; usage?: unknown; error?: unknown };
+  failIfError(o);
   const d = o.choices?.[0]?.delta;
   // With stream_options.include_usage the counts ride a last chunk of their own.
   return { text: d?.content ?? "", alive: !!(d?.content || d?.reasoning_content || d?.reasoning), done: false, ...(o.usage ? { final: o } : {}) };

@@ -65,3 +65,16 @@ describe("readLiveStream's token counts", () => {
     expect(final?.prompt_eval_count).toBe(42);
   });
 });
+
+describe("an error inside a 200 stream", () => {
+  const quick = { firstTokenMs: 1000, stallMs: 1000, hardMs: 2000 };
+  it("fails the call with LM Studio's own words (measured: an over-context prompt, streamed)", async () => {
+    const res = new Response('data: {"error":{"message":"request (5884 tokens) exceeds the available context size (2048 tokens)"}}\n\n', { status: 200 });
+    await expect(readLiveStream(res, "openai", quick, new AbortController())).rejects.toThrow(/5884 tokens\) exceeds the available context size/);
+  });
+
+  it("fails the call with Ollama's own words", async () => {
+    const res = new Response('{"response":"half"}\n{"error":"model runner has unexpectedly stopped"}\n', { status: 200 });
+    await expect(readLiveStream(res, "ollama", quick, new AbortController())).rejects.toThrow(/model runner has unexpectedly stopped/);
+  });
+});

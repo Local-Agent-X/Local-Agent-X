@@ -497,12 +497,15 @@ undo: reverting the mirror would not take the files back out.
         the user loaded is the user's: LAX never unloads it.
       - A prompt cut to fit: LM Studio's docs do not say whether its
         server errors or truncates a prompt over the loaded context, and
-        its app has a per-model overflow setting. What it does is measured
-        on this machine before the check is built (a small model loaded at
-        a small context, sent a prompt over it), and LAX acts on what
-        LM Studio reports, `usage.prompt_tokens` (streamed with
-        `stream_options.include_usage`, from 0.3.18) against the loaded
-        context, never on an estimate.
+        its app has a per-model overflow setting. Measured on this machine
+        2026-12-14 (Gemma 4 E4B at 2,048 tokens, a 5,884-token prompt): it
+        refuses, never cuts: HTTP 400 `exceed_context_size_error` with both
+        counts. Streamed, the same refusal comes back as HTTP 200 with the
+        error inside the only chunk, which the one-shot stream reader read
+        as an empty answer; it now fails the call with the runtime's words
+        (Ollama's in-stream error line too). The count check (16b, done)
+        stays on LM Studio's leg as a backstop. It loads a model with
+        `parallel: 4` by default.
       - The loaded window and loading: `GET /api/v1/models` lists each
         model's loaded instances with their context length (empty when
         not loaded); `POST /api/v1/models/load` loads with a given

@@ -102,7 +102,15 @@ export interface BuildState {
   owed?: OwedCheck[];
   /** Time spent building the plan's chunks, summed over every run (finish-gates/time-limit.ts). */
   buildMs?: number;
+  /** What landed chunks' workers left for the next ones (their spec gaps and
+   *  notes, the structure check's warning), carried across a resume. */
+  carried?: CarriedNote[];
 }
+
+export interface CarriedNote { chunk: number; specGaps: string; note: string; structureNote?: string }
+
+/** Notes kept: the newest, as the next brief only reads so many. */
+const MAX_CARRIED_NOTES = 20;
 
 const MAX_CARRIED_FINDINGS = 8;
 const CARRIED_FINDING_CHARS = 1_500;
@@ -122,9 +130,10 @@ export function readBuildState(projectDir: string): BuildState {
     const owedPhaseGates = raw.owedPhaseGates && typeof raw.owedPhaseGates === "object" ? raw.owedPhaseGates : undefined;
     const owed = Array.isArray(raw.owed) ? raw.owed : undefined;
     const buildMs = typeof raw.buildMs === "number" && raw.buildMs > 0 ? raw.buildMs : undefined;
+    const carried = Array.isArray(raw.carried) ? raw.carried : undefined;
     return {
       haltHistory: history.slice(-MAX_HISTORY), ...(setAside ? { setAside } : {}), ...(owedPhaseGates ? { owedPhaseGates } : {}),
-      ...(owed ? { owed } : {}), ...(buildMs ? { buildMs } : {}),
+      ...(owed ? { owed } : {}), ...(buildMs ? { buildMs } : {}), ...(carried ? { carried } : {}),
     };
   } catch {
     return { haltHistory: [] };
@@ -175,6 +184,26 @@ export function recordLanded(projectDir: string, chunk: number, owed: readonly O
   }
   state.owed = [...(state.owed ?? []).filter((o) => o.chunk !== chunk), ...owed.map((o) => ({ chunk, check: o.check, why: o.why.slice(0, CARRIED_FINDING_CHARS) }))];
   writeBuildState(projectDir, state);
+}
+
+/**
+ * What a landed chunk's worker left for the next ones. Held only in the
+ * running loop, a build's earlier notes were lost on a resume (worker parity
+ * audit, gap 5): the next chunks were briefed as if nothing had been learned.
+ */
+export function recordChunkNotes(projectDir: string, chunk: number, left: { specGaps: string; note: string }, structureNote?: string): void {
+  if (!left.specGaps.trim() && !left.note.trim() && !structureNote) return;
+  const state = readBuildState(projectDir);
+  const note: CarriedNote = {
+    chunk, specGaps: left.specGaps.slice(0, CARRIED_FINDING_CHARS), note: left.note.slice(0, CARRIED_FINDING_CHARS),
+    ...(structureNote ? { structureNote: structureNote.slice(0, CARRIED_FINDING_CHARS) } : {}),
+  };
+  state.carried = [...(state.carried ?? []).filter((n) => n.chunk !== chunk), note].slice(-MAX_CARRIED_NOTES);
+  writeBuildState(projectDir, state);
+}
+
+export function carriedNotes(projectDir: string): CarriedNote[] {
+  return readBuildState(projectDir).carried ?? [];
 }
 
 /** A check of the whole build (a phase's gate, the judge's own check) that could not run. */

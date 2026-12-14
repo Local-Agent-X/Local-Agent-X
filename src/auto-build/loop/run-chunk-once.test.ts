@@ -4,7 +4,7 @@
 // already reported is reviewed on its work instead of being built again.
 
 import { describe, it, expect } from "vitest";
-import { chunkProcessFailureOutcome } from "./run-chunk-once.js";
+import { chunkProcessFailureOutcome, earlierChunkNotes } from "./run-chunk-once.js";
 
 const res = (exitCode: number, extra: { error?: string; durationMs?: number; reported?: boolean } = {}) => ({
   exitCode,
@@ -75,5 +75,32 @@ describe("chunkLabel", () => {
     const plan = { chunks: [chunk(1011, "Finish fix 1: hostile findings", "Finish"), chunk(1012, "Finish fix 1: unlucky findings", "Finish")] } as never;
     expect(chunkLabel({ chunk: chunk(4, "Native scan", "Phase B"), plan, totalChunks: 5 })).toBe("Chunk 4/5: Native scan");
     expect(chunkLabel({ chunk: chunk(1012, "Finish fix 1: unlucky findings", "Finish"), plan, totalChunks: 2 })).toBe("Finish fix 1: unlucky findings (2 of 2)");
+  });
+});
+
+// A build's earlier chunks' notes were held only in the running loop and lost
+// on a resume: the next chunks were briefed as if nothing had been learned.
+describe("earlierChunkNotes", () => {
+  it("brings back what landed chunks left before a resume, beside this run's, in chunk order", async () => {
+    const { mkdtempSync, rmSync } = await import("node:fs");
+    const { tmpdir } = await import("node:os");
+    const { join } = await import("node:path");
+    const { recordChunkNotes } = await import("../failure-recovery.js");
+    const { chunkReportOf } = await import("../chunk-review/chunk-report.js");
+    const dir = mkdtempSync(join(tmpdir(), "lax-notes-"));
+    try {
+      recordChunkNotes(dir, 1, { specGaps: "", note: "slots are stored in UTC" });
+      recordChunkNotes(dir, 2, { specGaps: "no rule for overlapping holidays", note: "" }, "api.ts nears its cap");
+      recordChunkNotes(dir, 3, { specGaps: "", note: "" });
+      const now = { chunkNumber: 4, outcome: { report: { ...chunkReportOf(undefined), note: "reuse BusyBlock" } } };
+      const notes = earlierChunkNotes({ projectDir: dir, chunk: { number: 5 } as never, priorOutcomes: [now as never] });
+      expect(notes.map((n) => n.chunkNumber)).toEqual([1, 2, 4]);
+      expect(notes[0]!.report.note).toBe("slots are stored in UTC");
+      expect(notes[1]).toMatchObject({ report: { specGaps: "no rule for overlapping holidays" }, structureNote: "api.ts nears its cap" });
+      // The chunk being built is never briefed with its own earlier notes.
+      expect(earlierChunkNotes({ projectDir: dir, chunk: { number: 2 } as never }).map((n) => n.chunkNumber)).toEqual([1]);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

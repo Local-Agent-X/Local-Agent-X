@@ -314,6 +314,13 @@ involved.
    from fields (goal, done-when, ruled out, report shape, budget, effort),
    the project's `AGENTS.md`, machine facts with an inventory, and lessons
    carried across resume and projects. Every role and lane reads it.
+   Partly done 2026-12-13: `agent_spawn` takes `done_when`, `ruled_out` and
+   `report` beside the task (`agents/worker-brief.ts`); every worker with a
+   folder reads the project's `AGENTS.md` (`agency/agent-workspace.ts`); a
+   build's landed chunks' notes are kept in its state and brief the chunks
+   after a resume (`failure-recovery.ts` `recordChunkNotes`); the prompt's
+   `agent_spawn` line names the kinds. Left: machine facts as an inventory,
+   lessons across projects, budget and effort in the brief.
 9. **Every project's tests run** (12, 14): commands from `project-kind.ts`
    for every language; the time limit comes from the project's last run.
    Self-edit runs the tests against a baseline.

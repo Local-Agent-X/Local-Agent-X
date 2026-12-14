@@ -17,6 +17,7 @@
  * role) instead. See docs/history/canonical-agent-design.md Q1.
  */
 
+import { BRIEF_FIELD_PARAMETERS, briefFieldsFrom, composeBrief } from "./worker-brief.js";
 import type { ToolDefinition, ToolResult } from "../types.js";
 import type { InvokeOpts, InvokeScope } from "./types.js";
 import { AgentCatalog } from "./catalog.js";
@@ -138,7 +139,8 @@ export function createAgentTools(): ToolDefinition[] {
         properties: {
           kind: { type: "string", enum: [...WORKER_KINDS], description: "Pass this, or agent." },
           agent: { type: "string", description: "Only an agent the user names: id or role slug." },
-          task: { type: "string", description: "The task for the agent to perform" },
+          task: { type: "string", description: "The goal: what the agent is to do. It cannot see this conversation, so say what it needs to know." },
+          ...BRIEF_FIELD_PARAMETERS,
           project_id: { type: "string", description: "Optional project id: scopes the lookup and the project's tool gating" },
           name_override: { type: "string", description: "Optional run-specific display name" },
           work_dir: {
@@ -176,7 +178,9 @@ export function createAgentTools(): ToolDefinition[] {
           if (!kind && !args.agent) return err("Pass kind (research, code, review or read-only) for a job, or agent for an agent the user named.");
           const sessionFromArgs = sessionIdOf(args);
           const scope = parseScope(args);
-          const task = String(args.task);
+          // The goal, with what done looks like, what is ruled out and what to
+          // report when given (worker-brief.ts).
+          const task = composeBrief(briefFieldsFrom(args, String(args.task)));
           const picked = modelPinFromArg(args.model);
           if (picked && "error" in picked) return err(picked.error);
           const level = effortFromArg(args.effort);

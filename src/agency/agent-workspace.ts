@@ -15,6 +15,7 @@
  * A folder that cannot be a work root, or a required worktree that cannot be
  * made, fails the spawn with the reason instead of starting a crippled agent.
  */
+import { projectAgentsMd } from "../context/project-agents-md.js";
 import { existsSync, mkdirSync, readdirSync, realpathSync, rmdirSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { isAbsolute, join, parse, relative, resolve } from "node:path";
@@ -117,6 +118,11 @@ function anchor(security: SecurityLayer, runSessionId: string, path: string): vo
 export async function provisionAgentWorkspace(opts: ProvisionOpts): Promise<AgentWorkspace> {
   const ws = await provisionFolder(opts);
   declareTouches(ws, opts);
+  // The project's own rules for agents changing it, as a code chat gets them
+  // (context/project-agents-md.ts): every worker with a folder, a spawned
+  // one and a build's builder and skeptic alike. No worker read them before.
+  const rules = projectAgentsMd(ws.workRoot ?? undefined);
+  if (rules) ws.promptBlock += `\n\n${rules}`;
   return ws;
 }
 

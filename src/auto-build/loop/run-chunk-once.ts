@@ -12,6 +12,7 @@ import { chunkChangedFiles, gitDiffPath } from "../git-helpers.js";
 import type { EmitFn } from "./types.js";
 import { carriedConversation } from "./worker-conversation.js";
 import { modelAccountProblem, runThroughBusyModel } from "./model-account.js";
+import { carriedNotes } from "../failure-recovery.js";
 
 export interface RunChunkOnceOptions {
   chunk: ParsedChunk;
@@ -81,6 +82,17 @@ export function chunkLabel(opts: Pick<RunChunkOnceOptions, "chunk" | "plan" | "t
   return `${opts.chunk.title} (${at} of ${opts.totalChunks})`;
 }
 
+/** What earlier chunks' workers left: this run's, and those kept from runs
+ *  before a resume (failure-recovery.ts recordChunkNotes), in chunk order. */
+export function earlierChunkNotes(opts: Pick<RunChunkOnceOptions, "priorOutcomes" | "baseProjectDir" | "projectDir" | "chunk">) {
+  const now = (opts.priorOutcomes ?? []).map(o => ({ chunkNumber: o.chunkNumber, report: o.outcome.report, structureNote: o.outcome.structureNote }));
+  const seen = new Set(now.map((p) => p.chunkNumber));
+  const kept = carriedNotes(opts.baseProjectDir ?? opts.projectDir)
+    .filter((n) => !seen.has(n.chunk) && n.chunk !== opts.chunk.number)
+    .map((n) => ({ chunkNumber: n.chunk, report: { ...chunkReportOf(undefined), specGaps: n.specGaps, note: n.note }, ...(n.structureNote ? { structureNote: n.structureNote } : {}) }));
+  return [...kept, ...now].sort((a, b) => a.chunkNumber - b.chunkNumber);
+}
+
 function workerTask(opts: RunChunkOnceOptions): string {
   if (opts.continueFrom && opts.resumed) {
     return `LAX was paused or restarted while you were building this chunk, and now goes on. ${opts.retryReason ?? ""}\n\n` +
@@ -93,11 +105,8 @@ function workerTask(opts: RunChunkOnceOptions): string {
       `Fix that in the same project. ${FIX_THE_CLASS} Keep what you already fixed, run the checks the done-when names, and end ` +
       "by calling chunk_report again: your earlier report is replaced by this one.";
   }
-  const sharpenedContext = opts.priorOutcomes && opts.priorOutcomes.length > 0
-    ? distillSharpenedContext(
-        opts.priorOutcomes.map(o => ({ chunkNumber: o.chunkNumber, report: o.outcome.report, structureNote: o.outcome.structureNote })),
-      )
-    : undefined;
+  const priors = earlierChunkNotes(opts);
+  const sharpenedContext = priors.length > 0 ? distillSharpenedContext(priors) : undefined;
   return buildChunkTask({
     chunk: opts.chunk,
     totalChunks: opts.totalChunks,

@@ -209,6 +209,23 @@ describe("provisionAgentWorkspace — a spawned agent can run commands where it 
     releaseAgentWorkspace(strict, sec, "agent-run-strict");
   });
 
+  // The project's AGENTS.md reached a code chat and no worker.
+  it("a worker reads the project's AGENTS.md, as a code chat does, and nothing when there is none", async () => {
+    const dir = join(BASE, "ruled-project");
+    mkdirSync(dir);
+    writeFileSync(join(dir, "AGENTS.md"), "Run `make check` before you report.");
+    const sec = new SecurityLayer(roots.workspace, "common");
+    const ws = await provisionAgentWorkspace({ agentId: "ws-test-rules", runSessionId: "agent-run-rules", security: sec, requiresWorktree: false, workRoot: dir });
+    expect(ws.promptBlock).toContain("## Project rules (AGENTS.md)");
+    expect(ws.promptBlock).toContain("Run `make check` before you report.");
+    releaseAgentWorkspace(ws, sec, "agent-run-rules");
+    const bare = join(BASE, "bare-project");
+    mkdirSync(bare);
+    const none = await provisionAgentWorkspace({ agentId: "ws-test-bare", runSessionId: "agent-run-bare", security: sec, requiresWorktree: false, workRoot: bare });
+    expect(none.promptBlock).not.toContain("Project rules");
+    releaseAgentWorkspace(none, sec, "agent-run-bare");
+  });
+
   it("a plain folder becomes the run's scoped work root", async () => {
     const dir = join(BASE, "plain-run");
     mkdirSync(dir);

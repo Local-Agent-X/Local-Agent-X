@@ -55,7 +55,7 @@
 
 import { planWaves } from "../conflict-graph.js";
 import { getHeadSha } from "../git-helpers.js";
-import { appendHalt, recordLanded, recordSetAside } from "../failure-recovery.js";
+import { appendHalt, recordLanded, recordChunkNotes, recordSetAside } from "../failure-recovery.js";
 import { emitLaunchReadiness } from "../loop-effects.js";
 import { createNamedWorktree, mergeWorktree, cleanupWorktree } from "../../agency/worktree.js";
 import { repoPathsOverlap } from "../../agency/path-overlap.js";
@@ -340,6 +340,7 @@ async function runBatch(ctx: RunContext, batch: ParsedChunk[], chunksCommittedIn
       chunksCommitted++;
       ctx.landedThisRun.push(d.chunk.number);
       recordLanded(opts.projectDir, d.chunk.number, r.finalOutcome.owed);
+      recordChunkNotes(opts.projectDir, d.chunk.number, r.finalOutcome.report, r.finalOutcome.structureNote);
       ctx.phasePauses.landed(r.chunk, r.finalOutcome);
       emit({ type: "commit", chunkNumber: d.chunk.number, totalChunks, message: `Merged chunk ${d.chunk.number} back to base (${res.files} file(s) from '${d.branch}').` });
       emit({
@@ -478,6 +479,7 @@ async function buildChunkOnBaseSerial(ctx: RunContext, chunk: ParsedChunk, chunk
   if (handled.kind === "halt") return { kind: "halt", result: handled.result };
   ctx.landedThisRun.push(chunk.number);
   recordLanded(opts.projectDir, chunk.number, finalOutcome.owed);
+  recordChunkNotes(opts.projectDir, chunk.number, finalOutcome.report, finalOutcome.structureNote);
   opts.onChunkSettled?.(chunk.number);
   ctx.phasePauses.landed(chunk, finalOutcome);
   return { kind: "advance", chunksCommitted: handled.chunksCommitted };

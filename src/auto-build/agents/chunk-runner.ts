@@ -447,7 +447,7 @@ export async function runChunkAgent(opts: ChunkAgentInvocation): Promise<ChunkAg
       clearTimeout(silence);
       clearTimeout(deadline);
       opts.signal?.removeEventListener("abort", abortListener);
-      if (cancelRun) Handler.getInstance().cancelAgent(agentId);
+      if (cancelRun) Handler.getInstance().cancelAgent(agentId, result.error ?? "its build stopped it");
       // What the worker started in the background ends with it.
       killSessionsStartedBy(reportSession);
       resolve({ ...result, ...deliveredReport(reportSession, reportsAs) });

@@ -30,7 +30,7 @@ import { getRetryPolicy } from "../heartbeat.js";
 import { newOpId } from "../op-store.js";
 import { delegationFrom } from "../delegation.js";
 import { broadcastToSession, readRecentSessionMessages } from "../session-bridge.js";
-import { delegatedToolsetForOp } from "./delegated-toolset.js";
+import { delegatedToolsetForOp, delegatedWorkerMayMutate, type DelegatedOpLane } from "./delegated-toolset.js";
 import { resolveSubmittedWorkRoot } from "./work-root.js";
 import { clearSessionWorkRoot, resolveAgentPath, setSessionWorkRoot } from "../../workspace/paths.js";
 import { operationIdOf, sessionIdOf } from "../../tool-execution/internal-args.js";
@@ -266,6 +266,9 @@ export async function buildOpFromArgs(rawArgs: Record<string, unknown>): Promise
   // belt chooser and augmentation denylist read it, and the AGENTS panel can
   // show where the worker was allowed to write.
   if (workRoot) contextPack.routing.workRoot = workRoot;
+  // The build belt is the one that edits (delegated-toolset.ts), so the work
+  // check-in judges it by what changes on disk.
+  if (delegatedWorkerMayMutate({ lane: lane as DelegatedOpLane, workRoot })) contextPack.routing.editsFiles = true;
   if (reasoningEffort) contextPack.routing.reasoningEffort = reasoningEffort;
 
   return {

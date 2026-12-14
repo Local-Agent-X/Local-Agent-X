@@ -19,9 +19,12 @@
  * and the spend and token ceilings still bound cost; this bounds work that
  * produces no work.
  *
- * Only a worker with a work root is judged here — a read-only research op has
- * no tree to change — and only a git root can be fingerprinted cheaply; any
- * other root falls back to the dry-checkpoint rule.
+ * Only a worker with a work root and a tool that edits files is judged here
+ * (routing.editsFiles): a reviewer, a skeptic or a read-only op reads, and an
+ * unchanged tree says nothing about whether it is getting anywhere; a review
+ * that read for 72 turns was stopped as stuck (worker parity audit,
+ * 2026-12-13). Only a git root can be fingerprinted cheaply; any other root
+ * falls back to the dry-checkpoint rule.
  *
  * The loop spawns nothing (canonical-loop-11-boundary-audit), so the
  * fingerprint itself lives in agency/work-tree-fingerprint.ts and the server
@@ -30,6 +33,7 @@
 import { getMiddlewareState } from "./middlewares/state.js";
 import { evaluateTokenCeiling, type CheckpointStopDecision } from "./checkpoint-stop.js";
 import type { Op } from "../ops/types.js";
+import { toolsTagged } from "../tool-registry.js";
 
 import { createLogger } from "../logger.js";
 const logger = createLogger("canonical-loop.work-check-in");
@@ -60,6 +64,13 @@ export function registerWorkTreeFingerprint(fn: WorkTreeFingerprint | null): voi
   fingerprintTree = fn;
 }
 
+/** Whether a run with these tools edits files, which is what makes an
+ *  unchanged tree a sign it is stuck (routing.editsFiles). */
+export function editsFilesWith(tools: ReadonlyArray<{ name: string }>): boolean {
+  const editors = new Set(toolsTagged("file-edit", "file-edit-variant"));
+  return tools.some((t) => editors.has(t.name));
+}
+
 /**
  * Called once per committed turn by the worker. Decides nothing except at a
  * check-in turn; there, a root whose fingerprint has not moved for
@@ -72,7 +83,7 @@ export async function evaluateWorkCheckIn(
 ): Promise<CheckpointStopDecision> {
   if (op.lane === "interactive") return CONTINUE;
   const root = op.contextPack?.routing?.workRoot;
-  if (!root) return CONTINUE;
+  if (!root || op.contextPack?.routing?.editsFiles !== true) return CONTINUE;
   if (completedTurns === 0 || completedTurns % CHECK_IN_TURNS !== 0) return CONTINUE;
   if (!fingerprint) return CONTINUE;
   const current = await fingerprint(root);

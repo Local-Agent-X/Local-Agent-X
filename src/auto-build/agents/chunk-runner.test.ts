@@ -44,7 +44,7 @@ describe("runChunkAgent lifecycle cancellation (AB-1)", () => {
     const res = await runChunkAgent({ role: "chunk-runner-leaf", task: "do the thing", silenceLimitMs: 5 });
     expect(res.exitCode).toBe(124);
     expect(res.error).toContain("went silent");
-    expect(cancelSpy).toHaveBeenCalledWith(RUN_ID);
+    expect(cancelSpy).toHaveBeenCalledWith(RUN_ID, expect.stringContaining("went silent"));
   });
 
   // label-check chunk 3 (2026-11-23): a worker editing steadily was killed by a
@@ -91,7 +91,7 @@ describe("runChunkAgent lifecycle cancellation (AB-1)", () => {
     controller.abort();
     const res = await p;
     expect(res.exitCode).toBe(130);
-    expect(cancelSpy).toHaveBeenCalledWith(RUN_ID);
+    expect(cancelSpy).toHaveBeenCalledWith(RUN_ID, expect.any(String));
   });
 
   it("natural completion → does NOT cancel (run already terminal)", async () => {

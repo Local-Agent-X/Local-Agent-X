@@ -11,7 +11,7 @@ import { chunkJudgingSummary, type ChunkJudge } from "../chunk-review/chunk-verd
 import { chunkChangedFiles, gitDiffPath } from "../git-helpers.js";
 import type { EmitFn } from "./types.js";
 import { carriedConversation } from "./worker-conversation.js";
-import { modelAccountProblem } from "./model-account.js";
+import { modelAccountProblem, runThroughBusyModel } from "./model-account.js";
 
 export interface RunChunkOnceOptions {
   chunk: ParsedChunk;
@@ -165,6 +165,39 @@ export function interruptedReviewOutcome(chunkNumber: number): ChunkReviewOutcom
   return { action: "halt", reasoning, findings: [{ gate: "worker-run", action: "halt", reasoning }], report: chunkReportOf(undefined) };
 }
 
+/** The chunk's worker, run again after a wait while its model provider turns
+ *  it away (model-account.ts runThroughBusyModel): the worker goes on from
+ *  where it was turned away, and no fix round is spent. */
+function runWorker(opts: RunChunkOnceOptions, role: ReturnType<typeof chunkAgentRole>, task: string) {
+  const startWorker = (o: RunChunkOnceOptions) => runChunkAgent({
+    role,
+    task: o === opts ? task : workerTask(o),
+    title: `${chunkLabel(o)}${o.retryReason ? " (retry)" : ""}`,
+    projectDir: o.projectDir,
+    silenceLimitMs: o.subprocessTimeoutMs,
+    signal: o.signal,
+    parentSessionId: o.parentSessionId,
+    parentOpId: o.parentOpId,
+    ...(o.continueFrom ? { priorMessages: carriedConversation(o.continueFrom) } : {}),
+    // Kept for the review too: it checks a refusal the worker reports against its calls.
+    keepTranscript: true,
+    ...(o.chunk.footprint?.length ? { touches: o.chunk.footprint } : {}),
+  });
+  return runThroughBusyModel(
+    () => startWorker(opts),
+    (turnedAway, waitedMs) => startWorker({
+      ...opts,
+      ...(turnedAway.transcript?.length ? { continueFrom: turnedAway.transcript, resumed: true } : {}),
+      retryReason: `The model provider turned your run away (rate-limited or overloaded); LAX waited ${Math.round(waitedMs / 60_000)} minutes and goes on.`,
+    }),
+    opts.signal,
+    (ms, error) => opts.emit({
+      type: "subprocess-returned", chunkNumber: opts.chunk.number, totalChunks: opts.totalChunks,
+      message: `The model provider is busy (${error.replace(/\s+/g, " ").slice(0, 120)}); waiting ${Math.round(ms / 60_000)} min before the worker goes on`,
+    }),
+  );
+}
+
 export async function runChunkOnce(opts: RunChunkOnceOptions): Promise<ChunkReviewOutcome> {
   const task = workerTask(opts);
   const role = chunkAgentRole(opts.chunk.klass);
@@ -177,19 +210,8 @@ export async function runChunkOnce(opts: RunChunkOnceOptions): Promise<ChunkRevi
     data: { ...(opts.workerIndex !== undefined ? { workerIndex: opts.workerIndex } : {}), retry: !!opts.retryReason },
   });
 
-  const subResult = await runChunkAgent({
-    role,
-    task,
-    title: `${chunkLabel(opts)}${opts.retryReason ? " (retry)" : ""}`,
-    projectDir: opts.projectDir,
-    silenceLimitMs: opts.subprocessTimeoutMs,
-    signal: opts.signal,
-    parentSessionId: opts.parentSessionId,
-    parentOpId: opts.parentOpId,
-    ...(opts.continueFrom ? { priorMessages: carriedConversation(opts.continueFrom) } : {}),
-    ...(opts.onTranscript ? { keepTranscript: true } : {}),
-    ...(opts.chunk.footprint?.length ? { touches: opts.chunk.footprint } : {}),
-  });
+  const { run: subResult, stillBusy } = await runWorker(opts, role, task);
+  if (stillBusy) return { action: "halt", reasoning: stillBusy, findings: [{ gate: "model-account", action: "halt", reasoning: stillBusy }], report: chunkReportOf(undefined) };
   if (subResult.transcript) opts.onTranscript?.(subResult.transcript);
 
   opts.emit({
@@ -235,6 +257,7 @@ export async function runChunkOnce(opts: RunChunkOnceOptions): Promise<ChunkRevi
     allChunks: opts.plan.chunks,
     plan: opts.plan,
     report: subResult.chunkReport,
+    ...(subResult.transcript ? { transcript: subResult.transcript } : {}),
     changed: await chunkChangedFiles(opts.projectDir, opts.preSha).catch(() => []),
     specDiff,
     projectDir: opts.projectDir,

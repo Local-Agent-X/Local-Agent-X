@@ -27,3 +27,66 @@ export function modelAccountProblem(error: string | undefined): string | null {
 export function modelAccountStop(outcome: Pick<ChunkReviewOutcome, "findings">): string | null {
   return outcome.findings.find((f) => f.gate === "model-account")?.reasoning ?? null;
 }
+
+/**
+ * A model provider that turned a worker away for now: rate-limited, overloaded,
+ * or erroring on its side. That is nobody's fault in the build, and it passes:
+ * 22 runs spent their fix rounds on 429s while parallel waves shared one
+ * account (worker parity audit, 2026-12-13), each read as "failed before a
+ * report". The harness waits and runs the worker again, and the round is not
+ * spent; only a provider still busy after every wait stops the build, like an
+ * account problem, for Resume to go on from.
+ */
+const BUSY_FAILURES: ReadonlySet<string> = new Set(["rate_limit", "overloaded", "server_error"]);
+let busyWaitsMs: readonly number[] = [1, 2, 4, 8, 15, 15, 15, 15, 15, 15].map((m) => m * 60_000);
+
+export function _setBusyModelWaitsForTests(waits: readonly number[] | null): void {
+  busyWaitsMs = waits ?? [1, 2, 4, 8, 15, 15, 15, 15, 15, 15].map((m) => m * 60_000);
+}
+
+/** Whether a worker's error says its model provider is busy, from the error alone. */
+export function modelBusy(error: string | undefined): boolean {
+  const kind = normalizeRuntimeFailure("", (error ?? "").trim());
+  return kind !== null && BUSY_FAILURES.has(kind);
+}
+
+/** A wait a stop (the owner's Pause, the server closing) ends at once. */
+function waitOrStop(ms: number, signal?: AbortSignal): Promise<void> {
+  return new Promise((resolve) => {
+    if (signal?.aborted) return resolve();
+    const timer = setTimeout(resolve, ms);
+    signal?.addEventListener("abort", () => { clearTimeout(timer); resolve(); }, { once: true });
+  });
+}
+
+interface WorkerRun { exitCode: number; error?: string; chunkReport?: unknown }
+
+/** Run the worker, and again after each wait while the provider turns it away
+ *  before it reported. `again` gets the run that was turned away, to go on
+ *  from. Returns the last run, and why the build must stop when the provider
+ *  was still busy after every wait. */
+export async function runThroughBusyModel<T extends WorkerRun>(
+  first: () => Promise<T>,
+  again: (turnedAway: T, waitedMs: number) => Promise<T>,
+  signal?: AbortSignal,
+  onWait?: (ms: number, error: string) => void,
+): Promise<{ run: T; stillBusy: string | null }> {
+  let run = await first();
+  const busy = (r: T) => r.exitCode !== 0 && r.chunkReport === undefined && !signal?.aborted && modelBusy(r.error);
+  let waited = 0;
+  for (const ms of busyWaitsMs) {
+    if (!busy(run)) return { run, stillBusy: null };
+    onWait?.(ms, run.error ?? "");
+    await waitOrStop(ms, signal);
+    if (signal?.aborted) return { run, stillBusy: null };
+    waited += ms;
+    run = await again(run, waited);
+  }
+  if (!busy(run)) return { run, stillBusy: null };
+  return {
+    run,
+    stillBusy: `The model provider this build runs on kept turning the worker away for ${Math.round(waited / 60_000)} minutes ` +
+      `(rate-limited or overloaded), so the build stopped; no fix round was spent on it. Resume goes on from where it stopped. ` +
+      `What the provider said: ${(run.error ?? "").replace(/\s+/g, " ").slice(0, 300)}`,
+  };
+}

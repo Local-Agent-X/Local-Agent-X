@@ -285,6 +285,7 @@ export function registerHandlerEvents(deps: {
   // dispatches here. Returns the terminal outcome; invokeDefinition fans
   // it out to subscribers (chunk-runner, AgentRunStore persistence, UI
   // broadcast) via handler:agent-result / -done / -error.
+  const stopReason = (signal: AbortSignal): string => typeof signal.reason === "string" ? signal.reason : "it was cancelled";
   const agentRunDriver: AgentRunDriver = async (req, signal) => {
     const { agentId, task, systemPrompt, role, parentSessionId, templateId, tools: invocationTools, modelOverride, reasoningEffort } = req;
     logger.info(`[handler] Agent ${agentId} (${role}) starting: ${task.slice(0, 80)}...`);
@@ -467,7 +468,10 @@ export function registerHandlerEvents(deps: {
         await cleanupWorktree(agentId);
       } catch {}
       const p = extractAgentOutput(agentSession.messages);
-      const msg = (e as Error).name === "AbortError" ? "Agent timed out" : safeErrorMessage(e);
+      // A stopped run says why it was stopped (Handler.cancelAgent): every
+      // stop used to read "timed out", a cancel included, though no clock
+      // runs on a spawned agent (wallClockMs: 0 above).
+      const msg = (e as Error).name === "AbortError" || signal.aborted ? `Agent stopped: ${stopReason(signal)}` : safeErrorMessage(e);
       return { result: p ? `[${msg}]\n\n${p}` : msg, success: false };
     } finally {
       if (workspace) releaseAgentWorkspace(workspace, security, runSessionId);

@@ -252,6 +252,8 @@ describe("invokeDefinition — routes through registered canonical-loop driver",
     expect(driverSignal!.aborted).toBe(false);
     Handler.getInstance().cancelAgent(ref.runId);
     expect(driverSignal!.aborted).toBe(true);
+    // Why it stopped rides the signal: a cancel no longer reads "timed out".
+    expect(driverSignal!.reason).toBe("it was cancelled");
 
     await waitFor(() => results.some(r => r.agentId === ref.runId));
     const r = results.find(r => r.agentId === ref.runId);

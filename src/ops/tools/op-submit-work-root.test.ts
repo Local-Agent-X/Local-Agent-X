@@ -57,6 +57,8 @@ describe("build-lane submissions carry a vetted work root", () => {
     const op = await buildOpFromArgs({ task: "add a page", lane: "build", work_root: "apps/proj", _sessionId: "chat" });
     expect(op.lane).toBe("build");
     expect(op.contextPack.routing.workRoot).toBe(join(WORKSPACE, "apps", "proj"));
+    // It edits there, so the work check-in judges it by what changes on disk.
+    expect(op.contextPack.routing.editsFiles).toBe(true);
   });
 
   it("defaults a build submission without one to the submitter's scope — the workspace", async () => {
@@ -75,6 +77,7 @@ describe("build-lane submissions carry a vetted work root", () => {
   it("stores nothing for the read-only lanes", async () => {
     const op = await buildOpFromArgs({ task: "summarize", lane: "interactive", work_root: "apps/proj", _sessionId: "chat" });
     expect(op.contextPack.routing.workRoot).toBeUndefined();
+    expect(op.contextPack.routing.editsFiles).toBeUndefined();
   });
 
   it("op_submit_async renders the refusal as the tool result", async () => {

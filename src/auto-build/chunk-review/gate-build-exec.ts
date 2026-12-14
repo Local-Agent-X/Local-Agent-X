@@ -33,8 +33,8 @@ import { smokeUrl } from "../scenario-scorer/smoke.js";
 import { startStaticSmokeOrigin, type SmokeMount, type SmokeOrigin } from "../../canonical-loop/public/static-smoke-origin.js";
 import { staticBuildDistDir } from "../../tools/app-run-target.js";
 import type { CheckResult, GateFinding } from "./gates.js";
+import { commandLimit, noteCommandCutOff, noteCommandFinished } from "./command-timings.js";
 
-const BUILD_TIMEOUT_MS = 180_000;
 const SMOKE_LOAD_TIMEOUT_MS = 30_000;
 const OUTPUT_TAIL_CHARS = 800;
 /** Output kept per command: enough for the structure check's warning band. */
@@ -53,13 +53,18 @@ export interface BuildExecInput {
    *  the owner's list (lead-rounds.ts): refused again, they are not asked
    *  about again, chunk after chunk. */
   owedRefusals?: readonly string[];
+  /** The project the commands' timings are kept under (command-timings.ts):
+   *  the build's own folder, which every chunk's worktree shares. Defaults to projectDir. */
+  timingKey?: string;
 }
 
 /** Injectable so tests don't spawn a real build/browser. */
 export type BuildExecRunner = (input: BuildExecInput) => Promise<GateFinding | null>;
 
 /** How the command ended with the tail of its output, or why it never ran. */
-type CommandResult = { outcome: CagedRunOutcome; output: string; outputTail: string } | { notRun: string };
+type CommandResult =
+  | { outcome: CagedRunOutcome; output: string; outputTail: string; limitMs: number; finishedInMs: number }
+  | { notRun: string };
 
 /**
  * Discover what to run: the project's structure check when it carries the kit
@@ -125,7 +130,9 @@ export function findStaticEntry(projectDir: string): string | null {
  * lines: they run in the shell cage on the scrubbed env, and a POSIX group
  * kill reaches everything they start.
  */
-async function runCommand(command: string, projectDir: string, signal?: AbortSignal): Promise<CommandResult> {
+async function runCommand(command: string, projectDir: string, project: string, signal?: AbortSignal): Promise<CommandResult> {
+  const { limitMs, finishedInMs } = commandLimit(project, command);
+  const started = Date.now();
   let output = "";
   const seen = { stdout: 0, stderr: 0 };
   try {
@@ -134,7 +141,7 @@ async function runCommand(command: string, projectDir: string, signal?: AbortSig
       env: { FORCE_COLOR: "0", CI: "1" },
       detached: process.platform !== "win32",
       signal,
-      timeoutMs: BUILD_TIMEOUT_MS,
+      timeoutMs: limitMs,
       // One stream grows per call, so appending both deltas keeps the order.
       onOutput: (captured) => {
         output += captured.stdout.slice(seen.stdout) + captured.stderr.slice(seen.stderr);
@@ -143,7 +150,9 @@ async function runCommand(command: string, projectDir: string, signal?: AbortSig
         if (output.length > OUTPUT_KEPT_CHARS) output = output.slice(-OUTPUT_KEPT_CHARS);
       },
     });
-    return { outcome, output, outputTail: output.slice(-OUTPUT_TAIL_CHARS) };
+    if (outcome.kind === "timeout") noteCommandCutOff(project, command, limitMs);
+    else if (outcome.kind === "exit") noteCommandFinished(project, command, Date.now() - started);
+    return { outcome, output, outputTail: output.slice(-OUTPUT_TAIL_CHARS), limitMs, finishedInMs };
   } catch (e) {
     return { notRun: (e as Error).message };
   }
@@ -166,11 +175,17 @@ function judgeCommand(command: string, result: CommandResult, structure: string 
   const { outcome, outputTail } = result;
   if (outcome.kind === "abort") return { kind: "passed" };
   if (outcome.kind === "timeout") {
+    const limit = `${Math.round(result.limitMs / 1000)}s`;
+    // Cut off with no finish on record, nothing says it hangs: it may simply
+    // take longer (command-timings.ts), and its next run gets more time.
+    if (result.finishedInMs === 0) {
+      return { kind: "not-run", why: `\`${command}\` did not finish within ${limit}, its first limit here, so the chunk's code was not shown to build or pass; the next check gives it twice as long` };
+    }
     return { kind: "failed", finding: {
       gate: "build-exec", action: "push_back",
       reasoning:
-        `\`${command}\` did not finish within ${Math.round(BUILD_TIMEOUT_MS / 1000)}s — the chunk reported done ` +
-        `but the build/test command hangs. Output tail: ${truncate(outputTail, 400) || "(none)"}`,
+        `\`${command}\` did not finish within ${limit}, where its last run here finished in ${Math.round(result.finishedInMs / 1000)}s — ` +
+        `the chunk reported done but the build/test command now hangs. Output tail: ${truncate(outputTail, 400) || "(none)"}`,
     } };
   }
   if (outcome.code === 0) return { kind: "passed", ...(command === structure ? { note: structureWarningNote(result.output) ?? undefined } : {}) };
@@ -227,7 +242,7 @@ export const runBuildExecGate: BuildExecRunner = async (input) => {
   let built = true;
   for (const command of commands) {
     if (signal?.aborted) return null;
-    const result = await runCommand(command, projectDir, signal);
+    const result = await runCommand(command, projectDir, input.timingKey ?? projectDir, signal);
     if (!("notRun" in result) && result.outcome.kind === "abort") return null;
     const judged = judgeCommand(command, result, structure, input.owedRefusals ?? []);
     if (judged.kind === "failed") return judged.finding;

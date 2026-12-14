@@ -15,9 +15,9 @@ const repo = "C:/w/project";
 const plain = "C:/w/not-a-repo";
 
 let seq = 0;
-function op(lane: Op["lane"], workRoot?: string): Op {
+function op(lane: Op["lane"], workRoot?: string, editsFiles = true): Op {
   const id = `op-check-in-${++seq}`;
-  return { id, lane, contextPack: { routing: { lane, ...(workRoot ? { workRoot } : {}) } } } as unknown as Op;
+  return { id, lane, contextPack: { routing: { lane, ...(workRoot ? { workRoot, ...(editsFiles ? { editsFiles } : {}) } : {}) } } } as unknown as Op;
 }
 
 beforeEach(() => { seq += 100; });
@@ -37,6 +37,16 @@ describe("evaluateWorkCheckIn", () => {
     expect(decision).toMatchObject({ stop: true, reason: "no-change-on-disk" });
     expect(decision.detail).toContain(repo);
     clearMiddlewareStateForOp(o.id);
+  });
+
+  // A reviewer's work is reading: an unchanged tree is what a review leaves.
+  it("never stops a run with no tool that edits files, such as a reviewer in its worktree", async () => {
+    const reviewer = op("agent", repo, false);
+    const fingerprint = async () => "same";
+    for (let turn = 1; turn <= CHECK_IN_TURNS * (STUCK_AFTER + 2); turn++) {
+      expect((await evaluateWorkCheckIn(reviewer, turn, fingerprint)).stop).toBe(false);
+    }
+    clearMiddlewareStateForOp(reviewer.id);
   });
 
   it("a change on disk between check-ins resets the count", async () => {

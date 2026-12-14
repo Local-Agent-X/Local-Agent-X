@@ -91,6 +91,10 @@ export interface ContextPack {
      *  and shell are confined to (ops/tools/work-root.ts). Absent on the
      *  read-only lanes. */
     workRoot?: string;
+    /** The run holds a tool that edits files, so its work shows as changed
+     *  bytes under workRoot: what the work check-in measures
+     *  (canonical-loop/work-check-in.ts). A reviewer's work is reading. */
+    editsFiles?: boolean;
     /** An auto-build chunk worker that builds: it widens its tools like a
      *  build-lane worker, though it runs on the agent lane
      *  (canonical-loop/tool-augmentation.ts reachOf). */

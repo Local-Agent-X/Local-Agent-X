@@ -12,6 +12,8 @@
  * is responsible for git operations and feeds the diff in.
  */
 
+import type { ChatCompletionMessageParam } from "openai/resources/chat/completions.js";
+import { sortClaimedRefusals } from "./claimed-refusals.js";
 import type { ParsedChunk, ParsedPlan } from "../plan-parser.js";
 import { chunkReportOf, renderChunkReport, type ChunkReport } from "./chunk-report.js";
 import type { ChunkReportCall } from "../agents/agent-report.js";
@@ -34,6 +36,9 @@ export interface ChunkReviewInput {
   report?: ChunkReportCall;
   /** The files the chunk changed since it started, read from git (git-helpers.ts chunkChangedFiles). */
   changed?: readonly string[];
+  /** The worker's conversation, which shows whether a refusal it reports
+   *  happened (claimed-refusals.ts). Absent: its claims are not checked. */
+  transcript?: readonly ChatCompletionMessageParam[];
   /**
    * Unified-diff text of any spec/ changes that landed since the chunk's
    * pre-state. Empty string when nothing changed. The loop runs
@@ -84,7 +89,13 @@ const ACTION_RANK: Record<ReviewAction, number> = {
 };
 
 export function runChunkReview(input: ChunkReviewInput): ChunkReviewOutcome {
-  const report = chunkReportOf(input.report, input.changed);
+  // A refusal the worker reports counts only when its run shows it
+  // (claimed-refusals.ts); without the run, its word stands.
+  const claimed = chunkReportOf(input.report, input.changed);
+  const { shown, unshown } = input.transcript
+    ? sortClaimedRefusals(claimed.machineBlocked, input.transcript)
+    : { shown: claimed.machineBlocked, unshown: [] };
+  const report = { ...claimed, machineBlocked: shown };
 
   const findings: GateFinding[] = [];
   const collect = (f: GateFinding | null) => { if (f) findings.push(f); };
@@ -93,7 +104,7 @@ export function runChunkReview(input: ChunkReviewInput): ChunkReviewOutcome {
   // stopped (gate-done-when.ts). Whether the tests pass, the done-when is met
   // and the work holds up is measured after this (reviewChunkWork), and a
   // worker that reported nothing goes straight there.
-  collect(gateDoneWhen(report));
+  collect(gateDoneWhen(report, unshown));
   if (input.specDiff && input.specDiff.trim()) collect(gateAdditiveDiff(input.specDiff));
   collect(gatePhaseGate(input.chunk, input.plan, input.allChunks));
 
@@ -211,6 +222,7 @@ async function reviewChunkWork(
   try {
     execFinding = await buildExec({
       projectDir: input.projectDir, signal, owedRefusals: owedRefusals(input.ledgerDir),
+      ...(input.ledgerDir ? { timingKey: input.ledgerDir } : {}),
       onStructureNote: (n) => { structureNote = n; },
       onUnverified: (why) => { owed.push({ check: BUILD_CHECK, why }); },
     });

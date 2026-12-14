@@ -40,6 +40,7 @@ import { enableDefaultMiddlewareStack, getActiveMiddlewareStack } from "../middl
 import { opCancel, subscribeOpEvents, subscribeOpStream } from "../control-api.js";
 import { readOpTurns } from "../store.js";
 import { opCommittedWork } from "../../committing-tool-check.js";
+import { editsFilesWith } from "../work-check-in.js";
 import type { CanonicalEvent, StateChangedBody } from "../types.js";
 import { isTerminalState, type TerminalState } from "../terminal-states.js";
 import { createLogger } from "../../logger.js";
@@ -160,6 +161,7 @@ async function prepareAgentSubmission(
   });
   contextPack.promptTelemetry = options.promptTelemetry;
   if (options.workRoot) contextPack.routing.workRoot = options.workRoot;
+  if (options.workRoot && editsFilesWith(options.tools)) contextPack.routing.editsFiles = true;
   if (options.buildWorker && options.workRoot) contextPack.routing.buildWorker = true;
   if (options.buildReviewer && options.workRoot) contextPack.routing.buildReviewer = true;
   if (options.toolReach?.length) contextPack.routing.toolReach = [...options.toolReach];

@@ -1,3 +1,4 @@
+import type { ChatCompletionMessageParam } from "openai/resources/chat/completions.js";
 /**
  * The chunk review's own checks.
  *
@@ -244,6 +245,30 @@ describe("a command the worker says this machine refused", () => {
     expect(f).toMatchObject({ gate: "build-refused", action: "push_back", refused: { command: "npm run check:kotlin" } });
     expect(f.refused!.what).toContain("by the worker's account");
     expect(f.reasoning).toContain("No worker can change the machine.");
+  });
+
+  // Checked against the worker's own calls when its run is there: a worker
+  // that misread its test's failure as the machine's would stop the build for
+  // someone who can do nothing about it.
+  const ranKotlin = (output: string): ChatCompletionMessageParam[] => [
+    { role: "assistant", content: null, tool_calls: [{ id: "k1", type: "function", function: { name: "bash", arguments: JSON.stringify({ command: "npm run check:kotlin" }) } }] },
+    { role: "tool", tool_call_id: "k1", content: output },
+  ];
+  const reviewWithRun = (report: ChunkReportCall, transcript: ChatCompletionMessageParam[]) =>
+    runChunkReview({ chunk: CHUNK, allChunks: [CHUNK], plan: emptyPlan(CHUNK), report, transcript });
+
+  it("goes back to the worker when no call in its run shows the refusal", () => {
+    const outcome = reviewWithRun(stopped({ machineBlocked: [kotlin] }), ranKotlin("error: unresolved reference: Slot\nexit code 1"));
+    const f = outcome.findings.find((x) => x.gate === "done-when")!;
+    expect(f.action).toBe("push_back");
+    expect(f.reasoning).toContain("no call in its run shows that command refused");
+    expect(outcome.findings.some((x) => x.gate === "build-refused")).toBe(false);
+    expect(outcome.report.machineBlocked).toEqual([]);
+  });
+
+  it("stays build-refused when its run shows the machine refusing the command", () => {
+    const outcome = reviewWithRun(stopped({ machineBlocked: [kotlin] }), ranKotlin("An Application Control policy has blocked this file."));
+    expect(outcome.findings[0]).toMatchObject({ gate: "build-refused", refused: { command: "npm run check:kotlin" } });
   });
 
   it("is owed to the owner, with the chunk, when the worker finished the rest", async () => {

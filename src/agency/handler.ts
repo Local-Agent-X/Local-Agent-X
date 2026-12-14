@@ -306,12 +306,13 @@ export class Handler {
 
   // -- Cancel ---------------------------------------------------------------
 
-  cancelAgent(agentId: string): void {
+  /** `why` is how the run's result says it ended ("Agent stopped: <why>"). */
+  cancelAgent(agentId: string, why = "it was cancelled"): void {
     const agent = this.agents.get(agentId);
     if (!agent) return;
 
     if (agent.abortController) {
-      agent.abortController.abort();
+      agent.abortController.abort(why);
     }
 
     agent.status = "failed";

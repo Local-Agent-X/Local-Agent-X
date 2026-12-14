@@ -264,9 +264,21 @@ involved.
    bounded run, reads only and gets none. The check reads only the harness's
    own words: a failed command's output that quotes a tool name is not
    advice.
-5. **Who pays for a fault** (13, 18, 25-28): the failure taxonomy; a
-   harness or machine fault never spends a worker's fix round or reads as
-   its failure. Ahead of chunk 7, whose evidence the 429s pollute today.
+5. **Who pays for a fault** (13, 18, 25-28). Done 2026-12-13. A refusal a
+   worker reports counts only when a call in its run shows it
+   (`chunk-review/claimed-refusals.ts`); one none shows goes back to the
+   worker. A provider that turns a worker away (rate limit, overload) is
+   waited out and the worker goes on, with no fix round spent; only a
+   provider still busy after about two hours stops the build, for Resume
+   (`loop/model-account.ts`). A build command gets twice what it last took
+   here (`chunk-review/command-timings.ts`), and a cut-off is the chunk's
+   only when the command used to finish. The work check-in judges only a
+   run that edits files (`routing.editsFiles`), so a reader is not stopped
+   for leaving the tree as it found it. A stopped run says why it was
+   stopped, not "timed out". Gap 18's causes were closed by the merge-gate
+   commits of 2026-12-13 (install, no results, blame by attribution,
+   detached HEAD, a review that could not run kept as unreviewed). The wall
+   clocks of gap 28 are chunk 13's.
 6. **A run's own scratch** (6, 8, 17), with these invariants:
    - the scratch is a path the harness grants, checked by
      `evaluateFileAccess`, outside the work root and never in the merge

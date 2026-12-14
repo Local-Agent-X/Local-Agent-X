@@ -19,9 +19,12 @@
  */
 
 import { workerWords, type ChunkReport } from "./chunk-report.js";
+import type { ClaimedRefusal } from "./claimed-refusals.js";
 import type { GateFinding } from "./gates.js";
 
-export function gateDoneWhen(report: ChunkReport): GateFinding | null {
+/** `unshown`: refusals the worker reported that no call in its run shows
+ *  (claimed-refusals.ts); `report.machineBlocked` holds the ones that do. */
+export function gateDoneWhen(report: ChunkReport, unshown: readonly ClaimedRefusal[] = []): GateFinding | null {
   if (!report.reported) return null;
   // A worker that met its done-when and still says partial is waiting on what
   // the engine does next: the build check, the skeptic, the held-out judge.
@@ -35,16 +38,29 @@ export function gateDoneWhen(report: ChunkReport): GateFinding | null {
 
   // What this machine refused is nobody's to fix in the build. The same
   // finding the build check raises when it sees a refusal itself, so it takes
-  // the same road: the lead, or the owner when there is no lead.
-  if (report.machineBlocked.length > 0) {
-    const [first] = report.machineBlocked;
+  // the same road: the lead, or the owner when there is no lead. Only a
+  // refusal its run shows counts (claimed-refusals.ts): a worker that misread
+  // its own failure as the machine's would stop the build for someone who
+  // can do nothing about it.
+  const shown = report.machineBlocked;
+  if (shown.length > 0) {
+    const [first] = shown;
     return {
       gate: "build-refused", action: "push_back",
       refused: { command: first.check, what: `by the worker's account, ${first.reason}` },
       reasoning:
         `${said}, and says this machine refused to run: ` +
-        `${report.machineBlocked.map((b) => `\`${b.check}\` (${b.reason})`).join("; ")}. ` +
+        `${shown.map((b) => `\`${b.check}\` (${b.reason})`).join("; ")}. ` +
         `No worker can change the machine.${workerWords(report)}`,
+    };
+  }
+  if (unshown.length > 0) {
+    return {
+      gate: "done-when", action: "push_back",
+      reasoning:
+        `${said}, and says this machine refused ${unshown.map((b) => `\`${b.check}\``).join(", ")}, ` +
+        `but no call in its run shows that command refused. Run it, read what it prints, and fix what is the code's; ` +
+        `report a refusal only with the call that shows it.${workerWords(report)}`,
     };
   }
   return { gate: "done-when", action: "push_back", reasoning: `${said}: the chunk is not finished. ${STUCK_RECOVERY}${workerWords(report)}` };

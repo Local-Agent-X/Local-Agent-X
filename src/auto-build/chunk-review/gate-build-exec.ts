@@ -5,7 +5,8 @@
  * about a broken build would land on that account alone. This gate observes
  * behavior instead of trusting attestation:
  *
- *   1. Run the project's real build/test command (npm scripts) and read the
+ *   1. Run the project's real build/test command (npm scripts, or the
+ *      language's test runner) and read the
  *      ACTUAL exit code, never a count the worker gave. A non-zero build or test run
  *      sends the chunk back to its builder (push_back: the loop's fix
  *      rounds), naming the failing command + output tail.
@@ -26,7 +27,8 @@ import { existsSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { runCaged, type CagedRunOutcome } from "../../tools/caged-spawn.js";
 import { machineRefusal, noteMachineRefusal } from "../../tools/caged-failure-notice.js";
-import { nodeScriptArgv, npmCommandArgv } from "../../tools/program-argv.js";
+import { nodeScriptArgv, npmCommandArgv, testRunnerArgv } from "../../tools/program-argv.js";
+import { testPlanFor } from "../../agency/merge-gate-tests.js";
 import { structureCheckCommand, structureWarningNote } from "../../app-scaffold/project-kit.js";
 import { tokenizeCommand } from "../../security/layer/shell-lex.js";
 import { smokeUrl } from "../scenario-scorer/smoke.js";
@@ -84,7 +86,15 @@ export function discoverCommands(projectDir: string): string[] {
   const structure = structureCheckCommand(projectDir);
   if (structure) commands.push(structure);
   const pkgPath = join(projectDir, "package.json");
-  if (!existsSync(pkgPath)) return commands;
+  if (!existsSync(pkgPath)) {
+    // Not an npm project: its tests, by the runner the merge gate finds for
+    // it. A builder's "tests pass" was checked for npm projects only, though
+    // the harness knows pytest, go and cargo (worker parity audit, gap 12).
+    const runner = testPlanFor(projectDir)?.runner;
+    const tests = runner && LANGUAGE_TEST_COMMANDS[runner];
+    if (tests) commands.push(tests);
+    return commands;
+  }
   let scripts: Record<string, string> = {};
   try {
     const pkg = JSON.parse(readFileSync(pkgPath, "utf-8")) as { scripts?: Record<string, string> };
@@ -106,8 +116,17 @@ export function discoverCommands(projectDir: string): string[] {
  *  2026-11-24): a fix round spent on the harness's own argument. */
 function commandArgv(command: string) {
   const [tool, ...args] = tokenizeCommand(command);
-  return tool === "node" ? nodeScriptArgv(args) : npmCommandArgv(command);
+  if (tool === "node") return nodeScriptArgv(args);
+  return tool === "npm" || tool === "npx" ? npmCommandArgv(command) : testRunnerArgv(command);
 }
+
+/** The whole suite, by the runner `testPlanFor` names; go and cargo build the
+ *  code on the way, so their tests are the build too. */
+const LANGUAGE_TEST_COMMANDS: Partial<Record<string, string>> = {
+  pytest: "python -m pytest -q",
+  go: "go test ./...",
+  cargo: "cargo test",
+};
 
 /**
  * Find a static HTML entry the build emitted, to smoke-test. Checks the

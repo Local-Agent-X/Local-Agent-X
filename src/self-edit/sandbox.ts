@@ -2,15 +2,18 @@
  * self_edit sandbox — runs the claude -p subprocess in an isolated worktree
  * and validates that the changes don't brick the agent before merging.
  *
- * Three gates between subprocess-finished and merge-to-main:
+ * The gates between subprocess-finished and merge-to-main (after deps):
  *   1. Build  — `npm run build` inside worktree must exit 0
  *   2. Bind   — spawn the worktree's server on a probe port; must bind
  *              within 150s. Catches code that compiles but won't boot.
  *   3. Smoke  — POST /api/chat to the probe instance with a tiny ping;
  *              must return 200 + non-empty body within 30s. Catches the
  *              case where the server boots but the agent loop is broken.
+ *   4. Tests  — the suite on the branch and on its base (agency/merge-gate.ts):
+ *              a test that fails here and passes there keeps the branch.
  *
- * Only when all three pass do we merge worktree → base. If any fail, the
+ * Only when all of them pass (and nothing is held for review, review-holds.ts)
+ * do we merge worktree → base. If any fail, the
  * branch is preserved on disk for inspection (per existing mergeWorktree
  * behavior) and main tree stays untouched.
  *
@@ -19,9 +22,10 @@
  * sandbox-naming.ts.
  */
 
+import { gateCodeMerge } from "../agency/merge-gate.js";
 import { rmSync } from "node:fs";
 import { type ChildProcess } from "node:child_process";
-import { createNamedWorktree, mergeWorktree, getMergeBaseInfo, getBranchHead, revertBranchTo, runRepoBuildAsync, getMergeDeltaFiles, getMergeDeltaDiff, securitySensitiveChangedFiles } from "../agency/worktree.js";
+import { createNamedWorktree, mergeWorktree, getMergeBaseInfo, getBranchHead, revertBranchTo, runRepoBuildAsync, getMergeDeltaDiff } from "../agency/worktree.js";
 import { releaseWorktreeSlot } from "../agency/worktree-core.js";
 import { recordMerge } from "./rollback.js";
 import { gateDeps, gateBuild, gateBind, gateSmoke, killProbe, SKIPPED_GATE, BUILD_TIMEOUT_MS, type GateResult } from "./sandbox-gates.js";
@@ -29,7 +33,7 @@ import { gateDetailTail } from "./gate-detail-tail.js";
 import { runSurgeon, formatSurgeonOutput } from "./surgeon.js";
 import { acquireGlobalSelfEditLock, releaseGlobalSelfEditLock, formatGlobalLockBusy } from "./global-lock.js";
 import { fingerprintParentDeps, restoreParentDeps } from "./parent-deps-guard.js";
-import { scanWorktreeForStagedSecrets } from "./exfil-scan.js";
+import { heldForReview } from "./review-holds.js";
 import { refuteSelfEditMerge } from "./refute-merge.js";
 import { redactSecrets } from "../security/secrets/index.js";
 import { slugify, nowSlug, pickProbePort } from "./sandbox-naming.js";
@@ -191,60 +195,26 @@ export async function runSelfEditInSandbox(opts: SandboxOpts): Promise<SandboxRe
     await killProbe(probeProc);
     probeProc = null;
 
+    // Gate 4: the tests, on the branch and on its base, as a code worker's
+    // merge is checked (agency/merge-gate.ts): what fails here and not on the
+    // base is this change's. Self-edit built, booted and chatted, and never
+    // ran a test (worker parity audit, gap 14).
+    progress("Test gate: running the tests on the change and on its base…");
+    const tested = await gateCodeMerge(name, null, `self-edit:${lock.nonce}`, signal);
+    if (tested && !tested.merge) {
+      logger.warn(`[self-edit.sandbox] test gate kept the branch: ${gateDetailTail(tested.reason, 200)}`);
+      return failResult(surgeonOutput, branch, { deps, build, bind: bindOutcome.result, smoke }, `Tests: ${tested.reason}`);
+    }
+    if (tested) logger.info(`[self-edit.sandbox] test gate passed: ${gateDetailTail(tested.note, 200)}`);
+
     // Capture the pre-merge base SHA BEFORE mergeWorktree deletes the registry
     // entry, so a post-merge re-gate failure can revert the base branch.
     const mergeInfo = await getMergeBaseInfo(name);
 
-    // Security diff-scope gate (#10): the subprocess runs with
-    // bypassPermissions and can rewrite the security / tool-policy / auth layer,
-    // the self-edit/worktree gate machinery itself, or the protected-files
-    // manifest. A weakened layer still builds, boots, and chats, so no gate
-    // above catches it. Hold such merges for explicit human review — branch
-    // preserved on disk, main untouched. Measured against the MERGE DELTA
-    // (committed + uncommitted), not the working tree, so a surgeon can't hide
-    // the change in a commit and slip a trivial uncommitted crumb past the gate.
-    const securityTouched = securitySensitiveChangedFiles(await getMergeDeltaFiles(name));
-    if (securityTouched.length > 0) {
-      logger.warn(`[self-edit.sandbox] security-sensitive paths touched — holding merge for human review: ${securityTouched.join(", ")}`);
-      const base = mergeInfo?.baseBranch ?? "main";
-      return {
-        ok: false, output: surgeonOutput,
-        gates: { deps, build, bind: bindOutcome.result, smoke },
-        branchName: branch, filesMerged: null, heldForReview: true,
-        failure:
-          `Gates passed, but this self_edit modifies security-sensitive files:\n` +
-          securityTouched.map(f => `    - ${f}`).join("\n") + `\n\n` +
-          `Auto-merge is BLOCKED — changes to the security / tool-policy / auth layer require explicit human review.\n` +
-          `Review:  git diff ${base}...${branch}\n` +
-          `Merge:   git checkout ${base} && git merge ${branch}`,
-      };
-    }
-
-    // Exfil tripwire (confidentiality): a prompt-injected subprocess could
-    // stage a scraped credential into the diff (a secret written into a
-    // source file rides out on the eventual commit/push). Scan the added
-    // content for secret-shaped material; HOLD the merge on a hit — same
-    // posture as the security diff-scope gate, branch preserved for review.
-    // This catches staged secrets, NOT live network egress (the irreducible
-    // residual — see docs/self-edit-hardening.md, M3).
-    const exfil = scanWorktreeForStagedSecrets(wt.path, mergeInfo?.sha);
-    if (!exfil.clean) {
-      logger.warn(`[self-edit.sandbox] secret-shaped content staged in diff — holding merge for human review: ${exfil.hits.map(h => h.file).join(", ")}`);
-      const base = mergeInfo?.baseBranch ?? "main";
-      return {
-        ok: false, output: surgeonOutput,
-        gates: { deps, build, bind: bindOutcome.result, smoke },
-        branchName: branch, filesMerged: null, heldForReview: true,
-        failure:
-          `Gates passed, but this self_edit staged secret-shaped content into the tree:\n` +
-          exfil.hits.map(h => `    - ${h.file}: ${h.patterns.join(", ")}`).join("\n") + `\n\n` +
-          `Auto-merge is BLOCKED — a prompt-injected subprocess could be staging a credential ` +
-          `for exfiltration. Review the diff before merging (false positives are possible — e.g. ` +
-          `a test fixture or an edit to the secret-pattern catalog itself):\n` +
-          `Review:  git diff ${base}...${branch}\n` +
-          `Merge:   git checkout ${base} && git merge ${branch}`,
-      };
-    }
+    // The changes a person reviews before they merge: the security layer,
+    // and secret-shaped content staged into the tree (review-holds.ts).
+    const held = await heldForReview(name, wt.path, mergeInfo, { output: surgeonOutput, gates: { deps, build, bind: bindOutcome.result, smoke }, branch });
+    if (held) return held;
 
     // Refutation gate (verify-by-refutation): the build/bind/smoke + security +
     // exfil gates are mechanical — they can't judge whether the diff is CORRECT

@@ -1,5 +1,6 @@
 /**
- * The fixed programs the build runners start (npm, npx, git), as argv for
+ * The fixed programs the build runners start (npm, npx, git, a language's
+ * test runner), as argv for
  * spawnCaged, so none of them goes through a shell.
  *
  * On Windows the program is named by full path, found in the PATH's absolute
@@ -60,4 +61,16 @@ export function npmCommandArgv(command: string): ProgramArgv {
   const [tool, ...args] = command.split(" ");
   if (tool !== "npm" && tool !== "npx") throw new Error(`"${command}" is not an npm command, so nothing was started.`);
   return npmArgv(tool, args);
+}
+
+/** The test runners a non-npm project's tests run with (agency/merge-gate-tests.ts
+ *  finds which). Each is a real executable, found as git is. */
+const TEST_RUNNER_PROGRAMS = ["python", "go", "cargo"] as const;
+
+/** A fixed `python …`, `go …` or `cargo …` line from the harness's own plans,
+ *  which carry no quoting, as argv. */
+export function testRunnerArgv(command: string): ProgramArgv {
+  const [tool, ...args] = command.split(" ");
+  if (!(TEST_RUNNER_PROGRAMS as readonly string[]).includes(tool ?? "")) throw new Error(`"${command}" is not a test runner the harness starts, so nothing was started.`);
+  return { file: process.platform === "win32" ? onWindowsPath(`${tool}.exe`) : tool!, args };
 }

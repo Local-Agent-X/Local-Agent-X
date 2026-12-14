@@ -491,8 +491,20 @@ describe("build-exec gate: command + entry discovery (pure)", () => {
     expect(discoverCommands(dir)).toEqual(["npm run check", "npm test"]);
   });
 
-  it("returns [] when there's no package.json — nothing to execution-verify", () => {
+  it("returns [] when there's no project file — nothing to execution-verify", () => {
     expect(discoverCommands(dir)).toEqual([]);
+  });
+
+  // A builder's "tests pass" was checked for npm projects only (worker parity, gap 12).
+  it("runs a Python, Go or Rust project's tests by its own runner", () => {
+    writeFileSync(join(dir, "pytest.ini"), "[pytest]\n");
+    expect(discoverCommands(dir)).toEqual(["python -m pytest -q"]);
+    rmSync(join(dir, "pytest.ini"));
+    writeFileSync(join(dir, "go.mod"), "module x\n");
+    expect(discoverCommands(dir)).toEqual(["go test ./..."]);
+    rmSync(join(dir, "go.mod"));
+    writeFileSync(join(dir, "Cargo.toml"), "[package]\nname = \"x\"\n");
+    expect(discoverCommands(dir)).toEqual(["cargo test"]);
   });
 
   it("runs a kit project's structure check first, package.json or not", () => {

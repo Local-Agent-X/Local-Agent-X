@@ -45,6 +45,10 @@ vi.mock("../src/self-edit/parent-deps-guard.js", () => ({
   restoreParentDeps: vi.fn(() => ({ ok: true, detail: "" })),
 }));
 
+vi.mock("../src/agency/merge-gate.js", () => ({
+  gateCodeMerge: vi.fn(async () => null),
+}));
+
 vi.mock("../src/self-edit/refute-merge.js", () => ({
   refuteSelfEditMerge: vi.fn(async () => ({ hold: false })),
 }));
@@ -54,6 +58,7 @@ const { activeWorktrees, WORKTREE_BASE, worktreeSlotAvailable } = await import("
 const surgeonModule = await import("../src/self-edit/surgeon.js");
 const gatesModule = await import("../src/self-edit/sandbox-gates.js");
 const lockModule = await import("../src/self-edit/global-lock.js");
+const mergeGateModule = await import("../src/agency/merge-gate.js");
 
 const repo = mkdtempSync(join(tmpdir(), "lax-slot-release-"));
 const prevCwd = process.cwd();
@@ -105,6 +110,24 @@ describe("failed self_edit releases its worktree registry slot (AB-7)", () => {
     const wtDir = join(WORKTREE_BASE, name);
     expect(existsSync(wtDir)).toBe(true);
     rmSync(wtDir, { recursive: true, force: true });
+  });
+
+  // Self-edit built, booted and chatted, and never ran a test (worker parity, gap 14).
+  it("a change whose tests fail where its base's pass is kept on its branch, never merged", async () => {
+    const pass = { ok: true, skipped: false, durationMs: 1, detail: "" };
+    vi.mocked(gatesModule.gateDeps).mockImplementationOnce(() => pass as never);
+    vi.mocked(gatesModule.gateBuild).mockImplementationOnce(async () => pass as never);
+    vi.mocked(gatesModule.gateBind).mockImplementationOnce(async () => ({ result: pass, proc: null, dataDir: null }) as never);
+    vi.mocked(gatesModule.gateSmoke).mockImplementationOnce(async () => pass as never);
+    vi.mocked(mergeGateModule.gateCodeMerge).mockImplementationOnce(async (name) => ({ merge: false, branch: name, reason: "1 test fails here and passes on main: src/x.test.ts > adds" }));
+
+    const res = await runSelfEditInSandbox({ task: "tested edit", fullPrompt: "noop", authToken: "t" });
+
+    expect(res.ok).toBe(false);
+    expect(res.failure).toContain("Tests: 1 test fails here and passes on main");
+    expect(res.filesMerged).toBeNull();
+    expect(vi.mocked(mergeGateModule.gateCodeMerge).mock.calls[0]![0]).toBe(res.branchName.split("/").join("-"));
+    rmSync(join(WORKTREE_BASE, res.branchName.split("/").join("-")), { recursive: true, force: true });
   });
 
   it("stops the sandbox before gates or merge when the caller aborts", async () => {

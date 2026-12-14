@@ -323,7 +323,11 @@ involved.
    lessons across projects, budget and effort in the brief.
 9. **Every project's tests run** (12, 14): commands from `project-kind.ts`
    for every language; the time limit comes from the project's last run.
-   Self-edit runs the tests against a baseline.
+   Self-edit runs the tests against a baseline. Done 2026-12-13: the build
+   gate runs a Python, Go or Rust project's tests by the runner the merge
+   gate finds (`gate-build-exec.ts`, `program-argv.ts` `testRunnerArgv`);
+   the limit is the learned one from chunk 5; self-edit runs the merge
+   gate's tests-against-base before it merges (`self-edit/sandbox.ts`).
 10. **Every write lands through the gate** (15, 16, 19, 21, 20): a folder
     that is not a repo is copied to a scratch repo and lands back through
     the gate (no `.git` in the user's folder, no question to the owner);

@@ -28,7 +28,7 @@ import { join, relative, resolve } from "node:path";
 import { getLaxDir } from "../lax-data-dir.js";
 import { createJsonStore } from "../util/json-store.js";
 import type { SecurityLayer } from "../security/index.js";
-import { activeWorktrees, git, commitWithFallbackIdentity } from "./worktree-core.js";
+import { activeWorktrees, gitAsync, commitWithFallbackIdentity, logger } from "./worktree-core.js";
 import { cleanupWorktree, createNamedWorktree, mergeWorktree } from "./worktree-lifecycle.js";
 import { holdersOfSession } from "./work-claims.js";
 
@@ -61,10 +61,21 @@ export function ownCopyOf(sessionId: string): OwnCopy | null {
   return store().load().copies[sessionId] ?? null;
 }
 
+/** Re-adoptions in flight, by worktree name: two callers at once share one,
+ *  where each would otherwise ask git for the same worktree. */
+const registering = new Map<string, Promise<boolean>>();
+
 /** Re-adopt the worktree after a restart; true when it is registered. */
-function ensureRegistered(copy: OwnCopy): boolean {
-  if (activeWorktrees.has(copy.name)) return true;
-  return createNamedWorktree(copy.name, copy.branch, copy.repoRoot, copy.sessionId) !== null;
+function ensureRegistered(copy: OwnCopy): Promise<boolean> {
+  if (activeWorktrees.has(copy.name)) return Promise.resolve(true);
+  let pending = registering.get(copy.name);
+  if (!pending) {
+    pending = createNamedWorktree(copy.name, copy.branch, copy.repoRoot, copy.sessionId)
+      .then((made) => made !== null)
+      .finally(() => registering.delete(copy.name));
+    registering.set(copy.name, pending);
+  }
+  return pending;
 }
 
 /** The folder a chat with a copy works in, or null when it has none (or its
@@ -76,18 +87,20 @@ export function ownCopyFolder(sessionId: string): string | null {
     store().mutate((d) => { delete d.copies[sessionId]; });
     return null;
   }
-  ensureRegistered(copy);
+  // The folder is the copy's whether or not the registry has it yet, so this
+  // answers now; the merge and the leave wait for the re-adoption themselves.
+  void ensureRegistered(copy).catch((e: Error) => logger.warn(`[worktree] ${copy.name} could not be re-adopted: ${e.message}`));
   return copy.subdir ? join(copy.path, copy.subdir) : copy.path;
 }
 
 export type StartResult = { ok: true; copy: OwnCopy } | { ok: false; error: string };
 
 /** Give `sessionId` its own copy of the repo `projectFolder` is in. */
-export function startOwnCopy(sessionId: string, projectFolder: string): StartResult {
+export async function startOwnCopy(sessionId: string, projectFolder: string): Promise<StartResult> {
   if (ownCopyOf(sessionId)) return { ok: false, error: "This chat already works in its own copy." };
   let repoRoot: string;
   try {
-    repoRoot = git(["rev-parse", "--show-toplevel"], projectFolder);
+    repoRoot = await gitAsync(["rev-parse", "--show-toplevel"], projectFolder);
   } catch {
     return { ok: false, error: "This project is not a git repository, so it cannot be copied per chat." };
   }
@@ -97,7 +110,7 @@ export function startOwnCopy(sessionId: string, projectFolder: string): StartRes
     return { ok: false, error: `This chat already changed ${changedHere.length} file(s) in the shared folder (${changedHere.slice(0, 3).join(", ")}${changedHere.length > 3 ? ", …" : ""}). They are uncommitted there and would be left behind: commit them first, or start a new chat in its own copy.` };
   }
   const name = nameFor(sessionId);
-  const made = createNamedWorktree(name, `chat/${name.slice("chat-".length)}`, repoRoot, sessionId);
+  const made = await createNamedWorktree(name, `chat/${name.slice("chat-".length)}`, repoRoot, sessionId);
   if (!made) return { ok: false, error: "Could not create the copy (see the server log): too many worktrees are open, or git refused." };
   const copy: OwnCopy = {
     sessionId, name, branch: made.branch, repoRoot: resolve(repoRoot), baseBranch: made.baseBranch,
@@ -120,13 +133,13 @@ function samePath(a: string, b: string): boolean {
 export interface MergeBackResult { merged: boolean; files: number; error?: string; overlapNote?: string }
 
 /** Why the copy cannot merge right now, or null when it can. Touches nothing. */
-function cannotMergeYet(copy: OwnCopy): string | null {
-  const onBase = git(["rev-parse", "--abbrev-ref", "HEAD"], copy.repoRoot) === copy.baseBranch;
-  if (onBase && git(["status", "--porcelain", "--untracked-files=no"], copy.repoRoot)) {
+async function cannotMergeYet(copy: OwnCopy): Promise<string | null> {
+  const onBase = await gitAsync(["rev-parse", "--abbrev-ref", "HEAD"], copy.repoRoot) === copy.baseBranch;
+  if (onBase && await gitAsync(["status", "--porcelain", "--untracked-files=no"], copy.repoRoot)) {
     return `The project folder has uncommitted changes on ${copy.baseBranch} (another chat's work in progress). Commit them there, then merge this copy.`;
   }
   try {
-    git(["merge-tree", "--write-tree", "--name-only", copy.baseBranch, "HEAD"], copy.path);
+    await gitAsync(["merge-tree", "--write-tree", "--name-only", copy.baseBranch, "HEAD"], copy.path);
     return null;
   } catch {
     // merge-tree exits non-zero when the two sides conflict.
@@ -135,21 +148,21 @@ function cannotMergeYet(copy: OwnCopy): string | null {
 }
 
 /** Merge the chat's copy into the project's branch and end the copy. */
-export function mergeOwnCopy(sessionId: string): MergeBackResult {
+export async function mergeOwnCopy(sessionId: string): Promise<MergeBackResult> {
   const copy = ownCopyOf(sessionId);
   if (!copy) return { merged: false, files: 0, error: "This chat has no copy of its own." };
-  if (!existsSync(copy.path) || !ensureRegistered(copy)) return { merged: false, files: 0, error: "The copy's worktree could not be found or re-adopted (see the server log)." };
+  if (!existsSync(copy.path) || !await ensureRegistered(copy)) return { merged: false, files: 0, error: "The copy's worktree could not be found or re-adopted (see the server log)." };
   try {
-    if (git("status --porcelain", copy.path)) {
-      git("add -A", copy.path);
-      commitWithFallbackIdentity(["-m", `Chat copy ${copy.branch}: changes`], copy.path);
+    if (await gitAsync("status --porcelain", copy.path)) {
+      await gitAsync("add -A", copy.path);
+      await commitWithFallbackIdentity(["-m", `Chat copy ${copy.branch}: changes`], copy.path);
     }
-    const blocked = cannotMergeYet(copy);
+    const blocked = await cannotMergeYet(copy);
     if (blocked) return { merged: false, files: 0, error: blocked };
   } catch (e) {
     return { merged: false, files: 0, error: (e as Error).message };
   }
-  const result = mergeWorktree(copy.name);
+  const result = await mergeWorktree(copy.name);
   // Merged, or the shared merge removed the worktree on a failure the checks
   // above did not foresee (the branch is kept): either way the copy is over.
   if (result.merged || !existsSync(copy.path)) store().mutate((d) => { delete d.copies[sessionId]; });
@@ -158,19 +171,19 @@ export function mergeOwnCopy(sessionId: string): MergeBackResult {
 
 /** Drop the copy without merging. Its branch is kept when it has commits the
  *  base does not. */
-export function leaveOwnCopy(sessionId: string): { left: boolean; branchKept: string | null } {
+export async function leaveOwnCopy(sessionId: string): Promise<{ left: boolean; branchKept: string | null }> {
   const copy = ownCopyOf(sessionId);
   if (!copy) return { left: false, branchKept: null };
   let unmerged = true;
   try {
-    if (existsSync(copy.path) && git("status --porcelain", copy.path)) {
-      git("add -A", copy.path);
-      commitWithFallbackIdentity(["-m", `Chat copy ${copy.branch}: changes (left unmerged)`], copy.path);
+    if (existsSync(copy.path) && await gitAsync("status --porcelain", copy.path)) {
+      await gitAsync("add -A", copy.path);
+      await commitWithFallbackIdentity(["-m", `Chat copy ${copy.branch}: changes (left unmerged)`], copy.path);
     }
-    git(["merge-base", "--is-ancestor", copy.branch, copy.baseBranch], copy.repoRoot);
+    await gitAsync(["merge-base", "--is-ancestor", copy.branch, copy.baseBranch], copy.repoRoot);
     unmerged = false;
   } catch { /* not an ancestor (or git could not say): keep the branch */ }
-  if (ensureRegistered(copy)) cleanupWorktree(copy.name);
+  if (await ensureRegistered(copy)) await cleanupWorktree(copy.name);
   store().mutate((d) => { delete d.copies[sessionId]; });
   return { left: true, branchKept: unmerged ? copy.branch : null };
 }

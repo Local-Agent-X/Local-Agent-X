@@ -163,7 +163,7 @@ function distinctMoments(pictures: string[]): number[] {
 /** Resume `saved` in `dir` the way the app does, and check where it ends. */
 async function resumeAndCheck(dir: string, saved: OrchestratorState, before: LoopEvent[], label: string, shape: Shape = SERIAL): Promise<void> {
   const at = { ...saved, projectDir: dir, planPath: join(dir, "spec", "plan.md") };
-  const run = readSavedRun(at);
+  const run = await readSavedRun(at);
   expect(run.kind, `${label}: ${run.kind === "invalid" ? run.reason : ""}`).toBe("ready");
   if (run.kind !== "ready") return;
   const resumed = await drive(dir, run.run, { shape });
@@ -233,14 +233,14 @@ describe("a build killed or paused at any step resumes to the same end", () => {
     const k = recorded.events.findIndex((e) => e.type === "chunk-start" && e.chunkNumber >= 1000);
     const dir = snapshots[k].dir + "-twice";
     cpSync(snapshots[k].dir, dir, { recursive: true });
-    const first = readSavedRun({ ...snapshots[k].state, projectDir: dir, planPath: join(dir, "spec", "plan.md") });
+    const first = await readSavedRun({ ...snapshots[k].state, projectDir: dir, planPath: join(dir, "spec", "plan.md") });
     if (first.kind !== "ready") throw new Error(first.reason);
     let again: OrchestratorState | undefined;
     const stop = new AbortController();
     const second = await drive(dir, first.run, { signal: stop.signal, at: (_i, s) => { if (s.inTreeChunk && !again) { again = structuredClone(s); stop.abort(); } } });
     expect(again?.finish?.round).toBe(1);
     const judged = (events: LoopEvent[]) => events.filter((e) => /judging the whole sealed suite/.test(e.message)).length;
-    const run = readSavedRun(again!);
+    const run = await readSavedRun(again!);
     if (run.kind !== "ready") throw new Error(run.reason);
     expect(run.run.finishProgress?.round).toBe(1);
     const third = await drive(dir, run.run);

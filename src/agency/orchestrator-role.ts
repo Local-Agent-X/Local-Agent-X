@@ -129,7 +129,7 @@ function sameDir(a: string, b: string): boolean {
  * rule does not apply (no orchestrator, the chat is the orchestrator, it
  * already has a copy, nobody else writes the folder, or it cannot be moved).
  */
-export function applyFolderRule(sessionId: string, projectFolder: string, displayName?: string): string | null {
+export async function applyFolderRule(sessionId: string, projectFolder: string, displayName?: string): Promise<string | null> {
   const place = locateInRepo(join(projectFolder, ".orchestrator"));
   if (!place || place.repoKey.startsWith("dir:")) return null;
   const role = orchestratorOf(place.repoKey);
@@ -138,7 +138,7 @@ export function applyFolderRule(sessionId: string, projectFolder: string, displa
     h.sessionId !== sessionId && h.kind === "chat" && h.state !== "recent" && sameDir(h.checkout, place.checkout)
     && h.claims.some((c) => c.source === "written"));
   if (others.length === 0) return null;
-  const started = startOwnCopy(sessionId, projectFolder);
+  const started = await startOwnCopy(sessionId, projectFolder);
   if (!started.ok) return null;
   const who = displayName ?? holdersOfSession(sessionId)[0]?.displayName ?? "A chat";
   const text = `${who} now works in its own copy (branch ${started.copy.branch}): ${others.map((o) => o.displayName).join(", ")} is writing this folder, and two agents never write one folder. It merges back when the user says so.`;

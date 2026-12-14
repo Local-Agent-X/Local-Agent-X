@@ -10,7 +10,7 @@ import { join } from "node:path";
 import { Readable } from "node:stream";
 
 const { createNamedWorktree, runAutopilotLoop } = vi.hoisted(() => ({
-  createNamedWorktree: vi.fn((name: string, branch: string) => ({ path: `/worktrees/${name}`, branch, baseBranch: "main" })),
+  createNamedWorktree: vi.fn(async (name: string, branch: string) => ({ path: `/worktrees/${name}`, branch, baseBranch: "main" })),
   runAutopilotLoop: vi.fn(async () => undefined),
 }));
 vi.mock("../agency/worktree.js", () => ({ createNamedWorktree }));

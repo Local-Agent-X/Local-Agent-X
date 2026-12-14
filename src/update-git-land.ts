@@ -84,7 +84,7 @@ export async function landGitUpdate(staged: StagedGitUpdate, repoRoot: string): 
   const mergeInfo = await getMergeBaseInfo(staged.worktree);
   if (!mergeInfo) { await dropNext(); return { ok: false, stale: true, ...ids, detail: "The prepared update's worktree is gone; it is prepared again." }; }
   prepareUpdateLanding(staged.worktreePath, mergeInfo);
-  const merge = mergeWorktree(staged.worktree);
+  const merge = await mergeWorktree(staged.worktree);
   if (!merge.merged) {
     cancelUpdateLanding(mergeInfo);
     await dropNext();

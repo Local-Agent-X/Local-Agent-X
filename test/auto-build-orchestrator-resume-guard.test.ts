@@ -183,7 +183,7 @@ describe("computeResumeWindow (AB-8)", () => {
 // ── AB-8 through the resume path ─────────────────────────────────────────
 
 describe("autoResumeOrchestrations — window clamp (AB-8)", () => {
-  it("resumes the last chunk of an older zero-based plan without rewriting it", () => {
+  it("resumes the last chunk of an older zero-based plan without rewriting it", async () => {
     const dir = seedProject({ totalChunks: 4, startingChunkOverride: 1, maxChunks: null, resumeAtChunk: 4 });
     const saved = state.read(dir)!;
     const legacy = Array.from({ length: 4 }, (_, n) => [
@@ -196,7 +196,7 @@ describe("autoResumeOrchestrations — window clamp (AB-8)", () => {
     ].join("\n")).join("\n");
     writeFileSync(saved.planPath, legacy);
     mockRegistry = [{ projectDir: dir, opId: saved.opId, sessionId: saved.sessionId, registeredAt: saved.startedAt }];
-    expect(autoResumeOrchestrations().resumed).toBe(1);
+    expect((await autoResumeOrchestrations()).resumed).toBe(1);
     expect(startSpy.mock.calls[0][0]).toMatchObject({
       startingChunk: 4,
       plan: { chunks: [{ number: 1 }, { number: 2 }, { number: 3 }, {
@@ -205,11 +205,11 @@ describe("autoResumeOrchestrations — window clamp (AB-8)", () => {
     });
     expect(readFileSync(saved.planPath, "utf8")).toBe(legacy);
   });
-  it("passes the CLAMPED maxChunks to startOrchestration, not the original", () => {
+  it("passes the CLAMPED maxChunks to startOrchestration, not the original", async () => {
     const dir = seedProject({ totalChunks: 10, startingChunkOverride: 1, maxChunks: 10, resumeAtChunk: 7 });
     mockRegistry = [{ projectDir: dir, opId: "op_seed", sessionId: "sess_seed", registeredAt: new Date().toISOString() }];
 
-    const report = autoResumeOrchestrations();
+    const report = await autoResumeOrchestrations();
 
     expect(report.resumed).toBe(1);
     expect(startSpy).toHaveBeenCalledTimes(1);
@@ -220,12 +220,12 @@ describe("autoResumeOrchestrations — window clamp (AB-8)", () => {
 
   // label-check-sol's server died in its finish checks with every chunk landed;
   // the restart marked it complete and its chat never heard (2026-11-25).
-  it("runs the build's end when every chunk landed, never a chunk past the plan", () => {
+  it("runs the build's end when every chunk landed, never a chunk past the plan", async () => {
     // All 5 chunks committed; crash left resumeAtChunk=6 (past the plan).
     const dir = seedProject({ totalChunks: 5, startingChunkOverride: 1, maxChunks: null, resumeAtChunk: 6 });
     mockRegistry = [{ projectDir: dir, opId: "op_seed", sessionId: "sess_seed", registeredAt: new Date().toISOString() }];
 
-    const report = autoResumeOrchestrations();
+    const report = await autoResumeOrchestrations();
 
     expect(report.resumed).toBe(1);
     expect(startSpy).toHaveBeenCalledTimes(1);
@@ -234,7 +234,7 @@ describe("autoResumeOrchestrations — window clamp (AB-8)", () => {
     expect(passed.landedChunks).toEqual([1, 2, 3, 4, 5]); // the loop builds none of them again
   });
 
-  it("resumes the next plan index when sparse numbering makes resumeAtChunk absent", () => {
+  it("resumes the next plan index when sparse numbering makes resumeAtChunk absent", async () => {
     const dir = seedProject({
       totalChunks: 3,
       chunkNumbers: [1, 3, 5],
@@ -246,7 +246,7 @@ describe("autoResumeOrchestrations — window clamp (AB-8)", () => {
     });
     mockRegistry = [{ projectDir: dir, opId: "op_seed", sessionId: "sess_seed", registeredAt: new Date().toISOString() }];
 
-    const report = autoResumeOrchestrations();
+    const report = await autoResumeOrchestrations();
 
     expect(report.resumed).toBe(1);
     expect(report.cleared).toBe(0);
@@ -334,12 +334,12 @@ describe("build_plan_resume — window clamp (AB-8)", () => {
 // ── AB-2 through the resume path ─────────────────────────────────────────
 
 describe("autoResumeOrchestrations — idempotency guard (AB-2)", () => {
-  it("skips (does NOT restart) a project already live in this process", () => {
+  it("skips (does NOT restart) a project already live in this process", async () => {
     const dir = seedProject({ totalChunks: 10, startingChunkOverride: 1, maxChunks: 10, resumeAtChunk: 7 });
     mockRegistry = [{ projectDir: dir, opId: "op_seed", sessionId: "sess_seed", registeredAt: new Date().toISOString() }];
     mockActive = true; // orchestration already running in-process
 
-    const report = autoResumeOrchestrations();
+    const report = await autoResumeOrchestrations();
 
     expect(startSpy).not.toHaveBeenCalled(); // pre-fix started a duplicate loop
     expect(report.skipped).toBe(1);
@@ -348,13 +348,13 @@ describe("autoResumeOrchestrations — idempotency guard (AB-2)", () => {
 });
 
 describe("autoResumeOrchestrations — deliberate halt reporting", () => {
-  it("reports a halted build as waiting and leaves it resumable", () => {
+  it("reports a halted build as waiting and leaves it resumable", async () => {
     const dir = seedProject({ totalChunks: 10, startingChunkOverride: 1, maxChunks: 10, resumeAtChunk: 7 });
     const persisted = state.read(dir)!;
     state.write(state.markHalted(persisted, 6, "phase-gate", "user review required"));
     mockRegistry = [{ projectDir: dir, opId: "op_seed", sessionId: "sess_seed", registeredAt: new Date().toISOString() }];
 
-    const report = autoResumeOrchestrations();
+    const report = await autoResumeOrchestrations();
 
     expect(startSpy).not.toHaveBeenCalled();
     expect(report.waiting).toBe(1);
@@ -397,21 +397,21 @@ describe("resumeOrchestrationsAtBoot — the worktree sweep runs first", () => {
 describe("a paused or interrupted build at restart", () => {
   const register = (dir: string) => { mockRegistry = [{ projectDir: dir, opId: "op_seed", sessionId: "sess_seed", registeredAt: new Date().toISOString() }]; };
 
-  it("a paused build waits for Resume and is not started at boot", () => {
+  it("a paused build waits for Resume and is not started at boot", async () => {
     const dir = seedProject({ totalChunks: 5, startingChunkOverride: 1, maxChunks: null, resumeAtChunk: 3 });
     state.write(state.markPaused(state.read(dir)!));
     register(dir);
-    const report = autoResumeOrchestrations();
+    const report = await autoResumeOrchestrations();
     expect(startSpy).not.toHaveBeenCalled();
     expect(report.details[0]).toMatchObject({ outcome: "waiting", reason: expect.stringContaining("paused by the owner") });
     expect(state.read(dir)?.phase).toBe("paused");
   });
 
-  it("Resume keeps a paused build's id and goes on with its finish checks where they were", () => {
+  it("Resume keeps a paused build's id and goes on with its finish checks where they were", async () => {
     const dir = seedProject({ totalChunks: 5, startingChunkOverride: 1, maxChunks: null, resumeAtChunk: 6 });
     const finish = { round: 1, fixRounds: 2, runBase: 0, fixes: [], done: [1011], open: [] };
     state.write(state.markPaused({ ...state.read(dir)!, finish }));
-    const started = startFromSavedState(state.read(dir)!, dir, "sess_seed");
+    const started = await startFromSavedState(state.read(dir)!, dir, "sess_seed");
     expect(started.kind).toBe("started");
     expect(startSpy.mock.calls[0][0]).toMatchObject({ opId: "op_seed", finishProgress: finish, landedChunks: [1, 2, 3, 4, 5] });
   });
@@ -419,20 +419,20 @@ describe("a paused or interrupted build at restart", () => {
   // A build someone else started is theirs on every start again; one they
   // resume is theirs from then on; the owner's stays the owner's. Who started
   // it is read from the data dir (build-starters.ts), never the state file.
-  it("keeps who started the build on a resume, whoever resumes it", () => {
+  it("keeps who started the build on a resume, whoever resumes it", async () => {
     const peer = { who: "other" as const, by: "Agent X on Office PC", peerId: "peer_office" };
     const app = { who: "other" as const, by: "Staff Hub on this computer" };
     const dir = seedProject({ totalChunks: 5, startingChunkOverride: 1, maxChunks: null, resumeAtChunk: 3 });
     state.write({ ...state.read(dir)!, opId: "op_peer_build" });
     keepBuildStarter(dir, "op_peer_build", peer);
-    startFromSavedState(state.read(dir)!, dir, "sess_seed");
-    startFromSavedState(state.read(dir)!, dir, "sess_seed", undefined, app);
+    await startFromSavedState(state.read(dir)!, dir, "sess_seed");
+    await startFromSavedState(state.read(dir)!, dir, "sess_seed", undefined, app);
     expect(startSpy.mock.calls[0][0]).toMatchObject({ startedBy: peer });
     expect(startSpy.mock.calls[1][0]).toMatchObject({ startedBy: peer });
     const owners = seedProject({ totalChunks: 5, startingChunkOverride: 1, maxChunks: null, resumeAtChunk: 3 });
     state.write({ ...state.read(owners)!, opId: "op_owners" });
-    startFromSavedState(state.read(owners)!, owners, "sess_seed");
-    startFromSavedState(state.read(owners)!, owners, "sess_seed", undefined, app);
+    await startFromSavedState(state.read(owners)!, owners, "sess_seed");
+    await startFromSavedState(state.read(owners)!, owners, "sess_seed", undefined, app);
     expect((startSpy.mock.calls[2][0] as { startedBy?: unknown }).startedBy).toBeUndefined();
     expect(startSpy.mock.calls[3][0]).toMatchObject({ startedBy: app });
   });
@@ -440,26 +440,26 @@ describe("a paused or interrupted build at restart", () => {
   // The state file is in the project folder, where the agent's file tools
   // write: a turn that rewrote it before a resume must not make the build the
   // owner's, and a stamp written into it names no-one.
-  it("a state file the agent rewrote neither drops nor names who started the build", () => {
+  it("a state file the agent rewrote neither drops nor names who started the build", async () => {
     const peer = { who: "other" as const, by: "Agent X on Office PC", peerId: "peer_office" };
     const dir = seedProject({ totalChunks: 5, startingChunkOverride: 1, maxChunks: null, resumeAtChunk: 3 });
     state.write({ ...state.read(dir)!, opId: "op_seed_before" });
     keepBuildStarter(dir, "op_seed_before", peer);
     state.write({ ...state.read(dir)!, opId: "op_rewritten", startedBy: undefined } as never);
-    startFromSavedState(state.read(dir)!, dir, "sess_seed");
+    await startFromSavedState(state.read(dir)!, dir, "sess_seed");
     expect(startSpy.mock.calls[0][0]).toMatchObject({ startedBy: peer });
     const owners = seedProject({ totalChunks: 5, startingChunkOverride: 1, maxChunks: null, resumeAtChunk: 3 });
     state.write({ ...state.read(owners)!, opId: "op_owners_forged", startedBy: { who: "other", by: "someone" } } as never);
-    startFromSavedState(state.read(owners)!, owners, "sess_seed");
+    await startFromSavedState(state.read(owners)!, owners, "sess_seed");
     expect((startSpy.mock.calls[1][0] as { startedBy?: unknown }).startedBy).toBeUndefined();
     // Rewritten to name another folder and another id: the folder it was read
     // from still finds who started it.
     const elsewhere = seedProject({ totalChunks: 5, startingChunkOverride: 1, maxChunks: null, resumeAtChunk: 3 });
-    startFromSavedState({ ...state.read(dir)!, projectDir: elsewhere, opId: "op_elsewhere" }, dir, "sess_seed");
+    await startFromSavedState({ ...state.read(dir)!, projectDir: elsewhere, opId: "op_elsewhere" }, dir, "sess_seed");
     expect(startSpy.mock.calls[2][0]).toMatchObject({ startedBy: peer });
   });
 
-  it("a chunk a crash left part-built in the tree goes onto its branch, with its round, before the build starts again", () => {
+  it("a chunk a crash left part-built in the tree goes onto its branch, with its round, before the build starts again", async () => {
     const dir = seedProject({ totalChunks: 5, startingChunkOverride: 1, maxChunks: null, resumeAtChunk: 3 });
     const git = (...args: string[]) => execFileSync("git", args, { cwd: dir, encoding: "utf8" }).trim();
     git("init", "-q");
@@ -472,7 +472,7 @@ describe("a paused or interrupted build at restart", () => {
     state.write({ ...state.read(dir)!, inTreeChunk: { chunk: 3, title: "Feature 3", preSha, round: 2, findings: ["cancel loses data"] } });
     register(dir);
 
-    expect(autoResumeOrchestrations().resumed).toBe(1);
+    expect((await autoResumeOrchestrations()).resumed).toBe(1);
     expect(git("status", "--porcelain")).toBe("");
     expect(git("show", "autobuild/c3:half-done.ts")).toBe("export const x = 1;");
     expect(setAsideRecordFor(dir, 3)).toMatchObject({ branch: "autobuild/c3", findings: ["cancel loses data"], round: 2 });

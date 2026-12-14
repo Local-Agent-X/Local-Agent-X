@@ -92,10 +92,10 @@ export function securitySensitiveChangedFiles(files: string[]): string[] {
  *
  * Does NOT run npm — the install lives next to the other gates.
  */
-export function isolateNodeModules(name: string): { ok: boolean; detail: string } {
+export async function isolateNodeModules(name: string): Promise<{ ok: boolean; detail: string }> {
   const wt = activeWorktrees.get(name);
   if (!wt) throw new Error(`No worktree found for ${name}`);
-  const stuck = unlinkSharedJunctions(wt.path);
+  const stuck = await unlinkSharedJunctions(wt.path);
   if (stuck.length) {
     return { ok: false, detail: `could not unlink junction(s): ${stuck.join(", ")}` };
   }
@@ -202,17 +202,17 @@ export function resetWorktree(name: string): void {
 }
 
 /** Stage everything and commit. Returns commit SHA, or null if nothing to commit. */
-export function commitInWorktree(name: string, message: string): string | null {
+export async function commitInWorktree(name: string, message: string): Promise<string | null> {
   const wt = activeWorktrees.get(name);
   if (!wt) throw new Error(`No worktree found for ${name}`);
-  const status = git(["status", "--porcelain"], wt.path);
+  const status = await gitAsync(["status", "--porcelain"], wt.path);
   if (!status) return null;
-  git(["add", "-A"], wt.path);
-  // No shell escaping needed — execFileSync passes the arg as a single argv
-  // entry. Newlines kept compact for tidy commit subjects.
+  await gitAsync(["add", "-A"], wt.path);
+  // No shell escaping needed — spawn passes the arg as a single argv entry.
+  // Newlines kept compact for tidy commit subjects.
   const compactMessage = message.replace(/\r\n/g, "\n");
-  commitWithFallbackIdentity(["-m", compactMessage], wt.path);
-  return git(["rev-parse", "HEAD"], wt.path);
+  await commitWithFallbackIdentity(["-m", compactMessage], wt.path);
+  return gitAsync(["rev-parse", "HEAD"], wt.path);
 }
 
 interface BuildOptions {

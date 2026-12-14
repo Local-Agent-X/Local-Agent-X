@@ -70,7 +70,7 @@ const reconnectHint = (channel: ChannelKind, label: string): string =>
  * setup (writeHead, heartbeat, res.end) — that stays at the route boundary.
  */
 /** The request's durable facts onto the session it addresses. */
-function applyRequestToSession(session: Session, args: RunChatTurnArgs, message: string): void {
+async function applyRequestToSession(session: Session, args: RunChatTurnArgs, message: string): Promise<void> {
   if (session.messages.length === 0) {
     // A chat the app started from another (a session offer, a collab member) was
     // named when it was made: its first message is the app's brief, not a title.
@@ -98,7 +98,7 @@ function applyRequestToSession(session: Session, args: RunChatTurnArgs, message:
   const anchor = { id: args.sessionId, mode: session.mode, projectId: session.projectId, folder: session.folder };
   try {
     const shared = sessionProjectFolder(anchor);
-    const moved = shared ? applyFolderRule(args.sessionId, shared, session.title) : null;
+    const moved = shared ? await applyFolderRule(args.sessionId, shared, session.title) : null;
     if (moved) logger.info(`[orchestrator] ${moved}`);
   } catch (e) { logger.warn(`[orchestrator] folder rule failed: ${(e as Error).message}`); }
   // A session works in its project folder (session/project-folder.ts).
@@ -223,7 +223,7 @@ export async function runChatTurn(args: RunChatTurnArgs): Promise<void> {
   // turn from history. flushSession is a no-op when nothing is pending.
   await ctx.flushSession(sessionId);
   const session = ctx.getOrCreateSession(sessionId);
-  applyRequestToSession(session, args, message);
+  await applyRequestToSession(session, args, message);
 
   let doneEmitted = false;
   let lockHeld = false;

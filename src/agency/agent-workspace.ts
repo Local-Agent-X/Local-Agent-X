@@ -24,7 +24,7 @@ import { projectRoot, setSessionWorkRoot, clearSessionWorkRoot } from "../worksp
 import { noteRunFinished } from "./finished-note.js";
 import { recordClaims } from "./work-claims.js";
 import type { SecurityLayer } from "../security/index.js";
-import { git } from "./worktree-core.js";
+import { git, gitAsync } from "./worktree-core.js";
 import { createWorktree } from "./worktree-lifecycle.js";
 
 export class AgentWorkspaceError extends Error {
@@ -114,8 +114,8 @@ function anchor(security: SecurityLayer, runSessionId: string, path: string): vo
  * then the template's own LAX worktree. Registered under the run's session id
  * — the id the delegated-shell gate checks.
  */
-export function provisionAgentWorkspace(opts: ProvisionOpts): AgentWorkspace {
-  const ws = provisionFolder(opts);
+export async function provisionAgentWorkspace(opts: ProvisionOpts): Promise<AgentWorkspace> {
+  const ws = await provisionFolder(opts);
   declareTouches(ws, opts);
   return ws;
 }
@@ -164,9 +164,9 @@ function declareTouches(ws: AgentWorkspace, opts: ProvisionOpts): void {
 /** Why a worktree of `repoRoot` could not be made, in words the spawner can act
  *  on. A repo with no commit has no HEAD to branch from — a freshly
  *  initialized project spawned before its first commit (2026-11-24). */
-export function worktreeRefusal(repoRoot: string): string {
+export async function worktreeRefusal(repoRoot: string): Promise<string> {
   let hasCommit = true;
-  try { git("rev-parse --verify HEAD", repoRoot); } catch { hasCommit = false; }
+  try { await gitAsync("rev-parse --verify HEAD", repoRoot); } catch { hasCommit = false; }
   return hasCommit
     ? `could not create an isolated worktree of ${repoRoot} (see the server log)`
     : `could not create an isolated worktree of ${repoRoot}: the repository has no commit yet, so there is nothing to branch from. Commit first, then spawn the agent again.`;
@@ -182,14 +182,14 @@ function workRootPrompt(root: string, readsBeyond: boolean): string {
   return `\n\n--- WORK FOLDER ---\nYour work folder: ${root}\nRelative paths in file tools resolve against it. For bash, cd "${root}" first. Save the files you make here.\nFiles the task names outside this folder (an image to upload, a document to read) you open where they are: what you may reach is decided when you make the call, so make it instead of assuming the file is off limits.\n--- END WORK FOLDER ---\n`;
 }
 
-function provisionFolder(opts: ProvisionOpts): AgentWorkspace {
+async function provisionFolder(opts: ProvisionOpts): Promise<AgentWorkspace> {
   const { agentId, runSessionId, security } = opts;
   if (opts.workDir) {
     const plan = planWorkDir(opts.workDir);
     if (plan.kind === "repo") {
-      const carry = carryOnFrom(plan.repoRoot, opts.continueBranch);
-      const worktree = createWorktree(agentId, plan.repoRoot, carry);
-      if (!worktree) throw new AgentWorkspaceError(worktreeRefusal(plan.repoRoot));
+      const carry = await carryOnFrom(plan.repoRoot, opts.continueBranch);
+      const worktree = await createWorktree(agentId, plan.repoRoot, carry);
+      if (!worktree) throw new AgentWorkspaceError(await worktreeRefusal(plan.repoRoot));
       const root = plan.subdir ? join(worktree.path, plan.subdir) : worktree.path;
       security.addAllowedPath(worktree.path, runSessionId);
       security.fenceToWorktree(runSessionId, { worktree: worktree.path, repoRoot: resolve(worktree.repoRoot) });
@@ -221,8 +221,8 @@ function provisionFolder(opts: ProvisionOpts): AgentWorkspace {
     };
   }
   if (opts.requiresWorktree) {
-    const carry = carryOnFrom(process.cwd(), opts.continueBranch);
-    const worktree = createWorktree(agentId, undefined, carry);
+    const carry = await carryOnFrom(process.cwd(), opts.continueBranch);
+    const worktree = await createWorktree(agentId, undefined, carry);
     if (!worktree) {
       throw new AgentWorkspaceError("could not create an isolated worktree of Local Agent X's source (is it running from a git checkout?) — without one this agent cannot run commands");
     }
@@ -251,11 +251,11 @@ function provisionFolder(opts: ProvisionOpts): AgentWorkspace {
 /** Where a worker carrying on from an earlier one starts: that worker's kept
  *  branch, which must be a worker branch of this repository. A name that is
  *  not one is refused, so the spawner hears why instead of a fresh start. */
-function carryOnFrom(repoDir: string, branch: string | undefined): { startFrom?: string } {
+async function carryOnFrom(repoDir: string, branch: string | undefined): Promise<{ startFrom?: string }> {
   if (!branch?.trim()) return {};
   const name = branch.trim().replace(/^refs\/heads\//, "");
   if (!/^agent\/[\w.-]+$/.test(name)) throw new AgentWorkspaceError(`continue_branch must be a worker's branch (agent/<id>), not ${branch}`);
-  try { git(["rev-parse", "--verify", "--quiet", `refs/heads/${name}`], repoDir); }
+  try { await gitAsync(["rev-parse", "--verify", "--quiet", `refs/heads/${name}`], repoDir); }
   catch { throw new AgentWorkspaceError(`there is no branch ${name} in ${repoDir} to carry on from`); }
   return { startFrom: `refs/heads/${name}` };
 }

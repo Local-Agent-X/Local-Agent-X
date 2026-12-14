@@ -120,11 +120,11 @@ beforeEach(() => {
   git(projectDir, "commit", "-qm", "init");
 });
 
-afterEach(() => {
+afterEach(async () => {
   delete process.env.LAX_BUILD_PREFLIGHT;
   delete process.env.LAX_SANDBOX;
   for (const name of worktreeNames()) {
-    try { cleanupWorktree(name); } catch { /* not registered */ }
+    try { await cleanupWorktree(name); } catch { /* not registered */ }
     try { rmSync(join(WORKTREE_BASE, name), { recursive: true, force: true }); } catch { /* not there */ }
   }
   try { rmSync(projectDir, { recursive: true, force: true }); } catch { /* best-effort */ }

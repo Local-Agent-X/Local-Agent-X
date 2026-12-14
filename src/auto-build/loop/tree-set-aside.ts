@@ -18,8 +18,8 @@
  */
 import type { ParsedChunk } from "../plan-parser.js";
 import type { ChunkReviewOutcome, ReviewAction } from "../chunk-review/index.js";
-import { git, commitWithFallbackIdentity } from "../../agency/worktree-core.js";
-import { resolveStaleBranchName } from "../../agency/worktree-lifecycle.js";
+import { gitAsync, commitWithFallbackIdentity } from "../../agency/worktree-core.js";
+import { resolveStaleBranchName } from "../../agency/worktree-names.js";
 import { appendHalt, recordSetAside } from "../failure-recovery.js";
 import type { SetAsideLedger } from "./set-aside.js";
 import type { EmitFn, InTreeChunk } from "./types.js";
@@ -30,20 +30,20 @@ import type { EmitFn, InTreeChunk } from "./types.js";
  * behind. Throws when git refuses a step: the work is then still in the tree
  * or on the base branch, never lost.
  */
-export function parkTreeWork(projectDir: string, chunk: Pick<ParsedChunk, "number" | "title">, preSha: string, branchBase = `autobuild/c${chunk.number}`): string | undefined {
-  if (git(["rev-parse", "--show-prefix"], projectDir) !== "") {
+export async function parkTreeWork(projectDir: string, chunk: Pick<ParsedChunk, "number" | "title">, preSha: string, branchBase = `autobuild/c${chunk.number}`): Promise<string | undefined> {
+  if (await gitAsync(["rev-parse", "--show-prefix"], projectDir) !== "") {
     throw new Error("the project is a folder inside a larger git repository, so its tree cannot be put back on its own");
   }
-  if (git(["status", "--porcelain"], projectDir)) {
-    git(["add", "-A"], projectDir);
-    commitWithFallbackIdentity(["-m", `chunk ${chunk.number} (set aside): ${chunk.title}`], projectDir);
+  if (await gitAsync(["status", "--porcelain"], projectDir)) {
+    await gitAsync(["add", "-A"], projectDir);
+    await commitWithFallbackIdentity(["-m", `chunk ${chunk.number} (set aside): ${chunk.title}`], projectDir);
   }
-  const head = git(["rev-parse", "HEAD"], projectDir);
+  const head = await gitAsync(["rev-parse", "HEAD"], projectDir);
   if (head === preSha) return undefined;
-  const branch = resolveStaleBranchName(branchBase, projectDir);
-  git(["branch", branch, head], projectDir);
+  const branch = await resolveStaleBranchName(branchBase, projectDir);
+  await gitAsync(["branch", branch, head], projectDir);
   // The branch holds the work now; only then is the base moved back off it.
-  git(["reset", "--hard", preSha], projectDir);
+  await gitAsync(["reset", "--hard", preSha], projectDir);
   return branch;
 }
 
@@ -57,13 +57,13 @@ export function parkTreeWork(projectDir: string, chunk: Pick<ParsedChunk, "numbe
  * own and the tree put back to its last commit; nothing is lost and nothing
  * unreviewed lands. Returns a line for the log, or "" when the tree was clean.
  */
-export function parkLeftoverChanges(projectDir: string): string {
+export async function parkLeftoverChanges(projectDir: string): Promise<string> {
   let dirty = "";
-  try { dirty = git(["status", "--porcelain"], projectDir); } catch { return ""; /* not a git project: nothing to keep apart */ }
+  try { dirty = await gitAsync(["status", "--porcelain"], projectDir); } catch { return ""; /* not a git project: nothing to keep apart */ }
   if (!dirty) return "";
   try {
-    const head = git(["rev-parse", "HEAD"], projectDir);
-    const branch = parkTreeWork(projectDir, { number: 0, title: "changes a stopped run left in the project" }, head, "autobuild/left-uncommitted");
+    const head = await gitAsync(["rev-parse", "HEAD"], projectDir);
+    const branch = await parkTreeWork(projectDir, { number: 0, title: "changes a stopped run left in the project" }, head, "autobuild/left-uncommitted");
     return branch ? `The project had uncommitted changes from a stopped run; they are kept on branch '${branch}' and the project is back at its last commit.` : "";
   } catch (e) {
     return `The project has uncommitted changes from a stopped run that could not be moved (${(e as Error).message.replace(/\s+/g, " ").slice(0, 200)}).`;
@@ -78,11 +78,11 @@ export function parkLeftoverChanges(projectDir: string): string {
  * the tree and the next chunk's commit took it in (label-check-sol's fix 1013,
  * 2026-11-25). Returns what it did, in a line for the log.
  */
-export function parkInTreeChunk(projectDir: string, inTree: InTreeChunk): string {
+export async function parkInTreeChunk(projectDir: string, inTree: InTreeChunk): Promise<string> {
   let branch: string | undefined;
   let note = "";
   try {
-    branch = parkTreeWork(projectDir, { number: inTree.chunk, title: inTree.title }, inTree.preSha);
+    branch = await parkTreeWork(projectDir, { number: inTree.chunk, title: inTree.title }, inTree.preSha);
   } catch (e) {
     // Its work stays in the tree, where the resumed worker finds it.
     note = ` Its work could not be moved (${(e as Error).message.replace(/\s+/g, " ").slice(0, 200)}) and is still in the project.`;
@@ -128,11 +128,11 @@ export interface TreeSetAsideInput {
  * saying why, when the work could not be parked: the caller halts, since the
  * tree still holds the unfinished chunk.
  */
-export function setChunkAsideInTree(a: TreeSetAsideInput): boolean {
+export async function setChunkAsideInTree(a: TreeSetAsideInput): Promise<boolean> {
   const { projectDir, chunk, totalChunks, emit } = a;
   let branch: string | undefined;
   try {
-    branch = parkTreeWork(projectDir, chunk, a.preSha);
+    branch = await parkTreeWork(projectDir, chunk, a.preSha);
   } catch (e) {
     emit({
       type: "review-result", chunkNumber: chunk.number, totalChunks,

@@ -42,18 +42,18 @@ beforeEach(() => {
   g(repo, "commit", "-qm", "init");
 });
 
-afterEach(() => {
+afterEach(async () => {
   delete process.env.LAX_SANDBOX;
   for (const name of NAMES) {
-    try { cleanupWorktree(name); } catch { /* already merged or cleaned */ }
+    try { await cleanupWorktree(name); } catch { /* already merged or cleaned */ }
     activeWorktrees.delete(name);
   }
   rmSync(repo, { recursive: true, force: true });
 });
 
 /** A chunk's work in its own worktree: its module, its ARCHITECTURE.md row, its regenerated map. */
-function buildChunk(n: number, extra: (wt: string) => void = () => {}): string {
-  const wt = createNamedWorktree(`sfm-chunk-${n}`, `autobuild/c${n}`, repo, `run:${n}`);
+async function buildChunk(n: number, extra: (wt: string) => void = () => {}): Promise<string> {
+  const wt = await createNamedWorktree(`sfm-chunk-${n}`, `autobuild/c${n}`, repo, `run:${n}`);
   if (!wt) throw new Error("no worktree");
   writeFileSync(join(wt.path, "src", `chunk${n}.ts`), `export const chunk = ${n};\n`);
   writeFileSync(join(wt.path, "ARCHITECTURE.md"), `${ARCH.trimEnd()}\n| \`src/chunk${n}\` | chunk ${n}'s part |\n`);
@@ -63,14 +63,14 @@ function buildChunk(n: number, extra: (wt: string) => void = () => {}): string {
 }
 
 describe("merging two chunks that both edited the shared project files", () => {
-  it("lands both: ARCHITECTURE.md keeps both rows, and the map is marked for regenerating", () => {
-    buildChunk(4);
-    buildChunk(5);
+  it("lands both: ARCHITECTURE.md keeps both rows, and the map is marked for regenerating", async () => {
+    await buildChunk(4);
+    await buildChunk(5);
     const shared = createSharedFileMerge();
 
-    expect(mergeWorktree("sfm-chunk-4", { resolveConflicts: shared.resolver })).toMatchObject({ merged: true });
+    expect(await mergeWorktree("sfm-chunk-4", { resolveConflicts: shared.resolver })).toMatchObject({ merged: true });
     expect(shared.mapIsStale()).toBe(false); // the first merge conflicts with nothing
-    const second = mergeWorktree("sfm-chunk-5", { resolveConflicts: shared.resolver });
+    const second = await mergeWorktree("sfm-chunk-5", { resolveConflicts: shared.resolver });
 
     expect(second).toMatchObject({ merged: true });
     expect(existsSync(join(repo, "src", "chunk4.ts")) && existsSync(join(repo, "src", "chunk5.ts"))).toBe(true);
@@ -87,11 +87,11 @@ describe("merging two chunks that both edited the shared project files", () => {
     expect(g(repo, "status", "--porcelain")).toBe("");
   });
 
-  it("without the rule the second merge is refused, the base is as the first left it, and the branch is kept", () => {
-    buildChunk(4);
-    buildChunk(5);
-    mergeWorktree("sfm-chunk-4");
-    const second = mergeWorktree("sfm-chunk-5");
+  it("without the rule the second merge is refused, the base is as the first left it, and the branch is kept", async () => {
+    await buildChunk(4);
+    await buildChunk(5);
+    await mergeWorktree("sfm-chunk-4");
+    const second = await mergeWorktree("sfm-chunk-5");
 
     expect(second.merged).toBe(false);
     expect(second.error).toContain("autobuild/c5");
@@ -100,12 +100,12 @@ describe("merging two chunks that both edited the shared project files", () => {
     expect(g(repo, "branch", "--list", "autobuild/c5")).toContain("autobuild/c5");
   });
 
-  it("never settles a conflict in code, even alongside the shared files", () => {
-    buildChunk(4, (wt) => writeFileSync(join(wt, "src", "shared.ts"), "export const limit = 4;\n"));
-    buildChunk(5, (wt) => writeFileSync(join(wt, "src", "shared.ts"), "export const limit = 5;\n"));
+  it("never settles a conflict in code, even alongside the shared files", async () => {
+    await buildChunk(4, (wt) => writeFileSync(join(wt, "src", "shared.ts"), "export const limit = 4;\n"));
+    await buildChunk(5, (wt) => writeFileSync(join(wt, "src", "shared.ts"), "export const limit = 5;\n"));
     const shared = createSharedFileMerge();
-    mergeWorktree("sfm-chunk-4", { resolveConflicts: shared.resolver });
-    const second = mergeWorktree("sfm-chunk-5", { resolveConflicts: shared.resolver });
+    await mergeWorktree("sfm-chunk-4", { resolveConflicts: shared.resolver });
+    const second = await mergeWorktree("sfm-chunk-5", { resolveConflicts: shared.resolver });
 
     expect(second.merged).toBe(false);
     expect(read("src/shared.ts")).toBe("export const limit = 4;\n");
@@ -142,16 +142,16 @@ describe("merging two chunks that both edited the shared project files", () => {
     expect(g(repo, "status", "--porcelain")).toBe("");
   });
 
-  it("leaves a map conflict alone in a project that has no map script to generate it again", () => {
+  it("leaves a map conflict alone in a project that has no map script to generate it again", async () => {
     rmSync(join(repo, MAP_SCRIPT));
     g(repo, "add", "-A");
     g(repo, "commit", "-qm", "no kit");
-    buildChunk(4);
-    buildChunk(5);
+    await buildChunk(4);
+    await buildChunk(5);
     const shared = createSharedFileMerge();
-    mergeWorktree("sfm-chunk-4", { resolveConflicts: shared.resolver });
+    await mergeWorktree("sfm-chunk-4", { resolveConflicts: shared.resolver });
 
-    expect(mergeWorktree("sfm-chunk-5", { resolveConflicts: shared.resolver }).merged).toBe(false);
+    expect((await mergeWorktree("sfm-chunk-5", { resolveConflicts: shared.resolver })).merged).toBe(false);
     expect(shared.mapIsStale()).toBe(false);
   });
 });
@@ -175,14 +175,14 @@ describe("merging two chunks that each added a package", () => {
     g(repo, "commit", "-qm", "a manifest");
   });
 
-  it("lands both: package.json names both packages in order, and the lockfile waits to be written again", () => {
-    buildChunk(4, addPackage("firebase"));
-    buildChunk(5, addPackage("expo-camera"));
+  it("lands both: package.json names both packages in order, and the lockfile waits to be written again", async () => {
+    await buildChunk(4, addPackage("firebase"));
+    await buildChunk(5, addPackage("expo-camera"));
     const shared = createSharedFileMerge();
-    mergeWorktree("sfm-chunk-4", { resolveConflicts: shared.resolver });
+    await mergeWorktree("sfm-chunk-4", { resolveConflicts: shared.resolver });
     expect(shared.staleLockfiles()).toEqual([]);
 
-    expect(mergeWorktree("sfm-chunk-5", { resolveConflicts: shared.resolver })).toMatchObject({ merged: true });
+    expect(await mergeWorktree("sfm-chunk-5", { resolveConflicts: shared.resolver })).toMatchObject({ merged: true });
     expect(read("package.json")).toBe(manifest({ "expo-camera": "^1.0.0", firebase: "^1.0.0", react: "^19.0.0" }));
     // The lockfile is the base's copy, whole: valid JSON for npm to write again from the manifest.
     expect(read("package-lock.json")).toBe(lock(["firebase", "react"]));
@@ -190,13 +190,13 @@ describe("merging two chunks that each added a package", () => {
     expect(g(repo, "status", "--porcelain")).toBe("");
   });
 
-  it("two chunks that want different versions of one package still conflict: that is a decision", () => {
-    buildChunk(4, addPackage("firebase", "^11.0.0"));
-    buildChunk(5, addPackage("firebase", "^12.0.0"));
+  it("two chunks that want different versions of one package still conflict: that is a decision", async () => {
+    await buildChunk(4, addPackage("firebase", "^11.0.0"));
+    await buildChunk(5, addPackage("firebase", "^12.0.0"));
     const shared = createSharedFileMerge();
-    mergeWorktree("sfm-chunk-4", { resolveConflicts: shared.resolver });
+    await mergeWorktree("sfm-chunk-4", { resolveConflicts: shared.resolver });
 
-    expect(mergeWorktree("sfm-chunk-5", { resolveConflicts: shared.resolver }).merged).toBe(false);
+    expect((await mergeWorktree("sfm-chunk-5", { resolveConflicts: shared.resolver })).merged).toBe(false);
     expect(read("package.json")).toBe(manifest({ firebase: "^11.0.0", react: "^19.0.0" }));
     expect(shared.staleLockfiles()).toEqual([]);
     expect(shared.mapIsStale()).toBe(false);

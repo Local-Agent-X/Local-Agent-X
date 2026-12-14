@@ -137,17 +137,17 @@ export function worktreeRemoveArgs(path: string): string[] {
  * of such a file stages nothing and records its new size. A file whose
  * content really changed is left exactly as it is.
  */
-export function reRecordUnchangedFiles(cwd: string): void {
-  const listed = git(["diff-index", "--name-only", "-z", "HEAD"], cwd).split("\0").filter(Boolean);
+export async function reRecordUnchangedFiles(cwd: string): Promise<void> {
+  const listed = (await gitAsync(["diff-index", "--name-only", "-z", "HEAD"], cwd)).split("\0").filter(Boolean);
   if (listed.length === 0) return;
-  const real = new Set(git(["diff", "--name-only", "-z", "--no-ext-diff", "HEAD"], cwd).split("\0").filter(Boolean));
+  const real = new Set((await gitAsync(["diff", "--name-only", "-z", "--no-ext-diff", "HEAD"], cwd)).split("\0").filter(Boolean));
   const unchanged = listed.filter((f) => !real.has(f));
-  if (unchanged.length > 0) git(["add", "--", ...unchanged], cwd);
+  if (unchanged.length > 0) await gitAsync(["add", "--", ...unchanged], cwd);
 }
 
 /** The branch a request named, or the `<branch>-N` createNamedWorktree cut in
  *  its place when an unmerged leftover held the name (resolveStaleBranchName in
- *  worktree-lifecycle.ts): a crashed run that had side-stepped to
+ *  worktree-names.ts): a crashed run that had side-stepped to
  *  `autobuild/c3-14` is the same run's worktree when it asks for `autobuild/c3`
  *  again (claimRecoveredWorktree, which still requires the run id to match). */
 export function sameBranchFamily(kept: string, requested: string): boolean {
@@ -208,26 +208,26 @@ export function git(args: string[] | string, cwd: string): string {
  * chunk's branch up to date had none, so two reviewed chunks of a parallel
  * build could not land once an earlier one had (2026-11-26).
  */
-export function gitWritingCommit(args: string[], cwd: string): string {
+export async function gitWritingCommit(args: string[], cwd: string): Promise<string> {
   try {
-    return git(args, cwd);
+    return await gitAsync(args, cwd);
   } catch (e) {
     if (!isNoGitIdentity((e as Error).message)) throw e;
-    return git([...HARNESS_COMMIT_IDENTITY, ...args], cwd);
+    return gitAsync([...HARNESS_COMMIT_IDENTITY, ...args], cwd);
   }
 }
 
 /** `git commit` in `cwd`, under the repo's identity or the harness's own. */
-export function commitWithFallbackIdentity(commitArgs: string[], cwd: string): string {
+export function commitWithFallbackIdentity(commitArgs: string[], cwd: string): Promise<string> {
   return gitWritingCommit(["commit", ...commitArgs], cwd);
 }
 
 /** Commit whatever agent `agentId` left uncommitted in its worktree at `cwd`,
  *  so a merge or a review reads all of its work. */
-export function commitPendingWork(agentId: string, cwd: string): void {
-  if (!git("status --porcelain", cwd)) return;
-  git("add -A", cwd);
-  commitWithFallbackIdentity(["-m", `Agent ${agentId}: automated changes`], cwd);
+export async function commitPendingWork(agentId: string, cwd: string): Promise<void> {
+  if (!await gitAsync("status --porcelain", cwd)) return;
+  await gitAsync("add -A", cwd);
+  await commitWithFallbackIdentity(["-m", `Agent ${agentId}: automated changes`], cwd);
 }
 
 /**
@@ -238,9 +238,10 @@ export function commitPendingWork(agentId: string, cwd: string): void {
  * The sync form runs many invocations back to back (status → rev-parse → diff
  * → …) with nothing between them, so the server stops answering for the sum of
  * every git call in the sequence. The merge-delta readers (files, diff, base
- * info) run on this; {@link git} stays for the worktree modules that are still
- * synchronous — lifecycle, junctions, boot-sweep, recovery, and the
- * worktree-state readers whose callers cannot yet await.
+ * info), the worktree lifecycle (create, merge, cleanup) and every commit run
+ * on this; {@link git} stays for the modules that are still synchronous —
+ * boot-sweep, the ownership records in recovery, and the worktree-state
+ * readers whose callers cannot yet await.
  */
 export function gitAsync(args: string[] | string, cwd: string): Promise<string> {
   const argv = toArgv(args);

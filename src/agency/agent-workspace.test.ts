@@ -78,7 +78,7 @@ describe("provisionAgentWorkspace — a spawned agent can run commands where it 
 
   // Live failure: a release worker sent to another repo got no worktree (the
   // only kind made was of LAX's own checkout) and every command was denied.
-  it("a git repo gets its own worktree, registered under the run's session", () => {
+  it("a git repo gets its own worktree, registered under the run's session", async () => {
     const repo = gitRepo(join(BASE, "release-repo"));
     const sec = new SecurityLayer(roots.workspace, "common");
     const session = "agent-run-repo";
@@ -87,7 +87,7 @@ describe("provisionAgentWorkspace — a spawned agent can run commands where it 
     // The worktree lands under the shared system temp base, so a fixed id left
     // there by a killed run would block every later run's `git worktree add`.
     const agentId = `ws-test-repo-${randomBytes(4).toString("hex")}`;
-    const ws = provisionAgentWorkspace({ agentId, runSessionId: session, security: sec, requiresWorktree: false, workDir: join(repo, "app") });
+    const ws = await provisionAgentWorkspace({ agentId, runSessionId: session, security: sec, requiresWorktree: false, workDir: join(repo, "app") });
     try {
       expect(ws.worktree).not.toBeNull();
       expect(ws.workRoot).toBe(join(ws.worktree!.path, "app"));
@@ -95,7 +95,7 @@ describe("provisionAgentWorkspace — a spawned agent can run commands where it 
       expect(bash(sec, session).allowed).toBe(true);
     } finally {
       releaseAgentWorkspace(ws, sec, session);
-      cleanupWorktree(agentId);
+      await cleanupWorktree(agentId);
     }
     expect(sessionWorkRootOf(session)).toBeUndefined();
     expect(bash(sec, session).allowed).toBe(false);
@@ -104,22 +104,22 @@ describe("provisionAgentWorkspace — a spawned agent can run commands where it 
   // A worker carrying on from one that was cancelled, failed or interrupted
   // starts from its kept branch and is told so; a name that is not a worker
   // branch of the repo is refused, never a silent fresh start.
-  it("a run carrying on from a kept worker branch starts with its commits, and only from one", () => {
+  it("a run carrying on from a kept worker branch starts with its commits, and only from one", async () => {
     const repo = gitRepo(join(BASE, "carry-repo"));
     execFileSync("git", ["branch", "agent/field-agent-old"], { cwd: repo, stdio: "ignore" });
     const sec = new SecurityLayer(roots.workspace, "unrestricted");
     const session = "agent-run-carry";
     const agentId = `ws-test-carry-${randomBytes(4).toString("hex")}`;
-    expect(() => provisionAgentWorkspace({ agentId, runSessionId: session, security: sec, requiresWorktree: false, workDir: repo, continueBranch: "main" }))
-      .toThrow(AgentWorkspaceError);
-    expect(() => provisionAgentWorkspace({ agentId, runSessionId: session, security: sec, requiresWorktree: false, workDir: repo, continueBranch: "agent/field-agent-gone" }))
-      .toThrow(/no branch agent\/field-agent-gone/);
-    const ws = provisionAgentWorkspace({ agentId, runSessionId: session, security: sec, requiresWorktree: false, workDir: repo, continueBranch: "agent/field-agent-old" });
+    await expect(provisionAgentWorkspace({ agentId, runSessionId: session, security: sec, requiresWorktree: false, workDir: repo, continueBranch: "main" }))
+      .rejects.toThrow(AgentWorkspaceError);
+    await expect(provisionAgentWorkspace({ agentId, runSessionId: session, security: sec, requiresWorktree: false, workDir: repo, continueBranch: "agent/field-agent-gone" }))
+      .rejects.toThrow(/no branch agent\/field-agent-gone/);
+    const ws = await provisionAgentWorkspace({ agentId, runSessionId: session, security: sec, requiresWorktree: false, workDir: repo, continueBranch: "agent/field-agent-old" });
     try {
       expect(ws.promptBlock).toContain("carries on from agent/field-agent-old");
     } finally {
       releaseAgentWorkspace(ws, sec, session);
-      cleanupWorktree(agentId);
+      await cleanupWorktree(agentId);
     }
   });
 
@@ -127,12 +127,12 @@ describe("provisionAgentWorkspace — a spawned agent can run commands where it 
   // absolute path, a cd or a git -C wrote straight into the user's checkout
   // (audit 2026-10-25). The fence refuses that and survives into a forked
   // worker through the persisted runtime surface.
-  it("a git repo's worktree fences the repo it was cut from: read it, change only the worktree", () => {
+  it("a git repo's worktree fences the repo it was cut from: read it, change only the worktree", async () => {
     const repo = gitRepo(join(BASE, "fenced-repo"));
     const sec = new SecurityLayer(roots.workspace, "unrestricted");
     const session = "agent-run-fenced";
     const agentId = `ws-test-fence-${randomBytes(4).toString("hex")}`;
-    const ws = provisionAgentWorkspace({ agentId, runSessionId: session, security: sec, requiresWorktree: false, workDir: repo });
+    const ws = await provisionAgentWorkspace({ agentId, runSessionId: session, security: sec, requiresWorktree: false, workDir: repo });
     const call = (layer: SecurityLayer, toolName: string, args: Record<string, unknown>) =>
       layer.evaluate({ toolName, args, sessionId: session, callContext: "delegated" });
     try {
@@ -153,7 +153,7 @@ describe("provisionAgentWorkspace — a spawned agent can run commands where it 
       expect(call(resumed, "write", { path: join(repo, "README.md"), content: "y\n" }).allowed).toBe(false);
     } finally {
       releaseAgentWorkspace(ws, sec, session);
-      cleanupWorktree(agentId);
+      await cleanupWorktree(agentId);
     }
     expect(sec.fenceOf(session)).toBeUndefined();
   });
@@ -161,13 +161,13 @@ describe("provisionAgentWorkspace — a spawned agent can run commands where it 
   // The auto-build chunk skeptic: it writes throwaway probe tests and must not
   // change the code it reviews (label-check, 2026-11-23: with no write at all it
   // could only trace the code by hand).
-  it("a work root with writesOnlyUnder: the file tools write only there, the shell still runs the project's tests", () => {
+  it("a work root with writesOnlyUnder: the file tools write only there, the shell still runs the project's tests", async () => {
     const project = join(BASE, "reviewed-project");
     mkdirSync(join(project, "src"), { recursive: true });
     const probes = join(project, ".skeptic");
     const sec = new SecurityLayer(roots.workspace, "common");
     const session = "agent-run-skeptic";
-    const ws = provisionAgentWorkspace({ agentId: "ws-test-skeptic", runSessionId: session, security: sec, requiresWorktree: false, workRoot: project, writesOnlyUnder: probes });
+    const ws = await provisionAgentWorkspace({ agentId: "ws-test-skeptic", runSessionId: session, security: sec, requiresWorktree: false, workRoot: project, writesOnlyUnder: probes });
     const call = (toolName: string, args: Record<string, unknown>) => sec.evaluate({ toolName, args, sessionId: session, callContext: "delegated" });
     try {
       expect(existsSync(probes)).toBe(true);
@@ -186,7 +186,7 @@ describe("provisionAgentWorkspace — a spawned agent can run commands where it 
   // A scheduled job's folder is where it saves, not a fence on what it reads:
   // the prompt says so, and the gate agrees for a file its task names elsewhere
   // in the workspace. Without the option a work root keeps its strict wording.
-  it("a work root the run may read beyond: told to save there and open named files where they are", () => {
+  it("a work root the run may read beyond: told to save there and open named files where they are", async () => {
     const mission = join(roots.workspace, "missions", "insta-grid-day-5");
     const elsewhere = join(roots.workspace, "insta-closing-grid");
     mkdirSync(mission, { recursive: true });
@@ -195,7 +195,7 @@ describe("provisionAgentWorkspace — a spawned agent can run commands where it 
     writeFileSync(image, "png");
     const sec = new SecurityLayer(roots.workspace, "common");
     const session = "cron-job-reads-beyond";
-    const ws = provisionAgentWorkspace({ agentId: "cron-job", runSessionId: session, security: sec, requiresWorktree: false, workRoot: mission, readsBeyondWorkRoot: true });
+    const ws = await provisionAgentWorkspace({ agentId: "cron-job", runSessionId: session, security: sec, requiresWorktree: false, workRoot: mission, readsBeyondWorkRoot: true });
     try {
       expect(ws.promptBlock).toContain(`Your work folder: ${mission.replace(/\\/g, "/")}`);
       expect(ws.promptBlock).toContain("Save the files you make here.");
@@ -204,25 +204,25 @@ describe("provisionAgentWorkspace — a spawned agent can run commands where it 
     } finally {
       releaseAgentWorkspace(ws, sec, session);
     }
-    const strict = provisionAgentWorkspace({ agentId: "worker", runSessionId: "agent-run-strict", security: sec, requiresWorktree: false, workRoot: mission });
+    const strict = await provisionAgentWorkspace({ agentId: "worker", runSessionId: "agent-run-strict", security: sec, requiresWorktree: false, workRoot: mission });
     expect(strict.promptBlock).toContain("Do not read or write anywhere else");
     releaseAgentWorkspace(strict, sec, "agent-run-strict");
   });
 
-  it("a plain folder becomes the run's scoped work root", () => {
+  it("a plain folder becomes the run's scoped work root", async () => {
     const dir = join(BASE, "plain-run");
     mkdirSync(dir);
     const sec = new SecurityLayer(roots.workspace, "common");
-    const ws = provisionAgentWorkspace({ agentId: "ws-test-folder", runSessionId: "agent-run-folder", security: sec, requiresWorktree: false, workDir: dir });
+    const ws = await provisionAgentWorkspace({ agentId: "ws-test-folder", runSessionId: "agent-run-folder", security: sec, requiresWorktree: false, workDir: dir });
     expect(ws).toMatchObject({ worktree: null, workRoot: dir });
     expect(bash(sec, "agent-run-folder").allowed).toBe(true);
     releaseAgentWorkspace(ws, sec, "agent-run-folder");
   });
 
-  it("no folder named: a scratch folder of the run's own, where bash runs; removed when left empty, kept when written to", () => {
+  it("no folder named: a scratch folder of the run's own, where bash runs; removed when left empty, kept when written to", async () => {
     const sec = new SecurityLayer(roots.workspace, "common");
     const session = "agent-run-scratch";
-    const ws = provisionAgentWorkspace({ agentId: "ws-test-scratch", runSessionId: session, security: sec, requiresWorktree: false, workspace: roots.workspace });
+    const ws = await provisionAgentWorkspace({ agentId: "ws-test-scratch", runSessionId: session, security: sec, requiresWorktree: false, workspace: roots.workspace });
     expect(ws.workRoot).toBe(join(roots.workspace, "agents", "ws-test-scratch"));
     expect(existsSync(ws.workRoot!)).toBe(true);
     expect(sessionWorkRootOf(session)).toBe(realpathSync(ws.workRoot!));
@@ -232,26 +232,26 @@ describe("provisionAgentWorkspace — a spawned agent can run commands where it 
     expect(existsSync(ws.workRoot!)).toBe(false);
     expect(bash(sec, session).allowed).toBe(false);
 
-    const kept = provisionAgentWorkspace({ agentId: "ws-test-scratch-kept", runSessionId: "agent-run-scratch-kept", security: sec, requiresWorktree: false, workspace: roots.workspace });
+    const kept = await provisionAgentWorkspace({ agentId: "ws-test-scratch-kept", runSessionId: "agent-run-scratch-kept", security: sec, requiresWorktree: false, workspace: roots.workspace });
     writeFileSync(join(kept.workRoot!, "notes.md"), "found it");
     releaseAgentWorkspace(kept, sec, "agent-run-scratch-kept");
     expect(existsSync(join(kept.workRoot!, "notes.md"))).toBe(true);
   });
 
-  it("refuses a folder it can't isolate before the run starts", () => {
+  it("refuses a folder it can't isolate before the run starts", async () => {
     const sec = new SecurityLayer(roots.workspace, "common");
-    expect(() => provisionAgentWorkspace({ agentId: "ws-test-bad", runSessionId: "agent-run-bad", security: sec, requiresWorktree: false, workDir: "/" }))
-      .toThrow(/filesystem root/);
+    await expect(provisionAgentWorkspace({ agentId: "ws-test-bad", runSessionId: "agent-run-bad", security: sec, requiresWorktree: false, workDir: "/" }))
+      .rejects.toThrow(/filesystem root/);
   });
 
   // A project initialized but not yet committed has no HEAD to branch from;
   // the refusal said only "(see the server log)", which the spawner can't read.
-  it("a repo with no commit yet is refused with the reason and what to do", () => {
+  it("a repo with no commit yet is refused with the reason and what to do", async () => {
     const dir = join(roots.workspace, "uncommitted");
     mkdirSync(dir, { recursive: true });
     execFileSync("git", ["init", "-q"], { cwd: dir, stdio: "ignore" });
     const sec = new SecurityLayer(roots.workspace, "common");
-    expect(() => provisionAgentWorkspace({ agentId: "ws-test-nocommit", runSessionId: "agent-run-nocommit", security: sec, requiresWorktree: false, workDir: dir }))
-      .toThrow(/no commit yet.*Commit first/);
+    await expect(provisionAgentWorkspace({ agentId: "ws-test-nocommit", runSessionId: "agent-run-nocommit", security: sec, requiresWorktree: false, workDir: dir }))
+      .rejects.toThrow(/no commit yet.*Commit first/);
   });
 });

@@ -143,7 +143,7 @@ export function registerCronRunner(deps: CronRunnerDeps): void {
     const cronTools = prepared.tools.filter(t => !deniedInContext(t.name, "cron"));
     const missionDir = missionFolder(config.workspace, jobMeta?.name, jobId);
     mkdirSync(missionDir, { recursive: true });
-    const workspace = provisionAgentWorkspace({
+    const workspace = await provisionAgentWorkspace({
       agentId: `cron-${jobId}`, runSessionId: sessionId, security: cronSecurity, requiresWorktree: false, workRoot: missionDir, readsBeyondWorkRoot: true,
     });
     let result;

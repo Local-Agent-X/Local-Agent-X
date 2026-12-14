@@ -60,13 +60,13 @@ describe("carry-over of a set-aside chunk", () => {
     expect(carryOverFor(dir, 3)).toBeNull();
   });
 
-  it("merges the kept work into the new run's worktree, so the worker starts from it", () => {
+  it("merges the kept work into the new run's worktree, so the worker starts from it", async () => {
     const dir = project();
     recordSetAside(dir, 3, "autobuild/c3-6", "The skeptic broke it: `4 : 1`.");
     const carry = carryOverFor(dir, 3)!;
     expect(carry.branch).toBe("autobuild/c3-6");
     const wt = freshWorktree(dir, "c3-7");
-    expect(mergeCarriedWork(wt, carry.branch!).merged).toBe(true);
+    expect((await mergeCarriedWork(wt, carry.branch!)).merged).toBe(true);
     expect(readFileSync(join(wt, "match.ts"), "utf8")).toContain("ratio spacing fix");
 
     const brief = carryOverBrief(carry, true);
@@ -80,13 +80,13 @@ describe("carry-over of a set-aside chunk", () => {
   // built a second time on every resume: three reviewed chunks of one build in
   // a day (label-check-grok, 2026-11-26). The work is in the tree, with the
   // conflict for the worker to combine.
-  it("when the kept work conflicts with what landed since, both sides are left in the tree for the worker to combine", () => {
+  it("when the kept work conflicts with what landed since, both sides are left in the tree for the worker to combine", async () => {
     const dir = project();
     writeFileSync(join(dir, "match.ts"), "export const rule = 'rewritten on main';\n");
     commit(dir, "main moved");
     recordSetAside(dir, 3, "autobuild/c3-6", "The skeptic broke it: `4 : 1`.");
     const wt = freshWorktree(dir, "c3-8");
-    const merge = mergeCarriedWork(wt, "autobuild/c3-6");
+    const merge = await mergeCarriedWork(wt, "autobuild/c3-6");
     expect(merge.merged).toBe(false);
     expect(merge.conflicted).toEqual(["match.ts"]);
     const text = readFileSync(join(wt, "match.ts"), "utf8");
@@ -114,16 +114,16 @@ describe("carry-over of a set-aside chunk", () => {
   // committed. The resumed run's merge was refused ("You have not concluded
   // your merge"), read as "no longer merges", and `merge --abort` threw the
   // combined tree away: chunk 6 was built from nothing (Shop Helper, 2026-11-29).
-  it("a merge an earlier attempt left open is kept: committed once combined, left for the worker while conflicts remain", () => {
+  it("a merge an earlier attempt left open is kept: committed once combined, left for the worker while conflicts remain", async () => {
     const dir = project();
     writeFileSync(join(dir, "match.ts"), "export const rule = 'rewritten on main';\n");
     commit(dir, "main moved");
     recordSetAside(dir, 3, "autobuild/c3-6", "The skeptic broke it: `4 : 1`.");
     const wt = freshWorktree(dir, "c3-10");
-    expect(mergeCarriedWork(wt, "autobuild/c3-6").conflicted).toEqual(["match.ts"]);
+    expect((await mergeCarriedWork(wt, "autobuild/c3-6")).conflicted).toEqual(["match.ts"]);
 
     // Still open with its conflict: left as it is, not aborted.
-    const again = mergeCarriedWork(wt, "autobuild/c3-6");
+    const again = await mergeCarriedWork(wt, "autobuild/c3-6");
     expect(again).toMatchObject({ merged: false, conflicted: ["match.ts"] });
     expect(git(["status", "--porcelain"], wt)).toBe("UU match.ts");
 
@@ -132,7 +132,7 @@ describe("carry-over of a set-aside chunk", () => {
     writeFileSync(join(wt, "match.ts"), "export const rule = 'rewritten on main'; // ratio spacing fix\n");
     writeFileSync(join(wt, "added.ts"), "export const extra = 1;\n");
     expect(git(["status", "--porcelain"], wt)).toContain("UU match.ts");
-    const resumed = mergeCarriedWork(wt, "autobuild/c3-6");
+    const resumed = await mergeCarriedWork(wt, "autobuild/c3-6");
     expect(resumed.merged).toBe(true);
     expect(readFileSync(join(wt, "match.ts"), "utf8")).toContain("ratio spacing fix");
     expect(readFileSync(join(wt, "added.ts"), "utf8")).toContain("extra");
@@ -160,11 +160,11 @@ describe("carry-over of a set-aside chunk", () => {
     expect(carryOverFor(old, 3)).toMatchObject({ findings: ["The skeptic broke it: `4 : 1`."], parkedOn: question });
   });
 
-  it("a kept branch that fails to merge for another reason is dropped and the chunk starts fresh", () => {
+  it("a kept branch that fails to merge for another reason is dropped and the chunk starts fresh", async () => {
     const dir = project();
     recordSetAside(dir, 3, "autobuild/c3-6", "The skeptic broke it: `4 : 1`.");
     const wt = freshWorktree(dir, "c3-9");
-    const merge = mergeCarriedWork(wt, "autobuild/no-such-branch");
+    const merge = await mergeCarriedWork(wt, "autobuild/no-such-branch");
     expect(merge.merged).toBe(false);
     expect(merge.conflicted).toBeUndefined();
     expect(git(["status", "--porcelain"], wt)).toBe("");
@@ -237,14 +237,14 @@ describe("carry-over over files the chunk's earlier attempt left untracked", () 
     return dir;
   }
 
-  it("takes the kept work: identical leftovers are dropped, a differing one is saved inside .git, and nothing is rebuilt", () => {
+  it("takes the kept work: identical leftovers are dropped, a differing one is saved inside .git, and nothing is rebuilt", async () => {
     const dir = withAddedFiles();
     const wt = freshWorktree(dir, "c3-10");
     mkdirSync(join(wt, "src", "meds"), { recursive: true });
     writeFileSync(join(wt, "src", "meds", "realm-add.ts"), "export const add = 2;\n");
     writeFileSync(join(wt, "src", "meds", "probe.ts"), "export const probe = 'half-written';\n");
 
-    const merge = mergeCarriedWork(wt, "autobuild/c3-6");
+    const merge = await mergeCarriedWork(wt, "autobuild/c3-6");
     expect(merge.merged).toBe(true);
     expect(merge.displaced?.sort()).toEqual(["src/meds/probe.ts", "src/meds/realm-add.ts"]);
     expect(readFileSync(join(wt, "src", "meds", "probe.ts"), "utf8").trimEnd()).toBe("export const probe = 'kept';");
@@ -258,11 +258,11 @@ describe("carry-over over files the chunk's earlier attempt left untracked", () 
     expect(existsSync(join(gitDir, "lax-displaced", saved[0], "src", "meds", "realm-add.ts"))).toBe(false);
   });
 
-  it("an untracked file the branch does not have is left as it was", () => {
+  it("an untracked file the branch does not have is left as it was", async () => {
     const dir = withAddedFiles();
     const wt = freshWorktree(dir, "c3-11");
     writeFileSync(join(wt, "notes.txt"), "mine");
-    expect(mergeCarriedWork(wt, "autobuild/c3-6").merged).toBe(true);
+    expect((await mergeCarriedWork(wt, "autobuild/c3-6")).merged).toBe(true);
     expect(readFileSync(join(wt, "notes.txt"), "utf8")).toBe("mine");
   });
 });

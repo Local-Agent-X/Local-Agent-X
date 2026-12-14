@@ -14,7 +14,7 @@
  * merge.
  */
 import { join } from "node:path";
-import { git } from "./worktree-core.js";
+import { gitAsync } from "./worktree-core.js";
 import { locateInRepo } from "./repo-locate.js";
 import { liveHolders, type HolderView } from "./work-claims.js";
 import { notesSince, postNote } from "./handover-notes.js";
@@ -65,11 +65,11 @@ function mergedBy(repoKey: string, path: string, notMe: string | undefined): str
 }
 
 /** Overlaps of the branch's changes with the base's and with live agents'. */
-export function findMergeOverlaps(f: MergeFacts): { changed: string[]; overlaps: MergeOverlap[] } {
+export async function findMergeOverlaps(f: MergeFacts): Promise<{ changed: string[]; overlaps: MergeOverlap[] }> {
   try {
-    const fork = git(["merge-base", f.baseSha, f.headSha], f.worktreePath);
-    const changed = lines(git(["diff", "--name-only", `${fork}..${f.headSha}`], f.worktreePath));
-    const baseChanged = new Set(fork === f.baseSha ? [] : lines(git(["diff", "--name-only", `${fork}..${f.baseSha}`], f.worktreePath)));
+    const fork = await gitAsync(["merge-base", f.baseSha, f.headSha], f.worktreePath);
+    const changed = lines(await gitAsync(["diff", "--name-only", `${fork}..${f.headSha}`], f.worktreePath));
+    const baseChanged = new Set(fork === f.baseSha ? [] : lines(await gitAsync(["diff", "--name-only", `${fork}..${f.baseSha}`], f.worktreePath)));
     const { mine, others, repoKey } = holdersAround(f);
     const overlaps: MergeOverlap[] = [];
     for (const path of changed) {

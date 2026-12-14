@@ -15,7 +15,7 @@ vi.mock("../browser/index.js", () => ({ closeAllBrowsers: vi.fn(async () => {}) 
 vi.mock("../tools/dev-server.js", () => ({ stopAllDevServers: vi.fn() }));
 vi.mock("../agents/watchdog.js", () => ({ WatchdogService: { getInstance: () => ({ stop: vi.fn() }) } }));
 vi.mock("../broker-transport/account/runtime.js", () => ({ stopBrokerPresence: vi.fn() }));
-vi.mock("../agency/worktree.js", () => ({ cleanupAllWorktrees: vi.fn() }));
+vi.mock("../agency/worktree.js", () => ({ cleanupAllWorktrees: vi.fn(async () => {}) }));
 
 import { buildOpenLine, registerShutdown, installBootSignalFallback } from "./lifecycle.js";
 

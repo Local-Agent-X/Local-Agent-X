@@ -41,7 +41,7 @@
  * to judge and `mergeWorktree` keeps the branch.
  */
 import { isAbsolute, relative } from "node:path";
-import { activeWorktrees, commitPendingWork, git } from "./worktree-core.js";
+import { activeWorktrees, commitPendingWork, gitAsync } from "./worktree-core.js";
 import { harnessGeneratorRun, mergeBaseRegenerating, settledNote } from "./worktree-generated-merge.js";
 import { ownsWorktree } from "./worktree-recovery.js";
 import { scopedBaseView, testPlanFor, type RunComparison } from "./merge-gate-tests.js";
@@ -97,10 +97,10 @@ function runTimes(baseMs: number | undefined, branchMs: number | undefined, base
 export async function gateCodeMerge(agentId: string, workRoot: string | null, opId: string, signal?: AbortSignal): Promise<MergeGateVerdict | null> {
   const wt = activeWorktrees.get(agentId);
   if (!wt || !ownsWorktree(wt)) return null;
-  if (git(["rev-parse", "--abbrev-ref", "HEAD"], wt.path) !== wt.branch) return null;
-  commitPendingWork(agentId, wt.path);
-  const baseSha = git(["rev-parse", wt.baseBranch], wt.repoRoot);
-  if (!git(["diff", "--name-only", `${baseSha}...HEAD`], wt.path)) return null;
+  if (await gitAsync(["rev-parse", "--abbrev-ref", "HEAD"], wt.path) !== wt.branch) return null;
+  await commitPendingWork(agentId, wt.path);
+  const baseSha = await gitAsync(["rev-parse", wt.baseBranch], wt.repoRoot);
+  if (!await gitAsync(["diff", "--name-only", `${baseSha}...HEAD`], wt.path)) return null;
   // Generated files regenerated, ratchets merged entry by entry, so the
   // tests run on what will land (worktree-generated-merge.ts).
   const merged = await mergeBaseRegenerating(wt.path, baseSha, harnessGeneratorRun(opId, signal));
@@ -129,7 +129,7 @@ export async function gateCodeMerge(agentId: string, workRoot: string | null, op
   // more: tests run on that fail for it, whatever the change was.
   const ready = await readyToRun(projectDir, opId, signal);
   if (!ready.ok) {
-    const own = ready.outside ? "" : git(["diff", "--name-only", `${baseSha}...HEAD`, "--", "package.json", "package-lock.json"], projectDir);
+    const own = ready.outside ? "" : await gitAsync(["diff", "--name-only", `${baseSha}...HEAD`, "--", "package.json", "package-lock.json"], projectDir);
     return own
       ? faulted(`this branch's dependencies could not be installed after its change to ${own.split("\n").join(" and ")}: ${ready.why}`)
       : unchecked(`this branch's dependencies could not be installed, though it changed neither package.json nor the lockfile: ${ready.why}`);
@@ -145,7 +145,7 @@ export async function gateCodeMerge(agentId: string, workRoot: string | null, op
       ? unchecked(`the tests could not be run on the branch: ${branch.why}`)
       : faulted(`the tests could not be run on the branch, which its own change may have caused: ${branch.why}`);
   }
-  const changed = git(["diff", "--relative", "--name-only", `${baseSha}...HEAD`], projectDir).split("\n").filter(Boolean);
+  const changed = (await gitAsync(["diff", "--relative", "--name-only", `${baseSha}...HEAD`], projectDir)).split("\n").filter(Boolean);
   const scope = baseScope(branch.results, knownTests(suite), changed, !!plan.only);
   const base: BaseRun = scope?.length === 0
     ? { ok: true, runner: plan.runner, ...scopedBaseView([], new Map()) }

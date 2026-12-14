@@ -13,24 +13,29 @@
  * node_modules), so every destructive path unlinks reparse points FIRST.
  */
 
-import { execSync } from "node:child_process";
+import { exec } from "node:child_process";
 import { existsSync, readdirSync, lstatSync, realpathSync, unlinkSync, symlinkSync } from "node:fs";
 import { join, resolve, sep } from "node:path";
+import { promisify } from "node:util";
 
-import { branchesBeingCut, git, logger } from "./worktree-core.js";
+import { branchesBeingCut, gitAsync, logger } from "./worktree-core.js";
+
+/** The shell runner for `mklink` and `rmdir`, awaited: they are cmd builtins,
+ *  and a synchronous one held the server for each link of every worktree. */
+const execAsync = promisify(exec);
 
 /**
  * Junction (Windows) or symlink (Unix) a directory from src into dst.
  * Used to share node_modules + dist between the parent repo and the worktree
  * so autopilot doesn't need to npm-install per shift.
  */
-export function linkDirectoryInto(srcAbs: string, dstAbs: string): void {
+export async function linkDirectoryInto(srcAbs: string, dstAbs: string): Promise<void> {
   if (!existsSync(srcAbs)) return;       // nothing to link
   if (existsSync(dstAbs)) return;        // already there (e.g. tracked dist)
   try {
     if (process.platform === "win32") {
       // Junction works without admin and is transparent to most tooling.
-      execSync(`cmd /c mklink /J "${dstAbs}" "${srcAbs}"`, { encoding: "utf-8", timeout: 10_000, windowsHide: true });
+      await execAsync(`cmd /c mklink /J "${dstAbs}" "${srcAbs}"`, { encoding: "utf-8", timeout: 10_000, windowsHide: true });
     } else {
       symlinkSync(srcAbs, dstAbs, "dir");
     }
@@ -62,12 +67,12 @@ export function linkDirectoryInto(srcAbs: string, dstAbs: string): void {
  * dir it fails safely without traversing in. Returns true if the link is gone
  * (removed / absent / not-a-link), false if it could not be unlinked.
  */
-function unlinkReparsePoint(link: string): boolean {
+async function unlinkReparsePoint(link: string): Promise<boolean> {
   let st;
   try { st = lstatSync(link); } catch { return true; } // not present
   if (!st.isSymbolicLink()) return true;               // real entry — not ours, never delete
   try {
-    if (process.platform === "win32") execSync(`cmd /c rmdir "${link}"`, { timeout: 10_000, windowsHide: true });
+    if (process.platform === "win32") await execAsync(`cmd /c rmdir "${link}"`, { timeout: 10_000, windowsHide: true });
     else unlinkSync(link);
     return true;
   } catch (e) {
@@ -110,15 +115,17 @@ function shallowNodeModules(wtPath: string): string[] {
   return out;
 }
 
-export function unlinkSharedJunctions(wtPath: string): string[] {
-  return shallowNodeModules(wtPath).filter(link => {
-    unlinkReparsePoint(link);
+export async function unlinkSharedJunctions(wtPath: string): Promise<string[]> {
+  const stuck: string[] = [];
+  for (const link of shallowNodeModules(wtPath)) {
+    await unlinkReparsePoint(link);
     // Trust the realpath, not unlinkReparsePoint's return: a junction that
     // survived the unlink (a no-op rmdir, or one lstat misclassified as a real
     // dir) still resolves into the parent tree. Report it as stuck so callers
     // refuse the destructive delete that would traverse it.
-    return escapesSandbox(link, wtPath);
-  });
+    if (escapesSandbox(link, wtPath)) stuck.push(link);
+  }
+  return stuck;
 }
 
 /**
@@ -149,9 +156,9 @@ function scanReparsePoints(wtPath: string): string[] {
 }
 
 /** Unlink every shallow reparse point before boot recovery removes a worktree. */
-export function unlinkAllShallowReparsePoints(wtPath: string): string[] {
-  const points = scanReparsePoints(wtPath);
-  const stuck = points.filter(path => !unlinkReparsePoint(path));
+export async function unlinkAllShallowReparsePoints(wtPath: string): Promise<string[]> {
+  const stuck: string[] = [];
+  for (const path of scanReparsePoints(wtPath)) if (!await unlinkReparsePoint(path)) stuck.push(path);
   const remaining = scanReparsePoints(wtPath);
   const escaped = shallowNodeModules(wtPath).filter(path => escapesSandbox(path, wtPath));
   return [...new Set([...stuck, ...remaining, ...escaped])];
@@ -169,9 +176,9 @@ const PRUNABLE_AGENT_BRANCH_PREFIXES = ["agent/", "selfedit/", "autopilot/", "au
 
 /** Branches currently checked out by ANY worktree of `repoRoot` (short names).
  *  Throws if git cannot list worktrees — callers decide whether that is fatal. */
-export function listCheckedOutBranches(repoRoot: string): Set<string> {
+export async function listCheckedOutBranches(repoRoot: string): Promise<Set<string>> {
   const checkedOut = new Set<string>();
-  for (const line of git(["worktree", "list", "--porcelain"], repoRoot).split("\n")) {
+  for (const line of (await gitAsync(["worktree", "list", "--porcelain"], repoRoot)).split("\n")) {
     if (line.startsWith("branch ")) checkedOut.add(line.slice(7).replace(/^refs\/heads\//, ""));
   }
   return checkedOut;
@@ -183,11 +190,11 @@ export function listCheckedOutBranches(repoRoot: string): Set<string> {
  * there again ("missing but already registered"). Throws if git cannot list
  * worktrees.
  */
-export function hasVanishedWorktreeAt(repoRoot: string, wtPath: string): boolean {
+export async function hasVanishedWorktreeAt(repoRoot: string, wtPath: string): Promise<boolean> {
   if (existsSync(wtPath)) return false;
   const key = (p: string): string => (process.platform === "win32" ? resolve(p).toLowerCase() : resolve(p));
   const want = key(wtPath);
-  return git(["worktree", "list", "--porcelain"], repoRoot).split("\n")
+  return (await gitAsync(["worktree", "list", "--porcelain"], repoRoot)).split("\n")
     .some((line) => line.startsWith("worktree ") && key(line.slice("worktree ".length).trim()) === want);
 }
 
@@ -206,13 +213,13 @@ export function hasVanishedWorktreeAt(repoRoot: string, wtPath: string): boolean
  * is abandoned. `git branch -d` (lower-case) refuses to delete an unmerged
  * branch, so even a misclassified branch can't lose work.
  */
-export function pruneMergedAgentBranches(repoRoot: string): void {
+export async function pruneMergedAgentBranches(repoRoot: string): Promise<void> {
   let checkedOut: Set<string>;
-  try { checkedOut = listCheckedOutBranches(repoRoot); } catch { return; }
+  try { checkedOut = await listCheckedOutBranches(repoRoot); } catch { return; }
 
   let branches: string[];
   try {
-    branches = git(["branch", "--merged"], repoRoot).split("\n")
+    branches = (await gitAsync(["branch", "--merged"], repoRoot)).split("\n")
       .map(l => l.replace(/^[*+]\s*/, "").trim())
       .filter(Boolean);
   } catch { return; }
@@ -220,7 +227,7 @@ export function pruneMergedAgentBranches(repoRoot: string): void {
   let deleted = 0;
   for (const b of branches) {
     if (!PRUNABLE_AGENT_BRANCH_PREFIXES.some(p => b.startsWith(p)) || checkedOut.has(b) || branchesBeingCut.has(b)) continue;
-    try { git(["branch", "-d", b], repoRoot); deleted++; }
+    try { await gitAsync(["branch", "-d", b], repoRoot); deleted++; }
     catch { /* unmerged or still in use — leave it */ }
   }
   if (deleted) logger.info(`[worktree] orphan sweep: deleted ${deleted} merged agent branch(es)`);

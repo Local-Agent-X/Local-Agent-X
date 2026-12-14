@@ -101,22 +101,22 @@ describe("gateCodeMerge on a real repository", { timeout: REAL_PROCESS_TEST_TIME
     writeFileSync(join(repo, "check.js"), `process.exit(require("fs").readFileSync("value.txt","utf8").trim()==="1"?0:1)`);
     g(["add", "-A"]); g(["commit", "-qm", "base"]); g(["branch", "-M", "main"]);
   });
-  afterEach(() => {
-    for (const id of agents.splice(0)) cleanupWorktree(id);
+  afterEach(async () => {
+    for (const id of agents.splice(0)) await cleanupWorktree(id);
     rmSync(repo, { recursive: true, force: true });
   });
 
-  function worker(edit: (wt: string) => void): string {
+  async function worker(edit: (wt: string) => void): Promise<string> {
     const id = `mg-${Math.random().toString(36).slice(2, 8)}`;
     agents.push(id);
-    const wt = createWorktree(id, repo)!;
+    const wt = (await createWorktree(id, repo))!;
     edit(wt.path);
     return id;
   }
 
   it("keeps a branch that breaks a test the base passes, and never touches main", async () => {
     const before = g(["rev-parse", "main"]);
-    const id = worker((wt) => writeFileSync(join(wt, "value.txt"), "2"));
+    const id = await worker((wt) => writeFileSync(join(wt, "value.txt"), "2"));
     const v = await gateCodeMerge(id, null, "op-test");
     expect(v).toMatchObject({ merge: false, branch: `agent/${id}` });
     expect(v?.merge === false && v.reason).toMatch(/npm test \(whole run\)/);
@@ -124,9 +124,9 @@ describe("gateCodeMerge on a real repository", { timeout: REAL_PROCESS_TEST_TIME
   });
 
   it("lets a branch that breaks nothing through, running the base's tests once per commit", async () => {
-    const first = worker((wt) => writeFileSync(join(wt, "notes.md"), "hi"));
+    const first = await worker((wt) => writeFileSync(join(wt, "notes.md"), "hi"));
     expect(await gateCodeMerge(first, null, "op-test")).toMatchObject({ merge: true });
-    const second = worker((wt) => writeFileSync(join(wt, "more.md"), "hi"));
+    const second = await worker((wt) => writeFileSync(join(wt, "more.md"), "hi"));
     commands.length = 0;
     expect(await gateCodeMerge(second, null, "op-test")).toMatchObject({ merge: true });
     expect(commands).toHaveLength(1); // the branch's run; the base's came from the first
@@ -134,13 +134,13 @@ describe("gateCodeMerge on a real repository", { timeout: REAL_PROCESS_TEST_TIME
 
   it("keeps a branch in a project with no tests: nothing checked it", async () => {
     g(["rm", "-q", "package.json"]); g(["commit", "-qm", "no tests"]);
-    const id = worker((wt) => writeFileSync(join(wt, "x.txt"), "x"));
+    const id = await worker((wt) => writeFileSync(join(wt, "x.txt"), "x"));
     const v = await gateCodeMerge(id, null, "op-test");
     expect(v?.merge === false && v.reason).toMatch(/no tests found/);
   });
 
   it("has nothing to judge when the worker changed nothing", async () => {
-    const id = worker(() => {});
+    const id = await worker(() => {});
     expect(await gateCodeMerge(id, null, "op-test")).toBeNull();
   });
 });

@@ -17,17 +17,17 @@
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { git, commitWithFallbackIdentity } from "./worktree-core.js";
+import { gitAsync, commitWithFallbackIdentity } from "./worktree-core.js";
 import { mergeRatchetText } from "./ratchet-merge.js";
 
 /** Settle every file in `conflicted` (repo-relative paths) in the worktree at
  *  `worktreePath` and return true, or return false to leave the merge to be
  *  aborted. */
-export type MergeConflictResolver = (worktreePath: string, conflicted: string[]) => boolean;
+export type MergeConflictResolver = (worktreePath: string, conflicted: string[]) => Promise<boolean>;
 
 /** The files a merge in progress in `worktreePath` could not combine. */
-export function conflictedFiles(worktreePath: string): string[] {
-  return git(["diff", "--name-only", "--diff-filter=U"], worktreePath).split("\n").map((f) => f.trim()).filter(Boolean);
+export async function conflictedFiles(worktreePath: string): Promise<string[]> {
+  return (await gitAsync(["diff", "--name-only", "--diff-filter=U"], worktreePath)).split("\n").map((f) => f.trim()).filter(Boolean);
 }
 
 /**
@@ -36,14 +36,14 @@ export function conflictedFiles(worktreePath: string): string[] {
  * took them all, none is left, and the commit was made; false in every other
  * case, and the caller aborts the merge.
  */
-export function concludeResolvedMerge(worktreePath: string, resolve: MergeConflictResolver | undefined): boolean {
+export async function concludeResolvedMerge(worktreePath: string, resolve: MergeConflictResolver | undefined): Promise<boolean> {
   if (!resolve) return false;
   try {
-    const conflicted = conflictedFiles(worktreePath);
+    const conflicted = await conflictedFiles(worktreePath);
     if (conflicted.length === 0) return false; // the merge failed for another reason
-    if (!resolve(worktreePath, conflicted)) return false;
-    if (conflictedFiles(worktreePath).length > 0) return false;
-    commitWithFallbackIdentity(["--no-edit"], worktreePath);
+    if (!await resolve(worktreePath, conflicted)) return false;
+    if ((await conflictedFiles(worktreePath)).length > 0) return false;
+    await commitWithFallbackIdentity(["--no-edit"], worktreePath);
     return true;
   } catch {
     return false; // a resolver or git error leaves the merge unsettled: it is aborted
@@ -52,8 +52,8 @@ export function concludeResolvedMerge(worktreePath: string, resolve: MergeConfli
 
 /** One side of a conflicted file as git recorded it, or "" when that side has
  *  none (both sides added the file: there is no common ancestor). */
-function stage(worktreePath: string, n: 1 | 2 | 3, file: string): string {
-  try { return git(["show", `:${n}:${file}`], worktreePath); } catch { return ""; }
+async function stage(worktreePath: string, n: 1 | 2 | 3, file: string): Promise<string> {
+  try { return await gitAsync(["show", `:${n}:${file}`], worktreePath); } catch { return ""; }
 }
 
 /**
@@ -61,14 +61,14 @@ function stage(worktreePath: string, n: 1 | 2 | 3, file: string): string {
  * right for a file each side only adds to, a list or a table of rows. Never
  * for code: the result is every line from both, in file order, unchecked.
  */
-export function unionMergeConflicted(worktreePath: string, file: string): void {
+export async function unionMergeConflicted(worktreePath: string, file: string): Promise<void> {
   const dir = mkdtempSync(join(tmpdir(), "lax-union-merge-"));
   try {
-    const sides = { ours: stage(worktreePath, 2, file), base: stage(worktreePath, 1, file), theirs: stage(worktreePath, 3, file) };
+    const sides = { ours: await stage(worktreePath, 2, file), base: await stage(worktreePath, 1, file), theirs: await stage(worktreePath, 3, file) };
     for (const [name, text] of Object.entries(sides)) writeFileSync(join(dir, name), text ? `${text}\n` : "");
-    const merged = git(["merge-file", "-p", "--union", join(dir, "ours"), join(dir, "base"), join(dir, "theirs")], worktreePath);
+    const merged = await gitAsync(["merge-file", "-p", "--union", join(dir, "ours"), join(dir, "base"), join(dir, "theirs")], worktreePath);
     writeFileSync(join(worktreePath, file), `${merged}\n`);
-    git(["add", "--", file], worktreePath);
+    await gitAsync(["add", "--", file], worktreePath);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
@@ -76,9 +76,9 @@ export function unionMergeConflicted(worktreePath: string, file: string): void {
 
 /** Settle a conflicted file by taking the base's copy whole: right only for a
  *  file the caller will produce again from the merged tree. */
-export function takeBaseCopy(worktreePath: string, file: string): void {
-  git(["checkout", "--theirs", "--", file], worktreePath);
-  git(["add", "--", file], worktreePath);
+export async function takeBaseCopy(worktreePath: string, file: string): Promise<void> {
+  await gitAsync(["checkout", "--theirs", "--", file], worktreePath);
+  await gitAsync(["add", "--", file], worktreePath);
 }
 
 type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
@@ -122,22 +122,22 @@ function parseJson(text: string): Json | undefined {
  * touch. Returns false, with the file left conflicted, when a side is not
  * JSON or both sides gave one key different values: that is a decision.
  */
-export function mergeJsonConflicted(worktreePath: string, file: string): boolean {
-  const theirsText = stage(worktreePath, 3, file);
-  const ours = parseJson(stage(worktreePath, 2, file));
+export async function mergeJsonConflicted(worktreePath: string, file: string): Promise<boolean> {
+  const theirsText = await stage(worktreePath, 3, file);
+  const ours = parseJson(await stage(worktreePath, 2, file));
   const theirs = parseJson(theirsText);
   if (ours === undefined || theirs === undefined) return false;
-  const merged = mergeJsonValue(parseJson(stage(worktreePath, 1, file)), ours, theirs);
+  const merged = mergeJsonValue(parseJson(await stage(worktreePath, 1, file)), ours, theirs);
   if (!merged || merged.value === undefined) return false;
   const indent = theirsText.match(/^([ \t]+)"/m)?.[1] ?? "  ";
   writeFileSync(join(worktreePath, file), `${JSON.stringify(merged.value, null, indent)}\n`);
-  git(["add", "--", file], worktreePath);
+  await gitAsync(["add", "--", file], worktreePath);
   return true;
 }
 
 /** What mergeRatchetConflicted would write for conflicted `file`, or null; changes nothing. */
-export function mergedRatchetOf(worktreePath: string, file: string): string | null {
-  return mergeRatchetText(stage(worktreePath, 1, file), stage(worktreePath, 2, file), stage(worktreePath, 3, file));
+export async function mergedRatchetOf(worktreePath: string, file: string): Promise<string | null> {
+  return mergeRatchetText(await stage(worktreePath, 1, file), await stage(worktreePath, 2, file), await stage(worktreePath, 3, file));
 }
 
 /**
@@ -146,10 +146,10 @@ export function mergedRatchetOf(worktreePath: string, file: string): string | nu
  * with the file left conflicted, when both sides changed one entry in a way
  * that is not a shrink: that is a decision.
  */
-export function mergeRatchetConflicted(worktreePath: string, file: string): boolean {
-  const merged = mergedRatchetOf(worktreePath, file);
+export async function mergeRatchetConflicted(worktreePath: string, file: string): Promise<boolean> {
+  const merged = await mergedRatchetOf(worktreePath, file);
   if (merged === null) return false;
   writeFileSync(join(worktreePath, file), merged);
-  git(["add", "--", file], worktreePath);
+  await gitAsync(["add", "--", file], worktreePath);
   return true;
 }

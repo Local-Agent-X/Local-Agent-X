@@ -39,10 +39,10 @@ beforeEach(() => {
 afterEach(() => { _resetWorkClaimsForTest(); _resetHandoverNotesForTest(); });
 
 describe("what a merge overlaps", { timeout: REAL_PROCESS_TEST_TIMEOUT_MS }, () => {
-  it("names a file both sides changed even though git merges it cleanly", () => {
+  it("names a file both sides changed even though git merges it cleanly", async () => {
     commit(wt, "shared.ts", "A\nb\nc\nd\ne\nf\ng\nh\n", "branch edits the top");
     commit(repo, "shared.ts", "a\nb\nc\nd\ne\nf\ng\nH\n", "main edits the bottom");
-    const { changed, overlaps } = findMergeOverlaps(facts());
+    const { changed, overlaps } = await findMergeOverlaps(facts());
     expect(changed).toEqual(["shared.ts"]);
     expect(overlaps).toEqual([{ path: "shared.ts", with: "another change on main", why: "both-changed" }]);
     expect(overlapSummary(overlaps)).toBe("; overlaps other work: shared.ts (also changed by another change on main)");
@@ -50,24 +50,24 @@ describe("what a merge overlaps", { timeout: REAL_PROCESS_TEST_TIMEOUT_MS }, () 
     expect(() => g(wt, "merge", "-q", "--no-edit", "main")).not.toThrow();
   });
 
-  it("names a live agent that claims a file the branch changed", () => {
+  it("names a live agent that claims a file the branch changed", async () => {
     commit(wt, "solo.ts", "two\n", "branch edits solo");
     recordClaims({ sessionId: "chat-b", opId: "op-b", paths: [join(repo, "solo.ts")], source: "written", displayName: "Tuning chat" });
-    expect(findMergeOverlaps(facts()).overlaps).toEqual([{ path: "solo.ts", with: "Tuning chat", why: "live-claim" }]);
+    expect((await findMergeOverlaps(facts())).overlaps).toEqual([{ path: "solo.ts", with: "Tuning chat", why: "live-claim" }]);
   });
 
-  it("reports nothing when the branch's files are its own", () => {
+  it("reports nothing when the branch's files are its own", async () => {
     commit(wt, "new.ts", "x\n", "branch adds a file");
     commit(repo, "solo.ts", "three\n", "main edits something else");
-    expect(findMergeOverlaps(facts())).toEqual({ changed: ["new.ts"], overlaps: [] });
+    expect(await findMergeOverlaps(facts())).toEqual({ changed: ["new.ts"], overlaps: [] });
     expect(overlapSummary([])).toBe("");
   });
 
-  it("posts a merged note the other agents read, naming the overlap", () => {
+  it("posts a merged note the other agents read, naming the overlap", async () => {
     commit(wt, "solo.ts", "two\n", "branch edits solo");
     recordClaims({ sessionId: "chat-b", opId: "op-b", paths: [join(repo, "solo.ts")], source: "written", displayName: "Tuning chat" });
     const f = facts();
-    const { changed, overlaps } = findMergeOverlaps(f);
+    const { changed, overlaps } = await findMergeOverlaps(f);
     noteMerged(f, changed, overlaps);
     const notes = notesSince(locateInRepo(join(repo, "x"))!.repoKey);
     expect(notes).toHaveLength(1);

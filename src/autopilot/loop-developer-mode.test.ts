@@ -27,7 +27,7 @@ const mocks = vi.hoisted(() => {
       setTimeout(() => end("end_turn"), 1_500);
     })),
     validateRound: vi.fn(async (_name: string, _config: unknown, _signal?: AbortSignal) => ({ outcome: "passed", filesChanged: ["src/cron/x.ts"], detail: "", oversizedFiles: [] })),
-    commitRound: vi.fn(() => "abc12345"),
+    commitRound: vi.fn(async () => "abc12345"),
     runEndOfShiftBootProof: vi.fn(async (_config: unknown, _signal?: AbortSignal) => ({ status: "passed", detail: "ok", durationMs: 1 })),
     broadcastAll: vi.fn(() => 1),
   };

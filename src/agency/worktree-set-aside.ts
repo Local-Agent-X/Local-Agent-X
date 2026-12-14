@@ -3,7 +3,7 @@
  * deleted.
  *
  * `git worktree remove` deletes every file of the copy before it returns, and
- * cleanupWorktree runs it synchronously: a build's copy holds its build output
+ * cleanupWorktree used to run it synchronously: a build's copy holds its build output
  * and installed packages, so the server answered nothing for 4 to 7 seconds
  * each time a chunk landed or was set aside (five event-loop blocks of 5.6 to
  * 10.7 s in the desktop log, 2026-11-26 and 27; git took 2.0 s to remove a
@@ -24,7 +24,7 @@
 import { renameSync, rmSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 
-import { git, logger, worktreeRemoveArgs } from "./worktree-core.js";
+import { gitAsync, logger, worktreeRemoveArgs } from "./worktree-core.js";
 import { unlinkAllShallowReparsePoints } from "./worktree-junctions.js";
 import { removeWorktreeFolder } from "./worktree-leftovers.js";
 
@@ -53,12 +53,12 @@ const deleting = new Set<Promise<unknown>>();
  * before the same background delete; a folder holding one that will not unlink
  * is left to the caller.
  */
-export function removeWorktreeAside(wtPath: string, repoRoot: string): boolean {
-  if (unlinkAllShallowReparsePoints(wtPath).length > 0) return false;
+export async function removeWorktreeAside(wtPath: string, repoRoot: string): Promise<boolean> {
+  if ((await unlinkAllShallowReparsePoints(wtPath)).length > 0) return false;
   const aside = join(dirname(wtPath), `${SET_ASIDE_PREFIX}${basename(wtPath)}-${process.pid}-${++counter}`);
   try { renameSync(wtPath, aside); } catch { return false; } // held open, or already gone
   try {
-    git(worktreeRemoveArgs(wtPath), repoRoot);
+    await gitAsync(worktreeRemoveArgs(wtPath), repoRoot);
   } catch {
     // Not a worktree git knows, or a git that will not remove one it cannot
     // see: back where it was, for the in-place removal to handle and report.

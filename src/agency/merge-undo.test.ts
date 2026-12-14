@@ -101,13 +101,13 @@ describe("undoing a worker's merge", () => {
 });
 
 describe("a worker's real merge", () => {
-  it("lands with what it needs to be undone, and undoes to the base it merged onto", () => {
+  it("lands with what it needs to be undone, and undoes to the base it merged onto", async () => {
     const base = g("rev-parse", "HEAD");
     const id = `mu-${Math.random().toString(36).slice(2, 8)}`;
-    const wt = createWorktree(id, repo)!;
+    const wt = (await createWorktree(id, repo))!;
     writeFileSync(join(wt.path, "b.txt"), "b2\n");
-    const result = mergeWorktree(id);
-    cleanupWorktree(id);
+    const result = await mergeWorktree(id);
+    await cleanupWorktree(id);
     expect(result.merged).toBe(true);
     expect(result.landed).toMatchObject({ repoRoot: expect.any(String), baseBranch: "main", branch: `agent/${id}`, before: base });
     recordWorkerMerge(id, result.landed!, "edit b");

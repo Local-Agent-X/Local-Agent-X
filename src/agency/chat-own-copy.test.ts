@@ -35,14 +35,14 @@ beforeEach(() => {
   _setWorkClaimsForTest({ dir: join(root, "holders"), readOp: (id) => ({ id, lane: "interactive", status: "completed", task: "t" }) as unknown as Op });
   _setHandoverNotesForTest({ dir: join(root, "notes") });
 });
-afterEach(() => {
-  try { leaveOwnCopy(session); } catch { /* already gone */ }
+afterEach(async () => {
+  try { await leaveOwnCopy(session); } catch { /* already gone */ }
   _setOwnCopyFileForTest(null); _resetWorkClaimsForTest(); _resetHandoverNotesForTest();
 });
 
 describe("a chat's own copy of its project", { timeout: REAL_PROCESS_TEST_TIMEOUT_MS }, () => {
-  it("starts from the last commit, becomes the chat's folder, and merges back", () => {
-    const started = startOwnCopy(session, repo);
+  it("starts from the last commit, becomes the chat's folder, and merges back", async () => {
+    const started = await startOwnCopy(session, repo);
     expect(started.ok).toBe(true);
     const folder = ownCopyFolder(session)!;
     expect(folder).not.toBe(repo);
@@ -51,66 +51,66 @@ describe("a chat's own copy of its project", { timeout: REAL_PROCESS_TEST_TIMEOU
     writeFileSync(join(folder, "app.ts"), "one\ntwo\nthree\nfour\n");
     expect(readFileSync(join(repo, "app.ts"), "utf8")).toBe("one\ntwo\nthree\n");
 
-    const merged = mergeOwnCopy(session);
+    const merged = await mergeOwnCopy(session);
     expect(merged).toMatchObject({ merged: true, files: 1 });
     expect(readFileSync(join(repo, "app.ts"), "utf8")).toBe("one\ntwo\nthree\nfour\n");
     expect(ownCopyOf(session)).toBeNull();
     expect(ownCopyFolder(session)).toBeNull();
   });
 
-  it("tells the chat's agent where it works now", () => {
-    startOwnCopy(session, repo);
+  it("tells the chat's agent where it works now", async () => {
+    await startOwnCopy(session, repo);
     const copy = ownCopyOf(session)!;
     const block = otherAgentsSection(session);
     expect(block).toContain(`You work in your own copy of this project: ${copy.path.replace(/\\/g, "/")} (branch ${copy.branch})`);
     expect(block).toContain("when the user merges this copy back");
   });
 
-  it("is refused for a chat that already changed files in the shared folder", () => {
+  it("is refused for a chat that already changed files in the shared folder", async () => {
     recordClaims({ sessionId: session, opId: "op", paths: [join(repo, "app.ts")], source: "written" });
-    const started = startOwnCopy(session, repo);
+    const started = await startOwnCopy(session, repo);
     expect(started).toMatchObject({ ok: false });
     expect((started as { error: string }).error).toContain("already changed 1 file(s) in the shared folder (app.ts)");
     expect(ownCopyOf(session)).toBeNull();
   });
 
-  it("does not merge over another chat's uncommitted work, and keeps the copy", () => {
-    startOwnCopy(session, repo);
+  it("does not merge over another chat's uncommitted work, and keeps the copy", async () => {
+    await startOwnCopy(session, repo);
     const folder = ownCopyFolder(session)!;
     writeFileSync(join(folder, "new.ts"), "mine\n");
     writeFileSync(join(repo, "app.ts"), "the other chat is mid-edit\n");
 
-    const merged = mergeOwnCopy(session);
+    const merged = await mergeOwnCopy(session);
     expect(merged.merged).toBe(false);
     expect(merged.error).toContain("uncommitted changes on main");
     expect(existsSync(join(folder, "new.ts"))).toBe(true);
     expect(ownCopyOf(session)).not.toBeNull();
   });
 
-  it("does not merge into a conflict, and keeps the copy for the agent to resolve", () => {
-    startOwnCopy(session, repo);
+  it("does not merge into a conflict, and keeps the copy for the agent to resolve", async () => {
+    await startOwnCopy(session, repo);
     const folder = ownCopyFolder(session)!;
     writeFileSync(join(folder, "app.ts"), "ONE\ntwo\nthree\n");
     commit(repo, "app.ts", "uno\ntwo\nthree\n", "main changes the same line");
 
-    const merged = mergeOwnCopy(session);
+    const merged = await mergeOwnCopy(session);
     expect(merged.merged).toBe(false);
     expect(merged.error).toContain("conflicts with what is now on main");
     expect(readFileSync(join(folder, "app.ts"), "utf8")).toBe("ONE\ntwo\nthree\n");
     expect(ownCopyOf(session)).not.toBeNull();
   });
 
-  it("leaving keeps the branch when it has unmerged work", () => {
-    startOwnCopy(session, repo);
+  it("leaving keeps the branch when it has unmerged work", async () => {
+    await startOwnCopy(session, repo);
     const copy = ownCopyOf(session)!;
     writeFileSync(join(ownCopyFolder(session)!, "wip.ts"), "half done\n");
-    expect(leaveOwnCopy(session)).toEqual({ left: true, branchKept: copy.branch });
+    expect(await leaveOwnCopy(session)).toEqual({ left: true, branchKept: copy.branch });
     expect(existsSync(copy.path)).toBe(false);
     expect(g(repo, "branch", "--list", copy.branch)).toContain(copy.branch);
     expect(g(repo, "show", `${copy.branch}:wip.ts`)).toBe("half done");
   });
 
-  it("lets the chat write in its copy and fences it off the parent repo, until the copy ends", () => {
+  it("lets the chat write in its copy and fences it off the parent repo, until the copy ends", async () => {
     const calls: string[] = [];
     const security = {
       addAllowedPath: (p: string, s?: string) => { calls.push(`allow ${s} ${p}`); },
@@ -120,12 +120,12 @@ describe("a chat's own copy of its project", { timeout: REAL_PROCESS_TEST_TIMEOU
     };
     anchorOwnCopy(security, session);
     expect(calls).toEqual([]);
-    startOwnCopy(session, repo);
+    await startOwnCopy(session, repo);
     const path = ownCopyOf(session)!.path;
     anchorOwnCopy(security, session);
     anchorOwnCopy(security, session);
     expect(calls).toEqual([`allow ${session} ${path}`, `fence ${session}`]);
-    leaveOwnCopy(session);
+    await leaveOwnCopy(session);
     anchorOwnCopy(security, session);
     expect(calls.slice(2)).toEqual([`disallow ${session} ${path}`, `unfence ${session}`]);
   });

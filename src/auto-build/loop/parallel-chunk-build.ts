@@ -37,7 +37,7 @@ export async function buildChunkInWorktree(ctx: ParallelWavesContext, d: Dispatc
     ? git(["merge-base", "HEAD", d.interrupted.baseBranch], d.worktreePath)
     : getHeadSha(d.worktreePath));
   const preShaVal = preSha.ok ? preSha.value : "";
-  const setAside = pickUpSetAsideWork({ projectDir: opts.projectDir, tree: d.worktreePath, chunk: d.chunk, totalChunks, emit });
+  const setAside = await pickUpSetAsideWork({ projectDir: opts.projectDir, tree: d.worktreePath, chunk: d.chunk, totalChunks, emit });
   const carryOver = d.interrupted ? withInterruptedWork(setAside, { chunk: d.chunk, totalChunks, emit }) : setAside;
 
   emit({
@@ -82,7 +82,7 @@ export async function commitDispatchedChunk(ctx: ParallelWavesContext, r: BuiltC
 
   let sha: string | null = null;
   try {
-    sha = commitInWorktree(d.name, `chunk ${r.chunk.number}: ${r.chunk.title}`);
+    sha = await commitInWorktree(d.name, `chunk ${r.chunk.number}: ${r.chunk.title}`);
   } catch {
     // commitInWorktree throws only if the worktree vanished; the subsequent
     // mergeWorktree will surface that as a merge failure and halt.
@@ -110,14 +110,14 @@ export async function commitDispatchedChunk(ctx: ParallelWavesContext, r: BuiltC
  * commit failure (worktree vanished) or a clean tree (chunk wrote nothing) must
  * not mask the real halt. Returns true only when a non-empty commit was made.
  */
-export function preserveWorktreeWork(ctx: ParallelWavesContext, d: DispatchedChunk): boolean {
+export async function preserveWorktreeWork(ctx: ParallelWavesContext, d: DispatchedChunk): Promise<boolean> {
   const { emit, totalChunks } = ctx;
   let sha: string | null = null;
   const message = `chunk ${d.chunk.number} (preserved on halt): ${d.chunk.title}`;
   try {
     // Once more on a failure: a lock another git or a virus scanner held is
     // gone a moment later, and the worktree is deleted right after this.
-    try { sha = commitInWorktree(d.name, message); } catch { sha = commitInWorktree(d.name, message); }
+    try { sha = await commitInWorktree(d.name, message); } catch { sha = await commitInWorktree(d.name, message); }
   } catch (e) {
     // Not silent: the halt message must not promise a branch that holds nothing.
     // The END of the error is git's reason; its start is the command line,

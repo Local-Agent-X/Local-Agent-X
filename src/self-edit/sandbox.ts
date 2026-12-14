@@ -96,7 +96,7 @@ export async function runSelfEditInSandbox(opts: SandboxOpts): Promise<SandboxRe
 
   try {
     signal.throwIfAborted();
-    const wt = createNamedWorktree(name, branch, undefined, `self-edit:${lock.nonce}`);
+    const wt = await createNamedWorktree(name, branch, undefined, `self-edit:${lock.nonce}`);
     if (!wt) {
       return {
         ok: false, output: "",
@@ -281,7 +281,7 @@ export async function runSelfEditInSandbox(opts: SandboxOpts): Promise<SandboxRe
 
     progress("All gates passed — merging into main…");
     signal.throwIfAborted();
-    const merge = mergeWorktree(name);
+    const merge = await mergeWorktree(name);
     if (!merge.merged) {
       return {
         ok: false, output: surgeonOutput,

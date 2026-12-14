@@ -29,12 +29,12 @@ afterEach(() => {
 });
 
 describe("parkTreeWork", () => {
-  it("moves the chunk's uncommitted work onto a branch and puts the tree back", () => {
+  it("moves the chunk's uncommitted work onto a branch and puts the tree back", async () => {
     const preSha = g(repo, "rev-parse", "HEAD");
     writeFileSync(join(repo, "app.ts"), "export const app = 2;\n");
     writeFileSync(join(repo, "match.ts"), "export const match = () => [];\n");
 
-    const branch = parkTreeWork(repo, chunk, preSha);
+    const branch = await parkTreeWork(repo, chunk, preSha);
 
     expect(branch).toBe("autobuild/c3");
     expect(g(repo, "rev-parse", "HEAD")).toBe(preSha);
@@ -48,48 +48,48 @@ describe("parkTreeWork", () => {
     expect(g(repo, "log", "-1", "--format=%s", "autobuild/c3")).toBe("chunk 3 (set aside): Matching");
   });
 
-  it("keeps what the worker committed itself, and what it left uncommitted, together", () => {
+  it("keeps what the worker committed itself, and what it left uncommitted, together", async () => {
     const preSha = g(repo, "rev-parse", "HEAD");
     writeFileSync(join(repo, "match.ts"), "one\n");
     g(repo, "add", "-A");
     g(repo, "commit", "-qm", "the worker's own commit");
     writeFileSync(join(repo, "match.test.ts"), "two\n");
 
-    expect(parkTreeWork(repo, chunk, preSha)).toBe("autobuild/c3");
+    expect(await parkTreeWork(repo, chunk, preSha)).toBe("autobuild/c3");
     expect(g(repo, "rev-parse", "HEAD")).toBe(preSha);
     expect(g(repo, "show", "autobuild/c3:match.ts")).toBe("one");
     expect(g(repo, "show", "autobuild/c3:match.test.ts")).toBe("two");
   });
 
-  it("leaves what git ignores where it is: the build's own state and installed packages", () => {
+  it("leaves what git ignores where it is: the build's own state and installed packages", async () => {
     const preSha = g(repo, "rev-parse", "HEAD");
     mkdirSync(join(repo, "node_modules"));
     writeFileSync(join(repo, "node_modules", "pkg.js"), "installed\n");
     writeFileSync(join(repo, ".lax-build-history.json"), '{"haltHistory":[]}\n');
     writeFileSync(join(repo, "match.ts"), "one\n");
 
-    parkTreeWork(repo, chunk, preSha);
+    await parkTreeWork(repo, chunk, preSha);
     expect(existsSync(join(repo, "node_modules", "pkg.js"))).toBe(true);
     expect(readFileSync(join(repo, ".lax-build-history.json"), "utf-8")).toBe('{"haltHistory":[]}\n');
   });
 
-  it("a chunk that wrote nothing leaves no branch", () => {
+  it("a chunk that wrote nothing leaves no branch", async () => {
     const preSha = g(repo, "rev-parse", "HEAD");
-    expect(parkTreeWork(repo, chunk, preSha)).toBeUndefined();
+    expect(await parkTreeWork(repo, chunk, preSha)).toBeUndefined();
     expect(g(repo, "branch", "--list", "autobuild/*")).toBe("");
   });
 
-  it("never reuses a branch that holds an earlier run's unmerged work", () => {
+  it("never reuses a branch that holds an earlier run's unmerged work", async () => {
     const preSha = g(repo, "rev-parse", "HEAD");
     writeFileSync(join(repo, "match.ts"), "the first run\n");
-    expect(parkTreeWork(repo, chunk, preSha)).toBe("autobuild/c3");
+    expect(await parkTreeWork(repo, chunk, preSha)).toBe("autobuild/c3");
     writeFileSync(join(repo, "match.ts"), "the second run\n");
-    expect(parkTreeWork(repo, chunk, preSha)).toBe("autobuild/c3-2");
+    expect(await parkTreeWork(repo, chunk, preSha)).toBe("autobuild/c3-2");
     expect(g(repo, "show", "autobuild/c3:match.ts")).toBe("the first run");
     expect(g(repo, "show", "autobuild/c3-2:match.ts")).toBe("the second run");
   });
 
-  it("refuses a project that is a folder of a larger repository, and touches nothing", () => {
+  it("refuses a project that is a folder of a larger repository, and touches nothing", async () => {
     mkdirSync(join(repo, "apps", "site"), { recursive: true });
     writeFileSync(join(repo, "apps", "site", "index.ts"), "export {};\n");
     g(repo, "add", "-A");
@@ -98,7 +98,7 @@ describe("parkTreeWork", () => {
     writeFileSync(join(repo, "apps", "site", "index.ts"), "export const changed = 1;\n");
     writeFileSync(join(repo, "app.ts"), "someone else's edit\n");
 
-    expect(() => parkTreeWork(join(repo, "apps", "site"), chunk, preSha)).toThrow(/inside a larger git repository/);
+    await expect(parkTreeWork(join(repo, "apps", "site"), chunk, preSha)).rejects.toThrow(/inside a larger git repository/);
     expect(readFileSync(join(repo, "app.ts"), "utf-8")).toBe("someone else's edit\n");
     expect(readFileSync(join(repo, "apps", "site", "index.ts"), "utf-8")).toBe("export const changed = 1;\n");
     expect(g(repo, "rev-parse", "HEAD")).toBe(preSha);
@@ -122,11 +122,11 @@ describe("isSetAsideCase", () => {
 // left its changes there with no chunk on record, the resumed run built on
 // them, and the next merge was refused (Shop Helper, 2026-11-29).
 describe("parkLeftoverChanges", () => {
-  it("keeps uncommitted changes on a branch and puts the project back at its last commit", () => {
+  it("keeps uncommitted changes on a branch and puts the project back at its last commit", async () => {
     const head = g(repo, "rev-parse", "HEAD");
     writeFileSync(join(repo, "app.ts"), "export const app = 'half a fix';\n");
     writeFileSync(join(repo, ".lax-build-history.json"), "{}");
-    const said = parkLeftoverChanges(repo);
+    const said = await parkLeftoverChanges(repo);
     expect(said).toContain("kept on branch 'autobuild/left-uncommitted'");
     expect(g(repo, "rev-parse", "HEAD")).toBe(head);
     expect(g(repo, "status", "--porcelain")).toBe("");
@@ -135,9 +135,9 @@ describe("parkLeftoverChanges", () => {
     expect(existsSync(join(repo, ".lax-build-history.json"))).toBe(true);
   });
 
-  it("says nothing and touches nothing when the project is clean", () => {
+  it("says nothing and touches nothing when the project is clean", async () => {
     const head = g(repo, "rev-parse", "HEAD");
-    expect(parkLeftoverChanges(repo)).toBe("");
+    expect(await parkLeftoverChanges(repo)).toBe("");
     expect(g(repo, "rev-parse", "HEAD")).toBe(head);
     expect(g(repo, "branch", "--list", "autobuild/*")).toBe("");
   });

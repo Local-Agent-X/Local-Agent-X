@@ -13,7 +13,7 @@ code lines (comments and blank lines are free; tiers, not raw counts, so trivial
 *Oversized*: non-test files over 350 code lines and functions (`file#function`) over 100 of
 their own — the source-hygiene caps; each is held at its size in `.code-size-ratchet`.
 
-**Totals:** 84 top-level dirs · 84 live · 0 with no live importer · 2518 non-test source files · 49 oversized · 303 nearing the size cap.
+**Totals:** 84 top-level dirs · 84 live · 0 with no live importer · 2520 non-test source files · 49 oversized · 304 nearing the size cap.
 
 ## Live directories (by how wired-in they are)
 
@@ -30,7 +30,7 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/providers/` | 94 | 31 | L | 1 |
 | `src/memory/` | 79 | 168 | XL | 1 |
 | `src/data-lineage/` | 70 | 12 | L |  |
-| `src/agency/` | 62 | 58 | XL |  |
+| `src/agency/` | 62 | 60 | XL |  |
 | `src/browser/` | 60 | 101 | XL | 4 |
 | `src/chat-ws/` | 60 | 25 | L |  |
 | `src/tool-policy/` | 53 | 22 | L |  |
@@ -321,7 +321,6 @@ sizes in tens. Before adding to one, find the job that grew and move it to a mod
 job. Comments are free: never cut them to fit.
 
 - `src/plugin-system.ts` — 350+ code lines (cap 350)
-- `src/agency/worktree-lifecycle.ts` — 340+ code lines (cap 350)
 - `src/canonical-loop/checkpoint.ts` — 340+ code lines (cap 350)
 - `src/canonical-loop/container-execution-backend.ts` — 340+ code lines (cap 350)
 - `src/canonical-loop/provider-adapter-factory.ts` — 340+ code lines (cap 350)
@@ -347,6 +346,7 @@ job. Comments are free: never cut them to fit.
 - `src/tools/document-tools.ts` — 320+ code lines (cap 350)
 - `src/tools/edit-tools.ts` — 320+ code lines (cap 350)
 - `src/agency/handler.ts` — 310+ code lines (cap 350)
+- `src/agency/worktree-lifecycle.ts` — 310+ code lines (cap 350)
 - `src/auto-build/workflow-resolver.ts` — 310+ code lines (cap 350)
 - `src/browser/extract-script.ts` — 310+ code lines (cap 350)
 - `src/browser/in-app-resolve-scripts.ts` — 310+ code lines (cap 350)
@@ -555,7 +555,8 @@ job. Comments are free: never cut them to fit.
 - `src/voice/tts-model-fetch.ts#doDownload` — 70+ own code lines (cap 100)
 - `src/agency/agent-workspace.ts#provisionFolder` — 60+ own code lines (cap 100)
 - `src/agency/merge-gate.ts#gateCodeMerge` — 60+ own code lines (cap 100)
-- `src/agency/worktree-lifecycle.ts#mergeWorktree` — 60+ own code lines (cap 100)
+- `src/agency/worktree-lifecycle.ts#createNamedWorktree` — 60+ own code lines (cap 100)
+- `src/agency/worktree-lifecycle.ts#mergeWorktreeNow` — 60+ own code lines (cap 100)
 - `src/agent-request/prepare-request/tool-selection.ts#selectTools` — 60+ own code lines (cap 100)
 - `src/auth/anthropic-login.ts#completeAnthropicCliOAuth` — 60+ own code lines (cap 100)
 - `src/auto-build/chunk-review/gate-build-exec.ts#runBuildExecGate` — 60+ own code lines (cap 100)

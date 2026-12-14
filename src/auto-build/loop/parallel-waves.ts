@@ -253,7 +253,7 @@ async function runBatch(ctx: RunContext, batch: ParsedChunk[], chunksCommittedIn
     const branch = `autobuild/c${chunk.number}`;
     // Anchor the worktree to the USER's project repo (opts.projectDir), NOT the
     // LAX server's process.cwd() — a cwd-derived root would cut from LAX's repo.
-    const wt = createNamedWorktree(name, branch, opts.projectDir, chunkWorktreeRunId(opts.projectDir, chunk.number));
+    const wt = await createNamedWorktree(name, branch, opts.projectDir, chunkWorktreeRunId(opts.projectDir, chunk.number));
     if (!wt) {
       emit({
         type: "review-result", chunkNumber: chunk.number, totalChunks,
@@ -303,7 +303,7 @@ async function runBatch(ctx: RunContext, batch: ParsedChunk[], chunksCommittedIn
     // A chunk the owner's stop cut off did not fail: it is kept to go on from.
     // So is every chunk of a batch whose model account refused the request.
     accountStop = built.map((r) => modelAccountStop(r.finalOutcome)).find(Boolean) ?? null;
-    for (const r of built) if (!passed.includes(r)) (opts.signal?.aborted || accountStop ? keepStoppedChunk(ctx, r) : setChunkAside(ctx, r));
+    for (const r of built) if (!passed.includes(r)) await (opts.signal?.aborted || accountStop ? keepStoppedChunk(ctx, r) : setChunkAside(ctx, r));
 
     // 4. Commit each chunk that passed inside its worktree, then MERGE BACK
     //    ONE AT A TIME (rule 1 — strictly sequential).
@@ -318,7 +318,7 @@ async function runBatch(ctx: RunContext, batch: ParsedChunk[], chunksCommittedIn
       const d = r.dispatched;
       // Re-reads base tip + fast-forward-advances it. A conflict confined to
       // the files every chunk edits is settled by rule (shared-file-merge.ts).
-      const res = mergeWorktree(d.name, { resolveConflicts: ctx.sharedMerge.resolver });
+      const res = await mergeWorktree(d.name, { resolveConflicts: ctx.sharedMerge.resolver });
       if (!res.merged) {
         // Rule 2: never resolved here. mergeWorktree aborted the merge in the
         // chunk's worktree and kept its branch; base is as it was, so the
@@ -357,7 +357,7 @@ async function runBatch(ctx: RunContext, batch: ParsedChunk[], chunksCommittedIn
     // A genuine throw escaped the batch — reclaim every worktree it created
     // (idempotent: cleanupWorktreeSafe no-ops on an already-merged/cleaned
     // entry) so the slot cap isn't leaked, then rethrow to the crash handler.
-    for (const d of dispatched) cleanupWorktreeSafe(d.name);
+    for (const d of dispatched) await cleanupWorktreeSafe(d.name);
     throw err;
   }
 
@@ -442,7 +442,7 @@ async function buildChunkOnBaseSerial(ctx: RunContext, chunk: ParsedChunk, chunk
     return { kind: "halt", result: haltedResult(`git rev-parse HEAD failed before chunk ${chunk.number}: ${preSha.error}`, chunk.number, outcomes, events) };
   }
 
-  const carryOver = pickUpSetAsideWork({ projectDir: opts.projectDir, tree: opts.projectDir, chunk, totalChunks, emit });
+  const carryOver = await pickUpSetAsideWork({ projectDir: opts.projectDir, tree: opts.projectDir, chunk, totalChunks, emit });
   // Built in the project tree, so a stop has to know where it was (run.ts does the same).
   const inTree = (round: number, findings: string[]) => opts.onChunkInTree?.({ chunk: chunk.number, title: chunk.title, preSha: preSha.value, round, findings });
   inTree(carryOver?.round ?? 0, carryOver?.findings ?? []);
@@ -463,7 +463,7 @@ async function buildChunkOnBaseSerial(ctx: RunContext, chunk: ParsedChunk, chunk
   // Still not green: set aside like a chunk built in a worktree, its work
   // moved out of the base tree onto a branch (tree-set-aside.ts).
   if (isSetAsideCase(finalAction, paused, opts.signal)
-    && setChunkAsideInTree({ projectDir: opts.projectDir, chunk, totalChunks, preSha: preSha.value, outcome: finalOutcome, ledger: ctx.ledger, emit })) {
+    && await setChunkAsideInTree({ projectDir: opts.projectDir, chunk, totalChunks, preSha: preSha.value, outcome: finalOutcome, ledger: ctx.ledger, emit })) {
     opts.onChunkSettled?.(chunk.number);
     return { kind: "advance", chunksCommitted };
   }
@@ -490,11 +490,11 @@ async function buildChunkOnBaseSerial(ctx: RunContext, chunk: ParsedChunk, chunk
  * aside: it did not fail, so nothing goes on the halt history, and "the agent
  * was cancelled" is not carried into its next brief as a finding to keep fixed.
  */
-function keepStoppedChunk(ctx: RunContext, r: BuiltChunk): void {
+async function keepStoppedChunk(ctx: RunContext, r: BuiltChunk): Promise<void> {
   const { opts, totalChunks, emit } = ctx;
   const d = r.dispatched;
-  const kept = preserveWorktreeWork(ctx, d);
-  cleanupWorktreeSafe(d.name);
+  const kept = await preserveWorktreeWork(ctx, d);
+  await cleanupWorktreeSafe(d.name);
   const round = d.progress?.round ?? 0;
   recordSetAside(opts.projectDir, d.chunk.number, kept ? d.branch : undefined, d.progress?.findings ?? [], round);
   emit({
@@ -505,11 +505,11 @@ function keepStoppedChunk(ctx: RunContext, r: BuiltChunk): void {
 
 /** Set one dispatched chunk aside: keep its work on its branch, free its
  *  worktree, and put it on the run's ledger with the review's reason. */
-function setChunkAside(ctx: RunContext, r: BuiltChunk): void {
+async function setChunkAside(ctx: RunContext, r: BuiltChunk): Promise<void> {
   const { opts, totalChunks, emit } = ctx;
   const d = r.dispatched;
-  const kept = preserveWorktreeWork(ctx, d);
-  cleanupWorktreeSafe(d.name);
+  const kept = await preserveWorktreeWork(ctx, d);
+  await cleanupWorktreeSafe(d.name);
   const reason = r.finalOutcome.reasoning;
   ctx.ledger.setAside.push({ chunk: d.chunk.number, title: d.chunk.title, reason, ...(kept ? { branch: d.branch } : {}) });
   emit({
@@ -537,6 +537,6 @@ function setAsideUnmerged(ctx: RunContext, d: DispatchedChunk, error: string | u
 }
 
 /** cleanupWorktree, guarded — never let a cleanup error mask the real halt. */
-function cleanupWorktreeSafe(name: string): void {
-  try { cleanupWorktree(name); } catch { /* best-effort teardown */ }
+async function cleanupWorktreeSafe(name: string): Promise<void> {
+  try { await cleanupWorktree(name); } catch { /* best-effort teardown */ }
 }

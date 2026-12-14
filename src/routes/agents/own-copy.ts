@@ -71,15 +71,15 @@ export const handleOwnCopyRoutes: RouteHandler = async (method, url, req, res, c
   if (body.action === "start") {
     const folder = projectFolderOf(ctx, sessionId);
     if (!folder) { json(400, { error: "This chat has no project folder to copy." }); return true; }
-    const started = startOwnCopy(sessionId, folder);
+    const started = await startOwnCopy(sessionId, folder);
     if (!started.ok) { json(409, { error: started.error }); return true; }
     result = { ok: true, branch: started.copy.branch, baseBranch: started.copy.baseBranch };
   } else if (body.action === "merge") {
-    const merged = mergeOwnCopy(sessionId);
+    const merged = await mergeOwnCopy(sessionId);
     if (!merged.merged) { json(409, { error: merged.error ?? "The copy could not be merged." }); return true; }
     result = { ok: true, files: merged.files, overlapNote: merged.overlapNote ?? "" };
   } else if (body.action === "leave") {
-    result = { ok: true, ...leaveOwnCopy(sessionId) };
+    result = { ok: true, ...await leaveOwnCopy(sessionId) };
   } else {
     json(400, { error: "action must be start, merge or leave" }); return true;
   }

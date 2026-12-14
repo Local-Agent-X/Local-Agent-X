@@ -128,7 +128,7 @@ export async function gateDeps(name: string, signal?: AbortSignal): Promise<Gate
   if (!changedFilesTouchDeps(changed)) {
     return { ok: true, skipped: true, durationMs: 0, detail: "no dependency changes" };
   }
-  const isolate = isolateNodeModules(name);
+  const isolate = await isolateNodeModules(name);
   if (!isolate.ok) {
     return { ok: false, skipped: false, durationMs: 0, detail: isolate.detail };
   }

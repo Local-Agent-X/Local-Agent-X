@@ -70,7 +70,7 @@ export async function prepareGitUpdate(repoRoot: string, authToken: string, owne
 
   updateStep("copy");
   const name = `update-${nowSlug()}`;
-  const wt = createNamedWorktree(name, `update/${nowSlug()}`, repoRoot, owner);
+  const wt = await createNamedWorktree(name, `update/${nowSlug()}`, repoRoot, owner);
   if (!wt) return { ok: false, ...ids, detail: "Failed to create update worktree — see server logs." };
 
   // Merge the update into the candidate tree. With no local commits this
@@ -82,7 +82,7 @@ export async function prepareGitUpdate(repoRoot: string, authToken: string, owne
     await updateGit("git merge origin/main --no-edit", wt.path);
   } catch (e) {
     try { await updateGit("git merge --abort", wt.path); } catch { /* nothing in progress */ }
-    cleanupWorktree(name);
+    await cleanupWorktree(name);
     const msg = e as { stderr?: string; stdout?: string; message: string };
     return {
       ok: false, held: true, ...ids,
@@ -92,13 +92,13 @@ export async function prepareGitUpdate(repoRoot: string, authToken: string, owne
   }
 
   const gated = await runGitGates(name, authToken, remote);
-  if (!gated.ok) { cleanupWorktree(name); return { ok: false, ...ids, gates: gated.gates, detail: gated.detail }; }
+  if (!gated.ok) { await cleanupWorktree(name); return { ok: false, ...ids, gates: gated.gates, detail: gated.detail }; }
 
   const changed = (await updateGit(`git diff --name-only ${base} HEAD`, wt.path)).split("\n").filter(Boolean);
   const depsChanged = changed.some((f) => f === "package.json" || f === "package-lock.json");
   const desktop = await prebuildDesktop(repoRoot, wt.path, changed);
   if (desktop.failed) {
-    cleanupWorktree(name);
+    await cleanupWorktree(name);
     return { ok: false, ...ids, gates: gated.gates, detail: `Update blocked at desktop build: ${gateDetailTail(desktop.failed)}` };
   }
   const desktopBuilt = desktop.built;
@@ -157,7 +157,7 @@ async function prebuildDesktop(repoRoot: string, wtPath: string, changed: string
   if (changed.some((f) => f === "desktop/package.json" || f === "desktop/package-lock.json")) return { built: false };
   const liveDeps = join(repoRoot, "desktop", "node_modules");
   if (!existsSync(liveDeps)) return { built: false };
-  linkDirectoryInto(liveDeps, join(wtPath, "desktop", "node_modules"));
+  await linkDirectoryInto(liveDeps, join(wtPath, "desktop", "node_modules"));
   const dt = await runDesktopTscBuildAsync(wtPath, BUILD_TIMEOUT_MS);
   if (!dt.ok) {
     logger.warn(`[update] desktop build failed in the candidate; update blocked: ${gateDetailTail(dt.detail, 300)}`);
@@ -169,6 +169,6 @@ async function prebuildDesktop(repoRoot: string, wtPath: string, changed: string
 /** Removes a prepared git candidate: its worktree and its branch (nothing on it to keep). */
 export async function discardGitStaged(staged: StagedUpdate, repoRoot: string): Promise<void> {
   if (staged.route !== "git") return;
-  cleanupWorktree(staged.worktree);
+  await cleanupWorktree(staged.worktree);
   await updateGit(`git branch -D ${staged.branch}`, repoRoot).catch(() => { /* already gone */ });
 }

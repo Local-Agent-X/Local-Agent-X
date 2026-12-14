@@ -14,7 +14,7 @@
 import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
 import { dirname, isAbsolute, join } from "node:path";
 import { FIX_THE_CLASS } from "../chunk-review/skeptic-bar.js";
-import { git, gitWritingCommit } from "../../agency/worktree-core.js";
+import { git, gitAsync, gitWritingCommit } from "../../agency/worktree-core.js";
 import { conflictedFiles } from "../../agency/worktree-merge-conflicts.js";
 import { gateConflictMarkers } from "../chunk-review/conflict-markers.js";
 import { PARKED_FOR_OWNER, setAsideRecordFor } from "../failure-recovery.js";
@@ -60,14 +60,14 @@ function branchExists(branch: string, cwd: string): boolean {
  * went that way in a day (label-check-grok, 2026-11-26). A merge that failed
  * for any other reason is aborted and the tree is left as cut.
  */
-export function mergeCarriedWork(worktreePath: string, branch: string): { merged: boolean; detail: string; conflicted?: string[]; displaced?: string[] } {
-  const earlier = finishEarlierMerge(worktreePath);
+export async function mergeCarriedWork(worktreePath: string, branch: string): Promise<{ merged: boolean; detail: string; conflicted?: string[]; displaced?: string[] }> {
+  const earlier = await finishEarlierMerge(worktreePath);
   if (earlier) return earlier;
   const merge = ["merge", "--no-edit", "--no-ff", branch];
   let displaced: string[] = [];
   try {
     try {
-      gitWritingCommit(merge, worktreePath);
+      await gitWritingCommit(merge, worktreePath);
     } catch (e) {
       // Files the branch adds that sit untracked in the tree: what the chunk's
       // own earlier attempt left there when it was cut off. git refuses the
@@ -76,14 +76,14 @@ export function mergeCarriedWork(worktreePath: string, branch: string): { merged
       // work; a tree copy that differs is saved inside .git, never lost.
       displaced = displaceUntrackedFor(worktreePath, branch, (e as Error).message);
       if (displaced.length === 0) throw e;
-      gitWritingCommit(merge, worktreePath);
+      await gitWritingCommit(merge, worktreePath);
     }
     return { merged: true, detail: `merged '${branch}'`, ...(displaced.length ? { displaced } : {}) };
   } catch (e) {
     let conflicted: string[] = [];
-    try { conflicted = conflictedFiles(worktreePath); } catch { /* no merge in progress */ }
+    try { conflicted = await conflictedFiles(worktreePath); } catch { /* no merge in progress */ }
     if (conflicted.length) return { merged: false, conflicted, detail: `conflicts in ${conflicted.join(", ")}` };
-    try { git(["merge", "--abort"], worktreePath); } catch { /* nothing in progress: the merge never started */ }
+    try { await gitAsync(["merge", "--abort"], worktreePath); } catch { /* nothing in progress: the merge never started */ }
     return { merged: false, detail: (e as Error).message.replace(/\s+/g, " ").slice(0, 300) };
   }
 }
@@ -99,16 +99,16 @@ export function mergeCarriedWork(worktreePath: string, branch: string): { merged
  * fresh conflict is; a merge whose conflicts are all settled is committed, so
  * the work is kept. Null when no merge is open.
  */
-function finishEarlierMerge(tree: string): { merged: boolean; detail: string; conflicted?: string[] } | null {
-  try { git(["rev-parse", "--verify", "--quiet", "MERGE_HEAD"], tree); } catch { return null; }
+async function finishEarlierMerge(tree: string): Promise<{ merged: boolean; detail: string; conflicted?: string[] } | null> {
+  try { await gitAsync(["rev-parse", "--verify", "--quiet", "MERGE_HEAD"], tree); } catch { return null; }
   // A worker combines the sides and is told the build commits for it, so it
   // never stages them and git still lists each file as conflicted: chunk 9's
   // combined files were handed back as conflicts after a restart (Shop
   // Helper, 2026-11-29). A file with no conflict marker left is combined.
-  const conflicted = conflictedFiles(tree).filter((file) => gateConflictMarkers(tree, [file]) !== null);
+  const conflicted = (await conflictedFiles(tree)).filter((file) => gateConflictMarkers(tree, [file]) !== null);
   if (conflicted.length) return { merged: false, conflicted, detail: `an earlier merge is still open, with conflicts in ${conflicted.join(", ")}` };
-  git(["add", "-A"], tree);
-  gitWritingCommit(["commit", "--no-edit"], tree);
+  await gitAsync(["add", "-A"], tree);
+  await gitWritingCommit(["commit", "--no-edit"], tree);
   return null;
 }
 
@@ -237,11 +237,11 @@ export function withInterruptedWork(
  * worker's brief and the findings its fix rounds keep fixed; undefined for a
  * chunk building for the first time.
  */
-export function pickUpSetAsideWork(a: { projectDir: string; tree: string; chunk: ParsedChunk; totalChunks: number; emit: EmitFn }): { brief: string; findings: string[]; round?: number } | undefined {
+export async function pickUpSetAsideWork(a: { projectDir: string; tree: string; chunk: ParsedChunk; totalChunks: number; emit: EmitFn }): Promise<{ brief: string; findings: string[]; round?: number } | undefined> {
   const { chunk } = a;
   const carry = carryOverFor(a.projectDir, chunk.number);
   if (!carry) return undefined;
-  const merge = carry.branch ? mergeCarriedWork(a.tree, carry.branch) : null;
+  const merge = carry.branch ? await mergeCarriedWork(a.tree, carry.branch) : null;
   a.emit({
     type: "review-result", chunkNumber: chunk.number, totalChunks: a.totalChunks,
     message: merge

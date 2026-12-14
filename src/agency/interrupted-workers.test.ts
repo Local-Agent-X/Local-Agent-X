@@ -24,7 +24,7 @@ describe("a worker the app was running when it stopped", () => {
     expect(interruptedAgentId("agent-op-op_7")).toBeNull();
   });
 
-  it("tells the chat that started it, once, where its work is and how to carry it on", () => {
+  it("tells the chat that started it, once, where its work is and how to carry it on", async () => {
     const enders: ((state: string) => void)[] = [];
     const stops = vi.fn();
     followInterruptedWorkers([worker], { onEnd: (_opId, ended) => { enders.push(ended); return stops; } });
@@ -32,18 +32,19 @@ describe("a worker the app was running when it stopped", () => {
     enders[0]("failed");
     enders[0]("failed");
     expect(stops).toHaveBeenCalledTimes(1);
-    expect(pushed).toHaveLength(1);
+    // Keeping the worktree's work waits on git, so the chat hears a tick later.
+    await vi.waitFor(() => expect(pushed).toHaveLength(1));
     expect(pushed[0].agent).toMatchObject({ id: "field-agent-9-mxlmcu0f", parentSessionId: "chat-1", runSessionId: "agent-field-agent-9-mxlmcu0f" });
     expect(pushed[0].status).toBe("failed");
     expect(pushed[0].result).toContain("interrupted when Local Agent X stopped");
     expect(pushed[0].result).toContain('continue_branch "agent/field-agent-9-mxlmcu0f"');
   });
 
-  it("an op that already ended when it was looked at is told about at once", () => {
+  it("an op that already ended when it was looked at is told about at once", async () => {
     const stop = vi.fn();
     followInterruptedWorkers([worker], { onEnd: (_opId, ended) => { ended("succeeded"); return stop; } });
     expect(stop).toHaveBeenCalledTimes(1);
-    expect(pushed).toHaveLength(1);
+    await vi.waitFor(() => expect(pushed).toHaveLength(1));
     expect(pushed[0].status).toBe("succeeded");
     expect(pushed[0].result).toContain("and finished");
   });

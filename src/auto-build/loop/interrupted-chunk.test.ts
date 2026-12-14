@@ -18,8 +18,8 @@ import type { ParsedChunk } from "../plan-parser.js";
 
 const dirs: string[] = [];
 const names: string[] = [];
-afterEach(() => {
-  for (const name of names.splice(0)) cleanupWorktree(name);
+afterEach(async () => {
+  for (const name of names.splice(0)) await cleanupWorktree(name);
   activeWorktrees.clear();
   pendingRecoveredWorktrees.clear();
   for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true });
@@ -40,7 +40,7 @@ describe("a chunk a restart cut off", () => {
     const dir = project();
     const name = `autobuild-c10-${Date.now()}`;
     names.push(name);
-    const first = createNamedWorktree(name, "autobuild/c10", dir, chunkWorktreeRunId(dir, 10));
+    const first = await createNamedWorktree(name, "autobuild/c10", dir, chunkWorktreeRunId(dir, 10));
     expect(first).not.toBeNull();
     writeFileSync(join(first!.path, "matcher.ts"), "export const half = 'written';\n");
 
@@ -49,7 +49,7 @@ describe("a chunk a restart cut off", () => {
     await reconcileWorktreeBase(WORKTREE_BASE, () => false);
     expect(pendingRecoveredWorktrees.has(name)).toBe(true);
 
-    const resumed = createNamedWorktree(name, "autobuild/c10", dir, chunkWorktreeRunId(dir, 10));
+    const resumed = await createNamedWorktree(name, "autobuild/c10", dir, chunkWorktreeRunId(dir, 10));
     expect(resumed).toMatchObject({ path: first!.path, branch: "autobuild/c10", recovered: true });
     expect(readFileSync(join(resumed!.path, "matcher.ts"), "utf8")).toContain("written");
   });
@@ -59,12 +59,12 @@ describe("a chunk a restart cut off", () => {
     const other = project();
     const name = `autobuild-c4-${Date.now()}`;
     names.push(name);
-    const first = createNamedWorktree(name, "autobuild/c4", dir, chunkWorktreeRunId(dir, 4));
+    const first = await createNamedWorktree(name, "autobuild/c4", dir, chunkWorktreeRunId(dir, 4));
     writeFileSync(join(first!.path, "work.ts"), "kept\n");
     activeWorktrees.clear();
     await reconcileWorktreeBase(WORKTREE_BASE, () => false);
 
-    const claimed = createNamedWorktree(name, "autobuild/c4", other, chunkWorktreeRunId(other, 4));
+    const claimed = await createNamedWorktree(name, "autobuild/c4", other, chunkWorktreeRunId(other, 4));
     if (claimed) names.push(name);
     expect(claimed?.recovered).toBeUndefined();
     expect(existsSync(join(first!.path, "work.ts"))).toBe(true);

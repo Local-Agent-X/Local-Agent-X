@@ -170,13 +170,13 @@ beforeEach(() => {
   git(projectDir, "commit", "-qm", "init");
 });
 
-afterEach(() => {
+afterEach(async () => {
   delete process.env.LAX_BUILD_PREFLIGHT;
   delete process.env.LAX_SANDBOX;
   // Belt for the failure path: a green run already cleans up merged worktrees
   // inside mergeWorktree, but if an assertion threw mid-run these could leak.
   for (const name of WT_NAMES) {
-    try { cleanupWorktree(name); } catch { /* not registered / already gone */ }
+    try { await cleanupWorktree(name); } catch { /* not registered / already gone */ }
     try { rmSync(join(WORKTREE_BASE, name), { recursive: true, force: true }); } catch { /* best-effort */ }
   }
   try { rmSync(projectDir, { recursive: true, force: true }); } catch { /* best-effort */ }

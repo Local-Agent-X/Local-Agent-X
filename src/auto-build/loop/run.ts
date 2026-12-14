@@ -253,7 +253,7 @@ async function runChunksInOrder(run: {
     // kept work and findings (carry-over.ts). Already-committed chunks'
     // distilled learnings go into its task so the worker inherits SPEC_GAPS /
     // NOTE context instead of rediscovering the project from zero.
-    const carryOver = pickUpSetAsideWork({ projectDir: opts.projectDir, tree: opts.projectDir, chunk, totalChunks, emit });
+    const carryOver = await pickUpSetAsideWork({ projectDir: opts.projectDir, tree: opts.projectDir, chunk, totalChunks, emit });
     // Where the chunk has got to, for a pause or a restart to keep (orchestrator/run-control.ts).
     const inTree = (round: number, findings: string[]) => opts.onChunkInTree?.({ chunk: chunk.number, title: chunk.title, preSha: preSha.value, round, findings });
     inTree(carryOver?.round ?? 0, carryOver?.findings ?? []);
@@ -267,7 +267,7 @@ async function runChunksInOrder(run: {
     if (stoppedMidChunk(finalAction, opts.signal)) return haltedResult("loop aborted by signal", chunk.number, outcomes, events);
 
     if (isSetAsideCase(finalAction, isPhaseGatePause(finalOutcome), opts.signal)
-      && setChunkAsideInTree({ projectDir: opts.projectDir, chunk, totalChunks, preSha: preSha.value, outcome: finalOutcome, ledger, emit })) {
+      && await setChunkAsideInTree({ projectDir: opts.projectDir, chunk, totalChunks, preSha: preSha.value, outcome: finalOutcome, ledger, emit })) {
       opts.onChunkSettled?.(chunk.number);
       if (await stopForSetAside(ledger, { chunkNumber: chunk.number, totalChunks, lead: opts.buildLead, signal: opts.signal, emit })) return endSetAside();
       continue;
@@ -296,7 +296,7 @@ async function runChunksInOrder(run: {
     landedThisRun.push(chunk.number);
     recordLanded(opts.projectDir, chunk.number, finalOutcome.owed);
     // Its kept branches are merged now: the engine's own merged branches go (worktree-junctions.ts).
-    pruneMergedAgentBranches(opts.projectDir);
+    await pruneMergedAgentBranches(opts.projectDir);
     opts.onChunkSettled?.(chunk.number);
     phasePauses.landed(chunk, finalOutcome, !gateOwed);
     const phase = await phasePauses.scoreFinished({ opts, totalChunks, emit, events, outcomes }, chunksCommitted);

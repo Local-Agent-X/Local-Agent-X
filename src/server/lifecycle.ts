@@ -355,7 +355,7 @@ export function registerShutdown(deps: {
     } catch { /* best-effort — never block shutdown */ }
     memoryIndex.close();
     secretsStore.destroy();
-    try { const { cleanupAllWorktrees } = await import("../agency/worktree.js"); cleanupAllWorktrees(); } catch {}
+    try { const { cleanupAllWorktrees } = await import("../agency/worktree.js"); await cleanupAllWorktrees(); } catch {}
     process.exit(0);
   };
   // Graceful teardown must run on BOTH interactive Ctrl+C (SIGINT) and

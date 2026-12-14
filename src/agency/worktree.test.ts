@@ -274,14 +274,14 @@ describe("concurrent-worktree cap", { timeout: REAL_PROCESS_TEST_TIMEOUT_MS }, (
     for (const id of ids) activeWorktrees.delete(id);
   }
 
-  it("createWorktree returns null at cap without creating git artifacts", () => {
+  it("createWorktree returns null at cap without creating git artifacts", async () => {
     const filled = fillToCap();
     try {
       expect(activeWorktrees.size).toBe(MAX_CONCURRENT_WORKTREES);
       expect(worktreeSlotAvailable()).toBe(false);
       const before = activeWorktrees.size;
       // Refused at the cap guard — returns null and never registers an entry.
-      expect(createWorktree("over-cap-agent")).toBeNull();
+      expect(await createWorktree("over-cap-agent")).toBeNull();
       expect(activeWorktrees.has("over-cap-agent")).toBe(false);
       expect(activeWorktrees.size).toBe(before); // no git worktree add ran
     } finally {
@@ -289,12 +289,12 @@ describe("concurrent-worktree cap", { timeout: REAL_PROCESS_TEST_TIMEOUT_MS }, (
     }
   });
 
-  it("createNamedWorktree returns null at cap without creating git artifacts", () => {
+  it("createNamedWorktree returns null at cap without creating git artifacts", async () => {
     const filled = fillToCap();
     try {
       expect(worktreeSlotAvailable()).toBe(false);
       const before = activeWorktrees.size;
-      expect(createNamedWorktree("over-cap-named", "autopilot/over-cap")).toBeNull();
+      expect(await createNamedWorktree("over-cap-named", "autopilot/over-cap")).toBeNull();
       expect(activeWorktrees.has("over-cap-named")).toBe(false);
       expect(activeWorktrees.size).toBe(before);
     } finally {
@@ -302,7 +302,7 @@ describe("concurrent-worktree cap", { timeout: REAL_PROCESS_TEST_TIMEOUT_MS }, (
     }
   });
 
-  it("a freed slot (cleanupWorktree) re-opens room under the cap", () => {
+  it("a freed slot (cleanupWorktree) re-opens room under the cap", async () => {
     const filled = fillToCap();
     try {
       expect(worktreeSlotAvailable()).toBe(false);
@@ -310,7 +310,7 @@ describe("concurrent-worktree cap", { timeout: REAL_PROCESS_TEST_TIMEOUT_MS }, (
       // worktree-remove is a harmless no-op (caught internally); the entry is
       // removed from the registry, which is what frees the slot.
       const freed = filled.pop()!;
-      cleanupWorktree(freed);
+      await cleanupWorktree(freed);
       expect(activeWorktrees.has(freed)).toBe(false);
       expect(worktreeSlotAvailable()).toBe(true);
     } finally {
@@ -320,7 +320,7 @@ describe("concurrent-worktree cap", { timeout: REAL_PROCESS_TEST_TIMEOUT_MS }, (
 
   // Build worktrees were left in Temp: git could not delete their deep
   // node_modules ("Filename too long") and the cleanup said "Cleaned up".
-  it("removes a worktree with long paths allowed, and says so when a copy is left on disk", () => {
+  it("removes a worktree with long paths allowed, and says so when a copy is left on disk", async () => {
     expect(worktreeRemoveArgs("C:/t/w")).toEqual(["-c", "core.longpaths=true", "worktree", "remove", "C:/t/w", "--force"]);
     const left = mkdtempSync(join(tmpdir(), "lax-wt-left-"));
     const id = `left-on-disk-${Date.now().toString(36)}`;
@@ -329,7 +329,7 @@ describe("concurrent-worktree cap", { timeout: REAL_PROCESS_TEST_TIMEOUT_MS }, (
     const warn = vi.spyOn(logger, "warn");
     const info = vi.spyOn(logger, "info");
     try {
-      cleanupWorktree(id);
+      await cleanupWorktree(id);
       expect(activeWorktrees.has(id)).toBe(false);
       expect(warn.mock.calls.some(([m]) => String(m).includes(`${id} could not be removed and is still on disk`))).toBe(true);
       expect(info.mock.calls.some(([m]) => String(m).includes(`Cleaned up ${id}`))).toBe(false);
@@ -346,14 +346,14 @@ describe("concurrent-worktree cap", { timeout: REAL_PROCESS_TEST_TIMEOUT_MS }, (
   // them onto the base branch. This asserts the user's checkout is untouched
   // while the base branch still advances. Fails on the pre-fix code (which
   // switches HEAD to `main`).
-  it("mergeWorktree advances the base branch without disturbing the user's checkout (OP-8)", () => {
+  it("mergeWorktree advances the base branch without disturbing the user's checkout (OP-8)", async () => {
     const { repo, g, baseHead } = initRepo();
     const id = `op8-agent-${Date.now().toString(36)}`;
     const prevCwd = process.cwd();
     const env = { ...process.env };
     try {
       process.chdir(repo);
-      const wt = createWorktree(id);
+      const wt = await createWorktree(id);
       expect(wt).not.toBeNull();
 
       // User switches to their own branch and starts editing (uncommitted WIP)
@@ -363,8 +363,8 @@ describe("concurrent-worktree cap", { timeout: REAL_PROCESS_TEST_TIMEOUT_MS }, (
 
       // Agent commits a change on its branch, then the merge runs.
       writeFileSync(join(wt!.path, "agent.txt"), "agent change");
-      commitInWorktree(id, "agent work");
-      const res = mergeWorktree(id);
+      await commitInWorktree(id, "agent work");
+      const res = await mergeWorktree(id);
       expect(res.merged).toBe(true);
 
       // The user's checkout is untouched: still on their branch, WIP intact.
@@ -375,7 +375,7 @@ describe("concurrent-worktree cap", { timeout: REAL_PROCESS_TEST_TIMEOUT_MS }, (
       expect(g(["rev-parse", "main"])).not.toBe(baseHead);
     } finally {
       process.chdir(prevCwd);
-      try { cleanupWorktree(id); } catch { /* best-effort */ }
+      try { await cleanupWorktree(id); } catch { /* best-effort */ }
       activeWorktrees.delete(id);
       Object.assign(process.env, env);
       rmSync(repo, { recursive: true, force: true });
@@ -386,29 +386,29 @@ describe("concurrent-worktree cap", { timeout: REAL_PROCESS_TEST_TIMEOUT_MS }, (
   // made that branch in its worktree; the merge then took the untouched
   // agent/<id> branch, logged "Merged 9 files into main" with nothing merged,
   // and committed a run's leftover scratch file onto its branch first.
-  it("a run that moved to a branch of its own is kept on it, named, and not merged or auto-committed", () => {
+  it("a run that moved to a branch of its own is kept on it, named, and not merged or auto-committed", async () => {
     const { repo, g, baseHead } = initRepo();
     const clean = `own-branch-${Date.now().toString(36)}`;
     const dirty = `own-branch-dirty-${Date.now().toString(36)}`;
     const prevCwd = process.cwd();
     try {
       process.chdir(repo);
-      const wt = createWorktree(clean)!;
+      const wt = (await createWorktree(clean))!;
       execFileSync("git", ["checkout", "-q", "-b", "improve/scoreboard"], { cwd: wt.path });
       writeFileSync(join(wt.path, "run.mjs"), "x");
       execFileSync("git", ["add", "run.mjs"], { cwd: wt.path });
       execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "scoreboard"], { cwd: wt.path });
-      const res = mergeWorktree(clean);
+      const res = await mergeWorktree(clean);
       expect(res).toMatchObject({ merged: false, files: 1, keptOnBranch: "improve/scoreboard" });
       expect(res.error).toContain("branch improve/scoreboard");
       expect(g(["rev-parse", "main"])).toBe(baseHead);
       expect(g(["ls-tree", "--name-only", "improve/scoreboard"]).split("\n")).toContain("run.mjs");
       expect(existsSync(wt.path)).toBe(false);
 
-      const wt2 = createWorktree(dirty)!;
+      const wt2 = (await createWorktree(dirty))!;
       execFileSync("git", ["checkout", "-q", "-b", "improve/taskset"], { cwd: wt2.path });
       writeFileSync(join(wt2.path, ".probe.mjs"), "scratch");
-      const res2 = mergeWorktree(dirty);
+      const res2 = await mergeWorktree(dirty);
       expect(res2).toMatchObject({ merged: false, keptOnBranch: "improve/taskset" });
       expect(res2.error).toContain("uncommitted files");
       expect(g(["rev-parse", "improve/taskset"])).toBe(baseHead); // the scratch file was not committed
@@ -425,7 +425,7 @@ describe("concurrent-worktree cap", { timeout: REAL_PROCESS_TEST_TIMEOUT_MS }, (
 
   // 2026-12-12: two reviewers checked out the branch they reviewed, detached,
   // changed nothing, and each run read "failed" with "Run: git merge".
-  it("a run that only checked out another branch, detached, has nothing to merge and did not fail", () => {
+  it("a run that only checked out another branch, detached, has nothing to merge and did not fail", async () => {
     const { repo, g, baseHead } = initRepo();
     const id = `looked-${Date.now().toString(36)}`;
     const ownId = `detached-own-${Date.now().toString(36)}`;
@@ -436,20 +436,20 @@ describe("concurrent-worktree cap", { timeout: REAL_PROCESS_TEST_TIMEOUT_MS }, (
       writeFileSync(join(repo, "feature.ts"), "export const f = 1;\n");
       g(["add", "feature.ts"]); g(["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "feature"]);
       g(["checkout", "-q", "main"]);
-      const wt = createWorktree(id)!;
+      const wt = (await createWorktree(id))!;
       execFileSync("git", ["checkout", "-q", "--detach", "agent/author"], { cwd: wt.path });
-      expect(mergeWorktree(id)).toEqual({ merged: true, files: 0 });
+      expect(await mergeWorktree(id)).toEqual({ merged: true, files: 0 });
       expect(existsSync(wt.path)).toBe(false);
       expect(g(["rev-parse", "main"])).toBe(baseHead);
       expect(g(["ls-tree", "--name-only", "agent/author"]).split("\n")).toContain("feature.ts");
 
       // A commit of its own on the detached HEAD is still the run's work, and is kept.
-      const own = createWorktree(ownId)!;
+      const own = (await createWorktree(ownId))!;
       execFileSync("git", ["checkout", "-q", "--detach", "agent/author"], { cwd: own.path });
       writeFileSync(join(own.path, "mine.ts"), "x");
       execFileSync("git", ["add", "mine.ts"], { cwd: own.path });
       execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "mine"], { cwd: own.path });
-      const res = mergeWorktree(ownId);
+      const res = await mergeWorktree(ownId);
       expect(res.merged).toBe(false);
       expect(res.error).toContain("detached HEAD");
       expect(existsSync(own.path)).toBe(true);
@@ -466,32 +466,32 @@ describe("concurrent-worktree cap", { timeout: REAL_PROCESS_TEST_TIMEOUT_MS }, (
   // in-app update with "uncommitted changes". Untracked files never block the
   // merge-back, nor does an edit to a file the merge does not change
   // (label-check-grok, 2026-11-25); an edit to one it changes still does.
-  it("an untracked stray file or an edit elsewhere does not block the merge-back; an edit to a merged file does", () => {
+  it("an untracked stray file or an edit elsewhere does not block the merge-back; an edit to a merged file does", async () => {
     const { repo, g } = initRepo();
     const prevCwd = process.cwd();
     const env = { ...process.env };
     const ids = [`stray-${Date.now().toString(36)}`, `tracked-${Date.now().toString(36)}`, `overlap-${Date.now().toString(36)}`];
     try {
       process.chdir(repo);
-      const wt = createWorktree(ids[0]);
+      const wt = await createWorktree(ids[0]);
       writeFileSync(join(wt!.path, "agent.txt"), "agent change");
-      commitInWorktree(ids[0], "agent work");
+      await commitInWorktree(ids[0], "agent work");
       writeFileSync(join(repo, ".builtref"), "b0365833ff50f4bd76aeda9e7a94f82866fb9059\n");
-      expect(mergeWorktree(ids[0]).merged).toBe(true);
+      expect((await mergeWorktree(ids[0])).merged).toBe(true);
       expect(existsSync(join(repo, "agent.txt"))).toBe(true);
       expect(existsSync(join(repo, ".builtref"))).toBe(true);
 
-      const wt2 = createWorktree(ids[1]);
+      const wt2 = await createWorktree(ids[1]);
       writeFileSync(join(wt2!.path, "agent2.txt"), "second change");
-      commitInWorktree(ids[1], "second work");
+      await commitInWorktree(ids[1], "second work");
       writeFileSync(join(repo, "agent.txt"), "user edited a tracked file");
-      expect(mergeWorktree(ids[1]).merged).toBe(true);
+      expect((await mergeWorktree(ids[1])).merged).toBe(true);
       expect(readFileSync(join(repo, "agent.txt"), "utf-8")).toBe("user edited a tracked file");
 
-      const wt3 = createWorktree(ids[2]);
+      const wt3 = await createWorktree(ids[2]);
       writeFileSync(join(wt3!.path, "agent.txt"), "third change");
-      commitInWorktree(ids[2], "third work");
-      const res = mergeWorktree(ids[2]);
+      await commitInWorktree(ids[2], "third work");
+      const res = await mergeWorktree(ids[2]);
       expect(res.merged).toBe(false);
       expect(res.error).toMatch(/uncommitted changes to files this merge changes \(agent\.txt\)/);
       // Refused for another reason than a conflict: no conflicted files are named.
@@ -499,7 +499,7 @@ describe("concurrent-worktree cap", { timeout: REAL_PROCESS_TEST_TIMEOUT_MS }, (
       expect(readFileSync(join(repo, "agent.txt"), "utf-8")).toBe("user edited a tracked file");
     } finally {
       process.chdir(prevCwd);
-      for (const id of ids) { try { cleanupWorktree(id); } catch { /* best-effort */ } activeWorktrees.delete(id); }
+      for (const id of ids) { try { await cleanupWorktree(id); } catch { /* best-effort */ } activeWorktrees.delete(id); }
       Object.assign(process.env, env);
       rmSync(repo, { recursive: true, force: true });
     }
@@ -508,7 +508,7 @@ describe("concurrent-worktree cap", { timeout: REAL_PROCESS_TEST_TIMEOUT_MS }, (
   // The error used to be the bare git command line, with no word on why it
   // failed or where (label-check-grok chunk 7, 2026-11-26). A caller that can
   // have the conflict reconciled needs to know it was one, and in which files.
-  it("a merge that stops on a conflict says so, names the files, and leaves the base and the branch as they were", () => {
+  it("a merge that stops on a conflict says so, names the files, and leaves the base and the branch as they were", async () => {
     const { repo, g } = initRepo();
     const prevCwd = process.cwd();
     const id = `conflict-${Date.now().toString(36)}`;
@@ -516,13 +516,13 @@ describe("concurrent-worktree cap", { timeout: REAL_PROCESS_TEST_TIMEOUT_MS }, (
       process.chdir(repo);
       writeFileSync(join(repo, "screen.txt"), "title\n");
       g(["add", "-A"]); g(["commit", "-qm", "screen"]);
-      const wt = createWorktree(id);
+      const wt = await createWorktree(id);
       writeFileSync(join(wt!.path, "screen.txt"), "title, with the chunk's badge\n");
-      commitInWorktree(id, "chunk work");
+      await commitInWorktree(id, "chunk work");
       writeFileSync(join(repo, "screen.txt"), "title, with a sibling's disclaimer\n");
       g(["add", "-A"]); g(["commit", "-qm", "sibling"]);
 
-      const res = mergeWorktree(id);
+      const res = await mergeWorktree(id);
       expect(res.merged).toBe(false);
       expect(res.conflicted).toEqual(["screen.txt"]);
       expect(res.error).toContain("conflicts in screen.txt");
@@ -530,7 +530,7 @@ describe("concurrent-worktree cap", { timeout: REAL_PROCESS_TEST_TIMEOUT_MS }, (
       expect(g(["log", "-1", "--format=%s", wt!.branch])).toBe("chunk work");
     } finally {
       process.chdir(prevCwd);
-      try { cleanupWorktree(id); } catch { /* best-effort */ }
+      try { await cleanupWorktree(id); } catch { /* best-effort */ }
       activeWorktrees.delete(id);
       rmSync(repo, { recursive: true, force: true });
     }
@@ -540,7 +540,7 @@ describe("concurrent-worktree cap", { timeout: REAL_PROCESS_TEST_TIMEOUT_MS }, (
   // docs/codebase-map.md on base with LF where the autocrlf checkout had
   // written CRLF. Same content, new size: `git status` read it as modified and
   // a reviewed chunk's merge was refused (label-check chunk 10).
-  it("a tracked file rewritten with its same content does not block the merge-back", () => {
+  it("a tracked file rewritten with its same content does not block the merge-back", async () => {
     const { repo, g } = initRepo();
     const prevCwd = process.cwd();
     const id = `restat-${Date.now().toString(36)}`;
@@ -555,20 +555,20 @@ describe("concurrent-worktree cap", { timeout: REAL_PROCESS_TEST_TIMEOUT_MS }, (
       expect(g(["status", "--porcelain", "--untracked-files=no"])).toContain("map.md");
 
       process.chdir(repo);
-      const wt = createWorktree(id);
+      const wt = await createWorktree(id);
       writeFileSync(join(wt!.path, "agent.txt"), "agent change");
-      commitInWorktree(id, "agent work");
-      expect(mergeWorktree(id).merged).toBe(true);
+      await commitInWorktree(id, "agent work");
+      expect((await mergeWorktree(id)).merged).toBe(true);
       expect(existsSync(join(repo, "agent.txt"))).toBe(true);
     } finally {
       process.chdir(prevCwd);
-      try { cleanupWorktree(id); } catch { /* best-effort */ }
+      try { await cleanupWorktree(id); } catch { /* best-effort */ }
       activeWorktrees.delete(id);
       rmSync(repo, { recursive: true, force: true });
     }
   });
 
-  it("re-records only files whose content is unchanged, and stages nothing", () => {
+  it("re-records only files whose content is unchanged, and stages nothing", async () => {
     const { repo, g } = initRepo();
     try {
       g(["config", "core.autocrlf", "true"]);
@@ -581,7 +581,7 @@ describe("concurrent-worktree cap", { timeout: REAL_PROCESS_TEST_TIMEOUT_MS }, (
       writeFileSync(join(repo, "map.md"), "a\nb\n");
       writeFileSync(join(repo, "real.md"), "y\n");
 
-      reRecordUnchangedFiles(repo);
+      await reRecordUnchangedFiles(repo);
 
       expect(g(["status", "--porcelain", "--untracked-files=no"])).toBe("M real.md");
       expect(g(["diff", "--cached", "--name-only"])).toBe("");
@@ -593,18 +593,18 @@ describe("concurrent-worktree cap", { timeout: REAL_PROCESS_TEST_TIMEOUT_MS }, (
   // OP-8 happy path: when the user IS sitting on a clean base branch, the
   // agent's changes should still land in their working tree (a fast-forward),
   // so the fix doesn't regress the normal merge-back-to-main behavior.
-  it("mergeWorktree fast-forwards the user's checkout when they are clean on base (OP-8)", () => {
+  it("mergeWorktree fast-forwards the user's checkout when they are clean on base (OP-8)", async () => {
     const { repo, g, baseHead } = initRepo();
     const id = `op8-ff-agent-${Date.now().toString(36)}`;
     const prevCwd = process.cwd();
     const env = { ...process.env };
     try {
       process.chdir(repo);
-      const wt = createWorktree(id);
+      const wt = await createWorktree(id);
       expect(wt).not.toBeNull();
       writeFileSync(join(wt!.path, "agent.txt"), "agent change");
-      commitInWorktree(id, "agent work");
-      const res = mergeWorktree(id);
+      await commitInWorktree(id, "agent work");
+      const res = await mergeWorktree(id);
       expect(res.merged).toBe(true);
       // User is on main and clean → the agent's file appears in their checkout.
       expect(g(["rev-parse", "--abbrev-ref", "HEAD"])).toBe("main");
@@ -612,7 +612,7 @@ describe("concurrent-worktree cap", { timeout: REAL_PROCESS_TEST_TIMEOUT_MS }, (
       expect(g(["rev-parse", "main"])).not.toBe(baseHead);
     } finally {
       process.chdir(prevCwd);
-      try { cleanupWorktree(id); } catch { /* best-effort */ }
+      try { await cleanupWorktree(id); } catch { /* best-effort */ }
       activeWorktrees.delete(id);
       Object.assign(process.env, env);
       rmSync(repo, { recursive: true, force: true });
@@ -626,7 +626,7 @@ describe("concurrent-worktree cap", { timeout: REAL_PROCESS_TEST_TIMEOUT_MS }, (
   // failed) lost the files. cleanupWorktree now commits them itself
   // (2026-12-13), so both teardowns keep the work: with the caller's commit
   // first, and without one.
-  it("a removed worktree's uncommitted edits stay on its branch, committed first or not (OP-5)", () => {
+  it("a removed worktree's uncommitted edits stay on its branch, committed first or not (OP-5)", async () => {
     const prevCwd = process.cwd();
     const env = { ...process.env };
     // Pre-fix teardown: cleanup with no commit → branch stuck at base HEAD.
@@ -639,20 +639,20 @@ describe("concurrent-worktree cap", { timeout: REAL_PROCESS_TEST_TIMEOUT_MS }, (
     const branchB = `agent/${idB}`;
     try {
       process.chdir(a.repo);
-      const wtA = createWorktree(idA);
+      const wtA = await createWorktree(idA);
       expect(wtA).not.toBeNull();
       writeFileSync(join(wtA!.path, "wip.txt"), "20 minutes of edits");
-      cleanupWorktree(idA); // no commit first: cleanup commits it
+      await cleanupWorktree(idA); // no commit first: cleanup commits it
       expect(existsSync(wtA!.path)).toBe(false);
       expect(a.g(["rev-parse", branchA])).not.toBe(a.baseHead);
       expect(a.g(["ls-tree", "--name-only", branchA]).split("\n")).toContain("wip.txt");
 
       process.chdir(b.repo);
-      const wtB = createWorktree(idB);
+      const wtB = await createWorktree(idB);
       expect(wtB).not.toBeNull();
       writeFileSync(join(wtB!.path, "wip.txt"), "20 minutes of edits");
-      commitInWorktree(idB, `Agent ${idB}: work-in-progress (run aborted)`); // the fix
-      cleanupWorktree(idB);
+      await commitInWorktree(idB, `Agent ${idB}: work-in-progress (run aborted)`); // the fix
+      await cleanupWorktree(idB);
       expect(existsSync(wtB!.path)).toBe(false);
       // Now the preserved branch actually carries the WIP, past base HEAD.
       expect(b.g(["ls-tree", "--name-only", branchB]).split("\n")).toContain("wip.txt");
@@ -672,19 +672,19 @@ describe("concurrent-worktree cap", { timeout: REAL_PROCESS_TEST_TIMEOUT_MS }, (
   // A worker cancelled, failed or interrupted keeps its work on its branch; a
   // new worker carries on from there (agent_spawn continue_branch), with
   // every commit, and its own branch is what merges.
-  it("a new worker's branch can start from a kept worker branch", () => {
+  it("a new worker's branch can start from a kept worker branch", async () => {
     const prevCwd = process.cwd();
     const r = initRepo();
     try {
       process.chdir(r.repo);
-      const first = createWorktree("carry-first");
+      const first = await createWorktree("carry-first");
       writeFileSync(join(first!.path, "half.txt"), "half the work");
-      cleanupWorktree("carry-first");
-      const next = createWorktree("carry-next", undefined, { startFrom: "refs/heads/agent/carry-first" });
+      await cleanupWorktree("carry-first");
+      const next = await createWorktree("carry-next", undefined, { startFrom: "refs/heads/agent/carry-first" });
       expect(next).not.toBeNull();
       expect(readFileSync(join(next!.path, "half.txt"), "utf-8")).toBe("half the work");
       writeFileSync(join(next!.path, "rest.txt"), "the rest");
-      expect(mergeWorktree("carry-next").merged).toBe(true);
+      expect((await mergeWorktree("carry-next")).merged).toBe(true);
       expect(r.g(["ls-tree", "--name-only", "main"]).split("\n")).toEqual(expect.arrayContaining(["half.txt", "rest.txt"]));
     } finally {
       process.chdir(prevCwd);
@@ -694,7 +694,7 @@ describe("concurrent-worktree cap", { timeout: REAL_PROCESS_TEST_TIMEOUT_MS }, (
     }
   });
 
-  it("createWorktree proceeds when a slot is available (real temp repo)", () => {
+  it("createWorktree proceeds when a slot is available (real temp repo)", async () => {
     // Below the cap: creation should reach git and succeed in a real repo.
     const home = mkdtempSync(join(tmpdir(), "lax-cap-home-"));
     const repo = mkdtempSync(join(tmpdir(), "lax-cap-repo-"));
@@ -716,12 +716,12 @@ describe("concurrent-worktree cap", { timeout: REAL_PROCESS_TEST_TIMEOUT_MS }, (
       // createWorktree shells out to git from process.cwd(); point it at the repo.
       process.chdir(repo);
       expect(worktreeSlotAvailable()).toBe(true);
-      const wt = createWorktree(id);
+      const wt = await createWorktree(id);
       expect(wt).not.toBeNull();
       expect(activeWorktrees.has(id)).toBe(true);
     } finally {
       process.chdir(prevCwd);
-      try { cleanupWorktree(id); } catch { /* best-effort */ }
+      try { await cleanupWorktree(id); } catch { /* best-effort */ }
       activeWorktrees.delete(id);
       Object.assign(process.env, env);
       rmSync(repo, { recursive: true, force: true });
@@ -748,7 +748,7 @@ describe("createNamedWorktree stale-branch preflight (C17)", () => {
     return g(["rev-parse", "HEAD"]);
   }
 
-  it("deletes a stale MERGED branch and cuts the worktree on the requested name", () => {
+  it("deletes a stale MERGED branch and cuts the worktree on the requested name", async () => {
     const { repo, g, baseHead } = initRepo();
     const name = "c17-stale-merged";
     try {
@@ -758,20 +758,20 @@ describe("createNamedWorktree stale-branch preflight (C17)", () => {
       const newHead = commitFile(g, repo, "second.txt");
       g(["branch", BRANCH, baseHead]);
 
-      const wt = createNamedWorktree(name, BRANCH, repo, "run-2");
+      const wt = await createNamedWorktree(name, BRANCH, repo, "run-2");
       expect(wt).not.toBeNull();
       expect(wt!.branch).toBe(BRANCH);
       expect(g(["rev-parse", "--abbrev-ref", "HEAD"], wt!.path)).toBe(BRANCH);
       expect(g(["rev-parse", BRANCH])).toBe(newHead); // recreated at HEAD, not the stale tip
       expect(activeWorktrees.get(name)?.branch).toBe(BRANCH);
     } finally {
-      try { cleanupWorktree(name); } catch { /* best-effort */ }
+      try { await cleanupWorktree(name); } catch { /* best-effort */ }
       activeWorktrees.delete(name);
       rmSync(repo, { recursive: true, force: true });
     }
   });
 
-  it("preserves a stale UNMERGED branch, cuts the worktree on <name>-2, and warns once", () => {
+  it("preserves a stale UNMERGED branch, cuts the worktree on <name>-2, and warns once", async () => {
     const { repo, g } = initRepo();
     const name = "c17-stale-unmerged";
     const warn = vi.spyOn(logger, "warn");
@@ -780,7 +780,7 @@ describe("createNamedWorktree stale-branch preflight (C17)", () => {
       const staleTip = commitFile(g, repo, "unmerged-wip.txt");
       g(["checkout", "-q", "main"]);
 
-      const wt = createNamedWorktree(name, BRANCH, repo, "run-2");
+      const wt = await createNamedWorktree(name, BRANCH, repo, "run-2");
       expect(wt).not.toBeNull();
       expect(wt!.branch).toBe(`${BRANCH}-2`);
       expect(g(["rev-parse", "--abbrev-ref", "HEAD"], wt!.path)).toBe(`${BRANCH}-2`);
@@ -794,13 +794,13 @@ describe("createNamedWorktree stale-branch preflight (C17)", () => {
       expect(warns[0]).toContain(`${BRANCH}-2`);
     } finally {
       warn.mockRestore();
-      try { cleanupWorktree(name); } catch { /* best-effort */ }
+      try { await cleanupWorktree(name); } catch { /* best-effort */ }
       activeWorktrees.delete(name);
       rmSync(repo, { recursive: true, force: true });
     }
   });
 
-  it("side-steps a leftover folder at the worktree's path and leaves it alone", () => {
+  it("side-steps a leftover folder at the worktree's path and leaves it alone", async () => {
     // An earlier run's cleanup unregistered the worktree, but its folder was
     // still on disk (Windows keeps a held file): git refuses an existing path.
     const { repo } = initRepo();
@@ -809,13 +809,13 @@ describe("createNamedWorktree stale-branch preflight (C17)", () => {
     mkdirSync(leftover, { recursive: true });
     writeFileSync(join(leftover, "still-held.txt"), "x");
     try {
-      const wt = createNamedWorktree(name, BRANCH, repo, "run-2");
+      const wt = await createNamedWorktree(name, BRANCH, repo, "run-2");
       expect(wt).not.toBeNull();
       expect(wt!.path).toBe(`${leftover}-2`);
       expect(existsSync(join(leftover, "still-held.txt"))).toBe(true);
       expect(activeWorktrees.get(name)?.path).toBe(wt!.path);
     } finally {
-      try { cleanupWorktree(name); } catch { /* best-effort */ }
+      try { await cleanupWorktree(name); } catch { /* best-effort */ }
       activeWorktrees.delete(name);
       rmSync(leftover, { recursive: true, force: true });
       rmSync(repo, { recursive: true, force: true });
@@ -825,7 +825,7 @@ describe("createNamedWorktree stale-branch preflight (C17)", () => {
   // Live 2026-11-22: a chunk's worktree folder was deleted from outside. Git
   // kept the worktree on record and refused the path, so every resume built
   // that chunk without a worktree.
-  it("makes the worktree again at a path whose folder vanished while git still lists it", () => {
+  it("makes the worktree again at a path whose folder vanished while git still lists it", async () => {
     const { repo, g } = initRepo();
     const name = "c17-vanished-folder";
     const path = join(WORKTREE_BASE, name);
@@ -835,7 +835,7 @@ describe("createNamedWorktree stale-branch preflight (C17)", () => {
     rmSync(path, { recursive: true, force: true }); // gone from disk, still on git's record
     expect(g(["worktree", "list", "--porcelain"])).toContain("prunable");
     try {
-      const wt = createNamedWorktree(name, BRANCH, repo, "run-3");
+      const wt = await createNamedWorktree(name, BRANCH, repo, "run-3");
       expect(wt).not.toBeNull();
       expect(wt!.path).toBe(path);
       expect(wt!.branch).toBe(BRANCH);
@@ -845,13 +845,13 @@ describe("createNamedWorktree stale-branch preflight (C17)", () => {
       expect(g(["worktree", "list", "--porcelain"])).not.toContain("prunable");
       expect(g(["branch", "--list", "autobuild/c1-old"])).toContain("autobuild/c1-old");
     } finally {
-      try { cleanupWorktree(name); } catch { /* best-effort */ }
+      try { await cleanupWorktree(name); } catch { /* best-effort */ }
       activeWorktrees.delete(name);
       rmSync(repo, { recursive: true, force: true });
     }
   });
 
-  it("side-steps (never deletes) a branch another worktree has checked out", () => {
+  it("side-steps (never deletes) a branch another worktree has checked out", async () => {
     const { repo, g, baseHead } = initRepo();
     const name = "c17-stale-checked-out";
     const other = mkdtempSync(join(tmpdir(), "lax-wt-other-"));
@@ -861,7 +861,7 @@ describe("createNamedWorktree stale-branch preflight (C17)", () => {
       // Fully merged (at HEAD) — deletable on its own — but held by a worktree.
       g(["worktree", "add", "-b", BRANCH, otherPath, "main"]);
 
-      const wt = createNamedWorktree(name, BRANCH, repo, "run-2");
+      const wt = await createNamedWorktree(name, BRANCH, repo, "run-2");
       expect(wt).not.toBeNull();
       expect(wt!.branch).toBe(`${BRANCH}-2`);
       expect(g(["rev-parse", BRANCH])).toBe(baseHead);
@@ -871,7 +871,7 @@ describe("createNamedWorktree stale-branch preflight (C17)", () => {
       expect(warns[0]).toContain("checked out");
     } finally {
       warn.mockRestore();
-      try { cleanupWorktree(name); } catch { /* best-effort */ }
+      try { await cleanupWorktree(name); } catch { /* best-effort */ }
       activeWorktrees.delete(name);
       try { g(["worktree", "remove", otherPath, "--force"]); } catch { /* best-effort */ }
       rmSync(other, { recursive: true, force: true });
@@ -879,7 +879,7 @@ describe("createNamedWorktree stale-branch preflight (C17)", () => {
     }
   });
 
-  it("pruneMergedAgentBranches sweeps a merged autobuild/ branch and leaves an unmerged one", () => {
+  it("pruneMergedAgentBranches sweeps a merged autobuild/ branch and leaves an unmerged one", async () => {
     const { repo, g, baseHead } = initRepo();
     try {
       commitFile(g, repo, "second.txt");
@@ -889,7 +889,7 @@ describe("createNamedWorktree stale-branch preflight (C17)", () => {
       commitFile(g, repo, "unmerged.txt");     // unmerged
       g(["checkout", "-q", "main"]);
 
-      pruneMergedAgentBranches(repo);
+      await pruneMergedAgentBranches(repo);
 
       const branches = g(["branch", "--list", "--format=%(refname:short)"]).split("\n");
       expect(branches).not.toContain("autobuild/c1");
@@ -912,12 +912,12 @@ describe("a refused worktree add leaves no branch behind", () => {
     return path;
   }
 
-  it("createWorktree", () => {
+  it("createWorktree", async () => {
     const { repo, g } = initRepo();
     const id = `refused-add-${Date.now().toString(36)}`;
     const blocked = blockPath(id);
     try {
-      expect(createWorktree(id, repo)).toBeNull();
+      expect(await createWorktree(id, repo)).toBeNull();
       expect(activeWorktrees.has(id)).toBe(false);
       expect(g(["branch", "--list", `agent/${id}`])).toBe("");
     } finally {
@@ -926,14 +926,14 @@ describe("a refused worktree add leaves no branch behind", () => {
     }
   });
 
-  it("createNamedWorktree", () => {
+  it("createNamedWorktree", async () => {
     const { repo, g } = initRepo();
     const name = `refused-named-${Date.now().toString(36)}`;
     // A named worktree side-steps a folder already at its path (to -2 … -20),
     // so occupy every one of them for the creation to be refused.
     const blocked = [blockPath(name), ...Array.from({ length: 19 }, (_, i) => blockPath(`${name}-${i + 2}`))];
     try {
-      expect(createNamedWorktree(name, `autobuild/${name}`, repo)).toBeNull();
+      expect(await createNamedWorktree(name, `autobuild/${name}`, repo)).toBeNull();
       expect(activeWorktrees.has(name)).toBe(false);
       expect(g(["branch", "--list", `autobuild/${name}`])).toBe("");
     } finally {
@@ -948,35 +948,35 @@ describe("a refused worktree add leaves no branch behind", () => {
 // build's chunk never reached its branch and a halted one's work was not saved.
 describe("a worktree commit in a repo with no git identity", () => {
   const noIdentityEnv = { GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_SYSTEM: "/dev/null", GIT_AUTHOR_NAME: undefined, GIT_AUTHOR_EMAIL: undefined, GIT_COMMITTER_NAME: undefined, GIT_COMMITTER_EMAIL: undefined, EMAIL: undefined };
-  function withNoIdentity<T>(fn: () => T): T {
+  async function withNoIdentity<T>(fn: () => Promise<T>): Promise<T> {
     const prior: Record<string, string | undefined> = {};
     for (const [k, v] of Object.entries(noIdentityEnv)) {
       prior[k] = process.env[k];
       if (v === undefined) delete process.env[k]; else process.env[k] = v;
     }
-    try { return fn(); } finally {
+    try { return await fn(); } finally {
       for (const [k, v] of Object.entries(prior)) { if (v === undefined) delete process.env[k]; else process.env[k] = v; }
     }
   }
 
-  it("commits under the harness identity, and the chunk merges back", () => {
+  it("commits under the harness identity, and the chunk merges back", async () => {
     const { repo, g } = initRepo();
     g(["config", "--unset", "user.email"]);
     g(["config", "--unset", "user.name"]);
     const name = `no-identity-${Date.now().toString(36)}`;
     try {
-      withNoIdentity(() => {
-        const wt = createNamedWorktree(name, `autobuild/${name}`, repo, "run-1");
+      await withNoIdentity(async () => {
+        const wt = await createNamedWorktree(name, `autobuild/${name}`, repo, "run-1");
         expect(wt).not.toBeNull();
         writeFileSync(join(wt!.path, "chunk.txt"), "work");
-        const sha = commitInWorktree(name, "chunk 4: store");
+        const sha = await commitInWorktree(name, "chunk 4: store");
         expect(sha).toMatch(/^[0-9a-f]{40}$/);
         expect(g(["log", "-1", "--format=%an <%ae>", sha!])).toBe("lax-auto-build <auto-build@localagentx.local>");
-        expect(mergeWorktree(name)).toMatchObject({ merged: true, files: 1 });
+        expect(await mergeWorktree(name)).toMatchObject({ merged: true, files: 1 });
       });
       expect(g(["ls-tree", "--name-only", "main"]).split("\n")).toContain("chunk.txt");
     } finally {
-      try { cleanupWorktree(name); } catch { /* best-effort */ }
+      try { await cleanupWorktree(name); } catch { /* best-effort */ }
       activeWorktrees.delete(name);
       rmSync(repo, { recursive: true, force: true });
     }
@@ -985,45 +985,69 @@ describe("a worktree commit in a repo with no git identity", () => {
   // 2026-11-26: chunks 3 and 4 of a parallel build passed review, then could
   // not land. Chunk 2 had landed while they were built, so bringing each up to
   // date wrote a merge commit, and that merge had no identity to write it with.
-  it("a chunk built beside one that landed first is merged under the harness identity", () => {
+  it("a chunk built beside one that landed first is merged under the harness identity", async () => {
     const { repo, g } = initRepo();
     const name = `no-identity-behind-${Date.now().toString(36)}`;
     try {
-      withNoIdentity(() => {
-        const wt = createNamedWorktree(name, `autobuild/${name}`, repo, "run-1");
+      await withNoIdentity(async () => {
+        const wt = await createNamedWorktree(name, `autobuild/${name}`, repo, "run-1");
         writeFileSync(join(wt!.path, "chunk3.txt"), "work");
-        expect(commitInWorktree(name, "chunk 3: list")).toMatch(/^[0-9a-f]{40}$/);
+        expect(await commitInWorktree(name, "chunk 3: list")).toMatch(/^[0-9a-f]{40}$/);
         // Another chunk lands on the base while this one is still out.
         writeFileSync(join(repo, "chunk2.txt"), "landed first");
         g(["add", "-A"]);
         g(["commit", "-qm", "chunk 2: shell"]);
         g(["config", "--unset", "user.email"]);
         g(["config", "--unset", "user.name"]);
-        expect(mergeWorktree(name)).toMatchObject({ merged: true, files: 1 });
+        expect(await mergeWorktree(name)).toMatchObject({ merged: true, files: 1 });
       });
       expect(g(["ls-tree", "--name-only", "main"]).split("\n")).toEqual(expect.arrayContaining(["chunk2.txt", "chunk3.txt"]));
       expect(g(["log", "-1", "--format=%P", "main"]).split(" ")).toHaveLength(2);
       expect(g(["log", "-1", "--format=%cn <%ce>", "main"])).toBe("lax-auto-build <auto-build@localagentx.local>");
     } finally {
-      try { cleanupWorktree(name); } catch { /* best-effort */ }
+      try { await cleanupWorktree(name); } catch { /* best-effort */ }
       activeWorktrees.delete(name);
       rmSync(repo, { recursive: true, force: true });
     }
   });
 
-  it("a repo that has an identity keeps it", () => {
+  it("a repo that has an identity keeps it", async () => {
     const { repo, g } = initRepo();
     const name = `own-identity-${Date.now().toString(36)}`;
     try {
-      withNoIdentity(() => {
-        const wt = createNamedWorktree(name, `autobuild/${name}`, repo, "run-1");
+      await withNoIdentity(async () => {
+        const wt = await createNamedWorktree(name, `autobuild/${name}`, repo, "run-1");
         writeFileSync(join(wt!.path, "chunk.txt"), "work");
-        const sha = commitInWorktree(name, "chunk 4: store");
+        const sha = await commitInWorktree(name, "chunk 4: store");
         expect(g(["log", "-1", "--format=%an <%ae>", sha!])).toBe("t <t@t>");
       });
     } finally {
-      try { cleanupWorktree(name); } catch { /* best-effort */ }
+      try { await cleanupWorktree(name); } catch { /* best-effort */ }
       activeWorktrees.delete(name);
+      rmSync(repo, { recursive: true, force: true });
+    }
+  });
+});
+
+// 2026-12-13: the server froze 5-13 s at a time while worktrees were cut,
+// merged and removed, because git ran synchronously on the event loop.
+describe("worktree git does not block the event loop", { timeout: REAL_PROCESS_TEST_TIMEOUT_MS }, () => {
+  it("timers keep firing while createWorktree and cleanupWorktree wait on git", async () => {
+    const { repo } = initRepo();
+    const id = `loop-free-${Date.now().toString(36)}`;
+    let ticks = 0;
+    const timer = setInterval(() => { ticks++; }, 1);
+    try {
+      // Were git synchronous, the whole call would finish before any timer
+      // could run, and the count would still be 0 when it returns.
+      expect(await createWorktree(id, repo)).not.toBeNull();
+      expect(ticks).toBeGreaterThan(0);
+      const before = ticks;
+      await cleanupWorktree(id);
+      expect(ticks).toBeGreaterThan(before);
+    } finally {
+      clearInterval(timer);
+      activeWorktrees.delete(id);
       rmSync(repo, { recursive: true, force: true });
     }
   });

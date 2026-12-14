@@ -79,20 +79,20 @@ vi.mock("../src/auto-build/loop-phase-gate.js", () => ({
 }));
 
 vi.mock("../src/agency/worktree.js", () => ({
-  createNamedWorktree: vi.fn((name: string, branch: string) => {
+  createNamedWorktree: vi.fn(async (name: string, branch: string) => {
     shared.calls.push(`create:${name}`);
     if (shared.nullNames.has(name)) return null;
     return { path: `/fake-worktree/${name}`, branch: shared.branchOverrides.get(name) ?? branch, baseBranch: "main" };
   }),
-  mergeWorktree: vi.fn((name: string, options?: { resolveConflicts?: unknown }) => {
+  mergeWorktree: vi.fn(async (name: string, options?: { resolveConflicts?: unknown }) => {
     shared.calls.push(`merge:${name}`);
     shared.mergeOptions.push(options);
     return shared.mergeQueue.get(name)?.shift() ?? shared.mergeResults.get(name) ?? { merged: true, files: 1 };
   }),
-  cleanupWorktree: vi.fn((name: string) => {
+  cleanupWorktree: vi.fn(async (name: string) => {
     shared.calls.push(`cleanup:${name}`);
   }),
-  commitInWorktree: vi.fn((name: string) => {
+  commitInWorktree: vi.fn(async (name: string) => {
     shared.calls.push(`commit:${name}`);
     return "deadbeefcafe";
   }),

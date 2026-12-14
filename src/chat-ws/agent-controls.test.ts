@@ -17,7 +17,7 @@ const snapshot = vi.hoisted(() => ({ sendWorkersSnapshot: vi.fn(async () => {}) 
 vi.mock("./workers-snapshot.js", () => snapshot);
 const builds = vi.hoisted(() => ({
   isBuildRun: vi.fn((id: string) => id.startsWith("op_build")),
-  controlBuild: vi.fn((_id: string, action: string) => (action === "resume" ? { ok: false, message: "the build is halted, not paused" } : { ok: true })),
+  controlBuild: vi.fn(async (_id: string, action: string) => (action === "resume" ? { ok: false, message: "the build is halted, not paused" } : { ok: true })),
 }));
 vi.mock("../auto-build/orchestrator/run-control.js", () => builds);
 

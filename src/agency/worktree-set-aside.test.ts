@@ -45,13 +45,13 @@ describe("cleanupWorktree", () => {
     // then plain to see.
     _setAsideDeleterForTest(async (path) => { handed.push(path); });
     try {
-      const wt = createNamedWorktree(name, branch, repo, "run-1");
+      const wt = await createNamedWorktree(name, branch, repo, "run-1");
       expect(wt).not.toBeNull();
       mkdirSync(join(wt!.path, "dist", "assets"), { recursive: true });
       writeFileSync(join(wt!.path, "dist", "assets", "main.js"), "built output");
       activeWorktrees.get(name)!.mergedSuccessfully = true;
 
-      cleanupWorktree(name);
+      await cleanupWorktree(name);
 
       expect(existsSync(wt!.path)).toBe(false);
       expect(g(["worktree", "list", "--porcelain"])).not.toContain(basename(wt!.path));
@@ -86,13 +86,13 @@ describe("cleanupWorktree", () => {
       await removeWorktreeFolder(path, () => {});
     });
     try {
-      const first = createNamedWorktree(name, branch, repo, "run-1");
+      const first = await createNamedWorktree(name, branch, repo, "run-1");
       activeWorktrees.get(name)!.mergedSuccessfully = true;
-      cleanupWorktree(name);
+      await cleanupWorktree(name);
       expect(existsSync(aside)).toBe(true);
 
       // The retry of the same chunk gets the same folder and branch names.
-      const second = createNamedWorktree(name, branch, repo, "run-2");
+      const second = await createNamedWorktree(name, branch, repo, "run-2");
       expect(second?.path).toBe(first!.path);
       expect(second?.branch).toBe(branch);
 
@@ -102,7 +102,7 @@ describe("cleanupWorktree", () => {
       expect(existsSync(second!.path)).toBe(true);
     } finally {
       release();
-      try { cleanupWorktree(name); } catch { /* best-effort */ }
+      try { await cleanupWorktree(name); } catch { /* best-effort */ }
       activeWorktrees.delete(name);
       await setAsideFoldersDeleted();
       rmSync(repo, { recursive: true, force: true });
@@ -111,7 +111,7 @@ describe("cleanupWorktree", () => {
 });
 
 describe("removeWorktreeAside", () => {
-  it("puts back a folder git will not drop, for the in-place removal to report", () => {
+  it("puts back a folder git will not drop, for the in-place removal to report", async () => {
     const parent = mkdtempSync(join(tmpdir(), "lax-wt-aside-plain-"));
     const folder = join(parent, "not-a-worktree");
     mkdirSync(folder);
@@ -120,7 +120,7 @@ describe("removeWorktreeAside", () => {
     _setAsideDeleterForTest(async (path) => { handed.push(path); });
     try {
       // tmpdir is no git repository, so git has no worktree to drop.
-      expect(removeWorktreeAside(folder, tmpdir())).toBe(false);
+      expect(await removeWorktreeAside(folder, tmpdir())).toBe(false);
       expect(readFileSync(join(folder, "kept.txt"), "utf-8")).toBe("kept");
       expect(readdirSync(parent)).toEqual(["not-a-worktree"]);
       expect(handed).toEqual([]);
@@ -138,8 +138,8 @@ describe("removeWorktreeAside", () => {
     expect(existsSync(aside)).toBe(false);
   });
 
-  it("says no for a path that is not there", () => {
-    expect(removeWorktreeAside(join(tmpdir(), unique("lax-no-such-worktree")), tmpdir())).toBe(false);
+  it("says no for a path that is not there", async () => {
+    expect(await removeWorktreeAside(join(tmpdir(), unique("lax-no-such-worktree")), tmpdir())).toBe(false);
   });
 
   it("unlinks a link into the parent's packages before the copy is handed to the delete", async () => {
@@ -149,17 +149,17 @@ describe("removeWorktreeAside", () => {
     mkdirSync(join(deps, "react"), { recursive: true });
     writeFileSync(join(deps, "react", "index.js"), "the parent's real dependency");
     try {
-      const wt = createNamedWorktree(name, `autobuild/${name}`, repo, "run-1");
+      const wt = await createNamedWorktree(name, `autobuild/${name}`, repo, "run-1");
       const link = join(wt!.path, "node_modules");
       if (!existsSync(link)) symlinkSync(deps, link, "junction");
       // Straight to the helper: cleanupWorktree unlinks this one itself first.
-      expect(removeWorktreeAside(wt!.path, repo)).toBe(true);
+      expect(await removeWorktreeAside(wt!.path, repo)).toBe(true);
       await setAsideFoldersDeleted();
       expect(existsSync(join(deps, "react", "index.js"))).toBe(true);
       expect(readdirSync(dirname(wt!.path)).filter((n) => n.includes(basename(wt!.path)))).toEqual([]);
       expect(g(["worktree", "list", "--porcelain"])).not.toContain(basename(wt!.path));
     } finally {
-      try { cleanupWorktree(name); } catch { /* best-effort */ }
+      try { await cleanupWorktree(name); } catch { /* best-effort */ }
       activeWorktrees.delete(name);
       rmSync(repo, { recursive: true, force: true });
     }

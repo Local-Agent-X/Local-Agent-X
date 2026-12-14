@@ -284,10 +284,10 @@ async function runOrchestrationLoop(orch: ActiveOrchestration, opts: StartOrches
       onFinishProgress: (finish) => persist(orch, { ...orch.liveState, finish }),
     });
 
-    if (orch.stop) endStoppedRun(orch, orch.stop);
+    if (orch.stop) await endStoppedRun(orch, orch.stop);
     else await onLoopComplete(orch, result);
   } catch (e) {
-    if (orch.stop) endStoppedRun(orch, orch.stop);
+    if (orch.stop) await endStoppedRun(orch, orch.stop);
     else onLoopCrash(orch, e as Error);
   } finally {
     active.delete(orch.opId);

@@ -70,15 +70,15 @@ export function followInterruptedWorkers(workers: readonly InterruptedWorker[], 
       if (done) return;
       done = true;
       stop?.();
-      finishInterruptedWorker(worker, agentId, state);
+      void finishInterruptedWorker(worker, agentId, state).catch((e: Error) => logger.warn(`[interrupted] ${agentId}: keeping its work failed: ${e.message}`));
     });
     if (done) stop();
   }
 }
 
 /** The resumed worker ended: its files go onto its branch, and its chat hears. */
-export function finishInterruptedWorker(worker: InterruptedWorker, agentId: string, state: string): void {
-  const kept = keepWorktreeWork(agentId);
+export async function finishInterruptedWorker(worker: InterruptedWorker, agentId: string, state: string): Promise<void> {
+  const kept = await keepWorktreeWork(agentId);
   const branch = `agent/${agentId}`;
   const how = state === "succeeded" ? "finished" : `ended (${state})`;
   const where = kept
@@ -94,13 +94,13 @@ export function finishInterruptedWorker(worker: InterruptedWorker, agentId: stri
 
 /** Commit what the worker left in its worktree onto its branch and remove the
  *  folder, branch kept. False when there was no worktree of its to take. */
-function keepWorktreeWork(agentId: string): boolean {
+async function keepWorktreeWork(agentId: string): Promise<boolean> {
   const entry = pendingRecoveredWorktrees.get(agentId);
   if (!entry) return false;
   const claimed = claimRecoveredWorktree({
     name: agentId, branch: entry.branch, runId: entry.runId ?? agentId, repoRoot: entry.repoRoot, baseBranch: entry.baseBranch,
   });
   if (!claimed) return false;
-  cleanupWorktree(agentId);
+  await cleanupWorktree(agentId);
   return true;
 }

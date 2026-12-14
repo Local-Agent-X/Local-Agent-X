@@ -125,15 +125,15 @@ describe("gateCodeMerge when a run is flaky, slow, or cannot be made", { timeout
     for (const file of ["src/a.test.ts", "src/b.test.ts", "test/seam.test.ts"]) writeFileSync(join(repo, file), "");
     g(["add", "-A"]); g(["commit", "-qm", "base"]); g(["branch", "-M", "main"]);
   });
-  afterEach(() => {
-    for (const id of agents.splice(0)) cleanupWorktree(id);
+  afterEach(async () => {
+    for (const id of agents.splice(0)) await cleanupWorktree(id);
     rmSync(repo, { recursive: true, force: true });
   });
 
-  function worker(file = "notes.md", edit?: (wt: string) => void): string {
+  async function worker(file = "notes.md", edit?: (wt: string) => void): Promise<string> {
     const id = `mgr-${Math.random().toString(36).slice(2, 8)}`;
     agents.push(id);
-    const wt = createWorktree(id, repo)!.path;
+    const wt = (await createWorktree(id, repo))!.path;
     writeFileSync(join(wt, file), "hi");
     edit?.(wt);
     return id;
@@ -149,7 +149,7 @@ describe("gateCodeMerge when a run is flaky, slow, or cannot be made", { timeout
         if (onBase(call)) return ran(ALL_PASS);
         return filesGiven(call) ? ran({ [B]: "passed" }) : ran({ ...ALL_PASS, [B]: "failed" });
       };
-      const v = await gateCodeMerge(worker(), null, "op-test");
+      const v = await gateCodeMerge(await worker(), null, "op-test");
       expect(v).toMatchObject({ merge: false, unchecked: true });
       expect(v?.merge === false && v.reason).toMatch(/1 test\(s\) passed in 2 whole run\(s\) of main, failed on this branch in both of its whole runs and passed there with their files run alone: .*nothing here tells which: src\/b\.test\.ts > under load\./);
       // The branch, the base (whole: the suite's first gate), the file alone, the branch whole again, then the base whole once more as the control.
@@ -163,7 +163,7 @@ describe("gateCodeMerge when a run is flaky, slow, or cannot be made", { timeout
         if (filesGiven(call)) return ran({ [B]: "passed" });
         return ++branchWholeRuns === 1 ? ran({ ...ALL_PASS, [B]: "failed" }) : ran(ALL_PASS);
       };
-      const v = await gateCodeMerge(worker(), null, "op-test");
+      const v = await gateCodeMerge(await worker(), null, "op-test");
       expect(v?.merge && v.note).toMatch(/1 test\(s\) failed in one whole run of the branch, and passed in a second whole run and with their files run alone, so they are not counted: src\/b\.test\.ts > under load\./);
       expect(sequence()).toEqual(["branch:", "base:", "branch:src/b.test.ts", "branch:"]);
     });
@@ -173,11 +173,11 @@ describe("gateCodeMerge when a run is flaky, slow, or cannot be made", { timeout
         if (onBase(call)) return ran(ALL_PASS);
         return filesGiven(call) ? ran({ [B]: "passed" }) : ran({ ...ALL_PASS, [B]: "failed" });
       };
-      expect(await gateCodeMerge(worker("one.md"), null, "op-test")).toMatchObject({ merge: false, unchecked: true });
+      expect(await gateCodeMerge(await worker("one.md"), null, "op-test")).toMatchObject({ merge: false, unchecked: true });
       runner.calls.length = 0;
       // The next branch breaks the same test for good.
       runner.answer = () => ran({ ...ALL_PASS, [B]: "failed" });
-      const v = await gateCodeMerge(worker("two.md"), null, "op-test");
+      const v = await gateCodeMerge(await worker("two.md"), null, "op-test");
       expect(v).toMatchObject({ merge: false, reason: expect.stringMatching(/1 test\(s\) not failing on main fail on this branch: src\/b\.test\.ts > under load/) });
       expect(v && "unchecked" in v).toBe(false);
       expect(sequence()).toEqual(["branch:", "branch:src/b.test.ts"]); // the base's two whole runs are kept
@@ -185,7 +185,7 @@ describe("gateCodeMerge when a run is flaky, slow, or cannot be made", { timeout
 
     it("merges when the base itself fails the test in its whole run and passes it alone, and names it", async () => {
       runner.answer = (call) => (filesGiven(call) ? ran({ [B]: "passed" }) : ran({ ...ALL_PASS, [B]: "failed" }));
-      const v = await gateCodeMerge(worker(), null, "op-test");
+      const v = await gateCodeMerge(await worker(), null, "op-test");
       expect(v?.merge).toBe(true);
       expect(v?.merge && v.note).toMatch(/1 test\(s\) failed in the whole run and passed with their files run alone, as they do on main, so they are not counted: src\/b\.test\.ts > under load\./);
       expect(v?.merge && v.note).toMatch(/The whole suite ran on the branch \(under a minute\), and the whole suite on main \(under a minute\)\./);
@@ -199,12 +199,12 @@ describe("gateCodeMerge when a run is flaky, slow, or cannot be made", { timeout
         if (onBase(call) && ++baseWholeRuns === 1) return ran(ALL_PASS);
         return ran({ ...ALL_PASS, [B]: "failed" });
       };
-      const v = await gateCodeMerge(worker("one.md"), null, "op-test");
+      const v = await gateCodeMerge(await worker("one.md"), null, "op-test");
       expect(v?.merge && v.note).toMatch(/as they do on main, so they are not counted: src\/b\.test\.ts > under load\./);
       expect(sequence()).toEqual(["branch:", "base:", "branch:src/b.test.ts", "branch:", "base:", "base:src/b.test.ts"]);
       // Kept with the base's results: the next branch needs no control run.
       runner.calls.length = 0;
-      expect(await gateCodeMerge(worker("two.md"), null, "op-test")).toMatchObject({ merge: true });
+      expect(await gateCodeMerge(await worker("two.md"), null, "op-test")).toMatchObject({ merge: true });
       expect(sequence()).toEqual(["branch:", "branch:src/b.test.ts"]);
     });
 
@@ -214,7 +214,7 @@ describe("gateCodeMerge when a run is flaky, slow, or cannot be made", { timeout
         if (onBase(call)) return ran(ALL_PASS);
         return filesGiven(call) ? ran({ [mine]: "passed" }) : ran({ ...ALL_PASS, [mine]: "failed" });
       };
-      const v = await gateCodeMerge(worker(), null, "op-test");
+      const v = await gateCodeMerge(await worker(), null, "op-test");
       expect(v).toMatchObject({ merge: false, reason: expect.stringMatching(/1 test\(s\) not failing on main fail on this branch: src\/new\.test\.ts > mine/) });
       expect(v && "unchecked" in v).toBe(false);
     });
@@ -222,7 +222,7 @@ describe("gateCodeMerge when a run is flaky, slow, or cannot be made", { timeout
 
   it("keeps a branch whose test fails alone too, as a failure and not as unchecked", async () => {
     runner.answer = (call) => (onBase(call) ? ran(ALL_PASS) : ran({ ...ALL_PASS, [B]: "failed" }));
-    const v = await gateCodeMerge(worker(), null, "op-test");
+    const v = await gateCodeMerge(await worker(), null, "op-test");
     expect(v).toMatchObject({ merge: false, reason: expect.stringMatching(/1 test\(s\) not failing on main fail on this branch: src\/b\.test\.ts > under load/) });
     expect(v && "unchecked" in v).toBe(false);
   });
@@ -232,7 +232,7 @@ describe("gateCodeMerge when a run is flaky, slow, or cannot be made", { timeout
       if (onBase(call)) return ran(ALL_PASS);
       return filesGiven(call) ? { status: "timeout" } : ran({ ...ALL_PASS, "src/a.test.ts > steady": "failed" });
     };
-    const v = await gateCodeMerge(worker(), null, "op-test");
+    const v = await gateCodeMerge(await worker(), null, "op-test");
     expect(v).toMatchObject({ merge: false, reason: expect.stringMatching(/fail on this branch: src\/a\.test\.ts > steady.*The second run that tells a real failure from a flaky one could not be made: vitest did not finish in 60 minutes\./) });
     expect(v && "unchecked" in v).toBe(false);
   });
@@ -244,7 +244,7 @@ describe("gateCodeMerge when a run is flaky, slow, or cannot be made", { timeout
       if (onBase(call)) return filesGiven(call) ? ran({ [B]: "passed" }) : ran({ ...ALL_PASS, [B]: "failed" });
       return filesGiven(call) ? ran({ [B]: "failed" }) : ran({ ...ALL_PASS, [B]: "failed" });
     };
-    const v = await gateCodeMerge(worker(), null, "op-test");
+    const v = await gateCodeMerge(await worker(), null, "op-test");
     expect(v).toMatchObject({ merge: false, reason: expect.stringMatching(/1 test\(s\) not failing on main fail on this branch: src\/b\.test\.ts > under load/) });
     expect(sequence()).toEqual(["branch:", "base:", "base:src/b.test.ts", "branch:src/b.test.ts"]);
   });
@@ -252,7 +252,7 @@ describe("gateCodeMerge when a run is flaky, slow, or cannot be made", { timeout
   it("still excuses a test that fails on the base with its file run alone", async () => {
     const broken = { ...ALL_PASS, [B]: "failed" } as const;
     runner.answer = (call) => (filesGiven(call) ? ran({ [B]: "failed" }) : ran(broken));
-    const v = await gateCodeMerge(worker(), null, "op-test");
+    const v = await gateCodeMerge(await worker(), null, "op-test");
     expect(v?.merge && v.note).toMatch(/1 passed, 1 failing here and on main alike, none newly failing/);
   });
 
@@ -266,22 +266,22 @@ describe("gateCodeMerge when a run is flaky, slow, or cannot be made", { timeout
 
     it("is not read as a passing test gone: the base, run again, names it differently too", async () => {
       runner.answer = () => named();
-      const v = await gateCodeMerge(worker("one.md"), null, "op-test");
+      const v = await gateCodeMerge(await worker("one.md"), null, "op-test");
       expect(v?.merge && v.note).toMatch(/vitest: 5 passed, none newly failing/);
       // The file is run a second time on the base: two runs of the same code are the proof.
       expect(sequence()).toEqual(["branch:", "base:", `base:${SEAM}`]);
       // Kept with the base's results: the next branch is matched without that run.
       runner.calls.length = 0;
-      expect(await gateCodeMerge(worker("two.md"), null, "op-test")).toMatchObject({ merge: true });
+      expect(await gateCodeMerge(await worker("two.md"), null, "op-test")).toMatchObject({ merge: true });
       expect(sequence()).toEqual(["branch:"]);
     });
 
     it("has the next base run that file twice while its checkout is there", async () => {
       runner.answer = () => named();
-      expect(await gateCodeMerge(worker("one.md"), null, "op-test")).toMatchObject({ merge: true });
+      expect(await gateCodeMerge(await worker("one.md"), null, "op-test")).toMatchObject({ merge: true });
       writeFileSync(join(repo, "more.md"), "x"); g(["add", "-A"]); g(["commit", "-qm", "main moves"]);
       runner.calls.length = 0;
-      expect(await gateCodeMerge(worker("two.md"), null, "op-test")).toMatchObject({ merge: true });
+      expect(await gateCodeMerge(await worker("two.md"), null, "op-test")).toMatchObject({ merge: true });
       // The base runs only that file, whose names the suite's record has differing, and runs it twice.
       expect(sequence()).toEqual(["branch:", `base:${SEAM}`, `base:${SEAM}`]);
       expect(new Set(runner.calls.filter(onBase).map((c) => c.cwd)).size).toBe(1);
@@ -292,7 +292,7 @@ describe("gateCodeMerge when a run is flaky, slow, or cannot be made", { timeout
         if (onBase(call)) return named();
         return ran({ ...ALL_PASS, [`${SEAM} > first`]: "passed", [`${SEAM} > writes to tmp-${++runs}`]: "failed", [`${SEAM} > last`]: "passed" });
       };
-      const v = await gateCodeMerge(worker(), null, "op-test");
+      const v = await gateCodeMerge(await worker(), null, "op-test");
       expect(v).toMatchObject({ merge: false, reason: expect.stringMatching(/1 test\(s\) not failing on main fail on this branch: test\/seam\.test\.ts > writes to tmp-/) });
       expect(v && "unchecked" in v).toBe(false);
     });
@@ -302,7 +302,7 @@ describe("gateCodeMerge when a run is flaky, slow, or cannot be made", { timeout
         if (onBase(call)) return named();
         return ran({ ...ALL_PASS, [`${SEAM} > first`]: "passed", [`${SEAM} > writes to tmp-${++runs}`]: "passed" });
       };
-      const v = await gateCodeMerge(worker(), null, "op-test");
+      const v = await gateCodeMerge(await worker(), null, "op-test");
       expect(v).toMatchObject({ merge: false, reason: expect.stringMatching(/1 test\(s\) that pass on main are gone from this branch: test\/seam\.test\.ts > last/) });
       expect(v && "unchecked" in v).toBe(false);
     });
@@ -313,14 +313,14 @@ describe("gateCodeMerge when a run is flaky, slow, or cannot be made", { timeout
         if (onBase(call)) return named();
         return ran({ ...ALL_PASS, [`${SEAM} > first`]: "passed", [`${SEAM} > writes to tmp-${++runs}`]: "passed", [`${SEAM} > writes to tmp-${++runs}`]: "passed", [`${SEAM} > last`]: "passed" });
       };
-      const v = await gateCodeMerge(worker(), null, "op-test");
+      const v = await gateCodeMerge(await worker(), null, "op-test");
       expect(v).toMatchObject({ merge: false, unchecked: true, reason: expect.stringMatching(/1 test\(s\) of main have another name on every run, and this branch has a different number of tests where they sit/) });
     });
 
     it("takes the checkout's own folder out of a test's name, with no second run", async () => {
       // `it.each(files)` over absolute paths: the base's checkout and the branch's are different folders.
       runner.answer = (call) => ran({ ...ALL_PASS, [`test/each.test.ts > ${join(call.cwd, "src", "x.ts")} imports the predicate`]: "passed" });
-      expect(await gateCodeMerge(worker(), null, "op-test")).toMatchObject({ merge: true });
+      expect(await gateCodeMerge(await worker(), null, "op-test")).toMatchObject({ merge: true });
       expect(sequence()).toEqual(["branch:", "base:"]);
     });
   });
@@ -328,7 +328,7 @@ describe("gateCodeMerge when a run is flaky, slow, or cannot be made", { timeout
   describe("a passing test the branch no longer has", () => {
     it("is counted once the base, run again, gives it the same name", async () => {
       runner.answer = (call) => (onBase(call) ? ran(ALL_PASS) : ran({ [B]: "passed" }));
-      const v = await gateCodeMerge(worker(), null, "op-test");
+      const v = await gateCodeMerge(await worker(), null, "op-test");
       expect(v).toMatchObject({ merge: false, reason: expect.stringMatching(/1 test\(s\) that pass on main are gone from this branch: src\/a\.test\.ts > steady/) });
       expect(v && "unchecked" in v).toBe(false);
       expect(sequence()).toEqual(["branch:", "base:", "base:src/a.test.ts"]);
@@ -340,7 +340,7 @@ describe("gateCodeMerge when a run is flaky, slow, or cannot be made", { timeout
         if (onBase(call)) return ++baseRuns === 1 ? ran(ALL_PASS) : { status: "timeout" };
         return ran({ [B]: "passed" });
       };
-      const v = await gateCodeMerge(worker(), null, "op-test");
+      const v = await gateCodeMerge(await worker(), null, "op-test");
       expect(v).toMatchObject({ merge: false, unchecked: true, reason: expect.stringMatching(/are not on this branch under the same name, and main could not be run a second time .*\(vitest did not finish in 60 minutes\): src\/a\.test\.ts > steady/) });
     });
   });
@@ -350,7 +350,7 @@ describe("gateCodeMerge when a run is flaky, slow, or cannot be made", { timeout
 
     it("holds the branch: a test that did not run says nothing", async () => {
       runner.answer = (call) => (onBase(call) ? ran(ALL_PASS) : ran({ ...ALL_PASS, [A]: "skipped" }));
-      const v = await gateCodeMerge(worker(), null, "op-test");
+      const v = await gateCodeMerge(await worker(), null, "op-test");
       expect(v).toMatchObject({ merge: false, reason: expect.stringMatching(/1 test\(s\) that pass on main are skipped on this branch, so nothing says they still pass: src\/a\.test\.ts > steady/) });
       expect(v && "unchecked" in v).toBe(false);
       // The base's file again (does it still pass there?), then the branch's (is it still skipped?).
@@ -363,14 +363,14 @@ describe("gateCodeMerge when a run is flaky, slow, or cannot be made", { timeout
         if (onBase(call) && ++baseRuns === 1) return ran(ALL_PASS);
         return ran({ ...ALL_PASS, [A]: "skipped" });
       };
-      const v = await gateCodeMerge(worker(), null, "op-test");
+      const v = await gateCodeMerge(await worker(), null, "op-test");
       expect(v?.merge && v.note).toMatch(/1 test\(s\) skipped on this branch did not pass when main was run again either, so they are not counted: src\/a\.test\.ts > steady\./);
     });
   });
 
   describe("a run's limit", () => {
     it("keeps a branch unchecked when the base's run hits it, and gives the base's next run twice as long", async () => {
-      const id = worker();
+      const id = await worker();
       runner.answer = (call) => (onBase(call) ? { status: "timeout" } : ran(ALL_PASS));
       expect(await gateCodeMerge(id, null, "op-test")).toEqual({
         merge: false, branch: `agent/${id}`, unchecked: true,
@@ -388,19 +388,19 @@ describe("gateCodeMerge when a run is flaky, slow, or cannot be made", { timeout
     it("is not moved by a branch that hangs: the next worker's gate gets the limit the base earned", async () => {
       runner.answer = (call) => (onBase(call) ? ran(ALL_PASS) : { status: "timeout" });
       for (const file of ["one.md", "two.md", "three.md"]) {
-        const v = await gateCodeMerge(worker(file), null, "op-test");
+        const v = await gateCodeMerge(await worker(file), null, "op-test");
         expect(v).toMatchObject({ merge: false, reason: expect.stringMatching(/could not be run on the branch, which its own change may have caused: vitest did not finish in 60 minutes$/) });
         expect(v && "unchecked" in v).toBe(false);
       }
       runner.answer = () => ran(ALL_PASS);
-      expect(await gateCodeMerge(worker("four.md"), null, "op-test")).toMatchObject({ merge: true });
+      expect(await gateCodeMerge(await worker("four.md"), null, "op-test")).toMatchObject({ merge: true });
       expect(runner.calls.map((c) => c.timeoutMs)).toEqual([60 * MIN, 60 * MIN, 60 * MIN, 60 * MIN, 60 * MIN]);
     });
   });
 
   it("keeps a branch unchecked when the runner writes no report on the base", async () => {
     runner.answer = (call) => (onBase(call) ? { status: "error" } : ran(ALL_PASS));
-    expect(await gateCodeMerge(worker(), null, "op-test")).toMatchObject({ merge: false, unchecked: true, reason: expect.stringMatching(/could not be run on main.*vitest reported no tests/) });
+    expect(await gateCodeMerge(await worker(), null, "op-test")).toMatchObject({ merge: false, unchecked: true, reason: expect.stringMatching(/could not be run on main.*vitest reported no tests/) });
   });
 
   it("counts it against the branch when its own run gives no results after the base's did", async () => {
@@ -408,7 +408,7 @@ describe("gateCodeMerge when a run is flaky, slow, or cannot be made", { timeout
     // Either may be the branch's doing, so neither reads as "nothing found wrong".
     for (const [status, why] of [["error", /vitest reported no tests/], ["timeout", /vitest did not finish in 60 minutes/]] as const) {
       runner.answer = (call) => (onBase(call) ? ran(ALL_PASS) : { status });
-      const v = await gateCodeMerge(worker(), null, "op-test");
+      const v = await gateCodeMerge(await worker(), null, "op-test");
       expect(v).toMatchObject({ merge: false, reason: expect.stringMatching(/could not be run on the branch, which its own change may have caused: /) });
       expect(v?.merge === false && v.reason).toMatch(why);
       expect(v && "unchecked" in v).toBe(false);
@@ -418,13 +418,13 @@ describe("gateCodeMerge when a run is flaky, slow, or cannot be made", { timeout
   it("runs the branch once more when its run gave no results, and judges that run", async () => {
     let branchRuns = 0;
     runner.answer = (call) => (onBase(call) || ++branchRuns > 1 ? ran(ALL_PASS) : { status: "error" });
-    expect(await gateCodeMerge(worker(), null, "op-test")).toMatchObject({ merge: true });
+    expect(await gateCodeMerge(await worker(), null, "op-test")).toMatchObject({ merge: true });
     expect(sequence()).toEqual(["branch:", "branch:", "base:"]);
   });
 
   it("keeps a branch unchecked when its run never started: shell access is off", async () => {
     runner.answer = (call) => (onBase(call) ? ran(ALL_PASS) : { status: "blocked" });
-    expect(await gateCodeMerge(worker(), null, "op-test")).toMatchObject({ merge: false, unchecked: true, reason: expect.stringMatching(/could not be run on the branch: shell access is off/) });
+    expect(await gateCodeMerge(await worker(), null, "op-test")).toMatchObject({ merge: false, unchecked: true, reason: expect.stringMatching(/could not be run on the branch: shell access is off/) });
     expect(runner.calls.filter((c) => !onBase(c))).toHaveLength(1);
   });
 
@@ -436,20 +436,20 @@ describe("gateCodeMerge when a run is flaky, slow, or cannot be made", { timeout
       stop.abort();
       return { status: "error" };
     };
-    const v = await gateCodeMerge(worker(), null, "op-test", stop.signal);
+    const v = await gateCodeMerge(await worker(), null, "op-test", stop.signal);
     expect(v).toMatchObject({ merge: false, unchecked: true, reason: "the tests could not be run on the branch: the run was stopped before the tests finished" });
     expect(sequence()).toEqual(["branch:"]); // and the base is not run for a branch that has nothing to compare
   });
 
   it("keeps a branch unchecked in a project with no tests on the base either", async () => {
     g(["rm", "-q", "package.json"]); g(["commit", "-qm", "no tests"]);
-    expect(await gateCodeMerge(worker(), null, "op-test")).toMatchObject({ merge: false, unchecked: true, reason: expect.stringMatching(/no tests found.*nothing checked the change/) });
+    expect(await gateCodeMerge(await worker(), null, "op-test")).toMatchObject({ merge: false, unchecked: true, reason: expect.stringMatching(/no tests found.*nothing checked the change/) });
     expect(runner.calls).toHaveLength(0);
   });
 
   it("counts it against the branch when it has no tests and its base has them", async () => {
     runner.answer = () => ran(ALL_PASS);
-    const v = await gateCodeMerge(worker("notes.md", (wt) => rmSync(join(wt, "package.json"))), null, "op-test");
+    const v = await gateCodeMerge(await worker("notes.md", (wt) => rmSync(join(wt, "package.json"))), null, "op-test");
     expect(v).toMatchObject({ merge: false, reason: expect.stringMatching(/^main has vitest tests and this branch has none the harness can run: no tests found in the repository root/) });
     expect(v && "unchecked" in v).toBe(false);
     expect(runner.calls.every(onBase)).toBe(true); // the base's run alone: the branch has nothing to run
@@ -464,27 +464,27 @@ describe("gateCodeMerge when a run is flaky, slow, or cannot be made", { timeout
 
     it("installs them on the branch before its tests run, as on the base", async () => {
       runner.answer = (call) => (install(call) ? { status: "ok" } : ran(ALL_PASS));
-      expect(await gateCodeMerge(worker(), null, "op-test")).toMatchObject({ merge: true });
+      expect(await gateCodeMerge(await worker(), null, "op-test")).toMatchObject({ merge: true });
       expect(sequence()).toEqual(["branch:npm ci", "branch:", "base:npm ci", "base:"]);
     });
 
     it("keeps the branch unchecked when the install fails and the branch changed neither manifest nor lockfile", async () => {
       runner.answer = (call) => (install(call) ? { status: onBase(call) ? "ok" : "error" } : ran(ALL_PASS));
-      const v = await gateCodeMerge(worker(), null, "op-test");
+      const v = await gateCodeMerge(await worker(), null, "op-test");
       expect(v).toMatchObject({ merge: false, unchecked: true, reason: expect.stringMatching(/this branch's dependencies could not be installed, though it changed neither package\.json nor the lockfile: npm ci failed: /) });
       expect(sequence()).toEqual(["branch:npm ci", "branch:npm ci"]); // tried twice, and no test run on half an install
     });
 
     it("counts a failed install against a branch that changed what is installed", async () => {
       runner.answer = (call) => (install(call) ? { status: onBase(call) ? "ok" : "error" } : ran(ALL_PASS));
-      const v = await gateCodeMerge(worker("notes.md", (wt) => writeFileSync(join(wt, "package.json"), manifest({ dependencies: { nope: "0.0.0" } }))), null, "op-test");
+      const v = await gateCodeMerge(await worker("notes.md", (wt) => writeFileSync(join(wt, "package.json"), manifest({ dependencies: { nope: "0.0.0" } }))), null, "op-test");
       expect(v).toMatchObject({ merge: false, reason: expect.stringMatching(/this branch's dependencies could not be installed after its change to package\.json: npm ci failed: /) });
       expect(v && "unchecked" in v).toBe(false);
     });
 
     it("keeps the branch unchecked when the install fails on the base", async () => {
       runner.answer = (call) => (install(call) ? { status: onBase(call) ? "error" : "ok" } : ran(ALL_PASS));
-      expect(await gateCodeMerge(worker(), null, "op-test")).toMatchObject({ merge: false, unchecked: true, reason: expect.stringMatching(/could not be run on main to compare against: npm ci failed on the base: /) });
+      expect(await gateCodeMerge(await worker(), null, "op-test")).toMatchObject({ merge: false, unchecked: true, reason: expect.stringMatching(/could not be run on main to compare against: npm ci failed on the base: /) });
       expect(sequence()).toEqual(["branch:npm ci", "branch:", "base:npm ci", "base:npm ci"]);
     });
   });
@@ -499,7 +499,7 @@ describe("gateCodeMerge when a run is flaky, slow, or cannot be made", { timeout
     /** A first gate, which runs the base whole and keeps the suite's tests, then main moves on. */
     async function firstGateThenMainMoves(): Promise<void> {
       runner.answer = answer(ALL_PASS);
-      expect(await gateCodeMerge(worker("one.md"), null, "op-test")).toMatchObject({ merge: true });
+      expect(await gateCodeMerge(await worker("one.md"), null, "op-test")).toMatchObject({ merge: true });
       expect(sequence()).toEqual(["branch:", "base:"]);
       writeFileSync(join(repo, "more.md"), "x"); g(["add", "-A"]); g(["commit", "-qm", "main moves"]);
       runner.calls.length = 0;
@@ -507,7 +507,7 @@ describe("gateCodeMerge when a run is flaky, slow, or cannot be made", { timeout
 
     it("does not run the base at all for a branch on which every test passed and none is missing", async () => {
       await firstGateThenMainMoves();
-      const v = await gateCodeMerge(worker("two.md"), null, "op-test");
+      const v = await gateCodeMerge(await worker("two.md"), null, "op-test");
       expect(v?.merge && v.note).toMatch(/vitest: 2 passed, none newly failing/);
       expect(v?.merge && v.note).toMatch(/every test passed there and none of main's is missing, so main needed no run\./);
       expect(sequence()).toEqual(["branch:"]);
@@ -516,7 +516,7 @@ describe("gateCodeMerge when a run is flaky, slow, or cannot be made", { timeout
     it("runs only a failing test's file on the base, and holds the branch when it fails alone too", async () => {
       await firstGateThenMainMoves();
       runner.answer = (call) => (onBase(call) ? answer(ALL_PASS)(call) : answer({ ...ALL_PASS, [B]: "failed" })(call));
-      const v = await gateCodeMerge(worker("two.md"), null, "op-test");
+      const v = await gateCodeMerge(await worker("two.md"), null, "op-test");
       expect(v).toMatchObject({ merge: false, reason: expect.stringMatching(/1 test\(s\) not failing on main fail on this branch: src\/b\.test\.ts > under load \(vitest: 1 passed\)/) });
       expect(sequence()).toEqual(["branch:", "base:src/b.test.ts", "branch:src/b.test.ts"]);
     });
@@ -524,7 +524,7 @@ describe("gateCodeMerge when a run is flaky, slow, or cannot be made", { timeout
     it("excuses a test failing on main too, from that file's run on the base alone", async () => {
       await firstGateThenMainMoves();
       runner.answer = answer({ ...ALL_PASS, [B]: "failed" });
-      const v = await gateCodeMerge(worker("two.md"), null, "op-test");
+      const v = await gateCodeMerge(await worker("two.md"), null, "op-test");
       expect(v?.merge && v.note).toMatch(/1 passed, 1 failing here and on main alike, none newly failing/);
       expect(v?.merge && v.note).toMatch(/and the 1 test file\(s\) where the two could differ on main/);
       expect(sequence()).toEqual(["branch:", "base:src/b.test.ts"]);
@@ -533,7 +533,7 @@ describe("gateCodeMerge when a run is flaky, slow, or cannot be made", { timeout
     it("still finds a passing test the branch no longer has, in a file it did not change", async () => {
       await firstGateThenMainMoves();
       runner.answer = (call) => (onBase(call) ? answer(ALL_PASS)(call) : answer({ [B]: "passed" })(call));
-      const v = await gateCodeMerge(worker("two.md"), null, "op-test");
+      const v = await gateCodeMerge(await worker("two.md"), null, "op-test");
       expect(v).toMatchObject({ merge: false, reason: expect.stringMatching(/1 test\(s\) that pass on main are gone from this branch: src\/a\.test\.ts > steady/) });
       // Its file on the base, then once more there, which shows its name is steady.
       expect(sequence()).toEqual(["branch:", "base:src/a.test.ts", "base:src/a.test.ts"]);
@@ -541,17 +541,17 @@ describe("gateCodeMerge when a run is flaky, slow, or cannot be made", { timeout
 
     it("runs a test file the branch changed on the base, though all its tests pass", async () => {
       await firstGateThenMainMoves();
-      expect(await gateCodeMerge(worker("src/a.test.ts"), null, "op-test")).toMatchObject({ merge: true });
+      expect(await gateCodeMerge(await worker("src/a.test.ts"), null, "op-test")).toMatchObject({ merge: true });
       expect(sequence()).toEqual(["branch:", "base:src/a.test.ts"]);
     });
 
     it("runs the base whole first for a test the suite's base has failed under load before", async () => {
       // The first gate's base fails B in its whole run and passes it alone.
       runner.answer = (call) => (filesGiven(call) ? ran({ [B]: "passed" }) : ran({ ...ALL_PASS, [B]: "failed" }));
-      expect(await gateCodeMerge(worker("one.md"), null, "op-test")).toMatchObject({ merge: true });
+      expect(await gateCodeMerge(await worker("one.md"), null, "op-test")).toMatchObject({ merge: true });
       writeFileSync(join(repo, "more.md"), "x"); g(["add", "-A"]); g(["commit", "-qm", "main moves"]);
       runner.calls.length = 0;
-      const v = await gateCodeMerge(worker("two.md"), null, "op-test");
+      const v = await gateCodeMerge(await worker("two.md"), null, "op-test");
       expect(v?.merge && v.note).toMatch(/as they do on main, so they are not counted: src\/b\.test\.ts > under load\./);
       // No second whole run of the branch: the base's control settles it.
       expect(sequence()).toEqual(["branch:", "base:src/b.test.ts", "branch:src/b.test.ts", "base:", "base:src/b.test.ts"]);
@@ -560,7 +560,7 @@ describe("gateCodeMerge when a run is flaky, slow, or cannot be made", { timeout
 
   it("runs one suite at a time when two workers' gates run together", async () => {
     runner.answer = () => ({ ...ran(ALL_PASS), waitMs: 40 });
-    const verdicts = await Promise.all([gateCodeMerge(worker("one.md"), null, "op-a"), gateCodeMerge(worker("two.md"), null, "op-b")]);
+    const verdicts = await Promise.all([gateCodeMerge(await worker("one.md"), null, "op-a"), gateCodeMerge(await worker("two.md"), null, "op-b")]);
     expect(verdicts.map((v) => v?.merge)).toEqual([true, true]);
     expect(runner.calls).toHaveLength(3); // the base once, then each branch
     expect(runner.mostAtOnce).toBe(1);

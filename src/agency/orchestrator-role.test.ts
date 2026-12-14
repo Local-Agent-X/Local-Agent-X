@@ -35,8 +35,8 @@ beforeEach(() => {
   repoKey = repoKeyOfFolder(repo)!;
   moved.length = 0;
 });
-afterEach(() => {
-  for (const s of moved) { try { leaveOwnCopy(s); } catch { /* already gone */ } }
+afterEach(async () => {
+  for (const s of moved) { try { await leaveOwnCopy(s); } catch { /* already gone */ } }
   _setOrchestratorFileForTest(null); _setOrchestratorLapseForTest({ activity: null }); _setOwnCopyFileForTest(null); _resetWorkClaimsForTest(); _resetHandoverNotesForTest();
 });
 
@@ -75,10 +75,10 @@ describe("the orchestrator's rule: two chats never write one folder", () => {
     recordClaims({ sessionId: "chat-first", opId: "op-first", paths: [join(repo, "app.ts")], source: "written", displayName: "First chat" });
   });
 
-  it("moves the later chat to its own copy before it writes, and says so in a note", () => {
+  it("moves the later chat to its own copy before it writes, and says so in a note", async () => {
     takeOrchestratorRole("chat-boss", repoKey);
     moved.push("chat-second");
-    const did = applyFolderRule("chat-second", repo, "Second chat");
+    const did = await applyFolderRule("chat-second", repo, "Second chat");
     expect(did).toContain("Second chat now works in its own copy");
     expect(ownCopyOf("chat-second")).not.toBeNull();
     const notes = notesSince(repoKey);
@@ -86,21 +86,21 @@ describe("the orchestrator's rule: two chats never write one folder", () => {
     expect(notes[0]).toMatchObject({ displayName: "Orchestrator", sessionId: "chat-boss" });
     expect(notes[0].text).toContain("First chat is writing this folder, and two agents never write one folder");
     // Applied once: the chat already has its copy.
-    expect(applyFolderRule("chat-second", repo)).toBeNull();
+    expect(await applyFolderRule("chat-second", repo)).toBeNull();
   });
 
-  it("does nothing without an orchestrator, for the orchestrator itself, or when nobody else writes the folder", () => {
-    expect(applyFolderRule("chat-second", repo)).toBeNull();
+  it("does nothing without an orchestrator, for the orchestrator itself, or when nobody else writes the folder", async () => {
+    expect(await applyFolderRule("chat-second", repo)).toBeNull();
     takeOrchestratorRole("chat-boss", repoKey);
-    expect(applyFolderRule("chat-boss", repo)).toBeNull();
-    expect(applyFolderRule("chat-first", repo)).toBeNull();
+    expect(await applyFolderRule("chat-boss", repo)).toBeNull();
+    expect(await applyFolderRule("chat-first", repo)).toBeNull();
     expect(ownCopyOf("chat-boss")).toBeNull();
   });
 
-  it("leaves a chat that already changed files in the shared folder where it is", () => {
+  it("leaves a chat that already changed files in the shared folder where it is", async () => {
     takeOrchestratorRole("chat-boss", repoKey);
     recordClaims({ sessionId: "chat-second", opId: "op-second", paths: [join(repo, "other.ts")], source: "written" });
-    expect(applyFolderRule("chat-second", repo)).toBeNull();
+    expect(await applyFolderRule("chat-second", repo)).toBeNull();
     expect(ownCopyOf("chat-second")).toBeNull();
   });
 });

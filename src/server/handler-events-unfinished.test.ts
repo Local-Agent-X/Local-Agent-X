@@ -21,7 +21,7 @@ describe("a worker run that did not finish", () => {
       writeFileSync(join(repo, "base.txt"), "base"); g(["add", "-A"]); g(["commit", "-qm", "base"]); g(["branch", "-M", "main"]);
       const base = g(["rev-parse", "main"]);
       process.chdir(repo);
-      const wt = createWorktree(id);
+      const wt = await createWorktree(id);
       writeFileSync(join(wt!.path, "half.txt"), "half done");
       const back = await keepUnfinishedWork(id, "the run was cancelled");
       expect(g(["rev-parse", "main"])).toBe(base);

@@ -63,19 +63,19 @@ export function createSharedFileMerge(): SharedFileMerge {
   let stale = false;
   const staleLocks = new Set<string>();
   return {
-    resolver(worktreePath, conflicted) {
+    async resolver(worktreePath, conflicted) {
       const files = conflicted.map(posix);
       const generated = (file: string): boolean => file === GENERATED_MAP && existsSync(join(worktreePath, MAP_SCRIPT));
       // All or nothing: one conflicted file outside the rule leaves the whole merge alone.
       if (!files.every((file) => ADD_ONLY_FILES.has(file) || generated(file) || isManifest(file) || isLockfile(file))) return false;
       // The manifests first: they alone can still say no, before anything is taken.
       const manifests = files.filter(isManifest);
-      if (!manifests.every((file) => mergeJsonConflicted(worktreePath, file))) return false;
+      for (const file of manifests) if (!await mergeJsonConflicted(worktreePath, file)) return false;
       for (const file of files) {
         if (isManifest(file)) continue;
-        if (generated(file)) { takeBaseCopy(worktreePath, file); stale = true; }
-        else if (isLockfile(file)) { takeBaseCopy(worktreePath, file); staleLocks.add(file); }
-        else unionMergeConflicted(worktreePath, file);
+        if (generated(file)) { await takeBaseCopy(worktreePath, file); stale = true; }
+        else if (isLockfile(file)) { await takeBaseCopy(worktreePath, file); staleLocks.add(file); }
+        else await unionMergeConflicted(worktreePath, file);
       }
       // A manifest merged by rule has a lockfile that matches neither side's.
       for (const lock of manifests.map(lockfileBeside)) if (existsSync(join(worktreePath, lock))) staleLocks.add(lock);

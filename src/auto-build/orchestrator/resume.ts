@@ -84,7 +84,7 @@ export async function resumeOrchestrationsAtBoot(): Promise<ResumeReport> {
  * No-op when the feature flag is disabled (don't auto-restart builds the
  * operator has explicitly turned off).
  */
-export function autoResumeOrchestrations(): ResumeReport {
+export async function autoResumeOrchestrations(): Promise<ResumeReport> {
   const report: ResumeReport = { attempted: 0, resumed: 0, waiting: 0, abandoned: 0, cleared: 0, skipped: 0, details: [] };
 
   if (!isFeatureEnabled()) {
@@ -95,7 +95,7 @@ export function autoResumeOrchestrations(): ResumeReport {
   const entries = listAll();
   for (const entry of entries) {
     report.attempted++;
-    const outcome = tryResumeOne(entry.projectDir, entry.sessionId);
+    const outcome = await tryResumeOne(entry.projectDir, entry.sessionId);
     report.details.push({ projectDir: entry.projectDir, outcome: outcome.outcome, reason: outcome.reason });
     if (outcome.outcome === "resumed") report.resumed++;
     else if (outcome.outcome === "waiting") report.waiting++;
@@ -110,13 +110,13 @@ export function autoResumeOrchestrations(): ResumeReport {
   return report;
 }
 
-function tryResumeOne(projectDir: string, sessionId: string): { outcome: ResumeOutcome; reason: string } {
+async function tryResumeOne(projectDir: string, sessionId: string): Promise<{ outcome: ResumeOutcome; reason: string }> {
   // Idempotency guard (AB-2): if an orchestration for this project is already
   // live in-process, a second boot-scan (or double invocation) must NOT start
   // a duplicate loop — two loops interleave chunk agents and clobber state.
   // This is the "running orchestrations are detected and skipped" the module
   // docstring promises.
-  if (isActiveForProject(projectDir)) {
+  if (isActiveForProject(projectDir) || startingFromSaved.has(projectDir)) {
     return { outcome: "skipped", reason: "orchestration already active in this process" };
   }
 
@@ -152,7 +152,7 @@ function tryResumeOne(projectDir: string, sessionId: string): { outcome: ResumeO
   // phase === "starting" or "running" — try to resume from resumeAtChunk
   let started: SavedStart;
   try {
-    started = startFromSavedState(s, projectDir, sessionId);
+    started = await startFromSavedState(s, projectDir, sessionId);
   } catch (e) {
     state.write(state.markAbandoned(s, `resume failed: ${(e as Error).message}`));
     unregister(projectDir);
@@ -188,10 +188,26 @@ export type SavedStart =
  * the state file was read from (the registry's entry, or the folder asked
  * for), which the file's own contents cannot change.
  */
-export function startFromSavedState(
+export async function startFromSavedState(
   s: state.OrchestratorState, readFrom: string, sessionId: string, requestedStartingChunk?: number, resumedBy?: OpStartedByOther,
-): SavedStart {
-  const saved = readSavedRun(s, requestedStartingChunk);
+): Promise<SavedStart> {
+  if (startingFromSaved.has(s.projectDir)) return { kind: "invalid", reason: "this build is already being started" };
+  startingFromSaved.add(s.projectDir);
+  try {
+    return await startSaved(s, readFrom, sessionId, requestedStartingChunk, resumedBy);
+  } finally { startingFromSaved.delete(s.projectDir); }
+}
+
+/** Projects a start from saved state is under way for. Moving a part-built
+ *  chunk's work aside runs git, which is awaited, and the build registers as
+ *  active only after it: without this a second start (a Resume pressed twice,
+ *  build_plan_resume during the boot resume) could run the same build twice. */
+const startingFromSaved = new Set<string>();
+
+async function startSaved(
+  s: state.OrchestratorState, readFrom: string, sessionId: string, requestedStartingChunk?: number, resumedBy?: OpStartedByOther,
+): Promise<SavedStart> {
+  const saved = await readSavedRun(s, requestedStartingChunk);
   if (saved.kind === "invalid") return saved;
   if (saved.kept) logger.info(`[resume] ${s.projectDir}: ${saved.kept}`);
   // A build someone else started stays theirs, whoever resumes it; one
@@ -231,7 +247,7 @@ export type SavedRun =
  * branch first. Everything startFromSavedState decides, apart from starting
  * the run, so the kill-and-resume suite resumes exactly as the app does.
  */
-export function readSavedRun(s: state.OrchestratorState, requestedStartingChunk?: number): SavedRun {
+export async function readSavedRun(s: state.OrchestratorState, requestedStartingChunk?: number): Promise<SavedRun> {
   if (!existsSync(s.planPath)) return { kind: "invalid", reason: "plan file missing" };
   let plan: ParsedPlan;
   try {
@@ -244,9 +260,9 @@ export function readSavedRun(s: state.OrchestratorState, requestedStartingChunk?
   // AB-8: resume must stay inside the user's original chunk window (computeResumeWindow).
   const window = computeResumeWindow(s, plan.chunks, requestedStartingChunk);
   if (window.kind === "invalid") return window;
-  const { state: parked, kept: keptChunk } = parkStoppedChunk(s);
+  const { state: parked, kept: keptChunk } = await parkStoppedChunk(s);
   if (parked !== s) state.write(parked);
-  const keptLeftover = parkLeftoverChanges(s.projectDir);
+  const keptLeftover = await parkLeftoverChanges(s.projectDir);
   const kept = [keptChunk, keptLeftover].filter(Boolean).join(" ");
   const runEnd = window.kind === "complete";
   const recorded = (runEnd ? window.landedChunks : s.landedChunks) ?? [];

@@ -19,12 +19,12 @@ export interface RoundCommitInput {
 }
 
 /** Commit the round. Returns the commit SHA, or null if there was nothing to commit. */
-export function commitRound(input: RoundCommitInput): string | null {
+export async function commitRound(input: RoundCommitInput): Promise<string | null> {
   const subject = buildCommitSubject(input.round, input.agentSummary);
   const body = buildCommitBody(input.topic, input.agentSummary);
   const message = `${subject}\n\n${body}`;
   try {
-    const sha = commitInWorktree(input.worktreeName, message);
+    const sha = await commitInWorktree(input.worktreeName, message);
     if (sha) {
       logger.info(`[autopilot.commit] round ${input.round} committed: ${sha.slice(0, 8)}`);
     } else {

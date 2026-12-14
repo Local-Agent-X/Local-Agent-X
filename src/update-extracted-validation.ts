@@ -74,13 +74,13 @@ export async function validateExtractedUpdate(extractDir: string, installDir: st
       deps = { ok: true, skipped: false, durationMs: r.durationMs, detail: "isolated npm ci passed" };
     } else {
       deps = { ok: true, skipped: true, durationMs: 0, detail: "no dependency changes" };
-      linkDirectoryInto(join(installDir, "node_modules"), join(extractDir, "node_modules"));
+      await linkDirectoryInto(join(installDir, "node_modules"), join(extractDir, "node_modules"));
       const pkgsDir = join(installDir, "packages");
       if (existsSync(pkgsDir)) {
         for (const pkg of readdirSync(pkgsDir)) {
           const srcNm = join(pkgsDir, pkg, "node_modules");
           if (statSync(join(pkgsDir, pkg)).isDirectory() && existsSync(srcNm)) {
-            linkDirectoryInto(srcNm, join(extractDir, "packages", pkg, "node_modules"));
+            await linkDirectoryInto(srcNm, join(extractDir, "packages", pkg, "node_modules"));
           }
         }
       }
@@ -93,7 +93,7 @@ export async function validateExtractedUpdate(extractDir: string, installDir: st
         return { ok: false, depsChanged, desktopDepsChanged, detail: `desktop deps gate failed: ${gateDetailTail(detail)}`, gates: { deps, build: SKIPPED_GATE, bind: SKIPPED_GATE, smoke: SKIPPED_GATE } };
       }
     } else {
-      linkDirectoryInto(join(installDir, "desktop", "node_modules"), join(extractDir, "desktop", "node_modules"));
+      await linkDirectoryInto(join(installDir, "desktop", "node_modules"), join(extractDir, "desktop", "node_modules"));
     }
 
     updateStep("build");
@@ -130,7 +130,7 @@ export async function validateExtractedUpdate(extractDir: string, installDir: st
   } finally {
     await killProbe(probeProc);
     if (probeDataDir) await rmUpdatePathRetry(probeDataDir, "probe data dir");
-    const stuck = unlinkSharedJunctions(extractDir);
+    const stuck = await unlinkSharedJunctions(extractDir);
     if (stuck.length === 0) {
       for (const [nm, label] of [
         [join(extractDir, "node_modules"), "extracted node_modules"],

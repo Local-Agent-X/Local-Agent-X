@@ -108,7 +108,7 @@ async function mergeBackRunWork(agentId: string, label: string, gateIn?: CodeMer
       const { checkCodeMerge, keptRunOutcome } = await import("../agency/merge-review.js");
       const checked = await checkCodeMerge(agentId, { ...gate, review: getRuntimeConfig().workerCodeReview !== false });
       if ("kept" in checked) {
-        cleanupWorktree(agentId); // not merged: the folder goes, the branch stays
+        await cleanupWorktree(agentId); // not merged: the folder goes, the branch stays
         EventBus.getInstance().emit("handler:agent-output", { agentId, output: `[Kept on branch ${checked.kept.branch}, not merged: ${checked.kept.reason}]` });
         return keptRunOutcome(checked.kept); // failed only when a check faulted the work
       }
@@ -118,7 +118,7 @@ async function mergeBackRunWork(agentId: string, label: string, gateIn?: CodeMer
       const { settleGeneratedConflicts } = await import("../agency/worktree-generated-merge.js");
       tested = checked.notes + await settleGeneratedConflicts(agentId, gate.opId, gate.signal);
     }
-    const mergeResult = mergeWorktree(agentId);
+    const mergeResult = await mergeWorktree(agentId);
     const mergeFailure = !mergeResult.merged && mergeResult.error ? mergeResult.error : "";
     const mergeMsg = mergeResult.merged
       ? (mergeResult.files > 0 ? `[Merged ${mergeResult.files} files back to main${mergeResult.overlapNote ?? ""}]` : "[No file changes]")
@@ -142,7 +142,7 @@ async function mergeBackRunWork(agentId: string, label: string, gateIn?: CodeMer
  */
 export async function keepUnfinishedWork(agentId: string, why: string): Promise<MergeBack> {
   const { cleanupWorktree } = await import("../agency/worktree.js");
-  cleanupWorktree(agentId);
+  await cleanupWorktree(agentId);
   const note = `[Not merged: ${why}. Its work so far is kept on branch agent/${agentId}; agent_spawn with continue_branch "agent/${agentId}" carries it on.]`;
   EventBus.getInstance().emit("handler:agent-output", { agentId, output: note });
   return { mergeSuccess: true, mergeFailure: "", branchNote: `${note}\n\n` };
@@ -297,7 +297,7 @@ export function registerHandlerEvents(deps: {
     const requiresWorktree = template?.requiresWorktree ?? false;
     let workspace: AgentWorkspace | null = null;
     try {
-      workspace = provisionAgentWorkspace({
+      workspace = await provisionAgentWorkspace({
         agentId, runSessionId, security, requiresWorktree, workDir: req.workDir, workRoot: req.workRoot, writesOnlyUnder: req.writesOnlyUnder, touches: req.touches, continueBranch: req.continueBranch,
       });
       workspace.promptBlock += await installWorktreeDependencies(workspace, runSessionId, signal);
@@ -449,10 +449,10 @@ export function registerHandlerEvents(deps: {
         // "preserved" agent/<id> branch would point at base HEAD. Committing
         // first makes the preserved branch actually carry the WIP.
         if (worktreeInfo) {
-          try { commitInWorktree(agentId, `Agent ${agentId}: work-in-progress (run aborted)`); }
+          try { await commitInWorktree(agentId, `Agent ${agentId}: work-in-progress (run aborted)`); }
           catch (ce) { logger.warn(`[worktree] Failed to preserve WIP for ${agentId}: ${(ce as Error).message}`); }
         }
-        cleanupWorktree(agentId);
+        await cleanupWorktree(agentId);
       } catch {}
       const p = extractAgentOutput(agentSession.messages);
       const msg = (e as Error).name === "AbortError" ? "Agent timed out" : safeErrorMessage(e);

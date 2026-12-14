@@ -17,7 +17,7 @@ const reg = vi.hoisted(() => ({ entries: [] as Array<{ projectDir: string; opId:
 vi.mock("./registry.js", () => ({ listAll: () => reg.entries }));
 const starts = vi.hoisted(() => ({ calls: [] as unknown[] }));
 vi.mock("./resume.js", () => ({
-  startFromSavedState: (s: unknown, sessionId: string) => { starts.calls.push([s, sessionId]); return { kind: "started", opId: "op_b", window: {}, kept: "" }; },
+  startFromSavedState: async (s: unknown, sessionId: string) => { starts.calls.push([s, sessionId]); return { kind: "started", opId: "op_b", window: {}, kept: "" }; },
 }));
 const sent = vi.hoisted(() => ({ events: [] as Array<Record<string, unknown>> }));
 vi.mock("../../ops/session-bridge.js", () => ({ broadcastToSession: (_s: string, e: Record<string, unknown>) => { sent.events.push(e); } }));
@@ -40,51 +40,51 @@ function savedProject(phase: "paused" | "halted" | "running", opId = "op_b"): st
 beforeEach(() => { live.ids.clear(); live.stops = []; reg.entries = []; starts.calls = []; sent.events = []; });
 
 describe("controlBuild", () => {
-  it("a running build: Pause and Cancel stop it with what was asked, Resume has nothing to do", () => {
+  it("a running build: Pause and Cancel stop it with what was asked, Resume has nothing to do", async () => {
     live.ids.add("op_live");
     expect(isBuildRun("op_live")).toBe(true);
-    expect(controlBuild("op_live", "resume")).toEqual({ ok: true });
-    expect(controlBuild("op_live", "pause")).toEqual({ ok: true });
-    expect(controlBuild("op_live", "cancel")).toEqual({ ok: true });
+    expect(await controlBuild("op_live", "resume")).toEqual({ ok: true });
+    expect(await controlBuild("op_live", "pause")).toEqual({ ok: true });
+    expect(await controlBuild("op_live", "cancel")).toEqual({ ok: true });
     expect(live.stops).toEqual([["op_live", "paused"], ["op_live", "cancelled"]]);
   });
 
   // The build takes a moment to stop. A Resume in that moment was answered
   // "ok" and did nothing, and the build then settled as paused.
-  it("a Resume pressed while the Pause is still taking effect is refused, not swallowed", () => {
+  it("a Resume pressed while the Pause is still taking effect is refused, not swallowed", async () => {
     live.ids.add("op_live");
-    controlBuild("op_live", "pause");
-    const res = controlBuild("op_live", "resume");
+    await controlBuild("op_live", "pause");
+    const res = await controlBuild("op_live", "resume");
     expect(res.ok).toBe(false);
     expect(res.ok ? "" : res.message).toMatch(/still stopping/);
     expect(starts.calls).toEqual([]);
   });
 
-  it("a paused build: Resume starts it from its saved state, under its own id", () => {
+  it("a paused build: Resume starts it from its saved state, under its own id", async () => {
     savedProject("paused");
     expect(isBuildRun("op_b")).toBe(true);
-    expect(controlBuild("op_b", "resume")).toEqual({ ok: true });
+    expect(await controlBuild("op_b", "resume")).toEqual({ ok: true });
     expect(starts.calls).toHaveLength(1);
     expect((starts.calls[0] as [{ opId: string }, string])[0].opId).toBe("op_b");
     expect(listPausedBuilds().map((b) => b.opId)).toEqual(["op_b"]);
   });
 
-  it("a paused build can be cancelled; a halted one is not resumed from the card", () => {
+  it("a paused build can be cancelled; a halted one is not resumed from the card", async () => {
     const dir = savedProject("paused");
-    expect(controlBuild("op_b", "cancel")).toEqual({ ok: true });
+    expect(await controlBuild("op_b", "cancel")).toEqual({ ok: true });
     expect(state.read(dir)?.phase).toBe("halted");
     expect(sent.events.at(-1)).toMatchObject({ type: "bg_op_completed", status: "cancelled" });
-    expect(controlBuild("op_b", "resume")).toMatchObject({ ok: false, message: expect.stringContaining("not paused") });
+    expect(await controlBuild("op_b", "resume")).toMatchObject({ ok: false, message: expect.stringContaining("not paused") });
   });
 
-  it("an id that is no build is left to the other controls", () => {
+  it("an id that is no build is left to the other controls", async () => {
     expect(isBuildRun("op_canonical")).toBe(false);
-    expect(controlBuild("op_canonical", "pause")).toMatchObject({ ok: false });
+    expect(await controlBuild("op_canonical", "pause")).toMatchObject({ ok: false });
   });
 });
 
 describe("endStoppedRun", () => {
-  it("a pause keeps the part-built chunk's work on its branch with its round, and the card reads paused", () => {
+  it("a pause keeps the part-built chunk's work on its branch with its round, and the card reads paused", async () => {
     const dir = savedProject("running");
     const git = (...args: string[]) => execFileSync("git", args, { cwd: dir, encoding: "utf8" }).trim();
     git("init", "-q");
@@ -94,7 +94,7 @@ describe("endStoppedRun", () => {
     writeFileSync(join(dir, "fix.ts"), "export const fixed = true;\n");
     const run = { opId: "op_b", sessionId: "chat-1", projectDir: dir, liveState: { ...state.read(dir)!, inTreeChunk: { chunk: 1013, title: "Finish fix 1: auditor findings", preSha, round: 4, findings: ["a", "b"] } } };
 
-    endStoppedRun(run, "paused");
+    await endStoppedRun(run, "paused");
 
     expect(state.read(dir)).toMatchObject({ phase: "paused" });
     expect(state.read(dir)?.inTreeChunk).toBeUndefined();
@@ -105,7 +105,7 @@ describe("endStoppedRun", () => {
     expect(String(sent.events.at(-1)?.line)).toContain("fix round 4");
   });
 
-  it("never moves a chunk that is on record as landed, only drops the stale note", () => {
+  it("never moves a chunk that is on record as landed, only drops the stale note", async () => {
     const dir = savedProject("running");
     const git = (...args: string[]) => execFileSync("git", args, { cwd: dir, encoding: "utf8" }).trim();
     git("init", "-q");
@@ -118,7 +118,7 @@ describe("endStoppedRun", () => {
     const landedSha = git("rev-parse", "HEAD");
     const run = { opId: "op_b", sessionId: "chat-1", projectDir: dir, liveState: { ...state.read(dir)!, landedChunks: [3], inTreeChunk: { chunk: 3, title: "Feature 3", preSha, round: 0, findings: [] } } };
 
-    endStoppedRun(run, "paused");
+    await endStoppedRun(run, "paused");
 
     expect(git("rev-parse", "HEAD")).toBe(landedSha);
     expect(git("branch", "--list", "autobuild/*")).toBe("");

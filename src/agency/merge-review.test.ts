@@ -62,21 +62,21 @@ describe("reviewWorkerBranch on a real repository", () => {
     writeFileSync(join(repo, "value.ts"), "export const value = 1;\n");
     g(["add", "-A"]); g(["commit", "-qm", "base"]); g(["branch", "-M", "main"]);
   });
-  afterEach(() => {
-    for (const id of agents.splice(0)) cleanupWorktree(id);
+  afterEach(async () => {
+    for (const id of agents.splice(0)) await cleanupWorktree(id);
     rmSync(repo, { recursive: true, force: true });
   });
 
-  function worker(edit?: (wt: string) => void): { id: string; path: string } {
+  async function worker(edit?: (wt: string) => void): Promise<{ id: string; path: string }> {
     const id = `mr-${Math.random().toString(36).slice(2, 8)}`;
     agents.push(id);
-    const wt = createWorktree(id, repo)!;
+    const wt = (await createWorktree(id, repo))!;
     edit?.(wt.path);
     return { id, path: wt.path };
   }
 
   it("merges a change the review finds nothing in, having read the worker's uncommitted edit", async () => {
-    const { id } = worker(wt => writeFileSync(join(wt, "value.ts"), "export const value = 2;\n"));
+    const { id } = await worker(wt => writeFileSync(join(wt, "value.ts"), "export const value = 2;\n"));
     const seen: string[] = [];
     const audit: Audit = async ({ evidence }) => { seen.push(evidence); return []; };
     const sendBack = vi.fn(async () => {});
@@ -89,7 +89,7 @@ describe("reviewWorkerBranch on a real repository", () => {
   });
 
   it("sends findings back to the worker and merges once its fix reviews clean", async () => {
-    const { id, path } = worker(wt => writeFileSync(join(wt, "value.ts"), "export const value = -1;\n"));
+    const { id, path } = await worker(wt => writeFileSync(join(wt, "value.ts"), "export const value = -1;\n"));
     const audit: Audit = async ({ evidence }) => (evidence.includes("value = -1") ? ["value went negative"] : []);
     const messages: string[] = [];
     const sendBack = async (message: string) => {
@@ -104,7 +104,7 @@ describe("reviewWorkerBranch on a real repository", () => {
   });
 
   it(`keeps the branch with the findings when they are still there after ${REVIEW_SEND_BACKS} rounds`, async () => {
-    const { id } = worker(wt => writeFileSync(join(wt, "value.ts"), "export const value = -1;\n"));
+    const { id } = await worker(wt => writeFileSync(join(wt, "value.ts"), "export const value = -1;\n"));
     const sendBack = vi.fn(async () => {});
     const v = await reviewWorkerBranch(id, { sendBack, audit: async () => ["value went negative"], findConsumers: noConsumers });
     expect(sendBack).toHaveBeenCalledTimes(REVIEW_SEND_BACKS);
@@ -113,7 +113,7 @@ describe("reviewWorkerBranch on a real repository", () => {
   });
 
   it("keeps the branch when the review cannot run: nothing checked the change", async () => {
-    const { id } = worker(wt => writeFileSync(join(wt, "value.ts"), "export const value = 2;\n"));
+    const { id } = await worker(wt => writeFileSync(join(wt, "value.ts"), "export const value = 2;\n"));
     const v = await reviewWorkerBranch(id, { sendBack: async () => {}, audit: async () => null, findConsumers: noConsumers });
     expect(v).toMatchObject({ merge: false });
     expect(v?.merge === false && v.reason).toMatch(/could not run/);
@@ -121,7 +121,7 @@ describe("reviewWorkerBranch on a real repository", () => {
 
   it("keeps a change too large to review in full without calling the reviewer", async () => {
     const huge = Array.from({ length: 40_000 }, (_, i) => `export const v${i} = ${i};`).join("\n");
-    const { id } = worker(wt => writeFileSync(join(wt, "huge.ts"), huge));
+    const { id } = await worker(wt => writeFileSync(join(wt, "huge.ts"), huge));
     const audit = vi.fn<Audit>(async () => []);
     const v = await reviewWorkerBranch(id, { sendBack: async () => {}, audit, findConsumers: noConsumers });
     expect(v).toMatchObject({ merge: false });
@@ -131,7 +131,7 @@ describe("reviewWorkerBranch on a real repository", () => {
   });
 
   it("has nothing to say when the worker changed nothing, or for an agent with no worktree", async () => {
-    const { id } = worker();
+    const { id } = await worker();
     const audit = vi.fn<Audit>(async () => []);
     expect(await reviewWorkerBranch(id, { sendBack: async () => {}, audit, findConsumers: noConsumers })).toBeNull();
     expect(await reviewWorkerBranch("no-such-agent", { sendBack: async () => {}, audit })).toBeNull();
@@ -144,7 +144,7 @@ describe("checkCodeMerge: the review, then the tests", () => {
   let id: string;
   const g = (args: string[], cwd = repo) => execFileSync("git", args, { cwd, encoding: "utf-8" }).trim();
 
-  beforeEach(() => {
+  beforeEach(async () => {
     testGate.calls = 0;
     testGate.verdict = { merge: true, note: "Tests: nothing the base passes broke." };
     repo = mkdtempSync(join(tmpdir(), "lax-mr-check-"));
@@ -152,10 +152,10 @@ describe("checkCodeMerge: the review, then the tests", () => {
     writeFileSync(join(repo, "value.ts"), "export const value = 1;\n");
     g(["add", "-A"]); g(["commit", "-qm", "base"]); g(["branch", "-M", "main"]);
     id = `mc-${Math.random().toString(36).slice(2, 8)}`;
-    writeFileSync(join(createWorktree(id, repo)!.path, "value.ts"), "export const value = 2;\n");
+    writeFileSync(join((await createWorktree(id, repo))!.path, "value.ts"), "export const value = 2;\n");
   });
-  afterEach(() => {
-    cleanupWorktree(id);
+  afterEach(async () => {
+    await cleanupWorktree(id);
     rmSync(repo, { recursive: true, force: true });
   });
   const base = { workRoot: null, opId: "op-test", sendBack: async () => {}, findConsumers: noConsumers };

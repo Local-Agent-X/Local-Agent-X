@@ -228,7 +228,7 @@ export async function runAutopilotLoop(op: Operation, deps: StartAutopilotDeps):
         break;
       }
       const commitSha = validation.outcome === "passed"
-        ? commitRound({ worktreeName: config.worktreeName, round, topic: config.topic, agentSummary })
+        ? await commitRound({ worktreeName: config.worktreeName, round, topic: config.topic, agentSummary })
         : null;
 
       // AUTOPILOT_DONE check — clean exit

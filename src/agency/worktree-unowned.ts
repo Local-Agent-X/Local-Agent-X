@@ -49,7 +49,7 @@ function gitdirOf(wtPath: string): string | null {
 }
 
 async function deleteFolder(wtPath: string, why: string): Promise<UnownedVerdict> {
-  const stuck = unlinkAllShallowReparsePoints(wtPath);
+  const stuck = await unlinkAllShallowReparsePoints(wtPath);
   if (stuck.length) return keep(wtPath, `a link inside it would not unlink (${stuck.join(", ")})`, false);
   const gone = await removeWorktreeFolder(wtPath, (reason) => logger.warn(`[worktree] ${wtPath} could not be deleted: ${reason}`));
   return gone ? { disposition: "disposable", reason: why } : { disposition: "ambiguous", reason: `${why}, but the delete failed` };
@@ -86,7 +86,7 @@ export async function whatRemovingLoses(wtPath: string): Promise<string | null> 
  * remove, then the folder when git left it. Null when it is gone, else why not.
  */
 export async function removeListedWorktree(wtPath: string, repoRoot: string): Promise<string | null> {
-  const stuck = unlinkAllShallowReparsePoints(wtPath);
+  const stuck = await unlinkAllShallowReparsePoints(wtPath);
   if (stuck.length) return `a link inside it would not unlink (${stuck.join(", ")})`;
   try { await gitAsync(worktreeRemoveArgs(wtPath), repoRoot); }
   catch (e) { logger.warn(`[worktree] git could not remove ${wtPath}: ${(e as Error).message.split("\n")[0]}`); }

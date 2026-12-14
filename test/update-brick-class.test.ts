@@ -93,21 +93,21 @@ describe("unlinkSharedJunctions — drops the link without traversing into the i
 
   afterEach(() => rmSync(root, { recursive: true, force: true }));
 
-  it.skipIf(!CAN_CREATE_DIRECTORY_LINK)("reports no stuck links and leaves the live install's native module intact", () => {
-    const stuck = unlinkSharedJunctions(sandbox);
+  it.skipIf(!CAN_CREATE_DIRECTORY_LINK)("reports no stuck links and leaves the live install's native module intact", async () => {
+    const stuck = await unlinkSharedJunctions(sandbox);
     expect(stuck).toEqual([]);
     expect(lstatSync(sandbox).isDirectory()).toBe(true);
     expect(existsSync(join(sandbox, "node_modules"))).toBe(false); // link gone
     expect(existsSync(marker)).toBe(true); // parent NOT traversed
   });
 
-  it.skipIf(!CAN_CREATE_DIRECTORY_LINK)("a full sandbox wipe AFTER the drop cannot reach the install", () => {
-    expect(unlinkSharedJunctions(sandbox)).toEqual([]);
+  it.skipIf(!CAN_CREATE_DIRECTORY_LINK)("a full sandbox wipe AFTER the drop cannot reach the install", async () => {
+    expect(await unlinkSharedJunctions(sandbox)).toEqual([]);
     rmSync(sandbox, { recursive: true, force: true });
     expect(existsSync(marker)).toBe(true);
   });
 
-  it.skipIf(!CAN_CREATE_DIRECTORY_LINK)("also drops the desktop dependency link used by rolling desktop builds", () => {
+  it.skipIf(!CAN_CREATE_DIRECTORY_LINK)("also drops the desktop dependency link used by rolling desktop builds", async () => {
     const desktopInstallNm = join(root, "install", "desktop", "node_modules");
     const desktopMarker = join(desktopInstallNm, "electron", "package.json");
     mkdirSync(join(desktopInstallNm, "electron"), { recursive: true });
@@ -115,7 +115,7 @@ describe("unlinkSharedJunctions — drops the link without traversing into the i
     mkdirSync(join(sandbox, "desktop"), { recursive: true });
     symlinkSync(desktopInstallNm, join(sandbox, "desktop", "node_modules"), DIRECTORY_LINK_TYPE);
 
-    expect(unlinkSharedJunctions(sandbox)).toEqual([]);
+    expect(await unlinkSharedJunctions(sandbox)).toEqual([]);
     expect(existsSync(join(sandbox, "desktop", "node_modules"))).toBe(false);
     expect(existsSync(desktopMarker)).toBe(true);
   });

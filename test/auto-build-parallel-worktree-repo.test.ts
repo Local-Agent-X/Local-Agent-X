@@ -41,13 +41,13 @@ function makeRepo(prefix: string): string {
   return dir;
 }
 
-let cleanups: Array<() => void> = [];
-afterEach(() => {
-  for (const c of cleanups.splice(0)) { try { c(); } catch { /* best-effort */ } }
+let cleanups: Array<() => unknown> = [];
+afterEach(async () => {
+  for (const c of cleanups.splice(0)) { try { await c(); } catch { /* best-effort */ } }
 });
 
 describe("createNamedWorktree(repoRoot) — worktrees are cut from the PROJECT repo, not cwd", () => {
-  it("branch + commit + merge land in the project repo while cwd's repo stays untouched", () => {
+  it("branch + commit + merge land in the project repo while cwd's repo stays untouched", async () => {
     const origCwd = process.cwd();
     const trapRepo = makeRepo("wt-trap-");      // stands in for the LAX server's cwd
     const projectRepo = makeRepo("wt-project-"); // the user's app repo
@@ -56,7 +56,7 @@ describe("createNamedWorktree(repoRoot) — worktrees are cut from the PROJECT r
     const branch = `autobuild/itest-${suffix}`;
 
     cleanups.push(() => process.chdir(origCwd));
-    cleanups.push(() => { try { cleanupWorktree(name); } catch { /* */ } });
+    cleanups.push(async () => { try { await cleanupWorktree(name); } catch { /* */ } });
     cleanups.push(() => rmSync(trapRepo, { recursive: true, force: true }));
     cleanups.push(() => rmSync(projectRepo, { recursive: true, force: true }));
 
@@ -66,7 +66,7 @@ describe("createNamedWorktree(repoRoot) — worktrees are cut from the PROJECT r
     // Simulate the production trap: process.cwd() is the WRONG (LAX) repo.
     process.chdir(trapRepo);
 
-    const wt = createNamedWorktree(name, branch, projectRepo);
+    const wt = await createNamedWorktree(name, branch, projectRepo);
     expect(wt).not.toBeNull();
 
     // The branch was cut from the PROJECT repo — NOT the cwd/trap repo.
@@ -75,10 +75,10 @@ describe("createNamedWorktree(repoRoot) — worktrees are cut from the PROJECT r
 
     // Do real work in the worktree and merge it back.
     writeFileSync(join(wt!.path, "app.txt"), "hello from the user app\n");
-    const sha = commitInWorktree(name, "chunk 1: add app.txt");
+    const sha = await commitInWorktree(name, "chunk 1: add app.txt");
     expect(sha).toBeTruthy();
 
-    const merge = mergeWorktree(name);
+    const merge = await mergeWorktree(name);
     expect(merge.merged).toBe(true);
 
     // The merge advanced the PROJECT repo's base branch + landed the file there.

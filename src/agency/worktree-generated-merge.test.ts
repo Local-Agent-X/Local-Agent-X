@@ -58,17 +58,17 @@ describe("a worker's merge of a base that changed generated files", { timeout: R
     generate(repo);
     g(["add", "-A"]); g(["commit", "-qm", "base"]); g(["branch", "-M", "main"]);
   });
-  afterEach(() => {
-    for (const id of agents.splice(0)) cleanupWorktree(id);
+  afterEach(async () => {
+    for (const id of agents.splice(0)) await cleanupWorktree(id);
     rmSync(repo, { recursive: true, force: true });
   });
 
   /** A worker that adds a source and regenerates the map in its worktree,
    *  while main gains a different source with its own map. */
-  function parallelWork(extra?: { worker?: (wt: string) => void; main?: () => void; workerSkipsMap?: true }): { id: string; wt: string } {
+  async function parallelWork(extra?: { worker?: (wt: string) => void; main?: () => void; workerSkipsMap?: true }): Promise<{ id: string; wt: string }> {
     const id = `gm-${Math.random().toString(36).slice(2, 8)}`;
     agents.push(id);
-    const wt = createWorktree(id, repo)!.path;
+    const wt = (await createWorktree(id, repo))!.path;
     writeFileSync(join(wt, "src", "b.js"), "export const b = 2;\n");
     if (!extra?.workerSkipsMap) generate(wt);
     extra?.worker?.(wt);
@@ -80,11 +80,11 @@ describe("a worker's merge of a base that changed generated files", { timeout: R
   }
 
   it("merges with the map generated again from both sides' sources, never one side's copy", async () => {
-    const { id } = parallelWork();
+    const { id } = await parallelWork();
     const note = await settleGeneratedConflicts(id, "op-test");
     expect(note).toMatch(/docs\/map\.md, generated from the sources, was generated again after merging main/);
     expect(commands).toEqual(["npm run docs:map"]);
-    const merge = mergeWorktree(id);
+    const merge = await mergeWorktree(id);
     expect(merge).toMatchObject({ merged: true });
     expect(readFileSync(join(repo, "docs", "map.md"), "utf-8")).toBe("src/a.js\nsrc/b.js\nsrc/c.js\n");
     expect(g(["status", "--porcelain"])).toBe("");
@@ -92,20 +92,20 @@ describe("a worker's merge of a base that changed generated files", { timeout: R
 
   it("regenerates a map git merged on its own: the side that changed it never saw the other's sources", async () => {
     // The worker left the map alone, so git takes main's, which has no src/b.js.
-    const { id } = parallelWork({ workerSkipsMap: true });
+    const { id } = await parallelWork({ workerSkipsMap: true });
     expect(await settleGeneratedConflicts(id, "op-test")).toMatch(/docs\/map\.md, generated from the sources, was generated again/);
     expect(commands).toEqual(["npm run docs:map"]);
-    expect(mergeWorktree(id)).toMatchObject({ merged: true });
+    expect(await mergeWorktree(id)).toMatchObject({ merged: true });
     expect(readFileSync(join(repo, "docs", "map.md"), "utf-8")).toBe("src/a.js\nsrc/b.js\nsrc/c.js\n");
   });
 
   it("leaves a clean merge as git made it when the generator cannot run", async () => {
-    const { id } = parallelWork({
+    const { id } = await parallelWork({
       workerSkipsMap: true,
       main: () => writeFileSync(join(repo, "package.json"), JSON.stringify({ scripts: { "docs:map": "node -e process.exit(1)", test: "node -e 0" } })),
     });
     expect(await settleGeneratedConflicts(id, "op-test")).toBe("");
-    expect(mergeWorktree(id)).toMatchObject({ merged: true });
+    expect(await mergeWorktree(id)).toMatchObject({ merged: true });
     expect(readFileSync(join(repo, "docs", "map.md"), "utf-8")).toBe("src/a.js\nsrc/c.js\n");
     expect(g(["status", "--porcelain"])).toBe("");
   });
@@ -113,59 +113,59 @@ describe("a worker's merge of a base that changed generated files", { timeout: R
   it("does nothing when the base had not moved", async () => {
     const id = `gm-${Math.random().toString(36).slice(2, 8)}`;
     agents.push(id);
-    writeFileSync(join(createWorktree(id, repo)!.path, "src", "b.js"), "export const b = 2;\n");
+    writeFileSync(join((await createWorktree(id, repo))!.path, "src", "b.js"), "export const b = 2;\n");
     expect(await settleGeneratedConflicts(id, "op-test")).toBe("");
     expect(commands).toEqual([]);
   });
 
   it("merges a ratchet two workers each tightened, each entry at its lower number, beside a regenerated map", async () => {
-    const { id } = parallelWork({
+    const { id } = await parallelWork({
       worker: (wt) => writeFileSync(join(wt, ".code-size-ratchet"), "# shrink-only\nsrc/a.js#f 110\nsrc/a.js#g 130\n"),
       main: () => writeFileSync(join(repo, ".code-size-ratchet"), "# shrink-only\nsrc/a.js#f 120\nsrc/a.js#g 125\n"),
     });
     const note = await settleGeneratedConflicts(id, "op-test");
     expect(note).toMatch(/docs\/map\.md, generated from the sources, was generated again/);
     expect(note).toMatch(/\.code-size-ratchet conflicted with main and was merged entry by entry/);
-    expect(mergeWorktree(id)).toMatchObject({ merged: true });
+    expect(await mergeWorktree(id)).toMatchObject({ merged: true });
     expect(readFileSync(join(repo, ".code-size-ratchet"), "utf-8")).toBe("# shrink-only\nsrc/a.js#f 110\nsrc/a.js#g 125\n");
     expect(readFileSync(join(repo, "docs", "map.md"), "utf-8")).toBe("src/a.js\nsrc/b.js\nsrc/c.js\n");
   });
 
   it("merges a conflict in the ratchet alone, then refreshes the generated files like a clean merge", async () => {
-    const { id } = parallelWork({
+    const { id } = await parallelWork({
       workerSkipsMap: true,
       worker: (wt) => writeFileSync(join(wt, ".code-size-ratchet"), "# shrink-only\nsrc/a.js#f 110\nsrc/a.js#g 130\n"),
       main: () => writeFileSync(join(repo, ".code-size-ratchet"), "# shrink-only\nsrc/a.js#f 120\nsrc/a.js#g 125\n"),
     });
     expect(await settleGeneratedConflicts(id, "op-test")).toMatch(/docs\/map\.md.*generated again.*\.code-size-ratchet conflicted with main/);
-    expect(mergeWorktree(id)).toMatchObject({ merged: true });
+    expect(await mergeWorktree(id)).toMatchObject({ merged: true });
     expect(readFileSync(join(repo, ".code-size-ratchet"), "utf-8")).toBe("# shrink-only\nsrc/a.js#f 110\nsrc/a.js#g 125\n");
     expect(readFileSync(join(repo, "docs", "map.md"), "utf-8")).toBe("src/a.js\nsrc/b.js\nsrc/c.js\n");
   });
 
   it("keeps the branch when a worker changed a ratchet entry other than by lowering it", async () => {
-    const { id } = parallelWork({
+    const { id } = await parallelWork({
       worker: (wt) => writeFileSync(join(wt, ".code-size-ratchet"), "# shrink-only\nsrc/a.js#f lots\nsrc/a.js#g 130\n"),
       main: () => writeFileSync(join(repo, ".code-size-ratchet"), "# shrink-only\nsrc/a.js#f 115\nsrc/a.js#g 125\n"),
     });
     expect(await settleGeneratedConflicts(id, "op-test")).toBe("");
     expect(commands).toEqual([]);
-    const merge = mergeWorktree(id);
+    const merge = await mergeWorktree(id);
     expect(merge.merged).toBe(false);
     expect(merge.conflicted).toContain(".code-size-ratchet");
   });
 
   it("lets the test gate run on, and report, the regenerated merge", async () => {
-    const { id } = parallelWork();
+    const { id } = await parallelWork();
     const verdict = await gateCodeMerge(id, null, "op-test");
     expect(verdict).toMatchObject({ merge: true });
     expect(verdict?.merge && verdict.note).toMatch(/docs\/map\.md, generated from the sources, was generated again after merging main.*npm test/);
-    expect(mergeWorktree(id)).toMatchObject({ merged: true });
+    expect(await mergeWorktree(id)).toMatchObject({ merged: true });
     expect(readFileSync(join(repo, "docs", "map.md"), "utf-8")).toBe("src/a.js\nsrc/b.js\nsrc/c.js\n");
   });
 
   it("keeps the branch when a source conflicts too, exactly as before", async () => {
-    const { id } = parallelWork({
+    const { id } = await parallelWork({
       worker: (wt) => writeFileSync(join(wt, "src", "a.js"), "export const a = 'worker';\n"),
       main: () => writeFileSync(join(repo, "src", "a.js"), "export const a = 'main';\n"),
     });
@@ -173,7 +173,7 @@ describe("a worker's merge of a base that changed generated files", { timeout: R
     expect(await settleGeneratedConflicts(id, "op-test")).toBe("");
     expect(await gateCodeMerge(id, null, "op-test")).toBeNull();
     expect(commands).toEqual([]); // no generator ran: the merge was given up before it
-    const merge = mergeWorktree(id);
+    const merge = await mergeWorktree(id);
     expect(merge.merged).toBe(false);
     expect(merge.conflicted?.sort()).toEqual(["docs/map.md", "src/a.js"]);
     expect(g(["rev-parse", "main"])).toBe(before);
@@ -182,7 +182,7 @@ describe("a worker's merge of a base that changed generated files", { timeout: R
 
   it("reads which files are generated from the base, not from the branch", async () => {
     // The worker declares its own conflicted source "generated": that is not its call.
-    const { id } = parallelWork({
+    const { id } = await parallelWork({
       worker: (wt) => {
         writeFileSync(join(wt, ".gitattributes"), "docs/map.md generated-by=docs:map\nsrc/a.js generated-by=docs:map\n");
         writeFileSync(join(wt, "src", "a.js"), "export const a = 'worker';\n");
@@ -190,16 +190,16 @@ describe("a worker's merge of a base that changed generated files", { timeout: R
       main: () => writeFileSync(join(repo, "src", "a.js"), "export const a = 'main';\n"),
     });
     expect(await settleGeneratedConflicts(id, "op-test")).toBe("");
-    expect(mergeWorktree(id).merged).toBe(false);
+    expect((await mergeWorktree(id)).merged).toBe(false);
   });
 
   it("keeps the branch when the generator does not write the file: the base's copy is not passed off as regenerated", async () => {
-    const { id } = parallelWork({
+    const { id } = await parallelWork({
       main: () => writeFileSync(join(repo, "package.json"), JSON.stringify({ scripts: { "docs:map": "node -e 0", test: "node -e 0" } })),
     });
     expect(await settleGeneratedConflicts(id, "op-test")).toBe("");
     expect(commands).toEqual(["npm run docs:map"]);
-    expect(mergeWorktree(id).merged).toBe(false);
+    expect((await mergeWorktree(id)).merged).toBe(false);
   });
 });
 

@@ -42,7 +42,7 @@ export function isBuildRun(opId: string): boolean {
   return getActive(opId) !== undefined || savedBuild(opId) !== null;
 }
 
-export function controlBuild(opId: string, action: BuildAction): BuildControlResult {
+export async function controlBuild(opId: string, action: BuildAction): Promise<BuildControlResult> {
   const running = getActive(opId);
   if (running) {
     if (action === "resume") {
@@ -61,12 +61,12 @@ export function controlBuild(opId: string, action: BuildAction): BuildControlRes
   }
   if (action === "cancel") {
     if (s.phase === "complete") return { ok: false, message: "the build already finished" };
-    endStoppedRun({ opId, sessionId: s.sessionId, projectDir: s.projectDir, liveState: s }, "cancelled");
+    await endStoppedRun({ opId, sessionId: s.sessionId, projectDir: s.projectDir, liveState: s }, "cancelled");
     return { ok: true };
   }
   if (s.phase !== "paused") return { ok: false, message: `the build is ${s.phase}, not paused: ask its chat to resume it` };
   try {
-    const started = startFromSavedState(s, saved.readFrom, s.sessionId);
+    const started = await startFromSavedState(s, saved.readFrom, s.sessionId);
     return started.kind === "started" ? { ok: true } : { ok: false, message: started.reason };
   } catch (e) {
     return { ok: false, message: (e as Error).message };

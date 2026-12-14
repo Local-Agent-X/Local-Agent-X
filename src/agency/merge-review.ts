@@ -17,7 +17,7 @@
  * as the review left it. A review that cannot run keeps the branch, as a test
  * run that cannot run does: nothing reviewed it.
  */
-import { activeWorktrees, commitPendingWork, git } from "./worktree-core.js";
+import { activeWorktrees, commitPendingWork, gitAsync } from "./worktree-core.js";
 import { ownsWorktree } from "./worktree-recovery.js";
 import { auditRegressionRisk, AUDIT_EVIDENCE_LIMIT } from "../classifiers/regression-audit.js";
 import { resolveRegressionAuditProvider } from "../providers/resolve-regression-audit-provider.js";
@@ -90,8 +90,8 @@ export async function reviewWorkerBranch(agentId: string, opts: MergeReviewOptio
   const wt = activeWorktrees.get(agentId);
   if (!wt || !ownsWorktree(wt)) return null;
   for (let round = 0; ; round++) {
-    if (git(["rev-parse", "--abbrev-ref", "HEAD"], wt.path) !== wt.branch) return null;
-    commitPendingWork(agentId, wt.path);
+    if (await gitAsync(["rev-parse", "--abbrev-ref", "HEAD"], wt.path) !== wt.branch) return null;
+    await commitPendingWork(agentId, wt.path);
     const kept = (reason: string): MergeReviewVerdict => ({ merge: false, branch: wt.branch, reason });
     const unreviewed = (reason: string): MergeReviewVerdict => ({ merge: false, branch: wt.branch, reason, unchecked: true });
     const diff = await branchDiff(wt.path, wt.baseBranch);

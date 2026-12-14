@@ -121,7 +121,7 @@ describe("durable worktree recovery", () => {
     writeFileSync(join(f.path, "unfinished.txt"), "resume me\n");
     await reconcileWorktreeBase(f.base, () => false);
 
-    const resumed = createNamedWorktree(f.name, f.branch, f.repo, f.name);
+    const resumed = await createNamedWorktree(f.name, f.branch, f.repo, f.name);
 
     expect(resumed).toEqual({ path: f.path, branch: f.branch, baseBranch: "main", recovered: true });
     expect(activeWorktrees.get(f.name)?.recovered).toBe(false);
@@ -137,7 +137,7 @@ describe("durable worktree recovery", () => {
     writeFileSync(join(f.path, "unfinished.txt"), "resume me\n");
     await reconcileWorktreeBase(f.base, () => false);
 
-    const resumed = createNamedWorktree(f.name, f.branch, f.repo, "build:chunk:3");
+    const resumed = await createNamedWorktree(f.name, f.branch, f.repo, "build:chunk:3");
 
     expect(resumed).toEqual({ path: f.path, branch: `${f.branch}-14`, baseBranch: "main", recovered: true });
     expect(existsSync(join(f.path, "unfinished.txt"))).toBe(true);
@@ -166,12 +166,12 @@ describe("durable worktree recovery", () => {
     expect(run(f.repo, ["ls-tree", "--name-only", "main"])).not.toContain("finished.txt");
   });
 
-  it("checkpoints fresh dirty worktrees during process shutdown", () => {
+  it("checkpoints fresh dirty worktrees during process shutdown", async () => {
     const f = fixture("shutdown");
     writeFileSync(join(f.path, "unfinished.txt"), "survive shutdown\n");
     activeWorktrees.set(f.name, f.entry);
 
-    cleanupAllWorktrees();
+    await cleanupAllWorktrees();
 
     expect(existsSync(join(f.path, "unfinished.txt"))).toBe(true);
     expect(run(f.path, ["show", "HEAD:unfinished.txt"])).toBe("survive shutdown");
@@ -182,23 +182,23 @@ describe("durable worktree recovery", () => {
     const f = fixture("claimed-shutdown");
     writeFileSync(join(f.path, "before.txt"), "before\n");
     await reconcileWorktreeBase(f.base, () => false);
-    expect(createNamedWorktree(f.name, f.branch, f.repo, f.name)).not.toBeNull();
+    expect(await createNamedWorktree(f.name, f.branch, f.repo, f.name)).not.toBeNull();
     writeFileSync(join(f.path, "after.txt"), "after\n");
 
-    cleanupAllWorktrees();
+    await cleanupAllWorktrees();
 
     expect(run(f.path, ["show", "HEAD:after.txt"])).toBe("after");
     expect(existsSync(f.path)).toBe(true);
   });
 
-  it("preserves a clean active branch with commits not integrated into base", () => {
+  it("preserves a clean active branch with commits not integrated into base", async () => {
     const f = fixture("clean-unmerged-shutdown");
     writeFileSync(join(f.path, "committed.txt"), "finished locally\n");
     run(f.path, ["add", "committed.txt"]);
     run(f.path, ["commit", "-m", "unfinished operation commit"]);
     activeWorktrees.set(f.name, f.entry);
 
-    cleanupAllWorktrees();
+    await cleanupAllWorktrees();
 
     expect(existsSync(f.path)).toBe(true);
     expect(activeWorktrees.get(f.name)?.recovered).toBe(true);
@@ -242,7 +242,7 @@ describe("durable worktree recovery", () => {
     expect(pendingRecoveredWorktrees.size).toBe(MAX_CONCURRENT_WORKTREES + 1);
     // Nor may a recovery jump the cap — and a refused resume must not drop it.
     for (let i = 0; i < MAX_CONCURRENT_WORKTREES; i++) activeWorktrees.set(`active-${i}`, f.entry);
-    expect(createNamedWorktree(f.name, f.branch, f.repo, f.name)).toBeNull();
+    expect(await createNamedWorktree(f.name, f.branch, f.repo, f.name)).toBeNull();
     expect(pendingRecoveredWorktrees.has(f.name)).toBe(true);
   });
 
@@ -266,7 +266,7 @@ describe("durable worktree recovery", () => {
     writeFileSync(join(f.path, "work.txt"), "first run\n");
     await reconcileWorktreeBase(f.base, () => false);
 
-    const unrelated = createNamedWorktree(f.name, f.branch, f.repo, "build-two:chunk:7");
+    const unrelated = await createNamedWorktree(f.name, f.branch, f.repo, "build-two:chunk:7");
 
     try {
       // Not resumed: the quarantined worktree keeps its runId and its work. The
@@ -279,7 +279,7 @@ describe("durable worktree recovery", () => {
       expect(existsSync(join(f.path, "work.txt"))).toBe(true);
       expect(run(f.repo, ["rev-parse", "--abbrev-ref", "HEAD"])).toBe("main");
     } finally {
-      cleanupWorktree(f.name); // the side-stepped worktree lives under WORKTREE_BASE, not the fixture
+      await cleanupWorktree(f.name); // the side-stepped worktree lives under WORKTREE_BASE, not the fixture
     }
   });
 
@@ -453,13 +453,13 @@ describe("durable worktree recovery", () => {
     expect(existsSync(join(outside, "sentinel.txt"))).toBe(true);
   });
 
-  it("a newer ownership generation fences the stale process from cleanup", () => {
+  it("a newer ownership generation fences the stale process from cleanup", async () => {
     const f = fixture("fenced");
     activeWorktrees.set(f.name, f.entry);
     registerWorktreeOwnership(f.name, f.entry);
 
     expect(ownsWorktree(f.entry)).toBe(false);
-    cleanupWorktree(f.name);
+    await cleanupWorktree(f.name);
     expect(existsSync(f.path)).toBe(true);
     expect(activeWorktrees.has(f.name)).toBe(false);
   });

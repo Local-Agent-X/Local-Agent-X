@@ -56,9 +56,9 @@ function canonical(path: string): string {
  *
  * It backs worktreeOwnershipRecordPath, so every ownership read and write runs
  * through it â€” readRecord, writeRecord, ownsWorktree, acquireClaimLock. Making
- * it async turns all of those async, and create/merge/cleanup in
- * worktree-lifecycle plus its six calling modules with them. Bigger than that
- * cost: it would insert yield points INSIDE the check-then-act window below.
+ * it async turns all of those async, and claimRecoveredWorktree with them.
+ * Bigger than that cost: it would insert yield points INSIDE the
+ * check-then-act window below.
  * classifyDirectory's quarantine-cap and duplicate-identity guards hold against
  * concurrent reconciles of DIFFERENT bases only because nothing between those
  * guards and `pendingRecoveredWorktrees.set` can suspend. Converting it belongs
@@ -176,7 +176,7 @@ function safeDirectChild(path: string, base: string): boolean {
 
 async function disposeRegistered(record: OwnershipRecord, base: string): Promise<boolean> {
   if (!safeDirectChild(record.path, base)) return false;
-  if (unlinkAllShallowReparsePoints(record.path).length) return false;
+  if ((await unlinkAllShallowReparsePoints(record.path)).length) return false;
   try {
     forgetWorktreeOwnership(ownershipEntry(record, false));
     await gitAsync(worktreeRemoveArgs(record.path), record.repoRoot);
@@ -281,7 +281,7 @@ export async function reconcileWorktreeBase(
     results.push(await classifyDirectory(name, wtPath, base, probe, hooks));
   }
   if (canonical(base) === canonical(WORKTREE_BASE)) {
-    reapAppOwnWorktrees();
+    await reapAppOwnWorktrees();
   }
   for (const result of results) {
     logger.info(`[worktree] recovery ${result.disposition}: ${result.path} (${result.reason})`);

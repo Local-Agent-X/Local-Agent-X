@@ -76,10 +76,10 @@ function resolveAppRepoRoot(): string | null {
  * Reap the app's own leftovers in `repoRoot`: the records of its vanished
  * worktrees and its merged agent branches. Never a repo-global prune.
  */
-export function reapAppOwnWorktrees(repoRoot: string | null = resolveAppRepoRoot()): void {
+export async function reapAppOwnWorktrees(repoRoot: string | null = resolveAppRepoRoot()): Promise<void> {
   if (!repoRoot) return;
   dropVanishedOwnRecords(repoRoot);
-  pruneMergedAgentBranches(repoRoot);
+  await pruneMergedAgentBranches(repoRoot);
 }
 
 /**
@@ -116,7 +116,7 @@ export async function reapWorktreeRemnants(base = WORKTREE_BASE): Promise<string
     }
     if (!entry.isDirectory()) continue;
     if (existsSync(join(path, ".git")) || checkoutIsInUse(path)) continue;
-    const stuck = unlinkAllShallowReparsePoints(path);
+    const stuck = await unlinkAllShallowReparsePoints(path);
     if (stuck.length) {
       logger.warn(`[worktree] leftover ${path} kept: a link inside would not unlink (${stuck.join(", ")})`);
       continue;

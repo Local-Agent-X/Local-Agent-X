@@ -12,6 +12,7 @@ import { getLocalRuntimes } from "../local-runtimes/index.js";
 import { dispatchNumCtx, MODEL_KEEP_ALIVE } from "../local-runtimes/residency.js";
 import { readLiveStream, type StreamLiveness } from "./stream-liveness.js";
 import { refuseCloudModelSend } from "../session/private-session.js";
+import { promptCutToFit } from "./prompt-fit.js";
 
 // Same channel name as llm-dispatch.ts: these lines were emitted under
 // "[llm-dispatch]" before the split and callers grep for them.
@@ -115,21 +116,12 @@ export async function callOllama(
       logger.warn(`ollama call failed: HTTP ${res.status} (model=${model})`);
       return null;
     }
-    if (liveness && live) return (await readLiveStream(res, "ollama", liveness, live)) || null;
-    const data = await res.json() as OllamaGenerateResponse;
-    const usage = summarizeOllamaUsage(data);
-    if (usage) {
-      const ctx = numCtx !== undefined ? ` num_ctx=${numCtx}` : "";
-      logger.info(`[ollama] usage model=${model} prompt_eval=${usage.promptEvalCount} eval=${usage.evalCount} prompt_ms=${usage.promptEvalMs} eval_ms=${usage.evalMs} load_ms=${usage.loadMs}${ctx}`);
-      // A load inside a dispatch call is the context-size ping-pong (or an
-      // eviction): the model was just restarted at a different size, and the
-      // next chat turn on it re-prefills its whole prompt. Say so where it
-      // happens instead of leaving it to the next slow turn.
-      if (usage.reloaded) {
-        logger.warn(`[ollama] ${model} (re)loaded during a background dispatch (load_ms=${usage.loadMs}${ctx}) — a context-size mismatch or an eviction`);
-      }
-    }
-    return data.response || null;
+    let data: OllamaGenerateResponse = {};
+    const text = liveness && live
+      ? await readLiveStream(res, "ollama", liveness, live, (final) => { data = final as OllamaGenerateResponse; })
+      : (data = await res.json() as OllamaGenerateResponse).response ?? "";
+    if (!answeredWholePrompt(model, data, numCtx)) return null;
+    return text || null;
   } catch (e) {
     // Callers fall back to the next provider on null — without the warn
     // the user sees "all providers returned null" with zero context on
@@ -137,4 +129,21 @@ export async function callOllama(
     logger.warn(`ollama call threw: ${(e as Error).message}`);
     return null;
   }
+}
+
+/** Log Ollama's counts for a one-shot call, and say whether it answered the
+ *  whole prompt (prompt-fit.ts). */
+export function answeredWholePrompt(model: string, data: OllamaGenerateResponse, numCtx: number | undefined): boolean {
+  const usage = summarizeOllamaUsage(data);
+  if (!usage) return true;
+  const ctx = numCtx !== undefined ? ` num_ctx=${numCtx}` : "";
+  logger.info(`[ollama] usage model=${model} prompt_eval=${usage.promptEvalCount} eval=${usage.evalCount} prompt_ms=${usage.promptEvalMs} eval_ms=${usage.evalMs} load_ms=${usage.loadMs}${ctx}`);
+  // A load inside a dispatch call is the context-size ping-pong (or an
+  // eviction): the model was just restarted at a different size, and the
+  // next chat turn on it re-prefills its whole prompt. Say so where it
+  // happens instead of leaving it to the next slow turn.
+  if (usage.reloaded) {
+    logger.warn(`[ollama] ${model} (re)loaded during a background dispatch (load_ms=${usage.loadMs}${ctx}) — a context-size mismatch or an eviction`);
+  }
+  return promptCutToFit(model, usage.promptEvalCount, numCtx) === null;
 }

@@ -28,29 +28,33 @@ export class LivenessStop extends Error {
 
 /** One streamed line's worth: answer text, and whether it carried any token
  *  at all (a thinking token counts as alive without being answer text). */
-type Delta = { text: string; alive: boolean; done: boolean };
+type Delta = { text: string; alive: boolean; done: boolean; final?: Record<string, unknown> };
 
 function ollamaDelta(line: string): Delta {
   const o = JSON.parse(line) as { response?: string; thinking?: string; done?: boolean };
-  return { text: o.response ?? "", alive: !!(o.response || o.thinking), done: !!o.done };
+  return { text: o.response ?? "", alive: !!(o.response || o.thinking), done: !!o.done, ...(o.done ? { final: o } : {}) };
 }
 
 function openaiDelta(line: string): Delta {
   if (!line.startsWith("data:")) return { text: "", alive: false, done: false };
   const data = line.slice(5).trim();
   if (data === "[DONE]") return { text: "", alive: false, done: true };
-  const o = JSON.parse(data) as { choices?: Array<{ delta?: { content?: string; reasoning_content?: string; reasoning?: string } }> };
+  const o = JSON.parse(data) as { choices?: Array<{ delta?: { content?: string; reasoning_content?: string; reasoning?: string } }>; usage?: unknown };
   const d = o.choices?.[0]?.delta;
-  return { text: d?.content ?? "", alive: !!(d?.content || d?.reasoning_content || d?.reasoning), done: false };
+  // With stream_options.include_usage the counts ride a last chunk of their own.
+  return { text: d?.content ?? "", alive: !!(d?.content || d?.reasoning_content || d?.reasoning), done: false, ...(o.usage ? { final: o } : {}) };
 }
 
 /**
  * Read a streamed reply (Ollama's NDJSON or OpenAI-compatible SSE) to the
  * end, aborting `ac` and throwing LivenessStop when the stream stops being
- * alive. The ceiling runs from this call.
+ * alive. The ceiling runs from this call. `onFinal` gets the chunk that
+ * carries the runtime's token counts (Ollama's done line, an OpenAI usage
+ * chunk), for the caller's prompt-fit check.
  */
 export async function readLiveStream(
   res: Response, wire: "ollama" | "openai", liveness: StreamLiveness, ac: AbortController,
+  onFinal?: (final: Record<string, unknown>) => void,
 ): Promise<string> {
   const parse = wire === "ollama" ? ollamaDelta : openaiDelta;
   const reader = res.body!.getReader();
@@ -74,6 +78,7 @@ export async function readLiveStream(
         if (!line) continue;
         const d = parse(line);
         text += d.text;
+        if (d.final) onFinal?.(d.final);
         if (d.alive) {
           clearTimeout(quiet);
           quiet = setTimeout(() => cut(new LivenessStop("stalled", liveness.stallMs)), liveness.stallMs);

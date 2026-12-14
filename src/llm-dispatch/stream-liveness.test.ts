@@ -56,3 +56,12 @@ describe("readLiveStream", () => {
     expect((err as LivenessStop).reason).toBe("hard-cap");
   });
 });
+
+describe("readLiveStream's token counts", () => {
+  it("hands the caller the chunk that carries them", async () => {
+    let final: Record<string, unknown> | undefined;
+    const res = new Response('{"response":"a"}\n{"response":"","done":true,"prompt_eval_count":42}\n', { status: 200 });
+    await readLiveStream(res, "ollama", { firstTokenMs: 1000, stallMs: 1000, hardMs: 2000 }, new AbortController(), (f) => { final = f; });
+    expect(final?.prompt_eval_count).toBe(42);
+  });
+});

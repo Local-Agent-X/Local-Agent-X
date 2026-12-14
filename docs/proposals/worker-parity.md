@@ -483,6 +483,37 @@ undo: reverting the mirror would not take the files back out.
       workers, and all-local, on the same project and held-out scenarios
       (scenarios passed, time, cloud tokens).
     - No spend cap (owner, 2026-12-14): stuck-worker detection covers it.
+    - Every point above holds for LM Studio as it does for Ollama (owner,
+      2026-12-14: some users prefer it), and for llama.cpp and vLLM where
+      their API allows; where one cannot, the code says why and gives the
+      nearest honest behavior. A test lists every local runtime kind, so a
+      new one fails until it is decided. What differs, from LM Studio's
+      docs (2026-12-14):
+      - Holding the model: LM Studio unloads a JIT-loaded model after its
+        TTL (60 minutes by default; a request's `ttl` field sets it, from
+        0.3.9) and never unloads one the user loaded. During a build LAX
+        sends a TTL that outlasts the gap between worker calls and lets it
+        lapse when the build ends; chat keeps LM Studio's own TTL. A model
+        the user loaded is the user's: LAX never unloads it.
+      - A prompt cut to fit: LM Studio's docs do not say whether its
+        server errors or truncates a prompt over the loaded context, and
+        its app has a per-model overflow setting. What it does is measured
+        on this machine before the check is built (a small model loaded at
+        a small context, sent a prompt over it), and LAX acts on what
+        LM Studio reports, `usage.prompt_tokens` (streamed with
+        `stream_options.include_usage`, from 0.3.18) against the loaded
+        context, never on an estimate.
+      - The loaded window and loading: `GET /api/v1/models` lists each
+        model's loaded instances with their context length (empty when
+        not loaded); `POST /api/v1/models/load` loads with a given
+        `context_length`. A build judgment on a cold LM Studio model loads
+        it first, as on Ollama, so the first-token window counts the
+        answer and not the load.
+      - Two slots: LM Studio reports a loaded instance's
+        `config.parallel` (the predictions it serves at once) but its API
+        cannot set it. LAX reads it for the chat-slot rule, runs the same
+        room check, and names the setting in LM Studio when a second slot
+        would fit.
 
 ## Owner decisions
 

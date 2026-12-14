@@ -16,6 +16,7 @@
  * callAnthropic routes them through the canonical client instead.
  */
 
+import { promptCutToFit } from "./prompt-fit.js";
 import { readLiveStream, type StreamLiveness } from "./stream-liveness.js";
 import { resolveCredential } from "../auth/resolve.js";
 import { anthropicThinkingOffMode, anthropicUsesAdaptiveThinking, normalizeAnthropicModel, planAnthropicReasoning, usesAnthropicSubscriptionAuth } from "../anthropic-models.js";
@@ -232,7 +233,9 @@ export async function callOpenAICompatible(
           model, temperature, ...(withMaxTokens ? { max_tokens: maxTokens } : {}),
           messages: [{ role: "user", content: userContent }],
           ...(reasoningEffort ? { reasoning_effort: reasoningEffort } : {}),
-          ...(liveness ? { stream: true } : {}),
+          // include_usage asks for the token counts on the last chunk, for
+          // the prompt-fit check (prompt-fit.ts).
+          ...(liveness ? { stream: true, stream_options: { include_usage: true } } : {}),
           // Structured output on the OpenAI wire shape. Absent → the body is
           // byte-identical to before responseFormat existed.
           ...(rf
@@ -273,9 +276,18 @@ export async function callOpenAICompatible(
       logger.warn(`${label} call failed: HTTP ${res.status}`);
       return null;
     }
-    if (liveness && live) return (await readLiveStream(res, "openai", liveness, live)) || null;
-    const data = await res.json() as { choices?: Array<{ message?: { content?: string } }> };
-    return data.choices?.[0]?.message?.content || null;
+    let promptTokens: number | undefined;
+    const usageOf = (o: { usage?: { prompt_tokens?: number } }) => { promptTokens = o.usage?.prompt_tokens; };
+    let text: string;
+    if (liveness && live) {
+      text = await readLiveStream(res, "openai", liveness, live, (final) => usageOf(final));
+    } else {
+      const data = await res.json() as { choices?: Array<{ message?: { content?: string } }>; usage?: { prompt_tokens?: number } };
+      usageOf(data);
+      text = data.choices?.[0]?.message?.content ?? "";
+    }
+    if (promptCutToFit(model, promptTokens) !== null) return null;
+    return text || null;
   } catch (e) {
     logger.warn(`${label} call threw: ${(e as Error).message}`);
     return null;

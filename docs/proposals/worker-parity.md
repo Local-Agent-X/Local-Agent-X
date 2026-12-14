@@ -355,7 +355,13 @@ involved.
     shell and process tools, and `email_send` for an agent asked to send.
 12. **Worker-process events and relay** (23, 24): every event the caller
     gets in this process reaches it from the worker process; the relay
-    failures are pinned.
+    failures are pinned. Partly done 2026-12-13: a worker-process run's caller gets
+    every event the tool side sends (start, progress, end, file changes,
+    approvals, review and delete notices) from its relayed session events
+    (`canonical-loop/agent-runner/relayed-tool-events.ts`), in place of the
+    tool-start-only bridge. Left: gap 24's relay failures, each to be
+    traced to its cause, and pause and server-restart survival for a
+    worker-process run.
 13. **Limits** (28, 29): no wall clock cuts a worker that is working (see
     the spend decision below); ports are handed out and granted.
 14. **The parent checks, follow-ups, results** (31, 34, 35): the harness

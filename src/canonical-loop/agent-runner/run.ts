@@ -48,7 +48,7 @@ import { createLogger } from "../../logger.js";
 import { type CanonicalAgentOptions, DEFAULT_WALL_CLOCK_MS } from "./types.js";
 import { registerProviderAdapter, resolveAgentProviderRuntime } from "./register-adapter.js";
 import { buildAgentRuntimeSurface, installOpToolRuntime } from "./runtime-surface.js";
-import { relayedToolStart } from "./relayed-tool-start.js";
+import { forwardRelayedToolEvents } from "./relayed-tool-events.js";
 import { sealDelegatedRuntime } from "../runtime-integrity.js";
 import { seedOpMessages } from "../chat-runner/seed-messages.js";
 import { collectMessages, mapStopReason } from "./collect-result.js";
@@ -270,17 +270,16 @@ export async function runAgentViaCanonical(
     // handling is untouched. No-op when onEvent is absent or no numeric total.
     const usageTotal = usageTotalFromEvent(event);
     if (usageTotal !== null) options.onEvent?.({ type: "usage", totalTokens: usageTotal });
-    // A run whose tools run in the worker process: its tool starts come back
-    // only as canonical events (relayed-tool-start.ts).
-    const toolStart = options.onEvent ? relayedToolStart(event) : null;
-    if (toolStart) options.onEvent!(toolStart);
   });
+  // A run whose tools run in the worker process: the tool side's events come
+  // back through its session (relayed-tool-events.ts).
+  const offToolEvents = options.onEvent ? forwardRelayedToolEvents(op.id, sessionId, options.onEvent) : () => {};
 
   // Adapter-emitted text deltas live on a separate bus channel (chat-runner
   // drains them with subscribeOpStream and yields `{ type: "stream", delta }`
   // SSE events). Tool start/end/progress events reach options.onEvent
-  // through the chat-tool-dispatcher → executeToolCalls bridge (tool starts
-  // through the canonical events above when the tools run in another process), but stream
+  // through the chat-tool-dispatcher → executeToolCalls bridge (through the
+  // relayed session events above when the tools run in another process), but stream
   // chunks have no equivalent path on this runner. Without this bridge the
   // sub-agent's live text doesn't reach handler:agent-output and the AGENTS
   // sidebar sits silent during a spawned agent's reply (P4.C4 finding).
@@ -364,6 +363,7 @@ export async function runAgentViaCanonical(
     if (options.signal) options.signal.removeEventListener("abort", onSignalAbort);
     offEvents();
     offStream();
+    offToolEvents();
     cancelBridge.dispose();
     unregisterToolDispatcherForOp(op.id);
     unregisterToolsForOp(op.id);

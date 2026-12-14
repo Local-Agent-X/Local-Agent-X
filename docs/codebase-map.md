@@ -31,8 +31,8 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/memory/` | 79 | 168 | XL | 1 |
 | `src/data-lineage/` | 70 | 12 | L |  |
 | `src/agency/` | 65 | 60 | XL |  |
+| `src/chat-ws/` | 61 | 25 | L |  |
 | `src/browser/` | 60 | 102 | XL | 4 |
-| `src/chat-ws/` | 60 | 25 | L |  |
 | `src/tool-policy/` | 53 | 22 | L |  |
 | `src/local-runtimes/` | 48 | 29 | XL |  |
 | `src/agent-store/` | 46 | 9 | M | 1 |
@@ -414,6 +414,7 @@ job. Comments are free: never cut them to fit.
 - `src/canonical-loop/adapters/anthropic/stream-consume.ts#streamConsume` — 90+ own code lines (cap 100)
 - `src/canonical-loop/adapters/codex.ts#CodexAdapter.runTurn` — 90+ own code lines (cap 100)
 - `src/canonical-loop/adapters/openai-compat/stream-once.ts#streamOnce` — 90+ own code lines (cap 100)
+- `src/canonical-loop/agent-runner/run.ts#runAgentViaCanonical` — 90+ own code lines (cap 100)
 - `src/canonical-loop/checkpoint.ts#commitOwnedTurn` — 90+ own code lines (cap 100)
 - `src/chat-ws/message-router.ts#ws.on:callback` — 90+ own code lines (cap 100)
 - `src/classifiers/classify-with-llm.ts#classifyWithLLM` — 90+ own code lines (cap 100)
@@ -446,7 +447,6 @@ job. Comments are free: never cut them to fit.
 - `src/agent-guards/loop-detection.ts#checkToolLoops` — 80+ own code lines (cap 100)
 - `src/auto-build/loop/run-chunk-once.ts#runChunkOnce` — 80+ own code lines (cap 100)
 - `src/canonical-loop/adapters/canonical-to-transport.ts#canonicalToTransport` — 80+ own code lines (cap 100)
-- `src/canonical-loop/agent-runner/run.ts#runAgentViaCanonical` — 80+ own code lines (cap 100)
 - `src/canonical-loop/agent-runner/runtime-surface.ts#rehydrateAgentRuntimeSurface` — 80+ own code lines (cap 100)
 - `src/canonical-loop/chat-runner/seed-messages.ts#seedOpMessages` — 80+ own code lines (cap 100)
 - `src/canonical-loop/checkpoint.ts#projectTurnCommit` — 80+ own code lines (cap 100)

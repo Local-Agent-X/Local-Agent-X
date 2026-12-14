@@ -51,6 +51,18 @@ export function createRunBuildPlanTool(
           type: "number",
           description: "Optional cap on how many chunks to run this invocation. Default: all.",
         },
+        boss_model: {
+          type: "string",
+          description:
+            "Optional `provider/model` for the build's judgments (advisor, chunk review, scenario judge). " +
+            "Kept with the project until changed; omit to keep the project's choice. Only what the user picked.",
+        },
+        worker_model: {
+          type: "string",
+          description:
+            "Optional `provider/model` for the chunk workers that write the code (e.g. a local model). " +
+            "Kept with the project until changed; omit to keep the project's choice. Only what the user picked.",
+        },
       },
       required: ["project_dir"],
     },
@@ -61,6 +73,8 @@ export function createRunBuildPlanTool(
         planPath: args.plan_path,
         startingChunk: args.starting_chunk,
         maxChunks: args.max_chunks,
+        bossModel: args.boss_model,
+        workerModel: args.worker_model,
         sessionId,
         signal,
         // Its workers are the caller's work: who started it is carried on.

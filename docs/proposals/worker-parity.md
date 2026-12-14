@@ -427,6 +427,16 @@ undo: reverting the mirror would not take the files back out.
       for the project (e.g. Opus boss, local workers); the choice is kept
       with the project until changed, and a change applies from the next
       chunk. A paused build resumes with the same choice.
+      Done 2026-12-14 (16d): `run_build_plan` takes `boss_model` and
+      `worker_model` (`provider/model`), kept beside the project in
+      `.lax-build-models.json` (an engine file: out of commits and sync)
+      and read again at each chunk and each judgment. Workers spawn on the
+      worker model; the advisor, chunk review, scenario judge and step
+      planner run on the boss through `classifiers/judgment-provider-scope.ts`,
+      which the build opens around its loop. A private chat's build with a
+      cloud model is refused before it starts; a cloud boss of local workers
+      gets the notice below in the build's first message. Still open: the
+      cloud-outage pause.
     - Cloud jobs run side by side. Local jobs queue for the GPU, one at a
       time, or two when the card has room for two slots of the loaded
       model, on one loaded model so nothing unloads.

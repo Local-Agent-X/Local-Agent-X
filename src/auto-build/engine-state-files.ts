@@ -15,6 +15,7 @@
 export const ENGINE_STATE_PATTERNS: readonly string[] = [
   ".lax-build-run.json",
   ".lax-build-history.json",
+  ".lax-build-models.json",
   ".skeptic/",
   ".lax-preflight-*",
   ".primal-orchestrator-state.json",

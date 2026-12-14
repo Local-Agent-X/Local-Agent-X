@@ -246,3 +246,27 @@ describe("runChunkAgent returns what the run reported", () => {
     }
   });
 });
+
+// The project's worker model (build-models.ts, worker-parity.md chunk 16).
+describe("runChunkAgent worker model", () => {
+  it("a project's saved worker model is the worker's, read per chunk", async () => {
+    const { mkdtempSync, rmSync } = await import("node:fs");
+    const { tmpdir } = await import("node:os");
+    const { join } = await import("node:path");
+    const { saveBuildModels } = await import("../build-models.js");
+    const projectDir = mkdtempSync(join(tmpdir(), "lax-worker-model-"));
+    try {
+      const run = async () => {
+        const p = runChunkAgent({ role: "chunk-runner-leaf", task: "t", projectDir, silenceLimitMs: 60_000 });
+        await EventBus.emit("handler:agent-result", { agentId: RUN_ID, success: true, result: "STATUS: done" });
+        await p;
+        return invokeCalls.at(-1)!.opts.modelOverride;
+      };
+      expect(await run()).toBeUndefined();
+      saveBuildModels(projectDir, { worker: { provider: "local", model: "qwen3.8:27b" } });
+      expect(await run()).toEqual({ provider: "local", model: "qwen3.8:27b" });
+    } finally {
+      rmSync(projectDir, { recursive: true, force: true });
+    }
+  });
+});

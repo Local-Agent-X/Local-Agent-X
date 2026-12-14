@@ -42,6 +42,7 @@ vi.mock("../codex-client/index.js", () => ({
 // this re-export — importing it from here doubles as the seam's regression test.
 import { classifyWithLLM, classifyYesNo, parseYesNoReason, resetClassifierBreakers } from "./classify-with-llm.js";
 import { JUDGMENT_STREAMS } from "./classify-with-llm-dispatch.js";
+import { runWithJudgmentProvider } from "./judgment-provider-scope.js";
 import { JUDGMENT_LIVENESS } from "../llm-dispatch/stream-liveness.js";
 // Type-only: erased at runtime, so the vi.mock above stays the only thing
 // this file loads from the codex client. Keeps the captured-params type
@@ -261,6 +262,25 @@ describe("classify-with-llm build judgments on a local model", () => {
     dispatchMock.mockResolvedValueOnce("PASS");
     expect(await judge(3000)).toBe("PASS");
     expect(dispatchMock.mock.calls[0][0]).not.toHaveProperty("liveness");
+  });
+
+  // The build's boss (auto-build/build-models.ts, worker-parity.md chunk 16).
+  it("inside a build that named a boss, a judgment runs on the boss, not the default", async () => {
+    mocks.ctx = { provider: "local", apiKey: "", model: "qwen3.6:27b" };
+    dispatchMock.mockResolvedValueOnce("PASS");
+    const boss = { provider: "xai", apiKey: "k", model: "grok-4.3" };
+    expect(await runWithJudgmentProvider(async () => boss, () => judge(3000))).toBe("PASS");
+    expect(dispatchMock.mock.calls[0][0]).toMatchObject({ provider: "xai", xaiModel: "grok-4.3" });
+  });
+
+  it("a classifier that is not a build judgment keeps the default inside a build", async () => {
+    mocks.ctx = { provider: "xai", apiKey: "k", model: "grok-4.3" };
+    dispatchMock.mockResolvedValueOnce("x");
+    const boss = { provider: "local", apiKey: "ollama", model: "boss:70b" };
+    await runWithJudgmentProvider(async () => boss, () => classifyWithLLM<string>({
+      category: "test", role: "review", systemPrompt: "s", userPrompt: "u", timeoutMs: 3000, parse: (r) => r.trim(),
+    }));
+    expect(dispatchMock.mock.calls[0][0]).toMatchObject({ provider: "xai" });
   });
 
   it("every provider has a decided row: local ones stream, hosted ones keep their limit", () => {

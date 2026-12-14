@@ -1,4 +1,6 @@
 import { existsSync } from "node:fs";
+import { bossJudgmentProvider, hybridNotice, settleBuildModels } from "./build-models.js";
+import { runWithJudgmentProvider } from "../classifiers/judgment-provider-scope.js";
 import { isAbsolute, resolve } from "node:path";
 import type { ToolResult } from "../types.js";
 import { blocked } from "../tools/result-helpers.js";
@@ -52,6 +54,10 @@ export interface BuildPlanKickoffInput {
   startingChunk?: unknown;
   maxChunks?: unknown;
   sessionId?: unknown;
+  /** `provider/model` for the build's judgments and its workers; kept with
+   *  the project (build-models.ts). */
+  bossModel?: unknown;
+  workerModel?: unknown;
   signal?: AbortSignal;
   /** Who started the build, when someone other than the owner did. */
   startedBy?: OpStartedByOther;
@@ -75,12 +81,12 @@ async function diagnoseSystemic(
 ): Promise<string> {
   try {
     const { consultAdvisor } = await import("./advisor/index.js");
-    const advice = await consultAdvisor({
+    const advice = await runWithJudgmentProvider(() => bossJudgmentProvider(projectDir), () => consultAdvisor({
       kind: "systemic-halt-pattern",
       gate,
       recentHalts,
       projectDir,
-    });
+    }));
     return advice?.haltReason ? `\n\nAdvisor diagnostic:\n${advice.haltReason}` : "";
   } catch {
     return "";
@@ -170,6 +176,8 @@ export function createBuildPlanKickoff(
     const sessionId = typeof input.sessionId === "string" && input.sessionId.trim()
       ? input.sessionId.trim()
       : `orchestrator-${Date.now().toString(36)}`;
+    const chosen = settleBuildModels(projectDir, sessionId, input.bossModel, input.workerModel);
+    if ("refused" in chosen) return chosen.refused;
 
     let kick: StartOrchestrationResult;
     try {
@@ -195,8 +203,9 @@ export function createBuildPlanKickoff(
       return { content: `Build plan kickoff failed: ${message}`, isError: true, status: "error" };
     }
 
+    const notice = hybridNotice(chosen.models);
     return {
-      content: withCoverageNotes(kick.initialMessage, projectDir),
+      content: withCoverageNotes(notice ? `${kick.initialMessage}\n${notice}` : kick.initialMessage, projectDir),
       status: "running",
       session_id: kick.opId,
       metadata: {

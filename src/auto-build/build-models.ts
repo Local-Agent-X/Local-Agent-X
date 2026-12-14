@@ -1,0 +1,114 @@
+/**
+ * The boss and worker models a project's builds run on (worker-parity.md,
+ * chunk 16: hybrid build mode).
+ *
+ *   boss    the build's judgments: the advisor, chunk review, scenario
+ *           judge and step planner (judgment-provider-scope.ts)
+ *   worker  the chunk workers that write the code (chunk-runner.ts)
+ *
+ * Picked at build start and kept with the project until the owner changes
+ * it; read again at every chunk and every judgment, so a change applies
+ * from the next one. With none picked a build runs as before: workers on
+ * the chat's model, judgments on the default. The file is the engine's
+ * own (engine-state-files.ts): out of the project's commits and of sync,
+ * since a local model is this machine's.
+ */
+import type { ToolResult } from "../types.js";
+import { blocked } from "../tools/result-helpers.js";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import type { AgentModelPin } from "../agents/types.js";
+import { modelPinFromArg } from "../agents/spawn-model.js";
+import { isCloudModelTarget, isPrivateSession } from "../session/private-session.js";
+import { PROVIDER_IDS } from "../providers/provider-ids.js";
+import { loadSettings } from "../settings.js";
+import type { JudgmentProvider } from "../classifiers/judgment-provider-scope.js";
+
+export const BUILD_MODELS_FILE = ".lax-build-models.json";
+
+export interface BuildModels { boss?: AgentModelPin; worker?: AgentModelPin }
+
+const isPin = (v: unknown): v is AgentModelPin =>
+  !!v && typeof v === "object" && (PROVIDER_IDS as readonly string[]).includes((v as AgentModelPin).provider) && typeof (v as AgentModelPin).model === "string";
+
+/** The project's saved choice; empty when none was picked or the file is unreadable. */
+export function readBuildModels(projectDir: string): BuildModels {
+  const file = join(projectDir, BUILD_MODELS_FILE);
+  if (!existsSync(file)) return {};
+  try {
+    const raw = JSON.parse(readFileSync(file, "utf8")) as Record<string, unknown>;
+    return { ...(isPin(raw.boss) ? { boss: raw.boss } : {}), ...(isPin(raw.worker) ? { worker: raw.worker } : {}) };
+  } catch {
+    return {};
+  }
+}
+
+export function saveBuildModels(projectDir: string, models: BuildModels): void {
+  writeFileSync(join(projectDir, BUILD_MODELS_FILE), JSON.stringify(models, null, 2) + "\n", "utf8");
+}
+
+/** The choice a build starts with: what the caller named (`provider/model`)
+ *  over what the project kept. An error names a bad argument. */
+export function buildModelsFromArgs(projectDir: string, bossRaw: unknown, workerRaw: unknown): { models: BuildModels; changed: boolean } | { error: string } {
+  const boss = modelPinFromArg(bossRaw);
+  const worker = modelPinFromArg(workerRaw);
+  for (const [name, r] of [["boss_model", boss], ["worker_model", worker]] as const) {
+    if (r && "error" in r) return { error: `${name}: ${r.error}` };
+  }
+  const kept = readBuildModels(projectDir);
+  const models: BuildModels = {
+    ...kept,
+    ...(boss && "pin" in boss ? { boss: boss.pin } : {}),
+    ...(worker && "pin" in worker ? { worker: worker.pin } : {}),
+  };
+  return { models, changed: !!(boss || worker) };
+}
+
+/** A "custom" endpoint is local only when its address is on this machine. */
+const isCloud = (pin: AgentModelPin | undefined): boolean => !!pin && isCloudModelTarget({
+  provider: pin.provider, model: pin.model,
+  ...(pin.provider === "custom" ? { baseUrl: String(loadSettings().customBaseUrl || "") || undefined } : {}),
+});
+
+/** A private chat's build never sends to a cloud model: named here, before it starts. */
+export function privateBuildRefusal(sessionId: string | undefined, models: BuildModels): string | null {
+  if (!isPrivateSession(sessionId)) return null;
+  const cloud = (["boss", "worker"] as const).filter((role) => isCloud(models[role]));
+  if (!cloud.length) return null;
+  return `This chat is private, so its build cannot run on a cloud model: pick a model on this machine for the ${cloud.join(" and the ")}.`;
+}
+
+/** What a cloud boss of local workers sees, said at build start. */
+export function hybridNotice(models: BuildModels): string {
+  if (!isCloud(models.boss) || !models.worker || isCloud(models.worker)) return "";
+  return `Hybrid build: the workers run on ${models.worker.model} on this machine, and the boss, ${models.boss!.model}, `
+    + "judges their work in the cloud. The boss sees the spec, the plan, each worker's report, the code they change (chunk review) "
+    + "and screenshots of the app (scenario judge).";
+}
+
+/** The boss, as the judgment scope wants it; undefined when none was picked.
+ *  A local boss needs no credential; a cloud one is resolved per judgment. */
+export async function bossJudgmentProvider(projectDir: string): Promise<JudgmentProvider | undefined> {
+  const boss = readBuildModels(projectDir).boss;
+  if (!boss) return undefined;
+  if (boss.provider === "local") return { provider: boss.provider, apiKey: "ollama", model: boss.model };
+  const { resolveCredential } = await import("../auth/resolve.js");
+  const r = await resolveCredential(boss.provider).catch(() => null);
+  return { provider: boss.provider, apiKey: r?.credential || "", model: boss.model };
+}
+
+/** The models a starting build runs on: the call's choice, kept with the
+ *  project when it changed, else the project's own. Refused when the choice
+ *  does not parse or a private chat's build would call a cloud model. */
+export function settleBuildModels(
+  projectDir: string, sessionId: string, bossRaw: unknown, workerRaw: unknown,
+): { models: BuildModels } | { refused: ToolResult } {
+  const chosen = buildModelsFromArgs(projectDir, bossRaw, workerRaw);
+  if ("error" in chosen) return { refused: { content: chosen.error, isError: true } };
+  const refusal = privateBuildRefusal(sessionId, chosen.models);
+  if (refusal) {
+    return { refused: blocked(refusal, { layer: "app-build", recovery: "Ask the user to pick a model on this machine for the build, then run it with that as boss_model and worker_model." }) };
+  }
+  if (chosen.changed) saveBuildModels(projectDir, chosen.models);
+  return { models: chosen.models };
+}

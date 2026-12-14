@@ -34,6 +34,7 @@
  * takes effect on the next classifier invocation.
  */
 
+import { judgmentProviderInScope } from "./judgment-provider-scope.js";
 import { createLogger, type Logger } from "../logger.js";
 import { resolveProviderContext } from "../providers/resolve-provider-context.js";
 import { chatRuntimeFor, resolveBackgroundModel } from "../providers/background-model.js";
@@ -201,9 +202,11 @@ export async function classifyWithLLM<T>(opts: ClassifyOptions<T>): Promise<T | 
   }
 
   let ctx: { provider: string; apiKey: string; model: string } | null;
-  if (opts.providerOverride) {
-    ctx = opts.providerOverride;
-    logger.info(`provider override → ${ctx.provider}`);
+  // A build's judgment runs on the build's boss (judgment-provider-scope.ts).
+  const boss = !opts.providerOverride && opts.buildJudgment ? await judgmentProviderInScope() : undefined;
+  if (opts.providerOverride || boss) {
+    ctx = (opts.providerOverride ?? boss)!;
+    logger.info(`provider override → ${ctx.provider}${boss ? " (the build's boss)" : ""}`);
   } else {
     ctx = await resolveProviderContext();
   }
@@ -216,7 +219,8 @@ export async function classifyWithLLM<T>(opts: ClassifyOptions<T>): Promise<T | 
   // local pin for a local provider). Never cross-provider, never a smaller
   // model the account may not serve. Which model: background-model.ts.
   const legacyFallbackModel = ctx.model || MODEL_FALLBACKS[provider] || "";
-  const explicitModel = opts.model || (opts.role === "review" && ctx.model) || "";
+  // The build's boss is the model the owner picked, never a smaller sibling.
+  const explicitModel = opts.model || ((opts.role === "review" || boss) && ctx.model) || "";
   const background = explicitModel
     ? null
     : await resolveBackgroundModel(provider as ProviderId, legacyFallbackModel);

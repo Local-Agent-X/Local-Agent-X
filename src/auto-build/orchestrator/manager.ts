@@ -21,6 +21,8 @@
  * different control plane.
  */
 
+import { bossJudgmentProvider } from "../build-models.js";
+import { runWithJudgmentProvider } from "../../classifiers/judgment-provider-scope.js";
 import { beginBuildHold, endBuildHold } from "../../local-runtimes/residency.js";
 import { nameFinishFixes } from "../finish-gates/fix-chunk.js";
 import { randomBytes } from "node:crypto";
@@ -260,7 +262,8 @@ async function runOrchestrationLoop(orch: ActiveOrchestration, opts: StartOrches
   // halts or crashes, and then go back to their runtime's timer (residency.ts).
   beginBuildHold(orch.opId);
   try {
-    const result: LoopResult = await runBuildLoop({
+    // The build's judgments run on its boss, read at each one (build-models.ts).
+    const result: LoopResult = await runWithJudgmentProvider(() => bossJudgmentProvider(opts.projectDir), () => runBuildLoop({
       projectDir: opts.projectDir,
       planPath: opts.planPath,
       plan: opts.plan,
@@ -286,7 +289,7 @@ async function runOrchestrationLoop(orch: ActiveOrchestration, opts: StartOrches
       onChunkInTree: (inTreeChunk) => persist(orch, { ...orch.liveState, inTreeChunk }),
       onChunkSettled: (n) => persist(orch, state.settleChunk(orch.liveState, n)),
       onFinishProgress: (finish) => persist(orch, { ...orch.liveState, finish }),
-    });
+    }));
 
     if (orch.stop) await endStoppedRun(orch, orch.stop);
     else await onLoopComplete(orch, result);

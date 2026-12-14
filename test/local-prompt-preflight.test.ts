@@ -17,6 +17,8 @@ vi.mock("../src/local-runtimes/index.js", () => {
   }],
   getRuntimeForModel: () => ({
     id: "ollama@127.0.0.1:11434",
+    kind: "openai-compat",
+    endpoint: { baseUrl: "http://127.0.0.1:11434", origin: "auto" },
     chatBaseUrl: "http://127.0.0.1:11434/v1",
   }),
   getLocalModelCapabilityProfile: (baseURL: string, model: string) => ({

@@ -267,6 +267,10 @@ function refusedTurnRows(messages: ChatCompletionMessageParam[]): Set<number> {
     if (!refused) continue;
     let start = i - 1;
     while (start > 0 && messages[start].role !== "user") start--;
+    // Every user row in the run before it went with the refused request: an
+    // app row (a cut-off reasoning hand-back) ahead of a mid-turn message,
+    // left in, kept every later message refused (2026-12-14).
+    while (start > 0 && messages[start - 1].role === "user") start--;
     for (let k = Math.max(start, 0); k <= i; k++) drop.add(k);
   }
   return drop;

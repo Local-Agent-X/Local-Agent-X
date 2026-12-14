@@ -35,6 +35,8 @@ import { canonicalToTransport } from "../adapters/canonical-to-transport.js";
 import { markConversationCache } from "../../anthropic-client/cache-breakpoints.js";
 import { toGeminiContents } from "../adapters/gemini-native-transport.js";
 import { convertMessagesToInput } from "../../codex-message-convert.js";
+import { canonicalToChatParam } from "../adapters/openai-compat/canonical-to-chat-param.js";
+import { PROVIDER_IDS, type ProviderId } from "../../providers/provider-ids.js";
 import type { ChatCompletionMessageParam } from "openai/resources/chat/completions.js";
 import type { CanonicalMessage } from "../contract-types.js";
 import { appendOpMessage } from "../store.js";
@@ -192,6 +194,57 @@ describe("buildTurnInput — situational-awareness wiring", () => {
     ) as Array<{ type?: string; role?: string }>;
     const userRun = codexItems.filter(i => i.type === "message" && i.role === "user");
     expect(userRun).toHaveLength(1);
+  });
+
+  // A reply the user's mid-turn message cut off hands its reasoning back
+  // (inject-drain.ts). In a user message Anthropic refused it, and every later
+  // message of the chat (2026-12-14); as the model's own turn it was answered.
+  // So every provider's wire carries it in the model's role. Each wire is
+  // listed per provider id, so a new provider fails here until it is covered.
+  it("sends cut-off reasoning to every provider as the model's own turn, never the user's", async () => {
+    appendOpMessage({
+      messageId: "am-call", opId, turnIdx: 0, seqInTurn: 1,
+      role: "assistant", content: { text: "", toolCalls: [{ id: "tc-1", name: "bash", arguments: "{}" }] },
+      createdAt: "2026-06-06T10:01:00.000Z",
+    });
+    appendOpMessage({
+      messageId: "tr-call", opId, turnIdx: 0, seqInTurn: 2,
+      role: "tool_result", content: { toolCallId: "tc-1", result: "log", status: "ok" },
+      createdAt: "2026-06-06T10:01:01.000Z",
+    });
+    appendOpMessage({
+      messageId: "nudge-cutoff-1", opId, turnIdx: 1, seqInTurn: 0,
+      role: "user", content: { text: "I'll leave the history alone.", kind: "cutoff" },
+      createdAt: "2026-06-06T10:01:02.000Z",
+    });
+    appendOpMessage({
+      messageId: "um-mid", opId, turnIdx: 1, seqInTurn: 1,
+      role: "user", content: { text: "[mid-turn user message] donna is his agent" },
+      createdAt: "2026-06-06T10:01:03.000Z",
+    });
+    const input = await buildTurnInput(makeOp("interactive"), 1, null);
+    const REASONING = "I'll leave the history alone.";
+    const said = (content: unknown) => (JSON.stringify(content) ?? "").includes(REASONING);
+
+    const anthropic = () => canonicalToTransport(input.messages, input.pendingRedirect)
+      .filter(m => said(m.content)).map(m => m.role);
+    const gemini = () => toGeminiContents(canonicalToTransport(input.messages, input.pendingRedirect))
+      .filter(c => said(c.parts)).map(c => c.role === "model" ? "assistant" : c.role);
+    const codex = () => (convertMessagesToInput(
+      canonicalToTransport(input.messages, input.pendingRedirect)
+        .map(m => ({ role: m.role, content: m.content } as ChatCompletionMessageParam)),
+    ) as Array<{ role?: string; content?: unknown }>).filter(i => said(i.content)).map(i => i.role);
+    const openaiCompat = () => canonicalToChatParam(input.messages, input.pendingRedirect)
+      .filter(m => said(m.content)).map(m => m.role);
+    const WIRE_BY_PROVIDER: Record<ProviderId, () => Array<string | undefined>> = {
+      anthropic, "anthropic-api": anthropic, codex, gemini,
+      xai: openaiCompat, openai: openaiCompat, local: openaiCompat,
+      "ollama-cloud": openaiCompat, cerebras: openaiCompat, custom: openaiCompat,
+    };
+    expect(Object.keys(WIRE_BY_PROVIDER).sort()).toEqual([...PROVIDER_IDS].sort());
+    for (const [provider, wire] of Object.entries(WIRE_BY_PROVIDER)) {
+      expect(wire(), provider).toEqual(["assistant"]);
+    }
   });
 
   // The local wire caches by token prefix of the whole rendered prompt, so an

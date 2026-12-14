@@ -23,6 +23,7 @@ import { opAnthropicTransport } from "../../context-manager/resolve-transport.js
 import { isRuntimeFailoverBoundary } from "../../ops/target-identity.js";
 import { dropStrandedToolResults } from "./orphan-tool-results.js";
 import { OP_TYPE } from "../../ops/op-types.js";
+import { modelRoleOfRow } from "../../harness-rows.js";
 
 export async function buildTurnInput(
   op: Op,
@@ -33,7 +34,7 @@ export async function buildTurnInput(
   let messages: CanonicalMessage[] = collapseAdjacentUserMessages(
     dropStrandedToolResults(history).map(m => ({
       messageId: m.messageId,
-      role: m.role,
+      role: modelRoleOfRow(m.role, m.content),
       content: m.content,
       turnIdx: m.turnIdx,
       seqInTurn: m.seqInTurn,

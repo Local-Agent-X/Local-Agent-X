@@ -27,12 +27,30 @@ import type { ChatCompletionMessageParam } from "openai/resources/chat/completio
  *  users and memory by default rather than leaking until someone notices. */
 /** "context": what a chat the app opened is about (the inbox item a reply
  *  answers, src/inbox/reply.ts), saved before the user's first message. */
-export type HarnessRowKind = "nudge" | "recall" | "digest" | "completion" | "context";
-const KINDS: ReadonlySet<string> = new Set<HarnessRowKind>(["nudge", "recall", "digest", "completion", "context"]);
+/** "cutoff": the reasoning of a reply the user's mid-turn message stopped
+ *  (canonical-loop/turn-loop/inject-drain.ts). Stored like the others, but it
+ *  is the model's own words, so it goes to the model as its own turn
+ *  (modelRoleOfRow). */
+export type HarnessRowKind = "nudge" | "recall" | "digest" | "completion" | "context" | "cutoff";
+const KINDS: ReadonlySet<string> = new Set<HarnessRowKind>(["nudge", "recall", "digest", "completion", "context", "cutoff"]);
 
 /** True for a `kind` an op row may carry to mark it as a harness row. */
 export function isHarnessRowKind(kind: unknown): kind is HarnessRowKind {
   return typeof kind === "string" && KINDS.has(kind);
+}
+
+/**
+ * The role an op row is sent to the model as. Every row keeps its stored role
+ * except a "cutoff" row, which is sent as an assistant turn. As a user
+ * message, the model's own reasoning was refused by Anthropic's classifier on
+ * every try, and so was every later message in the chat; the same text as an
+ * assistant turn was answered (replayed 2026-12-14, two tries per variant).
+ * Text is the one turn content every provider takes from either role, so
+ * this holds for all of them.
+ */
+export function modelRoleOfRow<R extends string>(role: R, content: unknown): R | "assistant" {
+  const kind = content && typeof content === "object" ? (content as { kind?: unknown }).kind : undefined;
+  return role === "user" && kind === "cutoff" ? "assistant" : role;
 }
 
 type Tagged = ChatCompletionMessageParam & { _harness?: HarnessRowKind };

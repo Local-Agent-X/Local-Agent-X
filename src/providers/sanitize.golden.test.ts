@@ -9,6 +9,7 @@
 // refresh scheduler is inert, so these tests see only the deterministic path.)
 import { describe, it, expect } from "vitest";
 import type { ChatCompletionMessageParam } from "openai/resources/chat/completions.js";
+import { markHarnessRow } from "../harness-rows.js";
 
 import {
 	sanitizeHistory,
@@ -59,6 +60,14 @@ describe("a refused turn is not replayed to the model", () => {
 		const result = { role: "tool", tool_call_id: "t1", content: "listing" } as ChatCompletionMessageParam;
 		const out = sanitizeHistory([u("ask 0"), a("reply 1"), u("list it"), call, result, boundary(), u("next")]);
 		expect(out).toEqual([u("ask 0"), a("reply 1"), u("next")]);
+	});
+
+	it("drops every user row sent with the refused request, an app row ahead of a mid-turn message included", () => {
+		const call = { role: "assistant", content: "", tool_calls: [{ id: "t1", type: "function", function: { name: "bash", arguments: "{}" } }] } as ChatCompletionMessageParam;
+		const result = { role: "tool", tool_call_id: "t1", content: "log" } as ChatCompletionMessageParam;
+		const cutOff = markHarnessRow(u("the reasoning that was cut off"), "cutoff");
+		const out = sanitizeHistory([u("ask 0"), call, result, cutOff, u("donna is his agent"), boundary(), u("?")]);
+		expect(out).toEqual([u("ask 0"), call, result, u("?")]);
 	});
 
 	it("a flag-dropped copy of the refusal boundary is recognised by its content", () => {

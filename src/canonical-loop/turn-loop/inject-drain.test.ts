@@ -1,6 +1,6 @@
 // The drain that delivers a mid-turn message hands back the reasoning of the
-// reply that message stopped: once, ahead of the user's words, as the app's
-// note and never as something the user typed.
+// reply that message stopped: once, ahead of the user's words, as the
+// model's own unfinished turn (kind "cutoff"), and never as something the user typed.
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { OpMessageRow } from "../types.js";
 
@@ -27,7 +27,7 @@ beforeEach(() => {
 });
 
 describe("drainInjectsIntoTurn after a reply the user cut off", () => {
-  it("puts the cut-off reasoning ahead of the user's message, as a note", () => {
+  it("puts the cut-off reasoning ahead of the user's message, as a cutoff row", () => {
     holdCutOffThinking(op.id, "Restore server.js, then restart it on 3210.");
     pushInject("sess-drain", "start the server then keep going");
     drainInjectsIntoTurn(op, 2);
@@ -35,8 +35,7 @@ describe("drainInjectsIntoTurn after a reply the user cut off", () => {
     expect(rows).toHaveLength(2);
     const [note, user] = rows;
     expect(note.role).toBe("user");
-    expect(note.content).toMatchObject({ kind: "nudge" });
-    expect((note.content as { text: string }).text).toContain("<cut_off_reasoning>\nRestore server.js, then restart it on 3210.\n</cut_off_reasoning>");
+    expect(note.content).toEqual({ text: "Restore server.js, then restart it on 3210.", kind: "cutoff" });
     expect(isMidTurnMessageRow(note.messageId)).toBe(false);
     expect(user.content).toEqual({ text: `${MID_TURN_TEXT_PREFIX}start the server then keep going` });
     expect(isMidTurnMessageRow(user.messageId)).toBe(true);
@@ -49,7 +48,7 @@ describe("drainInjectsIntoTurn after a reply the user cut off", () => {
     drainInjectsIntoTurn(op, 1);
     pushInject("sess-drain", "second");
     drainInjectsIntoTurn(op, 2);
-    expect(rows.map(r => (r.content as { kind?: string }).kind ?? "user")).toEqual(["nudge", "user", "user"]);
+    expect(rows.map(r => (r.content as { kind?: string }).kind ?? "user")).toEqual(["cutoff", "user", "user"]);
   });
 
   it("keeps the end of very long reasoning, where its conclusions are", () => {
@@ -58,7 +57,7 @@ describe("drainInjectsIntoTurn after a reply the user cut off", () => {
     drainInjectsIntoTurn(op, 1);
     const text = (rows[0].content as { text: string }).text;
     expect(text).toContain("[…the start is left out]");
-    expect(text).toContain("so restart the server.\n</cut_off_reasoning>");
+    expect(text.endsWith("so restart the server.")).toBe(true);
     expect(text.length).toBeLessThan(33_000);
   });
 

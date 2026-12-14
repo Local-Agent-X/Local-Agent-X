@@ -50,17 +50,16 @@ export function holdCutOffThinking(opId: string, thinking: string): void {
   }
 }
 
-/** The row that hands a cut-off reply's reasoning back, framed as the app's
- *  note rather than the user's words (`kind: "nudge"` keeps it out of the
- *  chat as a user bubble; nudges.ts). */
+/** The row that hands a cut-off reply's reasoning back. `kind: "cutoff"`
+ *  keeps it out of the chat, and sends it to the model as its own unfinished
+ *  turn, never as a user message (harness-rows.ts modelRoleOfRow): in a user
+ *  message, framed as a note from the app or not, Anthropic refused it, and
+ *  the chat with it (2026-12-14). The user's mid-turn message after it carries
+ *  its own marker, so the model can tell the reply was never sent. */
 function cutOffThinkingRow(op: Op, turnIdx: number, seqInTurn: number, thinking: string, now: string): OpMessageRow {
-  const kept = thinking.length > CUT_OFF_THINKING_MAX_CHARS
+  const text = thinking.length > CUT_OFF_THINKING_MAX_CHARS
     ? `[…the start is left out]\n${thinking.slice(-CUT_OFF_THINKING_MAX_CHARS)}`
     : thinking;
-  const text = "[Sent by the app, not typed by the user.] Your reply was stopped when the user's message below arrived, "
-    + "so it was never sent. This is your reasoning up to that point. Continue from it rather than working it out again, "
-    + "and if the user asks for something you can do right away, do that first.\n<cut_off_reasoning>\n"
-    + `${kept}\n</cut_off_reasoning>`;
   return {
     // A nudge's id, not an inject's: readers of the user's mid-turn words
     // (isMidTurnMessageRow) must not take this for something the user typed.
@@ -68,8 +67,9 @@ function cutOffThinkingRow(op: Op, turnIdx: number, seqInTurn: number, thinking:
     opId: op.id,
     turnIdx,
     seqInTurn,
+    // Stored as user, like every harness row; sent as assistant (build-input.ts).
     role: "user",
-    content: { text, kind: "nudge" },
+    content: { text, kind: "cutoff" },
     createdAt: now,
   };
 }

@@ -5,6 +5,7 @@ import {
   createLoopState,
   noteToolResults,
 } from "../src/agent-guards/index.js";
+import { NOVELTY_MEMORY } from "../src/agent-guards/loop-progress.js";
 import { RecoveryJanitor } from "../src/canonical-loop/recovery-janitor.js";
 import { sweepStaleCanonicalOpsCooperatively } from "../src/canonical-loop/recovery.js";
 import type { Op } from "../src/ops/types.js";
@@ -60,7 +61,7 @@ describe("unattended soak bounded state", () => {
     expect(yields).toBe(255);
 
     const state = createLoopState();
-    for (let index = 0; index < 5_000; index++) {
+    for (let index = 0; index < NOVELTY_MEMORY + 1_000; index++) {
       const call = [{ name: "web_fetch", arguments: JSON.stringify({ page: index }) }];
       expect(checkToolLoops(call, state, { modelTier: "strong", deferWorkerPivot: true }).abort).toBe(false);
       const observation = noteToolResults(call, state, [{ content: `novel-${index}`, status: "ok" }], {
@@ -69,7 +70,7 @@ describe("unattended soak bounded state", () => {
       });
       expect(observation.pendingPivot).toBeNull();
     }
-    expect(state.seenResultSigs.size).toBeLessThanOrEqual(256);
+    expect(state.seenResultSigs.size).toBeLessThanOrEqual(NOVELTY_MEMORY);
     expect(state.repeatEpochs.byKey.size).toBeLessThanOrEqual(256);
   });
 });

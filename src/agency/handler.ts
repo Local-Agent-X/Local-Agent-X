@@ -351,7 +351,8 @@ export class Handler {
 
   /** Wait for all agents spawned by a parent session to finish, return their results */
   async waitForSessionAgents(parentSessionId: string, timeoutMs = 300_000): Promise<string[]> {
-    const deadline = Date.now() + timeoutMs;
+    const started = Date.now();
+    const deadline = started + timeoutMs; // Infinity: until they end
     const results: string[] = [];
     let sawChildren = false;
     while (Date.now() < deadline) {
@@ -361,7 +362,7 @@ export class Handler {
       // or we've been waiting 30s with nothing spawning (no delegation happened)
       if (children.length === 0) {
         if (sawChildren) break;
-        if (Date.now() - (deadline - timeoutMs) > 30_000) break;
+        if (Date.now() - started > 30_000) break;
         await new Promise(r => setTimeout(r, 2000));
         continue;
       }

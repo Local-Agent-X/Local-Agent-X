@@ -60,7 +60,10 @@ function missionPromptSections(workFolder: string, integrationsContext: string, 
 // wall-clock aborts mid-research, dropping the agent into the "no final
 // assistant message" path → extractAgentOutput fell back to dumping
 // raw tool results → off-topic detector flagged → report failed.
-const MISSION_HARD_TIMEOUT_MS = Number(process.env.LAX_MISSION_TIMEOUT_MS) || 20 * 60_000;
+// No clock by default (owner decision, 2026-12-14): a scheduled job runs
+// until it finishes, is stopped, or is found stuck, as any worker does. The
+// variable still sets one where an operator wants it.
+const MISSION_HARD_TIMEOUT_MS = Number(process.env.LAX_MISSION_TIMEOUT_MS) || 0;
 // Buffer reserved at the END of the mission window for the post-wait
 // synthesis (build the report, write to disk, classify, return).
 const POST_SUB_AGENT_BUFFER_MS = 60_000;
@@ -223,10 +226,11 @@ export function registerCronRunner(deps: CronRunnerDeps): void {
         // budget runs out (minus the synthesis buffer), not an arbitrary
         // 5min ceiling.
         const elapsed = subWaitStart - missionStartMs;
-        const remaining = MISSION_HARD_TIMEOUT_MS - elapsed - POST_SUB_AGENT_BUFFER_MS;
+        // With no mission clock its sub-agents are waited for until they end.
+        const remaining = MISSION_HARD_TIMEOUT_MS > 0 ? MISSION_HARD_TIMEOUT_MS - elapsed - POST_SUB_AGENT_BUFFER_MS : Infinity;
         let waitMs = Math.max(SUB_AGENT_WAIT_MIN_MS, remaining);
         if (SUB_AGENT_WAIT_HARD_CAP_MS > 0) waitMs = Math.min(waitMs, SUB_AGENT_WAIT_HARD_CAP_MS);
-        logger.info(`[cron] Job ${jobId}: waiting up to ${(waitMs/1000).toFixed(0)}s for ${1}+ sub-agent(s) to finish (mission elapsed ${(elapsed/1000).toFixed(0)}s of ${(MISSION_HARD_TIMEOUT_MS/1000).toFixed(0)}s budget)`);
+        logger.info(`[cron] Job ${jobId}: waiting up to ${(waitMs/1000).toFixed(0)}s for ${1}+ sub-agent(s) to finish (mission elapsed ${(elapsed/1000).toFixed(0)}s${MISSION_HARD_TIMEOUT_MS > 0 ? ` of ${(MISSION_HARD_TIMEOUT_MS/1000).toFixed(0)}s budget` : ", no clock"})`);
         const subResults = await handler.waitForSessionAgents(sessionId, waitMs);
         const subWaitMs = Date.now() - subWaitStart;
         if (subResults.length > 0) {

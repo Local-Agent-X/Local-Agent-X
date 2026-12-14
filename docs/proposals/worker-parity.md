@@ -371,7 +371,16 @@ undo: reverting the mirror would not take the files back out.
     traced to its cause, and pause and server-restart survival for a
     worker-process run.
 13. **Limits** (28, 29): no wall clock cuts a worker that is working (see
-    the spend decision below); ports are handed out and granted.
+    the spend decision below); ports are handed out and granted. Partly done
+    2026-12-14 (gap 28, owner decision 4, "Claude parity"): no clock on a
+    worker unless its caller names one. op_submit_async's 15-minute default
+    and a scheduled job's 20 are gone (spawned agents already had none), a
+    scheduled job waits for its sub-agents until they end, and the
+    no-progress memory a wide spin could fool grew from 256 results to
+    8192 (`agent-guards/loop-progress.ts` NOVELTY_MEMORY). A worker stops
+    when it finishes, is stopped, or is found stuck (the work check-in for
+    workers that edit files, dry checkpoints and the cycle detector for
+    every one). No spend cap. Left: gap 29, ports.
 14. **The parent checks, follow-ups, results** (31, 34, 35): the harness
     checks a worker's claims before the chat repeats them; follow-ups keep
     the worker's brief; what comes back is whole. Partly done 2026-12-13

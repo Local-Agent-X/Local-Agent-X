@@ -3,7 +3,7 @@ import { budgetLadderMiddleware } from "./budget-ladder.js";
 import { makeCanonicalLoopContext } from "./ctx.test-helper.js";
 import { getMiddlewareState, clearMiddlewareStateForOp } from "./state.js";
 import { createLoopState, noteToolResults, type LoopState } from "../../agent-guards/index.js";
-import { RESULT_SIG_MEMORY } from "../../agent-guards/loop-progress.js";
+import { NOVELTY_MEMORY } from "../../agent-guards/loop-progress.js";
 
 const MAX = 160;
 
@@ -170,27 +170,27 @@ describe("budget-ladder — dry-rung stop", () => {
     expect(first.kind).toBe("continue");
   });
 
-  it("keeps a productive op alive past 256 distinct results, where the Set size would have called it dry", async () => {
+  it("keeps a productive op alive past the memory's cap of distinct results, where the Set size would have called it dry", async () => {
     const loop = loopOf(opId);
     const kindAt = async (turn: number) => (await budgetLadderMiddleware.beforeTurn!(ctxAt(turn, opId))).kind;
 
     // 25% rung: already past the cap — the Set is saturated from here on.
-    learn(opId, 270);
-    expect(loop.seenResultSigs.size).toBe(RESULT_SIG_MEMORY);
+    learn(opId, NOVELTY_MEMORY + 14);
+    expect(loop.seenResultSigs.size).toBe(NOVELTY_MEMORY);
     expect(await kindAt(40)).toBe("continue");
 
     // 50% rung: 40 more distinct results. The Set's size has not moved; the
     // counter has. Reading .size here would count this as the first dry rung.
     learn(opId, 40);
-    expect(loop.seenResultSigs.size).toBe(RESULT_SIG_MEMORY);
-    expect(loop.progressTotal).toBe(310);
+    expect(loop.seenResultSigs.size).toBe(NOVELTY_MEMORY);
+    expect(loop.progressTotal).toBe(NOVELTY_MEMORY + 54);
     expect(await kindAt(80)).toBe("continue");
 
     // 75% rung: still learning every turn. Under .size this would be the
     // second consecutive dry rung and the op would be told to stop.
     learn(opId, 40);
-    expect(loop.seenResultSigs.size).toBe(RESULT_SIG_MEMORY);
-    expect(loop.progressTotal).toBe(350);
+    expect(loop.seenResultSigs.size).toBe(NOVELTY_MEMORY);
+    expect(loop.progressTotal).toBe(NOVELTY_MEMORY + 94);
     expect(await kindAt(120)).toBe("continue");
   });
 

@@ -95,6 +95,15 @@ export function noveltySignature(content: string): string {
 export const RESULT_SIG_MEMORY = 256;
 
 /**
+ * Cap on the results remembered for "is this new?" (~400 KB per op at the
+ * cap). With no clock on a worker, this memory is what a spin wider than it
+ * could fool: one lap of more distinct results than it holds re-mints each
+ * as novel after its eviction and never reads dry. At 256 a period-300 spin
+ * did; a lap of 8192 distinct results is not a livelock any op reaches.
+ */
+export const NOVELTY_MEMORY = 8192;
+
+/**
  * Remember a result signature the op has not seen before.
  *
  * Two records, two audiences. `seenResultSigs` is the bounded FIFO the
@@ -121,7 +130,7 @@ export function rememberNovelResult(
 ): void {
   state.progressTotal++;
   state.seenResultSigs.add(signature);
-  if (state.seenResultSigs.size > RESULT_SIG_MEMORY) {
+  if (state.seenResultSigs.size > NOVELTY_MEMORY) {
     state.seenResultSigs.delete(state.seenResultSigs.values().next().value!);
   }
 }

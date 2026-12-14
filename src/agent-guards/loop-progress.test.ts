@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
 import {
   detectCycle, mutationTargetKey, noteTurnShape, noveltySignature, rememberNovelResult,
-  RESULT_SIG_MEMORY, turnShapeKey,
+  NOVELTY_MEMORY, turnShapeKey,
   type CycleTurn,
 } from "./loop-progress.js";
 import { checkToolLoops, noteToolResults, createLoopState } from "./loop-detection.js";
@@ -46,12 +46,23 @@ describe("noveltySignature — volatile spans are not information", () => {
 describe("rememberNovelResult — a monotonic counter beside a capped set", () => {
   it("counts every novel result forever while the set stays bounded", () => {
     const state = { seenResultSigs: new Set<string>(), progressTotal: 0 };
-    for (let i = 0; i < RESULT_SIG_MEMORY + 100; i++) rememberNovelResult(state, `sig-${i}`);
-    expect(state.seenResultSigs.size).toBe(RESULT_SIG_MEMORY);
-    expect(state.progressTotal).toBe(RESULT_SIG_MEMORY + 100);
+    for (let i = 0; i < NOVELTY_MEMORY + 100; i++) rememberNovelResult(state, `sig-${i}`);
+    expect(state.seenResultSigs.size).toBe(NOVELTY_MEMORY);
+    expect(state.progressTotal).toBe(NOVELTY_MEMORY + 100);
     // FIFO: the oldest signatures were the ones evicted.
     expect(state.seenResultSigs.has("sig-0")).toBe(false);
-    expect(state.seenResultSigs.has(`sig-${RESULT_SIG_MEMORY + 99}`)).toBe(true);
+    expect(state.seenResultSigs.has(`sig-${NOVELTY_MEMORY + 99}`)).toBe(true);
+  });
+
+  // With no clock on a worker, a lap wider than the memory was the one spin
+  // the no-progress check could not see: each result re-minted as novel.
+  it("a spin of 300 distinct results stops counting as progress after its first lap", () => {
+    const state = { seenResultSigs: new Set<string>(), progressTotal: 0 };
+    const lap = () => { for (let i = 0; i < 300; i++) { const sig = `lap-${i}`; if (!state.seenResultSigs.has(sig)) rememberNovelResult(state, sig); } };
+    lap();
+    const afterFirst = state.progressTotal;
+    for (let n = 0; n < 5; n++) lap();
+    expect(state.progressTotal).toBe(afterFirst);
   });
 
   it("advances through noteToolResults only on a NOVEL result", () => {
@@ -92,15 +103,15 @@ describe("rememberNovelResult — a monotonic counter beside a capped set", () =
   it("keeps counting past the cap where seenResultSigs.size has gone flat", () => {
     const state = createLoopState();
     const call = [{ name: "search", arguments: "{}" }];
-    for (let i = 0; i < 300; i++) {
+    for (let i = 0; i < NOVELTY_MEMORY + 44; i++) {
       noteToolResults(call, state, [{ content: `distinct result ${i}`, status: "ok" }]);
     }
     const sizeAt300 = state.seenResultSigs.size;
-    for (let i = 300; i < 340; i++) {
+    for (let i = NOVELTY_MEMORY + 44; i < NOVELTY_MEMORY + 84; i++) {
       noteToolResults(call, state, [{ content: `distinct result ${i}`, status: "ok" }]);
     }
     expect(state.seenResultSigs.size).toBe(sizeAt300); // flat — the lie
-    expect(state.progressTotal).toBe(340);          // the truth
+    expect(state.progressTotal).toBe(NOVELTY_MEMORY + 84); // the truth
   });
 });
 

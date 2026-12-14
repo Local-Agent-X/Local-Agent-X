@@ -29,13 +29,13 @@
  *       telling the user "nothing new turned up". budget-ladder's own
  *       `dryRungs` is not consulted either: it resets itself to 0 the moment it
  *       reaches 2, so a checkpoint could never observe it.
- *       That FIFO also means a spin wider than 256 distinct results re-mints
- *       each result as novel after its eviction and never reads dry here. The
- *       cycle detector is one brake for it; the WALL CLOCK is the other, and
- *       it now binds on every lane (worker-wall-clock.ts) — it used to be
- *       armed for `interactive` alone, so a non-interactive op's
- *       maxWallTimeMs was stamped and enforced nowhere and a period-9 spin
- *       on a worker lane had no turn-based stop at all. A wall-clock stop is
+ *       That FIFO also means a spin wider than its memory re-mints each
+ *       result as novel after its eviction and never reads dry here, so the
+ *       memory is NOVELTY_MEMORY (8192), wider than any livelock's lap: a
+ *       worker has no clock unless its caller names one (owner decision,
+ *       2026-12-14), and this rule, the cycle detector and the work check-in
+ *       (work-check-in.ts) are what find it stuck. A clock a caller names
+ *       still binds on every lane (worker-wall-clock.ts). A wall-clock stop is
  *       recorded as the third `CheckpointStopReason` below; it is decided in
  *       the worker against elapsed time, not here, because this predicate
  *       only runs when a checkpoint is REACHED and a spinning op with a large

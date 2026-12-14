@@ -250,7 +250,11 @@ export async function buildOpFromArgs(rawArgs: Record<string, unknown>): Promise
     targetPin,
     budget: {
       maxIterations: typeof args.max_iterations === "number" ? args.max_iterations : 30,
-      maxWallTimeMs: typeof args.max_wall_time_ms === "number" ? args.max_wall_time_ms : 15 * 60 * 1000,
+      // No clock unless the caller names one: a worker runs until it finishes,
+      // is stopped, or is found stuck (work-check-in.ts, checkpoint-stop.ts), as
+      // a Claude Code worker does (owner decision, 2026-12-14). A 15-minute
+      // default cut long work that was getting somewhere.
+      maxWallTimeMs: typeof args.max_wall_time_ms === "number" ? args.max_wall_time_ms : 0,
     },
   });
 
@@ -308,7 +312,7 @@ export const submitParameters = {
     work_root: { type: "string", description: "Build lane: the ONE existing directory the worker may write to and run commands in — e.g. 'apps/<name>' (workspace-relative) or an absolute path. Name the project folder so the worker cannot touch anything else; omitted, the worker gets your own work root (an IDE / project session), else the whole workspace. Must be inside the workspace (or inside your own project root when you have one); anything else is refused. The worker's relative paths and its bash cwd anchor here, and writes outside it are blocked. Ignored on the other lanes." },
     preferred_provider: { type: "string", description: "Optional provider id (e.g., 'httpKeyOpenAi', 'cliOauthAnthropic')." },
     max_iterations: { type: "number", description: "Cap on agent iterations. Default 30." },
-    max_wall_time_ms: { type: "number", description: "Hard wall-time cap. Default 900000 (15 min)." },
+    max_wall_time_ms: { type: "number", description: "Optional hard wall-time cap in ms. Omitted: none; the worker runs until it finishes, is stopped, or is found stuck." },
     pre_blessed_secrets: { type: "array", items: { type: "string" }, description: "Secret NAMES (SCREAMING_SNAKE_CASE, already in the vault) the USER has explicitly authorized this op to auto-fill into login forms without stopping for first-use approval. ONLY set this when the user told you to pre-approve them — it lets browser_fill_from_secret fill these names while the op runs. Origin binding still applies (a secret only fills on its own recorded site) and the value never passes through you. Leave empty otherwise." },
     depends_on: { type: "array", items: { type: "string" }, description: "Existing canonical op ids that must succeed before this op may consume a worker slot. Failed or cancelled prerequisites propagate without a new permission prompt." },
   },

@@ -21,11 +21,11 @@ vi.mock("../../config.js", () => ({
 }));
 vi.mock("../../lax-data-dir.js", () => ({ getLaxDir: () => join(ROOT, "lax") }));
 vi.mock("../context-pack-builder.js", () => ({
-  buildContextPack: async (input: { lane: string; preferredProvider?: string }) => ({
+  buildContextPack: async (input: { lane: string; preferredProvider?: string; budget?: { maxWallTimeMs?: number } }) => ({
     task: { description: "", successCriteria: [], constraints: [], notWhatToRedo: [] },
     context: { recentTurns: [], referencedFiles: [], memoryHits: [], agentsRules: "" },
     capabilities: {},
-    budget: { maxIterations: 1, maxTokens: 0, maxWallTimeMs: 1, maxSelfEditCalls: 0 },
+    budget: { maxIterations: 1, maxTokens: 0, maxWallTimeMs: input.budget?.maxWallTimeMs ?? 1, maxSelfEditCalls: 0 },
     routing: { lane: input.lane, preferredProvider: input.preferredProvider },
     secrets: { allowed: [] },
   }),
@@ -67,6 +67,14 @@ describe("build-lane submissions carry a vetted work root", () => {
     // The lane default is build, so an unlabeled submission gets the same root.
     const unlabeled = await buildOpFromArgs({ task: "add a page", _sessionId: "chat" });
     expect(unlabeled.contextPack.routing.workRoot).toBe(WORKSPACE);
+  });
+
+  // A 15-minute default cut long work that was getting somewhere (owner decision 2026-12-14: Claude parity).
+  it("runs a worker with no clock unless the caller names one", async () => {
+    const free = await buildOpFromArgs({ task: "add a page", lane: "build", work_root: "apps/proj", _sessionId: "chat" });
+    expect(free.contextPack.budget.maxWallTimeMs).toBe(0);
+    const capped = await buildOpFromArgs({ task: "add a page", lane: "build", work_root: "apps/proj", max_wall_time_ms: 60_000, _sessionId: "chat" });
+    expect(capped.contextPack.budget.maxWallTimeMs).toBe(60_000);
   });
 
   it("refuses a work root outside the workspace", async () => {

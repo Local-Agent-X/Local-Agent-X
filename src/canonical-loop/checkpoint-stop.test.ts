@@ -35,7 +35,7 @@ const { setRuntimeConfig, loadConfig } = await import("../config.js");
 const { configSchema } = await import("../config-schema.js");
 const { getMiddlewareState, _resetMiddlewareStates } = await import("./middlewares/state.js");
 const { createLoopState, noteToolResults } = await import("../agent-guards/loop-detection.js");
-const { RESULT_SIG_MEMORY } = await import("../agent-guards/loop-progress.js");
+const { NOVELTY_MEMORY } = await import("../agent-guards/loop-progress.js");
 const { evaluateCheckpointStop, evaluateTokenCeiling, checkpointStopFromEvents, describeCheckpointStop } = await import("./checkpoint-stop.js");
 type CanonicalEvent = import("./types.js").CanonicalEvent;
 type LoopState = import("../agent-guards/loop-detection.js").LoopState;
@@ -175,11 +175,11 @@ describe("evaluateCheckpointStop — dry checkpoints (monotonic counter)", () =>
   });
 
   // REGRESSION (the reason the first version was reverted). loop-detection's
-  // seenResultSigs is a FIFO capped at RESULT_SIG_MEMORY; past that many
+  // seenResultSigs is a FIFO capped at NOVELTY_MEMORY; past that many
   // distinct results its .size is pinned, so a size comparison across
   // checkpoints read every long, productive op as "dry" and killed it. The
   // predicate must read the monotonic counter instead.
-  it("keeps a productive op alive past 256 distinct results, where the old size check would have called it dry", () => {
+  it("keeps a productive op alive past the memory's cap of distinct results, where the old size check would have called it dry", () => {
     const op = mkOp("op-long-productive");
     const loop = loopOf(op.id);
 
@@ -195,26 +195,26 @@ describe("evaluateCheckpointStop — dry checkpoints (monotonic counter)", () =>
       return oldDry >= 2;
     };
 
-    learn(op.id, 120);
+    learn(op.id, NOVELTY_MEMORY - 136);
     expect(oldPredicateWouldStop()).toBe(false);
     expect(evaluateCheckpointStop(op).stop).toBe(false);
 
-    learn(op.id, 150); // 270 distinct so far — past the cap
-    expect(loop.seenResultSigs.size).toBe(RESULT_SIG_MEMORY);
+    learn(op.id, 150); // past the cap
+    expect(loop.seenResultSigs.size).toBe(NOVELTY_MEMORY);
     expect(oldPredicateWouldStop()).toBe(false);
     expect(evaluateCheckpointStop(op).stop).toBe(false);
 
-    learn(op.id, 40); // 310 distinct — still learning every turn
-    expect(loop.seenResultSigs.size).toBe(RESULT_SIG_MEMORY); // flat
+    learn(op.id, 40); // still learning every turn
+    expect(loop.seenResultSigs.size).toBe(NOVELTY_MEMORY); // flat
     expect(oldPredicateWouldStop()).toBe(false); // old: dry once
     expect(evaluateCheckpointStop(op).stop).toBe(false);
 
-    learn(op.id, 40); // 350 distinct — STILL learning
-    expect(loop.seenResultSigs.size).toBe(RESULT_SIG_MEMORY); // flat again
+    learn(op.id, 40); // STILL learning
+    expect(loop.seenResultSigs.size).toBe(NOVELTY_MEMORY); // flat again
     // The lie: the old check now calls a productive op dry and stops it.
     expect(oldPredicateWouldStop()).toBe(true);
-    // The truth: the counter moved 310 -> 350, so the op keeps going.
-    expect(loop.progressTotal).toBe(350);
+    // The truth: the counter moved by 40, so the op keeps going.
+    expect(loop.progressTotal).toBe(NOVELTY_MEMORY + 94);
     expect(evaluateCheckpointStop(op)).toMatchObject({ stop: false, reason: null });
 
     // And it can STILL stop honestly once the op actually goes dry.

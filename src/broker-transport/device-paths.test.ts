@@ -32,6 +32,7 @@ describe("device allowlist", () => {
       "POST ^\\/api\\/upload\\/parts(?:\\/[a-f0-9]{24}(?:\\/done)?)?$",
       "GET ^\\/api\\/inbox\\/draft$",
       "POST ^\\/api\\/inbox\\/edit$",
+      "POST ^\\/api\\/retract$",
     ]);
     expect(isDeviceAllowedRequest("patch", "/api/personal-agents/tpl-1")).toBe(true);
     expect(isDeviceAllowedRequest("GET", "/api/apps")).toBe(true);
@@ -60,6 +61,10 @@ describe("device allowlist", () => {
     expect(isDeviceAllowedRequest("POST", "/api/upload")).toBe(false);
     expect(isDeviceAllowedRequest("DELETE", "/api/uploads")).toBe(false);
     expect(isDeviceAllowedRequest("GET", "/api/uploads/stats")).toBe(false);
+    // Retry and Edit take the last turn back; nothing else beside it.
+    expect(isDeviceAllowedRequest("POST", "/api/retract")).toBe(true);
+    expect(isDeviceAllowedRequest("GET", "/api/retract")).toBe(false);
+    expect(isDeviceAllowedRequest("POST", "/api/retract/x")).toBe(false);
   });
 
   // The phone shows the desktop's themes (owner's call, 2026-11-29): it reads

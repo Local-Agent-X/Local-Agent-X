@@ -107,6 +107,10 @@ export const DEVICE_HTTP_ROUTES: ReadonlyArray<{ path: RegExp; methods: readonly
   { path: /^\/api\/upload\/parts(?:\/[a-f0-9]{24}(?:\/done)?)?$/, methods: ["POST"] },
   { path: /^\/api\/inbox\/draft$/, methods: ["GET"] },
   { path: /^\/api\/inbox\/edit$/, methods: ["POST"] },
+  // Retry and Edit on a chat's last turn (the phone's chat/lastTurn.ts): take the
+  // last question and its reply back, as the desktop's chat does. The phone can
+  // already delete or erase a whole chat (/api/sessions); this is less than that.
+  { path: /^\/api\/retract$/, methods: ["POST"] },
 ];
 
 /** The prefixes that name a file by its path, whose path is checked here too. */

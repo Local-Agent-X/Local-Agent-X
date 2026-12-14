@@ -16,8 +16,9 @@ import { effectiveContextWindow } from "../context-manager/effective-window.js";
 
 describe("chatModelsFor — picker list derived from the registry", () => {
   it("returns the full model list for a provider with no exclusions", () => {
-    expect(chatModelsFor("anthropic")).toEqual(PROVIDERS.anthropic.models);
-    expect(chatModelsFor("gemini")).toEqual(PROVIDERS.gemini.models);
+    // Every model, in any order: the default is moved to the front (below).
+    expect([...chatModelsFor("anthropic")].sort()).toEqual([...PROVIDERS.anthropic.models].sort());
+    expect([...chatModelsFor("gemini")].sort()).toEqual([...PROVIDERS.gemini.models].sort());
   });
 
   // grok-4.20-multi-agent-0309 is served over a deferred completion flow the
@@ -52,6 +53,24 @@ describe("chatModelsFor — picker list derived from the registry", () => {
       expect(chatModelsFor(id)).toContain(def);
     },
   );
+
+  // The picker's top entry is the provider's recommended model, not merely its
+  // newest: gpt-6.3-astra led OpenAI's list while gpt-6.2-sol is the default,
+  // so a pick from the top landed on the pricier model (owner, 2026-12-14).
+  it.each(Object.keys(PROVIDERS) as ProviderId[])(
+    "%s: defaultModel leads the picker",
+    (id) => {
+      const def = PROVIDERS[id].defaultModel;
+      if (!def || !chatModelsFor(id).includes(def)) return;
+      expect(chatModelsFor(id)[0]).toBe(def);
+    },
+  );
+
+  it("codex and openai lead with Sol", () => {
+    expect(chatModelsFor("codex")[0]).toBe("gpt-6.2-sol");
+    expect(chatModelsFor("openai")[0]).toBe("gpt-6.2-sol");
+    expect(chatModelsFor("codex")).toContain("gpt-6.3-astra");
+  });
 
   it("exposes chatModels on the wire view alongside the raw list", () => {
     const view = providerRegistryView("xai");

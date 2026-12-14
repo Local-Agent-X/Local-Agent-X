@@ -346,11 +346,16 @@ export const PROVIDERS: Record<ProviderId, ProviderMeta> = {
  * models this registry does not list. That last one is not cosmetic:
  * resolveBuildModel swaps any model absent from `models` for defaultModel, so
  * the picker was offering builds that silently ran on something else.
+ * The provider's default leads the list: `models` runs newest first, and a
+ * pick of the top entry should land on the model the provider recommends
+ * (gpt-6.3-astra topped OpenAI's list while gpt-6.2-sol is the default; owner
+ * call 2026-12-14).
  */
 export function chatModelsFor(id: ProviderId): string[] {
   const meta = PROVIDERS[id];
   const excluded = meta.chatExcludedModels;
-  return excluded ? meta.models.filter(m => !excluded.includes(m)) : [...meta.models];
+  const chat = excluded ? meta.models.filter(m => !excluded.includes(m)) : [...meta.models];
+  return chat.includes(meta.defaultModel) ? [meta.defaultModel, ...chat.filter(m => m !== meta.defaultModel)] : chat;
 }
 
 /**

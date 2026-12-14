@@ -380,7 +380,11 @@ undo: reverting the mirror would not take the files back out.
     8192 (`agent-guards/loop-progress.ts` NOVELTY_MEMORY). A worker stops
     when it finishes, is stopped, or is found stuck (the work check-in for
     workers that edit files, dry checkpoints and the cycle detector for
-    every one). No spend cap. Left: gap 29, ports.
+    every one). No spend cap. Gap 29 done the same day: freeing a port
+    (`process_restart`, `tools/dev-server-readiness.ts` reclaimPort) never
+    kills a process another chat or worker started; the asker is told the
+    port is held and uses another, as a Claude Code worker meeting a busy
+    port does.
 14. **The parent checks, follow-ups, results** (31, 34, 35): the harness
     checks a worker's claims before the chat repeats them; follow-ups keep
     the worker's brief; what comes back is whole. Partly done 2026-12-13

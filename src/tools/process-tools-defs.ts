@@ -270,7 +270,7 @@ export const processRestartTool: ToolDefinition = {
     // holds is never freed by killing it and there is nothing to wait for.
     const port = typeof args.port === "number" ? Math.floor(args.port) : undefined;
     if (port !== undefined && port > 0) {
-      const killed = reclaimPort(port);
+      const killed = reclaimPort(port, process.pid, process.ppid, sessionIdOf(args));
       const deadline = Date.now() + (killed.length > 0 ? 5000 : 0);
       while (((await pidsOnPortAsync(port)) ?? []).length > 0 && Date.now() < deadline) await sleep(200);
       const held = (await pidsOnPortAsync(port)) ?? [];
@@ -278,7 +278,7 @@ export const processRestartTool: ToolDefinition = {
         return err(
           `process_restart: port ${port} is still held by pid(s) ${held.join(", ")}` +
           `${killed.length > 0 ? ` after killing ${killed.join(", ")}` : ""}. ` +
-          `A holder that is Local Agent X itself, or a process it runs for itself (its browser, a sidecar), is never killed — use another port. Not starting a doomed process.`,
+          `A holder that is Local Agent X itself, a process it runs for itself (its browser, a sidecar), or a process another chat or worker started is never killed — use another port. Not starting a doomed process.`,
         );
       }
     }

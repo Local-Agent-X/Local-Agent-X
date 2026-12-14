@@ -102,6 +102,14 @@ describe("reclaimPort", () => {
     expect(seam.killed).toEqual([]);
   });
 
+  // Parallel workers: one reclaiming its port killed another's working server.
+  it("never kills a server another chat or worker started; the asker's own and untracked holders still go", () => {
+    session.startedBy = "agent-worker-a";
+    seam.holders = [1202, 3001];
+    expect(reclaimPort(5180, SELF, PARENT, "agent-worker-b")).toEqual([3001]);
+    expect(reclaimPort(5180, SELF, PARENT, "agent-worker-a")).toEqual([1202, 3001]);
+  });
+
   it("falls back to sparing only this process and its parent when the table cannot be read", () => {
     seam.holders = [SELF, PARENT, 1101, 3001];
     seam.tableFails = true;

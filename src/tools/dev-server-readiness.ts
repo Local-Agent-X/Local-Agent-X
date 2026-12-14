@@ -144,8 +144,21 @@ export function reclaimTargets(
   tracked: ReadonlySet<number>,
   self = process.pid,
   parent = process.ppid,
+  othersStarted: ReadonlySet<number> = new Set(),
 ): number[] {
   const ppidOf = new Map(procs.map((p) => [p.pid, p.ppid]));
+  // A process another chat or worker started: a port it holds is its own,
+  // and a parallel worker that killed it took a working server out from
+  // under its run. The asker is told the port is held and uses another, as a
+  // Claude Code worker meeting a busy port does.
+  const anothersRun = (pid: number): boolean => {
+    const seen = new Set<number>();
+    for (let cur: number | undefined = pid; cur !== undefined && cur > 0 && !seen.has(cur); cur = ppidOf.get(cur)) {
+      if (othersStarted.has(cur)) return true;
+      seen.add(cur);
+    }
+    return false;
+  };
   const ownMachinery = (pid: number): boolean => {
     const seen = new Set<number>();
     for (let cur: number | undefined = pid; cur !== undefined && cur > 0 && !seen.has(cur); cur = ppidOf.get(cur)) {
@@ -155,7 +168,15 @@ export function reclaimTargets(
     }
     return false;
   };
-  return holders.filter((pid) => pid !== self && pid !== parent && !ownMachinery(pid));
+  return holders.filter((pid) => pid !== self && pid !== parent && !ownMachinery(pid) && !anothersRun(pid));
+}
+
+/** Root pids of the live sessions a starter other than `caller` started. */
+function sessionPidsStartedByOthers(caller: string | undefined): Set<number> {
+  const out = new Set<number>();
+  if (!caller) return out;
+  for (const s of SESSIONS.values()) if (s.exitedAt === null && s.pid && s.startedBy && s.startedBy !== caller) out.add(s.pid);
+  return out;
 }
 
 /** Root pids of the live process_start sessions. */
@@ -176,7 +197,7 @@ function trackedSessionPids(): Set<number> {
  * dev-server lifecycle and process_restart both come here, so the exclusions
  * in reclaimTargets hold for both. Returns the pids killed.
  */
-export function reclaimPort(port: number, self = process.pid, parent = process.ppid): number[] {
+export function reclaimPort(port: number, self = process.pid, parent = process.ppid, caller?: string): number[] {
   const holders = pidsOnPort(port) ?? [];
   if (holders.length === 0) return [];
   let procs: Proc[] = [];
@@ -185,7 +206,7 @@ export function reclaimPort(port: number, self = process.pid, parent = process.p
   } catch (e) {
     logger.warn(`[dev-server] process table unavailable while reclaiming port ${port}; only this process and its parent are spared: ${(e as Error).message}`);
   }
-  const targets = reclaimTargets(holders, procs, trackedSessionPids(), self, parent);
+  const targets = reclaimTargets(holders, procs, trackedSessionPids(), self, parent, sessionPidsStartedByOthers(caller));
   for (const pid of targets) killProcessGroupSync(pid);
   return targets;
 }

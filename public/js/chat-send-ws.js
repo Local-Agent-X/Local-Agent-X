@@ -5,8 +5,8 @@
 // this module only handles per-turn lifecycle: send, persist, finalize.
 
 function _sendMessageWs(ctx) {
-  const { streamSessionId, streamChat, finalText, msgAttachments } = ctx;
-  chatWs.send(JSON.stringify({
+  const { streamSessionId, streamChat, finalText, msgAttachments, clientMessageId } = ctx;
+  const frame = JSON.stringify({
     type: 'chat',
     sessionId: streamSessionId,
     message: finalText,
@@ -14,7 +14,16 @@ function _sendMessageWs(ctx) {
     projectId: streamChat.projectId || null,
     // Read by the server on a session's first message only (src/session/mode.ts).
     ...(streamChat.mode === 'code' ? { mode: 'code' } : {}),
-  }));
+    // Echoed in the server's message_accepted once it takes the message.
+    ...(clientMessageId ? { clientMessageId } : {}),
+  });
+  try {
+    chatWs.send(frame);
+  } catch (e) {
+    // The frame never left: the message goes back to its box (submissions.js).
+    if (window.laxComposer && clientMessageId) window.laxComposer.settle(clientMessageId);
+    throw e;
+  }
 
   // No mid-stream save tick — the live row lives in ChatStreamStore until
   // finalize, where promoteLiveToMessages atomically splices it into
@@ -23,6 +32,9 @@ function _sendMessageWs(ctx) {
   const unsubscribe = ChatStreamStore.subscribe(streamSessionId, function(entry, event) {
     if (!entry || entry.status !== 'done') return;
     unsubscribe();
+    // The turn ended. A message the server never said it took was refused or
+    // lost: it goes back to its box instead of into Up/Down history.
+    if (window.laxComposer && clientMessageId) window.laxComposer.settle(clientMessageId);
     _finalizeWsTurn(streamSessionId, streamChat);
   });
 }

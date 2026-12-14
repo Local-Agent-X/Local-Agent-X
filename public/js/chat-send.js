@@ -34,72 +34,125 @@ async function readyToSend() {
   return true;
 }
 
-async function sendMessage() {
+// A page-made id for one message, echoed by the server's acknowledgment of it.
+function _newClientMessageId(prefix) {
+  return (window.crypto && window.crypto.randomUUID)
+    ? window.crypto.randomUUID()
+    : (prefix + '-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 8));
+}
+
+function _notSent(text) {
+  if (typeof showControlErrorToast === 'function') showControlErrorToast(text);
+  else console.warn('[send]', text);
+}
+
+// `opts.fromApp`: the app wrote this message (a handoff's first turn), so it is
+// sent like any other but never offered back by Up/Down as the user's own.
+async function sendMessage(opts) {
+  // What is sent, and from which chat, is taken BEFORE anything below waits
+  // (a compaction, an upload): a chat switch during a wait must neither send
+  // the message into the other chat nor empty the box of a newer draft. Null:
+  // the box had not caught up with the open chat, and now shows its draft.
+  const composer = window.laxComposer || null;
+  const origin = composer ? composer.capture({ fromApp: !!(opts && opts.fromApp) }) : null;
+  if (composer && !origin) return;
   if (!(await readyToSend())) return;
+  if (composer && !composer.stillCurrent(origin)) return _notSent(_OVERTAKEN);
   const activeIsStreaming = !!(activeChat && ChatStreamStore.isStreaming(activeChat.id));
   // Step 4 — interject during own-turn:
   // If the active chat is currently streaming (main agent mid-tool-loop),
   // the user's new message gets injected into the running turn instead of
   // starting a new one. Backend's interjectDrainMiddleware drains the
   // queue at the start of the next iteration so the agent sees it.
-  if (activeIsStreaming) {
-    const input = document.getElementById('msg-input');
-    const text = input.value.trim();
-    if (!text) return;
-    // Client-generated ID so the local echo can be correlated with the
-    // server's inject_consumed event (which drops the "queued" styling).
-    const injectId = (window.crypto && window.crypto.randomUUID)
-      ? window.crypto.randomUUID()
-      : ('inj-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 8));
-    if (chatWs && chatWs.readyState === WebSocket.OPEN) {
-      chatWs.send(JSON.stringify({ type: 'inject', sessionId: activeChat.id, message: text, injectId }));
-    }
-    // The inject lands INSIDE the live turn's block timeline — right under
-    // everything the agent has said so far; the agent's next output opens a
-    // new block beneath it. (It used to splice into chat.messages ABOVE the
-    // whole live row, which pinned the user's mid-turn message above text
-    // that was written before it.) promoteLiveToMessages folds consumed
-    // injects into the finalized row's _blocks and re-emits still-queued
-    // ones as standalone user rows for the next turn; the server's session
-    // log records the consumed inject at the same point in the transcript,
-    // so live view and reload agree.
-    const added = ChatStreamStore.addInject(activeChat.id, injectId, text);
-    if (added) {
-      if (typeof rerenderLiveMessage === 'function') rerenderLiveMessage(activeChat.id);
-    } else {
-      // Streaming flag raced off between the check above and here — fall
-      // back to a normal appended user row so the text is never dropped.
-      const userMessage = { role: 'user', content: text, timestamp: Date.now(), _injected: true, _injectId: injectId, _queueState: 'queued' };
-      activeChat.messages.push(userMessage);
-      if (typeof broadcastChatUserMessage === 'function') broadcastChatUserMessage(activeChat.id, userMessage);
-      const painted = typeof appendMessagesInPlace === 'function'
-        && appendMessagesInPlace(activeChat.messages.length - 1);
-      if (!painted && typeof renderMessages === 'function') renderMessages();
-      saveChats();
-    }
-    input.value = ''; input.style.height = 'auto';
-    return;
-  }
+  if (activeIsStreaming) return _sendInject(origin);
   // No cross-session guard: if a DIFFERENT session is streaming (e.g. IDE
   // app-builder mid-turn while user switches to main chat), the active
   // chat can still send. Per-session via the store — a singular pointer
   // here used to block all sends whenever any session streamed.
   userScrolledUp = false;
   const input = document.getElementById('msg-input');
-  const text = input.value.trim();
-  if (!text && pendingUploads.length === 0) return;
+  const files = origin ? origin.attachments : pendingUploads;
+  const text = (origin ? origin.value : input.value).trim();
+  if (!text && files.length === 0) return;
   // Wait for any in-flight uploads to finish before capturing attachments.
   // Hard 8s ceiling per upload: a hung server (mid-restart) used to leave
   // the promise pending forever, blocking every subsequent send.
-  const inflight = pendingUploads.filter(f => f._uploadPromise).map(f => f._uploadPromise);
+  const inflight = files.filter(f => f._uploadPromise).map(f => f._uploadPromise);
   if (inflight.length > 0) {
     await Promise.race([
       Promise.all(inflight),
       new Promise(resolve => setTimeout(resolve, 8000)),
     ]);
+    if (composer && !composer.stillCurrent(origin)) return _notSent(_OVERTAKEN);
   }
+  return _startTurn(origin, text, files);
+}
+
+const _OVERTAKEN = "Not sent: the chat changed before the message was ready. It's still in that chat's message box.";
+
+// A message typed while this chat's turn runs joins that turn.
+function _sendInject(origin) {
+  const composer = window.laxComposer || null;
+  const input = document.getElementById('msg-input');
+  const text = (origin ? origin.value : input.value).trim();
+  if (!text) return;
+  // Not connected: nothing goes out, so nothing leaves the box.
+  if (!(chatWs && chatWs.readyState === WebSocket.OPEN)) {
+    _notSent("Not sent: the connection to the agent is down. Your message is still in the box.");
+    return;
+  }
+  // Client-generated ID so the local echo can be correlated with the
+  // server's inject_queued / inject_consumed events: the first says the server
+  // took it (Up/Down may recall it from then on), the second drops the
+  // "queued" styling.
+  const injectId = _newClientMessageId('inj');
+  const injectChat = activeChat;
+  if (composer) composer.begin(origin, { id: injectId, kind: 'inject', chatId: injectChat.id, text, at: Date.now() });
+  try {
+    chatWs.send(JSON.stringify({ type: 'inject', sessionId: injectChat.id, message: text, injectId }));
+  } catch (e) {
+    // The frame never left: the box keeps the message.
+    if (composer) composer.settle(injectId);
+    _notSent("Not sent: the connection to the agent is down. Your message is still in the box.");
+    return;
+  }
+  // The inject lands INSIDE the live turn's block timeline — right under
+  // everything the agent has said so far; the agent's next output opens a
+  // new block beneath it. (It used to splice into chat.messages ABOVE the
+  // whole live row, which pinned the user's mid-turn message above text
+  // that was written before it.) promoteLiveToMessages folds consumed
+  // injects into the finalized row's _blocks and re-emits still-queued
+  // ones as standalone user rows for the next turn; the server's session
+  // log records the consumed inject at the same point in the transcript,
+  // so live view and reload agree.
+  const added = ChatStreamStore.addInject(activeChat.id, injectId, text);
+  if (added) {
+    if (typeof rerenderLiveMessage === 'function') rerenderLiveMessage(activeChat.id);
+  } else {
+    // Streaming flag raced off between the check above and here — fall
+    // back to a normal appended user row so the text is never dropped.
+    // Recall reaches an inject through the server's acknowledgment of it
+    // (history-source.js), never through this row.
+    const userMessage = { role: 'user', content: text, timestamp: Date.now(), _injected: true, _injectId: injectId, _queueState: 'queued', _noRecall: true };
+    activeChat.messages.push(userMessage);
+    if (typeof broadcastChatUserMessage === 'function') broadcastChatUserMessage(activeChat.id, userMessage);
+    const painted = typeof appendMessagesInPlace === 'function'
+      && appendMessagesInPlace(activeChat.messages.length - 1);
+    if (!painted && typeof renderMessages === 'function') renderMessages();
+    saveChats();
+  }
+  // The inject carries no files: they stay waiting for the next message.
+  if (composer) composer.consume(origin, { files: false });
+  else { input.value = ''; input.style.height = 'auto'; }
+}
+
+// Paints the user's row and the live bubble, then hands the message to the
+// WebSocket or HTTP transport. The box is emptied here, of exactly what is sent.
+async function _startTurn(origin, text, files) {
+  const composer = window.laxComposer || null;
+  const input = document.getElementById('msg-input');
   // Capture attachments before clearing
-  const msgAttachments = pendingUploads.length ? pendingUploads.map(f => ({
+  const msgAttachments = files.length ? files.map(f => ({
     name: f.name, size: f.size, type: f.type, isImage: f.isImage,
     url: f.url || null, dataUrl: f.dataUrl || null, localPath: f.localPath || null
   })) : null;
@@ -110,8 +163,8 @@ async function sendMessage() {
     : (hasImages && !text ? '' : '');
   const finalText = uploadPrefix + text;
   const displayText = text || '';
-  input.value = ''; input.style.height = 'auto';
-  pendingUploads = []; renderUploadPreviews();
+  if (composer) composer.consume(origin);
+  else { input.value = ''; input.style.height = 'auto'; pendingUploads = []; renderUploadPreviews(); }
   if (!activeChat) newChat();
   if (activeChat.messages.length === 0) {
     const titleSrc = text || (msgAttachments ? msgAttachments[0].name : 'New Chat');
@@ -122,6 +175,11 @@ async function sendMessage() {
   const msgTime = Date.now();
   const userMsgEl = addMessageEl('user', displayText, msgAttachments, msgTime);
   const userMessage = { role: 'user', content: finalText, attachments: msgAttachments, timestamp: msgTime };
+  // The server's acknowledgment names this id; until it does the row is not
+  // recallable (composer.begin marks it, the acknowledgment clears the mark).
+  const clientMessageId = _newClientMessageId('msg');
+  userMessage._clientMessageId = clientMessageId;
+  if (composer) composer.begin(origin, { id: clientMessageId, kind: 'chat', chatId: activeChat.id, text, attachments: msgAttachments || [], row: userMessage, at: msgTime });
   activeChat.messages.push(userMessage);
   if (typeof broadcastChatUserMessage === 'function') broadcastChatUserMessage(activeChat.id, userMessage);
   const msgEl = addMessageEl('assistant', '');
@@ -172,6 +230,7 @@ async function sendMessage() {
     streamChat,
     finalText,
     msgAttachments,
+    clientMessageId,
     isViewingThis: () => activeChat && activeChat.id === streamSessionId,
   };
 

@@ -256,7 +256,7 @@
     if (!input || typeof window.sendMessage !== 'function') { _localNote(text); return; }
     const draft = input.value;
     input.value = text;
-    await window.sendMessage();
+    await window.sendMessage({ fromApp: true });
     if (draft && !input.value) input.value = draft;
   }
 

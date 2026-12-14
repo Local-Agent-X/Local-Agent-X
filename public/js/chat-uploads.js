@@ -102,7 +102,11 @@ document.addEventListener('keydown', e => {
 
 // Auto-resize textarea: grows with content up to 10 lines (216px — keep in
 // sync with #msg-input's max-height in app.css), then the textarea scrolls.
-document.getElementById('msg-input')?.addEventListener('input', function () { this.style.height = 'auto'; this.style.height = Math.min(this.scrollHeight, 216) + 'px'; });
+// Named so a programmatic change (a recalled message, a chat's restored
+// draft) can size the box without sending an input event: autosizeMsgInput.call(box).
+function autosizeMsgInput() { this.style.height = 'auto'; this.style.height = Math.min(this.scrollHeight, 216) + 'px'; }
+window.autosizeMsgInput = autosizeMsgInput;
+document.getElementById('msg-input')?.addEventListener('input', autosizeMsgInput);
 
 // ── Paste handling (images + files from clipboard) ──
 // Route by which surface the user is in: IDE fullscreen → IDE chat, else main.

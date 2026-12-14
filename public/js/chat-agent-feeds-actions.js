@@ -86,7 +86,7 @@ async function onAgentStayInline(agentId) {
       const ta = document.getElementById('msg-input');
       if (ta) {
         ta.value = '/discuss ' + data.message;
-        try { sendMessage(); } catch (e) { console.warn('[stay-inline] resubmit failed:', e); }
+        try { sendMessage({ fromApp: true }); } catch (e) { console.warn('[stay-inline] resubmit failed:', e); }
       }
     } else {
       console.info('[stay-inline] no message to resubmit (op was not auto-delegated)');

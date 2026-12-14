@@ -106,6 +106,8 @@ async function syncChatsFromServer() {
     }
     saveChats();
     renderSidebar();
+    // Drafts and unconfirmed messages of chats the server dropped go too.
+    try { if (window.laxComposer) window.laxComposer.syncScope(); } catch {}
   } catch (e) {
     console.warn('[sync] Failed to fetch sessions from server:', e.message);
   }

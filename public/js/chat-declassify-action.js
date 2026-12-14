@@ -195,7 +195,7 @@ function appendDeclassifyAction(card, sessionId) {
         input.value = stale
           ? 'The session quarantine is already clear. Retry the step that was blocked.'
           : 'I cleared the session quarantine (declassified). Retry the step that was blocked.';
-        window.sendMessage();
+        window.sendMessage({ fromApp: true });
       }
       markBlockCleared(card);
     }).catch(() => { btn.textContent = '✗ Failed — restart the session'; btn.disabled = false; });
@@ -227,7 +227,7 @@ function appendAllowHostAction(card, host) {
       const input = document.getElementById('msg-input');
       if (input && typeof window.sendMessage === 'function') {
         input.value = 'I allowed ' + host + ' for web access. Retry the step that was blocked.';
-        window.sendMessage();
+        window.sendMessage({ fromApp: true });
       }
       markBlockCleared(card);
     }).catch(() => { btn.textContent = '✗ Failed — allow it in Settings → Security → Web access'; btn.disabled = false; });
@@ -252,7 +252,7 @@ function appendAllowLocalPortAction(card, port) {
       const input = document.getElementById('msg-input');
       if (input && typeof window.sendMessage === 'function') {
         input.value = 'I allowed port ' + port + ' on this PC as a local service. Retry the step that was blocked.';
-        window.sendMessage();
+        window.sendMessage({ fromApp: true });
       }
       markBlockCleared(card);
     }).catch(() => { btn.textContent = '✗ Failed — add the port in Settings → Security'; btn.disabled = false; });
@@ -271,7 +271,7 @@ function appendThreatConsentAction(card) {
     if (!input || typeof window.sendMessage !== 'function') return;
     btn.disabled = true; btn.textContent = '✓ Approved';
     input.value = '/approve Approved with the button';
-    window.sendMessage();
+    window.sendMessage({ fromApp: true });
     markBlockCleared(card);
   });
   card.appendChild(btn);

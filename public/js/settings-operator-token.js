@@ -47,6 +47,8 @@ async function rotateOperatorTokenUI() {
     }
     // This page keeps working on the new token: shared.js reads lax_token.
     try { localStorage.setItem('lax_token', d.token); sessionStorage.setItem('lax_token', d.token); } catch {}
+    // A new credential is a new account to the chat box: no draft or history carries over.
+    try { if (window.laxComposer) window.laxComposer.accountChanged(); } catch {}
     if (status) {
       status.textContent = d.restart === 'desktop'
         ? 'Rotated. Restarting the server and reloading with the new credential…'

@@ -5,13 +5,21 @@
 // own finalize — SSE has no terminal `done` event; end-of-stream IS the
 // signal, so we synthesize the done via store.endTurn.
 
+// The server's word that it took the message this page sent: recorded by its
+// id, and not passed on as a stream event (chat-input-history/submissions.js).
+function _takeHttpAcceptance(sessionId, event) {
+  if (!event || event.type !== 'message_accepted') return false;
+  if (window.laxComposer) window.laxComposer.accepted(sessionId, event.clientMessageId, {});
+  return true;
+}
+
 async function _sendMessageHttp(ctx) {
-  const { streamSessionId, streamChat, finalText, msgAttachments } = ctx;
+  const { streamSessionId, streamChat, finalText, msgAttachments, clientMessageId } = ctx;
   try {
     const res = await fetch(`${API}/api/chat`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${AUTH_TOKEN}` },
-      body: JSON.stringify({ message: finalText, sessionId: streamSessionId, attachments: msgAttachments || [], projectId: streamChat.projectId || null, ...(streamChat.mode === 'code' ? { mode: 'code' } : {}) }),
+      body: JSON.stringify({ message: finalText, sessionId: streamSessionId, attachments: msgAttachments || [], projectId: streamChat.projectId || null, ...(streamChat.mode === 'code' ? { mode: 'code' } : {}), ...(clientMessageId ? { clientMessageId } : {}) }),
     });
     const reader = res.body.getReader();
     const decoder = new TextDecoder();
@@ -30,6 +38,7 @@ async function _sendMessageHttp(ctx) {
         if (!line.startsWith('data: ')) continue;
         try {
           const event = JSON.parse(line.slice(6));
+          if (_takeHttpAcceptance(streamSessionId, event)) continue;
           dispatchChatStreamEvent({ sessionId: streamSessionId, event });
         } catch {}
       }
@@ -42,7 +51,7 @@ async function _sendMessageHttp(ctx) {
 }
 
 async function _retryHttpStream(ctx, originalErr) {
-  const { streamSessionId, streamChat, finalText, msgAttachments } = ctx;
+  const { streamSessionId, streamChat, finalText, msgAttachments, clientMessageId } = ctx;
   const entry = ChatStreamStore.get(streamSessionId);
   const hasContent = !!(entry && entry.content);
   const isNetworkErr = originalErr.message && (originalErr.message.includes('network') || originalErr.message.includes('Failed to fetch') || originalErr.message.includes('CONNECTION'));
@@ -60,7 +69,8 @@ async function _retryHttpStream(ctx, originalErr) {
       const res2 = await fetch(`${API}/api/chat`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${AUTH_TOKEN}` },
-        body: JSON.stringify({ message: finalText, sessionId: streamSessionId, attachments: msgAttachments || [], projectId: streamChat.projectId || null }),
+        // Same id as the first try: a retry the server takes is acknowledged once.
+        body: JSON.stringify({ message: finalText, sessionId: streamSessionId, attachments: msgAttachments || [], projectId: streamChat.projectId || null, ...(clientMessageId ? { clientMessageId } : {}) }),
       });
       const reader2 = res2.body.getReader();
       const decoder2 = new TextDecoder();
@@ -74,6 +84,7 @@ async function _retryHttpStream(ctx, originalErr) {
           if (!line.startsWith('data: ')) continue;
           try {
             const event = JSON.parse(line.slice(6));
+            if (_takeHttpAcceptance(streamSessionId, event)) continue;
             dispatchChatStreamEvent({ sessionId: streamSessionId, event });
           } catch {}
         }
@@ -96,6 +107,9 @@ function _finalizeHttpTurn(ctx, streamSessionId, streamChat) {
   // anchor; nothing reads status here but isStreaming is gated on it for
   // the next renderMessages call.
   ChatStreamStore.endTurn(streamSessionId, null);
+  // The stream closed. A message the server never said it took was refused or
+  // lost: it goes back to its box instead of into Up/Down history.
+  if (window.laxComposer && ctx.clientMessageId) window.laxComposer.settle(ctx.clientMessageId);
 
   const finalized = ChatStreamStore.promoteLiveToMessages(streamSessionId, streamChat);
   if (finalized) {

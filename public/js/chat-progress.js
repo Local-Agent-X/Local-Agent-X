@@ -107,7 +107,7 @@ function renderWrapUp(wrap) {
       const input = document.getElementById('msg-input');
       if (!input || typeof window.sendMessage !== 'function') return;
       input.value = label;
-      window.sendMessage();
+      window.sendMessage({ fromApp: true });
     });
     row.appendChild(btn);
   });

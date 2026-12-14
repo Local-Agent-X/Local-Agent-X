@@ -304,6 +304,13 @@
     }
   }
 
+  // For the chat box's history (chat-input-history/boot.js): the arrows are the
+  // popup's while it shows, and a chat switch closes it.
+  window.laxSlashPopup = Object.freeze({
+    isOpen: () => !!(popupEl && popupEl.style.display === "block"),
+    close: closePopup,
+  });
+
   // Reposition on window resize so popup tracks the textarea.
   window.addEventListener("resize", () => { if (popupEl && popupEl.style.display === "block") positionPopup(); });
 

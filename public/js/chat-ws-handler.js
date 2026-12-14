@@ -81,6 +81,17 @@ function dispatchChatWsEvent(msg, checked) {
     // informational — the local echo already exists tagged
     // _queueState:'queued', so nothing to do client-side. inject_consumed
     // drops the queued styling once the server actually drained it.
+    // Each also answers the message this page sent under that id: from then on
+    // it is history Up/Down can recall (chat-input-history/submissions.js). A
+    // replay is a copy of an answer already given, never a new one.
+    const replayed = { replay: !!msg._replay };
+    if (msg.event.type === 'message_accepted') {
+      if (window.laxComposer) window.laxComposer.accepted(msg.sessionId, msg.event.clientMessageId, replayed);
+      return true;
+    }
+    if ((msg.event.type === 'inject_queued' || msg.event.type === 'inject_consumed') && window.laxComposer) {
+      window.laxComposer.accepted(msg.sessionId, msg.event.injectId, replayed);
+    }
     if (msg.event.type === 'inject_queued') return true;
     if (msg.event.type === 'inject_consumed') return handleInjectConsumed(msg);
     // The turn's user message, sent from this or another device (chat-message-echo.js).

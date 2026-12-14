@@ -16,7 +16,7 @@ function sendAppsChatMessage() {
   const msg = document.getElementById('msg-input');
   if (msg) {
     msg.value = '/greenfield ' + text;
-    if (typeof sendMessage === 'function') sendMessage();
+    if (typeof sendMessage === 'function') sendMessage({ fromApp: true });
   }
 }
 

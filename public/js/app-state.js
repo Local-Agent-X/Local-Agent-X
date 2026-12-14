@@ -78,6 +78,8 @@ function saveChats() {
         const content = truncated ? raw.slice(0, PER_MSG_CAP) : raw;
         const base = { role: m.role, content };
         if (truncated) base._truncated = true;
+        // A message the server never confirmed stays out of Up/Down recall after a reload.
+        if (m._noRecall) base._noRecall = true;
         if (m.attachments) base.attachments = m.attachments.map(a => {
           // Persist `url` (server-hosted, small string) so images survive
           // reload. The original code stripped url + dataUrl, leaving only

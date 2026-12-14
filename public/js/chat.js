@@ -71,7 +71,7 @@ function startFromHandoff(brief) {
   const input = document.getElementById('msg-input');
   if (!input || typeof sendMessage !== 'function') return;
   input.value = `Continue the work from the handoff brief ${brief}: pick up the next step it lists, and ask me before anything it says needs my OK.`;
-  sendMessage();
+  sendMessage({ fromApp: true });
 }
 
 // The chat's latest Code mode handoff offer (the agent's code_handoff notice), or null.
@@ -105,7 +105,7 @@ async function moveChatToCode(chatId, e) {
   const input = document.getElementById('msg-input');
   if (!input || typeof sendMessage !== 'function') return;
   input.value = 'Let’s continue this in Code mode: write the handoff brief in the repo and offer it.';
-  sendMessage();
+  sendMessage({ fromApp: true });
 }
 
 /**

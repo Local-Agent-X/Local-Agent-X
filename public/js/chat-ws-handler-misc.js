@@ -197,8 +197,11 @@ async function handleChatListChanged() {
     if (typeof syncChatsFromServer !== 'function') return;
     await syncChatsFromServer();
     if (typeof activeChat !== 'undefined' && activeChat && !chats.some(c => c.id === activeChat.id)) {
+      const goneId = activeChat.id;
       activeChat = null;
       try { window.activeChat = null; } catch {}
+      // The removed chat's draft must not show in the box under no chat.
+      try { if (window.laxComposer) window.laxComposer.forgetChat(goneId); } catch {}
       if (typeof renderMessages === 'function') renderMessages();
     } else if (activeChat && activeChat._needsHydrate && !(typeof window.isActive === 'function' && window.isActive(activeChat.id))) {
       // The open chat moved on elsewhere (a turn from the phone ended): show it now.

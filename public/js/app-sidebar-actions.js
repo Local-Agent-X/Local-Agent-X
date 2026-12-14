@@ -141,6 +141,8 @@ function newChat(projectId, mode) {
   if (mode === 'code') activeChat.mode = 'code';
   try { window.activeChat = activeChat; } catch {}
   chats.unshift(activeChat);
+  // The box shows this chat's (empty) draft; the last chat's is put away.
+  try { if (window.laxComposer) window.laxComposer.syncScope(); } catch {}
   // Expand the project the new chat lives under so the user can see it.
   if (projectId && typeof expandedProjects !== 'undefined') expandedProjects.add(projectId);
   // No canned greeting — agent generates a real first reply when the user
@@ -189,6 +191,8 @@ function newChatInProject(projectId, e) {
 function selectChat(id) {
   activeChat = chats.find(c => c.id === id) || null;
   try { window.activeChat = activeChat; } catch {}
+  // The box shows this chat's draft; the last chat's is put away.
+  try { if (window.laxComposer) window.laxComposer.syncScope(); } catch {}
   if (activeChat && activeChat.projectId) touchProject(activeChat.projectId);
   renderSidebar();
   try { if (typeof window.updateStatusBar === 'function') window.updateStatusBar(); } catch {}
@@ -274,6 +278,8 @@ function dropChatLocally(id) {
   chats = chats.filter(c => c.id !== id);
   if (activeChat && activeChat.id === id) activeChat = null;
   markDeleted(id);
+  // Its draft, history and unconfirmed messages go with it.
+  try { if (window.laxComposer) window.laxComposer.forgetChat(id); } catch {}
   // A deleted chat's shell goes with it (terminal-panel.js).
   try { if (window.laxTerminalPanel && window.laxTerminalPanel.onChatRemoved) window.laxTerminalPanel.onChatRemoved(id); } catch {}
   saveChats(); renderSidebar();
@@ -335,6 +341,7 @@ function archiveChat(id, e) {
   // Toggle: archive if unarchived, unarchive if archived.
   chat.archived = !chat.archived;
   if (chat.archived && activeChat && activeChat.id === id) activeChat = null;
+  try { if (window.laxComposer) window.laxComposer.syncScope(); } catch {}
   saveChats(); renderSidebar();
   if (window.renderMessages) renderMessages();
   try { if (window.laxBrowserSessionBind) window.laxBrowserSessionBind.bindSession(activeChat ? activeChat.id : null); } catch {}

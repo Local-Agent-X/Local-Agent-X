@@ -1,5 +1,14 @@
 // Disposable, idempotent binding of a navigator to a <textarea>.
 // Handles only plain ArrowUp / ArrowDown; every other key is left alone.
+//
+// Integration change (after the frozen baseline), all through options a host
+// may leave out: `getAttachments()` adds the waiting files to the state the
+// navigator sees, `applyAttachments(list)` puts a result's files in place,
+// `onApplied(result)` runs after a recall changed the input (the app resizes
+// the box there, since it turns `notifyInput` off), and `isOnEdgeRow(dir)`
+// is asked, after the logical first/last-line test passes, whether the caret
+// is also on the first or last *visual* row, so Up/Down still move the caret
+// between the rows of a soft-wrapped line.
 
 const bindings = new WeakMap();
 
@@ -29,6 +38,10 @@ export function bindTextarea(textarea, navigator, options = {}) {
   const notifyInput = options.notifyInput !== false;
   const isMenuOpen = typeof options.isMenuOpen === 'function' ? options.isMenuOpen : () => false;
   const onNavigate = typeof options.onNavigate === 'function' ? options.onNavigate : null;
+  const getAttachments = typeof options.getAttachments === 'function' ? options.getAttachments : null;
+  const applyAttachments = typeof options.applyAttachments === 'function' ? options.applyAttachments : null;
+  const onApplied = typeof options.onApplied === 'function' ? options.onApplied : null;
+  const isOnEdgeRow = typeof options.isOnEdgeRow === 'function' ? options.isOnEdgeRow : () => true;
   let composing = false;
   let applying = false;
   let disposed = false;
@@ -43,10 +56,12 @@ export function bindTextarea(textarea, navigator, options = {}) {
     try {
       textarea.value = result.value;
       textarea.setSelectionRange(result.selectionStart, result.selectionEnd, result.selectionDirection);
+      if (applyAttachments) applyAttachments(result.attachments || []);
       if (notifyInput) textarea.dispatchEvent(new Event('input', { bubbles: true }));
     } finally {
       applying = false;
     }
+    if (onApplied) onApplied(result);
   }
 
   function onKeyDown(event) {
@@ -59,12 +74,13 @@ export function bindTextarea(textarea, navigator, options = {}) {
     const { value, selectionStart, selectionEnd, selectionDirection } = textarea;
     if (selectionStart !== selectionEnd) return;
     const state = { value, selectionStart, selectionEnd, selectionDirection };
+    if (getAttachments) state.attachments = getAttachments() || [];
     let result;
     if (event.key === 'ArrowUp') {
-      if (!onFirstLine(value, selectionStart)) return;
+      if (!onFirstLine(value, selectionStart) || !isOnEdgeRow('up')) return;
       result = navigator.up(state);
     } else {
-      if (!onLastLine(value, selectionStart)) return;
+      if (!onLastLine(value, selectionStart) || !isOnEdgeRow('down')) return;
       result = navigator.down(state);
     }
     if (result === null) return;

@@ -98,7 +98,7 @@ describe("cross-seam contract — supervisor expectations match worker rules", (
     // report in BOTH worker variants, so the preview the supervisor surfaces
     // actually contains the result.
     for (const requiresWorktree of [true, false]) {
-      const rules = buildExecutionRules("Linux/macOS. bash runs /bin/bash.", 60, requiresWorktree);
+      const rules = buildExecutionRules("Linux/macOS. bash runs /bin/bash.", requiresWorktree, new Set(["read", "bash"]));
       expect(rules).toContain("Final report: lead with the concrete outcome");
       expect(rules).toContain("short preview");
     }

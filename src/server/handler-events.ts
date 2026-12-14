@@ -173,18 +173,29 @@ function unmergedResult(agentId: string, hasWorktree: boolean, mergeFailure: str
 ${agentOutput}`, success: false, opId };
 }
 
-export function buildExecutionRules(platformLine: string, maxIterations: number, requiresWorktree: boolean): string {
+/** The rules a spawned worker reads ahead of its brief. Every line is true of
+ *  this run: what it says about tools is said only to a run that holds them,
+ *  and nothing is promised or limited that the loop does not do (worker parity
+ *  audit, 2026-12-13: a tool-call cap the loop never enforces, browser and
+ *  login rules for a worker with no browser, and "use python -c, not read"
+ *  for a read that pages a large file itself). */
+export function buildExecutionRules(platformLine: string, requiresWorktree: boolean, toolNames: ReadonlySet<string>): string {
+  const browser = toolNames.has("browser");
   return (
     `\n\nEXECUTION RULES:\n` +
     `- Platform: ${platformLine}\n` +
-    `- You have ~${Math.max(40, maxIterations)} tool calls max. Each should do real work.\n` +
+    // maxIterations is a checkpoint cadence, not a cap (canonical-loop/checkpoint-stop.ts):
+    // a run is stopped when it stops making progress, never by a count.
+    `- There is no limit on tool calls; a run that stops making progress is stopped. Make each call do real work.\n` +
     `- After every tool call, briefly check the result matched expectations. If not, change approach — don't repeat the same call.\n` +
     `- If a tool fails twice with the same args, switch tools or arguments.\n` +
     `- Before an approach that depends on this computer (a program you compile, a native package, admin rights, a toolchain, a device), check it is there and allowed first. When the machine blocks an approach, change the approach; don't look for a way past the block.\n` +
-    `- Browser work: navigate → snapshot → click/fill by ref. Use new_tab + switch_tab for multi-site goals. Never start at sso./auth./login. subdomains — go to the main domain.\n` +
-    `- Login safety: if Sign In doesn't advance on FIRST try, pause — don't retry (lockouts). Never read or output password field values.\n` +
-    `- Forms: emit multiple fill calls in one turn, then snapshot once. Don't re-observe between independent field fills.\n` +
-    (requiresWorktree ? `- Save results to workspace/ as you go. For large files use python -c one-liners, not read.\n` : `- Save exports/screenshots/notes to workspace/. Don't edit repo source.\n`) +
+    (browser
+      ? `- Browser work: navigate → snapshot → click/fill by ref. Use new_tab + switch_tab for multi-site goals. Never start at sso./auth./login. subdomains — go to the main domain.\n` +
+        `- Login safety: if Sign In doesn't advance on FIRST try, pause — don't retry (lockouts). Never read or output password field values.\n` +
+        `- Forms: emit multiple fill calls in one turn, then snapshot once. Don't re-observe between independent field fills.\n`
+      : "") +
+    (requiresWorktree ? "" : `- Save exports/screenshots/notes to workspace/. Don't edit repo source.\n`) +
     `- Final report: lead with the concrete outcome — what you did or found, and where — in the first sentence. Your parent surfaces only a short preview of your report, so a buried result reads as no result. Details and evidence after.\n` +
     // What this machine allows and has installed, and what it has blocked
     // before: a build worker plans around it instead of meeting it.
@@ -358,7 +369,7 @@ export function registerHandlerEvents(deps: {
           ? "Windows with Git Bash. bash runs POSIX sh — use POSIX syntax, forward-slash paths (C:/Users/...), and quote any path containing spaces."
           : "Windows. bash runs PowerShell — use PowerShell syntax (Get-ChildItem, Select-Object) and Windows paths.";
       }
-      const executionRules = buildExecutionRules(platformLine, config.maxIterations, !!(workspace.worktree || workspace.workRoot));
+      const executionRules = buildExecutionRules(platformLine, !!(workspace.worktree || workspace.workRoot), new Set(spawnedTools.map((t) => t.name)));
       // No wall clock: a timer ended working agents as surely as stuck ones
       // (a feature-sized task cut off mid-exploration with nothing written).
       // A spawned agent runs until done; the loop finds a stuck one by its

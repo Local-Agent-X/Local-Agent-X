@@ -183,10 +183,12 @@ const SCENARIO_FIX_DISCIPLINE_BLOCK =
 export const SKEPTIC_PROBE_DIR = ".skeptic";
 
 // How a reviewer reaches the app while it runs. A server it backgrounds from
-// the shell is not one LAX knows it started, and `curl` is refused outright.
+// the shell is not one LAX knows it started. A shell client may reach the
+// port the app listens on, as http_request may (security/layer/
+// shell-loopback-clients.ts); any other host stays refused.
 const RUNNING_APP_LINE =
   `- To try the running app: start it with \`process_start\`, wait for \`process_status\` to show it listening, ` +
-  `then ask it with \`http_request\`. \`curl\` from the shell is refused. Stop it with \`process_kill\` when you are done.\n`;
+  `then ask it with \`http_request\`, or with \`curl\` to that local port. Stop it with \`process_kill\` when you are done.\n`;
 
 // The /greenfield skill's skeptic (references/autonomous.md, section 6): a
 // model is a poor critic of its own work, so this one attacks the change with

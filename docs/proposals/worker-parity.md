@@ -242,8 +242,13 @@ involved.
    advance (2026-12-11). The store is written atomically under a lock the
    server and the worker process both take, and a store that does not parse
    is reported and left as it is, never read as empty and saved over.
-3. **Wrong rule lines** (3): the per-kind rules in `buildExecutionRules`
-   and the build reviewers' curl line, ahead of the full brief.
+3. **Wrong rule lines** (3). Done 2026-12-13. `buildExecutionRules` takes
+   the run's tools and says only what is true of it: no tool-call cap (the
+   count was a checkpoint cadence the loop never enforced), browser, login
+   and form rules only to a run holding the browser, and no "python -c, not
+   read" or "save to workspace/" for a run with a work root. The build
+   reviewers are told a shell `curl` may reach the app's local port, which
+   is what the shell rule allows; a test pins that line to the rule.
 4. **Every way out names a held tool** (7): one resolver builds a refusal's
    way out from the run's tools, for every guard, checked over every role,
    lane, job and template.

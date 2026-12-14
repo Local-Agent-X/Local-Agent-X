@@ -10,8 +10,8 @@ import { targetPinForModelOverride } from "../agent-request/target-pin.js";
 // further. These tests pin the worker-side execution rules to that contract.
 describe("buildExecutionRules", () => {
   const variants = [
-    { name: "worktree worker", rules: buildExecutionRules("Linux/macOS. bash runs /bin/bash.", 60, true) },
-    { name: "workspace worker", rules: buildExecutionRules("Linux/macOS. bash runs /bin/bash.", 60, false) },
+    { name: "worktree worker", rules: buildExecutionRules("Linux/macOS. bash runs /bin/bash.", true, new Set(["read", "bash"])) },
+    { name: "workspace worker", rules: buildExecutionRules("Linux/macOS. bash runs /bin/bash.", false, new Set(["read", "browser"])) },
   ];
 
   for (const { name, rules } of variants) {
@@ -31,13 +31,25 @@ describe("buildExecutionRules", () => {
     });
   }
 
-  it("floors the tool-call budget at 40", () => {
-    expect(buildExecutionRules("x", 5, false)).toContain("~40 tool calls max");
-    expect(buildExecutionRules("x", 120, false)).toContain("~120 tool calls max");
+  // Every line is true of the run that reads it (worker parity audit, 2026-12-13).
+  it("promises no tool-call cap: the loop stops a run on progress, never on a count", () => {
+    for (const { rules } of variants) {
+      expect(rules).not.toMatch(/tool calls max/);
+      expect(rules).toContain("There is no limit on tool calls");
+    }
   });
 
-  it("worktree variant keeps save-as-you-go; workspace variant forbids repo-source edits", () => {
-    expect(variants[0].rules).toContain("Save results to workspace/ as you go");
+  it("gives browser and login rules only to a run that holds the browser", () => {
+    const withBrowser = buildExecutionRules("x", false, new Set(["browser"]));
+    const without = buildExecutionRules("x", true, new Set(["read", "bash", "edit"]));
+    for (const line of ["Browser work:", "Login safety:", "Forms:"]) {
+      expect(withBrowser).toContain(line);
+      expect(without).not.toContain(line);
+    }
+  });
+
+  it("never sends a worktree run to python -c instead of read, or to workspace/ instead of its work root", () => {
+    expect(variants[0].rules).not.toMatch(/python -c|Save results to workspace/);
     expect(variants[1].rules).toContain("Don't edit repo source.");
   });
 });

@@ -421,6 +421,59 @@ undo: reverting the mirror would not take the files back out.
     local runtime caps reasoning tokens. A chunk review whose judgment
     gave no answer says so on the chunk's record.
 
+16. **Hybrid build mode** (owner's design, 2026-12-14; not started). One
+    build system that knows where each job runs, never a second one.
+    - At build start the owner picks the boss model and the worker model
+      for the project (e.g. Opus boss, local workers); the choice is kept
+      with the project until changed, and a change applies from the next
+      chunk. A paused build resumes with the same choice.
+    - Cloud jobs run side by side. Local jobs queue for the GPU, one at a
+      time, or two when the card has room for two slots of the loaded
+      model, on one loaded model so nothing unloads.
+    - The owner's chat during a build gets its own Ollama slot when the card
+      has room for a second context, else goes next in line; the build
+      starts no new worker call while chat waits, chat says it is waiting,
+      and a worker's call is never cut (owner, 2026-12-14). LAX checks the
+      room itself (context-sizing's KV bytes per token for both contexts,
+      plus other programs on the card), never the owner. Ollama's slot
+      count is fixed when it starts (`OLLAMA_NUM_PARALLEL`) and LAX does not
+      start it: LAX reads what it runs with, and when a second slot would
+      fit says so once with the one setting to change; restarting Ollama
+      itself only on the owner's yes.
+    - In hybrid the judgments (advisor, chunk review, scenario judge, step
+      planner) go to the cloud boss, never the GPU. A cloud outage pauses
+      the build and says so; nothing falls back silently.
+    - The local model stays loaded (keep_alive held) only while a build is
+      running, and is let go when it ends, pauses or halts. Chat keeps
+      today's idle timer.
+    - Context: LAX sets num_ctx on both paths. The chat/worker path finds a
+      silently truncated prompt after the fact only when the window was
+      measured; the one-shot path (judgments) loads at 16,384 tokens or the
+      chat's size and never checks the fit. Both check the prompt against
+      the loaded window before sending, and a prompt that does not fit is
+      refused with the reason, never cut.
+    - Local workers get a smaller kit, chosen from the cross-provider eval;
+      read, edit, write and the shell are never dropped.
+    - A chunk a local worker failed twice goes to a cloud worker only when
+      the owner turned that on for the project (off by default).
+    - A private session is a hard line on model calls only: no cloud model
+      call, ever, at every place a model call picks its provider; no
+      fallback, no cloud judgment; if local cannot do it the build stops and
+      says so. Web search, http, the browser and other tools stay available
+      (owner, 2026-12-14: the point is not sending data to AI companies).
+      The machine-wide strict local-only setting (`localOnlyMode`) is
+      broader (it also blocks web access, sync, the phone relay) and stays
+      as it is. The private line also covers Ollama cloud models (they look
+      local), a "local" endpoint on another machine, and work that resumes
+      after a restart (the flag is kept with the session and the build).
+    - Hybrid says plainly, at build start, what the boss sees: the spec,
+      the plan, worker reports, changed code (chunk review) and screenshots
+      (scenario judge).
+    - Hybrid joins the cross-provider eval: all-Opus, Opus boss with local
+      workers, and all-local, on the same project and held-out scenarios
+      (scenarios passed, time, cloud tokens).
+    - No spend cap (owner, 2026-12-14): stuck-worker detection covers it.
+
 ## Owner decisions
 
 - Whether a code worker gets the browser, and which profile: the signed-in

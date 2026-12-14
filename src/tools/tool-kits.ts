@@ -85,21 +85,35 @@ export const CODE_SESSION_KIT: ToolSelection = {
   },
 };
 
-/** The tools a run with the shell is sent to by the shell's own refusals: a
- *  `rm` of a file the run made is refused with "use delete_file"
- *  (security/layer/shell-path-guard.ts), and a command past the bash timeout
- *  with "use process_start". A run without them was told to use a tool it did
- *  not have, so it left its probes behind and could not run a full test suite:
- *  four spawned coders on 2026-12-11 each asked the user to delete their
- *  scratch files by hand, and one gave up on its suite after the bash timeout.
- *  Applied to every agent run where its tools are settled (agents/invoke.ts),
- *  so a saved or user-made template that predates a kit gets them too. */
-export function withShellCompanions(tools: readonly string[]): string[] {
+/** The tools a run's own refusals send it to, within the families it already
+ *  uses: the shell's refusals name the process tools (a command past the bash
+ *  timeout: "use process_start"), and to a run that writes, delete_file (an
+ *  `rm` of a file it made, security/layer/shell-path-guard.ts); to a run that
+ *  edits, the edit family (a refused in-place shell edit, `sed -i`, names
+ *  bulk_replace, and edit's own errors name edit_lines and multi_edit). A run
+ *  without them was told to use a tool it did not have: four spawned coders
+ *  on 2026-12-11 asked the user to delete their scratch files by hand, one
+ *  gave up on its suite after the bash timeout, and a worker refused a
+ *  `sed -i` on 2026-12-12 was pointed at a bulk_replace it lacked.
+ *
+ *  Never wider than the run: nothing is added that reaches farther than the
+ *  tools it holds. The shell's network refusal names http_request, and that
+ *  stays out: adding it would give a run web access it was not given.
+ *  Applied where every bounded run's tools are settled (agents/invoke.ts:
+ *  spawned agents, worker kinds, the build's roles, templates); an unbounded
+ *  run loads a named tool on its first call (canonical-loop/tool-augmentation.ts). */
+export function withWayOutTools(tools: readonly string[]): string[] {
   const has = new Set(tools);
-  if (!toolsTagged("shell").some((name) => has.has(name))) return [...tools];
-  const writes = toolsTagged("file-write", "file-edit").some((name) => has.has(name));
-  const companions = [...toolsTagged("process"), ...(writes ? toolsTagged("file-delete") : [])];
-  return [...tools, ...companions.filter((name) => !has.has(name))];
+  const holds = (...tags: ToolTag[]) => toolsTagged(...tags).some((name) => has.has(name));
+  const shell = holds("shell");
+  const writes = holds("file-write", "file-edit");
+  const edits = holds("file-edit");
+  const wayOuts = [
+    ...(shell ? toolsTagged("process") : []),
+    ...(shell && writes ? toolsTagged("file-delete") : []),
+    ...(edits ? toolsTagged("file-edit-variant") : []),
+  ];
+  return [...tools, ...wayOuts.filter((name, i) => !has.has(name) && wayOuts.indexOf(name) === i)];
 }
 
 /** The kinds of job the harness hands a worker it starts itself

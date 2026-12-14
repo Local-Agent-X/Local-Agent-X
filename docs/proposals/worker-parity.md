@@ -249,9 +249,21 @@ involved.
    read" or "save to workspace/" for a run with a work root. The build
    reviewers are told a shell `curl` may reach the app's local port, which
    is what the shell rule allows; a test pins that line to the rule.
-4. **Every way out names a held tool** (7): one resolver builds a refusal's
-   way out from the run's tools, for every guard, checked over every role,
-   lane, job and template.
+4. **Every way out names a held tool** (7). Done 2026-12-13, smaller than
+   planned: the seam existed. Every refused result is already checked against
+   what the run can call (`canonical-loop/unavailable-tool-hint.ts`), and an
+   unbounded run loads a named tool on its first call; since the 12-11 shell
+   fix only two misses remained, both from bounded runs (spawned agents, the
+   one kind that cannot load by name). `withWayOutTools` (`tool-kits.ts`)
+   adds what a run's refusals name, within the families it already uses
+   (shell: process tools; writing: delete_file; editing: the edit family,
+   the bulk_replace a refused `sed -i` names) and never wider:
+   `http_request`, named by the shell's network refusal, stays out, since it
+   would give a run web access it was not given. Applied in `agents/invoke.ts`,
+   where every bounded run's tools settle; the publish reviewer, the other
+   bounded run, reads only and gets none. The check reads only the harness's
+   own words: a failed command's output that quotes a tool name is not
+   advice.
 5. **Who pays for a fault** (13, 18, 25-28): the failure taxonomy; a
    harness or machine fault never spends a worker's fix round or reads as
    its failure. Ahead of chunk 7, whose evidence the 429s pollute today.

@@ -33,8 +33,9 @@ import { enqueueBridgeMedia } from "../bridge-media-queue.js";
 import { createLogger } from "../logger.js";
 import type { CallContext } from "../tool-execution/context.js";
 import { augmentByName, augmentFromToolSearch, canCallByName } from "./tool-augmentation.js";
+import { policyRowOf } from "../tool-registry.js";
 import { rememberSessionTools } from "../agent-request/prepare-request/session-tool-memory.js";
-import { noteUnavailableTools } from "./unavailable-tool-hint.js";
+import { noteUnavailableTools, resultCarriesAdvice } from "./unavailable-tool-hint.js";
 import { elapsedMs, monotonicNow } from "./elapsed.js";
 
 const logger = createLogger("canonical-loop.chat-tool-dispatcher");
@@ -306,9 +307,9 @@ function shapeCallResult(
     envelopeStatusToDispatchStatus(toolMessageStatus(toolMsg));
   // A refusal's advice, checked against the tools this run can call
   // (unavailable-tool-hint.ts): "use delete_file" to a worker without it fails twice.
-  const content = canonicalStatus === "ok"
-    ? rendered
-    : noteUnavailableTools(rendered, (n) => unifiedRegistry.get(n) !== undefined, (n) => canCallByName(n, opts.opId, toolMap, opts.callContext));
+  const content = resultCarriesAdvice(policyRowOf(call.tool)?.output !== undefined, canonicalStatus)
+    ? noteUnavailableTools(rendered, (n) => unifiedRegistry.get(n) !== undefined, (n) => canCallByName(n, opts.opId, toolMap, opts.callContext))
+    : rendered;
 
   // Video/large media rides a file path on the tool message. Carry it onto
   // the result envelope so bridge handlers can forward the file — same

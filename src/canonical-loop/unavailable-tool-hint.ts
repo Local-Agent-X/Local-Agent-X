@@ -36,3 +36,14 @@ export function noteUnavailableTools(
   if (missing.length === 0) return text;
   return `${text}\nNot available in this run: ${missing.join(", ")}. That advice won't work here: find another way, or tell the user what you couldn't do.`;
 }
+
+/** Whether a result is the harness's own words, whose advice to use a tool is
+ *  checked: a refusal, a declined or timed-out call, or a failure a tool's own
+ *  code wrote. A failed tool whose result carries content (its row's `output`:
+ *  command output, a page, a file, mail) is that content, not advice: a failed
+ *  `node -e` quoting code that named clipboard_write was told "Not available
+ *  in this run: clipboard_write" (2026-12-13). */
+export function resultCarriesAdvice(resultIsContent: boolean, status: string): boolean {
+  if (status === "ok") return false;
+  return status !== "error" || !resultIsContent;
+}

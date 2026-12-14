@@ -310,6 +310,8 @@ export function endChatModelResidency(): void {
   if (!heldChat) return;
   const { base, model } = heldChat;
   releaseChatModelResidency();
+  // A running build is using it: chat lets go, the build's hold keeps it.
+  if (buildHoldsModel(base, model)) return;
   invalidateResidencyCache(base);
   void fetch(`${base}/api/generate`, {
     method: "POST",
@@ -387,4 +389,74 @@ export function warmModel(
   })();
   inflightWarms.set(key, run);
   return run;
+}
+
+// ── Holding a build's local models ──
+//
+// A build holds the local models it uses from its start until it ends,
+// pauses, halts or crashes (owner, 2026-12-14: only a long build keeps a
+// model past the usual timer; a chat question left alone unloads as now).
+// Both runtimes restart their idle timer on every request, so the hold is a
+// re-touch every BUILD_HOLD_REUP_MS: an empty /api/generate on Ollama (loads
+// or renews, no generation), a one-token request on an OpenAI-compatible
+// runtime. LM Studio fixes a model's ttl when a request loads it and never
+// lengthens it later, and a request's ttl does not touch a model the user
+// loaded (measured 2026-12-14), so a ttl could not hold a model and hand it
+// back; the re-touch does, and stops with the last build. A model the user
+// loaded in LM Studio has no timer to renew and is never loaded or unloaded
+// here. Servers that keep a model for their whole life (llama.cpp, vLLM)
+// take the re-touch as one cheap request.
+
+/** Under Ollama's MODEL_KEEP_ALIVE and LM Studio's shortest usual TTL. */
+export const BUILD_HOLD_REUP_MS = 4 * 60_000;
+
+export interface HeldLocalModel { kind: "ollama" | "openai-compat"; base: string; chatBaseUrl: string; model: string }
+
+const runningBuilds = new Set<string>();
+const buildModels = new Map<string, HeldLocalModel>();
+let buildHoldTimer: ReturnType<typeof setInterval> | null = null;
+
+/** A build started: the local models it uses stay loaded until it ends. */
+export function beginBuildHold(buildId: string): void {
+  runningBuilds.add(buildId);
+}
+
+/** A build ended, paused, halted or crashed. With no build left the
+ *  re-touch stops and each model goes back to its runtime's timer. */
+export function endBuildHold(buildId: string): void {
+  runningBuilds.delete(buildId);
+  if (runningBuilds.size) return;
+  if (buildHoldTimer) clearInterval(buildHoldTimer);
+  buildHoldTimer = null;
+  buildModels.clear();
+}
+
+/** A local model is about to be called. While a build runs it is held. */
+export function noteLocalModelInUse(target: HeldLocalModel): void {
+  if (!runningBuilds.size) return;
+  const t = { ...target, base: target.base.replace(/\/+$/, ""), chatBaseUrl: target.chatBaseUrl.replace(/\/+$/, "") };
+  buildModels.set(`${t.base}|${t.model}`, t);
+  if (buildHoldTimer) return;
+  buildHoldTimer = setInterval(() => { for (const m of buildModels.values()) void touchHeldModel(m); }, BUILD_HOLD_REUP_MS);
+  buildHoldTimer.unref?.();
+}
+
+/** True while a running build holds `model` at `base`. */
+export function buildHoldsModel(base: string, model: string): boolean {
+  return buildModels.has(`${base.replace(/\/+$/, "")}|${model}`);
+}
+
+async function touchHeldModel(m: HeldLocalModel): Promise<void> {
+  if (m.kind === "ollama") return warmModel(m.base, m.model);
+  try {
+    const res = await fetch(`${m.chatBaseUrl}/chat/completions`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ model: m.model, messages: [{ role: "user", content: "." }], max_tokens: 1, temperature: 0 }),
+      signal: AbortSignal.timeout(WARM_TIMEOUT_MS),
+    });
+    logger.debug(res.ok ? `build hold renewed (model=${m.model})` : `build hold renew failed: HTTP ${res.status} (model=${m.model})`);
+  } catch (err) {
+    logger.debug(`build hold renew failed (model=${m.model}): ${err instanceof Error ? err.message : String(err)}`);
+  }
 }

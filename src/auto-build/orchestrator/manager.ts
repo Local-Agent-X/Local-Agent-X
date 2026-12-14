@@ -21,6 +21,7 @@
  * different control plane.
  */
 
+import { beginBuildHold, endBuildHold } from "../../local-runtimes/residency.js";
 import { nameFinishFixes } from "../finish-gates/fix-chunk.js";
 import { randomBytes } from "node:crypto";
 import { basename } from "node:path";
@@ -255,6 +256,9 @@ export function startOrchestration(opts: StartOrchestrationOptions): StartOrches
 }
 
 async function runOrchestrationLoop(orch: ActiveOrchestration, opts: StartOrchestrationOptions): Promise<void> {
+  // The local models this build calls stay loaded until it ends, pauses,
+  // halts or crashes, and then go back to their runtime's timer (residency.ts).
+  beginBuildHold(orch.opId);
   try {
     const result: LoopResult = await runBuildLoop({
       projectDir: opts.projectDir,
@@ -290,6 +294,7 @@ async function runOrchestrationLoop(orch: ActiveOrchestration, opts: StartOrches
     if (orch.stop) await endStoppedRun(orch, orch.stop);
     else onLoopCrash(orch, e as Error);
   } finally {
+    endBuildHold(orch.opId);
     active.delete(orch.opId);
     forgetWorkStarter(orch.opId);
   }

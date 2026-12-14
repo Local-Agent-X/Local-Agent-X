@@ -31,7 +31,7 @@ const SENDS: Record<string, string> = {
 const NO_CHAT_CONTENT: Record<string, string> = {
   "src/embedding-providers/helpers.ts": "the retrying fetch the cloud embedding providers share; the guard wraps every provider (local-only-guard.ts)",
   "src/embedding-providers/ollama.ts": "embeddings, under the same guard; its own loopback check is for strict local-only mode",
-  "src/local-runtimes/residency.ts": "loads or unloads a local model with an empty prompt",
+  "src/local-runtimes/residency.ts": "loads, unloads or renews a local model (an empty prompt, or one token while a build holds it)",
   "src/local-runtimes/certification-transport.ts": "certifies a local runtime with fixed test prompts",
   "src/local-runtimes/context-sizing.ts": "reads a local model's context size",
   "src/local-runtimes/ollama-probe.ts": "probes the local Ollama",

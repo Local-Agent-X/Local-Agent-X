@@ -446,6 +446,12 @@ undo: reverting the mirror would not take the files back out.
     - The local model stays loaded (keep_alive held) only while a build is
       running, and is let go when it ends, pauses or halts. Chat keeps
       today's idle timer.
+      Done 2026-12-14 (16c): `residency.ts` holds the local models a
+      running build calls (noted where a turn resolves its local target),
+      re-touching each every 4 minutes on its own wire, an empty
+      /api/generate on Ollama and a one-token request on LM Studio, until
+      the last build's loop ends (pause, halt and crash included). A chat
+      model switch no longer unloads a model a build is using.
     - Context: LAX sets num_ctx on both paths. The chat/worker path finds a
       silently truncated prompt after the fact only when the window was
       measured; the one-shot path (judgments) loads at 16,384 tokens or the

@@ -15,7 +15,9 @@ const holdChatModelResidency = vi.fn((..._args: unknown[]) => { calls.push("hold
 
 vi.mock("../../../local-runtimes/residency.js", () => ({
   holdChatModelResidency: (...args: unknown[]) => holdChatModelResidency(...args),
+  noteLocalModelInUse: (...args: unknown[]) => noteLocalModelInUse(...args),
 }));
+const noteLocalModelInUse = vi.fn();
 
 const runtimeForModel: { value: unknown } = { value: null };
 // The window settle (local-runtimes/window-settle.ts, tested there) is what
@@ -38,6 +40,7 @@ vi.mock("../../../config.js", () => ({
 
 beforeEach(() => {
   holdChatModelResidency.mockClear();
+  noteLocalModelInUse.mockClear();
   settleLocalModelWindow.mockClear();
   calls.length = 0;
   runtimeForModel.value = null;
@@ -76,6 +79,10 @@ describe("resolve-target chat residency", () => {
     expect(target?.baseURL).toBe("http://127.0.0.1:1234/v1");
     expect(holdChatModelResidency).not.toHaveBeenCalled();
     expect(settleLocalModelWindow).toHaveBeenCalledWith("some-lmstudio-model");
+    // A running build still keeps it loaded, on its own wire (residency.ts).
+    expect(noteLocalModelInUse).toHaveBeenCalledWith({
+      kind: "openai-compat", base: "http://127.0.0.1:1234", chatBaseUrl: "http://127.0.0.1:1234/v1", model: "some-lmstudio-model",
+    });
   });
 
   it("holds via config.ollamaUrl on the pre-seam fallback path", async () => {

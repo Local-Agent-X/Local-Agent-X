@@ -61,6 +61,9 @@ export async function resolveOpenAICompatTarget(
     // has usually settled it already; a repeat answers from memory.
     const rt = await settleLocalModelWindow(model);
     if (rt) {
+      // A running build keeps the local models it calls loaded (residency.ts).
+      const { noteLocalModelInUse } = await import("../../../local-runtimes/residency.js");
+      noteLocalModelInUse({ kind: rt.kind, base: rt.endpoint.baseUrl, chatBaseUrl: rt.chatBaseUrl, model });
       if (rt.kind === "ollama") {
         // The decided context, but smaller while other programs (a voice
         // engine) hold more VRAM than that decision left room for, so it does
@@ -95,8 +98,9 @@ export async function resolveOpenAICompatTarget(
   if (provider === "local" && model) {
     // Pre-seam fallback is config.ollamaUrl — Ollama-native by definition,
     // so it gets the same residency hold as the discovered-runtime path.
-    const { holdChatModelResidency } = await import("../../../local-runtimes/residency.js");
+    const { holdChatModelResidency, noteLocalModelInUse } = await import("../../../local-runtimes/residency.js");
     holdChatModelResidency(getRuntimeConfig().ollamaUrl, model);
+    noteLocalModelInUse({ kind: "ollama", base: getRuntimeConfig().ollamaUrl, chatBaseUrl: baseURL, model });
     const { getLocalModelCapabilityProfile } = await import("../../../local-runtimes/index.js");
     return { baseURL, apiKey, modelProfile: getLocalModelCapabilityProfile(baseURL, model) };
   }

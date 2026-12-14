@@ -23,7 +23,8 @@ import { createLogger } from "../logger.js";
 import { getRuntimeConfig } from "../config.js";
 import { clearSessionProfile } from "../autonomy/profile-store.js";
 import { setSessionProject } from "../session/project.js";
-import { registerChildSessionOwner, clearSessionOwner } from "../browser/session-owner-registry.js";
+import { registerChildSessionOwner, registerSessionOwner, clearSessionOwner } from "../browser/session-owner-registry.js";
+import { endWorkerRunBrowser, workerRunBrowserProfile } from "../browser/worker-run-browser.js";
 import { inheritSessionLineage } from "../canonical-loop/index.js";
 import { AgentWorkspaceError, provisionAgentWorkspace, releaseAgentWorkspace, type AgentWorkspace } from "../agency/agent-workspace.js";
 import { installWorktreeDependencies } from "../agency/worktree-deps.js";
@@ -267,8 +268,24 @@ function heldInSession<T extends { name: string }>(sessionId: string, tools: T[]
   return tools.filter((tool) => !hiddenForSession(tool.name, sessionId));
 }
 
-function adoptChildRunSession(runSessionId: string, parentSessionId: string | undefined, agentId: string): void {
+/**
+ * A worker run (a worker kind's, a build's) browses on a fresh profile of its
+ * own with its own tabs, wiped when it ends (worker-run-browser.ts), never on
+ * the owner's signed-in browser it used to inherit from the chat that spawned
+ * it. Any other run carries its parent's, as before.
+ */
+/** What a run's session leaves when the run ends. Its per-session state goes
+ *  only for the auto-minted per-run session: an explicit req.sessionId is a
+ *  shared/borrowed session whose lifecycle the caller owns, and its browser is
+ *  never swapped for a worker run's either. */
+function endRunSession(runSessionId: string, req: { sessionId?: string; jobRun?: boolean }): void {
+  if (!req.sessionId) { clearSessionProfile(runSessionId); clearSessionOwner(runSessionId); setSessionProject(runSessionId, null); }
+  if (req.jobRun && !req.sessionId) endWorkerRunBrowser(runSessionId);
+}
+
+function adoptChildRunSession(runSessionId: string, parentSessionId: string | undefined, agentId: string, jobRun: boolean | undefined): void {
   registerChildSessionOwner(runSessionId, parentSessionId, { agentId });
+  if (jobRun) registerSessionOwner(runSessionId, { browserSessionId: runSessionId, browserProfile: workerRunBrowserProfile(runSessionId) });
   inheritSessionLineage(runSessionId, parentSessionId);
 }
 
@@ -304,7 +321,7 @@ export function registerHandlerEvents(deps: {
     const { agentId, task, systemPrompt, role, parentSessionId, templateId, tools: invocationTools, modelOverride, reasoningEffort } = req;
     logger.info(`[handler] Agent ${agentId} (${role}) starting: ${task.slice(0, 80)}...`);
     const runSessionId = req.sessionId ?? `agent-${agentId}`;
-    adoptChildRunSession(runSessionId, parentSessionId, templateId ?? agentId);
+    adoptChildRunSession(runSessionId, parentSessionId, templateId ?? agentId, req.jobRun && !req.sessionId);
 
     const template = templateId ? agentTemplateStore.get(templateId) : null;
     const projectStore = ProjectStore.getInstance();
@@ -490,9 +507,8 @@ export function registerHandlerEvents(deps: {
     } finally {
       if (workspace) releaseAgentWorkspace(workspace, security, runSessionId);
       // Tear down any inherited per-session profile override (set at spawn in
-      // invoke.ts). Only for the auto-minted per-run session — an explicit
-      // req.sessionId is a shared/borrowed session whose lifecycle the caller owns.
-      if (!req.sessionId) { clearSessionProfile(runSessionId); clearSessionOwner(runSessionId); setSessionProject(runSessionId, null); }
+      // invoke.ts) and a worker run's browser.
+      endRunSession(runSessionId, req);
     }
   };
   registerAgentRunDriver(agentRunDriver);

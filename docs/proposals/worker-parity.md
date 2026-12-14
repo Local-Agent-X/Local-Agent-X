@@ -346,7 +346,13 @@ involved.
     (built, waiting on the owner: whether work no check verified lands in
     a folder with no tests), op lanes' read-only fence, parallel build
     writers, and a clean merge of parallel chunks that fails its tests.
-11. **Tools per kind** (9).
+11. **Tools per kind** (9). Partly done 2026-12-13: a code worker holds web search,
+    page reads and images, and loads the browser; a build's reviewers hold
+    the browser and images; every worker run (`jobRun`) browses as its own
+    session on a fresh profile of its own, wiped when it ends
+    (`browser/worker-run-browser.ts`, owner's ruling), never on the owner's
+    signed-in browser it used to inherit. Left: `op_submit_async` lanes'
+    shell and process tools, and `email_send` for an agent asked to send.
 12. **Worker-process events and relay** (23, 24): every event the caller
     gets in this process reaches it from the worker process; the relay
     failures are pinned.

@@ -44,7 +44,6 @@ const FOR_THE_USER: Readonly<Record<string, string>> = {
   connector_create: "connects an account for the user; a worker reports that it needs one",
   request_secret: "asks the user for a secret; a worker runs unattended and reports that it needs one",
   request_secrets: "asks the user for secrets; a worker runs unattended and reports that it needs them",
-  browser: "shows pages to the user; a worker checks a page with its tests, or a local server with the shell",
 };
 // A worker works in a worktree of its own, fenced to it, and the merge gate
 // checks the base out for it; a scratch checkout is the main chat's.
@@ -59,6 +58,7 @@ const DECLINED: Readonly<Record<"code" | "review", Readonly<Record<string, strin
     edit: "a reviewer changes nothing it reviews; a probe it wrote it rewrites with write",
     bulk_replace: "a reviewer changes nothing it reviews",
     http_request: "a reviewer judges the branch on this machine; a local server it reaches with the shell",
+    browser: "a spawned reviewer judges the diff and its tests; a build's reviewer, which checks a running UI, holds it (chunk-runner.ts)",
   },
 };
 

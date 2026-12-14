@@ -7,7 +7,8 @@
  * Chrome profile dir and the in-app partition. Both go, after every live
  * browser on the profile is closed. The user's signed-in profile is never
  * named here, and the dir must be exactly one entry under its kind's root
- * (browser-job-profiles, browser-agent-profiles) or nothing is removed.
+ * (browser-job-profiles, browser-agent-profiles, browser-run-profiles) or
+ * nothing is removed. A worker run's is cleared when the run ends.
  */
 
 import { rm } from "node:fs/promises";
@@ -26,7 +27,7 @@ export function clearJobBrowserProfile(jobId: string): Promise<void> {
 export async function clearOwnBrowserProfile(profile: OwnBrowserProfile): Promise<void> {
   const dir = ownBrowserProfileDir(profile);
   // An id that sanitizes to nothing names the root itself: every owner's profile.
-  const root = profile.kind === "job" ? join(getLaxDir(), "browser-job-profiles") : join(getLaxDir(), "browser-agent-profiles");
+  const root = join(getLaxDir(), `browser-${profile.kind}-profiles`);
   if (dirname(dir) !== root) {
     throw new Error(`Refusing to clear browser profile "${dir}": not one ${profile.kind}'s profile dir`);
   }

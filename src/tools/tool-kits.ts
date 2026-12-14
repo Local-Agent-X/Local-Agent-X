@@ -134,7 +134,7 @@ export interface WorkerKit {
  *  deliverable is, the phone a build is tested on, the API a build talks to.
  *  The build workers' reach (ops/tools/delegated-toolset.ts BUILD_REACH_TOOLS)
  *  is this set. */
-export const CODE_WORKER_REACH: readonly string[] = selectTools({ tags: ["office-doc", "device", "http-api"] });
+export const CODE_WORKER_REACH: readonly string[] = selectTools({ tags: ["office-doc", "device", "http-api", "web-browse"] });
 
 /** Each kind's kit. A kind with the shell holds every tool the shell's
  *  refusals name, or declares in worker-kits.test.ts why it does not. */
@@ -145,7 +145,10 @@ export const WORKER_KITS: Readonly<Record<WorkerKind, WorkerKit>> = {
   research: { tools: [...toolsTagged("file-read", "file-search", "web-search", "web-read", "image-view", "memory-search"), "write"], reach: toolsTagged("office-doc") },
   // The coding kit and the long-running commands a test suite or a dev server
   // needs: a full suite outlives the bash timeout, which sends it to process_start.
-  code: { tools: [...CODING_KIT, ...toolsTagged("process")], reach: CODE_WORKER_REACH },
+  // Looks things up and sees what it built, as Claude Code's workers do: web
+  // search, page reads and images held, the browser loadable, on a fresh
+  // profile of the run's own (browser/worker-run-browser.ts).
+  code: { tools: [...CODING_KIT, ...toolsTagged("process", "web-search", "web-read", "image-view")], reach: CODE_WORKER_REACH },
   // Shows a break with probes it may then remove, and runs the branch's suite.
   review: { tools: [...REVIEW_KIT, ...toolsTagged("file-delete", "process")], reach: [] },
   "read-only": { tools: toolsTagged("file-read", "file-search"), reach: [] },

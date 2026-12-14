@@ -35,12 +35,15 @@ export const DEFAULT_BROWSER_SESSION_ID = "default";
  * "job" is a scheduled job's own profile, one per job, persisted across its
  * runs, with none of the user's logins in it; "agent" is a personal agent's
  * own profile, one per agent, shared by its chat and its runs, likewise with
- * none of the user's logins. The cron runner registers a job's profile with
+ * none of the user's logins; "run" is one worker run's own (a worker kind's,
+ * a build's), fresh and signed out, wiped when the run ends (owner's ruling
+ * 2026-12-13: a worker browses, never on the user's sign-ins). The cron
+ * runner registers a job's profile with
  * its run session; a personal agent's is read from its binding
  * (session/agent-binding.ts); instance.ts applies either on both backends (the
  * in-app view's partition, the CDP arm's dedicated Chrome profile dir).
  */
-export type BrowserProfile = { kind: "signed-in" } | { kind: "job"; jobId: string } | { kind: "agent"; agentId: string };
+export type BrowserProfile = { kind: "signed-in" } | { kind: "job"; jobId: string } | { kind: "agent"; agentId: string } | { kind: "run"; runId: string };
 
 /** A profile of its own: a job's or a personal agent's, never the user's. */
 export type OwnBrowserProfile = Exclude<BrowserProfile, { kind: "signed-in" }>;
@@ -76,17 +79,31 @@ export function agentBrowserProfileDir(agentId: string): string {
   return join(getLaxDir(), "browser-agent-profiles", safeOwnerId(agentId));
 }
 
+/** A worker run's own profile, under the data dir like the others. */
+export function runBrowserProfileDir(runId: string): string {
+  return join(getLaxDir(), "browser-run-profiles", safeOwnerId(runId));
+}
+
+/** Each own profile's owner, by kind: its id and where its pair lives. */
+function ownerOf(profile: OwnBrowserProfile): { id: string; partition: string; dir: string } {
+  switch (profile.kind) {
+    case "job": return { id: profile.jobId, partition: jobBrowserPartition(profile.jobId), dir: jobBrowserProfileDir(profile.jobId) };
+    case "agent": return { id: profile.agentId, partition: agentBrowserPartition(profile.agentId), dir: agentBrowserProfileDir(profile.agentId) };
+    case "run": return { id: profile.runId, partition: `${BROWSER_PARTITION_PREFIX}run-${safeOwnerId(profile.runId)}`, dir: runBrowserProfileDir(profile.runId) };
+  }
+}
+
 /** One owner's profile, as a key: a job and an agent of the same id are two. */
 export function ownBrowserProfileKey(profile: OwnBrowserProfile): string {
-  return profile.kind === "job" ? `job:${profile.jobId}` : `agent:${profile.agentId}`;
+  return `${profile.kind}:${ownerOf(profile).id}`;
 }
 
 export function ownBrowserPartition(profile: OwnBrowserProfile): string {
-  return profile.kind === "job" ? jobBrowserPartition(profile.jobId) : agentBrowserPartition(profile.agentId);
+  return ownerOf(profile).partition;
 }
 
 export function ownBrowserProfileDir(profile: OwnBrowserProfile): string {
-  return profile.kind === "job" ? jobBrowserProfileDir(profile.jobId) : agentBrowserProfileDir(profile.agentId);
+  return ownerOf(profile).dir;
 }
 
 let jobExists: (jobId: string) => boolean = () => true;
@@ -126,7 +143,7 @@ export class BrowserProfileShutError extends Error {
   constructor(profile: OwnBrowserProfile) {
     super(profile.kind === "job"
       ? `The browser profile of scheduled job ${profile.jobId} is shut: the job was deleted, or its sign-ins are being cleared`
-      : "This agent's browser is shut for a moment: its sign-ins are being cleared");
+      : profile.kind === "run" ? "This run's browser is shut: the run has ended" : "This agent's browser is shut for a moment: its sign-ins are being cleared");
     this.name = "BrowserProfileShutError";
   }
 }

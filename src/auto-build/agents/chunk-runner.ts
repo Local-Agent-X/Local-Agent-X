@@ -25,6 +25,7 @@
  * stdout is now the agent's final result message.
  */
 
+import { toolsTagged } from "../../tool-registry.js";
 import { killSessionsStartedBy } from "../../tools/process-session.js";
 import type { ChatCompletionMessageParam } from "openai/resources/chat/completions.js";
 import { invokeDefinition, takeRunTranscript } from "../../agents/invoke.js";
@@ -275,7 +276,9 @@ const BUILDER_REACH: string[] = [...BUILDER_KIT, ...RUN_AND_ASK, ...selectTools(
 
 /** What a reviewer starts with beside its verdict. No tool_search: its kit is
  *  its whole surface. */
-const REVIEWER_REACH: string[] = [...REVIEW_KIT, ...RUN_AND_ASK];
+// A reviewer sees the UI it reviews: the browser, on the run's own fresh
+// profile (browser/worker-run-browser.ts), and the screenshots it takes.
+const REVIEWER_REACH: string[] = [...REVIEW_KIT, ...RUN_AND_ASK, ...toolsTagged("web-browse", "image-view")];
 
 const ROLE_SPECS: Record<ChunkAgentRole, RoleSpec> = {
   "chunk-runner-trunk": {

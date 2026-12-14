@@ -82,7 +82,7 @@ describe("clearJobBrowserProfile", () => {
     const dir = jobBrowserProfileDir("cron_a");
     seedProfile(dir);
     vi.mocked(closeOwnProfileBrowsers).mockImplementationOnce(async (profile) => {
-      calls.order.push(`close:${profile.kind === "job" ? profile.jobId : profile.agentId}`);
+      calls.order.push(`close:${profile.kind === "job" ? profile.jobId : profile.kind === "agent" ? profile.agentId : profile.runId}`);
       // Still there: nothing was wiped while a browser could hold it open.
       expect(existsSync(join(dir, "Default", "Cookies"))).toBe(true);
     });
@@ -126,5 +126,30 @@ describe("clearJobBrowserProfile", () => {
     await expect(clearJobBrowserProfile("cron_a")).resolves.toBeUndefined();
     calls.partitionError = new Error("desktop refused the partition");
     await expect(clearJobBrowserProfile("cron_a")).rejects.toThrow("desktop refused the partition");
+  });
+});
+
+// A worker run browsed on the owner's signed-in browser, inherited from the
+// chat that spawned it (owner's ruling 2026-12-13: a fresh profile per run).
+describe("a worker run's browser", () => {
+  it("is its own session on a fresh profile, never the chat's, and is wiped when the run ends", async () => {
+    const { registerChildSessionOwner, registerSessionOwner, resolveBrowserProfile, resolveBrowserSessionId, ownBrowserProfileDir, clearSessionOwner } = await import("./session-owner-registry.js");
+    const { workerRunBrowserProfile } = await import("./worker-run-browser.js");
+    registerChildSessionOwner("agent-run-w1", "chat-1", { agentId: "kind-code" });
+    registerSessionOwner("agent-run-w1", { browserSessionId: "agent-run-w1", browserProfile: workerRunBrowserProfile("agent-run-w1") });
+    try {
+      expect(resolveBrowserSessionId("agent-run-w1")).toBe("agent-run-w1");
+      expect(resolveBrowserProfile("agent-run-w1")).toEqual({ kind: "run", runId: "agent-run-w1" });
+      expect(resolveBrowserProfile("chat-1")).toEqual({ kind: "signed-in" });
+      const dir = ownBrowserProfileDir({ kind: "run", runId: "agent-run-w1" });
+      expect(dir).toBe(join(getLaxDir(), "browser-run-profiles", "agent-run-w1"));
+      seedProfile(dir);
+      await clearOwnBrowserProfile({ kind: "run", runId: "agent-run-w1" });
+      expect(existsSync(dir)).toBe(false);
+      expect(existsSync(join(signedIn(), "Default", "Cookies"))).toBe(true);
+    } finally {
+      clearSessionOwner("agent-run-w1");
+      rmSync(join(getLaxDir(), "browser-run-profiles"), { recursive: true, force: true });
+    }
   });
 });

@@ -1,3 +1,4 @@
+import { forgetFolderLanding, landRunInFolder, landsUncheckedInFolder, uncheckedLandingNote } from "../agency/folder-repo.js";
 import { readFileSync, existsSync } from "node:fs";
 import { join } from "node:path";
 import { type AgentOptions } from "../providers/types.js";
@@ -108,7 +109,9 @@ async function mergeBackRunWork(agentId: string, label: string, gateIn?: CodeMer
     if (gate) {
       const { checkCodeMerge, keptRunOutcome } = await import("../agency/merge-review.js");
       const checked = await checkCodeMerge(agentId, { ...gate, task: label, review: getRuntimeConfig().workerCodeReview !== false });
-      if ("kept" in checked) {
+      // A plain folder's work that no check could settle lands, with a note (folder-repo.ts).
+      const landsUnchecked = "kept" in checked && landsUncheckedInFolder(agentId, checked.kept);
+      if ("kept" in checked && !landsUnchecked) {
         await cleanupWorktree(agentId); // not merged: the folder goes, the branch stays
         EventBus.getInstance().emit("handler:agent-output", { agentId, output: `[Kept on branch ${checked.kept.branch}, not merged: ${checked.kept.reason}]` });
         return keptRunOutcome(checked.kept); // failed only when a check faulted the work
@@ -117,7 +120,7 @@ async function mergeBackRunWork(agentId: string, label: string, gateIn?: CodeMer
       // since is merged in again, files the repo generates regenerated where
       // they alone conflict (agency/worktree-generated-merge.ts).
       const { settleGeneratedConflicts } = await import("../agency/worktree-generated-merge.js");
-      tested = checked.notes + await settleGeneratedConflicts(agentId, gate.opId, gate.signal);
+      tested = ("kept" in checked ? uncheckedLandingNote(checked.kept.reason) : checked.notes) + await settleGeneratedConflicts(agentId, gate.opId, gate.signal);
     }
     // A conflict goes back once to the worker that can settle it, and its
     // settled branch is checked again from the start (worker parity audit,
@@ -132,7 +135,11 @@ async function mergeBackRunWork(agentId: string, label: string, gateIn?: CodeMer
       ? (mergeResult.files > 0 ? `[Merged ${mergeResult.files} files back to main${mergeResult.overlapNote ?? ""}]` : "[No file changes]")
       : mergeResult.keptOnBranch ? `[Kept on branch ${mergeResult.keptOnBranch}: ${mergeResult.error}]` : `[Merge failed: ${mergeResult.error}]`;
     EventBus.getInstance().emit("handler:agent-output", { agentId, output: mergeMsg });
-    const undoable = mergeResult.landed ? await recordUndoableMerge(agentId, mergeResult.landed, label) : false;
+    // A folder run's merge is into its mirror: the folder gets the files, and
+    // reverting the mirror would not take them back out, so it offers no undo.
+    const folderNote = mergeResult.merged ? await landRunInFolder(agentId) : "";
+    if (folderNote) tested += folderNote;
+    const undoable = mergeResult.landed && !folderNote ? await recordUndoableMerge(agentId, mergeResult.landed, label) : false;
     if (mergeResult.keptOnBranch) return { mergeSuccess: true, mergeFailure, branchNote: `[${mergeResult.files} changed file(s), ${mergeResult.error}]\n\n` };
     return { mergeSuccess: mergeResult.merged || mergeResult.files === 0, mergeFailure, branchNote: mergeResult.merged ? tested + (undoable ? UNDO_NOTE : "") : "", ...(undoable ? { undoable: true } : {}) };
   } catch (e) {
@@ -278,7 +285,8 @@ function heldInSession<T extends { name: string }>(sessionId: string, tools: T[]
  *  only for the auto-minted per-run session: an explicit req.sessionId is a
  *  shared/borrowed session whose lifecycle the caller owns, and its browser is
  *  never swapped for a worker run's either. */
-function endRunSession(runSessionId: string, req: { sessionId?: string; jobRun?: boolean }): void {
+function endRunSession(runSessionId: string, agentId: string, req: { sessionId?: string; jobRun?: boolean }): void {
+  forgetFolderLanding(agentId);
   if (!req.sessionId) { clearSessionProfile(runSessionId); clearSessionOwner(runSessionId); setSessionProject(runSessionId, null); }
   if (req.jobRun && !req.sessionId) endWorkerRunBrowser(runSessionId);
 }
@@ -341,7 +349,7 @@ export function registerHandlerEvents(deps: {
     let workspace: AgentWorkspace | null = null;
     try {
       workspace = await provisionAgentWorkspace({
-        agentId, runSessionId, security, requiresWorktree, workDir: req.workDir, workRoot: req.workRoot, writesOnlyUnder: req.writesOnlyUnder, touches: req.touches, continueBranch: req.continueBranch,
+        agentId, runSessionId, security, requiresWorktree, workDir: req.workDir, workRoot: req.workRoot, writesOnlyUnder: req.writesOnlyUnder, touches: req.touches, continueBranch: req.continueBranch, mirrorFolder: req.mergeGate ? true : undefined,
       });
       workspace.promptBlock += await installWorktreeDependencies(workspace, runSessionId, signal);
       const { resolveProvider } = await import("../agent-request/index.js");
@@ -508,7 +516,7 @@ export function registerHandlerEvents(deps: {
       if (workspace) releaseAgentWorkspace(workspace, security, runSessionId);
       // Tear down any inherited per-session profile override (set at spawn in
       // invoke.ts) and a worker run's browser.
-      endRunSession(runSessionId, req);
+      endRunSession(runSessionId, agentId, req);
     }
   };
   registerAgentRunDriver(agentRunDriver);

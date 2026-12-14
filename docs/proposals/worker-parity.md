@@ -346,6 +346,14 @@ involved.
     (built, waiting on the owner: whether work no check verified lands in
     a folder with no tests), op lanes' read-only fence, parallel build
     writers, and a clean merge of parallel chunks that fails its tests.
+
+Done 2026-12-14 (gap 15, owner decision 5, "land it like claude code"): a
+code worker on a plain folder works in a worktree of a mirror repo of LAX's
+own (`agency/folder-repo.ts`), goes through the same review and tests, and
+its merged files are copied back, never over an edit the owner made
+meanwhile. Work no check could settle lands with a note saying so; work a
+check faulted stays on its branch in the mirror. A folder merge offers no
+undo: reverting the mirror would not take the files back out.
 11. **Tools per kind** (9). Partly done 2026-12-13: a code worker holds web search,
     page reads and images, and loads the browser; a build's reviewers hold
     the browser and images; every worker run (`jobRun`) browses as its own

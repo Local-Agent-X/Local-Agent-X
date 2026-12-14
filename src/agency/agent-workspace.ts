@@ -15,6 +15,7 @@
  * A folder that cannot be a work root, or a required worktree that cannot be
  * made, fails the spawn with the reason instead of starting a crippled agent.
  */
+import { folderRepoFor, noteFolderLanding } from "./folder-repo.js";
 import { projectAgentsMd } from "../context/project-agents-md.js";
 import { existsSync, mkdirSync, readdirSync, realpathSync, rmdirSync, statSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
@@ -143,6 +144,9 @@ interface ProvisionOpts {
    *  Live 2026-11-25/26: told "do not read anywhere else", a job refused the
    *  image its own task named and never tried the upload the gate allowed. */
   readsBeyondWorkRoot?: true;
+  /** A plain folder (not a repo) is worked on as a mirror repo of LAX's own,
+   *  whose merged work is copied back (folder-repo.ts): a merge-gated run's. */
+  mirrorFolder?: true;
   /** The workspace a scratch folder is made under (default: the configured one). */
   workspace?: string;
   /** Files or folders the run was started to change, relative to its work
@@ -210,6 +214,22 @@ function workRootPrompt(root: string, readsBeyond: boolean): string {
   return `\n\n--- WORK FOLDER ---\nYour work folder: ${root}\nRelative paths in file tools resolve against it. For bash, cd "${root}" first. Save the files you make here.\nFiles the task names outside this folder (an image to upload, a document to read) you open where they are: what you may reach is decided when you make the call, so make it instead of assuming the file is off limits.\n--- END WORK FOLDER ---\n`;
 }
 
+/** A code worker on a plain folder: a worktree of the folder's mirror. */
+async function provisionFolderMirror(agentId: string, runSessionId: string, security: SecurityLayer, folder: string): Promise<AgentWorkspace> {
+  const repo = await folderRepoFor(folder);
+  const worktree = await createWorktree(agentId, repo.repoRoot);
+  if (!worktree) throw new AgentWorkspaceError(await worktreeRefusal(repo.repoRoot));
+  noteFolderLanding(agentId, repo);
+  security.addAllowedPath(worktree.path, runSessionId);
+  security.fenceToWorktree(runSessionId, { worktree: worktree.path, repoRoot: resolve(worktree.repoRoot) });
+  setSessionWorkRoot(runSessionId, worktree.path);
+  return {
+    worktree,
+    workRoot: worktree.path,
+    promptBlock: `\n\n--- WORK FOLDER ---\nYou work in an isolated copy of ${folder.replace(/\\/g, "/")} on branch ${worktree.branch}: ${worktree.path.replace(/\\/g, "/")}\nRelative paths and bash start here; work only here, never in the original folder. Commit your changes on this branch; when you finish they are checked and copied into ${folder.replace(/\\/g, "/")}.\n--- END WORK FOLDER ---\n`,
+  };
+}
+
 async function provisionFolder(opts: ProvisionOpts): Promise<AgentWorkspace> {
   const { agentId, runSessionId, security } = opts;
   if (opts.workDir) {
@@ -228,6 +248,7 @@ async function provisionFolder(opts: ProvisionOpts): Promise<AgentWorkspace> {
         promptBlock: `\n\n--- WORK FOLDER ---\nYou work in an isolated git worktree of ${plan.repoRoot} on branch ${worktree.branch}: ${root.replace(/\\/g, "/")}\nRelative paths and bash start here. Commit your changes on this branch; they merge back into ${plan.repoRoot} when you finish.\n${carryOnNote(carry)}--- END WORK FOLDER ---\n`,
       };
     }
+    if (opts.mirrorFolder) return provisionFolderMirror(agentId, runSessionId, security, plan.path);
     anchor(security, runSessionId, plan.path);
     return {
       worktree: null,

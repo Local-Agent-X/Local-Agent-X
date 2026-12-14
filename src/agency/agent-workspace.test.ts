@@ -263,6 +263,26 @@ describe("provisionAgentWorkspace — a spawned agent can run commands where it 
     releaseAgentWorkspace(ws, sec, "agent-run-folder");
   });
 
+  // A code worker (merge-gated) edited a plain folder in place: no gate, no undo.
+  it("a merge-gated run on a plain folder works in a worktree of its mirror, never the folder", async () => {
+    const dir = join(BASE, "plain-mirrored");
+    mkdirSync(dir);
+    writeFileSync(join(dir, "index.html"), "<p>hi</p>");
+    const sec = new SecurityLayer(roots.workspace, "common");
+    const agentId = `ws-test-mirror-${randomBytes(4).toString("hex")}`;
+    const ws = await provisionAgentWorkspace({ agentId, runSessionId: "agent-run-mirror", security: sec, requiresWorktree: false, workDir: dir, mirrorFolder: true });
+    try {
+      expect(ws.worktree).not.toBeNull();
+      expect(ws.workRoot).toBe(ws.worktree!.path);
+      expect(existsSync(join(ws.workRoot!, "index.html"))).toBe(true);
+      expect(existsSync(join(dir, ".git"))).toBe(false);
+      expect(ws.promptBlock).toContain("isolated copy of");
+    } finally {
+      releaseAgentWorkspace(ws, sec, "agent-run-mirror");
+      await cleanupWorktree(agentId);
+    }
+  });
+
   it("no folder named: a scratch folder of the run's own, where bash runs; removed when left empty, kept when written to", async () => {
     const sec = new SecurityLayer(roots.workspace, "common");
     const session = "agent-run-scratch";

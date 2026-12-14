@@ -12,9 +12,11 @@ differs, this file wins.
    and only when the user has turned developer mode on. With it off, say what
    change is needed. Never write the install outside `workspace/` any other
    way.
-3. **External websites**: the `browser` tool, never raw fetches, so the user
-   can watch and the session stays logged in. `web_fetch` / `web_search` are
-   for reading public pages.
+3. **External websites and services**: a site the user signs in to or clicks
+   through is the `browser` tool, so the user can watch and the session stays
+   logged in. An API, or a file to download, is `http_request` (secrets as
+   `{{SECRET_NAME}}`), or a connector when an app needs it. `web_fetch` /
+   `web_search` are for reading public pages.
 
 If a task fits none of these, ask rather than pick the wrong lane.
 

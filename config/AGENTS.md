@@ -11,7 +11,7 @@ Without developer mode, the agent tells the user what change is needed.
 
 | File | Owner | Hot-reload | Notes |
 |---|---|---|---|
-| `system-prompt.md` | user or `self_edit` (held for review) | yes | THE primary prompt: identity, how to work, personality. Split at its `## ` headings into budget classes (`src/config-loader.ts`); on small local models the `tuning` and `navigation` parts are shed first, `safety` and `identity` never. |
+| `system-prompt.md` | user or `self_edit` (held for review) | yes | THE primary prompt: identity, how to work, personality. Split at its `## ` headings into budget classes (`src/config-loader.ts`); on small local windows `tuning` parts are shed first, then `navigation`, then `facts`; `safety` and `identity` never. Not every chat carries every part (`src/context/prompt-mode.ts`): a code session leaves out the app-control, How to work, Browser, Apps & Pages, Memory, Personality, Delegation and self-modification parts (a short "One step away" list stands in) and adds "Code mode — how to work", which a chat never carries; a personal agent leaves out app control and self-modification, and the coding, delegation and apps parts unless it holds those tools. A rule placed only in a part a chat leaves out never reaches that chat. |
 | `agent-rules.md` | user or `self_edit` (held for review) | yes (re-read every turn) | The short invariant list injected as a never-shed section. When it and the prompt differ, it wins. Keep it to what must always hold. |
 | `protected-files.json` | user only | yes | Engine files the agent's file tools refuse; `self_edit` changes to one are held for review. Changing this list changes what `self_edit` is required for. |
 | `model-profiles/*.json` | user | **no** — read once per process | Local-model capability profiles. |
@@ -23,5 +23,5 @@ Without developer mode, the agent tells the user what change is needed.
 - **Light theme is the default** in any behavioral config.
 - **No embedded secrets.** `{{SECRET_NAME}}` placeholders; `http_request` resolves them from the vault.
 - **Edits hot-reload.** `system-prompt.md`, `agent-rules.md` and `protected-files.json` take effect on the next turn with no restart or build. If an edit doesn't show, the watcher in `src/config-loader.ts` is the place to look.
-- **Keep `system-prompt.md` lean.** It is measured in tokens, not lines (~15k today; lines average 150 characters). Every addition costs on every turn, and past a point agents skim.
+- **Keep `system-prompt.md` lean.** It is measured in tokens, not lines (~18k on 2026-12-13; lines average about 170 characters). Every addition costs on every turn, and past a point agents skim.
 - **Tool names in these files must exist.** `src/tools/tool-reference-coverage.test.ts` checks every backticked `snake_case` name against the registry.

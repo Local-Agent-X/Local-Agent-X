@@ -1,0 +1,8 @@
+{
+  "_comment": "The configurations run.mjs compares, on the same project, plan and held-out scenarios. chat is a label in eval/op-outcomes/providers.json: the model of the chat turn that starts the build. boss makes the build's judgments; worker writes its code (provider/model, as run_build_plan takes them).",
+  "configs": [
+    { "id": "cloud", "chat": "claude", "boss": "anthropic/claude-opus-5-5", "worker": "anthropic/claude-opus-5-5" },
+    { "id": "hybrid", "chat": "claude", "boss": "anthropic/claude-opus-5-5", "worker": "local/qwen4:35b-a3b-q4_K_M" },
+    { "id": "local", "chat": "qwen4", "boss": "local/qwen4:35b-a3b-q4_K_M", "worker": "local/qwen4:35b-a3b-q4_K_M" }
+  ]
+}

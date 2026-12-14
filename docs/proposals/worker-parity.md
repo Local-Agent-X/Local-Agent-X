@@ -540,6 +540,11 @@ undo: reverting the mirror would not take the files back out.
     - Hybrid joins the cross-provider eval: all-Opus, Opus boss with local
       workers, and all-local, on the same project and held-out scenarios
       (scenarios passed, time, cloud tokens).
+      Harness 2026-12-14 (16i): `eval/hybrid-build/run.mjs --config
+      cloud|hybrid|local` builds the project on an isolated server from a
+      written spec and plan with the configuration's boss and worker, then
+      scores the app with one judge for all three. The fixture and its
+      scenarios live in the private eval folder (the repo is public).
     - No spend cap (owner, 2026-12-14): stuck-worker detection covers it.
     - Every point above holds for LM Studio as it does for Ollama (owner,
       2026-12-14: some users prefer it), and for llama.cpp and vLLM where

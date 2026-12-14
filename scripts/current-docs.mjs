@@ -54,6 +54,7 @@ export const currentDocs = [
   "eval/compaction-fidelity/README.md",
   "eval/dedup-live/README.md",
   "eval/grok-coding-parity/README.md",
+  "eval/hybrid-build/README.md",
   "eval/instruction-compliance/README.md",
   "eval/op-outcomes/README.md",
   "eval/sweep-completeness/README.md",

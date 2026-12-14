@@ -65,6 +65,8 @@ export function keptRunOutcome(kept: KeptBranch): { mergeSuccess: boolean; merge
 }
 
 export interface MergeReviewOptions {
+  /** What the worker was asked to do: the review judges the change against it. */
+  task?: string;
   /** Give the worker the findings and wait for it to finish its reply. */
   sendBack: (message: string) => Promise<void>;
   signal?: AbortSignal;
@@ -150,7 +152,7 @@ async function reviewDiff(diff: string, worktree: string, opts: MergeReviewOptio
   for (let i = 0; i < chunks.length; i += PARALLEL_AUDITS) {
     const batch = chunks.slice(i, i + PARALLEL_AUDITS).map((chunk, j) => {
       const label = chunks.length > 1 ? `PART ${i + j + 1} OF ${chunks.length} OF THE CHANGE\n` : "";
-      return audit({ evidence: `${label}${chunk}${consumers ? `\n\n${consumers}` : ""}`, signal: opts.signal, providerOverride });
+      return audit({ evidence: `${label}${chunk}${consumers ? `\n\n${consumers}` : ""}`, ...(opts.task ? { task: opts.task } : {}), signal: opts.signal, providerOverride });
     });
     for (const result of await Promise.all(batch)) {
       if (result === null) return { kind: "unreviewed", why: "the review could not run (the reviewing model did not answer), so nothing checked the change" };

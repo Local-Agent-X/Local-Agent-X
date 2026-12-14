@@ -43,6 +43,8 @@ export interface SkepticVerdictCall {
   finding: string;
   /** What it found beyond the chunk's contract: recorded, never blocking. */
   followUps: string[];
+  /** broken: the command it ran that shows the break, as it ran it. */
+  probe?: string;
 }
 
 export interface BreakerFindingsCall {

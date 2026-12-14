@@ -25,6 +25,16 @@ const realInput = {
 beforeEach(() => vi.clearAllMocks());
 
 describe("auditRegressionRisk — schema-validated verdict (bias-to-no-finding)", () => {
+  // The review judges the change against what it was for (worker parity, gap 11).
+  it("is told what the agent was asked to do, when it is given, and nothing of it otherwise", async () => {
+    const llm = llmReturning('{"findings":[]}', '{"findings":[]}');
+    await auditRegressionRisk({ ...realInput, task: "Show every job, not only this week's", _llm: llm });
+    expect(llm.mock.calls[0]![1]).toContain("WHAT THE AGENT WAS ASKED TO DO");
+    expect(llm.mock.calls[0]![1]).toContain("Show every job, not only this week's");
+    await auditRegressionRisk({ ...realInput, _llm: llm });
+    expect(llm.mock.calls[1]![1]).not.toContain("WHAT THE AGENT WAS ASKED TO DO");
+  });
+
   it('{"findings":[]} is the clean verdict — an empty list', async () => {
     const llm = llmReturning('{"findings":[]}');
     expect(await auditRegressionRisk({ ...realInput, _llm: llm })).toEqual([]);

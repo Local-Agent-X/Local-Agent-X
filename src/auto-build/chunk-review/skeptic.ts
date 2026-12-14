@@ -35,6 +35,7 @@ import { clearLeftoverProbes } from "../agents/leftover-probes.js";
 import type { SkepticVerdictCall } from "../agents/agent-report.js";
 import { isFinishFixChunk } from "../finish-gates/fix-chunk.js";
 import { FINISH_FIX_BAR_BLOCK, LIST_EVERY_BREAK, recheckBlock } from "./skeptic-bar.js";
+import { readProbeFiles, withProbeShown, type ProbeFile } from "./probe-evidence.js";
 
 export type SkepticStatus = "broken" | "holds" | "not-run";
 
@@ -146,6 +147,7 @@ async function askSkeptic(input: SkepticInput): Promise<SkepticVerdict> {
   const probes = join(input.projectDir, SKEPTIC_PROBE_DIR);
   const ownFolder = clearLeftoverProbes(input.projectDir, SKEPTIC_PROBE_DIR);
   let result: Awaited<ReturnType<typeof runChunkAgent>>;
+  let probeFiles: ProbeFile[] = [];
   try {
     result = await runChunkAgent({
       role: "chunk-skeptic",
@@ -156,12 +158,16 @@ async function askSkeptic(input: SkepticInput): Promise<SkepticVerdict> {
       signal: input.signal,
       parentSessionId: input.parentSessionId,
       parentOpId: input.parentOpId,
+      keepTranscript: true,
     });
+    // Read before the folder goes: the builder fixes against these.
+    probeFiles = readProbeFiles(probes);
   } finally {
     if (ownFolder) rmSync(probes, { recursive: true, force: true });
   }
-  // A verdict it delivered stands however its run then ended.
-  if (result.skepticVerdict) return skepticVerdictOf(result.skepticVerdict);
+  // A verdict it delivered stands however its run then ended, a break only
+  // with the probe its run shows (probe-evidence.ts).
+  if (result.skepticVerdict) return withProbeShown(skepticVerdictOf(result.skepticVerdict), result.skepticVerdict.probe, result.transcript, probeFiles);
   if (result.exitCode !== 0) {
     return {
       status: "not-run",

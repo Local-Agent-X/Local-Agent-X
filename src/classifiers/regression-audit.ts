@@ -65,9 +65,15 @@ export interface RegressionAuditProviderOverride {
  * could be obtained (disabled / provider down / unparseable reply) — the
  * caller must treat null as "gate is a no-op".
  */
+/** The task as the auditor reads it: enough to say what the change is for. */
+const TASK_LIMIT = 2_000;
+
 export async function auditRegressionRisk(input: {
   /** Unified diff of the op's edits, or labeled final file contents. */
   evidence: string;
+  /** What the agent was asked to do, so a change the task asked for is not
+   *  read as a regression, and one it did not ask for stands out. */
+  task?: string;
   timeoutMs?: number;
   signal?: AbortSignal;
   /** Opt-in second-provider audit target — see resolve-regression-audit-provider.ts. Undefined = same-model. */
@@ -81,6 +87,7 @@ export async function auditRegressionRisk(input: {
     category: "regression-audit",
     systemPrompt: SYSTEM_PROMPT,
     userPrompt:
+      (input.task?.trim() ? `WHAT THE AGENT WAS ASKED TO DO (what the change is for; audit the change, not the request):\n${input.task.trim().slice(0, TASK_LIMIT)}\n\n` : "") +
       `CHANGES THE AGENT MADE:\n${evidence}\n\n` +
       `Audit now. Remember: concrete-and-proven only; when unsure, do not flag.`,
     schema: RegressionReplySchema,

@@ -46,8 +46,10 @@ export function readSkepticVerdict(args: Record<string, unknown>): Read<SkepticV
   if (!finding) return { error: "finding is required: what breaks and how you showed it, or what you tried that held." };
   const ground = text(args.ground);
   if (verdict === "broken" && !ground) return { error: "a broken verdict needs `ground`: which ground of your brief it breaks." };
+  const probe = text(args.probe);
+  if (verdict === "broken" && !probe) return { error: "a broken verdict needs `probe`: the command you ran that shows the break, as you ran it." };
   const followUps = Array.isArray(args.follow_ups) ? args.follow_ups.map(text).filter(Boolean) : [];
-  return { verdict, ground, finding, followUps };
+  return { verdict, ground, finding, followUps, ...(probe ? { probe } : {}) };
 }
 
 export function readBreakerFindings(args: Record<string, unknown>): Read<BreakerFindingsCall> {
@@ -115,6 +117,7 @@ export const skepticVerdictTool = reportTool("skeptic", "skeptic_verdict",
       verdict: { type: "string", enum: [...VERDICTS], description: "broken: you showed a break on one of the grounds in your brief. holds: you tried and the change survived." },
       ground: str("broken: which ground of your brief it breaks (its number when the brief numbers them, then the line it breaks, quoted)."),
       finding: str("broken: what breaks and how you showed it. holds: what you tried."),
+      probe: str("broken: the command you ran that shows the break, exactly as you ran it in the shell (a test of yours in your probe folder, a curl to the running app). The harness checks your run for it, and the builder gets it and its output to fix against."),
       follow_ups: { type: "array", items: { type: "string" }, description: "What you found beyond the chunk's contract: recorded for the owner, never a reason the chunk is held." },
     },
     required: ["verdict", "finding"],

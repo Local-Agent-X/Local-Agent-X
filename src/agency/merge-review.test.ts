@@ -78,9 +78,11 @@ describe("reviewWorkerBranch on a real repository", () => {
   it("merges a change the review finds nothing in, having read the worker's uncommitted edit", async () => {
     const { id } = await worker(wt => writeFileSync(join(wt, "value.ts"), "export const value = 2;\n"));
     const seen: string[] = [];
-    const audit: Audit = async ({ evidence }) => { seen.push(evidence); return []; };
+    const tasks: (string | undefined)[] = [];
+    const audit: Audit = async ({ evidence, task }) => { seen.push(evidence); tasks.push(task); return []; };
     const sendBack = vi.fn(async () => {});
-    const v = await reviewWorkerBranch(id, { sendBack, audit, findConsumers: noConsumers });
+    const v = await reviewWorkerBranch(id, { sendBack, audit, findConsumers: noConsumers, task: "Set value to 2" });
+    expect(tasks).toEqual(["Set value to 2"]);
     expect(v).toMatchObject({ merge: true });
     expect(v?.merge && v.note).toMatch(/no findings/);
     expect(seen).toHaveLength(1);

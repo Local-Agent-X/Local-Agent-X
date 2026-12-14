@@ -299,10 +299,17 @@ involved.
    - a build reviewer's shell is fenced in the same chunk (gap 17), so
      reviewers keep a place to run probes when their shell stops reaching
      the code.
-7. **Findings are checked** (10, 11, 13): a finding carries its probe, kept
-   in the scratch; the harness re-runs it before it sends work back or
-   reaches the chat, and the builder gets the probe. The pre-merge review
-   gets the task. A UI finding waits on chunk 11's tools.
+7. **Findings are checked** (10, 11, 13). Partly done 2026-12-13. A build
+   skeptic's break names its probe, and the run must hold that call, made
+   and answered (`chunk-review/probe-evidence.ts`); one no call shows reads
+   as a review that did not answer, not the chunk's fault, and a shown one
+   reaches the builder with the probe's command, output and files. The probe
+   is checked in the run's record rather than run again: it is the model's
+   command, and a model-written command goes through the tool pipeline's
+   gates. The pre-merge review is told the task (`regression-audit.ts`).
+   Gap 13 landed in chunk 5. Left: a `review` worker's findings still reach
+   the chat unchecked, the pre-merge review still cannot run anything, and
+   a UI finding waits on chunk 11's tools.
 8. **One brief** (1, 2, 4, 5, 36): one owner builds every worker's brief
    from fields (goal, done-when, ruled out, report shape, budget, effort),
    the project's `AGENTS.md`, machine facts with an inventory, and lessons

@@ -106,7 +106,7 @@ async function mergeBackRunWork(agentId: string, label: string, gateIn?: CodeMer
     let tested = "";
     if (gate) {
       const { checkCodeMerge, keptRunOutcome } = await import("../agency/merge-review.js");
-      const checked = await checkCodeMerge(agentId, { ...gate, review: getRuntimeConfig().workerCodeReview !== false });
+      const checked = await checkCodeMerge(agentId, { ...gate, task: label, review: getRuntimeConfig().workerCodeReview !== false });
       if ("kept" in checked) {
         await cleanupWorktree(agentId); // not merged: the folder goes, the branch stays
         EventBus.getInstance().emit("handler:agent-output", { agentId, output: `[Kept on branch ${checked.kept.branch}, not merged: ${checked.kept.reason}]` });

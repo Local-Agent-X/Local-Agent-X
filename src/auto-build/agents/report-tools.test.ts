@@ -43,9 +43,11 @@ describe("readChunkReport", () => {
 describe("readSkepticVerdict and readBreakerFindings", () => {
   it("a verdict needs what was shown, and a broken one its ground", () => {
     expect(readSkepticVerdict({ verdict: "holds", finding: "probed the edges" })).toEqual({ verdict: "holds", ground: "", finding: "probed the edges", followUps: [] });
-    expect(readSkepticVerdict({ verdict: "broken", ground: "2 — its test passes without the fix", finding: "reverted the fix; the test stayed green", follow_ups: ["long names overflow", ""] }))
-      .toEqual({ verdict: "broken", ground: "2 — its test passes without the fix", finding: "reverted the fix; the test stayed green", followUps: ["long names overflow"] });
+    expect(readSkepticVerdict({ verdict: "broken", ground: "2 — its test passes without the fix", finding: "reverted the fix; the test stayed green", probe: "npm test -- slots", follow_ups: ["long names overflow", ""] }))
+      .toEqual({ verdict: "broken", ground: "2 — its test passes without the fix", finding: "reverted the fix; the test stayed green", probe: "npm test -- slots", followUps: ["long names overflow"] });
     expect(readSkepticVerdict({ verdict: "broken", finding: "it double-books" })).toEqual({ error: expect.stringContaining("needs `ground`") });
+    // A break names the command that shows it: the review checks the run for it (probe-evidence.ts).
+    expect(readSkepticVerdict({ verdict: "broken", ground: "1", finding: "it double-books" })).toEqual({ error: expect.stringContaining("needs `probe`") });
     expect(readSkepticVerdict({ verdict: "maybe", finding: "x" })).toEqual({ error: expect.stringContaining("verdict must be one of") });
     expect(readSkepticVerdict({ verdict: "holds" })).toEqual({ error: expect.stringContaining("finding is required") });
   });

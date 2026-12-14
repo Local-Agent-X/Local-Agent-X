@@ -27,7 +27,7 @@ export interface WorkersSnapshotSources {
    *  that started one (a chunk worker's orchestrator): without it a reloaded
    *  page drew every chunk worker as its own card, and its orchestrator read
    *  STALLED while the worker ran (label-check, 2026-11-23). */
-  agents: () => { id: string; name: string; task?: string; sessionId?: string; startedAt: number; parentAgentId?: string; now?: string }[];
+  agents: () => { id: string; name: string; task?: string; sessionId?: string; startedAt: number; parentAgentId?: string; step?: string }[];
   /** Build orchestrators running in this process (auto-build/orchestrator/
    *  manager.ts). Neither a canonical op nor a named agent, so a snapshot
    *  without them ended every running build's card: label-check's orchestrator
@@ -70,12 +70,15 @@ export function buildWorkersSnapshot(sources: WorkersSnapshotSources): WorkersSn
   for (const agent of sources.agents()) {
     if (listed.has(agent.id)) continue;
     workers.push({
-      opId: agent.id, sessionId: agent.sessionId ?? "", task: agent.task || agent.name, status: "running",
+      opId: agent.id, sessionId: agent.sessionId ?? "", task: agent.task || agent.name, name: agent.name, status: "running",
       opType: "agent_spawn", startedAt: new Date(agent.startedAt).toISOString(),
       ...(agent.parentAgentId ? { parentOpId: agent.parentAgentId } : {}),
-      // What it is doing now (handler-status.ts): a named agent's op is not in the
+      // Its latest step (handler-status.ts): a named agent's op is not in the
       // canonical listing, so without it the phone's Activity stayed empty all run.
-      ...(agent.now ? { lastLine: agent.now } : {}),
+      // The step, not the chat's "waiting on its model's reply for 7s (...)": the
+      // phone adds the line to Activity when it changes, and a line with a running
+      // clock changed on every snapshot (2026-12-13).
+      ...(agent.step ? { lastLine: agent.step } : {}),
     });
   }
   for (const orch of sources.orchestrators?.() ?? []) {
@@ -107,7 +110,7 @@ async function defaultSources(): Promise<WorkersSnapshotSources> {
     autopilot: () => listActiveAutopilotOps().map((op) => ({ id: op.id, topic: op.autopilot?.topic })),
     agents: () => (Handler.getInstance().getAgentStatus() as FieldAgentStatus[])
       .filter((a) => a.status !== "succeeded" && a.status !== "failed")
-      .map((a) => ({ id: a.id, name: a.name, task: a.currentTask, sessionId: a.parentSessionId, startedAt: a.startedAt, parentAgentId: a.parentAgentId, now: a.now })),
+      .map((a) => ({ id: a.id, name: a.name, task: a.currentTask, sessionId: a.parentSessionId, startedAt: a.startedAt, parentAgentId: a.parentAgentId, step: a.step })),
   };
 }
 

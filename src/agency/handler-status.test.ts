@@ -60,4 +60,13 @@ describe("buildAgentStatus", () => {
     noteAgentNow(a, "tool", "bash", Date.now());
     expect(buildAgentStatus(a).now).toMatch(/^running bash for \d+s$/);
   });
+
+  it("carries the latest announced step, without a clock, while the run is live", () => {
+    const a = agent();
+    expect(buildAgentStatus(a).step).toBeUndefined();
+    a.nowLine = "running glob";
+    expect(buildAgentStatus(a).step).toBe("running glob");
+    a.status = "succeeded";
+    expect(buildAgentStatus(a).step).toBeUndefined();
+  });
 });

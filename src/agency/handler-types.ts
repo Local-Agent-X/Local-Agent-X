@@ -63,8 +63,12 @@ export interface FieldAgentStatus {
    *  a runId back to the calling agent's template (e.g. agent_escalate
    *  resolving the caller's roster) can do it through the public API. */
   templateId?: string;
-  /** What a running agent is doing right now, in words. */
+  /** What a running agent is doing right now, in words, with how long, for the
+   *  chat that asks (describeAgentNow). */
   now?: string;
+  /** Its latest step, as a live view's Activity adds it (describeAgentStep): no
+   *  durations, so a view that rereads it every snapshot gets the same line. */
+  step?: string;
   /** The conversation that spawned the run, when one did. */
   parentSessionId?: string;
   /** The run that started this one, when one did. */

@@ -53,7 +53,7 @@ describe("workers contract with the phone", () => {
         { opId: "op_ap_1", sessionId: "s1", task: "Improve", status: "paused" },
         { opId: "op_ap_2", sessionId: "autopilot", task: "Autopilot", status: "running" },
         // A named agent is listed by the id its card carries, so a client can end a card the snapshot leaves out.
-        { opId: "field-agent-1-x", sessionId: "s1", task: "Build the recipe library", status: "running", opType: "agent_spawn", startedAt: "2026-10-26T00:00:00.000Z" },
+        { opId: "field-agent-1-x", sessionId: "s1", task: "Build the recipe library", name: "Recipe library", status: "running", opType: "agent_spawn", startedAt: "2026-10-26T00:00:00.000Z" },
       ],
     });
   });
@@ -91,19 +91,21 @@ describe("workers contract with the phone", () => {
 
   // A named agent's op is not in the canonical listing, so its row carried no
   // line, and the phone's Activity for a worker four hours in read "Nothing yet"
-  // (2026-12-13). Its row says what it is doing now.
-  it("a named agent's row carries what it is doing now", () => {
+  // (2026-12-13). Its row says its latest step, with no clock in it: the phone
+  // adds a changed line to Activity, and "waiting on its model's reply for 7s"
+  // changed on every snapshot, so the log filled with the same wait.
+  it("a named agent's row carries its latest step", () => {
     const frame = buildWorkersSnapshot({
       canonical: () => [],
       autopilot: () => [],
       agents: () => [
-        { id: "field-agent-8-x", name: "Code worker", task: "Fix", sessionId: "s1", startedAt: Date.UTC(2026, 11, 13), now: "checking its work before merging it (tests and review), for 4m 00s" },
+        { id: "field-agent-8-x", name: "Code worker", task: "Fix", sessionId: "s1", startedAt: Date.UTC(2026, 11, 13), step: "checking its work before merging it (tests and review)" },
         { id: "field-agent-9-x", name: "Code worker", task: "Fix", sessionId: "s1", startedAt: Date.UTC(2026, 11, 13) },
       ],
     });
     const workers = parseWorkersSnapshot(JSON.parse(JSON.stringify(frame)))?.workers ?? [];
     expect(workers.map((w) => [w.opId, w.lastLine])).toEqual([
-      ["field-agent-8-x", "checking its work before merging it (tests and review), for 4m 00s"],
+      ["field-agent-8-x", "checking its work before merging it (tests and review)"],
       ["field-agent-9-x", undefined],
     ]);
   });

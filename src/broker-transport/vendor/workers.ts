@@ -42,6 +42,9 @@ export type WorkerStartedEvent = {
   type: "bg_op_started";
   opId: string;
   task: string;
+  /** What the job is called, when it has a name of its own (a named agent's
+   *  "Workspace file count"); its title, over the task's first line. */
+  name?: string;
   parentOpId?: string;
   opType?: string;
   /** ISO time the job started, so elapsed time counts from the real start. */
@@ -52,7 +55,8 @@ export type WorkerStartedEvent = {
 export type WorkerProgressEvent = {
   type: "bg_op_progress";
   opId: string;
-  line: string;
+  /** Absent on a named agent's update that only moves its token total. */
+  line?: string;
   status?: SuspendedWorkerStatus;
   /** The job's running token total (input + output, every turn so far). */
   totalTokens?: number;
@@ -73,13 +77,14 @@ export type WorkerEvent = WorkerQueuedEvent | WorkerStartedEvent | WorkerProgres
 /** A named agent the desktop's chat spawned (`agent_spawn`) is reported in its own
  *  top-level frames, not as `bg_op_*` events; its id is the worker's `opId`, as in the
  *  snapshot. `parseWorkerFrames` reads them as worker events:
- *   - `agent-spawn` (from `parentSessionId`) → `bg_op_started`;
- *   - `agent-update` with `line` and `sessionId` → `bg_op_progress`. Desktops before
- *     these two fields send neither, and their updates are skipped;
+ *   - `agent-spawn` (from `parentSessionId`) → `bg_op_started`, its `displayName` the
+ *     worker's `name`;
+ *   - `agent-update` with `sessionId` and a `line` or `totalTokens` → `bg_op_progress`.
+ *     Desktops before these fields send none of them, and their updates are skipped;
  *   - `agent-complete` (from `sessionId`) → `bg_op_completed`: `success: false` is
  *     failed, anything else completed, and the summary is its result. */
 export type AgentSpawnFrame = { type: "agent-spawn"; agentId: string; parentSessionId: string; task?: string; displayName?: string; parentAgentId?: string | null };
-export type AgentUpdateFrame = { type: "agent-update"; agentId: string; sessionId?: string; line?: string };
+export type AgentUpdateFrame = { type: "agent-update"; agentId: string; sessionId?: string; line?: string; totalTokens?: number };
 export type AgentCompleteFrame = { type: "agent-complete"; agentId: string; sessionId: string; result?: string; success?: boolean; error?: string };
 
 /** A worker event and the conversation that started the job. */
@@ -91,6 +96,8 @@ export type WorkerSnapshot = {
   /** The conversation that started the job. */
   sessionId: string;
   task: string;
+  /** What the job is called, when it has a name of its own (WorkerStartedEvent). */
+  name?: string;
   status: LiveWorkerStatus;
   opType?: string;
   parentOpId?: string;
@@ -151,7 +158,8 @@ function parseWorkerEvent(raw: Rec): WorkerEvent | null {
       const lineage = { ...(parentOpId !== undefined ? { parentOpId } : {}), ...(opType !== undefined ? { opType } : {}) };
       if (raw.type === "bg_op_queued") return { type: "bg_op_queued", opId, task, ...lineage };
       const startedAt = optionalString(raw, "startedAt");
-      return { type: "bg_op_started", opId, task, ...lineage, ...(startedAt !== undefined ? { startedAt } : {}) };
+      const name = optionalString(raw, "name");
+      return { type: "bg_op_started", opId, task, ...(name !== undefined ? { name } : {}), ...lineage, ...(startedAt !== undefined ? { startedAt } : {}) };
     }
     case "bg_op_progress": {
       const line = asString(raw.line);
@@ -189,13 +197,16 @@ function parseNamedAgentFrame(msg: Rec): WorkerEventFrame | null {
     const sessionId = asString(msg.parentSessionId);
     if (!sessionId) return null;
     const parentOpId = asString(msg.parentAgentId);
-    const task = asString(msg.task) || asString(msg.displayName) || "";
-    return { sessionId, event: { type: "bg_op_started", opId, task, opType: "agent_spawn", ...(parentOpId ? { parentOpId } : {}) } };
+    const name = asString(msg.displayName);
+    const task = asString(msg.task) || name || "";
+    return { sessionId, event: { type: "bg_op_started", opId, task, ...(name ? { name } : {}), opType: "agent_spawn", ...(parentOpId ? { parentOpId } : {}) } };
   }
   if (msg.type === "agent-update") {
     const sessionId = asString(msg.sessionId);
     const line = asString(msg.line);
-    return sessionId && line ? { sessionId, event: { type: "bg_op_progress", opId, line } } : null;
+    const totalTokens = asNumber(msg.totalTokens);
+    if (!sessionId || (!line && totalTokens === null)) return null;
+    return { sessionId, event: { type: "bg_op_progress", opId, ...(line ? { line } : {}), ...(totalTokens !== null ? { totalTokens } : {}) } };
   }
   if (msg.type === "agent-complete") {
     const sessionId = asString(msg.sessionId);
@@ -232,7 +243,7 @@ function parseWorkerSnapshot(raw: unknown): WorkerSnapshot | null {
   const sessionId = asString(rec.sessionId);
   if (opId === null || sessionId === null || typeof rec.status !== "string" || !LIVE.includes(rec.status)) return null;
   const snap: WorkerSnapshot = { opId, sessionId, task: asString(rec.task) ?? "", status: rec.status as LiveWorkerStatus };
-  for (const key of ["opType", "parentOpId", "startedAt", "lastLine"] as const) {
+  for (const key of ["name", "opType", "parentOpId", "startedAt", "lastLine"] as const) {
     const value = optionalString(rec, key);
     if (value !== undefined) snap[key] = value;
   }

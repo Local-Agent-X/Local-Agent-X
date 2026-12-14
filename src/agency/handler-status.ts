@@ -65,6 +65,7 @@ export function buildAgentStatus(agent: FieldAgent): FieldAgentStatus {
     elapsed: Date.now() - agent.startedAt,
     tokensUsed: agent.tokensUsed,
     ...(describeAgentNow(agent, Date.now()) ? { now: describeAgentNow(agent, Date.now()) } : {}),
+    ...(!done && agent.nowLine ? { step: agent.nowLine } : {}),
     templateId: agent.templateId,
     ...(agent.parentSessionId ? { parentSessionId: agent.parentSessionId } : {}),
     ...(agent.parentAgentId ? { parentAgentId: agent.parentAgentId } : {}),

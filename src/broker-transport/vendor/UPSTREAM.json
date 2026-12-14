@@ -63,7 +63,7 @@
     },
     "workers.ts": {
       "upstream": "packages/protocol/src/workers.ts",
-      "sha256": "b7da734c7f96099f636a553ec5b23db32f39f4eb519195063fac62cf1b6c645f"
+      "sha256": "470e94ef44594d352faec0cfc8dab09df79890ea5902b2ab76775579c0b37e02"
     },
     "inbox.ts": {
       "upstream": "packages/protocol/src/inbox.ts",

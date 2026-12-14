@@ -414,7 +414,8 @@ export function registerHandlerEvents(deps: {
           // on the chunk-runner card's token bar with no client change. Additive:
           // other agent-update consumers ignore the extra field.
           if (event.type === "usage" && typeof event.totalTokens === "number") {
-            broadcastAll({ type: "agent-update", agentId, totalTokens: event.totalTokens });
+            // The chat it reports to: the phone reads a named agent's update only with one.
+            broadcastAll({ type: "agent-update", agentId, totalTokens: event.totalTokens, ...(parentSessionId ? { sessionId: parentSessionId } : {}) });
           }
         },
       };

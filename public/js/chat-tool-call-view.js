@@ -160,7 +160,10 @@ function decorateToolCard(card, te, endEvt, progress) {
     now: Date.now(), failed: failed, exitCode: typeof md.exitCode === 'number' ? md.exitCode : (typeof md.exit_code === 'number' ? md.exit_code : null),
     durationMs: typeof md.duration_ms === 'number' ? md.duration_ms : null, facts: endEvt ? toolResultFacts(te.name, md) : '', metadata: md,
     liveOutput: progress && (!progress.toolCallId || progress.toolCallId === te.toolCallId) ? progress.output : '',
-    resultCut: !!endEvt && String(endEvt.result || '').length >= 300,
+    // Said by whoever cut the result (chat-stream-reducer.js live, the history
+    // projection on reload); a guess from its length offered the button under
+    // whole results and, on reload, there was no call id to read it by.
+    resultCut: !!endEvt && endEvt.resultCut === true,
     liveClosed: !!(card.querySelector(':scope > .tool-io .tool-io-live') && !card.querySelector(':scope > .tool-io .tool-io-live[open]')),
   });
   var io = card.querySelector(':scope > .tool-io');

@@ -322,7 +322,8 @@
         // reads it first and scans the text only for a row without one.
         if (!event.toolCallId || !e.toolEvents.some(t => t.type === 'end' && t.toolCallId === event.toolCallId)) {
           // endedMs: when it ended, for the card's "ran for" (a reloaded row has none).
-          e.toolEvents.push({ type: 'end', name: event.toolName, toolCallId: event.toolCallId, allowed: event.allowed, status: event.status, result, metadata: event.metadata, media: event.media, endedMs: now });
+          // resultCut: the text above is not the whole result, so its card offers "Show all output".
+          e.toolEvents.push({ type: 'end', name: event.toolName, toolCallId: event.toolCallId, allowed: event.allowed, status: event.status, result, ...(raw.length > 500 ? { resultCut: true } : {}), metadata: event.metadata, media: event.media, endedMs: now });
         }
         e.toolsSinceText = true;
         B.markBlockBoundary(e);

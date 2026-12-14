@@ -41,7 +41,9 @@ function metadataOf(message: ChatCompletionMessageParam, block: ToolBlockRecord 
 /** The tool-result text a reloaded card carries. Cut at a line boundary: the
  *  chat scans it for `workspace/images/<file>` and `/images/<file>`, and a
  *  path cut mid-name became a second, broken image preview (2026-10-17). The
- *  live reducer (public/js/chat-stream-reducer.js) cuts the same way. */
+ *  live reducer (public/js/chat-stream-reducer.js) cuts the same way. A cut
+ *  row says so (`resultCut`) and names its call (`toolCallId`), which is what
+ *  "Show all output" reads the whole result by (routes/chat-tool-call.ts). */
 export const UI_TOOL_RESULT_MAX_CHARS = 500;
 export function uiToolResultText(result: string): string {
   return result.length > UI_TOOL_RESULT_MAX_CHARS
@@ -116,7 +118,7 @@ export function projectSessionForUI(session: Session): Session {
     }
   }
 
-  type ToolEvent = { type: "start" | "end"; name: string; args?: Record<string, unknown>; result?: string; allowed?: boolean; status?: ToolResultStatus; metadata?: Record<string, unknown>; media?: ToolEndMedia };
+  type ToolEvent = { type: "start" | "end"; name: string; toolCallId?: string; resultCut?: true; args?: Record<string, unknown>; result?: string; allowed?: boolean; status?: ToolResultStatus; metadata?: Record<string, unknown>; media?: ToolEndMedia };
   type UIAssistant = ChatCompletionMessageParam & { _tools?: ToolEvent[]; _notices?: HandoffNotice[]; _at?: number; _files?: TurnFileRef[] };
 
   const messages: ChatCompletionMessageParam[] = [];
@@ -188,9 +190,11 @@ export function projectSessionForUI(session: Session): Session {
           const name = tc.function?.name || "tool";
           let args: Record<string, unknown> = {};
           try { args = JSON.parse(tc.function?.arguments || "{}"); } catch {}
-          pendingTools.push({ type: "start", name, args });
+          const callId = tc.id ? { toolCallId: tc.id } : {};
+          pendingTools.push({ type: "start", name, ...callId, args });
           const { content: result, status, metadata, media } = toolResults.get(tc.id) ?? { content: "", status: "ok" as const };
-          pendingTools.push({ type: "end", name, allowed: true, result: uiToolResultText(result), status, ...(metadata ? { metadata } : {}), ...(media ? { media } : {}) });
+          const shown = uiToolResultText(result);
+          pendingTools.push({ type: "end", name, ...callId, allowed: true, result: shown, ...(shown.length < result.length ? { resultCut: true as const } : {}), status, ...(metadata ? { metadata } : {}), ...(media ? { media } : {}) });
           const handoff = handoffNoticeOf(tc.id, name, args, status, metadata);
           if (handoff) pendingNotices.push(handoff);
         }

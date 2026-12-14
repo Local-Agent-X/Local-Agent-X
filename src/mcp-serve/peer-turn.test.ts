@@ -208,8 +208,12 @@ describe("what goes back", () => {
       { type: "error", message: `provider_error: Claude 529 overloaded at C:\\Users\\me\\.lax (key sk-ant-api03-${"b".repeat(30)})` },
     ]);
     const r = await ask(ctx(), peer(), { message: "go", thread: "f" });
-    expect(r).toEqual({ status: "failed", task: expect.any(String), thread: "f", error: "The model on this machine could not finish the answer. Try again later." });
-    expect(JSON.stringify(r)).not.toMatch(/529|Claude|Users|sk-ant/);
+    expect(r).toEqual({ status: "failed", task: expect.stringMatching(/^ptask_[0-9a-f]{24}$/), thread: "f", error: "The model on this machine could not finish the answer. Try again later." });
+    // The task id is random hex, pinned to that shape above, and can spell
+    // "529" by chance (main went red on ptask_8d8e4b5529…), so the leak check
+    // reads every field but it.
+    const { task: _task, ...carried } = r as { task: string };
+    expect(JSON.stringify(carried)).not.toMatch(/529|Claude|Users|sk-ant/);
     expect(runChatTurn).toHaveBeenCalledTimes(1);
   });
 

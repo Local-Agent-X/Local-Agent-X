@@ -207,6 +207,15 @@ describe("/api/skins, a theme's stylesheet and sharing it", () => {
     expect((await call("GET", `/api/skins/style?skin=${slug}`)).status).toBe(404);
   });
 
+  it("lists what of the stylesheet the phone draws, and nothing for a theme that styles none of it", async () => {
+    const slug = await styled();
+    const plain = (await call("GET", "/api/skins")).body.skins.find((s: { slug: string }) => s.slug === slug);
+    expect(plain.phoneParts).toBeUndefined();
+    await setSkinStyle(slug, ".msg.user { background: #3a2a10; border: 2px solid #ffb000; border-radius: 4px }");
+    const styledNow = (await call("GET", "/api/skins", undefined, "readonly")).body.skins.find((s: { slug: string }) => s.slug === slug);
+    expect(styledNow.phoneParts).toEqual({ userMessage: { background: "#3a2a10", border: { width: 2, color: "#ffb000" }, radius: 4 } });
+  });
+
   it("exports a theme as one file and imports it beside the user's own", async () => {
     const slug = await styled();
     const exported = await call("GET", `/api/skins/export?skin=${slug}`);

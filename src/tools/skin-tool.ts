@@ -21,6 +21,7 @@ import {
 } from "../skins/skin-files.js";
 import { OVERLAY_ACTIONS, OVERLAY_CORNERS, OVERLAY_MAX } from "../skins/skin-overlay.js";
 import { SKIN_ASSET_EXT, SKIN_STYLE_HOOKS } from "../skins/skin-style.js";
+import { PART_OF_SELECTOR } from "../skins/skin-phone-parts.js";
 import { THEME_FILE_EXT, exportSkin, importSkin } from "../skins/skin-share.js";
 import { copyBuiltinSkin, findBuiltinSkin, isBuiltinSkin, listAllSkins, type BuiltinSkin } from "../skins/builtin-skins.js";
 
@@ -177,6 +178,7 @@ function styleGuide(): string {
     "The palette is CSS variables, set from the theme's colors: --bg, --surface, --surface-2, --text, --muted, --accent, --border, --user-bg, --agent-bg, --input-bg.",
     `Pictures and fonts: add each with add_file (${SKIN_ASSET_EXT.join(", ")}, up to 10 MB), then name it bare: url(stone.png), or in @font-face src: url(runescape.woff2).`,
     "Not allowed, and refused with the line: a URL that is not one of the theme's own files, @import, @layer, image(), image-set(), and a backslash outside a string.",
+    `The paired phone draws ${Object.keys(PART_OF_SELECTOR).join(", ")} from the same sheet: on exactly those selectors, their background (a colour or a linear-gradient of colours), color, border, border-radius and box-shadow, written as colours and px lengths. Pictures, fonts and the other parts stay on the window.`,
     "While an approval card is waiting the stylesheet is set aside, so Approve and Deny always look like the app's own.",
     "Check it: set_style, then look at the window (screenshot) in a few layouts.",
   ].join("\n");

@@ -3,7 +3,8 @@
 // (public/js/skin.js).
 //
 // GET  /api/skins                    → { skins: Skin[], active: slug | "", effects: string[], notice: { slug, name } | null }
-//                                      skins: the user's own, then the built-in ones (builtin: true)
+//                                      skins: the user's own, then the built-in ones (builtin: true); a skin with a
+//                                      stylesheet carries phoneParts, what of it the phone draws (skin-phone-parts.ts)
 // GET  /api/skins/picture?skin=<slug> → a skin's background as a phone-sized webp (skin-phone-picture.ts); 404 when it has none
 // GET  /api/skins/effect?skin=<slug>  → a skin's own effect code, as text, for the phone to run in its sandbox; 404 when none
 //      These three are all the paired phone reaches here (broker-transport/device-paths.ts): it reads, never changes.
@@ -41,6 +42,7 @@ import { phoneSkinPicture, skinEffectCode } from "../skins/skin-phone-picture.js
 import { skinFileNames } from "../skins/skin-files.js";
 import { exportSkin, importSkin } from "../skins/skin-share.js";
 import { checkSkinStyle } from "../skins/skin-style.js";
+import { skinPhoneParts } from "../skins/skin-phone-parts.js";
 import { uploadedFile } from "./brands.js";
 
 const str = (v: unknown): string => (typeof v === "string" ? v : "");
@@ -61,6 +63,13 @@ function servedStyle(ref: string): string | null {
   catch { return null; }
 }
 
+/** A skin with the parts of its stylesheet the paired phone draws, when it styles any. */
+function withPhoneParts<T extends { slug: string; style?: string }>(skin: T): T {
+  const css = skin.style ? servedStyle(skin.slug) : null;
+  const phoneParts = css === null ? {} : skinPhoneParts(css);
+  return Object.keys(phoneParts).length > 0 ? { ...skin, phoneParts } : skin;
+}
+
 /** The fields the page may set: everything but the files, which have their own calls. */
 function inputOf(raw: unknown): SkinInput {
   if (!raw || typeof raw !== "object") return {};
@@ -75,7 +84,7 @@ export const handleSkinRoutes: RouteHandler = async (method, url, req, res, ctx,
   if (role === "agent") { json(403, { error: "Themes are edited by the user in Settings; the agent uses its skin tool." }); return true; }
 
   if (method === "GET" && url.pathname === "/api/skins") {
-    json(200, { skins: listAllSkins(), active: activeSkinSlug(), effects: [...SKIN_BUILTIN_EFFECTS], notice: pendingSeasonalNotice() });
+    json(200, { skins: listAllSkins().map(withPhoneParts), active: activeSkinSlug(), effects: [...SKIN_BUILTIN_EFFECTS], notice: pendingSeasonalNotice() });
     return true;
   }
   if (method === "GET" && url.pathname === "/api/skins/picture") {

@@ -13,7 +13,7 @@ code lines (comments and blank lines are free; tiers, not raw counts, so trivial
 *Oversized*: non-test files over 350 code lines and functions (`file#function`) over 100 of
 their own — the source-hygiene caps; each is held at its size in `.code-size-ratchet`.
 
-**Totals:** 84 top-level dirs · 84 live · 0 with no live importer · 2536 non-test source files · 49 oversized · 305 nearing the size cap.
+**Totals:** 84 top-level dirs · 84 live · 0 with no live importer · 2537 non-test source files · 49 oversized · 305 nearing the size cap.
 
 ## Live directories (by how wired-in they are)
 
@@ -98,7 +98,7 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/ios/` | 3 | 5 | S |  |
 | `src/local-grants/` | 3 | 1 | S |  |
 | `src/phone-push/` | 3 | 5 | M |  |
-| `src/skins/` | 3 | 8 | M |  |
+| `src/skins/` | 3 | 9 | M |  |
 | `src/manifest-generator/` | 2 | 8 | M |  |
 | `src/agent-migration/` | 1 | 11 | M |  |
 | `src/pricing/` | 1 | 1 | S |  |

@@ -66,3 +66,34 @@ export function parseSessionSummaries(raw: unknown): SessionSummary[] {
   }
   return out;
 }
+
+/** A chat the desktop's search across chats found (GET /api/sessions/search?q=, at
+ *  least two characters): which chat, the words around the first place the text was
+ *  found, and how many of its messages hold it (the desktop counts up to five). */
+export type SessionSearchHit = { sessionId: string; title: string; snippet: string; matches: number };
+
+/** The minimum query the desktop searches for; a shorter one is refused. */
+export const SESSION_SEARCH_MIN_CHARS = 2;
+
+/** Narrow the search body to hits; a hit without a usable id or any match is dropped. */
+export function parseSessionSearch(raw: unknown): SessionSearchHit[] {
+  const results = asRecord(raw)?.results;
+  if (!Array.isArray(results)) return [];
+  const out: SessionSearchHit[] = [];
+  for (const row of results) {
+    const r = asRecord(row);
+    const sessionId = r ? asString(r.sessionId) : null;
+    const matches = r && Array.isArray(r.matches) ? r.matches : [];
+    const first = asRecord(matches[0]);
+    const snippet = first ? asString(first.snippet) : null;
+    if (r === null || sessionId === null || !isValidSessionId(sessionId) || snippet === null) continue;
+    const title = asString(r.title);
+    out.push({
+      sessionId,
+      title: title !== null && title.trim() !== "" ? title : "New chat",
+      snippet: snippet.replace(/\s+/g, " ").trim(),
+      matches: matches.length,
+    });
+  }
+  return out;
+}

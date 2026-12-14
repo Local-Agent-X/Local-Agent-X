@@ -84,11 +84,10 @@ describe("start_app_build — happy path", () => {
 
   // Regression (Jul 2026 food-truck-tracker run): a model announced next steps in
   // prose and waited for the user to say "ok". The open-steps gate only bites
-  // on an objective task_create ledger, so the framing must seed one.
+  // on an objective step list, so the framing must seed one.
   it("seeds the task ledger + forbids ending a turn on an unexecuted promise", async () => {
     const r = await startAppBuildTool.execute({ concept: "a tiny inventory app" });
-    expect(r.content).toContain("task_create");
-    expect(r.content).toContain("task_update");
+    expect(r.content).toContain("Send update_plan with one step per phase");
     expect(r.content).toContain("Never end a turn on a promise");
   });
 

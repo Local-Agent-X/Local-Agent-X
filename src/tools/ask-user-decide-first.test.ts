@@ -42,7 +42,7 @@ describe("ask_user before any work", () => {
   });
 
   it("does not count the task list as work", async () => {
-    turns.rows = [{ toolCallSummary: [{ tool: "task_create", resultStatus: "ok", committing: true }] }];
+    turns.rows = [{ toolCallSummary: [{ tool: "update_plan", resultStatus: "ok", committing: true }] }];
     expect((await ask(`op-decide-${++op}`)).status).toBe("blocked");
   });
 });

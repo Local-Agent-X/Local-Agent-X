@@ -81,8 +81,8 @@ export const startAppBuildTool: ToolDefinition = {
       `## Discipline reminders\n\n` +
       // The task ledger is what the open-steps gate holds a stalled turn to
       // (a model announced next steps in prose and waited, Jul 2026).
-      `- **Lay out the task ledger before your first reply.** Call task_create once per phase of the skill ` +
-      `below, and mark each with task_update as it completes.\n` +
+      `- **Lay out the task ledger before your first reply.** Send update_plan with one step per phase of ` +
+      `the skill below, and advance it as each phase completes.\n` +
       `- **Never end a turn on a promise.** If you announce an action, do it in the same turn. A turn ends on ` +
       `a question for the owner or a finished step.\n` +
       `- **Capture durable project facts to memory** as they surface: the product's name, who it is for, the ` +

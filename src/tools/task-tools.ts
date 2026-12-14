@@ -1,9 +1,11 @@
 import { randomUUID } from "node:crypto";
-import { readFileSync, writeFileSync, mkdirSync } from "node:fs";
+import { readFileSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { getLaxDir } from "../lax-data-dir.js";
 import type { ToolDefinition, ToolResult } from "../types.js";
 import { sessionIdOf } from "../tool-execution/internal-args.js";
+import { atomicWriteFileSync } from "../util/json-store.js";
+import { withAdjacentFileLock } from "../persistence/durable-jsonl.js";
 
 interface Task {
   id: string;
@@ -25,15 +27,53 @@ const STATUS_ICON: Record<Task["status"], string> =
   { pending: "\u23F3", in_progress: "\uD83D\uDD04", completed: "\u2705", failed: "\u274C" };
 const VALID_STATUSES = new Set(["pending", "in_progress", "completed", "failed"]);
 
-function loadTasks(): Task[] {
+/** The store as it is on disk: absent is an empty store; one that does not
+ *  parse (a sync conflict, a hand edit) is reported, never read as empty —
+ *  a write after that read would have saved every other session's steps away. */
+function readTasks(): { tasks: Task[] } | { unreadable: string } {
+  let raw: string;
   try {
-    return JSON.parse(readFileSync(tasksPath(), "utf-8")) as Task[];
-  } catch { return []; }
+    raw = readFileSync(tasksPath(), "utf-8");
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code === "ENOENT") return { tasks: [] };
+    return { unreadable: (e as Error).message };
+  }
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    return Array.isArray(parsed) ? { tasks: parsed as Task[] } : { unreadable: "it does not hold a list" };
+  } catch (e) {
+    return { unreadable: (e as Error).message };
+  }
 }
 
-function saveTasks(tasks: Task[]): void {
+/** For a read: the stored tasks, or none when the store cannot be read. */
+function loadTasks(): Task[] {
+  const read = readTasks();
+  return "tasks" in read ? read.tasks : [];
+}
+
+/** A read-modify-write of the store, under the lock the server and the worker
+ *  process both take, so neither saves over a step the other just wrote.
+ *  `change` returns what the caller reports, or a string to refuse with; the
+ *  store is written only when `change` says it changed. */
+function changeTasks<R>(change: (tasks: Task[]) => { result: R; changed: boolean } | string): R | string {
   mkdirSync(getLaxDir(), { recursive: true });
-  writeFileSync(tasksPath(), JSON.stringify(tasks, null, 2), "utf-8");
+  try {
+    return lockedChange(change);
+  } catch (e) {
+    return `The step list could not be changed (${(e as Error).message}), so it was left as it is.`;
+  }
+}
+
+function lockedChange<R>(change: (tasks: Task[]) => { result: R; changed: boolean } | string): R | string {
+  return withAdjacentFileLock(tasksPath(), () => {
+    const read = readTasks();
+    if ("unreadable" in read) return `The step list cannot be read (${read.unreadable}), so it was left as it is.`;
+    const outcome = change(read.tasks);
+    if (typeof outcome === "string") return outcome;
+    if (outcome.changed) atomicWriteFileSync(tasksPath(), JSON.stringify(read.tasks, null, 2));
+    return outcome.result;
+  });
 }
 
 function now(): string { return new Date().toISOString(); }
@@ -71,98 +111,9 @@ function resolveTask(tasks: Task[], id: string, sessionId: string): { task: Task
   const exact = visible.filter((t) => t.id === id);
   const matches = exact.length ? exact : visible.filter((t) => t.id.startsWith(id));
   if (matches.length === 1) return { task: matches[0] };
-  if (matches.length === 0) return { error: `No task with id "${id}". Use task_list to see the ids, or task_create to add it.` };
+  if (matches.length === 0) return { error: `No task with id "${id}". task_list shows the ids; update_plan sets the steps.` };
   return { error: `"${id}" matches ${matches.length} tasks: ${matches.map((t) => t.id).join(", ")}. Pass the full id.` };
 }
-
-const taskCreate: ToolDefinition = {
-  name: "task_create",
-  compactDescription: "Create a task to track progress: description, optional id to reference it later, parent_id for a subtask.",
-  description:
-    'Create a task to track work progress. Example: description="Build the login page". ' +
-    'You may pass your own id="setup" to reference it later (an id already in use is an error); otherwise one is assigned. ' +
-    'parent_id links a subtask to a parent.',
-  parameters: {
-    type: "object",
-    properties: {
-      description: { type: "string", description: "What the task is about" },
-      id: { type: "string", description: "Optional caller-chosen id to reference this task later" },
-      parent_id: { type: "string", description: "Parent task ID for subtasks" },
-    },
-    required: ["description"],
-  },
-  async execute(args: Record<string, unknown>): Promise<ToolResult> {
-    const description = given(args.description);
-    if (!description) return { content: "Missing required param: description", isError: true };
-    const tasks = loadTasks();
-    const sessionId = sessionOf(args);
-    // Honor a caller-chosen id — models name their own task ids (a universal
-    // to-do-list prior) and then reference them. Fighting that with a
-    // server-only random id made every later parent_id / update reference miss
-    // ("Parent task X not found" × N), and weak models derail into explaining the
-    // errors instead of finishing (live failure 2026-07-02, food-truck preflight).
-    // A taken id is an error, not a silent swap: a swap left the model holding a
-    // name that pointed at someone else's task.
-    const requestedId = given(args.id)?.trim();
-    const taken = requestedId ? tasks.find((t) => t.id === requestedId && inScope(t, sessionId)) : undefined;
-    if (taken) {
-      return { content: `Task id "${requestedId}" is already taken by "${taken.description}" (${taken.status}). Use task_update to change that task, or pick another id.`, isError: true };
-    }
-    const id = requestedId ?? randomUUID();
-    // A missing parent is coerced to a root task, never an error: the hierarchy
-    // is advisory (the open-steps gate scopes by session + status, not by tree),
-    // so a dangling parent must not block the actual work.
-    const parentId = given(args.parent_id)?.trim();
-    const parent = parentId && tasks.some((t) => t.id === parentId && inScope(t, sessionId)) ? parentId : undefined;
-    const ts = now();
-    tasks.push({ id, description, status: "pending", parent_id: parent, session_id: sessionId || undefined, created_at: ts, updated_at: ts });
-    saveTasks(tasks);
-    const note = parentId && !parent ? ` (parent ${parentId} not found — created as a root task)` : "";
-    return { content: `Task created: ${id}\nDescription: ${description}${note}`, metadata: { id, plan: planOf(tasks, sessionId) } };
-  },
-};
-
-const taskUpdate: ToolDefinition = {
-  name: "task_update",
-  description:
-    'Update a task status or add output. Example: id="abc-123", status="completed", output="Login page built and tested." ' +
-    'The id may be the prefix task_list prints; an id that matches no task (or several) is an error — task_create makes new tasks.',
-  parameters: {
-    type: "object",
-    properties: {
-      id: { type: "string", description: "Task ID, or a unique prefix of it (as task_list prints)" },
-      status: { type: "string", enum: ["pending", "in_progress", "completed", "failed"] },
-      output: { type: "string", description: "Task output or result notes; replaces the notes stored. Left out or empty, the stored notes are kept." },
-    },
-    required: ["id"],
-  },
-  async execute(args: Record<string, unknown>): Promise<ToolResult> {
-    const id = given(args.id)?.trim();
-    if (!id) return { content: "Missing required param: id", isError: true };
-    const status = given(args.status);
-    const output = given(args.output);
-    if (status && !VALID_STATUSES.has(status))
-      return { content: `Invalid status: ${status}`, isError: true };
-    const tasks = loadTasks();
-    // No upsert: task_list prints 8-character ids, and an update by one of
-    // those silently created a second task under the prefix while the real one
-    // stayed open (and the open-steps gate kept nagging about it).
-    const sessionId = sessionOf(args);
-    const found = resolveTask(tasks, id, sessionId);
-    if ("error" in found) return { content: found.error, isError: true };
-    const { task } = found;
-    // Nothing given is nothing changed, and said so: not a refusal (the call
-    // asked for no change), and not "updated" with a new timestamp either.
-    if (!status && output === undefined) {
-      return { content: `Task ${task.id} unchanged (no status or output was given) — status: ${task.status}`, metadata: { plan: planOf(tasks, sessionId) } };
-    }
-    if (status) task.status = status as Task["status"];
-    if (output !== undefined) task.output = output;
-    task.updated_at = now();
-    saveTasks(tasks);
-    return { content: `Task ${task.id} updated — status: ${task.status}`, metadata: { plan: planOf(tasks, sessionId) } };
-  },
-};
 
 const taskList: ToolDefinition = {
   name: "task_list",
@@ -259,8 +210,8 @@ function advance(tasks: Task[], sessionId: string): void {
   if (next) { next.status = "in_progress"; next.updated_at = now(); }
 }
 
-/** The session's whole step list, replaced: the session's earlier steps go. */
-function replacePlan(tasks: Task[], sessionId: string, items: unknown[]): Task[] | string {
+/** The session's whole step list, replaced in place: the session's earlier steps go. */
+function replacePlan(tasks: Task[], sessionId: string, items: unknown[]): string | undefined {
   if (items.length === 0 || items.length > MAX_PLAN_STEPS) return `items must hold 1 to ${MAX_PLAN_STEPS} steps.`;
   const ts = now();
   const steps: Task[] = [];
@@ -272,7 +223,9 @@ function replacePlan(tasks: Task[], sessionId: string, items: unknown[]): Task[]
     if (!VALID_STATUSES.has(status)) return `Invalid status: ${status}`;
     steps.push({ id: randomUUID(), description: text, status: status as Task["status"], session_id: sessionId, created_at: ts, updated_at: ts });
   }
-  return [...tasks.filter((t) => t.session_id !== sessionId), ...steps];
+  const others = tasks.filter((t) => t.session_id !== sessionId);
+  tasks.splice(0, tasks.length, ...others, ...steps);
+  return undefined;
 }
 
 const updatePlan: ToolDefinition = {
@@ -301,23 +254,21 @@ const updatePlan: ToolDefinition = {
   async execute(args: Record<string, unknown>): Promise<ToolResult> {
     const sessionId = sessionOf(args);
     if (!sessionId) return { content: "update_plan keeps a chat's step list and needs a chat session.", isError: true };
-    let tasks = loadTasks();
     const items = Array.isArray(args.items) ? args.items : undefined;
-    // A caller that has to fill every argument (a strict tool schema) sends
-    // `items: []` beside `advance: true`. An empty list replaces nothing, so
-    // that call is an advance; refusing it cost a step and a resent plan each
-    // time (9 of 9, scoreboard run 2026-12-11).
-    if (args.advance === true && !items?.length) {
-      advance(tasks, sessionId);
-    } else if (items) {
-      const replaced = replacePlan(tasks, sessionId, items);
-      if (typeof replaced === "string") return { content: replaced, isError: true };
-      tasks = replaced;
-    } else {
-      return { content: "Pass items (the whole plan) or advance=true.", isError: true };
-    }
-    saveTasks(tasks);
-    const plan = planOf(tasks, sessionId);
+    if (!(args.advance === true) && !items) return { content: "Pass items (the whole plan) or advance=true.", isError: true };
+    const plan = changeTasks((tasks) => {
+      // A caller that has to fill every argument (a strict tool schema) sends
+      // `items: []` beside `advance: true`. An empty list replaces nothing, so
+      // that call is an advance; refusing it cost a step and a resent plan each
+      // time (9 of 9, scoreboard run 2026-12-11).
+      if (args.advance === true && !items?.length) advance(tasks, sessionId);
+      else {
+        const refused = replacePlan(tasks, sessionId, items!);
+        if (refused) return refused;
+      }
+      return { result: planOf(tasks, sessionId), changed: true };
+    });
+    if (typeof plan === "string") return { content: plan, isError: true };
     return { content: planLine(plan), metadata: { plan } };
   },
 };
@@ -330,18 +281,18 @@ const updatePlan: ToolDefinition = {
  */
 export function finishCurrentStep(sessionId: string, liveWorkStartedAt: readonly string[] = [], since?: string): PlanStep[] {
   if (!sessionId) return [];
-  const tasks = loadTasks();
-  // A list this request never touched is an earlier request's, shown as it
-  // was left. Drawn again under this reply, an install that had failed read
-  // as failed beside the message saying it was done (Label Check Sol,
-  // 2026-11-26). It is not this request's to finish or to show.
-  if (since && !tasks.some((t) => t.session_id === sessionId && t.updated_at >= since)) return [];
-  const done = tasks.filter((t) => t.session_id === sessionId && t.status === "in_progress"
-    && !liveWorkStartedAt.some((startedAt) => startedAt >= t.updated_at));
-  if (done.length === 0) return planOf(tasks, sessionId);
-  for (const t of done) { t.status = "completed"; t.updated_at = now(); }
-  saveTasks(tasks);
-  return planOf(tasks, sessionId);
+  const plan = changeTasks((tasks) => {
+    // A list this request never touched is an earlier request's, shown as it
+    // was left. Drawn again under this reply, an install that had failed read
+    // as failed beside the message saying it was done (Label Check Sol,
+    // 2026-11-26). It is not this request's to finish or to show.
+    if (since && !tasks.some((t) => t.session_id === sessionId && t.updated_at >= since)) return { result: [], changed: false };
+    const done = tasks.filter((t) => t.session_id === sessionId && t.status === "in_progress"
+      && !liveWorkStartedAt.some((startedAt) => startedAt >= t.updated_at));
+    for (const t of done) { t.status = "completed"; t.updated_at = now(); }
+    return { result: planOf(tasks, sessionId), changed: done.length > 0 };
+  });
+  return typeof plan === "string" ? [] : plan;
 }
 
 /**
@@ -376,7 +327,7 @@ export function markOpenSetPushed(sessionId: string, open: readonly { id: string
   pushedOpenSet.set(sessionId, openSetKey(open));
 }
 
-export const taskTools: ToolDefinition[] = [taskCreate, taskUpdate, taskList, taskGet, updatePlan];
+export const taskTools: ToolDefinition[] = [taskList, taskGet, updatePlan];
 
 /** Open (pending / in_progress) tasks a given session created — the signal the
  *  open-steps completion gate reads to decide whether a turn that's about to end

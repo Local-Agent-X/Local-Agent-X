@@ -389,7 +389,7 @@ describe("decideTurnOutcome — P-1 FIX: honor the model's continue signal", () 
 // C9 — the mutation flag used to answer two questions with one boolean:
 // "was there a real change, so 'done' is iteration not gaslighting?" (question
 // A, shouldNudgeForFailures) and "can this TURN END here?" (question B,
-// mutationTerminates). The agent's own task ledger separates them: task_create
+// mutationTerminates). The agent's own task ledger separates them: update_plan
 // is risk `workspace-write` so isMutationTool says mutation, and task_* is not
 // in silent-tool-check, so nothing upstream caught it — a planning turn on a
 // no-stop-reason adapter resolved `done` and transitioned the op to
@@ -409,7 +409,7 @@ describe("decideTurnOutcome — nudge-suppression vs termination are separate qu
     messageId: `tr-${toolCallId}`, role: "tool", content: { toolCallId, text: `[error]\n${text}` },
   } as unknown as CommitTurnMessage);
 
-  const ledgerCall: ToolCall = { toolCallId: "t1", tool: "task_create", args: { tasks: ["a", "b"] } };
+  const ledgerCall: ToolCall = { toolCallId: "t1", tool: "update_plan", args: { tasks: ["a", "b"] } };
   const writeCall: ToolCall = { toolCallId: "w1", tool: "write", args: { path: "/x", content: "y" } };
   const failedEdit: ToolCall = { toolCallId: "e1", tool: "edit", args: { path: "/x" } };
 
@@ -418,11 +418,11 @@ describe("decideTurnOutcome — nudge-suppression vs termination are separate qu
     return appendNudgeAsUserMessage as unknown as ReturnType<typeof vi.fn>;
   };
 
-  it("a planning turn (task_create) does NOT terminate the op", async () => {
+  it("a planning turn (update_plan) does NOT terminate the op", async () => {
     const r = await decideTurnOutcome(input({
       toolCalls: [ledgerCall],
       toolMessages: [okResult("t1", "created 2 tasks")],
-      toolSummary: [{ tool: "task_create", toolCallId: "t1" }] as unknown as ToolCallSummary[],
+      toolSummary: [{ tool: "update_plan", toolCallId: "t1" }] as unknown as ToolCallSummary[],
       assistantText: "Here's the plan: write the model, then the view.",
     }));
     expect(r.terminalReason).toBeNull();
@@ -449,7 +449,7 @@ describe("decideTurnOutcome — nudge-suppression vs termination are separate qu
       toolMessages: [errResult("e1", "old_string not found"), okResult("t1", "created 2 tasks")],
       toolSummary: [
         { tool: "edit", toolCallId: "e1" },
-        { tool: "task_create", toolCallId: "t1" },
+        { tool: "update_plan", toolCallId: "t1" },
       ] as unknown as ToolCallSummary[],
       assistantText: "Couldn't patch it directly — I've listed the steps instead.",
     }));
@@ -1766,7 +1766,7 @@ describe("decideTurnOutcome — interactive fully-empty turns terminate (no maxT
 // branch emits iteration_checkpoint{continuing:true} and resets `count = 0`
 // whenever `op.lane !== "interactive"`, the wall clock is armed only for
 // interactive, and budget.maxTokens defaults to 0 = OFF. Worse, the same
-// task_create disarms mid-turn-stale's second strike (it is a committing tool)
+// update_plan disarms mid-turn-stale's second strike (it is a committing tool)
 // and resets both loop-detection counters (it is a mutation AND a progress tool,
 // read from the CALL not the result). So the bound is proven HERE, on the lane
 // with no backstop — an interactive-only proof would prove nothing.
@@ -1789,9 +1789,9 @@ describe("decideTurnOutcome — the bookkeeping deferral is BOUNDED on autonomou
   // mask or manufacture the result.
   const planTurn = (n: number) => input({
     op: aop,
-    toolCalls: [{ toolCallId: `t${n}`, tool: "task_create", args: { tasks: ["a"] } }],
+    toolCalls: [{ toolCallId: `t${n}`, tool: "update_plan", args: { tasks: ["a"] } }],
     toolMessages: [okRes(`t${n}`, "created 1 task")],
-    toolSummary: [{ tool: "task_create", toolCallId: `t${n}` }] as unknown as ToolCallSummary[],
+    toolSummary: [{ tool: "update_plan", toolCallId: `t${n}` }] as unknown as ToolCallSummary[],
     // Varied wording: repeat-output (Jaccard >= 0.9) is the only surviving
     // brake on this lane and varied plan text escapes it.
     assistantText: `Step ${n}: I'll break the remaining work down further.`,

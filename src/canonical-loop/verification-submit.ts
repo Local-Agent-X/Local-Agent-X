@@ -99,10 +99,10 @@ export const VERIFICATION_OP_BUDGET: OpBudget = {
 /**
  * The belt for a figures audit (the verifier, and the correction after it):
  * the delegated worker's, without the step-list tools. Their brief is already
- * a fixed procedure, and given task_create the open-steps seed told the
+ * a fixed procedure, and given the step-list tools the open-steps seed told the
  * verifier to lay one out: live 2026-11-24 it spent six of its seven calls
  * creating and ticking off steps and ran out of budget before it fetched a
- * source. Without the tools the seed does not fire (it needs task_create).
+ * source. Without the tools the seed does not fire (it needs update_plan).
  */
 export function figuresAuditBelt(tools: ToolDefinition[]): ToolDefinition[] {
 	const stepList = new Set(toolsTagged("tasks"));

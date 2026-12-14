@@ -24,7 +24,7 @@ describe("plan mode's read-only verdict comes from the row", () => {
 
   it("writes: files, mail, the calendar, messages, and a tool with no row", () => {
     for (const name of ["write", "edit", "delete_file", "email_delete", "email_mark", "calendar_create_event", "email_send",
-      "telegram_send", "whatsapp_send", "issue_create", "task_create", "bash", "android", "mcp_some_server_tool", "no_such_tool"]) {
+      "telegram_send", "whatsapp_send", "issue_create", "bash", "android", "mcp_some_server_tool", "no_such_tool"]) {
       expect(isReadOnlyCall(name, {}), name).toBe(false);
     }
   });
@@ -117,7 +117,7 @@ describe("the other row-declared facts the gates read", () => {
   });
 
   it("an always-allow covers the whole tool only for LAX's own bookkeeping", () => {
-    expect([...WHOLE_TOOL_GRANTS].sort()).toEqual(["sidebar_clear", "sidebar_pin", "sidebar_unpin", "task_create", "task_update", "update_plan", "wrap_up"]);
+    expect([...WHOLE_TOOL_GRANTS].sort()).toEqual(["sidebar_clear", "sidebar_pin", "sidebar_unpin", "update_plan", "wrap_up"]);
   });
 
   it("the create class is every tool with a write path spec, and the target is that spec's path", () => {
@@ -140,7 +140,7 @@ describe("the other row-declared facts the gates read", () => {
 describe("plan mode lets the step list through, and nothing else that writes", () => {
   it("update_plan and the task tools are allowed, though they are not reads", async () => {
     const { allowedInPlanMode } = await import("./plan-tools.js");
-    for (const name of ["update_plan", "task_create", "task_update"]) {
+    for (const name of ["update_plan"]) {
       expect(isReadOnlyCall(name, {}), name).toBe(false);
       expect(allowedInPlanMode(name, {}), name).toBe(true);
     }
@@ -162,7 +162,7 @@ describe("plan mode lets the step list through, and nothing else that writes", (
 
   it("only a row that touches nothing outside the app may say it changes just the step list", () => {
     const marked = Object.entries(TOOL_POLICIES).filter(([, row]) => (row as ToolPolicyRow).stepListOnly);
-    expect(marked.map(([name]) => name).sort()).toEqual(["task_create", "task_update", "update_plan"]);
+    expect(marked.map(([name]) => name).sort()).toEqual(["update_plan"]);
     for (const [name, row] of marked) {
       const r = row as ToolPolicyRow;
       expect(r.kernel, name).toBe("internal");

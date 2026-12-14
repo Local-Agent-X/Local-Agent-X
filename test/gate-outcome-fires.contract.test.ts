@@ -144,8 +144,8 @@ const SOURCE_WRITE: ToolCall = {
 };
 const TASK_CALL: ToolCall = {
   toolCallId: "e2-task-1",
-  tool: "task_create",
-  args: { description: "Finish the migration" },
+  tool: "update_plan",
+  args: { items: [{ content: "Finish the migration", status: "pending" }] },
 };
 
 // ── Op factory ───────────────────────────────────────────────────────────
@@ -461,8 +461,8 @@ describe("E2 (c) — build-verify's confirmation is banked only where the user i
     trackOpForSession(op.id, sessionId);
     // A REAL open step in the REAL task ledger, scoped to this op's session —
     // endsWithOpenSteps's own input, not a stubbed predicate.
-    const created = await taskTools.find(t => t.name === "task_create")!
-      .execute({ description: "Finish the migration", _sessionId: sessionId });
+    const created = await taskTools.find(t => t.name === "update_plan")!
+      .execute({ items: [{ content: "Finish the migration", status: "pending" }], _sessionId: sessionId });
     expect(created.isError).not.toBe(true);
 
     await drive(op, ledgerThenEditAdapter);

@@ -232,10 +232,16 @@ involved.
    registry that cannot be read refuses the call instead of failing open
    (`resolve-tool.ts`). Carrying the state into the worker process, so these
    runs can use it again, is part of chunk 12.
-2. **One step-list model** (30): a run holds one step list; `update_plan`
-   reconciles with tasks already made instead of replacing them, and its
-   schema stops inviting `items: []` with `advance`. The store's torn read
-   no longer wipes it.
+2. **One step-list model** (30). Done 2026-12-13, not as planned:
+   reconciling by wording would have missed the audit's own case, whose
+   plan reworded every step it had just made. `update_plan` is now the step
+   list's one writer, as a coding subagent has one to-do tool: `task_create`
+   and `task_update` are gone, so no id is left to miss; `task_list` and
+   `task_get` still read it. Every nudge names `update_plan`, and the
+   turn-0 seed fires on it. `items: []` beside `advance` was already an
+   advance (2026-12-11). The store is written atomically under a lock the
+   server and the worker process both take, and a store that does not parse
+   is reported and left as it is, never read as empty and saved over.
 3. **Wrong rule lines** (3): the per-kind rules in `buildExecutionRules`
    and the build reviewers' curl line, ahead of the full brief.
 4. **Every way out names a held tool** (7): one resolver builds a refusal's

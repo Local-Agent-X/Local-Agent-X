@@ -260,14 +260,14 @@ describe("Q1 (replay safety) vs Q2 (progress) — the errored email_send", () =>
 });
 
 describe("Q3 (liveness) vs Q2 (progress) — the ledger-only op", () => {
-  it("counts a task_create for the abort brake and NOT for the completion gates", async () => {
+  it("counts a update_plan for the abort brake and NOT for the completion gates", async () => {
     const op = makeOp({ lane: "interactive" });
-    const rows = await dispatch(op, [{ tool: "task_create", args: { description: "step 1" } }]);
+    const rows = await dispatch(op, [{ tool: "update_plan", args: { description: "step 1" } }]);
     const ctx = contextOver(op, rows);
 
-    // Q3: task_create was deliberately given a committing risk tier so the
+    // Q3: update_plan was deliberately given a committing risk tier so the
     // mid-turn brake would stop aborting turns mid-plan. Ledger INCLUDED.
-    expect([...ctx.committingToolsThisOp]).toEqual(["task_create"]);
+    expect([...ctx.committingToolsThisOp]).toEqual(["update_plan"]);
     // Q2: the same call is the op's own planning, not work on the user's
     // request. Crediting it makes every completion gate cite itself.
     expect([...ctx.substantiveCommittingToolsThisOp]).toEqual([]);
@@ -280,7 +280,7 @@ describe("Q3 (liveness) vs Q2 (progress) — the ledger-only op", () => {
     // turn's SECOND strike returns {kind:"abort"}. A ledger-only op must reach
     // the stand-down before Branch 1 ever runs.
     const op = makeOp({ lane: "interactive" });
-    persist(op, await dispatch(op, [{ tool: "task_create", args: { description: "step 1" } }]));
+    persist(op, await dispatch(op, [{ tool: "update_plan", args: { description: "step 1" } }]));
     for (const turnIdx of [5, 6]) {
       const ctx = ctxFor(op, turnIdx, [7, 7, 7]);
       expect(await midTurnStaleMiddleware.beforeTurn!(ctx)).toEqual({ kind: "continue" });
@@ -313,7 +313,7 @@ describe("the completion gates never mistake an op's own ledger for work", () =>
 
   const READ_ONLY = [
     { tool: "read", args: { file_path: "contract.md" } },
-    { tool: "task_create", args: { description: "Wire the parser" } },
+    { tool: "update_plan", args: { description: "Wire the parser" } },
   ];
 
   it("a read-only op that only planned: no gate treats the plan as progress", async () => {
@@ -333,7 +333,7 @@ describe("the completion gates never mistake an op's own ledger for work", () =>
     // ── KNOWN LIMIT — DELETE-ME-WHEN-FIXED (this marker; UPDATE the assertion
     //    below, never delete it) ───────────────────────────────────────────
     // PINNED: today's behavior, not a settled specification. A worker op whose
-    // only committing call was its OWN task_create nudges here even when the
+    // only committing call was its OWN update_plan nudges here even when the
     // op was read-only BY DESIGN ("research X and write me a summary").
     // WHY DOUBTFUL: for that op shape the nudge is unanswerable. Its text —
     // "nothing has been written, saved, or changed … do it now using the
@@ -348,8 +348,8 @@ describe("the completion gates never mistake an op's own ledger for work", () =>
     // from ctx.committingToolsThisOp to ctx.substantiveCommittingToolsThisOp —
     // so the two gates now answer differently about one identical op.
     // Measured, not assumed, over this fixture's rows:
-    // isCommittingTool("task_create") === true (old predicate → continue, no
-    // nudge) while rowCommittedSubstantiveWork(task_create row) === false (new
+    // isCommittingTool("update_plan") === true (old predicate → continue, no
+    // nudge) while rowCommittedSubstantiveWork(update_plan row) === false (new
     // predicate → the nudge asserted below).
     // WHAT WOULD FIX IT: a "did the user ask for a change?" signal, which does
     // NOT exist in the codebase — detectors.ts records the same missing signal

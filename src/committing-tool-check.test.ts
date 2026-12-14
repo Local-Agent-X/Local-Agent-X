@@ -54,13 +54,13 @@ describe("op-level committing predicates", () => {
   });
 
   it("diverge on the task ledger: committing for replay, not progress for gating", () => {
-    const planned = turns(["task_create", "ok"], ["task_update", "ok"]);
+    const planned = turns(["update_plan", "ok"], ["update_plan", "ok"]);
     expect(opCommittedWork(planned)).toBe(true);
     expect(opCommittedSubstantiveWork(planned)).toBe(false);
   });
 
   it("finds the write when planning precedes it", () => {
-    expect(opCommittedSubstantiveWork(turns(["task_create", "ok"], ["edit", "ok"]))).toBe(true);
+    expect(opCommittedSubstantiveWork(turns(["update_plan", "ok"], ["edit", "ok"]))).toBe(true);
   });
 
   it("treats an empty op as no work", () => {
@@ -75,7 +75,7 @@ describe("pdf is judged by its action, not its risk class", () => {
   });
 
   it("reading documents is not substantive work", () => {
-    expect(opCommittedSubstantiveWork(turns(["pdf", "ok"], ["task_create", "ok"]))).toBe(false);
+    expect(opCommittedSubstantiveWork(turns(["pdf", "ok"], ["update_plan", "ok"]))).toBe(false);
   });
 
   it("still suppresses failover when it writes a file", () => {
@@ -119,7 +119,7 @@ describe("isCommittingCall — the arg-aware verdict", () => {
   it("defers to the name-only verdict for every other tool", () => {
     expect(isCommittingCall("write", { file_path: "a.txt", content: "x" })).toBe(true);
     expect(isCommittingCall("read", { file_path: "a.txt" })).toBe(false);
-    expect(isCommittingCall("task_create", { title: "t" })).toBe(true);
+    expect(isCommittingCall("update_plan", { title: "t" })).toBe(true);
     expect(isCommittingCall("no_such_tool", {})).toBe(false);
   });
 
@@ -253,7 +253,7 @@ describe("stored rows carry the per-call verdict", () => {
   });
 
   it("keeps the ledger exclusion even when the row says the call committed", () => {
-    const planned = rows({ tool: "task_create", resultStatus: "ok", committing: true });
+    const planned = rows({ tool: "update_plan", resultStatus: "ok", committing: true });
     expect(opCommittedWork(planned)).toBe(true);
     expect(opCommittedSubstantiveWork(planned)).toBe(false);
   });
@@ -262,7 +262,7 @@ describe("stored rows carry the per-call verdict", () => {
     expect(rowCommittedWork({ tool: "write", resultStatus: "ok", committing: false })).toBe(false);
     expect(rowCommittedWork({ tool: "read", resultStatus: "ok", committing: true })).toBe(true);
     expect(rowCommittedSubstantiveWork({ tool: "pdf", resultStatus: "ok", committing: true })).toBe(true);
-    expect(rowCommittedSubstantiveWork({ tool: "task_update", resultStatus: "ok", committing: true })).toBe(false);
+    expect(rowCommittedSubstantiveWork({ tool: "update_plan", resultStatus: "ok", committing: true })).toBe(false);
   });
 });
 
@@ -278,7 +278,7 @@ describe("summary rows written before the verdict existed", () => {
   });
 
   it("reads a legacy row exactly as the name-only layer does, tool by tool", () => {
-    for (const tool of ["write", "edit", "pdf", "browser", "http_request", "read", "task_create"]) {
+    for (const tool of ["write", "edit", "pdf", "browser", "http_request", "read", "update_plan"]) {
       expect(rowCommittedWork({ tool, resultStatus: "ok" })).toBe(isCommittingTool(tool));
     }
   });

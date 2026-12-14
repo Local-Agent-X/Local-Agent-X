@@ -100,7 +100,7 @@ describe("shouldObserveInKernel", () => {
     expect(shouldObserveInKernel("agent_spawn")).toBe(true);
     expect(shouldObserveInKernel("protocol")).toBe(true);
     expect(shouldObserveInKernel("memory_recall")).toBe(true);
-    expect(shouldObserveInKernel("task_create")).toBe(true);
+    expect(shouldObserveInKernel("update_plan")).toBe(true);
   });
 
   it("returns false for gated I/O classes", () => {

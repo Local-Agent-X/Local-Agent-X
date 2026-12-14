@@ -164,7 +164,7 @@ describe("a personal agent's calls that write nothing ask nothing", () => {
     } as BoundAgentSource);
     expect(getCallDecision("pdf", { action: "read", file_path: "invoice.pdf" }, "chat-invo")).toBe("allow");
     expect(getCallDecision("update_plan", { items: [] }, "chat-invo")).toBe("allow");
-    expect(getCallDecision("task_create", { title: "x" }, "chat-invo")).toBe("allow");
+    expect(getCallDecision("update_plan", { title: "x" }, "chat-invo")).toBe("allow");
     expect(getCallDecision("wrap_up", { recap: "Done." }, "chat-invo")).toBe("allow");
     // Word and Excel reads too: the rule is "writes nothing", not a list of tools.
     expect(getCallDecision("document", { action: "read", file_path: "po.docx" }, "chat-invo")).toBe("allow");

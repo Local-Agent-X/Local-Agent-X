@@ -13,7 +13,7 @@ code lines (comments and blank lines are free; tiers, not raw counts, so trivial
 *Oversized*: non-test files over 350 code lines and functions (`file#function`) over 100 of
 their own — the source-hygiene caps; each is held at its size in `.code-size-ratchet`.
 
-**Totals:** 84 top-level dirs · 84 live · 0 with no live importer · 2521 non-test source files · 49 oversized · 304 nearing the size cap.
+**Totals:** 84 top-level dirs · 84 live · 0 with no live importer · 2521 non-test source files · 49 oversized · 303 nearing the size cap.
 
 ## Live directories (by how wired-in they are)
 
@@ -26,7 +26,7 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/tool-execution/` | 138 | 99 | XL | 2 |
 | `src/canonical-loop/` | 109 | 331 | XL | 6 |
 | `src/workspace/` | 109 | 4 | M |  |
-| `src/util/` | 102 | 5 | S |  |
+| `src/util/` | 103 | 5 | S |  |
 | `src/providers/` | 94 | 31 | L | 1 |
 | `src/memory/` | 79 | 168 | XL | 1 |
 | `src/data-lineage/` | 70 | 12 | L |  |
@@ -53,7 +53,7 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/desktop-contract/` | 25 | 12 | M |  |
 | `src/net/` | 25 | 13 | L |  |
 | `src/cron/` | 22 | 15 | L |  |
-| `src/persistence/` | 21 | 3 | M |  |
+| `src/persistence/` | 22 | 3 | M |  |
 | `src/voice/` | 21 | 83 | XL | 1 |
 | `src/integrations/` | 20 | 31 | L |  |
 | `src/orchestrator/` | 19 | 24 | L |  |
@@ -394,7 +394,6 @@ job. Comments are free: never cut them to fit.
 - `src/tools/pdf-tools.ts` — 280+ code lines (cap 350)
 - `src/tools/process-session.ts` — 280+ code lines (cap 350)
 - `src/tools/shell-sightings.ts` — 280+ code lines (cap 350)
-- `src/tools/task-tools.ts` — 280+ code lines (cap 350)
 - `src/agency/handler-tools.ts#createHandlerTools` — 100+ own code lines (cap 100)
 - `src/auto-build/workflow-resolver.ts#candidateFromEvidence` — 100+ own code lines (cap 100)
 - `src/server/handler-events.ts#agentRunDriver` — 100+ own code lines (cap 100)

@@ -40,7 +40,7 @@ const mockOpTurns = vi.mocked(readOpTurns);
 /** An op that planned AND did real work. Read from op_turns by the two
  *  decide-outcome entry points, which have no ctx. */
 const OK_WORK_TURN = [{ toolCallSummary: [
-  { tool: "task_create", resultStatus: "ok" },
+  { tool: "update_plan", resultStatus: "ok" },
   { tool: "write", resultStatus: "ok" },
 ] }] as never;
 
@@ -51,7 +51,7 @@ function ctx(over: CanonicalLoopContextOverrides = {}): CanonicalLoopContext {
     op: { id: `op-${opCounter++}`, lane: "agent" },
     turnIdx: 0,
     toolCalls: [],
-    toolNames: new Set(["task_create", "task_update"]),
+    toolNames: new Set(["update_plan"]),
     assistantContent: "Here's the result.",
     substantiveCommittingToolsThisOp: new Set(["write"]),
     ...over,
@@ -59,7 +59,7 @@ function ctx(over: CanonicalLoopContextOverrides = {}): CanonicalLoopContext {
 }
 
 /** An op that opened the steps: it worked the task list (as OK_WORK_TURN). */
-const worked = (over: CanonicalLoopContextOverrides = {}) => ctx({ toolsCalledThisOp: new Set(["task_create", "write"]), ...over });
+const worked = (over: CanonicalLoopContextOverrides = {}) => ctx({ toolsCalledThisOp: new Set(["update_plan", "write"]), ...over });
 
 async function fire(c: CanonicalLoopContext) {
   return openStepsMiddleware.afterModelCall!(c);
@@ -149,7 +149,7 @@ describe("open-steps gate", () => {
     mockSession.mockReturnValue("sess-parked");
     mockOpenTasks.mockReturnValue([{ id: "tcl-planner", description: "Build the week grid" }]);
     expect((await fire(ctx({ toolsCalledThisOp: new Set(["protocol", "bash"]) }))).kind).toBe("continue");
-    expect((await fire(ctx({ toolsCalledThisOp: new Set(["protocol", "task_update"]) }))).kind).toBe("nudge");
+    expect((await fire(ctx({ toolsCalledThisOp: new Set(["protocol", "update_plan"]) }))).kind).toBe("nudge");
   });
 });
 
@@ -169,7 +169,11 @@ describe("turn-0 plan seed (beforeTurn)", () => {
     expect(res.kind).toBe("nudge");
     if (res.kind !== "nudge") throw new Error("unreachable");
     expect(res.reason).toBe("open-steps-seed");
-    expect(res.message).toContain("task_create");
+    expect(res.message).toContain("update_plan");
+    // The seed once told a worker to use task_create while it also held
+    // update_plan, and the second replaced what the first made: 553
+    // "No task with id" errors in 227 runs. It names the one writer.
+    expect(res.message).not.toMatch(/task_create|task_update/);
   });
 
   it("fires for the background lane too (cron missions)", async () => {
@@ -216,7 +220,7 @@ describe("interactive build plan-seed (reactive, afterModelCall)", () => {
     expect(res.kind).toBe("nudge");
     if (res.kind !== "nudge") throw new Error("unreachable");
     expect(res.reason).toBe("interactive-build-seed");
-    expect(res.message).toContain("task_create");
+    expect(res.message).toContain("update_plan");
     expect(res.message).toContain("verify");
   });
 
@@ -252,7 +256,7 @@ describe("interactive build plan-seed (reactive, afterModelCall)", () => {
     expect((await fire(ictx({ op: { id: "ibs-bg", lane: "background" } }))).kind).toBe("continue");
   });
 
-  it("does not fire when task_create isn't advertised to the op", async () => {
+  it("does not fire when update_plan isn't advertised to the op", async () => {
     const res = await fire(ictx({ toolNames: new Set(["write"]) }));
     expect(res.kind).toBe("continue");
   });
@@ -260,7 +264,7 @@ describe("interactive build plan-seed (reactive, afterModelCall)", () => {
   // chat-mvfaq00w, 2026-10-21: three steps created and completed, then
   // "no plan on record", and the model repeated its whole report.
   it("does not fire when this op laid out a plan and finished it — no open steps is how a done plan looks", async () => {
-    const res = await fire(ictx({ toolsCalledThisOp: new Set(["write", "task_create", "task_update"]) }));
+    const res = await fire(ictx({ toolsCalledThisOp: new Set(["write", "update_plan"]) }));
     expect(res.kind).toBe("continue");
   });
 
@@ -323,7 +327,7 @@ describe("a delegated worker is held to its own step list, not the submitting ch
 });
 
 describe("endsWithOpenSteps", () => {
-  const okTaskTurn =[{ toolCallSummary: [{ tool: "task_create", resultStatus: "ok" }] }] as never;
+  const okTaskTurn =[{ toolCallSummary: [{ tool: "update_plan", resultStatus: "ok" }] }] as never;
 
   beforeEach(() => {
     vi.clearAllMocks();
@@ -342,7 +346,7 @@ describe("endsWithOpenSteps", () => {
   });
 
   it("does not count failed task-tool calls as touching the list", () => {
-    mockOpTurns.mockReturnValue([{ toolCallSummary: [{ tool: "task_create", resultStatus: "error" }] }] as never);
+    mockOpTurns.mockReturnValue([{ toolCallSummary: [{ tool: "update_plan", resultStatus: "error" }] }] as never);
     expect(endsWithOpenSteps({ id: "op-w" })).toBe(false);
   });
 
@@ -442,7 +446,7 @@ describe("read-only ops never buy an extra turn", () => {
   // The shape that regressed: 3 planning calls + 2 PDF reads, all of them risk
   // "workspace-write", so a name-only check credits five no-ops as work.
   const CONTRACTS_TURN = [{ toolCallSummary:
-    ["task_create", "task_create", "task_create", "pdf", "pdf"]
+    ["update_plan", "update_plan", "update_plan", "pdf", "pdf"]
       .map((tool) => ({ tool, resultStatus: "ok" })) }] as never;
 
   // The hook's view of that op: nothing substantive on record.
@@ -493,7 +497,7 @@ describe("read-only ops never buy an extra turn", () => {
     ["a legacy row carrying no verdict", {}, false],
   ])("earnedDoneNudge on %s → fires: %s", (label, row, fires) => {
     mockOpTurns.mockReturnValue([{ toolCallSummary: [
-      { tool: "task_create", resultStatus: "ok" },
+      { tool: "update_plan", resultStatus: "ok" },
       { tool: "pdf", resultStatus: "ok", ...row },
     ] }] as never);
     expect(earnedDoneNudge({ id: `op-${label}`, lane: "agent" } as never) !== null).toBe(fires);

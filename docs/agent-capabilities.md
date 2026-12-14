@@ -93,8 +93,6 @@ demand via tool search and aren't all listed here.)
 
 - `enter_plan_mode` — Enter plan mode (propose before acting). _e.g._ "let's plan this first"
 - `exit_plan_mode` — Leave plan mode and execute.
-- `task_create` — Create a task. _e.g._ "add a task to refactor the parser"
-- `task_update` — Update a task.
 - `task_list` — List tasks.
 - `task_get` — Get a task's details.
 - `update_plan` — Keep the step list the user sees under the reply.
@@ -165,4 +163,4 @@ demand via tool search and aren't all listed here.)
 - `figures_check` — Fact-check a deck's or document's figures against independent sources: the rest of them, or every one. _e.g._ "check the rest of the figures in that deck"
 
 ---
-_85 capabilities · 60 with a description · 25 awaiting a blurb (add one to the tool's policy row)._
+_83 capabilities · 58 with a description · 25 awaiting a blurb (add one to the tool's policy row)._

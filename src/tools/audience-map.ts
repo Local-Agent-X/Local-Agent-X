@@ -151,10 +151,11 @@ export const AUDIENCES_BY_TOOL: Record<string, Audience[]> = {
   // Planning & tasks
   enter_plan_mode: ["main-chat"],
   exit_plan_mode:  ["main-chat"],
-  // task tools reach spawned workers too: the open-steps completion gate
+  // The step list reaches spawned workers too: the open-steps completion gate
   // (canonical-loop) seeds and enforces a step plan on every worker run.
-  task_create:     ["main-chat", "spawned-agent"],
-  task_update:     ["main-chat", "spawned-agent"],
+  // update_plan is its one writer: beside task_create/task_update (removed
+  // 2026-12-13) a run made steps with one and replaced them with the other,
+  // then updated ids that were gone (553 errors in 227 runs).
   task_list:       ["main-chat", "spawned-agent"],
   task_get:        ["main-chat", "spawned-agent"],
   update_plan:     ["main-chat", "spawned-agent"],

@@ -8,7 +8,7 @@ import type { ToolDefinition } from "../types.js";
 const tool = (name: string) => ({ name }) as ToolDefinition;
 
 vi.mock("../ops/tools/delegated-toolset.js", () => ({
-  delegatedToolsetForOp: () => ["read", "edit", "write", "bash", "web_fetch", "task_create", "spreadsheet"].map(tool),
+  delegatedToolsetForOp: () => ["read", "edit", "write", "bash", "web_fetch", "update_plan", "spreadsheet"].map(tool),
 }));
 vi.mock("../tools/tool-search.js", () => ({
   unifiedRegistry: { get: (name: string) => (name === "pdf" ? undefined : tool(name)) },
@@ -22,7 +22,7 @@ describe("the correction's belt", () => {
     const names = correctionBelt("C:/w").map((t) => t.name);
     expect(names).toEqual(expect.arrayContaining(["presentation", "document", "spreadsheet", "edit", "read"]));
     expect(names.filter((n) => n === "spreadsheet")).toHaveLength(1);
-    expect(names).not.toContain("task_create");
+    expect(names).not.toContain("update_plan");
     expect(names).not.toContain("pdf");
     expect(OFFICE_KIT).toContain("presentation");
   });

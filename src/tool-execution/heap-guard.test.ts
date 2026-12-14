@@ -138,7 +138,7 @@ describe("exempt control/terminal tools", () => {
     // report under heap pressure ends its run with nothing delivered.
     expect([...exempt].sort()).toEqual([
       "agent_escalate", "ask_user", "breaker_findings", "chunk_report", "process_kill", "process_list",
-      "process_status", "send_file", "session_status", "skeptic_verdict", "task_create", "task_update",
+      "process_status", "send_file", "session_status", "skeptic_verdict",
       "update_plan", "wrap_up",
     ]);
     for (const name of exempt) expect(isHeapGuardExempt(name)).toBe(true);

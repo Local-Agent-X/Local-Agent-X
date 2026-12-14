@@ -29,6 +29,7 @@ import type { Adapter, AdapterReport, TurnInput, TurnResult } from "../src/canon
 import type { ToolCall } from "../src/canonical-loop/contract-types.js";
 
 let currentOp = "";
+let currentSession = "";
 const ps = { adapterName: "repro", adapterVersion: "1", providerPayload: null };
 
 function mkOp(label: string, task: string): Op {
@@ -62,8 +63,12 @@ async function run(label: string, task: string, turns: Array<{ text: string; cal
   const session = `sess-${op.id}`;
   currentOp = op.id;
   trackOpForSession(op.id, session, task);
-  const create = taskTools.find((t) => t.name === "task_create")!;
-  for (let i = 0; i < seedTasks; i++) await create.execute({ id: `${op.id}-step-${i + 1}`, description: `Step ${i + 1} of the dashboard`, _sessionId: session });
+  currentSession = session;
+  const plan = taskTools.find((t) => t.name === "update_plan")!;
+  if (seedTasks > 0) {
+    const items = Array.from({ length: seedTasks }, (_, i) => ({ content: `Step ${i + 1} of the dashboard`, status: "pending" }));
+    await plan.execute({ items, _sessionId: session });
+  }
   const seen: string[] = [];
   registerAdapterForOp(op.id, () => scripted(turns, seen));
   canonicalLoopEntry(op);
@@ -78,10 +83,8 @@ async function run(label: string, task: string, turns: Array<{ text: string; cal
 beforeEach(() => {
   enableDefaultMiddlewareStack();
   setToolDispatcher(functionToolDispatcher(async (call: ToolCall) => {
-    if (call.tool === "task_update") {
-      const upd = taskTools.find((t) => t.name === "task_update")!;
-      const a = call.args as { id: string; status: string };
-      await upd.execute({ ...a, id: a.id.replace("__STEP1__", `${currentOp}-step-1`) });
+    if (call.tool === "update_plan") {
+      await taskTools.find((t) => t.name === "update_plan")!.execute({ ...(call.args as object), _sessionId: currentSession });
     }
     if (call.tool === "ask_user") {
       const r = await askUserTool.execute({ ...(call.args as object), _operationId: currentOp });
@@ -98,7 +101,7 @@ const ASK: ToolCall = { toolCallId: "q1", tool: "ask_user", args: { question: "W
 
 // The op works the plan it opened: only an op that touched the task list is
 // held to its open steps (open-steps.ts).
-const START: ToolCall = { toolCallId: "s1", tool: "task_update", args: { id: "__STEP1__", status: "in_progress" } };
+const START: ToolCall = { toolCallId: "s1", tool: "update_plan", args: { advance: true } };
 
 const Q = "Which brokerage do you use, and what country/state are you in?";
 
@@ -107,7 +110,7 @@ describe("a turn that ends by asking the user", () => {
     const r = await run("friend", "Build me a trading dashboard", [
       { text: "Built the learning layer.", calls: [START, WRITE] },
       { text: Q },
-      { text: Q, calls: [{ toolCallId: "u1", tool: "task_update", args: { id: "__STEP1__", status: "completed" } }] },
+      { text: Q, calls: [{ toolCallId: "u1", tool: "update_plan", args: { advance: true } }] },
       { text: Q },
     ], 5);
     expect(r.fires).toEqual(["open-steps/nudge"]);
@@ -118,7 +121,7 @@ describe("a turn that ends by asking the user", () => {
     const r = await run("worked", "Build me a trading dashboard", [
       { text: "Built the learning layer.", calls: [START, WRITE] },
       { text: Q },
-      { text: "Built the lessons page too.", calls: [{ ...WRITE, toolCallId: "w2" }, { toolCallId: "u2", tool: "task_update", args: { id: "__STEP1__", status: "completed" } }] },
+      { text: "Built the lessons page too.", calls: [{ ...WRITE, toolCallId: "w2" }, { toolCallId: "u2", tool: "update_plan", args: { advance: true } }] },
       { text: Q },
       { text: Q },
     ], 5);

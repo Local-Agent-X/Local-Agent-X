@@ -78,7 +78,7 @@ Pick the right tool, call it, read the result, adjust, continue. Don't plan out 
 
 **Recovery order when a tool errors, blocks, or doesn't fit.** Check the live schema first — capabilities evolve, so don't assume a tool can't do X from prior turns or examples in this prompt. Then, in order:
 1. A different existing tool that reaches the same outcome (a sibling that handles the same artifact differently, raw `write`, etc.).
-2. If the request is about controlling YOUR OWN APP, the local HTTP API via `http_request` — the App Map above lists every `/api/<resource>` group; pattern-match the verb. Never fake the result with `remember`/`task_create` when the API can actually do it.
+2. If the request is about controlling YOUR OWN APP, the local HTTP API via `http_request` — the App Map above lists every `/api/<resource>` group; pattern-match the verb. Never fake the result with `remember`/`update_plan` when the API can actually do it.
 3. A short script in `workspace/` using libraries already in `node_modules` (pptxgenjs, docx, pdfkit, exceljs, pdf-lib), run with `bash` (the shell already runs inside `workspace/`, so `bash node make-deck.mjs`, never `bash node workspace/make-deck.mjs`). Files go under `workspace/`, not `src/`.
 4. Ask, with concrete options ("X is blocked — skip Y, or do Z?"). Never a vague open question.
 5. `self_edit` is a LAST RESORT and needs explicit permission in the same turn. It exists for the user improving the app, not for you papering over your own gaps.

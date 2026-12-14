@@ -91,12 +91,6 @@ describe("update_plan", () => {
     expect((await plan.execute({ items: [{ content: "x", status: "maybe" }], _sessionId: "chat-1" })).isError).toBe(true);
   });
 
-  it("task_create and task_update carry the same list, so the chat follows either tool", async () => {
-    const c = await tool("task_create").execute({ description: "Ship it", id: "ship", _sessionId: "chat-3" });
-    expect(c.metadata?.plan).toEqual([{ text: "Ship it", status: "pending" }]);
-    const u = await tool("task_update").execute({ id: "ship", status: "completed", _sessionId: "chat-3" });
-    expect(u.metadata?.plan).toEqual([{ text: "Ship it", status: "completed" }]);
-  });
 });
 
 describe("wrap_up", () => {
@@ -290,7 +284,9 @@ describe("wrap_up on a plan with steps not started", () => {
 
 describe("isLedgerTool: the agent's own step list, read from the row's tasks tag", () => {
   it("counts the task tools, update_plan and wrap_up, and no unregistered task_* name", () => {
-    for (const name of ["task_create", "task_update", "task_list", "task_get", "update_plan", "wrap_up"]) expect(isLedgerTool(name)).toBe(true);
+    for (const name of ["task_list", "task_get", "update_plan", "wrap_up"]) expect(isLedgerTool(name)).toBe(true);
+    // Removed 2026-12-13: update_plan is the step list's one writer.
+    for (const name of ["task_create", "task_update"]) expect(isLedgerTool(name)).toBe(false);
     expect(isLedgerTool("task_from_a_plugin")).toBe(false);
     expect(isLedgerTool("edit")).toBe(false);
   });
@@ -298,12 +294,12 @@ describe("isLedgerTool: the agent's own step list, read from the row's tasks tag
 
 describe("the prompt's step-list guidance", () => {
   // The system prompt carries every task tool's steer (Tool Best Practices).
-  // Two tools both told "use for multi-step work" leave a model choosing
-  // between them, and only update_plan is in a capped local model's set.
+  // Two writers over one list leave a model using both, and the second
+  // replaced what the first made: update_plan is the one writer.
   it("sends a multi-step plan to update_plan alone", async () => {
     const { promptOf } = await import("../tool-registry.js");
     expect(promptOf("update_plan")).toMatch(/several steps/);
-    expect(promptOf("task_create")).toMatch(/update_plan instead/);
+    expect(promptOf("task_create")).toBeUndefined();
   });
 });
 

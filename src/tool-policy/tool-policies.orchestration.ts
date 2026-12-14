@@ -104,7 +104,7 @@ export const TOOL_POLICIES_ORCHESTRATION: Record<string, ToolPolicyRow> = {
   // the entries below carry each tool's class and risk. `scheduling` is what
   // the unattended tool sets leave out (a delegated worker, an autopilot
   // round), and a scheduled job is refused the call itself (NOT_FROM_A_JOB).
-  mission_schedule_create:  { kernel: "internal", risk: "workspace-write", capabilities: [], essentialRank: 37, tags: ["scheduling", "voice-fast"], deniedIn: NOT_FROM_A_JOB, reads: ["session"], schedulesWork: { what: "a new scheduled mission" }, blurb: { say: "every morning at 8, summarize my unread email", does: "Schedule a recurring mission." } },
+  mission_schedule_create:  { kernel: "internal", risk: "workspace-write", capabilities: [], essentialRank: 36, tags: ["scheduling", "voice-fast"], deniedIn: NOT_FROM_A_JOB, reads: ["session"], schedulesWork: { what: "a new scheduled mission" }, blurb: { say: "every morning at 8, summarize my unread email", does: "Schedule a recurring mission." } },
   mission_schedule_delete:  { kernel: "internal", risk: "destructive", capabilities: [], tags: ["scheduling"], deniedIn: NOT_FROM_A_JOB, schedulesWork: { what: "removing a scheduled mission" }, undo: { pairedWith: "mission_schedule_create" } },
   mission_schedule_list:    { kernel: "internal", risk: "safe", capabilities: [], tags: ["scheduling", "voice-fast"], deniedIn: NOT_FROM_A_JOB, blurb: { does: "List scheduled missions." } },
   mission_schedule_update:  { kernel: "internal", risk: "workspace-write", capabilities: [], tags: ["scheduling", "voice-fast"], deniedIn: NOT_FROM_A_JOB, reads: ["session"], schedulesWork: { what: "changing a scheduled mission" } },

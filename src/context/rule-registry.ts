@@ -238,7 +238,7 @@ export const RULES: Record<RuleId, Rule> = {
   // `## Delegation` (config/system-prompt.md) already told the model to
   // fan out independent pieces — the miss wasn't that the principle was
   // absent, it's that the specific protocol being followed laid its
-  // workstreams out as a sequential task ledger (task_create/task_update per
+  // workstreams out as a sequential task ledger (one step-list entry per
   // step), and that concrete instruction overrode the vaguer general one. A
   // generic "remember to fan out" reminder doesn't defeat that mechanism; this
   // rule names it directly. Placed in `## Core rules` (`safety`, never shed)

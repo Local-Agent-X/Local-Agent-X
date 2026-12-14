@@ -162,7 +162,7 @@ const DISCIPLINE_BLOCK =
   `try to run, dispatch or wait for that review, and do not report partial or blocked for it: when your ` +
   `done-when is met, report status "done".\n\n` +
   `## Your report\n\n` +
-  `End your run by calling \`chunk_report\`: it is the last thing you do, after your final task_update, and ` +
+  `End your run by calling \`chunk_report\`: it is the last thing you do, after your last step-list update, and ` +
   `your run ends with it. Its fields say what each is for. Do not write the report as text, and do not report ` +
   `test counts or the files you changed: the engine runs the build and tests and reads the changes from git.`;
 

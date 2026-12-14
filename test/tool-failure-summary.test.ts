@@ -160,24 +160,24 @@ describe("shouldNudgeForFailures — gaslighting heuristic", () => {
 
 // The C9 split. ONE flag used to answer two questions: "was there a real change,
 // so 'done' is iteration not gaslighting?" (A) and "can this TURN END here?" (B).
-// The agent's own task ledger answers YES to A and NO to B — task_create is
+// The agent's own task ledger answers YES to A and NO to B — update_plan is
 // risk `workspace-write` so isMutationTool says mutation, but ending an op on
-// the task_create that opened its steps is circular in the destructive
+// the update_plan that opened its steps is circular in the destructive
 // direction. These cases pin the two fields apart at the source.
 describe("collectToolFailures — question A (nudge) vs question B (termination)", () => {
-  it("a task_create counts for the nudge question but NOT for termination", () => {
+  it("a update_plan counts for the nudge question but NOT for termination", () => {
     const r = collectToolFailures(
       [tm("[ok] Created 3 tasks")],
-      [{ tool: "task_create" }],
+      [{ tool: "update_plan" }],
     );
     expect(r.hadSuccessfulMutation).toBe(true);   // A: a real change landed
     expect(r.hadTerminatingMutation).toBe(false); // B: planning is not a terminator
   });
 
-  it("task_update is excluded from termination too (whole task_* ledger, not one name)", () => {
+  it("update_plan is excluded from termination too (whole task_* ledger, not one name)", () => {
     const r = collectToolFailures(
       [tm("[ok] Marked step 2 complete")],
-      [{ tool: "task_update" }],
+      [{ tool: "update_plan" }],
     );
     expect(r.hadSuccessfulMutation).toBe(true);
     expect(r.hadTerminatingMutation).toBe(false);
@@ -204,7 +204,7 @@ describe("collectToolFailures — question A (nudge) vs question B (termination)
   it("a ledger write alongside a real write still terminates (the write carries B)", () => {
     const r = collectToolFailures(
       [tm("[ok] Created 3 tasks", "call-1"), tm("[ok] Wrote /x/y.ts", "call-2")],
-      [{ tool: "task_create" }, { tool: "write", toolCallId: "call-2" }],
+      [{ tool: "update_plan" }, { tool: "write", toolCallId: "call-2" }],
     );
     expect(r.hadSuccessfulMutation).toBe(true);
     expect(r.hadTerminatingMutation).toBe(true);
@@ -213,7 +213,7 @@ describe("collectToolFailures — question A (nudge) vs question B (termination)
   it("failures + a ledger write: nudge suppressed (A) while B stays false", () => {
     const r = collectToolFailures(
       [tm("[error] old_string not found", "call-1"), tm("[ok] Created 3 tasks", "call-2")],
-      [{ tool: "edit" }, { tool: "task_create", toolCallId: "call-2" }],
+      [{ tool: "edit" }, { tool: "update_plan", toolCallId: "call-2" }],
     );
     expect(shouldNudgeForFailures(r)).toBe(false); // A: a change landed, not gaslighting
     expect(r.hadTerminatingMutation).toBe(false);  // B: op must keep going
@@ -352,8 +352,8 @@ describe("resolveTerminatingMutation — the bookkeeping deferral bound", () => 
   const ok = (text: string, toolCallId = "c1") =>
     ({ role: "tool_result" as const, content: { text: `[ok]\n${text}`, toolCallId } });
 
-  /** A bookkeeping-only turn: a successful task_create and nothing else. */
-  const planTurn = () => collectToolFailures([ok("created 3 tasks")], [{ tool: "task_create" }]);
+  /** A bookkeeping-only turn: a successful update_plan and nothing else. */
+  const planTurn = () => collectToolFailures([ok("created 3 tasks")], [{ tool: "update_plan" }]);
   /** A real-work turn: a successful file write. */
   const writeTurn = () => collectToolFailures([ok("wrote /x/y.ts")], [{ tool: "write" }]);
   /** A read-only turn: successful, but no mutation of any kind. */
@@ -427,7 +427,7 @@ describe("resolveTerminatingMutation — the bookkeeping deferral bound", () => 
   it("mixed bookkeeping + real work in ONE turn terminates and resets (the write carries B)", () => {
     const mixed = collectToolFailures(
       [ok("created 3 tasks", "c1"), ok("wrote /x/y.ts", "c2")],
-      [{ tool: "task_create" }, { tool: "write", toolCallId: "c2" }],
+      [{ tool: "update_plan" }, { tool: "write", toolCallId: "c2" }],
     );
     expect(resolveTerminatingMutation("op-mixed", mixed)).toBe(true);
     expect(resolveTerminatingMutation("op-mixed", planTurn())).toBe(false);
@@ -528,8 +528,8 @@ describe("collectToolFailures — memory writes are bookkeeping, not a terminato
 // what both the loop's failure summary and open-steps' opTouchedTaskLedger read.
 describe("isLedgerTool — one definition, three decisions", () => {
   it("is exported and answers for the task ledger", () => {
-    expect(isLedgerTool("task_create")).toBe(true);
-    expect(isLedgerTool("task_update")).toBe(true);
+    expect(isLedgerTool("update_plan")).toBe(true);
+    expect(isLedgerTool("update_plan")).toBe(true);
     expect(isLedgerTool("task_list")).toBe(true);
   });
 

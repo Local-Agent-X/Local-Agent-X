@@ -61,14 +61,11 @@ describe("substantiveCommittingToolsThisOp — the arg-aware projection", () => 
   });
 
   it("excludes the op's own task ledger", () => {
-    const ctx = ctxOver(
-      { tool: "task_create", resultStatus: "ok" },
-      { tool: "task_update", resultStatus: "ok" },
-    );
+    const ctx = ctxOver({ tool: "update_plan", resultStatus: "ok" });
     expect(ctx.substantiveCommittingToolsThisOp.size).toBe(0);
     // …while the raw name-only tally still counts planning, which is the
-    // reason task_create is in the committing registry at all.
-    expect([...ctx.committingToolsThisOp].sort()).toEqual(["task_create", "task_update"]);
+    // reason update_plan is in the committing registry at all.
+    expect([...ctx.committingToolsThisOp]).toEqual(["update_plan"]);
   });
 
   it("does NOT count refused work: a blocked call still carries committing:true", () => {
@@ -106,13 +103,13 @@ describe("the two sets are not nested", () => {
   // safety-sounding name is what invited the wiring in the first place.
   it("raw holds a name substantive does not, and vice versa", () => {
     const ctx = ctxOver(
-      { tool: "task_create", resultStatus: "ok" },           // raw only
+      { tool: "update_plan", resultStatus: "ok" },           // raw only
       { tool: "pdf", resultStatus: "ok", committing: true }, // substantive only
     );
-    expect([...ctx.committingToolsThisOp]).toEqual(["task_create"]);
+    expect([...ctx.committingToolsThisOp]).toEqual(["update_plan"]);
     expect([...ctx.substantiveCommittingToolsThisOp]).toEqual(["pdf"]);
     expect(ctx.committingToolsThisOp.has("pdf")).toBe(false);
-    expect(ctx.substantiveCommittingToolsThisOp.has("task_create")).toBe(false);
+    expect(ctx.substantiveCommittingToolsThisOp.has("update_plan")).toBe(false);
   });
 
   it("a legacy row (no committing key) is read by name in both", () => {
@@ -128,7 +125,7 @@ describe("the two sets are not nested", () => {
 
   it("still walks op_turns exactly ONCE with both sets built", () => {
     ctxOver(
-      { tool: "task_create", resultStatus: "ok" },
+      { tool: "update_plan", resultStatus: "ok" },
       { tool: "browser", resultStatus: "ok", committing: true },
       { tool: "write", resultStatus: "ok" },
     );

@@ -194,10 +194,10 @@ describe("a read-only lane runs as the research kind", () => {
   const outside = ["email_send", "telegram_send", "slack_send", "notify_user", "setting", "memory_save", "remember", "browser", "http_request"];
 
   it("holds the research kit and the step list, and none of what it used to take from the audience", () => {
-    registerAll(["read", "glob", "web_fetch", "web_search", "view_image", "memory_search", "tool_search", "task_create", "wrap_up", ...outside]);
+    registerAll(["read", "glob", "web_fetch", "web_search", "view_image", "memory_search", "tool_search", "update_plan", "wrap_up", ...outside]);
     for (const lane of ["interactive", "background"] as const) {
       const names = new Set(delegatedToolsetForOp(lane).map((t) => t.name));
-      for (const name of ["read", "glob", "web_fetch", "web_search", "view_image", "memory_search", "tool_search", "task_create"]) expect(names, `${lane} ${name}`).toContain(name);
+      for (const name of ["read", "glob", "web_fetch", "web_search", "view_image", "memory_search", "tool_search", "update_plan"]) expect(names, `${lane} ${name}`).toContain(name);
       for (const name of [...outside, "wrap_up"]) expect(names, `${lane} ${name}`).not.toContain(name);
     }
   });

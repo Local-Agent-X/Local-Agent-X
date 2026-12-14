@@ -113,6 +113,14 @@ function appendAndSync(path: string, line: string): void {
   if (created) fsyncDirectory(dirname(path));
 }
 
+/** Run `fn` holding the lock beside `path` (`<path>.lock`), across processes:
+ *  a read-modify-write of a file two processes share. A lock whose owner
+ *  process is gone is reclaimed; a live one is waited on briefly, then this
+ *  throws rather than run `fn` unlocked. */
+export function withAdjacentFileLock<T>(path: string, fn: () => T): T {
+  return withJsonlLock(path, fn);
+}
+
 function withJsonlLock<T>(path: string, fn: () => T): T {
   if (held.has(path)) return fn();
   ensureDurableDirectory(dirname(path));

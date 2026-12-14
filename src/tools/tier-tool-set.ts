@@ -145,7 +145,7 @@ export function toolCapTierForProvider(provider: string, model: string): ModelTi
  *         left unchecked: Terminal-Bench 2.0's losses to Hermes were runs that
  *         stopped one check short (2026-10-23). Below the weak cut: an 8-tool
  *         set keeps its doing tools.
- *   33-39 setting, agent_spawn, agent_list, task_create, mission_schedule_create,
+ *   33-38 setting, agent_spawn, agent_list, mission_schedule_create,
  *         sidebar_pin, view_image: the everyday requests about the app itself.
  *         Under essentials membership on Opus 5.5, GPT 6.2 and Grok 4.7
  *         (eval/tool-discovery, isolated, 2026-12-01, 58 requests each), every

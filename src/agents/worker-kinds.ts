@@ -7,6 +7,7 @@
  * whose saved tools left four workers unable to remove their own probes.
  * Plan: docs/proposals/harness-worker-kinds.md.
  */
+import { rememberWorkerRun } from "./worker-follow-up.js";
 import { readerWorkspace } from "../agency/agent-workspace.js";
 import type { AgentDefinition, InvokeOpts, RunRef } from "./types.js";
 import { invokeDefinition } from "./invoke.js";
@@ -123,7 +124,11 @@ export function invokeWorkerKind(kind: WorkerKind, task: string, opts: InvokeOpt
   // read it in place and write to a scratch of their own (readerWorkspace).
   const reader = kind !== "code" && opts.workDir ? readerWorkspace(opts.workDir) : null;
   const where = reader ? { workDir: undefined, workRoot: reader.workRoot, writesOnlyUnder: reader.writesOnlyUnder } : {};
-  return invokeDefinition(workerKindDefinition(kind), task, {
-    ...opts, ...where, jobRun: true, toolReach: WORKER_KITS[kind].reach, ...(kind === "code" ? { mergeGate: true } : {}),
+  // Its conversation is kept when it ends, so a follow-up goes on with the
+  // same worker (worker-follow-up.ts), as a Claude Code worker's does.
+  const ref = invokeDefinition(workerKindDefinition(kind), task, {
+    ...opts, ...where, jobRun: true, keepTranscript: true, toolReach: WORKER_KITS[kind].reach, ...(kind === "code" ? { mergeGate: true } : {}),
   });
+  rememberWorkerRun(ref.runId, kind, opts);
+  return ref;
 }

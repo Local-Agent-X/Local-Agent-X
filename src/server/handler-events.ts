@@ -1,3 +1,4 @@
+import { withCitationCheck } from "../agents/citation-check.js";
 import { forgetFolderLanding, landRunInFolder, landsUncheckedInFolder, uncheckedLandingNote } from "../agency/folder-repo.js";
 import { readFileSync, existsSync } from "node:fs";
 import { join } from "node:path";
@@ -483,7 +484,7 @@ export function registerHandlerEvents(deps: {
       // The card keeps an Undo for the merge (agency/merge-undo.ts).
       if (undoable) broadcastAll({ type: "agent-update", agentId, mergeUndo: "undo" });
 
-      const agentOutput = branchNote + extractAgentOutput(agentSession.messages);
+      const agentOutput = branchNote + withCitationCheck(role, extractAgentOutput(agentSession.messages), agentSession.messages);
       const opId = agentResult.opId;
       if (mergeSuccess) return withTranscript(req.keepTranscript, agentSession.messages, judgeFinishedRun(`${agentId} (${role})`, agentResult, agentOutput));
       return unmergedResult(agentId, !!worktreeInfo, mergeFailure, agentOutput, opId, keptByGate);

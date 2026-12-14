@@ -394,7 +394,15 @@ undo: reverting the mirror would not take the files back out.
     40 changed files (`ops/files-changed-list.ts`). Left: gap 34 (the
     harness checks a worker's claims, a research worker's citations among
     them, before the chat repeats them) and gap 35 (follow-ups tested for
-    keeping the brief).
+    keeping the brief). Both done 2026-12-14. Gap 34: a code worker's
+    test claim is the merge gate's own run; a research worker's report
+    reaches the chat with each cited link checked against what the run took
+    in, and a link found nowhere is named as unsourced
+    (`agents/citation-check.ts`); the rest stays the chat's to verify, as
+    in Claude Code. Gap 35: `agent_message` to a finished worker goes on in
+    the same conversation, as a Claude Code worker's does: same kind,
+    folder and kept branch, the message its next turn
+    (`agents/worker-follow-up.ts`).
 15. **Cleanup and providers** (32, 33), then worker-kinds chunk 6, the
     cross-provider eval, which measures the result.
 

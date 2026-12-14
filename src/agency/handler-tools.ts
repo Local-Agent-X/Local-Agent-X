@@ -2,7 +2,7 @@ import { EventBus } from "../event-bus.js";
 import type { ToolDefinition, ToolResult } from "../types.js";
 
 import { Handler } from "./handler.js";
-import { delegatingStarter } from "../ops/delegation.js";
+import { delegatingStarter, delegationFrom } from "../ops/delegation.js";
 import { operationIdOf, sessionIdOf } from "../tool-execution/internal-args.js";
 
 function ok(content: string): ToolResult {
@@ -17,6 +17,21 @@ function err(content: string): ToolResult {
  *  someone else's words make that run theirs (Handler.takeWordsFrom). */
 function wordsFrom(args: Record<string, unknown>) {
   return delegatingStarter(sessionIdOf(args) ?? "", operationIdOf(args));
+}
+
+/** A message to a worker that has finished: it goes on in the same
+ *  conversation, as a Claude Code worker does (agents/worker-follow-up.ts).
+ *  Null for a run still going, or not a worker kind's. */
+async function followUpIfFinished(runId: string, message: string, args: Record<string, unknown>): Promise<ToolResult | null> {
+  const status = Handler.getInstance().getAgentStatus(runId);
+  if (Array.isArray(status) || (status.status !== "succeeded" && status.status !== "failed")) return null;
+  const [{ followUpFinishedWorker }, { invokeWorkerKind }] = await Promise.all([
+    import("../agents/worker-follow-up.js"), import("../agents/worker-kinds.js"),
+  ]);
+  const followed = await followUpFinishedWorker(runId, message, delegationFrom(sessionIdOf(args) ?? "", operationIdOf(args)), invokeWorkerKind);
+  if (!followed) return null;
+  if ("refused" in followed) return err(followed.refused);
+  return ok(`Run ${runId} had finished; it goes on with your message and everything it did before, as run ${followed.ref.runId}. You are woken with its report.`);
 }
 
 export function createHandlerTools(): ToolDefinition[] {
@@ -198,7 +213,7 @@ export function createHandlerTools(): ToolDefinition[] {
     },
     {
       name: "agent_message",
-      description: "Send a message or instruction to a specific running agent.",
+      description: "Send a message or instruction to an agent run. A running one reads it at its next turn. A finished worker (agent_spawn with kind) goes on with it as its next turn, with everything it read and did before, as a new run (its run_id comes back); you are woken with its report.",
       parameters: {
         type: "object",
         properties: {
@@ -210,6 +225,8 @@ export function createHandlerTools(): ToolDefinition[] {
       async execute(args) {
         try {
           const handler = Handler.getInstance();
+          const resumed = await followUpIfFinished(String(args.agent_id), String(args.message), args);
+          if (resumed) return resumed;
           handler.messageAgent(String(args.agent_id), String(args.message), wordsFrom(args));
           return ok(`Message sent to ${args.agent_id}.`);
         } catch (e) {

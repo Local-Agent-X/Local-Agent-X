@@ -25,6 +25,7 @@ import {
   type ProcessExecutionClaim,
 } from "./process-execution-claim.js";
 import { OP_TYPE, DELEGATED_OP_LABEL } from "../ops/op-types.js";
+import { processLocalStateOf } from "../session/process-local-state.js";
 
 export const PROCESS_EXECUTION_BACKEND_ID = "local-process";
 export const PROCESS_EXECUTION_TARGET_ID = "canonical-worker-process-v1";
@@ -73,6 +74,20 @@ export class ProcessExecutionBackend implements ExecutionBackend {
   }
 
   static isEligible(op: Op): boolean {
+    return ProcessExecutionBackend.runtimeFits(op) && ProcessExecutionBackend.stateHeldHere(op).length === 0;
+  }
+
+  /** The per-session state this server holds only in memory for the run's
+   *  session (session/process-local-state.ts): the worker process would read
+   *  its absence as the default, so a run whose session holds any stays here. */
+  static stateHeldHere(op: Op): string[] {
+    const descriptor = op.runtimeDescriptor;
+    const sessionId = descriptor && "sessionId" in descriptor ? descriptor.sessionId : undefined;
+    return sessionId ? processLocalStateOf(sessionId) : [];
+  }
+
+  /** Whether the run's tools and surface can be rebuilt in the worker process. */
+  static runtimeFits(op: Op): boolean {
     const descriptor = op.runtimeDescriptor;
     return (op.lane === "background" || op.lane === "agent")
       && isExactDelegatedRuntime(descriptor)

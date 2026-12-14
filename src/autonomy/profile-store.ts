@@ -13,6 +13,7 @@ import {
   isProfileName,
   type ProfileName,
 } from "./profiles.js";
+import { declareProcessLocalState } from "../session/process-local-state.js";
 
 const storeFile = (): string => join(getLaxDir(), "autonomy-profile.json");
 
@@ -86,6 +87,7 @@ export const profileStorePath = storeFile;
 // starts, cleared when it ends. Resolution: a session override wins over the
 // persisted global profile (see getToolDecision).
 const sessionProfiles = new Map<string, ProfileName>();
+declareProcessLocalState("autonomy profile", (sessionId) => sessionProfiles.has(sessionId));
 
 export function setSessionProfile(sessionId: string, name: ProfileName): void {
   sessionProfiles.set(sessionId, name);

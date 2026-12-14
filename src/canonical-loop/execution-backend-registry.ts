@@ -12,6 +12,7 @@ import {
 import { runWorker } from "./worker.js";
 import { watchWorkerCode } from "./worker-code-freshness.js";
 import type { Op } from "../ops/types.js";
+import { createLogger } from "../logger.js";
 import {
   CONTAINER_EXECUTION_BACKEND_ID,
   ContainerExecutionBackend,
@@ -26,6 +27,7 @@ import {
 // is compared with it at every placement (worker-code-freshness.ts).
 const workerCode = watchWorkerCode(defaultEntryPath());
 
+const logger = createLogger("canonical-loop.execution-backend-registry");
 const registry = new ExecutionBackendRegistry(IN_PROCESS_EXECUTION_BACKEND_ID);
 registry.register(new InProcessExecutionBackend(runWorker));
 registry.register(new ProcessExecutionBackend());
@@ -40,6 +42,10 @@ export function resolveRegisteredExecutionBackend(id?: string, op?: Op): Executi
   const selected = configuredExecutionBackend();
   if (selected) return registry.resolve(selected);
   if (op && ProcessExecutionBackend.isEligible(op) && workerCode.current()) return registry.resolve(PROCESS_EXECUTION_BACKEND_ID);
+  if (op && ProcessExecutionBackend.runtimeFits(op)) {
+    const held = ProcessExecutionBackend.stateHeldHere(op);
+    if (held.length) logger.info(`[placement] op ${op.id} runs in this process: its session holds ${held.join(", ")}, which the worker process cannot see`);
+  }
   return registry.resolve();
 }
 

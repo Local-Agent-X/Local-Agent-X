@@ -218,10 +218,20 @@ landing, then the rest. Each chunk ships with tests over every worker kind,
 role and lane it touches, and every provider where the model path is
 involved.
 
-1. **Worker-process state fails closed** (22): a run whose session holds
-   settings the worker process cannot see stays in this process or carries
-   them; a lookup that misses refuses instead of failing open
-   (`resolve-tool.ts`).
+1. **Worker-process state fails closed** (22). Done 2026-12-13. Wider than
+   the audit saw, and partly live: a spawned worker inherits its parent's
+   taint, external-ingestion mark, approval profile, browser profile and
+   project in this server's memory, and kind workers had run in the worker
+   process since 2026-12-12, where all of it reads as empty; a research
+   worker from a tainted chat sent past an egress check that thought the
+   session clean. Every store of per-session state held only in memory now
+   declares itself (`src/session/process-local-state.ts`, eleven stores), a
+   run whose session holds any stays in this process with a log line saying
+   which, and a completeness test fails on a new store until it declares
+   itself or says why the worker process does not need it. An autopilot
+   registry that cannot be read refuses the call instead of failing open
+   (`resolve-tool.ts`). Carrying the state into the worker process, so these
+   runs can use it again, is part of chunk 12.
 2. **One step-list model** (30): a run holds one step list; `update_plan`
    reconciles with tasks already made instead of replacing them, and its
    schema stops inviting `items: []` with `advance`. The store's torn read

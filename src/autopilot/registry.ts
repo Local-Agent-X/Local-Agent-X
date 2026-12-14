@@ -9,6 +9,7 @@
  * Lives outside the autopilot module's main control flow so it can be
  * imported by tool-executor without creating a circular dependency.
  */
+import { declareProcessLocalState } from "../session/process-local-state.js";
 
 interface AutopilotSessionEntry {
   opId: string;
@@ -20,6 +21,7 @@ interface AutopilotSessionEntry {
 }
 
 const autopilotSessions = new Map<string, AutopilotSessionEntry>();
+declareProcessLocalState("autopilot run", (sessionId) => autopilotSessions.has(sessionId));
 
 export function registerAutopilotSession(
   sessionId: string,

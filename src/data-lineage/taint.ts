@@ -12,11 +12,13 @@
 
 import { type TaintSource, type TaintEntry, computeFingerprints } from "./fingerprint.js";
 import { adjudicatePayload, findTaintInEntries } from "./payload-overlap.js";
+import { declareProcessLocalState } from "../session/process-local-state.js";
 
 export type { TaintSource, TaintEntry } from "./fingerprint.js";
 
 // Per-session taint state
 const sessionTaint = new Map<string, TaintEntry[]>();
+declareProcessLocalState("taint", (sessionId) => (sessionTaint.get(sessionId)?.length ?? 0) > 0);
 
 // ── Change notification (mirror seam) ──────────────────────────────────────
 //

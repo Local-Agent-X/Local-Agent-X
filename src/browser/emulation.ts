@@ -20,6 +20,7 @@
  * The profile is keyed by the RESOLVED browser session id (the same ownerId
  * BrowserManager passes to the runtime), never by raw request session id.
  */
+import { declareProcessLocalState } from "../session/process-local-state.js";
 
 export interface EmulationProfile {
   viewport: { width: number; height: number };
@@ -64,6 +65,7 @@ export const EMULATION_PRESETS: Readonly<Record<string, EmulationProfile>> = Obj
 /** Resolved-session-id → profile. Absent means "no emulation": the session's
  *  context is minted from the unmodified defaults, exactly as before. */
 const sessionEmulation = new Map<string, EmulationProfile>();
+declareProcessLocalState("browser emulation", (sessionId) => sessionEmulation.has(sessionId));
 
 export function setSessionEmulation(ownerId: string, profile: EmulationProfile | null): void {
   if (profile) sessionEmulation.set(ownerId, profile);

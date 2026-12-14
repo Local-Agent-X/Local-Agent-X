@@ -25,6 +25,7 @@ import {
 } from "./container-bridge-transport.js";
 import { BROWSER_PARTITION_PREFIX } from "../desktop-contract/browser-bridge.js";
 import { boundAgentBrowser } from "../session/agent-binding.js";
+import { declareProcessLocalState } from "../session/process-local-state.js";
 
 export const DEFAULT_BROWSER_SESSION_ID = "default";
 
@@ -141,6 +142,7 @@ export interface SessionOwner {
 }
 
 const registry = new Map<string, SessionOwner>();
+declareProcessLocalState("browser profile", (sessionId) => registry.get(sessionId)?.browserProfile !== undefined);
 const aggregatedTaintCounts = new Map<string, number>();
 const aggregatedCanarySignatures = new Map<string, string>();
 

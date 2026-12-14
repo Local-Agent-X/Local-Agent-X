@@ -28,6 +28,7 @@ import { sessionWorkRootOf, setSessionWorkRoot } from "../workspace/paths.js";
 import { sessionModeOf, type ChatMode } from "./mode.js";
 import { ownCopyFolder } from "../agency/chat-own-copy.js";
 import { ideAppDir } from "./ide-work-root.js";
+import { declareProcessLocalState } from "./process-local-state.js";
 
 /** A real directory at `named` (absolute, or relative to the workspace), or nothing. */
 function realFolder(named: string | undefined): string | undefined {
@@ -99,6 +100,7 @@ export function stampSessionProjectFolder(session: ProjectFolderSession): string
  * written: the turn's end moves each onto its session (`takeBoundFolder`).
  */
 const pendingBindings = new Map<string, string>();
+declareProcessLocalState("project folder binding", (sessionId) => pendingBindings.has(sessionId));
 
 /**
  * Bind a session with no project folder yet to `dir`, an app folder inside the

@@ -13,7 +13,7 @@ code lines (comments and blank lines are free; tiers, not raw counts, so trivial
 *Oversized*: non-test files over 350 code lines and functions (`file#function`) over 100 of
 their own — the source-hygiene caps; each is held at its size in `.code-size-ratchet`.
 
-**Totals:** 84 top-level dirs · 84 live · 0 with no live importer · 2520 non-test source files · 49 oversized · 304 nearing the size cap.
+**Totals:** 84 top-level dirs · 84 live · 0 with no live importer · 2521 non-test source files · 49 oversized · 304 nearing the size cap.
 
 ## Live directories (by how wired-in they are)
 
@@ -22,8 +22,8 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/ops/` | 240 | 36 | XL | 1 |
 | `src/security/` | 206 | 70 | XL | 2 |
 | `src/tools/` | 190 | 287 | XL | 5 |
+| `src/session/` | 141 | 21 | L |  |
 | `src/tool-execution/` | 138 | 99 | XL | 2 |
-| `src/session/` | 134 | 20 | L |  |
 | `src/canonical-loop/` | 109 | 331 | XL | 6 |
 | `src/workspace/` | 109 | 4 | M |  |
 | `src/util/` | 102 | 5 | S |  |
@@ -351,6 +351,7 @@ job. Comments are free: never cut them to fit.
 - `src/browser/extract-script.ts` — 310+ code lines (cap 350)
 - `src/browser/in-app-resolve-scripts.ts` — 310+ code lines (cap 350)
 - `src/browser/manager.ts` — 310+ code lines (cap 350)
+- `src/canonical-loop/process-execution-backend.ts` — 310+ code lines (cap 350)
 - `src/cron/cron-service.ts` — 310+ code lines (cap 350)
 - `src/protocols/index.ts` — 310+ code lines (cap 350)
 - `src/routes/connector-proxy.ts` — 310+ code lines (cap 350)
@@ -360,7 +361,6 @@ job. Comments are free: never cut them to fit.
 - `src/whatsapp-bridge/index.ts` — 310+ code lines (cap 350)
 - `src/auto-build/agents/chunk-runner.ts` — 300+ code lines (cap 350)
 - `src/autopilot/loop.ts` — 300+ code lines (cap 350)
-- `src/canonical-loop/process-execution-backend.ts` — 300+ code lines (cap 350)
 - `src/canonical-loop/scheduler.ts` — 300+ code lines (cap 350)
 - `src/local-runtimes/certification-runner.ts` — 300+ code lines (cap 350)
 - `src/mcp-client/index.ts` — 300+ code lines (cap 350)

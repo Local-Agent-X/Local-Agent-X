@@ -344,6 +344,28 @@ describe("process execution backend handoff", () => {
     expect(ProcessExecutionBackend.isEligible(worker)).toBe(false);
   });
 
+  // What the server holds for a session only in memory is absent in the worker
+  // process, where absence reads as the default: a worker from a tainted chat
+  // sent as if clean there (session/process-local-state.ts, 2026-12-13).
+  it("keeps a run here while its session holds state only this process has", async () => {
+    const { recordSensitiveRead, clearSessionTaint } = await import("../data-lineage/index.js");
+    const { setSessionProfile, clearSessionProfile } = await import("../autonomy/profile-store.js");
+    const op = makeOp("held-here");
+    const sessionId = (op.runtimeDescriptor as ExactDelegatedRuntimeDescriptor).sessionId!;
+    expect(ProcessExecutionBackend.isEligible(op)).toBe(true);
+
+    recordSensitiveRead(sessionId, "secret", "API_KEY");
+    expect(ProcessExecutionBackend.stateHeldHere(op)).toContain("taint");
+    expect(ProcessExecutionBackend.isEligible(op)).toBe(false);
+    expect(ProcessExecutionBackend.runtimeFits(op)).toBe(true);
+    clearSessionTaint(sessionId);
+
+    setSessionProfile(sessionId, "Autonomous");
+    expect(ProcessExecutionBackend.isEligible(op)).toBe(false);
+    clearSessionProfile(sessionId);
+    expect(ProcessExecutionBackend.isEligible(op)).toBe(true);
+  });
+
   it("relays durable cancellation and approval resolution without a new ask", async () => {
     const { readOp, writeOp } = await import("../ops/op-store.js");
     const { getApprovalManager } = await import("../approval-manager.js");

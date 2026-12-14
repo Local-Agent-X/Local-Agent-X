@@ -25,11 +25,13 @@ import { outsideMessageOpensTurn } from "./unnamed-delete-gate.js";
 import { createLogger } from "../logger.js";
 import { DISCOVERY_TOOL } from "../tools/tier-tool-set.js";
 import { questionTurnGate } from "./question-turn-gate.js";
+import { declareProcessLocalState } from "../session/process-local-state.js";
 
 const logger = createLogger("tool-execution.resolve");
 
 // Eval scaffolding — see markDryRunSession docstring below.
 const dryRunSessions = new Set<string>();
+declareProcessLocalState("dry run", (sessionId) => dryRunSessions.has(sessionId));
 /** Mark a session so its next tool dispatch returns a synthetic dry-run result. */
 export function markDryRunSession(sessionId: string): void { dryRunSessions.add(sessionId); }
 /** Clear the dry-run flag — call from a finally block. */
@@ -246,20 +248,24 @@ async function injectSessionState(ctx: ToolCallContext): Promise<PhaseOutcome> {
   // Autopilot: anchor a cwd-reading call (bash, self_edit) at the run's
   // checkout and enforce the per-shift self_edit ceiling.
   if (sessionId && reads("cwd")) {
-    try {
-      const { isAutopilotSession, getAutopilotWorktree, trackSelfEditCall } = await import("../autopilot/registry.js");
-      if (isAutopilotSession(sessionId)) {
-        const wt = getAutopilotWorktree(sessionId);
-        if (wt) args._cwd = wt;
-        if (tc.name === "self_edit") {
-          const gate = trackSelfEditCall(sessionId);
-          if (!gate.allowed) {
-            const result = blocked(`BLOCKED: self_edit ceiling reached for this autopilot run (${gate.count}/${gate.max}).`, { layer: "autopilot", userHint: USER_HINTS.retryExhausted, recovery: "Use direct edit/write/bash tools for the rest of this run." });
-            return terminate(ctx, { rendered: "model", result, allowed: false });
-          }
+    // Read before the call, never assumed: a registry that cannot be read
+    // could be hiding the worktree this call must run in, so the call stops.
+    const registry = await import("../autopilot/registry.js").catch(() => null);
+    if (!registry) {
+      const result = blocked("BLOCKED: whether this run is an autopilot run, and so where it must run, could not be read.", { layer: "autopilot", userHint: USER_HINTS.retryExhausted, recovery: "Say so in your report: this is a fault in Local Agent X, not in your work." });
+      return terminate(ctx, { rendered: "model", result, allowed: false });
+    }
+    if (registry.isAutopilotSession(sessionId)) {
+      const wt = registry.getAutopilotWorktree(sessionId);
+      if (wt) args._cwd = wt;
+      if (tc.name === "self_edit") {
+        const gate = registry.trackSelfEditCall(sessionId);
+        if (!gate.allowed) {
+          const result = blocked(`BLOCKED: self_edit ceiling reached for this autopilot run (${gate.count}/${gate.max}).`, { layer: "autopilot", userHint: USER_HINTS.retryExhausted, recovery: "Use direct edit/write/bash tools for the rest of this run." });
+          return terminate(ctx, { rendered: "model", result, allowed: false });
         }
       }
-    } catch { /* registry import failed — fail open, autopilot just not active */ }
+    }
   }
 
   // A work-rooted session (auto-build chunk worker) anchors a cwd-reading

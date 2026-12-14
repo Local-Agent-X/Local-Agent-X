@@ -12,12 +12,14 @@
  */
 import { loadSettings, saveSettings } from "../../settings.js";
 import { IMAGE_ENGINES } from "../../settings-schema.controls.js";
+import { declareProcessLocalState } from "../../session/process-local-state.js";
 
 export type ImageEngine = (typeof IMAGE_ENGINES)[number];
 
 export const isImageEngine = (v: unknown): v is ImageEngine => (IMAGE_ENGINES as readonly unknown[]).includes(v);
 
 const sessionEngines = new Map<string, ImageEngine>();
+declareProcessLocalState("image engine", (sessionId) => sessionEngines.has(sessionId));
 
 /** Pin a run's image engine to its session for the run's lifetime. */
 export function setSessionImageEngine(sessionId: string, engine: ImageEngine): void {

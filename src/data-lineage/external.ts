@@ -49,6 +49,7 @@ import { type TaintEntry, MAX_FINGERPRINT_CONTENT, computeFingerprints, payloadF
 import { adjudicatePayload, type PayloadVerdict } from "./payload-overlap.js";
 import { heldReads } from "./taint.js";
 import { policyRowOf } from "../tool-registry.js";
+import { declareProcessLocalState } from "../session/process-local-state.js";
 
 interface ExternalIngestState {
 	entries: TaintEntry[];
@@ -70,6 +71,7 @@ interface ExternalIngestState {
 const EXTERNAL_HASH_BUDGET = 1 << 19;
 
 const externalIngestSessions = new Map<string, ExternalIngestState>();
+declareProcessLocalState("external ingestion", (sessionId) => externalIngestSessions.has(sessionId));
 
 function stateFor(sessionId: string): ExternalIngestState {
 	let state = externalIngestSessions.get(sessionId);

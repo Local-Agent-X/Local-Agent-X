@@ -10,6 +10,7 @@
 
 import { hasCapability, type CapabilityClass } from "../tool-registry.js";
 import { boundAgentToolRefusal } from "./agent-binding.js";
+import { declareProcessLocalState } from "./process-local-state.js";
 
 export type PolicyPreset = "default" | "high-security" | "dev-mode" | "read-only";
 
@@ -41,6 +42,7 @@ const CLASS_VERB: Record<CapabilityClass, string> = {
 
 // Active policies per session
 const sessionPolicies = new Map<string, SessionPolicy>();
+declareProcessLocalState("session policy", (sessionId) => sessionPolicies.has(sessionId));
 
 export function setSessionPolicy(sessionId: string, preset: PolicyPreset): SessionPolicy {
   const policy: SessionPolicy = { preset, blockedClasses: PRESETS[preset], allowedTools: new Set() };

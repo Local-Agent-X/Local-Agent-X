@@ -13,8 +13,10 @@
  * session list at startup and per session when one is loaded, refreshed by
  * every chat turn.
  */
+import { declareProcessLocalState } from "./process-local-state.js";
 
 const currentProjectBySession = new Map<string, string>();
+declareProcessLocalState("session project", (sessionId) => currentProjectBySession.has(sessionId));
 
 /** Set or clear the current project for a session. Pass a falsy
  *  projectId to clear (e.g. user moved a chat out of any project). */

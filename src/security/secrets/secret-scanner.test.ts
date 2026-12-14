@@ -719,7 +719,14 @@ describe("scanForSecrets — public keys are exempt from the entropy pass, priva
   });
 
   it("a random blob that merely starts like an SPKI is still flagged", () => {
-    const fake = "MIGfMA0G" + randomBytes(96).toString("base64");
+    // Fixed random-looking bytes, not fresh ones: the entropy pass reads runs of
+    // the URL-safe alphabet, so a fresh blob whose `+` and `/` leave no run of
+    // 24 went unflagged about 1 time in 500 whatever its prefix (main went red
+    // on one, 2026-12-14). These bytes hold such a run; what is asked here is
+    // only whether the SPKI-looking prefix buys an exemption.
+    const body = Buffer.concat([0, 1].map(i => createHash("sha512").update(`spki-lookalike-${i}`).digest())).subarray(0, 96);
+    const fake = "MIGfMA0G" + body.toString("base64");
+    expect(scanForSecrets(`value: ${body.toString("base64")}`).clean).toBe(false);
     expect(scanForSecrets(`value: ${fake}`).clean).toBe(false);
   });
 });

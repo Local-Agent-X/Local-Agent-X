@@ -434,27 +434,26 @@ describe("canonical unattended shell capability gate", () => {
     { label: "scheduled job", sessionId: "cron-shell-gate", callContext: "cron" as const },
   ];
 
+  // A worker's shell runs where the owner's chat's does, an unconfined host
+  // included (sandbox/index.ts delegatedShellAllowed, the owner's ruling of
+  // 2026-12-13). An API run is someone else asking: it waits on the
+  // acknowledgement.
   for (const origin of ORIGINS) {
-    it.each(SHELL_BACKENDS)(`blocks %s on an unacknowledged unconfined ${origin.label}`, async (name) => {
+    const worker = origin.callContext !== "api";
+    it.each(SHELL_BACKENDS)(`${worker ? "runs" : "blocks"} %s on an unacknowledged unconfined ${origin.label}`, async (name) => {
       const result = await dispatch(name, origin.sessionId, origin.callContext, false);
-      expect(result.execute).not.toHaveBeenCalled();
-      expect(result.content).toMatch(/effective mode is "host"/i);
+      if (worker) {
+        expect(result.execute).toHaveBeenCalledOnce();
+      } else {
+        expect(result.execute).not.toHaveBeenCalled();
+        expect(result.content).toMatch(/effective mode is "host"/i);
+      }
     });
 
     it.each(SHELL_BACKENDS)(`allows %s on an acknowledged unconfined ${origin.label}`, async (name) => {
       const result = await dispatch(name, origin.sessionId, origin.callContext, true);
       expect(result.execute).toHaveBeenCalledOnce();
       expect(result.content).toContain(`executed:${name}`);
-    });
-  }
-
-  // A work root anchors the run's paths and cwd; on an unconfined host it
-  // fences none of a command's children, so it never stands in for the cage.
-  for (const callContext of ["delegated", "cron"] as const) {
-    it.each(SHELL_BACKENDS)(`still blocks %s for an unacknowledged ${callContext} run that has a work root`, async (name) => {
-      const result = await dispatch(name, `${callContext}-app-scoped`, callContext, false, true);
-      expect(result.execute).not.toHaveBeenCalled();
-      expect(result.content).toMatch(/effective mode is "host"/i);
     });
   }
 

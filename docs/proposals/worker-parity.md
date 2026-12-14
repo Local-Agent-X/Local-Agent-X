@@ -279,7 +279,16 @@ involved.
    commits of 2026-12-13 (install, no results, blame by attribution,
    detached HEAD, a review that could not run kept as unreviewed). The wall
    clocks of gap 28 are chunk 13's.
-6. **A run's own scratch** (6, 8, 17), with these invariants:
+6. **A run's own scratch** (6, 8, 17). In progress 2026-12-13. Owner
+   rulings: a worker's shell runs where the owner's chat's does, an
+   unconfined host included, under every other gate (API runs keep the
+   acknowledgement; `sandbox/index.ts`); review and research workers never
+   change a repo and work in a scratch of their own, as the coding agents
+   this plan measures against do. Done: a build reviewer leaves the code it
+   reviews as it found it (`auto-build/agents/reviewer-leaves-tree.ts`: the
+   tree is recorded before the review and put back after it). Gap 8 shows
+   no worker refusal since 2026-12-11. Left: the scratch folder itself, and
+   the probes that write through the shell (gap 6). The invariants:
    - the scratch is a path the harness grants, checked by
      `evaluateFileAccess`, outside the work root and never in the merge
      diff; the shell's write guard is not loosened by guessing what a

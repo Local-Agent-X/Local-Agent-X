@@ -95,11 +95,11 @@ export class SecurityLayer {
     return this.sessionAllowedPaths.has(key) && this.sessionAllowedPaths.get(key)!.size > 0;
   }
 
-  /** The OS-containment half of the delegated-shell gate: an effectively-confined
-   *  sandbox, or an operator-acknowledged unconfined host. A registered work
-   *  root is NOT containment: it anchors paths and the shell's cwd, but on an
-   *  unconfined host nothing fences a command's children, redirects or
-   *  expansions inside it, so it must not stand in for the cage. This is the
+  /** The host half of the delegated-shell gate, as the sandbox status gives
+   *  it (sandbox/index.ts delegatedShellAllowed: a worker's shell runs where
+   *  the owner's chat's does, 2026-12-13). A registered work root is NOT
+   *  containment: it anchors paths and the shell's cwd, and nothing fences a
+   *  command's children on an unconfined host. This is the
    *  SAME allow-condition the downstream unattended-shell gate uses
    *  (unattended-shell-gate.ts), read from the same primitive, so moving the
    *  check earlier here can never block a shell the later gate would allow. */

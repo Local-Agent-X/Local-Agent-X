@@ -28,6 +28,7 @@
 import { killSessionsStartedBy } from "../../tools/process-session.js";
 import type { ChatCompletionMessageParam } from "openai/resources/chat/completions.js";
 import { invokeDefinition, takeRunTranscript } from "../../agents/invoke.js";
+import { leavingReviewedTreeAsFound } from "./reviewer-leaves-tree.js";
 import { LINEAGE_UNREADABLE, rootStarterOf } from "../../ops/op-starter.js";
 import type { AgentDefinition } from "../../agents/types.js";
 import { EventBus } from "../../event-bus.js";
@@ -353,6 +354,15 @@ export async function runChunkAgent(opts: ChunkAgentInvocation): Promise<ChunkAg
   if (probesOnly(opts.role) && !opts.projectDir) {
     return { stdout: "", exitCode: 1, durationMs: 0, error: `the ${opts.role} needs the project folder it reviews` };
   }
+  // A reviewer's shell runs the project's own tests from its root, so it is
+  // not fenced; what it changes there is put back (reviewer-leaves-tree.ts).
+  if (probesOnly(opts.role)) {
+    return (await leavingReviewedTreeAsFound(opts.projectDir!, SKEPTIC_PROBE_DIR, () => runAgent(opts))).value;
+  }
+  return runAgent(opts);
+}
+
+async function runAgent(opts: ChunkAgentInvocation): Promise<ChunkAgentResult> {
   // A builder's checks run over the whole tree: probe tests a review that
   // never finished left there are not the project's to lint or test.
   if (!probesOnly(opts.role) && opts.projectDir) clearLeftoverProbes(opts.projectDir, SKEPTIC_PROBE_DIR);

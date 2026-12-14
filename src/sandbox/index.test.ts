@@ -297,7 +297,8 @@ describe("effective sandbox status", () => {
         effectiveMode: "host",
         confined: false,
         unconfinedHostAcknowledged: false,
-        delegatedShellAllowed: false,
+        // A worker's shell runs where chat's does; an API run waits on the acknowledgement.
+        delegatedShellAllowed: true,
         apiShellAllowed: false,
       });
 
@@ -326,7 +327,7 @@ describe("effective sandbox status", () => {
       expect(status.selectedMode).toBe("guarded");
       expect(status.effectiveMode).toBe(isGuardedUsable() ? "guarded" : "host");
       expect(status.confined).toBe(isGuardedUsable());
-      expect(status.delegatedShellAllowed).toBe(isGuardedUsable());
+      expect(status.delegatedShellAllowed).toBe(true);
       expect(status.apiShellAllowed).toBe(isGuardedUsable());
       if (!isGuardedUsable()) expect(status.fallbackReason).toMatch(/unconfined/i);
     } finally {
@@ -366,7 +367,7 @@ describe("effective sandbox status", () => {
       setUnconfinedHostAcknowledgement(false);
       expect(getSandboxStatus()).toMatchObject({
         unconfinedHostAcknowledged: false,
-        delegatedShellAllowed: false,
+        delegatedShellAllowed: true,
         apiShellAllowed: false,
       });
     } finally {
@@ -411,7 +412,8 @@ describe("Windows cage proof pending: nothing spawns on the unconfined host", ()
     expect(getSandboxStatus()).toMatchObject({
       selectedMode: "guarded", effectiveMode: "host", confined: false, proofPending: true,
       fallbackReason: "The Windows shell cage is being verified; shell commands wait for it.",
-      delegatedShellAllowed: false, apiShellAllowed: false,
+      // Allowed, and still waiting: no shell spawns until the proof lands.
+      delegatedShellAllowed: true, apiShellAllowed: false,
     });
     cage.settle(true);
     expect(getSandboxStatus()).toMatchObject({ effectiveMode: "guarded", confined: true, proofPending: false });

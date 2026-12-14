@@ -30,6 +30,8 @@ export interface GitRunOptions {
   /** Default 30s — most git ops are fast; index sweeps (add/commit) pass
    *  a bigger budget explicitly. */
   timeoutMs?: number;
+  /** Variables for this git alone (GIT_INDEX_FILE: an index of the caller's own). */
+  env?: Record<string, string>;
 }
 
 interface GitRunResult {
@@ -67,6 +69,12 @@ function gitUsesWindowsSandboxAccount(): boolean {
   return process.platform === "win32" && getSandboxMode() === "guarded";
 }
 
+/** A git run with the loop's hardening, for a caller in auto-build that needs
+ *  git plumbing no helper here covers. */
+export function harnessGit(args: string[], opts: GitRunOptions): Promise<GitRunResult> {
+  return gitRun(args, opts);
+}
+
 async function gitRun(args: string[], opts: GitRunOptions): Promise<GitRunResult> {
   // Settled first: whether git runs as the Windows sandbox account decides its args.
   await awaitSandboxProof();
@@ -79,7 +87,7 @@ async function gitRun(args: string[], opts: GitRunOptions): Promise<GitRunResult
   try {
     // A timeout kills the whole tree: a git left running would hold
     // .git/index.lock and wedge every later op.
-    outcome = await runCaged(gitArgv(argv), { cwd: opts.cwd, timeoutMs: opts.timeoutMs ?? 30_000 });
+    outcome = await runCaged(gitArgv(argv), { cwd: opts.cwd, timeoutMs: opts.timeoutMs ?? 30_000, ...(opts.env ? { env: opts.env } : {}) });
   } catch (e) {
     return { exitCode: null, stdout: "", stderr: (e as Error).message, timedOut: false };
   }

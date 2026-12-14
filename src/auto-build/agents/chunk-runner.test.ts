@@ -9,6 +9,8 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 
 // Keep the definition build cheap + hermetic (no bundled SKILL.md read).
 vi.mock("../skill-bodies.js", () => ({ loadSkillBody: () => "SKILL BODY" }));
+// What a reviewer leaves in the tree is reviewer-leaves-tree.test.ts's; here the run starts at once.
+vi.mock("./reviewer-leaves-tree.js", () => ({ leavingReviewedTreeAsFound: async (_d: string, _o: string, review: () => Promise<unknown>) => ({ value: await review(), putBack: [] }) }));
 
 // Stub the canonical spawn — we only care about lifecycle, not a real run.
 const RUN_ID = "run-ab1";

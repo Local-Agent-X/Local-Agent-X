@@ -110,7 +110,8 @@ describe("sandbox status acknowledgement API", () => {
     expect(response.status).toBe(200);
     expect(response.body).toMatchObject({
       effectiveMode: "host",
-      delegatedShellAllowed: false,
+      // A worker's shell runs where chat's does; an API run waits on the acknowledgement.
+      delegatedShellAllowed: true,
       apiShellAllowed: false,
     });
   });
@@ -129,7 +130,7 @@ describe("sandbox status acknowledgement API", () => {
     expect(revoked.status).toBe(200);
     expect(revoked.body).toMatchObject({
       unconfinedHostAcknowledged: false,
-      delegatedShellAllowed: false,
+      delegatedShellAllowed: true,
       apiShellAllowed: false,
     });
     expect(revoked.broadcastAll).toHaveBeenCalledOnce();

@@ -89,8 +89,13 @@ export interface SandboxStatus {
   proofPending: boolean;
   unconfinedHostAcknowledged: boolean;
   /** Shell for a worker run — a delegated agent or a scheduled job
-   *  (WORKER_CONTEXTS): the sandbox is confined, or the user acknowledged the
-   *  unconfined host (tool-execution/unattended-shell-gate.ts). */
+   *  (WORKER_CONTEXTS). Always true: a worker's shell runs where the owner's
+   *  own chat's does, an unconfined host included, under every other gate
+   *  (the shell rules, the worktree fence, Ari, approvals). The owner's
+   *  ruling (2026-12-13), at parity with the coding agents his workers are
+   *  measured against: refused until a Settings acknowledgement, a worker on a
+   *  machine without a cage could not run its own tests. An API run is
+   *  someone else asking and keeps the acknowledgement (apiShellAllowed). */
   delegatedShellAllowed: boolean;
   apiShellAllowed: boolean;
 }
@@ -177,7 +182,6 @@ export function getSandboxStatus(): SandboxStatus {
 
   const confined = effectiveMode !== "host";
   const unconfinedHostAcknowledged = isUnconfinedHostAcknowledged();
-  const unattendedHostAllowed = confined || unconfinedHostAcknowledged;
   return {
     selectedMode,
     effectiveMode,
@@ -185,8 +189,8 @@ export function getSandboxStatus(): SandboxStatus {
     ...(fallbackReason ? { fallbackReason } : {}),
     proofPending,
     unconfinedHostAcknowledged,
-    delegatedShellAllowed: unattendedHostAllowed,
-    apiShellAllowed: unattendedHostAllowed,
+    delegatedShellAllowed: true,
+    apiShellAllowed: confined || unconfinedHostAcknowledged,
   };
 }
 

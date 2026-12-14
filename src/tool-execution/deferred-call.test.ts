@@ -237,14 +237,14 @@ describe("the unattended shell gate", () => {
   beforeEach(() => { process.env.LAX_SANDBOX = "host"; });
   afterEach(() => { if (prevSandbox === undefined) delete process.env.LAX_SANDBOX; else process.env.LAX_SANDBOX = prevSandbox; });
 
-  it("a cron run's unscoped shell call on an unacknowledged host is parked, its own reason kept", async () => {
+  // A scheduled run's shell runs where the owner's chat's does (sandbox/index.ts
+  // delegatedShellAllowed, 2026-12-13): nothing to park.
+  it("a cron run's unscoped shell call on an unacknowledged host runs, and nothing is parked", async () => {
     const tool = { name: "bash", execute: async () => ({ content: "ran" }) } as unknown as ToolDefinition;
     const c = ctx("bash", { command: "npm test" }, "cron", undefined, { tool });
     await runSandboxedPhase(c);
-    expect(String(c.result?.content)).toContain("must explicitly acknowledge unconfined unattended shell execution");
-    expect(c.result?.status).toBe("blocked");
-    expect(parked().map((i) => i.deferredCall?.toolName)).toEqual(["bash"]);
-    expect(c.result?.metadata).toMatchObject({ layer: "approval", deferredTo: parked()[0].id, callContext: "cron" });
+    expect(String(c.result?.content)).toContain("ran");
+    expect(parked()).toEqual([]);
   });
 });
 

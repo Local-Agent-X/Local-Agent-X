@@ -664,16 +664,20 @@ describe("unattended shell effective-sandbox gate", () => {
     }
   }
 
-  it("blocks an unscoped cron shell on an unacknowledged host without invoking it", async () => {
+  // A scheduled run's shell runs where the owner's chat's does (sandbox/index.ts
+  // delegatedShellAllowed, 2026-12-13); an API run is the one kept waiting.
+  it("runs an unscoped cron shell on an unacknowledged host, and blocks an API one", async () => {
     await withUnconfinedHost(async () => {
       const execute = vi.fn(async () => ({ content: "ran" }));
-      const tool = { ...fakeBash("ran", false), execute };
-      const ctx = ctxFor(tool, { command: "echo ran" }, freshSession(), "cron");
-      await runSandboxedPhase(ctx);
+      const cron = ctxFor({ ...fakeBash("ran", false), execute }, { command: "echo ran" }, freshSession(), "cron");
+      await runSandboxedPhase(cron);
+      expect(execute).toHaveBeenCalledOnce();
 
-      expect(execute).not.toHaveBeenCalled();
-      expect(ctx.result).toMatchObject({ status: "blocked", isError: true });
-      expect(ctx.result?.content).toMatch(/effective mode is "host"/i);
+      const apiExecute = vi.fn(async () => ({ content: "ran" }));
+      const api = ctxFor({ ...fakeBash("ran", false), execute: apiExecute }, { command: "echo ran" }, freshSession(), "api");
+      await runSandboxedPhase(api);
+      expect(apiExecute).not.toHaveBeenCalled();
+      expect(api.result?.content).toMatch(/effective mode is "host"/i);
     });
   });
 

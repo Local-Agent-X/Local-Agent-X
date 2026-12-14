@@ -366,7 +366,14 @@ involved.
     the spend decision below); ports are handed out and granted.
 14. **The parent checks, follow-ups, results** (31, 34, 35): the harness
     checks a worker's claims before the chat repeats them; follow-ups keep
-    the worker's brief; what comes back is whole.
+    the worker's brief; what comes back is whole. Partly done 2026-12-13
+    (gap 31): a resumed worker's own report reaches its chat
+    (`agency/interrupted-workers.ts`), the wake names a worker by its task
+    (`handler-completion.ts` `wakeTaskOf`), and an op's result names up to
+    40 changed files (`ops/files-changed-list.ts`). Left: gap 34 (the
+    harness checks a worker's claims, a research worker's citations among
+    them, before the chat repeats them) and gap 35 (follow-ups tested for
+    keeping the brief).
 15. **Cleanup and providers** (32, 33), then worker-kinds chunk 6, the
     cross-provider eval, which measures the result.
 

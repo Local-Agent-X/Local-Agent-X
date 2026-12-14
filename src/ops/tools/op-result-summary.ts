@@ -11,6 +11,7 @@
  * (result.finalSummary, from the checkpoint's own event via await-op.ts) MUST
  * open the content, before any of the child's own text.
  */
+import { filesChangedList } from "../files-changed-list.js";
 import type { OpResult } from "../types.js";
 import { extractFinalAssistantText } from "../../canonical-loop/index.js";
 
@@ -34,7 +35,7 @@ export function formatAwaitedOpResult(
     (partial ? `${result.finalSummary}\n\n` : "") +
     `op ${opId} ${result.status} in ${Math.round(wallMs / 1000)}s` +
     (result.error ? `\n  error: ${result.error.message}` : "") +
-    (result.filesChanged.length > 0 ? `\n  files: ${result.filesChanged.slice(0, 5).join(", ")}${result.filesChanged.length > 5 ? "..." : ""}` : "") +
+    (result.filesChanged.length > 0 ? `\n  files: ${filesChangedList(result.filesChanged)}` : "") +
     `\n\n${finalText || (partial ? "(no final message — the worker stopped mid-work)" : result.finalSummary)}`;
   return { content, isError: isOpResultError(result.status) };
 }

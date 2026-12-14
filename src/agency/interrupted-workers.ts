@@ -15,6 +15,7 @@
  * checks. Nothing merges here. The merge gate's review sends its findings back
  * to a live worker, and there is none.
  */
+import { readOpMessages } from "../canonical-loop/store.js";
 import { createLogger } from "../logger.js";
 import { OP_TYPE } from "../ops/op-types.js";
 import type { Op } from "../ops/types.js";
@@ -84,12 +85,29 @@ export async function finishInterruptedWorker(worker: InterruptedWorker, agentId
   const where = kept
     ? `Its work is committed on branch ${branch}, not merged.`
     : `Its work, if it changed anything, is on branch ${branch} or in its worktree, not merged.`;
-  const result = `[This worker was interrupted when Local Agent X stopped, resumed on its own after the restart and ${how}. ${where} To check it and merge it, agent_spawn a code worker with continue_branch "${branch}" and the same work_dir: its finish runs the usual merge checks.]`;
+  const note = `[This worker was interrupted when Local Agent X stopped, resumed on its own after the restart and ${how}. ${where} To check it and merge it, agent_spawn a code worker with continue_branch "${branch}" and the same work_dir: its finish runs the usual merge checks.]`;
+  // Its own report too: the chat heard only the note above, and what the
+  // worker found was lost (worker parity audit, gap 31).
+  const report = workerReport(worker.opId);
+  const result = report ? `${note}\n\nIts report:\n${report}` : note;
   pushCompletionToParent(
     { id: agentId, name: worker.task ? `Worker: ${worker.task.slice(0, 60)}` : agentId, parentSessionId: worker.parentSessionId, runSessionId: worker.sessionId },
     state === "succeeded" ? "succeeded" : "failed",
     result,
   );
+}
+
+/** The report a run ended on: its last answer, as long as a report may be. */
+const REPORT_LIMIT = 8_000;
+export function workerReport(opId: string): string {
+  let rows: ReturnType<typeof readOpMessages>;
+  try { rows = readOpMessages(opId); } catch { return ""; }
+  for (let i = rows.length - 1; i >= 0; i--) {
+    const row = rows[i]!;
+    const text = row.role === "assistant" ? (row.content as { text?: unknown } | null)?.text : undefined;
+    if (typeof text === "string" && text.trim()) return text.trim().slice(0, REPORT_LIMIT);
+  }
+  return "";
 }
 
 /** Commit what the worker left in its worktree onto its branch and remove the

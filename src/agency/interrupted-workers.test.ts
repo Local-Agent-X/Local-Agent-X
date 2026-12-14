@@ -5,6 +5,11 @@ vi.mock("./handler-completion.js", () => ({
   pushCompletionToParent: (agent: { id: string }, status: string, result: string) => { pushed.push({ agent, status, result }); },
 }));
 
+const opRows = vi.hoisted(() => new Map<string, { role: string; content: unknown }[]>());
+vi.mock("../canonical-loop/store.js", () => ({
+  readOpMessages: (opId: string) => opRows.get(opId) ?? [],
+}));
+
 import { followInterruptedWorkers, interruptedAgentId, interruptedWorkerOf, type InterruptedWorker } from "./interrupted-workers.js";
 import type { Op } from "../ops/types.js";
 
@@ -47,5 +52,19 @@ describe("a worker the app was running when it stopped", () => {
     await vi.waitFor(() => expect(pushed).toHaveLength(1));
     expect(pushed[0].status).toBe("succeeded");
     expect(pushed[0].result).toContain("and finished");
+  });
+
+  // Its report was lost: the chat heard only where the branch was.
+  it("carries the worker's own last report to its chat", async () => {
+    opRows.set("op_1", [
+      { role: "assistant", content: { text: "Looking at the guard." } },
+      { role: "tool", content: { text: "ok" } },
+      { role: "assistant", content: { text: "Fixed the guard in guard.ts; npm test passes (42)." } },
+      { role: "assistant", content: { text: "" } },
+    ]);
+    followInterruptedWorkers([worker], { onEnd: (_opId, ended) => { ended("succeeded"); return () => {}; } });
+    await vi.waitFor(() => expect(pushed).toHaveLength(1));
+    expect(pushed[0].result).toContain("Its report:\nFixed the guard in guard.ts; npm test passes (42).");
+    opRows.clear();
   });
 });

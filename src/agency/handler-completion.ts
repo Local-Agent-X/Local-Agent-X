@@ -27,8 +27,16 @@ export function chatHasOtherWorkersRunning(agents: Iterable<FieldAgent>, finishe
  * review their branches when they reported, and it sat idle until the user
  * asked what was happening (2026-12-11). `othersRunning` holds the wake back
  * while a sibling is still going, so the chat reviews them together. */
+/** A finished worker as its chat's wake names it: its task's first line. */
+const WAKE_TASK_CHARS = 200;
+export function wakeTaskOf(agent: Pick<FieldAgent, "name" | "currentTask">): string {
+  const line = agent.currentTask?.split("\n").find((l) => l.trim())?.trim();
+  if (!line) return agent.name;
+  return `${agent.name}: ${line.length > WAKE_TASK_CHARS ? `${line.slice(0, WAKE_TASK_CHARS - 1)}…` : line}`;
+}
+
 export function pushCompletionToParent(
-  agent: Pick<FieldAgent, "id" | "name" | "parentSessionId" | "runSessionId" | "parentAgentId">,
+  agent: Pick<FieldAgent, "id" | "name" | "parentSessionId" | "runSessionId" | "parentAgentId" | "currentTask">,
   status: "succeeded" | "failed",
   result: string,
   othersRunning = false,
@@ -88,7 +96,9 @@ export function pushCompletionToParent(
           timestamp: Date.now(),
         });
         if (!agent.parentAgentId) {
-          const ended = { opId: `agent-${agent.id}`, task: agent.name, status: status === "succeeded" ? "completed" as const : "failed" as const };
+          // The wake names the job by what it was asked, not the worker's
+          // name (worker parity audit, gap 31): "Code worker" said nothing of which.
+          const ended = { opId: `agent-${agent.id}`, task: wakeTaskOf(agent), status: status === "succeeded" ? "completed" as const : "failed" as const };
           if (othersRunning) wake.noteEndedOp(parent, ended);
           else wake.wakeChatForEndedOp(parent, ended);
         }

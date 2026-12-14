@@ -20,6 +20,7 @@
  * host op (chunk C1) — we never override that.
  */
 
+import { filesChangedList } from "../files-changed-list.js";
 import type { ToolDefinition } from "../../types.js";
 import {
   awaitCanonicalOp,
@@ -289,7 +290,7 @@ export const opSubmitBatchTool: ToolDefinition = {
       // the model reads content, and metadata.batch.results is for the UI.
       const partial = r.status === "partial" ? `\n      ${r.finalSummary.split("\n")[0]}` : "";
       const err = r.error ? `\n      error: ${r.error}` : "";
-      const files = r.filesChanged.length > 0 ? `\n      files: ${r.filesChanged.slice(0, 5).join(", ")}${r.filesChanged.length > 5 ? "…" : ""}` : "";
+      const files = r.filesChanged.length > 0 ? `\n      files: ${filesChangedList(r.filesChanged)}` : "";
       return `${i + 1}.${head}${partial}${err}${files}`;
     });
 

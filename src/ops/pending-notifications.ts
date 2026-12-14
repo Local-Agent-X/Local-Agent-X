@@ -31,6 +31,7 @@
  *     where user never replies — keeps the queue small)
  */
 
+import { filesChangedList } from "./files-changed-list.js";
 import { harnessNotice } from "../context/system-prompt-builder.js";
 
 export interface PendingNotification {
@@ -279,7 +280,7 @@ function formatFinishedOps(notifications: PendingNotification[]): string {
       );
     }
     const filesLine = n.filesChanged.length > 0
-      ? ` (changed ${n.filesChanged.length} file${n.filesChanged.length === 1 ? "" : "s"}: ${n.filesChanged.slice(0, 5).join(", ")})`
+      ? ` (changed ${n.filesChanged.length} file${n.filesChanged.length === 1 ? "" : "s"}: ${filesChangedList(n.filesChanged)})`
       : "";
     const preview = partial ? n.summary : n.summary.slice(0, SUMMARY_PREVIEW_CHARS);
     const truncatedNote = !partial && n.summary.length > SUMMARY_PREVIEW_CHARS

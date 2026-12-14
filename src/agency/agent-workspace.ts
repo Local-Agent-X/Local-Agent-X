@@ -17,7 +17,8 @@
  */
 import { projectAgentsMd } from "../context/project-agents-md.js";
 import { existsSync, mkdirSync, readdirSync, realpathSync, rmdirSync, statSync } from "node:fs";
-import { homedir } from "node:os";
+import { homedir, tmpdir } from "node:os";
+import { randomBytes } from "node:crypto";
 import { isAbsolute, join, parse, relative, resolve } from "node:path";
 import { workspaceRoot } from "../config.js";
 import { isSensitiveAttachmentPath } from "../data-lineage/index.js";
@@ -181,6 +182,27 @@ export async function worktreeRefusal(repoRoot: string): Promise<string> {
 /** The prompt block for a caller-sanctioned work root. A run that may read
  *  beyond it is told the folder is where its work goes, and that what it can
  *  open elsewhere is decided per call, so it tries instead of refusing itself. */
+function readerPrompt(root: string, scratch: string): string {
+  return `\n\n--- WORK FOLDER ---\nThe project: ${root}\nRead it where it is, uncommitted changes included; relative paths in file tools resolve against it. For bash, cd "${root}" first.\nYou change nothing in it. Files you make (notes, probes, a report) go in your own folder: ${scratch}\n--- END WORK FOLDER ---\n`;
+}
+
+/**
+ * A worker that reads a repo rather than changing it (review, research,
+ * read-only): it reads the checkout where it is, as a reviewer has to see the
+ * change it reviews, and its file tools write only to a scratch folder of its
+ * own outside the repo. A worktree of its own used to merge back into the
+ * repo's branch with no gate (worker parity audit, gap 16); nothing merges
+ * now. Null when the folder is not a repo: that folder is the worker's own.
+ */
+export function readerWorkspace(workDir: string, roots?: Parameters<typeof planWorkDir>[1]): { workRoot: string; writesOnlyUnder: string } | null {
+  const plan = planWorkDir(workDir, roots);
+  if (plan.kind !== "repo") return null;
+  return {
+    workRoot: plan.subdir ? join(plan.repoRoot, plan.subdir) : plan.repoRoot,
+    writesOnlyUnder: join(tmpdir(), "lax-reader-scratch", randomBytes(6).toString("hex")),
+  };
+}
+
 function workRootPrompt(root: string, readsBeyond: boolean): string {
   if (!readsBeyond) {
     return `\n\n--- PROJECT ROOT ---\nAll your work happens under: ${root}\nRelative paths in file tools resolve against it. For bash, cd "${root}" first. Do not read or write anywhere else.\n--- END PROJECT ROOT ---\n`;
@@ -219,11 +241,17 @@ async function provisionFolder(opts: ProvisionOpts): Promise<AgentWorkspace> {
       mkdirSync(opts.writesOnlyUnder, { recursive: true });
       security.fenceToWorktree(runSessionId, { worktree: resolve(opts.writesOnlyUnder), repoRoot: resolve(opts.workRoot), filesOnly: true });
     }
+    // A scratch outside the work root (a reader's, readerWorkspace below) is
+    // the one place its files go.
+    const scratch = opts.writesOnlyUnder && !inside(resolve(opts.writesOnlyUnder), resolve(opts.workRoot)) ? opts.writesOnlyUnder : null;
+    if (scratch) security.addAllowedPath(scratch, runSessionId);
     return {
       worktree: null,
       workRoot: opts.workRoot,
       ...(opts.writesOnlyUnder ? { writeFenced: true as const } : {}),
-      promptBlock: workRootPrompt(opts.workRoot.replace(/\\/g, "/"), opts.readsBeyondWorkRoot === true),
+      promptBlock: scratch
+        ? readerPrompt(opts.workRoot.replace(/\\/g, "/"), scratch.replace(/\\/g, "/"))
+        : workRootPrompt(opts.workRoot.replace(/\\/g, "/"), opts.readsBeyondWorkRoot === true),
     };
   }
   if (opts.requiresWorktree) {

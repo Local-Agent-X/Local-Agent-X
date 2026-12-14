@@ -94,7 +94,7 @@ function withTranscript<R extends { success: boolean }>(keep: boolean | undefine
  *  the work is unmerged and unverified (agency/merge-review.ts keptRunOutcome). */
 type MergeBack = { mergeSuccess: boolean; mergeFailure: string; branchNote: string; keptByGate?: true; undoable?: true };
 type CodeMergeGate = { workRoot: string | null; opId: string; signal: AbortSignal; sendBack: (message: string) => Promise<void> };
-async function mergeBackRunWork(agentId: string, label: string, gateIn?: CodeMergeGate, unfinished?: string | null): Promise<MergeBack> {
+async function mergeBackRunWork(agentId: string, label: string, gateIn?: CodeMergeGate, unfinished?: string | null, conflictSentBack = false): Promise<MergeBack> {
   if (unfinished) return keepUnfinishedWork(agentId, unfinished);
   // Its status says so for as long as the check runs, not "waiting on its
   // model" from the run's last step; a finding sent back runs the model again.
@@ -118,7 +118,14 @@ async function mergeBackRunWork(agentId: string, label: string, gateIn?: CodeMer
       const { settleGeneratedConflicts } = await import("../agency/worktree-generated-merge.js");
       tested = checked.notes + await settleGeneratedConflicts(agentId, gate.opId, gate.signal);
     }
-    const mergeResult = await mergeWorktree(agentId);
+    // A conflict goes back once to the worker that can settle it, and its
+    // settled branch is checked again from the start (worker parity audit,
+    // gap 19): it was kept for the owner to merge by hand.
+    const mergeResult = await mergeWorktree(agentId, { keepOnConflict: !!gate && !conflictSentBack });
+    if (gate && !conflictSentBack && mergeResult.conflicted?.length) {
+      await gate.sendBack(conflictMessage(mergeResult.conflicted));
+      return mergeBackRunWork(agentId, label, gateIn, null, true);
+    }
     const mergeFailure = !mergeResult.merged && mergeResult.error ? mergeResult.error : "";
     const mergeMsg = mergeResult.merged
       ? (mergeResult.files > 0 ? `[Merged ${mergeResult.files} files back to main${mergeResult.overlapNote ?? ""}]` : "[No file changes]")
@@ -146,6 +153,13 @@ export async function keepUnfinishedWork(agentId: string, why: string): Promise<
   const note = `[Not merged: ${why}. Its work so far is kept on branch agent/${agentId}; agent_spawn with continue_branch "agent/${agentId}" carries it on.]`;
   EventBus.getInstance().emit("handler:agent-output", { agentId, output: note });
   return { mergeSuccess: true, mergeFailure: "", branchNote: `${note}\n\n` };
+}
+
+/** What a worker is told when its branch no longer merges into its base. */
+function conflictMessage(files: readonly string[]): string {
+  return `Your branch no longer merges into its base, which moved while you worked: it conflicts in ${files.join(", ")}. ` +
+    "Merge the base into your branch here (git merge with the base branch your work folder names), settle each conflict so both sides' changes hold, " +
+    "run the tests that cover those files, and commit. The harness checks your branch again from the start.";
 }
 
 /** What the chat can tell the owner about taking a merge back out. */

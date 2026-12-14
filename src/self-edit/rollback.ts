@@ -6,10 +6,13 @@
  * saw, and the post-merge re-gate (in sandbox.ts) only catches a
  * broken BUILD. If the merged code boots but misbehaves at runtime, the operator
  * needs a one-command revert. We persist the pre/post SHA of the last self_edit
- * merge so revertLastMerge() can hard-reset the base branch, and surface a
+ * merge so revertLastMerge() can undo it by a new commit, and surface a
  * one-time boot notice so the operator knows the hatch exists.
  */
 
+import { runMergeStep } from "../agency/merge-undo.js";
+import { recordWorkerMerge } from "../agency/merge-ledger.js";
+import type { MergeLanding } from "../agency/worktree-lifecycle.js";
 import { closeSync, fsyncSync, openSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { execSync } from "node:child_process";
 import { join } from "node:path";
@@ -38,6 +41,9 @@ export interface MergeRecord {
   bootAttempts: number;
   landingPending?: boolean;
   previousRecord?: MergeRecord;
+  /** The merge's entry in the worker-merge ledger (agency/merge-ledger.ts),
+   *  under which it is undone by a new commit. */
+  ledgerId?: string;
 }
 
 /** Resolved at call time so LAX_DATA_DIR relocation (tests, CI) is honored. */
@@ -63,6 +69,28 @@ export function recordMerge(rec: Omit<MergeRecord, "surfaced" | "bootPending" | 
   } catch (e) {
     logger.warn(`[self-edit.rollback] Failed to record merge: ${(e as Error).message}`);
   }
+}
+
+/**
+ * Record a self_edit merge that landed: for the boot guard (recordMerge) and
+ * in the worker-merge ledger, where the owner undoes it by a new commit from
+ * Settings → Worker merges, as a code worker's merge is undone.
+ */
+export function recordLandedSelfEdit(
+  base: { repoRoot: string; baseBranch: string; sha: string },
+  merge: { files: number; landed?: MergeLanding },
+  name: string,
+  task: string,
+): void {
+  recordMerge({
+    preSha: base.sha,
+    postSha: getBranchHead(base.repoRoot, base.baseBranch),
+    baseBranch: base.baseBranch,
+    repoRoot: base.repoRoot,
+    files: merge.files,
+    ts: new Date().toISOString(),
+    ...(merge.landed ? { ledgerId: recordWorkerMerge(name, merge.landed, `self_edit: ${task}`).agentId } : {}),
+  });
 }
 
 export function prepareUpdateMerge(rec: Omit<MergeRecord, "surfaced" | "bootPending" | "bootAttempts">): void {
@@ -105,11 +133,23 @@ function repoWorkingTreeDirty(repoRoot: string): boolean {
   }
 }
 
-/** Manual revert: hard-reset the base branch back to the pre-merge SHA. */
+/**
+ * Manual undo of the last self_edit merge: a new commit that puts its files
+ * back (agency/merge-undo.ts), as a code worker's merge is undone. A hard
+ * reset to the pre-merge commit threw away every commit made after it
+ * (worker parity audit, gap 21). Refused, with the reason, when later work
+ * changed the same files.
+ */
 export function revertLastMerge(): { ok: boolean; detail: string } {
   const rec = readLastMerge();
   if (!rec) return { ok: false, detail: "no self_edit merge recorded" };
-  return revertBranchTo(rec.repoRoot, rec.baseBranch, rec.preSha);
+  if (!rec.ledgerId) return { ok: false, detail: `this merge was recorded before undo by commit; take it out with: git revert -m 1 ${rec.postSha.slice(0, 12)}` };
+  try {
+    const step = runMergeStep(rec.ledgerId, "undo");
+    return { ok: true, detail: step.text };
+  } catch (e) {
+    return { ok: false, detail: (e as Error).message };
+  }
 }
 
 /**
@@ -198,7 +238,7 @@ export async function revertPendingMergeIfCrashed(): Promise<{ reverted: boolean
             `self_edit merge ${rec.postSha.slice(0, 8)} did NOT bind on the last boot, but the`,
             `working tree has UNCOMMITTED changes — AUTO-REVERT SKIPPED to avoid data loss.`,
             `  merged: ${rec.ts}   files: ${rec.files}   base: ${rec.baseBranch}`,
-            `  If this merge is bad: commit/stash your work, then call revertLastMerge().`,
+            `  If this merge is bad: commit your work, then undo it from Settings → Worker merges.`,
             `─────────────────────────────────────────────`,
           ].join("\n"),
         );
@@ -256,7 +296,7 @@ export function surfaceUnacknowledgedMerge(): void {
         `self_edit merged into ${rec.baseBranch} (${rec.postSha.slice(0, 8)})`,
         `  when: ${rec.ts}   files: ${rec.files}`,
         `  If the app is misbehaving since this merge, revert it:`,
-        `  call revertLastMerge() (self-edit/rollback) to reset ${rec.baseBranch} to the pre-merge state.`,
+        `  undo it from Settings → Worker merges (a new commit; nothing after it is lost).`,
         `─────────────────────────────────────────────`,
       ].join("\n"),
     );

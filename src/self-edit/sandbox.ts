@@ -25,9 +25,9 @@
 import { gateCodeMerge } from "../agency/merge-gate.js";
 import { rmSync } from "node:fs";
 import { type ChildProcess } from "node:child_process";
-import { createNamedWorktree, mergeWorktree, getMergeBaseInfo, getBranchHead, revertBranchTo, runRepoBuildAsync, getMergeDeltaDiff } from "../agency/worktree.js";
+import { createNamedWorktree, mergeWorktree, getMergeBaseInfo, revertBranchTo, runRepoBuildAsync, getMergeDeltaDiff } from "../agency/worktree.js";
 import { releaseWorktreeSlot } from "../agency/worktree-core.js";
-import { recordMerge } from "./rollback.js";
+import { recordLandedSelfEdit } from "./rollback.js";
 import { gateDeps, gateBuild, gateBind, gateSmoke, killProbe, SKIPPED_GATE, BUILD_TIMEOUT_MS, type GateResult } from "./sandbox-gates.js";
 import { gateDetailTail } from "./gate-detail-tail.js";
 import { runSurgeon, formatSurgeonOutput } from "./surgeon.js";
@@ -274,15 +274,7 @@ export async function runSelfEditInSandbox(opts: SandboxOpts): Promise<SandboxRe
           `Merge reverted — post-merge build failed: ${gateDetailTail(rebuilt.detail)}`,
         );
       }
-      const postSha = getBranchHead(mergeInfo.repoRoot, mergeInfo.baseBranch);
-      recordMerge({
-        preSha: mergeInfo.sha,
-        postSha,
-        baseBranch: mergeInfo.baseBranch,
-        repoRoot: mergeInfo.repoRoot,
-        files: merge.files,
-        ts: new Date().toISOString(),
-      });
+      recordLandedSelfEdit(mergeInfo, merge, name, opts.task);
     }
 
     return {

@@ -334,6 +334,18 @@ involved.
     read-only kinds are enforced on every write path; conflicts go back to
     the worker; self-edit undo is a new commit; parallel writers in one
     folder are kept apart.
+    Partly done 2026-12-13: a review, research or read-only worker sent to
+    a repo reads it in place and its file tools write only a scratch of its
+    own outside it, with no worktree and nothing merged
+    (`agency/agent-workspace.ts` `readerWorkspace`, owner's ruling); a
+    conflicted merge goes back once to the worker, which settles it in its
+    kept folder, and the gate checks the branch again
+    (`server/handler-events.ts`, `mergeWorktree` `keepOnConflict`);
+    self_edit's merge is in the worker-merge ledger and its undo is a new
+    commit (`self-edit/rollback.ts`). Left: a plain folder through the gate
+    (built, waiting on the owner: whether work no check verified lands in
+    a folder with no tests), op lanes' read-only fence, parallel build
+    writers, and a clean merge of parallel chunks that fails its tests.
 11. **Tools per kind** (9).
 12. **Worker-process events and relay** (23, 24): every event the caller
     gets in this process reaches it from the worker process; the relay

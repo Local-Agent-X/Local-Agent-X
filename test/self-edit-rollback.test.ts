@@ -6,9 +6,8 @@
  *   - readLastMerge() returns null when no record exists
  *   - surfaceUnacknowledgedMerge() flips `surfaced` exactly once
  *
- * We deliberately do NOT test revertLastMerge / runRepoBuild / the git
- * primitives — they require a live repo and a real build, and are exercised
- * end-to-end by the self_edit sandbox flow.
+ * revertLastMerge runs on a real temp repo below; runRepoBuild and the boot
+ * guard need a real build and are exercised by the self_edit sandbox flow.
  */
 
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
@@ -247,5 +246,34 @@ describe("self-edit-rollback", () => {
     recordMerge(sample);
     confirmMergeBoot();
     expect(await revertPendingMergeIfCrashed()).toBeNull();
+  });
+
+  // Undo was a hard reset to the pre-merge commit, which threw away every
+  // commit after it (worker parity, gap 21). It is now a new commit.
+  it("revertLastMerge undoes the merge by a new commit and keeps the work committed after it", async () => {
+    const repo = mkdtempSync(join(tmpdir(), "self-edit-undo-"));
+    const g = (cmd: string) => execSync(`git -c user.name=t -c user.email=t@t ${cmd}`, { cwd: repo, encoding: "utf-8" }).trim();
+    try {
+      g("init -q -b main");
+      writeFileSync(join(repo, "a.ts"), "export const a = 1;\n");
+      g("add -A"); g("commit -qm base");
+      const before = g("rev-parse HEAD");
+      writeFileSync(join(repo, "a.ts"), "export const a = 2;\n");
+      g("commit -qam selfedit");
+      const after = g("rev-parse HEAD");
+      writeFileSync(join(repo, "later.ts"), "export const later = true;\n");
+      g("add -A"); g("commit -qm later");
+      const { recordWorkerMerge } = await import("../src/agency/merge-ledger.js");
+      const { recordMerge, revertLastMerge } = await import("../src/self-edit/rollback.js");
+      const ledgerId = recordWorkerMerge("selfedit-x", { repoRoot: repo, baseBranch: "main", branch: "selfedit/x", before, after }, "self_edit: x").agentId;
+      recordMerge({ ...sample, repoRoot: repo, preSha: before, postSha: after, ledgerId });
+      const undone = revertLastMerge();
+      expect(undone.ok, undone.detail).toBe(true);
+      expect(readFileSync(join(repo, "a.ts"), "utf-8").replace(/\r\n/g, "\n")).toBe("export const a = 1;\n");
+      expect(readFileSync(join(repo, "later.ts"), "utf-8")).toContain("later");
+      expect(g("rev-list --count HEAD")).toBe("4");
+    } finally {
+      rmSync(repo, { recursive: true, force: true });
+    }
   });
 });

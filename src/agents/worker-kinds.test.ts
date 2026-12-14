@@ -2,6 +2,7 @@
 // kind holds and how it is told to work. On 2026-12-11 the only way to hand
 // off code was the team Coder, whose saved tools left four workers unable to
 // remove their own probes (docs/proposals/harness-worker-kinds.md).
+import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { WORKER_KINDS, invokeWorkerKind, workerKindDefinition, workerKindRefusal } from "./worker-kinds.js";
 import { SKEPTIC_BREAK_GROUNDS } from "../auto-build/chunk-review/skeptic-bar.js";
@@ -85,6 +86,27 @@ describe("a worker kind", () => {
     expect(received!.role).toBe("review");
     expect(received!.templateId).toBeUndefined();
     for (const name of WORKER_KITS.review.tools) expect(received!.tools).toContain(name);
+  });
+
+  // Only a code worker changes a repo (owner's ruling, 2026-12-13).
+  it("a reviewer sent to a repo reads it in place with a scratch of its own, and nothing merges", async () => {
+    const { execFileSync } = await import("node:child_process");
+    const { mkdtempSync, realpathSync, rmSync } = await import("node:fs");
+    const { tmpdir } = await import("node:os");
+    const repo = realpathSync(mkdtempSync(join(tmpdir(), "lax-kind-repo-")));
+    execFileSync("git", ["init", "-q"], { cwd: repo });
+    let received: AgentRunDriverRequest | null = null;
+    registerAgentRunDriver(async (req) => { received = req; return { result: "", success: true }; });
+    try {
+      invokeWorkerKind("review", "check the change", { workDir: repo });
+      await until(() => received !== null);
+      expect(received!.workDir).toBeUndefined();
+      expect(received!.workRoot).toBe(repo);
+      expect(received!.writesOnlyUnder).toMatch(/lax-reader-scratch/);
+      expect(received!.mergeGate).toBeFalsy();
+    } finally {
+      rmSync(repo, { recursive: true, force: true });
+    }
   });
 
   it("runs on the model and at the level the spawner named for it", async () => {

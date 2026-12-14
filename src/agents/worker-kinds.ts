@@ -7,6 +7,7 @@
  * whose saved tools left four workers unable to remove their own probes.
  * Plan: docs/proposals/harness-worker-kinds.md.
  */
+import { readerWorkspace } from "../agency/agent-workspace.js";
 import type { AgentDefinition, InvokeOpts, RunRef } from "./types.js";
 import { invokeDefinition } from "./invoke.js";
 import { WORKER_KITS, type WorkerKind } from "../tools/tool-kits.js";
@@ -64,7 +65,7 @@ const BRIEFS: Readonly<Record<WorkerKind, KindBrief>> = {
     prompt:
       "You are a code worker. Make the change the task asks for in the folder you were given; it is your own copy " +
       "of the project, on its own branch. Stay on that branch: do not create or switch branches, and do not merge " +
-      "anything; when you finish, the harness runs the project's tests on your branch and on the base, and merges " +
+      "anything unless the harness sends you a conflict to settle; when you finish, the harness runs the project's tests on your branch and on the base, and merges " +
       "only if nothing that was not failing before fails now and no passing test is gone. Keep the change to the task. Run the tests that " +
       "cover what you changed (process_start for a suite that runs long), and never weaken a test to make it pass. " +
       "Remove probes and scratch files you made with delete_file before you finish. " +
@@ -118,7 +119,11 @@ export function workerKindRefusal(kind: WorkerKind, opts: Pick<InvokeOpts, "work
 export function invokeWorkerKind(kind: WorkerKind, task: string, opts: InvokeOpts): RunRef {
   const refusal = workerKindRefusal(kind, opts);
   if (refusal) throw new Error(refusal);
+  // Only a code worker changes a repo (owner's ruling, 2026-12-13): the others
+  // read it in place and write to a scratch of their own (readerWorkspace).
+  const reader = kind !== "code" && opts.workDir ? readerWorkspace(opts.workDir) : null;
+  const where = reader ? { workDir: undefined, workRoot: reader.workRoot, writesOnlyUnder: reader.writesOnlyUnder } : {};
   return invokeDefinition(workerKindDefinition(kind), task, {
-    ...opts, jobRun: true, toolReach: WORKER_KITS[kind].reach, ...(kind === "code" ? { mergeGate: true } : {}),
+    ...opts, ...where, jobRun: true, toolReach: WORKER_KITS[kind].reach, ...(kind === "code" ? { mergeGate: true } : {}),
   });
 }

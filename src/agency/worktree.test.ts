@@ -536,6 +536,40 @@ describe("concurrent-worktree cap", { timeout: REAL_PROCESS_TEST_TIMEOUT_MS }, (
     }
   });
 
+  // A conflict was kept for the owner to merge by hand (worker parity, gap 19):
+  // a caller that sends it back keeps the worker's folder, where it is settled.
+  it("keepOnConflict leaves the worker's folder for it to settle, and the settled branch then merges", async () => {
+    const { repo, g } = initRepo();
+    const prevCwd = process.cwd();
+    const id = `conflict-kept-${Date.now().toString(36)}`;
+    try {
+      process.chdir(repo);
+      writeFileSync(join(repo, "screen.txt"), "title\n");
+      g(["add", "-A"]); g(["commit", "-qm", "screen"]);
+      const wt = await createWorktree(id);
+      writeFileSync(join(wt!.path, "screen.txt"), "title, with the badge\n");
+      await commitInWorktree(id, "badge");
+      writeFileSync(join(repo, "screen.txt"), "title, with the disclaimer\n");
+      g(["add", "-A"]); g(["commit", "-qm", "sibling"]);
+
+      const res = await mergeWorktree(id, { keepOnConflict: true });
+      expect(res.conflicted).toEqual(["screen.txt"]);
+      expect(existsSync(wt!.path)).toBe(true);
+      // The worker settles it in its folder: base merged in, both sides kept.
+      const w = (args: string[]) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", ...args], { cwd: wt!.path, stdio: "pipe" });
+      try { w(["merge", "-q", "main"]); } catch { /* the conflict, settled next */ }
+      writeFileSync(join(wt!.path, "screen.txt"), "title, with the badge and the disclaimer\n");
+      w(["add", "-A"]); w(["commit", "-qm", "settled"]);
+      expect((await mergeWorktree(id)).merged).toBe(true);
+      expect(readFileSync(join(repo, "screen.txt"), "utf-8").replace(/\r\n/g, "\n")).toBe("title, with the badge and the disclaimer\n");
+    } finally {
+      process.chdir(prevCwd);
+      try { await cleanupWorktree(id); } catch { /* best-effort */ }
+      activeWorktrees.delete(id);
+      rmSync(repo, { recursive: true, force: true });
+    }
+  });
+
   // 2026-11-23: the auto-build re-gate's structure check rewrote
   // docs/codebase-map.md on base with LF where the autocrlf checkout had
   // written CRLF. Same content, new size: `git status` read it as modified and

@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { SecurityLayer } from "../security/layer/layer-core.js";
 import { sessionWorkRootOf } from "../workspace/paths.js";
-import { AgentWorkspaceError, planWorkDir, provisionAgentWorkspace, releaseAgentWorkspace } from "./agent-workspace.js";
+import { AgentWorkspaceError, planWorkDir, provisionAgentWorkspace, readerWorkspace, releaseAgentWorkspace } from "./agent-workspace.js";
 import { cleanupWorktree } from "./worktree.js";
 
 // Pin a confined sandbox so the delegated-shell gate's OS-containment half is
@@ -207,6 +207,33 @@ describe("provisionAgentWorkspace — a spawned agent can run commands where it 
     const strict = await provisionAgentWorkspace({ agentId: "worker", runSessionId: "agent-run-strict", security: sec, requiresWorktree: false, workRoot: mission });
     expect(strict.promptBlock).toContain("Do not read or write anywhere else");
     releaseAgentWorkspace(strict, sec, "agent-run-strict");
+  });
+
+  // A reviewer's own worktree merged back into the repo with no gate (worker
+  // parity, gap 16). It reads the checkout where it is and writes only its scratch.
+  it("a reader of a repo reads it in place, writes only its own scratch outside it, and makes no worktree", async () => {
+    const repo = gitRepo(join(BASE, "reviewed-repo"));
+    writeFileSync(join(repo, "app", "pending.ts"), "uncommitted\n");
+    const reader = readerWorkspace(join(repo, "app"), roots)!;
+    expect(reader.workRoot).toBe(join(repo, "app"));
+    expect(reader.writesOnlyUnder.startsWith(repo)).toBe(false);
+    expect(readerWorkspace(join(roots.workspace, "notes-folder"), roots)).toBeNull();
+
+    const sec = new SecurityLayer(roots.workspace, "common");
+    const session = "agent-run-reader";
+    const ws = await provisionAgentWorkspace({ agentId: "ws-test-reader", runSessionId: session, security: sec, requiresWorktree: false, ...reader });
+    try {
+      expect(ws.worktree).toBeNull();
+      expect(ws.promptBlock).toContain(`You change nothing in it. Files you make (notes, probes, a report) go in your own folder: ${reader.writesOnlyUnder.replace(/\\/g, "/")}`);
+      const write = (path: string) => sec.evaluate({ toolName: "write", args: { path, content: "x" }, sessionId: session, callContext: "delegated" });
+      expect(write(join(repo, "app", "pending.ts")).allowed).toBe(false);
+      expect(write(join(reader.writesOnlyUnder, "notes.md")).allowed).toBe(true);
+      const read = sec.evaluate({ toolName: "read", args: { path: join(repo, "app", "pending.ts") }, sessionId: session, callContext: "delegated" });
+      expect(read.allowed).toBe(true);
+    } finally {
+      releaseAgentWorkspace(ws, sec, session);
+      rmSync(reader.writesOnlyUnder, { recursive: true, force: true });
+    }
   });
 
   // The project's AGENTS.md reached a code chat and no worker.

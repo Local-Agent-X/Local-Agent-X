@@ -101,13 +101,13 @@ type MergeResult = { merged: boolean; files: number; error?: string; overlaps?: 
  *  merge with the branch kept, unless `resolveConflicts` settles every
  *  conflicted file by a rule of the caller's (worktree-merge-conflicts.ts).
  *  Merges into one repository run one at a time (repo-git-queue.ts). */
-export function mergeWorktree(agentId: string, opts: { resolveConflicts?: MergeConflictResolver } = {}): Promise<MergeResult> {
+export function mergeWorktree(agentId: string, opts: { resolveConflicts?: MergeConflictResolver; keepOnConflict?: boolean } = {}): Promise<MergeResult> {
   const wt = activeWorktrees.get(agentId);
   if (!wt) return Promise.resolve({ merged: false, files: 0, error: "No worktree found" });
   return oneGitChangeAtATime(wt.repoRoot, () => mergeWorktreeNow(agentId, opts));
 }
 
-async function mergeWorktreeNow(agentId: string, opts: { resolveConflicts?: MergeConflictResolver }): Promise<MergeResult> {
+async function mergeWorktreeNow(agentId: string, opts: { resolveConflicts?: MergeConflictResolver; keepOnConflict?: boolean }): Promise<MergeResult> {
   const wt = activeWorktrees.get(agentId);
   if (!wt) return { merged: false, files: 0, error: "No worktree found" };
   if (!ownsWorktree(wt)) {
@@ -201,8 +201,10 @@ async function mergeWorktreeNow(agentId: string, opts: { resolveConflicts?: Merg
       try { await gitAsync("merge --abort", wt.path); } catch { /* nothing in progress to abort */ }
       const reason = conflicted.length ? `conflicts in ${conflicted.join(", ")}` : (mergeErr as Error).message;
       logger.warn(`[worktree] Merge failed for ${agentId} — changes preserved on branch ${wt.branch}: ${reason}`);
-      // Don't mark as merged — cleanupWorktree will preserve the branch
-      await cleanupWorktreeNow(agentId);
+      // Don't mark as merged — cleanupWorktree will preserve the branch. A
+      // caller that sends a conflict back to its worker keeps the folder,
+      // where the worker settles it (server/handler-events.ts).
+      if (!(conflicted.length && opts.keepOnConflict)) await cleanupWorktreeNow(agentId);
       return { merged: false, files: fileCount, error: `Merge failed (changes preserved on branch ${wt.branch}): ${reason}`, ...(conflicted.length ? { conflicted } : {}) };
     }
   } catch (e) {

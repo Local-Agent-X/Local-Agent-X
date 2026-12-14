@@ -273,6 +273,26 @@ describe("classify-with-llm build judgments on a local model", () => {
     expect(dispatchMock.mock.calls[0][0]).toMatchObject({ provider: "xai", xaiModel: "grok-4.3" });
   });
 
+  it("a boss that gives no answer back is reported to the build; one that answers badly is not", async () => {
+    const boss = { provider: "xai", apiKey: "k", model: "grok-4.3" };
+    const silent = vi.fn();
+    dispatchMock.mockRejectedValueOnce(new Error("ECONNRESET"));
+    expect(await runWithJudgmentProvider(async () => boss, () => judge(3000), silent)).toBeNull();
+    expect(silent).toHaveBeenCalledWith(expect.objectContaining({ provider: "xai", model: "grok-4.3" }));
+    silent.mockClear();
+    dispatchMock.mockResolvedValueOnce("   ");
+    await runWithJudgmentProvider(async () => boss, () => judge(3000), silent);
+    expect(silent).toHaveBeenCalledTimes(1);
+    silent.mockClear();
+    resetClassifierBreakers();
+    dispatchMock.mockResolvedValueOnce("an answer");
+    const unparsed = await runWithJudgmentProvider(async () => boss, () => classifyWithLLM<string>({
+      category: "test", role: "review", systemPrompt: "s", userPrompt: "u", timeoutMs: 3000, buildJudgment: true, parse: () => null,
+    }), silent);
+    expect(unparsed).toBeNull();
+    expect(silent).not.toHaveBeenCalled();
+  });
+
   it("a classifier that is not a build judgment keeps the default inside a build", async () => {
     mocks.ctx = { provider: "xai", apiKey: "k", model: "grok-4.3" };
     dispatchMock.mockResolvedValueOnce("x");

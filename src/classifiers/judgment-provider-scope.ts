@@ -13,18 +13,27 @@ import { AsyncLocalStorage } from "node:async_hooks";
 
 export interface JudgmentProvider { provider: string; apiKey: string; model: string }
 type Resolver = () => Promise<JudgmentProvider | undefined>;
+/** Told when a judgment on the resolved provider got no answer back at all
+ *  (an error, an empty reply, a timeout, its breaker open), never for an
+ *  answer that would not parse: that model was reached. */
+type OnSilent = (provider: JudgmentProvider) => void;
 
-const scope = new AsyncLocalStorage<Resolver>();
+const scope = new AsyncLocalStorage<{ resolve: Resolver; onSilent?: OnSilent }>();
 
 /** Run `fn` with its build judgments on what `resolve` names. */
-export function runWithJudgmentProvider<T>(resolve: Resolver, fn: () => T): T {
-  return scope.run(resolve, fn);
+export function runWithJudgmentProvider<T>(resolve: Resolver, fn: () => T, onSilent?: OnSilent): T {
+  return scope.run({ resolve, ...(onSilent ? { onSilent } : {}) }, fn);
+}
+
+/** A build judgment on `provider` got no answer back (classify-with-llm.ts). */
+export function noteJudgmentSilence(provider: JudgmentProvider): void {
+  try { scope.getStore()?.onSilent?.(provider); } catch { /* the build's check never fails a judgment */ }
 }
 
 /** The provider a build judgment here runs on, or undefined outside a
  *  build that named one. Asked at each judgment, so a change to the
  *  build's boss applies from the next one. */
 export async function judgmentProviderInScope(): Promise<JudgmentProvider | undefined> {
-  const resolve = scope.getStore();
-  return resolve ? resolve() : undefined;
+  const store = scope.getStore();
+  return store ? store.resolve() : undefined;
 }

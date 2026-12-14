@@ -105,6 +105,14 @@ describe("endStoppedRun", () => {
     expect(String(sent.events.at(-1)?.line)).toContain("fix round 4");
   });
 
+  it("a pause the build made itself says why, in its own words", async () => {
+    const dir = savedProject("running");
+    const run = { opId: "op_b", sessionId: "chat-1", projectDir: dir, liveState: state.read(dir)! };
+    await endStoppedRun(run, "paused", "The boss model, claude-opus-5-5, could not be reached, so the build paused.");
+    expect(state.read(dir)).toMatchObject({ phase: "paused" });
+    expect(String(sent.events.at(-1)?.line)).toMatch(/^The boss model, claude-opus-5-5, could not be reached.*Resume goes on from here\.$/);
+  });
+
   it("never moves a chunk that is on record as landed, only drops the stale note", async () => {
     const dir = savedProject("running");
     const git = (...args: string[]) => execFileSync("git", args, { cwd: dir, encoding: "utf8" }).trim();

@@ -15,6 +15,7 @@
  */
 import type { ToolResult } from "../types.js";
 import { blocked } from "../tools/result-helpers.js";
+import { AsyncLocalStorage } from "node:async_hooks";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { AgentModelPin } from "../agents/types.js";
@@ -111,4 +112,37 @@ export function settleBuildModels(
   }
   if (chosen.changed) saveBuildModels(projectDir, chosen.models);
   return { models: chosen.models };
+}
+
+// A chunk built in a worktree spawns its worker there, and a worktree carries
+// none of the engine's own files (worktree-local-files.ts): the build's own
+// project is kept in scope around its loop, so the choice is always read from
+// the project, never from a worktree.
+const buildScope = new AsyncLocalStorage<string>();
+
+export function runInBuildOf<T>(projectDir: string, fn: () => T): T {
+  return buildScope.run(projectDir, fn);
+}
+
+/** The project whose build this is, else `fallback` (a run outside a build). */
+export function buildProjectDir(fallback: string): string {
+  return buildScope.getStore() ?? fallback;
+}
+
+/** Why the build should pause: a cloud boss that a one-line request also
+ *  gets no answer from is down, not wrong. Null when it answered (the failed
+ *  judgment stays on record as not run) or when the boss is local, whose
+ *  failures the build's own checks report. */
+export async function bossUnreachable(projectDir: string): Promise<string | null> {
+  const boss = readBuildModels(projectDir).boss;
+  if (!boss || !isCloud(boss)) return null;
+  const ctx = await bossJudgmentProvider(projectDir);
+  const { classifyWithLLM } = await import("../classifiers/classify-with-llm.js");
+  const answer = await classifyWithLLM<string>({
+    category: "build-boss-check", role: "review", providerOverride: ctx!,
+    systemPrompt: "Reply with the single word OK.", userPrompt: "OK?", timeoutMs: 30_000,
+    parse: (r) => r.trim() || null,
+  });
+  if (answer !== null) return null;
+  return `The boss model, ${boss.model}, could not be reached, so the build paused rather than go on without its judgments. Resume it when the provider is back.`;
 }

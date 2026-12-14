@@ -1,10 +1,19 @@
 // The boss and worker models a project's builds run on (worker-parity.md, chunk 16).
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+const boss = vi.hoisted(() => ({ answer: null as string | null, asked: [] as Array<{ provider?: string; model?: string }> }));
+vi.mock("../classifiers/classify-with-llm.js", () => ({
+  classifyWithLLM: async (o: { providerOverride?: { provider?: string; model?: string }; parse: (r: string) => unknown }) => {
+    boss.asked.push({ provider: o.providerOverride?.provider, model: o.providerOverride?.model });
+    return boss.answer === null ? null : o.parse(boss.answer);
+  },
+}));
+vi.mock("../auth/resolve.js", async (orig) => ({ ...(await orig<object>()), resolveCredential: async () => ({ credential: "k" }) }));
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
-  BUILD_MODELS_FILE, bossJudgmentProvider, buildModelsFromArgs, hybridNotice, privateBuildRefusal, readBuildModels, saveBuildModels,
+  BUILD_MODELS_FILE, bossJudgmentProvider, bossUnreachable, buildProjectDir, runInBuildOf, buildModelsFromArgs, hybridNotice, privateBuildRefusal, readBuildModels, saveBuildModels,
 } from "./build-models.js";
 import { isEngineStateEntry } from "./engine-state-files.js";
 import { markSessionPrivate } from "../session/private-session.js";
@@ -65,5 +74,27 @@ describe("a project's build models", () => {
     saveBuildModels(dir, { boss: qwen });
     expect(await bossJudgmentProvider(dir)).toEqual({ provider: "local", apiKey: "ollama", model: "qwen3.8:27b" });
     expect(JSON.parse(readFileSync(join(dir, BUILD_MODELS_FILE), "utf8"))).toEqual({ boss: qwen });
+  });
+});
+
+describe("inside a build", () => {
+  it("the choice is read from the build's own project, never a worktree's (they carry no engine files)", () => {
+    expect(buildProjectDir("/tmp/worktree")).toBe("/tmp/worktree");
+    expect(runInBuildOf(dir, () => buildProjectDir("/tmp/worktree"))).toBe(dir);
+  });
+
+  it("a cloud boss that a one-line request gets no answer from pauses the build, named; one that answers does not", async () => {
+    saveBuildModels(dir, { boss: opus, worker: qwen });
+    boss.answer = null;
+    expect(await bossUnreachable(dir)).toMatch(/^The boss model, claude-opus-5-5, could not be reached/);
+    expect(boss.asked.at(-1)).toEqual({ provider: "anthropic", model: "claude-opus-5-5" });
+    boss.answer = "OK";
+    expect(await bossUnreachable(dir)).toBeNull();
+  });
+
+  it("only a cloud boss is checked for an outage: a local or absent one never pauses the build", async () => {
+    expect(await bossUnreachable(dir)).toBeNull();
+    saveBuildModels(dir, { boss: qwen, worker: qwen });
+    expect(await bossUnreachable(dir)).toBeNull();
   });
 });

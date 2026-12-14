@@ -34,7 +34,7 @@
  * takes effect on the next classifier invocation.
  */
 
-import { judgmentProviderInScope } from "./judgment-provider-scope.js";
+import { judgmentProviderInScope, noteJudgmentSilence } from "./judgment-provider-scope.js";
 import { createLogger, type Logger } from "../logger.js";
 import { resolveProviderContext } from "../providers/resolve-provider-context.js";
 import { chatRuntimeFor, resolveBackgroundModel } from "../providers/background-model.js";
@@ -237,7 +237,9 @@ export async function classifyWithLLM<T>(opts: ClassifyOptions<T>): Promise<T | 
     ?? (provider === "local" && !certifiedLocalTarget && model === ctx.model ? await chatRuntimeFor(model) : undefined);
 
   const timeoutMs = opts.timeoutMs ?? DEFAULT_TIMEOUT_MS;
-  if (breakerIsOpen(provider, model, logger)) return null;
+  // The build's boss got no answer back: the build checks whether it is down.
+  const silent = (): null => { if (boss) noteJudgmentSilence({ ...boss, model }); return null; };
+  if (breakerIsOpen(provider, model, logger)) return silent();
   const maxChars = opts.maxResponseChars ?? DEFAULT_MAX_RESPONSE_CHARS;
   // Server-side output budget for the dispatch()-based providers, derived from
   // the same knob as the reader-side cut. The old hard-coded 400 silently
@@ -299,14 +301,14 @@ export async function classifyWithLLM<T>(opts: ClassifyOptions<T>): Promise<T | 
       // eventually fails. We don't want it to surface as an unhandled rejection.
       providerCall.catch(() => {});
       noteClassifierFailure(provider, model, logger);
-      return null;
+      return silent();
     }
     response = raced;
 
     if (!response || !response.trim()) {
       logger.warn(`empty response`);
       noteClassifierFailure(provider, model, logger);
-      return null;
+      return silent();
     }
 
     const parsed = opts.parse(response);
@@ -324,7 +326,7 @@ export async function classifyWithLLM<T>(opts: ClassifyOptions<T>): Promise<T | 
       logger.warn(`call failed (provider=${provider}): ${msg}`);
     }
     noteClassifierFailure(provider, model, logger);
-    return null;
+    return silent();
   } finally {
     clearTimeout(timer);
   }

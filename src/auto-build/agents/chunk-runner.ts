@@ -25,7 +25,7 @@
  * stdout is now the agent's final result message.
  */
 
-import { readBuildModels } from "../build-models.js";
+import { buildProjectDir, readBuildModels } from "../build-models.js";
 import { toolsTagged } from "../../tool-registry.js";
 import { killSessionsStartedBy } from "../../tools/process-session.js";
 import type { ChatCompletionMessageParam } from "openai/resources/chat/completions.js";
@@ -405,7 +405,7 @@ async function runAgent(opts: ChunkAgentInvocation): Promise<ChunkAgentResult> {
   const startedBy = root === LINEAGE_UNREADABLE ? undefined : root ?? undefined;
 
   // The project's worker model, read per chunk so a change applies from the next (build-models.ts).
-  const worker = opts.projectDir ? readBuildModels(opts.projectDir).worker : undefined;
+  const worker = opts.projectDir ? readBuildModels(buildProjectDir(opts.projectDir)).worker : undefined;
   const ref = invokeDefinition(def, fullTask, {
     ...(opts.title ? { nameOverride: opts.title } : {}),
     ...(worker ? { modelOverride: worker } : {}),

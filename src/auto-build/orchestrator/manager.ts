@@ -21,7 +21,7 @@
  * different control plane.
  */
 
-import { bossJudgmentProvider } from "../build-models.js";
+import { bossJudgmentProvider, bossUnreachable, runInBuildOf } from "../build-models.js";
 import { runWithJudgmentProvider } from "../../classifiers/judgment-provider-scope.js";
 import { beginBuildHold, endBuildHold } from "../../local-runtimes/residency.js";
 import { nameFinishFixes } from "../finish-gates/fix-chunk.js";
@@ -97,6 +97,10 @@ interface ActiveOrchestration {
   scopeChunks: number[];
   /** The owner stopped it (run-control.ts): the loop's end is a pause or a cancel, not a halt. */
   stop?: BuildStop;
+  /** A pause the build made itself, in its words (a cloud boss down). */
+  stopWhy?: string;
+  /** A boss check is running: one at a time. */
+  checkingBoss?: boolean;
 }
 
 export interface StartOrchestrationOptions {
@@ -263,7 +267,7 @@ async function runOrchestrationLoop(orch: ActiveOrchestration, opts: StartOrches
   beginBuildHold(orch.opId);
   try {
     // The build's judgments run on its boss, read at each one (build-models.ts).
-    const result: LoopResult = await runWithJudgmentProvider(() => bossJudgmentProvider(opts.projectDir), () => runBuildLoop({
+    const result: LoopResult = await runWithJudgmentProvider(() => bossJudgmentProvider(opts.projectDir), () => runInBuildOf(opts.projectDir, () => runBuildLoop({
       projectDir: opts.projectDir,
       planPath: opts.planPath,
       plan: opts.plan,
@@ -289,17 +293,30 @@ async function runOrchestrationLoop(orch: ActiveOrchestration, opts: StartOrches
       onChunkInTree: (inTreeChunk) => persist(orch, { ...orch.liveState, inTreeChunk }),
       onChunkSettled: (n) => persist(orch, state.settleChunk(orch.liveState, n)),
       onFinishProgress: (finish) => persist(orch, { ...orch.liveState, finish }),
-    }));
+    })), () => void checkBoss(orch));
 
-    if (orch.stop) await endStoppedRun(orch, orch.stop);
+    if (orch.stop) await endStoppedRun(orch, orch.stop, orch.stopWhy);
     else await onLoopComplete(orch, result);
   } catch (e) {
-    if (orch.stop) await endStoppedRun(orch, orch.stop);
+    if (orch.stop) await endStoppedRun(orch, orch.stop, orch.stopWhy);
     else onLoopCrash(orch, e as Error);
   } finally {
     endBuildHold(orch.opId);
     active.delete(orch.opId);
     forgetWorkStarter(orch.opId);
+  }
+}
+
+/** A judgment on the boss got no answer: if the boss is down, pause (owner,
+ *  2026-12-14: a cloud outage pauses the build and says so). */
+async function checkBoss(orch: ActiveOrchestration): Promise<void> {
+  if (orch.checkingBoss || orch.stop) return;
+  orch.checkingBoss = true;
+  try {
+    const why = await bossUnreachable(orch.projectDir);
+    if (why && !orch.stop) stopRun(orch.opId, "paused", why);
+  } finally {
+    orch.checkingBoss = false;
   }
 }
 
@@ -448,9 +465,10 @@ export function listActive(): Array<{ opId: string; projectDir: string; sessionI
 
 /** Stop a running build for the owner: a pause keeps it resumable, a cancel
  *  ends it (run-control.ts). False when no build with this id is running. */
-export function stopRun(opId: string, stop: BuildStop): boolean {
+export function stopRun(opId: string, stop: BuildStop, why?: string): boolean {
   const o = active.get(opId);
   if (!o) return false;
+  if (why && !o.stop) o.stopWhy = why;
   // A cancel overrides a pause still taking effect; a pause never downgrades a cancel.
   o.stop = stop === "cancelled" ? stop : o.stop ?? stop;
   o.abortController.abort();

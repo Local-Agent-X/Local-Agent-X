@@ -435,8 +435,14 @@ undo: reverting the mirror would not take the files back out.
       planner run on the boss through `classifiers/judgment-provider-scope.ts`,
       which the build opens around its loop. A private chat's build with a
       cloud model is refused before it starts; a cloud boss of local workers
-      gets the notice below in the build's first message. Still open: the
-      cloud-outage pause.
+      gets the notice below in the build's first message. A judgment on a
+      cloud boss that gets no answer back (an error, an empty reply, a
+      timeout, its breaker open; an answer that will not parse was an
+      answer) has the build send the boss one line; when that gets none
+      either, the build pauses with the model named on its card, and
+      Resume goes on from there. A chunk built in a worktree reads the
+      choice from the build's own project, never the worktree, which holds
+      no engine files.
     - Cloud jobs run side by side. Local jobs queue for the GPU, one at a
       time, or two when the card has room for two slots of the loaded
       model, on one loaded model so nothing unloads.

@@ -36,7 +36,8 @@ export async function parkStoppedChunk(s: OrchestratorState): Promise<{ state: O
   return { state: rest, kept: landed ? "" : await parkInTreeChunk(s.projectDir, inTreeChunk) };
 }
 
-export async function endStoppedRun(run: StoppedRun, stop: BuildStop): Promise<void> {
+/** `why`: a pause the build made itself (a cloud boss down), said in its own words. */
+export async function endStoppedRun(run: StoppedRun, stop: BuildStop, why?: string): Promise<void> {
   const { state: parked, kept } = await parkStoppedChunk(run.liveState);
   const next = stop === "paused"
     ? state.markPaused(parked)
@@ -52,7 +53,7 @@ export async function endStoppedRun(run: StoppedRun, stop: BuildStop): Promise<v
   if (stop === "paused") {
     broadcastToSession(run.sessionId, {
       type: "bg_op_progress", opId: run.opId, status: "paused",
-      line: `Paused by the owner.${kept ? ` ${kept}` : ""} Resume goes on from here.`,
+      line: `${why ?? "Paused by the owner."}${kept ? ` ${kept}` : ""} Resume goes on from here.`,
     });
   } else {
     broadcastToSession(run.sessionId, {
@@ -60,5 +61,5 @@ export async function endStoppedRun(run: StoppedRun, stop: BuildStop): Promise<v
       summary: `Cancelled by the owner.${kept ? ` ${kept}` : ""}`, filesChanged: [],
     });
   }
-  logger.info(`[orchestrator] ${run.opId} ${stop} by the owner at chunk ${next.currentChunk}${kept ? `: ${kept}` : ""}`);
+  logger.info(`[orchestrator] ${run.opId} ${stop} ${why ? `(${why})` : "by the owner"} at chunk ${next.currentChunk}${kept ? `: ${kept}` : ""}`);
 }

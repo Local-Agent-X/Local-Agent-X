@@ -52,6 +52,9 @@ interface ChooseStepActionInput {
   stepNumber: number;
   /** The actions already taken for this step, each with what happened. */
   actionsTaken?: readonly string[];
+  /** The scenario's earlier steps, each with the actions it took: they were
+   *  taken on the page as it is now. */
+  earlierSteps?: readonly string[];
   signal?: AbortSignal;
   /** What the step is taken on: the judge's browser (default) or an Android screen. */
   platform?: "web" | "android";
@@ -64,6 +67,7 @@ export function buildStepPlannerPrompt(input: ChooseStepActionInput): string {
   return (
     `You are choosing the NEXT Playwright action for one scenario step.\n\n` +
     `Scenario: ${input.scenarioContext}\n` +
+    earlierLines(input.earlierSteps ?? []) +
     `Step ${input.stepNumber}: ${input.stepText}\n\n` +
     takenLines(input.actionsTaken ?? []) +
     `Current page snapshot:\n${input.snapshot}\n\n` +
@@ -92,6 +96,9 @@ export function buildStepPlannerPrompt(input: ChooseStepActionInput): string {
     `  - click  → button, link, or option the step says to interact with\n` +
     `  - fill   → form field; value is what to type (use scenario context for values like "Maria Lopez")\n` +
     `  - fill with a length → a step that needs N characters (a limit, an overflow): value "a" and value_length N, never the text written out\n` +
+    `  - navigate reloads the page, and what the earlier steps typed or chose there is lost: navigate only when the step ` +
+    `says to open, reload or go to a page, or the app is not on screen. A step that types or presses on the page already ` +
+    `open acts on it as it is\n` +
     `  - navigate → when the step says to load a URL or go to another page: a path the step names (like /demo/), a link's ` +
     `exact target from the snapshot (an app may route with #/...), or a page already visited this scenario. Prefer those to ` +
     `guessing a path; going back to a page already visited is always allowed\n` +
@@ -146,6 +153,15 @@ function buildAndroidStepPrompt(input: ChooseStepActionInput): string {
     `  - done   → every action the step names has been taken (never as the first action of a step)\n\n` +
     `Be ruthlessly literal. If the step is ambiguous, prefer skip with reason over guessing.`
   );
+}
+
+/** The earlier steps, as the planner reads them: a step that sees only its
+ *  own text read "Enter 3 as the number of people" as the scenario's start,
+ *  navigated first, and wiped the bill total the step before had typed; an
+ *  app that worked failed (hybrid-build eval, 2026-12-14). */
+function earlierLines(earlier: readonly string[]): string {
+  if (earlier.length === 0) return `\n`;
+  return `Earlier steps of this scenario, already taken on the page as it is now:\n${earlier.map((e) => `  ${e}`).join("\n")}\n\n`;
 }
 
 function takenLines(taken: readonly string[]): string {

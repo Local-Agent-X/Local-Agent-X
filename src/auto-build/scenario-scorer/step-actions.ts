@@ -52,6 +52,46 @@ export function locate(page: Page, selector: string): Locator {
   return m[1] === "label" ? page.getByLabel(text) : page.getByPlaceholder(text);
 }
 
+/** What a fill can type into: a text-taking input, a text area, an editable
+ *  element, or a control whose role takes typed text. */
+const TAKES_TEXT = [
+  "input:not([type=button]):not([type=submit]):not([type=reset]):not([type=image]):not([type=checkbox]):not([type=radio]):not([type=hidden]):not([type=file]):not([type=range]):not([type=color])",
+  "textarea", "[contenteditable]:not([contenteditable=false])",
+  "[role=textbox]", "[role=searchbox]", "[role=spinbutton]", "[role=combobox]",
+].join(", ");
+
+/**
+ * The element a fill types into: the first of the selector's matches that
+ * takes text, else the first match, so a selector that names no field still
+ * fails the step the way it did. A label pattern matches a group as well as
+ * its field: `/tip/i` named the "Tip" group of preset buttons ahead of the
+ * "Custom tip %" box, the fill threw "Element is not an <input>", and an app
+ * that worked scored as one that did not (hybrid-build eval, 2026-12-14).
+ */
+export async function fillable(page: Page, matches: Locator): Promise<Locator> {
+  const fields = matches.and(page.locator(TAKES_TEXT));
+  return (await fields.count().catch(() => 0)) > 0 ? fields.first() : matches.first();
+}
+
+/** How long a selector may take to name something before the planner is told
+ *  it names nothing: an element a step's action brings up has time to appear. */
+export const NAMES_NOTHING_AFTER_MS = 10_000;
+
+/**
+ * Whether a selector names nothing on the page, once it has had time to.
+ * Such a click or fill waited out the step's 30 s and failed it: the planner
+ * took `/custom tip/i` from the step's wording while the snapshot listed the
+ * field as "Tip percentage", and an app that worked failed the scenario
+ * (hybrid-build eval, 2026-12-14). The planner is told instead, with the page
+ * still in front of it, as an ambiguous click is.
+ */
+export async function namesNothing(matches: Locator, waitMs = NAMES_NOTHING_AFTER_MS): Promise<boolean> {
+  await matches.first().waitFor({ state: "attached", timeout: waitMs }).catch(() => {});
+  return (await matches.count().catch(() => 1)) === 0;
+}
+
+const NOTHING_NAMED = "names nothing on the page; name a control the snapshot lists";
+
 /** `/source/flags` as a RegExp; null for anything else or an invalid pattern. */
 function asPattern(text: string): RegExp | null {
   const m = /^\/(.+)\/([a-z]*)$/s.exec(text);
@@ -127,6 +167,7 @@ export async function executePlan(page: Page, plan: StepActionPlan): Promise<Ste
       case "click": {
         if (!plan.selector) return { outcome: "missing click selector", status: "fail", driverError: "missing click selector" };
         const all = locate(page, plan.selector);
+        if (await namesNothing(all)) return { outcome: `${plan.selector} ${NOTHING_NAMED}, so nothing was clicked`, status: "ok" };
         const several = await ambiguousMatches(all);
         if (several) {
           const listed = several.slice(0, MAX_LISTED_MATCHES).map((m, i) => `  ${i + 1}. ${m}`).join("\n");
@@ -150,7 +191,9 @@ export async function executePlan(page: Page, plan: StepActionPlan): Promise<Ste
       case "fill": {
         if (!plan.selector) return { outcome: "missing fill selector", status: "fail", driverError: "missing fill selector" };
         const text = fillText(plan);
-        await locate(page, plan.selector).first().fill(text, { timeout: STEP_TIMEOUT_MS });
+        const matches = locate(page, plan.selector);
+        if (await namesNothing(matches)) return { outcome: `${plan.selector} ${NOTHING_NAMED}, so nothing was typed`, status: "ok" };
+        await (await fillable(page, matches)).fill(text, { timeout: STEP_TIMEOUT_MS });
         return { outcome: `filled ${plan.selector} with value of length ${text.length}`, status: "ok" };
       }
       case "navigate": {

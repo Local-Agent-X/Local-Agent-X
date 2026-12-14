@@ -16,6 +16,8 @@ function fakePage(failOn?: string, failure?: () => Error) {
     title: async () => "Shop Helper",
     locator: (selector: string) => ({
       innerText: async () => "Sign in",
+      // Every selector here names one element (step-actions.ts namesNothing).
+      count: async () => 1,
       first: () => ({
         isDisabled: async () => false,
         click: async () => {
@@ -23,7 +25,11 @@ function fakePage(failOn?: string, failure?: () => Error) {
           clicked.push(selector);
         },
         fill: async () => {},
+        waitFor: async () => {},
       }),
+      // A fill asks which matches take text (step-actions.ts fillable): none
+      // here, so it types into the first match, as before.
+      and: () => ({ count: async () => 0 }),
     }),
     $$eval: async () => ({ text: "Sign in", controls: [] as string[], links: [] as string[] }),
     waitForLoadState: async () => {},
@@ -249,6 +255,18 @@ describe("the planner's view of where it has been", () => {
 
 // "Type the question and send it": the planner typed, said done, and the
 // question was never sent (Shop Helper's question-log scenario, 2026-11-29).
+describe("the scenario so far", () => {
+  it("is what the planner is told was done before this step", async () => {
+    const { page } = fakePage();
+    const seen: Array<readonly string[] | undefined> = [];
+    await runStep(browserSurface(page), "Enter 3 as the number of people", "s", 4, async ({ earlierSteps }) => {
+      seen.push(earlierSteps);
+      return { action: "done" };
+    }, undefined, ["Step 2: Enter 10 as the bill total → fill → label=/Bill total/i"]);
+    expect(seen[0]).toEqual(["Step 2: Enter 10 as the bill total → fill → label=/Bill total/i"]);
+  });
+});
+
 describe("a step that types and then sends", () => {
   it("asks the planner once more for the send it left out", async () => {
     const { page, clicked } = fakePage();

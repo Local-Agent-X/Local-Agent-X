@@ -114,7 +114,8 @@ export async function driveScenario(opts: DriverOptions): Promise<DriverTrace> {
       currentStepIndex = i + 1;
       const stepText = opts.scenario.steps[i];
 
-      const ran = await runStep(browserSurface(page), stepText, opts.scenario.title, currentStepIndex, chooseStepAction, opts.signal);
+      const earlier = stepResults.map((r) => `Step ${r.index}: ${r.text} → ${r.action}`);
+      const ran = await runStep(browserSurface(page), stepText, opts.scenario.title, currentStepIndex, chooseStepAction, opts.signal, earlier);
       const pageAfter = await pageTextAfter(page);
       stepScreenshots.push(await page.screenshot({ type: "jpeg", quality: 60, fullPage: false }).then((b) => b.toString("base64"), () => ""));
       stepResults.push({
@@ -158,6 +159,7 @@ export async function runStep(
   surface: StepSurface, stepText: string, scenarioContext: string, stepNumber: number,
   plan: typeof chooseStepAction = chooseStepAction,
   signal?: AbortSignal,
+  earlierSteps: readonly string[] = [],
 ): Promise<StepExecution & { action: string }> {
   const actions: string[] = [];
   const outcomes: string[] = [];
@@ -170,14 +172,14 @@ export async function runStep(
     try {
       const snapshot = await surface.snapshot();
       const taken = actions.map((a, i) => `${a}: ${outcomes[i]}`);
-      next = await plan({ stepText, snapshot, scenarioContext, stepNumber, actionsTaken: taken, signal });
+      next = await plan({ stepText, snapshot, scenarioContext, stepNumber, actionsTaken: taken, earlierSteps, signal });
       // "Type the question and send it": the planner typed, said done, and
       // the question was never sent; twice in one phase (Shop Helper,
       // 2026-11-29). A step that names a send, save or submit after a fill
       // is asked once more for it.
       if (next.action === "done" && !reminded && endsBeforeItsSend(stepText, actions)) {
         reminded = true;
-        next = await plan({ stepText, snapshot, scenarioContext, stepNumber, signal, actionsTaken: [...taken, "(not done yet: the step also says to send, save or submit what was typed; take that action now)"] });
+        next = await plan({ stepText, snapshot, scenarioContext, stepNumber, signal, earlierSteps, actionsTaken: [...taken, "(not done yet: the step also says to send, save or submit what was typed; take that action now)"] });
       }
     } catch (e) {
       const message = (e as Error).message;

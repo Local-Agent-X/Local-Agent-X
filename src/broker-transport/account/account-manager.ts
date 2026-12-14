@@ -174,11 +174,34 @@ export class AgentxosAccountManager {
    *  same phone returns the SAME pairing) — so a pre-existing pairing means we ARE paired and
    *  there is nothing to scan. Sets pairedPhoneId + fires onPaired. Returns whether it found one. */
   private async adoptExistingPairing(state: AccountState): Promise<boolean> {
-    const [mine] = pairingsOf(await this.deps.api.listPairings(state.sessionToken), state.deviceId);
-    if (!mine) return false;
-    const next = this.deps.updateState({ pairedPhoneId: mine.phoneDeviceId });
-    if (next) this.deps.onPaired?.(next);
+    const rows = pairingsOf(await this.deps.api.listPairings(state.sessionToken), state.deviceId);
+    if (!rows[0]) return false;
+    await this.adopt(state, rows[0].phoneDeviceId, rows);
     return true;
+  }
+
+  /** Take `phoneId` as this desktop's one phone, then revoke this desktop's pairings with
+   *  any other phone (`rows`: this desktop's pairings as last listed). The desktop dials
+   *  one phone only, so an older row did nothing but leave a replaced phone waiting at
+   *  the broker for a desktop that never came, shown as plain "disconnected" (an S24,
+   *  2026-12-14). Revoked, the broker refuses it as not_paired, and the phone says that
+   *  another phone took its place. One phone at a time is the owner's call. */
+  private async adopt(state: AccountState, phoneId: string, rows: PairingEntry[]): Promise<void> {
+    const next = this.deps.updateState({ pairedPhoneId: phoneId });
+    if (next) this.deps.onPaired?.(next);
+    try {
+      await this.revokeOtherPhones(state, phoneId, rows);
+    } catch (e) {
+      this.error = `This computer now uses the new phone, but the old phone's pairing could not be removed (${(e as Error).message}). Disconnect phone, then pair again, to remove it.`;
+    }
+  }
+
+  /** Revoke this desktop's pairings (`rows`) with any phone but `keep`. Throws on the
+   *  first that fails. */
+  private async revokeOtherPhones(state: AccountState, keep: string, rows: PairingEntry[]): Promise<void> {
+    for (const p of rows.filter((r) => r.phoneDeviceId !== keep)) {
+      await this.deps.api.revokePairing(state.sessionToken, p.pairingId);
+    }
   }
 
   /** Begin pairing: request a challenge, show its QR, then poll until a phone redeems
@@ -208,11 +231,20 @@ export class AgentxosAccountManager {
         // Behind the server? A phone that already redeemed this desktop's QR has a row a
         // re-scan would only return again (redeem is idempotent) — adopt it, no QR.
         if (rows[0] && rows[0].phoneDeviceId !== state.pairedPhoneId) {
-          const next = this.deps.updateState({ pairedPhoneId: rows[0].phoneDeviceId });
-          if (next) this.deps.onPaired?.(next);
+          await this.adopt(state, rows[0].phoneDeviceId, rows);
           return;
         }
-        seen = new Set(rows.map(rowKey));
+        // A phone this desktop no longer dials can't reach it, but its pairing stayed live
+        // until 2026-12-14, and redeem is idempotent: that phone scanning to come back
+        // would get its old row again, which the poll can't tell from nothing scanning.
+        // Revoked first, its scan makes a new row.
+        try {
+          await this.revokeOtherPhones(state, state.pairedPhoneId ?? "", rows);
+        } catch (e) {
+          this.error = `Couldn't remove an old phone's pairing before showing the code (${(e as Error).message}). Try again.`;
+          return;
+        }
+        seen = new Set(rows.filter((r) => r.phoneDeviceId === state.pairedPhoneId).map(rowKey));
       } else if (await this.adoptExistingPairing(state)) return;
       const issued = await this.deps.api.requestPairingChallenge(state.sessionToken, state.deviceId);
       this.pairing = { qrDataUrl: await this.deps.renderQr(this.withKey(issued.qrPayload)), expiresAt: issued.expiresAt };
@@ -220,11 +252,10 @@ export class AgentxosAccountManager {
       const deadline = issued.expiresAt + PAIR_GRACE_MS;
       while (this.deps.now() < deadline) {
         await this.deps.sleep(PAIR_POLL_MS);
-        const fresh = pairingsOf(await this.deps.api.listPairings(state.sessionToken), state.deviceId)
-          .find((p) => !seen.has(rowKey(p)));
+        const rows = pairingsOf(await this.deps.api.listPairings(state.sessionToken), state.deviceId);
+        const fresh = rows.find((p) => !seen.has(rowKey(p)));
         if (fresh) {
-          const next = this.deps.updateState({ pairedPhoneId: fresh.phoneDeviceId });
-          if (next) this.deps.onPaired?.(next);
+          await this.adopt(state, fresh.phoneDeviceId, rows);
           return;
         }
       }

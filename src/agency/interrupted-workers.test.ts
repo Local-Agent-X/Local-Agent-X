@@ -6,7 +6,7 @@ vi.mock("./handler-completion.js", () => ({
 }));
 
 const opRows = vi.hoisted(() => new Map<string, { role: string; content: unknown }[]>());
-vi.mock("../canonical-loop/store.js", () => ({
+vi.mock("../canonical-loop/index.js", () => ({
   readOpMessages: (opId: string) => opRows.get(opId) ?? [],
 }));
 

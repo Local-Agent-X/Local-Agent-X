@@ -206,6 +206,10 @@ export const LAX_DATA_CATALOG: readonly LaxDataEntry[] = [
     "browser-continuity-state.json", "browser-continuity-cache-state.json"),
   ...at("card", "is a scheduled job's own browser profile: the sign-ins, cookies and history its runs keep", "browser-job-profiles"),
   ...at("card", "is a personal agent's own browser profile: the sign-ins, cookies and history that agent keeps", "browser-agent-profiles"),
+  ...at("card", "is a code worker's own browser for one run, signed out and wiped when the run ends", "browser-run-profiles"),
+  // agency/folder-repo.ts: a commit on a mirror's main is copied into the
+  // folder it mirrors, so a write there reaches the owner's files.
+  ...at("card", "holds the copies of your plain folders that workers change, whose merged files are copied back into the folder", "folder-repos"),
   ...at("card", ACCOUNT, "anthropic-auth.json", "xai-auth.json", "agentxos-account.json", "agentxos-identity.json", "email.json",
     "secrets-vault.json", "whatsapp-auth"),
   ...at("card", "decides which app an integration's sign-in goes through, by its client ID and secret", "oauth-clients.json"),

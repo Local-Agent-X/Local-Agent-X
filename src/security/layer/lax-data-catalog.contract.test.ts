@@ -76,6 +76,8 @@ function dynamicJoins(files: string[]): Record<string, readonly string[]> {
     "server/static-assets.ts: library": ["brands", "skins"],
     "orchestrator/system-health.ts: file": [...storageFiles(files), "orchestrator-state.json"],
     "update-recovery.ts: rel": ["update-rollback", "updates"],
+    // Every kind of own browser profile is cleared by its kind's root.
+    "browser/job-browser-profile.ts: `browser-${profile.kind}-profiles`": ["browser-job-profiles", "browser-agent-profiles", "browser-run-profiles"],
     // A PATH directory in a loop that shadows the data-dir name, not the data dir.
     "mcp-client/integrity.ts: command + ext": [],
     // The shared approval ledger; each caller names its own file.

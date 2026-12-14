@@ -318,12 +318,12 @@ describe("formatNotificationsForSystemPrompt", () => {
     expect(out).toContain("changed 3 files: a.ts, b.ts, c.ts");
   });
 
-  it("truncates filesChanged list to first 5 entries", () => {
+  // Five files and an ellipsis hid most of a worker's change from the chat
+  // that checks it (worker parity, gap 31): every file is named, up to 40.
+  it("names every changed file", () => {
     const files = ["a.ts", "b.ts", "c.ts", "d.ts", "e.ts", "f.ts", "g.ts"];
     const out = formatNotificationsForSystemPrompt([mkNote({ filesChanged: files })]);
-    expect(out).toContain("changed 7 files");
-    expect(out).toContain("a.ts, b.ts, c.ts, d.ts, e.ts");
-    expect(out).not.toContain("f.ts");
+    expect(out).toContain("changed 7 files: a.ts, b.ts, c.ts, d.ts, e.ts, f.ts, g.ts)");
   });
 
   it("omits files line when filesChanged is empty", () => {
@@ -413,11 +413,12 @@ describe("formatNotificationsForSystemPrompt", () => {
     expect(out).not.toMatch(/Original task: "x{160}\.{3}/);
   });
 
-  it("renders exactly 5 files in the preview when filesChanged has more than 5", () => {
-    const files = Array.from({ length: 12 }, (_, i) => `file${i}.ts`);
+  it("names 40 files and counts the rest when more changed", () => {
+    const files = Array.from({ length: 45 }, (_, i) => `file${i}.ts`);
     const out = formatNotificationsForSystemPrompt([mkNote({ filesChanged: files })]);
-    expect(out).toContain("changed 12 files: file0.ts, file1.ts, file2.ts, file3.ts, file4.ts");
-    expect(out).not.toContain("file5.ts");
+    expect(out).toContain("changed 45 files: file0.ts, file1.ts");
+    expect(out).toContain("file39.ts (+5 more))");
+    expect(out).not.toContain("file40.ts");
   });
 });
 

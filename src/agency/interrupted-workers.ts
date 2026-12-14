@@ -15,7 +15,7 @@
  * checks. Nothing merges here. The merge gate's review sends its findings back
  * to a live worker, and there is none.
  */
-import { readOpMessages } from "../canonical-loop/store.js";
+import { readOpMessages } from "../canonical-loop/index.js";
 import { createLogger } from "../logger.js";
 import { OP_TYPE } from "../ops/op-types.js";
 import type { Op } from "../ops/types.js";

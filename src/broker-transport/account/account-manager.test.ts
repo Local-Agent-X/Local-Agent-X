@@ -12,7 +12,7 @@ const STARTED: StartedDeviceCode = {
 const DESKTOP_KEY = "K".repeat(43);
 
 /** A controllable fake of the account API + an in-memory store. */
-function harness(opts: { polls?: DeviceCodePoll[]; pairings?: () => PairingEntry[] } = {}) {
+function harness(opts: { polls?: DeviceCodePoll[]; pairings?: () => PairingEntry[]; revokeFails?: boolean } = {}) {
   let state: AccountState | null = null;
   let pollI = 0;
   const polls = opts.polls ?? [{ status: "approved", token: "TOK", accountId: "acct-1", email: "a@b.co" }];
@@ -28,7 +28,10 @@ function harness(opts: { polls?: DeviceCodePoll[]; pairings?: () => PairingEntry
     },
     requestPairingChallenge: async () => { challenges++; return { code: "C", expiresAt: 90_000, qrPayload: '{"v":1,"code":"C","connectUrl":"u"}' }; },
     listPairings: async () => (opts.pairings ? opts.pairings() : []).filter((p) => !revoked.has(p.pairingId)),
-    revokePairing: async (_token, pairingId) => { revoked.add(pairingId); },
+    revokePairing: async (_token, pairingId) => {
+      if (opts.revokeFails) throw new Error("agentxos 503");
+      revoked.add(pairingId);
+    },
   };
   let t = 0;
   const shownQrs: string[] = [];
@@ -49,7 +52,7 @@ function harness(opts: { polls?: DeviceCodePoll[]; pairings?: () => PairingEntry
     sleep: async () => { t += 2000; },
     now: () => t,
   };
-  return { manager: new AgentxosAccountManager(deps), getState: () => state, registered, challengeCount: () => challenges, shownQrs };
+  return { manager: new AgentxosAccountManager(deps), getState: () => state, registered, challengeCount: () => challenges, shownQrs, revoked };
 }
 
 const PAIRING = (over: Partial<PairingEntry> = {}): PairingEntry => ({
@@ -215,6 +218,82 @@ describe("AgentxosAccountManager — pairing", () => {
     ] });
     await manager.startLogin();
     expect(getState()?.pairedPhoneId).toBe("phone-s10");
+  });
+
+  // One phone at a time (owner, 2026-12-14): pairing the S10 left the S24's pairing live,
+  // so the S24 sat at the broker for a desktop that never came and showed only
+  // "disconnected". The phone this desktop takes on is the only one left paired.
+  it("a different phone that scans the re-pair QR replaces the old one, whose pairing is revoked", async () => {
+    let calls = 0;
+    const oldRow = PAIRING({ pairingId: "p-s24", phoneDeviceId: "phone-s24", createdAt: 1 });
+    const newRow = PAIRING({ pairingId: "p-s10", phoneDeviceId: "phone-s10", createdAt: 2 });
+    const { manager, getState, revoked } = harness({ pairings: () => (++calls >= 3 ? [oldRow, newRow] : [oldRow]) });
+    await manager.startLogin();
+    await manager.startPairing({ force: true });
+    expect(getState()?.pairedPhoneId).toBe("phone-s10");
+    expect([...revoked]).toEqual(["p-s24"]);
+    expect(manager.status().error).toBeNull();
+  });
+
+  // The S24 kept a live pairing it could not use (from before old ones were revoked), and
+  // redeem is idempotent: its scan to come back returned that same row, which the poll
+  // reads as nothing scanned. The re-pair QR now revokes it first, so the scan is new.
+  it("switching back to a phone whose old pairing was left live: it is revoked before the QR, so the scan registers", async () => {
+    let calls = 0;
+    const s24Old = PAIRING({ pairingId: "p-s24-old", phoneDeviceId: "phone-s24", createdAt: 1 });
+    const s10 = PAIRING({ pairingId: "p-s10", phoneDeviceId: "phone-s10", createdAt: 2 });
+    const s24New = PAIRING({ pairingId: "p-s24-new", phoneDeviceId: "phone-s24", createdAt: 3 });
+    // 1 = login (sees only the S10), 2 = the re-pair snapshot, 3+ = the S24 has scanned.
+    const { manager, getState, revoked, challengeCount } = harness({ pairings: () => {
+      calls++;
+      return calls === 1 ? [s10] : calls === 2 ? [s24Old, s10] : [s24Old, s10, s24New];
+    } });
+    await manager.startLogin();
+    await manager.startPairing({ force: true });
+    expect(challengeCount()).toBe(1);
+    expect(getState()?.pairedPhoneId).toBe("phone-s24");
+    expect([...revoked]).toEqual(["p-s24-old", "p-s10"]);
+  });
+
+  it("the re-pair QR is not shown while an old phone's pairing cannot be revoked", async () => {
+    let calls = 0;
+    const { manager, challengeCount } = harness({ revokeFails: true, pairings: () => (++calls === 1
+      ? [PAIRING({ pairingId: "p-s10", phoneDeviceId: "phone-s10", createdAt: 2 })]
+      : [PAIRING({ pairingId: "p-s24", phoneDeviceId: "phone-s24", createdAt: 1 }), PAIRING({ pairingId: "p-s10", phoneDeviceId: "phone-s10", createdAt: 2 })]) });
+    await manager.startLogin();
+    await manager.startPairing({ force: true });
+    expect(challengeCount()).toBe(0);
+    expect(manager.status().error).toMatch(/Couldn't remove an old phone's pairing before showing the code \(agentxos 503\)\. Try again\./);
+  });
+
+  it("the same phone scanning again, or nothing scanning, revokes nothing", async () => {
+    const { manager, getState, revoked } = harness({ pairings: () => [PAIRING()] });
+    await manager.startLogin();
+    await manager.startPairing({ force: true });
+    expect(getState()?.pairedPhoneId).toBe("phone-9");
+    expect(revoked.size).toBe(0);
+  });
+
+  it("signing in keeps the newest phone and revokes the older ones' pairings", async () => {
+    const { manager, getState, revoked } = harness({ pairings: () => [
+      PAIRING({ pairingId: "p-s24", phoneDeviceId: "phone-s24", createdAt: 1 }),
+      PAIRING({ pairingId: "p-s10", phoneDeviceId: "phone-s10", createdAt: 2 }),
+      PAIRING({ pairingId: "p-s10-again", phoneDeviceId: "phone-s10", createdAt: 3 }),
+    ] });
+    await manager.startLogin();
+    expect(getState()?.pairedPhoneId).toBe("phone-s10");
+    expect([...revoked]).toEqual(["p-s24"]); // every row of the kept phone stays
+  });
+
+  it("an old pairing that cannot be revoked leaves the new phone paired and says what to do", async () => {
+    let calls = 0;
+    const oldRow = PAIRING({ pairingId: "p-s24", phoneDeviceId: "phone-s24", createdAt: 1 });
+    const newRow = PAIRING({ pairingId: "p-s10", phoneDeviceId: "phone-s10", createdAt: 2 });
+    const { manager, getState } = harness({ revokeFails: true, pairings: () => (++calls >= 3 ? [oldRow, newRow] : [oldRow]) });
+    await manager.startLogin();
+    await manager.startPairing({ force: true });
+    expect(getState()?.pairedPhoneId).toBe("phone-s10");
+    expect(manager.status().error).toMatch(/old phone's pairing could not be removed \(agentxos 503\)\. Disconnect phone, then pair again/);
   });
 
   it("unforced startPairing while paired stays a no-op", async () => {

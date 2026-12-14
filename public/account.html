@@ -108,7 +108,8 @@
           bodyEl.innerHTML =
             "<h1>Scan to pair your phone</h1>" +
             "<p>" + (s.paired
-              ? "Open the agentxos app on your phone and scan this code to link it to this computer. Your current pairing is kept if nothing scans."
+              ? "Open the agentxos app on your phone and scan this code to link it to this computer.</p>" +
+                "<p><strong>This computer works with one phone at a time.</strong> If a different phone scans this code, it replaces your current phone, which is disconnected. If your current phone scans it, or nothing does, nothing changes."
               : "Open the agentxos app on your phone and scan this code.") + "</p>" +
             '<img class="qr" alt="Pairing QR" src="' + esc(s.pairing.qrDataUrl) + '" />' +
             '<p class="muted">Code expires in ' + secsLeft + "s." + (s.paired ? "" : " It refreshes automatically if it lapses.") + "</p>";
@@ -134,7 +135,7 @@
             (s.phoneVerified
               ? '<p class="muted"><span class="ok">Verified.</span> Every connection is checked against your phone\'s own key.</p>'
               : '<p class="muted">Not verified yet. Show the pairing QR and scan it with the latest phone app, so this computer can check that every connection really comes from your phone. Nothing disconnects in the meantime.</p>') +
-            '<p class="muted">Phone never scanned a code? Show the pairing QR to link it — nothing is disconnected unless a new phone scans.</p>' +
+            '<p class="muted">Phone never scanned a code? Show the pairing QR to link it. This computer works with one phone at a time: a different phone that scans the code replaces this one.</p>' +
             '<div class="row"><button class="btn" id="done">Done</button>' +
             '<button class="btn ghost" id="repair">Show pairing QR</button>' +
             '<button class="btn ghost" id="out">Sign out</button></div>' +

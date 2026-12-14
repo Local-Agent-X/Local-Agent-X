@@ -10,6 +10,7 @@ import { createLogger } from "../logger.js";
 import { getRuntimeConfig } from "../config.js";
 import { getLocalRuntimes } from "../local-runtimes/index.js";
 import { dispatchNumCtx, MODEL_KEEP_ALIVE } from "../local-runtimes/residency.js";
+import { readLiveStream, type StreamLiveness } from "./stream-liveness.js";
 
 // Same channel name as llm-dispatch.ts: these lines were emitted under
 // "[llm-dispatch]" before the split and callers grep for them.
@@ -79,6 +80,8 @@ export async function callOllama(
   timeoutMs: number,
   exactBaseUrl?: string,
   think?: boolean,
+  /** Stream, and stop only when the model stops producing (stream-liveness.ts). */
+  liveness?: StreamLiveness,
 ): Promise<string | null> {
   try {
     const base = (exactBaseUrl ?? getRuntimeConfig().ollamaUrl).replace(/\/+$/, "");
@@ -89,6 +92,7 @@ export async function callOllama(
       base, model, localModelSizeBytes(model), Math.min(2_000, Math.max(250, Math.floor(timeoutMs / 4))),
       exactBaseUrl ? "manual" : undefined,
     );
+    const live = liveness ? new AbortController() : undefined;
     const res = await fetch(`${base}/api/generate`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -98,17 +102,18 @@ export async function callOllama(
       // so every keep-alive we skip converts a future fast call into a
       // timeout. Same knob the residency warm path uses.
       body: JSON.stringify({
-        model, prompt, stream: false, keep_alive: MODEL_KEEP_ALIVE,
+        model, prompt, stream: !!liveness, keep_alive: MODEL_KEEP_ALIVE,
         ...(think !== undefined ? { think } : {}),
         options: { temperature, num_predict: maxTokens, ...(numCtx !== undefined ? { num_ctx: numCtx } : {}) },
       }),
-      signal: AbortSignal.timeout(timeoutMs),
+      signal: live ? live.signal : AbortSignal.timeout(timeoutMs),
       ...(exactBaseUrl ? { redirect: "manual" as const } : {}),
     });
     if (!res.ok) {
       logger.warn(`ollama call failed: HTTP ${res.status} (model=${model})`);
       return null;
     }
+    if (liveness && live) return (await readLiveStream(res, "ollama", liveness, live)) || null;
     const data = await res.json() as OllamaGenerateResponse;
     const usage = summarizeOllamaUsage(data);
     if (usage) {

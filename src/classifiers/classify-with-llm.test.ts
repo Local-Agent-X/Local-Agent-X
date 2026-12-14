@@ -15,6 +15,7 @@ const mocks = vi.hoisted(() => ({
   isServingChat: vi.fn((_model: string): boolean => false),
   warmModel: vi.fn(),
   dispatchNumCtx: vi.fn(async (): Promise<number | undefined> => 16_384),
+  whenChatIdle: vi.fn(async (_model: string, _signal?: AbortSignal): Promise<void> => {}),
 }));
 vi.mock("../providers/resolve-provider-context.js", () => ({
   resolveProviderContext: vi.fn(async () => mocks.ctx),
@@ -24,6 +25,7 @@ vi.mock("../local-runtimes/residency.js", () => ({
   isServingChat: mocks.isServingChat,
   warmModel: mocks.warmModel,
   dispatchNumCtx: mocks.dispatchNumCtx,
+  whenChatIdle: mocks.whenChatIdle,
   MODEL_KEEP_ALIVE: "30m",
   DISPATCH_MODEL_MAX_BYTES: 6e9,
 }));
@@ -39,6 +41,8 @@ vi.mock("../codex-client/index.js", () => ({
 // classifyYesNo lives in classify-conveniences.ts and reaches call sites via
 // this re-export — importing it from here doubles as the seam's regression test.
 import { classifyWithLLM, classifyYesNo, parseYesNoReason, resetClassifierBreakers } from "./classify-with-llm.js";
+import { JUDGMENT_STREAMS } from "./classify-with-llm-dispatch.js";
+import { JUDGMENT_LIVENESS } from "../llm-dispatch/stream-liveness.js";
 // Type-only: erased at runtime, so the vi.mock above stays the only thing
 // this file loads from the codex client. Keeps the captured-params type
 // honest against the real signature instead of a hand-written copy.
@@ -204,6 +208,65 @@ describe("classify-with-llm local busy-skip", () => {
     dispatchMock.mockResolvedValueOnce("NO");
     expect(await classifyYesNo({ category: "test", role: "review", systemPrompt: "s", userPrompt: "u", timeoutMs: 3000 })).toBe(false);
     expect(dispatchMock).toHaveBeenCalledTimes(1);
+  });
+});
+
+// A build's judgments had 10-20 s limits sized for hosted models; on a local
+// model every one timed out or was skipped, and the build ran on its fixed
+// rules without saying so (worker parity audit, gap 33).
+describe("classify-with-llm build judgments on a local model", () => {
+  const judge = (timeoutMs: number) => classifyWithLLM<string>({
+    category: "test", role: "review", systemPrompt: "s", userPrompt: "u", timeoutMs, buildJudgment: true, parse: (r) => r.trim(),
+  });
+  beforeEach(() => {
+    dispatchMock.mockReset();
+    mocks.isModelResident.mockReset();
+    mocks.warmModel.mockReset();
+    mocks.whenChatIdle.mockClear();
+    mocks.isServingChat.mockReset();
+    mocks.isServingChat.mockReturnValue(false);
+    mocks.ctx = { provider: "local", apiKey: "", model: "qwen3.6:27b" };
+  });
+  afterEach(() => {
+    mocks.isServingChat.mockReturnValue(false);
+    mocks.ctx = { provider: "xai", apiKey: "k", model: "grok-4.3" };
+  });
+
+  it("waits for a busy model instead of skipping, then streams", async () => {
+    mocks.isServingChat.mockReturnValue(true);
+    mocks.isModelResident.mockResolvedValue(true);
+    dispatchMock.mockResolvedValueOnce("PASS");
+    expect(await judge(3000)).toBe("PASS");
+    expect(mocks.whenChatIdle).toHaveBeenCalledWith("qwen3.6:27b", expect.any(AbortSignal));
+    expect(dispatchMock.mock.calls[0][0]).toMatchObject({ liveness: JUDGMENT_LIVENESS, think: false });
+  });
+
+  it("loads a cold model and then asks, instead of skipping", async () => {
+    mocks.isModelResident.mockResolvedValue(false);
+    mocks.warmModel.mockResolvedValue(undefined);
+    dispatchMock.mockResolvedValueOnce("PASS");
+    expect(await judge(3000)).toBe("PASS");
+    expect(mocks.warmModel).toHaveBeenCalledTimes(1);
+    expect(dispatchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("is not cut at the hosted limit: the stream decides", async () => {
+    mocks.isModelResident.mockResolvedValue(true);
+    dispatchMock.mockImplementationOnce(() => new Promise((r) => setTimeout(() => r("LATE BUT ALIVE"), 120)));
+    expect(await judge(20)).toBe("LATE BUT ALIVE");
+  });
+
+  it("on a hosted provider keeps its fixed limit and sends no liveness", async () => {
+    mocks.ctx = { provider: "xai", apiKey: "k", model: "grok-4.3" };
+    dispatchMock.mockResolvedValueOnce("PASS");
+    expect(await judge(3000)).toBe("PASS");
+    expect(dispatchMock.mock.calls[0][0]).not.toHaveProperty("liveness");
+  });
+
+  it("every provider has a decided row: local ones stream, hosted ones keep their limit", () => {
+    expect(JUDGMENT_STREAMS).toEqual({
+      ollama: true, local: true, anthropic: false, "anthropic-api": false, openai: false, xai: false, codex: false,
+    });
   });
 });
 

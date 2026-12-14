@@ -191,6 +191,7 @@ export async function judgeScenario(input: JudgeInput, signal?: AbortSignal): Pr
     userPrompt: prompt,
     parse: parseJudgeResponse,
     timeoutMs: JUDGE_TIMEOUT_MS,
+    buildJudgment: true,
     maxResponseChars: 4000,
     signal,
   });

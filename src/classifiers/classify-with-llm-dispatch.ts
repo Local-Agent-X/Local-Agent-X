@@ -20,7 +20,9 @@
  * unflattened.
  */
 import { getRuntimeConfig } from "../config.js";
-import { dispatchNumCtx, isModelResident, isServingChat, warmModel } from "../local-runtimes/residency.js";
+import { dispatchNumCtx, isModelResident, isServingChat, warmModel, whenChatIdle } from "../local-runtimes/residency.js";
+import { JUDGMENT_LIVENESS } from "../llm-dispatch/stream-liveness.js";
+import type { LLMProvider } from "../llm-dispatch.js";
 import { localModelSizeBytes } from "../llm-dispatch/ollama.js";
 import { anthropicStreamText, codexStreamText } from "../llm-dispatch/stream-text.js";
 import type { Logger } from "../logger.js";
@@ -34,6 +36,24 @@ import type { Logger } from "../logger.js";
 // every short-budget caller that follows). Sole owner now that the per-provider
 // branches moved here — classify-with-llm.ts no longer references it.
 const COLD_SKIP_MAX_BUDGET_MS = 20_000;
+
+/**
+ * Which providers a build judgment waits on by stream. Hosted APIs answer a
+ * judgment in seconds and fail loudly (HTTP status, rate limit), so their
+ * fixed per-call limit stays; only a model on this machine is slow enough to
+ * need the stream watched. A Record so a new provider fails to compile until
+ * someone decides its row.
+ */
+export const JUDGMENT_STREAMS: Record<LLMProvider, boolean> = {
+  ollama: true,
+  local: true,
+  anthropic: false,
+  "anthropic-api": false,
+  openai: false,
+  xai: false,
+  codex: false,
+};
+
 
 export interface ProviderCallInput {
   provider: string;
@@ -51,6 +71,9 @@ export interface ProviderCallInput {
   /** The runtime serving the local chat model, when the classifier runs on it. */
   chatRuntime?: Awaited<ReturnType<typeof import("../providers/background-model.js").resolveBackgroundModel>>["chatRuntime"];
   logger: Logger;
+  /** A build's judgment: on a local model it waits for the model to be free
+   *  and loaded, never skips, and streams (stream-liveness.ts). */
+  buildJudgment?: boolean;
 }
 
 export type ProviderCallResult =
@@ -65,6 +88,7 @@ export async function resolveProviderCall(input: ProviderCallInput): Promise<Pro
     provider, apiKey, model, systemPrompt, userPrompt, role,
     maxChars, maxTokens, timeoutMs, defaultTimeoutMs, linkedSignal, certifiedLocalTarget, chatRuntime, logger,
   } = input;
+  const liveness = input.buildJudgment && JUDGMENT_STREAMS[provider as LLMProvider] ? JUDGMENT_LIVENESS : undefined;
 
   // Per-provider call. Each branch uses the same client the main chat
   // agent uses, so auth automatically just works (CLI OAuth for Anthropic,
@@ -162,7 +186,11 @@ export async function resolveProviderCall(input: ProviderCallInput): Promise<Pro
     // the runtime would queue this call behind that request's prefill (30s+
     // on a 27B). Dispatching would only time out and leave a dead request in
     // the queue. Same budget line as the cold-skip.
-    if (timeoutMs < COLD_SKIP_MAX_BUDGET_MS && isServingChat(model)) {
+    if (liveness) {
+      // A judgment waits its turn: skipped, the build ran on its fixed rules.
+      if (isServingChat(model)) logger.info(`build judgment waits: ${model} is serving a chat request`);
+      try { await whenChatIdle(model, linkedSignal); } catch { return SKIP; }
+    } else if (timeoutMs < COLD_SKIP_MAX_BUDGET_MS && isServingChat(model)) {
       logger.info(`busy-skip: ${model} is serving a chat request — a ${timeoutMs}ms call would wait behind it (provider=${provider})`);
       return SKIP;
     }
@@ -176,21 +204,27 @@ export async function resolveProviderCall(input: ProviderCallInput): Promise<Pro
         return await dispatch({
           prompt: `${systemPrompt}\n\n---\n\n${userPrompt}`,
           provider: "ollama", ollamaModel: model, localRuntime,
-          temperature: 0, maxTokens, timeoutMs, think: false,
+          temperature: 0, maxTokens, timeoutMs, think: false, liveness,
         });
       })());
     }
     const ollamaBase = certifiedLocalTarget?.kind === "ollama"
       ? certifiedLocalTarget.endpointBaseUrl.replace(/\/+$/, "")
       : (localRuntime?.endpointBaseUrl ?? getRuntimeConfig().ollamaUrl).replace(/\/+$/, "");
-    if (timeoutMs < COLD_SKIP_MAX_BUDGET_MS
+    if ((liveness || timeoutMs < COLD_SKIP_MAX_BUDGET_MS)
       && (!certifiedLocalTarget || certifiedLocalTarget.kind === "ollama")) {
       const probeMs = Math.min(2000, Math.max(500, Math.floor(timeoutMs / 3)));
       const exactRedirect = certifiedLocalTarget?.kind === "ollama" ? "manual" : undefined;
       const resident = exactRedirect
         ? await isModelResident(ollamaBase, model, probeMs, exactRedirect)
         : await isModelResident(ollamaBase, model, probeMs);
-      if (resident === false) {
+      if (resident === false && liveness) {
+        // Loaded first, so the first-token window counts the model's answer
+        // and not its load (the load has its own limit, warmModel's).
+        logger.info(`build judgment loads ${model} before asking (provider=${provider})`);
+        await warmModel(ollamaBase, model, exactRedirect,
+          await dispatchNumCtx(ollamaBase, model, localModelSizeBytes(model), probeMs, exactRedirect));
+      } else if (resident === false) {
         logger.info(`cold-skip: model not resident (cold or not installed) — background warm attempted (provider=${provider}, model=${model})`);
         // Warm at the same context the real call will request (dispatchNumCtx):
         // a mismatched size would make that call reload the model, and a fixed
@@ -209,9 +243,12 @@ export async function resolveProviderCall(input: ProviderCallInput): Promise<Pro
         ...(certifiedLocalTarget
           ? { localTarget: { ...certifiedLocalTarget, apiKey } }
           : localRuntime ? { localRuntime } : {}),
-        temperature: 0, maxTokens, timeoutMs,
+        temperature: 0, maxTokens, timeoutMs, liveness,
         // A classifier wants the answer; a thinking pass spent a review
-        // gate's whole budget and returned nothing (muse, 2026-09-17).
+        // gate's whole budget and returned nothing (muse, 2026-09-17). A
+        // judgment too: no local runtime caps reasoning tokens (Ollama's
+        // levels are a hint, not a budget), so thinking would spend the
+        // answer's num_predict and cut the JSON off.
         think: false,
       });
     })());

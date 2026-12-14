@@ -16,6 +16,7 @@
  * callAnthropic routes them through the canonical client instead.
  */
 
+import { readLiveStream, type StreamLiveness } from "./stream-liveness.js";
 import { resolveCredential } from "../auth/resolve.js";
 import { anthropicThinkingOffMode, anthropicUsesAdaptiveThinking, normalizeAnthropicModel, planAnthropicReasoning, usesAnthropicSubscriptionAuth } from "../anthropic-models.js";
 import { isMaxTokensRejection } from "../providers/adapters/openai-param-rejections.js";
@@ -202,8 +203,12 @@ export async function callOpenAICompatible(
    *  now a dispatch runs on the chat model. Absent → the body is byte-identical
    *  to before. */
   reasoningEffort?: "none" | "low",
+  /** A local runtime only: stream, and stop only when the model stops
+   *  producing (stream-liveness.ts). */
+  liveness?: StreamLiveness,
 ): Promise<string | null> {
   try {
+    const live = liveness ? new AbortController() : undefined;
     const resolved = credentialProvider ? await resolveCredential(credentialProvider) : null;
     const apiKey = explicitApiKey ?? resolved?.credential;
     if (!apiKey) return null;
@@ -224,6 +229,7 @@ export async function callOpenAICompatible(
           model, temperature, ...(withMaxTokens ? { max_tokens: maxTokens } : {}),
           messages: [{ role: "user", content: userContent }],
           ...(reasoningEffort ? { reasoning_effort: reasoningEffort } : {}),
+          ...(liveness ? { stream: true } : {}),
           // Structured output on the OpenAI wire shape. Absent → the body is
           // byte-identical to before responseFormat existed.
           ...(rf
@@ -239,7 +245,7 @@ export async function callOpenAICompatible(
               }
             : {}),
         }),
-        signal: AbortSignal.timeout(timeoutMs),
+        signal: live ? live.signal : AbortSignal.timeout(timeoutMs),
         ...(credentialProvider === null ? { redirect: "manual" as const } : {}),
       });
     let res = await send(responseFormat);
@@ -264,6 +270,7 @@ export async function callOpenAICompatible(
       logger.warn(`${label} call failed: HTTP ${res.status}`);
       return null;
     }
+    if (liveness && live) return (await readLiveStream(res, "openai", liveness, live)) || null;
     const data = await res.json() as { choices?: Array<{ message?: { content?: string } }> };
     return data.choices?.[0]?.message?.content || null;
   } catch (e) {

@@ -154,8 +154,26 @@ export function markServingChat(model: string): () => void {
     ended = true;
     const left = (servingChat.get(key) ?? 1) - 1;
     if (left > 0) servingChat.set(key, left);
-    else servingChat.delete(key);
+    else {
+      servingChat.delete(key);
+      for (const wake of chatIdleWaiters.splice(0)) wake();
+    }
   };
+}
+
+const chatIdleWaiters: Array<() => void> = [];
+
+/** Resolves once no chat request is streaming to `model`: a call that must
+ *  run, a build judgment, waits its turn instead of skipping. */
+export async function whenChatIdle(model: string, signal?: AbortSignal): Promise<void> {
+  while (isServingChat(model)) {
+    signal?.throwIfAborted();
+    await new Promise<void>((resolve) => {
+      chatIdleWaiters.push(resolve);
+      signal?.addEventListener("abort", () => resolve(), { once: true });
+    });
+  }
+  signal?.throwIfAborted();
 }
 
 /** True while this process has a chat request to `model` in flight. */
@@ -312,12 +330,15 @@ export function releaseChatModelResidency(): void {
   }
 }
 
+/** Load `model` (see the warm-up note above). Callers may leave the promise:
+ *  it never rejects. One that needs the model loaded before it sends, a build
+ *  judgment, awaits it. */
 export function warmModel(
   baseUrl: string,
   model: string,
   redirect?: "follow" | "error" | "manual",
   requestedNumCtx?: number,
-): void {
+): Promise<void> {
   // Unsized warms (the chat hold, voice, a classifier's cold-skip) load at
   // the size chat will ask for. A warm at any other size is a reload now and
   // another at the next turn: on the first cold turn of a session (live,
@@ -328,7 +349,8 @@ export function warmModel(
   // Concurrent unsized warms collapse into one decision; a warm that names a
   // size is its own request and is never swallowed by one still deciding.
   const key = `${base}|${model}|${redirect ?? "follow"}|${requestedNumCtx ?? appliedContext(baseUrl, model) ?? "deciding"}`;
-  if (inflightWarms.has(key)) return;
+  const inflight = inflightWarms.get(key);
+  if (inflight) return inflight;
   // A warm changes what is loaded and at what context — the one event that
   // makes a cached /api/ps answer a lie.
   invalidateResidencyCache(base);
@@ -364,4 +386,5 @@ export function warmModel(
     }
   })();
   inflightWarms.set(key, run);
+  return run;
 }

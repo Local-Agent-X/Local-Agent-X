@@ -35,6 +35,7 @@ import type { ProviderId } from "./providers/provider-ids.js";
 import type { ProviderRequest } from "./providers/adapter/types.js";
 import { createLogger } from "./logger.js";
 import { callOllama } from "./llm-dispatch/ollama.js";
+import type { StreamLiveness } from "./llm-dispatch/stream-liveness.js";
 import { noteModelAsk } from "./llm-dispatch/ask-watch.js";
 import { callAnthropic, callCodex, callOpenAI, callOpenAICompatible, callXai } from "./llm-dispatch/hosted.js";
 
@@ -89,6 +90,9 @@ export interface DispatchOptions {
    * models that do not think.
    */
   think?: boolean;
+  /** A local model only: stream, and stop only when it stops producing
+   *  (llm-dispatch/stream-liveness.ts). Hosted providers ignore it. */
+  liveness?: StreamLiveness;
   /** Reject Anthropic OAuth tokens — bulk workloads can't use CLI subscriptions. */
   rejectOAuth?: boolean;
   /**
@@ -218,14 +222,15 @@ async function localBackgroundModel(): Promise<{ model: string; localTarget?: Lo
 function callLocalRuntime(
   runtime: LocalRuntimeRoute | undefined, prompt: string, model: string,
   temperature: number, maxTokens: number, timeoutMs: number, think: boolean | undefined,
+  liveness?: StreamLiveness,
 ): Promise<string | null> {
   if (runtime && runtime.kind !== "ollama") {
     return callOpenAICompatible(
       "local", null, runtime.chatBaseUrl, prompt, model, temperature, maxTokens, timeoutMs,
-      undefined, runtime.apiKey, undefined, think === false ? "none" : undefined,
+      undefined, runtime.apiKey, undefined, think === false ? "none" : undefined, liveness,
     );
   }
-  return callOllama(prompt, model, temperature, maxTokens, timeoutMs, runtime?.endpointBaseUrl, think);
+  return callOllama(prompt, model, temperature, maxTokens, timeoutMs, runtime?.endpointBaseUrl, think, liveness);
 }
 
 /** Single-shot text completion. Returns null on any failure. */
@@ -242,7 +247,7 @@ export async function dispatch(opts: DispatchOptions): Promise<string | null> {
 
   if (provider === "ollama") {
     if (opts.ollamaModel) {
-      return callLocalRuntime(opts.localRuntime, opts.prompt, opts.ollamaModel, temp, maxTokens, timeout, opts.think);
+      return callLocalRuntime(opts.localRuntime, opts.prompt, opts.ollamaModel, temp, maxTokens, timeout, opts.think, opts.liveness);
     }
     const background = await localBackgroundModel();
     if (!background) {
@@ -258,7 +263,7 @@ export async function dispatch(opts: DispatchOptions): Promise<string | null> {
     if (background.localTarget) {
       return dispatch({ ...opts, think, provider: "local", ollamaModel: background.model, localTarget: background.localTarget });
     }
-    return callLocalRuntime(background.localRuntime, opts.prompt, background.model, temp, maxTokens, timeout, think);
+    return callLocalRuntime(background.localRuntime, opts.prompt, background.model, temp, maxTokens, timeout, think, opts.liveness);
   }
   if (provider === "local") {
     const target = opts.localTarget;
@@ -267,12 +272,12 @@ export async function dispatch(opts: DispatchOptions): Promise<string | null> {
     if (!isCertifiedLocalClassifierTargetCurrent(target)) return null;
     if (target.kind === "ollama") {
       return callOllama(
-        opts.prompt, opts.ollamaModel, temp, maxTokens, timeout, target.endpointBaseUrl, opts.think,
+        opts.prompt, opts.ollamaModel, temp, maxTokens, timeout, target.endpointBaseUrl, opts.think, opts.liveness,
       );
     }
     return callOpenAICompatible(
       "local", null, target.chatBaseUrl, opts.prompt, opts.ollamaModel,
-      temp, maxTokens, timeout, undefined, target.apiKey, undefined, opts.think === false ? "none" : undefined,
+      temp, maxTokens, timeout, undefined, target.apiKey, undefined, opts.think === false ? "none" : undefined, opts.liveness,
     );
   }
   // The caller's model, else the user's (dispatchModel). A screenshot riding

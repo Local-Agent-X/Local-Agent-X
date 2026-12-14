@@ -29,3 +29,32 @@ describe("chat requests in flight per model", () => {
     end();
   });
 });
+
+// A build judgment waits for the model instead of skipping (worker parity
+// audit, gap 33): it resumes when the last chat request to it ends.
+describe("whenChatIdle", () => {
+  it("resolves at once for an idle model, and when the last chat request ends for a busy one", async () => {
+    const { markServingChat, whenChatIdle } = await import("./residency.js");
+    await whenChatIdle("idle-model:1b");
+    const endA = markServingChat("busy-model:7b");
+    const endB = markServingChat("busy-model:7b");
+    let done = false;
+    const waiting = whenChatIdle("busy-model:7b").then(() => { done = true; });
+    endA();
+    await new Promise((r) => setTimeout(r, 20));
+    expect(done).toBe(false);
+    endB();
+    await waiting;
+    expect(done).toBe(true);
+  });
+
+  it("gives up when its caller aborts", async () => {
+    const { markServingChat, whenChatIdle } = await import("./residency.js");
+    const end = markServingChat("held-model:7b");
+    const ac = new AbortController();
+    const waiting = whenChatIdle("held-model:7b", ac.signal);
+    ac.abort();
+    await expect(waiting).rejects.toBeDefined();
+    end();
+  });
+});

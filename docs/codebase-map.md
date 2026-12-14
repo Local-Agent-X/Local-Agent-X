@@ -13,7 +13,7 @@ code lines (comments and blank lines are free; tiers, not raw counts, so trivial
 *Oversized*: non-test files over 350 code lines and functions (`file#function`) over 100 of
 their own — the source-hygiene caps; each is held at its size in `.code-size-ratchet`.
 
-**Totals:** 84 top-level dirs · 84 live · 0 with no live importer · 2533 non-test source files · 49 oversized · 303 nearing the size cap.
+**Totals:** 84 top-level dirs · 84 live · 0 with no live importer · 2534 non-test source files · 49 oversized · 303 nearing the size cap.
 
 ## Live directories (by how wired-in they are)
 
@@ -86,7 +86,7 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/credentials/` | 6 | 1 | S |  |
 | `src/language-intel/` | 6 | 8 | M |  |
 | `src/webrtc/` | 6 | 1 | S |  |
-| `src/llm-dispatch/` | 5 | 4 | M |  |
+| `src/llm-dispatch/` | 5 | 5 | M |  |
 | `src/mcp-serve/` | 5 | 23 | L |  |
 | `src/types/` | 5 | 3 | S |  |
 | `src/discord-bridge/` | 4 | 4 | M |  |

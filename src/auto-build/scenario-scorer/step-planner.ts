@@ -210,6 +210,7 @@ export async function chooseStepAction(input: ChooseStepActionInput): Promise<St
     schema: stepActionPlanSchema,
     shapeHint: STEP_PLANNER_SHAPE_HINT,
     timeoutMs: STEP_PLANNER_TIMEOUT_MS,
+    buildJudgment: true,
     signal: input.signal,
     maxResponseChars: 2000,
   });

@@ -181,10 +181,11 @@ describe("judgment hook — schema validation", () => {
     expect(mockLlm).toHaveBeenCalledTimes(1);
   });
 
-  it("garbage reply fails open to null after the retry (never blocks the build)", async () => {
+  // Not "no gap": the review fails open on the record that the judgment
+  // did not run (chunk-review/index.ts), so the build still never blocks.
+  it("garbage reply after the retry says the judgment did not run", async () => {
     mockLlm.mockResolvedValue("not json at all");
-    const r = await defaultJudgmentHook(hookInput());
-    expect(r).toBeNull();
+    await expect(defaultJudgmentHook(hookInput())).rejects.toThrow(/no usable answer/);
     expect(mockLlm).toHaveBeenCalledTimes(2);
   });
 

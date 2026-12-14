@@ -254,8 +254,9 @@ async function reviewChunkWork(
   let result;
   try {
     result = await hook({ chunk: input.chunk, report: base.report, projectDir: input.projectDir, signal });
-  } catch {
-    return passed; // fail open
+  } catch (e) {
+    // Fail open, on the record: a judgment that did not run is a check not done.
+    return { ...passed, owed: [...owed, { check: "spec-gap judgment", why: `the spec-gap judgment did not run: ${(e as Error).message}` }] };
   }
   if (!result) return passed;
 

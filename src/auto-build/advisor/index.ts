@@ -136,6 +136,7 @@ export async function consultAdvisor(situation: AdvisorSituation, opts: AdvisorO
     schema: advisorResponseSchema,
     shapeHint: ADVISOR_SHAPE_HINT,
     timeoutMs: ADVISOR_TIMEOUT_MS,
+    buildJudgment: true,
     maxResponseChars: 4000,
     signal: opts.signal,
   });

@@ -39,6 +39,7 @@ export interface ClassifySchemaOptions<T> {
   shapeHint: string;
   /** Pass-throughs to classifyWithLLM. */
   timeoutMs?: number;
+  buildJudgment?: boolean;
   model?: string;
   /** See ClassifyOptions.role. */
   role: ClassifierRole;
@@ -126,6 +127,7 @@ export async function classifySchema<T>(opts: ClassifySchemaOptions<T>): Promise
         systemPrompt: system,
         userPrompt: user,
         timeoutMs: opts.timeoutMs,
+        buildJudgment: opts.buildJudgment,
         model: opts.model,
         role: opts.role,
         maxResponseChars: opts.maxResponseChars,

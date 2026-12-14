@@ -412,8 +412,14 @@ undo: reverting the mirror would not take the files back out.
     Code does not prune kept worktrees. Gap 33: the worker kits (19 tools
     at most, plus tool_search) fit Gemini's 21; tier shrinking for workers
     waits on the qwen 4 eval's evidence; build judgments on local models
-    wait on the owner's call between a time floor and a streaming
-    liveness design.
+    (advisor, chunk review, scenario judge, step planner) stream, and are
+    stopped for a fact, not a clock: no first token in 30 s, counted once
+    the model is loaded and free; no new token for 25 s; a 2-minute
+    ceiling (`llm-dispatch/stream-liveness.ts`). They wait for a busy or
+    cold model instead of skipping; hosted providers keep their limits
+    (`JUDGMENT_STREAMS`, one row per provider). Thinking stays off: no
+    local runtime caps reasoning tokens. A chunk review whose judgment
+    gave no answer says so on the chunk's record.
 
 ## Owner decisions
 

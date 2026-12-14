@@ -314,6 +314,14 @@ describe("the spec-gap judgment hook", () => {
     expect((await reviewWork(done(), async () => { throw new Error("classifier down"); })).action).toBe("proceed");
   });
 
+  // A judgment that gave no answer is a check not done, and the chunk's
+  // record says so rather than reading as "no gap" (worker parity, gap 33).
+  it("a judgment that did not run is on the chunk's record, and only then", async () => {
+    const down = await reviewWork(done(), async () => { throw new Error("no first token in 30s"); });
+    expect(down.owed).toContainEqual({ check: "spec-gap judgment", why: "the spec-gap judgment did not run: no first token in 30s" });
+    expect((await reviewWork(done(), async () => null)).owed).toBeUndefined();
+  });
+
   it("is not called when the worker's own word already sent the chunk back", async () => {
     const hook = vi.fn<JudgmentHook>(async () => ({ specGap: "should not apply", reasoning: "should not run" }));
     expect((await reviewWork(stopped(), hook)).action).toBe("push_back");

@@ -37,7 +37,8 @@
 import { createLogger, type Logger } from "../logger.js";
 import { resolveProviderContext } from "../providers/resolve-provider-context.js";
 import { chatRuntimeFor, resolveBackgroundModel } from "../providers/background-model.js";
-import { resolveProviderCall } from "./classify-with-llm-dispatch.js";
+import { JUDGMENT_STREAMS, resolveProviderCall } from "./classify-with-llm-dispatch.js";
+import type { LLMProvider } from "../llm-dispatch.js";
 import { noteModelAsk } from "../llm-dispatch/ask-watch.js";
 import type { ProviderId } from "../providers/provider-ids.js";
 import { PROVIDERS } from "../providers/registry.js";
@@ -91,6 +92,11 @@ export interface ClassifyOptions<T> {
   /** Disable via env var — caller's choice of name (e.g. "LAX_CLAIM_CLASSIFIER"). Set to "0" to skip. */
   envDisableVar?: string;
   /** Optional cancellation. */
+  /** A build's judgment (advisor, chunk review, scenario judge, step
+   *  planner). On a local model it waits for the model instead of skipping,
+   *  and streams: stopped when tokens stop, not at `timeoutMs`, which then
+   *  holds for hosted providers only (llm-dispatch/stream-liveness.ts). */
+  buildJudgment?: boolean;
   signal?: AbortSignal;
   /**
    * Explicit escape hatch from the "never cross-provider" policy documented
@@ -236,8 +242,11 @@ export async function classifyWithLLM<T>(opts: ClassifyOptions<T>): Promise<T | 
   // stream. ~3 chars/token keeps headroom for code (denser than prose).
   const maxTokens = Math.max(400, Math.ceil(maxChars / 3));
 
+  // A local build judgment is bounded by its stream (stream-liveness.ts), so
+  // neither the abort timer nor the wallclock race below cuts it.
+  const streamed = !!opts.buildJudgment && JUDGMENT_STREAMS[provider as LLMProvider];
   const ac = new AbortController();
-  const timer = setTimeout(() => ac.abort(), timeoutMs);
+  const timer = streamed ? undefined : setTimeout(() => ac.abort(), timeoutMs);
   const linkedSignal = opts.signal
     ? linkAbortSignals(opts.signal, ac.signal)
     : ac.signal;
@@ -253,9 +262,9 @@ export async function classifyWithLLM<T>(opts: ClassifyOptions<T>): Promise<T | 
   // matter what the upstream does. The underlying call may still complete
   // in background — we just don't wait for it.
   const RACE_SENTINEL = Symbol("classifier-race-timeout");
-  const wallclock = new Promise<typeof RACE_SENTINEL>((resolve) =>
-    setTimeout(() => resolve(RACE_SENTINEL), timeoutMs),
-  );
+  const wallclock = new Promise<typeof RACE_SENTINEL>((resolve) => {
+    if (!streamed) setTimeout(() => resolve(RACE_SENTINEL), timeoutMs);
+  });
 
   try {
     let response: string | null = null;
@@ -268,7 +277,7 @@ export async function classifyWithLLM<T>(opts: ClassifyOptions<T>): Promise<T | 
       provider, apiKey, model,
       systemPrompt: opts.systemPrompt, userPrompt: opts.userPrompt, role: opts.role,
       maxChars, maxTokens, timeoutMs, defaultTimeoutMs: DEFAULT_TIMEOUT_MS,
-      linkedSignal, certifiedLocalTarget, chatRuntime, logger,
+      linkedSignal, certifiedLocalTarget, chatRuntime, logger, buildJudgment: opts.buildJudgment,
     });
     if (resolved.kind === "skip") return null;
     const providerCall = resolved.promise;

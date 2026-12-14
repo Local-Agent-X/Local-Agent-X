@@ -116,10 +116,14 @@ export const defaultJudgmentHook: JudgmentHook = async (input) => {
     schema: judgmentEnvelopeSchema,
     shapeHint: JUDGMENT_SHAPE_HINT,
     timeoutMs: CLASSIFIER_TIMEOUT_MS,
+    buildJudgment: true,
     maxResponseChars: 3000,
     signal: input.signal,
   });
-  return result ? result.judgment : null; // null result = unavailable/unparseable → fail open
+  // No usable answer (no model, it timed out, or its reply did not parse) is
+  // not "no gap": the review says the judgment did not run.
+  if (!result) throw new Error("the model gave no usable answer (the classifier log says why)");
+  return result.judgment;
 };
 
 // ── prompt construction ───────────────────────────────────────────────────

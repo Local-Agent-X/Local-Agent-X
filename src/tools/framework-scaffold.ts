@@ -34,7 +34,7 @@ const SCAFFOLDS: Record<Exclude<DetectedFramework, "static" | "unknown" | "remix
 	vite: {
 		label: "Vite + React",
 		creator: "npm create vite@latest . -- --template react-ts",
-		basePatch: (n) => `In vite.config.ts set \`base: '/apps/${n}/'\` AND the HMR client port to the dev port — \`server: { port: <P>, host: true, strictPort: true, hmr: { clientPort: <P>, host: 'localhost' } }\`. Without this, assets and hot-reload 404.`,
+		basePatch: (n) => `In vite.config.ts set \`base: '/apps/${n}/'\` AND the HMR client port to the dev port — \`server: { port: <P>, host: '127.0.0.1', strictPort: true, hmr: { clientPort: <P>, host: 'localhost' } }\`. Without this, assets and hot-reload 404.`,
 		verified: true,
 	},
 	nextjs: {
@@ -186,7 +186,9 @@ export default defineConfig({
   base: '/apps/${appName}/',
   plugins: [react(), tailwindcss()],
   server: {
-    host: true,
+    // Loopback only: LAX's proxy reaches it there, and a dev server open to the
+    // network is reachable by anyone on the same Wi-Fi (CVE-2026-140097).
+    host: '127.0.0.1',
     strictPort: true,
     ...(devPort ? { port: devPort, hmr: { clientPort: devPort, host: 'localhost' } } : {}),
     ...(laxPort ? {

@@ -30,6 +30,7 @@ import { SESSIONS, startSession, killSession, killSessionSync } from "./process-
 import { portBoundWithoutWaiting } from "./port-holders.js";
 import { stripRedundantInstall, frontendEnv } from "./dev-server-command.js";
 import { refreshOwnedViteConfig } from "./framework-scaffold-run.js";
+import { viteAdvisoryRefusal } from "./vite-advisory.js";
 import { reclaimPort, verifyDevServerStartup } from "./dev-server-readiness.js";
 import { killProcessGroupSync } from "../process-tree-kill.js";
 import { createLogger } from "../logger.js";
@@ -202,6 +203,8 @@ export function registerDevServer(
   // (cd server from inside server/ fails → install never runs → dead backend).
   const cwd = input.cwd ?? workspacePath("apps", appId);
   const connector = devConnectorName(appId);
+  const refusal = viteAdvisoryRefusal(cwd);
+  if (refusal) return { ok: false, error: refusal };
 
   // Restart cleanly if an earlier session for this app is still alive.
   const existing = readDevServerRecord(appId);
@@ -290,6 +293,8 @@ export function ensureDevServerRunning(appId: string, d: DevServerDeps = {}): En
   // hot path it's the wedge that leaves the app stuck on "Starting…" forever
   // (install segfaults under the sandbox, so the bind step never runs).
   const appDir = rec.cwd || workspacePath("apps", appId);
+  const refusal = viteAdvisoryRefusal(appDir);
+  if (refusal) { logger.warn(`[dev-server] ${appId}: ${refusal}`); return { status: "error", error: refusal }; }
   const restartCmd = stripRedundantInstall(rec.command, appDir);
   if ((rec.kind ?? "backend") === "frontend" && refreshOwnedViteConfig(appDir, appId)) {
     logger.info(`[dev-server] ${appId}: refreshed harness-owned vite.config to the current template`);

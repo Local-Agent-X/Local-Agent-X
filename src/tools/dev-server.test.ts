@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { EventEmitter } from "node:events";
 import type { ChildProcess } from "node:child_process";
-import { mkdtempSync, rmSync, readFileSync, existsSync, writeFileSync } from "node:fs";
+import { mkdtempSync, mkdirSync, rmSync, readFileSync, existsSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -644,5 +644,38 @@ describe("parseNetstatListenerPids", () => {
       "  TCP    127.0.0.1:5180         127.0.0.1:62001        HERGESTELLT      2222",
     ].join("\r\n");
     expect(parseNetstatListenerPids(german, 5180)).toEqual([1111]);
+  });
+});
+
+describe("a dev server on a Vite with CVE-2026-140097 is never started", () => {
+  const vulnerableApp = () => {
+    const appDir = join(tmpLax, "app");
+    const viteDir = join(appDir, "node_modules", "vite");
+    mkdirSync(viteDir, { recursive: true });
+    writeFileSync(join(viteDir, "package.json"), JSON.stringify({ name: "vite", version: "8.3.0" }));
+    return appDir;
+  };
+
+  it("registerDevServer refuses with the upgrade command and starts nothing", () => {
+    const { deps, starts } = fakeDeps();
+    const r = registerDevServer({ appId: "web", command: "npm run dev", port: 5230, cwd: vulnerableApp(), kind: "frontend" }, deps);
+    expect(r.ok).toBe(false);
+    if (r.ok) return;
+    expect(r.error).toContain("npm install -D vite@^8.3.7");
+    expect(starts).toEqual([]);
+  });
+
+  it("the lazy restart on app open refuses too", () => {
+    const { deps, sessions, starts } = fakeDeps();
+    const appDir = join(tmpLax, "app");
+    mkdirSync(appDir, { recursive: true });
+    const reg = registerDevServer({ appId: "web", command: "npm run dev", port: 5231, cwd: appDir, kind: "frontend" }, deps);
+    expect(reg.ok).toBe(true);
+    if (!reg.ok) return;
+    sessions.set(reg.sessionId, false);
+    vulnerableApp();
+    const r = ensureDevServerRunning("web", deps);
+    expect(r.status).toBe("error");
+    expect(starts).toEqual(["npm run dev"]);
   });
 });

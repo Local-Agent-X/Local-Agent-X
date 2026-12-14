@@ -8,7 +8,8 @@ import { describe, expect, it } from "vitest";
 import type { ServerEvent } from "../types/server-events.js";
 import type { ToolResultStatus } from "../types.js";
 import type { ChatServerEvent, ToolResultStatus as SharedToolResultStatus } from "./vendor/protocol.js";
-import { parseChatFrame } from "./vendor/protocol.js";
+import { parseChatFrame, parseSessionSnapshot } from "./vendor/protocol.js";
+import type { GlobalFrame } from "../chat-ws/frames.js";
 
 type PhoneReads = ChatServerEvent["type"];
 type Emitted<T> = Extract<ServerEvent, { type: T }>;
@@ -55,5 +56,15 @@ describe("chat contract with the phone", () => {
       allowed: true,
       status: "declined",
     });
+  });
+
+  it("the desktop's session snapshot gives the phone the ops still running", () => {
+    // The phone ends a reply it kept from before when nothing runs in the session
+    // (agentxos-mobile chat/resumeTurn.ts): a snapshot it could not read would leave
+    // that reply working forever.
+    const snapshot: Extract<GlobalFrame, { type: "session_snapshot" }> = {
+      type: "session_snapshot", sessionId: "s", liveOpIds: ["op_1"], messageCount: 4, planMode: false, learningNotices: [],
+    };
+    expect(parseSessionSnapshot(snapshot, "s")).toEqual({ type: "session_snapshot", sessionId: "s", liveOpIds: ["op_1"] });
   });
 });

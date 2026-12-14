@@ -324,6 +324,22 @@ function parseHeartbeat(raw: Record<string, unknown>): OpHeartbeatEvent {
   return ev;
 }
 
+/** What the desktop says about a session right after a subscribe, once its replay is
+ *  sent: the ops still running in it (its chat turn and any worker it started). Empty
+ *  means nothing runs there, so a turn the phone drew from what it already held, and
+ *  that the replay never touched, has ended on the desktop. The desktop's frame carries
+ *  more (a message count, plan mode, learning notices); the phone reads only this. */
+export type SessionSnapshotFrame = { type: "session_snapshot"; sessionId: string; liveOpIds: string[] };
+
+/** The `session_snapshot` for `sessionId`, or null for any other frame. A list entry
+ *  that is not a string is dropped. */
+export function parseSessionSnapshot(raw: unknown, sessionId: string): SessionSnapshotFrame | null {
+  const msg = asRecord(raw);
+  if (msg === null || msg.type !== "session_snapshot" || msg.sessionId !== sessionId || !Array.isArray(msg.liveOpIds)) return null;
+  const liveOpIds = msg.liveOpIds.filter((id): id is string => typeof id === "string");
+  return { type: "session_snapshot", sessionId, liveOpIds };
+}
+
 /** An inbound chat frame for `sessionId`, or null for any other frame type, another
  *  session, or an event this contract does not model. */
 export function parseChatFrame(raw: unknown, sessionId: string): ChatEventFrame | null {

@@ -23,7 +23,7 @@
     },
     "chat.ts": {
       "upstream": "packages/protocol/src/chat.ts",
-      "sha256": "c4d179a60e75712ce32a2fce7b15db5cea15eb2a120cd22f145c27a6e9b376c8"
+      "sha256": "f4f1cb7ff28330d721cd5cd64b5ee0f845632cea182f7e92174063704f73c7e1"
     },
     "approval.ts": {
       "upstream": "packages/protocol/src/approval.ts",

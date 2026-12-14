@@ -3,6 +3,7 @@
  * Used by route handlers to validate incoming JSON bodies at system boundaries.
  */
 import { z } from "zod";
+import { CLIENT_MESSAGE_ID_PATTERN } from "./chat-ws/chat-handler.js";
 
 // ── Chat ──
 
@@ -22,6 +23,8 @@ export const ChatRequestSchema = z.object({
   // (chat-ws/broadcast.ts sessionAttended). Absent, the open response counts
   // as someone who may answer.
   attended: z.boolean().optional(),
+  // The page's id for the message, answered with `message_accepted`.
+  clientMessageId: z.string().regex(CLIENT_MESSAGE_ID_PATTERN).optional(),
 }).superRefine((data, ctx) => {
   if (!data.message.trim() && (!data.attachments || data.attachments.length === 0)) {
     ctx.addIssue({

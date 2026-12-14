@@ -6,6 +6,7 @@ import { ReplyText } from "./reply-text.js";
 import { sanitizeModelOutput, stripLeakedSpecialTokensStreaming } from "../../../providers/output-sanitize.js";
 import { DIRECTIVE_VERB_RE, type SseSink } from "./types.js";
 import { APP_TURN, recordTurnStarter, type TurnStarter } from "../../../session/turn-starter.js";
+import { acceptanceOnce } from "./acceptance.js";
 
 export interface EventWiring {
   wsChat: ReturnType<ServerContext["chatWs"]["startChat"]>;
@@ -30,6 +31,8 @@ export interface InstallEventWiringInput {
   /** The message as the user typed it, before slash expansion: what every
    *  device viewing the chat shows as the user's row. */
   typed: string;
+  /** RunChatTurnArgs.clientMessageId: acknowledged here, once the turn holds its slot. */
+  clientMessageId?: string;
   attachments: Array<{ name: string; url: string; isImage: boolean }>;
   prepared: PreparedAgentRequest;
   ctx: ServerContext;
@@ -87,6 +90,9 @@ export async function installEventWiring(input: InstallEventWiringInput): Promis
   input.onChatRegistered(wsChat.abort);
   // Straight to the chat socket: an SSE or messaging caller sent the message itself.
   wsChat.onEvent(userMessageEvent(input.typed, prepared.images));
+  // The turn holds its slot: the message is taken.
+  // Broadcast, not wsChat.onEvent: an answer to one send is never buffered for replay.
+  acceptanceOnce(input.clientMessageId, [emitSse, (event) => ctx.chatWs.emit(sessionId, event)])();
   const onEvent = (event: ServerEvent) => { emitSse(event); wsChat.onEvent(event); };
   ctx.setActiveOnEvent(sessionId, onEvent);
   ctx.setActiveBrowserSessionId(sessionId);

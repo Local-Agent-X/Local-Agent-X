@@ -444,6 +444,26 @@ describe("CT-8 — a chat re-send during a live turn is absorbed as an inject", 
     expect(typed).toEqual([true, true]);
   });
 
+  it("hands the page's message id to the turn, and drops one that is not an id", async () => {
+    const ids: unknown[] = [];
+    setChatHandler((_sid, _message, _attachments, meta) => { ids.push(meta?.clientMessageId); });
+    const r = subscribedRouter();
+    await r.dispatch({ type: "chat", sessionId, message: "one", clientMessageId: "msg-abc_1" });
+    await r.dispatch({ type: "chat", sessionId, message: "two", clientMessageId: "not an id!" });
+    await r.dispatch({ type: "chat", sessionId, message: "three", clientMessageId: "x".repeat(101) });
+    expect(ids).toEqual(["msg-abc_1", undefined, undefined]);
+  });
+
+  it("a re-send absorbed into the live turn is acknowledged under the page's message id", async () => {
+    const live = new AbortController();
+    expect(registry.acquireTurn(sessionId, live, "long-turn")).toBe(true);
+    const r = subscribedRouter();
+    await r.dispatch({ type: "chat", sessionId, message: "while it runs", clientMessageId: "msg-absorbed" });
+    const events = r.frames().filter(f => f.type === "event").map(f => f.event);
+    expect(events).toContainEqual({ type: "inject_queued", injectId: "msg-absorbed" });
+    expect(drainInjects(sessionId).map(i => i.id)).toEqual(["msg-absorbed"]);
+  });
+
   it("still starts a normal new turn when nothing is live (unchanged)", async () => {
     // No turn lock held → behavior is exactly as before: the chat handler runs.
     const r = subscribedRouter();

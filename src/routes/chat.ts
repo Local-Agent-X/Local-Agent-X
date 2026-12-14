@@ -73,6 +73,7 @@ export const handleChatRoutes: RouteHandler = async (method, url, req, res, ctx,
         requestRole,
         sseSink,
         mode,
+        clientMessageId: parsed.data.clientMessageId,
         startedBy: chatRouteStarter(requestRole),
       });
     } finally {

@@ -43,6 +43,7 @@ vi.mock("../system-prompt-augmentations.js", () => ({
 }));
 
 import { installEventWiring, userMessageEvent } from "./event-wiring.js";
+import { acceptanceOnce } from "./acceptance.js";
 import { acquireTurn, releaseTurn } from "../../../session/turn-lock.js";
 import { OWNER_TURN, turnStarterOf, type TurnStarter } from "../../../session/turn-starter.js";
 import { clearExternalIngestion, hasExternalIngestion } from "../../../data-lineage/external.js";
@@ -140,6 +141,53 @@ describe("the user's message", () => {
 		expect(userMessageEvent("look", [{ name: "a.jpg", url: "/uploads/att-1.jpg", filePath: "/x" } as never])).toEqual({
 			type: "user_message", text: "look", images: [{ name: "a.jpg", url: "/uploads/att-1.jpg" }],
 		});
+	});
+});
+
+describe("the page's message id", () => {
+	async function wireWithId(clientMessageId?: string) {
+		const order: string[] = [];
+		const broadcast: ServerEvent[] = [];
+		const sse: ServerEvent[] = [];
+		const ctx = {
+			chatWs: {
+				startChat: vi.fn(() => ({ abort: new AbortController(), onEvent: (ev: ServerEvent) => { order.push(`buffered:${ev.type}`); } })),
+				emit: (_id: string, ev: ServerEvent) => { order.push(`broadcast:${ev.type}`); broadcast.push(ev); },
+			},
+			setActiveOnEvent: vi.fn(), setActiveBrowserSessionId: vi.fn(), setActiveRuntime: vi.fn(),
+			dataDir: "unused-threat-engine-mocked",
+		};
+		await installEventWiring({
+			sessionId: "sess-ack", message: "hi", typed: "hi", clientMessageId, attachments: [],
+			prepared: { provider: "xai", model: "grok", tools: [], images: [] } as never,
+			ctx: ctx as never, emitSse: (ev) => { order.push(`sse:${ev.type}`); sse.push(ev); },
+			abortController: new AbortController(), onChatRegistered: () => {},
+		});
+		return { order, broadcast, sse };
+	}
+
+	it("is acknowledged once the turn holds its slot, on the SSE sink and the chat socket, never into the replay buffer", async () => {
+		const { order, broadcast, sse } = await wireWithId("msg-1");
+		expect(order).toEqual(["buffered:user_message", "sse:message_accepted", "broadcast:message_accepted"]);
+		expect(broadcast).toEqual([{ type: "message_accepted", clientMessageId: "msg-1" }]);
+		expect(sse).toEqual(broadcast);
+	});
+
+	it("without one, nothing is acknowledged", async () => {
+		const { order } = await wireWithId(undefined);
+		expect(order).toEqual(["buffered:user_message"]);
+	});
+
+	it("acceptanceOnce sends to every sink the first time only", () => {
+		const a: ServerEvent[] = [];
+		const b: ServerEvent[] = [];
+		const accept = acceptanceOnce("x-1", [(e) => a.push(e), null, (e) => b.push(e)]);
+		accept(); accept();
+		expect(a).toEqual([{ type: "message_accepted", clientMessageId: "x-1" }]);
+		expect(b).toEqual(a);
+		const none: ServerEvent[] = [];
+		acceptanceOnce(undefined, [(e) => none.push(e)])();
+		expect(none).toEqual([]);
 	});
 });
 

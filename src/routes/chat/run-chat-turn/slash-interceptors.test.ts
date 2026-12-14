@@ -90,6 +90,42 @@ describe("/approve", () => {
   });
 });
 
+describe("the page's message id, answered outside a turn", () => {
+  afterEach(() => { _setRoomStoreForTest(null); });
+  const argsFor = (sessionId: string, toChat: ServerEvent[], extra: Record<string, unknown> = {}) =>
+    ({ sessionId, sseSink: null, clientMessageId: "msg-9", ctx: { chatWs: { emit: (_id: string, e: ServerEvent) => { toChat.push(e); } } }, ...extra }) as unknown as Parameters<typeof answeredOutsideTurn>[0];
+
+  it("an /approve is acknowledged before its reply and its end, once", async () => {
+    const toChat: ServerEvent[] = [];
+    expect(await answeredOutsideTurn(argsFor("chat-ack-1", toChat), "/approve go", "web")).toBe(true);
+    expect(toChat.map((e) => e.type)).toEqual(["message_accepted", "stream", "done"]);
+    expect(toChat[0]).toEqual({ type: "message_accepted", clientMessageId: "msg-9" });
+  });
+
+  it("on the HTTP route the acknowledgment goes to the sink and the chat socket", async () => {
+    const toChat: ServerEvent[] = [];
+    const onSink: ServerEvent[] = [];
+    await answeredOutsideTurn(argsFor("chat-ack-2", toChat, { sseSink: (e: ServerEvent) => { onSink.push(e); } }), "/approve go", "web");
+    expect(onSink.map((e) => e.type)).toEqual(["message_accepted", "stream", "done"]);
+    expect(toChat.map((e) => e.type)).toEqual(["message_accepted"]);
+  });
+
+  it("a room's message is acknowledged before the turn ends", async () => {
+    const rooms = createRoomStore(join(mkdtempSync(join(tmpdir(), "lax-interceptor-rooms-")), "rooms.json"));
+    rooms.create({ chatId: "chat-room-ack", title: "Shop week", members: ["a-bob"] });
+    _setRoomStoreForTest(rooms);
+    const toChat: ServerEvent[] = [];
+    expect(await answeredOutsideTurn(argsFor("chat-room-ack", toChat), "@Bob hi", "web")).toBe(true);
+    expect(toChat.map((e) => e.type)).toEqual(["message_accepted", "done"]);
+  });
+
+  it("a message left to the turn is not acknowledged here", async () => {
+    const toChat: ServerEvent[] = [];
+    expect(await answeredOutsideTurn(argsFor("chat-plain-ack", toChat), "hello", "web")).toBe(false);
+    expect(toChat).toEqual([]);
+  });
+});
+
 describe("a message in a room", () => {
   afterEach(() => { _setRoomStoreForTest(null); });
 

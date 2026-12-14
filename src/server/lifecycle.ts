@@ -154,6 +154,7 @@ export function wireWsChat(deps: {
         // message-router); desktop/IDE clients carry no origin → "web".
         channel: meta?.channel ?? "web",
         mode: meta?.mode,
+        clientMessageId: meta?.clientMessageId,
         startedBy: meta?.typed ? OWNER_TURN : APP_TURN,
       });
     } catch (e) {

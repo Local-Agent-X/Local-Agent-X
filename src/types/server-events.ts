@@ -312,6 +312,13 @@ export type ServerEvent =
   // (chat-message-echo.js; the phone's chat reducer). `images` are the
   // turn's pictures as stored (`/uploads/<file>`).
   | { type: "user_message"; text: string; images?: Array<{ name: string; url: string }> }
+  // The server took the message a page sent under `clientMessageId` (the chat
+  // frame's or /api/chat body's): a turn holds it, or it was answered without
+  // one (a room's message, `/approve`, a delegation). Sent once, before any
+  // other event the message causes, to the sending page on its transport and
+  // the chat socket, and never buffered for replay. The page counts the message as sent only on this; a send
+  // that ends without it was refused or lost (chat-input-history/submissions.js).
+  | { type: "message_accepted"; clientMessageId: string }
   // Enforced plan mode flipped for this session (user's Plan toggle over WS).
   // enforced:false is the user's approval event — the standing mutation ban
   // is lifted. The UI mirrors the flag onto the composer's Plan chip.

@@ -365,7 +365,7 @@ async function runChatTurn(args: RunChatTurnArgs): Promise<void> {
       // simply live after the lock for every path.
       announceProvider();
       const handoff = await runDelegationHandoff({
-        message, sessionId, prepared, ctx, session, requestRole, sseSink, ingressKey: args.ingressKey, startedBy: args.startedBy, handedOff: args.handedOff,
+        message, sessionId, prepared, ctx, session, requestRole, sseSink, ingressKey: args.ingressKey, startedBy: args.startedBy, handedOff: args.handedOff, clientMessageId: args.clientMessageId,
       });
       if (handoff.onEventInstalled) onEventInstalled = true;
       if (handoff.doneEmitted) doneEmitted = true;
@@ -403,7 +403,7 @@ async function runChatTurn(args: RunChatTurnArgs): Promise<void> {
     // Pass turnAbort so the stream signal and the injection canary cancel the
     // same controller the lock holds.
     const wiring = await installEventWiring({
-      sessionId, message, typed: args.message, attachments, prepared, ctx, emitSse, abortController: turnAbort, startedBy: args.startedBy,
+      sessionId, message, typed: args.message, clientMessageId: args.clientMessageId, attachments, prepared, ctx, emitSse, abortController: turnAbort, startedBy: args.startedBy,
       onChatRegistered: (token) => { chatToken = token; },
     });
     onEventInstalled = true;

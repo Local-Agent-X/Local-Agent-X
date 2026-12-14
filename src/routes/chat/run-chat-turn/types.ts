@@ -50,6 +50,9 @@ export interface RunChatTurnArgs {
   mode?: ChatMode;
   /** Stable provider receipt identity for idempotent pre-op effects. */
   ingressKey?: string;
+  /** The sending page's id for the message: the turn answers `message_accepted`
+   *  with it once the message is taken (types/server-events.ts). */
+  clientMessageId?: string;
   /** Who sent the message this turn answers (session/turn-starter.ts). Absent
    *  means the app posted it into the owner's chat: a caller carrying a
    *  message the owner sent, or another sender's, says so. */

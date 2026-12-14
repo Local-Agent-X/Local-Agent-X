@@ -21,6 +21,7 @@ import { readOp, tryWithOpLock } from "../../ops/op-store.js";
 import { resolveCredential } from "../../auth/resolve.js";
 import { OP_TYPE } from "../../ops/op-types.js";
 import { appendTurnToSession } from "./append-turn.js";
+import { acceptanceOnce } from "./run-chat-turn/acceptance.js";
 import { opStarterStamp } from "../../ops/op-starter.js";
 import type { TurnStarter } from "../../session/turn-starter.js";
 
@@ -123,6 +124,8 @@ interface DelegationHandoffArgs {
   startedBy?: TurnStarter;
   /** RunChatTurnArgs.handedOff. */
   handedOff?: (opId: string) => void;
+  /** RunChatTurnArgs.clientMessageId: acknowledged once the worker's op is queued. */
+  clientMessageId?: string;
 }
 
 interface DelegationHandoffResult {
@@ -145,6 +148,8 @@ export async function runDelegationHandoff(args: DelegationHandoffArgs): Promise
   const { linkDecisionToOpId } = await import("../../routing/index.js");
 
   const { opId } = await submitDelegationOp(message, sessionId, ingressKey, startedBy, handedOff);
+  // A worker has the message: it is taken.
+  acceptanceOnce(args.clientMessageId, [sseSink, (event) => ctx.chatWs.emit(sessionId, event)])();
   // Link the decision entry to this opId so the UI's "Stay inline"
   // button can find + override it later. Saves the full message too
   // so we can re-submit on override.

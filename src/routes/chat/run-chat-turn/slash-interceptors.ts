@@ -3,6 +3,7 @@ import type { ServerEvent } from "../../../types.js";
 import type { RunChatTurnArgs, SseSink } from "./types.js";
 import { isUserChat, sendAppMessageWhenIdle } from "../../../chat-ws/app-message.js";
 import { roomStore } from "../../../rooms/room-store.js";
+import { acceptanceOnce } from "./acceptance.js";
 
 const logger = createLogger("routes.chat.slash-interceptors");
 
@@ -26,8 +27,11 @@ export function approvedRetryMessage(reason: string): string {
  * A message the owner did not write (`slashCommands: false`) is never a `/approve`.
  */
 export async function answeredOutsideTurn(args: RunChatTurnArgs, message: string, channel: string): Promise<boolean> {
-  const { sessionId, sseSink, ctx } = args;
-  const emitToChat = (event: ServerEvent) => ctx.chatWs.emit(sessionId, event);
+  const { sessionId, ctx } = args;
+  // Answered here, the message is taken: the page hears so before the answer.
+  const accept = acceptanceOnce(args.clientMessageId, [args.sseSink, (event) => ctx.chatWs.emit(sessionId, event)]);
+  const emitToChat = (event: ServerEvent) => { accept(); ctx.chatWs.emit(sessionId, event); };
+  const sseSink: SseSink = args.sseSink ? (event) => { accept(); args.sseSink!(event); } : null;
   // A room message is taken as the user's words to its agents, so only the
   // owner's: one a turn someone else started goes to the lead's turn, where
   // the gates on who asked apply.

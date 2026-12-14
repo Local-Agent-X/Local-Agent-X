@@ -111,6 +111,11 @@ export const DEVICE_HTTP_ROUTES: ReadonlyArray<{ path: RegExp; methods: readonly
   // last question and its reply back, as the desktop's chat does. The phone can
   // already delete or erase a whole chat (/api/sessions); this is less than that.
   { path: /^\/api\/retract$/, methods: ["POST"] },
+  // One step's whole output (routes/chat-tool-call.ts), for "Show all output" on a
+  // chat the phone reopened, whose history keeps 500 characters a step. The phone
+  // already gets every result whole as a turn runs; this is the same text later.
+  // Only GET: POST /api/chat-tool-call/background stays on the desktop.
+  { path: /^\/api\/chat-tool-call$/, methods: ["GET"] },
 ];
 
 /** The prefixes that name a file by its path, whose path is checked here too. */

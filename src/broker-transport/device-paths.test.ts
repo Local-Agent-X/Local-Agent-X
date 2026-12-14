@@ -33,6 +33,7 @@ describe("device allowlist", () => {
       "GET ^\\/api\\/inbox\\/draft$",
       "POST ^\\/api\\/inbox\\/edit$",
       "POST ^\\/api\\/retract$",
+      "GET ^\\/api\\/chat-tool-call$",
     ]);
     expect(isDeviceAllowedRequest("patch", "/api/personal-agents/tpl-1")).toBe(true);
     expect(isDeviceAllowedRequest("GET", "/api/apps")).toBe(true);
@@ -65,6 +66,11 @@ describe("device allowlist", () => {
     expect(isDeviceAllowedRequest("POST", "/api/retract")).toBe(true);
     expect(isDeviceAllowedRequest("GET", "/api/retract")).toBe(false);
     expect(isDeviceAllowedRequest("POST", "/api/retract/x")).toBe(false);
+    // A step's whole output, read only: moving a command to the background stays on the desktop.
+    expect(isDeviceAllowedRequest("GET", "/api/chat-tool-call")).toBe(true);
+    expect(isDeviceAllowedRequest("POST", "/api/chat-tool-call")).toBe(false);
+    expect(isDeviceAllowedRequest("POST", "/api/chat-tool-call/background")).toBe(false);
+    expect(isDeviceAllowedRequest("GET", "/api/chat-tool-call/background")).toBe(false);
   });
 
   // The phone shows the desktop's themes (owner's call, 2026-11-29): it reads

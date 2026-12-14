@@ -27,6 +27,7 @@ import { setProcessRelayOutputWriter } from "./process-relay-output.js";
 import { rehydrateRecoveredRuntime, resolveAdapterFactory } from "./runtime.js";
 import { runWorker } from "./worker.js";
 import { runForSession } from "../session/private-session.js";
+import { runAsModelCaller } from "../local-runtimes/gpu-slots.js";
 
 export class ExecutionWorkerIdentityError extends Error {}
 
@@ -112,10 +113,12 @@ export async function runClaimedExecutionWorker(
     rehydrateRecoveredRuntime(op);
     const factory = resolveAdapterFactory(op);
     if (!factory) throw new Error("execution adapter is unavailable");
-    await runForSession(op.sessionId, async () => {
+    // This process's own GPU gate: the scheduler's op lock still keeps local
+    // jobs apart across processes (local-runtimes/gpu-slots.ts).
+    await runForSession(op.sessionId, () => runAsModelCaller(op.lane === "interactive" ? "chat" : "work", async () => {
       const adapter = await factory();
       await runWorker(op, adapter).done;
-    });
+    }));
     if (ownershipLost || !removeProcessExecutionClaim(expected)) {
       throw new ExecutionWorkerIdentityError("execution ownership was lost before completion");
     }

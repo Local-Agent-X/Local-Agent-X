@@ -20,7 +20,8 @@
  * unflattened.
  */
 import { getRuntimeConfig } from "../config.js";
-import { dispatchNumCtx, isModelResident, isServingChat, warmModel, whenChatIdle } from "../local-runtimes/residency.js";
+import { dispatchNumCtx, isModelResident, isServingChat, touchOpenAICompatModel, warmModel, whenChatIdle } from "../local-runtimes/residency.js";
+import { lmStudioModelLoaded } from "../local-runtimes/local-runtime-slots.js";
 import { JUDGMENT_LIVENESS } from "../llm-dispatch/stream-liveness.js";
 import type { LLMProvider } from "../llm-dispatch.js";
 import { localModelSizeBytes } from "../llm-dispatch/ollama.js";
@@ -195,11 +196,18 @@ export async function resolveProviderCall(input: ProviderCallInput): Promise<Pro
       return SKIP;
     }
     // On the chat model, the call goes to the runtime serving chat. An
-    // OpenAI-compatible one (LM Studio, vLLM) has no /api/ps to ask, and the
-    // model is the one answering chat, so it is loaded: no cold-skip probe.
+    // OpenAI-compatible one (LM Studio, vLLM) has no /api/ps to ask: no
+    // cold-skip probe. LM Studio's model list says what it has loaded.
     const localRuntime = chatRuntime && !certifiedLocalTarget ? { ...chatRuntime, apiKey: apiKey || "ollama" } : undefined;
     if (localRuntime && localRuntime.kind !== "ollama") {
       return callResult((async () => {
+        // A build's boss or worker model need not be the chat's, so it may
+        // not be loaded: a judgment loads it first, as on Ollama below, so
+        // the first-token window counts the answer and not the load.
+        if (liveness && await lmStudioModelLoaded(localRuntime.endpointBaseUrl, model) === false) {
+          logger.info(`build judgment loads ${model} before asking (provider=${provider})`);
+          await touchOpenAICompatModel(localRuntime.chatBaseUrl, model);
+        }
         const { dispatch } = await import("../llm-dispatch.js");
         return await dispatch({
           prompt: `${systemPrompt}\n\n---\n\n${userPrompt}`,

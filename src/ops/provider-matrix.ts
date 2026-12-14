@@ -69,8 +69,12 @@ const RUNTIME_PROVIDER_TO_MATRIX_ID: Record<string, string> = {
  * (server/index.ts), before any op is submitted; tests that exercise the bridge
  * bootstrap the matrix explicitly.
  */
-export function resourceLocksForProvider(providerId: string | undefined): string[] {
+export function resourceLocksForProvider(providerId: string | undefined, lane?: string): string[] {
   if (!providerId) return [];
+  // The owner's chat takes the GPU per model call, ahead of a build's work
+  // (local-runtimes/gpu-slots.ts), never for a whole turn: a lock held for
+  // the turn made it wait out a worker's entire run (owner, 2026-12-14).
+  if (lane === "interactive") return [];
   const matrixId = RUNTIME_PROVIDER_TO_MATRIX_ID[providerId] ?? providerId;
   return getProvider(matrixId)?.resourceLocks ?? [];
 }

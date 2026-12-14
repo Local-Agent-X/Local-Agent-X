@@ -62,7 +62,7 @@ function initialize(op: Op, sessionId: string, batchId: string): void {
   op.canonical.currentCheckpointId ??= null;
   op.resourceLocks = Array.from(new Set([
     ...(op.resourceLocks ?? []),
-    ...resourceLocksForProvider(op.contextPack?.routing?.preferredProvider),
+    ...resourceLocksForProvider(op.contextPack?.routing?.preferredProvider, op.lane),
   ]));
 }
 

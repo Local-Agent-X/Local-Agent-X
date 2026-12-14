@@ -40,6 +40,10 @@
     // A request the provider refused for its images, changed and sent at
     // once: what changed stays on the reply as a notice (chat-stream-reducer.js).
     if (notice.repair) return 'Sending again with its images changed';
+    // Waiting for a slot on this machine's GPU (local-runtimes/gpu-slots.ts):
+    // no countdown, the wait ends when the call ahead of it does.
+    if (notice.reason === 'local_gpu_busy_build') return 'Waiting for the build\'s current model call to finish';
+    if (notice.reason === 'local_gpu_busy') return 'Waiting for the local model to finish another reply';
     var left = seconds(notice.retryAt - now);
     var when = left > 0 ? 'retrying in ' + left + ' s' : 'retrying now';
     if (notice.durable) {
@@ -60,6 +64,7 @@
           of: event.of,
           retryAt: Date.now() + (Number.isFinite(waitMs) && waitMs > 0 ? waitMs : 0),
           durable: event.durable === true,
+          reason: typeof event.reason === 'string' ? event.reason : '',
           repair: typeof event.repair === 'string' && event.repair ? true : false,
           opId: event.opId || entry.opId || null,
         };

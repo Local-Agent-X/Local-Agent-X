@@ -11,7 +11,7 @@ import type { CanonicalLane } from "./types.js";
 import type { LAXConfig } from "../types.js";
 import { readOp } from "../ops/op-store.js";
 import { resolveAdapterFactory } from "./runtime.js";
-import { anyHeld, reserveOpResources, resetResourceLocks } from "./resource-locks.js";
+import { anyHeld, reserveOpResources, resetResourceLocks, setResourceSeats } from "./resource-locks.js";
 import type { ExecutionBackend, ExecutionHandle } from "./execution-backend.js";
 import { resolveRegisteredExecutionBackend } from "./execution-backend-registry.js";
 import { applyPreLeaseCancel } from "./cancel-handler.js";
@@ -28,8 +28,13 @@ import { createLogger } from "../logger.js";
 import { recoverRejectedExecutionLaunch } from "./execution-launch-recovery.js";
 import { DependencySchedulerCoordinator } from "./dependency-scheduler.js";
 import { isPrivateSession, markSessionPrivate, privateSessionInScope, runForSession } from "../session/private-session.js";
+import { localJobSeats, runAsModelCaller } from "../local-runtimes/gpu-slots.js";
 
 const logger = createLogger("canonical-loop.scheduler");
+
+// The local GPU seats one build job, or two when its runtime has a slot for
+// each beside the chat's (local-runtimes/gpu-slots.ts).
+setResourceSeats("gpu:0", localJobSeats);
 
 /** Why an op may not launch, as its failure says it. */
 export interface LaunchRefusal { code: string; message: string }
@@ -288,7 +293,9 @@ export function pumpScheduler(): void {
         activeLocks.set(op.id, reserveOpResources(op, [...op.resourceLocks], pumpScheduler));
       }
       queue.splice(i, 1);
-      void runForSession(op.sessionId, () => launch(op, factory, backend, placement, reservation));
+      // Whose model calls these are, for the GPU's slots: the interactive lane
+      // is the owner's chat, every other lane is work (gpu-slots.ts).
+      void runForSession(op.sessionId, () => runAsModelCaller(op.lane === "interactive" ? "chat" : "work", () => launch(op, factory, backend, placement, reservation)));
     }
   } finally {
     pumping = false;

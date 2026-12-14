@@ -1,5 +1,5 @@
 import { existsSync } from "node:fs";
-import { bossJudgmentProvider, hybridNotice, settleBuildModels } from "./build-models.js";
+import { bossJudgmentProvider, buildStartNotes, settleBuildModels } from "./build-models.js";
 import { runWithJudgmentProvider } from "../classifiers/judgment-provider-scope.js";
 import { isAbsolute, resolve } from "node:path";
 import type { ToolResult } from "../types.js";
@@ -203,7 +203,7 @@ export function createBuildPlanKickoff(
       return { content: `Build plan kickoff failed: ${message}`, isError: true, status: "error" };
     }
 
-    const notice = hybridNotice(chosen.models);
+    const notice = await buildStartNotes(chosen.models);
     return {
       content: withCoverageNotes(notice ? `${kick.initialMessage}\n${notice}` : kick.initialMessage, projectDir),
       status: "running",

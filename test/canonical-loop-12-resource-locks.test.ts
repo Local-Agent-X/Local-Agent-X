@@ -210,14 +210,18 @@ describe("gpu:0 stamp bridges the local provider through provider-matrix", () =>
     expect(resourceLocksForProvider("xai")).toEqual([]);
     expect(resourceLocksForProvider("anthropic")).toEqual([]);
     expect(resourceLocksForProvider(undefined)).toEqual([]);
+    // The owner's chat takes the GPU per model call (gpu-slots.ts), not for the turn.
+    expect(resourceLocksForProvider("local", "interactive")).toEqual([]);
+    expect(resourceLocksForProvider("local", "agent")).toEqual(["gpu:0"]);
   });
 
   it("canonicalLoopEntry stamps a local-routed op with gpu:0 and leaves a hosted op lock-free", async () => {
     bootstrapProviderMatrix();
 
-    const local = mkOp("localRouted", { preferredProvider: "local" });
-    const hosted = mkOp("hostedRouted", { preferredProvider: "xai" });
-    for (const op of [local, hosted]) {
+    const local = mkOp("localRouted", { preferredProvider: "local", lane: "agent" });
+    const hosted = mkOp("hostedRouted", { preferredProvider: "xai", lane: "agent" });
+    const chat = mkOp("localChat", { preferredProvider: "local" });
+    for (const op of [local, hosted, chat]) {
       registerAdapterForOp(
         op.id,
         () => new FakeAdapter({ script: [scriptTurn({ streamChunks: ["x"], text: "ok", terminal: "done" })] }),
@@ -226,13 +230,15 @@ describe("gpu:0 stamp bridges the local provider through provider-matrix", () =>
 
     canonicalLoopEntry(local);
     canonicalLoopEntry(hosted);
+    canonicalLoopEntry(chat);
 
     // The stamp lands synchronously in canonicalLoopEntry's writeOp, before the
     // op is pumped — so it's readable immediately, independent of run outcome.
     expect(readOp(local.id)?.resourceLocks).toEqual(["gpu:0"]);
     expect(readOp(hosted.id)?.resourceLocks ?? []).toEqual([]);
+    expect(readOp(chat.id)?.resourceLocks ?? []).toEqual([]);
 
-    await Promise.all([awaitTerminal(local.id), awaitTerminal(hosted.id)]);
+    await Promise.all([awaitTerminal(local.id), awaitTerminal(hosted.id), awaitTerminal(chat.id)]);
     expect(readOp(local.id)?.canonical?.state).toBe("succeeded");
     expect(readOp(hosted.id)?.canonical?.state).toBe("succeeded");
   });

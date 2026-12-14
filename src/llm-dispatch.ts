@@ -35,6 +35,7 @@ import type { ProviderId } from "./providers/provider-ids.js";
 import type { ProviderRequest } from "./providers/adapter/types.js";
 import { createLogger } from "./logger.js";
 import { callOllama } from "./llm-dispatch/ollama.js";
+import { onLocalModelSlot } from "./llm-dispatch/local-slot.js";
 import type { StreamLiveness } from "./llm-dispatch/stream-liveness.js";
 import { noteModelAsk } from "./llm-dispatch/ask-watch.js";
 import { callAnthropic, callCodex, callOpenAI, callOpenAICompatible, callXai } from "./llm-dispatch/hosted.js";
@@ -224,13 +225,15 @@ function callLocalRuntime(
   temperature: number, maxTokens: number, timeoutMs: number, think: boolean | undefined,
   liveness?: StreamLiveness,
 ): Promise<string | null> {
-  if (runtime && runtime.kind !== "ollama") {
-    return callOpenAICompatible(
-      "local", null, runtime.chatBaseUrl, prompt, model, temperature, maxTokens, timeoutMs,
-      undefined, runtime.apiKey, undefined, think === false ? "none" : undefined, liveness,
-    );
-  }
-  return callOllama(prompt, model, temperature, maxTokens, timeoutMs, runtime?.endpointBaseUrl, think, liveness);
+  return onLocalModelSlot(model, runtime?.chatBaseUrl ?? runtime?.endpointBaseUrl, timeoutMs, (ms) => {
+    if (runtime && runtime.kind !== "ollama") {
+      return callOpenAICompatible(
+        "local", null, runtime.chatBaseUrl, prompt, model, temperature, maxTokens, ms,
+        undefined, runtime.apiKey, undefined, think === false ? "none" : undefined, liveness,
+      );
+    }
+    return callOllama(prompt, model, temperature, maxTokens, ms, runtime?.endpointBaseUrl, think, liveness);
+  });
 }
 
 /** Single-shot text completion. Returns null on any failure. */
@@ -270,15 +273,13 @@ export async function dispatch(opts: DispatchOptions): Promise<string | null> {
     if (!target || !opts.ollamaModel || opts.ollamaModel !== target.model) return null;
     const { isCertifiedLocalClassifierTargetCurrent } = await import("./local-runtimes/index.js");
     if (!isCertifiedLocalClassifierTargetCurrent(target)) return null;
-    if (target.kind === "ollama") {
-      return callOllama(
-        opts.prompt, opts.ollamaModel, temp, maxTokens, timeout, target.endpointBaseUrl, opts.think, opts.liveness,
-      );
-    }
-    return callOpenAICompatible(
-      "local", null, target.chatBaseUrl, opts.prompt, opts.ollamaModel,
-      temp, maxTokens, timeout, undefined, target.apiKey, undefined, opts.think === false ? "none" : undefined, opts.liveness,
-    );
+    const model = opts.ollamaModel;
+    return onLocalModelSlot(model, target.chatBaseUrl, timeout, (ms) => target.kind === "ollama"
+      ? callOllama(opts.prompt, model, temp, maxTokens, ms, target.endpointBaseUrl, opts.think, opts.liveness)
+      : callOpenAICompatible(
+        "local", null, target.chatBaseUrl, opts.prompt, model,
+        temp, maxTokens, ms, undefined, target.apiKey, undefined, opts.think === false ? "none" : undefined, opts.liveness,
+      ));
   }
   // The caller's model, else the user's (dispatchModel). A screenshot riding
   // along (vision) is fine either way: the chat model sees images.

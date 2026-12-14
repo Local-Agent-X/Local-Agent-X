@@ -349,7 +349,7 @@ export function canonicalLoopEntry(
   // the op didn't already carry locks and only when non-empty, so a hosted op's
   // persisted shape (and every existing lock-free op) is byte-unchanged.
   if (op.resourceLocks === undefined) {
-    const locks = resourceLocksForProvider(op.contextPack?.routing?.preferredProvider);
+    const locks = resourceLocksForProvider(op.contextPack?.routing?.preferredProvider, op.lane);
     if (locks.length) op.resourceLocks = locks;
   }
 

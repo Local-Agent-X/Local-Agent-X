@@ -20,6 +20,8 @@ import { carriedErrorFields } from "../../../provider-error.js";
 import { hasInjects } from "../../../agent-loop/inject-queue.js";
 import { isLocalModelEndpoint } from "../../../local-runtimes/model-endpoint.js";
 import { markServingChat } from "../../../local-runtimes/residency.js";
+import { takeSlotForModel } from "../../../local-runtimes/local-runtime-slots.js";
+import { modelCallerInScope } from "../../../local-runtimes/gpu-slots.js";
 import { createLogger } from "../../../logger.js";
 import { refusalError } from "../model-stop.js";
 import { extractToolCallsFromText } from "../tool-call-text-extractor.js";
@@ -87,6 +89,13 @@ export async function streamOnce(
   // legitimately produce repetitive chain-of-thought, bounded by the output
   // cap regardless.
   const local = isLocalModelEndpoint(req.baseURL);
+  // One of the GPU's model-call slots for the whole request, the owner's chat
+  // first (local-runtimes/gpu-slots.ts). A chat that has to wait says so on
+  // its status line; Stop while waiting sends nothing.
+  const releaseSlot = local && req.baseURL
+    ? await takeSlotForModel({ baseUrl: req.baseURL, model: req.model, signal: req.signal, onWait: (held) => reportSlotWait(held, report) })
+    : undefined;
+  if (releaseSlot === null) return out;
   const guard = createDegenerateStreamGuard();
   // A background call to this model now would wait behind this request, so
   // short-budget classifiers skip instead of queueing (residency.ts).
@@ -181,6 +190,7 @@ export async function streamOnce(
     report({ kind: "error", code: "transport_exception", message, retryable: false });
   } finally {
     endServing?.();
+    releaseSlot?.();
   }
   out.rawText = out.assembledText;
   if (!deps.keepCutOffReasoning) promoteCutOffReasoning(out, report);
@@ -298,4 +308,11 @@ export function applyToolCallTextFallback(
   // persisted message is clean. Clients that don't handle stream_redact
   // leave the dirty stream rendered (no regression for older UIs).
   report({ kind: "stream_redact", replacementText: extracted.remainingText });
+}
+
+/** The chat's line while it waits for the GPU (chat-provider-retry.js words it);
+ *  a build's own calls wait without one. */
+function reportSlotWait(held: { chat: number; work: number }, report: (r: AdapterReport) => void): void {
+  if (modelCallerInScope() !== "chat") return;
+  report({ kind: "retry_notice", attempt: 1, of: 1, waitMs: 0, reason: held.work > 0 ? "local_gpu_busy_build" : "local_gpu_busy" });
 }

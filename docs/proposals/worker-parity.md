@@ -456,6 +456,28 @@ undo: reverting the mirror would not take the files back out.
       start it: LAX reads what it runs with, and when a second slot would
       fit says so once with the one setting to change; restarting Ollama
       itself only on the owner's yes.
+      Done 2026-12-14 (16e): every call to a model on this machine takes
+      one of its GPU's slots (`local-runtimes/gpu-slots.ts`) for as long as
+      it runs: chat and worker turns at the request (`stream-once.ts`),
+      judgments and other one-shot calls in dispatch (`llm-dispatch/local-slot.ts`,
+      the wait counted against the call's own budget). Who is calling is the
+      op's lane, opened at launch; a build's loop runs as work. With one
+      slot a waiting chat is served before any waiting work call; with two
+      or more, work uses all but one. The chat no longer takes the GPU lock
+      for its whole turn; local build jobs hold it, one at a time or two
+      when the runtime has slots for two beside the chat's
+      (`setResourceSeats`). The slot count is read from the runtime
+      (`local-runtime-slots.ts`, a row per runtime): Ollama from
+      `OLLAMA_NUM_PARALLEL` in the shared environment, else its default of
+      one; LM Studio from the loaded instance's `config.parallel`; llama.cpp
+      from `/props` `total_slots`; vLLM and others, one. A chat that waits
+      says "Waiting for the build's current model call to finish". At
+      build start, when a second context of the loaded Ollama model fits
+      beside what every program holds on the card, measured, the build's
+      first message says so once with `OLLAMA_NUM_PARALLEL=2`
+      (`second-slot-advice.ts`). A build judgment on an LM Studio model it
+      has not loaded loads it with a one-token request first (its own JIT
+      load, so its idle timer still applies).
     - In hybrid the judgments (advisor, chunk review, scenario judge, step
       planner) go to the cloud boss, never the GPU. A cloud outage pauses
       the build and says so; nothing falls back silently.
@@ -474,6 +496,14 @@ undo: reverting the mirror would not take the files back out.
       chat's size and never checks the fit. Both check the prompt against
       the loaded window before sending, and a prompt that does not fit is
       refused with the reason, never cut.
+      Done 2026-12-14 (16b), as the runtime's own count after the call
+      rather than a count before it: no local runtime LAX supports gives a
+      token count for a prompt before it runs, and an estimate would be a
+      guess. Ollama's `prompt_eval_count` over the window it was sent, or an
+      OpenAI-compatible runtime's `usage.prompt_tokens`, discards the
+      answer to a cut prompt with the numbers in the log; LM Studio refuses
+      an oversized prompt itself (HTTP 400). The chat and worker path keeps
+      its preflight on a measured window.
     - Local workers get a smaller kit, chosen from the cross-provider eval;
       read, edit, write and the shell are never dropped.
     - A chunk a local worker failed twice goes to a cloud worker only when

@@ -13,6 +13,8 @@
  * own (engine-state-files.ts): out of the project's commits and of sync,
  * since a local model is this machine's.
  */
+import { getRuntimeForModel } from "../local-runtimes/cache.js";
+import { secondSlotAdvice } from "../local-runtimes/second-slot-advice.js";
 import type { ToolResult } from "../types.js";
 import { blocked } from "../tools/result-helpers.js";
 import { AsyncLocalStorage } from "node:async_hooks";
@@ -145,4 +147,18 @@ export async function bossUnreachable(projectDir: string): Promise<string | null
   });
   if (answer !== null) return null;
   return `The boss model, ${boss.model}, could not be reached, so the build paused rather than go on without its judgments. Resume it when the provider is back.`;
+}
+
+/** What the build's first message adds: what a cloud boss of local workers
+ *  sees, and, once, the one setting that would give the owner's chat a GPU
+ *  slot of its own beside the build's local model (second-slot-advice.ts). */
+export async function buildStartNotes(models: BuildModels): Promise<string | null> {
+  const notes: string[] = [];
+  const hybrid = hybridNotice(models);
+  if (hybrid) notes.push(hybrid);
+  const local = [models.worker, models.boss].find((m) => m && !isCloud(m));
+  const rt = local ? getRuntimeForModel(local.model) : null;
+  const advice = rt && local ? await secondSlotAdvice(rt, local.model) : null;
+  if (advice) notes.push(advice);
+  return notes.length ? notes.join("\n") : null;
 }

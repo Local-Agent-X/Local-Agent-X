@@ -125,6 +125,7 @@ const LOOPBACK: readonly Registered[] = [
   { file: "src/local-runtimes/context-sizing-adapt.ts", uses: ["outbound"], why: "reads the local Ollama's loaded models" },
   { file: "src/local-runtimes/ollama-probe.ts", uses: ["outbound"], why: "probes the local Ollama" },
   { file: "src/local-runtimes/openai-compat-probe.ts", uses: ["outbound"], why: "probes a local OpenAI-compatible runtime" },
+  { file: "src/local-runtimes/local-runtime-slots.ts", uses: ["outbound"], why: "reads how many calls a local runtime serves at once" },
   { file: "src/local-runtimes/residency.ts", uses: ["outbound"], why: "reads which models the local Ollama holds in memory" },
   { file: "src/server/bootstrap-services.ts", uses: ["outbound"], why: "asks the local Ollama to pull the configured embedding model at boot" },
   { file: "src/server/bootstrap-bridges.ts", uses: ["outbound"], why: "the voice chat command calls this server's own voice-setup API" },

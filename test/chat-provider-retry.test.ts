@@ -12,7 +12,7 @@ import { dirname, join } from "node:path";
 const here = dirname(fileURLToPath(import.meta.url));
 const g = globalThis as unknown as Record<string, unknown>;
 
-type Notice = { attempt: number; of: number; retryAt: number; durable: boolean; opId?: string | null };
+type Notice = { attempt: number; of: number; retryAt: number; durable: boolean; opId?: string | null; reason?: string };
 type Sub = (sessionId: string, entry: Record<string, unknown> | null, event: Record<string, unknown> | null) => void;
 
 const load = <T>(file: string, ret: string): T => {
@@ -42,6 +42,14 @@ describe("the provider retry line", () => {
     expect(text({ attempt: 2, of: 3, retryAt: now + 8_000, durable: false }, now)).toBe("Provider busy, retrying in 8 s (attempt 2/3)");
     expect(text({ attempt: 2, of: 3, retryAt: now + 30_000, durable: true }, now)).toBe("Provider unavailable, retrying in 30 s (2/3). Press Stop to cancel");
     expect(text({ attempt: 3, of: 3, retryAt: now - 1, durable: false }, now)).toBe("Provider busy, retrying now (attempt 3/3)");
+  });
+
+  it("a chat waiting for this machine's GPU says what it waits for, with no countdown", () => {
+    const now = 1_000_000;
+    const entry: Record<string, unknown> = {};
+    feed(entry, { type: "provider_retry", attempt: 1, of: 1, waitMs: 0, retryAt: now, reason: "local_gpu_busy_build", durable: false });
+    expect(text(entry._providerRetry as Notice, now)).toBe("Waiting for the build's current model call to finish");
+    expect(text({ attempt: 1, of: 1, retryAt: now, durable: false, reason: "local_gpu_busy" }, now)).toBe("Waiting for the local model to finish another reply");
   });
 
   it("parks the notice on the turn's entry and drops it when the answer starts", () => {

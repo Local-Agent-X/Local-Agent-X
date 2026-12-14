@@ -43,10 +43,11 @@ export function resourceLocksAfterRuntimeFailover(
   locks: readonly string[] | undefined,
   priorProvider: string,
   nextProvider: string,
+  lane?: string,
 ): string[] {
   const priorProviderLocks = new Set(resourceLocksForProvider(priorProvider));
   const durable = (locks ?? []).filter(lock => !priorProviderLocks.has(lock));
-  return Array.from(new Set([...durable, ...resourceLocksForProvider(nextProvider)]));
+  return Array.from(new Set([...durable, ...resourceLocksForProvider(nextProvider, lane)]));
 }
 export type FailoverResult =
   | { kind: "switched"; delayMs: number; targetIdentity: string; provider: ProviderId; model: string }
@@ -193,6 +194,7 @@ export async function attemptRuntimeFailover(op: Op, reportedCode: string, messa
       fresh.resourceLocks,
       current.provider,
       selected.descriptor.provider,
+      fresh.lane,
     );
     fresh.attemptCount = (fresh.attemptCount ?? 0) + 1;
     fresh.lastFailureAt = new Date(now).toISOString();

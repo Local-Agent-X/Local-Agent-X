@@ -448,15 +448,23 @@ export function buildHoldsModel(base: string, model: string): boolean {
 
 async function touchHeldModel(m: HeldLocalModel): Promise<void> {
   if (m.kind === "ollama") return warmModel(m.base, m.model);
+  const failed = await touchOpenAICompatModel(m.chatBaseUrl, m.model);
+  logger.debug(failed ? `build hold renew failed (model=${m.model}): ${failed}` : `build hold renewed (model=${m.model})`);
+}
+
+/** One-token request to an OpenAI-compatible runtime: loads the model the way
+ *  the runtime loads on demand (LM Studio's JIT load, whose idle timer then
+ *  applies), or renews it. Returns why it failed, or null. Never throws. */
+export async function touchOpenAICompatModel(chatBaseUrl: string, model: string): Promise<string | null> {
   try {
-    const res = await fetch(`${m.chatBaseUrl}/chat/completions`, {
+    const res = await fetch(`${chatBaseUrl.replace(/\/+$/, "")}/chat/completions`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ model: m.model, messages: [{ role: "user", content: "." }], max_tokens: 1, temperature: 0 }),
+      body: JSON.stringify({ model, messages: [{ role: "user", content: "." }], max_tokens: 1, temperature: 0 }),
       signal: AbortSignal.timeout(WARM_TIMEOUT_MS),
     });
-    logger.debug(res.ok ? `build hold renewed (model=${m.model})` : `build hold renew failed: HTTP ${res.status} (model=${m.model})`);
+    return res.ok ? null : `HTTP ${res.status}`;
   } catch (err) {
-    logger.debug(`build hold renew failed (model=${m.model}): ${err instanceof Error ? err.message : String(err)}`);
+    return err instanceof Error ? err.message : String(err);
   }
 }

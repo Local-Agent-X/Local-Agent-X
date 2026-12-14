@@ -21,6 +21,7 @@
  * different control plane.
  */
 
+import { runAsModelCaller } from "../../local-runtimes/gpu-slots.js";
 import { bossJudgmentProvider, bossUnreachable, runInBuildOf } from "../build-models.js";
 import { runWithJudgmentProvider } from "../../classifiers/judgment-provider-scope.js";
 import { beginBuildHold, endBuildHold } from "../../local-runtimes/residency.js";
@@ -267,7 +268,7 @@ async function runOrchestrationLoop(orch: ActiveOrchestration, opts: StartOrches
   beginBuildHold(orch.opId);
   try {
     // The build's judgments run on its boss, read at each one (build-models.ts).
-    const result: LoopResult = await runWithJudgmentProvider(() => bossJudgmentProvider(opts.projectDir), () => runInBuildOf(opts.projectDir, () => runBuildLoop({
+    const result: LoopResult = await runWithJudgmentProvider(() => bossJudgmentProvider(opts.projectDir), () => runInBuildOf(opts.projectDir, () => runAsModelCaller("work", () => runBuildLoop({
       projectDir: opts.projectDir,
       planPath: opts.planPath,
       plan: opts.plan,
@@ -293,7 +294,7 @@ async function runOrchestrationLoop(orch: ActiveOrchestration, opts: StartOrches
       onChunkInTree: (inTreeChunk) => persist(orch, { ...orch.liveState, inTreeChunk }),
       onChunkSettled: (n) => persist(orch, state.settleChunk(orch.liveState, n)),
       onFinishProgress: (finish) => persist(orch, { ...orch.liveState, finish }),
-    })), () => void checkBoss(orch));
+    }))), () => void checkBoss(orch));
 
     if (orch.stop) await endStoppedRun(orch, orch.stop, orch.stopWhy);
     else await onLoopComplete(orch, result);

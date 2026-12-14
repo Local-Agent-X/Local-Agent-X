@@ -17,18 +17,32 @@
  * row has `timeoutMs: 0`: a build, a sub-agent, a delegated op) yields its
  * model's locks and awaits them back outside the pump, before its next model call.
  *
- * Single-holder invariant: because the scheduler acquires a lock in the same
+ * Seat invariant: because the scheduler acquires a lock in the same
  * synchronous pump pass in which it checks `anyHeld` (JS is single-threaded and
- * the pump self-guards with a `pumping` flag), two ops can never both hold the
- * same key. A plain Set — not a refcount — is therefore correct.
+ * the pump self-guards with a `pumping` flag), a key never has more holders
+ * than seats. Most keys have one seat; the local GPU's are its build jobs.
  *
  * Undefined/empty `locks` are always no-ops: an op with no declared locks is
  * never gated and never touches this set, so existing behavior for every
  * lock-free op is byte-unchanged.
  */
 
-const held = new Set<string>();
+/** How many ops hold each key now. A key has one seat unless a seat count is
+ *  set for it (setResourceSeats): the local GPU seats as many build jobs as
+ *  its runtime has slots for, kept short of the one the chat keeps
+ *  (local-runtimes/gpu-slots.ts). */
+const held = new Map<string, number>();
+const seatCounts = new Map<string, () => number>();
 const resumeWaiters = new Set<() => void>();
+
+export function setResourceSeats(key: string, seats: () => number): void {
+  seatCounts.set(key, seats);
+}
+
+function seatsOf(key: string): number {
+  const n = seatCounts.get(key)?.() ?? 1;
+  return Number.isFinite(n) && n >= 1 ? Math.floor(n) : 1;
+}
 
 class OpResourceReservation {
   /** The locks given back while the op waits on other work; empty when none are. */
@@ -102,24 +116,27 @@ export function resumeOpModelLocks(op: object, signal?: AbortSignal): boolean | 
   return reservations.get(op)?.resume(signal) ?? !signal?.aborted;
 }
 
-/** True if ANY lock in `locks` is currently held by an in-flight op. */
+/** True if ANY lock in `locks` has no free seat. */
 export function anyHeld(locks: string[] | undefined): boolean {
   if (!locks || locks.length === 0) return false;
   for (const l of locks) {
-    if (held.has(l)) return true;
+    if ((held.get(l) ?? 0) >= seatsOf(l)) return true;
   }
   return false;
 }
 
 /** Mark every lock in `locks` as held. Pair with `release`. No-op if empty. */
 function acquire(locks: string[]): void {
-  for (const l of locks) held.add(l);
+  for (const l of locks) held.set(l, (held.get(l) ?? 0) + 1);
 }
 
-/** Release every lock in `locks`. Idempotent (Set.delete of an absent key is a
- *  no-op). No-op if empty. */
+/** Give back one seat of every lock in `locks`. A key no one holds stays at
+ *  zero. No-op if empty. */
 function release(locks: string[]): void {
-  for (const l of locks) held.delete(l);
+  for (const l of locks) {
+    const n = held.get(l) ?? 0;
+    if (n <= 1) held.delete(l); else held.set(l, n - 1);
+  }
   for (const wake of resumeWaiters) wake();
 }
 

@@ -13,7 +13,7 @@ code lines (comments and blank lines are free; tiers, not raw counts, so trivial
 *Oversized*: non-test files over 350 code lines and functions (`file#function`) over 100 of
 their own — the source-hygiene caps; each is held at its size in `.code-size-ratchet`.
 
-**Totals:** 84 top-level dirs · 84 live · 0 with no live importer · 2539 non-test source files · 49 oversized · 305 nearing the size cap.
+**Totals:** 84 top-level dirs · 84 live · 0 with no live importer · 2543 non-test source files · 49 oversized · 306 nearing the size cap.
 
 ## Live directories (by how wired-in they are)
 
@@ -33,8 +33,8 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/agency/` | 66 | 61 | XL |  |
 | `src/chat-ws/` | 61 | 25 | L |  |
 | `src/browser/` | 60 | 102 | XL | 4 |
+| `src/local-runtimes/` | 53 | 32 | XL |  |
 | `src/tool-policy/` | 53 | 22 | L |  |
-| `src/local-runtimes/` | 49 | 29 | XL |  |
 | `src/agent-store/` | 46 | 9 | M | 1 |
 | `src/threat/` | 43 | 13 | L |  |
 | `src/auth/` | 41 | 14 | L |  |
@@ -86,7 +86,7 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/credentials/` | 6 | 1 | S |  |
 | `src/language-intel/` | 6 | 8 | M |  |
 | `src/webrtc/` | 6 | 1 | S |  |
-| `src/llm-dispatch/` | 5 | 6 | M |  |
+| `src/llm-dispatch/` | 5 | 7 | M |  |
 | `src/mcp-serve/` | 5 | 23 | L |  |
 | `src/types/` | 5 | 3 | S |  |
 | `src/discord-bridge/` | 4 | 4 | M |  |
@@ -383,6 +383,7 @@ job. Comments are free: never cut them to fit.
 - `src/browser/runtime.ts` — 280+ code lines (cap 350)
 - `src/canonical-loop/chat-runner/event-pump.ts` — 280+ code lines (cap 350)
 - `src/canonical-loop/process-relay-journal.ts` — 280+ code lines (cap 350)
+- `src/canonical-loop/runtime-failover.ts` — 280+ code lines (cap 350)
 - `src/memory/index-facts-mutate.ts` — 280+ code lines (cap 350)
 - `src/protocols/builder.ts` — 280+ code lines (cap 350)
 - `src/providers/adapters/openai-http.ts` — 280+ code lines (cap 350)

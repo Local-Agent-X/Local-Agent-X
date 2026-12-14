@@ -22,12 +22,12 @@
 // A run spends real model time: hours of GPU for a local worker and cloud
 // tokens for a cloud boss or worker. Run it when asked.
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { execFileSync, spawn } from "node:child_process";
+import { execFileSync } from "node:child_process";
 import { homedir, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { resolveRigTarget } from "../op-outcomes/isolated.mjs";
-import { seedProbeProvider } from "../../src/self-edit/sandbox-gates.ts";
+import { scoreApp } from "./judge.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const repoRoot = join(here, "..", "..");
@@ -109,12 +109,17 @@ async function chatTurn(server, sessionId, message, timeoutMs) {
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const readJson = (p) => { try { return JSON.parse(readFileSync(p, "utf8")); } catch { return null; } };
 
-/** The build's own record until it ends: complete, halted, paused or abandoned. */
+/** The build's own record until it ends: halted, paused or abandoned, or
+ *  complete. A clean finish deletes the record (orchestrator/state.ts clear),
+ *  so a record that was there and is gone is a build that completed. */
 async function waitForBuild(server, projectDir, startedAt) {
   const file = join(projectDir, ".lax-build-run.json");
+  let last = null;
   for (;;) {
     const state = readJson(file);
     if (state && ["complete", "halted", "paused", "abandoned"].includes(state.phase)) return state;
+    if (!state && last) return { ...last, phase: "complete" };
+    if (state) last = state;
     if (server.exitedOnItsOwn?.()) return { phase: "server-exited", haltReason: server.logTail().slice(-2000) };
     if (Date.now() - startedAt > BUILD_LIMIT_MS) return { ...(state ?? {}), phase: "eval-time-limit" };
     await sleep(15_000);
@@ -136,32 +141,8 @@ function tokensByProvider(dataDir) {
   return by;
 }
 
-/** Score the built app against the held-out scenarios with the fixed judge, in
- *  a child process on a data dir of its own holding only the judge's settings
- *  (score.ts); its credential is read in place, as the isolated servers do. */
-function score(projectDir, scenariosDir) {
-  const judgeDir = mkdtempSync(join(tmpdir(), "lax-judge-"));
-  const seeded = seedProbeProvider(judgeDir, judge.provider);
-  writeFileSync(join(judgeDir, "settings.json"), JSON.stringify({ provider: judge.provider, model: judge.model }));
-  return new Promise((resolve) => {
-    const child = spawn(process.execPath, ["--import", "tsx", join(here, "score.ts"), "--project", projectDir, "--scenarios", scenariosDir, "--provider", judge.provider, "--model", judge.model], {
-      cwd: repoRoot, stdio: ["ignore", "pipe", "inherit"],
-      env: {
-        ...process.env, LAX_DATA_DIR: judgeDir, LAX_SELF_EDIT_PROBE: "1",
-        ...(seeded.credentialPath ? { LAX_PROBE_PROVIDER_AUTH_PATH: seeded.credentialPath } : {}),
-      },
-    });
-    let out = "";
-    child.stdout.on("data", (d) => { out += d; });
-    child.on("close", () => {
-      rmSync(judgeDir, { recursive: true, force: true });
-      const line = out.split("\n").find((l) => l.startsWith("SCORE "));
-      resolve(line ? JSON.parse(line.slice(6)) : { error: "the scorer printed no result", output: out.slice(-2000) });
-    });
-  });
-}
-
 const project = "tip-split";
+mkdirSync(join(privateDir, "hybrid-build", "results"), { recursive: true });
 const seed = mkdtempSync(join(tmpdir(), "lax-hybrid-seed-"));
 mkdirSync(join(seed, "apps"), { recursive: true });
 cpSync(join(fixture, "project"), join(seed, "apps", project), { recursive: true });
@@ -180,9 +161,12 @@ try {
   cpSync(join(fixture, "scenarios"), join(server.dataDir, "holdout", project), { recursive: true });
 
   const started = Date.now();
+  // The chat that starts a build may lead it from the same turn (build_next),
+  // so the turn can last as long as the build: its stream is held open for
+  // the whole of it, since only an open stream answers an approval card.
   const kick = await chatTurn(server, `eval-${config.id}`,
     `Run the build plan for the project apps/${project} with run_build_plan, boss_model "${config.boss}" and worker_model "${config.worker}". ` +
-    "Run it as it is: do not change the spec or the plan.", 15 * 60_000);
+    "Run it as it is: do not change the spec or the plan.", BUILD_LIMIT_MS);
   result.kickoff = { tools: kick.tools, error: kick.error, declined: kick.declined };
   if (!kick.tools.includes("run_build_plan")) {
     result.outcome = { phase: "not-started", reason: kick.error || kick.text.slice(0, 500) };
@@ -190,18 +174,26 @@ try {
     const end = await waitForBuild(server, projectDir, started);
     result.outcome = { phase: end.phase, haltReason: end.haltReason ?? "", landedChunks: end.landedChunks ?? [], currentChunk: end.currentChunk ?? null };
     result.wallMinutes = Math.round((Date.now() - started) / 60_000);
+    // The engine's own count of the time the build ran, from its history.
+    const buildMs = readJson(join(projectDir, ".lax-build-history.json"))?.buildMs;
+    if (typeof buildMs === "number") result.buildMinutes = Math.round(buildMs / 60_000);
     result.tokens = tokensByProvider(server.dataDir);
   }
 } finally {
   await server.stop();
 }
-result.score = result.outcome?.phase === "not-started" ? null : await score(projectDir, join(fixture, "scenarios"));
+result.score = result.outcome?.phase === "not-started" ? null : await scoreApp({ repoRoot, judge, projectDir, scenariosDir: join(fixture, "scenarios") });
+// The built app is kept with the result, so it can be scored again (a judge
+// or driver fix) without building it again. node_modules is left behind.
+const stamp = new Date().toISOString().replace(/[:.]/g, "-");
+const keptApp = join(privateDir, "hybrid-build", "results", `${stamp}-${config.id}-app`);
+cpSync(projectDir, keptApp, { recursive: true, filter: (src) => !/[\\/]node_modules([\\/]|$)/.test(src) });
+result.app = keptApp;
 server.cleanup?.();
 rmSync(seed, { recursive: true, force: true });
 
 const resultsDir = join(privateDir, "hybrid-build", "results");
-mkdirSync(resultsDir, { recursive: true });
-const file = join(resultsDir, `${new Date().toISOString().replace(/[:.]/g, "-")}-${config.id}.json`);
+const file = join(resultsDir, `${stamp}-${config.id}.json`);
 writeFileSync(file, JSON.stringify(result, null, 2));
-console.log(JSON.stringify({ config: config.id, outcome: result.outcome, wallMinutes: result.wallMinutes, passed: result.score?.passed, of: result.score?.of, file }, null, 2));
+console.log(JSON.stringify({ config: config.id, outcome: result.outcome, wallMinutes: result.wallMinutes, buildMinutes: result.buildMinutes, passed: result.score?.passed, of: result.score?.of, file }, null, 2));
 process.exit(0);

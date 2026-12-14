@@ -98,7 +98,7 @@
         showErr(s.error);
         // 1) pairing in flight → show QR. This is checked BEFORE paired so a re-pair QR
         //    (the "Show pairing QR" button in the Connected state — login adopts lingering
-        //    server pairings, so "Connected" doesn't prove the phone ever scanned this Mac)
+        //    server pairings, so "Connected" doesn't prove the phone ever scanned this computer)
         //    actually renders instead of being masked by the Connected panel. Only a QR
         //    shown while UNPAIRED arms the auto-close: that flip to paired means a fresh
         //    scan; a re-pair QR just lapses back to Connected.
@@ -108,7 +108,7 @@
           bodyEl.innerHTML =
             "<h1>Scan to pair your phone</h1>" +
             "<p>" + (s.paired
-              ? "Open the agentxos app on your phone and scan this code to link it to this Mac. Your current pairing is kept if nothing scans."
+              ? "Open the agentxos app on your phone and scan this code to link it to this computer. Your current pairing is kept if nothing scans."
               : "Open the agentxos app on your phone and scan this code.") + "</p>" +
             '<img class="qr" alt="Pairing QR" src="' + esc(s.pairing.qrDataUrl) + '" />' +
             '<p class="muted">Code expires in ' + secsLeft + "s." + (s.paired ? "" : " It refreshes automatically if it lapses.") + "</p>";
@@ -126,7 +126,7 @@
             : '<div class="row" style="margin-top:16px"><button class="btn ghost" id="unpair">Disconnect phone</button></div>';
           bodyEl.innerHTML =
             '<h1><span class="ok">✓ Connected</span></h1>' +
-            "<p>This Mac is paired with your phone and reachable through the agentxos broker." +
+            "<p>This computer is paired with your phone and reachable through the agentxos broker." +
             (justPaired ? " Closing this window…" : " You can close this window.") + "</p>" +
             // Verified = the phone's key is pinned, so a connection the broker forged is
             // refused (src/broker-transport/signal-auth.ts). An older pairing still works;
@@ -181,7 +181,7 @@
         // 5) signed out → start
         bodyEl.innerHTML =
           "<h1>Connect your agentxos account</h1>" +
-          "<p>Sign in so your phone can reach this Mac through the agentxos broker.</p>" +
+          "<p>Sign in so your phone can reach this computer through the agentxos broker.</p>" +
           '<div class="row"><button class="btn" id="in">Sign in</button></div>';
         document.getElementById("in").onclick = () => trigger("/api/account/login/start");
       }

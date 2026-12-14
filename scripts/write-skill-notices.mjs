@@ -1,13 +1,30 @@
 #!/usr/bin/env node
 // Regenerate THIRD_PARTY_NOTICES.md from the vendor skill packs' pack.json
-// files, so the notice always matches what ships in src/protocols/bundled/vendor.
-//   node scripts/write-skill-notices.mjs
+// files, so the notice always matches what ships in src/protocols/bundled/vendor,
+// and from WEB_LIBRARIES below, the libraries the UI serves from public/vendor.
+//   node scripts/write-skill-notices.mjs           regenerate
+//   node scripts/write-skill-notices.mjs --check   fail when the file is stale, or a
+//                                                  public/vendor folder has no row or LICENSE
+// (test/third-party-notices.test.ts runs the check).
 import { existsSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const VENDOR = join(ROOT, "src", "protocols", "bundled", "vendor");
+const WEB_VENDOR = join(ROOT, "public", "vendor");
+
+/** The libraries public/vendor serves to the UI, one row per folder. Each folder keeps
+ *  its LICENSE; a new folder needs a row here, or the check fails. */
+const WEB_LIBRARIES = [
+  { dir: "highlightjs", name: "highlight.js", version: "11.9.0", license: "BSD-3-Clause", source: "https://github.com/highlightjs/highlight.js", use: "code highlighting in chat" },
+  { dir: "katex", name: "KaTeX", version: "0.16.22", license: "MIT", source: "https://github.com/KaTeX/KaTeX", use: "math in chat (its fonts are under katex/fonts)" },
+  { dir: "mermaid", name: "Mermaid", version: "11.12.1", license: "MIT", source: "https://github.com/mermaid-js/mermaid", use: "diagrams in chat" },
+  { dir: "three", name: "three.js", version: "r160", license: "MIT", source: "https://github.com/mrdoob/three.js", use: "3D scenes" },
+  { dir: "xterm", name: "xterm.js and @xterm/addon-fit", version: "5.5.0 / 0.11.0", license: "MIT", source: "https://github.com/xtermjs/xterm.js", use: "the terminal" },
+];
+/** Folders documented on their own: the fonts carry an OFL.txt per face (fonts/README.md). */
+const WEB_DOCUMENTED_ELSEWHERE = new Set(["fonts"]);
 
 const packs = readdirSync(VENDOR)
   .filter((v) => existsSync(join(VENDOR, v, "pack.json")))
@@ -38,5 +55,44 @@ for (const p of packs) {
   out += "\n";
 }
 
-writeFileSync(join(ROOT, "THIRD_PARTY_NOTICES.md"), out);
-console.log(`THIRD_PARTY_NOTICES.md: ${packs.length} packs`);
+out += `# Web libraries
+
+The UI loads the libraries below from \`public/vendor/<folder>/\`, copied
+unmodified from each project's release. Each folder keeps the project's LICENSE,
+reproduced here. The typefaces in \`public/vendor/fonts/\` are under the SIL Open
+Font License 1.1, with each face's license as \`<face>/OFL.txt\` (see
+\`public/vendor/fonts/README.md\`).
+
+`;
+const problems = [];
+const listed = new Set(WEB_LIBRARIES.map((l) => l.dir));
+for (const dir of readdirSync(WEB_VENDOR, { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => d.name)) {
+  if (!listed.has(dir) && !WEB_DOCUMENTED_ELSEWHERE.has(dir)) problems.push(`public/vendor/${dir} has no row in WEB_LIBRARIES (scripts/write-skill-notices.mjs)`);
+}
+for (const lib of WEB_LIBRARIES) {
+  const license = join(WEB_VENDOR, lib.dir, "LICENSE");
+  if (!existsSync(license)) {
+    problems.push(`public/vendor/${lib.dir}/LICENSE is missing`);
+    continue;
+  }
+  out += `## ${lib.name}\n\n- Version: ${lib.version}, for ${lib.use}\n- Source: ${lib.source}\n- License: ${lib.license} — see \`public/vendor/${lib.dir}/LICENSE\`\n\n\`\`\`\n${readFileSync(license, "utf8").replace(/\r\n/g, "\n").trim()}\n\`\`\`\n\n`;
+}
+
+const target = join(ROOT, "THIRD_PARTY_NOTICES.md");
+if (process.argv.includes("--check")) {
+  // A Windows checkout may have turned the file's line endings into CRLF; that is not a change.
+  const current = existsSync(target) ? readFileSync(target, "utf8").replace(/\r\n/g, "\n") : "";
+  if (current !== out) problems.push("THIRD_PARTY_NOTICES.md is out of date: run node scripts/write-skill-notices.mjs");
+  if (problems.length > 0) {
+    console.error(problems.join("\n"));
+    process.exit(1);
+  }
+  console.log("THIRD_PARTY_NOTICES.md: current");
+} else {
+  if (problems.length > 0) {
+    console.error(problems.join("\n"));
+    process.exit(1);
+  }
+  writeFileSync(target, out);
+  console.log(`THIRD_PARTY_NOTICES.md: ${packs.length} packs, ${WEB_LIBRARIES.length} web libraries`);
+}

@@ -13,7 +13,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
-  BUILD_MODELS_FILE, bossJudgmentProvider, bossUnreachable, buildProjectDir, runInBuildOf, buildModelsFromArgs, hybridNotice, privateBuildRefusal, readBuildModels, saveBuildModels,
+  BUILD_MODELS_FILE, bossJudgmentProvider, handsOff, workerModelFor, bossUnreachable, buildProjectDir, runInBuildOf, buildModelsFromArgs, hybridNotice, privateBuildRefusal, readBuildModels, saveBuildModels,
 } from "./build-models.js";
 import { isEngineStateEntry } from "./engine-state-files.js";
 import { markSessionPrivate } from "../session/private-session.js";
@@ -74,6 +74,33 @@ describe("a project's build models", () => {
     saveBuildModels(dir, { boss: qwen });
     expect(await bossJudgmentProvider(dir)).toEqual({ provider: "local", apiKey: "ollama", model: "qwen3.8:27b" });
     expect(JSON.parse(readFileSync(join(dir, BUILD_MODELS_FILE), "utf8"))).toEqual({ boss: qwen });
+  });
+});
+
+describe("the cloud hand-off for a chunk a local worker failed twice", () => {
+  it("is off until the owner sets one; `off` clears it; it must be a cloud model", () => {
+    saveBuildModels(dir, { worker: qwen });
+    expect(workerModelFor(dir, 5)).toEqual(qwen);
+    const on = buildModelsFromArgs(dir, undefined, undefined, "anthropic/claude-opus-5-5");
+    expect(on).toEqual({ models: { worker: qwen, handoff: opus }, changed: true });
+    saveBuildModels(dir, (on as { models: object }).models);
+    expect(buildModelsFromArgs(dir, undefined, undefined)).toEqual({ models: { worker: qwen, handoff: opus }, changed: false });
+    expect(buildModelsFromArgs(dir, undefined, undefined, "off")).toEqual({ models: { worker: qwen }, changed: true });
+    expect(buildModelsFromArgs(dir, undefined, undefined, "local/qwen3.8:27b")).toEqual({ error: expect.stringMatching(/^handoff_model: name a cloud model/) });
+  });
+
+  it("takes the chunk from the second failure, and only from a local worker", () => {
+    saveBuildModels(dir, { worker: qwen, handoff: opus });
+    expect(workerModelFor(dir, 0)).toEqual(qwen);
+    expect(workerModelFor(dir, 1)).toEqual(qwen);
+    expect(workerModelFor(dir, 2)).toEqual(opus);
+    expect(handsOff({ worker: opus, handoff: opus }, 3)).toBe(false);
+    expect(handsOff({ handoff: opus }, 3)).toBe(false);
+  });
+
+  it("a private chat's build cannot keep a cloud hand-off", () => {
+    markSessionPrivate("chat-private-handoff");
+    expect(privateBuildRefusal("chat-private-handoff", { boss: qwen, worker: qwen, handoff: opus })).toMatch(/hand-off worker \(or turn it off\)/);
   });
 });
 

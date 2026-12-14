@@ -256,8 +256,8 @@ describe("runChunkAgent worker model", () => {
     const { saveBuildModels } = await import("../build-models.js");
     const projectDir = mkdtempSync(join(tmpdir(), "lax-worker-model-"));
     try {
-      const run = async () => {
-        const p = runChunkAgent({ role: "chunk-runner-leaf", task: "t", projectDir, silenceLimitMs: 60_000 });
+      const run = async (failedAttempts?: number) => {
+        const p = runChunkAgent({ role: "chunk-runner-leaf", task: "t", projectDir, silenceLimitMs: 60_000, failedAttempts });
         await EventBus.emit("handler:agent-result", { agentId: RUN_ID, success: true, result: "STATUS: done" });
         await p;
         return invokeCalls.at(-1)!.opts.modelOverride;
@@ -265,6 +265,11 @@ describe("runChunkAgent worker model", () => {
       expect(await run()).toBeUndefined();
       saveBuildModels(projectDir, { worker: { provider: "local", model: "qwen3.8:27b" } });
       expect(await run()).toEqual({ provider: "local", model: "qwen3.8:27b" });
+      // The hand-off is the owner's to turn on: from the second failure, when set.
+      expect(await run(2)).toEqual({ provider: "local", model: "qwen3.8:27b" });
+      saveBuildModels(projectDir, { worker: { provider: "local", model: "qwen3.8:27b" }, handoff: { provider: "anthropic", model: "claude-opus-5-5" } });
+      expect(await run(1)).toEqual({ provider: "local", model: "qwen3.8:27b" });
+      expect(await run(2)).toEqual({ provider: "anthropic", model: "claude-opus-5-5" });
     } finally {
       rmSync(projectDir, { recursive: true, force: true });
     }

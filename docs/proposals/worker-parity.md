@@ -508,6 +508,12 @@ undo: reverting the mirror would not take the files back out.
       read, edit, write and the shell are never dropped.
     - A chunk a local worker failed twice goes to a cloud worker only when
       the owner turned that on for the project (off by default).
+      Done 2026-12-14 (16f): `run_build_plan`'s `handoff_model` (a cloud
+      `provider/model`, `off` to clear) is kept with the project beside
+      the boss and worker. A fix round after the chunk's second failed
+      review spawns its worker on it, when the worker is a model on this
+      machine, and the build says so on the chunk's line. A private chat's
+      build refuses a cloud hand-off; the hybrid notice names it.
     - A private session is a hard line on model calls only: no cloud model
       call, ever, at every place a model call picks its provider; no
       fallback, no cloud judgment; if local cannot do it the build stops and

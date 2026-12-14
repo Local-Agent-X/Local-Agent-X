@@ -25,6 +25,8 @@ export interface RunChunkOnceOptions {
   signal?: AbortSignal;
   emit: EmitFn;
   retryReason?: string;
+  /** Reviews this chunk failed before this run (handle-push-back.ts). */
+  failedAttempts?: number;
   /** What earlier reviews sent this chunk back for: its review is then a
    *  recheck of those findings (chunk-review/skeptic-bar.ts). */
   earlierFindings?: readonly string[];
@@ -187,6 +189,7 @@ function runWorker(opts: RunChunkOnceOptions, role: ReturnType<typeof chunkAgent
     signal: o.signal,
     parentSessionId: o.parentSessionId,
     parentOpId: o.parentOpId,
+    ...(o.failedAttempts ? { failedAttempts: o.failedAttempts } : {}),
     ...(o.continueFrom ? { priorMessages: carriedConversation(o.continueFrom) } : {}),
     // Kept for the review too: it checks a refusal the worker reports against its calls.
     keepTranscript: true,

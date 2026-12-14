@@ -58,6 +58,7 @@ export interface BuildPlanKickoffInput {
    *  the project (build-models.ts). */
   bossModel?: unknown;
   workerModel?: unknown;
+  handoffModel?: unknown;
   signal?: AbortSignal;
   /** Who started the build, when someone other than the owner did. */
   startedBy?: OpStartedByOther;
@@ -176,7 +177,7 @@ export function createBuildPlanKickoff(
     const sessionId = typeof input.sessionId === "string" && input.sessionId.trim()
       ? input.sessionId.trim()
       : `orchestrator-${Date.now().toString(36)}`;
-    const chosen = settleBuildModels(projectDir, sessionId, input.bossModel, input.workerModel);
+    const chosen = settleBuildModels(projectDir, sessionId, input.bossModel, input.workerModel, input.handoffModel);
     if ("refused" in chosen) return chosen.refused;
 
     let kick: StartOrchestrationResult;

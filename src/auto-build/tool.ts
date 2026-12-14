@@ -63,6 +63,12 @@ export function createRunBuildPlanTool(
             "Optional `provider/model` for the chunk workers that write the code (e.g. a local model). " +
             "Kept with the project until changed; omit to keep the project's choice. Only what the user picked.",
         },
+        handoff_model: {
+          type: "string",
+          description:
+            "Optional cloud `provider/model` that takes over a chunk a local worker failed twice; `off` turns it off. " +
+            "Off unless the user turned it on for this project. Kept with the project until changed.",
+        },
       },
       required: ["project_dir"],
     },
@@ -75,6 +81,7 @@ export function createRunBuildPlanTool(
         maxChunks: args.max_chunks,
         bossModel: args.boss_model,
         workerModel: args.worker_model,
+        handoffModel: args.handoff_model,
         sessionId,
         signal,
         // Its workers are the caller's work: who started it is carried on.

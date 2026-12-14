@@ -25,7 +25,7 @@
  * stdout is now the agent's final result message.
  */
 
-import { buildProjectDir, readBuildModels } from "../build-models.js";
+import { buildProjectDir, workerModelFor } from "../build-models.js";
 import { toolsTagged } from "../../tool-registry.js";
 import { killSessionsStartedBy } from "../../tools/process-session.js";
 import type { ChatCompletionMessageParam } from "openai/resources/chat/completions.js";
@@ -65,6 +65,10 @@ export interface ChunkAgentInvocation {
    *  blocked with "apps/ missing" because the worker looked for
    *  monorepo structure inside the LAX repo, not the project.) */
   projectDir?: string;
+  /** How many times this chunk's work failed review before this run: from
+   *  two, a chunk a local worker failed goes to the project's hand-off model
+   *  when the owner set one (build-models.ts). */
+  failedAttempts?: number;
   /** Originating chat session — propagated for sidebar attribution. */
   parentSessionId?: string;
   /** Orchestrator op id — passed to invokeDefinition as the spawn's
@@ -405,7 +409,7 @@ async function runAgent(opts: ChunkAgentInvocation): Promise<ChunkAgentResult> {
   const startedBy = root === LINEAGE_UNREADABLE ? undefined : root ?? undefined;
 
   // The project's worker model, read per chunk so a change applies from the next (build-models.ts).
-  const worker = opts.projectDir ? readBuildModels(buildProjectDir(opts.projectDir)).worker : undefined;
+  const worker = opts.projectDir ? workerModelFor(buildProjectDir(opts.projectDir), opts.failedAttempts) : undefined;
   const ref = invokeDefinition(def, fullTask, {
     ...(opts.title ? { nameOverride: opts.title } : {}),
     ...(worker ? { modelOverride: worker } : {}),

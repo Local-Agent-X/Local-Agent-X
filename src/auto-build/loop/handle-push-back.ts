@@ -27,6 +27,7 @@
  * "fresh", a finding that came back unchanged, a worker that did not finish,
  * and every round the rules decide start a new worker from the full brief.
  */
+import { handsOff, readBuildModels } from "../build-models.js";
 import type { ChatCompletionMessageParam } from "openai/resources/chat/completions.js";
 import type { ParsedPlan, ParsedChunk } from "../plan-parser.js";
 import type { ChunkReviewOutcome, ReviewAction } from "../chunk-review/index.js";
@@ -262,12 +263,19 @@ export async function handlePushBack(opts: HandlePushBackOptions): Promise<Handl
     // did not move it is not the one to try again.
     const fresh = byLead ? (next as { fresh?: boolean }).fresh === true : repeated;
     const goOn = fresh ? undefined : transcript;
+    // Round n follows n failed reviews: from the second, the project's cloud
+    // hand-off takes a chunk a local worker could not do, when one is set.
+    const models = readBuildModels(opts.baseProjectDir ?? opts.projectDir);
+    if (handsOff(models, n) && !handsOff(models, n - 1)) {
+      emit({ type: "push-back", chunkNumber: next.chunk.number, totalChunks, message: `Chunk ${next.chunk.number}: the local worker failed it twice; ${models.handoff!.model} takes it from here, as set for this project.` });
+    }
     let latest: ChatCompletionMessageParam[] | undefined;
     const rebuilt = await runChunkOnce({
       chunk: next.chunk, totalChunks, planPath: opts.planPath, plan: next.plan,
       projectDir: opts.projectDir, preSha: opts.preSha,
       subprocessTimeoutMs: opts.subprocessTimeoutMs, signal: opts.signal, emit,
       retryReason: withEarlierFindings(next.retryReason, earlier),
+      failedAttempts: n,
       // The review of this round rechecks what the chunk was sent back for.
       earlierFindings: [...earlier, round.outcome.reasoning],
       judgmentHook: opts.judgmentHook,

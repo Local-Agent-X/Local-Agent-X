@@ -30,6 +30,7 @@ import type {
 import { TIER4_SAMPLE_RATE } from "./types.js";
 import { EDGE_DEFAULT_VOICE } from "./edge-voices.js";
 import { isLocalOnlyMode, LOCAL_ONLY_BLOCK_MESSAGE } from "../../local-only-policy.js";
+import { refuseCloudModelSend } from "../../session/private-session.js";
 
 const logger = createLogger("voice.tier4.edge-tts");
 
@@ -83,6 +84,7 @@ export async function createEdgeTtsProvider(
   cb: Tier4Callbacks,
 ): Promise<Tier4StreamingTTS> {
   if (isLocalOnlyMode()) throw new Error(LOCAL_ONLY_BLOCK_MESSAGE);
+  refuseCloudModelSend("Text-to-speech", { provider: "microsoft-edge-tts" });
   // msedge-tts only accepts the short-name format (e.g. "en-US-AriaNeural")
   // and infers the locale via /\w{2}-\w{2}/ on the voice string. If a caller
   // hands us a long-name browser voice ("Microsoft Zira - English (United

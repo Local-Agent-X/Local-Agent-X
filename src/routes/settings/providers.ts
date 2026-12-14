@@ -11,6 +11,7 @@ import { isLocalOnlyMode, localProviderDecision } from "../../local-only-policy.
 import { CATALOG_PROVIDERS, catalogStale, pickerModelsFor, refreshProviderCatalog } from "../../providers/model-catalog.js";
 import { handleLocalRuntimesRoutes, modelsWithCertification } from "./local-runtimes.js";
 import { chatModelChoice, handleDefaultModelRoute, handleSessionModelRoute } from "./session-model.js";
+import { isPrivateSession } from "../../session/private-session.js";
 
 export const handleProvidersRoutes: RouteHandler = async (method, url, req, res, ctx, _role) => {
   const json = (status: number, data: unknown) => jsonResponse(res, status, data, req);
@@ -33,7 +34,9 @@ export const handleProvidersRoutes: RouteHandler = async (method, url, req, res,
           certification: { status: "verified" | "unverified" } }>;
       }>;
     }> = [];
-    const localOnly = isLocalOnlyMode();
+    // A private chat's picker lists what a local-only one does: models on this
+    // machine (session/private-session.ts).
+    const localOnly = isLocalOnlyMode() || isPrivateSession(url.searchParams.get("session"));
     const hasOpenAIOAuth = !localOnly && hasCreds("codex");
     // The anthropic adapter counts BOTH our setup-token store (~/.lax) and the
     // CLI's own credential file (~/.claude) — the paste-the-code sign-in writes
@@ -176,7 +179,7 @@ export const handleProvidersRoutes: RouteHandler = async (method, url, req, res,
     // localSettling: the local sweep has not judged every endpoint yet (first
     // boot sweep pending, or its probes were starved), so a missing "local"
     // entry is not an answer — the picker asks again (chat-status-bar.js).
-    json(200, { providers, current: choice.current, default: choice.default, localOnlyMode: localOnly, localSettling: localRuntimesSettling() }); return true;
+    json(200, { providers, current: choice.current, default: choice.default, localOnlyMode: localOnly, privateSession: isPrivateSession(url.searchParams.get("session")), localSettling: localRuntimesSettling() }); return true;
   }
 
   // Switch provider

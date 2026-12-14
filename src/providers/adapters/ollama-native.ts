@@ -35,6 +35,7 @@ import { observeChatResidency, type ReplyDecode } from "../../local-runtimes/con
 import { MODEL_KEEP_ALIVE } from "../../local-runtimes/residency.js";
 import { createLogger } from "../../logger.js";
 import { providerErrorFields, providerErrorFieldsOf } from "../../provider-error.js";
+import { refuseCloudModelSend } from "../../session/private-session.js";
 
 const logger = createLogger("providers.adapters.ollama-native");
 
@@ -112,6 +113,7 @@ export class OllamaNativeAdapter extends BaseAdapter {
       includeFormat,
       keepAlive: MODEL_KEEP_ALIVE,
     });
+    refuseCloudModelSend("The chat model", { provider: "ollama", baseUrl: root, model: req.model });
     const post = (body: Record<string, unknown>) => fetch(`${root}/api/chat`, {
       method: "POST",
       redirect: "manual",

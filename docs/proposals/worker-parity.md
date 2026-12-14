@@ -466,6 +466,16 @@ undo: reverting the mirror would not take the files back out.
       as it is. The private line also covers Ollama cloud models (they look
       local), a "local" endpoint on another machine, and work that resumes
       after a restart (the flag is kept with the session and the build).
+      Done 2026-12-14 (16a): a chat is made private from its status bar
+      ("Make private", one way) or `POST /api/providers/session-private`;
+      `session/private-session.ts` marks it, opens its scope around the
+      chat turn and every op the scheduler or execution worker runs for it,
+      marks the ops it starts, and every model send site refuses first
+      (`private-session-sends.test.ts` keeps the list, a new send site fails
+      it). Background jobs that read chats (dream, summaries, skill and
+      failure review) skip a private one; its end-of-turn memory write runs
+      on its local model. Cloud speech and image generation count as model
+      calls; web search, http and the browser do not.
     - Hybrid says plainly, at build start, what the boss sees: the spec,
       the plan, worker reports, changed code (chunk review) and screenshots
       (scenario judge).

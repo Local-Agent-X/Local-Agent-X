@@ -18,6 +18,8 @@ type Bar = {
   loadProviders: () => Promise<unknown>;
   laxGetSavedEffort: () => string;
   laxOnSessionModelChanged: (change: { sessionId: string }) => void;
+  laxMakeChatPrivate: () => Promise<void>;
+  updateStatusBar: (force?: boolean) => void;
 };
 
 const calls: Array<{ url: string; body?: unknown }> = [];
@@ -30,7 +32,7 @@ const apiFetch = vi.fn(async (url: string, init?: { body?: string }) => {
 function load(): Bar {
   return new Function(
     "esc", "laxResolveActiveProvider", "laxProviderLabel", "isProvidersComplete", "apiFetch",
-    `${source}\nreturn { laxSwitchModel, loadProviders, laxGetSavedEffort, laxOnSessionModelChanged };`,
+    `${source}\nreturn { laxSwitchModel, loadProviders, laxGetSavedEffort, laxOnSessionModelChanged, laxMakeChatPrivate, updateStatusBar };`,
   )((s: unknown) => String(s), () => null, (id: string) => id, () => true, apiFetch);
 }
 
@@ -75,5 +77,29 @@ describe("the model picker follows the chat on screen", () => {
     bar.laxOnSessionModelChanged({ sessionId: "chat-a" });
     await Promise.resolve();
     expect(calls.at(-1)?.url).toBe("/api/providers?session=chat-a");
+  });
+});
+
+// A private chat sends nothing to a cloud AI model (src/session/private-session.ts).
+describe("the private-chat chip", () => {
+  it("offers to make the open chat private, and posts it only once the user confirms", async () => {
+    await bar.loadProviders();
+    bar.updateStatusBar(true);
+    expect(document.getElementById("status-bar-dynamic")!.innerHTML).toContain("Make private");
+    window.confirm = () => false;
+    await bar.laxMakeChatPrivate();
+    expect(calls.some(c => c.url === "/api/providers/session-private")).toBe(false);
+    window.confirm = () => true;
+    await bar.laxMakeChatPrivate();
+    expect(calls.find(c => c.url === "/api/providers/session-private")).toEqual({ url: "/api/providers/session-private", body: { sessionId: "chat-a" } });
+  });
+
+  it("says the chat is private once it is", async () => {
+    providersBody = { ...providersBody, privateSession: true };
+    await bar.loadProviders();
+    bar.updateStatusBar(true);
+    const bar_ = document.getElementById("status-bar-dynamic")!.innerHTML;
+    expect(bar_).toContain("Private chat");
+    expect(bar_).not.toContain("Make private");
   });
 });

@@ -14,6 +14,7 @@ import type { WhisperTranscriber, WhisperProvider } from "../whisper-stream.js";
 import type { SttProviderConfig } from "./types.js";
 import { pcmToWav } from "./wav-encoder.js";
 import { isWhisperHallucination } from "./hallucination-filter.js";
+import { refuseCloudModelSend } from "../../session/private-session.js";
 
 const logger = createLogger("voice.stt.openai");
 
@@ -53,6 +54,7 @@ export function createOpenAITranscriber(cfg: SttProviderConfig = {}): WhisperTra
     const ctl = new AbortController();
     const timer = setTimeout(() => ctl.abort(), timeoutMs);
     try {
+      refuseCloudModelSend("Speech-to-text", { provider: "openai" });
       const res = await fetch(url, {
         method: "POST",
         headers: { Authorization: `Bearer ${apiKey}` },

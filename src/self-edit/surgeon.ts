@@ -27,6 +27,7 @@ import { buildSelfEditChildEnv } from "./child-env.js";
 import { runGenericSurgeon } from "./generic-surgeon.js";
 import { killProcessTree } from "../process-tree-kill.js";
 import { createLogger } from "../logger.js";
+import { refuseCloudModelSend } from "../session/private-session.js";
 
 const logger = createLogger("self-edit.surgeon");
 
@@ -154,6 +155,8 @@ export async function runSurgeon(cwd: string, prompt: string, signal?: AbortSign
       ? { exitCode: 0, stdout: r.output, stderr: "", label: spec.label, bin: "canonical-loop" }
       : { exitCode: 1, stdout: "", stderr: r.output, label: spec.label, bin: "canonical-loop" };
   }
+  // A coding CLI is a cloud model too (its provider's own sign-in).
+  refuseCloudModelSend("The self-edit coding CLI", { provider: spec.provider });
   return runCliSurgeon(spec, cwd, prompt, signal);
 }
 

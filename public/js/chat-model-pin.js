@@ -67,3 +67,42 @@ function laxOnSessionModelChanged(change) {
   _providersCacheTime = 0;
   try { refreshProviderPicker(); } catch {}
 }
+
+// ── Private chat ──
+// A private chat sends nothing to a cloud AI model, ever: its turns, its
+// workers and builds, and the side work on them run on a model on this
+// machine or stop and say why. Web search and the other tools still work.
+// One way: a chat that is private stays private (src/session/private-session.ts).
+
+/** The status bar's privacy chips: where the data lives, then the open
+ *  chat's private state (or the button that makes it private). */
+function laxPrivacyChips(data) {
+  const local = '<span class="status-item" title="All data stays on your machine. API calls go to your selected provider." style="cursor:help"><span class="status-icon">&#128274;</span> Local</span>';
+  return local + laxPrivateChatChip(data);
+}
+
+/** The private-chat chip: the state when private, else the button that
+ *  makes the chat on screen private. Empty with no chat open. */
+function laxPrivateChatChip(data) {
+  if (!laxChatId() || !data) return '';
+  if (data.privateSession) {
+    return '<span class="status-item" title="Private chat: nothing in it is sent to a cloud AI model. Web search and the other tools still work." style="cursor:help"><span class="status-icon">&#128737;</span> Private chat</span>';
+  }
+  return '<button type="button" class="status-item" onclick="laxMakeChatPrivate()" style="font:inherit;cursor:pointer;background:none;border:none" title="Keep this chat off cloud AI models for good">Make private</button>';
+}
+
+async function laxMakeChatPrivate() {
+  const sessionId = laxChatId();
+  if (!sessionId) return;
+  const ok = window.confirm('Make this chat private?\n\nNothing in it will be sent to a cloud AI model, ever: it runs on a model on this machine, or stops and says why. Web search and the other tools still work.\n\nThis cannot be undone for this chat.');
+  if (!ok) return;
+  const res = await apiFetch('/api/providers/session-private', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ sessionId }),
+  });
+  if (res && !res.ok) { window.alert('Could not make the chat private (' + res.status + ').'); return; }
+  _providersCacheTime = 0;
+  try { refreshProviderPicker(); } catch {}
+}
+window.laxMakeChatPrivate = laxMakeChatPrivate;

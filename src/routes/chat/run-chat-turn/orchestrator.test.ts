@@ -62,7 +62,7 @@ const { installEventWiring, runCanonicalChat } = vi.hoisted(() => ({
 vi.mock("./event-wiring.js", () => ({ installEventWiring }));
 vi.mock("./canonical-run.js", () => ({ runCanonicalChat }));
 
-import { runChatTurn } from "./orchestrator.js";
+import { runChatTurn } from "../run-chat-turn.js";
 import { answeredOutsideTurn, expandSlash } from "./slash-interceptors.js";
 import { preparePerTurnRequest } from "./prepare-and-route.js";
 import { routeMessage } from "../../../routing/index.js";

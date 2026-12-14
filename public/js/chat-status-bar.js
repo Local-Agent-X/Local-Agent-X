@@ -324,7 +324,7 @@ function updateStatusBar(force) {
     ${devModeBadge}
     ${tierBadge}
     ${tokenInfo ? `<span class="status-item"><span class="status-icon">&#9998;</span> ${tokenInfo}</span>` : ''}
-    <span class="status-item" title="All data stays on your machine. API calls go to your selected provider." style="cursor:help"><span class="status-icon">&#128274;</span> Local</span>
+    ${laxPrivacyChips(data)}
   `;
 
   // Voice + speed live in the speaker-icon popover. Only rebuild while it's

@@ -27,6 +27,7 @@ import { transitionOp, IllegalTransitionError, registerTerminalObserver } from "
 import { createLogger } from "../logger.js";
 import { recoverRejectedExecutionLaunch } from "./execution-launch-recovery.js";
 import { DependencySchedulerCoordinator } from "./dependency-scheduler.js";
+import { isPrivateSession, markSessionPrivate, privateSessionInScope, runForSession } from "../session/private-session.js";
 
 const logger = createLogger("canonical-loop.scheduler");
 
@@ -176,7 +177,11 @@ export function scheduleQueuedRetry(opId: string, lane: CanonicalLane, delayMs: 
 export function enqueueOp(opId: string, lane: CanonicalLane): void {
   if (active.has(opId) || launching.has(opId)) return;
   if (queue.find(q => q.opId === opId)) return;
-  const notBefore = readOp(opId)?.canonical?.retryNotBefore;
+  const queued = readOp(opId);
+  // Work a private chat starts (a worker, a build's op) is private too, and
+  // stays so after a restart (session/private-session.ts).
+  if (privateSessionInScope() && queued?.sessionId && !isPrivateSession(queued.sessionId)) markSessionPrivate(queued.sessionId);
+  const notBefore = queued?.canonical?.retryNotBefore;
   const delay = notBefore ? Date.parse(notBefore) - Date.now() : 0;
   if (Number.isFinite(delay) && delay > 0) {
     scheduleQueuedRetry(opId, lane, delay);
@@ -283,7 +288,7 @@ export function pumpScheduler(): void {
         activeLocks.set(op.id, reserveOpResources(op, [...op.resourceLocks], pumpScheduler));
       }
       queue.splice(i, 1);
-      void launch(op, factory, backend, placement, reservation);
+      void runForSession(op.sessionId, () => launch(op, factory, backend, placement, reservation));
     }
   } finally {
     pumping = false;

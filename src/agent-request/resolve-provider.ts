@@ -10,6 +10,7 @@ import { resolveCredential } from "../auth/resolve.js";
 import type { CredentialResolution, CredentialSource } from "../auth/auth-provider.js";
 import { createLogger } from "../logger.js";
 import { isLocalOnlyMode, localProviderDecision } from "../local-only-policy.js";
+import { PrivateSessionRefusal, privateSessionInScope } from "../session/private-session.js";
 
 const logger = createLogger("agent-request.resolve-provider");
 
@@ -32,6 +33,26 @@ export interface ProviderSwitch {
   from: ProviderId;
   to: ProviderId;
   reason: "credential-unavailable" | "local-only";
+}
+
+/** A private chat (or work it started) runs on a model on this machine or
+ *  not at all: no reroute to a cloud provider (session/private-session.ts). */
+function refuseCloudProviderForPrivateChat(requested: ProviderId | ""): void {
+  if (privateSessionInScope() && requested !== "local" && requested !== "custom") {
+    throw new PrivateSessionRefusal("This chat's model", { provider: requested || "the default provider" });
+  }
+}
+
+/** Strict local-only mode: the requested provider when it is allowed there,
+ *  else Ollama on loopback, else an error. */
+function localOnlyProvider(requested: ProviderId | "", config: LAXConfig): ProviderId {
+  const customBaseUrl = getSetting<string>("customBaseUrl") || undefined;
+  const requestedAllowed = requested ? localProviderDecision(requested, config, customBaseUrl).allowed : false;
+  const provider: ProviderId = requestedAllowed && requested ? requested : "local";
+  if (!localProviderDecision(provider, config, customBaseUrl).allowed) {
+    throw new Error("Strict local-only mode requires Ollama on a loopback URL or a loopback custom provider.");
+  }
+  return provider;
 }
 
 export async function resolveProvider(
@@ -86,15 +107,9 @@ export async function resolveProvider(
     (providerOverride && isProviderId(providerOverride)) ? providerOverride
       : isProviderId(savedProvider) ? savedProvider
         : "";
+  refuseCloudProviderForPrivateChat(requestedProvider);
   if (isLocalOnlyMode(config)) {
-    const customBaseUrl = getSetting<string>("customBaseUrl") || undefined;
-    const requestedAllowed = requestedProvider
-      ? localProviderDecision(requestedProvider, config, customBaseUrl).allowed
-      : false;
-    provider = requestedAllowed ? requestedProvider : "local";
-    if (!localProviderDecision(provider, config, customBaseUrl).allowed) {
-      throw new Error("Strict local-only mode requires Ollama on a loopback URL or a loopback custom provider.");
-    }
+    provider = localOnlyProvider(requestedProvider, config);
     if (provider !== requestedProvider) {
       providerWasOverridden = true;
       saved.model = "";

@@ -22,6 +22,7 @@ import { join } from "node:path";
 import { extractSessionPairs, type ConversationMessage } from "./chunking.js";
 import { readSessionLogRows, sessionLogMeta } from "./session-log-rows.js";
 import { isSyntheticSessionId } from "./synthetic-sessions.js";
+import { isPrivateSession } from "../session/private-session.js";
 
 export interface SessionReviewMark {
   /** The session file's mtime when it was read. */
@@ -119,6 +120,8 @@ export function readUnreviewedSessions(dir: string, marks: ReviewMarks, limit: n
     if (out.length >= limit) break;
     const fullPath = join(dir, file);
     const sessionId = file.replace(/\.jsonl$/, "");
+    // A dream reads many chats in one model call: a private chat is never in it.
+    if (isPrivateSession(sessionId)) continue;
     const messages = extractSessionPairs(fullPath);
     if (messages.length < 2) continue;
     const { earlier, fresh } = splitUnreviewed(marks.sessions[sessionId], messages);

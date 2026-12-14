@@ -18,6 +18,7 @@ import { imageEngineSetting, sessionImageEngine, type ImageEngine } from "./imag
 import { paidMediaApisAllowed, paidMediaOffMessage } from "./paid-media.js";
 import { EgressRedirectBlocked, egressBlockedResult } from "../web-egress.js";
 import { ok, err } from "../result-helpers.js";
+import { refuseCloudModelSend } from "../../session/private-session.js";
 
 /** A media call that threw, as the tool's result. Strict web access refusing
  *  a host (the provider API, or the host it hands the file back from) is the
@@ -83,6 +84,7 @@ type MediaCredential = { apiKey: string; paid: boolean };
  *  sign-in is not paid per use, an API key from the store, env or config is. */
 async function mediaCredential(provider: string): Promise<MediaCredential | null> {
   if (provider !== "xai" && provider !== "openai" && provider !== "codex") return null;
+  refuseCloudModelSend("Image and video generation", { provider });
   const resolved = await resolveCredential(provider);
   if (!resolved?.credential) return null;
   return { apiKey: resolved.credential, paid: isBillableSource(resolved.source) };

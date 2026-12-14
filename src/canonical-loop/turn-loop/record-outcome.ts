@@ -28,6 +28,7 @@ import { boostNudgePriority } from "../../memory/curate-nudge.js";
 import { holdsCallerWrittenText } from "../../memory/synthetic-sessions.js";
 import { getRuntimeConfig } from "../../config.js";
 import { createLogger } from "../../logger.js";
+import { isPrivateSession } from "../../session/private-session.js";
 
 const logger = createLogger("canonical-loop.turn-loop.record-outcome");
 
@@ -177,6 +178,9 @@ function runSkillReviewTrigger(opId: string, sessionId: string, turnIdx: number)
     // main-model review fork per such message.
     boostNudgePriority(sessionId, "long-task-completed");
 
+    // The review runs on the default model, outside the chat: a private chat's
+    // turns never go to it (session/private-session.ts).
+    if (isPrivateSession(sessionId)) return;
     const result = requestSkillReview({ sessionId, opId, toolSequence });
     if (!result.queued) logger.debug(`[skill-review] not queued for ${opId}: ${result.reason}`);
   } catch (e) {

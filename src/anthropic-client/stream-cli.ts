@@ -28,6 +28,7 @@ import {
   processLeftoverBuffer,
   buildDoneEvent,
 } from "./stream-cli/stream-parse.js";
+import { refuseCloudModelSend } from "../session/private-session.js";
 
 export {
   serializePriorTurns,
@@ -45,6 +46,7 @@ const logger = createLogger("anthropic-client.stream-cli");
  */
 export async function* streamViaCliWithTools(options: StreamOptions): AsyncGenerator<StreamEvent> {
   const { model, messages, systemPrompt, tools } = options;
+  refuseCloudModelSend("The chat model", { provider: "anthropic", model });
 
   // Warm-pool fast path: long-lived CLI process per (model, permissionMode,
   // sessionId). Validated by a throwaway spike (Jun 2026) — drops

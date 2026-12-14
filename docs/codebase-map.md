@@ -13,7 +13,7 @@ code lines (comments and blank lines are free; tiers, not raw counts, so trivial
 *Oversized*: non-test files over 350 code lines and functions (`file#function`) over 100 of
 their own — the source-hygiene caps; each is held at its size in `.code-size-ratchet`.
 
-**Totals:** 84 top-level dirs · 84 live · 0 with no live importer · 2534 non-test source files · 49 oversized · 303 nearing the size cap.
+**Totals:** 84 top-level dirs · 84 live · 0 with no live importer · 2535 non-test source files · 49 oversized · 305 nearing the size cap.
 
 ## Live directories (by how wired-in they are)
 
@@ -22,7 +22,7 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/ops/` | 240 | 37 | XL | 1 |
 | `src/security/` | 206 | 70 | XL | 2 |
 | `src/tools/` | 193 | 287 | XL | 5 |
-| `src/session/` | 141 | 21 | L |  |
+| `src/session/` | 170 | 22 | L |  |
 | `src/tool-execution/` | 139 | 99 | XL | 2 |
 | `src/canonical-loop/` | 110 | 331 | XL | 6 |
 | `src/workspace/` | 109 | 4 | M |  |
@@ -385,6 +385,7 @@ job. Comments are free: never cut them to fit.
 - `src/canonical-loop/process-relay-journal.ts` — 280+ code lines (cap 350)
 - `src/memory/index-facts-mutate.ts` — 280+ code lines (cap 350)
 - `src/protocols/builder.ts` — 280+ code lines (cap 350)
+- `src/providers/adapters/openai-http.ts` — 280+ code lines (cap 350)
 - `src/screen-stream/session.ts` — 280+ code lines (cap 350)
 - `src/server/bootstrap-services.ts` — 280+ code lines (cap 350)
 - `src/test-suite.ts` — 280+ code lines (cap 350)
@@ -518,6 +519,7 @@ job. Comments are free: never cut them to fit.
 - `src/codex-message-convert.ts#convertMessagesToInput` — 70+ own code lines (cap 100)
 - `src/cognition/milestone-celebrations.ts#buildMilestoneDefs` — 70+ own code lines (cap 100)
 - `src/cron/tools.ts#createCronTools` — 70+ own code lines (cap 100)
+- `src/llm-dispatch/hosted.ts#callOpenAICompatible` — 70+ own code lines (cap 100)
 - `src/local-runtimes/context-sizing-adapt.ts#observeChatResidency` — 70+ own code lines (cap 100)
 - `src/memory/auto-search-context.ts#autoSearchContext` — 70+ own code lines (cap 100)
 - `src/memory/dream.ts#buildDreamPromptForBatch` — 70+ own code lines (cap 100)
@@ -585,9 +587,9 @@ job. Comments are free: never cut them to fit.
 - `src/cognition/unspoken-detector.ts#UnspokenDetector.detectBehaviorChange` — 60+ own code lines (cap 100)
 - `src/context/prompt-degradation.ts#applyCapabilityAwarePromptDegradation` — 60+ own code lines (cap 100)
 - `src/demo-recorder.ts#DemoRecorder.toMarkdown` — 60+ own code lines (cap 100)
-- `src/llm-dispatch/hosted.ts#callOpenAICompatible` — 60+ own code lines (cap 100)
 - `src/mcp-bridge.ts#handleRequest` — 60+ own code lines (cap 100)
 - `src/mcp-client/integrity.ts#verifyOrTrust` — 60+ own code lines (cap 100)
+- `src/memory/end-of-turn-write.ts#runEndOfTurnMemoryWrite` — 60+ own code lines (cap 100)
 - `src/memory/index-search/post-process.ts#postProcess` — 60+ own code lines (cap 100)
 - `src/memory/index-search/vector-search-worker.ts#scanChunks` — 60+ own code lines (cap 100)
 - `src/memory/index-sync.ts#syncIndex` — 60+ own code lines (cap 100)

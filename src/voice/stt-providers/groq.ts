@@ -14,6 +14,7 @@ import type { WhisperTranscriber, WhisperProvider } from "../whisper-stream.js";
 import type { SttProviderConfig } from "./types.js";
 import { pcmToWav } from "./wav-encoder.js";
 import { isWhisperHallucination } from "./hallucination-filter.js";
+import { refuseCloudModelSend } from "../../session/private-session.js";
 
 const logger = createLogger("voice.stt.groq");
 
@@ -51,6 +52,7 @@ export function createGroqTranscriber(cfg: SttProviderConfig = {}): WhisperTrans
     const ctl = new AbortController();
     const timer = setTimeout(() => ctl.abort(), timeoutMs);
     try {
+      refuseCloudModelSend("Speech-to-text", { provider: "groq" });
       const res = await fetch(url, {
         method: "POST",
         headers: { Authorization: `Bearer ${apiKey}` },

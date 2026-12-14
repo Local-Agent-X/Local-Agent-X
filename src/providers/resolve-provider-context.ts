@@ -42,6 +42,8 @@ import { createLogger } from "../logger.js";
 import { PROVIDER_IDS, type ProviderId } from "./provider-ids.js";
 import { PROVIDERS } from "./registry.js";
 import { rerouteToCredentialedProvider } from "./credential-reroute.js";
+import { privateSessionInScope } from "../session/private-session.js";
+import { sessionModelPins } from "../session/model-pin.js";
 
 const logger = createLogger("providers.resolve-provider-context");
 
@@ -72,6 +74,14 @@ export async function resolveProviderContext(): Promise<ProviderContext | null> 
   const s = loadSettings() as { provider?: string; model?: string };
   if (s.provider) provider = String(s.provider).toLowerCase();
   if (s.model) model = String(s.model);
+  // A private chat's side work runs on the chat's own model, and only when
+  // that is on this machine: no fallback to a cloud one (session/private-session.ts).
+  const privateId = privateSessionInScope();
+  if (privateId) {
+    const pin = sessionModelPins().get(privateId);
+    if (pin) { provider = pin.provider; model = pin.model; }
+    if (provider !== "ollama" && provider !== "local") return null;
+  }
 
   let apiKey = "";
   try {

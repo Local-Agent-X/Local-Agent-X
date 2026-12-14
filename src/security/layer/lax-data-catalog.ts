@@ -60,6 +60,8 @@ export const LAX_DATA_CATALOG: readonly LaxDataEntry[] = [
   ...at("blocked", "holds the app's runtime configuration, including its own access token", "config.json"),
   ...at("blocked", "decides which tools the agent may use", "tool-policy.json"),
   ...at("blocked", "decides which websites the agent may reach and which local ports it may use", "security.json"),
+  // Removing a mark would let a private chat's work reach a cloud model.
+  ...at("blocked", "marks which chats are private, so nothing in them is sent to a cloud AI model", "private-sessions"),
   ...at("blocked", "lists the websites the agent may send data to", "egress-allowlist.json"),
   ...at("blocked", "decides how much the agent may do without asking you", "autonomy-profile.json"),
   ...at("blocked", "records your opt-in to manual diagnostic reports", "manual-reports.json"),

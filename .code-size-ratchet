@@ -9,7 +9,7 @@ public/js/chat-status-bar.js#updateStatusBar 114
 public/js/chat-stream-reducer.js#window._chatStreamReduce 165
 public/js/chat-voice-mic.js#startVoiceMode 139
 public/js/chat-voice-ws-handler.js#handleVoiceWsMessage 158
-src/agent-request/resolve-provider.ts#resolveProvider 109
+src/agent-request/resolve-provider.ts#resolveProvider 103
 src/agent-store/template-defaults.ts#builtInTemplateDefaults 141
 src/anthropic-client/stream-api.ts#streamViaAPI 137
 src/app-renderer/client-script.ts#renderClientScript 137
@@ -30,7 +30,7 @@ src/mcp-client/manifest.ts#assessMcpManifest 118
 src/memory/index-schema-migrations.ts#db.transaction:callback 259
 src/ops/tools/op-submit-async.ts#opSubmitAsyncTool.execute 114
 src/plugin-system.ts#PluginManager.loadPluginAtPath 122
-src/providers/adapters/openai-http.ts#OpenAIHttpAdapter.stream 137
+src/providers/adapters/openai-http.ts#OpenAIHttpAdapter.stream 136
 src/routes/apps.ts#handleAppRoutes 208
 src/routes/bridges/auth/anthropic.ts#handleAnthropicAuthRoutes 103
 src/routes/bridges/auth/xai.ts#handleXaiAuthRoutes 110

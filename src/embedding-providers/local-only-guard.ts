@@ -1,4 +1,5 @@
 import { isLocalOnlyMode } from "../local-only-policy.js";
+import { privateSessionInScope } from "../session/private-session.js";
 import { emptyVector } from "./helpers.js";
 import type { ExtendedEmbeddingProvider } from "./types.js";
 
@@ -19,16 +20,22 @@ export class LocalOnlyEmbeddingGuard implements ExtendedEmbeddingProvider {
 
   get onBox(): boolean | undefined { return this.inner.onBox; }
 
+  /** Strict local-only mode, or a private chat's work on a provider that is
+   *  not on this machine (session/private-session.ts): no text leaves. */
+  private blocked(): boolean {
+    return isLocalOnlyMode() || (!!privateSessionInScope() && this.inner.onBox !== true);
+  }
+
   embed(text: string): Promise<number[]> {
-    return isLocalOnlyMode() ? Promise.resolve(emptyVector(this.dimensions)) : this.inner.embed(text);
+    return this.blocked() ? Promise.resolve(emptyVector(this.dimensions)) : this.inner.embed(text);
   }
 
   embedQuery(text: string): Promise<number[]> {
-    return isLocalOnlyMode() ? Promise.resolve(emptyVector(this.dimensions)) : this.inner.embedQuery(text);
+    return this.blocked() ? Promise.resolve(emptyVector(this.dimensions)) : this.inner.embedQuery(text);
   }
 
   embedBatch(texts: string[]): Promise<number[][]> {
-    return isLocalOnlyMode()
+    return this.blocked()
       ? Promise.resolve(texts.map(() => emptyVector(this.dimensions)))
       : this.inner.embedBatch(texts);
   }

@@ -43,6 +43,7 @@ import { DEFAULT_REVIEW_TIMEOUT_MS, forkReply, reviewFailure, runReviewFork, typ
 import {
   FAILURE_REVIEW_SESSION_PREFIX, FAILURE_REVIEW_SYSTEM_PROMPT, buildFailureReviewMessage, parseFailureVerdict,
 } from "./failure-review-prompt.js";
+import { isPrivateSession } from "../../session/private-session.js";
 
 const logger = createLogger("server.background-jobs.failure-review");
 
@@ -155,7 +156,8 @@ function requireRecovery(verdict: ReviewVerdict, evidence: readonly FailureEvide
 /** Review one recurring failure. Null when its runs no longer hold the calls. */
 async function reviewPattern(pattern: FailurePattern, d: FailureReviewDeps, now: number): Promise<KnownFailure | null> {
   const evidenceFor = d.evidenceFor ?? renderFailureEvidence;
-  const evidence = pattern.samples.slice(0, MAX_SAMPLES)
+  // A private chat's calls are never shown to the reviewing model.
+  const evidence = pattern.samples.filter((s) => !isPrivateSession(s.sessionId)).slice(0, MAX_SAMPLES)
     .map((s) => (s.toolCallId ? evidenceFor(s.opId, s.toolCallId) : null))
     .filter((e): e is FailureEvidence => e !== null);
   if (evidence.length === 0) return null;

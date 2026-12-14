@@ -26,6 +26,7 @@ import type { ProcessRelayNotice } from "./process-relay-contract.js";
 import { setProcessRelayOutputWriter } from "./process-relay-output.js";
 import { rehydrateRecoveredRuntime, resolveAdapterFactory } from "./runtime.js";
 import { runWorker } from "./worker.js";
+import { runForSession } from "../session/private-session.js";
 
 export class ExecutionWorkerIdentityError extends Error {}
 
@@ -111,8 +112,10 @@ export async function runClaimedExecutionWorker(
     rehydrateRecoveredRuntime(op);
     const factory = resolveAdapterFactory(op);
     if (!factory) throw new Error("execution adapter is unavailable");
-    const adapter = await factory();
-    await runWorker(op, adapter).done;
+    await runForSession(op.sessionId, async () => {
+      const adapter = await factory();
+      await runWorker(op, adapter).done;
+    });
     if (ownershipLost || !removeProcessExecutionClaim(expected)) {
       throw new ExecutionWorkerIdentityError("execution ownership was lost before completion");
     }

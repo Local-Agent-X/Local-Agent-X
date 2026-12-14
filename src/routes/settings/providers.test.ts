@@ -297,6 +297,27 @@ describe("each chat keeps its own model (ADR 0007 §8)", () => {
     expect(a.body.current).toMatchObject({ provider: "xai", model: PROVIDERS.xai.defaultModel });
   });
 
+  // A private chat sends nothing to a cloud AI model (session/private-session.ts).
+  it("makes a chat private for good, tells every tab, and its picker then offers local models only", async () => {
+    settingsBag = { provider: "anthropic", model: "claude-opus-5-5" };
+    const made = await request("POST", "/api/providers/session-private", store(), { sessionId: "chat-p" });
+    expect(made).toMatchObject({ status: 200, body: { sessionId: "chat-p", private: true } });
+    expect(broadcasts.at(-1)).toEqual({ type: "settings_changed", settings: { sessionPrivate: { sessionId: "chat-p", private: true } } });
+    const view = await request("GET", "/api/providers?session=chat-p", store());
+    expect(view.body.privateSession).toBe(true);
+    expect(view.body.localOnlyMode).toBe(true);
+    const other = await request("GET", "/api/providers?session=chat-q", store());
+    expect(other.body.privateSession).toBe(false);
+  });
+
+  it("refuses a cloud model for a private chat and takes a local one", async () => {
+    await request("POST", "/api/providers/session-private", store(), { sessionId: "chat-p" });
+    const cloud = await request("POST", "/api/providers/session-model", store(), { sessionId: "chat-p", provider: "xai", model: "grok-4.3" });
+    expect(cloud).toMatchObject({ status: 403, body: { code: "PRIVATE_SESSION" } });
+    const local = await request("POST", "/api/providers/session-model", store(), { sessionId: "chat-p", provider: "local", model: "qwen3.8:27b" });
+    expect(local.status).toBe(200);
+  });
+
   it("refuses an unknown provider, a bad effort and a path-shaped session id", async () => {
     expect((await request("POST", "/api/providers/session-model", store(), { sessionId: "chat-a", provider: "nope" })).status).toBe(400);
     expect((await request("POST", "/api/providers/session-model", store(), { sessionId: "chat-a", provider: "xai", effort: "huge" })).status).toBe(400);

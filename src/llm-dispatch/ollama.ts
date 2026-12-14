@@ -11,6 +11,7 @@ import { getRuntimeConfig } from "../config.js";
 import { getLocalRuntimes } from "../local-runtimes/index.js";
 import { dispatchNumCtx, MODEL_KEEP_ALIVE } from "../local-runtimes/residency.js";
 import { readLiveStream, type StreamLiveness } from "./stream-liveness.js";
+import { refuseCloudModelSend } from "../session/private-session.js";
 
 // Same channel name as llm-dispatch.ts: these lines were emitted under
 // "[llm-dispatch]" before the split and callers grep for them.
@@ -92,6 +93,7 @@ export async function callOllama(
       base, model, localModelSizeBytes(model), Math.min(2_000, Math.max(250, Math.floor(timeoutMs / 4))),
       exactBaseUrl ? "manual" : undefined,
     );
+    refuseCloudModelSend("Side work", { provider: "ollama", baseUrl: base, model });
     const live = liveness ? new AbortController() : undefined;
     const res = await fetch(`${base}/api/generate`, {
       method: "POST",

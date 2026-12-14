@@ -2,6 +2,7 @@ import { createLogger } from "../logger.js";
 import { connectTimeout } from "../providers/connect-timeout.js";
 import { ProviderHttpError, providerErrorFields } from "../provider-error.js";
 import { recordProviderUsage } from "../providers/usage-windows.js";
+import { refuseCloudModelSend } from "../session/private-session.js";
 
 const logger = createLogger("codex-client.fetch");
 
@@ -15,6 +16,7 @@ export interface FetchOnceInput {
 export async function fetchCodexOnce(input: FetchOnceInput): Promise<Response> {
   const { url, headers, body, signal } = input;
   if (signal?.aborted) throw new Error("Provider request aborted before dispatch");
+  refuseCloudModelSend("The chat model", { provider: "codex", baseUrl: url, model: String(body.model ?? "") });
 
   const conn = connectTimeout(120_000, signal, "Provider");
   try {

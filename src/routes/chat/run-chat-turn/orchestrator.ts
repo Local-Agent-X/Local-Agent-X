@@ -182,7 +182,9 @@ async function stampSessionProject(sessionId: string, projectId: RunChatTurnArgs
   }
 }
 
-export async function runChatTurn(args: RunChatTurnArgs): Promise<void> {
+/** The turn itself; callers go through run-chat-turn.ts, which runs it as
+ *  its session's work (a private chat's turn sends nothing to the cloud). */
+async function runChatTurn(args: RunChatTurnArgs): Promise<void> {
   const { sessionId, attachments, projectId, ctx, requestRole, sseSink } = args;
   const channel = args.channel ?? "web";
   let message = args.message;
@@ -461,3 +463,5 @@ export async function runChatTurn(args: RunChatTurnArgs): Promise<void> {
     }
   }
 }
+
+export { runChatTurn as runChatTurnBody };

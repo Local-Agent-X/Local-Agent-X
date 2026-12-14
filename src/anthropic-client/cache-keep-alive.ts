@@ -29,6 +29,7 @@ import { trackUsage } from "../cost-tracker.js";
 import { recordProviderUsage } from "../providers/usage-windows.js";
 import { createLogger } from "../logger.js";
 import type { StreamOptions } from "./types.js";
+import { isPrivateSession } from "../session/private-session.js";
 
 const logger = createLogger("anthropic-client.cache-keep-alive");
 
@@ -138,6 +139,7 @@ async function headersFor(t: KeepAliveTarget): Promise<Record<string, string> | 
 async function fire(p: Pending): Promise<void> {
   const { sessionId } = p.target;
   if (pending.get(sessionId) !== p) return;
+  if (isPrivateSession(sessionId)) return stop(p, "the chat is private");
   p.left -= 1;
   const startedAt = Date.now();
   try {

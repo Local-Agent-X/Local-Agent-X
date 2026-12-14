@@ -20,6 +20,7 @@ import { toGeminiTools } from "../../providers/shared/tool-shape.js";
 import { PROVIDER_SEARCH_TOOL, searchesOnProvider, withoutLaxSearch } from "../../providers/provider-web-search.js";
 import { imagesToOpenAIParts } from "./images-to-openai-parts.js";
 import { providerErrorFields, providerErrorFieldsOf } from "../../provider-error.js";
+import { refuseCloudModelSend } from "../../session/private-session.js";
 
 /** Google Search grounding: Gemini's own web search (providers/provider-web-search.ts),
  *  sent beside the function declarations. A grounded reply says so in its
@@ -205,6 +206,7 @@ let synthId = 0;
 export function defaultGeminiNativeTransport(): GeminiNativeTransport {
   return {
     async *stream(req: GeminiNativeRequest): AsyncIterable<GeminiTransportEvent> {
+      refuseCloudModelSend("The chat model", { provider: "gemini", model: req.model });
       const url = `${GEMINI_BASE}/${encodeURIComponent(req.model)}:streamGenerateContent?alt=sse&key=${encodeURIComponent(req.apiKey)}`;
       let res: Response;
       try {

@@ -17,6 +17,7 @@
 import WebSocket from "ws";
 
 import { createLogger } from "../../logger.js";
+import { refuseCloudModelSend } from "../../session/private-session.js";
 const logger = createLogger("voice.realtime");
 
 const REALTIME_URL = "wss://api.openai.com/v1/realtime";
@@ -158,6 +159,7 @@ export function createRealtimeClient(
 
   function connect(): void {
     logger.info(`[realtime-client] connecting model=${model} voice=${voice}`);
+    refuseCloudModelSend("The realtime voice model", { provider: "openai" });
     ws = new WebSocket(url, {
       headers: {
         Authorization: `Bearer ${opts.apiKey}`,

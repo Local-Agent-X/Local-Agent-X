@@ -20,6 +20,7 @@ function refreshChangedPanels(msg) {
   if (msg.settings.mailboxes && window.laxMailboxes) window.laxMailboxes.refresh();
   // One chat's own model changed (chat-model-pin.js): redraw if it is on screen.
   if (msg.settings.sessionModel && typeof laxOnSessionModelChanged === 'function') laxOnSessionModelChanged(msg.settings.sessionModel);
+  if (msg.settings.sessionPrivate && typeof laxOnSessionModelChanged === 'function') laxOnSessionModelChanged(msg.settings.sessionPrivate);
   // A background program was stopped from the Overview (another tab): its list re-reads (side-overview.js).
   if (msg.settings.processes && window.laxOverview) window.laxOverview.refresh();
 }

@@ -27,6 +27,7 @@ import {
   isMaxTokensRejection,
   isStreamOptionsRejection,
 } from "./openai-param-rejections.js";
+import { refuseCloudModelSend } from "../../session/private-session.js";
 
 const logger = createLogger("providers.adapters.openai-http");
 
@@ -38,6 +39,15 @@ export function strictFetchFor(baseURL: string | undefined): ClientOptions["fetc
     headers.delete("content-length");
     return fetch(input as Parameters<typeof fetch>[0], { ...request, headers, redirect: "manual" });
   }) as unknown as NonNullable<ClientOptions["fetch"]>;
+}
+
+/** The SDK client for one request, refused first when a private chat's work
+ *  would reach a model off this machine (session/private-session.ts). No
+ *  baseURL is the SDK's own default, api.openai.com. */
+function clientFor(req: ProviderRequest): OpenAI {
+  refuseCloudModelSend("The chat model", { provider: req.baseURL && isLoopbackUrl(req.baseURL) ? "local" : "an OpenAI-compatible service", baseUrl: req.baseURL, model: req.model });
+  const strictFetch = strictFetchFor(req.baseURL);
+  return new OpenAI({ apiKey: req.apiKey, baseURL: req.baseURL, defaultHeaders: cacheRoutingHeaders(req.baseURL, req.sessionId), ...CLIENT_RETRY, ...(strictFetch ? { fetch: strictFetch } : {}) });
 }
 
 /**
@@ -94,8 +104,7 @@ export class OpenAIHttpAdapter extends BaseAdapter {
     // A Grok step that searches on Grok's own search: xAI runs it only on its
     // Responses API (xai-responses.ts).
     if (searchesOnXai(req)) { yield* xaiResponsesStream(req); return; }
-    const strictFetch = strictFetchFor(req.baseURL);
-    const client = new OpenAI({ apiKey: req.apiKey, baseURL: req.baseURL, defaultHeaders: cacheRoutingHeaders(req.baseURL, req.sessionId), ...CLIENT_RETRY, ...(strictFetch ? { fetch: strictFetch } : {}) });
+    const client = clientFor(req);
     const useTools = !hasNoToolSupport(req.baseURL, req.model);
     // Whether to send reasoning_effort, and with what value — one decision,
     // in openai-param-support.ts. Includes "none" (thinking off) for the

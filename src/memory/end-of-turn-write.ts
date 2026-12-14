@@ -35,6 +35,7 @@ import { writeMemorySafely, appendProfileOverflow, MemoryWriteBlocked, MAX_PROFI
 import { withProfileWrite } from "./profile-write-queue.js";
 import { PROMOTION_SOURCE, unattendedPromotionBlocker, mintCleanSelfPromotion } from "./end-of-turn-promotion.js";
 import type { MemoryIndex } from "./index-core.js";
+import { isPrivateSession, privateSessionInScope, runForSession } from "../session/private-session.js";
 
 const logger = createLogger("memory.end-of-turn-write");
 
@@ -98,6 +99,9 @@ export type EndOfTurnWriteOutcome = "completed" | "unavailable";
  */
 export async function runEndOfTurnMemoryWrite(ctx: EndOfTurnContext): Promise<EndOfTurnWriteOutcome> {
   if (!ctx.sessionId || !ctx.userMessage || !ctx.assistantReply) return "completed";
+  // Run as the chat's work, so a private chat's memory write uses its local
+  // model or waits (session/private-session.ts).
+  if (isPrivateSession(ctx.sessionId) && !privateSessionInScope()) return runForSession(ctx.sessionId, () => runEndOfTurnMemoryWrite(ctx));
 
   // Availability gate BEFORE the curate signal is consumed. The signal
   // (curate-nudge session state) is the trigger for this whole pass; consuming

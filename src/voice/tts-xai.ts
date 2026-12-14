@@ -11,6 +11,7 @@
 
 import { createLogger } from "../logger.js";
 import { resolveCredential } from "../auth/resolve.js";
+import { refuseCloudModelSend } from "../session/private-session.js";
 
 const logger = createLogger("voice.xai");
 
@@ -33,6 +34,7 @@ export async function synthesizeXai(text: string, voice?: string): Promise<Buffe
   }
   const voiceId = voice && voice.trim() ? voice.trim() : DEFAULT_VOICE;
   try {
+    refuseCloudModelSend("Text-to-speech", { provider: "xai" });
     const res = await fetch("https://api.x.ai/v1/tts", {
       method: "POST",
       headers: {

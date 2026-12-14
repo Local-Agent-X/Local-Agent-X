@@ -4,6 +4,7 @@ import type { SessionStore, MemoryIndex } from "../../memory/index.js";
 import { isExcludedFromSessionSummaries } from "../../memory/synthetic-sessions.js";
 import { createLogger } from "../../logger.js";
 import { userAuthoredRows } from "../../harness-rows.js";
+import { isPrivateSession } from "../../session/private-session.js";
 
 const logger = createLogger("server.background-jobs.memory-bg");
 
@@ -78,7 +79,7 @@ export function makeRunMemBg(deps: MemoryBgDeps): () => Promise<void> {
       // universal-index embeds every summary written here. ide- IS
       // summarized (real user conversations; see the re-summarize comment
       // below). One predicate — memory/synthetic-sessions.ts.
-      const cutoff = Date.now() - 3 * 24 * 60 * 60 * 1000, recent = sessionStore.list().filter(s => s.updatedAt > cutoff && s.messageCount > 2 && !isExcludedFromSessionSummaries(s.id));
+      const cutoff = Date.now() - 3 * 24 * 60 * 60 * 1000, recent = sessionStore.list().filter(s => s.updatedAt > cutoff && s.messageCount > 2 && !isExcludedFromSessionSummaries(s.id) && !isPrivateSession(s.id));
       const dir = join(dataDir, "memory", "session-summaries"); mkdirSync(dir, { recursive: true }); let n = 0;
       const newlySummarized: string[] = [];
       for (const meta of recent.slice(0, 30)) {

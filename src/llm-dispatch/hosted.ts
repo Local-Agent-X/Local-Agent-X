@@ -27,6 +27,7 @@ import { anthropicStreamText, codexStreamText } from "./stream-text.js";
 import type { ProviderRequest } from "../providers/adapter/types.js";
 import { createLogger } from "../logger.js";
 import { detectMime } from "../tools/shared/image-binary-meta.js";
+import { refuseCloudModelSend } from "../session/private-session.js";
 
 // Same channel name as llm-dispatch.ts: these lines were emitted under
 // "[llm-dispatch]" before the split and callers grep for them.
@@ -90,6 +91,7 @@ export async function callAnthropic(provider: "anthropic" | "anthropic-api", pro
           { type: "text" as const, text: prompt },
         ]
       : prompt;
+    refuseCloudModelSend("Side work", { provider: "anthropic", model: wireModel });
     const res = await fetch(`${API_BASE}/v1/messages`, {
       method: "POST",
       headers,
@@ -221,6 +223,7 @@ export async function callOpenAICompatible(
           { type: "text" as const, text: prompt },
         ]
       : prompt;
+    refuseCloudModelSend("Side work", { provider: credentialProvider ?? "local", baseUrl: baseURL, model });
     const send = (rf: ProviderRequest["responseFormat"], withMaxTokens = true) =>
       fetch(`${baseURL}/chat/completions`, {
         method: "POST",

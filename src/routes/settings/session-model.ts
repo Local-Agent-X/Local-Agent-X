@@ -6,6 +6,9 @@
  *        has one (`pinned: true`), `default` is what a chat with none runs on.
  *   POST /api/providers/session-model  {sessionId, provider, model?, effort?}
  *        sets it; {sessionId, clear: true} puts the chat back on the default.
+ *   POST /api/providers/session-private  {sessionId} makes the chat private
+ *        for good: no model call for it goes to a cloud AI provider
+ *        (session/private-session.ts). Its picker then lists local models only.
  *
  * `POST /api/providers/switch` still sets the default, which every chat with
  * no model of its own follows.
@@ -19,6 +22,7 @@ import type { ProviderId } from "../../providers/provider-ids.js";
 import { normalizeReasoningEffort, type ReasoningEffort } from "../../providers/reasoning-effort.js";
 import { localProviderDecision, LOCAL_ONLY_BLOCK_MESSAGE } from "../../local-only-policy.js";
 import { isPinnableSessionId, parseModelPin, sessionModelPins } from "../../session/model-pin.js";
+import { isCloudModelTarget, isPrivateSession, markSessionPrivate } from "../../session/private-session.js";
 
 export interface ChatModelView {
   provider: string;
@@ -57,13 +61,19 @@ export async function handleSessionModelRoute(
   req: IncomingMessage,
   res: ServerResponse,
 ): Promise<boolean> {
-  if (method !== "POST" || url.pathname !== "/api/providers/session-model") return false;
+  if (method !== "POST" || (url.pathname !== "/api/providers/session-model" && url.pathname !== "/api/providers/session-private")) return false;
   const json = (status: number, data: unknown) => jsonResponse(res, status, data, req);
   let body: Record<string, unknown>;
   try { body = JSON.parse(await readBody(req)); } catch { json(400, { error: "Invalid JSON" }); return true; }
   if (!body || typeof body !== "object") { json(400, { error: "Invalid JSON" }); return true; }
   const sessionId = body.sessionId;
   if (!isPinnableSessionId(sessionId)) { json(400, { error: "sessionId required" }); return true; }
+  if (url.pathname === "/api/providers/session-private") {
+    markSessionPrivate(sessionId);
+    await broadcastSettings({ sessionPrivate: { sessionId, private: true } });
+    json(200, { ok: true, sessionId, private: true });
+    return true;
+  }
 
   let sessionModel: { sessionId: string; provider: string | null; model: string | null; effort: string | null };
   if (body.clear === true) {
@@ -73,16 +83,24 @@ export async function handleSessionModelRoute(
     const parsed = parseModelPin(body);
     if ("error" in parsed) { json(400, { error: parsed.error }); return true; }
     if (!pinAllowed(parsed.pin.provider)) { json(403, { error: LOCAL_ONLY_BLOCK_MESSAGE, code: "LOCAL_ONLY" }); return true; }
+    if (isPrivateSession(sessionId) && isCloudModelTarget({ provider: parsed.pin.provider, model: parsed.pin.model })) {
+      json(403, { error: "This chat is private: pick a model running on this machine.", code: "PRIVATE_SESSION" });
+      return true;
+    }
     const saved = sessionModelPins().set(sessionId, parsed.pin);
     sessionModel = { sessionId, provider: saved.provider, model: saved.model, effort: saved.effort ?? null };
   }
   // Every open tab redraws the picker of the chat it shows, if it is this one.
-  try {
-    const { broadcastAll } = await import("../../chat-ws/index.js");
-    broadcastAll({ type: "settings_changed", settings: { sessionModel } });
-  } catch { /* no socket server in tests */ }
+  await broadcastSettings({ sessionModel });
   json(200, { ok: true, ...sessionModel });
   return true;
+}
+
+async function broadcastSettings(settings: Record<string, unknown>): Promise<void> {
+  try {
+    const { broadcastAll } = await import("../../chat-ws/index.js");
+    broadcastAll({ type: "settings_changed", settings });
+  } catch { /* no socket server in tests */ }
 }
 
 /** POST /api/providers/switch: the default model, which every chat with no

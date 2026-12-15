@@ -265,6 +265,8 @@ function handleAgentFeedEvent(msg) {
     // "stalled" through a five-minute model reply.
     if (typeof msg.lastActivityMs === 'number') upd.lastActivityMs = msg.lastActivityMs;
     if (msg.awaitingModel === true) upd.awaitingModel = true;
+    // What a run the scheduler has not started waits for ("the GPU"); '' once it runs (agent-heartbeat.ts).
+    if (typeof msg.queuedFor === 'string') upd.queuedFor = msg.queuedFor;
     if (msg.mergeUndo === 'undo' || msg.mergeUndo === 'redo') upd.mergeUndo = msg.mergeUndo;
     if (typeof updateAgentFeed === 'function') updateAgentFeed(msg.agentId, upd);
   } else if (msg.type === 'agent-output' && msg.agentId) {

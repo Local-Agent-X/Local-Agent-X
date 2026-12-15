@@ -13,6 +13,7 @@ import { looksLikeUnsubstantiatedCompletion, looksLikeEmptyOrErrorOnly } from ".
 import { registerAgentRunDriver, type AgentRunDriver } from "../agents/runtime.js";
 import { Handler } from "../agency/handler.js";
 import { registerAgentLifecycleEvents, type PendingAgentMeta } from "./handler-events-agent-result.js";
+import { relayAgentHeartbeat } from "./agent-heartbeat.js";
 import { getSessionPersister } from "../ops/session-bridge.js";
 import type { GlobalFrame } from "../chat-ws/frames.js";
 import type { AgentTurn, LAXConfig, Session, ToolDefinition } from "../types.js";
@@ -455,11 +456,8 @@ export function registerHandlerEvents(deps: {
           // alive, for the job's stall clock and the build's silence limit.
           // `phase: "model"`: the turn was just handed to the model, so a quiet
           // stretch from here is the model's reply being written.
-          if (event.type === "op_heartbeat") {
-            try { Handler.getInstance().noteAgentModelWork(agentId, event.phase === "model" ? undefined : event.activeTool ?? ""); } catch { /* status is best-effort */ }
-            eventBus.emit("handler:agent-activity", { agentId });
-            broadcastAll({ type: "agent-update", agentId, lastActivityMs: Date.now(), ...(event.phase === "model" ? { awaitingModel: true } : {}) });
-          }
+          // `phase: "queued"`: the run has not started; the scheduler holds it for a seat (agent-heartbeat.ts).
+          if (event.type === "op_heartbeat") relayAgentHeartbeat(agentId, event, (id) => eventBus.emit("handler:agent-activity", { agentId: id }), broadcastAll);
           if (event.type === "tool_progress") {
             eventBus.emit("handler:agent-output", { agentId, output: `[progress] ${event.message}` });
           }

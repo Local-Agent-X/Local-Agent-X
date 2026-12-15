@@ -336,6 +336,16 @@ describe("agent-update frames reach the agent's card", () => {
 		expect(misc.updateAgentFeed).toHaveBeenCalledWith("field-agent-4", { lastActivityMs: 1_795_922_609_897, awaitingModel: true });
 	});
 
+	it("passes on what a run the scheduler has not started waits for, and its clearing", () => {
+		const misc = loadMisc(null, []);
+		misc.handleAgentFeedEvent({ type: "agent-update", agentId: "field-agent-5", queuedFor: "the GPU" });
+		misc.handleAgentFeedEvent({ type: "agent-update", agentId: "field-agent-5", lastActivityMs: 1_795_922_700_000, queuedFor: "" });
+		expect(misc.updateAgentFeed.mock.calls).toEqual([
+			["field-agent-5", { queuedFor: "the GPU" }],
+			["field-agent-5", { lastActivityMs: 1_795_922_700_000, queuedFor: "" }],
+		]);
+	});
+
 	it("passes on a writing beat's time alone, and never the frame's own type", () => {
 		const misc = loadMisc(null, []);
 		misc.handleAgentFeedEvent({ type: "agent-update", agentId: "field-agent-4", lastActivityMs: 1_795_922_614_000 });

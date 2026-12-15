@@ -166,6 +166,7 @@ const SERVERS: readonly Registered[] = [
   { file: "src/browser/container-bridge-relay.ts", uses: ["server"], why: "local IPC: the host side of the container browser relay" },
   { file: "src/datadir-lock.ts", uses: ["outbound", "server"], why: "the single-instance lock: a loopback port per data dir, and the probe of its holder" },
   { file: "src/net/shell-proxy-ports.ts", uses: ["server"], why: "port probe: binds a candidate proxy port to test it is free" },
+  { file: "src/net/loopback-twin.ts", uses: ["outbound"], why: "port probe: after a refused loopback call, connects to the other loopback address on the same port, sending nothing" },
   { file: "src/self-edit/sandbox-naming.ts", uses: ["server"], why: "port probe: binds a loopback port to test it is free" },
   { file: "src/sandbox/win-cage.ts", uses: ["server"], why: "the Windows cage's fail-closed proof: a loopback listener the caged probe must not reach" },
 ];

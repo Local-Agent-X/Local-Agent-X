@@ -18,6 +18,7 @@ import { saveResponseBody } from "./http-download.js";
 import { resolveAgentPath } from "../workspace/paths.js";
 import { bodyFromFile } from "./http-body-file.js";
 import { freshenAppTokens } from "../integrations/app-tokens.js";
+import { loopbackTwinNote } from "../net/loopback-twin.js";
 
 export { isCredentialHeader } from "./web-egress.js";
 
@@ -280,7 +281,7 @@ export function createHttpRequestTool(secrets?: SecretsStore): ToolDefinition {
         };
         return res.ok ? ok(output, meta) : err(output, meta);
       } catch (e) {
-        return requestFailedResult(e, { url, method, startMs, droppedNote, droppedMeta });
+        return requestFailedResult(e, { url, method, startMs, droppedNote, droppedMeta, twinNote: await loopbackTwinNote(url, failureDetail(e)) });
       }
     },
   };
@@ -321,7 +322,7 @@ async function readyBoundSecrets(
  *  policy refused, or a plain network failure. */
 function requestFailedResult(
   e: unknown,
-  c: { url: string; method: string; startMs: number; droppedNote: string; droppedMeta: Record<string, unknown> },
+  c: { url: string; method: string; startMs: number; droppedNote: string; droppedMeta: Record<string, unknown>; twinNote: string },
 ): ToolResult {
   const base = { url: c.url, method: c.method, duration_ms: Date.now() - c.startMs, ...c.droppedMeta };
   if (e instanceof SecretRedirectStopped) {
@@ -340,7 +341,7 @@ function requestFailedResult(
     });
   }
   if (e instanceof EgressRedirectBlocked) return err(`${e.message}${c.droppedNote}`, { ...base, blocked_url: e.blockedUrl });
-  return err(`HTTP request failed: ${failureDetail(e)}${c.droppedNote}`, base);
+  return err(`HTTP request failed: ${failureDetail(e)}${c.twinNote}${c.droppedNote}`, base);
 }
 
 /** A wire failure with its reason. Node's fetch says only "fetch failed" and

@@ -246,6 +246,18 @@ describe("renderBackgroundTasks", () => {
     expect(jobEl.querySelector(".job-head .job-row-stall")!.textContent).toBe("waiting on model 3m 00s");
   });
 
+  // habit-tracker, 2026-12-15: a skeptic the scheduler held for the GPU (one
+  // build job at a time) read "stalled 2m" with a Cancel.
+  it("a quiet worker the scheduler has not started says what it waits for, not stalled", () => {
+    const queued = { lastActivityMs: NOW - api.JOB_STALL_MS - 60_000, queuedFor: "the GPU" };
+    const job = { root: root({ lastActivityMs: NOW - api.JOB_STALL_MS - 300_000 }), a: worker("a", queued) };
+    const jobEl = toEl(api.renderBackgroundTasks(job, {}, NOW));
+    expect(jobEl.querySelector(".job-row")!.className).not.toContain("stalled");
+    expect(jobEl.querySelector(".job-row .job-row-time")!.textContent).toBe("waiting for the GPU 3m");
+    const started = toEl(api.renderBackgroundTasks({ root: root(), a: worker("a", { ...queued, queuedFor: "" }) }, {}, NOW));
+    expect(started.querySelector(".job-row .job-row-time")!.textContent).toBe("stalled 3m");
+  });
+
   it("finished work goes to the drawer with its outcome, a count and a clear control", () => {
     const map = {
       ok: root({ id: "ok", status: "completed", endedAt: NOW }),

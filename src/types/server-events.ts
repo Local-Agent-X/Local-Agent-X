@@ -343,4 +343,4 @@ export type ServerEvent =
   // and `phase`/`iteration`/`activeTool` let a client say WHAT the turn has
   // been busy with across a long silent stretch instead of a bare
   // "still working".
-  | { type: "op_heartbeat"; opId?: string; phase?: string; iteration?: number; activeTool?: string };
+  | { type: "op_heartbeat"; opId?: string; phase?: string; iteration?: number; activeTool?: string; waitingFor?: string };

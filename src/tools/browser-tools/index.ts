@@ -77,6 +77,7 @@ import { onEventOf, sessionIdOf, unattendedCall } from "../../tool-execution/int
 import { handOffHumanCheck } from "./human-check-handoff.js";
 import { noteOrderClick, purchaseGate } from "./purchase-guard.js";
 import { agentCommitGate, blockedSiteBlock, blockedSiteResult } from "./agent-gates.js";
+import { loopbackTwinNote } from "../../net/loopback-twin.js";
 
 // Names the action that wedged. Without it the circuit-breaker FAIL only says
 // "an action hung" — which action is left to inference. The destructive part is
@@ -293,7 +294,8 @@ export function createBrowserTools(getSessionId?: () => string): ToolDefinition[
             // Auto-recovery: browser crashed — next call to getPage() will relaunch
             return err(`Browser crashed and has been restarted. Please retry your last action.`);
           }
-          return err(`Browser error: ${message}`);
+          // A refused loopback page whose server is on the other loopback address says so (loopback-twin.ts).
+          return err(`Browser error: ${message}${action === "navigate" ? await loopbackTwinNote(String(args.url ?? ""), message) : ""}`);
         }
         })();
         const handed = handOffHumanCheck(dispatched, sessionId, manager.getCurrentUrl(), unattendedCall(args));

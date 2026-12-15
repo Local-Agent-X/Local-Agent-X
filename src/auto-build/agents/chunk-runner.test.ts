@@ -180,6 +180,17 @@ describe("runChunkAgent task provenance", () => {
     }
     expect(invokeCalls.map((c) => [c.opts.buildWorker, c.opts.buildReviewer])).toEqual([[true, undefined], [undefined, true], [undefined, true]]);
   });
+
+  // habit-tracker, 2026-12-15: a worker never told the launch file's shape
+  // wrote one the judge could not start the app from.
+  it("tells a builder the launch file's shape; a reviewer, who writes only probes, is not told", async () => {
+    for (const role of ["chunk-runner-trunk", "chunk-skeptic"] as const) {
+      const p = runChunkAgent({ role, task: "go", projectDir: "C:/proj-with-no-launch-file", silenceLimitMs: 60_000 });
+      await EventBus.emit("handler:agent-result", { agentId: RUN_ID, success: true, result: "done" });
+      await p;
+    }
+    expect(invokeCalls.map((c) => c.task.includes('"ready_url"'))).toEqual([true, false]);
+  });
 });
 
 // A build agent ends its run by calling its report tool; the engine takes what

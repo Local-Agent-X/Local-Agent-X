@@ -13,25 +13,25 @@ code lines (comments and blank lines are free; tiers, not raw counts, so trivial
 *Oversized*: non-test files over 350 code lines and functions (`file#function`) over 100 of
 their own — the source-hygiene caps; each is held at its size in `.code-size-ratchet`.
 
-**Totals:** 84 top-level dirs · 84 live · 0 with no live importer · 2544 non-test source files · 49 oversized · 306 nearing the size cap.
+**Totals:** 84 top-level dirs · 84 live · 0 with no live importer · 2547 non-test source files · 49 oversized · 306 nearing the size cap.
 
 ## Live directories (by how wired-in they are)
 
 | Directory | Importers | Files | Size | Oversized |
 |---|--:|--:|:--:|--:|
-| `src/ops/` | 240 | 37 | XL | 1 |
+| `src/ops/` | 241 | 37 | XL | 1 |
 | `src/security/` | 206 | 70 | XL | 2 |
 | `src/tools/` | 194 | 288 | XL | 5 |
 | `src/session/` | 171 | 22 | L |  |
 | `src/tool-execution/` | 139 | 99 | XL | 2 |
-| `src/canonical-loop/` | 110 | 331 | XL | 6 |
+| `src/canonical-loop/` | 110 | 332 | XL | 6 |
 | `src/workspace/` | 109 | 4 | M |  |
 | `src/util/` | 103 | 5 | S |  |
 | `src/providers/` | 95 | 31 | L | 1 |
 | `src/memory/` | 79 | 168 | XL | 1 |
 | `src/data-lineage/` | 70 | 12 | L |  |
-| `src/agency/` | 66 | 61 | XL |  |
-| `src/chat-ws/` | 61 | 25 | L |  |
+| `src/agency/` | 67 | 61 | XL |  |
+| `src/chat-ws/` | 62 | 25 | L |  |
 | `src/browser/` | 60 | 102 | XL | 4 |
 | `src/local-runtimes/` | 53 | 32 | XL |  |
 | `src/tool-policy/` | 53 | 22 | L |  |
@@ -48,10 +48,10 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/protocols/` | 28 | 52 | XL |  |
 | `src/agent-request/` | 27 | 20 | L | 1 |
 | `src/app-runtime/` | 27 | 14 | L |  |
+| `src/net/` | 26 | 14 | L |  |
 | `src/sandbox/` | 26 | 19 | L |  |
-| `src/server/` *(entrypoint)* | 26 | 89 | XL | 2 |
+| `src/server/` *(entrypoint)* | 26 | 90 | XL | 2 |
 | `src/desktop-contract/` | 25 | 12 | M |  |
-| `src/net/` | 25 | 13 | L |  |
 | `src/cron/` | 22 | 15 | L |  |
 | `src/persistence/` | 22 | 3 | M |  |
 | `src/voice/` | 21 | 83 | XL | 1 |
@@ -85,10 +85,10 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/rooms/` | 7 | 4 | M |  |
 | `src/credentials/` | 6 | 1 | S |  |
 | `src/language-intel/` | 6 | 8 | M |  |
+| `src/types/` | 6 | 3 | S |  |
 | `src/webrtc/` | 6 | 1 | S |  |
 | `src/llm-dispatch/` | 5 | 7 | M |  |
 | `src/mcp-serve/` | 5 | 23 | L |  |
-| `src/types/` | 5 | 3 | S |  |
 | `src/discord-bridge/` | 4 | 4 | M |  |
 | `src/embedding-providers/` | 4 | 8 | M |  |
 | `src/hooks/` | 4 | 4 | M |  |

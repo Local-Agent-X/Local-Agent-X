@@ -38,6 +38,7 @@ import {
 } from "../runtime.js";
 import { enableDefaultMiddlewareStack, getActiveMiddlewareStack } from "../middlewares/host.js";
 import { opCancel, subscribeOpEvents, subscribeOpStream } from "../control-api.js";
+import { beatWhileQueued } from "./queued-beat.js";
 import { readOpTurns } from "../store.js";
 import { opCommittedWork } from "../../committing-tool-check.js";
 import { editsFilesWith } from "../work-check-in.js";
@@ -274,6 +275,7 @@ export async function runAgentViaCanonical(
   // A run whose tools run in the worker process: the tool side's events come
   // back through its session (relayed-tool-events.ts).
   const offToolEvents = options.onEvent ? forwardRelayedToolEvents(op.id, sessionId, options.onEvent) : () => {};
+  const stopQueuedBeat = beatWhileQueued(op.id, options.onEvent);
 
   // Adapter-emitted text deltas live on a separate bus channel (chat-runner
   // drains them with subscribeOpStream and yields `{ type: "stream", delta }`
@@ -364,6 +366,7 @@ export async function runAgentViaCanonical(
     offEvents();
     offStream();
     offToolEvents();
+    stopQueuedBeat();
     cancelBridge.dispose();
     unregisterToolDispatcherForOp(op.id);
     unregisterToolsForOp(op.id);

@@ -45,6 +45,20 @@ const ANDROID_SHAPE = `{"platform": "android", "build": "<command that builds th
 /** The shape the judge reads, for a builder told to write or fix the file. */
 export const LAUNCH_SPEC_SHAPE = `{"start": "<command that starts the app>", "ready_url": "<URL that answers once it is up>"}, or for a native Android app ${ANDROID_SHAPE}`;
 
+/**
+ * What a builder is told of the launch file, read from the file: the judge
+ * starts the app from it, and a qwen worker that was never told its shape
+ * wrote {"url", "port", "serve", "tier"} pointing at LAX's own port, which the
+ * judge refused (habit-tracker, 2026-12-15).
+ */
+export function launchFileNote(projectDir: string): string {
+  const read = readLaunchSpec(projectDir);
+  const head = `The judge starts this app from \`${LAUNCH_SPEC_FILENAME}\` at the project root, which it reads as ${LAUNCH_SPEC_SHAPE}.`;
+  if (read.kind === "absent") return `${head} There is none yet: if this chunk sets up how the app starts, write it in that shape, on a port of its own.\n\n`;
+  if (read.kind === "invalid") return `${head} The one there now cannot be used: ${read.reason} Fix it in this chunk.\n\n`;
+  return read.spec.android ? `${head}\n\n` : `${head} It starts with \`${read.spec.start}\`, ready at ${read.spec.readyUrl}; keep that shape if you change it.\n\n`;
+}
+
 export function readLaunchSpec(projectDir: string): LaunchSpecRead {
   let p = join(projectDir, LAUNCH_SPEC_FILENAME);
   if (!existsSync(p)) p = join(projectDir, LEGACY_LAUNCH_SPEC_FILENAME);

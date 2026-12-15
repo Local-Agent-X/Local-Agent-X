@@ -145,18 +145,20 @@ function jobRowMark(rec) {
   return '<span class="job-row-mark running"><span class="agent-status-dot"></span></span>';
 }
 
-// Pure: what a quiet op is called. One that last said it handed the turn to
-// its model (rec.awaitingModel) is waiting on the model's reply, which can be
-// minutes of silence when the model writes a long tool call and its provider
-// sends the call whole; the server ends a reply that never comes. Any other
-// quiet op is stalled.
+// Pure: what a quiet op is called. One the scheduler has not started says what
+// it waits for (rec.queuedFor: "the GPU", which runs one build job at a time; a
+// skeptic queued there read "stalled", 2026-12-15). One that last said it
+// handed the turn to its model (rec.awaitingModel) is waiting on the model's
+// reply, which can be minutes of silence when the model writes a long tool
+// call and its provider sends the call whole; the server ends a reply that
+// never comes. Any other quiet op is stalled.
 function jobQuietWord(rec) {
-  return rec && rec.awaitingModel ? 'waiting on model' : 'stalled';
+  return rec && rec.queuedFor ? 'waiting for ' + rec.queuedFor : rec && rec.awaitingModel ? 'waiting on model' : 'stalled';
 }
 
 // Pure: quiet past the limit with no model call to explain it.
 function jobIsStalled(rec, now) {
-  return jobStallMs(rec, now) > 0 && !(rec && rec.awaitingModel);
+  return jobStallMs(rec, now) > 0 && !(rec && (rec.awaitingModel || rec.queuedFor));
 }
 
 function jobStallText(gap, now, rec) {
@@ -166,7 +168,7 @@ function jobStallText(gap, now, rec) {
 function jobStallBadge(rec, now) {
   var gap = jobStallMs(rec, now);
   if (!gap) return '';
-  return '<span class="job-row-stall' + (rec.awaitingModel ? ' waiting' : '') + '">' + jobStallText(gap, now, rec) + '</span>';
+  return '<span class="job-row-stall' + (rec.awaitingModel || rec.queuedFor ? ' waiting' : '') + '">' + jobStallText(gap, now, rec) + '</span>';
 }
 
 // Pure: the job as its header judges a stall: the root's status, and the

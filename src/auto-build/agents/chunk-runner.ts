@@ -42,6 +42,7 @@ import { openReportSlot, takeReport, type BreakerFindingsCall, type ChunkReportC
 import { join } from "node:path";
 import { clearLeftoverProbes } from "./leftover-probes.js";
 import { projectOnlyFoldersNote } from "../loop/worktree-local-files.js";
+import { launchFileNote } from "../scenario-scorer/launch-spec.js";
 
 export type ChunkAgentRole = "chunk-runner-trunk" | "chunk-runner-leaf" | "scenario-fix" | "chunk-skeptic" | "finish-breaker";
 
@@ -396,6 +397,7 @@ async function runAgent(opts: ChunkAgentInvocation): Promise<ChunkAgentResult> {
       `file, spec/, source files, and tests all live under that root. Never touch paths ` +
       `outside it, and don't look for the project in the LAX repo or the LAX workspace root.\n\n` +
       projectOnlyFoldersNote(opts.projectDir) +
+      (probesOnly(opts.role) ? "" : launchFileNote(opts.projectDir)) +
       `---\n\n${opts.task}`
     : opts.task;
   // The title leads the task: the agents panel, the work claims and the logs

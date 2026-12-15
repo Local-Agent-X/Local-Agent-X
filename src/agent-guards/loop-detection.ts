@@ -38,6 +38,16 @@ function isProtectedCommittingCall(name: string): boolean {
   return isCommittingTool(name) && isMutationTool(name);
 }
 
+/** A call that can be a stale repeat (stale-repeat.ts). A step-list call never
+ *  is: `update_plan {advance:true}` sent twice advances two steps, and the
+ *  repeat is how it is used. Both readers ask here: the pre-dispatch hold
+ *  (staleRepeatCalls) and the mutation-repeat pivot (noteToolResults), which
+ *  once disagreed and told a read-only reviewer it was stuck each time it
+ *  advanced its list (field-agent-2, 2026-12-14). */
+function canBeStaleRepeat(name: string): boolean {
+  return isProtectedCommittingCall(name) && !isLedgerTool(name);
+}
+
 export interface LoopState {
   lastToolKey: string;
   sameToolCount: number;
@@ -326,6 +336,7 @@ export function noteToolResults(
         state.seenMutationTargets.delete(state.seenMutationTargets.values().next().value!);
       }
     }
+    if (!canBeStaleRepeat(tc.name)) continue;
     const key = successfulCommittingCallKey(tc);
     landedKeys.push(key);
     if (isStaleRepeat(state.repeatEpochs, key)) repeatedMutation = true;
@@ -406,15 +417,14 @@ export function noteToolResults(
 export type { StrategyPivotPattern, ToolResultObservation } from "./strategy-pivot-pattern.js";
 
 /** The positions of the calls that are stale repeats: the exact call already
- *  succeeded and nothing else has changed since (stale-repeat.ts). A step-list
- *  call is never one: `update_plan {advance:true}` sent twice advances two
- *  steps, and the repeat is how it is used. Held back, a worker's list stayed
- *  a step behind its work (field-agent-4, 2026-12-11). */
+ *  succeeded and nothing else has changed since (stale-repeat.ts). Held back,
+ *  a step-list call left a worker's list a step behind its work
+ *  (field-agent-4, 2026-12-11): canBeStaleRepeat leaves those out. */
 export function staleRepeatCalls(
   toolCalls: Array<{ name: string; arguments: string }>,
   state: LoopState,
 ): number[] {
   return toolCalls.flatMap((call, index) =>
-    isProtectedCommittingCall(call.name) && !isLedgerTool(call.name) && isStaleRepeat(state.repeatEpochs, successfulCommittingCallKey(call)) ? [index] : []
+    canBeStaleRepeat(call.name) && isStaleRepeat(state.repeatEpochs, successfulCommittingCallKey(call)) ? [index] : []
   );
 }

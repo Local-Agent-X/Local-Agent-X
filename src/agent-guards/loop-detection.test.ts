@@ -177,6 +177,23 @@ describe("checkToolLoops — exact-repeat", () => {
     expect(staleRepeatCalls([write], state)).toEqual([0]);
   });
 
+  it("advancing the step list again after read-only work arms no mutation-repeat pivot", () => {
+    // field-agent-2, 2026-12-14: a read-only reviewer advanced its list at
+    // turns 12 and 19 and was told both times it was repeating a stalled change.
+    const state = createLoopState();
+    const advance = { name: "update_plan", arguments: JSON.stringify({ items: [], advance: true }) };
+    const opts = { modelTier: "strong" as const, armWorkerPivot: true };
+    checkToolLoops([advance], state, { modelTier: "strong", deferWorkerPivot: true });
+    noteToolResults([advance], state, [{ content: "Steps: 1 of 3 done", status: "ok" }], opts);
+    const probe = { name: "read", arguments: JSON.stringify({ path: "a.js" }) };
+    checkToolLoops([probe], state, { modelTier: "strong", deferWorkerPivot: true });
+    noteToolResults([probe], state, [{ content: "file a", status: "ok" }], opts);
+    checkToolLoops([advance], state, { modelTier: "strong", deferWorkerPivot: true });
+    const seen = noteToolResults([advance], state, [{ content: "Steps: 2 of 3 done", status: "ok" }], opts);
+    expect(seen.pendingPivot).toBeNull();
+    expect(state.pendingStrategyPivot).toBeNull();
+  });
+
   it("successful mutation batches with different arguments remain progress", () => {
     const state = createLoopState();
     for (let i = 0; i < 20; i++) {

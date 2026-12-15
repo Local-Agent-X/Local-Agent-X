@@ -14,12 +14,14 @@
  * split by file and by hunk, so no part of it goes unread.
  *
  * Runs before the test gate (merge-gate.ts): the tests then check the change
- * as the review left it. A review that cannot run keeps the branch, as a test
- * run that cannot run does: nothing reviewed it.
+ * as the review left it. A part the model gives no answer for is asked again
+ * (auditPart); a review that still cannot run keeps the branch, as a test run
+ * that cannot run does: nothing reviewed it.
  */
 import { activeWorktrees, commitPendingWork, gitAsync } from "./worktree-core.js";
 import { ownsWorktree } from "./worktree-recovery.js";
 import { auditRegressionRisk, AUDIT_EVIDENCE_LIMIT } from "../classifiers/regression-audit.js";
+import { BREAKER_COOLDOWN_MS } from "../classifiers/classify-with-llm.js";
 import { resolveRegressionAuditProvider } from "../providers/resolve-regression-audit-provider.js";
 import { defaultFindConsumers, extractChangedIdentifiers } from "../canonical-loop/public/regression-consumers.js";
 import { join } from "node:path";
@@ -72,6 +74,8 @@ export interface MergeReviewOptions {
   signal?: AbortSignal;
   audit?: typeof auditRegressionRisk;
   findConsumers?: typeof defaultFindConsumers;
+  /** Test seam: the wait before a part with no answer is asked again. */
+  askAgainAfterMs?: number;
 }
 
 /** Times findings go back to the worker before the branch is kept. */
@@ -79,6 +83,14 @@ export const REVIEW_SEND_BACKS = 2;
 /** A change needing more audits than this is kept for the owner to review. */
 const MAX_PARTS = 24;
 const PARALLEL_AUDITS = 3;
+/**
+ * One part's limit. The auditor's own 45 s is the in-turn gate's, where a turn
+ * waits on it; nothing waits on this review but the merge, whose tests run for
+ * up to an hour after it, and a part is a full audit's worth of diff.
+ */
+const PART_TIMEOUT_MS = 180_000;
+/** Times a part is asked before the review counts as one that could not run. */
+export const ASKS_PER_PART = 3;
 /** Generated files a reviewer cannot judge and that would crowd out the code. */
 const SKIPPED = [":(exclude)package-lock.json", ":(exclude)pnpm-lock.yaml", ":(exclude)yarn.lock", ":(exclude)*.min.js"];
 
@@ -152,15 +164,46 @@ async function reviewDiff(diff: string, worktree: string, opts: MergeReviewOptio
   for (let i = 0; i < chunks.length; i += PARALLEL_AUDITS) {
     const batch = chunks.slice(i, i + PARALLEL_AUDITS).map((chunk, j) => {
       const label = chunks.length > 1 ? `PART ${i + j + 1} OF ${chunks.length} OF THE CHANGE\n` : "";
-      return audit({ evidence: `${label}${chunk}${consumers ? `\n\n${consumers}` : ""}`, ...(opts.task ? { task: opts.task } : {}), signal: opts.signal, providerOverride });
+      return auditPart(() => audit({
+        evidence: `${label}${chunk}${consumers ? `\n\n${consumers}` : ""}`, ...(opts.task ? { task: opts.task } : {}),
+        timeoutMs: PART_TIMEOUT_MS, signal: opts.signal, providerOverride,
+      }), opts);
     });
     for (const result of await Promise.all(batch)) {
-      if (result === null) return { kind: "unreviewed", why: "the review could not run (the reviewing model did not answer), so nothing checked the change" };
+      if (result === null) {
+        return { kind: "unreviewed", why: `the review could not run (the reviewing model did not answer, asked ${ASKS_PER_PART} times), so nothing checked the change` };
+      }
       findings.push(...result);
     }
   }
   const callers = [...consumers.matchAll(/^- (.+)$/gm)].map(m => m[1]).join(", ");
   return { kind: "reviewed", findings, parts: chunks.length, callers };
+}
+
+/**
+ * One part's findings, asked again when the model gives no answer: a slow spell
+ * at the provider is not a review that cannot run (field-agent-7, 2026-12-13:
+ * its first three parts timed out together, seconds after another branch's
+ * 14-part review). Each new ask waits out the pause the classifier takes after
+ * repeated no-answers (classify-with-llm.ts), which would refuse it at once.
+ * Null after ASKS_PER_PART asks, or when the run is stopped.
+ */
+async function auditPart(ask: () => Promise<string[] | null>, opts: MergeReviewOptions): Promise<string[] | null> {
+  for (let n = 1; ; n++) {
+    const result = await ask();
+    if (result !== null || n >= ASKS_PER_PART) return result;
+    if (!await waitUnlessStopped(opts.askAgainAfterMs ?? BREAKER_COOLDOWN_MS, opts.signal)) return null;
+  }
+}
+
+/** True after `ms`, false at once or as soon as `signal` stops the run. */
+function waitUnlessStopped(ms: number, signal?: AbortSignal): Promise<boolean> {
+  return new Promise(resolve => {
+    if (signal?.aborted) return resolve(false);
+    const stop = () => { clearTimeout(timer); resolve(false); };
+    const timer = setTimeout(() => { signal?.removeEventListener("abort", stop); resolve(true); }, ms);
+    signal?.addEventListener("abort", stop, { once: true });
+  });
 }
 
 function changedFiles(diff: string): string[] {

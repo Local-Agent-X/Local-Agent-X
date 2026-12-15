@@ -21,7 +21,7 @@ vi.mock("./merge-gate.js", () => ({ gateCodeMerge: async () => { testGate.calls+
 vi.mock("../lax-data-dir.js", async (orig) => ({ ...(await orig<object>()), getLaxDir: () => dataDir }));
 vi.mock("../providers/resolve-regression-audit-provider.js", () => ({ resolveRegressionAuditProvider: async () => null }));
 
-import { checkCodeMerge, diffReviewParts, keptRunOutcome, reviewWorkerBranch, REVIEW_SEND_BACKS } from "./merge-review.js";
+import { ASKS_PER_PART, checkCodeMerge, diffReviewParts, keptRunOutcome, reviewWorkerBranch, REVIEW_SEND_BACKS } from "./merge-review.js";
 import { createWorktree, cleanupWorktree } from "./worktree-lifecycle.js";
 
 type Audit = NonNullable<Parameters<typeof reviewWorkerBranch>[1]["audit"]>;
@@ -114,11 +114,41 @@ describe("reviewWorkerBranch on a real repository", () => {
     expect(v?.merge === false && v.reason).toMatch(/still found 1 problem.*value went negative/);
   });
 
-  it("keeps the branch when the review cannot run: nothing checked the change", async () => {
+  it(`keeps the branch when the reviewer gives no answer ${ASKS_PER_PART} times: nothing checked the change`, async () => {
     const { id } = await worker(wt => writeFileSync(join(wt, "value.ts"), "export const value = 2;\n"));
-    const v = await reviewWorkerBranch(id, { sendBack: async () => {}, audit: async () => null, findConsumers: noConsumers });
-    expect(v).toMatchObject({ merge: false });
-    expect(v?.merge === false && v.reason).toMatch(/could not run/);
+    const audit = vi.fn<Audit>(async () => null);
+    const v = await reviewWorkerBranch(id, { sendBack: async () => {}, audit, findConsumers: noConsumers, askAgainAfterMs: 0 });
+    expect(audit).toHaveBeenCalledTimes(ASKS_PER_PART);
+    expect(v).toMatchObject({ merge: false, unchecked: true });
+    expect(v?.merge === false && v.reason).toMatch(new RegExp(`could not run .*asked ${ASKS_PER_PART} times`));
+  });
+
+  it("asks a part with no answer again, after a wait, and reviews the change on the answer it gets", async () => {
+    const { id } = await worker(wt => writeFileSync(join(wt, "value.ts"), "export const value = 2;\n"));
+    const asked: number[] = [];
+    const audit = vi.fn<Audit>(async () => { asked.push(Date.now()); return asked.length === 1 ? null : []; });
+    const v = await reviewWorkerBranch(id, { sendBack: async () => {}, audit, findConsumers: noConsumers, askAgainAfterMs: 50 });
+    expect(audit).toHaveBeenCalledTimes(2);
+    expect(asked[1] - asked[0]).toBeGreaterThanOrEqual(45);
+    expect(v).toMatchObject({ merge: true });
+  });
+
+  it("gives each part more time than the in-turn gate's 45 seconds", async () => {
+    const { id } = await worker(wt => writeFileSync(join(wt, "value.ts"), "export const value = 2;\n"));
+    const audit = vi.fn<Audit>(async () => []);
+    await reviewWorkerBranch(id, { sendBack: async () => {}, audit, findConsumers: noConsumers });
+    expect(audit.mock.calls[0][0].timeoutMs).toBeGreaterThan(45_000);
+  });
+
+  it("does not ask again once the run is stopped while it waits", async () => {
+    const { id } = await worker(wt => writeFileSync(join(wt, "value.ts"), "export const value = 2;\n"));
+    const controller = new AbortController();
+    const audit = vi.fn<Audit>(async () => { setTimeout(() => controller.abort(), 10); return null; });
+    const started = Date.now();
+    const v = await reviewWorkerBranch(id, { sendBack: async () => {}, audit, findConsumers: noConsumers, signal: controller.signal, askAgainAfterMs: 60_000 });
+    expect(Date.now() - started).toBeLessThan(10_000);
+    expect(audit).toHaveBeenCalledTimes(1);
+    expect(v).toMatchObject({ merge: false, unchecked: true });
   });
 
   it("keeps a change too large to review in full without calling the reviewer", async () => {
@@ -160,7 +190,7 @@ describe("checkCodeMerge: the review, then the tests", () => {
     await cleanupWorktree(id);
     rmSync(repo, { recursive: true, force: true });
   });
-  const base = { workRoot: null, opId: "op-test", sendBack: async () => {}, findConsumers: noConsumers };
+  const base = { workRoot: null, opId: "op-test", sendBack: async () => {}, findConsumers: noConsumers, askAgainAfterMs: 0 };
 
   it("puts both notes before the merge when the review and the tests pass", async () => {
     const v = await checkCodeMerge(id, { ...base, review: true, audit: async () => [] });

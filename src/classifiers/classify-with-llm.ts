@@ -154,7 +154,8 @@ const MODEL_FALLBACKS: Record<string, string> = {
  * availability one, and another caller's prompt may parse fine.
  */
 const BREAKER_TRIP_AFTER = 3;
-const BREAKER_COOLDOWN_MS = 60_000;
+/** How long calls to a (provider, model) pause once the breaker opens. */
+export const BREAKER_COOLDOWN_MS = 60_000;
 const breakers = new Map<string, { failures: number; openedAt: number }>();
 
 const breakerKey = (provider: string, model: string) => `${provider}|${model}`;

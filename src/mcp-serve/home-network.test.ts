@@ -45,12 +45,16 @@ afterEach(async () => {
   rmSync(dir, { recursive: true, force: true });
 });
 
-async function freePort(): Promise<number> {
-  const probe = createServer();
-  await new Promise<void>((resolve) => probe.listen(0, "127.0.0.1", resolve));
-  const { port } = probe.address() as AddressInfo;
-  await new Promise<void>((resolve) => probe.close(() => resolve()));
-  return port;
+// A port released after probing can be handed out again by the next probe, so
+// a caller that needs a port distinct from ones it already holds names them.
+async function freePort(...taken: number[]): Promise<number> {
+  for (;;) {
+    const probe = createServer();
+    await new Promise<void>((resolve) => probe.listen(0, "127.0.0.1", resolve));
+    const { port } = probe.address() as AddressInfo;
+    await new Promise<void>((resolve) => probe.close(() => resolve()));
+    if (!taken.includes(port)) return port;
+  }
 }
 
 /** The home network listener on a free port, with serving and the home network turned on at that port. */
@@ -222,7 +226,7 @@ describe("the addresses it answers", () => {
 
 describe("starting at boot", () => {
   async function turnOn(lanPort: number, homeNetwork = true): Promise<number> {
-    const port = await freePort();
+    const port = await freePort(lanPort);
     writeMcpServeConfig({ ...readMcpServeConfig(dir), enabled: true, port, homeNetwork, lanPort }, dir);
     return port;
   }

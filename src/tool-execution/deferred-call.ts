@@ -116,8 +116,8 @@ export function nobodyWatching(ctx: Pick<ToolCallContext, "callContext">): strin
 
 /** Park this call in the user's inbox. Returns the item id, or null when
  *  nothing was parked: an attended run (it shows a card instead), a harness
- *  run that is not the user's job, a stored secret's yes Agent in Command
- *  refuses instead of asking for (`consent`), or an inbox that could not
+ *  run that is not the user's job, a card Agent in Command refuses instead
+ *  of asking (`consent`: a credential going out), or an inbox that could not
  *  record it. */
 export function deferUnattendedCall(ctx: ToolCallContext, reason: string, grant?: DeferredGrant, consent: Consent = "action"): string | null {
   if (attendedRun(ctx) || commandAnswer(consent, ctx) === "refuse") return null;
@@ -173,7 +173,7 @@ export function parkOrRefuse(ctx: ToolCallContext, reason: string, refusal: Tool
 export function parkNeedsUser(ctx: ToolCallContext, result: ToolResult): ToolResult {
   const marked = takeNeedsUser(result);
   if (!marked) return result;
-  return parkOrRefuse(ctx, marked.reason, marked.result, "", marked.grant, marked.secret ? "secret" : "action");
+  return parkOrRefuse(ctx, marked.reason, marked.result, "", marked.grant, marked.secret ? "vault-secret" : "action");
 }
 
 /**

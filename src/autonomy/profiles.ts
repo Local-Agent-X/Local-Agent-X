@@ -181,8 +181,8 @@ export const PERSONAL_AGENT_PROFILE: Profile = {
 // What the owner's own work runs under while Agent in Command is on
 // (autonomy/agent-in-command.ts), whichever profile was chosen before it: as
 // close to no approvals as the owner's rules allow (Peter, 2026-12-06: "as
-// close to bypass permission as possible"). Money still asks; anything handing
-// over a stored secret is refused. Not one of the profiles a user picks, so it
+// close to bypass permission as possible"). Money still asks; a vault secret
+// the work uses runs (Peter, 2026-12-14). Not one of the profiles a user picks, so it
 // is not in PROFILES; work someone else started keeps the profile chosen before.
 export const AGENT_IN_COMMAND_PROFILE: Profile = {
   name: "Agent in Command",
@@ -195,7 +195,7 @@ export const AGENT_IN_COMMAND_PROFILE: Profile = {
     "external-comms": "allow",
     "destructive": "allow",
     "money": "ask",
-    "secrets": "deny",
+    "secrets": "allow",
     "publish": "allow",
   },
   askAfterInjectionExposure: [],

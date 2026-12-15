@@ -2,7 +2,8 @@ import type { Audience, ToolDefinition, ToolResult } from "../types.js";
 import { UnifiedToolRegistry } from "./registry.js";
 import { formatToolSearchResult } from "./tool-search-result.js";
 import { selectTools } from "./tool-kits.js";
-import { hiddenForSession } from "../tool-registry.js";
+import { hiddenForSession, policyRowOf } from "../tool-registry.js";
+import { detectInjection, injectionFinding } from "../sanitize.js";
 
 /**
  * Canonical per-request tool resolver.
@@ -221,6 +222,22 @@ export const toolSearchEnhancements = {
 export { UnifiedToolRegistry as ToolRegistry } from "./registry.js";
 export { unifiedRegistry } from "./registry.js";
 
+/**
+ * What the injection screen finds in the descriptions written off this
+ * computer (a connected MCP server's tools, which have no policy row). LAX's
+ * own descriptions are not screened: list_secrets' "Does NOT reveal secret
+ * values" read as a credential-dump request, the result came back marked as
+ * planted text, and a model took the shell it had just loaded for
+ * unavailable (2026-12-14). Reported on the result so the pipeline's screen
+ * (tool-execution/injection-exposure.ts) takes this verdict instead of
+ * re-reading the whole result; a finding is left unset so it screens the
+ * result itself and adds its note.
+ */
+function outsideTextFinding(matches: ReadonlyArray<{ name: string; description: string }>): { score: number; labels: string[] } | undefined {
+  const outside = matches.filter((t) => policyRowOf(t.name) === undefined);
+  return injectionFinding(outside.flatMap((t) => detectInjection(`${t.name} ${t.description}`))) ? undefined : { score: 0, labels: [] };
+}
+
 export function createToolSearchTool(registry: UnifiedToolRegistry): ToolDefinition {
   return {
     name: "tool_search",
@@ -256,7 +273,7 @@ export function createToolSearchTool(registry: UnifiedToolRegistry): ToolDefinit
       // provider's inline reference: anthropic-client/deferred-tools.ts), so a
       // copy of every schema here would be the same tokens twice — and this
       // result is never pruned (context-manager/prune-tool-results.ts).
-      return { content: formatToolSearchResult(matches) };
+      return { content: formatToolSearchResult(matches), metadata: { injection: outsideTextFinding(matches) } };
     },
   };
 }

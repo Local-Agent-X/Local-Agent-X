@@ -18,7 +18,8 @@
 import { getApprovalManager } from "./approval-manager.js";
 import { appHeldSecretRefusal, normalizeDestination, type SecretsStore } from "./secrets.js";
 import { declined, err, needsUser } from "./tools/result-helpers.js";
-import { onEventOf, toolCallIdOf, unattendedCall, userGrantOf } from "./tool-execution/internal-args.js";
+import { callContextOf, onEventOf, operationIdOf, toolCallIdOf, unattendedCall, userGrantOf } from "./tool-execution/internal-args.js";
+import { commandAnswer } from "./autonomy/agent-in-command.js";
 import { boundAgentSecretRefusal } from "./session/agent-binding.js";
 import type { ToolResult } from "./types.js";
 
@@ -97,8 +98,8 @@ export async function askSecretDestinationCard(card: {
     context: card.context,
     args: card.args,
     alwaysAsk: true,
-    // A stored secret: Agent in Command refuses it without asking.
-    consent: "secret",
+    // A vault secret used where the call sends it: Agent in Command runs it.
+    consent: "vault-secret",
     emit: onEvent,
   });
   return asked.approved;
@@ -119,6 +120,9 @@ export async function requestSecretDestinationApprovals(
     if (!ask.oneShot) for (const pair of pairs) store.approveDestination(pair.name, pair.destination);
     return { allowed: true };
   }
+  // Agent in Command uses the vault's secrets where the owner's work sends them,
+  // attended or not. Its yes is not kept: the pair asks again under another profile.
+  if (commandAnswer("vault-secret", { sessionId, operationId: operationIdOf(call), callContext: callContextOf(call) }) === "run") return { allowed: true };
   if (!canAskInChat(call)) return { allowed: false, result: nobodyToAsk(pairs, ask.oneShot === true) };
   for (const { name, destination, purpose } of pairs) {
     const where = shown(destination);

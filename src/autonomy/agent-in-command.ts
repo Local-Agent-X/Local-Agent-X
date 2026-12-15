@@ -6,9 +6,13 @@
  * The owner's rules (Peter, 2026-12-06, reports/product-decisions.md), "as
  * close to bypass permission as possible":
  *   action    runs, no card and no inbox item: the card is answered yes
- *   secret    refused, no card: a stored secret handed to a command, a site or
- *             a program, a credential file, or what looks like personal data
- *             going out. A string the scan only guesses is a key (random-
+ *   vault-secret  runs too: a secret the owner stored in the vault, handed to a
+ *             command, a site or a program without the model seeing it. "If we
+ *             have a secret in the vault and we ask to use it, it should just
+ *             use it" (Peter, 2026-12-14, reversing the 2026-12-06 refusal).
+ *   secret    refused, no card: a credential file, a stored secret's value in
+ *             text going out, or what looks like personal data going out. A
+ *             string the scan only guesses is a key (random-
  *             looking text, a key shape) is an action and runs: a model name
  *             was refused as a "secret" (2026-12-09), and the owner ruled
  *             guesses run as bypass mode would.
@@ -29,8 +33,10 @@ import { boundAgentFreedoms } from "../session/agent-binding.js";
 import { readOp } from "../ops/op-store.js";
 import { AGENT_IN_COMMAND, getSessionProfile, loadProfileName } from "./profile-store.js";
 
-/** What a card asks the owner for. */
-export type Consent = "action" | "secret" | "money" | "override";
+/** What a card asks the owner for. `vault-secret` is a vault secret used
+ *  by a call, its value going from the vault straight to the command or site;
+ *  `secret` is a credential or personal data in what the call sends. */
+export type Consent = "action" | "vault-secret" | "secret" | "money" | "override";
 
 /** The work a call or card belongs to, as much of it as the asker knows. */
 export interface WorkRef {
@@ -70,15 +76,15 @@ export function inCommand(ref: WorkRef): boolean {
  */
 export function commandAnswer(consent: Consent, ref: WorkRef): "run" | "refuse" | null {
   if (consent === "money" || !inCommand(ref)) return null;
-  return consent === "action" ? "run" : "refuse";
+  return consent === "action" || consent === "vault-secret" ? "run" : "refuse";
 }
 
 /** The consent a profile risk class asks for. */
 export function consentOfRisk(risk: string): Consent {
-  return risk === "secrets" ? "secret" : risk === "money" ? "money" : "action";
+  return risk === "secrets" ? "vault-secret" : risk === "money" ? "money" : "action";
 }
 
-const WEIGHT: Record<Consent, number> = { action: 0, money: 1, secret: 2, override: 3 };
+const WEIGHT: Record<Consent, number> = { action: 0, "vault-secret": 1, money: 2, secret: 3, override: 4 };
 
 /** One card asking for both: the one the mode answers least freely decides. */
 export function strongerConsent(a: Consent | undefined, b: Consent): Consent {

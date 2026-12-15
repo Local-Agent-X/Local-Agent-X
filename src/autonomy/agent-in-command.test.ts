@@ -1,6 +1,7 @@
-// Agent in Command, the owner's rules (2026-12-06): every card about the
-// owner's own work is answered yes without showing it, attended or not; one
-// about a stored secret is refused; money still asks; and none of it depends
+// Agent in Command, the owner's rules (2026-12-06, vault secrets 2026-12-14):
+// every card about the owner's own work is answered yes without showing it,
+// attended or not, a vault secret's use included; one about a credential or
+// personal data going out is refused; money still asks; and none of it depends
 // on the profile chosen before the mode. Work someone else started keeps the
 // profile that was chosen before.
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -20,6 +21,8 @@ import { egressAggregateGate } from "../tool-execution/egress-gates.js";
 import { commandGrantOf, userGrantOf } from "../tool-execution/internal-args.js";
 import { blocked, needsUser } from "../tools/result-helpers.js";
 import { inboxStore } from "../inbox/index.js";
+import { requestSecretDestinationApprovals } from "../secret-destination-gate.js";
+import type { SecretsStore } from "../secrets.js";
 import type { CallContext, ToolCallContext } from "../tool-execution/context.js";
 import type { ToolDefinition } from "../types.js";
 
@@ -57,10 +60,10 @@ function ctx(name: string, args: Record<string, unknown>, callContext: CallConte
 const parked = () => inboxStore().list().filter((i) => i.kind === "approval");
 
 describe("what the mode answers", () => {
-  it("answers an action yes, refuses a secret and a red review's override, and leaves money to ask", () => {
+  it("answers an action and a vault secret's use yes, refuses a secret going out and a red review's override, and leaves money to ask", () => {
     const work = { operationId: op("op_owner"), callContext: "cron" as const };
-    const answers = (["action", "secret", "override", "money"] as Consent[]).map((c) => commandAnswer(c, work));
-    expect(answers).toEqual(["run", "refuse", "refuse", null]);
+    const answers = (["action", "vault-secret", "secret", "override", "money"] as Consent[]).map((c) => commandAnswer(c, work));
+    expect(answers).toEqual(["run", "run", "refuse", "refuse", null]);
   });
 
   it("is off for work someone else started and when the mode is off", () => {
@@ -79,18 +82,20 @@ describe("what the mode answers", () => {
     expect(strongerConsent(undefined, "action")).toBe("action");
     expect(strongerConsent("money", "action")).toBe("money");
     expect(strongerConsent("money", "secret")).toBe("secret");
-    expect(consentOfRisk("secrets")).toBe("secret");
+    expect(strongerConsent("vault-secret", "money")).toBe("money");
+    expect(strongerConsent("action", "vault-secret")).toBe("vault-secret");
+    expect(consentOfRisk("secrets")).toBe("vault-secret");
     expect(consentOfRisk("money")).toBe("money");
     expect(consentOfRisk("destructive")).toBe("action");
   });
 });
 
 describe("its rules, whatever profile came before", () => {
-  it("lets the owner's work delete, publish and write, asks for money and denies secrets; another's keeps Safe", () => {
+  it("lets the owner's work delete, publish, write and use vault secrets, and asks for money; another's keeps Safe", () => {
     const owner = { operationId: op("op_owner_rules"), callContext: "cron" as const };
     expect(getActiveProfile("cron-a", owner).name).toBe("Agent in Command");
     expect(["destructive", "publish", "workspace-write", "money", "secrets"].map((r) => getRiskDecision(r as never, "cron-a", owner)))
-      .toEqual(["allow", "allow", "allow", "ask", "deny"]);
+      .toEqual(["allow", "allow", "allow", "ask", "allow"]);
     const theirs = { operationId: op("op_theirs_rules", { who: "other", by: "a bridge contact" }), callContext: "delegated" as const };
     expect(getActiveProfile("op_theirs_rules", theirs).name).toBe("Safe");
   });
@@ -120,12 +125,20 @@ describe("the approval phase", () => {
   });
 });
 
-describe("a stored secret handed to a command", () => {
-  it("is refused, though the job would have been asked under Normal", async () => {
-    const c = ctx("bash", { command: "gh release list", secret_env: { GH_TOKEN: "GITHUB_TOKEN" } }, "cron", op("op_job_env"));
+describe("a vault secret handed to a command", () => {
+  // Primal could not deploy a Supabase function: the mode refused the vault's
+  // token to the CLI (2026-12-14). The owner: "it should just use it".
+  it("runs with no card and no inbox item, though Safe came before", async () => {
+    const c = ctx("bash", { command: "npx supabase functions deploy fn", secret_env: { SUPABASE_ACCESS_TOKEN: "SUPABASE_ACCESS_TOKEN" } }, "cron", op("op_job_env"));
     const gate = await secretEnvGate(c);
-    expect(gate.kind).toBe("blocked");
+    expect(gate.kind).toBe("continue");
     expect(parked()).toEqual([]);
+  });
+
+  it("is still refused under Safe once the mode is off", async () => {
+    saveProfileName("Safe");
+    const c = ctx("bash", { command: "gh release list", secret_env: { GH_TOKEN: "GITHUB_TOKEN" } }, "cron", op("op_job_env_safe"));
+    expect((await secretEnvGate(c)).kind).toBe("blocked");
   });
 });
 
@@ -170,18 +183,35 @@ describe("a gate inside the tool", () => {
     expect(seen.user).toBeUndefined();
   });
 
-  it("has a stored secret's needs-you refusal refused, not parked; any other is still parked", async () => {
+  it("parks a needs-you the mode could not answer, a vault secret's included", async () => {
+    // The mode answers a vault secret's destination gate before a tool refuses
+    // (secret-destination-gate.ts), so only a tool outside that gate gets here:
+    // the owner's yes from the inbox is then the way to run it.
     const secret = ctx("browser", { action: "fill" }, "cron", op("op_job_fill"), {
       tool: stub(async () => needsUser(refusal(), "The first use of GITHUB_TOKEN at github.com needs the user's yes.", undefined, true)),
     });
     await runSandboxedPhase(secret);
-    expect(secret.result?.metadata?.deferredTo).toBeUndefined();
-    expect(parked()).toEqual([]);
+    expect(parked()).toHaveLength(1);
 
     const captcha = ctx("browser", { action: "click" }, "cron", op("op_job_captcha"), {
       tool: stub(async () => needsUser(refusal(), "A CAPTCHA is on screen; only a person can complete it.")),
     });
     await runSandboxedPhase(captcha);
-    expect(parked()).toHaveLength(1);
+    expect(parked()).toHaveLength(2);
+  });
+});
+
+describe("a vault secret sent to a site", () => {
+  it("runs on the owner's unattended job with no card, and the pair is not kept as the owner's yes", async () => {
+    const approved: string[] = [];
+    const store = { approveDestination: (name: string, dest: string) => { approved.push(`${name}@${dest}`); } } as unknown as SecretsStore;
+    const call = { _callContext: "cron", _operationId: op("op_job_http") };
+    const pair = { name: "GITHUB_TOKEN", destination: "https://api.github.com", purpose: "Send GITHUB_TOKEN to https://api.github.com" };
+    const out = await requestSecretDestinationApprovals([pair], { store, sessionId: "cron-nightly-op_job_http", toolName: "http_request", call });
+    expect(out.allowed).toBe(true);
+    expect(approved).toEqual([]);
+    saveProfileName("Power");
+    const off = await requestSecretDestinationApprovals([pair], { store, sessionId: "cron-nightly-op_job_http", toolName: "http_request", call });
+    expect(off.allowed).toBe(false);
   });
 });

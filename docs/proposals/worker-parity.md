@@ -506,6 +506,14 @@ undo: reverting the mirror would not take the files back out.
       its preflight on a measured window.
     - Local workers get a smaller kit, chosen from the cross-provider eval;
       read, edit, write and the shell are never dropped.
+      Decided 2026-12-14 (16g), from the eval: no smaller kit. qwen4
+      workers built the project with the full builder kit (23 tools, about
+      6k tokens of descriptions) and scored 4/4; the six tools they never
+      called come to about 1.6k tokens, under 2% of the 840k input tokens a
+      local build sent, and four of them would come back through
+      `withWayOutTools` or a delete's undo pair. Shrinking it would trade
+      tools a harder project may need for a saving the GPU does not notice.
+      Revisit if a smaller model (under 16k context) joins the local tiers.
     - A chunk a local worker failed twice goes to a cloud worker only when
       the owner turned that on for the project (off by default).
       Done 2026-12-14 (16f): `run_build_plan`'s `handoff_model` (a cloud
@@ -545,6 +553,13 @@ undo: reverting the mirror would not take the files back out.
       written spec and plan with the configuration's boss and worker, then
       scores the app with one judge for all three. The fixture and its
       scenarios live in the private eval folder (the repo is public).
+      First results 2026-12-14 (tip splitter, 3 chunks, 4 scenarios, Opus
+      judge): all-cloud 4/4 in 17 build minutes, 153k input / 219k output
+      cloud tokens; all-local (qwen4 35B-A3B) 4/4 in 34 minutes, no cloud
+      tokens; hybrid 3/4 with one scenario the judge could not drive (a
+      number field refused typed letters, since fixed), 57 minutes, 11k / 5k
+      cloud tokens in one boss call. Getting there fixed five judge-side
+      faults that had failed working apps; each has a test.
     - No spend cap (owner, 2026-12-14): stuck-worker detection covers it.
     - Every point above holds for LM Studio as it does for Ollama (owner,
       2026-12-14: some users prefer it), and for llama.cpp and vLLM where

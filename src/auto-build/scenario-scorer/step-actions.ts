@@ -92,6 +92,23 @@ export async function namesNothing(matches: Locator, waitMs = NAMES_NOTHING_AFTE
 
 const NOTHING_NAMED = "names nothing on the page; name a control the snapshot lists";
 
+/**
+ * Put text in a field. Playwright's fill refuses text a field would not take
+ * ("Cannot type text into input[type=number]"), and a scenario that types
+ * "abc" as a bill total to see the app's answer went unjudged (hybrid-build
+ * eval, 2026-12-14). A person can press those keys, so they are pressed, and
+ * the field keeps what it takes, as it would for them.
+ */
+async function typeInto(field: Locator, text: string): Promise<void> {
+  try {
+    await field.fill(text, { timeout: STEP_TIMEOUT_MS });
+  } catch (e) {
+    if (!/Cannot type text into/i.test((e as Error).message)) throw e;
+    await field.fill("", { timeout: STEP_TIMEOUT_MS });
+    await field.pressSequentially(text, { timeout: STEP_TIMEOUT_MS });
+  }
+}
+
 /** `/source/flags` as a RegExp; null for anything else or an invalid pattern. */
 function asPattern(text: string): RegExp | null {
   const m = /^\/(.+)\/([a-z]*)$/s.exec(text);
@@ -193,7 +210,7 @@ export async function executePlan(page: Page, plan: StepActionPlan): Promise<Ste
         const text = fillText(plan);
         const matches = locate(page, plan.selector);
         if (await namesNothing(matches)) return { outcome: `${plan.selector} ${NOTHING_NAMED}, so nothing was typed`, status: "ok" };
-        await (await fillable(page, matches)).fill(text, { timeout: STEP_TIMEOUT_MS });
+        await typeInto(await fillable(page, matches), text);
         return { outcome: `filled ${plan.selector} with value of length ${text.length}`, status: "ok" };
       }
       case "navigate": {

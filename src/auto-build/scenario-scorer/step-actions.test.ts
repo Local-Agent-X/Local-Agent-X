@@ -47,6 +47,14 @@ describe.skipIf(!chromiumAvailable)("a scenario fill", () => {
     expect(click).toMatchObject({ status: "ok", outcome: expect.stringMatching(/names nothing.*nothing was clicked/) });
   }, 30_000);
 
+  it("presses the keys of text a number field refuses, as a person would", async () => {
+    await page.setContent(`<label for="bill">Bill total</label><input id="bill" type="number"><p id="msg"></p>
+      <script>document.getElementById("bill").addEventListener("input", (e) => { document.getElementById("msg").textContent = e.target.value === "" ? "Enter a number" : ""; });</script>`);
+    const done = await executePlan(page, { action: "fill", selector: "label=Bill total", value: "abc" } as never);
+    expect(done.status).toBe("ok");
+    expect(await page.locator("#bill").inputValue()).toBe("");
+  });
+
   it("still fails the step when the selector names nothing that takes text", async () => {
     await page.setContent(TIP_PAGE);
     const done = await executePlan(page, { action: "fill", selector: "/notes/i", value: "x" } as never);

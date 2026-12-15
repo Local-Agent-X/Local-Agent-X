@@ -118,7 +118,10 @@ async function waitForBuild(server, projectDir, startedAt) {
   for (;;) {
     const state = readJson(file);
     if (state && ["complete", "halted", "paused", "abandoned"].includes(state.phase)) return state;
-    if (!state && last) return { ...last, phase: "complete" };
+    // The chat may lead the build from its kickoff turn, which then ends
+    // with the build: the record can be gone before this first looks. The
+    // engine's history, written as a build runs, says one ran here.
+    if (!state && (last || existsSync(join(projectDir, ".lax-build-history.json")))) return { ...(last ?? {}), phase: "complete" };
     if (state) last = state;
     if (server.exitedOnItsOwn?.()) return { phase: "server-exited", haltReason: server.logTail().slice(-2000) };
     if (Date.now() - startedAt > BUILD_LIMIT_MS) return { ...(state ?? {}), phase: "eval-time-limit" };

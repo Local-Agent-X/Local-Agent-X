@@ -61,11 +61,14 @@ describe("private chat: every model send refuses first", () => {
     }
   });
 
+  // Parses every source file with the compiler (scanNetworkPrimitiveUsers): a few
+  // seconds alone, past the 15 s default on ubuntu CI under coverage with the rest
+  // of the suite (15.1 s, 2026-12-14), like network-primitive-registry.test.ts.
   it("a network file naming a model endpoint is a checked send site or says why it carries no chat", () => {
     const unlisted = scanNetworkPrimitiveUsers(process.cwd())
       .map((u) => u.file)
       .filter((f) => MODEL_ENDPOINT.test(readFileSync(f, "utf8")))
       .filter((f) => !(f in SENDS) && !(f in NO_CHAT_CONTENT));
     expect(unlisted).toEqual([]);
-  });
+  }, 120_000);
 });

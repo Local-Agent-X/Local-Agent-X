@@ -173,10 +173,16 @@ describe("installer child-process framing", () => {
   it("allows the GUI cancellation model to terminate a live child", async () => {
     const processChild = spawn(process.execPath, [child, "wait", "--ipc"], { stdio: ["ignore", "pipe", "pipe"] });
     let stdout = "";
-    processChild.stdout.on("data", (chunk) => { stdout += chunk.toString(); });
+    // The child writes one event per write, so its plan and its running step can arrive in separate
+    // chunks: cancel only once it is live inside the step, as the GUI's cancel button would find it.
+    const running = `${JSON.stringify({ type: "step", id: "node", state: "running", detail: null })}\n`;
     await new Promise<void>((resolve, reject) => {
-      processChild.stdout.once("data", () => resolve());
+      processChild.stdout.on("data", (chunk) => {
+        stdout += chunk.toString();
+        if (stdout.includes(running)) resolve();
+      });
       processChild.once("error", reject);
+      processChild.once("exit", (code) => reject(new Error(`child exited (${code}) before its running step: ${stdout}`)));
     });
     processChild.kill();
     const exit = await new Promise<number | null>((resolve) => processChild.once("exit", resolve));

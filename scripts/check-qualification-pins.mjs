@@ -46,6 +46,15 @@ try {
 	rmSync(dir, { recursive: true, force: true });
 }
 
+// Name each test that did not pass and why, so a failure on CI can be diagnosed from its log alone.
+const MESSAGE_LINES = 12;
+const indent = (text) => text.split("\n").slice(0, MESSAGE_LINES).map((line) => `      ${line}`);
+function describeFailure(assertion) {
+	const lines = [`    ${assertion.status}: ${assertion.fullName}${assertion.duration != null ? ` (${Math.round(assertion.duration)} ms)` : ""}`];
+	for (const message of assertion.failureMessages ?? []) lines.push(...indent(message));
+	return lines;
+}
+
 const results = new Map(report.testResults.map((r) => [relative(ROOT, r.name).split(sep).join("/"), r]));
 const stale = [];
 const failing = [];
@@ -53,8 +62,14 @@ for (const s of scenarios) {
 	const result = results.get(s.testPath);
 	if (!result) { failing.push(`${s.pack}/${s.id}: ${s.testPath} produced no result`); continue; }
 	const names = result.assertionResults.map((a) => sha256(a.fullName)).sort();
-	const notPassed = result.assertionResults.filter((a) => a.status !== "passed").length;
-	if (notPassed) failing.push(`${s.pack}/${s.id}: ${notPassed} of ${names.length} assertions did not pass in ${s.testPath}`);
+	const notPassed = result.assertionResults.filter((a) => a.status !== "passed");
+	if (notPassed.length) {
+		failing.push(`${s.pack}/${s.id}: ${notPassed.length} of ${names.length} assertions did not pass in ${s.testPath}`);
+		for (const a of notPassed) failing.push(...describeFailure(a));
+	} else if (result.status === "failed" && result.message) {
+		// A file-level error (an import that throws, a failing afterAll) fails the file with every test passed.
+		failing.push(`${s.pack}/${s.id}: ${s.testPath} failed outside its tests`, ...indent(result.message));
+	}
 	const hash = sha256(JSON.stringify(names));
 	if (names.length !== s.assertionCount || hash !== s.assertionManifestSha256) {
 		stale.push({ ...s, count: names.length, hash });

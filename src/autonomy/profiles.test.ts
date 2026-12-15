@@ -38,7 +38,7 @@ const EXPECTED: Record<ProfileName, Record<ToolRisk, Decision>> = {
     "external-comms": "ask",
     "destructive": "deny",
     "money": "deny",
-    "secrets": "deny",
+    "secrets": "ask",
     "publish": "ask",
   },
   Normal: {
@@ -154,11 +154,11 @@ describe("autonomy profiles", () => {
     expect(decide(p, "secrets")).toBe("allow");
   });
 
-  it("Safe denies the most dangerous classes", () => {
+  it("Safe denies the most dangerous classes and asks before a vault secret is used", () => {
     const p = getProfile("Safe");
     expect(decide(p, "destructive")).toBe("deny");
     expect(decide(p, "money")).toBe("deny");
-    expect(decide(p, "secrets")).toBe("deny");
+    expect(decide(p, "secrets")).toBe("ask");
   });
 
   // Exhaustive matrix: every profile × every risk against the expected table.

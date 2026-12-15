@@ -73,7 +73,9 @@ const Safe: Profile = {
     "external-comms": "ask",
     "destructive": "deny",
     "money": "deny",
-    "secrets": "deny",
+    // A vault secret's use shows a card in every profile that does not run it
+    // (Peter, 2026-12-14): Agent in Command and Autonomous run it, the rest ask.
+    "secrets": "ask",
     "publish": "ask",
   },
   askAfterInjectionExposure: ASK_OUTWARD_AFTER_EXPOSURE,

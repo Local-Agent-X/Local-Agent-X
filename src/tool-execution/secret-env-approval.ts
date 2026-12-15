@@ -1,11 +1,12 @@
 /**
  * Handing a vault secret to a command (`secret_env` on any tool in
  * SECRET_ENV_TOOLS: bash, process_start, process_restart) is the profile's
- * `secrets` risk class: Safe refuses, Normal and Power ask once per
+ * `secrets` risk class: Safe, Normal, Developer and Power ask once per
  * program and secret ("always allow" covers exactly that pair, see
- * computeArgsFingerprint's `use_secret`), Autonomous runs it. Peter,
- * 2026-09-26: "A is the right pick for power users … c behavior when users
- * have settings set to autonomous."
+ * computeArgsFingerprint's `use_secret`), Autonomous and Agent in Command
+ * run it. Peter, 2026-09-26: "A is the right pick for power users … c
+ * behavior when users have settings set to autonomous"; 2026-12-14: "every
+ * other mode should get a card" (Safe had refused it).
  *
  * The card exists because a secret inside a shell reaches any program the
  * command runs, and nothing checks where that program sends it — a model
@@ -34,8 +35,8 @@ export async function secretEnvGate(ctx: ToolCallContext): Promise<SecretEnvGate
   try { secretEnv = secretEnvOf(ctx.args); } catch { return { kind: "continue" }; /* the tool reports the malformed arg */ }
   if (!secretEnv) return { kind: "continue" };
 
-  // The profile's secrets rule: Safe refuses, Agent in Command and Autonomous
-  // run it, the rest ask (autonomy/profiles.ts).
+  // The profile's secrets rule: Agent in Command and Autonomous run it, every
+  // other profile asks (autonomy/profiles.ts).
   const rule = getRiskDecision("secrets", ctx.sessionId, ctx);
   const names = [...new Set(Object.values(secretEnv))].sort();
   const blockedResult = (content: string, recovery: string): ToolResult =>

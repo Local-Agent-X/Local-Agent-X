@@ -31,7 +31,7 @@ const prev = process.env.LAX_DATA_DIR;
 beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), "lax-agent-in-command-"));
   process.env.LAX_DATA_DIR = dir;
-  // Safe denies destructive, money and secrets: the mode must not inherit it.
+  // Safe denies destructive and money and asks for secrets: the mode must not inherit it.
   saveProfileName("Safe");
   saveProfileName(AGENT_IN_COMMAND, true);
 });
@@ -135,10 +135,13 @@ describe("a vault secret handed to a command", () => {
     expect(parked()).toEqual([]);
   });
 
-  it("is still refused under Safe once the mode is off", async () => {
+  it("asks under Safe once the mode is off: no one can answer on a job, so it is refused there", async () => {
     saveProfileName("Safe");
+    expect(getRiskDecision("secrets")).toBe("ask");
     const c = ctx("bash", { command: "gh release list", secret_env: { GH_TOKEN: "GITHUB_TOKEN" } }, "cron", op("op_job_env_safe"));
-    expect((await secretEnvGate(c)).kind).toBe("blocked");
+    const gate = await secretEnvGate(c);
+    expect(gate.kind).toBe("blocked");
+    if (gate.kind === "blocked") expect(String(gate.result.content)).toContain("needs the user's yes");
   });
 });
 

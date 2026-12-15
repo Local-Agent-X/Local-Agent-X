@@ -137,7 +137,7 @@ describe("canonical dispatcher approval contract", () => {
   });
   it.each(["local", "delegated"] as const)("Agent in Command answers the owner's cards itself, whatever profile came before (%s)", async (callContext) => {
     const previous = loadProfileName();
-    // Safe denies destructive, money and secrets and asks for writes: none of
+    // Safe denies destructive and money and asks for writes and secrets: none of
     // that may reach the mode's own rules.
     saveProfileName("Safe");
     saveProfileName(AGENT_IN_COMMAND, true);

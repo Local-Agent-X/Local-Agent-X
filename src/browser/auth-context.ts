@@ -1,4 +1,5 @@
-import { deriveFilesLinkCapability } from "../server/agent-file-links.js";
+import { deriveFilesLinkCapability, signAgentFilePath } from "../server/agent-file-links.js";
+import { sharedAgentOriginPort } from "../security/layer/agent-origin-port.js";
 
 // Auth token passed via setter instead of process.env to avoid leaking to
 // child processes.
@@ -27,12 +28,17 @@ const AGENT_CONTENT_PATH = /^\/(apps|dashboards|files)\//;
  *  Agent-built apps and files are the exception (server/agent-origin.ts): the
  *  server redirects them to the agent origin, which takes no operator token, so
  *  none is sent and a copied one is dropped. A /files page gets the files-link
- *  capability its redirect asks for instead. */
+ *  capability its redirect asks for instead.
+ *
+ *  A /files URL aimed straight at the shared agent origin (the model copied the
+ *  redirect's target, whose signature it never saw) gets the signature the UI
+ *  origin's redirect would have minted for that same path, and nothing more. */
 export function injectTokenIfLocal(url: string): string {
   try {
     const u = new URL(url);
+    if (!_laxAuthToken || !DNS_FREE_SELF_HOSTS.has(u.hostname)) return url;
     const appPort = _laxPort || process.env.LAX_PORT || "7007";
-    if (_laxAuthToken && DNS_FREE_SELF_HOSTS.has(u.hostname) && u.port === appPort) {
+    if (u.port === appPort) {
       if (AGENT_CONTENT_PATH.test(u.pathname)) {
         u.searchParams.delete("token");
         if (u.pathname.startsWith("/files/")) u.searchParams.set("ft", deriveFilesLinkCapability(_laxAuthToken));
@@ -41,6 +47,12 @@ export function injectTokenIfLocal(url: string): string {
       }
       return u.toString();
     }
-  } catch { /* invalid URL — caller handles */ }
+    if (u.port !== "" && u.port === sharedAgentOriginPort() && u.pathname.startsWith("/files/")) {
+      u.searchParams.delete("token");
+      u.searchParams.delete("ft");
+      u.searchParams.set("sig", signAgentFilePath(_laxAuthToken, decodeURIComponent(u.pathname.slice("/files/".length))));
+      return u.toString();
+    }
+  } catch { /* invalid URL or path encoding — caller handles */ }
   return url;
 }

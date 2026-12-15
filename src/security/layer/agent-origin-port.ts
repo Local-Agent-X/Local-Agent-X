@@ -50,6 +50,11 @@ export function agentOriginPorts(): string[] {
   return shared === null ? [...apps] : [shared, ...apps];
 }
 
+/** The shared agent origin's port alone: the one that serves /files/*. */
+export function sharedAgentOriginPort(): string | null {
+  return shared;
+}
+
 export function isAgentOriginPort(port: string): boolean {
   return port !== "" && (port === shared || apps.has(port));
 }

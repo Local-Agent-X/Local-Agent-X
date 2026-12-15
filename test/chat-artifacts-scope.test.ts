@@ -137,3 +137,21 @@ describe("clicking a file row", () => {
     expect(openFileLink).not.toHaveBeenCalled();
   });
 });
+
+describe("a file the panel cannot open", () => {
+  // habit-tracker, 2026-12-15: the agent read LAX's own reference files; their
+  // rows looked like files to open, and a click only copied the path.
+  it("says its click copies the path, while a workspace file does not", async () => {
+    const tab = load("chat-a");
+    tab.switchSidePanelTab("artifacts");
+    await answer(0, [
+      { type: "file", name: "spec.md", ref: "C:\\app\\references\\spec.md", sessionId: "chat-a", sessionTitle: "chat-a", ts: 1 },
+      { type: "file", name: "plan.md", ref: "spec/plan.md", openUrl: "/files/apps/habit/spec/plan.md", sessionId: "chat-a", sessionTitle: "chat-a", ts: 1 },
+    ]);
+    const rows = Array.from(document.querySelectorAll(".artifact-row"));
+    expect(rows[0].textContent).toContain("click copies its path");
+    expect(rows[1].textContent).not.toContain("copies");
+    tab.openArtifact("all", 1);
+    expect(openFileLink).toHaveBeenCalledWith("/files/apps/habit/spec/plan.md");
+  });
+});

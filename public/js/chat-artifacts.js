@@ -159,15 +159,27 @@ function renderArtifacts() {
     return;
   }
   listEl.innerHTML = visible.map(function(a, i) {
-    return '<div class="artifact-row" data-idx="' + i + '" onclick="openArtifact(\'' + artifactsFilter + '\',' + i + ')" title="' + esc(a.ref) + '">' +
+    var copies = artifactOnlyCopies(a);
+    return '<div class="artifact-row" data-idx="' + i + '" onclick="openArtifact(\'' + artifactsFilter + '\',' + i + ')" title="' + esc(copies ? 'Copy the path: ' + a.ref : a.ref) + '">' +
       '<span class="artifact-icon">' + (ARTIFACT_ICONS[a.type] || ARTIFACT_ICONS.file) + '</span>' +
       '<div class="artifact-main">' +
         '<div class="artifact-name">' + esc(a.name) + '</div>' +
         '<div class="artifact-ref">' + esc(a.ref) + '</div>' +
         '<div class="artifact-session">' + esc(a.sessionTitle || a.sessionId) + ' &middot; ' + artifactDate(a.ts) + '</div>' +
+        (copies ? '<div class="artifact-session">Outside this chat\'s folder and the workspace: click copies its path</div>' : '') +
       '</div>' +
     '</div>';
   }).join('');
+}
+
+// Pure: a row the panel cannot open, only copy: a file outside the workspace
+// (one the agent read from the app's own folder, a system file). It looked
+// like every other file and its click copied the path with a toast that was
+// easy to miss, so the owner read it as a row that did nothing (2026-12-15).
+function artifactOnlyCopies(a) {
+  if (!a || a.type === 'link') return false;
+  if (/^\/files\//.test(a.ref) || /^\/files\//.test(a.openUrl || '')) return false;
+  return !/^\/(images|videos|uploads)\//.test(a.ref);
 }
 
 function openArtifact(filter, idx) {
@@ -199,6 +211,8 @@ function openArtifact(filter, idx) {
   if (navigator.clipboard && navigator.clipboard.writeText) {
     navigator.clipboard.writeText(a.ref).then(function() {
       if (typeof showToast === 'function') showToast('Path copied');
+    }, function() {
+      if (typeof showToast === 'function') showToast('Could not copy the path: ' + a.ref);
     });
   }
 }

@@ -38,8 +38,8 @@
  * (a plan, a spec) goes in `open`: the chat opens it beside the conversation,
  * in the side panel's Overview, where all of it can be read.
  */
-import { existsSync, realpathSync } from "node:fs";
-import { relative, sep } from "node:path";
+import { existsSync, realpathSync, statSync } from "node:fs";
+import { join, relative, sep } from "node:path";
 import type { ToolDefinition, ToolResult } from "../types.js";
 import { confineToDir } from "../security/layer/file-access.js";
 import { sessionWorkRootOf } from "../workspace/paths.js";
@@ -126,6 +126,25 @@ function documentToOpen(open: unknown, sessionId: string): { path: string } | { 
   const file = asked.toLowerCase().endsWith(".md") ? confineToDir(root, asked) : null;
   if (!file || !existsSync(file)) return { error: `\`open\` takes a markdown file inside ${root}; "${asked}" is not one that exists there. Write the document first, or fix the path.` };
   return { path: relative(realpathSync(root), file).split(sep).join("/") };
+}
+
+/** The documents a project's owner is asked to approve, the first to open first. */
+const DOCUMENTS_PUT_UP = ["spec/plan.md", "spec/product.md"];
+
+/**
+ * The plan or spec this request wrote, when the close asks the owner to decide
+ * and names no document: the one they are deciding on, opened beside the chat.
+ * A build put its plan up for approval with the question and buttons only, and
+ * the owner had nowhere to read it but the files on disk (habit-tracker,
+ * 2026-12-15). Read from the files' write times, not the recap's words.
+ */
+function documentPutUp(sessionId: string, since: string | undefined): string | undefined {
+  const root = sessionWorkRootOf(sessionId);
+  const from = since ? Date.parse(since) : NaN;
+  if (!root || Number.isNaN(from)) return undefined;
+  return DOCUMENTS_PUT_UP.find((doc) => {
+    try { return statSync(join(root, doc)).mtimeMs >= from; } catch { return false; }
+  });
 }
 
 /** When each piece of background work this chat started and has not seen end
@@ -247,12 +266,16 @@ export const wrapUpTool: ToolDefinition = {
     const doc = documentToOpen(args.open, sessionId);
     if (doc && "error" in doc) return { content: doc.error, isError: true };
     if (doc) wrapUp.open = doc.path;
+    const op = operationIdOf(args) ? readOp(operationIdOf(args)!) : null;
+    if (!doc && wrapUp.ask) {
+      const putUp = documentPutUp(sessionId, op ? op.startedAt ?? op.createdAt : undefined);
+      if (putUp) wrapUp.open = putUp;
+    }
     const liveWork = sessionId ? liveBackgroundWork(sessionId) : [];
     if (sessionId && !wrapUp.ask && liveWork.length === 0) {
       const refusal = closeRefusal(sessionId, operationIdOf(args), wrapUp.recap);
       if (refusal) return { content: refusal, isError: true };
     }
-    const op = operationIdOf(args) ? readOp(operationIdOf(args)!) : null;
     const plan = finishCurrentStep(sessionId, liveWork, op ? op.startedAt ?? op.createdAt : undefined);
     const said = wrapUp.ask ? " The question is shown with its buttons: end your turn here and wait for the answer." : "";
     const opened = wrapUp.open ? ` ${wrapUp.open} is opened beside the chat.` : "";

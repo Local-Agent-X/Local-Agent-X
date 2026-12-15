@@ -69,12 +69,17 @@ export interface ProjectFolderSession {
   folder?: string;
 }
 
-/** The project folder a session's record names (never its own copy), if any. */
+/** The project folder a session's record names (never its own copy), if any.
+ *  A code session with no project is bound like a chat, at its first app
+ *  write: it read as having no folder, so the turn after kept no anchor and
+ *  the Overview listed none of the plan and spec it had just written for the
+ *  owner to approve (habit-tracker, 2026-12-15). */
 export function sessionProjectFolder(session: ProjectFolderSession): string | undefined {
   if (session.id.startsWith("ide-")) return undefined;
-  return sessionModeOf(session) === "code"
-    ? codeSessionFolder(session.projectId ? ProjectStore.getInstance().get(session.projectId)?.workspace : undefined)
-    : chatSessionFolder(session.folder);
+  const project = sessionModeOf(session) === "code" && session.projectId
+    ? codeSessionFolder(ProjectStore.getInstance().get(session.projectId)?.workspace)
+    : undefined;
+  return project ?? chatSessionFolder(session.folder);
 }
 
 /** The folder a session works in, for a surface outside a turn (the chat's

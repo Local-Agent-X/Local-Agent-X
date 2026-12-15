@@ -48,6 +48,19 @@ describe("stampSessionProjectFolder", () => {
     expect(sessionWorkRootOf("chat-b2")).toBeUndefined();
   });
 
+  it("anchors a code session with no project at the app folder it was bound to, and its project wins when it has one", () => {
+    // habit-tracker, 2026-12-15: a code chat with no project wrote its plan
+    // into apps/habit-tracker and the next turn had no folder at all.
+    mkdirSync(join(workspace, "apps", "habits"), { recursive: true });
+    expect(stampSessionProjectFolder({ id: "chat-cb", mode: "code", folder: "apps/habits" })).toBe(join(workspace, "apps", "habits"));
+    expect(sessionFolderFor({ id: "chat-cb", mode: "code", folder: "apps/habits" })).toBe(join(workspace, "apps", "habits"));
+    clearSessionWorkRoot("chat-cb");
+    const dir = mkdtempSync(join(tmpdir(), "lax-code-folder-"));
+    projects.set("p-both", { workspace: dir });
+    expect(stampSessionProjectFolder({ id: "chat-cp", mode: "code", projectId: "p-both", folder: "apps/habits" })).toBe(dir);
+    clearSessionWorkRoot("chat-cp");
+  });
+
   it("leaves an unbound chat, an App IDE session and a code session without a project folder alone", () => {
     projects.set("p2", { workspace: mkdtempSync(join(tmpdir(), "lax-code-folder-")) });
     projects.set("p3", {});

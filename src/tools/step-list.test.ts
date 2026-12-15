@@ -5,7 +5,7 @@
  * metadata.wrapUp and closes the step in progress.
  */
 import { describe, it, expect, beforeEach, afterAll } from "vitest";
-import { mkdirSync, mkdtempSync, rmSync, existsSync, unlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, existsSync, unlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Op } from "../ops/types.js";
@@ -141,6 +141,32 @@ describe("wrap_up", () => {
 
   it("refuses without a recap", async () => {
     expect((await wrapUpTool.execute({ _sessionId: "chat-4" })).isError).toBe(true);
+  });
+
+  it("opens the plan this request wrote when the close asks the owner and names no document", async () => {
+    // habit-tracker, 2026-12-15: the build asked "Approve the scenarios and
+    // plan?" with no `open`, and the owner had nowhere to read the plan.
+    const folder = mkdtempSync(join(tmpdir(), "wrap-put-up-"));
+    mkdirSync(join(folder, "spec"));
+    const opId = "op_chat_turn_put_up";
+    writeOp({ ...baseOp(opId, OP_TYPE.chatTurn), sessionId: "chat-put-up", status: "running", createdAt: new Date(Date.now() - 60_000).toISOString() });
+    setSessionWorkRoot("chat-put-up", folder);
+    const t = { _sessionId: "chat-put-up", _operationId: opId };
+    try {
+      writeFileSync(join(folder, "spec", "product.md"), "# Product");
+      writeFileSync(join(folder, "spec", "plan.md"), "# Plan");
+      const asked = await wrapUpTool.execute({ recap: "The plan is written.", ask: "Approve it?", actions: ["Approve"], ...t });
+      expect(asked.metadata?.wrapUp).toMatchObject({ open: "spec/plan.md" });
+      const told = await wrapUpTool.execute({ recap: "The plan is written.", ask: "Approve it?", open: "spec/product.md", ...t });
+      expect(told.metadata?.wrapUp).toMatchObject({ open: "spec/product.md" });
+      const old = new Date(Date.now() - 3_600_000);
+      for (const doc of ["plan.md", "product.md"]) utimesSync(join(folder, "spec", doc), old, old);
+      const stale = await wrapUpTool.execute({ recap: "Nothing new.", ask: "Start the build?", ...t });
+      expect(stale.metadata?.wrapUp).not.toHaveProperty("open");
+    } finally {
+      clearSessionWorkRoot("chat-put-up");
+      rmSync(folder, { recursive: true, force: true });
+    }
   });
 });
 

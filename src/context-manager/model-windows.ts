@@ -56,13 +56,8 @@ const MODEL_CONTEXTS: Record<string, number> = {
   "gpt-5.2": 400_000,
   "gpt-5.2-pro": 400_000,
   "gpt-5.1": 400_000,
-  "gpt-5": 400_000,
-  "gpt-5-mini": 400_000,
-  "gpt-5-nano": 400_000,
-  "gpt-5-pro": 400_000,
   "gpt-4o": 128_000,
   "gpt-4o-mini": 128_000,
-  "o3-pro": 200_000,
   // xAI — docs.x.ai/docs/models, read 2026-09-27: grok-4.7 / 4.6 500k;
   // grok-4.5 / 4.3 / 4.20 1M. The undated grok-4.20 ids are LiteLLM-only
   // aliases of the dated rows.
@@ -114,7 +109,6 @@ const MODEL_CONTEXTS: Record<string, number> = {
   // 1,048,576" for every listed Pro and Flash model (LiteLLM: the same figure).
   "gemini-4-neon": 1_048_576,
   "gemini-4-carbon": 1_048_576,
-  "gemini-4-argon": 1_048_576,
   "gemini-4-hydrogen": 1_048_576,
   "gemini-3.1-pro-preview": 1_048_576,
   "gemini-3.8-flash": 1_048_576,

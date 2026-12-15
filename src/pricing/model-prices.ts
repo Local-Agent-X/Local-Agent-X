@@ -56,9 +56,10 @@ export const PRICING: Record<string, ModelPricing> = {
   "claude-haiku-4-5-20251001": { input: 1, output: 5 },
   // OpenAI / Codex (developers.openai.com/api/docs/pricing, read 2026-09-27).
   // Rows are ordered longest-id-first within a family: resolvePricing
-  // prefix-matches in insertion order, so a bare "gpt-5" row must sit after
-  // every "gpt-5.x" / "gpt-5-mini" row or a dated snapshot of those would
-  // bill at gpt-5's rate.
+  // prefix-matches in insertion order, so a bare family row must sit after
+  // its longer ids or a dated snapshot of those would bill at its rate.
+  // gpt-5, gpt-5-mini, gpt-5-nano, gpt-5-pro, o3 and o3-pro shut down
+  // 2026-12-11 (developers.openai.com/api/docs/deprecations).
   // GPT-5.6 short-context tier; long-context (>~272k) bills ~2x, not modeled
   // gpt-6-astra: $10 in / $50 out, cached in $1 — exactly the 0.1x
   // CACHE_READ_MULTIPLIER above, so cached tokens price right with no extra
@@ -104,16 +105,10 @@ export const PRICING: Record<string, ModelPricing> = {
   "gpt-5.2-pro": { input: 21, output: 168 }, // Responses API only; no cached-input rate
   "gpt-5.2": { input: 1.75, output: 14 },
   "gpt-5.1": { input: 1.25, output: 10 },
-  "gpt-5-mini": { input: 0.25, output: 2 },
-  "gpt-5-nano": { input: 0.05, output: 0.4 },
-  "gpt-5-pro": { input: 15, output: 120 }, // Responses API only; no cached-input rate
-  "gpt-5": { input: 1.25, output: 10 },
   "gpt-4o": { input: 2.5, output: 10, cacheRead: 0.5 },
   "gpt-4o-mini": { input: 0.15, output: 0.6, cacheRead: 0.5 },
   "gpt-4.1": { input: 2, output: 8, cacheRead: 0.25 },
   "gpt-4.1-mini": { input: 0.4, output: 1.6, cacheRead: 0.25 },
-  "o3-pro": { input: 20, output: 80 },
-  "o3": { input: 2, output: 8, cacheRead: 0.25 },
   // xAI (docs.x.ai/docs/models, read 2026-09-27: grok-4.7 / 4.6 / 4.5 $2/$6;
   // grok-4.3 + the 4.20 family $1.25/$2.50, cached $0.20). The undated 4.20
   // ids are LiteLLM-only aliases of the dated rows, priced the same; bare
@@ -134,10 +129,10 @@ export const PRICING: Record<string, ModelPricing> = {
   // double on 2027-01-01 — recheck then.
   // gemini-4 neon / carbon / hydrogen: aistudio.google.com/docs/pricing via
   // LiteLLM, read 2026-11-23. Carbon and argon doubled on 2026-12-01 ("$4.00
-  // starting December 1, 2026"; the same page, read that day).
+  // starting December 1, 2026"; the same page, read that day). gemini-4-argon
+  // shut down 2026-12-15; its calls reroute to carbon, billed at carbon rates.
   "gemini-4-neon": { input: 3, output: 15, cacheRead: 0.05 },
   "gemini-4-carbon": { input: 4, output: 20, cacheRead: 0.05 },
-  "gemini-4-argon": { input: 4, output: 20, cacheRead: 0.05 },
   "gemini-4-hydrogen": { input: 1.5, output: 7.5, cacheRead: 0.05 },
   "gemini-3.1-pro-preview": { input: 2, output: 12 },
   "gemini-3.8-flash": { input: 0.75, output: 3.75 },

@@ -173,12 +173,12 @@ export const PROVIDERS: Record<ProviderId, ProviderMeta> = {
     id: "openai",
     label: "OpenAI API",
     // Chat Completions models only: the `-pro` tiers (gpt-5.4-pro, gpt-5.2-pro,
-    // gpt-5-pro, gpt-5.5-pro) are Responses-API-only per their model pages, so
+    // gpt-5.5-pro) are Responses-API-only per their model pages, so
     // they are priced but not offered — the chat adapter cannot drive them.
     models: [
       "gpt-6.3-astra", "gpt-6.2-sol", "gpt-6.2-astra", "gpt-6.2-astra-law", "gpt-6-astra-law", "gpt-6-rosalind",
       "gpt-6.1-sol", "gpt-6-astra", "gpt-6-sol", "gpt-6-luna", "gpt-5.6-sol", "gpt-5.6-terra", "gpt-5.6-luna",
-      "gpt-5.4-nano", "gpt-5.2", "gpt-5.1", "gpt-5", "gpt-5-mini", "gpt-5-nano", "gpt-4o", "gpt-4o-mini", "o3-pro",
+      "gpt-5.4-nano", "gpt-5.2", "gpt-5.1", "gpt-4o", "gpt-4o-mini",
     ],
     // The newest Sol, as on the subscription lane (2026-11-23).
     defaultModel: "gpt-6.2-sol",
@@ -257,10 +257,10 @@ export const PROVIDERS: Record<ProviderId, ProviderMeta> = {
     // projects"; gemini-3-pro-preview and gemini-2.0-flash are shut down.
     // gemini-2.5-pro and gemini-2.5-flash shut down 2026-12-01 (their calls
     // reroute to 3.8 Flash and 3.5 Flash-Lite); 2.5 Flash-Lite is not deprecated.
+    // gemini-4-argon shut down 2026-12-15 (calls reroute to gemini-4-carbon).
     models: [
       "gemini-4-neon",
       "gemini-4-carbon",
-      "gemini-4-argon",
       "gemini-4-hydrogen",
       "gemini-3.1-pro-preview",
       "gemini-3.8-flash",

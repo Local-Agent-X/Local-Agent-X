@@ -13,7 +13,7 @@ code lines (comments and blank lines are free; tiers, not raw counts, so trivial
 *Oversized*: non-test files over 350 code lines and functions (`file#function`) over 100 of
 their own — the source-hygiene caps; each is held at its size in `.code-size-ratchet`.
 
-**Totals:** 84 top-level dirs · 84 live · 0 with no live importer · 2547 non-test source files · 49 oversized · 306 nearing the size cap.
+**Totals:** 84 top-level dirs · 84 live · 0 with no live importer · 2547 non-test source files · 49 oversized · 307 nearing the size cap.
 
 ## Live directories (by how wired-in they are)
 
@@ -83,9 +83,9 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/holdout/` | 7 | 3 | S |  |
 | `src/publish-review/` | 7 | 10 | M |  |
 | `src/rooms/` | 7 | 4 | M |  |
+| `src/types/` | 7 | 3 | S |  |
 | `src/credentials/` | 6 | 1 | S |  |
 | `src/language-intel/` | 6 | 8 | M |  |
-| `src/types/` | 6 | 3 | S |  |
 | `src/webrtc/` | 6 | 1 | S |  |
 | `src/llm-dispatch/` | 5 | 7 | M |  |
 | `src/mcp-serve/` | 5 | 23 | L |  |
@@ -389,6 +389,7 @@ job. Comments are free: never cut them to fit.
 - `src/providers/adapters/openai-http.ts` — 280+ code lines (cap 350)
 - `src/screen-stream/session.ts` — 280+ code lines (cap 350)
 - `src/server/bootstrap-services.ts` — 280+ code lines (cap 350)
+- `src/settings-schema.controls.ts` — 280+ code lines (cap 350)
 - `src/test-suite.ts` — 280+ code lines (cap 350)
 - `src/tool-execution/pre-dispatch.ts` — 280+ code lines (cap 350)
 - `src/tools/build-app-spawn.ts` — 280+ code lines (cap 350)

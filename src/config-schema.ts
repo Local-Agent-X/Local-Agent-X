@@ -3,6 +3,7 @@
 // config.ts owns load/save/migrate.
 import { z } from "zod";
 import { loadSystemPrompt } from "./config-loader.js";
+import { REQUEST_TIME_LIMIT_MAX_MINUTES } from "./types/lax-config.js";
 
 // System prompt is loaded from config/system-prompt.md when a config is
 // parsed without one — not at import, so importing the schema reads nothing.
@@ -21,6 +22,11 @@ export const configSchema = z.object({
   model: z.string().default("grok-4.5"),
   maxIterations: z.number().int().min(1).max(300).default(160),
   temperature: z.number().min(0).max(2).default(0.7),
+  /** How long one chat request may run before it stops and asks the user to
+   *  say "continue", in minutes; 0 = no limit. Read per turn by
+   *  canonical-loop/chat-runner/create-op.ts. The ceiling keeps the deadline
+   *  inside what a Node timer can hold. */
+  requestTimeLimitMinutes: z.number().int().min(0).max(REQUEST_TIME_LIMIT_MAX_MINUTES).default(120),
   /** Max chat turns the canonical-loop runs at once across all sessions
    *  (interactive lane cap). Each session still serializes its own turns via
    *  the inject queue; this only governs cross-session parallelism. */

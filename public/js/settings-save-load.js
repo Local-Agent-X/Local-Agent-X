@@ -47,7 +47,7 @@ async function saveSettings() {
   const compactAt = parseInt(document.getElementById('cfg-compact-at')?.value || '90', 10);
   const embProvider = document.getElementById('cfg-emb-provider')?.value || 'ollama';
   const embModel = document.getElementById('cfg-emb-model')?.value || '';
-  const settingsPayload = { provider: s.provider, model: s.model, temperature: s.temperature, maxIterations: maxIter, maxSubAgents: maxSub, compactAtPercent: Math.min(95, Math.max(50, compactAt || 90)), embeddingProvider: embProvider === 'none' ? undefined : embProvider, embeddingModel: embModel || undefined };
+  const settingsPayload = { provider: s.provider, model: s.model, temperature: s.temperature, maxIterations: maxIter, maxSubAgents: maxSub, requestTimeLimitMinutes: readRequestTimeLimitMinutes(), compactAtPercent: Math.min(95, Math.max(50, compactAt || 90)), embeddingProvider: embProvider === 'none' ? undefined : embProvider, embeddingModel: embModel || undefined };
   if (s.port) settingsPayload.port = s.port;
   // Workspace save location. Like port, it persists to config.json and takes
   // effect on restart — the migration of existing files runs at next boot,
@@ -75,6 +75,29 @@ async function saveSettings() {
   if (el) { el.textContent = 'Saved'; setTimeout(() => el.textContent = '', 2000); }
 }
 
+// "Time limit per request": shown in hours, stored as requestTimeLimitMinutes
+// (0 = no limit; bounds in src/types/lax-config.ts REQUEST_TIME_LIMIT_MAX_MINUTES).
+function readRequestTimeLimitMinutes() {
+  if (document.getElementById('cfg-request-time-limit-off')?.checked) return 0;
+  const hours = parseFloat(document.getElementById('cfg-request-time-limit')?.value || '2');
+  if (!Number.isFinite(hours) || hours <= 0) return 120;
+  return Math.min(28800, Math.max(1, Math.round(hours * 60)));
+}
+
+function showRequestTimeLimit(minutes) {
+  const m = typeof minutes === 'number' ? minutes : 120;
+  const off = document.getElementById('cfg-request-time-limit-off');
+  const input = document.getElementById('cfg-request-time-limit');
+  if (off) off.checked = m === 0;
+  if (input) { if (m > 0) input.value = String(Math.round((m / 60) * 100) / 100); input.disabled = m === 0; }
+}
+
+function onRequestTimeLimitOffChange() {
+  const off = document.getElementById('cfg-request-time-limit-off');
+  const input = document.getElementById('cfg-request-time-limit');
+  if (input) input.disabled = !!off?.checked;
+}
+
 async function loadSettings() {
   try {
     // Server is the source of truth — localStorage is just a cache
@@ -99,6 +122,7 @@ async function loadSettings() {
     if (browseBtn && !window.desktop?.isDesktop) browseBtn.style.display = 'none';
     set('cfg-provider', s.localOnlyMode && s.provider !== 'custom' ? 'local' : s.provider); set('cfg-model', s.model); set('cfg-temperature', s.temperature);
     set('cfg-maxiter', s.maxIterations); set('cfg-maxsubagents', s.maxSubAgents);
+    showRequestTimeLimit(s.requestTimeLimitMinutes);
     set('cfg-compact-at', s.compactAtPercent ?? 90);
     // Store saved model and trigger provider change to populate dropdown
     const modelInput = document.getElementById('cfg-model');

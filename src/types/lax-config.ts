@@ -30,6 +30,11 @@ export interface ProfileDefaults {
  *  background jobs, sub-agent ops) are deliberately NOT floored. */
 export const MIN_MAX_ITERATIONS = 120;
 
+/** Longest per-request time limit the Settings field accepts, in minutes. A
+ *  Node timer fires at once past 2^31 ms (about 24.8 days), so the cap stays
+ *  under that: 20 days. 0 is the way to say "no limit". */
+export const REQUEST_TIME_LIMIT_MAX_MINUTES = 28_800;
+
 export interface LAXConfig {
   port: number;
   authToken: string;
@@ -38,6 +43,8 @@ export interface LAXConfig {
   model: string;
   maxIterations: number;
   temperature: number;
+  /** Minutes one chat request may run before it stops for "continue"; 0 = no limit. */
+  requestTimeLimitMinutes: number;
   /** Interactive lane concurrency cap — how many chat turns run at once
    *  across all sessions. See scheduler.ts laneCap(). */
   maxInteractiveSessions: number;

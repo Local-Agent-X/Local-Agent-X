@@ -7,7 +7,7 @@
  * Part of FLIPPABLE_SETTINGS (settings-schema.ts).
  */
 import { z } from "zod";
-import { MIN_MAX_ITERATIONS } from "./types.js";
+import { MIN_MAX_ITERATIONS, REQUEST_TIME_LIMIT_MAX_MINUTES } from "./types.js";
 import { COMPACT_AT_RANGE, DEFAULT_COMPACT_AT } from "./context-manager/compact-at-range.js";
 import type { FlippableSetting } from "./settings-schema.js";
 
@@ -70,6 +70,13 @@ export const CONTROL_SETTINGS: ReadonlyArray<FlippableSetting> = [
     validate: z.number().int().min(MIN_MAX_ITERATIONS).max(300),
     runtime: true,
     description: `Max tool calls per chat turn (${MIN_MAX_ITERATIONS}-300)`,
+  },
+  {
+    field: "requestTimeLimitMinutes",
+    owner: "agent",
+    validate: z.number().int().min(0).max(REQUEST_TIME_LIMIT_MAX_MINUTES),
+    runtime: true,
+    description: `How many minutes one chat request may run before it stops and waits for "continue" (default 120 = 2 hours; 0 = no limit; up to ${REQUEST_TIME_LIMIT_MAX_MINUTES}). Time spent waiting on a build or a sub-agent does not count. Takes effect on the next message`,
   },
   {
     field: "compactAtPercent",

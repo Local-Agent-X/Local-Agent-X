@@ -265,7 +265,7 @@ export function createEventPump(opId: string): EventPump {
         if (!emittedIterationCheckpoint) {
           eventQueue.push({
             type: "stream",
-            delta: `\n\nI stopped here${ranFor} — that's the time limit for a single request. The work so far is saved; say "continue" and I'll pick it up from there.`,
+            delta: `\n\nI stopped here${ranFor} — that's the time limit for a single request. The work so far is saved; say "continue" and I'll pick it up from there. You can change or turn off this limit in Settings → AI & Models → Time limit per request.`,
           });
           emittedIterationCheckpoint = true;
         }

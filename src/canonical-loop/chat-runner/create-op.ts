@@ -16,10 +16,17 @@ import { recordHistoryLinks, recordUserLinks } from "../../browser/site-provenan
 import { OP_TYPE } from "../../ops/op-types.js";
 import { opStarterStamp } from "../../ops/op-starter.js";
 import { turnStarterOf } from "../../session/turn-starter.js";
+import { getRuntimeConfig } from "../../config.js";
 
+const DEFAULT_REQUEST_TIME_LIMIT_MINUTES = 120;
+
+/** The chat turn's wall clock, from the user's "Time limit per request"
+ *  setting, read per turn so a change applies to the next message. 0 = no
+ *  limit (worker-wall-clock.ts never arms a 0 budget). */
 function readChatWallClockMs(): number {
-  const raw = parseInt(process.env.LAX_CHAT_WALLCLOCK_MS ?? "7200000", 10);
-  return Number.isFinite(raw) && raw >= 0 ? raw : 7_200_000;
+  const minutes = getRuntimeConfig().requestTimeLimitMinutes;
+  const valid = typeof minutes === "number" && Number.isFinite(minutes) && minutes >= 0;
+  return (valid ? minutes : DEFAULT_REQUEST_TIME_LIMIT_MINUTES) * 60_000;
 }
 
 export interface CreatedChatOp {

@@ -120,6 +120,33 @@ describe("POST /api/settings persists the live runtime config, not the stale boo
     expect(persisted.port).toBe(newPort);
   });
 
+  it("saves the time limit per request live: a value, 0 for no limit, and drops a negative", async () => {
+    const config = loadConfig();
+    setRuntimeConfig(config);
+    expect(config.requestTimeLimitMinutes).toBe(120); // schema default: 2 hours
+    const ctx = { config, dataDir: suiteLaxDir } as unknown as Parameters<typeof handlePreferencesRoutes>[4];
+    const post = async (body: unknown) => {
+      const res = makeRes();
+      await handlePreferencesRoutes(
+        "POST",
+        new URL("http://127.0.0.1/api/settings"),
+        makeReq(body, config.authToken) as unknown as Parameters<typeof handlePreferencesRoutes>[2],
+        res as unknown as Parameters<typeof handlePreferencesRoutes>[3],
+        ctx,
+        "operator",
+      );
+      return res.statusCode;
+    };
+    expect(await post({ requestTimeLimitMinutes: 300 })).toBe(200);
+    expect(getRuntimeConfig().requestTimeLimitMinutes).toBe(300);
+    expect(await post({ requestTimeLimitMinutes: 0 })).toBe(200);
+    expect(getRuntimeConfig().requestTimeLimitMinutes).toBe(0);
+    expect(JSON.parse(readFileSync(getConfigPath(), "utf-8")).requestTimeLimitMinutes).toBe(0);
+    // A runtime value that fails its schema is dropped and keeps the old value.
+    await post({ requestTimeLimitMinutes: -5 });
+    expect(getRuntimeConfig().requestTimeLimitMinutes).toBe(0);
+  });
+
   it("persists, broadcasts, and invalidates browser state on a mode change", async () => {
     routeMocks.broadcastAll.mockClear();
     routeMocks.closeAllBrowsers.mockClear();

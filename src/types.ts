@@ -333,5 +333,5 @@ export interface OAuthTokens {
 // DeploymentProfile, ProfileDefaults, MIN_MAX_ITERATIONS, and LAXConfig live
 // in ./types/lax-config.ts (same as server-events.ts). Re-exported so existing
 // imports are unchanged.
-export { MIN_MAX_ITERATIONS } from "./types/lax-config.js";
+export { MIN_MAX_ITERATIONS, REQUEST_TIME_LIMIT_MAX_MINUTES } from "./types/lax-config.js";
 export type { BrowserMode, DeploymentProfile, ProfileDefaults, LAXConfig } from "./types/lax-config.js";

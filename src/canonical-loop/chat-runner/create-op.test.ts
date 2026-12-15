@@ -2,14 +2,15 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createPromptTelemetry, measurePromptSection } from "../../prompt-telemetry.js";
 import type { LocalRuntimeInfo } from "../../local-runtimes/types.js";
 
-const { appendOpMessage, buildContextPack, writeOp } = vi.hoisted(() => ({
+const { appendOpMessage, buildContextPack, writeOp, runtimeConfig } = vi.hoisted(() => ({
+  runtimeConfig: { ollamaUrl: "http://127.0.0.1:9" } as { ollamaUrl: string; requestTimeLimitMinutes?: number },
   appendOpMessage: vi.fn(),
   buildContextPack: vi.fn(async () => ({ routing: {}, budget: {}, secrets: { allowed: [] } })),
   writeOp: vi.fn(),
 }));
 
 vi.mock("../../config.js", () => ({
-  getRuntimeConfig: () => ({ ollamaUrl: "http://127.0.0.1:9" }),
+  getRuntimeConfig: () => runtimeConfig,
 }));
 // Spread the real barrel rather than enumerating its exports: this mock listed
 // them, resolve-target.ts later destructured one more (reprobeLocalModelWindow),
@@ -61,6 +62,7 @@ beforeEach(() => {
   appendOpMessage.mockClear();
   writeOp.mockClear();
   buildContextPack.mockClear();
+  delete runtimeConfig.requestTimeLimitMinutes;
 });
 
 describe("createChatOp prompt telemetry", () => {
@@ -237,16 +239,16 @@ describe("createChatOp prompt telemetry", () => {
 
 // A chat turn someone other than the owner started is theirs on its op, so
 // what it submits or spawns stays theirs after the turn (ops/op-starter.ts).
-describe("createChatOp who started it", () => {
-  const prompt = "base system prompt";
-  const prepared = () => ({
-    provider: "openai", model: "qwen-test", maxIterations: 30, systemPrompt: prompt, cleanHistory: [], images: [],
-    renderedPromptSections: [{ id: "core", label: "Core", type: "static" as const, policy: "required" as const, text: prompt, measurement: measurePromptSection("core", "static", prompt) }],
-    promptTelemetry: createPromptTelemetry({
-      profile: "full", provider: "openai", model: "qwen-test", prompt, tools: [], allToolCount: 0, historyMessageCount: 0, sections: [measurePromptSection("core", "static", prompt)],
-    }),
-  });
+const BASE_PROMPT = "base system prompt";
+const prepared = () => ({
+  provider: "openai", model: "qwen-test", maxIterations: 30, systemPrompt: BASE_PROMPT, cleanHistory: [], images: [],
+  renderedPromptSections: [{ id: "core", label: "Core", type: "static" as const, policy: "required" as const, text: BASE_PROMPT, measurement: measurePromptSection("core", "static", BASE_PROMPT) }],
+  promptTelemetry: createPromptTelemetry({
+    profile: "full", provider: "openai", model: "qwen-test", prompt: BASE_PROMPT, tools: [], allToolCount: 0, historyMessageCount: 0, sections: [measurePromptSection("core", "static", BASE_PROMPT)],
+  }),
+});
 
+describe("createChatOp who started it", () => {
   it("stamps the op with someone else, and nothing for the owner", async () => {
     const { acquireTurn, releaseTurn } = await import("../../session/turn-lock.js");
     const { OWNER_TURN, recordTurnStarter } = await import("../../session/turn-starter.js");
@@ -263,5 +265,29 @@ describe("createChatOp who started it", () => {
     const [peerOp, ownerOp] = writeOp.mock.calls.map((call) => call[0] as { startedBy?: unknown });
     expect(peerOp.startedBy).toEqual({ who: "other", by: "Agent X on Office PC" });
     expect(ownerOp.startedBy).toBeUndefined();
+  });
+});
+
+describe("createChatOp time limit per request", () => {
+  const budgetFor = async (minutes: number | undefined) => {
+    if (minutes === undefined) delete runtimeConfig.requestTimeLimitMinutes;
+    else runtimeConfig.requestTimeLimitMinutes = minutes;
+    buildContextPack.mockClear();
+    const created = await createChatOp({ message: "go", sessionId: "sess-time-limit", prepared: prepared(), tools: [] } as never);
+    const packInput = (buildContextPack.mock.calls[0] as unknown as [{ budget: { maxWallTimeMs: number } }])[0];
+    expect(packInput.budget.maxWallTimeMs).toBe(created.wallClockMs);
+    return created.wallClockMs;
+  };
+
+  it("defaults to 2 hours when the setting was never saved", async () => {
+    expect(await budgetFor(undefined)).toBe(2 * 60 * 60_000);
+  });
+
+  it("uses the minutes the user set", async () => {
+    expect(await budgetFor(300)).toBe(300 * 60_000);
+  });
+
+  it("0 means no limit: a 0 budget, which the worker never arms", async () => {
+    expect(await budgetFor(0)).toBe(0);
   });
 });

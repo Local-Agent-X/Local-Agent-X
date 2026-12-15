@@ -21,6 +21,7 @@ import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 import type { AppDefinition } from "./types.js";
 import { workspacePath } from "../config.js";
+import { decodeHtmlEntities } from "../app-renderer/sanitize.js";
 import { createLogger } from "../logger.js";
 import { loadSettings } from "../settings.js";
 import { listDevServerRecords, readDevServerRecord } from "../tools/dev-server-records.js";
@@ -76,7 +77,10 @@ function slugToName(id: string): string {
 export function pageTitle(indexPath: string): string {
   try {
     const head = readFileSync(indexPath, "utf-8").slice(0, 8192);
-    return head.match(/<title[^>]*>([^<]{1,120})<\/title>/i)?.[1]?.replace(/\s+/g, " ").trim() ?? "";
+    // The title is HTML text: "Baddies &amp; Sugar Daddies" reached the phone's app
+    // list with the entity spelled out (2026-12-14).
+    const raw = head.match(/<title[^>]*>([^<]{1,120})<\/title>/i)?.[1] ?? "";
+    return decodeHtmlEntities(raw).replace(/\s+/g, " ").trim();
   } catch {
     return "";
   }

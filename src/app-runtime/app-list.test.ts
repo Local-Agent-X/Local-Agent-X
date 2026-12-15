@@ -101,6 +101,12 @@ describe("buildAppList — a workspace HTML app's name", () => {
     expect(buildAppList(baseDeps()).find(a => a.id === "blurry-vision")?.name).toBe("Through Her Eyes");
   });
 
+  it("is read as HTML text, so an entity in it is the character it stands for", () => {
+    mkdirSync(join(wsAppsDir, "baddies"), { recursive: true });
+    writeFileSync(join(wsAppsDir, "baddies", "index.html"), "<title>Baddies &amp; Sugar Daddies &#8212; Club</title>");
+    expect(buildAppList(baseDeps()).find(a => a.id === "baddies")?.name).toBe("Baddies & Sugar Daddies \u2014 Club");
+  });
+
   it("is the folder's name when the page has no title", () => {
     mkdirSync(join(wsAppsDir, "habit-tracker"), { recursive: true });
     writeFileSync(join(wsAppsDir, "habit-tracker", "index.html"), "<h1>hi</h1><title></title>");

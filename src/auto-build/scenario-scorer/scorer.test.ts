@@ -16,7 +16,7 @@ import { scoreScenario } from "./scorer.js";
 import { appAnswered } from "./step-actions.js";
 
 const opts = {
-  scenario: { path: "01-example.md", title: "Example", persona: "", steps: ["Check the result"], passCriteria: "Result visible", raw: "" },
+  scenario: { path: "01-example.md", title: "Example", persona: "", context: "", steps: ["Check the result"], passCriteria: "Result visible", raw: "" },
   projectDir: "unused",
   launch: { start: "", readyUrl: "http://127.0.0.1:4173", readyTimeoutMs: 1000 },
 };

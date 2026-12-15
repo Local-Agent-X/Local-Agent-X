@@ -12,6 +12,7 @@ import type { ScoreOptions, ScoreReport } from "./types.js";
 import { driveScenario, type DriverTrace } from "./driver.js";
 import { driveAndroidScenario } from "./android-driver.js";
 import { judgeScenario } from "./judge.js";
+import { stepName } from "./context-setup.js";
 
 const DEFAULT_THRESHOLD = 7;
 const DEFAULT_TIMEOUT_MS = 5 * 60_000;
@@ -53,7 +54,7 @@ export async function scoreScenario(opts: ScoreOptions): Promise<ScoreReport> {
     steps = trace.steps;
     signal.throwIfAborted();
     const blocked = steps.find(step => step.driverError);
-    if (blocked) throw new Error(`The driver could not finish step ${blocked.index}: ${blocked.driverError}`);
+    if (blocked) throw new Error(`The driver could not finish ${stepName(blocked.index)}: ${blocked.driverError}`);
 
     const verdict = await judgeScenario({
       scenario: opts.scenario,
@@ -69,7 +70,7 @@ export async function scoreScenario(opts: ScoreOptions): Promise<ScoreReport> {
     // By number only: a step's outcome quotes the sealed scenario (the phrase
     // it checks, the selector it used), and these criteria go to the builder,
     // who never sees the scenarios. The judge read the outcomes themselves.
-    const failedSteps = steps.filter(step => step.status === "fail").map(step => `step ${step.index} failed in the browser`);
+    const failedSteps = steps.filter(step => step.status === "fail").map(step => `${stepName(step.index)} failed in the browser`);
     return {
       scenarioPath: opts.scenario.path,
       scenarioTitle: opts.scenario.title,

@@ -31,6 +31,7 @@ export function parseScenarioFile(path: string): ParsedScenario {
 export function parseScenarioText(raw: string, path: string): ParsedScenario {
   const title = (raw.match(/^#\s+(.+?)\s*$/m) || [])[1]?.trim() || "(untitled scenario)";
   const persona = matchBoldField(raw, "Persona") || "";
+  const context = matchBoldField(raw, "Context") || "";
   // /greenfield writes "Satisfaction criteria"; the older /app-build wrote "Pass criteria".
   const passCriteria = matchBoldField(raw, "Pass criteria") || matchBoldField(raw, "Satisfaction criteria") || "";
   const steps = parseStepList(raw);
@@ -39,7 +40,7 @@ export function parseScenarioText(raw: string, path: string): ParsedScenario {
     throw new Error(`scenario ${path} has no Steps: list — cannot drive`);
   }
 
-  return { path, title, persona, steps, passCriteria, raw };
+  return { path, title, persona, context, steps, passCriteria, raw };
 }
 
 /**

@@ -44,7 +44,7 @@ export const SCENARIO_FORMAT = [
   "# Scenario: <short name>",
   "",
   "**Persona:** <who is doing this>",
-  "**Context:** <what is true when they start>",
+  "**Context:** <what is true when they start: the app opens with nothing saved, and the judge sets this up through the app before step 1>",
   "**Steps:**",
   "1. <one thing they do in the app, as they would do it>",
   "2. <the next thing>",

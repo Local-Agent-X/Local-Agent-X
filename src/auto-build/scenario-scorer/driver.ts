@@ -28,6 +28,7 @@ import { chooseStepAction, type StepActionPlan } from "./step-planner.js";
 import { openPageWithConsoleCapture } from "./smoke.js";
 import { readVisiblePage } from "./page-reading.js";
 import { appeared, executePlan, STEP_TIMEOUT_MS } from "./step-actions.js";
+import { contextSetupText, SETUP_STEP_INDEX } from "./context-setup.js";
 
 // The actions a step takes are carried out in step-actions.ts.
 
@@ -109,7 +110,14 @@ export async function driveScenario(opts: DriverOptions): Promise<DriverTrace> {
 
     await page.goto(opts.baseUrl, { waitUntil: "domcontentloaded", timeout: STEP_TIMEOUT_MS });
 
-    for (let i = 0; i < opts.scenario.steps.length; i++) {
+    const setup = await runContextSetup(browserSurface(page), opts.scenario, chooseStepAction, opts.signal);
+    if (setup) {
+      const pageAfter = await pageTextAfter(page);
+      stepScreenshots.push(await page.screenshot({ type: "jpeg", quality: 60, fullPage: false }).then((b) => b.toString("base64"), () => ""));
+      stepResults.push({ ...setup, ...(pageAfter ? { pageAfter } : {}), consoleErrors: stepConsoleErrors.get(SETUP_STEP_INDEX) || [], networkFailures: stepNetworkFailures.get(SETUP_STEP_INDEX) || [] });
+    }
+
+    for (let i = 0; i < opts.scenario.steps.length && setup?.status !== "fail"; i++) {
       if (opts.signal?.aborted) break;
       currentStepIndex = i + 1;
       const stepText = opts.scenario.steps[i];
@@ -160,6 +168,9 @@ export async function runStep(
   plan: typeof chooseStepAction = chooseStepAction,
   signal?: AbortSignal,
   earlierSteps: readonly string[] = [],
+  /** The judge's setup (context-setup.ts) may find the app already as its
+   *  scenario starts: no action taken is then done, not a planner failure. */
+  opts: { mayTakeNoAction?: boolean } = {},
 ): Promise<StepExecution & { action: string }> {
   const actions: string[] = [];
   const outcomes: string[] = [];
@@ -186,6 +197,7 @@ export async function runStep(
       return { action: [...actions, "(LLM step-planner failed)"].join("; "), outcome: [...outcomes, message].join("; "), status: "fail", driverError: `step planner: ${message}` };
     }
     if (next.action === "done") {
+      if (actions.length === 0 && opts.mayTakeNoAction) return { action: "done", outcome: "nothing to set up: the app already matched", status: "ok" };
       if (actions.length === 0) return { action: "done", outcome: "the planner found nothing to do", status: "fail", driverError: "planner ended a step before taking any action" };
       finished = true;
       break;
@@ -211,6 +223,21 @@ export async function runStep(
   // with this note, go to the judge, who reads the page.
   if (!finished) return { action: actions.join("; "), outcome: `${outcomes.join("; ")}; the planner took ${actions.length} actions without calling the step done`, status };
   return { action: actions.join("; "), outcome: outcomes.join("; "), status };
+}
+
+/**
+ * Take the setup on the surface, or null when the scenario states no Context.
+ * A Context that names nothing in the app is no failure: the planner takes no
+ * action and the setup is recorded as done with nothing to set up.
+ */
+export async function runContextSetup(
+  surface: StepSurface, scenario: Pick<ParsedScenario, "context" | "title">,
+  plan: typeof chooseStepAction = chooseStepAction, signal?: AbortSignal,
+): Promise<Omit<ScoreStep, "consoleErrors" | "networkFailures" | "pageAfter"> | null> {
+  const text = contextSetupText(scenario.context);
+  if (!text) return null;
+  const ran = await runStep(surface, text, scenario.title, SETUP_STEP_INDEX, plan, signal, [], { mayTakeNoAction: true });
+  return { index: SETUP_STEP_INDEX, text: `Setup: ${scenario.context.trim()}`, ...ran };
 }
 
 /** How much of the page's text the judge reads per step. */

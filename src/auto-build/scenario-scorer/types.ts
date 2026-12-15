@@ -10,6 +10,9 @@ export interface ParsedScenario {
   title: string;
   /** Free-form persona description. */
   persona: string;
+  /** The starting state the scenario assumes ("The app has one habit, …"), or ""
+   *  when none is stated. The judge sets it up before step 1 (context-setup.ts). */
+  context: string;
   /** Ordered step list. Each step is the raw markdown bullet text. */
   steps: string[];
   /** The Pass criteria block — used by the judge as the rubric. */

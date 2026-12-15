@@ -14,7 +14,7 @@ import { adbShell, dumpUi, keyEvent, openUrl, screenshot, swipe, tap, typeText }
 import { findElements, parseScreen, screenSnapshot, screenText, type ScreenElement } from "./android-screen.js";
 import { changeDevice } from "./android-device-state.js";
 import { openFreshApp, startApp, type AppOnEmulator } from "./android-target.js";
-import { pageAfterText, runStep, type DriverTrace, type StepSurface } from "./driver.js";
+import { pageAfterText, runContextSetup, runStep, type DriverTrace, type StepSurface } from "./driver.js";
 import { chooseStepAction, type StepActionPlan } from "./step-planner.js";
 import { fillText, flatText } from "./step-actions.js";
 import type { ParsedScenario, ScoreStep, StepExecution } from "./types.js";
@@ -44,7 +44,13 @@ export async function driveAndroidScenario(opts: AndroidDriverOptions): Promise<
   const plan: typeof chooseStepAction = (input) => chooseStepAction({ ...input, platform: "android" });
   const steps: ScoreStep[] = [];
   const stepScreenshots: string[] = [];
-  for (let i = 0; i < scenario.steps.length; i++) {
+  const setup = await runContextSetup(screen, scenario, plan, signal);
+  if (setup) {
+    const after = await screen.visibleText().catch(() => "");
+    stepScreenshots.push(await screenJpeg(spec.serial));
+    steps.push({ ...setup, ...(after ? { pageAfter: pageAfterText(after) } : {}), consoleErrors: await crashesSince(spec.serial), networkFailures: [] });
+  }
+  for (let i = 0; i < scenario.steps.length && setup?.status !== "fail"; i++) {
     signal?.throwIfAborted();
     const ran = await runStep(screen, scenario.steps[i], scenario.title, i + 1, plan, signal);
     const after = await screen.visibleText().catch(() => "");

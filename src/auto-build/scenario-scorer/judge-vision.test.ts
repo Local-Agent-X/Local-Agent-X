@@ -28,7 +28,7 @@ describe("screenshotsForJudge", () => {
 });
 
 describe("judgeScenario with screenshots", () => {
-  const scenario = { path: "/s.md", title: "It looks like a friendly small-shop product", persona: "Owner", steps: ["Open the dashboard"], passCriteria: "Rounded cards in the shop's green", raw: "" };
+  const scenario = { path: "/s.md", title: "It looks like a friendly small-shop product", persona: "Owner", context: "", steps: ["Open the dashboard"], passCriteria: "Rounded cards in the shop's green", raw: "" };
 
   it("sends the screenshots with a prompt that names each one, and reads the verdict", async () => {
     const dispatch = vi.fn(async () => JSON.stringify({ score: 8, met_criteria: ["rounded green cards"], failed_criteria: [], reasoning: "matches" }));

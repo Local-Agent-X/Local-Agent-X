@@ -62,7 +62,10 @@ One file per scenario, numbered so the plan can cite it, `<nn>-<short-name>.md`:
 **Kind:** checkable | judgment
 ```
 
-Prose, not code. `checkable` means one judge can decide it from what the app
+Prose, not code. Every scenario starts with the app fresh and nothing saved;
+the judge sets up what **Context** says the app holds (a habit that exists, a
+day already ticked) through the app before step 1, so write that state there
+and keep the steps for what the persona does. `checkable` means one judge can decide it from what the app
 does. `judgment` means it turns on taste (does this read clearly, does the page
 match `spec/design.md`) and goes to a panel (section 6).
 

@@ -18,6 +18,7 @@
  */
 
 import { z } from "zod";
+import { SETUP_STEP_INDEX, stepName } from "./context-setup.js";
 import { classifyWithLLM } from "../../classifiers/classify-with-llm.js";
 import { dispatch, type DispatchOptions } from "../../llm-dispatch.js";
 import type { ParsedScenario, ScoreStep } from "./types.js";
@@ -62,14 +63,20 @@ export function buildJudgePrompt(input: JudgeInput): string {
     `each step; your job is to decide how well the app supports the scenario, 0-10.\n\n` +
     `## Scenario\n\n` +
     `Title: ${input.scenario.title}\n` +
-    `Persona: ${input.scenario.persona}\n\n` +
+    `Persona: ${input.scenario.persona}\n` +
+    (input.scenario.context ? `Starting state: ${input.scenario.context}\n` : "") + `\n` +
     `Steps the persona walked through:\n${input.scenario.steps.map((s, i) => `  ${i + 1}. ${s}`).join("\n")}\n\n` +
     `Pass criteria:\n${input.scenario.passCriteria || "(none stated)"}\n\n` +
     `## Driver trace\n\n` +
     `Final URL: ${input.finalUrl}\n\n` +
     `Step-by-step:\n${stepsBlock}\n\n` +
+    (input.steps.some((s) => s.index === SETUP_STEP_INDEX)
+      ? `Step [0] is the driver's setup, not the persona's: the app opens with nothing saved, and the driver made it match ` +
+        `the starting state through the app before step 1. Score the criteria on the numbered steps; a failed setup means ` +
+        `the app could not reach the starting state.\n\n`
+      : "") +
     (input.screenshots?.length
-      ? `${input.screenshots.length} screenshot(s) are attached, in this order: ${input.screenshots.map((s) => s.after === "final" ? "the final page" : `after step ${s.after}`).join(", ")}. ` +
+      ? `${input.screenshots.length} screenshot(s) are attached, in this order: ${input.screenshots.map((s) => s.after === "final" ? "the final page" : `after ${stepName(Number(s.after))}`).join(", ")}. ` +
         `Judge the criteria about how it looks (colours, shapes, sizes, layout) from them.\n\n`
       : "") +
     `page_after is the page's visible text once that step was done (lines joined with " | "). Judge each pass ` +

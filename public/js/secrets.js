@@ -55,7 +55,7 @@ function renderSecretDetail() {
   const fmt = ts => new Date(ts).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', hour: '2-digit', minute: '2-digit' });
   document.getElementById('detail-meta').innerHTML = `Added: ${fmt(selectedSecret.addedAt)}<br>Updated: ${fmt(selectedSecret.updatedAt)}`;
   document.getElementById('secret-url-input').value = selectedSecret.url || '';
-  showSecretUrlStatus(selectedSecret.origin ? `Fills on ${selectedSecret.origin}` : 'No login page yet, so the agent cannot fill this into a website.', false);
+  showSecretUrlStatus(selectedSecret.origin ? `Fills on ${selectedSecret.origin}` : 'No site yet. The first time the agent fills it into a website, you are asked once, and your yes ties it to that site.', false);
 }
 
 function showSecretUrlStatus(text, isError) {

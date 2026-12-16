@@ -43,12 +43,12 @@ beforeEach(() => {
 });
 
 describe("Settings → Secrets → Login page", () => {
-  it("says a password with no site cannot be filled into a website yet", async () => {
+  it("says a password with no site is asked about the first time it is filled", async () => {
     const ui = load();
     await ui.loadSecrets();
     ui.selectSecretItem("DISCORD_PASSWORD");
     expect(input().value).toBe("");
-    expect(text("secret-url-status")).toContain("No login page yet");
+    expect(text("secret-url-status")).toContain("you are asked once, and your yes ties it to that site");
   });
 
   it("saves the login page with PATCH, never the value, and then shows the site it fills on", async () => {

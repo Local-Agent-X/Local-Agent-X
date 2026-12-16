@@ -75,6 +75,13 @@ export interface ProviderMetaHttp {
    */
   backgroundModel?: string;
   /**
+   * The model a spoken voice turn talks on when the user hasn't pinned one:
+   * fast enough to answer out loud in about a second, while depth goes to a
+   * background worker on the chat model (server/voice-model.ts). Declared
+   * only where it was measured on real voice turns; unset → backgroundModel.
+   */
+  talkerModel?: string;
+  /**
    * Resolved baseURL for the OpenAI client. Functions cover providers
    * whose URL is runtime-configurable (local Ollama, custom). Returning
    * null means "config missing — caller should bail."
@@ -99,6 +106,8 @@ export interface ProviderMetaAnthropic {
   defaultModel: string;
   /** Cheap/fast background model — see ProviderMetaHttp.backgroundModel. */
   backgroundModel?: string;
+  /** Voice talker — see ProviderMetaHttp.talkerModel. */
+  talkerModel?: string;
   /** Secret name in SecretsStore; empty for the subscription entry. */
   envKey: string;
   capabilities: ProviderCapabilities;
@@ -224,6 +233,10 @@ export const PROVIDERS: Record<ProviderId, ProviderMeta> = {
     models: [...ANTHROPIC_MODELS],
     defaultModel: "claude-opus-5-5",
     backgroundModel: "claude-haiku-4-5",
+    // Measured 2026-12-16 replaying real voice turns: first word in 0.6-1.5 s
+    // where Opus 5.5 took 3-10 s, at either effort; Haiku was no faster on
+    // conversation and weaker.
+    talkerModel: "claude-sonnet-5-5",
     envKey: "",
     capabilities: ANTHROPIC_CAPABILITIES,
     auth: AUTH_PROVIDERS.anthropic,
@@ -239,6 +252,10 @@ export const PROVIDERS: Record<ProviderId, ProviderMeta> = {
     models: [...ANTHROPIC_MODELS],
     defaultModel: "claude-opus-5-5",
     backgroundModel: "claude-haiku-4-5",
+    // Measured 2026-12-16 replaying real voice turns: first word in 0.6-1.5 s
+    // where Opus 5.5 took 3-10 s, at either effort; Haiku was no faster on
+    // conversation and weaker.
+    talkerModel: "claude-sonnet-5-5",
     envKey: "ANTHROPIC_API_KEY",
     capabilities: ANTHROPIC_CAPABILITIES,
     auth: AUTH_PROVIDERS["anthropic-api"],
@@ -410,4 +427,10 @@ export function isReasoningModel(id: ProviderId, model: string): boolean {
  */
 export function backgroundModelFor(id: ProviderId, fallback: string): string {
   return PROVIDERS[id]?.backgroundModel || fallback;
+}
+
+/** The model a spoken turn talks on by default: the provider's `talkerModel`,
+ *  else its fast tier (backgroundModelFor), else `fallback`. */
+export function talkerModelFor(id: ProviderId, fallback: string): string {
+  return PROVIDERS[id]?.talkerModel || backgroundModelFor(id, fallback);
 }

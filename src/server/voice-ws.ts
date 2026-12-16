@@ -104,7 +104,7 @@ async function planSpokenTurn(prepared: PreparedRequest, config: LAXConfig, allA
   // for tool_search. Voice adds only how it talks (voice-prompt.ts).
   const visualsEnabled = await voiceVisualsEnabled(config);
   const ability = spokenTurnAbility(prepared, visualsEnabled);
-  const voiceTail = buildVoiceTail(visualsEnabled);
+  const voiceTail = buildVoiceTail(visualsEnabled, voiceModel !== prepared.model);
   const { voiceSplit, voicePromptTelemetry } = voicePromptFor(prepared, voiceTail, voiceModel, ability.tools, allAgentTools.length);
   return { voiceModel, ability, voiceSplit, voicePromptTelemetry };
 }

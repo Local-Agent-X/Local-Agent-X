@@ -3,6 +3,7 @@
 // 13-16s thinking before the first spoken token.
 import { describe, it, expect } from "vitest";
 import { resolveVoiceModel, voiceMaxTokens } from "./voice-model.js";
+import { PROVIDER_IDS, type ProviderId } from "../providers/provider-ids.js";
 
 // getSetting stub factory — returns the given voiceModel value (or undefined).
 function settings(voiceModel?: string) {
@@ -16,7 +17,32 @@ describe("resolveVoiceModel", () => {
 		expect(resolveVoiceModel("codex", "gpt-5.6-sol", none)).toBe("gpt-6-luna");
 		expect(resolveVoiceModel("openai", "gpt-5.6", none)).toBe("gpt-4o-mini");
 		expect(resolveVoiceModel("gemini", "gemini-3.1-pro-preview", none)).toBe("gemini-3.5-flash-lite");
-		expect(resolveVoiceModel("anthropic", "claude-opus-5", none)).toBe("claude-haiku-4-5");
+		expect(resolveVoiceModel("anthropic", "claude-opus-5", none)).toBe("claude-sonnet-5-5");
+	});
+
+	// Every provider, so a new one fails here until its voice talker is decided.
+	// A talker is declared only where it was measured on real voice turns
+	// (Claude: Sonnet 5.5 answered in 0.6-1.5 s where Opus 5.5 took 3-10 s,
+	// 2026-12-16); the others talk on their declared fast tier, and a provider
+	// with a dynamic catalog and no fast tier keeps the chat model.
+	it("names the talker for every provider", () => {
+		const CHAT = "the-chat-model";
+		const expected: Record<ProviderId, string> = {
+			anthropic: "claude-sonnet-5-5",
+			"anthropic-api": "claude-sonnet-5-5",
+			codex: "gpt-6-luna",
+			openai: "gpt-4o-mini",
+			xai: "grok-4.20-0309-non-reasoning",
+			gemini: "gemini-3.5-flash-lite",
+			cerebras: CHAT,
+			local: CHAT,
+			"ollama-cloud": CHAT,
+			custom: CHAT,
+		};
+		expect(Object.keys(expected).sort()).toEqual([...PROVIDER_IDS].sort());
+		for (const id of PROVIDER_IDS) {
+			expect(resolveVoiceModel(id, CHAT, settings(undefined)), id).toBe(expected[id]);
+		}
 	});
 
 	it("does not pin voice to one provider — the provider is kept, only the model swaps", () => {

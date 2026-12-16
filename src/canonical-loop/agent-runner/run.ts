@@ -38,6 +38,7 @@ import {
 } from "../runtime.js";
 import { enableDefaultMiddlewareStack, getActiveMiddlewareStack } from "../middlewares/host.js";
 import { opCancel, subscribeOpEvents, subscribeOpStream } from "../control-api.js";
+import { opStreamEvents } from "./op-stream-events.js";
 import { beatWhileQueued } from "./queued-beat.js";
 import { readOpTurns } from "../store.js";
 import { opCommittedWork } from "../../committing-tool-check.js";
@@ -287,38 +288,7 @@ export async function runAgentViaCanonical(
   // sidebar sits silent during a spawned agent's reply (P4.C4 finding).
   const offStream = options.onEvent
     ? subscribeOpStream(op.id, (chunk) => {
-        const c = chunk as { delta?: string; replace?: boolean; text?: string; reasoning?: boolean; stopped?: boolean; reason?: string; debug?: string; firedBy?: string; writing?: string } | null;
-        // The model is writing a tool call's arguments: alive, nothing to show yet.
-        if (typeof c?.writing === "string") {
-          options.onEvent!({ type: "op_heartbeat", opId: op.id, phase: "writing", ...(c.writing ? { activeTool: c.writing } : {}) });
-          return;
-        }
-        // Out-of-band stop notice (e.g. the degenerate-output stream guard)
-        // rides the bus as a marker chunk with no delta; map it to the same
-        // `stopped` ServerEvent the chat-runner's event-pump emits so this
-        // lane's consumers (voice, spawned agents) can react instead of just
-        // going silent. Mirrors chat-runner/event-pump.ts.
-        if (c?.stopped === true) {
-          options.onEvent!({
-            type: "stopped",
-            reason: typeof c.reason === "string" && c.reason.length > 0 ? c.reason : "Stream stopped early.",
-            ...(typeof c.debug === "string" ? { debug: c.debug } : {}),
-            ...(typeof c.firedBy === "string" ? { firedBy: c.firedBy } : {}),
-          });
-          return;
-        }
-        if (c?.replace === true) {
-          options.onEvent!({ type: "stream", replace: true, text: c.text ?? "" });
-          return;
-        }
-        if (c?.reasoning === true) {
-          const rd = c.delta;
-          if (typeof rd === "string" && rd.length > 0) options.onEvent!({ type: "reasoning", delta: rd });
-          return;
-        }
-        const delta = c?.delta;
-        if (typeof delta !== "string" || delta.length === 0) return;
-        options.onEvent!({ type: "stream", delta });
+        for (const event of opStreamEvents(op.id, chunk)) options.onEvent!(event);
       })
     : () => {};
 

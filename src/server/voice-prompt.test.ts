@@ -10,7 +10,10 @@ describe("voice mode prompt section", () => {
     expect(tail).toContain("show_card");
     // Approvals are asked out loud by the app, not by the model first.
     expect(tail).toContain("DECLINED");
-    // The app names a silent lookup out loud; the reply carries on from it.
+    // The model says what it is checking in its own words, tied to the ask:
+    // the app's fixed lines ("Pulling that up.") often fit nothing the user
+    // said (2026-12-16). A lookup started in silence still gets the app's line.
+    expect(tail).toContain("say in a few words of your own what you're checking");
     expect(tail).toContain("the app tells the user what you're looking at");
     // Short is not less answer: GPT on voice ended on "let's find one" or a
     // check-in question instead of the names asked for (2026-11-15).
@@ -30,6 +33,16 @@ describe("voice mode prompt section", () => {
     for (const tool of ["memory_search", "search_past_sessions", "mission_schedule", "browser", "screen_capture", "web_search", "tool_search"]) {
       expect(tail).not.toContain(tool);
     }
+  });
+
+  // On the talker (a fast model, not the chat model) work that needs depth is
+  // handed to a background worker instead of answered thinly; on the chat model
+  // itself the turn keeps a typed turn's depth and is told nothing of the kind.
+  it("tells the talker to hand off depth, and only the talker", () => {
+    expect(buildVoiceTail(false, true)).toContain("goes to a background worker");
+    expect(buildVoiceTail(false, true)).toContain("rather than giving a thin answer");
+    expect(buildVoiceTail(false, false)).not.toContain("fast model");
+    expect(buildVoiceTail(false)).not.toContain("fast model");
   });
 
   it("mentions the sphere only when visuals are on", () => {

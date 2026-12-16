@@ -273,14 +273,42 @@ export type VoiceSystemState =
   /** The last start failed; `message` says why. */
   | "failed";
 
+/** Start one engine the desktop listed in `engines` (POST, body `{ "engine": id }`),
+ *  whatever the saved voice needs: a cloned voice can be got ready before it is picked.
+ *  It answers like VOICE_SYSTEM_START_PATH: at once, with the status. */
+export const VOICE_ENGINE_START_PATH = "/api/voices/setup/call-system/engine/start";
+
+/** One voice engine installed on the desktop, which the phone may start by its `id`. */
+export interface VoiceEngineStatus {
+  /** The desktop's own name for it; the phone only sends it back. */
+  id: string;
+  /** For the user: "Cloned voices (VoxCPM)". */
+  label: string;
+  state: Extract<VoiceSystemState, "running" | "starting" | "stopped" | "failed">;
+  message?: string;
+}
+
 export interface VoiceSystemStatus {
   state: VoiceSystemState;
   /** What it is, for the user: "Cloned voice (VoxCPM)". */
   label: string;
   message?: string;
+  /** Every engine installed on the desktop. Absent from a desktop older than it. */
+  engines?: VoiceEngineStatus[];
 }
 
 const VOICE_SYSTEM_STATES: ReadonlySet<string> = new Set(["built-in", "running", "starting", "stopped", "not-installed", "failed"]);
+const VOICE_ENGINE_STATES: ReadonlySet<string> = new Set(["running", "starting", "stopped", "failed"]);
+
+function parseVoiceEngine(raw: unknown): VoiceEngineStatus[] {
+  const msg = asRecord(raw);
+  if (msg === null || typeof msg.state !== "string" || !VOICE_ENGINE_STATES.has(msg.state)) return [];
+  const id = asString(msg.id);
+  const label = asString(msg.label);
+  if (id === null || label === null) return [];
+  const message = asString(msg.message);
+  return [{ id, label, state: msg.state as VoiceEngineStatus["state"], ...(message ? { message } : {}) }];
+}
 
 export function parseVoiceSystemStatus(raw: unknown): VoiceSystemStatus | null {
   const msg = asRecord(raw);
@@ -288,5 +316,6 @@ export function parseVoiceSystemStatus(raw: unknown): VoiceSystemStatus | null {
   const label = asString(msg.label);
   if (label === null) return null;
   const message = asString(msg.message);
-  return { state: msg.state as VoiceSystemState, label, ...(message ? { message } : {}) };
+  const engines = Array.isArray(msg.engines) ? msg.engines.flatMap(parseVoiceEngine) : null;
+  return { state: msg.state as VoiceSystemState, label, ...(message ? { message } : {}), ...(engines ? { engines } : {}) };
 }

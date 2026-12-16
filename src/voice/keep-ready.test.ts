@@ -89,9 +89,28 @@ describe("keep voice ready: applying it", () => {
       await applyKeepVoiceReady(d);
       expect(d.prewarm).toHaveBeenCalledWith(s);
       expect(keepEnginesReady()).toBe(true);
-      // The sidecar is not the voice in use: it frees its listening model.
-      expect(d.tellSidecar).toHaveBeenCalledWith(false);
       expect(keepSidecarReady()).toBe(false);
+    }
+  });
+
+  it("switching from the sidecar to an in-process voice frees the sidecar's model", async () => {
+    await applyKeepVoiceReady(deps({ voiceSettings: () => sidecar }));
+    const d = deps({ voiceSettings: () => local });
+    await applyKeepVoiceReady(d);
+    expect(d.tellSidecar).toHaveBeenCalledWith(false);
+    expect(keepSidecarReady()).toBe(false);
+  });
+
+  // The sidecar on port 7008 is shared by every server on the machine. A second
+  // server (an isolated boot check, an eval) runs the default in-process voice,
+  // and telling the sidecar to free its model unloaded the app's: the next call
+  // waited 4.5 s for it (2026-12-16).
+  it("a server that never held the sidecar leaves it alone", async () => {
+    await applyKeepVoiceReady(deps({ voiceSettings: () => sidecar, setting: () => false }));
+    for (const s of [local, edge, { ...local, mode: "realtime" as const }]) {
+      const d = deps({ voiceSettings: () => s });
+      await applyKeepVoiceReady(d);
+      expect(d.tellSidecar).not.toHaveBeenCalled();
     }
   });
 

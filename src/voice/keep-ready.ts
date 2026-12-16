@@ -144,10 +144,17 @@ export async function applyKeepVoiceReady(deps: KeepReadyDeps = defaultDeps): Pr
   const decision = decideKeepReady(deps.setting(), s, await deps.hardware());
   const viaSidecar = s.engine === "python";
   const was = keepEnginesReady() || sidecarKept;
+  const heldSidecar = sidecarKept;
   setKeepEnginesReady(decision.on && !viaSidecar);
   sidecarKept = decision.on && viaSidecar;
   if (decision.on !== was) logger.info(`[keep-ready] ${decision.on ? "on" : "off"}: ${decision.reason}`);
-  const told = await deps.tellSidecar(sidecarKept);
+  // The sidecar is one process on a fixed port, shared by every server on the
+  // machine. Freeing it is for the server that held it, or for the user's own
+  // "off": a second server (an isolated boot check, an eval) whose voice is not
+  // the sidecar used to tell it to free the app's listening model, and the
+  // next call waited 4.5 s for it to load again (2026-12-16).
+  const release = heldSidecar || (!decision.auto && viaSidecar);
+  const told = sidecarKept || release ? await deps.tellSidecar(sidecarKept) : true;
   if (!told && sidecarKept) logger.info("[keep-ready] voice sidecar not running; it is told at its next call");
   if (decision.on && !viaSidecar && s.mode !== "realtime") {
     await deps.prewarm(s).catch((e: Error) => logger.warn(`[keep-ready] loading voice ahead of a call failed: ${e.message}`));

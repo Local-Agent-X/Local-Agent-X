@@ -20,7 +20,10 @@ vi.mock("./step-planner.js", async (actual) => ({
 
 import { parseScenarioText } from "./parser.js";
 import { contextSetupText, SETUP_STEP_INDEX, stepName } from "./context-setup.js";
-import { driveScenario, runContextSetup, type StepSurface } from "./driver.js";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
+import { driveScenario, runContextSetup, runStep, type StepSurface } from "./driver.js";
+import { buildStepPlannerPrompt } from "./step-planner.js";
 import { buildJudgePrompt } from "./judge.js";
 import type { StepExecution } from "./types.js";
 
@@ -82,6 +85,24 @@ describe("a scenario's Context", () => {
     expect(setup?.status).toBe("fail");
   });
 
+  it("that the judge cannot put in place comes back skipped", async () => {
+    const { s } = surface([{ outcome: "an Android app's saved data cannot be written by the judge", status: "skipped" }]);
+    const setup = await runContextSetup(s, { title: "t", context: "The app's saved data is corrupt." }, planner([{ action: "set-storage", selector: "k", value: "v" }]));
+    expect(setup?.status).toBe("skipped");
+  });
+
+  it("may write browser storage, and a step may not", async () => {
+    const { s, executed } = surface();
+    const ran = await runStep(s, "Load the app.", "t", 1, planner([{ action: "set-storage", selector: "k", value: "v" }, { action: "navigate", value: "/" }]));
+    expect(executed.map((p) => p.action)).toEqual(["navigate"]);
+    expect(ran.outcome).toContain("set-storage is for the setup before step 1");
+    const prompt = (stepNumber: number) => buildStepPlannerPrompt({ stepText: "x", snapshot: "", scenarioContext: "t", stepNumber });
+    expect(prompt(SETUP_STEP_INDEX)).toContain("set-storage →");
+    expect(prompt(1)).not.toContain("set-storage");
+    expect(prompt(1)).toContain(`selector "storage"`);
+    expect(contextSetupText("x")).toContain("skip, saying what could not be set up");
+  });
+
   it("left unstated asks the planner nothing", async () => {
     const plan = planner([]);
     expect(await runContextSetup(surface().s, { title: "t", context: "  " }, plan)).toBeNull();
@@ -126,5 +147,37 @@ describe("the browser driver", () => {
     expect(trace.steps[1].pageAfter).toContain("Read 20 minutes");
     expect(trace.stepScreenshots).toHaveLength(2);
     expect(planned.asked.map((a) => a.stepNumber)).toEqual([0, 0, 0, 1, 1]);
+  });
+
+  // The habit tracker's scenario 08: saved data no screen makes, written
+  // before the app loads, and a step that looks at localStorage.
+  it("writes saved data before the app loads, and reads storage for a step and the judge", async ({ skip }) => {
+    const { chromium } = await import("playwright");
+    const probe = await chromium.launch().catch(() => null);
+    if (!probe) return skip("Chromium unavailable");
+    await probe.close();
+    const app = `<p id=n></p><script>const raw=localStorage.getItem("habit-tracker:v1");` +
+      `if(raw!==null){try{JSON.parse(raw)}catch{localStorage.setItem("habit-tracker:v1:corrupt-1",raw);` +
+      `document.getElementById("n").textContent="Saved data could not be read"}}</script>`;
+    const server = createServer((_req, res) => { res.setHeader("content-type", "text/html"); res.end(app); });
+    await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+    try {
+      planned.asked.length = 0;
+      planned.plans = [
+        { action: "set-storage", selector: "habit-tracker:v1", value: "{not valid json" },
+        { action: "done" },
+        { action: "assert-text", value: "Saved data could not be read" },
+        { action: "done" },
+        { action: "assert-text", selector: "storage", value: "{not valid json" },
+        { action: "done" },
+      ];
+      const scenario = { ...parseScenarioText(HABIT_SCENARIO, "08.md"), context: 'localStorage "habit-tracker:v1" holds "{not valid json".', steps: ["Load the app.", "Look at localStorage."] };
+      const trace = await driveScenario({ scenario, baseUrl: `http://127.0.0.1:${(server.address() as AddressInfo).port}/` });
+      expect(trace.steps.map((s) => [s.index, s.status])).toEqual([[0, "ok"], [1, "ok"], [2, "ok"]]);
+      expect(trace.steps[1].pageAfter).toContain("Saved data could not be read");
+      expect(trace.steps[2].storageAfter).toContain("habit-tracker:v1:corrupt-1 = {not valid json");
+    } finally {
+      await new Promise((r) => server.close(r));
+    }
   });
 });

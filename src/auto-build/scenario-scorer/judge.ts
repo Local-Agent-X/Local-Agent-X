@@ -54,6 +54,7 @@ export function buildJudgePrompt(input: JudgeInput): string {
     `      action: ${s.action}\n` +
     `      outcome: ${s.outcome}\n` +
     (s.pageAfter ? `      page_after: ${s.pageAfter}\n` : "") +
+    (s.storageAfter ? `      storage_after: ${s.storageAfter}\n` : "") +
     (s.consoleErrors.length ? `      console_errors: ${s.consoleErrors.slice(0, 3).join(" | ")}\n` : "") +
     (s.networkFailures.length ? `      network_failures: ${s.networkFailures.slice(0, 3).join(" | ")}\n` : ""),
   ).join("\n");
@@ -72,7 +73,7 @@ export function buildJudgePrompt(input: JudgeInput): string {
     `Step-by-step:\n${stepsBlock}\n\n` +
     (input.steps.some((s) => s.index === SETUP_STEP_INDEX)
       ? `Step [0] is the driver's setup, not the persona's: the app opens with nothing saved, and the driver made it match ` +
-        `the starting state through the app before step 1. Score the criteria on the numbered steps; a failed setup means ` +
+        `the starting state before step 1, through the app or by writing what the browser has saved. Score the criteria on the numbered steps; a failed setup means ` +
         `the app could not reach the starting state.\n\n`
       : "") +
     (input.screenshots?.length
@@ -81,7 +82,9 @@ export function buildJudgePrompt(input: JudgeInput): string {
       : "") +
     `page_after is the page's visible text once that step was done (lines joined with " | "). Judge each pass ` +
     `criterion from what the pages showed: a criterion is met when a page_after shows it, whether or not the ` +
-    `driver ran a separate check for it, and unverified only when no step's page shows it either way.\n\n` +
+    `driver ran a separate check for it, and unverified only when no step's page shows it either way. ` +
+    `storage_after is the browser's localStorage once that step was done ("key = value | …"): judge criteria about ` +
+    `what is saved from it.\n\n` +
     `## Score rubric (be honest, not generous)\n\n` +
     `  10 — every step ran cleanly, every pass criterion met, zero console/network errors\n` +
     `   8 — every pass criterion met but some console errors or one warning-class step\n` +

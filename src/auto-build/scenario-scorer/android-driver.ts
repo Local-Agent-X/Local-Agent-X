@@ -50,7 +50,7 @@ export async function driveAndroidScenario(opts: AndroidDriverOptions): Promise<
     stepScreenshots.push(await screenJpeg(spec.serial));
     steps.push({ ...setup, ...(after ? { pageAfter: pageAfterText(after) } : {}), consoleErrors: await crashesSince(spec.serial), networkFailures: [] });
   }
-  for (let i = 0; i < scenario.steps.length && setup?.status !== "fail"; i++) {
+  for (let i = 0; i < scenario.steps.length && setup?.status !== "fail" && setup?.status !== "skipped"; i++) {
     signal?.throwIfAborted();
     const ran = await runStep(screen, scenario.steps[i], scenario.title, i + 1, plan, signal);
     const after = await screen.visibleText().catch(() => "");
@@ -174,6 +174,9 @@ export async function executeOnScreen(
           ? { outcome: `asserted "${plan.value.slice(0, 60)}" on screen`, status: "ok" }
           : { outcome: `assertion failed: "${plan.value.slice(0, 60)}" not on screen`, status: "fail" };
       }
+      // Writing an app's saved data needs a debuggable build's run-as, which a
+      // judged APK need not be: the starting state is then out of reach.
+      case "set-storage": return { outcome: "an Android app's saved data cannot be written by the judge", status: "skipped" };
       case "skip": return { outcome: plan.reason || "step deemed not driveable", status: "skipped" };
       default: return { outcome: `unknown action ${plan.action}`, status: "warn" };
     }

@@ -8,6 +8,7 @@ import { type Locator, type Page } from "playwright";
 import type { StepExecution } from "./types.js";
 import type { StepActionPlan } from "./step-planner.js";
 import { readVisiblePage } from "./page-reading.js";
+import { assertInStorage, seedStorage, STORAGE_SELECTOR } from "./browser-storage.js";
 
 export const STEP_TIMEOUT_MS = 30_000;
 
@@ -221,6 +222,7 @@ export async function executePlan(page: Page, plan: StepActionPlan): Promise<Ste
       }
       case "assert-text": {
         if (!plan.value) return { outcome: "missing assertion text", status: "fail", driverError: "missing assertion text" };
+        if (plan.selector?.trim() === STORAGE_SELECTOR) return await assertInStorage(page, plan.value);
         // Visible as one element's text, or anywhere in the page's text with
         // its spacing set aside: "Questions\n1" (a label and its number in two
         // elements) matched no element, on a page that showed it (2026-11-29).
@@ -230,6 +232,8 @@ export async function executePlan(page: Page, plan: StepActionPlan): Promise<Ste
           ? { outcome: `asserted "${plan.value.slice(0, 60)}" visible`, status: "ok" }
           : { outcome: `assertion failed: "${plan.value.slice(0, 60)}" not visible`, status: "fail" };
       }
+      case "set-storage":
+        return await seedStorage(page, plan.selector, plan.value);
       case "skip":
         return { outcome: plan.reason || "step deemed not driveable", status: "skipped" };
       default:

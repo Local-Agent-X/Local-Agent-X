@@ -9,8 +9,11 @@
  * card that did not exist, and four scenarios of a build failed an app that
  * did what they asked (habit tracker, 2026-12-15). The setup is taken through
  * the app, as the steps are, so an app that cannot reach the starting state
- * fails here for that reason. The setup itself runs in driver.ts
- * (runContextSetup), beside the steps.
+ * fails here for that reason. Saved data no screen makes (a corrupt value in
+ * localStorage) is written straight to the browser (browser-storage.ts); a
+ * starting state the judge cannot reach either way leaves the scenario
+ * unjudged (scorer.ts), never passed or charged to the app. The setup itself
+ * runs in driver.ts (runContextSetup), beside the steps.
  */
 
 /** The index a setup step is recorded under, before step 1. */
@@ -22,9 +25,10 @@ export function contextSetupText(context: string): string | null {
   if (!stated) return null;
   return (
     `Before step 1 (setup): the app has just opened fresh, with nothing saved. Make it match the scenario's starting ` +
-    `state, using the app as a person would (add what it says already exists, tick or choose what it says is): ` +
-    `"${stated}". Take no action for what is not the app's own data (the person, the device, the date), or when the ` +
-    `app already matches; then say done.`
+    `state, using the app as a person would (add what it says already exists, tick or choose what it says is), or ` +
+    `set-storage for what it says the browser has saved before the app loads: "${stated}". Take no action for what ` +
+    `is not the app's own data (the person, the device, the date), or when the app already matches; then say done. ` +
+    `When it names saved data that neither the app nor set-storage can put in place, skip, saying what could not be set up.`
   );
 }
 

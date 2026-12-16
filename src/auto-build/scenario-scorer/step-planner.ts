@@ -19,6 +19,8 @@
 import { z } from "zod";
 import { classifySchema } from "../../classifiers/schema-output.js";
 import type { LlmCall } from "../chunk-review/judgment-hook.js";
+import { SETUP_STEP_INDEX } from "./context-setup.js";
+import { STORAGE_SELECTOR } from "./browser-storage.js";
 
 const STEP_PLANNER_SYSTEM_PROMPT =
   `You are choosing the NEXT action a test driver takes for one scenario step, or saying the step is done. ` +
@@ -28,7 +30,7 @@ const STEP_PLANNER_SYSTEM_PROMPT =
 /** "done": every action the step names has been taken. A step can name
  *  several ("click Sign in, choose the account, then save"); the driver asks
  *  for one action at a time until the planner says done. */
-export type StepAction = "click" | "fill" | "navigate" | "assert-text" | "skip" | "done";
+export type StepAction = "click" | "fill" | "navigate" | "assert-text" | "set-storage" | "skip" | "done";
 
 export interface StepActionPlan {
   action: StepAction;
@@ -74,7 +76,7 @@ export function buildStepPlannerPrompt(input: ChooseStepActionInput): string {
     `A step can name several actions ("click Sign in, choose the account, then save"): take them one per call, ` +
     `in order. Pick the next one, or "done" once every action the step names has been taken. ` +
     `Return ONE JSON line, nothing else:\n` +
-    `  {"action": "click" | "fill" | "navigate" | "assert-text" | "skip" | "done",\n` +
+    `  {"action": "click" | "fill" | "navigate" | "assert-text" | ${input.stepNumber === SETUP_STEP_INDEX ? `"set-storage" | ` : ""}"skip" | "done",\n` +
     `   "selector": "<Playwright locator string, or null>",\n` +
     `   "value": "<text to fill OR url OR text to assert OR null>",\n` +
     `   "value_length": <for fill only: a number of characters to type, value repeated, when the step needs text of a given length; else omit>,\n` +
@@ -104,6 +106,9 @@ export function buildStepPlannerPrompt(input: ChooseStepActionInput): string {
     `guessing a path; going back to a page already visited is always allowed\n` +
     `  - skip is never for a field or button the step names and the snapshot lists: fill or click it\n` +
     `  - assert-text → step is checking a UI condition (e.g. "Verifies the change saved")\n` +
+    `  - assert-text with selector "${STORAGE_SELECTOR}" → the step looks at browser storage (localStorage, developer tools): ` +
+    `value is the text it checks a key holds; the snapshot's browser-storage line shows what is there\n` +
+    (input.stepNumber === SETUP_STEP_INDEX ? setStorageRule() : "") +
     `  - skip   → step describes thinking, decisions, or actions outside the browser (e.g. "Skips Stripe Connect (will set up tomorrow)")\n` +
     `  - done   → every action the step names has been taken (never as the first action of a step)\n\n` +
     `Be ruthlessly literal. If the step is ambiguous, prefer skip with reason over guessing.`
@@ -155,6 +160,13 @@ function buildAndroidStepPrompt(input: ChooseStepActionInput): string {
   );
 }
 
+/** The setup's way to put saved data in place that no screen of the app makes
+ *  (browser-storage.ts): offered before step 1 only. */
+function setStorageRule(): string {
+  return `  - set-storage → the starting state says what the browser has saved (a localStorage key and its text): selector is ` +
+    `the key, value the exact text, copied character for character; the page reloads, so the app loads with it\n`;
+}
+
 /** The earlier steps, as the planner reads them: a step that sees only its
  *  own text read "Enter 3 as the number of people" as the scenario's start,
  *  navigated first, and wiped the bill total the step before had typed; an
@@ -174,7 +186,7 @@ const STEP_PLANNER_SHAPE_HINT =
 
 export const stepActionPlanSchema = z
   .object({
-    action: z.enum(["click", "fill", "navigate", "assert-text", "skip", "done"]),
+    action: z.enum(["click", "fill", "navigate", "assert-text", "set-storage", "skip", "done"]),
   })
   .passthrough()
   .transform((parsed): StepActionPlan => {

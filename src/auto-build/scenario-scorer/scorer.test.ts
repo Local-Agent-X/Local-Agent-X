@@ -48,6 +48,16 @@ describe("scenario report", () => {
     expect(fake.judge).not.toHaveBeenCalled();
   });
 
+  it("a starting state the judge could not set up leaves the scenario unjudged, never failed", async () => {
+    fake.judge.mockClear();
+    const setup: ScoreStep = { index: 0, text: "Setup: the app's data is on the phone", status: "skipped", action: "set-storage",
+      outcome: "an Android app's saved data cannot be written by the judge", consoleErrors: [], networkFailures: [] };
+    fake.drive.mockResolvedValueOnce(trace([setup]));
+    const report = await scoreScenario(opts);
+    expect(report).toMatchObject({ passed: false, abortReason: expect.stringContaining("could not set up the scenario's starting state") });
+    expect(fake.judge).not.toHaveBeenCalled();
+  });
+
   it("never accepts a partial trace after the deadline", async () => {
     fake.judge.mockClear();
     fake.drive.mockImplementationOnce(({ signal }: { signal: AbortSignal }) => new Promise(resolve => {

@@ -85,6 +85,9 @@ export interface ScoreStep {
    *  criteria against: a validation message, "Saved", the values after a
    *  reload. Absent when the page could not be read. */
   pageAfter?: string;
+  /** The browser's localStorage once the step was done ("key = value | …"),
+   *  for criteria about what is saved; absent when empty or not a browser. */
+  storageAfter?: string;
   /** Console errors observed during this step. */
   consoleErrors: string[];
   /** Network failures (4xx/5xx, aborted, refused). */

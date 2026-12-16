@@ -12,7 +12,7 @@ import type { ScoreOptions, ScoreReport } from "./types.js";
 import { driveScenario, type DriverTrace } from "./driver.js";
 import { driveAndroidScenario } from "./android-driver.js";
 import { judgeScenario } from "./judge.js";
-import { stepName } from "./context-setup.js";
+import { SETUP_STEP_INDEX, stepName } from "./context-setup.js";
 
 const DEFAULT_THRESHOLD = 7;
 const DEFAULT_TIMEOUT_MS = 5 * 60_000;
@@ -55,6 +55,10 @@ export async function scoreScenario(opts: ScoreOptions): Promise<ScoreReport> {
     signal.throwIfAborted();
     const blocked = steps.find(step => step.driverError);
     if (blocked) throw new Error(`The driver could not finish ${stepName(blocked.index)}: ${blocked.driverError}`);
+    // A starting state the judge could not put in place says nothing of the
+    // app: judging the steps from a fresh app failed it for data never there.
+    const unreachable = steps.find(step => step.index === SETUP_STEP_INDEX && step.status === "skipped");
+    if (unreachable) throw new Error(`The judge could not set up the scenario's starting state: ${unreachable.outcome}`);
 
     const verdict = await judgeScenario({
       scenario: opts.scenario,

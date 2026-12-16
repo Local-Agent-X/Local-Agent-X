@@ -29,6 +29,7 @@ import { openPageWithConsoleCapture } from "./smoke.js";
 import { readVisiblePage } from "./page-reading.js";
 import { appeared, executePlan, STEP_TIMEOUT_MS } from "./step-actions.js";
 import { contextSetupText, SETUP_STEP_INDEX } from "./context-setup.js";
+import { readStorage } from "./browser-storage.js";
 
 // The actions a step takes are carried out in step-actions.ts.
 
@@ -113,11 +114,12 @@ export async function driveScenario(opts: DriverOptions): Promise<DriverTrace> {
     const setup = await runContextSetup(browserSurface(page), opts.scenario, chooseStepAction, opts.signal);
     if (setup) {
       const pageAfter = await pageTextAfter(page);
+      const storageAfter = await readStorage(page);
       stepScreenshots.push(await page.screenshot({ type: "jpeg", quality: 60, fullPage: false }).then((b) => b.toString("base64"), () => ""));
-      stepResults.push({ ...setup, ...(pageAfter ? { pageAfter } : {}), consoleErrors: stepConsoleErrors.get(SETUP_STEP_INDEX) || [], networkFailures: stepNetworkFailures.get(SETUP_STEP_INDEX) || [] });
+      stepResults.push({ ...setup, ...(pageAfter ? { pageAfter } : {}), ...(storageAfter ? { storageAfter } : {}), consoleErrors: stepConsoleErrors.get(SETUP_STEP_INDEX) || [], networkFailures: stepNetworkFailures.get(SETUP_STEP_INDEX) || [] });
     }
 
-    for (let i = 0; i < opts.scenario.steps.length && setup?.status !== "fail"; i++) {
+    for (let i = 0; i < opts.scenario.steps.length && setup?.status !== "fail" && setup?.status !== "skipped"; i++) {
       if (opts.signal?.aborted) break;
       currentStepIndex = i + 1;
       const stepText = opts.scenario.steps[i];
@@ -125,11 +127,13 @@ export async function driveScenario(opts: DriverOptions): Promise<DriverTrace> {
       const earlier = stepResults.map((r) => `Step ${r.index}: ${r.text} → ${r.action}`);
       const ran = await runStep(browserSurface(page), stepText, opts.scenario.title, currentStepIndex, chooseStepAction, opts.signal, earlier);
       const pageAfter = await pageTextAfter(page);
+      const storageAfter = await readStorage(page);
       stepScreenshots.push(await page.screenshot({ type: "jpeg", quality: 60, fullPage: false }).then((b) => b.toString("base64"), () => ""));
       stepResults.push({
         index: currentStepIndex, text: stepText,
         ...ran,
         ...(pageAfter ? { pageAfter } : {}),
+        ...(storageAfter ? { storageAfter } : {}),
         consoleErrors: stepConsoleErrors.get(currentStepIndex) || [],
         networkFailures: stepNetworkFailures.get(currentStepIndex) || [],
       });
@@ -202,6 +206,12 @@ export async function runStep(
       finished = true;
       break;
     }
+    // Saved data is written before step 1 only: a step's job is what the person does.
+    if (next.action === "set-storage" && stepNumber !== SETUP_STEP_INDEX) {
+      actions.push("set-storage (refused)");
+      outcomes.push("set-storage is for the setup before step 1; nothing was written");
+      continue;
+    }
     const before = next.action === "click" || next.action === "fill" ? await surface.visibleText() : null;
     const ran = await surface.execute(next);
     actions.push(next.action + (next.selector ? ` → ${next.selector}` : ""));
@@ -210,8 +220,9 @@ export async function runStep(
     if (ran.status === "warn") status = "warn";
     // A step that is not driveable is one action on its own. A check is not:
     // a step can name several ("the editor shows, and the footer reads X"),
-    // and ending the step at the first left the rest unverified.
-    if (next.action === "skip") {
+    // and ending the step at the first left the rest unverified. An action the
+    // surface cannot take (set-storage on a phone) ends it the same way.
+    if (next.action === "skip" || ran.status === "skipped") {
       if (actions.length === 1) status = ran.status;
       finished = true;
       break;
@@ -228,7 +239,8 @@ export async function runStep(
 /**
  * Take the setup on the surface, or null when the scenario states no Context.
  * A Context that names nothing in the app is no failure: the planner takes no
- * action and the setup is recorded as done with nothing to set up.
+ * action and the setup is recorded as done with nothing to set up. One the
+ * judge cannot reach comes back skipped, and no step is taken after it.
  */
 export async function runContextSetup(
   surface: StepSurface, scenario: Pick<ParsedScenario, "context" | "title">,
@@ -296,6 +308,7 @@ async function takeSnapshot(page: Page): Promise<string> {
     `visible-text (truncated): ${visibleText.slice(0, 2000)}`,
     `form-fields: ${controls.join(" | ")}`,
     `links (text -> where it goes): ${links.join(" | ") || "(none)"}`,
+    `browser storage (localStorage): ${(await readStorage(page)) || "(empty)"}`,
     // A scenario moves between parts of an app with no link between them
     // (the dashboard and the demo shop): told to use only links, the planner
     // would not go back to the dashboard and skipped three steps (2026-11-29).

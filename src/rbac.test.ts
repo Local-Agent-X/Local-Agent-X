@@ -95,11 +95,6 @@ describe("RBAC agent role is fenced out of the cage, autonomy, undo and voice-se
     ["POST", "/api/sandbox/windows-cage"],
     ["POST", "/api/autonomy/profile"],
     ["POST", "/api/rollback/undo"],
-    ["POST", "/api/voices/setup/install"],
-    ["POST", "/api/voices/setup/repair"],
-    ["POST", "/api/voices/setup/start"],
-    ["POST", "/api/voices/setup/stop"],
-    ["POST", "/api/voices/setup/model-download"],
     ["POST", "/api/mcp/servers"],
     ["POST", "/api/mcp/servers/toggle"],
     ["DELETE", "/api/mcp/servers/github"],
@@ -136,6 +131,28 @@ describe("RBAC agent role is fenced out of the cage, autonomy, undo and voice-se
     expect(r.handled).toBe(true);
     expect(r.status).toBe(403);
     expect(JSON.parse(r.body)).toEqual({ error: reason, userHint: `That's yours to change, in ${place}.` });
+    // The agent's leash stays closed to a turn the owner commands too.
+    expect(gate(method, path, rbac.getCommandedAgentToken()).status).toBe(403);
+  });
+
+  // The voice system is the owner's to run, from Settings or from a chat turn
+  // they command under Agent in Command (rbac-commanded.test.ts); any other
+  // run of the agent is refused and told both.
+  it.each([
+    ["POST", "/api/voices/setup/install"],
+    ["POST", "/api/voices/setup/repair"],
+    ["POST", "/api/voices/setup/start"],
+    ["POST", "/api/voices/setup/stop"],
+    ["POST", "/api/voices/setup/model-download"],
+  ] as const)("agent %s %s is refused outside a commanded turn, naming both places it can be done", (method, path) => {
+    const place = agentDeniedRouteFor(path)!.place;
+    const refused = gate(method, path, rbac.getInternalAgentToken());
+    expect(refused.status).toBe(403);
+    expect(JSON.parse(refused.body)).toEqual({
+      error: `Role "agent" can reach ${path} only in a chat turn the owner is commanding with Agent in Command on; otherwise the user does it in ${place}.`,
+      userHint: `That's yours to do, in ${place}, or ask for it in your chat with Agent in Command on.`,
+    });
+    expect(gate(method, path, rbac.getCommandedAgentToken()).handled).toBe(false);
   });
 
   it("names the Settings place the user changes each one in", () => {

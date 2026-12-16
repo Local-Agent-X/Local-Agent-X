@@ -2,6 +2,7 @@
 // refusal for a redirect a bound secret may not follow. The fetch itself is the
 // shared hardened transport (web-egress.ts canonicalFetch).
 import { isCredentialHeader, BROWSER_USER_AGENT, reachesOwnServer, selfCallAuthHeader } from "./web-egress.js";
+import { commandedTurn, type WorkRef } from "../autonomy/agent-in-command.js";
 
 export interface StartingHeaders {
   /** The headers sent before the model's own are added (with secrets resolved). */
@@ -17,8 +18,9 @@ export interface StartingHeaders {
 
 /** The headers a request to `url` starts with: a browser user agent, and on a
  *  call to this server's own port the agent's credential in place of any the
- *  model wrote. */
-export async function startingHeaders(url: string, given: unknown): Promise<StartingHeaders> {
+ *  model wrote: the commanded-agent one when `from` is a chat turn the owner
+ *  commands (autonomy/agent-in-command.ts commandedTurn, selfCallAuthHeader). */
+export async function startingHeaders(url: string, given: unknown, from: Pick<WorkRef, "sessionId" | "callContext"> = {}): Promise<StartingHeaders> {
   const headers: Record<string, string> = {
     "User-Agent": BROWSER_USER_AGENT,
   };
@@ -26,7 +28,7 @@ export async function startingHeaders(url: string, given: unknown): Promise<Star
   // token (null for any external host, so it never leaks off-box). The
   // cross-origin redirect stripping below removes `authorization` if a self
   // redirect ever crosses to another origin.
-  const selfAuth = await selfCallAuthHeader(url);
+  const selfAuth = await selfCallAuthHeader(url, { commanded: commandedTurn(from) });
   if (selfAuth) Object.assign(headers, selfAuth);
   // A call to this server's own port runs as the agent: a credential header
   // the model wrote is dropped, because a known operator token would open

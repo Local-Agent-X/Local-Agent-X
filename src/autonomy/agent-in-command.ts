@@ -70,6 +70,19 @@ export function inCommand(ref: WorkRef): boolean {
 }
 
 /**
+ * A chat turn the owner is commanding under the mode: their own message (or
+ * the app's) started it, nobody else's. Its self-calls to this server carry the
+ * commanded-agent token, which opens the owner's own controls to it as they
+ * are open to the owner at a terminal (rbac-agent-denials.ts `commanded`).
+ * A scheduled job, a background worker or an API run is never one, even where
+ * the mode answers its cards: the owner isn't there commanding it (Peter,
+ * 2026-12-15: "as free as you when I'm commanding it but not other workers").
+ */
+export function commandedTurn(ref: Pick<WorkRef, "sessionId" | "callContext">): boolean {
+  return ref.callContext === "local" && inCommand({ sessionId: ref.sessionId, callContext: "local" });
+}
+
+/**
  * What the mode does with a card about `consent` for this work: "run" (take
  * it as answered yes), "refuse" (no card, the call does not run), or null
  * (the mode is off for this work, or the card asks as it always did).

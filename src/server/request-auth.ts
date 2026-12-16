@@ -92,7 +92,7 @@ export function authorizeRequest(
 
   getAuthFloodGuard().delete(clientIp);
   const role = authResult.entry.role;
-  const endpoint = rbac.checkEndpoint(role, method, url.pathname);
+  const endpoint = rbac.checkEndpoint(role, method, url.pathname, authResult.entry);
   if (!endpoint.allowed) {
     // The hint rides as its own field so a client can show the user where to
     // make the change without parsing the refusal text.

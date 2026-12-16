@@ -10,7 +10,7 @@ import { SecretsStore } from "../secrets.js";
 import { PROVIDERS } from "../providers/registry.js";
 import { AgentSync } from "../sync/index.js";
 import { adoptPulledSessions } from "../sync/on-sessions-pulled.js";
-import { RBACManager, setInternalAgentToken } from "../rbac.js";
+import { RBACManager, setCommandedAgentToken, setInternalAgentToken } from "../rbac.js";
 import { setBrowserAuthContext } from "../browser/index.js";
 import { CronService } from "../cron/cron-service.js";
 import { IntegrationRegistry, setActiveIntegrationRegistry } from "../integrations/index.js";
@@ -276,6 +276,7 @@ export async function bootstrapServices(config: LAXConfig): Promise<Bootstrapped
   const toolPolicy = installedToolPolicy(dataDir);
   const rbac = new RBACManager(dataDir, config.authToken);
   setInternalAgentToken(rbac.getInternalAgentToken());
+  setCommandedAgentToken(rbac.getCommandedAgentToken());
   setBrowserAuthContext(config.authToken, String(config.port));
   _t();
   // Wire LAX's shared pre-dispatch chain into AriKernel's tool executors so

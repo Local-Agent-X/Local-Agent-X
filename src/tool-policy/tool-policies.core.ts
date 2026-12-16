@@ -138,7 +138,7 @@ export const TOOL_POLICIES_CORE: Record<string, ToolPolicyRow> = {
   grep: {
     kernel: "file", ariAction: "read", risk: "safe", capabilities: ["sensitive-read"], tags: ["file-search"], essentialRank: 20, blurb: { does: "Search file contents." }, output: "file-content", pathArgs: [{ arg: "path", action: "read", searchRoot: true }],
     loop: { discovery: true, mechanical: true, searchKey: "pattern" },
-    prompt: "ALWAYS use grep for content search. Never bash grep/rg. Supports regex, type filtering, 3 output modes. content mode includes surrounding context per hit by default — follow-up reads of hit files are usually unnecessary.",
+    prompt: "Use grep for content search rather than bash grep/rg. Supports regex, type filtering, 3 output modes. content mode includes surrounding context per hit by default — follow-up reads of hit files are usually unnecessary.",
     rules: [{ id: "allow-grep", decision: "allow", reason: "Content search (read-only)", priority: 50 }],
   },
   review_changes: { kernel: "internal", risk: "safe", capabilities: ["sensitive-read"], tags: ["change-review"], output: "file-content", reads: ["session", "operation"], blurb: { does: "Review every file changed for this request, with its diff." }, prompt: "Before you say a code change is done, read your diff with review_changes, in the same step as your last check rather than a step of its own: a stray edit or leftover debug line is cheaper to catch now. Its description says when a passing check already covers it.", rules: [{ id: "allow-review-changes", decision: "allow", reason: "The request's own file changes (read-only)", priority: 50 }] },

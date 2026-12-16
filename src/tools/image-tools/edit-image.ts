@@ -176,11 +176,11 @@ async function editViaCodex(prompt: string, token: string, image: LoadedImage): 
 
 export const editImageTool: ToolDefinition = {
   name: "edit_image",
-  compactDescription: "Edit an EXISTING image (recolor, change, add or remove part) keeping the rest — ALWAYS use this, not generate_image, for a user's photo. A `mask` needs an OpenAI API key; paid keys only if the user allows them.",
+  compactDescription: "Edit an EXISTING image (recolor, change, add or remove part) keeping the rest. Use this, not generate_image, for a user's photo. A `mask` needs an OpenAI API key; paid keys only if the user allows them.",
   description:
     "Edit an EXISTING image instead of generating a new one — recolor, change, add, or remove part of a " +
-    "photo while keeping the rest. ALWAYS use this (not generate_image) when the user gives you a photo to " +
-    "modify. Defaults to the engine of the model the user chats on (a Grok chat edits on xAI Grok Imagine; a " +
+    "photo while keeping the rest. Use this (not generate_image) when the user gives you a photo to " +
+    "modify: generate_image can't see the source pixels. Defaults to the engine of the model the user chats on (a Grok chat edits on xAI Grok Imagine; a " +
     "ChatGPT or OpenAI chat on the ChatGPT subscription, gpt-image-2, when signed in, else OpenAI), and any other " +
     "chat to the default engine from Settings → Media (Grok or ChatGPT), or the other one when that isn't connected; " +
     "Grok and ChatGPT edits are prompt-driven, no mask. Routes to OpenAI " +

@@ -168,7 +168,7 @@ async function fetchPageData(videoId: string) {
 export const youtubeAnalyzeTool: ToolDefinition = {
   name: "youtube_analyze",
   description:
-    "ALWAYS use this for any YouTube URL or video ID — never web_fetch the watch page. " +
+    "Use this for any YouTube URL or video ID: a web_fetch of the watch page returns no transcript. " +
     "Returns title, channel, duration, view count, description, and the ENGLISH timestamped transcript " +
     "(manual or auto-generated captions; other languages are not fetched). A result too long for the context " +
     "is cut to fit, with the whole of it saved to a file the result names (grep it, or read it with offset/limit). " +

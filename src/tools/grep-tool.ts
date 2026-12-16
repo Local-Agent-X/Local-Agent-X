@@ -282,5 +282,5 @@ export const grepToolEnhancements = {
 };
 
 export function prompt(): string {
-  return "ALWAYS use grep for content search. NEVER use bash grep/rg. Supports regex, file type filtering, multiple output modes. content-mode hits include surrounding context lines — answer from them instead of reading each hit file.";
+  return "Use grep for content search rather than bash grep/rg. Supports regex, file type filtering, multiple output modes. content-mode hits include surrounding context lines — answer from them instead of reading each hit file.";
 }

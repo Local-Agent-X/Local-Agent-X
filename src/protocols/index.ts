@@ -289,7 +289,7 @@ export function createCoreProtocolTools(): ToolDefinition[] {
 
     {
       name: "protocol_format_caption",
-      description: "Format a caption for Instagram posting. Returns the properly formatted caption AND the JavaScript code to inject it into Instagram's composer without breaking line breaks or duplicating text. ALWAYS use this before inserting a caption.",
+      description: "Format a caption for Instagram posting. Returns the properly formatted caption AND the JavaScript code to inject it into Instagram's composer without breaking line breaks or duplicating text. Use it before inserting a caption.",
       parameters: {
         type: "object",
         properties: {

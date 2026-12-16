@@ -25,10 +25,12 @@ function backgroundOpsSection(): string {
 }
 
 describe("supervisor prompt contract — Delegation section", () => {
-  it("keeps the chat responsive: heavy work goes to workers, never ground inline", () => {
+  // A judgment, not a mandate: frontier models delegate on their own, and a
+  // rule that forces it costs more than it buys (Anthropic's harness guidance).
+  it("weighs a busy chat against the brief: delegate when it pays", () => {
     const section = delegationSection();
-    expect(section).toContain("The chat must stay responsive");
-    expect(section).toContain("never grind inline on heavy work");
+    expect(section).toContain("Delegate when it pays");
+    expect(section).toContain("A user waiting minutes on a busy chat is the cost to weigh against the brief");
   });
 
   it("requires self-contained briefs because workers cannot see the conversation", () => {

@@ -23,7 +23,7 @@ export const instagramPost: Protocol = {
   ],
   rules: [
     // Caption formatting — the #1 pain point
-    "CRITICAL: Instagram's web composer DESTROYS line breaks if you paste normally. To preserve formatting: use the browser 'evaluate' action to set the caption via JavaScript, NOT the 'fill' action. Use: document.querySelector('textarea, [contenteditable], [role=\"textbox\"]') and set value/textContent with literal \\n characters.",
+    "Instagram's web composer drops line breaks from pasted or filled text. To keep them, set the caption with the browser 'evaluate' action (JavaScript) instead of 'fill'. Use: document.querySelector('textarea, [contenteditable], [role=\"textbox\"]') and set value/textContent with literal \\n characters.",
     "NEVER paste the caption twice. After inserting, use 'snapshot' to verify the caption appears exactly once and is properly formatted.",
     "Keep the final caption in a variable throughout the conversation. If the user asks to use 'the caption from earlier', refer to it — never say you can't see it.",
 

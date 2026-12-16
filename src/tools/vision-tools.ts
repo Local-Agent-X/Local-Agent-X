@@ -89,7 +89,7 @@ export const screenCaptureTool: ToolDefinition = {
   parameters: {
     type: "object",
     properties: {
-      monitor: { type: "number", description: "Monitor index, 0-BASED. CRITICAL: when the user says 'monitor 1' / 'first monitor' they mean index 0; 'monitor 2' / 'second monitor' = index 1. ALWAYS subtract 1 from the user's natural-language number. The PRIMARY display is not always index 0 — call list_monitors first to see which index is primary and which physical screen each index maps to. OMIT this field to capture the primary display by default." },
+      monitor: { type: "number", description: "Monitor index, counted from 0. People count from 1, so 'monitor 1' / 'first monitor' is index 0 and 'monitor 2' / 'second monitor' is index 1: subtract 1 from the number the user says. The primary display is not always index 0; list_monitors shows which index is primary and which physical screen each index maps to. Omit this field to capture the primary display." },
       region: {
         type: "object",
         description: "ADVANCED — almost never needed. OMIT this field for a full-screen capture (which is what the user wants 99% of the time). When present, captures a sub-rectangle. Coords are RELATIVE to the chosen `monitor`'s top-left (NOT global virtual-screen coords). If `monitor` is omitted, region is relative to the primary screen. Do NOT include this field with zeros, placeholders, or values that span the whole screen — those are signs you should be omitting it. width and height MUST both be > 0 if provided.",

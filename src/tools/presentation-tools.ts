@@ -219,7 +219,7 @@ const presentationFromOutline: ToolDefinition = {
   name: "presentation_from_outline",
   description:
     "Auto-generate a PowerPoint presentation from a markdown outline. " +
-    "IMPORTANT: The outline MUST use markdown formatting with newlines. " +
+    "Write the outline as markdown, with newlines. " +
     "Use '# Title' for slide titles (each # starts a new slide), " +
     "'- item' for bullet points under that slide. " +
     'Example: "# Welcome\\nOur product overview\\n# Features\\n- Fast\\n- Secure\\n- Easy". ' +

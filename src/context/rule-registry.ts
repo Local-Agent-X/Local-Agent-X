@@ -248,7 +248,7 @@ export const RULES: Record<RuleId, Rule> = {
   // invariants for Codex/self-edit, not general task-execution behavior.
   "sequential-checklist-does-not-block-fanout": {
     id: "sequential-checklist-does-not-block-fanout",
-    summary: "A numbered checklist is for tracking, not a command to work items one at a time — independent pieces still get fanned out.",
+    summary: "A numbered checklist is for tracking, not a command to work items one at a time — independent pieces can still run in parallel when that pays.",
     channels: [{ kind: "prompt-part", part: "core-identity/core-rules" }],
   },
 

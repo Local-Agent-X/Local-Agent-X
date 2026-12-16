@@ -179,7 +179,7 @@ const documentCreate: ToolDefinition = {
   name: "document_create",
   description:
     "Create a Word .docx document from formatted text. " +
-    "IMPORTANT: Use markdown formatting with \\n newlines between elements. " +
+    "Write the text as markdown, with \\n newlines between elements. " +
     "# Heading 1, ## Heading 2, ### Heading 3 for headings. " +
     "Lines starting with - or * become bullet points. **word** for bold. " +
     'Example: "# Report Title\\n\\n## Summary\\nRevenue grew 15%.\\n\\n## Action Items\\n- Hire 2 engineers\\n- Launch beta\\n- **Review** Q2 targets" ' +

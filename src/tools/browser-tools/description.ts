@@ -41,7 +41,7 @@ export const BROWSER_TOOL_DESCRIPTION =
   "Use this for sites that require JavaScript rendering, form filling, authentication flows, " +
   "scraping dynamic content, or any task that web_fetch/http_request cannot handle. " +
   "The browser session persists across calls — navigate once, then click/fill/extract as needed. " +
-  "IMPORTANT: When a fill or click fails, take a fresh snapshot and retry with its new ref. Use evaluate only to INSPECT page state; it cannot mutate controls. " +
+  "When a fill or click fails, take a fresh snapshot and retry with its new ref. Use evaluate only to INSPECT page state; it cannot mutate controls. " +
   "Don't just tell the user you'll retry — actually call this tool again.\n\n" +
   "WORKFLOW: navigate → snapshot → click/fill by ref. Refs are durable WITHIN the current page — [5] stays [5] across snapshots while that element is on the page. Ref ids are globally unique (a ref never means two different elements), but they only RESOLVE on the page that minted them: after a navigation to a new origin or a switch_tab, old refs are gone, so take a FRESH snapshot before using a ref. Repeat snapshots on the same page emit a DIFF (+ added / - removed / ~ changed) instead of re-listing everything, so you only need to focus on what changed.\n\n" +
   "Actions:\n" +

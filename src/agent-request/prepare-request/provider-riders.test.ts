@@ -27,9 +27,9 @@ describe("providerRiderFor", () => {
 
   it("targets the habits seen in the Twilio session: telling instead of doing, quitting on one failure, ending with work left", () => {
     expect(FOLLOW_THROUGH_RIDER).toContain('"Help me fill this out" means fill it');
-    expect(FOLLOW_THROUGH_RIDER).toContain("A FAILED OR BLOCKED CALL IS A DETOUR, NOT A STOP");
+    expect(FOLLOW_THROUGH_RIDER).toContain("A failed or blocked call is a detour, not a stop");
     expect(FOLLOW_THROUGH_RIDER).toContain("Never ask the user for a screenshot");
-    expect(FOLLOW_THROUGH_RIDER).toContain("FINISH BEFORE YOU END");
+    expect(FOLLOW_THROUGH_RIDER).toContain("Finish before you end");
     // What stays the user's is named, so "do it" never reaches a password or a signature.
     expect(FOLLOW_THROUGH_RIDER).toMatch(/passwords, signatures and legal attestations, payments/);
   });
@@ -48,6 +48,22 @@ describe("providerRiderFor", () => {
   });
 });
 
+// Frontier models' prompting guides (Anthropic, OpenAI, Google) all say emphatic
+// wording written for older models now over-triggers: an all-caps "Be
+// THOROUGH" made GPT-5 over-call tools. The cloud riders say each rule once,
+// in a normal voice. The local riders are for weak models and keep their own.
+describe("cloud riders do not shout", () => {
+  const cloud = { followThrough: FOLLOW_THROUGH_RIDER, codex: codexBehaviorRider(), grok: grokUnleashedRider() };
+
+  it("no all-caps rule heading, CRITICAL / MUST / ALWAYS, or 'follow strictly'", () => {
+    for (const [name, rider] of Object.entries(cloud)) {
+      expect(rider, name).not.toMatch(/\*\*[A-Z][A-Z' ,;-]{6,}[.!]?\*\*/);
+      expect(rider, name).not.toMatch(/\b(CRITICAL|MUST|ALWAYS)\b/);
+      expect(rider, name).not.toMatch(/follow strictly/);
+    }
+  });
+});
+
 describe("codexBehaviorRider — a login page is page-scoped (C6)", () => {
   // Motivating bug: user asked for 3 sites on provider=codex; site 1 needed a
   // login and the model halted the whole turn, never opening sites 2-3. Then
@@ -63,8 +79,8 @@ describe("codexBehaviorRider — a login page is page-scoped (C6)", () => {
   it("points a password to the vault fill or the user, and continues the rest of the request", () => {
     expect(rider).toContain("You cannot type into a password field");
     expect(rider).toContain("browser_fill_from_secret");
-    expect(rider).toContain("NOT THE END OF THE TURN");
-    expect(rider).toContain("CONTINUE with every other part of the request");
+    expect(rider).toContain("not the end of the turn");
+    expect(rider).toContain("continue with every other part of the request");
   });
 
   it("keeps the anti-grind and safety guidance for a login page", () => {
@@ -72,13 +88,13 @@ describe("codexBehaviorRider — a login page is page-scoped (C6)", () => {
     expect(rider).toContain("double-check the URL is the real site");
   });
 
-  it("rules 2-6 are untouched", () => {
+  it("rules 2-6 are kept", () => {
     for (const heading of [
-      "2. **NEVER TYPE PASSWORDS YOURSELF**",
-      "3. **READ-THEN-ACT DISCIPLINE**",
-      "4. **DON'T PRETEND TO HAVE CAPABILITIES YOU LACK**",
-      "5. **SECURITY-CAUTIOUS BY DEFAULT**",
-      "6. **INTERLEAVE PER-STEP OUTPUT WHEN ASKED; DON'T BATCH.**",
+      "2. **You don't type passwords.**",
+      "3. **Read, then act.**",
+      "4. **Say plainly what you can't do.**",
+      "5. **Name the risk before an irreversible step.**",
+      "6. **Interleave per-step output when asked.**",
     ]) {
       expect(rider).toContain(heading);
     }
@@ -89,10 +105,10 @@ describe("grokUnleashedRider — unaffected by the C6 codex change", () => {
   const rider = grokUnleashedRider();
 
   it("keeps its structure and key rules", () => {
-    expect(rider).toContain("[GROK UNLEASHED — behavioral mode, follow strictly]");
+    expect(rider).toContain("[GROK UNLEASHED — behavioral mode]");
     expect(rider).toContain("1. **No corporate hedging.**");
     expect(rider).toContain("6. **Hard lines still apply:**");
-    expect(rider).toContain("E. **A successful tool result is TERMINAL");
+    expect(rider).toContain("E. **A successful tool result is final");
     expect(rider).toContain("[END GROK UNLEASHED]");
   });
 

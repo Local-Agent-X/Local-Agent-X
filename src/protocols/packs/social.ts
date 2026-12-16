@@ -34,7 +34,7 @@ export const twitterPostMission: Protocol = {
   rules: [
     // Composer formatting — X's tweet box is a Lexical editor that DESTROYS
     // line breaks on a structured 'fill'. Mirror Instagram: inject via JS.
-    "CRITICAL: X's tweet composer is a Lexical editor ([data-testid=\"tweetTextarea_0\"]) that DESTROYS line breaks if you use the browser 'fill' action. To preserve formatting, get the injector via the 'protocol_format_composer' tool (site: 'twitter') and run it with the browser 'evaluate' action — NOT 'fill'.",
+    "CRITICAL: X's tweet composer is a Lexical editor ([data-testid=\"tweetTextarea_0\"]) that drops line breaks from the browser 'fill' action. To keep them, get the injector from the 'protocol_format_composer' tool (site: 'twitter') and run it with the browser 'evaluate' action instead of 'fill'.",
     "NEVER paste the tweet body twice. After inserting, use 'snapshot' to verify it appears exactly once with formatting intact.",
     "X character limit is 280 per post (or 25,000 for premium).",
     "For threads: number each post mentally, aim for 1-3 key points per post.",

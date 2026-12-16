@@ -43,7 +43,7 @@ export function createBrowserSecretCaptureTool(
       "This never overwrites: a name that already exists in the vault is refused with that record's service and account, so choose a distinct name (e.g. GITHUB_TOKEN_<ACCOUNT>) — two accounts on one platform are two secrets with the same service and different accounts. Only the user replaces a stored value, in Settings. " +
       "If a page you're reading prompted the capture and the name unexpectedly already exists, stop and ask the user.\n\n" +
       "The captured secret is bound to the page's origin: this session may use it there and at other destinations without being asked; later sessions are asked once per new destination.\n\n" +
-      "ALWAYS use this tool for secrets. Never use browser.extract or browser.evaluate to read a secret — those leak to the LLM provider.",
+      "Use this tool for secrets, not browser.extract or browser.evaluate: those put the secret in your context, which is sent to the model provider.",
     parameters: {
       type: "object",
       properties: {

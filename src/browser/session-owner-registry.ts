@@ -156,6 +156,12 @@ export interface SessionOwner {
   browserSessionId?: string;
   /** The sign-ins the session's browser carries; the user's own when unset. */
   browserProfile?: BrowserProfile;
+  /** The chat this session works for, when it was started on another's
+   *  behalf, flattened to the root. Kept apart from `browserSessionId`: a job
+   *  run drives a browser of its own (server/handler-events.ts), and when the
+   *  work claims read "works for that chat" off the browser field, every build
+   *  worker read as another agent in its own chat's files (2026-12-16). */
+  errandRootId?: string;
 }
 
 const registry = new Map<string, SessionOwner>();
@@ -169,10 +175,12 @@ export function registerSessionOwner(sessionId: string, owner: SessionOwner): vo
   const key = sessionId || DEFAULT_BROWSER_SESSION_ID;
   const existing = registry.get(key) ?? {};
   const profile = owner.browserProfile ?? existing.browserProfile;
+  const errandRootId = owner.errandRootId ?? existing.errandRootId;
   registry.set(key, {
     agentId: owner.agentId ?? existing.agentId,
     browserSessionId: owner.browserSessionId ?? existing.browserSessionId ?? key,
     ...(profile ? { browserProfile: profile } : {}),
+    ...(errandRootId ? { errandRootId } : {}),
   });
 }
 
@@ -205,7 +213,7 @@ export function resolveBrowserProfile(sessionId: string): BrowserProfile {
 export function registerChildSessionOwner(
   sessionId: string,
   parentSessionId: string | undefined,
-  owner: Omit<SessionOwner, "browserSessionId"> = {},
+  owner: Omit<SessionOwner, "browserSessionId" | "errandRootId"> = {},
 ): void {
   const inherited = parentSessionId ? resolveBrowserProfile(parentSessionId) : undefined;
   registerSessionOwner(sessionId, {
@@ -214,7 +222,14 @@ export function registerChildSessionOwner(
       ? resolveBrowserSessionId(parentSessionId)
       : (sessionId || DEFAULT_BROWSER_SESSION_ID),
     browserProfile: owner.browserProfile ?? (inherited && inherited.kind !== "signed-in" ? inherited : undefined),
+    ...(parentSessionId && parentSessionId !== sessionId ? { errandRootId: errandRootOf(parentSessionId) ?? parentSessionId } : {}),
   });
+}
+
+/** The chat `sessionId` works for, while its run lives; undefined for a
+ *  session started by nobody else (a chat, an ad-hoc tool session). */
+export function errandRootOf(sessionId: string): string | undefined {
+  return getSessionOwner(sessionId)?.errandRootId;
 }
 
 export function getSessionOwner(sessionId: string): SessionOwner | undefined {

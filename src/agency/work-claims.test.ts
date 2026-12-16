@@ -9,7 +9,7 @@ import {
   _resetWorkClaimsForTest, _setWorkClaimsForTest,
 } from "./work-claims.js";
 import { noteRunFinished, _resetFinishedNotesForTest } from "./finished-note.js";
-import { clearSessionOwner, registerChildSessionOwner } from "../browser/session-owner-registry.js";
+import { clearSessionOwner, registerChildSessionOwner, registerSessionOwner } from "../browser/session-owner-registry.js";
 import { notesSince, postNote, _resetHandoverNotesForTest, _setHandoverNotesForTest } from "./handover-notes.js";
 
 let root: string;
@@ -165,16 +165,44 @@ describe("claims between parallel agents", () => {
 describe("a chat and the agents it started", () => {
   it("a build worker editing the chat's files is not a clash; another chat's worker still is", () => {
     op("op-w", "agent", "running", "Chunk 1/13: App skeleton", new Date(Date.now() + 60_000).toISOString());
-    recordClaims({ sessionId: "agent-chunk-1", opId: "op-w", paths: [join(main, "package.json")], source: "written" });
     registerChildSessionOwner("agent-chunk-1", "chat-a");
+    recordClaims({ sessionId: "agent-chunk-1", opId: "op-w", paths: [join(main, "package.json")], source: "written" });
     try {
       expect(findClashes("chat-a", [join(main, "package.json")])).toEqual([]);
       expect(findClashes("chat-b", [join(main, "package.json")])).toHaveLength(1);
     } finally {
       clearSessionOwner("agent-chunk-1");
     }
-    // Once the run ends its record goes, and a lingering claim is judged as any other.
-    expect(findClashes("chat-a", [join(main, "package.json")])).toHaveLength(1);
+    // The holder recorded whose errand it was: once the run's record goes (or
+    // in a process that never ran it) the claim is still the chat's own.
+    expect(findClashes("chat-a", [join(main, "package.json")])).toEqual([]);
+    expect(findClashes("chat-b", [join(main, "package.json")])).toHaveLength(1);
+  });
+
+  // Habit tracker, 2026-12-16: a job run drives a browser of its own, and the
+  // chat that resumed the build was warned its own fix worker was "changing
+  // the same files as this chat".
+  it("a worker on a browser of its own still works for the chat that started it", () => {
+    op("op-w", "agent", "running", "Finish fix 1: unlucky findings", new Date(Date.now() + 60_000).toISOString());
+    registerChildSessionOwner("agent-fix-1", "chat-a");
+    registerSessionOwner("agent-fix-1", { browserSessionId: "agent-fix-1" });
+    try {
+      recordClaims({ sessionId: "agent-fix-1", opId: "op-w", paths: [join(main, "src", "storage.ts")], source: "written" });
+      expect(findClashes("chat-a", [join(main, "src", "storage.ts")])).toEqual([]);
+      expect(findClashes("agent-fix-1", [join(main, "src", "storage.ts")])).toEqual([]);
+    } finally {
+      clearSessionOwner("agent-fix-1");
+    }
+  });
+
+  it("a new op on a reused session id does not inherit the last one's errand", () => {
+    op("op-1", "agent", "running", "Chunk 1", new Date(Date.now() + 60_000).toISOString());
+    registerChildSessionOwner("agent-x", "chat-a");
+    recordClaims({ sessionId: "agent-x", opId: "op-1", paths: [join(main, "a.ts")], source: "written" });
+    clearSessionOwner("agent-x");
+    op("op-2", "agent", "running", "Something else", new Date(Date.now() + 60_000).toISOString());
+    touchHolders("agent-x", "op-2");
+    expect(findClashes("chat-a", [join(main, "a.ts")])).toHaveLength(1);
   });
 });
 

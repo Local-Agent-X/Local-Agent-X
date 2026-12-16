@@ -32,7 +32,7 @@ import type { Op } from "../ops/types.js";
 import { isLeaseExpired } from "../canonical-loop/public/op-facts.js";
 import { locateInRepo } from "./repo-locate.js";
 import { normRepoPath, repoPathsOverlap } from "./path-overlap.js";
-import { getSessionOwner } from "../browser/session-owner-registry.js";
+import { errandRootOf } from "../browser/session-owner-registry.js";
 import { isSentByApp } from "../chat-ws/app-message-text.js";
 
 export const CHAT_IDLE_HOLD_MS = 30 * 60_000;
@@ -65,6 +65,11 @@ export interface WorkHolder {
   task: string;
   opId?: string;
   parentOpId?: string;
+  /** The chat this holder works for, when another started it (a build's
+   *  worker, a spawned helper): recorded from the session-owner registry at
+   *  write time, so a process that never ran it, and the panel after the run
+   *  ended, still know whose errand it was. */
+  worksFor?: string;
   claims: Claim[];
   lastActiveAt: string;
 }
@@ -123,7 +128,18 @@ function write(h: WorkHolder): void {
  *  not two chats colliding. The session-owner registry maps a run's session to
  *  the chat it was started from, flattened to the root, while the run lives. */
 export function onSameErrand(a: string, b: string): boolean {
-  return getSessionOwner(a)?.browserSessionId === b || getSessionOwner(b)?.browserSessionId === a;
+  return worksForOf(a) === b || worksForOf(b) === a;
+}
+
+function worksForOf(sessionId: string): string | undefined {
+  return errandRootOf(sessionId) ?? readAll().find((h) => h.sessionId === sessionId && h.worksFor)?.worksFor;
+}
+
+/** What a holder written now records as its errand: the registry's, else
+ *  what it recorded under the same op (a new op on a reused id starts clean). */
+function worksForNow(sessionId: string, opId: string | undefined, prior: WorkHolder | undefined): { worksFor?: string } {
+  const root = errandRootOf(sessionId) ?? (prior && (!opId || prior.opId === opId) ? prior.worksFor : undefined);
+  return root && root !== sessionId ? { worksFor: root } : {};
 }
 
 /** Two workers of one build: build workers (ops/types.ts routing.buildWorker)
@@ -273,6 +289,7 @@ export function recordClaims(input: ClaimInput): void {
       task: described.task || prior?.task || "",
       ...(input.opId ? { opId: input.opId } : prior?.opId ? { opId: prior.opId } : {}),
       ...(described.parentOpId ? { parentOpId: described.parentOpId } : {}),
+      ...worksForNow(input.sessionId, input.opId ?? prior?.opId, prior),
       claims, lastActiveAt: stamp,
     });
   }
@@ -319,7 +336,7 @@ export function touchHolders(sessionId: string, opId: string, displayName?: stri
   const described = describeFromOp(opId);
   for (const h of readAll()) {
     if (h.sessionId !== sessionId) continue;
-    write({ ...h, opId, lastActiveAt: stamp, ...(described.task ? { task: described.task } : {}), ...(displayName ? { displayName } : {}) });
+    write({ ...h, worksFor: undefined, opId, lastActiveAt: stamp, ...worksForNow(sessionId, opId, h), ...(described.task ? { task: described.task } : {}), ...(displayName ? { displayName } : {}) });
   }
 }
 

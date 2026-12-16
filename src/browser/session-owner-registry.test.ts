@@ -6,6 +6,7 @@ import {
   aggregateBrowserSessionLineage,
   clearSessionOwner,
   DEFAULT_BROWSER_SESSION_ID,
+  errandRootOf,
   getSessionOwner,
   jobBrowserPartition,
   jobBrowserProfile,
@@ -50,6 +51,16 @@ describe("session owner registry", () => {
     expect(resolveBrowserSessionId("agent-parent")).toBe("chat-root");
     expect(resolveBrowserSessionId("agent-child")).toBe("chat-root");
     expect(resolveBrowserSessionId("cron-nightly")).toBe("cron-nightly");
+  });
+
+  it("keeps the chat an agent works for when its run is given a browser of its own", () => {
+    registerChildSessionOwner("agent-worker", "chat-root");
+    registerSessionOwner("agent-worker", { browserSessionId: "agent-worker" });
+    registerChildSessionOwner("agent-helper", "agent-worker");
+    expect(resolveBrowserSessionId("agent-worker")).toBe("agent-worker");
+    expect(errandRootOf("agent-worker")).toBe("chat-root");
+    expect(errandRootOf("agent-helper")).toBe("chat-root");
+    expect(errandRootOf("chat-root")).toBeUndefined();
   });
 
   it("uses the host-projected root inside a single-session container", () => {

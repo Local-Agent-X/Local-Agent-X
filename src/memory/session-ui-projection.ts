@@ -100,6 +100,24 @@ function providerSearchesOf(m: ChatCompletionMessageParam): Record<string, unkno
  * Frontend-facing API endpoints serve this projection. Model-facing code
  * paths (`prepareAgentRequest`, `seedOpMessages`) read the rich form.
  */
+/**
+ * What the reader sees for a turn's boundary row, or undefined for any other
+ * row. A stopped or errored turn is saved with an assistant row whose text is
+ * a note to the MODEL ("[The previous assistant turn ended with an error …
+ * explain the error to the user …]", run-chat-turn/canonical-run.ts); shown
+ * as is, a reloaded chat read it as the assistant talking (2026-12-16). An
+ * error reads as the live reply showed it, "Error: <message>"; a stop shows
+ * nothing, as the person stopped it themself.
+ */
+function boundaryRowText(m: ChatCompletionMessageParam): string | undefined {
+  const row = m as { _error?: { message?: unknown }; _interrupted?: unknown };
+  if (row._interrupted === true) return "";
+  if (row._error && typeof row._error === "object") {
+    return typeof row._error.message === "string" && row._error.message ? `Error: ${row._error.message}` : "Error.";
+  }
+  return undefined;
+}
+
 export function projectSessionForUI(session: Session): Session {
   // Index tool rows by tool_call_id so we can attach results to the
   // assistant that triggered them. JSONL preserves order, so the latest
@@ -199,7 +217,7 @@ export function projectSessionForUI(session: Session): Session {
           if (handoff) pendingNotices.push(handoff);
         }
       }
-      const text = typeof m.content === "string" ? m.content : "";
+      const text = boundaryRowText(m) ?? (typeof m.content === "string" ? m.content : "");
       if (text) pendingText.push(text);
       continue;
     }

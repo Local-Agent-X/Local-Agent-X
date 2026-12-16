@@ -441,6 +441,11 @@ describe("in-app download ingest (desktop quarantine → canonical records)", ()
     };
   }
 
+  // Each of these writes a file over 100 MiB, then the pipeline copies and
+  // hashes it into quarantine: some 300 MiB of disk work, which on a busy
+  // Windows CI runner ran past the 15 s default (2026-12-16).
+  const LARGE_FILE_MS = 60_000;
+
   it("releases a PDF above the old 100 MiB cap", async () => {
     const { entry, dirs } = desktopEntry("desk-large-pdf", "report.pdf", "application/pdf", "%PDF-1.7\n");
     entry.bytes = 100 * 1024 * 1024 + 1;
@@ -451,7 +456,7 @@ describe("in-app download ingest (desktop quarantine → canonical records)", ()
     expect(record).toMatchObject({ status: "released", size: entry.bytes });
     expect(statSync(record!.releasePath!).size).toBe(entry.bytes);
     expect(existsSync(entry.savePath)).toBe(false);
-  });
+  }, LARGE_FILE_MS);
 
   // A ZIP over 100 MiB used to skip inspection and wait for approval unchecked,
   // so padding a hostile archive past it turned "rejected" into "approve to
@@ -464,7 +469,7 @@ describe("in-app download ingest (desktop quarantine → canonical records)", ()
 
     expect(record).toMatchObject({ status: "rejected", reason: expect.stringContaining("path traversal") });
     expect(existsSync(entry.savePath)).toBe(false);
-  });
+  }, LARGE_FILE_MS);
 
   it("an ordinary ZIP above 100 MiB is inspected and held as an archive, not as too large", async () => {
     const { entry, dirs } = desktopEntry("desk-large-zip", "bundle.zip", "application/zip", "");
@@ -474,7 +479,7 @@ describe("in-app download ingest (desktop quarantine → canonical records)", ()
 
     expect(record).toMatchObject({ status: "quarantined", size: entry.bytes, reason: "Archive downloads requires explicit approval before release." });
     expect(statSync(record!.quarantinePath!).size).toBe(entry.bytes);
-  });
+  }, LARGE_FILE_MS);
 
   it("runs the ONE canonical inspection pipeline: safe pdf releases, zip quarantines, executable rejects", async () => {
     const pdf = desktopEntry("desk-pdf-1", "report.pdf", "application/pdf", "%PDF-1.7\nin-app");

@@ -157,7 +157,9 @@ async function historyAfterSalvage(session: Session, model: string): Promise<Cha
  *  before it awaits). Any other turn replaces one there that has not
  *  committed; a committing one refuses it. */
 async function takeTurnSlot(sessionId: string, turnAbort: AbortController, ownController: boolean, origin: string): Promise<AcquireDecision | string> {
-  const { hasActiveTurn, tryAcquireOrReplace } = await import("../../../session/turn-lock.js");
+  const { awaitFinishingTurn, hasActiveTurn, tryAcquireOrReplace } = await import("../../../session/turn-lock.js");
+  // A turn that is only saving is no longer busy: wait out its save first.
+  if (ownController) await awaitFinishingTurn(sessionId);
   if (ownController && turnAbort.signal.aborted) return "This turn was stopped before it started.";
   if (ownController && hasActiveTurn(sessionId)) return "This conversation is busy with another turn.";
   const decision = await tryAcquireOrReplace(sessionId, turnAbort, origin);

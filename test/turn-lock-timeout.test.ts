@@ -26,6 +26,8 @@ import {
   getActiveTurn,
   hasActiveTurn,
   isCurrentTurnWriter,
+  markTurnFinishing,
+  awaitFinishingTurn,
 } from "../src/session/turn-lock.js";
 import { persistTurnState } from "../src/routes/chat/run-chat-turn/canonical-run.js";
 
@@ -259,5 +261,78 @@ describe("tryAcquireOrReplace — prior turn already committed", () => {
     // Prior turn is NOT aborted; new controller did not take the slot.
     expect(priorAc.signal.aborted).toBe(false);
     expect(newAc.signal.aborted).toBe(false);
+  });
+});
+
+// 2026-12-15: the W-9 turn had sent a file and a text (committing), told the
+// phone it was done, then held the slot ~2 s while it saved. The owner's next
+// message landed in that window and was refused as "still running". A turn that
+// is only saving is waited for: never refused, never aborted.
+describe("tryAcquireOrReplace — prior turn is finishing (done sent, still saving)", () => {
+  it("waits for a committing turn's save instead of refusing, then acquires", async () => {
+    const priorAc = new AbortController();
+    expect(registry.acquireTurn(SESSION, priorAc, "committed")).toBe(true);
+    registry.markIteration(SESSION, ["bash"]);
+    markTurnFinishing(SESSION, priorAc.signal);
+    expect(getActiveTurn(SESSION)?.finishing).toBe(true);
+
+    const newAc = new AbortController();
+    let settled = false;
+    const decisionPromise = tryAcquireOrReplace(SESSION, newAc, "next").then(d => { settled = true; return d; });
+    await Promise.resolve();
+    expect(settled).toBe(false); // still waiting on the save
+    expect(priorAc.signal.aborted).toBe(false);
+
+    releaseTurn(SESSION); // the save finished
+    const decision = await decisionPromise;
+    expect(decision.allowed).toBe(true);
+    expect(decision.reason).toBe("no-active");
+    expect(priorAc.signal.aborted).toBe(false);
+    expect(isCurrentTurnWriter(SESSION, newAc.signal)).toBe(true);
+  });
+
+  it("never aborts a non-committing turn's save", async () => {
+    const priorAc = new AbortController();
+    expect(registry.acquireTurn(SESSION, priorAc, "prior")).toBe(true);
+    markTurnFinishing(SESSION, priorAc.signal);
+
+    const decisionPromise = tryAcquireOrReplace(SESSION, new AbortController(), "next");
+    await Promise.resolve();
+    expect(priorAc.signal.aborted).toBe(false);
+    releaseTurn(SESSION);
+    expect((await decisionPromise).reason).toBe("no-active");
+    expect(priorAc.signal.aborted).toBe(false);
+  });
+
+  it("a committing turn whose save never ends is still refused after the bound", async () => {
+    vi.useFakeTimers();
+    const priorAc = new AbortController();
+    expect(registry.acquireTurn(SESSION, priorAc, "wedged")).toBe(true);
+    registry.markIteration(SESSION, ["bash"]);
+    markTurnFinishing(SESSION, priorAc.signal);
+
+    const decisionPromise = tryAcquireOrReplace(SESSION, new AbortController(), "next");
+    await vi.advanceTimersByTimeAsync(5001);
+    const decision = await decisionPromise;
+    expect(decision.allowed).toBe(false);
+    expect(decision.reason).toBe("refused-committing");
+    expect(priorAc.signal.aborted).toBe(false);
+  });
+
+  it("only the turn that owns the signal is marked", () => {
+    const ac = new AbortController();
+    expect(registry.acquireTurn(SESSION, ac, "live")).toBe(true);
+    markTurnFinishing(SESSION, new AbortController().signal); // a force-released predecessor
+    expect(getActiveTurn(SESSION)?.finishing).toBe(false);
+  });
+
+  it("awaitFinishingTurn does not wait on a turn still doing model work", async () => {
+    vi.useFakeTimers();
+    expect(registry.acquireTurn(SESSION, new AbortController(), "live")).toBe(true);
+    let done = false;
+    void awaitFinishingTurn(SESSION).then(() => { done = true; });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(done).toBe(true);
+    expect(hasActiveTurn(SESSION)).toBe(true);
   });
 });

@@ -472,3 +472,44 @@ describe("runCanonicalChat — media is queued for a bridge only on a messaging 
 		expect(runChatViaCanonical).toHaveBeenLastCalledWith(expect.objectContaining({ queueMediaForBridge: queued }));
 	});
 });
+
+// 2026-12-15: a turn told the phone it was done, then spent ~2 s saving while it
+// still held the session's slot, and the owner's next message was refused as
+// "still running". The turn must be marked finishing before `done` goes out, so
+// a message sent during the save waits for it (session/turn-lock.ts).
+describe("runCanonicalChat — the turn is finishing by the time done goes out", () => {
+	it("marks its own turn finishing before emitting done", async () => {
+		const { acquireTurn, getActiveTurn, releaseTurn } = await import("../../../session/turn-lock.js");
+		const sessionId = `sess-finishing-${seq++}`;
+		const turnAbort = new AbortController();
+		expect(acquireTurn(sessionId, turnAbort, "chat:test")).toBe(true);
+		const finishingAtDone: boolean[] = [];
+		runChatViaCanonical.mockImplementationOnce(async function* () {
+			expect(getActiveTurn(sessionId)?.finishing).toBe(false);
+			yield { type: "stream", delta: "Done." } as ServerEvent;
+		});
+		try {
+			await runCanonicalChat({
+				message: "move the date down a hair",
+				sessionId,
+				prepared: { model: "test-model", images: [] } as never,
+				sessionTools: [],
+				session: { messages: [], updatedAt: 0 } as unknown as Session,
+				ctx: { memoryManager: { persistTurn: vi.fn(async () => {}) }, saveSession: vi.fn() } as never,
+				requestRole: "owner" as never,
+				channel: "mobile",
+				threatEngine: {} as never,
+				abortSignal: turnAbort.signal,
+				primaryEventProxy: vi.fn(),
+				wrappedOnEvent: (ev: ServerEvent) => {
+					if (ev.type === "done") finishingAtDone.push(getActiveTurn(sessionId)?.finishing ?? false);
+				},
+				emitSse: vi.fn(),
+				getFullResponseText: () => "Done.",
+			});
+		} finally {
+			releaseTurn(sessionId);
+		}
+		expect(finishingAtDone).toEqual([true]);
+	});
+});

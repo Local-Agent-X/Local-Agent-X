@@ -10,6 +10,7 @@ import { sanitizeModelOutput } from "../../../providers/output-sanitize.js";
 import type { TurnError } from "../../../providers/sanitize.js";
 import { createLogger } from "../../../logger.js";
 import { markTurnPersisted } from "../../../chat-ws/state.js";
+import { markTurnFinishing } from "../../../session/turn-lock.js";
 import { appendTurnToSession } from "../append-turn.js";
 import { claimChatTurn, releaseChatTurn } from "./orphaned-turn.js";
 import { turnFiles, type DeliveredMedia } from "../../../workspace/named-files.js";
@@ -150,6 +151,10 @@ export async function runCanonicalChat(input: CanonicalRunInput): Promise<Canoni
     // (session save + memory chunk indexing) ran AFTER this and added 2-3s of
     // phantom streaming to the UI — worse as the session grows. Persistence is
     // server-only state and the client never waits on it, so decouple them.
+    // The turn still holds the session's slot until the save below is done, so
+    // it is marked finishing first: a message sent now waits for the save
+    // instead of being refused as "still running" (turn-lock.ts).
+    markTurnFinishing(sessionId, abortSignal);
     wrappedOnEvent({ type: "done", usage: canonicalUsage, files: turnFiles(getFullResponseText(), deliveredMedia) });
 
     // The stream can end gracefully even on abort (the loop just stops

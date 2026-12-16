@@ -24,6 +24,7 @@ import { parseArgs } from "./tool-call-text-repair.js";
 import { forwardRetryNotice, withTransportRetry } from "./transport-retry.js";
 import { IMAGE_LIMITS, ImageRepair, TRANSPORT_IMAGES } from "./image-repair/index.js";
 import { carriedErrorFields } from "../../provider-error.js";
+import { adapterSystemPrompt } from "../turn-loop/well-formed-input.js";
 
 export const GEMINI_NATIVE_ADAPTER_NAME = "gemini-native";
 export const GEMINI_NATIVE_ADAPTER_VERSION = "1.0.0";
@@ -83,7 +84,7 @@ export class GeminiNativeAdapter implements Adapter {
     const req: GeminiNativeRequest = {
       model: this.opts.model,
       apiKey: this.opts.apiKey,
-      systemPrompt: this.opts.systemPrompt ?? "You are a helpful assistant.",
+      systemPrompt: adapterSystemPrompt(this.opts.systemPrompt),
       messages: canonicalToTransport(input.messages, input.pendingRedirect, new Set(input.tools.map(t => t.name)), undefined,
         replayableReasoning(input.messages, "gemini", this.opts.model, input.ephemeralTailMessages)),
       tools: input.tools.map(t => ({ name: t.name, description: t.description ?? "", parameters: (t.inputSchema as Record<string, unknown>) ?? {} })),

@@ -107,7 +107,7 @@ export class CodexAdapter implements Adapter {
     const model = this.opts.model ?? PROVIDERS.codex.defaultModel;
     const req: AnthropicTransportRequest & { previousResponseId?: string; reasoningEffort?: ReasoningEffort } = {
       model,
-      systemPrompt: this.opts.systemPrompt ?? "You are a helpful assistant.",
+      systemPrompt: adapterSystemPrompt(this.opts.systemPrompt),
       messages: canonicalToTransport(input.messages, input.pendingRedirect, new Set(input.tools.map(t => t.name)), undefined,
         replayableReasoning(input.messages, "codex", model, input.ephemeralTailMessages)),
       tools: convertTools(input.tools),
@@ -326,6 +326,7 @@ export class CodexAdapter implements Adapter {
 // of rolling their own — see canonical-to-transport.ts for the contract.
 
 import type { TransportTool } from "./anthropic.js";
+import { adapterSystemPrompt } from "../turn-loop/well-formed-input.js";
 
 function convertTools(tools: TurnInput["tools"]): TransportTool[] {
   return tools.map(t => ({ name: t.name, description: t.description ?? "", parameters: ((t.inputSchema as Record<string, unknown>) ?? {}) }));

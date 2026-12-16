@@ -13,7 +13,7 @@ code lines (comments and blank lines are free; tiers, not raw counts, so trivial
 *Oversized*: non-test files over 350 code lines and functions (`file#function`) over 100 of
 their own — the source-hygiene caps; each is held at its size in `.code-size-ratchet`.
 
-**Totals:** 84 top-level dirs · 84 live · 0 with no live importer · 2550 non-test source files · 49 oversized · 308 nearing the size cap.
+**Totals:** 84 top-level dirs · 84 live · 0 with no live importer · 2551 non-test source files · 49 oversized · 309 nearing the size cap.
 
 ## Live directories (by how wired-in they are)
 
@@ -24,7 +24,7 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/tools/` | 194 | 288 | XL | 5 |
 | `src/session/` | 171 | 22 | L |  |
 | `src/tool-execution/` | 139 | 99 | XL | 2 |
-| `src/canonical-loop/` | 110 | 332 | XL | 6 |
+| `src/canonical-loop/` | 110 | 333 | XL | 6 |
 | `src/workspace/` | 109 | 4 | M |  |
 | `src/util/` | 103 | 5 | S |  |
 | `src/providers/` | 95 | 31 | L | 1 |
@@ -381,6 +381,7 @@ job. Comments are free: never cut them to fit.
 - `src/tools/http-request.ts` — 290+ code lines (cap 350)
 - `src/auto-build/finish-gates/run.ts` — 280+ code lines (cap 350)
 - `src/browser/runtime.ts` — 280+ code lines (cap 350)
+- `src/canonical-loop/adapters/openai-compat.ts` — 280+ code lines (cap 350)
 - `src/canonical-loop/chat-runner/event-pump.ts` — 280+ code lines (cap 350)
 - `src/canonical-loop/process-relay-journal.ts` — 280+ code lines (cap 350)
 - `src/canonical-loop/runtime-failover.ts` — 280+ code lines (cap 350)

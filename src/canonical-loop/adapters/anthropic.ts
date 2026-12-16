@@ -62,6 +62,7 @@ import { buildHostedTurnTrace } from "./hosted-turn-trace.js";
 import { finalizeAssistantRow } from "./finalize-assistant.js";
 import { reasoningPayload, replayableReasoning } from "./row-reasoning.js";
 import { IMAGE_LIMITS, ImageRepair, TRANSPORT_IMAGES } from "./image-repair/index.js";
+import { adapterSystemPrompt } from "../turn-loop/well-formed-input.js";
 
 export {
   ANTHROPIC_ADAPTER_NAME,
@@ -132,7 +133,7 @@ export class AnthropicAdapter implements Adapter {
     const replay = this.replayOff ? undefined : replayableReasoning(input.messages, "anthropic", model, input.ephemeralTailMessages);
     const req: AnthropicTransportRequest = {
       model,
-      systemPrompt: this.opts.systemPrompt ?? "You are a helpful assistant.",
+      systemPrompt: adapterSystemPrompt(this.opts.systemPrompt),
       messages: canonicalToTransport(input.messages, input.pendingRedirect, toolNames, input.cacheFrontierMessageId, replay),
       tools: convertTools(input.tools),
       signal: this.aborter.signal,

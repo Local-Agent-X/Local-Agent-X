@@ -63,6 +63,7 @@ import { resolveStepReasoningEffort, variesEffortPerStep, type ThinkingMode } fr
 import type { WireReasoningEffort } from "../../providers/reasoning-effort.js";
 import { modelAssistantRowShape, modelReplaysReasoning, modelThinking, modelToolStepSampling } from "../../local-runtimes/model-profile.js";
 import { classifyModelStop, userCutOff } from "./model-stop.js";
+import { adapterSystemPrompt } from "../turn-loop/well-formed-input.js";
 
 export { OPENAI_COMPAT_ADAPTER_NAME, OPENAI_COMPAT_ADAPTER_VERSION } from "./openai-compat/types.js";
 export type { OpenAICompatAdapterOptions, OpenAICompatTarget } from "./openai-compat/types.js";
@@ -219,7 +220,7 @@ export class OpenAICompatAdapter implements Adapter {
       apiKey,
       baseURL,
       model,
-      systemPrompt: this.opts.systemPrompt ?? "You are a helpful assistant.",
+      systemPrompt: adapterSystemPrompt(this.opts.systemPrompt),
       ...this.wireBody(input, model),
       temperature: sampling?.temperature ?? this.opts.temperature ?? 0.7,
       ...(sampling?.topP != null ? { topP: sampling.topP } : {}),

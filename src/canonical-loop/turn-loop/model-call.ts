@@ -32,6 +32,7 @@ import { isExternalIngestingTool, recordExternalIngestion } from "../../data-lin
 import { PROVIDER_SEARCH_TOOL } from "../../providers/provider-web-search.js";
 import { providerSearchChunk, providerSearchOf, withProviderSearches, type ProviderSearch } from "./provider-search-record.js";
 import { holdCutOffThinking } from "./inject-drain.js";
+import { wellFormedTurnInput } from "./well-formed-input.js";
 
 /**
  * How often a model call that is only writing a tool call's arguments says so
@@ -125,7 +126,7 @@ export async function runModelCall(
   let lastWritingBeat = -WRITING_BEAT_MS;
   let result: TurnResult;
   try {
-    result = await adapter.runTurn(input, (r: AdapterReport) => {
+    result = await adapter.runTurn(wellFormedTurnInput(input), (r: AdapterReport) => {
       watchdog.noteActivity();
       if (r.kind === "heartbeat") {
         sawReasoning = true;

@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 
 // The security property under test:
 //   The plaintext secret value MUST NEVER appear in:
@@ -453,6 +453,74 @@ describe("browser_fill_from_secret — where a login may be filled", () => {
     expect(approvals.asked).toHaveLength(0);
     expect(store.approveDestination).not.toHaveBeenCalled();
     assertNoSecretLeak([result.content, ...auditCalls]);
+  });
+});
+
+// A password typed into Settings → Secrets is saved under a name and a service
+// ("Discord"), with no site. The fill used to refuse it outright, sending the
+// user to a login-URL field Settings did not have, so it could never be used.
+// It asks now, on the card that names the page, and the user's yes ties the
+// secret to that site for good.
+describe("browser_fill_from_secret — a password saved with no site", () => {
+  const DISCORD = "https://discord.com";
+  let dir: string;
+  let store: RealSecretsStore;
+  const fill = (args: Record<string, unknown> = {}) =>
+    createBrowserSecretFillTool(store, () => "chat-1").execute({ name: SECRET_NAME, selector: "#pw", _onEvent: () => undefined, ...args });
+
+  beforeEach(() => {
+    dir = mkdtempSync(join(tmpdir(), "lax-fill-nosite-"));
+    store = new RealSecretsStore(dir);
+    store.set(SECRET_NAME, SECRET_VALUE, { service: "Discord" });
+    redactedRegistrations.length = 0;
+    pageOrigin = DISCORD;
+    currentOps = buildOps({ outcome: { kind: "landed" } });
+  });
+  afterEach(() => rmSync(dir, { recursive: true, force: true }));
+
+  it("asks on the card naming the page, and a yes fills it and ties it to that site", async () => {
+    const result = await fill();
+    expect(result.isError).not.toBe(true);
+    expect(result.content).toContain("Filled");
+    expect(approvals.asked).toHaveLength(1);
+    expect(approvals.asked[0].context).toContain(`Fill ${SECRET_NAME} into the form on ${DISCORD}`);
+    expect(approvals.asked[0].context).toContain("ties it to this site");
+    expect(store.getMeta(SECRET_NAME)?.origin).toBe(DISCORD);
+    assertNoSecretLeak([result.content, approvals.asked[0].context, ...auditCalls]);
+  });
+
+  it("once tied, it fills there without asking and is never filled on another site", async () => {
+    await fill();
+    approvals.asked.length = 0;
+    expect((await fill()).isError).not.toBe(true);
+    expect(approvals.asked).toHaveLength(0);
+
+    pageOrigin = "https://discord-login.attacker.test";
+    const elsewhere = await fill();
+    expect(elsewhere.content).toContain("Cross-origin fill blocked");
+    expect(approvals.asked).toHaveLength(0);
+  });
+
+  it("a no fills nothing and ties it to nothing", async () => {
+    approvals.answer = false;
+    const result = await fill();
+    expect(result.status).toBe("declined");
+    expect(redactedRegistrations).toEqual([]);
+    expect(store.getMeta(SECRET_NAME)?.origin).toBeUndefined();
+  });
+
+  it("a one-off yes from the inbox fills once and ties it to nothing", async () => {
+    const result = await fill({ _callContext: "cron", _userGrant: "grant-1" });
+    expect(result.isError).not.toBe(true);
+    expect(approvals.asked).toHaveLength(0);
+    expect(store.getMeta(SECRET_NAME)?.origin).toBeUndefined();
+  });
+
+  it("an email address saved with no site is asked about too", async () => {
+    store.set(SECRET_NAME, "friend@example.com", { service: "Discord" });
+    elementDescriptor = { found: true, tag: "input", type: "email", autocomplete: "email" };
+    expect((await fill({ selector: "#email" })).isError).not.toBe(true);
+    expect(approvals.asked).toHaveLength(1);
   });
 });
 

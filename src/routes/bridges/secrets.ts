@@ -20,6 +20,37 @@ function fixedNameUser(name: string): string | undefined {
   return undefined;
 }
 
+function safeProtocol(url: string): string {
+  try { return new URL(url).protocol; } catch { return ""; }
+}
+
+type RouteArgs = Parameters<RouteHandler>;
+
+/** PATCH /api/secrets/<name>: a secret's details (service, account, login
+ *  page, notes), never its value, so Settings can change them without the
+ *  password being typed again. */
+async function updateSecretDetails(name: string, req: RouteArgs[2], ctx: RouteArgs[4], json: (status: number, data: unknown) => void): Promise<void> {
+  if (!/^[A-Z0-9_]{1,64}$/i.test(name)) { json(400, { error: "Invalid secret name" }); return; }
+  const existing = ctx.secretsStore.get(name);
+  if (existing === undefined) { json(404, { error: "Not found" }); return; }
+  const body = await safeParseBody(req) as { service?: string; account?: string; url?: string; notes?: string };
+  // A login URL binds the secret to that site (the fill goes nowhere else),
+  // so it must name one: an address that has no web origin would be stored
+  // and still leave the fill refusing.
+  const loginPage = body.url === undefined ? undefined : body.url.trim();
+  if (loginPage !== undefined && !/^https?:$/.test(safeProtocol(loginPage))) {
+    json(400, { error: "The login URL must be a web address starting with https://" }); return;
+  }
+  ctx.secretsStore.set(name, existing, {
+    service: body.service,
+    account: body.account,
+    url: loginPage,
+    notes: body.notes,
+  });
+  ctx.broadcastAll({ type: "settings_changed", settings: { secrets: true } });
+  json(200, { ok: true, name });
+}
+
 export const handleSecretsRoutes: RouteHandler = async (method, url, req, res, ctx, _role) => {
   const json = (status: number, data: unknown) => jsonResponse(res, status, data, req);
 
@@ -58,21 +89,9 @@ export const handleSecretsRoutes: RouteHandler = async (method, url, req, res, c
     ctx.broadcastAll({ type: "settings_changed", settings: { secrets: true, plugins: true } });
     json(200, { ok: true, name }); return true;
   }
-  // PATCH metadata only (not the value). Used by the secrets UI so users can
-  // annotate entries without re-entering the password.
   if (method === "PATCH" && url.pathname.startsWith("/api/secrets/")) {
-    const name = decodeURIComponent(url.pathname.split("/").pop()!);
-    if (!/^[A-Z0-9_]{1,64}$/i.test(name)) { json(400, { error: "Invalid secret name" }); return true; }
-    const existing = ctx.secretsStore.get(name);
-    if (existing === undefined) { json(404, { error: "Not found" }); return true; }
-    const body = await safeParseBody(req) as { service?: string; account?: string; url?: string; notes?: string };
-    ctx.secretsStore.set(name, existing, {
-      service: body.service,
-      account: body.account,
-      url: body.url,
-      notes: body.notes,
-    });
-    json(200, { ok: true, name }); return true;
+    await updateSecretDetails(decodeURIComponent(url.pathname.split("/").pop()!), req, ctx, json);
+    return true;
   }
   // Rename a secret in place: the value, its site and the destinations it was
   // approved for go with it. A name something reads by that name (an installed

@@ -412,6 +412,20 @@ export class SecretsStore {
     return true;
   }
 
+  /** Record the site a secret saved without one belongs to: the first page the
+   *  user approved filling it on. From then on the fill goes to that site and
+   *  never another. A secret that already has a site keeps it; its approved
+   *  destinations are kept either way. */
+  bindToSite(name: string, origin: string): boolean {
+    const entry = this.usable(name);
+    const key = deriveOrigin(origin);
+    if (!entry || !key || entry.origin) return false;
+    entry.origin = key;
+    entry.updatedAt = Date.now();
+    this.save();
+    return true;
+  }
+
   /** Remove a destination from a secret's approved list. */
   revokeDestinationApproval(name: string, destination: string): boolean {
     const entry = this.usable(name);

@@ -95,6 +95,12 @@ function refusedFillOutcome(
   return null;
 }
 
+/** The approval card's note on where the secret was saved for. */
+function fillCardNote(sameOrigin: boolean, secretOrigin: string | undefined): string {
+  if (!secretOrigin) return ". It was saved with no website, so a yes ties it to this site: it will fill here and nowhere else";
+  return sameOrigin ? "" : ` (it was saved for ${secretOrigin})`;
+}
+
 function auditLog(row: Record<string, unknown>): void {
   try {
     logger.warn(`[secret-fill] ${JSON.stringify(row)}`);
@@ -114,7 +120,7 @@ export function createBrowserSecretFillTool(
       "(CDP-driven pages don't count as user gestures, so Chrome's password manager often won't fire).\n\n" +
       "GUARDRAILS (all enforced server-side):\n" +
       " • Field must be <input type=\"password\"> or have autocomplete=username|email|current-password|new-password; a stored email address may also fill a plain text/email box.\n" +
-      " • The page must be the secret's recorded origin or another page of that same site — never another site.\n" +
+      " • The page must be the secret's recorded origin or another page of that same site — never another site. A secret saved with no site asks the user on the page you fill it on, and their yes ties it to that site.\n" +
       " • The first fill on a page that is not the secret's recorded origin asks the user once in the chat (a yes is kept for that origin), unless this session captured the secret or an op_submit_async run pre-blessed it; on a sibling page of the site, only the user's own yes counts. A declined fill returns status declined.\n\n" +
       "After a successful fill the plaintext value is added to the snapshot/extract redaction list — it can't leak back to you via subsequent tool output.\n\n" +
       "Pass `ref` (from a browser.snapshot) OR `selector` (CSS). Prefer ref.",
@@ -233,21 +239,19 @@ export function createBrowserSecretFillTool(
       }
 
       // --- Guardrail 2: origin binding ---
+      // A secret saved with no site (typed into Settings → Secrets under a
+      // service name, which says nothing a page can be checked against) is
+      // not refused: the user is asked below, on the card that names this
+      // page's origin, and their yes binds the secret to this site (ADR 0005:
+      // a secret with no recorded origin goes to the ask rung).
       const secretOrigin = meta.origin ?? deriveOrigin(meta.url);
-      if (!secretOrigin) {
-        auditLog({ event: "fill_denied", secret: name, reason: "secret_has_no_origin", session: sessionId });
-        return err(
-          `Secret "${name}" has no recorded origin. Fill requires origin binding. ` +
-          `Edit the secret to add a login URL (Settings → Secrets), then retry.`
-        );
-      }
       // The secret's own origin, or another page of the same site: Twilio signs
       // in at login.twilio.com for a login saved on www.twilio.com, and refusing
       // that left no way to log in. A sibling origin is never filled silently
       // (a big site hosts other people's pages, sites.google.com), so the user
       // approves it below, once. Another site is never filled.
       const sameOrigin = currentOrigin === secretOrigin;
-      if (!sameOrigin && !sameSite(currentOrigin, secretOrigin)) {
+      if (secretOrigin && !sameOrigin && !sameSite(currentOrigin, secretOrigin)) {
         auditLog({
           event: "fill_denied", secret: name, reason: "origin_mismatch",
           currentOrigin, secretOrigin, session: sessionId,
@@ -262,7 +266,9 @@ export function createBrowserSecretFillTool(
       // An email address is an account name, not a credential (known-secrets.ts):
       // where it may be typed is not a decision to ask the user about. It still
       // goes only to its own site (above).
-      const accountName = secretsStore.holdsEmailAddress(name);
+      // A secret with no site is asked about even when it is an email: nothing
+      // else says which site it belongs to.
+      const accountName = !!secretOrigin && secretsStore.holdsEmailAddress(name);
       // exactOrigin: a page under the saved origin is not the saved origin for
       // a password; it is asked about below like any other sibling page.
       const ladder = secretsStore.destinationDecision(name, currentOrigin, { sessionId, exactOrigin: true });
@@ -278,7 +284,7 @@ export function createBrowserSecretFillTool(
       if (gateOutcome === "ask" && userGrantOf(args)) gateOutcome = "granted";
       if (gateOutcome === "ask") {
         const asked = await requestSecretDestinationApprovals(
-          [{ name, destination: currentOrigin, purpose: `Fill ${name} into the form on ${currentOrigin}${sameOrigin ? "" : ` (it was saved for ${secretOrigin})`}` }],
+          [{ name, destination: currentOrigin, purpose: `Fill ${name} into the form on ${currentOrigin}${fillCardNote(sameOrigin, secretOrigin)}` }],
           { store: secretsStore, sessionId, toolName: "browser_fill_from_secret", call: args, oneShot: true },
         );
         if (!asked.allowed) {
@@ -287,6 +293,13 @@ export function createBrowserSecretFillTool(
           return asked.result;
         }
         gateOutcome = "asked";
+      }
+      // The user's own kept yes for this page is what binds a secret with no
+      // site to it. A one-off yes from the inbox, or a yes that is not kept,
+      // binds nothing.
+      if (!secretOrigin && secretsStore.destinationDecision(name, currentOrigin, { sessionId, exactOrigin: true }) === "approved") {
+        secretsStore.bindToSite(name, currentOrigin);
+        auditLog({ event: "fill_bound_site", secret: name, origin: currentOrigin, session: sessionId });
       }
 
       // --- Fetch value + perform the fill ---

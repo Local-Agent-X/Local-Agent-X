@@ -54,6 +54,29 @@ function renderSecretDetail() {
   document.getElementById('detail-usage').textContent = `{{${selectedSecret.name}}}`;
   const fmt = ts => new Date(ts).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', hour: '2-digit', minute: '2-digit' });
   document.getElementById('detail-meta').innerHTML = `Added: ${fmt(selectedSecret.addedAt)}<br>Updated: ${fmt(selectedSecret.updatedAt)}`;
+  document.getElementById('secret-url-input').value = selectedSecret.url || '';
+  showSecretUrlStatus(selectedSecret.origin ? `Fills on ${selectedSecret.origin}` : 'No login page yet, so the agent cannot fill this into a website.', false);
+}
+
+function showSecretUrlStatus(text, isError) {
+  const el = document.getElementById('secret-url-status');
+  el.textContent = text;
+  el.style.color = isError ? 'var(--danger)' : 'var(--muted)';
+}
+
+// The login page binds a website password to its site (PATCH changes the
+// metadata only; the value is never re-sent).
+async function saveSecretUrl() {
+  if (!selectedSecret) return;
+  const url = document.getElementById('secret-url-input').value.trim();
+  if (!url) { showSecretUrlStatus('Enter the address of the site\'s login page.', true); return; }
+  const res = await apiFetch(`/api/secrets/${encodeURIComponent(selectedSecret.name)}`, {
+    method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ url }),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) { showSecretUrlStatus(data.error || 'Could not save the login page.', true); return; }
+  await loadSecrets();
+  selectSecretItem(selectedSecret.name);
 }
 
 // 'create' (blank form) or 'update' (name locked to the selected secret). Both

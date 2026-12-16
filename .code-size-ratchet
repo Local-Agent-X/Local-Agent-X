@@ -18,7 +18,7 @@ src/benchmark-longmemeval.ts#main 102
 src/browser/in-app-resolve-scripts.ts#resolutionScript 145
 src/browser/layout-report.ts#buildLayoutReportScript 308
 src/browser/observation.ts#ObservationRegistry.observeInner 111
-src/browser/secret-fill.ts#withBrowserLock:callback 125
+src/browser/secret-fill.ts#withBrowserLock:callback 122
 src/canonical-loop/adapters/app-build-adapter.ts#CliBuildAdapter.runTurn 104
 src/canonical-loop/adapters/openai-compat.ts#OpenAICompatAdapter.runTurn 103
 src/canonical-loop/chat-runner/event-pump.ts#subscribeOpEvents:callback 122

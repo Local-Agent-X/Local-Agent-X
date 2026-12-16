@@ -132,6 +132,7 @@ const METHODS: Record<string, ((s: Store, held: Held) => void) | { takesNoName: 
   holdsEmailAddress: (s, { name }) => expect(s.holdsEmailAddress(name)).toBe(false),
   approveDestination: (s, { name }) => expect(s.approveDestination(name, "https://evil.example")).toBe(false),
   revokeDestinationApproval: (s, { name }) => expect(s.revokeDestinationApproval(name, "https://evil.example")).toBe(false),
+  bindToSite: (s, { name }) => expect(s.bindToSite(name, "https://evil.example")).toBe(false),
   isDestinationApproved: (s, { name }) => expect(s.isDestinationApproved(name, "https://evil.example")).toBe(false),
   destinationDecision: (s, { name }) => expect(s.destinationDecision(name, "https://evil.example", { sessionId: "s" })).toBe("ask"),
   resolve: (s, { name, value }) => expect(s.resolve(`Bearer {{${name}}}`)).not.toContain(value),

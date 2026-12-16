@@ -221,7 +221,7 @@ export function createSecretTools(
         const site = s.origin ?? s.url;
         return site
           ? `- ${s.name}${svc}${acct} — website login for ${site}: fill it with browser_fill_from_secret on that site`
-          : `- ${s.name}${svc}${acct} — use as {{${s.name}}} in http_request headers`;
+          : `- ${s.name}${svc}${acct} — use as {{${s.name}}} in http_request headers; if it is a website password, fill it with browser_fill_from_secret on its login page (saved with no site: the user is asked once, and their yes ties it to that site)`;
       });
       return ok(`Stored secrets (${list.length}):\n${lines.join("\n")}`);
     },

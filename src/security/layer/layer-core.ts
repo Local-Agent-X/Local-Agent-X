@@ -11,6 +11,7 @@ import {
 } from "./types.js";
 import { evaluateFileAccess, realpathDeep, pathIsWithin, canonicalAllowForms } from "./file-access.js";
 import { evaluateShellCommandAndPaths } from "./shell-path-guard.js";
+import { commandedShellFor } from "./commanded-shell-turn.js";
 import { getSandboxStatus } from "../../sandbox/index.js";
 import { evaluateWebFetch, validateUrlWithDns } from "./network-policy.js";
 import { evaluateBrowser as evaluateBrowserAction } from "./browser-egress-eval.js";
@@ -286,6 +287,7 @@ export class SecurityLayer {
         sandboxConfined: this.sandboxConfinedPin ?? getSandboxStatus().confined,
         allowedPathCheck: (rp, sid) => this.isInAllowedPaths(rp, sid),
         sessionId: ctx.sessionId,
+        commanded: commandedShellFor(ctx),
       });
     } else if (site?.to === "site") {
       // manualRuntimeHostPorts() is read fresh per call (like the connect-time

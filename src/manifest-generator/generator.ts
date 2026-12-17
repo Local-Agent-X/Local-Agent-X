@@ -20,10 +20,19 @@ const logger = createLogger("manifest-generator");
  * The manifest is the agent's map of its own app, so it leaves out the routes
  * the agent's self-calls are refused on (rbac.ts): listed, they sent the agent
  * into dead ends it then tried to route around. A prefix route is scanned as
- * `/api/foo*`, and is checked as the prefix it names.
+ * `/api/foo*`, and is checked as the prefix it names. A route open only to a
+ * chat turn the owner commands (rbac-agent-denials.ts `commanded`) stays on the
+ * map, saying so, since that turn is where the owner asks for it.
  */
 function agentMayCall(route: RouteEntry): boolean {
-  return checkEndpointAccess("agent", route.method, route.path.replace(/\*$/, "")).allowed;
+  return checkEndpointAccess("agent", route.method, route.path.replace(/\*$/, ""), { commanded: true }).allowed;
+}
+
+export const COMMANDED_ONLY_NOTE = "Only in a chat turn the owner is commanding with Agent in Command on.";
+
+function withAccessNote(route: RouteEntry): RouteEntry {
+  if (checkEndpointAccess("agent", route.method, route.path.replace(/\*$/, "")).allowed) return route;
+  return { ...route, description: route.description ? `${route.description} ${COMMANDED_ONLY_NOTE}` : COMMANDED_ONLY_NOTE };
 }
 
 export function generateManifest(): AppManifest {
@@ -32,7 +41,7 @@ export function generateManifest(): AppManifest {
     pages: scanPages(),
     settingsTabs: scanSettingsTabs(),
     agentTabs: scanAgentTabs(),
-    apiRoutes: scanApiRoutes().filter(agentMayCall),
+    apiRoutes: scanApiRoutes().filter(agentMayCall).map(withAccessNote),
     tools: scanTools(),
     apps: scanApps(),
     configFiles: scanConfigFiles(),

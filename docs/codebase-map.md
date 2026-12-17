@@ -13,19 +13,19 @@ code lines (comments and blank lines are free; tiers, not raw counts, so trivial
 *Oversized*: non-test files over 350 code lines and functions (`file#function`) over 100 of
 their own — the source-hygiene caps; each is held at its size in `.code-size-ratchet`.
 
-**Totals:** 84 top-level dirs · 84 live · 0 with no live importer · 2555 non-test source files · 49 oversized · 309 nearing the size cap.
+**Totals:** 84 top-level dirs · 84 live · 0 with no live importer · 2557 non-test source files · 49 oversized · 311 nearing the size cap.
 
 ## Live directories (by how wired-in they are)
 
 | Directory | Importers | Files | Size | Oversized |
 |---|--:|--:|:--:|--:|
 | `src/ops/` | 241 | 37 | XL | 1 |
-| `src/security/` | 208 | 70 | XL | 2 |
+| `src/security/` | 209 | 72 | XL | 2 |
 | `src/tools/` | 195 | 288 | XL | 5 |
 | `src/session/` | 171 | 22 | L |  |
-| `src/tool-execution/` | 139 | 99 | XL | 2 |
+| `src/tool-execution/` | 141 | 99 | XL | 2 |
 | `src/canonical-loop/` | 110 | 334 | XL | 6 |
-| `src/workspace/` | 110 | 4 | M |  |
+| `src/workspace/` | 109 | 4 | M |  |
 | `src/util/` | 103 | 5 | S |  |
 | `src/providers/` | 96 | 31 | L | 1 |
 | `src/memory/` | 79 | 169 | XL | 1 |
@@ -40,8 +40,8 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/auth/` | 41 | 14 | L |  |
 | `src/agents/` | 36 | 46 | XL |  |
 | `src/inbox/` | 36 | 9 | M |  |
+| `src/autonomy/` | 35 | 7 | M |  |
 | `src/broker-transport/` | 35 | 56 | XL | 1 |
-| `src/autonomy/` | 33 | 7 | M |  |
 | `src/context-manager/` | 33 | 19 | M |  |
 | `src/classifiers/` | 31 | 19 | L |  |
 | `src/context/` | 29 | 12 | M |  |
@@ -378,7 +378,9 @@ job. Comments are free: never cut them to fit.
 - `src/memory/tools/save.ts` — 290+ code lines (cap 350)
 - `src/ops/operation-requirements.ts` — 290+ code lines (cap 350)
 - `src/protocols/skills-install.ts` — 290+ code lines (cap 350)
+- `src/rbac.ts` — 290+ code lines (cap 350)
 - `src/tools/http-request.ts` — 290+ code lines (cap 350)
+- `src/tools/process-session.ts` — 290+ code lines (cap 350)
 - `src/auto-build/finish-gates/run.ts` — 280+ code lines (cap 350)
 - `src/browser/runtime.ts` — 280+ code lines (cap 350)
 - `src/canonical-loop/adapters/openai-compat.ts` — 280+ code lines (cap 350)
@@ -396,10 +398,10 @@ job. Comments are free: never cut them to fit.
 - `src/tools/build-app-spawn.ts` — 280+ code lines (cap 350)
 - `src/tools/http-egress-guard.ts` — 280+ code lines (cap 350)
 - `src/tools/pdf-tools.ts` — 280+ code lines (cap 350)
-- `src/tools/process-session.ts` — 280+ code lines (cap 350)
 - `src/tools/shell-sightings.ts` — 280+ code lines (cap 350)
 - `src/agency/handler-tools.ts#createHandlerTools` — 100+ own code lines (cap 100)
 - `src/auto-build/workflow-resolver.ts#candidateFromEvidence` — 100+ own code lines (cap 100)
+- `src/security/layer/shell-policy.ts#evaluateShellCommand` — 100+ own code lines (cap 100)
 - `src/server/handler-events.ts#agentRunDriver` — 100+ own code lines (cap 100)
 - `src/server/voice-ws.ts#runVoiceTurn` — 100+ own code lines (cap 100)
 - `src/agent-request/prepare-request.ts#prepareAgentRequest` — 90+ own code lines (cap 100)
@@ -440,7 +442,6 @@ job. Comments are free: never cut them to fit.
 - `src/routes/workspace-files.ts#handleWorkspaceFilesRoutes` — 90+ own code lines (cap 100)
 - `src/screen-stream/signaling-machine.ts#signalingReducer` — 90+ own code lines (cap 100)
 - `src/security/layer/network-policy.ts#evaluateWebFetch` — 90+ own code lines (cap 100)
-- `src/security/layer/shell-policy.ts#evaluateShellCommand` — 90+ own code lines (cap 100)
 - `src/server/background-jobs/index.ts#startBackgroundJobs` — 90+ own code lines (cap 100)
 - `src/server/bootstrap-services.ts#bootstrapServices` — 90+ own code lines (cap 100)
 - `src/server/inbound-channel-runner.ts#runInboundChannelTurn` — 90+ own code lines (cap 100)
@@ -609,6 +610,7 @@ job. Comments are free: never cut them to fit.
 - `src/routes/settings/diagnostics.ts#handleDiagnosticsRoutes` — 60+ own code lines (cap 100)
 - `src/routes/settings/plugins.ts#handlePluginsRoutes` — 60+ own code lines (cap 100)
 - `src/sandbox/docker-execution-runtime.ts#DockerCliExecutionRuntime.create` — 60+ own code lines (cap 100)
+- `src/security/layer/layer-core.ts#SecurityLayer.evaluate` — 60+ own code lines (cap 100)
 - `src/server/bridge-media-forward.ts#forwardBridgeMedia` — 60+ own code lines (cap 100)
 - `src/server/workspace-app-serving.ts#serveWorkspaceApp` — 60+ own code lines (cap 100)
 - `src/sync/facts-sync.ts#db.transaction:callback` — 60+ own code lines (cap 100)

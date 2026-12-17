@@ -31,7 +31,9 @@ export const handleWhatsappRoutes: RouteHandler = async (method, url, req, res, 
     try {
       const body = await safeParseBody(req); if (body === null) { json(400, { error: "Invalid JSON" }); return true; }
       ctx.whatsappBridge.setAllowedNumbers((body.numbers || []) as string[]);
-      json(200, { ok: true, numbers: body.numbers || [] });
+      // What was kept, not what was sent: sanitizing can drop entries.
+      json(200, { ok: true, numbers: (await ctx.whatsappBridge.getStatus()).allowedNumbers });
+      ctx.broadcastAll({ type: "settings_changed", settings: { whatsappAllowedNumbers: true } });
     } catch (e) { json(500, { error: safeErrorMessage(e) }); }
     return true;
   }

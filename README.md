@@ -112,8 +112,13 @@ In plain terms:
 - There is no change date — these terms do not convert to a more permissive
   license over time.
 
-Licensor: Peter Manrique. This summary is for convenience only; the [LICENSE](LICENSE)
+Licensor: P MAJ LABS LLC. This summary is for convenience only; the [LICENSE](LICENSE)
 file is the binding text.
+
+## Contributing
+
+Pull requests are welcome. Contributors sign the [Contributor License Agreement](CLA.md)
+once, on their first pull request; [CONTRIBUTING.md](CONTRIBUTING.md) explains how.
 
 ## Credits
 

@@ -3,6 +3,7 @@
 // shared hardened transport (web-egress.ts canonicalFetch).
 import { isCredentialHeader, BROWSER_USER_AGENT, reachesOwnServer, selfCallAuthHeader } from "./web-egress.js";
 import { commandedTurn, type WorkRef } from "../autonomy/agent-in-command.js";
+import { declaredHeadersFor } from "../integrations/declared-headers.js";
 
 export interface StartingHeaders {
   /** The headers sent before the model's own are added (with secrets resolved). */
@@ -16,14 +17,20 @@ export interface StartingHeaders {
   droppedMeta: { dropped_headers?: string[] };
 }
 
-/** The headers a request to `url` starts with: a browser user agent, and on a
- *  call to this server's own port the agent's credential in place of any the
+/** What every request to `url` starts with, before any credential: a browser
+ *  user agent, then the headers a built-in integration's API requires there
+ *  (integrations/declared-headers.ts), which may replace it. Settings' Test
+ *  starts from the same set, so it checks the request the agent sends. */
+export function outboundStartingHeaders(url: string): Record<string, string> {
+  return { "User-Agent": BROWSER_USER_AGENT, ...declaredHeadersFor(url) };
+}
+
+/** The headers a request to `url` starts with: outboundStartingHeaders, and on
+ *  a call to this server's own port the agent's credential in place of any the
  *  model wrote: the commanded-agent one when `from` is a chat turn the owner
  *  commands (autonomy/agent-in-command.ts commandedTurn, selfCallAuthHeader). */
 export async function startingHeaders(url: string, given: unknown, from: Pick<WorkRef, "sessionId" | "callContext"> = {}): Promise<StartingHeaders> {
-  const headers: Record<string, string> = {
-    "User-Agent": BROWSER_USER_AGENT,
-  };
+  const headers: Record<string, string> = outboundStartingHeaders(url);
   // Loopback self-calls authenticate with the least-privilege internal agent
   // token (null for any external host, so it never leaks off-box). The
   // cross-origin redirect stripping below removes `authorization` if a self

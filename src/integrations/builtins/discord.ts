@@ -18,7 +18,10 @@ export const discordIntegration: IntegrationDeclaration = {
     { name: "Get User", method: "GET", path: "/users/@me", description: "Get bot user info" },
     { name: "Create Reaction", method: "PUT", path: "/channels/{channel_id}/messages/{message_id}/reactions/{emoji}/@me", description: "Add a reaction to a message" },
   ],
-  headers: {},
+  // Discord requires this form of User-Agent from an API client, and answers a
+  // browser one with 403 "internal network error" (code 40333) on sending,
+  // channel and reaction routes (docs/reference#user-agent).
+  headers: { "User-Agent": "DiscordBot (https://github.com/Local-Agent-X/Local-Agent-X, 1.0)" },
   // Discord takes a bot token only as `Bot <token>`; as `Bearer` it answers 401.
   auth: { type: "header", header: "Authorization", value: "Bot {{DISCORD_BOT_TOKEN}}" },
   check: { path: "/users/@me" },

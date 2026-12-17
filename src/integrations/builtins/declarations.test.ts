@@ -159,7 +159,7 @@ describe("every HTTP built-in", () => {
     // X matches the callback exactly; the instructions register this one.
     expect(oauth("twitter").redirect).toEqual({ port: 43917, path: "/callback" });
     expect(http.find((d) => d.id === "twitter")!.authInstructions).toContain("http://127.0.0.1:43917/callback");
-    expect(http.find((d) => d.id === "spotify")!.authInstructions).toContain("http://127.0.0.1/callback");
+    expect(http.find((d) => d.id === "spotify")!.authInstructions).toContain("http://127.0.0.1:8888/callback");
     expect(oauth("twitter").scopes).toContain("offline.access");
   });
 

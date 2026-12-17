@@ -21,7 +21,7 @@ export const spotifyIntegration: IntegrationDeclaration = {
   authType: "oauth2",
   authInstructions: [
     "1. Go to developer.spotify.com/dashboard and sign in (Spotify requires the app's owner to have Premium)",
-    "2. Create app: any name and description. Redirect URI: http://127.0.0.1/callback (with no port: LAX picks one when you sign in). Tick Web API",
+    "2. Create app: any name and description. Redirect URI: http://127.0.0.1:8888/callback (Spotify needs a port there; LAX may sign in on another one, which Spotify allows for this address). Tick Web API",
     "3. In the app's Settings, copy the Client ID, then View client secret and copy that",
     "4. Set up: paste both. LAX can then search Spotify",
     "5. To control playback and see your playlists, press Sign in with Spotify. If Spotify says you aren't registered for the app, add your name and Spotify email under the app's User Management, then sign in again",

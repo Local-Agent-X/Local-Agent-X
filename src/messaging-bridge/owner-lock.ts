@@ -10,7 +10,10 @@
 // claim race it exists to close.
 //
 // The list lives in the channel's config file (session/channel-registry.ts),
-// as `{ "allowedChatIds": [...] }`.
+// as `{ "allowedChatIds": [...], "turnedOn": true }`. `turnedOn` records that
+// the user connected the chat channel and has not disconnected it, so a bot
+// still waiting for its owner comes back after a restart; a token saved only
+// for the integration of the same name never sets it.
 
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { createLogger } from "../logger.js";
@@ -35,21 +38,25 @@ export type IdSanitizer = (ids: string[]) => Set<string>;
 /** What an inbound message from `id` may do. `reply` is what to tell a sender who is refused. */
 export type Admission = { admitted: true; claimed: boolean } | { admitted: false; reply: string };
 
-export function readAllowedIds(dataDir: string, channel: MessagingChannelId, sanitize: IdSanitizer): Set<string> {
+/** The channel's config file as stored, `{}` when there is none. */
+function readChannelConfig(dataDir: string, channel: MessagingChannelId): { allowedChatIds?: unknown; turnedOn?: unknown } {
   try {
     const path = messagingChannelConfigPath(dataDir, channel);
-    if (existsSync(path)) {
-      const cfg = JSON.parse(readFileSync(path, "utf-8"));
-      if (Array.isArray(cfg.allowedChatIds)) return sanitize(cfg.allowedChatIds.map(String));
-    }
+    if (existsSync(path)) return JSON.parse(readFileSync(path, "utf-8")) ?? {};
   } catch (e) {
     logger.error(`[${channel}] Failed to load its config:`, (e as Error).message);
   }
-  return new Set();
+  return {};
+}
+
+export function readAllowedIds(dataDir: string, channel: MessagingChannelId, sanitize: IdSanitizer): Set<string> {
+  const cfg = readChannelConfig(dataDir, channel);
+  return Array.isArray(cfg.allowedChatIds) ? sanitize(cfg.allowedChatIds.map(String)) : new Set();
 }
 
 export class OwnerLock {
   private allowed: Set<string>;
+  private on: boolean;
   private claimExpiresAt = 0;
 
   constructor(
@@ -58,11 +65,32 @@ export class OwnerLock {
     private readonly sanitize: IdSanitizer,
   ) {
     this.allowed = readAllowedIds(dataDir, channel, sanitize);
+    this.on = readChannelConfig(dataDir, channel).turnedOn === true;
   }
 
   /** Re-read the list, in case it was edited while the bridge was down. */
   reload(): void {
     this.allowed = readAllowedIds(this.dataDir, this.channel, this.sanitize);
+    this.on = readChannelConfig(this.dataDir, this.channel).turnedOn === true;
+  }
+
+  /** Whether the user connected the chat channel and has not disconnected it. */
+  turnedOn(): boolean {
+    return this.on;
+  }
+
+  setTurnedOn(on: boolean): void {
+    this.on = on;
+    this.save();
+  }
+
+  private save(): void {
+    try {
+      const cfg = { allowedChatIds: [...this.allowed], ...(this.on ? { turnedOn: true } : {}) };
+      writeFileSync(messagingChannelConfigPath(this.dataDir, this.channel), JSON.stringify(cfg, null, 2));
+    } catch (e) {
+      logger.error(`[${this.channel}] Failed to save its config:`, (e as Error).message);
+    }
   }
 
   ids(): string[] {
@@ -77,11 +105,7 @@ export class OwnerLock {
    *  default-denied until someone claims it again. */
   set(ids: string[]): string[] {
     this.allowed = this.sanitize(ids.map(String));
-    try {
-      writeFileSync(messagingChannelConfigPath(this.dataDir, this.channel), JSON.stringify({ allowedChatIds: [...this.allowed] }, null, 2));
-    } catch (e) {
-      logger.error(`[${this.channel}] Failed to save its config:`, (e as Error).message);
-    }
+    this.save();
     if (this.allowed.size > 0) this.claimExpiresAt = 0;
     return [...this.allowed];
   }

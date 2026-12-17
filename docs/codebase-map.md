@@ -13,7 +13,7 @@ code lines (comments and blank lines are free; tiers, not raw counts, so trivial
 *Oversized*: non-test files over 350 code lines and functions (`file#function`) over 100 of
 their own — the source-hygiene caps; each is held at its size in `.code-size-ratchet`.
 
-**Totals:** 84 top-level dirs · 84 live · 0 with no live importer · 2557 non-test source files · 49 oversized · 311 nearing the size cap.
+**Totals:** 84 top-level dirs · 84 live · 0 with no live importer · 2560 non-test source files · 49 oversized · 311 nearing the size cap.
 
 ## Live directories (by how wired-in they are)
 
@@ -32,7 +32,7 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/data-lineage/` | 71 | 12 | L |  |
 | `src/agency/` | 67 | 61 | XL |  |
 | `src/chat-ws/` | 64 | 25 | L |  |
-| `src/browser/` | 60 | 102 | XL | 4 |
+| `src/browser/` | 61 | 102 | XL | 4 |
 | `src/local-runtimes/` | 55 | 33 | XL |  |
 | `src/tool-policy/` | 53 | 22 | L |  |
 | `src/agent-store/` | 46 | 9 | M | 1 |
@@ -53,9 +53,9 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/server/` *(entrypoint)* | 26 | 90 | XL | 2 |
 | `src/desktop-contract/` | 25 | 12 | M |  |
 | `src/cron/` | 22 | 15 | L |  |
+| `src/integrations/` | 22 | 32 | L |  |
 | `src/persistence/` | 22 | 3 | M |  |
 | `src/voice/` | 21 | 83 | XL | 1 |
-| `src/integrations/` | 20 | 31 | L |  |
 | `src/orchestrator/` | 19 | 24 | L |  |
 | `src/self-edit/` | 19 | 21 | L | 1 |
 | `src/cognition/` | 17 | 34 | XL |  |
@@ -70,13 +70,13 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/ari-kernel/` | 12 | 12 | M |  |
 | `src/whatsapp-bridge/` | 12 | 9 | M | 1 |
 | `src/codex-client/` | 11 | 7 | M |  |
+| `src/messaging-bridge/` | 11 | 6 | M |  |
 | `src/agent-guards/` | 10 | 15 | L |  |
 | `src/calendar/` | 10 | 10 | M |  |
 | `src/plugin-system/` | 10 | 12 | L |  |
 | `src/android/` | 9 | 8 | M |  |
 | `src/bridge-voice/` | 9 | 6 | M |  |
 | `src/conversation/` | 9 | 5 | M |  |
-| `src/messaging-bridge/` | 9 | 4 | S |  |
 | `src/screen-stream/` | 9 | 14 | L |  |
 | `src/autopilot/` | 8 | 14 | L | 1 |
 | `src/telegram-bridge/` | 8 | 6 | M |  |

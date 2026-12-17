@@ -26,8 +26,9 @@ const BOT_CHANNELS = [
       'Send <strong>/newbot</strong> and follow the prompts.',
       'Copy the bot token and paste it above.',
       'Click <strong>Connect</strong>.',
-      'Click <strong>Claim ownership</strong>, then message your bot within 2 minutes — that chat becomes the owner. Nobody else will be able to use it after that.',
+      'Click <strong>Message the bot</strong> below, then <strong>Claim ownership</strong>, and send the bot a message within 2 minutes — that chat becomes the owner. Nobody else will be able to use it after that.',
     ],
+    reachHelp: () => 'Open a chat with your bot in Telegram.',
     note: 'Works on multiple devices simultaneously — no conflicts.',
   },
   {
@@ -38,10 +39,13 @@ const BOT_CHANNELS = [
     ownerPlaceholder: 'e.g. 123456789012345678',
     steps: [
       'Open <strong>discord.com/developers/applications</strong> → <strong>New Application</strong>.',
-      'Open <strong>Bot</strong> → <strong>Reset Token</strong>, copy the token and paste it above.',
-      'Open <strong>OAuth2 → URL Generator</strong>, tick <strong>bot</strong>, open the link and add the bot to a server you are in (that is what lets you DM it).',
-      'Click <strong>Connect</strong>, then <strong>Claim ownership</strong>, and send the bot a direct message within 2 minutes. Nobody else can use it after that.',
+      'Open <strong>Bot</strong> → <strong>Reset Token</strong>, copy the token and paste it above, then click <strong>Connect</strong>.',
+      'Click <strong>Add the bot to a server</strong> below and pick a server you are in. Discord only lets you message a bot you share a server with; if you have none, make one in Discord with <strong>+</strong> → <strong>Create My Own</strong>. If Discord asks you to log in and you don\'t know your password, choose <strong>Log in with QR Code</strong> and scan it with the Discord app on your phone.',
+      'Click <strong>Message the bot</strong> (or find it in the server\'s member list → <strong>Message</strong>). Then click <strong>Claim ownership</strong> and send it a message within 2 minutes. Nobody else can use it after that.',
     ],
+    reachHelp: (d) => d.inServer === false
+      ? 'Your bot isn\'t in any server yet, so nobody can message it. Add it to a server you are in first.'
+      : 'Open a chat with your bot. If Discord says you can\'t message it, add it to a server you are in.',
   },
   {
     id: 'slack', title: 'Slack App', icon: '💬',
@@ -59,6 +63,7 @@ const BOT_CHANNELS = [
       'Under <strong>Event Subscriptions</strong>, turn events on and subscribe to the bot event <strong>message.im</strong>.',
       'Under <strong>App Home</strong>, turn on the <strong>Messages Tab</strong> and allow users to send messages from it.',
       'Click <strong>Connect</strong>, then <strong>Claim ownership</strong>, and DM the app within 2 minutes. Nobody else can use it after that.',
+      'If a DM gets no answer at all, Slack is not sending it: check <strong>Event Subscriptions</strong> lists <strong>message.im</strong>, then <strong>reinstall the app</strong> (Slack asks for that after any scope or event change).',
     ],
   },
 ];
@@ -80,6 +85,14 @@ function botCardHtml(c) {
     <div id="bot-${c.id}-error" class="cat-result bad" role="alert" hidden></div>
     <div class="cat-block"><p>${c.desc}</p></div>
     <div id="bot-${c.id}-tokens" class="cat-block"><h4>${c.secrets.length > 1 ? 'Tokens' : 'Token'}</h4>${inputs}</div>
+    <div id="bot-${c.id}-reach" class="cat-block" hidden>
+      <h4>Reach your bot</h4>
+      <p id="bot-${c.id}-reach-text"></p>
+      <div class="cat-actions">
+        <a class="cat-btn primary" id="bot-${c.id}-add" target="_blank" rel="noopener noreferrer" hidden>Add the bot to a server</a>
+        <a class="cat-btn" id="bot-${c.id}-chat" target="_blank" rel="noopener noreferrer" hidden>Message the bot</a>
+      </div>
+    </div>
     <div id="bot-${c.id}-owner" class="cat-block" hidden>
       <h4>Owner</h4>
       <p id="bot-${c.id}-owner-state"></p>
@@ -128,7 +141,11 @@ function botShowError(id, part, msg) {
 function botView(d) {
   if (d.state === 'connected') {
     const who = d.botUsername ? '@' + d.botUsername : d.botName || 'Your bot';
-    return { tone: 'on', label: 'Connected', detail: who + ((d.allowedChatIds || []).length ? ' · locked to you' : ' · no owner yet: claim it') };
+    // Connected is not set up until it has an owner: until then nobody can
+    // use it, and the panel's setup steps stay open (settings-channels.js).
+    if ((d.allowedChatIds || []).length) return { tone: 'on', label: 'Connected', detail: who + ' · locked to you' };
+    const next = d.inServer === false ? 'not in a server yet: add it' : 'no owner yet: claim it';
+    return { tone: 'warn', label: 'Needs setup', detail: who + ' · ' + next };
   }
   if (d.state === 'error') return { tone: 'bad', label: 'Error', detail: d.error || 'Could not connect' };
   if (d.state === 'connecting') return { tone: 'busy', label: 'Connecting…', detail: '' };
@@ -149,8 +166,30 @@ async function botCheckStatus(id) {
     const input = document.getElementById(`bot-${id}-secret-${s.name}`);
     if (input && s.saved) input.placeholder = 'Saved in your vault (leave blank to keep it)';
   }
+  botRenderReach(id, d);
   botRenderOwner(id, d);
   window.laxChannels?.update(id, botView(d));
+}
+
+/** The links that get the user to their bot: Discord's invite (a bot shares
+ *  a server with the user before they can DM it) and the bot's chat. */
+function botRenderReach(id, d) {
+  const box = botEl(id, 'reach');
+  const c = BOT_CHANNELS.find((x) => x.id === id);
+  if (!box || !c) return;
+  const on = d.state === 'connected';
+  box.hidden = !on || (!d.addUrl && !d.chatUrl);
+  if (box.hidden) return;
+  const add = botEl(id, 'add');
+  const chat = botEl(id, 'chat');
+  add.hidden = !d.addUrl;
+  if (d.addUrl) add.href = d.addUrl;
+  chat.hidden = !d.chatUrl;
+  if (d.chatUrl) chat.href = d.chatUrl;
+  // Once the bot is in a server, messaging it is the next step.
+  add.className = 'cat-btn' + (d.inServer === false ? ' primary' : '');
+  chat.className = 'cat-btn' + (d.inServer === false ? '' : ' primary');
+  botEl(id, 'reach-text').textContent = c.reachHelp ? c.reachHelp(d) : '';
 }
 
 function botRenderOwner(id, d) {

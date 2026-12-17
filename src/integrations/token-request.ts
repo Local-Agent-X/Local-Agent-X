@@ -75,7 +75,7 @@ export async function postTokenForm(
   } catch {
     return { ok: false, status, error: "", said: `the answer from ${new URL(tokenUrl).host} was unreadable or larger than ${TOKEN_ANSWER_CAP_BYTES / 1024} KB` };
   }
-  const answer: TokenAnswer = oauthAnswerObject(text);
+  const answer: TokenAnswer = unwrapTokenList(oauthAnswerObject(text));
   if (status >= 200 && status < 300 && typeof answer.access_token === "string" && answer.access_token) {
     return { ok: true, accessToken: answer.access_token, answer };
   }
@@ -90,6 +90,19 @@ export async function postTokenForm(
   const said = typeof answer.error_description === "string" ? answer.error_description
     : error || (typeof answer.errors === "string" ? answer.errors : "");
   return { ok: false, status, error, said };
+}
+
+/**
+ * Instagram's code exchange is documented to answer
+ * `{data: [{access_token, user_id, permissions}]}`, while the answer seen in
+ * the field is flat; both are read, as the one token in the list. Any other
+ * answer is returned as it is.
+ */
+function unwrapTokenList(answer: TokenAnswer): TokenAnswer {
+  if (answer.access_token !== undefined) return answer;
+  const list = (answer as { data?: unknown }).data;
+  const only = Array.isArray(list) && list.length === 1 ? list[0] : undefined;
+  return only && typeof only === "object" && typeof (only as TokenAnswer).access_token === "string" ? only as TokenAnswer : answer;
 }
 
 /**

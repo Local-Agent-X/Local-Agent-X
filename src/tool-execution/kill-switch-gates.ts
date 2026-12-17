@@ -107,41 +107,9 @@ export function killSwitchBlock(
   return null;
 }
 
-export interface ScreenCaptureRedirectBlock {
+export interface ComputerRedirectBlock {
   reason: string;
   recovery: string;
-}
-
-/**
- * Screen-capture redirect gate — same pre-dispatch seam as the kill-switches,
- * but triggered by live session state instead of a config field: when the
- * session owns a live in-app browser view, a whole-monitor screen_capture is
- * almost always the agent trying to SEE its own browser pane after an in-app
- * perception hiccup — and the flat monitor image then baits it into guessing
- * coordinates. Prose in the tool description didn't stop this; the deny does,
- * and its text names the right move in BOTH directions (browser screenshot
- * for the pane, target:"os-screen" when the user's actual screen is wanted).
- *
- * `hasLiveInAppView` is a lazy getter (same shape as supervisedEvaluateBlock's
- * getCurrentUrl) so the browser subsystem is only consulted for screen_capture
- * calls, never on the general tool hot path.
- */
-export async function screenCaptureRedirectBlock(
-  call: { name: string; args: Record<string, unknown> },
-  hasLiveInAppView: () => boolean | Promise<boolean>,
-): Promise<ScreenCaptureRedirectBlock | null> {
-  if (call.name !== "screen_capture") return null;
-  if ((call.args as { target?: unknown }).target === "os-screen") return null;
-  if (!(await hasLiveInAppView())) return null;
-  return {
-    reason:
-      `screen_capture is blocked while this session has a live in-app browser view: to SEE the browser pane, ` +
-      `use \`browser\` with {action:"screenshot"} — a whole-monitor capture of your own pane invites coordinate guessing.`,
-    recovery:
-      `Call \`browser\` with {action:"screenshot"} to see the browser pane, or {action:"snapshot"} for structured ` +
-      `refs you can click/fill. If you genuinely need the USER's actual screen (their desktop, another app — NOT ` +
-      `the in-app browser), retry screen_capture with target:"os-screen".`,
-  };
 }
 
 /** Coordinate-bearing `computer` actions: the ones that aim at screen pixels.
@@ -149,22 +117,24 @@ export async function screenCaptureRedirectBlock(
 const COMPUTER_COORDINATE_ACTIONS = new Set(["click", "move", "drag"]);
 
 /**
- * Computer-tool redirect gate — the actuation half of the escape hatch the
- * screen-capture gate closes on the perception side. Observed live (Clover
+ * Computer-tool redirect gate. Observed live (Clover
  * dashboard, 2026-07-22): a failed in-app browser interaction fell through to
- * `screen_capture target:"os-screen"` + `computer action:"click" x:1680 y:220`
+ * a whole-monitor `screen_capture` + `computer action:"click" x:1680 y:220`
  * — blind absolute-pixel clicks aimed at the agent's own browser pane. When a
  * live in-app view exists, coordinate actions are denied unless the call
  * carries target:"os-desktop" — a deliberate assertion that the target is a
- * DIFFERENT desktop app, not the pane. The override token is distinct from
- * screen_capture's "os-screen" on purpose: an agent that just learned
- * "os-screen" from the capture recovery must not be able to parrot it into an
- * actuation override.
+ * DIFFERENT desktop app, not the pane.
+ *
+ * Looking is not gated: screen_capture of the whole monitor runs with a live
+ * view and its result says how to see the pane instead (vision-tools.ts). A
+ * capture deny built on the guess that the agent "meant its own pane" refused
+ * a user who had asked the agent to drive their desktop, and closing the
+ * browser did not visibly lift it (2026-12-15).
  */
 export async function computerRedirectBlock(
   call: { name: string; args: Record<string, unknown> },
   hasLiveInAppView: () => boolean | Promise<boolean>,
-): Promise<ScreenCaptureRedirectBlock | null> {
+): Promise<ComputerRedirectBlock | null> {
   if (call.name !== "computer") return null;
   const action = String((call.args as { action?: unknown }).action ?? "");
   if (!COMPUTER_COORDINATE_ACTIONS.has(action)) return null;

@@ -80,6 +80,16 @@ describe("signing in to Instagram", () => {
     expect(vault.get("INSTAGRAM_ACCESS_TOKEN")).toBe("IGlong");
   });
 
+  it("reads the code's token from the documented {data: [...]} answer too", async () => {
+    answers.set("https://api.instagram.com/oauth/access_token", { body: { data: [{ access_token: "IGshort", user_id: "17841", permissions: "instagram_business_basic" }] } });
+    answers.set("https://graph.instagram.com/access_token", { body: { access_token: "IGlong", token_type: "bearer", expires_in: 5183944 } });
+    answers.set("https://graph.instagram.com/v27.0/me", { body: { username: "corner.bakery" } });
+    const { status } = await signIn(instagram, "AQDcode");
+    expect(status).toEqual({ status: "done", account: "corner.bakery" });
+    expect(query(calls[1].url)).toMatchObject({ access_token: "IGshort" });
+    expect(vault.get("INSTAGRAM_ACCESS_TOKEN")).toBe("IGlong");
+  });
+
   it("renews the token with itself, and says to sign in again once Meta has ended it", async () => {
     vault.set("INSTAGRAM_LONG_LIVED_TOKEN", "IGlong");
     answers.set("https://graph.instagram.com/refresh_access_token", { body: { access_token: "IGlong2", expires_in: 5183944 } });

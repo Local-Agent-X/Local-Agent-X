@@ -20,6 +20,19 @@ beforeEach(() => { dataDir = mkdtempSync(join(tmpdir(), "owner-lock-")); });
 afterEach(() => { vi.useRealTimers(); rmSync(dataDir, { recursive: true, force: true }); });
 
 describe("OwnerLock", () => {
+  it("remembers the user turned the channel on, across a restart and an owner change", () => {
+    const lock = new OwnerLock(dataDir, "discord", ANY);
+    expect(lock.turnedOn()).toBe(false);
+    lock.setTurnedOn(true);
+    lock.set(["111111111111111111"]);
+    const after = new OwnerLock(dataDir, "discord", ANY);
+    expect(after.turnedOn()).toBe(true);
+    expect(after.ids()).toEqual(["111111111111111111"]);
+    after.setTurnedOn(false);
+    expect(new OwnerLock(dataDir, "discord", ANY).turnedOn()).toBe(false);
+    expect(new OwnerLock(dataDir, "discord", ANY).ids()).toEqual(["111111111111111111"]);
+  });
+
   it("lists every channel's locking", () => {
     expect(Object.keys(LOCKED_BY_OWNER).sort()).toEqual([...messagingChannelIds()].sort());
   });

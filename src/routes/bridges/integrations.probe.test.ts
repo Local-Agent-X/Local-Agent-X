@@ -16,11 +16,13 @@
  */
 import { describe, expect, it, vi, beforeEach } from "vitest";
 import { Readable } from "node:stream";
+import { BROWSER_USER_AGENT } from "../../tools/web-egress.js";
 
 const fetchCalls: Array<{ url: string; headers: Record<string, string>; method?: string; body?: string }> = [];
 /** Answers for the next calls, in order; an empty queue answers 200 "{}". */
 const answers: Array<{ status: number; body: string }> = [];
-vi.mock("../../tools/web-egress.js", () => ({
+vi.mock("../../tools/web-egress.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../tools/web-egress.js")>()),
   canonicalFetch: vi.fn(async (url: string, opts: { headers?: Record<string, string>; method?: string; body?: string }) => {
     fetchCalls.push({ url, headers: { ...(opts.headers ?? {}) }, method: opts.method, body: opts.body });
     const { status, body } = answers.shift() ?? { status: 200, body: "{}" };
@@ -112,7 +114,7 @@ describe("probe for an api_key integration that declares its key's placement", (
 
     expect(res.statusCode).toBe(200);
     expect(sent.url).toBe("https://www.googleapis.com/youtube/v3/search?part=snippet&q=test&maxResults=1");
-    expect(sent.headers).toEqual({ "X-Goog-Api-Key": "key-123" });
+    expect(sent.headers).toEqual({ "User-Agent": BROWSER_USER_AGENT, "X-Goog-Api-Key": "key-123" });
   });
 
   it("never sends the key as a bearer token, which the API rejects", async () => {
@@ -143,6 +145,7 @@ describe("probe is unchanged for bearer-token integrations", () => {
 
     expect(sent.url).toBe("https://api.github.com/user");
     expect(sent.headers).toEqual({
+      "User-Agent": BROWSER_USER_AGENT,
       "Accept": "application/vnd.github.v3+json",
       "Authorization": "Bearer ghp-token",
     });
@@ -153,7 +156,8 @@ describe("probe is unchanged for bearer-token integrations", () => {
     const { sent } = await probe(asConfig(discordIntegration), { DISCORD_BOT_TOKEN: "bot-token" });
 
     expect(sent.url).toBe("https://discord.com/api/v10/users/@me");
-    expect(sent.headers).toEqual({ Authorization: "Bot bot-token" });
+    // Discord refuses a browser user agent on its sending routes: the agent and Test send its own.
+    expect(sent.headers).toEqual({ "User-Agent": expect.stringMatching(/^DiscordBot \(/), Authorization: "Bot bot-token" });
   });
 
   it("keeps notion's declared version header alongside the bearer token", async () => {
@@ -391,7 +395,7 @@ describe("checks for the token apps", () => {
     const { res, sent } = await probe({ ...asConfig(atlassianIntegration), siteValue: "yourteam" }, vault);
 
     expect(sent.url).toBe("https://yourteam.atlassian.net/rest/api/3/myself");
-    expect(sent.headers).toEqual({ Accept: "application/json", Authorization: `Basic ${Buffer.from("me@example.com:tok").toString("base64")}` });
+    expect(sent.headers).toEqual({ "User-Agent": BROWSER_USER_AGENT, Accept: "application/json", Authorization: `Basic ${Buffer.from("me@example.com:tok").toString("base64")}` });
     expect(vault.ATLASSIAN_BASIC_AUTH).toBe(Buffer.from("me@example.com:tok").toString("base64"));
     expect(JSON.parse(res.body).ok).toBe(true);
   });

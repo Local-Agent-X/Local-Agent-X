@@ -55,6 +55,7 @@ describe("bot channel routes", () => {
     saved.add("SLACK_BOT_TOKEN");
     const r = await call("GET", "/api/bot-channels/slack/status", null);
     expect(r.body).toMatchObject({ state: "disconnected", hasToken: false, secrets: [{ name: "SLACK_BOT_TOKEN", saved: true }, { name: "SLACK_APP_TOKEN", saved: false }] });
+    expect(r.body.next).toMatch(/pastes the bot token in Settings → Communication → Slack/);
   });
 
   it("refuses an agent's request to claim or set the owner, and changes nothing", async () => {
@@ -63,6 +64,16 @@ describe("bot channel routes", () => {
     expect([claim.status, owner.status]).toEqual([403, 403]);
     expect((await call("GET", "/api/bot-channels/discord/status", null)).body.allowedChatIds).toEqual([]);
     expect(broadcastAll).not.toHaveBeenCalled();
+  });
+
+  it("Disconnect turns the chat channel off, and a Connect that fails does not turn it on", async () => {
+    const discord = (await import("../../discord-bridge/index.js")).getDiscordBridgeInstance()!;
+    discord.setTurnedOn(true);
+    await call("POST", "/api/bot-channels/discord/disconnect", {});
+    expect(discord.turnedOn()).toBe(false);
+    // No token saved: the connect fails, so nothing comes back after a restart.
+    expect((await call("POST", "/api/bot-channels/discord/connect", {})).body.state).toBe("error");
+    expect(discord.turnedOn()).toBe(false);
   });
 
   it("rejects an id that is not the channel's kind before touching a working owner", async () => {

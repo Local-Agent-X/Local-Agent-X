@@ -1,5 +1,11 @@
 import type { IntegrationDeclaration } from "../types.js";
 
+/** The User-Agent Discord requires from an API client. It answers a browser
+ *  one with 403 "internal network error" (code 40333) on sending, channel and
+ *  reaction routes (docs/reference#user-agent). The chat bot sends it too
+ *  (discord-bridge/api.ts). */
+export const DISCORD_USER_AGENT = "DiscordBot (https://github.com/Local-Agent-X/Local-Agent-X, 1.0)";
+
 export const discordIntegration: IntegrationDeclaration = {
   id: "discord",
   name: "Discord",
@@ -18,7 +24,7 @@ export const discordIntegration: IntegrationDeclaration = {
     { name: "Get User", method: "GET", path: "/users/@me", description: "Get bot user info" },
     { name: "Create Reaction", method: "PUT", path: "/channels/{channel_id}/messages/{message_id}/reactions/{emoji}/@me", description: "Add a reaction to a message" },
   ],
-  headers: {},
+  headers: { "User-Agent": DISCORD_USER_AGENT },
   // Discord takes a bot token only as `Bot <token>`; as `Bearer` it answers 401.
   auth: { type: "header", header: "Authorization", value: "Bot {{DISCORD_BOT_TOKEN}}" },
   check: { path: "/users/@me" },

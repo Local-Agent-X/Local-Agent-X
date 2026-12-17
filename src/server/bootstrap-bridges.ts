@@ -8,6 +8,7 @@ import { detectInjection } from "../sanitize.js";
 import { getVoicePref, setVoicePref, type BridgePlatform } from "../bridge-voice/index.js";
 import { VOICE_COMMAND_TIER_MAP } from "../routes/bridges/voice-setup/tiers.js";
 import { sendRestartPingIfPending } from "../restart-notify.js";
+import { connectAtBoot } from "../messaging-bridge/boot-connect.js";
 import type { LAXConfig } from "../types.js";
 import type { SecretsStore } from "../secrets.js";
 import type { ServerContext } from "../server-context.js";
@@ -226,27 +227,30 @@ export function bootstrapBridges(deps: {
     slackBridge.disconnect();
     return whatsappBridge.disconnect(true);
   });
+  // A failure the network caused at startup is tried again on its own
+  // (messaging-bridge/boot-connect.ts).
   if (!isLocalOnlyMode() && secretsStore.has(telegramDefinition.tokenSecret!)) {
-    telegramBridge.connect().then((result) => {
-      if (result.state === "connected") {
+    connectAtBoot("telegram", telegramBridge, {
+      onConnected: (result) => {
         logger.info(`[telegram] Auto-reconnected as @${result.botUsername}`);
         void sendRestartPingIfPending("telegram");
-      }
-    }).catch(() => {});
+      },
+    });
   }
-  // A bot that connected once reconnects at boot only when its owner is set:
-  // saving a token alone (for the integration of the same name) never turns
-  // the chat bridge on.
+  // Discord and Slack reconnect at boot once the user turned the chat channel
+  // on (and an owned bot always): saving a token alone, for the integration
+  // of the same name, never turns the chat bridge on.
   for (const [id, bridge] of [["discord", discordBridge], ["slack", slackBridge]] as const) {
     const definition = getMessagingChannelDefinition(id);
     const tokens = [definition.tokenSecret, definition.appTokenSecret].filter((name): name is NonNullable<typeof name> => name !== null);
-    if (isLocalOnlyMode() || !tokens.every((name) => secretsStore.has(name)) || bridge.getStatus().allowedChatIds.length === 0) continue;
-    bridge.connect().then((result) => {
-      if (result.state === "connected") {
+    const chosen = bridge.turnedOn() || bridge.getStatus().allowedChatIds.length > 0;
+    if (isLocalOnlyMode() || !tokens.every((name) => secretsStore.has(name)) || !chosen) continue;
+    connectAtBoot(id, bridge, {
+      onConnected: (result) => {
         logger.info(`[${id}] Auto-reconnected as ${result.botName ?? "(bot)"}`);
         void sendRestartPingIfPending(id);
-      }
-    }).catch((e: Error) => logger.warn(`[${id}] Auto-reconnect failed: ${e.message}`));
+      },
+    });
   }
   const credentials = messagingChannelAuthReadyPath(dataDir, "whatsapp")!;
   if (!isLocalOnlyMode() && existsSync(credentials)) {

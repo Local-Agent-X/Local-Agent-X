@@ -3,7 +3,7 @@ import { buildMessagingSessionId } from "../session/channel-registry.js";
 import { sanitizeChatIds } from "./allowed-chats.js";
 import { CLAIMED_REPLY, OwnerLock } from "../messaging-bridge/owner-lock.js";
 import { runDmTurn } from "../messaging-bridge/dm-turn.js";
-import { backoffDelay, type BotStatus } from "../messaging-bridge/connection.js";
+import { backoffDelay, isNetworkFailure, type BotStatus, type BotConnectResult } from "../messaging-bridge/connection.js";
 
 import { apiCall, sendMessage, sendVoice, sendPhoto, sendVideo } from "./api.js";
 import { describeNonTextMessage, dispatchReply, transcribeInboundVoice } from "./inbound.js";
@@ -41,7 +41,7 @@ export class TelegramBridge {
   }
 
   /** Connect: validate token via getMe, start long polling */
-  async connect(): Promise<{ state: ConnectionState; botUsername?: string; botName?: string; error?: string }> {
+  async connect(): Promise<BotConnectResult> {
     // Always stop any existing poll before (re)connecting — prevents duplicate pollers
     this.stopPolling();
 
@@ -71,7 +71,7 @@ export class TelegramBridge {
       this.state = "error";
       this.lastError = (e as Error).message;
       logger.error("[telegram] Connect failed:", this.lastError);
-      return { state: "error", error: this.lastError };
+      return { state: "error", error: this.lastError ?? undefined, retryable: isNetworkFailure(e) };
     }
   }
 
@@ -122,7 +122,17 @@ export class TelegramBridge {
       error: this.lastError,
       allowedChatIds: this.owner.ids(),
       claimWindowMsRemaining: this.owner.claimMsRemaining(),
+      chatUrl: this.botUser?.username ? `https://t.me/${this.botUser.username}` : null,
     };
+  }
+
+  /** Whether the user turned the chat channel on (owner-lock.ts turnedOn). */
+  turnedOn(): boolean {
+    return this.owner.turnedOn();
+  }
+
+  setTurnedOn(on: boolean): void {
+    this.owner.setTurnedOn(on);
   }
 
   /** Set which chat IDs can message the agent. Empty list clears the owner,

@@ -7,16 +7,24 @@ import { buildMessagingSessionId } from "../session/channel-registry.js";
 import { transcribeOggBuffer } from "../bridge-voice/index.js";
 import { CLAIMED_REPLY, OwnerLock } from "../messaging-bridge/owner-lock.js";
 import { runDmTurn, sendTextInParts, type InboundHandler } from "../messaging-bridge/dm-turn.js";
-import { MAX_INBOUND_CHARS, type BotStatus, type ConnectionState } from "../messaging-bridge/connection.js";
+import { MAX_INBOUND_CHARS, isNetworkFailure, type BotStatus, type ConnectionState, type BotConnectResult } from "../messaging-bridge/connection.js";
 import { describeFailedFile, describeInboundFile, saveInboundUpload } from "../messaging-bridge/inbound-file.js";
 import {
-  DISCORD_MESSAGE_LIMIT, downloadAttachment, getBotUser, discordLog, openDmChannel, postDiscordFile, postDiscordMessage, triggerTyping,
-  type DiscordUser,
+  DISCORD_MESSAGE_LIMIT, DiscordApiError, downloadAttachment, getApplicationId, getBotUser, discordLog, isInAnyServer, openDmChannel,
+  postDiscordFile, postDiscordMessage, triggerTyping, type DiscordUser,
 } from "./api.js";
 import { DiscordGateway, type GatewaySocket } from "./gateway.js";
 
 const IS_VOICE_MESSAGE = 1 << 13;
 const READY_TIMEOUT_MS = 15_000;
+/** How long a "is the bot in a server" answer is reused while Settings polls. */
+const SERVERS_RECHECK_MS = 10_000;
+
+/** The link that adds the bot to a server the user picks. No permissions are
+ *  asked for: the bot only answers direct messages. */
+export function discordInviteUrl(applicationId: string): string {
+  return `https://discord.com/oauth2/authorize?client_id=${applicationId}&scope=bot&permissions=0`;
+}
 
 /** A Discord user id: a snowflake, 15 to 21 digits. */
 export function sanitizeDiscordIds(ids: string[]): Set<string> {
@@ -35,6 +43,11 @@ export class DiscordBridge {
   private state: ConnectionState = "disconnected";
   private lastError: string | null = null;
   private bot: DiscordUser | null = null;
+  /** The application's id, for the invite link; the bot's own id stands in
+   *  until it is known (they are the same for any bot made since 2016). */
+  private applicationId: string | null = null;
+  private inServer: boolean | null = null;
+  private serversCheckedAt = 0;
   private gateway: DiscordGateway | null = null;
   private readonly owner: OwnerLock;
   private readonly running = new Set<string>();
@@ -46,7 +59,7 @@ export class DiscordBridge {
   }
 
   /** Check the token, then open the gateway and wait for it to sign in. */
-  async connect(): Promise<{ state: ConnectionState; botName?: string }> {
+  async connect(): Promise<BotConnectResult> {
     this.disconnect();
     const token = this.config.getToken();
     if (!token) return this.fail("No DISCORD_BOT_TOKEN saved. Create a bot in the Discord Developer Portal and paste its token.");
@@ -55,8 +68,11 @@ export class DiscordBridge {
     try {
       this.bot = await getBotUser(token);
     } catch (e) {
+      const unanswered = isNetworkFailure(e) || (e instanceof DiscordApiError && e.status >= 500);
+      if (unanswered) return this.fail(`Couldn't reach Discord: ${(e as Error).message}`, true);
       return this.fail(`Discord refused the token: ${(e as Error).message}`);
     }
+    void this.learnReach(token);
     this.owner.reload();
     const ready = new Promise<boolean>((resolve) => {
       const timer = setTimeout(() => resolve(false), READY_TIMEOUT_MS);
@@ -73,7 +89,7 @@ export class DiscordBridge {
       }, this.config.openSocket);
       this.gateway.start();
     });
-    if (!(await ready) && (this.state as ConnectionState) !== "error") return this.fail("Discord's gateway did not answer in time. Check the connection and try again.");
+    if (!(await ready) && (this.state as ConnectionState) !== "error") return this.fail("Discord's gateway did not answer in time. Check the connection and try again.", true);
     const now = this.state as ConnectionState;
     return now === "connected" ? { state: "connected", botName: this.botName() ?? undefined } : { state: now };
   }
@@ -86,10 +102,46 @@ export class DiscordBridge {
   }
 
   getStatus(): BotStatus {
+    const id = this.applicationId ?? this.bot?.id ?? null;
+    if (this.state === "connected" && Date.now() - this.serversCheckedAt > SERVERS_RECHECK_MS) void this.checkServers();
     return {
       state: this.state, botName: this.botName(), error: this.lastError,
       allowedChatIds: this.owner.ids(), claimWindowMsRemaining: this.owner.claimMsRemaining(),
+      addUrl: id ? discordInviteUrl(id) : null,
+      chatUrl: this.bot ? `https://discord.com/users/${this.bot.id}` : null,
+      inServer: this.inServer,
     };
+  }
+
+  /** Whether the user turned the chat channel on (owner-lock.ts turnedOn). */
+  turnedOn(): boolean {
+    return this.owner.turnedOn();
+  }
+
+  setTurnedOn(on: boolean): void {
+    this.owner.setTurnedOn(on);
+  }
+
+  /** The application's id and whether the bot is in a server yet: what the
+   *  Settings panel needs to show the user how to reach their bot. */
+  private async learnReach(token: string): Promise<void> {
+    try {
+      this.applicationId = await getApplicationId(token);
+    } catch (e) {
+      discordLog.warn(`[discord] Could not read the application's id: ${(e as Error).message}`);
+    }
+    await this.checkServers();
+  }
+
+  private async checkServers(): Promise<void> {
+    const token = this.config.getToken();
+    if (!token) return;
+    this.serversCheckedAt = Date.now();
+    try {
+      this.inServer = await isInAnyServer(token);
+    } catch (e) {
+      discordLog.warn(`[discord] Could not list the bot's servers: ${(e as Error).message}`);
+    }
   }
 
   setAllowedChatIds(ids: string[]): string[] {
@@ -128,13 +180,13 @@ export class DiscordBridge {
     return this.bot ? (this.bot.global_name || this.bot.username) : null;
   }
 
-  private fail(message: string): { state: ConnectionState } {
+  private fail(message: string, retryable = false): BotConnectResult {
     this.gateway?.stop();
     this.gateway = null;
     this.state = "error";
     this.lastError = message;
     discordLog.error(`[discord] ${message}`);
-    return { state: "error" };
+    return { state: "error", error: message, retryable };
   }
 
   private async dmChannel(token: string, userId: string): Promise<string | null> {

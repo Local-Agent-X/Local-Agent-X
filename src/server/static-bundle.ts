@@ -15,6 +15,10 @@
 
 import { readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
+import { Script } from "node:vm";
+import { createLogger } from "../logger.js";
+
+const log = createLogger("server.static-bundle");
 
 interface PageBundle {
   stamp: string;
@@ -56,6 +60,23 @@ function srcToPath(src: string, publicDir: string): string {
   return join(publicDir, clean);
 }
 
+// One file's place in the bundle. A file that does not parse is left out:
+// joined into one script, its syntax error would stop every other file on the
+// page from running (a settings hint's stray apostrophe left the desktop
+// window black, 2026-12-17), where loaded on its own it would have broken only
+// itself. Compiling with vm.Script parses the code without running it. The
+// skipped file's error goes to the server log and to the page's console.
+export function bundlePart(src: string, code: string): string {
+  try {
+    new Script(code, { filename: src });
+  } catch (e) {
+    const why = `${src} was left out of the page bundle: it does not parse (${(e as Error).message}).`;
+    log.error(why);
+    return `\n//# bundle: skipped ${src}\nconsole.error(${JSON.stringify(why)});\n`;
+  }
+  return `\n//# bundle: ${src}\n${code}\n;`;
+}
+
 // Returns the bundle for a page, rebuilding only when a listed file's mtime
 // (or the HTML's) changed since last call. `rawHtml` lets the HTML route pass
 // the bytes it already read; the bundle route omits it and we read the file.
@@ -86,7 +107,7 @@ export function getPageBundle(page: string, publicDir: string, rawHtml?: string)
     let code: string;
     try { code = readFileSync(paths[i], "utf-8"); }
     catch { continue; }
-    parts.push(`\n//# bundle: ${srcs[i]}\n${code}\n;`);
+    parts.push(bundlePart(srcs[i], code));
   }
   const body = parts.join("");
 

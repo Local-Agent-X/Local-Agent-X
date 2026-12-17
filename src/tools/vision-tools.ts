@@ -4,6 +4,7 @@ import { createLogger } from "../logger.js";
 // Resolve caller paths the SAME way SecurityLayer's file-access gate does
 // (workspace anchored, no ~ expansion) so the gated path == the opened path.
 import { resolveAgentPath, sessionIdOf } from "../workspace/paths.js";
+import { frameLine, frameOf, recordFrame } from "./computer-frame.js";
 import { openValidatedRead, readValidatedFile } from "../security/layer/index.js";
 import { ALLOWED_MIME } from "./shared/image-acquire.js";
 import { detectMime } from "./shared/image-binary-meta.js";
@@ -146,12 +147,20 @@ export const screenCaptureTool: ToolDefinition = {
       // accumulated list_monitors output in conversation history; a fresh
       // WhatsApp session lacked that context.
       let captureMeta = "";
+      let frameNote = "";
       try {
         const monitors = listMonitors();
         const captured = (monitorArg != null)
           ? monitors.find(m => m.index === monitorArg)
           : monitors.find(m => m.primary);
         if (captured) {
+          // What this image covers, so the computer tool can take its pixels
+          // (space:"screenshot"): a region is its own small rectangle.
+          const r = args.region as { x: number; y: number; width: number; height: number } | undefined;
+          const covered = r ? { index: captured.index, x: captured.x + r.x, y: captured.y + r.y, width: r.width, height: r.height } : captured;
+          const frame = frameOf(covered, result);
+          recordFrame(sessionIdOf(args) ?? "default", frame);
+          frameNote = `\n${frameLine(frame)}`;
           captureMeta = `Captured Monitor ${captured.index + 1} (tool index=${captured.index}) — ${captured.name}${captured.primary ? " (PRIMARY)" : ""} ${captured.width}x${captured.height}.`;
         }
         if (monitors.length > 1) {
@@ -166,7 +175,7 @@ export const screenCaptureTool: ToolDefinition = {
       const question = String(args.question || "Describe what's on the screen.");
       const paneNote = await inAppViewNote(sessionIdOf(args));
       return {
-        content: `[IMAGE:image/jpeg:${b64.slice(0, 100)}...${b64.length} bytes]\n${captureMeta}\nScreen capture: ${result.width}x${result.height}${paneNote}\nQuestion: ${question}\n\nPlease analyze this screenshot.`,
+        content: `[IMAGE:image/jpeg:${b64.slice(0, 100)}...${b64.length} bytes]\n${captureMeta}\nScreen capture: ${result.width}x${result.height}${frameNote}${paneNote}\nQuestion: ${question}\n\nPlease analyze this screenshot.`,
         _image: { mime: "image/jpeg", b64, path: "screen-capture", question },
       } as any;
     } catch (e) {

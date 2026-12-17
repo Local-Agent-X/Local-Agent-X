@@ -114,7 +114,7 @@ export interface ComputerRedirectBlock {
 
 /** Coordinate-bearing `computer` actions: the ones that aim at screen pixels.
  *  type/press/position/screen_size don't guess coordinates and stay open. */
-const COMPUTER_COORDINATE_ACTIONS = new Set(["click", "move", "drag"]);
+const COMPUTER_COORDINATE_ACTIONS = new Set(["click", "move", "drag", "scroll"]);
 
 /**
  * Computer-tool redirect gate. Observed live (Clover

@@ -1,0 +1,80 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+import type { ToolDefinition } from "../types.js";
+
+vi.mock("./computer-frame.js", async (orig) => {
+  const real = await orig<typeof import("./computer-frame.js")>();
+  return {
+    ...real,
+    captureLook: vi.fn(async (sessionId: string) => {
+      const frame = real.frameOf({ index: 0, x: 0, y: 0, width: 1920, height: 1080 }, { width: 1280, height: 720 });
+      real.recordFrame(sessionId, frame);
+      return { b64: "QUJD", mime: "image/jpeg" as const, frame };
+    }),
+  };
+});
+
+import { clearFrame, frameOf, recordFrame } from "./computer-frame.js";
+import { desktopPoints, framed } from "./computer-look.js";
+
+const SID = "look-test";
+const withSession = (args: Record<string, unknown>) => ({ ...args, _sessionId: SID });
+
+function recorder() {
+  const calls: Record<string, unknown>[] = [];
+  const tool: ToolDefinition = {
+    name: "computer_click", description: "", parameters: { type: "object", properties: {} },
+    async execute(args) { calls.push(args); return { content: "Clicked." }; },
+  };
+  return { calls, tool: framed(tool) };
+}
+
+afterEach(() => clearFrame(SID));
+
+describe("desktopPoints", () => {
+  it("leaves desktop-space points alone", () => {
+    expect(desktopPoints({ x: 5, y: 6 }, SID)).toEqual({ args: { x: 5, y: 6 } });
+  });
+
+  it("maps every point pair from the session's last screenshot", () => {
+    recordFrame(SID, frameOf({ index: 1, x: 1920, y: 0, width: 1920, height: 1080 }, { width: 960, height: 540 }));
+    const placed = desktopPoints({ space: "screenshot", x: 100, y: 50, from_x: 0, from_y: 0, to_x: 960, to_y: 540 }, SID);
+    expect(placed).toEqual({ args: { space: "screenshot", x: 2120, y: 100, from_x: 1920, from_y: 0, to_x: 3840, to_y: 1080 } });
+  });
+
+  it("refuses screenshot space when the chat has no screenshot, rather than guessing", () => {
+    const placed = desktopPoints({ space: "screenshot", x: 1, y: 1 }, SID);
+    expect("refusal" in placed && placed.refusal).toMatch(/screen_capture/);
+  });
+});
+
+describe("framed", () => {
+  it("hands the action desktop pixels when the model gave screenshot pixels", async () => {
+    recordFrame(SID, frameOf({ index: 0, x: 0, y: 0, width: 1920, height: 1080 }, { width: 960, height: 540 }));
+    const { calls, tool } = recorder();
+    await tool.execute(withSession({ action: "click", space: "screenshot", x: 400, y: 300 }));
+    expect(calls[0]).toMatchObject({ x: 800, y: 600 });
+  });
+
+  it("does not run the action when its points can't be placed", async () => {
+    const { calls, tool } = recorder();
+    const r = await tool.execute(withSession({ space: "screenshot", x: 1, y: 1 }));
+    expect(r.isError).toBe(true);
+    expect(calls).toHaveLength(0);
+  });
+
+  it("returns the screen after the action with look:true, and records it as the new frame", async () => {
+    const { tool } = recorder();
+    const r = await tool.execute(withSession({ x: 10, y: 10, look: true })) as { content: string; _image?: { b64: string } };
+    expect(r._image?.b64).toBe("QUJD");
+    expect(r.content).toContain("Clicked.");
+    expect(r.content).toContain("1280x720");
+    // The next screenshot-space call measures from that frame.
+    expect(desktopPoints({ space: "screenshot", x: 640, y: 360 }, SID)).toEqual({ args: { space: "screenshot", x: 960, y: 540 } });
+  });
+
+  it("sends no image without look", async () => {
+    const { tool } = recorder();
+    const r = await tool.execute(withSession({ x: 10, y: 10 })) as { _image?: unknown };
+    expect(r._image).toBeUndefined();
+  });
+});

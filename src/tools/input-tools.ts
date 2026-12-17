@@ -15,8 +15,9 @@
 import type { ToolDefinition, ToolResult } from "../types.js";
 import { collapseFamily } from "./shared/collapse-family.js";
 import { withControlGlow } from "./computer-control-glow.js";
+import { framed } from "./computer-look.js";
 import {
-  clickMouse, dragMouse, getMousePosition, getScreenGeometry, moveMouse, pressKeys, typeText,
+  clickMouse, dragMouse, getMousePosition, getScreenGeometry, moveMouse, pressKeys, scroll, typeText,
   InputAbortError, InputPermissionError, InputUnsupportedError,
   type MouseButton,
 } from "./input-driver.js";
@@ -177,6 +178,36 @@ const pressTool: ToolDefinition = {
   },
 };
 
+const scrollTool: ToolDefinition = {
+  name: "computer_scroll",
+  description:
+    "Scroll the mouse wheel by ticks: dy > 0 scrolls down, dy < 0 up; dx > 0 right, dx < 0 left. Pass (x, y) " +
+    "to move over the thing to scroll first; omit them to scroll where the cursor is.",
+  parameters: {
+    type: "object",
+    properties: {
+      dx: { type: "number", description: "Horizontal ticks (+ right, - left)" },
+      dy: { type: "number", description: "Vertical ticks (+ down, - up)" },
+      x: { type: "number", description: "Optional X to move to before scrolling" },
+      y: { type: "number", description: "Optional Y to move to before scrolling" },
+    },
+    required: [],
+  },
+  async execute(args, signal) {
+    try {
+      const dx = Math.trunc(Number(args.dx) || 0), dy = Math.trunc(Number(args.dy) || 0);
+      if (dx === 0 && dy === 0) return { content: "Nothing to scroll: give dx or dy.", isError: true };
+      const x = args.x != null ? Number(args.x) : undefined;
+      const y = args.y != null ? Number(args.y) : undefined;
+      await withControlGlow(async () => {
+        if (x != null && y != null) await moveMouse(x, y, signal);
+        await scroll(dx, dy, signal);
+      });
+      return { content: `Scrolled ${dy !== 0 ? `${Math.abs(dy)} ${dy > 0 ? "down" : "up"}` : ""}${dx !== 0 && dy !== 0 ? ", " : ""}${dx !== 0 ? `${Math.abs(dx)} ${dx > 0 ? "right" : "left"}` : ""}.` };
+    } catch (e) { return fail(e); }
+  },
+};
+
 const positionTool: ToolDefinition = {
   name: "computer_position",
   description: "Get the current mouse cursor position (x, y) in screen pixels. Reads only — no permission needed.",
@@ -230,6 +261,9 @@ export const computerTool: ToolDefinition = collapseFamily({
     "and center; NEVER assume 1920x1080 (Retina/scaled displays differ, and guessing lands the cursor wrong). " +
     "MULTI-MONITOR: a second monitor is offset (often NEGATIVE x/y) from the primary; add that monitor's top-left " +
     "offset (from screen_size) to what you see in its screenshot before moving/clicking. " +
+    "Simpler: pass space:'screenshot' and give the pixel position of what you SEE in your last screenshot; it " +
+    "is mapped to the desktop for you (scale and monitor offset included). Pass look:true on an action to get " +
+    "the screen back as it is after that action, instead of a separate screen_capture. " +
     "For web pages where you have a snapshot with refs, prefer the " +
     "`browser` tool — it's more precise than coordinate clicks. " +
     "While this session has a live in-app browser view open, coordinate actions (move/click/drag) WITHOUT " +
@@ -237,11 +271,12 @@ export const computerTool: ToolDefinition = collapseFamily({
     "guessed off a monitor capture. Pass target:'os-desktop' only when operating a DIFFERENT desktop app.",
   actions: {
     screen_size: screenSizeTool,
-    move: moveTool,
-    click: clickTool,
-    drag: dragTool,
-    type: typeTool,
-    press: pressTool,
+    move: framed(moveTool),
+    click: framed(clickTool),
+    drag: framed(dragTool),
+    type: framed(typeTool),
+    press: framed(pressTool),
+    scroll: framed(scrollTool),
     position: positionTool,
   },
   properties: {
@@ -255,6 +290,15 @@ export const computerTool: ToolDefinition = collapseFamily({
     to_y: { type: "number", description: "Drag end Y" },
     text: { type: "string", description: "Text to type (type)" },
     keys: { type: "array", items: { type: "string" }, description: "Keys to press together (press)" },
+    dx: { type: "number", description: "Horizontal scroll ticks, + right (scroll)" },
+    dy: { type: "number", description: "Vertical scroll ticks, + down (scroll)" },
+    space: {
+      type: "string",
+      enum: ["desktop", "screenshot"],
+      description: "What x/y (and drag points) are measured in: 'desktop' (default) absolute desktop pixels; " +
+        "'screenshot' pixels in your last screenshot, mapped to the desktop for you.",
+    },
+    look: { type: "boolean", description: "Return a screenshot of the screen after the action (move/click/drag/type/press/scroll)." },
     target: {
       type: "string",
       enum: ["os-desktop"],

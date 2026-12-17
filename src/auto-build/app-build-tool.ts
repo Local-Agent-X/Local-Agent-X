@@ -26,7 +26,7 @@ import { blocked } from "../tools/result-helpers.js";
 import { sessionIdOf } from "../tool-execution/internal-args.js";
 import { AUTO_BUILD_DISABLED_RECOVERY, isFeatureEnabled, FEATURE_FLAG_ENV } from "./tool.js";
 import { loadSkillBody } from "./skill-bodies.js";
-import { upsertAppBuildWorkflow } from "./workflow-state.js";
+import { APP_BUILD_MODE_PARAM, appBuildModeArg, upsertAppBuildWorkflow } from "./workflow-state.js";
 
 const FEATURE_FLAG_BLOCK_MESSAGE =
   `BLOCKED — explicitly disabled via the ${FEATURE_FLAG_ENV} env flag (set to 0/false/no/off). ` +
@@ -51,6 +51,7 @@ export const startAppBuildTool: ToolDefinition = {
         type: "string",
         description: "The user's idea, in their words. Empty when they gave none: then ask for it in your next turn.",
       },
+      mode: APP_BUILD_MODE_PARAM,
     },
     required: ["concept"],
   },
@@ -69,7 +70,8 @@ export const startAppBuildTool: ToolDefinition = {
 
     if (sessionId) {
       try {
-        upsertAppBuildWorkflow({ sessionId, phase: "planning" });
+        const mode = appBuildModeArg(args.mode);
+        upsertAppBuildWorkflow({ sessionId, phase: "planning", ...(mode ? { mode } : {}) });
       } catch (e) {
         return { content: `start_app_build failed to persist workflow state: ${(e as Error).message}`, isError: true };
       }

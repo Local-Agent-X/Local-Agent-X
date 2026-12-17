@@ -103,6 +103,18 @@ describe("app-build workflow state", () => {
     });
   });
 
+  it("keeps the owner's build mode through later upserts and updates, and reloads it", () => {
+    const filePath = makeStorePath();
+    const store = createAppBuildWorkflowStore(filePath);
+    store.upsert({ sessionId: "mode-session", phase: "planning", mode: "autonomous" });
+    store.upsert({ sessionId: "mode-session", phase: "running", projectDir: "C:\\projects\\habits", opId: "op-1" });
+    store.update("mode-session", { phase: "complete" });
+    expect(createAppBuildWorkflowStore(filePath).read("mode-session")).toMatchObject({ phase: "complete", mode: "autonomous" });
+    expect(store.update("mode-session", { mode: "supervised" })).toMatchObject({ mode: "supervised" });
+    expect(() => store.update("mode-session", { mode: "hands-off" as never })).toThrow(/invalid.*mode/i);
+    expect(() => store.upsert({ sessionId: "mode-session", phase: "running", mode: "fast" as never })).toThrow(/invalid.*mode/i);
+  });
+
   it("rejects invalid update patches before persistence", () => {
     const store = createAppBuildWorkflowStore(makeStorePath());
     store.upsert({ sessionId: "validated", phase: "planning" });

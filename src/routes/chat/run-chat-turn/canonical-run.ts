@@ -60,6 +60,9 @@ export async function runCanonicalChat(input: CanonicalRunInput): Promise<Canoni
   } = input;
 
   const turnStart = Date.now();
+  // A turn starting cancels an auto-continue not yet sent: it answers the chat instead.
+  const cutOff = await import("../../../auto-build/continue-cut-off-turn.js");
+  cutOff.noteChatTurnStarted(sessionId);
   const deliveredMedia: DeliveredMedia[] = [];
   let canonicalOpId = "";
   let salvaged = false;
@@ -90,6 +93,8 @@ export async function runCanonicalChat(input: CanonicalRunInput): Promise<Canoni
       });
       // Lets the chat replay know history fetched from now on holds this turn.
       markTurnPersisted(sessionId);
+      // An autonomous build's chat picks itself back up after an error.
+      if (terminalError && !interrupted) cutOff.continueCutOffBuildTurn(sessionId, terminalError);
       // A chat's first reply names it (session/chat-title.ts); not awaited.
       if (!interrupted && !terminalError) {
         const reply = getFullResponseText().trim();

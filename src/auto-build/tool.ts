@@ -8,7 +8,7 @@
 import type { ToolDefinition, ToolResult } from "../types.js";
 import { operationIdOf, sessionIdOf } from "../tool-execution/internal-args.js";
 import { delegationFrom } from "../ops/delegation.js";
-import { upsertAppBuildWorkflow } from "./workflow-state.js";
+import { APP_BUILD_MODE_PARAM, appBuildModeArg, upsertAppBuildWorkflow, type AppBuildMode } from "./workflow-state.js";
 import {
   kickoffBuildPlan,
   type BuildPlanKickoff,
@@ -69,6 +69,7 @@ export function createRunBuildPlanTool(
             "Optional cloud `provider/model` that takes over a chunk a local worker failed twice; `off` turns it off. " +
             "Off unless the user turned it on for this project. Kept with the project until changed.",
         },
+        mode: APP_BUILD_MODE_PARAM,
       },
       required: ["project_dir"],
     },
@@ -87,7 +88,7 @@ export function createRunBuildPlanTool(
         // Its workers are the caller's work: who started it is carried on.
         startedBy: delegationFrom(sessionId ?? "", operationIdOf(args)).startedBy,
       });
-      return linkToChat(kick, sessionId);
+      return linkToChat(kick, sessionId, appBuildModeArg(args.mode));
     },
   };
 }
@@ -96,12 +97,12 @@ export const runBuildPlanTool = createRunBuildPlanTool();
 
 /** A build started from a chat belongs to that chat: its "continue the build"
  *  and "how is it going" turns find it (workflow-resolver.ts). */
-function linkToChat(kick: ToolResult, sessionId: string | undefined): ToolResult {
+function linkToChat(kick: ToolResult, sessionId: string | undefined, mode: AppBuildMode | undefined): ToolResult {
   const projectDir = typeof kick.metadata?.project_dir === "string" ? kick.metadata.project_dir : undefined;
   if (!sessionId || kick.isError || kick.status !== "running" || !projectDir) return kick;
   const opId = String(kick.metadata?.op_id || kick.session_id || "").trim();
   try {
-    upsertAppBuildWorkflow({ sessionId, phase: "running", projectDir, ...(opId ? { opId } : {}) });
+    upsertAppBuildWorkflow({ sessionId, phase: "running", projectDir, ...(opId ? { opId } : {}), ...(mode ? { mode } : {}) });
     return kick;
   } catch (e) {
     return { ...kick, metadata: { ...kick.metadata, workflow_link_error: (e as Error).message } };

@@ -25,11 +25,17 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import type { ChatCompletionMessageParam } from "openai/resources/chat/completions.js";
 import type { Session } from "../../../types.js";
 
-const { fixtureRowsByOp, opStateByOp, runChatViaCanonical } = vi.hoisted(() => ({
+const { fixtureRowsByOp, opStateByOp, runChatViaCanonical, cutOff } = vi.hoisted(() => ({
 	fixtureRowsByOp: new Map<string, unknown[]>(),
 	opStateByOp: new Map<string, string>(),
 	runChatViaCanonical: vi.fn(),
+	cutOff: { noteChatTurnStarted: vi.fn(), continueCutOffBuildTurn: vi.fn() },
 }));
+
+// Whether an autonomous build continues is that module's call
+// (continue-cut-off-turn.test.ts); here, only that every turn reports its
+// start and an errored one its error, once saved.
+vi.mock("../../../auto-build/continue-cut-off-turn.js", () => cutOff);
 
 vi.mock("../../../canonical-loop/index.js", async () => {
 	const real = await vi.importActual<typeof import("../../../canonical-loop/public/message-convert.js")>(
@@ -305,6 +311,8 @@ describe("runCanonicalChat — terminal vs recovered stream errors", () => {
 
 	beforeEach(() => {
 		opStateByOp.clear();
+		cutOff.noteChatTurnStarted.mockClear();
+		cutOff.continueCutOffBuildTurn.mockClear();
 	});
 
 	it("error then done on a FAILED op: assistant text, then one _error row with the code split back out", async () => {
@@ -316,6 +324,8 @@ describe("runCanonicalChat — terminal vs recovered stream errors", () => {
 			{ type: "done", usage },
 		], "Starting on it.");
 		await expect(run).resolves.toEqual({ doneEmitted: true });
+		// Saved first, then offered to the build's auto-continue.
+		expect(cutOff.continueCutOffBuildTurn).toHaveBeenCalledWith(expect.stringMatching(/^sess-terminal-error-/), { code: "http_400", message: "text content blocks must be non-empty" });
 
 		expect(session.messages).toHaveLength(3);
 		expect(session.messages[1]).toEqual({ role: "assistant", content: "Starting on it." });
@@ -376,6 +386,9 @@ describe("runCanonicalChat — terminal vs recovered stream errors", () => {
 			{ type: "done", usage },
 		], "All done.");
 		await run;
+		// Every turn reports its start; only an errored one is offered for a continue.
+		expect(cutOff.noteChatTurnStarted).toHaveBeenCalledOnce();
+		expect(cutOff.continueCutOffBuildTurn).not.toHaveBeenCalled();
 
 		expect(session.messages).toHaveLength(2);
 		expect(session.messages.some((m) => "_error" in m || "_interrupted" in m)).toBe(false);

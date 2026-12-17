@@ -15,12 +15,18 @@ export type AppBuildWorkflowPhase =
   | "halted"
   | "complete";
 
+/** How the owner chose to have the app built (/greenfield "Pick the mode"):
+ *  supervised (they approve each phase and chunk) or autonomous (one
+ *  approval, then hands-off). Absent until the build's tools are told. */
+export type AppBuildMode = "supervised" | "autonomous";
+
 export interface AppBuildWorkflow {
   kind: "app-build";
   sessionId: string;
   phase: AppBuildWorkflowPhase;
   projectDir?: string;
   opId?: string;
+  mode?: AppBuildMode;
   createdAt: string;
   updatedAt: string;
 }
@@ -39,10 +45,11 @@ export interface AppBuildWorkflowStore {
     phase: AppBuildWorkflowPhase;
     projectDir?: string;
     opId?: string;
+    mode?: AppBuildMode;
   }): AppBuildWorkflow;
   update(
     sessionId: string,
-    patch: Partial<Pick<AppBuildWorkflow, "phase" | "projectDir" | "opId">>,
+    patch: Partial<Pick<AppBuildWorkflow, "phase" | "projectDir" | "opId" | "mode">>,
   ): AppBuildWorkflow | null;
   clear(sessionId: string): boolean;
   query(filters?: AppBuildWorkflowQuery): AppBuildWorkflow[];
@@ -60,6 +67,28 @@ const PHASES = new Set<AppBuildWorkflowPhase>([
   "halted",
   "complete",
 ]);
+
+const MODES = new Set<AppBuildMode>(["supervised", "autonomous"]);
+
+/** The `mode` argument start_app_build and run_build_plan take: the owner's
+ *  choice, recorded with the chat's build. An autonomous build's chat picks
+ *  itself back up when a turn dies on an error (continue-cut-off-turn.ts). */
+export const APP_BUILD_MODE_PARAM = {
+  type: "string",
+  enum: ["supervised", "autonomous"],
+  description:
+    "How the owner chose to have it built: `autonomous` (one approval, then hands-off) or `supervised` " +
+    "(they approve each phase and chunk). Pass it once they have said; omit it until then. Kept with the build.",
+} as const;
+
+export function appBuildModeArg(value: unknown): AppBuildMode | undefined {
+  return MODES.has(value as AppBuildMode) ? value as AppBuildMode : undefined;
+}
+
+function requireMode(value: unknown): AppBuildMode {
+  if (!MODES.has(value as AppBuildMode)) throw new Error(`Invalid app-build mode: ${String(value)}`);
+  return value as AppBuildMode;
+}
 
 function isNonEmptyString(value: unknown): value is string {
   return typeof value === "string" && value.trim().length > 0;
@@ -98,7 +127,8 @@ function isWorkflow(value: unknown): value is AppBuildWorkflow {
     && isTimestamp(record.createdAt)
     && isTimestamp(record.updatedAt)
     && (record.projectDir === undefined || isNonEmptyString(record.projectDir))
-    && (record.opId === undefined || isNonEmptyString(record.opId));
+    && (record.opId === undefined || isNonEmptyString(record.opId))
+    && (record.mode === undefined || MODES.has(record.mode));
 }
 
 function sanitizeFile(parsed: unknown): WorkflowFile {
@@ -150,6 +180,7 @@ export function createAppBuildWorkflowStore(
     phase: AppBuildWorkflowPhase;
     projectDir?: string;
     opId?: string;
+    mode?: AppBuildMode;
   }): AppBuildWorkflow {
     const sessionId = input.sessionId.trim();
     if (!sessionId) throw new Error("App-build workflow requires a sessionId");
@@ -160,6 +191,7 @@ export function createAppBuildWorkflowStore(
     const opId = input.opId === undefined
       ? undefined
       : requireOptionalString("opId", input.opId);
+    const mode = input.mode === undefined ? undefined : requireMode(input.mode);
     const now = new Date().toISOString();
     let saved!: AppBuildWorkflow;
     store.mutate(file => {
@@ -170,8 +202,10 @@ export function createAppBuildWorkflowStore(
         phase,
         ...(existing?.projectDir ? { projectDir: existing.projectDir } : {}),
         ...(existing?.opId ? { opId: existing.opId } : {}),
+        ...(existing?.mode ? { mode: existing.mode } : {}),
         ...(projectDir ? { projectDir } : {}),
         ...(opId ? { opId } : {}),
+        ...(mode ? { mode } : {}),
         createdAt: existing?.createdAt ?? now,
         updatedAt: now,
       };
@@ -183,9 +217,10 @@ export function createAppBuildWorkflowStore(
 
   function update(
     sessionId: string,
-    patch: Partial<Pick<AppBuildWorkflow, "phase" | "projectDir" | "opId">>,
+    patch: Partial<Pick<AppBuildWorkflow, "phase" | "projectDir" | "opId" | "mode">>,
   ): AppBuildWorkflow | null {
     const validated: typeof patch = {};
+    if (Object.hasOwn(patch, "mode")) validated.mode = requireMode(patch.mode);
     if (Object.hasOwn(patch, "phase")) validated.phase = requirePhase(patch.phase);
     if (Object.hasOwn(patch, "projectDir")) {
       validated.projectDir = requireOptionalString("projectDir", patch.projectDir);

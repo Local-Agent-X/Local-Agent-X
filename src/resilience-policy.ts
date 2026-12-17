@@ -238,8 +238,11 @@ const SIGNALS: CategorySignals[] = [
     // image file", OpenAI's "You uploaded an unsupported image" and "does not
     // represent a valid image" (codes invalid_image, invalid_image_format).
     // Resending it as is fails the same way: it is re-encoded or left out.
+    // Anthropic's "specified using the image/png media type, but the image
+    // appears to be a image/jpeg image" is one: the label, not the bytes, is
+    // wrong, and re-encoding relabels it (2026-12-16).
     category: "imageCorrupt",
-    phrases: [/\bcould not process image\b|\bunable to process (?:the )?input image\b|\bfailed to (?:load|decode|process|read) (?:the )?image\b|\binvalid[ _]image(?:_format)?\b|\bunsupported image\b|\bdoes not represent a valid image\b|\bcannot identify image file\b|\bimage\b[^.\n]{0,30}\b(?:unknown format|is corrupt(?:ed)?|(?:could not|cannot) be (?:decoded|processed|read))\b/i],
+    phrases: [/\bspecified using the image\/[\w.+-]+ media type\b|\bimage appears to be an? image\/[\w.+-]+ image\b/i, /\bcould not process image\b|\bunable to process (?:the )?input image\b|\bfailed to (?:load|decode|process|read) (?:the )?image\b|\binvalid[ _]image(?:_format)?\b|\bunsupported image\b|\bdoes not represent a valid image\b|\bcannot identify image file\b|\bimage\b[^.\n]{0,30}\b(?:unknown format|is corrupt(?:ed)?|(?:could not|cannot) be (?:decoded|processed|read))\b/i],
   },
   {
     category: "overload",

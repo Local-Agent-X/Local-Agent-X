@@ -19,6 +19,7 @@ import { paidMediaApisAllowed, paidMediaOffMessage } from "./paid-media.js";
 import { EgressRedirectBlocked, egressBlockedResult } from "../web-egress.js";
 import { ok, err } from "../result-helpers.js";
 import { refuseCloudModelSend } from "../../session/private-session.js";
+import { detectMime } from "../shared/image-binary-meta.js";
 
 /** A media call that threw, as the tool's result. Strict web access refusing
  *  a host (the provider API, or the host it hands the file back from) is the
@@ -50,7 +51,10 @@ export function okWithImage(
   content: string,
   image: { b64: string; path: string; question: string; mime?: string },
 ): ToolResult {
-  const mime = image.mime || "image/png";
+  // The bytes say what the image is; the caller's mime is a guess (an edit
+  // provider returned JPEG bytes the tool called PNG, and Claude refused the
+  // next step with a 400 on "image/png … appears to be image/jpeg", 2026-12-16).
+  const mime = detectMime(Buffer.from(image.b64.slice(0, 64), "base64")) || image.mime || "image/png";
   return {
     content,
     _image: { mime, b64: image.b64, path: image.path, question: image.question },
@@ -280,9 +284,11 @@ export function resolveLocalImagePath(u: string, sessionId: string | undefined):
   return null;
 }
 
-/** Read a local image file into a `data:` URL, mime guessed from extension. */
+/** Read a local image file into a `data:` URL, mime from its bytes (the
+ *  extension only when they are unrecognized: a `.png` can hold JPEG bytes). */
 export function imageFileToDataUrl(filePath: string): string {
+  const buf = readFileSync(filePath);
   const ext = (filePath.split(".").pop() || "png").toLowerCase();
-  const mime = ext === "jpg" || ext === "jpeg" ? "image/jpeg" : ext === "webp" ? "image/webp" : "image/png";
-  return `data:${mime};base64,${readFileSync(filePath).toString("base64")}`;
+  const mime = detectMime(buf) || (ext === "jpg" || ext === "jpeg" ? "image/jpeg" : ext === "webp" ? "image/webp" : "image/png");
+  return `data:${mime};base64,${buf.toString("base64")}`;
 }

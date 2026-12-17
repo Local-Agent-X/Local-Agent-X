@@ -23,6 +23,10 @@ const ROWS: Row[] = [
   ["Anthropic 400 Could not process image",
     { message: '{"type":"error","error":{"type":"invalid_request_error","message":"messages.0.content.1.image.source.base64: Could not process image"}}', statusCode: 400, providerCode: "invalid_request_error" },
     { category: "imageCorrupt", retryable: false, retryAfterMs: undefined, hints: { stripImages: true } }],
+  // An image tool's JPEG labelled PNG: every later turn of the chat was refused (2026-12-16).
+  ["Anthropic 400 image labelled as another type",
+    { message: 'Anthropic 400: {"type":"error","error":{"type":"invalid_request_error","message":"messages.14.content.1.image.source.base64: The image was specified using the image/png media type, but the image appears to be a image/jpeg image"}}', statusCode: 400, providerCode: "invalid_request_error" },
+    { category: "imageCorrupt", retryable: false, retryAfterMs: undefined, hints: { stripImages: true } }],
   ["Anthropic 400 image over 5 MB",
     { message: '{"type":"error","error":{"type":"invalid_request_error","message":"messages.0.content.1.image.source.base64: image exceeds 5 MB maximum: 7340032 bytes > 5242880 bytes"}}', statusCode: 400, providerCode: "invalid_request_error" },
     { category: "imageTooLarge", retryable: false, retryAfterMs: undefined, hints: { shrinkImages: true } }],

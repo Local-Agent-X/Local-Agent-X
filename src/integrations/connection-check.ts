@@ -14,6 +14,7 @@
  * button send any stored secret anywhere.
  */
 import { canonicalFetch } from "../tools/web-egress.js";
+import { outboundStartingHeaders } from "../tools/http-request-transport.js";
 import { credentialHeader, keptSecretName, otherHeaders } from "./auth.js";
 import { freshenAppTokens, type AppTokenVault } from "./app-tokens.js";
 import { baseUrlOf } from "./site.js";
@@ -35,14 +36,49 @@ function checkUrl(config: IntegrationConfig, base: string): string | null {
   return plain ? base + plain.path : null;
 }
 
-/** What an HTTP status means for a credential, in words. */
-function statusReason(service: string, status: number): string {
-  if (status === 401) return `${service} rejected the credential. Check you copied the right value (and the whole of it).`;
-  if (status === 403) return `${service} accepted the credential but refused this read: it lacks a permission or scope, or your plan with ${service} doesn't include it.`;
-  if (status === 404) return `${service} has no page at the address LAX checks. Check the address you gave; otherwise it is a bug in this integration, not your credential.`;
+/** What an HTTP status means for a credential, in words. A 403 whose answer
+ *  says the token itself is bad (Vercel's `invalidToken`) is a rejection, not
+ *  a missing permission; a 404 on an address the user typed is that address. */
+function statusReason(service: string, status: number, answer: Record<string, unknown>, typedAddress: boolean): string {
+  const said = vendorSaid(answer);
+  const because = said ? ` ${service} said: "${said}".` : "";
+  const badToken = (answer.error as { invalidToken?: unknown } | undefined)?.invalidToken === true;
+  if (status === 401 || badToken) return `${service} rejected the credential. Check you copied the right value (and the whole of it).${because}`;
+  if (status === 403) return `${service} accepted the credential but refused this read: it lacks a permission or scope, or your plan with ${service} doesn't include it.${because}`;
+  if (status === 404 && typedAddress) return `${service} has no page at the address LAX checks. Check the site address you gave at setup.${because}`;
+  if (status === 404) return `${service} has no page at the address LAX checks. This is a bug in the integration, not your credential.${because}`;
   if (status === 429) return `${service} is rate-limiting requests. Try again in a minute.`;
   if (status >= 500) return `${service} had a server error (HTTP ${status}). Try again later.`;
-  return `${service} answered HTTP ${status}.`;
+  return `${service} answered HTTP ${status}.${because}`;
+}
+
+/** The longest explanation a failed answer may add to the reason. */
+const SAID_MAX = 200;
+
+/** The explanation a failed answer carries, where services put one: GitHub's
+ *  and Resend's `message`, Google's and Stripe's `error.message`, OAuth's
+ *  `error_description`, Atlassian's `errorMessage`, `errors[0].message`. */
+function vendorSaid(answer: Record<string, unknown>): string {
+  const error = answer.error as { message?: unknown } | string | undefined;
+  const first = Array.isArray(answer.errors) ? (answer.errors[0] as { message?: unknown } | undefined) : undefined;
+  const found = [
+    typeof error === "object" ? error?.message : undefined,
+    answer.error_description, answer.message, answer.errorMessage, first?.message,
+    typeof error === "string" ? error : undefined,
+  ].find((value): value is string => typeof value === "string" && value.trim().length > 0);
+  if (!found) return "";
+  const line = found.trim().replace(/\s+/g, " ");
+  return line.length > SAID_MAX ? `${line.slice(0, SAID_MAX)}…` : line;
+}
+
+/** A failed answer's body as an object, or `{}` when it is not JSON. */
+async function failedAnswer(res: { text(): Promise<string> }): Promise<Record<string, unknown>> {
+  try {
+    const parsed = JSON.parse(await res.text());
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : {};
+  } catch {
+    return {};
+  }
 }
 
 /** The reason a service gave inside a 200 that was not a yes: Slack's
@@ -63,7 +99,9 @@ export async function checkConnection(config: IntegrationConfig, vault: AppToken
     const [failed] = await freshenAppTokens([kept], vault);
     if (failed) return { ok: false, reason: failed };
   }
-  const headers: Record<string, string> = { ...otherHeaders(config) };
+  // The agent's own starting headers, so a header a service refuses fails
+  // here as it would for the agent (Discord and a browser user agent).
+  const headers: Record<string, string> = { ...outboundStartingHeaders(url), ...otherHeaders(config) };
   const sent = credentialHeader(config);
   if (sent) {
     const own = new Set(kept ? [kept] : config.builtin ? config.credentials.map((c) => c.name) : [config.secretName]);
@@ -73,7 +111,10 @@ export async function checkConnection(config: IntegrationConfig, vault: AppToken
   if (post) headers["Content-Type"] = "application/json";
   try {
     const res = await canonicalFetch(url, { headers, timeoutMs: 10_000, ...(post ? { method: "POST", body: config.check!.body } : {}) });
-    if (!res.ok) return { ok: false, status: res.status, statusText: res.statusText, reason: statusReason(config.name, res.status) };
+    if (!res.ok) {
+      const reason = statusReason(config.name, res.status, await failedAnswer(res), config.site !== undefined);
+      return { ok: false, status: res.status, statusText: res.statusText, reason };
+    }
     if (config.check?.okField) {
       let answer: Record<string, unknown> = {};
       try { answer = JSON.parse(await res.text()); } catch { /* not JSON: judged below */ }

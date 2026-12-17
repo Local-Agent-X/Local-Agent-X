@@ -31,6 +31,19 @@ const TARGETS = {
 };
 
 const TASK_TIMEOUT_MS = 8 * 60_000;
+/**
+ * The tasks are about driving the desktop, and the run is on the owner's real
+ * machine, so the shell and process tools are refused: a model acts through
+ * the mouse, the keyboard and screenshots. Without this, qwen4 spent a
+ * Calculator task on PowerShell, force-closed Calculator over and over and
+ * wrote a script to reset its app package before the run was stopped
+ * (2026-12-17). Merged with the product's default rules (tool-policy
+ * mergeWithDefaults); a refused call is counted in blockedCalls.
+ */
+const RIG_POLICY_RULES = [
+  { id: "cu-rig-no-shell", tool: "bash", decision: "deny", priority: 1000, reason: "This test acts through the mouse, keyboard and screen only. The shell is off." },
+  { id: "cu-rig-no-process", tool: "process_*", decision: "deny", priority: 1000, reason: "This test acts through the mouse, keyboard and screen only. Starting processes is off." },
+];
 /** Apps a task may open; windows of these started during a task are closed after it. */
 const APP_PROCESSES = ["notepad", "CalculatorApp", "SystemSettings"];
 
@@ -159,7 +172,7 @@ async function runOne(targetLabel, taskName, rep, outDir) {
   const task = TASKS[taskName];
   const workDir = join(tmpdir(), "lax-cu-bench", `${targetLabel}-${taskName}-${rep}-${Date.now()}`);
   mkdirSync(workDir, { recursive: true });
-  const server = await startIsolatedServer({ repoRoot, provider: target.provider, model: target.model, seedWorkspace: null, logLines: 2000, maxLifetimeMs: TASK_TIMEOUT_MS + 5 * 60_000 });
+  const server = await startIsolatedServer({ repoRoot, provider: target.provider, model: target.model, seedWorkspace: null, logLines: 2000, toolPolicyRules: RIG_POLICY_RULES, maxLifetimeMs: TASK_TIMEOUT_MS + 5 * 60_000 });
   let before = new Set();
   const result = { target: targetLabel, provider: target.provider, model: target.model, task: taskName, rep, workDir };
   try {

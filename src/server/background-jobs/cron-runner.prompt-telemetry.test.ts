@@ -249,3 +249,52 @@ describe("the server's cron wiring", () => {
     expect(source("gone")).toBeUndefined();
   });
 });
+
+// A job's tool limit (cron/job-tool-limit.ts) is a control, not a line in the
+// prompt: the run is offered only the tools it names, and its session refuses
+// any other by name while it runs. On Dec 8 a nightly mail-filing job told
+// "do not write any file" rewrote the user's rules file.
+describe("a scheduled run with a tool limit", () => {
+  async function runJob(job: Record<string, unknown>) {
+    const tools = [tool("read"), tool("write"), tool("bash"), tool("email_read")];
+    prepareAgentRequest.mockResolvedValueOnce({
+      apiKey: "key", provider: "anthropic", model: "claude-opus-4-6", tools,
+      promptTelemetry: createPromptTelemetry({
+        profile: "full", provider: "anthropic", model: "claude-opus-4-6", prompt: "p", tools,
+        allToolCount: tools.length, historyMessageCount: 0, sections: [measurePromptSection("core", "static", "p")],
+      }),
+    });
+    const { checkSessionPolicy } = await import("../../session/policy.js");
+    const during: Record<string, string | null> = {};
+    runAgentViaCanonical.mockImplementationOnce(async (_p: string, _h: unknown[], opts: { sessionId: string }) => {
+      for (const name of ["email_read", "write", "bash"]) during[name] = checkSessionPolicy(opts.sessionId, name);
+      return { messages: [], usage: { promptTokens: 0, completionTokens: 0, totalTokens: 0 }, stopReason: "end_turn" };
+    });
+    let execute: ((jobId: string, prompt: string, context: unknown) => Promise<unknown>) | undefined;
+    registerCronRunner({
+      config: { workspace, maxIterations: 30 } as never, dataDir: workspace, memoryIndex: {} as never, memoryManager: {} as never,
+      secretsStore: {} as never, toolPolicy: {} as never,
+      cronService: { onExecute: vi.fn((h) => { execute = h; }), onAgentJob: vi.fn(), onChange: vi.fn(), get: vi.fn(() => job), registerRunAbort: vi.fn(), unregisterRunAbort: vi.fn() } as never,
+      integrations: { getAgentContext: () => "" } as never, allAgentTools: tools, bridgeTools: [], cronReportsDir: join(workspace, "reports"),
+      getOrCreateSession: vi.fn(() => ({ id: "s", title: "", messages: [], createdAt: 0, updatedAt: 0 }) as never), saveSession: vi.fn(async () => {}),
+    });
+    await execute!(String(job.id), "file the mail", {});
+    const options = (runAgentViaCanonical.mock.calls[0] as unknown as [string, unknown[], { tools: ToolDefinition[]; sessionId: string }])[2];
+    return { offered: options.tools.map((t) => t.name), during, after: checkSessionPolicy(options.sessionId, "write") };
+  }
+
+  it("is offered only its tools, refused every other while it runs, and free of the limit after", async () => {
+    const { offered, during, after } = await runJob({ id: "job-mail", name: "File mail", allowedTools: ["email_read"] });
+    expect(offered).toEqual(["email_read"]);
+    expect(during.email_read).toBeNull();
+    expect(during.write).toMatch(/not in allowed list/);
+    expect(during.bash).toMatch(/not in allowed list/);
+    expect(after).toBeNull();
+  });
+
+  it("changes nothing for a job without a limit", async () => {
+    const { offered, during } = await runJob({ id: "job-plain", name: "Plain" });
+    expect(offered).toEqual(["read", "write", "bash", "email_read"]);
+    expect(during.write).toBeNull();
+  });
+});

@@ -189,9 +189,15 @@ describe("shrinkToolsForTier — medium manifest size", () => {
     // thinking level a run uses when the user asked for one other than the
     // chat's (spawn-model.ts); its enum is most of the cost, ~34 tokens. The
     // ceiling moved 12,050 → 12,100.
+    //
+    // Re-measured 2026-12-17: 12,138. mission_schedule_create gained
+    // `allowed_tools`, the only tools a scheduled job's runs may use
+    // (cron/job-tool-limit.ts): a prompt line telling a small model not to
+    // write files did not stop it rewriting the user's rules file. ~16 tokens.
+    // The ceiling moved 12,100 → 12,150.
     expect(before).toBeGreaterThan(12_000);
     expect(after).toBeLessThanOrEqual(before / 2);
-    expect(after).toBeLessThanOrEqual(12_100);
+    expect(after).toBeLessThanOrEqual(12_150);
   });
 
   it("shortens parameter descriptions past the cap and leaves shorter ones verbatim", () => {

@@ -49,6 +49,13 @@ export interface CronJob {
    *  mission off after its scheduled run (cron-service-execute.ts
    *  finishOneTime), keeping it with its history and report. Undefined = recurring. */
   once?: boolean;
+  /** The only tools this job's runs may use, by exact name (job-tool-limit.ts):
+   *  the run is offered only these, and its session refuses any other at
+   *  dispatch. The agent may set or shorten it; adding a tool or removing it
+   *  is the user's. A helper the run starts (if agent_spawn or delegate is in
+   *  the list) is not limited by it. Not applied to a job that runs as an
+   *  agent, whose agent's own tools decide. Undefined = no limit. */
+  allowedTools?: string[];
   /** The agent this job runs as: its run goes through the agent spawn door
    *  with that agent's tools, model and rules, not the mission runner
    *  (cron/agent-jobs.ts). `jobId` names a personal agent's job; `projectId` a

@@ -528,12 +528,14 @@ describe("streamViaAPI — short-path effort resolution", () => {
 
   // ── The model voice ACTUALLY runs on ───────────────────────────────────
   // Driven through the real resolver, not a hardcoded id: with `voiceModel`
-  // unset, every user lands on the provider's fast tier. If that fallback ever
-  // changes, this fails loudly.
+  // unset, every user lands on the provider's talker. If that ever changes,
+  // this fails loudly.
   const defaultVoiceModel = resolveVoiceModel("anthropic", "claude-opus-5", () => undefined);
 
-  it("the default voice model is a fast tier with no effort dial", () => {
-    expect(defaultVoiceModel).toBe("claude-haiku-4-5");
+  it("the default voice model is the talker, a model with an effort dial", () => {
+    // Sonnet 5.5, measured on real voice turns (providers/registry.ts talkerModel).
+    // It was Haiku 4.5, which has none; the cases below cover both shapes.
+    expect(defaultVoiceModel).toBe("claude-sonnet-5-5");
   });
 
   // BASE-EQUALITY PROOF, every non-adaptive model a voice turn can resolve to:
@@ -542,7 +544,7 @@ describe("streamViaAPI — short-path effort resolution", () => {
   // claude-opus-4-5 is here because it is the one model with an effort dial but
   // no adaptive arm; before the predicate was aligned it silently produced
   // thinking:{enabled,budget_tokens:3000} + output_config at max_tokens 600.
-  it.each([defaultVoiceModel, "claude-opus-4-5", "claude-sonnet-4-5"])(
+  it.each(["claude-haiku-4-5", "claude-opus-4-5", "claude-sonnet-4-5"])(
     "%s: effort low is byte-identical to the old disableThinking body",
     async (model) => {
       const cap = stubFetchCapturing(done);
@@ -605,20 +607,23 @@ describe("streamViaAPI — short-path effort resolution", () => {
   });
 
   // ...and that shared shape is the one the API accepts at the voice cap.
-  it("default voice config: no thinking block, no budget_tokens, temperature preserved", async () => {
+  it("default voice config: adaptive thinking at the asked effort, no budget_tokens, output cap kept", async () => {
     const cap = stubFetchCapturing(done);
     await collect({
       model: defaultVoiceModel, tools: voiceTools, effort: "low",
       maxTokens: VOICE_MAX_TOKENS, temperature: VOICE_TEMPERATURE,
     });
     const { body } = cap.calls[0];
-    expect("thinking" in body).toBe(false);
-    expect("output_config" in body).toBe(false);
+    expect(body.thinking).toEqual({ type: "adaptive", display: "summarized" });
+    expect(body.output_config).toEqual({ effort: "low" });
+    expect(JSON.stringify(body)).not.toContain('"disabled"');
     // The regression that made this chunk ship-blocking: budget_tokens 3000
     // against the then-600 max_tokens was a 400 on every spoken turn.
     expect(JSON.stringify(body)).not.toContain("budget_tokens");
     expect(body.max_tokens).toBe(VOICE_MAX_TOKENS);
-    expect(body.temperature).toBe(VOICE_TEMPERATURE);
+    // An adaptive model refuses a set temperature ("deprecated for this model",
+    // a 400), so the client leaves it out (stream-api.ts).
+    expect("temperature" in body).toBe(false);
   });
 
   // ── The model voice runs on once voiceModel can be pinned ──────────────

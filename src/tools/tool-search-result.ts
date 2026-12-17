@@ -2,9 +2,11 @@
  * The tool_search result: which tools a search loaded. One format, written by
  * the tool (tool-search.ts) and read back by everything that acts on a load —
  * the op's tool set (canonical-loop/tool-augmentation.ts) and a provider that
- * loads tools inline (anthropic-client/deferred-tools.ts). A leaf: no imports,
- * so a transport can read it without pulling in the registry.
+ * loads tools inline (anthropic-client/deferred-tools.ts). A leaf apart from
+ * the result renderer's header reader, so a transport can read it without
+ * pulling in the registry.
  */
+import { withoutResultHeader } from "./result-helpers.js";
 
 /** A JSON array of `{ name, description }`, one per tool loaded. */
 export function formatToolSearchResult(tools: ReadonlyArray<{ name: string; description: string }>): string {
@@ -22,8 +24,16 @@ export function formatToolSearchResultWithSchemas(
 }
 
 /** The tool names a tool_search result loaded; none for anything else (an
- *  error, or "No tools matched the query."). */
-export function toolSearchResultNames(content: string): string[] {
+ *  error, or "No tools matched the query.").
+ *
+ *  Read from the result as the model got it, so the renderer's status header
+ *  comes first whenever the tool set metadata (renderToolResultForModel). The
+ *  search started setting metadata on 2026-12-14 and from then every result
+ *  read "[ok]" then the list: no name parsed, no tool loaded on any provider,
+ *  and a model told the tool was loaded searched for it until the loop guard
+ *  ended the turn. */
+export function toolSearchResultNames(rendered: string): string[] {
+  const content = withoutResultHeader(rendered);
   if (!content.trim().startsWith("[")) return [];
   let parsed: unknown;
   try {

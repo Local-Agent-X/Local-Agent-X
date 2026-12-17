@@ -96,7 +96,7 @@ export function configuredMcpOAuthClient(discovery: McpAuthDiscovery, clientId: 
 export async function registerMcpOAuthClient(discovery: McpAuthDiscovery, redirectUri: string, reach: McpOAuthReach): Promise<McpOAuthClient> {
   const endpoint = discovery.metadata.registration_endpoint;
   if (!endpoint) {
-    throw new McpOAuthError("The authorization server does not let clients register themselves; set a client ID for this server (auth.clientId in mcp.json) and sign in again");
+    throw new McpOAuthError("The authorization server does not let clients register themselves. Register an app with it, then remove this server and add it again in Settings → Tools & Integrations → MCP Servers → Remote (URL) with that app's OAuth client ID (or set auth.clientId in mcp.json), and sign in again");
   }
   const body = JSON.stringify({
     client_name: CLIENT_NAME,

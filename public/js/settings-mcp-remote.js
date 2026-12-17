@@ -47,6 +47,10 @@ function mountMcpAddModes() {
         <div id="mcp-new-headers"></div>
         <button type="button" class="cat-btn" onclick="addMcpHeaderRow()">Add a header</button>
         <div class="field-hint">Each value is a secret from your vault, sent as \${secret:NAME}. Picking or creating one approves it for this server's address.</div></div>
+      <div class="field"><label class="field-label" for="mcp-new-client-id">OAuth client ID (optional)</label>
+        <input class="field-input" id="mcp-new-client-id" placeholder="Only if the server's sign-in asks for one" autocomplete="off" spellcheck="false"/>
+        <input class="field-input" id="mcp-new-client-secret" type="password" placeholder="Client secret, if the app you registered has one" autocomplete="off"/>
+        <div class="field-hint">Most servers register Local Agent X on their own when you sign in. One that doesn't needs an app you register with it; register the redirect address http://127.0.0.1/callback (Local Agent X picks the port at sign-in, which OAuth requires such servers to allow). The secret is saved in your vault.</div></div>
     </div>`);
   setMcpAddMode('command');
 }
@@ -129,6 +133,20 @@ function readMcpHeaderRows(saved) {
 }
 
 /**
+ * The vault entry a typed OAuth client secret is saved under, named after
+ * the server (mcp.json holds only the name, as auth.clientSecretRef), or why
+ * not: the vault could not be read, or the name is taken, and saving would
+ * replace a secret already there.
+ */
+function mcpClientSecretEntry(server, value, saved, creating) {
+  if (!value) return {};
+  const name = ('MCP_' + server.toUpperCase().replace(/[^A-Z0-9]/g, '_') + '_CLIENT_SECRET').slice(0, 64);
+  if (!saved) return { error: 'Your vault could not be read, so the client secret might replace a saved one. Try again.' };
+  if (saved.includes(name) || creating.some(s => s.name === name)) return { error: `A secret named ${name} is already saved. Remove it in Settings → Secrets, or give this server another name.` };
+  return { create: { name, value } };
+}
+
+/**
  * Why the route would refuse this address, or ''. Like the route
  * (remote-config.ts): https, or plain http only to this computer, and no user
  * name or password in it.
@@ -157,9 +175,17 @@ async function addRemoteMcpServer() {
     return;
   }
   const hasHeaders = !!document.querySelector('#mcp-new-headers [data-mcp-header]');
-  const rows = readMcpHeaderRows(hasHeaders ? await loadMcpVaultNames() : []);
+  const clientId = document.getElementById('mcp-new-client-id')?.value?.trim() || '';
+  const clientSecret = document.getElementById('mcp-new-client-secret')?.value?.trim() || '';
+  if (clientSecret && !clientId) { alert('A client secret goes with a client ID: give the ID too.'); return; }
+  const saved = hasHeaders || clientSecret ? await loadMcpVaultNames() : [];
+  const rows = readMcpHeaderRows(saved);
   if (rows.error) { alert(rows.error); return; }
-  const body = { name, url, transport, ...(Object.keys(rows.headers).length ? { headers: rows.headers } : {}) };
+  const client = mcpClientSecretEntry(name, clientSecret, saved, rows.create);
+  if (client.error) { alert(client.error); return; }
+  if (client.create) rows.create.push(client.create);
+  const auth = clientId ? { type: 'oauth', clientId, ...(client.create ? { clientSecretRef: client.create.name } : {}) } : null;
+  const body = { name, url, transport, ...(Object.keys(rows.headers).length ? { headers: rows.headers } : {}), ...(auth ? { auth } : {}) };
   let r;
   try { r = await apiPost('/api/mcp/servers', body); } catch (e) { r = { error: e.message }; }
   if (!r || r.error) { alert('Failed to add server: ' + ((r && r.error) || 'no reason given')); return; }
@@ -169,7 +195,7 @@ async function addRemoteMcpServer() {
     ...rows.approve.map(secret => ({ secret, path: '/api/secrets/' + encodeURIComponent(secret) + '/approve-origin', body: { origin: url } })),
   ]);
   if (failed) alert(`Added ${name}, but ${failed} Set it from the server's row.`);
-  for (const id of ['mcp-new-name', 'mcp-new-url']) { const e = document.getElementById(id); if (e) e.value = ''; }
+  for (const id of ['mcp-new-name', 'mcp-new-url', 'mcp-new-client-id', 'mcp-new-client-secret']) { const e = document.getElementById(id); if (e) e.value = ''; }
   const headers = document.getElementById('mcp-new-headers');
   if (headers) headers.innerHTML = '';
   loadMcpServers();

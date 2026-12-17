@@ -35,7 +35,10 @@ import { formatToolSearchResultWithSchemas, toolSearchResultNames } from "../../
 const SEARCH_TOOL = "tool_search";
 
 /** Ollama tool-call parsers that keep a call to a tool outside `tools`. */
-const PASS_THROUGH_PARSERS: ReadonlySet<string> = new Set(["qwen3.5"]);
+// qwen4: measured 2026-12-16 on qwen4:35b-a3b-q4_K_M, 3 of 3 calls to a tool
+// shown only in a tool_search result came back parsed, arguments intact. A
+// full reread of its ~65k-token voice prompt costs it 46 s on a 5090.
+const PASS_THROUGH_PARSERS: ReadonlySet<string> = new Set(["qwen3.5", "qwen4"]);
 
 /** Whether this model's loads are shown inline: it is served over Ollama's
  *  native /api/chat and its parser passes unknown tool names through. */

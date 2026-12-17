@@ -2,7 +2,7 @@
 // model. Regression: voice inherited gpt-5.6-sol (a reasoning model) and spent
 // 13-16s thinking before the first spoken token.
 import { describe, it, expect } from "vitest";
-import { resolveVoiceModel, voiceMaxTokens } from "./voice-model.js";
+import { resolveVoiceModel, voiceMaxTokens, warmLocalVoiceModel } from "./voice-model.js";
 import { PROVIDER_IDS, type ProviderId } from "../providers/provider-ids.js";
 
 // getSetting stub factory — returns the given voiceModel value (or undefined).
@@ -82,4 +82,28 @@ describe("voiceMaxTokens", () => {
 			expect(voiceMaxTokens(p)).toBeUndefined();
 		}
 	});
+});
+
+// A cold qwen4 load took 19 s before a call's first turn could start (2026-12-16).
+describe("warmLocalVoiceModel", () => {
+  const settings = (o: Record<string, string>) => <T,>(k: string) => o[k] as T | undefined;
+
+  it("loads the local model voice will talk on, when the call opens", () => {
+    const warmed: string[] = [];
+    expect(warmLocalVoiceModel(settings({ provider: "local", model: "qwen4:35b-a3b-q4_K_M" }), (m) => warmed.push(m))).toBe("qwen4:35b-a3b-q4_K_M");
+    expect(warmed).toEqual(["qwen4:35b-a3b-q4_K_M"]);
+  });
+
+  it("loads the pinned voice model instead of the chat model", () => {
+    const warmed: string[] = [];
+    warmLocalVoiceModel(settings({ provider: "local", model: "qwen4:35b-a3b-q4_K_M", voiceModel: "qwen3:8b" }), (m) => warmed.push(m));
+    expect(warmed).toEqual(["qwen3:8b"]);
+  });
+
+  it("loads nothing for a hosted provider or with no model set", () => {
+    const warmed: string[] = [];
+    expect(warmLocalVoiceModel(settings({ provider: "anthropic", model: "claude-opus-5-5" }), (m) => warmed.push(m))).toBeNull();
+    expect(warmLocalVoiceModel(settings({ provider: "local" }), (m) => warmed.push(m))).toBeNull();
+    expect(warmed).toEqual([]);
+  });
 });

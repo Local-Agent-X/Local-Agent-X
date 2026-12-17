@@ -69,6 +69,7 @@ describe("inlineToolLoads", () => {
 describe("inlinesToolLoads", () => {
   it("only on Ollama's native wire, for a parser that keeps a call to a tool outside the list", () => {
     expect(inlinesToolLoads(true, { toolParser: "qwen3.5" })).toBe(true);
+    expect(inlinesToolLoads(true, { toolParser: "qwen4" })).toBe(true);
     // Ollama's generic parser drops a call whose name is not in `tools`.
     expect(inlinesToolLoads(true, {})).toBe(false);
     expect(inlinesToolLoads(true, null)).toBe(false);

@@ -44,6 +44,29 @@ export function resolveVoiceModel(
 }
 
 /**
+ * Load the local voice model when a call opens, so its first turn does not
+ * wait for it. A cold load of qwen4:35b-a3b took 19 s on a 5090 before the
+ * first turn could read a word (2026-12-16); the turn's own warm came too late
+ * to help that turn. Only a local chat model: a hosted one has nothing to
+ * load. Returns the model it warmed, or null. `warm` is injected (residency.ts
+ * warmModel, deduped and unsized), so this stays pure.
+ */
+export function warmLocalVoiceModel(
+  getSetting: <T>(key: string) => T | undefined,
+  warm: (model: string) => void,
+): string | null {
+  let provider = "", chatModel = "";
+  try {
+    provider = getSetting<string>("provider") ?? "";
+    chatModel = getSetting<string>("model") ?? "";
+  } catch { return null; /* settings unreadable: the turn warms the model itself */ }
+  if (provider !== "local" || !chatModel) return null;
+  const model = resolveVoiceModel("local", chatModel, getSetting);
+  warm(model);
+  return model;
+}
+
+/**
  * The output cap for a spoken turn.
  *
  * 600 tokens was set so a degenerate LOCAL model couldn't loop for the full

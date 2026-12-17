@@ -20,7 +20,7 @@ import { createPromptTelemetry } from "../prompt-telemetry.js";
 import { buildVoicePromptSplit } from "./voice-prompt-plan.js";
 import { retractLastTurn } from "../memory/retract-last-turn.js";
 import { quietForMs } from "../memory/manager.js";
-import { resolveVoiceModel, voiceMaxTokens } from "./voice-model.js";
+import { resolveVoiceModel, voiceMaxTokens, warmLocalVoiceModel } from "./voice-model.js";
 import { buildVoiceTail } from "./voice-prompt.js";
 import { spokenTurnAbility } from "./spoken-turn-options.js";
 import type { ProviderId } from "../providers/provider-ids.js";
@@ -92,8 +92,8 @@ async function planSpokenTurn(prepared: PreparedRequest, config: LAXConfig, allA
   // Keep a local voice model resident across the conversation: fire-and-
   // forget warm (deduped, 30m keep-alive) so turns after the first don't
   // pay a cold load, and the current turn's own request keeps it warm. The
-  // very first turn of a cold session can still load-wait; a connect-time
-  // prewarm is a follow-up. No-op / harmless 404 for non-Ollama runtimes.
+  // call's opening already started the load (warmLocalVoiceModel); this one
+  // is deduped against it. No-op / harmless 404 for non-Ollama runtimes.
   // Passing no size is deliberate: warmModel loads at the context the
   // turn's own request applies (context-sizing.ts), so the warm never
   // reloads the model this turn is about to use.
@@ -411,7 +411,13 @@ export async function setupVoiceWs(deps: {
     };
 
     const voiceSecret = (name: string) => secretsStore.get(name) || "";
-    setVoiceSessionFactory(createVoiceSessionFactory(voiceTurnRunner, voiceSecret));
+    const openSession = createVoiceSessionFactory(voiceTurnRunner, voiceSecret);
+    const { getSetting } = await import("../settings.js");
+    setVoiceSessionFactory((ctx) => {
+      // A local model loads while the call connects, not on its first turn.
+      warmLocalVoiceModel(getSetting, (model) => { void warmModel(config.ollamaUrl, model); });
+      return openSession(ctx);
+    });
     // "Keep voice ready": voice models stay loaded between calls (voice/keep-ready.ts).
     const { startKeepVoiceReady } = await import("../voice/keep-ready.js");
     startKeepVoiceReady(voiceSecret);

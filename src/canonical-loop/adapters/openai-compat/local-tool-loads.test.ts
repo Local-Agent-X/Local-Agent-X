@@ -69,7 +69,9 @@ describe("inlineToolLoads", () => {
 describe("inlinesToolLoads", () => {
   it("only on Ollama's native wire, for a parser that keeps a call to a tool outside the list", () => {
     expect(inlinesToolLoads(true, { toolParser: "qwen3.5" })).toBe(true);
-    expect(inlinesToolLoads(true, { toolParser: "qwen4" })).toBe(true);
+    // qwen4's parser passes the call, but the model does not make it: a tool
+    // shown only inline was called 0 of 5 times (2026-12-17).
+    expect(inlinesToolLoads(true, { toolParser: "qwen4" })).toBe(false);
     // Ollama's generic parser drops a call whose name is not in `tools`.
     expect(inlinesToolLoads(true, {})).toBe(false);
     expect(inlinesToolLoads(true, null)).toBe(false);

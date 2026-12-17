@@ -114,7 +114,9 @@
     <button id="new-chat-btn" onclick="newFromSidebar()"><span aria-hidden="true">+</span> <span id="new-chat-label">New chat</span></button>
   </div>
 
-  <!-- Each section folds shut from its header (sidebar-sections.js). -->
+  <!-- Each section folds shut from its header (sidebar-sections.js). They
+       scroll together, so the conversations stay reachable with all of them open. -->
+  <div id="sidebar-scroll">
   <div id="pinned-section" style="display:none">
     <div id="pinned-header" class="section-header collapsible-header" data-sidebar-section="pinned" onclick="toggleSidebarSection('pinned', event)" role="button" tabindex="0" title="Click to collapse/expand">
       <span><span class="section-chevron">&#9662;</span> 📌 Pinned Apps</span>
@@ -166,6 +168,7 @@
     </div>
     <div id="chats-header" class="collapsible-header" data-sidebar-section="conversations" onclick="toggleSidebarSection('conversations', event)" role="button" tabindex="0" title="Click to collapse/expand"><span style="flex:1"><span class="section-chevron">&#9662;</span> Conversations</span><button class="chats-delete-all" onclick="deleteAllChats(event)" title="Delete every chat in Conversations from your lists. The agent still remembers them.">Delete all</button></div>
     <div id="chat-list" role="listbox" aria-label="Conversations"></div>
+  </div>
   </div>
 
   <div id="utility-bar" role="toolbar" aria-label="Navigation">

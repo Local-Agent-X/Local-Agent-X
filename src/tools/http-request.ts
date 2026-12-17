@@ -11,7 +11,7 @@ import { formatMissingPageLeads, gatherMissingPageLeads, isMissingPageStatus } f
 import { withholdSecretValues, secretsMaskedNote, isSecretEndpointUrl } from "../data-lineage/index.js";
 import { EgressRedirectBlocked, canonicalFetch } from "./web-egress.js";
 import { EgressPayloadBlocked } from "../net/egress-send.js";
-import { sessionIdOf } from "../tool-execution/internal-args.js";
+import { callContextOf, sessionIdOf } from "../tool-execution/internal-args.js";
 import { paidMediaApisAllowed, paidMediaEndpointKind, paidMediaOffMessage } from "./image-tools/paid-media.js";
 import { SecretRedirectStopped, startingHeaders } from "./http-request-transport.js";
 import { saveResponseBody } from "./http-download.js";
@@ -118,7 +118,7 @@ export function createHttpRequestTool(secrets?: SecretsStore): ToolDefinition {
       // them, so any finding in them is refused.
       if (guard && (!guard.confirmable || fromFile)) return err(guard.message, guard.meta);
 
-      const { headers, modelHeaders: rawHeaders, selfAuth, droppedNote, droppedMeta } = await startingHeaders(url, args.headers);
+      const { headers, modelHeaders: rawHeaders, selfAuth, droppedNote, droppedMeta } = await startingHeaders(url, args.headers, { sessionId: sessionIdOf(args), callContext: callContextOf(args) });
       let bodyStr = args.body ? String(args.body) : undefined;
       // Every secret bound into this request must be allowed at its destination
       // (ADR 0005) before a single placeholder is resolved.

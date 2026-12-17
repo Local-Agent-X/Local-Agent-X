@@ -6,7 +6,7 @@ import { ownerChatSendTool, type OwnerChat } from "./owner-chat-send.js";
 function normNumber(s: string): string { return s.replace(/\D/g, ""); }
 
 /** Authorized targets = the owner's own number (self-chat) + any explicitly
- *  allowed numbers; a send names no one else. */
+ *  allowed numbers; outside the owner's own chat a send names no one else. */
 async function openWhatsApp(): Promise<OwnerChat | null> {
   const bridge = getWhatsAppBridgeInstance();
   if (!bridge) return null;
@@ -32,14 +32,14 @@ export const whatsappSend: ToolDefinition = ownerChatSendTool({
     "check-in, accountability nudge, or alert. Use this to message the user on " +
     "WhatsApp OUTSIDE of replying to one of their messages (replies happen " +
     "automatically). Typical use: from a scheduled mission/cron. Sends to the " +
-    "linked account's own number (self-chat) by default; only pass `phone` to " +
-    "target a specific already-authorized number. Requires the WhatsApp bridge " +
+    "linked account's own number (self-chat) by default; pass `phone` to " +
+    "message a number the owner names in their own chat (outside it, an allowed number). Requires the WhatsApp bridge " +
     "to be linked and connected (Settings → WhatsApp).",
   textHint: "Message text to send. WhatsApp markdown (*bold*, _italic_) supported.",
   target: {
     arg: "phone",
     noun: "number",
-    description: "Optional. A specific authorized phone number to send to. Defaults to the owner's own number (self-chat).",
+    description: "Optional. A phone number to send to. Defaults to the owner's own number (self-chat).",
     scope: "the owner's own number or an allowed number",
   },
   notSetUp: "WhatsApp is not set up. Link a device (Settings → WhatsApp, scan the QR) first.",

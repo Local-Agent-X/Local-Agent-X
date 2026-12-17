@@ -1,7 +1,7 @@
 // One body for every proactive message to the owner on a chat channel
 // (telegram_send, whatsapp_send, discord_send, slack_send): the bridge must be
-// connected and have an owner, a named target must be one the user authorized,
-// the same text to the same target inside the window is skipped, and the text
+// connected and have an owner, a named target must be one the user authorized
+// (or one the owner names in their own chat turn), the same text to the same target inside the window is skipped, and the text
 // is formatted the way the channel's reply path formats it. Each channel's
 // definition says only how to reach its bridge and what to tell the user.
 
@@ -10,11 +10,12 @@ import type { ChannelType } from "../session/router.js";
 import type { MessagingChannelDefinition } from "../session/channel-registry.js";
 import { formatForChannel } from "../channel-formatter.js";
 import { recentlyDone, markDone, fingerprintOf, describeAge } from "./idempotency.js";
-import { sessionIdOf } from "../workspace/paths.js";
 import { readValidatedFile } from "../security/layer/index.js";
 import { resolveMediaPath } from "./shared/media-path.js";
 import { detectMime } from "./shared/image-binary-meta.js";
 import { VIDEO_EXTS } from "./shared/media-formats.js";
+import { callContextOf, sessionIdOf } from "../tool-execution/internal-args.js";
+import { whoAsked } from "../tool-execution/who-asked.js";
 
 // A scheduled job that retries shouldn't double-ping the user with the same text.
 const OWNER_SEND_WINDOW_MS = 60_000;
@@ -80,19 +81,38 @@ export function botTokenOwnerChat(bridge: BotTokenBridge | null): OwnerChat | nu
 
 const failure = (content: string): ToolResult => ({ content, isError: true });
 
+/**
+ * The call is in the owner's own chat turn: they sent the message it answers,
+ * nobody else (tool-execution/who-asked.ts). A target they name there is theirs
+ * to message, as it would be from their own phone. The Allowed list decides who
+ * may talk to and command the agent, which has nothing to do with whom the owner
+ * writes to (Peter, 2026-12-16: "I don't want to have to add someone's number to
+ * an allowed list to message them"). The send still passes the profile's
+ * external-comms rule (a card where it asks) and the private-content gate.
+ * A scheduled job, a worker, an API run and another sender's turn stay on the
+ * list: no one is there naming the person, and a page they read could.
+ */
+function ownersOwnTurn(args: Record<string, unknown>): boolean {
+  if (callContextOf(args) !== "local") return false;
+  const kind = whoAsked({ callContext: "local", sessionId: sessionIdOf(args) }).kind;
+  return kind === "you-clean" || kind === "you-read-outside";
+}
+
 /** The target(s) a call sends to, or why it may not. */
 function resolveTargets(channel: OwnerChatChannel, chat: OwnerChat, args: Record<string, unknown>): string[] | ToolResult {
   const norm = channel.normalize ?? ((id: string) => id);
   const requested = args[channel.target.arg] != null ? String(args[channel.target.arg]).trim() : "";
   if (!requested) return chat.owners;
-  // Confine sends to authorized targets only. A prompt-injected target must
-  // not be able to make the agent DM an arbitrary attacker-controlled chat;
-  // the egress kernel gate is the outer wall, this is the inner allowlist.
+  if (!norm(requested)) return failure(`${channel.target.arg} ${requested} is not a ${channel.target.noun}.`);
+  // Outside the owner's own turn, confine sends to authorized targets. A
+  // prompt-injected target must not be able to make an unattended run DM an
+  // arbitrary attacker-controlled chat; the egress kernel gate is the outer
+  // wall, this is the inner allowlist.
   const authorized = [...new Set(chat.authorized.map(norm).filter(Boolean))];
-  if (!authorized.includes(norm(requested))) {
+  if (!authorized.includes(norm(requested)) && !ownersOwnTurn(args)) {
     return failure(
-      `${channel.target.arg} ${requested} is not an authorized ${channel.target.noun}. ${channel.tool} can only ` +
-      `message ${channel.target.scope}: ${authorized.join(", ")}.`,
+      `${channel.target.arg} ${requested} is not an authorized ${channel.target.noun}. Outside the owner's own chat, ` +
+      `${channel.tool} can only message ${channel.target.scope}: ${authorized.join(", ")}. In their own chat the owner can name anyone.`,
     );
   }
   return [requested];
@@ -200,7 +220,10 @@ export function ownerChatSendTool(channel: OwnerChatChannel): ToolDefinition {
         text: { type: "string", description: `${channel.textHint} With a picture or video, this is its caption.` },
         image: { type: "string", description: "Optional. A picture on this computer to send (png, jpg, gif or webp; a path, or a chat image's /images/… or /uploads/… address), with the text as its caption. One picture per call." },
         video: { type: "string", description: `Optional, instead of image. A video on this computer to send (mp4, mov, webm, mkv, avi or m4v; a path or a chat video's /videos/… address), up to ${channel.maxVideoMb} MB on ${channel.app}, with the text as its caption.` },
-        [channel.target.arg]: { type: "string", description: channel.target.description },
+        [channel.target.arg]: {
+          type: "string",
+          description: `${channel.target.description} In the owner's own chat, any ${channel.target.noun} they name; anywhere else, only ${channel.target.scope}.`,
+        },
       },
       required: ["text"],
     },

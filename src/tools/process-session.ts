@@ -14,7 +14,7 @@ import { type ChildProcess } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { dirname, basename, resolve, sep } from "node:path";
 import { killProcessGroup, killProcessGroupSync } from "../process-tree-kill.js";
-import { evaluateShellCommand, registerTrackedShellSessions } from "../security/layer/index.js";
+import { evaluateShellCommand, registerTrackedShellSessions, type CommandedShell } from "../security/layer/index.js";
 import { getSandboxMode, getSandboxStatus } from "../sandbox/index.js";
 import { spawnCagedSync } from "./caged-spawn.js";
 import { registerOwnedProcess, unregisterOwnedProcess } from "./owned-listeners.js";
@@ -164,6 +164,9 @@ export function startSession(
   env?: Record<string, string>,
   callSessionId?: string,
   secrets?: { names: SecretEnv; resolved: ResolvedSecretEnv },
+  // A chat turn the owner commands (security/layer/commanded-shell.ts), the
+  // same answer the security layer gave this call before it reached here.
+  commanded?: CommandedShell,
 ): { session: ProcessSession } | { error: string } {
   // Same command vetting bash gets: denylist + metachar/obfuscation scan.
   // process_start spawns through /bin/bash -c (or powershell -Command), so an
@@ -174,7 +177,7 @@ export function startSession(
   // structural string heuristics stand down (docker reports confined but is
   // refused just after — the rules-skip is moot on that branch).
   const verdict = evaluateShellCommand(
-    command, undefined, undefined, undefined, undefined, getSandboxStatus().confined,
+    command, undefined, undefined, undefined, undefined, getSandboxStatus().confined, commanded,
   );
   if (!verdict.allowed) {
     return { error: `blocked by shell policy: ${verdict.reason}` };

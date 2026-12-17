@@ -2,7 +2,7 @@ import { readFileSync, writeFileSync, existsSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { USER_HINTS } from "./types.js";
-import { AGENT_DENIED_ENDPOINTS, agentDeniedRouteFor, endpointUnder } from "./rbac-agent-denials.js";
+import { AGENT_DENIED_ENDPOINTS, COMMANDED_DENIED_ENDPOINTS, agentDeniedRouteFor, endpointUnder } from "./rbac-agent-denials.js";
 import { selectTools } from "./tools/tool-kits.js";
 
 /**
@@ -106,13 +106,20 @@ function hashToken(token: string): string {
  * leave out the routes the agent would only be refused on. A refusal for the
  * agent names where in Settings the user can make the change instead.
  */
-export function checkEndpointAccess(role: Role, method: string, pathname: string): RBACDecision {
+export function checkEndpointAccess(role: Role, method: string, pathname: string, as: { commanded?: boolean } = {}): RBACDecision {
   const perms = ROLE_PERMISSIONS[role];
+  // A chat turn the owner is commanding under Agent in Command calls with the
+  // commanded-agent token, which opens the owner's own controls to it
+  // (rbac-agent-denials.ts `commanded`); the agent's leash stays closed.
+  const deniedEndpoints = role === "agent" && as.commanded ? COMMANDED_DENIED_ENDPOINTS : perms.deniedEndpoints;
 
-  if (perms.deniedEndpoints.some((denied) => endpointUnder(denied, pathname))) {
+  if (deniedEndpoints.some((denied) => endpointUnder(denied, pathname))) {
     const route = role === "agent" ? agentDeniedRouteFor(pathname) : undefined;
     if (route?.tool) {
       return { allowed: false, role, reason: `Role "agent" cannot send through ${pathname}: use the ${route.tool} tool, which checks who the message goes to.`, userHint: USER_HINTS.policy };
+    }
+    if (route?.commanded === "open") {
+      return { allowed: false, role, reason: `Role "agent" can reach ${pathname} only in a chat turn the owner is commanding with Agent in Command on; otherwise the user does it in ${route.place}.`, userHint: `That's yours to do, in ${route.place}, or ask for it in your chat with Agent in Command on.` };
     }
     return route?.place
       ? { allowed: false, role, reason: `Role "agent" cannot access ${pathname}: only the user can, in ${route.place}.`, userHint: `That's yours to change, in ${route.place}.` }
@@ -136,6 +143,11 @@ export class RBACManager {
   // Ephemeral per-process entry for the in-process agent self-call principal.
   // Deliberately kept OUT of `this.tokens` so it is never persisted by save().
   private internalAgentEntry: TokenEntry;
+  // The same principal for a chat turn the owner commands under Agent in
+  // Command (checkEndpointAccess `commanded`). Ephemeral too, and never handed
+  // to an execution worker: a worker's run is never such a turn.
+  private commandedAgentToken: string;
+  private commandedAgentEntry: TokenEntry;
 
   constructor(dataDir: string, operatorToken: string) {
     mkdirSync(dataDir, { recursive: true, mode: 0o700 });
@@ -187,6 +199,15 @@ export class RBACManager {
       tokenHash: hashToken(token),
       createdAt: Date.now(),
     };
+    const commanded = randomBytes(32).toString("hex");
+    this.commandedAgentToken = commanded;
+    this.commandedAgentEntry = {
+      id: "commanded-agent",
+      name: "In-process agent self-call, in a turn the owner commands",
+      role: "agent",
+      tokenHash: hashToken(commanded),
+      createdAt: Date.now(),
+    };
   }
 
   private load(): void {
@@ -220,12 +241,12 @@ export class RBACManager {
 
     const incomingHash = hashToken(bearerToken);
 
-    // Ephemeral in-process agent token: timing-safe match, never persisted.
-    {
+    // Ephemeral in-process agent tokens: timing-safe match, never persisted.
+    for (const ephemeral of [this.internalAgentEntry, this.commandedAgentEntry]) {
       const a = Buffer.from(incomingHash);
-      const b = Buffer.from(this.internalAgentEntry.tokenHash);
+      const b = Buffer.from(ephemeral.tokenHash);
       if (a.length === b.length && timingSafeEqual(a, b)) {
-        return { valid: true, entry: this.internalAgentEntry };
+        return { valid: true, entry: ephemeral };
       }
     }
 
@@ -248,9 +269,10 @@ export class RBACManager {
     return { valid: false };
   }
 
-  /** Check if a role is allowed to access an API endpoint */
-  checkEndpoint(role: Role, method: string, pathname: string): RBACDecision {
-    return checkEndpointAccess(role, method, pathname);
+  /** Check if a role is allowed to access an API endpoint. `entry` is the
+   *  authenticated token's, which says whether it is the commanded-agent one. */
+  checkEndpoint(role: Role, method: string, pathname: string, entry?: TokenEntry): RBACDecision {
+    return checkEndpointAccess(role, method, pathname, { commanded: entry === this.commandedAgentEntry });
   }
 
   /** Check if a role is allowed to use a specific tool */
@@ -302,6 +324,11 @@ export class RBACManager {
   /** Raw per-process internal agent token (for wiring into the agent's self-calls). */
   getInternalAgentToken(): string {
     return this.internalAgentToken;
+  }
+
+  /** Raw per-process token for a commanded turn's self-calls (this process only). */
+  getCommandedAgentToken(): string {
+    return this.commandedAgentToken;
   }
 
   /** Rotate the operator token in place. Re-hashes the operator-default entry
@@ -386,4 +413,15 @@ export function setInternalAgentToken(t: string | null): void {
 }
 export function getInternalAgentToken(): string | null {
   return _internalAgentToken;
+}
+
+// The commanded-agent token, set at server boot only. An execution worker
+// never gets it (process-execution-backend.ts hands over the agent token
+// alone), so a worker's self-calls are the agent's whatever they claim.
+let _commandedAgentToken: string | null = null;
+export function setCommandedAgentToken(t: string | null): void {
+  _commandedAgentToken = t;
+}
+export function getCommandedAgentToken(): string | null {
+  return _commandedAgentToken;
 }

@@ -10,10 +10,24 @@
  * another route: `place` is where in Settings the user makes the change
  * themselves; `tool` is the agent's own tool for the same action, which carries
  * the checks the route skips.
+ *
+ * A route marked `commanded` opens to a chat turn the owner is commanding under
+ * Agent in Command (autonomy/agent-in-command.ts `commandedTurn`), as it would
+ * to the owner at a terminal (Peter, 2026-12-15: "my main agent should be as
+ * free as you when I'm commanding it but not other workers"). Such a turn's
+ * self-calls carry the server's commanded-agent token (rbac.ts); every other
+ * run's carry the agent token, and stay refused. Only the owner's own controls
+ * open this way. The agent's own leash stays closed even then (security, tool
+ * policy, session presets, the sandbox, autonomy, rollback, the MCP bridge, who
+ * reaches this agent), because it outlasts the turn: a change made while the
+ * owner watched would loosen every unattended run after it. So do secrets,
+ * egress grants, the audit trail, sync's destination and the raw send routes:
+ * a send goes through the send tools, which in the owner's own turn may name
+ * anyone (tools/owner-chat-send.ts).
  */
 export type AgentDeniedRoute =
-  | { prefix: string; place: string; tool?: undefined }
-  | { prefix: string; tool: string; place?: undefined };
+  | { prefix: string; place: string; tool?: undefined; commanded?: "open" }
+  | { prefix: string; tool: string; place?: undefined; commanded?: undefined };
 
 export const AGENT_DENIED_ROUTES: readonly AgentDeniedRoute[] = [
   // Deny every sensitive sink reachable over HTTP. Benign self-calls
@@ -67,15 +81,20 @@ export const AGENT_DENIED_ROUTES: readonly AgentDeniedRoute[] = [
   // unconfined host); POST /api/sandbox/windows-cage removes the Windows
   // fence; POST /api/autonomy/profile raises how much the agent may do without
   // asking; POST /api/rollback/undo copies backups over their originals
-  // without passing the file-access gate. /api/voices/setup installs and
-  // starts the voice sidecars: host processes outside the cage, run from
-  // install scripts and venvs on disk that the file tools can reach. The reads
-  // go with the writes because the agent needs none of them; its sandbox state
-  // and autonomy profile are on /api/system-status.
+  // without passing the file-access gate. The reads go with the writes because
+  // the agent needs none of them; its sandbox state and autonomy profile are on
+  // /api/system-status.
   { prefix: "/api/sandbox", place: "Settings → Security → Bash Sandbox" },
   { prefix: "/api/autonomy", place: "Settings → Security → Autonomy" },
   { prefix: "/api/rollback", place: "Settings → Security → Rollback" },
-  { prefix: "/api/voices/setup", place: "Settings → Media → Voice System" },
+  // /api/voices/setup installs, repairs, starts and stops the voice sidecars:
+  // host processes outside the cage, run from install scripts and venvs on
+  // disk. A write to those needs the owner's card (security/layer/
+  // lax-data-catalog.ts), and the app's own scripts can't be written at all, so
+  // a turn the owner commands may run them as the owner would from Settings;
+  // an unattended run may not. Its engines are the app's own processes, which
+  // its orphan sweep spares (voice-setup/process-control.ts).
+  { prefix: "/api/voices/setup", place: "Settings → Media → Voice System", commanded: "open" },
 
   // POST /api/mcp/servers adds a server that runs any command on this
   // computer, with no card; the agent's own path is the mcp_add_server tool,
@@ -111,6 +130,8 @@ export const AGENT_DENIED_ROUTES: readonly AgentDeniedRoute[] = [
 ];
 
 export const AGENT_DENIED_ENDPOINTS: readonly string[] = AGENT_DENIED_ROUTES.map((r) => r.prefix);
+/** What a turn the owner commands is still refused: every route not marked open to it. */
+export const COMMANDED_DENIED_ENDPOINTS: readonly string[] = AGENT_DENIED_ROUTES.filter((r) => r.commanded !== "open").map((r) => r.prefix);
 
 /** Whether `pathname` is `prefix` itself or a path under it. */
 export function endpointUnder(prefix: string, pathname: string): boolean {

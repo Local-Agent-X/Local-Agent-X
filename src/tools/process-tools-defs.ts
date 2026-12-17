@@ -24,6 +24,8 @@ import { reclaimPort } from "./dev-server-readiness.js";
 import { pidsOnPortAsync } from "./port-holders.js";
 import { ok, err, running } from "./result-helpers.js";
 import { sessionIdOf } from "../workspace/paths.js";
+import { callContextOf } from "../tool-execution/internal-args.js";
+import { commandedShellFor } from "../security/layer/index.js";
 import {
   SESSIONS,
   gcSessions,
@@ -35,6 +37,9 @@ import {
 import { forgetKeptProcess, listKeptProcesses } from "./kept-processes.js";
 import { sleep } from "../util/time.js";
 import { resolveSecretEnv, secretEnvOf, type ResolvedSecretEnv, type SecretEnv } from "./shell-secret-env.js";
+
+/** The commanded shell for this call's own turn (security/layer/commanded-shell.ts). */
+const commandedShellOf = (args: Record<string, unknown>) => commandedShellFor({ sessionId: sessionIdOf(args), callContext: callContextOf(args) });
 
 const SECRET_ENV_PARAM = {
   type: "object",
@@ -96,7 +101,7 @@ export const processStartTool: ToolDefinition = {
       return err(`process_start: ${(e as Error).message}`);
     }
     if (signal?.aborted) return err("process_start: aborted before the command started.");
-    const res = startSession(command, cwd, env, sessionIdOf(args), secrets);
+    const res = startSession(command, cwd, env, sessionIdOf(args), secrets, commandedShellOf(args));
     if ("error" in res) return err(`process_start: spawn failed: ${res.error}`);
     const { session } = res;
     const kept = args.keep_running === true ? keepSession(session) : undefined;
@@ -283,7 +288,7 @@ export const processRestartTool: ToolDefinition = {
       }
     }
 
-    const res = startSession(command, cwd, env, sessionIdOf(args), secrets);
+    const res = startSession(command, cwd, env, sessionIdOf(args), secrets, commandedShellOf(args));
     if ("error" in res) return err(`process_restart: spawn failed: ${res.error}`);
     const { session } = res;
     const keep = args.keep_running === true || (keepKey !== undefined && args.keep_running !== false);

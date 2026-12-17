@@ -15,6 +15,7 @@ import { detectControlFileMutation, detectLockedBaselineMutation, detectProtecte
 import { positionsWithCwd, shellDeletes } from "./shell-delete-targets.js";
 import { searchPatternOperand } from "./search-pattern-operand.js";
 import { DOS_SWITCH, dosSwitchBlockReason } from "./dos-switch.js";
+import type { CommandedShell } from "./commanded-shell.js";
 
 // ── Best-effort shell file-access confinement (defense in depth) ──
 //
@@ -58,6 +59,9 @@ export interface ShellPathGuardCtx {
   sandboxConfined?: boolean;
   allowedPathCheck: (realPath: string, sessionId?: string) => boolean;
   sessionId?: string;
+  // A chat turn the owner is commanding (commanded-shell.ts). The path checks
+  // below ignore it: LAX's engine and control files stay out of every turn's reach.
+  commanded?: CommandedShell;
 }
 
 // Device sinks that are always fine as a target, both platforms — a redirect to
@@ -229,7 +233,7 @@ export function evaluateShellCommandAndPaths(command: string, ctx: ShellPathGuar
   // tree. Unset policy → "refuse" (fail safe). This is the canonical seam; the
   // redundant secondary scan in process-session runs AFTER it. ctx.sandboxConfined
   // rides through so the structural heuristics stand down under a confined backend.
-  const cmdDecision = evaluateShellCommand(command, ctx.inlineEvalPolicy ?? "refuse", ctx.workspace, ctx.fileAccessMode, undefined, ctx.sandboxConfined);
+  const cmdDecision = evaluateShellCommand(command, ctx.inlineEvalPolicy ?? "refuse", ctx.workspace, ctx.fileAccessMode, undefined, ctx.sandboxConfined, ctx.commanded);
   if (!cmdDecision.allowed) return redirectOrTargetRefusal(command, cmdDecision, ctx);
   // ALWAYS-ON (mode-independent) self-brick guard: refuse a shell command that
   // would DELETE or OVERWRITE the platform's own protected engine source. The

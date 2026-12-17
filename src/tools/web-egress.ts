@@ -1,6 +1,6 @@
 import { Agent, fetch as undiciFetch, Response, type FormData } from "undici";
 import type { RequestInit as UndiciRequestInit, Response as UndiciResponse } from "undici";
-import { getInternalAgentToken } from "../rbac.js";
+import { getCommandedAgentToken, getInternalAgentToken } from "../rbac.js";
 import { USER_HINTS, type BlockAction, type ToolResult } from "../types.js";
 import { resolveAndPinHost, evaluateEgressForUrl, currentEgressAllowlist } from "../security/layer/index.js";
 import { canonicalizeHost, isLanAddress, isLocalNetworkName, isLoopbackHost, loopbackPinFor } from "../security/layer/ip-classification.js";
@@ -176,10 +176,14 @@ export async function reachesOwnServer(url: string): Promise<boolean> {
  *  bootstrap). A process that has none sends no credential at all and the
  *  server refuses the call — never the operator token, which would let the
  *  model inside that process reach declassify, the tool policy and the
- *  sandbox switches the agent role is denied. */
-export async function selfCallAuthHeader(url: string): Promise<Record<string, string> | null> {
+ *  sandbox switches the agent role is denied. A call from a chat turn the
+ *  owner commands (autonomy/agent-in-command.ts `commandedTurn`, judged by the
+ *  caller) carries the commanded-agent token instead, the same role with the
+ *  owner's own controls open (rbac-agent-denials.ts); a process that has none,
+ *  an execution worker, sends the agent token. */
+export async function selfCallAuthHeader(url: string, as: { commanded?: boolean } = {}): Promise<Record<string, string> | null> {
   if (!(await reachesOwnServer(url))) return null;
-  const token = getInternalAgentToken();
+  const token = (as.commanded ? getCommandedAgentToken() : null) ?? getInternalAgentToken();
   return token ? { Authorization: `Bearer ${token}` } : null;
 }
 

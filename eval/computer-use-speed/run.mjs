@@ -216,7 +216,24 @@ const taskNames = arg("tasks", "all") === "all" ? Object.keys(TASKS) : arg("task
 const reps = Number(arg("reps", "1"));
 const outDir = join(here, "results", new Date().toISOString().replace(/[:.]/g, "-"));
 mkdirSync(outDir, { recursive: true });
+
+// A local model stays in GPU memory for Ollama's keep-alive after the run.
+// qwen4 holds ~23 GB of a 32 GB card: with it loaded, a restart of the owner's
+// desktop app had no video memory left and drew a black window (2026-12-17).
+// So the run unloads every local model it used when it ends, and on Ctrl+C.
+async function unloadLocalModels() {
+  const models = [...new Set(targets.map((t) => TARGETS[t]).filter((x) => x.provider === "local").map((x) => x.model))];
+  for (const model of models) {
+    try {
+      await fetch("http://127.0.0.1:11434/api/generate", { method: "POST", body: JSON.stringify({ model, keep_alive: 0 }) });
+      console.log(`unloaded ${model}`);
+    } catch (e) { console.log(`could not unload ${model}: ${e.message}`); }
+  }
+}
+for (const sig of ["SIGINT", "SIGTERM"]) process.on(sig, () => { void unloadLocalModels().finally(() => process.exit(130)); });
+
 const all = [];
+try {
 for (let rep = 1; rep <= reps; rep++) {
   for (const taskName of taskNames) {
     for (const t of targets) {
@@ -228,6 +245,9 @@ for (let rep = 1; rep <= reps; rep++) {
   }
 }
 console.log(`results: ${join(outDir, "results.json")}`);
+} finally {
+  await unloadLocalModels();
+}
 // The isolated-server helpers leave handles open (the parent-death watchdog
 // pipe); without this the run printed its results and never exited.
 process.exit(0);

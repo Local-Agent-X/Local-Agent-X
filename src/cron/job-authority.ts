@@ -16,6 +16,7 @@
  */
 import type { CronJob } from "./cron-service-types.js";
 import { samePlan } from "./job-secret-plan.js";
+import { agentToolLimitRefusal } from "./job-tool-limit.js";
 
 /** The fields that decide what a mission does when it runs. */
 export const MISSION_CONTENT_FIELDS = ["prompt", "provider", "model"] as const;
@@ -68,7 +69,7 @@ export function agentMissionRefusal(changes: Record<string, unknown>, job: CronJ
   if (job && held.length > 0 && changesMissionContent(job, changes)) {
     return `Mission "${job.name}" runs with ${held.join(" and ")}, which the user granted for what it does now. Only the user can change its prompt or model, on the Missions page.`;
   }
-  return null;
+  return agentToolLimitRefusal(changes, job);
 }
 
 /**

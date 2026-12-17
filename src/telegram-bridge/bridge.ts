@@ -3,7 +3,7 @@ import { buildMessagingSessionId } from "../session/channel-registry.js";
 import { sanitizeChatIds } from "./allowed-chats.js";
 import { CLAIMED_REPLY, OwnerLock } from "../messaging-bridge/owner-lock.js";
 import { runDmTurn } from "../messaging-bridge/dm-turn.js";
-import { backoffDelay, isNetworkFailure, type BotStatus, type ConnectResult } from "../messaging-bridge/connection.js";
+import { backoffDelay, isNetworkFailure, type BotStatus, type BotConnectResult } from "../messaging-bridge/connection.js";
 
 import { apiCall, sendMessage, sendVoice, sendPhoto, sendVideo } from "./api.js";
 import { describeNonTextMessage, dispatchReply, transcribeInboundVoice } from "./inbound.js";
@@ -41,7 +41,7 @@ export class TelegramBridge {
   }
 
   /** Connect: validate token via getMe, start long polling */
-  async connect(): Promise<ConnectResult> {
+  async connect(): Promise<BotConnectResult> {
     // Always stop any existing poll before (re)connecting — prevents duplicate pollers
     this.stopPolling();
 

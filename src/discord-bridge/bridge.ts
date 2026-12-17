@@ -7,7 +7,7 @@ import { buildMessagingSessionId } from "../session/channel-registry.js";
 import { transcribeOggBuffer } from "../bridge-voice/index.js";
 import { CLAIMED_REPLY, OwnerLock } from "../messaging-bridge/owner-lock.js";
 import { runDmTurn, sendTextInParts, type InboundHandler } from "../messaging-bridge/dm-turn.js";
-import { MAX_INBOUND_CHARS, isNetworkFailure, type BotStatus, type ConnectionState, type ConnectResult } from "../messaging-bridge/connection.js";
+import { MAX_INBOUND_CHARS, isNetworkFailure, type BotStatus, type ConnectionState, type BotConnectResult } from "../messaging-bridge/connection.js";
 import { describeFailedFile, describeInboundFile, saveInboundUpload } from "../messaging-bridge/inbound-file.js";
 import {
   DISCORD_MESSAGE_LIMIT, DiscordApiError, downloadAttachment, getApplicationId, getBotUser, discordLog, isInAnyServer, openDmChannel,
@@ -59,7 +59,7 @@ export class DiscordBridge {
   }
 
   /** Check the token, then open the gateway and wait for it to sign in. */
-  async connect(): Promise<ConnectResult> {
+  async connect(): Promise<BotConnectResult> {
     this.disconnect();
     const token = this.config.getToken();
     if (!token) return this.fail("No DISCORD_BOT_TOKEN saved. Create a bot in the Discord Developer Portal and paste its token.");
@@ -180,7 +180,7 @@ export class DiscordBridge {
     return this.bot ? (this.bot.global_name || this.bot.username) : null;
   }
 
-  private fail(message: string, retryable = false): ConnectResult {
+  private fail(message: string, retryable = false): BotConnectResult {
     this.gateway?.stop();
     this.gateway = null;
     this.state = "error";

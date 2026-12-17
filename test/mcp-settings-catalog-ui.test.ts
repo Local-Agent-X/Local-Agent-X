@@ -303,6 +303,42 @@ describe("adding a remote server by its address", () => {
     expect(JSON.stringify(posted[0])).not.toContain(TOKEN);
   });
 
+  it("sends an OAuth client ID, and a client secret only as the name it is saved under", async () => {
+    const { window, posted, input } = await setup({ secrets: [] });
+    window.eval("setMcpAddMode('remote')");
+    input("mcp-new-name", "docs");
+    input("mcp-new-url", "https://mcp.example.com/mcp");
+    input("mcp-new-client-id", "lax-desktop");
+    input("mcp-new-client-secret", TOKEN);
+    await (window.eval("addMcpServer()") as Promise<void>);
+    expect(posted.slice(0, 2)).toEqual([
+      { path: "/api/mcp/servers", body: { name: "docs", url: "https://mcp.example.com/mcp", transport: "auto", auth: { type: "oauth", clientId: "lax-desktop", clientSecretRef: "MCP_DOCS_CLIENT_SECRET" } } },
+      { path: "/api/secrets", body: { name: "MCP_DOCS_CLIENT_SECRET", value: TOKEN, url: "https://mcp.example.com/mcp" } },
+    ]);
+    expect(JSON.stringify(posted[0])).not.toContain(TOKEN);
+    expect(isAppHeldSecretName("MCP_DOCS_CLIENT_SECRET")).toBe(false);
+  });
+
+  it("refuses a client secret with no client ID, or one whose vault name is taken", async () => {
+    const lone = await setup({ secrets: [] });
+    lone.window.eval("setMcpAddMode('remote')");
+    lone.input("mcp-new-name", "docs");
+    lone.input("mcp-new-url", "https://mcp.example.com/mcp");
+    lone.input("mcp-new-client-secret", TOKEN);
+    await (lone.window.eval("addMcpServer()") as Promise<void>);
+    const taken = await setup({ secrets: ["MCP_DOCS_CLIENT_SECRET"] });
+    taken.window.eval("setMcpAddMode('remote')");
+    taken.input("mcp-new-name", "docs");
+    taken.input("mcp-new-url", "https://mcp.example.com/mcp");
+    taken.input("mcp-new-client-id", "lax-desktop");
+    taken.input("mcp-new-client-secret", TOKEN);
+    await (taken.window.eval("addMcpServer()") as Promise<void>);
+    const alert = (s: typeof lone) => (s.window as unknown as { alert: ReturnType<typeof vi.fn> }).alert;
+    expect(alert(lone)).toHaveBeenLastCalledWith("A client secret goes with a client ID: give the ID too.");
+    expect(alert(taken)).toHaveBeenLastCalledWith(expect.stringContaining("MCP_DOCS_CLIENT_SECRET is already saved"));
+    expect([...lone.posted, ...taken.posted]).toEqual([]);
+  });
+
   /** The remote form filled in: a picked saved secret and a new one, against the faked vault. */
   async function remoteForm(faked: Faked, url: string) {
     const s = await setup(faked);

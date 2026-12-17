@@ -1,10 +1,11 @@
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
-import { mkdtempSync, rmSync, mkdirSync } from "node:fs";
+import { mkdtempSync, rmSync, mkdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { MemoryIndex } from "../index.js";
 import { authorizeTestFactMutations } from "../test-promotion.test-helper.js";
 import { createChangesTool, createUndoTool } from "./changes.js";
+import { PROFILE_SOURCES_FILE } from "../profile-sources.js";
 
 let tempDir: string;
 let memory: MemoryIndex;
@@ -41,5 +42,24 @@ describe("memory_changes and memory_undo", () => {
     expect(undone.isError).toBeUndefined();
     expect(undone.content).toContain("current again");
     expect(memory.recallByEntity("reta").map((f) => f.id)).toContain(id);
+  });
+});
+
+describe("memory_changes on a profile line", () => {
+  it("says which chat set a profile field and what that chat had read", async () => {
+    writeFileSync(join(memory.getMemoryDir(), PROFILE_SOURCES_FILE), JSON.stringify({
+      at: Date.parse("2026-12-10T15:00:00Z"), file: "USER.md", field: "Name", value: "Kaleb Joseph Arnold",
+      writer: "eot", sessionId: "chat-abc", readFrom: ["email_read"],
+    }) + "\n");
+    const out = (await createChangesTool(memory).execute({ query: "Joseph" })).content;
+    expect(out).toContain('USER.md "Name: Kaleb Joseph Arnold"');
+    expect(out).toContain("background pass after a chat turn");
+    expect(out).toContain("chat chat-abc");
+    expect(out).toContain("had read email_read");
+  });
+
+  it("says a profile line older than the record has no source on file", async () => {
+    const out = (await createChangesTool(memory).execute({ query: "nobody here" })).content;
+    expect(out).toContain("have no record of where they came from");
   });
 });

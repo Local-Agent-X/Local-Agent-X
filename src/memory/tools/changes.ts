@@ -9,6 +9,7 @@ import type { FactEvent } from "../fact-events.js";
 import { localDate } from "../retrieval-format.js";
 import { sessionIdOf } from "../../tool-execution/internal-args.js";
 import { actsWithoutUser } from "../synthetic-sessions.js";
+import { describeProfileSource, profileSourcesMatching } from "../profile-sources.js";
 
 const ASKED_TO_UNDO = /\b(undo|undid|restore|revert|bring (?:it |that |them )?back|put (?:it |that |them )?back|change (?:it |that )?back)\b/i;
 
@@ -29,6 +30,8 @@ export function createChangesTool(memory: MemoryIndex) {
       "each one's number, what happened (changed, retired, brought back, removed), who did it (the agent in a chat, background " +
       "extraction or cleanup, sync, the user) and why. With `fact_id` it gives one memory's whole history. " +
       "Use it when the user asks what happened to something you remembered, or says a memory is wrong or missing. " +
+      "With `query` it also says where a profile line (their name, yours, a preference in USER.md or IDENTITY.md) came " +
+      "from: which chat set it, by what, and what that chat had read (an email, a site), so ask it when the user asks how you know something about them. " +
       "To reverse a change, call memory_undo with its number.",
     parameters: {
       type: "object",
@@ -42,8 +45,12 @@ export function createChangesTool(memory: MemoryIndex) {
       const factId = args.fact_id != null ? Number(args.fact_id) : undefined;
       if (!query && factId === undefined) return { content: "give query or fact_id", isError: true };
       const events = memory.memoryChanges(factId !== undefined ? { factId, limit: 40 } : { contains: query, limit: 25 });
-      if (events.length === 0) return { content: factId !== undefined ? `no changes recorded for memory #${factId}` : `no changes recorded to memories matching "${query}"` };
-      return { content: events.map(line).join("\n") };
+      const profile = query ? profileSourcesMatching(memory.getMemoryDir(), query).map((r) => describeProfileSource(r, localDate)) : [];
+      if (events.length === 0 && profile.length === 0) {
+        return { content: factId !== undefined ? `no changes recorded for memory #${factId}` : `no changes recorded to memories or profile lines matching "${query}" (profile lines written before 2026-12-17 have no record of where they came from)` };
+      }
+      const sections = [events.map(line).join("\n"), profile.length ? `Where profile lines came from, newest first:\n${profile.join("\n")}` : ""];
+      return { content: sections.filter(Boolean).join("\n\n") };
     },
   };
 }

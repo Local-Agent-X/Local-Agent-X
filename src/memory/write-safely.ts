@@ -28,6 +28,7 @@ import { redact } from "../security/secrets/index.js";
 import { createLogger } from "../logger.js";
 import { atomicWriteFileSync } from "./utils.js";
 import { PERSONALITY_FILES } from "./personality.js";
+import { noteProfileSources } from "./profile-sources.js";
 import { newConductRule } from "./conduct-rule.js";
 import type { MemoryIndex } from "./index-core.js";
 import {
@@ -147,7 +148,8 @@ export function writeMemorySafely(params: MemoryWriteParams): void {
   // PERSONALITY_FILES at call time (not module load) — write-safely and
   // personality import each other, so the binding is only safe to touch once
   // both modules have finished evaluating.
-  if (Object.values(PERSONALITY_FILES).includes(basename(params.target)) && sanitized.length > MAX_PROFILE_CHARS) {
+  const isProfile = Object.values(PERSONALITY_FILES).includes(basename(params.target));
+  if (isProfile && sanitized.length > MAX_PROFILE_CHARS) {
     throw new MemoryWriteBlocked({
       reason: `${basename(params.target)} would be ${sanitized.length}/${MAX_PROFILE_CHARS} chars — consolidate it before adding more`,
       injectionScore: 0,
@@ -156,8 +158,11 @@ export function writeMemorySafely(params: MemoryWriteParams): void {
     });
   }
 
+  // A profile line keeps where it came from (profile-sources.ts).
+  const before = isProfile && existsSync(params.target) ? readFileSync(params.target, "utf-8") : "";
   snapshotBeforeOverwrite(params.target, sanitized);
   atomicWriteFileSync(params.target, sanitized);
+  if (isProfile) noteProfileSources({ target: params.target, before, after: sanitized, writer: params.source, promotion: params.promotion });
   noteWrite(params.source);
 }
 

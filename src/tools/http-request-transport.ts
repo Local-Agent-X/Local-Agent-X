@@ -4,6 +4,7 @@
 import { isCredentialHeader, BROWSER_USER_AGENT, reachesOwnServer, selfCallAuthHeader } from "./web-egress.js";
 import { declaredHeadersFor } from "../integrations/declared-headers.js";
 import { commandedTurn, type WorkRef } from "../autonomy/agent-in-command.js";
+import { declaredHeadersFor } from "../integrations/declared-headers.js";
 
 export interface StartingHeaders {
   /** The headers sent before the model's own are added (with secrets resolved). */

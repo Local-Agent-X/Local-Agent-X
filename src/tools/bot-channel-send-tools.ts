@@ -26,7 +26,7 @@ export const discordSend: ToolDefinition = ownerChatSendTool({
   target: {
     arg: "user_id",
     noun: "user",
-    description: "Optional. The Discord user ID of an authorized user. Defaults to the bot's owner.",
+    description: "Optional. The Discord user ID to send to. Defaults to the bot's owner.",
     scope: "the bot's owner",
   },
   notSetUp: "Discord is not set up. Save a bot token and connect the bot (Settings → Communication → Discord Bot) first.",
@@ -44,7 +44,7 @@ export const slackSend: ToolDefinition = ownerChatSendTool({
   target: {
     arg: "user_id",
     noun: "user",
-    description: "Optional. The Slack member ID (U...) of an authorized user. Defaults to the app's owner.",
+    description: "Optional. The Slack member ID (U...) to send to. Defaults to the app's owner.",
     scope: "the app's owner",
   },
   notSetUp: "Slack is not set up. Save the bot and app tokens and connect the app (Settings → Communication → Slack App) first.",

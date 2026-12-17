@@ -21,7 +21,9 @@
  * policy, session presets, the sandbox, autonomy, rollback, the MCP bridge, who
  * reaches this agent), because it outlasts the turn: a change made while the
  * owner watched would loosen every unattended run after it. So do secrets,
- * egress grants, the audit trail, sync's destination and sends as the user.
+ * egress grants, the audit trail, sync's destination and the raw send routes:
+ * a send goes through the send tools, which in the owner's own turn may name
+ * anyone (tools/owner-chat-send.ts).
  */
 export type AgentDeniedRoute =
   | { prefix: string; place: string; tool?: undefined; commanded?: "open" }

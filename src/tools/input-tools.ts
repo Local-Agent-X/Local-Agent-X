@@ -156,8 +156,9 @@ const pressTool: ToolDefinition = {
   name: "computer_press",
   description:
     "Press one or more keys together as a chord (e.g. [\"cmd\",\"s\"] to save, [\"cmd\",\"space\"] for Spotlight, " +
-    "[\"enter\"], [\"tab\"], [\"cmd\",\"shift\",\"t\"]). On Windows use \"ctrl\" where macOS uses \"cmd\". For repeated " +
-    "taps call press multiple times. Valid keys: letters, digits, f1-f12, cmd/ctrl/alt/shift, enter, tab, esc, " +
+    "[\"enter\"], [\"tab\"], [\"cmd\",\"shift\",\"t\"]). On Windows use \"ctrl\" where macOS uses \"cmd\", and \"win\" " +
+    "for the Windows key ([\"win\",\"r\"] opens Run). For repeated " +
+    "taps call press multiple times. Valid keys: letters, digits, f1-f12, ctrl/alt/shift, cmd (macOS), win (Windows), enter, tab, esc, " +
     "space, backspace, delete, arrows, home, end, pageup, pagedown.",
   parameters: {
     type: "object",

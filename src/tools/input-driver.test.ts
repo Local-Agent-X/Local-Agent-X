@@ -42,7 +42,7 @@ vi.mock("@nut-tree-fork/nut-js", () => ({
 const listMonitors = vi.fn();
 vi.mock("../screen-capture.js", () => ({ listMonitors: () => listMonitors() }));
 
-import { pressKeys, getScreenGeometry, InputUnsupportedError } from "./input-driver.js";
+import { pressKeys, getScreenGeometry, InputUnsupportedError, osKeyMember } from "./input-driver.js";
 
 const onWindows = process.platform === "win32";
 const onDarwin = process.platform === "darwin";
@@ -129,5 +129,28 @@ describe.skipIf(supported)("unsupported OS refuses computer control", () => {
 
   it("getScreenGeometry throws InputUnsupportedError", async () => {
     await expect(getScreenGeometry()).rejects.toThrow(InputUnsupportedError);
+  });
+});
+
+// The Windows key: every OS-key name mapped to nut.js's LeftCmd (the Mac's
+// Command key), which the Windows input library rejects, so a model pressing
+// win+r got "Invalid key code" five times and the run stopped (2026-12-17).
+describe("osKeyMember", () => {
+  it("on Windows, win/windows/super/meta are the Windows key", () => {
+    for (const name of ["win", "windows", "super", "meta"]) expect(osKeyMember(name, "win32")).toBe("LeftWin");
+  });
+
+  it("on Windows, cmd is refused with what to press instead", () => {
+    expect(() => osKeyMember("cmd", "win32")).toThrow(/"ctrl".*"win"/s);
+    expect(() => osKeyMember("command", "win32")).toThrow(/macOS Command key/);
+  });
+
+  it("on macOS, every OS-key name is Command", () => {
+    for (const name of ["cmd", "command", "win", "windows", "super", "meta"]) expect(osKeyMember(name, "darwin")).toBe("LeftCmd");
+  });
+
+  it("is undefined for a key that is not an OS key", () => {
+    expect(osKeyMember("ctrl", "win32")).toBeUndefined();
+    expect(osKeyMember("a", "darwin")).toBeUndefined();
   });
 });

@@ -316,7 +316,6 @@ async function releaseAll(kb: { releaseKey: (...k: number[]) => Promise<unknown>
 // digits (0-9) are resolved dynamically below, so only named/aliased keys live
 // here. Aliases (cmd/win/option/esc/…) map the words a model naturally emits.
 const KEY_ALIASES: Record<string, string> = {
-  cmd: "LeftCmd", command: "LeftCmd", meta: "LeftCmd", super: "LeftCmd", win: "LeftCmd", windows: "LeftCmd",
   ctrl: "LeftControl", control: "LeftControl",
   alt: "LeftAlt", option: "LeftAlt", opt: "LeftAlt",
   shift: "LeftShift",
@@ -331,10 +330,37 @@ const KEY_ALIASES: Record<string, string> = {
   leftbracket: "LeftBracket", rightbracket: "RightBracket", backslash: "Backslash",
 };
 
+const OS_KEY_NAMES = new Set(["win", "windows", "super", "meta"]);
+const COMMAND_KEY_NAMES = new Set(["cmd", "command"]);
+
+/**
+ * The operating-system key a name means on this platform. nut.js has a
+ * separate key for each (LeftCmd is the Mac's Command, LeftWin the Windows
+ * key), and the Windows input library rejects LeftCmd: every name used to
+ * map to LeftCmd, so on Windows "win" failed with "Invalid key code" and a
+ * model that wanted the Start menu or Run dialog had no way to press it
+ * (2026-12-17). "cmd" on Windows is refused with what to use instead rather
+ * than guessed at: a Mac shortcut wants ctrl, a model naming the key wants win.
+ * Undefined for a name that is not an OS key.
+ */
+export function osKeyMember(lower: string, platform: NodeJS.Platform): string | undefined {
+  if (platform === "darwin") return OS_KEY_NAMES.has(lower) || COMMAND_KEY_NAMES.has(lower) ? "LeftCmd" : undefined;
+  if (COMMAND_KEY_NAMES.has(lower)) {
+    throw new Error(
+      `"${lower}" is the macOS Command key, which this Windows machine does not have. ` +
+      `For a shortcut use "ctrl" (ctrl+s saves, ctrl+c copies); for the Windows key use "win" (win+r opens Run).`,
+    );
+  }
+  return OS_KEY_NAMES.has(lower) ? "LeftWin" : undefined;
+}
+
 function resolveKey(mod: typeof import("@nut-tree-fork/nut-js"), name: string) {
   const { Key } = mod as unknown as { Key: Record<string, number> };
   const raw = name.trim();
   const lower = raw.toLowerCase();
+
+  const osKey = osKeyMember(lower, process.platform);
+  if (osKey && Key[osKey] !== undefined) return Key[osKey];
 
   const aliased = KEY_ALIASES[lower];
   if (aliased && Key[aliased] !== undefined) return Key[aliased];
@@ -360,7 +386,7 @@ function resolveKey(mod: typeof import("@nut-tree-fork/nut-js"), name: string) {
 
   throw new Error(
     `Unknown key "${raw}". Use a letter (a-z), digit (0-9), a function key (f1-f12), ` +
-    `a modifier (cmd, ctrl, alt, shift), or a named key (enter, tab, esc, space, backspace, ` +
+    `a modifier (ctrl, alt, shift, win on Windows / cmd on macOS), or a named key (enter, tab, esc, space, backspace, ` +
     `delete, up, down, left, right, home, end, pageup, pagedown).`,
   );
 }

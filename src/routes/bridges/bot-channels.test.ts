@@ -65,6 +65,16 @@ describe("bot channel routes", () => {
     expect(broadcastAll).not.toHaveBeenCalled();
   });
 
+  it("Disconnect turns the chat channel off, and a Connect that fails does not turn it on", async () => {
+    const discord = (await import("../../discord-bridge/index.js")).getDiscordBridgeInstance()!;
+    discord.setTurnedOn(true);
+    await call("POST", "/api/bot-channels/discord/disconnect", {});
+    expect(discord.turnedOn()).toBe(false);
+    // No token saved: the connect fails, so nothing comes back after a restart.
+    expect((await call("POST", "/api/bot-channels/discord/connect", {})).body.state).toBe("error");
+    expect(discord.turnedOn()).toBe(false);
+  });
+
   it("rejects an id that is not the channel's kind before touching a working owner", async () => {
     await call("POST", "/api/bot-channels/slack/owner", { chatIds: ["U0OWNER01"] });
     const bad = await call("POST", "/api/bot-channels/slack/owner", { chatIds: ["123456789012345678"] });

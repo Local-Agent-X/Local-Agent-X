@@ -24,7 +24,7 @@ export function declaredHeadersFor(url: string): Record<string, string> {
     const base = integration.baseUrl;
     if (!base || base.includes("{")) continue;
     if (url !== base && !url.startsWith(base.endsWith("/") ? base : `${base}/`) && !url.startsWith(`${base}?`)) continue;
-    return otherHeaders(integration);
+    return otherHeaders({ ...integration, secretName: integration.credentials[0]?.name ?? "" });
   }
   return {};
 }

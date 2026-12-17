@@ -113,6 +113,12 @@ export async function runtimeSlots(rt: LocalRuntimeInfo, model: string, now: () 
 
 /** A slot for a call to `model` at `baseUrl`, sized by the runtime that serves
  *  it (one when no discovered runtime does). */
+/** How many calls the runtime serving `model` takes at once; 1 when unknown. */
+export async function slotsForModel(model: string): Promise<number> {
+  const rt = getRuntimeForModel(model);
+  return rt ? runtimeSlots(rt, model) : 1;
+}
+
 export async function takeSlotForModel(o: Omit<TakeSlotOptions, "slots"> & { model: string }): Promise<(() => void) | null> {
   const rt = getRuntimeForModel(o.model);
   const slots = rt ? await runtimeSlots(rt, o.model) : 1;

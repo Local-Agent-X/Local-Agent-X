@@ -19,6 +19,7 @@ import { autoExtractAndSave } from "./auto-extract.js";
 import { findKnownProjectsInMessage, buildKnownProjectsNudge } from "./known-projects.js";
 import { appendToDailyLogSafely } from "./write-safely.js";
 import { requestEndOfTurnExtraction } from "./extraction-coalescer.js";
+import { runAsSideWork } from "../local-runtimes/conversation-quiet.js";
 import { getSessionProject } from "../session/project.js";
 import { createLogger } from "../logger.js";
 import { createUserEvidenceCapability } from "./promotion-gate.js";
@@ -294,10 +295,10 @@ export class MemoryManager {
     // with another commitment is raised (calendar/notice.ts). Not awaited:
     // nothing after the turn waits on it.
     void import("../calendar/notice.js")
-      .then(({ noticePlansInTurn }) => noticePlansInTurn({
+      .then(({ noticePlansInTurn }) => runAsSideWork(() => noticePlansInTurn({
         userMessage: input.userMessage, assistantResponse: input.agentResponse,
         sessionId: input.sessionId ?? "", hasExternalTaint: input.hasExternalTaint,
-      }))
+      })))
       .catch((e) => logger.warn("plan notice failed:", (e as Error).message));
     try {
       const userSnippet = input.userMessage.slice(0, 300).replace(/\n/g, " ");

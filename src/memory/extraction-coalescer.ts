@@ -35,6 +35,7 @@
 import { createLogger } from "../logger.js";
 import { hasCurateSignal } from "./curate-nudge.js";
 import { runEndOfTurnMemoryWrite } from "./end-of-turn-write.js";
+import { runAsSideWork } from "../local-runtimes/conversation-quiet.js";
 import type { EndOfTurnContext } from "./end-of-turn-write.js";
 import { getLastWriteTick, getMemoryWriteTick } from "./write-safely.js";
 
@@ -127,7 +128,8 @@ async function runOne(s: SessionExtractionState, ctx: EndOfTurnContext): Promise
     return;
   }
   try {
-    const outcome = await runEndOfTurnMemoryWrite(ctx);
+    // Nothing waits on it: on a local model it waits for the chat to go quiet.
+    const outcome = await runAsSideWork(() => runEndOfTurnMemoryWrite(ctx));
     if (outcome === "unavailable") {
       // Classifier couldn't run at all (env-disabled / no credentialed
       // provider). The run did NOT consume the curate signal; hold the cursor

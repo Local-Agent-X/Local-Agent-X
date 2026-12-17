@@ -152,6 +152,7 @@ export function markServingChat(model: string): () => void {
   return () => {
     if (ended) return;
     ended = true;
+    lastChatEnded.set(key, Date.now());
     const left = (servingChat.get(key) ?? 1) - 1;
     if (left > 0) servingChat.set(key, left);
     else {
@@ -174,6 +175,15 @@ export async function whenChatIdle(model: string, signal?: AbortSignal): Promise
     });
   }
   signal?.throwIfAborted();
+}
+
+// When each model's last chat request ended: how long its conversation has
+// been quiet (conversation-quiet.ts).
+const lastChatEnded = new Map<string, number>();
+
+/** When the last chat request to `model` ended, or null if none has. */
+export function lastChatEndedAt(model: string): number | null {
+  return lastChatEnded.get(ollamaModelKey(model)) ?? null;
 }
 
 /** True while this process has a chat request to `model` in flight. */

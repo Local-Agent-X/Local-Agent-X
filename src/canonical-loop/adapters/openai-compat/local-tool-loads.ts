@@ -34,11 +34,20 @@ import { formatToolSearchResultWithSchemas, toolSearchResultNames } from "../../
 
 const SEARCH_TOOL = "tool_search";
 
-/** Ollama tool-call parsers that keep a call to a tool outside `tools`. */
-// qwen4: measured 2026-12-16 on qwen4:35b-a3b-q4_K_M, 3 of 3 calls to a tool
-// shown only in a tool_search result came back parsed, arguments intact. A
-// full reread of its ~65k-token voice prompt costs it 46 s on a 5090.
-const PASS_THROUGH_PARSERS: ReadonlySet<string> = new Set(["qwen3.5", "qwen4"]);
+/** Ollama tool-call parsers that keep a call to a tool outside `tools`, on
+ *  models that then make that call. Both have to hold: a parser that passes
+ *  the call through is no use if the model never writes it.
+ *
+ *  qwen4 is out. Its parser passes such a call through (3 of 3 parsed on
+ *  2026-12-16), but qwen4:35b-a3b-q4_K_M does not make it: after a
+ *  tool_search that loaded `computer`, it called the inline-shown tool 0 of
+ *  5 times and wrote `bash echo ...` stand-ins instead, against 5 of 5 with
+ *  `computer` in `tools` (2026-12-17, direct Ollama, the real computer
+ *  schema). In the computer-use rig it looped on those echoes until the loop
+ *  guard ended the turn. The price is one full reread per load (46 s for its
+ *  ~65k-token voice prompt on a 5090), paid once per op. qwen3.8 (parser
+ *  qwen3.5) on the same probe: 16 of 20 inline against 17 of 20 listed. */
+const PASS_THROUGH_PARSERS: ReadonlySet<string> = new Set(["qwen3.5"]);
 
 /** Whether this model's loads are shown inline: it is served over Ollama's
  *  native /api/chat and its parser passes unknown tool names through. */

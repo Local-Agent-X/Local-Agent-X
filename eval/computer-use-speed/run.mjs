@@ -10,9 +10,9 @@
 //   cd <lax checkout>
 //   npx tsx <this file> --targets claude,codex,grok --tasks all --reps 3
 // LAX_REPO points at that checkout when this file lives in another worktree.
-import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { execFile, execFileSync } from "node:child_process";
+import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
+import { freemem, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
@@ -155,10 +155,13 @@ function roundsOf(dataDir) {
     for (const f of files) {
       try {
         const t = JSON.parse(readFileSync(join(turnsDir, f), "utf8")).turn;
+        // The file is written when the round ends: its time places the round
+        // against the memory samples.
+        const endedAt = Math.round(statSync(join(turnsDir, f)).mtimeMs);
         const p = t?.providerState?.providerPayload ?? {};
         rounds.push({ modelMs: t?.modelMs ?? 0, toolMs: t?.toolDispatchMs ?? 0, ttftMs: p.ttftMs ?? null,
           promptTokens: (p.usageInputTokens ?? p.usagePromptTokens ?? 0) + (p.cacheReadTokens ?? 0) + (p.cacheCreateTokens ?? 0),
-          outputTokens: p.usageOutputTokens ?? p.usageCompletionTokens ?? 0, model: p.model ?? null });
+          outputTokens: p.usageOutputTokens ?? p.usageCompletionTokens ?? 0, model: p.model ?? null, endedAt });
       } catch { /* partial */ }
     }
   }
@@ -166,6 +169,26 @@ function roundsOf(dataDir) {
 }
 
 function countBy(xs) { const m = {}; for (const x of xs) m[x] = (m[x] ?? 0) + 1; return m; }
+
+// Memory beside the timings, every few seconds: free system RAM, what the
+// Ollama processes hold resident, and the card's used VRAM. A local model's
+// prompt reading ran 6,000+ tokens/s in a probe and 350 in a run; whether the
+// slow rounds line up with RAM pressure (a model table read from RAM through
+// the file mapping) or a full card needs these next to each round's time.
+function memorySampler(everyMs = 5_000) {
+  const samples = [];
+  const run = (cmd, args) => new Promise((res) => execFile(cmd, args, { timeout: 4_000, windowsHide: true }, (e, out) => res(e ? "" : String(out))));
+  const tick = async () => {
+    const [ws, gpu] = await Promise.all([
+      run("powershell", ["-NoProfile", "-Command", "(Get-Process ollama*,llama* -ErrorAction SilentlyContinue | Measure-Object WorkingSet64 -Sum).Sum"]),
+      run("nvidia-smi", ["--query-gpu=memory.used", "--format=csv,noheader,nounits"]),
+    ]);
+    samples.push({ t: Date.now(), freeRamMB: Math.round(freemem() / 2 ** 20), ollamaResidentMB: Math.round(Number(ws.trim() || 0) / 2 ** 20), gpuUsedMB: Number(gpu.trim()) || null });
+  };
+  void tick();
+  const timer = setInterval(() => { void tick(); }, everyMs);
+  return { stop() { clearInterval(timer); return samples; } };
+}
 
 async function runOne(targetLabel, taskName, rep, outDir) {
   const target = TARGETS[targetLabel];
@@ -179,7 +202,8 @@ async function runOne(targetLabel, taskName, rep, outDir) {
     before = appPids();
     await server.api("POST", "/api/settings", { enableComputerControl: true });
     const t0 = Date.now();
-    const reply = await chatTurn(server, task.prompt(workDir));
+    const memory = memorySampler();
+    const reply = await chatTurn(server, task.prompt(workDir)).finally(() => { result.memory = memory.stop(); });
     result.wallMs = Date.now() - t0;
     result.reply = reply.text.trim().slice(-600);
     result.error = reply.error || null;

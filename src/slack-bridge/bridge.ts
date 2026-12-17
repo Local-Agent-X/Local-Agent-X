@@ -6,7 +6,7 @@
 import { buildMessagingSessionId } from "../session/channel-registry.js";
 import { CLAIMED_REPLY, OwnerLock } from "../messaging-bridge/owner-lock.js";
 import { runDmTurn, sendTextInParts, type InboundHandler } from "../messaging-bridge/dm-turn.js";
-import { MAX_INBOUND_CHARS, isNetworkFailure, type BotStatus, type ConnectionState, type ConnectResult } from "../messaging-bridge/connection.js";
+import { MAX_INBOUND_CHARS, isNetworkFailure, type BotStatus, type ConnectionState, type BotConnectResult } from "../messaging-bridge/connection.js";
 import { describeFailedFile, describeInboundFile, saveInboundUpload } from "../messaging-bridge/inbound-file.js";
 import { SLACK_MESSAGE_LIMIT, downloadFile, getBotIdentity, slackLog, openDm, postSlackFile, postSlackMessage, type SlackIdentity } from "./api.js";
 import { SlackSocketClient, type SocketDeps } from "./socket.js";
@@ -42,7 +42,7 @@ export class SlackBridge {
     this.owner = new OwnerLock(config.dataDir, "slack", sanitizeSlackIds);
   }
 
-  async connect(): Promise<ConnectResult> {
+  async connect(): Promise<BotConnectResult> {
     this.disconnect();
     const botToken = this.config.getBotToken();
     const appToken = this.config.getAppToken();
@@ -120,7 +120,7 @@ export class SlackBridge {
     return channel ? postSlackFile(token!, channel, video, "video.mp4", caption) : false;
   }
 
-  private fail(message: string, retryable = false): ConnectResult {
+  private fail(message: string, retryable = false): BotConnectResult {
     this.client?.stop();
     this.client = null;
     this.state = "error";

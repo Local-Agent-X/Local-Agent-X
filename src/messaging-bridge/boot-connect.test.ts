@@ -3,9 +3,9 @@
 // the retries.
 import { describe, expect, it, vi } from "vitest";
 import { connectAtBoot } from "./boot-connect.js";
-import { backoffDelay, type ConnectionState, type ConnectResult } from "./connection.js";
+import { backoffDelay, type ConnectionState, type BotConnectResult } from "./connection.js";
 
-function fakeBridge(results: ConnectResult[]) {
+function fakeBridge(results: BotConnectResult[]) {
   let state: ConnectionState = "disconnected";
   const bridge = {
     calls: 0,

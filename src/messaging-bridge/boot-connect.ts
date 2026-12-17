@@ -7,17 +7,17 @@
 // (Disconnect, a new Connect), ends it.
 
 import { createLogger } from "../logger.js";
-import { backoffDelay, type ConnectionState, type ConnectResult } from "./connection.js";
+import { backoffDelay, type ConnectionState, type BotConnectResult } from "./connection.js";
 
 const logger = createLogger("messaging-bridge");
 
 export interface BootConnectable {
-  connect(): Promise<ConnectResult>;
+  connect(): Promise<BotConnectResult>;
   getStatus(): { state: ConnectionState };
 }
 
 export interface BootConnectOptions {
-  onConnected?: (result: ConnectResult) => void;
+  onConnected?: (result: BotConnectResult) => void;
   /** Stands in for setTimeout under test. */
   schedule?: (run: () => void, ms: number) => void;
 }

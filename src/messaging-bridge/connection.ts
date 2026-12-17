@@ -27,7 +27,7 @@ export interface BotStatus {
 /** What a bridge's connect reports. `retryable` marks a failure of the
  *  network or a timeout, not a credential the service refused: one worth
  *  trying again on its own (messaging-bridge/boot-connect.ts). */
-export interface ConnectResult {
+export interface BotConnectResult {
   state: ConnectionState;
   botName?: string;
   botUsername?: string;

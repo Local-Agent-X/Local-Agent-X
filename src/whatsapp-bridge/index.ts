@@ -205,6 +205,12 @@ export class WhatsAppBridge {
     }
   }
 
+  /** Send a video to the owner's self-chat (the @lid JID, as sendToOwner). */
+  async sendVideoToOwner(video: Buffer, caption?: string): Promise<boolean> {
+    const jid = this.ownerSelfJid();
+    return jid ? this.sendVideo(jid, video, caption) : false;
+  }
+
   /** Send a video (buffer) with optional caption. */
   async sendVideo(to: string, video: Buffer, caption?: string): Promise<boolean> {
     if (!this.sock || this.state !== "connected") {

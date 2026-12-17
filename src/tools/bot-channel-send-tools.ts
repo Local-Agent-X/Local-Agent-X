@@ -32,6 +32,8 @@ export const discordSend: ToolDefinition = ownerChatSendTool({
   notSetUp: "Discord is not set up. Save a bot token and connect the bot (Settings → Communication → Discord Bot) first.",
   connectHint: "Connect it in Settings → Communication → Discord Bot.",
   noOwner: "The Discord bot has no owner yet. Claim it in Settings → Communication → Discord Bot before the agent can message you.",
+  // A Discord bot may upload 10 MB a file.
+  maxVideoMb: 10,
   open: () => botTokenOwnerChat(getDiscordBridgeInstance()),
 });
 
@@ -50,6 +52,7 @@ export const slackSend: ToolDefinition = ownerChatSendTool({
   notSetUp: "Slack is not set up. Save the bot and app tokens and connect the app (Settings → Communication → Slack App) first.",
   connectHint: "Connect it in Settings → Communication → Slack App.",
   noOwner: "The Slack app has no owner yet. Claim it in Settings → Communication → Slack App before the agent can message you.",
+  maxVideoMb: 50,
   open: () => botTokenOwnerChat(getSlackBridgeInstance()),
 });
 

@@ -218,9 +218,9 @@ describe("the wire, through the real bridges", () => {
 // The four owner sends share one body; a name typo in a definition would
 // leave a send with a schema the model cannot fill.
 describe("owner send schemas", () => {
-  it.each([discordSend, slackSend] as ToolDefinition[])("$name takes text, an optional picture and an optional user_id", (tool) => {
+  it.each([discordSend, slackSend] as ToolDefinition[])("$name takes text, an optional picture or video and an optional user_id", (tool) => {
     const params = tool.parameters as { properties: Record<string, unknown>; required: string[] };
-    expect(Object.keys(params.properties)).toEqual(["text", "image", "user_id"]);
+    expect(Object.keys(params.properties)).toEqual(["text", "image", "video", "user_id"]);
     expect(params.required).toEqual(["text"]);
   });
 });

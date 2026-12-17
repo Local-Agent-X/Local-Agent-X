@@ -13,7 +13,7 @@ import { join } from "node:path";
 // that a proactive send is CONFINED to the owner number / allowed numbers, with
 // digit-normalized matching, and defaults to self-chat.
 
-type Sent = { to: string; text: string; image?: number };
+type Sent = { to: string; text: string; image?: number; video?: number };
 
 function stubBridge(over: Partial<{ state: string; phone: string | null; allowedNumbers: string[]; sendOk: boolean }>): { bridge: WhatsAppBridge; sent: Sent[] } {
   const sent: Sent[] = [];
@@ -27,6 +27,8 @@ function stubBridge(over: Partial<{ state: string; phone: string | null; allowed
     sendToOwner: async (text: string) => { sent.push({ to: "OWNER_SELF", text }); return sendOk; },
     sendImage: async (to: string, image: Buffer, text = "") => { sent.push({ to, text, image: image.length }); return sendOk; },
     sendImageToOwner: async (image: Buffer, text = "") => { sent.push({ to: "OWNER_SELF", text, image: image.length }); return sendOk; },
+    sendVideo: async (to: string, video: Buffer, text = "") => { sent.push({ to, text, video: video.length }); return sendOk; },
+    sendVideoToOwner: async (video: Buffer, text = "") => { sent.push({ to: "OWNER_SELF", text, video: video.length }); return sendOk; },
   } as unknown as WhatsAppBridge;
   return { bridge, sent };
 }
@@ -113,6 +115,32 @@ describe("whatsapp_send — boundary + confinement", () => {
     writeFileSync(txt, "not a picture");
     const r = await whatsappSend.execute({ text: "x", image: txt });
     expect(r.isError).toBe(true);
+    expect(sent).toHaveLength(0);
+  });
+
+  it("sends a video to the owner's self-chat, with the text as its caption", async () => {
+    const { bridge, sent } = stubBridge({});
+    setWhatsAppBridgeInstance(bridge);
+    const clip = join(mkdtempSync(join(tmpdir(), "lax-wa-video-")), "dance.mp4");
+    writeFileSync(clip, Buffer.alloc(2048, 1));
+    const r = await whatsappSend.execute({ text: "MJ dancing", video: clip });
+    expect(r.isError).toBeFalsy();
+    expect(sent).toEqual([{ to: "OWNER_SELF", text: formatForChannel("MJ dancing", "whatsapp").join("\n\n"), video: 2048 }]);
+  });
+
+  it("refuses a video over WhatsApp's 16 MB, a file that is not a video, and a picture with a video", async () => {
+    const { bridge, sent } = stubBridge({});
+    setWhatsAppBridgeInstance(bridge);
+    const dir = mkdtempSync(join(tmpdir(), "lax-wa-video-"));
+    const big = join(dir, "long.mp4");
+    writeFileSync(big, Buffer.alloc(17 * 1024 * 1024));
+    const notes = join(dir, "notes.txt");
+    writeFileSync(notes, "hello");
+    const tooBig = await whatsappSend.execute({ text: "x", video: big });
+    expect(tooBig.isError).toBe(true);
+    expect(tooBig.content).toMatch(/16 MB/);
+    expect((await whatsappSend.execute({ text: "x", video: notes })).isError).toBe(true);
+    expect((await whatsappSend.execute({ text: "x", video: big, image: notes })).content).toMatch(/not both/);
     expect(sent).toHaveLength(0);
   });
 });

@@ -26,6 +26,7 @@ export const telegramSend: ToolDefinition = ownerChatSendTool({
   notSetUp: "Telegram is not set up. Add a bot token (Settings → Telegram) and connect the bridge first.",
   connectHint: "Connect it in Settings → Telegram.",
   noOwner: "No authorized Telegram chat is configured. Set your owner chat ID in Settings → Telegram before the agent can message you.",
+  maxVideoMb: 50,
   open: () => botTokenOwnerChat(getTelegramBridgeInstance()),
 });
 

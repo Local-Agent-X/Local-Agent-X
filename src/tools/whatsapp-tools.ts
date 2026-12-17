@@ -18,6 +18,7 @@ async function openWhatsApp(): Promise<OwnerChat | null> {
     // phone@s.whatsapp.net — otherwise it lands in a thread the owner isn't in.
     send: (target, wire, toOwner) => (toOwner ? bridge.sendToOwner(wire) : bridge.sendMessage(target, wire)),
     sendImage: (target, image, caption, toOwner) => (toOwner ? bridge.sendImageToOwner(image, caption) : bridge.sendImage(target, image, caption)),
+    sendVideo: (target, video, caption, toOwner) => (toOwner ? bridge.sendVideoToOwner(video, caption) : bridge.sendVideo(target, video, caption)),
   };
 }
 
@@ -46,6 +47,7 @@ export const whatsappSend: ToolDefinition = ownerChatSendTool({
   noOwner: "WhatsApp is connected but the linked phone number is unknown — reconnect from Settings.",
   ownerLabel: "you (self-chat)",
   normalize: normNumber,
+  maxVideoMb: 16,
   open: openWhatsApp,
 });
 

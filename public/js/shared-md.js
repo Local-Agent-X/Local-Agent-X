@@ -444,7 +444,7 @@ function md(s) {
   h = h.replace(/^# (.+)$/gm, '<h2 class="md-h">$1</h2>');
 
   // 7. Blockquotes
-  h = h.replace(/^&gt; (.+)$/gm, '<blockquote style="border-left:3px solid var(--accent-dim);padding-left:12px;margin:8px 0;color:var(--muted)">$1</blockquote>');
+  h = h.replace(/^&gt; (.+)$/gm, '<blockquote style="border-left:3px solid var(--md-quote-bar);padding-left:12px;margin:8px 0;color:var(--md-quote)">$1</blockquote>');
 
   // 8. Tables
   h = h.replace(/^(\|.+\|)\n(\|[-| :]+\|)\n((?:\|.+\|\n?)+)/gm, (_, header, sep, body) => {

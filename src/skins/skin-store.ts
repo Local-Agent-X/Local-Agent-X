@@ -22,7 +22,11 @@ import { untilContrast } from "../tools/shared/brand-colors.js";
 import { contrastRatio } from "../tools/shared/slide-checks.js";
 import { normalizeOverlay, type SkinOverlay } from "./skin-overlay.js";
 
-export const SKIN_COLOR_ROLES = ["bg", "surface", "text", "accent"] as const;
+/** The panel, text and accent colors, then the colors of emphasis in a chat
+ *  reply (bold, italic, quotes, table headers, inline code). Each emphasis
+ *  color is text, read against the panels like `text` is. */
+export const SKIN_TEXT_STYLE_ROLES = ["bold", "italic", "quote", "tableHeader", "code"] as const;
+export const SKIN_COLOR_ROLES = ["bg", "surface", "text", "accent", ...SKIN_TEXT_STYLE_ROLES] as const;
 export type SkinColorRole = (typeof SKIN_COLOR_ROLES)[number];
 
 export const SKIN_FITS = ["cover", "contain", "tile"] as const;
@@ -116,7 +120,7 @@ export function skinSlug(name: string): string {
 }
 
 /**
- * The colors as they may be applied. Text is kept only with a panel color to
+ * The colors as they may be applied. Text (and each emphasis color) is kept only with a panel color to
  * read against (the built-in palette's panel changes with light and dark
  * mode), and is moved until it reads on it; so a skin can restyle the app
  * but never leave it unreadable, Settings included.
@@ -125,9 +129,10 @@ function readableColors(raw: Record<string, unknown>): Skin["colors"] {
   const c: Skin["colors"] = {};
   for (const r of SKIN_COLOR_ROLES) { const h = brandHex(raw[r]); if (h) c[r] = h; }
   const panel = c.surface ?? c.bg;
-  if (!panel) { delete c.text; return c; }
+  const textRoles = ["text", ...SKIN_TEXT_STYLE_ROLES] as const;
+  if (!panel) { for (const r of textRoles) delete c[r]; return c; }
   const away = contrastRatio(panel, "000000") > contrastRatio(panel, "FFFFFF") ? "000000" : "FFFFFF";
-  if (c.text) c.text = untilContrast(c.text, panel, TEXT_CONTRAST, away);
+  for (const r of textRoles) { const h = c[r]; if (h) c[r] = untilContrast(h, panel, TEXT_CONTRAST, away); }
   if (c.accent) c.accent = untilContrast(c.accent, panel, ACCENT_CONTRAST, away);
   return c;
 }

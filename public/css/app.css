@@ -23,6 +23,13 @@
      --panel = raised tool/code surface, --danger-bg = danger hover wash. */
   --ok: #2aa84a; --active: #1a1a30; --panel: #111125; --danger-bg: #2a1010;
   --scroll-thumb: #1a1a2e; --code-bg: #0d0d18;
+  /* Emphasis in a chat reply (the .msg-body rules; a skin's colors override). */
+  --md-bold: color-mix(in srgb, var(--text) 45%, #ffffff);
+  --md-italic: color-mix(in srgb, var(--text) 45%, var(--accent));
+  --md-quote: color-mix(in srgb, var(--text) 60%, var(--info));
+  --md-quote-bar: var(--accent-dim);
+  --md-table-header: var(--accent);
+  --md-code: #e8b86b;
 }
 
 /* ── Light Mode ── */
@@ -34,6 +41,8 @@
   --user-bg: #e8f0fe; --agent-bg: #f8f8fc; --input-bg: #ffffff;
   --ok: #0a7c2c; --active: #e0e8ff; --panel: #f0f0f8; --danger-bg: #fbeaea;
   --scroll-thumb: #d0d0d8; --code-bg: #0d0d18;
+  --md-bold: var(--text); --md-italic: var(--text); --md-quote: var(--muted);
+  --md-table-header: var(--text); --md-code: var(--text);
 }
 [data-theme="light"] body::after { display: none; }
 [data-theme="light"] #logo { text-shadow: none; }
@@ -453,6 +462,16 @@ body.platform-darwin #sidebar-agents-controls{top:3px;right:14px}
 .msg-body ul,.msg-body ol{margin:6px 0}
 .msg-body li{margin:2px 0;line-height:1.6}
 .msg-body blockquote{margin:8px 0}
+/* Emphasis in a reply has its own colors, so bold, italic, quotes, table
+   headers and inline code stand out from the paragraph around them. Each is a
+   variable: the dark defaults are mixed from the palette's own --text,
+   --accent and --info, so every palette and a skin's text color carry through;
+   light mode keeps the paragraph's color; a skin sets any of them itself
+   (its colors.bold / italic / quote / tableHeader / code, skin.js). */
+.msg-body strong,.msg-body b{color:var(--md-bold)}
+.msg-body em,.msg-body i{color:var(--md-italic)}
+.msg-body th{color:var(--md-table-header)}
+.msg-body .inline-code,.msg-body :not(pre)>code{color:var(--md-code)}
 .msg-body table{margin:10px 0}
 .msg-body h2.md-h,.msg-body h3.md-h,.msg-body h4.md-h,.msg-body h5.md-h{margin-top:16px}
 .msg-body del{opacity:.6}

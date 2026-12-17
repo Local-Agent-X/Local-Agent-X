@@ -3,6 +3,9 @@ import type { WhatsAppBridge } from "../src/whatsapp-bridge/index.js";
 import { setWhatsAppBridgeInstance } from "../src/whatsapp-bridge/index.js";
 import { whatsappSend } from "../src/tools/whatsapp-tools.js";
 import { formatForChannel } from "../src/channel-formatter.js";
+import { mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 
 // Seam: whatsapp_send (tool) → WhatsAppBridge (transport). Registration across
 // the registry / ARI class map / action map / policy is guarded by the coverage
@@ -10,7 +13,7 @@ import { formatForChannel } from "../src/channel-formatter.js";
 // that a proactive send is CONFINED to the owner number / allowed numbers, with
 // digit-normalized matching, and defaults to self-chat.
 
-type Sent = { to: string; text: string };
+type Sent = { to: string; text: string; image?: number };
 
 function stubBridge(over: Partial<{ state: string; phone: string | null; allowedNumbers: string[]; sendOk: boolean }>): { bridge: WhatsAppBridge; sent: Sent[] } {
   const sent: Sent[] = [];
@@ -22,6 +25,8 @@ function stubBridge(over: Partial<{ state: string; phone: string | null; allowed
     getStatus: async () => ({ state, phone, qr: null, qrDataUrl: null, qrImageUrl: null, error: null, allowedNumbers, hasSavedSession: true }),
     sendMessage: async (to: string, text: string) => { sent.push({ to, text }); return sendOk; },
     sendToOwner: async (text: string) => { sent.push({ to: "OWNER_SELF", text }); return sendOk; },
+    sendImage: async (to: string, image: Buffer, text = "") => { sent.push({ to, text, image: image.length }); return sendOk; },
+    sendImageToOwner: async (image: Buffer, text = "") => { sent.push({ to: "OWNER_SELF", text, image: image.length }); return sendOk; },
   } as unknown as WhatsAppBridge;
   return { bridge, sent };
 }
@@ -85,5 +90,29 @@ describe("whatsapp_send — boundary + confinement", () => {
     const again = await whatsappSend.execute({ text: "hi foxtrot", phone: "+1 555 123 4567" });
     expect(again.metadata).toMatchObject({ skipped: "duplicate" });
     expect(sent).toHaveLength(1);
+  });
+
+  // The phone app's chat had no way to put a picture on WhatsApp: the route the
+  // agent once used was closed and this tool took text only (2026-12-16).
+  it("sends a picture to the owner's self-chat, with the text as its caption", async () => {
+    const { bridge, sent } = stubBridge({});
+    setWhatsAppBridgeInstance(bridge);
+    const dir = mkdtempSync(join(tmpdir(), "lax-wa-image-"));
+    const png = join(dir, "sticker.png");
+    writeFileSync(png, Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3, 4]));
+    const r = await whatsappSend.execute({ text: "MJ sticker", image: png });
+    expect(r.isError).toBeFalsy();
+    expect(sent).toEqual([{ to: "OWNER_SELF", text: formatForChannel("MJ sticker", "whatsapp").join("\n\n"), image: 12 }]);
+  });
+
+  it("refuses a file that is not a picture, sending nothing", async () => {
+    const { bridge, sent } = stubBridge({});
+    setWhatsAppBridgeInstance(bridge);
+    const dir = mkdtempSync(join(tmpdir(), "lax-wa-image-"));
+    const txt = join(dir, "notes.png");
+    writeFileSync(txt, "not a picture");
+    const r = await whatsappSend.execute({ text: "x", image: txt });
+    expect(r.isError).toBe(true);
+    expect(sent).toHaveLength(0);
   });
 });

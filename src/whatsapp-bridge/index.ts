@@ -184,7 +184,13 @@ export class WhatsAppBridge {
     }
   }
 
-  /** Send an image (buffer) with optional caption. */
+  /** Send an image to the owner's self-chat (the @lid JID, as sendToOwner). */
+  async sendImageToOwner(image: Buffer, caption?: string): Promise<boolean> {
+    const jid = this.ownerSelfJid();
+    return jid ? this.sendImage(jid, image, caption) : false;
+  }
+
+  /** Send an image (buffer) with optional caption. `to` is a number or a JID. */
   async sendImage(to: string, image: Buffer, caption?: string): Promise<boolean> {
     if (!this.sock || this.state !== "connected") {
       logger.error("[whatsapp] Cannot send image — not connected");

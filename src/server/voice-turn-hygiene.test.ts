@@ -128,4 +128,12 @@ describe("VoiceTurnHygiene.lookupStarted — no silent lookups", () => {
     const h = new VoiceTurnHygiene();
     for (const t of ["voice_visual", "remember", "op_submit_async", "mission_schedule_create"]) expect(h.lookupStarted(t)).toBeNull();
   });
+
+  it("says nothing generic for a read it cannot name: the model speaks for itself", () => {
+    // "Pulling that up." opened every reply of a sticker call that only
+    // looked at pictures and found tools (2026-12-16).
+    const h = new VoiceTurnHygiene();
+    for (const t of ["view_image", "tool_search", "protocol"]) expect(h.lookupStarted(t, { action: "get" })).toBeNull();
+    expect(h.finalize()).not.toMatch(/pulling that up/i);
+  });
 });

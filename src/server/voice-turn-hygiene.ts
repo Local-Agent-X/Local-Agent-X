@@ -20,7 +20,6 @@ const LOOKUP_LINES = {
   site: "looking in the browser",
   screen: "taking a look at your screen",
   files: "looking through your files",
-  other: "pulling that up",
 } as const;
 type LookupKind = keyof typeof LOOKUP_LINES;
 const MAX_LOOKUP_LINES = 2;
@@ -41,7 +40,11 @@ function lookupKind(toolName: string, args: Record<string, unknown>): LookupKind
   if (toolsTagged("memory-search").includes(toolName)) return "notes";
   if (toolsTagged("web-read", "web-browse").includes(toolName)) return "site";
   if (toolsTagged("file-read", "file-search").includes(toolName)) return "files";
-  return "other";
+  // Anything else (looking at a picture, finding a tool, reading a protocol)
+  // gets no line: "Pulling that up." opened every reply of a sticker call,
+  // none of which was pulling anything up (2026-12-16). The model says what
+  // it is doing in its own words (voice-prompt.ts).
+  return null;
 }
 
 /** The site a call opens, named by its host ("amazon.com"), or null. */

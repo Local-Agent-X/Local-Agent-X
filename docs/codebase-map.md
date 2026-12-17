@@ -20,12 +20,12 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | Directory | Importers | Files | Size | Oversized |
 |---|--:|--:|:--:|--:|
 | `src/ops/` | 241 | 37 | XL | 1 |
-| `src/security/` | 207 | 70 | XL | 2 |
+| `src/security/` | 208 | 70 | XL | 2 |
 | `src/tools/` | 195 | 288 | XL | 5 |
 | `src/session/` | 171 | 22 | L |  |
 | `src/tool-execution/` | 139 | 99 | XL | 2 |
 | `src/canonical-loop/` | 110 | 334 | XL | 6 |
-| `src/workspace/` | 109 | 4 | M |  |
+| `src/workspace/` | 110 | 4 | M |  |
 | `src/util/` | 103 | 5 | S |  |
 | `src/providers/` | 96 | 31 | L | 1 |
 | `src/memory/` | 79 | 168 | XL | 1 |
@@ -345,6 +345,7 @@ job. Comments are free: never cut them to fit.
 - `src/security/layer/shell-detectors.ts` — 320+ code lines (cap 350)
 - `src/tools/document-tools.ts` — 320+ code lines (cap 350)
 - `src/tools/edit-tools.ts` — 320+ code lines (cap 350)
+- `src/whatsapp-bridge/index.ts` — 320+ code lines (cap 350)
 - `src/agency/handler.ts` — 310+ code lines (cap 350)
 - `src/agency/worktree-lifecycle.ts` — 310+ code lines (cap 350)
 - `src/auto-build/agents/chunk-runner.ts` — 310+ code lines (cap 350)
@@ -359,7 +360,6 @@ job. Comments are free: never cut them to fit.
 - `src/security/layer/security-audit.ts` — 310+ code lines (cap 350)
 - `src/tool-execution/side-effect-journal.ts` — 310+ code lines (cap 350)
 - `src/tools/spreadsheet-tools.ts` — 310+ code lines (cap 350)
-- `src/whatsapp-bridge/index.ts` — 310+ code lines (cap 350)
 - `src/autopilot/loop.ts` — 300+ code lines (cap 350)
 - `src/canonical-loop/scheduler.ts` — 300+ code lines (cap 350)
 - `src/local-runtimes/certification-runner.ts` — 300+ code lines (cap 350)

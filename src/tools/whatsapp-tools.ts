@@ -17,6 +17,7 @@ async function openWhatsApp(): Promise<OwnerChat | null> {
     // Owner self-chat must go to the @lid thread (ownerSelfJid), not
     // phone@s.whatsapp.net — otherwise it lands in a thread the owner isn't in.
     send: (target, wire, toOwner) => (toOwner ? bridge.sendToOwner(wire) : bridge.sendMessage(target, wire)),
+    sendImage: (target, image, caption, toOwner) => (toOwner ? bridge.sendImageToOwner(image, caption) : bridge.sendImage(target, image, caption)),
   };
 }
 

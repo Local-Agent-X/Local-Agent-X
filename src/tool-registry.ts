@@ -429,10 +429,15 @@ export function destinationSpecsOf(name: string, args: Record<string, unknown>):
   // An optional site the call leaves out is a site it does not reach: every
   // card without a picture was refused as "invalid URL" (2026-11-09).
   return (scoped.length > 0 ? scoped : specs.filter((s) => !s.forActions))
-    .filter((s) => !(s.to === "site" && s.optional && !addressGiven(args[s.arg])));
+    .filter((s) => !(s.to === "site" && s.optional && !offBoxAddress(args[s.arg])));
 }
 
-const addressGiven = (value: unknown): boolean => typeof value === "string" && value.trim() !== "";
+/** A value that names somewhere off this computer. A picture this app already
+ *  serves (/images/…) is not one: show_card takes it as is (show-card.ts),
+ *  and refusing it as "invalid URL" left a voice call unable to show the
+ *  stickers it had just made (2026-12-16). */
+const offBoxAddress = (value: unknown): boolean =>
+  typeof value === "string" && value.trim() !== "" && !value.trim().startsWith("/images/");
 
 /**
  * Build-time invariant: no single tool may be BOTH an egress sink AND a

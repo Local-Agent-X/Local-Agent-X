@@ -157,6 +157,10 @@ describe("SecurityLayer kernel-class dispatch", () => {
       expect(sec.evaluate({ toolName: "show_card", args: { title: "LMNT Sparkling", image: "  ", links }, sessionId: "t" }).allowed).toBe(true);
       expect(sec.evaluate({ toolName: "show_card", args: { title: "x", image: "http://169.254.169.254/latest" }, sessionId: "t" }).allowed).toBe(false);
       expect(sec.evaluate({ toolName: "show_card", args: { title: "x", image: "not a url" }, sessionId: "t" }).allowed).toBe(false);
+      // A picture the app already serves reaches no site: a voice call's own
+      // stickers were refused as "invalid URL" (2026-12-16). Only that prefix.
+      expect(sec.evaluate({ toolName: "show_card", args: { title: "x", image: "/images/edit_1.png" }, sessionId: "t" }).allowed).toBe(true);
+      expect(sec.evaluate({ toolName: "show_card", args: { title: "x", image: "/etc/passwd" }, sessionId: "t" }).allowed).toBe(false);
     });
 
     it("an http tool whose row names no site still passes with no URL (its destination is fixed inside it)", () => {

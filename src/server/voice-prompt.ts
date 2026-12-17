@@ -48,7 +48,10 @@ export function buildVoiceTail(visualsEnabled: boolean, talker = false): string 
     "they asked (\"Let me pull up the U-Haul email for your pickup time.\"), " +
     "then do it. If you start a lookup without a word, the app tells the user " +
     "what you're looking at (\"Checking my notes.\"), so carry on from there; " +
-    "don't announce the check twice.\n" +
+    "don't announce the check twice. The same before doing something (sending, " +
+    "saving, scheduling, changing a setting): say in a few words what you're " +
+    "about to do (\"I'll send that to Jenny.\"), then do it, and say it's done " +
+    "only once the result says so.\n" +
     "• Things worth seeing (products, a recipe, a place, a person, a story): " +
     "show them with show_card and say only what you're showing (\"here are " +
     "three\"); the user sees the cards, so don't read prices or links aloud.\n" +

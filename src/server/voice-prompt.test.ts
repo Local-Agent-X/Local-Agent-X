@@ -15,6 +15,11 @@ describe("voice mode prompt section", () => {
     // said (2026-12-16). A lookup started in silence still gets the app's line.
     expect(tail).toContain("say in a few words of your own what you're checking");
     expect(tail).toContain("the app tells the user what you're looking at");
+    // An action gets the same spoken line before it runs: an email sent from
+    // voice was 6 s of silence while the send ran (2026-12-16). "About to", not
+    // "done": the approval card or a failure may still stop it.
+    expect(tail).toContain("say in a few words what you're about to do");
+    expect(tail).toContain("say it's done only once the result says so");
     // Short is not less answer: GPT on voice ended on "let's find one" or a
     // check-in question instead of the names asked for (2026-11-15).
     expect(tail).toContain("Short means no padding, not less answer");

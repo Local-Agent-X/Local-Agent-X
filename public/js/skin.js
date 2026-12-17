@@ -26,7 +26,11 @@
   var CACHE_KEY = 'lax_skin_cache';
   var GRAPHIC_KEY = 'lax_graphic';       // '0' = the built-in look hides the app's graphic
   var VARS = ['--bg', '--surface', '--surface-2', '--border', '--text', '--muted', '--hover', '--user-bg', '--agent-bg',
-    '--input-bg', '--accent', '--accent-dim', '--skin-blur', '--skin-dim', '--panel-solid'];
+    '--input-bg', '--accent', '--accent-dim', '--skin-blur', '--skin-dim', '--panel-solid',
+    '--md-bold', '--md-italic', '--md-quote', '--md-table-header', '--md-code'];
+  // A skin's emphasis colors (src/skins/skin-store.ts SKIN_TEXT_STYLE_ROLES) and
+  // the app.css variables they set; an unset one keeps the palette's default.
+  var TEXT_STYLE_VARS = { bold: '--md-bold', italic: '--md-italic', quote: '--md-quote', tableHeader: '--md-table-header', code: '--md-code' };
   var skins = [], active = '', shown = null, bgEl = null, codeOf = {}, notice = null;
 
   function token() { return (typeof AUTH_TOKEN === 'string' && AUTH_TOKEN) || new URLSearchParams(location.search).get('token') || localStorage.getItem('lax_token') || ''; }
@@ -63,6 +67,7 @@
     v['--agent-bg'] = '#' + mix(surface, bg, 0.5);
     v['--user-bg'] = '#' + mix(surface, c.accent || text, 0.14);
     v['--muted'] = '#' + mix(text, surface, 0.45);
+    Object.keys(TEXT_STYLE_VARS).forEach(function (role) { if (c[role]) v[TEXT_STYLE_VARS[role]] = '#' + c[role]; });
     return v;
   }
 

@@ -13,7 +13,8 @@
 // in another tab, or by the agent's skin tool, arrives through skin.js
 // (lax-skins-loaded) and redraws the list.
 (function () {
-  var COLORS = [['bg', 'Behind everything'], ['surface', 'Panels'], ['text', 'Text'], ['accent', 'Accent']];
+  var COLORS = [['bg', 'Behind everything'], ['surface', 'Panels'], ['text', 'Text'], ['accent', 'Accent'],
+    ['bold', 'Bold'], ['italic', 'Italic'], ['quote', 'Quotes'], ['tableHeader', 'Table headers'], ['code', 'Inline code']];
   var FITS = [['cover', 'Fill the window'], ['contain', 'Show all of it'], ['tile', 'Repeat as tiles']];
   var editing = '';        // the slug open in the editor, '' for none
   var saveTimer = null;
@@ -113,7 +114,7 @@
           return '<label class="skin-color"><input type="checkbox" data-skin-use="' + c[0] + '"' + (has ? ' checked' : '') + '>' +
             '<input type="color" data-skin-color="' + c[0] + '" value="#' + (has ? esc(s.colors[c[0]]).toLowerCase() : '888888') + '">' + c[1] + '</label>';
         }).join('') +
-      '</div><div class="field-hint">Tick a color to use your own; unticked ones come from the theme chosen above. Text needs a panel or background color with it, and is adjusted until it is readable.</div>' +
+      '</div><div class="field-hint">Tick a color to use your own; unticked ones come from the theme chosen above. Text and the chat's emphasis colors (bold to inline code) need a panel or background color with them, and are adjusted until they are readable.</div>' +
       '<div class="skin-fields">' +
         '<label><span class="field-label">Moving layer</span><select class="field-select" id="skin-fx">' + options(kinds, fx.kind) + '</select></label>' +
         slider('skin-fx-density', 'Amount', 20, 300, Math.round(fx.density * 100)) +

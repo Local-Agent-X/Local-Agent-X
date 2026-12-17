@@ -8,7 +8,7 @@ import { join } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
 import { contrastRatio } from "../tools/shared/slide-checks.js";
 import { BRAIN_DIRS, MAX_FILE_SIZE, SYNC_EXTENSIONS, TOMBSTONED_BRAIN_DIRS } from "../sync/constants.js";
-import { findSkin, listSkins, normalizeSkin, saveSkin, skinDir, skinsDir } from "./skin-store.js";
+import { SKIN_TEXT_STYLE_ROLES, findSkin, listSkins, normalizeSkin, saveSkin, skinDir, skinsDir } from "./skin-store.js";
 import { SKIN_ASSET_EXT } from "./skin-style.js";
 import {
   MAX_SKIN_FILE_BYTES, SKIN_BACKGROUND_EXT, SKIN_CODE_FILE, SKIN_SOUND_EXT, clearSkinBackground, removeSkin, setSkinBackground, setSkinEffectCode,
@@ -54,6 +54,24 @@ describe("skin store", () => {
     // The built-in palette's panel changes with light and dark mode, so a
     // text color alone could be unreadable in one of them.
     expect(saveSkin({ name: "Text only", colors: { text: "#000000" } }).colors).toEqual({});
+  });
+
+  it("keeps a chat reply's emphasis colors readable on the panel, and none without a panel", () => {
+    const s = saveSkin({ name: "Terminal", colors: { bg: "#000000", text: "#33ff66", bold: "#FFFFFF", italic: "#7fd4ff", quote: "#0a0a0a", tableHeader: "#ffcc00", code: "#ff9933" } });
+    expect(s.colors).toMatchObject({ bold: "FFFFFF", italic: "7FD4FF", tableHeader: "FFCC00", code: "FF9933" });
+    for (const role of SKIN_TEXT_STYLE_ROLES) expect(contrastRatio(s.colors[role]!, "000000")).toBeGreaterThanOrEqual(4.5);
+    expect(saveSkin({ name: "Bold only", colors: { bold: "#ffffff", code: "#ff9933" } }).colors).toEqual({});
+  });
+
+  it("paints every emphasis color: a variable in app.css, a field in the theme editor, a role the window reads", () => {
+    const read = (p: string): string => readFileSync(join(process.cwd(), p), "utf8");
+    const css = read("public/css/app.css"), skinJs = read("public/js/skin.js"), editor = read("public/js/settings-skins.js");
+    for (const role of SKIN_TEXT_STYLE_ROLES) {
+      const cssVar = `--md-${role.replace(/[A-Z]/g, (c) => "-" + c.toLowerCase())}`;
+      expect(css, cssVar).toContain(`${cssVar}:`);
+      expect(skinJs, role).toContain(`${role}: '${cssVar}'`);
+      expect(editor, role).toContain(`['${role}', `);
+    }
   });
 
   it("keeps the skin's word on the app's graphic, and no word when it has none", () => {

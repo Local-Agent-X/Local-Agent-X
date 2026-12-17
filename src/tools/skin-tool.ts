@@ -175,7 +175,7 @@ function styleGuide(): string {
   return [
     "A theme's stylesheet is plain CSS, applied over the app's own after it loads. Parts of the window to style:",
     ...SKIN_STYLE_HOOKS.map(([sel, what]) => `  ${sel}: ${what}`),
-    "The palette is CSS variables, set from the theme's colors: --bg, --surface, --surface-2, --text, --muted, --accent, --border, --user-bg, --agent-bg, --input-bg.",
+    "The palette is CSS variables, set from the theme's colors: --bg, --surface, --surface-2, --text, --muted, --accent, --border, --user-bg, --agent-bg, --input-bg; and for emphasis in a chat reply, --md-bold, --md-italic, --md-quote, --md-quote-bar, --md-table-header, --md-code.",
     `Pictures and fonts: add each with add_file (${SKIN_ASSET_EXT.join(", ")}, up to 10 MB), then name it bare: url(stone.png), or in @font-face src: url(runescape.woff2).`,
     "Not allowed, and refused with the line: a URL that is not one of the theme's own files, @import, @layer, image(), image-set(), and a backslash outside a string.",
     `The paired phone draws ${Object.keys(PART_OF_SELECTOR).join(", ")} from the same sheet: on exactly those selectors, their background (a colour or a linear-gradient of colours), color, border, border-radius and box-shadow, written as colours and px lengths. Pictures, fonts and the other parts stay on the window.`,
@@ -200,7 +200,7 @@ export const skinTool: ToolDefinition = {
     "see-through panels and a moving layer behind the chat and sidebars. Use it when the user asks to restyle, theme or decorate the app " +
     "(\"make it Christmassy\", \"put my photo behind the chat\", \"animated background\"). " +
     "The app ships built-in themes too (list shows them): turn one on with apply; to change one, save with copy_of, which starts the user's own copy of it. " +
-    "Actions: list; get; save (create or change, and turn it on unless apply:false: colors {bg, surface, text, accent} as hex, " +
+    "Actions: list; get; save (create or change, and turn it on unless apply:false: colors {bg, surface, text, accent, and for a chat reply's emphasis bold, italic, quote, tableHeader, code} as hex, " +
     `fit ${SKIN_FITS.join(" | ")}, opacity 0.15–1 (how solid the panels are; lower shows more background), blur 0–40, dim 0–0.9, ` +
     "graphic true | false (whether the app's own agent-figure graphic shows behind the chat; by default it is hidden once the theme has a background), " +
     `effect {kind: ${SKIN_BUILTIN_EFFECTS.join(" | ")}, density, speed, size (each 0.2–3, 1 = normal), reactive (true = grows as the chat's context fills)} or "none"); ` +
@@ -230,7 +230,7 @@ export const skinTool: ToolDefinition = {
       action: { type: "string", enum: [...ACTIONS] },
       name: { type: "string", description: "The theme's name (to create, or the theme to act on)." },
       new_name: { type: "string", description: "(save) Rename the theme." },
-      colors: { type: "object", description: "(save) Hex colors: bg (behind everything), surface (panels), text, accent. Text needs bg or surface with it." },
+      colors: { type: "object", description: "(save) Hex colors: bg (behind everything), surface (panels), text, accent; and the colors of emphasis in a chat reply: bold, italic, quote, tableHeader, code. Text and the emphasis colors need bg or surface with them." },
       fit: { type: "string", enum: [...SKIN_FITS], description: "(save) How the background fills the window." },
       opacity: { type: "number", description: "(save) 0.15–1: how solid the panels are over the background." },
       blur: { type: "number", description: "(save) 0–40: background blur in px." },

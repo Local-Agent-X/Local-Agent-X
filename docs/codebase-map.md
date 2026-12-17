@@ -13,7 +13,7 @@ code lines (comments and blank lines are free; tiers, not raw counts, so trivial
 *Oversized*: non-test files over 350 code lines and functions (`file#function`) over 100 of
 their own — the source-hygiene caps; each is held at its size in `.code-size-ratchet`.
 
-**Totals:** 84 top-level dirs · 84 live · 0 with no live importer · 2560 non-test source files · 49 oversized · 311 nearing the size cap.
+**Totals:** 84 top-level dirs · 84 live · 0 with no live importer · 2561 non-test source files · 49 oversized · 311 nearing the size cap.
 
 ## Live directories (by how wired-in they are)
 
@@ -22,7 +22,7 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/ops/` | 241 | 37 | XL | 1 |
 | `src/security/` | 209 | 72 | XL | 2 |
 | `src/tools/` | 195 | 288 | XL | 5 |
-| `src/session/` | 171 | 22 | L |  |
+| `src/session/` | 172 | 22 | L |  |
 | `src/tool-execution/` | 141 | 99 | XL | 2 |
 | `src/canonical-loop/` | 110 | 334 | XL | 6 |
 | `src/workspace/` | 109 | 4 | M |  |
@@ -52,7 +52,7 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/sandbox/` | 26 | 19 | L |  |
 | `src/server/` *(entrypoint)* | 26 | 90 | XL | 2 |
 | `src/desktop-contract/` | 25 | 12 | M |  |
-| `src/cron/` | 22 | 15 | L |  |
+| `src/cron/` | 22 | 16 | L |  |
 | `src/integrations/` | 22 | 32 | L |  |
 | `src/persistence/` | 22 | 3 | M |  |
 | `src/voice/` | 21 | 83 | XL | 1 |
@@ -458,6 +458,7 @@ job. Comments are free: never cut them to fit.
 - `src/canonical-loop/turn-loop/compact-history.ts#summarizeOverThreshold` — 80+ own code lines (cap 100)
 - `src/context/system-prompt-builder.ts#createSystemPromptBuilder` — 80+ own code lines (cap 100)
 - `src/cron/cron-service-execute.ts#runJob` — 80+ own code lines (cap 100)
+- `src/cron/tools.ts#createCronTools` — 80+ own code lines (cap 100)
 - `src/keychain.ts#getOrCreateMasterKey` — 80+ own code lines (cap 100)
 - `src/memory/cognitive/proactive/suggestions.ts#analyzeContext` — 80+ own code lines (cap 100)
 - `src/memory/context.ts#buildContextBlockParts` — 80+ own code lines (cap 100)
@@ -522,7 +523,6 @@ job. Comments are free: never cut them to fit.
 - `src/codex-client/stream-parse.ts#finalizeCompleted` — 70+ own code lines (cap 100)
 - `src/codex-message-convert.ts#convertMessagesToInput` — 70+ own code lines (cap 100)
 - `src/cognition/milestone-celebrations.ts#buildMilestoneDefs` — 70+ own code lines (cap 100)
-- `src/cron/tools.ts#createCronTools` — 70+ own code lines (cap 100)
 - `src/llm-dispatch/hosted.ts#callOpenAICompatible` — 70+ own code lines (cap 100)
 - `src/local-runtimes/context-sizing-adapt.ts#observeChatResidency` — 70+ own code lines (cap 100)
 - `src/memory/auto-search-context.ts#autoSearchContext` — 70+ own code lines (cap 100)

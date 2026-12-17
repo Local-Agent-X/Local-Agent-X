@@ -21,7 +21,7 @@ export const TOOL_POLICIES_APPS: Record<string, ToolPolicyRow> = {
   edit_image: { kernel: "internal", risk: "workspace-write", capabilities: ["egress"], tags: ["image"], essentialRank: 22, offBoxFetch: true, timeoutMs: 300_000, destination: [{ to: "service", name: "the image generation service" }], pathArgs: [{ arg: "image", action: "read" }, { arg: "mask", action: "read" }], rateLimit: { maxCalls: 20, windowMs: 60_000, action: "block" }, rules: [{ id: "allow-edit-image", decision: "allow", reason: "Image editing allowed (rate limited)", priority: 40, constraints: { maxCallsPerSession: 20 } }] },
   generate_video: { kernel: "internal", risk: "workspace-write", capabilities: ["egress"], tags: ["video"], essentialRank: 23, offBoxFetch: true, destination: [{ to: "service", name: "the video generation service" }], pathArgs: [{ arg: "reference_images", action: "read", json: true }], rateLimit: { maxCalls: 5, windowMs: 60_000, action: "block" }, rules: [{ id: "allow-generate-video", decision: "allow", reason: "Video generation allowed (rate limited)", priority: 40, constraints: { maxCallsPerSession: 5 } }] },
   camera_capture: { kernel: "internal", risk: "workspace-write", capabilities: ["egress"], tags: [], liveState: "poll", offBoxFetch: true },
-  screen_capture: { kernel: "internal", risk: "workspace-write", capabilities: ["egress"], tags: ["voice-fast"], reads: ["session"], blurb: { say: "take a screenshot of my screen", does: "Capture the screen." }, liveState: "poll", offBoxFetch: true, category: "computer" },
+  screen_capture: { screenshot: "desktop", kernel: "internal", risk: "workspace-write", capabilities: ["egress"], tags: ["voice-fast"], reads: ["session"], blurb: { say: "take a screenshot of my screen", does: "Capture the screen." }, liveState: "poll", offBoxFetch: true, category: "computer" },
   // Mouse/keyboard actuation. kernel:"internal" — it has no data-I/O sink the
   // kernel taint-checks; it's an ACTUATOR. The policy rule allows it so it isn't
   // default-denied; the REAL gates are the off-by-default enableComputerControl
@@ -33,7 +33,7 @@ export const TOOL_POLICIES_APPS: Record<string, ToolPolicyRow> = {
   // look:true returns the screen after the action, the same off-box image
   // screen_capture sends, so the row carries the same facts (offBoxFetch,
   // reads: session — the frame it maps screenshot pixels from is per chat).
-  computer:       { kernel: "internal", risk: "shell", capabilities: ["egress"], tags: [], liveState: "poll", destination: [{ to: "foreground-app" }], reads: ["session"], offBoxFetch: true,
+  computer:       { kernel: "internal", risk: "shell", capabilities: ["egress"], tags: [], liveState: "poll", destination: [{ to: "foreground-app" }], reads: ["session"], offBoxFetch: true, screenshot: "desktop",
     localArgs: ["action", "x", "y", "from_x", "from_y", "to_x", "to_y", "button", "target", "keys", "dx", "dy", "space", "look"], killSwitch: "enableComputerControl", category: "computer", rules: [{ id: "allow-computer", decision: "allow", reason: "Mouse/keyboard control allowed at policy layer; gated by enableComputerControl + OS permission + risk tier", priority: 40 }] },
   ocr:            { kernel: "internal", risk: "safe", capabilities: [], tags: ["image", "voice-fast"], pathArgs: [{ arg: "path", action: "read" }], rules: [{ id: "allow-ocr", decision: "allow", reason: "OCR text extraction (read-only)", priority: 50 }] },
   // Genuinely "shell": every action spawns a real adb/emulator subprocess
@@ -46,7 +46,7 @@ export const TOOL_POLICIES_APPS: Record<string, ToolPolicyRow> = {
   // gets denied outright, which would brick tap/screenshot/etc here).
   // Typed text lands in whatever app is on the device's screen, which the
   // check cannot name; open_url sends the URL to its site.
-  android:        { kernel: "shell", ariAction: "exec", risk: "shell", capabilities: ["shell"], tags: ["device"], destination: [{ to: "site", arg: "url", forActions: ["open_url"] }, { to: "unknown", label: "the app on the Android device" }],
+  android:        { screenshot: "device", kernel: "shell", ariAction: "exec", risk: "shell", capabilities: ["shell"], tags: ["device"], destination: [{ to: "site", arg: "url", forActions: ["open_url"] }, { to: "unknown", label: "the app on the Android device" }],
     reach: { kind: "local-device", why: "adb reaches a plugged-in device or an emulator on this box" }, pathArgs: [{ arg: "apk_path", action: "read" }], rules: [{ id: "allow-android", decision: "allow", reason: "Android emulator/device control allowed at policy layer (subprocess spawn via adb/emulator, same tier as bash)", priority: 40 }] },
   // The iPhone twin of android (src/ios): the Simulator through xcrun/idb, a
   // USB iPhone through pymobiledevice3/devicectl. Same sinks, same tier.

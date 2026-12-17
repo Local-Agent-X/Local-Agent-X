@@ -18,7 +18,7 @@
 import { deriveTools, derivePathArgs, TOOL_POLICIES } from "./tool-policy/tool-policies.js";
 import type { PathArgSpec } from "./tool-policy/tool-policies.data.js";
 import type {
-  CommittingSpec, DeclaredCapability, DestinationSpec, LoopFacts, OpCategory, OutputKind, ToolKillSwitch, ToolPolicyRow,
+  CommittingSpec, DeclaredCapability, DestinationSpec, LoopFacts, OpCategory, OutputKind, ScreenKind, ToolKillSwitch, ToolPolicyRow,
   ToolSurface, TrustedStamp,
 } from "./tool-policy/tool-policies.types.js";
 import type { ToolTag } from "./tool-policy/tool-tags.js";
@@ -231,6 +231,12 @@ export function waitsForShellCommand(name: string): boolean {
 export function policyRowOf(name: string): ToolPolicyRow | undefined {
   const row = TOOL_POLICIES[name];
   return row?.kernel !== undefined ? row : undefined;
+}
+
+/** The screen this tool's pictures show at the time of the call, which a newer
+ *  picture of it replaces (the row's `screenshot` fact), or undefined. */
+export function screenshotOf(name: string): ScreenKind | undefined {
+  return TOOL_POLICIES[name]?.screenshot;
 }
 
 /** What this tool's result carries, when masking or taint must know. */

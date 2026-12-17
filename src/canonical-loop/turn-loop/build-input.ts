@@ -24,6 +24,7 @@ import { isRuntimeFailoverBoundary } from "../../ops/target-identity.js";
 import { dropStrandedToolResults } from "./orphan-tool-results.js";
 import { OP_TYPE } from "../../ops/op-types.js";
 import { modelRoleOfRow } from "../../harness-rows.js";
+import { supersedeScreenshots } from "./supersede-screenshots.js";
 
 export async function buildTurnInput(
   op: Op,
@@ -48,7 +49,12 @@ export async function buildTurnInput(
   // Sizing is anchored on the last turn's REAL provider usage when available
   // (lastTurnUsage never throws; null → pure estimate inside compactHistory).
   const model = resolveOpModel(op);
-  let viewCompacted = false;
+  // Older screenshots of a screen leave the view once a newer one exists, on
+  // every lane and every provider (supersede-screenshots.ts). The view is then
+  // reshaped, which the next turn's sizing must know.
+  const screens = supersedeScreenshots(messages);
+  messages = screens.messages;
+  let viewCompacted = screens.changed;
   let cacheFrontierMessageId: string | undefined;
   if (model) {
     // Baseline floor: the system prompt + tool manifest (+ memory + any
@@ -101,7 +107,7 @@ export async function buildTurnInput(
       Boolean(op.canonical?.sessionId), transport,
     );
     messages = compacted.messages;
-    viewCompacted = compacted.compacted;
+    viewCompacted = viewCompacted || compacted.compacted;
     cacheFrontierMessageId = compacted.cacheFrontierMessageId;
   }
   // Tool checks that ask "does the model still hold X" read this view, not the

@@ -10,6 +10,7 @@ import { PAGE_WRITE_ACTIONS } from "../tools/browser-tools/action-tables.js";
 export const TOOL_POLICIES_NETWORK: Record<string, ToolPolicyRow> = {
   // ── Network ──
   browser: {
+    screenshot: "browser",
     // No count-based rate limit: a browser session legitimately fires many
     // actions in a burst (an element-dense page needs dozens of clicks/reads).
     // A hard throughput block dead-stops that. Instead the browser tool paces

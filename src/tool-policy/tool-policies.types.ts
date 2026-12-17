@@ -97,6 +97,9 @@ export type DeclaredCapability = "egress" | "sensitive-read" | "shell";
  *                  sign-ins, or the browser's own history, bookmarks and tabs.
  *                  Private content they hold, whichever site it is
  */
+/** The screen a screenshot shows (ToolPolicyRowFacts.screenshot). */
+export type ScreenKind = "desktop" | "browser" | "device";
+
 export type OutputKind = "command" | "http-body" | "file-content" | "mailbox" | "browser-page";
 
 /**
@@ -285,6 +288,13 @@ interface ToolPolicyRowFacts {
   timeoutMs?: number;
   /** See LiveState. */
   liveState?: LiveState;
+  /** A successful result's picture is this screen as it was at the call: a
+   *  newer picture of the same screen, from any tool that names it, shows it
+   *  now, so only the newest stays in the model's view
+   *  (canonical-loop/turn-loop/supersede-screenshots.ts). screen_capture and
+   *  computer's after-action look both show "desktop". Absent: the tool's
+   *  pictures stay (a generated image, a file the user asked to see). */
+  screenshot?: ScreenKind;
   /** For a collapsed one-tool-many-actions family whose risk is not
    *  destructive as a whole: the actions that are, each with what it destroys
    *  (approval-decision.ts destructiveOperationReason). */

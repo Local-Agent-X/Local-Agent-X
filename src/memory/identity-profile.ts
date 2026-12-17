@@ -8,6 +8,7 @@ import { statSync } from "node:fs";
 import { join } from "node:path";
 import { readPersonalityFile, PERSONALITY_FILES } from "./personality.js";
 import { findContradictions } from "./contradiction-sweep.js";
+import { establishedName } from "./profile-name.js";
 
 export interface IdentityProfile {
   named: boolean;
@@ -62,7 +63,10 @@ export async function readIdentityProfile(memDir: string): Promise<IdentityProfi
   const userMd = (await readPersonalityFile(memDir, "user")) || "";
 
   const id = parseScalars(identityMd);
-  const rawName = id.get("name") || "";
+  // The agent's name is its first Name line, as for the prompt and every
+  // writer. A sync merge left a second one under "Retired names", and the card
+  // took the last and named the agent after its owner (2026-12-16).
+  const rawName = establishedName(identityMd);
   const named = !!rawName && !NOT_NAMED.test(rawName);
 
   // Drop empty values, the pronoun field, and unfilled template placeholders

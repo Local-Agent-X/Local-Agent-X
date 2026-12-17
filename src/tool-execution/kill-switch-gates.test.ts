@@ -11,7 +11,7 @@
  *  4. The App-Map security line derives from the schema (no hand-typed drift).
  */
 import { describe, it, expect } from "vitest";
-import { computerRedirectBlock, KILL_SWITCH_GATES, killSwitchBlock, screenCaptureRedirectBlock } from "./kill-switch-gates.js";
+import { computerRedirectBlock, KILL_SWITCH_GATES, killSwitchBlock } from "./kill-switch-gates.js";
 import { CAPABILITY_CLASS_MEMBERS, hasCapability, killSwitchOf, toolsWhere } from "../tool-registry.js";
 import { FLIPPABLE_SETTINGS, PROTECTED_SETTINGS } from "../settings-schema.js";
 import { securitySettingsLine } from "../manifest-generator/summary.js";
@@ -136,44 +136,6 @@ describe("kill-switch gate registry contract", () => {
   });
 });
 
-describe("screen-capture redirect gate", () => {
-  const capture = (args: Record<string, unknown> = {}) => ({ name: "screen_capture", args });
-
-  it("live in-app view + no override → denied; text points at browser screenshot AND the os-screen retry", async () => {
-    const block = await screenCaptureRedirectBlock(capture(), () => true);
-    expect(block).not.toBeNull();
-    // Both halves of the redirect must be named: the pane move in the reason
-    // (it lands in the result content) and both moves in the recovery.
-    expect(block!.reason).toContain(`{action:"screenshot"}`);
-    expect(block!.recovery).toContain(`{action:"screenshot"}`);
-    expect(block!.recovery).toContain(`target:"os-screen"`);
-  });
-
-  it("live in-app view + target:'os-screen' → allowed, without consulting the browser subsystem", async () => {
-    let consulted = false;
-    const block = await screenCaptureRedirectBlock(
-      capture({ target: "os-screen" }),
-      () => { consulted = true; return true; },
-    );
-    expect(block).toBeNull();
-    expect(consulted).toBe(false);
-  });
-
-  it("no in-app view → allowed (normal desktop use unchanged)", async () => {
-    expect(await screenCaptureRedirectBlock(capture(), () => false)).toBeNull();
-  });
-
-  it("other tools never consult the view accessor", async () => {
-    let consulted = false;
-    const block = await screenCaptureRedirectBlock(
-      { name: "browser", args: { action: "screenshot" } },
-      () => { consulted = true; return true; },
-    );
-    expect(block).toBeNull();
-    expect(consulted).toBe(false);
-  });
-});
-
 describe("computer redirect gate — actuation half of the escape hatch", () => {
   const computer = (args: Record<string, unknown> = {}) => ({ name: "computer", args });
 
@@ -202,9 +164,15 @@ describe("computer redirect gate — actuation half of the escape hatch", () => 
     expect(consulted).toBe(false);
   });
 
-  it("screen_capture's 'os-screen' token must NOT unlock actuation — the tokens are deliberately distinct", async () => {
+  it("only target:'os-desktop' unlocks actuation, no other token", async () => {
     const block = await computerRedirectBlock(computer({ action: "click", target: "os-screen" }), () => true);
     expect(block).not.toBeNull();
+  });
+
+  it("never gates screen_capture: looking at the monitor is not a click", async () => {
+    let consulted = false;
+    expect(await computerRedirectBlock({ name: "screen_capture", args: {} }, () => { consulted = true; return true; })).toBeNull();
+    expect(consulted).toBe(false);
   });
 
   it("no in-app view → allowed (normal desktop automation unchanged)", async () => {

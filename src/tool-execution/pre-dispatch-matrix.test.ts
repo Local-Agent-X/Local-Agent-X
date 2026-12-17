@@ -146,23 +146,10 @@ const rows: MatrixRow[] = [
     expected: { outcome: "blocked", stage: "tool-policy", reason: /Computer control .* is disabled/ },
   },
   {
-    // The deny is the SAME ToolBlocked shape as every other pre-dispatch veto
-    // (stage + hard-deny + recovery), so downstream it renders as the standard
-    // status:"blocked" envelope — no retry-loop bait.
-    name: "screen_capture with a live in-app browser view → hard-denied at tool-policy, redirect recovery",
+    // Looking is not gated: a whole-monitor capture runs with a live view, and
+    // its result says how to see the pane (vision-tools.ts).
+    name: "screen_capture with a live in-app browser view → allowed",
     call: { id: "m-cap", name: "screen_capture", args: {} },
-    deps: { hasInAppBrowserView: () => true },
-    expected: {
-      outcome: "blocked",
-      stage: "tool-policy",
-      disposition: "hard-deny",
-      reason: /in-app browser view.*\{action:"screenshot"\}/,
-      recovery: /target:"os-screen"/,
-    },
-  },
-  {
-    name: "screen_capture with target:'os-screen' → allowed despite a live in-app view",
-    call: { id: "m-cap-os", name: "screen_capture", args: { target: "os-screen" } },
     deps: { hasInAppBrowserView: () => true },
     expected: { outcome: "allowed" },
   },

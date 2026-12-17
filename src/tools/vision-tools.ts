@@ -69,6 +69,21 @@ export const viewImageTool: ToolDefinition = {
 };
 
 
+/** What a capture says when this session also has a live in-app browser
+ *  view: the whole monitor is not how to see or drive that pane. A note, not
+ *  a refusal: the user may have asked for their own screen, and a deny built
+ *  on the guess that the agent meant its pane refused one who had (2026-12-15).
+ *  Clicking the pane by coordinates stays gated (kill-switch-gates.ts). */
+export async function inAppViewNote(sessionId: string | undefined): Promise<string> {
+  try {
+    const { hasInAppBackend } = await import("../browser/instance.js");
+    if (!hasInAppBackend(sessionId || "default")) return "";
+  } catch {
+    return ""; // no browser subsystem in this process: no pane to point at
+  }
+  return "\nNote: this session also has an in-app browser view open. If you meant that page, `browser` {action:'screenshot'} shows it with refs to click; never click it by screen coordinates.";
+}
+
 export const screenCaptureTool: ToolDefinition = {
   name: "screen_capture",
   description:
@@ -78,9 +93,8 @@ export const screenCaptureTool: ToolDefinition = {
     "website/web-app task (DNS setup, form filling, login, reading a page) use `browser` with " +
     "action:'snapshot' instead. browser's snapshot gives structured refs you can click/fill; " +
     "screen_capture just gives a flat image with no interaction handles. " +
-    "While this session has a live in-app browser view open, screen_capture WITHOUT target:'os-screen' is " +
-    "DENIED — use `browser` {action:'screenshot'} to see the browser pane, and pass target:'os-screen' only " +
-    "when the user's actual screen is genuinely what you need. " +
+    "To see the in-app browser pane, use `browser` {action:'screenshot'}, which gives refs you can click; never " +
+    "click the pane by screen coordinates. " +
     "If the user mentions a non-primary display (\"second screen\", \"other monitor\", \"my laptop screen\"), " +
     "OR if the app they want isn't on monitor 0, call `list_monitors` FIRST to see what's connected, " +
     "then pass the right `monitor` index. Do NOT guess monitor:0 when the user hints at a different screen. " +
@@ -103,15 +117,6 @@ export const screenCaptureTool: ToolDefinition = {
       },
       scale: { type: "number", description: "Scale factor 0.1-1.0 to reduce image size (default 0.5). Lower = smaller file." },
       question: { type: "string", description: "What to analyze about the screen (default: describe it)" },
-      target: {
-        type: "string",
-        enum: ["os-screen"],
-        description:
-          "Explicit override required while this session has a live in-app browser view open: without " +
-          "target:'os-screen' the call is denied there (to see the browser pane, use `browser` " +
-          "{action:'screenshot'} instead). Pass 'os-screen' ONLY when the user's actual monitor — their " +
-          "desktop, another app — is genuinely what you need. Omit it otherwise.",
-      },
     },
     required: [],
   },
@@ -159,8 +164,9 @@ export const screenCaptureTool: ToolDefinition = {
       } catch { /* metadata is best-effort — never break the capture */ }
       const b64 = result.image.toString("base64");
       const question = String(args.question || "Describe what's on the screen.");
+      const paneNote = await inAppViewNote(sessionIdOf(args));
       return {
-        content: `[IMAGE:image/jpeg:${b64.slice(0, 100)}...${b64.length} bytes]\n${captureMeta}\nScreen capture: ${result.width}x${result.height}\nQuestion: ${question}\n\nPlease analyze this screenshot.`,
+        content: `[IMAGE:image/jpeg:${b64.slice(0, 100)}...${b64.length} bytes]\n${captureMeta}\nScreen capture: ${result.width}x${result.height}${paneNote}\nQuestion: ${question}\n\nPlease analyze this screenshot.`,
         _image: { mime: "image/jpeg", b64, path: "screen-capture", question },
       } as any;
     } catch (e) {

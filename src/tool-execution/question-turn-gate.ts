@@ -17,6 +17,14 @@
 // does. Live 2026-12-13: "Eta?" about three running workers had its `git log`
 // of their branches refused, and the answer was a guess.
 //
+// An HTTP request runs when it only fetches: a GET, HEAD or OPTIONS that
+// saves no file (fetchesOnly). Plan mode's predicate counts every http_request
+// as a write, since its row is network-write whatever the method; that row
+// stays as it is, because the injection and approval checks read it too and a
+// GET's URL can still carry data out. Live 2026-12-17: "Is the sidecar
+// running?" had its local health GET refused, and the agent told the owner to
+// ask again; every refusal in the log that week was a GET like it.
+//
 // Whose words open the turn: `op.task`, the message that started it, fixed at
 // op creation. A message the user sends while it runs can lift the line ("ok,
 // do it"): any mid-turn message that is not itself only a question does. A
@@ -37,7 +45,7 @@ import { readOpMessages } from "../canonical-loop/index.js";
 import { isMidTurnMessageRow, MID_TURN_TEXT_PREFIX } from "../canonical-loop/public/message-ids.js";
 import { asksOnly } from "./question-turn.js";
 import { allowedInPlanMode } from "../tools/plan-tools.js";
-import { policyRowOf } from "../tool-registry.js";
+import { hasCapability, policyRowOf, requestMethodOf } from "../tool-registry.js";
 import { createLogger } from "../logger.js";
 
 const logger = createLogger("tool-execution.question-turn");
@@ -68,12 +76,22 @@ export function isQuestionOnlyTurn(operationId: string | undefined): boolean {
   return midTurnMessages(operationId).every(asksOnly);
 }
 
+const FETCH_METHODS: ReadonlySet<string> = new Set(["GET", "HEAD", "OPTIONS"]);
+
+/** An HTTP tool's call that only fetches: its method is named a fetch (or the
+ *  tool's default is one) and it writes no file. */
+export function fetchesOnly(name: string, args: Record<string, unknown>): boolean {
+  if (policyRowOf(name)?.kernel !== "http") return false;
+  const method = requestMethodOf(name, args);
+  return method !== undefined && FETCH_METHODS.has(method) && !hasCapability(name, "workspace-write", args);
+}
+
 /** May a turn that answers a question make this call? What plan mode allows
- *  (reads, the step list, ask_user, wrap_up), and a write to the agent's own
- *  memory: a question often tells it something worth keeping, and its memory
- *  is not the user's work. */
+ *  (reads, the step list, ask_user, wrap_up), an HTTP request that only
+ *  fetches, and a write to the agent's own memory: a question often tells it
+ *  something worth keeping, and its memory is not the user's work. */
 export function allowedWhileAnswering(name: string, args: Record<string, unknown>): boolean {
-  return allowedInPlanMode(name, args) || policyRowOf(name)?.memoryWrite === true;
+  return allowedInPlanMode(name, args) || fetchesOnly(name, args) || policyRowOf(name)?.memoryWrite === true;
 }
 
 /** Refuse a call that would change something on a turn that answers a
@@ -83,7 +101,8 @@ export function questionTurnGate(ctx: ToolCallContext): PhaseOutcome {
   logger.info(`[question-turn] ${ctx.tc.name} refused: the turn answers a question (op ${ctx.operationId})`);
   const result = blocked(
     "BLOCKED: The user asked a question, so this turn answers it and changes nothing: only reads are allowed " +
-      "(a shell command runs when it only reads, such as git log, ls, cat or grep with no redirect to a file). " +
+      "(a shell command runs when it only reads, such as git log, ls, cat or grep with no redirect to a file, " +
+      "and an HTTP GET or HEAD runs when it saves no file). " +
       "Answer now from what you have. If doing something would help, offer it in one line and let the user say yes.",
     {
       layer: "question-turn",

@@ -78,6 +78,30 @@ describe("question-turn gate", () => {
     }
   });
 
+  it("lets an HTTP request that only fetches run, on every provider: the 'Is the sidecar running?' turn", () => {
+    // op_voice_turn_93862de681684e08 (2026-12-17): its health GET was refused and
+    // the agent told the owner to ask again.
+    for (const provider of PROVIDER_IDS) {
+      const op = turn("Is the sidecar running?", { contextPack: { routing: { preferredProvider: provider } } });
+      for (const args of [
+        { url: "http://127.0.0.1:8765/health" },
+        { url: "https://discord.com/api/v10/users/@me", method: "GET" },
+        { url: "http://127.0.0.1:8765/health", method: "head" },
+      ]) {
+        expect([provider, args, call(op, "http_request", args).outcome.kind]).toEqual([provider, args, "continue"]);
+      }
+      expect([provider, call(op, "ari_http", { action: "get", url: "https://example.com" }).outcome.kind]).toEqual([provider, "continue"]);
+      for (const args of [
+        { url: "https://example.com/api", method: "POST", body: "{}" },
+        { url: "https://example.com/api", method: "DELETE" },
+        { url: "https://example.com/report.pdf", save_to: "report.pdf" },
+      ]) {
+        expect([provider, args, call(op, "http_request", args).outcome.kind]).toEqual([provider, args, "halt"]);
+      }
+      expect([provider, call(op, "ari_http", { action: "post", url: "https://example.com" }).outcome.kind]).toEqual([provider, "halt"]);
+    }
+  });
+
   it("leaves a turn that asks for something done alone", () => {
     const op = turn("can you re-run the codex rows of the eval?");
     expect(call(op, "bash", { command: "npx tsx eval/scoreboard/run.mjs" }).outcome.kind).toBe("continue");
@@ -117,5 +141,7 @@ describe("question-turn gate", () => {
     expect(allowedWhileAnswering("wrap_up", {})).toBe(true);
     expect(allowedWhileAnswering("write", { path: "x", content: "y" })).toBe(false);
     expect(allowedWhileAnswering("email_send", { to: "a@b.c" })).toBe(false);
+    expect(allowedWhileAnswering("http_request", { url: "http://127.0.0.1/health" })).toBe(true);
+    expect(allowedWhileAnswering("http_request", { url: "http://127.0.0.1/x", method: "PUT" })).toBe(false);
   });
 });

@@ -28,7 +28,15 @@ const REQUEST_PHRASING = new RegExp(
     String.raw`\b(?:need|want)\s+(?:you|u)\s+to\b`,
     String.raw`\bgo\s+ahead\b|\bdo\s+it\b|\bdo\s+that\b|\bdo\s+this\b|\bmake\s+sure\b|\bfor\s+me\b`,
     String.raw`\b(?:mind|try)\s+\w+ing\b`,
-    String.raw`\bhow\s+about\s+(?:you|we)\b`,
+    String.raw`\bhow\s+about\s+(?:if\s+)?(?:you|u|we)\b`,
+    // "What about if you send them to me on WhatsApp?" (2026-12-17) asked for a
+    // send and was refused as a question.
+    String.raw`\bwhat\s+(?:about\s+)?if\s+(?:you|u|we)\b`,
+    String.raw`\bwhy\s+(?:don'?t|not)\s+(?:you|u|we)\b`,
+    String.raw`\b(?:is|would)\s+(?:it|there)\s+(?:be\s+)?(?:possible|a\s+way)\b`,
+    String.raw`\bany\s+(?:chance|way)\s+(?:you|u|we)\b`,
+    String.raw`\b(?:are|r)\s+(?:you|u)\s+able\s+to\b`,
+    String.raw`\bdo\s+(?:you|u)\s+mind\b`,
   ].join("|"),
   "i",
 );

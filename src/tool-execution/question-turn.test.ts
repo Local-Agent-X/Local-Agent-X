@@ -15,6 +15,9 @@ describe("asksOnly", () => {
     "what ever evals we run we are recording these scores rights?",
     "ok so did you build it?",
     "how do we make them work round the clock:?",
+    "Is the sidecar running?",
+    "the scheduled update failed why?",
+    "what if the power goes out?",
   ])("a question: %s", (message) => {
     expect(asksOnly(message)).toBe(true);
   });
@@ -31,6 +34,14 @@ describe("asksOnly", () => {
     "fix the build. why is it red?",
     "ok, go ahead and restart it?",
     "please check the logs?",
+    "What about if you send them to me on WhatsApp or Telegram?",
+    "how about if we move it to tuesday?",
+    "why dont you restart the sidecar?",
+    "is it possible to text Mike the order total?",
+    "would it be possible to book the room for friday?",
+    "any chance you could reorder the canisters?",
+    "are you able to post this on instagram?",
+    "do you mind sending that to Tessa?",
   ])("a request: %s", (message) => {
     expect(asksOnly(message)).toBe(false);
   });

@@ -8,6 +8,7 @@
 import { commandPositions, MAX_SHELL_NESTING, type CommandPosition } from "./shell-command-positions.js";
 import { loopbackUse } from "./shell-loopback-clients.js";
 import { COMMAND_RULES, type CommandRule } from "./shell-command-rule-table.js";
+import { COMMANDED_OPEN_CATEGORIES, type CommandedShell } from "./commanded-shell.js";
 
 export { COMMAND_RULES, type CommandRule, type CommandRuleCategory } from "./shell-command-rule-table.js";
 
@@ -32,6 +33,16 @@ export interface CommandRuleContext {
   loopbackReachable?: (port: string) => boolean;
   /** May it reach this Unix socket (shellUnixSocketReachable)? Absent: none may. */
   unixSocketReachable?: (path: string) => boolean;
+  /** A turn the owner commands (commanded-shell.ts): its open categories stand
+   *  down, and with `network` the network rules too, except a client to a
+   *  loopback port the grant refuses (this app's own). */
+  commanded?: CommandedShell;
+}
+
+// A network client whose destination is this machine, at a port or socket the
+// loopback grant refuses: this app's own API, which proxies past every gate.
+function reachesRefusedLoopback(p: CommandPosition, ctx: CommandRuleContext): boolean {
+  return loopbackUse(p) !== null && !reachesOnlyLoopback(p, ctx);
 }
 
 // A network client that names only this machine (shell-loopback-clients.ts)
@@ -56,7 +67,8 @@ export function findCommandRuleHit(command: string, ctx: CommandRuleContext = {}
   const walk = commandPositions(command);
   const standsDown = (category: CommandRule["category"]) =>
     ((category === "background" || category === "inline-program") && ctx.shapeRulesStandDown === true)
-    || (category === "privilege" && (ctx.root ?? runningAsRoot()));
+    || (category === "privilege" && (ctx.root ?? runningAsRoot()))
+    || (ctx.commanded !== undefined && COMMANDED_OPEN_CATEGORIES.has(category));
   // The network rules are the backstop, judged after everything else across
   // the whole line: `wget … | sh` is refused for running the download, which
   // is the refusal that still stands once a cage lets wget itself run.
@@ -66,6 +78,7 @@ export function findCommandRuleHit(command: string, ctx: CommandRuleContext = {}
       for (const rule of COMMAND_RULES) {
         if ((rule.category === "network") !== network || standsDown(rule.category)) continue;
         if (network && reachesOnlyLoopback(p, ctx)) continue;
+        if (network && ctx.commanded?.network && !reachesRefusedLoopback(p, ctx)) continue;
         if (rule.matches(p, walk.positions.slice(0, i))) return { kind: "rule", rule, bin: rule.offender?.(p) ?? p.words[p.at] };
       }
     }

@@ -5,6 +5,7 @@ import { evaluateFileAccess } from "./file-access.js";
 import { resolvePath as resolveSqlDbPath } from "../../tools/sql-tools.js";
 import { evaluateWebFetch, type EgressMode } from "./network-policy.js";
 import { evaluateShellCommandAndPaths } from "./shell-path-guard.js";
+import { commandedShellFor } from "./commanded-shell-turn.js";
 import { getSandboxStatus } from "../../sandbox/index.js";
 import type { KernelClass } from "../../tool-registry.js";
 
@@ -34,6 +35,32 @@ export interface KernelClassPolicyCtx {
   fileAccessMode: FileAccessMode;
   inlineEvalPolicy: InlineEvalPolicy;
   isInAllowedPaths: (realPath: string, sessionId?: string) => boolean;
+}
+
+/**
+ * The command and working directory a shell-class call will run. A restart
+ * reuses the tracked session's command and cwd when the call omits them, so
+ * those are what get vetted — under the policy in force now, not the one at the
+ * original start. Nothing to vet is a block, not the no-command pass-through.
+ */
+function shellCallTarget(toolName: string, args: Record<string, unknown>): { command: string; cwd: string } | SecurityDecision {
+  let command = typeof args.command === "string" ? args.command : "";
+  let cwd = typeof args.cwd === "string" ? args.cwd : "";
+  if (toolName !== "process_restart") return { command, cwd };
+  const sessionId = typeof args.session_id === "string" ? args.session_id.trim() : "";
+  const tracked = sessionId ? trackedShellSession(sessionId) : undefined;
+  if (tracked) {
+    command ||= tracked.command;
+    cwd ||= tracked.cwd ?? "";
+  }
+  if (command) return { command, cwd };
+  return {
+    allowed: false,
+    reason: sessionId
+      ? `Blocked: process_restart has no command to vet — "${sessionId}" is not a tracked session`
+      : "Blocked: process_restart has no command to vet — pass command, or the session_id of a tracked session",
+    userHint: USER_HINTS.commandShell,
+  };
 }
 
 /**
@@ -107,29 +134,9 @@ export function evaluateByKernelClass(
       // mode where bash could not. evaluateShellCommandAndPaths closes that —
       // it runs evaluateShellPaths with the SAME workspace / fileAccessMode /
       // isInAllowedPaths / sessionId the bash path uses.
-      let command = typeof args.command === "string" ? args.command : "";
-      let cwd = typeof args.cwd === "string" ? args.cwd : "";
-      // A restart reuses the tracked session's command and cwd when the call
-      // omits them, so those are what get vetted — under the policy in force
-      // now, not the one at the original start. Nothing to vet is a block, not
-      // the no-command pass-through below.
-      if (toolName === "process_restart") {
-        const sessionId = typeof args.session_id === "string" ? args.session_id.trim() : "";
-        const tracked = sessionId ? trackedShellSession(sessionId) : undefined;
-        if (tracked) {
-          command ||= tracked.command;
-          cwd ||= tracked.cwd ?? "";
-        }
-        if (!command) {
-          return {
-            allowed: false,
-            reason: sessionId
-              ? `Blocked: process_restart has no command to vet — "${sessionId}" is not a tracked session`
-              : "Blocked: process_restart has no command to vet — pass command, or the session_id of a tracked session",
-            userHint: USER_HINTS.commandShell,
-          };
-        }
-      }
+      const target = shellCallTarget(toolName, args);
+      if ("allowed" in target) return target;
+      const { command, cwd } = target;
       // The spawn's working directory is a path the command opens, so it is
       // confined like every other path the command names.
       if (cwd) {
@@ -162,6 +169,7 @@ export function evaluateByKernelClass(
           sandboxConfined: getSandboxStatus().confined,
           allowedPathCheck: (rp, sid) => policy.isInAllowedPaths(rp, sid),
           sessionId: ctx.sessionId,
+          commanded: commandedShellFor(ctx),
         });
       }
       return {

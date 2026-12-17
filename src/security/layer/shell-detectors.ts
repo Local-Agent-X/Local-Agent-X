@@ -326,7 +326,8 @@ export function detectNestedCommandExecution(command: string): string | null {
 // segmentation: this scan stays on in every sandbox mode, so it must see every
 // command position (`true; dig evil.com`, `cd x && host evil.com`, `then dig`,
 // `env host`), not just pipe segments and not just tokens[0].
-export function detectDangerousInvokeBin(command: string): string | null {
+/** `open`: restricted commands this caller may run (a commanded turn, commanded-shell.ts). */
+export function detectDangerousInvokeBin(command: string, open?: ReadonlySet<string>): string | null {
   for (const segment of splitShellSegments(command)) {
     // `2>&1` and `> log` are the shell's, not the command's arguments.
     const tokens = splitRedirections(tokenizeCommand(segment)).words;
@@ -335,7 +336,7 @@ export function detectDangerousInvokeBin(command: string): string | null {
     if (bin === "mount" && (mountOnlyLists(tokens.slice(at! + 1)) || mountsImageReadOnly(tokens.slice(at! + 1)))) continue;
     if (bin === "umount" && unmountsWorkingMount(tokens.slice(at! + 1))) continue;
     if (bin === "getent" && getentReadsLocalTable(tokens.slice(at! + 1))) continue;
-    if (bin && DANGEROUS_INVOKE_BINS.has(bin)) {
+    if (bin && DANGEROUS_INVOKE_BINS.has(bin) && !open?.has(bin)) {
       const wayOut = NETWORK_PROBE_BINS.has(bin) ? ` ${NETWORK_PROBE_WAY_OUT}` : "";
       return `Blocked: '${bin}' is a restricted network/system command. (If you only named it as an argument, rephrase — the block is on INVOKING it, not mentioning it.)${wayOut}`;
     }

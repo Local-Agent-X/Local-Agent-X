@@ -24,6 +24,7 @@
 | `secrets/known-secrets.ts` | `src/tool-execution/` known-secret shell gate, `src/memory/write-safely.ts` redaction | `secrets/known-secrets-email.test.ts`, `src/tool-execution/known-secret-shell-gate.test.ts` |
 | `layer/shell-local-sink.ts` (a command line whose every sink is the local filesystem: the one exemption the known-secret shell gate makes) | `src/tool-execution/shell-block-guidance.ts` `knownSecretShellBlockReason` | `layer/shell-local-sink.test.ts`, `src/tool-execution/known-secret-shell-gate.test.ts` |
 | `layer/sensitive-paths.ts` `isDotenvFile` (the gate lets a READ of one through; the taint policy masks every value before delivery — the two must agree, or a value is delivered or a read refused) | `layer/file-access.ts` `sensitivePathRefusal`, `src/tool-execution/sensitive-read-taint.ts` `dotenvKeysOnly` | `layer/file-access.test.ts`, `src/data-lineage/sandbox-result-redaction.test.ts` |
+| `layer/commanded-shell.ts` (what a turn the owner commands under Agent in Command may run: the rule categories and restricted commands that stand down; `commanded-shell-turn.ts` decides which calls get it) | every shell gate that judges a command passes the same answer: `layer/layer-core.ts` (bash), `layer/kernel-class-policy.ts` (process_start), `src/tools/process-session.ts` (its re-check at spawn) | `layer/commanded-shell.test.ts` |
 | `layer/index.ts` / `secrets/index.ts` exports | every `from "../security/index.js"` importer | none |
 
 ## Tests

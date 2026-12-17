@@ -2,7 +2,6 @@
 // refusal for a redirect a bound secret may not follow. The fetch itself is the
 // shared hardened transport (web-egress.ts canonicalFetch).
 import { isCredentialHeader, BROWSER_USER_AGENT, reachesOwnServer, selfCallAuthHeader } from "./web-egress.js";
-import { declaredHeadersFor } from "../integrations/declared-headers.js";
 import { commandedTurn, type WorkRef } from "../autonomy/agent-in-command.js";
 import { declaredHeadersFor } from "../integrations/declared-headers.js";
 

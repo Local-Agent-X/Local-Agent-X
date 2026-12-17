@@ -25,7 +25,7 @@ import type { CapabilityClass } from "../tool-registry.js";
 import { shellCommandWritesFiles } from "../security/layer/index.js";
 import { enforceProtectedSettingGate, ProtectedSettingDenied, ProtectedSettingNeedsApproval } from "./protected-setting-gate.js";
 import { supervisedEvaluateBlock } from "./supervised-browser-gate.js";
-import { computerRedirectBlock, killSwitchBlock, screenCaptureRedirectBlock } from "./kill-switch-gates.js";
+import { computerRedirectBlock, killSwitchBlock } from "./kill-switch-gates.js";
 import type { BlockAction, ServerEvent } from "../types.js";
 import { USER_HINTS } from "../types.js";
 import { evaluate as evaluatePolicy, type RulePack } from "../tool-policy/evaluator.js";
@@ -163,21 +163,12 @@ export async function assertToolCallAllowed(
       userHint: USER_HINTS.killSwitch,
     });
   }
-  // Screen-capture redirect: a session that owns a live in-app browser view
-  // and calls screen_capture WITHOUT the explicit target:"os-screen" override
-  // is almost always trying to see its own browser pane â€” deny with the right
-  // move spelled out (browser {action:"screenshot"}) instead of letting it
-  // guess coordinates off a whole-monitor image. Live session state, not
-  // config, so it sits beside (not in) the kill-switch table; the getter is
-  // lazy so the browser subsystem is only consulted for screen_capture calls.
-  // Its actuation sibling: `computer` coordinate actions (click/move/drag)
-  // while a live in-app view exists are the same escape hatch one step later
-  // â€” a failed browser interaction falling back to blind monitor-pixel
-  // clicks on the agent's own pane. Both gates share the redirect shape; the
-  // computer override token (target:"os-desktop") is deliberately distinct.
-  const redirect =
-    (await screenCaptureRedirectBlock(call, () => d.hasInAppBrowserView(ctx.sessionId))) ??
-    (await computerRedirectBlock(call, () => d.hasInAppBrowserView(ctx.sessionId)));
+  // Coordinate actions of the `computer` tool while this session owns a live
+  // in-app browser view are blind monitor-pixel clicks on the agent's own pane
+  // after a failed browser interaction: denied unless target:"os-desktop"
+  // asserts a different desktop app. The getter is lazy so the browser
+  // subsystem is only consulted for those calls.
+  const redirect = await computerRedirectBlock(call, () => d.hasInAppBrowserView(ctx.sessionId));
   if (redirect) {
     // No USER_HINTS entry fits (the `policy` hint points at tool-policy.json â€”
     // the wrong layer here); the reason is already user-comprehensible.

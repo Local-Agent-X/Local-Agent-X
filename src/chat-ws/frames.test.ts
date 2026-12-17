@@ -38,7 +38,9 @@ const NO_BROWSER_CONSUMER: Record<string, string> = {
 };
 
 /** `settings_changed` keys the tab deliberately does not redraw for, each with why. */
-const SETTINGS_WITHOUT_TAB_HANDLER: Record<string, string> = {};
+const SETTINGS_WITHOUT_TAB_HANDLER: Record<string, string> = {
+  whatsappAllowedNumbers: "no page draws the list (the route is its only editor); the broadcast is for clients that read GET /api/whatsapp/status",
+};
 
 interface Consumed { name: string; where: string }
 

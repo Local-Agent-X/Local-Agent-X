@@ -128,6 +128,9 @@ describe("the security layer reads whose turn a bash call is in", () => {
     wsRoot = realpathSync(mkdtempSync(join(tmpdir(), "commanded-ws-")));
     mkdirSync(join(wsRoot, "workspace"));
     layer = new SecurityLayer(join(wsRoot, "workspace"), "unrestricted");
+    // An unconfined host, where the network rules apply: under a kernel cage
+    // they stand down for every run, and CI's Linux host has one.
+    layer.setSandboxConfined(false);
   });
   afterAll(() => rmSync(wsRoot, { recursive: true, force: true }));
   const bash = (command: string, sessionId: string, callContext: "local" | "cron" | "delegated" | "api") =>

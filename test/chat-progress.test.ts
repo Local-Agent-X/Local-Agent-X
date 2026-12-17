@@ -20,6 +20,7 @@ type Progress = {
   renderWrapUp: (wrap: Wrap) => HTMLElement;
   sessionOffersOf: (events: unknown[]) => Offer[];
   renderSessionOffer: (offer: Offer) => HTMLElement;
+  renderReplyClose: (body: HTMLElement, events: unknown[], turnEnd: string | null) => void;
 };
 type Offer = { title: string; brief: string };
 
@@ -29,7 +30,7 @@ beforeEach(() => {
   g.esc = (s: unknown) => String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/"/g, "&quot;");
   const src = readFileSync(join(here, "../public/js/chat-progress.js"), "utf8");
   // eslint-disable-next-line no-new-func
-  p = new Function(`${src}; return { isProgressTool, planOf, wrapUpOf, renderPlanList, renderWrapUp, sessionOffersOf, renderSessionOffer };`)() as Progress;
+  p = new Function(`${src}; return { isProgressTool, planOf, wrapUpOf, renderPlanList, renderWrapUp, sessionOffersOf, renderSessionOffer, renderReplyClose };`)() as Progress;
   document.body.innerHTML = '<textarea id="msg-input"></textarea>';
 });
 
@@ -50,6 +51,49 @@ describe("the reply's step list", () => {
     expect(el.querySelectorAll(".chat-plan-step.completed")).toHaveLength(1);
     expect(el.querySelector("code")).toBeNull();
     expect(el.textContent).toContain("Read <code>");
+  });
+});
+
+describe("a turn that ended before finishing", () => {
+  const plan = (statuses: string[]) => [{ type: "end", name: "update_plan", metadata: {
+    plan: statuses.map((status, i) => ({ text: ["Build", "Finish gates", "Walkthrough"][i], status })),
+  } }];
+  const close = (events: unknown[], turnEnd: string | null) => {
+    const body = document.createElement("div");
+    document.body.appendChild(body);
+    p.renderReplyClose(body, events, turnEnd);
+    return body;
+  };
+
+  it("draws the step it was on as stopped, and says where it stopped and how to pick up", () => {
+    const send = vi.fn();
+    g.sendMessage = send;
+    const body = close(plan(["completed", "in_progress", "pending"]), "error");
+    expect(body.querySelector(".chat-plan-step.in_progress")).toBeNull();
+    expect(body.querySelector(".chat-plan-step.stopped")!.textContent).toContain("Finish gates");
+    const note = body.querySelector(".chat-cutoff")!;
+    expect(note.textContent).toContain("Stopped by the error above, at “Finish gates”. Nothing is running now.");
+    expect(note.textContent).toContain("Send “continue” to pick up from here.");
+    note.querySelector("button")!.click();
+    expect((document.getElementById("msg-input") as HTMLTextAreaElement).value).toBe("continue");
+    expect(send).toHaveBeenCalledOnce();
+  });
+
+  it("names the next step when none was in progress, and says so after an error with no steps at all", () => {
+    expect(close(plan(["completed", "pending", "pending"]), "stopped").querySelector(".chat-cutoff")!.textContent)
+      .toContain("Stopped, at “Finish gates”.");
+    expect(close([], "error").querySelector(".chat-cutoff")!.textContent).toContain("Stopped by the error above. Nothing is running now.");
+  });
+
+  it("adds nothing to a stop with no step left undone, a turn that reached its recap, or one that finished", () => {
+    expect(close(plan(["completed", "completed", "completed"]), "stopped").querySelector(".chat-cutoff")).toBeNull();
+    const wrapped = [...plan(["completed", "in_progress", "pending"]), { type: "end", name: "wrap_up", metadata: { wrapUp: { recap: "Done for now." } } }];
+    const recapped = close(wrapped, "error");
+    expect(recapped.querySelector(".chat-cutoff")).toBeNull();
+    expect(recapped.querySelector(".chat-plan-step.in_progress")).not.toBeNull();
+    const live = close(plan(["completed", "in_progress", "pending"]), null);
+    expect(live.querySelector(".chat-cutoff")).toBeNull();
+    expect(live.querySelector(".chat-plan-step.in_progress")).not.toBeNull();
   });
 });
 

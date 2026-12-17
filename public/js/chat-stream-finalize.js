@@ -63,6 +63,11 @@
     // live bubble is remembered on the saved row.
     if (e.notices && e.notices.length) msg._notices = e.notices.slice();
     if (e.stopNote) msg._stopNote = { ...e.stopNote };
+    // How the turn ended when it ended before finishing (chat-progress.js
+    // draws its unfinished step stopped from it): a stop notice, or an error
+    // with none (the server sends a stop in place of an error, never after one).
+    const turnEnd = e.stopNote ? 'stopped' : e.abortReason ? 'error' : null;
+    if (turnEnd) msg._turnEnd = turnEnd;
     const raw = typeof e.liveAnchorIndex === 'number' ? e.liveAnchorIndex : chat.messages.length;
     let idx = Math.max(0, Math.min(raw, chat.messages.length));
     // Self-correct a stale anchor: if the array was rebuilt under us (a racing

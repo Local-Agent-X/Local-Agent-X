@@ -147,6 +147,7 @@ function renderMessage(msg, ctx) {
       approvals: msg._approvals || [],
       notices: msg._notices || [],
       stopNote: msg._stopNote || null,
+      turnEnd: msg._turnEnd || null,
     });
     appendReadAloudBtn(node, msg);
     return node;

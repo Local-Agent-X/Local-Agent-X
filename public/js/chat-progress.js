@@ -52,16 +52,25 @@ function wrapUpOf(toolEvents) {
 
 // The end of a reply: its step list, the recap that closes it, and the tasks
 // it offered. Drawn under everything else the turn did (approvals, notices),
-// where the reader ends up.
-function renderReplyClose(bodyEl, toolEvents) {
-  const steps = planOf(toolEvents);
-  if (steps) bodyEl.appendChild(renderPlanList(steps));
+// where the reader ends up. `turnEnd` is how a turn ended when it ended before
+// finishing: 'error' (the run failed) or 'stopped' (the person or a limit
+// stopped it); null for a turn that finished or is still running. A cut-off
+// turn never reached its recap, so the list would keep a step "in progress"
+// that nothing is doing and the reader had no word on what to do next
+// (2026-12-16): its unfinished step is drawn stopped, and a note says so.
+function renderReplyClose(bodyEl, toolEvents, turnEnd) {
   const wrap = wrapUpOf(toolEvents);
+  const cut = wrap ? null : (turnEnd === 'error' || turnEnd === 'stopped' ? turnEnd : null);
+  let steps = planOf(toolEvents);
+  if (steps && cut) steps = steps.map((s) => (s.status === 'in_progress' ? { ...s, status: 'stopped' } : s));
+  if (steps) bodyEl.appendChild(renderPlanList(steps));
   if (wrap) bodyEl.appendChild(renderWrapUp(wrap));
+  const note = cut ? renderCutOff(cut, steps) : null;
+  if (note) bodyEl.appendChild(note);
   for (const offer of sessionOffersOf(toolEvents)) bodyEl.appendChild(renderSessionOffer(offer));
 }
 
-const _STEP_MARK = { completed: '✓', in_progress: '●', failed: '✕', pending: '○' };
+const _STEP_MARK = { completed: '✓', in_progress: '●', stopped: '■', failed: '✕', pending: '○' };
 
 function renderPlanList(steps) {
   const el = document.createElement('div');
@@ -74,6 +83,43 @@ function renderPlanList(steps) {
       return `<div class="chat-plan-step ${status}"><span class="chat-plan-mark">${_STEP_MARK[status]}</span><span>${esc(s.text)}</span></div>`;
     }).join('');
   return el;
+}
+
+// What a cut-off turn tells the reader: that nothing is running, where it
+// stopped, and how to pick up. A stop with no step left undone needs no note
+// (the person stopped a turn that had nothing more to do); an error always
+// gets one. The Continue button is an answer button like the recap's: it sends
+// its words, and only the latest reply shows it.
+function renderCutOff(cut, steps) {
+  const open = (steps || []).find((s) => s.status === 'stopped') || (steps || []).find((s) => s.status === 'pending');
+  if (cut === 'stopped' && !open) return null;
+  const why = cut === 'error' ? 'Stopped by the error above' : 'Stopped';
+  const where = open ? `, at “${esc(open.text)}”` : '';
+  const el = document.createElement('div');
+  el.className = 'chat-wrapup chat-cutoff';
+  el.innerHTML =
+    '<div class="chat-wrapup-question">' +
+    `<div class="chat-wrapup-ask">${why}${where}. Nothing is running now.</div>` +
+    '<div>Send “continue” to pick up from here.</div>' +
+    '<div class="chat-wrapup-actions"></div>' +
+    '</div>';
+  el.querySelector('.chat-wrapup-actions').appendChild(_answerButton('Continue', 'continue', true));
+  return el;
+}
+
+// A button that sends `words` as the user's next message.
+function _answerButton(label, words, primary) {
+  const btn = document.createElement('button');
+  btn.type = 'button';
+  btn.className = 'chat-wrapup-action' + (primary ? ' primary' : '');
+  btn.textContent = label;
+  btn.addEventListener('click', () => {
+    const input = document.getElementById('msg-input');
+    if (!input || typeof window.sendMessage !== 'function') return;
+    input.value = words;
+    window.sendMessage({ fromApp: true });
+  });
+  return btn;
 }
 
 // The recap is the reply's closing answer, so it reads as the reply's last
@@ -98,19 +144,7 @@ function renderWrapUp(wrap) {
   const docBtn = el.querySelector('[data-wrapup-doc]');
   if (docBtn) docBtn.addEventListener('click', () => { if (window.laxOverview && window.laxOverview.showDoc) window.laxOverview.showDoc(doc); });
   const row = el.querySelector('.chat-wrapup-actions');
-  actions.forEach((label, i) => {
-    const btn = document.createElement('button');
-    btn.type = 'button';
-    btn.className = 'chat-wrapup-action' + (i === 0 ? ' primary' : '');
-    btn.textContent = label;
-    btn.addEventListener('click', () => {
-      const input = document.getElementById('msg-input');
-      if (!input || typeof window.sendMessage !== 'function') return;
-      input.value = label;
-      window.sendMessage({ fromApp: true });
-    });
-    row.appendChild(btn);
-  });
+  actions.forEach((label, i) => row.appendChild(_answerButton(label, label, i === 0)));
   return el;
 }
 

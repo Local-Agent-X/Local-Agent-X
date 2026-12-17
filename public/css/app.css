@@ -1884,6 +1884,8 @@ body:not(.agents-panel-open) .side-panel-tab .agent-count,.side-panel-tab:not(.a
 .chat-plan-step.in_progress{font-weight:600}
 .chat-plan-step.in_progress .chat-plan-mark{color:var(--accent)}
 .chat-plan-step.failed .chat-plan-mark{color:var(--danger,#e5484d)}
+.chat-plan-step.stopped{font-weight:600}
+.chat-plan-step.stopped .chat-plan-mark{color:var(--danger,#e5484d)}
 .chat-wrapup{margin-top:10px;display:flex;flex-direction:column;gap:10px}
 .chat-wrapup-recap{line-height:1.55}
 .chat-wrapup-recap>:first-child{margin-top:0}.chat-wrapup-recap>:last-child{margin-bottom:0}

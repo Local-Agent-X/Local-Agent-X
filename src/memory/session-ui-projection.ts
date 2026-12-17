@@ -110,11 +110,22 @@ function providerSearchesOf(m: ChatCompletionMessageParam): Record<string, unkno
  * nothing, as the person stopped it themself.
  */
 function boundaryRowText(m: ChatCompletionMessageParam): string | undefined {
-  const row = m as { _error?: { message?: unknown }; _interrupted?: unknown };
-  if (row._interrupted === true) return "";
-  if (row._error && typeof row._error === "object") {
-    return typeof row._error.message === "string" && row._error.message ? `Error: ${row._error.message}` : "Error.";
+  const row = m as { _error?: { message?: unknown } };
+  const end = turnEndOf(m);
+  if (end === "stopped") return "";
+  if (end === "error") {
+    return typeof row._error?.message === "string" && row._error.message ? `Error: ${row._error.message}` : "Error.";
   }
+  return undefined;
+}
+
+/** How a boundary row's turn ended, as the live reply records it (`_turnEnd`,
+ *  public/js/chat-stream-finalize.js): the reloaded reply draws its unfinished
+ *  step stopped and says how to pick up (public/js/chat-progress.js). */
+function turnEndOf(m: ChatCompletionMessageParam): "error" | "stopped" | undefined {
+  const row = m as { _error?: unknown; _interrupted?: unknown };
+  if (row._interrupted === true) return "stopped";
+  if (row._error && typeof row._error === "object") return "error";
   return undefined;
 }
 
@@ -137,7 +148,7 @@ export function projectSessionForUI(session: Session): Session {
   }
 
   type ToolEvent = { type: "start" | "end"; name: string; toolCallId?: string; resultCut?: true; args?: Record<string, unknown>; result?: string; allowed?: boolean; status?: ToolResultStatus; metadata?: Record<string, unknown>; media?: ToolEndMedia };
-  type UIAssistant = ChatCompletionMessageParam & { _tools?: ToolEvent[]; _notices?: HandoffNotice[]; _at?: number; _files?: TurnFileRef[] };
+  type UIAssistant = ChatCompletionMessageParam & { _tools?: ToolEvent[]; _notices?: HandoffNotice[]; _at?: number; _files?: TurnFileRef[]; _turnEnd?: "error" | "stopped" };
 
   const messages: ChatCompletionMessageParam[] = [];
   // One assistant bubble per turn — the SAME shape the live UI persists
@@ -154,12 +165,14 @@ export function projectSessionForUI(session: Session): Session {
   let pendingNotices: HandoffNotice[] = [];
   // The bubble is dated by the turn's first assistant row: when the reply began.
   let pendingAt: number | undefined;
+  let pendingEnd: "error" | "stopped" | undefined;
   const flushTurn = () => {
     if (pendingTools.length === 0 && pendingText.length === 0) return;
     const out: UIAssistant = { role: "assistant", content: pendingText.join("\n\n") };
     if (pendingTools.length > 0) out._tools = pendingTools;
     if (pendingNotices.length > 0) out._notices = pendingNotices;
     if (pendingAt !== undefined) out._at = pendingAt;
+    if (pendingEnd !== undefined) out._turnEnd = pendingEnd;
     // The files the turn sent and its reply names, as its live `done` carried
     // them (a device reloading the chat draws the same ones).
     const delivered = pendingTools.flatMap((t) => (t.type === "end" && t.media ? [{ tool: t.name, ...t.media }] : []));
@@ -169,6 +182,7 @@ export function projectSessionForUI(session: Session): Session {
     pendingText = [];
     pendingNotices = [];
     pendingAt = undefined;
+    pendingEnd = undefined;
   };
 
   for (const m of session.messages) {
@@ -217,6 +231,7 @@ export function projectSessionForUI(session: Session): Session {
           if (handoff) pendingNotices.push(handoff);
         }
       }
+      pendingEnd = turnEndOf(m) ?? pendingEnd;
       const text = boundaryRowText(m) ?? (typeof m.content === "string" ? m.content : "");
       if (text) pendingText.push(text);
       continue;

@@ -508,8 +508,8 @@ function _renderAssistantToolArtifacts(bodyEl, data) {
   }
   // Last: the step list and the recap that closes the reply (chat-progress.js),
   // under everything the turn did, where the reader ends up.
-  if (allEvents.length > 0) {
-    try { renderReplyClose(bodyEl, allEvents); }
+  if (allEvents.length > 0 || data.turnEnd) {
+    try { renderReplyClose(bodyEl, allEvents, data.turnEnd || null); }
     catch (closeErr) { console.error('[chat] step list render error:', closeErr); }
   }
 }

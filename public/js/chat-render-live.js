@@ -235,6 +235,7 @@ function finalizeLiveMessageInPlace(sessionId, finalizedMsg) {
     approvals: finalizedMsg._approvals || [],
     notices: finalizedMsg._notices || [],
     stopNote: finalizedMsg._stopNote || null,
+    turnEnd: finalizedMsg._turnEnd || null,
   };
   const tmp = document.createElement('div');
   const fresh = _buildLiveAssistantInto(tmp, store);

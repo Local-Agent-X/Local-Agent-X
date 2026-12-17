@@ -27,15 +27,21 @@ describe("projectSessionForUI — a turn's boundary row", () => {
     expect(reply.content).not.toContain("explain the error to the user");
     // The stored row, which the next turn's model reads, keeps the note.
     expect(session.messages[2].content).toBe(renderTurnErrorBoundary(error));
+    // How it ended rides on the reply, so its unfinished step is drawn stopped.
+    expect((reply as { _turnEnd?: string })._turnEnd).toBe("error");
   });
 
   it("shows nothing for a turn the person stopped", () => {
     const session = sessionWith({ role: "assistant", content: INTERRUPTED_TURN_BOUNDARY, _interrupted: true });
-    expect(projectSessionForUI(session).messages[1].content).toBe("Checking the streak across several days next.");
+    const reply = projectSessionForUI(session).messages[1];
+    expect(reply.content).toBe("Checking the streak across several days next.");
+    expect((reply as { _turnEnd?: string })._turnEnd).toBe("stopped");
   });
 
   it("leaves an ordinary assistant row alone", () => {
     const session = sessionWith({ role: "assistant", content: "Done." });
-    expect(projectSessionForUI(session).messages[1].content).toBe("Checking the streak across several days next.\n\nDone.");
+    const reply = projectSessionForUI(session).messages[1];
+    expect(reply.content).toBe("Checking the streak across several days next.\n\nDone.");
+    expect(reply).not.toHaveProperty("_turnEnd");
   });
 });

@@ -4,6 +4,7 @@
 // same header).
 
 import { createLogger } from "../logger.js";
+import { DISCORD_USER_AGENT } from "../integrations/builtins/discord.js";
 
 export const discordLog = createLogger("discord-bridge");
 
@@ -26,7 +27,7 @@ export class DiscordApiError extends Error {
 async function call<T>(token: string, method: string, path: string, body?: unknown): Promise<T> {
   const res = await fetch(`${API}${path}`, {
     method,
-    headers: { Authorization: `Bot ${token}`, ...(body !== undefined ? { "Content-Type": "application/json" } : {}) },
+    headers: { Authorization: `Bot ${token}`, "User-Agent": DISCORD_USER_AGENT, ...(body !== undefined ? { "Content-Type": "application/json" } : {}) },
     body: body !== undefined ? JSON.stringify(body) : undefined,
   });
   if (res.status === 204) return undefined as T;
@@ -37,6 +38,20 @@ async function call<T>(token: string, method: string, path: string, body?: unkno
 
 export function getBotUser(token: string): Promise<DiscordUser> {
   return call<DiscordUser>(token, "GET", "/users/@me");
+}
+
+/** The application the bot belongs to: its id is the client id an invite
+ *  link names. */
+export async function getApplicationId(token: string): Promise<string> {
+  const app = await call<{ id: string }>(token, "GET", "/oauth2/applications/@me");
+  return String(app.id);
+}
+
+/** Whether the bot is in at least one server. Discord lets a user DM a bot
+ *  only when they share a server with it. */
+export async function isInAnyServer(token: string): Promise<boolean> {
+  const guilds = await call<unknown[]>(token, "GET", "/users/@me/guilds?limit=1");
+  return Array.isArray(guilds) && guilds.length > 0;
 }
 
 /** The DM channel between the bot and `userId`, opened if it is not yet. */
@@ -62,7 +77,7 @@ export async function postDiscordFile(token: string, channelId: string, bytes: B
     const form = new FormData();
     form.append("payload_json", JSON.stringify({ content: caption?.slice(0, DISCORD_MESSAGE_LIMIT) ?? "", allowed_mentions: { parse: [] } }));
     form.append("files[0]", new Blob([new Uint8Array(bytes)], { type: mime }), filename);
-    const res = await fetch(`${API}/channels/${channelId}/messages`, { method: "POST", headers: { Authorization: `Bot ${token}` }, body: form });
+    const res = await fetch(`${API}/channels/${channelId}/messages`, { method: "POST", headers: { Authorization: `Bot ${token}`, "User-Agent": DISCORD_USER_AGENT }, body: form });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     return true;
   } catch (e) {

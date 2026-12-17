@@ -13,7 +13,7 @@ code lines (comments and blank lines are free; tiers, not raw counts, so trivial
 *Oversized*: non-test files over 350 code lines and functions (`file#function`) over 100 of
 their own — the source-hygiene caps; each is held at its size in `.code-size-ratchet`.
 
-**Totals:** 84 top-level dirs · 84 live · 0 with no live importer · 2556 non-test source files · 49 oversized · 309 nearing the size cap.
+**Totals:** 84 top-level dirs · 84 live · 0 with no live importer · 2557 non-test source files · 49 oversized · 309 nearing the size cap.
 
 ## Live directories (by how wired-in they are)
 
@@ -53,8 +53,8 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/server/` *(entrypoint)* | 26 | 90 | XL | 2 |
 | `src/desktop-contract/` | 25 | 12 | M |  |
 | `src/cron/` | 22 | 15 | L |  |
+| `src/integrations/` | 22 | 32 | L |  |
 | `src/persistence/` | 22 | 3 | M |  |
-| `src/integrations/` | 21 | 32 | L |  |
 | `src/voice/` | 21 | 83 | XL | 1 |
 | `src/orchestrator/` | 19 | 24 | L |  |
 | `src/self-edit/` | 19 | 21 | L | 1 |
@@ -72,11 +72,11 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/codex-client/` | 11 | 7 | M |  |
 | `src/agent-guards/` | 10 | 15 | L |  |
 | `src/calendar/` | 10 | 10 | M |  |
+| `src/messaging-bridge/` | 10 | 5 | M |  |
 | `src/plugin-system/` | 10 | 12 | L |  |
 | `src/android/` | 9 | 8 | M |  |
 | `src/bridge-voice/` | 9 | 6 | M |  |
 | `src/conversation/` | 9 | 5 | M |  |
-| `src/messaging-bridge/` | 9 | 4 | S |  |
 | `src/screen-stream/` | 9 | 14 | L |  |
 | `src/autopilot/` | 8 | 14 | L | 1 |
 | `src/telegram-bridge/` | 8 | 6 | M |  |

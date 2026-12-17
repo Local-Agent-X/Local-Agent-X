@@ -6,7 +6,7 @@
 import { buildMessagingSessionId } from "../session/channel-registry.js";
 import { CLAIMED_REPLY, OwnerLock } from "../messaging-bridge/owner-lock.js";
 import { runDmTurn, sendTextInParts, type InboundHandler } from "../messaging-bridge/dm-turn.js";
-import { MAX_INBOUND_CHARS, type BotStatus, type ConnectionState } from "../messaging-bridge/connection.js";
+import { MAX_INBOUND_CHARS, isNetworkFailure, type BotStatus, type ConnectionState, type ConnectResult } from "../messaging-bridge/connection.js";
 import { describeFailedFile, describeInboundFile, saveInboundUpload } from "../messaging-bridge/inbound-file.js";
 import { SLACK_MESSAGE_LIMIT, downloadFile, getBotIdentity, slackLog, openDm, postSlackFile, postSlackMessage, type SlackIdentity } from "./api.js";
 import { SlackSocketClient, type SocketDeps } from "./socket.js";
@@ -42,7 +42,7 @@ export class SlackBridge {
     this.owner = new OwnerLock(config.dataDir, "slack", sanitizeSlackIds);
   }
 
-  async connect(): Promise<{ state: ConnectionState; botName?: string }> {
+  async connect(): Promise<ConnectResult> {
     this.disconnect();
     const botToken = this.config.getBotToken();
     const appToken = this.config.getAppToken();
@@ -53,6 +53,7 @@ export class SlackBridge {
     try {
       this.bot = await getBotIdentity(botToken);
     } catch (e) {
+      if (isNetworkFailure(e)) return this.fail(`Couldn't reach Slack: ${(e as Error).message}`, true);
       return this.fail(`Slack refused the bot token: ${(e as Error).message}`);
     }
     this.owner.reload();
@@ -70,7 +71,7 @@ export class SlackBridge {
       }, this.config.socket);
       this.client.start();
     });
-    if (!(await ready) && (this.state as ConnectionState) !== "error") return this.fail("Slack's Socket Mode did not answer in time. Is Socket Mode turned on for the app?");
+    if (!(await ready) && (this.state as ConnectionState) !== "error") return this.fail("Slack's Socket Mode did not answer in time. Is Socket Mode turned on for the app?", true);
     const now = this.state as ConnectionState;
     return now === "connected" ? { state: "connected", botName: this.bot?.name } : { state: now };
   }
@@ -119,13 +120,22 @@ export class SlackBridge {
     return channel ? postSlackFile(token!, channel, video, "video.mp4", caption) : false;
   }
 
-  private fail(message: string): { state: ConnectionState } {
+  private fail(message: string, retryable = false): ConnectResult {
     this.client?.stop();
     this.client = null;
     this.state = "error";
     this.lastError = message;
     slackLog.error(`[slack] ${message}`);
-    return { state: "error" };
+    return { state: "error", error: message, retryable };
+  }
+
+  /** Whether the user turned the chat channel on (owner-lock.ts turnedOn). */
+  turnedOn(): boolean {
+    return this.owner.turnedOn();
+  }
+
+  setTurnedOn(on: boolean): void {
+    this.owner.setTurnedOn(on);
   }
 
   private async dmChannel(token: string, userId: string): Promise<string | null> {

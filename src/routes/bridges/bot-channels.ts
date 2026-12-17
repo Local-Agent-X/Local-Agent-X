@@ -60,8 +60,14 @@ export const handleBotChannelRoutes: RouteHandler = async (method, url, req, res
   const changed = () => ctx.broadcastAll({ type: "settings_changed", settings: { botChannels: id } });
 
   try {
-    if (action === "connect") { json(200, await bridge.connect()); changed(); return true; }
-    if (action === "disconnect") { bridge.disconnect(); json(200, { ok: true }); changed(); return true; }
+    // Connect turns the chat channel on and Disconnect off, so a bot waiting
+    // for its owner comes back after a restart (bootstrap-bridges.ts).
+    if (action === "connect") {
+      const result = await bridge.connect();
+      if (result.state === "connected") bridge.setTurnedOn(true);
+      json(200, result); changed(); return true;
+    }
+    if (action === "disconnect") { bridge.disconnect(); bridge.setTurnedOn(false); json(200, { ok: true }); changed(); return true; }
     if (action === "claim") { json(200, bridge.openOwnerClaimWindow()); changed(); return true; }
     // owner
     const body = await safeParseBody(req);

@@ -20,6 +20,7 @@ const here = dirname(fileURLToPath(import.meta.url));
 const repoRoot = process.env.LAX_REPO ?? join(here, "..", "..");
 const { startIsolatedServer } = await import(pathToFileURL(join(repoRoot, "eval", "op-outcomes", "isolated.mjs")).href);
 const { readOps, emittedToolCalls } = await import(pathToFileURL(join(repoRoot, "eval", "op-outcomes", "op-store.mjs")).href);
+const { lazyTensorRanges, modelBlobs, warmRanges } = await import(pathToFileURL(join(here, "warm-lazy-tensors.mjs")).href);
 const { closingAnswerOf } = await import(pathToFileURL(join(repoRoot, "src", "tools", "wrap-up.ts")).href);
 
 /** The model each provider runs, with the product's own tool membership (no override). */
@@ -201,6 +202,15 @@ async function runOne(targetLabel, taskName, rep, outDir) {
   try {
     before = appPids();
     await server.api("POST", "/api/settings", { enableComputerControl: true });
+    // --warm: read a local model's file-resident tables into the OS cache first
+    // (warm-lazy-tensors.mjs). The read's time says whether they were cached.
+    if (warm && target.provider === "local") {
+      result.warm = [];
+      for (const blob of await modelBlobs(target.model)) {
+        const ranges = lazyTensorRanges(blob);
+        if (ranges.length) result.warm.push({ ...warmRanges(blob, ranges), tensors: ranges.map((x) => x.name) });
+      }
+    }
     const t0 = Date.now();
     const memory = memorySampler();
     const reply = await chatTurn(server, task.prompt(workDir)).finally(() => { result.memory = memory.stop(); });
@@ -236,6 +246,7 @@ async function runOne(targetLabel, taskName, rep, outDir) {
 function arg(name, fallback) { const i = process.argv.indexOf(`--${name}`); return i >= 0 ? process.argv[i + 1] : fallback; }
 
 const targets = arg("targets", "claude,codex,grok").split(",");
+const warm = process.argv.includes("--warm");
 const taskNames = arg("tasks", "all") === "all" ? Object.keys(TASKS) : arg("tasks").split(",");
 const reps = Number(arg("reps", "1"));
 const outDir = join(here, "results", new Date().toISOString().replace(/[:.]/g, "-"));

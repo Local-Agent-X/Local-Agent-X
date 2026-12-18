@@ -20,6 +20,7 @@
 import { createLogger } from "../logger.js";
 import { ollamaModelKey } from "./context-sizing-core.js";
 import { appliedContext, ensureContextDecision } from "./context-sizing.js";
+import { lockModelTables, releaseModelTables } from "./table-lock.js";
 
 const logger = createLogger("local-runtimes");
 
@@ -309,6 +310,7 @@ export function holdChatModelResidency(baseUrl: string, model: string): void {
   }, CHAT_RESIDENCY_REUP_MS);
   timer.unref?.();
   heldChat = { key, base, model, timer, lastUsedAt: Date.now() };
+  void lockModelTables(base, model);
 }
 
 /**
@@ -340,6 +342,7 @@ export function releaseChatModelResidency(): void {
     clearInterval(heldChat.timer);
     heldChat = null;
   }
+  releaseModelTables();
 }
 
 /** Load `model` (see the warm-up note above). Callers may leave the promise:

@@ -247,6 +247,9 @@ function arg(name, fallback) { const i = process.argv.indexOf(`--${name}`); retu
 
 const targets = arg("targets", "claude,codex,grok").split(",");
 const warm = process.argv.includes("--warm");
+// --lock: the isolated server keeps a local model's file-read tables locked in
+// RAM while chat holds it (src/local-runtimes/table-lock.ts, off by default).
+if (process.argv.includes("--lock")) process.env.LAX_LOCK_MODEL_TABLES = "1";
 const taskNames = arg("tasks", "all") === "all" ? Object.keys(TASKS) : arg("tasks").split(",");
 const reps = Number(arg("reps", "1"));
 const outDir = join(here, "results", new Date().toISOString().replace(/[:.]/g, "-"));

@@ -10,23 +10,45 @@ import { getSetting } from "./settings";
 import { panicAbortServer } from "./server-process";
 import { setControlGlow } from "./control-glow";
 import { bringToFront } from "./window";
-import { registerDriveMode } from "./drive-orb";
+import { DRIVE_HOTKEY, toggleDriveMode, wireDriveOrbIpc } from "./drive-orb";
 
-/** Every app-wide shortcut: show/hide Agent X, the panic stop, drive mode. */
-export function registerGlobalHotkeys(toggleWindow: () => void): void {
-  registerHotkey(toggleWindow);
-  registerPanicHotkey();
-  registerDriveMode();
+/**
+ * Claim one global shortcut. Windows refuses a combination another app holds
+ * by returning false, not by throwing, so the answer is checked: a refused
+ * shortcut is reported, never logged as registered.
+ */
+export function claimShortcut(what: string, accelerator: string, action: () => void): boolean {
+  let ok = false;
+  try {
+    ok = globalShortcut.register(accelerator, action);
+  } catch (err) {
+    console.error(`[desktop] ${what} hotkey ${accelerator} is not a valid shortcut:`, err);
+    return false;
+  }
+  if (ok) console.log(`[desktop] ${what} hotkey registered: ${accelerator}`);
+  else console.error(`[desktop] ${what} hotkey ${accelerator} is held by another app; it does nothing in Agent X`);
+  return ok;
 }
 
-export function registerHotkey(toggleAction: () => void): void {
-  const hotkey = getSetting("globalHotkey");
-  try {
-    globalShortcut.register(hotkey, toggleAction);
-    console.log(`[desktop] Global hotkey registered: ${hotkey}`);
-  } catch (err) {
-    console.error(`[desktop] Failed to register hotkey ${hotkey}:`, err);
+/** Every app-wide shortcut: show/hide Agent X, the panic stop, drive mode.
+ *  The ones another app holds are named in one toast. */
+export function registerGlobalHotkeys(toggleWindow: () => void): void {
+  wireDriveOrbIpc();
+  const taken: string[] = [];
+  const claim = (what: string, accelerator: string, action: () => void) => {
+    if (!claimShortcut(what, accelerator, action)) taken.push(`${shortcutLabel(accelerator)} (${what})`);
+  };
+  claim("Show/hide", getSetting("globalHotkey"), toggleWindow);
+  claim("Panic stop", PANIC_HOTKEY, panicStop);
+  claim("Drive mode", DRIVE_HOTKEY, toggleDriveMode);
+  if (taken.length) {
+    showNotification("A hotkey is taken", `Another app already uses ${taken.join(", ")}, so it does nothing in Agent X.`);
   }
+}
+
+/** An accelerator as this platform's keyboard spells it. */
+export function shortcutLabel(accelerator: string): string {
+  return accelerator.replace(/CommandOrControl/g, process.platform === "darwin" ? "Cmd" : "Ctrl");
 }
 
 // The PANIC kill switch — a GLOBAL accelerator so it fires even while the agent
@@ -35,18 +57,11 @@ export function registerHotkey(toggleAction: () => void): void {
 // control. Default ⌘/Ctrl+Shift+\; a configurable binding is a later step.
 const PANIC_HOTKEY = "CommandOrControl+Shift+\\";
 
-export function registerPanicHotkey(): void {
-  try {
-    globalShortcut.register(PANIC_HOTKEY, () => {
-      console.warn("[desktop] PANIC hotkey — aborting run + disarming computer control");
-      panicAbortServer();
-      setControlGlow(false);
-      showNotification("Agent stopped", "The panic hotkey aborted the run and turned off computer control.");
-    });
-    console.log(`[desktop] Panic hotkey registered: ${PANIC_HOTKEY}`);
-  } catch (err) {
-    console.error(`[desktop] Failed to register panic hotkey ${PANIC_HOTKEY}:`, err);
-  }
+function panicStop(): void {
+  console.warn("[desktop] PANIC hotkey — aborting run + disarming computer control");
+  panicAbortServer();
+  setControlGlow(false);
+  showNotification("Agent stopped", "The panic hotkey aborted the run and turned off computer control.");
 }
 
 // A shown toast stays referenced until it closes: Electron drops the click

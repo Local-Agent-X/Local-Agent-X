@@ -10,12 +10,14 @@
 // main window back. It listens while it is up: the microphone is granted to
 // this window's own page (session-permissions.ts), and since it never takes
 // focus, its audio may start without a click.
-import { BrowserWindow, globalShortcut, ipcMain, screen, type WebContents } from "electron";
+import { BrowserWindow, ipcMain, screen, type WebContents } from "electron";
 import { join } from "path";
 import { reloadLAXConfig } from "./config";
 import { bringToFront, getMainWindow } from "./window";
 
-export const DRIVE_HOTKEY = "CommandOrControl+Alt+Space";
+// Ctrl+Alt+Space is the Claude app's quick-chat shortcut; this one is free
+// beside it, and one key off Agent X's own show/hide (Ctrl+Shift+Space).
+export const DRIVE_HOTKEY = "CommandOrControl+Alt+Shift+Space";
 const ORB_SIZE = { width: 360, height: 250 };
 
 let orb: BrowserWindow | null = null;
@@ -88,16 +90,9 @@ export function toggleDriveMode(): void {
 
 let ipcWired = false;
 
-/** The hotkey and the orb page's two requests (preload.ts `desktop.driveOrb`).
- *  Called again after a hotkey change unregisters every shortcut; the page's
- *  requests are wired once. */
-export function registerDriveMode(): void {
-  try {
-    globalShortcut.register(DRIVE_HOTKEY, toggleDriveMode);
-    console.log(`[desktop] Drive mode hotkey registered: ${DRIVE_HOTKEY}`);
-  } catch (err) {
-    console.error(`[desktop] Failed to register drive mode hotkey ${DRIVE_HOTKEY}:`, err);
-  }
+/** The orb page's two requests (preload.ts `desktop.driveOrb`), wired once.
+ *  The hotkey is claimed with the app's others (hotkey-notifications.ts). */
+export function wireDriveOrbIpc(): void {
   if (ipcWired) return;
   ipcWired = true;
   ipcMain.on("drive-orb:exit", (e) => { if (orb && e.sender === orb.webContents) exitDriveMode(); });

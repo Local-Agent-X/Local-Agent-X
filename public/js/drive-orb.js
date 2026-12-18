@@ -158,7 +158,9 @@ function say(text) {
   if (!ws || ws.readyState !== WebSocket.OPEN) { setStatus('Not connected to Agent X'); return; }
   if (isStopCommand(text)) { stopTurn(); return; }
   const injectId = `orb-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-  ws.send(JSON.stringify({ type: 'inject', sessionId, message: text, injectId }));
+  // surface: the server gives this chat a drive turn only for the orb's
+  // words; typed in Agent X's window it is an ordinary chat (drive-mode/turn-surface.ts).
+  ws.send(JSON.stringify({ type: 'inject', sessionId, message: text, injectId, surface: 'drive-orb' }));
 }
 
 function onVoice(ev) {

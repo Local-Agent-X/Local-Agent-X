@@ -17,7 +17,7 @@ import { collapseFamily } from "./shared/collapse-family.js";
 import { withControlGlow } from "./computer-control-glow.js";
 import { framed } from "./computer-look.js";
 import { sessionIdOf } from "../tool-execution/internal-args.js";
-import { isDriveSession } from "../drive-mode/index.js";
+import { isDriveTurn } from "../drive-mode/turn-surface.js";
 import {
   clickMouse, dragMouse, getMousePosition, getScreenGeometry, moveMouse, pressKeys, scroll, typeText,
   InputAbortError, InputPermissionError, InputUnsupportedError,
@@ -29,7 +29,7 @@ const BUTTONS = ["left", "right", "middle"] as const;
 /** Does the cursor glide to its target? Not in a drive chat, which is
  *  watched for results and pays for every glide in waiting (drive-mode/). */
 function glides(args: Record<string, unknown>): boolean {
-  return !isDriveSession(sessionIdOf(args));
+  return !isDriveTurn(sessionIdOf(args));
 }
 
 function asButton(v: unknown): MouseButton {

@@ -17,6 +17,7 @@ const { selectTools } = await import("./tool-selection.js");
 const { _resetSessionToolsForTests } = await import("./session-tool-memory.js");
 const { _setToolRAGForTests } = await import("../../tools/tool-rag.js");
 const { applyAudiences } = await import("../../tools/audience-map.js");
+const { noteMessageSurface, resetTurnSurfaces, startTurnSurface, DRIVE_ORB_SURFACE } = await import("../../drive-mode/turn-surface.js");
 
 function tool(name: string): ToolDefinition {
   return { name, description: `${name} does a thing.`, parameters: { type: "object", properties: {} }, execute: async () => ({ content: "" }) };
@@ -37,6 +38,7 @@ async function turn(message: string, sessionId: string, provider = "anthropic", 
 }
 
 beforeEach(() => {
+  resetTurnSurfaces();
   _resetSessionToolsForTests();
   _setToolRAGForTests({ isReady: true, select: async () => [] } as never);
 });
@@ -56,5 +58,24 @@ describe("selectTools — a drive chat", () => {
   it("an ordinary chat saying the same thing does not get them up front", async () => {
     const picked = await turn("open my calculator", "chat-abc");
     expect(picked).not.toContain("computer");
+  });
+
+  it("typed in Agent X's window it is an ordinary chat, with the browser, on every provider", async () => {
+    // Live, 2026-12-18: "look at the in app browser and fix it", typed in the
+    // drive chat's thread in Agent X's window, got computer alone, and the
+    // model said it could not click Agent X's own browser.
+    const providers = [["anthropic", "claude-opus-5-5"], ["codex", "gpt-5.6"], ["xai", "grok-5"], ["gemini", "gemini-4-pro"], ["local", "qwen4:35b-a3b-q4_K_M"]];
+    for (const [provider, model] of providers) {
+      const sid = `drive-typed-${provider}`;
+      noteMessageSurface(sid, undefined);
+      startTurnSurface(sid);
+      const typed = await turn("look at the in app browser and fix it", sid, provider, model);
+      expect(typed, `${provider} typed`).toContain("browser");
+      expect(typed, `${provider} typed`).not.toEqual(["computer"]);
+      // Spoken to from the orb again, the next turn is a drive turn.
+      noteMessageSurface(sid, DRIVE_ORB_SURFACE);
+      startTurnSurface(sid);
+      expect(await turn("left", sid, provider, model), `${provider} spoken`).toEqual(["computer"]);
+    }
   });
 });

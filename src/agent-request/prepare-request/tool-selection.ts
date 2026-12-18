@@ -23,7 +23,8 @@ import {
   type ProductBuildTurn,
 } from "./product-build-routing.js";
 import { deviceToolNamesFor } from "./device-tools.js";
-import { driveToolNamesFor, isDriveSession } from "../../drive-mode/index.js";
+import { driveToolNamesFor } from "../../drive-mode/index.js";
+import { isDriveTurn } from "../../drive-mode/turn-surface.js";
 import { roomToolNamesFor } from "../../rooms/room-lead.js";
 import { owedToolNamesFor, requiredToolFor } from "./session-owed-tools.js";
 import { inSessionOrder, rememberSessionTools, sessionToolsOf } from "./session-tool-memory.js";
@@ -304,7 +305,7 @@ export async function selectTools(input: ToolSelectionInput): Promise<ToolSelect
   const tier = classifyModel(input.resolvedModel) as Tier;
   // A drive chat carries its one tool and nothing else (drive-mode/), every
   // message, compacted for the tier like any other set.
-  if (isDriveSession(input.sessionId)) {
+  if (isDriveTurn(input.sessionId)) {
     const driveTools = input.allAgentTools.filter((t) => driveToolNamesFor(input.sessionId).includes(t.name));
     return { tools: tier === "strong" ? driveTools : shrinkToolsForTier(driveTools, tier), tier, productBuildTurn: null, isBridge: false };
   }

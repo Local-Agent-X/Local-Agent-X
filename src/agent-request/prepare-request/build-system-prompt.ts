@@ -31,7 +31,7 @@ import { boundAgentConnectors, boundAgentIdentity, boundAgentOf, boundAgentToolR
 import { roomBrief } from "../../rooms/room-lead.js";
 import { takeNotes } from "../../agents/leave-note-tool.js";
 import { toolsTagged } from "../../tool-registry.js";
-import { isDriveSession } from "../../drive-mode/index.js";
+import { isDriveTurn } from "../../drive-mode/turn-surface.js";
 import type { ToolTag } from "../../tool-policy/tool-tags.js";
 
 const logger = createLogger("agent-request.prepare-request.sysprompt");
@@ -291,7 +291,7 @@ export async function buildSystemPromptWithTelemetry(
     const availableAgentTools = toolsNameableInSession(input.allAgentTools, input.sessionId);
     // A drive chat holds one tool and cannot search for more (drive-mode/):
     // its guidance is that tool's, and it has no manifest.
-    const drive = isDriveSession(input.sessionId);
+    const drive = isDriveTurn(input.sessionId);
     toolPromptSection = buildToolPromptSection(drive ? input.loadedTools ?? [] : availableAgentTools);
     // Deferred-tool manifest: name every tool NOT loaded into this turn's
     // schema so the model can reach it via tool_search instead of fail-

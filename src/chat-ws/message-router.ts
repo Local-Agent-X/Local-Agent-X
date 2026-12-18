@@ -35,6 +35,7 @@ import { handlePushFrame } from "../phone-push/index.js";
 import { resolveDurableApproval } from "./approval-durable-resolve.js";
 import type { ScreenAttachment } from "../screen-stream/index.js";
 import { handleProcessRelayAck } from "./process-relay-router.js";
+import { noteMessageSurface } from "../drive-mode/turn-surface.js";
 import { reconcilePendingProcessRelaysInBackground } from "../canonical-loop/public/process-relay.js";
 
 const logger = createLogger("chat-ws");
@@ -158,6 +159,7 @@ export function attachMessageRouter(ctx: RouterContext): void {
     }
 
     if (type === "inject" && sessionId && typeof msg.message === "string" && msg.message.trim()) {
+      noteMessageSurface(sessionId, msg.surface);
       handleInject(
         sessionId,
         msg.message.trim(),
@@ -167,6 +169,7 @@ export function attachMessageRouter(ctx: RouterContext): void {
     }
 
     if (type === "chat" && sessionId) {
+      noteMessageSurface(sessionId, msg.surface);
       await handleChat(ctx, sessionId, msg);
       return;
     }

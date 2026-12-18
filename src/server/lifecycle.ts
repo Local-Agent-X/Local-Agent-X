@@ -28,6 +28,7 @@ import type { AgentOriginDeps } from "./agent-origin.js";
 import { agentOriginPorts } from "../security/layer/agent-origin-port.js";
 import { createLogger } from "../logger.js";
 import { liveQuickCommandDeps, runQuickCommand } from "../drive-mode/quick-commands.js";
+import { startTurnSurface } from "../drive-mode/turn-surface.js";
 import { APP_TURN, OWNER_TURN } from "../session/turn-starter.js";
 const logger = createLogger("server.lifecycle");
 
@@ -116,6 +117,8 @@ export function wireWsChat(deps: {
     const _imgCount = (attachments || []).filter((a: any) => a?.isImage).length;
     console.log(`[chat-diag] lifecycle onChat sess=${sessionId.slice(-8)} len=${message.length}`);
     logger.info(`[ws-chat] onChat sess=${sessionId} msg_len=${message.length} atts=${(attachments || []).length} imgs=${_imgCount} → direct (no HTTP self-loop)`);
+    // A drive chat's turn is a drive turn only when the orb said it.
+    startTurnSurface(sessionId);
     // Drive mode's one-word commands ("down", "pause") are a key press, not a turn.
     if (!attachments?.length && await runQuickCommand(sessionId, message, liveQuickCommandDeps(buildCtx(), (line) => logger.info(line)))) return;
     // Direct call into the same chat-turn logic the /api/chat route uses.

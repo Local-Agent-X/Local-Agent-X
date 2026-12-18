@@ -16,7 +16,7 @@
  * what was pressed.
  */
 import type { ChatCompletionMessageParam } from "openai/resources/chat/completions.js";
-import { isDriveSession } from "./index.js";
+import { isDriveTurn } from "./turn-surface.js";
 import { broadcastToSession } from "../chat-ws/broadcast.js";
 import { getRuntimeConfig } from "../config.js";
 import { killSwitchBlock } from "../tool-execution/kill-switch-gates.js";
@@ -85,7 +85,7 @@ export interface QuickCommandDeps {
  * (pressed, or failed and said so); false when the words are for the model.
  */
 export async function runQuickCommand(sessionId: string, text: string, deps: QuickCommandDeps): Promise<boolean> {
-  if (!isDriveSession(sessionId)) return false;
+  if (!isDriveTurn(sessionId)) return false;
   const cmd = quickCommand(text);
   if (!cmd || !deps.computerAllowed()) return false;
   const opId = `quick-${Date.now()}`;

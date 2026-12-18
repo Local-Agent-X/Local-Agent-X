@@ -19,13 +19,9 @@
  */
 import type { PromptSection } from "../context/system-prompt-builder.js";
 import { capEffort, type ReasoningEffort } from "../providers/reasoning-effort.js";
+import { isDriveTurn } from "./turn-surface.js";
 
-export const DRIVE_SESSION_PREFIX = "drive-";
-
-/** Is this the chat drive mode's orb opened? */
-export function isDriveSession(sessionId: string | undefined): boolean {
-  return !!sessionId && sessionId.startsWith(DRIVE_SESSION_PREFIX);
-}
+export { DRIVE_SESSION_PREFIX, isDriveSession } from "./turn-surface.js";
 
 /** The one tool a drive chat carries: `computer` looks (a screenshot, or
  *  `look` on an action) and acts, so it is the whole job. */
@@ -33,7 +29,7 @@ export const DRIVE_TOOL = "computer";
 
 /** A drive chat's tools, the same every message; none for any other chat. */
 export function driveToolNamesFor(sessionId: string | undefined): string[] {
-  return isDriveSession(sessionId) ? [DRIVE_TOOL] : [];
+  return isDriveTurn(sessionId) ? [DRIVE_TOOL] : [];
 }
 
 /**
@@ -45,7 +41,7 @@ export function driveToolNamesFor(sessionId: string | undefined): string[] {
  * denies it (tool-execution/require-approval.ts).
  */
 export function driveSpeaksFor(sessionId: string | undefined, toolName: string): boolean {
-  return isDriveSession(sessionId) && toolName === DRIVE_TOOL;
+  return isDriveTurn(sessionId) && toolName === DRIVE_TOOL;
 }
 
 /** Required sections a drive chat still leaves out: the recall reflex sends
@@ -57,13 +53,13 @@ const LEFT_OUT_OF_DRIVE: ReadonlySet<string> = new Set(["recall-reflex"]);
  *  riders). Everything degradable teaches tools it lacks or is recalled
  *  context it skipped. `undefined` for any other chat: it carries all. */
 export function driveKeepsSection(sessionId: string | undefined): ((section: Pick<PromptSection, "id" | "policy">) => boolean) | undefined {
-  if (!isDriveSession(sessionId)) return undefined;
+  if (!isDriveTurn(sessionId)) return undefined;
   return (section) => section.policy === "required" && !LEFT_OUT_OF_DRIVE.has(section.id);
 }
 
 /** A drive turn's thinking depth: the chat's own, at most low. */
 export function driveEffort(sessionId: string | undefined, effort: ReasoningEffort): ReasoningEffort {
-  return isDriveSession(sessionId) ? capEffort(effort, "low") : effort;
+  return isDriveTurn(sessionId) ? capEffort(effort, "low") : effort;
 }
 
 export const DRIVE_MODE_BRIEF = `## Drive mode
@@ -73,14 +69,15 @@ The user is talking to you by voice while you work on their computer. Agent X's 
 - Do what they ask on their computer with \`computer\`, your only tool: open apps the way a person would (the Start menu or the taskbar), click, type and press keys. Pass \`look: true\` on the action that should change the screen, so its result comes back with that step, and check it before saying it worked. Do not tell them how to do it themselves.
 - Reply in one short sentence, under 20 words, plain text: what you did, or the one thing you need from them. No lists, headings or markdown. If they asked for something long, put it on screen (open it in an app or a file) and say where it is.
 - A quick command ("left", "scroll down", "click that", "go back") is one action, done now. Use your last screenshot when it already shows the target.
-- The orb is not in your screenshots, and it never takes the keyboard: what you type goes to the window in front.`;
+- The orb is not in your screenshots, and it never takes the keyboard: what you type goes to the window in front.
+- Agent X's own window, its built-in browser included, is a window like any other when it is on screen: click and type in it with \`computer\` (target "os-desktop"). The advice to drive the in-app browser with \`browser\` refs is for chats that have that tool; you do not.`;
 
 /** The drive brief, in a drive chat's system prompt only. Static: the same
  *  bytes every message, so the prompt prefix stays cached. */
 export function driveModeSection(sessionId: string | undefined): PromptSection {
   return {
     id: "drive-mode", label: "Drive Mode", type: "static", policy: "required", priority: "safety",
-    shouldInclude: () => isDriveSession(sessionId),
+    shouldInclude: () => isDriveTurn(sessionId),
     build: () => DRIVE_MODE_BRIEF,
   };
 }

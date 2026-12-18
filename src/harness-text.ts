@@ -241,6 +241,14 @@ export const HARNESS_MARKERS: readonly HarnessMarker[] = [
     emitter: "canonical-loop/turn-loop/orphan-tool-results.ts REPEAT_WITHHELD_TEXT",
   },
   {
+    // What stands in a tool result for a screenshot left out of the model's
+    // view because a newer one of the same screen comes later.
+    id: "superseded-screenshot",
+    pattern: /\s*\[Screenshot left out: a newer one of this screen comes later\.\]/g,
+    sample: "[Screenshot left out: a newer one of this screen comes later.]",
+    emitter: "canonical-loop/turn-loop/supersede-screenshots.ts SUPERSEDED_SCREENSHOT_NOTE",
+  },
+  {
     id: "compaction-prefix",
     pattern: /\[COMPACTED CONTEXT —[^\]\n]{0,200}\]?/g,
     sample: "[COMPACTED CONTEXT — the earlier part of this conversation was summarized.]",

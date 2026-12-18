@@ -116,7 +116,10 @@ describe("getImapConfig runs the vault's destination ladder for the IMAP host", 
     const refused = getImapConfig();
     expect(typeof refused).toBe("string");
     expect(String(refused)).toContain("imap://imap.fastmail.com:993");
-    expect(String(refused)).toContain("email_setup");
+    // Where the user approves it, never "run email_setup": a read tool asks
+    // itself now, and that answer sent the agent round in a loop (2026-12-18).
+    expect(String(refused)).toContain("Settings → Secrets");
+    expect(String(refused)).not.toContain("email_setup");
 
     store.approveDestination("IMAP_PASS", "imap://imap.fastmail.com:993");
     const cfg = getImapConfig();

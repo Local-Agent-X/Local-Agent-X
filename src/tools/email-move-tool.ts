@@ -77,8 +77,9 @@ export const emailMove: ToolDefinition = {
     required: ["uids", "folder", "destination"],
   },
   async execute(args: Record<string, unknown>): Promise<ToolResult> {
-    const cfg = imapForCall("email_move", args);
+    const cfg = await imapForCall("email_move", args);
     if (typeof cfg === "string") return fail(cfg);
+    if ("content" in cfg) return cfg; // the vault gate's own answer
     const read = argReader(args);
     const uids = read.uids("uids");
     const requestedDestination = read.text("destination");

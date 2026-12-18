@@ -110,8 +110,9 @@ export const emailDelete: ToolDefinition = {
     required: [],
   },
   async execute(args: Record<string, unknown>): Promise<ToolResult> {
-    const cfg = imapForCall("email_delete", args);
+    const cfg = await imapForCall("email_delete", args);
     if (typeof cfg === "string") return fail(cfg);
+    if ("content" in cfg) return cfg; // the vault gate's own answer
     const read = argReader(args);
     const batch = cappedBatch(read);
     const uids = read.uids("uids");

@@ -9,10 +9,12 @@
  * first of those. Every other session (the main chat, a mission) may use any
  * mailbox, and its own is the first one set up.
  */
-import { appHeldSecretRefusal } from "../secrets.js";
+import { appHeldSecretRefusal, getSecretsStoreSingleton } from "../secrets.js";
+import { gateSecretDestinations } from "../secret-destination-gate.js";
+import type { ToolResult } from "../types.js";
 import { boundAgentMailboxes, boundAgentSecretRefusal } from "../session/agent-binding.js";
 import { sessionIdOf } from "../tool-execution/internal-args.js";
-import { findMailbox, getImapConfig, getSmtpConfig, listMailboxes, mailboxPasswordSecretNames, DEFAULT_MAILBOX } from "./email-config.js";
+import { findMailbox, getImapConfig, getImapSettings, getSmtpConfig, listMailboxes, mailboxPasswordSecretNames, DEFAULT_MAILBOX } from "./email-config.js";
 
 /** The schema entry every mail tool takes, so they all describe it alike. */
 export const MAILBOX_PARAMETER = {
@@ -68,8 +70,35 @@ function mailboxForCall(toolName: string, args: Record<string, unknown>, kind: 0
   return refused ? { error: `This agent may not use that mailbox: ${refused}` } : choice;
 }
 
-/** The reading config of the mailbox this call uses, or why there is none. */
-export function imapForCall(toolName: string, args: Record<string, unknown>): ReturnType<typeof getImapConfig> {
+export type ImapConfig = { host: string; port: number; user: string; pass: string };
+
+/** The reading config of the mailbox this call uses, or why there is none: a
+ *  string when the mailbox is not set up, the vault gate's own result when its
+ *  password may not go to the host. The gate is the one every emitter runs
+ *  (ADR 0005) with this call's stamps: a password this chat saved, a kept
+ *  approval and Agent in Command let it through, an attended chat gets a card,
+ *  unattended work a needs-you item. Reading refused with no way to ask left
+ *  the agent sending the owner to a card that never came (2026-12-18). */
+export async function imapForCall(toolName: string, args: Record<string, unknown>): Promise<ImapConfig | ToolResult | string> {
+  const choice = mailboxForCall(toolName, args, 1);
+  if ("error" in choice) return choice.error;
+  const settings = getImapSettings(choice.id);
+  if (typeof settings === "string") return settings;
+  const { secretName, ...config } = settings;
+  const store = getSecretsStoreSingleton();
+  if (!store?.has(secretName)) return config; // a password from the environment or the file, not the vault
+  const destination = `imap://${config.host}:${config.port}`;
+  const gate = await gateSecretDestinations(
+    [{ name: secretName, destination, purpose: `Send the ${secretName} password to ${destination} as the mail login for ${config.user}` }],
+    { store, sessionId: sessionIdOf(args) ?? "", toolName, call: args },
+  );
+  return gate.allowed ? config : gate.result;
+}
+
+/** The reading config for a lookup a call makes on the side (email_send's
+ *  reply check), which never raises a card of its own: only a kept approval
+ *  lets the password through, else the lookup goes without. */
+export function imapForLookup(toolName: string, args: Record<string, unknown>): ReturnType<typeof getImapConfig> {
   const choice = mailboxForCall(toolName, args, 1);
   return "error" in choice ? choice.error : getImapConfig(choice.id);
 }

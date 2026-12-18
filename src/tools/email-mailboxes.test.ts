@@ -144,7 +144,7 @@ describe("which mailbox a call uses", () => {
     expect(chooseMailbox("chat-steve", "email_read", undefined)).toEqual({ error: expect.stringContaining("No mailbox is switched on") });
   });
 
-  it("a password entry pointed at one of the app's own names (an MCP sign-in) is refused for every session", () => {
+  it("a password entry pointed at one of the app's own names (an MCP sign-in) is refused for every session", async () => {
     const held = "MCP_OAUTH_0123456789ABCDEF_89ABCDEF_ACCESS";
     writeFileSync(join(dir, "email.json"), JSON.stringify({
       SMTP_HOST: "smtp.home.test", SMTP_PORT: "465", SMTP_USER: "me@home.test", SMTP_FROM: "Me <me@home.test>", SMTP_PASS_SECRET: held,
@@ -152,6 +152,6 @@ describe("which mailbox a call uses", () => {
     }));
     expect(smtpForCall("email_send", {})).toMatch(/password entry cannot be used: .*keeps for its own sign-ins/);
     // The reading side, whose entry is the user's own, is untouched.
-    expect(imapForCall("email_read", {})).toMatchObject({ host: "imap.home.test", pass: "home-pass" });
+    expect(await imapForCall("email_read", {})).toMatchObject({ host: "imap.home.test", pass: "home-pass" });
   });
 });

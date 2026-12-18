@@ -56,9 +56,13 @@ that emits a secret consults that set through one gate.
   manifest's (secret, upstream) pair is recorded as an approved destination,
   so nothing the user had already set up starts failing.
 - **Reads consult it too.** `email_read` and the other IMAP readers run the
-  gate for `imap://host:port` on every session open; a decision of "ask"
-  there is a refusal that names `email_setup` as the place to approve the
-  host, since a read tool has no approval card to raise.
+  same gate for `imap://host:port` on every call (`imapForCall`), with the
+  call's own stamps: a secret this session saved, a kept approval or Agent in
+  Command lets it through, an attended chat gets the card, unattended work a
+  needs-you item. Work with no call to ask from (mail watch, a Settings test)
+  runs the ladder with no session, so only a kept approval passes. (Amended
+  2026-12-18: reads used to refuse and name `email_setup`, which under Agent
+  in Command, whose yes is not kept, could never be satisfied.)
 - **Every emitter calls it.** `browser_fill_from_secret` (as today, through
   the shared ladder), `http_request` (the initial URL and every redirect hop
   that changes origin, before the body is re-sent), `connector_create` (the

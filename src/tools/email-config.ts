@@ -401,11 +401,17 @@ export function smtpConfigured(mailboxId?: string): boolean {
  */
 export function imapConfigured(mailboxId?: string): boolean {
   // No mailbox named: can any mailbox be read (a tool's availability).
+  // Configured, not approved: a read tool's own call asks for the vault's yes
+  // (email-mailbox-choice.ts imapForCall), so it must be offered to make it.
   const ids = mailboxId ? [mailboxId] : [DEFAULT_MAILBOX, ...Object.keys(storedMailboxes())];
-  return ids.some((id) => typeof getImapConfig(id) !== "string");
+  return ids.some((id) => typeof getImapSettings(id) !== "string");
 }
 
-export function getImapConfig(mailboxId: string = DEFAULT_MAILBOX): { host: string; port: number; user: string; pass: string } | string {
+/** A mailbox's reading settings, and the vault entry its password is under,
+ *  before the vault is asked whether that password may go to the host. */
+export interface ImapSettings { host: string; port: number; user: string; pass: string; secretName: string }
+
+export function getImapSettings(mailboxId: string = DEFAULT_MAILBOX): ImapSettings | string {
   const host = mailboxValue(mailboxId, "IMAP_HOST");
   const user = mailboxValue(mailboxId, "IMAP_USER");
   const pass = mailboxValue(mailboxId, "IMAP_PASS");
@@ -414,13 +420,22 @@ export function getImapConfig(mailboxId: string = DEFAULT_MAILBOX): { host: stri
     return `Email reading not configured. ${setupHint(mailboxId)}: ${missing.join(", ")}`;
   }
   const port = Number(mailboxValue(mailboxId, "IMAP_PORT")) || 993;
-  // The password leaves the machine on every session open, so the vault's
-  // destination ladder (ADR 0005) runs here too. A read tool has no approval
-  // card to raise; email_setup is where the user approves the host.
   const secretName = mailboxId === DEFAULT_MAILBOX ? resolvePasswordSecretName("IMAP") : extraPasswordName(mailboxId, "IMAP");
+  return { host, port, user, pass, secretName };
+}
+
+/** The reading config for work with no call to ask from (a background job, a
+ *  Settings test). The password leaves the machine on every session open, so
+ *  the vault's destination ladder (ADR 0005) runs here too, with no session:
+ *  only a kept approval lets it through. A tool call goes through imapForCall,
+ *  which asks. */
+export function getImapConfig(mailboxId: string = DEFAULT_MAILBOX): { host: string; port: number; user: string; pass: string } | string {
+  const settings = getImapSettings(mailboxId);
+  if (typeof settings === "string") return settings;
+  const { host, port, user, pass, secretName } = settings;
   const store = getSecretsStoreSingleton();
   if (store?.has(secretName) && store.destinationDecision(secretName, `imap://${host}:${port}`) === "ask") {
-    return `The vault secret "${secretName}" is not approved for imap://${host}:${port}. Run email_setup with that host (the user approves it once); reading is refused until then.`;
+    return `The vault secret "${secretName}" is not approved for imap://${host}:${port}. Approve it in Settings → Secrets → "${secretName}", or read this mailbox once from the chat, where it asks.`;
   }
   return { host, port, user, pass };
 }

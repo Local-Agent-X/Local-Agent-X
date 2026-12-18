@@ -4,7 +4,7 @@ import type { ToolDefinition, ToolResult } from "../types.js";
 import { canonicalizeAttachmentPath } from "./http-egress-guard.js";
 import { fingerprintOf } from "./idempotency.js";
 import { smtpConfigured } from "./email-config.js";
-import { MAILBOX_PARAMETER, imapForCall, smtpForCall } from "./email-mailbox-choice.js";
+import { MAILBOX_PARAMETER, imapForLookup, smtpForCall } from "./email-mailbox-choice.js";
 import { addressesIn, recordSent } from "./email-sent-log.js";
 import { repeatCheckDepsFor, repeatSendReason } from "./email-repeat-check.js";
 import { resolveAgentPath, sessionIdOf } from "../workspace/paths.js";
@@ -176,7 +176,7 @@ export const emailSend: ToolDefinition = {
   // first (email-repeat-check.ts): code finds the candidate, a model judges it.
   confirmWithUser: (args) => {
     const composed = composeEmail(args);
-    return "error" in composed ? null : repeatSendReason(composed, emailFingerprint(composed), repeatCheckDepsFor(() => imapForCall("email_send", args)));
+    return "error" in composed ? null : repeatSendReason(composed, emailFingerprint(composed), repeatCheckDepsFor(() => imapForLookup("email_send", args)));
   },
   describeCall: (args) => `Email ${String(args.to ?? "")}: "${String(args.subject ?? "")}"`,
   async execute(args: Record<string, unknown>): Promise<ToolResult> {

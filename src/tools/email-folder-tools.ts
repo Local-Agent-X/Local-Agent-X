@@ -63,8 +63,9 @@ export const emailFolders: ToolDefinition = {
     "never by name: providers localise and rename them. Read-only; creates and changes nothing.",
   parameters: { type: "object", properties: { mailbox: MAILBOX_PARAMETER }, required: [] },
   async execute(args: Record<string, unknown>): Promise<ToolResult> {
-    const cfg = imapForCall("email_folders", args);
+    const cfg = await imapForCall("email_folders", args);
     if (typeof cfg === "string") return { content: cfg, isError: true };
+    if ("content" in cfg) return cfg; // the vault gate's own answer
     try {
       const folders = (await listFolders(cfg)).sort(byUsefulness);
       // Deliberately UNCAPPED. A cap here defeats the tool's only purpose —

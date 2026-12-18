@@ -54,8 +54,9 @@ export const emailMark: ToolDefinition = {
     required: ["uids", "folder"],
   },
   async execute(args: Record<string, unknown>): Promise<ToolResult> {
-    const cfg = imapForCall("email_mark", args);
+    const cfg = await imapForCall("email_mark", args);
     if (typeof cfg === "string") return fail(cfg);
+    if ("content" in cfg) return cfg; // the vault gate's own answer
     const read = argReader(args);
     const requestedFolder = read.text("folder") || "INBOX";
     const uids = read.uids("uids");

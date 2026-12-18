@@ -67,8 +67,9 @@ export const emailRead: ToolDefinition = {
     required: [],
   },
   async execute(args: Record<string, unknown>): Promise<ToolResult> {
-    const cfg = imapForCall("email_read", args);
+    const cfg = await imapForCall("email_read", args);
     if (typeof cfg === "string") return { content: cfg, isError: true };
+    if ("content" in cfg) return cfg; // the vault gate's own answer
     const read = argReader(args);
     const folder = read.text("folder") || "INBOX";
     const limit = read.count("limit", 10);
@@ -108,8 +109,9 @@ export const emailSearch: ToolDefinition = {
     required: [],
   },
   async execute(args: Record<string, unknown>): Promise<ToolResult> {
-    const cfg = imapForCall("email_search", args);
+    const cfg = await imapForCall("email_search", args);
     if (typeof cfg === "string") return { content: cfg, isError: true };
+    if ("content" in cfg) return cfg; // the vault gate's own answer
     const read = argReader(args);
     const folder = read.text("folder") || "INBOX";
     const limit = read.count("limit", 10);
@@ -174,8 +176,9 @@ export const emailReadMessage: ToolDefinition = {
     required: ["uid"],
   },
   async execute(args: Record<string, unknown>): Promise<ToolResult> {
-    const cfg = imapForCall("email_read_message", args);
+    const cfg = await imapForCall("email_read_message", args);
     if (typeof cfg === "string") return { content: cfg, isError: true };
+    if ("content" in cfg) return cfg; // the vault gate's own answer
     const read = argReader(args);
     const uid = read.count("uid", 0);
     // UIDs are per-folder, so a uid without its folder is meaningless — but

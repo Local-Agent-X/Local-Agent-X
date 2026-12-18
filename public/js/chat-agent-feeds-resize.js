@@ -131,11 +131,33 @@ function _applyAgentFeedsWidth(panel, w) {
   panel.style.minWidth = w + 'px';
 }
 
+// The desktop open spring (toggleAgentFeeds). Opening and then turning to a tab
+// is one gesture for most callers (a tab icon, the agent surfacing its browser):
+// the tab switch lands while the spring still runs, so it retargets the spring
+// here instead of setting a width the spring's landing would overwrite with the
+// previous tab's, which opened the Browser at a third of the window.
+function springAgentFeedsOpen(panel, w, from) {
+  panel._agentFeedsOpening = true;
+  var opts = { preset: 'stiff', unit: 'px',
+    onUpdate: function(v) { panel.style.minWidth = v + 'px'; },
+    onDone: function() {
+      panel._agentFeedsOpening = false;
+      panel.style.overflow = 'visible';
+      panel.style.transition = '';
+      _applyAgentFeedsWidth(panel, w);
+    } };
+  // A retarget carries the running spring's position; only the first call starts from 0.
+  if (from !== undefined) opts.from = from;
+  Spring.animate(panel, 'width', w, opts);
+}
+
 function applyAgentFeedsTabWidth(tab) {
   if (agentFeedsIsMobile()) return;
   var panel = document.getElementById('agent-feeds');
   if (!panel || panel.classList.contains('collapsed')) return;
-  _applyAgentFeedsWidth(panel, getAgentFeedsWidth(tab));
+  var w = getAgentFeedsWidth(tab);
+  if (panel._agentFeedsOpening) springAgentFeedsOpen(panel, w);
+  else _applyAgentFeedsWidth(panel, w);
 }
 
 function _initAgentFeedsResize() {

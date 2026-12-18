@@ -45,7 +45,7 @@ const doc = new Proxy(document, {
 const PRELUDE = [
   "var agentFeedsData = {}; var agentFeedsOpen = false; var agentFeedsAutoOpen = false;",
   "var Spring = { animate: function() {}, staggerIn: function() {} };",
-  "function agentFeedsIsMobile() { return false; } function getAgentFeedsWidth() { return 300; }",
+  "function agentFeedsIsMobile() { return false; } function getAgentFeedsWidth() { return 300; } function springAgentFeedsOpen() {}",
   "var activeChat = { id: 'chat-a' }; window.activeChat = activeChat;",
 ].join("\n");
 const EXPORTS = "return { addAgentFeed, reconcileAgentFeeds, refreshWorkClaims, toggleAgentsPanel, scope: function() { return agentFeedsScope; } };";

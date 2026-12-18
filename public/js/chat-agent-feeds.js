@@ -51,9 +51,12 @@ function toggleAgentFeeds() {
     // it can be up to 720 and would cover the whole phone screen with no handle
     // to reset (handle is display:none on mobile). Animate to the mobile width,
     // then CLEAR the inline width in onDone so the CSS 300px rule drives at rest.
-    var mobile = agentFeedsIsMobile();
-    var openW = mobile ? AGENT_FEEDS_MOBILE : getAgentFeedsWidth();
-    Spring.animate(panel, 'width', openW, { from: 0, preset: 'stiff', unit: 'px', onUpdate: function(v) { panel.style.minWidth = v + 'px'; }, onDone: function() { panel.style.overflow = 'visible'; panel.style.transition = ''; if (mobile) { panel.style.width = ''; panel.style.minWidth = ''; } else { panel.style.width = openW + 'px'; panel.style.minWidth = openW + 'px'; } } });
+    // Desktop: a tab switch while this runs retargets it (springAgentFeedsOpen).
+    if (agentFeedsIsMobile()) {
+      Spring.animate(panel, 'width', AGENT_FEEDS_MOBILE, { from: 0, preset: 'stiff', unit: 'px', onUpdate: function(v) { panel.style.minWidth = v + 'px'; }, onDone: function() { panel.style.overflow = 'visible'; panel.style.transition = ''; panel.style.width = ''; panel.style.minWidth = ''; } });
+    } else {
+      springAgentFeedsOpen(panel, getAgentFeedsWidth(), 0);
+    }
     if (typeof refreshSideButtons === 'function') refreshSideButtons();
     // A code session opens on its remembered tab, Preview by default (preview-tab.js).
     var openingTab = window.laxPreviewTab && window.laxPreviewTab.openingTab();
@@ -77,6 +80,7 @@ function toggleAgentFeeds() {
     //    page stayed painted over a panel the user had closed.
     panel.classList.remove('active');
     panel.classList.add('collapsed');
+    panel._agentFeedsOpening = false; // the close spring below replaces an unfinished open one
     panel.style.overflow = 'hidden';
     // Collapse from the current width (mobile overlay = 300, else persisted).
     Spring.animate(panel, 'width', 0, { from: agentFeedsIsMobile() ? AGENT_FEEDS_MOBILE : getAgentFeedsWidth(), preset: 'stiff', unit: 'px', onUpdate: function(v) { panel.style.minWidth = v + 'px'; }, onDone: function() { panel.style.transition = ''; panel.style.width = ''; panel.style.minWidth = ''; panel.style.overflow = ''; } });

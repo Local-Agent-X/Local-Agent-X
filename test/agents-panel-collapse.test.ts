@@ -40,14 +40,12 @@ beforeEach(() => {
     },
   };
   const src = readFileSync(join(here, "../public/js/chat-agent-feeds.js"), "utf8");
+  // The width owner, for real: its open spring is the one toggleAgentFeeds runs.
+  const resizeSrc = readFileSync(join(here, "../public/js/chat-agent-feeds-resize.js"), "utf8");
   // eslint-disable-next-line no-new-func
   const factory = new Function(
     "Spring",
-    "var agentFeedsOpen = false; var AGENT_FEEDS_MOBILE = 300;" +
-      " function agentFeedsIsMobile() { return false; }" +
-      " function getAgentFeedsWidth() { return 640; }\n" +
-      src +
-      "\nreturn toggleAgentFeeds;",
+    "var agentFeedsOpen = false;\n" + resizeSrc + "\n" + src + "\nreturn toggleAgentFeeds;",
   );
   toggle = factory(Spring);
 });

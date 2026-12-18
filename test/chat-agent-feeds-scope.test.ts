@@ -37,7 +37,7 @@ const refreshWorkClaims = vi.fn();
 const PRELUDE = [
   "var agentFeedsData = {}; var agentFeedsOpen = false; var agentFeedsAutoOpen = true; var setInterval = function() {};",
   "var Spring = { animate: function() {}, staggerIn: function() {} };",
-  "function agentFeedsIsMobile() { return false; } function getAgentFeedsWidth() { return 300; }",
+  "function agentFeedsIsMobile() { return false; } function getAgentFeedsWidth() { return 300; } function springAgentFeedsOpen() {}",
   "var activeChat = startChat ? { id: startChat } : null;",
 ].join("\n");
 const EXPORTS = [

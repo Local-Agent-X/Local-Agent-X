@@ -23,18 +23,37 @@ let agentFeedsMaxWidth: () => number;
 let agentFeedsDefaultWidth: (tab: string, viewportWidth?: number, max?: number) => number;
 let getAgentFeedsWidth: (tab?: string) => number;
 let applyAgentFeedsTabWidth: (tab: string) => void;
+let springAgentFeedsOpen: (panel: HTMLElement, w: number, from?: number) => void;
 let MIN: number, MAX: number, DEFAULT: number, CHAT_MIN: number;
+
+// Spring.animate's contract that matters here: a new animation of the same
+// element+property replaces the running one, whose onDone then never fires.
+interface FakeAnim { target: number; onDone?: () => void }
+const running = new Map<HTMLElement, FakeAnim>();
+const fakeSpring = {
+  animate(el: HTMLElement, _prop: string, target: number, opts: { onDone?: () => void }) {
+    running.set(el, { target, onDone: opts.onDone });
+  },
+};
+function landSpring(el: HTMLElement): void {
+  const a = running.get(el);
+  running.delete(el);
+  el.style.width = `${a?.target}px`;
+  a?.onDone?.();
+}
 
 beforeAll(() => {
   const src = readFileSync(join(here, "../public/js/chat-agent-feeds-resize.js"), "utf8");
   // eslint-disable-next-line no-new-func
   const factory = new Function(
+    "Spring",
     src +
       "\nreturn { clampAgentFeedsWidth, agentFeedsMaxWidth, agentFeedsDefaultWidth," +
-      " getAgentFeedsWidth, applyAgentFeedsTabWidth, AGENT_FEEDS_MIN, AGENT_FEEDS_MAX," +
+      " getAgentFeedsWidth, applyAgentFeedsTabWidth, springAgentFeedsOpen, AGENT_FEEDS_MIN, AGENT_FEEDS_MAX," +
       " AGENT_FEEDS_DEFAULT, CHAT_MIN_VISIBLE };"
   );
-  const m = factory();
+  const m = factory(fakeSpring);
+  springAgentFeedsOpen = m.springAgentFeedsOpen;
   clampAgentFeedsWidth = m.clampAgentFeedsWidth;
   agentFeedsMaxWidth = m.agentFeedsMaxWidth;
   agentFeedsDefaultWidth = m.agentFeedsDefaultWidth;
@@ -91,6 +110,25 @@ describe("tab-aware right-panel defaults", () => {
     applyAgentFeedsTabWidth("browser");
     expect(panel.style.width).toBe("1190px");
     applyAgentFeedsTabWidth("agents");
+    expect(panel.style.width).toBe("634px");
+  });
+
+  // 2026-12-18: the agent surfaced its browser into a closed panel last left on
+  // Agents. The open spring targeted Agents' third, the Browser switch set its
+  // two-thirds at once, and the spring's landing put the third back.
+  it("a closed panel opened straight onto Browser lands at Browser's width", () => {
+    setViewport(1920);
+    const panel = document.createElement("div");
+    panel.id = "agent-feeds";
+    document.body.appendChild(panel);
+    springAgentFeedsOpen(panel, getAgentFeedsWidth("agents"), 0);
+    applyAgentFeedsTabWidth("browser");
+    landSpring(panel);
+    expect(panel.style.width).toBe("1190px");
+    expect(panel.style.minWidth).toBe("1190px");
+    // Once open, a tab switch sets its width at once, with no spring.
+    applyAgentFeedsTabWidth("agents");
+    expect(running.has(panel)).toBe(false);
     expect(panel.style.width).toBe("634px");
   });
 });

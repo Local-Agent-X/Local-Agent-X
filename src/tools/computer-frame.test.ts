@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { clearFrame, frameLine, frameOf, frameToDesktop, lastFrame, monitorAt, recordFrame } from "./computer-frame.js";
+import { clearFrame, frameLine, frameOf, frameToDesktop, frontWindowLine, lastFrame, lookMonitor, monitorAt, recordFrame } from "./computer-frame.js";
 
 const primary = { index: 0, name: "A", x: 0, y: 0, width: 1920, height: 1080, primary: true };
 const second = { index: 1, name: "B", x: 1920, y: 0, width: 1920, height: 1080, primary: false };
@@ -53,5 +53,43 @@ describe("frameLine", () => {
     expect(line).toContain("1280x720");
     expect(line).toContain("monitor index 1");
     expect(line).toContain('space:"screenshot"');
+  });
+});
+
+describe("lookMonitor", () => {
+  const monitors = [primary, second];
+  const onSecond = { title: "Home - File Explorer", x: 2100, y: 100, width: 1200, height: 800 };
+  const lastOnPrimary = frameOf(primary, { width: 1280, height: 720 });
+
+  it("follows the focused window, over the screen the session last looked at", () => {
+    // win+e has no point: Explorer opened on the second monitor while the look
+    // kept showing the first, and the model opened it again and again.
+    expect(lookMonitor(monitors, onSecond, {}, lastOnPrimary)?.index).toBe(1);
+  });
+
+  it("without a focused window, takes the action's point, then the last frame, then the primary", () => {
+    expect(lookMonitor(monitors, null, { x: 2500, y: 500 }, lastOnPrimary)?.index).toBe(1);
+    expect(lookMonitor(monitors, null, {}, frameOf(second, { width: 1280, height: 720 }))?.index).toBe(1);
+    expect(lookMonitor(monitors, null, {}, undefined)?.index).toBe(0);
+  });
+
+  it("ignores a window off every screen (a minimised one sits at -32000)", () => {
+    const minimised = { title: "x", x: -32000, y: -32000, width: 160, height: 28 };
+    expect(lookMonitor(monitors, minimised, { x: 2500, y: 500 }, undefined)?.index).toBe(1);
+  });
+});
+
+describe("frontWindowLine", () => {
+  it("names the focused window and its monitor", () => {
+    expect(frontWindowLine({ title: "Home - File Explorer", x: 2100, y: 100, width: 1200, height: 800 }, [primary, second]))
+      .toBe('Focused window: "Home - File Explorer" on monitor index 1.');
+  });
+
+  it("names no monitor for a window whose rectangle the OS would not give", () => {
+    expect(frontWindowLine({ title: "Notepad", x: 0, y: 0, width: 0, height: 0 }, [primary])).toBe('Focused window: "Notepad".');
+  });
+
+  it("says nothing when the window query is unavailable", () => {
+    expect(frontWindowLine(null, [primary])).toBe("");
   });
 });

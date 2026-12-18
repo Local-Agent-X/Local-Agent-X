@@ -8,6 +8,7 @@
 import { execFile } from "node:child_process";
 import { clipboardTools } from "../tools/clipboard-tools.js";
 import { familyActionArgs } from "../tools/shared/collapse-family.js";
+import { frontWindow } from "../tools/computer-frame.js";
 
 export interface ForegroundApp { name: string; title: string }
 
@@ -59,13 +60,10 @@ export async function readClipboardText(): Promise<string> {
 // calls is what AMSI scans for and can block. The addon gives the window's
 // title, not its process, so the card names it as a window by that title.
 async function focusedWindow(): Promise<ForegroundApp | null> {
-  try {
-    const { getActiveWindow } = await import("@nut-tree-fork/nut-js");
-    const title = await (await getActiveWindow()).title;
-    return title ? { name: "the window", title } : null;
-  } catch {
-    return null; // the addon did not load or the OS refused the read: the destination is unknown, and the gate says so
-  }
+  // null when the addon did not load or the OS refused the read: the
+  // destination is unknown, and the gate says so
+  const title = (await frontWindow())?.title;
+  return title ? { name: "the window", title } : null;
 }
 
 const MAC_QUERY = 'tell application "System Events" to get name of first application process whose frontmost is true';

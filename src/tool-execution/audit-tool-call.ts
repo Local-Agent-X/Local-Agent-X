@@ -260,11 +260,16 @@ export function shapeMsg(ctx: ToolCallContext, note?: string, after?: string): v
   // the image case — generate_image emits both _image and _media, and
   // branching the carry per image case silently dropped its delivery. Look
   // tools omit _media, so they stay vision-only.
+  // A single image keeps the tool's own text too: what a screenshot covers
+  // (its size and monitor, which space:"screenshot" clicks are measured in),
+  // the focused window, a device header. Replacing it with a stub dropped all
+  // of that, and a model clicking on a two-monitor desktop guessed both.
+  const rendered = renderToolResultForModel(note || after
+    ? { ...result, content: [note ? withDispatchNote(result, note) : result.content, after].filter(Boolean).join("\n") }
+    : result);
   const content = imageData
-    ? `Image loaded: ${imageData.path}\nQuestion: ${imageData.question}`
-    : renderToolResultForModel(note || after
-      ? { ...result, content: [note ? withDispatchNote(result, note) : result.content, after].filter(Boolean).join("\n") }
-      : result);
+    ? [rendered, `Image loaded: ${imageData.path}\nQuestion: ${imageData.question}`].filter((t) => t.trim()).join("\n")
+    : rendered;
   ctx.msgs.push(toolMessage(tc.id, result, content));
   // _image additionally feeds the model the bytes as a user-vision message.
   if (imageData) {

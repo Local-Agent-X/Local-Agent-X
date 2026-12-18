@@ -59,7 +59,7 @@ async function withLook(result: ToolResult, sessionId: string, args: Args): Prom
     const look = await captureLook(sessionId, near);
     return {
       ...result,
-      content: `${result.content}\n${frameLine(look.frame)}`,
+      content: [result.content, look.window, frameLine(look.frame)].filter(Boolean).join("\n"),
       _image: { mime: look.mime, b64: look.b64, path: "screen-capture", question: "The screen after this action." },
     } as ToolResult;
   } catch (e) {

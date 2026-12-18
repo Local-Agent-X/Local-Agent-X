@@ -8,7 +8,7 @@ vi.mock("./computer-frame.js", async (orig) => {
     captureLook: vi.fn(async (sessionId: string) => {
       const frame = real.frameOf({ index: 0, x: 0, y: 0, width: 1920, height: 1080 }, { width: 1280, height: 720 });
       real.recordFrame(sessionId, frame);
-      return { b64: "QUJD", mime: "image/jpeg" as const, frame };
+      return { b64: "QUJD", mime: "image/jpeg" as const, frame, window: 'Focused window: "Notepad" on monitor index 0.' };
     }),
   };
 });
@@ -68,6 +68,7 @@ describe("framed", () => {
     expect(r._image?.b64).toBe("QUJD");
     expect(r.content).toContain("Clicked.");
     expect(r.content).toContain("1280x720");
+    expect(r.content).toContain('Focused window: "Notepad"');
     // The next screenshot-space call measures from that frame.
     expect(desktopPoints({ space: "screenshot", x: 640, y: 360 }, SID)).toEqual({ args: { space: "screenshot", x: 960, y: 540 } });
   });

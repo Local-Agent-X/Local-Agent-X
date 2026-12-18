@@ -60,7 +60,7 @@ export const viewImageTool: ToolDefinition = {
       const question = String(args.question || "Describe this image in detail.");
 
       return {
-        content: `[IMAGE:${mime}:${b64.slice(0, 100)}...${b64.length} bytes]\nFile: ${filePath}\nQuestion: ${question}\n\nPlease analyze this image.`,
+        content: `File: ${filePath}\nQuestion: ${question}\n\nPlease analyze this image.`,
         _image: { mime, b64, path: filePath, question },
       } as any;
     } catch (e) {
@@ -175,7 +175,7 @@ export const screenCaptureTool: ToolDefinition = {
       const question = String(args.question || "Describe what's on the screen.");
       const paneNote = await inAppViewNote(sessionIdOf(args));
       return {
-        content: `[IMAGE:image/jpeg:${b64.slice(0, 100)}...${b64.length} bytes]\n${captureMeta}\nScreen capture: ${result.width}x${result.height}${frameNote}${paneNote}\nQuestion: ${question}\n\nPlease analyze this screenshot.`,
+        content: `${captureMeta}\nScreen capture: ${result.width}x${result.height}${frameNote}${paneNote}\nQuestion: ${question}\n\nPlease analyze this screenshot.`,
         _image: { mime: "image/jpeg", b64, path: "screen-capture", question },
       } as any;
     } catch (e) {
@@ -244,7 +244,7 @@ export const cameraCaptureTool: ToolDefinition = {
       const b64 = result.image.toString("base64");
       const question = String(args.question || "Describe what you see.");
       return {
-        content: `[IMAGE:image/jpeg:${b64.slice(0, 100)}...${b64.length} bytes]\nCamera: ${result.deviceName} (${result.width}x${result.height})\nQuestion: ${question}\n\nPlease analyze this image.`,
+        content: `Camera: ${result.deviceName} (${result.width}x${result.height})\nQuestion: ${question}\n\nPlease analyze this image.`,
         _image: { mime: "image/jpeg", b64, path: "camera-capture", question },
       } as any;
     } catch (e) {

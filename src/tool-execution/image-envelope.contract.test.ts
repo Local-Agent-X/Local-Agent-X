@@ -27,13 +27,23 @@ function imageParts(msg: unknown): Array<{ type: string; image_url?: { url: stri
 
 describe("_image — the single-image shape", () => {
   it("pushes a tool message plus one user-vision message", () => {
-    const ctx = ctxWith({ content: "ignored", _image: { mime: "image/png", b64: PX, path: "/a.png", question: "what?" } }, "view_image");
+    const ctx = ctxWith({ content: "", _image: { mime: "image/png", b64: PX, path: "/a.png", question: "what?" } }, "view_image");
     shapeMsg(ctx);
     expect(ctx.msgs).toHaveLength(2);
     expect(ctx.msgs[0].role).toBe("tool");
     expect(ctx.msgs[0].content).toBe("Image loaded: /a.png\nQuestion: what?");
     const parts = imageParts(ctx.msgs[1]);
     expect(parts.filter(p => p.type === "image_url")).toHaveLength(1);
+  });
+
+  it("keeps the tool's own text: a screenshot's size and monitor, the focused window", () => {
+    // Replaced by the stub, a computer look lost "Pressed win+e", the focused
+    // window and the frame line that space:"screenshot" clicks are measured in.
+    const text = 'Pressed win+e.\nFocused window: "Home - File Explorer" on monitor index 1.\nScreenshot 1280x720 of monitor index 1';
+    const ctx = ctxWith({ content: text, _image: { mime: "image/jpeg", b64: PX, path: "screen-capture", question: "The screen after this action." } }, "computer");
+    shapeMsg(ctx);
+    expect(String(ctx.msgs[0].content)).toContain(text);
+    expect(String(ctx.msgs[0].content)).toContain("Image loaded: screen-capture");
   });
 });
 

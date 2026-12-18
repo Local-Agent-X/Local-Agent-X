@@ -80,33 +80,93 @@ export function frameOf(
   };
 }
 
+/** The monitor holding a desktop point, or undefined when none does. */
+export function monitorHolding(monitors: readonly MonitorInfo[], x: number | undefined, y: number | undefined): MonitorInfo | undefined {
+  if (x == null || y == null) return undefined;
+  return monitors.find((m) => x >= m.x && x < m.x + m.width && y >= m.y && y < m.y + m.height);
+}
+
 /** The monitor holding a desktop point, else the primary. */
 export function monitorAt(monitors: readonly MonitorInfo[], x: number | undefined, y: number | undefined): MonitorInfo | undefined {
-  if (x != null && y != null) {
-    const hit = monitors.find((m) => x >= m.x && x < m.x + m.width && y >= m.y && y < m.y + m.height);
-    if (hit) return hit;
+  return monitorHolding(monitors, x, y) ?? monitors.find((m) => m.primary) ?? monitors[0];
+}
+
+/** The window that has the keyboard focus: its title and desktop rectangle. */
+export interface FrontWindow { title: string; x: number; y: number; width: number; height: number }
+
+/** The focused window, from the input library's own window query, or null
+ *  where it did not load or the OS would not say. */
+export async function frontWindow(): Promise<FrontWindow | null> {
+  try {
+    const { getActiveWindow } = await import("@nut-tree-fork/nut-js");
+    const win = await getActiveWindow();
+    const title = await win.title;
+    // The title alone still answers "which window": the private-content gate
+    // needs only it. A rectangle the OS will not give is 0x0, which no monitor
+    // holds, so the look falls back to the point or the last frame.
+    const region = await Promise.resolve(win.region).catch(() => null);
+    return region
+      ? { title, x: region.left, y: region.top, width: region.width, height: region.height }
+      : { title, x: 0, y: 0, width: 0, height: 0 };
+  } catch {
+    return null; // no window query on this machine: the look falls back to the point or the last frame
   }
-  return monitors.find((m) => m.primary) ?? monitors[0];
 }
 
 /**
- * Screenshot after an action, recorded as the session's frame. Taken of the
- * monitor the session last looked at, or the one the action's point is on, so
- * a model working on a second screen keeps seeing it.
+ * Which monitor an action's look shows. The focused window's comes first: an
+ * action that opens or switches a window (win+e, a Run command, alt+tab) has
+ * no point, and Windows puts the new window on the monitor it chooses, so a
+ * look pinned to the last frame showed the other screen and the model, seeing
+ * no change, opened the window again (qwen4 opened File Explorer six times on
+ * a two-monitor desktop, 2026-12-17). Then the action's point, then the
+ * monitor the session last looked at, then the primary.
+ */
+export function lookMonitor(
+  monitors: readonly MonitorInfo[],
+  front: FrontWindow | null,
+  near: { x?: number; y?: number },
+  previous: CapturedFrame | undefined,
+): MonitorInfo | undefined {
+  return windowMonitor(monitors, front)
+    ?? monitorHolding(monitors, near.x, near.y)
+    ?? (previous && monitors.find((m) => m.index === previous.monitorIndex))
+    ?? monitorAt(monitors, undefined, undefined);
+}
+
+/** The monitor holding a window's centre; none for a window with no rectangle. */
+function windowMonitor(monitors: readonly MonitorInfo[], front: FrontWindow | null): MonitorInfo | undefined {
+  if (!front || front.width <= 0 || front.height <= 0) return undefined;
+  return monitorHolding(monitors, front.x + front.width / 2, front.y + front.height / 2);
+}
+
+/** The line a look carries naming the focused window, so whether an action
+ *  opened or switched one is a fact in the result, not a guess from pixels
+ *  that may have been taken before the window drew. */
+export function frontWindowLine(front: FrontWindow | null, monitors: readonly MonitorInfo[]): string {
+  if (!front) return "";
+  const on = windowMonitor(monitors, front);
+  const where = on ? ` on monitor index ${on.index}` : "";
+  return `Focused window: ${front.title ? JSON.stringify(front.title) : "(untitled)"}${where}.`;
+}
+
+/**
+ * Screenshot after an action, recorded as the session's frame, of the monitor
+ * `lookMonitor` picks. `window` names the focused window for the result.
  */
 export async function captureLook(
   sessionId: string,
   near: { x?: number; y?: number },
-): Promise<{ b64: string; mime: "image/jpeg"; frame: CapturedFrame }> {
+): Promise<{ b64: string; mime: "image/jpeg"; frame: CapturedFrame; window: string }> {
   const { captureScreenSmart, listMonitors } = await import("../screen-capture.js");
   await new Promise((r) => setTimeout(r, LOOK_SETTLE_MS));
   const monitors = listMonitors();
-  const previous = lastFrame(sessionId);
-  const monitor = (previous && monitors.find((m) => m.index === previous.monitorIndex)) ?? monitorAt(monitors, near.x, near.y);
+  const front = await frontWindow();
+  const monitor = lookMonitor(monitors, front, near, lastFrame(sessionId));
   if (!monitor) throw new Error("No monitor found to capture.");
   const scale = Math.min(1, LOOK_MAX_WIDTH / monitor.width);
   const shot = await captureScreenSmart({ monitor: monitor.index, format: "jpg", quality: 70, scale });
   const frame = frameOf(monitor, shot);
   recordFrame(sessionId, frame);
-  return { b64: shot.image.toString("base64"), mime: "image/jpeg", frame };
+  return { b64: shot.image.toString("base64"), mime: "image/jpeg", frame, window: frontWindowLine(front, monitors) };
 }

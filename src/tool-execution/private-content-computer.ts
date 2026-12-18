@@ -41,6 +41,9 @@ export async function computerPayload(args: Record<string, unknown>, clipboardTe
   const action = String(args.action ?? "").toLowerCase();
   const run = familyActionArgs(args, "flat");
   if (action === "type") return String(run.text ?? "");
+  // open_app types the name into the OS's app search, which may send it to a
+  // web search: it is typed text like any other.
+  if (action === "open_app") return String(run.name ?? "");
   if (action === "press" && isPasteChord(run.keys)) return clipboardText();
   return "";
 }

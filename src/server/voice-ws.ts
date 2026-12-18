@@ -14,6 +14,7 @@ import type { ToolPolicy } from "../tool-policy/index.js";
 import type { RBACManager } from "../rbac.js";
 import { createLogger } from "../logger.js";
 import { VoiceTurnHygiene } from "./voice-turn-hygiene.js";
+import { voiceVisualsEnabled } from "../voice/voice-visual-tool.js";
 import { closingAnswerOf } from "../tools/wrap-up.js";
 import { warmModel } from "../local-runtimes/residency.js";
 import { createPromptTelemetry } from "../prompt-telemetry.js";
@@ -62,16 +63,6 @@ function voicePromptFor(
     sections: voiceSplit.sections.map((section) => section.measurement),
   });
   return { voiceSplit, voicePromptTelemetry };
-}
-
-/** The voice_visual toggle: settings.json first, then config. */
-async function voiceVisualsEnabled(config: LAXConfig): Promise<boolean> {
-  try {
-    const { getSetting } = await import("../settings.js");
-    const setting = getSetting<boolean>("voice_visuals_enabled");
-    if (typeof setting === "boolean") return setting;
-  } catch { /* settings unreadable: the config default below stands */ }
-  return config.voice_visuals_enabled !== false;
 }
 
 type PreparedRequest = Awaited<ReturnType<typeof import("../agent-request/index.js").prepareAgentRequest>>;

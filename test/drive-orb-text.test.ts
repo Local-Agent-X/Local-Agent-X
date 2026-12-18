@@ -7,6 +7,11 @@ describe("drive orb pill", () => {
     expect(toolLabel("computer", JSON.stringify({ action: "type", text: "secret" }))).toBe("Typing");
     expect(toolLabel("computer", { action: "click", x: 1, y: 2 })).toBe("Clicking");
     expect(toolLabel("screen_capture", {})).toBe("Looking at the screen");
+    expect(toolLabel("computer", { action: "open_app", name: "Word" })).toBe("Opening Word");
+    expect(toolLabel("computer", { action: "switch_to", name: "Chrome" })).toBe("Switching to Chrome");
+    expect(toolLabel("computer", { action: "switch_to", name: "a very long window title that goes on" })).toBe("Switching to a very long window\u2026");
+    expect(toolLabel("computer", { action: "wait", ms: 2000 })).toBe("Waiting");
+    expect(toolLabel("voice_visual", { kind: "emoji", value: "🍆" })).toBe("Drawing on the orb");
   });
 
   it("never shows what is being typed", () => {

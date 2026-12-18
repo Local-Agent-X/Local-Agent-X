@@ -22,7 +22,10 @@ describe("drive mode's fast-path commands", () => {
     expect(quickCommand("Down.")?.keys).toEqual(["down"]);
     expect(quickCommand("Pause.")?.keys).toEqual(["playpause"]);
     expect(quickCommand("Play.")?.keys).toEqual(["playpause"]);
-    expect(quickCommand("Go back.")?.keys).toEqual(["alt", "left"]);
+  });
+
+  it("leaves words whose key depends on the page to the model: back and forward", () => {
+    for (const words of ["Go back.", "back", "go forward", "Forward."]) expect(quickCommand(words)).toBeNull();
   });
 
   it("is whole commands only: a task with more words goes to the model", () => {

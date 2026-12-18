@@ -18,6 +18,7 @@ import { withControlGlow } from "./computer-control-glow.js";
 import { framed } from "./computer-look.js";
 import { sessionIdOf } from "../tool-execution/internal-args.js";
 import { isDriveTurn } from "../drive-mode/turn-surface.js";
+import { openAppTool, switchToTool, waitTool, windowsTool } from "./computer-windows.js";
 import {
   clickMouse, dragMouse, getMousePosition, getScreenGeometry, moveMouse, pressKeys, scroll, typeText,
   InputAbortError, InputPermissionError, InputUnsupportedError,
@@ -61,6 +62,21 @@ function fail(e: unknown): ToolResult {
     return { content: "Input action stopped.", isError: true };
   }
   return { content: `Computer action failed: ${(e as Error).message}`, isError: true };
+}
+
+/** A tool whose driver errors reach the model as this family's own do. */
+function guarded(tool: ToolDefinition): ToolDefinition {
+  return {
+    ...tool,
+    async execute(args, signal) {
+      try { return await tool.execute(args, signal); } catch (e) { return fail(e); }
+    },
+  };
+}
+
+/** A tool that drives input: the glow is on while it runs. */
+function glowing(tool: ToolDefinition): ToolDefinition {
+  return { ...tool, execute: (args, signal) => withControlGlow(() => tool.execute(args, signal)) };
 }
 
 const moveTool: ToolDefinition = {
@@ -269,6 +285,8 @@ export const computerTool: ToolDefinition = collapseFamily({
     "and center; NEVER assume 1920x1080 (Retina/scaled displays differ, and guessing lands the cursor wrong). " +
     "MULTI-MONITOR: a second monitor is offset (often NEGATIVE x/y) from the primary; add that monitor's top-left " +
     "offset (from screen_size) to what you see in its screenshot before moving/clicking. " +
+    "To open an app use action:'open_app' (it switches to the app if it is already open), to go to an open " +
+    "window action:'switch_to', and action:'wait' to let something load: one step each, where keys and clicks take several. " +
     "Simpler: pass space:'screenshot' and give the pixel position of what you SEE in your last screenshot; it " +
     "is mapped to the desktop for you (scale and monitor offset included). Pass look:true on an action to get " +
     "the screen back as it is after that action, instead of a separate screen_capture. " +
@@ -286,6 +304,10 @@ export const computerTool: ToolDefinition = collapseFamily({
     press: framed(pressTool),
     scroll: framed(scrollTool),
     position: positionTool,
+    windows: guarded(windowsTool),
+    switch_to: framed(guarded(glowing(switchToTool))),
+    open_app: framed(guarded(glowing(openAppTool))),
+    wait: framed(guarded(waitTool)),
   },
   properties: {
     x: { type: "number", description: "X in pixels from the left (move/click)" },
@@ -300,13 +322,15 @@ export const computerTool: ToolDefinition = collapseFamily({
     keys: { type: "array", items: { type: "string" }, description: "Keys to press together (press)" },
     dx: { type: "number", description: "Horizontal scroll ticks, + right (scroll)" },
     dy: { type: "number", description: "Vertical scroll ticks, + down (scroll)" },
+    name: { type: "string", description: "The app's name (open_app), or a word of a window's title (switch_to)" },
+    ms: { type: "number", description: "Milliseconds to wait, at most 10000 (wait)" },
     space: {
       type: "string",
       enum: ["desktop", "screenshot"],
       description: "What x/y (and drag points) are measured in: 'desktop' (default) absolute desktop pixels; " +
         "'screenshot' pixels in your last screenshot, mapped to the desktop for you.",
     },
-    look: { type: "boolean", description: "Return a screenshot of the screen after the action (move/click/drag/type/press/scroll)." },
+    look: { type: "boolean", description: "Return a screenshot of the screen after the action (move/click/drag/type/press/scroll/switch_to/open_app/wait)." },
     target: {
       type: "string",
       enum: ["os-desktop"],

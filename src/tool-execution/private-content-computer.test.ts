@@ -108,4 +108,10 @@ describe("a call that nests its arguments under params", () => {
       expect(await computerPayload(args, async () => "the clipboard"), JSON.stringify(args)).toBe(typed || pasted);
     }
   });
+
+  it("counts the app name open_app types into the OS's app search, flat as it runs", async () => {
+    expect(await computerPayload({ action: "open_app", name: "Spotify" }, async () => "")).toBe("Spotify");
+    expect(await computerPayload({ action: "open_app", params: { name: "nested" } }, async () => "")).toBe("");
+    expect(await computerPayload({ action: "switch_to", name: "Word" }, async () => "")).toBe("");
+  });
 });

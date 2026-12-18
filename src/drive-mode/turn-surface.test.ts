@@ -6,11 +6,11 @@ import { driveSpeaksFor, driveToolNamesFor } from "./index.js";
 beforeEach(() => resetTurnSurfaces());
 
 describe("a drive chat's turn takes the surface of the message that started it", () => {
-  it("from the orb: a drive turn, with its one tool and no approval card", () => {
+  it("from the orb: a drive turn, with its tools and no approval card", () => {
     noteMessageSurface("drive-1", DRIVE_ORB_SURFACE);
     startTurnSurface("drive-1");
     expect(isDriveTurn("drive-1")).toBe(true);
-    expect(driveToolNamesFor("drive-1")).toEqual(["computer"]);
+    expect(driveToolNamesFor("drive-1")).toEqual(["computer", "voice_visual"]);
     expect(driveSpeaksFor("drive-1", "computer")).toBe(true);
   });
 

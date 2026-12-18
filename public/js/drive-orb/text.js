@@ -27,11 +27,24 @@ export function toolLabel(name, args) {
       case 'scroll': return 'Scrolling';
       case 'drag': return 'Dragging';
       case 'move': return 'Moving the pointer';
+      case 'open_app': return a.name ? `Opening ${short(a.name)}` : 'Opening an app';
+      case 'switch_to': return a.name ? `Switching to ${short(a.name)}` : 'Switching windows';
+      case 'windows': return 'Checking the open windows';
+      case 'wait': return 'Waiting';
       default: return 'Using the computer';
     }
   }
+  if (name === 'voice_visual') return 'Drawing on the orb';
   if (name === 'screen_capture') return 'Looking at the screen';
   if (name === 'tool_search') return 'Getting ready';
   return `Using ${String(name || 'a tool').replace(/_/g, ' ')}`;
 }
 
+/** An app or window name as the pill shows it: a few words at most. */
+function short(name) {
+  const s = String(name).trim();
+  if (s.length <= 24) return s;
+  const cut = s.slice(0, 23);
+  const space = cut.lastIndexOf(' ');
+  return `${space > 10 ? cut.slice(0, space) : cut}\u2026`;
+}

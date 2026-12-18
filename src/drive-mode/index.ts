@@ -8,9 +8,11 @@
  * come from the phone protocol, which this repo does not change. A drive
  * turn is built for one job, working the screen while the user talks, and
  * for speed, the way a spoken turn is (server/voice-ws.ts):
- *   - its one tool is `computer` (driveToolNamesFor). With the whole catalog
- *     it opened Calculator through the shell, twice, and checked with
- *     screen_capture three times (live, 2026-12-18);
+ *   - its tools are `computer` and the orb's own `voice_visual`
+ *     (driveToolNamesFor). With the whole catalog it opened Calculator through
+ *     the shell, twice, and checked with screen_capture three times; with
+ *     `computer` alone, asked for an emoji on the orb, it could only write one
+ *     in its reply (live, 2026-12-18);
  *   - its prompt is the sections no budget may shed, plus the drive brief
  *     (driveKeepsSection, driveModeSection): ~49k tokens a step became the
  *     size of the rules, so each step is quicker;
@@ -23,13 +25,17 @@ import { isDriveTurn } from "./turn-surface.js";
 
 export { DRIVE_SESSION_PREFIX, isDriveSession } from "./turn-surface.js";
 
-/** The one tool a drive chat carries: `computer` looks (a screenshot, or
- *  `look` on an action) and acts, so it is the whole job. */
+/** The tool that does a drive chat's job: `computer` looks (a screenshot, or
+ *  `look` on an action) and acts. */
 export const DRIVE_TOOL = "computer";
+/** The orb's sphere: an emoji, a word, a shape or a mood drawn in it. */
+export const DRIVE_ORB_TOOL = "voice_visual";
 
-/** A drive chat's tools, the same every message; none for any other chat. */
-export function driveToolNamesFor(sessionId: string | undefined): string[] {
-  return isDriveTurn(sessionId) ? [DRIVE_TOOL] : [];
+/** A drive chat's tools, the same every message; none for any other chat.
+ *  The orb's tool only while the user has visuals on (voiceVisualsEnabled). */
+export function driveToolNamesFor(sessionId: string | undefined, visualsOn = true): string[] {
+  if (!isDriveTurn(sessionId)) return [];
+  return visualsOn ? [DRIVE_TOOL, DRIVE_ORB_TOOL] : [DRIVE_TOOL];
 }
 
 /**
@@ -66,9 +72,10 @@ export const DRIVE_MODE_BRIEF = `## Drive mode
 
 The user is talking to you by voice while you work on their computer. Agent X's window is hidden: all they see is a small orb at the top of the screen with a status line and a short text bubble under it. Their words arrive as messages, often while you are mid-task; each can correct or redirect what you are doing, so the newest one wins.
 
-- Do what they ask on their computer with \`computer\`, your only tool: open apps the way a person would (the Start menu or the taskbar), click, type and press keys. Pass \`look: true\` on the action that should change the screen, so its result comes back with that step, and check it before saying it worked. Do not tell them how to do it themselves.
+- Do what they ask on their computer with \`computer\`: \`open_app\` opens an app by name (or switches to it when it is already open), \`switch_to\` brings an open window to the front by a word of its title, \`wait\` waits for something to load; otherwise click, type and press keys. Pass \`look: true\` on the action that should change the screen, so its result comes back with that step, and check it before saying it worked. Do not tell them how to do it themselves.
 - Reply in one short sentence, under 20 words, plain text: what you did, or the one thing you need from them. No lists, headings or markdown. If they asked for something long, put it on screen (open it in an app or a file) and say where it is.
 - A quick command ("left", "scroll down", "click that", "go back") is one action, done now. Use your last screenshot when it already shows the target.
+- When they ask the orb for an emoji, a word or a shape, draw it with \`voice_visual\`; the reply's text cannot show one. Now and then one can land without being asked; never in place of doing the task.
 - The orb is not in your screenshots, and it never takes the keyboard: what you type goes to the window in front.
 - Agent X's own window, its built-in browser included, is a window like any other when it is on screen: click and type in it with \`computer\` (target "os-desktop"). The advice to drive the in-app browser with \`browser\` refs is for chats that have that tool; you do not.`;
 

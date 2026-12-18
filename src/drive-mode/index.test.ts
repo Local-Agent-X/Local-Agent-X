@@ -10,8 +10,9 @@ describe("a drive chat", () => {
     expect(isDriveSession(undefined)).toBe(false);
   });
 
-  it("carries computer and nothing else; any other chat, nothing extra", () => {
-    expect(driveToolNamesFor("drive-1")).toEqual(["computer"]);
+  it("carries computer and the orb's tool, the orb's only while visuals are on; any other chat, nothing extra", () => {
+    expect(driveToolNamesFor("drive-1")).toEqual(["computer", "voice_visual"]);
+    expect(driveToolNamesFor("drive-1", false)).toEqual(["computer"]);
     expect(driveToolNamesFor("default")).toEqual([]);
   });
 
@@ -42,5 +43,8 @@ describe("a drive chat", () => {
   it("asks for a short plain reply, and for the computer to be used", () => {
     expect(DRIVE_MODE_BRIEF).toMatch(/one short sentence/);
     expect(DRIVE_MODE_BRIEF).toMatch(/`computer`/);
+    // The steps the brief saves: one action to open or reach an app, and the
+    // orb's own tool for an emoji the reply's text cannot show.
+    for (const named of ["`open_app`", "`switch_to`", "`wait`", "`voice_visual`"]) expect(DRIVE_MODE_BRIEF).toContain(named);
   });
 });

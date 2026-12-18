@@ -7,7 +7,7 @@
 // rotation, glow). This tool only changes WHERE particles are heading,
 // not their per-frame liveliness.
 
-import type { ToolDefinition, ToolResult, ServerEvent } from "../types.js";
+import type { LAXConfig, ToolDefinition, ToolResult, ServerEvent } from "../types.js";
 import { onEventOf } from "../tool-execution/internal-args.js";
 
 const ALLOWED_KINDS = new Set(["emoji", "text", "shape", "mood"]);
@@ -31,6 +31,17 @@ function countCodepoints(s: string): number {
   let n = 0;
   for (const _ of s) n++;
   return n;
+}
+
+/** The voice_visual toggle (Settings, voice): settings.json first, then
+ *  config. Off, no turn loads the tool, spoken or driven. */
+export async function voiceVisualsEnabled(config: LAXConfig): Promise<boolean> {
+  try {
+    const { getSetting } = await import("../settings.js");
+    const setting = getSetting<boolean>("voice_visuals_enabled");
+    if (typeof setting === "boolean") return setting;
+  } catch { /* settings unreadable: the config default below stands */ }
+  return config.voice_visuals_enabled !== false;
 }
 
 export function createVoiceVisualTool(): ToolDefinition {

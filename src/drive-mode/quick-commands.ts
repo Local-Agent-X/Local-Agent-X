@@ -1,6 +1,6 @@
 /**
  * Drive mode's fast path: a one-word command said to the orb ("down",
- * "pause", "go back") is a key press, done at once, without a model turn.
+ * "pause", "next") is a key press, done at once, without a model turn.
  *
  * Through the model, "Down." on YouTube Shorts was ~9 s: ~2 s to choose the
  * key, then a screenshot and ~5 s more to describe what it saw (live,
@@ -32,7 +32,10 @@ const press = (said: string, ...keys: string[]): QuickCommand => ({ keys, said }
 
 /** The phrases, normalized (quickCommand), each with its key. A media key
  *  for play and pause: it reaches the video or song that is playing, in
- *  whichever app, where a letter key would type into a focused text box. */
+ *  whichever app, where a letter key would type into a focused text box.
+ *  Only words that name one key wherever they are said: "go back" on YouTube
+ *  Shorts meant the previous video, and browser-back left Shorts (live,
+ *  2026-12-18), so "back" and "forward" go to the model, which sees the page. */
 const COMMANDS: ReadonlyArray<[readonly string[], QuickCommand]> = [
   [["down", "next", "next one", "next video", "next short", "go down"], press("Pressed Down.", "down")],
   [["up", "previous", "previous one", "previous video", "previous short", "go up"], press("Pressed Up.", "up")],
@@ -48,8 +51,6 @@ const COMMANDS: ReadonlyArray<[readonly string[], QuickCommand]> = [
   [["escape", "press escape"], press("Pressed Escape.", "escape")],
   [["space", "press space"], press("Pressed Space.", "space")],
   [["tab", "press tab"], press("Pressed Tab.", "tab")],
-  [["go back", "back"], press("Went back.", "alt", "left")],
-  [["go forward", "forward"], press("Went forward.", "alt", "right")],
   [["refresh", "reload"], press("Refreshed.", "f5")],
 ];
 

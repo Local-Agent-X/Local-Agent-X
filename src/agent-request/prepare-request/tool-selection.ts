@@ -303,10 +303,13 @@ export async function selectTools(input: ToolSelectionInput): Promise<ToolSelect
   const { classifyModel } = await import("../../model-tiers.js");
   const { shrinkToolsForTier } = await import("../../tools/tier-tool-set.js");
   const tier = classifyModel(input.resolvedModel) as Tier;
-  // A drive chat carries its one tool and nothing else (drive-mode/), every
+  // A drive chat carries its own tools and nothing else (drive-mode/), every
   // message, compacted for the tier like any other set.
   if (isDriveTurn(input.sessionId)) {
-    const driveTools = input.allAgentTools.filter((t) => driveToolNamesFor(input.sessionId).includes(t.name));
+    const { voiceVisualsEnabled } = await import("../../voice/voice-visual-tool.js");
+    const { getRuntimeConfig } = await import("../../config.js");
+    const names = driveToolNamesFor(input.sessionId, await voiceVisualsEnabled(getRuntimeConfig()));
+    const driveTools = input.allAgentTools.filter((t) => names.includes(t.name));
     return { tools: tier === "strong" ? driveTools : shrinkToolsForTier(driveTools, tier), tier, productBuildTurn: null, isBridge: false };
   }
 

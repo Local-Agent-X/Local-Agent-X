@@ -423,8 +423,10 @@ async function navigate(msg: BrowserNavigateRequest): Promise<Record<string, unk
 		timeoutMs: msg.timeoutMs ?? NAVIGATE_DEFAULT_TIMEOUT_MS,
 		// agent nav, even on adopted views — not user activity
 		onBeforeLoad: () => markAgentNavigation(msg.viewId),
-		onSuccess: () => {
-			// Successful AGENT navigate → offer the view to the renderer's anchor.
+		onCommitted: () => {
+			// The AGENT's page committed → offer the view to the renderer's anchor,
+			// before the load settles: a page still loading at the deadline (a
+			// login SPA, 2026-12-18) is still the page the user should watch.
 			// browser-ipc owns the policy; sessionId SEEDS the per-session anchor —
 			// (the first surface is usually a navigate, so a later new_tab/switch has
 			// an anchor to follow). A quiet navigate (the user is away from the

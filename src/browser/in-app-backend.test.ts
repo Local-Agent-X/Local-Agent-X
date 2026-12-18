@@ -955,7 +955,7 @@ describe("ElectronInAppBackend (A1)", () => {
 		// Every agent active-tab change fires a fire-and-forget browserLifecycle
 		// ("show", activeViewId); the desktop side surfaces it (policy tested in
 		// desktop/src/browser-surface-policy.test.ts). Plain navigate does NOT
-		// signal — the desktop navigate onSuccess already surfaces that path.
+		// signal — the desktop navigate onCommitted already surfaces that path.
 
 		it("newTab fires browserLifecycle('show', <new active viewId>, { sessionId })", async () => {
 			await backend.navigate(PAGE_URL); // first tab active
@@ -975,7 +975,7 @@ describe("ElectronInAppBackend (A1)", () => {
 			expect(browserLifecycle).toHaveBeenCalledWith("show", VIEW_ID, { sessionId: "sess-1" });
 		});
 
-		it("plain navigate does NOT fire a 'show' signal (desktop navigate-onSuccess owns that path)", async () => {
+		it("plain navigate does NOT fire a 'show' signal (desktop navigate-onCommitted owns that path)", async () => {
 			vi.mocked(browserLifecycle).mockClear();
 			await backend.navigate(PAGE_URL);
 			expect(vi.mocked(browserLifecycle).mock.calls.some(([op]) => op === "show")).toBe(false);

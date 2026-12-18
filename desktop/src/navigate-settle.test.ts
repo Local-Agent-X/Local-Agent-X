@@ -33,11 +33,11 @@ afterEach(() => {
 	vi.useRealTimers();
 });
 
-function start(overrides: { timeoutMs?: number; interactiveSettleMs?: number; onSuccess?: () => void } = {}) {
+function start(overrides: { timeoutMs?: number; interactiveSettleMs?: number; onCommitted?: () => void } = {}) {
 	return settleNavigation(wc, "https://target.example/", {
 		timeoutMs: overrides.timeoutMs ?? 25_000,
 		interactiveSettleMs: overrides.interactiveSettleMs ?? 3_000,
-		onSuccess: overrides.onSuccess,
+		onCommitted: overrides.onCommitted,
 	});
 }
 
@@ -57,8 +57,7 @@ describe("settleNavigation", () => {
 	});
 
 	it("never-quiescing SPA: settles interactive after dom-ready + grace, WITHOUT stopping the load", async () => {
-		const onSuccess = vi.fn();
-		const p = start({ onSuccess });
+		const p = start();
 		await tick();
 		wc.emit("did-start-loading");
 		wc.emit("dom-ready");
@@ -67,7 +66,6 @@ describe("settleNavigation", () => {
 		const r = await p;
 		expect(r).toMatchObject({ ok: true, interactive: true });
 		expect(wc.stopped).toBe(0); // background load keeps streaming
-		expect(onSuccess).toHaveBeenCalledTimes(1);
 	});
 
 	it("full load landing inside the grace window wins over the interactive settle", async () => {
@@ -146,6 +144,34 @@ describe("settleNavigation", () => {
 		expect(r.ok).toBe(false);
 		expect(String(r.error)).toContain("did not settle within 25000ms");
 		expect(wc.stopped).toBe(1);
+	});
+
+	// The pane follows the agent on commit, not on settle: a login SPA still
+	// loading at the deadline was never shown (2026-12-18).
+	it("commit fires onCommitted once, even when the load then misses the deadline", async () => {
+		const onCommitted = vi.fn();
+		const p = start({ timeoutMs: 25_000, onCommitted });
+		await tick();
+		wc.emit("did-start-loading");
+		wc.emit("did-navigate", {}, "https://target.example/", 200);
+		expect(onCommitted).toHaveBeenCalledTimes(1);
+		wc.emit("did-navigate", {}, "https://target.example/next", 200);
+		await vi.advanceTimersByTimeAsync(25_000);
+		const r = await p;
+		expect(r.ok).toBe(false);
+		expect(onCommitted).toHaveBeenCalledTimes(1);
+	});
+
+	it("a did-navigate before this navigation starts is the previous page's and commits nothing", async () => {
+		const onCommitted = vi.fn();
+		const p = start({ onCommitted });
+		await tick();
+		wc.emit("did-navigate", {}, "https://previous.example/", 200);
+		expect(onCommitted).not.toHaveBeenCalled();
+		wc.emit("did-start-loading");
+		wc.emit("did-finish-load");
+		await p;
+		expect(onCommitted).not.toHaveBeenCalled();
 	});
 
 	it("loadURL rejection settles as error immediately", async () => {

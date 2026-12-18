@@ -221,10 +221,10 @@ export async function browserLifecycle(
 }
 
 export async function browserNavigate(viewId: string, url: string, sessionId?: string): Promise<BrowserNavigateResult> {
-	// sessionId lets the desktop navigate-onSuccess SEED this session's anchor —
+	// sessionId lets the desktop navigate-onCommitted SEED this session's anchor —
 	// the first surface is usually a navigate, so a later new_tab/switch follows.
 	// quiet: the session browses off screen (off-screen-sessions.ts) — the
-	// desktop must not surface the view when the load succeeds.
+	// desktop must not surface the view when the page commits.
 	const quiet = isBrowserOffScreen(sessionId);
 	const reply = await request("navigate", viewId, { type: "lax:browser-navigate", viewId, url, timeoutMs: NAVIGATE_DESKTOP_TIMEOUT_MS, sessionId, ...(quiet ? { quiet } : {}) }, NAVIGATE_DESKTOP_TIMEOUT_MS + NAVIGATE_REPLY_GRACE_MS);
 	return { url: reply.url ?? "", title: reply.title ?? "", ...(typeof reply.status === "number" ? { status: reply.status } : {}) };

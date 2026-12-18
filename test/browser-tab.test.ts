@@ -1022,7 +1022,7 @@ describe("server bridge auto-surface hook + close guard (server-bridge-browser.t
     (autoSurfaceAgentView as unknown as Mock).mockClear();
   });
 
-  async function driveNavigate(viewId: string, sessionId?: string) {
+  async function startNavigate(viewId: string, sessionId?: string, timeoutMs?: number) {
     const listeners = new Map<string, (...a: unknown[]) => void>();
     const wc = makeWc("");
     (wc as { on: unknown }).on = (ev: string, fn: (...a: unknown[]) => void) => { listeners.set(ev, fn); };
@@ -1030,11 +1030,18 @@ describe("server bridge auto-surface hook + close guard (server-bridge-browser.t
     h.viewsById.set(viewId, { webContents: wc });
     await handleBrowserBridgeMessage(
       proc as never,
-      { type: "lax:browser-navigate", id: 7, viewId, url: "https://agent.example/", sessionId },
+      { type: "lax:browser-navigate", id: 7, viewId, url: "https://agent.example/", sessionId, ...(timeoutMs ? { timeoutMs } : {}) },
     );
-    // Real Electron ordering: loadURL fires did-start-loading before any
-    // finish event — navigate-settle gates success on it (stale-event guard).
+    // Real Electron ordering: loadURL fires did-start-loading, then the main
+    // frame commits (did-navigate), then a finish event — navigate-settle
+    // gates commit and success on the start (stale-event guard).
     listeners.get("did-start-loading")!();
+    listeners.get("did-navigate")!({}, "https://agent.example/done", 200);
+    return listeners;
+  }
+
+  async function driveNavigate(viewId: string, sessionId?: string) {
+    const listeners = await startNavigate(viewId, sessionId);
     listeners.get("did-finish-load")!();
     await flush();
   }
@@ -1048,6 +1055,36 @@ describe("server bridge auto-surface hook + close guard (server-bridge-browser.t
     // sessionId rides along — it seeds the per-session anchor so a later
     // new_tab/switch_tab surface follows the SAME session only.
     expect(autoSurfaceAgentView).toHaveBeenCalledWith("agent-1", "sess-42");
+  });
+
+  // A login SPA that never settled within the deadline loaded in a view the
+  // pane never opened (Fastmail, 2026-12-18): surfacing follows the commit.
+  it("an agent navigate that commits but never settles still auto-surfaces", async () => {
+    h.poolList = [{ viewId: "agent-2", agentDriven: true }];
+    await startNavigate("agent-2", "sess-43", 50);
+    expect(autoSurfaceAgentView).toHaveBeenCalledWith("agent-2", "sess-43");
+    await new Promise((r) => setTimeout(r, 80));
+    await flush();
+    expect(proc.send).toHaveBeenCalledWith(
+      expect.objectContaining({ type: "lax:browser-navigate-result", id: 7, ok: false }),
+    );
+  });
+
+  it("a quiet agent navigate (user away from the desktop) never auto-surfaces", async () => {
+    h.poolList = [{ viewId: "agent-3", agentDriven: true }];
+    const listeners = new Map<string, (...a: unknown[]) => void>();
+    const wc = makeWc("");
+    (wc as { on: unknown }).on = (ev: string, fn: (...a: unknown[]) => void) => { listeners.set(ev, fn); };
+    h.viewsById.set("agent-3", { webContents: wc });
+    await handleBrowserBridgeMessage(
+      proc as never,
+      { type: "lax:browser-navigate", id: 7, viewId: "agent-3", url: "https://agent.example/", sessionId: "sess-44", quiet: true },
+    );
+    listeners.get("did-start-loading")!();
+    listeners.get("did-navigate")!({}, "https://agent.example/", 200);
+    listeners.get("did-finish-load")!();
+    await flush();
+    expect(autoSurfaceAgentView).not.toHaveBeenCalled();
   });
 
   it("a successful navigate on a NON-agent view never auto-surfaces", async () => {

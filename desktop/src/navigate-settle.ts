@@ -48,8 +48,10 @@ export interface NavigateSettleOptions {
 	timeoutMs: number;
 	/** Grace between dom-ready and the interactive settle. Overridable in tests. */
 	interactiveSettleMs?: number;
-	/** Fired once on any successful settle (full or interactive). */
-	onSuccess?: () => void;
+	/** Fired once when this navigation's page commits (its main-frame
+	 *  did-navigate), whether or not it later settles: a page still loading
+	 *  at the deadline is still the page the view shows. */
+	onCommitted?: () => void;
 	/** Hook fired right after listeners attach, before loadURL — the caller's
 	 *  "this is an agent navigation" bookkeeping (markAgentNavigation). */
 	onBeforeLoad?: () => void;
@@ -70,6 +72,7 @@ export function settleNavigation(
 		// by the server side. Absent for non-HTTP loads → the client keeps its
 		// "unknown" fallback.
 		let status: number | undefined;
+		let committed = false;
 		const finish = (payload: Record<string, unknown>) => {
 			if (settled) return;
 			settled = true;
@@ -85,7 +88,6 @@ export function settleNavigation(
 		};
 		const succeed = (extra: Record<string, unknown> = {}) => {
 			finish({ ok: true, url: wc.getURL(), title: wc.getTitle(), ...(status !== undefined ? { status } : {}), ...extra });
-			opts.onSuccess?.();
 		};
 		const onStart = () => { navStarted = true; };
 		// Electron event args arrive as unknown[] through the narrowed interface;
@@ -99,6 +101,9 @@ export function settleNavigation(
 		const onNavigated = (...args: unknown[]) => {
 			const httpResponseCode = args[2];
 			if (typeof httpResponseCode === "number" && httpResponseCode > 0) status = httpResponseCode;
+			if (settled || !navStarted || committed) return;
+			committed = true;
+			opts.onCommitted?.();
 		};
 		const onDone = () => {
 			if (settled || !navStarted) return;

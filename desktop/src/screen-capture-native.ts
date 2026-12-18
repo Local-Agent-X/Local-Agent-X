@@ -21,6 +21,19 @@ import type { CaptureScreenReply, CaptureScreenRequest } from "./contract/ipc.js
 export type NativeCaptureRequest = Omit<CaptureScreenRequest, "type" | "id">;
 export type NativeCaptureResult = Omit<CaptureScreenReply, "type" | "id">;
 
+type Rect = { x: number; y: number; width: number; height: number };
+const same = (a: Rect, b: Rect) => a.x === b.x && a.y === b.y && a.width === b.width && a.height === b.height;
+
+/** The display at a desktop rectangle, in points or (Windows, scaled) in
+ *  screen pixels. Exported for tests. */
+export function displayAt(displays: readonly Electron.Display[], bounds: Rect, toScreen: (r: Rect) => Rect = screenRect): Electron.Display | undefined {
+  return displays.find((d) => same(d.bounds, bounds)) ?? displays.find((d) => same(toScreen(d.bounds), bounds));
+}
+
+function screenRect(r: Rect): Rect {
+  return process.platform === "win32" ? screen.dipToScreenRect(null, r) : r;
+}
+
 /** Capture the requested display and return an encoded image. Never throws —
  *  failures come back as { ok:false, error } so a bad capture can't take down
  *  the bridge listener; the server falls back to its own CLI path. */
@@ -28,7 +41,14 @@ export async function captureScreenInMain(req: NativeCaptureRequest): Promise<Na
   try {
     const displays = screen.getAllDisplays();
     const primary = screen.getPrimaryDisplay();
-    const target = (req.monitor != null && displays[req.monitor]) ? displays[req.monitor] : primary;
+    let target = (req.monitor != null && displays[req.monitor]) ? displays[req.monitor] : primary;
+    // A rectangle names the display outright (the server's monitor numbering
+    // need not be Electron's): that one, or no capture.
+    if (req.bounds) {
+      const at = displayAt(displays, req.bounds);
+      if (!at) return { ok: false, error: "no display at the requested rectangle" };
+      target = at;
+    }
 
     // Request the thumbnail at the display's FULL pixel size (DIP × scaleFactor)
     // so text stays legible for OCR/vision; a default small thumbnail would be

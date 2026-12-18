@@ -73,6 +73,16 @@ describe("lookMonitor", () => {
     expect(lookMonitor(monitors, null, {}, undefined)?.index).toBe(0);
   });
 
+  it("takes the monitor Windows names over the window's rectangle", () => {
+    // Chrome maximized on the second monitor came back from the input
+    // library as left 1912, width 8: its centre on the first (2026-12-18).
+    const clipped = { title: "YouTube - Google Chrome", x: 1912, y: 0, width: 8, height: 1040, monitorName: second.name };
+    expect(lookMonitor(monitors, clipped, {}, lastOnPrimary)?.index).toBe(1);
+    expect(frontWindowLine(clipped, monitors)).toBe('Focused window: "YouTube - Google Chrome" on monitor index 1.');
+    // A name no monitor has falls back to the rectangle.
+    expect(lookMonitor(monitors, { ...clipped, monitorName: "\\\\.\\DISPLAY9" }, {}, lastOnPrimary)?.index).toBe(0);
+  });
+
   it("ignores a window off every screen (a minimised one sits at -32000)", () => {
     const minimised = { title: "x", x: -32000, y: -32000, width: 160, height: 28 };
     expect(lookMonitor(monitors, minimised, { x: 2500, y: 500 }, undefined)?.index).toBe(1);

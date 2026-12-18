@@ -17,6 +17,7 @@
  * The capture module is imported lazily, so the driver-only paths never load it.
  */
 import type { MonitorInfo } from "../screen-capture.js";
+import { foregroundMonitorName } from "./foreground-monitor-win.js";
 
 /** What one screenshot covered: a monitor's desktop rectangle, drawn at a size. */
 export interface CapturedFrame {
@@ -91,8 +92,9 @@ export function monitorAt(monitors: readonly MonitorInfo[], x: number | undefine
   return monitorHolding(monitors, x, y) ?? monitors.find((m) => m.primary) ?? monitors[0];
 }
 
-/** The window that has the keyboard focus: its title and desktop rectangle. */
-export interface FrontWindow { title: string; x: number; y: number; width: number; height: number }
+/** The window that has the keyboard focus: its title and desktop rectangle,
+ *  and, where Windows says, the device name of the monitor holding it. */
+export interface FrontWindow { title: string; x: number; y: number; width: number; height: number; monitorName?: string }
 
 /** The focused window, from the input library's own window query, or null
  *  where it did not load or the OS would not say. */
@@ -105,9 +107,13 @@ export async function frontWindow(): Promise<FrontWindow | null> {
     // needs only it. A rectangle the OS will not give is 0x0, which no monitor
     // holds, so the look falls back to the point or the last frame.
     const region = await Promise.resolve(win.region).catch(() => null);
-    return region
-      ? { title, x: region.left, y: region.top, width: region.width, height: region.height }
-      : { title, x: 0, y: 0, width: 0, height: 0 };
+    // The rectangle above is clipped to the primary monitor, so on Windows the
+    // monitor comes from the OS by name (foreground-monitor-win.ts).
+    const monitorName = foregroundMonitorName() ?? undefined;
+    const rect = region
+      ? { x: region.left, y: region.top, width: region.width, height: region.height }
+      : { x: 0, y: 0, width: 0, height: 0 };
+    return { title, ...rect, ...(monitorName ? { monitorName } : {}) };
   } catch {
     return null; // no window query on this machine: the look falls back to the point or the last frame
   }
@@ -134,8 +140,11 @@ export function lookMonitor(
     ?? monitorAt(monitors, undefined, undefined);
 }
 
-/** The monitor holding a window's centre; none for a window with no rectangle. */
+/** The monitor holding the window: the one Windows named, else the one
+ *  holding its centre; none for a window with neither. */
 function windowMonitor(monitors: readonly MonitorInfo[], front: FrontWindow | null): MonitorInfo | undefined {
+  const named = front?.monitorName ? monitors.find((m) => m.name === front.monitorName) : undefined;
+  if (named) return named;
   if (!front || front.width <= 0 || front.height <= 0) return undefined;
   return monitorHolding(monitors, front.x + front.width / 2, front.y + front.height / 2);
 }

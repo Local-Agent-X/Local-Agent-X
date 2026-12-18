@@ -188,7 +188,7 @@ export function desktopCaptureScreen(opts: Omit<CaptureScreenRequest, "type" | "
     });
     timer = setTimeout(() => { logger.warn("[bridge] capture-screen timed out"); finish(null); }, CAPTURE_REPLY_TIMEOUT_MS);
     try {
-      send({ type: "lax:capture-screen", id, monitor: opts.monitor, region: opts.region, format: opts.format, quality: opts.quality, scale: opts.scale });
+      send({ type: "lax:capture-screen", id, monitor: opts.monitor, region: opts.region, bounds: opts.bounds, format: opts.format, quality: opts.quality, scale: opts.scale });
     } catch (e) {
       logger.warn(`[bridge] capture-screen send failed: ${(e as Error).message}`);
       finish(null);

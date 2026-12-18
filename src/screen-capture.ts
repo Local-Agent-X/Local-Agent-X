@@ -191,10 +191,16 @@ export function captureScreen(options: ScreenCaptureOptions = {}): ScreenCapture
  *  the desktop app, capture runs in the Electron MAIN process (which holds the
  *  Screen Recording TCC grant); the server child is a standalone Node binary
  *  outside the .app bundle, so a screencapture IT spawns is denied even when the
- *  app is granted — see desktop-bridge.desktopCaptureScreen. Everywhere else
- *  (headless server, Windows, Linux, or if the bridge/main capture fails) this
- *  falls back to the in-process captureScreen path. */
+ *  app is granted — see desktop-bridge.desktopCaptureScreen. On Windows under
+ *  the desktop app a whole-monitor capture runs there too, for speed (below).
+ *  Everywhere else (headless server, Linux, a region on Windows, or if the
+ *  bridge/main capture fails) this falls back to the in-process captureScreen
+ *  path. */
 export async function captureScreenSmart(options: ScreenCaptureOptions = {}): Promise<ScreenCaptureResult> {
+  if (process.platform === "win32" && desktopBridgeAvailable() && !options.region) {
+    const delegated = await captureMonitorInDesktop(options);
+    if (delegated) return delegated;
+  }
   if (process.platform === "darwin" && desktopBridgeAvailable()) {
     const format = options.format ?? "png";
     if (!/^(png|jpg)$/.test(format)) throw new Error(`Invalid format: ${format}`);
@@ -223,6 +229,29 @@ export async function captureScreenSmart(options: ScreenCaptureOptions = {}): Pr
     // which surfaces the accurate TCC-denied guidance for the user.
   }
   return captureScreen(options);
+}
+
+/**
+ * A whole monitor, captured by the desktop app on Windows: ~0.3 s, against
+ * ~2.3 s for ffmpeg here, which also ran synchronously and held the server's
+ * event loop for all of it (2026-12-18), on every look of every step. The
+ * monitor goes with its rectangle, and the desktop app captures the display
+ * at exactly that rectangle or none (desktop/src/screen-capture-native.ts),
+ * so a numbering of displays that differs between the two never shows the
+ * wrong screen. A region stays here: its scaling differs on high-DPI screens.
+ * Null = capture here instead.
+ */
+async function captureMonitorInDesktop(options: ScreenCaptureOptions): Promise<ScreenCaptureResult | null> {
+  const format = options.format ?? "png";
+  if (!/^(png|jpg)$/.test(format)) return null;
+  const monitors = listMonitors();
+  const m = options.monitor != null ? monitors.find((c) => c.index === Number(options.monitor)) : monitors.find((c) => c.primary) ?? monitors[0];
+  if (!m) return null;
+  const scale = Math.min(1, Math.max(0.1, safeNum(options.scale ?? 1.0, "scale")));
+  const bounds = { x: m.x, y: m.y, width: m.width, height: m.height };
+  const delegated = await desktopCaptureScreen({ monitor: m.index, bounds, format, quality: options.quality, scale });
+  if (!delegated) return null;
+  return { image: delegated.image, format: delegated.format, width: delegated.width, height: delegated.height, capturedAt: new Date().toISOString() };
 }
 
 function monitorRangeError(index: number, monitors: MonitorInfo[]): Error {
@@ -342,9 +371,20 @@ function listMacMonitors(): MonitorInfo[] {
 }
 
 /** List available monitors using the platform's native display enumerator. */
+/** How long a Windows monitor list is reused. Listing spawns PowerShell
+ *  (~0.25 s) and one look asked twice, then again for every step; displays
+ *  change far less often than that. */
+const MONITOR_LIST_REUSE_MS = 2_000;
+let windowsMonitors: { at: number; list: MonitorInfo[] } | null = null;
+
 export function listMonitors(): MonitorInfo[] {
   try {
-    if (process.platform === "win32") return listWindowsMonitors();
+    if (process.platform === "win32") {
+      if (windowsMonitors && Date.now() - windowsMonitors.at < MONITOR_LIST_REUSE_MS) return windowsMonitors.list;
+      const list = listWindowsMonitors();
+      windowsMonitors = { at: Date.now(), list };
+      return list;
+    }
     if (process.platform === "darwin") return listMacMonitors();
     if (process.platform === "linux") {
       const output = execFileSync("xrandr", ["--query"], { encoding: "utf-8", timeout: 5000 });

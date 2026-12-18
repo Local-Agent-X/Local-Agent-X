@@ -10,6 +10,14 @@ import { getSetting } from "./settings";
 import { panicAbortServer } from "./server-process";
 import { setControlGlow } from "./control-glow";
 import { bringToFront } from "./window";
+import { registerDriveMode } from "./drive-orb";
+
+/** Every app-wide shortcut: show/hide Agent X, the panic stop, drive mode. */
+export function registerGlobalHotkeys(toggleWindow: () => void): void {
+  registerHotkey(toggleWindow);
+  registerPanicHotkey();
+  registerDriveMode();
+}
 
 export function registerHotkey(toggleAction: () => void): void {
   const hotkey = getSetting("globalHotkey");

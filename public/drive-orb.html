@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"/>
+<title>Agent X</title>
+<link rel="stylesheet" href="/css/voice-sphere.css?v=vb2"/>
+<script type="importmap">
+{ "imports": { "three": "/vendor/three/three.module.min.js" } }
+</script>
+<style>
+  /* Drive mode's on-screen presence: the orb, a status pill and the reply
+     bubble, in a transparent window over whatever app the user is in
+     (desktop/src/drive-orb.ts). Everything outside .hit lets clicks through. */
+  html, body { margin: 0; height: 100%; background: transparent; overflow: hidden;
+    font: 13px/1.35 "Segoe UI", system-ui, -apple-system, sans-serif; user-select: none; }
+  .stack { display: flex; flex-direction: column; align-items: center; gap: 6px; padding-top: 4px; }
+  .orb { width: 96px; height: 96px; position: relative; -webkit-app-region: drag; cursor: grab; }
+  /* The voice sphere's own root, pinned into the orb box instead of its in-app spots. */
+  #voice-sphere-root { position: fixed !important; top: 4px !important; left: 50% !important; right: auto !important;
+    bottom: auto !important; width: 96px !important; height: 96px !important; transform: translateX(-50%) !important;
+    border-radius: 50%; overflow: hidden;
+    /* The sphere's dots are light: a dark disc keeps it (and its emoji and
+       text morphs) readable over a white window as much as a dark one. */
+    background: radial-gradient(circle, rgba(10, 18, 36, .92) 0%, rgba(4, 8, 20, .96) 62%, rgba(4, 8, 20, 0) 71%) !important;
+    box-shadow: none !important; pointer-events: none !important; opacity: 1 !important; }
+  #voice-sphere-root .vs-mode-toggle, #voice-sphere-root .vs-back-btn { display: none !important; }
+  .pill { display: flex; align-items: center; gap: 8px; padding: 3px 6px 3px 12px; border-radius: 999px;
+    background: rgba(245, 245, 247, .92); color: #1d1d1f; box-shadow: 0 1px 6px rgba(0,0,0,.18); max-width: 300px; }
+  .pill .label { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .pill button { -webkit-app-region: no-drag; border: 0; background: none; padding: 0; width: 18px; height: 18px;
+    border-radius: 50%; cursor: pointer; display: grid; place-items: center; color: #1d1d1f; }
+  .pill button:hover { background: rgba(0,0,0,.08); }
+  .stop-dot { width: 10px; height: 10px; border-radius: 50%; background: #1d1d1f; }
+  .bubble { max-width: 320px; padding: 8px 14px; border-radius: 18px; background: rgba(18, 18, 20, .92); color: #fff;
+    text-align: center; box-shadow: 0 2px 10px rgba(0,0,0,.25); display: -webkit-box; -webkit-line-clamp: 4;
+    -webkit-box-orient: vertical; overflow: hidden; }
+  .bubble[hidden] { display: none; }
+</style>
+</head>
+<body>
+  <div class="stack">
+    <div class="orb hit" title="Drag to move"></div>
+    <div class="pill hit">
+      <span class="label" id="label">Ready</span>
+      <button id="stop" title="Stop"><span class="stop-dot"></span></button>
+      <button id="back" title="Back to Agent X">&#x2715;</button>
+    </div>
+    <div class="bubble hit" id="bubble" hidden></div>
+  </div>
+  <script type="module" src="/js/voice-sphere.js?v=vb8"></script>
+  <script type="module" src="/js/drive-orb.js?v=1"></script>
+</body>
+</html>

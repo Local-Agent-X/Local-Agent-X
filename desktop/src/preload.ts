@@ -69,6 +69,13 @@ contextBridge.exposeInMainWorld("desktop", {
   // that has no file behind it, such as a paste).
   pathForFile: (file: File) => webUtils.getPathForFile(file),
 
+  // Drive mode's orb window (drive-orb.ts): close it and bring Agent X back,
+  // and let clicks through the window except over the orb, pill and bubble.
+  driveOrb: {
+    exit: () => ipcRenderer.send("drive-orb:exit"),
+    mouseThrough: (through: boolean) => ipcRenderer.send("drive-orb:mouse-through", through === true),
+  },
+
   // Server
   getServerStatus: () => ipcRenderer.invoke("get-server-status"),
   restartServer: () => ipcRenderer.invoke("restart-server"),

@@ -28,7 +28,7 @@ import { resolveLoopbackCdpPort } from "./cdp-endpoint";
 import { applyChromiumLaunchFlags } from "./chromium-flags";
 import { DESKTOP_ENV } from "./contract/env.js";
 import { setupApplicationMenu } from "./app-menu";
-import { registerHotkey, registerPanicHotkey, showNotification } from "./hotkey-notifications";
+import { registerGlobalHotkeys, showNotification } from "./hotkey-notifications";
 import { setupIPC } from "./ipc";
 import { disposeAllTerminals } from "./terminal-pty";
 import { createTray, destroyTray } from "./tray";
@@ -290,8 +290,7 @@ if (!nothingToRecover && !refuseUnsandboxedLinuxStart()) app.on("ready", async (
     },
   });
 
-  registerHotkey(toggleWindow);
-  registerPanicHotkey();
+  registerGlobalHotkeys(toggleWindow);
   // (createWindow was called before reconcile so the splash showed during
   //  any npm install / desktop rebuild — don't call it again here.)
 

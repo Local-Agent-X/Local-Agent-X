@@ -18,7 +18,7 @@ import {
   stopServer,
   getServerPid,
 } from "./server-process";
-import { showNotification, registerHotkey, registerPanicHotkey } from "./hotkey-notifications";
+import { showNotification, registerGlobalHotkeys } from "./hotkey-notifications";
 import { getMainWindow, toggleWindow, reapplyMainTitleBarOverlay, stepMainZoom, setMainChromeTint } from "./window";
 import { setupApprovalPresenceIPC } from "./approval-presence-ipc";
 import { setupNotificationSoundIPC } from "./notification-sound-ipc";
@@ -86,10 +86,9 @@ export function setupIPC(): void {
       else unregisterAutostart();
     }
     if (key === "globalHotkey") {
-      // unregisterAll() also drops the panic hotkey — re-register both.
+      // unregisterAll() also drops the panic and drive-mode hotkeys — re-register all.
       globalShortcut.unregisterAll();
-      registerHotkey(toggleWindow);
-      registerPanicHotkey();
+      registerGlobalHotkeys(toggleWindow);
     }
     if (key === "theme") {
       // Live-update the window paint colour so the top strip flips with

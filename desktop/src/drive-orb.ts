@@ -2,14 +2,16 @@
 //
 // The hotkey hides the main window and opens a small transparent window at the
 // top centre of the screen with the voice orb, a status pill and the reply
-// bubble (public/drive-orb.html), following the chat that was open. It never
+// bubble (public/drive-orb.html), in a chat of its own (`drive-…`, which the
+// server gives the desktop tools and a drive brief: src/drive-mode/). It never
 // takes focus, so the agent's keystrokes land in the app it is driving and not
 // in Agent X; its content is protected from capture, so the agent's own
 // screenshots don't show it; it is dragged by the orb, and clicks pass through
 // its empty corners. The same hotkey, or the pill's close button, brings the
 // main window back. It listens while it is up: the microphone is granted to
 // this window's own page (session-permissions.ts), and since it never takes
-// focus, its audio may start without a click.
+// focus, its audio may start without a click. Coming back, Agent X opens the
+// drive chat, where the whole of every reply can be read.
 import { BrowserWindow, ipcMain, screen, type WebContents } from "electron";
 import { join } from "path";
 import { reloadLAXConfig } from "./config";
@@ -18,21 +20,28 @@ import { bringToFront, getMainWindow } from "./window";
 // Ctrl+Alt+Space is the Claude app's quick-chat shortcut; this one is free
 // beside it, and one key off Agent X's own show/hide (Ctrl+Shift+Space).
 export const DRIVE_HOTKEY = "CommandOrControl+Alt+Shift+Space";
-const ORB_SIZE = { width: 360, height: 250 };
+const ORB_SIZE = { width: 360, height: 280 };
 
 let orb: BrowserWindow | null = null;
+let driveSessionId = "";
 
-/** The chat the main window has open, read from its page. */
-async function openChatId(): Promise<string> {
+/** A new drive chat's id: its own chat, so a turn carries only what was said
+ *  to the orb, not the history of whatever chat happened to be open. The
+ *  prefix is src/drive-mode's DRIVE_SESSION_PREFIX. */
+export function newDriveSessionId(now = Date.now()): string {
+  return `drive-${now}`;
+}
+
+/** Show the drive chat in the main window, once the server has it: a chat
+ *  nobody spoke in never existed, and the window stays where it was. */
+function openDriveChatInMain(sessionId: string): void {
   const main = getMainWindow();
-  if (!main || main.isDestroyed()) return "";
-  try {
-    const id: unknown = await main.webContents.executeJavaScript(
-      "(typeof activeChat !== 'undefined' && activeChat && activeChat.id) || ''", true);
-    return typeof id === "string" ? id : "";
-  } catch {
-    return ""; // the page is still loading or is the splash: the orb says to open a chat
-  }
+  if (!main || main.isDestroyed() || !sessionId) return;
+  const id = JSON.stringify(sessionId);
+  void main.webContents.executeJavaScript(`(async () => {
+    if (typeof syncChatsFromServer === 'function') await syncChatsFromServer();
+    if (typeof chats !== 'undefined' && chats.some((c) => c.id === ${id}) && typeof selectChat === 'function') selectChat(${id});
+  })()`, true).catch(() => { /* the page is reloading: it opens on its own last chat */ });
 }
 
 function openOrb(sessionId: string): BrowserWindow {
@@ -68,24 +77,25 @@ export function driveModeOn(): boolean {
   return !!orb && !orb.isDestroyed();
 }
 
-/** Hide Agent X and show the orb over the open chat. */
-export async function enterDriveMode(): Promise<void> {
+/** Hide Agent X and show the orb, in a new drive chat. */
+export function enterDriveMode(): void {
   if (driveModeOn()) return;
-  const sessionId = await openChatId();
-  orb = openOrb(sessionId);
+  driveSessionId = newDriveSessionId();
+  orb = openOrb(driveSessionId);
   getMainWindow()?.hide();
 }
 
-/** Close the orb and bring Agent X back. */
+/** Close the orb and bring Agent X back, on the drive chat. */
 export function exitDriveMode(): void {
   if (orb && !orb.isDestroyed()) orb.destroy();
   orb = null;
   bringToFront();
+  openDriveChatInMain(driveSessionId);
 }
 
 export function toggleDriveMode(): void {
   if (driveModeOn()) exitDriveMode();
-  else void enterDriveMode();
+  else enterDriveMode();
 }
 
 let ipcWired = false;

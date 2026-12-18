@@ -4,6 +4,12 @@ import { join } from "node:path";
 import { ROOT, CONFIG_DIR } from "./paths.js";
 import type { PageEntry, TabEntry, ToolSummary, AppEntry, ConfigFileEntry } from "./types.js";
 
+/** Pages in public/ that are a desktop window's content, not a page anyone
+ *  opens: drive mode's orb (desktop/src/drive-orb.ts) needs the desktop's
+ *  window and a drive chat, and listing it put ~15 tokens in every prompt's
+ *  App Map for a page the agent can do nothing with. */
+const DESKTOP_WINDOW_PAGES = new Set(["drive-orb.html"]);
+
 export function scanPages(): PageEntry[] {
   // The SPA in public/app.html serves at "/" and has built-in sections for
   // chat, settings, secrets, etc. — those aren't separate URLs. Only list
@@ -14,7 +20,7 @@ export function scanPages(): PageEntry[] {
   const publicDir = join(ROOT, "public");
   try {
     for (const file of readdirSync(publicDir)) {
-      if (file.endsWith(".html") && file !== "app.html") {
+      if (file.endsWith(".html") && file !== "app.html" && !DESKTOP_WINDOW_PAGES.has(file)) {
         pages.push({ name: file.replace(".html", ""), path: `/${file}`, description: `Standalone page: ${file}` });
       }
     }

@@ -13,7 +13,7 @@ code lines (comments and blank lines are free; tiers, not raw counts, so trivial
 *Oversized*: non-test files over 350 code lines and functions (`file#function`) over 100 of
 their own — the source-hygiene caps; each is held at its size in `.code-size-ratchet`.
 
-**Totals:** 84 top-level dirs · 84 live · 0 with no live importer · 2567 non-test source files · 49 oversized · 312 nearing the size cap.
+**Totals:** 85 top-level dirs · 85 live · 0 with no live importer · 2568 non-test source files · 49 oversized · 312 nearing the size cap.
 
 ## Live directories (by how wired-in they are)
 
@@ -44,7 +44,7 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/broker-transport/` | 35 | 56 | XL | 1 |
 | `src/context-manager/` | 33 | 19 | M |  |
 | `src/classifiers/` | 31 | 19 | L |  |
-| `src/context/` | 29 | 12 | M |  |
+| `src/context/` | 30 | 12 | M |  |
 | `src/protocols/` | 28 | 52 | XL |  |
 | `src/agent-request/` | 27 | 20 | L | 1 |
 | `src/app-runtime/` | 27 | 14 | L |  |
@@ -99,6 +99,7 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/local-grants/` | 3 | 1 | S |  |
 | `src/phone-push/` | 3 | 5 | M |  |
 | `src/skins/` | 3 | 9 | M |  |
+| `src/drive-mode/` | 2 | 1 | S |  |
 | `src/manifest-generator/` | 2 | 8 | M |  |
 | `src/agent-migration/` | 1 | 11 | M |  |
 | `src/pricing/` | 1 | 1 | S |  |

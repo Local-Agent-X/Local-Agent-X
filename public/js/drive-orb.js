@@ -60,8 +60,12 @@ function rest(sphereState) {
 
 function showReply() {
   const text = bubbleText(reply);
+  // At the bottom (or nothing to scroll yet): follow the reply as it comes.
+  const following = bubble.scrollHeight - bubble.scrollTop - bubble.clientHeight < 8;
   bubble.hidden = !text;
   bubble.textContent = text;
+  bubble.classList.toggle('long', text.length > 120);
+  if (following) bubble.scrollTop = bubble.scrollHeight;
 }
 
 function onEvent(ev) {

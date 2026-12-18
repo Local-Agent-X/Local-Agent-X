@@ -34,9 +34,12 @@
   #mic.off { opacity: .45; position: relative; }
   #mic.off::after { content: ""; position: absolute; width: 14px; height: 2px; background: currentColor; transform: rotate(-45deg); }
   .stop-dot { width: 10px; height: 10px; border-radius: 50%; background: #1d1d1f; }
-  .bubble { max-width: 320px; padding: 8px 14px; border-radius: 18px; background: rgba(18, 18, 20, .92); color: #fff;
-    text-align: center; box-shadow: 0 2px 10px rgba(0,0,0,.25); display: -webkit-box; -webkit-line-clamp: 4;
-    -webkit-box-orient: vertical; overflow: hidden; }
+  /* The whole reply, scrolling past five lines (drive-orb.js keeps it at the
+     newest words unless the user has scrolled back to read). */
+  .bubble { max-width: 320px; max-height: calc(1.35em * 5 + 16px); padding: 8px 14px; border-radius: 18px;
+    background: rgba(18, 18, 20, .92); color: #fff; text-align: center; box-shadow: 0 2px 10px rgba(0,0,0,.25);
+    overflow-y: auto; white-space: pre-line; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: rgba(255,255,255,.35) transparent; }
+  .bubble.long { text-align: left; }
   .bubble[hidden] { display: none; }
 </style>
 </head>
@@ -52,6 +55,6 @@
     <div class="bubble hit" id="bubble" hidden></div>
   </div>
   <script type="module" src="/js/voice-sphere.js?v=vb8"></script>
-  <script type="module" src="/js/drive-orb.js?v=2"></script>
+  <script type="module" src="/js/drive-orb.js?v=3"></script>
 </body>
 </html>

@@ -24,6 +24,7 @@ import { runtimeSection } from "./runtime-section.js";
 import { resolveWindowsShell } from "../tools/shell-env.js";
 import { workspaceRoot } from "../config.js";
 import { platformRoot } from "../platform-root.js";
+import { driveModeSection } from "../drive-mode/index.js";
 const require = createRequire(import.meta.url);
 
 /** Budget class (prompt-degradation.ts sheds tuning → navigation → facts; safety and
@@ -379,6 +380,7 @@ export function createSystemPromptBuilder(opts: {
 
   builder.addSection(runtimeContextSection());
   builder.addSection(machineFactsSection(opts.sessionId, opts.mode ?? "chat"));
+  builder.addSection(driveModeSection(opts.sessionId));
 
   // The agent's and the user's names, in a section no budget can shed. The
   // first-turn identity ask (config/system-prompt.md) keys on them; they also

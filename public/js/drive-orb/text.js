@@ -1,16 +1,16 @@
 // What drive mode's orb says (public/drive-orb.html): the pill's line while a
-// tool runs, and the reply's last words for the bubble. Pure, for tests.
+// tool runs, and the reply's text for the bubble. Pure, for tests.
 
-const BUBBLE_CHARS = 180;
-
-/** The reply's last words that fit the bubble, cut at a word, without markdown marks. */
+/** The whole reply as the bubble shows it: without markdown marks, its
+ *  paragraphs kept apart. The bubble scrolls (drive-orb.html), so nothing is
+ *  cut: showing only the last lines left a long reply unreadable. */
 export function bubbleText(text) {
-  const plain = text.replace(/[*_`#>]+/g, '').replace(/\s+/g, ' ').trim();
-  if (plain.length <= BUBBLE_CHARS) return plain;
-  const tail = plain.slice(-BUBBLE_CHARS);
-  // Drop the cut-off word at the start, or the space the cut landed on.
-  const cut = tail.indexOf(' ');
-  return '…' + (cut >= 0 ? tail.slice(cut + 1) : tail);
+  return String(text || '')
+    .replace(/[*_`#>]+/g, '')
+    .split(/\n\s*\n/)
+    .map((para) => para.replace(/\s+/g, ' ').trim())
+    .filter(Boolean)
+    .join('\n\n');
 }
 
 /** What the pill says while a tool runs: the computer action in words, else the tool. */

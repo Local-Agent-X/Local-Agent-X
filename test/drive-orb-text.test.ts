@@ -23,11 +23,15 @@ describe("drive orb bubble", () => {
     expect(bubbleText("**Yes**, I can  hear you")).toBe("Yes, I can hear you");
   });
 
-  it("shows the end of a long reply, cut at a word", () => {
-    const text = bubbleText(`${"word ".repeat(60)}the last words`);
-    expect(text.startsWith("…")).toBe(true);
+  it("shows ALL of a long reply, from its first word: the bubble scrolls, nothing is cut", () => {
+    const long = `The first words. ${"word ".repeat(80)}the last words`;
+    const text = bubbleText(long);
+    expect(text.startsWith("The first words.")).toBe(true);
     expect(text.endsWith("the last words")).toBe(true);
-    expect(text.length).toBeLessThanOrEqual(181);
-    expect(text.slice(1, 2)).not.toBe(" ");
+    expect(text).not.toContain("\u2026");
+  });
+
+  it("keeps paragraphs apart and folds the spaces inside one", () => {
+    expect(bubbleText("One  line\nstill one.\n\n\nTwo.")).toBe("One line still one.\n\nTwo.");
   });
 });

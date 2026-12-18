@@ -10,12 +10,12 @@ import type { ChannelType } from "../session/router.js";
 import type { MessagingChannelDefinition } from "../session/channel-registry.js";
 import { formatForChannel } from "../channel-formatter.js";
 import { recentlyDone, markDone, fingerprintOf, describeAge } from "./idempotency.js";
+import { callContextOf, sessionIdOf } from "../tool-execution/internal-args.js";
+import { whoAsked } from "../tool-execution/who-asked.js";
 import { readValidatedFile } from "../security/layer/index.js";
 import { resolveMediaPath } from "./shared/media-path.js";
 import { detectMime } from "./shared/image-binary-meta.js";
 import { VIDEO_EXTS } from "./shared/media-formats.js";
-import { callContextOf, sessionIdOf } from "../tool-execution/internal-args.js";
-import { whoAsked } from "../tool-execution/who-asked.js";
 
 // A scheduled job that retries shouldn't double-ping the user with the same text.
 const OWNER_SEND_WINDOW_MS = 60_000;

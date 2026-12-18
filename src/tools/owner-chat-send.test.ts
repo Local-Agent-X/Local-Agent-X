@@ -27,9 +27,9 @@ const chat: OwnerChat = {
   sendVideo: async (target) => { sent.push(target); return true; },
 };
 const tool = ownerChatSendTool({
-  tool: "whatsapp_send", app: "WhatsApp", format: "whatsapp", description: "d", textHint: "t", maxVideoMb: 16,
+  tool: "whatsapp_send", app: "WhatsApp", format: "whatsapp", description: "d", textHint: "t",
   target: { arg: "phone", noun: "number", description: "Optional. A phone number to send to.", scope: "the owner's own number or an allowed number" },
-  notSetUp: "n", connectHint: "c", noOwner: "o", normalize: (s) => s.replace(/\D/g, ""), open: () => chat,
+  notSetUp: "n", connectHint: "c", noOwner: "o", maxVideoMb: 16, normalize: (s) => s.replace(/\D/g, ""), open: () => chat,
 });
 const send = (callContext: string, phone: string) =>
   tool.execute({ text: `hi ${callContext} ${asked.kind} ${phone}`, phone, _callContext: callContext, _sessionId: "chat-1" });

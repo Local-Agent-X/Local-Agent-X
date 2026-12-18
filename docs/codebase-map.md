@@ -13,7 +13,7 @@ code lines (comments and blank lines are free; tiers, not raw counts, so trivial
 *Oversized*: non-test files over 350 code lines and functions (`file#function`) over 100 of
 their own — the source-hygiene caps; each is held at its size in `.code-size-ratchet`.
 
-**Totals:** 85 top-level dirs · 85 live · 0 with no live importer · 2568 non-test source files · 49 oversized · 312 nearing the size cap.
+**Totals:** 85 top-level dirs · 85 live · 0 with no live importer · 2570 non-test source files · 49 oversized · 313 nearing the size cap.
 
 ## Live directories (by how wired-in they are)
 
@@ -21,9 +21,9 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 |---|--:|--:|:--:|--:|
 | `src/ops/` | 241 | 37 | XL | 1 |
 | `src/security/` | 209 | 72 | XL | 2 |
-| `src/tools/` | 195 | 290 | XL | 5 |
+| `src/tools/` | 196 | 291 | XL | 5 |
 | `src/session/` | 172 | 22 | L |  |
-| `src/tool-execution/` | 142 | 99 | XL | 2 |
+| `src/tool-execution/` | 144 | 99 | XL | 2 |
 | `src/canonical-loop/` | 110 | 335 | XL | 6 |
 | `src/workspace/` | 109 | 4 | M |  |
 | `src/util/` | 103 | 5 | S |  |
@@ -31,7 +31,7 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/memory/` | 79 | 169 | XL | 1 |
 | `src/data-lineage/` | 71 | 12 | L |  |
 | `src/agency/` | 67 | 61 | XL |  |
-| `src/chat-ws/` | 64 | 25 | L |  |
+| `src/chat-ws/` | 65 | 25 | L |  |
 | `src/browser/` | 61 | 102 | XL | 4 |
 | `src/local-runtimes/` | 55 | 36 | XL |  |
 | `src/tool-policy/` | 53 | 22 | L |  |
@@ -60,9 +60,9 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/self-edit/` | 19 | 21 | L | 1 |
 | `src/cognition/` | 17 | 34 | XL |  |
 | `src/mcp-client/` | 17 | 32 | XL | 1 |
+| `src/routes/` | 17 | 138 | XL | 12 |
 | `src/anthropic-client/` | 16 | 25 | L | 1 |
 | `src/app-renderer/` | 16 | 7 | M | 1 |
-| `src/routes/` | 16 | 138 | XL | 12 |
 | `src/auto-build/` | 15 | 110 | XL |  |
 | `src/sync/` | 14 | 30 | L |  |
 | `src/agent-loop/` | 13 | 1 | S |  |
@@ -80,6 +80,7 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/screen-stream/` | 9 | 14 | L |  |
 | `src/autopilot/` | 8 | 14 | L | 1 |
 | `src/telegram-bridge/` | 8 | 6 | M |  |
+| `src/drive-mode/` | 7 | 2 | S |  |
 | `src/holdout/` | 7 | 3 | S |  |
 | `src/publish-review/` | 7 | 10 | M |  |
 | `src/rooms/` | 7 | 4 | M |  |
@@ -90,7 +91,6 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/llm-dispatch/` | 5 | 7 | M |  |
 | `src/mcp-serve/` | 5 | 23 | L |  |
 | `src/discord-bridge/` | 4 | 4 | M |  |
-| `src/drive-mode/` | 4 | 1 | S |  |
 | `src/embedding-providers/` | 4 | 8 | M |  |
 | `src/hooks/` | 4 | 4 | M |  |
 | `src/machine-facts/` | 4 | 4 | S |  |
@@ -368,6 +368,7 @@ job. Comments are free: never cut them to fit.
 - `src/mcp-client/index.ts` — 300+ code lines (cap 350)
 - `src/memory/index-core.ts` — 300+ code lines (cap 350)
 - `src/memory/promotion-gate.ts` — 300+ code lines (cap 350)
+- `src/screen-capture.ts` — 300+ code lines (cap 350)
 - `src/tool-execution/sensitive-read-taint.ts` — 300+ code lines (cap 350)
 - `src/voice/voice-session/turn-runner.ts` — 300+ code lines (cap 350)
 - `src/auth/storage.ts` — 290+ code lines (cap 350)

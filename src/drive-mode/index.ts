@@ -36,6 +36,18 @@ export function driveToolNamesFor(sessionId: string | undefined): string[] {
   return isDriveSession(sessionId) ? [DRIVE_TOOL] : [];
 }
 
+/**
+ * Does the user's own voice approve this call? In a drive chat, a `computer`
+ * call: they say what to do and watch it done, so a card asking them again,
+ * on a window they cannot see while Agent X is hidden, only stalls the turn.
+ * The owner's ruling (2026-12-18): "my voice command is the approval".
+ * Nothing else is approved by it, and a profile that denies a call still
+ * denies it (tool-execution/require-approval.ts).
+ */
+export function driveSpeaksFor(sessionId: string | undefined, toolName: string): boolean {
+  return isDriveSession(sessionId) && toolName === DRIVE_TOOL;
+}
+
 /** Required sections a drive chat still leaves out: the recall reflex sends
  *  the model to memory tools it does not have. */
 const LEFT_OUT_OF_DRIVE: ReadonlySet<string> = new Set(["recall-reflex"]);

@@ -165,12 +165,16 @@ export async function getScreenGeometry(): Promise<ScreenGeometry> {
   return { virtual: { x: 0, y: 0, width, height }, monitors: [primary], primary };
 }
 
-export async function moveMouse(x: number, y: number, signal?: AbortSignal): Promise<void> {
+/** `glide: false` puts the cursor there at once: drive mode's, where the
+ *  user watches the result, not the cursor, and a 1,000 px glide at 1,200
+ *  px/s was most of a second (drive-mode/). */
+export async function moveMouse(x: number, y: number, signal?: AbortSignal, glide = true): Promise<void> {
   assertSupportedOS();
   await assertPermission();
   checkAbort(signal);
   const mod = await nut();
-  await mod.mouse.move(mod.straightTo(new mod.Point(x, y)));
+  if (glide) await mod.mouse.move(mod.straightTo(new mod.Point(x, y)));
+  else await mod.mouse.setPosition(new mod.Point(x, y));
 }
 
 // Instant cursor placement (no glide) — the right primitive for live remote
@@ -185,7 +189,7 @@ export async function setMousePosition(x: number, y: number, signal?: AbortSigna
 }
 
 export async function clickMouse(
-  opts: { x?: number; y?: number; button?: MouseButton; double?: boolean },
+  opts: { x?: number; y?: number; button?: MouseButton; double?: boolean; glide?: boolean },
   signal?: AbortSignal,
 ): Promise<void> {
   assertSupportedOS();
@@ -193,7 +197,10 @@ export async function clickMouse(
   checkAbort(signal);
   const mod = await nut();
   if (opts.x != null && opts.y != null) {
-    await mod.mouse.move(mod.straightTo(new mod.Point(opts.x, opts.y)));
+    // The input library's per-action pause (autoDelayMs) follows a placement
+    // too, so the target sees the pointer arrive before the click.
+    if (opts.glide === false) await mod.mouse.setPosition(new mod.Point(opts.x, opts.y));
+    else await mod.mouse.move(mod.straightTo(new mod.Point(opts.x, opts.y)));
   }
   checkAbort(signal);
   const button = toButton(mod, opts.button ?? "left");
@@ -328,6 +335,9 @@ const KEY_ALIASES: Record<string, string> = {
   minus: "Minus", equal: "Equal", comma: "Comma", period: "Period", slash: "Slash",
   semicolon: "Semicolon", quote: "Quote", backtick: "Grave", grave: "Grave",
   leftbracket: "LeftBracket", rightbracket: "RightBracket", backslash: "Backslash",
+  // Media keys: they reach what is playing, in whichever app holds it.
+  playpause: "AudioPlay", mute: "AudioMute", volumeup: "AudioVolUp", volumedown: "AudioVolDown",
+  nexttrack: "AudioNext", prevtrack: "AudioPrev",
 };
 
 const OS_KEY_NAMES = new Set(["win", "windows", "super", "meta"]);

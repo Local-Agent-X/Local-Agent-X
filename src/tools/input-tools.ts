@@ -16,6 +16,8 @@ import type { ToolDefinition, ToolResult } from "../types.js";
 import { collapseFamily } from "./shared/collapse-family.js";
 import { withControlGlow } from "./computer-control-glow.js";
 import { framed } from "./computer-look.js";
+import { sessionIdOf } from "../tool-execution/internal-args.js";
+import { isDriveSession } from "../drive-mode/index.js";
 import {
   clickMouse, dragMouse, getMousePosition, getScreenGeometry, moveMouse, pressKeys, scroll, typeText,
   InputAbortError, InputPermissionError, InputUnsupportedError,
@@ -23,6 +25,12 @@ import {
 } from "./input-driver.js";
 
 const BUTTONS = ["left", "right", "middle"] as const;
+
+/** Does the cursor glide to its target? Not in a drive chat, which is
+ *  watched for results and pays for every glide in waiting (drive-mode/). */
+function glides(args: Record<string, unknown>): boolean {
+  return !isDriveSession(sessionIdOf(args));
+}
 
 function asButton(v: unknown): MouseButton {
   const s = String(v ?? "left").toLowerCase();
@@ -72,7 +80,7 @@ const moveTool: ToolDefinition = {
   async execute(args, signal) {
     try {
       const x = Number(args.x), y = Number(args.y);
-      await withControlGlow(() => moveMouse(x, y, signal));
+      await withControlGlow(() => moveMouse(x, y, signal, glides(args)));
       return { content: `Moved cursor to (${x}, ${y}).` };
     } catch (e) { return fail(e); }
   },
@@ -99,7 +107,7 @@ const clickTool: ToolDefinition = {
       const y = args.y != null ? Number(args.y) : undefined;
       const button = asButton(args.button);
       const double = Boolean(args.double);
-      await withControlGlow(() => clickMouse({ x, y, button, double }, signal));
+      await withControlGlow(() => clickMouse({ x, y, button, double, glide: glides(args) }, signal));
       const at = x != null && y != null ? ` at (${x}, ${y})` : "";
       return { content: `${double ? "Double-" : ""}${button}-clicked${at}.` };
     } catch (e) { return fail(e); }

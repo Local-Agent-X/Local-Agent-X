@@ -53,6 +53,7 @@ import { publishReviewGate } from "./publish-review-gate.js";
 import { reviewCardContext, reviewNoteForModel, reviewPreview } from "./publish-review-text.js";
 import { rememberApprovedPrivateShares } from "./private-content-gate.js";
 import type { Decision } from "../autonomy/profiles.js";
+import { driveSpeaksFor } from "../drive-mode/index.js";
 
 const logger = createLogger("tool-execution.require-approval");
 
@@ -88,6 +89,19 @@ function withoutAPerson(ctx: Parameters<Phase>[0], promotion: boolean, policyReq
     },
   };
   return terminate(ctx, { rendered: "model", result: parkOrRefuse(ctx, reason, refusal, reviewNote), allowed: false });
+}
+
+/**
+ * Nothing about the call asks for a person, or the person already said it:
+ * a drive chat's own `computer` call, which the user is speaking while they
+ * watch it happen (drive-mode/ driveSpeaksFor). Every other path to a card
+ * stays: a profile that denies the call was refused above, before this.
+ */
+function runsWithoutACard(ctx: Parameters<Phase>[0], policyRequiresPrompt: boolean, decision: Decision): boolean {
+  if (!policyRequiresPrompt && !decisionRequiresPrompt(decision)) return true;
+  if (!driveSpeaksFor(ctx.sessionId, ctx.tc.name)) return false;
+  logger.info(`[approval] drive chat runs ${ctx.tc.name} unasked: the user's spoken command is the approval (${(ctx.policyApprovalReason ?? "the profile's ask").replace(/\s+/g, " ").slice(0, 160)})`);
+  return true;
 }
 
 /** The gate's reason this call needs a person, in one sentence. */
@@ -344,7 +358,7 @@ export const requireApprovalPhase: Phase = async (ctx) => {
   }
 
   const policyRequiresPrompt = !!ctx.policyApprovalReason || !!promotion;
-  if (!policyRequiresPrompt && !decisionRequiresPrompt(decision)) return CONTINUE;
+  if (runsWithoutACard(ctx, policyRequiresPrompt, decision)) return CONTINUE;
 
   // The user's yes to this exact call, given from the inbox (deferred-call.ts),
   // answers this card in any run, alwaysAsk ones included.

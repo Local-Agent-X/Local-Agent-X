@@ -14,6 +14,9 @@ export interface ProbeAppRequest { type: "lax:probe-app"; id: number; url: strin
 export interface CaptureScreenRequest {
   type: "lax:capture-screen"; id: number;
   monitor?: number; region?: { x: number; y: number; width: number; height: number };
+  /** The monitor's rectangle on the server's desktop: when given, main
+   *  captures the display at exactly this rectangle, or fails. */
+  bounds?: { x: number; y: number; width: number; height: number };
   format?: "png" | "jpg"; quality?: number; scale?: number;
 }
 /** Restart the server child (picks up new src/dist); no reply. */

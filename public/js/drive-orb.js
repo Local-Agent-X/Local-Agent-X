@@ -27,6 +27,7 @@ let working = false;
 let status = 'Ready';     // what the agent is doing
 let heard = '';           // the user's words, shown over the status while they come in
 let heardTimer = null;
+let heardIsNote = false;  // the orb's own line in place of their words, unquoted
 let ears = null;          // startListening's handle, once the mic is open
 let muted = false;
 // How the turn ended, when it was not simply done: a stop the user asked for
@@ -38,7 +39,7 @@ let endNote = '';
 function sphere() { return window.VoiceSphere || null; }
 
 function render() {
-  const text = heard ? `\u201c${heard}\u201d` : status;
+  const text = heard ? (heardIsNote ? heard : `\u201c${heard}\u201d`) : status;
   label.textContent = text;
   label.title = text;
 }
@@ -143,8 +144,9 @@ document.addEventListener('mousemove', (e) => {
   if (over !== overHit) { overHit = over; if (desktop) desktop.mouseThrough(!over); }
 });
 
-function showHeard(text, holdMs) {
+function showHeard(text, holdMs, note = false) {
   heard = text;
+  heardIsNote = note;
   clearTimeout(heardTimer);
   if (holdMs) heardTimer = setTimeout(() => { heard = ''; render(); }, holdMs);
   render();
@@ -161,6 +163,8 @@ function say(text) {
 
 function onVoice(ev) {
   if (ev.kind === 'partial') showHeard(`${ev.text.toLowerCase()}\u2026`, 0);
+  // Words were on show and never arrived: say so, or they just vanish.
+  else if (ev.kind === 'dropped') { if (heard.endsWith('\u2026')) showHeard("Didn't catch that. Say it again?", HEARD_SHOWN_MS, true); }
   else if (ev.kind === 'final') say(ev.text);
   else if (ev.kind === 'error') { ears = null; micButton.classList.add('off'); showHeard('', 0); setStatus(`Can't hear you: ${ev.message}`); }
 }

@@ -1,9 +1,9 @@
 /**
- * A drive chat (drive-mode/, the chat the desktop's orb opens) carries the
- * desktop tools from its first message, whatever the message says and on every
- * tier. Without them "open my calculator" said to the orb reached an ordinary
- * chat with `computer` behind tool_search: the model answered in words and
- * never touched the screen (live, 2026-12-18).
+ * A drive chat (drive-mode/, the chat the desktop's orb opens) carries
+ * `computer` and nothing else, whatever the message says and on every tier.
+ * With an ordinary chat's set, "open my calculator" said to the orb opened it
+ * through the shell, twice, and checked with screen_capture three times
+ * (live, 2026-12-18).
  */
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -42,14 +42,15 @@ beforeEach(() => {
 });
 
 describe("selectTools — a drive chat", () => {
-  it("has computer and screen_capture on a message that names neither", async () => {
-    const picked = await turn("open my calculator", "drive-1797565234438");
-    expect(picked).toEqual(expect.arrayContaining(["computer", "screen_capture"]));
+  it("has computer only, on a message that names it or not", async () => {
+    expect(await turn("open my calculator", "drive-1797565234438")).toEqual(["computer"]);
+    expect(await turn("run this shell command and search the web", "drive-1797565234438")).toEqual(["computer"]);
   });
 
-  it("on a local model's tier as well, through the tier's shrink", async () => {
-    const picked = await turn("left", "drive-1797565234439", "local", "qwen4:35b-a3b-q4_K_M");
-    expect(picked).toEqual(expect.arrayContaining(["computer", "screen_capture"]));
+  it("on every provider and tier the same", async () => {
+    for (const [provider, model] of [["anthropic", "claude-opus-5-5"], ["codex", "gpt-5.6"], ["xai", "grok-5"], ["gemini", "gemini-4-pro"], ["local", "qwen4:35b-a3b-q4_K_M"], ["local", "gemma3:12b"]]) {
+      expect(await turn("left", `drive-${provider}-${model}`, provider, model), `${provider} ${model}`).toEqual(["computer"]);
+    }
   });
 
   it("an ordinary chat saying the same thing does not get them up front", async () => {

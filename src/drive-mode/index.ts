@@ -5,16 +5,20 @@
  *
  * A drive chat is known by its id (`drive-…`, made by the desktop app), the way
  * an App IDE chat is known by `ide-…` (session/mode.ts): the session modes
- * come from the phone protocol, which this repo does not change. Two things
- * follow from it, nothing else:
- *   - the tools that look at and act on the desktop are on the wire from the
- *     first message (driveToolNamesFor), not behind tool_search, which an
- *     ordinary chat's "open my calculator" never reached for;
- *   - the system prompt says what drive mode is (driveModeSection): the user
- *     sees a one-line bubble, not the chat, and expects the computer used.
+ * come from the phone protocol, which this repo does not change. A drive
+ * turn is built for one job, working the screen while the user talks, and
+ * for speed, the way a spoken turn is (server/voice-ws.ts):
+ *   - its one tool is `computer` (driveToolNamesFor). With the whole catalog
+ *     it opened Calculator through the shell, twice, and checked with
+ *     screen_capture three times (live, 2026-12-18);
+ *   - its prompt is the sections no budget may shed, plus the drive brief
+ *     (driveKeepsSection, driveModeSection): ~49k tokens a step became the
+ *     size of the rules, so each step is quicker;
+ *   - it recalls no memory before the model starts (3 s a turn), and thinks
+ *     at most at low effort (driveEffort): each look-act step is small.
  */
 import type { PromptSection } from "../context/system-prompt-builder.js";
-import { toolsWhere } from "../tool-registry.js";
+import { capEffort, type ReasoningEffort } from "../providers/reasoning-effort.js";
 
 export const DRIVE_SESSION_PREFIX = "drive-";
 
@@ -23,17 +27,38 @@ export function isDriveSession(sessionId: string | undefined): boolean {
   return !!sessionId && sessionId.startsWith(DRIVE_SESSION_PREFIX);
 }
 
-/** The tools a drive chat always carries: every one that looks at the
- *  desktop (its row's `screenshot: "desktop"`), none in any other chat. */
-export function driveToolNamesFor(sessionId: string): string[] {
-  return isDriveSession(sessionId) ? toolsWhere((row) => row.screenshot === "desktop") : [];
+/** The one tool a drive chat carries: `computer` looks (a screenshot, or
+ *  `look` on an action) and acts, so it is the whole job. */
+export const DRIVE_TOOL = "computer";
+
+/** A drive chat's tools, the same every message; none for any other chat. */
+export function driveToolNamesFor(sessionId: string | undefined): string[] {
+  return isDriveSession(sessionId) ? [DRIVE_TOOL] : [];
+}
+
+/** Required sections a drive chat still leaves out: the recall reflex sends
+ *  the model to memory tools it does not have. */
+const LEFT_OUT_OF_DRIVE: ReadonlySet<string> = new Set(["recall-reflex"]);
+
+/** Which sections a drive chat's prompt carries: the required ones (the
+ *  rules, identity, the drive brief, the tool's guidance, the provider's
+ *  riders). Everything degradable teaches tools it lacks or is recalled
+ *  context it skipped. `undefined` for any other chat: it carries all. */
+export function driveKeepsSection(sessionId: string | undefined): ((section: Pick<PromptSection, "id" | "policy">) => boolean) | undefined {
+  if (!isDriveSession(sessionId)) return undefined;
+  return (section) => section.policy === "required" && !LEFT_OUT_OF_DRIVE.has(section.id);
+}
+
+/** A drive turn's thinking depth: the chat's own, at most low. */
+export function driveEffort(sessionId: string | undefined, effort: ReasoningEffort): ReasoningEffort {
+  return isDriveSession(sessionId) ? capEffort(effort, "low") : effort;
 }
 
 export const DRIVE_MODE_BRIEF = `## Drive mode
 
 The user is talking to you by voice while you work on their computer. Agent X's window is hidden: all they see is a small orb at the top of the screen with a status line and a short text bubble under it. Their words arrive as messages, often while you are mid-task; each can correct or redirect what you are doing, so the newest one wins.
 
-- Do what they ask on their computer with \`computer\`: look at the screen, act, and check the result. Do not tell them how to do it themselves, and do not answer from memory what the screen can show you.
+- Do what they ask on their computer with \`computer\`, your only tool: open apps the way a person would (the Start menu or the taskbar), click, type and press keys. Pass \`look: true\` on the action that should change the screen, so its result comes back with that step, and check it before saying it worked. Do not tell them how to do it themselves.
 - Reply in one short sentence, under 20 words, plain text: what you did, or the one thing you need from them. No lists, headings or markdown. If they asked for something long, put it on screen (open it in an app or a file) and say where it is.
 - A quick command ("left", "scroll down", "click that", "go back") is one action, done now. Use your last screenshot when it already shows the target.
 - The orb is not in your screenshots, and it never takes the keyboard: what you type goes to the window in front.`;

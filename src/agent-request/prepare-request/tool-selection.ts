@@ -23,7 +23,7 @@ import {
   type ProductBuildTurn,
 } from "./product-build-routing.js";
 import { deviceToolNamesFor } from "./device-tools.js";
-import { driveToolNamesFor } from "../../drive-mode/index.js";
+import { driveToolNamesFor, isDriveSession } from "../../drive-mode/index.js";
 import { roomToolNamesFor } from "../../rooms/room-lead.js";
 import { owedToolNamesFor, requiredToolFor } from "./session-owed-tools.js";
 import { inSessionOrder, rememberSessionTools, sessionToolsOf } from "./session-tool-memory.js";
@@ -130,7 +130,7 @@ async function sessionKitTools(input: ToolSelectionInput, tier: Tier): Promise<T
   const kit = boundAgentOf(input.sessionId)
     ? input.allAgentTools.filter((t) => !boundAgentToolRefusal(t.name, input.sessionId)).map((t) => t.name)
     : selectKit(CODE_SESSION_KIT);
-  const names = new Set([...kit, ...(sessionToolsOf(input.sessionId) ?? []), ...deviceToolNamesFor(input.sessionId), ...driveToolNamesFor(input.sessionId), ...roomToolNamesFor(input.sessionId), ...owedToolNamesFor(input.sessionId)]);
+  const names = new Set([...kit, ...(sessionToolsOf(input.sessionId) ?? []), ...deviceToolNamesFor(input.sessionId), ...roomToolNamesFor(input.sessionId), ...owedToolNamesFor(input.sessionId)]);
   let tools = withUndoCounterparts(input.allAgentTools.filter((t) => names.has(t.name)), input.allAgentTools);
   // Compaction only, at the set's own size. Handing it the catalog made it
   // fill the set from the tier's essentials instead: a local model's code
@@ -163,10 +163,9 @@ async function withSessionUnion(input: ToolSelectionInput, picked: ToolDefinitio
   const sticky = tier === "strong" || modelToolRouting(input.resolvedModel, { provider: input.resolvedProvider, tier }) === "mission";
   const known = sticky ? sessionToolsOf(input.sessionId) : undefined;
   // A phone app's session always has the device tools (device-tools.ts), a
-  // drive chat the desktop tools (drive-mode/), a
   // room its lead's tools (rooms/room-lead.ts), and any session the tools
   // something is waiting on it to call (session-owed-tools.ts).
-  const union = new Set([...(known ?? []), ...tools.map(t => t.name), ...deviceToolNamesFor(input.sessionId), ...driveToolNamesFor(input.sessionId), ...roomToolNamesFor(input.sessionId), ...owedToolNamesFor(input.sessionId)]);
+  const union = new Set([...(known ?? []), ...tools.map(t => t.name), ...deviceToolNamesFor(input.sessionId), ...roomToolNamesFor(input.sessionId), ...owedToolNamesFor(input.sessionId)]);
   tools = input.allAgentTools.filter(t => union.has(t.name));
   // The tier's DESCRIPTION compaction at the final set's own size, so every
   // pick survives (711f2cd6). Applied after the union so the bytes are a
@@ -205,12 +204,6 @@ async function withSessionUnion(input: ToolSelectionInput, picked: ToolDefinitio
     // Same tier compaction the shrink gave every other tool in the set.
     if (protocolTool) tools = [...tools, ...(tier === "strong" ? [protocolTool] : shrinkToolsForTier([protocolTool], tier))];
   }
-  // A drive chat's desktop tools are its whole job: the weak tier's shrink
-  // refills from the essential list and can evict them, so they come back
-  // after it, compacted the same way (drive-mode/).
-  const missingDrive = driveToolNamesFor(input.sessionId).filter((name) => !tools.some((t) => t.name === name));
-  const driveTools = input.allAgentTools.filter((t) => missingDrive.includes(t.name));
-  if (driveTools.length) tools = [...tools, ...(tier === "strong" ? driveTools : shrinkToolsForTier(driveTools, tier))];
   tools = inSessionOrder(input.sessionId, tools);
   rememberSessionTools(input.sessionId, tools.map(t => t.name));
   // What actually ships. The "Shrunk a→b" line above is the pre-union tier
@@ -309,6 +302,12 @@ export async function selectTools(input: ToolSelectionInput): Promise<ToolSelect
   const { classifyModel } = await import("../../model-tiers.js");
   const { shrinkToolsForTier } = await import("../../tools/tier-tool-set.js");
   const tier = classifyModel(input.resolvedModel) as Tier;
+  // A drive chat carries its one tool and nothing else (drive-mode/), every
+  // message, compacted for the tier like any other set.
+  if (isDriveSession(input.sessionId)) {
+    const driveTools = input.allAgentTools.filter((t) => driveToolNamesFor(input.sessionId).includes(t.name));
+    return { tools: tier === "strong" ? driveTools : shrinkToolsForTier(driveTools, tier), tier, productBuildTurn: null, isBridge: false };
+  }
 
   // THE PER-TOOL AVAILABILITY GATE DOES NOT RUN IN THIS FUNCTION. isToolAvailable()
   // /filterAvailableTools() (src/tools/tool-search.ts) are applied by

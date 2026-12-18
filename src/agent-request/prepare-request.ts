@@ -20,6 +20,7 @@ import { createLogger } from "../logger.js";
 import { buildContext, isTrivialToolRequest, memoryPromptInputs } from "./prepare-request/build-context.js";
 import { selectTools, type ToolSelectionResult } from "./prepare-request/tool-selection.js";
 import { getLearnedProtocolSuggestion } from "../protocols/learned-suggestion.js";
+import { driveEffort, isDriveSession } from "../drive-mode/index.js";
 import { isGreenfieldExpansion } from "./prepare-request/product-build-routing.js";
 import { detectAndBoostCurate } from "./prepare-request/curate-nudge.js";
 import { buildSystemPromptWithTelemetry } from "./prepare-request/build-system-prompt.js";
@@ -130,7 +131,8 @@ async function buildTurnMemory(
     sessionMessages: input.sessionMessages,
     memoryManager: input.memoryManager,
     attachments: input.attachments,
-    skipMemory: input.skipMemory,
+    // A drive turn recalls nothing first: it works the screen (drive-mode/).
+    skipMemory: input.skipMemory || isDriveSession(input.sessionId),
     quietForMs: input.quietForMs,
     isCodexProvider: resolved.provider === "codex",
     isTrivialToolRequest: isTrivialToolRequest(input.message),
@@ -237,7 +239,8 @@ export async function prepareAgentRequest(input: AgentRequestInput): Promise<Pre
   // The learned-workflow suggestion is computed ONCE per turn, here, because
   // two later steps need it: tool selection (the nudge's `protocol` tool must
   // be in the schema) and build-context (the nudge text itself).
-  const protocolSuggestion = getLearnedProtocolSuggestion(input.message);
+  // A drive chat holds no `protocol` tool to follow one with (drive-mode/).
+  const protocolSuggestion = isDriveSession(input.sessionId) ? null : getLearnedProtocolSuggestion(input.message);
 
   const toolSel = await selectTurnTools(input, resolved, cleanHistory, protocolSuggestion, stepStart);
 
@@ -339,7 +342,7 @@ export async function prepareAgentRequest(input: AgentRequestInput): Promise<Pre
     images,
     temperature: resolved.temperature,
     maxIterations: resolved.maxIterations,
-    reasoningEffort: input.reasoningEffortOverride ?? resolved.reasoningEffort,
+    reasoningEffort: driveEffort(input.sessionId, input.reasoningEffortOverride ?? resolved.reasoningEffort),
     authSource: resolved.authSource,
     // Carried verbatim: `provider`/`model` above already describe the FALLBACK,
     // so without this the caller has no way to tell a rerouted turn from one

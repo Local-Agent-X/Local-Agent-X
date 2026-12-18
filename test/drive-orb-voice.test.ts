@@ -10,7 +10,10 @@ describe("drive orb voice events", () => {
   it("an empty sentence is nothing to send", () => {
     expect(voiceEvent({ type: "final", text: "   " })).toBeNull();
     expect(voiceEvent({ type: "final" })).toBeNull();
-    expect(voiceEvent({ type: "partial", text: "" })).toBeNull();
+  });
+
+  it("an emptied partial is the server dropping what it heard", () => {
+    expect(voiceEvent({ type: "partial", text: "" })).toEqual({ kind: "dropped" });
   });
 
   it("words still coming are a partial", () => {

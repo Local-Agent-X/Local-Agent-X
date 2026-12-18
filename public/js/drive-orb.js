@@ -4,8 +4,13 @@
 // latest words in a bubble. Opened by the desktop app with ?session=<id>
 // (desktop/src/drive-orb.ts); listens on the same /ws/chat socket the chat
 // page uses, so nothing on the server is specific to it.
+//
+// It also listens (drive-orb/voice.js): each sentence the user says while
+// the orb is up goes to the chat as an inject, which steers the turn that is
+// running or, when none is, starts one (src/chat-ws/inject-router.ts).
 
 import { bubbleText, toolLabel } from './drive-orb/text.js';
+import { isStopCommand, startListening } from './drive-orb/voice.js';
 
 const params = new URLSearchParams(location.search);
 const sessionId = params.get('session') || '';
@@ -14,12 +19,44 @@ const desktop = window.desktop && window.desktop.driveOrb;
 
 const label = document.getElementById('label');
 const bubble = document.getElementById('bubble');
+const micButton = document.getElementById('mic');
+const HEARD_SHOWN_MS = 2000;
 let ws = null;
 let reply = '';
+let working = false;
+let status = 'Ready';     // what the agent is doing
+let heard = '';           // the user's words, shown over the status while they come in
+let heardTimer = null;
+let ears = null;          // startListening's handle, once the mic is open
+let muted = false;
+// How the turn ended, when it was not simply done: a stop the user asked for
+// ("Stopped") or a failure. A stopped or failed turn still ends with `done`,
+// after an `error`, and that `done` must not paint over it.
+let stopAsked = false;
+let endNote = '';
 
 function sphere() { return window.VoiceSphere || null; }
 
-function setLabel(text) { label.textContent = text; label.title = text; }
+function render() {
+  const text = heard ? `\u201c${heard}\u201d` : status;
+  label.textContent = text;
+  label.title = text;
+}
+
+function setStatus(text) { status = text; render(); }
+
+/** The pill's line when the agent is not working. */
+function restingStatus() {
+  if (!ears) return 'Ready';
+  return muted ? 'Muted' : 'Listening';
+}
+
+function rest(sphereState) {
+  working = false;
+  setStatus(restingStatus());
+  const s = sphere();
+  if (s) s.setState(ears && !muted ? 'listening' : sphereState);
+}
 
 function showReply() {
   const text = bubbleText(reply);
@@ -31,43 +68,48 @@ function onEvent(ev) {
   const s = sphere();
   switch (ev.type) {
     case 'chat_op_started':
+      stopAsked = false;
+      endNote = '';
       reply = '';
       showReply();
-      setLabel('Working');
+      working = true;
+      setStatus('Working');
       if (s) s.setState('thinking');
       break;
     case 'stream':
       if (typeof ev.delta === 'string') { reply += ev.delta; showReply(); }
       break;
     case 'tool_start':
-      setLabel(toolLabel(ev.toolName, ev.args));
+      setStatus(toolLabel(ev.toolName, ev.args));
       break;
     case 'tool_end':
-      setLabel('Working');
+      setStatus('Working');
       break;
     case 'visual':
       if (s && typeof s.handleDirective === 'function') s.handleDirective({ kind: ev.kind, value: ev.value, durationMs: ev.durationMs });
       break;
     case 'approval_requested':
-      setLabel('Needs your OK in Agent X');
+      setStatus('Needs your OK in Agent X');
       break;
     case 'done':
-      setLabel('Ready');
-      if (s) s.setState('idle');
+      rest('idle');
+      if (endNote) setStatus(endNote);
       break;
     case 'stopped':
-      setLabel('Stopped');
-      if (s) s.setState('idle');
+      endNote = 'Stopped';
+      rest('idle');
+      setStatus(endNote);
       break;
     case 'error':
-      setLabel('Something went wrong');
-      if (s) s.setState('idle');
+      endNote = stopAsked ? 'Stopped' : 'Something went wrong';
+      rest('idle');
+      setStatus(endNote);
       break;
   }
 }
 
 function connect() {
-  if (!sessionId) { setLabel('Open a chat in Agent X first'); return; }
+  if (!sessionId) { setStatus('Open a chat in Agent X first'); return; }
   ws = new WebSocket(`ws://${location.host}/ws/chat`, ['lax-auth', token]);
   ws.onopen = () => ws.send(JSON.stringify({ type: 'subscribe', sessionId }));
   ws.onmessage = (m) => {
@@ -78,9 +120,14 @@ function connect() {
   ws.onclose = () => { ws = null; setTimeout(connect, 1000); };
 }
 
-document.getElementById('stop').addEventListener('click', () => {
-  if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: 'stop', sessionId }));
-});
+/** Stop the running turn: the pill's stop button and a spoken "stop". */
+function stopTurn() {
+  if (!ws || ws.readyState !== WebSocket.OPEN) return;
+  stopAsked = true;
+  ws.send(JSON.stringify({ type: 'stop', sessionId }));
+}
+
+document.getElementById('stop').addEventListener('click', stopTurn);
 document.getElementById('back').addEventListener('click', () => { if (desktop) desktop.exit(); });
 
 // Clicks pass through the window except over the orb, the pill and the
@@ -92,10 +139,57 @@ document.addEventListener('mousemove', (e) => {
   if (over !== overHit) { overHit = over; if (desktop) desktop.mouseThrough(!over); }
 });
 
+function showHeard(text, holdMs) {
+  heard = text;
+  clearTimeout(heardTimer);
+  if (holdMs) heardTimer = setTimeout(() => { heard = ''; render(); }, holdMs);
+  render();
+}
+
+/** A sentence the user said: to the chat, where it steers or starts a turn. */
+function say(text) {
+  showHeard(text, HEARD_SHOWN_MS);
+  if (!ws || ws.readyState !== WebSocket.OPEN) { setStatus('Not connected to Agent X'); return; }
+  if (isStopCommand(text)) { stopTurn(); return; }
+  const injectId = `orb-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+  ws.send(JSON.stringify({ type: 'inject', sessionId, message: text, injectId }));
+}
+
+function onVoice(ev) {
+  if (ev.kind === 'partial') showHeard(`${ev.text.toLowerCase()}\u2026`, 0);
+  else if (ev.kind === 'final') say(ev.text);
+  else if (ev.kind === 'error') { ears = null; micButton.classList.add('off'); showHeard('', 0); setStatus(`Can't hear you: ${ev.message}`); }
+}
+
+async function listen() {
+  if (!sessionId) return;
+  try {
+    ears = await startListening({ token, sessionId, on: onVoice, sphere: sphere() });
+    micButton.classList.remove('off');
+    if (!working) rest('idle');
+  } catch (err) {
+    ears = null;
+    micButton.classList.add('off');
+    setStatus(`Can't hear you: ${(err && err.message) || err}`);
+  }
+}
+
+micButton.addEventListener('click', () => {
+  if (!ears) { void listen(); return; }
+  muted = !muted;
+  ears.setMuted(muted);
+  micButton.classList.toggle('off', muted);
+  micButton.title = muted ? 'Unmute' : 'Mute';
+  if (muted) showHeard('', 0);
+  if (!working) rest('idle');
+});
+window.addEventListener('pagehide', () => { if (ears) ears.stop(); });
+
 function start() {
   const s = sphere();
   if (s) { s.show('floating'); s.setState('idle'); }
   connect();
+  void listen();
 }
 // voice-sphere.js is a module loaded just before this one; modules run in order.
 start();

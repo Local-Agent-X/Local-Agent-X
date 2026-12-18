@@ -4,6 +4,7 @@ import { session, shell, type WebContents, type DownloadItem } from "electron";
 import { isAppOrigin } from "./app-window-guards";
 import { permissionOrigin } from "./browser-partition-permissions";
 import { getMainWindow } from "./window";
+import { isDriveOrbContents } from "./drive-orb";
 
 // Microphone, clipboard reads and notifications are meant for the app shell.
 // The account window shares its origin, so the origin cannot tell them apart:
@@ -39,7 +40,10 @@ function isPermissionGranted(
   if (APP_ORIGIN_PERMISSIONS.has(permission) && isLoopbackFrameInShell(webContents, frame)) return true;
   if (!isAppOrigin(frame.url)) return false;
   if (APP_ORIGIN_PERMISSIONS.has(permission)) return true;
-  return SHELL_PERMISSIONS.has(permission) && frame.isMainFrame && isMainWindow(webContents);
+  if (!frame.isMainFrame) return false;
+  if (isMainWindow(webContents)) return SHELL_PERMISSIONS.has(permission);
+  // Drive mode's orb listens for the user's voice; it needs nothing else.
+  return permission === "media" && isDriveOrbContents(webContents);
 }
 
 export function setupSessionPermissions(): void {

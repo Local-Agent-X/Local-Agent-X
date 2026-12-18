@@ -18,6 +18,7 @@ const mocks = vi.hoisted(() => ({
 	check: null as CheckHandler | null,
 	mainWebContents: { id: "main" },
 	mainWindow: null as { webContents: unknown; isDestroyed: () => boolean } | null,
+	orbWebContents: null as unknown,
 }));
 
 vi.mock("electron", () => ({
@@ -33,6 +34,7 @@ vi.mock("electron", () => ({
 }));
 vi.mock("./config", () => ({ getLAXConfig: () => ({ port: 4321, authToken: "operator-secret-token" }) }));
 vi.mock("./window", () => ({ getMainWindow: () => mocks.mainWindow }));
+vi.mock("./drive-orb", () => ({ isDriveOrbContents: (wc: unknown) => wc != null && wc === mocks.orbWebContents }));
 
 import { setupSessionPermissions } from "./session-permissions";
 
@@ -51,7 +53,7 @@ beforeEach(() => {
 	mocks.mainWindow = { webContents: mocks.mainWebContents, isDestroyed: () => false };
 	setupSessionPermissions();
 });
-afterEach(() => { vi.restoreAllMocks(); });
+afterEach(() => { vi.restoreAllMocks(); mocks.orbWebContents = null; });
 
 describe("the app shell", () => {
 	it.each(["media", "mediaKeySystem", "notifications", "clipboard-read", "clipboard-sanitized-write"])(
@@ -107,6 +109,30 @@ describe("an agent-built app framed in the shell from the agent origin", () => {
 	it("gets nothing outside the main window, or from a non-loopback frame", () => {
 		expect(request(otherWindow, "clipboard-sanitized-write", false, AGENT_APP)).toBe(false);
 		expect(request(mocks.mainWebContents, "clipboard-sanitized-write", false, "https://evil.example/")).toBe(false);
+	});
+});
+
+describe("drive mode's orb window", () => {
+	const orb = { id: "orb" };
+	const ORB_PAGE = `${ORIGIN}/drive-orb.html?token=operator-secret-token&session=s1`;
+
+	it("is granted the microphone, in its own top frame", () => {
+		mocks.orbWebContents = orb;
+		expect(request(orb, "media", true, ORB_PAGE)).toBe(true);
+		expect(mocks.check!(orb, "media", ORIGIN, { isMainFrame: true })).toBe(true);
+	});
+
+	it.each(["notifications", "clipboard-read", "mediaKeySystem", "geolocation"])("is granted nothing else: %s", (permission) => {
+		mocks.orbWebContents = orb;
+		expect(request(orb, permission, true, ORB_PAGE)).toBe(false);
+	});
+
+	it("is denied the microphone once closed, in a subframe, or from another origin", () => {
+		mocks.orbWebContents = null;
+		expect(request(orb, "media", true, ORB_PAGE)).toBe(false);
+		mocks.orbWebContents = orb;
+		expect(request(orb, "media", false, ORB_PAGE)).toBe(false);
+		expect(request(orb, "media", true, "https://evil.example/")).toBe(false);
 	});
 });
 

@@ -30,6 +30,9 @@
   .pill button { -webkit-app-region: no-drag; border: 0; background: none; padding: 0; width: 18px; height: 18px;
     border-radius: 50%; cursor: pointer; display: grid; place-items: center; color: #1d1d1f; }
   .pill button:hover { background: rgba(0,0,0,.08); }
+  /* The mic: struck through and dimmed while muted or not open. */
+  #mic.off { opacity: .45; position: relative; }
+  #mic.off::after { content: ""; position: absolute; width: 14px; height: 2px; background: currentColor; transform: rotate(-45deg); }
   .stop-dot { width: 10px; height: 10px; border-radius: 50%; background: #1d1d1f; }
   .bubble { max-width: 320px; padding: 8px 14px; border-radius: 18px; background: rgba(18, 18, 20, .92); color: #fff;
     text-align: center; box-shadow: 0 2px 10px rgba(0,0,0,.25); display: -webkit-box; -webkit-line-clamp: 4;
@@ -42,12 +45,13 @@
     <div class="orb hit" title="Drag to move"></div>
     <div class="pill hit">
       <span class="label" id="label">Ready</span>
+      <button id="mic" class="off" title="Mute"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button>
       <button id="stop" title="Stop"><span class="stop-dot"></span></button>
       <button id="back" title="Back to Agent X">&#x2715;</button>
     </div>
     <div class="bubble hit" id="bubble" hidden></div>
   </div>
   <script type="module" src="/js/voice-sphere.js?v=vb8"></script>
-  <script type="module" src="/js/drive-orb.js?v=1"></script>
+  <script type="module" src="/js/drive-orb.js?v=2"></script>
 </body>
 </html>

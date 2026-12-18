@@ -7,8 +7,10 @@
 // in Agent X; its content is protected from capture, so the agent's own
 // screenshots don't show it; it is dragged by the orb, and clicks pass through
 // its empty corners. The same hotkey, or the pill's close button, brings the
-// main window back.
-import { BrowserWindow, globalShortcut, ipcMain, screen } from "electron";
+// main window back. It listens while it is up: the microphone is granted to
+// this window's own page (session-permissions.ts), and since it never takes
+// focus, its audio may start without a click.
+import { BrowserWindow, globalShortcut, ipcMain, screen, type WebContents } from "electron";
 import { join } from "path";
 import { reloadLAXConfig } from "./config";
 import { bringToFront, getMainWindow } from "./window";
@@ -38,7 +40,10 @@ function openOrb(sessionId: string): BrowserWindow {
     x: Math.round(area.x + (area.width - ORB_SIZE.width) / 2), y: area.y + 8,
     frame: false, transparent: true, resizable: false, focusable: false, skipTaskbar: true,
     hasShadow: false, show: false, alwaysOnTop: true,
-    webPreferences: { preload: join(__dirname, "preload.js"), contextIsolation: true, nodeIntegration: false, sandbox: true },
+    webPreferences: {
+      preload: join(__dirname, "preload.js"), contextIsolation: true, nodeIntegration: false, sandbox: true,
+      autoplayPolicy: "no-user-gesture-required",
+    },
   });
   win.setAlwaysOnTop(true, "screen-saver");
   win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
@@ -50,6 +55,11 @@ function openOrb(sessionId: string): BrowserWindow {
   win.once("ready-to-show", () => { if (!win.isDestroyed()) win.showInactive(); });
   win.on("closed", () => { if (orb === win) orb = null; });
   return win;
+}
+
+/** The orb window's page: the one other window granted the microphone. */
+export function isDriveOrbContents(webContents: WebContents | null): boolean {
+  return !!webContents && !!orb && !orb.isDestroyed() && webContents === orb.webContents;
 }
 
 export function driveModeOn(): boolean {

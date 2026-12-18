@@ -4,6 +4,7 @@ import { getOrCreateMasterKey, type KeychainProvider } from "./keychain.js";
 import { isEmailAddress, registerRedactedSecretValue, unregisterRedactedSecretValue, vaultSecretSource } from "./security/secrets/index.js";
 import { deriveOrigin, decryptSecretsFile, encryptSecretsFile } from "./secrets-crypto.js";
 import { atomicWriteFileSync } from "./util/json-store.js";
+import { isPublicClientId } from "./integrations/public-client-ids.js";
 import { getActivePreBlessedSecrets } from "./ops/pre-bless.js";
 import { plannedForSession } from "./cron/job-secret-plan.js";
 import { decideDestination, normalizeDestination, type DestinationDecision } from "./secret-destinations.js";
@@ -502,9 +503,12 @@ export class SecretsStore {
  * MCP sign-in's tokens in that server's own transport), and no other path can
  * read it. Registering it would let the server that issued it pick text the
  * whole app then masks and refuses (a sign-in's record holds no secret at all).
+ * A built-in sign-in's client ID is not registered either: the service shows
+ * it in every sign-in address, so it is public (integrations/public-client-ids.ts).
  */
 function registerVaultValue(name: string, value: string): void {
   if (isAppHeldSecretName(name)) return;
+  if (isPublicClientId(name, value)) return;
   registerRedactedSecretValue(value, vaultSecretSource(name));
 }
 

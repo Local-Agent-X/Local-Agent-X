@@ -6,6 +6,7 @@ import type { RouteHandler } from "../../server-context.js";
 import { jsonResponse, safeParseBody } from "../../server-utils.js";
 import { signInStatus, startSignIn } from "../../integrations/oauth-signin.js";
 import { apiHostOf } from "./integration-install.js";
+import { clientIdShapeFor } from "../../integrations/public-client-ids.js";
 
 export const handleIntegrationSignInRoutes: RouteHandler = async (method, url, req, res, ctx, role) => {
   const json = (status: number, data: unknown) => jsonResponse(res, status, data, req);
@@ -24,6 +25,10 @@ export const handleIntegrationSignInRoutes: RouteHandler = async (method, url, r
     const clientId = typeof body?.clientId === "string" ? body.clientId.trim() : "";
     const clientSecret = typeof body?.clientSecret === "string" ? body.clientSecret.trim() : "";
     if (auth.clientSecret && Boolean(clientId) !== Boolean(clientSecret)) { json(400, { error: "Paste both the client ID and the client secret of your own app" }); return true; }
+    // A client ID that is not one (a username typed into the box) would be
+    // saved as a secret and refused wherever it appears; say so instead.
+    const shape = clientIdShapeFor(auth.clientId);
+    if (clientId && shape && !shape.pattern.test(clientId)) { json(400, { error: `That is not a ${config.name} client ID: it should be ${shape.looksLike}` }); return true; }
     if (clientId) ctx.secretsStore.set(auth.clientId, clientId, config.name);
     if (clientId && auth.clientSecret) ctx.secretsStore.set(auth.clientSecret, clientSecret, config.name);
     // The token server and the API are where LAX itself will call (and the

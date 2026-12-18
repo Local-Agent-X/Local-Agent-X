@@ -52,8 +52,8 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/sandbox/` | 26 | 19 | L |  |
 | `src/server/` *(entrypoint)* | 26 | 90 | XL | 2 |
 | `src/desktop-contract/` | 25 | 12 | M |  |
+| `src/integrations/` | 23 | 33 | L |  |
 | `src/cron/` | 22 | 16 | L |  |
-| `src/integrations/` | 22 | 32 | L |  |
 | `src/persistence/` | 22 | 3 | M |  |
 | `src/voice/` | 21 | 83 | XL | 1 |
 | `src/orchestrator/` | 19 | 24 | L |  |

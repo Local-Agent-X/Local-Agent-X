@@ -12,7 +12,9 @@ export function voiceEvent(msg) {
   switch (msg.type) {
     case 'vad_speech_start': return { kind: 'speaking' };
     case 'vad_speech_end': return { kind: 'paused' };
-    case 'partial': return msg.text ? { kind: 'partial', text: String(msg.text) } : null;
+    // An emptied partial is the server dropping what it heard (too quiet to be
+    // the user, too short, only noise: turn-runner.ts discardUtterance).
+    case 'partial': return msg.text ? { kind: 'partial', text: String(msg.text) } : { kind: 'dropped' };
     case 'final': {
       const text = String(msg.text || '').trim();
       return text ? { kind: 'final', text } : null;

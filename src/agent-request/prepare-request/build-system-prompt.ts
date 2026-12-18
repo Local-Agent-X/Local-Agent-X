@@ -31,6 +31,7 @@ import { boundAgentConnectors, boundAgentIdentity, boundAgentOf, boundAgentToolR
 import { roomBrief } from "../../rooms/room-lead.js";
 import { takeNotes } from "../../agents/leave-note-tool.js";
 import { toolsTagged } from "../../tool-registry.js";
+import { isDriveSession } from "../../drive-mode/index.js";
 import type { ToolTag } from "../../tool-policy/tool-tags.js";
 
 const logger = createLogger("agent-request.prepare-request.sysprompt");
@@ -288,7 +289,10 @@ export async function buildSystemPromptWithTelemetry(
     // A tool kept out of this session (hiddenForSession) is neither nudged nor
     // named: tool_search would refuse to load it here.
     const availableAgentTools = toolsNameableInSession(input.allAgentTools, input.sessionId);
-    toolPromptSection = buildToolPromptSection(availableAgentTools);
+    // A drive chat holds one tool and cannot search for more (drive-mode/):
+    // its guidance is that tool's, and it has no manifest.
+    const drive = isDriveSession(input.sessionId);
+    toolPromptSection = buildToolPromptSection(drive ? input.loadedTools ?? [] : availableAgentTools);
     // Deferred-tool manifest: name every tool NOT loaded into this turn's
     // schema so the model can reach it via tool_search instead of fail-
     // discovering or denying. This is what lets the Anthropic-strong path
@@ -303,7 +307,7 @@ export async function buildSystemPromptWithTelemetry(
     // The chat keeps the manifest it was given while it still names every
     // deferred tool and nothing unreachable (tools/deferred-manifest-pin.ts),
     // so a tool_search load does not move the cached prefix.
-    if (input.loadedTools) {
+    if (input.loadedTools && !drive) {
       toolPromptSection += sessionDeferredManifest(input.sessionId, availableAgentTools, input.loadedTools);
     }
     // A throw anywhere in this block is SILENT and costs discoverability: the

@@ -27,7 +27,7 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/canonical-loop/` | 110 | 335 | XL | 6 |
 | `src/workspace/` | 109 | 4 | M |  |
 | `src/util/` | 103 | 5 | S |  |
-| `src/providers/` | 96 | 31 | L | 1 |
+| `src/providers/` | 97 | 31 | L | 1 |
 | `src/memory/` | 79 | 169 | XL | 1 |
 | `src/data-lineage/` | 71 | 12 | L |  |
 | `src/agency/` | 67 | 61 | XL |  |
@@ -90,6 +90,7 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/llm-dispatch/` | 5 | 7 | M |  |
 | `src/mcp-serve/` | 5 | 23 | L |  |
 | `src/discord-bridge/` | 4 | 4 | M |  |
+| `src/drive-mode/` | 4 | 1 | S |  |
 | `src/embedding-providers/` | 4 | 8 | M |  |
 | `src/hooks/` | 4 | 4 | M |  |
 | `src/machine-facts/` | 4 | 4 | S |  |
@@ -99,7 +100,6 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/local-grants/` | 3 | 1 | S |  |
 | `src/phone-push/` | 3 | 5 | M |  |
 | `src/skins/` | 3 | 9 | M |  |
-| `src/drive-mode/` | 2 | 1 | S |  |
 | `src/manifest-generator/` | 2 | 8 | M |  |
 | `src/agent-migration/` | 1 | 11 | M |  |
 | `src/pricing/` | 1 | 1 | S |  |
@@ -363,6 +363,7 @@ job. Comments are free: never cut them to fit.
 - `src/tools/spreadsheet-tools.ts` — 310+ code lines (cap 350)
 - `src/autopilot/loop.ts` — 300+ code lines (cap 350)
 - `src/canonical-loop/scheduler.ts` — 300+ code lines (cap 350)
+- `src/context/system-prompt-builder.ts` — 300+ code lines (cap 350)
 - `src/local-runtimes/certification-runner.ts` — 300+ code lines (cap 350)
 - `src/mcp-client/index.ts` — 300+ code lines (cap 350)
 - `src/memory/index-core.ts` — 300+ code lines (cap 350)
@@ -371,7 +372,6 @@ job. Comments are free: never cut them to fit.
 - `src/voice/voice-session/turn-runner.ts` — 300+ code lines (cap 350)
 - `src/auth/storage.ts` — 290+ code lines (cap 350)
 - `src/canonical-loop/turn-commit-store.ts` — 290+ code lines (cap 350)
-- `src/context/system-prompt-builder.ts` — 290+ code lines (cap 350)
 - `src/mcp-client/connection.ts` — 290+ code lines (cap 350)
 - `src/mcp-client/manifest.ts` — 290+ code lines (cap 350)
 - `src/mcp-client/remote-transport-base.ts` — 290+ code lines (cap 350)

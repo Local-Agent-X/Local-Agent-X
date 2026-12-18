@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { DRIVE_MODE_BRIEF, driveModeSection, driveToolNamesFor, isDriveSession } from "./index.js";
+import { DRIVE_MODE_BRIEF, driveEffort, driveModeSection, driveToolNamesFor, isDriveSession } from "./index.js";
 import { createSystemPromptBuilder } from "../context/system-prompt-builder.js";
 
 describe("a drive chat", () => {
@@ -10,12 +10,25 @@ describe("a drive chat", () => {
     expect(isDriveSession(undefined)).toBe(false);
   });
 
-  it("carries every tool whose row shows the desktop, and nothing that shows another screen", () => {
-    const tools = driveToolNamesFor("drive-1");
-    expect(tools).toEqual(expect.arrayContaining(["computer", "screen_capture"]));
-    expect(tools).not.toContain("browser");
-    expect(tools).not.toContain("android");
+  it("carries computer and nothing else; any other chat, nothing extra", () => {
+    expect(driveToolNamesFor("drive-1")).toEqual(["computer"]);
     expect(driveToolNamesFor("default")).toEqual([]);
+  });
+
+  it("thinks at most at low effort; any other chat as it was asked", () => {
+    expect(driveEffort("drive-1", "high")).toBe("low");
+    expect(driveEffort("drive-1", "minimal")).toBe("minimal");
+    expect(driveEffort("default", "high")).toBe("high");
+  });
+
+  it("carries only the sections no budget may shed, without the recall reflex", async () => {
+    const base = "Preamble.\n\n## Identity\nWho.\n\n## How to work\nLong tuning.\n\n## Core rules\nRules.\n\n## Memory — relational\nRecall.";
+    const build = (id: string) => createSystemPromptBuilder({ basePrompt: base, providerHint: "hint", sessionId: id, contextBlock: "Recalled fact." }).buildWithTelemetry();
+    const drive = (await build("drive-1")).renderedSections.map((s) => s.id);
+    const chat = (await build("default")).renderedSections.map((s) => s.id);
+    expect(drive).toEqual(expect.arrayContaining(["core-identity/identity", "core-identity/core-rules", "agent-rules", "drive-mode", "runtime-context"]));
+    for (const gone of ["core-identity/how-to-work", "core-identity/memory", "app-manifest", "context-block", "recall-reflex"]) expect(drive).not.toContain(gone);
+    expect(chat).toEqual(expect.arrayContaining(["core-identity/how-to-work", "recall-reflex", "context-block"]));
   });
 
   it("has the drive brief in its system prompt, and only it", async () => {

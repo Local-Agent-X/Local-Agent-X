@@ -24,7 +24,7 @@ import { runtimeSection } from "./runtime-section.js";
 import { resolveWindowsShell } from "../tools/shell-env.js";
 import { workspaceRoot } from "../config.js";
 import { platformRoot } from "../platform-root.js";
-import { driveModeSection } from "../drive-mode/index.js";
+import { driveKeepsSection, driveModeSection } from "../drive-mode/index.js";
 const require = createRequire(import.meta.url);
 
 /** Budget class (prompt-degradation.ts sheds tuning → navigation → facts; safety and
@@ -130,7 +130,12 @@ export function appendSystemPromptSection(
 export class SystemPromptBuilder {
   private sections: PromptSection[] = [];
 
+  /** `keeps`: which sections this prompt carries; one it refuses is never
+   *  added (a drive chat's, drive-mode/). Absent = every section. */
+  constructor(private readonly keeps?: (section: PromptSection) => boolean) {}
+
   addSection(section: PromptSection): this {
+    if (this.keeps && !this.keeps(section)) return this;
     if (this.sections.some((candidate) => candidate.id === section.id)) {
       throw new Error(`Duplicate system-prompt section id: ${section.id}`);
     }
@@ -372,7 +377,7 @@ export function createSystemPromptBuilder(opts: {
    *  Absent for every other session, which carries its mode's parts. */
   agentHolds?: AgentHolds;
 }): SystemPromptBuilder {
-  const builder = new SystemPromptBuilder();
+  const builder = new SystemPromptBuilder(driveKeepsSection(opts.sessionId));
 
   // ── Static sections (cacheable across turns) ──
 

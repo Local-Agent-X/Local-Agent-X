@@ -27,7 +27,15 @@ Optional for Claude Code: `scripts/refs-hint-hook.mjs` is a PostToolUse hook
 (matcher `Grep|Bash`) that, when you grep for a code symbol, suggests the
 `refs` command for it. It never blocks; its header has the settings snippet.
 
-## Directory boundaries
+## Testing a change
+
+The full suite takes half an hour, so it gates a push, not each change.
+
+- **Each change:** `npm run build` and the tests the change reaches, from `npm run deps -- <file> --depth 2` and `npm run refs -- <Name> --depth 2`. Include what they find under the top-level `test/` folder, not only colocated tests.
+- **Before a push:** the full suite, once, in a separate worktree checked out detached at the exact commit being pushed, and the boot check there. Keep working in your own tree meanwhile; nothing edits the pinned one, so its run is never invalidated. Push that commit, not a later one.
+- **A failure in the full run:** run that file alone. A timeout or file lock that passes alone is load; anything else is a real failure to fix before the push.
+
+
 
 | Path | Committed | Rules |
 |---|---|---|

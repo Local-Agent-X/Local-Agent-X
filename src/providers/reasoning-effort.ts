@@ -10,8 +10,9 @@
  *     there — clamp to high via effortForChatCompletions.
  *   - Anthropic Messages API (`output_config.effort`): effortForAnthropic,
  *     among the levels the model accepts.
- *   - Gemini native / Anthropic CLI: not wired to this knob (Gemini keeps its
- *     boolean thinking flag; the Claude CLI owns its own thinking budget).
+ *   - Anthropic CLI: the same level as `--effort`, when the installed CLI
+ *     takes that flag (anthropic-client/stream-cli/cli-effort.ts).
+ *   - Gemini native: not wired to this knob (it keeps its boolean thinking flag).
  */
 import type { AnthropicEffort } from "../anthropic-models.js";
 

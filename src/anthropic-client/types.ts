@@ -80,7 +80,8 @@ export interface StreamOptions {
    *  `high`. Per-model support is anthropicEffortLevels; an unsendable level
    *  (unsupported model, `xhigh` pre-4.7, or above the disabled-thinking
    *  ceiling) is omitted with a warning rather than 400'd — see
-   *  resolveAnthropicEffort. Only the direct-HTTP path reads this. */
+   *  resolveAnthropicEffort. The CLI path passes it as `--effort` when the
+   *  installed CLI takes that flag (stream-cli/cli-effort.ts). */
   effort?: import("../anthropic-models.js").AnthropicEffort;
   /** Byte length of the stable prefix of `systemPrompt`. When set (and > 0,
    *  < systemPrompt.length), the system prompt is sent as TWO text blocks —

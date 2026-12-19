@@ -45,6 +45,7 @@ export function spawnWarmProcess(key: WarmPoolKey, callbacks: SpawnCallbacks): W
     "--permission-mode", key.permissionMode,
     "--verbose",
     "--disallowed-tools", disallowedTools(key.permissionMode === "plan", key.providerSearch).join(","),
+    ...(key.effort ? ["--effort", key.effort] : []),
   ];
 
   // MCP bridge wiring: required when this pool entry is bound to a chat

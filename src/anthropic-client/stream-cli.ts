@@ -20,6 +20,7 @@ import { createLogger } from "../logger.js";
 
 import { buildCliPrompt } from "./stream-cli/prompt-builder.js";
 import { buildCliArgs, setupMcpConfig, cleanupMcpConfig } from "./stream-cli/cli-args.js";
+import { cliEffortArgs } from "./stream-cli/cli-effort.js";
 import { searchesOnProvider } from "../providers/provider-web-search.js";
 import { startProgressTimer } from "./stream-cli/progress-timer.js";
 import {
@@ -90,6 +91,8 @@ async function* streamViaWarmPoolPath(options: StreamOptions): AsyncGenerator<St
   }
 
   const useMcp = !textOnlyMode && !!laxToken && !!options.sessionId;
+  // A process thinks at one effort for its life, so the effort is in its key.
+  const effort = (await cliEffortArgs(options.effort)).length > 0 ? options.effort : undefined;
   const fullPrompt = buildCliPrompt({
     systemPrompt,
     messages,
@@ -100,7 +103,7 @@ async function* streamViaWarmPoolPath(options: StreamOptions): AsyncGenerator<St
   if (!useMcp) {
     logger.info(`[wp-gate] → text-only shared pool (textOnly=${textOnlyMode} hasToken=${!!laxToken})`);
     yield* streamViaWarmPool(
-      { model, permissionMode: "plan" },
+      { model, permissionMode: "plan", effort },
       { prompt: fullPrompt, signal: options.signal },
     );
   } else {
@@ -109,6 +112,7 @@ async function* streamViaWarmPoolPath(options: StreamOptions): AsyncGenerator<St
       {
         model,
         permissionMode: "bypassPermissions",
+        effort,
         sessionId: options.sessionId!,
         laxPort,
         laxToken,
@@ -140,7 +144,10 @@ async function* streamViaColdSpawn(options: StreamOptions): AsyncGenerator<Strea
     tools,
   });
 
-  const args = buildCliArgs({ model, textOnlyMode, providerSearch: searchesOnProvider("claude-cli", tools?.map((t) => t.name)) });
+  const args = [
+    ...buildCliArgs({ model, textOnlyMode, providerSearch: searchesOnProvider("claude-cli", tools?.map((t) => t.name)) }),
+    ...await cliEffortArgs(options.effort),
+  ];
 
   let laxToken = "";
   let laxPort = 7007;

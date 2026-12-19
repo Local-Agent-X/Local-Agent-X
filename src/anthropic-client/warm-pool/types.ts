@@ -3,6 +3,7 @@
 // truth for the key/process shapes.
 
 import type { ChildProcessWithoutNullStreams } from "node:child_process";
+import type { AnthropicEffort } from "../../anthropic-models.js";
 
 export type PermissionMode = "plan" | "bypassPermissions" | "auto" | "default";
 
@@ -22,6 +23,9 @@ export interface WarmPoolKey {
   /** The process searches on Claude's own search (cli-args.ts disallowedTools).
    *  In the key, so a turn that may not (strict web access) gets another process. */
   providerSearch?: boolean;
+  /** `--effort`: how much the process thinks (stream-cli/cli-effort.ts). Fixed
+   *  for the process's life, so a turn at another effort gets another one. */
+  effort?: AnthropicEffort;
 }
 
 export interface WarmProcess {
@@ -55,5 +59,5 @@ export interface WarmProcess {
 }
 
 export function keyStr(k: WarmPoolKey): string {
-  return `${k.model}::${k.permissionMode}::${k.sessionId ?? "shared"}${k.providerSearch ? "::search" : ""}`;
+  return `${k.model}::${k.permissionMode}::${k.sessionId ?? "shared"}${k.providerSearch ? "::search" : ""}${k.effort ? `::effort-${k.effort}` : ""}`;
 }

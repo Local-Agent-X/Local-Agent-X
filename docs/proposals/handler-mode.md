@@ -78,6 +78,17 @@ The A/B found that the Claude CLI path never passed effort; it now does
 (`src/anthropic-client/stream-cli/cli-effort.ts`), which matters only where
 the CLI carries the chat.
 
+**Other providers (2026-12-19, same four tasks, three runs each, all at low).**
+Median a task: Opus 5.5 9.6 s, Grok 4.7 10.8 s, GPT-6.1 Terra 13.4 s and
+GPT-6.2-Sol 13.6 s on OpenAI's priority tier (18.1 s standard), GPT-6.3-Astra
+16.5 s priority, GPT-6-Luna 17.2 s priority. Every GPT model waits 2-3 s for
+its first output token on the standard tier against ~1 s for Opus and Grok;
+priority (`LAX_CODEX_SERVICE_TIER`, off by default because it draws more of
+the plan's usage) cuts about a quarter. Grok 4.3 failed 5 of 12 by claiming
+a result it never typed; grok-4.20 without reasoning is fast per step but
+took 9 steps and mistyped once. The computer tool's "call screen_size FIRST"
+cost GPT a step on most tasks; it now asks only before absolute pixels.
+
 ## 6. Hearing names right
 
 The speech-to-text gets a vocabulary of the installed apps and the

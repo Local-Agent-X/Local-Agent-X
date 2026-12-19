@@ -32,6 +32,7 @@ import { roomBrief } from "../../rooms/room-lead.js";
 import { takeNotes } from "../../agents/leave-note-tool.js";
 import { toolsTagged } from "../../tool-registry.js";
 import { isDriveTurn } from "../../drive-mode/turn-surface.js";
+import { screenNowSection } from "../../drive-mode/screen-now.js";
 import type { ToolTag } from "../../tool-policy/tool-tags.js";
 
 const logger = createLogger("agent-request.prepare-request.sysprompt");
@@ -338,6 +339,8 @@ export async function buildSystemPromptWithTelemetry(
   try { otherAgentsBlock = otherAgentsSection(input.sessionId); } catch { /* best-effort */ }
   // A personal agent's own chat reads the notes left for it (agents/agent-inbox.ts); a run gets them with its task.
   const notesForAgent = notesForChatTurn(input.sessionId);
+  // A drive turn starts knowing the front window and its selection (drive-mode/screen-now.ts).
+  const screenNow = await screenNowSection(input.sessionId);
 
   // Short-reply context handling moved to the base system prompt. Two
   // constitutional rules in config/system-prompt.md ("Directives are commands"
@@ -416,6 +419,7 @@ export async function buildSystemPromptWithTelemetry(
     ["short-reply-context", "Short Reply Context", "required", shortReplyContextBlock],
     ["memory-curate", "Memory Curate", "degradable", input.memoryCurateBlock],
     ["file-access", "File Access", "required", fileAccessBlock],
+    ["screen-now", "On Screen Now", "required", screenNow],
     ["provider-rider", "Provider Rider", "required", providerRider],
     ["model-family-rider", "Model Family Rider", "required", modelFamilyRider],
   ] as const) {

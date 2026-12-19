@@ -48,6 +48,9 @@ export const TRAILING_SECTION_IDS: ReadonlySet<string> = new Set([
   "memory-curate",
   "turn-directive",
   "short-reply-context",
+  // A drive turn's front window and selection, read when its message arrived
+  // (drive-mode/screen-now.ts): other apps' words, so data.
+  "screen-now",
 ]);
 
 /**

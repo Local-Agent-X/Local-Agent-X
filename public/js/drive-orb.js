@@ -9,7 +9,7 @@
 // the orb is up goes to the chat as an inject, which steers the turn that is
 // running or, when none is, starts one (src/chat-ws/inject-router.ts).
 
-import { bubbleText, toolLabel } from './drive-orb/text.js?v=2';
+import { bubbleText, toolLabel } from './drive-orb/text.js?v=3';
 import { isStopCommand, startListening } from './drive-orb/voice.js';
 
 const params = new URLSearchParams(location.search);

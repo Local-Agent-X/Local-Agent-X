@@ -83,7 +83,7 @@ describe("the app's hotkeys", () => {
     registerGlobalHotkeys(() => {});
     expect(mocks.registered).toEqual(["CommandOrControl+Shift+Space"]);
     expect(mocks.toasts).toHaveLength(1);
-    expect(mocks.toasts[0].body).toContain("Ctrl+Alt+Shift+Space (Drive mode)");
+    expect(mocks.toasts[0].body).toContain("Ctrl+Alt+Shift+Space (Handler mode)");
     expect(mocks.toasts[0].body).toContain("Ctrl+Shift+\\ (Panic stop)");
   });
 });

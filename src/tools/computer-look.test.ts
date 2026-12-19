@@ -13,6 +13,8 @@ vi.mock("./computer-frame.js", async (orig) => {
   };
 });
 
+vi.mock("./computer-controls.js", () => ({ lookControlsText: vi.fn(async () => 'Controls in "Notepad": edit "Text editor"') }));
+
 import { clearFrame, frameOf, recordFrame } from "./computer-frame.js";
 import { desktopPoints, framed } from "./computer-look.js";
 
@@ -77,5 +79,14 @@ describe("framed", () => {
     const { tool } = recorder();
     const r = await tool.execute(withSession({ x: 10, y: 10 })) as { _image?: unknown };
     expect(r._image).toBeUndefined();
+  });
+});
+
+describe("look_controls", () => {
+  it("returns the front window's controls after the action, and no picture", async () => {
+    const { tool } = recorder();
+    const result = await tool.execute(withSession({ x: 1, y: 2, look_controls: true }));
+    expect(result.content).toBe('Clicked.\nControls in "Notepad": edit "Text editor"');
+    expect((result as { _image?: unknown })._image).toBeUndefined();
   });
 });

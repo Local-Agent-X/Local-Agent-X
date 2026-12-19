@@ -42,15 +42,8 @@ function sleep(ms: number, signal?: AbortSignal): Promise<void> {
  * equals, the one nearer the front.
  */
 export function windowNamed(windows: readonly DesktopWindow[], name: string): DesktopWindow | undefined {
-  const want = name.trim().toLowerCase();
-  if (!want) return undefined;
-  const word = new RegExp(`(^|[^\\p{L}\\p{N}])${want.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}($|[^\\p{L}\\p{N}])`, "u");
-  const rank = (title: string): number => {
-    const t = title.toLowerCase();
-    if (t === want || t.endsWith(` - ${want}`)) return 0;
-    if (word.test(t)) return 1;
-    return t.includes(want) ? 2 : 3;
-  };
+  const rank = nameRanker(name);
+  if (!rank) return undefined;
   let best: DesktopWindow | undefined;
   let bestRank = 3;
   for (const w of windows) {
@@ -58,6 +51,23 @@ export function windowNamed(windows: readonly DesktopWindow[], name: string): De
     if (r < bestRank) { best = w; bestRank = r; }
   }
   return best;
+}
+
+/**
+ * How well a label answers to `name`: 0 it is the name (or ends " - name"),
+ * 1 it holds the name as a word, 2 anywhere, 3 not at all. Null for an empty
+ * name. Windows' titles and controls' names are both matched with it.
+ */
+export function nameRanker(name: string): ((label: string) => number) | null {
+  const want = name.trim().toLowerCase();
+  if (!want) return null;
+  const word = new RegExp(`(^|[^\\p{L}\\p{N}])${want.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}($|[^\\p{L}\\p{N}])`, "u");
+  return (label: string): number => {
+    const t = label.toLowerCase();
+    if (t === want || t.endsWith(` - ${want}`)) return 0;
+    if (word.test(t)) return 1;
+    return t.includes(want) ? 2 : 3;
+  };
 }
 
 /** The titles, one a line, as the model reads them. */

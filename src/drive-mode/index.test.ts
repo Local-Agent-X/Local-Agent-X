@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { DRIVE_MODE_BRIEF, driveEffort, driveModeSection, driveToolNamesFor, isDriveSession } from "./index.js";
+import { DRIVE_MODE_BRIEF, driveEffort, driveModeBrief, driveModeSection, driveToolNamesFor, isDriveSession } from "./index.js";
 import { createSystemPromptBuilder } from "../context/system-prompt-builder.js";
 
 describe("a drive chat", () => {
@@ -36,8 +36,8 @@ describe("a drive chat", () => {
     expect(driveModeSection("drive-1").shouldInclude?.()).toBe(true);
     expect(driveModeSection("default").shouldInclude?.()).toBe(false);
     const prompt = (id: string) => createSystemPromptBuilder({ basePrompt: "Base.", providerHint: "hint", sessionId: id }).build();
-    expect(await prompt("drive-1")).toContain("## Drive mode");
-    expect(await prompt("default")).not.toContain("## Drive mode");
+    expect(await prompt("drive-1")).toContain("## Handler mode");
+    expect(await prompt("default")).not.toContain("## Handler mode");
   });
 
   it("asks for a short plain reply, and for the computer to be used", () => {
@@ -46,5 +46,21 @@ describe("a drive chat", () => {
     // The steps the brief saves: one action to open or reach an app, and the
     // orb's own tool for an emoji the reply's text cannot show.
     for (const named of ["`open_app`", "`switch_to`", "`wait`", "`voice_visual`"]) expect(DRIVE_MODE_BRIEF).toContain(named);
+  });
+});
+
+describe("the brief's controls advice", () => {
+  it("is in the brief on Windows, where controls can be read", () => {
+    expect(driveModeBrief("win32")).toContain("`controls`");
+    expect(driveModeBrief("win32")).toContain("`look_controls: true`");
+  });
+
+  it("is left out elsewhere, so the model is not sent to a blocked action", () => {
+    expect(driveModeBrief("darwin")).not.toContain("`controls`");
+    expect(driveModeBrief("darwin")).not.toContain("{{controls}}");
+  });
+
+  it("names the On Screen Now line everywhere", () => {
+    for (const p of ["win32", "darwin"] as const) expect(driveModeBrief(p)).toContain("On Screen Now");
   });
 });

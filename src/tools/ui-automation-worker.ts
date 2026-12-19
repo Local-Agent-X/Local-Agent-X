@@ -1,0 +1,30 @@
+/**
+ * The UI Automation worker thread: reads a window's controls or the selected
+ * text off the server's own thread (ui-automation.ts spawns it, once, and
+ * keeps it). One request at a time, answered by id.
+ */
+import { parentPort } from "node:worker_threads";
+
+// Run from source (tsx, vitest) this file is .ts and Node cannot resolve a
+// ".js" name for its sibling; built, both are .js.
+const IS_TS_RUNTIME = import.meta.url.endsWith(".ts");
+const { readSelectedText, readWindowControls } = (await import(
+  IS_TS_RUNTIME ? "./ui-automation-win.ts" : "./ui-automation-win.js"
+)) as typeof import("./ui-automation-win.js");
+
+export type UiAutomationRequest =
+  | { id: number; op: "controls"; windowId?: string; max?: number }
+  | { id: number; op: "selection"; maxChars: number };
+
+export type UiAutomationResponse = { id: number; ok: true; result: unknown } | { id: number; ok: false; message: string };
+
+parentPort?.on("message", (req: UiAutomationRequest) => {
+  let res: UiAutomationResponse;
+  try {
+    const result = req.op === "controls" ? readWindowControls(req.windowId, req.max) : readSelectedText(req.maxChars);
+    res = { id: req.id, ok: true, result };
+  } catch (e) {
+    res = { id: req.id, ok: false, message: (e as Error).message };
+  }
+  parentPort?.postMessage(res);
+});

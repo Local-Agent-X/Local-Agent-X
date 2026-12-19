@@ -6,6 +6,8 @@ describe("drive orb pill", () => {
     expect(toolLabel("computer", { action: "press", keys: ["win", "r"] })).toBe("Pressing win+r");
     expect(toolLabel("computer", JSON.stringify({ action: "type", text: "secret" }))).toBe("Typing");
     expect(toolLabel("computer", { action: "click", x: 1, y: 2 })).toBe("Clicking");
+    expect(toolLabel("computer", { action: "click", control: "Equals" })).toBe("Clicking Equals");
+    expect(toolLabel("computer", { action: "controls" })).toBe("Reading the window");
     expect(toolLabel("screen_capture", {})).toBe("Looking at the screen");
     expect(toolLabel("computer", { action: "open_app", name: "Word" })).toBe("Opening Word");
     expect(toolLabel("computer", { action: "switch_to", name: "Chrome" })).toBe("Switching to Chrome");

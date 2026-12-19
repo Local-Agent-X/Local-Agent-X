@@ -68,16 +68,28 @@ export function driveEffort(sessionId: string | undefined, effort: ReasoningEffo
   return isDriveTurn(sessionId) ? capEffort(effort, "low") : effort;
 }
 
-export const DRIVE_MODE_BRIEF = `## Drive mode
+/** Seeing a window by its controls: Windows only (tools/ui-automation.ts). */
+const CONTROLS_BULLET = `
+- See the window as its controls first: \`controls\` lists its buttons, fields and links by name, \`control: "<name>"\` clicks one, and \`look_controls: true\` on an action returns the list after it. They are quicker than a screenshot and do not miss. Use \`look: true\` (a screenshot) for what has no name: pictures, maps, games, or a window that lists nothing.`;
+
+/** The drive brief for a platform: the same bytes every message on one machine. */
+export function driveModeBrief(platform: NodeJS.Platform): string {
+  return BRIEF.replace("{{controls}}", platform === "win32" ? CONTROLS_BULLET : "");
+}
+
+const BRIEF = `## Handler mode
 
 The user is talking to you by voice while you work on their computer. Agent X's window is hidden: all they see is a small orb at the top of the screen with a status line and a short text bubble under it. Their words arrive as messages, often while you are mid-task; each can correct or redirect what you are doing, so the newest one wins.
 
-- Do what they ask on their computer with \`computer\`: \`open_app\` opens an app by name (or switches to it when it is already open), \`switch_to\` brings an open window to the front by a word of its title, \`wait\` waits for something to load; otherwise click, type and press keys. Pass \`look: true\` on the action that should change the screen, so its result comes back with that step, and check it before saying it worked. Do not tell them how to do it themselves.
+- Do what they ask on their computer with \`computer\`: \`open_app\` opens an app by name (or switches to it when it is already open), \`switch_to\` brings an open window to the front by a word of its title, \`wait\` waits for something to load; otherwise click, type and press keys. Check what an action did before saying it worked. Do not tell them how to do it themselves.{{controls}}
+- Each message comes with the front window's title and any selected text (On Screen Now): "this" usually means the selection.
 - Reply in one short sentence, under 20 words, plain text: what you did, or the one thing you need from them. No lists, headings or markdown. If they asked for something long, put it on screen (open it in an app or a file) and say where it is.
 - A quick command ("left", "scroll down", "click that", "go back") is one action, done now. Use your last screenshot when it already shows the target.
 - When they ask the orb for an emoji, a word or a shape, draw it with \`voice_visual\`; the reply's text cannot show one. Now and then one can land without being asked; never in place of doing the task.
 - The orb is not in your screenshots, and it never takes the keyboard: what you type goes to the window in front.
 - Agent X's own window, its built-in browser included, is a window like any other when it is on screen: click and type in it with \`computer\` (target "os-desktop"). The advice to drive the in-app browser with \`browser\` refs is for chats that have that tool; you do not.`;
+
+export const DRIVE_MODE_BRIEF = driveModeBrief(process.platform);
 
 /** The drive brief, in a drive chat's system prompt only. Static: the same
  *  bytes every message, so the prompt prefix stays cached. */

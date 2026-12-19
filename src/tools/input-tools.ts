@@ -19,6 +19,7 @@ import { framed } from "./computer-look.js";
 import { sessionIdOf } from "../tool-execution/internal-args.js";
 import { isDriveTurn } from "../drive-mode/turn-surface.js";
 import { openAppTool, switchToTool, waitTool, windowsTool } from "./computer-windows.js";
+import { aimed, controlsTool } from "./computer-controls.js";
 import {
   clickMouse, dragMouse, getMousePosition, getScreenGeometry, moveMouse, pressKeys, scroll, typeText,
   InputAbortError, InputPermissionError, InputUnsupportedError,
@@ -287,6 +288,8 @@ export const computerTool: ToolDefinition = collapseFamily({
     "offset (from screen_size) to what you see in its screenshot before moving/clicking. " +
     "To open an app use action:'open_app' (it switches to the app if it is already open), to go to an open " +
     "window action:'switch_to', and action:'wait' to let something load: one step each, where keys and clicks take several. " +
+    "On Windows, action:'controls' lists the front window's buttons, fields and links by name, and control:'<name>' on " +
+    "click/move/scroll aims at one, with no screenshot needed; look_controls:true returns that list after an action. " +
     "Simpler: pass space:'screenshot' and give the pixel position of what you SEE in your last screenshot; it " +
     "is mapped to the desktop for you (scale and monitor offset included). Pass look:true on an action to get " +
     "the screen back as it is after that action, instead of a separate screen_capture. " +
@@ -297,14 +300,15 @@ export const computerTool: ToolDefinition = collapseFamily({
     "guessed off a monitor capture. Pass target:'os-desktop' only when operating a DIFFERENT desktop app.",
   actions: {
     screen_size: screenSizeTool,
-    move: framed(moveTool),
-    click: framed(clickTool),
+    move: framed(aimed(moveTool)),
+    click: framed(aimed(clickTool)),
     drag: framed(dragTool),
     type: framed(typeTool),
     press: framed(pressTool),
-    scroll: framed(scrollTool),
+    scroll: framed(aimed(scrollTool)),
     position: positionTool,
     windows: guarded(windowsTool),
+    controls: guarded(controlsTool),
     switch_to: framed(guarded(glowing(switchToTool))),
     open_app: framed(guarded(glowing(openAppTool))),
     wait: framed(guarded(waitTool)),
@@ -322,7 +326,8 @@ export const computerTool: ToolDefinition = collapseFamily({
     keys: { type: "array", items: { type: "string" }, description: "Keys to press together (press)" },
     dx: { type: "number", description: "Horizontal scroll ticks, + right (scroll)" },
     dy: { type: "number", description: "Vertical scroll ticks, + down (scroll)" },
-    name: { type: "string", description: "The app's name (open_app), or a word of a window's title (switch_to)" },
+    name: { type: "string", description: "The app's name (open_app), or a word of a window's title (switch_to, controls)" },
+    control: { type: "string", description: "A control's name from action:'controls', in place of x/y (click/move/scroll; Windows)" },
     ms: { type: "number", description: "Milliseconds to wait, at most 10000 (wait)" },
     space: {
       type: "string",
@@ -331,6 +336,7 @@ export const computerTool: ToolDefinition = collapseFamily({
         "'screenshot' pixels in your last screenshot, mapped to the desktop for you.",
     },
     look: { type: "boolean", description: "Return a screenshot of the screen after the action (move/click/drag/type/press/scroll/switch_to/open_app/wait)." },
+    look_controls: { type: "boolean", description: "Return the front window's controls after the action instead of a screenshot (Windows)." },
     target: {
       type: "string",
       enum: ["os-desktop"],

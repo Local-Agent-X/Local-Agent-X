@@ -8,13 +8,16 @@
  *  - look:true: the result carries the screen as it is after the action, so
  *    the model sees what its step did without spending a round on
  *    screen_capture.
+ *  - look_controls:true: the result carries the front window's controls
+ *    after the action instead (computer-controls.ts): no picture to pay for.
  *
  * `framed` wraps one action's tool with both. The action's own execute is
  * unchanged and still gets desktop pixels.
  */
 import type { ToolDefinition, ToolResult } from "../types.js";
 import { sessionIdOf } from "../tool-execution/internal-args.js";
-import { captureLook, frameLine, frameToDesktop, lastFrame } from "./computer-frame.js";
+import { captureLook, frameLine, frameToDesktop, lastFrame, LOOK_SETTLE_MS } from "./computer-frame.js";
+import { lookControlsText } from "./computer-controls.js";
 
 /** The point pairs an action can carry: click/move, and a drag's two ends. */
 const POINT_ARGS = [["x", "y"], ["from_x", "from_y"], ["to_x", "to_y"]] as const;
@@ -47,10 +50,17 @@ export function framed(tool: ToolDefinition): ToolDefinition {
       const placed = desktopPoints(args, sessionId);
       if ("refusal" in placed) return { content: placed.refusal, isError: true };
       const result = await tool.execute(placed.args, signal);
-      if (args.look !== true || result.isError) return result;
+      if (result.isError) return result;
+      if (args.look_controls === true) return withControls(result);
+      if (args.look !== true) return result;
       return withLook(result, sessionId, placed.args);
     },
   };
+}
+
+async function withControls(result: ToolResult): Promise<ToolResult> {
+  await new Promise((r) => setTimeout(r, LOOK_SETTLE_MS)); // the app redraws a moment after the input
+  return { ...result, content: `${result.content}\n${await lookControlsText()}` };
 }
 
 async function withLook(result: ToolResult, sessionId: string, args: Args): Promise<ToolResult> {

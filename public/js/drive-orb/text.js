@@ -23,13 +23,14 @@ export function toolLabel(name, args) {
     switch (a.action) {
       case 'press': return keys ? `Pressing ${keys}` : 'Pressing a key';
       case 'type': return 'Typing';
-      case 'click': case 'double_click': case 'right_click': return 'Clicking';
+      case 'click': case 'double_click': case 'right_click': return typeof a.control === 'string' && a.control ? `Clicking ${short(a.control)}` : 'Clicking';
       case 'scroll': return 'Scrolling';
       case 'drag': return 'Dragging';
       case 'move': return 'Moving the pointer';
       case 'open_app': return a.name ? `Opening ${short(a.name)}` : 'Opening an app';
       case 'switch_to': return a.name ? `Switching to ${short(a.name)}` : 'Switching windows';
       case 'windows': return 'Checking the open windows';
+      case 'controls': return 'Reading the window';
       case 'wait': return 'Waiting';
       default: return 'Using the computer';
     }

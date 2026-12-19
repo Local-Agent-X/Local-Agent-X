@@ -3,7 +3,15 @@
  * no list of tools it could search for, since it holds `computer` alone; and
  * the provider's own riders still reach it, for every provider.
  */
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+
+// The desktop is never read in a test: the front window and its selection are given.
+vi.mock("../../drive-mode/screen-now.js", async (orig) => {
+  const real = await orig<typeof import("../../drive-mode/screen-now.js")>();
+  const { isDriveTurn } = await import("../../drive-mode/turn-surface.js");
+  return { ...real, screenNowSection: async (sessionId?: string) => (isDriveTurn(sessionId) ? real.screenNowText("Report - Word", "teh fox") : "") };
+});
+
 import { buildSystemPromptWithTelemetry, type BuildSystemPromptInput } from "./build-system-prompt.js";
 import type { ToolDefinition } from "../../types.js";
 
@@ -33,10 +41,20 @@ describe("a drive chat's system prompt", () => {
   it("names no tool it could search for, and is a fraction of an ordinary chat's", async () => {
     const drive = await buildSystemPromptWithTelemetry(inputFor(`drive-${Date.now()}`, "anthropic", "claude-opus-5-5"));
     const chat = await buildSystemPromptWithTelemetry(inputFor(`chat-${Date.now()}`, "anthropic", "claude-opus-5-5"));
-    expect(drive.prompt).toContain("## Drive mode");
+    expect(drive.prompt).toContain("## Handler mode");
     expect(drive.prompt).not.toContain("- web_search:");
     expect(chat.prompt).toContain("- web_search:");
     expect(drive.prompt.length).toBeLessThan(chat.prompt.length / 2);
+  });
+
+  it("starts knowing the front window and its selection, for every provider", async () => {
+    for (const [provider, model] of PROVIDERS) {
+      const drive = await buildSystemPromptWithTelemetry(inputFor(`drive-screen-${provider}`, provider, model));
+      const chat = await buildSystemPromptWithTelemetry(inputFor(`chat-screen-${provider}`, provider, model));
+      expect(drive.prompt, provider).toContain('Front window: "Report - Word"');
+      expect(drive.prompt, provider).toContain("teh fox");
+      expect(chat.prompt, provider).not.toContain("Front window:");
+    }
   });
 
   it("keeps each provider's riders", async () => {

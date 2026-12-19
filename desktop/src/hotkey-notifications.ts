@@ -40,7 +40,7 @@ export function registerGlobalHotkeys(toggleWindow: () => void): void {
   };
   claim("Show/hide", getSetting("globalHotkey"), toggleWindow);
   claim("Panic stop", PANIC_HOTKEY, panicStop);
-  claim("Drive mode", DRIVE_HOTKEY, toggleDriveMode);
+  claim("Handler mode", DRIVE_HOTKEY, toggleDriveMode);
   if (taken.length) {
     showNotification("A hotkey is taken", `Another app already uses ${taken.join(", ")}, so it does nothing in Agent X.`);
   }

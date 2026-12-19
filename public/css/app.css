@@ -713,6 +713,11 @@ body.platform-darwin #sidebar-agents-controls{top:3px;right:14px}
 .approval-record-command{font-family:var(--mono);overflow-wrap:anywhere}
 .approval-record-context{font-family:var(--mono);max-width:22ch;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;opacity:.75}
 .approval-record-time{margin-left:auto;white-space:nowrap;opacity:.7}
+.approval-record-review{flex-basis:100%;color:var(--text)}
+.approval-record-review-summary{display:inline-flex;align-items:center;gap:8px;cursor:pointer;color:var(--muted)}
+.approval-record-review-summary:hover{color:var(--text)}
+.approval-record-review .publish-review-chip{font-size:.68rem}
+.approval-record-review[open] .publish-review{margin-top:6px}
 @media (prefers-reduced-motion:reduce){.approval-card.live,.approval-card.arriving{animation:none;box-shadow:0 0 0 2px var(--warn)}}
 .tool-header{padding:8px 12px;background:var(--panel);display:flex;align-items:center;gap:8px;cursor:pointer;font-family:var(--mono)}
 .tool-header .indicator{width:8px;height:8px;border-radius:50%}

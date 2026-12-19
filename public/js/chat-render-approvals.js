@@ -20,6 +20,7 @@
 //   - makeApprovalCard   (chat-tool-cards.js) — canonical approval card DOM
 //   - formatMsgTime      (chat-render.js)     — optional record timestamp
 //   - applyPublishReview (chat-render-publish-review.js) — review block on a publish ask
+//   - appendPublishReviewDetails (chat-render-publish-review.js) — that review, collapsed, on its record
 //   - applyShellPreview  (chat-render-shell-preview.js)  — the command on a shell ask
 
 // Terminal wording. Every state except 'approved' means the tool did NOT run —
@@ -74,6 +75,8 @@ function makeApprovalRecord(ap) {
     span.textContent = text;
     rec.appendChild(span);
   }
+  // A publish ask's review outlives the card, collapsed (chat-render-publish-review.js).
+  if (ap.preview && typeof appendPublishReviewDetails === 'function') appendPublishReviewDetails(rec, ap.preview, ap.id ? 'review:' + ap.id : '');
   return rec;
 }
 

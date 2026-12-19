@@ -60,6 +60,16 @@ function preserveOpenState(oldNode, fresh) {
       el.open = legacyOld.open;
     }
   });
+  // A settled ask's review expander (chat-render-publish-review.js) starts
+  // collapsed; the reader's toggle is what carries.
+  const reviewToggles = new Map();
+  oldNode.querySelectorAll('.approval-record-review').forEach(el => {
+    if (el.dataset.key && el.dataset.user) reviewToggles.set(el.dataset.key, el.dataset.user);
+  });
+  if (reviewToggles.size) fresh.querySelectorAll('.approval-record-review').forEach(el => {
+    const u = el.dataset.key && reviewToggles.get(el.dataset.key);
+    if (u) { el.dataset.user = u; el.open = u === 'open'; }
+  });
 }
 
 // The swap also rebuilds .activity-group-body (its own overflow-y scroller),

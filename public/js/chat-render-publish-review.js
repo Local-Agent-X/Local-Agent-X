@@ -66,6 +66,28 @@ function makePublishReviewBlock(preview) {
   return box;
 }
 
+// The review on a SETTLED ask. Once the card is answered (or the turn ends)
+// it becomes a one-line record (chat-render-approvals.js makeApprovalRecord),
+// and the findings went with the buttons: read while the card was live, gone
+// once the turn ended. They are kept here behind a collapsed expander, whose
+// summary carries the verdict so a RED or AMBER stays visible on the line.
+// Keyed by the ask's id so a live re-render keeps it open
+// (chat-render-open-state.js).
+function appendPublishReviewDetails(rec, preview, key) {
+  if (!rec || !preview || preview.kind !== 'publish-review') return;
+  const status = String(preview.status || 'FAILED');
+  const findings = Array.isArray(preview.findings) ? preview.findings.length : 0;
+  const details = _pr_el('details', 'approval-record-review status-' + status.toLowerCase());
+  if (key) details.dataset.key = key;
+  details.addEventListener('toggle', function () { details.dataset.user = details.open ? 'open' : 'closed'; });
+  const summary = _pr_el('summary', 'approval-record-review-summary');
+  summary.appendChild(_pr_el('span', 'publish-review-chip', status));
+  summary.appendChild(_pr_el('span', '', 'Pre-publish review' + (findings ? ' · ' + findings + ' finding' + (findings === 1 ? '' : 's') : '')));
+  details.appendChild(summary);
+  details.appendChild(makePublishReviewBlock(preview));
+  rec.appendChild(details);
+}
+
 // Decorate a live approval card whose ask carries a publish review.
 function applyPublishReview(card, preview) {
   if (!card || !preview || preview.kind !== 'publish-review') return;

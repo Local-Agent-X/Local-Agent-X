@@ -23,14 +23,19 @@ interface Store {
 	get(sessionId: string): { approvals: Array<Record<string, unknown>> } | null;
 }
 
+type PreserveOpenState = (oldNode: HTMLElement, fresh: HTMLElement) => void;
 let renderApproval: RenderApproval;
+let preserveOpenState: PreserveOpenState;
 let store: Store;
 
 function load() {
 	const g = globalThis as unknown as Record<string, unknown>;
 	g.esc = (s: string) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c] as string);
 	g.makeApprovalCard = (new Function(src("chat-tool-cards.js") + "\nreturn { makeApprovalCard };")() as Record<string, unknown>).makeApprovalCard;
-	g.applyPublishReview = (new Function(src("chat-render-publish-review.js") + "\nreturn { applyPublishReview };")() as Record<string, unknown>).applyPublishReview;
+	const review = new Function(src("chat-render-publish-review.js") + "\nreturn { applyPublishReview, appendPublishReviewDetails };")() as Record<string, unknown>;
+	g.applyPublishReview = review.applyPublishReview;
+	g.appendPublishReviewDetails = review.appendPublishReviewDetails;
+	preserveOpenState = (new Function(src("chat-render-open-state.js") + "\nreturn { preserveOpenState };")() as { preserveOpenState: PreserveOpenState }).preserveOpenState;
 	renderApproval = (new Function(src("chat-render-approvals.js") + "\nreturn { renderApproval };")() as { renderApproval: RenderApproval }).renderApproval;
 	for (const f of ["agentxos-timeline.js", "chat-stream-blocks.js", "chat-stream-reducer.js", "chat-stream-admit.js", "chat-stream-store.js", "chat-stream-finalize.js"]) new Function(src(f))();
 	store = (g.window as { ChatStreamStore: Store }).ChatStreamStore;
@@ -108,5 +113,47 @@ describe("publish review on the approval card", () => {
 		store.startTurn("s-pr");
 		store.applyEvent("s-pr", { type: "approval_requested", approvalId: "apr-9", toolName: "bash", context: "c", argsPreview: "{}", preview: RED_PREVIEW });
 		expect(store.get("s-pr")?.approvals[0].preview).toEqual(RED_PREVIEW);
+	});
+});
+
+// Once answered, or once the turn ends, the card becomes a one-line record.
+// The review's findings must not go with its buttons: the reader saw them
+// while the card was live and has to be able to open them again (2026-12-18).
+describe("publish review on the settled record", () => {
+	const AMBER_PREVIEW = { ...RED_PREVIEW, status: "AMBER", overrideLabel: undefined };
+
+	it("keeps the review behind a collapsed expander whose line says the verdict", () => {
+		const rec = renderApproval({ ...live(AMBER_PREVIEW), status: "approved", resolvedAt: 1 });
+		expect(rec.classList.contains("approval-record")).toBe(true);
+		expect(rec.querySelectorAll("button")).toHaveLength(0);
+		const details = rec.querySelector("details.approval-record-review") as HTMLDetailsElement;
+		expect(details.open).toBe(false);
+		expect(details.querySelector("summary")?.textContent).toBe("AMBERPre-publish review · 2 findings");
+		expect(details.querySelectorAll(".publish-review-finding")).toHaveLength(2);
+		expect(details.querySelector(".publish-review-fix")?.textContent).toBe("Fix: scope to auth.uid()");
+	});
+
+	it("a finalized turn's record still has it", () => {
+		const rec = renderApproval({ ...live(RED_PREVIEW), historical: true });
+		expect(rec.querySelectorAll("details.approval-record-review .publish-review-finding")).toHaveLength(2);
+		expect(rec.querySelector("img")).toBeNull();
+	});
+
+	it("a record without a publish review has no expander", () => {
+		const rec = renderApproval({ ...live(null), status: "denied" });
+		expect(rec.querySelector("details")).toBeNull();
+	});
+
+	it("stays open across a live re-render once the reader opened it", () => {
+		const ap = { ...live(AMBER_PREVIEW), status: "approved" };
+		const oldNode = document.createElement("div");
+		oldNode.appendChild(renderApproval(ap));
+		const opened = oldNode.querySelector("details") as HTMLDetailsElement;
+		opened.open = true;
+		opened.dispatchEvent(new Event("toggle"));
+		const fresh = document.createElement("div");
+		fresh.appendChild(renderApproval(ap));
+		preserveOpenState(oldNode, fresh);
+		expect((fresh.querySelector("details") as HTMLDetailsElement).open).toBe(true);
 	});
 });

@@ -17,9 +17,10 @@ import { join } from "path";
 import { reloadLAXConfig } from "./config";
 import { bringToFront, getMainWindow } from "./window";
 
-// Ctrl+Alt+Space is the Claude app's quick-chat shortcut; this one is free
-// beside it, and one key off Agent X's own show/hide (Ctrl+Shift+Space).
-export const DRIVE_HOTKEY = "CommandOrControl+Alt+Shift+Space";
+// Ctrl+Alt+Space is the Claude app's quick-chat shortcut, and Ctrl+Shift+H is
+// VS Code's Replace in Files; Ctrl+Alt+H (H for Handler) takes neither, and is
+// apart from Agent X's own show/hide (Ctrl+Shift+Space).
+export const DRIVE_HOTKEY = "CommandOrControl+Alt+H";
 const ORB_SIZE = { width: 360, height: 280 };
 
 let orb: BrowserWindow | null = null;

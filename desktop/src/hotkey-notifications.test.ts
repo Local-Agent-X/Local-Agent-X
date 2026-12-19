@@ -37,7 +37,7 @@ vi.mock("./server-process", () => ({ panicAbortServer: () => {} }));
 vi.mock("./control-glow", () => ({ setControlGlow: () => {} }));
 vi.mock("./window", () => ({ bringToFront: () => {} }));
 vi.mock("./drive-orb", () => ({
-  DRIVE_HOTKEY: "CommandOrControl+Alt+Shift+Space",
+  DRIVE_HOTKEY: "CommandOrControl+Alt+H",
   toggleDriveMode: () => {},
   wireDriveOrbIpc: () => {},
 }));
@@ -73,17 +73,17 @@ describe("claiming a global shortcut", () => {
 describe("the app's hotkeys", () => {
   it("claims show/hide, the panic stop and drive mode, with no toast when all are free", () => {
     registerGlobalHotkeys(() => {});
-    expect(mocks.registered).toEqual(["CommandOrControl+Shift+Space", "CommandOrControl+Shift+\\", "CommandOrControl+Alt+Shift+Space"]);
+    expect(mocks.registered).toEqual(["CommandOrControl+Shift+Space", "CommandOrControl+Shift+\\", "CommandOrControl+Alt+H"]);
     expect(mocks.toasts).toEqual([]);
   });
 
   it("names every taken one in a single toast, and still claims the rest", () => {
-    mocks.held.add("CommandOrControl+Alt+Shift+Space");
+    mocks.held.add("CommandOrControl+Alt+H");
     mocks.held.add("CommandOrControl+Shift+\\");
     registerGlobalHotkeys(() => {});
     expect(mocks.registered).toEqual(["CommandOrControl+Shift+Space"]);
     expect(mocks.toasts).toHaveLength(1);
-    expect(mocks.toasts[0].body).toContain("Ctrl+Alt+Shift+Space (Handler mode)");
+    expect(mocks.toasts[0].body).toContain("Ctrl+Alt+H (Handler mode)");
     expect(mocks.toasts[0].body).toContain("Ctrl+Shift+\\ (Panic stop)");
   });
 });

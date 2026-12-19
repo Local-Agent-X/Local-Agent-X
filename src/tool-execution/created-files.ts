@@ -8,17 +8,24 @@
 import { existsSync, lstatSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { workspaceRoot } from "../config.js";
-import { recordAgentFolder, recordTaskArtifact } from "../data-lineage/task-artifacts.js";
+import { markArtifactWritten, recordAgentFolder, recordTaskArtifact } from "../data-lineage/task-artifacts.js";
+import { isExternalIngestingTool } from "../data-lineage/external.js";
 import { shellCommandOf, waitsForShellCommand } from "../tool-registry.js";
 import { statusOf } from "../tools/result-helpers.js";
 import type { ToolResult } from "../types.js";
-import { CREATE_CLASS, createTargetPath, shellCreateTargets, shellMkdirTargets, shellNamedPaths, shellRunDir } from "./create-target-path.js";
+import { CREATE_CLASS, createTargetPath, writtenPaths, shellCreateTargets, shellMkdirTargets, shellNamedPaths, shellRunDir } from "./create-target-path.js";
 import { deleteLine, priorRunsLeave } from "./delete-prefix.js";
 import { cwdOf } from "./internal-args.js";
 
 export interface PendingCreates {
   /** A create-class call's output path, absent before execute. */
   target: string | null;
+  /** The tool saves what it fetched as it came (http_request's save_to): the
+   *  file is a download, not the agent's writing (policy row `externalContent`). */
+  fetched: boolean;
+  /** Files the call writes or edits that existed before it: if one was a
+   *  download, the agent's change makes it the agent's own. */
+  changed: string[];
   /** A shell command's own write targets, absent before it ran. */
   shell: string[];
   /** The folders its `mkdir`s and its other operands name, absent before it ran. */
@@ -46,13 +53,17 @@ function listRunDir(dir: string): PendingCreates["runDir"] {
 }
 
 export function statCreateTargets(toolName: string, args: Record<string, unknown>, sessionId: string | undefined): PendingCreates {
-  const pending: PendingCreates = { target: null, shell: [], folders: [], runDir: null, line: null };
+  const pending: PendingCreates = { target: null, fetched: false, changed: [], shell: [], folders: [], runDir: null, line: null };
   if (!sessionId) return pending;
   if (CREATE_CLASS.has(toolName)) {
     try {
       const target = createTargetPath(toolName, args);
       if (target && !existsSync(target)) pending.target = target;
+      pending.fetched = isExternalIngestingTool(toolName);
     } catch { /* lineage is best-effort — never block the call */ }
+  }
+  if (!pending.fetched) {
+    try { pending.changed = writtenPaths(toolName, args).filter((p) => existsSync(p)); } catch { /* lineage is best-effort */ }
   }
   const command = waitsForShellCommand(toolName) ? shellCommandOf(toolName, args) : undefined;
   if (command) {
@@ -119,7 +130,10 @@ function ownOutputUntil(line: PendingCreates["line"], folder: string, endedMs: n
 export function enrollCreatedFiles(sessionId: string | undefined, pending: PendingCreates, result: ToolResult): void {
   if (!sessionId || statusOf(result) !== "ok") return;
   if (pending.target) {
-    try { recordTaskArtifact(sessionId, pending.target); } catch { /* lineage is best-effort */ }
+    try { recordTaskArtifact(sessionId, pending.target, pending.fetched ? "fetched" : "written"); } catch { /* lineage is best-effort */ }
+  }
+  for (const p of pending.changed) {
+    try { markArtifactWritten(sessionId, p); } catch { /* lineage is best-effort */ }
   }
   // Absent before the command and a regular file after it: the command made it.
   for (const p of pending.shell) {

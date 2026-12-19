@@ -88,7 +88,7 @@ import { getRuntimeConfig } from "../config.js";
 import { readOp } from "../ops/op-store.js";
 import { getSessionForOp } from "../ops/session-bridge.js";
 import { hasExternalIngestion } from "../data-lineage/external.js";
-import { listTaskArtifacts } from "../data-lineage/task-artifacts.js";
+import { listWrittenTaskArtifacts } from "../data-lineage/task-artifacts.js";
 import {
 	VERIFICATION_OP_TYPE,
 	armVerificationDebounce,
@@ -183,9 +183,12 @@ export function deliverablesToCheck(op: Op, sessionId: string | undefined, opts:
 		logger.debug(`[verify] skip ${op.id}: session ${sessionId} ingested no external content`);
 		return null;
 	}
-	const deliverables = listTaskArtifacts(sessionId).filter(isDeliverablePath);
+	// Only what the agent wrote: a download it has not edited holds the source's
+	// own figures, which can only match the source (a 900-row lottery CSV saved
+	// with http_request was checked 166 times, 2026-12-15).
+	const deliverables = listWrittenTaskArtifacts(sessionId).filter(isDeliverablePath);
 	if (deliverables.length === 0) {
-		logger.debug(`[verify] skip ${op.id}: no deliverable-extension artifacts in session ${sessionId}`);
+		logger.debug(`[verify] skip ${op.id}: no deliverable the agent wrote in session ${sessionId}`);
 		return null;
 	}
 	if (!getRuntimeConfig().verifyDeliverables) {

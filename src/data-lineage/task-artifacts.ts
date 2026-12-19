@@ -43,6 +43,14 @@ import { realpathDeep } from "../workspace/paths.js";
 
 /** sessionId → realpathDeep-canonical absolute paths the agent created. */
 const sessionArtifacts = new Map<string, Set<string>>();
+/** sessionId → the artifacts whose bytes a fetching tool saved as they came
+ *  (a download): the agent made the file, not what is in it. An edit of one
+ *  by the agent makes it written (markArtifactWritten). */
+const sessionFetched = new Map<string, Set<string>>();
+
+/** How an artifact's contents came to be: written by the agent, or saved as
+ *  fetched from off the machine (a download). */
+export type ArtifactOrigin = "written" | "fetched";
 
 /** Canonicalize one spelling of a path for membership identity. realpathDeep
  *  resolves every existing symlink segment and passes non-existent tails
@@ -77,14 +85,29 @@ const sameFile = (a: { dev: bigint; ino: bigint }, b: { dev: bigint; ino: bigint
  *  successful create-class tool call. Caller passes the resolved absolute
  *  target; canonicalized again here so membership never depends on which
  *  spelling the recording site held. */
-export function recordTaskArtifact(sessionId: string, realpath: string): void {
+export function recordTaskArtifact(sessionId: string, realpath: string, origin: ArtifactOrigin = "written"): void {
 	if (!sessionId || !realpath) return;
 	let set = sessionArtifacts.get(sessionId);
 	if (!set) {
 		set = new Set();
 		sessionArtifacts.set(sessionId, set);
 	}
-	set.add(canonical(realpath));
+	const path = canonical(realpath);
+	set.add(path);
+	if (origin === "fetched") {
+		let fetched = sessionFetched.get(sessionId);
+		if (!fetched) sessionFetched.set(sessionId, fetched = new Set());
+		fetched.add(path);
+	} else {
+		sessionFetched.get(sessionId)?.delete(path);
+	}
+}
+
+/** The agent wrote into or edited `path`: if it was a download of this
+ *  session's, what it holds now is the agent's own work. */
+export function markArtifactWritten(sessionId: string, path: string): void {
+	if (!sessionId || !path) return;
+	sessionFetched.get(sessionId)?.delete(canonical(path));
 }
 
 /** Did this session's agent create this file? The query path is realpath-
@@ -126,13 +149,15 @@ export function unrecordTaskArtifact(sessionId: string, path: string): void {
 	const set = sessionArtifacts.get(sessionId);
 	if (!set || set.size === 0) return;
 	const query = canonical(path);
-	if (set.delete(query)) return;
+	const fetched = sessionFetched.get(sessionId);
+	if (set.delete(query)) { fetched?.delete(query); return; }
 	const q = fileId(query);
 	if (!q) return; // gone from disk and not stored under this spelling — nothing to drop
 	for (const stored of set) {
 		const s = fileId(stored); // null: stored artifact since deleted/moved — skip
 		if (s && sameFile(s, q)) {
 			set.delete(stored);
+			fetched?.delete(stored);
 			return;
 		}
 	}
@@ -187,11 +212,20 @@ export function listTaskArtifacts(sessionId: string): string[] {
 	return [...(sessionArtifacts.get(sessionId) ?? [])];
 }
 
+/** The artifacts whose contents the agent wrote: every one but a download it
+ *  has not edited. What a figures check holds against a source, since a file
+ *  saved as it came can only match where it came from. */
+export function listWrittenTaskArtifacts(sessionId: string): string[] {
+	const fetched = sessionFetched.get(sessionId);
+	return listTaskArtifacts(sessionId).filter((p) => !fetched?.has(p));
+}
+
 /** Clear the session's registry — test hook, the silent counterpart of
  *  clearExternalIngestion. No production caller: artifacts live exactly as
  *  long as the session. */
 export function clearTaskArtifacts(sessionId: string): void {
 	sessionArtifacts.delete(sessionId);
+	sessionFetched.delete(sessionId);
 	sessionFolders.delete(sessionId);
 }
 
@@ -218,11 +252,18 @@ export function propagateTaskArtifacts(childSessionId: string, parentSessionId: 
 		target = new Set();
 		sessionArtifacts.set(parentSessionId, target);
 	}
+	const fetchedFrom = sessionFetched.get(childSessionId);
 	let added = 0;
 	for (const p of from) {
 		if (!target.has(p)) {
 			target.add(p);
 			added++;
+			// A download stays one in the parent; a file the parent already has stays as it has it.
+			if (fetchedFrom?.has(p)) {
+				let into = sessionFetched.get(parentSessionId);
+				if (!into) sessionFetched.set(parentSessionId, into = new Set());
+				into.add(p);
+			}
 		}
 	}
 	return added;

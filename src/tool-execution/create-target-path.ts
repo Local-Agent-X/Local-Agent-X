@@ -54,6 +54,21 @@ export function createTargetPath(toolName: string, args: Record<string, unknown>
   try { return resolveAgentPath(raw, sessionId); } catch { return null; }
 }
 
+// Every existing file a call's own path specs say it writes or edits, resolved
+// as the tool resolves them: what the agent changed in place, by its own hand.
+// The office families' specs are action-scoped, so a read action names none.
+export function writtenPaths(toolName: string, args: Record<string, unknown>): string[] {
+  const sessionId = sessionIdOf(args);
+  const out: string[] = [];
+  for (const spec of pathSpecsForCall(toolName, args)) {
+    if (spec.action !== "write" && spec.action !== "edit") continue;
+    for (const raw of declaredPaths(args, spec) ?? []) {
+      try { out.push(resolveAgentPath(raw, sessionId)); } catch { /* unresolvable: nothing written there */ }
+    }
+  }
+  return out;
+}
+
 // Only writes that TRUNCATE: what the file holds afterwards is this command's
 // output. An append (`>>`) or a `touch` keeps whatever an earlier step of the
 // line put at that path, which may be the user's bytes.

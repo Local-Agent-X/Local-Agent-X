@@ -285,8 +285,10 @@ export const computerTool: ToolDefinition = collapseFamily({
     "Control the real mouse and keyboard to operate ANY app on the user's desktop (their browser, native " +
     "apps, the OS itself) — not just the in-app browser. Workflow: screen_capture to SEE the screen, then " +
     "move/click/type/press to ACT, then screen_capture again to verify. Coordinates are absolute pixels across " +
-    "the whole virtual desktop — call action:'screen_size' FIRST to get the real dimensions, per-monitor layout, " +
-    "and center; NEVER assume 1920x1080 (Retina/scaled displays differ, and guessing lands the cursor wrong). " +
+    "the whole virtual desktop — before giving absolute desktop pixels, call action:'screen_size' to get the real " +
+    "dimensions, per-monitor layout, and center; NEVER assume 1920x1080 (Retina/scaled displays differ, and guessing " +
+    "lands the cursor wrong). Opening an app, typing, pressing keys, control:'<name>' and space:'screenshot' need no " +
+    "screen_size. " +
     "MULTI-MONITOR: a second monitor is offset (often NEGATIVE x/y) from the primary; add that monitor's top-left " +
     "offset (from screen_size) to what you see in its screenshot before moving/clicking. " +
     "To open an app use action:'open_app' (it switches to the app if it is already open), to go to an open " +

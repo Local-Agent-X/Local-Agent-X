@@ -20,7 +20,7 @@ import {
   type CodexStreamEvent,
   type CodexStreamYield,
 } from "./types.js";
-import { buildHeaders, buildRequestBody, codexServiceTier } from "./request.js";
+import { buildHeaders, buildRequestBody } from "./request.js";
 import type { SearchLane } from "../providers/provider-web-search.js";
 import { fetchCodexOnce } from "./fetch-once.js";
 import {
@@ -59,6 +59,9 @@ export async function* streamCodexResponse(params: {
   /** See BuildBodyInput. */
   searchLane?: SearchLane;
   reasoning?: boolean;
+  /** OpenAI's faster serving tier, which draws more of the plan's usage
+   *  (drive-mode/index.ts driveServiceTier). Unset: the plan's standard tier. */
+  serviceTier?: "priority";
 }): AsyncGenerator<CodexStreamYield> {
   const headers = params.endpoint?.headers ?? buildHeaders(params.token, params.sessionId);
   const body = buildRequestBody({
@@ -74,8 +77,7 @@ export async function* streamCodexResponse(params: {
   });
 
   // The tier is the ChatGPT plan's; another Responses API (xAI's) is not sent it.
-  const tier = params.endpoint ? undefined : codexServiceTier();
-  if (tier) body.service_tier = tier;
+  if (params.serviceTier && !params.endpoint) body.service_tier = params.serviceTier;
 
   const res = await fetchCodexOnce({
     url: params.endpoint?.url ?? CODEX_URL,

@@ -21,6 +21,7 @@
  */
 import type { PromptSection } from "../context/system-prompt-builder.js";
 import { capEffort, type ReasoningEffort } from "../providers/reasoning-effort.js";
+import type { ProviderId } from "../providers/provider-ids.js";
 import { isDriveTurn } from "./turn-surface.js";
 
 export { DRIVE_SESSION_PREFIX, isDriveSession } from "./turn-surface.js";
@@ -66,6 +67,32 @@ export function driveKeepsSection(sessionId: string | undefined): ((section: Pic
 /** A drive turn's thinking depth: the chat's own, at most low. */
 export function driveEffort(sessionId: string | undefined, effort: ReasoningEffort): ReasoningEffort {
   return isDriveTurn(sessionId) ? capEffort(effort, "low") : effort;
+}
+
+/**
+ * The serving tier a drive turn asks each provider for. Measured 2026-12-19
+ * (four desktop tasks, three runs each, low effort): every GPT model on the
+ * ChatGPT plan waited 2-3 s for its first token on the standard tier, against
+ * ~1 s for Claude and Grok, and OpenAI's priority tier cut a task by about a
+ * quarter (gpt-6.2-sol 18.1 s to 13.6 s). Priority draws more of the plan's
+ * usage; the owner chose it for Handler mode only (2026-12-19).
+ */
+const DRIVE_TIER: Record<ProviderId, { tier?: "priority"; why: string }> = {
+  codex: { tier: "priority", why: "measured: a quarter off each task; the owner's call for Handler mode" },
+  openai: { why: "an API key pays per token, and priority costs more per token: the owner's call was for the ChatGPT plan's usage only" },
+  xai: { why: "Grok 4.7 already answers in ~1 s (measured 2026-12-19)" },
+  anthropic: { why: "Claude already answers in ~1 s (measured 2026-12-19)" },
+  "anthropic-api": { why: "Claude already answers in ~1 s (measured 2026-12-19)" },
+  gemini: { why: "not measured in Handler mode" },
+  local: { why: "a model on this machine has no serving tier" },
+  "ollama-cloud": { why: "not measured in Handler mode" },
+  cerebras: { why: "not measured in Handler mode" },
+  custom: { why: "an endpoint LAX does not know the tiers of" },
+};
+
+/** The serving tier a turn asks `provider` for: a drive turn's, or none. */
+export function driveServiceTier(sessionId: string | undefined, provider: ProviderId): "priority" | undefined {
+  return isDriveTurn(sessionId) ? DRIVE_TIER[provider].tier : undefined;
 }
 
 /** Seeing a window by its controls: Windows and the Mac (tools/ui-automation.ts). */

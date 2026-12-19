@@ -5,7 +5,7 @@
  * long-standing "medium" default (high timed out, low emptied ~40% of turns).
  */
 import { describe, expect, it } from "vitest";
-import { buildHeaders, buildRequestBody, codexServiceTier, promptCacheKey } from "./request.js";
+import { buildHeaders, buildRequestBody, promptCacheKey } from "./request.js";
 
 const BASE = {
   model: "gpt-5.6-sol",
@@ -54,13 +54,3 @@ describe("the conversation's cache key", () => {
     expect(buildHeaders("t").session_id).toBeUndefined();
   });
 });
-
-describe("the ChatGPT plan's serving tier", () => {
-  it("sends none unless LAX_CODEX_SERVICE_TIER names one OpenAI serves", () => {
-    expect(codexServiceTier({})).toBeUndefined();
-    expect(codexServiceTier({ LAX_CODEX_SERVICE_TIER: "priority" })).toBe("priority");
-    expect(codexServiceTier({ LAX_CODEX_SERVICE_TIER: " Priority " })).toBe("priority");
-    expect(codexServiceTier({ LAX_CODEX_SERVICE_TIER: "turbo" })).toBeUndefined();
-  });
-});
-

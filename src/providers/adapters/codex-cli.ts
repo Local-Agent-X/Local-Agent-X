@@ -19,6 +19,7 @@ import { toCodexTools } from "../shared/tool-shape.js";
 import { clampNoneForCloud } from "../reasoning-effort.js";
 import { providerErrorFieldsOf } from "../../provider-error.js";
 import { PROVIDER_SEARCH_TOOL } from "../provider-web-search.js";
+import { driveServiceTier } from "../../drive-mode/index.js";
 
 export class CodexCliAdapter extends BaseAdapter {
   readonly name = "codex-cli";
@@ -41,6 +42,7 @@ export class CodexCliAdapter extends BaseAdapter {
         sessionId: req.sessionId,
         toolChoice: req.toolChoice,
         signal: req.signal,
+        serviceTier: driveServiceTier(req.sessionId, "codex"),
       });
     } catch (e) {
       yield { type: "error", message: (e as Error).message || "Codex stream error" };

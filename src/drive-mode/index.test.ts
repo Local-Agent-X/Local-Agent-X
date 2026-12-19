@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { DRIVE_MODE_BRIEF, driveEffort, driveModeBrief, driveModeSection, driveToolNamesFor, isDriveSession } from "./index.js";
+import { DRIVE_MODE_BRIEF, driveEffort, driveServiceTier, driveModeBrief, driveModeSection, driveToolNamesFor, isDriveSession } from "./index.js";
 import { createSystemPromptBuilder } from "../context/system-prompt-builder.js";
+import { PROVIDER_IDS } from "../providers/provider-ids.js";
 
 describe("a drive chat", () => {
   it("is known by its id", () => {
@@ -20,6 +21,13 @@ describe("a drive chat", () => {
     expect(driveEffort("drive-1", "high")).toBe("low");
     expect(driveEffort("drive-1", "minimal")).toBe("minimal");
     expect(driveEffort("default", "high")).toBe("high");
+  });
+
+  it("asks GPT on the ChatGPT plan for the priority tier; no other provider, and no other chat", () => {
+    expect(driveServiceTier("drive-1", "codex")).toBe("priority");
+    for (const provider of PROVIDER_IDS.filter((p) => p !== "codex")) expect(driveServiceTier("drive-1", provider)).toBeUndefined();
+    expect(driveServiceTier("chat-1", "codex")).toBeUndefined();
+    expect(driveServiceTier(undefined, "codex")).toBeUndefined();
   });
 
   it("carries only the sections no budget may shed, without the recall reflex", async () => {

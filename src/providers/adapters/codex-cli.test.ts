@@ -8,8 +8,9 @@ import { describe, it, expect, vi } from "vitest";
 import type { CodexStreamYield } from "../../codex-client/types.js";
 
 const yields: { current: CodexStreamYield[] } = { current: [] };
+const sent: Array<Record<string, unknown>> = [];
 vi.mock("../../codex-client/index.js", () => ({
-  async *streamCodexResponse() { for (const y of yields.current) yield y; },
+  async *streamCodexResponse(params: Record<string, unknown>) { sent.push(params); for (const y of yields.current) yield y; },
 }));
 
 import { CodexCliAdapter } from "./codex-cli.js";
@@ -37,3 +38,19 @@ describe("CodexCliAdapter done stop reason", () => {
     expect(await doneStop(undefined)).toBe(STREAM_CLOSED_STOP);
   });
 });
+
+describe("CodexCliAdapter serving tier", () => {
+  async function tierFor(sessionId: string): Promise<unknown> {
+    yields.current = [{ type: "done", usage: { inputTokens: 1, outputTokens: 1 }, reasoning: [] }];
+    sent.length = 0;
+    const req = { apiKey: "k", model: "m", messages: [], systemPrompt: "s", tools: [], sessionId } as unknown as ProviderRequest;
+    for await (const _ of new CodexCliAdapter().stream(req)) { /* drain */ }
+    return sent[0]?.serviceTier;
+  }
+
+  it("a Handler mode turn asks for the priority tier; any other chat for none", async () => {
+    expect(await tierFor("drive-1")).toBe("priority");
+    expect(await tierFor("chat-1")).toBeUndefined();
+  });
+});
+

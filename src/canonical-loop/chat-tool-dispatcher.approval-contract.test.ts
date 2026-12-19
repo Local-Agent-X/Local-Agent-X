@@ -178,18 +178,18 @@ describe("canonical dispatcher approval contract", () => {
       expect(action.approved).toBe(true);
       expect(action.grantId?.startsWith(COMMAND_GRANT_PREFIX)).toBe(true);
       expect(await ask("secret")).toEqual({ approved: false, reason: "refused-in-command" });
-      expect(await ask("override")).toEqual({ approved: false, reason: "refused-in-command" });
       expect(executions).toEqual(["allow", "confirm"]);
       expect(approvalEvents(events)).toEqual([]);
       expect(getApprovalManager().pendingCount()).toBe(pendingBefore);
       expect(readOp(opId)?.canonical?.pendingApproval).toBeUndefined();
       expect(listInbox()).toEqual(inboxBefore);
-      // Money still asks: the order click's card goes up as before.
-      const money = ask("money");
+      // Money and a red review's override still ask: their cards go up with
+      // the mode left on.
+      const asked = [ask("money"), ask("override")];
       await new Promise((resolve) => setTimeout(resolve, 10));
-      expect(approvalEvents(events).map((event) => event.type)).toEqual(["approval_requested"]);
+      expect(approvalEvents(events).map((event) => event.type)).toEqual(["approval_requested", "approval_requested"]);
       getApprovalManager().clearSession(sessionId);
-      expect((await money).approved).toBe(false);
+      for (const card of asked) expect((await card).approved).toBe(false);
     } finally {
       saveProfileName(previous, previous === AGENT_IN_COMMAND);
     }

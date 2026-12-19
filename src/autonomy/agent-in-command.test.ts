@@ -60,10 +60,10 @@ function ctx(name: string, args: Record<string, unknown>, callContext: CallConte
 const parked = () => inboxStore().list().filter((i) => i.kind === "approval");
 
 describe("what the mode answers", () => {
-  it("answers an action and a vault secret's use yes, refuses a secret going out and a red review's override, and leaves money to ask", () => {
+  it("answers an action and a vault secret's use yes, refuses a secret going out, and leaves money and a red review's override to ask", () => {
     const work = { operationId: op("op_owner"), callContext: "cron" as const };
     const answers = (["action", "vault-secret", "secret", "override", "money"] as Consent[]).map((c) => commandAnswer(c, work));
-    expect(answers).toEqual(["run", "run", "refuse", "refuse", null]);
+    expect(answers).toEqual(["run", "run", "refuse", null, null]);
   });
 
   it("is off for work someone else started and when the mode is off", () => {

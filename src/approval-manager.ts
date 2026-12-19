@@ -92,8 +92,8 @@ function cardContext(opts: { sessionId: string; opId?: string; context: string }
  *                Superseded NEVER seeds the suppression map — a fresh card
  *                after re-reading the reply is the designed flow.
  *   refused-in-command — Agent in Command refuses this card without asking
- *                (a stored secret, a red publish review's override:
- *                autonomy/agent-in-command.ts). Nobody was asked.
+ *                (a secret going out: autonomy/agent-in-command.ts).
+ *                Nobody was asked.
  */
 export type ApprovalDenyReason = "declined" | "timeout" | "superseded" | "refused-in-command";
 

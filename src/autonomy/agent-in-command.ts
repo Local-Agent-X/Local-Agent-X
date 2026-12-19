@@ -17,7 +17,11 @@
  *             was refused as a "secret" (2026-12-09), and the owner ruled
  *             guesses run as bypass mode would.
  *   money     still asks: the order click's card, or the inbox for a job
- *   override  refused: the yes that would ship past a red publish review
+ *   override  still asks: the yes that would ship past a red publish review,
+ *             or a publish nobody could review. The review still stops the
+ *             agent; the owner decides on its card without leaving the mode
+ *             (Peter, 2026-12-18: refusing it told him to turn the mode off
+ *             to get that card).
  *
  * It covers the owner's own work only: a turn they or the app started in
  * their chat, and a job or worker whose lineage no one else started
@@ -88,7 +92,7 @@ export function commandedTurn(ref: Pick<WorkRef, "sessionId" | "callContext">): 
  * (the mode is off for this work, or the card asks as it always did).
  */
 export function commandAnswer(consent: Consent, ref: WorkRef): "run" | "refuse" | null {
-  if (consent === "money" || !inCommand(ref)) return null;
+  if (consent === "money" || consent === "override" || !inCommand(ref)) return null;
   return consent === "action" || consent === "vault-secret" ? "run" : "refuse";
 }
 

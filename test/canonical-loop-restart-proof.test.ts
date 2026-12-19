@@ -1,7 +1,7 @@
 import { spawn } from "node:child_process";
 import { mkdtempSync, rmSync } from "node:fs";
 import { createServer } from "node:net";
-import { tmpdir } from "node:os";
+import { availableParallelism, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it, vi, type TestContext } from "vitest";
@@ -11,7 +11,12 @@ import { describe, expect, it, vi, type TestContext } from "vitest";
 // worker.ts), so the global 15s testTimeout would clip an otherwise-
 // succeeding run before the child even gets to report. See that fixture's
 // comment for the measured CI-vs-local speed evidence behind these numbers.
-vi.setConfig({ testTimeout: 40_000 });
+// How many cases run at once is sized to the machine: each child cold-starts
+// AriKernel and the canonical loop, so five at once on a 4-core CI runner
+// starved the recovery worker past the fixture's 15s deadline
+// ("state=queued"), and five at once failed one case even on a 24-core box.
+// Eight cores per case; one at a time on a small runner.
+vi.setConfig({ testTimeout: 40_000, maxConcurrency: Math.max(1, Math.min(5, Math.floor(availableParallelism() / 8))) });
 
 const fixture = join(dirname(fileURLToPath(import.meta.url)), "fixtures", "canonical-loop-restart-worker.ts");
 
@@ -32,7 +37,8 @@ function freePort(): Promise<number> {
 }
 
 /** Each case gets its own data dir, ledger and port, so cases run side by
- *  side: one at a time, the 14 cases' 28 children were seven minutes. The
+ *  side where the cores allow: one at a time, the 14 cases' 28 children were
+ *  seven minutes. The
  *  cleanup is the test's own (its context): under describe.concurrent the
  *  global onTestFinished attaches to whichever case is current. */
 async function restartCase({ onTestFinished }: TestContext): Promise<Run> {

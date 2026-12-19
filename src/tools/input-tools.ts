@@ -23,7 +23,7 @@ import { aimed, controlsTool } from "./computer-controls.js";
 import { zoomTool } from "./computer-zoom.js";
 import {
   clickMouse, dragMouse, getMousePosition, getScreenGeometry, moveMouse, pressKeys, scroll, typeText,
-  InputAbortError, InputPermissionError, InputUnsupportedError,
+  InputAbortError, InputPermissionError, InputUnsupportedError, USER_SPOKE,
   type MouseButton,
 } from "./input-driver.js";
 
@@ -43,7 +43,7 @@ function asButton(v: unknown): MouseButton {
 // Map driver errors to the right ToolResult shape. A missing OS permission or
 // unsupported platform is `blocked` (retrying the same call WILL fail — the
 // model should surface it / pivot), not a plain error.
-function fail(e: unknown): ToolResult {
+function fail(e: unknown, signal?: AbortSignal): ToolResult {
   if (e instanceof InputPermissionError) {
     return {
       content: e.message,
@@ -61,7 +61,9 @@ function fail(e: unknown): ToolResult {
     };
   }
   if (e instanceof InputAbortError) {
-    return { content: "Input action stopped.", isError: true };
+    return signal?.reason === USER_SPOKE
+      ? { content: "Stopped partway: the user spoke while this action ran. Check the screen if it matters, and do what they said.", isError: true }
+      : { content: "Input action stopped.", isError: true };
   }
   return { content: `Computer action failed: ${(e as Error).message}`, isError: true };
 }
@@ -71,7 +73,7 @@ function guarded(tool: ToolDefinition): ToolDefinition {
   return {
     ...tool,
     async execute(args, signal) {
-      try { return await tool.execute(args, signal); } catch (e) { return fail(e); }
+      try { return await tool.execute(args, signal); } catch (e) { return fail(e, signal); }
     },
   };
 }
@@ -100,7 +102,7 @@ const moveTool: ToolDefinition = {
       const x = Number(args.x), y = Number(args.y);
       await withControlGlow(() => moveMouse(x, y, signal, glides(args)));
       return { content: `Moved cursor to (${x}, ${y}).` };
-    } catch (e) { return fail(e); }
+    } catch (e) { return fail(e, signal); }
   },
 };
 
@@ -128,7 +130,7 @@ const clickTool: ToolDefinition = {
       await withControlGlow(() => clickMouse({ x, y, button, double, glide: glides(args) }, signal));
       const at = x != null && y != null ? ` at (${x}, ${y})` : "";
       return { content: `${double ? "Double-" : ""}${button}-clicked${at}.` };
-    } catch (e) { return fail(e); }
+    } catch (e) { return fail(e, signal); }
   },
 };
 
@@ -154,7 +156,7 @@ const dragTool: ToolDefinition = {
       const to = { x: Number(args.to_x), y: Number(args.to_y) };
       await withControlGlow(() => dragMouse(from, to, asButton(args.button), signal));
       return { content: `Dragged from (${from.x}, ${from.y}) to (${to.x}, ${to.y}).` };
-    } catch (e) { return fail(e); }
+    } catch (e) { return fail(e, signal); }
   },
 };
 
@@ -175,7 +177,7 @@ const typeTool: ToolDefinition = {
       const text = String(args.text ?? "");
       await withControlGlow(() => typeText(text, signal));
       return { content: `Typed ${text.length} character${text.length === 1 ? "" : "s"}.` };
-    } catch (e) { return fail(e); }
+    } catch (e) { return fail(e, signal); }
   },
 };
 
@@ -200,7 +202,7 @@ const pressTool: ToolDefinition = {
       if (keys.length === 0) return { content: "No keys given to press.", isError: true };
       await withControlGlow(() => pressKeys(keys, signal));
       return { content: `Pressed ${keys.join("+")}.` };
-    } catch (e) { return fail(e); }
+    } catch (e) { return fail(e, signal); }
   },
 };
 
@@ -230,7 +232,7 @@ const scrollTool: ToolDefinition = {
         await scroll(dx, dy, signal);
       });
       return { content: `Scrolled ${dy !== 0 ? `${Math.abs(dy)} ${dy > 0 ? "down" : "up"}` : ""}${dx !== 0 && dy !== 0 ? ", " : ""}${dx !== 0 ? `${Math.abs(dx)} ${dx > 0 ? "right" : "left"}` : ""}.` };
-    } catch (e) { return fail(e); }
+    } catch (e) { return fail(e, signal); }
   },
 };
 

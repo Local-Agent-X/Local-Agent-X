@@ -39,6 +39,10 @@ async function nut(): Promise<typeof import("@nut-tree-fork/nut-js")> {
   return mod;
 }
 
+/** The abort reason when the user's own words stopped an action
+ *  (drive-mode/barge-in.ts), not a stop of the turn. */
+export const USER_SPOKE = "user-spoke";
+
 export class InputAbortError extends Error {
   constructor() { super("Input action aborted by stop request."); this.name = "InputAbortError"; }
 }

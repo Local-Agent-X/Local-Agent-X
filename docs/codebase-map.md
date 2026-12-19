@@ -13,7 +13,7 @@ code lines (comments and blank lines are free; tiers, not raw counts, so trivial
 *Oversized*: non-test files over 350 code lines and functions (`file#function`) over 100 of
 their own — the source-hygiene caps; each is held at its size in `.code-size-ratchet`.
 
-**Totals:** 85 top-level dirs · 85 live · 0 with no live importer · 2581 non-test source files · 49 oversized · 314 nearing the size cap.
+**Totals:** 85 top-level dirs · 85 live · 0 with no live importer · 2582 non-test source files · 49 oversized · 314 nearing the size cap.
 
 ## Live directories (by how wired-in they are)
 
@@ -21,9 +21,9 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 |---|--:|--:|:--:|--:|
 | `src/ops/` | 241 | 37 | XL | 1 |
 | `src/security/` | 209 | 72 | XL | 2 |
-| `src/tools/` | 197 | 299 | XL | 5 |
+| `src/tools/` | 198 | 299 | XL | 5 |
 | `src/session/` | 173 | 22 | L |  |
-| `src/tool-execution/` | 145 | 99 | XL | 2 |
+| `src/tool-execution/` | 146 | 99 | XL | 2 |
 | `src/canonical-loop/` | 110 | 335 | XL | 6 |
 | `src/workspace/` | 109 | 4 | M |  |
 | `src/util/` | 103 | 5 | S |  |
@@ -64,8 +64,8 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/anthropic-client/` | 16 | 25 | L | 1 |
 | `src/app-renderer/` | 16 | 7 | M | 1 |
 | `src/auto-build/` | 15 | 110 | XL |  |
+| `src/agent-loop/` | 14 | 1 | S |  |
 | `src/sync/` | 14 | 30 | L |  |
-| `src/agent-loop/` | 13 | 1 | S |  |
 | `src/app-scaffold/` | 12 | 7 | M |  |
 | `src/ari-kernel/` | 12 | 12 | M |  |
 | `src/whatsapp-bridge/` | 12 | 9 | M | 1 |
@@ -77,9 +77,9 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/android/` | 9 | 8 | M |  |
 | `src/bridge-voice/` | 9 | 6 | M |  |
 | `src/conversation/` | 9 | 5 | M |  |
+| `src/drive-mode/` | 9 | 5 | S |  |
 | `src/screen-stream/` | 9 | 14 | L |  |
 | `src/autopilot/` | 8 | 14 | L | 1 |
-| `src/drive-mode/` | 8 | 4 | S |  |
 | `src/telegram-bridge/` | 8 | 6 | M |  |
 | `src/holdout/` | 7 | 3 | S |  |
 | `src/publish-review/` | 7 | 10 | M |  |

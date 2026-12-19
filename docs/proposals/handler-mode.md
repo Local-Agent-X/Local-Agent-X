@@ -37,10 +37,14 @@ in length, wrapped as external content.
 
 ## 3. Barge-in
 
-"Stop" or "no, the other one" said while it speaks or acts cuts the speech
-and the step at once. The orb already listens while it talks; the server
-needs a stop that lands mid-action (the input driver's abort signal) and a
-correction that redirects the running turn.
+**Done (2026-12-18).** "Stop" or "no, the other one" said while it acts
+lands at once. "Stop" already stopped the turn (the orb's stop command), and
+a reply still being written was already cut by any words (each adapter's
+stream, `cutOffByUser`). What was missing were the actions already asked
+for: now a drive turn's batch runs under a signal the user's words also fire
+(`src/drive-mode/barge-in.ts`), so the action under way stops and says the
+user spoke, and the rest are answered as not done. The orb shows replies
+and does not speak them, so there is no speech to cut.
 
 ## 4. The Mac catches up
 

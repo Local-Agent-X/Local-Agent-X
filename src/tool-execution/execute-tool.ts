@@ -22,6 +22,7 @@ import { announcePublishReview, attachPublishReviewNote, rememberPublishFollowUp
 import { auditPhase } from "./audit-tool-call.js";
 import { hasCapability, pathSpecsForCall } from "../tool-registry.js";
 import { createLogger } from "../logger.js";
+import { bargeIn, notDoneResults } from "../drive-mode/barge-in.js";
 import {
   heapRefusalResult, isHeapGuardExempt, maxParallelToolBatch, newHeapGuardTurn, sampleHeapPressure, shouldRefuseToolCall,
   type HeapGuardTurn, type HeapPressure,
@@ -193,6 +194,9 @@ export async function executeToolCalls(
   const noticed = await preauthorizeUnnamedDeletes({ toolCalls, toolMap, priorMessages, modelId, callContext, sessionId, operationId, onEvent });
   const turn = newHeapGuardTurn();
   const width = maxParallelToolBatch();
+  // A Handler mode turn's batch stops when the user speaks (drive-mode/barge-in.ts).
+  const barge = bargeIn(sessionId, signal);
+  signal = barge.signal;
 
   // Run one (sub-)batch concurrently under a single heap sample. Results come
   // back in `calls` order (Promise.all), so pushing each sub-batch's flattened
@@ -206,39 +210,45 @@ export async function executeToolCalls(
   };
 
   let i = 0;
-  while (i < toolCalls.length) {
-    if (signal?.aborted) break;
-    const tc = toolCalls[i];
-    const tool = toolMap.get(tc.name);
+  try {
+    while (i < toolCalls.length) {
+      if (barge.heard()) { results.push(...notDoneResults(toolCalls.slice(i))); break; }
+      if (signal?.aborted) break;
+      const tc = toolCalls[i];
+      const tool = toolMap.get(tc.name);
 
-    if (isParallelSafe(tool)) {
-      const batch: typeof toolCalls = [tc];
-      while (i + 1 < toolCalls.length) {
-        const next = toolCalls[i + 1];
-        // Stop the batch at a parallel-unsafe tool, OR at one that would put the
-        // egress class and the sensitive-read/path class in the same concurrent
-        // Promise.all (R4-09). The next tool still runs — just in the next
-        // (sequential) batch, after this one's reads have completed and tainted.
-        if (isParallelSafe(toolMap.get(next.name)) && isBatchCompatible(next.name, batch)) {
-          batch.push(next);
-          i++;
-        } else break;
+      if (isParallelSafe(tool)) {
+        const batch: typeof toolCalls = [tc];
+        while (i + 1 < toolCalls.length) {
+          const next = toolCalls[i + 1];
+          // Stop the batch at a parallel-unsafe tool, OR at one that would put the
+          // egress class and the sensitive-read/path class in the same concurrent
+          // Promise.all (R4-09). The next tool still runs — just in the next
+          // (sequential) batch, after this one's reads have completed and tainted.
+          if (isParallelSafe(toolMap.get(next.name)) && isBatchCompatible(next.name, batch)) {
+            batch.push(next);
+            i++;
+          } else break;
+        }
+        // Width cap: at most `width` (LAX_MAX_PARALLEL_TOOLS, default 8) calls in
+        // flight at once, so a wide fan-out can't hold every result buffer
+        // simultaneously. Sub-batches run sequentially in order; a batch ≤ the
+        // cap is one Promise.all exactly as before. Each sub-batch takes a fresh
+        // heap sample.
+        for (let start = 0; start < batch.length; start += width) {
+          if (start > 0 && barge.heard()) { results.push(...notDoneResults(batch.slice(start))); break; }
+          if (start > 0 && signal?.aborted) break;
+          const parallel = await runBatch(batch.slice(start, start + width));
+          results.push(...parallel.flat());
+        }
+      } else {
+        const [msgs] = await runBatch([tc]);
+        results.push(...msgs);
       }
-      // Width cap: at most `width` (LAX_MAX_PARALLEL_TOOLS, default 8) calls in
-      // flight at once, so a wide fan-out can't hold every result buffer
-      // simultaneously. Sub-batches run sequentially in order; a batch ≤ the
-      // cap is one Promise.all exactly as before. Each sub-batch takes a fresh
-      // heap sample.
-      for (let start = 0; start < batch.length; start += width) {
-        if (start > 0 && signal?.aborted) break;
-        const parallel = await runBatch(batch.slice(start, start + width));
-        results.push(...parallel.flat());
-      }
-    } else {
-      const [msgs] = await runBatch([tc]);
-      results.push(...msgs);
+      i++;
     }
-    i++;
+  } finally {
+    barge.dispose();
   }
 
   announceNoticedDeletes(noticed, results, onEvent, sessionId);

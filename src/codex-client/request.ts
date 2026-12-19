@@ -163,3 +163,17 @@ export function buildRequestBody(input: BuildBodyInput): Record<string, unknown>
 
   return body;
 }
+
+/**
+ * OpenAI's serving tier for a ChatGPT-plan request: `LAX_CODEX_SERVICE_TIER`
+ * (`priority` is the faster tier the Codex CLI's own `service_tier` setting
+ * asks for, and it draws more of the plan's usage). Unset, nothing is sent
+ * and the plan's standard tier serves it. Measured 2026-12-19 on a Handler
+ * mode step for gpt-6.2-sol: 3.2 s standard, 2.3 s priority. Off by default
+ * until the owner decides whether LAX should spend the plan's usage on it.
+ */
+export function codexServiceTier(env: NodeJS.ProcessEnv = process.env): string | undefined {
+  const tier = (env.LAX_CODEX_SERVICE_TIER ?? "").trim().toLowerCase();
+  return tier === "priority" || tier === "flex" || tier === "default" ? tier : undefined;
+}
+

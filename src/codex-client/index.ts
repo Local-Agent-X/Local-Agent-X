@@ -20,7 +20,7 @@ import {
   type CodexStreamEvent,
   type CodexStreamYield,
 } from "./types.js";
-import { buildHeaders, buildRequestBody } from "./request.js";
+import { buildHeaders, buildRequestBody, codexServiceTier } from "./request.js";
 import type { SearchLane } from "../providers/provider-web-search.js";
 import { fetchCodexOnce } from "./fetch-once.js";
 import {
@@ -72,6 +72,10 @@ export async function* streamCodexResponse(params: {
     searchLane: params.searchLane,
     reasoning: params.reasoning,
   });
+
+  // The tier is the ChatGPT plan's; another Responses API (xAI's) is not sent it.
+  const tier = params.endpoint ? undefined : codexServiceTier();
+  if (tier) body.service_tier = tier;
 
   const res = await fetchCodexOnce({
     url: params.endpoint?.url ?? CODEX_URL,

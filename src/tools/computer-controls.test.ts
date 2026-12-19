@@ -2,12 +2,13 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { ToolDefinition } from "../types.js";
 import type { UiControl, UiWindowRead } from "./ui-automation.js";
 
-const reads = vi.hoisted(() => ({ next: null as UiWindowRead | null, ids: [] as Array<string | undefined> }));
+const reads = vi.hoisted(() => ({ next: null as UiWindowRead | null, ids: [] as Array<string | undefined>, readable: true }));
 vi.mock("./ui-automation.js", () => ({
   readControls: vi.fn(async (id?: string) => { reads.ids.push(id); return reads.next; }),
+  readsControls: () => reads.readable,
 }));
-vi.mock("./desktop-windows-win.js", () => ({
-  listDesktopWindows: () => [
+vi.mock("./desktop-windows.js", () => ({
+  openWindows: async () => [
     { id: "11", title: "Untitled - Notepad", minimized: false, handle: null },
     { id: "22", title: "Calculator", minimized: false, handle: null },
   ],
@@ -97,7 +98,7 @@ function recorder() {
   return { calls, tool: aimed(tool) };
 }
 
-describe.runIf(process.platform === "win32")("aimed", () => {
+describe("aimed", () => {
   it("clicks the named control's centre, in desktop pixels", async () => {
     const { calls, tool } = recorder();
     const result = await tool.execute({ control: "Equals", space: "screenshot" });
@@ -139,7 +140,7 @@ describe.runIf(process.platform === "win32")("aimed", () => {
   });
 });
 
-describe.runIf(process.platform === "win32")("controls action", () => {
+describe("controls action", () => {
   it("reads the front window by default, wrapped as external content", async () => {
     const result = await controlsTool.execute({});
     expect(reads.ids).toEqual([undefined]);
@@ -159,9 +160,12 @@ describe.runIf(process.platform === "win32")("controls action", () => {
   });
 });
 
-describe.runIf(process.platform !== "win32")("off Windows", () => {
+describe("where no reader runs (Linux)", () => {
   it("the controls action is blocked, not failed", async () => {
-    expect((await controlsTool.execute({})).status).toBe("blocked");
+    reads.readable = false;
+    try {
+      expect((await controlsTool.execute({})).status).toBe("blocked");
+    } finally { reads.readable = true; }
   });
 });
 

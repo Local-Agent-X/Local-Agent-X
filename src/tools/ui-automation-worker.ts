@@ -16,7 +16,11 @@ export type UiAutomationRequest =
   | { id: number; op: "controls"; windowId?: string; max?: number }
   | { id: number; op: "selection"; maxChars: number }
   | { id: number; op: "tabs"; windowId: string }
-  | { id: number; op: "selectTab"; windowId: string; index: number };
+  | { id: number; op: "selectTab"; windowId: string; index: number }
+  // The Mac's helper only (mac-accessibility-helper.ts): Windows lists and
+  // focuses windows in the server itself (desktop-windows-win.ts).
+  | { id: number; op: "windows" }
+  | { id: number; op: "focus"; windowId: string };
 
 export type UiAutomationResponse = { id: number; ok: true; result: unknown } | { id: number; ok: false; message: string };
 
@@ -27,7 +31,8 @@ parentPort?.on("message", (req: UiAutomationRequest) => {
       req.op === "controls" ? readWindowControls(req.windowId, req.max)
       : req.op === "selection" ? readSelectedText(req.maxChars)
       : req.op === "tabs" ? readWindowTabs(req.windowId)
-      : selectWindowTab(req.windowId, req.index);
+      : req.op === "selectTab" ? selectWindowTab(req.windowId, req.index)
+      : null;
     res = { id: req.id, ok: true, result };
   } catch (e) {
     res = { id: req.id, ok: false, message: (e as Error).message };

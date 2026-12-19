@@ -15,7 +15,7 @@
  */
 import type { ToolDefinition, ToolResult } from "../types.js";
 import { pressKeys, typeText } from "./input-driver.js";
-import { focusDesktopWindow, listDesktopWindows, type DesktopWindow } from "./desktop-windows-win.js";
+import { bringWindowForward, openWindows, type DesktopWindow } from "./desktop-windows.js";
 import { browserTabs, tabLines, tabNamed, type WindowTabs } from "./computer-tabs.js";
 import { selectTab } from "./ui-automation.js";
 import { wrapExternalContent } from "../sanitize.js";
@@ -91,15 +91,15 @@ async function windowList(windows: readonly DesktopWindow[]): Promise<string> {
   return wrapExternalContent(windowListText(windows, await browserTabs(windows)), "open windows");
 }
 
-const WINDOWS_ONLY: ToolResult = {
-  content: "Listing and switching windows works on Windows only.",
+const NO_WINDOW_LIST: ToolResult = {
+  content: "Windows can't be listed here: this works on Windows, and on a Mac once Agent X has Accessibility permission.",
   isError: true,
   status: "blocked",
-  metadata: { layer: "input-driver", recovery: "Switch windows with the keyboard (Cmd+Tab on macOS) and look." },
+  metadata: { layer: "input-driver", recovery: "Switch windows with the keyboard (Cmd+Tab on macOS) and look. On a Mac, Accessibility is in System Settings > Privacy & Security; Agent X must be reopened after it is turned on." },
 };
 
 async function switchTo(win: DesktopWindow): Promise<ToolResult> {
-  return (await focusDesktopWindow(win))
+  return (await bringWindowForward(win))
     ? { content: `Switched to ${JSON.stringify(win.title)}.` }
     : { content: `Windows would not bring ${JSON.stringify(win.title)} to the front. Click it on the taskbar instead.`, isError: true };
 }
@@ -115,11 +115,11 @@ async function switchToTab(win: DesktopWindow, index: number, tabName: string): 
 
 export const windowsTool: ToolDefinition = {
   name: "computer_windows",
-  description: "List the open windows, front first, as Alt+Tab shows them, with each browser window's tabs (Windows only).",
+  description: "List the open windows, front first, as Alt+Tab shows them, with each browser window's tabs (Windows and macOS).",
   parameters: { type: "object", properties: {}, required: [] },
   async execute() {
-    const windows = listDesktopWindows();
-    return windows ? { content: await windowList(windows) } : WINDOWS_ONLY;
+    const windows = await openWindows();
+    return windows ? { content: await windowList(windows) } : NO_WINDOW_LIST;
   },
 };
 
@@ -128,15 +128,15 @@ export const switchToTool: ToolDefinition = {
   description:
     "Bring an open window, or a browser tab in any window, to the front by a word of its title (\"Word\", \"Chrome\", " +
     "\"YouTube\"), restoring it if minimized. Faster and surer than Alt+Tab or clicking a tab. When nothing matches, " +
-    "the result lists the open windows and their tabs (Windows only).",
+    "the result lists the open windows and their tabs (Windows and macOS).",
   parameters: {
     type: "object",
     properties: { name: { type: "string", description: "A word of the window's title, or the app's name" } },
     required: ["name"],
   },
   async execute(args) {
-    const windows = listDesktopWindows();
-    if (!windows) return WINDOWS_ONLY;
+    const windows = await openWindows();
+    if (!windows) return NO_WINDOW_LIST;
     const name = String(args.name ?? "");
     const rank = nameRanker(name);
     const win = windowNamed(windows, name);
@@ -169,7 +169,7 @@ export async function newWindow(before: ReadonlySet<string>, name: string, signa
   let other: { win: DesktopWindow; at: number } | null = null;
   while (Date.now() < deadline && !signal?.aborted) {
     await sleep(250, signal);
-    const fresh = (listDesktopWindows() ?? []).filter((w) => !before.has(w.id));
+    const fresh = ((await openWindows()) ?? []).filter((w) => !before.has(w.id));
     const named = windowNamed(fresh, name);
     if (named) return named;
     if (!other && fresh[0]) other = { win: fresh[0], at: Date.now() };
@@ -192,7 +192,7 @@ export const openAppTool: ToolDefinition = {
   async execute(args, signal) {
     const name = String(args.name ?? "").trim();
     if (!name) return { content: "Give the app's name.", isError: true };
-    const before = listDesktopWindows();
+    const before = await openWindows();
     const open = before && windowNamed(before, name);
     if (open) {
       const switched = await switchTo(open);

@@ -15,9 +15,9 @@
  */
 import type { ToolDefinition, ToolResult } from "../types.js";
 import { wrapExternalContent } from "../sanitize.js";
-import { listDesktopWindows } from "./desktop-windows-win.js";
+import { openWindows } from "./desktop-windows.js";
 import { nameRanker, windowNamed } from "./computer-windows.js";
-import { readControls, type UiControl, type UiWindowRead } from "./ui-automation.js";
+import { readControls, readsControls, type UiControl, type UiWindowRead } from "./ui-automation.js";
 
 /** At most this many controls in a list the model reads. */
 export const LISTED_CONTROLS_MAX = 150;
@@ -26,8 +26,8 @@ const CANDIDATES_MAX = 8;
 /** Kinds a person acts on: preferred over plain text with the same name. */
 const ACTIONABLE = new Set(["button", "checkbox", "combobox", "edit", "link", "listitem", "menu", "menuitem", "radio", "slider", "spinner", "tab", "treeitem", "dataitem", "splitbutton", "header"]);
 
-const WINDOWS_ONLY: ToolResult = {
-  content: "Reading a window's controls works on Windows only.",
+const NO_READER: ToolResult = {
+  content: "Reading a window's controls works on Windows and macOS only.",
   isError: true,
   status: "blocked",
   metadata: { layer: "input-driver", recovery: "Take a screenshot (look:true) and aim by pixels." },
@@ -92,7 +92,7 @@ export function controlNamed(controls: readonly UiControl[], name: string): Cont
 async function readNamed(windowName: unknown): Promise<UiWindowRead | null | "no-window"> {
   const name = String(windowName ?? "").trim();
   if (!name) return readControls();
-  const win = windowNamed(listDesktopWindows() ?? [], name);
+  const win = windowNamed((await openWindows()) ?? [], name);
   return win ? readControls(win.id) : "no-window";
 }
 
@@ -101,7 +101,7 @@ export const controlsTool: ToolDefinition = {
   description: "List the controls in the front window (or the window `name` names): buttons, fields, links and text, each with the point to click.",
   parameters: { type: "object", properties: { name: { type: "string", description: "A word of the window's title (default: the front window)" } }, required: [] },
   async execute(args) {
-    if (process.platform !== "win32") return WINDOWS_ONLY;
+    if (!readsControls()) return NO_READER;
     const read = await readNamed(args.name);
     if (read === "no-window") return { content: `No open window matches ${JSON.stringify(String(args.name))}. List them with action:"windows".`, isError: true };
     if (!read) return { content: "The front window's controls could not be read. Take a screenshot instead.", isError: true };
@@ -119,7 +119,7 @@ export function aimed(tool: ToolDefinition): ToolDefinition {
     async execute(args, signal) {
       const name = typeof args.control === "string" ? args.control.trim() : "";
       if (!name) return tool.execute(args, signal);
-      if (process.platform !== "win32") return WINDOWS_ONLY;
+      if (!readsControls()) return NO_READER;
       const read = await readControls();
       if (!read) return { content: "The front window's controls could not be read. Aim with x/y from a screenshot.", isError: true };
       const match = controlNamed(read.controls, name);

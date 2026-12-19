@@ -48,9 +48,18 @@ and does not speak them, so there is no speech to cut.
 
 ## 4. The Mac catches up
 
-`windows` and `switch_to` on macOS (the window list from CoreGraphics,
-focus by the app's process), and item 1's reader over the macOS
-Accessibility API. Until then the Mac falls back to clicks and shortcuts.
+**Built, not yet run on a Mac (2026-12-18).** `windows`, `switch_to`,
+tabs, `controls`, `control:"<name>"` and On Screen Now's selection on
+macOS, through its Accessibility API (`src/tools/mac-accessibility.ts`),
+the grant the computer tool already needs. CoreGraphics only orders the
+apps; their windows' titles would need Screen Recording, which the server
+does not hold. The reader runs in a process of its own
+(`mac-accessibility-helper.ts`), so a native call that goes wrong ends it
+and not the server. Off a Mac the tests prove the fork and the answers;
+the Accessibility calls themselves need a run on a Mac: list windows,
+switch to a minimized one, read Calculator's controls and click "7" by
+name, switch to a Safari or Chrome tab by name, select text and ask about
+"this".
 
 ## 5. Faster steps
 

@@ -7,14 +7,16 @@
  * was there, it found the tab in a screenshot and clicked it five times
  * without it coming forward, then pressed tab shortcuts and landed in the
  * wrong window (live, 2026-12-18). The tabs come from UI Automation
- * (ui-automation.ts), minimized windows' too, and a tab is brought forward
- * with the tab strip's own Select, no mouse.
+ * on Windows and the Mac's Accessibility API (ui-automation.ts), minimized
+ * windows' too, and a tab is brought forward with the tab strip's own
+ * Select (Windows) or press (Mac), no mouse.
  */
 import type { DesktopWindow } from "./desktop-windows-win.js";
 import { readTabs, type UiTab } from "./ui-automation.js";
 
-/** A browser window's title ends with its browser's name. */
-const BROWSER_TITLE = /(?: - | — )(?:Google Chrome|Microsoft\u200b? Edge|Brave|Opera|Vivaldi)$|Mozilla Firefox$/u;
+/** A browser window's title ends with its browser's name (on a Mac the
+ *  reader adds the app's name: mac-accessibility.ts). */
+const BROWSER_TITLE = /(?: - | — )(?:Google Chrome|Microsoft\u200b? Edge|Brave|Brave Browser|Opera|Vivaldi|Safari|Arc|Firefox)$|Mozilla Firefox$/u;
 /** At most this many browser windows are read for their tabs. */
 const BROWSERS_READ_MAX = 6;
 /** At most this many tabs listed under one window. */

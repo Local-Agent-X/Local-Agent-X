@@ -68,13 +68,13 @@ export function driveEffort(sessionId: string | undefined, effort: ReasoningEffo
   return isDriveTurn(sessionId) ? capEffort(effort, "low") : effort;
 }
 
-/** Seeing a window by its controls: Windows only (tools/ui-automation.ts). */
+/** Seeing a window by its controls: Windows and the Mac (tools/ui-automation.ts). */
 const CONTROLS_BULLET = `
 - See the window as its controls first: \`controls\` lists its buttons, fields and links by name, \`control: "<name>"\` clicks one, and \`look_controls: true\` on an action returns the list after it. They are quicker than a screenshot and do not miss. Use \`look: true\` (a screenshot) for what has no name: pictures, maps, games, or a window that lists nothing.`;
 
 /** The drive brief for a platform: the same bytes every message on one machine. */
 export function driveModeBrief(platform: NodeJS.Platform): string {
-  return BRIEF.replace("{{controls}}", platform === "win32" ? CONTROLS_BULLET : "");
+  return BRIEF.replace("{{controls}}", platform === "win32" || platform === "darwin" ? CONTROLS_BULLET : "");
 }
 
 const BRIEF = `## Handler mode

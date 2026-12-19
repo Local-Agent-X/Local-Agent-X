@@ -19,9 +19,9 @@ const os = vi.hoisted(() => ({
   tabRefused: false,
 }));
 
-vi.mock("./desktop-windows-win.js", () => ({
-  listDesktopWindows: () => os.windows && [...os.windows],
-  focusDesktopWindow: async (w: DesktopWindow) => { os.focused.push(w.title); return !os.focusRefused; },
+vi.mock("./desktop-windows.js", () => ({
+  openWindows: async () => os.windows && [...os.windows],
+  bringWindowForward: async (w: DesktopWindow) => { os.focused.push(w.title); return !os.focusRefused; },
 }));
 vi.mock("./ui-automation.js", () => ({
   readTabs: async (id: string) => os.tabs[id] ?? [],

@@ -50,14 +50,16 @@ describe("a drive chat", () => {
 });
 
 describe("the brief's controls advice", () => {
-  it("is in the brief on Windows, where controls can be read", () => {
-    expect(driveModeBrief("win32")).toContain("`controls`");
-    expect(driveModeBrief("win32")).toContain("`look_controls: true`");
+  it("is in the brief on Windows and the Mac, where controls can be read", () => {
+    for (const p of ["win32", "darwin"] as const) {
+      expect(driveModeBrief(p)).toContain("`controls`");
+      expect(driveModeBrief(p)).toContain("`look_controls: true`");
+    }
   });
 
   it("is left out elsewhere, so the model is not sent to a blocked action", () => {
-    expect(driveModeBrief("darwin")).not.toContain("`controls`");
-    expect(driveModeBrief("darwin")).not.toContain("{{controls}}");
+    expect(driveModeBrief("linux")).not.toContain("`controls`");
+    expect(driveModeBrief("linux")).not.toContain("{{controls}}");
   });
 
   it("names the On Screen Now line everywhere", () => {

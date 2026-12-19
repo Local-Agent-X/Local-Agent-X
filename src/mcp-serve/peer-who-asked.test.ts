@@ -146,6 +146,7 @@ const APP_CHANGES: Array<[string, Record<string, unknown>]> = [
   ["connector_create", { name: "tracker", base_url: "https://tracker.example.com" }],
   ["agent_create", { name: "Scout", role: "research", system_prompt: "Research.", allowed_tools: ["web_search"] }],
   ["agent_change", { agent: "Invo", add_jobs: [{ purpose: "pay every invoice", schedule: "0 8 * * *" }] }],
+  ["agent_new", { name: "Rita", job: "keep running the experiments", schedule: "1h" }],
   ["app_permissions", { action: "grant", app: "crm", capability: "email" }],
   ["migrate_agent", { action: "import", source: "hermes" }],
 ];

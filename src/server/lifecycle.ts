@@ -6,6 +6,7 @@ import { setupChatWebSocket } from "../chat-ws/index.js";
 import { operatorSocketPaths } from "./ws-operator-auth.js";
 import { setInboxAnswerer } from "../chat-ws/inbox-frames.js";
 import { setLinkedChatStarter, startLinkedChat } from "../session/start-linked-chat.js";
+import { setStandingChatSaver } from "../agents/personal-new-tool.js";
 import { actOnInbox, mutateInbox, rateFromInbox, replyFromInbox } from "../routes/inbox.js";
 import { startPhonePush } from "../phone-push/index.js";
 import { startLiveApprovalCopies } from "../inbox/live-approval.js";
@@ -106,6 +107,11 @@ export function wireWsChat(deps: {
   });
   // session_start's "start now" reaches the same chat creation a card's tap does.
   setLinkedChatStarter((req) => startLinkedChat(buildCtx(), req));
+  // agent_new saves a new agent's standing chat the way the Agents page's + does.
+  setStandingChatSaver(async (chatId, title) => {
+    const now = Date.now();
+    await buildCtx().saveSession({ id: chatId, title, messages: [], createdAt: now, updatedAt: now });
+  });
   // A new inbox item also rings the phones that asked for its kind.
   startPhonePush();
   startLiveApprovalCopies();

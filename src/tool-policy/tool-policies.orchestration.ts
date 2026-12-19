@@ -37,6 +37,10 @@ export const TOOL_POLICIES_ORCHESTRATION: Record<string, ToolPolicyRow> = {
   // the inbox with nobody watching, so a second card from the approval rules
   // would only ask twice. Called with only the agent, it reads.
   agent_change:    { kernel: "internal", risk: "safe", capabilities: [], tags: [], changesApp: { what: "its personal agents" }, blurb: { say: "give Invo what he needs to do purchase orders", does: "Change one of your personal agents' jobs, capabilities or picture, on your yes." }, timeoutMs: 0, reads: ["session"] },
+  // The main chat making a personal agent the user described
+  // (agents/personal-new-tool.ts). `safe` for the same reason as agent_change:
+  // the tool asks itself, on its own card (alwaysAsk) or in the inbox.
+  agent_new:       { kernel: "internal", risk: "safe", capabilities: [], tags: [], changesApp: { what: "its personal agents" }, blurb: { say: "set up an agent that keeps running these experiments every hour", does: "Make a new agent of your own on the Agents page, with the tools its job needs, on your yes." }, timeoutMs: 0, reads: ["session"] },
   // A personal agent's own two tools (agents/personal-tools.ts); each refuses
   // any other session. Neither puts anything outside the app at stake, so the
   // approval rules let both run: agent_note writes only the calling agent's own

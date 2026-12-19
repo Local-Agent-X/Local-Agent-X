@@ -88,7 +88,9 @@ export const TOOL_KEYWORD_MAP: readonly KeywordRoute[] = [
   // a collapsed group or a reload can hide; these are the words a user reaches
   // for when they want it back.
   { keywords: /unblock|declassif|quarantin|blocked (card|button|call)|security (block|lock|kernel)/i, toolPrefixes: ["show_unblock_control"] },
-  { keywords: /create.*agent|new agent/i, toolPrefixes: ["agent_create"] },
+  // "Make me an agent" is a personal agent (agent_new); a role for hand-offs is agent_create.
+  { keywords: /(create|make|set ?up|build|add).*\b(agent|assistant)|new (agent|assistant)/i, toolPrefixes: ["agent_new"] },
+  { keywords: /create.*agent|new agent|\brole\b/i, toolPrefixes: ["agent_create"] },
   { keywords: /your logs|read.*logs/i, toolPrefixes: ["read_my_logs"] },
   // Raw-transcript paging (deferred tier — no audience entry): surfaces when
   // the user asks about earlier conversation verbatim or a compacted range.

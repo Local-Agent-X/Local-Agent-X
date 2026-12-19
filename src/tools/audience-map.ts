@@ -179,6 +179,9 @@ export const AUDIENCES_BY_TOOL: Record<string, Audience[]> = {
   // contract (test/tool-filter-supervisor-surface.test.ts) pins the full
   // delegation trio on normal messages.
   agent_create: ["main-chat"],
+  // agent_new stays eager beside it: "make me an agent" means one on the
+  // Agents page, and a deferred agent_new left the chat making a role instead.
+  agent_new:    ["main-chat"],
 
   // Project containers (sibling to agent_* — same eager visibility)
   project_create:    ["main-chat"],

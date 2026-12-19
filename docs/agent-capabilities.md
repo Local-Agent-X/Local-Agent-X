@@ -104,6 +104,7 @@ demand via tool search and aren't all listed here.)
 - `agent_list` — List available agents.
 - `agent_spawn` — Delegate work to a sub-agent. _e.g._ "spawn an agent to research X"
 - `agent_create` — Create a new named agent. _e.g._ "create a research agent named Scout"
+- `agent_new` — Make a new agent of your own on the Agents page, with the tools its job needs, on your yes. _e.g._ "set up an agent that keeps running these experiments every hour"
 
 ### Project containers
 
@@ -163,4 +164,4 @@ demand via tool search and aren't all listed here.)
 - `figures_check` — Fact-check a deck's or document's figures against independent sources: the rest of them, or every one. _e.g._ "check the rest of the figures in that deck"
 
 ---
-_83 capabilities · 58 with a description · 25 awaiting a blurb (add one to the tool's policy row)._
+_84 capabilities · 59 with a description · 25 awaiting a blurb (add one to the tool's policy row)._

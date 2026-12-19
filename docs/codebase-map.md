@@ -13,7 +13,7 @@ code lines (comments and blank lines are free; tiers, not raw counts, so trivial
 *Oversized*: non-test files over 350 code lines and functions (`file#function`) over 100 of
 their own — the source-hygiene caps; each is held at its size in `.code-size-ratchet`.
 
-**Totals:** 85 top-level dirs · 85 live · 0 with no live importer · 2593 non-test source files · 49 oversized · 315 nearing the size cap.
+**Totals:** 85 top-level dirs · 85 live · 0 with no live importer · 2594 non-test source files · 49 oversized · 315 nearing the size cap.
 
 ## Live directories (by how wired-in they are)
 
@@ -21,9 +21,9 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 |---|--:|--:|:--:|--:|
 | `src/ops/` | 241 | 37 | XL | 1 |
 | `src/security/` | 209 | 72 | XL | 2 |
-| `src/tools/` | 199 | 303 | XL | 5 |
-| `src/session/` | 173 | 22 | L |  |
-| `src/tool-execution/` | 146 | 99 | XL | 2 |
+| `src/tools/` | 200 | 303 | XL | 5 |
+| `src/session/` | 174 | 22 | L |  |
+| `src/tool-execution/` | 147 | 99 | XL | 2 |
 | `src/canonical-loop/` | 110 | 335 | XL | 6 |
 | `src/workspace/` | 109 | 4 | M |  |
 | `src/util/` | 103 | 5 | S |  |
@@ -31,14 +31,14 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/memory/` | 79 | 169 | XL | 1 |
 | `src/data-lineage/` | 71 | 12 | L |  |
 | `src/agency/` | 68 | 61 | XL |  |
-| `src/chat-ws/` | 65 | 25 | L |  |
+| `src/chat-ws/` | 66 | 25 | L |  |
 | `src/browser/` | 61 | 102 | XL | 4 |
 | `src/local-runtimes/` | 55 | 36 | XL |  |
 | `src/tool-policy/` | 53 | 22 | L |  |
 | `src/agent-store/` | 46 | 9 | M | 1 |
 | `src/threat/` | 43 | 13 | L |  |
 | `src/auth/` | 41 | 14 | L |  |
-| `src/agents/` | 36 | 46 | XL |  |
+| `src/agents/` | 36 | 47 | XL |  |
 | `src/inbox/` | 36 | 9 | M |  |
 | `src/autonomy/` | 35 | 7 | M |  |
 | `src/broker-transport/` | 35 | 56 | XL | 1 |
@@ -52,8 +52,8 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/sandbox/` | 26 | 19 | L |  |
 | `src/server/` *(entrypoint)* | 26 | 90 | XL | 2 |
 | `src/desktop-contract/` | 25 | 12 | M |  |
+| `src/cron/` | 23 | 16 | L |  |
 | `src/integrations/` | 23 | 33 | L |  |
-| `src/cron/` | 22 | 16 | L |  |
 | `src/persistence/` | 22 | 3 | M |  |
 | `src/voice/` | 22 | 85 | XL | 1 |
 | `src/orchestrator/` | 19 | 24 | L |  |

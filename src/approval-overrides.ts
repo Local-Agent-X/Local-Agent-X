@@ -42,6 +42,11 @@ export const ALWAYS_ASK_SITES: readonly AlwaysAskSite[] = [
     why: "What a personal agent may hold is the owner's call (2026-11-28 ruling: access is user-only). The main chat may carry a request to change an agent, never grant it: a permissive profile or a remembered grant waiving the card would let one model turn widen another agent's tools, or give one a shell, with no one choosing it.",
   },
   {
+    file: "agents/personal-new-tool.ts",
+    what: "the main chat making a personal agent the user described (agent_new): one card naming it, its job, its schedule and every capability",
+    why: "Same ruling as agent_change: what a personal agent may hold, and that it runs on a schedule on its own, is the owner's call. The chat proposes the agent; a permissive profile or remembered grant waiving the card would let one model turn stand up an agent with a shell that runs every hour, with no one choosing it.",
+  },
+  {
     file: "tool-execution/protected-setting-gate.ts",
     what: "changing a user-owned security setting",
     why: "The setting IS the user's answer about what the agent may do. Letting a permissive profile auto-approve edits to it would let the agent widen its own permissions — the profile cannot be the thing that waives control over the profile.",

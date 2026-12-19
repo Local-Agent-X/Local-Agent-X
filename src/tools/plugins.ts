@@ -23,6 +23,7 @@ import { startForNote } from "../agents/personal-runs.js";
 import { roomRunDeps } from "../rooms/room-message.js";
 import { createPersonalHelperTools } from "../agents/personal-helper-tools.js";
 import { createAgentChangeTool } from "../agents/personal-change-tool.js";
+import { createAgentNewTool } from "../agents/personal-new-tool.js";
 import { createProjectTools } from "./project-tools.js";
 import { createMcpAdminTools } from "./mcp-admin-tools.js";
 import { createMemoryTools } from "../memory/index.js";
@@ -198,7 +199,7 @@ export const plugins: ToolPlugin[] = [
   },
   {
     id: "agents",
-    register(ctx) { return [...createAgentTools(), ...createPersonalAgentTools(), ...createPersonalHelperTools(), createAgentChangeTool(ctx.cronService), ...createRoomTools(roomRunDeps), createLeaveNoteTool(startForNote)]; },
+    register(ctx) { return [...createAgentTools(), ...createPersonalAgentTools(), ...createPersonalHelperTools(), createAgentChangeTool(ctx.cronService), createAgentNewTool(ctx.cronService), ...createRoomTools(roomRunDeps), createLeaveNoteTool(startForNote)]; },
   },
   {
     id: "projects",

@@ -19,6 +19,7 @@ import { buildSplashDataUrl } from "./splash";
 import { isServerRunning, isQuittingFlag } from "./server-process";
 import { handleWindowOpen, isAppShellUrl, openAccountWindow } from "./app-windows";
 import { startNativeViewLog } from "./native-view-log";
+import { bootProgress } from "./boot-progress";
 
 // The in-app account popup lives in app-windows.ts; re-exported so main.ts's
 // existing import path is unchanged. (/apps/<id> links open in the system
@@ -120,7 +121,15 @@ export function getMainWindow(): BrowserWindow | null { return mainWindow; }
 export function isStuckOnSplash(gracePeriodMs: number): boolean {
   if (navigatedToApp) return false;
   if (bootStartedAt === 0) return false;
+  // A boot step that reports progress and is still moving (boot-progress.ts)
+  // is slow, not stuck: taking over from it killed an update undo mid-restore.
+  if (bootProgress.advancing(Date.now())) return false;
   return Date.now() - bootStartedAt > gracePeriodMs;
+}
+
+/** The splash is up and the app has not loaded yet. */
+export function isOnSplash(): boolean {
+  return bootStartedAt !== 0 && !navigatedToApp;
 }
 
 export function createWindow(): void {

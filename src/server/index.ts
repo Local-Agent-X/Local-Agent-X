@@ -17,7 +17,7 @@ import { createLogger } from "../logger.js";
 import { getRuntimeConfig, workspaceRoot } from "../config.js";
 import type { ProviderId } from "../providers/provider-ids.js";
 import { isLocalModelQualificationBoot } from "../qualification-boot.js";
-import { OTAManager } from "../ota-update.js";
+import { recoverUpdateAtBoot } from "../update-boot-recovery.js";
 import { registerCallerWorkAdmission } from "../canonical-loop/index.js";
 import { admitHandedOnWork } from "../mcp-serve/handed-on-admission.js";
 
@@ -100,12 +100,7 @@ export async function startServer(config: LAXConfig) {
     return out;
   };
 
-  await phase("recoverPendingUpdate", async () => {
-    try { await new OTAManager().recoverAtBoot(process.cwd()); }
-    catch (error) {
-      bootLogger.warn(`[update-recovery] automatic recovery deferred: ${(error as Error).message}`);
-    }
-  });
+  await phase("recoverPendingUpdate", () => recoverUpdateAtBoot(bootLogger));
 
   // Before anything can queue an op (the build resume below, the recovery
   // sweep, a job): a run an approved caller's turn handed on counts against

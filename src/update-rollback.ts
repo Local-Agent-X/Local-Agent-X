@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { forEachFile } from "./update-file-pool.js";
 import { constants, existsSync } from "node:fs";
 import { lstat, mkdir, open, readFile, rename, rm } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
@@ -10,17 +11,20 @@ import {
 
 import { ROLLBACK_SUPERSEDED_DIR, supersededRollbackDir } from "./desktop-contract/data-dir.js";
 import { pruneSupersededRollbackArchives } from "./update-rollback-prune.js";
+import { fileDigest as digest, restoreEntries, type CheckpointLimits, type RestoreProgress } from "./update-rollback-restore.js";
 
 export type { UpdateRollbackEntry, UpdateRollbackJournal } from "./update-rollback-state.js";
-
-async function digest(path: string): Promise<string> { return createHash("sha256").update(await readFile(path)).digest("hex"); }
 
 export class UpdateRollbackTransaction {
   readonly directory: string;
   readonly journalPath: string;
   readonly backupRoot: string;
 
-  constructor(private readonly stateRoot: string, private readonly fault: (point: string) => void = () => {}) {
+  constructor(
+    private readonly stateRoot: string,
+    private readonly fault: (point: string) => void = () => {},
+    private readonly checkpoints: CheckpointLimits = {},
+  ) {
     this.directory = join(stateRoot, "update-rollback");
     this.journalPath = join(this.directory, "transaction.json");
     this.backupRoot = join(this.directory, "artifacts");
@@ -123,7 +127,12 @@ export class UpdateRollbackTransaction {
     return true;
   }
 
-  async begin(installRoot: string, previousVersion: string, targetVersion: string, paths: string[]): Promise<void> {
+  /** Backs up every file in `paths` the install holds; `onProgress` hears
+   *  how many of them are saved. */
+  async begin(
+    installRoot: string, previousVersion: string, targetVersion: string, paths: string[],
+    onProgress: (done: number, total: number) => void = () => {},
+  ): Promise<void> {
     const root = resolve(installRoot);
     const installBase = directoryIdentity(root);
     await this.ensureStateRoot();
@@ -133,20 +142,20 @@ export class UpdateRollbackTransaction {
     if (new Set(ordered.map((path) => path.toLocaleLowerCase("en-US"))).size !== ordered.length) {
       throw new Error("Update rollback paths collide under Windows path semantics.");
     }
-    const entries: UpdateRollbackEntry[] = [];
-    for (const path of ordered) {
+    const entries: UpdateRollbackEntry[] = new Array(ordered.length);
+    await forEachFile(ordered, async (path, index) => {
       if (!safeRelative(path) || path.toLocaleLowerCase("en-US") === UPDATE_ROLLBACK_ANCHOR.toLocaleLowerCase("en-US")) throw new Error(`Unsafe update path '${path}'.`);
       this.assertRawPath(root, path, "install");
       const source = resolve(root, path);
       try {
         const info = await lstat(source);
         if (!info.isFile() || info.isSymbolicLink()) throw new Error(`Update target is not a regular file: ${path}`);
-        entries.push({ path, existed: true, sha256: await digest(source) });
+        entries[index] = { path, existed: true, sha256: await digest(source) };
       } catch (error) {
-        if ((error as NodeJS.ErrnoException).code === "ENOENT") entries.push({ path, existed: false, sha256: null });
+        if ((error as NodeJS.ErrnoException).code === "ENOENT") entries[index] = { path, existed: false, sha256: null };
         else throw error;
       }
-    }
+    }, this.checkpoints.workers);
     let journal = createJournal(root, resolve(this.stateRoot), previousVersion, targetVersion, entries, installBase, stateBase);
     this.assertRawPath(this.stateRoot, join("update-rollback", "artifacts"), "backup");
     await mkdir(this.backupRoot, { recursive: true });
@@ -158,15 +167,17 @@ export class UpdateRollbackTransaction {
     // quadratic (12k files meant hours of CPU with no visible progress).
     this.assertBound(journal);
     const backupComplete: string[] = [];
-    for (const entry of entries) {
-      if (!entry.existed) continue;
+    const existing = entries.filter((entry) => entry.existed);
+    onProgress(0, existing.length);
+    await forEachFile(existing, async (entry) => {
       this.assertEntryPaths(journal, entry);
       await mkdir(dirname(join(this.backupRoot, entry.path)), { recursive: true });
       this.assertEntryPaths(journal, entry);
       await this.copyNoFollow(join(root, entry.path), join(this.backupRoot, entry.path), entry.sha256!, journal, entry);
       backupComplete.push(entry.path);
+      onProgress(backupComplete.length, existing.length);
       this.fault(`after-backup-entry:${entry.path}`);
-    }
+    }, this.checkpoints.workers);
     await this.transition(journal, { ...journal, status: "active", backupComplete });
     this.fault("after-backup");
   }
@@ -183,7 +194,9 @@ export class UpdateRollbackTransaction {
     this.fault("after-verified");
   }
 
-  async restore(installRoot: string, targetVersion: string, reason: string): Promise<UpdateRollbackJournal> {
+  /** Puts every file the update changed back (update-rollback-restore.ts),
+   *  resuming from the journal's last checkpoint; `onProgress` hears how far. */
+  async restore(installRoot: string, targetVersion: string, reason: string, onProgress?: RestoreProgress): Promise<UpdateRollbackJournal> {
     let journal = await this.require(targetVersion, installRoot);
     if (!samePath(installRoot, journal.installRoot)) throw new Error("Rollback install identity does not match this installation.");
     if (journal.status === "restored") { await this.publishReport(journal); return journal; }
@@ -192,29 +205,19 @@ export class UpdateRollbackTransaction {
     }
     this.fault("before-restore");
     this.assertBound(journal);
-    for (const entry of journal.entries) {
-      if (!entry.existed) continue;
-      this.assertEntryPaths(journal, entry);
-      if (await digest(join(this.backupRoot, entry.path)) !== entry.sha256) throw new Error(`Rollback backup failed integrity verification: ${entry.path}`);
-    }
-    const restoreComplete = [...(journal.restoreComplete ?? [])];
-    for (const entry of [...journal.entries].reverse()) {
-      this.assertEntryPaths(journal, entry);
-      const target = join(journal.installRoot, entry.path);
-      if ((journal.restoreComplete ?? []).includes(entry.path) && await this.entryMatchesRestoredState(target, entry)) continue;
-      if (entry.existed) {
-        const backup = join(this.backupRoot, entry.path);
-        if (await digest(backup) !== entry.sha256) throw new Error(`Rollback backup failed integrity verification: ${entry.path}`);
-        await mkdir(dirname(target), { recursive: true });
-        this.assertEntryPaths(journal, entry);
-        await this.copyNoFollow(backup, target, entry.sha256!, journal, entry);
-      } else {
-        this.assertEntryPaths(journal, entry);
-        await rm(target, { force: true });
-      }
-      if (!restoreComplete.includes(entry.path)) restoreComplete.push(entry.path);
-      this.fault(`after-restore-entry:${entry.path}`);
-    }
+    const restoreComplete = await restoreEntries(journal, {
+      backupRoot: this.backupRoot,
+      assertEntryPaths: (entry) => this.assertEntryPaths(journal, entry),
+      copy: (backup, target, entry) => this.copyNoFollow(backup, target, entry.sha256!, journal, entry),
+      matchesRestored: (target, entry) => this.entryMatchesRestoredState(target, entry),
+      checkpoint: async (restored) => {
+        const next = { ...journal, restoreComplete: restored };
+        await this.transition(journal, next);
+        journal = next;
+        this.fault("after-restore-checkpoint");
+      },
+      fault: (point) => this.fault(point),
+    }, onProgress, this.checkpoints);
     return this.finishRestore(journal, reason, restoreComplete);
   }
 

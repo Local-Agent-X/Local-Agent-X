@@ -45,7 +45,7 @@ src/security/layer/file-access.ts#evaluateFileAccess 105
 src/security/layer/kernel-class-policy.ts#evaluateByKernelClass 117
 src/self-edit/sandbox.ts#runSelfEditInSandbox 165
 src/server/background-jobs/cron-runner.ts#cronService.onExecute:callback 161
-src/server/index.ts#startServer 119
+src/server/index.ts#startServer 118
 src/tool-execution/pre-dispatch.ts#assertToolCallAllowed 126
 src/tool-execution/require-approval.ts#requireApprovalPhase 138
 src/tools/app-tools/app-template.ts#renderStarterHtml 119

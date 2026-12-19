@@ -50,6 +50,32 @@ export function setSplashHint(text: string): void {
   ).catch(() => {});
 }
 
+// A progress bar under the status line, for a boot step that reports counts
+// (boot-progress-watch.ts); null hides it. Built on first use, so the splash
+// markup (splash.ts) carries nothing for the boots that never need it.
+export function setSplashProgress(fraction: number | null): void {
+  const w = getMainWindow();
+  if (!w || w.isDestroyed()) return;
+  const pct = fraction === null ? -1 : Math.max(0, Math.min(100, Math.round(fraction * 1000) / 10));
+  w.webContents.executeJavaScript(
+    `(()=>{let b=document.getElementById('p');const st=document.querySelector('.status');` +
+    `if(!b&&st){b=document.createElement('div');b.id='p';b.setAttribute('role','progressbar');` +
+    `b.style.cssText='width:260px;height:4px;margin:0.8rem auto 0;border-radius:2px;background:rgba(127,127,127,0.18);overflow:hidden;';` +
+    `const f=document.createElement('div');f.style.cssText='height:100%;width:0;background:#3a7;transition:width 0.4s;';b.appendChild(f);st.after(b);}` +
+    `if(!b)return;const p=${pct};b.style.display=p<0?'none':'block';if(p>=0){b.firstChild.style.width=p+'%';b.setAttribute('aria-valuenow',String(p));}})()`
+  ).catch(() => {});
+}
+
+// Takes the Repair buttons back down and the spinner back up: a boot step
+// that stalled long enough to offer Repair has started moving again.
+export function hideSplashRecovery(): void {
+  const w = getMainWindow();
+  if (!w || w.isDestroyed()) return;
+  w.webContents.executeJavaScript(
+    "(()=>{const r=document.getElementById('r');if(r)r.classList.remove('hidden');const a=document.getElementById('a');if(a)a.classList.remove('show');})()"
+  ).catch(() => {});
+}
+
 // Fatal boot error → swap the spinner for action buttons (Repair / Open
 // Logs / Quit). One universal recovery affordance that covers every
 // stuck-splash class (reconcile failure, server start failure, pidfile

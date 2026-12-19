@@ -5,3 +5,8 @@
  *  main shows the "already running" recovery instead of restarting into the
  *  same refusal. */
 export const EXIT_ALREADY_RUNNING = 75;
+
+/** The server undid an update at boot while running the update's own code:
+ *  it exits so main starts it again on the restored files, at once and not
+ *  counted as a crash. */
+export const EXIT_RELAUNCH_AFTER_ROLLBACK = 76;

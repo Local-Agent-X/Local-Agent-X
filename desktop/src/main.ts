@@ -23,13 +23,14 @@ import {
   setQuitting,
   setRestarting,
 } from "./server-process";
-import { createWindow, getMainWindow, isStuckOnSplash, showWindow, toggleWindow, openAccountWindow } from "./window";
+import { createWindow, getMainWindow, showWindow, toggleWindow, openAccountWindow } from "./window";
 import { resolveLoopbackCdpPort } from "./cdp-endpoint";
 import { applyChromiumLaunchFlags } from "./chromium-flags";
 import { DESKTOP_ENV } from "./contract/env.js";
 import { setupApplicationMenu } from "./app-menu";
 import { registerGlobalHotkeys, showNotification } from "./hotkey-notifications";
 import { setupIPC } from "./ipc";
+import { watchBootProgress } from "./boot-progress-watch";
 import { disposeAllTerminals } from "./terminal-pty";
 import { createTray, destroyTray } from "./tray";
 import { registerAutostart } from "./autostart";
@@ -92,22 +93,12 @@ if (!nothingToRecover && !refuseUnsandboxedLinuxStart()) app.on("ready", async (
   initializeNativeUpdater();
   setupSplashRecoveryIntercept();
 
-  // Self-recovery watchdog. pollAndNavigate now waits indefinitely for the
-  // server (so a slow build never freezes us out), but a genuinely wedged
-  // boot — server failed to bind, hung mid-init — must still give the user a
-  // way out instead of an eternal spinner. After a grace well past a normal
-  // boot, surface the canonical Repair/Logs/Quit affordance. The health poll
-  // keeps running underneath, so a server that simply took a long time still
-  // auto-navigates straight past this.
-  const SPLASH_RECOVERY_GRACE_MS = 5 * 60_000;
-  setTimeout(() => {
-    if (isStuckOnSplash(SPLASH_RECOVERY_GRACE_MS)) {
-      showSplashRecovery(
-        "Still starting…",
-        "This is taking longer than usual. It will continue automatically when the server responds — or click Repair to reset and relaunch.",
-      );
-    }
-  }, SPLASH_RECOVERY_GRACE_MS);
+  // Self-recovery watchdog (boot-progress-watch.ts). pollAndNavigate waits
+  // indefinitely for the server, so a genuinely wedged boot must still give
+  // the user a way out: Repair once the boot has been quiet well past a
+  // normal one, or once a boot step that reports progress (an update undo)
+  // stops moving — never while it moves.
+  watchBootProgress();
 
   // PROJECT_ROOT is null when packaged + ~/.lax/config.json's projectRoot
   // field is unset or points somewhere without src/index.ts. Self-heal:

@@ -9,6 +9,7 @@
 // Apply routes through update-pipeline's validated swap (deps/build/bind/smoke
 // gates) — nothing overwrites the live install until the candidate passes.
 
+import { interruptedUpdateNotice } from "./update-interrupted.js";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -39,6 +40,8 @@ export interface UpdateCheckResult {
   nativeRuntimeCheckError?: string;
   /** The update was prepared in the background: installing it takes seconds. */
   ready?: boolean;
+  /** The last update was interrupted and undone; the next one is a retry (update-interrupted.ts). */
+  interruptedNotice?: string;
 }
 
 export interface ApplyUpdateResult {
@@ -147,7 +150,9 @@ async function withNativeRuntimeCheck(result: UpdateCheckResult): Promise<Update
 export async function checkForUpdate(force = false): Promise<UpdateCheckResult> {
   const result = await checkForUpdateOnce(force);
   noteUpdateInInbox(result);
-  return result.updateAvailable && preparedIsNewest(result) ? { ...result, ready: true } : result;
+  const notice = result.updateAvailable ? interruptedUpdateNotice() : null;
+  const withNotice = notice ? { ...result, interruptedNotice: notice } : result;
+  return result.updateAvailable && preparedIsNewest(result) ? { ...withNotice, ready: true } : withNotice;
 }
 
 /** The prepared update is the one on offer, not an older one a newer push superseded. */

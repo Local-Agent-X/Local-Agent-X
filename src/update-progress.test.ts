@@ -3,7 +3,10 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { beginUpdateProgress, endUpdateProgress, promoteToInstalling, recordBuildDuration, updateProgress, updateStep } from "./update-progress.js";
+import {
+  LAND_HINT, PREPARE_HINT, beginUpdateProgress, endUpdateProgress, promoteToInstalling, recordBuildDuration, updateProgress, updateStep, updateStepCount,
+} from "./update-progress.js";
+import { INTERRUPTED_NOTICE, clearInterruptedUpdate, recordInterruptedUpdate } from "./update-interrupted.js";
 
 let dir: string;
 const prev = process.env.LAX_DATA_DIR;
@@ -63,5 +66,48 @@ describe("update progress", () => {
     expect(updateProgress(false).mode).toBe("preparing");
     promoteToInstalling();
     expect(updateProgress(false).mode).toBe("installing");
+  });
+});
+
+describe("update progress — the install step follows file counts", () => {
+  it("moves with backup and copy counts instead of parking at 94 % on a 3-second guess", () => {
+    const t = 1_000_000;
+    beginUpdateProgress("installing", t);
+    updateStep("land", t);
+    // Ten minutes in with no counts, the time estimate parks at 85 + 9.
+    expect(updateProgress(false, t + 600_000).percent).toBe(94);
+    endUpdateProgress();
+
+    beginUpdateProgress("installing", t);
+    updateStep("land", t);
+    updateStepCount("Backing up the current version", 0, 1000, 0, 0.5, t);
+    expect(updateProgress(false, t + 600_000).percent).toBe(85);
+    updateStepCount("Backing up the current version", 500, 1000, 0, 0.5, t + 1);
+    const half = updateProgress(false, t + 600_000);
+    expect(half.percent).toBe(Math.round(85 + 10 * 0.25));
+    expect(half.label).toBe("Backing up the current version — 500 of 1,000 files");
+    updateStepCount("Installing the new files", 1000, 1000, 0.5, 1, t + 2);
+    expect(updateProgress(false, t + 600_000).percent).toBe(Math.round(85 + 10 * 0.99));
+  });
+
+  it("says which step of how many, which run, and what closing the app would cost", () => {
+    beginUpdateProgress("installing", 1);
+    updateStep("deps", 1);
+    const deps = updateProgress(false, 2);
+    expect(deps).toMatchObject({ stepNumber: 3, stepCount: 6, hint: PREPARE_HINT });
+    updateStep("land", 3);
+    expect(updateProgress(false, 4)).toMatchObject({ stepNumber: 6, stepCount: 6, hint: LAND_HINT, runId: deps.runId });
+    endUpdateProgress();
+    beginUpdateProgress("installing", 5, ["land"]);
+    expect(updateProgress(false, 6)).toMatchObject({ stepNumber: 1, stepCount: 1 });
+    expect(updateProgress(false, 6).runId).not.toBe(deps.runId);
+  });
+
+  it("carries the retry notice while an interrupted update stands", () => {
+    recordInterruptedUpdate(dir, { targetVersion: "b".repeat(40), previousVersion: "a".repeat(40), undoneAt: "now" });
+    beginUpdateProgress("installing", 1);
+    expect(updateProgress(false, 2).notice).toBe(INTERRUPTED_NOTICE);
+    clearInterruptedUpdate(dir);
+    expect(updateProgress(false, 3).notice).toBeUndefined();
   });
 });

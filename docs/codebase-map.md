@@ -13,7 +13,7 @@ code lines (comments and blank lines are free; tiers, not raw counts, so trivial
 *Oversized*: non-test files over 350 code lines and functions (`file#function`) over 100 of
 their own — the source-hygiene caps; each is held at its size in `.code-size-ratchet`.
 
-**Totals:** 85 top-level dirs · 85 live · 0 with no live importer · 2587 non-test source files · 49 oversized · 315 nearing the size cap.
+**Totals:** 85 top-level dirs · 85 live · 0 with no live importer · 2588 non-test source files · 49 oversized · 316 nearing the size cap.
 
 ## Live directories (by how wired-in they are)
 
@@ -48,10 +48,10 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/protocols/` | 28 | 52 | XL |  |
 | `src/agent-request/` | 27 | 20 | L | 1 |
 | `src/app-runtime/` | 27 | 14 | L |  |
+| `src/desktop-contract/` | 27 | 13 | M |  |
 | `src/net/` | 26 | 14 | L |  |
 | `src/sandbox/` | 26 | 19 | L |  |
 | `src/server/` *(entrypoint)* | 26 | 90 | XL | 2 |
-| `src/desktop-contract/` | 25 | 12 | M |  |
 | `src/integrations/` | 23 | 33 | L |  |
 | `src/cron/` | 22 | 16 | L |  |
 | `src/persistence/` | 22 | 3 | M |  |
@@ -242,16 +242,23 @@ Loose files at the root of `src/` (entry + cross-cutting surfaces).
 | `src/trash-restore.ts` | S |
 | `src/types.ts` | S |
 | `src/update-background.ts` | S |
+| `src/update-boot-recovery.ts` | S |
+| `src/update-boot-status.ts` | S |
+| `src/update-changed-paths.ts` | S |
 | `src/update-extracted-validation.ts` | S |
+| `src/update-file-pool.ts` | S |
+| `src/update-finish-applied.ts` | S |
 | `src/update-git-land.ts` | S |
 | `src/update-git-prepare.ts` | S |
 | `src/update-git-rollback.ts` | S |
+| `src/update-interrupted.ts` | S |
 | `src/update-live-deps.ts` | S |
 | `src/update-pipeline.ts` | S |
 | `src/update-progress.ts` | S |
 | `src/update-recovery.ts` | S |
 | `src/update-restart-gate.ts` | S |
 | `src/update-rollback-prune.ts` | S |
+| `src/update-rollback-restore.ts` | S |
 | `src/update-rollback-state.ts` | S |
 | `src/update-rollback.ts` | M |
 | `src/update-rolling.ts` | S |
@@ -369,6 +376,7 @@ job. Comments are free: never cut them to fit.
 - `src/mcp-client/index.ts` — 300+ code lines (cap 350)
 - `src/memory/index-core.ts` — 300+ code lines (cap 350)
 - `src/memory/promotion-gate.ts` — 300+ code lines (cap 350)
+- `src/ota-update.ts` — 300+ code lines (cap 350)
 - `src/screen-capture.ts` — 300+ code lines (cap 350)
 - `src/tool-execution/sensitive-read-taint.ts` — 300+ code lines (cap 350)
 - `src/voice/voice-session/turn-runner.ts` — 300+ code lines (cap 350)

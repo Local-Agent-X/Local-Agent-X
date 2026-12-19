@@ -13,6 +13,7 @@ import { registerAutopilotSession, unregisterAutopilotSession } from "../autopil
 import { markDryRunSession, unmarkDryRunSession } from "../tool-execution/resolve-tool.js";
 import { setSessionProject } from "./project.js";
 import { setSessionImageEngine, clearSessionImageEngine } from "../tools/image-tools/image-engine.js";
+import { noteMessageSurface, startTurnSurface, resetTurnSurfaces } from "../drive-mode/turn-surface.js";
 
 describe("each store says when it holds state for a session", () => {
   const cases: Array<[string, (s: string) => void, (s: string) => void]> = [
@@ -35,6 +36,19 @@ describe("each store says when it holds state for a session", () => {
       expect(processLocalStateOf(sessionId)).not.toContain(name);
     });
   }
+
+  it("drive turn typed in the window", () => {
+    const name = "drive turn typed in the window";
+    expect(processLocalStateOf("drive-1")).not.toContain(name);
+    noteMessageSurface("drive-1", "drive-orb");
+    startTurnSurface("drive-1");
+    expect(processLocalStateOf("drive-1")).not.toContain(name);
+    noteMessageSurface("drive-1", undefined);
+    startTurnSurface("drive-1");
+    expect(processLocalStateOf("drive-1")).toContain(name);
+    resetTurnSurfaces();
+    expect(processLocalStateOf("drive-1")).not.toContain(name);
+  });
 
   it("a browser owner record with no profile of its own holds nothing", () => {
     registerSessionOwner("sess-owner-only", { agentId: "a1" });

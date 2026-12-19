@@ -16,6 +16,8 @@
  * With no message noted (a test, a turn started some other way) a drive
  * chat's turn stays a drive turn, as before.
  */
+import { declareProcessLocalState } from "../session/process-local-state.js";
+
 export const DRIVE_SESSION_PREFIX = "drive-";
 
 /** Is this the chat drive mode's orb opened? Whether its current turn is a
@@ -32,6 +34,8 @@ export const DRIVE_ORB_SURFACE = "drive-orb";
 const newestFromOrb = new Map<string, boolean>();
 /** Drive chats whose current turn Agent X's window started. */
 const typedTurns = new Set<string>();
+// A run placed in the worker process would read a typed turn as an orb one.
+declareProcessLocalState("drive turn typed in the window", (sessionId) => typedTurns.has(sessionId));
 
 /** Note the surface of a message arriving for `sessionId`. */
 export function noteMessageSurface(sessionId: string, surface: unknown): void {

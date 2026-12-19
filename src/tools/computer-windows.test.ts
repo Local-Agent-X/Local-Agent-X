@@ -109,6 +109,13 @@ describe("computer open_app", () => {
     expect(r.content).toBe('Opened "Spotify Premium".');
   });
 
+  it.runIf(process.platform === "win32")("names the window that is the app, not another that opened meanwhile", async () => {
+    // Calculator's launch reported "Opened Local Agent X" (2026-12-18).
+    os.launches = [win("Local Agent X"), win("Calculator")];
+    const r = await openAppTool.execute({ name: "Calculator" });
+    expect(r.content).toBe('Opened "Calculator".');
+  });
+
   it("refuses an empty name without touching the keyboard", async () => {
     expect((await openAppTool.execute({ name: " " })).isError).toBe(true);
     expect(os.input).toEqual([]);

@@ -144,4 +144,10 @@ describe("question-turn gate", () => {
     expect(allowedWhileAnswering("http_request", { url: "http://127.0.0.1/health" })).toBe(true);
     expect(allowedWhileAnswering("http_request", { url: "http://127.0.0.1/x", method: "PUT" })).toBe(false);
   });
+
+  it("a question about the screen may look at it, and still may not act on it", () => {
+    // "You see that folder that's open called PJ Docs?" had its window list refused (2026-12-18).
+    for (const action of ["windows", "controls", "zoom", "screen_size", "position"]) expect(allowedWhileAnswering("computer", { action }), action).toBe(true);
+    for (const action of ["click", "type", "press", "switch_to", "open_app", "scroll"]) expect(allowedWhileAnswering("computer", { action }), action).toBe(false);
+  });
 });

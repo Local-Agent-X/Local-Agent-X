@@ -20,6 +20,7 @@ import { sessionIdOf } from "../tool-execution/internal-args.js";
 import { isDriveTurn } from "../drive-mode/turn-surface.js";
 import { openAppTool, switchToTool, waitTool, windowsTool } from "./computer-windows.js";
 import { aimed, controlsTool } from "./computer-controls.js";
+import { zoomTool } from "./computer-zoom.js";
 import {
   clickMouse, dragMouse, getMousePosition, getScreenGeometry, moveMouse, pressKeys, scroll, typeText,
   InputAbortError, InputPermissionError, InputUnsupportedError,
@@ -290,6 +291,8 @@ export const computerTool: ToolDefinition = collapseFamily({
     "window action:'switch_to', and action:'wait' to let something load: one step each, where keys and clicks take several. " +
     "On Windows, action:'controls' lists the front window's buttons, fields and links by name, and control:'<name>' on " +
     "click/move/scroll aims at one, with no screenshot needed; look_controls:true returns that list after an action. " +
+    "action:'zoom' (x, y to to_x, to_y) shows part of the screen at full resolution: zoom before placing something " +
+    "small, then aim in the zoomed image with space:'screenshot'. " +
     "Simpler: pass space:'screenshot' and give the pixel position of what you SEE in your last screenshot; it " +
     "is mapped to the desktop for you (scale and monitor offset included). Pass look:true on an action to get " +
     "the screen back as it is after that action, instead of a separate screen_capture. " +
@@ -309,6 +312,7 @@ export const computerTool: ToolDefinition = collapseFamily({
     position: positionTool,
     windows: guarded(windowsTool),
     controls: guarded(controlsTool),
+    zoom: framed(guarded(zoomTool)),
     switch_to: framed(guarded(glowing(switchToTool))),
     open_app: framed(guarded(glowing(openAppTool))),
     wait: framed(guarded(waitTool)),
@@ -320,8 +324,8 @@ export const computerTool: ToolDefinition = collapseFamily({
     double: { type: "boolean", description: "Double-click (click)" },
     from_x: { type: "number", description: "Drag start X" },
     from_y: { type: "number", description: "Drag start Y" },
-    to_x: { type: "number", description: "Drag end X" },
-    to_y: { type: "number", description: "Drag end Y" },
+    to_x: { type: "number", description: "Drag end X; the zoom area's right edge" },
+    to_y: { type: "number", description: "Drag end Y; the zoom area's bottom edge" },
     text: { type: "string", description: "Text to type (type)" },
     keys: { type: "array", items: { type: "string" }, description: "Keys to press together (press)" },
     dx: { type: "number", description: "Horizontal scroll ticks, + right (scroll)" },

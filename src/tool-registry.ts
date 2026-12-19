@@ -408,12 +408,16 @@ const KERNEL_READ_ACTIONS: ReadonlySet<string> = new Set(["get", "head", "option
  *     but the user (a recipient, a chat, somewhere the check cannot name). Its
  *     row's `destination` says who: a send to the user's own device
  *     (send_file) is part of planning;
- *   - `readOnlyUnless` names the one argument that turns a read into a write.
+ *   - `readOnlyUnless` names the one argument that turns a read into a write;
+ *   - `readOnlyActions` names a family's actions that only read (computer's
+ *     window list and controls: asked "do you see the PJ Docs folder?", the
+ *     whole family counted as input, and the look was refused, 2026-12-18).
  * A tool with no row changes something until its row says otherwise.
  */
 export function isReadOnlyCall(name: string, args: Record<string, unknown>): boolean {
   const row = policyRowOf(name);
   if (!row) return false;
+  if (row.readOnlyActions?.includes(String(args.action ?? ""))) return true;
   if (row.readOnlyUnless) return args[row.readOnlyUnless.arg] !== row.readOnlyUnless.value;
   const specs = pathSpecsForCall(name, args);
   if ((row.pathArgs ?? []).some((spec) => spec.forActions)) return specs.length > 0 && specs.every((spec) => spec.action === "read");

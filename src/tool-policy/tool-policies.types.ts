@@ -332,6 +332,10 @@ interface ToolPolicyRowFacts {
   /** A tool that reads unless one argument says otherwise: sql_query is a
    *  read unless `readonly` is false. Plan mode reads it (isReadOnlyCall). */
   readOnlyUnless?: { arg: string; value: unknown };
+  /** A family's actions that only read, whatever the row's risk: computer's
+   *  `windows` and `controls`. Plan mode and a question turn allow them
+   *  (isReadOnlyCall). Absent: every action is judged by the row. */
+  readOnlyActions?: readonly string[];
   /** Explicit policy rule(s). `tool` is stamped from the record key by
    *  deriveDefaultRules — omit it here. */
   rules?: Array<Omit<ToolPolicyRule, "tool">>;

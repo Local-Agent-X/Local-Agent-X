@@ -31,6 +31,8 @@ export interface CapturedFrame {
   /** The image's size in pixels. */
   width: number;
   height: number;
+  /** A part of the monitor seen up close (computer-zoom.ts), not all of it. */
+  zoomed?: true;
 }
 
 /** A frame no wider than this: enough to read UI text, small enough to send every step. */
@@ -63,6 +65,13 @@ export function frameToDesktop(frame: CapturedFrame, x: number, y: number): { x:
 
 /** The line a result carries so the model knows which pixels it is looking at. */
 export function frameLine(frame: CapturedFrame): string {
+  if (frame.zoomed) {
+    return (
+      `Zoomed view ${frame.width}x${frame.height} of the desktop from (${frame.originX}, ${frame.originY}) to ` +
+      `(${frame.originX + frame.nativeWidth}, ${frame.originY + frame.nativeHeight}). ` +
+      `To click something you see in it, pass its pixel position in this image with space:"screenshot".`
+    );
+  }
   return (
     `Screenshot ${frame.width}x${frame.height} of monitor index ${frame.monitorIndex} ` +
     `(${frame.nativeWidth}x${frame.nativeHeight} at desktop (${frame.originX}, ${frame.originY})). ` +

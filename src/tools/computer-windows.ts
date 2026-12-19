@@ -22,6 +22,8 @@ export const MAX_WAIT_MS = 10_000;
 const DEFAULT_WAIT_MS = 1000;
 /** How long a launched app gets to show its window before the step reports. */
 const LAUNCH_WINDOW_MS = 8000;
+/** How long a new window that doesn't name the app waits for one that does. */
+const OTHER_WINDOW_GRACE_MS = 1500;
 /** The launcher's search box needs a moment to open, and its results to fill. */
 const LAUNCHER_OPEN_MS = 400;
 const LAUNCHER_RESULTS_MS = 700;
@@ -129,14 +131,24 @@ function launcherKeys(platform: NodeJS.Platform): string[] | null {
 }
 
 /** Wait for a window that was not open before, and give it; null if none came. */
-async function newWindow(before: ReadonlySet<string>, signal?: AbortSignal): Promise<DesktopWindow | null> {
+/**
+ * The window a launch opened: a new one whose title names the app, as soon as
+ * one shows. Another new window (a splash, or one some other program opened
+ * meanwhile: Calculator's launch reported "Opened Local Agent X", 2026-12-18)
+ * stands in only once OTHER_WINDOW_GRACE_MS pass with none that names it.
+ */
+export async function newWindow(before: ReadonlySet<string>, name: string, signal?: AbortSignal): Promise<DesktopWindow | null> {
   const deadline = Date.now() + LAUNCH_WINDOW_MS;
+  let other: { win: DesktopWindow; at: number } | null = null;
   while (Date.now() < deadline && !signal?.aborted) {
     await sleep(250, signal);
-    const fresh = listDesktopWindows()?.find((w) => !before.has(w.id));
-    if (fresh) return fresh;
+    const fresh = (listDesktopWindows() ?? []).filter((w) => !before.has(w.id));
+    const named = windowNamed(fresh, name);
+    if (named) return named;
+    if (!other && fresh[0]) other = { win: fresh[0], at: Date.now() };
+    if (other && Date.now() - other.at >= OTHER_WINDOW_GRACE_MS) return other.win;
   }
-  return null;
+  return other?.win ?? null;
 }
 
 export const openAppTool: ToolDefinition = {
@@ -172,7 +184,7 @@ export const openAppTool: ToolDefinition = {
     await sleep(LAUNCHER_RESULTS_MS, signal);
     await pressKeys(["enter"], signal);
     if (!before) { await sleep(1500, signal); return { content: `Searched for ${JSON.stringify(name)} and pressed Enter.` }; }
-    const fresh = await newWindow(new Set(before.map((w) => w.id)), signal);
+    const fresh = await newWindow(new Set(before.map((w) => w.id)), name, signal);
     return fresh
       ? { content: `Opened ${JSON.stringify(fresh.title)}.` }
       : { content: `Searched for ${JSON.stringify(name)} and pressed Enter; no new window appeared within ${LAUNCH_WINDOW_MS / 1000} s. Look before trying again.` };

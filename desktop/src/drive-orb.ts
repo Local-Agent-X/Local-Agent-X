@@ -49,6 +49,10 @@ function openOrb(sessionId: string): BrowserWindow {
   const win = new BrowserWindow({
     ...ORB_SIZE,
     x: Math.round(area.x + (area.width - ORB_SIZE.width) / 2), y: area.y + 8,
+    // A tool window on Windows: off Alt+Tab, so the agent's own window list
+    // (src/tools/desktop-windows-win.ts) never offers the orb as an app to
+    // switch to; it was listed first, as "Handler mode" (2026-12-18).
+    ...(process.platform === "win32" ? { type: "toolbar" } : {}),
     frame: false, transparent: true, resizable: false, focusable: false, skipTaskbar: true,
     hasShadow: false, show: false, alwaysOnTop: true,
     webPreferences: {

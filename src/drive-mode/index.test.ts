@@ -64,3 +64,12 @@ describe("the brief's controls advice", () => {
     for (const p of ["win32", "darwin"] as const) expect(driveModeBrief(p)).toContain("On Screen Now");
   });
 });
+
+describe("the brief on getting a step right", () => {
+  it("sends a small target to zoom, and a failed step to another way before asking", () => {
+    for (const p of ["win32", "darwin"] as const) {
+      expect(driveModeBrief(p)).toContain("`zoom`");
+      expect(driveModeBrief(p)).toMatch(/try another way yourself/);
+    }
+  });
+});

@@ -162,6 +162,25 @@ describe("reviewWorkerBranch on a real repository", () => {
     expect(audit).not.toHaveBeenCalled();
   });
 
+  it("skips a file the base branch marks generated, says so, and ignores a mark the worker added", async () => {
+    writeFileSync(join(repo, ".gitattributes"), "notices.json linguist-generated\n");
+    g(["add", "-A"]); g(["commit", "-qm", "mark generated"]);
+    const huge = JSON.stringify(Array.from({ length: 40_000 }, (_, i) => ({ name: `pkg-${i}`, license: "MIT" })));
+    const { id } = await worker(wt => {
+      writeFileSync(join(wt, "notices.json"), huge);
+      writeFileSync(join(wt, "value.ts"), "export const value = 2;\n");
+      // The worker marking its own code generated does not take it out of review.
+      writeFileSync(join(wt, ".gitattributes"), "notices.json linguist-generated\nvalue.ts linguist-generated\n");
+    });
+    const seen: string[] = [];
+    const audit: Audit = async ({ evidence }) => { seen.push(evidence); return []; };
+    const v = await reviewWorkerBranch(id, { sendBack: async () => {}, audit, findConsumers: noConsumers });
+    expect(v).toMatchObject({ merge: true });
+    expect(v?.merge && v.note).toMatch(/Not read: 1 file \.gitattributes marks generated \(notices\.json\)/);
+    expect(seen.join("")).toContain("+export const value = 2;");
+    expect(seen.join("")).not.toContain("pkg-1");
+  });
+
   it("has nothing to say when the worker changed nothing, or for an agent with no worktree", async () => {
     const { id } = await worker();
     const audit = vi.fn<Audit>(async () => []);

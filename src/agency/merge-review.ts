@@ -93,6 +93,29 @@ const PART_TIMEOUT_MS = 180_000;
 export const ASKS_PER_PART = 3;
 /** Generated files a reviewer cannot judge and that would crowd out the code. */
 const SKIPPED = [":(exclude)package-lock.json", ":(exclude)pnpm-lock.yaml", ":(exclude)yarn.lock", ":(exclude)*.min.js"];
+/** A file the project marks generated (`linguist-generated` in .gitattributes,
+ *  GitHub's mark): a license list or a schema dump a script writes. */
+const GENERATED = ":(attr:linguist-generated)";
+const NOT_GENERATED = ":(exclude,attr:linguist-generated)";
+/** Attributes are read from the base branch, the owner's, never the worker's:
+ *  a mark the worker adds on its own branch cannot take its code out of review. */
+const baseAttributes = (base: string): string[] => ["-c", `attr.tree=${base}`];
+
+/**
+ * Whether this git reads attributes from a tree (`attr.tree`, git 2.42). An
+ * older git ignores the setting and would read the worker's own .gitattributes,
+ * so there nothing is skipped as generated and the whole change is read.
+ */
+let readsBaseAttributes: Promise<boolean> | undefined;
+function canSkipGenerated(cwd: string): Promise<boolean> {
+  readsBaseAttributes ??= execGit(composeGitArgs(["--version"]), { cwd })
+    .then((out) => {
+      const [major, minor] = (/(\d+)\.(\d+)/.exec(out) ?? []).slice(1).map(Number);
+      return major > 2 || (major === 2 && minor >= 42);
+    })
+    .catch(() => false);
+  return readsBaseAttributes;
+}
 
 /**
  * Review the worker's branch, sending findings back up to REVIEW_SEND_BACKS
@@ -118,7 +141,8 @@ export async function reviewWorkerBranch(agentId: string, opts: MergeReviewOptio
     if (review.kind === "unreviewed") return unreviewed(review.why);
     const rounds = round === 0 ? "" : ` after ${round} round${round === 1 ? "" : "s"} of fixes`;
     if (review.findings.length === 0) {
-      return { merge: true, note: `Reviewed by a fresh-eyes audit of the whole change (${parts(review.parts)})${rounds}: no findings.` };
+      const skipped = generatedNote(await generatedFiles(wt.path, wt.baseBranch));
+      return { merge: true, note: `Reviewed by a fresh-eyes audit of the whole change (${parts(review.parts)})${rounds}: no findings.${skipped}` };
     }
     if (round >= REVIEW_SEND_BACKS) {
       return kept(`the review still found ${review.findings.length} problem(s) after ${REVIEW_SEND_BACKS} rounds of fixes: ${review.findings.join(" | ")}`);
@@ -135,15 +159,30 @@ const MAX_DIFF_BYTES = MAX_PARTS * AUDIT_EVIDENCE_LIMIT;
 /** The branch's change against its base, read without holding the server, or TOO_LARGE past what the review can read. */
 async function branchDiff(worktree: string, base: string): Promise<string | typeof TOO_LARGE> {
   try {
-    return await execGit(composeGitArgs(["diff", `${base}...HEAD`, "--", ".", ...SKIPPED]), { cwd: worktree, maxBuffer: MAX_DIFF_BYTES });
+    const generated = await canSkipGenerated(worktree) ? [NOT_GENERATED] : [];
+    const args = [...baseAttributes(base), "diff", `${base}...HEAD`, "--", ".", ...SKIPPED, ...generated];
+    return await execGit(composeGitArgs(args), { cwd: worktree, maxBuffer: MAX_DIFF_BYTES });
   } catch (e) {
     if ((e as { code?: string }).code === "ERR_CHILD_PROCESS_STDIO_MAXBUFFER") return TOO_LARGE;
     throw e;
   }
 }
 
+/** The branch's changed files the base branch marks generated, which the review did not read. */
+async function generatedFiles(worktree: string, base: string): Promise<string[]> {
+  if (!await canSkipGenerated(worktree)) return [];
+  const out = await execGit(composeGitArgs([...baseAttributes(base), "diff", "--name-only", `${base}...HEAD`, "--", GENERATED]), { cwd: worktree });
+  return out.split("\n").map((l) => l.trim()).filter(Boolean);
+}
+
+function generatedNote(files: string[]): string {
+  if (files.length === 0) return "";
+  const named = files.slice(0, 5).join(", ") + (files.length > 5 ? ` and ${files.length - 5} more` : "");
+  return ` Not read: ${files.length} file${files.length === 1 ? "" : "s"} .gitattributes marks generated (${named}).`;
+}
+
 function tooLarge(size: string): string {
-  return `the change is too large to review in full (${size}): review it by hand or turn off Review workers' code`;
+  return `the change is too large to review in full (${size}): review it by hand, mark a generated file \`linguist-generated\` in the base branch's .gitattributes so the review skips it, or turn off Review workers' code`;
 }
 
 type DiffReview = { kind: "reviewed"; findings: string[]; parts: number; callers: string } | { kind: "unreviewed"; why: string } | { kind: "too large"; why: string };

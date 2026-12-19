@@ -1,6 +1,6 @@
 import type { ServerEvent, ToolDefinition, ToolResult } from "../types.js";
 import type { SandboxMode } from "../sandbox/types.js";
-import { getSandboxMode, execInSandbox, cageDenialNotices } from "../sandbox/index.js";
+import { getSandboxMode, execInSandbox, cageDenialNotices, sandboxWorkspaceFor } from "../sandbox/index.js";
 import { isPortBound } from "./port-holders.js";
 import { ok, err, blocked, timeout as timeoutResult } from "./result-helpers.js";
 import { detectTargetShell, translateForShell, powershellCmdletHint, quotedGlobHint, windowsPathHint, workspacePrefixHint } from "./shell-translate.js";
@@ -189,9 +189,9 @@ function successNotices(stderr: string, cwd: string, command: string): string {
 /** A command run inside the Docker sandbox, which has no host and no network:
  *  a failure says so, so the agent reports the constraint instead of
  *  concluding it lacks the tool. */
-function runInDockerSandbox(cmd: string): ToolResult {
+function runInDockerSandbox(cmd: string, sessionId: string | undefined): ToolResult {
   const sandboxStart = Date.now();
-  const result = execInSandbox(cmd);
+  const result = execInSandbox(cmd, { workspacePath: sandboxWorkspaceFor(sessionId) });
   const sandboxDuration = Date.now() - sandboxStart;
   const meta = { exit_code: result.exitCode, duration_ms: sandboxDuration, sandbox: "docker" };
   if (result.exitCode === 0) {
@@ -283,7 +283,7 @@ export const bashTool: ToolDefinition = {
     // guarded selection waits, and it settles to guarded or host, never docker.
     if (getSandboxMode() === "docker") {
       if (secrets) return err("secret_env is not available in the Docker sandbox: the container gets no host secrets.");
-      return runInDockerSandbox(cmd);
+      return runInDockerSandbox(cmd, sessionIdOf(args));
     }
 
     // A run scrubbed or withheld for a vault secret keeps its output rules by

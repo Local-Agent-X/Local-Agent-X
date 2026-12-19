@@ -3,6 +3,7 @@
 // Callers reach it through the sandbox facade (index.ts).
 
 import { execFile, execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { mkdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -43,9 +44,20 @@ const logger = createLogger("sandbox");
 // Docker Desktop's default file-sharing paths across platforms.
 const DEFAULT_WORKSPACE_PATH = join(tmpdir(), "lax-sandbox-workspace");
 
-/** What execInSandbox runs with when the caller overrides nothing (the only
- *  real caller passes no override). Exported so its validity is testable
- *  without starting Docker. */
+/**
+ * The folder a chat's sandboxed commands run in (mounted as /workspace): one
+ * per chat, under the default. One folder for every chat let a chat, a
+ * scheduled job and a delegated agent read, overwrite and delete each other's
+ * files (2026-12-18). Named by a hash, so no chat id reaches a path.
+ */
+export function sandboxWorkspaceFor(sessionId: string | undefined): string {
+  const key = createHash("sha256").update(sessionId || "no-chat").digest("hex").slice(0, 16);
+  return join(DEFAULT_WORKSPACE_PATH, key);
+}
+
+/** What execInSandbox runs with when the caller overrides nothing (the shell
+ *  tool overrides only the workspace, per chat). Exported so its validity is
+ *  testable without starting Docker. */
 export const DEFAULT_CONFIG: Readonly<SandboxConfig> = {
   mode: "host",
   image: "node:22-alpine",

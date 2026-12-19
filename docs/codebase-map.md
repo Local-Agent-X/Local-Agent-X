@@ -13,7 +13,7 @@ code lines (comments and blank lines are free; tiers, not raw counts, so trivial
 *Oversized*: non-test files over 350 code lines and functions (`file#function`) over 100 of
 their own — the source-hygiene caps; each is held at its size in `.code-size-ratchet`.
 
-**Totals:** 85 top-level dirs · 85 live · 0 with no live importer · 2585 non-test source files · 49 oversized · 315 nearing the size cap.
+**Totals:** 85 top-level dirs · 85 live · 0 with no live importer · 2587 non-test source files · 49 oversized · 315 nearing the size cap.
 
 ## Live directories (by how wired-in they are)
 
@@ -30,7 +30,7 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/providers/` | 97 | 31 | L | 1 |
 | `src/memory/` | 79 | 169 | XL | 1 |
 | `src/data-lineage/` | 71 | 12 | L |  |
-| `src/agency/` | 67 | 61 | XL |  |
+| `src/agency/` | 68 | 61 | XL |  |
 | `src/chat-ws/` | 65 | 25 | L |  |
 | `src/browser/` | 61 | 102 | XL | 4 |
 | `src/local-runtimes/` | 55 | 36 | XL |  |
@@ -63,7 +63,7 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/routes/` | 17 | 138 | XL | 12 |
 | `src/anthropic-client/` | 16 | 25 | L | 1 |
 | `src/app-renderer/` | 16 | 7 | M | 1 |
-| `src/auto-build/` | 15 | 110 | XL |  |
+| `src/auto-build/` | 15 | 112 | XL |  |
 | `src/agent-loop/` | 14 | 1 | S |  |
 | `src/sync/` | 14 | 30 | L |  |
 | `src/app-scaffold/` | 12 | 7 | M |  |
@@ -322,12 +322,13 @@ sizes in tens. Before adding to one, find the job that grew and move it to a mod
 job. Comments are free: never cut them to fit.
 
 - `src/plugin-system.ts` — 350+ code lines (cap 350)
-- `src/auto-build/orchestrator/manager.ts` — 340+ code lines (cap 350)
 - `src/canonical-loop/checkpoint.ts` — 340+ code lines (cap 350)
 - `src/canonical-loop/container-execution-backend.ts` — 340+ code lines (cap 350)
 - `src/canonical-loop/provider-adapter-factory.ts` — 340+ code lines (cap 350)
 - `src/server/handler-events.ts` — 340+ code lines (cap 350)
 - `src/tools/presentation-tools.ts` — 340+ code lines (cap 350)
+- `src/auto-build/loop/parallel-waves.ts` — 330+ code lines (cap 350)
+- `src/auto-build/orchestrator/manager.ts` — 330+ code lines (cap 350)
 - `src/canonical-loop/container-runtime-projection.ts` — 330+ code lines (cap 350)
 - `src/memory/tools/facts.ts` — 330+ code lines (cap 350)
 - `src/net/egress-proxy-core.ts` — 330+ code lines (cap 350)
@@ -335,8 +336,8 @@ job. Comments are free: never cut them to fit.
 - `src/server/background-jobs/index.ts` — 330+ code lines (cap 350)
 - `src/tool-execution/require-approval.ts` — 330+ code lines (cap 350)
 - `src/update-rollback.ts` — 330+ code lines (cap 350)
+- `src/agency/worktree-lifecycle.ts` — 320+ code lines (cap 350)
 - `src/agents/personal.ts` — 320+ code lines (cap 350)
-- `src/auto-build/loop/parallel-waves.ts` — 320+ code lines (cap 350)
 - `src/broker-transport/phone-projection.ts` — 320+ code lines (cap 350)
 - `src/browser/layout-report.ts` — 320+ code lines (cap 350)
 - `src/canonical-loop/adapters/tool-call-text-corpus.ts` — 320+ code lines (cap 350)
@@ -348,7 +349,6 @@ job. Comments are free: never cut them to fit.
 - `src/tools/edit-tools.ts` — 320+ code lines (cap 350)
 - `src/whatsapp-bridge/index.ts` — 320+ code lines (cap 350)
 - `src/agency/handler.ts` — 310+ code lines (cap 350)
-- `src/agency/worktree-lifecycle.ts` — 310+ code lines (cap 350)
 - `src/auto-build/agents/chunk-runner.ts` — 310+ code lines (cap 350)
 - `src/auto-build/workflow-resolver.ts` — 310+ code lines (cap 350)
 - `src/browser/extract-script.ts` — 310+ code lines (cap 350)

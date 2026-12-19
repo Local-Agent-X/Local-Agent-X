@@ -1,9 +1,10 @@
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 
 import { validateSandboxConfig } from "./validate.js";
+import { sandboxWorkspaceFor } from "./docker-shell.js";
 import type { SandboxConfig } from "./types.js";
 import { CAN_CREATE_DIRECTORY_LINK, CAN_CREATE_FILE_SYMLINK } from "../symlink-capabilities.test-helper.js";
 
@@ -75,6 +76,18 @@ describe("validateSandboxConfig — repo-root rule", () => {
       workspacePath: join(tmpdir(), "lax-sandbox-workspace"),
     }));
     expect(r.ok).toBe(true);
+  });
+
+  // One folder for every chat let chats, jobs and agents in docker mode read,
+  // overwrite and delete each other's files.
+  it("gives each chat its own sandbox folder, under the default and accepted by the validator", () => {
+    const a = sandboxWorkspaceFor("chat-a");
+    const b = sandboxWorkspaceFor("chat-b");
+    expect(a).not.toBe(b);
+    expect(sandboxWorkspaceFor("chat-a")).toBe(a);
+    expect(dirname(a)).toBe(join(tmpdir(), "lax-sandbox-workspace"));
+    expect(a).not.toContain("chat-a");
+    expect(validateSandboxConfig(baseConfig({ workspacePath: a })).ok).toBe(true);
   });
 });
 

@@ -17,7 +17,7 @@ import { beginApprovalWait } from "../approval-wait.js";
 import { resolveWindowsShell } from "../tools/shell-env.js";
 import { bwrapUnavailableCause, linuxUsernsRestriction } from "./linux-userns.js";
 export { ensureWinCageGrants } from "./win-cage-grants.js";
-export { execInSandbox, isDockerAvailable, probeDockerAvailable } from "./docker-shell.js";
+export { execInSandbox, isDockerAvailable, probeDockerAvailable, sandboxWorkspaceFor } from "./docker-shell.js";
 const logger = createLogger("sandbox");
 
 export type { SandboxMode } from "./types.js";

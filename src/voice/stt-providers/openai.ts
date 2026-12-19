@@ -13,6 +13,7 @@ import { createLogger } from "../../logger.js";
 import type { WhisperTranscriber, WhisperProvider } from "../whisper-stream.js";
 import type { SttProviderConfig } from "./types.js";
 import { pcmToWav } from "./wav-encoder.js";
+import { vocabularyPrompt } from "./vocabulary.js";
 import { isWhisperHallucination } from "./hallucination-filter.js";
 import { refuseCloudModelSend } from "../../session/private-session.js";
 
@@ -41,6 +42,7 @@ export function createOpenAITranscriber(cfg: SttProviderConfig = {}): WhisperTra
   const url = `${baseUrl}/audio/transcriptions`;
 
   let closed = false;
+  let vocabulary: readonly string[] = [];
   let jobChain: Promise<void> = Promise.resolve();
 
   async function postOnce(pcm: Int16Array): Promise<string> {
@@ -50,6 +52,8 @@ export function createOpenAITranscriber(cfg: SttProviderConfig = {}): WhisperTra
     form.append("model", model);
     form.append("response_format", "json");
     if (language) form.append("language", language);
+    const prompt = vocabularyPrompt(vocabulary);
+    if (prompt) form.append("prompt", prompt);
 
     const ctl = new AbortController();
     const timer = setTimeout(() => ctl.abort(), timeoutMs);
@@ -89,6 +93,8 @@ export function createOpenAITranscriber(cfg: SttProviderConfig = {}): WhisperTra
       jobChain = job.then(() => undefined, () => undefined);
       return job;
     },
+
+    setVocabulary(words: readonly string[]) { vocabulary = words; },
 
     close() {
       if (closed) return;

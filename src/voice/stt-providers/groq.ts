@@ -13,6 +13,7 @@ import { createLogger } from "../../logger.js";
 import type { WhisperTranscriber, WhisperProvider } from "../whisper-stream.js";
 import type { SttProviderConfig } from "./types.js";
 import { pcmToWav } from "./wav-encoder.js";
+import { vocabularyPrompt } from "./vocabulary.js";
 import { isWhisperHallucination } from "./hallucination-filter.js";
 import { refuseCloudModelSend } from "../../session/private-session.js";
 
@@ -37,6 +38,7 @@ export function createGroqTranscriber(cfg: SttProviderConfig = {}): WhisperTrans
   const url = `${baseUrl}/audio/transcriptions`;
 
   let closed = false;
+  let vocabulary: readonly string[] = [];
   // Serialize jobs to match local whisper-stream behavior — keeps ordering
   // deterministic for downstream consumers that assume FIFO transcripts.
   let jobChain: Promise<void> = Promise.resolve();
@@ -48,6 +50,8 @@ export function createGroqTranscriber(cfg: SttProviderConfig = {}): WhisperTrans
     form.append("model", model);
     form.append("response_format", "json");
     if (language) form.append("language", language);
+    const prompt = vocabularyPrompt(vocabulary);
+    if (prompt) form.append("prompt", prompt);
 
     const ctl = new AbortController();
     const timer = setTimeout(() => ctl.abort(), timeoutMs);
@@ -87,6 +91,8 @@ export function createGroqTranscriber(cfg: SttProviderConfig = {}): WhisperTrans
       jobChain = job.then(() => undefined, () => undefined);
       return job;
     },
+
+    setVocabulary(words: readonly string[]) { vocabulary = words; },
 
     close() {
       if (closed) return;

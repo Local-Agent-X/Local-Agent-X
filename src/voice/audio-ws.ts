@@ -17,7 +17,7 @@
 //       "Optional WebRTC audio transport" section below.
 //
 // Control messages (JSON, one line) the handler accepts:
-//   { type: "hello", sessionId, mode?, clientStt?, transport? }  open session
+//   { type: "hello", sessionId, mode?, clientStt?, transport?, vocabulary? }  open session
 //   { type: "eos" }                              end of speech (client-side)
 //   { type: "transcript", text, isFinal? }       client-side STT result
 //   { type: "voice_settings", voice?, speed? }   live voice/speed change
@@ -96,6 +96,9 @@ export interface VoiceSessionContext {
    *  if missing (safe — server runs STT, costs a Whisper round trip but
    *  produces correct output). */
   clientStt?: boolean;
+  /** Names the speech-to-text is told to expect. "handler": Handler mode's orb, whose
+   *  owner says app and window names (src/drive-mode/vocabulary.ts). None otherwise. */
+  vocabulary?: "handler";
   sendAudio: (frame: Int16Array) => void;
   sendEvent: (event: Record<string, unknown>) => void;
 }
@@ -232,6 +235,7 @@ export function setupVoiceWebSocket(server: Server, authToken: string, maxPayloa
           if (!sessionId) { ws.close(4000, "hello requires sessionId"); return; }
           const mode: "chat" | "dictate" = msg.mode === "dictate" ? "dictate" : "chat";
           const clientStt = msg.clientStt === true;
+          const vocabulary = msg.vocabulary === "handler" ? "handler" as const : undefined;
           const reqTransport = msg.transport === "webrtc" ? "webrtc" : "pcm";
 
           // For webrtc, AUDIO leaves the WS: sendAudio routes TTS PCM to the peer at the
@@ -245,6 +249,7 @@ export function setupVoiceWebSocket(server: Server, authToken: string, maxPayloa
             device: "desktop",
             mode,
             clientStt,
+            vocabulary,
             sendAudio: reqTransport === "webrtc" ? router.sendAudio : ctx.sendAudio,
             sendEvent: reqTransport === "webrtc" ? router.wrapSendEvent(ctx.sendEvent) : ctx.sendEvent,
           });

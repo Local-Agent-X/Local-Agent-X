@@ -13,6 +13,7 @@ import type { StreamingSTT } from "../stt-stream.js";
 import type { StreamingTTS } from "../tts-stream.js";
 import type { StreamingVAD } from "../vad-stream.js";
 import type { WhisperTranscriber } from "../whisper-stream.js";
+import { sttVocabularyFor } from "../stt-vocabulary.js";
 import { createGpuSession } from "../gpu-session.js";
 import { createRealtimeSessionFromEnv, realtimeReadiness } from "../realtime/index.js";
 import type { Tier4StreamingTTS } from "../tier4/types.js";
@@ -183,6 +184,11 @@ export function createVoiceSessionFactory(runTurn: VoiceTurnRunner, getSecret: S
 
       if (closed || !result) return;
       ({ stt, tts, vad, whisper, ttsSampleRate } = result);
+      // The names the user is likely to say (Handler mode), for an engine that takes them.
+      if (ctx.vocabulary && whisper?.setVocabulary) {
+        const w = whisper;
+        void sttVocabularyFor(ctx).then((words) => { if (!closed) w.setVocabulary?.(words); }).catch(() => { /* no names: it hears without them */ });
+      }
 
       stackReady = true;
       ctx.sendEvent({

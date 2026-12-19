@@ -54,6 +54,9 @@ export interface GPUBridge {
   /** What the user has just heard the agent say: the context Whisper hears their next
    *  words in, so a word that fits it wins over one that only sounds like it. */
   setSttContext(text: string): void;
+  /** Names the user is likely to say, likeliest first (Handler mode's apps): Whisper
+   *  takes as many as fit as hotwords (python/voice/_server/vocabulary.py). */
+  setSttVocabulary(words: readonly string[]): void;
   close(): void;
   readonly ttsSampleRate: number;
   readonly micSampleRate: number;
@@ -230,6 +233,7 @@ export function createGPUBridge(cb: GPUBridgeCallbacks = {}, port: number = DEFA
     cancelTTS() { send({ cmd: "cancel_tts" }); },
     reset() { send({ cmd: "reset" }); },
     setSttContext(text: string) { send({ cmd: "stt_context", text }); },
+    setSttVocabulary(words: readonly string[]) { send({ cmd: "stt_vocab", words }); },
 
     close() {
       closed = true;

@@ -83,16 +83,35 @@ Median a task: Opus 5.5 9.6 s, Grok 4.7 10.8 s, GPT-6.1 Terra 13.4 s and
 GPT-6.2-Sol 13.6 s on OpenAI's priority tier (18.1 s standard), GPT-6.3-Astra
 16.5 s priority, GPT-6-Luna 17.2 s priority. Every GPT model waits 2-3 s for
 its first output token on the standard tier against ~1 s for Opus and Grok;
-priority (`LAX_CODEX_SERVICE_TIER`, off by default because it draws more of
-the plan's usage) cuts about a quarter. Grok 4.3 failed 5 of 12 by claiming
+priority cuts about a quarter; Handler mode turns on GPT now ask for it
+(`driveServiceTier`, the owner's call: it draws more of the plan's usage, so
+ordinary chats do not). Grok 4.3 failed 5 of 12 by claiming
 a result it never typed; grok-4.20 without reasoning is fast per step but
 took 9 steps and mistyped once. The computer tool's "call screen_size FIRST"
 cost GPT a step on most tasks; it now asks only before absolute pixels.
 
 ## 6. Hearing names right
 
-The speech-to-text gets a vocabulary of the installed apps and the
-quick-command words, so "open Premiere" is not heard as "open premier".
+**Built (2026-12-19).** The orb's listener is told the names to expect
+(`src/drive-mode/vocabulary.ts`): the open windows' titles split into names,
+front first, then the installed apps (`src/tools/installed-apps.ts`: the
+desktop's shortcuts, the Store apps, the Start menu; the Applications folders
+on the Mac; launcher entries on Linux). The GPU sidecar's Whisper takes as many
+as fit beside the agent's last reply as `hotwords`
+(`python/voice/_server/vocabulary.py`); OpenAI and Groq get them as a
+`prompt`, Mistral as `context_bias`; local sherpa-onnx Whisper takes no prompt
+and hears without them.
+
+Before it, the owner's Handler chats came back with "quad code" for Claude
+Code and "YouTube shirt" for a short. On Kokoro voices (20 commands x 3
+voices, large-v3-turbo), names were right 51 of 60 without the list and 55
+with it; "Switch to Clawed Code" (2 of 3) went away. Short commands ("down",
+"pause") came out the same. As a bare list the names made Whisper Title Case
+dictation ("Type Hello World") and run words together ("OpenQBittorrent"), so
+they are sent inside a sentence that ends in ordinary speech, which kept the
+names and dropped both. The quick-command words are not sent: they are
+common words Whisper already hears, and the list's room is better spent on
+names. Not covered: the owner's own name (there is no setting that holds it).
 
 ## 7. Remembering how an app works
 

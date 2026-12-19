@@ -66,6 +66,11 @@ export function resolveWhisperProvider(
 export interface WhisperTranscriber {
   /** Transcribe a completed utterance. Samples must be 16kHz Int16 mono. */
   transcribe(pcm: Int16Array): Promise<string>;
+  /** Names the user is likely to say, likeliest first, for the next transcriptions.
+   *  The cloud engines take them as a hint (stt-providers/vocabulary.ts). Local
+   *  sherpa-onnx Whisper has none: its offline recognizer takes no prompt (only its
+   *  transducer models take hotwords), so it hears without them. */
+  setVocabulary?(words: readonly string[]): void;
   close(): void;
   /** Active provider + whether we fell back from a GPU EP. */
   readonly runtime: { provider: WhisperProvider; fellBack: boolean };

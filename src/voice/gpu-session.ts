@@ -17,6 +17,7 @@ import { registerVoiceSpeaker, unregisterVoiceSpeaker } from "./proactive-regist
 import { resolveVoiceSettings } from "./voice-session/settings.js";
 import { createBargeInConfirm, createNearFieldGate, trimQuietEdges } from "./voice-session/near-field-gate.js";
 import type { VoiceTurnRunner } from "./voice-session/index.js";
+import { sttVocabularyFor } from "./stt-vocabulary.js";
 
 import { createLogger } from "../logger.js";
 const logger = createLogger("voice.gpu-session");
@@ -202,6 +203,14 @@ export function createGpuSession(ctx: VoiceSessionContext, runTurn: VoiceTurnRun
       if (!closed) ctx.sendEvent({ type: "voice_error", message: "The voice system on your computer stopped.", cause: "voice-system-off" });
     },
   }, undefined, { stt: !clientStt });
+
+  // The names the user is likely to say (Handler mode's apps and windows), once the
+  // sidecar is up. Read after the bridge starts, so listening never waits on it.
+  if (!clientStt && ctx.vocabulary) {
+    void Promise.all([bridge.ready(), sttVocabularyFor(ctx)]).then(([, words]) => {
+      if (!closed && words.length > 0) bridge?.setSttVocabulary(words);
+    }).catch(() => { /* the bridge failed to start: reported below */ });
+  }
 
   bridge.ready().catch((e: Error & { code?: string }) => {
     // ECONNREFUSED here means the user opted into GPU voice but hasn't

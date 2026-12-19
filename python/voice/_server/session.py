@@ -55,6 +55,8 @@ class Session:
         # What was last said to the user (stt_context): Whisper's context for what
         # the user says next (models._transcribe).
         self.stt_context = ""
+        # The names the user is likely to say (stt_vocab): Handler mode's apps.
+        self.stt_vocab: list = []
 
     async def start_tts_worker(self):
         if self.tts_streamer_task is None or self.tts_streamer_task.done():
@@ -306,7 +308,7 @@ class Session:
             return
         loop = asyncio.get_running_loop()
         try:
-            text = await loop.run_in_executor(None, lambda: _transcribe(clip, self.stt_context))
+            text = await loop.run_in_executor(None, lambda: _transcribe(clip, self.stt_context, 1, self.stt_vocab))
         except Exception as e:
             log.warning(f"partial stt failed: {e}")
             return
@@ -322,7 +324,7 @@ class Session:
         loop = asyncio.get_running_loop()
         t0 = time.time()
         try:
-            text = await loop.run_in_executor(None, lambda: _transcribe(clip, self.stt_context, FINAL_BEAM_SIZE))
+            text = await loop.run_in_executor(None, lambda: _transcribe(clip, self.stt_context, FINAL_BEAM_SIZE, self.stt_vocab))
         except Exception as e:
             await self._send({"type": "error", "message": f"final stt: {e}"})
             return

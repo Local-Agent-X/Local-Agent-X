@@ -38,8 +38,9 @@ function openSocket(token, sessionId) {
     ws.onopen = () => {
       // A session id of its own, so the orb's listening never shares state
       // with a voice conversation open in the main window. Not `drive-…`:
-      // that prefix is the drive chat itself (src/drive-mode/).
-      ws.send(JSON.stringify({ type: 'hello', sessionId: `orb-ears-${sessionId}-${Date.now()}`, mode: 'dictate' }));
+      // that prefix is the drive chat itself (src/drive-mode/). `vocabulary`:
+      // the listener expects the names of the apps and windows on screen.
+      ws.send(JSON.stringify({ type: 'hello', sessionId: `orb-ears-${sessionId}-${Date.now()}`, mode: 'dictate', vocabulary: 'handler' }));
       resolve(ws);
     };
     ws.onerror = () => reject(new Error('could not reach speech recognition'));

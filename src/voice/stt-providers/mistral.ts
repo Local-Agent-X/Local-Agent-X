@@ -16,6 +16,7 @@ import { createLogger } from "../../logger.js";
 import type { WhisperTranscriber, WhisperProvider } from "../whisper-stream.js";
 import type { SttProviderConfig } from "./types.js";
 import { pcmToWav } from "./wav-encoder.js";
+import { CONTEXT_BIAS_MAX } from "./vocabulary.js";
 import { isWhisperHallucination } from "./hallucination-filter.js";
 import { refuseCloudModelSend } from "../../session/private-session.js";
 
@@ -40,6 +41,7 @@ export function createMistralTranscriber(cfg: SttProviderConfig = {}): WhisperTr
   const url = `${baseUrl}/audio/transcriptions`;
 
   let closed = false;
+  let vocabulary: readonly string[] = [];
   let jobChain: Promise<void> = Promise.resolve();
 
   async function postOnce(pcm: Int16Array): Promise<string> {
@@ -48,6 +50,7 @@ export function createMistralTranscriber(cfg: SttProviderConfig = {}): WhisperTr
     form.append("file", new Blob([wav], { type: "audio/wav" }), "audio.wav");
     form.append("model", model);
     if (language) form.append("language", language);
+    for (const w of vocabulary.slice(0, CONTEXT_BIAS_MAX)) form.append("context_bias", w);
 
     const ctl = new AbortController();
     const timer = setTimeout(() => ctl.abort(), timeoutMs);
@@ -89,6 +92,8 @@ export function createMistralTranscriber(cfg: SttProviderConfig = {}): WhisperTr
       jobChain = job.then(() => undefined, () => undefined);
       return job;
     },
+
+    setVocabulary(words: readonly string[]) { vocabulary = words; },
 
     close() {
       if (closed) return;

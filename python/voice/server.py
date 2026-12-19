@@ -24,6 +24,7 @@ Protocol (ws://127.0.0.1:7008/voice):
     {"cmd":"cancel_tts"}                           # drain queue + stop current
     {"cmd":"reset"}                                # clear all state, mic+tts
     {"cmd":"stt_context","text":"..."}             # what was just said to the user: Whisper's context
+    {"cmd":"stt_vocab","words":["..."]}            # names the user may say, likeliest first: Whisper's hotwords
     {"cmd":"ping"}
   server → Node (JSON text frames):
     {"type":"ready","stt":bool,"tts":bool,"gpu":"..."}
@@ -70,6 +71,7 @@ from voice._server.constants import STT_CONTEXT_CHARS  # noqa: E402
 from voice._server.cuda_bootstrap import cuda_added, log  # noqa: E402
 from voice._server.models import _detect_gpu, _load_stt, _load_tts, _load_vad  # noqa: E402
 from voice._server.session import Session  # noqa: E402
+from voice._server.vocabulary import clean_vocabulary  # noqa: E402
 
 
 @asynccontextmanager
@@ -331,6 +333,10 @@ async def voice_ws(ws: WebSocket):
 
             elif cmd == "stt_context":
                 sess.stt_context = str(msg.get("text") or "")[-STT_CONTEXT_CHARS:]
+
+            elif cmd == "stt_vocab":
+                sess.stt_vocab = clean_vocabulary(msg.get("words"))
+                log.info(f"stt_vocab: {len(sess.stt_vocab)} names")
 
             else:
                 await sess._send({"type": "error", "message": f"unknown cmd: {cmd}"})

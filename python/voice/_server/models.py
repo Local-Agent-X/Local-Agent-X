@@ -8,11 +8,12 @@ one place — here.
 import os
 import threading
 import time
-from typing import Optional
+from typing import Optional, Sequence
 
 import numpy as np
 
 from .cuda_bootstrap import log
+from .vocabulary import fit_hotwords
 
 _stt = None
 _vad_model = None
@@ -154,8 +155,9 @@ def _load_tts():
     return _tts
 
 
-def _transcribe_once(samples: np.ndarray, context: Optional[str], beam_size: int) -> str:
+def _transcribe_once(samples: np.ndarray, context: Optional[str], beam_size: int, vocabulary: Sequence[str]) -> str:
     stt = _load_stt()
+    hotwords = fit_hotwords(vocabulary, context or "", lambda t: stt.hf_tokenizer.encode(t, add_special_tokens=False).ids)
     segments, _info = stt.transcribe(
         samples,
         language="en",
@@ -163,23 +165,26 @@ def _transcribe_once(samples: np.ndarray, context: Optional[str], beam_size: int
         vad_filter=False,
         condition_on_previous_text=False,
         initial_prompt=context or None,
+        hotwords=hotwords or None,
     )
     return " ".join(s.text.strip() for s in segments).strip()
 
 
-def _transcribe(samples: np.ndarray, context: Optional[str] = None, beam_size: int = 1) -> str:
+def _transcribe(samples: np.ndarray, context: Optional[str] = None, beam_size: int = 1,
+                vocabulary: Sequence[str] = ()) -> str:
     """Sync transcribe for use in executor. `context` is what was just said to the
     user (the agent's last reply): Whisper hears the utterance as its continuation,
     so "you got the name wrong" stops coming out "you got the main one off"
     (2026-11-05). `beam_size` above 1 weighs that many wordings instead of taking
-    each most likely word; finals use it, partials stay greedy. faster-whisper handles its own
+    each most likely word; finals use it, partials stay greedy. `vocabulary` is the
+    names the user is likely to say (stt_vocab), as many as fit (vocabulary.py). faster-whisper handles its own
     CUDA threading internally. On a CUDA-stack crash (cuBLAS/cuDNN without
     kernels for this GPU, OOM), retries THIS utterance on CPU and stays on
     CPU for the rest of the process — the mic keeps working, degraded, and
     the session layer surfaces the switch via pop_stt_fallback()."""
     global _stt, _stt_device, _stt_fallback_reason
     try:
-        return _transcribe_once(samples, context, beam_size)
+        return _transcribe_once(samples, context, beam_size, vocabulary)
     except Exception as e:
         if _stt_device != "cuda" or not _is_gpu_crash(e):
             raise
@@ -187,7 +192,7 @@ def _transcribe(samples: np.ndarray, context: Optional[str] = None, beam_size: i
         _stt = None
         _stt_device = "cpu"
         _stt_fallback_reason = str(e)[:300]
-        return _transcribe_once(samples, context, beam_size)
+        return _transcribe_once(samples, context, beam_size, vocabulary)
 
 
 def _detect_gpu() -> str:

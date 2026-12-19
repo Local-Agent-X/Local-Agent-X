@@ -23,6 +23,7 @@ async function loadSystemPermissions() {
     card.style.display = 'none';
     return;
   }
+  let missing = 0;
   for (const kind of PERM_KINDS) {
     const el = document.getElementById('perm-status-' + kind);
     if (!el) continue;
@@ -30,10 +31,18 @@ async function loadSystemPermissions() {
       const status = await window.desktop.checkPermission(kind);
       el.textContent = PERM_LABEL[status] || status;
       el.dataset.status = status;
+      if (status !== 'granted' && status !== 'unsupported') missing++;
     } catch {
       el.textContent = '—';
     }
   }
+  // The guided sheet (desktop/src/mac-permission-sheet.ts), while a grant is missing.
+  const setup = document.getElementById('perm-setup-row');
+  if (setup) setup.style.display = missing > 0 && window.desktop.macPermissions ? '' : 'none';
+}
+
+function openPermissionSetup() {
+  if (window.desktop && window.desktop.macPermissions) window.desktop.macPermissions.open();
 }
 
 function openPrivacyPane(pane) {

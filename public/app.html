@@ -909,6 +909,7 @@
         <div class="section-card" id="system-permissions-card">
           <div class="section-title">System Permissions</div>
           <div class="section-desc">Mouse/keyboard control and screen capture need macOS to grant permission. <strong>After you change one here, quit and reopen Local Agent X</strong> — macOS only applies it on restart.</div>
+          <div class="toggle-row" id="perm-setup-row" style="display:none"><div><div class="toggle-label">Guided setup</div><div class="toggle-desc">Allow each one in turn, with System Settings opened at the right place</div></div><button class="action-btn" onclick="openPermissionSetup()">Set up…</button></div>
           <div class="toggle-row"><div><div class="toggle-label">Accessibility</div><div class="toggle-desc">Required for mouse &amp; keyboard control</div></div><div style="display:flex;gap:8px;align-items:center"><span id="perm-status-accessibility" class="field-hint" style="margin:0">checking…</span><button class="action-btn" onclick="openPrivacyPane('accessibility')">Open</button></div></div>
           <div class="toggle-row"><div><div class="toggle-label">Screen Recording</div><div class="toggle-desc">Required for screen capture</div></div><div style="display:flex;gap:8px;align-items:center"><span id="perm-status-screen" class="field-hint" style="margin:0">checking…</span><button class="action-btn" onclick="openPrivacyPane('screen')">Open</button></div></div>
           <div class="toggle-row"><div><div class="toggle-label">Microphone</div><div class="toggle-desc">Required for voice mode</div></div><div style="display:flex;gap:8px;align-items:center"><span id="perm-status-microphone" class="field-hint" style="margin:0">checking…</span><button class="action-btn" onclick="openPrivacyPane('microphone')">Open</button></div></div>
@@ -2117,7 +2118,7 @@
 <script src="/js/settings-learned-workflows.js?v=v1"></script>
 <script src="/js/settings-recurring-problems.js?v=v1"></script>
 <script src="/js/settings-memory-changes.js?v=v1"></script>
-<script src="/js/settings-permissions.js?v=v1"></script>
+<script src="/js/settings-permissions.js?v=v2"></script>
 <script src="/js/settings-search.js?v=v1"></script>
 <script src="/js/settings-catalog.js?v=v3"></script>
 <script src="/js/settings-signin.js?v=v1"></script>

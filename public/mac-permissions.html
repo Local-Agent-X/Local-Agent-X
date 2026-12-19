@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"/>
+<title>Permissions</title>
+<style>
+  /* The macOS permission sheet and its drag panel
+     (desktop/src/mac-permission-sheet.ts). Light by default. */
+  :root { color-scheme: light dark; --bg: #f5f5f7; --card: #fff; --ink: #1d1d1f; --muted: #6e6e73;
+    --line: rgba(0,0,0,.08); --accent: #0a66d8; --done: #1f8a3c; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #1c1c1e; --card: #2c2c2e; --ink: #f5f5f7; --muted: #a1a1a6; --line: rgba(255,255,255,.1); --accent: #3b8cff; --done: #34c759; }
+  }
+  html, body { margin: 0; background: var(--bg); color: var(--ink);
+    font: 13px/1.4 -apple-system, "Segoe UI", system-ui, sans-serif; user-select: none; }
+  [data-view="sheet"] .drag, [data-view="drag"] .sheet { display: none; }
+  .sheet { padding: 28px 28px 20px; display: flex; flex-direction: column; gap: 16px; min-height: 100vh; box-sizing: border-box; }
+  h1 { margin: 0; font-size: 20px; font-weight: 650; }
+  .lead { margin: 0; color: var(--muted); }
+  #cards { display: flex; flex-direction: column; gap: 10px; }
+  .card { display: flex; align-items: center; gap: 14px; padding: 14px 16px; border-radius: 12px;
+    background: var(--card); border: 1px solid var(--line); }
+  .card .icon { font-size: 22px; width: 32px; text-align: center; }
+  .card .text { flex: 1; }
+  .card .title { font-weight: 600; }
+  .card .why, .card .note { color: var(--muted); }
+  .card .note { margin-top: 4px; color: var(--accent); }
+  button { font: inherit; border-radius: 8px; padding: 6px 14px; border: 0; cursor: pointer; }
+  .allow { background: var(--accent); color: #fff; }
+  .state { background: none; color: var(--done); font-weight: 600; cursor: default; }
+  .footer { margin-top: auto; display: flex; justify-content: space-between; align-items: center; }
+  #later { background: none; color: var(--muted); }
+  #next { background: var(--accent); color: #fff; }
+  #next:disabled { background: var(--line); color: var(--muted); cursor: default; }
+  .drag { height: 100vh; box-sizing: border-box; padding: 16px 20px; display: flex; align-items: center; gap: 18px;
+    background: var(--card); border: 1px solid var(--line); border-radius: 14px; }
+  .drag p { margin: 0; flex: 1; font-size: 14px; }
+  #tile { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 10px 12px; border-radius: 12px;
+    border: 1px dashed var(--accent); cursor: grab; }
+  #tile img { width: 64px; height: 64px; pointer-events: none; }
+  #tile-name { font-size: 11px; color: var(--muted); }
+</style>
+</head>
+<body>
+  <div class="sheet">
+    <h1>Agent X works with macOS</h1>
+    <p class="lead">To drive your apps, Agent X needs macOS to allow three things. Each one is yours to switch off again in System Settings.</p>
+    <div id="cards"></div>
+    <div class="footer">
+      <button id="later">Not now</button>
+      <button id="next" disabled>0 of 3 allowed</button>
+    </div>
+  </div>
+  <div class="drag">
+    <p id="drag-line"></p>
+    <div id="tile" title="Drag me into the list"><img id="tile-icon" alt=""/><span id="tile-name"></span></div>
+  </div>
+  <script type="module" src="/js/mac-permissions.js?v=v1"></script>
+</body>
+</html>

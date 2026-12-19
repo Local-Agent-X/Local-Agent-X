@@ -36,6 +36,7 @@ vi.mock("./settings", () => ({ getSetting: () => "CommandOrControl+Shift+Space" 
 vi.mock("./server-process", () => ({ panicAbortServer: () => {} }));
 vi.mock("./control-glow", () => ({ setControlGlow: () => {} }));
 vi.mock("./window", () => ({ bringToFront: () => {} }));
+vi.mock("./mac-permission-sheet", () => ({ wireMacPermissionIpc: () => {} }));
 vi.mock("./drive-orb", () => ({
   DRIVE_HOTKEY: "CommandOrControl+Alt+H",
   toggleDriveMode: () => {},

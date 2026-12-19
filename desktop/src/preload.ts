@@ -133,6 +133,20 @@ contextBridge.exposeInMainWorld("desktop", {
   checkPermission: (kind: "accessibility" | "screen" | "microphone"): Promise<string> =>
     ipcRenderer.invoke("check-permission", kind),
 
+  // The guided macOS permission sheet and its drag panel
+  // (mac-permission-sheet.ts). `open` is Settings'; the rest answer only those
+  // two windows.
+  macPermissions: {
+    open: () => ipcRenderer.send("mac-permissions:open"),
+    state: () => ipcRenderer.invoke("mac-permissions:state"),
+    allow: (kind: "accessibility" | "screen" | "microphone") => ipcRenderer.invoke("mac-permissions:allow", kind),
+    icon: (): Promise<string | null> => ipcRenderer.invoke("mac-permissions:icon"),
+    drag: () => ipcRenderer.send("mac-permissions:drag"),
+    reopen: () => ipcRenderer.send("mac-permissions:reopen"),
+    continue: () => ipcRenderer.send("mac-permissions:continue"),
+    onState: (cb: (state: unknown) => void) => { ipcRenderer.on("mac-permissions:state", (_e, state) => cb(state)); },
+  },
+
   // Native OS speech recognition — drop-in replacement for the broken
   // webkitSpeechRecognition path in Electron. The renderer treats this
   // like an event stream:

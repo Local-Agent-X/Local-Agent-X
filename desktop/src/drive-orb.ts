@@ -15,6 +15,8 @@
 import { BrowserWindow, ipcMain, screen, type WebContents } from "electron";
 import { join } from "path";
 import { reloadLAXConfig } from "./config";
+import { openPermissionSheet } from "./mac-permission-sheet";
+import { missingPermissions } from "./mac-permissions";
 import { bringToFront, getMainWindow } from "./window";
 
 // Ctrl+Alt+Space is the Claude app's quick-chat shortcut, and Ctrl+Shift+H is
@@ -82,9 +84,15 @@ export function driveModeOn(): boolean {
   return !!orb && !orb.isDestroyed();
 }
 
-/** Hide Agent X and show the orb, in a new drive chat. */
+/** Hide Agent X and show the orb, in a new drive chat. On a Mac missing a
+ *  grant the orb needs (mouse and keyboard, the screen, the microphone), the
+ *  guided permission sheet opens instead and starts Handler mode once done. */
 export function enterDriveMode(): void {
   if (driveModeOn()) return;
+  if (missingPermissions().length > 0) {
+    openPermissionSheet(enterDriveMode);
+    return;
+  }
   driveSessionId = newDriveSessionId();
   orb = openOrb(driveSessionId);
   getMainWindow()?.hide();

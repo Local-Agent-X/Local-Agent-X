@@ -61,6 +61,21 @@ switch to a minimized one, read Calculator's controls and click "7" by
 name, switch to a Safari or Chrome tab by name, select text and ask about
 "this".
 
+**Guided permission setup, built, not yet run on a Mac (2026-12-19).** On a
+Mac missing Accessibility, Screen Recording or the Microphone, the Handler
+hotkey opens a sheet instead of the orb (`desktop/src/mac-permission-sheet.ts`,
+`public/mac-permissions.html`): a card per grant with Allow, turning to Done
+as soon as macOS reports it. Allow asks macOS the one way each grant allows
+(the microphone prompt; the Accessibility trust prompt; a capture attempt for
+Screen Recording, which is what lists an app), opens that grant's System
+Settings pane, and for the two switched on in a list shows a panel at the
+bottom of the screen with Agent X's tile to drag into it. Screen Recording
+applies only after a restart, so once it is asked for the sheet offers Quit &
+Reopen; with every grant in, Continue starts Handler mode. Settings' System
+Permissions card has a Set up button while one is missing. The tests prove
+the flow with macOS mocked; the prompts, the drag into the list and the
+restart need a run on a Mac.
+
 ## 5. Faster steps
 
 **Measured, nothing left to cut cheaply (2026-12-19).** Over 333 Handler

@@ -6,6 +6,7 @@
 // background, autostart registration).
 
 import { app, BrowserWindow, clipboard, dialog, globalShortcut, ipcMain, shell, systemPreferences } from "electron";
+import { isMacPermission, openPermissionPane, permissionStatus } from "./mac-permissions";
 import { join } from "path";
 import { reloadLAXConfig, getLAXConfig, LAX_DIR } from "./config";
 import { openLinkedFile, revealLinkedFile } from "./open-workspace-file";
@@ -127,39 +128,10 @@ export function setupIPC(): void {
     }
   });
 
-  // Deep-link straight to the relevant OS privacy pane so the System Permissions
-  // card drops the user on the exact screen instead of hunting for it. macOS uses
-  // the x-apple.systempreferences scheme; Windows only gates the microphone
-  // (mouse/keyboard via SendInput + screen via gdigrab need no per-app grant).
-  ipcMain.handle("open-privacy-pane", (_e, pane: "accessibility" | "screen" | "microphone") => {
-    const MAC: Record<string, string> = {
-      accessibility: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility",
-      screen: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture",
-      microphone: "x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone",
-    };
-    const url = process.platform === "darwin"
-      ? MAC[pane]
-      : (process.platform === "win32" && pane === "microphone") ? "ms-settings:privacy-microphone" : undefined;
-    if (url) void shell.openExternal(url);
-    return !!url;
-  });
-
-  // Current OS permission status for the System Permissions card. accessibility
-  // reflects whether THIS app (the responsible process for the node server that
-  // drives input) is trusted — isTrustedAccessibilityClient(false) is a pure,
-  // non-prompting read. screen/microphone use getMediaAccessStatus. Returns
-  // "unsupported" off macOS (Windows mouse/keyboard/screen need no grant).
-  ipcMain.handle("check-permission", (_e, kind: "accessibility" | "screen" | "microphone") => {
-    if (process.platform !== "darwin") return "unsupported";
-    if (kind === "accessibility") {
-      return systemPreferences.isTrustedAccessibilityClient(false) ? "granted" : "denied";
-    }
-    try {
-      return systemPreferences.getMediaAccessStatus(kind === "screen" ? "screen" : "microphone");
-    } catch {
-      return "unknown";
-    }
-  });
+  // The System Permissions card (Settings → Security): open a pane and read a
+  // grant, through mac-permissions.ts, which owns both.
+  ipcMain.handle("open-privacy-pane", (_e, pane: unknown) => isMacPermission(pane) && openPermissionPane(pane));
+  ipcMain.handle("check-permission", (_e, kind: unknown) => (isMacPermission(kind) ? permissionStatus(kind) : "unknown"));
 
   // Native OS speech recognition bridge — replaces the broken
   // webkitSpeechRecognition (Browser tier) on macOS + Windows. Renderer

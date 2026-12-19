@@ -6,9 +6,11 @@ import type { PageEntry, TabEntry, ToolSummary, AppEntry, ConfigFileEntry } from
 
 /** Pages in public/ that are a desktop window's content, not a page anyone
  *  opens: drive mode's orb (desktop/src/drive-orb.ts) needs the desktop's
- *  window and a drive chat, and listing it put ~15 tokens in every prompt's
- *  App Map for a page the agent can do nothing with. */
-const DESKTOP_WINDOW_PAGES = new Set(["drive-orb.html"]);
+ *  window and a drive chat, and the macOS permission sheet
+ *  (desktop/src/mac-permission-sheet.ts) the desktop's bridge. Listing the orb
+ *  put ~15 tokens in every prompt's App Map for a page the agent can do
+ *  nothing with. */
+const DESKTOP_WINDOW_PAGES = new Set(["drive-orb.html", "mac-permissions.html"]);
 
 export function scanPages(): PageEntry[] {
   // The SPA in public/app.html serves at "/" and has built-in sections for

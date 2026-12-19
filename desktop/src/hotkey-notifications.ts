@@ -11,6 +11,7 @@ import { panicAbortServer } from "./server-process";
 import { setControlGlow } from "./control-glow";
 import { bringToFront } from "./window";
 import { DRIVE_HOTKEY, toggleDriveMode, wireDriveOrbIpc } from "./drive-orb";
+import { wireMacPermissionIpc } from "./mac-permission-sheet";
 
 /**
  * Claim one global shortcut. Windows refuses a combination another app holds
@@ -34,6 +35,7 @@ export function claimShortcut(what: string, accelerator: string, action: () => v
  *  The ones another app holds are named in one toast. */
 export function registerGlobalHotkeys(toggleWindow: () => void): void {
   wireDriveOrbIpc();
+  wireMacPermissionIpc();
   const taken: string[] = [];
   const claim = (what: string, accelerator: string, action: () => void) => {
     if (!claimShortcut(what, accelerator, action)) taken.push(`${shortcutLabel(accelerator)} (${what})`);

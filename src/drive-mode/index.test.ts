@@ -72,4 +72,9 @@ describe("the brief on getting a step right", () => {
       expect(driveModeBrief(p)).toMatch(/try another way yourself/);
     }
   });
+
+  it("keeps coordinates out of what it says, and reaches a tab by name", () => {
+    expect(DRIVE_MODE_BRIEF).toMatch(/never coordinates, pixel positions or tool names/);
+    expect(DRIVE_MODE_BRIEF).toMatch(/a browser tab in any window/);
+  });
 });

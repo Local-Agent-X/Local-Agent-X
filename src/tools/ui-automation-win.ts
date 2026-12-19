@@ -30,9 +30,13 @@ export interface UiControl {
 /** A window's controls in document order; `truncated` when more were there. */
 export interface UiWindowRead { title: string; controls: UiControl[]; truncated: boolean }
 
+/** A window's tab (a browser's, say), in strip order; `selected` is the one showing. */
+export interface UiTab { name: string; selected: boolean }
+
 const CLSID_CUIAutomation = "ff48dba4-60ef-4201-aa87-54103eef594e";
 const IID_IUIAutomation = "30cbe57d-d9d0-452a-ab13-7ac5ac4825ee";
 const IID_IUIAutomationTextPattern = "32eba289-3583-42c9-9c59-3b6d9a1e9b6a";
+const IID_IUIAutomationSelectionItemPattern = "a8efa66a-0fda-421a-9194-38021f3578ea";
 
 // Vtable slots (IUnknown is 0-2).
 const UIA = { ElementFromHandleBuildCache: 10, GetFocusedElement: 8, ControlViewCondition: 18, CreateCacheRequest: 20 };
@@ -48,6 +52,10 @@ const RANGE_GET_TEXT = 12;
 
 const PROP = { BoundingRectangle: 30001, ControlType: 30003, Name: 30005, HasKeyboardFocus: 30008, IsEnabled: 30010, IsPassword: 30019, IsOffscreen: 30022, Value: 30045 };
 const TEXT_PATTERN = 10014;
+const SELECTION_ITEM_PATTERN = 10010;
+const SELECTION_ITEM_SELECT = 3;
+const TAB_ITEM = 50019;
+const PROP_IS_SELECTED = 30079;
 const TREE_SCOPE_DESCENDANTS = 4;
 const VT_BSTR = 8;
 const VT_BOOL = 11;
@@ -279,4 +287,65 @@ export function readSelectedText(maxChars: number): string | null {
   } finally {
     for (const o of [range[0], ranges[0], pattern[0], focused[0]]) release(c, o);
   }
+}
+
+/** Every tab element under the window, in order, with the caller's look at each. */
+function eachTab<T>(c: Com, windowId: string, visit: (el: unknown, name: string, selected: boolean, i: number) => T | undefined): T | undefined {
+  const hwnd = targetWindow(c, windowId);
+  if (!hwnd) return undefined;
+  const cache: unknown[] = [null], cond: unknown[] = [null], root: unknown[] = [null], arr: unknown[] = [null];
+  try {
+    call(c, c.uia, UIA.CreateCacheRequest, "_Out_ void **out", cache);
+    for (const id of [PROP.Name, PROP.ControlType, PROP_IS_SELECTED]) call(c, cache[0], CACHE_ADD_PROPERTY, "int id", id);
+    call(c, c.uia, UIA.ControlViewCondition, "_Out_ void **out", cond);
+    call(c, c.uia, UIA.ElementFromHandleBuildCache, "void *hwnd, void *cache, _Out_ void **out", hwnd, cache[0], root);
+    call(c, root[0], ELEMENT.FindAllBuildCache, "int scope, void *cond, void *cache, _Out_ void **out", TREE_SCOPE_DESCENDANTS, cond[0], cache[0], arr);
+    const len = [0];
+    call(c, arr[0], ARRAY.Length, "_Out_ int *n", len);
+    let tab = 0;
+    for (let i = 0; i < Math.min(len[0], ELEMENT_SCAN_MAX); i++) {
+      const el: unknown[] = [null];
+      call(c, arr[0], ARRAY.GetElement, "int i, _Out_ void **out", i, el);
+      try {
+        const ct = [0];
+        call(c, el[0], ELEMENT.CachedControlType, "_Out_ int *ct", ct);
+        if (ct[0] !== TAB_ITEM) continue;
+        const nm: unknown[] = [null];
+        call(c, el[0], ELEMENT.CachedName, "_Out_ void **out", nm);
+        const sel: Record<string, unknown> = {};
+        call(c, el[0], ELEMENT.GetCachedPropertyValue, "int id, _Out_ LAX_UIA_VARIANT *v", PROP_IS_SELECTED, sel);
+        const out = visit(el[0], takeBstr(c, nm[0]).replace(/\s+/g, " ").trim(), sel.vt === VT_BOOL && !!sel.p, tab++);
+        if (out !== undefined) return out;
+      } finally { release(c, el[0]); }
+    }
+    return undefined;
+  } finally {
+    for (const o of [arr[0], root[0], cond[0], cache[0]]) release(c, o);
+  }
+}
+
+/** The window's tabs, minimized or not; [] for a window with none, null where they can't be read. */
+export function readWindowTabs(windowId: string): UiTab[] | null {
+  const c = uiAutomation();
+  if (!c) return null;
+  const tabs: UiTab[] = [];
+  eachTab(c, windowId, (_el, name, selected) => { tabs.push({ name, selected }); return undefined; });
+  return tabs;
+}
+
+/** Bring the window's tab number `index` (from readWindowTabs) forward, the
+ *  way the tab strip itself would: UI Automation's Select, no mouse. */
+export function selectWindowTab(windowId: string, index: number): boolean {
+  const c = uiAutomation();
+  if (!c) return false;
+  return eachTab(c, windowId, (el, _name, _selected, i) => {
+    if (i !== index) return undefined;
+    const pattern: unknown[] = [null];
+    try {
+      call(c, el, ELEMENT.GetCurrentPatternAs, "int id, LAX_UIA_GUID *iid, _Out_ void **out", SELECTION_ITEM_PATTERN, guid(IID_IUIAutomationSelectionItemPattern), pattern);
+      if (!pattern[0]) return false;
+      call(c, pattern[0], SELECTION_ITEM_SELECT, "");
+      return true;
+    } finally { release(c, pattern[0]); }
+  }) ?? false;
 }

@@ -13,7 +13,7 @@ code lines (comments and blank lines are free; tiers, not raw counts, so trivial
 *Oversized*: non-test files over 350 code lines and functions (`file#function`) over 100 of
 their own — the source-hygiene caps; each is held at its size in `.code-size-ratchet`.
 
-**Totals:** 85 top-level dirs · 85 live · 0 with no live importer · 2580 non-test source files · 49 oversized · 313 nearing the size cap.
+**Totals:** 85 top-level dirs · 85 live · 0 with no live importer · 2581 non-test source files · 49 oversized · 314 nearing the size cap.
 
 ## Live directories (by how wired-in they are)
 
@@ -21,7 +21,7 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 |---|--:|--:|:--:|--:|
 | `src/ops/` | 241 | 37 | XL | 1 |
 | `src/security/` | 209 | 72 | XL | 2 |
-| `src/tools/` | 197 | 298 | XL | 5 |
+| `src/tools/` | 197 | 299 | XL | 5 |
 | `src/session/` | 173 | 22 | L |  |
 | `src/tool-execution/` | 145 | 99 | XL | 2 |
 | `src/canonical-loop/` | 110 | 335 | XL | 6 |
@@ -402,6 +402,7 @@ job. Comments are free: never cut them to fit.
 - `src/tools/http-egress-guard.ts` — 280+ code lines (cap 350)
 - `src/tools/pdf-tools.ts` — 280+ code lines (cap 350)
 - `src/tools/shell-sightings.ts` — 280+ code lines (cap 350)
+- `src/tools/ui-automation-win.ts` — 280+ code lines (cap 350)
 - `src/agency/handler-tools.ts#createHandlerTools` — 100+ own code lines (cap 100)
 - `src/auto-build/workflow-resolver.ts#candidateFromEvidence` — 100+ own code lines (cap 100)
 - `src/security/layer/shell-policy.ts#evaluateShellCommand` — 100+ own code lines (cap 100)

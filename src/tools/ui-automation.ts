@@ -11,10 +11,10 @@
  */
 import { Worker } from "node:worker_threads";
 import { fileURLToPath } from "node:url";
-import type { UiWindowRead } from "./ui-automation-win.js";
+import type { UiTab, UiWindowRead } from "./ui-automation-win.js";
 import type { UiAutomationRequest, UiAutomationResponse } from "./ui-automation-worker.js";
 
-export type { UiControl, UiWindowRead } from "./ui-automation-win.js";
+export type { UiControl, UiTab, UiWindowRead } from "./ui-automation-win.js";
 
 export const READ_TIMEOUT_MS = 5000;
 
@@ -76,4 +76,16 @@ export async function readControls(windowId?: string, max?: number, platform: No
 export async function readSelection(maxChars: number, platform: NodeJS.Platform = process.platform): Promise<string | null> {
   if (platform !== "win32") return null;
   return (await ask({ op: "selection", maxChars })) as string | null;
+}
+
+/** A window's tabs in strip order, or null where they can't be read. */
+export async function readTabs(windowId: string, platform: NodeJS.Platform = process.platform): Promise<UiTab[] | null> {
+  if (platform !== "win32") return null;
+  return (await ask({ op: "tabs", windowId })) as UiTab[] | null;
+}
+
+/** Bring a window's tab forward by its place in readTabs' list. */
+export async function selectTab(windowId: string, index: number, platform: NodeJS.Platform = process.platform): Promise<boolean> {
+  if (platform !== "win32") return false;
+  return (await ask({ op: "selectTab", windowId, index })) === true;
 }

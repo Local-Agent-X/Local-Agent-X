@@ -16,6 +16,9 @@
 import type { ToolDefinition, ToolResult } from "../types.js";
 import { pressKeys, typeText } from "./input-driver.js";
 import { focusDesktopWindow, listDesktopWindows, type DesktopWindow } from "./desktop-windows-win.js";
+import { browserTabs, tabLines, tabNamed, type WindowTabs } from "./computer-tabs.js";
+import { selectTab } from "./ui-automation.js";
+import { wrapExternalContent } from "../sanitize.js";
 
 /** A wait no longer than this: past it, look and decide again. */
 export const MAX_WAIT_MS = 10_000;
@@ -73,11 +76,19 @@ export function nameRanker(name: string): ((label: string) => number) | null {
 }
 
 /** The titles, one a line, as the model reads them. */
-export function windowListText(windows: readonly DesktopWindow[]): string {
+export function windowListText(windows: readonly DesktopWindow[], withTabs: readonly WindowTabs[] = []): string {
   if (windows.length === 0) return "No windows are open.";
-  const shown = windows.slice(0, LISTED_MAX).map((w) => `- ${JSON.stringify(w.title)}${w.minimized ? " (minimized)" : ""}`);
+  const shown = windows.slice(0, LISTED_MAX).flatMap((w) => [
+    `- ${JSON.stringify(w.title)}${w.minimized ? " (minimized)" : ""}`,
+    ...tabLines(withTabs.find((t) => t.win.id === w.id)?.tabs ?? []),
+  ]);
   const more = windows.length > LISTED_MAX ? `\n…and ${windows.length - LISTED_MAX} more.` : "";
-  return `Open windows, front first:\n${shown.join("\n")}${more}`;
+  return `Open windows, front first (a browser's tabs under it):\n${shown.join("\n")}${more}`;
+}
+
+/** The list as the model reads it: titles are pages' and documents' own words, so external content. */
+async function windowList(windows: readonly DesktopWindow[]): Promise<string> {
+  return wrapExternalContent(windowListText(windows, await browserTabs(windows)), "open windows");
 }
 
 const WINDOWS_ONLY: ToolResult = {
@@ -93,21 +104,31 @@ async function switchTo(win: DesktopWindow): Promise<ToolResult> {
     : { content: `Windows would not bring ${JSON.stringify(win.title)} to the front. Click it on the taskbar instead.`, isError: true };
 }
 
+/** Bring a browser window forward and the tab in it. */
+async function switchToTab(win: DesktopWindow, index: number, tabName: string): Promise<ToolResult> {
+  const front = await switchTo(win);
+  if (front.isError) return front;
+  return (await selectTab(win.id, index))
+    ? { content: `Switched to the tab ${JSON.stringify(tabName)}.` }
+    : { content: `Brought its window forward, but the tab ${JSON.stringify(tabName)} would not come forward. Click it in the tab strip.`, isError: true };
+}
+
 export const windowsTool: ToolDefinition = {
   name: "computer_windows",
-  description: "List the open windows, front first, as Alt+Tab shows them (Windows only).",
+  description: "List the open windows, front first, as Alt+Tab shows them, with each browser window's tabs (Windows only).",
   parameters: { type: "object", properties: {}, required: [] },
   async execute() {
     const windows = listDesktopWindows();
-    return windows ? { content: windowListText(windows) } : WINDOWS_ONLY;
+    return windows ? { content: await windowList(windows) } : WINDOWS_ONLY;
   },
 };
 
 export const switchToTool: ToolDefinition = {
   name: "computer_switch_to",
   description:
-    "Bring an open window to the front by a word of its title (\"Word\", \"Chrome\", \"YouTube\"), restoring it if " +
-    "minimized. Faster and surer than Alt+Tab. When nothing matches, the result lists the open windows (Windows only).",
+    "Bring an open window, or a browser tab in any window, to the front by a word of its title (\"Word\", \"Chrome\", " +
+    "\"YouTube\"), restoring it if minimized. Faster and surer than Alt+Tab or clicking a tab. When nothing matches, " +
+    "the result lists the open windows and their tabs (Windows only).",
   parameters: {
     type: "object",
     properties: { name: { type: "string", description: "A word of the window's title, or the app's name" } },
@@ -117,8 +138,14 @@ export const switchToTool: ToolDefinition = {
     const windows = listDesktopWindows();
     if (!windows) return WINDOWS_ONLY;
     const name = String(args.name ?? "");
+    const rank = nameRanker(name);
     const win = windowNamed(windows, name);
-    if (!win) return { content: `No open window matches ${JSON.stringify(name)}. ${windowListText(windows)}`, isError: true };
+    // A window that is the name wins outright; otherwise a tab that answers better is the one meant.
+    if (win && rank?.(win.title) === 0) return switchTo(win);
+    const withTabs = rank ? await browserTabs(windows) : [];
+    const tab = rank ? tabNamed(withTabs, rank) : undefined;
+    if (tab && (!win || tab.rank < rank!(win.title))) return switchToTab(tab.win, tab.index, tab.name);
+    if (!win) return { content: `No open window or tab matches ${JSON.stringify(name)}. ${wrapExternalContent(windowListText(windows, withTabs), "open windows")}`, isError: true };
     return switchTo(win);
   },
 };

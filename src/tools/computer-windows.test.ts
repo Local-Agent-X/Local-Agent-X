@@ -14,11 +14,18 @@ const os = vi.hoisted(() => ({
   focused: [] as string[],
   focusRefused: false,
   input: [] as string[],
+  tabs: {} as Record<string, { name: string; selected: boolean }[]>,
+  selected: [] as string[],
+  tabRefused: false,
 }));
 
 vi.mock("./desktop-windows-win.js", () => ({
   listDesktopWindows: () => os.windows && [...os.windows],
   focusDesktopWindow: async (w: DesktopWindow) => { os.focused.push(w.title); return !os.focusRefused; },
+}));
+vi.mock("./ui-automation.js", () => ({
+  readTabs: async (id: string) => os.tabs[id] ?? [],
+  selectTab: async (id: string, index: number) => { os.selected.push(`${id}#${index}`); return !os.tabRefused; },
 }));
 vi.mock("./input-driver.js", () => ({
   pressKeys: async (keys: string[]) => {
@@ -39,6 +46,9 @@ beforeEach(() => {
   os.focused = [];
   os.focusRefused = false;
   os.input = [];
+  os.tabs = {};
+  os.selected = [];
+  os.tabRefused = false;
 });
 
 describe("which open window a name means", () => {
@@ -57,7 +67,7 @@ describe("which open window a name means", () => {
   });
 
   it("lists titles front first, minimized marked, capped", () => {
-    expect(windowListText([win("A"), win("B", true)])).toBe('Open windows, front first:\n- "A"\n- "B" (minimized)');
+    expect(windowListText([win("A"), win("B", true)])).toBe('Open windows, front first (a browser\'s tabs under it):\n- "A"\n- "B" (minimized)');
     expect(windowListText(Array.from({ length: 25 }, (_, i) => win(`w${i}`)))).toMatch(/…and 5 more\.$/);
     expect(windowListText([])).toBe("No windows are open.");
   });
@@ -77,7 +87,7 @@ describe("computer windows / switch_to", () => {
   it("with no match, says so and lists what is open, so the next step can choose", async () => {
     const r = await switchToTool.execute({ name: "Spotify" });
     expect(r.isError).toBe(true);
-    expect(r.content).toContain('No open window matches "Spotify"');
+    expect(r.content).toContain('No open window or tab matches "Spotify"');
     expect(r.content).toContain('- "Issues - Google Chrome"');
   });
 
@@ -92,6 +102,45 @@ describe("computer windows / switch_to", () => {
     os.windows = null;
     expect((await windowsTool.execute({})).status).toBe("blocked");
     expect((await switchToTool.execute({ name: "Word" })).status).toBe("blocked");
+  });
+});
+
+describe("a browser window's tabs", () => {
+  const withTabs = () => {
+    const gmail = win("Inbox - Gmail - Google Chrome");
+    os.windows = [win("clock - Word"), win("Survey - Google Chrome"), gmail];
+    os.tabs[gmail.id] = [{ name: "Inbox - Gmail", selected: true }, { name: "Funny cats - YouTube", selected: false }];
+    return gmail;
+  };
+
+  it("lists them under their window, as page content, the showing one marked", async () => {
+    withTabs();
+    const r = await windowsTool.execute({});
+    expect(r.content).toMatch(/- "Inbox - Gmail - Google Chrome"\n {4}tab "Inbox - Gmail" \(showing\)\n {4}tab "Funny cats - YouTube"/);
+    expect(r.content).toContain("EXTERNAL_UNTRUSTED_CONTENT");
+  });
+
+  it("switches to a tab that is not showing in a window behind, by its name", async () => {
+    const gmail = withTabs();
+    const r = await switchToTool.execute({ name: "YouTube" });
+    expect(r).toEqual({ content: 'Switched to the tab "Funny cats - YouTube".' });
+    expect(os.focused).toEqual([gmail.title]);
+    expect(os.selected).toEqual([`${gmail.id}#1`]);
+  });
+
+  it("a window that is the name wins over a tab", async () => {
+    withTabs();
+    await switchToTool.execute({ name: "Word" });
+    expect(os.focused).toEqual(["clock - Word"]);
+    expect(os.selected).toEqual([]);
+  });
+
+  it("says so when the tab won't come forward, instead of claiming it did", async () => {
+    withTabs();
+    os.tabRefused = true;
+    const r = await switchToTool.execute({ name: "YouTube" });
+    expect(r.isError).toBe(true);
+    expect(r.content).toMatch(/would not come forward/);
   });
 });
 

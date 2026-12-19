@@ -128,6 +128,7 @@ export function parseSkillMd(text: string, opts: ParseSkillMdOpts): Protocol | n
     ?.map((m) => m.replace(/\\/g, "/").replace(/^\.\//, ""))
     .filter((m) => m.length > 0 && !m.startsWith("/") && !/^[a-z]:\//i.test(m) && !m.split("/").includes(".."));
   const tags = asArray(meta.tags);
+  const app = asString(meta.app);
   const category = deriveCategory(name, asString(meta.category));
 
   // License resolution: frontmatter wins over source-level. The importer
@@ -145,6 +146,7 @@ export function parseSkillMd(text: string, opts: ParseSkillMdOpts): Protocol | n
     body,
     allowedTools,
     ...(projectMarkers && projectMarkers.length > 0 ? { projectMarkers } : {}),
+    ...(app ? { app } : {}),
     source,
     category,
     tags,

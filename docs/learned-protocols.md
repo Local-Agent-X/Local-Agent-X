@@ -62,6 +62,7 @@ description of current behavior. This doc is the source of truth for what runs.
 | `learned-effectiveness.ts` | Append-only, lock-guarded outcome ledger; computes per-version quality metrics. |
 | `learned-refinement.ts` | Pure predicates: when a reviewed procedure has earned a card or activation, and whether recent outcomes demand a safety rollback/archive. |
 | `learned-suggestion.ts` | Ranks active learned + custom protocols against a user message and returns the single best "load this protocol" nudge, or null. |
+| `learned-app-procedures.ts` | The verified-active learned procedures for the desktop app in front (`app:` matched against its window title), for Handler-mode turns. |
 
 **Wiring / API / UI**
 | File | Responsibility |
@@ -109,7 +110,9 @@ description of current behavior. This doc is the source of truth for what runs.
 ## Post-turn review (reviewed procedures)
 
 The second way a learned protocol comes to exist. After a user-facing chat turn
-that made ≥4 tool calls across ≥2 distinct tools, `requestSkillReviewForOp`
+that made ≥4 tool calls across ≥2 distinct tools (a Handler-mode turn, which
+works the screen with `computer` alone, needs only the ≥4 calls),
+`requestSkillReviewForOp`
 (`record-outcome.ts`) queues the op; once the user sends another message (or 30
 minutes pass) an idle-time fork of the MAIN model reads the transcript
 (`src/server/background-jobs/skill-review*.ts`) with one tool, `protocol`,
@@ -147,6 +150,15 @@ distinct sessions proposed the same procedure from runs that held up;
 `REVIEWED_PROCEDURE_MIN_SESSIONS` (3) activates it without asking. Migrated
 catalog protocols (`origin: "migration"`, outcome `unverified`) skip the gate
 and are reviewable at once — they were already the user's.
+
+**Desktop apps (Handler mode).** A procedure found by driving a desktop app
+("export is Ctrl+M in Premiere") is proposed with `app`, the app's name as its
+window title shows it; it is written as `app:` in the SKILL.md and read into
+`Protocol.app`. Handler turns have no `protocol` tool and speak in a few words,
+so such a procedure is not nudged: once verified active, its body rides in the
+turn's On Screen Now section while a window naming that app is in front
+(`learned-app-procedures.ts`, `src/drive-mode/screen-now.ts`), at most
+`APP_PROCEDURES_MAX` (3) of them.
 
 `skillReviewEnabled` (default `true`; runtime, broadcast, protected) turns the
 review off entirely, and with it the only way a new learned procedure is born.

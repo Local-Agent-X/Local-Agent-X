@@ -36,3 +36,13 @@ describe("SKILL.md frontmatter", () => {
     expect(p.triggers).toEqual(["deploy", "ship it"]);
   });
 });
+
+describe("SKILL.md app", () => {
+  it("reads the desktop app a learned procedure is for", () => {
+    expect(parse("name: s\ndescription: Export a sequence\napp: Premiere Pro").app).toBe("Premiere Pro");
+  });
+
+  it("a protocol with no app has none", () => {
+    expect(parse("name: s\ndescription: d").app).toBeUndefined();
+  });
+});

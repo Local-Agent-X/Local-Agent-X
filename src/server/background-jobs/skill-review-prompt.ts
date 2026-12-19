@@ -105,6 +105,10 @@ If the user reverted it, undid it, said it was wrong, or corrected it, never pro
 - A first attempt failed and a second approach worked. Record what failed and why, so the next run skips it.
 - A precondition mattered: something had to be open, logged in, selected, or set up first.
 
+## A desktop app (Handler mode)
+
+A turn that drove a desktop app with \`computer\` (the user spoke commands; the agent opened, clicked, typed and pressed keys) can find how that app does something: a keyboard shortcut, a menu path, where a control lives, which dialog comes up and what to pick in it. That is an external_string about the app. Propose it with \`app\` set to the app's name as its window title shows it ("Premiere Pro", "Excel"), and keep the body short: what to do in that app, in its own words (shortcut, menu, control names), and any pitfall the run hit. It is offered whenever that app is in front, so one procedure per kind of task in the app. A step any app shares (Ctrl+C, Ctrl+S, clicking a button the screenshot plainly showed) is not worth one. The run held up when the user's next command built on what it did.
+
 ## Not a procedure
 
 - One-off questions, chit-chat, single tool calls, pure reading or research.

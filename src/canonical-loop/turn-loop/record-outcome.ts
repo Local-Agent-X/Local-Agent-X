@@ -29,6 +29,7 @@ import { holdsCallerWrittenText } from "../../memory/synthetic-sessions.js";
 import { getRuntimeConfig } from "../../config.js";
 import { createLogger } from "../../logger.js";
 import { isPrivateSession } from "../../session/private-session.js";
+import { isDriveTurn } from "../../drive-mode/turn-surface.js";
 
 const logger = createLogger("canonical-loop.turn-loop.record-outcome");
 
@@ -162,7 +163,8 @@ function runSkillReviewTrigger(opId: string, sessionId: string, turnIdx: number)
     // including from browser sessions (D1); the residual injected-content risk
     // is recorded and accepted in the campaign ledger.
     const toolSequence = collectToolSequence(opId);
-    if (!isReviewWorthy(toolSequence)) return;
+    const oneToolSteps = isDriveTurn(sessionId);
+    if (!isReviewWorthy(toolSequence, { oneToolSteps })) return;
 
     // F5 / D15: `long-task-completed` is documented "tool-heavy turn just
     // finished" and had no production caller — the only boost sites are regex /
@@ -181,7 +183,7 @@ function runSkillReviewTrigger(opId: string, sessionId: string, turnIdx: number)
     // The review runs on the default model, outside the chat: a private chat's
     // turns never go to it (session/private-session.ts).
     if (isPrivateSession(sessionId)) return;
-    const result = requestSkillReview({ sessionId, opId, toolSequence });
+    const result = requestSkillReview({ sessionId, opId, toolSequence, oneToolSteps });
     if (!result.queued) logger.debug(`[skill-review] not queued for ${opId}: ${result.reason}`);
   } catch (e) {
     // Non-fatal by construction. This already runs off the turn's critical

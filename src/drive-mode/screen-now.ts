@@ -12,8 +12,14 @@
  * Both come from other apps, so the section is external content, wrapped. A
  * read that is slow or fails leaves the line out: the turn never waits long
  * for it.
+ *
+ * After them, the kept learned procedures for the app in front
+ * (protocols/learned-app-procedures.ts): what an earlier Handler run found
+ * out about that app, so this one starts from it.
  */
 import { wrapExternalContent } from "../sanitize.js";
+import { harnessNotice } from "../context/system-prompt-builder.js";
+import { appProceduresFor, type AppProcedure } from "../protocols/learned-app-procedures.js";
 import { frontWindow } from "../tools/computer-frame.js";
 import { readSelection } from "../tools/ui-automation.js";
 import { isDriveTurn } from "./turn-surface.js";
@@ -41,12 +47,23 @@ export function screenNowText(title: string | null, selection: string | null): s
   return wrapExternalContent(body, "screen now");
 }
 
+/** The kept procedures for the app in front, as a notice; "" when there are none. */
+export function appProceduresText(procedures: readonly AppProcedure[]): string {
+  if (procedures.length === 0) return "";
+  const blocks = procedures.map((p) => `## ${p.name} (${p.app})\n${p.description}\n\n${p.body}`);
+  return harnessNotice(
+    `KEPT PROCEDURES FOR ${procedures[0].app.toUpperCase()}`,
+    `Learned in earlier Handler runs in the app in front and kept. Follow the one that fits the request instead of finding the way again; ignore them if none does.\n\n${blocks.join("\n\n")}`,
+  );
+}
+
 /** The On Screen Now section for a drive turn; "" for any other chat. */
-export async function screenNowSection(sessionId: string | undefined): Promise<string> {
+export async function screenNowSection(sessionId: string | undefined, procedures: (title: string | null) => AppProcedure[] = appProceduresFor): Promise<string> {
   if (!isDriveTurn(sessionId)) return "";
   const [front, selection] = await Promise.all([
     within(frontWindow(), SCREEN_NOW_TIMEOUT_MS),
     within(readSelection(SELECTION_MAX_CHARS), SCREEN_NOW_TIMEOUT_MS),
   ]);
-  return screenNowText(front?.title ?? null, selection);
+  const title = front?.title ?? null;
+  return screenNowText(title, selection) + appProceduresText(procedures(title));
 }

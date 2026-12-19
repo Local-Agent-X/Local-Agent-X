@@ -26,6 +26,16 @@ export const SKILL_REVIEW_SESSION_PREFIX = "skill-review-";
 export const MIN_TOOL_CALLS_FOR_REVIEW = 4;
 export const MIN_DISTINCT_TOOLS_FOR_REVIEW = 2;
 
+/** What else about the turn decides whether it is worth a review. */
+export interface ReviewWorthOpts {
+  /** A Handler-mode turn (drive-mode/turn-surface.ts isDriveTurn): it works the
+   *  screen with `computer` alone, one tool doing many kinds of step (open,
+   *  click, type, press), so the distinct-tool half does not apply. Without
+   *  this no Handler turn was ever reviewed, and nothing it found about an
+   *  app was kept (docs/proposals/handler-mode.md item 7). */
+  oneToolSteps?: boolean;
+}
+
 /** How long a finished turn waits for its outcome when the user sends nothing
  *  newer in that session. */
 export const SKILL_REVIEW_SETTLE_MS = 30 * 60 * 1000;
@@ -46,7 +56,7 @@ export interface SkillReviewRequest {
   followUpOpIds: string[];
 }
 
-export interface SkillReviewRequestInput {
+export interface SkillReviewRequestInput extends ReviewWorthOpts {
   sessionId: string;
   opId: string;
   toolSequence: readonly string[];
@@ -67,9 +77,10 @@ const pending = new Map<string, SkillReviewRequest>();
 /** True when the turn did enough tool work to plausibly contain a procedure.
  *  Total-tolerant: the turn loop calls this, where a throw would break the
  *  user's turn, so a malformed sequence is "not worthy", not a crash. */
-export function isReviewWorthy(toolSequence: readonly string[] | undefined): boolean {
+export function isReviewWorthy(toolSequence: readonly string[] | undefined, opts: ReviewWorthOpts = {}): boolean {
   if (!Array.isArray(toolSequence)) return false;
   if (toolSequence.length < MIN_TOOL_CALLS_FOR_REVIEW) return false;
+  if (opts.oneToolSteps) return true;
   return new Set(toolSequence).size >= MIN_DISTINCT_TOOLS_FOR_REVIEW;
 }
 
@@ -88,7 +99,7 @@ export function requestSkillReview(request: SkillReviewRequestInput): SkillRevie
   if (sessionId.startsWith(SKILL_REVIEW_SESSION_PREFIX)) return { queued: false, reason: "self-review" };
   const opId = typeof request.opId === "string" ? request.opId.trim() : "";
   if (!opId) return { queued: false, reason: "no-op" };
-  if (!isReviewWorthy(request.toolSequence)) return { queued: false, reason: "trivial" };
+  if (!isReviewWorthy(request.toolSequence, request)) return { queued: false, reason: "trivial" };
 
   pending.delete(sessionId);
   pending.set(sessionId, {

@@ -117,6 +117,36 @@ describe("reviewed procedures in the learned lifecycle", () => {
       expect(sys.protocols.activeLearnedProtocolProvenance(result.candidateId).allowedTools).toEqual(["browser", "read", "write"]);
     });
 
+    it("a Handler-mode procedure keeps its app, and is offered while that app is in front once kept", async () => {
+      const sys = await system();
+      const handler = {
+        name: "premiere_pro_export",
+        description: "Export the open sequence from Premiere Pro",
+        triggers: ["export this"],
+        body: "Press Ctrl+M to open Export, pick H.264, then click Export.",
+        learned: { kind: "external_string", detail: "Press Ctrl+M to open Export" },
+        app: "Premiere Pro",
+        toolSequence: ["computer", "computer", "computer", "computer"],
+      };
+      const result = propose(sys, "drive-1797000000000", handler);
+      if (!result.ok) throw new Error(result.message);
+      const second = propose(sys, "drive-1797000000001", handler);
+      if (!second.ok || !second.notice) throw new Error("no notice");
+      const { appProceduresFor } = await import("../../protocols/learned-app-procedures.js");
+      expect(appProceduresFor("My cut - Premiere Pro")).toEqual([]); // a draft is never offered
+
+      sys.service.action(second.candidateId, { action: "activate", versionId: second.notice.versionId, expectedActiveVersionId: null });
+      expect(sys.protocols.getAllProtocols().find((p) => p.name === second.candidateId)?.app).toBe("Premiere Pro");
+      expect(appProceduresFor("My cut - Premiere Pro").map((p) => [p.app, p.name])).toEqual([["Premiere Pro", "premiere_pro_export"]]);
+      expect(appProceduresFor("Book1 - Excel")).toEqual([]);
+    });
+
+    it("refuses an app that is a sentence, not a name", async () => {
+      const sys = await system();
+      const result = propose(sys, "session-a", { app: "x".repeat(61) });
+      expect(result).toMatchObject({ ok: false });
+    });
+
     it("refines an active procedure with a new draft version, never in place", async () => {
       const sys = await system();
       const { second: first } = proposeTwice(sys);

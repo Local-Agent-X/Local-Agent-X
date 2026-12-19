@@ -269,6 +269,15 @@ describe("skill-review proposals (drafts only — D20 provenance from execution 
     expect(mocks.propose).toHaveBeenCalledWith(expect.objectContaining({ learned: undefined }));
   });
 
+  it("propose passes the desktop app a Handler-mode procedure is for, and none when it names none", async () => {
+    mocks.propose.mockReturnValue({ ok: true, candidateId: "learned-00000000000000000000", name: PROPOSAL.name, created: true, drafted: true, notice: null });
+    await narrowed().execute({ action: "propose", params: { ...PROPOSAL, app: "Premiere Pro" } });
+    expect(mocks.propose).toHaveBeenCalledWith(expect.objectContaining({ app: "Premiere Pro" }));
+    mocks.propose.mockClear();
+    await narrowed().execute({ action: "propose", params: { ...PROPOSAL, app: "  " } });
+    expect(mocks.propose.mock.calls[0][0]).not.toHaveProperty("app");
+  });
+
   it("cannot write custom.json: create and edit are refused and propose never touches the catalog", async () => {
     const calls: Array<Record<string, unknown>> = [];
     mocks.propose.mockReturnValue({ ok: true, candidateId: "learned-00000000000000000000", name: PROPOSAL.name, created: true, drafted: true, notice: null });

@@ -25,7 +25,7 @@ Actions:
 • search(query): find protocols, and learned procedures earlier reviews proposed, matching a query. Start here.
 • list(): every live protocol with its triggers, plus the pending learned procedures.
 • get(name): a protocol's or learned procedure's full body. Read one before proposing a new version of it.
-• propose(name, description, triggers, body, outcome, learned): propose a learned procedure as a DRAFT the user reviews. Use an existing learned procedure's name (or learned-… id) to add evidence and a new version instead of a near-duplicate. outcome is "verified" (a check passed, or the user confirmed or kept building on it) or "corrected" (the user reverted or corrected the run — only allowed for an existing learned procedure). learned is {kind, detail}: kind is one of ${LEARNED_KNOWLEDGE_KINDS.join(", ")}, and detail quotes, verbatim from the body, the one thing the agent could not have derived from its tools and the repo. No such thing means nothing to propose.
+• propose(name, description, triggers, body, outcome, learned, app?): propose a learned procedure as a DRAFT the user reviews. Use an existing learned procedure's name (or learned-… id) to add evidence and a new version instead of a near-duplicate. outcome is "verified" (a check passed, or the user confirmed or kept building on it) or "corrected" (the user reverted or corrected the run — only allowed for an existing learned procedure). learned is {kind, detail}: kind is one of ${LEARNED_KNOWLEDGE_KINDS.join(", ")}, and detail quotes, verbatim from the body, the one thing the agent could not have derived from its tools and the repo. No such thing means nothing to propose. app: for a procedure in one desktop app (the run drove it with \`computer\`), that app's name as its window title shows it ("Premiere Pro"); omit otherwise.
 • note_gap(summary, tools_tried, workaround): record that a native tool fell short and the run had to work around it. This is NOT a procedure — it goes to the maintainer's capability-gap log, never to the catalog. Use it instead of propose whenever the "procedure" is "call tool X, and when it misses, do Y".`;
 
 export interface ReviewProtocolToolContext {
@@ -107,6 +107,7 @@ async function proposeForReview(inner: Record<string, unknown>, ctx: ReviewProto
       outcome,
       origin: "review",
       learned: learnedFrom(inner.learned),
+      ...(typeof inner.app === "string" && inner.app.trim() ? { app: inner.app } : {}),
       projectNames: ctx.projectNames ?? [],
       sessionId: ctx.reviewedSessionId,
       toolSequence: ctx.toolSequence,

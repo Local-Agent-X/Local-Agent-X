@@ -46,6 +46,8 @@ const MAX_DESCRIPTION = 300;
 const MAX_TRIGGERS = 12;
 const MAX_TRIGGER_CHARS = 120;
 const MAX_BODY_CHARS = 20_000;
+/** An app's name as its window title shows it ("Premiere Pro"), not a sentence. */
+const MAX_APP_CHARS = 60;
 
 export interface ReviewedProcedureProposal {
   /** Procedure name, or the `learned-…` slug of an existing reviewed procedure. */
@@ -60,6 +62,10 @@ export interface ReviewedProcedureProposal {
   origin: "review" | "migration";
   /** The non-derivable thing the run captured. Required for review origin. */
   learned?: LearnedKnowledge;
+  /** The desktop app the procedure is for, as its window title names it
+   *  ("Premiere Pro"). Handler mode offers it while that app is in front
+   *  (learned-app-procedures.ts). */
+  app?: string;
   /** Projects the reviewed run worked in (from its own paths); a review-origin
    *  name may not carry one, on top of the workspace's own project names. */
   projectNames?: readonly string[];
@@ -100,12 +106,13 @@ function sha256(text: string): string {
 
 export function renderReviewedProcedureSkill(input: {
   slug: string; name: string; description: string; triggers: readonly string[];
-  allowedTools: readonly string[]; body: string;
+  allowedTools: readonly string[]; body: string; app?: string;
 }): string {
   return [
     "---",
     `name: ${input.slug}`,
     `description: ${input.description}`,
+    ...(input.app ? [`app: ${input.app}`] : []),
     ...(input.triggers.length ? ["triggers:", ...input.triggers.map((t) => `  - ${t}`)] : []),
     ...(input.allowedTools.length ? ["allowed-tools:", ...input.allowedTools.map((t) => `  - ${t}`)] : []),
     "tags: [learned, reviewed-procedure]",
@@ -166,6 +173,8 @@ export function proposeReviewedProcedure(input: ReviewedProcedureProposal): Prop
   const body = typeof input.body === "string" ? input.body.trim() : "";
   if (!body) return { ok: false, message: "propose needs a markdown `body` — the playbook itself." };
   if (body.length > MAX_BODY_CHARS) return { ok: false, message: `The body is too long (max ${MAX_BODY_CHARS} characters).` };
+  const app = oneLine(input.app ?? "");
+  if (app.length > MAX_APP_CHARS) return { ok: false, message: `\`app\` is the app's name as its window title shows it (under ${MAX_APP_CHARS} characters).` };
   const admission: DraftAdmission = input.origin === "review"
     ? {
       kind: "reviewed",
@@ -200,7 +209,7 @@ export function proposeReviewedProcedure(input: ReviewedProcedureProposal): Prop
   const newest = existing?.versions.at(-1);
   const observed = input.toolSequence.map((tool) => String(tool).trim()).filter((tool) => TOOL_NAME.test(tool));
   const allowedTools = [...new Set([...metadataTools(newest), ...observed])];
-  const skillMd = renderReviewedProcedureSkill({ slug, name, description, triggers, allowedTools, body });
+  const skillMd = renderReviewedProcedureSkill({ slug, name, description, triggers, allowedTools, body, ...(app ? { app } : {}) });
 
   let record: LearnedProtocolRecord;
   let version: LearnedProtocolVersion;

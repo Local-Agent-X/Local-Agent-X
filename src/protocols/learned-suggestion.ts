@@ -265,7 +265,7 @@ function evaluateProtocol(
   return { score, name: nameMatch(protocol, messageTerms) };
 }
 
-function verifiedActiveProtocol(
+export function verifiedActiveProtocol(
   candidate: LearnedCandidate,
   protocols: Protocol[],
   loadRecord: RecordLoader,

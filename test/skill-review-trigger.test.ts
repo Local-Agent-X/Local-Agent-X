@@ -105,6 +105,7 @@ const { recordExternalIngestion, clearExternalIngestion } =
 const { registerRedactedSecretValue, unregisterRedactedSecretValue } =
   await import("../src/sanitize.js");
 import type { Op } from "../src/ops/types.js";
+import { noteMessageSurface, resetTurnSurfaces, startTurnSurface } from "../src/drive-mode/turn-surface.js";
 
 function chatOp(over: Partial<Op> = {}): Op {
   return { id: "op-trigger-test", type: "chat_turn", lane: "interactive", ownerId: "local-user", ...over } as unknown as Op;
@@ -269,6 +270,55 @@ describe("skill-review trigger — enqueue decision", () => {
     const queued = peekSkillReviewQueue();
     expect(queued).toHaveLength(1);
     expect(queued[0].sessionId).toBe("sess-browser");
+  });
+});
+
+// ── Handler mode (item 7): one tool, many kinds of step ──
+describe("skill-review trigger — Handler mode turns", () => {
+  const computerSteps = (): FixtureTurn[] => [{
+    turnIdx: 0,
+    toolCallSummary: [{ tool: "computer" }, { tool: "computer" }, { tool: "computer" }, { tool: "computer" }, { tool: "computer" }],
+    observedTools: [], terminalReason: "done",
+  }];
+
+  afterAll(() => { resetTurnSurfaces(); });
+
+  it("a Handler turn of computer steps alone queues a review", async () => {
+    staged.turns = computerSteps();
+    staged.messages = purchaseOrderMessages();
+    commit();
+    requestSkillReviewForOp(chatOp(), "drive-1797000000000", 0);
+    await flushTrigger();
+    expect(peekSkillReviewQueue().map((r) => r.sessionId)).toEqual(["drive-1797000000000"]);
+  });
+
+  it("the same steps in an ordinary chat stay trivial", async () => {
+    staged.turns = computerSteps();
+    staged.messages = purchaseOrderMessages();
+    commit();
+    requestSkillReviewForOp(chatOp(), "sess-chat", 0);
+    await flushTrigger();
+    expect(peekSkillReviewQueue()).toHaveLength(0);
+  });
+
+  it("a drive chat's turn typed in Agent X's window is an ordinary one", async () => {
+    noteMessageSurface("drive-1797000000001", "chat");
+    startTurnSurface("drive-1797000000001");
+    staged.turns = computerSteps();
+    staged.messages = purchaseOrderMessages();
+    commit();
+    requestSkillReviewForOp(chatOp(), "drive-1797000000001", 0);
+    await flushTrigger();
+    expect(peekSkillReviewQueue()).toHaveLength(0);
+  });
+
+  it("three Handler steps are still too few", async () => {
+    staged.turns = [{ turnIdx: 0, toolCallSummary: [{ tool: "computer" }, { tool: "computer" }, { tool: "computer" }], observedTools: [], terminalReason: "done" }];
+    staged.messages = purchaseOrderMessages();
+    commit();
+    requestSkillReviewForOp(chatOp(), "drive-1797000000002", 0);
+    await flushTrigger();
+    expect(peekSkillReviewQueue()).toHaveLength(0);
   });
 });
 

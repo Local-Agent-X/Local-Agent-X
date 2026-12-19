@@ -100,6 +100,10 @@ export interface Protocol {
    *  project the message names, as a match the wording alone would not give:
    *  a user in a Supabase project says "add a customers table", not "supabase". */
   projectMarkers?: string[];
+  /** LAX extension: the desktop app this protocol is for, as its window title
+   *  names it ("Premiere Pro"). Handler mode offers a kept learned procedure
+   *  while that app is in front (learned-app-procedures.ts). */
+  app?: string;
   /** Tools the agent is allowed to call while executing this protocol.
    *  Enforced via session policy on protocol_get, mirroring the prior
    *  skill_run gating. Empty/undefined = no restriction. */

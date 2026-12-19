@@ -119,6 +119,22 @@ When a step finds how an app does something ("export is Ctrl+M in
 Premiere"), it is kept per app and offered the next time that app is in
 front, through the existing skill store rather than a new one.
 
+Built (2026-12-19):
+
+- **Kept.** A Handler turn of four or more `computer` steps is now reviewed
+  after the turn like any other (before, the review wanted two distinct tools,
+  and a Handler turn has one). The review proposes what it found about the app
+  with `app` set to the app's name; the procedure is written to the learned
+  store with `app:` in its SKILL.md.
+- **Same rules as every learned procedure.** It starts as a draft; the Keep
+  card comes once two conversations found the same thing, and three make it
+  active on their own. A draft, discarded or tampered procedure is never
+  offered.
+- **Offered.** While a window whose title names the app is in front, a kept
+  procedure for it (up to three) is in the turn's On Screen Now section as a
+  harness note, whole: a Handler turn has no `protocol` tool to load one with,
+  and "export this" is too few words for the wording match.
+
 ## 8. Yes by voice
 
 Sends, purchases and deletes still ask. In Handler mode the question is asked

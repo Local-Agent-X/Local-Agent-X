@@ -27,7 +27,7 @@
 import { describe, it, expect, vi, beforeAll } from "vitest";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { execFileSync } from "node:child_process";
 
 vi.hoisted(() => {
@@ -127,7 +127,9 @@ async function drive(dir: string, args: RunArgs, opts: { signal?: AbortSignal; a
   const planPath = join(dir, "spec", "plan.md");
   const scope = state.runScopeOf(PLAN_CHUNKS, args.startingChunk, args.maxChunks);
   let s = state.makeInitial({
-    opId: "op_kill", sessionId: "chat-kill", projectDir: dir, planPath, totalChunks: PLAN_CHUNKS.length,
+    // Its own op per project, as every build has: runs resumed side by side
+    // must not meet in the per-op and per-chat tables.
+    opId: `op_kill_${basename(dir)}`, sessionId: `chat-kill-${basename(dir)}`, projectDir: dir, planPath, totalChunks: PLAN_CHUNKS.length,
     startingChunk: args.startingChunk, maxChunks: args.maxChunks, landedChunks: args.landedChunks, finish: args.finishProgress, planChunks: PLAN_CHUNKS,
   });
   const events: LoopEvent[] = [];
@@ -179,6 +181,24 @@ async function resumeAndCheck(dir: string, saved: OrchestratorState, before: Loo
   expect(readBuildState(dir).setAside ?? {}, label).toEqual({});
 }
 
+/** How many moments are resumed at once. Each resume has its own project
+ *  folder and the loop's git calls are async, so they overlap; one at a time,
+ *  the three every-event passes were nine minutes of the suite (2026-12-18). */
+const AT_ONCE = 4;
+
+/** Run `check` for every moment, AT_ONCE at a time. After the first failure
+ *  no further moment starts, and that failure is the test's. */
+async function eachMoment(moments: number[], check: (k: number) => Promise<void>): Promise<void> {
+  const queue = [...moments];
+  let failure: unknown;
+  await Promise.all(Array.from({ length: AT_ONCE }, async () => {
+    while (queue.length > 0 && failure === undefined) {
+      try { await check(queue.shift()!); } catch (error) { failure ??= error; }
+    }
+  }));
+  if (failure !== undefined) throw failure;
+}
+
 describe("a build killed or paused at any step resumes to the same end", () => {
   let recorded: Driven;
   const snapshots: { dir: string; state: OrchestratorState }[] = [];
@@ -208,14 +228,14 @@ describe("a build killed or paused at any step resumes to the same end", () => {
   });
 
   it("a hard kill at every event", async () => {
-    for (const k of moments) {
+    await eachMoment(moments, async (k) => {
       const e = recorded.events[k];
       await resumeAndCheck(snapshots[k].dir, snapshots[k].state, recorded.events.slice(0, k + 1), `killed at event ${k} (${e.type}, chunk ${e.chunkNumber}: ${e.message.slice(0, 60)})`);
-    }
+    });
   }, 900_000);
 
   it("a pause at every event", async () => {
-    for (const k of moments) {
+    await eachMoment(moments, async (k) => {
       const dir = newProject();
       const stop = new AbortController();
       const paused = await drive(dir, { startingChunk: 1 }, { signal: stop.signal, at: (i) => { if (i === k) stop.abort(); } });
@@ -223,7 +243,7 @@ describe("a build killed or paused at any step resumes to the same end", () => {
       await resumeAndCheck(dir, paused.state, paused.events, `paused at event ${k} (${e.type}, chunk ${e.chunkNumber}: ${e.message.slice(0, 60)})`);
       // A stop is not a failure: nothing goes on the halt history.
       expect(readBuildState(dir).haltHistory, `event ${k}`).toEqual([]);
-    }
+    });
   }, 900_000);
 
   // A second stop in the finish checks used to drop their place: the first
@@ -274,6 +294,9 @@ describe("a parallel build paused at any step resumes to the same end", () => {
   });
 
   it("a pause at every event", async () => {
+    // One at a time: every parallel build names its chunk worktrees
+    // autobuild-c<N> in one table for the whole process, so two side by side
+    // take each other's (worktree-lifecycle.ts createNamedWorktree).
     for (const k of moments) {
       const dir = newProject(PARALLEL);
       const stop = new AbortController();

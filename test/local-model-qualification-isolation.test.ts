@@ -79,7 +79,12 @@ function observedOptions(
   };
 }
 
-describe("actual-product qualification isolation", () => {
+// Concurrent: each case boots its own server from source, about 10 s of
+// module loading apiece, and 56 of them one after another were 17 minutes,
+// the whole last shard of the suite (2026-12-18). Every case owns its own
+// temp repo, data dir, port, proxy and fake model service, so they share
+// nothing but the CPU; vitest runs at most maxConcurrency (5) at once.
+describe.concurrent("actual-product qualification isolation", () => {
   it.each(LAYOUTS)("keeps the %s repository surface exact across success and restart", async (layout) => {
     const fixture = createQualificationRepoFixture(REAL_REPO, layout, DEPENDENCY_ROOT);
     const service = new FakeOllamaQualificationService();

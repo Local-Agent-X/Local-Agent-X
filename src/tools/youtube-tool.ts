@@ -4,6 +4,7 @@
  * No API key required.
  */
 import { execFile } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import { promisify } from "node:util";
 import { readFileSync, unlinkSync, existsSync } from "node:fs";
 import { join } from "node:path";
@@ -76,12 +77,18 @@ async function ytDlpAvailable(): Promise<boolean> {
   return _ytDlpReady;
 }
 
+/** Where one yt-dlp fetch writes its subtitles. Named by the video alone, two
+ *  chats fetching one video deleted and read each other's file. */
+export function transcriptTempBase(videoId: string): string {
+  return join(tmpdir(), `oax_yt_${videoId}_${randomUUID().slice(0, 8)}`);
+}
+
 /** Fetch transcript via yt-dlp (most reliable); null when yt-dlp is absent. */
 async function fetchTranscriptYtDlp(videoId: string): Promise<string | null> {
   if (!/^[a-zA-Z0-9_-]{11}$/.test(videoId)) return null;
   if (!(await ytDlpAvailable())) return null;
 
-  const outPath = join(tmpdir(), `oax_yt_${videoId}`);
+  const outPath = transcriptTempBase(videoId);
   const subFile = `${outPath}.en.srv1`;
   try {
     if (existsSync(subFile)) unlinkSync(subFile);

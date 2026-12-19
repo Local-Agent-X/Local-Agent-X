@@ -109,3 +109,12 @@ describe("youtube_analyze", () => {
     expect(youtubeAnalyzeTool.description).toMatch(/never installs it/);
   });
 });
+
+// Two fetches of one video at once must not share the subtitle file each
+// deletes when done.
+describe("transcriptTempBase", () => {
+  it("gives two fetches of one video two files", async () => {
+    const { transcriptTempBase } = await import("./youtube-tool.js");
+    expect(transcriptTempBase("dQw4w9WgXcQ")).not.toBe(transcriptTempBase("dQw4w9WgXcQ"));
+  });
+});

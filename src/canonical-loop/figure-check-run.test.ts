@@ -27,7 +27,7 @@ vi.mock("./verification-submit.js", () => ({
   },
 }));
 
-const { planFigureCheck, startFigureCheck, figureBatchEnded, settledFigures, _resetFigureCheckRunsForTests } = await import("./figure-check-run.js");
+const { planFigureCheck, startFigureCheck, figureBatchEnded, settledFigures, MAX_FIGURES_PER_CHECK, _resetFigureCheckRunsForTests } = await import("./figure-check-run.js");
 const { figureLedger, recordCheckedFigures } = await import("./figure-check-ledger.js");
 const { _resetFigureCheckNotesForTests } = await import("./figure-check-note.js");
 
@@ -63,6 +63,26 @@ describe("what a check covers", () => {
     expect(routine.batches.map((b) => b.listed.length)).toEqual([6, 6, 4]);
     const all = await planFigureCheck([path], "all");
     expect(all.batches.flatMap((b) => b.listed)).toHaveLength(40);
+  });
+
+  it("a data file with thousands of figures gets a capped check, routine or asked for, and the rest goes on from there", async () => {
+    const path = report(4000);
+    const routine = await planFigureCheck([path], "routine");
+    expect(routine.total).toBe(4000);
+    expect(routine.batches.flatMap((b) => b.listed)).toHaveLength(MAX_FIGURES_PER_CHECK.routine);
+    expect(routine.batches.length).toBeLessThanOrEqual(4);
+    const all = await planFigureCheck([path], "all");
+    expect(all.batches.flatMap((b) => b.listed)).toHaveLength(MAX_FIGURES_PER_CHECK.all);
+    const first = all.batches.flatMap((b) => b.listed.map((l) => l.figure.id));
+    recordCheckedFigures(path, new Map(first.map((id) => [id, true])));
+    const rest = (await planFigureCheck([path], "rest")).batches.flatMap((b) => b.listed.map((l) => l.figure.id));
+    expect(rest).toHaveLength(MAX_FIGURES_PER_CHECK.rest);
+    expect(rest.some((id) => first.includes(id))).toBe(false);
+  });
+
+  it("the cap spans every file in the check", async () => {
+    const plan = await planFigureCheck([report(4000), report(4000)], "routine");
+    expect(plan.batches.flatMap((b) => b.listed)).toHaveLength(MAX_FIGURES_PER_CHECK.routine);
   });
 
   it("a file read and found to hold no figure has nothing to check, not an open-ended pass", async () => {

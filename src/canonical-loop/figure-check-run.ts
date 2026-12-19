@@ -12,7 +12,8 @@
  * goes to the note and, on mismatches, to one correction over every pass's
  * table. What each pass settled is kept per figure (figure-check-ledger.ts),
  * so "check the rest" knows what is left and the note can say how much was
- * covered ("Checked 16 of 40 figures").
+ * covered ("Checked 16 of 40 figures"). One check covers at most
+ * MAX_FIGURES_PER_CHECK figures, however big the file.
  *
  * A file whose figures cannot be listed (a spreadsheet, a PDF) gets one pass
  * of the old shape: the verifier picks its own load-bearing values.
@@ -27,6 +28,16 @@ import { submitVerificationOp } from "./verification-submit.js";
 
 export const FIGURES_PER_PASS = 6;
 export const PASSES_AT_ONCE = 3;
+
+/**
+ * The most figures one check covers, across all its files. A share sized to
+ * the file has no ceiling of its own, and a data file is mostly figures: a
+ * 900-row downloaded CSV was checked in 166 passes on its own (2026-12-15), and
+ * another install burned 2 million tokens overnight the same way. A routine
+ * check stays a sample; a check the user asked for goes on from where it
+ * stopped each time they ask (the note says how much is left).
+ */
+export const MAX_FIGURES_PER_CHECK: Record<FigureCheckScope, number> = { routine: 4 * FIGURES_PER_PASS, rest: 10 * FIGURES_PER_PASS, all: 10 * FIGURES_PER_PASS };
 
 interface Listed { n: number; path: string; figure: Figure }
 interface Batch { deliverables: string[]; listed: Listed[] }
@@ -84,7 +95,8 @@ export async function planFigureCheck(deliverables: string[], scope: FigureCheck
     const open = [...failed, ...figures.filter((f) => !ledger.has(f.id))];
     // Every figure that did not match is in, however much is confirmed: after a
     // correction the routine re-check is its proof.
-    const want = scope === "routine" ? Math.max(failed.length, routineSampleSize(figures.length) - tried) : open.length;
+    const share = scope === "routine" ? Math.max(failed.length, routineSampleSize(figures.length) - tried) : open.length;
+    const want = Math.min(share, MAX_FIGURES_PER_CHECK[scope] - listed.length);
     for (const figure of spreadPick(open, want)) listed.push({ n: listed.length + 1, path, figure });
   }
   const batches: Batch[] = [];

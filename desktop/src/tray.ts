@@ -3,6 +3,7 @@
  */
 
 import { Tray, Menu, nativeImage } from "electron";
+import { DRIVE_HOTKEY, toggleDriveMode } from "./drive-orb";
 
 interface TrayConfig {
   iconPath: string;
@@ -40,6 +41,9 @@ export function createTray(config: TrayConfig): void {
         label: "New Session",
         click: config.onNewSession,
       },
+      // Handler mode without its shortcut (app-menu.ts says why); the
+      // shortcut is shown, not registered, since the global one fires.
+      { label: "Handler Mode", click: toggleDriveMode, accelerator: DRIVE_HOTKEY, registerAccelerator: false },
       {
         label: "Connect agentxos Account…",
         click: config.onConnectAccount,

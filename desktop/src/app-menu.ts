@@ -17,6 +17,7 @@
 import { app, BrowserWindow, Menu, clipboard, shell } from "electron";
 import { restartServer } from "./server-process";
 import { getLAXConfig } from "./config";
+import { DRIVE_HOTKEY, toggleDriveMode } from "./drive-orb";
 
 function tokenizedAppUrl(): string {
   const cfg = getLAXConfig();
@@ -72,43 +73,7 @@ export function setupApplicationMenu(getMainWindow: () => BrowserWindow | null):
         { role: "quit" },
       ],
     },
-    {
-      label: "File",
-      submenu: [
-        {
-          label: "Open in Browser",
-          accelerator: "CmdOrCtrl+Shift+B",
-          click: openInBrowserAction,
-        },
-        {
-          label: "Copy App URL",
-          accelerator: "CmdOrCtrl+Shift+L",
-          // Useful escape hatch — paste into Chrome to compare LAX in a
-          // real browser (Web Speech API works, no Electron quirks), or
-          // share with another tool on the same machine that needs the
-          // tokenized link. Reads live from config so a server restart
-          // (which can rotate the port on conflict) is reflected.
-          click: copyAppUrlAction,
-        },
-        { type: "separator" },
-        {
-          label: "Restart Server",
-          accelerator: "CmdOrCtrl+Shift+R",
-          // Route through the shared restartServer() helper so the
-          // native macOS menu and the IPC-driven titlebar (Windows/
-          // Linux) take exactly the same steps: stop → reload config
-          // → start → wait for ready → reload window URL. The inline
-          // stopServer()+startServer() this used to do was missing
-          // setRestarting/waitForServer/loadURL — the server actually
-          // restarted but the window kept polling the dead URL.
-          click: restartServerAction,
-        },
-        { type: "separator" },
-        // close-to-tray is wired on mainWindow's close handler, so this
-        // hides the window instead of quitting the app.
-        { role: "close", label: "Close to Tray" },
-      ],
-    },
+    macFileMenu({ openInBrowserAction, copyAppUrlAction, restartServerAction }),
     {
       label: "Edit",
       submenu: [
@@ -180,6 +145,53 @@ interface AcceleratorActions {
   toggleDevToolsAction: () => void;
   openInBrowserAction: () => void;
   copyAppUrlAction: () => void;
+}
+
+/** The macOS menu bar's File menu: Handler mode, the app's URL, the server. */
+function macFileMenu(a: Pick<AcceleratorActions, "openInBrowserAction" | "copyAppUrlAction" | "restartServerAction">): Electron.MenuItemConstructorOptions {
+  return {
+    label: "File",
+    submenu: [
+      // Handler mode by menu as well as by its global shortcut: a shortcut
+      // another app holds, or one the user doesn't know, left no way in on
+      // a Mac (2026-12-18). The shortcut is shown, not registered here: the
+      // global one already fires, and a second binding would toggle twice.
+      { label: "Handler Mode", accelerator: DRIVE_HOTKEY, registerAccelerator: false, click: toggleDriveMode },
+      { type: "separator" },
+      {
+        label: "Open in Browser",
+        accelerator: "CmdOrCtrl+Shift+B",
+        click: a.openInBrowserAction,
+      },
+      {
+        label: "Copy App URL",
+        accelerator: "CmdOrCtrl+Shift+L",
+        // Useful escape hatch — paste into Chrome to compare LAX in a
+        // real browser (Web Speech API works, no Electron quirks), or
+        // share with another tool on the same machine that needs the
+        // tokenized link. Reads live from config so a server restart
+        // (which can rotate the port on conflict) is reflected.
+        click: a.copyAppUrlAction,
+      },
+      { type: "separator" },
+      {
+        label: "Restart Server",
+        accelerator: "CmdOrCtrl+Shift+R",
+        // Route through the shared restartServer() helper so the
+        // native macOS menu and the IPC-driven titlebar (Windows/
+        // Linux) take exactly the same steps: stop → reload config
+        // → start → wait for ready → reload window URL. The inline
+        // stopServer()+startServer() this used to do was missing
+        // setRestarting/waitForServer/loadURL — the server actually
+        // restarted but the window kept polling the dead URL.
+        click: a.restartServerAction,
+      },
+      { type: "separator" },
+      // close-to-tray is wired on mainWindow's close handler, so this
+      // hides the window instead of quitting the app.
+      { role: "close", label: "Close to Tray" },
+    ],
+  };
 }
 
 // Windows/Linux: a hidden accelerator-only menu. The bar itself stays invisible

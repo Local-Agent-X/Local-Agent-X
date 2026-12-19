@@ -8,6 +8,7 @@
 // spawns.
 
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import { unlinkSync } from "node:fs";
 import { npmAugmentedEnv } from "../cli-path.js";
 import { writeMcpConfig } from "../mcp-config.js";
@@ -22,6 +23,14 @@ export interface SpawnCallbacks {
   /** Called when this process exits; pool uses it to wake waiters and
    *  drop the dead process from the pool. */
   onExit: (keyStr: string) => void;
+}
+
+/** The MCP config file's tag for one warm process. A chat has up to three
+ *  warm processes per key, and one key per model or mode: named by the chat
+ *  alone they shared one file, which the first to exit deleted under the
+ *  others (2026-12-18). */
+export function warmPoolMcpTag(sessionId: string): string {
+  return `warmpool-${sessionId}-${randomUUID().slice(0, 8)}`;
 }
 
 export function spawnWarmProcess(key: WarmPoolKey, callbacks: SpawnCallbacks): WarmProcess {
@@ -50,7 +59,7 @@ export function spawnWarmProcess(key: WarmPoolKey, callbacks: SpawnCallbacks): W
         port: key.laxPort,
         token: key.laxToken,
         sessionId: key.sessionId,
-        tag: `warmpool-${key.sessionId}`,
+        tag: warmPoolMcpTag(key.sessionId),
       });
       args.push("--mcp-config", mcpConfigPath);
     } catch (e) {

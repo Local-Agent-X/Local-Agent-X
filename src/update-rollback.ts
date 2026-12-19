@@ -4,7 +4,7 @@ import { constants, existsSync } from "node:fs";
 import { lstat, mkdir, open, readFile, rename, rm } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import {
-  createJournal, directoryIdentity, durableJson, hash, parseJson, pathChainChecker, safePathChain, safeRelative, sameIdentity, samePath,
+  createJournal, directoryIdentity, durableJson, hash, parseJson, pathChainChecker, pathChainSafe, readDirectoryIdentity, safePathChain, safeRelative, sameIdentity, samePath,
   UPDATE_ROLLBACK_ANCHOR, UPDATE_ROLLBACK_VERSION, validAnchor, validJournal,
   type TransactionAnchor, type UpdateRollbackEntry, type UpdateRollbackJournal,
 } from "./update-rollback-state.js";
@@ -170,9 +170,9 @@ export class UpdateRollbackTransaction {
     const existing = entries.filter((entry) => entry.existed);
     onProgress(0, existing.length);
     await forEachFile(existing, async (entry) => {
-      this.assertEntryPaths(journal, entry);
+      await this.assertEntryPaths(journal, entry);
       await mkdir(dirname(join(this.backupRoot, entry.path)), { recursive: true });
-      this.assertEntryPaths(journal, entry);
+      await this.assertEntryPaths(journal, entry);
       await this.copyNoFollow(join(root, entry.path), join(this.backupRoot, entry.path), entry.sha256!, journal, entry);
       backupComplete.push(entry.path);
       onProgress(backupComplete.length, existing.length);
@@ -259,8 +259,18 @@ export class UpdateRollbackTransaction {
     this.assertRawPath(base, path, "transaction");
   }
 
-  private assertEntryPaths(journal: UpdateRollbackJournal, entry: UpdateRollbackEntry): void {
-    this.assertEntryChains(journal, [entry]);
+  /** The bases, then the entry's install and backup chains: the checks
+   *  assertEntryChains makes for one entry, without blocking, so the files in
+   *  flight overlap them. Runs right before every file operation. */
+  private async assertEntryPaths(journal: UpdateRollbackJournal, entry: UpdateRollbackEntry): Promise<void> {
+    const [install, state] = await Promise.all([readDirectoryIdentity(journal.installRoot), readDirectoryIdentity(this.stateRoot)]);
+    if (!sameIdentity(journal.installBase, install) || !sameIdentity(journal.stateBase, state)) throw this.ambiguous();
+    const backupPath = join("update-rollback", "artifacts", entry.path);
+    const [installSafe, backupSafe] = await Promise.all([
+      pathChainSafe(journal.installRoot, install.real, entry.path), pathChainSafe(this.stateRoot, state.real, backupPath),
+    ]);
+    if (!installSafe) throw this.linked("install", entry.path);
+    if (!backupSafe) throw this.linked("backup", backupPath);
   }
 
   /** The bases, then each entry's install and backup chains, in one synchronous
@@ -329,10 +339,10 @@ export class UpdateRollbackTransaction {
   ): Promise<void> {
     const bytes = await readFile(source);
     if (createHash("sha256").update(bytes).digest("hex") !== expectedHash) throw new Error("Rollback source changed during publication.");
-    this.assertEntryPaths(journal, entry);
+    await this.assertEntryPaths(journal, entry);
     const handle = await open(destination, constants.O_WRONLY | constants.O_CREAT | constants.O_TRUNC | constants.O_NOFOLLOW, 0o600);
     try { await handle.writeFile(bytes); await handle.sync(); } finally { await handle.close(); }
-    this.assertEntryPaths(journal, entry);
+    await this.assertEntryPaths(journal, entry);
     if (await digest(destination) !== expectedHash) throw new Error("Rollback publication failed integrity verification.");
   }
 

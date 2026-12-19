@@ -3,11 +3,12 @@
 // file on every boot, behind a splash that offered Repair, which killed it
 // again. These pin the checkpoints, what a resumed restore re-checks, and the
 // progress a restore and a backup report.
-import { mkdtempSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 
+import { CAN_CREATE_DIRECTORY_LINK } from "./symlink-capabilities.test-helper.js";
 import { UpdateRollbackTransaction } from "./update-rollback.js";
 
 const roots: string[] = [];
@@ -123,5 +124,49 @@ describe("several files at a time", () => {
       expect(overlapped).toBe(false);
       for (let i = 0; i < FILES; i++) expect(readFileSync(join(f.install, f.paths[i]), "utf-8")).toBe(`old ${i}`);
     }
+  });
+});
+
+// One file at a time: Windows refuses to rename a folder another file in
+// flight holds open, and what is under test is the check before each file.
+describe.skipIf(!CAN_CREATE_DIRECTORY_LINK)("a link swapped in between two files", () => {
+  const linkType = process.platform === "win32" ? "junction" : "dir";
+
+  it("stops the backup before it writes through the link", async () => {
+    const root = realpathSync(mkdtempSync(join(tmpdir(), "lax-swap-backup-")));
+    roots.push(root);
+    const install = join(root, "install");
+    const outside = join(root, "outside");
+    mkdirSync(join(install, "src"), { recursive: true });
+    mkdirSync(join(outside), { recursive: true });
+    const paths = Array.from({ length: 40 }, (_, i) => { const p = join("src", `f${i}.ts`); writeFileSync(join(install, p), `old ${i}`); return p; });
+    let swapped = false;
+    const tx = new UpdateRollbackTransaction(join(root, "state"), (point) => {
+      if (point.startsWith("after-backup-entry:") && !swapped) {
+        swapped = true;
+        // The backup folder's own src, swapped for a link to a folder outside.
+        const backupSrc = join(root, "state", "update-rollback", "artifacts", "src");
+        renameSync(backupSrc, `${backupSrc}-moved`);
+        symlinkSync(outside, backupSrc, linkType);
+      }
+    }, { workers: 1 });
+    await expect(tx.begin(install, "a".repeat(40), target, paths)).rejects.toThrow(/linked|escaped/);
+    expect(readdirSync(outside)).toEqual([]);
+  });
+
+  it("stops the restore before it writes through the link", async () => {
+    const f = await interruptedUpdate();
+    const outside = join(f.install, "..", "outside-restore");
+    mkdirSync(outside);
+    let swapped = false;
+    const tx = new UpdateRollbackTransaction(f.state, (point) => {
+      if (point.startsWith("after-restore-entry:") && !swapped) {
+        swapped = true;
+        renameSync(join(f.install, "src"), join(f.install, "src-moved"));
+        symlinkSync(outside, join(f.install, "src"), linkType);
+      }
+    }, { workers: 1 });
+    await expect(tx.restore(f.install, target, "r")).rejects.toThrow(/linked|escaped/);
+    expect(readdirSync(outside)).toEqual([]);
   });
 });

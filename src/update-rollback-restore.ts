@@ -34,7 +34,7 @@ export type RestoreProgress = (phase: "verifying" | "restoring", done: number, t
 /** The transaction's own checked operations, bound to its current journal. */
 export interface RestoreSteps {
   backupRoot: string;
-  assertEntryPaths(entry: UpdateRollbackEntry): void;
+  assertEntryPaths(entry: UpdateRollbackEntry): Promise<void>;
   copy(backup: string, target: string, entry: UpdateRollbackEntry): Promise<void>;
   matchesRestored(target: string, entry: UpdateRollbackEntry): Promise<boolean>;
   /** Records `restored` in the journal, durably. */
@@ -49,7 +49,7 @@ async function verifyPendingBackups(
   onProgress("verifying", 0, pending.length);
   let checked = 0;
   await forEachFile(pending, async (entry) => {
-    steps.assertEntryPaths(entry);
+    await steps.assertEntryPaths(entry);
     if (await fileDigest(join(steps.backupRoot, entry.path)) !== entry.sha256) {
       throw new Error(`Rollback backup failed integrity verification: ${entry.path}`);
     }
@@ -60,14 +60,14 @@ async function verifyPendingBackups(
 async function restoreEntry(journal: UpdateRollbackJournal, entry: UpdateRollbackEntry, steps: RestoreSteps): Promise<void> {
   const target = join(journal.installRoot, entry.path);
   if (!entry.existed) {
-    steps.assertEntryPaths(entry);
+    await steps.assertEntryPaths(entry);
     await rm(target, { force: true });
     return;
   }
   const backup = join(steps.backupRoot, entry.path);
   if (await fileDigest(backup) !== entry.sha256) throw new Error(`Rollback backup failed integrity verification: ${entry.path}`);
   await mkdir(dirname(target), { recursive: true });
-  steps.assertEntryPaths(entry);
+  await steps.assertEntryPaths(entry);
   await steps.copy(backup, target, entry);
 }
 
@@ -94,7 +94,7 @@ export async function restoreEntries(
   let saving = false;
   onProgress("restoring", 0, order.length);
   await forEachFile(order, async (entry) => {
-    steps.assertEntryPaths(entry);
+    await steps.assertEntryPaths(entry);
     const target = join(journal.installRoot, entry.path);
     if (!finished.has(entry.path) || !await steps.matchesRestored(target, entry)) {
       await restoreEntry(journal, entry, steps);

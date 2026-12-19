@@ -5,9 +5,12 @@
 
 import { randomUUID } from "node:crypto";
 import {
-  closeSync, constants, fsyncSync, lstatSync, openSync, readFileSync, realpathSync, renameSync, writeFileSync,
+  closeSync, constants, fsyncSync, lstatSync, openSync, readFileSync, realpath, realpathSync, renameSync, writeFileSync,
+  type BigIntStats, type Stats,
 } from "node:fs";
+import { lstat } from "node:fs/promises";
 import { dirname, isAbsolute, relative, resolve } from "node:path";
+import { promisify } from "node:util";
 import {
   hash, journalManifest, safeRelative, UPDATE_ROLLBACK_VERSION,
   type DirectoryIdentity, type UpdateRollbackEntry, type UpdateRollbackJournal,
@@ -43,12 +46,44 @@ export function inside(base: string, path: string): boolean {
 export function directoryIdentity(path: string): DirectoryIdentity {
   let info;
   try { info = lstatSync(path); } catch { throw new Error(`Trusted rollback base is missing: ${path}`); }
-  if (!info.isDirectory() || info.isSymbolicLink()) throw new Error(`Trusted rollback base is linked or not a directory: ${path}`);
+  assertPlainDirectory(path, info);
   const real = realpathSync(path);
+  assertUnlinkedAncestors(path, real);
+  return identityOf(path, info, real, lstatSync(path, { bigint: true }));
+}
+
+/** The JavaScript realpath, as realpathSync: it resolves links component by
+ *  component and keeps the path's own spelling (8.3 short names, subst
+ *  drives). The native one rewrites those, and a real install under one
+ *  would then read as linked. */
+const realpathAsync = promisify(realpath);
+
+/**
+ * directoryIdentity without blocking: the same reads in the same order, with
+ * the same verdicts. An update checks both bases before every file it
+ * touches; blocking, those checks were most of a backup's time and kept the
+ * files in flight (update-file-pool.ts) from overlapping.
+ */
+export async function readDirectoryIdentity(path: string): Promise<DirectoryIdentity> {
+  let info;
+  try { info = await lstat(path); } catch { throw new Error(`Trusted rollback base is missing: ${path}`); }
+  assertPlainDirectory(path, info);
+  const real = await realpathAsync(path);
+  assertUnlinkedAncestors(path, real);
+  return identityOf(path, info, real, await lstat(path, { bigint: true }));
+}
+
+function assertPlainDirectory(path: string, info: Stats): void {
+  if (!info.isDirectory() || info.isSymbolicLink()) throw new Error(`Trusted rollback base is linked or not a directory: ${path}`);
+}
+
+function assertUnlinkedAncestors(path: string, real: string): void {
   if (!samePath(real, path)) throw new Error(`Trusted rollback base has a linked ancestor: ${path}`);
+}
+
+function identityOf(path: string, info: Stats, real: string, exact: BigIntStats): DirectoryIdentity {
   // The number fields stay as they always were, so a journal written before the
   // exact ids existed still matches; the exact ids are compared when both have them.
-  const exact = lstatSync(path, { bigint: true });
   return {
     path: resolve(path), real: resolve(real), dev: info.dev, ino: info.ino, birthtimeMs: info.birthtimeMs,
     devExact: exact.dev.toString(), inoExact: exact.ino.toString(),
@@ -101,6 +136,29 @@ export function pathChainChecker(base: string, knownRealRoot?: string): (relativ
     }
     return true;
   };
+}
+
+/**
+ * pathChainChecker's verdict for one path, without blocking: every component
+ * below the base is lstat'ed, all at once, and none may be a link or resolve
+ * outside the base. `realRoot` is the base's real path, read in the same
+ * check (readDirectoryIdentity's `real`).
+ */
+export async function pathChainSafe(base: string, realRoot: string, relativePath: string): Promise<boolean> {
+  if (!safeRelative(relativePath) || !inside(base, resolve(base, relativePath))) return false;
+  const root = resolve(base);
+  const components: string[] = [];
+  let current = root;
+  for (const part of relativePath.split(/[\\/]/)) components.push(current = resolve(current, part));
+  const verdicts = await Promise.all(components.map(async (component) => {
+    try {
+      if ((await lstat(component)).isSymbolicLink()) return false;
+      return inside(base, resolve(realRoot, relative(root, component)));
+    } catch (error) {
+      return (error as NodeJS.ErrnoException).code === "ENOENT";
+    }
+  }));
+  return verdicts.every(Boolean);
 }
 
 export function parseJson(path: string): unknown {

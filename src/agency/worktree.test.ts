@@ -938,6 +938,29 @@ describe("createNamedWorktree stale-branch preflight (C17)", () => {
 // A crashed run can strand a directory at a worktree's target path, and
 // `git worktree add` refuses it. The branch cut just before must not outlive
 // the failed attempt.
+// The worktree table is the whole server's. Two projects' builds both named
+// their chunk 1 autobuild-c1, and the second overwrote the first's entry: the
+// first then merged nothing, or the other project's work (2026-12-18).
+describe("a worktree name another run holds", { timeout: REAL_PROCESS_TEST_TIMEOUT_MS }, () => {
+  it("is refused to a different run, and the holder's entry is untouched", async () => {
+    const first = initRepo();
+    const second = initRepo();
+    const name = "held-by-another-run";
+    try {
+      const held = await createNamedWorktree(name, "autobuild/c1", first.repo, "build-a:chunk:1");
+      expect(held).not.toBeNull();
+      expect(await createNamedWorktree(name, "autobuild/c1", second.repo, "build-b:chunk:1")).toBeNull();
+      expect(activeWorktrees.get(name)?.path).toBe(held!.path);
+      expect(activeWorktrees.get(name)?.runId).toBe("build-a:chunk:1");
+    } finally {
+      try { await cleanupWorktree(name); } catch { /* best-effort */ }
+      activeWorktrees.delete(name);
+      rmSync(first.repo, { recursive: true, force: true });
+      rmSync(second.repo, { recursive: true, force: true });
+    }
+  });
+});
+
 describe("a refused worktree add leaves no branch behind", () => {
   function blockPath(name: string): string {
     const path = join(WORKTREE_BASE, name);

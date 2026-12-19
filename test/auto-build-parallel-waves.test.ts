@@ -78,21 +78,31 @@ vi.mock("../src/auto-build/loop-phase-gate.js", () => ({
   }),
 }));
 
+// The engine names a chunk's worktree autobuild-c<N>-<project key>
+// (chunkWorktreeName); these tests run one project, so they speak of it as
+// autobuild-c<N>. That two projects get different names is pinned in
+// src/auto-build/loop/project-key.test.ts.
+const short = vi.hoisted(() => (name: string) => name.replace(/-[0-9a-f]{16}$/, ""));
+
 vi.mock("../src/agency/worktree.js", () => ({
-  createNamedWorktree: vi.fn(async (name: string, branch: string) => {
+  createNamedWorktree: vi.fn(async (fullName: string, branch: string) => {
+    const name = short(fullName);
     shared.calls.push(`create:${name}`);
     if (shared.nullNames.has(name)) return null;
     return { path: `/fake-worktree/${name}`, branch: shared.branchOverrides.get(name) ?? branch, baseBranch: "main" };
   }),
-  mergeWorktree: vi.fn(async (name: string, options?: { resolveConflicts?: unknown }) => {
+  mergeWorktree: vi.fn(async (fullName: string, options?: { resolveConflicts?: unknown }) => {
+    const name = short(fullName);
     shared.calls.push(`merge:${name}`);
     shared.mergeOptions.push(options);
     return shared.mergeQueue.get(name)?.shift() ?? shared.mergeResults.get(name) ?? { merged: true, files: 1 };
   }),
-  cleanupWorktree: vi.fn(async (name: string) => {
+  cleanupWorktree: vi.fn(async (fullName: string) => {
+    const name = short(fullName);
     shared.calls.push(`cleanup:${name}`);
   }),
-  commitInWorktree: vi.fn(async (name: string) => {
+  commitInWorktree: vi.fn(async (fullName: string) => {
+    const name = short(fullName);
     shared.calls.push(`commit:${name}`);
     return "deadbeefcafe";
   }),

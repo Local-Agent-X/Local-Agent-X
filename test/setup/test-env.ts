@@ -58,7 +58,7 @@ process.env.LAX_WORKSPACE = join(workspaceHost, "app", "workspace");
 mkdirSync(process.env.LAX_WORKSPACE, { recursive: true });
 // No test makes, lists or deletes a worktree in the machine's worktree folder
 // (%TEMP%/lax-worktrees), which the installed app is using. The build engine
-// names its worktrees autobuild-c<n> there; a test that cleared "its"
+// names its worktrees there (autobuild-c<n>, now with the project's key); a test that cleared "its"
 // autobuild-c1..c3 deleted a running build's chunk 3 twice (2026-11-22), and
 // the boot sweep and recovery tests walk the same folder. Each file gets one
 // of its own.

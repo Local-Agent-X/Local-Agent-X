@@ -28,6 +28,7 @@ import { beginBuildHold, endBuildHold } from "../../local-runtimes/residency.js"
 import { nameFinishFixes } from "../finish-gates/fix-chunk.js";
 import { randomBytes } from "node:crypto";
 import { basename } from "node:path";
+import { buildBeside, buildOfFolder, buildScopeOf, refusalBeside } from "./build-scope.js";
 import type { ParsedPlan } from "../plan-parser.js";
 import { runBuildLoop, type LoopEvent, type LoopResult } from "../loop.js";
 import type { JudgmentHook } from "../chunk-review/judgment-hook.js";
@@ -86,6 +87,8 @@ interface ActiveOrchestration {
   opId: string;
   sessionId: string;
   projectDir: string;
+  /** The repository (or folder) no second build may share (build-scope.ts). */
+  scope: string;
   startedAt: number;
   abortController: AbortController;
   /** Snapshot of latest state — written to disk on every event. */
@@ -141,18 +144,14 @@ export interface StartOrchestrationResult {
  * bg_op_progress and bg_op_completed events.
  */
 export function startOrchestration(opts: StartOrchestrationOptions): StartOrchestrationResult {
-  // Idempotency guard (AB-2): at most one live orchestration per project_dir.
+  // Idempotency guard (AB-2): at most one live orchestration per project_dir,
+  // and per git repository (build-scope.ts).
   // Two loops on the same directory interleave chunk agents and clobber each
   // other's `.lax-build-run.json`. Callers that legitimately continue a run
   // (build_plan_resume, auto-resume) must let the prior loop reach a terminal
   // state first — the in-memory entry is deleted only when the loop ends.
-  const existing = findActiveByProjectDir(opts.projectDir);
-  if (existing) {
-    throw new Error(
-      `An orchestration is already running for ${opts.projectDir} (op ${existing.opId}). ` +
-      `Abort it or wait for it to halt before starting another.`,
-    );
-  }
+  const existing = buildBeside(active.values(), opts.projectDir);
+  if (existing) throw new Error(refusalBeside(existing, opts.projectDir));
 
   const previousState = state.read(opts.projectDir);
   const opId = opts.opId ?? "op_" + randomBytes(8).toString("hex");
@@ -206,6 +205,7 @@ export function startOrchestration(opts: StartOrchestrationOptions): StartOrches
     opId,
     sessionId: opts.sessionId,
     projectDir: opts.projectDir,
+    scope: buildScopeOf(opts.projectDir),
     startedAt: Date.now(),
     abortController: ac,
     liveState: initialState,
@@ -441,16 +441,11 @@ export function getActive(opId: string): ActiveOrchestration | undefined {
   return active.get(opId);
 }
 
-function findActiveByProjectDir(projectDir: string): ActiveOrchestration | undefined {
-  for (const o of active.values()) {
-    if (o.projectDir === projectDir) return o;
-  }
-  return undefined;
-}
-
-/** True when an orchestration for this project is live in THIS process. */
+/** True when an orchestration for this project folder, however spelled, is
+ *  live in THIS process. A build of another folder of its repository is not
+ *  this project's; starting beside it is refused by startOrchestration. */
 export function isActiveForProject(projectDir: string): boolean {
-  return findActiveByProjectDir(projectDir) !== undefined;
+  return buildOfFolder(active.values(), projectDir) !== undefined;
 }
 
 /** `stopping`: the owner has paused or cancelled it and it is still winding down. */

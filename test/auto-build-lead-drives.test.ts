@@ -36,6 +36,7 @@ const { runBuildLoop } = await import("../src/auto-build/loop.js");
 const { parsePlanText } = await import("../src/auto-build/plan-parser.js");
 const { WORKTREE_BASE } = await import("../src/agency/worktree-core.js");
 const { cleanupWorktree } = await import("../src/agency/worktree.js");
+const { chunkWorktreeName } = await import("../src/auto-build/loop/parallel-waves.js");
 const { setChatHandler } = await import("../src/chat-ws/chat-handler.js");
 const { acquireTurn, releaseTurn } = await import("../src/session/turn-lock.js");
 const { takeForLead, _resetLeadChannels } = await import("../src/auto-build/advisor/lead-channel.js");
@@ -54,7 +55,7 @@ const PLAN = ["# Plan", "## Phase A — Build", ...[[1, []], [2, []], [3, [1]]].
 function git(cwd: string, ...args: string[]): string {
   return execFileSync("git", args, { cwd, encoding: "utf-8" }).trim();
 }
-const worktreeNames = () => Array.from({ length: 4 }, (_, i) => `autobuild-c${i + 1}`);
+const worktreeNames = () => Array.from({ length: 4 }, (_, i) => chunkWorktreeName(projectDir, i + 1));
 
 let projectDir: string;
 let posted: string[];
@@ -65,7 +66,6 @@ beforeEach(() => {
   posted = [];
   _resetLeadChannels();
   setChatHandler(async (_sessionId, message) => { posted.push(message); });
-  for (const name of worktreeNames()) { try { rmSync(join(WORKTREE_BASE, name), { recursive: true, force: true }); } catch { /* not there */ } }
   projectDir = mkdtempSync(join(tmpdir(), "lead-drives-"));
   git(projectDir, "init", "-q", "-b", "main");
   git(projectDir, "config", "user.email", "lead@example.com");

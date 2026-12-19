@@ -15,19 +15,18 @@
  * Kept in LAX's data folder, never in the project: it is the engine's state,
  * and a worker must not find and read another worker's conversation.
  */
-import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { join } from "node:path";
 import type { ChatCompletionMessageParam } from "openai/resources/chat/completions.js";
 import { getLaxDir } from "../../lax-data-dir.js";
 import { pruneFinishedTurnToolResults } from "../../context-manager/prune-tool-results.js";
+import { projectKey } from "./project-key.js";
 
 /** A conversation past this is not worth carrying: reading the chunk again costs less. */
 const MAX_BYTES = 4 * 1024 * 1024;
 
 function fileFor(projectDir: string, chunk: number): string {
-  const key = createHash("sha256").update(resolve(projectDir).replace(/\\/g, "/").toLowerCase()).digest("hex").slice(0, 16);
-  return join(getLaxDir(), "auto-build", "worker-conversations", `${key}-c${chunk}.json`);
+  return join(getLaxDir(), "auto-build", "worker-conversations", `${projectKey(projectDir)}-c${chunk}.json`);
 }
 
 /** Keep `messages` as chunk `chunk`'s conversation. Never throws: a build does not fail over this. */

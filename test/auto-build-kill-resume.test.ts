@@ -294,10 +294,9 @@ describe("a parallel build paused at any step resumes to the same end", () => {
   });
 
   it("a pause at every event", async () => {
-    // One at a time: every parallel build names its chunk worktrees
-    // autobuild-c<N> in one table for the whole process, so two side by side
-    // take each other's (worktree-lifecycle.ts createNamedWorktree).
-    for (const k of moments) {
+    // Side by side as well: each build's chunk worktrees carry its project's
+    // key (chunkWorktreeName), so two at once never take each other's.
+    await eachMoment(moments, async (k) => {
       const dir = newProject(PARALLEL);
       const stop = new AbortController();
       const paused = await drive(dir, { startingChunk: 1 }, { shape: PARALLEL, signal: stop.signal, at: (i) => { if (i === k) stop.abort(); } });
@@ -305,6 +304,6 @@ describe("a parallel build paused at any step resumes to the same end", () => {
       await resumeAndCheck(dir, paused.state, paused.events, `paused at event ${k} (${e.type}, chunk ${e.chunkNumber}: ${e.message.slice(0, 60)})`, PARALLEL);
       // A stop is not a failure: nothing goes on the halt history.
       expect(readBuildState(dir).haltHistory, `event ${k}`).toEqual([]);
-    }
+    });
   }, 900_000);
 });

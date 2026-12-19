@@ -7,7 +7,7 @@
  */
 import type { ParsedChunk } from "../plan-parser.js";
 import type { LoopOptions, LoopResult } from "./types.js";
-import { leadChatOf } from "../advisor/lead-chat.js";
+import { leadChatOf, leadItemHeading } from "../advisor/lead-chat.js";
 import { leadCheckpoint } from "../advisor/lead-channel.js";
 import { renderChunkReport } from "../chunk-review/chunk-report.js";
 import type { ChunkReviewOutcome } from "../chunk-review/index.js";
@@ -56,5 +56,5 @@ export async function stopForLead(
 ): Promise<void> {
   const sessionId = opts.buildLead && leadChatOf(opts.buildLead);
   if (!sessionId) return;
-  await leadCheckpoint(sessionId, landedBatchReport(batch, totalChunks, outcomes, landed), { signal: opts.signal });
+  await leadCheckpoint(sessionId, `${leadItemHeading(opts.buildLead!)}\n${landedBatchReport(batch, totalChunks, outcomes, landed)}`, { signal: opts.signal });
 }

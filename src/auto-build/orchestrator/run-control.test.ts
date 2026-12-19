@@ -21,7 +21,7 @@ vi.mock("./resume.js", () => ({
 }));
 const sent = vi.hoisted(() => ({ events: [] as Array<Record<string, unknown>> }));
 vi.mock("../../ops/session-bridge.js", () => ({ broadcastToSession: (_s: string, e: Record<string, unknown>) => { sent.events.push(e); } }));
-vi.mock("../workflow-state.js", () => ({ updateAppBuildWorkflow: vi.fn() }));
+vi.mock("../workflow-state.js", async (importOriginal) => ({ ...await importOriginal<typeof import("../workflow-state.js")>(), updateAppBuildWorkflow: vi.fn() }));
 
 const { controlBuild, isBuildRun, listPausedBuilds } = await import("./run-control.js");
 const { endStoppedRun } = await import("./stopped-run.js");

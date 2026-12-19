@@ -26,6 +26,7 @@
 import { getChatHandler } from "../../chat-ws/chat-handler.js";
 import { isUserChat, sendAppMessageWhenIdle } from "../../chat-ws/app-message.js";
 import { createLogger } from "../../logger.js";
+import { basename } from "node:path";
 
 const logger = createLogger("auto-build.lead-chat");
 
@@ -39,6 +40,13 @@ export interface BuildLeadRef {
 /** A build started by a tool with no chat behind it has a synthetic session id. */
 export function canHaveLead(originSessionId: string | undefined): originSessionId is string {
   return Boolean(originSessionId) && !originSessionId!.startsWith("orchestrator-") && isUserChat(originSessionId!);
+}
+
+/** The first line of everything build_next hands the lead about `ref`'s
+ *  build. One chat can lead builds of two projects at once, and their batches
+ *  and decisions come to it through one queue (lead-channel.ts). */
+export function leadItemHeading(ref: BuildLeadRef): string {
+  return `The build of ${basename(ref.projectDir.replace(/\\/g, "/"))}:`;
 }
 
 /** The chat that leads `ref`'s build, or null when no chat can take a turn. */

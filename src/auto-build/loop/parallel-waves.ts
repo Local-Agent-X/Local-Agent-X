@@ -77,6 +77,7 @@ import type { EmitFn, LoopEvent, LoopOptions, LoopResult } from "./types.js";
 import { haltedResult, safeGet } from "./types.js";
 import { stopForLead } from "./lead-batch.js";
 import { modelAccountStop } from "./model-account.js";
+import { projectKey } from "./project-key.js";
 
 export interface ParallelWavesContext {
   opts: LoopOptions;
@@ -234,6 +235,14 @@ export function chunkWorktreeRunId(projectDir: string, chunk: number): string {
   return `autobuild:${projectDir}:chunk:${chunk}`;
 }
 
+/** The name of a chunk's worktree: its key in the server's worktree table
+ *  and its folder in the worktree base, both shared by every build the server
+ *  runs. Named by chunk alone, two projects building at once took each
+ *  other's `autobuild-c1` and merged or lost the other's work (2026-12-18). */
+export function chunkWorktreeName(projectDir: string, chunk: number): string {
+  return `autobuild-c${chunk}-${projectKey(projectDir)}`;
+}
+
 /** Build one batch (≤ maxConcurrentChunks disjoint chunks) concurrently, then
  *  merge them back SERIALLY. Enforces rules 1 + 2 (rule 3 re-gate is per-wave). */
 async function runBatch(ctx: RunContext, batch: ParsedChunk[], chunksCommittedIn: number, reconciling = false): Promise<StepResult> {
@@ -249,7 +258,7 @@ async function runBatch(ctx: RunContext, batch: ParsedChunk[], chunksCommittedIn
   const degradedToSerial: ParsedChunk[] = [];
   let workerIndex = 0;
   for (const chunk of batch) {
-    const name = `autobuild-c${chunk.number}`;
+    const name = chunkWorktreeName(opts.projectDir, chunk.number);
     const branch = `autobuild/c${chunk.number}`;
     // Anchor the worktree to the USER's project repo (opts.projectDir), NOT the
     // LAX server's process.cwd() — a cwd-derived root would cut from LAX's repo.

@@ -67,6 +67,7 @@ const { runBuildLoop } = await import("../src/auto-build/loop.js");
 const { parsePlanText } = await import("../src/auto-build/plan-parser.js");
 const { WORKTREE_BASE } = await import("../src/agency/worktree-core.js");
 const { cleanupWorktree } = await import("../src/agency/worktree.js");
+const { chunkWorktreeName } = await import("../src/auto-build/loop/parallel-waves.js");
 const { MAX_LEAD_ROUNDS } = await import("../src/auto-build/loop/lead-rounds.js");
 const { owedChecks } = await import("../src/auto-build/failure-recovery.js");
 
@@ -101,13 +102,12 @@ function build(planText: string) {
     maxConcurrentChunks: 2, buildLead: { ...lead, projectDir },
   });
 }
-const worktreeNames = () => Array.from({ length: 8 }, (_, i) => `autobuild-c${i + 1}`);
+const worktreeNames = () => Array.from({ length: 8 }, (_, i) => chunkWorktreeName(projectDir, i + 1));
 
 beforeEach(() => {
   process.env.LAX_BUILD_PREFLIGHT = "0";
   process.env.LAX_SANDBOX = "host";
   script.outcomes.clear(); script.lead.clear(); script.buildCalls = []; script.builds = []; script.asked = []; script.buildCallKinds = [];
-  for (const name of worktreeNames()) { try { rmSync(join(WORKTREE_BASE, name), { recursive: true, force: true }); } catch { /* not there */ } }
   projectDir = mkdtempSync(join(tmpdir(), "incident-replay-"));
   git(projectDir, "init", "-q", "-b", "main");
   git(projectDir, "config", "user.email", "replay@example.com");

@@ -6,6 +6,7 @@ import { setChatHandler } from "../../chat-ws/chat-handler.js";
 import { canHaveLead } from "./lead-chat.js";
 import { askLead, askLeadBuildCall, isLeadDecisionPending, leadDecisionsWaitingOn, type LeadSituation } from "./lead-decisions.js";
 import { LEAD_ROLE } from "./lead-role.js";
+import { takeForLead } from "./lead-channel.js";
 import { buildDecideTool, readDecision } from "./build-decide-tool.js";
 import { owedToolNamesFor, requiredToolFor } from "../../agent-request/prepare-request/session-owed-tools.js";
 import { FINISH_FIX_BREAK_GROUNDS, SKEPTIC_BREAK_GROUNDS } from "../chunk-review/skeptic-bar.js";
@@ -167,6 +168,18 @@ describe("the build lead", () => {
 
   it("is told the owner reads the chat but not the engine's posts, and says what it decided when it matters", () => {
     expect(LEAD_ROLE).toContain("This is the owner's chat. They do not see the engine's messages to you");
+  });
+
+  // One chat can lead builds of two projects at once, and build_next hands it
+  // both builds' decisions together: each says which project it is about.
+  it("names the project on each decision build_next hands the lead", async () => {
+    setChatHandler(async () => {});
+    const chat = "chat-two-builds";
+    const a = askLead({ projectDir: "C:/ws/apps/app-a", originSessionId: chat }, situation, { answerMs: 200 });
+    const b = askLead({ projectDir: "/home/me/apps/app-b", originSessionId: chat }, situation, { answerMs: 200 });
+    const { items } = await takeForLead(chat, { stillRunning: () => true, userIsWaiting: () => false, pollMs: 10 });
+    expect(items.map((i) => i.text.split("\n")[0]).sort()).toEqual(["The build of app-a:", "The build of app-b:"]);
+    await Promise.all([a, b]);
   });
 
   it("no lead without a chat runner, or for a build no chat started", async () => {

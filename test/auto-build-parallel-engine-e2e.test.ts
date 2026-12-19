@@ -9,7 +9,7 @@
  *   - REAL git repo (git init + real commits) as opts.projectDir,
  *   - REAL conflict-graph waves (planWaves groups chunks 1+2 into one wave,
  *     chunk 3 into a later wave because it dependsOn 1 & 2),
- *   - REAL worktrees (createNamedWorktree cuts autobuild-c1/c2/c3 from the
+ *   - REAL worktrees (createNamedWorktree cuts autobuild-c1/c2/c3-<key> from the
  *     project repo, NOT process.cwd()), REAL commitInWorktree + mergeWorktree,
  *   - REAL per-wave re-gate (runBuildExecGate) — the throwaway package.json has
  *     NO build/test script so the gate cleanly no-ops (we're proving the
@@ -97,6 +97,7 @@ const { parsePlanText } = await import("../src/auto-build/plan-parser.js");
 const { chunkReportOf } = await import("../src/auto-build/chunk-review/chunk-report.js");
 const { WORKTREE_BASE } = await import("../src/agency/worktree-core.js");
 const { cleanupWorktree } = await import("../src/agency/worktree.js");
+const { chunkWorktreeName } = await import("../src/auto-build/loop/parallel-waves.js");
 
 /** A minimal `proceed` ChunkReviewOutcome whose report lists `changed`. */
 function makeProceed(changed: string[]) {
@@ -133,7 +134,8 @@ const PLAN = [
   "- **Done when:** c.txt exists.",
 ].join("\n");
 
-const WT_NAMES = ["autobuild-c1", "autobuild-c2", "autobuild-c3"];
+/** The engine's worktree names for this test's project (chunkWorktreeName). */
+const wtNames = () => [1, 2, 3].map((n) => chunkWorktreeName(projectDir, n));
 
 function git(cwd: string, ...args: string[]): string {
   return execFileSync("git", args, { cwd, encoding: "utf-8" }).trim();
@@ -152,12 +154,6 @@ beforeEach(() => {
   shared.builds.length = 0;
   vi.clearAllMocks();
 
-  // Pre-clean any worktree dirs a crashed prior run may have left (the names are
-  // fixed by the engine: autobuild-c<n>). git worktree add fails if the path exists.
-  for (const name of WT_NAMES) {
-    try { rmSync(join(WORKTREE_BASE, name), { recursive: true, force: true }); } catch { /* best-effort */ }
-  }
-
   // Stand up a REAL throwaway repo with an initial commit. package.json has NO
   // build/test script, so the re-gate's build-exec gate cleanly no-ops.
   projectDir = mkdtempSync(join(tmpdir(), "parallel-e2e-"));
@@ -175,7 +171,7 @@ afterEach(async () => {
   delete process.env.LAX_SANDBOX;
   // Belt for the failure path: a green run already cleans up merged worktrees
   // inside mergeWorktree, but if an assertion threw mid-run these could leak.
-  for (const name of WT_NAMES) {
+  for (const name of wtNames()) {
     try { await cleanupWorktree(name); } catch { /* not registered / already gone */ }
     try { rmSync(join(WORKTREE_BASE, name), { recursive: true, force: true }); } catch { /* best-effort */ }
   }
@@ -252,7 +248,7 @@ describe("parallel auto-build engine — REAL worktrees, REAL merge, REAL waves,
     expect(git(projectDir, "branch", "--list", "autobuild/*")).toBe("");
     const worktreeList = git(projectDir, "worktree", "list", "--porcelain");
     expect(worktreeList).not.toContain("autobuild");
-    for (const name of WT_NAMES) {
+    for (const name of wtNames()) {
       expect(existsSync(join(WORKTREE_BASE, name))).toBe(false);
     }
   });

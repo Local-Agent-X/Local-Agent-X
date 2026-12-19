@@ -17,7 +17,7 @@
  */
 import { randomBytes } from "node:crypto";
 import { oweSessionTool, requireSessionTool } from "../../agent-request/prepare-request/session-owed-tools.js";
-import { leadChatOf, runLeadTurn, type BuildLeadRef } from "./lead-chat.js";
+import { leadChatOf, leadItemHeading, runLeadTurn, type BuildLeadRef } from "./lead-chat.js";
 import { postToLead, withdrawFromLead } from "./lead-channel.js";
 import { LEAD_ROLE } from "./lead-role.js";
 import { FIX_CHUNK_BASE } from "../finish-gates/fix-chunk.js";
@@ -188,7 +188,7 @@ async function ask(
   // A turn that ended without answering is no answer.
   const endedUnanswered = (turn: Promise<unknown>) => turn.then(() => new Promise<typeof UNANSWERED>((r) => setTimeout(() => r(UNANSWERED), 1_000)));
   const packet = render(id, first);
-  postToLead(sessionId, { kind: "decision", id, text: forBuildNext(packet, id) });
+  postToLead(sessionId, { kind: "decision", id, text: `${leadItemHeading(ref)}\n${forBuildNext(packet, id)}` });
   // Posted only if it is still open when the chat is free: a lead that took it
   // from build_next and answered it has no message to read.
   const stillOpen = (message: string) => () => {

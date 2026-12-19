@@ -34,7 +34,8 @@ vi.mock("../src/ops/session-bridge.js", () => ({
   broadcastToSession: mocks.broadcast,
 }));
 
-vi.mock("../src/auto-build/workflow-state.js", () => ({
+vi.mock("../src/auto-build/workflow-state.js", async importOriginal => ({
+  ...await importOriginal<typeof import("../src/auto-build/workflow-state.js")>(),
   updateAppBuildWorkflow: mocks.updateWorkflow,
 }));
 

@@ -446,6 +446,14 @@ export async function createNamedWorktree(
   if (recovered) {
     return { path: recovered.path, branch: recovered.branch, baseBranch: recovered.baseBranch, recovered: true };
   }
+  // The table is the whole server's: a name another run holds is not this
+  // run's to take. Overwritten, the other run merged or lost work it no
+  // longer found (two builds' autobuild-c1, 2026-12-18).
+  const holder = activeWorktrees.get(name);
+  if (holder && holder.runId !== runId) {
+    logger.warn(`[worktree] ${name} is held by another run (${holder.runId}) — refusing it to ${runId}`);
+    return null;
+  }
   if (!slotFree()) {
     logger.warn(`[worktree] cap reached (${activeWorktrees.size}/${MAX_CONCURRENT_WORKTREES}) — refusing new worktree for ${name}`);
     return null;

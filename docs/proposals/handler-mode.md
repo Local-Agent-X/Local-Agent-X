@@ -63,9 +63,20 @@ name, switch to a Safari or Chrome tab by name, select text and ask about
 
 ## 5. Faster steps
 
-Thinking off for Handler mode steps is the owner's call (asked, not decided). A
-step's controls are cached for the window until it changes, so step two
-does not re-read what step one read.
+**Measured, nothing left to cut cheaply (2026-12-19).** Over 333 Handler
+mode steps from the owner's chats, a step's model call is a median 3.0 s at
+the low effort Handler mode already sends (`driveEffort`); an action after
+the controls work is ~0.1 s, and a controls read 50-90 ms, so the cache
+first planned here would save under 2%. Thinking cannot go off on Opus 5.5
+(the API rejects it), and on an isolated A/B (four desktop tasks, three runs
+each) Sonnet 5.5 at low was no faster than Opus 5.5 (9.5 s vs 10.5 s a task,
+both 12/12). Old screenshots already leave the view
+(`src/canonical-loop/turn-loop/supersede-screenshots.ts`); a long chat's
+history adds about 0.5 s a step. What is left is fewer steps per task.
+
+The A/B found that the Claude CLI path never passed effort; it now does
+(`src/anthropic-client/stream-cli/cli-effort.ts`), which matters only where
+the CLI carries the chat.
 
 ## 6. Hearing names right
 

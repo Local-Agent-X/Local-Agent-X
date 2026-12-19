@@ -1,22 +1,22 @@
 import { spawn } from "node:child_process";
 import { mkdtempSync, rmSync } from "node:fs";
 import { createServer } from "node:net";
-import { availableParallelism, tmpdir } from "node:os";
+import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it, vi, type TestContext } from "vitest";
+
+import { casesAtOnce } from "./helpers/cases-at-once.js";
 
 // Every case spawns real "persist" then "resume" child processes; the
 // fixture's own recovery deadline alone is 15s (canonical-loop-restart-
 // worker.ts), so the global 15s testTimeout would clip an otherwise-
 // succeeding run before the child even gets to report. See that fixture's
 // comment for the measured CI-vs-local speed evidence behind these numbers.
-// How many cases run at once is sized to the machine: each child cold-starts
-// AriKernel and the canonical loop, so five at once on a 4-core CI runner
-// starved the recovery worker past the fixture's 15s deadline
-// ("state=queued"), and five at once failed one case even on a 24-core box.
-// Eight cores per case; one at a time on a small runner.
-vi.setConfig({ testTimeout: 40_000, maxConcurrency: Math.max(1, Math.min(5, Math.floor(availableParallelism() / 8))) });
+// Each child cold-starts AriKernel and the canonical loop: five at once
+// starved the recovery worker past that 15s deadline ("state=queued") on
+// CI, and once even on a 24-core box, so eight cores per case.
+vi.setConfig({ testTimeout: 40_000, maxConcurrency: casesAtOnce(8) });
 
 const fixture = join(dirname(fileURLToPath(import.meta.url)), "fixtures", "canonical-loop-restart-worker.ts");
 

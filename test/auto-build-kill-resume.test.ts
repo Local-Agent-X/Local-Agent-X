@@ -29,6 +29,7 @@ import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { execFileSync } from "node:child_process";
+import { casesAtOnce } from "./helpers/cases-at-once.js";
 
 vi.hoisted(() => {
   // The loop's own environment probe has its suite; the cage's account cannot read a temp repo.
@@ -183,8 +184,9 @@ async function resumeAndCheck(dir: string, saved: OrchestratorState, before: Loo
 
 /** How many moments are resumed at once. Each resume has its own project
  *  folder and the loop's git calls are async, so they overlap; one at a time,
- *  the three every-event passes were nine minutes of the suite (2026-12-18). */
-const AT_ONCE = 4;
+ *  the three every-event passes were nine minutes of the suite (2026-12-18).
+ *  Sized to the cores, like the other side-by-side suites. */
+const AT_ONCE = casesAtOnce(6);
 
 /** Run `check` for every moment, AT_ONCE at a time. After the first failure
  *  no further moment starts, and that failure is the test's. */

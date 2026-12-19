@@ -2,12 +2,13 @@ import { existsSync } from "node:fs";
 import { request } from "node:http";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { isPidAlive } from "../src/desktop-contract/pid-probe.js";
 import type { LifecycleBarrierName } from "../scripts/local-qualification/lifecycle-helpers.js";
 import { RealQualificationDriver } from "../scripts/local-qualification/real-driver.js";
 import { runQualification } from "../scripts/local-qualification/run.js";
 import { QUALIFICATION_STAGES, type QualificationStageName } from "../scripts/local-qualification/types.js";
+import { casesAtOnce } from "./helpers/cases-at-once.js";
 import { FakeOllamaQualificationService } from "./helpers/fake-ollama-qualification.js";
 import { FailingRealQualificationDriver } from "./helpers/failing-real-qualification-driver.js";
 import {
@@ -83,7 +84,9 @@ function observedOptions(
 // module loading apiece, and 56 of them one after another were 17 minutes,
 // the whole last shard of the suite (2026-12-18). Every case owns its own
 // temp repo, data dir, port, proxy and fake model service, so they share
-// nothing but the CPU; vitest runs at most maxConcurrency (5) at once.
+// nothing but the CPU. Five boots at once missed the driver's 60 s health
+// deadline on a 4-core CI runner, so eight cores per case.
+vi.setConfig({ maxConcurrency: casesAtOnce(8) });
 describe.concurrent("actual-product qualification isolation", () => {
   it.each(LAYOUTS)("keeps the %s repository surface exact across success and restart", async (layout) => {
     const fixture = createQualificationRepoFixture(REAL_REPO, layout, DEPENDENCY_ROOT);

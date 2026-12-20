@@ -179,6 +179,30 @@ steps too, as for every other Handler step.
   Reading the control under the pointer before every click would cost each
   step a window read.
 
+## 9. Playing a game
+
+A model step takes seconds and a game wants keys a fraction of a second
+apart, so one press per step could not walk a platformer (2026-12-20). In
+three stages, each useful alone:
+
+1. **Timed key sequences. Built (2026-12-20).** `press` takes `hold_ms`, and
+   `computer` action `sequence` plays a short timed plan from one call (hold
+   right 0-1200 ms, jump at 400 and 900 ms): `src/tools/key-sequence.ts`,
+   played by `playKeyEdges` in `src/tools/input-driver.ts`. A tool action, so
+   every provider sends it.
+2. **A live local watcher. Built, not yet run live (2026-12-20).** The desktop
+   app keeps a live stream of a display in a hidden window
+   (`desktop/src/screen-watch.ts`) and checks small grayscale grids of it
+   about 30 times a second (`screen-watch-detect.ts`). `until: "still"` or
+   `until: "changes"` (with an area) on `sequence` or `wait` stops the action
+   the moment that happens, with no model call (`src/tools/screen-watch.ts`).
+   Looks take the stream's current frame instead of a fresh capture. Needs
+   the desktop app; the tests cover the detectors and the server side with the
+   app mocked, so the stream itself needs a run on Windows and on a Mac.
+3. **A live-video model.** Not started. Providers with streaming video input
+   (Gemini Live, OpenAI Realtime) would take stage 2's stream; the others keep
+   stages 1 and 2. Billed per use through API keys, not a chat plan.
+
 ## The name
 
 User-facing text says Handler mode: the hotkey's notice, the orb page, the

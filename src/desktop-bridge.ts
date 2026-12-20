@@ -19,6 +19,7 @@ import { isLoopbackAppUrl } from "./desktop-contract/loopback-app-url.js";
 import {
   isMainToServerMessage,
   type CaptureScreenReply, type CaptureScreenRequest, type ProbeAppError, type ProbeAppReply, type ServerToMainMessage,
+  type ScreenWatchEventMessage, type ScreenWatchStartMessage,
 } from "./desktop-contract/ipc.js";
 
 export { isLoopbackAppUrl };
@@ -47,6 +48,7 @@ const pendingCaptures = new Map<number, (reply: CaptureScreenReply) => void>();
 let listenerAttached = false;
 let panicHandler: (() => void) | null = null;
 let approvalAwayHandler: ((approvalId: string) => void) | null = null;
+const watchListeners = new Map<number, (event: ScreenWatchEventMessage) => void>();
 
 export function desktopBridgeAvailable(): boolean {
   return process.env[DESKTOP_ENV.BRIDGE] === "1" && typeof process.send === "function";
@@ -77,6 +79,9 @@ function ensureListener(): void {
       case "lax:panic-abort":
         try { panicHandler?.(); }
         catch (e) { logger.warn(`[bridge] panic handler failed: ${(e as Error).message}`); }
+        return;
+      case "lax:screen-watch-event":
+        watchListeners.get(msg.id)?.(msg);
         return;
       case "lax:approval-away":
         if (typeof msg.approvalId !== "string" || !msg.approvalId) return;
@@ -188,7 +193,7 @@ export function desktopCaptureScreen(opts: Omit<CaptureScreenRequest, "type" | "
     });
     timer = setTimeout(() => { logger.warn("[bridge] capture-screen timed out"); finish(null); }, CAPTURE_REPLY_TIMEOUT_MS);
     try {
-      send({ type: "lax:capture-screen", id, monitor: opts.monitor, region: opts.region, bounds: opts.bounds, format: opts.format, quality: opts.quality, scale: opts.scale });
+      send({ type: "lax:capture-screen", id, monitor: opts.monitor, region: opts.region, bounds: opts.bounds, format: opts.format, quality: opts.quality, scale: opts.scale, live: opts.live });
     } catch (e) {
       logger.warn(`[bridge] capture-screen send failed: ${(e as Error).message}`);
       finish(null);
@@ -245,4 +250,29 @@ export function desktopPushAndroidFrame(viewId: string, png: Buffer): boolean {
   if (!desktopBridgeAvailable()) return false;
   try { send({ type: "lax:android-frame", viewId, pngBase64: png.toString("base64") }); return true; }
   catch (e) { logger.warn(`[bridge] android-frame send failed: ${(e as Error).message}`); return false; }
+}
+
+/** Ask Electron main to watch the screen live (desktop/src/screen-watch.ts);
+ *  `onEvent` hears it armed, then fired or failed. Returns a stop, or null
+ *  when there is no desktop app to watch with. */
+export function desktopWatchScreen(
+  spec: Omit<ScreenWatchStartMessage, "type" | "id">,
+  onEvent: (event: ScreenWatchEventMessage) => void,
+): (() => void) | null {
+  if (!desktopBridgeAvailable()) return null;
+  ensureListener();
+  const id = ++seq;
+  watchListeners.set(id, onEvent);
+  const stop = () => {
+    if (!watchListeners.delete(id)) return;
+    try { send({ type: "lax:screen-watch-stop", id }); } catch { /* main is gone; its watches went with it */ }
+  };
+  try {
+    send({ type: "lax:screen-watch", id, ...spec });
+  } catch (e) {
+    logger.warn(`[bridge] screen-watch send failed: ${(e as Error).message}`);
+    watchListeners.delete(id);
+    return null;
+  }
+  return stop;
 }

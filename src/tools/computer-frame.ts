@@ -183,7 +183,8 @@ export async function captureLook(
   const monitor = lookMonitor(monitors, front, near, lastFrame(sessionId));
   if (!monitor) throw new Error("No monitor found to capture.");
   const scale = Math.min(1, LOOK_MAX_WIDTH / monitor.width);
-  const shot = await captureScreenSmart({ monitor: monitor.index, format: "jpg", quality: 70, scale });
+  // From the desktop app's live stream when it has one: a look every step.
+  const shot = await captureScreenSmart({ monitor: monitor.index, format: "jpg", quality: 70, scale, live: true });
   const frame = frameOf(monitor, shot);
   recordFrame(sessionId, frame);
   return { b64: shot.image.toString("base64"), mime: "image/jpeg", frame, window: frontWindowLine(front, monitors) };

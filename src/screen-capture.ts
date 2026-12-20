@@ -29,6 +29,9 @@ export interface ScreenCaptureOptions {
   quality?: number;
   /** Scale factor (0.1-1.0) to reduce size */
   scale?: number;
+  /** Under the desktop app, take the frame from its live screen stream
+   *  (desktop/src/screen-watch.ts): much quicker for a look every step. */
+  live?: boolean;
 }
 
 export interface ScreenCaptureResult {
@@ -221,7 +224,7 @@ export async function captureScreenSmart(options: ScreenCaptureOptions = {}): Pr
       const w = Number(region.width), h = Number(region.height);
       if (!Number.isFinite(w) || !Number.isFinite(h) || w <= 0 || h <= 0) region = undefined;
     }
-    const delegated = await desktopCaptureScreen({ monitor: options.monitor, region, format, quality: options.quality, scale });
+    const delegated = await desktopCaptureScreen({ monitor: options.monitor, region, format, quality: options.quality, scale, live: options.live });
     if (delegated) {
       return { image: delegated.image, format: delegated.format, width: delegated.width, height: delegated.height, capturedAt: new Date().toISOString() };
     }
@@ -249,7 +252,7 @@ async function captureMonitorInDesktop(options: ScreenCaptureOptions): Promise<S
   if (!m) return null;
   const scale = Math.min(1, Math.max(0.1, safeNum(options.scale ?? 1.0, "scale")));
   const bounds = { x: m.x, y: m.y, width: m.width, height: m.height };
-  const delegated = await desktopCaptureScreen({ monitor: m.index, bounds, format, quality: options.quality, scale });
+  const delegated = await desktopCaptureScreen({ monitor: m.index, bounds, format, quality: options.quality, scale, live: options.live });
   if (!delegated) return null;
   return { image: delegated.image, format: delegated.format, width: delegated.width, height: delegated.height, capturedAt: new Date().toISOString() };
 }

@@ -313,7 +313,8 @@ export const computerTool: ToolDefinition = collapseFamily({
     "click/move/scroll aims at one, with no screenshot needed; look_controls:true returns that list after an action. " +
     "action:'zoom' (x, y to to_x, to_y) shows part of the screen at full resolution: zoom before placing something " +
     "small, then aim in the zoomed image with space:'screenshot'. " +
-    "action:'sequence' plays timed key steps in one call (hold right 1200 ms, jump at 400 ms) for games. " +
+    "action:'sequence' plays timed key steps in one call (hold right 1200 ms, jump at 400 ms) for games; " +
+    "until:'still' or until:'changes' (with an area) on sequence or wait stops it the moment that happens. " +
     "Simpler: pass space:'screenshot' and give the pixel position of what you SEE in your last screenshot; it " +
     "is mapped to the desktop for you (scale and monitor offset included). Pass look:true on an action to get " +
     "the screen back as it is after that action, instead of a separate screen_capture. " +
@@ -352,6 +353,8 @@ export const computerTool: ToolDefinition = collapseFamily({
     keys: { type: "array", items: { type: "string" }, description: "Keys to press together (press)" },
     hold_ms: { type: "number", description: "Hold the keys down this many milliseconds, at most 5000, for a game that moves while a key is held (press; default a tap)" },
     steps: SEQUENCE_STEPS_SCHEMA,
+    until: { type: "string", enum: ["changes", "still"], description: "Stop early when the area x, y to to_x, to_y changes, or when the screen holds still for still_ms (sequence, wait)" },
+    still_ms: { type: "number", description: "How long the screen must hold still for until:'still', 50-5000 (default 300)" },
     dx: { type: "number", description: "Horizontal scroll ticks, + right (scroll)" },
     dy: { type: "number", description: "Vertical scroll ticks, + down (scroll)" },
     name: { type: "string", description: "The app's name (open_app), or a word of a window's title (switch_to, controls)" },

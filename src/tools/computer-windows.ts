@@ -19,6 +19,8 @@ import { bringWindowForward, openWindows, type DesktopWindow } from "./desktop-w
 import { browserTabs, tabLines, tabNamed, type WindowTabs } from "./computer-tabs.js";
 import { selectTab } from "./ui-automation.js";
 import { wrapExternalContent } from "../sanitize.js";
+import { sessionIdOf } from "../tool-execution/internal-args.js";
+import { runWatched, watchedLine, watchSpecOf } from "./screen-watch.js";
 
 /** A wait no longer than this: past it, look and decide again. */
 export const MAX_WAIT_MS = 10_000;
@@ -220,15 +222,26 @@ export const openAppTool: ToolDefinition = {
 
 export const waitTool: ToolDefinition = {
   name: "computer_wait",
-  description: `Wait for something to load or play, up to ${MAX_WAIT_MS / 1000} s (ms, default ${DEFAULT_WAIT_MS}). Pass look:true to see the screen after.`,
+  description: `Wait for something to load or play, up to ${MAX_WAIT_MS / 1000} s (ms, default ${DEFAULT_WAIT_MS}). Pass look:true to see the screen after. ` +
+    "With until:'changes' (and the area x, y to to_x, to_y) or until:'still', the wait ends the moment that happens.",
   parameters: {
     type: "object",
-    properties: { ms: { type: "number", description: `Milliseconds to wait (max ${MAX_WAIT_MS})` } },
+    properties: {
+      ms: { type: "number", description: `Milliseconds to wait (max ${MAX_WAIT_MS})` },
+      until: { type: "string", enum: ["changes", "still"] },
+    },
     required: [],
   },
   async execute(args, signal) {
     const asked = Number(args.ms);
     const ms = Math.min(MAX_WAIT_MS, Math.max(100, Number.isFinite(asked) ? Math.round(asked) : DEFAULT_WAIT_MS));
+    const watch = watchSpecOf(args);
+    if (typeof watch === "string") return { content: watch, isError: true };
+    if (watch) {
+      const watched = await runWatched(watch, sessionIdOf(args) ?? "default", signal, (s) => sleep(ms, s));
+      if (typeof watched === "string") return { content: watched, isError: true };
+      return { content: watched.firedAtMs !== undefined ? watchedLine(watch, watched) : `Waited ${(ms / 1000).toFixed(1)} s. ${watchedLine(watch, watched)}` };
+    }
     await sleep(ms, signal);
     return { content: signal?.aborted ? "Wait stopped." : `Waited ${(ms / 1000).toFixed(1)} s.` };
   },

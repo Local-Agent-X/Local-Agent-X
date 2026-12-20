@@ -11,6 +11,8 @@
 import type { ToolDefinition, ToolResult } from "../types.js";
 import { playKeyEdges, type KeyEdge } from "./input-driver.js";
 import { withControlGlow } from "./computer-control-glow.js";
+import { sessionIdOf } from "../tool-execution/internal-args.js";
+import { runWatched, watchedLine, watchSpecOf } from "./screen-watch.js";
 
 /** The longest a sequence may run, from its first press to its last release. */
 export const MAX_SEQUENCE_MS = 10_000;
@@ -65,19 +67,32 @@ export const sequenceTool: ToolDefinition = {
     "Play a timed plan of key presses in one call, for a game or anything that needs keys at exact moments. " +
     "Each step: keys (pressed together), at_ms (when it goes down, from the start), hold_ms (how long, default " +
     `${SEQUENCE_TAP_MS}). Steps overlap freely: [{keys:["right"],at_ms:0,hold_ms:1200},{keys:["space"],at_ms:400}] ` +
-    `runs right for 1.2 s and jumps at 0.4 s. At most ${MAX_SEQUENCE_STEPS} steps and ${MAX_SEQUENCE_MS} ms.`,
+    `runs right for 1.2 s and jumps at 0.4 s. At most ${MAX_SEQUENCE_STEPS} steps and ${MAX_SEQUENCE_MS} ms. ` +
+    "until:'still' stops it the moment the screen holds still (a view that stopped scrolling); until:'changes' " +
+    "stops it when the area x, y to to_x, to_y changes (something appeared there). Every key is released when it stops.",
   parameters: {
     type: "object",
     properties: {
       steps: SEQUENCE_STEPS_SCHEMA,
+      until: { type: "string", enum: ["changes", "still"] },
+      still_ms: { type: "number" },
     },
     required: ["steps"],
   },
   async execute(args, signal): Promise<ToolResult> {
     const edges = sequenceEdges(args.steps);
     if (typeof edges === "string") return { content: edges, isError: true };
-    await withControlGlow(() => playKeyEdges(edges, signal));
+    const watch = watchSpecOf(args);
+    if (typeof watch === "string") return { content: watch, isError: true };
     const steps = (args.steps as unknown[]).length;
-    return { content: `Played ${steps} step${steps === 1 ? "" : "s"} over ${edges[edges.length - 1].at} ms.` };
+    const played = `Played ${steps} step${steps === 1 ? "" : "s"} over ${edges[edges.length - 1].at} ms.`;
+    if (!watch) {
+      await withControlGlow(() => playKeyEdges(edges, signal));
+      return { content: played };
+    }
+    const watched = await runWatched(watch, sessionIdOf(args) ?? "default", signal, (s) => withControlGlow(() => playKeyEdges(edges, s)));
+    if (typeof watched === "string") return { content: watched, isError: true };
+    const line = watchedLine(watch, watched);
+    return { content: watched.firedAtMs !== undefined ? `${line} Every key is released.` : `${played} ${line}` };
   },
 };

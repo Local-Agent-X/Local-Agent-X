@@ -111,6 +111,12 @@ describe("computer action:'sequence'", () => {
     expect(r.content).toMatch(/^Played 1 step over 20 ms\./);
   });
 
+  it("refuses a watched plan outside the desktop app, pressing nothing", async () => {
+    const r = await computerTool.execute({ action: "sequence", steps: [{ keys: ["right"] }], until: "still", _sessionId: "drive-1" });
+    expect(r).toMatchObject({ isError: true, content: expect.stringMatching(/desktop app/) });
+    expect(events).toEqual([]);
+  });
+
   it("refuses a bad plan without pressing anything", async () => {
     const r = await computerTool.execute({ action: "sequence", steps: [{ keys: [] }], _sessionId: "drive-1" });
     expect(r.isError).toBe(true);

@@ -7,6 +7,7 @@ import {
   wireBrowserEgressEvaluator,
 } from "./server-bridge-browser";
 import { captureScreenInMain } from "./screen-capture-native";
+import { captureLive, startScreenWatch, stopAllScreenWatches, stopScreenWatch } from "./screen-watch";
 import { handleAndroidFrameMessage } from "./android-view";
 import { setWorkspaceRoot } from "./open-workspace-file";
 import { setControlGlow } from "./control-glow";
@@ -24,6 +25,8 @@ import { isServerToMainMessage, type MainToServerMessage, type ProbeAppError, ty
 //   - probe-app: loads a built app in an invisible BrowserWindow and reports
 //     runtime evidence (console errors, failed loads, blankness, optional
 //     screenshot) so the server can verify a build actually renders.
+//   - screen-watch / screen-watch-stop: a live stream of a display, watched
+//     for a change or for stillness (screen-watch.ts), and live looks.
 //   - computer-control: the glow around every screen while the agent drives
 //     the mouse and keyboard (control-glow.ts).
 //   - workspace-root: where the workspace is, for opening the files the user
@@ -55,7 +58,7 @@ export function attachServerBridge(proc: ChildProcess, handlers: ServerBridgeHan
     try { proc.send?.(message); } catch { /* child exited */ }
   };
   // A server that dies mid-action never sends the "stopped": the glow goes with it.
-  proc.once("exit", () => setControlGlow(false));
+  proc.once("exit", () => { setControlGlow(false); stopAllScreenWatches(); });
   proc.on("message", async (msg: unknown) => {
     if (isBrowserBridgeMessage(msg as { type?: unknown })) {
       await handleBrowserBridgeMessage(proc, msg as Parameters<typeof handleBrowserBridgeMessage>[1]);
@@ -84,7 +87,14 @@ export function attachServerBridge(proc: ChildProcess, handlers: ServerBridgeHan
       case "lax:capture-screen":
         // Capture in MAIN, which holds the macOS Screen Recording grant the
         // standalone-node server child doesn't. captureScreenInMain never throws.
-        reply({ type: "lax:capture-screen-result", id: msg.id, ...(await captureScreenInMain(msg)) });
+        // `live` asks for the screen stream's current frame (screen-watch.ts).
+        reply({ type: "lax:capture-screen-result", id: msg.id, ...((msg.live && await captureLive(msg)) || await captureScreenInMain(msg)) });
+        return;
+      case "lax:screen-watch":
+        startScreenWatch(msg, reply);
+        return;
+      case "lax:screen-watch-stop":
+        stopScreenWatch(msg.id);
         return;
       case "lax:restart-server":
         console.log("[desktop] server child requested a restart");

@@ -131,6 +131,18 @@ export function cancelIdleNudge(sessionId: string): void {
   explicitNotifyFlags.delete(sessionId);
 }
 
+/** Post the notice now rather than after the idle window: the chat was not
+ *  woken for an op that finished cleanly with nothing left to do
+ *  (op-report-wake.ts), so this line is how the user hears of it. */
+export function fireIdleNudgeNow(sessionId: string): void {
+  const handle = timers.get(sessionId);
+  if (handle) {
+    clearTimeout(handle);
+    timers.delete(sessionId);
+  }
+  fireNudge(sessionId);
+}
+
 function fireNudge(sessionId: string): void {
   if (!broadcaster) {
     logger.warn(`fired session=${sessionId} but no broadcaster registered — nudge dropped`);

@@ -3,10 +3,12 @@
 // canned nudge two minutes later, 2026-11-16).
 import { describe, it, expect, beforeEach, vi } from "vitest";
 
-const { busy, handled } = vi.hoisted(() => ({
+const { busy, handled, openTasks } = vi.hoisted(() => ({
   busy: { value: false, release: null as null | (() => void) },
   handled: [] as Array<{ sessionId: string; message: string }>,
+  openTasks: [] as Array<{ description: string }>,
 }));
+vi.mock("../tools/task-tools.js", () => ({ getOpenTasksForSession: () => openTasks }));
 vi.mock("../chat-ws/chat-handler.js", () => ({
   getChatHandler: () => (sessionId: string, message: string) => { handled.push({ sessionId, message }); },
 }));
@@ -17,6 +19,7 @@ vi.mock("../session/turn-lock.js", () => ({
 
 import { noteEndedOp, wakeChatForEndedOp, opReportMessage, _flushOpReportWakeForTest, _resetOpReportWakeForTest } from "./op-report-wake.js";
 import { pushPendingNotification, drainPendingNotifications } from "./pending-notifications.js";
+import { setIdleNudgeBroadcaster } from "./idle-nudge.js";
 
 const SESSION = "chat-abc";
 function ended(opId: string, status: "completed" | "failed" = "failed") {
@@ -30,6 +33,8 @@ beforeEach(() => {
   handled.length = 0;
   busy.value = false;
   busy.release = null;
+  openTasks.length = 0;
+  setIdleNudgeBroadcaster(null as never);
 });
 
 describe("op report wake", () => {
@@ -45,7 +50,7 @@ describe("op report wake", () => {
   it("an op noted without a wake rides the next wake's report and wakes nothing alone", () => {
     vi.useFakeTimers();
     try {
-      noteEndedOp(SESSION, ended("first-worker", "completed"));
+      noteEndedOp(SESSION, ended("first-worker", "failed"));
       vi.advanceTimersByTime(60_000);
       expect(handled).toHaveLength(0);
       wakeChatForEndedOp(SESSION, ended("last-worker", "completed"));
@@ -54,7 +59,29 @@ describe("op report wake", () => {
       vi.useRealTimers();
     }
     expect(handled).toHaveLength(1);
-    expect(handled[0].message).toMatch(/"Build app "first-worker"" finished[\s\S]*"Build app "last-worker"" finished/);
+    expect(handled[0].message).toMatch(/"Build app "first-worker"" failed[\s\S]*"Build app "last-worker"" finished/);
+  });
+
+  // A wake is a whole chat turn over the whole conversation: one re-read a
+  // 2.8M-token chat to say a build finished.
+  it("an op that finished with nothing left to do posts the notice at once and wakes no model", () => {
+    const notices: Array<{ text: string }> = [];
+    setIdleNudgeBroadcaster((_s, event) => { notices.push(event as never); });
+    wakeChatForEndedOp(SESSION, ended("clean", "completed"));
+    _flushOpReportWakeForTest(SESSION);
+    expect(handled).toHaveLength(0);
+    expect(notices).toHaveLength(1);
+    expect(notices[0].text).toContain("just finished");
+    // The result stays queued for the agent's next real turn.
+    expect(drainPendingNotifications(SESSION).map((n) => n.opId)).toEqual(["clean"]);
+  });
+
+  it("a finished op still wakes the chat while steps of the user's request are open", () => {
+    openTasks.push({ description: "Install the APK and test it" });
+    wakeChatForEndedOp(SESSION, ended("step", "completed"));
+    _flushOpReportWakeForTest(SESSION);
+    expect(handled).toHaveLength(1);
+    expect(handled[0].message).toContain("Install the APK and test it");
   });
 
   it("reports ops that end together in one turn", () => {

@@ -13,10 +13,18 @@
  * turn already running is waited out, and a queue a user turn already drained
  * wakes nothing. Without a chat handler (no server) the idle nudge stays the
  * way the user hears of it.
+ *
+ * A wake is a whole chat turn over the whole conversation: one re-read a
+ * 2.8M-token chat to say "the build finished". So the chat is woken only when
+ * there is something for its agent to do: an op that failed or stopped early
+ * (the agent says what went wrong, which a canned line cannot), or open steps
+ * of the user's request to carry on with. An op that finished with nothing
+ * left to do is told by the idle nudge's notice at once, with no model call;
+ * its result stays queued, so the agent has it on the user's next message.
  */
 import { isUserChat, sendAppMessageWhenIdle } from "../chat-ws/app-message.js";
 import { hasPendingNotification } from "./pending-notifications.js";
-import { scheduleIdleNudge } from "./idle-nudge.js";
+import { fireIdleNudgeNow, scheduleIdleNudge } from "./idle-nudge.js";
 import { getOpenTasksForSession } from "../tools/task-tools.js";
 import { createLogger } from "../logger.js";
 
@@ -75,6 +83,12 @@ export function opReportMessage(ops: Ended[], openSteps: readonly string[] = [])
   ].join("\n");
 }
 
+/** Whether the chat's agent has something to do about these ops: one that did
+ *  not finish, or steps of the user's request still open. */
+export function needsTheAgent(ops: readonly Ended[], openSteps: readonly string[]): boolean {
+  return openSteps.length > 0 || ops.some((o) => o.status !== "completed");
+}
+
 function flush(sessionId: string): void {
   const entry = pending.get(sessionId);
   if (!entry) return;
@@ -86,8 +100,14 @@ function flush(sessionId: string): void {
     // A user turn since then drained the queue: the agent has it already.
     const ops = current.ops.filter((o) => hasPendingNotification(sessionId, o.opId));
     if (ops.length === 0) return null;
+    const openSteps = getOpenTasksForSession(sessionId).map((t) => t.description);
+    if (!needsTheAgent(ops, openSteps)) {
+      logger.info(`${ops.length} op(s) finished in ${sessionId} with nothing left to do: notice posted, chat not woken`);
+      fireIdleNudgeNow(sessionId);
+      return null;
+    }
     logger.info(`reporting ${ops.length} ended op(s) to ${sessionId}`);
-    return opReportMessage(ops, getOpenTasksForSession(sessionId).map((t) => t.description));
+    return opReportMessage(ops, openSteps);
   });
 }
 

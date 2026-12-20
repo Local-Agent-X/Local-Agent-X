@@ -29,16 +29,16 @@ function refreshChangedPanels(msg) {
  *  what the agent (or another tab) just flipped. Without this the toggles stay
  *  green even though config.json says off, and the user reasonably asks "is
  *  the agent lying?" Live failure 2026-05-19. */
-function repaintToolPolicyToggles(settings) {
+function repaintToolPolicyToggles(msg) {
   if (typeof setToolPolicyToggle !== 'function') return;
-  if ('enableShell' in settings)   setToolPolicyToggle('tp-toggle-shell',   settings.enableShell   !== false);
-  if ('enableHttp' in settings)    setToolPolicyToggle('tp-toggle-http',    settings.enableHttp    !== false);
-  if ('enableBrowser' in settings) setToolPolicyToggle('tp-toggle-browser', settings.enableBrowser !== false);
+  if ('enableShell' in msg.settings)   setToolPolicyToggle('tp-toggle-shell',   msg.settings.enableShell   !== false);
+  if ('enableHttp' in msg.settings)    setToolPolicyToggle('tp-toggle-http',    msg.settings.enableHttp    !== false);
+  if ('enableBrowser' in msg.settings) setToolPolicyToggle('tp-toggle-browser', msg.settings.enableBrowser !== false);
   // Panic hotkey broadcasts both kill-switches false on disarm — flip the UI toggles off too.
-  if ('enableComputerControl' in settings) setToolPolicyToggle('tp-toggle-computer', settings.enableComputerControl === true);
-  if ('enableRemoteControl' in settings) setToolPolicyToggle('tp-toggle-remote', settings.enableRemoteControl === true);
+  if ('enableComputerControl' in msg.settings) setToolPolicyToggle('tp-toggle-computer', msg.settings.enableComputerControl === true);
+  if ('enableRemoteControl' in msg.settings) setToolPolicyToggle('tp-toggle-remote', msg.settings.enableRemoteControl === true);
   // Handler mode asking before a send, a purchase or a delete defaults ON.
-  if ('handlerAsksFirst' in settings) setToolPolicyToggle('tp-toggle-handler-asks', settings.handlerAsksFirst !== false);
+  if ('handlerAsksFirst' in msg.settings) setToolPolicyToggle('tp-toggle-handler-asks', msg.settings.handlerAsksFirst !== false);
 }
 
 function handleSettingsChanged(msg) {
@@ -76,7 +76,7 @@ function handleSettingsChanged(msg) {
     _providersCacheTime = 0;
     if (typeof loadProviders === 'function') loadProviders().then(() => updateStatusBar()).catch(() => {});
   }
-  repaintToolPolicyToggles(msg.settings);
+  repaintToolPolicyToggles(msg);
   // Voice system switched elsewhere (another window, an API call): this
   // window's cached copy decides which voice list the picker shows, so it
   // follows before the voice itself does. "Keep voice ready" (voice-keep-ready.js)

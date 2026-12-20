@@ -53,7 +53,7 @@ const FIELDS = [...PROTECTED_SETTINGS];
 // For each protected field, a value that widens the agent from the value
 // CURRENT holds. Covering every field is asserted below.
 const WIDENING: Record<string, unknown> = {
-  enableShell: true, enableHttp: true, enableBrowser: true, enableComputerControl: true,
+  enableShell: true, enableHttp: true, enableBrowser: true, enableComputerControl: true, handlerAsksFirst: false,
   enableRemoteControl: true, enableUiEventBus: true, skillReviewEnabled: true, failureReviewEnabled: true, developer_mode: true,
   localOnlyMode: false, workerCodeReview: false, supervisedBrowser: false, browserSecrecy: "open",
   browserMode: "advanced-shared", toolApproval: "auto",

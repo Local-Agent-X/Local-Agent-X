@@ -21,6 +21,7 @@ import { isDriveTurn } from "../drive-mode/turn-surface.js";
 import { openAppTool, switchToTool, waitTool, windowsTool } from "./computer-windows.js";
 import { aimed, controlsTool } from "./computer-controls.js";
 import { zoomTool } from "./computer-zoom.js";
+import { MAX_HOLD_MS } from "../browser/key-press.js";
 import {
   clickMouse, dragMouse, getMousePosition, getScreenGeometry, moveMouse, pressKeys, scroll, typeText,
   InputAbortError, InputPermissionError, InputUnsupportedError, USER_SPOKE,
@@ -187,12 +188,15 @@ const pressTool: ToolDefinition = {
     "Press one or more keys together as a chord (e.g. [\"cmd\",\"s\"] to save, [\"cmd\",\"space\"] for Spotlight, " +
     "[\"enter\"], [\"tab\"], [\"cmd\",\"shift\",\"t\"]). On Windows use \"ctrl\" where macOS uses \"cmd\", and \"win\" " +
     "for the Windows key ([\"win\",\"r\"] opens Run). For repeated " +
-    "taps call press multiple times. Valid keys: letters, digits, f1-f12, ctrl/alt/shift, cmd (macOS), win (Windows), enter, tab, esc, " +
+    "taps call press multiple times. hold_ms keeps the keys down that long, at most 5000: a game that moves while " +
+    "a key is held ([\"right\"] with hold_ms 1500 walks right; [\"right\",\"space\"] runs and jumps). " +
+    "Valid keys: letters, digits, f1-f12, ctrl/alt/shift, cmd (macOS), win (Windows), enter, tab, esc, " +
     "space, backspace, delete, arrows, home, end, pageup, pagedown.",
   parameters: {
     type: "object",
     properties: {
       keys: { type: "array", items: { type: "string" }, description: "Keys to press together as one chord" },
+      hold_ms: { type: "number", description: "Milliseconds to hold the keys down before releasing, at most 5000 (default: a tap)" },
     },
     required: ["keys"],
   },
@@ -200,11 +204,22 @@ const pressTool: ToolDefinition = {
     try {
       const keys = Array.isArray(args.keys) ? args.keys.map(String) : [];
       if (keys.length === 0) return { content: "No keys given to press.", isError: true };
-      await withControlGlow(() => pressKeys(keys, signal));
-      return { content: `Pressed ${keys.join("+")}.` };
+      const hold = holdOf(args.hold_ms);
+      if (typeof hold === "string") return { content: hold, isError: true };
+      await withControlGlow(() => pressKeys(keys, signal, hold));
+      return { content: hold ? `Held ${keys.join("+")} for ${hold} ms.` : `Pressed ${keys.join("+")}.` };
     } catch (e) { return fail(e, signal); }
   },
 };
+
+/** A press's hold in ms (0 for a tap), or why it is refused. */
+export function holdOf(v: unknown): number | string {
+  if (v == null) return 0;
+  const n = Number(v);
+  if (!Number.isFinite(n) || n < 0) return "hold_ms must be a number of milliseconds, 0 or more.";
+  if (n > MAX_HOLD_MS) return `hold_ms is at most ${MAX_HOLD_MS}; hold longer by pressing again.`;
+  return Math.round(n);
+}
 
 const scrollTool: ToolDefinition = {
   name: "computer_scroll",
@@ -332,6 +347,7 @@ export const computerTool: ToolDefinition = collapseFamily({
     to_y: { type: "number", description: "Drag end Y; the zoom area's bottom edge" },
     text: { type: "string", description: "Text to type (type)" },
     keys: { type: "array", items: { type: "string" }, description: "Keys to press together (press)" },
+    hold_ms: { type: "number", description: "Hold the keys down this many milliseconds, at most 5000, for a game that moves while a key is held (press; default a tap)" },
     dx: { type: "number", description: "Horizontal scroll ticks, + right (scroll)" },
     dy: { type: "number", description: "Vertical scroll ticks, + down (scroll)" },
     name: { type: "string", description: "The app's name (open_app), or a word of a window's title (switch_to, controls)" },

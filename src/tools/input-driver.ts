@@ -280,7 +280,13 @@ export async function typeText(text: string, signal?: AbortSignal): Promise<void
 // Press `keyNames` together as ONE chord (modifiers held while the final key is
 // struck, e.g. ["cmd","shift","t"]) — not sequential taps. For repeated taps
 // (Tab Tab Tab) the caller invokes press multiple times.
-export async function pressKeys(keyNames: string[], signal?: AbortSignal): Promise<void> {
+//
+// `holdMs` keeps the chord down that long before releasing it: a game reads
+// the keys that are down on each frame, and a 6 ms tap is shorter than a frame
+// at 60 fps, so a character walked only when a tap happened to land on one
+// (Handler mode playing a platformer on the Mac, 2026-12-19/20). A stop
+// during the hold ends it at once, and the finally below still releases.
+export async function pressKeys(keyNames: string[], signal?: AbortSignal, holdMs = 0): Promise<void> {
   assertSupportedOS();
   await assertPermission();
   checkAbort(signal);
@@ -304,6 +310,7 @@ export async function pressKeys(keyNames: string[], signal?: AbortSignal): Promi
       await kb.pressKey(key);
       pressed.push(key);
     }
+    if (holdMs > 0) await heldFor(holdMs, signal);
     checkAbort(signal);
   } finally {
     // ALWAYS release, last pressed first so modifiers lift last: a thrown
@@ -311,6 +318,16 @@ export async function pressKeys(keyNames: string[], signal?: AbortSignal): Promi
     // latched. Mirrors the finally-release dragMouse uses for the mouse button.
     await releaseAll(kb, pressed.reverse());
   }
+}
+
+/** Wait `ms`, or until `signal` fires, whichever comes first. */
+function heldFor(ms: number, signal?: AbortSignal): Promise<void> {
+  return new Promise((resolve) => {
+    if (signal?.aborted) return resolve();
+    const done = () => { clearTimeout(timer); signal?.removeEventListener("abort", done); resolve(); };
+    const timer = setTimeout(done, ms);
+    signal?.addEventListener("abort", done, { once: true });
+  });
 }
 
 // Release each key, attempting every one even when one throws (a key left down

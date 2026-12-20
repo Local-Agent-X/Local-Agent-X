@@ -32,7 +32,7 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/data-lineage/` | 72 | 13 | L |  |
 | `src/agency/` | 68 | 61 | XL |  |
 | `src/chat-ws/` | 66 | 25 | L |  |
-| `src/browser/` | 61 | 102 | XL | 4 |
+| `src/browser/` | 62 | 102 | XL | 4 |
 | `src/local-runtimes/` | 55 | 36 | XL |  |
 | `src/tool-policy/` | 53 | 22 | L |  |
 | `src/agent-store/` | 47 | 9 | M | 1 |
@@ -345,6 +345,7 @@ job. Comments are free: never cut them to fit.
 - `src/net/egress-proxy-core.ts` — 330+ code lines (cap 350)
 - `src/secrets.ts` — 330+ code lines (cap 350)
 - `src/server/background-jobs/index.ts` — 330+ code lines (cap 350)
+- `src/tools/input-tools.ts` — 330+ code lines (cap 350)
 - `src/agency/worktree-lifecycle.ts` — 320+ code lines (cap 350)
 - `src/broker-transport/phone-projection.ts` — 320+ code lines (cap 350)
 - `src/browser/layout-report.ts` — 320+ code lines (cap 350)
@@ -355,7 +356,6 @@ job. Comments are free: never cut them to fit.
 - `src/security/layer/shell-detectors.ts` — 320+ code lines (cap 350)
 - `src/tools/document-tools.ts` — 320+ code lines (cap 350)
 - `src/tools/edit-tools.ts` — 320+ code lines (cap 350)
-- `src/tools/input-tools.ts` — 320+ code lines (cap 350)
 - `src/whatsapp-bridge/index.ts` — 320+ code lines (cap 350)
 - `src/agency/handler.ts` — 310+ code lines (cap 350)
 - `src/auto-build/agents/chunk-runner.ts` — 310+ code lines (cap 350)

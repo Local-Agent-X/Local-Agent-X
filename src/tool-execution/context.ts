@@ -82,6 +82,11 @@ export interface ToolCallContext {
    *  did change, for the chat's Undo (capture-rollback.ts). */
   rollback?: import("../autonomy/rollback.js").PendingCapture;
 
+  /** Set when this call carried `advance_plan: true` and moved the session's
+   *  step list on: the list after it, put on the call's result
+   *  (step-advance-carry.ts). */
+  stepPlan?: import("../tools/task-tools.js").PlanStep[];
+
   startedAt?: number;
   result?: ToolResult;
   /** Set when ctx.result was satisfied WITHOUT the tool executing in THIS

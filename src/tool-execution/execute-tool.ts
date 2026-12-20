@@ -20,6 +20,7 @@ import { emitTraceStartPhase, emitTraceCompletePhase } from "./emit-trace.js";
 import { runSandboxedPhase } from "./run-sandboxed.js";
 import { announcePublishReview, attachPublishReviewNote, rememberPublishFollowUps } from "./publish-review-gate.js";
 import { auditPhase } from "./audit-tool-call.js";
+import { attachStepPlan } from "./step-advance-carry.js";
 import { hasCapability, pathSpecsForCall } from "../tool-registry.js";
 import { createLogger } from "../logger.js";
 import { bargeIn, notDoneResults } from "../drive-mode/barge-in.js";
@@ -104,6 +105,7 @@ async function executeSingleTool(
     // the reused result, and the model never sees two tool messages under
     // one tool_call_id).
     if ((await dedupCheckPhase(ctx)).kind === "halt") {
+      attachStepPlan(ctx);
       await auditPhase(ctx);
       return ctx.msgs;
     }
@@ -122,6 +124,7 @@ async function executeSingleTool(
     await dedupRecordPhase(ctx);
   }
 
+  attachStepPlan(ctx);
   await auditPhase(ctx);
   return ctx.msgs;
 }

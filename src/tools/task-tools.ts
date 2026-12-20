@@ -230,12 +230,14 @@ function replacePlan(tasks: Task[], sessionId: string, items: unknown[]): string
 
 const updatePlan: ToolDefinition = {
   name: "update_plan",
-  compactDescription: "The user's live step list for multi-step work: items = the whole list (replaces it), or advance=true to finish the current step and start the next.",
+  compactDescription: "The user's live step list for multi-step work: items = the whole list (replaces it). To move on, add advance_plan=true to the args of the call that starts the next step.",
   description:
     "Keep the step list the user sees under your reply, on the desktop and the phone, for work with several steps (editing files, " +
     "running commands, anything that takes more than a couple of tool calls). First call: items = the whole plan in order, short " +
-    "imperative steps, the one you are starting 'in_progress', the rest 'pending'. Then advance=true alongside the call that starts " +
-    "the next step (it completes the current step and starts the next). If the plan changes, send items again. Skip it for a single action.",
+    "imperative steps, the one you are starting 'in_progress', the rest 'pending', in the same response as your first tool call. " +
+    "To move on, never call update_plan on its own: add \"advance_plan\": true to the arguments of the tool call that starts the next " +
+    "step (any tool), and the harness completes the current step and starts the next. wrap_up completes the last step, so send no " +
+    "update_plan before it. If the plan changes, send items again. Skip it for a single action.",
   parameters: {
     type: "object",
     properties: {
@@ -272,6 +274,22 @@ const updatePlan: ToolDefinition = {
     return { content: planLine(plan), metadata: { plan } };
   },
 };
+
+/**
+ * The step list advanced by a call that carries `advance_plan: true` instead of
+ * a separate update_plan call (tool-execution/step-advance-carry.ts): the step
+ * in progress is done and the next pending one starts. Empty when the session
+ * has no list. Returns the list as the chat draws it.
+ */
+export function advanceStepList(sessionId: string): PlanStep[] {
+  if (!sessionId) return [];
+  const plan = changeTasks((tasks) => {
+    if (!tasks.some((t) => t.session_id === sessionId)) return { result: [], changed: false };
+    advance(tasks, sessionId);
+    return { result: planOf(tasks, sessionId), changed: true };
+  });
+  return typeof plan === "string" ? [] : plan;
+}
 
 /**
  * wrap_up's close of the step list: the step in progress is done. A pending step stays

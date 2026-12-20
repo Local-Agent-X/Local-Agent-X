@@ -21,6 +21,7 @@ import { LIVE_STATE_TOOLS } from "./stateful-tools.js";
 import { readOpMessages } from "../canonical-loop/index.js";
 import { READ_DEDUP_STUB_LEAD } from "./read-dedup-evidence.js";
 import { cwdOf, isInternalArgKey, withoutInternalArgs } from "./internal-args.js";
+import { takeStepAdvance } from "./step-advance-carry.js";
 import { outsideMessageOpensTurn } from "./unnamed-delete-gate.js";
 import { createLogger } from "../logger.js";
 import { DISCOVERY_TOOL } from "../tools/tier-tool-set.js";
@@ -309,6 +310,8 @@ export const resolvePhase: Phase = async (ctx) => {
   }
 
   await parseArgs(ctx);
+  // A carried step-list advance leaves the arguments before anything reads them.
+  takeStepAdvance(ctx);
 
   // Plan mode: block what is not a read or the step list (session-scoped).
   // Collapsed family tools (spreadsheet/document/pdf) are judged per args.action.

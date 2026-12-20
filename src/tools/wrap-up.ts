@@ -245,7 +245,7 @@ export const wrapUpTool: ToolDefinition = {
     "(1-3 words each, your recommendation first); a button sends its words as the user's reply. When you ask the user to " +
     "approve or read a document you wrote (a plan, a spec), pass its path in `open`: it opens beside the chat so they read all " +
     "of it, and the recap only says what it is and what you need from them. Call it once: the turn ends " +
-    "when it succeeds. With steps of your plan still not started and no question, it is refused once: do them, or say in the " +
+    "when it succeeds. It checks off the step in progress, so send no update_plan before it. With steps of your plan still not started and no question, it is refused once: do them, or say in the " +
     "recap what stops you. Skip it for a short answer or plain conversation.",
   parameters: {
     type: "object",

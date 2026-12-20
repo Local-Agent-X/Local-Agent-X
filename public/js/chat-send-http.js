@@ -119,7 +119,7 @@ function _finalizeHttpTurn(ctx, streamSessionId, streamChat) {
   }
 
   flushTTS();
-  if (typeof window.notifyTaskComplete === 'function') window.notifyTaskComplete(streamChat.title);
+  if (typeof window.notifyTaskComplete === 'function') window.notifyTaskComplete(streamChat.title, streamChat.id);
   try { if (typeof window.updateStreamUI === 'function') window.updateStreamUI(); } catch {}
   try {
     const stopBtn2 = document.getElementById('stop-btn');

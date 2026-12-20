@@ -108,9 +108,12 @@ describe("the bell renders the server inbox", () => {
     const toast = (g.window as { desktop: { showNotification: ReturnType<typeof vi.fn> } }).desktop.showNotification;
     expect(toast).not.toHaveBeenCalled();
     bell.handleInboxFrame({ type: "inbox_item", created: true, unread: 4, needsYou: 2, item: { id: "inb_parked", kind: "approval", title: "Scheduled job wants to run bash", body: "BLOCKED", createdAt: NOW, needsYou: true } });
-    expect(toast).toHaveBeenCalledWith("Scheduled job wants to run bash", "BLOCKED");
-    expect(rows()).toEqual(["inb_parked", "inb_urgent", "inb_new", "inb_info"]);
-    expect(document.getElementById("notif-badge")!.textContent).toBe("4");
+    expect(toast).toHaveBeenCalledWith("Scheduled job wants to run bash", "BLOCKED", undefined);
+    // An item about a chat names it, so a click on the toast opens that chat.
+    bell.handleInboxFrame({ type: "inbox_item", created: true, unread: 5, needsYou: 3, item: { id: "inb_chat", kind: "question", title: "Ada asks", body: "Which one?", createdAt: NOW + 1, needsYou: true, link: { sessionId: "sess-9" } } });
+    expect(toast).toHaveBeenLastCalledWith("Ada asks", "Which one?", "sess-9");
+    expect(rows()).toEqual(["inb_chat", "inb_parked", "inb_urgent", "inb_new", "inb_info"]);
+    expect(document.getElementById("notif-badge")!.textContent).toBe("5");
   });
 
   it("inbox_changed refetches the list", async () => {

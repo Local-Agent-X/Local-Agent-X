@@ -85,8 +85,13 @@ contextBridge.exposeInMainWorld("desktop", {
   setSetting: (key: string, value: unknown) => ipcRenderer.invoke("set-setting", key, value),
 
   // Notifications
-  showNotification: (title: string, body: string) =>
-    ipcRenderer.invoke("show-notification", title, body),
+  // chatId: the chat the toast is about. Clicking the toast opens it
+  // (onFocusChat fires with { sessionId }).
+  showNotification: (title: string, body: string, chatId?: string) =>
+    ipcRenderer.invoke("show-notification", title, body, chatId),
+  onFocusChat: (cb: (target: { sessionId: string }) => void) => {
+    ipcRenderer.on("focus-chat", (_e, target) => cb(target));
+  },
   // The sound a toast makes (notification-sound.ts): "system", "none",
   // "custom" (the user's own, up to 10, one at random) or "theme" (the sounds
   // of the theme that is on). choose opens the file picker to add sounds,

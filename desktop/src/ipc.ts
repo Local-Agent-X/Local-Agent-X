@@ -19,7 +19,7 @@ import {
   stopServer,
   getServerPid,
 } from "./server-process";
-import { showNotification, registerGlobalHotkeys } from "./hotkey-notifications";
+import { showChatNotification, registerGlobalHotkeys } from "./hotkey-notifications";
 import { getMainWindow, toggleWindow, reapplyMainTitleBarOverlay, stepMainZoom, setMainChromeTint } from "./window";
 import { setupApprovalPresenceIPC } from "./approval-presence-ipc";
 import { setupNotificationSoundIPC } from "./notification-sound-ipc";
@@ -107,8 +107,9 @@ export function setupIPC(): void {
     }
   });
 
-  ipcMain.handle("show-notification", (_e, title: string, body: string) => {
-    showNotification(title, body);
+  // A toast that names its chat opens that chat when clicked.
+  ipcMain.handle("show-notification", (_e, title: string, body: string, chatId?: unknown) => {
+    showChatNotification(title, body, chatId);
   });
 
   // macOS: getUserMedia in a hardened-runtime Electron app does NOT trigger

@@ -9,7 +9,7 @@ import { takeOverToastSound } from "./notification-sound";
 import { getSetting } from "./settings";
 import { panicAbortServer } from "./server-process";
 import { setControlGlow } from "./control-glow";
-import { bringToFront } from "./window";
+import { bringToFront, getMainWindow } from "./window";
 import { DRIVE_HOTKEY, toggleDriveMode, wireDriveOrbIpc } from "./drive-orb";
 import { wireMacPermissionIpc } from "./mac-permission-sheet";
 
@@ -90,4 +90,16 @@ export function showNotification(title: string, body: string, onClick?: () => vo
   toast.on("close", () => { shown.delete(toast); });
   toast.show();
   return toast;
+}
+
+/**
+ * A toast about one chat (a reply finished, a worker reported, an item needs
+ * the user). Clicking it brings LAX forward and opens that chat: the renderer
+ * gets `focus-chat` with the chat's id. Without an id it is a plain toast.
+ */
+export function showChatNotification(title: string, body: string, chatId?: unknown): Notification | null {
+  if (typeof chatId !== "string" || chatId === "") return showNotification(title, body);
+  return showNotification(title, body, () => {
+    getMainWindow()?.webContents.send("focus-chat", { sessionId: chatId });
+  });
 }

@@ -188,7 +188,7 @@ function handleBgOpNudge(msg) {
       ChatStreamStore.setSidebarActive(msg.sessionId, true);
       if (typeof renderSidebar === 'function') renderSidebar();
     }
-    if (window.desktop) window.desktop.showNotification('Worker finished', msg.event.text);
+    if (window.desktop) window.desktop.showNotification('Worker finished', msg.event.text, msg.sessionId);
     return true;
   } catch(e) { console.warn('[bg_op_nudge] failed', e); return false; }
 }
@@ -327,7 +327,7 @@ function handleBgOpCompleted(msg) {
     }
     if (!headless && !activityOnly && window.desktop) window.desktop.showNotification(
       buildSummary && meta.phase === 'halted' ? 'Build stopped — action needed' : bgOpToastTitle(msg.event.status),
-      (msg.event.summary || '').slice(0, 100));
+      (msg.event.summary || '').slice(0, 100), msg.sessionId);
     // Keep completed cards visible for 30 min so user has plenty of
     // time to notice them. Previously auto-pruned at 2 min, which
     // meant if user wasn't watching the sidebar in that window they

@@ -293,12 +293,12 @@ describe("desktop notification (chat-ws-handler.js dispatchChatWsNonEvent)", () 
 		expect(h.addMessageEl).not.toHaveBeenCalled();
 	});
 
-	it("still fires for a chat-initiated spawn, whichever chat it belongs to", () => {
+	it("still fires for a chat-initiated spawn, whichever chat it belongs to, naming that chat so a click opens it", () => {
 		const active = chat("chat-a");
 		const h = loadHandler(active, [active, chat("chat-b")]);
 		h.dispatchChatWsNonEvent(done({ parentAgentId: null, sessionId: "chat-b" }));
 		expect(h.showNotification).toHaveBeenCalledTimes(1);
-		expect(h.showNotification).toHaveBeenCalledWith("Agent Finished", "STATUS: green");
+		expect(h.showNotification).toHaveBeenCalledWith("Agent Finished", "STATUS: green", "chat-b");
 	});
 });
 

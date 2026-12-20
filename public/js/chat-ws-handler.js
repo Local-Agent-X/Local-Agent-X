@@ -195,7 +195,8 @@ function dispatchChatWsNonEvent(msg) {
   // Orchestrator children (parentAgentId set) never notify — their parent
   // reports for them. Same decision table as the chat routing (misc.js).
   if (msg.type === 'agent-complete' && msg.agentId && agentCompleteRouting(msg, activeChat ? activeChat.id : null).notify) {
-    if (window.desktop) window.desktop.showNotification('Agent Finished', msg.result?.slice(0, 100) || 'Task complete');
+    if (window.desktop) window.desktop.showNotification('Agent Finished', msg.result?.slice(0, 100) || 'Task complete',
+      typeof msg.sessionId === 'string' && msg.sessionId ? msg.sessionId : (activeChat ? activeChat.id : undefined));
   }
 
   handleAgentFeedEvent(msg);

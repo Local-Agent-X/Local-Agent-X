@@ -81,5 +81,5 @@ function _finalizeWsTurn(streamSessionId, streamChat) {
   }
   updateContextBar();
   flushTTS();
-  if (typeof window.notifyTaskComplete === 'function') window.notifyTaskComplete(streamChat.title);
+  if (typeof window.notifyTaskComplete === 'function') window.notifyTaskComplete(streamChat.title, streamChat.id);
 }

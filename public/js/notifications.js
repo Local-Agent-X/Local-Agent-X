@@ -68,7 +68,7 @@ function handleInboxFrame(msg) {
   renderNotifications();
   updateNotifBadge();
   if (item.needsYou && !item.resolvedAt && !liveCardAsks(item) && window.desktop && typeof window.desktop.showNotification === 'function') {
-    window.desktop.showNotification(item.title, String(item.body || '').slice(0, 100));
+    window.desktop.showNotification(item.title, String(item.body || '').slice(0, 100), (item.link && item.link.sessionId) || undefined);
   }
 }
 

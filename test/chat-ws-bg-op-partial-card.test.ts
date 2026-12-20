@@ -86,7 +86,7 @@ describe("bg_op_completed status partial — the chat card says stopped (unfinis
       status: "partial",
       output: "PARTIAL — child op op-p stopped at a checkpoint",
     });
-    expect(h.showNotification).toHaveBeenCalledWith("Worker stopped (unfinished)", "PARTIAL — child op op-p stopped at a checkpoint");
+    expect(h.showNotification).toHaveBeenCalledWith("Worker stopped (unfinished)", "PARTIAL — child op op-p stopped at a checkpoint", "chat-1");
   });
 
   it("the other terminal statuses keep the 'Worker finished' toast", () => {

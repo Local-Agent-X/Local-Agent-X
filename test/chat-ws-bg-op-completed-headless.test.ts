@@ -138,7 +138,7 @@ describe("handleBgOpCompleted — headless completions never toast or interrupt 
 			output: "provider 500\n\nfiles: a.ts",
 		});
 		expect(h.showNotification).toHaveBeenCalledTimes(1);
-		expect(h.showNotification).toHaveBeenCalledWith("Worker finished", "provider 500");
+		expect(h.showNotification).toHaveBeenCalledWith("Worker finished", "provider 500", "chat-1");
 	});
 
 	it("a completed REAL op with a resultUrl is unchanged too", () => {
@@ -150,6 +150,6 @@ describe("handleBgOpCompleted — headless completions never toast or interrupt 
 			output: "done",
 			resultUrl: "/api/x",
 		});
-		expect(h.showNotification).toHaveBeenCalledWith("Worker finished", "done");
+		expect(h.showNotification).toHaveBeenCalledWith("Worker finished", "done", "chat-1");
 	});
 });

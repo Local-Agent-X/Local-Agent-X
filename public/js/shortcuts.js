@@ -224,14 +224,14 @@ function requestNotificationPermission() {
   }
 }
 
-function notifyTaskComplete(title) {
+function notifyTaskComplete(title, chatId) {
   if (document.hasFocus()) return;
   if (Date.now() - taskStartTime < LONG_TASK_THRESHOLD) return;
   // In the desktop app the toast is the app's own: a click on it restores and
   // raises the window. A web Notification's click can only call window.focus(),
   // which neither un-minimizes the window nor brings it in front of another app.
   if (window.desktop && typeof window.desktop.showNotification === 'function') {
-    window.desktop.showNotification('Agent X — Task Complete', title || 'Your agent has finished responding.');
+    window.desktop.showNotification('Agent X — Task Complete', title || 'Your agent has finished responding.', chatId);
     return;
   }
   if (!notificationsEnabled) return;
@@ -240,7 +240,11 @@ function notifyTaskComplete(title) {
     icon: '/favicon.ico',
     tag: 'lax-complete'
   });
-  n.onclick = () => { window.focus(); n.close(); };
+  n.onclick = () => {
+    window.focus();
+    n.close();
+    if (chatId && typeof window.selectChat === 'function' && !(activeChat && activeChat.id === chatId)) window.selectChat(chatId);
+  };
 }
 
 // Hook into streaming lifecycle

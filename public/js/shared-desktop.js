@@ -11,6 +11,20 @@ try {
   });
 } catch { /* preload bridge unavailable, browser context */ }
 
+// Desktop-only: the user clicked a toast about a chat (a reply finished, a
+// worker reported, an inbox item needs them). The app is already in front;
+// this opens that chat. Channel: desktop/src/hotkey-notifications.ts
+// showChatNotification → preload onFocusChat.
+function openChatFromToast(target) {
+  const id = target && target.sessionId;
+  if (!id || typeof window.selectChat !== 'function') return;
+  const viewing = typeof activeChat !== 'undefined' && activeChat && activeChat.id === id;
+  if (!viewing) window.selectChat(id);
+}
+try {
+  window.desktop?.onFocusChat?.(openChatFromToast);
+} catch { /* preload bridge unavailable, browser context */ }
+
 // Desktop-only: boot found a desktop health problem — a stale desktop/dist
 // with no rebuild scheduled (failed update pre-build / degraded deps), or a
 // node_modules rewritten by a foreign package manager (pnpm). Surface it

@@ -13,7 +13,7 @@ code lines (comments and blank lines are free; tiers, not raw counts, so trivial
 *Oversized*: non-test files over 350 code lines and functions (`file#function`) over 100 of
 their own — the source-hygiene caps; each is held at its size in `.code-size-ratchet`.
 
-**Totals:** 85 top-level dirs · 85 live · 0 with no live importer · 2607 non-test source files · 49 oversized · 316 nearing the size cap.
+**Totals:** 85 top-level dirs · 85 live · 0 with no live importer · 2608 non-test source files · 49 oversized · 317 nearing the size cap.
 
 ## Live directories (by how wired-in they are)
 
@@ -21,7 +21,7 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 |---|--:|--:|:--:|--:|
 | `src/ops/` | 243 | 37 | XL | 1 |
 | `src/security/` | 209 | 72 | XL | 2 |
-| `src/tools/` | 200 | 303 | XL | 5 |
+| `src/tools/` | 200 | 304 | XL | 5 |
 | `src/session/` | 177 | 22 | L |  |
 | `src/tool-execution/` | 147 | 99 | XL | 2 |
 | `src/canonical-loop/` | 111 | 339 | XL | 6 |
@@ -336,6 +336,7 @@ job. Comments are free: never cut them to fit.
 - `src/canonical-loop/provider-adapter-factory.ts` — 340+ code lines (cap 350)
 - `src/server/handler-events.ts` — 340+ code lines (cap 350)
 - `src/tool-execution/require-approval.ts` — 340+ code lines (cap 350)
+- `src/tools/input-tools.ts` — 340+ code lines (cap 350)
 - `src/tools/presentation-tools.ts` — 340+ code lines (cap 350)
 - `src/update-rollback.ts` — 340+ code lines (cap 350)
 - `src/auto-build/loop/parallel-waves.ts` — 330+ code lines (cap 350)
@@ -345,7 +346,6 @@ job. Comments are free: never cut them to fit.
 - `src/net/egress-proxy-core.ts` — 330+ code lines (cap 350)
 - `src/secrets.ts` — 330+ code lines (cap 350)
 - `src/server/background-jobs/index.ts` — 330+ code lines (cap 350)
-- `src/tools/input-tools.ts` — 330+ code lines (cap 350)
 - `src/agency/worktree-lifecycle.ts` — 320+ code lines (cap 350)
 - `src/broker-transport/phone-projection.ts` — 320+ code lines (cap 350)
 - `src/browser/layout-report.ts` — 320+ code lines (cap 350)
@@ -370,6 +370,7 @@ job. Comments are free: never cut them to fit.
 - `src/routes/connector-proxy.ts` — 310+ code lines (cap 350)
 - `src/security/layer/security-audit.ts` — 310+ code lines (cap 350)
 - `src/tool-execution/side-effect-journal.ts` — 310+ code lines (cap 350)
+- `src/tools/input-driver.ts` — 310+ code lines (cap 350)
 - `src/tools/spreadsheet-tools.ts` — 310+ code lines (cap 350)
 - `src/autopilot/loop.ts` — 300+ code lines (cap 350)
 - `src/canonical-loop/scheduler.ts` — 300+ code lines (cap 350)

@@ -320,6 +320,49 @@ export async function pressKeys(keyNames: string[], signal?: AbortSignal, holdMs
   }
 }
 
+/** One key going down or up, `at` ms after a timeline starts (tools/key-sequence.ts). */
+export interface KeyEdge { at: number; key: string; down: boolean }
+
+/**
+ * Play key edges in time order, each at its moment from the start, so one
+ * call carries a second or more of play (hold right, tap jump twice) instead
+ * of one model step per tap. Every key name is resolved before anything goes
+ * down. Two steps may hold the same key over each other: it goes down with
+ * the first and up with the last. A stop ends the timeline at once, and
+ * whatever is still down is released, as pressKeys does.
+ */
+export async function playKeyEdges(edges: readonly KeyEdge[], signal?: AbortSignal): Promise<void> {
+  assertSupportedOS();
+  await assertPermission();
+  checkAbort(signal);
+  const mod = await nut();
+  const codes = edges.map((e) => resolveKey(mod, e.key));
+  const kb = mod.keyboard as unknown as {
+    pressKey: (...k: number[]) => Promise<unknown>;
+    releaseKey: (...k: number[]) => Promise<unknown>;
+  };
+  const held = new Map<number, number>(); // key code → steps holding it
+  const start = performance.now();
+  try {
+    for (let i = 0; i < edges.length; i++) {
+      const wait = edges[i].at - (performance.now() - start);
+      if (wait > 0) await heldFor(wait, signal);
+      checkAbort(signal);
+      const code = codes[i];
+      const n = held.get(code) ?? 0;
+      if (edges[i].down) {
+        if (n === 0) await kb.pressKey(code);
+        held.set(code, n + 1);
+      } else if (n === 1) {
+        held.delete(code);
+        await kb.releaseKey(code);
+      } else if (n > 1) held.set(code, n - 1);
+    }
+  } finally {
+    await releaseAll(kb, [...held.keys()].reverse());
+  }
+}
+
 /** Wait `ms`, or until `signal` fires, whichever comes first. */
 function heldFor(ms: number, signal?: AbortSignal): Promise<void> {
   return new Promise((resolve) => {

@@ -78,7 +78,7 @@ describe("armKeepAlive", () => {
   it("writes each keep-alive to the cost ledger as a cache read with no output", async () => {
     armKeepAlive(target());
     await vi.advanceTimersByTimeAsync(fireAt(CACHE_TTL_MS["5m"]));
-    expect(tracked[0]).toEqual(["chat-1", "claude-opus-5-5", "anthropic-api", 3, 0, undefined, undefined, { readTokens: 50_000, writeTokens: 0 }]);
+    expect(tracked[0]).toEqual(["chat-1", "claude-opus-5-5", "anthropic-api", 3, 0, undefined, undefined, { readTokens: 50_000, writeTokens: 0 }, "cache-keep-alive"]);
   });
 
   it("is held by the chat's next real request", async () => {

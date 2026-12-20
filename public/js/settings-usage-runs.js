@@ -35,7 +35,9 @@ async function loadUsageRuns() {
     console.warn('[usage-runs] load failed', e);
     return;
   }
+  const away = renderUsageAway(data.away);
   if (!data.runs || data.runs.length === 0) {
+    if (away) { box.innerHTML = away; return; }
     box.innerHTML = '<div style="font-size:.75rem;color:var(--muted)">No model calls in this window.</div>';
     return;
   }
@@ -55,12 +57,27 @@ async function loadUsageRuns() {
     `<td style="${_RUNS_CELL};text-align:right">${_runsTokens(run.peakPromptTokens)}</td>` +
     `<td style="${_RUNS_CELL};text-align:right">≈ ${esc(fmtUsd(run.apiPriceUsd))}</td></tr>` +
     `<tr class="usage-run-detail" data-for="${esc(run.opId)}" style="display:none"><td colspan="7" style="${_RUNS_CELL}"></td></tr>`).join('');
-  box.innerHTML = totals +
+  box.innerHTML = away + totals +
     `<div style="font-size:.68rem;border:1px solid var(--border);border-radius:8px;overflow:hidden;margin-bottom:14px"><table style="width:100%;border-collapse:collapse">` +
     `<tr style="background:var(--bg)"><th style="${_RUNS_HEAD}">WHY IT RAN</th><th style="${_RUNS_HEAD};text-align:right">RUNS</th><th style="${_RUNS_HEAD};text-align:right">INPUT</th><th style="${_RUNS_HEAD};text-align:right">AT API PRICES</th></tr>${groups}</table></div>` +
     `<div style="font-size:.68rem;border:1px solid var(--border);border-radius:8px;overflow:hidden"><table style="width:100%;border-collapse:collapse">` +
     `<tr style="background:var(--bg)"><th style="${_RUNS_HEAD}">RUN</th><th style="${_RUNS_HEAD}">MODEL</th><th style="${_RUNS_HEAD};text-align:right">CALLS</th><th style="${_RUNS_HEAD};text-align:right">INPUT</th><th style="${_RUNS_HEAD};text-align:right">CACHED</th><th style="${_RUNS_HEAD};text-align:right">BIGGEST CALL</th><th style="${_RUNS_HEAD};text-align:right">AT API PRICES</th></tr>${runs}</table></div>`;
   box.querySelectorAll('.usage-run-row').forEach((row) => row.addEventListener('click', () => toggleUsageRun(row.getAttribute('data-op'))));
+}
+
+// What the app spent on its own: wake-ups, figures checks, build workers,
+// background jobs and cache keep-alives, none of them a message you typed.
+function renderUsageAway(away) {
+  if (!away || !away.lines || away.lines.length === 0) return '';
+  const rows = away.lines.map((l) =>
+    `<tr style="border-top:1px solid var(--border)"><td style="${_RUNS_CELL}"><div>${esc(l.kind)}</div><div style="color:var(--muted)">${esc(l.what)}</div></td>` +
+    `<td style="${_RUNS_CELL};text-align:right">${l.runs}</td><td style="${_RUNS_CELL};text-align:right">${_runsTokens(l.promptTokens)}</td>` +
+    `<td style="${_RUNS_CELL};text-align:right">≈ ${esc(fmtUsd(l.apiPriceUsd))}</td></tr>`).join('');
+  const t = away.total;
+  return `<div style="font-size:.8rem;font-weight:600;margin-bottom:4px">Spent while you were away</div>` +
+    `<div style="font-size:.75rem;color:var(--muted);margin-bottom:8px">Work the app started on its own: ${esc(String(t.runs))} runs or calls, ${_runsTokens(t.promptTokens)} input, ≈ ${esc(fmtUsd(t.apiPriceUsd))} at API prices.</div>` +
+    `<div style="font-size:.68rem;border:1px solid var(--border);border-radius:8px;overflow:hidden;margin-bottom:16px"><table style="width:100%;border-collapse:collapse">` +
+    `<tr style="background:var(--bg)"><th style="${_RUNS_HEAD}">WHAT</th><th style="${_RUNS_HEAD};text-align:right">RUNS</th><th style="${_RUNS_HEAD};text-align:right">INPUT</th><th style="${_RUNS_HEAD};text-align:right">AT API PRICES</th></tr>${rows}</table></div>`;
 }
 
 async function toggleUsageRun(opId) {

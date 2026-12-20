@@ -16,6 +16,7 @@ import { getPricing, usageCostUsd } from "../cost-tracker.js";
 import type { Op } from "../ops/types.js";
 import { runKindOf, type RunKindInfo } from "./run-kind.js";
 import { promptMakeup, type PromptPart } from "./prompt-makeup.js";
+import { awaySpend, type AwaySpend } from "./away-spend.js";
 
 export interface RunSummary extends RunKindInfo {
   opId: string;
@@ -101,7 +102,7 @@ function summarize(op: Op, calls: OpCallUsage[]): RunSummary {
 }
 
 /** Every run started in the last `hours` that made a model call, most tokens first. */
-function runsSince(hours: number): RunSummary[] {
+export function runsSince(hours: number): RunSummary[] {
   const since = Date.now() - hours * 3_600_000;
   return listRecentOps(SCAN_LIMIT)
     .filter((op) => Date.parse(op.startedAt ?? op.createdAt) >= since)
@@ -141,6 +142,8 @@ export interface UsageReport {
   groups: RunGroup[];
   /** All of the window's runs together. */
   total: { runs: number; promptTokens: number; cachedTokens: number; outputTokens: number; apiPriceUsd: number };
+  /** What the app spent on its own, no message of the owner's behind it. */
+  away: AwaySpend;
 }
 
 /** The Usage tab's "where it went": one pass over the window's runs. */
@@ -149,6 +152,7 @@ export function usageReport(hours: number, top = 40): UsageReport {
   const sum = (f: (r: RunSummary) => number) => all.reduce((n, r) => n + f(r), 0);
   return {
     hours,
+    away: awaySpend(all, Date.now() - hours * 3_600_000),
     runs: all.slice(0, top),
     groups: groupByReason(all),
     total: {

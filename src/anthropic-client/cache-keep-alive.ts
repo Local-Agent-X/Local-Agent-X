@@ -184,7 +184,7 @@ async function fire(p: Pending): Promise<void> {
 
 function record(t: KeepAliveTarget, input: number, read: number, written: number): void {
   trackUsage(t.sessionId, t.model, t.subscription ? "anthropic" : "anthropic-api", input, 0, undefined,
-    t.subscription ? "oauth" : undefined, { readTokens: read, writeTokens: written });
+    t.subscription ? "oauth" : undefined, { readTokens: read, writeTokens: written }, "cache-keep-alive");
 }
 
 function stop(p: Pending, why: string): void {

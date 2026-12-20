@@ -109,6 +109,10 @@ export interface UsageRecord {
    *  so `costUsd` is a guess — surfaced as "≈ est." rather than presented as
    *  fact. Absent on a real (exact/prefix) price. */
   pricingEstimated?: boolean;
+  /** What the call was for, when it was not a turn of work: a cache
+   *  keep-alive (anthropic-client/cache-keep-alive.ts). Absent on records
+   *  written before it was stamped, which are counted as ordinary calls. */
+  purpose?: "cache-keep-alive";
 }
 
 export interface UsageSummary {
@@ -149,6 +153,7 @@ export function trackUsage(
   agentId?: string,
   authSource?: CredentialSource,
   cache?: { readTokens?: number; writeTokens?: number },
+  purpose?: UsageRecord["purpose"],
 ): UsageRecord {
   const { pricing, source } = resolvePricing(model);
   const cacheReadTokens = cache?.readTokens ?? 0;
@@ -164,6 +169,7 @@ export function trackUsage(
     agentId,
     authSource,
     ...(source === "fallback" ? { pricingEstimated: true } : {}),
+    ...(purpose ? { purpose } : {}),
   };
   if (source === "fallback") {
     logger.warn(`[cost] no price for model "${model}" — using default $${pricing.input}/$${pricing.output} per 1M (estimate). Add it to PRICING.`);
@@ -210,6 +216,17 @@ export function getUsageSummary(filter?: {
 
   summary.totalCostUsd = Math.round(summary.totalCostUsd * 100) / 100;
   return summary;
+}
+
+/** The cache keep-alives sent since `sinceMs`: how many, and their cost at
+ *  API prices (costUsd is that on every record, billable or not). */
+export function getKeepAliveUsageSince(sinceMs: number): { calls: number; cacheReadTokens: number; costUsd: number } {
+  const hits = loadRecords().filter((r) => r.purpose === "cache-keep-alive" && r.timestamp >= sinceMs);
+  return {
+    calls: hits.length,
+    cacheReadTokens: hits.reduce((n, r) => n + (r.cacheReadTokens ?? 0) + (r.cacheWriteTokens ?? 0) + r.inputTokens, 0),
+    costUsd: Math.round(hits.reduce((n, r) => n + r.costUsd, 0) * 100) / 100,
+  };
 }
 
 export function getSessionCost(sessionId: string): { inputTokens: number; outputTokens: number; costUsd: number } {

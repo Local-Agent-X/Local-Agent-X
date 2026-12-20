@@ -1,6 +1,16 @@
 // What drive mode's orb says (public/drive-orb.html): the pill's line while a
 // tool runs, and the reply's text for the bubble. Pure, for tests.
 
+/** What the orb asks for a waiting approval: the card's question (its first
+ *  sentence ending in "?"), else its first sentence. */
+export function askLine(context) {
+  const text = String(context || '').replace(/\s+/g, ' ').trim();
+  const question = text.match(/^[^?]*\?/);
+  if (question && question[0].length <= 160) return question[0];
+  const sentence = text.match(/^.*?[.!](\s|$)/);
+  return (sentence ? sentence[0] : text).trim().slice(0, 160) || 'Should I go ahead?';
+}
+
 /** The whole reply as the bubble shows it: without markdown marks, its
  *  paragraphs kept apart. The bubble scrolls (drive-orb.html), so nothing is
  *  cut: showing only the last lines left a long reply unreadable. */

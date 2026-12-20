@@ -99,7 +99,7 @@ function withoutAPerson(ctx: Parameters<Phase>[0], promotion: boolean, policyReq
  */
 function runsWithoutACard(ctx: Parameters<Phase>[0], policyRequiresPrompt: boolean, decision: Decision): boolean {
   if (!policyRequiresPrompt && !decisionRequiresPrompt(decision)) return true;
-  if (!driveSpeaksFor(ctx.sessionId, ctx.tc.name)) return false;
+  if (!driveSpeaksFor(ctx.sessionId, ctx.tc.name, ctx.args)) return false;
   logger.info(`[approval] drive chat runs ${ctx.tc.name} unasked: the user's spoken command is the approval (${(ctx.policyApprovalReason ?? "the profile's ask").replace(/\s+/g, " ").slice(0, 160)})`);
   return true;
 }

@@ -172,6 +172,9 @@ export const configSchema = z.object({
   // category that defaults OFF — it can drive the whole machine, so it's an
   // explicit opt-in (Settings → Security), gated further by the OS permission.
   enableComputerControl: z.boolean().default(false),
+  // Handler mode asks on the orb before a step that sends, buys or deletes
+  // (drive-mode/confirm.ts). On by default; off, the spoken command is the yes.
+  handlerAsksFirst: z.boolean().default(true),
   // Supervised browser mode. DEFAULT OFF: the in-app browser is autonomous by
   // default, so browser.evaluate runs without a prompt. Turning this ON is the
   // opt-in that restores confirm-on-evaluate — except on the general trusted-

@@ -155,6 +155,10 @@ export interface LAXConfig {
    *  DEFAULT OFF — high-risk opt-in. When false, every `computer` call is
    *  blocked at pre-dispatch. The panic hotkey flips this off. */
   enableComputerControl: boolean;
+  /** Handler mode asks on the orb, and a spoken "yes" answers, before a step
+   *  that sends, buys or deletes (drive-mode/confirm.ts). DEFAULT ON; off,
+   *  the user's spoken command is the approval for those steps too. */
+  handlerAsksFirst: boolean;
   /** Supervised browser mode. DEFAULT OFF — the in-app browser is autonomous
    *  by default. When true, restores confirm-on-`browser.evaluate` for pages
    *  whose origin is NOT on the general trusted-origin allowlist (see

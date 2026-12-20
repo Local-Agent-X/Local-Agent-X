@@ -9,7 +9,7 @@
 // the orb is up goes to the chat as an inject, which steers the turn that is
 // running or, when none is, starts one (src/chat-ws/inject-router.ts).
 
-import { bubbleText, toolLabel } from './drive-orb/text.js?v=3';
+import { askLine, bubbleText, toolLabel } from './drive-orb/text.js?v=4';
 import { isStopCommand, startListening } from './drive-orb/voice.js';
 
 const params = new URLSearchParams(location.search);
@@ -35,6 +35,10 @@ let muted = false;
 // after an `error`, and that `done` must not paint over it.
 let stopAsked = false;
 let endNote = '';
+// The question a waiting approval asks (Handler mode asks before a send, a
+// purchase or a delete: src/drive-mode/confirm.ts), shown in place of the
+// reply until it is answered. A spoken "yes" answers it.
+let asking = '';
 
 function sphere() { return window.VoiceSphere || null; }
 
@@ -60,7 +64,7 @@ function rest(sphereState) {
 }
 
 function showReply() {
-  const text = bubbleText(reply);
+  const text = asking || bubbleText(reply);
   // At the bottom (or nothing to scroll yet): follow the reply as it comes.
   const following = bubble.scrollHeight - bubble.scrollTop - bubble.clientHeight < 8;
   bubble.hidden = !text;
@@ -94,7 +98,16 @@ function onEvent(ev) {
       if (s && typeof s.handleDirective === 'function') s.handleDirective({ kind: ev.kind, value: ev.value, durationMs: ev.durationMs });
       break;
     case 'approval_requested':
-      setStatus('Needs your OK in Agent X');
+      asking = askLine(ev.context);
+      showReply();
+      setStatus(ears && !muted ? 'Say yes or no' : 'Needs your OK in Agent X');
+      break;
+    case 'approval_resolved':
+    case 'approval_timeout':
+      if (!asking) break;
+      asking = '';
+      showReply();
+      setStatus(ev.approved ? 'Working' : 'Not done');
       break;
     case 'done':
       rest('idle');

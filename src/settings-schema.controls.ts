@@ -162,6 +162,14 @@ export const CONTROL_SETTINGS: ReadonlyArray<FlippableSetting> = [
     description: "Category kill-switch — when false, blocks ALL computer (mouse/keyboard) tool calls at pre-dispatch. Off by default (high-risk opt-in; also needs OS Accessibility permission)",
   },
   {
+    field: "handlerAsksFirst",
+    owner: "protected", where: TOOL_POLICY,
+    validate: z.boolean(),
+    runtime: true,
+    broadcast: true,
+    description: "Handler mode asks on the orb, and a spoken yes answers, before a step that sends, buys or deletes. On by default; off, the user's spoken command is the approval for those steps too",
+  },
+  {
     field: "supervisedBrowser",
     owner: "protected", where: TOOL_POLICY,
     validate: z.boolean(),

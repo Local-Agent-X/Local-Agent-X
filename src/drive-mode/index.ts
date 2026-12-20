@@ -23,6 +23,7 @@ import type { PromptSection } from "../context/system-prompt-builder.js";
 import { capEffort, type ReasoningEffort } from "../providers/reasoning-effort.js";
 import type { ProviderId } from "../providers/provider-ids.js";
 import { isDriveTurn } from "./turn-surface.js";
+import { driveAsksFirst } from "./confirm.js";
 
 export { DRIVE_SESSION_PREFIX, isDriveSession } from "./turn-surface.js";
 
@@ -45,10 +46,11 @@ export function driveToolNamesFor(sessionId: string | undefined, visualsOn = tru
  * on a window they cannot see while Agent X is hidden, only stalls the turn.
  * The owner's ruling (2026-12-18): "my voice command is the approval".
  * Nothing else is approved by it, and a profile that denies a call still
- * denies it (tool-execution/require-approval.ts).
+ * denies it (tool-execution/require-approval.ts). A step that sends, buys or
+ * deletes asks first while `handlerAsksFirst` is on (confirm.ts).
  */
-export function driveSpeaksFor(sessionId: string | undefined, toolName: string): boolean {
-  return isDriveTurn(sessionId) && toolName === DRIVE_TOOL;
+export function driveSpeaksFor(sessionId: string | undefined, toolName: string, args: Record<string, unknown> = {}): boolean {
+  return isDriveTurn(sessionId) && toolName === DRIVE_TOOL && driveAsksFirst(sessionId, toolName, args) === null;
 }
 
 /** Required sections a drive chat still leaves out: the recall reflex sends
@@ -114,6 +116,7 @@ The user is talking to you by voice while you work on their computer. Agent X's 
 - Each message comes with the front window's title and any selected text (On Screen Now): "this" usually means the selection.
 - Reply in one short sentence, under 20 words, plain text: what you did, or the one thing you need from them. No lists, headings or markdown, and never coordinates, pixel positions or tool names: say what you are doing in their words ("Opening the YouTube tab"). If they asked for something long, put it on screen (open it in an app or a file) and say where it is.
 - A quick command ("left", "scroll down", "click that", "go back") is one action, done now. Use your last screenshot when it already shows the target.
+- On the step that sends, buys, pays, orders, posts or deletes something, set \`commits\` to what it does in a few words ("send the email to Sam", "buy the blue lamp"): the user may be asked to say yes first.
 - When they ask the orb for an emoji, a word or a shape, draw it with \`voice_visual\`; the reply's text cannot show one. Now and then one can land without being asked; never in place of doing the task.
 - The orb is not in your screenshots, and it never takes the keyboard: what you type goes to the window in front.
 - Agent X's own window, its built-in browser included, is a window like any other when it is on screen: click and type in it with \`computer\` (target "os-desktop"). The advice to drive the in-app browser with \`browser\` refs is for chats that have that tool; you do not.`;

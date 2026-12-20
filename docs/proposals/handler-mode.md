@@ -156,6 +156,29 @@ Sends, purchases and deletes still ask. In Handler mode the question is asked
 on the orb and a spoken "yes" answers the approval, instead of a card on a
 window the owner cannot see.
 
+Built (2026-12-19), as a setting (the owner's call): **Handler mode asks
+before sending, buying or deleting** (`handlerAsksFirst`, Settings →
+Security, on by default). Off, the spoken command is the approval for those
+steps too, as for every other Handler step.
+
+- **Which steps ask** (`src/drive-mode/confirm.ts`): a click on a control the
+  app names Send, Buy now, Place order, Pay, Delete, Empty Recycle Bin and the
+  like (a fact from the app, through `control: "<name>"`), and any step the
+  model marks with `commits` ("send the email to Sam"), which also covers a
+  shortcut such as Ctrl+Enter or a click by pixels. The brief tells the model
+  to set it. Either signal asks; an extra question costs a "yes".
+- **The question** is the approval card's first sentence ("Should I click
+  “Buy now”?"), shown in the orb's bubble with "Say yes or no" in the pill. It
+  asks on every autonomy profile while the setting is on.
+- **The answer**: a plain spoken yes ("yes", "go ahead", "send it") while one
+  card waits approves it and does not reach the turn as words
+  (`src/chat-ws/inject-router.ts`). Anything else said dismisses the card and
+  goes to the turn, as a typed reply does in any chat; with two cards waiting,
+  a yes answers neither. The card in Agent X's window works too.
+- **Not covered**: a pixel click on a Buy button the model does not mark.
+  Reading the control under the pointer before every click would cost each
+  step a window read.
+
 ## The name
 
 User-facing text says Handler mode: the hotkey's notice, the orb page, the

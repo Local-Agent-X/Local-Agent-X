@@ -345,6 +345,7 @@ export const computerTool: ToolDefinition = collapseFamily({
     },
     look: { type: "boolean", description: "Return a screenshot of the screen after the action (move/click/drag/type/press/scroll/switch_to/open_app/wait)." },
     look_controls: { type: "boolean", description: "Return the front window's controls after the action instead of a screenshot (Windows)." },
+    commits: { type: "string", description: "On a step that sends, buys, pays, orders, posts or deletes: what it does, in a few words (\"send the email to Sam\"). The user may be asked to confirm first." },
     target: {
       type: "string",
       enum: ["os-desktop"],

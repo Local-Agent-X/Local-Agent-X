@@ -65,10 +65,10 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/app-renderer/` | 16 | 7 | M | 1 |
 | `src/auto-build/` | 15 | 112 | XL |  |
 | `src/agent-loop/` | 14 | 1 | S |  |
+| `src/drive-mode/` | 14 | 7 | M |  |
 | `src/sync/` | 14 | 30 | L |  |
 | `src/app-scaffold/` | 12 | 7 | M |  |
 | `src/ari-kernel/` | 12 | 12 | M |  |
-| `src/drive-mode/` | 12 | 6 | M |  |
 | `src/whatsapp-bridge/` | 12 | 9 | M | 1 |
 | `src/codex-client/` | 11 | 7 | M |  |
 | `src/messaging-bridge/` | 11 | 6 | M |  |
@@ -382,6 +382,7 @@ job. Comments are free: never cut them to fit.
 - `src/ops/operation-requirements.ts` — 290+ code lines (cap 350)
 - `src/protocols/skills-install.ts` — 290+ code lines (cap 350)
 - `src/rbac.ts` — 290+ code lines (cap 350)
+- `src/settings-schema.controls.ts` — 290+ code lines (cap 350)
 - `src/tools/http-request.ts` — 290+ code lines (cap 350)
 - `src/tools/mac-accessibility.ts` — 290+ code lines (cap 350)
 - `src/tools/process-session.ts` — 290+ code lines (cap 350)
@@ -396,7 +397,6 @@ job. Comments are free: never cut them to fit.
 - `src/providers/adapters/openai-http.ts` — 280+ code lines (cap 350)
 - `src/screen-stream/session.ts` — 280+ code lines (cap 350)
 - `src/server/bootstrap-services.ts` — 280+ code lines (cap 350)
-- `src/settings-schema.controls.ts` — 280+ code lines (cap 350)
 - `src/test-suite.ts` — 280+ code lines (cap 350)
 - `src/tool-execution/pre-dispatch.ts` — 280+ code lines (cap 350)
 - `src/tools/build-app-spawn.ts` — 280+ code lines (cap 350)

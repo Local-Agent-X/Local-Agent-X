@@ -116,6 +116,8 @@ export function describeChange(field: string, value: unknown, current: unknown):
       return "Allow the agent to drive the browser (enableBrowser)?";
     case "enableComputerControl":
       return "Allow the agent to control your mouse and keyboard (enableComputerControl)?";
+    case "handlerAsksFirst":
+      return "Let Handler mode send, buy and delete on your spoken command without asking first (handlerAsksFirst)?";
     case "enableRemoteControl":
       return "Allow a paired phone to drive your mouse and keyboard (enableRemoteControl)?";
     case "supervisedBrowser":

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { bubbleText, toolLabel } from "../public/js/drive-orb/text.js";
+import { askLine, bubbleText, toolLabel } from "../public/js/drive-orb/text.js";
 
 describe("drive orb pill", () => {
   it("says the computer action in words", () => {
@@ -40,5 +40,16 @@ describe("drive orb bubble", () => {
 
   it("keeps paragraphs apart and folds the spaces inside one", () => {
     expect(bubbleText("One  line\nstill one.\n\n\nTwo.")).toBe("One line still one.\n\nTwo.");
+  });
+});
+
+describe("drive orb question", () => {
+  it("asks the card's question and nothing after it", () => {
+    expect(askLine("Should I click “Buy now”? Click at the Buy now button in Edge.")).toBe("Should I click “Buy now”?");
+  });
+
+  it("falls back to the first sentence of a card that asks no question", () => {
+    expect(askLine("The active autonomy profile says ask. computer: {}")).toBe("The active autonomy profile says ask.");
+    expect(askLine("")).toBe("Should I go ahead?");
   });
 });

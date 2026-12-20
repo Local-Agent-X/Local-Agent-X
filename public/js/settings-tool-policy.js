@@ -24,6 +24,8 @@ async function loadToolPolicyToggles() {
     // Computer control + phone remote control both default OFF (=== true).
     setToolPolicyToggle('tp-toggle-computer', s.enableComputerControl === true);
     setToolPolicyToggle('tp-toggle-remote', s.enableRemoteControl === true);
+    // Handler mode asking before a send, a purchase or a delete defaults ON (!== false).
+    setToolPolicyToggle('tp-toggle-handler-asks', s.handlerAsksFirst !== false);
     setToolPolicyToggle('tp-toggle-local-only', s.localOnlyMode === true);
     applyLocalOnlyUi(s.localOnlyMode === true);
     // Default image engine (Settings → Media) defaults to Grok.

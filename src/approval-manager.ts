@@ -370,6 +370,13 @@ class ApprovalManager {
     return denied;
   }
 
+  /** The one card waiting in `sessionId`, or null when none or several are:
+   *  a spoken "yes" in Handler mode answers a card only when it can mean one. */
+  soleCardForSession(sessionId: string): string | null {
+    const ids = [...this.pending].filter(([, p]) => p.sessionId === sessionId).map(([id]) => id);
+    return ids.length === 1 ? ids[0] : null;
+  }
+
   /** Clear decline-suppression for a session. Called at each user-turn start
    *  so a deliberate re-request after the model gave up still prompts. */
   clearDeclines(sessionId: string): void {

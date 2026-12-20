@@ -36,6 +36,7 @@ export const PROTECTED_TIGHTENING: Readonly<Record<string, Tightening>> = {
   enableHttp: { safe: false },
   enableBrowser: { safe: false },
   enableComputerControl: { safe: false },
+  handlerAsksFirst: { safe: true },
   enableRemoteControl: { safe: false },
   enableUiEventBus: { safe: false },
   skillReviewEnabled: { safe: false },

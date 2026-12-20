@@ -27,14 +27,31 @@ import { getChatHandler } from "./chat-handler.js";
 import { listOpsForSession, hasChatHandlerPending } from "../ops/session-bridge.js";
 import { hasActiveTurn, onTurnRelease } from "../session/turn-lock.js";
 import { pushInject, drainInjects, hasInjects, hasQueuedInjectText } from "../agent-loop/inject-queue.js";
+import { isDriveSession } from "../drive-mode/turn-surface.js";
+import { spokenYes } from "../drive-mode/confirm.js";
 
 const logger = createLogger("chat-ws");
+
+/** In Handler mode, a plain spoken "yes" while one card waits is the answer
+ *  to it (drive-mode/confirm.ts): approved, and not sent to the turn as words.
+ *  Anything else said goes on below, where a waiting card is dismissed by the
+ *  reply as in any chat. */
+function answeredByVoice(sessionId: string, text: string, clientInjectId?: string): boolean {
+  if (!isDriveSession(sessionId) || !spokenYes(text)) return false;
+  const manager = getApprovalManager();
+  const card = manager.soleCardForSession(sessionId);
+  if (!card || !manager.resolveApproval(card, true)) return false;
+  logger.info(`[ws-chat] spoken yes approved ${card} sess=${sessionId}`);
+  if (clientInjectId) broadcastToSession(sessionId, { type: "inject_consumed", injectId: clientInjectId });
+  return true;
+}
 
 /** Handle one `inject` frame. Synchronous by contract — see the import note. */
 export function handleInject(sessionId: string, text: string, clientInjectId?: string): void {
   // A link typed mid-turn vouches for its own ids, like one in a new message.
   recordUserLinks(sessionId, text);
   try {
+    if (answeredByVoice(sessionId, text, clientInjectId)) return;
     // Route as fresh turn ONLY when nothing is live, no chat handler is
     // mid-prep for this session, and the turn lock is free. The pending
     // check closes a start-of-turn race: the user types fast and the inject

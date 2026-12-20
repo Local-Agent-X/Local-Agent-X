@@ -18,6 +18,7 @@
 import { propagateTaint } from "../data-lineage/index.js";
 import { propagateExternalIngestion } from "../data-lineage/external.js";
 import { propagateTaskArtifacts } from "../data-lineage/task-artifacts.js";
+import { propagateCommandNumbers } from "../data-lineage/command-numbers.js";
 import { clearSessionOwner, registerChildSessionOwner, resolveBrowserSessionId } from "../browser/session-owner-registry.js";
 import { getSessionProject, setSessionProject } from "../session/project.js";
 import type { Op } from "../ops/types.js";
@@ -110,12 +111,13 @@ export function releaseContainerSessionLineage(op: Op): void {
 
 /**
  * What a child session read, ingested or created follows its result back into
- * the session that started it: taint, the external-ingestion mark and task
- * artifacts. Returns what moved, for the caller's log line. Used at a
+ * the session that started it: taint, the external-ingestion mark, task
+ * artifacts and the numbers its commands printed. Returns what moved, for the caller's log line. Used at a
  * delegated op's terminal (below) and when a chat started from another
  * finishes its turn (session/linked-chat.ts).
  */
 export function returnSessionLineage(childSessionId: string, parentSessionId: string): { taints: number; ingested: boolean; artifacts: number } {
+  propagateCommandNumbers(childSessionId, parentSessionId);
   return {
     taints: propagateTaint(childSessionId, parentSessionId),
     ingested: propagateExternalIngestion(childSessionId, parentSessionId),

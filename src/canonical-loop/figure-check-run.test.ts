@@ -29,7 +29,8 @@ vi.mock("./verification-submit.js", () => ({
 
 const { planFigureCheck, startFigureCheck, figureBatchEnded, settledFigures, MAX_FIGURES_PER_CHECK, _resetFigureCheckRunsForTests } = await import("./figure-check-run.js");
 const { figureLedger, recordCheckedFigures } = await import("./figure-check-ledger.js");
-const { _resetFigureCheckNotesForTests } = await import("./figure-check-note.js");
+const { _resetFigureCheckNotesForTests, lastFigureCheckText } = await import("./figure-check-note.js");
+const { _resetCommandNumbersForTests, recordCommandNumbers } = await import("../data-lineage/command-numbers.js");
 
 /** A markdown deliverable with `n` figures, one per section. */
 function report(n: number): string {
@@ -52,6 +53,7 @@ beforeEach(() => {
   passes.submitted = [];
   _resetFigureCheckRunsForTests();
   _resetFigureCheckNotesForTests();
+  _resetCommandNumbersForTests();
 });
 
 describe("what a check covers", () => {
@@ -109,6 +111,35 @@ describe("what a check covers", () => {
     expect(ids).toHaveLength(8);
     expect(ids[0]).toBe("s3#1");
     expect(ids).not.toContain("s1#1");
+  });
+});
+
+describe("figures the session's own commands printed", () => {
+  /** A write-up of a simulation: four printed results and one sourced price. */
+  function writeup(): string {
+    const path = join(laxDir, `writeup-${passes.seq++}.md`);
+    writeFileSync(path, "# Result\nDrift was 1.070701 s.\n# Flight\nFlight took 0.119369 s.\n# Gain\nGain was 46.55 us.\n# Photons\nWe saw 15,644 photons.\n# Cost\nThe laser costs $4,350.\n");
+    return path;
+  }
+
+  it("a routine check leaves them out and checks the rest; a check the user asks for covers them", async () => {
+    const path = writeup();
+    recordCommandNumbers("chat-sim", "drift -1.070701 flight 0.11936937 gain 46.5501 photons 15644");
+    const routine = await planFigureCheck([path], "routine", "chat-sim");
+    expect(routine.computed).toBe(4);
+    expect(routine.batches.flatMap((b) => b.listed.map((l) => l.figure.value))).toEqual(["$4,350"]);
+    const all = await planFigureCheck([path], "all", "chat-sim");
+    expect(all.batches.flatMap((b) => b.listed)).toHaveLength(5);
+    expect((await planFigureCheck([path], "routine", "another-chat")).computed).toBe(0);
+  });
+
+  it("a write-up of nothing but computed figures starts no pass, and its note says where they came from", async () => {
+    const path = join(laxDir, `sim-only-${passes.seq++}.md`);
+    writeFileSync(path, "# Result\nDrift was 1.070701 s and flight 0.119369 s.\n");
+    recordCommandNumbers("chat-sim2", "-1.070701 0.11936937");
+    expect(await startFigureCheck({ parentOp, sessionId: "chat-sim2", deliverables: [path] } as never)).toBe(true);
+    expect(passes.submitted).toEqual([]);
+    expect(lastFigureCheckText("chat-sim2")).toBe("2 figures came from the run's own calculations: no outside source to check them against.");
   });
 });
 

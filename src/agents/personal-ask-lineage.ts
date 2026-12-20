@@ -9,6 +9,9 @@
  *     spawned run inherits from its parent (delegated-session-lineage.ts);
  *   - the private content the sender read (data-lineage/private-content.ts),
  *     so forwarding it on asks the user there too;
+ *   - back with the answer only: the numbers the run's commands printed
+ *     (data-lineage/command-numbers.ts), so a write-up of them is not sent
+ *     to the web to be checked;
  *   - having read a planted-looking instruction (injection-exposure.ts): the
  *     run started for an exposed asker is exposed from its first call, and an
  *     asker whose answer came from an exposed run is exposed by it.
@@ -16,6 +19,7 @@
 import { propagateTaint } from "../data-lineage/index.js";
 import { propagateExternalIngestion } from "../data-lineage/external.js";
 import { propagatePrivateContent } from "../data-lineage/private-content.js";
+import { propagateCommandNumbers } from "../data-lineage/command-numbers.js";
 import { inheritInjectionExposure, sessionExposed } from "../tool-execution/injection-exposure.js";
 
 /** The asker's request reaches the asked run: what the asker read goes with it. */
@@ -33,5 +37,6 @@ export function carryAnswerLineage(runSessionId: string, askerSessionId: string)
   propagateTaint(runSessionId, askerSessionId);
   propagateExternalIngestion(runSessionId, askerSessionId);
   propagatePrivateContent(runSessionId, askerSessionId);
+  propagateCommandNumbers(runSessionId, askerSessionId);
   return sessionExposed(runSessionId);
 }

@@ -17,6 +17,11 @@
  *
  * A file whose figures cannot be listed (a spreadsheet, a PDF) gets one pass
  * of the old shape: the verifier picks its own load-bearing values.
+ *
+ * A routine check leaves out the figures a command the session ran printed
+ * (data-lineage/command-numbers.ts): a simulation's result has no source to
+ * look up, and a verifier sent to find one runs until it is cut off. The note
+ * counts them apart; a check the user asks for still covers them.
  */
 import type { Op } from "../ops/types.js";
 import type { FigureCheckScope, VerificationSubmitInput } from "./verification-spend.js";
@@ -25,6 +30,7 @@ import { figureLedger, recordCheckedFigures, type FigureResult } from "./figure-
 import { expectFigureCheckRounds, figureCheckUpdate, type FigureCoverage } from "./figure-check-note.js";
 import { isMismatchRow, verificationReport, type VerificationVerdict } from "./session-bridge-extractors.js";
 import { submitVerificationOp } from "./verification-submit.js";
+import { commandPrinted } from "../data-lineage/command-numbers.js";
 
 export const FIGURES_PER_PASS = 6;
 export const PASSES_AT_ONCE = 3;
@@ -46,6 +52,8 @@ export interface FigureCheckPlan {
   batches: Batch[];
   /** Figures listed across the files, null when one could not be listed. */
   total: number | null;
+  /** Figures left out because the session's own commands printed them. */
+  computed: number;
   paths: string[];
 }
 
@@ -76,18 +84,25 @@ interface Run {
 
 const RUN_OF_OP = new Map<string, Run>();
 
-/** List each file's figures and choose the ones this check covers. */
-export async function planFigureCheck(deliverables: string[], scope: FigureCheckScope): Promise<FigureCheckPlan> {
+/** List each file's figures and choose the ones this check covers. `sessionId`
+ *  is the session whose commands' printed numbers a routine check leaves out. */
+export async function planFigureCheck(deliverables: string[], scope: FigureCheckScope, sessionId?: string): Promise<FigureCheckPlan> {
   const listed: Listed[] = [];
   const unlisted: string[] = [];
   let total: number | null = 0;
+  let computed = 0;
   for (const path of deliverables) {
-    const figures = await inventoryFigures(path);
-    if (!figures) { unlisted.push(path); total = null; continue; }
+    const all = await inventoryFigures(path);
+    if (!all) { unlisted.push(path); total = null; continue; }
     // Read and found to hold none: nothing to check (filesWithFigures).
-    if (figures.length === 0) continue;
-    if (total !== null) total += figures.length;
+    if (all.length === 0) continue;
+    if (total !== null) total += all.length;
     const ledger = scope === "all" ? new Map<string, boolean>() : figureLedger(path);
+    // A figure that did not match last time stays in, whoever printed it.
+    const figures = scope === "routine" && sessionId
+      ? all.filter((f) => ledger.get(f.id) === false || !commandPrinted(sessionId, f.value))
+      : all;
+    computed += all.length - figures.length;
     // Matched, or looked at and found to have no source: either way it was tried.
     const tried = figures.filter((f) => ledger.get(f.id) === true || ledger.get(f.id) === "unverified").length;
     // A figure that did not match last time comes first: that is how a correction is proved.
@@ -105,7 +120,7 @@ export async function planFigureCheck(deliverables: string[], scope: FigureCheck
     batches.push({ deliverables: [...new Set(part.map((l) => l.path))], listed: part });
   }
   if (unlisted.length) batches.push({ deliverables: unlisted, listed: [] });
-  return { batches, total, paths: deliverables };
+  return { batches, total, computed, paths: deliverables };
 }
 
 /** The files' coverage as the ledger has it now: settled figures apart from
@@ -119,7 +134,7 @@ function coverageOf(plan: FigureCheckPlan, unlistedChecked: number): FigureCover
       else checked++;
     }
   }
-  return { checked, total: plan.total, ...(unverified ? { unverified } : {}) };
+  return { checked, total: plan.total, ...(unverified ? { unverified } : {}), ...(plan.computed ? { computed: plan.computed } : {}) };
 }
 
 async function launch(run: Run): Promise<boolean> {
@@ -138,7 +153,7 @@ async function launch(run: Run): Promise<boolean> {
  * figure the check would cover is already confirmed (the note says so).
  */
 export async function startFigureCheck(input: VerificationSubmitInput): Promise<boolean> {
-  const plan = await planFigureCheck(input.deliverables, input.scope ?? "routine");
+  const plan = await planFigureCheck(input.deliverables, input.scope ?? "routine", input.sessionId);
   if (plan.batches.length === 0) {
     figureCheckUpdate(input.sessionId, "confirmed", 0, coverageOf(plan, 0));
     return true;

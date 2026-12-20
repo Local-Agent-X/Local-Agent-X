@@ -1,6 +1,7 @@
 import { propagateTaint } from "../data-lineage/index.js";
 import { propagateExternalIngestion } from "../data-lineage/external.js";
 import { propagateTaskArtifacts } from "../data-lineage/task-artifacts.js";
+import { propagateCommandNumbers } from "../data-lineage/command-numbers.js";
 import { createLogger } from "../logger.js";
 import type { FieldAgent } from "./handler-types.js";
 
@@ -74,6 +75,8 @@ export function pushCompletionToParent(
     // guard and verification trigger must see them (data-lineage/
     // task-artifacts.ts).
     const artifacts = propagateTaskArtifacts(childSession, parent);
+    // What its commands printed: the figures check skips those numbers in them.
+    propagateCommandNumbers(childSession, parent);
     if (artifacts > 0) {
       logger.info(`[handler] propagated ${artifacts} task artifact(s) from sub-agent ${agent.id} → parent session ${parent}`);
     }

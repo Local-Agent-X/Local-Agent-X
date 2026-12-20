@@ -28,7 +28,8 @@ export interface LoopbackUse {
 }
 
 const RAW_TCP_CLIENTS = new Set(["nc", "ncat", "nc.traditional", "netcat", "telnet"]);
-const HTTP_CLIENTS = new Set(["curl", "wget", "xh", "http", "https", "httpie", "curlie", "aria2c", "fetch", "websocat"]);
+/** Command-line HTTP clients: what they print came from the address they fetched. */
+export const HTTP_CLIENTS: ReadonlySet<string> = new Set(["curl", "wget", "xh", "http", "https", "httpie", "curlie", "aria2c", "fetch", "websocat"]);
 const SSH_CLIENTS = new Set(["ssh", "scp", "sftp"]);
 
 /** What a client command reaches, or null when it is not only loopback. */

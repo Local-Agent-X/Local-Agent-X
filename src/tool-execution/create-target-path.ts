@@ -8,6 +8,7 @@ import { isAbsolute, resolve } from "node:path";
 import { resolveAgentPath, sessionIdOf } from "../workspace/paths.js";
 import { declaredPaths, pathSpecsForCall, TOOL_PATH_ARGS } from "../tool-registry.js";
 import { positionsWithCwd } from "../security/layer/shell-delete-targets.js";
+import { HTTP_CLIENTS } from "../security/layer/shell-loopback-clients.js";
 import { enterPrelude } from "./shell-prelude.js";
 import { chartOutPath } from "../tools/chart-tools.js";
 import { addSlideOutPath } from "../tools/presentation-tools.js";
@@ -82,6 +83,25 @@ const PUTS_NO_BYTES_BINS: ReadonlySet<string> = new Set([
   "md5sum", "sha1sum", "sha256sum", "test", "[", "echo", "printf", "rm", "unlink",
 ]);
 const UNPLACEABLE = /[$`*?~{}]/;
+// Programs whose output is bytes that already existed, here or at an address:
+// readers and printers, their PowerShell names, and the HTTP clients.
+const PRINTS_OR_FETCHES: ReadonlySet<string> = new Set([
+  ...PUTS_NO_BYTES_BINS, ...HTTP_CLIENTS, "cd", "pwd", "type", "get-content", "gc", "select-string", "sls",
+  "invoke-webrequest", "iwr", "invoke-restmethod", "irm", "write-output", "write-host",
+]);
+
+/**
+ * Does the command run a program that makes its own output: anything but
+ * reading, printing or fetching bytes that already existed? What a command
+ * like that prints is its own result (data-lineage/command-numbers.ts); what
+ * `cat page.html` or `curl` prints is somebody else's. False for a line it
+ * cannot place a program in.
+ */
+export function shellComputes(command: string, cwd: string): boolean {
+  const entered = enterPrelude(command, cwd);
+  if (entered) ({ command, cwd } = entered);
+  return positionsWithCwd(command, cwd).some(({ position: p }) => !!p.bin && !PRINTS_OR_FETCHES.has(p.bin.toLowerCase()));
+}
 
 /**
  * The files a shell command can create, resolved: its truncating

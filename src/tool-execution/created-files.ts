@@ -5,17 +5,20 @@
 // the freshness guard: any stat/resolve failure skips recording and never
 // fails the tool call; a tool that creates nothing pays one Set lookup.
 
-import { existsSync, lstatSync, readdirSync } from "node:fs";
+import { closeSync, existsSync, lstatSync, openSync, readdirSync, readSync } from "node:fs";
 import { join } from "node:path";
 import { workspaceRoot } from "../config.js";
 import { markArtifactWritten, recordAgentFolder, recordTaskArtifact } from "../data-lineage/task-artifacts.js";
 import { isExternalIngestingTool } from "../data-lineage/external.js";
+import { MAX_SCANNED_CHARS, recordCommandNumbers } from "../data-lineage/command-numbers.js";
 import { shellCommandOf, waitsForShellCommand } from "../tool-registry.js";
 import { statusOf } from "../tools/result-helpers.js";
 import type { ToolResult } from "../types.js";
-import { CREATE_CLASS, createTargetPath, writtenPaths, shellCreateTargets, shellMkdirTargets, shellNamedPaths, shellRunDir } from "./create-target-path.js";
+import { CREATE_CLASS, createTargetPath, writtenPaths, shellComputes, shellCreateTargets, shellMkdirTargets, shellNamedPaths, shellRunDir } from "./create-target-path.js";
 import { deleteLine, priorRunsLeave } from "./delete-prefix.js";
 import { cwdOf } from "./internal-args.js";
+
+export interface OutputBefore { path: string; mtimeMs: number | null }
 
 export interface PendingCreates {
   /** A create-class call's output path, absent before execute. */
@@ -28,6 +31,12 @@ export interface PendingCreates {
   changed: string[];
   /** A shell command's own write targets, absent before it ran. */
   shell: string[];
+  /** When the command computes (shellComputes), every file it overwrites by
+   *  name, with its time before (null: absent): what it printed there is read
+   *  for numbers after it ends (command-numbers.ts). */
+  outputs: OutputBefore[];
+  /** The command computes its own output: what it prints is recorded. */
+  computes: boolean;
   /** The folders its `mkdir`s and its other operands name, absent before it ran. */
   folders: string[];
   /** Where the command runs, listed before it ran, so a folder a program makes
@@ -53,7 +62,7 @@ function listRunDir(dir: string): PendingCreates["runDir"] {
 }
 
 export function statCreateTargets(toolName: string, args: Record<string, unknown>, sessionId: string | undefined): PendingCreates {
-  const pending: PendingCreates = { target: null, fetched: false, changed: [], shell: [], folders: [], runDir: null, line: null };
+  const pending: PendingCreates = { target: null, fetched: false, changed: [], shell: [], outputs: [], computes: false, folders: [], runDir: null, line: null };
   if (!sessionId) return pending;
   if (CREATE_CLASS.has(toolName)) {
     try {
@@ -68,7 +77,12 @@ export function statCreateTargets(toolName: string, args: Record<string, unknown
   const command = waitsForShellCommand(toolName) ? shellCommandOf(toolName, args) : undefined;
   if (command) {
     // Where shell-tool.ts runs the command.
-    try { pending.shell = shellCreateTargets(command, cwdOf(args) || workspaceRoot()).filter((p) => !existsSync(p)); } catch { /* lineage is best-effort */ }
+    try {
+      const targets = shellCreateTargets(command, cwdOf(args) || workspaceRoot());
+      pending.shell = targets.filter((p) => !existsSync(p));
+      pending.computes = shellComputes(command, cwdOf(args) || workspaceRoot());
+      if (pending.computes) pending.outputs = targets.map((path) => ({ path, mtimeMs: modifiedAt(path) }));
+    } catch { /* lineage is best-effort */ }
     const cwd = cwdOf(args) || workspaceRoot();
     pending.line = { command, cwd };
     try {
@@ -148,5 +162,39 @@ export function enrollCreatedFiles(sessionId: string | undefined, pending: Pendi
     try {
       for (const p of foldersBornInRunDir(pending.runDir)) recordAgentFolder(sessionId, p, ownOutputUntil(pending.line, p, endedMs));
     } catch { /* lineage is best-effort */ }
+  }
+  if (pending.computes) recordPrintedNumbers(sessionId, pending.outputs, result);
+}
+
+function modifiedAt(path: string): number | null {
+  try {
+    const s = lstatSync(path);
+    return s.isFile() ? s.mtimeMs : null;
+  } catch {
+    return null;
+  }
+}
+
+/** The head of a file the command wrote, up to what is scanned for numbers.
+ *  Every target is an overwrite (`>`, `tee`), so all of it is the command's. */
+function readHead(path: string): string {
+  const buf = Buffer.alloc(MAX_SCANNED_CHARS);
+  const fd = openSync(path, "r");
+  try {
+    return buf.subarray(0, readSync(fd, buf, 0, MAX_SCANNED_CHARS, 0)).toString("utf8");
+  } finally {
+    closeSync(fd);
+  }
+}
+
+/** The numbers a finished shell command printed, on its output and in the
+ *  files it wrote by name: what the run computed (command-numbers.ts). */
+function recordPrintedNumbers(sessionId: string, outputs: OutputBefore[], result: ToolResult): void {
+  if (typeof result.content === "string") recordCommandNumbers(sessionId, result.content);
+  for (const out of outputs) {
+    try {
+      const now = modifiedAt(out.path);
+      if (now !== null && now !== out.mtimeMs) recordCommandNumbers(sessionId, readHead(out.path));
+    } catch { /* unreadable: nothing recorded */ }
   }
 }

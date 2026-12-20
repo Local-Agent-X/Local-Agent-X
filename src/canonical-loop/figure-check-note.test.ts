@@ -92,6 +92,15 @@ describe("how much of the figures the note says were checked", () => {
     expect(saved("chat-u").at(-1)?.text).toBe("None of the 9 figures looked at in plan.md has a source to check it against. Ask me to check the rest.");
   });
 
+  it("figures the run's own commands printed are named as its calculations, never as matching", () => {
+    figureCheckStarted("chat-sim", ["C:/work/writeup.md"]);
+    figureCheckUpdate("chat-sim", "confirmed", 0, { checked: 0, total: 9, computed: 9 });
+    expect(saved("chat-sim").at(-1)?.text).toBe("9 figures in writeup.md came from the run's own calculations: no outside source to check them against.");
+    figureCheckStarted("chat-sim2", ["C:/work/writeup.md"]);
+    figureCheckUpdate("chat-sim2", "confirmed", 0, { checked: 4, total: 13, computed: 9 });
+    expect(saved("chat-sim2").at(-1)?.text).toBe("Checked 4 of 13 figures in writeup.md against their sources: they match. 9 others came from the run's own calculations.");
+  });
+
   it("a correction keeps the count it started with, and says what is left", () => {
     figureCheckStarted("chat-d", ["C:/work/deck.pptx"], true);
     figureCheckUpdate("chat-d", "correcting", 2, { checked: 16, total: 40 });

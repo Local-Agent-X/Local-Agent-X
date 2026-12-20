@@ -111,12 +111,19 @@ const capitalized = (s: string) => s[0].toUpperCase() + s.slice(1);
 /** How much of the files' figures a check covered: `checked` settled so far
  *  (matched or not), of `total` listed (null when a file's figures could not be
  *  listed); `unverified` looked at with no source found, counted apart so a
- *  plan's own targets are not reported as matching (2026-12-11). */
-export interface FigureCoverage { checked: number; total: number | null; unverified?: number }
+ *  plan's own targets are not reported as matching (2026-12-11); `computed`
+ *  left out because the session's own commands printed them (2026-12-19). */
+export interface FigureCoverage { checked: number; total: number | null; unverified?: number; computed?: number }
 
-/** Figures that were neither checked nor found to have no source. */
+/** Figures that were neither checked, found to have no source, nor computed. */
 function anyLeft(c: FigureCoverage | undefined): boolean {
-  return !!c && c.total !== null && c.checked + (c.unverified ?? 0) < c.total;
+  return !!c && c.total !== null && c.checked + (c.unverified ?? 0) + (c.computed ?? 0) < c.total;
+}
+
+/** " 5 others came from the run's own calculations." */
+function computedTail(c: FigureCoverage | undefined): string {
+  const n = c?.computed ?? 0;
+  return n ? ` ${n} other${n === 1 ? "" : "s"} came from the run's own calculations.` : "";
 }
 
 /** " 8 others have no source to check them against." */
@@ -155,10 +162,11 @@ function textFor(status: FigureCheckStatus, mismatched: number, files: string[],
       // Listed and found to hold none (figure-check-run.ts planFigureCheck).
       if (coverage && coverage.total === 0) return `No figures${where} to check against their sources.`;
       const rest = anyLeft(coverage) ? " Ask me to check the rest." : "";
-      if (coverage && coverage.checked === 0 && coverage.unverified) return `${noSource(coverage.unverified, where)}${rest}`;
+      if (coverage && coverage.checked === 0 && coverage.unverified) return `${noSource(coverage.unverified, where)}${computedTail(coverage)}${rest}`;
+      if (coverage && coverage.checked === 0 && coverage.computed) return `${capitalized(plural(coverage.computed, "figure"))}${where} came from the run's own calculations: no outside source to check ${coverage.computed === 1 ? "it" : "them"} against.${rest}`;
       if (!coverage || coverage.checked === 0) return `Checked the figures${where} against their sources: they match.`;
       const verb = coverage.checked === 1 ? "it matches" : "they match";
-      return `${checkedPhrase(coverage)}${where} against their sources: ${verb}.${unverifiedTail(coverage, true)}${rest}`;
+      return `${checkedPhrase(coverage)}${where} against their sources: ${verb}.${unverifiedTail(coverage, true)}${computedTail(coverage)}${rest}`;
     }
     case "unchecked":
       if (coverage?.unverified && coverage.checked === 0) return `${noSource(coverage.unverified, where)}${anyLeft(coverage) ? " Ask me to check the rest." : ""}`;

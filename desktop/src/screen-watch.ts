@@ -10,11 +10,16 @@
 //     frame instead of a fresh full-resolution capture.
 //
 // The window loads a fixed page of our own (never a URL), in a partition of
-// its own that allows only screen media. The stream uses the same Screen
+// its own that allows only screen media. The page is written to a file and
+// loaded from there: a data: or about:blank page is not a secure context, and
+// Chromium gives it no navigator.mediaDevices at all, so the stream never
+// started (2026-12-20). The stream uses the same Screen
 // Recording grant desktopCapturer needs on the Mac. A stream nobody has used
 // for IDLE_MS is closed.
 
-import { BrowserWindow, desktopCapturer, screen, session } from "electron";
+import { app, BrowserWindow, desktopCapturer, screen, session } from "electron";
+import { writeFileSync } from "fs";
+import { join } from "path";
 import type { DesktopRect, ScreenWatchEventMessage, ScreenWatchStartMessage } from "./contract/ipc.js";
 import { displayAt, type NativeCaptureRequest, type NativeCaptureResult } from "./screen-capture-native";
 import { WatchDetector } from "./screen-watch-detect";
@@ -84,13 +89,16 @@ async function streamFor(display: Electron.Display): Promise<LiveStream | null> 
       show: false,
       webPreferences: { session: watchPartition(), nodeIntegration: false, contextIsolation: true, sandbox: true, backgroundThrottling: false },
     });
+    // The page is ours and stays put: no navigating, no new windows.
+    win.webContents.on("will-navigate", (e) => e.preventDefault());
+    win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
     const sf = display.scaleFactor || 1;
     const w = Math.round(display.size.width * sf), h = Math.round(display.size.height * sf);
     const k = Math.min(1, STREAM_MAX_WIDTH / w);
     const ready = (async () => {
       const id = await sourceIdFor(display);
       if (!id) return false;
-      await win.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(PAGE)}`);
+      await win.loadFile(pagePath());
       const start = win.webContents.executeJavaScript(`window.__start(${JSON.stringify(id)}, ${Math.round(w * k)}, ${Math.round(h * k)})`);
       const late = new Promise<never>((_, reject) => setTimeout(() => reject(new Error("stream start timed out")), START_TIMEOUT_MS));
       await Promise.race([start, late]);
@@ -106,6 +114,13 @@ async function streamFor(display: Electron.Display): Promise<LiveStream | null> 
   live.lastUse = Date.now();
   if (!(await live.ready)) { closeStream(display.id); return null; }
   return live;
+}
+
+/** The page's file, written fresh before each load so it is always ours. */
+function pagePath(): string {
+  const path = join(app.getPath("userData"), "screen-watch.html");
+  writeFileSync(path, PAGE, "utf8");
+  return path;
 }
 
 function closeStream(displayId: number): void {

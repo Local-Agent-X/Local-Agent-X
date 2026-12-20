@@ -37,14 +37,15 @@ export function watchSpecOf(args: Args): WatchSpec | null | string {
   const n = (k: string) => (args[k] == null ? undefined : Number(args[k]));
   const [x, y, x2, y2] = [n("x"), n("y"), n("to_x"), n("to_y")];
   let area: DesktopRect | undefined;
-  if ([x, y, x2, y2].some((v) => v !== undefined)) {
+  // Models fill every optional field: corners left at 0,0 to 0,0 mean no area.
+  if ([x, y, x2, y2].some((v) => v !== undefined && v !== 0)) {
     if (![x, y, x2, y2].every((v) => v !== undefined && Number.isFinite(v))) return "An area to watch needs all four of x, y, to_x and to_y.";
     area = { x: Math.min(x!, x2!), y: Math.min(y!, y2!), width: Math.abs(x2! - x!), height: Math.abs(y2! - y!) };
     if (area.width < 2 || area.height < 2) return "The area to watch is too small: give its corners (x, y) and (to_x, to_y).";
   } else if (args.until === "changes") {
     return 'until:"changes" needs the area to watch: its corners x, y and to_x, to_y.';
   }
-  const still = n("still_ms");
+  const still = n("still_ms") || undefined; // 0, filled in, is no choice
   if (still !== undefined && (!Number.isFinite(still) || still < 50 || still > 5_000)) return "still_ms is 50 to 5000.";
   return { until: args.until, ...(area ? { area } : {}), ...(still !== undefined ? { stillMs: Math.round(still) } : {}) };
 }

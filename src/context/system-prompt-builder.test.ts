@@ -177,6 +177,17 @@ describe("Context Builder", () => {
     })).toThrow("Duplicate system-prompt section id: identity");
   });
 
+  // A Windows checkout holds the prompt files with CRLF; measured that way the
+  // base prompt overran a 65k local window and shed its how-to-work part.
+  it("carries every section with LF line endings, whatever the file had", async () => {
+    const result = await new SystemPromptBuilder().addSection({
+      id: "crlf", label: "CRLF", type: "static", policy: "required",
+      build: () => "## Heading\r\nline one\r\nline two\r\n",
+    }).buildWithTelemetry();
+    expect(result.prompt).toBe("## Heading\nline one\nline two\n");
+    expect(result.sections[0]!.characters).toBe(result.prompt.length);
+  });
+
   it("places all static sections before all dynamic sections", async () => {
     const builder = createSystemPromptBuilder(MOCK_INPUTS);
     const output = await builder.build();
@@ -304,9 +315,10 @@ describe("agent-rules invariants injection", () => {
 
   it("injects config/agent-rules.md verbatim, and not the coding-agent AGENTS.md", async () => {
     expect(existsSync(rulesPath)).toBe(true);
-    const rules = readFileSync(rulesPath, "utf-8");
+    // The prompt carries every section with LF, whatever the checkout holds.
+    const rules = readFileSync(rulesPath, "utf-8").replace(/\r\n/g, "\n");
     expect(rules.trim().length).toBeGreaterThan(0); // guard a truncated fixture
-    const codingRules = readFileSync(codingRulesPath, "utf-8");
+    const codingRules = readFileSync(codingRulesPath, "utf-8").replace(/\r\n/g, "\n");
 
     const builder = createSystemPromptBuilder(MOCK_INPUTS);
     const output = await builder.build();

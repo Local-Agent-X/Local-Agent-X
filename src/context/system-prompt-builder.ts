@@ -159,7 +159,11 @@ export class SystemPromptBuilder {
 
     for (const section of this.sections) {
       if (section.shouldInclude && !section.shouldInclude()) continue;
-      const content = await section.build();
+      // One line ending for every section. A Windows checkout (autocrlf) holds
+      // the prompt files with CRLF, and the extra character per line pushed
+      // the base prompt over a 65k local window's budget, which then shed the
+      // how-to-work part. The model reads the same text either way.
+      const content = (await section.build())?.replace(/\r\n/g, "\n");
       if (!content) continue;
 
       (section.type === "static" ? staticSections : dynamicSections).push({

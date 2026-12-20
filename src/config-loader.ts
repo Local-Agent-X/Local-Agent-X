@@ -40,7 +40,8 @@ export function loadSystemPrompt(): string {
   if (_systemPrompt !== null) return _systemPrompt;
   const path = join(CONFIG_DIR, "system-prompt.md");
   try {
-    _systemPrompt = readFileSync(path, "utf-8").trim();
+    // LF whatever the checkout holds: a Windows clone (autocrlf) has CRLF.
+    _systemPrompt = readFileSync(path, "utf-8").replace(/\r\n/g, "\n").trim();
   } catch {
     logger.warn("[config-loader] Could not read config/system-prompt.md — using empty prompt");
     _systemPrompt = "";

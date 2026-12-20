@@ -19,7 +19,7 @@ import { existsSync, readFileSync, unlinkSync } from "node:fs";
 import { join } from "node:path";
 import { atomicWriteFileSync } from "./utils.js";
 
-export type FigureCheckStatus = "checking" | "correcting" | "confirmed" | "corrected" | "mismatch" | "unchecked";
+export type FigureCheckStatus = "checking" | "correcting" | "confirmed" | "corrected" | "mismatch" | "unchecked" | "held";
 
 export interface ReplyNote {
   /** One per check; a later status for the same check replaces it. */

@@ -69,6 +69,7 @@ const EXPECTED_ORDER = [
   "open-steps",
   "budget-ladder",
   "deliverable-first",
+  "answer-before-ceiling",
   "post-edit-diagnostics",
   "orphaned-modules",
   "external-change-diff",

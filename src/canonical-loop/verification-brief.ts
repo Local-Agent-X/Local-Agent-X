@@ -131,7 +131,10 @@ function renderDeliverableSection(entries: DeliverableEntry[], maxSources: numbe
 /** A listed check: the verifier checks exactly these figures (figure-inventory.ts),
  *  each row of its table starting with the figure's #, so the run knows which
  *  ones were settled (figure-check-run.ts). */
-const LISTED_PICK = "2. Check exactly the figures listed under \"Figures to check\": every one of them, and no others.";
+const LISTED_PICK = "2. Check exactly the figures listed under \"Figures to check\": every one of them, and no others. "
+	+ "A listed figure that is the deliverable's own choice, not a claim about the world, has no source to find: a setup value or parameter it picked, "
+	+ "an identifier or label (an experiment or step number, a file or version name), or a value it worked out itself. "
+	+ "Write unverified for it at once, without searching for it.";
 const LISTED_CONTRACT = [
 	"Output contract:",
 	"The FIRST line of your final answer MUST be `VERDICT: CONFIRMED | DISCREPANCIES | UNVERIFIABLE`",

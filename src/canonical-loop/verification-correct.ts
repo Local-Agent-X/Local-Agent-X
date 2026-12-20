@@ -34,7 +34,7 @@ import { OFFICE_KIT } from "../tools/tool-kits.js";
 import { unifiedRegistry } from "../tools/tool-search.js";
 import type { ToolDefinition } from "../types.js";
 import { setSessionWorkRoot } from "../workspace/paths.js";
-import { VERIFICATION_OP_BUDGET, figuresAuditBelt, verificationTargetOf } from "./verification-submit.js";
+import { VERIFICATION_OP_BUDGET, VERIFICATION_QUEUE_CEILING_MS, figuresAuditBelt, verificationTargetOf } from "./verification-submit.js";
 import { armWorkerOpDeadline, configureWorkerOpRuntime } from "./worker-op-runtime.js";
 import { canonicalLoopEntry } from "./index.js";
 
@@ -217,7 +217,8 @@ export async function attemptDeliverableCorrection(input: {
 		});
 		canonicalLoopEntry(op, { sessionId: input.sessionId, confirmRunning: false });
 		trackOpForSession(op.id, input.sessionId, `Correcting figures: ${target.parentOp.task.replace(/\s+/g, " ").trim().slice(0, 160)}`);
-		armWorkerOpDeadline(op.id, VERIFICATION_OP_BUDGET.maxWallTimeMs, "correction");
+		// The wait for a lane only: running, its own wall clock bounds it (verification-submit.ts).
+		armWorkerOpDeadline(op.id, VERIFICATION_QUEUE_CEILING_MS, "correction", { queuedOnly: true });
 		logger.info(`[correct] submitted ${op.id} for ${input.verificationOpId} (${input.mismatched} of ${input.checked} values, root ${workRoot})`);
 		return true;
 	} catch (e) {

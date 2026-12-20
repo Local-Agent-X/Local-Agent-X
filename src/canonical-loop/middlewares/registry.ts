@@ -6,7 +6,8 @@
  *
  *   beforeTurn:           mid-turn-stale, instruction-ledger (turn 0 only),
  *                         loop-detection, open-steps (turn-0 plan seed on
- *                         agent/background lanes), budget-ladder
+ *                         agent/background lanes), budget-ladder,
+ *                         answer-before-ceiling (answer-only ops)
  *   afterModelCall:       brand-match, office-theme-guard, loop-detection, repeat-output,
  *                         premature-completion (worker ops only — forces one
  *                         more turn when a non-chat op ends tool-lessly with
@@ -46,6 +47,7 @@ import { brandMatchMiddleware } from "./brand-match.js";
 import { prematureCompletionMiddleware } from "./premature-completion.js";
 import { openStepsMiddleware } from "./open-steps.js";
 import { budgetLadderMiddleware } from "./budget-ladder.js";
+import { answerBeforeCeilingMiddleware } from "./answer-before-ceiling.js";
 import { deliverableFirstMiddleware } from "./deliverable-first.js";
 import { midTurnStaleMiddleware } from "./mid-turn-stale.js";
 import { verifyGateMiddleware } from "./verify-gate.js";
@@ -107,6 +109,9 @@ const DEFAULT_STACK: StackEntry[] = [
   // request names still missing from disk: write a version now, improve it in
   // place. The digest has named it as a fact since the restate turn.
   { order: 196, mw: deliverableFirstMiddleware },
+  // Answer-only ops (a figures pass, a pre-publish review): told to write the
+  // answer while the token budget still pays for the turn that writes it.
+  { order: 197, mw: answerBeforeCeilingMiddleware },
   // NOTE: auto-build-app (order 230) and post-commit (order 240) retired
   // 2026-07-10 — zero fires across the full persisted-op window (post-commit:
   // 33 days / 190 worker ops; auto-build-app: no log evidence and modern

@@ -13,6 +13,13 @@
  * "unverified": the note counts it apart from the ones that matched, and "check
  * the rest" does not send it out again (a plan's own targets have no source to
  * find; live 2026-12-11 eight of nine were that, and the note said "they match").
+ *
+ * A figure a session's own command printed is kept as "computed". Which numbers
+ * a command printed is known only in memory, to the session that ran it
+ * (data-lineage/command-numbers.ts), so before this record a restart, or the
+ * chat an agent reports to, saw the same figures as unchecked and sent them out
+ * again: live 2026-12-20, after a restart, the chat re-sent the figures of
+ * thirty-five experiment write-ups that the agents had already settled.
  */
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -21,8 +28,9 @@ import { atomicWriteFileSync } from "../util/json-store.js";
 import { figureFileKey } from "./figure-check-note.js";
 import { artifactSignature } from "./verification-spend.js";
 
-/** How a figure came out: matched, did not match, or no source could be found. */
-export type FigureResult = boolean | "unverified";
+/** How a figure came out: matched, did not match, no source could be found, or
+ *  a command the session ran printed it (no outside source to check it against). */
+export type FigureResult = boolean | "unverified" | "computed";
 
 interface FileRecord {
   signature: string;
@@ -57,8 +65,9 @@ export function figureLedger(path: string): Map<string, FigureResult> {
 }
 
 /** Record figures a check settled, for the file as it is now. An "unverified"
- *  never replaces a match or a mismatch already on record: a figure that did not
- *  match stays open until a check settles it. */
+ *  or "computed" never replaces a match or a mismatch already on record, and a
+ *  "computed" never replaces an "unverified": a figure that did not match stays
+ *  open until a check settles it. */
 export function recordCheckedFigures(path: string, results: Map<string, FigureResult>): void {
   if (results.size === 0) return;
   const signature = artifactSignature(path);
@@ -66,7 +75,7 @@ export function recordCheckedFigures(path: string, results: Map<string, FigureRe
   const all = load();
   const key = figureFileKey(path);
   const prior = all[key]?.signature === signature ? all[key].checked : {};
-  const fresh = [...results].filter(([id, r]) => r !== "unverified" || typeof prior[id] !== "boolean");
+  const fresh = [...results].filter(([id, r]) => typeof r === "boolean" || prior[id] === undefined || (r === "unverified" && prior[id] === "computed"));
   all[key] = { signature, checked: { ...prior, ...Object.fromEntries(fresh) } };
   save(all);
 }

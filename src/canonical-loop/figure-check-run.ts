@@ -31,6 +31,7 @@ import { expectFigureCheckRounds, figureCheckUpdate, type FigureCoverage } from 
 import { isMismatchRow, verificationReport, type VerificationVerdict } from "./session-bridge-extractors.js";
 import { submitVerificationOp } from "./verification-submit.js";
 import { commandPrinted } from "../data-lineage/command-numbers.js";
+import { figuresCheckShareSpent } from "./figure-check-share.js";
 
 export const FIGURES_PER_PASS = 6;
 export const PASSES_AT_ONCE = 3;
@@ -98,10 +99,13 @@ export async function planFigureCheck(deliverables: string[], scope: FigureCheck
     if (all.length === 0) continue;
     if (total !== null) total += all.length;
     const ledger = scope === "all" ? new Map<string, boolean>() : figureLedger(path);
-    // A figure that did not match last time stays in, whoever printed it.
-    const figures = scope === "routine" && sessionId
-      ? all.filter((f) => ledger.get(f.id) === false || !commandPrinted(sessionId, f.value))
-      : all;
+    // A figure that did not match last time stays in, whoever printed it. One
+    // printed by a command is kept on the file's record, so a restart or
+    // another session leaves it out too.
+    const printed = scope === "routine" && sessionId ? all.filter((f) => !ledger.has(f.id) && commandPrinted(sessionId, f.value)) : [];
+    if (printed.length) recordCheckedFigures(path, new Map(printed.map((f) => [f.id, "computed" as const])));
+    const isComputed = (f: Figure) => ledger.get(f.id) === "computed" || printed.includes(f);
+    const figures = scope === "routine" ? all.filter((f) => !isComputed(f)) : all;
     computed += all.length - figures.length;
     // Matched, or looked at and found to have no source: either way it was tried.
     const tried = figures.filter((f) => ledger.get(f.id) === true || ledger.get(f.id) === "unverified").length;
@@ -130,6 +134,8 @@ function coverageOf(plan: FigureCheckPlan, unlistedChecked: number): FigureCover
   let unverified = 0;
   for (const path of plan.paths) {
     for (const r of figureLedger(path).values()) {
+      // Counted in plan.computed, from this check's own listing.
+      if (r === "computed") continue;
       if (r === "unverified") unverified++;
       else checked++;
     }
@@ -153,6 +159,12 @@ async function launch(run: Run): Promise<boolean> {
  * figure the check would cover is already confirmed (the note says so).
  */
 export async function startFigureCheck(input: VerificationSubmitInput): Promise<boolean> {
+  // A check the user asked for is theirs to spend on; a routine one stops
+  // once checking has cost its share of the work (figure-check-share.ts).
+  if ((input.scope ?? "routine") === "routine" && figuresCheckShareSpent(input.sessionId)) {
+    figureCheckUpdate(input.sessionId, "held");
+    return true;
+  }
   const plan = await planFigureCheck(input.deliverables, input.scope ?? "routine", input.sessionId);
   if (plan.batches.length === 0) {
     figureCheckUpdate(input.sessionId, "confirmed", 0, coverageOf(plan, 0));

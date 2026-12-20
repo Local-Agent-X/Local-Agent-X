@@ -75,15 +75,14 @@ const logger = createLogger("canonical-loop.verification-submit");
  *     The audit's own shape sets the size: a read, two or three searches, two
  *     or three fetches and the verdict is ~10 turns whose prompts grow from
  *     ~12k to ~40k as the fetched pages pile up, ~250k on this meter.
- *   - maxWallTimeMs BINDS — but via THIS module's deadline timer
- *     (armVerificationDeadline → opCancel), not the worker's wall-clock
- *     timer, which arms on the interactive lane ONLY, by documented design
- *     ("Autonomous lanes are governed by progress middleware", worker.ts).
- *     That design was left alone: every delegated build/background op
- *     carries buildContextPack's 15-minute default maxWallTimeMs today and
- *     relies on it NOT binding (a 15-min hard kill would fail ordinary long
- *     builds), so enforce-when-present in worker.ts was rejected in favor of
- *     an explicit deadline at this submit seam.
+ *   - maxWallTimeMs BINDS on running time, via the worker's own wall clock
+ *     (worker-wall-clock.ts, every lane), which ends the pass `succeeded /
+ *     partial` with its work kept. Passes that finished overnight 2026-12-20
+ *     ran 24-274 s (median ~80 s) for up to six figures each, so five minutes
+ *     is not what cuts a pass short. This module's deadline
+ *     (armVerificationDeadline) bounds only the wait for a lane: counted from
+ *     submit, it cancelled 50 passes that night, most of them seconds after
+ *     they started behind the run's other passes.
  *   - maxIterations does NOT cap on the background lane — worker.ts treats
  *     it as a CHECKPOINT CADENCE there (emits iteration_checkpoint and
  *     resets the counter). 12 is therefore the verifier's checkpoint cadence;
@@ -185,14 +184,20 @@ function configureVerificationRuntime(op: Op, runtimeSessionId: string): Promise
 }
 
 /**
- * Arm the wall-time deadline for a submitted verification op — what makes
- * VERIFICATION_OP_BUDGET.maxWallTimeMs bind (see the budget doc). The timer
- * itself is worker-op-runtime.ts armWorkerOpDeadline, shared with the
- * pre-publish review.
+ * Arm the queue deadline for a submitted verification op: a pass that has not
+ * started running by then is cancelled; one that runs is bounded by its own
+ * wall clock (see the budget doc). The timer itself is worker-op-runtime.ts
+ * armWorkerOpDeadline, shared with the pre-publish review, which counts its
+ * wait too because someone is watching that one.
  */
-export function armVerificationDeadline(opId: string, ms: number): void {
-	armWorkerOpDeadline(opId, ms, "verification");
+export function armVerificationDeadline(opId: string, ms: number = VERIFICATION_QUEUE_CEILING_MS): void {
+	armWorkerOpDeadline(opId, ms, "verification", { queuedOnly: true });
 }
+
+/** How long a pass may wait for a lane before it is given up. Waiting costs no
+ *  tokens; the cap is for a lane that never frees, and matches the longest a
+ *  turn's "done" waits for its check (figure-check-note.ts MAX_WAIT_MS). */
+export const VERIFICATION_QUEUE_CEILING_MS = 15 * 60_000;
 
 /**
  * Submit the verification op for a completed parent (trigger has already
@@ -217,7 +222,7 @@ export async function submitVerificationOp(input: VerificationSubmitInput, befor
 		beforeStart?.(op.id);
 		canonicalLoopEntry(op, { sessionId: input.sessionId, confirmRunning: false });
 		trackOpForSession(op.id, input.sessionId, panelLabel(input.parentOp.task));
-		armVerificationDeadline(op.id, VERIFICATION_OP_BUDGET.maxWallTimeMs);
+		armVerificationDeadline(op.id);
 		logger.info(
 			`[verify] submitted ${op.id} (parent=${input.parentOp.id}, lane=background, `
 			+ `${input.deliverables.length} changed deliverable${input.deliverables.length === 1 ? "" : "s"})`,

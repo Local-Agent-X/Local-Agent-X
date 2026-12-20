@@ -20,10 +20,15 @@
 import { aggregateOpUsage } from "./op-usage.js";
 import { readOp } from "../ops/op-store.js";
 import { trackUsage } from "../cost-tracker.js";
+import { OP_TYPE } from "../ops/op-types.js";
 import type { CanonicalEvent } from "./types.js";
 
 import { createLogger } from "../logger.js";
 const logger = createLogger("canonical-loop.cost-recording");
+
+/** The figures check and its correction: their spend is what the check's
+ *  share of a session is measured on (figure-check-share.ts). */
+const FIGURES_CHECK_TYPES: ReadonlySet<string> = new Set([OP_TYPE.verifyDeliverable, OP_TYPE.correctDeliverable]);
 
 let warnedOnce = false;
 
@@ -66,6 +71,7 @@ export function recordCostEvent(event: CanonicalEvent): void {
 			usage.sawAnyCache
 				? { readTokens: usage.cacheReadTokens + cachedInInput, writeTokens: usage.cacheCreateTokens }
 				: undefined,
+			op && FIGURES_CHECK_TYPES.has(op.type) ? "figures-check" : undefined,
 		);
 	} catch (e) {
 		if (!warnedOnce) {

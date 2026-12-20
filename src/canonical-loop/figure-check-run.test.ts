@@ -31,6 +31,7 @@ const { planFigureCheck, startFigureCheck, figureBatchEnded, settledFigures, MAX
 const { figureLedger, recordCheckedFigures } = await import("./figure-check-ledger.js");
 const { _resetFigureCheckNotesForTests, lastFigureCheckText } = await import("./figure-check-note.js");
 const { _resetCommandNumbersForTests, recordCommandNumbers } = await import("../data-lineage/command-numbers.js");
+const { trackUsage } = await import("../cost-tracker.js");
 
 /** A markdown deliverable with `n` figures, one per section. */
 function report(n: number): string {
@@ -130,7 +131,38 @@ describe("figures the session's own commands printed", () => {
     expect(routine.batches.flatMap((b) => b.listed.map((l) => l.figure.value))).toEqual(["$4,350"]);
     const all = await planFigureCheck([path], "all", "chat-sim");
     expect(all.batches.flatMap((b) => b.listed)).toHaveLength(5);
-    expect((await planFigureCheck([path], "routine", "another-chat")).computed).toBe(0);
+  });
+
+  // Live 2026-12-20: what a command printed is known only in memory, to the
+  // session that ran it, so after a restart (or in the chat an agent reports
+  // to) the same figures were sent out again, thirty-five write-ups of them.
+  it("another session, or the same one after a restart, leaves them out too", async () => {
+    const path = writeup();
+    recordCommandNumbers("agent-sim", "drift -1.070701 flight 0.11936937 gain 46.5501 photons 15644");
+    await planFigureCheck([path], "routine", "agent-sim");
+    _resetCommandNumbersForTests();
+    for (const session of ["agent-sim", "the-chat-it-reports-to"]) {
+      const again = await planFigureCheck([path], "routine", session);
+      expect(again.computed).toBe(4);
+      expect(again.batches.flatMap((b) => b.listed.map((l) => l.figure.value))).toEqual(["$4,350"]);
+    }
+    expect([...figureLedger(path).values()].filter((r) => r === "computed")).toHaveLength(4);
+  });
+
+  it("a computed figure on record is not counted as checked", async () => {
+    const path = writeup();
+    recordCommandNumbers("chat-cov", "drift -1.070701 flight 0.11936937 gain 46.5501 photons 15644");
+    expect(await startFigureCheck({ parentOp, sessionId: "chat-cov", deliverables: [path] } as never)).toBe(true);
+    const [pass] = passes.submitted;
+    expect(await figureBatchEnded(pass.id, verdictFor(pass.figures!))).toMatchObject({ coverage: { checked: 1, total: 5, computed: 4 } });
+  });
+
+  it("the file changing drops its computed record with the rest", async () => {
+    const path = writeup();
+    recordCommandNumbers("chat-edit", "drift -1.070701 flight 0.11936937 gain 46.5501 photons 15644");
+    await planFigureCheck([path], "routine", "chat-edit");
+    writeFileSync(path, "# Result\nDrift was 1.070701 s, re-run.\n");
+    expect(figureLedger(path).size).toBe(0);
   });
 
   it("a write-up of nothing but computed figures starts no pass, and its note says where they came from", async () => {
@@ -140,6 +172,19 @@ describe("figures the session's own commands printed", () => {
     expect(await startFigureCheck({ parentOp, sessionId: "chat-sim2", deliverables: [path] } as never)).toBe(true);
     expect(passes.submitted).toEqual([]);
     expect(lastFigureCheckText("chat-sim2")).toBe("2 figures came from the run's own calculations: no outside source to check them against.");
+  });
+});
+
+describe("the check's share of the session's spend", () => {
+  it("a routine check is held once checking has cost half the work; one the user asks for still runs", async () => {
+    const path = report(10);
+    trackUsage("chat-spent", "gpt-6.3-astra", "openai", 1_000_000, 0);
+    trackUsage("chat-spent", "gpt-6.3-astra", "openai", 500_000, 0, undefined, undefined, undefined, "figures-check");
+    expect(await startFigureCheck({ parentOp, sessionId: "chat-spent", deliverables: [path] } as never)).toBe(true);
+    expect(passes.submitted).toEqual([]);
+    expect(lastFigureCheckText("chat-spent")).toMatch(/^Didn't check the figures: checking this chat's work has already cost half as much as the work itself\. Ask me to check them\.$/);
+    expect(await startFigureCheck({ parentOp, sessionId: "chat-spent", deliverables: [path], scope: "all" } as never)).toBe(true);
+    expect(passes.submitted.length).toBeGreaterThan(0);
   });
 });
 

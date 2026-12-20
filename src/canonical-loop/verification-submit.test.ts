@@ -261,22 +261,28 @@ describe("submitVerificationOp — posture, session split, and the full run", ()
 	});
 });
 
-describe("armVerificationDeadline — the wall-time bound actually binds", () => {
-	it("cancels a verify op still running past the deadline", async () => {
+describe("armVerificationDeadline — it bounds the wait for a lane, not the run", () => {
+	// Counted from submit, it cancelled 50 passes overnight 2026-12-20, most of
+	// them seconds after they started behind the run's other passes, their
+	// model calls thrown away. A running pass is bounded by its own wall clock,
+	// which ends it the way a checkpoint stop does, its work kept.
+	it("leaves a running pass alone; its own wall clock ends it, not cancelled", async () => {
 		const op = await buildVerificationOp({
 			parentOp: parentOp("op_parent_deadline"),
 			sessionId: "sess-verify-deadline",
 			deliverables: [DELIVERABLE],
 		});
 		op.model = "fake-test-model"; // configureVerificationRuntime stamps this in production; the worker refuses model-less ops
-		// A turn that streams for ~5s — far past the 80ms deadline below.
+		op.contextPack!.budget!.maxWallTimeMs = 400;
+		// A turn that streams for ~5s — far past both bounds.
 		const adapter = hangingAdapter();
 		registerAdapterForOp(op.id, () => adapter);
 		canonicalLoopEntry(op, { sessionId: "sess-verify-deadline", confirmRunning: false });
 		armVerificationDeadline(op.id, 80);
 
 		const result = await awaitCanonicalOp(op.id, 10_000);
-		expect(result?.status).toBe("cancelled");
+		expect(result?.status).toBe("partial");
+		expect(readOp(op.id)?.canonical?.state).toBe("succeeded");
 		expect(adapter.abortCalls).toBeGreaterThanOrEqual(1);
 	});
 

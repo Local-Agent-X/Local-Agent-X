@@ -185,5 +185,9 @@ describe("a brief for listed figures (figure-check-run.ts)", () => {
 		expect(brief).toContain("Check exactly the figures listed under \"Figures to check\"");
 		expect(brief).toContain("Figures to check:\n#1 — deck.pptx, Slide 2: 48.31");
 		expect(brief).toContain("its # (e.g. #3) in the first column");
+		// Live 2026-12-20 a verifier web-searched "019", "025" and "0.5 kg", an
+		// experiment's own ids and setup values, for every write-up of a night.
+		expect(brief).toContain("A listed figure that is the deliverable's own choice, not a claim about the world, has no source to find");
+		expect(brief).toContain("Write unverified for it at once, without searching for it.");
 	});
 });

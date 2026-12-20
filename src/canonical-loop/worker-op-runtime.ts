@@ -42,12 +42,20 @@ const logger = createLogger("canonical-loop.worker-op-runtime");
  * no-op; the timer is unref'd so it never holds the process open. It also
  * covers time spent QUEUED, which the worker's own wall clock (armed when the
  * op starts running) does not.
+ *
+ * `queuedOnly`: cancel only an op that has not started running by then. Once
+ * it runs, its own wall clock bounds it, and ends it the way a checkpoint stop
+ * does, with its work kept. For a pass nobody is watching: counted from submit,
+ * a pass that waited its turn behind two others was cancelled seconds after it
+ * started, its model calls thrown away (live 2026-12-20, 50 figures-check
+ * passes, about 6.6 million input tokens).
  */
-export function armWorkerOpDeadline(opId: string, ms: number, label: string): void {
+export function armWorkerOpDeadline(opId: string, ms: number, label: string, opts: { queuedOnly?: boolean } = {}): void {
   const timer = setTimeout(() => {
     try {
       const state = readOp(opId)?.canonical?.state;
       if (state && isTerminalCanonicalState(state)) return;
+      if (opts.queuedOnly && state && state !== "queued") return;
       const result = opCancel(opId, `${label}-deadline`);
       if (result.ok) logger.warn(`[${label}] ${opId} exceeded maxWallTimeMs=${ms} — cancelled`);
     } catch (e) {

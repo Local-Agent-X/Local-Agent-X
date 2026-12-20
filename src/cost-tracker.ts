@@ -110,9 +110,11 @@ export interface UsageRecord {
    *  fact. Absent on a real (exact/prefix) price. */
   pricingEstimated?: boolean;
   /** What the call was for, when it was not a turn of work: a cache
-   *  keep-alive (anthropic-client/cache-keep-alive.ts). Absent on records
-   *  written before it was stamped, which are counted as ordinary calls. */
-  purpose?: "cache-keep-alive";
+   *  keep-alive (anthropic-client/cache-keep-alive.ts), or a figures check or
+   *  its correction (canonical-loop/cost-recording.ts), which is recorded under
+   *  the session whose work it checks. Absent on records written before it was
+   *  stamped, which are counted as ordinary calls. */
+  purpose?: "cache-keep-alive" | "figures-check";
 }
 
 export interface UsageSummary {
@@ -235,6 +237,20 @@ export function getSessionCost(sessionId: string): { inputTokens: number; output
   const output = records.reduce((s, r) => s + r.outputTokens, 0);
   const cost = records.reduce((s, r) => s + r.costUsd, 0);
   return { inputTokens: input, outputTokens: output, costUsd: Math.round(cost * 100) / 100 };
+}
+
+/** A session's tokens (prompt, cached prompt and output), its figures check's
+ *  apart from its work's. Keep-alives are neither. */
+export function getSessionFiguresCheckSplit(sessionId: string): { check: number; work: number } {
+  let check = 0;
+  let work = 0;
+  for (const r of loadRecords()) {
+    if (r.sessionId !== sessionId || r.purpose === "cache-keep-alive") continue;
+    const n = r.inputTokens + r.outputTokens + (r.cacheReadTokens ?? 0) + (r.cacheWriteTokens ?? 0);
+    if (r.purpose === "figures-check") check += n;
+    else work += n;
+  }
+  return { check, work };
 }
 
 export function getTodayCost(): { costUsd: number; inputTokens: number; outputTokens: number } {

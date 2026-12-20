@@ -9,6 +9,8 @@
  *   mismatch    figures do not match and could not be corrected automatically
  *   confirmed   the figures match their sources
  *   unchecked   the check could not run or could not settle the figures
+ *   held        not run: checks have cost their share of the session's work
+ *               (figure-check-share.ts)
  *
  * Before this, the result was a separate chat line posted minutes after the
  * "final" answer, held only by the open tab (idle-nudge.ts), so it read as an
@@ -57,7 +59,7 @@ export function figureCheckOf(path: string): FigureCheckStatus | null {
  *  stretches the wait to a check that runs in several rounds of passes. */
 interface Waiter { onFinal: () => void; rescale: (rounds: number) => void }
 const waiters = new Map<string, Waiter[]>();
-const FINAL: ReadonlySet<FigureCheckStatus> = new Set(["confirmed", "corrected", "mismatch", "unchecked"]);
+const FINAL: ReadonlySet<FigureCheckStatus> = new Set(["confirmed", "corrected", "mismatch", "unchecked", "held"]);
 /** The longest any wait stretches to, however many rounds a check has. */
 const MAX_WAIT_MS = 15 * 60_000;
 
@@ -168,6 +170,7 @@ function textFor(status: FigureCheckStatus, mismatched: number, files: string[],
       const verb = coverage.checked === 1 ? "it matches" : "they match";
       return `${checkedPhrase(coverage)}${where} against their sources: ${verb}.${unverifiedTail(coverage, true)}${computedTail(coverage)}${rest}`;
     }
+    case "held": return `Didn't check the figures${where}: checking this chat's work has already cost half as much as the work itself. Ask me to check them.`;
     case "unchecked":
       if (coverage?.unverified && coverage.checked === 0) return `${noSource(coverage.unverified, where)}${anyLeft(coverage) ? " Ask me to check the rest." : ""}`;
       return `Couldn't check the figures${where} against their sources.`;

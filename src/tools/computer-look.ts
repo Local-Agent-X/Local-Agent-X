@@ -11,9 +11,9 @@
  *  - look_controls:true: the result carries the front window's controls
  *    after the action instead (computer-controls.ts): no picture to pay for.
  *  - neither: the result still names the window in front (`withFront`).
- *  - return_at_ms: the result (and its look) comes back that far in while the
- *    action keeps running, and the next action starts when it ends
- *    (computer-running.ts).
+ *  - a planned run of keys hands its result (and look) back one model-think
+ *    before it ends while it keeps running, and the next action starts when
+ *    it ends (computer-running.ts).
  *
  * `framed` wraps one action's tool with both. The action's own execute is
  * unchanged and still gets desktop pixels.
@@ -22,7 +22,7 @@ import type { ToolDefinition, ToolResult } from "../types.js";
 import { sessionIdOf } from "../tool-execution/internal-args.js";
 import { captureLook, frameLine, frameToDesktop, frontWindow, frontWindowLine, lastFrame, LOOK_SETTLE_MS } from "./computer-frame.js";
 import { lookControlsText } from "./computer-controls.js";
-import { afterRunning, returnAtOf, runReturningAt } from "./computer-running.js";
+import { afterRunning, handBackAtMs, noteCallStarted, noteResultReturned, plannedLengthMs, runReturningAt, thinkMs } from "./computer-running.js";
 import { withNote } from "./result-helpers.js";
 
 /** The point pairs an action can carry: click/move, and a drag's two ends. */
@@ -55,24 +55,33 @@ export function framed(tool: ToolDefinition): ToolDefinition {
       const sessionId = sessionIdOf(args) ?? "default";
       const placed = desktopPoints(args, sessionId);
       if ("refusal" in placed) return { content: placed.refusal, isError: true };
+      noteCallStarted(sessionId);
       const before = await afterRunning(sessionId, signal);
-      const result = opening(before, await act(tool, placed.args, sessionId, signal));
-      if (result.isError) return result;
-      if (args.look_controls === true) return withControls(result);
-      if (args.look !== true) return withFront(result);
-      return withLook(result, sessionId, placed.args);
+      const result = await looked(opening(before, await act(tool, placed.args, sessionId, signal)), args, placed.args, sessionId);
+      noteResultReturned(sessionId);
+      return result;
     },
   };
 }
 
-/** Run the action, or with return_at_ms hand back while it keeps running. */
+/** The result with what the call asked to see after it. */
+async function looked(result: ToolResult, args: Args, placed: Args, sessionId: string): Promise<ToolResult> {
+  if (result.isError) return result;
+  if (args.look_controls === true) return withControls(result);
+  if (args.look !== true) return withFront(result);
+  return withLook(result, sessionId, placed);
+}
+
+/** Run the action; a planned run of keys hands back one think before it ends. */
 async function act(tool: ToolDefinition, args: Args, sessionId: string, signal?: AbortSignal): Promise<ToolResult> {
-  const returnAt = returnAtOf(args.return_at_ms);
-  if (!returnAt) return tool.execute(args, signal);
+  const planned = plannedLengthMs(tool.name, args);
+  const at = handBackAtMs(planned, thinkMs(sessionId));
+  if (!at) return tool.execute(args, signal);
   const label = tool.name.replace(/^computer_/, "");
-  const ended = await runReturningAt(sessionId, label, returnAt, signal, (s) => tool.execute(args, s));
+  const ended = await runReturningAt(sessionId, label, at, signal, (s) => tool.execute(args, s));
   return ended ?? {
-    content: `The ${label} is still running, ${returnAt} ms in. Your next computer action starts the moment it ends; plan that one now.`,
+    content: `The ${label} is still running: ${at} ms in, about ${planned - at} ms left. ` +
+      "Your next computer action starts the moment it ends, so plan it for where things will be then.",
   };
 }
 

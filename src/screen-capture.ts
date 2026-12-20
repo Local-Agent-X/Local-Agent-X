@@ -50,6 +50,9 @@ export interface MonitorInfo {
   width: number;
   height: number;
   primary: boolean;
+  /** Device pixels per desktop unit where they differ (a Mac Retina screen
+   *  is 2: its frame is in points, its capture in pixels). Absent means 1. */
+  pixelRatio?: number;
 }
 
 /** Validate and coerce a value to a finite number, or throw */
@@ -314,7 +317,7 @@ export function parseXrandrMonitorOutput(output: string): MonitorInfo[] {
 function parseDelimitedMonitors(output: string): MonitorInfo[] {
   if (!output.trim()) return [];
   return output.trim().split(/\r?\n/).map((line, index) => {
-    const [nativeIndex, name, x, y, width, height, primary] = line.trim().split("|");
+    const [nativeIndex, name, x, y, width, height, primary, ratio] = line.trim().split("|");
     const values = [nativeIndex, x, y, width, height].map(Number);
     if (values.some((value) => !Number.isFinite(value)) || values[3] <= 0 || values[4] <= 0) {
       throw new Error(`Invalid native monitor data at line ${index + 1}`);
@@ -327,6 +330,7 @@ function parseDelimitedMonitors(output: string): MonitorInfo[] {
       width: values[3],
       height: values[4],
       primary: primary === "true",
+      ...(Number(ratio) > 1 ? { pixelRatio: Number(ratio) } : {}),
     };
   });
 }
@@ -363,7 +367,7 @@ function listMacMonitors(): MonitorInfo[] {
     "for (var i = 0; i < screens.count; i++) {",
     "  var screen = screens.objectAtIndex(i)",
     "  var frame = screen.frame",
-    '  lines.push([i, ObjC.unwrap(screen.localizedName), frame.origin.x, frame.origin.y, frame.size.width, frame.size.height, i === 0].join("|"))',
+    '  lines.push([i, ObjC.unwrap(screen.localizedName), frame.origin.x, frame.origin.y, frame.size.width, frame.size.height, i === 0, screen.backingScaleFactor].join("|"))',
     "}",
     'lines.join("\\n")',
   ].join(";");
@@ -374,26 +378,29 @@ function listMacMonitors(): MonitorInfo[] {
 }
 
 /** List available monitors using the platform's native display enumerator. */
-/** How long a Windows monitor list is reused. Listing spawns PowerShell
- *  (~0.25 s) and one look asked twice, then again for every step; displays
- *  change far less often than that. */
+function listPlatformMonitors(): MonitorInfo[] {
+  if (process.platform === "win32") return listWindowsMonitors();
+  if (process.platform === "darwin") return listMacMonitors();
+  if (process.platform === "linux") {
+    const output = execFileSync("xrandr", ["--query"], { encoding: "utf-8", timeout: 5000 });
+    return parseXrandrMonitorOutput(output);
+  }
+  return [];
+}
+
+/** How long a monitor list is reused. Listing spawns a process (PowerShell,
+ *  osascript, xrandr: ~0.25 s or more) and blocks the server while it runs,
+ *  and one look asked twice, then again for every step; displays change far
+ *  less often than that. */
 const MONITOR_LIST_REUSE_MS = 2_000;
-let windowsMonitors: { at: number; list: MonitorInfo[] } | null = null;
+let listedMonitors: { at: number; list: MonitorInfo[] } | null = null;
 
 export function listMonitors(): MonitorInfo[] {
+  if (listedMonitors && Date.now() - listedMonitors.at < MONITOR_LIST_REUSE_MS) return listedMonitors.list;
   try {
-    if (process.platform === "win32") {
-      if (windowsMonitors && Date.now() - windowsMonitors.at < MONITOR_LIST_REUSE_MS) return windowsMonitors.list;
-      const list = listWindowsMonitors();
-      windowsMonitors = { at: Date.now(), list };
-      return list;
-    }
-    if (process.platform === "darwin") return listMacMonitors();
-    if (process.platform === "linux") {
-      const output = execFileSync("xrandr", ["--query"], { encoding: "utf-8", timeout: 5000 });
-      return parseXrandrMonitorOutput(output);
-    }
-    return [];
+    const list = listPlatformMonitors();
+    listedMonitors = { at: Date.now(), list };
+    return list;
   } catch {
     return process.platform === "win32"
       ? [{ index: 0, name: "Primary", x: 0, y: 0, width: 1920, height: 1080, primary: true }]

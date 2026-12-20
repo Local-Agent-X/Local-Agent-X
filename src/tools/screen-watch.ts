@@ -32,7 +32,8 @@ type Args = Record<string, unknown>;
 /** The call's watch, none when it asks for none, or why it is refused. Its
  *  points are desktop pixels (computer-look.ts has already mapped screenshot ones). */
 export function watchSpecOf(args: Args): WatchSpec | null | string {
-  if (args.until == null || args.until === "") return null;
+  // "none" is the schema's default, there because models fill in every field.
+  if (args.until == null || args.until === "" || args.until === "none") return null;
   if (args.until !== "changes" && args.until !== "still") return 'until is "changes" (an area changed) or "still" (the screen held still).';
   const n = (k: string) => (args[k] == null ? undefined : Number(args[k]));
   const [x, y, x2, y2] = [n("x"), n("y"), n("to_x"), n("to_y")];

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { clearFrame, frameLine, frameOf, frameToDesktop, frontWindowLine, lastFrame, lookMonitor, monitorAt, recordFrame } from "./computer-frame.js";
+import { clearFrame, frameLine, frameOf, frameToDesktop, frontWindowLine, lastFrame, lookMonitor, lookScale, monitorAt, recordFrame } from "./computer-frame.js";
 
 const primary = { index: 0, name: "A", x: 0, y: 0, width: 1920, height: 1080, primary: true };
 const second = { index: 1, name: "B", x: 1920, y: 0, width: 1920, height: 1080, primary: false };
@@ -101,5 +101,18 @@ describe("frontWindowLine", () => {
 
   it("says nothing when the window query is unavailable", () => {
     expect(frontWindowLine(null, [primary])).toBe("");
+  });
+});
+
+describe("lookScale", () => {
+  it("brings a Retina Mac's look to 1280 pixels, not 2560", () => {
+    const scale = lookScale(1408, { pixelRatio: 2 });
+    expect(Math.round(1408 * 2 * scale)).toBe(1280);
+  });
+
+  it("scales a Windows monitor, already in pixels, as before, and never enlarges", () => {
+    expect(lookScale(2560, {})).toBe(0.5);
+    expect(lookScale(600, {})).toBe(1);
+    expect(lookScale(500, { pixelRatio: 2 })).toBe(1);
   });
 });

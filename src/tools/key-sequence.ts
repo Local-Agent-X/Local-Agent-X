@@ -74,7 +74,7 @@ export const sequenceTool: ToolDefinition = {
     type: "object",
     properties: {
       steps: SEQUENCE_STEPS_SCHEMA,
-      until: { type: "string", enum: ["changes", "still"] },
+      until: { type: "string", enum: ["none", "changes", "still"] },
       still_ms: { type: "number" },
     },
     required: ["steps"],

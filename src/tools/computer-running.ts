@@ -1,11 +1,15 @@
 /**
  * A `computer` action that keeps running after its result went back.
  *
- * With return_at_ms, an action hands its result (and its look) back that far
- * in and keeps going, so the model plans the next step while this one plays:
- * the seconds it thinks are no longer seconds the screen stands still
- * (Handler mode stood still ~11 s between runs of a game, 2026-12-20). Any
- * long action gains from it: a run of keys, a long text being typed, a wait.
+ * A planned run of keys (a sequence, a held press) hands its result and look
+ * back one model-think before it ends and keeps going, so the model plans the
+ * next step while this one plays: the seconds it thinks are no longer seconds
+ * the screen stands still (Handler mode stood still ~11 s between runs of a
+ * game, 2026-12-20). The harness picks the moment, not the model: given the
+ * choice (return_at_ms), a model under time pressure handed back just after
+ * pausing the game itself, and nothing overlapped (Mac run, 2026-12-20). The
+ * think it allows for is the chat's own, measured between a result and the
+ * next call. A wait is left out: it exists to look after it.
  *
  * One action runs at a time per chat, in order: the next action waits for the
  * one still running, then starts the moment it ends, and its result opens
@@ -17,6 +21,7 @@ import type { ToolResult } from "../types.js";
 import { hasInjects } from "../agent-loop/inject-queue.js";
 import { isDriveTurn } from "../drive-mode/turn-surface.js";
 import { USER_SPOKE } from "./input-driver.js";
+import { SEQUENCE_TAP_MS } from "./key-sequence.js";
 
 /** The latest an action may hand its result back. */
 export const MAX_RETURN_AT_MS = 10_000;
@@ -26,10 +31,63 @@ interface Running { done: Promise<ToolResult>; stop: (reason: unknown) => void; 
 
 const running = new Map<string, Running>();
 
-/** The call's return_at_ms, 0 for none (0 filled in by a model is none). */
-export function returnAtOf(v: unknown): number {
-  const n = Number(v);
-  return Number.isFinite(n) && n > 0 ? Math.min(MAX_RETURN_AT_MS, Math.round(n)) : 0;
+/** A run shorter than this is not worth handing back early. */
+export const MIN_OVERLAP_MS = 1_000;
+/** The earliest hand-back: the run is under way and the look shows it moving. */
+export const EARLIEST_HAND_BACK_MS = 300;
+/** The think allowed for before a chat has measured its own. */
+export const DEFAULT_THINK_MS = 4_000;
+const THINK_SAMPLES = 8;
+/** A gap shorter than this is the next call of the same reply, not a think;
+ *  a longer one than MAX_THINK_GAP_MS is the user or a pause, not a think. */
+const BATCH_GAP_MS = 500;
+const MAX_THINK_GAP_MS = 30_000;
+
+const thinks = new Map<string, { last?: number; gaps: number[] }>();
+
+/** A framed action's result went back to the model now. */
+export function noteResultReturned(sessionId: string): void {
+  const t = thinks.get(sessionId) ?? { gaps: [] };
+  t.last = Date.now();
+  thinks.set(sessionId, t);
+}
+
+/** A framed action was called now: the gap since the last result is a think. */
+export function noteCallStarted(sessionId: string): void {
+  const t = thinks.get(sessionId);
+  if (t?.last === undefined) return;
+  const gap = Date.now() - t.last;
+  t.last = undefined;
+  if (gap < BATCH_GAP_MS || gap > MAX_THINK_GAP_MS) return;
+  t.gaps.push(gap);
+  if (t.gaps.length > THINK_SAMPLES) t.gaps.shift();
+}
+
+/** How long this chat's model takes to answer a result: the median of its last thinks. */
+export function thinkMs(sessionId: string): number {
+  const gaps = [...(thinks.get(sessionId)?.gaps ?? [])].sort((a, b) => a - b);
+  return gaps.length ? gaps[gaps.length >> 1] : DEFAULT_THINK_MS;
+}
+
+/** How long a planned run of keys lasts: a sequence's last key up, a held
+ *  press's hold. 0 for any other action. */
+export function plannedLengthMs(toolName: string, args: Record<string, unknown>): number {
+  const n = (v: unknown) => (Number.isFinite(Number(v)) && Number(v) > 0 ? Number(v) : 0);
+  if (toolName === "computer_press") return n(args.hold_ms);
+  if (toolName !== "computer_sequence" || !Array.isArray(args.steps)) return 0;
+  let end = 0;
+  for (const step of args.steps as Array<Record<string, unknown>>) {
+    end = Math.max(end, n(step?.at_ms) + (n(step?.hold_ms) || SEQUENCE_TAP_MS));
+  }
+  return end;
+}
+
+/** When to hand a run back: one think before it ends, never before the
+ *  earliest. 0 when the run is too short for that to gain anything. */
+export function handBackAtMs(plannedMs: number, think: number): number {
+  if (plannedMs < MIN_OVERLAP_MS) return 0;
+  const at = Math.max(EARLIEST_HAND_BACK_MS, plannedMs - think);
+  return at >= plannedMs - 100 ? 0 : Math.min(at, MAX_RETURN_AT_MS);
 }
 
 /** True while this chat has an action still running. */

@@ -112,8 +112,9 @@ describe("look_controls", () => {
   });
 });
 
-describe("return_at_ms", () => {
-  function playing(ms: number) {
+describe("a run of keys hands back before it ends", () => {
+  /** A sequence that plans `plannedMs` of keys and really takes `ms`. */
+  function playing(ms: number, plannedMs = 4_500) {
     const order: string[] = [];
     const tool: ToolDefinition = {
       name: "computer_sequence", description: "", parameters: { type: "object", properties: {} },
@@ -125,15 +126,17 @@ describe("return_at_ms", () => {
         return { content: `Played ${String(args.n)}.` };
       },
     };
-    return { order, tool: framed(tool) };
+    const steps = [{ keys: ["right"], at_ms: 0, hold_ms: plannedMs }];
+    return { order, steps, tool: framed(tool) };
   }
 
   it("hands the look back mid-run, and the next action starts when it ends, opening with how it ended", async () => {
-    const { order, tool } = playing(120);
+    // 4500 ms planned, a 4000 ms think allowed for: back at 500 ms.
+    const { order, steps, tool } = playing(900);
     const t0 = Date.now();
-    const first = await tool.execute(withSession({ n: 1, return_at_ms: 30, look: true })) as { content: string; _image?: { b64: string } };
-    expect(Date.now() - t0).toBeLessThan(110);
-    expect(first.content).toMatch(/^The sequence is still running, 30 ms in\./);
+    const first = await tool.execute(withSession({ n: 1, steps, look: true })) as { content: string; _image?: { b64: string } };
+    expect(Date.now() - t0).toBeLessThan(880);
+    expect(first.content).toMatch(/^The sequence is still running: 500 ms in, about 4000 ms left\./);
     expect(first._image?.b64).toBe("QUJD");
     expect(order).toEqual(["start 1"]);
     const second = await tool.execute(withSession({ n: 2 }));
@@ -142,16 +145,21 @@ describe("return_at_ms", () => {
   });
 
   it("a failure after a running action keeps its own error first, and still says how that one ended", async () => {
-    const { tool } = playing(60);
-    await tool.execute(withSession({ n: 1, return_at_ms: 10 }));
+    const { steps, tool } = playing(700);
+    await tool.execute(withSession({ n: 1, steps }));
     const second = await tool.execute(withSession({ n: 2, fail: true }));
     expect(second.isError).toBe(true);
     expect(second.content).toBe("Could not play 2.\nThe sequence that was still running finished: Played 1.");
   });
 
   it("returns the action's own result when it ends before the hand-back", async () => {
-    const { tool } = playing(5);
-    const r = await tool.execute(withSession({ n: 1, return_at_ms: 500 }));
+    const { steps, tool } = playing(5);
+    const r = await tool.execute(withSession({ n: 1, steps }));
     expect(r.content).toBe('Played 1.\nFocused window: "Untitled - Paint".');
+  });
+
+  it("does not hand a short run back early", async () => {
+    const { steps, tool } = playing(40, 600);
+    expect((await tool.execute(withSession({ n: 1, steps }))).content).toMatch(/^Played 1\./);
   });
 });

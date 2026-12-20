@@ -5,7 +5,10 @@ let drive = false;
 vi.mock("../agent-loop/inject-queue.js", () => ({ hasInjects: () => injects }));
 vi.mock("../drive-mode/turn-surface.js", () => ({ isDriveTurn: () => drive }));
 
-const { afterRunning, isRunning, returnAtOf, runReturningAt, MAX_RETURN_AT_MS } = await import("./computer-running.js");
+const {
+  afterRunning, isRunning, runReturningAt, MAX_RETURN_AT_MS, handBackAtMs, plannedLengthMs, thinkMs,
+  noteCallStarted, noteResultReturned, DEFAULT_THINK_MS, EARLIEST_HAND_BACK_MS,
+} = await import("./computer-running.js");
 
 const ok = (content: string) => ({ content });
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -18,14 +21,39 @@ function timed(ms: number) {
   });
 }
 
-describe("return_at_ms", () => {
-  it("reads 0, missing and junk as none, and caps the rest", () => {
-    expect(returnAtOf(undefined)).toBe(0);
-    expect(returnAtOf(0)).toBe(0);
-    expect(returnAtOf("x")).toBe(0);
-    expect(returnAtOf(-5)).toBe(0);
-    expect(returnAtOf(800.4)).toBe(800);
-    expect(returnAtOf(99_999)).toBe(MAX_RETURN_AT_MS);
+describe("when a run hands back", () => {
+  it("measures a sequence to its last key up and a press to its hold; nothing else is a run", () => {
+    expect(plannedLengthMs("computer_sequence", { steps: [{ keys: ["right"], at_ms: 0, hold_ms: 1800 }, { keys: ["up"], at_ms: 1500, hold_ms: 600 }] })).toBe(2100);
+    expect(plannedLengthMs("computer_sequence", { steps: [{ keys: ["up"], at_ms: 900 }] })).toBe(950); // a tap
+    expect(plannedLengthMs("computer_press", { hold_ms: 1500 })).toBe(1500);
+    expect(plannedLengthMs("computer_press", { hold_ms: 0 })).toBe(0);
+    expect(plannedLengthMs("computer_wait", { ms: 5000 })).toBe(0);
+    expect(plannedLengthMs("computer_type", { text: "a long message" })).toBe(0);
+  });
+
+  it("hands back one think before the end, never before the earliest, and not for a short run", () => {
+    expect(handBackAtMs(4500, 3000)).toBe(1500);
+    expect(handBackAtMs(2000, 11_000)).toBe(EARLIEST_HAND_BACK_MS);
+    expect(handBackAtMs(900, 100)).toBe(0);
+    expect(handBackAtMs(1000, 0)).toBe(0); // would hand back at the very end
+    expect(handBackAtMs(60_000, 1000)).toBe(MAX_RETURN_AT_MS);
+  });
+
+  it("allows for the chat's own think: the median between a result and the next call", async () => {
+    expect(thinkMs("think")).toBe(DEFAULT_THINK_MS);
+    for (const ms of [600, 900, 700]) {
+      noteResultReturned("think");
+      await sleep(ms);
+      noteCallStarted("think");
+    }
+    expect(thinkMs("think")).toBeGreaterThanOrEqual(700);
+    expect(thinkMs("think")).toBeLessThan(880);
+  }, 10_000);
+
+  it("does not count the next call of the same reply as a think", () => {
+    noteResultReturned("batch");
+    noteCallStarted("batch");
+    expect(thinkMs("batch")).toBe(DEFAULT_THINK_MS);
   });
 
   it("hands back early while the action keeps running, and the next waits for it", async () => {

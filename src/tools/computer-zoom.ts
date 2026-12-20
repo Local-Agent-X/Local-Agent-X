@@ -12,7 +12,7 @@
  */
 import type { ToolDefinition } from "../types.js";
 import { sessionIdOf } from "../tool-execution/internal-args.js";
-import { frameLine, LOOK_MAX_WIDTH, LOOK_SETTLE_MS, monitorHolding, recordFrame, type CapturedFrame } from "./computer-frame.js";
+import { frameLine, LOOK_SETTLE_MS, lookScale, monitorHolding, recordFrame, type CapturedFrame } from "./computer-frame.js";
 
 /** The smallest side worth zooming to: less is too little to see where you are. */
 export const ZOOM_MIN_SIDE = 120;
@@ -84,7 +84,7 @@ export const zoomTool: ToolDefinition = {
     if (!rect) return { content: "That area is on no monitor. Check the points against your last screenshot.", isError: true };
     const monitor = monitors.find((m) => m.index === rect.monitor)!;
     await new Promise((r) => setTimeout(r, LOOK_SETTLE_MS));
-    const scale = Math.min(1, LOOK_MAX_WIDTH / rect.width);
+    const scale = lookScale(rect.width, monitor);
     const shot = await captureArea(monitor, rect, scale);
     const frame: CapturedFrame = {
       monitorIndex: rect.monitor, originX: rect.x, originY: rect.y,

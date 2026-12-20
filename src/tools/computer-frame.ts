@@ -38,6 +38,14 @@ export interface CapturedFrame {
 
 /** A frame no wider than this: enough to read UI text, small enough to send every step. */
 export const LOOK_MAX_WIDTH = 1280;
+
+/** The capture scale that makes an area `width` desktop units wide at most
+ *  LOOK_MAX_WIDTH pixels. A capture's scale is of device pixels, so a Retina
+ *  Mac's (2 per point) counts double: without it every Mac look was 2560
+ *  wide, four times the pixels meant (2026-12-20). */
+export function lookScale(width: number, monitor: { pixelRatio?: number }): number {
+  return Math.min(1, LOOK_MAX_WIDTH / (width * (monitor.pixelRatio ?? 1)));
+}
 /** How long an action is given to repaint before its frame is taken. */
 export const LOOK_SETTLE_MS = 250;
 
@@ -186,7 +194,7 @@ export async function captureLook(
   const front = await frontWindow();
   const monitor = lookMonitor(monitors, front, near, lastFrame(sessionId));
   if (!monitor) throw new Error("No monitor found to capture.");
-  const scale = Math.min(1, LOOK_MAX_WIDTH / monitor.width);
+  const scale = lookScale(monitor.width, monitor);
   // From the desktop app's live stream when it has one: a look every step.
   const shot = await captureScreenSmart({ monitor: monitor.index, format: "jpg", quality: 70, scale, live: true });
   const frame = frameOf(monitor, shot);

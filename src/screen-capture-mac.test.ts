@@ -71,6 +71,16 @@ describe("native monitor output parsers", () => {
     ]);
   });
 
+  it("reads a Retina screen's pixels per point, and leaves 1 unsaid", () => {
+    const output = [
+      "0|Built-in Retina Display|0|0|1408|881|true|2",
+      "1|Studio Display|-2560|-323|2560|1440|false|1",
+    ].join("\n");
+    const [retina, plain] = parseMacMonitorOutput(output);
+    expect(retina.pixelRatio).toBe(2);
+    expect(plain).not.toHaveProperty("pixelRatio");
+  });
+
   it("parses xrandr connected outputs with primary and signed geometry", () => {
     const output = [
       "DP-1 connected 1920x1080-1920+120 (normal left inverted right x axis y axis) 510mm x 290mm",

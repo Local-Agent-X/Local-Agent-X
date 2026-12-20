@@ -61,6 +61,10 @@ describe("watchSpecOf", () => {
     expect(watchSpecOf({ until: "still", still_ms: 10 })).toMatch(/still_ms/);
   });
 
+  it('takes until "none", the default models fill in, as no watch', () => {
+    expect(watchSpecOf({ until: "none", still_ms: 300, x: 0, y: 0, to_x: 0, to_y: 0 })).toBeNull();
+  });
+
   it("takes corners left at zero, as models fill them, for no area", () => {
     expect(watchSpecOf({ until: "still", x: 0, y: 0, to_x: 0, to_y: 0, still_ms: 0 })).toEqual({ until: "still" });
     expect(watchSpecOf({ until: "changes", x: 0, y: 0, to_x: 0, to_y: 0 })).toMatch(/area/);

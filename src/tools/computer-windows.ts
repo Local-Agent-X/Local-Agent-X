@@ -101,9 +101,9 @@ const NO_WINDOW_LIST: ToolResult = {
 };
 
 async function switchTo(win: DesktopWindow): Promise<ToolResult> {
-  return (await bringWindowForward(win))
-    ? { content: `Switched to ${JSON.stringify(win.title)}.` }
-    : { content: `Windows would not bring ${JSON.stringify(win.title)} to the front. Click it on the taskbar instead.`, isError: true };
+  if (await bringWindowForward(win)) return { content: `Switched to ${JSON.stringify(win.title)}.` };
+  const [os, bar] = process.platform === "darwin" ? ["macOS", "Dock"] : ["Windows", "taskbar"];
+  return { content: `${os} would not bring ${JSON.stringify(win.title)} to the front. Click it on the ${bar} instead.`, isError: true };
 }
 
 /** Bring a browser window forward and the tab in it. */
@@ -228,7 +228,7 @@ export const waitTool: ToolDefinition = {
     type: "object",
     properties: {
       ms: { type: "number", description: `Milliseconds to wait (max ${MAX_WAIT_MS})` },
-      until: { type: "string", enum: ["changes", "still"] },
+      until: { type: "string", enum: ["none", "changes", "still"] },
     },
     required: [],
   },

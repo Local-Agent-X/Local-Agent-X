@@ -219,3 +219,21 @@ describe("reading a pass's table", () => {
     expect([...settled].map(([l, ok]) => [l.n, ok])).toEqual([[1, true], [2, false], [3, "unverified"]]);
   });
 });
+
+// A pass that fails ends its run: the next queued pass would meet the same
+// spent rate limit. Before this, each failure started the next pass at once,
+// three at a time, which is how one turn submitted 7,079 passes (2026-12-18).
+describe("a pass that fails", () => {
+  it("ends the run instead of starting the queued passes", async () => {
+    const path = report(4000);
+    expect(await startFigureCheck({ parentOp, sessionId: "s-fail", deliverables: [path], scope: "all" })).toBe(true);
+    expect(passes.submitted).toHaveLength(3);
+    const [first, second, third] = passes.submitted;
+    expect(await figureBatchEnded(first.id, "", "failed")).toBe("pending");
+    expect(passes.submitted).toHaveLength(3);
+    await figureBatchEnded(second.id, "", "cancelled");
+    const outcome = await figureBatchEnded(third.id, verdictFor(third.figures!));
+    expect(passes.submitted).toHaveLength(3);
+    expect(outcome).not.toBe("pending");
+  });
+});

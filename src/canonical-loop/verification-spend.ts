@@ -51,6 +51,7 @@ import { listOpsForSession } from "../ops/session-bridge.js";
 import type { Op } from "../ops/types.js";
 import { awaitFigureCheck, figureCheckStarted, figureCheckUpdate } from "./figure-check-note.js";
 import { filesWithFigures } from "./figure-inventory.js";
+import { _resetVerificationPauseForTests, verificationHeldMs } from "./verification-pause.js";
 
 import { createLogger } from "../logger.js";
 import { OP_TYPE } from "../ops/op-types.js";
@@ -204,12 +205,13 @@ export function hasLiveVerifier(sessionId: string, excludeOpId: string | null): 
  * recorded here; both happen in fire(), so an edit run costs ONE verification
  * however many turns it spans. Unref'd — never holds the process open.
  */
-export function armVerificationDebounce(sessionId: string, parentOp: Op, signatures: Map<string, string>, changed: string[]): void {
+export function armVerificationDebounce(sessionId: string, parentOp: Op, signatures: Map<string, string>, changed: string[], heldMs = 0): void {
 	const prior = DEBOUNCED.get(sessionId);
 	if (prior) clearTimeout(prior.timer);
 	const merged = prior?.changed ?? new Set<string>();
 	for (const path of changed) merged.add(path);
-	const windowMs = debounceMsOverride ?? VERIFICATION_DEBOUNCE_MS;
+	// Held by a rate limit: the window ends when the pause does, never sooner.
+	const windowMs = Math.max(debounceMsOverride ?? VERIFICATION_DEBOUNCE_MS, heldMs);
 	const timer = setTimeout(() => fireVerificationDebounce(sessionId), windowMs);
 	timer.unref?.();
 	DEBOUNCED.set(sessionId, { timer, changed: merged, signatures, parentOp });
@@ -239,6 +241,14 @@ function fireVerificationDebounce(sessionId: string): void {
 		// Re-stat: a file deleted during the quiet period is not verifiable.
 		const deliverables = [...entry.changed].filter((path) => artifactSignature(path) !== null);
 		if (deliverables.length === 0) return;
+		// Paused by a spent rate limit (verification-pause.ts): run once, when
+		// the pause ends, not now and not on every terminal until then. The
+		// fingerprint is not recorded, so nothing is lost.
+		const held = verificationHeldMs();
+		if (held > 0) {
+			armVerificationDebounce(sessionId, entry.parentOp, entry.signatures, deliverables, held);
+			return;
+		}
 		VERIFIED_ARTIFACTS.set(sessionId, entry.signatures);
 		PENDING_VERIFIER_SESSIONS.add(sessionId);
 		// The reply's "checking the figures" note (figure-check-note.ts), and
@@ -269,11 +279,19 @@ export const CHECK_BEFORE_DONE_WAIT_MS = 180_000;
  *
  * "checked": a result landed. "timed-out": the check runs on and lands on the
  * reply's note later. "not-submitted": no verifier could be started.
+ * "paused": a spent rate limit holds every pass; it runs when the limit lifts.
  */
 export async function checkBeforeDone(
 	sessionId: string, parentOp: Op, current: Map<string, string>, delta: string[],
 	opts: { timeoutMs?: number; signal?: AbortSignal; scope?: FigureCheckScope } = {},
-): Promise<"checked" | "timed-out" | "not-submitted" | "no-figures"> {
+): Promise<"checked" | "timed-out" | "not-submitted" | "no-figures" | "paused"> {
+	// Paused by a spent rate limit: the "done" is not held for a check that
+	// cannot run; it runs once when the pause ends (fingerprint not recorded).
+	const held = verificationHeldMs();
+	if (held > 0) {
+		armVerificationDebounce(sessionId, parentOp, current, delta, held);
+		return "paused";
+	}
 	const armed = DEBOUNCED.get(sessionId);
 	const changed = new Set(delta);
 	if (armed) {
@@ -336,4 +354,5 @@ export function _resetVerificationSpendForTests(): void {
 	VERIFIED_ARTIFACTS.clear();
 	PENDING_VERIFIER_SESSIONS.clear();
 	cancelAllVerificationDebounces();
+	_resetVerificationPauseForTests();
 }

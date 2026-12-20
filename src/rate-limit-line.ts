@@ -119,6 +119,16 @@ export function chatCoolDownLeftMs(sessionId: string, now = Date.now()): number 
   return line.until - now;
 }
 
+/**
+ * How long until `model` takes calls again, without taking a place in line;
+ * 0 when it is not refusing. For work that would rather not start at all
+ * than queue (canonical-loop/verification-pause.ts).
+ */
+export function rateLimitCoolDownLeftMs(model: string | undefined, now = Date.now()): number {
+  const line = model ? lines.get(model) : undefined;
+  return line && line.until > now ? line.until - now : 0;
+}
+
 /** The cool-down is over and every place given out has come. */
 function expired(line: Line, now: number): boolean {
   return line.until <= now && line.nextPlace <= now;

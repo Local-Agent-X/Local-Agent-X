@@ -227,7 +227,7 @@ function outcomeOf(run: Run): FigureCheckOutcome {
  * caller handles it as a single pass); "pending": other passes are still
  * running or queued; otherwise the run's outcome.
  */
-export async function figureBatchEnded(opId: string, summary: string): Promise<FigureCheckOutcome | "pending" | "not-a-run"> {
+export async function figureBatchEnded(opId: string, summary: string, ended: "succeeded" | "failed" | "cancelled" = "succeeded"): Promise<FigureCheckOutcome | "pending" | "not-a-run"> {
   const run = RUN_OF_OP.get(opId);
   if (!run) return "not-a-run";
   RUN_OF_OP.delete(opId);
@@ -238,7 +238,14 @@ export async function figureBatchEnded(opId: string, summary: string): Promise<F
     const counts = batch.listed.length ? recordPass(batch, summary) : unlistedCounts(report);
     run.ended.push({ opId, summary, verdict: report.verdict, batch, ...counts });
   }
-  while (run.live.size < PASSES_AT_ONCE && run.queue.length > 0) await launch(run);
+  // A pass that failed or was stopped ends the run: the next one would meet
+  // the same provider, limit or deadline. Starting it anyway is how one turn
+  // submitted 7,079 passes into a spent rate limit (verification-pause.ts).
+  // What the ended passes settled stays; the note says how much was covered.
+  if (ended !== "succeeded") run.queue.length = 0;
+  while (run.live.size < PASSES_AT_ONCE && run.queue.length > 0) {
+    if (!(await launch(run))) { run.queue.length = 0; break; }
+  }
   if (run.live.size > 0) return "pending";
   return outcomeOf(run);
 }

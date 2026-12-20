@@ -27,6 +27,8 @@ import { resolveTerminalOpStatus } from "./checkpoint-stop.js";
 import { extractFinalAssistantText, verificationReport } from "./session-bridge-extractors.js";
 import { attemptDeliverableCorrection, correctedCount, correctionContextOf } from "./verification-correct.js";
 import { figureBatchEnded, type FigureCheckOutcome } from "./figure-check-run.js";
+import { noteVerifyPassFailed } from "./verification-pause.js";
+import { readOp } from "../ops/op-store.js";
 import { followCorrection } from "./figure-check-ledger.js";
 import type { CanonicalEvent } from "./types.js";
 
@@ -48,9 +50,11 @@ export function recordVerificationEvent(event: CanonicalEvent, core: boolean, se
   const summary = to === "succeeded" ? extractFinalAssistantText(event.opId) : "";
   const verdict = verificationReport(summary).verdict;
   logger.info(`verification pass ${event.opId} ended ${to}${verdict ? ` (${verdict})` : ""}`);
+  // Failed on a spent rate limit: every pass waits for the reset.
+  if (to === "failed") noteVerifyPassFailed(readOp(event.opId)?.model);
   // A pass of a run of several (figure-check-run.ts) waits for the others;
   // the run's outcome is settled once, when the last one ends.
-  void figureBatchEnded(event.opId, summary).then((ended) => {
+  void figureBatchEnded(event.opId, summary, to).then((ended) => {
     if (ended === "pending") return;
     settleFigureCheck(sessionId, task, ended === "not-a-run" ? singlePass(event.opId, summary) : ended);
   }).catch((e) => {

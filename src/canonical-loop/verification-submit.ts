@@ -55,6 +55,7 @@ import { buildVerificationBrief } from "./verification-brief.js";
 import { VERIFICATION_OP_TYPE, type VerificationSubmitInput } from "./verification-spend.js";
 import { armWorkerOpDeadline, configureWorkerOpRuntime } from "./worker-op-runtime.js";
 import { canonicalLoopEntry } from "./index.js";
+import { takeVerifyPass, verificationHeldMs } from "./verification-pause.js";
 
 import { createLogger } from "../logger.js";
 const logger = createLogger("canonical-loop.verification-submit");
@@ -202,10 +203,16 @@ export function armVerificationDeadline(opId: string, ms: number): void {
  */
 export async function submitVerificationOp(input: VerificationSubmitInput, beforeStart?: (opId: string) => void): Promise<boolean> {
 	try {
+		// Paused by a rate limit, or this turn has started its most passes
+		// (verification-pause.ts): a pass started now could only fail.
+		if (verificationHeldMs() > 0) return false;
+		if (!takeVerifyPass(input.parentOp.id)) return false;
 		const op = await buildVerificationOp(input);
 		// Runtime before visibility (agent-runner/run.ts posture): a failed
 		// credential/endpoint/surface must not leave a ghost operation.
 		await configureVerificationRuntime(op, verificationRuntimeSessionId(op.id));
+		// The resolved model is refusing: pause instead of starting into it.
+		if (verificationHeldMs(op.model) > 0) return false;
 		TARGETS.set(op.id, { deliverables: [...input.deliverables], parentOp: input.parentOp });
 		beforeStart?.(op.id);
 		canonicalLoopEntry(op, { sessionId: input.sessionId, confirmRunning: false });

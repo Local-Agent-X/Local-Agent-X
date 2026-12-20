@@ -19,6 +19,7 @@ const RESULT_TEXT: Record<string, string> = {
   "no-figures": "Those files hold no figures (amounts, percentages, measurements) to check against a source, so nothing was checked.",
   busy: "A figures check is already running in this chat. Its result lands on the reply's note; try again once it has.",
   "not-submitted": "The check could not start (no model was available to run it). Tell the user the figures were not checked.",
+  paused: "The model provider's rate limit is spent, so the check could not start now. It runs on its own once the limit lifts; tell the user the figures are not checked yet.",
 };
 
 export const figuresCheckTool: ToolDefinition = {

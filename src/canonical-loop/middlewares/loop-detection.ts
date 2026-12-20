@@ -39,6 +39,7 @@ import {
 import { createKnownResultState, noteKnownResultRepeats, type KnownResultState } from "../../agent-guards/known-result-repeat.js";
 import { isCommittingTool, isLedgerTool } from "../../committing-tool-check.js";
 import { hasCapability } from "../../tool-registry.js";
+import { noteTurnForRepeatBrake } from "../worker-budget.js";
 
 const KNOWN_RESULT_KEY = "known-result-repeat";
 /** The nudge's reason when a read-only call returned what it returned before. */
@@ -181,6 +182,9 @@ export const loopDetectionMiddleware: CanonicalMiddleware = {
       ? { kind: "nudge", message: known, reason: KNOWN_RESULT_REASON }
       : { kind: "continue" };
     if (ctx.op.lane === "interactive") return knownNudge;
+    // The worker's repeat brake (worker-budget.ts) reads this turn at the
+    // worker's per-turn stop.
+    noteTurnForRepeatBrake(ctx.op.id, toLoopCalls(ctx.toolCalls), ctx.toolResults);
     const ceiling = ceilingFor(ctx);
     notePivotEvidence(ceiling, observation.novel);
     if (observation.pendingPivot && ceiling.lastPivotTurn !== ctx.turnIdx) {

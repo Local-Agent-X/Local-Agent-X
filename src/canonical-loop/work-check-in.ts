@@ -32,6 +32,7 @@
  */
 import { getMiddlewareState } from "./middlewares/state.js";
 import { evaluateTokenCeiling, type CheckpointStopDecision } from "./checkpoint-stop.js";
+import { evaluateRepeatBrake, evaluateTurnBackstop } from "./worker-budget.js";
 import type { Op } from "../ops/types.js";
 import { toolsTagged } from "../tool-registry.js";
 
@@ -102,9 +103,13 @@ export async function evaluateWorkCheckIn(
   };
 }
 
-/** The worker's per-turn stops, in order: the op's token ceiling, then the
- *  check-in. One call so the worker's turn loop keeps one seam. */
+/** The worker's per-turn stops, in order: the op's token ceiling, the
+ *  repeat brake and the turn backstop (worker-budget.ts), then the check-in.
+ *  One call so the worker's turn loop keeps one seam. */
 export async function evaluatePerTurnStop(op: Op, completedTurns: number): Promise<CheckpointStopDecision> {
-  const ceiling = evaluateTokenCeiling(op);
-  return ceiling.stop ? ceiling : evaluateWorkCheckIn(op, completedTurns);
+  for (const decide of [() => evaluateTokenCeiling(op), () => evaluateRepeatBrake(op), () => evaluateTurnBackstop(op, completedTurns)]) {
+    const decision = decide();
+    if (decision.stop) return decision;
+  }
+  return evaluateWorkCheckIn(op, completedTurns);
 }

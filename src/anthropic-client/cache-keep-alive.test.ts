@@ -5,10 +5,14 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const tracked = vi.hoisted(() => [] as unknown[][]);
+// settings.json stands in for every file the prompt is built from.
+const settingsFile = vi.hoisted(() => `${process.env.TEMP ?? process.env.TMPDIR ?? "/tmp"}/keep-alive-settings-${process.pid}.json`);
+vi.mock("../settings.js", async (importOriginal) => ({ ...(await importOriginal<typeof import("../settings.js")>()), settingsPath: () => settingsFile }));
 vi.mock("../cost-tracker.js", () => ({ trackUsage: (...args: unknown[]) => { tracked.push(args); } }));
 vi.mock("../providers/usage-windows.js", () => ({ recordProviderUsage: () => {} }));
 vi.mock("../auth/anthropic.js", () => ({ getAnthropicDirectToken: async () => "fresh-token" }));
 
+import { rmSync, writeFileSync } from "node:fs";
 import { streamViaAPI } from "./stream-api.js";
 import {
   _pendingKeepAlive, _resetKeepAliveForTests, armKeepAlive, CACHE_TTL_MS, FIRE_AT_FRACTION, holdKeepAlive,
@@ -28,6 +32,7 @@ function target(over: Partial<KeepAliveTarget> = {}): KeepAliveTarget {
 const fireAt = (ttl: number) => ttl * FIRE_AT_FRACTION;
 
 beforeEach(() => {
+  writeFileSync(settingsFile, "{}");
   vi.useFakeTimers();
   sent.length = 0;
   tracked.length = 0;
@@ -38,6 +43,7 @@ beforeEach(() => {
   }));
 });
 afterEach(() => {
+  rmSync(settingsFile, { force: true });
   _resetKeepAliveForTests();
   vi.useRealTimers();
   vi.unstubAllGlobals();
@@ -106,6 +112,35 @@ describe("armKeepAlive", () => {
     armKeepAlive(target({ sessionId: "chat-2", body: { ...BODY, tool_choice: { type: "any" } } }));
     await vi.advanceTimersByTimeAsync(CACHE_TTL_MS["1h"]);
     expect(sent).toHaveLength(0);
+  });
+});
+
+// A keep-alive warms the prefix the chat's next message will send; when that
+// prompt is no longer the one cached, every keep-alive is paid for nothing.
+describe("the prompt before the conversation", () => {
+  it("is warmed on a chat whose requests keep the same head", async () => {
+    armKeepAlive(target());
+    armKeepAlive(target({ body: { ...BODY, messages: [...BODY.messages, { role: "assistant", content: "yo" }] } }));
+    await vi.advanceTimersByTimeAsync(fireAt(CACHE_TTL_MS["5m"]));
+    expect(sent).toHaveLength(1);
+  });
+
+  it("is not warmed when the head changed between the chat's last two requests", async () => {
+    armKeepAlive(target({ body: { ...BODY, system: [{ type: "text", text: "memory: A" }] } }));
+    armKeepAlive(target({ body: { ...BODY, system: [{ type: "text", text: "memory: B" }] } }));
+    await vi.advanceTimersByTimeAsync(CACHE_TTL_MS["1h"]);
+    expect(sent).toHaveLength(0);
+    expect(_pendingKeepAlive("chat-1")).toBeUndefined();
+  });
+
+  it("is not warmed once a file it is built from changed since the last request", async () => {
+    const { utimesSync } = await import("node:fs");
+    armKeepAlive(target());
+    writeFileSync(settingsFile, JSON.stringify({ model: "claude-sonnet-5-5" }));
+    utimesSync(settingsFile, new Date(), new Date(Date.now() + 5_000));
+    await vi.advanceTimersByTimeAsync(CACHE_TTL_MS["1h"]);
+    expect(sent).toHaveLength(0);
+    expect(tracked).toHaveLength(0);
   });
 });
 

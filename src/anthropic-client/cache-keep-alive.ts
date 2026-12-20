@@ -20,7 +20,15 @@
 //   - the first keep-alive that comes back mostly WRITTEN instead of read means
 //     the entry was already gone or the prefix differs: warming stops for that
 //     chat for the rest of the process instead of paying a rewrite each pause;
-//   - a real request for the chat holds the timer (holdKeepAlive).
+//   - a real request for the chat holds the timer (holdKeepAlive);
+//   - none when the prompt in front of the conversation is not the one the
+//     next message will send (prefix-inputs.ts): what that request carries
+//     besides the messages (system prompt, tools, model, settings) changed
+//     between the chat's last two requests, or the files it is built from
+//     (config/system-prompt.md, config/agent-rules.md, settings) changed
+//     since the last one. Warming a prefix the next request does not use buys
+//     nothing; the check errs toward skipping, which costs at most the
+//     rewrite there would have been without a keep-alive.
 // Every keep-alive is written to the cost ledger like any other request.
 
 import { API_BASE } from "./request.js";
@@ -30,6 +38,7 @@ import { recordProviderUsage } from "../providers/usage-windows.js";
 import { createLogger } from "../logger.js";
 import type { StreamOptions } from "./types.js";
 import { isPrivateSession } from "../session/private-session.js";
+import { noteRequestHead, prefixInputsStamp, _resetPrefixInputsForTests } from "./prefix-inputs.js";
 
 const logger = createLogger("anthropic-client.cache-keep-alive");
 
@@ -61,7 +70,7 @@ export interface KeepAliveTarget {
   cachedTokens: number;
 }
 
-interface Pending { target: KeepAliveTarget; body: Record<string, unknown>; left: number; timer: NodeJS.Timeout }
+interface Pending { target: KeepAliveTarget; body: Record<string, unknown>; left: number; timer: NodeJS.Timeout; inputs: string }
 
 const pending = new Map<string, Pending>();
 const missed = new Set<string>();
@@ -115,10 +124,15 @@ export function holdKeepAlive(sessionId: string): void {
 /** Warm this chat's cache until the next real request, within the bounds above. */
 export function armKeepAlive(target: KeepAliveTarget): void {
   holdKeepAlive(target.sessionId);
+  const headChanged = noteRequestHead(target.sessionId, target.body);
   if (missed.has(target.sessionId) || target.cachedTokens < MIN_WARM_PREFIX_TOKENS) return;
+  if (headChanged) {
+    logger.info(`[cache-keep-alive] ${target.sessionId}: not warming, the prompt before the conversation changed between its last two requests`);
+    return;
+  }
   const body = keepAliveBody(target.body);
   if (!body) return;
-  schedule({ target, body, left: KEEP_ALIVES_PER_PAUSE, timer: undefined as unknown as NodeJS.Timeout }, target.startedAt);
+  schedule({ target, body, left: KEEP_ALIVES_PER_PAUSE, timer: undefined as unknown as NodeJS.Timeout, inputs: prefixInputsStamp() }, target.startedAt);
 }
 
 function schedule(p: Pending, lastStart: number): void {
@@ -140,6 +154,7 @@ async function fire(p: Pending): Promise<void> {
   const { sessionId } = p.target;
   if (pending.get(sessionId) !== p) return;
   if (isPrivateSession(sessionId)) return stop(p, "the chat is private");
+  if (prefixInputsStamp() !== p.inputs) return stop(p, "the files the prompt is built from changed since the last request");
   p.left -= 1;
   const startedAt = Date.now();
   try {
@@ -186,4 +201,5 @@ export function _resetKeepAliveForTests(): void {
   for (const p of pending.values()) clearTimeout(p.timer);
   pending.clear();
   missed.clear();
+  _resetPrefixInputsForTests();
 }

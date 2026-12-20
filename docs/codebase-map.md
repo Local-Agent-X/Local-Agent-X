@@ -13,7 +13,7 @@ code lines (comments and blank lines are free; tiers, not raw counts, so trivial
 *Oversized*: non-test files over 350 code lines and functions (`file#function`) over 100 of
 their own — the source-hygiene caps; each is held at its size in `.code-size-ratchet`.
 
-**Totals:** 85 top-level dirs · 85 live · 0 with no live importer · 2603 non-test source files · 49 oversized · 316 nearing the size cap.
+**Totals:** 85 top-level dirs · 85 live · 0 with no live importer · 2604 non-test source files · 49 oversized · 316 nearing the size cap.
 
 ## Live directories (by how wired-in they are)
 
@@ -61,7 +61,7 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/cognition/` | 18 | 34 | XL |  |
 | `src/mcp-client/` | 17 | 32 | XL | 1 |
 | `src/routes/` | 17 | 139 | XL | 12 |
-| `src/anthropic-client/` | 16 | 26 | L | 1 |
+| `src/anthropic-client/` | 16 | 27 | L | 1 |
 | `src/app-renderer/` | 16 | 7 | M | 1 |
 | `src/auto-build/` | 15 | 112 | XL |  |
 | `src/agent-loop/` | 14 | 1 | S |  |

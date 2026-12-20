@@ -45,9 +45,13 @@ async function saveSettings() {
   const maxIter = parseInt(document.getElementById('cfg-maxiter')?.value || '160', 10);
   const maxSub = parseInt(document.getElementById('cfg-maxsubagents')?.value || '5', 10);
   const compactAt = parseInt(document.getElementById('cfg-compact-at')?.value || '90', 10);
+  // A value the agent set that is not one of the choices reads as '' here; it
+  // saves back as the default rather than failing the whole save.
+  const compactAtTokensRead = parseInt(document.getElementById('cfg-compact-at-tokens')?.value ?? '400000', 10);
+  const compactAtTokens = Number.isNaN(compactAtTokensRead) ? 400000 : compactAtTokensRead;
   const embProvider = document.getElementById('cfg-emb-provider')?.value || 'ollama';
   const embModel = document.getElementById('cfg-emb-model')?.value || '';
-  const settingsPayload = { provider: s.provider, model: s.model, temperature: s.temperature, maxIterations: maxIter, maxSubAgents: maxSub, requestTimeLimitMinutes: readRequestTimeLimitMinutes(), compactAtPercent: Math.min(95, Math.max(50, compactAt || 90)), embeddingProvider: embProvider === 'none' ? undefined : embProvider, embeddingModel: embModel || undefined };
+  const settingsPayload = { provider: s.provider, model: s.model, temperature: s.temperature, maxIterations: maxIter, maxSubAgents: maxSub, requestTimeLimitMinutes: readRequestTimeLimitMinutes(), compactAtPercent: Math.min(95, Math.max(50, compactAt || 90)), compactAtTokens, embeddingProvider: embProvider === 'none' ? undefined : embProvider, embeddingModel: embModel || undefined };
   if (s.port) settingsPayload.port = s.port;
   // Workspace save location. Like port, it persists to config.json and takes
   // effect on restart — the migration of existing files runs at next boot,
@@ -124,6 +128,7 @@ async function loadSettings() {
     set('cfg-maxiter', s.maxIterations); set('cfg-maxsubagents', s.maxSubAgents);
     showRequestTimeLimit(s.requestTimeLimitMinutes);
     set('cfg-compact-at', s.compactAtPercent ?? 90);
+    set('cfg-compact-at-tokens', String(s.compactAtTokens ?? 400000));
     // Store saved model and trigger provider change to populate dropdown
     const modelInput = document.getElementById('cfg-model');
     if (modelInput && s.model) modelInput.dataset.saved = s.model;

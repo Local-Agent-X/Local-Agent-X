@@ -29,6 +29,43 @@ async function compactChat() {
   try { await run; } finally { if (window.__laxCompacting === run) window.__laxCompacting = null; }
 }
 
+/** Start a new chat that begins with a summary of this one (the long chat
+ *  stays as it is). The server writes the summary into the new chat before
+ *  it is shown, so its first message already carries it. */
+async function continueInNewChat() {
+  if (!activeChat || window.__laxCompacting) return;
+  if (typeof ChatStreamStore !== 'undefined' && ChatStreamStore.isStreaming(activeChat.id)) return;
+  const from = activeChat;
+  const newId = 'chat-' + uid();
+  const bar = document.getElementById('context-bar');
+  if (bar) bar.innerHTML = '<span class="ctx-dot yellow"></span><span class="ctx-text">Summarizing this chat for a new one...</span>';
+  let data = null;
+  try {
+    const res = await apiFetch('/api/compact/continue', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ sessionId: from.id, newSessionId: newId }),
+    });
+    data = await res.json();
+  } catch (e) { data = { ok: false, reason: String(e && e.message || e) }; }
+  if (!data || !data.ok) {
+    if (bar) bar.innerHTML = `<span class="ctx-dot yellow"></span><span class="ctx-text">${esc((data && (data.reason || data.error)) || 'Could not start a new chat')}</span>`;
+    return;
+  }
+  newChat(from.projectId, from.mode, newId);
+  activeChat.title = (from.title || 'Chat') + ' (continued)';
+  activeChat.continuedFrom = from.id;
+  try { window.activeChat = activeChat; } catch {}
+  saveChats(); renderSidebar();
+  const el = document.getElementById('messages');
+  if (el) {
+    const marker = document.createElement('div');
+    marker.style.cssText = 'text-align:center;padding:12px;font-family:var(--mono);font-size:.7rem;color:var(--accent);border-top:1px dashed var(--border);border-bottom:1px dashed var(--border);margin:12px 0';
+    marker.textContent = `— continued from "${from.title || 'an earlier chat'}": its ${data.carried} messages are summarized for the agent —`;
+    el.appendChild(marker);
+  }
+}
+
 async function compactActiveChat() {
   console.log('[compact] Starting compact for', activeChat.id, 'with', activeChat.messages.length, 'frontend messages');
 

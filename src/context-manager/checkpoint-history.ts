@@ -116,11 +116,14 @@ export async function checkpointedHistory(
   messages: ChatCompletionMessageParam[],
   session: Pick<Session, "compactionCheckpoint">,
   modelWindowTokens: number,
-  opts: { windowIsGuess?: boolean } = {},
+  opts: { windowIsGuess?: boolean; overheadTokens?: number } = {},
 ): Promise<CheckpointedHistory> {
   const existing = session.compactionCheckpoint;
   const applied = applyCheckpoint(messages, existing, modelWindowTokens);
-  const budget = Math.floor(modelWindowTokens * conversationBudgetShare());
+  // The request carries the system prompt and tool schemas besides the
+  // conversation (overheadTokens, when the session has measured them), so the
+  // conversation's budget is the fold line less that.
+  const budget = Math.floor(modelWindowTokens * conversationBudgetShare(modelWindowTokens)) - (opts.overheadTokens ?? 0);
   if (budget <= 0 || totalTokens(applied) <= budget) return { messages: applied };
 
   // Over budget. Re-cut only if the tail has actually grown since the last cut;

@@ -8,7 +8,7 @@
  */
 import { z } from "zod";
 import { MIN_MAX_ITERATIONS, REQUEST_TIME_LIMIT_MAX_MINUTES } from "./types.js";
-import { COMPACT_AT_RANGE, DEFAULT_COMPACT_AT } from "./context-manager/compact-at-range.js";
+import { COMPACT_AT_RANGE, COMPACT_AT_TOKENS_RANGE, DEFAULT_COMPACT_AT, DEFAULT_COMPACT_AT_TOKENS } from "./context-manager/compact-at-range.js";
 import type { FlippableSetting } from "./settings-schema.js";
 
 const TOOL_POLICY = "Settings → Security → Tool Policy";
@@ -85,6 +85,14 @@ export const CONTROL_SETTINGS: ReadonlyArray<FlippableSetting> = [
     runtime: false,
     broadcast: true,
     description: `Compact at this % of the model's measured context window (${COMPACT_AT_RANGE.min}-${COMPACT_AT_RANGE.max}, default ${DEFAULT_COMPACT_AT}). Between messages the conversation is folded 15 points earlier, so a turn starts with room`,
+  },
+  {
+    field: "compactAtTokens",
+    owner: "agent",
+    validate: z.union([z.literal(0), z.number().int().min(COMPACT_AT_TOKENS_RANGE.min).max(COMPACT_AT_TOKENS_RANGE.max)]),
+    runtime: false,
+    broadcast: true,
+    description: `Compact once a conversation reaches this many tokens, on every model, or at "Compact at" % of the window if that comes first (default ${DEFAULT_COMPACT_AT_TOKENS}; ${COMPACT_AT_TOKENS_RANGE.min}-${COMPACT_AT_TOKENS_RANGE.max}; 0 = the percentage alone). Between messages the conversation is folded at three quarters of it`,
   },
   {
     field: "maxSubAgents",

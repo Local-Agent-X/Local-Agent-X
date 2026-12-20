@@ -46,6 +46,11 @@ export const CompactSchema = z.object({
   sessionId: z.string().regex(/^[a-zA-Z0-9_-]{1,64}$/).optional().default("default"),
 });
 
+export const ContinueInNewChatSchema = z.object({
+  sessionId: z.string().regex(/^[a-zA-Z0-9_-]{1,64}$/),
+  newSessionId: z.string().regex(/^[a-zA-Z0-9_-]{1,64}$/),
+});
+
 // ── Agents ──
 
 export const AgentTemplateSchema = z.object({

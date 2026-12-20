@@ -61,8 +61,9 @@ export function contextStatusForTokens(
   let shouldCompact = false;
   let forceCompact = false;
 
-  // The bands come from the user's "Compact at" (compaction-policy.ts).
-  const { warningAt, compactAt, criticalAt } = compactionTriggers();
+  // The bands come from the user's "Compact at", in tokens and in percent,
+  // for this window (compaction-policy.ts).
+  const { warningAt, compactAt, criticalAt } = compactionTriggers(maxTokens);
 
   if (percentage >= criticalAt) {
     level = "critical";

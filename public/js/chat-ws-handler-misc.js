@@ -111,6 +111,10 @@ function handleSettingsChanged(msg) {
     const el = document.getElementById('cfg-compact-at');
     if (el && typeof msg.settings.compactAtPercent === 'number') el.value = msg.settings.compactAtPercent;
   }
+  if ('compactAtTokens' in msg.settings) {
+    const el = document.getElementById('cfg-compact-at-tokens');
+    if (el && typeof msg.settings.compactAtTokens === 'number') el.value = String(msg.settings.compactAtTokens);
+  }
   if ('browserMode' in msg.settings && typeof renderBrowserMode === 'function') {
     renderBrowserMode(msg.settings.browserMode);
   }

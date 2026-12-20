@@ -1,0 +1,48 @@
+import type { IncomingMessage, ServerResponse } from "node:http";
+
+import { summarizeOldMessages } from "../../context-manager/compaction.js";
+import { ContinueInNewChatSchema, validateBody } from "../../route-schemas.js";
+import type { ServerContext } from "../../server-context.js";
+import { jsonResponse, safeParseBody } from "../../server-utils.js";
+import { hasActiveTurn } from "../../session/turn-lock.js";
+
+/**
+ * POST /api/compact/continue — carry a long chat into a new one as a summary.
+ *
+ * Every message re-sends the whole conversation, so a chat past a few hundred
+ * thousand tokens costs that much on each message and answers worse. Compact
+ * keeps the chat and shortens it; this starts the new chat the browser just
+ * made (`newSessionId`) with a summary of the old one as its leading `system`
+ * row, the same shape /api/compact persists, and leaves the old chat as it was.
+ */
+export async function handleContinueInNewChatRoute(
+  method: string,
+  url: URL,
+  req: IncomingMessage,
+  res: ServerResponse,
+  ctx: ServerContext,
+): Promise<boolean> {
+  if (!(method === "POST" && url.pathname === "/api/compact/continue")) return false;
+  const json = (status: number, data: unknown) => jsonResponse(res, status, data, req);
+  const parsed = validateBody(await safeParseBody(req), ContinueInNewChatSchema);
+  if (!parsed.success) { json(400, { error: parsed.error }); return true; }
+  const { sessionId, newSessionId } = parsed.data;
+  if (sessionId === newSessionId) { json(400, { error: "the new chat must be a different chat" }); return true; }
+  await ctx.flushSession(sessionId);
+  if (hasActiveTurn(sessionId)) { json(200, { ok: false, reason: "A turn is running. Continue in a new chat when it finishes." }); return true; }
+  const from = ctx.getOrCreateSession(sessionId);
+  if (from.messages.length < 2) { json(200, { ok: false, reason: "Nothing to carry over yet." }); return true; }
+  const target = ctx.getOrCreateSession(newSessionId);
+  if (target.messages.length > 0) { json(200, { ok: false, reason: "The new chat already has messages." }); return true; }
+
+  const summary = await summarizeOldMessages(from.messages);
+  if (!summary) { json(200, { ok: false, reason: "The summary could not be written (the model did not answer). Try again, or use Compact." }); return true; }
+  target.messages = [{
+    role: "system",
+    content: `[CONTINUED FROM AN EARLIER CHAT — its ${from.messages.length} messages, summarized]\n${summary}\n[END OF SUMMARY — the conversation continues here]`,
+  }];
+  target.updatedAt = Date.now();
+  ctx.sessionStore.save(target);
+  json(200, { ok: true, carried: from.messages.length, summaryChars: summary.length });
+  return true;
+}

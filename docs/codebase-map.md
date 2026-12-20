@@ -13,7 +13,7 @@ code lines (comments and blank lines are free; tiers, not raw counts, so trivial
 *Oversized*: non-test files over 350 code lines and functions (`file#function`) over 100 of
 their own — the source-hygiene caps; each is held at its size in `.code-size-ratchet`.
 
-**Totals:** 85 top-level dirs · 85 live · 0 with no live importer · 2601 non-test source files · 49 oversized · 316 nearing the size cap.
+**Totals:** 85 top-level dirs · 85 live · 0 with no live importer · 2602 non-test source files · 49 oversized · 316 nearing the size cap.
 
 ## Live directories (by how wired-in they are)
 
@@ -22,10 +22,10 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/ops/` | 241 | 37 | XL | 1 |
 | `src/security/` | 209 | 72 | XL | 2 |
 | `src/tools/` | 200 | 303 | XL | 5 |
-| `src/session/` | 176 | 22 | L |  |
+| `src/session/` | 177 | 22 | L |  |
 | `src/tool-execution/` | 147 | 99 | XL | 2 |
+| `src/canonical-loop/` | 111 | 336 | XL | 6 |
 | `src/workspace/` | 111 | 4 | M |  |
-| `src/canonical-loop/` | 110 | 336 | XL | 6 |
 | `src/util/` | 103 | 5 | S |  |
 | `src/providers/` | 97 | 31 | L | 1 |
 | `src/memory/` | 79 | 169 | XL | 1 |
@@ -42,7 +42,7 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/autonomy/` | 37 | 7 | M |  |
 | `src/inbox/` | 37 | 9 | M |  |
 | `src/broker-transport/` | 35 | 56 | XL | 1 |
-| `src/context-manager/` | 33 | 19 | M |  |
+| `src/context-manager/` | 34 | 19 | M |  |
 | `src/agent-request/` | 31 | 20 | L | 1 |
 | `src/classifiers/` | 31 | 19 | L |  |
 | `src/context/` | 31 | 12 | M |  |
@@ -60,7 +60,7 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/self-edit/` | 19 | 21 | L | 1 |
 | `src/cognition/` | 18 | 34 | XL |  |
 | `src/mcp-client/` | 17 | 32 | XL | 1 |
-| `src/routes/` | 17 | 138 | XL | 12 |
+| `src/routes/` | 17 | 139 | XL | 12 |
 | `src/anthropic-client/` | 16 | 26 | L | 1 |
 | `src/app-renderer/` | 16 | 7 | M | 1 |
 | `src/auto-build/` | 15 | 112 | XL |  |
@@ -378,6 +378,7 @@ job. Comments are free: never cut them to fit.
 - `src/memory/index-core.ts` — 300+ code lines (cap 350)
 - `src/ota-update.ts` — 300+ code lines (cap 350)
 - `src/screen-capture.ts` — 300+ code lines (cap 350)
+- `src/settings-schema.controls.ts` — 300+ code lines (cap 350)
 - `src/tool-execution/sensitive-read-taint.ts` — 300+ code lines (cap 350)
 - `src/voice/voice-session/turn-runner.ts` — 300+ code lines (cap 350)
 - `src/auth/storage.ts` — 290+ code lines (cap 350)
@@ -390,7 +391,6 @@ job. Comments are free: never cut them to fit.
 - `src/ops/operation-requirements.ts` — 290+ code lines (cap 350)
 - `src/protocols/skills-install.ts` — 290+ code lines (cap 350)
 - `src/rbac.ts` — 290+ code lines (cap 350)
-- `src/settings-schema.controls.ts` — 290+ code lines (cap 350)
 - `src/tools/http-request.ts` — 290+ code lines (cap 350)
 - `src/tools/mac-accessibility.ts` — 290+ code lines (cap 350)
 - `src/tools/process-session.ts` — 290+ code lines (cap 350)

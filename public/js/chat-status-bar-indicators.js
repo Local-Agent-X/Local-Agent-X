@@ -47,11 +47,15 @@ function updateContextBar(event) {
 
   bar.style.display = 'block';
 
-  // Color based on level
+  // Color by the server's level: it knows where this chat compacts (the
+  // token line binds on a large window long before its percentage does).
   let color = 'var(--accent)';      // green
-  if (data.percentage >= 95) color = 'var(--danger)';
-  else if (data.percentage >= 85) color = 'var(--warn)';
-  else if (data.percentage >= 70) color = '#88aaff';
+  if (data.level === 'critical' || data.level === 'emergency') color = 'var(--danger)';
+  else if (data.level === 'compact') color = 'var(--warn)';
+  else if (data.level === 'warning') color = '#88aaff';
+  // Past the warning line every message re-sends this much: say so, and offer
+  // a fresh chat that starts from a summary (POST /api/compact/continue).
+  const expensive = !data.stale && data.level && data.level !== 'ok';
 
   const compactedNote = data.compacted ? ' <span style="color:var(--accent)">(compacted)</span>' : '';
   const tokensK = (data.usedTokens / 1000).toFixed(0);
@@ -72,7 +76,9 @@ function updateContextBar(event) {
       <button type="button" class="ctx-reading" onclick="window.laxOverview && window.laxOverview.showContext()" title="What the context is spent on" style="color:${color};white-space:nowrap">${reading}${compactedNote}</button>
       <span style="color:var(--muted);white-space:nowrap">${data.stale ? '?' : tokensK}K / ${maxK}K</span>
       <button class="ctx-action" onclick="compactChat()" ${turnRunning ? 'disabled' : ''} title="${turnRunning ? 'Compact is available when the current turn finishes' : 'Summarize the older part of this conversation now, to free context'}" aria-label="Compact context now">Compact</button>
+      ${expensive ? `<button class="ctx-action" onclick="continueInNewChat()" ${turnRunning ? 'disabled' : ''} title="Each message in this chat re-sends about ${tokensK}K tokens. Start a new chat that begins with a summary of this one; this chat stays as it is." aria-label="Continue in a new chat with a summary">New chat with summary</button>` : ''}
     </div>
+    ${expensive ? `<div class="ctx-cost-note" style="font-family:var(--mono);font-size:.66rem;color:var(--muted);margin-top:4px">This chat is long: each message re-sends about ${tokensK}K tokens. A new chat with a summary costs far less per message.</div>` : ''}
   `;
 }
 

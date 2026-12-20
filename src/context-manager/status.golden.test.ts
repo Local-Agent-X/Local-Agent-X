@@ -76,7 +76,8 @@ describe("golden: default bands (75 warn / 90 compact / 95 critical)", () => {
 		expect(at("gpt-5.4-mini", 244_800)).toMatchObject({ percentage: 90, level: "compact", shouldCompact: true });
 	});
 
-	it("a non-Codex, non-Anthropic model (grok) reads the same bands", () => {
+	it("a non-Codex, non-Anthropic model (grok) reads the same bands, the token line off", () => {
+		saveSettings({ compactAtTokens: 0 });
 		expect(at("grok-4.3", 900_000)).toMatchObject({ percentage: 90, level: "compact", shouldCompact: true });
 	});
 

@@ -21,7 +21,7 @@ import { sanitizeHistory } from "../../providers/sanitize.js";
 import { settleLocalModelWindow } from "../../local-runtimes/window-settle.js";
 
 export async function turnHistory(
-  input: Pick<AgentRequestInput, "sessionMessages" | "maxHistory" | "compactionCheckpoint">,
+  input: Pick<AgentRequestInput, "sessionMessages" | "maxHistory" | "compactionCheckpoint"> & { sessionId?: string },
   resolved: { provider: string; model: string },
 ): Promise<CheckpointedHistory> {
   const sanitized = sanitizeHistory(input.sessionMessages);
@@ -29,10 +29,17 @@ export async function turnHistory(
   if (input.maxHistory) return { messages: sanitized.slice(-input.maxHistory) };
   if (resolved.provider === "local") await settleLocalModelWindow(resolved.model);
   const { provenance } = resolveContextWindow(resolved.model);
+  // The system prompt and tools this session's requests were measured to
+  // carry (Anthropic sessions; none measured yet → 0). Imported on use: the
+  // module pulls in the turn loop.
+  const { getSessionBaselineTokens } = await import("../../canonical-loop/index.js");
   return checkpointedHistory(
     sanitized,
     { compactionCheckpoint: input.compactionCheckpoint },
     effectiveContextWindow(resolved.model),
-    { windowIsGuess: provenance === "floor" || provenance === "declared" },
+    {
+      windowIsGuess: provenance === "floor" || provenance === "declared",
+      overheadTokens: getSessionBaselineTokens(input.sessionId, resolved.model) ?? 0,
+    },
   );
 }

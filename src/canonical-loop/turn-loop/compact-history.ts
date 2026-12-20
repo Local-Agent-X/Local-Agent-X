@@ -209,7 +209,8 @@ export async function compactHistory(
 ): Promise<CompactHistoryResult> {
   const fullEnough = (view: CanonicalMessage[]) => {
     const anchor = usage ? locateAnchor(view, usage) : null;
-    return getContextStatus(toChatParams(view), model, anchor ?? undefined, transport, baselineTokens).percentage >= toolRoundPruneAtPercent();
+    const status = getContextStatus(toChatParams(view), model, anchor ?? undefined, transport, baselineTokens);
+    return status.percentage >= toolRoundPruneAtPercent(status.maxTokens);
   };
   const pruned = pruneToolRounds(messages, opId, fullEnough);
   const result = await summarizeOverThreshold(pruned.messages, model, usage, opId, baselineTokens, sessionBacked, transport);

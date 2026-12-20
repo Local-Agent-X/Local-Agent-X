@@ -6,6 +6,7 @@ import { ChatRequestSchema, validateBody } from "../route-schemas.js";
 import { createLogger } from "../logger.js";
 import { handleAutoDelegateRoutes } from "./chat/auto-delegate-routes.js";
 import { handleCompactRoute } from "./chat/compact-route.js";
+import { handleContinueInNewChatRoute } from "./chat/continue-in-new-chat-route.js";
 import { handleEvalCompactRoute } from "./chat/eval-compact-route.js";
 import { handleRetractRoute } from "./chat/retract-route.js";
 import { handleTrashRestoreRoute } from "./chat/trash-restore-route.js";
@@ -23,6 +24,7 @@ export const handleChatRoutes: RouteHandler = async (method, url, req, res, ctx,
 
   if (await handleAutoDelegateRoutes(method, url, req, res)) return true;
   if (await handleCompactRoute(method, url, req, res, ctx)) return true;
+  if (await handleContinueInNewChatRoute(method, url, req, res, ctx)) return true;
   if (await handleRetractRoute(method, url, req, res, ctx)) return true;
   if (await handleTrashRestoreRoute(method, url, req, res)) return true;
   if (await handleEvalCompactRoute(method, url, req, res)) return true;

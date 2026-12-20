@@ -19,9 +19,14 @@
 // Those decide HOW a lane reshapes its view, never WHEN or HOW MUCH — if a
 // number here changes, both lanes move together.
 //
-// WHEN to compact is one user setting, "Compact at" (compactAtPercent, default
-// 90), and every lane reads it: providers serve the whole measured window, and
-// quality held at every size tested. Measured 2026-10-26 on the owner's two
+// WHEN to compact is two user settings, read by every lane on every provider:
+// "Compact at" in tokens (compactAtTokens, default 400K) and in percent of the
+// window (compactAtPercent, default 90), whichever a window reaches first. On
+// a 1M window the token line binds; on a small local window the percentage
+// does. The token line exists because a chat that ran to ~1M prompt tokens a
+// call cost dollars a message and answered worse (compact-at-range.ts). Of
+// the percentage alone: providers serve the whole measured window, and a
+// regex-scored recall test held at every size tried. Measured 2026-10-26 on the owner's two
 // day-to-day models (a long coding transcript with an early constraint, a
 // buried fact, a revised decision; scored by regex, two runs per size):
 // gpt-6-sol and claude-opus-5-5 answered correctly at ~145K, 290K, 435K,
@@ -38,7 +43,7 @@
 //     otherwise) because it truncates before token sizing ever runs.
 
 import { getSetting } from "../settings.js";
-import { COMPACT_AT_RANGE, DEFAULT_COMPACT_AT } from "./compact-at-range.js";
+import { COMPACT_AT_RANGE, COMPACT_AT_TOKENS_RANGE, DEFAULT_COMPACT_AT, DEFAULT_COMPACT_AT_TOKENS } from "./compact-at-range.js";
 
 // ─── Trigger bands (consumed by status.ts) ──────────────────────────────────
 
@@ -51,7 +56,7 @@ export interface CompactionTriggers {
 	criticalAt: number;
 }
 
-export { DEFAULT_COMPACT_AT, COMPACT_AT_RANGE };
+export { DEFAULT_COMPACT_AT, COMPACT_AT_RANGE, DEFAULT_COMPACT_AT_TOKENS, COMPACT_AT_TOKENS_RANGE };
 
 /** The user's "Compact at", in percent of the model's measured window. */
 export function compactAtPercent(): number {
@@ -61,10 +66,35 @@ export function compactAtPercent(): number {
 		: DEFAULT_COMPACT_AT;
 }
 
-/** The bands, all derived from "Compact at": the UI warns 15 points before,
- *  and compaction is forced 5 points after (never past 97). */
-export function compactionTriggers(compactAt: number = compactAtPercent()): CompactionTriggers {
-	return { warningAt: compactAt - 15, compactAt, criticalAt: Math.min(97, compactAt + 5) };
+/** The user's "Compact at" in tokens; 0 = off (the percentage alone). */
+export function compactAtTokens(): number {
+	const v = getSetting<number>("compactAtTokens");
+	if (v === 0) return 0;
+	return typeof v === "number" && Number.isFinite(v) && v >= COMPACT_AT_TOKENS_RANGE.min && v <= COMPACT_AT_TOKENS_RANGE.max
+		? Math.round(v)
+		: DEFAULT_COMPACT_AT_TOKENS;
+}
+
+/** "Compact at" for a window of `windowTokens`, in percent of it: the token
+ *  line's share of the window when that comes first, the percentage otherwise. */
+export function compactAtPercentFor(windowTokens: number): number {
+	const percent = compactAtPercent();
+	const tokens = compactAtTokens();
+	if (!tokens || !(windowTokens > 0)) return percent;
+	return Math.min(percent, Math.max(1, Math.floor((tokens * 100) / windowTokens)));
+}
+
+/** The bands for a window. Under the percentage the UI warns 15 points
+ *  before "Compact at", and compaction is forced 5 points after (never past
+ *  97). Under the token line the warning (where the conversation is folded
+ *  between messages) sits at three quarters of it: 300K of a 400K line, so a
+ *  turn starts with 100K of room. 15 points of a 1M window would fold at
+ *  250K. Without a window, the percentage's bands. */
+export function compactionTriggers(windowTokens = 0): CompactionTriggers {
+	const percent = compactAtPercent();
+	const compactAt = compactAtPercentFor(windowTokens);
+	const warningAt = compactAt < percent ? Math.floor((compactAt * 3) / 4) : compactAt - 15;
+	return { warningAt, compactAt, criticalAt: Math.min(97, compactAt + 5) };
 }
 
 // ─── Turn-loop keep tiers (consumed by turn-loop/compact-history.ts) ────────
@@ -130,8 +160,8 @@ export function turnCompactionKeepLast(percentage: number, forced: boolean): num
  *  is checkpointed: the warning line, 15 points under "Compact at". This runs
  *  BETWEEN messages, so a turn that starts here has a full band of room to
  *  work before the in-turn compaction at "Compact at" fires. */
-export function conversationBudgetShare(compactAt: number = compactAtPercent()): number {
-	return compactionTriggers(compactAt).warningAt / 100;
+export function conversationBudgetShare(windowTokens = 0): number {
+	return compactionTriggers(windowTokens).warningAt / 100;
 }
 
 /** Messages always kept verbatim after a checkpoint, so the model still sees
@@ -171,8 +201,8 @@ export const FINISHED_TURN_PRUNE_AT_TOKENS = 32_768;
 
 /** The conversation size past which finished turns' tool output is stubbed:
  *  the fixed line above, or toolRoundPruneAtPercent of a smaller window. */
-export function finishedTurnPruneAtTokens(windowTokens: number, compactAt: number = compactAtPercent()): number {
-	return Math.min(FINISHED_TURN_PRUNE_AT_TOKENS, Math.floor(windowTokens * (toolRoundPruneAtPercent(compactAt) / 100)));
+export function finishedTurnPruneAtTokens(windowTokens: number): number {
+	return Math.min(FINISHED_TURN_PRUNE_AT_TOKENS, Math.floor(windowTokens * (toolRoundPruneAtPercent(windowTokens) / 100)));
 }
 
 // ─── Tool rounds inside one op (canonical-loop/turn-loop/prune-tool-rounds.ts) ─
@@ -201,8 +231,8 @@ export const PRUNE_MIN_RESULT_CHARS = 1_500;
  * floor above already held pruning past about half full, so this line moves
  * nothing there.
  */
-export function toolRoundPruneAtPercent(compactAt: number = compactAtPercent()): number {
-	return Math.floor(compactAt / 2);
+export function toolRoundPruneAtPercent(windowTokens = 0): number {
+	return Math.floor(compactAtPercentFor(windowTokens) / 2);
 }
 
 // ─── Manual compaction keep count (consumed by routes/chat/compact-route.ts) ─

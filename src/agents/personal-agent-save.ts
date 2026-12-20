@@ -2,14 +2,16 @@
  * Saving a change to a personal agent, the one way both its settings menu
  * (PATCH /api/personal-agents/<id>) and the main chat's agent_change (after
  * the user's yes) do it: check the schedules, change the record, close a
- * browser whose sign-ins changed, make the scheduled missions match the jobs,
- * and tell the open tabs.
+ * browser whose sign-ins changed, close the drafts it was just set free to
+ * make itself, make the scheduled missions match the jobs, and tell the open
+ * tabs.
  */
 import { AgentTemplateStore } from "../agent-store/index.js";
 import { isValidSchedule } from "../cron/cron-parser.js";
 import { syncAgentJobSchedules } from "../cron/agent-jobs.js";
 import type { CronService } from "../cron/cron-service.js";
 import { closeAgentBrowser } from "./personal-browser-admin.js";
+import { closeFreedDrafts } from "./freed-drafts.js";
 import { announceHooks } from "../broker-transport/hook-bridge.js";
 import { PersonalAgentError, updatePersonalAgent, type PersonalAgentView } from "./personal.js";
 
@@ -46,6 +48,8 @@ export async function savePersonalAgentChange(
     jobId: job.id, name: `${agent.name} · ${job.name}`, purpose: job.purpose,
     ...(job.schedule ? { schedule: job.schedule } : {}), ...(job.paused ? { paused: true } : {}),
   })));
+  // Set free for a kind of action: its drafts of that kind stop waiting.
+  if (patch.freed !== undefined || patch.jobs !== undefined) closeFreedDrafts(agent.id);
   // A webhook added, removed or paused: the broker learns the new list.
   announceHooks();
   deps.broadcast(PERSONAL_AGENTS_CHANGED_FRAME);

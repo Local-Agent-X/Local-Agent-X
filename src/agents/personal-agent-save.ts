@@ -49,7 +49,7 @@ export async function savePersonalAgentChange(
     ...(job.schedule ? { schedule: job.schedule } : {}), ...(job.paused ? { paused: true } : {}),
   })));
   // Set free for a kind of action: its drafts of that kind stop waiting.
-  if (patch.freed !== undefined || patch.jobs !== undefined) closeFreedDrafts(agent.id);
+  if (patch.freed !== undefined || patch.jobs !== undefined || patch.inCommand === true) closeFreedDrafts(agent.id);
   // A webhook added, removed or paused: the broker learns the new list.
   announceHooks();
   deps.broadcast(PERSONAL_AGENTS_CHANGED_FRAME);

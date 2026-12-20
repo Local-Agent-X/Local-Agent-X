@@ -196,6 +196,13 @@ export interface PersonalAgentBlock {
    *  owner decision 2026-12-19): it keeps its own notes as it learns, and asks
    *  only after reading a planted-looking instruction. Set only by the user. */
   notesAskFirst?: true;
+  /** The user put it in command (owner decision 2026-12-19): in its chat and
+   *  every run it does what its work needs without asking, as Agent in Command
+   *  does for the owner's own work (autonomy/agent-in-command.ts). Paying and
+   *  a red publish review still ask, a stored secret's value or personal data
+   *  going out is refused, and after its session reads a planted-looking
+   *  instruction every change asks again. Set only by the user. */
+  inCommand?: true;
   /** Where the user put it among their agents (agents/personal-order.ts);
    *  absent until they move one. Set only by the user. */
   order?: number;

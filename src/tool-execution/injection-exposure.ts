@@ -163,7 +163,7 @@ export function injectionExposureGate(ctx: ToolCallContext): void {
   if (boundAgentOf(ctx.sessionId) !== undefined) {
     if (!isReadOnlyCall(ctx.tc.name, ctx.args)) {
       addApprovalReason(ctx, `Text in what ${exposure.source} returned looked like an injected instruction, orders planted there for the agent, `
-        + "and this action came after it. This agent does nothing on its own after reading one. Approve it only if you asked for this.");
+        + "and this action came after it. This agent does nothing on its own after reading one. Approve it only if you asked for this.", false, "exposed");
     }
     return;
   }

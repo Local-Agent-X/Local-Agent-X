@@ -181,6 +181,8 @@ export interface BoundAgentFreedoms {
   risks: readonly ToolRisk[];
   firstContact: boolean;
   privateToPublic: boolean;
+  /** The user put the agent in command (agents/types.ts inCommand). */
+  inCommand?: boolean;
 }
 
 const NOTHING_FREED: BoundAgentFreedoms = { risks: [], firstContact: false, privateToPublic: false };

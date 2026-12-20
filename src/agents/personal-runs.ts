@@ -47,6 +47,9 @@ const FREED_WORDS: Record<string, string> = {
 
 /** What this run does without asking, and what that means for its old drafts. */
 function freedLines(template: PersonalAgentTemplate, job?: PersonalAgentJob): string[] {
+  if (template.personal.inCommand) {
+    return ["The user has put you in command: write, edit, run commands, send and change things yourself, without asking. Only paying waits for their approval. A change an earlier run left waiting for approval was closed when you were put in command and never happened: if the work still needs it, make it again now, and never wait on the inbox for it."];
+  }
   const doing = freedomsFor(template.personal, job?.id).risks.map((risk) => FREED_WORDS[risk]).filter(Boolean);
   if (doing.length === 0) return [];
   return [`The user has set you free to ${doing.join(", ")} without asking: do those yourself. A change of those kinds that an earlier run left waiting for approval was closed when you were set free and never happened: if the work still needs it, make it again now, and never wait on the inbox for it.`];

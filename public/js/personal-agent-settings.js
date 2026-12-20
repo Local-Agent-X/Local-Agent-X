@@ -117,6 +117,15 @@ var laxAgentSettings = (function () {
     if (window.laxAgentTrusted) window.laxAgentTrusted.paint(p.trusted, agent);
     // What it may do without asking (personal-agent-permissions.js).
     p.permissions = body(section(box, 'settings', 'Permissions'), 'agent-permissions');
+    // In command (agents/types.ts inCommand): above the per-kind boxes, which it covers.
+    var command = u.el('label', 'agent-notes-free agent-in-command');
+    p.inCommand = u.el('input');
+    p.inCommand.type = 'checkbox';
+    p.inCommand.checked = !!agent.inCommand;
+    command.appendChild(p.inCommand);
+    command.appendChild(u.el('span', 'agent-card-label', 'In command: does everything its work needs without asking, in its chat and every run'));
+    p.permissions.parentNode.insertBefore(command, p.permissions);
+    p.permissions.parentNode.insertBefore(u.el('div', 'collab-card-note', 'Paying still asks. It never sends a stored password or key, or your personal data. After it reads text that looks like orders planted for it, every change asks again.'), p.permissions);
     if (window.laxAgentPermissions) window.laxAgentPermissions.paintAgent(p.permissions, agent);
     // What it has learned about how the user wants things done (personal-agent-notes.js).
     var notes = body(section(box, 'settings', 'Notes'), 'agent-notes');
@@ -166,6 +175,7 @@ var laxAgentSettings = (function () {
     var trustedList = window.laxAgentTrusted ? window.laxAgentTrusted.read(p.trusted) : undefined;
     if (trustedList) patch.trustedSites = trustedList;
     if (p.notesFree) patch.notesAskFirst = !p.notesFree.checked;
+    if (p.inCommand) patch.inCommand = p.inCommand.checked;
     var helperList = window.laxAgentHelpers ? window.laxAgentHelpers.read(p.helpers) : undefined;
     if (helperList) patch.helpers = helperList;
     if (p.browser.dataset.loaded) { var b = window.laxAgentBrowser.read(p.browser); patch.browser = b.browser; if (b.blockedSites) patch.blockedSites = b.blockedSites; }

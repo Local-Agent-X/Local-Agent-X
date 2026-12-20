@@ -25,9 +25,12 @@
  *
  * It covers the owner's own work only: a turn they or the app started in
  * their chat, and a job or worker whose lineage no one else started
- * (tool-execution/who-asked.ts). Work someone else started, a personal agent's
- * session (its own switches), and a job pinned to its own profile keep their
- * cards. Hard denies are not cards and stay: the security layer, the kernel,
+ * (tool-execution/who-asked.ts). Work someone else started and a job pinned
+ * to its own profile keep their cards. A personal agent's session follows its
+ * own switch instead of the owner's mode (agents/types.ts inCommand, owner
+ * decision 2026-12-19): on, its chat and runs are commanded as above, except
+ * that a card about a planted-looking instruction it read (`exposed`) still
+ * asks, and it never gets the owner's controls (commandedTurn). Hard denies are not cards and stay: the security layer, the kernel,
  * the network guard, a policy row's deny, a refusal under every profile.
  */
 import type { CallContext } from "../security/layer/types.js";
@@ -40,7 +43,7 @@ import { AGENT_IN_COMMAND, getSessionProfile, loadProfileName } from "./profile-
 /** What a card asks the owner for. `vault-secret` is a vault secret used
  *  by a call, its value going from the vault straight to the command or site;
  *  `secret` is a credential or personal data in what the call sends. */
-export type Consent = "action" | "vault-secret" | "secret" | "money" | "override";
+export type Consent = "action" | "vault-secret" | "secret" | "money" | "override" | "exposed";
 
 /** The work a call or card belongs to, as much of it as the asker knows. */
 export interface WorkRef {
@@ -63,9 +66,11 @@ function ownersOp(operationId: string): boolean {
  * lineage, so one with no op id is not taken for theirs either.
  */
 export function inCommand(ref: WorkRef): boolean {
-  if (loadProfileName() !== AGENT_IN_COMMAND) return false;
   const { sessionId, operationId } = ref;
-  if (boundAgentFreedoms(sessionId) || (sessionId && getSessionProfile(sessionId))) return false;
+  const agent = boundAgentFreedoms(sessionId);
+  if (agent) {
+    if (!agent.inCommand) return false;
+  } else if (loadProfileName() !== AGENT_IN_COMMAND || (sessionId && getSessionProfile(sessionId))) return false;
   if (operationId && !ownersOp(operationId)) return false;
   const callContext = ref.callContext ?? (turnStarterOf(sessionId) ? "local" : operationId ? "delegated" : undefined);
   if (!callContext || (callContext !== "local" && !operationId)) return false;
@@ -83,7 +88,7 @@ export function inCommand(ref: WorkRef): boolean {
  * 2026-12-15: "as free as you when I'm commanding it but not other workers").
  */
 export function commandedTurn(ref: Pick<WorkRef, "sessionId" | "callContext">): boolean {
-  return ref.callContext === "local" && inCommand({ sessionId: ref.sessionId, callContext: "local" });
+  return ref.callContext === "local" && !boundAgentFreedoms(ref.sessionId) && inCommand({ sessionId: ref.sessionId, callContext: "local" });
 }
 
 /**
@@ -92,7 +97,7 @@ export function commandedTurn(ref: Pick<WorkRef, "sessionId" | "callContext">): 
  * (the mode is off for this work, or the card asks as it always did).
  */
 export function commandAnswer(consent: Consent, ref: WorkRef): "run" | "refuse" | null {
-  if (consent === "money" || consent === "override" || !inCommand(ref)) return null;
+  if (consent === "money" || consent === "override" || consent === "exposed" || !inCommand(ref)) return null;
   return consent === "action" || consent === "vault-secret" ? "run" : "refuse";
 }
 
@@ -101,7 +106,7 @@ export function consentOfRisk(risk: string): Consent {
   return risk === "secrets" ? "vault-secret" : risk === "money" ? "money" : "action";
 }
 
-const WEIGHT: Record<Consent, number> = { action: 0, "vault-secret": 1, money: 2, secret: 3, override: 4 };
+const WEIGHT: Record<Consent, number> = { action: 0, "vault-secret": 1, money: 2, exposed: 3, secret: 4, override: 5 };
 
 /** One card asking for both: the one the mode answers least freely decides. */
 export function strongerConsent(a: Consent | undefined, b: Consent): Consent {

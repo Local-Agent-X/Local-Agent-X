@@ -9,7 +9,8 @@
  *
  * Those drafts are closed, never run: a call made against a past state of the
  * agent's work is not replayed. The agent's next run makes it again, freed,
- * if the work still needs it (personal-runs.ts tells it so).
+ * if the work still needs it (personal-runs.ts tells it so). Putting the agent
+ * in command closes every draft but a payment's.
  */
 import { classifyToolRisk } from "../autonomy/risk.js";
 import { inboxStore } from "../inbox/index.js";
@@ -22,6 +23,8 @@ export function closeFreedDrafts(agentId: string): number {
     const call = item.deferredCall;
     if (item.kind !== "approval" || !call || item.from?.agentId !== agentId) return false;
     const freed = boundAgentFreedoms(call.sessionId);
-    return !!freed && freed.risks.includes(classifyToolRisk(call.toolName));
+    if (!freed) return false;
+    const risk = classifyToolRisk(call.toolName);
+    return freed.inCommand ? risk !== "money" : freed.risks.includes(risk);
   });
 }

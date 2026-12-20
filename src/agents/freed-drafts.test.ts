@@ -73,3 +73,19 @@ describe("what a freed run is told", () => {
     expect(after).toContain("make it again now, and never wait on the inbox");
   });
 });
+
+describe("putting an agent in command", () => {
+  it("closes its open drafts of every kind, leaves another agent's, and tells its runs it is in command", async () => {
+    const write = park(RUN, "write", { path: "draft_001.py", content: "x" });
+    const send = park(RUN, "email_send", { to: "a@b.c", body: "hi" });
+    const othersWrite = park(OTHER_RUN, "write", { path: "inv.md", content: "y" });
+    await save(rita, { inCommand: true });
+    expect(isOpen(write)).toBe(false);
+    expect(isOpen(send)).toBe(false);
+    expect(isOpen(othersWrite)).toBe(true);
+    expect(store.get(rita)!.personal!.inCommand).toBe(true);
+    const told = personalRunPrompt(store.get(rita) as never, store.get(rita)!.personal!.jobs[0] as never);
+    expect(told).toContain("The user has put you in command");
+    expect(told).toContain("Only paying waits for their approval");
+  });
+});

@@ -65,6 +65,8 @@ export interface PersonalAgentView {
   /** Present when the user turned off its saving to its own notes without
    *  asking (agents/types.ts); absent, the default, it keeps them freely. */
   notesAskFirst?: true;
+  /** Present when the user put it in command (agents/types.ts). */
+  inCommand?: true;
   /** Its helper scripts, each with the contents the user approved. */
   helpers: PersonalAgentHelper[];
   /** The tools it holds of its own (personal-capabilities.ts): its starting
@@ -105,6 +107,7 @@ function viewOf(template: PersonalAgentTemplate): PersonalAgentView {
     blockedSites: template.personal.blockedSites ?? [],
     trustedSites: template.personal.trustedSites ?? [],
     ...(template.personal.notesAskFirst === true ? { notesAskFirst: true as const } : {}),
+    ...(template.personal.inCommand === true ? { inCommand: true as const } : {}),
     helpers: template.personal.helpers ?? [],
     tools: template.allowedTools,
   };
@@ -202,7 +205,7 @@ export function freedomsFor(personal: PersonalAgentBlock, jobId?: string): Bound
   const job = jobId ? personal.jobs.find((candidate) => candidate.id === jobId)?.freed : undefined;
   const risks: ToolRisk[] = [...new Set([...(agent.actions ?? []), ...(job?.actions ?? [])])];
   if (agent.delete) risks.push("destructive");
-  return { risks, firstContact: agent.firstContact === true, privateToPublic: agent.privateToPublic === true };
+  return { risks, firstContact: agent.firstContact === true, privateToPublic: agent.privateToPublic === true, ...(personal.inCommand === true ? { inCommand: true } : {}) };
 }
 
 /** The connectors a session of this agent holds: all that are switched on, or,
@@ -254,7 +257,7 @@ export function createPersonalAgent(
  *  refuses an agent, and agent_change applies only what the user approved. */
 export function updatePersonalAgent(
   id: string,
-  patch: { name?: unknown; icon?: unknown; instructions?: unknown; jobs?: unknown; tools?: unknown; connectors?: unknown; connectorTools?: unknown; helpers?: unknown; freed?: unknown; browser?: unknown; blockedSites?: unknown; trustedSites?: unknown; notesAskFirst?: unknown },
+  patch: { name?: unknown; icon?: unknown; instructions?: unknown; jobs?: unknown; tools?: unknown; connectors?: unknown; connectorTools?: unknown; helpers?: unknown; freed?: unknown; browser?: unknown; blockedSites?: unknown; trustedSites?: unknown; notesAskFirst?: unknown; inCommand?: unknown },
   store = AgentTemplateStore.getInstance(),
 ): PersonalAgentView {
   const current = store.get(id);
@@ -300,10 +303,11 @@ export function updatePersonalAgent(
     personal = { ...personal, trustedSites };
     next.personal = personal;
   }
-  if (patch.notesAskFirst !== undefined) {
-    if (typeof patch.notesAskFirst !== "boolean") throw new PersonalAgentError("notesAskFirst is on or off", 400);
-    const { notesAskFirst: _was, ...rest } = personal;
-    personal = patch.notesAskFirst ? { ...rest, notesAskFirst: true } : rest;
+  for (const key of ["notesAskFirst", "inCommand"] as const) {
+    if (patch[key] === undefined) continue;
+    if (typeof patch[key] !== "boolean") throw new PersonalAgentError(`${key} is on or off`, 400);
+    const { [key]: _was, ...rest } = personal;
+    personal = patch[key] ? { ...rest, [key]: true } : rest;
     next.personal = personal;
   }
   if (patch.helpers !== undefined) {

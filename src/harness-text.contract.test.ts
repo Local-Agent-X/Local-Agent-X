@@ -90,6 +90,8 @@ const MARKER_CONST = /(?:export\s+)?const\s+([A-Z][A-Z0-9_]*)\s*(?::[^=\n]+)?=\s
  * write the reason, because the default is that it belongs in the registry.
  */
 const NOT_A_MARKER: Record<string, string> = {
+  STORE_APPS_SCRIPT:
+    "a PowerShell command line (tools/installed-apps.ts) handed to execFile to list the Store apps' names; it never reaches a model, so there is no echo to strip.",
   VOICE_INJECTION_NOTICE:
     "user-facing. It replaces the user's own transcription so they see why their speech was withheld — scrubbing it would hide a notice they are supposed to read.",
   EMPTY_USER_PLACEHOLDER:

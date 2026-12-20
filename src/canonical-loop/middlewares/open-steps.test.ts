@@ -197,6 +197,25 @@ describe("turn-0 plan seed (beforeTurn)", () => {
     mockOpenTasks.mockReturnValue([{ id: "1", description: "Existing plan" }]);
     expect((await seed(ctx())).kind).toBe("continue");
   });
+
+  // Codex spent 27% of its worker turns on step-list calls alone after this
+  // seed, Claude 0.8% (2026-11-20..12-20): strong models plan unprompted.
+  it("skips strong models whose profile does not keep it", async () => {
+    expect((await seed(ctx({ model: "claude-opus-5-5" }))).kind).toBe("continue");
+    expect((await seed(ctx({ model: "gpt-6.3-astra" }))).kind).toBe("continue");
+  });
+
+  it("still seeds models below the strong tier, and a profile that keeps it", async () => {
+    expect((await seed(ctx({ model: "qwen3.6:27b" }))).kind).toBe("nudge");
+    expect((await seed(ctx({ model: "grok-4.7" }))).kind).toBe("nudge");
+  });
+
+  it("asks for a step to be ticked off alongside the next call, never alone", async () => {
+    const res = await seed(ctx({ model: "qwen3.6:27b" }));
+    if (res.kind !== "nudge") throw new Error("expected the seed");
+    expect(res.message).toContain("same response as your next tool call");
+    expect(res.message).not.toContain("as you start each next step");
+  });
 });
 
 describe("interactive build plan-seed (reactive, afterModelCall)", () => {

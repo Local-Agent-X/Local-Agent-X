@@ -122,6 +122,12 @@ export const ModelProfileSchema = z.object({
     coder: z.string().nullable(),
   }).strict(),
   kernelPolicy: z.string().min(1),
+  /** Per-guard switches for harness pushes a strong model does not need. An
+   *  absent entry takes the tier default (model-tiers.ts harnessGuardOn); a
+   *  declared one records what was measured for this model.
+   *  stepListSeed: the turn-0 "lay out a step list" nudge on worker lanes
+   *  (canonical-loop/middlewares/open-steps.ts). */
+  guards: z.object({ stepListSeed: z.boolean().optional() }).strict().optional(),
   notes: z.string().optional(),
 }).strict();
 
@@ -328,6 +334,14 @@ export function modelNudgeInToolDescription(modelId: string, ctx: ModelDefaultsC
 export function modelToolMembership(modelId: string, ctx: ModelDefaultsContext = {}): "catalog" | "essentials" {
   return profileOrNull(modelId, "tool membership falls back to the default")?.toolMembership
     ?? (isLocal(ctx) && ctx.tier !== "strong" ? "essentials" : "catalog");
+}
+
+export type HarnessGuard = keyof NonNullable<ModelProfile["guards"]>;
+
+/** A guard switch this model's profile declares, or undefined when it declares
+ *  none and the tier default applies. */
+export function modelDeclaredGuard(modelId: string, guard: HarnessGuard): boolean | undefined {
+  return profileOrNull(modelId, "guard switch falls back to the tier default")?.guards?.[guard];
 }
 
 export function modelDeclaredContextWindow(modelId: string): number | null {

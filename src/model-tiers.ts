@@ -8,7 +8,7 @@
  * tighten loop detection, warn in UI, etc.
  */
 
-import { modelProfileTier } from "./local-runtimes/model-profile.js";
+import { modelDeclaredGuard, modelProfileTier, type HarnessGuard } from "./local-runtimes/model-profile.js";
 
 export type ModelTier = "strong" | "medium" | "weak";
 
@@ -136,4 +136,17 @@ export function loopGuardTier(model: string): ModelTier {
   const tier = classifyModel(model);
   if (tier === "strong" && /^grok-4(\b|-|$)/.test(model.toLowerCase())) return "medium";
   return tier;
+}
+
+/**
+ * Whether a per-model harness guard runs for `model`. These guards push a
+ * model into doing what a strong one does unprompted, so on a strong model
+ * the push only costs turns. The profile's `guards` entry decides when it
+ * declares one (measured per model: a strong model can still over-comply);
+ * otherwise the guard is off on the strong tier and on below it. An empty
+ * model id keeps the guard on, as it ran before the switch existed.
+ */
+export function harnessGuardOn(model: string, guard: HarnessGuard): boolean {
+  if (!model) return true;
+  return modelDeclaredGuard(model, guard) ?? classifyModel(model) !== "strong";
 }

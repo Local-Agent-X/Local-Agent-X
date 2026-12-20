@@ -11,7 +11,7 @@ const data = mkdtempSync(join(tmpdir(), "lax-model-profile-"));
 process.env.LAX_DATA_DIR = data;
 
 const { resolveModelProfile, modelProfileTier, profileFileName, hashProfile, _resetModelProfilesForTests, USER_PROFILE_SUBDIR } = await import("./model-profile.js");
-const { classifyModel } = await import("../model-tiers.js");
+const { classifyModel, harnessGuardOn } = await import("../model-tiers.js");
 
 function writeUserProfile(modelId: string, body: unknown) {
   const dir = join(data, USER_PROFILE_SUBDIR);
@@ -208,5 +208,34 @@ describe("reasoning replay", () => {
     const { modelReplaysReasoning } = await import("./model-profile.js");
     for (const id of ["qwen3:8b", "qwen3:14b", "qwen3.6:27b"]) expect(modelReplaysReasoning(id), id).toBe(false);
     expect(modelReplaysReasoning("nobody:99b")).toBe(false);
+  });
+});
+
+// Per-model guard switches (2026-12-20, docs/proposals/harness-unhobbling-audit.md):
+// a guard is off on the strong tier unless the profile keeps it, on below it
+// unless the profile drops it.
+describe("harness guard switches", () => {
+  it("default from the tier: off for strong Claude and Codex, on for local models", () => {
+    expect(harnessGuardOn("claude-opus-5-5", "stepListSeed")).toBe(false);
+    expect(harnessGuardOn("gpt-6.3-astra", "stepListSeed")).toBe(false);
+    expect(harnessGuardOn("gpt-6.2-sol", "stepListSeed")).toBe(false);
+    expect(harnessGuardOn("qwen3.6:27b", "stepListSeed")).toBe(true);
+    expect(harnessGuardOn("qwen3:8b", "stepListSeed")).toBe(true);
+  });
+
+  it("a profile's declared switch outranks the tier: Grok is strong but keeps the seed", () => {
+    expect(classifyModel("grok-4.7")).toBe("strong");
+    expect(harnessGuardOn("grok-4.7", "stepListSeed")).toBe(true);
+  });
+
+  it("a user profile can switch a guard either way", () => {
+    writeUserProfile("qwen3:8b", { guards: { stepListSeed: false } });
+    writeUserProfile("claude-opus-5-5", { guards: { stepListSeed: true } });
+    expect(harnessGuardOn("qwen3:8b", "stepListSeed")).toBe(false);
+    expect(harnessGuardOn("claude-opus-5-5", "stepListSeed")).toBe(true);
+  });
+
+  it("an empty model id keeps the guard on, as before the switch existed", () => {
+    expect(harnessGuardOn("", "stepListSeed")).toBe(true);
   });
 });

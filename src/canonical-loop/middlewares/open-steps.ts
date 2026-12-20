@@ -11,11 +11,12 @@
  * isn't safe for chat). A normal chat answer with no task list never trips it.
  *
  * Inert by design when no tasks exist, so it only bites on work the model
- * explicitly broke into steps. Nothing in the system prompt asks for that list
- * — the beforeTurn seed below (agent/background lanes) is the only directive in
- * the repo, and capable models open one unprompted. So the gate must earn its
- * extra turn from what the op COMMITTED, never from the task_* calls that
- * opened the steps: crediting those makes the gate cite itself.
+ * explicitly broke into steps. Two places ask for that list: the system
+ * prompt's "Lay out multi-step work as a step list" and the beforeTurn seed
+ * below (agent/background lanes, models below the strong tier). Capable models
+ * open one unprompted. So the gate must earn its extra turn from what the op
+ * COMMITTED, never from the task_* calls that opened the steps: crediting
+ * those makes the gate cite itself.
  */
 import { producesWork, type CanonicalMiddleware, type CanonicalLoopContext, type CanonicalMiddlewareResult } from "./types.js";
 import type { Op } from "../../ops/types.js";
@@ -28,7 +29,7 @@ import { hasCapability } from "../../tool-registry.js";
 import { capabilityForbiddenForOp, opForbidsCapability, planModeForbidsCapability } from "../instruction-ledger/index.js";
 import { isLedgerTool, opCommittedSubstantiveWork } from "../../committing-tool-check.js";
 import { opSourceCheckedSinceLastEdit } from "./verify-gate.js";
-import { classifyModel } from "../../model-tiers.js";
+import { classifyModel, harnessGuardOn } from "../../model-tiers.js";
 import { chatHasRunningWorkers } from "../../agency/running-workers.js";
 
 /**
@@ -59,11 +60,20 @@ export const openStepsMiddleware: CanonicalMiddleware = {
    * single-action ops from manufacturing one-step task lists. The build lane
    * is excluded: auto-build has its own phase plan, and a second
    * planning directive there would fork the source of truth.
+   *
+   * Off for a model whose profile switches `stepListSeed` off, and by default
+   * on the strong tier (model-tiers.ts harnessGuardOn): those plan unprompted,
+   * and the push only cost turns. Across 2026-11-20..12-20 it fired on 1,207
+   * worker ops; Codex then spent 2,897 of 10,778 turns (27%, 133M prompt
+   * tokens) on step-list calls alone, Claude 0.8%
+   * (docs/proposals/harness-unhobbling-audit.md). The end-of-turn check below
+   * still holds every model to a list it opened.
    */
   beforeTurn(ctx) {
     if (ctx.turnIdx !== 0) return { kind: "continue" };
     if (ctx.op.lane !== "agent" && ctx.op.lane !== "background") return { kind: "continue" };
     if (!ctx.toolNames.has("update_plan")) return { kind: "continue" };
+    if (!harnessGuardOn(ctx.model, "stepListSeed")) return { kind: "continue" };
     const sessionId = stepListSessionOf(ctx.op);
     if (!sessionId || getOpenTasksForSession(sessionId).length > 0) return { kind: "continue" };
     return {
@@ -71,9 +81,9 @@ export const openStepsMiddleware: CanonicalMiddleware = {
       reason: "open-steps-seed",
       message:
         "Before you start: if this task involves multiple distinct steps, lay them out " +
-        "with update_plan (the whole list in one call), send update_plan with advance=true " +
-        "as you start each next step, and do not finish while any step is still open. If " +
-        "it's a single action, skip the list and just do it.",
+        "with update_plan (the whole list in one call). Tick a step off in the same response " +
+        "as your next tool call, never in a response of its own, and do not finish while any " +
+        "step is still open. If it's a single action, skip the list and just do it.",
     };
   },
 

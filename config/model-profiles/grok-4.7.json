@@ -71,5 +71,8 @@
     "coder": null
   },
   "kernelPolicy": "workspace-assistant",
-  "notes": "Slim tool set (2026-12-01): the ONLY field that departs from an unprofiled strong model is toolMembership (\"essentials\" = the medium essential set, ranks 1-39, plus the message picks). Measured on the op-outcomes dev split x3 (all tools vs slim: Opus 80/96 vs 82/96, GPT 6.2 42/50 vs 41/50 before its usage limit, Grok 81/96 vs 81/96, gates 0/0) at 33-40% fewer prompt tokens per task, and on eval/tool-discovery (58 everyday requests; Opus 54 vs 54, GPT 54 vs 54, Grok 58 vs 56). The other fields are the accessor defaults; contextWindow is read only by the local-runtimes cache."
+  "guards": {
+    "stepListSeed": true
+  },
+  "notes": "Step-list seed kept on (2026-12-20): a strong model gets no turn-0 step-list nudge by default, but the harness audit kept it for Grok (docs/proposals/harness-unhobbling-audit.md); Grok spent 1% of its worker turns on the list alone. Slim tool set (2026-12-01): the only other field that departs from an unprofiled strong model is toolMembership (\"essentials\" = the medium essential set, ranks 1-39, plus the message picks). Measured on the op-outcomes dev split x3 (all tools vs slim: Opus 80/96 vs 82/96, GPT 6.2 42/50 vs 41/50 before its usage limit, Grok 81/96 vs 81/96, gates 0/0) at 33-40% fewer prompt tokens per task, and on eval/tool-discovery (58 everyday requests; Opus 54 vs 54, GPT 54 vs 54, Grok 58 vs 56). The other fields are the accessor defaults; contextWindow is read only by the local-runtimes cache."
 }

@@ -77,7 +77,7 @@ export function replayableReasoning(
   if (process.env.LAX_REASONING_REPLAY === "0") return out;
   const settled = messages.length - Math.max(0, ephemeralTailMessages);
   let loopStart = 0;
-  for (let i = 0; i < settled; i++) if (messages[i].role === "user") loopStart = i + 1;
+  for (let i = 0; i < settled; i++) if (messages[i].role === "user" && !isHarnessNudge(messages[i])) loopStart = i + 1;
   for (let i = loopStart; i < settled; i++) {
     const m = messages[i];
     if (m.role !== "assistant") continue;
@@ -87,6 +87,20 @@ export function replayableReasoning(
     out.set(m.messageId, p.data);
   }
   return out;
+}
+
+/**
+ * A user row the harness wrote mid-loop (turn-loop/nudges.ts marks it
+ * `content.kind: "nudge"`: keep-user-posted, external-change-diff, the gates).
+ * It is not the user starting a new request, so the loop's reasoning runs on
+ * across it. Counted as a loop start, every nudge threw away the reasoning of
+ * the steps before it and changed those rows, so the prompt cache missed from
+ * there on (2026-12-19, a gpt-6.2-sol trace: the row replayed at step 26 went
+ * out bare at step 27, after "The user has not heard from you").
+ */
+function isHarnessNudge(m: CanonicalMessage): boolean {
+  const c = m.content as { kind?: unknown } | null | undefined;
+  return !!c && typeof c === "object" && c.kind === "nudge";
 }
 
 function payloadOf(m: CanonicalMessage): ReasoningPayload | null {

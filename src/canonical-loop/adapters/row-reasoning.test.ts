@@ -26,6 +26,13 @@ describe("replayableReasoning", () => {
     expect([...replayableReasoning(msgs, "codex", "gpt-6.1-sol", 0).keys()]).toEqual([]);
   });
 
+  it("runs on across a nudge the harness wrote mid-loop, but not across a user's new message", () => {
+    const nudge: CanonicalMessage = { messageId: "n1", role: "user", content: { text: "The user has not heard from you for 8 steps", kind: "nudge" } };
+    const msgs = [user("u1"), asst("a1"), tool("t1"), nudge, asst("a2"), tool("t2")];
+    expect([...replayableReasoning(msgs, "codex", "gpt-6.1-sol").keys()]).toEqual(["a1", "a2"]);
+    expect([...replayableReasoning([...msgs, user("u2"), asst("a3"), tool("t3")], "codex", "gpt-6.1-sol").keys()]).toEqual(["a3"]);
+  });
+
   it("never sends one provider's or model's reasoning to another", () => {
     const msgs = [user("u1"), asst("a1", "anthropic", "claude-opus-5-5"), tool("t1"), asst("a2", "codex", "gpt-5.6-sol"), tool("t2"), asst("a3")];
     expect([...replayableReasoning(msgs, "codex", "gpt-6.1-sol").keys()]).toEqual(["a3"]);

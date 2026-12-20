@@ -146,3 +146,29 @@ describe("usage on response.completed", () => {
     expect(state.usage.cachedTokens).toBeUndefined();
   });
 });
+
+describe("reasoning items kept for replay", () => {
+  const item = { type: "reasoning", id: "rs_1", encrypted_content: "ENC", summary: [{ type: "summary_text", text: "**Planning**" }] };
+
+  it("keeps a reasoning item from its output_item.done when response.completed carries output: [] (the ChatGPT backend on LAX's real requests, 2026-12-19)", async () => {
+    const state = createCodexStreamState();
+    const live = await drain({ type: "response.output_item.done", item } as unknown as CodexStreamEvent, state);
+    await drain({ type: "response.completed", response: { id: "r1", status: "completed", output: [], usage: { input_tokens: 1, output_tokens: 1 } } } as unknown as CodexStreamEvent, state);
+    expect(live.filter((y) => y.type === "reasoning")).toHaveLength(1);
+    expect(state.reasoningItems).toEqual([{ type: "reasoning", id: "rs_1", encrypted_content: "ENC", summary: item.summary }]);
+  });
+
+  it("keeps it once when both the item's done event and response.completed carry it", async () => {
+    const state = createCodexStreamState();
+    const a = await drain({ type: "response.output_item.done", item } as unknown as CodexStreamEvent, state);
+    const b = await drain({ type: "response.completed", response: { id: "r1", status: "completed", output: [item], usage: { input_tokens: 1, output_tokens: 1 } } } as unknown as CodexStreamEvent, state);
+    expect([...a, ...b].filter((y) => y.type === "reasoning")).toHaveLength(1);
+    expect(state.reasoningItems).toHaveLength(1);
+  });
+
+  it("still keeps one that only response.completed carries", async () => {
+    const state = createCodexStreamState();
+    await drain({ type: "response.completed", response: { id: "r1", status: "completed", output: [item], usage: { input_tokens: 1, output_tokens: 1 } } } as unknown as CodexStreamEvent, state);
+    expect(state.reasoningItems).toHaveLength(1);
+  });
+});

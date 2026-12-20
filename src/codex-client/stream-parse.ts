@@ -121,8 +121,13 @@ export async function* processCodexEvent(
   // The client-run tool_search (client-tool-search.ts) arrives whole in its
   // output_item.done: no argument deltas. LAX runs it as its tool_search tool.
   // OpenAI's own web search (web_search_call) has already run when it is done.
+  // A reasoning item is kept here too: on LAX's real requests the ChatGPT
+  // backend ends with `response.completed` carrying `output: []` (measured
+  // 2026-12-19 on gpt-6.3-astra and gpt-6.2-sol), so the item's own done
+  // event is the only place its encrypted_content arrives.
   if (event.type === "response.output_item.done") {
     const item = (event as unknown as Record<string, unknown>).item as Record<string, unknown> | undefined;
+    if (item?.type === "reasoning") yield* keepReasoningItem(item, state);
     if (item?.type === "tool_search_call") yield* yieldToolSearchCall(item, state);
     if (item?.type === "web_search_call") yield { type: "provider_search", arguments: JSON.stringify(item.action ?? {}) };
     return;
@@ -218,11 +223,7 @@ async function* finalizeCompleted(
       // These contain encrypted_content and summary that must be
       // sent back verbatim — the API rejects requests without them.
       if (item.type === "reasoning") {
-        const reasoningItem = parseReasoningItem(item as unknown as Record<string, unknown>);
-        if (reasoningItem) {
-          state.reasoningItems.push(reasoningItem);
-          yield { type: "reasoning", item: reasoningItem };
-        }
+        yield* keepReasoningItem(item as unknown as Record<string, unknown>, state);
         continue;
       }
 
@@ -330,6 +331,17 @@ export async function* flushOnAbnormalClose(
   });
   logClassification("codex", model, classification);
   (state.usage as Record<string, unknown>).classification = classification;
+}
+
+/** A reasoning item, once: from its own output_item.done or from the
+ *  completed response, whichever carries it first (a stream may carry both). */
+function* keepReasoningItem(item: Record<string, unknown>, state: CodexStreamState): Generator<CodexStreamYield> {
+  const parsed = parseReasoningItem(item);
+  if (!parsed) return;
+  const same = (a: ReasoningItem) => (parsed.id ? a.id === parsed.id : a.encrypted_content === parsed.encrypted_content);
+  if (state.reasoningItems.some(same)) return;
+  state.reasoningItems.push(parsed);
+  yield { type: "reasoning", item: parsed };
 }
 
 /** A client-run tool_search call, once: as LAX's tool_search tool call, its

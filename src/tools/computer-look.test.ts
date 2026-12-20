@@ -121,6 +121,7 @@ describe("return_at_ms", () => {
         order.push(`start ${String(args.n)}`);
         await new Promise((r) => setTimeout(r, ms));
         order.push(`end ${String(args.n)}`);
+        if (args.fail) return { content: `Could not play ${String(args.n)}.`, isError: true };
         return { content: `Played ${String(args.n)}.` };
       },
     };
@@ -138,6 +139,14 @@ describe("return_at_ms", () => {
     const second = await tool.execute(withSession({ n: 2 }));
     expect(order).toEqual(["start 1", "end 1", "start 2", "end 2"]);
     expect(second.content).toMatch(/^The sequence that was still running finished: Played 1\.\nPlayed 2\./);
+  });
+
+  it("a failure after a running action keeps its own error first, and still says how that one ended", async () => {
+    const { tool } = playing(60);
+    await tool.execute(withSession({ n: 1, return_at_ms: 10 }));
+    const second = await tool.execute(withSession({ n: 2, fail: true }));
+    expect(second.isError).toBe(true);
+    expect(second.content).toBe("Could not play 2.\nThe sequence that was still running finished: Played 1.");
   });
 
   it("returns the action's own result when it ends before the hand-back", async () => {

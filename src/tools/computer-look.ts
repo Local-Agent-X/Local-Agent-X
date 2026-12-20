@@ -23,6 +23,7 @@ import { sessionIdOf } from "../tool-execution/internal-args.js";
 import { captureLook, frameLine, frameToDesktop, frontWindow, frontWindowLine, lastFrame, LOOK_SETTLE_MS } from "./computer-frame.js";
 import { lookControlsText } from "./computer-controls.js";
 import { afterRunning, returnAtOf, runReturningAt } from "./computer-running.js";
+import { withNote } from "./result-helpers.js";
 
 /** The point pairs an action can carry: click/move, and a drag's two ends. */
 const POINT_ARGS = [["x", "y"], ["from_x", "from_y"], ["to_x", "to_y"]] as const;
@@ -75,9 +76,10 @@ async function act(tool: ToolDefinition, args: Args, sessionId: string, signal?:
   };
 }
 
-/** A result that opens with how the action still running before it ended. */
+/** A result that opens with how the action still running before it ended.
+ *  A failure keeps its own error first (withNote). */
 function opening(before: string, result: ToolResult): ToolResult {
-  return before ? { ...result, content: `${before}\n${result.content}` } : result;
+  return withNote(result, before, "\n");
 }
 
 /** How long an action without a look waits for the front window's title

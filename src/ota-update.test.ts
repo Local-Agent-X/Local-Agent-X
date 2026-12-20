@@ -125,9 +125,11 @@ describe("OTAManager — installed commit marker", () => {
 });
 
 describe("OTAManager — boot sweep of update leftovers", () => {
-  it("removes downloaded archives and leftover extract folders, and nothing else", async () => {
+  it("removes the installed version's archive and leftover extract folders, and nothing else", async () => {
     const updates = join(laxDir, "updates");
     const archive = join(updates, `main-${"ab".repeat(20)}-verified.tar.gz`);
+    mkdirSync(updates, { recursive: true });
+    await ota.writeInstalledCommit("ab".repeat(20));
     const extract = join(updates, "extract-1784093949601");
     mkdirSync(join(extract, "src"), { recursive: true });
     writeFileSync(join(extract, "src", "index.ts"), "export {};\n");
@@ -219,15 +221,16 @@ describe("OTAManager — applyUpdate is userData-safe", () => {
     expect(readFileSync(join(backupDir, "src", "app.ts"), "utf-8")).toBe("OLD");
     expect(existsSync(join(backupDir, "keep.marker"))).toBe(false);
 
-    // A crash after publishing the new commit marker but before verification
-    // converges to the prior installation before the up-to-date fast path.
-    await m.writeInstalledCommit(target);
-    await m.recoverPendingUpdate(installDir);
-    expect(readFileSync(join(installDir, "src", "app.ts"), "utf-8")).toBe("OLD");
-    expect(existsSync(join(installDir, "added.txt"))).toBe(false);
-    expect(await m.readInstalledCommit()).toBe(previous);
-    expect(await m.getHistory()).toMatchObject([{ transactionId: expect.any(String), status: "rolled-back" }]);
+    // A stop after every file was copied, before verification, finishes the
+    // update at boot: those files were built and test-booted before they
+    // landed, and undoing them rewrote the whole install for minutes.
+    expect(await m.recoverPendingUpdate(installDir)).toBe("finished");
+    expect(readFileSync(join(installDir, "src", "app.ts"), "utf-8")).toBe("NEW");
+    expect(existsSync(join(installDir, "added.txt"))).toBe(true);
+    expect(await m.readInstalledCommit()).toBe(target);
+    expect(await m.getHistory()).toMatchObject([{ transactionId: expect.any(String), status: "applied" }]);
     expect(existsSync(join(installDir, ".lax-update-rollback.json"))).toBe(false);
+    expect(existsSync(join(root, "lax", "update-rollback"))).toBe(false);
 
     rmSync(root, { recursive: true, force: true });
   });
@@ -285,9 +288,12 @@ describe("OTAManager — applyUpdate is userData-safe", () => {
     }
     const kept = () => Object.keys(archives).filter((tag) => existsSync(join(lax, "update-rollback-superseded", tag))).sort();
 
-    // An applied but unverified update is rolled back at boot: not known good, nothing pruned.
-    await m.applyUpdate(join(root, "rel.tar.gz"), installDir, "rolling", target);
-    await m.recoverPendingUpdate(installDir);
+    // An update stopped before its files were all copied is rolled back at
+    // boot: not known good, nothing pruned.
+    const killed = new OTAManager("o", "r", lax, (point) => { if (point === "after-backup") throw new Error("kill"); });
+    await expect(killed.applyUpdate(join(root, "rel.tar.gz"), installDir, "rolling", target)).rejects.toThrow("kill");
+    writeFileSync(join(installDir, "src", "app.ts"), "HALF-COPIED");
+    expect(await m.recoverPendingUpdate(installDir)).toBe("rolled-back");
     expect(readFileSync(join(installDir, "src", "app.ts"), "utf-8")).toBe("OLD");
     expect(kept()).toEqual(["ancient", "fresh", "old"]);
 

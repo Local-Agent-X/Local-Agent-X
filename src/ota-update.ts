@@ -1,18 +1,29 @@
-import { mkdir, writeFile, rm, copyFile, utimes, readdir } from "node:fs/promises";
-import { existsSync } from "node:fs";
+import { mkdir, writeFile, rm, utimes, readdir, readFile } from "node:fs/promises";
+import { existsSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { createHash } from "node:crypto";
 import { extractTarball } from "./ota-extract.js";
 import { getLaxDir } from "./lax-data-dir.js";
 import { fetchRollingPointer } from "./ota-rolling-pointer.js";
 import { createLogger } from "./logger.js";
-import { UpdateRollbackTransaction } from "./update-rollback.js";
+import { UpdateRollbackTransaction, type UpdateRollbackJournal } from "./update-rollback.js";
+import { changedUpdatePaths, copyUpdatePaths } from "./update-changed-paths.js";
+import { clearBootStatus, createBootStatusWriter } from "./update-boot-status.js";
+import { finishAppliedUpdate } from "./update-finish-applied.js";
+import { clearInterruptedUpdate, recordInterruptedUpdate } from "./update-interrupted.js";
+import { updateStepCount } from "./update-progress.js";
+
+/** What boot recovery did: nothing pending, finished an update whose files
+ *  were all in place, or undid one (the process then runs the update's code
+ *  over the restored files, so a desktop server relaunches). */
+export type UpdateRecovery = "none" | "finished" | "rolled-back";
 import {
   markHistoryRolledBack, readInstalledCommit, readUpdateHistory, upsertAppliedHistory,
   writeInstalledCommit, writeUpdateHistory, type UpdateHistoryEntry,
 } from "./ota-update-state.js";
 
 const logger = createLogger("ota-update");
+const ARCHIVE_NAME = /^main-([0-9a-f]{40})-verified\.tar\.gz$/;
 
 // Cleanup must never decide an update's outcome: a probe process's handles
 // can linger for a couple of seconds after kill on Windows, making an
@@ -122,13 +133,23 @@ export class OTAManager {
         "Only CI-published, verified builds are installable."
       );
     }
+    const published = await sumRes.text();
+    const verifiedPath = join(this.updatesDir, `main-${commit}-verified.tar.gz`);
+    // An interrupted attempt's download, kept by the boot sweep: reused only
+    // when its bytes still match the published checksum.
+    if (existsSync(verifiedPath)) {
+      try {
+        assertSha256(await readFile(verifiedPath), published);
+        logger.info(`[ota] reusing the verified download of ${commit.slice(0, 7)}`);
+        return verifiedPath;
+      } catch { await rmBestEffort(verifiedPath); }
+    }
     const assetRes = await fetch(assetBase, { redirect: "follow" });
     if (!assetRes.ok) {
       throw new Error(`Update rejected: verified source asset fetch failed (HTTP ${assetRes.status}).`);
     }
     const buf = Buffer.from(await assetRes.arrayBuffer());
-    assertSha256(buf, await sumRes.text());
-    const verifiedPath = join(this.updatesDir, `main-${commit}-verified.tar.gz`);
+    assertSha256(buf, published);
     await writeFile(verifiedPath, buf);
     return verifiedPath;
   }
@@ -218,15 +239,18 @@ export class OTAManager {
   async landExtract(extractDir: string, installDir: string, currentVersion: string, expectedCommit: string, version: string): Promise<void> {
     await this.recoverPendingUpdate(installDir);
 
-    // Back up ONLY the install files this update overwrites — never the whole
-    // install dir. For desktop builds the install dir IS the Electron userData
-    // dir, so a whole-dir copy hits Singleton sockets/lock files (copyfile
-    // ENOENT on SingletonCookie) and gigabytes of cache. The overlapping
-    // source is all we need to roll back.
-    const paths = await this.updatePaths(extractDir);
-    await this.rollback.begin(installDir, currentVersion, expectedCommit, paths);
+    // Back up and overwrite ONLY the files whose bytes this update changes
+    // (update-changed-paths.ts) — never the whole install dir. For desktop
+    // builds the install dir IS the Electron userData dir, so a whole-dir copy
+    // hits Singleton sockets/lock files (copyfile ENOENT on SingletonCookie)
+    // and gigabytes of cache.
+    const paths = await changedUpdatePaths(extractDir, installDir);
+    logger.info(`[ota] update changes ${paths.length} file(s)`);
+    await this.rollback.begin(installDir, currentVersion, expectedCommit, paths,
+      (done, total) => updateStepCount("Backing up the current version", done, total, 0, 0.5));
     try {
-      await this.copyDirectory(extractDir, installDir);
+      await copyUpdatePaths(extractDir, installDir, paths,
+        (done, total) => updateStepCount("Installing the new files", done, total, 0.5, 1));
       await this.rollback.markApplied(expectedCommit);
     } catch (error) {
       await this.rollback.restore(installDir, expectedCommit, `update mutation failed: ${(error as Error).message}`);
@@ -286,35 +310,55 @@ export class OTAManager {
    *  background (the folder is listed at once, before the server takes a
    *  request that could start a download; removing an extract can take
    *  seconds), and recover an update a crash interrupted. */
-  async recoverAtBoot(installDir: string): Promise<void> {
+  async recoverAtBoot(installDir: string): Promise<UpdateRecovery> {
     void this.sweepUpdateLeftovers()
       .then((n) => { if (n > 0) logger.info(`[ota] removed ${n} leftover update download(s)`); })
       .catch((e) => logger.warn(`[ota] leftover sweep failed: ${(e as Error).message}`));
-    await this.recoverPendingUpdate(installDir);
+    clearBootStatus(this.laxDir);
+    return this.recoverPendingUpdate(installDir, true);
   }
 
   /**
-   * Removes what earlier runs left in the updates folder: downloaded source
-   * archives (each is read once, by the extract after it) and extract folders
-   * that a failed removal or an interrupted update left behind. Run at boot,
-   * when none is in use: a prepared update lives only in memory
-   * (update-staging.ts) and is prepared again after a restart, and an update
-   * relaunches the app once it lands. Returns how many it removed.
+   * Removes what earlier runs left in the updates folder: extract folders
+   * that a failed removal or an interrupted update left behind, and every
+   * downloaded source archive but the newest one of a version not yet
+   * installed. That one is what an interrupted update downloaded, and the
+   * retry reuses it (downloadRollingSource re-checks its checksum) instead of
+   * fetching it again. Run at boot, when none is in use: a prepared update
+   * lives only in memory (update-staging.ts) and is prepared again after a
+   * restart. Returns how many it removed.
    */
   async sweepUpdateLeftovers(): Promise<number> {
     let names: string[];
     try { names = await readdir(this.updatesDir); }
     catch { return 0; } // no updates folder yet: nothing was ever downloaded
-    const leftovers = names.filter((n) => /^extract-\d+$/.test(n) || /^main-[0-9a-f]{40}-verified\.tar\.gz$/.test(n));
+    const installed = await this.readInstalledCommit();
+    const archives = names.filter((n) => ARCHIVE_NAME.test(n));
+    const pending = archives.filter((n) => n.match(ARCHIVE_NAME)![1] !== installed);
+    const mtime = (n: string): number => { try { return statSync(join(this.updatesDir, n)).mtimeMs; } catch { return 0; } };
+    const keep = pending.sort((a, b) => mtime(b) - mtime(a))[0];
+    const leftovers = names.filter((n) => /^extract-\d+$/.test(n) || (ARCHIVE_NAME.test(n) && n !== keep));
     for (const name of leftovers) await rmBestEffort(join(this.updatesDir, name));
     return leftovers.length;
   }
 
   async confirmUpdate(commit: string): Promise<void> {
     await this.rollback.markVerified(commit);
+    clearInterruptedUpdate(this.laxDir);
   }
 
-  async recoverPendingUpdate(installDir: string): Promise<void> {
+  /**
+   * Settles an update a crash or a quit left part-way. A transaction that
+   * stopped while files were still being backed up or copied ("backing-up",
+   * "active") is undone. One that stopped after every file was copied
+   * ("applied": a tree that was built and test-booted before it landed, with
+   * only dependencies and two records left to write) is finished instead
+   * (update-finish-applied.ts): undoing it threw away a good update and, at
+   * boot, rewrote 27k files under a spinner for minutes. A finish that fails
+   * falls back to the undo. At boot (`reportProgress`), progress goes to the
+   * boot-status file the desktop's splash reads.
+   */
+  async recoverPendingUpdate(installDir: string, reportProgress = false): Promise<UpdateRecovery> {
     // The install is known good on two paths: a later completed install
     // displaced the journal, or the update it records was verified. Only then
     // are the superseded archives spare, and only then are the old ones pruned.
@@ -322,20 +366,50 @@ export class OTAManager {
     let pending = await this.rollback.read(installDir);
     if (!pending) {
       if (superseded) await this.rollback.pruneSupersededArchives();
-      return;
+      return "none";
     }
     if (pending.status === "verified") {
       await this.rollback.clearVerified();
       await this.rollback.pruneSupersededArchives();
-      return;
+      return "none";
     }
-    if (pending.status !== "restored") {
-      pending = await this.rollback.restore(installDir, pending.targetVersion, "interrupted update transaction");
+    if (pending.status === "applied" && await this.finishApplied(installDir, pending, reportProgress)) return "finished";
+    const status = reportProgress ? createBootStatusWriter(this.laxDir, "update-rollback") : null;
+    try {
+      if (pending.status !== "restored") {
+        pending = await this.rollback.restore(installDir, pending.targetVersion, "interrupted update transaction", status?.report);
+      }
+      status?.report("finishing", 0, 0);
+      if (/^[0-9a-f]{40}$/.test(pending.previousVersion)) await this.writeInstalledCommit(pending.previousVersion);
+      else await rm(this.installedCommitPath, { force: true });
+      await markHistoryRolledBack(this.historyPath, pending.id, pending.previousVersion, pending.targetVersion);
+      await this.rollback.clearRestored();
+      recordInterruptedUpdate(this.laxDir, {
+        targetVersion: pending.targetVersion, previousVersion: pending.previousVersion, undoneAt: new Date().toISOString(),
+      });
+    } finally {
+      status?.clear();
     }
-    if (/^[0-9a-f]{40}$/.test(pending.previousVersion)) await this.writeInstalledCommit(pending.previousVersion);
-    else await rm(this.installedCommitPath, { force: true });
-    await markHistoryRolledBack(this.historyPath, pending.id, pending.previousVersion, pending.targetVersion);
-    await this.rollback.clearRestored();
+    return "rolled-back";
+  }
+
+  private async finishApplied(installDir: string, journal: UpdateRollbackJournal, reportProgress: boolean): Promise<boolean> {
+    const status = reportProgress ? createBootStatusWriter(this.laxDir, "update-finish") : null;
+    try {
+      return await finishAppliedUpdate(installDir, journal, {
+        historyPath: this.historyPath,
+        writeInstalledCommit: (commit) => this.writeInstalledCommit(commit),
+        markVerified: async (commit) => {
+          await this.rollback.markVerified(commit);
+          clearInterruptedUpdate(this.laxDir);
+          await this.rollback.clearVerified();
+          await this.rollback.pruneSupersededArchives();
+        },
+        onStart: () => status?.report("finishing", 0, 0),
+      });
+    } finally {
+      status?.clear();
+    }
   }
 
   async rollbackUpdate(installDir: string, expectedCommit?: string): Promise<void> {
@@ -356,49 +430,5 @@ export class OTAManager {
 
   private async readHistory(): Promise<UpdateHistoryEntry[]> {
     return readUpdateHistory(this.historyPath);
-  }
-
-  private async copyDirectory(src: string, dest: string, topLevel = true): Promise<void> {
-    const { readdir } = await import("node:fs/promises");
-    await mkdir(dest, { recursive: true });
-    const entries = await readdir(src, { withFileTypes: true });
-    for (const entry of entries) {
-      // node_modules is never copied over the install — deps are managed by a
-      // junction (deps unchanged) or a post-copy `npm ci` (deps changed), per
-      // validateExtractedUpdate. Walking it here both duplicates the tree and,
-      // worse, overwrites native .node modules the running process holds loaded
-      // → EBUSY on Windows. Junctions/symlinks are skipped for the same reason:
-      // a walked junction reaches the live install's real node_modules. The
-      // extract's node_modules is normally removed pre-copy, but survives when
-      // junction cleanup is stuck — this enforces the invariant regardless.
-      if (entry.name === "node_modules" || entry.isSymbolicLink() || topLevel && entry.name === "workspace") continue;
-      const srcPath = join(src, entry.name);
-      const destPath = join(dest, entry.name);
-      if (entry.isDirectory()) {
-        await this.copyDirectory(srcPath, destPath, false);
-      } else {
-        await copyFile(srcPath, destPath);
-      }
-    }
-  }
-
-  // Enumerate the exact overwrite set for the durable rollback transaction.
-  // User workspace, dependency trees, and links are never update artifacts.
-  private async updatePaths(extractDir: string): Promise<string[]> {
-    const { readdir } = await import("node:fs/promises");
-    const paths: string[] = [];
-    const walk = async (rel: string): Promise<void> => {
-      const entries = await readdir(join(extractDir, rel), { withFileTypes: true });
-      for (const entry of entries) {
-        // Mirror copyDirectory: node_modules / symlinks are never part of the
-        // overwrite set, so there's nothing to back up for them.
-        if (entry.name === "node_modules" || entry.isSymbolicLink() || !rel && entry.name === "workspace") continue;
-        const childRel = rel ? join(rel, entry.name) : entry.name;
-        if (entry.isDirectory()) { await walk(childRel); continue; }
-        paths.push(childRel);
-      }
-    };
-    await walk("");
-    return paths;
   }
 }

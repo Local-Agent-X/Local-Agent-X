@@ -22,7 +22,7 @@ import { PID_FILE, readServerPidFile, waitForServer } from "./server-probe";
 import { teeServerStdio } from "./server-stdio-log";
 import { managedRuntimeDir } from "./contract/data-dir.js";
 import { DESKTOP_ENV } from "./contract/env.js";
-import { EXIT_ALREADY_RUNNING } from "./contract/exit-codes.js";
+import { EXIT_ALREADY_RUNNING, EXIT_RELAUNCH_AFTER_ROLLBACK } from "./contract/exit-codes.js";
 import type { MainToServerMessage } from "./contract/ipc.js";
 import { checkNodeFloor } from "./node-floor";
 import { ensureManagedNode } from "./node-runtime";
@@ -249,6 +249,16 @@ async function startServerInner(handlers?: ServerEventHandlers): Promise<void> {
         });
       } catch {}
       return; // Do NOT auto-restart — same refusal will happen.
+    }
+
+    // The server undid an update at boot and exits so it runs again on the
+    // restored files (src/server/index.ts). Expected, not a crash: start it
+    // again at once, outside the crash counter.
+    if (code === EXIT_RELAUNCH_AFTER_ROLLBACK && !isQuitting && !isRestarting) {
+      console.log("[desktop] server undid an update; starting it again on the restored files");
+      rapidCrashes = 0;
+      void startServer();
+      return;
     }
 
     // Native-addon ABI mismatch: better-sqlite3 was built against a different

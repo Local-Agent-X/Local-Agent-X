@@ -2,7 +2,9 @@ import { lstatSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, w
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
-import { inside, pathChainChecker, safePathChain, safeRelative } from "./update-rollback-state.js";
+import {
+  directoryIdentity, inside, pathChainChecker, pathChainSafe, readDirectoryIdentity, safePathChain, safeRelative,
+} from "./update-rollback-state.js";
 import { CAN_CREATE_DIRECTORY_LINK } from "./symlink-capabilities.test-helper.js";
 
 /** The walk safePathChain did before the checker: lstat and realpath every
@@ -55,6 +57,21 @@ describe.skipIf(!CAN_CREATE_DIRECTORY_LINK)("pathChainChecker", () => {
       expect([...PATHS].reverse().map((path) => reversed(path)).reverse()).toEqual(expected);
       const seeded = pathChainChecker(at, realpathSync(at));
       expect(PATHS.map((path) => seeded(path))).toEqual(expected);
+    });
+
+    it(`checks without blocking and with the same verdict for every path under ${label}`, async () => {
+      const expected = PATHS.map((path) => walkEveryComponent(at, path));
+      expect(await Promise.all(PATHS.map((path) => pathChainSafe(at, realpathSync(at), path)))).toEqual(expected);
+    });
+
+    it(`reads the same identity, or the same refusal, without blocking under ${label}`, async () => {
+      for (const dir of [at, join(at, "a"), join(at, "a", "link"), join(at, "inner-link"), join(at, "missing")]) {
+        let sync: unknown;
+        try { sync = directoryIdentity(dir); } catch (error) { sync = (error as Error).message; }
+        let async: unknown;
+        try { async = await readDirectoryIdentity(dir); } catch (error) { async = (error as Error).message; }
+        expect(async).toEqual(sync);
+      }
     });
   }
 

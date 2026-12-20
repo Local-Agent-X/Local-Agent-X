@@ -285,14 +285,18 @@ describe("heartbeat keeps lease alive while running", () => {
     // Otherwise the op already completed — heartbeat extension was at
     // least implicit (the streaming turn finished before our sample).
 
-    await awaitTerminal(op.id);
+    // This test is about the lease, not speed. A heartbeat every 25 ms is a
+    // locked write every tick, and on a loaded Windows runner each tick stalled
+    // the loop 100-650 ms (2026-12-19 scheduled run): the second turn was
+    // still running when a 3 s budget ran out. Give the two turns room.
+    await awaitTerminal(op.id, 15_000);
     expect(readOp(op.id)?.canonical?.state).toBe("succeeded");
     // Lease released on terminal exit. The release lands in the worker's
     // finally block, which runs just after the succeeded state becomes
     // visible — wait for the worker to fully drain before asserting.
     await awaitIdle(2_000).catch(() => undefined);
     expect(readOp(op.id)?.canonical?.leaseOwner ?? null).toBeNull();
-  });
+  }, 30_000);
 
 });
 

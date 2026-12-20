@@ -9,11 +9,20 @@
  * last measured build, kept in the data dir. A step that is skipped (no
  * dependency change) hands its share over at once. The percent never goes
  * backwards within one run.
+ *
+ * A step that works through files (the install: backing up the current
+ * version, then copying the new files) reports counts instead
+ * (updateStepCount), and the bar follows them: a 27k-file install once sat at
+ * "Installing… 94 %" for ten minutes against a 3-second guess. Each report
+ * also says which step of how many it is, the run it belongs to (so the page
+ * never draws one run's bar backwards), and, while an interruption would cost
+ * something, what it would cost.
  */
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { getLaxDir } from "./lax-data-dir.js";
+import { interruptedUpdateNotice } from "./update-interrupted.js";
 
 export type UpdateStep = "fetch" | "copy" | "deps" | "build" | "test" | "land";
 export type UpdateMode = "idle" | "preparing" | "installing" | "ready";
@@ -29,12 +38,35 @@ const STEPS: ReadonlyArray<{ step: UpdateStep; share: number; label: string; usu
 ];
 const DONE_SHARE = 5;
 const IN_STEP_CAP = 0.9;
+/** A counted step can show nearly done, never done, until it ends. */
+const COUNTED_CAP = 0.99;
+
+/** While the install step runs, closing the app undoes the update. */
+export const LAND_HINT = "Please don't close Local Agent X — this can take a few minutes. Closing now will undo the update and start over.";
+/** Before it, closing only stops the preparation. */
+export const PREPARE_HINT = "Closing Local Agent X now stops the update; it starts again next time.";
 
 type Step = (typeof STEPS)[number];
-interface Run { mode: "preparing" | "installing"; steps: ReadonlyArray<Step>; index: number; stepStartedAt: number; percent: number }
+/** Files done in the current step, and the slice of the step they fill. */
+interface Count { label: string; done: number; total: number; from: number; to: number }
+interface Run {
+  id: number; mode: "preparing" | "installing"; steps: ReadonlyArray<Step>; index: number;
+  stepStartedAt: number; percent: number; count: Count | null;
+}
 let run: Run | null = null;
+let runs = 0;
 
-export interface UpdateProgress { mode: UpdateMode; step: UpdateStep | null; label: string; percent: number }
+export interface UpdateProgress {
+  mode: UpdateMode; step: UpdateStep | null; label: string; percent: number;
+  /** Which run this is: the page keeps one run's bar from going backwards. */
+  runId?: number;
+  /** "Step N of M". */
+  stepNumber?: number; stepCount?: number;
+  /** What closing the app now would cost. */
+  hint?: string;
+  /** The previous update was interrupted and undone; this one is the retry. */
+  notice?: string;
+}
 
 function timingFile(): string { return join(getLaxDir(), "update-timing.json"); }
 
@@ -58,7 +90,10 @@ const before = (r: Run, index: number): number => r.steps.slice(0, index).reduce
 
 function percentNow(r: Run, now: number): number {
   const s = r.steps[r.index];
-  const within = Math.min(IN_STEP_CAP, (now - r.stepStartedAt) / usualMs(s.step));
+  const c = r.count;
+  const within = c && c.total > 0
+    ? Math.min(COUNTED_CAP, c.from + (c.to - c.from) * Math.min(1, c.done / c.total))
+    : Math.min(IN_STEP_CAP, (now - r.stepStartedAt) / usualMs(s.step));
   return before(r, r.index) + s.share * within;
 }
 
@@ -72,7 +107,7 @@ export function beginUpdateProgress(mode: "preparing" | "installing", now = Date
   const picked = only ? STEPS.filter((s) => only.includes(s.step)) : STEPS;
   const total = picked.reduce((n, s) => n + s.share, 0);
   const steps = picked.map((s) => ({ ...s, share: (s.share * (100 - DONE_SHARE)) / total }));
-  run = { mode, steps, index: 0, stepStartedAt: now, percent: 0 };
+  run = { id: ++runs, mode, steps, index: 0, stepStartedAt: now, percent: 0, count: null };
 }
 
 /** The run moved on to `step`; steps it passed over (skipped) count as done. */
@@ -83,6 +118,15 @@ export function updateStep(step: UpdateStep, now = Date.now()): void {
   run.percent = Math.max(run.percent, percentNow(run, now), before(run, index));
   run.index = index;
   run.stepStartedAt = now;
+  run.count = null;
+}
+
+/** The current step is `done` of `total` files into the part of it that
+ *  `label` names, which fills the step's share from `from` to `to` (0..1). */
+export function updateStepCount(label: string, done: number, total: number, from = 0, to = 1, now = Date.now()): void {
+  if (!run) return;
+  run.percent = Math.max(run.percent, percentNow(run, now));
+  run.count = { label, done, total, from, to };
 }
 
 /** Whether an update is running (preparing or installing). */
@@ -104,5 +148,13 @@ export function updateProgress(isReady: boolean, now = Date.now()): UpdateProgre
   if (!run) return { mode: isReady ? "ready" : "idle", step: null, label: isReady ? "Update ready to install" : "", percent: isReady ? 100 : 0 };
   run.percent = Math.min(100 - DONE_SHARE, Math.max(run.percent, percentNow(run, now)));
   const s = run.steps[run.index];
-  return { mode: run.mode, step: s.step, label: s.label, percent: Math.round(run.percent) };
+  const c = run.count;
+  const label = c ? `${c.label}${c.total > 0 ? ` — ${c.done.toLocaleString("en-US")} of ${c.total.toLocaleString("en-US")} files` : ""}` : s.label;
+  const notice = interruptedUpdateNotice();
+  return {
+    mode: run.mode, step: s.step, label, percent: Math.round(run.percent), runId: run.id,
+    stepNumber: run.index + 1, stepCount: run.steps.length,
+    hint: s.step === "land" ? LAND_HINT : PREPARE_HINT,
+    ...(notice ? { notice } : {}),
+  };
 }

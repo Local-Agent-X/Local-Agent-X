@@ -11,6 +11,12 @@ vi.mock("./input-driver.js", async (orig) => ({
   clickMouse: vi.fn(async (opts: { glide?: boolean }) => { calls.push({ fn: "click", glide: opts.glide }); }),
 }));
 vi.mock("./computer-control-glow.js", () => ({ withControlGlow: (f: () => Promise<unknown>) => f() }));
+// An action names the window in front after it (computer-look.ts withFront):
+// the test asks no real desktop which one that is.
+vi.mock("./computer-frame.js", async (orig) => ({
+  ...(await orig<typeof import("./computer-frame.js")>()),
+  frontWindow: vi.fn(async () => null),
+}));
 
 const { computerTool } = await import("./input-tools.js");
 

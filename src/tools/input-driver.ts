@@ -53,10 +53,15 @@ export class InputUnsupportedError extends Error {
   constructor() { super("Computer control is only supported on macOS and Windows."); this.name = "InputUnsupportedError"; }
 }
 
+/** Whether the input library's native addon may load on this OS. Elsewhere
+ *  (Linux, a headless CI runner) loading it can end the process outright,
+ *  which no try/catch around the import survives. */
+export function inputPlatformSupported(): boolean {
+  return process.platform === "darwin" || process.platform === "win32";
+}
+
 function assertSupportedOS(): void {
-  if (process.platform !== "darwin" && process.platform !== "win32") {
-    throw new InputUnsupportedError();
-  }
+  if (!inputPlatformSupported()) throw new InputUnsupportedError();
 }
 
 function checkAbort(signal?: AbortSignal): void {

@@ -10,13 +10,14 @@ vi.mock("./computer-frame.js", async (orig) => {
       real.recordFrame(sessionId, frame);
       return { b64: "QUJD", mime: "image/jpeg" as const, frame, window: 'Focused window: "Notepad" on monitor index 0.' };
     }),
+    frontWindow: vi.fn(async () => ({ title: "Untitled - Paint", x: 0, y: 0, width: 800, height: 600 })),
   };
 });
 
 vi.mock("./computer-controls.js", () => ({ lookControlsText: vi.fn(async () => 'Controls in "Notepad": edit "Text editor"') }));
 
-import { clearFrame, frameOf, recordFrame } from "./computer-frame.js";
-import { desktopPoints, framed } from "./computer-look.js";
+import { clearFrame, frameOf, frontWindow, recordFrame } from "./computer-frame.js";
+import { desktopPoints, framed, FRONT_TITLE_TIMEOUT_MS } from "./computer-look.js";
 
 const SID = "look-test";
 const withSession = (args: Record<string, unknown>) => ({ ...args, _sessionId: SID });
@@ -75,10 +76,30 @@ describe("framed", () => {
     expect(desktopPoints({ space: "screenshot", x: 640, y: 360 }, SID)).toEqual({ args: { space: "screenshot", x: 960, y: 540 } });
   });
 
-  it("sends no image without look", async () => {
+  it("sends no image without look, and still names the window in front", async () => {
     const { tool } = recorder();
-    const r = await tool.execute(withSession({ x: 10, y: 10 })) as { _image?: unknown };
+    const r = await tool.execute(withSession({ x: 10, y: 10 })) as { content: string; _image?: unknown };
     expect(r._image).toBeUndefined();
+    expect(r.content).toBe('Clicked.\nFocused window: "Untitled - Paint".');
+  });
+
+  it("leaves the window out rather than wait on a query that does not answer", async () => {
+    vi.mocked(frontWindow).mockImplementationOnce(() => new Promise(() => {}));
+    vi.useFakeTimers();
+    try {
+      const { tool } = recorder();
+      const pending = tool.execute(withSession({ x: 10, y: 10 }));
+      await vi.advanceTimersByTimeAsync(FRONT_TITLE_TIMEOUT_MS);
+      expect((await pending).content).toBe("Clicked.");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("leaves the window out where the OS will not say", async () => {
+    vi.mocked(frontWindow).mockResolvedValueOnce(null);
+    const { tool } = recorder();
+    expect((await tool.execute(withSession({ x: 10, y: 10 }))).content).toBe("Clicked.");
   });
 });
 

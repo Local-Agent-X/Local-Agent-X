@@ -10,13 +10,14 @@
  *    screen_capture.
  *  - look_controls:true: the result carries the front window's controls
  *    after the action instead (computer-controls.ts): no picture to pay for.
+ *  - neither: the result still names the window in front (`withFront`).
  *
  * `framed` wraps one action's tool with both. The action's own execute is
  * unchanged and still gets desktop pixels.
  */
 import type { ToolDefinition, ToolResult } from "../types.js";
 import { sessionIdOf } from "../tool-execution/internal-args.js";
-import { captureLook, frameLine, frameToDesktop, lastFrame, LOOK_SETTLE_MS } from "./computer-frame.js";
+import { captureLook, frameLine, frameToDesktop, frontWindow, frontWindowLine, lastFrame, LOOK_SETTLE_MS } from "./computer-frame.js";
 import { lookControlsText } from "./computer-controls.js";
 
 /** The point pairs an action can carry: click/move, and a drag's two ends. */
@@ -52,10 +53,30 @@ export function framed(tool: ToolDefinition): ToolDefinition {
       const result = await tool.execute(placed.args, signal);
       if (result.isError) return result;
       if (args.look_controls === true) return withControls(result);
-      if (args.look !== true) return result;
+      if (args.look !== true) return withFront(result);
       return withLook(result, sessionId, placed.args);
     },
   };
+}
+
+/** How long an action without a look waits for the front window's title
+ *  before leaving it out: the title is a convenience, never a delay. */
+export const FRONT_TITLE_TIMEOUT_MS = 300;
+
+/**
+ * An action without a look still says which window has the keyboard when it
+ * finished. Without it the model could not tell whether a run of blind
+ * actions still went to the window it meant, and switched to the window
+ * already in front before each stroke (ten needless steps in one Handler
+ * drawing, 2026-12-19). Taken as the action ends, with no settle: an action
+ * that opens a window is confirmed by its look, open_app or switch_to.
+ */
+async function withFront(result: ToolResult): Promise<ToolResult> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<null>((r) => { timer = setTimeout(() => r(null), FRONT_TITLE_TIMEOUT_MS); });
+  const front = await Promise.race([frontWindow(), late]).finally(() => clearTimeout(timer));
+  if (!front) return result;
+  return { ...result, content: `${result.content}\n${frontWindowLine(front, [])}` };
 }
 
 async function withControls(result: ToolResult): Promise<ToolResult> {

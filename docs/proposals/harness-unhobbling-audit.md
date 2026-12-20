@@ -128,6 +128,27 @@ changes ride as an optional field on other tool calls, for models whose
 profile says they make standalone plan calls. That is a separate decision.
 The gate stays: it is neutral in this test and removes a redundant nudge.
 
+**Prototype result (2026-12-20, 3f454c9dc):** any tool call may carry
+`"advance_plan": true`; `src/tool-execution/step-advance-carry.ts` takes the key
+off the arguments, advances the list and puts the new list on that call's
+result. update_plan's description asks for it in place of a standalone call,
+and wrap_up's says it checks off the step in progress. It applies to every
+model: it only acts on a key the model sent. Same 5 tasks on gpt-6.2-sol,
+4 repeats, against the control arm above (run the same day, not
+interleaved):
+
+| | Control | Carry |
+|---|---|---|
+| Runs passed | 20/20 | 20/20 |
+| Turns (mean per run) | 236 (11.8) | 184 (9.2) |
+| Step-list-only turns | 80 (33.9%) | 49 (26.6%) |
+| Mean prompt tokens per run | 206k | 160k |
+| Uncached prompt tokens, all runs | 0.90M | 0.79M |
+| Mean model time per run | 51.4 s | 46.3 s |
+
+About 2.5 step-list-only turns per run remain, one of them the opening list.
+Live counts (decision E) will show whether the drop holds on real work.
+
 **Weaker models:** Grok and local models already rarely spend a turn on the
 list alone (1–2%), and they are the ones the seed was written for. Keep it on
 for them.

@@ -126,13 +126,26 @@ var laxPersonalAgents = (function () {
   function paint() {
     var a = active();
     paintedFor = a ? a.id : '';
+    var agent = a ? ofChat(a.id) : null;
+    paintChatFace(agent);
     var btn = document.getElementById('agent-menu-btn');
     if (!btn) return;
-    var agent = a ? ofChat(a.id) : null;
     btn.style.display = agent ? '' : 'none';
     btn.title = agent ? agent.name + '’s settings' : '';
     // How many of this agent's inbox items are waiting for the user (inbox-agents.js).
     if (typeof paintAgentInboxPill === 'function') paintAgentInboxPill();
+  }
+
+  /** Who the open chat is with: the agent's picture and name at its top left. */
+  function paintChatFace(agent) {
+    var face = document.getElementById('agent-chat-face');
+    if (!face) return;
+    face.hidden = !agent;
+    if (!agent) return;
+    face.title = agent.name + '\u2019s settings';
+    face.setAttribute('aria-label', agent.name + '\u2019s settings');
+    face.querySelector('.agent-chat-face-name').textContent = agent.name;
+    if (window.laxAgentFace) window.laxAgentFace.paint(face.querySelector('.agent-chat-face-pic'), agent);
   }
 
   /** Open an agent's chat by the agent's id; false when there is no such agent. */

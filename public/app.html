@@ -37,7 +37,7 @@
 <link rel="preload" href="/hero-master.png" as="image"/>
 <link rel="icon" type="image/x-icon" href="/favicon.ico"/>
 <link rel="icon" type="image/png" sizes="192x192" href="/favicon.png"/>
-<link rel="stylesheet" href="/css/app.css?v=vb80"/>
+<link rel="stylesheet" href="/css/app.css?v=vb81"/>
 <link rel="stylesheet" href="/css/catalog.css?v=v5"/>
 <link rel="stylesheet" href="/css/agents-hub.css?v=v8"/>
 <link rel="stylesheet" href="/css/browser-workspace.css?v=v4"/>
@@ -237,6 +237,8 @@
            faint static wash so it never distracts from messages. Purely CSS —
            reacts to :has(#empty). aria-hidden: decorative only. -->
       <div id="chat-bg" aria-hidden="true"></div>
+      <!-- A personal agent's chat: its picture and name in the space left of the messages; opens its settings (personal-agents.js). -->
+      <button type="button" id="agent-chat-face" class="agent-chat-face" hidden onclick="laxPersonalAgents.openSettings()"><span class="agent-face agent-chat-face-pic"></span><span class="agent-chat-face-name"></span></button>
       <!-- Chat toolbar (mood/context indicators only — controls moved to status bar) -->
       <div id="chat-toolbar">
         <!-- A personal agent's chat: the menu that opens its settings (personal-agents.js). -->
@@ -1966,7 +1968,7 @@
 <script src="/js/chat-tiles-drag.js?v=v1"></script>
 <script src="/js/chat-collab.js?v=v4"></script>
 <script src="/js/agent-face.js?v=v2"></script>
-<script src="/js/personal-agents.js?v=v21"></script>
+<script src="/js/personal-agents.js?v=v22"></script>
 <script src="/js/personal-agent-trusted.js?v=v2"></script>
 <script src="/js/personal-agent-start.js?v=v3"></script>
 <script src="/js/personal-agent-tools.js?v=v1"></script>

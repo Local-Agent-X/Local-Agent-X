@@ -2681,4 +2681,14 @@ body.no-hero #chat-bg{display:none}
 .agent-item .agent-face.has-picture{width:18px;height:18px}
 .agent-face-picker{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
 .agent-face-choose{cursor:pointer}
+/* A personal agent's chat: who you are talking to, in the space left of the
+   message column (personal-agents.js paintChatFace). Shown only where that
+   space is wide enough, never over the messages, and not in the tile grid. */
+.agent-chat-face{position:absolute;top:18px;left:20px;z-index:3;display:none;flex-direction:column;align-items:center;gap:8px;padding:0;border:0;background:none;color:var(--text);font:inherit;cursor:pointer}
+.agent-chat-face-pic{width:128px;height:128px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:60px;line-height:1;background:var(--surface);border:2px solid var(--accent);box-shadow:0 4px 18px rgba(0,0,0,.18);overflow:hidden}
+.agent-chat-face-pic.has-picture{display:block;line-height:0}
+.agent-chat-face-name{font-size:.95rem;font-weight:600;max-width:150px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:2px 10px;border-radius:999px;background:var(--surface);border:1px solid var(--border)}
+.agent-chat-face:hover .agent-chat-face-pic,.agent-chat-face:focus-visible .agent-chat-face-pic{border-color:var(--text)}
+@container chat (min-width: 1160px){.agent-chat-face:not([hidden]){display:flex}}
+body.chat-tiles-on .agent-chat-face{display:none!important}
 .agent-face-large{width:48px;height:48px;border-radius:50%;background:var(--surface-2);display:inline-grid;place-items:center;font-size:24px;flex:none}

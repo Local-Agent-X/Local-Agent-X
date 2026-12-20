@@ -111,3 +111,38 @@ describe("look_controls", () => {
     expect((result as { _image?: unknown })._image).toBeUndefined();
   });
 });
+
+describe("return_at_ms", () => {
+  function playing(ms: number) {
+    const order: string[] = [];
+    const tool: ToolDefinition = {
+      name: "computer_sequence", description: "", parameters: { type: "object", properties: {} },
+      async execute(args) {
+        order.push(`start ${String(args.n)}`);
+        await new Promise((r) => setTimeout(r, ms));
+        order.push(`end ${String(args.n)}`);
+        return { content: `Played ${String(args.n)}.` };
+      },
+    };
+    return { order, tool: framed(tool) };
+  }
+
+  it("hands the look back mid-run, and the next action starts when it ends, opening with how it ended", async () => {
+    const { order, tool } = playing(120);
+    const t0 = Date.now();
+    const first = await tool.execute(withSession({ n: 1, return_at_ms: 30, look: true })) as { content: string; _image?: { b64: string } };
+    expect(Date.now() - t0).toBeLessThan(110);
+    expect(first.content).toMatch(/^The sequence is still running, 30 ms in\./);
+    expect(first._image?.b64).toBe("QUJD");
+    expect(order).toEqual(["start 1"]);
+    const second = await tool.execute(withSession({ n: 2 }));
+    expect(order).toEqual(["start 1", "end 1", "start 2", "end 2"]);
+    expect(second.content).toMatch(/^The sequence that was still running finished: Played 1\.\nPlayed 2\./);
+  });
+
+  it("returns the action's own result when it ends before the hand-back", async () => {
+    const { tool } = playing(5);
+    const r = await tool.execute(withSession({ n: 1, return_at_ms: 500 }));
+    expect(r.content).toBe('Played 1.\nFocused window: "Untitled - Paint".');
+  });
+});

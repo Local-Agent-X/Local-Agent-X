@@ -11,6 +11,9 @@
  *  - look_controls:true: the result carries the front window's controls
  *    after the action instead (computer-controls.ts): no picture to pay for.
  *  - neither: the result still names the window in front (`withFront`).
+ *  - return_at_ms: the result (and its look) comes back that far in while the
+ *    action keeps running, and the next action starts when it ends
+ *    (computer-running.ts).
  *
  * `framed` wraps one action's tool with both. The action's own execute is
  * unchanged and still gets desktop pixels.
@@ -19,6 +22,7 @@ import type { ToolDefinition, ToolResult } from "../types.js";
 import { sessionIdOf } from "../tool-execution/internal-args.js";
 import { captureLook, frameLine, frameToDesktop, frontWindow, frontWindowLine, lastFrame, LOOK_SETTLE_MS } from "./computer-frame.js";
 import { lookControlsText } from "./computer-controls.js";
+import { afterRunning, returnAtOf, runReturningAt } from "./computer-running.js";
 
 /** The point pairs an action can carry: click/move, and a drag's two ends. */
 const POINT_ARGS = [["x", "y"], ["from_x", "from_y"], ["to_x", "to_y"]] as const;
@@ -50,13 +54,30 @@ export function framed(tool: ToolDefinition): ToolDefinition {
       const sessionId = sessionIdOf(args) ?? "default";
       const placed = desktopPoints(args, sessionId);
       if ("refusal" in placed) return { content: placed.refusal, isError: true };
-      const result = await tool.execute(placed.args, signal);
+      const before = await afterRunning(sessionId, signal);
+      const result = opening(before, await act(tool, placed.args, sessionId, signal));
       if (result.isError) return result;
       if (args.look_controls === true) return withControls(result);
       if (args.look !== true) return withFront(result);
       return withLook(result, sessionId, placed.args);
     },
   };
+}
+
+/** Run the action, or with return_at_ms hand back while it keeps running. */
+async function act(tool: ToolDefinition, args: Args, sessionId: string, signal?: AbortSignal): Promise<ToolResult> {
+  const returnAt = returnAtOf(args.return_at_ms);
+  if (!returnAt) return tool.execute(args, signal);
+  const label = tool.name.replace(/^computer_/, "");
+  const ended = await runReturningAt(sessionId, label, returnAt, signal, (s) => tool.execute(args, s));
+  return ended ?? {
+    content: `The ${label} is still running, ${returnAt} ms in. Your next computer action starts the moment it ends; plan that one now.`,
+  };
+}
+
+/** A result that opens with how the action still running before it ended. */
+function opening(before: string, result: ToolResult): ToolResult {
+  return before ? { ...result, content: `${before}\n${result.content}` } : result;
 }
 
 /** How long an action without a look waits for the front window's title

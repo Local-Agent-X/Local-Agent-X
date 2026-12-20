@@ -13,7 +13,7 @@ code lines (comments and blank lines are free; tiers, not raw counts, so trivial
 *Oversized*: non-test files over 350 code lines and functions (`file#function`) over 100 of
 their own — the source-hygiene caps; each is held at its size in `.code-size-ratchet`.
 
-**Totals:** 85 top-level dirs · 85 live · 0 with no live importer · 2610 non-test source files · 49 oversized · 317 nearing the size cap.
+**Totals:** 85 top-level dirs · 85 live · 0 with no live importer · 2611 non-test source files · 49 oversized · 317 nearing the size cap.
 
 ## Live directories (by how wired-in they are)
 
@@ -21,7 +21,7 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 |---|--:|--:|:--:|--:|
 | `src/ops/` | 243 | 37 | XL | 1 |
 | `src/security/` | 209 | 72 | XL | 2 |
-| `src/tools/` | 201 | 305 | XL | 5 |
+| `src/tools/` | 201 | 306 | XL | 5 |
 | `src/session/` | 177 | 22 | L |  |
 | `src/tool-execution/` | 149 | 100 | XL | 2 |
 | `src/canonical-loop/` | 111 | 339 | XL | 6 |
@@ -63,9 +63,9 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/routes/` | 17 | 139 | XL | 12 |
 | `src/anthropic-client/` | 16 | 27 | L | 1 |
 | `src/app-renderer/` | 16 | 7 | M | 1 |
+| `src/agent-loop/` | 15 | 1 | S |  |
 | `src/auto-build/` | 15 | 112 | XL |  |
-| `src/agent-loop/` | 14 | 1 | S |  |
-| `src/drive-mode/` | 14 | 7 | M |  |
+| `src/drive-mode/` | 15 | 7 | M |  |
 | `src/sync/` | 14 | 30 | L |  |
 | `src/app-scaffold/` | 12 | 7 | M |  |
 | `src/ari-kernel/` | 12 | 12 | M |  |

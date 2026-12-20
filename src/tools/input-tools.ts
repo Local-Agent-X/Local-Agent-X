@@ -315,6 +315,8 @@ export const computerTool: ToolDefinition = collapseFamily({
     "small, then aim in the zoomed image with space:'screenshot'. " +
     "action:'sequence' plays timed key steps in one call (hold right 1200 ms, jump at 400 ms) for games; " +
     "until:'still' or until:'changes' (with an area) on sequence or wait stops it the moment that happens. " +
+    "return_at_ms on a long action (sequence, a long type or hold, wait) hands its result and look back that far in " +
+    "while it keeps going, so you plan the next action while it plays; that one starts the moment it ends. " +
     "Simpler: pass space:'screenshot' and give the pixel position of what you SEE in your last screenshot; it " +
     "is mapped to the desktop for you (scale and monitor offset included). Pass look:true on an action to get " +
     "the screen back as it is after that action, instead of a separate screen_capture. " +
@@ -355,6 +357,7 @@ export const computerTool: ToolDefinition = collapseFamily({
     steps: SEQUENCE_STEPS_SCHEMA,
     until: { type: "string", enum: ["changes", "still"], description: "Stop early when the area x, y to to_x, to_y changes, or when the screen holds still for still_ms (sequence, wait)" },
     still_ms: { type: "number", description: "How long the screen must hold still for until:'still', 50-5000 (default 300)" },
+    return_at_ms: { type: "number", description: "Hand the result (and look) back this many ms in, at most 10000, while the action keeps running; the next action waits for it to end (any long action)" },
     dx: { type: "number", description: "Horizontal scroll ticks, + right (scroll)" },
     dy: { type: "number", description: "Vertical scroll ticks, + down (scroll)" },
     name: { type: "string", description: "The app's name (open_app), or a word of a window's title (switch_to, controls)" },

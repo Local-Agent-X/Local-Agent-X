@@ -22,6 +22,7 @@ import { unifiedRegistry } from "../tools/registry.js";
 import { withoutResultHeader } from "../tools/result-helpers.js";
 import { toolMessageStatus } from "./tool-message-carry.js";
 import { executeToolCalls } from "./execute-tool.js";
+import { installSessionWorkRoot } from "../workspace/paths.js";
 
 export interface ApprovedCallDeps {
   /** The server's tool catalog. */
@@ -51,6 +52,9 @@ export async function dispatchApprovedCall(
   if (tool) toolMap.set(tool.name, tool);
   const grants = getApprovalManager().callGrants;
   const grantId = grants.grant(call.sessionId || "default", call.toolName, call.args);
+  // Where the run worked when it parked the call: its relative paths and shell
+  // anchor there again, not at the workspace root.
+  const restoreRoot = call.sessionId && call.workRoot ? installSessionWorkRoot(call.sessionId, call.workRoot) : null;
   try {
     const msgs = await executeToolCalls(
       [{ id: `inbox-${itemId}`, name: call.toolName, arguments: JSON.stringify(call.args) }],
@@ -66,5 +70,6 @@ export async function dispatchApprovedCall(
     return { status: toolMessageStatus(toolMsg), text };
   } finally {
     grants.revoke(grantId);
+    restoreRoot?.();
   }
 }

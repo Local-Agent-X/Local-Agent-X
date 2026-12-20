@@ -28,6 +28,7 @@
 // carries to the loop (block-record.ts) — never the refusal's wording.
 
 import type { ToolCallContext } from "./context.js";
+import { sessionWorkRootOf } from "../workspace/paths.js";
 import type { ToolResult } from "../types.js";
 import { getApprovalManager } from "../approval-manager.js";
 import { commandAnswer, type Consent } from "../autonomy/agent-in-command.js";
@@ -127,6 +128,7 @@ export function deferUnattendedCall(ctx: ToolCallContext, reason: string, grant?
   const args = Object.fromEntries(Object.entries(ctx.args).filter(([name]) => !name.startsWith("_")));
   const cronJobId = cronJobIdOf(ctx.sessionId);
   const asker = peerAsker(ctx);
+  const workRoot = sessionWorkRootOf(ctx.sessionId);
   const item = inboxApprovalRequest({
     toolName: ctx.tc.name,
     args,
@@ -137,6 +139,7 @@ export function deferUnattendedCall(ctx: ToolCallContext, reason: string, grant?
     ...(ctx.callerRole ? { callerRole: ctx.callerRole } : {}),
     ...(cronJobId ? { cronJobId } : {}),
     ...(ctx.sessionId ? { sessionId: ctx.sessionId } : {}),
+    ...(workRoot ? { workRoot } : {}),
     ...(ctx.operationId ? { opId: ctx.operationId } : {}),
     ...(ctx.runId ? { runId: ctx.runId } : {}),
     ...(grant ? { grant } : {}),

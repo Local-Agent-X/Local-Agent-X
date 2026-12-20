@@ -13,6 +13,7 @@ import { clearSessionProfile, setSessionProfile } from "../autonomy/profile-stor
 import { setAriRequired } from "../ari-kernel/state.js";
 import { getRuntimeConfig, setRuntimeConfig } from "../config.js";
 import type { DeferredCallRecord } from "../inbox/types.js";
+import { clearSessionWorkRoot, resolveAgentPath, sessionWorkRootOf, setSessionWorkRoot } from "../workspace/paths.js";
 import type { ServerEvent, ToolDefinition } from "../types.js";
 import type { ThreatEngine } from "../threat/threat-engine.js";
 import type { RBACManager } from "../rbac.js";
@@ -119,5 +120,30 @@ describe("dispatchApprovedCall", () => {
     expect(checkTool).not.toHaveBeenCalledWith("operator", expect.anything());
     expect(out.status).toBe("blocked");
     expect(shellRuns).toEqual([]);
+  });
+
+  it("runs where the run worked: the run's folder anchors its relative paths during the call, and is gone again after", async () => {
+    const root = mkdtempSync(join(tmpdir(), "lax-approved-root-"));
+    const seen: Array<{ root?: string; path: string }> = [];
+    const write = {
+      name: "write", description: "stub", parameters: { type: "object", properties: {} },
+      execute: async (args: Record<string, unknown>) => {
+        seen.push({ root: sessionWorkRootOf(SESSION), path: resolveAgentPath(String(args.path), SESSION) });
+        return { content: "wrote" };
+      },
+    } as unknown as ToolDefinition;
+    // The run that parked it has ended: its root is no longer registered.
+    clearSessionWorkRoot(SESSION);
+    await dispatchApprovedCall(call({ toolName: "write", args: { path: "../experiments/notes.md", content: "x" }, workRoot: root }), "inb_root", deps({ tools: [bash, write] }));
+    expect(seen).toHaveLength(1);
+    expect(seen[0].path).toBe(join(root, "..", "experiments", "notes.md"));
+    expect(sessionWorkRootOf(SESSION)).toBeUndefined();
+    // A root the session holds again by then is left as it is.
+    setSessionWorkRoot(SESSION, dir);
+    const held = sessionWorkRootOf(SESSION);
+    await dispatchApprovedCall(call({ toolName: "write", args: { path: "a.md", content: "x" }, workRoot: root }), "inb_root2", deps({ tools: [bash, write] }));
+    expect(sessionWorkRootOf(SESSION)).toBe(held);
+    clearSessionWorkRoot(SESSION);
+    rmSync(root, { recursive: true, force: true });
   });
 });

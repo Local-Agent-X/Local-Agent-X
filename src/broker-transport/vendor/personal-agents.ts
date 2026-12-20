@@ -59,8 +59,10 @@ export const personalAgentBrowserPath = (id: string): string => `${personalAgent
 export const personalAgentSignOutPath = (id: string): string => `${personalAgentBrowserPath(id)}/sign-out`;
 export const personalAgentSignOutAllPath = (id: string): string => `${personalAgentBrowserPath(id)}/sign-out-all`;
 
-/** The kinds of action an agent can be set free to take without asking. */
-export const FREEABLE_ACTIONS = ["external-comms", "network-write", "workspace-write", "publish"] as const;
+/** The kinds of action an agent can be set free to take without asking.
+ *  "shell" (running commands on the desktop) was added within this protocol
+ *  version: an older peer drops it when parsing, as it drops any unknown. */
+export const FREEABLE_ACTIONS = ["external-comms", "network-write", "workspace-write", "shell", "publish"] as const;
 export type FreeableAction = (typeof FREEABLE_ACTIONS)[number];
 
 /** What the user lets an agent do without asking. Empty: it drafts and waits. */

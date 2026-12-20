@@ -113,9 +113,16 @@ export type JobTrigger =
 /** The kinds of action a personal agent can be set free to take without
  *  asking, each a risk class of the approval rules (autonomy/profiles.ts):
  *  sending a message, changing something in a connected service, writing
- *  files, publishing. Deleting is not here: it is a switch of its own
- *  (AgentFreedoms). */
-export const FREEABLE_ACTIONS = ["external-comms", "network-write", "workspace-write", "publish"] as const;
+ *  files, running commands, publishing. Deleting is not here: it is a switch
+ *  of its own (AgentFreedoms).
+ *
+ *  Running commands is freeable unconfined (owner decision 2026-12-19): a
+ *  scheduled agent told to run its own simulations stopped at every command
+ *  with nobody there to answer. Freed, its shell is the user's own terminal:
+ *  it can reach any file or site this computer can. What still asks: an agent
+ *  that read a planted-looking instruction (injection-exposure.ts), and the
+ *  switches of their own below. */
+export const FREEABLE_ACTIONS = ["external-comms", "network-write", "workspace-write", "shell", "publish"] as const;
 export type FreeableAction = (typeof FREEABLE_ACTIONS)[number];
 
 /** What the user has let an agent do without asking. Absent, or empty: it

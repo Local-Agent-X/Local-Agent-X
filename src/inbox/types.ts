@@ -107,6 +107,11 @@ export interface DeferredCallRecord {
   /** The scheduled job, when the run was one: its deferrals dedupe across runs. */
   cronJobId?: string;
   sessionId?: string;
+  /** The folder the run's relative paths and shell anchored to when it parked
+   *  the call (workspace/paths.ts session work root). The run has ended by the
+   *  time the user answers and its root is gone, so the approved call is run
+   *  with this one installed: "../notes.md" names the file the run meant. */
+  workRoot?: string;
   opId?: string;
   runId?: string;
   /** What the Approve keeps beyond this one run, from the gate that parked it. */

@@ -6,9 +6,11 @@
  * The record is the app's own (written where the user answers, routes/inbox.ts),
  * never the agent's account of itself. After a clean run of approvals for one
  * kind of action the app suggests letting the agent do that without asking.
- * It only ever suggests the kinds in FREEABLE_ACTIONS: deleting, a first
- * message to someone new and sharing private content are switches the user
- * finds themself, and the planted-instruction rule has no switch at all.
+ * It only ever suggests the kinds in FREEABLE_ACTIONS, and never running
+ * commands: a freed shell reaches everything this computer can, so the user
+ * turns it on themself (or approves it on the agent's creation card), the same
+ * as deleting, a first message to someone new and sharing private content.
+ * The planted-instruction rule has no switch at all.
  * A suggestion changes nothing; the user frees the agent in its settings.
  */
 import { join } from "node:path";
@@ -52,7 +54,9 @@ interface RecordFile extends Record<string, unknown> {
 const CHAT = "chat";
 const store = createJsonStore<RecordFile>(() => join(getLaxDir(), "agent-approvals.json"), { defaults: () => ({ agents: {} }) });
 const rowKey = (jobId: string | undefined, action: ToolRisk): string => `${jobId ?? CHAT}:${action}`;
-const isFreeable = (action: ToolRisk): action is FreeableAction => (FREEABLE_ACTIONS as readonly string[]).includes(action);
+/** A kind the app may suggest freeing: every freeable kind but the shell. */
+const isFreeable = (action: ToolRisk): action is FreeableAction =>
+  action !== "shell" && (FREEABLE_ACTIONS as readonly string[]).includes(action);
 
 export interface FreeSuggestion {
   agentId: string;
@@ -98,6 +102,7 @@ const ACTION_WORDS: Record<FreeableAction, { doing: string; drafts: string }> = 
   "external-comms": { doing: "send messages", drafts: "messages" },
   "network-write": { doing: "make changes in your connected services", drafts: "changes" },
   "workspace-write": { doing: "write files", drafts: "file changes" },
+  shell: { doing: "run commands on this computer", drafts: "commands" },
   publish: { doing: "publish", drafts: "posts" },
 };
 

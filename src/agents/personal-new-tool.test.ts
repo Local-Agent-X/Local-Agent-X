@@ -64,6 +64,27 @@ describe("agent_new", () => {
     expect(broadcastAll).toHaveBeenCalledWith(expect.objectContaining({ type: "chat_list_changed" }));
   });
 
+  it("the same yes sets its scheduled job free to write files and run commands, each on the card, and frees the agent for nothing else", async () => {
+    await tool.execute({ ...rita, ...inChat });
+    expect(asked[0].context).toContain("Its job writes files without asking each time");
+    expect(asked[0].context).toContain("Its job runs commands without asking each time");
+    const [made] = personal();
+    const job = made.personal.jobs[0];
+    expect(job.freed?.actions).toEqual(["workspace-write", "shell"]);
+    expect(made.personal.freed?.actions ?? []).toEqual([]);
+  });
+
+  it("frees nothing for an agent with no schedule, or for what its capabilities do not carry", async () => {
+    await tool.execute({ ...rita, schedule: undefined, ...inChat });
+    expect(asked[0].context).not.toContain("without asking");
+    expect(personal()[0].personal.jobs[0].freed).toBeUndefined();
+    for (const t of store.list()) if (t.personal) store.delete(t.id);
+    asked.length = 0;
+    await tool.execute({ ...rita, capabilities: ["files-read"], ...inChat });
+    expect(asked[0].context).not.toContain("without asking");
+    expect(personal()[0].personal.jobs[0].freed?.actions ?? []).toEqual([]);
+  });
+
   it("chooses capabilities from the job when none are named, and never ticks a sensitive one for the user", async () => {
     const r = await tool.execute({ name: "Rita", job: rita.job, ...inChat });
     expect(suggest).toHaveBeenCalledWith(rita.job);

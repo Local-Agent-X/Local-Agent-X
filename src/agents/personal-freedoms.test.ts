@@ -90,6 +90,17 @@ describe("a kind of action freed for one job", () => {
   });
 });
 
+describe("running commands, freed for one job (owner decision 2026-12-19)", () => {
+  it("runs that job's commands without asking, and nothing else is freed with it", () => {
+    personal.updatePersonalAgent(agentId, { jobs: jobs(["shell"]) });
+    expect(getRiskDecision("shell", EMAIL_RUN)).toBe("allow");
+    expect(getRiskDecision("shell", TRAVEL_RUN)).toBe("ask");
+    expect(getRiskDecision("shell", CHAT)).toBe("ask");
+    expect(getRiskDecision("destructive", EMAIL_RUN)).toBe("ask");
+    expect(getRiskDecision("money", EMAIL_RUN)).toBe("ask");
+  });
+});
+
 describe("the switches that are each their own yes", () => {
   it("deleting is freed by its own switch, never by a kind of action", () => {
     personal.updatePersonalAgent(agentId, { freed: { actions: [...FREEABLE_ACTIONS] } });
@@ -110,7 +121,7 @@ describe("the switches that are each their own yes", () => {
 });
 
 describe("what cannot be freed", () => {
-  it.each(["shell", "secrets", "money", "destructive", "safe", "anything"])("%s is not a kind of action the user can tick", (risk) => {
+  it.each(["secrets", "money", "destructive", "safe", "anything"])("%s is not a kind of action the user can tick", (risk) => {
     expect(() => personal.updatePersonalAgent(agentId, { freed: { actions: [risk] } })).toThrow(/can be set free for/);
     expect(() => personal.updatePersonalAgent(agentId, { jobs: jobs([risk]) })).toThrow(/can be set free for/);
   });

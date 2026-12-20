@@ -22,6 +22,7 @@ var laxAgentPermissions = (function () {
     { id: 'external-comms', label: 'Send messages', noun: 'sending messages' },
     { id: 'network-write', label: 'Change things in connected services', noun: 'changes in connected services' },
     { id: 'workspace-write', label: 'Write files', noun: 'writing files' },
+    { id: 'shell', label: 'Run commands on this computer (any file or site it can reach)', noun: 'running commands' },
     { id: 'publish', label: 'Publish', noun: 'publishing' },
   ];
   // Each its own yes; never implied by the kinds above, never suggested by the app.

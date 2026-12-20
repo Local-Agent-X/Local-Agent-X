@@ -35,7 +35,7 @@
     },
     "broker-client.ts": {
       "upstream": "packages/client/src/broker-client.ts",
-      "sha256": "a48c6c7283b70511ccb68c598d28ed8d6555bdaa80d9077d92b337c9b623d5f2"
+      "sha256": "d82176d3ffa870e955a992ab74a0b218c5ed1160a0598db73257562ce76d4843"
     },
     "connect-url.ts": {
       "upstream": "packages/client/src/connect-url.ts",
@@ -127,7 +127,7 @@
     },
     "personal-agents.ts": {
       "upstream": "packages/protocol/src/personal-agents.ts",
-      "sha256": "4ca678f0c830659c29ccfc59b78a6bef1a22b93fc90dbff0545ec3446569d6e0"
+      "sha256": "60e1c0c2b14438c5f3969798db08ffc01a65cb431e60c00dbbe990b1c3e1fd8b"
     }
   }
 }

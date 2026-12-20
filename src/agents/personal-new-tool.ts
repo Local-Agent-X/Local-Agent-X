@@ -12,6 +12,13 @@
  * inbox. What an agent holds is the user's call (personal.ts); this tool
  * carries the request to them, never past them.
  *
+ * A job the user describes is work they want done, so the same yes sets the
+ * job free to do the parts of it that stay on this computer: writing files
+ * and running commands, when its capabilities carry them, each a line on the
+ * card (owner decision 2026-12-19: a scheduled agent stopped at every file
+ * write with nobody there to answer). Sending, changing connected services,
+ * publishing and deleting still ask, and are freed in the agent's settings.
+ *
  * agent_create is a different thing: a role saved for hand-offs (agent_spawn),
  * with no chat of its own.
  *
@@ -28,8 +35,10 @@ import { boundAgentOf } from "../session/agent-binding.js";
 import { declined, err, needsUser, ok } from "../tools/result-helpers.js";
 import { commandGrantOf, onEventOf, sessionIdOf, toolCallIdOf, unattendedCall, userGrantOf } from "../tool-execution/internal-args.js";
 import { createPersonalAgent, deletePersonalAgent, PersonalAgentError } from "./personal.js";
-import { CAPABILITIES, capabilityById } from "./personal-capabilities.js";
+import { CAPABILITIES, capabilityById, capabilityTools, type Capability } from "./personal-capabilities.js";
 import { suggestCapabilities } from "./personal-capability-suggest.js";
+import { classifyToolRisk } from "../autonomy/risk.js";
+import type { FreeableAction } from "./types.js";
 import { badSchedule, PERSONAL_AGENTS_CHANGED_FRAME, savePersonalAgentChange } from "./personal-agent-save.js";
 
 /** Saves an empty chat under `chatId`, titled with the agent's name. */
@@ -47,12 +56,27 @@ interface Plan {
   schedule?: string;
   icon?: string;
   capabilities: string[];
+  /** The kinds of action the job runs without asking, set free by the same yes. */
+  freed: FreeableAction[];
   /** Sensitive capabilities the job looked like it needed, left for the user to tick. */
   leftForUser: string[];
   lines: string[];
 }
 
 const str = (value: unknown): string => (typeof value === "string" ? value.trim() : "");
+
+/** What the job does without asking, as the card says it. Only actions that
+ *  stay on this computer are freed by making the agent. */
+const FREED_ON_CREATION: ReadonlyArray<{ action: FreeableAction; line: string }> = [
+  { action: "workspace-write", line: "Its job writes files without asking each time" },
+  { action: "shell", line: "Its job runs commands without asking each time (they can reach anything this computer can)" },
+];
+
+/** The kinds of action the given capabilities' tools carry, of those freed on creation. */
+function freedFor(capabilityIds: readonly string[]): FreeableAction[] {
+  const risks = new Set(capabilityIds.flatMap((id) => capabilityTools(capabilityById(id) as Capability)).map((tool) => classifyToolRisk(tool)));
+  return FREED_ON_CREATION.filter(({ action }) => risks.has(action)).map(({ action }) => action);
+}
 
 /** What will be made, or what is wrong with the request. */
 async function planFor(args: Record<string, unknown>, suggest: Suggest): Promise<Plan | { error: string }> {
@@ -76,14 +100,16 @@ async function planFor(args: Record<string, unknown>, suggest: Suggest): Promise
   }
   const instructions = str(args.instructions) || undefined;
   const icon = str(args.icon) || undefined;
+  const freed = schedule ? freedFor(capabilities) : [];
   const lines = [
     `Name: ${name}`,
     `Job: ${job}`,
     schedule ? `Runs on its own: ${schedule}` : "Runs when asked (no schedule)",
     ...capabilities.map((id) => `Give it: ${capabilityById(id)!.label}${capabilityById(id)!.sensitive ? " (this one reaches past its other limits)" : ""}`),
+    ...FREED_ON_CREATION.filter(({ action }) => freed.includes(action)).map(({ line }) => line),
     ...(instructions ? [`Instructions: ${instructions}`] : []),
   ];
-  return { name, job, capabilities, leftForUser, lines, ...(instructions ? { instructions } : {}), ...(schedule ? { schedule } : {}), ...(icon ? { icon } : {}) };
+  return { name, job, capabilities, freed, leftForUser, lines, ...(instructions ? { instructions } : {}), ...(schedule ? { schedule } : {}), ...(icon ? { icon } : {}) };
 }
 
 /** The user's yes: the card in the chat, their Approve from the inbox, or a
@@ -112,7 +138,10 @@ async function make(plan: Plan, cron: CronService, broadcast: (frame: unknown) =
   const agent = createPersonalAgent({ name: plan.name, job: plan.job, icon: plan.icon, instructions: plan.instructions, capabilities: plan.capabilities, chatId });
   try {
     await saveChat!(chatId, agent.name);
-    if (plan.schedule) await savePersonalAgentChange({ cron, broadcast }, agent.id, { jobs: agent.jobs.map((job) => ({ ...job, schedule: plan.schedule })) });
+    if (plan.schedule) {
+      const freed = plan.freed.length > 0 ? { freed: { actions: plan.freed } } : {};
+      await savePersonalAgentChange({ cron, broadcast }, agent.id, { jobs: agent.jobs.map((job) => ({ ...job, schedule: plan.schedule, ...freed })) });
+    }
   } catch (e) {
     deletePersonalAgent(agent.id);
     throw e;

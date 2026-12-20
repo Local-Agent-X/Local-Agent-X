@@ -18,6 +18,7 @@
  */
 import type { MonitorInfo } from "../screen-capture.js";
 import { foregroundMonitorName } from "./foreground-monitor-win.js";
+import { inputPlatformSupported } from "./input-driver.js";
 
 /** What one screenshot covered: a monitor's desktop rectangle, drawn at a size. */
 export interface CapturedFrame {
@@ -108,6 +109,9 @@ export interface FrontWindow { title: string; x: number; y: number; width: numbe
 /** The focused window, from the input library's own window query, or null
  *  where it did not load or the OS would not say. */
 export async function frontWindow(): Promise<FrontWindow | null> {
+  // Only where the driver runs: on Linux the import below can end the process
+  // (a vitest worker died on every CI run once each action named its window).
+  if (!inputPlatformSupported()) return null;
   try {
     const { getActiveWindow } = await import("@nut-tree-fork/nut-js");
     const win = await getActiveWindow();

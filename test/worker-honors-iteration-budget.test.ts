@@ -171,10 +171,14 @@ describe("worker honors budget.maxIterations (CL-7 regression)", () => {
   // machine; await-op mapped succeeded → "completed" and op_wait returned the
   // child's last text with isError:false, so a parent built on a half-done
   // result with no idea it was one. The stop must reach the parent as PARTIAL.
+  // The worker-lane scripts below ask a different query each turn with the
+  // same answer: a worker learning nothing, which is the dry stop. One that
+  // repeated the very same call and answer would meet the repeat brake first
+  // (canonical-loop/worker-budget.ts), a different stop.
   it("reports a worker-lane child that stopped at a dry checkpoint as PARTIAL to its parent", async () => {
     const op = mkOp(3, "build");
     const script = Array.from({ length: 20 }, (_, i) =>
-      scriptTurn({ toolCalls: [{ toolCallId: `partial-tc-${i}`, tool: "search", args: {} }] }),
+      scriptTurn({ toolCalls: [{ toolCallId: `partial-tc-${i}`, tool: "search", args: { q: `q-${i}` } }] }),
     );
     const fake = new FakeAdapter({ script });
     registerAdapterForOp(op.id, () => fake);
@@ -221,7 +225,7 @@ describe("worker honors budget.maxIterations (CL-7 regression)", () => {
     const sessionId = `sess-partial-observer-${Date.now()}`;
     const op = mkOp(3, "build");
     const script = Array.from({ length: 20 }, (_, i) =>
-      scriptTurn({ toolCalls: [{ toolCallId: `partial-obs-tc-${i}`, tool: "search", args: {} }] }),
+      scriptTurn({ toolCalls: [{ toolCallId: `partial-obs-tc-${i}`, tool: "search", args: { q: `q-${i}` } }] }),
     );
     const fake = new FakeAdapter({ script });
     registerAdapterForOp(op.id, () => fake);
@@ -342,7 +346,7 @@ describe("worker honors budget.maxIterations (CL-7 regression)", () => {
   it("uses maxIterations as checkpoint cadence for unattended lanes", async () => {
     const op = mkOp(3, "background");
     const script = Array.from({ length: 5 }, (_, i) =>
-      scriptTurn({ toolCalls: [{ toolCallId: `background-tc-${i}`, tool: "search", args: {} }] }),
+      scriptTurn({ toolCalls: [{ toolCallId: `background-tc-${i}`, tool: "search", args: { q: `q-${i}` } }] }),
     );
     const fake = new FakeAdapter({ script });
     registerAdapterForOp(op.id, () => fake);

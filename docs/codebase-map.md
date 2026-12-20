@@ -245,6 +245,7 @@ Loose files at the root of `src/` (entry + cross-cutting surfaces).
 | `src/update-boot-recovery.ts` | S |
 | `src/update-boot-status.ts` | S |
 | `src/update-changed-paths.ts` | S |
+| `src/update-download.ts` | S |
 | `src/update-extracted-validation.ts` | S |
 | `src/update-file-pool.ts` | S |
 | `src/update-finish-applied.ts` | S |

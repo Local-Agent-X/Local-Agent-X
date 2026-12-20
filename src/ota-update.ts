@@ -10,6 +10,8 @@ import { UpdateRollbackTransaction, type UpdateRollbackJournal } from "./update-
 import { changedUpdatePaths, copyUpdatePaths } from "./update-changed-paths.js";
 import { clearBootStatus, createBootStatusWriter } from "./update-boot-status.js";
 import { finishAppliedUpdate } from "./update-finish-applied.js";
+import { fetchUpdateBytes } from "./update-download.js";
+import { recordUpdateSuccess } from "./update-recovery.js";
 import { clearInterruptedUpdate, recordInterruptedUpdate } from "./update-interrupted.js";
 import { updateStepCount } from "./update-progress.js";
 
@@ -126,14 +128,14 @@ export class OTAManager {
     await this.init();
 
     const assetBase = `https://github.com/${this.repoOwner}/${this.repoName}/releases/download/rolling/lax-source-${commit}.tar.gz`;
-    const sumRes = await fetch(`${assetBase}.sha256`, { redirect: "follow" });
+    const sumRes = await fetchUpdateBytes(fetch, `${assetBase}.sha256`, `the checksum of ${commit.slice(0, 7)}`);
     if (!sumRes.ok) {
       throw new Error(
         `Update rejected: no published checksum for ${commit.slice(0, 7)} (HTTP ${sumRes.status}). ` +
         "Only CI-published, verified builds are installable."
       );
     }
-    const published = await sumRes.text();
+    const published = sumRes.bytes.toString("utf-8");
     const verifiedPath = join(this.updatesDir, `main-${commit}-verified.tar.gz`);
     // An interrupted attempt's download, kept by the boot sweep: reused only
     // when its bytes still match the published checksum.
@@ -144,11 +146,11 @@ export class OTAManager {
         return verifiedPath;
       } catch { await rmBestEffort(verifiedPath); }
     }
-    const assetRes = await fetch(assetBase, { redirect: "follow" });
+    const assetRes = await fetchUpdateBytes(fetch, assetBase, `update ${commit.slice(0, 7)}`);
     if (!assetRes.ok) {
       throw new Error(`Update rejected: verified source asset fetch failed (HTTP ${assetRes.status}).`);
     }
-    const buf = Buffer.from(await assetRes.arrayBuffer());
+    const buf = assetRes.bytes;
     assertSha256(buf, published);
     await writeFile(verifiedPath, buf);
     return verifiedPath;
@@ -371,6 +373,7 @@ export class OTAManager {
     if (pending.status === "verified") {
       await this.rollback.clearVerified();
       await this.rollback.pruneSupersededArchives();
+      recordUpdateSuccess(this.laxDir);
       return "none";
     }
     if (pending.status === "applied" && await this.finishApplied(installDir, pending, reportProgress)) return "finished";
@@ -404,6 +407,9 @@ export class OTAManager {
           clearInterruptedUpdate(this.laxDir);
           await this.rollback.clearVerified();
           await this.rollback.pruneSupersededArchives();
+          // The update is installed: an error an earlier attempt left in
+          // update-health (a dropped download's "terminated") is over.
+          recordUpdateSuccess(this.laxDir);
         },
         onStart: () => status?.report("finishing", 0, 0),
       });

@@ -13,6 +13,7 @@ import { execFileSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { OTAManager, assertSha256 } from "./ota-update.js";
+import { readUpdateHealth, recordUpdateFailure } from "./update-recovery.js";
 import { resolveTarBinaries } from "./ota-extract.js";
 import { dependencyFileDiffers } from "./update-extracted-validation.js";
 import { createHash } from "node:crypto";
@@ -232,6 +233,55 @@ describe("OTAManager — applyUpdate is userData-safe", () => {
     expect(existsSync(join(installDir, ".lax-update-rollback.json"))).toBe(false);
     expect(existsSync(join(root, "lax", "update-rollback"))).toBe(false);
 
+    rmSync(root, { recursive: true, force: true });
+  });
+
+  // 539c3b99 (2026-12): the update stopped between its copy and its confirm,
+  // and the error an earlier attempt left ("terminated") stayed on record
+  // after the update was finished at the next boot.
+  it("an update killed between copy and confirm ends verified at the next boot, with no error on record", async () => {
+    const root = realpathSync(mkdtempSync(join(tmpdir(), "lax-ota-killed-")));
+    const installDir = join(root, "install");
+    const pkgDir = join(root, "pkg");
+    mkdirSync(join(installDir, "src"), { recursive: true });
+    mkdirSync(join(pkgDir, "src"), { recursive: true });
+    writeFileSync(join(installDir, "src", "app.ts"), "OLD");
+    writeFileSync(join(pkgDir, "src", "app.ts"), "NEW");
+    execFileSync("tar", ["czf", "rel.tar.gz", "pkg"], { cwd: root });
+    const lax = join(root, "lax");
+    const target = "539c3b99" + "0".repeat(32);
+    const m = new OTAManager("o", "r", lax);
+    await m.init();
+    recordUpdateFailure(lax, "terminated");
+
+    await m.applyUpdate(join(root, "rel.tar.gz"), installDir, "a".repeat(40), target);
+    // The process dies here: no confirmUpdate. The next boot:
+    const booted = new OTAManager("o", "r", lax);
+    expect(await booted.recoverPendingUpdate(installDir, true)).toBe("finished");
+    expect(await booted.readInstalledCommit()).toBe(target);
+    expect(readFileSync(join(installDir, "src", "app.ts"), "utf-8")).toBe("NEW");
+    expect(existsSync(join(lax, "update-rollback"))).toBe(false);
+    expect(readUpdateHealth(lax)).toEqual({ consecutiveFailures: 0, repairAttempted: false });
+    rmSync(root, { recursive: true, force: true });
+  });
+
+  it("a boot that finds the update already verified clears an earlier attempt's error", async () => {
+    const root = realpathSync(mkdtempSync(join(tmpdir(), "lax-ota-verified-")));
+    const installDir = join(root, "install");
+    const pkgDir = join(root, "pkg");
+    mkdirSync(join(installDir, "src"), { recursive: true });
+    mkdirSync(join(pkgDir, "src"), { recursive: true });
+    writeFileSync(join(installDir, "src", "app.ts"), "OLD");
+    writeFileSync(join(pkgDir, "src", "app.ts"), "NEW");
+    execFileSync("tar", ["czf", "rel.tar.gz", "pkg"], { cwd: root });
+    const lax = join(root, "lax");
+    const target = "deadbeefcafebabe0000000000000000feedface";
+    const m = new OTAManager("o", "r", lax);
+    await m.applyUpdate(join(root, "rel.tar.gz"), installDir, "rolling", target);
+    recordUpdateFailure(lax, "terminated");
+    await m.confirmUpdate(target);
+    expect(await m.recoverPendingUpdate(installDir)).toBe("none");
+    expect(readUpdateHealth(lax).lastError).toBeUndefined();
     rmSync(root, { recursive: true, force: true });
   });
 

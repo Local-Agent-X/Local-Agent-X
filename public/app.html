@@ -39,7 +39,7 @@
 <link rel="icon" type="image/png" sizes="192x192" href="/favicon.png"/>
 <link rel="stylesheet" href="/css/app.css?v=vb82"/>
 <link rel="stylesheet" href="/css/catalog.css?v=v5"/>
-<link rel="stylesheet" href="/css/agents-hub.css?v=v8"/>
+<link rel="stylesheet" href="/css/agents-hub.css?v=v9"/>
 <link rel="stylesheet" href="/css/browser-workspace.css?v=v4"/>
 <link rel="stylesheet" href="/vendor/xterm/xterm.css?v=v1"/>
 <link rel="stylesheet" href="/css/voice-sphere.css?v=vb2"/>
@@ -239,6 +239,8 @@
       <div id="chat-bg" aria-hidden="true"></div>
       <!-- A personal agent's chat: its picture and name in the space left of the messages; opens its settings (personal-agents.js). -->
       <button type="button" id="agent-chat-face" class="agent-chat-face" hidden onclick="laxPersonalAgents.openSettings()"><span class="agent-face agent-chat-face-pic"></span><span class="agent-chat-face-name"></span></button>
+      <!-- A room's chat: everyone in it, face and name, as at a meeting (room-table.js, painted by rooms.js). -->
+      <aside id="room-table" class="room-table" hidden aria-label="In this room"></aside>
       <!-- Chat toolbar (mood/context indicators only — controls moved to status bar) -->
       <div id="chat-toolbar">
         <!-- A personal agent's chat: the menu that opens its settings (personal-agents.js). -->
@@ -1983,7 +1985,8 @@
 <script src="/js/personal-agent-notes.js?v=v1"></script>
 <script src="/js/personal-agent-settings.js?v=v4"></script>
 <script src="/js/personal-agent-order.js?v=v1"></script>
-<script src="/js/rooms.js?v=v4"></script>
+<script src="/js/room-table.js?v=v1"></script>
+<script src="/js/rooms.js?v=v5"></script>
 <script src="/js/chat-tiles.js?v=v8"></script>
 <script src="/js/chat-artifacts.js?v=v9"></script>
 <script src="/js/side-overview-detail.js?v=v3"></script>

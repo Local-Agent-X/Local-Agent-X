@@ -102,6 +102,14 @@
 
 /* A room's chat: its goal and helpers above the composer (rooms.js) */
 .room-strip{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:0 0 8px;padding:8px 12px;border:1px solid var(--border);border-radius:10px;background:var(--surface);font-size:.76rem;color:var(--text)}
+.room-strip-faces{display:flex;flex:none}
+.room-strip-face{padding:0;border:0;background:none;margin-left:-6px;flex:none}
+.room-strip-face:first-child{margin-left:0}
+button.room-strip-face{cursor:pointer}
+.room-strip-face .agent-face{width:24px;height:24px;border-radius:50%;display:grid;place-items:center;overflow:hidden;font-size:13px;background:var(--surface-2);border:2px solid var(--surface)}
+.room-strip-face .agent-face.has-picture{display:block;padding:0;line-height:0}
+.room-strip-face .room-face-initials{font-size:9px}
+.room-strip-face.working .agent-face{border-color:var(--accent)}
 .room-strip-goal{flex:1;min-width:200px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .room-strip-btn{background:none;border:1px solid var(--border);border-radius:8px;padding:3px 9px;font-size:.72rem;color:var(--accent);cursor:pointer;font-family:var(--font)}
 .room-strip-btn:hover{border-color:var(--accent-dim)}

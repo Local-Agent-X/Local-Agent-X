@@ -14,7 +14,8 @@
 // External deps: apiFetch (shared-api.js); chats, saveChats, renderSidebar,
 // selectChat (app-state.js, app-sidebar-render.js, app-sidebar-actions.js);
 // setSidebarMode, sidebarMode (sidebar-mode.js); laxPersonalAgents
-// (personal-agents.js); laxAgentsHub (js/agents/hub.js).
+// (personal-agents.js); laxAgentsHub (js/agents/hub.js); laxRoomTable
+// (room-table.js).
 
 var laxRooms = (function () {
   var rooms = [];
@@ -66,6 +67,7 @@ var laxRooms = (function () {
   function renderSection() {
     paintComposer();
     paintStrip();
+    paintTable();
     var list = document.getElementById('rooms-list');
     if (!list) return;
     list.textContent = '';
@@ -84,6 +86,15 @@ var laxRooms = (function () {
       row.addEventListener('keydown', function (e) { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openRoom(room); } });
       list.appendChild(row);
     });
+  }
+
+  function agentList() { return window.laxPersonalAgents ? window.laxPersonalAgents.list() : []; }
+
+  /** In a room's chat, everyone in it, left of the messages (room-table.js). */
+  function paintTable() {
+    if (!window.laxRoomTable) return;
+    var a = active();
+    window.laxRoomTable.paint(a ? ofChat(a.id) : null, agentList());
   }
 
   /** In a room's chat the composer says how to ask an agent; elsewhere it is as it was. */
@@ -173,6 +184,7 @@ var laxRooms = (function () {
     var u = ui();
     if (!strip) { strip = u.el('div', 'room-strip'); strip.id = 'room-strip'; wrapper.parentNode.insertBefore(strip, wrapper); }
     strip.textContent = '';
+    if (window.laxRoomTable) strip.appendChild(window.laxRoomTable.faces(room, agentList()));
     var goal = strip.appendChild(u.el('div', 'room-strip-goal', room.goal ? 'Goal: ' + room.goal : 'No goal yet: tell the room what it is for, or @mention an agent.'));
     goal.title = room.goal || '';
     var settings = strip.appendChild(u.el('button', 'room-strip-btn', 'Settings'));

@@ -2691,4 +2691,23 @@ body.no-hero #chat-bg{display:none}
 .agent-chat-face:hover .agent-chat-face-pic,.agent-chat-face:focus-visible .agent-chat-face-pic{border-color:var(--text)}
 @container chat (min-width: 1160px){.agent-chat-face:not([hidden]){display:flex}}
 body.chat-tiles-on .agent-chat-face{display:none!important}
+/* A room's chat: everyone in it, as at a meeting (room-table.js), in the
+   same space left of the messages as an agent's own face, under the same
+   width rule. A seat glows while its agent works. */
+.room-table{position:absolute;top:18px;left:20px;bottom:120px;z-index:3;display:none;flex-direction:column;align-items:center;gap:14px;width:150px;overflow-y:auto;scrollbar-width:none}
+.room-table-title{font-size:.72rem;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
+.room-seat{display:flex;flex-direction:column;align-items:center;gap:4px;padding:0;border:0;background:none;color:var(--text);font:inherit;flex:none}
+button.room-seat{cursor:pointer}
+.room-seat-face{width:96px;height:96px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:44px;line-height:1;background:var(--surface);border:2px solid var(--border);box-shadow:0 3px 12px rgba(0,0,0,.14);overflow:hidden;transition:border-color .2s,box-shadow .2s}
+.room-table.crowded .room-seat-face{width:68px;height:68px;font-size:30px}
+.room-seat-face.has-picture{display:block;line-height:0}
+.room-face-initials{color:#fff;font-weight:700;font-size:32px;letter-spacing:.02em}
+.room-table.crowded .room-face-initials{font-size:22px}
+.room-seat.working .room-seat-face{border-color:var(--accent);box-shadow:0 0 0 4px color-mix(in srgb,var(--accent) 25%,transparent)}
+button.room-seat:hover .room-seat-face,button.room-seat:focus-visible .room-seat-face{border-color:var(--text)}
+.room-seat-name{font-size:.86rem;font-weight:600;max-width:140px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.room-seat-role{font-size:.7rem;color:var(--muted)}
+.room-seat.working .room-seat-role{color:var(--accent)}
+@container chat (min-width: 1160px){.room-table:not([hidden]){display:flex}}
+body.chat-tiles-on .room-table{display:none!important}
 .agent-face-large{width:48px;height:48px;border-radius:50%;background:var(--surface-2);display:inline-grid;place-items:center;font-size:24px;flex:none}

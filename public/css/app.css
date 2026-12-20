@@ -2079,7 +2079,7 @@ body.chat-tiles-dragging .chat-tile,body.chat-tiles-dragging #chat-main{outline:
 .agent-trigger-status:empty{display:none}
 .agent-trigger-add{max-width:16em}
 .agent-job-free,.agent-free-list{display:flex;flex-wrap:wrap;align-items:center;gap:10px}
-.agent-job-free-action,.agent-free-action,.agent-free-switch{display:inline-flex;align-items:center;gap:4px;cursor:pointer}
+.agent-job-free-action,.agent-free-action,.agent-free-switch,.agent-notes-free{display:inline-flex;align-items:center;gap:4px;cursor:pointer}
 .agent-permissions{display:flex;flex-direction:column;gap:6px}
 .agent-browser,.agent-browser-sites{display:flex;flex-direction:column;gap:6px}
 .agent-browser-choice{display:flex;align-items:baseline;gap:8px;cursor:pointer}

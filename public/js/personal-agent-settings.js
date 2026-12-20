@@ -121,6 +121,15 @@ var laxAgentSettings = (function () {
     // What it has learned about how the user wants things done (personal-agent-notes.js).
     var notes = body(section(box, 'settings', 'Notes'), 'agent-notes');
     if (window.laxAgentNotes) window.laxAgentNotes.paint(notes, agent);
+    // On by default: it keeps its own notes as it learns, and asks only after
+    // reading a planted-looking instruction (agents/types.ts notesAskFirst).
+    var notesFree = u.el('label', 'agent-notes-free');
+    p.notesFree = u.el('input');
+    p.notesFree.type = 'checkbox';
+    p.notesFree.checked = !agent.notesAskFirst;
+    notesFree.appendChild(p.notesFree);
+    notesFree.appendChild(u.el('span', 'agent-card-label', 'Update its own notes as it learns, without asking'));
+    notes.appendChild(notesFree);
     // What it did, and any run of it again step by step (personal-agent-activity.js).
     var activity = body(section(box, 'activity', 'Activity'), 'agent-activity');
     if (window.laxAgentActivity) window.laxAgentActivity.paintList(activity, agent);
@@ -156,6 +165,7 @@ var laxAgentSettings = (function () {
     if (p.tools.dataset.loaded) patch.tools = window.laxAgentTools.read(p.tools);
     var trustedList = window.laxAgentTrusted ? window.laxAgentTrusted.read(p.trusted) : undefined;
     if (trustedList) patch.trustedSites = trustedList;
+    if (p.notesFree) patch.notesAskFirst = !p.notesFree.checked;
     var helperList = window.laxAgentHelpers ? window.laxAgentHelpers.read(p.helpers) : undefined;
     if (helperList) patch.helpers = helperList;
     if (p.browser.dataset.loaded) { var b = window.laxAgentBrowser.read(p.browser); patch.browser = b.browser; if (b.blockedSites) patch.blockedSites = b.blockedSites; }

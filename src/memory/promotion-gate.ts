@@ -394,6 +394,18 @@ export function stampTrustedSitePromotion(args: Record<string, unknown>, request
   Object.defineProperty(args, CAPABILITY, { value: capability, enumerable: false });
 }
 
+const AGENT_OWN_NOTES_SOURCE_SUFFIX = ":agent-own-notes";
+
+// A personal agent keeping its own notes, which it does without asking by
+// default (agents/types.ts notesAskFirst): only its own notes target, and only
+// while its session has read no planted-looking instruction (the caller's
+// check). The suffix keeps the audit trail honest: allowed by the agent's
+// setting, not clicked.
+export function stampAgentOwnNotesPromotion(args: Record<string, unknown>, request: MemoryPromotionRequest): void {
+  const capability = mint({ ...request, source: `${request.source}${AGENT_OWN_NOTES_SOURCE_SUFFIX}`, origin: "assistant" });
+  Object.defineProperty(args, CAPABILITY, { value: capability, enumerable: false });
+}
+
 export function stampApprovedMemoryPromotion(args: Record<string, unknown>, request: MemoryPromotionRequest, grantId: string): void {
   const capability = mint({ ...request, source: `${request.source}:approval:${grantId}`, origin: "assistant" });
   Object.defineProperty(args, CAPABILITY, { value: capability, enumerable: false });

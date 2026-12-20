@@ -136,6 +136,19 @@ describe("an agent's tools, by capability", () => {
     expect(store.get(id)!.personal!.trustedSites).toEqual(["thrivemetrics.com"]);
   });
 
+  it("an agent keeps its own notes without asking until the user turns that off, and only the user does", async () => {
+    const { body } = await call("POST", "/api/personal-agents", { name: "Rita", job: "Run experiments." }, "operator");
+    const id = body.agent!.id;
+    expect((body.agent as unknown as { notesAskFirst?: true }).notesAskFirst).toBeUndefined();
+    const off = await call("PATCH", `/api/personal-agents/${id}`, { notesAskFirst: true }, "operator");
+    expect((off.body as unknown as { agent: { notesAskFirst?: true } }).agent.notesAskFirst).toBe(true);
+    expect(store.get(id)!.personal!.notesAskFirst).toBe(true);
+    expect((await call("PATCH", `/api/personal-agents/${id}`, { notesAskFirst: "yes" }, "operator")).status).toBe(400);
+    expect((await call("PATCH", `/api/personal-agents/${id}`, { notesAskFirst: false }, "agent")).status).toBe(403);
+    await call("PATCH", `/api/personal-agents/${id}`, { notesAskFirst: false }, "operator");
+    expect(store.get(id)!.personal!.notesAskFirst).toBeUndefined();
+  });
+
   it("only the user asks for a suggestion, and only for a described job", async () => {
     expect((await call("POST", "/api/personal-agents/suggest-capabilities", { description: "Enter invoices." }, "agent")).status).toBe(403);
     expect((await call("POST", "/api/personal-agents/suggest-capabilities", { description: " " }, "operator")).status).toBe(400);

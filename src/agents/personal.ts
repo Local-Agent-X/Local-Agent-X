@@ -62,6 +62,9 @@ export interface PersonalAgentView {
   blockedSites: string[];
   /** The sites it may learn from without asking (personal-trusted-sites.ts). */
   trustedSites: string[];
+  /** Present when the user turned off its saving to its own notes without
+   *  asking (agents/types.ts); absent, the default, it keeps them freely. */
+  notesAskFirst?: true;
   /** Its helper scripts, each with the contents the user approved. */
   helpers: PersonalAgentHelper[];
   /** The tools it holds of its own (personal-capabilities.ts): its starting
@@ -101,6 +104,7 @@ function viewOf(template: PersonalAgentTemplate): PersonalAgentView {
     browser: template.personal.browser === "shared" ? "shared" : "own",
     blockedSites: template.personal.blockedSites ?? [],
     trustedSites: template.personal.trustedSites ?? [],
+    ...(template.personal.notesAskFirst === true ? { notesAskFirst: true as const } : {}),
     helpers: template.personal.helpers ?? [],
     tools: template.allowedTools,
   };
@@ -250,7 +254,7 @@ export function createPersonalAgent(
  *  refuses an agent, and agent_change applies only what the user approved. */
 export function updatePersonalAgent(
   id: string,
-  patch: { name?: unknown; icon?: unknown; instructions?: unknown; jobs?: unknown; tools?: unknown; connectors?: unknown; connectorTools?: unknown; helpers?: unknown; freed?: unknown; browser?: unknown; blockedSites?: unknown; trustedSites?: unknown },
+  patch: { name?: unknown; icon?: unknown; instructions?: unknown; jobs?: unknown; tools?: unknown; connectors?: unknown; connectorTools?: unknown; helpers?: unknown; freed?: unknown; browser?: unknown; blockedSites?: unknown; trustedSites?: unknown; notesAskFirst?: unknown },
   store = AgentTemplateStore.getInstance(),
 ): PersonalAgentView {
   const current = store.get(id);
@@ -294,6 +298,12 @@ export function updatePersonalAgent(
     const trustedSites = parseTrustedSites(patch.trustedSites);
     if (!Array.isArray(trustedSites)) throw new PersonalAgentError(trustedSites.error, 400);
     personal = { ...personal, trustedSites };
+    next.personal = personal;
+  }
+  if (patch.notesAskFirst !== undefined) {
+    if (typeof patch.notesAskFirst !== "boolean") throw new PersonalAgentError("notesAskFirst is on or off", 400);
+    const { notesAskFirst: _was, ...rest } = personal;
+    personal = patch.notesAskFirst ? { ...rest, notesAskFirst: true } : rest;
     next.personal = personal;
   }
   if (patch.helpers !== undefined) {
@@ -390,6 +400,10 @@ setBoundAgentSource({
   browser(agentId) {
     const template = AgentTemplateStore.getInstance().get(agentId);
     return isPersonalAgent(template) ? browserOf(template.personal) : undefined;
+  },
+  notesFree(agentId) {
+    const template = AgentTemplateStore.getInstance().get(agentId);
+    return isPersonalAgent(template) && template.personal.notesAskFirst !== true;
   },
   readOnlyTrusted(agentId, sources) {
     const template = AgentTemplateStore.getInstance().get(agentId);

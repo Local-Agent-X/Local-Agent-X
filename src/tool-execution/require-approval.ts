@@ -32,13 +32,16 @@ import {
   stampCleanModelPromotion,
   stampTaintedModelPromotion,
   stampTrustedSitePromotion,
+  stampAgentOwnNotesPromotion,
   stampTrustedUserPromotion,
   taintedPromotionQuotaExhausted,
   trustedCurrentUserEvidence,
 } from "../memory/promotion-gate.js";
 import { externalSourcesOf, hasExternalIngestion } from "../data-lineage/external.js";
-import { boundAgentOf, boundAgentReadOnlyTrusted, boundAgentTrustOffer } from "../session/agent-binding.js";
+import { boundAgentNotesFree, boundAgentOf, boundAgentReadOnlyTrusted, boundAgentTrustOffer } from "../session/agent-binding.js";
 import { agentNotesChatGrant, grantAgentNotesForChat } from "../memory/agent-note-chat-grant.js";
+import { AGENT_NOTES_TARGET } from "../memory/agent-notes.js";
+import { sessionExposed } from "./injection-exposure.js";
 import { classifyShellTier, isShellTierTool } from "./shell-approval-tier.js";
 import { getSandboxStatus } from "../sandbox/index.js";
 import { takeUnnamedDeleteDecision, UNNAMED_DELETE_DECLINED_TEXT, UNNAMED_DELETE_USE_TRASH_TEXT } from "./unnamed-delete-gate.js";
@@ -154,6 +157,14 @@ function savesWithoutACard(ctx: ToolCallContext, promotion: MemoryPromotionReque
   // outside read in the session, or none named, falls through to the rules after.
   if (!sessionClean && boundAgentReadOnlyTrusted(ctx.sessionId, externalSourcesOf(ctx.sessionId || "default"))) {
     stampTrustedSitePromotion(ctx.args, promotion);
+    return true;
+  }
+  // A personal agent keeps its own notes without asking, in its chat and in
+  // its scheduled runs, unless the user turned that off for it
+  // (agents/types.ts notesAskFirst). Only its own notes, and never after its
+  // session read a planted-looking instruction: that save asks.
+  if (promotion.target === AGENT_NOTES_TARGET && boundAgentNotesFree(ctx.sessionId) && !sessionExposed(ctx.sessionId || "default")) {
+    stampAgentOwnNotesPromotion(ctx.args, promotion);
     return true;
   }
   // A personal agent's notes ask once per chat (memory/agent-note-chat-grant.ts):

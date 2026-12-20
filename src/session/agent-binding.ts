@@ -149,6 +149,9 @@ export interface BoundAgentSource {
   /** The agent's browser. Absent, or for an agent that is gone: its own
    *  sign-ins, never the user's. */
   browser?(agentId: string): BoundAgentBrowser | undefined;
+  /** Does the agent save to its own notes without asking? Absent, or for an
+   *  agent that is gone: no. */
+  notesFree?(agentId: string): boolean;
   /** Did a session that read these outside sources read only sites the user
    *  trusts this agent to learn from? Absent, or for an agent that is gone: no. */
   readOnlyTrusted?(agentId: string, sources: readonly string[]): boolean;
@@ -283,6 +286,13 @@ export function boundAgentFreedoms(sessionId: string | undefined): BoundAgentFre
   const binding = sessionId ? agentBindings().get(sessionId) : null;
   if (!binding) return undefined;
   return source?.freedoms(binding.agentId, binding.run?.jobId) ?? NOTHING_FREED;
+}
+
+/** A personal agent's session whose agent keeps its own notes without asking
+ *  (agents/types.ts notesAskFirst). False for every other session. */
+export function boundAgentNotesFree(sessionId: string | undefined): boolean {
+  const binding = sessionId ? agentBindings().get(sessionId) : null;
+  return !!binding && source?.notesFree?.(binding.agentId) === true;
 }
 
 /** A personal agent's session that read only sites its user trusts it to

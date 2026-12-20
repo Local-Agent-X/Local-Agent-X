@@ -191,6 +191,11 @@ export interface PersonalAgentBlock {
    *  without asking (agents/personal-trusted-sites.ts). Reading anything else
    *  asks as before. Set only by the user. */
   trustedSites?: string[];
+  /** The user turned off its saving to its own notes without asking: each
+   *  save after it read anything from outside asks first. Absent (the default,
+   *  owner decision 2026-12-19): it keeps its own notes as it learns, and asks
+   *  only after reading a planted-looking instruction. Set only by the user. */
+  notesAskFirst?: true;
   /** Where the user put it among their agents (agents/personal-order.ts);
    *  absent until they move one. Set only by the user. */
   order?: number;

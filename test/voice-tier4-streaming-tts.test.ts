@@ -150,3 +150,22 @@ describe("createTier4StreamingTTS — cancel + speak race", () => {
     tts.close();
   });
 });
+
+describe("createTier4StreamingTTS — a line in its own voice", () => {
+  beforeEach(() => { pendingSynths.length = 0; });
+
+  it("synthesizes a line given a voice in that voice, and the next in the session's", async () => {
+    const { createKokoroEngine } = await import("../src/voice/tier4/kokoro-engine.js");
+    const tts = await createTier4StreamingTTS({ device: "cpu", dtype: "q8", voice: "am_michael" }, {});
+    const engine = await (createKokoroEngine as unknown as { mock: { results: Array<{ value: Promise<{ synth: ReturnType<typeof vi.fn> }> }> } }).mock.results.at(-1)!.value;
+    tts.speak("The labels are ready.", { voice: "bf_emma" });
+    tts.speak("Anything else?");
+    await flushTask();
+    pendingSynths.shift()!({ audio: new Float32Array(4), sampling_rate: 24000 });
+    await flushTask();
+    expect(engine.synth.mock.calls.map((c) => [c[0], (c[1] as { voice?: string }).voice])).toEqual([
+      ["The labels are ready.", "bf_emma"],
+      ["Anything else?", "am_michael"],
+    ]);
+  });
+});

@@ -8,7 +8,7 @@ let engine: { engine: string; ttsVoice?: string; tier4Voice?: string; tier4Provi
 vi.mock("./voice-session/settings.js", () => ({ resolveVoiceSettings: () => engine }));
 vi.mock("../settings.js", () => ({ setSetting: (k: string, v: unknown) => { saved[k] = v; } }));
 
-const { listCallVoices, rememberCallVoice } = await import("./call-voices.js");
+const { listCallVoices, rememberCallVoice, canSpeakVoice, isCallVoiceId } = await import("./call-voices.js");
 const clones = async () => [{ id: "vx:optimus", name: "Optimus", group: "Your voices" }];
 
 beforeEach(() => { for (const k of Object.keys(saved)) delete saved[k]; });
@@ -43,5 +43,18 @@ describe("remembering the pick", () => {
     await rememberCallVoice("vx:optimus");
     await rememberCallVoice("am_onyx");
     expect(saved).toEqual({ ttsVoice: "vx:optimus", voiceTier4Voice: "am_onyx" });
+  });
+});
+
+describe("which engine can say a voice", () => {
+  it("the sidecar says Kokoro voices and clones; in-process only Kokoro, and only as its provider", () => {
+    expect(isCallVoiceId("bf_emma")).toBe(true);
+    expect(isCallVoiceId("vx:optimus")).toBe(true);
+    expect(isCallVoiceId("en-US-AriaNeural")).toBe(false);
+    expect(canSpeakVoice("vx:optimus", { engine: "python" } as never)).toBe(true);
+    expect(canSpeakVoice("bf_emma", { engine: "tier4" } as never)).toBe(true);
+    expect(canSpeakVoice("vx:optimus", { engine: "tier4" } as never)).toBe(false);
+    expect(canSpeakVoice("bf_emma", { engine: "tier4", tier4Provider: "edge-tts" } as never)).toBe(false);
+    expect(canSpeakVoice("bf_emma", { engine: "cpu" } as never)).toBe(false);
   });
 });

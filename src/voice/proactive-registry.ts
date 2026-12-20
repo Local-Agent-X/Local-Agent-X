@@ -13,9 +13,13 @@
 import { createLogger } from "../logger.js";
 const logger = createLogger("voice.proactive-registry");
 
-const speakers = new Map<string, (text: string) => void>();
+/** What a line may ask of the session: to be said in another voice (a room agent's). */
+export interface ProactiveLineOpts { voice?: string }
+type ProactiveSpeak = (text: string, opts?: ProactiveLineOpts) => void;
 
-export function registerVoiceSpeaker(sessionId: string, speak: (text: string) => void): void {
+const speakers = new Map<string, ProactiveSpeak>();
+
+export function registerVoiceSpeaker(sessionId: string, speak: ProactiveSpeak): void {
   if (!sessionId) return;
   speakers.set(sessionId, speak);
 }
@@ -32,11 +36,11 @@ export function hasActiveVoice(sessionId: string): boolean {
 
 /** Hand a line to the active voice session for this id. Returns true if a
  *  session took it; false when none is connected (caller keeps the chat path). */
-export function speakToActiveVoice(sessionId: string, text: string): boolean {
+export function speakToActiveVoice(sessionId: string, text: string, opts?: ProactiveLineOpts): boolean {
   const speak = sessionId ? speakers.get(sessionId) : undefined;
   if (!speak) return false;
   try {
-    speak(text);
+    speak(text, opts);
     return true;
   } catch (e) {
     logger.warn(`[proactive] speak threw for ${sessionId}: ${(e as Error).message}`);

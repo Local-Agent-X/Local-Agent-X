@@ -203,6 +203,10 @@ export interface PersonalAgentBlock {
    *  going out is refused, and after its session reads a planted-looking
    *  instruction every change asks again. Set only by the user. */
   inCommand?: true;
+  /** The voice it speaks in on a call (agents/personal-voice.ts): a Kokoro
+   *  voice or one of the user's clones. Absent, the user's own voice. Set only
+   *  by the user. */
+  voice?: string;
   /** Where the user put it among their agents (agents/personal-order.ts);
    *  absent until they move one. Set only by the user. */
   order?: number;

@@ -19,6 +19,7 @@ import { createRealtimeSessionFromEnv, realtimeReadiness } from "../realtime/ind
 import type { Tier4StreamingTTS } from "../tier4/types.js";
 
 import { resolveVoiceSettings } from "./settings.js";
+import { speakableVoice, withAgentVoice } from "./agent-voice.js";
 import { createAudioBuffers } from "./audio-buffers.js";
 import { classifyEndpointPartial, ENDPOINT_HOLD_MS } from "./endpointing.js";
 import { createBargeInConfirm, createNearFieldGate } from "./near-field-gate.js";
@@ -35,8 +36,8 @@ export function createVoiceSessionFactory(runTurn: VoiceTurnRunner, getSecret: S
   return (ctx: VoiceSessionContext): VoiceSession => {
     // Per-session settings resolution — settings.json is the source of
     // truth so a UI dropdown change picks up on the next voice session
-    // without restart.
-    const voiceSettings = resolveVoiceSettings();
+    // without restart. A call in a personal agent's chat speaks in its voice.
+    const voiceSettings = withAgentVoice(resolveVoiceSettings(), ctx.sessionId);
 
     // OpenAI Realtime full-duplex is no longer a user-facing voice-chat tier
     // (removed from the media-page picker — it's cloud pay-per-minute and
@@ -109,7 +110,8 @@ export function createVoiceSessionFactory(runTurn: VoiceTurnRunner, getSecret: S
     // Make this session reachable for proactive narration (op finished /
     // worker needs input). The machine queues a proactive line behind any live
     // turn, so this is safe to call from anywhere; cleared on close below.
-    registerVoiceSpeaker(ctx.sessionId, machine.speakProactive);
+    // A line in another voice (a room agent's reply) is said in it where the engine can.
+    registerVoiceSpeaker(ctx.sessionId, (text, opts) => machine.speakProactive(text, speakableVoice(opts?.voice, voiceSettings)));
 
     // Browser tier shortcut: when the client *can* do STT itself (real
     // browser with Web Speech API), we skip the entire server stack —

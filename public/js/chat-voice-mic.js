@@ -85,7 +85,8 @@ async function startVoiceMode() {
       mode: sessionMode,
       clientStt: useClientStt,
     }));
-    const savedVoice = localStorage.getItem('lax_voice') || 'am_michael';
+    // In a personal agent's chat the call speaks in that agent's own voice (personal-agent-voice.js).
+    const savedVoice = (window.laxAgentVoice && window.laxAgentVoice.ofChat(sid)) || localStorage.getItem('lax_voice') || 'am_michael';
     const savedSpeed = parseFloat(localStorage.getItem('lax_speed') || '1.15');
     ws.send(JSON.stringify({ type: 'voice_settings', voice: savedVoice, speed: savedSpeed }));
 

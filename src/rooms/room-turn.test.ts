@@ -18,6 +18,8 @@ interface Fake {
   deps: RoomDeps;
   rooms: RoomStore;
   rows: Array<{ role: string; content: string }>;
+  /** Each agent reply as it would be said on a call in the room. */
+  said: Array<{ agentId: string; text: string }>;
   runs: Array<{ agentId: string; task: string; fromAgent: boolean }>;
   carried: string[];
   handOffs: string[];
@@ -28,6 +30,7 @@ function fake(replies: Record<string, Array<string | null>>, members = [BOB.id, 
   const rooms = createRoomStore(join(mkdtempSync(join(tmpdir(), "lax-rooms-")), "rooms.json"));
   const room = rooms.create({ chatId: "chat-room-1", title: "Shop week", members, hopLimit });
   const rows: Array<{ role: string; content: string }> = [];
+  const said: Fake["said"] = [];
   const runs: Fake["runs"] = [];
   const carried: string[] = [];
   const handOffs: string[] = [];
@@ -47,10 +50,10 @@ function fake(replies: Record<string, Array<string | null>>, members = [BOB.id, 
     outcome: async (runId) => { const text = pending.get(runId); return text === null || text === undefined ? null : { succeeded: true, text }; },
     carry: (from, to, direction) => { carried.push(`${direction}:${from}->${to}`); },
     history: () => rows.map((row) => ({ ...row })),
-    post: async (_chatId, content) => { rows.push({ role: "assistant", content }); },
+    post: async (_chatId, content, spoken) => { rows.push({ role: "assistant", content }); if (spoken) said.push({ agentId: spoken.agent.id, text: spoken.text }); },
     handOff: (from, to) => { handOffs.push(`${from ?? "user"}->${to}`); },
   };
-  return { deps, rooms, rows, runs, carried, handOffs, roomId: room.id };
+  return { deps, rooms, rows, said, runs, carried, handOffs, roomId: room.id };
 }
 
 /** The user's message, as the room has written it before its agents act. */
@@ -201,5 +204,18 @@ describe("the room's lead, helpers and daily cap", () => {
     expect(f.rooms.roleUseCount("builtin-researcher")).toBe(2);
     expect(f.rooms.removeHelper(other.id, f.rooms.get(other.id)!.helpers[0].id)?.name).toBe("Researcher");
     expect(f.rooms.get(other.id)!.helpers).toEqual([]);
+  });
+});
+
+describe("a room's replies on a call", () => {
+  it("hands each agent's reply to the call as that agent's words, and nothing for the room's own notes", async () => {
+    const f = fake({ [BOB.id]: ["Ask @Dotty about labels."], [DOTTY.id]: ["Labels are printed."] }, [BOB.id]);
+    await say(f, "@Bob where are we?");
+    expect(f.said).toEqual([
+      { agentId: BOB.id, text: "Ask @Dotty about labels." },
+      { agentId: DOTTY.id, text: "Labels are printed." },
+    ]);
+    // Dotty joined with a note, which the call does not say.
+    expect(f.rows.some((r) => r.content === "_Dotty joined the room._")).toBe(true);
   });
 });

@@ -16,12 +16,13 @@ import { runSessionOf, startPersonalAgentRun } from "../agents/personal-runs.js"
 import { ASK_WAIT_MS, awaitRunOutcome } from "../agents/personal-tools.js";
 import { carryAnswerLineage, carryRequestLineage } from "../agents/personal-ask-lineage.js";
 import { announceHandOff } from "../agents/personal-asks.js";
-import { readRecentSessionMessages } from "../ops/session-bridge.js";
+import { proactiveSpeakToSession, readRecentSessionMessages } from "../ops/session-bridge.js";
+import { voiceOfAgent } from "../agents/personal-voice.js";
 import { invokeAgent } from "../agents/invoke.js";
 import { AgentRunStore } from "../agent-store/index.js";
 import { roomStore } from "./room-store.js";
 import type { TaskDelegation } from "../ops/types.js";
-import { enqueueRoomMessage, mentionsIn, targetsOf, type RoomDeps } from "./room-turn.js";
+import { enqueueRoomMessage, mentionsIn, targetsOf, type RoomDeps, type SaidInRoom } from "./room-turn.js";
 
 type SessionCtx = Pick<ServerContext, "getOrCreateSession" | "saveSession" | "flushSession" | "broadcastAll">;
 
@@ -63,9 +64,27 @@ export function roomRunDeps(): RoomDeps {
   };
 }
 
+/**
+ * On a call in the room, an agent's reply is said aloud as it is posted, like
+ * someone speaking up in a meeting: in the agent's own voice (agents/personal-voice.ts),
+ * or, for a helper or an agent with none, in the call's voice after its name so the
+ * user hears who it is. No call, nothing is said. The call queues it behind whatever
+ * it is saying (voice/voice-session/turn-runner.ts speakProactive).
+ */
+export function sayOnRoomCall(chatId: string, said: SaidInRoom, speak = proactiveSpeakToSession, voiceOf: (agentId: string) => string | undefined = voiceOfAgent): boolean {
+  const voice = voiceOf(said.agent.id);
+  return voice ? speak(chatId, said.text, { voice }) : speak(chatId, `${said.agent.name}: ${said.text}`);
+}
+
 /** The room's agents, runs and posting, as the server has them. */
 export function roomDeps(ctx: SessionCtx): RoomDeps {
-  return { ...roomRunDeps(), post: (chatId, content) => appendRow(ctx, chatId, "assistant", content) };
+  return {
+    ...roomRunDeps(),
+    post: async (chatId, content, said) => {
+      await appendRow(ctx, chatId, "assistant", content);
+      if (said) sayOnRoomCall(chatId, said);
+    },
+  };
 }
 
 /**

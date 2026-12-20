@@ -32,7 +32,9 @@ export type TTSCallback = {
 };
 
 export interface StreamingTTS {
-  speak(text: string): void;
+  /** `opts.voice`: this line in another voice, where the engine has more than one
+   *  (tier4 kokoro); the CPU Matcha engine has one voice and ignores it. */
+  speak(text: string, opts?: { voice?: string }): void;
   readonly sampleRate: number;
   cancel(): void;
   close(): void;

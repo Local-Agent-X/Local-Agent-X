@@ -43,7 +43,8 @@ export type Tier4EngineFactory = (
 
 interface RuntimeState {
   engine: Tier4Engine | null;
-  queue: string[];
+  /** Each piece to say, with the voice it is said in when not the session's. */
+  queue: Array<{ text: string; voice?: string }>;
   draining: boolean;
   epoch: number;
   closed: boolean;
@@ -93,10 +94,10 @@ export async function createTier4StreamingTTS(
     state.draining = true;
     try {
       while (state.queue.length > 0 && !state.closed) {
-        const text = state.queue.shift()!;
+        const { text, voice } = state.queue.shift()!;
         const startEpoch = state.epoch;
         try {
-          const audio = await state.engine.synth(text, { voice: cfg.voice, speed: cfg.speed });
+          const audio = await state.engine.synth(text, { voice: voice ?? cfg.voice, speed: cfg.speed });
           if (state.closed) break;
           if (state.epoch !== startEpoch) {
             state.diag.cancelledSentences++;
@@ -124,12 +125,12 @@ export async function createTier4StreamingTTS(
   }
 
   const adapter: Tier4StreamingTTS & { __diag: Tier4DiagSnapshot } = {
-    speak(text: string) {
+    speak(text: string, opts?: { voice?: string }) {
       if (state.closed) return;
       const t = text.trim();
       if (!t) return;
       if (state.speakTs == null) state.speakTs = Date.now();
-      state.queue.push(t);
+      state.queue.push(opts?.voice ? { text: t, voice: opts.voice } : { text: t });
       void drain();
     },
     cancel() {

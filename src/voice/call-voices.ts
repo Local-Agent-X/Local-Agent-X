@@ -47,6 +47,19 @@ export async function voxcpmClones(): Promise<CallVoice[]> {
   }
 }
 
+/** A voice id some call engine here can speak: a Kokoro voice, or one of the user's clones. */
+export function isCallVoiceId(voice: string): boolean {
+  return isValidKokoroVoice(voice) || CLONE_REF.test(voice);
+}
+
+/** Whether the engine these settings run can speak `voice`: the sidecar speaks Kokoro
+ *  voices and clones, the in-process engine only Kokoro voices, and only while Kokoro
+ *  is its provider (another provider's voices are its own). */
+export function canSpeakVoice(voice: string, s: Pick<ReturnType<typeof resolveVoiceSettings>, "engine" | "tier4Provider">): boolean {
+  if (s.engine === "python") return isCallVoiceId(voice);
+  return s.engine === "tier4" && (s.tier4Provider ?? "kokoro") === "kokoro" && isValidKokoroVoice(voice);
+}
+
 /** What the phone's picker offers on this desktop, and the user's voice now ("" when
  *  they never picked one: the engine's default). */
 export async function listCallVoices(clones: () => Promise<CallVoice[]> = voxcpmClones): Promise<{ voices: CallVoice[]; current: string }> {
@@ -59,10 +72,9 @@ export async function listCallVoices(clones: () => Promise<CallVoice[]> = voxcpm
 /** Make `voice` the user's voice for every call on this desktop's engine. A voice that
  *  engine cannot speak is refused (logged), so a stale picker never saves a bad id. */
 export async function rememberCallVoice(voice: string): Promise<void> {
-  const { engine } = resolveVoiceSettings();
-  const field = engine === "python" && (isValidKokoroVoice(voice) || CLONE_REF.test(voice))
-    ? "ttsVoice"
-    : engine === "tier4" && isValidKokoroVoice(voice) ? "voiceTier4Voice" : null;
+  const settings = resolveVoiceSettings();
+  const { engine } = settings;
+  const field = !canSpeakVoice(voice, settings) ? null : engine === "python" ? "ttsVoice" : "voiceTier4Voice";
   if (field === null) {
     logger.warn(`[call-voices] not saving voice "${voice}": the ${engine} engine cannot speak it`);
     return;

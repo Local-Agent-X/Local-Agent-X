@@ -34,6 +34,7 @@ import { browserCallRefusal, browserOf, browserToolNames, parseBlockedSites, par
 import { parseTrustedSites, readOnlyTrustedSites, sitesOfSources } from "./personal-trusted-sites.js";
 import { parseTriggers } from "./job-trigger-parse.js";
 import { avatarVersionOf } from "./personal-avatar.js";
+import { parseAgentVoice } from "./personal-voice.js";
 
 export type PersonalAgentTemplate = AgentTemplate & { personal: PersonalAgentBlock };
 
@@ -45,6 +46,8 @@ export interface PersonalAgentView {
   /** Its picture's version, when the user gave it one (personal-avatar.ts):
    *  GET /api/personal-agents/<id>/avatar draws it. */
   avatar?: string;
+  /** The voice it speaks in on a call (personal-voice.ts); absent, the user's. */
+  voice?: string;
   description: string;
   instructions: string;
   /** Its standing chat; null only if the link was lost. */
@@ -96,6 +99,7 @@ function viewOf(template: PersonalAgentTemplate): PersonalAgentView {
     name: template.name,
     ...(template.icon ? { icon: template.icon } : {}),
     ...withAvatar(template.id),
+    ...(template.personal.voice ? { voice: template.personal.voice } : {}),
     description: template.description,
     instructions: template.systemPrompt,
     chatId: agentBindings().chatOf(template.id),
@@ -257,7 +261,7 @@ export function createPersonalAgent(
  *  refuses an agent, and agent_change applies only what the user approved. */
 export function updatePersonalAgent(
   id: string,
-  patch: { name?: unknown; icon?: unknown; instructions?: unknown; jobs?: unknown; tools?: unknown; connectors?: unknown; connectorTools?: unknown; helpers?: unknown; freed?: unknown; browser?: unknown; blockedSites?: unknown; trustedSites?: unknown; notesAskFirst?: unknown; inCommand?: unknown },
+  patch: { name?: unknown; icon?: unknown; instructions?: unknown; jobs?: unknown; tools?: unknown; connectors?: unknown; connectorTools?: unknown; helpers?: unknown; freed?: unknown; browser?: unknown; blockedSites?: unknown; trustedSites?: unknown; notesAskFirst?: unknown; inCommand?: unknown; voice?: unknown },
   store = AgentTemplateStore.getInstance(),
 ): PersonalAgentView {
   const current = store.get(id);
@@ -308,6 +312,13 @@ export function updatePersonalAgent(
     if (typeof patch[key] !== "boolean") throw new PersonalAgentError(`${key} is on or off`, 400);
     const { [key]: _was, ...rest } = personal;
     personal = patch[key] ? { ...rest, [key]: true } : rest;
+    next.personal = personal;
+  }
+  if (patch.voice !== undefined) {
+    const voice = parseAgentVoice(patch.voice);
+    if (typeof voice !== "string") throw new PersonalAgentError(voice.error, 400);
+    const { voice: _was, ...rest } = personal;
+    personal = voice ? { ...rest, voice } : rest;
     next.personal = personal;
   }
   if (patch.helpers !== undefined) {

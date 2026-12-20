@@ -117,21 +117,23 @@ export function readRecentSessionMessages(sessionId: string): ChatCompletionMess
 // Hands a line to the active voice session for a sessionId so the agent speaks
 // it proactively (op finished / worker needs input). Injected at boot from the
 // voice layer's proactive registry — the ops layer never imports voice.
-let voiceProactiveSpeaker: ((sessionId: string, text: string) => boolean) | null = null;
+type VoiceLineSpeaker = (sessionId: string, text: string, opts?: { voice?: string }) => boolean;
+let voiceProactiveSpeaker: VoiceLineSpeaker | null = null;
 
-export function setVoiceProactiveSpeaker(fn: (sessionId: string, text: string) => boolean): void {
+export function setVoiceProactiveSpeaker(fn: VoiceLineSpeaker): void {
   voiceProactiveSpeaker = fn;
 }
 
 /**
  * Speak a line into the active voice session for `sessionId`, if one is
  * connected. Returns true when voice took it (so the caller can skip / dedupe
- * the chat-only path), false when there's no live voice session.
+ * the chat-only path), false when there's no live voice session. `opts.voice`
+ * says it in another voice than the call's, where the call's engine can.
  */
-export function proactiveSpeakToSession(sessionId: string, text: string): boolean {
+export function proactiveSpeakToSession(sessionId: string, text: string, opts?: { voice?: string }): boolean {
   if (!voiceProactiveSpeaker || !sessionId || !text) return false;
   try {
-    return voiceProactiveSpeaker(sessionId, text);
+    return voiceProactiveSpeaker(sessionId, text, opts);
   } catch (e) {
     logger.warn(`[session-bridge] proactive speak threw: ${(e as Error).message}`);
     return false;

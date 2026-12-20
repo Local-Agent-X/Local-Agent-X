@@ -83,6 +83,8 @@ var laxAgentSettings = (function () {
     p.icon = u.field(identity, 'Icon', u.input(agent.icon || '', 'An emoji', 8));
     // Its face: a picture drawn wherever it shows, saved at once (agent-face.js).
     if (window.laxAgentFace) u.field(identity, 'Picture', window.laxAgentFace.picker(agent));
+    // The voice it speaks in on a call, and in a room's call (personal-agent-voice.js).
+    if (window.laxAgentVoice) p.voice = u.field(identity, 'Voice on calls', window.laxAgentVoice.picker(agent));
     p.instructions = u.field(identity, 'Instructions', u.area(agent.instructions, 'How it should work for you', 4, 32000));
 
     var jobsGroup = section(box, 'jobs', 'Jobs', 'What it is for. Other agents read these to decide who can help. A job with a schedule runs on its own: it reads and prepares, and anything that sends or changes something waits for your approval.');
@@ -176,6 +178,8 @@ var laxAgentSettings = (function () {
     if (trustedList) patch.trustedSites = trustedList;
     if (p.notesFree) patch.notesAskFirst = !p.notesFree.checked;
     if (p.inCommand) patch.inCommand = p.inCommand.checked;
+    var voice = window.laxAgentVoice ? window.laxAgentVoice.read(p.voice) : undefined;
+    if (voice !== undefined) patch.voice = voice;
     var helperList = window.laxAgentHelpers ? window.laxAgentHelpers.read(p.helpers) : undefined;
     if (helperList) patch.helpers = helperList;
     if (p.browser.dataset.loaded) { var b = window.laxAgentBrowser.read(p.browser); patch.browser = b.browser; if (b.blockedSites) patch.blockedSites = b.blockedSites; }

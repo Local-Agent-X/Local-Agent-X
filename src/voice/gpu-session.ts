@@ -14,7 +14,8 @@ import { createGPUBridge, type GPUBridge } from "./gpu-bridge.js";
 import { createVoiceTurnMachine, type TurnSpeaker } from "./voice-session/turn-runner.js";
 import { createSentenceChunker } from "./voice-session/sentence-chunker.js";
 import { registerVoiceSpeaker, unregisterVoiceSpeaker } from "./proactive-registry.js";
-import { resolveVoiceSettings } from "./voice-session/settings.js";
+import { resolveVoiceSettings, type ResolvedVoiceSettings } from "./voice-session/settings.js";
+import { speakableVoice, withAgentVoice } from "./voice-session/agent-voice.js";
 import { createBargeInConfirm, createNearFieldGate, trimQuietEdges } from "./voice-session/near-field-gate.js";
 import type { VoiceTurnRunner } from "./voice-session/index.js";
 import { sttVocabularyFor } from "./stt-vocabulary.js";
@@ -81,11 +82,14 @@ export function createGpuSession(ctx: VoiceSessionContext, runTurn: VoiceTurnRun
   // voice_settings message — the mobile app over the broker — still speak
   // the user's picked voice (e.g. a vx: clone) instead of the sidecar
   // default. Browser sessions override live via the voice_settings WS
-  // message as before. Undefined = sidecar env default.
+  // message as before. Undefined = sidecar env default. A call in a personal
+  // agent's chat starts in that agent's voice (agent-voice.ts).
   let voiceOverride: string | undefined;
   let speedOverride: number | undefined;
+  let settings: ResolvedVoiceSettings | null = null;
   try {
-    const persisted = resolveVoiceSettings().ttsVoice;
+    settings = withAgentVoice(resolveVoiceSettings(), ctx.sessionId);
+    const persisted = settings.ttsVoice;
     if (persisted) {
       voiceOverride = persisted;
       logger.info(`[gpu-session] ${ctx.sessionId}: initial voice from settings → ${persisted}`);
@@ -99,16 +103,19 @@ export function createGpuSession(ctx: VoiceSessionContext, runTurn: VoiceTurnRun
   // user's next words in (python/voice/_server/models.py _transcribe).
   let queuedThisTurn = false;
   let spokenThisReply = "";
+  // This turn's voice when it is not the call's (a room agent's line).
+  let turnVoice: string | undefined;
   const chunker = createSentenceChunker((text) => {
     if (!bridge) return;
     pendingTtsCount++;
-    bridge.speak(text, nextSentenceId++, { voice: voiceOverride, speed: speedOverride });
+    bridge.speak(text, nextSentenceId++, { voice: turnVoice ?? voiceOverride, speed: speedOverride });
     queuedThisTurn = true;
     spokenThisReply = `${spokenThisReply} ${text}`.trim();
     if (!clientStt) bridge.setSttContext(spokenThisReply);
   });
   const speaker: TurnSpeaker = {
-    reset() { chunker.reset(); queuedThisTurn = false; spokenThisReply = ""; },
+    reset() { chunker.reset(); queuedThisTurn = false; spokenThisReply = ""; turnVoice = undefined; },
+    useVoice(voice) { turnVoice = voice; },
     feed: (delta) => chunker.feed(delta),
     flushTail: () => chunker.flushTail(),
     hasQueued() { return queuedThisTurn; },
@@ -126,7 +133,8 @@ export function createGpuSession(ctx: VoiceSessionContext, runTurn: VoiceTurnRun
     isClosed: () => closed,
     logger,
   });
-  registerVoiceSpeaker(ctx.sessionId, machine.speakProactive);
+  // A line in another voice (a room agent's reply) is said in it where the sidecar can.
+  registerVoiceSpeaker(ctx.sessionId, (text, opts) => machine.speakProactive(text, settings ? speakableVoice(opts?.voice, settings) : undefined));
 
   bridge = createGPUBridge({
     onReady: (gpu) => {

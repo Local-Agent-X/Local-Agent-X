@@ -39,7 +39,9 @@ export interface Tier4Callbacks {
 }
 
 export interface Tier4StreamingTTS {
-  speak(text: string): void;
+  /** Say `text`; `opts.voice` says it in another voice than the session's, where the
+   *  adapter picks voice per utterance (kokoro). Others say it in their own voice. */
+  speak(text: string, opts?: { voice?: string }): void;
   readonly sampleRate: number;
   readonly voice: string;
   /** Active engine binding. fellBack=true means a GPU EP was requested

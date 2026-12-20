@@ -49,11 +49,15 @@ export interface RoomDeps {
   carry(from: string, to: string, direction: "request" | "answer"): void;
   /** The room's messages so far, oldest first. */
   history(chatId: string): Array<{ role: string; content: string }>;
-  /** Post a row to the room and tell the open windows. */
-  post(chatId: string, content: string): Promise<void>;
+  /** Post a row to the room and tell the open windows. `said` is an agent's reply
+   *  as it is spoken on a call in the room, in that agent's voice (room-message.ts). */
+  post(chatId: string, content: string, said?: SaidInRoom): Promise<void>;
   /** Show the hand-off on the open tabs (the Agents hub). */
   handOff(fromAgentId: string | null, toAgentId: string): void;
 }
+
+/** An agent's reply in the room: who said it, and its words. */
+export interface SaidInRoom { agent: RoomAgent; text: string }
 
 /** Who the room can ask: the user's agents, and this room's helpers. */
 export function targetsOf(deps: RoomDeps, room: Room): RoomAgent[] {
@@ -172,7 +176,8 @@ async function answer(deps: RoomDeps, room: Room, agent: RoomAgent, speaker: Spe
   const result = await runOne(deps, room, agent, speaker, message);
   const note = noAnswerNote(agent.name, result, room);
   if (note || result.status !== "done") { await deps.post(room.chatId, note ?? ""); return null; }
-  await deps.post(room.chatId, result.succeeded ? agentRow(agent.name, result.text) : agentRow(agent.name, `I could not finish. ${result.text}`));
+  const text = result.succeeded ? result.text : `I could not finish. ${result.text}`;
+  await deps.post(room.chatId, agentRow(agent.name, text), { agent, text });
   return result.succeeded ? result.text : null;
 }
 

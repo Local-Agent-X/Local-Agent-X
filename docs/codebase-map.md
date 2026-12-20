@@ -13,7 +13,7 @@ code lines (comments and blank lines are free; tiers, not raw counts, so trivial
 *Oversized*: non-test files over 350 code lines and functions (`file#function`) over 100 of
 their own — the source-hygiene caps; each is held at its size in `.code-size-ratchet`.
 
-**Totals:** 85 top-level dirs · 85 live · 0 with no live importer · 2596 non-test source files · 49 oversized · 315 nearing the size cap.
+**Totals:** 85 top-level dirs · 85 live · 0 with no live importer · 2598 non-test source files · 49 oversized · 315 nearing the size cap.
 
 ## Live directories (by how wired-in they are)
 
@@ -22,7 +22,7 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/ops/` | 241 | 37 | XL | 1 |
 | `src/security/` | 209 | 72 | XL | 2 |
 | `src/tools/` | 200 | 303 | XL | 5 |
-| `src/session/` | 175 | 22 | L |  |
+| `src/session/` | 176 | 22 | L |  |
 | `src/tool-execution/` | 147 | 99 | XL | 2 |
 | `src/workspace/` | 111 | 4 | M |  |
 | `src/canonical-loop/` | 110 | 335 | XL | 6 |
@@ -35,12 +35,12 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/browser/` | 61 | 102 | XL | 4 |
 | `src/local-runtimes/` | 55 | 36 | XL |  |
 | `src/tool-policy/` | 53 | 22 | L |  |
-| `src/agent-store/` | 46 | 9 | M | 1 |
+| `src/agent-store/` | 47 | 9 | M | 1 |
 | `src/threat/` | 43 | 13 | L |  |
 | `src/auth/` | 41 | 14 | L |  |
+| `src/agents/` | 37 | 49 | XL |  |
 | `src/autonomy/` | 37 | 7 | M |  |
 | `src/inbox/` | 37 | 9 | M |  |
-| `src/agents/` | 36 | 48 | XL |  |
 | `src/broker-transport/` | 35 | 56 | XL | 1 |
 | `src/context-manager/` | 33 | 19 | M |  |
 | `src/classifiers/` | 31 | 19 | L |  |
@@ -54,8 +54,8 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/desktop-contract/` | 25 | 12 | M |  |
 | `src/cron/` | 23 | 16 | L |  |
 | `src/integrations/` | 23 | 33 | L |  |
+| `src/voice/` | 23 | 86 | XL | 1 |
 | `src/persistence/` | 22 | 3 | M |  |
-| `src/voice/` | 22 | 85 | XL | 1 |
 | `src/orchestrator/` | 19 | 24 | L |  |
 | `src/self-edit/` | 19 | 21 | L | 1 |
 | `src/cognition/` | 18 | 34 | XL |  |
@@ -322,13 +322,13 @@ sizes in tens. Before adding to one, find the job that grew and move it to a mod
 job. Comments are free: never cut them to fit.
 
 - `src/plugin-system.ts` — 350+ code lines (cap 350)
+- `src/agents/personal.ts` — 340+ code lines (cap 350)
 - `src/canonical-loop/checkpoint.ts` — 340+ code lines (cap 350)
 - `src/canonical-loop/container-execution-backend.ts` — 340+ code lines (cap 350)
 - `src/canonical-loop/provider-adapter-factory.ts` — 340+ code lines (cap 350)
 - `src/server/handler-events.ts` — 340+ code lines (cap 350)
 - `src/tool-execution/require-approval.ts` — 340+ code lines (cap 350)
 - `src/tools/presentation-tools.ts` — 340+ code lines (cap 350)
-- `src/agents/personal.ts` — 330+ code lines (cap 350)
 - `src/auto-build/loop/parallel-waves.ts` — 330+ code lines (cap 350)
 - `src/auto-build/orchestrator/manager.ts` — 330+ code lines (cap 350)
 - `src/canonical-loop/container-runtime-projection.ts` — 330+ code lines (cap 350)
@@ -453,6 +453,7 @@ job. Comments are free: never cut them to fit.
 - `src/sync/push-files.ts#copyToSync` — 90+ own code lines (cap 100)
 - `src/tool-execution/run-sandboxed.ts#runSandboxedPhase` — 90+ own code lines (cap 100)
 - `src/tools/read-write-tools.ts#readTool.execute` — 90+ own code lines (cap 100)
+- `src/voice/gpu-session.ts#createGpuSession` — 90+ own code lines (cap 100)
 - `src/agent-guards/loop-detection.ts#checkToolLoops` — 80+ own code lines (cap 100)
 - `src/agents/personal.ts#updatePersonalAgent` — 80+ own code lines (cap 100)
 - `src/auto-build/loop/run-chunk-once.ts#runChunkOnce` — 80+ own code lines (cap 100)
@@ -495,7 +496,6 @@ job. Comments are free: never cut them to fit.
 - `src/tools/skin-tool.ts#run` — 80+ own code lines (cap 100)
 - `src/tools/web-fetch.ts#webFetchTool.execute` — 80+ own code lines (cap 100)
 - `src/update-extracted-validation.ts#validateExtractedUpdate` — 80+ own code lines (cap 100)
-- `src/voice/gpu-session.ts#createGpuSession` — 80+ own code lines (cap 100)
 - `src/agent-guards/loop-detection.ts#noteToolResults` — 70+ own code lines (cap 100)
 - `src/agent-request/attachments.ts#processAttachments` — 70+ own code lines (cap 100)
 - `src/agent-request/prepare-request/tool-selection.ts#selectTools` — 70+ own code lines (cap 100)

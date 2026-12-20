@@ -57,6 +57,9 @@ export interface TurnSpeaker {
    *  it (GPU). Lets the machine finalize a short reply whose audio drained
    *  before the LLM finished. Omit when the engine has no live count. */
   pendingCount?(): number;
+  /** Say this turn in `voice` instead of the session's (a room agent's line on the
+   *  call); `reset()` returns to the session's. Omitted, every turn is the session's. */
+  useVoice?(voice: string | undefined): void;
 }
 
 export interface VoiceTurnMachineDeps {
@@ -90,7 +93,7 @@ export interface VoiceTurnMachine {
   /** Speak a server-initiated line (op finished / needs input). Speaks now if
    *  idle; otherwise queues and drains at the next turn boundary so it never
    *  cuts off a live reply or the user. */
-  speakProactive(text: string): void;
+  speakProactive(text: string, voice?: string): void;
   /** Photos or files the user shared: they go with the next turn. */
   attach: UtteranceMedia["attach"];
   /** The camera's latest frame while it is open on the call; null when it closed. It
@@ -125,7 +128,7 @@ export function createVoiceTurnMachine(deps: VoiceTurnMachineDeps): VoiceTurnMac
   // the SERVER to speak on its own initiative. They never preempt a live turn:
   // if one is in flight they wait here and drain at the next turn boundary, so
   // the agent finishes what it's saying and the user is never cut off.
-  const proactiveQueue: string[] = [];
+  const proactiveQueue: Array<{ text: string; voice?: string }> = [];
 
   // Playback-completion estimator. The engine's drain signal fires when it
   // STOPS synthesizing, but the browser ring still holds 1-3s of buffered
@@ -218,7 +221,7 @@ export function createVoiceTurnMachine(deps: VoiceTurnMachineDeps): VoiceTurnMac
   // Speak a server-initiated line as a synthetic turn: same speaker, same
   // drain/barge-in machinery as a real reply (so the user can talk over it and
   // it can't corrupt a live turn's speaker buffer). Only entered when idle.
-  function runProactiveTurn(text: string): void {
+  function runProactiveTurn(text: string, voice?: string): void {
     ctx.sendEvent({ type: "agent_start" });
     const turn = new AbortController();
     // A proactive line is not an answer to a user utterance — interrupting it
@@ -232,6 +235,7 @@ export function createVoiceTurnMachine(deps: VoiceTurnMachineDeps): VoiceTurnMac
     ttftMs = 0;
     firstAudioMs = 0;
     speaker.reset();
+    if (voice) speaker.useVoice?.(voice);
     ctx.sendEvent({ type: "assistant_delta", text });
     speaker.feed(text);
     speaker.flushTail();
@@ -249,20 +253,22 @@ export function createVoiceTurnMachine(deps: VoiceTurnMachineDeps): VoiceTurnMac
 
   function tryDrainProactive(): void {
     if (isClosed() || activeTurn || proactiveQueue.length === 0) return;
-    const text = (proactiveQueue.shift() || "").trim();
+    const next = proactiveQueue.shift();
+    const text = (next?.text || "").trim();
     if (!text) { tryDrainProactive(); return; }
-    logger.info(`[turn] ${sid}: proactive speak (${text.length} chars)`);
-    runProactiveTurn(text);
+    logger.info(`[turn] ${sid}: proactive speak (${text.length} chars)${next?.voice ? ` as ${next.voice}` : ""}`);
+    runProactiveTurn(text, next?.voice);
   }
 
   /** Enqueue a line for the agent to speak proactively. Speaks now if idle,
    *  otherwise drains at the next turn boundary. No-op in dictate mode (no
-   *  agent TTS there) or once closed. */
-  function speakProactive(text: string): void {
+   *  agent TTS there) or once closed. `voice` says it in another voice than the
+   *  session's (a room agent's reply), where the engine can. */
+  function speakProactive(text: string, voice?: string): void {
     if (isClosed() || ctx.mode === "dictate") return;
     const t = (text || "").trim();
     if (!t) return;
-    proactiveQueue.push(t);
+    proactiveQueue.push(voice ? { text: t, voice } : { text: t });
     tryDrainProactive();
   }
 

@@ -425,3 +425,20 @@ describe("the call's camera watch", () => {
     machine.close();
   });
 });
+
+describe("a line said in another voice", () => {
+  it("says a proactive line in the voice it came with, after the turn's reset, and the next line in the call's own", () => {
+    const h = harness({ queued: false });
+    const calls: string[] = [];
+    const speaker: TurnSpeaker = {
+      ...h.speaker,
+      reset() { calls.push("reset"); },
+      useVoice(voice) { calls.push(`voice:${voice}`); },
+      feed(d) { calls.push(`feed:${d}`); },
+    };
+    const machine = createVoiceTurnMachine({ ctx: h.ctx, runTurn: twoDeltaRun, speaker, cancelTts: () => {}, isClosed: () => false, logger });
+    machine.speakProactive("The labels are ready.", "bf_emma");
+    machine.speakProactive("Your build finished.");
+    expect(calls).toEqual(["reset", "voice:bf_emma", "feed:The labels are ready.", "reset", "feed:Your build finished."]);
+  });
+});

@@ -2,11 +2,12 @@
 // background, so the agent reads it at its next step. Live 2026-12-10: a
 // message from the phone (no Send now button there) sat behind a 25-minute
 // `sleep` until the user stopped the turn.
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { handleInject } from "./inject-router.js";
 import { holdForSendNow } from "../tools/shell-handoff.js";
 import { getTurnRegistry, releaseTurn } from "../session/turn-lock.js";
-import { drainInjects, _resetInjectQueues } from "../agent-loop/inject-queue.js";
+import { drainInjects, pushInject, _resetInjectQueues } from "../agent-loop/inject-queue.js";
+import { getChatHandler, setChatHandler } from "./chat-handler.js";
 
 const CHAT = "chat-inject-handoff";
 const OTHER = "chat-inject-handoff-other";
@@ -32,5 +33,36 @@ describe("a queued message frees the turn from a waiting shell command", () => {
     handleInject(CHAT, "hello");
     expect(hold.signal!.aborted).toBe(false);
     hold.release();
+  });
+});
+
+// A photo sent mid-turn used to be dropped: the inject carried only words.
+describe("a message with a photo", () => {
+  const photo = { isImage: true, name: "cat.png", url: "/uploads/cat.png" };
+
+  it("is queued with its photo while a turn runs", () => {
+    expect(getTurnRegistry().acquireTurn(CHAT, new AbortController(), "running")).toBe(true);
+    handleInject(CHAT, "what breed?", "inj-a", [photo]);
+    expect(drainInjects(CHAT)).toEqual([{ id: "inj-a", text: "what breed?", attachments: [photo] }]);
+  });
+
+  it("is queued even with no words, and is never taken for a double-send of the same text", () => {
+    expect(getTurnRegistry().acquireTurn(CHAT, new AbortController(), "running")).toBe(true);
+    pushInject(CHAT, "look", "inj-0");
+    handleInject(CHAT, "look", "inj-b", [photo]);
+    handleInject(CHAT, "", "inj-c", [photo]);
+    expect(drainInjects(CHAT).map((i) => i.id)).toEqual(["inj-0", "inj-b", "inj-c"]);
+  });
+
+  it("starts a new turn with its photo when nothing is running", () => {
+    const before = getChatHandler();
+    const handler = vi.fn();
+    setChatHandler(handler);
+    try {
+      handleInject(CHAT, "what breed?", "inj-d", [photo]);
+      expect(handler).toHaveBeenCalledWith(CHAT, "what breed?", [photo], { typed: true });
+    } finally {
+      setChatHandler(before as Parameters<typeof setChatHandler>[0]);
+    }
   });
 });

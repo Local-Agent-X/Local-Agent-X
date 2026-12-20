@@ -29,6 +29,7 @@ import { hasActiveTurn, onTurnRelease } from "../session/turn-lock.js";
 import { pushInject, drainInjects, hasInjects, hasQueuedInjectText } from "../agent-loop/inject-queue.js";
 import { isDriveSession } from "../drive-mode/turn-surface.js";
 import { spokenYes } from "../drive-mode/confirm.js";
+import type { RawAttachment } from "../agent-request/attachments.js";
 
 const logger = createLogger("chat-ws");
 
@@ -46,12 +47,13 @@ function answeredByVoice(sessionId: string, text: string, clientInjectId?: strin
   return true;
 }
 
-/** Handle one `inject` frame. Synchronous by contract — see the import note. */
-export function handleInject(sessionId: string, text: string, clientInjectId?: string): void {
+/** Handle one `inject` frame. Synchronous by contract — see the import note.
+ *  `attachments`: files sent with the message; they go wherever its text goes. */
+export function handleInject(sessionId: string, text: string, clientInjectId?: string, attachments: RawAttachment[] = []): void {
   // A link typed mid-turn vouches for its own ids, like one in a new message.
   recordUserLinks(sessionId, text);
   try {
-    if (answeredByVoice(sessionId, text, clientInjectId)) return;
+    if (attachments.length === 0 && answeredByVoice(sessionId, text, clientInjectId)) return;
     // Route as fresh turn ONLY when nothing is live, no chat handler is
     // mid-prep for this session, and the turn lock is free. The pending
     // check closes a start-of-turn race: the user types fast and the inject
@@ -83,7 +85,7 @@ export function handleInject(sessionId: string, text: string, clientInjectId?: s
     if (liveOps.length === 0 && !hasPending && !turnLocked) {
       const handler = getChatHandler();
       if (handler) {
-        logger.info(`[ws-chat] inject routed to new turn sess=${sessionId} len=${text.length} (nothing live, lock free)`);
+        logger.info(`[ws-chat] inject routed to new turn sess=${sessionId} len=${text.length} atts=${attachments.length} (nothing live, lock free)`);
         // Ack it. Nothing DRAINED this message — it became the turn — but
         // `inject_consumed` is the only event the renderer acts on
         // (chat-ws-handler.js → handleInjectConsumed); `inject_queued` is
@@ -95,7 +97,7 @@ export function handleInject(sessionId: string, text: string, clientInjectId?: s
         // re-emits it BELOW the very answer it produced, and app-sync skips
         // hydrate for the active chat so a reload doesn't clear it either.
         if (clientInjectId) broadcastToSession(sessionId, { type: "inject_consumed", injectId: clientInjectId });
-        handler(sessionId, text, [], { typed: true });
+        handler(sessionId, text, attachments, { typed: true });
         return;
       }
       logger.warn(`[ws-chat] inject dropped sess=${sessionId} — no live ops and no chat handler`);
@@ -114,21 +116,22 @@ export function handleInject(sessionId: string, text: string, clientInjectId?: s
     // no-op: ack it as consumed (the client's only un-dim signal, so the
     // duplicate echo doesn't pulse forever) and let the single queued copy be
     // the one the running turn drains. Only the queue — un-drained text — is
-    // consulted, so re-asking the same thing across turns is unaffected.
-    if (hasQueuedInjectText(sessionId, text)) {
+    // consulted, so re-asking the same thing across turns is unaffected. A
+    // message with files is never a double-send of a text-only one.
+    if (attachments.length === 0 && hasQueuedInjectText(sessionId, text)) {
       const dupId = clientInjectId || randomUUID();
       logger.info(`[ws-chat] inject deduped sess=${sessionId} len=${text.length} — identical copy already queued`);
       broadcastToSession(sessionId, { type: "inject_consumed", injectId: dupId });
       return;
     }
-    const injectId = pushInject(sessionId, text, clientInjectId);
+    const injectId = pushInject(sessionId, text, clientInjectId, attachments);
     // A queued message is read at the agent's next step, and a shell command
     // holds that step until it returns. So every command the chat waits on
     // moves to the background now (it keeps running; the agent reaches it with
     // process_status). Live 2026-12-10: a message from the phone sat behind a
     // 25-minute `sleep` until the user stopped the turn.
     const moved = sendNow(sessionId);
-    logger.info(`[ws-chat] inject queued sess=${sessionId} len=${text.length} id=${injectId.slice(0, 8)} liveOps=${liveOps.length} pending=${hasPending} locked=${turnLocked} movedToBackground=${moved}`);
+    logger.info(`[ws-chat] inject queued sess=${sessionId} len=${text.length} atts=${attachments.length} id=${injectId.slice(0, 8)} liveOps=${liveOps.length} pending=${hasPending} locked=${turnLocked} movedToBackground=${moved}`);
     broadcastToSession(sessionId, { type: "inject_queued", injectId });
     if (turnLocked) armPromoteOnRelease(sessionId);
   } catch (e) {
@@ -194,7 +197,7 @@ function promoteOrphanedInjects(sessionId: string): void {
     // be able to strand a message that no longer exists anywhere else. The
     // handler emits nothing before its first await, so the client still sees
     // the acks ahead of any turn output.
-    handler(sessionId, text, []);
+    handler(sessionId, text, items.flatMap(i => i.attachments ?? []));
     // Same ack as the fresh-turn branch, and for the same reason: these echoes
     // are dimmed "queued" rows on the client and this is what un-dims them.
     for (const item of items) broadcastToSession(sessionId, { type: "inject_consumed", injectId: item.id });

@@ -34,6 +34,8 @@ import { toGeminiContents } from "./gemini-native-transport.js";
 import { convertMessages } from "../../anthropic-client/request.js";
 import { convertMessagesToInput } from "../../codex-message-convert.js";
 import { sanitizeHistory, renderTurnErrorBoundary, TURN_ERROR_BOUNDARY_HEAD } from "../../providers/sanitize.js";
+import { canonicalToChatParam } from "./openai-compat/canonical-to-chat-param.js";
+import { MID_TURN_TEXT_PREFIX } from "../public/message-ids.js";
 
 // Minimal valid 1x1 transparent PNG.
 const PNG_B64 =
@@ -377,4 +379,39 @@ describe("D. error-boundary history (C3) → Anthropic: alternating roles, bound
 		expect(texts[0].text.startsWith("Starting on it.")).toBe(true);
 		expect(texts[0].text.endsWith(BOUNDARY)).toBe(true);
 	});
+});
+
+// A photo the user sends while a turn runs is drained onto a mid-turn user row
+// (turn-loop/inject-drain.ts) shaped like a first message's: `{ text, images }`.
+// It used to be dropped before it got there. Every provider must draw it: the
+// list below is the full set of adapters (anthropic.ts, codex.ts,
+// gemini-native.ts, openai-compat.ts, which also serves Grok, GPT, local and
+// Ollama models); a new adapter belongs on it.
+describe("F. a photo sent mid-turn reaches every provider's wire", () => {
+	const PHOTO = { name: "shot.png", url: "/uploads/shot.png", filePath: SHOT_PATH };
+	function seedMidTurnPhoto(): void {
+		row({ messageId: "u-0", turnIdx: 0, seqInTurn: 0, role: "user", content: { text: "fix the header" } });
+		seedAssistantReply();
+		row({
+			messageId: `mid-turn-${opId}-1-0`, turnIdx: 1, seqInTurn: 0, role: "user",
+			content: { text: `${MID_TURN_TEXT_PREFIX}it looks like this`, images: [PHOTO] },
+		});
+	}
+	const PROVIDERS: Record<string, () => Promise<string>> = {
+		anthropic: async () => JSON.stringify(convertMessages((await pipeline(1)).params)),
+		codex: async () => JSON.stringify(codexItems((await pipeline(1)).params)),
+		gemini: async () => JSON.stringify(toGeminiContents((await pipeline(1)).transport)),
+		"openai-compat": async () => {
+			const input = await buildTurnInput(op(), 1, null);
+			return JSON.stringify(canonicalToChatParam(input.messages, input.pendingRedirect));
+		},
+	};
+	for (const [provider, wire] of Object.entries(PROVIDERS)) {
+		it(`${provider}: the photo and the words are both on the wire`, async () => {
+			seedMidTurnPhoto();
+			const json = await wire();
+			expect(json).toContain(PNG_B64);
+			expect(json).toContain("it looks like this");
+		});
+	}
 });

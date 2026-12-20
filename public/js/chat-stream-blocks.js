@@ -78,12 +78,13 @@
 
   // Mid-turn user message: lands at the tail of the timeline — right under
   // everything the agent has said so far; the agent's next output opens a
-  // new block beneath it.
-  function addInjectBlock(e, injectId, text, queueState) {
+  // new block beneath it. `attachments`: the files sent with it, drawn in its bubble.
+  function addInjectBlock(e, injectId, text, queueState, attachments) {
     e.blocks.push({
       id: nextId(e), type: 'inject', injectId,
       text: text || '', ts: Date.now(),
       queueState: queueState || 'queued',
+      ...(attachments && attachments.length ? { attachments } : {}),
     });
     e.blockBoundary = true;
   }

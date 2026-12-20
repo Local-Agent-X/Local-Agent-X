@@ -17,17 +17,21 @@
 
 import { randomUUID } from "node:crypto";
 import { OP_TYPE } from "../ops/op-types.js";
+import type { RawAttachment } from "../agent-request/attachments.js";
 
-export interface InjectItem { id: string; text: string }
+/** `attachments`: the files the user sent with the message (a photo), read
+ *  into the turn beside its text when it is drained. */
+export interface InjectItem { id: string; text: string; attachments?: RawAttachment[] }
 
 const queues = new Map<string, InjectItem[]>();
 
-export function pushInject(sessionId: string, message: string, injectId?: string): string {
+export function pushInject(sessionId: string, message: string, injectId?: string, attachments?: RawAttachment[]): string {
   const id = injectId || randomUUID();
-  if (!sessionId || !message) return id;
+  const files = attachments && attachments.length > 0 ? attachments : undefined;
+  if (!sessionId || (!message && !files)) return id;
   let q = queues.get(sessionId);
   if (!q) { q = []; queues.set(sessionId, q); }
-  q.push({ id, text: message });
+  q.push({ id, text: message, ...(files ? { attachments: files } : {}) });
   return id;
 }
 

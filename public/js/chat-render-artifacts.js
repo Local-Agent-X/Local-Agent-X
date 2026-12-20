@@ -148,14 +148,7 @@ function renderTimelineBlocks(bodyEl, blocks, opts) {
       bodyEl.appendChild(div);
       rendered = true;
     } else if (b.type === 'inject') {
-      const div = document.createElement('div');
-      div.className = 'inline-inject' + (b.queueState === 'queued' ? ' queued' : '');
-      if (b.injectId) div.dataset.injectId = b.injectId;
-      const bubble = document.createElement('div');
-      bubble.className = 'inline-inject-bubble';
-      bubble.textContent = b.text || '';
-      div.appendChild(bubble);
-      bodyEl.appendChild(div);
+      bodyEl.appendChild(buildInjectBubble(b));
       rendered = true;
     }
   }

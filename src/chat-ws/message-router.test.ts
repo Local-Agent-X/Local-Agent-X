@@ -473,23 +473,31 @@ describe("CT-8 — a chat re-send during a live turn is absorbed as an inject", 
     expect(drainInjects(sessionId)).toEqual([]);
   });
 
-  it("does NOT absorb a re-send that carries an attachment (no silent drop)", async () => {
-    // Injects carry no attachments, so an image-bearing re-send must take the
-    // normal path rather than have its attachment silently dropped.
+  it("absorbs a re-send that carries a photo, photo and all, without stopping the live turn", async () => {
+    // Injects carry their attachments now: a photo sent while the turn runs
+    // reaches that turn (inject-drain.ts puts it on the model's row).
     const live = new AbortController();
     expect(registry.acquireTurn(sessionId, live, "long-turn")).toBe(true);
+    const photo = { isImage: true, name: "shot.png", dataUrl: "data:image/png;base64,AAAA" };
 
     const r = subscribedRouter();
-    await r.dispatch({
-      type: "chat",
-      sessionId,
-      message: "and this screenshot",
-      attachments: [{ isImage: true, dataUrl: "data:image/png;base64,AAAA" }],
-    });
+    await r.dispatch({ type: "chat", sessionId, message: "and this screenshot", attachments: [photo] });
 
-    // Routed to the chat handler (normal path), NOT queued as a text-only inject.
-    expect(started).toEqual([{ sessionId, message: "and this screenshot" }]);
-    expect(hasInjects(sessionId)).toBe(false);
+    expect(started).toEqual([]);
+    expect(live.signal.aborted).toBe(false);
+    expect(drainInjects(sessionId).map(i => ({ text: i.text, attachments: i.attachments }))).toEqual([
+      { text: "and this screenshot", attachments: [photo] },
+    ]);
+  });
+
+  it("queues an inject frame that is only a photo, and drops one with neither words nor files", async () => {
+    const live = new AbortController();
+    expect(registry.acquireTurn(sessionId, live, "long-turn")).toBe(true);
+    const photo = { isImage: true, name: "shot.png", url: "/uploads/shot.png" };
+    const r = subscribedRouter();
+    await r.dispatch({ type: "inject", sessionId, message: "", injectId: "inj-photo", attachments: [photo] });
+    await r.dispatch({ type: "inject", sessionId, message: "   ", injectId: "inj-empty" });
+    expect(drainInjects(sessionId)).toEqual([{ id: "inj-photo", text: "", attachments: [photo] }]);
   });
 
   it("dedupes an identical re-send to a no-op ack, not a second queued message", async () => {

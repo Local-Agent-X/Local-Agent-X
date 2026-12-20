@@ -21,18 +21,20 @@ interface Block {
   text: string;
   injectId?: string;
   queueState?: "queued" | "consumed";
+  attachments?: unknown[];
 }
 interface Entry { content: string; reasoning: string; blocks: Block[] }
 interface ChatMessage {
   role: string; content: string;
   _blocks?: Block[]; _injectId?: string; _queueState?: string; _reasoning?: string;
+  attachments?: unknown[];
 }
 interface FakeChat { messages: ChatMessage[] }
 interface Store {
   get(sessionId: string): Entry | null;
   startTurn(sessionId: string, anchorIdx?: number): unknown;
   applyEvent(sessionId: string, event: Record<string, unknown>): void;
-  addInject(sessionId: string, injectId: string, text: string): boolean;
+  addInject(sessionId: string, injectId: string, text: string, attachments?: unknown[]): boolean;
   consumeInject(sessionId: string, injectId: string, text?: string): boolean;
   promoteLiveToMessages(sessionId: string, chat: FakeChat): ChatMessage | null;
 }
@@ -303,5 +305,27 @@ describe("blocks[] — mid-turn injects live INSIDE the turn", () => {
     ChatStreamStore.applyEvent(sid, { type: "done" });
     expect(ChatStreamStore.promoteLiveToMessages(sid, chat)).toBeNull();
     expect(chat.messages).toHaveLength(3);
+  });
+});
+
+describe("blocks[] — a mid-turn message with a photo", () => {
+  const sid = "s-inject-photo";
+  const photo = { name: "cat.png", isImage: true, url: "/uploads/cat.png" };
+
+  it("keeps the photo on the inline block, and on the user row a still-queued one becomes", () => {
+    const chat: FakeChat = { messages: [{ role: "user", content: "start" }] };
+    ChatStreamStore.startTurn(sid, 1);
+    ChatStreamStore.applyEvent(sid, { type: "stream", delta: "working" });
+    expect(ChatStreamStore.addInject(sid, "inj-p", "what breed?", [photo])).toBe(true);
+    expect(ChatStreamStore.get(sid)!.blocks[1]).toMatchObject({ type: "inject", text: "what breed?", attachments: [photo] });
+    ChatStreamStore.applyEvent(sid, { type: "done" });
+    ChatStreamStore.promoteLiveToMessages(sid, chat);
+    expect(chat.messages[2]).toMatchObject({ role: "user", content: "what breed?", _injectId: "inj-p", attachments: [photo] });
+  });
+
+  it("a text-only inject has no attachments key", () => {
+    ChatStreamStore.startTurn(sid, 0);
+    ChatStreamStore.addInject(sid, "inj-t", "words");
+    expect("attachments" in ChatStreamStore.get(sid)!.blocks[0]).toBe(false);
   });
 });

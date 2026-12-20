@@ -88,6 +88,7 @@
     for (const q of split.queued) {
       chat.messages.splice(after++, 0, {
         role: 'user', content: q.text, timestamp: q.ts || Date.now(),
+        ...(q.attachments ? { attachments: q.attachments } : {}),
         _injected: true, _injectId: q.injectId, _queueState: 'queued',
       });
     }

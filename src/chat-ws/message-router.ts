@@ -25,6 +25,7 @@ import { handleIdeRuntimeError } from "./ide-runtime-error.js";
 // Static import, like everything the inject path touches: that path is
 // synchronous by contract (see inject-router.ts's import note).
 import { handleInject } from "./inject-router.js";
+import type { RawAttachment } from "../agent-request/attachments.js";
 import { hasActiveTurn } from "../session/turn-lock.js";
 import { setEnforcedPlanMode, isEnforcedPlanMode } from "../canonical-loop/public/plan-ledger.js";
 import { clearSoftPlanMode } from "../tools/plan-tools.js";
@@ -158,12 +159,18 @@ export function attachMessageRouter(ctx: RouterContext): void {
       return;
     }
 
-    if (type === "inject" && sessionId && typeof msg.message === "string" && msg.message.trim()) {
+    // A mid-turn message may be a photo with no words; it carries its files
+    // as a `chat` frame does.
+    if (type === "inject" && sessionId) {
+      const injectAtts = Array.isArray(msg.attachments) ? (msg.attachments as RawAttachment[]) : [];
+      const injectText = typeof msg.message === "string" ? msg.message.trim() : "";
+      if (!injectText && injectAtts.length === 0) return;
       noteMessageSurface(sessionId, msg.surface);
       handleInject(
         sessionId,
-        msg.message.trim(),
+        injectText,
         typeof msg.injectId === "string" && msg.injectId ? msg.injectId : undefined,
+        injectAtts,
       );
       return;
     }
@@ -241,16 +248,15 @@ async function handleChat(ctx: RouterContext, sessionId: string, msg: Record<str
   // restarted answer. The inject lane already does the right thing: queue it
   // and let the running turn drain it inline (or, once nothing is live, promote
   // it). Route through that SAME machinery rather than forking a parallel
-  // absorb path. Text-only: injects carry no attachments, so a re-send that
-  // includes an image still takes the normal path rather than silently
-  // dropping the attachment. Synchronous, ahead of the awaits below, for the
+  // absorb path; an inject carries its attachments, so a message with a photo
+  // is absorbed the same way. Synchronous, ahead of the awaits below, for the
   // same reason inject-router.ts is (its enqueue must not yield mid-frame).
   // The page's message id rides on the inject as its id, so the inject_* ack
   // that answers it is the acceptance the page waits for.
   const clientMessageId = parseClientMessageId(msg.clientMessageId);
-  if (_msgText && _atts.length === 0 && hasActiveTurn(sessionId)) {
+  if (hasActiveTurn(sessionId)) {
     ctx.subscriptions.add(sessionId); // so this socket receives the inject_* acks
-    handleInject(sessionId, _msgText, (typeof msg.injectId === "string" && msg.injectId ? msg.injectId : undefined) ?? clientMessageId);
+    handleInject(sessionId, _msgText, (typeof msg.injectId === "string" && msg.injectId ? msg.injectId : undefined) ?? clientMessageId, _atts as RawAttachment[]);
     return;
   }
   // Stamp the chat's current project onto the session so agent_* tool

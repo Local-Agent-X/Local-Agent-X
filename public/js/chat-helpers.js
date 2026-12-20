@@ -168,26 +168,44 @@ function appendStaticWorkerBubble(opId, content, taskHint, status) {
   return div;
 }
 
+// The files a user message carries, as its row shows them: images as
+// thumbnails that open the lightbox, other files as named badges. '' for none.
+function messageAttachmentsHtml(attachments) {
+  if (!attachments || !attachments.length) return '';
+  return '<div class="msg-attachments">' + attachments.map(a => {
+    if (a.isImage && a.dataUrl) {
+      return `<img src="${esc(a.dataUrl)}" alt="${esc(a.name)}" onclick="openLightbox(this.src)" title="${esc(a.name)}" loading="lazy" />`;
+    } else if (a.isImage && a.url) {
+      const authedUrl = a.url.startsWith('/uploads/') ? a.url + (a.url.includes('?') ? '&' : '?') + 'token=' + AUTH_TOKEN : a.url;
+      return `<img src="${esc(authedUrl)}" alt="${esc(a.name)}" onclick="openLightbox(this.src)" title="${esc(a.name)}" loading="lazy" />`;
+    } else if (a.isImage) {
+      return `<div class="att-badge"><span>&#128444;</span> ${esc(a.name)}</div>`;
+    } else {
+      return `<div class="att-badge"><span>&#128196;</span> ${esc(a.name)} (${(a.size / 1024).toFixed(1)}KB)</div>`;
+    }
+    }).join('') + '</div>';
+}
+
+// A message the user sent while the turn ran, drawn inside the reply where the
+// agent read it (chat-render-artifacts.js): its words and the files sent with it.
+function buildInjectBubble(b) {
+  const div = document.createElement('div');
+  div.className = 'inline-inject' + (b.queueState === 'queued' ? ' queued' : '');
+  if (b.injectId) div.dataset.injectId = b.injectId;
+  const bubble = document.createElement('div');
+  bubble.className = 'inline-inject-bubble';
+  bubble.innerHTML = messageAttachmentsHtml(b.attachments);
+  bubble.appendChild(document.createTextNode(b.text || ''));
+  div.appendChild(bubble);
+  return div;
+}
+
 function addMessageEl(role, text, attachments) {
   const el = document.getElementById('messages');
   const div = document.createElement('div'); div.className = 'msg ' + role;
   div.setAttribute('role', 'article');
   div.setAttribute('aria-label', role === 'user' ? 'Your message' : 'Assistant message');
-  let attachHtml = '';
-  if (attachments && attachments.length) {
-    attachHtml = '<div class="msg-attachments">' + attachments.map(a => {
-      if (a.isImage && a.dataUrl) {
-        return `<img src="${esc(a.dataUrl)}" alt="${esc(a.name)}" onclick="openLightbox(this.src)" title="${esc(a.name)}" loading="lazy" />`;
-      } else if (a.isImage && a.url) {
-        const authedUrl = a.url.startsWith('/uploads/') ? a.url + (a.url.includes('?') ? '&' : '?') + 'token=' + AUTH_TOKEN : a.url;
-        return `<img src="${esc(authedUrl)}" alt="${esc(a.name)}" onclick="openLightbox(this.src)" title="${esc(a.name)}" loading="lazy" />`;
-      } else if (a.isImage) {
-        return `<div class="att-badge"><span>&#128444;</span> ${esc(a.name)}</div>`;
-      } else {
-        return `<div class="att-badge"><span>&#128196;</span> ${esc(a.name)} (${(a.size / 1024).toFixed(1)}KB)</div>`;
-      }
-    }).join('') + '</div>';
-  }
+  const attachHtml = messageAttachmentsHtml(attachments);
   const bodyContent = role === 'assistant' ? (mdPreviewMode ? md(text) : `<pre class="raw-md">${esc(text)}</pre>`) : esc(text);
   // Timestamp
   const ts = arguments[3]; // optional 4th arg: timestamp

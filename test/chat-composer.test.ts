@@ -76,14 +76,14 @@ function send(opts: { fromApp?: boolean; kind?: "chat" | "inject" } = {}) {
   if (!origin || !composer.stillCurrent(origin)) return null;
   const text = origin.value.trim();
   const files = origin.attachments.slice();
-  composer.consume(origin, opts.kind === "inject" ? { files: false } : {});
+  composer.consume(origin);
   const id = `msg-${++seq}`;
   const row: Row = { role: "user", content: text, attachments: files, timestamp: Date.now() + seq, _clientMessageId: id };
   const target = chats.find((c) => c.id === origin.chatId)!;
   if (opts.kind !== "inject") target.messages.push(row);
-  // An inject carries no files and has no row of its own (chat-send.js _sendInject).
+  // An inject carries its files but has no row of its own (chat-send.js _sendInject).
   const inject = opts.kind === "inject";
-  composer.begin(origin, { id, kind: opts.kind ?? "chat", chatId: origin.chatId, text, attachments: inject ? [] : files, row: inject ? undefined : row, at: row.timestamp });
+  composer.begin(origin, { id, kind: opts.kind ?? "chat", chatId: origin.chatId, text, attachments: files, row: inject ? undefined : row, at: row.timestamp });
   return { id, row, chatId: origin.chatId as string, origin };
 }
 
@@ -362,19 +362,21 @@ describe("sending", () => {
     const a = chat("a");
     select(a);
     type("mid-turn");
-    const keep: File = { name: "waits", url: "/u/w" };
-    pending.push(keep);
+    const photo: File = { name: "photo.png", url: "/u/p" };
+    pending.push(photo);
     const s = send({ kind: "inject" })!;
-    expect(pending).toEqual([keep]); // an inject carries no files
+    expect(pending).toEqual([]); // the photo went with it
     composer.accepted("a", s.id, {});
-    pending = [];
     expect(press("ArrowUp")).toBe(true);
     expect(ta.value).toBe("mid-turn");
     type("");
+    pending = [];
     type("lost inject");
+    pending.push(photo);
     send({ kind: "inject" });
     vi.advanceTimersByTime(15_001);
     expect(ta.value).toBe("lost inject");
+    expect(pending.map((f) => f.name)).toEqual(["photo.png"]); // back in the box with it
     expect(notes.at(-1)).toMatch(/wasn't sent/);
   });
 

@@ -283,10 +283,10 @@
   // agent's next output continues beneath it. (It used to splice into
   // chat.messages ABOVE the whole live row, pinning the user's mid-turn
   // message above text written before it.) Only valid on a streaming entry.
-  function addInject(sessionId, injectId, text) {
+  function addInject(sessionId, injectId, text, attachments) {
     const e = entries.get(sessionId);
     if (!e || e.status !== 'streaming' || !injectId) return false;
-    window._ChatBlocks.addInjectBlock(e, injectId, text, 'queued');
+    window._ChatBlocks.addInjectBlock(e, injectId, text, 'queued', attachments);
     e.lastActivityMs = Date.now();
     e.lastContentMs = Date.now();
     notify(sessionId, null);

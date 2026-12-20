@@ -64,7 +64,7 @@ async function sendMessage(opts) {
   // the user's new message gets injected into the running turn instead of
   // starting a new one. Backend's interjectDrainMiddleware drains the
   // queue at the start of the next iteration so the agent sees it.
-  if (activeIsStreaming) return _sendInject(origin);
+  if (activeIsStreaming) return _sendInject(origin, composer);
   // No cross-session guard: if a DIFFERENT session is streaming (e.g. IDE
   // app-builder mid-turn while user switches to main chat), the active
   // chat can still send. Per-session via the store — a singular pointer
@@ -74,28 +74,44 @@ async function sendMessage(opts) {
   const files = origin ? origin.attachments : pendingUploads;
   const text = (origin ? origin.value : input.value).trim();
   if (!text && files.length === 0) return;
-  // Wait for any in-flight uploads to finish before capturing attachments.
-  // Hard 8s ceiling per upload: a hung server (mid-restart) used to leave
-  // the promise pending forever, blocking every subsequent send.
-  const inflight = files.filter(f => f._uploadPromise).map(f => f._uploadPromise);
-  if (inflight.length > 0) {
-    await Promise.race([
-      Promise.all(inflight),
-      new Promise(resolve => setTimeout(resolve, 8000)),
-    ]);
-    if (composer && !composer.stillCurrent(origin)) return _notSent(_OVERTAKEN);
-  }
+  if (await _awaitUploads(files) && composer && !composer.stillCurrent(origin)) return _notSent(_OVERTAKEN);
   return _startTurn(origin, text, files);
+}
+
+// Wait for any in-flight uploads to finish before capturing attachments.
+// Hard 8s ceiling per upload: a hung server (mid-restart) used to leave
+// the promise pending forever, blocking every subsequent send. True when it
+// had to wait.
+async function _awaitUploads(files) {
+  const inflight = files.filter(f => f._uploadPromise).map(f => f._uploadPromise);
+  if (inflight.length === 0) return false;
+  await Promise.race([
+    Promise.all(inflight),
+    new Promise(resolve => setTimeout(resolve, 8000)),
+  ]);
+  return true;
+}
+
+// What a message carries of its files, as sent and as kept on its row. Null
+// when it has none.
+function _messageAttachments(files) {
+  return files.length ? files.map(f => ({
+    name: f.name, size: f.size, type: f.type, isImage: f.isImage,
+    url: f.url || null, dataUrl: f.dataUrl || null, localPath: f.localPath || null
+  })) : null;
 }
 
 const _OVERTAKEN = "Not sent: the chat changed before the message was ready. It's still in that chat's message box.";
 
-// A message typed while this chat's turn runs joins that turn.
-function _sendInject(origin) {
-  const composer = window.laxComposer || null;
+// A message typed while this chat's turn runs joins that turn, with its files:
+// a photo sent mid-turn reaches the model beside the words (inject-drain.ts).
+async function _sendInject(origin, composer) {
   const input = document.getElementById('msg-input');
+  const files = origin ? origin.attachments : pendingUploads;
   const text = (origin ? origin.value : input.value).trim();
-  if (!text) return;
+  if (!text && files.length === 0) return;
+  if (await _awaitUploads(files) && composer && !composer.stillCurrent(origin)) return _notSent(_OVERTAKEN);
+  const attachments = _messageAttachments(files);
   // Not connected: nothing goes out, so nothing leaves the box.
   if (!(chatWs && chatWs.readyState === WebSocket.OPEN)) {
     _notSent("Not sent: the connection to the agent is down. Your message is still in the box.");
@@ -107,9 +123,9 @@ function _sendInject(origin) {
   // "queued" styling.
   const injectId = _newClientMessageId('inj');
   const injectChat = activeChat;
-  if (composer) composer.begin(origin, { id: injectId, kind: 'inject', chatId: injectChat.id, text, at: Date.now() });
+  if (composer) composer.begin(origin, { id: injectId, kind: 'inject', chatId: injectChat.id, text, attachments: attachments || [], at: Date.now() });
   try {
-    chatWs.send(JSON.stringify({ type: 'inject', sessionId: injectChat.id, message: text, injectId }));
+    chatWs.send(JSON.stringify({ type: 'inject', sessionId: injectChat.id, message: text, injectId, ...(attachments ? { attachments } : {}) }));
   } catch (e) {
     // The frame never left: the box keeps the message.
     if (composer) composer.settle(injectId);
@@ -125,7 +141,7 @@ function _sendInject(origin) {
   // ones as standalone user rows for the next turn; the server's session
   // log records the consumed inject at the same point in the transcript,
   // so live view and reload agree.
-  const added = ChatStreamStore.addInject(activeChat.id, injectId, text);
+  const added = ChatStreamStore.addInject(activeChat.id, injectId, text, attachments);
   if (added) {
     if (typeof rerenderLiveMessage === 'function') rerenderLiveMessage(activeChat.id);
   } else {
@@ -133,7 +149,7 @@ function _sendInject(origin) {
     // back to a normal appended user row so the text is never dropped.
     // Recall reaches an inject through the server's acknowledgment of it
     // (history-source.js), never through this row.
-    const userMessage = { role: 'user', content: text, timestamp: Date.now(), _injected: true, _injectId: injectId, _queueState: 'queued', _noRecall: true };
+    const userMessage = { role: 'user', content: text, attachments, timestamp: Date.now(), _injected: true, _injectId: injectId, _queueState: 'queued', _noRecall: true };
     activeChat.messages.push(userMessage);
     if (typeof broadcastChatUserMessage === 'function') broadcastChatUserMessage(activeChat.id, userMessage);
     const painted = typeof appendMessagesInPlace === 'function'
@@ -141,9 +157,8 @@ function _sendInject(origin) {
     if (!painted && typeof renderMessages === 'function') renderMessages();
     saveChats();
   }
-  // The inject carries no files: they stay waiting for the next message.
-  if (composer) composer.consume(origin, { files: false });
-  else { input.value = ''; input.style.height = 'auto'; }
+  if (composer) composer.consume(origin);
+  else { input.value = ''; input.style.height = 'auto'; pendingUploads = []; renderUploadPreviews(); }
 }
 
 // Paints the user's row and the live bubble, then hands the message to the
@@ -152,10 +167,7 @@ async function _startTurn(origin, text, files) {
   const composer = window.laxComposer || null;
   const input = document.getElementById('msg-input');
   // Capture attachments before clearing
-  const msgAttachments = files.length ? files.map(f => ({
-    name: f.name, size: f.size, type: f.type, isImage: f.isImage,
-    url: f.url || null, dataUrl: f.dataUrl || null, localPath: f.localPath || null
-  })) : null;
+  const msgAttachments = _messageAttachments(files);
   const hasImages = msgAttachments && msgAttachments.some(a => a.isImage);
   const nonImageFiles = msgAttachments ? msgAttachments.filter(a => !a.isImage) : [];
   const uploadPrefix = nonImageFiles.length

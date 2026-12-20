@@ -67,3 +67,32 @@ describe("drainInjectsIntoTurn after a reply the user cut off", () => {
     expect(rows).toHaveLength(0);
   });
 });
+
+// A photo sent while a turn ran used to be dropped: the mid-turn message
+// carried only its words. It now reaches the model on the same row, as
+// `images`, which every provider's converter draws (images-to-openai-parts.ts).
+describe("drainInjectsIntoTurn with a photo", () => {
+  const photo = { isImage: true, name: "cat.png", url: "/uploads/cat.png" };
+
+  it("puts the photo on the user's row beside the words", () => {
+    pushInject("sess-drain", "what breed is this?", "inj-1", [photo]);
+    drainInjectsIntoTurn(op, 1);
+    expect(rows).toHaveLength(1);
+    const content = rows[0].content as { text: string; images?: Array<{ name: string; url: string }> };
+    expect(content.text).toBe(`${MID_TURN_TEXT_PREFIX}what breed is this?`);
+    expect(content.images).toEqual([expect.objectContaining({ name: "cat.png", url: "/uploads/cat.png" })]);
+  });
+
+  it("delivers a photo sent with no words", () => {
+    pushInject("sess-drain", "", "inj-2", [photo]);
+    drainInjectsIntoTurn(op, 1);
+    expect(rows).toHaveLength(1);
+    expect((rows[0].content as { images?: unknown[] }).images).toHaveLength(1);
+  });
+
+  it("keeps a text-only message's row as it was", () => {
+    pushInject("sess-drain", "plain words");
+    drainInjectsIntoTurn(op, 1);
+    expect(rows[0].content).toEqual({ text: `${MID_TURN_TEXT_PREFIX}plain words` });
+  });
+});

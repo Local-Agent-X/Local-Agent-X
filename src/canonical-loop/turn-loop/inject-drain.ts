@@ -18,6 +18,8 @@ import { recordInjectRun } from "../../chat-ws/state.js";
 import { broadcastToSession } from "../../chat-ws/broadcast.js";
 import { createLogger } from "../../logger.js";
 import { MID_TURN_MESSAGE_PREFIX, MID_TURN_TEXT_PREFIX } from "../public/message-ids.js";
+import { processAttachments } from "../../agent-request/attachments.js";
+import { uploadsDir } from "../../config.js";
 
 const logger = createLogger("canonical-loop.turn-loop.inject-drain");
 
@@ -114,13 +116,18 @@ export function drainInjectsIntoTurn(op: Op, turnIdx: number): void {
     // be redirecting, and biasing toward continuation would suppress
     // legitimate course corrections.
     const framed = `${MID_TURN_TEXT_PREFIX}${item.text}`;
+    // Files sent with it, the way a first message's are (prepare-request.ts):
+    // images ride on the row and every provider's converter draws them; other
+    // files are named by the path a file tool can open.
+    const { images, fileAttachmentNote } = processAttachments(item.attachments, uploadsDir());
+    const text = fileAttachmentNote ? `${framed}\n\n${fileAttachmentNote}` : framed;
     const row: OpMessageRow = {
       messageId: `${MID_TURN_MESSAGE_PREFIX}${op.id}-${turnIdx}-${seqInTurn}-${randomUUID().slice(0, 6)}`,
       opId: op.id,
       turnIdx,
       seqInTurn,
       role: "user",
-      content: { text: framed },
+      content: images.length > 0 ? { text, images } : { text },
       createdAt: now,
     };
     appendOpMessage(row);

@@ -38,7 +38,7 @@ the incident the guard was added for.
 
 | # | Item | Anti-pattern | 30-day cost seen | Recommendation | Risk |
 |---|---|---|---|---|---|
-| 1 | Open-steps turn-0 seed + system-prompt "advance as each step starts" | Fixed process steps | Codex workers: 2,897 of 10,778 turns (27%) did nothing but update the step list, 133.5M prompt tokens. Claude: 0.8% | Gate the seed off for strong models; for every model, say "update the list in the same response as your next tool call" | Low |
+| 1 | Open-steps turn-0 seed + system-prompt "advance as each step starts" | Fixed process steps | Codex workers: 2,897 of 10,778 turns (27%) did nothing but update the step list, 133.5M prompt tokens. Claude: 0.8%. A 40-run A/B (2026-12-20) showed the seed is not the cause | Gate the seed off for strong models (done, neutral); the Codex habit needs a tool-side fix; for every model, say "update the list in the same response as your next tool call" | Low |
 | 2 | Routine figures check (`verify_deliverable`) and its brief | Verification ritual; second-model reviewer; boosters; hidden budget | 469 passes, 75.6M prompt tokens; 162 passes and 33.8M on 2026-12-20 alone. Plus 37 corrections, 5.1M | Show the budget in the brief; drop "Assume it is wrong" and MUST. **Owner:** should routine checks keep running on strong-model deliverables? | Low (brief); owner call (default) |
 | 3 | Hidden token and time limits on worker ops | Undersized or hidden budgets; no sense of time | Indirect: 62 figures passes hit the ceiling mid-fetch on 12-20 with no answer (19.3M, from the `answer-before-ceiling.ts` header) | Show tokens and time left, measured on the same meter that enforces them, in every worker's digest. Keep the ceilings as backstops | Low–medium |
 | 4 | `premature-completion` on strong models | Verification ritual (re-affirm) | 176 fires, each an extra turn. After a Claude fire: 46 text only, 43 no next turn, 10 tool calls. Codex: 28 / 28 / 20 | Gate to medium/weak tiers | Low |
@@ -99,11 +99,40 @@ data cannot say how much each one contributes.
 - The end-of-turn check (open steps left at wrap-up) stays. It reacts to a
   fact: a list the model wrote itself.
 
+**A/B result (2026-12-20, after the seed was gated in 7104e41ee):** the seed
+is not what makes Codex spend those turns, so gating it saves nothing
+measurable. The test ran 40 personal-agent job runs on gpt-6.2-sol, on
+isolated servers. There were five multi-step coding tasks on a small Node
+project (fix two bugs, add a CSV export, rename across files, write a script,
+split a module), four repeats each. One arm had the seed on (a user profile
+setting `guards.stepListSeed: true`), the other had the new default (off).
+
+| Arm | Passed | Turns | Step-list-only turns | Prompt tokens per run (mean) | Model time per run |
+|---|---|---|---|---|---|
+| Seed off | 20/20 | 236 | 80 (33.9%) | 206k | 51.4 s |
+| Seed on | 20/20 | 225 | 85 (37.8%) | 198k | 52.2 s |
+
+Every run, in both arms, spent about four turns on `update_plan` alone: the
+opening list, one advance at each step change, and a last advance before
+`wrap_up`. The personal-run prompt never mentions step lists, and the tool's
+own description already says to advance "alongside the call that starts the
+next step". So the habit is the model's own. It is most likely trained by
+Codex's native `update_plan` tool, which is called on its own. The 27% in
+the live data is that habit, and the expected saving above does not happen.
+Only the uncached part of those turns costs much (0.9M of the 4.1M prompt
+tokens per arm). The real cost is a round trip of about 3 s per turn.
+
+What would reach it is in Codex's tool surface, not the prompt. Options:
+the harness advances the list itself when a step's work starts, or step
+changes ride as an optional field on other tool calls, for models whose
+profile says they make standalone plan calls. That is a separate decision.
+The gate stays: it is neutral in this test and removes a redundant nudge.
+
 **Weaker models:** Grok and local models already rarely spend a turn on the
 list alone (1–2%), and they are the ones the seed was written for. Keep it on
 for them.
 
-**Expected saving:** up to ~130M prompt tokens a month on Codex workers. That
+**Expected saving (disproved by the A/B result above):** up to ~130M prompt tokens a month on Codex workers. That
 is about a quarter of Codex worker prompt volume, and little of it is cached.
 It is the largest item here.
 

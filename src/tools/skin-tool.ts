@@ -211,7 +211,8 @@ export const skinTool: ToolDefinition = {
     "right after setting the window's background, make a tall picture of the same scene and style (edit_image of the window picture asking for a tall 9:16 version, size 1024x1536, or generate_image with aspect portrait), then set it with screen \"phone\". " +
     "Colors and the moving layer are shared with the phone; only the picture differs. " +
     "set_effect_code (code) is for a moving layer none of the built-in ones covers: plain JavaScript that defines draw(ctx, s, dt), " +
-    "and optionally init(s), called every frame on a cleared full-window 2D canvas. s = {w, h, t (seconds), context (0–1, how full the chat's context is), " +
+    "and optionally init(s), called every frame on a cleared full-window 2D canvas. s = {w, h, t (seconds), context (0–1, how full the chat's context is, in whole percents), " +
+    "tokens and maxTokens (the same as exact token counts, 0 when unknown: use tokens to react to each step), " +
     "busy (the agent is working), mode (\"light\" | \"dark\"), accent, text, bg (CSS colors), density, speed, size, reactive}; dt is seconds since the last frame. " +
     "It runs in a sandbox with no network, no DOM beyond its canvas and no access to the app, so draw only. Keep it light: it runs behind text the user is reading. " +
     "For a look colors and a background cannot give (a font, stone or wooden panels, a framed message box, picture buttons, pillars), a theme has its own stylesheet: " +

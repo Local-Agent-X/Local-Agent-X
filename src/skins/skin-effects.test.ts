@@ -5,6 +5,7 @@
  */
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { runInNewContext } from "node:vm";
 import { describe, expect, it } from "vitest";
 import { SKIN_BUILTIN_EFFECTS } from "./skin-store.js";
 import { PREFERENCE_SETTINGS } from "../settings-schema.preferences.js";
@@ -62,5 +63,28 @@ describe("skin effects", () => {
     expect(skin.validate.safeParse("../x").success).toBe(false);
     const palette = PREFERENCE_SETTINGS.find((s) => s.field === "palette")!;
     expect(palette.validate.safeParse("winter-lodge").success).toBe(false);
+  });
+  it("a theme gets the chat's exact token counts, not only the whole-percent fill", () => {
+    // context_status carries usedTokens and maxTokens; percentage is a whole
+    // number, so on a ~948K window one percent is ~9.5K tokens and a step of
+    // 2K would never show in context alone.
+    const win: Record<string, any> = {
+      innerWidth: 1280, innerHeight: 800,
+      lastContextStatus: { percentage: 12, usedTokens: 113_760, maxTokens: 948_000 },
+      addEventListener: () => {},
+    };
+    const doc = {
+      documentElement: { getAttribute: () => "dark" },
+      querySelector: () => null, addEventListener: () => {}, readyState: "loading",
+    };
+    runInNewContext(page("js/skin-effects.js"), {
+      window: win, document: doc, performance: { now: () => 1000 },
+      getComputedStyle: () => ({ getPropertyValue: () => "" }), localStorage: { getItem: () => null },
+      matchMedia: () => ({ matches: false }), setTimeout: () => 0,
+    });
+    expect(win.laxEffects.frameState()).toMatchObject({ context: 0.12, tokens: 113_760, maxTokens: 948_000 });
+    win.lastContextStatus = null;
+    win.laxEffects.setSkinEffect(null); // forces the next read
+    expect(win.laxEffects.frameState()).toMatchObject({ context: 0, tokens: 0, maxTokens: 0 });
   });
 });

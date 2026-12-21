@@ -12,9 +12,12 @@
 //
 // An effect is registered as  register(id, label, make)  where make() returns
 // draw(ctx, s, dt). Every frame the canvas is cleared and draw is called with
-// dt in seconds and  s = { w, h, t, context, busy, mode, accent, text, bg,
-// density, speed, size, reactive }.  context is how full the chat's context
-// is (0–1); with reactive on, size already grows with it.
+// dt in seconds and  s = { w, h, t, context, tokens, maxTokens, busy, mode,
+// accent, text, bg, density, speed, size, reactive }.  context is how full the
+// chat's context is (0–1); with reactive on, size already grows with it.
+// tokens and maxTokens are the same thing as exact counts (0 when unknown):
+// context moves in whole percents, so a step of a few thousand tokens on a
+// large window shows only in tokens.
 //
 // Perf-safe: pauses when the window is hidden, off under reduced-motion and on
 // narrow (phone) windows, device pixel ratio capped at 2.
@@ -28,7 +31,7 @@
   var playingCode = '';                  // the custom code in the frame, so the same code is not restarted
   var failedCode = '';                   // custom code that threw: not started again until it changes
   var skinFx = null;                     // the active skin's effect, or null
-  var slow = { context: 0, busy: false, mode: 'dark', accent: '#40f0f0', text: '#c8d0e0', bg: '#0a0a0f' };
+  var slow = { context: 0, tokens: 0, maxTokens: 0, busy: false, mode: 'dark', accent: '#40f0f0', text: '#c8d0e0', bg: '#0a0a0f' };
   var slowAt = 0;
 
   function reducedMotion() { try { return matchMedia('(prefers-reduced-motion: reduce)').matches; } catch (e) { return false; } }
@@ -52,6 +55,8 @@
     var cs = getComputedStyle(document.documentElement);
     var status = window.lastContextStatus;
     slow.context = status && status.percentage > 0 ? Math.min(1, status.percentage / 100) : 0;
+    slow.tokens = status && status.usedTokens > 0 ? status.usedTokens : 0;
+    slow.maxTokens = status && status.maxTokens > 0 ? status.maxTokens : 0;
     slow.busy = !!document.querySelector('.streaming');
     slow.mode = document.documentElement.getAttribute('data-theme') === 'light' ? 'light' : 'dark';
     slow.accent = cs.getPropertyValue('--accent').trim() || slow.accent;
@@ -64,7 +69,7 @@
     var fx = wanted() || { density: 1, speed: 1, size: 1, reactive: false };
     return {
       w: window.innerWidth, h: window.innerHeight, t: t / 1000,
-      context: slow.context, busy: slow.busy, mode: slow.mode, accent: slow.accent, text: slow.text, bg: slow.bg,
+      context: slow.context, tokens: slow.tokens, maxTokens: slow.maxTokens, busy: slow.busy, mode: slow.mode, accent: slow.accent, text: slow.text, bg: slow.bg,
       density: fx.density, speed: fx.speed, reactive: !!fx.reactive,
       size: fx.size * (fx.reactive ? 1 + 2 * slow.context : 1)
     };

@@ -96,7 +96,7 @@ function fakeFinalizeDeps(): { deps: FinalizeFrameworkDeps; calls: RegisterCall[
       calls.push(input);
       return {
         ok: true, connector: `dev-${input.appId}`, sessionId: "sess-1",
-        port: input.port, cwd: input.cwd ?? "", restarted: false, kind: input.kind ?? "backend", keepRunning: false,
+        port: input.port, cwd: input.cwd ?? "", restarted: false, kind: input.kind ?? "backend",
       };
     },
     listDevServerRecords: () => [],

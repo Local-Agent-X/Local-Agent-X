@@ -36,7 +36,7 @@ vi.mock("../../tools/dev-server.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../tools/dev-server.js")>()),
   registerDevServer: (i: { appId: string; port: number; cwd?: string }): RegisterResult => {
     real.registered.push(i.appId);
-    return { ok: true, connector: `dev-${i.appId}`, sessionId: "real-1", port: i.port, cwd: i.cwd ?? "", restarted: false, kind: "frontend", keepRunning: false };
+    return { ok: true, connector: `dev-${i.appId}`, sessionId: "real-1", port: i.port, cwd: i.cwd ?? "", restarted: false, kind: "frontend" };
   },
 }));
 vi.mock("../../tools/dev-server-tools.js", async (importOriginal) => ({
@@ -91,7 +91,7 @@ function fakeDeps(opts: {
       calls.register.push(input);
       return opts.registerResult ?? {
         ok: true, connector: `dev-${input.appId}`, sessionId: "sess-1",
-        port: input.port, cwd: input.cwd ?? "", restarted: false, kind: input.kind ?? "backend", keepRunning: false,
+        port: input.port, cwd: input.cwd ?? "", restarted: false, kind: input.kind ?? "backend",
       };
     },
     listDevServerRecords: () => opts.records ?? [],

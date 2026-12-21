@@ -6,8 +6,7 @@ import { jsonResponse, safeParseBody, corsHeaders } from "../server-utils.js";
 import { confineToDir } from "../security/layer/index.js";
 import { renderApp } from "../app-renderer/index.js";
 import { reloadSettings, saveSettings } from "../settings.js";
-import { readDevServerRecord, registerDevServer } from "../tools/dev-server.js";
-import { awaitDevServerCage } from "../tools/dev-server-tools.js";
+import { handleAppDevServerRoutes } from "./app-dev-servers.js";
 import { listBuiltApps } from "../app-runtime/app-list.js";
 import { deriveAppDataCapability } from "../server/app-connector-auth.js";
 import { agentAppFramingCsp, AGENT_APP_PERMISSIONS_POLICY } from "../server/app-serving-policy.js";
@@ -133,23 +132,8 @@ export const handleAppRoutes: RouteHandler = async (method, url, req, res, ctx, 
     json(200, { ok: true, id: newId, name: displayName, renamed: true }); return true;
   }
 
-  // Restart a Tier-1.5 backend dev server. Backend SOURCE edits don't take
-  // effect until the dev server restarts (it stays live 15 min, so X-ing out
-  // and reopening doesn't bounce it). registerDevServer reads the persisted
-  // command/port/cwd and does a clean kill-then-restart, rewriting the record
-  // with the fresh session — no stop+ensure race. Its new start can be refused
-  // by a Windows cage that is not ready yet, so the cage is waited for first:
-  // a refusal then leaves the running backend as it was.
-  if (method === "POST" && appPath.match(/^\/api\/apps\/[a-zA-Z0-9_-]+\/restart-backend$/)) {
-    const id = appPath.split("/")[3];
-    const rec = readDevServerRecord(id);
-    if (!rec) { json(404, { error: "This app has no backend dev server to restart." }); return true; }
-    const cage = await awaitDevServerCage();
-    if (!cage.ready) { json(503, { error: cage.reason }); return true; }
-    const r = registerDevServer({ appId: id, command: rec.command, port: rec.port, cwd: rec.cwd || undefined });
-    if (!r.ok) { json(500, { error: r.error }); return true; }
-    json(200, { ok: true, port: r.port, restarted: r.restarted }); return true;
-  }
+  // An app's dev server: list, stop, restart (app-dev-servers.ts).
+  if (await handleAppDevServerRoutes(method, appPath, json, ctx)) return true;
 
   // App lifecycle
   if (method === "PATCH" && appPath.startsWith("/api/apps/") && appPath.split("/").length === 4) {

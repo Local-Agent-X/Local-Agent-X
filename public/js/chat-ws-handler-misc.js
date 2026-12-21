@@ -9,6 +9,8 @@ function refreshChangedPanels(msg) {
   if (msg.settings.autonomyProfile && typeof showAutonomyProfile === 'function') showAutonomyProfile(msg.settings.autonomyProfile);
   // An app was allowed to talk to the user's agents, or lost that (apps-chat-grants.js).
   if (msg.settings.appChatGrants && typeof decorateAppChatGrants === 'function') decorateAppChatGrants();
+  // An app's server was stopped (another tab): the Apps page's list re-reads (apps-dev-servers.js).
+  if (msg.settings.devServers && typeof refreshAppDevServers === 'function') refreshAppDevServers();
   // A personal agent was made, changed or removed (another tab): the sidebar's
   // Agents section and the menu in its chat re-read (personal-agents.js).
   if (msg.settings.personalAgents && window.laxPersonalAgents) window.laxPersonalAgents.refresh();

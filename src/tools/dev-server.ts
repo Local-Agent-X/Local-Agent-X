@@ -11,10 +11,14 @@
  *   - registerDevServer / app_serve_backend — one call: wire the connector,
  *     start the process, persist a record. Idempotent (re-registering restarts).
  *   - ensureDevServerRunning — LAZY start-on-access. The served /apps/<id>/
- *     route calls this, so a registered backend runs ONLY while its app is
- *     actually open. Idle apps cost nothing — that's the resource-safety answer
- *     to "running many apps would melt the machine," and it survives a server
- *     restart (the in-memory process table is gone, so the next open restarts).
+ *     route (and connector traffic) calls this, so a registered server starts
+ *     the first time its app is used. An app never opened costs nothing.
+ *   - Once started it RUNS until stopped on purpose: the user's Stop (the Apps
+ *     view lists every running server), the app deleted, or LAX quitting. No
+ *     timer stops it: LAX cannot see every use of a server (a dashboard on its
+ *     own port, scripts, scheduled runs call the port directly), and a silent
+ *     stop of one in use killed its work. A backend running when LAX quit is
+ *     started again at the next boot (restoreRunningDevServers).
  *   - stopDevServer — kill the process; on app delete also forget the record +
  *     connector.
  *
@@ -45,13 +49,7 @@ import {
   deleteConnectorManifest,
   type ConnectorManifest,
 } from "../routes/connector-proxy.js";
-import {
-  noteDevServerAccess,
-  forgetDevServerAccess,
-  devServerActivity,
-  clearDevServerActivity,
-  setDevServerWake,
-} from "./dev-server-access.js";
+import { setDevServerWake } from "./dev-server-access.js";
 
 // The record store (~/.lax/dev-servers/<appId>.json) lives in the dependency-free
 // dev-server-records.ts leaf so the security layer can derive the dev-server
@@ -156,20 +154,6 @@ function livePortState(sessionId: string, port: number, dd: Required<DevServerDe
 // The port-readiness check + the app_serve_* tools that use it live in
 // dev-server-tools.ts.
 
-/** Idle auto-stop: a backend untouched for this long is killed (its record is
- *  kept, so opening the app — or any connector request — wakes it again).
- *  "Untouched" counts only what passes through LAX: the app's page and its
- *  connector. Traffic straight to the backend's port is invisible, so a backend
- *  used that way is registered with keepRunning and never idle-stopped. */
-export const DEV_SERVER_IDLE_MS = 15 * 60_000;
-/** How often the sweeper checks for idle backends. */
-const DEV_SERVER_SWEEP_MS = 2 * 60_000;
-/** At most this many dev servers run at once: starting another stops the least
- *  recently used (record kept, so reopening it wakes it). Enough to move between
- *  a couple of projects without a restart each time, few enough that a session
- *  of opening apps one after another doesn't pile up servers for 15 minutes. */
-export const MAX_RUNNING_DEV_SERVERS = 3;
-
 /** The dev connector points at the app's own localhost backend; the allow-list
  *  is broad on purpose — it's the user's own API, gated only to that one port. */
 function devConnectorManifest(port: number): ConnectorManifest {
@@ -181,7 +165,7 @@ function devConnectorManifest(port: number): ConnectorManifest {
 }
 
 export type RegisterResult =
-  | { ok: true; connector: string; sessionId: string; port: number; cwd: string; restarted: boolean; kind: DevServerKind; keepRunning: boolean }
+  | { ok: true; connector: string; sessionId: string; port: number; cwd: string; restarted: boolean; kind: DevServerKind }
   | { ok: false; error: string };
 
 /**
@@ -191,7 +175,7 @@ export type RegisterResult =
  * dev server that the /apps/<id>/ route reverse-proxies (no connector).
  */
 export function registerDevServer(
-  input: { appId: string; command: string; port: number; cwd?: string; kind?: DevServerKind; keepRunning?: boolean },
+  input: { appId: string; command: string; port: number; cwd?: string; kind?: DevServerKind },
   d: DevServerDeps = {},
 ): RegisterResult {
   const { appId, command, port } = input;
@@ -211,10 +195,6 @@ export function registerDevServer(
 
   // Restart cleanly if an earlier session for this app is still alive.
   const existing = readDevServerRecord(appId);
-  // Left out, the earlier registration's choice stands: re-registering to
-  // change the command must not quietly put a long-running backend back on
-  // the idle timer.
-  const keepRunning = input.keepRunning ?? existing?.keepRunning === true;
   const restarted = !!(existing?.sessionId && dd.isAlive(existing.sessionId));
   if (restarted && existing?.sessionId) dd.killForRespawn(existing.sessionId);
 
@@ -233,14 +213,12 @@ export function registerDevServer(
   if (kind === "frontend" && refreshOwnedViteConfig(cwd, appId)) {
     logger.info(`[dev-server] ${appId}: refreshed harness-owned vite.config to the current template`);
   }
-  makeRoomForDevServer(appId, d);
   const started = dd.start(command, cwd, frontendEnv(kind, port));
   if ("error" in started) return { ok: false, error: started.error };
 
   const sessionId = started.session.sessionId;
-  writeRecord({ appId, command, cwd, port, connector, sessionId, kind, ...(keepRunning ? { keepRunning: true } : {}) });
-  noteDevServerAccess(appId);
-  return { ok: true, connector, sessionId, port, cwd, restarted, kind, keepRunning };
+  writeRecord({ appId, command, cwd, port, connector, sessionId, kind, running: true });
+  return { ok: true, connector, sessionId, port, cwd, restarted, kind };
 }
 
 export type EnsureResult =
@@ -257,7 +235,6 @@ export function ensureDevServerRunning(appId: string, d: DevServerDeps = {}): En
   const rec = readDevServerRecord(appId);
   if (!rec) return { status: "none" };
   const dd = deps(d);
-  noteDevServerAccess(appId);
   // "Running" requires BOTH the in-memory session flag AND the port actually
   // listening. A session can be stale — marked alive but its process gone (a
   // dev server killed externally, or one whose 'exit' didn't reach us) — which
@@ -306,10 +283,9 @@ export function ensureDevServerRunning(appId: string, d: DevServerDeps = {}): En
   if ((rec.kind ?? "backend") === "frontend" && refreshOwnedViteConfig(appDir, appId)) {
     logger.info(`[dev-server] ${appId}: refreshed harness-owned vite.config to the current template`);
   }
-  makeRoomForDevServer(appId, d);
   const started = dd.start(restartCmd, rec.cwd || undefined, frontendEnv(rec.kind ?? "backend", rec.port));
   if ("error" in started) { logger.warn(`[dev-server] ${appId}: restart failed: ${started.error}`); return { status: "error", error: started.error }; }
-  const updated: DevServerRecord = { ...rec, sessionId: started.session.sessionId };
+  const updated: DevServerRecord = { ...rec, sessionId: started.session.sessionId, running: true };
   writeRecord(updated);
   logger.info(`[dev-server] ${appId}: (re)started session ${started.session.sessionId} on port ${rec.port}`);
   // Unlike the agent-facing app_serve_* tools (which block on waitForBackend),
@@ -322,100 +298,67 @@ export function ensureDevServerRunning(appId: string, d: DevServerDeps = {}): En
 }
 
 /**
- * Stop an app's backend. `forget` (used on app delete) also removes the
- * connector and the record so nothing dangles. A plain stop keeps the record so
- * the next app open can lazily restart it.
+ * Stop an app's dev server on purpose: the user's Stop, or (`forget`, on app
+ * delete and on a server that never started) also remove the connector and the
+ * record so nothing dangles. A plain stop keeps the record, marked not running:
+ * the next boot leaves it down, and opening the app starts it again.
  */
 export function stopDevServer(appId: string, d: DevServerDeps = {}, opts: { forget?: boolean } = {}): void {
   const rec = readDevServerRecord(appId);
   const dd = deps(d);
   if (rec?.sessionId && dd.isAlive(rec.sessionId)) dd.kill(rec.sessionId);
   if (opts.forget) {
-    forgetDevServerAccess(appId);
     deleteConnectorManifest(rec?.connector ?? devConnectorName(appId));
     if (existsSync(devServerRecordPath(appId))) { try { rmSync(devServerRecordPath(appId), { force: true }); } catch { /* gone */ } }
+  } else if (rec) {
+    writeRecord({ ...rec, running: undefined });
   }
 }
 
-/**
- * Stop backends untouched for longer than `idleMs`. The record is KEPT (opening
- * the app or any connector request restarts it), only the live process is
- * killed. A keepRunning backend is never stopped. Returns the appIds stopped.
- * Called by the sweeper; pure in its inputs (now + idleMs) so it's
- * unit-testable without timers.
- */
-export function stopIdleDevServers(idleMs: number, now: number, d: DevServerDeps = {}): string[] {
-  const stopped: string[] = [];
-  for (const [appId, ts] of [...devServerActivity()]) {
-    if (now - ts <= idleMs) continue;
-    if (readDevServerRecord(appId)?.keepRunning) continue;
-    stopDevServer(appId, d);          // kill process, keep record for a later wake
-    forgetDevServerAccess(appId);     // drop from the active set until reopened
-    stopped.push(appId);
-  }
-  return stopped;
+export interface RunningDevServer { appId: string; kind: DevServerKind; port: number; startedAt: number | null }
+
+/** Every dev server running now, for the Apps view's list (each with Stop).
+ *  One the user just stopped is left out at once, though its process may take
+ *  a moment to exit: its record no longer says running. */
+export function listRunningDevServers(d: DevServerDeps = {}): RunningDevServer[] {
+  const dd = deps(d);
+  return listDevServerRecords()
+    .filter((rec) => rec.running === true && !!rec.sessionId && dd.isAlive(rec.sessionId))
+    .map((rec) => ({ appId: rec.appId, kind: rec.kind ?? "backend", port: rec.port, startedAt: dd.sessionStartedAt(rec.sessionId!) }));
 }
 
 /**
- * Start every keepRunning backend that is down: after a LAX restart (nothing
- * else would, since its users never open the app through LAX), or after it
- * exited. Returns the appIds started. Called by the sweeper.
+ * At boot: start every backend that was running when LAX last quit. Only
+ * backends: a frontend dev server is used through its /apps/<id>/ page, which
+ * starts it on the first open. Returns the appIds started.
  */
-export function startKeptDevServers(d: DevServerDeps = {}): string[] {
+export function restoreRunningDevServers(d: DevServerDeps = {}): string[] {
   const started: string[] = [];
   for (const rec of listDevServerRecords()) {
-    if (rec.keepRunning && ensureDevServerRunning(rec.appId, d).status === "started") started.push(rec.appId);
+    if (!rec.running || (rec.kind ?? "backend") !== "backend") continue;
+    if (ensureDevServerRunning(rec.appId, d).status === "started") started.push(rec.appId);
   }
   return started;
 }
 
 /**
- * Before `appId`'s server starts: while MAX_RUNNING_DEV_SERVERS others that
- * LAX may stop are running, stop the one used least recently. A keepRunning
- * backend is neither stopped nor counted. Like an idle stop, the record is
- * kept and the next open of that app restarts it. Returns the appIds stopped.
- */
-export function makeRoomForDevServer(appId: string, d: DevServerDeps = {}): string[] {
-  const dd = deps(d);
-  const running = [...devServerActivity()]
-    .filter(([id]) => {
-      if (id === appId) return false;
-      const rec = readDevServerRecord(id);
-      return !!(rec?.sessionId && !rec.keepRunning && dd.isAlive(rec.sessionId));
-    })
-    .sort((a, b) => a[1] - b[1]);
-  const stopped: string[] = [];
-  while (running.length >= MAX_RUNNING_DEV_SERVERS) {
-    const [oldest] = running.shift()!;
-    stopDevServer(oldest, d);
-    forgetDevServerAccess(oldest);
-    stopped.push(oldest);
-    logger.info(`[dev-server] ${oldest}: stopped to start ${appId} (at most ${MAX_RUNNING_DEV_SERVERS} run at once; reopening it restarts it)`);
-  }
-  return stopped;
-}
-
-/**
- * Kill every running backend (records kept). Wired into LAX shutdown so dev
- * servers don't orphan past the app's own lifetime — without this, the detached
- * child processes survive LAX exit and would hold their ports on restart.
+ * Kill every running dev server, leaving each record as it is (a backend that
+ * was running is started again at the next boot). Wired into LAX shutdown so
+ * dev servers don't orphan past the app's own lifetime — without this, the
+ * detached child processes survive LAX exit and would hold their ports.
  */
 export function stopAllDevServers(d: DevServerDeps = {}): void {
-  for (const [appId] of [...devServerActivity()]) stopDevServer(appId, d);
-  clearDevServerActivity();
+  const dd = deps(d);
+  for (const rec of listDevServerRecords()) {
+    if (rec.sessionId && dd.isAlive(rec.sessionId)) dd.kill(rec.sessionId);
+  }
 }
 
-let sweeperStarted = false;
-/** Start the idle-stop sweeper (once). Called at server boot; the interval is
- *  unref'd so it never holds the process open. */
-export function startDevServerSweeper(): void {
-  if (sweeperStarted) return;
-  sweeperStarted = true;
-  const t = setInterval(() => {
-    try { stopIdleDevServers(DEV_SERVER_IDLE_MS, Date.now()); } catch { /* best-effort */ }
-    try { startKeptDevServers(); } catch { /* best-effort; the next sweep tries again */ }
-  }, DEV_SERVER_SWEEP_MS);
-  t.unref();
+let lifecycleStarted = false;
+/** Register the shutdown kill (once). Called at server boot. */
+export function startDevServerLifecycle(): void {
+  if (lifecycleStarted) return;
+  lifecycleStarted = true;
   // Kill all dev servers when LAX exits. registerShutdown only handles SIGINT,
   // but the desktop quits the server with SIGTERM — whose handler (and SIGINT's)
   // both call process.exit, so the 'exit' event is the one signal-agnostic hook
@@ -437,6 +380,6 @@ export function startDevServerSweeper(): void {
   });
 }
 
-// Connector traffic for dev-<appId> wakes a backend idle-stop took down while
-// its app was still open — see dev-server-access.ts.
+// Connector traffic for dev-<appId> starts a backend that is not running (not
+// yet started since boot, or stopped) — see dev-server-access.ts.
 setDevServerWake((appId) => { ensureDevServerRunning(appId); });

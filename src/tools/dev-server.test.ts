@@ -8,11 +8,9 @@ import {
   registerDevServer,
   ensureDevServerRunning,
   stopDevServer,
-  stopIdleDevServers,
   stopAllDevServers,
-  makeRoomForDevServer,
-  startKeptDevServers,
-  MAX_RUNNING_DEV_SERVERS,
+  listRunningDevServers,
+  restoreRunningDevServers,
   readDevServerRecord,
   devConnectorName,
   formatStartupFailure,
@@ -24,7 +22,6 @@ import { formatBoundThenDied, waitForBackend } from "./dev-server-readiness.js";
 import { SESSIONS, startSession, type ProcessSession } from "./process-session.js";
 import { parseNetstatListenerPids } from "./port-holders.js";
 import { appServeBackendTool } from "./dev-server-tools.js";
-import { clearDevServerActivity, devServerActivity } from "./dev-server-access.js";
 
 let tmpLax: string;
 let prevDataDir: string | undefined;
@@ -65,7 +62,6 @@ beforeEach(() => {
   tmpLax = mkdtempSync(join(tmpdir(), "lax-devsrv-"));
   prevDataDir = process.env.LAX_DATA_DIR;
   process.env.LAX_DATA_DIR = tmpLax;
-  clearDevServerActivity();   // the activity map is module-level — isolate tests
   _resetPortTrustForTest();   // so is the trusted-port memo, keyed by (reused) fake session ids
 });
 afterEach(() => {
@@ -380,145 +376,53 @@ describe("stopDevServer — plain stop vs forget-on-delete", () => {
   });
 });
 
-describe("idle auto-stop + shutdown cleanup (so a backend doesn't run forever)", () => {
-  it("stopIdleDevServers kills a backend past the idle window but KEEPS its record", () => {
+describe("a dev server runs until it is stopped on purpose", () => {
+  it("nothing stops one for going unused, and starting more stops none", () => {
     const { deps, sessions } = fakeDeps();
-    const reg = registerDevServer({ appId: "stale", command: "x", port: 5191, cwd: "/tmp/x" }, deps);
-    const id = reg.ok ? reg.sessionId : "";
-
-    const stopped = stopIdleDevServers(0, Date.now() + 1000, deps);  // window 0 → idle
-    expect(stopped).toContain("stale");
-    expect(sessions.get(id)).toBe(false);                  // process killed
-    expect(readDevServerRecord("stale")).not.toBeNull();   // record kept → reopening restarts it
-    expect(devServerActivity().has("stale")).toBe(false);  // dropped from the active set
+    const ids = ["a", "b", "c", "d", "e"].map((id, i) => {
+      const r = registerDevServer({ appId: id, command: "x", port: 5300 + i, cwd: "/tmp/x" }, deps);
+      return r.ok ? r.sessionId : "";
+    });
+    for (const id of ids) expect(sessions.get(id)).toBe(true);
+    expect(listRunningDevServers(deps).map((s) => s.appId).sort()).toEqual(["a", "b", "c", "d", "e"]);
   });
 
-  it("stopIdleDevServers leaves a freshly-used backend running", () => {
+  it("a started server is recorded as running, and the user's stop clears that but keeps the record", () => {
     const { deps, sessions } = fakeDeps();
-    const reg = registerDevServer({ appId: "fresh", command: "x", port: 5192, cwd: "/tmp/x" }, deps);
-    const id = reg.ok ? reg.sessionId : "";
-
-    const stopped = stopIdleDevServers(60_000, Date.now(), deps);    // used <60s ago
-    expect(stopped).not.toContain("fresh");
-    expect(sessions.get(id)).toBe(true);                   // still alive
+    registerDevServer({ appId: "sim", command: "node s.js", port: 4870, cwd: "/tmp/x" }, deps);
+    expect(readDevServerRecord("sim")?.running).toBe(true);
+    deps.kill = () => { /* a process that takes a moment to exit */ };
+    stopDevServer("sim", deps);
+    expect(readDevServerRecord("sim")?.running).toBeUndefined();
+    expect(listRunningDevServers(deps)).toEqual([]);   // left out while it is still exiting
+    for (const id of sessions.keys()) sessions.set(id, false);   // now it has exited
+    expect(ensureDevServerRunning("sim", deps).status).toBe("started");   // opening the app starts it again
+    expect(readDevServerRecord("sim")?.running).toBe(true);
   });
 
-  it("stopAllDevServers kills every running backend (LAX-shutdown path)", () => {
+  it("LAX quitting kills every server but leaves each marked running", () => {
     const { deps, sessions } = fakeDeps();
     const a = registerDevServer({ appId: "a", command: "x", port: 5193, cwd: "/tmp/x" }, deps);
     const b = registerDevServer({ appId: "b", command: "x", port: 5194, cwd: "/tmp/x" }, deps);
     stopAllDevServers(deps);
     expect(sessions.get(a.ok ? a.sessionId : "")).toBe(false);
     expect(sessions.get(b.ok ? b.sessionId : "")).toBe(false);
-    expect(devServerActivity().size).toBe(0);
-  });
-});
-
-describe("at most MAX_RUNNING_DEV_SERVERS run at once", () => {
-  afterEach(() => { vi.useRealTimers(); });
-
-  // Registers each app a second apart, so their last use is in that order.
-  function registerApart(deps: DevServerDeps, ids: string[]): Record<string, string> {
-    vi.useFakeTimers();
-    vi.setSystemTime(1_000_000);
-    const sessionOf: Record<string, string> = {};
-    ids.forEach((id, i) => {
-      vi.setSystemTime(1_000_000 + i * 1000);
-      const r = registerDevServer({ appId: id, command: "vite", port: 5300 + i, cwd: "/tmp/x" }, deps);
-      sessionOf[id] = r.ok ? r.sessionId : "";
-    });
-    return sessionOf;
-  }
-
-  it("starting a fourth stops the least recently used, and keeps its record", () => {
-    const { deps, sessions } = fakeDeps();
-    const s = registerApart(deps, ["a", "b", "c", "d"]);
-    expect(MAX_RUNNING_DEV_SERVERS).toBe(3);
-    expect(sessions.get(s.a)).toBe(false);
-    for (const id of ["b", "c", "d"]) expect(sessions.get(s[id])).toBe(true);
-    expect(readDevServerRecord("a")).not.toBeNull();
-    expect(devServerActivity().has("a")).toBe(false);
+    expect(readDevServerRecord("a")?.running).toBe(true);
+    expect(readDevServerRecord("b")?.running).toBe(true);
   });
 
-  it("an app used since it started is kept over one left alone", () => {
-    const { deps, sessions } = fakeDeps();
-    const s = registerApart(deps, ["a", "b", "c"]);
-    vi.setSystemTime(1_010_000);
-    expect(ensureDevServerRunning("a", deps).status).toBe("running");   // the user went back to a
-    vi.setSystemTime(1_011_000);
-    registerDevServer({ appId: "d", command: "vite", port: 5310, cwd: "/tmp/x" }, deps);
-    expect(sessions.get(s.a)).toBe(true);
-    expect(sessions.get(s.b)).toBe(false);
-  });
-
-  it("reopening a stopped app restarts it and stops the next least recently used", () => {
-    const { deps, sessions } = fakeDeps();
-    const s = registerApart(deps, ["a", "b", "c", "d"]);
-    vi.setSystemTime(1_020_000);
-    expect(ensureDevServerRunning("a", deps).status).toBe("started");
-    expect(sessions.get(s.b)).toBe(false);
-    for (const id of ["c", "d"]) expect(sessions.get(s[id])).toBe(true);
-  });
-
-  it("an already-running app's own server never counts against it, and a dead one makes no room", () => {
-    const { deps, sessions } = fakeDeps();
-    const s = registerApart(deps, ["a", "b", "c"]);
-    expect(makeRoomForDevServer("c", deps)).toEqual([]);
-    sessions.set(s.a, false);                                             // a crashed on its own
-    expect(makeRoomForDevServer("d", deps)).toEqual([]);
-    expect(sessions.get(s.b)).toBe(true);
-  });
-});
-
-describe("keepRunning — a backend used straight at its port is never stopped by LAX", () => {
-  afterEach(() => { vi.useRealTimers(); });
-
-  it("the idle sweep leaves a keepRunning backend running however long it went unseen", () => {
-    const { deps, sessions } = fakeDeps();
-    const kept = registerDevServer({ appId: "sim", command: "node s.js", port: 4870, cwd: "/tmp/x", keepRunning: true }, deps);
-    const idle = registerDevServer({ appId: "page", command: "node s.js", port: 4871, cwd: "/tmp/x" }, deps);
-    const stopped = stopIdleDevServers(0, Date.now() + 60 * 60_000, deps);
-    expect(stopped).toEqual(["page"]);
-    expect(sessions.get(kept.ok ? kept.sessionId : "")).toBe(true);
-    expect(sessions.get(idle.ok ? idle.sessionId : "")).toBe(false);
-  });
-
-  it("re-registering without the flag keeps the earlier choice; an explicit false clears it", () => {
-    const { deps } = fakeDeps();
-    registerDevServer({ appId: "sim", command: "a", port: 4870, cwd: "/tmp/x", keepRunning: true }, deps);
-    const again = registerDevServer({ appId: "sim", command: "b", port: 4870, cwd: "/tmp/x" }, deps);
-    expect(again.ok && again.keepRunning).toBe(true);
-    expect(readDevServerRecord("sim")?.keepRunning).toBe(true);
-    registerDevServer({ appId: "sim", command: "b", port: 4870, cwd: "/tmp/x", keepRunning: false }, deps);
-    expect(readDevServerRecord("sim")?.keepRunning).toBeUndefined();
-  });
-
-  it("is neither stopped nor counted when another app needs room", () => {
-    vi.useFakeTimers();
-    const { deps, sessions } = fakeDeps();
-    const ids: Record<string, string> = {};
-    ["kept", "a", "b", "c"].forEach((id, i) => {
-      vi.setSystemTime(1_000_000 + i * 1000);
-      const r = registerDevServer({ appId: id, command: "x", port: 5400 + i, cwd: "/tmp/x", keepRunning: id === "kept" }, deps);
-      ids[id] = r.ok ? r.sessionId : "";
-    });
-    for (const id of ["kept", "a", "b", "c"]) expect(sessions.get(ids[id])).toBe(true);
-    vi.setSystemTime(1_010_000);
-    registerDevServer({ appId: "d", command: "x", port: 5410, cwd: "/tmp/x" }, deps);
-    expect(sessions.get(ids.kept)).toBe(true);
-    expect(sessions.get(ids.a)).toBe(false);
-  });
-
-  it("the sweep starts a keepRunning backend that is down, as after a LAX restart, and no other", () => {
+  it("at boot the backends that were running start again; a stopped one and a frontend do not", () => {
     const { deps, sessions, starts } = fakeDeps();
-    const kept = registerDevServer({ appId: "sim", command: "node kept.js", port: 4870, cwd: "/tmp/x", keepRunning: true }, deps);
-    const other = registerDevServer({ appId: "page", command: "node page.js", port: 4871, cwd: "/tmp/x" }, deps);
-    sessions.set(kept.ok ? kept.sessionId : "", false);
-    sessions.set(other.ok ? other.sessionId : "", false);
-    clearDevServerActivity();                       // a restarted LAX remembers no activity
-    expect(startKeptDevServers(deps)).toEqual(["sim"]);
-    expect(starts.at(-1)).toBe("node kept.js");
-    expect(startKeptDevServers(deps)).toEqual([]);  // already up: nothing to do
+    registerDevServer({ appId: "sim", command: "node sim.js", port: 4870, cwd: "/tmp/x" }, deps);
+    registerDevServer({ appId: "off", command: "node off.js", port: 4871, cwd: "/tmp/x" }, deps);
+    registerDevServer({ appId: "spa", command: "vite", port: 4872, cwd: "/tmp/x", kind: "frontend" }, deps);
+    stopDevServer("off", deps);
+    stopAllDevServers(deps);                      // LAX quits
+    for (const id of sessions.keys()) sessions.set(id, false);
+    starts.length = 0;
+    expect(restoreRunningDevServers(deps)).toEqual(["sim"]);
+    expect(starts).toEqual(["node sim.js"]);
+    expect(restoreRunningDevServers(deps)).toEqual([]);   // already up: nothing to do
   });
 });
 

@@ -153,6 +153,10 @@ async function loadApps() {
     if (typeof decorateAppChatGrants === 'function') decorateAppChatGrants();
   } catch (e) {
     grid.innerHTML = '<p style="color:var(--muted)">Failed to load apps</p>';
+  } finally {
+    // The servers running now, each with a Stop (apps-dev-servers.js); after
+    // the cards, whose names it shows.
+    if (typeof refreshAppDevServers === 'function') refreshAppDevServers();
   }
 }
 

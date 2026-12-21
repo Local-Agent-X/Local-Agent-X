@@ -44,8 +44,8 @@ async function refreshIdeBackendButton(appId) {
 }
 
 // Restart a Tier-1.5 backend dev server. Backend SOURCE edits don't take effect
-// until the dev server bounces (it stays live ~15 min, so closing and reopening
-// the app doesn't restart it). POSTs /api/apps/<id>/restart-backend, which does
+// until the dev server bounces (it keeps running once started, so closing and
+// reopening the app doesn't restart it). POSTs /api/apps/<id>/restart-backend, which does
 // a clean kill-then-restart server-side. Shared by the app-card button
 // (apps.js) and the IDE topbar; both load as global scripts.
 async function restartBackend(id, name, btn) {

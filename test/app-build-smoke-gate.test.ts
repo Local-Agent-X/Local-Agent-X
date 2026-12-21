@@ -522,7 +522,7 @@ describe("AppBuildVerifyAdapter — framework tiers smoke the LIVE dev server", 
       {
         urlResolver: async () => null,
         finalizeDeps: {
-          registerDevServer: (input) => { registered.push({ appId: input.appId, kind: input.kind }); return { ok: true, connector: "dev-x", sessionId: "s1", port: input.port, cwd: input.cwd ?? appDir, restarted: false, kind: "frontend", keepRunning: false }; },
+          registerDevServer: (input) => { registered.push({ appId: input.appId, kind: input.kind }); return { ok: true, connector: "dev-x", sessionId: "s1", port: input.port, cwd: input.cwd ?? appDir, restarted: false, kind: "frontend" }; },
           listDevServerRecords: () => [],
           portBound: () => false,
         },

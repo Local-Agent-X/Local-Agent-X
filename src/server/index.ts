@@ -393,15 +393,20 @@ export async function startServer(config: LAXConfig) {
       .catch(e => bootLogger.warn(`[skins] seasonal check not started: ${(e as Error).message}`));
   });
 
-  // Dev-server idle sweeper — stops full-stack app backends left untouched, so
-  // they don't run indefinitely once an app is opened (registerShutdown kills
-  // any still-running on exit).
+  // App dev servers: kill them all when LAX exits, and start again the
+  // backends that were running when it last quit. Their start goes through the
+  // shell cage, which refuses until it is ready, so the restore waits for it.
   void (async () => {
     try {
-      const { startDevServerSweeper } = await import("../tools/dev-server.js");
-      startDevServerSweeper();
+      const { startDevServerLifecycle, restoreRunningDevServers } = await import("../tools/dev-server.js");
+      startDevServerLifecycle();
+      const { awaitDevServerCage } = await import("../tools/dev-server-tools.js");
+      const cage = await awaitDevServerCage();
+      if (!cage.ready) { bootLogger.warn(`[dev-server] backends that were running are not restarted: ${cage.reason} Each starts when its app is opened.`); return; }
+      const restored = restoreRunningDevServers();
+      if (restored.length > 0) bootLogger.info(`[dev-server] restarted ${restored.length} backend(s) that were running at the last quit: ${restored.join(", ")}`);
     } catch (e) {
-      bootLogger.warn(`[dev-server] sweeper start failed: ${(e as Error).message}`);
+      bootLogger.warn(`[dev-server] lifecycle start failed: ${(e as Error).message}`);
     }
   })();
 

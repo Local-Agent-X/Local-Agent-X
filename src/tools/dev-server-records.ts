@@ -36,11 +36,12 @@ export interface DevServerRecord {
   sessionId?: string;
   /** Defaults to "backend" for records written before the frontend kind. */
   kind?: DevServerKind;
-  /** Never idle-stopped or stopped to make room, and started again by the
-   *  sweep when it is down: a backend that does work of its own (scheduled
-   *  runs, long jobs, scripts or a dashboard calling its port directly), whose
-   *  use LAX cannot see. Absent means LAX stops it when its app goes unused. */
-  keepRunning?: boolean;
+  /** LAX means it to be running: set when it starts, cleared only when it is
+   *  stopped on purpose (the user's Stop, the app deleted). LAX quitting leaves
+   *  it set, so a backend that was running is started again at the next boot:
+   *  its users may never open the app through LAX (a dashboard on its own
+   *  port, scripts, a scheduled run), so nothing else would bring it back. */
+  running?: boolean;
 }
 
 export function devConnectorName(appId: string): string {
@@ -59,7 +60,7 @@ export function readDevServerRecord(appId: string): DevServerRecord | null {
   try {
     const o = JSON.parse(readFileSync(devServerRecordPath(appId), "utf8")) as Partial<DevServerRecord>;
     if (o && typeof o.command === "string" && typeof o.port === "number") {
-      return { appId, command: o.command, cwd: o.cwd ?? "", port: o.port, connector: o.connector ?? devConnectorName(appId), sessionId: o.sessionId, kind: o.kind === "frontend" ? "frontend" : "backend", ...(o.keepRunning === true ? { keepRunning: true } : {}) };
+      return { appId, command: o.command, cwd: o.cwd ?? "", port: o.port, connector: o.connector ?? devConnectorName(appId), sessionId: o.sessionId, kind: o.kind === "frontend" ? "frontend" : "backend", ...(o.running === true ? { running: true } : {}) };
     }
   } catch { /* no record */ }
   return null;

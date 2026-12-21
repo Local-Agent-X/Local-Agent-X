@@ -10,7 +10,8 @@ import { forgetAppToken } from "../../integrations/app-tokens.js";
 import { laxOAuthClient } from "../../integrations/oauth-clients.js";
 import { revokeSignIn } from "../../integrations/oauth-signin.js";
 import { getMessagingChannelDefinition, messagingChannelIds } from "../../session/channel-registry.js";
-import { DEFAULT_MAILBOX, getImapConfig, getSmtpConfig, imapConfigured, ownsEmailConfig, writeEmailCredentials } from "../../tools/email-config.js";
+import { DEFAULT_MAILBOX, SENDING_KEYS, emailSettingsForForm, getImapConfig, getSmtpConfig, imapConfigured, ownsEmailConfig, removeEmailJsonKeys, writeEmailCredentials } from "../../tools/email-config.js";
+import { describeMailLoginError } from "../../tools/email-login-help.js";
 import { isSecretRequirement } from "../../credentials/requirements.js";
 import { apiHostOf, resolveInstallValues, type InstallBody } from "./integration-install.js";
 
@@ -84,7 +85,7 @@ export async function testSmtpMailbox(
     }).verify();
     return { ok: true, transport, status: "SMTP", statusText: `authenticated as ${cfg.user} at ${cfg.host}:${cfg.port}` };
   } catch (e) {
-    return { ok: false, transport, error: `SMTP ${cfg.host}:${cfg.port} â€” ${(e as Error).message}` };
+    return { ok: false, transport, error: `SMTP ${cfg.host}:${cfg.port} — ${describeMailLoginError(cfg.host, e)}` };
   }
 }
 
@@ -170,8 +171,13 @@ function installIntegration(ctx: ServerContext, role: Role, body: InstallBody): 
   }
   // Config first: it validates before it writes, so a rejected install leaves
   // the vault â€” the sensitive half â€” untouched.
+  const readOnly = body.readOnly === true && ownsEmailConfig(config);
+  if (readOnly && resolved.values.some(({ requirement }) => requirement.name.startsWith("SMTP_"))) {
+    return { status: 400, data: { error: "A read-only mailbox takes no SMTP (sending) values" } };
+  }
   const persisted = persistNonSecretValues(config, nonSecret, vaulted.map(v => v.name), ctx.integrations);
   if (persisted) return { status: 400, data: { error: persisted.error } };
+  if (readOnly) removeEmailJsonKeys(SENDING_KEYS);
   for (const { name, value } of vaulted) {
     // `config.name` is the human-readable service label the Secrets UI shows;
     // it is metadata, not an ownership record â€” nothing reads it back.
@@ -221,7 +227,9 @@ export const handleIntegrationsRoutes: RouteHandler = async (method, url, req, r
     const id = decodeURIComponent(url.pathname.split("/").pop()!);
     const config = ctx.integrations.get(id);
     if (!config) { json(404, { error: "Integration not found" }); return true; }
-    json(200, { ...config, savedCredentials: savedCredentialNames(config, ctx.secretsStore) }); return true;
+    // Email's form shows the mailbox it would change: its non-secret settings.
+    const currentSettings = ownsEmailConfig(config) ? emailSettingsForForm() : undefined;
+    json(200, { ...config, savedCredentials: savedCredentialNames(config, ctx.secretsStore), ...(currentSettings ? { currentSettings } : {}) }); return true;
   }
   if (method === "POST" && url.pathname === "/api/integrations/install") {
     const body = await safeParseBody(req) as InstallBody | null;

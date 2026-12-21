@@ -13,7 +13,7 @@ code lines (comments and blank lines are free; tiers, not raw counts, so trivial
 *Oversized*: non-test files over 350 code lines and functions (`file#function`) over 100 of
 their own — the source-hygiene caps; each is held at its size in `.code-size-ratchet`.
 
-**Totals:** 85 top-level dirs · 85 live · 0 with no live importer · 2611 non-test source files · 49 oversized · 317 nearing the size cap.
+**Totals:** 85 top-level dirs · 85 live · 0 with no live importer · 2612 non-test source files · 49 oversized · 316 nearing the size cap.
 
 ## Live directories (by how wired-in they are)
 
@@ -21,7 +21,7 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 |---|--:|--:|:--:|--:|
 | `src/ops/` | 243 | 37 | XL | 1 |
 | `src/security/` | 209 | 72 | XL | 2 |
-| `src/tools/` | 201 | 306 | XL | 5 |
+| `src/tools/` | 201 | 307 | XL | 5 |
 | `src/session/` | 177 | 22 | L |  |
 | `src/tool-execution/` | 149 | 100 | XL | 2 |
 | `src/canonical-loop/` | 111 | 339 | XL | 6 |
@@ -634,7 +634,6 @@ job. Comments are free: never cut them to fit.
 - `src/tool-execution/arg-repair.ts#repairJson` — 60+ own code lines (cap 100)
 - `src/tool-execution/unnamed-delete-preauth.ts#preauthorizeUnnamedDeletes` — 60+ own code lines (cap 100)
 - `src/tools/app-tools/runtime.ts#appQuery.execute` — 60+ own code lines (cap 100)
-- `src/tools/email-compose-tools.ts#emailSetup.execute` — 60+ own code lines (cap 100)
 - `src/tools/email-delete-sweep.ts#movePage` — 60+ own code lines (cap 100)
 - `src/tools/email-mutate-tools.ts#emailDelete.execute` — 60+ own code lines (cap 100)
 - `src/tools/grep-context.ts#fallbackSearch` — 60+ own code lines (cap 100)

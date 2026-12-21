@@ -302,19 +302,37 @@ export function saveMailbox(mailboxId: string, label: string, values: Record<str
   return null;
 }
 
+/** The settings that let a mailbox send. A read-only setup removes them, so a
+ *  mailbox the user asked to be read-only cannot send with what an earlier
+ *  setup left behind. */
+export const SENDING_KEYS = ["SMTP_HOST", "SMTP_PORT", "SMTP_USER", "SMTP_FROM", "SMTP_PASS_SECRET"];
+
 /** email_setup's write, after the vault has approved each password for its
- *  mail host: the settings and the vault entries the passwords are read from.
- *  Pointers are accepted only here, never from Settings (see EMAIL_CONFIG_KEYS). */
-export function writeMailboxSetup(mailboxId: string, label: string, patch: Record<string, string>): void {
+ *  mail host and each login was accepted: the settings and the vault entries
+ *  the passwords are read from, less the keys in `remove`. Pointers are
+ *  accepted only here, never from Settings (see EMAIL_CONFIG_KEYS). */
+export function writeMailboxSetup(mailboxId: string, label: string, patch: Record<string, string>, remove: string[] = []): void {
   const name = label.trim().slice(0, 60);
   if (mailboxId === DEFAULT_MAILBOX) {
+    if (remove.length > 0) removeEmailJsonKeys(remove);
     writeEmailJson(name ? { ...patch, MAILBOX_LABEL: name } : patch);
     return;
   }
   if (!MAILBOX_ID.test(mailboxId)) throw new Error(`"${mailboxId}" is not a mailbox id`);
   const all = storedMailboxes();
-  all[mailboxId] = { ...all[mailboxId], ...patch, ...(name ? { label: name } : {}) };
+  const kept = { ...all[mailboxId] };
+  for (const key of remove) delete kept[key];
+  all[mailboxId] = { ...kept, ...patch, ...(name ? { label: name } : {}) };
   writeMailboxes(all);
+}
+
+/** Take keys out of the first mailbox's settings (a read-only setup's sending ones). */
+export function removeEmailJsonKeys(keys: string[]): void {
+  const p = resolve(getLaxDir(), "email.json");
+  if (!existsSync(p)) return;
+  const file = readEmailFile();
+  for (const key of keys) delete file[key];
+  writeFileSync(p, JSON.stringify(file, null, 2), { encoding: "utf-8", mode: 0o600 });
 }
 
 /** Remove an extra mailbox's settings and return the vault names its
@@ -344,6 +362,17 @@ export function getOwnEmailAddresses(): string[] {
   const out = new Set(addressesOf(DEFAULT_MAILBOX));
   for (const id of Object.keys(storedMailboxes())) for (const address of addressesOf(id)) out.add(address);
   return [...out];
+}
+
+/** The first mailbox's non-secret settings, for the Settings form to show
+ *  what it would change. Reads no secret. */
+export function emailSettingsForForm(): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const key of EMAIL_CONFIG_KEYS) {
+    const value = mailboxValue(DEFAULT_MAILBOX, key);
+    if (value) out[key] = value;
+  }
+  return out;
 }
 
 /** The From address email_send puts on outgoing mail — the email_setup /

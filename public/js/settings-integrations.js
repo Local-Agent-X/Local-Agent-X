@@ -222,6 +222,9 @@ async function loadIntegrations() {
 async function showInstallModal(id) {
   try {
     const config = await apiJson('/api/integrations/' + id);
+    // Email asks what the user decides (read and send or read only, provider,
+    // address, one password), not its nine raw values: settings-email-setup.js.
+    if (config.builtin === true && config.id === 'email' && typeof showEmailSetupModal === 'function') { showEmailSetupModal(config); return; }
     const instructions = esc(config.authInstructions || '').replace(/\n/g, '<br>');
     // One field per DECLARED credential — most services need one, some (email)
     // need several. A config that genuinely declares NOTHING (a custom

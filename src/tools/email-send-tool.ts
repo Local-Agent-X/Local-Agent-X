@@ -4,6 +4,7 @@ import type { ToolDefinition, ToolResult } from "../types.js";
 import { canonicalizeAttachmentPath } from "./http-egress-guard.js";
 import { fingerprintOf } from "./idempotency.js";
 import { smtpConfigured } from "./email-config.js";
+import { describeMailLoginError } from "./email-login-help.js";
 import { MAILBOX_PARAMETER, imapForLookup, smtpForCall } from "./email-mailbox-choice.js";
 import { addressesIn, recordSent } from "./email-sent-log.js";
 import { repeatCheckDepsFor, repeatSendReason } from "./email-repeat-check.js";
@@ -243,7 +244,7 @@ export const emailSend: ToolDefinition = {
           ...(err.clearable ? { clearable: err.clearable } : {}),
         });
       }
-      return { content: `Failed to send email: ${(err as Error).message}`, isError: true };
+      return { content: `Failed to send email: ${describeMailLoginError(cfg.host, err)}`, isError: true };
     }
   },
 };

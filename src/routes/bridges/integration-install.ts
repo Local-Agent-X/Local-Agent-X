@@ -4,7 +4,9 @@
 // ceiling; the route still owns what is written where.
 import { isRequiredRequirement, isSecretRequirement, type CredentialRequirement } from "../../credentials/requirements.js";
 
-export type InstallBody = { id: string; secretValue?: unknown; secretValues?: unknown };
+/** `readOnly`: Email's "Read only" choice. The mailbox is set up to read, and
+ *  any sending settings an earlier setup left are taken away. */
+export type InstallBody = { id: string; secretValue?: unknown; secretValues?: unknown; readOnly?: unknown };
 
 /** The host an HTTP integration's calls reach; null when it has none (email). */
 export function apiHostOf(baseUrl: string): string | null {

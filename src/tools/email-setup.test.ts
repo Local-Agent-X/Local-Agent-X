@@ -3,15 +3,23 @@
 // allow (ADR 0005): asked once in the chat before any connection, kept on a
 // yes, nothing connected or written on a no.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-const transports = vi.hoisted(() => ({ created: [] as Array<{ host: string; port: number }> }));
+const transports = vi.hoisted(() => ({ created: [] as Array<{ host: string; port: number }>, refuse: null as Error | null }));
 vi.mock("nodemailer", () => ({
   createTransport: (opts: { host: string; port: number }) => {
     transports.created.push({ host: opts.host, port: opts.port });
-    return { verify: async () => true };
+    return { verify: async () => { if (transports.refuse) throw transports.refuse; return true; } };
+  },
+}));
+const imapLogins = vi.hoisted(() => ({ made: [] as Array<{ host: string; port: number; user: string }>, refuse: null as Error | null }));
+vi.mock("./email-imap.js", () => ({
+  listFolders: async (cfg: { host: string; port: number; user: string }) => {
+    imapLogins.made.push({ host: cfg.host, port: cfg.port, user: cfg.user });
+    if (imapLogins.refuse) throw imapLogins.refuse;
+    return [];
   },
 }));
 
@@ -44,6 +52,9 @@ beforeEach(() => {
   setSecretsStoreSingleton(store);
   store.set("FASTMAIL", "app-password-0123456789", { service: "Fastmail", account: "me@fastmail.com" });
   transports.created.length = 0;
+  transports.refuse = null;
+  imapLogins.made.length = 0;
+  imapLogins.refuse = null;
   approvals.answer = true;
   approvals.asked.length = 0;
 });
@@ -100,6 +111,28 @@ describe("email_setup — the SMTP host is a destination the password must be ap
     expect(approvals.asked).toHaveLength(0);
     expect(transports.created).toHaveLength(1);
   });
+
+  // 2026-12-19 report: a setup that passed on this session's own capture kept
+  // no approval, so Settings' Test and background reads then said "not approved".
+  it("an accepted login keeps the host approved beyond this session", async () => {
+    store.set("CAPTURED_PASS", "captured-app-password-0123", { origin: "https://app.fastmail.com", createdBySession: "chat-1" });
+    const res = await setup({ smtp_secret_name: "CAPTURED_PASS", imap_host: "imap.fastmail.com", imap_secret_name: "CAPTURED_PASS" });
+    expect(res.isError).toBeFalsy();
+    expect(approvals.asked).toHaveLength(0); // passed on the session's own capture, no card
+    expect(store.isDestinationApproved("CAPTURED_PASS", "smtp://smtp.fastmail.com:465")).toBe(true);
+    expect(store.isDestinationApproved("CAPTURED_PASS", "imap://imap.fastmail.com:993")).toBe(true);
+    // Another session, or none (Settings' Test, a background job), is no longer asked.
+    expect(store.destinationDecision("CAPTURED_PASS", "imap://imap.fastmail.com:993", { sessionId: "chat-2" })).not.toBe("ask");
+  });
+
+  it("a refused login keeps nothing approved", async () => {
+    store.set("CAPTURED_PASS", "captured-app-password-0123", { origin: "https://app.fastmail.com", createdBySession: "chat-1" });
+    transports.refuse = new Error("Invalid login: 535 Username and Password not accepted.");
+    const res = await setup({ smtp_secret_name: "CAPTURED_PASS" });
+    expect(res.isError).toBe(true);
+    expect(approvals.asked).toHaveLength(0);
+    expect(store.isDestinationApproved("CAPTURED_PASS", "smtp://smtp.fastmail.com:465")).toBe(false);
+  });
 });
 
 // A background op setting up mail: nobody is watching, so the hosts the
@@ -149,5 +182,79 @@ describe("email_setup — in an unattended run", () => {
     expect(approvals.asked).toHaveLength(0);
     expect(transports.created).toEqual([]);
     expect(store.isDestinationApproved("FASTMAIL", "smtp://smtp.fastmail.com:465")).toBe(false);
+  });
+});
+
+// A mailbox is saved only once each login it asks for was accepted, and a
+// read-only one (IMAP only) is a whole mailbox (2026-12-19 report: Gmail
+// read-only could not be set up, and verify:false saved one that never logged in).
+describe("email_setup — what it saves", () => {
+  const readOnly = (args: Record<string, unknown> = {}) =>
+    emailSetup.execute({ _sessionId: "chat-1", _onEvent: () => undefined, _callContext: "local", imap_host: "imap.gmail.com", imap_user: "me@gmail.com", imap_secret_name: "FASTMAIL", ...args });
+  const saved = () => JSON.parse(readFileSync(join(dir, "email.json"), "utf-8")) as Record<string, string>;
+
+  it("sets up a read-only mailbox from the IMAP values alone, after logging in to it", async () => {
+    const res = await readOnly();
+    expect(res.isError).toBeFalsy();
+    expect(imapLogins.made).toEqual([{ host: "imap.gmail.com", port: 993, user: "me@gmail.com" }]);
+    expect(transports.created).toEqual([]);
+    expect(saved()).toMatchObject({ IMAP_HOST: "imap.gmail.com", IMAP_PORT: "993", IMAP_USER: "me@gmail.com", IMAP_PASS_SECRET: "FASTMAIL" });
+    expect(saved().SMTP_HOST).toBeUndefined();
+    expect(res.content).toContain("cannot send");
+  });
+
+  it("a read-only setup takes away the sending settings an earlier setup left", async () => {
+    writeFileSync(join(dir, "email.json"), JSON.stringify({ SMTP_HOST: "smtp.gmail.com", SMTP_USER: "me@gmail.com", SMTP_FROM: "me@gmail.com", SMTP_PORT: "587", SMTP_PASS_SECRET: "FASTMAIL", MAILBOX_LABEL: "Mine" }));
+    expect((await readOnly()).isError).toBeFalsy();
+    const file = saved();
+    for (const key of ["SMTP_HOST", "SMTP_USER", "SMTP_FROM", "SMTP_PORT", "SMTP_PASS_SECRET"]) expect(file[key]).toBeUndefined();
+    expect(file.MAILBOX_LABEL).toBe("Mine");
+  });
+
+  it("a refused login saves nothing and says what to check for Gmail", async () => {
+    imapLogins.refuse = Object.assign(new Error("Command failed"), { responseText: "[AUTHENTICATIONFAILED] Invalid credentials (Failure)", authenticationFailed: true });
+    const res = await readOnly();
+    expect(res.isError).toBe(true);
+    expect(existsSync(join(dir, "email.json"))).toBe(false);
+    expect(res.content).toContain("Nothing was saved");
+  });
+
+  it("a refused SMTP login names Gmail's three checks and the app-password page", async () => {
+    transports.refuse = new Error("Invalid login: 535-5.7.8 Username and Password not accepted.");
+    const res = await setup({ smtp_host: "smtp.gmail.com", smtp_port: 587 });
+    expect(res.isError).toBe(true);
+    expect(String(res.content)).toMatch(/16-letter app password.*same Google account.*2-Step Verification/s);
+    expect(String(res.content)).toContain("https://myaccount.google.com/apppasswords");
+    expect(existsSync(join(dir, "email.json"))).toBe(false);
+  });
+
+  it("verify: false no longer saves a mailbox that never logged in", async () => {
+    transports.refuse = new Error("Invalid login: 535 Username and Password not accepted.");
+    const res = await setup({ verify: false });
+    expect(res.isError).toBe(true);
+    expect(existsSync(join(dir, "email.json"))).toBe(false);
+  });
+
+  it("an IMAP password missing from the vault is an error, not a half-saved mailbox", async () => {
+    const res = await readOnly({ imap_secret_name: "NOT_SAVED" });
+    expect(res.isError).toBe(true);
+    expect(res.content).toContain("'NOT_SAVED' is not in the vault");
+    expect(imapLogins.made).toEqual([]);
+    expect(existsSync(join(dir, "email.json"))).toBe(false);
+  });
+
+  it("asks for a host to send or read with when given neither", async () => {
+    const res = await emailSetup.execute({ _sessionId: "chat-1", _onEvent: () => undefined, _callContext: "local" });
+    expect(res.isError).toBe(true);
+    expect(res.content).toContain("imap_host");
+  });
+
+  it("sending and reading log in to both, and save both", async () => {
+    store.approveDestination("FASTMAIL", "smtp://smtp.fastmail.com:465");
+    const res = await setup({ imap_host: "imap.fastmail.com", imap_secret_name: "FASTMAIL" });
+    expect(res.isError).toBeFalsy();
+    expect(transports.created).toHaveLength(1);
+    expect(imapLogins.made).toEqual([{ host: "imap.fastmail.com", port: 993, user: "me@fastmail.com" }]);
+    expect(saved()).toMatchObject({ SMTP_HOST: "smtp.fastmail.com", IMAP_HOST: "imap.fastmail.com", IMAP_USER: "me@fastmail.com" });
   });
 });

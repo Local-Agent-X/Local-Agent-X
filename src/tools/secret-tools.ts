@@ -31,7 +31,7 @@ export function createSecretTools(
       "Ask the user for an API key, token or website password through a secure prompt; stored encrypted, never in the chat. Use it instead of asking them to type a credential to you.",
     description:
       "Request an API key, token or website password from the user via a secure input prompt. The secret is stored encrypted and never appears in chat. " +
-      "A name that already exists is not re-prompted or replaced: the reply names that record's service and account so you can use it, or request a distinct name (e.g. GITHUB_TOKEN_<ACCOUNT>) for another account on the same platform. " +
+      "A name that already exists is not re-prompted or replaced: the reply names that record's service and account so you can use it. A wrong saved value is replaced by the user in Settings → Secrets → Update Value, never by saving it again under a new name; a distinct name (e.g. GITHUB_TOKEN_<ACCOUNT>) is for another account on the same platform. " +
       "A stored secret is bound to the destinations it may reach: its first use at a new host (http_request, connector_create, email_setup) or page (browser_fill_from_secret) asks the user once, and a yes is kept.",
     parameters: {
       type: "object",
@@ -77,7 +77,7 @@ export function createSecretTools(
         const what = [existing.service && `service: ${existing.service}`, existing.account && `account: ${existing.account}`].filter(Boolean).join(", ");
         return ok(
           `Secret "${name}" is already stored${what ? ` (${what})` : ""} and is not replaced from here. ` +
-          `Use it as {{${name}}} in http_request headers; if you need a credential for a different account on the same platform, request it under a distinct name such as ${name}_<ACCOUNT>.`
+          `Use it as {{${name}}} in http_request headers. If the saved value is wrong (a login refused it), do not request it under another name: ask the user to open Settings → Secrets → ${name} → Update Value and paste the right one there, then retry. Only a credential for a different account on the same platform gets a distinct name, such as ${name}_<ACCOUNT>.`
         );
       }
 

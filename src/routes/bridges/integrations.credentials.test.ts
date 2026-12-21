@@ -743,3 +743,41 @@ describe("setting up a built-in at the user's own address", () => {
     expect(egress.allow).not.toHaveBeenCalled();
   });
 });
+
+// Settings' "Read only" choice: the mailbox is set up to read, and the sending
+// settings an earlier setup left are taken away, so it cannot send.
+describe("a read-only email install", () => {
+  const EMAIL = {
+    ...MULTI,
+    credentials: [
+      { name: "SMTP_PASS", requiredUnless: "IMAP_PASS" },
+      { name: "IMAP_PASS", required: false },
+      { name: "SMTP_HOST", secret: false, requiredUnless: "IMAP_PASS" },
+      { name: "SMTP_USER", secret: false, requiredUnless: "IMAP_PASS" },
+      { name: "IMAP_HOST", secret: false, required: false },
+      { name: "IMAP_USER", secret: false, required: false },
+    ],
+  };
+  const values = { IMAP_PASS: "app-pass", IMAP_HOST: "imap.gmail.com", IMAP_USER: "me@gmail.com" };
+
+  it("saves the reading half and removes the sending settings", async () => {
+    writeFileSync(emailJsonPath(), JSON.stringify({ SMTP_HOST: "smtp.gmail.com", SMTP_USER: "me@gmail.com", SMTP_PASS_SECRET: "SMTP_PASS" }));
+    const { res, vault } = await request("/api/integrations/install", { id: "email", secretValues: values, readOnly: true }, EMAIL);
+    expect(res.statusCode).toBe(200);
+    expect(emailJson()).toEqual({ IMAP_HOST: "imap.gmail.com", IMAP_USER: "me@gmail.com", IMAP_PASS_SECRET: "IMAP_PASS" });
+    expect(vault.get("IMAP_PASS")).toBe("app-pass");
+  });
+
+  it("refuses sending values alongside the read-only choice, and writes nothing", async () => {
+    const { res, vault } = await request("/api/integrations/install", { id: "email", secretValues: { ...values, SMTP_HOST: "smtp.gmail.com" }, readOnly: true }, EMAIL);
+    expect(res.statusCode).toBe(400);
+    expect(existsSync(emailJsonPath())).toBe(false);
+    expect(vault.size).toBe(0);
+  });
+
+  it("an install without the choice keeps what is already there", async () => {
+    writeFileSync(emailJsonPath(), JSON.stringify({ SMTP_HOST: "smtp.gmail.com" }));
+    await request("/api/integrations/install", { id: "email", secretValues: values }, EMAIL);
+    expect(emailJson().SMTP_HOST).toBe("smtp.gmail.com");
+  });
+});

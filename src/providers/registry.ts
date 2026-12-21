@@ -231,7 +231,7 @@ export const PROVIDERS: Record<ProviderId, ProviderMeta> = {
     id: "anthropic",
     label: "Anthropic Claude",
     models: [...ANTHROPIC_MODELS],
-    defaultModel: "claude-opus-5-5",
+    defaultModel: "claude-opus-5-6",
     backgroundModel: "claude-haiku-4-5",
     // Measured 2026-12-16 replaying real voice turns: first word in 0.6-1.5 s
     // where Opus 5.5 took 3-10 s, at either effort; Haiku was no faster on
@@ -250,7 +250,7 @@ export const PROVIDERS: Record<ProviderId, ProviderMeta> = {
     id: "anthropic-api",
     label: "Anthropic API",
     models: [...ANTHROPIC_MODELS],
-    defaultModel: "claude-opus-5-5",
+    defaultModel: "claude-opus-5-6",
     backgroundModel: "claude-haiku-4-5",
     // Measured 2026-12-16 replaying real voice turns: first word in 0.6-1.5 s
     // where Opus 5.5 took 3-10 s, at either effort; Haiku was no faster on

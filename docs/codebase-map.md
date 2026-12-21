@@ -13,7 +13,7 @@ code lines (comments and blank lines are free; tiers, not raw counts, so trivial
 *Oversized*: non-test files over 350 code lines and functions (`file#function`) over 100 of
 their own — the source-hygiene caps; each is held at its size in `.code-size-ratchet`.
 
-**Totals:** 85 top-level dirs · 85 live · 0 with no live importer · 2615 non-test source files · 49 oversized · 316 nearing the size cap.
+**Totals:** 85 top-level dirs · 85 live · 0 with no live importer · 2615 non-test source files · 49 oversized · 315 nearing the size cap.
 
 ## Live directories (by how wired-in they are)
 
@@ -398,7 +398,6 @@ job. Comments are free: never cut them to fit.
 - `src/tools/process-session.ts` — 290+ code lines (cap 350)
 - `src/auto-build/finish-gates/run.ts` — 280+ code lines (cap 350)
 - `src/browser/runtime.ts` — 280+ code lines (cap 350)
-- `src/canonical-loop/adapters/openai-compat.ts` — 280+ code lines (cap 350)
 - `src/canonical-loop/chat-runner/event-pump.ts` — 280+ code lines (cap 350)
 - `src/canonical-loop/process-relay-journal.ts` — 280+ code lines (cap 350)
 - `src/canonical-loop/runtime-failover.ts` — 280+ code lines (cap 350)
@@ -534,7 +533,6 @@ job. Comments are free: never cut them to fit.
 - `src/canonical-loop/initial-prompt.ts#buildInitialUserContent` — 70+ own code lines (cap 100)
 - `src/canonical-loop/provider-adapter-factory.ts#createProviderAdapterFactory` — 70+ own code lines (cap 100)
 - `src/canonical-loop/soak-metrics.ts#recordCanonicalEvent` — 70+ own code lines (cap 100)
-- `src/canonical-loop/turn-loop/build-input.ts#buildTurnInput` — 70+ own code lines (cap 100)
 - `src/chat-ws/manager.ts#onEvent` — 70+ own code lines (cap 100)
 - `src/codex-client/stream-parse.ts#finalizeCompleted` — 70+ own code lines (cap 100)
 - `src/codex-message-convert.ts#convertMessagesToInput` — 70+ own code lines (cap 100)
@@ -599,6 +597,7 @@ job. Comments are free: never cut them to fit.
 - `src/canonical-loop/execution-worker-runtime.ts#runClaimedExecutionWorker` — 60+ own code lines (cap 100)
 - `src/canonical-loop/middlewares/host.ts#buildCanonicalLoopContext` — 60+ own code lines (cap 100)
 - `src/canonical-loop/recovery.ts#finishRecoveredOp` — 60+ own code lines (cap 100)
+- `src/canonical-loop/turn-loop/build-input.ts#buildTurnInput` — 60+ own code lines (cap 100)
 - `src/canonical-loop/turn-loop/build-verify.ts#runBuildVerifyGate` — 60+ own code lines (cap 100)
 - `src/canonical-loop/turn-loop/dispatch-tools.ts#dispatchTools` — 60+ own code lines (cap 100)
 - `src/canonical-loop/turn-loop/model-call.ts#runModelCall` — 60+ own code lines (cap 100)

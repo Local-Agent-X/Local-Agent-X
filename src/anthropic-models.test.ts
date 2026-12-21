@@ -409,9 +409,8 @@ describe("Claude Opus 5.5 wiring", () => {
     expect(classifyModel("claude-opus-5-5")).toBe("strong");
   });
 
-  it("is selectable on the anthropic provider, and is the default", () => {
+  it("is selectable on the anthropic provider", () => {
     expect(PROVIDERS.anthropic.models).toContain("claude-opus-5-5");
-    expect(PROVIDERS.anthropic.defaultModel).toBe("claude-opus-5-5");
   });
 
   it("leaves Opus 5 itself intact — it is legacy, not retired", () => {
@@ -507,6 +506,11 @@ describe("Claude Opus 5.6 and Sonnet 5.6 get their own request shape", () => {
     expect(anthropicEffortLevels(m)).toEqual(["low", "medium", "high", "xhigh", "max"]);
     expect(resolveAnthropicEffort(m, "max", true)).toBe("max");
     expect(anthropicMaxOutputTokens(m)).toBe(128_000);
+  });
+
+  it("Opus 5.6 is the default on both Claude lanes", () => {
+    expect(PROVIDERS.anthropic.defaultModel).toBe("claude-opus-5-6");
+    expect(PROVIDERS["anthropic-api"].defaultModel).toBe("claude-opus-5-6");
   });
 
   it.each(["claude-opus-5-6", "claude-sonnet-5-6"])("%s is offered on both Claude lanes with a window", (m) => {

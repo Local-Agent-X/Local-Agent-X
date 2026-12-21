@@ -153,13 +153,8 @@ export function canonicalToTransport(
     // FOLD the redirect into a trailing user row when there is one, instead of
     // pushing a second user row after it. Two reasons, both load-bearing:
     //
-    //  1. The ephemeral-awareness digest (build-input.ts) is itself a trailing
-    //     user row, so appending after it made the wire tail [user(digest),
-    //     user(REDIRECT)] while TurnInput.ephemeralTailMessages still said 1 —
-    //     the Anthropic cache breakpoint then landed ON the volatile digest,
-    //     re-writing the whole conversation at 1.25x every redirect turn and
-    //     never reading it back. Folding keeps the volatile tail exactly ONE
-    //     row, which is what the count promises.
+    //  1. The volatile tail stays exactly ONE row, which is what
+    //     TurnInput.ephemeralTailMessages promises the cache breakpoint.
     //  2. Runs of user-only rows make Codex-style transports return empty
     //     responses (see providers/sanitize.ts and collapseAdjacentUserMessages
     //     in build-input.ts) — the canonical view exists so no transport has to

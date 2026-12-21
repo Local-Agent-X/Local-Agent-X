@@ -109,7 +109,7 @@ export class CodexAdapter implements Adapter {
       model,
       systemPrompt: adapterSystemPrompt(this.opts.systemPrompt),
       messages: canonicalToTransport(input.messages, input.pendingRedirect, new Set(input.tools.map(t => t.name)), undefined,
-        replayableReasoning(input.messages, "codex", model, input.ephemeralTailMessages)),
+        replayableReasoning(input.messages, "codex", model)),
       tools: convertTools(input.tools),
       signal: this.aborter.signal,
       maxTokens: this.opts.maxTokens,

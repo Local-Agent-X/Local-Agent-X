@@ -27,7 +27,7 @@ import { opMessageRowToChatParam, readOpMessages } from "../index.js";
 import { carriedRecallRefs, withRecallCarried } from "../../agent-request/recall-carry.js";
 import type { RecalledMemory } from "../../memory/auto-search-context.js";
 import { harnessRowKind } from "../../harness-rows.js";
-import { writeLocalDigestRow } from "../turn-loop/local-digest-row.js";
+import { writeDigestRow } from "../turn-loop/digest-row.js";
 
 let seq = 0;
 const newOpId = () => `op_local_across_${Date.now()}_${seq++}`;
@@ -94,7 +94,7 @@ describe("a local chat's next message extends its last one", () => {
     // saved, so message 2's request diverged there and re-read 35k tokens.
     const op1 = newOpId();
     seedOpMessages(op1, prepared([]), "Yo", tail("d1", "[12:00:00] User: Yo"));
-    await writeLocalDigestRow(localOp(op1), 0);
+    await writeDigestRow(localOp(op1), 0);
     const request1 = await firstRequest(op1, localOp);
     expect(JSON.stringify(request1)).toContain("[SITUATIONAL CONTEXT] round 0");
 
@@ -103,7 +103,7 @@ describe("a local chat's next message extends its last one", () => {
 
     const op2 = newOpId();
     seedOpMessages(op2, prepared(session), "what's new", tail("d2", "[12:01:00] User: what's new"));
-    await writeLocalDigestRow(localOp(op2), 0);
+    await writeDigestRow(localOp(op2), 0);
     const request2 = await firstRequest(op2, localOp);
     expect(request2.length).toBeGreaterThan(request1.length);
     expect(JSON.stringify(request2.slice(0, request1.length))).toBe(JSON.stringify(request1));

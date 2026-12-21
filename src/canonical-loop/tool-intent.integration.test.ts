@@ -244,7 +244,7 @@ describe("2026-09-08 tool-intent incident — the three seams hold together on t
       expect(dispatch.mock.calls[2][0].args).toEqual({ pattern: "footer", path: INCIDENT_PATH, output_mode: "content" });
 
       // Transcript: the leak turn persisted as a tool-call row, then its result, then the real reply.
-      const rows = readOpMessages(op.id);
+      const rows = readOpMessages(op.id).filter(r => (r.content as { kind?: string }).kind !== "digest");
       expect(rows.map(r => r.role)).toEqual([
         "user", "assistant", "tool_result", "assistant", "tool_result", "assistant", "tool_result", "assistant",
       ]);
@@ -273,15 +273,15 @@ describe("2026-09-08 tool-intent incident — the three seams hold together on t
       expect(readOp(op.id)?.canonical?.state).toBe("succeeded");
 
       // Exactly one re-open: two adapter turns, the second handed the nudge as
-      // a USER message (build-input may append its ephemeral situational
-      // digest to that trailing user row, so match the head, not the whole).
+      // a USER message (a digest row may be merged into that trailing user
+      // row, so match the head, not the whole).
       expect(seen.map(s => s.turnIdx)).toEqual([0, 1]);
       const last = seen[1].messages[seen[1].messages.length - 1];
       expect(last.role).toBe("user");
       expect(text(last).startsWith(WIRE_FORMAT_NUDGE)).toBe(true);
       expect(seen[0].messages.some(m => text(m).includes("wire-format-error"))).toBe(false);
 
-      const rows = readOpMessages(op.id);
+      const rows = readOpMessages(op.id).filter(r => (r.content as { kind?: string }).kind !== "digest");
       expect(rows.map(r => `${r.turnIdx}:${r.role}`)).toEqual([
         "0:user", "0:assistant", "1:user", "1:assistant", "1:assistant",
       ]);

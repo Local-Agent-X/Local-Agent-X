@@ -1,15 +1,20 @@
 /**
- * The situational digest on a local wire: a row of the conversation, written
- * to op_messages on the rounds that carry one, instead of a per-request tail.
+ * The situational digest: a row of the conversation, written to op_messages on
+ * the rounds that carry one, on every provider.
  *
- * A local runtime caches by token prefix, and a hybrid model (qwen3.8)
- * resumes only from checkpoints near the end of the last prompt. The digest
- * used to ride after the history as a tail the adapter re-sent in place within
- * an op (openai-compat/local-wire.ts), but it was never saved: the next
- * message's history lacked the row the last request ended with, and the
- * request diverged there. Measured 2026-11-03 on qwen3.8 27B: a message after a
- * digest re-read its whole 35k-token prompt, the digest having outgrown the
- * 512-token checkpoint window.
+ * It used to be rebuilt every round and sent as the last row of that request
+ * only, so no request held the digest the one before it ended with. Two things
+ * depend on the earlier rows staying as they were sent:
+ *
+ *  - Claude's thinking. A thinking block is valid only behind the exact
+ *    conversation it was written after. With the digest gone from in front of
+ *    it, the API accepted the replayed block and silently left it out: on Opus
+ *    5.6, Sonnet 5.6 and Opus 5.5, every block of every tool step came back
+ *    `thinking_dropped / prefix_binding_mismatch` (2026-12-21, real requests).
+ *  - Prompt caches that go by token prefix. A hybrid local model (qwen3.8)
+ *    resumes only from checkpoints near the end of the last prompt, and
+ *    re-read its whole 35k-token prompt on the message after a digest
+ *    (2026-11-03).
  *
  * Saved, it is history like any other row: every later round and message
  * reads it back in place, merged with an adjacent user row exactly as this
@@ -17,24 +22,21 @@
  * each request extends the last. It is a harness row ("digest",
  * harness-rows.ts): hidden from the transcript, memory and retract.
  *
- * Cadence as before: the first round with something to say, then every
- * LOCAL_DIGEST_EVERY rounds; between them the model reads the last one.
+ * Cadence: the first round with something to say, then every DIGEST_EVERY
+ * rounds, because each one stays for good; between them the model reads the
+ * last one. The `build` lane carries none: it has its own evidence and render
+ * gates.
  */
 import type { Op } from "../../ops/types.js";
 import { appendOpMessage, readOpMessages } from "../store.js";
 import { buildSituationalAwareness } from "./situational-awareness.js";
 
-/** Rounds between digests on a local wire. */
-export const LOCAL_DIGEST_EVERY = 8;
+/** Rounds between digests. */
+export const DIGEST_EVERY = 8;
 
-/** Lanes that carry a digest at all (build-input.ts). */
-export function digestLane(op: Op): boolean {
+/** Lanes that carry a digest at all. */
+function digestLane(op: Op): boolean {
   return op.lane === "interactive" || op.lane === "agent" || op.lane === "background";
-}
-
-/** An op whose requests go to a local runtime. */
-export function onLocalWire(op: Op): boolean {
-  return op.contextPack?.routing?.preferredProvider === "local";
 }
 
 export function digestRowId(opId: string, turnIdx: number): string {
@@ -43,14 +45,14 @@ export function digestRowId(opId: string, turnIdx: number): string {
 
 /** Write this round's digest row when one is due, before the round's input
  *  is built (turn-loop.ts), so build-input reads it back as history. */
-export async function writeLocalDigestRow(op: Op, turnIdx: number): Promise<void> {
-  if (!onLocalWire(op) || !digestLane(op)) return;
+export async function writeDigestRow(op: Op, turnIdx: number): Promise<void> {
+  if (!digestLane(op)) return;
   const rows = readOpMessages(op.id);
   const prefix = `sa-${op.id}-`;
   const written = rows.filter((r) => r.messageId.startsWith(prefix)).map((r) => r.turnIdx);
   // A retried round already holds its row; otherwise wait out the cadence.
   if (written.includes(turnIdx)) return;
-  if (written.length > 0 && turnIdx - Math.max(...written) < LOCAL_DIGEST_EVERY) return;
+  if (written.length > 0 && turnIdx - Math.max(...written) < DIGEST_EVERY) return;
   const digest = await buildSituationalAwareness(op, turnIdx);
   if (!digest) return;
   appendOpMessage({

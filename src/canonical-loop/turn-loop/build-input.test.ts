@@ -27,6 +27,7 @@ vi.mock("../../context-manager/model-windows.js", async (importOriginal) => {
 vi.mock("../../context-manager/compaction.js", () => ({ summarizeOldMessages: vi.fn(async () => "SUMMARY") }));
 
 import { buildTurnInput, collapseAdjacentUserMessages } from "./build-input.js";
+import { writeDigestRow } from "./digest-row.js";
 import { compactHistory } from "./compact-history.js";
 import { lookupContextWindow, resolveContextWindow } from "../../context-manager/model-windows.js";
 import { summarizeOldMessages } from "../../context-manager/compaction.js";
@@ -94,6 +95,13 @@ describe("collapseAdjacentUserMessages", () => {
     expect((out[0].content as { text: string }).text).toBe("one\n\ntwo\n\nthree");
   });
 
+  it("keeps the harness mark when both rows are the harness's, and drops it when one is the user's", () => {
+    const row = (id: string, kind: string): CanonicalMessage => ({ messageId: id, role: "user", content: { text: id, kind } });
+    expect(collapseAdjacentUserMessages([row("n", "nudge"), row("d", "digest")])[0].content).toEqual({ text: "n\n\nd", kind: "nudge" });
+    expect(collapseAdjacentUserMessages([row("d", "digest"), row("e", "digest")])[0].content).toEqual({ text: "d\n\ne", kind: "digest" });
+    expect(collapseAdjacentUserMessages([user("q", "q"), row("d", "digest")])[0].content).toEqual({ text: "q\n\nd" });
+  });
+
   it("is a no-op on an empty history", () => {
     expect(collapseAdjacentUserMessages([])).toEqual([]);
   });
@@ -149,9 +157,15 @@ describe("buildTurnInput — situational-awareness wiring", () => {
     });
   }
 
-  it("appends the ledger-backed digest as its OWN trailing user message, leaving history untouched", async () => {
+  /** What the turn loop does each round: the digest row when due, then the read. */
+  async function round(turnIdx: number, lane = "interactive", redirect: Parameters<typeof buildTurnInput>[2] = null) {
+    await writeDigestRow(makeOp(lane), turnIdx);
+    return buildTurnInput(makeOp(lane), turnIdx, redirect);
+  }
+
+  it("reads the ledger-backed digest as its OWN trailing row, leaving history untouched and nothing volatile", async () => {
     appendAssistantReply();
-    const input = await buildTurnInput(makeOp("interactive"), 1, null);
+    const input = await round(1);
     const last = input.messages[input.messages.length - 1];
     expect(last.role).toBe("user");
     const text = (last.content as { text: string }).text;
@@ -159,26 +173,22 @@ describe("buildTurnInput — situational-awareness wiring", () => {
     expect(text).toContain("bash✗");      // the failed action from the ledger
     // The digest is its OWN row here — the real user turn is NOT rewritten.
     expect(text).not.toContain("ship it");
-    const prior = input.messages[input.messages.length - 2];
-    expect(prior.role).toBe("assistant");
+    expect(input.messages[input.messages.length - 2].role).toBe("assistant");
     expect(input.messages[0].content).toEqual({ text: "ship it" });
-    // …and the transport is told the tail is volatile so the cache breakpoint
-    // lands beneath it.
-    expect(input.ephemeralTailMessages).toBe(1);
+    expect(input.ephemeralTailMessages).toBeUndefined();
   });
 
   // F5 — when the history ALREADY ends on a user row (a fresh user turn, a
   // nudge), a bare append would hand codex/gemini `[user, user]`, which is the
   // shape this repo documents as making Codex return EMPTY responses. The
-  // digest merges into that row instead. It is still the LAST row, so it is
-  // still exactly the volatile row ephemeralTailMessages declares.
+  // digest merges into that row instead.
   it("merges into a trailing user row instead of emitting two user rows in a row", async () => {
-    const input = await buildTurnInput(makeOp("interactive"), 1, null);
+    const input = await round(1);
     expect(input.messages).toHaveLength(1);
     const text = (input.messages[0].content as { text: string }).text;
     expect(text).toContain("ship it");
     expect(text).toContain("[SITUATIONAL CONTEXT");
-    expect(input.ephemeralTailMessages).toBe(1);
+    expect(input.ephemeralTailMessages).toBeUndefined();
 
     // No transport sees a user-only run — checked on the two that break on it.
     const wire = canonicalToTransport(input.messages, input.pendingRedirect);
@@ -247,98 +257,17 @@ describe("buildTurnInput — situational-awareness wiring", () => {
     }
   });
 
-  // The local wire caches by token prefix of the whole rendered prompt, so an
-  // ephemeral row there is one the next request lacks (2026-09-22 within an
-  // op, 2026-11-03 across messages). Its digest is a history row the turn
-  // loop wrote before this read (local-digest-row.ts), so the read adds none.
-  it("adds no ephemeral digest for a local-provider op: its digest arrives as history", async () => {
-    const op = { ...makeOp("interactive"), contextPack: { routing: { preferredProvider: "local" } } } as unknown as Op;
-    const input = await buildTurnInput(op, 1, null);
+  it("adds no digest of its own: a row of one request only is gone from the next", async () => {
+    const input = await buildTurnInput(makeOp("interactive"), 1, null);
     expect(input.messages).toHaveLength(1);
     expect(input.messages[0].content).toEqual({ text: "ship it" });
     expect(input.ephemeralTailMessages).toBeUndefined();
   });
 
-  it("injects on the long autonomous lanes (agent/background) — they drift too", async () => {
-    for (const lane of ["agent", "background"] as const) {
-      const input = await buildTurnInput(makeOp(lane), 1, null);
-      const last = input.messages[input.messages.length - 1];
-      const text = (last.content as { text: string }).text;
-      expect(text, lane).toContain("[SITUATIONAL CONTEXT");
-      expect(input.ephemeralTailMessages, lane).toBe(1);
-    }
-  });
-
-  it("does NOT inject on the build lane (soak-sensitive, has its own gates)", async () => {
-    const input = await buildTurnInput(makeOp("build"), 1, null);
-    const last = input.messages[input.messages.length - 1];
-    const text = (last.content as { text: string }).text;
-    expect(text).not.toContain("[SITUATIONAL CONTEXT");
-    expect(text).toBe("ship it");
-    expect(input.ephemeralTailMessages).toBeUndefined();
-  });
-
-  // ── The load-bearing property ────────────────────────────────────────────
-  //
-  // The Anthropic message-tier prompt cache only pays when turn N's message
-  // array is a strict PREFIX of turn N+1's, up to the breakpoint. The digest
-  // is regenerated every turn, so wherever it lands it MUST land below the
-  // breakpoint — i.e. only in the ephemeral tail.
-  //
-  // Mutation check: restore prependDigestToLastUser (fold the digest into the
-  // last user row) and this test goes red — the digest's per-turn bytes then
-  // sit at an EARLY index, so turn 1's array is not a prefix of turn 2's.
-  it("keeps turn N's messages a strict prefix of turn N+1's up to the cache breakpoint", async () => {
-    // Turn 1 mid-conversation: history does NOT end on a user row, so the
-    // digest is its own trailing row and the rows above it are the cached
-    // region under test.
-    appendAssistantReply();
-    const turn1 = await buildTurnInput(makeOp("interactive"), 1, null);
-
-    // A real continuation: the assistant answered and the user replied. Both
-    // rows are persisted, so they belong to the STABLE prefix of turn 2.
-    appendOpMessage({
-      messageId: "am-1", opId, turnIdx: 1, seqInTurn: 0,
-      role: "assistant", content: { text: "on it" }, createdAt: "2026-06-06T10:01:00.000Z",
-    });
-    appendActionLedger({
-      ts: "2026-06-06T10:01:30.000Z", sessionId, opId, opType: "chat_turn",
-      turnIdx: 1, task: "deploy the site",
-      actions: [{ tool: "read", status: "ok" }], terminalReason: "done",
-    });
-    const turn2 = await buildTurnInput(makeOp("interactive"), 2, null);
-
-    // The digest genuinely CHANGED between the turns — otherwise this test
-    // would pass vacuously even with the old prepend behavior.
-    const digest1 = (turn1.messages[turn1.messages.length - 1].content as { text: string }).text;
-    const digest2 = (turn2.messages[turn2.messages.length - 1].content as { text: string }).text;
-    expect(digest2).not.toBe(digest1);
-
-    // Breakpoint index = last message minus the declared ephemeral tail.
-    const bp1 = turn1.messages.length - 1 - (turn1.ephemeralTailMessages ?? 0);
-    const bp2 = turn2.messages.length - 1 - (turn2.ephemeralTailMessages ?? 0);
-    expect(bp1).toBeGreaterThanOrEqual(0);
-    expect(bp2).toBeGreaterThan(bp1); // turn 2 genuinely grew the cached region
-
-    // Everything at or before turn 1's breakpoint must be byte-identical in
-    // turn 2 — that IS the cache-prefix property.
-    for (let i = 0; i <= bp1; i++) {
-      expect(JSON.stringify(turn2.messages[i]), `message ${i} diverged`)
-        .toBe(JSON.stringify(turn1.messages[i]));
-    }
-  });
-
-  // F4 — the classify/append ORDER is load-bearing and was untested through
-  // the real builder: classifyStepEffort walks back over the TRAILING
-  // tool_result batch (step-effort.ts), so a trailing user row makes
-  // `start === messages.length` and every mechanical continuation classifies
-  // "standard" instead — silently raising reasoning effort on exactly the
-  // steps this hint exists to cheapen. The step-effort unit tests build the
-  // input by hand and never see the digest append, so they cannot catch it.
-  //
-  // Mutation check: move the classifyStepEffort call in build-input.ts below
-  // the digest append — this test must go red.
-  it("classifies a mechanical continuation BEFORE the digest append hides the batch", async () => {
+  // The classifier walks back over the TRAILING tool_result batch
+  // (step-effort.ts), and a digest row lands after it: read as a new
+  // instruction, it raised the effort of exactly the steps the hint cheapens.
+  it("a digest after the batch does not hide a mechanical continuation", async () => {
     appendOpMessage({
       messageId: "am-mech", opId, turnIdx: 1, seqInTurn: 0,
       role: "assistant", content: { text: "", toolCalls: [{ id: "tc-1", name: "read", arguments: "{}" }] },
@@ -349,21 +278,15 @@ describe("buildTurnInput — situational-awareness wiring", () => {
       role: "tool_result", content: { toolCallId: "tc-1", result: "file body", status: "ok" },
       createdAt: "2026-06-06T10:01:01.000Z",
     });
-
-    const input = await buildTurnInput(makeOp("interactive"), 2, null);
-    // The digest DID fire on this lane (that is the whole point — the trailing
-    // user row exists), and the hint survived it.
+    const input = await round(2);
     const last = input.messages[input.messages.length - 1];
     expect((last.content as { text: string }).text).toContain("[SITUATIONAL CONTEXT");
     expect(input.stepEffortHint).toBe("mechanical");
   });
 
   // F2 — a redirect turn. The `[REDIRECT]` row is appended by the ADAPTER,
-  // below everything buildTurnInput produced (including the digest), so the
-  // marked prefix has to account for it. Before the fix the wire tail was
-  // [user(digest), user(REDIRECT)] while ephemeralTailMessages said 1, and the
-  // cache_control marker landed ON the volatile digest: every redirect turn
-  // wrote the whole conversation at 1.25x and could never read it back.
+  // below everything buildTurnInput produced, and only on this turn, so the
+  // cache marker has to sit beneath the row it lands on.
   it("keeps the cache marker off the volatile tail on a redirect turn", async () => {
     const redirect = {
       instructionId: "ri-1",
@@ -371,7 +294,7 @@ describe("buildTurnInput — situational-awareness wiring", () => {
       receivedAt: "2026-06-06T10:02:00.000Z",
     };
     appendAssistantReply(); // mid-conversation: the digest is its own row
-    const input = await buildTurnInput(makeOp("interactive"), 1, redirect);
+    const input = await round(1, "interactive", redirect);
     const wire = canonicalToTransport(input.messages, input.pendingRedirect);
 
     // One volatile row on the wire: the digest with the redirect folded in.
@@ -396,7 +319,7 @@ describe("buildTurnInput — situational-awareness wiring", () => {
   });
 
   it("still delivers the digest to the model (the re-anchoring is not silently dropped)", async () => {
-    const input = await buildTurnInput(makeOp("interactive"), 1, null);
+    const input = await round(1);
     const wire = canonicalToTransport(input.messages, undefined);
     const tail = wire[wire.length - 1];
     expect(tail.role).toBe("user");

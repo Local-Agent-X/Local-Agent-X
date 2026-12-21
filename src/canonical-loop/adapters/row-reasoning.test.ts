@@ -20,10 +20,11 @@ describe("replayableReasoning", () => {
     expect([...replayableReasoning(msgs, "codex", "gpt-6.1-sol").keys()]).toEqual(["a2", "a3"]);
   });
 
-  it("does not count the trailing per-step rows as a new user turn", () => {
-    const msgs = [user("u1"), asst("a1"), tool("t1"), user("digest")];
-    expect([...replayableReasoning(msgs, "codex", "gpt-6.1-sol", 1).keys()]).toEqual(["a1"]);
-    expect([...replayableReasoning(msgs, "codex", "gpt-6.1-sol", 0).keys()]).toEqual([]);
+  it("runs on across the situational digest, which the user did not write either", () => {
+    const digest: CanonicalMessage = { messageId: "sa", role: "user", content: { text: "[SITUATIONAL CONTEXT]", kind: "digest" } };
+    const msgs = [user("u1"), asst("a1"), tool("t1"), digest];
+    expect([...replayableReasoning(msgs, "codex", "gpt-6.1-sol").keys()]).toEqual(["a1"]);
+    expect([...replayableReasoning([...msgs, asst("a2"), tool("t2")], "codex", "gpt-6.1-sol").keys()]).toEqual(["a1", "a2"]);
   });
 
   it("runs on across a nudge the harness wrote mid-loop, but not across a user's new message", () => {

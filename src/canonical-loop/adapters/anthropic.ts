@@ -130,7 +130,7 @@ export class AnthropicAdapter implements Adapter {
     const model = this.opts.model ?? "claude-opus-4-8";
 
     const toolNames = new Set(input.tools.map(t => t.name));
-    const replay = this.replayOff ? undefined : replayableReasoning(input.messages, "anthropic", model, input.ephemeralTailMessages);
+    const replay = this.replayOff ? undefined : replayableReasoning(input.messages, "anthropic", model);
     const req: AnthropicTransportRequest = {
       model,
       systemPrompt: adapterSystemPrompt(this.opts.systemPrompt),

@@ -405,7 +405,7 @@ describe("Issue 09 — adapter integrated with canonical-loop runtime", () => {
     expect(turn).toBeTruthy();
     expect(turn!.providerState.adapterName).toBe("anthropic");
 
-    const messages = readOpMessages(op.id);
+    const messages = readOpMessages(op.id).filter(r => (r.content as { kind?: string } | null)?.kind !== "digest");
     // Turn-0 user seed precedes the assistant response.
     expect(messages).toHaveLength(2);
     expect(messages[0].role).toBe("user");

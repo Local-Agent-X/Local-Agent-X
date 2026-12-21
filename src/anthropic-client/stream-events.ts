@@ -11,11 +11,14 @@
  *
  * Thinking blocks are kept whole — the summarized text, the signature, and a
  * redacted block's opaque `data` — so the next step of the same tool loop can
- * send them back unchanged (canonical-loop/adapters/row-reasoning.ts). Checked
- * live on the subscription (Opus 5.5, Fable 5.2, Sonnet 5.5; 2026-11-13): a
- * replayed block is accepted, also after the per-step digest before it
- * changed, and a block whose signature was altered is refused (400 "Invalid
- * `signature` in `thinking` block").
+ * send them back unchanged (canonical-loop/adapters/row-reasoning.ts). A block
+ * whose signature was altered is refused (400 "Invalid `signature` in
+ * `thinking` block"). One whose earlier rows changed is accepted with a 200 and
+ * left out without a word: only the beta header
+ * `thinking-binding-controls-2026-08-01` makes `message_start` say so
+ * (`input_transformations`; checked live 2026-12-21 on Opus 5.6, Sonnet 5.6 and
+ * Opus 5.5). So accepted does not mean read, and everything in front of a block
+ * has to stay as it was sent (canonical-loop/turn-loop/digest-row.ts).
  */
 import type { StreamEvent } from "./types.js";
 import { PROVIDER_SEARCH_TOOL } from "../providers/provider-web-search.js";

@@ -1,8 +1,7 @@
 /**
  * Per-turn situational-awareness digest.
  *
- * A compact, always-present block injected into the model's view at the start
- * of every interactive turn so the agent knows what it has been doing without
+ * A compact block added to the model's view every few turns so the agent knows what it has been doing without
  * re-reading the whole conversation. Three things the replayed history does
  * NOT surface compactly:
  *
@@ -21,18 +20,8 @@
  *     back; a one-liner keeps it anchored. Skipped early when it's still
  *     visible right above.
  *
- * The digest is EPHEMERAL: built fresh each turn and APPENDED by build-input.ts
- * as its own trailing user message. It is never written to op_messages, so it
- * does not accumulate across turns and the persisted transcript / UI never
- * sees it.
- *
- * Placement is load-bearing for cost, not just for reading order. Its bytes
- * change every turn; folding it into an existing (early) user row made the
- * conversation prefix diverge mid-array every turn, which meant the Anthropic
- * message-tier cache breakpoint could never hit — the whole conversation was
- * re-written to cache each turn at 1.25x and read back never. As a trailing
- * row it sits BELOW the breakpoint (TurnInput.ephemeralTailMessages), so
- * everything above it stays byte-stable and cacheable.
+ * When it is written, and why it then stays in the conversation, is
+ * digest-row.ts. The transcript and the UI never show it.
  *
  * Capability awareness is deliberately NOT here: the adapter already ships the
  * full tool surface (TurnInput.tools) to the model every turn, so a "tools you
@@ -120,7 +109,7 @@ export async function buildSituationalAwareness(op: Op, turnIdx: number): Promis
   const constraints = pack?.task?.constraints ?? [];
   // Durable plan: the open task list lives in tasks.json, so re-injecting it
   // every turn keeps the agent's place even after compaction summarizes the
-  // turns where the plan was written. Shown on every turn, not just the restate
+  // turns where the plan was written. Shown in every digest, not just the restate
   // ones — losing your place is most likely deep in a long task. The list is
   // the one this op's own tools write (a delegated worker's, not the
   // submitting chat's: open-steps.ts stepListSessionOf).
@@ -155,9 +144,6 @@ export async function buildSituationalAwareness(op: Op, turnIdx: number): Promis
     comingUp,
     publishFollowUps,
   });
-  // Debug seam: the digest is ephemeral (injected into the prompt, never
-  // persisted), so this log is the only way to observe what the model actually
-  // received. Enable debug logging to watch it live.
   if (digest) logger.debug(`op=${op.id} turn=${turnIdx} digest:\n${digest}`);
   return digest;
 }
@@ -211,8 +197,8 @@ export function composeDigest(input: {
 
   // The system prompt says the day only (a clock there would change its bytes
   // every minute and void the cache), so without this line the agent could not
-  // tell whether a 2:30 meeting had happened yet. This digest is rebuilt every
-  // turn below the cache breakpoint, where a changing clock costs nothing.
+  // tell whether a 2:30 meeting had happened yet. This digest is a row of its
+  // own at the end of the conversation, where a new clock costs nothing.
   if (input.now) lines.push(`Local time now: ${localTimeLine(input.now, input.timeZone)}.`);
 
   // Pace only earns its line once we're past the first model turn of the
@@ -295,7 +281,7 @@ function recentActionsLine(recent: LedgerAction[]): string | null {
   if (recent.length === 0) return null;
   const parts = recent.map(a => {
     // Deliberately binary-ish: every failure flavor (error/blocked/declined/
-    // timeout) renders ✗ — this ephemeral digest line is orientation, not a
+    // timeout) renders ✗ — this digest line is orientation, not a
     // place to leak envelope taxonomy. ⊘ stays reserved for cancelled.
     const mark = a.status === "ok" ? "✓" : a.status === "cancelled" ? "⊘" : "✗";
     return `${a.tool}${mark}`;

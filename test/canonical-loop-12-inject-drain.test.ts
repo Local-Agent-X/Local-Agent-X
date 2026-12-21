@@ -279,7 +279,7 @@ describe("Issue 12 — empty queue is a clean no-op", () => {
 
     // No user rows from the drain (the adapter doesn't produce user rows
     // either — those only come from seedInitialUserMessage in real chat).
-    const userRows = readOpMessages(op.id).filter(m => m.role === "user");
+    const userRows = readOpMessages(op.id).filter(r => (r.content as { kind?: string } | null)?.kind !== "digest").filter(m => m.role === "user");
     // seedInitialUserMessage fires in the worker for canonical bootstrap;
     // it produces a single turn-0 user row from `op.task`. The drain must
     // not add any beyond that.

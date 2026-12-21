@@ -45,7 +45,7 @@ import {
   type StreamOnceResult,
 } from "./openai-compat/types.js";
 import { canonicalToChatParam } from "./openai-compat/canonical-to-chat-param.js";
-import { extendLocalWire, thinkLevelInPrompt, type LocalWireState } from "./openai-compat/local-wire.js";
+import { thinkLevelInPrompt } from "./openai-compat/local-wire.js";
 import { isLocalModelEndpoint } from "../../local-runtimes/model-endpoint.js";
 import { getLocalModel, ollamaNativeRootForChatBase } from "../../local-runtimes/cache.js";
 import { inlineToolLoads, inlinesToolLoads } from "./openai-compat/local-tool-loads.js";
@@ -121,38 +121,13 @@ export class OpenAICompatAdapter implements Adapter {
    *  within the limits of the provider this base URL is. */
   private readonly images: ImageRepair<ChatCompletionMessageParam>;
 
-  /** What this op last sent on a local wire (openai-compat/local-wire.ts). */
-  private localWire: LocalWireState | null = null;
-
   constructor(private readonly opts: OpenAICompatAdapterOptions) {
     this.images = new ImageRepair(CHAT_IMAGES, IMAGE_LIMITS[imageWireForBaseURL(opts.baseURL)]);
   }
 
-  /** The round's messages. On a local endpoint each round is a strict
-   *  extension of the last, so a runtime that cannot rewind its cache (a
-   *  hybrid model) reuses all of it; anywhere else, as built. */
   private wireMessages(input: TurnInput, model: string | undefined): ChatCompletionMessageParam[] {
     const tools = new Set(input.tools.map(t => t.name));
-    const toChat = (messages: TurnInput["messages"], redirect: TurnInput["pendingRedirect"]) =>
-      canonicalToChatParam(messages, redirect, tools, model ? modelAssistantRowShape(model) : "text-and-tool-calls", model ? modelReplaysReasoning(model) : false);
-    const tailRows = input.ephemeralTailMessages ?? 0;
-    const built = toChat(input.messages, input.pendingRedirect);
-    if (!isLocalModelEndpoint(this.opts.baseURL)) return built;
-    // The durable rows are the history without the digest row the loop
-    // appended; a redirect rides outside `messages`, so nothing is cut then.
-    const durable = toChat(input.messages.slice(0, input.messages.length - (input.pendingRedirect ? 0 : tailRows)), undefined);
-    if (!durable.every((row, i) => JSON.stringify(row) === JSON.stringify(built[i]))) {
-      this.localWire = null;
-      return built;
-    }
-    const { messages, state } = extendLocalWire(this.localWire, {
-      turnIdx: input.turnIdx,
-      durable,
-      tail: built.slice(durable.length),
-      redirect: input.pendingRedirect !== undefined,
-    });
-    this.localWire = state;
-    return messages;
+    return canonicalToChatParam(input.messages, input.pendingRedirect, tools, model ? modelAssistantRowShape(model) : "text-and-tool-calls", model ? modelReplaysReasoning(model) : false);
   }
 
   /** The round's messages and tools. On a local model whose runtime takes a

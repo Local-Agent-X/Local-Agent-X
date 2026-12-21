@@ -12,8 +12,6 @@ import { getToolsForOp, getOpBaselineTokens } from "../runtime.js";
 import { readOp } from "../../ops/op-store.js";
 import { resolveOpModel } from "../op-model.js";
 import { classifyStepEffort } from "../step-effort.js";
-import { buildSituationalAwareness } from "./situational-awareness.js";
-import { digestLane, onLocalWire } from "./local-digest-row.js";
 import { compactHistory } from "./compact-history.js";
 import { opMessageRowToChatParam } from "../chat-runner/message-convert.js";
 import { setModelView } from "../../tool-execution/model-view.js";
@@ -23,7 +21,7 @@ import { opAnthropicTransport } from "../../context-manager/resolve-transport.js
 import { isRuntimeFailoverBoundary } from "../../ops/target-identity.js";
 import { dropStrandedToolResults } from "./orphan-tool-results.js";
 import { OP_TYPE } from "../../ops/op-types.js";
-import { modelRoleOfRow } from "../../harness-rows.js";
+import { isMidLoopRow, modelRoleOfRow } from "../../harness-rows.js";
 import { supersedeScreenshots } from "./supersede-screenshots.js";
 
 export async function buildTurnInput(
@@ -149,67 +147,18 @@ export async function buildTurnInput(
   // file-mechanics tool_result batch, turn > 0) lets adapters down-shift
   // reasoning effort for this step. Absent = standard = today's behavior.
   // Classifier + kill switch (LAX_STEP_EFFORT=off) live in step-effort.ts.
-  // MUST run BEFORE the digest append below: the classifier keys off the
-  // TRAILING tool_result batch, and an ephemeral trailing user row hides it.
-  // Order is asserted by build-input.test.ts ("classifies a mechanical
-  // continuation BEFORE the digest append hides the batch"): appending first
-  // makes `start === messages.length` in step-effort.ts and every mechanical
-  // continuation silently classifies "standard".
   if (classifyStepEffort(input) === "mechanical") input.stepEffortHint = "mechanical";
 
-  // Ephemeral situational-awareness digest — goal/constraint re-anchoring +
-  // the durable open-plan, recomputed each turn and APPENDED as its own
-  // trailing user message (never persisted to op_messages, so it doesn't
-  // accumulate). Now on the long autonomous lanes too (agent/background),
-  // which drift from the goal over many turns exactly like interactive does —
-  // they were the lane most in need of re-anchoring, not least. The `build`
-  // (app-build) lane stays out: it has its own evidence/render gates and is
-  // the soak-sensitive one.
+  // The situational digest is not added here: the turn loop wrote it to
+  // op_messages before this read (digest-row.ts), so it arrived above as
+  // history. Anything appended for one request only is missing from the next,
+  // and the model's reasoning after it is then refused by the provider.
   //
-  // Why a trailing message and not a rewrite of the last user row (the old
-  // prependDigestToLastUser): the digest's bytes change EVERY turn, and the
-  // last user row sits EARLY in the array on a continuation turn. Rewriting it
-  // moved a mutation into the middle of the conversation prefix, so turn N's
-  // message array was never a prefix of turn N+1's and the Anthropic
-  // message-tier cache breakpoint could never hit — every turn re-wrote the
-  // whole conversation to cache at 1.25x and read back nothing. Appending
-  // keeps [0, len-1) byte-identical across turns; `ephemeralTailMessages`
-  // tells the transport to put the breakpoint BELOW the volatile tail.
-  //
-  // The LOCAL wire has no breakpoint — the runtime caches by token prefix of
-  // the whole rendered prompt — so there the digest is not ephemeral: the turn
-  // loop wrote it to op_messages before this read (local-digest-row.ts), and
-  // it arrived above as history.
-  let digestAppended = false;
-  if (digestLane(op) && !onLocalWire(op)) {
-    const digest = await buildSituationalAwareness(op, turnIdx);
-    if (digest) {
-      // The append runs back through collapseAdjacentUserMessages. When the
-      // history already ENDS on a user row (a fresh user turn, a nudge), a
-      // bare append hands codex/gemini a run of user-only rows — the shape
-      // this file's own comment (and providers/sanitize.ts) says makes Codex
-      // return EMPTY responses, and the canonical view exists precisely so no
-      // transport has to repair it. The merged row is still the LAST row, the
-      // one ephemeralTailMessages declares volatile, so the Anthropic
-      // breakpoint sits above it and nothing cached is lost.
-      input.messages = collapseAdjacentUserMessages([...input.messages, situationalMessage(op.id, turnIdx, digest)]);
-      digestAppended = true;
-    }
-  }
-  // The volatile trailing rows the transport must place its cache breakpoint
-  // BENEATH. Two things land there and both are regenerated per turn: the
-  // digest above, and the pendingRedirect the adapters append OUTSIDE
-  // `messages` (canonical-to-transport.ts / canonical-to-chat-param.ts). The
-  // redirect is FOLDED into a trailing user row when there is one, so the
-  // volatile tail is exactly one row in every combination:
-  //   digest only            → the digest row
-  //   redirect only          → the appended [REDIRECT] row (or the fold)
-  //   digest + redirect      → one row: the digest with the redirect folded in
-  // Counting the redirect as a second row would push the marker one row too
-  // high (harmless but wasteful); omitting it entirely put the marker ON the
-  // volatile digest on every redirect turn — the exact 1.25x-write-never-read
-  // failure this field exists to prevent.
-  if (digestAppended || pendingRedirect) input.ephemeralTailMessages = 1;
+  // The one volatile trailing row left is a pendingRedirect, which the
+  // adapters add OUTSIDE `messages` (canonical-to-transport.ts /
+  // canonical-to-chat-param.ts), folded into a trailing user row when there is
+  // one. The transport places its cache breakpoint beneath it.
+  if (pendingRedirect) input.ephemeralTailMessages = 1;
 
   return input;
 }
@@ -243,7 +192,7 @@ export function collapseAdjacentUserMessages(messages: CanonicalMessage[]): Cano
   for (const m of messages) {
     const prev = out[out.length - 1];
     if (prev && prev.role === "user" && m.role === "user" && !hasImages(prev.content) && !hasImages(m.content)) {
-      out[out.length - 1] = { ...prev, content: { text: joinUserText(prev.content, m.content) } };
+      out[out.length - 1] = { ...prev, content: { text: joinUserText(prev.content, m.content), ...mergedKind(prev.content, m.content) } };
       continue;
     }
     out.push(m);
@@ -251,14 +200,12 @@ export function collapseAdjacentUserMessages(messages: CanonicalMessage[]): Cano
   return out;
 }
 
-// The ephemeral situational-awareness row. A plain user message carrying only
-// the digest, placed LAST so everything above it is byte-identical to the
-// previous turn's array (the property the Anthropic message-tier prompt cache
-// needs). The messageId is derived, not random, so two builds of the same turn
-// are identical; it is never written to op_messages — buildTurnInput is a pure
-// read and only adapter-finalized messages are committed (see checkpoint.ts).
-function situationalMessage(opId: string, turnIdx: number, digest: string): CanonicalMessage {
-  return { messageId: `sa-${opId}-${turnIdx}`, role: "user", content: { text: digest } };
+// Two rows the harness wrote mid-loop stay one when merged: without the mark
+// the merged row reads as the user's new request, and the tool loop's
+// reasoning before it is no longer sent back (adapters/row-reasoning.ts).
+function mergedKind(a: unknown, b: unknown): { kind?: "nudge" | "digest" } {
+  if (!isMidLoopRow(a) || !isMidLoopRow(b)) return {};
+  return { kind: a.kind === b.kind ? a.kind : "nudge" };
 }
 
 function hasImages(content: unknown): boolean {

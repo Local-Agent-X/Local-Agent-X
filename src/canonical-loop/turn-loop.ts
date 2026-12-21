@@ -91,8 +91,8 @@ export async function driveTurn(
   const beforeTurnEnd = await phases.beforeTurn();
   if (beforeTurnEnd) return beforeTurnEnd;
 
-  // Last write before the read: on a local wire the digest is a history row.
-  await deps.writeLocalDigestRow(op, turnIdx);
+  // Last write before the read: the digest is a history row (turn-loop/digest-row.ts).
+  await deps.writeDigestRow(op, turnIdx);
   const input = await deps.buildTurnInput(op, turnIdx, pendingRedirect);
 
   const gpuReady = await resumeOpModelLocks(op, opts.gpuWaitSignal);

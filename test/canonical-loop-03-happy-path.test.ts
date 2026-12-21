@@ -158,7 +158,7 @@ describe("Issue 03 — single-turn happy path (PRD #1)", () => {
     const t0 = readOpTurn(op.id, 0);
     expect(t0?.terminalReason).toBe("done");
     expect(t0?.providerState.adapterName).toBe("fake");
-    const msgs = readOpMessages(op.id);
+    const msgs = readOpMessages(op.id).filter(r => (r.content as { kind?: string } | null)?.kind !== "digest"); // the situational digest is a harness row
     expect(msgs).toHaveLength(2);
     expect(msgs[0].role).toBe("user");
     expect(msgs[1].role).toBe("assistant");
@@ -422,7 +422,7 @@ describe("Issue 03 — canonical-routed op seeds the initial user message", () =
     const seededAgain = seedInitialUserMessage(readOp(op.id)!);
     expect(seededAgain).toBe(false);
 
-    const userRows = readOpMessages(op.id).filter(m => m.role === "user");
+    const userRows = readOpMessages(op.id).filter(r => (r.content as { kind?: string } | null)?.kind !== "digest").filter(m => m.role === "user");
     expect(userRows).toHaveLength(1);
   });
 

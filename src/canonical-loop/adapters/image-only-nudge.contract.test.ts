@@ -27,6 +27,7 @@ import type { TransportMessage } from "./anthropic.js";
 import type { AnthropicContent, AnthropicMessage } from "../../anthropic-client/types.js";
 import { appendOpMessage } from "../store.js";
 import { buildTurnInput } from "../turn-loop/build-input.js";
+import { writeDigestRow } from "../turn-loop/digest-row.js";
 import { appendNudgeAsUserMessage } from "../turn-loop/nudges.js";
 import { canonicalToTransport } from "./canonical-to-transport.js";
 import { imagesToOpenAIParts } from "./images-to-openai-parts.js";
@@ -65,7 +66,7 @@ let opSeq = 0;
 let opId = "";
 beforeEach(() => { opId = `op_c19_contract_${opSeq++}`; });
 
-// Interactive chat_turn op — the lane build-input.ts appends the digest on.
+// Interactive chat_turn op — a lane that carries the digest.
 function op(): Op {
 	return { id: opId, type: "chat_turn", task: "look at this", lane: "interactive" } as unknown as Op;
 }
@@ -102,6 +103,7 @@ function toChatParam(m: TransportMessage): ChatCompletionMessageParam {
 
 // buildTurnInput → canonicalToTransport → ChatCompletion params, from disk.
 async function pipeline(turnIdx: number): Promise<{ transport: TransportMessage[]; params: ChatCompletionMessageParam[] }> {
+	await writeDigestRow(op(), turnIdx);
 	const input = await buildTurnInput(op(), turnIdx, null);
 	const transport = canonicalToTransport(input.messages, input.pendingRedirect);
 	return { transport, params: transport.map(toChatParam) };
@@ -191,11 +193,8 @@ describe("A. image-only user row + middleware nudge → Anthropic Messages wire"
 		const { transport, params } = await pipeline(1);
 		// Premise: the image row's text is EMPTY — exactly the
 		// `{type:"text",text:""}` that reached the API pre-fix. The digest lands
-		// on the trailing user row: the nudge is persisted history and the digest
-		// is the ephemeral tail, but they SHARE a row, because two user rows in a
-		// row is the shape codex/gemini return empty responses on (F5). The row
-		// is still the last one, so it is still the volatile tail the cache
-		// breakpoint sits beneath.
+		// on the trailing user row: it and the nudge SHARE a row, because two user
+		// rows in a row is the shape codex/gemini return empty responses on (F5).
 		expect(transport.map(m => m.role)).toEqual(["user", "assistant", "user"]);
 		expect(transport[0].content).toBe("");
 		expect(transport[2].content).toContain(NUDGE);
@@ -223,7 +222,7 @@ describe("B. the same two histories → Codex Responses input", () => {
 		const items = codexItems((await pipeline(1)).params);
 		assertCodexWellFormed(items);
 		const users = items.filter(i => i.type === "message" && i.role === "user");
-		expect(users).toHaveLength(2); // image row + the ephemeral digest row
+		expect(users).toHaveLength(2); // image row + the digest row
 		expect(users[0].content!.map(p => p.type)).toEqual(["input_image", "input_text"]);
 		expect(users[0].content![0]).toEqual({ type: "input_image", image_url: PNG_DATA_URL, detail: "auto" });
 		expect(users[1].content![0].text).toContain(DIGEST_OPEN);
@@ -303,7 +302,7 @@ describe("C. unreadable upload (C21) → a non-empty note, never an image block,
 		seedImageOnlyUser(MISSING_PATH);
 		const wire = convertMessages((await pipeline(1)).params);
 		assertAnthropicWellFormed(wire);
-		expect(wire).toHaveLength(2); // image row + the ephemeral digest row
+		expect(wire).toHaveLength(2); // image row + the digest row
 		const blocks = blocksOf(wire[0]);
 		expect(blocks.filter(b => b.type === "image")).toHaveLength(0);
 		const notes = textBlocks(wire[0]).filter(b => b.text.includes("could not be read"));

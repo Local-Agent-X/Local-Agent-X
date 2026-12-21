@@ -37,10 +37,10 @@ export function spokenUserRow(
 }
 
 /**
- * The rows a spoken turn on a local wire read after the user's message that
+ * The rows a spoken turn read after the user's message that
  * the next request must replay in place: the recall row the op was seeded with
  * (agent-runner/prompt.ts splitForChatThread) and the situational digest the
- * loop wrote (turn-loop/local-digest-row.ts). Saved with the turn as chat
+ * loop wrote (turn-loop/digest-row.ts). Saved with the turn as chat
  * saves them, so the next spoken or typed message extends this one and a
  * local runtime re-reads only what is new. `turnMessages` is the run's
  * AgentTurn.messages: [system, ...history, user, ...rows the op added].

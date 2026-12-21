@@ -103,10 +103,10 @@ export interface StreamOptions {
    *  withSystemTail). For a caller whose every turn is a new request with a new
    *  tail (voice). Needs a valid systemStablePrefixLen; ignored without one. */
   systemTailInMessages?: boolean;
-  /** How many messages at the END of `messages` are EPHEMERAL — regenerated
-   *  every turn, so byte-different next turn even when the conversation is
-   *  otherwise unchanged (the canonical loop's situational-awareness digest is
-   *  the one such row today). The cacheConversation breakpoint is placed on
+  /** How many messages at the END of `messages` are EPHEMERAL — sent on this
+   *  turn only, so byte-different next turn even when the conversation is
+   *  otherwise unchanged (the canonical loop's redirect row is the one such
+   *  row today). The cacheConversation breakpoint is placed on
    *  `messages[len - 1 - ephemeralTailMessages]` instead of the last message,
    *  so the cached prefix contains only bytes that will recur verbatim. Absent
    *  or 0 → the breakpoint stays on the last message (prior behavior). Ignored

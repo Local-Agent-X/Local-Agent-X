@@ -53,6 +53,17 @@ export function modelRoleOfRow<R extends string>(role: R, content: unknown): R |
   return role === "user" && kind === "cutoff" ? "assistant" : role;
 }
 
+/**
+ * True for the content of an op row the harness wrote while a request was
+ * being worked on: a nudge (turn-loop/nudges.ts) or the situational digest
+ * (turn-loop/digest-row.ts). It wears the user's role, but the request it sits
+ * in runs on across it.
+ */
+export function isMidLoopRow(content: unknown): content is { kind: "nudge" | "digest" } {
+  const kind = content && typeof content === "object" ? (content as { kind?: unknown }).kind : undefined;
+  return kind === "nudge" || kind === "digest";
+}
+
 type Tagged = ChatCompletionMessageParam & { _harness?: HarnessRowKind };
 
 export function markHarnessRow<T extends ChatCompletionMessageParam>(row: T, kind: HarnessRowKind): T {

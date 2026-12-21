@@ -86,7 +86,7 @@ export class GeminiNativeAdapter implements Adapter {
       apiKey: this.opts.apiKey,
       systemPrompt: adapterSystemPrompt(this.opts.systemPrompt),
       messages: canonicalToTransport(input.messages, input.pendingRedirect, new Set(input.tools.map(t => t.name)), undefined,
-        replayableReasoning(input.messages, "gemini", this.opts.model, input.ephemeralTailMessages)),
+        replayableReasoning(input.messages, "gemini", this.opts.model)),
       tools: input.tools.map(t => ({ name: t.name, description: t.description ?? "", parameters: (t.inputSchema as Record<string, unknown>) ?? {} })),
       signal: this.aborter.signal,
       temperature: this.opts.temperature,

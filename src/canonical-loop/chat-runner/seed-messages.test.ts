@@ -19,6 +19,7 @@ import {
   REVIVED_HISTORY_IMAGE_MAX_BYTES,
 } from "./seed-messages.js";
 import { buildTurnInput } from "../turn-loop/build-input.js";
+import { writeDigestRow } from "../turn-loop/digest-row.js";
 import { canonicalToTransport } from "../adapters/canonical-to-transport.js";
 import { canonicalToChatParam } from "../adapters/openai-compat/canonical-to-chat-param.js";
 import { imagesToOpenAIParts } from "../adapters/images-to-openai-parts.js";
@@ -61,6 +62,7 @@ function photoRow(name: string): ChatCompletionMessageParam {
 }
 
 async function pipeline(): Promise<TransportMessage[]> {
+  await writeDigestRow(op(), 1);
   const input = await buildTurnInput(op(), 1, null);
   return canonicalToTransport(input.messages, input.pendingRedirect);
 }
@@ -82,10 +84,9 @@ describe("seedOpMessages — caption-less photo rows in seeded history", () => {
       "what did I show you earlier?",
     );
     const transport = await pipeline();
-    // The trailing user row carries the live question AND the ephemeral
-    // situational-awareness digest build-input.ts folds into it (a second user
-    // row would be a user-only run, which codex/gemini answer empty on). It is
-    // still the last row, i.e. the volatile tail below the cache breakpoint.
+    // The trailing user row carries the live question AND the situational
+    // digest build-input.ts merges into it (a second user
+    // row would be a user-only run, which codex/gemini answer empty on).
     expect(transport.map(m => m.role)).toEqual(["user", "assistant", "user"]);
     // filePath revived via mapUploadsRef — the same single-source mapping the
     // file tools and the security gate resolve "/uploads/<f>" with.
@@ -118,10 +119,9 @@ describe("seedOpMessages — caption-less photo rows in seeded history", () => {
       "so what was on it?",
     );
     const transport = await pipeline();
-    // The trailing user row carries the live question AND the ephemeral
-    // situational-awareness digest build-input.ts folds into it (a second user
-    // row would be a user-only run, which codex/gemini answer empty on). It is
-    // still the last row, i.e. the volatile tail below the cache breakpoint.
+    // The trailing user row carries the live question AND the situational
+    // digest build-input.ts merges into it (a second user
+    // row would be a user-only run, which codex/gemini answer empty on).
     expect(transport.map(m => m.role)).toEqual(["user", "assistant", "user"]);
 
     const NOTE = `[Attachment ${GONE_NAME} could not be read (ENOENT)]`;
@@ -198,10 +198,9 @@ describe("seedOpMessages — caption-less photo rows in seeded history", () => {
       "and?",
     );
     const transport = await pipeline();
-    // The trailing user row carries the live question AND the ephemeral
-    // situational-awareness digest build-input.ts folds into it (a second user
-    // row would be a user-only run, which codex/gemini answer empty on). It is
-    // still the last row, i.e. the volatile tail below the cache breakpoint.
+    // The trailing user row carries the live question AND the situational
+    // digest build-input.ts merges into it (a second user
+    // row would be a user-only run, which codex/gemini answer empty on).
     expect(transport.map(m => m.role)).toEqual(["user", "assistant", "user"]);
     expect(transport[0].images).toBeUndefined();
     expect(transport[0].content).toBe(`[Image ${big} omitted from history: too large to resend]`);

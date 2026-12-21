@@ -9,6 +9,7 @@
 // Kill switch: LAX_STEP_EFFORT=off → every step classifies "standard".
 
 import type { TurnInput } from "./adapter-contract.js";
+import { isMidLoopRow } from "../harness-rows.js";
 import { toolsWhere } from "../tool-registry.js";
 import {
   capEffort,
@@ -62,6 +63,10 @@ export function variesEffortPerStep(endpoint: "local" | "cloud"): boolean {
   return endpoint === "local";
 }
 
+function isDigest(m: TurnInput["messages"][number]): boolean {
+  return m.role === "user" && isMidLoopRow(m.content) && m.content.kind === "digest";
+}
+
 /**
  * Classify a step as mechanical iff:
  *   - no pendingRedirect (a redirect is a NEW USER INSTRUCTION the adapters
@@ -92,16 +97,20 @@ export function classifyStepEffort(
 
   // Trailing tool_result batch — walk back from the end.
   const messages = input.messages;
-  let start = messages.length;
+  let end = messages.length;
+  // The situational digest (turn-loop/digest-row.ts) lands after the batch and
+  // asks for nothing, so it does not make the step a new one.
+  while (end > 0 && isDigest(messages[end - 1])) end--;
+  let start = end;
   while (start > 0 && messages[start - 1].role === "tool_result") start--;
-  if (start === messages.length) return "standard"; // no trailing batch
+  if (start === end) return "standard"; // no trailing batch
   if (start === 0) return "standard"; // no preceding assistant row
 
   const prev = messages[start - 1];
   if (prev.role !== "assistant") return "standard";
   const nameById = toolNamesById(prev.content);
 
-  for (let i = start; i < messages.length; i++) {
+  for (let i = start; i < end; i++) {
     const c = messages[i].content as
       | { toolCallId?: unknown; status?: unknown }
       | null

@@ -73,13 +73,12 @@ export interface TurnInput {
    */
   viewCompacted?: boolean;
   /**
-   * How many messages at the TAIL of `messages` are ephemeral — rebuilt from
-   * scratch every turn, never persisted, and therefore byte-different on the
-   * next turn even when the conversation itself is unchanged. Today that is
-   * the situational-awareness digest (0 or 1; see build-input.ts).
+   * How many rows at the TAIL of the request the adapter builds are sent on
+   * this turn only, and are therefore gone from the next one. Today that is
+   * the pendingRedirect row (0 or 1; see build-input.ts).
    *
    * Adapters whose provider supports a conversation-prefix cache breakpoint
-   * must place it BELOW this tail — on `messages[len - 1 - ephemeralTail]` —
+   * must place it BELOW this tail
    * otherwise the cached block contains volatile bytes, the prefix diverges
    * every turn, and the whole conversation is re-written to cache (1.25x) and
    * never read back (0.1x). Additive v1 metadata: ABSENT / 0 means "the last

@@ -62,8 +62,8 @@ export interface AnthropicTransportRequest {
    *  prompt's per-turn tail goes at the end of the conversation, so the history
    *  before it is read from cache across turns. */
   systemTailInMessages?: boolean;
-  /** Number of trailing `messages` entries that are rebuilt every turn and are
-   *  therefore NOT byte-stable (the situational-awareness digest; 0 or 1). The
+  /** Number of trailing `messages` entries that are sent on this turn only and are
+   *  therefore NOT byte-stable (a redirect; 0 or 1). The
    *  cacheConversation breakpoint moves below them. Per-TURN — sourced from
    *  TurnInput.ephemeralTailMessages, not from the adapter's static options. */
   ephemeralTailMessages?: number;

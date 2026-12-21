@@ -2,9 +2,9 @@
  * Claude's thinking blocks: kept whole from the stream, stored on the
  * assistant row, sent back first in that message on the next step, and, if
  * the API ever refuses them, the step is sent again once without them.
- * Checked live (Opus 5.5, Fable 5.2, Sonnet 5.5; 2026-11-13): replay is
- * accepted, also after the digest before it changed; an altered signature
- * is refused with a 400.
+ * An altered signature is refused with a 400. A block whose earlier rows
+ * changed is accepted and silently not read, which no reply here can show;
+ * turn-loop/append-only-history.test.ts holds the rows still instead.
  */
 import { describe, expect, it } from "vitest";
 import { newSseState, sseEvents } from "../../anthropic-client/stream-events.js";

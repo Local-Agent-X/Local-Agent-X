@@ -88,9 +88,8 @@ export function withSystemTail(messages: AnthropicMessage[], tail: string): Anth
 // becomes a single text block (cache_control only exists on block form).
 // No-op when the flag is off or the conversation is empty.
 //
-// `ephemeralTail` (default 0) is how many trailing messages the caller
-// regenerates every turn — the canonical loop's situational-awareness digest
-// is one such row. Marking the true last message there caches VOLATILE bytes:
+// `ephemeralTail` (default 0) is how many trailing messages the caller sends
+// on this turn only — a redirect, or the system prompt's per-turn tail. Marking the true last message there caches VOLATILE bytes:
 // the prefix diverges at that block every turn, nothing can be read back, and
 // the entire conversation is re-written to cache each turn at 1.25x for
 // nothing (measured: 4.85M written / 4.39M read on a 76-turn chat, with

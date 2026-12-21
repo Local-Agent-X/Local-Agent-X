@@ -18,6 +18,7 @@
  * payload to another; `replayableReasoning` checks the origin regardless.
  */
 import type { CanonicalMessage } from "../contract-types.js";
+import { isMidLoopRow } from "../../harness-rows.js";
 
 export type ReasoningProvider = "anthropic" | "codex" | "gemini";
 
@@ -52,9 +53,8 @@ export function reasoningPayload(provider: ReasoningProvider, model: string, dat
 
 /**
  * The assistant rows whose reasoning goes back to the model, by messageId:
- * rows of the current tool loop (after the last user row the model was
- * answering, not counting the trailing per-step rows the loop rebuilds every
- * step) whose payload came from this provider and this model. Earlier turns'
+ * rows of the current tool loop (toolLoopStart) whose payload came from this
+ * provider and this model. Earlier turns'
  * reasoning is not replayed: providers ignore or strip it, and it would be
  * paid for on every step.
  *
@@ -71,14 +71,10 @@ export function replayableReasoning(
   messages: readonly CanonicalMessage[],
   provider: ReasoningProvider,
   model: string,
-  ephemeralTailMessages = 0,
 ): Map<string, unknown> {
   const out = new Map<string, unknown>();
   if (process.env.LAX_REASONING_REPLAY === "0") return out;
-  const settled = messages.length - Math.max(0, ephemeralTailMessages);
-  let loopStart = 0;
-  for (let i = 0; i < settled; i++) if (messages[i].role === "user" && !isHarnessNudge(messages[i])) loopStart = i + 1;
-  for (let i = loopStart; i < settled; i++) {
+  for (let i = toolLoopStart(messages); i < messages.length; i++) {
     const m = messages[i];
     if (m.role !== "assistant") continue;
     const p = payloadOf(m);
@@ -90,17 +86,18 @@ export function replayableReasoning(
 }
 
 /**
- * A user row the harness wrote mid-loop (turn-loop/nudges.ts marks it
- * `content.kind: "nudge"`: keep-user-posted, external-change-diff, the gates).
- * It is not the user starting a new request, so the loop's reasoning runs on
- * across it. Counted as a loop start, every nudge threw away the reasoning of
- * the steps before it and changed those rows, so the prompt cache missed from
- * there on (2026-12-19, a gpt-6.2-sol trace: the row replayed at step 26 went
- * out bare at step 27, after "The user has not heard from you").
+ * Where the current tool loop starts: after the last row the user wrote. A row
+ * the harness wrote mid-loop (a nudge, the situational digest) is not the user
+ * starting a new request, so the loop's reasoning runs on across it. Counted
+ * as a loop start, every nudge threw away the reasoning of the steps before it
+ * and changed those rows, so the prompt cache missed from there on
+ * (2026-12-19, a gpt-6.2-sol trace: the row replayed at step 26 went out bare
+ * at step 27, after "The user has not heard from you").
  */
-function isHarnessNudge(m: CanonicalMessage): boolean {
-  const c = m.content as { kind?: unknown } | null | undefined;
-  return !!c && typeof c === "object" && c.kind === "nudge";
+export function toolLoopStart(messages: readonly CanonicalMessage[]): number {
+  let start = 0;
+  messages.forEach((m, i) => { if (m.role === "user" && !isMidLoopRow(m.content)) start = i + 1; });
+  return start;
 }
 
 function payloadOf(m: CanonicalMessage): ReasoningPayload | null {

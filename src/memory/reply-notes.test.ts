@@ -13,7 +13,7 @@ beforeEach(() => { dir = mkdtempSync(join(tmpdir(), "lax-reply-notes-")); });
 afterEach(() => rmSync(dir, { recursive: true, force: true }));
 
 const note = (over: Partial<ReplyNote> = {}): ReplyNote => ({
-  id: "figures-1", kind: "figures", at: 2_000, status: "checking", text: "Checking the figures in report.html against their sources…", updatedAt: 2_000, ...over,
+  id: "figures-1", kind: "figures", at: 2_000, status: "corrected", text: "Corrected 2 figures in report.html after this answer to match their sources.", updatedAt: 2_000, ...over,
 });
 
 describe("saving a reply's notes", () => {
@@ -53,15 +53,23 @@ describe("joining notes onto replies", () => {
     expect((out[1] as { _notices?: unknown[] })._notices).toBeUndefined();
   });
 
+  // Saved before only corrections and mismatches were shown (2026-12-21).
+  it("a saved note the user is not shown joins no reply", () => {
+    for (const status of ["checking", "correcting", "confirmed", "unchecked", "held"] as const) {
+      const out = attachReplyNotes(messages, [note({ status })]);
+      expect(out.some((m) => (m as { _notices?: unknown[] })._notices)).toBe(false);
+    }
+  });
+
   it("with no reply times, it joins the last reply", () => {
     const out = attachReplyNotes([{ role: "user" }, { role: "assistant" }], [note()]);
     expect((out[1] as { _notices?: unknown[] })._notices).toHaveLength(1);
   });
 
   it("a loaded chat carries its saved notes on the right reply", () => {
-    upsertReplyNote(dir, "chat-1", note({ at: 2_000, status: "confirmed", text: "Checked the figures against their sources: they match." }));
+    upsertReplyNote(dir, "chat-1", note({ at: 2_000, status: "mismatch", text: "1 figure doesn't match their sources and couldn't be corrected automatically. Ask me to go through them." }));
     const session = { id: "chat-1", messages, createdAt: 0, updatedAt: 0 } as never;
     const loaded = withReplyNotes(session, dir) as { messages: Array<{ _notices?: Array<{ status: string }> }> };
-    expect(loaded.messages[1]._notices?.[0].status).toBe("confirmed");
+    expect(loaded.messages[1]._notices?.[0].status).toBe("mismatch");
   });
 });

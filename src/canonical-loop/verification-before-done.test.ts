@@ -167,15 +167,17 @@ describe("a turn that built a deck from outside figures", () => {
     const turn = op("chat_turn", sessionId);
     const { current, delta } = changedDeliverables(sessionId, [deck]);
     expect(await checkBeforeDone(sessionId, turn, current, delta, { timeoutMs: 30 })).toBe("timed-out");
-    figureCheckUpdate(sessionId, "confirmed");
-    expect(readReplyNotes(join(laxDir, "sessions"), sessionId)[0].status).toBe("confirmed");
+    figureCheckUpdate(sessionId, "corrected", 1);
+    expect(readReplyNotes(join(laxDir, "sessions"), sessionId)[0].status).toBe("corrected");
   });
 
   it("finishes at once, saying the figures were not checked, when no verifier can start", async () => {
-    const { sessionId } = deckSession();
+    const { sessionId, deck } = deckSession();
     _setVerificationSubmitterForTests(async () => false);
     expect(await checkFiguresBeforeDone(op("chat_turn", sessionId))).toBe("not-submitted");
-    expect(readReplyNotes(join(laxDir, "sessions"), sessionId)[0].status).toBe("unchecked");
+    // Recorded for the send guard; not put on the reply (replyNoteShown).
+    expect(figureCheckOf(deck)).toBe("unchecked");
+    expect(readReplyNotes(join(laxDir, "sessions"), sessionId)).toEqual([]);
   });
 
   it("a stopped turn stops waiting", async () => {

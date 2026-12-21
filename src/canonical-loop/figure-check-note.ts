@@ -1,7 +1,10 @@
 /**
  * What the user sees of the figures check: one note on the reply whose
- * deliverables it checks, updated in place as the check runs, and saved
- * beside the chat (memory/reply-notes.ts) so it is still there after a reload.
+ * deliverables it checks, saved beside the chat (memory/reply-notes.ts) so it
+ * is still there after a reload. Only a result that changed a file or needs
+ * the user (corrected, mismatch: replyNoteShown) is saved and sent; every
+ * other state is still recorded here for the send guard, for whoever waits
+ * on the check, and for the agent's own report of a check it was asked for.
  *
  *   checking    the check started (the chat went quiet after the reply)
  *   correcting  figures did not match; a correction is under way
@@ -17,10 +20,10 @@
  * afterthought and vanished on reload (2026-11-24). The agent's own record is
  * unchanged: the pending notification still tells it what was found.
  */
-import { basename, join, resolve } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import { getLaxDir } from "../lax-data-dir.js";
 import { realpathDeep } from "../workspace/paths.js";
-import { upsertReplyNote, type FigureCheckStatus, type ReplyNote } from "../memory/reply-notes.js";
+import { replyNoteShown, upsertReplyNote, type FigureCheckStatus, type ReplyNote } from "../memory/reply-notes.js";
 import type { ServerEvent } from "../types/server-events.js";
 import { createLogger } from "../logger.js";
 
@@ -152,8 +155,23 @@ function noSource(n: number, where: string): string {
   return n === 1 ? `The figure looked at${where} has no source to check it against.` : `None of the ${n} figures looked at${where} has a source to check it against.`;
 }
 
+/** How many files the note names before "and N more". */
+const NAMED_FILES = 3;
+
+/** " in deck.pptx", " in 147/writeup.md, 148/writeup.md, 149/writeup.md and
+ *  9 more": a name shared by two files carries its folder, so a run's twelve
+ *  writeup.md files never read as one name said twelve times (2026-12-21). */
+function wherePhrase(files: string[]): string {
+  if (!files.length) return "";
+  const names = files.map((f) => basename(f));
+  const shared = (n: string) => names.indexOf(n) !== names.lastIndexOf(n);
+  const labels = [...new Set(files.map((f, i) => shared(names[i]) ? `${basename(dirname(f))}/${names[i]}` : names[i]))];
+  const more = labels.length - NAMED_FILES;
+  return ` in ${more > 0 ? `${labels.slice(0, NAMED_FILES).join(", ")} and ${more} more` : labels.join(", ")}`;
+}
+
 function textFor(status: FigureCheckStatus, mismatched: number, files: string[], beforeDone: boolean, coverage?: FigureCoverage): string {
-  const where = files.length ? ` in ${files.map((f) => basename(f)).join(", ")}` : "";
+  const where = wherePhrase(files);
   const some = mismatched > 0 ? plural(mismatched, "figure") : "some figures";
   switch (status) {
     case "checking": return `Checking the figures${where} against their sources…`;
@@ -187,12 +205,14 @@ export function lastFigureCheckText(sessionId: string): string | null {
 function write(sessionId: string, note: ReplyNote): void {
   lastText.set(sessionId, note.text);
   for (const f of note.files ?? []) fileStates.set(figureFileKey(f), note.status);
-  try {
-    upsertReplyNote(sessionsDir(), sessionId, note);
-  } catch (e) {
-    logger.warn(`could not save the figures note for ${sessionId}: ${(e as Error).message}`);
+  if (replyNoteShown(note.status)) {
+    try {
+      upsertReplyNote(sessionsDir(), sessionId, note);
+    } catch (e) {
+      logger.warn(`could not save the figures note for ${sessionId}: ${(e as Error).message}`);
+    }
+    try { broadcaster?.(sessionId, { type: "reply_note", note }); } catch { /* the saved note shows on the next load */ }
   }
-  try { broadcaster?.(sessionId, { type: "reply_note", note }); } catch { /* the saved note shows on the next load */ }
   if (FINAL.has(note.status)) {
     const list = waiters.get(sessionId) ?? [];
     waiters.delete(sessionId);

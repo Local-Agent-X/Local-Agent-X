@@ -43,6 +43,18 @@ export interface ReplyNote {
 const MAX_NOTES = 50;
 const STATUSES = new Set<FigureCheckStatus>(["checking", "correcting", "confirmed", "corrected", "mismatch", "unchecked"]);
 
+/** The results the user sees: the ones that changed a file or need them to
+ *  act. "Checking", "they match", "no source" and "couldn't check" are left
+ *  off the reply: on a chat that writes figures every turn they were a line
+ *  under almost every answer, and a "they match" over a few figures of
+ *  hundreds read as more trust than the check had earned (2026-12-21). The
+ *  agent is told every result either way (figure-check-note.ts). */
+const SHOWN = new Set<FigureCheckStatus>(["corrected", "mismatch"]);
+
+export function replyNoteShown(status: FigureCheckStatus): boolean {
+  return SHOWN.has(status);
+}
+
 const notesPath = (dir: string, id: string) => join(dir, `${id}.notes.json`);
 
 function isNote(v: unknown): v is ReplyNote {
@@ -99,12 +111,14 @@ export function replyIndexFor(messages: readonly UIMessage[], note: Pick<ReplyNo
 
 /**
  * Join each note onto its reply (replyIndexFor). A note with no reply to join
- * is dropped.
+ * is dropped, and so is one the user is not shown (replyNoteShown), saved
+ * before that rule.
  */
 export function attachReplyNotes<T extends UIMessage>(messages: T[], notes: readonly ReplyNote[]): T[] {
   if (notes.length === 0) return messages;
   const out = messages.slice();
   for (const note of notes) {
+    if (!replyNoteShown(note.status)) continue;
     const target = replyIndexFor(out, note);
     if (target < 0) continue;
     const m = out[target];

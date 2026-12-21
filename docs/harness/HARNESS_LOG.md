@@ -2831,3 +2831,19 @@ decided size is covered by a unit test on these numbers, not run live (it needs 
 
 The rejected alternative, the embedder on the CPU: a memory search costs the same (~25 ms) but indexing 8 chunks goes
 from 0.17 s to 3.7 s, and it frees only ~0.7 GB of the card.
+
+## Claude's replayed thinking was accepted and never read (2026-12-21)
+
+**Measured on real requests** (isolated server, `/api/chat`, a four-file reading chain; every Messages body captured
+by a fetch preload that also sent `thinking-binding-controls-2026-08-01`, so `message_start` lists what the API did to
+each block). On Opus 5.6, Sonnet 5.6 and Opus 5.5 every replayed thinking block came back `thinking_dropped`, reason
+`prefix_binding_mismatch`, with a 200 and no other sign. System and tools were identical between steps; the one
+difference in the earlier rows was the situational digest, sent as the last row of one request and gone from the next.
+The 2026-11-13 check had read the 200 as "replay works".
+
+**1dd324850:** the digest is a history row on every provider (turn-loop/digest-row.ts), as it already was on local
+models: the first round, then every 8. A digest or nudge no longer ends the tool loop whose reasoning goes back.
+
+**Same chain after:** no block dropped on any of the three models, and each step's request extends the one before it.
+Not covered, each of which still changes earlier rows: a newer screenshot replacing the last one, a tool-round prune
+batch, a tool loaded mid-loop, and a spoken turn's system tail, which moves to the newest row on every step.

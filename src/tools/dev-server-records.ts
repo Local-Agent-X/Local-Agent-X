@@ -36,6 +36,11 @@ export interface DevServerRecord {
   sessionId?: string;
   /** Defaults to "backend" for records written before the frontend kind. */
   kind?: DevServerKind;
+  /** Never idle-stopped or stopped to make room, and started again by the
+   *  sweep when it is down: a backend that does work of its own (scheduled
+   *  runs, long jobs, scripts or a dashboard calling its port directly), whose
+   *  use LAX cannot see. Absent means LAX stops it when its app goes unused. */
+  keepRunning?: boolean;
 }
 
 export function devConnectorName(appId: string): string {
@@ -54,7 +59,7 @@ export function readDevServerRecord(appId: string): DevServerRecord | null {
   try {
     const o = JSON.parse(readFileSync(devServerRecordPath(appId), "utf8")) as Partial<DevServerRecord>;
     if (o && typeof o.command === "string" && typeof o.port === "number") {
-      return { appId, command: o.command, cwd: o.cwd ?? "", port: o.port, connector: o.connector ?? devConnectorName(appId), sessionId: o.sessionId, kind: o.kind === "frontend" ? "frontend" : "backend" };
+      return { appId, command: o.command, cwd: o.cwd ?? "", port: o.port, connector: o.connector ?? devConnectorName(appId), sessionId: o.sessionId, kind: o.kind === "frontend" ? "frontend" : "backend", ...(o.keepRunning === true ? { keepRunning: true } : {}) };
     }
   } catch { /* no record */ }
   return null;

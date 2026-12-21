@@ -50,7 +50,7 @@ export async function awaitDevServerCage(signal?: AbortSignal): Promise<DevServe
 export const appServeBackendTool: ToolDefinition = {
   name: "app_serve_backend",
   description:
-    "Start and keep alive a full-stack app's REAL backend dev server, and wire a connector so the app's frontend can reach it (same-origin — works from the phone too). Use this for full-stack apps INSTEAD of process_start + connector_create: it registers the backend so LAX lazily restarts it when the app is opened and stops it when the app is deleted. Before starting it stops the app's previous dev server and kills any untracked process still holding the port (an orphan from an earlier run), sparing Local Agent X itself and the processes it runs for itself. The frontend then fetches /api/connectors/dev-<app_id>/<path> with Authorization: 'Bearer ' + window.__LAX_CONNECTOR_TOKEN__.",
+    "Start and keep alive a full-stack app's REAL backend dev server, and wire a connector so the app's frontend can reach it (same-origin — works from the phone too). Use this for full-stack apps INSTEAD of process_start + connector_create: it registers the backend so LAX lazily restarts it when the app is opened and stops it when the app is deleted. By default LAX stops it after 15 minutes in which nothing reached it through LAX (the app's page or its connector; requests straight to its port are not seen); set keep_running for a backend that must stay up. Before starting it stops the app's previous dev server and kills any untracked process still holding the port (an orphan from an earlier run), sparing Local Agent X itself and the processes it runs for itself. The frontend then fetches /api/connectors/dev-<app_id>/<path> with Authorization: 'Bearer ' + window.__LAX_CONNECTOR_TOKEN__.",
   parameters: {
     type: "object",
     properties: {
@@ -58,6 +58,7 @@ export const appServeBackendTool: ToolDefinition = {
       command: { type: "string", description: "Command that starts the backend, e.g. 'npm install && npm run dev' or 'node server.js'." },
       port: { type: "number", description: "The localhost port the backend listens on." },
       cwd: { type: "string", description: "Working directory for the command. Defaults to the app root, workspace/apps/<app_id> — a backend in a subfolder is reached by the command itself (e.g. 'cd server && npm run dev')." },
+      keep_running: { type: "boolean", description: "true for a backend that does work of its own or is used without opening the app in LAX: scheduled runs, long jobs, scripts or a dashboard calling its port directly. LAX then never stops it for being idle or to make room for another app, and starts it again after a LAX restart or an exit. false puts it back on the idle stop. Left out, an earlier registration's choice stands (idle stop for a new one)." },
     },
     required: ["app_id", "command", "port"],
   },
@@ -66,9 +67,10 @@ export const appServeBackendTool: ToolDefinition = {
     const command = String(args.command || "");
     const port = Number(args.port);
     const cwd = args.cwd ? String(args.cwd) : undefined;
+    const keepRunning = typeof args.keep_running === "boolean" ? args.keep_running : undefined;
     const cage = await awaitDevServerCage(signal);
     if (!cage.ready) return { content: `Could not start backend: ${cage.reason}`, isError: true };
-    const res = registerDevServer({ appId, command, port, cwd });
+    const res = registerDevServer({ appId, command, port, cwd, keepRunning });
     if (!res.ok) return { content: `Could not start backend: ${res.error}`, isError: true };
 
     // Don't claim success until the backend actually binds its port (or fails).
@@ -101,7 +103,9 @@ export const appServeBackendTool: ToolDefinition = {
         `Backend for "${appId}" is up and listening on port ${port} (session ${res.sessionId}).\n` +
         `Connector "${res.connector}" wired — the frontend should fetch /api/connectors/${res.connector}/<path> ` +
         `with header Authorization: 'Bearer ' + window.__LAX_CONNECTOR_TOKEN__.\n` +
-        `LAX will restart this backend when the app is opened and stop it when the app is deleted.`,
+        (res.keepRunning
+          ? `It is kept running: LAX never stops it for being idle, starts it again after a LAX restart or an exit, and stops it when the app is deleted.`
+          : `LAX starts it when the app is opened and stops it after 15 minutes in which neither the app's page nor its connector was used (requests straight to port ${port} do not count), or when the app is deleted. If it must stay up, call app_serve_backend again with keep_running: true.`),
     };
   },
 };

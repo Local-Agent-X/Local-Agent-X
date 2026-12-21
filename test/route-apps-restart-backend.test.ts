@@ -16,7 +16,7 @@ vi.mock("../src/tools/dev-server.js", async (importOriginal) => {
       : actual.readDevServerRecord(appId),
     registerDevServer: (input: { appId: string; command: string; port: number }) => {
       seam.events.push(`register:${input.appId}:${input.command}:${input.port}`);
-      return { ok: true as const, connector: `dev-${input.appId}`, sessionId: "s1", port: input.port, cwd: "/tmp/notes", restarted: true, kind: "backend" as const };
+      return { ok: true as const, connector: `dev-${input.appId}`, sessionId: "s1", port: input.port, cwd: "/tmp/notes", restarted: true, kind: "backend" as const, keepRunning: false };
     },
   };
 });

@@ -71,6 +71,10 @@ export const SUBSCRIPTION_PROVEN_WINDOWS: Record<string, number> = {
   // accepted prompt, not an over-length 400). Chat ops had proven 435,070
   // (op_chat_turn_61aaead1600e4e90 round 37) before the probe.
   "claude-opus-5-5": 949_000,
+  // Probe 2026-12-21, both models, the same script: 649,385 then 949,073 input
+  // tokens served with a 200.
+  "claude-opus-5-6": 949_000,
+  "claude-sonnet-5-6": 949_000,
   "claude-opus-4-8": 276_000, // op_chat_turn_f510bef9d1ea4681: 276,715 tokens, 2026-09-07 (oauth)
 };
 

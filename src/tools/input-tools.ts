@@ -315,8 +315,9 @@ export const computerTool: ToolDefinition = collapseFamily({
     "small, then aim in the zoomed image with space:'screenshot'. " +
     "action:'sequence' plays timed key steps in one call (hold right 1200 ms, jump at 400 ms) for games; " +
     "until:'still' or until:'changes' (with an area) on sequence or wait stops it the moment that happens. " +
-    "A sequence or held press longer than a second hands its result and look back before it ends, while it keeps " +
-    "going, so you plan the next action while it plays; that one starts the moment it ends. " +
+    "A sequence or held press at least twice as long as you take to answer hands its result and look back before " +
+    "it ends, while it keeps going, so you plan the next action while it plays; that one starts the moment it " +
+    "ends. A shorter one plays to its end, and its look shows how it ended. " +
     "Simpler: pass space:'screenshot' and give the pixel position of what you SEE in your last screenshot; it " +
     "is mapped to the desktop for you (scale and monitor offset included). Pass look:true on an action to get " +
     "the screen back as it is after that action, instead of a separate screen_capture. " +

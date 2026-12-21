@@ -14,6 +14,13 @@ vi.mock("./computer-frame.js", async (orig) => {
   };
 });
 
+/** The chat's measured think; each test of the hand-back sets its own. */
+let think = 4_000;
+vi.mock("./computer-running.js", async (orig) => ({
+  ...await orig<typeof import("./computer-running.js")>(),
+  thinkMs: () => think,
+}));
+
 vi.mock("./computer-controls.js", () => ({ lookControlsText: vi.fn(async () => 'Controls in "Notepad": edit "Text editor"') }));
 
 import { clearFrame, frameOf, frontWindow, recordFrame } from "./computer-frame.js";
@@ -114,7 +121,9 @@ describe("look_controls", () => {
 
 describe("a run of keys hands back before it ends", () => {
   /** A sequence that plans `plannedMs` of keys and really takes `ms`. */
-  function playing(ms: number, plannedMs = 4_500) {
+  afterEach(() => { think = 4_000; });
+
+  function playing(ms: number, plannedMs = 1_000) {
     const order: string[] = [];
     const tool: ToolDefinition = {
       name: "computer_sequence", description: "", parameters: { type: "object", properties: {} },
@@ -131,12 +140,13 @@ describe("a run of keys hands back before it ends", () => {
   }
 
   it("hands the look back mid-run, and the next action starts when it ends, opening with how it ended", async () => {
-    // 4500 ms planned, a 4000 ms think allowed for: back at 500 ms.
+    // 1000 ms planned, a 500 ms think: back at 500 ms, the run's middle.
+    think = 500;
     const { order, steps, tool } = playing(900);
     const t0 = Date.now();
     const first = await tool.execute(withSession({ n: 1, steps, look: true })) as { content: string; _image?: { b64: string } };
     expect(Date.now() - t0).toBeLessThan(880);
-    expect(first.content).toMatch(/^The sequence is still running: 500 ms in, about 4000 ms left\./);
+    expect(first.content).toMatch(/^The sequence is still running: 500 ms in, about 500 ms left\./);
     expect(first._image?.b64).toBe("QUJD");
     expect(order).toEqual(["start 1"]);
     const second = await tool.execute(withSession({ n: 2 }));
@@ -145,6 +155,7 @@ describe("a run of keys hands back before it ends", () => {
   });
 
   it("a failure after a running action keeps its own error first, and still says how that one ended", async () => {
+    think = 500;
     const { steps, tool } = playing(700);
     await tool.execute(withSession({ n: 1, steps }));
     const second = await tool.execute(withSession({ n: 2, fail: true }));
@@ -156,6 +167,14 @@ describe("a run of keys hands back before it ends", () => {
     const { steps, tool } = playing(5);
     const r = await tool.execute(withSession({ n: 1, steps }));
     expect(r.content).toBe('Played 1.\nFocused window: "Untitled - Paint".');
+  });
+
+  it("plays a run to its end when one think before it ends is before its middle", async () => {
+    // The Mario run that lost: 3 s of jumps, a 4.5 s think. A look 300 ms in
+    // showed where the jumps started, so every move was planned one move late.
+    think = 4_500;
+    const { steps, tool } = playing(60, 3_000);
+    expect((await tool.execute(withSession({ n: 1, steps }))).content).toMatch(/^Played 1\./);
   });
 
   it("does not hand a short run back early", async () => {

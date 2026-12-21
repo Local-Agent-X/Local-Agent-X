@@ -7,7 +7,7 @@ vi.mock("../drive-mode/turn-surface.js", () => ({ isDriveTurn: () => drive }));
 
 const {
   afterRunning, isRunning, runReturningAt, MAX_RETURN_AT_MS, handBackAtMs, plannedLengthMs, thinkMs,
-  noteCallStarted, noteResultReturned, DEFAULT_THINK_MS, EARLIEST_HAND_BACK_MS,
+  noteCallStarted, noteResultReturned, DEFAULT_THINK_MS,
 } = await import("./computer-running.js");
 
 const ok = (content: string) => ({ content });
@@ -31,9 +31,14 @@ describe("when a run hands back", () => {
     expect(plannedLengthMs("computer_type", { text: "a long message" })).toBe(0);
   });
 
-  it("hands back one think before the end, never before the earliest, and not for a short run", () => {
-    expect(handBackAtMs(4500, 3000)).toBe(1500);
-    expect(handBackAtMs(2000, 11_000)).toBe(EARLIEST_HAND_BACK_MS);
+  it("hands back one think before the end, only past the run's middle, and not for a short run", () => {
+    expect(handBackAtMs(8000, 3000)).toBe(5000);
+    expect(handBackAtMs(4500, 2000)).toBe(2500);
+    // One think before the end would be before the run's middle: its look
+    // would show where the run started (a 3 s run of jumps, a 4.5 s think).
+    expect(handBackAtMs(3000, 4500)).toBe(0);
+    expect(handBackAtMs(4500, 3000)).toBe(0);
+    expect(handBackAtMs(2000, 11_000)).toBe(0);
     expect(handBackAtMs(900, 100)).toBe(0);
     expect(handBackAtMs(1000, 0)).toBe(0); // would hand back at the very end
     expect(handBackAtMs(60_000, 1000)).toBe(MAX_RETURN_AT_MS);

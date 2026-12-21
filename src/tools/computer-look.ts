@@ -11,9 +11,9 @@
  *  - look_controls:true: the result carries the front window's controls
  *    after the action instead (computer-controls.ts): no picture to pay for.
  *  - neither: the result still names the window in front (`withFront`).
- *  - a planned run of keys hands its result (and look) back one model-think
- *    before it ends while it keeps running, and the next action starts when
- *    it ends (computer-running.ts).
+ *  - a planned run of keys long enough hands its result (and look) back one
+ *    model-think before it ends while it keeps running, and the next action
+ *    starts when it ends (computer-running.ts).
  *
  * `framed` wraps one action's tool with both. The action's own execute is
  * unchanged and still gets desktop pixels.

@@ -33,8 +33,10 @@ const running = new Map<string, Running>();
 
 /** A run shorter than this is not worth handing back early. */
 export const MIN_OVERLAP_MS = 1_000;
-/** The earliest hand-back: the run is under way and the look shows it moving. */
-export const EARLIEST_HAND_BACK_MS = 300;
+/** The earliest hand-back, as a share of the run: a look taken sooner shows
+ *  the screen before the run has done its work, so the model would plan the
+ *  next run from where the last one started. */
+export const EARLIEST_HAND_BACK_SHARE = 0.5;
 /** The think allowed for before a chat has measured its own. */
 export const DEFAULT_THINK_MS = 4_000;
 const THINK_SAMPLES = 8;
@@ -82,12 +84,15 @@ export function plannedLengthMs(toolName: string, args: Record<string, unknown>)
   return end;
 }
 
-/** When to hand a run back: one think before it ends, never before the
- *  earliest. 0 when the run is too short for that to gain anything. */
+/** When to hand a run back: one think before it ends. 0 (the run plays to
+ *  its end and the look comes after it) when the run is too short to gain
+ *  anything, or when one think before the end comes too early in the run for
+ *  its look to show what the run did. */
 export function handBackAtMs(plannedMs: number, think: number): number {
   if (plannedMs < MIN_OVERLAP_MS) return 0;
-  const at = Math.max(EARLIEST_HAND_BACK_MS, plannedMs - think);
-  return at >= plannedMs - 100 ? 0 : Math.min(at, MAX_RETURN_AT_MS);
+  const at = plannedMs - think;
+  if (at < plannedMs * EARLIEST_HAND_BACK_SHARE || at >= plannedMs - 100) return 0;
+  return Math.min(at, MAX_RETURN_AT_MS);
 }
 
 /** True while this chat has an action still running. */

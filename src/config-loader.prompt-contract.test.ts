@@ -35,7 +35,7 @@ describe("supervisor prompt contract — Delegation section", () => {
 
   it("requires self-contained briefs because workers cannot see the conversation", () => {
     const section = delegationSection();
-    expect(section).toContain("Workers CANNOT see this conversation");
+    expect(section).toContain("Workers cannot see this conversation");
     expect(section).toContain("Every brief must be self-contained");
   });
 
@@ -54,10 +54,10 @@ describe("supervisor prompt contract — Delegation section", () => {
     expect(section).toMatch(/still running[^\n]*`agent_redirect` \/ `agent_message`[^\n]*A finished run refuses both/);
   });
 
-  it("mandates spawning FRESH after a worker reports (terminal runs never continue)", () => {
+  it("mandates spawning fresh after a worker reports (terminal runs never continue)", () => {
     const section = delegationSection();
     expect(section).toContain("Worker has reported and follow-on work remains");
-    expect(section).toContain("spawn a FRESH worker");
+    expect(section).toContain("spawn a fresh worker");
     expect(section).toContain('Never write "continue where the last worker left off"');
   });
 });

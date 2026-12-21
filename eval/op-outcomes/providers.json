@@ -1,5 +1,5 @@
 {
-  "_comment": "Models the battery runs against. provider/model are written into each isolated server's settings.json; a run whose ops report a different model fails its 'model' check (silent provider fallback). Credentials are read in place from ~/.lax via the self_edit probe mechanism. An entry with toolMembership runs that model with a user profile setting it (isolated.mjs writeMembershipProfile): the A/B arm for how many tools a turn sends. Since 2026-12-01 claude-opus-5-5, gpt-6.2-sol and grok-4.7 ship essentials (config/model-profiles), so their all-tools arms (claude, codex62, grok47) say catalog explicitly.",
+  "_comment": "Models the battery runs against. provider/model are written into each isolated server's settings.json; a run whose ops report a different model fails its 'model' check (silent provider fallback). Credentials are read in place from ~/.lax via the self_edit probe mechanism. An entry with toolMembership runs that model with a user profile setting it (isolated.mjs writeMembershipProfile): the A/B arm for how many tools a turn sends. Since 2026-12-01 claude-opus-5-5, gpt-6.2-sol and grok-4.7 ship essentials (config/model-profiles), and since 2026-12-21 claude-opus-5-6, so their all-tools arms (claude, claude56, codex62, grok47) say catalog explicitly.",
   "providers": [
     {
       "label": "muse",

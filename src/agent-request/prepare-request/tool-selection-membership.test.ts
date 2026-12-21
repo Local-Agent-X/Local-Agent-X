@@ -139,7 +139,7 @@ describe("EXP-18 tool membership", () => {
 
   // 2026-12-01: the default models ship the slim set (config/model-profiles,
   // measured on the op-outcomes dev split and eval/tool-discovery).
-  it.each(["claude-opus-5-5", "gpt-6.2-sol", "grok-4.7"])("%s ships the slim set by default, setting included", async (model) => {
+  it.each(["claude-opus-5-6", "claude-opus-5-5", "gpt-6.2-sol", "grok-4.7"])("%s ships the slim set by default, setting included", async (model) => {
     _resetModelProfilesForTests();
     expect(resolveModelProfile(model)?.source).toBe("bundled");
     const set = await turn(model, "switch to dark mode");

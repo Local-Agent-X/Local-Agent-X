@@ -2847,3 +2847,11 @@ models: the first round, then every 8. A digest or nudge no longer ends the tool
 **Same chain after:** no block dropped on any of the three models, and each step's request extends the one before it.
 Not covered, each of which still changes earlier rows: a newer screenshot replacing the last one, a tool-round prune
 batch, a tool loaded mid-loop, and a spoken turn's system tail, which moves to the newest row on every step.
+
+## Opus 5.6 takes the smaller tool set (2026-12-21). KEPT
+
+Build 24f21963e, Claude subscription, op-outcomes dev split x3 per arm, `claude56` (catalog) vs `claude56-ess`:
+93/96 vs 94/96, gates 0/0 in both, prompt tokens 46.8M vs 30.9M (-34%), output 116k vs 124k, rounds 509 vs 523, wall
+1,937 s vs 2,024 s. eval/tool-discovery: 26/29 vs 26/29, the same three misses (protocol.find, task.create,
+ops.start). Every op-outcomes miss in both arms is `skill-supabase-add-table`: the model writes the migration file
+without running `supabase migration new` first. Not looked into further.

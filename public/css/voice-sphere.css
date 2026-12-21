@@ -33,7 +33,7 @@
 
 /* ── Fullscreen: takes the entire viewport, chat hidden underneath ── */
 #voice-sphere-root.vs-mode-fullscreen {
-  inset: 0;
+  inset: var(--chrome-top) 0 0 0;
   background: radial-gradient(circle at center,
     rgba(8, 18, 38, 0.96) 0%,
     rgba(2, 6, 18, 0.99) 70%,
@@ -48,7 +48,7 @@
  * entirely beneath/around the sphere unaffected.
  */
 #voice-sphere-root.vs-mode-split {
-  top: 4vh;
+  top: calc(var(--chrome-top) + 4vh);
   left: 50%;
   transform: translateX(-50%);
   width: min(60vw, 600px);

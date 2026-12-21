@@ -130,7 +130,7 @@ describe("viewCronTranscript — read-only, through the existing viewer", () => 
     await ui.viewCronTranscript(SESSION_ID);
 
     expect(ui.apiJson).toHaveBeenCalledWith(path);
-    const modal = document.querySelector("div[style*='fixed']");
+    const modal = document.querySelector("div.window-overlay");
     expect(modal).not.toBeNull();
     const text = modal!.textContent || "";
     // The tool call + its result are the whole point of opening a transcript.
@@ -152,7 +152,7 @@ describe("viewCronTranscript — read-only, through the existing viewer", () => 
 
     await ui.viewCronTranscript(SESSION_ID);
 
-    const modal = document.querySelector("div[style*='fixed']")!;
+    const modal = document.querySelector("div.window-overlay")!;
     expect(modal.querySelector("img")).toBeNull();
     expect(modal.textContent).toContain("<img src=x onerror=alert(1)>");
   });

@@ -46,7 +46,7 @@ function showMcpSignInPanel(name, authUrl, mode) {
     ? 'Local Agent X could not listen for your browser\'s return on this computer. After you approve, your browser shows a page that does not load: copy the whole address from its address bar and paste it below.'
     : 'Approve in the browser tab that opened. If its last page does not load, copy that page\'s whole address from the address bar and paste it below.';
   const html = `
-    <div id="mcp-signin-modal" style="position:fixed;top:0;left:0;right:0;bottom:0;background:rgba(0,0,0,.45);display:flex;align-items:center;justify-content:center;z-index:9999" onclick="if(event.target===this)closeMcpSignInPanel()">
+    <div id="mcp-signin-modal" class="window-overlay" style="background:rgba(0,0,0,.45);display:flex;z-index:9999" onclick="if(event.target===this)closeMcpSignInPanel()">
       <div style="background:var(--bg);color:var(--text);border:1px solid var(--border);border-radius:12px;padding:24px;max-width:500px;width:90%">
         <div style="font-size:1.05rem;font-weight:600;margin-bottom:6px">Sign in to ${esc(name)}</div>
         <div style="font-size:.78rem;color:var(--muted);margin-bottom:12px">${esc(paste)}</div>

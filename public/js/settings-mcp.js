@@ -260,7 +260,7 @@ async function removeMcpServer(name) {
 
 function setMcpSecret(serverName, secretName) {
   const html = `
-    <div id="mcp-secret-modal" style="position:fixed;top:0;left:0;right:0;bottom:0;background:rgba(0,0,0,.7);display:flex;align-items:center;justify-content:center;z-index:9999" onclick="if(event.target===this)this.remove()">
+    <div id="mcp-secret-modal" class="window-overlay" style="background:rgba(0,0,0,.7);display:flex;z-index:9999" onclick="if(event.target===this)this.remove()">
       <div style="background:var(--bg);border:1px solid var(--border);border-radius:12px;padding:24px;max-width:460px;width:90%">
         <div style="font-size:1.05rem;font-weight:600;color:var(--text);margin-bottom:4px">Set secret for ${esc(serverName)}</div>
         <div style="font-size:.75rem;color:var(--muted);margin-bottom:16px">This value is stored encrypted in your local vault as <span style="font-family:var(--mono);color:var(--accent)">${esc(secretName)}</span> and injected into the server at launch. It never appears in chat or in mcp.json.</div>

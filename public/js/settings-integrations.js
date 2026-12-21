@@ -120,7 +120,7 @@ function openPluginSecrets(id) {
     { attribute: 'data-plugin-secret' },
   );
   document.body.insertAdjacentHTML('beforeend', `
-    <div id="plugin-secret-modal" style="position:fixed;inset:0;background:rgba(0,0,0,.7);display:flex;align-items:center;justify-content:center;z-index:9999" onclick="if(event.target===this)this.remove()">
+    <div id="plugin-secret-modal" class="window-overlay" style="background:rgba(0,0,0,.7);display:flex;z-index:9999" onclick="if(event.target===this)this.remove()">
       <div style="background:var(--bg);border:1px solid var(--border);border-radius:12px;padding:24px;max-width:500px;width:90%">
         <div style="font-size:1.1rem;font-weight:600;color:var(--text);margin-bottom:16px">Set Up ${esc(plugin.name || plugin.id)}</div>
         ${fields}
@@ -252,7 +252,7 @@ async function showInstallModal(id) {
       inputStyle: 'width:100%;background:var(--bg2);border:1px solid var(--border);color:var(--text);padding:10px;border-radius:6px;font-family:var(--mono);font-size:.8rem',
     });
     const html = `
-      <div id="install-modal" style="position:fixed;top:0;left:0;right:0;bottom:0;background:rgba(0,0,0,.7);display:flex;align-items:center;justify-content:center;z-index:9999" onclick="if(event.target===this)this.remove()">
+      <div id="install-modal" class="window-overlay" style="background:rgba(0,0,0,.7);display:flex;z-index:9999" onclick="if(event.target===this)this.remove()">
         <div style="background:var(--bg);border:1px solid var(--border);border-radius:12px;padding:24px;max-width:500px;width:90%">
           <div style="font-size:1.1rem;font-weight:600;color:var(--text);margin-bottom:4px">${esc(config.icon)} Set Up ${esc(config.name)}</div>
           <div style="font-size:.75rem;color:var(--muted);margin-bottom:16px">${esc(config.description)}</div>

@@ -277,7 +277,8 @@ function openLightbox(src) {
   if (!lb) {
     lb = document.createElement('div');
     lb.id = 'img-preview-overlay';
-    lb.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.85);display:flex;align-items:center;justify-content:center;z-index:10000;cursor:zoom-out;backdrop-filter:blur(4px)';
+    lb.className = 'window-overlay';
+    lb.style.cssText = 'background:rgba(0,0,0,.85);display:flex;z-index:10000;cursor:zoom-out;backdrop-filter:blur(4px)';
     lb.onclick = () => lb.style.display = 'none';
     document.body.appendChild(lb);
   }

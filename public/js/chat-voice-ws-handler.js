@@ -253,7 +253,7 @@ function showVoiceIssueBanner(text) {
   if (!el) {
     el = document.createElement('div');
     el.id = 'voice-issue-banner';
-    el.style.cssText = 'position:fixed;top:14px;left:50%;transform:translateX(-50%);z-index:9997;max-width:640px;width:92%;padding:10px 38px 10px 14px;border:1px solid #dba917;background:rgba(50,38,4,.95);color:#ffd977;border-radius:10px;font-size:.82rem;line-height:1.4;backdrop-filter:blur(6px);box-shadow:0 2px 14px rgba(219,169,23,.25)';
+    el.style.cssText = 'position:fixed;top:calc(var(--chrome-top) + 14px);left:50%;transform:translateX(-50%);z-index:9997;max-width:640px;width:92%;padding:10px 38px 10px 14px;border:1px solid #dba917;background:rgba(50,38,4,.95);color:#ffd977;border-radius:10px;font-size:.82rem;line-height:1.4;backdrop-filter:blur(6px);box-shadow:0 2px 14px rgba(219,169,23,.25)';
     const x = document.createElement('button');
     x.textContent = '×';
     x.setAttribute('aria-label', 'Dismiss');

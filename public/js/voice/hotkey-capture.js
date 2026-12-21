@@ -27,10 +27,11 @@
       overlay.id = 'hotkey-capture-overlay';
       overlay.setAttribute('role', 'dialog');
       overlay.setAttribute('aria-label', 'Capture hotkey');
+      overlay.className = 'window-overlay';
       overlay.style.cssText = [
-        'position:fixed', 'inset:0', 'z-index:10000',
+        'z-index:10000',
         'background:rgba(0,0,0,0.7)',
-        'display:flex', 'align-items:center', 'justify-content:center',
+        'display:flex',
         'font-family:var(--mono, monospace)',
       ].join(';');
 

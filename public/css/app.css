@@ -67,6 +67,19 @@ body{font-family:var(--font);background:var(--bg);color:var(--text);height:100vh
 body.platform-win{height:calc(100vh - 32px);margin-top:32px}
 /* right padding reserves room for the OS caption buttons (min/max/close ~138px
    on Windows) so the ⋯ overflow doesn't sit under them and get misclicked. */
+/* How much of the viewport's top the window's own chrome covers: the Windows
+   titlebar above draws over everything below z 99999. position:fixed places an
+   element against the viewport, not body, so a fixed banner, drawer or backdrop
+   starts at top:var(--chrome-top) or its first 32px are hidden. */
+:root{--chrome-top:0px}
+body.platform-win{--chrome-top:32px}
+/* Every full-window dialog backdrop, the JS-built ones by .window-overlay. It
+   starts below the window chrome, centres its dialog only while the dialog fits
+   (`safe`: a taller one sits at the top instead of spilling past both edges,
+   where no scroll reaches it), and scrolls, so every field and button of a form
+   taller than the window stays reachable. Each backdrop keeps its own display,
+   colour and z-index; a rule that sets one of these properties again wins. */
+.window-overlay,.settings-overlay,.app-modal-overlay,.collab-card,#onboarding-overlay{position:fixed;inset:var(--chrome-top) 0 0 0;align-items:safe center;justify-content:center;overflow-y:auto;overscroll-behavior:contain;padding:16px}
 body.platform-win #desktop-titlebar{display:flex;position:fixed;top:0;left:0;right:0;height:32px;padding-right:138px;z-index:99999;align-items:center;background:var(--surface);-webkit-app-region:drag;font-size:12px;user-select:none}
 /* Windows already has #dtb-agents-toggle in the titlebar — the window-top
    cluster's copy is for macOS/browser only, so never show both. */
@@ -1083,12 +1096,8 @@ button.diff-path:hover{color:var(--accent);text-decoration:underline}
    transition from. The blurred backdrop is applied only while .visible, so it
    composites ONCE on open instead of being repainted every animation frame —
    animating opacity over a live backdrop-filter is what made the open crawl. */
-.settings-overlay{display:flex;position:fixed;inset:0;background:rgba(0,0,0,.72);z-index:10000;align-items:center;justify-content:center;padding:24px;visibility:hidden;transition:visibility 0s linear .22s}
+.settings-overlay{display:flex;background:rgba(0,0,0,.72);z-index:10000;padding:24px;visibility:hidden;transition:visibility 0s linear .22s}
 .settings-overlay.visible{visibility:visible;backdrop-filter:blur(6px);transition:visibility 0s}
-/* Windows: the 32px in-window titlebar draws over the overlay (z 99999), so
-   center the modal in the visible area below it — otherwise the top gap reads
-   32px smaller than the bottom one. */
-body.platform-win .settings-overlay{top:32px}
 /* Enter motion lives entirely on the modal box (transform+opacity are
    GPU-composited) — the blurred backdrop never animates. The overshoot easing
    (control-point y>1) gives a gentle spring "pop" as the card settles. */
@@ -1233,7 +1242,7 @@ body.platform-win .settings-overlay{top:32px}
 .mb-core-pf img{width:100%;height:100%;object-fit:cover}
 .mb-core-pf::after{content:'';position:absolute;inset:0;background:repeating-linear-gradient(0deg,transparent,transparent 2px,rgba(0,0,0,.3) 2px,rgba(0,0,0,.3) 3px)}
 .mb-core-open{margin-left:auto;color:var(--accent);opacity:.7}
-.mb-dossier-overlay{position:fixed;inset:0;z-index:1000;display:none;background:rgba(4,6,10,.7);backdrop-filter:blur(3px);overflow-y:auto;padding:32px 20px}
+.mb-dossier-overlay{position:fixed;inset:var(--chrome-top) 0 0 0;z-index:1000;display:none;background:rgba(4,6,10,.7);backdrop-filter:blur(3px);overflow-y:auto;padding:32px 20px}
 .mb-dossier-overlay.open{display:flex;align-items:flex-start;justify-content:center}
 .mb-dossier{width:min(880px,100%);margin:0;max-height:calc(100vh - 64px);display:flex;flex-direction:column;border:1px solid var(--border);border-radius:8px;overflow:hidden;background:linear-gradient(180deg,var(--surface),var(--surface-2));box-shadow:0 30px 90px -20px rgba(0,0,0,.6)}
 .mb-dossier-body{flex:1 1 auto;min-height:0;overflow-y:auto}
@@ -1350,7 +1359,7 @@ body.platform-win .settings-overlay{top:32px}
 .secret-item:hover .cron-row-actions{opacity:1}
 .cron-row-act{padding:2px 6px;border-radius:4px;font-size:.7rem;color:var(--muted);cursor:pointer;user-select:none;transition:all .15s}
 .cron-row-act:hover{background:var(--hover);color:var(--accent)}
-.app-modal-overlay{display:none;position:fixed;inset:0;background:rgba(0,0,0,.7);backdrop-filter:blur(4px);z-index:10000;align-items:center;justify-content:center;padding:24px}
+.app-modal-overlay{display:none;background:rgba(0,0,0,.7);backdrop-filter:blur(4px);z-index:10000;padding:24px}
 .app-modal-overlay.visible{display:flex}
 .app-modal{background:var(--surface);border:1px solid var(--accent);border-radius:14px;padding:24px 28px;max-width:620px;width:100%;max-height:90vh;overflow-y:auto;box-shadow:0 0 40px color-mix(in srgb, var(--accent) 15%, transparent)}
 .app-modal-header{display:flex;align-items:center;margin-bottom:8px}
@@ -1525,7 +1534,7 @@ body.platform-win .settings-overlay{top:32px}
 .drop-icon{font-size:2rem}
 
 /* ── Command palette (feature 86) ── */
-#cmd-palette-overlay{display:none;position:fixed;inset:0;background:rgba(0,0,0,.6);backdrop-filter:blur(4px);z-index:20000;align-items:flex-start;justify-content:center;padding-top:15vh}
+#cmd-palette-overlay{display:none;position:fixed;inset:var(--chrome-top) 0 0 0;background:rgba(0,0,0,.6);backdrop-filter:blur(4px);z-index:20000;align-items:flex-start;justify-content:center;padding-top:15vh}
 #cmd-palette-overlay.visible{display:flex}
 #cmd-palette{background:var(--surface);border:1px solid var(--border);border-radius:12px;width:90%;max-width:520px;box-shadow:0 8px 40px rgba(0,0,0,.5);overflow:hidden}
 #cmd-search{width:100%;background:transparent;border:none;border-bottom:1px solid var(--border);padding:14px 18px;color:var(--text);font-family:var(--mono);font-size:.88rem;outline:none}
@@ -1573,7 +1582,7 @@ body.app-ready #desktop-titlebar,body.app-ready #sidebar,body.app-ready #main,bo
 .field-select option{background:var(--bg);color:var(--text)}
 
 /* ── Onboarding wizard (feature 99) ── */
-#onboarding-overlay{position:fixed;inset:0;background:rgba(0,0,0,.8);backdrop-filter:blur(6px);z-index:30000;display:flex;align-items:center;justify-content:center}
+#onboarding-overlay{background:rgba(0,0,0,.8);backdrop-filter:blur(6px);z-index:30000;display:flex}
 #onboarding-modal{background:linear-gradient(165deg,var(--surface-2),var(--surface));border:1px solid var(--border);border-radius:16px;padding:32px 40px;max-width:520px;width:90%;box-shadow:0 8px 60px rgba(0,0,0,.55),0 0 0 1px var(--accent-dim)}
 .onboarding-step{display:none;text-align:center}
 .onboarding-step.active{display:block}
@@ -2034,7 +2043,7 @@ body:not(.agents-panel-open) .side-panel-tab .agent-count,.side-panel-tab:not(.a
 body.chat-tiles-on .chat-tile-head{cursor:grab}
 body.chat-tiles-dragging .chat-tile,body.chat-tiles-dragging #chat-main{outline:1px dashed var(--accent)}
 /* ── The collab card (chat-collab.js) ── */
-.collab-card{position:fixed;inset:0;z-index:9000;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,.35)}
+.collab-card{z-index:9000;display:flex;background:rgba(0,0,0,.35)}
 .collab-card-box{width:min(520px,92vw);max-height:86vh;overflow:auto;display:flex;flex-direction:column;gap:10px;padding:18px;border-radius:12px;border:1px solid var(--border);background:var(--surface);color:var(--text);font-size:.82rem}
 .collab-card-title{font-weight:600;font-size:.95rem}
 .collab-card-note{color:var(--muted);line-height:1.45}
@@ -2301,12 +2310,12 @@ body.chat-tiles-on:not(.browser-workspace) #chat-tile-head,.chat-tile .chat-tile
 .job-finished .job,.job-finished .job-task{opacity:.75}
 
 /* ── Mobile hamburger (feature 95) ── */
-#mobile-menu-btn{display:none;position:fixed;top:10px;left:10px;z-index:1100;background:var(--surface);border:1px solid var(--border);color:var(--text);width:36px;height:36px;border-radius:8px;font-size:1.2rem;cursor:pointer;align-items:center;justify-content:center}
-#sidebar-backdrop{position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:999;display:block}
+#mobile-menu-btn{display:none;position:fixed;top:calc(var(--chrome-top) + 10px);left:10px;z-index:1100;background:var(--surface);border:1px solid var(--border);color:var(--text);width:36px;height:36px;border-radius:8px;font-size:1.2rem;cursor:pointer;align-items:center;justify-content:center}
+#sidebar-backdrop{position:fixed;inset:var(--chrome-top) 0 0 0;background:rgba(0,0,0,.5);z-index:999;display:block}
 
 /* ── Mobile responsive (feature 95) ── */
 @media (max-width:768px) {
-  #sidebar{position:fixed;left:-300px;top:0;bottom:0;z-index:1000;width:280px;transition:left .25s ease;box-shadow:none}
+  #sidebar{position:fixed;left:-300px;top:var(--chrome-top);bottom:0;z-index:1000;width:280px;transition:left .25s ease;box-shadow:none}
   #sidebar.mobile-open{left:0;box-shadow:4px 0 20px rgba(0,0,0,.4)}
   #sidebar-resizer{display:none}
   #sidebar-controls,#sidebar-agents-controls{display:none}
@@ -2342,7 +2351,7 @@ body.chat-tiles-on:not(.browser-workspace) #chat-tile-head,.chat-tile .chat-tile
   .agents-clash{margin:6px 10px 0}
 
   /* Agent feeds overlay on mobile */
-  .agent-feeds{position:fixed;right:0;top:0;bottom:0;z-index:1000;box-shadow:none}
+  .agent-feeds{position:fixed;right:0;top:var(--chrome-top);bottom:0;z-index:1000;box-shadow:none}
   .agent-feeds.active{box-shadow:-4px 0 20px rgba(0,0,0,.4);width:300px;min-width:300px}
   /* Resize is a desktop affordance — the mobile fixed overlay isn't draggable. */
   .agent-feeds-resize-handle{display:none}

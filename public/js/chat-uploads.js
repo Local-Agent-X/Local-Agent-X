@@ -244,7 +244,8 @@ function previewImage(index, ctxKey) {
   if (!overlay) {
     overlay = document.createElement('div');
     overlay.id = 'img-preview-overlay';
-    overlay.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.85);display:flex;align-items:center;justify-content:center;z-index:10000;cursor:pointer;backdrop-filter:blur(4px)';
+    overlay.className = 'window-overlay';
+    overlay.style.cssText = 'background:rgba(0,0,0,.85);display:flex;z-index:10000;cursor:pointer;backdrop-filter:blur(4px)';
     overlay.onclick = () => overlay.style.display = 'none';
     document.body.appendChild(overlay);
   }

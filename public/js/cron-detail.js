@@ -294,9 +294,10 @@ async function deleteCronReport(jobId, fileName) {
 // click or Close dismisses; nothing here is editable.
 function openCronModal(innerHtml) {
   const modal = document.createElement('div');
-  modal.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.7);z-index:999;display:flex;align-items:center;justify-content:center';
+  modal.className = 'window-overlay';
+  modal.style.cssText = 'background:rgba(0,0,0,.7);z-index:999;display:flex';
   modal.onclick = e => { if (e.target === modal) modal.remove(); };
-  modal.innerHTML = `<div style="background:var(--surface);border:1px solid var(--border);border-radius:8px;max-width:700px;width:90%;max-height:80vh;overflow:auto;padding:24px;white-space:pre-wrap;font-size:.82rem;line-height:1.5">${innerHtml}<div style="margin-top:16px;text-align:right"><button onclick="this.closest('[style*=fixed]').remove()" class="btn btn-sm">Close</button></div></div>`;
+  modal.innerHTML = `<div style="background:var(--surface);border:1px solid var(--border);border-radius:8px;max-width:700px;width:90%;max-height:80vh;overflow:auto;padding:24px;white-space:pre-wrap;font-size:.82rem;line-height:1.5">${innerHtml}<div style="margin-top:16px;text-align:right"><button onclick="this.closest('.window-overlay').remove()" class="btn btn-sm">Close</button></div></div>`;
   document.body.appendChild(modal);
   return modal;
 }

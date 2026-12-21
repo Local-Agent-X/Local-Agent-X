@@ -10,7 +10,8 @@ function openAddCloneModal() {
 
   const modal = document.createElement('div');
   modal.id = 'add-clone-modal';
-  modal.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:9999;display:flex;align-items:center;justify-content:center';
+  modal.className = 'window-overlay';
+  modal.style.cssText = 'background:rgba(0,0,0,.6);z-index:9999;display:flex';
   modal.innerHTML = `
     <div style="background:var(--bg, #fff);color:var(--text, #000);border:1px solid var(--border, #ccc);border-radius:10px;padding:24px;max-width:480px;width:92%">
       <h3 style="margin:0 0 6px;font-size:1.1rem">Clone a voice</h3>

@@ -35,7 +35,8 @@ function openManageClonesModal() {
 
   const modal = document.createElement('div');
   modal.id = 'manage-clones-modal';
-  modal.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:9999;display:flex;align-items:center;justify-content:center';
+  modal.className = 'window-overlay';
+  modal.style.cssText = 'background:rgba(0,0,0,.6);z-index:9999;display:flex';
   modal.innerHTML = `
     <div style="background:var(--bg, #fff);color:var(--text, #000);border:1px solid var(--border, #ccc);border-radius:10px;padding:0;max-width:520px;width:94%;max-height:80vh;display:flex;flex-direction:column">
       <div style="padding:14px 18px;border-bottom:1px solid var(--border, #eee)">

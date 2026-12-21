@@ -53,7 +53,9 @@ function attachDrag() {
   const onPointerMove = (e) => {
     if (!dragState) return;
     const left = Math.max(0, Math.min(window.innerWidth - dragState.w, e.clientX - dragState.offX));
-    const top = Math.max(0, Math.min(window.innerHeight - dragState.h, e.clientY - dragState.offY));
+    // Never under the window's own titlebar (--chrome-top, app.css).
+    const chromeTop = parseFloat(getComputedStyle(document.body).getPropertyValue('--chrome-top')) || 0;
+    const top = Math.max(chromeTop, Math.min(window.innerHeight - dragState.h, e.clientY - dragState.offY));
     // Inline style overrides the default top/right anchor in CSS so the
     // sphere can sit anywhere. We clear `right` to avoid conflicting with
     // the explicit left we're setting now.

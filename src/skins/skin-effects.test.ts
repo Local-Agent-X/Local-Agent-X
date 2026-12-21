@@ -87,4 +87,27 @@ describe("skin effects", () => {
     win.laxEffects.setSkinEffect(null); // forces the next read
     expect(win.laxEffects.frameState()).toMatchObject({ context: 0, tokens: 0, maxTokens: 0 });
   });
+
+  it("tokensTotal counts the whole app's rounds and only ever goes up", () => {
+    const win: Record<string, any> = { innerWidth: 1280, innerHeight: 800, lastContextStatus: null, addEventListener: () => {} };
+    const doc = { documentElement: { getAttribute: () => "dark" }, querySelector: () => null, addEventListener: () => {}, readyState: "loading" };
+    runInNewContext(page("js/skin-effects.js"), {
+      window: win, document: doc, performance: { now: () => 1000 },
+      getComputedStyle: () => ({ getPropertyValue: () => "" }), localStorage: { getItem: () => null },
+      matchMedia: () => ({ matches: false }), setTimeout: () => 0,
+    });
+    const fx = win.laxEffects;
+    fx.noteAppTokens(50_000, 111); // on connect: the base, not a drop
+    expect(fx.frameState().tokensTotal).toBe(0);
+    fx.noteAppTokens(52_000, 111); // a round in some chat, open or not
+    fx.noteAppTokens(52_600, 111);
+    expect(fx.frameState().tokensTotal).toBe(2_600);
+    fx.noteAppTokens(52_600, 111); // a reconnect to the same server: nothing new
+    fx.noteAppTokens(900, 222); // the server restarted: all 900 are new
+    fx.noteAppTokens(1_000, 222);
+    expect(fx.frameState().tokensTotal).toBe(3_600);
+    fx.noteAppTokens(undefined, 222);
+    fx.noteAppTokens(5, undefined);
+    expect(fx.frameState().tokensTotal).toBe(3_600);
+  });
 });

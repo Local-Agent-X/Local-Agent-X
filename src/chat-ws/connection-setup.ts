@@ -10,6 +10,7 @@ import { browserClients, clients } from "./state.js";
 import { listActiveChatIds } from "./broadcast.js";
 import { sendFrame } from "./frames.js";
 import { reconcilePendingProcessRelaysInBackground } from "../canonical-loop/public/process-relay.js";
+import { appTokenCount } from "../canonical-loop/public/app-tokens.js";
 import { noteConnected, noteNoPong } from "./connection-log.js";
 
 const WS_MAX_AGE_MS = 24 * 60 * 60 * 1000;
@@ -67,6 +68,8 @@ export function setupConnection(ws: WebSocket, opts: { browser: boolean } = { br
   // every fresh connection, and the browser mints a sidebar row for every
   // id it receives here (setActiveSidebarSet → ensure()).
   sendFrame(ws, { type: "active_chats", sessionIds: listActiveChatIds() });
+  // The app-wide token count now: the base for a theme s.tokensTotal.
+  sendFrame(ws, { type: "app_tokens", ...appTokenCount() });
 
   // Replay bg_op_started for currently-running autopilot ops so a
   // fresh page load (or post-restart reconnect) sees the AGENTS card

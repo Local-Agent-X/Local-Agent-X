@@ -267,3 +267,15 @@ export function roundPromptTokens(turn: OpTurnRow, transport: AnthropicTransport
 	if (typeof model === "string" && tokens > effectiveContextWindow(model, transport)) return null;
 	return tokens;
 }
+
+/** One round's tokens as the provider counted them: the prompt, cached
+ *  parts included, plus the output. Anthropic reports cache reads and writes
+ *  BESIDE its input count, so they are added; OpenAI-style providers (Codex,
+ *  GPT, Grok, Ollama, local) report cached tokens as a slice INSIDE input
+ *  (`promptCachedTokens`), and Gemini's input already holds them, so neither
+ *  is added again (the same split cost-recording.ts bills on). */
+export function roundTokensOf(payload: Record<string, unknown> | null | undefined): number {
+  if (!payload) return 0;
+  const n = (k: string) => { const v = payload[k]; return typeof v === "number" && v > 0 ? v : 0; };
+  return n("usageInputTokens") + n("cacheReadTokens") + n("cacheCreateTokens") + n("usageOutputTokens");
+}

@@ -1,6 +1,6 @@
 /** Failure-atomic, lease-fenced post-turn commit. */
 import { randomUUID } from "node:crypto";
-import { aggregateOpUsage, roundPromptTokens } from "./op-usage.js";
+import { aggregateOpUsage, roundPromptTokens, roundTokensOf } from "./op-usage.js";
 import { emitStrict } from "./event-emitter.js";
 import { isLeaseExpired, withCurrentLeaseClaim, type LeaseClaim } from "./lease.js";
 import { persistOpKeepingSignalsStrict, StrictOpPersistenceError } from "./op-persist.js";
@@ -292,6 +292,7 @@ function projectTurnCommit(
       inputTokens: usage.usageInputTokens,
       outputTokens: usage.usageOutputTokens,
       totalTokens: usage.usageInputTokens + usage.usageOutputTokens,
+      roundTokens: roundTokensOf(turn.providerState.providerPayload as Record<string, unknown> | null),
     },
     ...(promptTokens !== null && typeof roundModel === "string"
       ? { context: { promptTokens, model: roundModel, transport, compacted: turn.providerState.viewCompacted === true } }

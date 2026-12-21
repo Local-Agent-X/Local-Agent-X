@@ -23,6 +23,7 @@
 import { setSessionBroadcaster } from "../ops/session-bridge.js";
 import { setIdleNudgeBroadcaster } from "../ops/idle-nudge.js";
 import { setFigureCheckBroadcaster } from "../canonical-loop/public/verification-pass.js";
+import { setAppTokensBroadcaster } from "../canonical-loop/public/app-tokens.js";
 import { GLOBAL_EVENT_TYPES } from "./process-relay-delivery.js";
 import { activeChats } from "./state.js";
 import { broadcastAll, broadcastToSession } from "./broadcast.js";
@@ -62,4 +63,7 @@ export function wireBridgeBroadcasters(): void {
 
   // The figures check's note on a reply: to the open tabs of that chat only.
   setFigureCheckBroadcaster((sessionId, event) => broadcastToSession(sessionId, event));
+
+  // The app-wide token count a theme reads as s.tokensTotal: to every tab.
+  setAppTokensBroadcaster((count) => { broadcastAll({ type: "app_tokens", ...count }); });
 }

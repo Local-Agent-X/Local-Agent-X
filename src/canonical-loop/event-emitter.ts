@@ -19,6 +19,7 @@ import { getBus, eventsChannel, streamChannel } from "./bus.js";
 import { recordCanonicalEvent, recordStreamChunk } from "./soak-metrics.js";
 import { recordCanonicalEvent as bridgeRecord } from "./session-bridge-observer.js";
 import { recordCostEvent } from "./cost-recording.js";
+import { recordAppTokenEvent } from "./app-token-meter.js";
 import { recordTrashScopeEvent } from "./trash-scope-observer.js";
 import { recordVerificationTrigger } from "./verification-trigger.js";
 import type { CanonicalEvent, CanonicalEventType } from "./types.js";
@@ -71,6 +72,7 @@ export function projectCanonicalEvent(
   } else if (sessionId) bridgeRecord(event, "all", sessionId);
   else bridgeRecord(event);
   recordCostEvent(event);
+  recordAppTokenEvent(event);
 }
 
 // Per-op dedup ledger for `error` events. Bug 2026-05-24: a single

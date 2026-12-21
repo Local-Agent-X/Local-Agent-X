@@ -63,7 +63,13 @@ export type GlobalFrame =
   | { type: "collab_changed"; id: string }
   /** One of the user's agents was asked for help by another agent (or by the main
    *  agent, `fromAgentId` null): the Agents hub shows the hand-off (agents/personal-asks.ts). */
-  | { type: "agent_ask"; fromAgentId: string | null; toAgentId: string };
+  | { type: "agent_ask"; fromAgentId: string | null; toAgentId: string }
+  /** The app's running token count, every model round of every chat and
+   *  worker since the server started (canonical-loop/app-token-meter.ts):
+   *  what a theme reads as s.tokensTotal. `since` is when the count started,
+   *  so a tab tells a restarted server from a reconnect. Sent on connect and,
+   *  coalesced, after rounds. */
+  | { type: "app_tokens"; total: number; since: number };
 
 export type GlobalFrameType = GlobalFrame["type"];
 
@@ -74,7 +80,7 @@ export const GLOBAL_FRAME_TYPES = [
   "chat_list_changed", "app-files-changed", "app:state", "app:event", "projects_changed", "learning_changed",
   "history_changed", "system_health", "inbox_item", "inbox_changed",
   "agent-spawn", "agent-update", "agent-output", "agent-complete", "workers_snapshot", "process_relay_delivery",
-  "work_claims_changed", "collab_changed", "agent_ask",
+  "work_claims_changed", "collab_changed", "agent_ask", "app_tokens",
 ] as const satisfies readonly GlobalFrameType[];
 
 type MissingFromList = Exclude<GlobalFrameType, (typeof GLOBAL_FRAME_TYPES)[number]>;

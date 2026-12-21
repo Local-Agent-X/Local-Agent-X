@@ -12,12 +12,14 @@
 //
 // An effect is registered as  register(id, label, make)  where make() returns
 // draw(ctx, s, dt). Every frame the canvas is cleared and draw is called with
-// dt in seconds and  s = { w, h, t, context, tokens, maxTokens, busy, mode,
+// dt in seconds and  s = { w, h, t, context, tokens, maxTokens, tokensTotal, busy, mode,
 // accent, text, bg, density, speed, size, reactive }.  context is how full the
 // chat's context is (0–1); with reactive on, size already grows with it.
 // tokens and maxTokens are the same thing as exact counts (0 when unknown):
 // context moves in whole percents, so a step of a few thousand tokens on a
-// large window shows only in tokens.
+// large window shows only in tokens. tokensTotal is the whole app's: every
+// model round of every chat, open or not, and of every worker and background
+// agent, counted since this page loaded; it only ever goes up.
 //
 // Perf-safe: pauses when the window is hidden, off under reduced-motion and on
 // narrow (phone) windows, device pixel ratio capped at 2.
@@ -33,6 +35,7 @@
   var skinFx = null;                     // the active skin's effect, or null
   var slow = { context: 0, tokens: 0, maxTokens: 0, busy: false, mode: 'dark', accent: '#40f0f0', text: '#c8d0e0', bg: '#0a0a0f' };
   var slowAt = 0;
+  var appTokens = 0, serverTokens = 0, serverSince = 0;  // the page's own count; the server's last total and when it started counting
 
   function reducedMotion() { try { return matchMedia('(prefers-reduced-motion: reduce)').matches; } catch (e) { return false; } }
   function tooSmall() { return window.innerWidth < 768; }
@@ -69,7 +72,7 @@
     var fx = wanted() || { density: 1, speed: 1, size: 1, reactive: false };
     return {
       w: window.innerWidth, h: window.innerHeight, t: t / 1000,
-      context: slow.context, tokens: slow.tokens, maxTokens: slow.maxTokens, busy: slow.busy, mode: slow.mode, accent: slow.accent, text: slow.text, bg: slow.bg,
+      context: slow.context, tokens: slow.tokens, maxTokens: slow.maxTokens, tokensTotal: appTokens, busy: slow.busy, mode: slow.mode, accent: slow.accent, text: slow.text, bg: slow.bg,
       density: fx.density, speed: fx.speed, reactive: !!fx.reactive,
       size: fx.size * (fx.reactive ? 1 + 2 * slow.context : 1)
     };
@@ -153,6 +156,16 @@
     /** The active skin's effect ({ kind, density, speed, size, reactive, code? }), or null when it has none. */
     setSkinEffect: function (fx) { skinFx = fx || null; slowAt = 0; sync(); },
     playing: function () { return playing; },
+    /** The server's app-wide total (an app_tokens frame), counted since
+     *  `since`. The first frame this page gets is only the base; after it,
+     *  the same `since` adds the difference (a reconnect included), and a new
+     *  one is a restarted server whose whole total is new. So tokensTotal
+     *  only goes up, by what the app used. */
+    noteAppTokens: function (total, since) {
+      if (typeof total !== 'number' || !(total >= 0) || typeof since !== 'number') return;
+      if (serverSince) appTokens += since === serverSince ? Math.max(0, total - serverTokens) : total;
+      serverTokens = total; serverSince = since;
+    },
     /** What the theme's overlay draws from too (skin-overlay.js). */
     frameState: frameState
   };

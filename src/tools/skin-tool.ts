@@ -213,6 +213,7 @@ export const skinTool: ToolDefinition = {
     "set_effect_code (code) is for a moving layer none of the built-in ones covers: plain JavaScript that defines draw(ctx, s, dt), " +
     "and optionally init(s), called every frame on a cleared full-window 2D canvas. s = {w, h, t (seconds), context (0–1, how full the chat's context is, in whole percents), " +
     "tokens and maxTokens (the same as exact token counts, 0 when unknown: use tokens to react to each step), " +
+    "tokensTotal (every model round of the whole app, any chat or background agent, counted since the page loaded; only goes up), " +
     "busy (the agent is working), mode (\"light\" | \"dark\"), accent, text, bg (CSS colors), density, speed, size, reactive}; dt is seconds since the last frame. " +
     "It runs in a sandbox with no network, no DOM beyond its canvas and no access to the app, so draw only. Keep it light: it runs behind text the user is reading. " +
     "For a look colors and a background cannot give (a font, stone or wooden panels, a framed message box, picture buttons, pillars), a theme has its own stylesheet: " +

@@ -166,6 +166,8 @@ function dispatchChatWsNonEvent(msg) {
   }
   if (msg.type === 'sidebar_pins_changed' && msg.pins) handleSidebarPinsChanged(msg);
   if (msg.type === 'chat_list_changed') handleChatListChanged(msg);
+  // The app-wide token count, for a theme's s.tokensTotal (skin-effects.js).
+  if (msg.type === 'app_tokens' && window.laxEffects) window.laxEffects.noteAppTokens(msg.total, msg.since);
 
   // Another socket retracted a turn (POST /api/retract): the server shrank the
   // session history and broadcast a bare {type:"history_changed", sessionId}.

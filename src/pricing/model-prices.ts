@@ -37,6 +37,10 @@ export const PRICING: Record<string, ModelPricing> = {
   "claude-mythos-5-2": { input: 8, output: 40, cacheRead: 0.025 }, // $0.20/MTok cache reads; platform.claude.com pricing via LiteLLM 2026-11-23
   "claude-mythos-5-1": { input: 10, output: 50, cacheRead: 0.025 },
   "claude-mythos-5": { input: 10, output: 50 }, // platform.claude.com models overview 2026-09-27: reads at the standard 10%
+  // Opus 5.6 / Sonnet 5.6: the 5.5 rates, cache reads $0.20 / $0.10 per MTok;
+  // Claude API reference 2026-12-21.
+  "claude-opus-5-6": { input: 4, output: 20, cacheRead: 0.05 },
+  "claude-sonnet-5-6": { input: 2, output: 10, cacheRead: 0.05 },
   "claude-opus-5-5": { input: 4, output: 20, cacheRead: 0.05 },
   // platform.claude.com pricing, read 2026-10-26: Sonnet 5.5 reads at 5% of
   // input ($0.10/MTok), Haiku 5.5 at the standard 10% ($0.01). Haiku 5.5 bills

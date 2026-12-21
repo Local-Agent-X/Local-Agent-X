@@ -32,7 +32,14 @@ export function normalizeAnthropicModel(model: string, mode: AnthropicAuthMode =
 
   const lower = trimmed.toLowerCase();
 
-  // Opus 5.5 — current Opus tier (1M context, 128K output, $4/$20). Adaptive
+  // Opus 5.6 / Sonnet 5.6 — the current Opus and Sonnet, at the 5.5 models'
+  // prices and 1M/128K shape. Thinking is always on and effort defaults to
+  // `medium` on both. A replayed thinking block whose earlier context changed
+  // is a 400 on every account; the adapter resends that step without replay
+  // (canonical-loop/adapters/anthropic.ts, consumeWithReplay).
+  if (matchesModelRef(lower, ["claude-opus-5-6", "claude-opus-5.6"]) || lower === "claude-opus-5-6[1m]") return "claude-opus-5-6";
+  if (matchesModelRef(lower, ["claude-sonnet-5-6", "claude-sonnet-5.6"]) || lower === "claude-sonnet-5-6[1m]") return "claude-sonnet-5-6";
+  // Opus 5.5 — the previous Opus (1M context, 128K output, $4/$20). Adaptive
   // thinking is ALWAYS ON: unlike Opus 5, `{type: "disabled"}` is rejected
   // outright, and the API's default effort drops to `medium`. Tested BEFORE
   // the opus-5 branch below — see matchesModelRef for why the order matters.
@@ -107,7 +114,7 @@ export function normalizeAnthropicModel(model: string, mode: AnthropicAuthMode =
  */
 export function anthropicUsesAdaptiveThinking(model: string): boolean {
   const m = normalizeAnthropicModel(model).toLowerCase();
-  // sonnet-5 also covers sonnet-5-5. haiku-5-5 is adaptive-only (a budget or a
+  // opus-5 and sonnet-5 also cover their 5-5 and 5-6 ids. haiku-5-5 is adaptive-only (a budget or a
   // non-default temperature is a 400); haiku-4-5 keeps the legacy shape.
   return /^claude-(fable-5|mythos-5|opus-5-5|opus-5|opus-4-[678]|sonnet-5|sonnet-4-6|haiku-5-5)/.test(m);
 }
@@ -146,8 +153,9 @@ export function anthropicThinkingOffMode(model: string): AnthropicThinkingOffMod
   // sonnet-5-5 is here for the same reason: `^claude-sonnet-5` below matches it,
   // and Sonnet 5.5 rejects `{type: "disabled"}` with a 400. Its own off-switch,
   // `{type: "between_tools"}`, is not modelled; omitting runs adaptive, so it is
-  // always-on here and a caller lowers effort instead.
-  if (/^claude-(fable-5|mythos-5|opus-5-5|sonnet-5-5)/.test(m)) return "always-on";
+  // always-on here and a caller lowers effort instead. The 5.6 pair rejects
+  // every off-switch, `between_tools` included.
+  if (/^claude-(fable-5|mythos-5|opus-5-[56]|sonnet-5-[56])/.test(m)) return "always-on";
   if (/^claude-(opus-5|sonnet-5|opus-4-[78]|haiku-5-5)/.test(m)) return "disabled-block";
   return "omit";
 }
@@ -165,8 +173,8 @@ const EFFORT_NONE: readonly AnthropicEffort[] = [];
  * one capability map, alongside anthropicUsesAdaptiveThinking and
  * anthropicThinkingOffMode. Effort rides INSIDE `output_config`, never
  * top-level, and omitting it leaves the model's own default: `high`, except
- * Opus 5.5 and Haiku 5.5, which default to `medium` (Anthropic's effort
- * guide, read 2026-11-12).
+ * Opus 5.5, Opus 5.6, Sonnet 5.6 and Haiku 5.5, which default to `medium`
+ * (Anthropic's effort guide, read 2026-11-12; 5.6 migration guide, 2026-12-21).
  *
  * - Fable 5 / Mythos 5 / Opus 5 / Opus 4.7 / 4.8 / Sonnet 5: all five levels.
  * - Opus 4.6 / Sonnet 4.6: no `xhigh` — that level arrived with Opus 4.7.
@@ -194,7 +202,7 @@ export function anthropicEffortLevels(model: string): readonly AnthropicEffort[]
  * 1. Support — a level the model doesn't accept (any level on Sonnet 4.5 /
  *    Haiku 4.5, `xhigh` on the 4.6 generation) is OMITTED rather than sent and
  *    400'd. Omission means the model's own default on models that HAVE an
- *    effort dial (`high`; `medium` on Opus 5.5 and Haiku 5.5); on models
+ *    effort dial (`high`; `medium` on Opus 5.5/5.6, Sonnet 5.6 and Haiku 5.5); on models
  *    without one the field simply has no meaning.
  * 2. Thinking interaction, OPUS 5 ONLY — "`thinking: {type: "disabled"}`
  *    returns 400 when `effort` is `xhigh` or `max`; it is accepted at `high`
@@ -215,12 +223,12 @@ export function resolveAnthropicEffort(
 ): AnthropicEffort | undefined {
   if (!effort) return undefined;
   if (!anthropicEffortLevels(model).includes(effort)) return undefined;
-  // `(?!-5)` keeps Opus 5.5 out: the ceiling exists because Opus 5 accepts a
-  // disabled block only at effort <= high. On 5.5 thinking cannot be disabled
+  // `(?!-[56])` keeps Opus 5.5 and 5.6 out: the ceiling exists because Opus 5 accepts a
+  // disabled block only at effort <= high. On those thinking cannot be disabled
   // at all, so `thinkingDisabled` never reaches the wire and must not silently
   // cost the caller xhigh/max.
   // Haiku 5.5 documents the same rule ("disabled only at high or below").
-  const disabledCeiling = /^claude-(opus-5(?!-5)|haiku-5-5)/.test(normalizeAnthropicModel(model).toLowerCase());
+  const disabledCeiling = /^claude-(opus-5(?!-[56])|haiku-5-5)/.test(normalizeAnthropicModel(model).toLowerCase());
   if (thinkingDisabled && disabledCeiling && (effort === "xhigh" || effort === "max")) return undefined;
   return effort;
 }
@@ -317,7 +325,7 @@ export function anthropicMaxOutputTokens(model: string): number {
   if (
     matchesModelRef(id, [
       "claude-fable-5", "claude-fable-5-1", "claude-fable-5-2", "claude-mythos-5", "claude-mythos-5-1", "claude-mythos-5-2",
-      "claude-opus-5-5", "claude-opus-5", "claude-sonnet-5-5", "claude-sonnet-5", "claude-haiku-5-5",
+      "claude-opus-5-6", "claude-sonnet-5-6", "claude-opus-5-5", "claude-opus-5", "claude-sonnet-5-5", "claude-sonnet-5", "claude-haiku-5-5",
       "claude-opus-4-8", "claude-opus-4-7", "claude-opus-4-6", "claude-opus-4-5",
       "claude-sonnet-4-6", "claude-sonnet-4-5",
     ])

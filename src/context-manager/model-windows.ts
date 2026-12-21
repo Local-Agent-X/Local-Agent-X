@@ -82,6 +82,7 @@ const MODEL_CONTEXTS: Record<string, number> = {
   // Anthropic — the Models API / model catalog rates every model from Opus 4.6
   // and Sonnet 4.6 on at 1M (LiteLLM agrees). Opus 4.5 and Haiku 4.5 are 200k.
   // Sonnet 4.5 is gone: Anthropic retired it on 2026-11-30.
+  "claude-opus-5-6": 1_000_000,
   "claude-opus-5-5": 1_000_000,
   "claude-fable-5": 1_000_000,
   "claude-fable-5-1": 1_000_000,
@@ -89,6 +90,7 @@ const MODEL_CONTEXTS: Record<string, number> = {
   "claude-mythos-5-2": 1_000_000,
   "claude-mythos-5-1": 1_000_000,
   "claude-mythos-5": 1_000_000,
+  "claude-sonnet-5-6": 1_000_000,
   "claude-sonnet-5-5": 1_000_000,
   "claude-haiku-5-5": 1_000_000,
   "claude-sonnet-5": 1_000_000,
@@ -105,6 +107,7 @@ const MODEL_CONTEXTS: Record<string, number> = {
   "claude-opus-4-8[1m]": 1_000_000,
   "claude-opus-5[1m]": 1_000_000,
   "claude-opus-5-5[1m]": 1_000_000,
+  "claude-opus-5-6[1m]": 1_000_000,
   // Gemini — ai.google.dev model pages, read 2026-09-27: "Input token limit
   // 1,048,576" for every listed Pro and Flash model (LiteLLM: the same figure).
   "gemini-4-neon": 1_048_576,

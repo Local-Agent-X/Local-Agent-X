@@ -78,9 +78,12 @@ describe("the adapter stores and replays thinking", () => {
     expect(seen[1].messages.find((m) => m.role === "assistant")?.reasoningPayload).toEqual([thinking]);
   });
 
-  it("a refused replay is sent again without it, unreported, and replay stays off", async () => {
+  it.each([
+    ["an altered signature", "Anthropic 400: messages.1.content.0: Invalid `signature` in `thinking` block"],
+    ["changed earlier context (Opus 5.6, Sonnet 5.6)", "Anthropic 400: messages.1.content.0: Invalid `signature` in `thinking` block. The block is bound to a different conversation. Remove the block, or set `thinking.block_binding.prefix_mismatch_behavior` to \"drop_block\"."],
+  ])("a replay refused for %s is sent again without it, unreported, and replay stays off", async (_why, message) => {
     const seen: AnthropicTransportRequest[] = [];
-    const refuse: Ev[] = [{ type: "error", code: "transport_error", message: "Anthropic 400: messages.1.content.0: Invalid `signature` in `thinking` block" }, { type: "done" }];
+    const refuse: Ev[] = [{ type: "error", code: "transport_error", message }, { type: "done" }];
     const ok: Ev[] = [{ type: "text", delta: "done" }, { type: "done", stopReason: "end_turn" }];
     const a = new AnthropicAdapter({ model: "claude-opus-5-5", transport: transport([() => toolStep, (req) => (req.messages.some((m) => m.reasoningPayload) ? refuse : ok), () => ok], seen) });
     const { row } = await turn(a, [user]);

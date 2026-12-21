@@ -490,3 +490,29 @@ describe("Claude Sonnet 5.5 and Haiku 5.5 get their own request shape", () => {
     }
   });
 });
+
+// Opus 5.6 and Sonnet 5.6 (added 2026-12-21). Same id collision as the 5.5
+// pair: unlisted, `^claude-opus-5` gave Opus 5.6 a `disabled` block it rejects.
+describe("Claude Opus 5.6 and Sonnet 5.6 get their own request shape", () => {
+  it.each(["opus", "sonnet"])("%s 5.6 keeps its own id through every alias", (family) => {
+    const id = `claude-${family}-5-6`;
+    for (const alias of [id, `anthropic/${id}`, `${id}[1m]`, `claude-${family}-5.6`, `${id}-20261215`]) {
+      expect(normalizeAnthropicModel(alias), alias).toBe(id);
+    }
+  });
+
+  it.each(["claude-opus-5-6", "claude-sonnet-5-6"])("%s is adaptive, always on, with the full effort dial", (m) => {
+    expect(anthropicUsesAdaptiveThinking(m)).toBe(true);
+    expect(anthropicThinkingOffMode(m)).toBe("always-on");
+    expect(anthropicEffortLevels(m)).toEqual(["low", "medium", "high", "xhigh", "max"]);
+    expect(resolveAnthropicEffort(m, "max", true)).toBe("max");
+    expect(anthropicMaxOutputTokens(m)).toBe(128_000);
+  });
+
+  it.each(["claude-opus-5-6", "claude-sonnet-5-6"])("%s is offered on both Claude lanes with a window", (m) => {
+    expect(PROVIDERS.anthropic.models).toContain(m);
+    expect(PROVIDERS["anthropic-api"].models).toContain(m);
+    expect(lookupContextWindow(m)).toBe(1_000_000);
+    expect(classifyModel(m)).toBe("strong");
+  });
+});

@@ -105,6 +105,11 @@ export const ModelProfileSchema = z.object({
    *  and adds only the message's semantic picks, with undo counterparts paired
    *  in (tools/undo-pairs.ts). */
   toolMembership: z.enum(["catalog", "essentials"]),
+  /** Whether a code session holds the worker tools from its first call
+   *  (tools/tool-kits.ts CODE_SESSION_WORKER_TOOLS) instead of behind
+   *  tool_search. Absent: on for every provider but the local runtime
+   *  (modelWorkerToolsLoaded). */
+  workerToolsLoaded: z.boolean().optional(),
   maxToolsExposed: z.number().int().positive(),
   toolsPerTurn: z.number().int().positive().nullable(),
   fewShotExamples: z.number().int().min(0),
@@ -334,6 +339,17 @@ export function modelNudgeInToolDescription(modelId: string, ctx: ModelDefaultsC
 export function modelToolMembership(modelId: string, ctx: ModelDefaultsContext = {}): "catalog" | "essentials" {
   return profileOrNull(modelId, "tool membership falls back to the default")?.toolMembership
     ?? (isLocal(ctx) && ctx.tier !== "strong" ? "essentials" : "catalog");
+}
+
+/** Whether a code session on this model holds the worker tools from its first
+ *  call. A lead that never had agent_spawn in its tools never handed work out,
+ *  whatever the prompt said: 0 of 4 builds of one full brief on
+ *  claude-fable-5-2 against 4 of 4 with it loaded (2026-12-21), and no lead
+ *  searched for it. Every cloud provider defaults to on. The local runtime
+ *  defaults to off: its workers run one at a time, so handing parts out buys
+ *  no time there, and every loaded schema is re-sent in a small window. */
+export function modelWorkerToolsLoaded(modelId: string, ctx: ModelDefaultsContext = {}): boolean {
+  return profileOrNull(modelId, "worker tools fall back to the default")?.workerToolsLoaded ?? !isLocal(ctx);
 }
 
 export type HarnessGuard = keyof NonNullable<ModelProfile["guards"]>;

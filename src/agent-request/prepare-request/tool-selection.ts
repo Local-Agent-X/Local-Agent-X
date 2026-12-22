@@ -13,7 +13,7 @@ import type { ChannelKind } from "../types.js";
 import type { ChatMode } from "../../session/mode.js";
 import { filterToolsForMessage } from "../tool-filter.js";
 import { createLogger } from "../../logger.js";
-import { CAPABILITY_CLASS_MEMBERS } from "../../tool-registry.js";
+import { CAPABILITY_CLASS_MEMBERS, hiddenForSession } from "../../tool-registry.js";
 import {
   applyProductBuildToolRoute,
   isGreenfieldExpansion,
@@ -125,12 +125,20 @@ export function stripInlineBuildTools(
  * not hold is taken out again downstream (hiddenForSession).
  */
 async function sessionKitTools(input: ToolSelectionInput, tier: Tier): Promise<ToolDefinition[]> {
-  const { selectTools: selectKit, CODE_SESSION_KIT } = await import("../../tools/tool-kits.js");
+  const { selectTools: selectKit, CODE_SESSION_KIT, CODE_SESSION_WORKER_TOOLS } = await import("../../tools/tool-kits.js");
   const { shrinkToolsForTier } = await import("../../tools/tier-tool-set.js");
   const { withUndoCounterparts } = await import("../../tools/undo-pairs.js");
+  const { modelWorkerToolsLoaded } = await import("../../local-runtimes/model-profile.js");
+  // The local provider also serves Ollama's cloud models (ollama-cloud.ts):
+  // those are hosted, and their workers run side by side like any cloud model's.
+  const { isCloudModel } = await import("../../ollama-cloud.js");
+  const servedBy = input.resolvedProvider === "local" && isCloudModel(input.resolvedModel) ? "ollama-cloud" : input.resolvedProvider;
+  const forModel = modelWorkerToolsLoaded(input.resolvedModel, { provider: servedBy, tier }) ? selectKit(CODE_SESSION_WORKER_TOOLS) : [];
+  // A session that may not start workers (an in-editor chat) holds none of them, not the two it could still call.
+  const workerTools = forModel.some((name) => hiddenForSession(name, input.sessionId)) ? [] : forModel;
   const kit = boundAgentOf(input.sessionId)
     ? input.allAgentTools.filter((t) => !boundAgentToolRefusal(t.name, input.sessionId)).map((t) => t.name)
-    : selectKit(CODE_SESSION_KIT);
+    : [...selectKit(CODE_SESSION_KIT), ...workerTools];
   const names = new Set([...kit, ...(sessionToolsOf(input.sessionId) ?? []), ...deviceToolNamesFor(input.sessionId), ...roomToolNamesFor(input.sessionId), ...owedToolNamesFor(input.sessionId)]);
   let tools = withUndoCounterparts(input.allAgentTools.filter((t) => names.has(t.name)), input.allAgentTools);
   // Compaction only, at the set's own size. Handing it the catalog made it
@@ -381,7 +389,11 @@ export async function selectTools(input: ToolSelectionInput): Promise<ToolSelect
     // number until 2026-07-15 and were silently coupled — raising medium for
     // model-capacity reasons would have pushed Gemini further past Google's
     // documented 10-20 ceiling as a side effect. Pinned so they move apart.
-    tools = shrinkToolsForTier(tools, capTier, input.allAgentTools, GEMINI_STRONG_TOOL_CAP);
+    // A session with a kit of its own is capped within that kit. Handing the
+    // cap the catalog refilled the set from the essentials instead: a Gemini
+    // code session lost grep, glob, the step list and the worker tools to
+    // browser, self_edit and memory (the same swap sessionKitTools avoids).
+    tools = shrinkToolsForTier(tools, capTier, perMessage ? input.allAgentTools : undefined, GEMINI_STRONG_TOOL_CAP);
     if (!tools.some(t => t.name === "tool_search")) {
       const ts = input.allAgentTools.find(t => t.name === "tool_search");
       if (ts) tools = [ts, ...tools];

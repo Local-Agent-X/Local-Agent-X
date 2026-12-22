@@ -64,7 +64,8 @@ export const BUILDER_KIT: readonly string[] = [...CODING_KIT, ...toolsTagged("we
 /** What a code session (session/mode.ts) loads up front: read, find (structural
  *  search included: who uses a name is a coding question), change and run code,
  *  a step list, a review of the request's changes, deleting a file, and
- *  tool_search. Everything else (processes, the web, HTTP, images) is one tool_search away, is
+ *  tool_search, and the worker tools where the model's workers run side by
+ *  side (CODE_SESSION_WORKER_TOOLS). Everything else (processes, the web, HTTP, images) is one tool_search away, is
  *  named in the prompt's deferred-tool list, and stays loaded for the rest of the
  *  session once loaded. Every loaded schema is re-sent on every model call: the
  *  23-tool kit cost ~6.2k tokens a call, most of it tools a coding turn rarely
@@ -82,6 +83,20 @@ export const CODE_SESSION_KIT: ToolSelection = {
     exit_plan_mode: "ends plan mode (the user's Plan picker) by showing the plan on an approval card; without it the agent must load it by name first",
     task_list: "reads the session's step list back",
     task_get: "reads one task with its output",
+  },
+};
+
+/** What a code session also loads up front on a model whose workers can run
+ *  side by side (local-runtimes/model-profile.ts modelWorkerToolsLoaded): start
+ *  a worker, see how it is doing, read what it wrote. Named, not the
+ *  `delegation` tag: that tag also covers the background-op tools, which a
+ *  coding lead does not need in every call's schema. */
+export const CODE_SESSION_WORKER_TOOLS: ToolSelection = {
+  tags: [],
+  plus: {
+    agent_spawn: "hands a part of the work to a worker; a lead that had to find it through tool_search never used it",
+    agent_status: "says whether a worker the lead started is still running",
+    agent_output: "reads what a worker wrote, which the lead checks before building on it",
   },
 };
 

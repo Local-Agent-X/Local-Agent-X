@@ -24,17 +24,19 @@ function tool(name: string): ToolDefinition {
 }
 
 const KIT = kits.selectTools(kits.CODE_SESSION_KIT);
+// What a cloud model's code session holds beside the kit (code-session-worker-tools.test.ts).
+const WORKER_TOOLS = kits.selectTools(kits.CODE_SESSION_WORKER_TOOLS);
 function catalog(): ToolDefinition[] {
-  const all = [...new Set([...KIT, "email_send", "browser", "memory_search", "memory_save", "self_edit", "http_request", "pptx_create"])].map(tool);
+  const all = [...new Set([...KIT, ...WORKER_TOOLS, "email_send", "browser", "memory_search", "memory_save", "self_edit", "http_request", "pptx_create"])].map(tool);
   applyAudiences(all);
   return all;
 }
 
 const names = (ts: ToolDefinition[]) => ts.map((t) => t.name).sort();
-async function turn(message: string, sessionId = "code-session", mode: "code" | "chat" = "code", model = "claude-opus-5-5") {
+async function turn(message: string, sessionId = "code-session", mode: "code" | "chat" = "code", model = "claude-opus-5-5", provider = "anthropic") {
   return (await selectTools({
     message, sessionId, channel: "web", mode, allAgentTools: catalog(), bridgeTools: [],
-    resolvedProvider: "anthropic", resolvedModel: model,
+    resolvedProvider: provider, resolvedModel: model,
   })).tools;
 }
 
@@ -47,7 +49,7 @@ beforeEach(() => {
 
 describe("selectTools — a code session", () => {
   it("loads the code session kit, tool_search included", async () => {
-    expect(names(await turn("fix the failing test"))).toEqual([...KIT].sort());
+    expect(names(await turn("fix the failing test"))).toEqual([...KIT, ...WORKER_TOOLS].sort());
     expect(KIT).toContain("tool_search");
     for (const name of ["bash", "read", "write", "edit", "grep", "glob", "structural_search", "update_plan", "wrap_up", "session_start", "exit_plan_mode", "task_list", "task_get"]) expect(KIT).toContain(name);
   });
@@ -88,7 +90,7 @@ describe("selectTools — a code session", () => {
   // self_edit, memory_save and memory_search in place of grep, glob and the
   // task tools, from the tier's essentials list.
   it("a local model's code session gets the same kit, only compacted", async () => {
-    const local = await turn("fix the failing test", "local-code", "code", "qwen3.6:27b-172k");
+    const local = await turn("fix the failing test", "local-code", "code", "qwen3.6:27b-172k", "local");
     expect(names(local)).toEqual([...KIT].sort());
   });
 

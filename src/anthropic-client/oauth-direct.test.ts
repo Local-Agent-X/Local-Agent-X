@@ -95,28 +95,38 @@ describe("adoptRequiredClaudeCodeVersion — the claude-code version floor", () 
   afterEach(() => resetClaudeCodeVersionForTest());
 
   it("sends a floor that clears Opus 5.5 with no CLI installed", () => {
-    expect(claudeCodeUserAgent()).toBe("claude-code/2.1.280 (external, cli)");
+    expect(claudeCodeUserAgent()).toBe("claude-code/2.1.290 (external, cli)");
   });
 
   it("adopts a newer required version from the real 400 text and puts it on the wire", () => {
-    expect(adoptRequiredClaudeCodeVersion(floorError("2.1.280", "2.1.300"))).toBe(true);
+    expect(adoptRequiredClaudeCodeVersion(floorError("2.1.290", "2.1.300"), claudeCodeUserAgent())).toBe(true);
     expect(buildOAuthHeaders("tok")["user-agent"]).toBe("claude-code/2.1.300 (external, cli)");
   });
 
   it("compares numerically, not lexically (2.1.1000 > 2.1.999)", () => {
-    expect(adoptRequiredClaudeCodeVersion(floorError("2.1.280", "2.1.999"))).toBe(true);
-    expect(adoptRequiredClaudeCodeVersion(floorError("2.1.999", "2.1.1000"))).toBe(true);
+    expect(adoptRequiredClaudeCodeVersion(floorError("2.1.290", "2.1.999"), claudeCodeUserAgent())).toBe(true);
+    expect(adoptRequiredClaudeCodeVersion(floorError("2.1.999", "2.1.1000"), claudeCodeUserAgent())).toBe(true);
     expect(claudeCodeUserAgent()).toContain("2.1.1000");
   });
 
   it("refuses a floor we already meet, so a persisting rejection cannot loop", () => {
-    expect(adoptRequiredClaudeCodeVersion(floorError("2.1.280", "2.1.280"))).toBe(false);
-    expect(adoptRequiredClaudeCodeVersion(floorError("2.1.280", "2.1.110"))).toBe(false);
-    expect(claudeCodeUserAgent()).toContain("2.1.280");
+    expect(adoptRequiredClaudeCodeVersion(floorError("2.1.290", "2.1.290"), claudeCodeUserAgent())).toBe(false);
+    expect(adoptRequiredClaudeCodeVersion(floorError("2.1.290", "2.1.110"), claudeCodeUserAgent())).toBe(false);
+    expect(claudeCodeUserAgent()).toContain("2.1.290");
+  });
+
+  // Two requests leave together right after a start; both are refused. The
+  // second refusal is read once the first has already adopted the floor, and
+  // its request still has to go again: it carried the old version.
+  it("a request refused at an older version goes again even when another request already adopted the floor", () => {
+    const sent = claudeCodeUserAgent();
+    expect(adoptRequiredClaudeCodeVersion(floorError("2.1.290", "2.1.300"), sent)).toBe(true);
+    expect(adoptRequiredClaudeCodeVersion(floorError("2.1.290", "2.1.300"), sent)).toBe(true);
+    expect(adoptRequiredClaudeCodeVersion(floorError("2.1.300", "2.1.300"), claudeCodeUserAgent())).toBe(false);
   });
 
   it("ignores unrelated 400s", () => {
-    expect(adoptRequiredClaudeCodeVersion(JSON.stringify({ type: "error", error: { type: "invalid_request_error", message: "You're out of extra usage" } }))).toBe(false);
-    expect(adoptRequiredClaudeCodeVersion("")).toBe(false);
+    expect(adoptRequiredClaudeCodeVersion(JSON.stringify({ type: "error", error: { type: "invalid_request_error", message: "You're out of extra usage" } }), claudeCodeUserAgent())).toBe(false);
+    expect(adoptRequiredClaudeCodeVersion("", claudeCodeUserAgent())).toBe(false);
   });
 });

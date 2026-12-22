@@ -69,7 +69,8 @@ const OAUTH_BETAS = [
 // who updated it still needed a restart to drop the cached value. Now the
 // version starts at a known-good floor and ratchets UP to whatever a rejection
 // names; streamViaAPI retries that request once with the adopted version.
-const CLAUDE_CODE_VERSION_FLOOR = "2.1.280";
+// Fable 5.2 was moved to 2.1.290 on 2026-12-22.
+const CLAUDE_CODE_VERSION_FLOOR = "2.1.290";
 let claudeCodeVersion = CLAUDE_CODE_VERSION_FLOOR;
 
 const REQUIRED_VERSION_RE = /version (\d+\.\d+\.\d+) or newer is required/;
@@ -84,15 +85,24 @@ export function claudeCodeUserAgent(): string {
   return `claude-code/${claudeCodeVersion} (external, cli)`;
 }
 
-/** If `errorText` is a version-floor rejection naming a version NEWER than the
- *  one we send, adopt it and return true (the caller retries once). Returns
- *  false for any other error, or a floor we already meet — so a rejection that
- *  persists after adopting can never loop. */
-export function adoptRequiredClaudeCodeVersion(errorText: string): boolean {
+/** If `errorText` is a version-floor rejection, adopt the version it names
+ *  when that is NEWER than the one we send, and say whether the refused
+ *  request should go again: true when it carried an older version than we
+ *  send now (the caller retries once). False for any other error, or a
+ *  request that already carried the current version, so a rejection that
+ *  persists after adopting can never loop.
+ *
+ *  `sentUserAgent` is what the refused request carried, not what we send at
+ *  the time its refusal is read. Two requests leave together right after a
+ *  start (a chat's first turn and the call that names the chat); both are
+ *  refused, the first to be read adopts the floor, and the second, compared
+ *  against the version already adopted, was not sent again: the turn failed
+ *  with the floor's 400 while the next one worked (2026-12-22). */
+export function adoptRequiredClaudeCodeVersion(errorText: string, sentUserAgent: string): boolean {
   const required = REQUIRED_VERSION_RE.exec(errorText)?.[1];
-  if (!required || compareVersions(required, claudeCodeVersion) <= 0) return false;
-  claudeCodeVersion = required;
-  return true;
+  if (!required) return false;
+  if (compareVersions(required, claudeCodeVersion) > 0) claudeCodeVersion = required;
+  return sentUserAgent !== claudeCodeUserAgent();
 }
 
 export function resetClaudeCodeVersionForTest(): void {

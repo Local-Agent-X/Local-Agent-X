@@ -42,7 +42,7 @@ describe("version-floor 400 on the direct-OAuth path", () => {
   it("adopts the named version and retries once; the turn streams normally", async () => {
     const agents = stubFloor("2.1.300");
     const events = await collect("direct-oauth:tok");
-    expect(agents).toEqual(["claude-code/2.1.280 (external, cli)", "claude-code/2.1.300 (external, cli)"]);
+    expect(agents).toEqual(["claude-code/2.1.290 (external, cli)", "claude-code/2.1.300 (external, cli)"]);
     expect(events.some(e => e.type === "text")).toBe(true);
     expect(events.some(e => e.type === "error")).toBe(false);
   });
@@ -53,6 +53,29 @@ describe("version-floor 400 on the direct-OAuth path", () => {
     await collect("direct-oauth:tok");
     expect(agents).toHaveLength(3);
     expect(agents[2]).toContain("2.1.300");
+  });
+
+  // A chat's first turn and the call that names the chat leave together right
+  // after a start. Both were refused, one adopted the floor and went again,
+  // and the other failed the turn with the floor's 400 (2026-12-22).
+  it("two requests refused together both go again, each once", async () => {
+    const agents: string[] = [];
+    let bothSent!: () => void;
+    const both = new Promise<void>((resolve) => { bothSent = resolve; });
+    vi.stubGlobal("fetch", vi.fn(async (_url: string, init: RequestInit) => {
+      const ua = (init.headers as Record<string, string>)["user-agent"] ?? "";
+      agents.push(ua);
+      if (ua.includes("claude-code/2.1.300 ")) return new Response(OK, { status: 200 });
+      if (agents.length === 2) bothSent();
+      await both;
+      return new Response(floor("2.1.300"), { status: 400 });
+    }));
+    const [first, second] = await Promise.all([collect("direct-oauth:tok"), collect("direct-oauth:tok")]);
+    expect(agents.map((ua) => ua.replace(/^claude-code\/(\S+) .*/, "$1"))).toEqual(["2.1.290", "2.1.290", "2.1.300", "2.1.300"]);
+    for (const events of [first, second]) {
+      expect(events.some(e => e.type === "text")).toBe(true);
+      expect(events.some(e => e.type === "error")).toBe(false);
+    }
   });
 
   it("a floor we already send is surfaced as the plain error, once — no loop", async () => {

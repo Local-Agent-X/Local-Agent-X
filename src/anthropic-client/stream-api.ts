@@ -204,7 +204,7 @@ async function sendWithRecovery(
     await response.text().catch(() => undefined); // drain the refused reply before replacing it
     response = await postMessages(headers, body, signal);
   };
-  if (oauth && adoptRequiredClaudeCodeVersion(await refusal())) {
+  if (oauth && adoptRequiredClaudeCodeVersion(await refusal(), headers["user-agent"])) {
     headers = { ...headers, "user-agent": claudeCodeUserAgent() };
     await resend();
   }

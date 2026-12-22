@@ -23,6 +23,14 @@ export interface ProductBuildTurn {
   projectDir?: string;
   reason: string;
   directive: string;
+  /** The durable build is this session's own: it started it or took it up.
+   *  Absent when it was found among other sessions' builds, which is a guess
+   *  at whose build is meant on top of the wording's guess at what is asked. */
+  ownBuild?: true;
+  /** That build is running in the background right now, so it owns the
+   *  project's files and this turn does not build inline (tool-selection.ts).
+   *  From the build's own state, never from the message. */
+  runningNow?: true;
 }
 
 export type ContinuationResolver = (sessionId: string) => AppBuildContinuationResolution;
@@ -49,8 +57,22 @@ function projectArg(projectDir: string | undefined): string {
   return projectDir ? ` with project_dir="${projectDir.replace(/\\/g, "/")}"` : "";
 }
 
-function continuationTurn(resolution: AppBuildContinuationResolution): ProductBuildTurn | null {
+/** What is known of the build apart from the message: whose it is, and
+ *  whether it is running. Only these take a tool away from the turn. A space
+ *  game's brief said "Progress saves automatically", three old builds of other
+ *  chats were on record, and its lead was sent out without write, edit or bash
+ *  (2026-12-22). */
+function buildFacts(resolution: Exclude<AppBuildContinuationResolution, { kind: "none" }>, sessionId: string): Pick<ProductBuildTurn, "ownBuild" | "runningNow"> {
+  if (resolution.kind === "ambiguous") {
+    return resolution.candidates.every(candidate => candidate.sessionIds.includes(sessionId)) ? { ownBuild: true } : {};
+  }
+  if (resolution.adopted) return {};
+  return { ownBuild: true, ...(resolution.candidate.live ? { runningNow: true as const } : {}) };
+}
+
+function continuationTurn(resolution: AppBuildContinuationResolution, sessionId: string): ProductBuildTurn | null {
   if (resolution.kind === "none") return null;
+  const facts = buildFacts(resolution, sessionId);
   if (resolution.kind === "ambiguous") {
     const projects = resolution.candidates
       .map(candidate => candidate.projectDir)
@@ -62,6 +84,7 @@ function continuationTurn(resolution: AppBuildContinuationResolution): ProductBu
     return {
       kind: "ambiguous",
       action: null,
+      ...facts,
       reason: "Multiple durable Product Build candidates matched this continuation request.",
       directive:
         `${ONLY_IF_ASKED} If they are, do not call a build tool and do not guess: ask exactly one question: ${question} ` +
@@ -79,6 +102,7 @@ function continuationTurn(resolution: AppBuildContinuationResolution): ProductBu
     return {
       kind: "continuation",
       action,
+      ...facts,
       projectDir: candidate.projectDir,
       reason: candidate.reason,
       directive:
@@ -91,6 +115,7 @@ function continuationTurn(resolution: AppBuildContinuationResolution): ProductBu
   return {
     kind: "continuation",
     action,
+    ...facts,
     targetTool: action,
     projectDir: candidate.projectDir,
     reason: candidate.reason,
@@ -114,7 +139,7 @@ export function resolveProductBuildContinuationTurn(
   // (label-check-grok, 2026-11-26).
   if (isSentByApp(message)) return null;
   if (!isProductBuildContinuationRequest(message)) return null;
-  return continuationTurn(resolver(sessionId));
+  return continuationTurn(resolver(sessionId), sessionId);
 }
 
 const GREENFIELD_EXPANSION = /^\s*`\/greenfield`/;
@@ -162,8 +187,13 @@ export function applyProductBuildToolRoute(
   turn: ProductBuildTurn | null,
 ): ToolDefinition[] {
   if (!turn) return tools;
-  const kept = tools.filter(tool => !BUILD_WORKFLOW_TOOLS.has(tool.name));
   const allowed = turn.allowedWorkflowTools ?? (turn.targetTool ? [turn.targetTool] : []);
   const routed = allTools.filter(tool => allowed.includes(tool.name));
+  // Another chat's build, matched from wording: the tool that continues it is
+  // offered, and the turn keeps every tool it had.
+  if (turn.kind !== "methodology" && !turn.ownBuild) {
+    return [...routed.filter(tool => !tools.some(held => held.name === tool.name)), ...tools];
+  }
+  const kept = tools.filter(tool => !BUILD_WORKFLOW_TOOLS.has(tool.name));
   return [...routed, ...kept];
 }

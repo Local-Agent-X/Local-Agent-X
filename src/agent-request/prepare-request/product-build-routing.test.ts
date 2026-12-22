@@ -218,6 +218,69 @@ describe("canonical tool selection routing", () => {
   });
 });
 
+// 2026-12-22: a space game's brief said "Progress saves automatically". That
+// matched "progress" + "build", three old builds of other chats were on
+// record, and the lead's first request went out without write, edit or bash,
+// on Grok and on Claude alike. The wording is a guess at what is asked, and
+// another chat's build a guess at whose is meant, so neither takes a tool.
+// What does is a fact: this session's own build, running in the background.
+describe("a continuation matched from wording takes tools only on what is known of the build", () => {
+  const brief = "Build a realistic 3D space exploration game for my son. Progress saves automatically and is still there after a restart.";
+  const others = (...dirs: string[]): AppBuildContinuationResolution => ({
+    kind: "ambiguous",
+    action: null,
+    candidates: dirs.map(projectDir => ({ ...resolved("build_plan_resume", "halted").candidate, projectDir, sessionIds: ["another-chat"], adoptable: true })),
+  });
+  const running = (): AppBuildContinuationResolution => {
+    const own = resolved("build_plan_status", "running");
+    return { ...own, candidate: { ...own.candidate, live: true } };
+  };
+
+  it("the brief reads as a continuation, which is why the facts decide", () => {
+    expect(isProductBuildContinuationRequest(brief)).toBe(true);
+  });
+
+  it.each([["a chat", undefined], ["a code session", "code"]] as const)("other chats' builds leave %s every tool it had, with the question as advice", async (_label, mode) => {
+    const plain = await selection({ message: "hello", mode });
+    const result = await selection({ message: brief, mode, continuationResolver: () => others("C:\\apps\\shop", "C:\\apps\\habits", "C:\\apps\\workout") });
+    const names = result.tools.map(item => item.name);
+    expect(result.productBuildTurn).toMatchObject({ kind: "ambiguous" });
+    expect(result.productBuildTurn?.ownBuild).toBeUndefined();
+    for (const held of plain.tools.map(item => item.name)) expect(names).toContain(held);
+    expect(names).toContain("write");
+    expect(names).toContain("bash");
+    expect(result.productBuildTurn?.directive).toContain("first decide whether the user is actually asking");
+  });
+
+  it("one build of another chat is offered its tool, and nothing is taken", async () => {
+    const adopted: AppBuildContinuationResolution = { ...resolved("build_plan_resume", "halted"), adopted: true };
+    const names = (await selection({ message: brief, continuationResolver: () => adopted })).tools.map(item => item.name);
+    for (const name of ["write", "bash", "build_app", "build_plan_resume"]) expect(names).toContain(name);
+  });
+
+  it("this session's own build that is not running keeps the tools to do what was asked; only its sibling build tools go", async () => {
+    const result = await selection({ message: brief, continuationResolver: () => resolved("build_plan_resume", "halted") });
+    const names = result.tools.map(item => item.name);
+    expect(result.productBuildTurn).toMatchObject({ ownBuild: true });
+    expect(result.productBuildTurn?.runningNow).toBeUndefined();
+    for (const name of ["write", "bash", "build_plan_resume"]) expect(names).toContain(name);
+    expect(names).not.toContain("build_app");
+  });
+
+  it("this session's own build running in the background is not also built inline", async () => {
+    const result = await selection({ message: "what is the build status", continuationResolver: running });
+    const names = result.tools.map(item => item.name);
+    expect(result.productBuildTurn).toMatchObject({ ownBuild: true, runningNow: true });
+    for (const name of ["write", "bash", "self_edit"]) expect(names).not.toContain(name);
+    for (const name of ["read", "build_plan_status"]) expect(names).toContain(name);
+  });
+
+  it("a build persisted as running, with nothing running, is not a running build", async () => {
+    const names = (await selection({ message: "what is the build status", continuationResolver: () => resolved("build_plan_status", "running") })).tools.map(item => item.name);
+    expect(names).toContain("write");
+  });
+});
+
 // label-check-grok, 2026-11-26: the packet that asks the build's lead for a
 // decision says "build" and lists "continue" among its answers, so it read as
 // the user asking to continue their build. With the build running, the turn

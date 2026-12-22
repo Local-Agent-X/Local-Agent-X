@@ -38,6 +38,8 @@ export interface AppBuildContinuationCandidate {
   sessionIds: string[];
   resumable: boolean;
   adoptable: boolean;
+  /** An orchestration for the project is running in this process right now. */
+  live?: true;
   reason: string;
 }
 
@@ -113,6 +115,23 @@ function evidenceForProject(
   };
 }
 
+/** The candidate for a project an orchestration is building right now, in this process. */
+function runningCandidate(evidence: ProjectEvidence, sessionIds: string[]): AppBuildContinuationCandidate | null {
+  const live = evidence.active[0];
+  if (!live) return null;
+  return {
+    action: "build_plan_status",
+    phase: "running",
+    projectDir: evidence.projectDir,
+    opId: live.opId,
+    sessionIds,
+    resumable: false,
+    adoptable: true,
+    live: true,
+    reason: "An orchestration for this project is active in the current process.",
+  };
+}
+
 function candidateFromEvidence(
   evidence: ProjectEvidence,
   sources: AppBuildContinuationSources,
@@ -122,19 +141,8 @@ function candidateFromEvidence(
     ...evidence.registered.map(item => item.sessionId),
     ...evidence.active.map(item => item.sessionId),
   ]);
-  const live = evidence.active[0];
-  if (live) {
-    return {
-      action: "build_plan_status",
-      phase: "running",
-      projectDir: evidence.projectDir,
-      opId: live.opId,
-      sessionIds,
-      resumable: false,
-      adoptable: true,
-      reason: "An orchestration for this project is active in the current process.",
-    };
-  }
+  const running = runningCandidate(evidence, sessionIds);
+  if (running) return running;
 
   const storedProjectState = sanitizeProjectState(
     readSafely(() => sources.readProjectState(evidence.projectDir), null),

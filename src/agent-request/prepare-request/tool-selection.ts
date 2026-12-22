@@ -403,12 +403,15 @@ export async function selectTools(input: ToolSelectionInput): Promise<ToolSelect
     }
   }
 
-  // Continuing a build: the background op owns it, so deny the main agent the
-  // tools to build it inline (the dual-build fix). Applied after every other
-  // selection step so no path re-adds them. A /greenfield turn keeps them: its
+  // A build of this session is running in the background: that op owns it,
+  // so deny the main agent the tools to build it inline (the dual-build fix).
+  // Applied after every other selection step so no path re-adds them. Only
+  // that fact takes them: the wording that matched is a guess, and a turn
+  // matched to a build that is not running, or is another chat's, keeps the
+  // tools to do what the user did ask. A /greenfield turn keeps them too: its
   // orchestrator writes spec/ and the ledger and runs the checks itself, and
   // hands the product code to run_build_plan.
-  if (productBuildTurn?.kind !== "methodology" && productBuildTurn && !isBridge) {
+  if (productBuildTurn?.runningNow && !isBridge) {
     tools = stripInlineBuildTools(tools, input.allAgentTools);
   }
 

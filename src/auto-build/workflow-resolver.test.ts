@@ -105,6 +105,9 @@ describe("Product Build continuation resolver", () => {
         adopted: false,
         candidate: { phase, projectDir, opId: `op-${phase}`, resumable: true },
       });
+      // Persisted as running is not running: only an orchestration in this process is.
+      expect(result).not.toMatchObject({ candidate: { live: true },
+      });
     }
   });
 
@@ -124,7 +127,7 @@ describe("Product Build continuation resolver", () => {
     expect(result).toMatchObject({
       kind: "resolved",
       action: "build_plan_status",
-      candidate: { phase: "running", resumable: false },
+      candidate: { phase: "running", resumable: false, live: true },
     });
   });
 

@@ -200,10 +200,10 @@ export class SystemPromptBuilder {
  * local window can shed tuning before facts; same "" joiner ⇒ same bytes/prefix.
  * The session's mode picks which parts it carries (prompt-mode.ts).
  */
-function addBasePromptParts(builder: SystemPromptBuilder, basePrompt: string, mode: ChatMode, agentHolds?: AgentHolds): void {
+function addBasePromptParts(builder: SystemPromptBuilder, basePrompt: string, mode: ChatMode, agentHolds?: AgentHolds, workersAtHand = false): void {
   for (const part of basePromptSections(basePrompt)) {
     const slug = basePartSlug(part.id);
-    if (!promptPartInMode(slug, mode)) continue;
+    if (!promptPartInMode(slug, mode, workersAtHand)) continue;
     if (agentHolds && !promptPartForAgent(slug, agentHolds)) continue;
     builder.addSection({ ...part, priority: promptPriorityInMode(slug, mode, part.priority) });
   }
@@ -385,12 +385,14 @@ export function createSystemPromptBuilder(opts: {
    *  capability it lacks are left out (prompt-mode.ts promptPartForAgent).
    *  Absent for every other session, which carries its mode's parts. */
   agentHolds?: AgentHolds;
+  /** A code session holding the worker tools: which delegating part it carries (prompt-mode.ts). */
+  workersAtHand?: boolean;
 }): SystemPromptBuilder {
   const builder = new SystemPromptBuilder(driveKeepsSection(opts.sessionId));
 
   // ── Static sections (cacheable across turns) ──
 
-  addBasePromptParts(builder, opts.basePrompt, opts.mode ?? "chat", opts.agentHolds);
+  addBasePromptParts(builder, opts.basePrompt, opts.mode ?? "chat", opts.agentHolds, opts.workersAtHand);
 
   builder.addSection(runtimeContextSection(opts.sessionId));
   builder.addSection(machineFactsSection(opts.sessionId, opts.mode ?? "chat"));

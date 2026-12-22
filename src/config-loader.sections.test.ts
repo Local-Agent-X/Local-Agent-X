@@ -49,6 +49,9 @@ describe("classifySystemPromptPart", () => {
       "how-to-work": "tuning",
       // A code session's How to work (context/prompt-mode.ts), shed after tuning.
       "code-mode": "navigation",
+      // A code session carries one of these two (context/prompt-mode.ts).
+      "handing-work-out-in-code-mode": "navigation",
+      "delegating-in-code-mode": "navigation",
       "coding-discipline": "tuning",
       "delegation": "tuning",
       "background-operations": "navigation",

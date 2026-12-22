@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { basePartSlug, basePromptSections, loadSystemPrompt } from "../config-loader.js";
-import { CODE_MODE_PART, ONE_STEP_AWAY_PART, basePromptForMode, oneStepAwayText, promptPartForAgent, promptPartInMode } from "./prompt-mode.js";
+import { CODE_MODE_PART, DELEGATING_PART, HANDING_OUT_PART, ONE_STEP_AWAY_PART, basePromptForMode, oneStepAwayText, promptPartForAgent, promptPartInMode } from "./prompt-mode.js";
 import { createSystemPromptBuilder } from "./system-prompt-builder.js";
 
 // A real App Map needs a generated manifest on disk; a stand-in shows which
@@ -9,6 +9,8 @@ vi.mock("../manifest-generator/index.js", () => ({ getManifestSummary: () => "##
 
 const file = loadSystemPrompt();
 const slugs = basePromptSections(file).map((part) => basePartSlug(part.id));
+/** The parts only a code session carries. */
+const CODE_ONLY = [CODE_MODE_PART, HANDING_OUT_PART, DELEGATING_PART];
 
 describe("prompt parts per chat mode, against the shipped config/system-prompt.md", () => {
   it("the coding How to work exists and only a code session carries it", () => {
@@ -18,13 +20,49 @@ describe("prompt parts per chat mode, against the shipped config/system-prompt.m
   });
 
   it("a chat carries every other part, unchanged", () => {
-    for (const slug of slugs.filter((s) => s !== CODE_MODE_PART)) expect(promptPartInMode(slug, "chat"), slug).toBe(true);
+    for (const slug of slugs.filter((s) => !CODE_ONLY.includes(s))) expect(promptPartInMode(slug, "chat"), slug).toBe(true);
+  });
+
+  // One text for both told a lead holding idle workers to do the work itself
+  // (a Grok lead built a whole game alone on it, 2026-12-22), and the text
+  // that fits such a lead would send a local model, whose workers run one at
+  // a time, to hand out parts for no gain.
+  it("a code session carries one delegating part: handing out with the worker tools at hand, the short one without", () => {
+    for (const slug of [HANDING_OUT_PART, DELEGATING_PART]) {
+      expect(slugs, slug).toContain(slug);
+      expect(promptPartInMode(slug, "chat"), slug).toBe(false);
+      expect(promptPartInMode(slug, "chat", true), slug).toBe(false);
+    }
+    expect(promptPartInMode(HANDING_OUT_PART, "code", true)).toBe(true);
+    expect(promptPartInMode(DELEGATING_PART, "code", true)).toBe(false);
+    expect(promptPartInMode(HANDING_OUT_PART, "code")).toBe(false);
+    expect(promptPartInMode(DELEGATING_PART, "code")).toBe(true);
+  });
+
+  it("the handing-out part tells a lead to split a build and keep building; the short part keeps the work in the session", () => {
+    const withWorkers = basePromptForMode(file, "code", true);
+    const without = basePromptForMode(file, "code");
+    expect(withWorkers).toContain("hand them out and keep building");
+    expect(withWorkers).toContain("`agent_spawn(kind: \"code\", work_dir:");
+    expect(withWorkers).not.toContain("Do the work yourself unless a worker clearly pays");
+    expect(without).toContain("Do the work yourself unless a worker clearly pays");
+    expect(without).toContain("`tool_search` loads it");
+    expect(without).not.toContain("hand them out and keep building");
+  });
+
+  it("the builder gives a code session the part for its tools", async () => {
+    for (const workersAtHand of [true, false]) {
+      const built = await createSystemPromptBuilder({ basePrompt: file, providerHint: "", mode: "code", workersAtHand }).buildWithTelemetry();
+      const ids = built.renderedSections.map((s) => s.id);
+      expect(ids.includes(`core-identity/${HANDING_OUT_PART}`), String(workersAtHand)).toBe(workersAtHand);
+      expect(ids.includes(`core-identity/${DELEGATING_PART}`), String(workersAtHand)).toBe(!workersAtHand);
+    }
   });
 
   // Every part code mode drops must be a real heading: a renamed heading would
   // otherwise slip silently back into every code session.
   it("every part a code session leaves out is a heading of the shipped prompt", () => {
-    const leftOut = slugs.filter((slug) => !promptPartInMode(slug, "code"));
+    const leftOut = slugs.filter((slug) => !CODE_ONLY.includes(slug) && !promptPartInMode(slug, "code"));
     expect(leftOut.sort()).toEqual([
       "apps-pages", "browser", "delegation", "how-to-control-your-own-app", "how-to-work", "memory",
       "personality", "self-modification", "self-repair-and-self-extension",
@@ -60,6 +98,7 @@ describe("prompt parts per chat mode, against the shipped config/system-prompt.m
 
   it("a code session's base prompt is well under half a chat's", () => {
     expect(basePromptForMode(file, "code").length).toBeLessThan(basePromptForMode(file, "chat").length / 2);
+    expect(basePromptForMode(file, "code", true).length).toBeLessThan(basePromptForMode(file, "chat").length / 2);
   });
 
   it("the builder renders exactly the mode's parts, in file order", async () => {

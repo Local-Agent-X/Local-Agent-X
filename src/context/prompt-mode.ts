@@ -23,15 +23,29 @@ import type { ToolTag } from "../tool-policy/tool-tags.js";
 export const CODE_MODE_PART = "code-mode";
 
 /**
+ * A code session's part on handing work to workers, one of two. With the
+ * worker tools among its tools (prepare-request/code-session-workers.ts) it
+ * carries the part that says how to split a build and hand the parts out.
+ * Without them (a local model, whose workers run one at a time, or an
+ * in-editor chat) it carries the short part, which keeps the work in the
+ * session. One text for both told a lead with idle workers to do the work
+ * itself: on the same game brief a Grok lead read it and wrote every file
+ * alone, its notes giving that line's reason (2026-12-22).
+ */
+export const HANDING_OUT_PART = "handing-work-out-in-code-mode";
+export const DELEGATING_PART = "delegating-in-code-mode";
+
+/**
  * Parts a code session leaves out, each with the line that stays in their
  * place (the "One step away" part below). A shorter prompt must not make a
  * capability unknown: a code session asked to "put the app in light mode"
  * carried no word of the app it runs inside, read "the app" as its project
  * (already light), and spent a minute in the browser instead of one `setting`
  * call (2026-11-22). `null` is a part another one replaces: the coding "How
- * to work"; `delegation` (~1.75k tokens), whose short form is a paragraph in
- * "Code mode — how to work" (measured against Hermes on the same model,
- * 2026-10-24); `personality`, which is tone, not a capability.
+ * to work"; `delegation` (~1.75k tokens), whose short form is a code session's
+ * own delegating part (HANDING_OUT_PART or DELEGATING_PART; measured against
+ * Hermes on the same model, 2026-10-24); `personality`, which is tone, not a
+ * capability.
  */
 const LEFT_OUT_OF_CODE_MODE: Readonly<Record<string, string | null>> = {
   "how-to-control-your-own-app":
@@ -80,8 +94,11 @@ export function promptPriorityInMode(slug: string, mode: ChatMode, own: PromptPr
   return mode === "code" && SHED_LAST_IN_CODE_MODE.has(slug) ? "facts" : own;
 }
 
-/** Does a session in `mode` carry the base-prompt part with this slug? */
-export function promptPartInMode(slug: string, mode: ChatMode): boolean {
+/** Does a session in `mode` carry the base-prompt part with this slug?
+ *  `workersAtHand` picks which of a code session's two delegating parts. */
+export function promptPartInMode(slug: string, mode: ChatMode, workersAtHand = false): boolean {
+  if (slug === HANDING_OUT_PART) return mode === "code" && workersAtHand;
+  if (slug === DELEGATING_PART) return mode === "code" && !workersAtHand;
   if (mode === "code") return !Object.hasOwn(LEFT_OUT_OF_CODE_MODE, slug);
   return slug !== CODE_MODE_PART;
 }
@@ -118,9 +135,9 @@ export function promptPartForAgent(slug: string, holds: (tag: ToolTag) => boolea
 
 /** The base-prompt text a session in `mode` carries, parts in file order, then
  *  a code session's "One step away". */
-export function basePromptForMode(prompt: string, mode: ChatMode): string {
+export function basePromptForMode(prompt: string, mode: ChatMode, workersAtHand = false): string {
   const parts = basePromptSections(prompt)
-    .filter((part) => promptPartInMode(basePartSlug(part.id), mode))
+    .filter((part) => promptPartInMode(basePartSlug(part.id), mode, workersAtHand))
     .map((part) => part.build() as string)
     .join("");
   return mode === "code" ? parts + oneStepAwayText() : parts;

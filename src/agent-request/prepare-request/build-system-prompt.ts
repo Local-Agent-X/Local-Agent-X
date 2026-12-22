@@ -34,6 +34,7 @@ import { toolsTagged } from "../../tool-registry.js";
 import { isDriveTurn } from "../../drive-mode/turn-surface.js";
 import { screenNowSection } from "../../drive-mode/screen-now.js";
 import type { ToolTag } from "../../tool-policy/tool-tags.js";
+import { workersAtHand } from "./code-session-workers.js";
 
 const logger = createLogger("agent-request.prepare-request.sysprompt");
 
@@ -408,6 +409,7 @@ export async function buildSystemPromptWithTelemetry(
       channelContext: channelContextBlock(input.channel, input.voiceDevice),
       bridgeContext: input.bridgeContext,
       mode: input.mode,
+      workersAtHand: await workersAtHand(input),
       ...(boundAgentOf(input.sessionId) ? { agentHolds: agentHoldsIn(input.sessionId) } : {}),
     });
   }

@@ -27,6 +27,8 @@ const { applyAudiences } = await import("../../tools/audience-map.js");
 const { ESSENTIAL_TOOLS_ORDER } = await import("../../tools/tier-tool-set.js");
 const { profileFileName, USER_PROFILE_SUBDIR, _resetModelProfilesForTests } = await import("../../local-runtimes/model-profile.js");
 const kits = await import("../../tools/tool-kits.js");
+const { workersAtHand } = await import("./code-session-workers.js");
+const { DELEGATING_PART, HANDING_OUT_PART, promptPartInMode } = await import("../../context/prompt-mode.js");
 
 const KIT = kits.selectTools(kits.CODE_SESSION_KIT);
 const WORKER_TOOLS = kits.selectTools(kits.CODE_SESSION_WORKER_TOOLS);
@@ -69,6 +71,12 @@ async function codeSession(provider: string, model: string, sessionId = `code-${
   })).tools.map((t) => t.name);
 }
 
+/** Which of a code session's two delegating parts its prompt carries, given the tools its request holds. */
+async function delegatingPart(provider: string, model: string, held: string[], sessionId = `code-${provider}-${model}`, mode = "code"): Promise<string[]> {
+  const atHand = await workersAtHand({ mode, sessionId, resolvedProvider: provider, resolvedModel: model, loadedTools: held.map(tool) });
+  return [HANDING_OUT_PART, DELEGATING_PART].filter((slug) => promptPartInMode(slug, mode === "code" ? "code" : "chat", atHand));
+}
+
 function declare(modelId: string, body: Record<string, unknown>) {
   const dir = join(data, USER_PROFILE_SUBDIR);
   mkdirSync(dir, { recursive: true });
@@ -99,6 +107,25 @@ describe("a code session's worker tools", () => {
       for (const name of KIT) expect(tools, name).toContain(name);
     });
   }
+
+  // The prompt follows the tools. One delegating text for every session told
+  // a lead that held idle workers to do the work itself: a Grok lead read it
+  // and wrote a whole game alone (2026-12-22).
+  for (const [provider, expected] of Object.entries(BY_PROVIDER)) {
+    it(`${provider}: its prompt carries the ${expected.workerTools === "loaded" ? "handing-out" : "short delegating"} part, and only that one`, async () => {
+      const tools = await codeSession(provider, expected.model);
+      expect(await delegatingPart(provider, expected.model, tools)).toEqual([expected.workerTools === "loaded" ? HANDING_OUT_PART : DELEGATING_PART]);
+    });
+  }
+
+  it("a local model that found agent_spawn through tool_search keeps the short part: its workers still run one at a time", async () => {
+    expect(await delegatingPart("local", "qwen3.6:27b", [...KIT, ...WORKER_TOOLS])).toEqual([DELEGATING_PART]);
+  });
+
+  it("an in-editor chat keeps the short part, and a chat carries neither", async () => {
+    expect(await delegatingPart("anthropic", "claude-fable-5-2", KIT, "ide-app1")).toEqual([DELEGATING_PART]);
+    expect(await delegatingPart("anthropic", "claude-fable-5-2", [...KIT, ...WORKER_TOOLS], "a-chat", "chat")).toEqual([]);
+  });
 
   it("a model the local provider serves from Ollama's cloud has them: it is a hosted model", async () => {
     expect(await codeSession("local", OLLAMA_CLOUD_MODEL)).toEqual(expect.arrayContaining(WORKER_TOOLS));

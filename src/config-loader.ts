@@ -103,6 +103,9 @@ const BASE_PROMPT_PART_CLASS: Readonly<Record<string, PromptPriority>> = {
   // short and carries the checks a coding task is judged on, so it is shed
   // after tuning, not with it.
   "code-mode": "navigation",
+  // A code session's part on workers, one of the two (context/prompt-mode.ts).
+  "handing-work-out-in-code-mode": "navigation",
+  "delegating-in-code-mode": "navigation",
   "coding-discipline": "tuning",
   "delegation": "tuning",
   "browser": "tuning",

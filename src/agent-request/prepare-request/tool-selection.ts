@@ -13,7 +13,8 @@ import type { ChannelKind } from "../types.js";
 import type { ChatMode } from "../../session/mode.js";
 import { filterToolsForMessage } from "../tool-filter.js";
 import { createLogger } from "../../logger.js";
-import { CAPABILITY_CLASS_MEMBERS, hiddenForSession } from "../../tool-registry.js";
+import { CAPABILITY_CLASS_MEMBERS } from "../../tool-registry.js";
+import { codeSessionWorkerTools } from "./code-session-workers.js";
 import {
   applyProductBuildToolRoute,
   isGreenfieldExpansion,
@@ -125,17 +126,10 @@ export function stripInlineBuildTools(
  * not hold is taken out again downstream (hiddenForSession).
  */
 async function sessionKitTools(input: ToolSelectionInput, tier: Tier): Promise<ToolDefinition[]> {
-  const { selectTools: selectKit, CODE_SESSION_KIT, CODE_SESSION_WORKER_TOOLS } = await import("../../tools/tool-kits.js");
+  const { selectTools: selectKit, CODE_SESSION_KIT } = await import("../../tools/tool-kits.js");
   const { shrinkToolsForTier } = await import("../../tools/tier-tool-set.js");
   const { withUndoCounterparts } = await import("../../tools/undo-pairs.js");
-  const { modelWorkerToolsLoaded } = await import("../../local-runtimes/model-profile.js");
-  // The local provider also serves Ollama's cloud models (ollama-cloud.ts):
-  // those are hosted, and their workers run side by side like any cloud model's.
-  const { isCloudModel } = await import("../../ollama-cloud.js");
-  const servedBy = input.resolvedProvider === "local" && isCloudModel(input.resolvedModel) ? "ollama-cloud" : input.resolvedProvider;
-  const forModel = modelWorkerToolsLoaded(input.resolvedModel, { provider: servedBy, tier }) ? selectKit(CODE_SESSION_WORKER_TOOLS) : [];
-  // A session that may not start workers (an in-editor chat) holds none of them, not the two it could still call.
-  const workerTools = forModel.some((name) => hiddenForSession(name, input.sessionId)) ? [] : forModel;
+  const workerTools = await codeSessionWorkerTools(input);
   const kit = boundAgentOf(input.sessionId)
     ? input.allAgentTools.filter((t) => !boundAgentToolRefusal(t.name, input.sessionId)).map((t) => t.name)
     : [...selectKit(CODE_SESSION_KIT), ...workerTools];

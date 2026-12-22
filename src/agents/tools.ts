@@ -126,8 +126,9 @@ export function createAgentTools(): ToolDefinition[] {
       name: "agent_spawn",
       compactDescription: "Start a worker on a task; it reports back when done.",
       description:
-        "Start a worker on a task. It runs in the background and reports back when done; when every worker " +
-        "this chat started has finished, the chat is woken with their reports. " +
+        "Start a worker on a task. It runs in the background and reports back when done: a report reaches a " +
+        "chat that is still working with its next tool results, and when every worker this chat started has " +
+        "finished, the chat is woken with the reports it has not read. " +
         "For a job, pass `kind`: research (finds things out on the web and in files, with sources), code " +
         "(changes a project in its own copy and tests it; needs work_dir), review (checks a change for what its " +
         "tests miss; changes nothing), read-only (reads files to answer). The harness decides what each kind holds. " +

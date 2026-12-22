@@ -20,6 +20,7 @@ import { appendNudgeAsUserMessage, middlewareAbortResult, recoverCommittedStrate
 import { buildTurnInput, readPendingRedirect } from "./build-input.js";
 import { drainInjectsIntoTurn } from "./inject-drain.js";
 import { writeDigestRow } from "./digest-row.js";
+import { deliverWorkerReports } from "./worker-reports.js";
 import { opConsumesInjects } from "../../agent-loop/inject-queue.js";
 import { dispatchTools } from "./dispatch-tools.js";
 import { createIdleWatchdog, readIdleTimeoutMs } from "./idle-watchdog.js";
@@ -59,6 +60,8 @@ export interface TurnLoopDeps {
   /** Mid-turn user injects → op_messages drain (chat_turn/agent_spawn only). */
   drainInjectsIntoTurn?: typeof drainInjectsIntoTurn;
   opConsumesInjects?: typeof opConsumesInjects;
+  /** Finished workers' reports → op_messages of the chat turn that started them. */
+  deliverWorkerReports?: typeof deliverWorkerReports;
   /** The situational digest → op_messages, on the rounds that carry one, before the input read. */
   writeDigestRow?: typeof writeDigestRow;
   /** The canonical tool-dispatcher boundary — the loop never executes tools. */
@@ -103,6 +106,7 @@ export function resolveTurnLoopDeps(deps: TurnLoopDeps = {}): ResolvedTurnLoopDe
     readPendingRedirect: deps.readPendingRedirect ?? readPendingRedirect,
     drainInjectsIntoTurn: deps.drainInjectsIntoTurn ?? drainInjectsIntoTurn,
     opConsumesInjects: deps.opConsumesInjects ?? opConsumesInjects,
+    deliverWorkerReports: deps.deliverWorkerReports ?? deliverWorkerReports,
     writeDigestRow: deps.writeDigestRow ?? writeDigestRow,
     dispatchTools: deps.dispatchTools ?? dispatchTools,
     createIdleWatchdog: deps.createIdleWatchdog ?? createIdleWatchdog,

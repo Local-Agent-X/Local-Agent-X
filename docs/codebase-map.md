@@ -13,18 +13,18 @@ code lines (comments and blank lines are free; tiers, not raw counts, so trivial
 *Oversized*: non-test files over 350 code lines and functions (`file#function`) over 100 of
 their own — the source-hygiene caps; each is held at its size in `.code-size-ratchet`.
 
-**Totals:** 85 top-level dirs · 85 live · 0 with no live importer · 2621 non-test source files · 49 oversized · 314 nearing the size cap.
+**Totals:** 85 top-level dirs · 85 live · 0 with no live importer · 2623 non-test source files · 49 oversized · 314 nearing the size cap.
 
 ## Live directories (by how wired-in they are)
 
 | Directory | Importers | Files | Size | Oversized |
 |---|--:|--:|:--:|--:|
-| `src/ops/` | 243 | 37 | XL | 1 |
+| `src/ops/` | 245 | 37 | XL | 1 |
 | `src/security/` | 209 | 72 | XL | 2 |
-| `src/tools/` | 202 | 311 | XL | 5 |
+| `src/tools/` | 203 | 311 | XL | 5 |
 | `src/session/` | 177 | 22 | L |  |
-| `src/tool-execution/` | 149 | 100 | XL | 2 |
-| `src/canonical-loop/` | 112 | 341 | XL | 6 |
+| `src/tool-execution/` | 149 | 101 | XL | 2 |
+| `src/canonical-loop/` | 112 | 342 | XL | 6 |
 | `src/workspace/` | 112 | 4 | M |  |
 | `src/util/` | 103 | 5 | S |  |
 | `src/providers/` | 97 | 31 | L | 1 |
@@ -64,7 +64,7 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/agent-loop/` | 16 | 1 | S |  |
 | `src/anthropic-client/` | 16 | 28 | L | 1 |
 | `src/app-renderer/` | 16 | 7 | M | 1 |
-| `src/auto-build/` | 15 | 112 | XL |  |
+| `src/auto-build/` | 16 | 112 | XL |  |
 | `src/drive-mode/` | 15 | 7 | M |  |
 | `src/sync/` | 14 | 30 | L |  |
 | `src/app-scaffold/` | 12 | 7 | M |  |
@@ -414,13 +414,13 @@ job. Comments are free: never cut them to fit.
 - `src/tools/shell-sightings.ts` — 280+ code lines (cap 350)
 - `src/tools/ui-automation-win.ts` — 280+ code lines (cap 350)
 - `src/agency/handler-tools.ts#createHandlerTools` — 100+ own code lines (cap 100)
+- `src/agents/tools.ts#createAgentTools` — 100+ own code lines (cap 100)
 - `src/chat-ws/message-router.ts#ws.on:callback` — 100+ own code lines (cap 100)
 - `src/security/layer/shell-policy.ts#evaluateShellCommand` — 100+ own code lines (cap 100)
 - `src/server/handler-events.ts#agentRunDriver` — 100+ own code lines (cap 100)
 - `src/server/voice-ws.ts#runVoiceTurn` — 100+ own code lines (cap 100)
 - `src/agent-request/prepare-request.ts#prepareAgentRequest` — 90+ own code lines (cap 100)
 - `src/agent-request/prepare-request/build-system-prompt.ts#buildSystemPromptWithTelemetry` — 90+ own code lines (cap 100)
-- `src/agents/tools.ts#createAgentTools` — 90+ own code lines (cap 100)
 - `src/anthropic-client/stream-cli.ts#streamViaColdSpawn` — 90+ own code lines (cap 100)
 - `src/app-renderer/components.ts#renderComponent` — 90+ own code lines (cap 100)
 - `src/auto-build/kickoff.ts#createBuildPlanKickoff:returned` — 90+ own code lines (cap 100)

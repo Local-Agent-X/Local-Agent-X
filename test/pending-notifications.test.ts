@@ -2,6 +2,7 @@ import { describe, it, expect, vi, afterEach } from "vitest";
 import {
   pushPendingNotification,
   drainPendingNotifications,
+  takeWorkerReports,
   findRecentCompletionMatching,
   findAnyRecentCompletion,
   formatNotificationsForSystemPrompt,
@@ -24,6 +25,28 @@ const mkNote = (over: Partial<PendingNotification> = {}): PendingNotification =>
 
 afterEach(() => {
   vi.useRealTimers();
+});
+
+describe("takeWorkerReports", () => {
+  it("takes the workers' reports and leaves the rest queued, in order", () => {
+    const s = sid("take");
+    pushPendingNotification(s, mkNote({ opId: "op-bg-1" }));
+    pushPendingNotification(s, { ...mkNote({ opId: "agent-w1" }), subAgent: true, agentId: "w1" });
+    pushPendingNotification(s, mkNote({ opId: "op-bg-2" }));
+    pushPendingNotification(s, { ...mkNote({ opId: "agent-w2" }), subAgent: true, agentId: "w2" });
+    expect(takeWorkerReports(s).map((n) => n.agentId)).toEqual(["w1", "w2"]);
+    expect(takeWorkerReports(s)).toEqual([]);
+    expect(drainPendingNotifications(s).map((n) => n.opId)).toEqual(["op-bg-1", "op-bg-2"]);
+  });
+
+  it("returns nothing for a session with no reports, and leaves its queue alone", () => {
+    const s = sid("none");
+    expect(takeWorkerReports(s)).toEqual([]);
+    expect(takeWorkerReports("")).toEqual([]);
+    pushPendingNotification(s, mkNote({ opId: "op-bg" }));
+    expect(takeWorkerReports(s)).toEqual([]);
+    expect(drainPendingNotifications(s).map((n) => n.opId)).toEqual(["op-bg"]);
+  });
 });
 
 describe("pushPendingNotification + drainPendingNotifications", () => {

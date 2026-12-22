@@ -88,7 +88,7 @@ turn, find its step:
 |--:|---|---|
 | 1 | Re-materialize a pivot the previous turn committed | `nudges.ts` `recoverCommittedStrategyPivot` |
 | 2 | Snapshot the pending redirect, then emit `turn_started` (a redirect arriving after this applies next turn) | `build-input.ts` `readPendingRedirect` |
-| 3 | Drain mid-turn user injects into `op_messages` (`chat_turn` / `agent_spawn` only) | `inject-drain.ts` |
+| 3 | Write the reports of workers the chat started that ended since the last step (`chat_turn` only), then drain mid-turn user injects (`chat_turn` / `agent_spawn` only), both into `op_messages` | `worker-reports.ts`, `inject-drain.ts` |
 | 4 | beforeTurn middlewares: abort or suspend end the turn, a nudge lands on this turn | `middleware-phases.ts` |
 | 5 | Assemble the turn input (history, compaction) | `build-input.ts` + `compact-history.ts` (delegates to `src/context-manager/`) |
 | 6 | The model call: idle watchdog, report-stream fold, thrown / reported error recovery (a provider briefly down is waited out first), model time | `model-call.ts` (+ `idle-watchdog.ts`, `provider-recovery-ladder.ts`, `adapter-throw-recovery.ts`, `reported-adapter-recovery.ts`) |

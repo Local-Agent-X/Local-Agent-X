@@ -53,15 +53,18 @@ export function modelRoleOfRow<R extends string>(role: R, content: unknown): R |
   return role === "user" && kind === "cutoff" ? "assistant" : role;
 }
 
+/** The kinds of row the harness writes while a request is being worked on. */
+export type MidLoopRowKind = "nudge" | "digest" | "completion";
+
 /**
  * True for the content of an op row the harness wrote while a request was
- * being worked on: a nudge (turn-loop/nudges.ts) or the situational digest
- * (turn-loop/digest-row.ts). It wears the user's role, but the request it sits
- * in runs on across it.
+ * being worked on: a nudge (turn-loop/nudges.ts), the situational digest
+ * (turn-loop/digest-row.ts) or a worker's report (turn-loop/worker-reports.ts).
+ * It wears the user's role, but the request it sits in runs on across it.
  */
-export function isMidLoopRow(content: unknown): content is { kind: "nudge" | "digest" } {
+export function isMidLoopRow(content: unknown): content is { kind: MidLoopRowKind } {
   const kind = content && typeof content === "object" ? (content as { kind?: unknown }).kind : undefined;
-  return kind === "nudge" || kind === "digest";
+  return kind === "nudge" || kind === "digest" || kind === "completion";
 }
 
 type Tagged = ChatCompletionMessageParam & { _harness?: HarnessRowKind };

@@ -404,7 +404,9 @@ export async function selectTools(input: ToolSelectionInput): Promise<ToolSelect
   // matched to a build that is not running, or is another chat's, keeps the
   // tools to do what the user did ask. A /greenfield turn keeps them too: its
   // orchestrator writes spec/ and the ledger and runs the checks itself, and
-  // hands the product code to run_build_plan.
+  // hands the product code to run_build_plan. A build that starts later in
+  // the turn (the chat resumes it, then writes) is caught at the write
+  // (tool-execution/running-build-gate.ts), whatever the message said.
   if (productBuildTurn?.runningNow && !isBridge) {
     tools = stripInlineBuildTools(tools, input.allAgentTools);
   }

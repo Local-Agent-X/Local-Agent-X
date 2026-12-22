@@ -76,6 +76,11 @@ export async function driveTurn(
   const pendingRedirect = deps.readPendingRedirect(op.id);
   deps.emit(op.id, "turn_started", { turnIdx });
 
+  // Reports of workers this chat started that finished since the last step
+  // (turn-loop/worker-reports.ts). Ahead of the user's words below, so a
+  // message they sent meanwhile stays the newest thing the model reads.
+  deps.deliverWorkerReports(op, turnIdx);
+
   // Mid-turn injects: messages the user typed during a previous turn / tool
   // call, queued by chat-ws via pushInject(). Drain into op_messages BEFORE
   // buildTurnInput so the adapter sees them inline as user messages on this

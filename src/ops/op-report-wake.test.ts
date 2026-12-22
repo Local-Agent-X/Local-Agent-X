@@ -18,7 +18,7 @@ vi.mock("../session/turn-lock.js", () => ({
 }));
 
 import { noteEndedOp, wakeChatForEndedOp, opReportMessage, _flushOpReportWakeForTest, _resetOpReportWakeForTest } from "./op-report-wake.js";
-import { pushPendingNotification, drainPendingNotifications } from "./pending-notifications.js";
+import { pushPendingNotification, drainPendingNotifications, takeWorkerReports } from "./pending-notifications.js";
 import { setIdleNudgeBroadcaster } from "./idle-nudge.js";
 
 const SESSION = "chat-abc";
@@ -82,6 +82,30 @@ describe("op report wake", () => {
     _flushOpReportWakeForTest(SESSION);
     expect(handled).toHaveLength(1);
     expect(handled[0].message).toContain("Install the APK and test it");
+  });
+
+  // A report the chat read while it was still working (turn-loop/worker-reports.ts)
+  // is not told to it again: the wake names the workers it has not heard from.
+  it("names only the workers whose reports the running turn did not already take", () => {
+    const worker = (id: string) => {
+      pushPendingNotification(SESSION, { opId: `agent-${id}`, agentId: id, subAgent: true, status: "failed", summary: "tests fail", filesChanged: [], task: "Code worker", completedAt: Date.now() });
+      return { opId: `agent-${id}`, task: `Code worker: build ${id}`, status: "failed" as const };
+    };
+    noteEndedOp(SESSION, worker("physics"));
+    expect(takeWorkerReports(SESSION).map((n) => n.agentId)).toEqual(["physics"]);
+    wakeChatForEndedOp(SESSION, worker("render"));
+    _flushOpReportWakeForTest(SESSION);
+    expect(handled).toHaveLength(1);
+    expect(handled[0].message).toContain("build render");
+    expect(handled[0].message).not.toContain("build physics");
+  });
+
+  it("wakes nothing when the running turn took every report", () => {
+    pushPendingNotification(SESSION, { opId: "agent-w", agentId: "w", subAgent: true, status: "failed", summary: "x", filesChanged: [], task: "Code worker", completedAt: Date.now() });
+    wakeChatForEndedOp(SESSION, { opId: "agent-w", task: "Code worker: build w", status: "failed" });
+    takeWorkerReports(SESSION);
+    _flushOpReportWakeForTest(SESSION);
+    expect(handled).toHaveLength(0);
   });
 
   it("reports ops that end together in one turn", () => {

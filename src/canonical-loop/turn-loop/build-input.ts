@@ -21,7 +21,7 @@ import { opAnthropicTransport } from "../../context-manager/resolve-transport.js
 import { isRuntimeFailoverBoundary } from "../../ops/target-identity.js";
 import { dropStrandedToolResults } from "./orphan-tool-results.js";
 import { OP_TYPE } from "../../ops/op-types.js";
-import { isMidLoopRow, modelRoleOfRow } from "../../harness-rows.js";
+import { isMidLoopRow, modelRoleOfRow, type MidLoopRowKind } from "../../harness-rows.js";
 import { supersedeScreenshots } from "./supersede-screenshots.js";
 
 export async function buildTurnInput(
@@ -203,7 +203,7 @@ export function collapseAdjacentUserMessages(messages: CanonicalMessage[]): Cano
 // Two rows the harness wrote mid-loop stay one when merged: without the mark
 // the merged row reads as the user's new request, and the tool loop's
 // reasoning before it is no longer sent back (adapters/row-reasoning.ts).
-function mergedKind(a: unknown, b: unknown): { kind?: "nudge" | "digest" } {
+function mergedKind(a: unknown, b: unknown): { kind?: MidLoopRowKind } {
   if (!isMidLoopRow(a) || !isMidLoopRow(b)) return {};
   return { kind: a.kind === b.kind ? a.kind : "nudge" };
 }

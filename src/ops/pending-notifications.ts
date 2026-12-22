@@ -134,6 +134,25 @@ export function drainPendingNotifications(sessionId: string): PendingNotificatio
 }
 
 /**
+ * Take the reports of the workers `sessionId` started and leave the rest
+ * queued. For a turn that is still running (turn-loop/worker-reports.ts): a
+ * worker's report is part of the work that turn is doing, while everything
+ * else here (a background task, a linked chat, a re-check) is told to the user
+ * by the next turn's prompt and the idle notice.
+ */
+export function takeWorkerReports(sessionId: string): PendingNotification[] {
+  const q = sessionId ? queues.get(sessionId) : undefined;
+  if (!q || q.length === 0) return [];
+  const now = Date.now();
+  const reports = q.filter(n => n.subAgent && now - n.completedAt < TTL_MS);
+  if (reports.length === 0) return [];
+  const rest = q.filter(n => !n.subAgent);
+  if (rest.length === 0) queues.delete(sessionId);
+  else queues.set(sessionId, rest);
+  return reports;
+}
+
+/**
  * Mark a session's fresh notifications as surfaced-via-nudge and return the
  * ones newly marked. Unlike {@link drainPendingNotifications}, this does NOT
  * remove them from the queue — the proactive nudge announces completion to

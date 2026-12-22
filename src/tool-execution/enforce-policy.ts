@@ -25,6 +25,7 @@ import { terminate, CONTINUE, BLOCK, type Phase, type PhaseOutcome, type ToolCal
 import { egressAggregateGate, type EgressBlocker } from "./egress-gates.js";
 import { askUserGates } from "./ask-user-gates.js";
 import { ownServerChangeGate } from "./own-server-change-gate.js";
+import { runningBuildGate } from "./running-build-gate.js";
 import { appChangeGate } from "./app-change-gate.js";
 import { peerLoopGate } from "./peer-loop-gate.js";
 import { outboundIsTaintFree, withoutUntrustedContent } from "./taint-scope.js";
@@ -407,6 +408,9 @@ async function securityAndValidationGates(ctx: ToolCallContext): Promise<PhaseOu
   if (outcome.kind !== "continue") return outcome;
   // A change to this app's own server is decided by who asked for it.
   outcome = await ownServerChangeGate(ctx);
+  if (outcome.kind !== "continue") return outcome;
+  // A write into a project whose build is running is the build's to make.
+  outcome = await runningBuildGate(ctx);
   if (outcome.kind !== "continue") return outcome;
   // Calls put to the user rather than refused (ask-user-gates.ts).
   await askUserGates(ctx);

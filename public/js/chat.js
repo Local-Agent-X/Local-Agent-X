@@ -154,63 +154,6 @@ async function continueInCodeSession(chatId, e, handoff) {
   }
 }
 
-async function showForkTree() {
-  if (!activeChat) return;
-  const overlay = document.getElementById('fork-tree-overlay');
-  const content = document.getElementById('fork-tree-content');
-  if (!overlay || !content) return;
-  overlay.style.display = 'flex';
-  content.innerHTML = '<div style="color:var(--muted);font-size:.75rem;font-family:var(--mono)">Loading branches...</div>';
-  overlay.onclick = (e) => { if (e.target === overlay) closeForkTree(); };
-
-  try {
-    const res = await apiFetch(`/api/sessions/forks?sessionId=${encodeURIComponent(activeChat.id)}`);
-    const data = await res.json();
-
-    let html = '';
-    // Show parent if this is a fork
-    if (data.parent) {
-      const parentChat = chats.find(c => c.id === data.parent);
-      html += `<div class="fork-tree-item" onclick="closeForkTree();selectChat('${esc(data.parent)}')" title="Go to parent">
-        <div class="fork-tree-dot" style="background:var(--info)"></div>
-        <div class="fork-tree-info">
-          <div class="fork-tree-title">${esc(parentChat?.title || data.parent)}</div>
-          <div class="fork-tree-meta">PARENT</div>
-        </div>
-      </div>`;
-    }
-
-    // Current session
-    html += `<div class="fork-tree-item current">
-      <div class="fork-tree-dot"></div>
-      <div class="fork-tree-info">
-        <div class="fork-tree-title">${esc(activeChat.title)}</div>
-        <div class="fork-tree-meta">CURRENT${activeChat.forkedFrom ? ' (branch)' : ''}</div>
-      </div>
-    </div>`;
-
-    // Child forks
-    if (data.forks.length > 0) {
-      for (const fork of data.forks) {
-        const d = new Date(fork.createdAt).toLocaleDateString();
-        html += `<div class="fork-tree-item" onclick="closeForkTree();selectChat('${esc(fork.id)}')" style="margin-left:20px">
-          <div class="fork-tree-dot" style="background:var(--warn)"></div>
-          <div class="fork-tree-info">
-            <div class="fork-tree-title">${esc(fork.title)}</div>
-            <div class="fork-tree-meta">Forked at msg #${fork.forkAtIndex} &middot; ${d}</div>
-          </div>
-        </div>`;
-      }
-    } else if (!data.parent) {
-      html += '<div style="color:var(--muted);font-size:.72rem;font-family:var(--mono);padding:8px 0">No branches yet. Hover a message and click Fork to create one.</div>';
-    }
-
-    content.innerHTML = html;
-  } catch (e) {
-    content.innerHTML = `<div style="color:var(--danger);font-size:.75rem">Error loading branches: ${esc(e.message)}</div>`;
-  }
-}
-
 // ═══════════════════════════════════════════════
 // Feature 2: Auto-Summarize Old Sessions
 // ═══════════════════════════════════════════════

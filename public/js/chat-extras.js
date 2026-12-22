@@ -11,7 +11,7 @@
 // External deps from chat.js / shared.js:
 //   - apiFetch, esc           (shared.js)
 //   - Spring                  (spring.js)
-//   - selectChat, closeForkTree (chat.js / app.js — auto-window function decls)
+//   - selectChat              (chat.js / app.js — auto-window function decls)
 
 // ═══════════════════════════════════════════════
 // Feature 3: Cross-Session Search
@@ -90,7 +90,6 @@ document.addEventListener('keydown', (e) => {
   }
   if (e.key === 'Escape') {
     closeGlobalSearch();
-    closeForkTree();
   }
 });
 

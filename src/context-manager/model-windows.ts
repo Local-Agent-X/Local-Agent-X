@@ -27,7 +27,9 @@ const MODEL_CONTEXTS: Record<string, number> = {
   // figures (LiteLLM 922,000 input, 2026-11-23), not yet probed live.
   // gpt-6.3-astra: its model page, read 2026-12-13, says "1,050,000 context
   // window", "Maximum input tokens: 922,000", 128,000 max output; not probed live.
+  // gpt-6.3-astra-law: LiteLLM 922,000 input, 2026-12-21; not probed live.
   "gpt-6.3-astra": 922_000,
+  "gpt-6.3-astra-law": 922_000,
   "gpt-6.2-astra-law": 922_000,
   "gpt-6.2-astra": 922_000,
   "gpt-6.2-sol": 922_000,
@@ -40,10 +42,13 @@ const MODEL_CONTEXTS: Record<string, number> = {
   "gpt-6-luna": 922_000,
   // -healthcare variants (Responses API only, priced not offered): LiteLLM
   // 922,000 input, 2026-11-30.
+  "gpt-6.3-astra-healthcare": 922_000,
   "gpt-6.2-astra-healthcare": 922_000,
   "gpt-6.2-sol-healthcare": 922_000,
   "gpt-6.1-sol-healthcare": 922_000,
+  "gpt-6.1-terra-healthcare": 922_000,
   "gpt-6-astra-healthcare": 922_000,
+  "gpt-6-luna-healthcare": 922_000,
   "gpt-5.6": 922_000,      // bare alias routes to Sol
   "gpt-5.6-sol": 922_000,
   "gpt-5.6-terra": 922_000,

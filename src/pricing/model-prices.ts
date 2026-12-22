@@ -78,7 +78,9 @@ export const PRICING: Record<string, ModelPricing> = {
   // via LiteLLM, read 2026-11-23 (cached in $0.10 / $0.40 / $1).
   // gpt-6.3-astra: its model page, read 2026-12-13: $8 in / $0.40 cached / $40
   // out, unchanged from gpt-6.2-astra (>272K prompts bill $16 / $60, not modelled).
+  // gpt-6.3-astra-law: the pricing page via LiteLLM, read 2026-12-21, the same rates.
   "gpt-6.3-astra": { input: 8, output: 40, cacheRead: 0.05 },
+  "gpt-6.3-astra-law": { input: 8, output: 40, cacheRead: 0.05 },
   "gpt-6.2-astra-law": { input: 8, output: 40, cacheRead: 0.05 },
   "gpt-6.2-astra": { input: 8, output: 40, cacheRead: 0.05 },
   "gpt-6.2-sol": { input: 2, output: 10, cacheRead: 0.05 },
@@ -91,10 +93,14 @@ export const PRICING: Record<string, ModelPricing> = {
   // -healthcare variants: LiteLLM 2026-11-30, the same rates as their base
   // models. Responses API only (LiteLLM mode "responses"), so priced but not
   // offered: the chat adapter cannot drive them, as with the -pro tiers.
+  // The 6.3-astra, 6.1-terra and 6-luna ones: LiteLLM 2026-12-21.
+  "gpt-6.3-astra-healthcare": { input: 8, output: 40, cacheRead: 0.05 },
   "gpt-6.2-astra-healthcare": { input: 8, output: 40, cacheRead: 0.05 },
   "gpt-6.2-sol-healthcare": { input: 2, output: 10, cacheRead: 0.05 },
   "gpt-6.1-sol-healthcare": { input: 2, output: 10, cacheRead: 0.05 },
+  "gpt-6.1-terra-healthcare": { input: 1, output: 5, cacheRead: 0.05 },
   "gpt-6-astra-healthcare": { input: 10, output: 50 },
+  "gpt-6-luna-healthcare": { input: 0.1, output: 0.5 },
   // gpt-5.6-sol: $5 / $30 on OpenAI's pricing page, checked 2026-12-07.
   "gpt-5.6-sol": { input: 5, output: 30 },
   "gpt-5.6-terra": { input: 2, output: 12 },

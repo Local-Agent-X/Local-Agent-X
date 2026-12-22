@@ -21,6 +21,7 @@ import {
 } from "./server-process";
 import { showChatNotification, registerGlobalHotkeys } from "./hotkey-notifications";
 import { getMainWindow, toggleWindow, reapplyMainTitleBarOverlay, stepMainZoom, setMainChromeTint } from "./window";
+import { toggleFullScreen } from "./app-menu";
 import { setupApprovalPresenceIPC } from "./approval-presence-ipc";
 import { setupNotificationSoundIPC } from "./notification-sound-ipc";
 import { registerAutostart, unregisterAutostart } from "./autostart";
@@ -144,6 +145,7 @@ export function setupIPC(): void {
 
   ipcMain.handle("toggle-window", () => toggleWindow());
   ipcMain.handle("content-zoom", (_e, dir: "in" | "out" | "reset") => { stepMainZoom(dir); });
+  ipcMain.handle("toggle-fullscreen", () => toggleFullScreen(getMainWindow()));
   ipcMain.handle("toggle-devtools", () => {
     const mainWindow = getMainWindow();
     if (mainWindow) mainWindow.webContents.toggleDevTools();

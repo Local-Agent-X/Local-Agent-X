@@ -56,6 +56,7 @@
       case 'zoom-in':         d.contentZoom && d.contentZoom('in'); break;
       case 'zoom-out':        d.contentZoom && d.contentZoom('out'); break;
       case 'zoom-reset':      d.contentZoom && d.contentZoom('reset'); break;
+      case 'toggle-fullscreen': d.toggleFullScreen && d.toggleFullScreen(); break;
     }
   }
 

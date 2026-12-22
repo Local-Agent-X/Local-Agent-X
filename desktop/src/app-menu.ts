@@ -24,6 +24,14 @@ function tokenizedAppUrl(): string {
   return `http://127.0.0.1:${cfg.port}/?token=${cfg.authToken}`;
 }
 
+/** Put the window into full screen, or take it back out. The way out matters
+ *  most: a window in full screen has no native title bar and no window buttons,
+ *  so with no key and no menu item it could not be left at all on Windows
+ *  (2026-12-22). F11 below and the titlebar's ⋯ menu (ipc.ts) both call this. */
+export function toggleFullScreen(win: BrowserWindow | null): void {
+  if (win) win.setFullScreen(!win.isFullScreen());
+}
+
 export function setupApplicationMenu(getMainWindow: () => BrowserWindow | null): void {
   const triggerRenderer = (js: string) => {
     getMainWindow()?.webContents.executeJavaScript(js).catch(() => { /* renderer not ready */ });
@@ -49,11 +57,12 @@ export function setupApplicationMenu(getMainWindow: () => BrowserWindow | null):
   const toggleDevToolsAction = () => getMainWindow()?.webContents.toggleDevTools();
   const openInBrowserAction = () => { shell.openExternal(tokenizedAppUrl()); };
   const copyAppUrlAction = () => { clipboard.writeText(tokenizedAppUrl()); };
+  const toggleFullScreenAction = () => toggleFullScreen(getMainWindow());
 
   if (process.platform !== "darwin") {
     setupWindowsAccelerators({
       restartServerAction, safeReloadAction, toggleAgentsAction,
-      toggleDevToolsAction, openInBrowserAction, copyAppUrlAction,
+      toggleDevToolsAction, openInBrowserAction, copyAppUrlAction, toggleFullScreenAction,
     });
     return;
   }
@@ -115,6 +124,11 @@ export function setupApplicationMenu(getMainWindow: () => BrowserWindow | null):
         { role: "zoomOut" }, // ⌘-
         { role: "zoomOut", accelerator: "Control+-", visible: false },
         { type: "separator" },
+        // The Mac's own full-screen item and key (⌃⌘F), and F11 as the hidden
+        // alias Windows/Linux use.
+        { role: "togglefullscreen" },
+        { label: "Toggle Full Screen", accelerator: "F11", visible: false, click: toggleFullScreenAction },
+        { type: "separator" },
         { role: "toggleDevTools" },
       ],
     },
@@ -145,6 +159,7 @@ interface AcceleratorActions {
   toggleDevToolsAction: () => void;
   openInBrowserAction: () => void;
   copyAppUrlAction: () => void;
+  toggleFullScreenAction: () => void;
 }
 
 /** The macOS menu bar's File menu: Handler mode, the app's URL, the server. */
@@ -223,6 +238,7 @@ function setupWindowsAccelerators(a: AcceleratorActions): void {
         { label: "Toggle DevTools", accelerator: "CmdOrCtrl+Shift+I", click: a.toggleDevToolsAction },
         { label: "Open in Browser", accelerator: "CmdOrCtrl+Shift+B", click: a.openInBrowserAction },
         { label: "Copy App URL", accelerator: "CmdOrCtrl+Shift+L", click: a.copyAppUrlAction },
+        { label: "Toggle Full Screen", accelerator: "F11", click: a.toggleFullScreenAction },
         { role: "minimize" },
       ],
     },

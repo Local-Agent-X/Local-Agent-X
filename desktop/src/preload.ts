@@ -174,6 +174,7 @@ contextBridge.exposeInMainWorld("desktop", {
   // clamped, overlay-aware zoom (same path as Ctrl +/-/0) so the menu can't
   // compound with the keyboard zoom or push content under the chrome.
   contentZoom: (dir: "in" | "out" | "reset") => ipcRenderer.invoke("content-zoom", dir),
+  toggleFullScreen: () => ipcRenderer.invoke("toggle-fullscreen"),
   quit: () => ipcRenderer.invoke("quit-app"),
   relaunchApp: () => ipcRenderer.invoke("relaunch-app"),
   nativeUpdater: {

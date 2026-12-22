@@ -31,7 +31,7 @@ import { runCompletionGates } from "./decide-outcome-run-gates.js";
 import { continuationVetoedTerminal } from "./continuation-guard.js";
 import type { GuardFire } from "./guard-fire.js";
 import { announcedOnlyOutcome, appendEmptyTurnTerminal, appendHonestTerminal, evaluateEmptyInteractiveTurn } from "./empty-turn-termination.js";
-import { appendMissingToolResults } from "./orphan-tool-results.js";
+import { answerSkippedCalls } from "./orphan-tool-results.js";
 import { evaluateCutOffTurn, trimCutOffText, unusableTurnTerminal } from "./cut-off-turn.js";
 import { evaluateMalformedToolCall } from "./malformed-tool-call.js";
 import { createLogger } from "../../logger.js";
@@ -150,8 +150,10 @@ export async function decideTurnOutcome(in_: DecideOutcomeInput): Promise<Decide
     allMessages.push({ messageId: m.messageId, role: m.role, content: m.content });
   }
   for (const tm of toolMessages) allMessages.push(tm);
-  // A skipped dispatch must not commit calls with no results — orphan-tool-results.ts.
-  appendMissingToolResults(allMessages, middlewareDirective);
+  // A skipped dispatch must not commit calls with no results, and a step whose
+  // calls a guard's note held back is not a step with no tool call, whatever
+  // the emptied `toolCalls` says below — orphan-tool-results.ts.
+  const callsWithheld = answerSkippedCalls(allMessages, middlewareDirective);
 
   // A middleware abort forces the turn to terminal=error so the worker
   // breaks the drive loop.
@@ -217,7 +219,7 @@ export async function decideTurnOutcome(in_: DecideOutcomeInput): Promise<Decide
   // lifted into this shared condition.
   const allSilent = toolCalls.length > 0 && toolCalls.every(isSilentToolCall);
   const hasSilentBrowser = allSilent && toolCalls.some(call => call.tool === "browser");
-  const noTools = toolCalls.length === 0;
+  const noTools = toolCalls.length === 0 && !callsWithheld;
   // QUESTION B (`hadTerminatingMutation`), never A — and BOUNDED there: after
   // MAX_BOOKKEEPING_DEFERRALS consecutive bookkeeping-only turns, B falls back
   // to A. worker.ts caps nothing on autonomous lanes; the bound lives here.
@@ -256,7 +258,7 @@ export async function decideTurnOutcome(in_: DecideOutcomeInput): Promise<Decide
   // when the op has dispatched nothing at all. A re-drive also takes back the
   // adapter's "done" (empty-turn-termination.ts announcedOnlyOutcome).
   const announced = announcedOnlyOutcome({ op, turnIdx, assistantText, toolCalls, terminalReason,
-    middlewareBlocked: middlewareAborted || middlewareSuspended, adapterErrored: !!adapterError });
+    middlewareBlocked: middlewareAborted || middlewareSuspended || callsWithheld, adapterErrored: !!adapterError });
   terminalReason = announced.terminalReason;
   if (
     terminalReason === null &&
@@ -278,7 +280,7 @@ export async function decideTurnOutcome(in_: DecideOutcomeInput): Promise<Decide
   // A cut-off or malformed-call re-drive already queued its nudge; the
   // empty-turn one would be a second.
   const emptyEval = redriven ? { terminalReason, emptyInteractiveTerminal: null } : evaluateEmptyInteractiveTurn({
-    op, turnIdx, assistantText, toolCalls, hasReasoning,
+    op, turnIdx, assistantText, toolCalls, callsWithheld, hasReasoning,
     terminalReason, middlewareAborted, middlewareSuspended, modelSignaledDone,
     providerStop: in_.providerStop,
   });

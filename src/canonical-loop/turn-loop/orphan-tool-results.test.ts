@@ -7,7 +7,8 @@ vi.mock("../../logger.js", () => {
 });
 
 import type { ChatCompletionMessageParam } from "openai/resources/chat/completions.js";
-import { appendMissingToolResults, DISPATCH_SKIPPED_CODE, MISSING_TOOL_RESULT_TEXT, REPEAT_WITHHELD_TEXT, type SynthesizedToolResultContent, dropStrandedToolResults } from "./orphan-tool-results.js";
+import { appendMissingToolResults, DISPATCH_SKIPPED_CODE, MISSING_TOOL_RESULT_TEXT, REPEAT_WITHHELD_TEXT, WORDS_FIRST_WITHHELD_TEXT, type SynthesizedToolResultContent, dropStrandedToolResults } from "./orphan-tool-results.js";
+import { KEEP_USER_POSTED, WORDS_FIRST_WITHHELD } from "../middlewares/keep-user-posted.js";
 import { createLogger } from "../../logger.js";
 import { MISSING_TOOL_OUTPUT, convertMessagesToInput } from "../../codex-message-convert.js";
 import { convertMessages } from "../../anthropic-client/request.js";
@@ -64,6 +65,21 @@ describe("appendMissingToolResults — the commit-seam invariant", () => {
     expect(textFor({ firedBy: "loop-detection", reason: "loop-detection" })).toBe(MISSING_TOOL_RESULT_TEXT);
     expect(textFor({ firedBy: "budget", reason: "strategy-pivot" })).toBe(MISSING_TOOL_RESULT_TEXT);
     expect(textFor(null)).toBe(MISSING_TOOL_RESULT_TEXT);
+  });
+
+  // 2026-12-21: six writes held back for want of a word to the user were told
+  // they "may or may not have run", and the model went looking for the files.
+  it("says a call was not run when keep-user-posted held its step back; that guard's notes assert no cause", () => {
+    const textFor = (reason: string) => {
+      const messages = [assistantRow(TWO_CALLS)];
+      appendMissingToolResults(messages, { firedBy: KEEP_USER_POSTED, reason });
+      return (messages[1].content as SynthesizedToolResultContent).result;
+    };
+    expect(textFor(WORDS_FIRST_WITHHELD)).toBe(WORDS_FIRST_WITHHELD_TEXT);
+    expect(WORDS_FIRST_WITHHELD_TEXT).toMatch(/^\[Not run: .*Nothing was changed\./);
+    // The note and the warning fire after the calls ran: a call of theirs with
+    // no result is not known to have been held back.
+    expect(textFor(KEEP_USER_POSTED)).toBe(MISSING_TOOL_RESULT_TEXT);
   });
 
   it("answers every unanswered call on the assistant row, in call order, with the exact text/status/metadata", () => {

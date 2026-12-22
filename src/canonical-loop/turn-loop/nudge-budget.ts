@@ -49,10 +49,11 @@ const EXEMPT_REASONS = new Set(["adapter-retry"]);
  * writing a line. The pool's own contract is that steering stops when it isn't
  * working; the guards that decide it isn't working must be able to say so.
  *
- * keep-user-posted is bounded too (MAX_FIRES): its note fires only after a turn
- * that called tools, which the loop answers anyway, and the one step it may
- * hold back for want of a word to the user is one per note. In the pool, a
- * long chat run's status notes would refuse the guards above.
+ * keep-user-posted is bounded too (MAX_FIRES): its note, and the one warning
+ * that may follow it, fire only after a turn that called tools, which the loop
+ * answers anyway, and the one step it may hold back for want of a word to the
+ * user is at most one per note. In the pool, a long chat run's status notes
+ * would refuse the guards above.
  *
  * answer-before-ceiling fires once per op, and its note is the one that gets an
  * answer-only op's answer written before the token ceiling ends it with none.

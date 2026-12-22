@@ -241,6 +241,14 @@ export const HARNESS_MARKERS: readonly HarnessMarker[] = [
     emitter: "canonical-loop/turn-loop/orphan-tool-results.ts REPEAT_WITHHELD_TEXT",
   },
   {
+    // The answer a call gets when its step was held back for want of a word
+    // to the user. Runs about 250 characters inside its brackets.
+    id: "words-first-withheld",
+    pattern: /\s*\[Not run: this call was held back before it started,[^\]\n]{0,400}\]/g,
+    sample: "[Not run: this call was held back before it started, because the user was still waiting for a word from you. Nothing was changed. Write the user their update, then make this call again in the same reply if it is still needed.]",
+    emitter: "canonical-loop/turn-loop/orphan-tool-results.ts WORDS_FIRST_WITHHELD_TEXT",
+  },
+  {
     // What stands in a tool result for a screenshot left out of the model's
     // view because a newer one of the same screen comes later.
     id: "superseded-screenshot",

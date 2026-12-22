@@ -79,7 +79,8 @@ import type { Op } from "../../ops/types.js";
 // Real (unmocked) per-op state registry — the interactive empty-turn counter
 // lives here; reset between cases so a prior turn's count can't leak.
 import { _resetMiddlewareStates } from "../middlewares/state.js";
-import { MISSING_TOOL_RESULT_TEXT, REPEAT_WITHHELD_TEXT } from "./orphan-tool-results.js";
+import { MISSING_TOOL_RESULT_TEXT, REPEAT_WITHHELD_TEXT, WORDS_FIRST_WITHHELD_TEXT } from "./orphan-tool-results.js";
+import { KEEP_USER_POSTED, WORDS_FIRST_WITHHELD } from "../middlewares/keep-user-posted.js";
 import { appendNudgeAsUserMessage } from "./nudges.js";
 import { hasInjects, opConsumesInjects } from "../../agent-loop/inject-queue.js";
 import { getSessionForOp } from "../../ops/session-bridge.js";
@@ -2030,6 +2031,62 @@ describe("decideTurnOutcome — skipped dispatch commits no orphan tool call", (
       synthesizedRow("call-a", "loop-detection"),
       synthesizedRow("call-b", "loop-detection"),
     ]);
+  });
+
+  // 2026-12-21 (op_chat_turn_1c349ce226f94bda): keep-user-posted held back six
+  // file writes; the guard empties the live list, so the step read as one that
+  // had only thought, and the model was told two things at once, one false.
+  describe("a chat step whose calls a guard's note held back is a step that called tools", () => {
+    const iop = { id: "op-withheld", type: "chat_turn", ownerId: "local-user", lane: "interactive" } as unknown as Op;
+    const wordsFirst = {
+      kind: "nudge" as const, reason: WORDS_FIRST_WITHHELD, firedBy: KEEP_USER_POSTED,
+      message: "Those tool calls were not run", skipToolDispatch: true,
+    };
+
+    it("its calls are told plainly that they were not run", async () => {
+      const r = await decideTurnOutcome({ ...skipped(wordsFirst), op: iop });
+      expect(r.allMessages.slice(1).map(m => (m.content as { result: string }).result))
+        .toEqual([WORDS_FIRST_WITHHELD_TEXT, WORDS_FIRST_WITHHELD_TEXT]);
+    });
+
+    it("is not told it ended after thinking with no tool call, twice over or once", async () => {
+      for (let n = 0; n < 3; n++) {
+        const r = await decideTurnOutcome({ ...skipped(wordsFirst), op: iop, hasReasoning: true, modelWantsToContinue: true });
+        expect(r.terminalReason, `step ${n}`).toBeNull();
+        expect(r.allMessages.filter(m => m.role === "assistant")).toHaveLength(1);
+      }
+      expect(appendNudgeAsUserMessage).not.toHaveBeenCalled();
+    });
+
+    it("is not an empty turn either: two in a row never end the chat with \"I appear to be blocked\"", async () => {
+      for (let n = 0; n < 3; n++) {
+        const r = await decideTurnOutcome({ ...skipped(wordsFirst), op: iop, modelWantsToContinue: true });
+        expect(r.terminalReason, `step ${n}`).toBeNull();
+      }
+      // The counter never engaged: a genuinely empty turn after them is the first.
+      const blank = await decideTurnOutcome(input({ op: iop, finalized: [], toolMessages: [], toolSummary: [], toolCalls: [], assistantText: "" }));
+      expect(blank.terminalReason).toBeNull();
+    });
+
+    it("does not end the turn on the few words it carried, nor read them as an announcement", async () => {
+      // "Let me try." is under the guard's twelve characters, so its calls were
+      // held back; as a tool-less reply it would be a finished answer, or a
+      // promise with "no tool call".
+      const row = { ...twoCallRow, content: { ...twoCallRow.content, text: "Let me try." } };
+      const r = await decideTurnOutcome({ ...skipped(wordsFirst), op: iop, finalized: [row], assistantText: "Let me try.", modelWantsToContinue: true });
+      expect(r.terminalReason).toBeNull();
+      expect(appendNudgeAsUserMessage).not.toHaveBeenCalled();
+    });
+
+    it("a note that held nothing back changes no reading: a thinking-only step under it is still nudged", async () => {
+      const note = { kind: "nudge" as const, reason: KEEP_USER_POSTED, firedBy: KEEP_USER_POSTED, message: "tell them" };
+      const r = await decideTurnOutcome(input({
+        op: iop, middlewareDirective: note, finalized: [], toolMessages: [], toolSummary: [], toolCalls: [],
+        assistantText: "", hasReasoning: true, modelSignaledDone: true,
+      }));
+      expect(r.terminalReason).toBeNull();
+      expect(appendNudgeAsUserMessage).toHaveBeenCalledWith(iop.id, 1, REASONING_ONLY_NUDGE, expect.anything());
+    });
   });
 
   it("(b) every call answered → nothing synthesized; the commit list is byte-identical to before", async () => {

@@ -199,6 +199,10 @@ export interface EmptyInteractiveTurnInput {
   turnIdx: number;
   assistantText: string;
   toolCalls: ToolCall[];
+  /** The step called tools and a guard's note held them back, emptying
+   *  `toolCalls`: the model acted, so the step is neither empty nor
+   *  thinking-only, and the guard's note is the one it answers next. */
+  callsWithheld?: boolean;
   hasReasoning: boolean;
   terminalReason: "done" | "error" | null;
   middlewareAborted: boolean;
@@ -250,7 +254,7 @@ export function evaluateEmptyInteractiveTurn(
   let emptyInteractiveTerminal: { signaledDone: boolean; stopReason?: string } | null = null;
   const stopReason = in_.providerStop;
   if (op.lane === "interactive" && !middlewareAborted && !middlewareSuspended && !userMessageWaiting(op)) {
-    const noOutput = assistantText.trim().length === 0 && toolCalls.length === 0;
+    const noOutput = assistantText.trim().length === 0 && toolCalls.length === 0 && !in_.callsWithheld;
     const fullyEmpty = noOutput && !hasReasoning;
     const emptyState = getMiddlewareState(op.id, INTERACTIVE_EMPTY_TURN_KEY, () => ({ consecutive: 0 }));
     const thinkingState = getMiddlewareState(op.id, REASONING_ONLY_TURN_KEY, () => ({ consecutive: 0 }));

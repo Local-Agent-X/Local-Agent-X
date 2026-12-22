@@ -17,10 +17,11 @@
  * — codex-message-convert.ts owns the string and this file re-exports it
  * (orphan-tool-results.test.ts still pins the equality).
  *
- * The row asserts no cause. Dispatch was skipped before any call started on
- * the loop-detection path, but the invariant is general — a call may have
- * run — so the text tells the model to check state before repeating a side-
- * effecting action. The envelope has no "skipped" flavor (src/types.ts
+ * The row asserts no cause unless the cause is certain (skippedCallText).
+ * Dispatch was skipped before any call started on the loop-detection path,
+ * but the invariant is general — a call may have run — so the default text
+ * tells the model to check state before repeating a side-effecting action.
+ * The envelope has no "skipped" flavor (src/types.ts
  * ToolResultStatus: ok|error|blocked|declined|timeout|running), so the row
  * carries the failure state `error` and names its provenance in
  * `synthesized` (code `dispatch_skipped` + the middleware), never in the text.
@@ -32,8 +33,10 @@
  * collectToolFailures pairs with toolCallSummary BY INDEX.
  */
 import type { CommitTurnMessage } from "../checkpoint.js";
+import type { MiddlewareDirective } from "./types.js";
 import { createLogger } from "../../logger.js";
 import { MISSING_TOOL_OUTPUT } from "../../codex-message-convert.js";
+import { KEEP_USER_POSTED, WORDS_FIRST_WITHHELD } from "../middlewares/keep-user-posted.js";
 
 const logger = createLogger("canonical-loop.turn-loop.orphan-tool-results");
 
@@ -58,8 +61,22 @@ export const REPEAT_WITHHELD_TEXT =
   "so the loop guard held it back. Its earlier result stands. Do not send it again; if you need a different outcome, change what you send.]";
 const REPEAT_WITHHELD_BY: ReadonlySet<string> = new Set(["strategy-pivot", "repeat-withheld"]);
 
-function withheldAsRepeat(skippedBy: SkippedDispatchSource | null): boolean {
-  return skippedBy?.firedBy === "loop-detection" && REPEAT_WITHHELD_BY.has(skippedBy.reason);
+/**
+ * The other skip whose cause is certain: keep-user-posted held a step's calls
+ * back before any of them started (middlewares/keep-user-posted.ts, under
+ * WORDS_FIRST_WITHHELD). "It may or may not have run" there had the model go
+ * and check for six files it had just been stopped from writing (2026-12-21).
+ */
+export const WORDS_FIRST_WITHHELD_TEXT =
+  "[Not run: this call was held back before it started, because the user was still waiting for a word from you. Nothing was changed. " +
+  "Write the user their update, then make this call again in the same reply if it is still needed.]";
+
+/** What a call whose dispatch was skipped is told: the cause where it is
+ *  certain, else that no result was recorded. */
+function skippedCallText(skippedBy: SkippedDispatchSource | null): string {
+  if (skippedBy?.firedBy === "loop-detection" && REPEAT_WITHHELD_BY.has(skippedBy.reason)) return REPEAT_WITHHELD_TEXT;
+  if (skippedBy?.firedBy === KEEP_USER_POSTED && skippedBy.reason === WORDS_FIRST_WITHHELD) return WORDS_FIRST_WITHHELD_TEXT;
+  return MISSING_TOOL_RESULT_TEXT;
 }
 
 export interface SynthesizedToolResultContent {
@@ -116,7 +133,7 @@ export function appendMissingToolResults(
     );
     const content: SynthesizedToolResultContent = {
       toolCallId: call.id,
-      result: withheldAsRepeat(skippedBy) ? REPEAT_WITHHELD_TEXT : MISSING_TOOL_RESULT_TEXT,
+      result: skippedCallText(skippedBy),
       status: "error",
       synthesized: {
         code: DISPATCH_SKIPPED_CODE,
@@ -127,6 +144,23 @@ export function appendMissingToolResults(
     messages.push({ role: "tool_result", content });
   }
   return missing.length;
+}
+
+/**
+ * decide-outcome's whole step at this seam: answer every unanswered call, and
+ * say whether the model's step called tools that a guard's note then held
+ * back (loop-detection's repeat pivot, keep-user-posted). The guard empties
+ * the live `toolCalls` list on its way out, so the rows synthesized here are
+ * the only trace that the step called anything. Without this answer every
+ * "no tool call" reading downstream takes the step for one that ended with
+ * nothing: a model whose six file writes had just been held back was told its
+ * turn "ended after thinking, with no answer and no tool call" (2026-12-21),
+ * and a step carrying a few words would have ended the turn on them. The
+ * guard's own note is what the next step answers.
+ */
+export function answerSkippedCalls(messages: CommitTurnMessage[], directive: MiddlewareDirective | null): boolean {
+  const unanswered = appendMissingToolResults(messages, directive);
+  return unanswered > 0 && directive?.kind === "nudge" && directive.skipToolDispatch === true;
 }
 
 /**

@@ -123,10 +123,10 @@ export function wireWsChat(deps: {
     const _imgCount = (attachments || []).filter((a: any) => a?.isImage).length;
     console.log(`[chat-diag] lifecycle onChat sess=${sessionId.slice(-8)} len=${message.length}`);
     logger.info(`[ws-chat] onChat sess=${sessionId} msg_len=${message.length} atts=${(attachments || []).length} imgs=${_imgCount} → direct (no HTTP self-loop)`);
-    // A drive chat's turn is a drive turn only when the orb said it.
-    startTurnSurface(sessionId);
+    // A turn is a drive turn only when Handler mode's orb said it.
+    const endTurnSurface = startTurnSurface(sessionId);
     // Drive mode's one-word commands ("down", "pause") are a key press, not a turn.
-    if (!attachments?.length && await runQuickCommand(sessionId, message, liveQuickCommandDeps(buildCtx(), (line) => logger.info(line)))) return;
+    if (!attachments?.length && await runQuickCommand(sessionId, message, liveQuickCommandDeps(buildCtx(), (line) => logger.info(line)))) { endTurnSurface(); return; }
     // Direct call into the same chat-turn logic the /api/chat route uses.
     // The previous implementation here did `fetch http://127.0.0.1:<port>/api/chat`
     // and drained the SSE body, paying the HTTP entry cost twice (TCP localhost,
@@ -177,6 +177,7 @@ export function wireWsChat(deps: {
       // sweep — UI shows a spinner and accepts no new input until then.
       chatWs.failChat(sessionId, `Chat error: ${msg}`);
     } finally {
+      endTurnSurface();
       clearChatHandlerPending(sessionId);
     }
   });

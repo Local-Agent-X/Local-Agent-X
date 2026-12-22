@@ -27,7 +27,7 @@ import { getChatHandler } from "./chat-handler.js";
 import { listOpsForSession, hasChatHandlerPending } from "../ops/session-bridge.js";
 import { hasActiveTurn, onTurnRelease } from "../session/turn-lock.js";
 import { pushInject, drainInjects, hasInjects, hasQueuedInjectText } from "../agent-loop/inject-queue.js";
-import { isDriveSession } from "../drive-mode/turn-surface.js";
+import { isDriveSession, newestMessageFromOrb } from "../drive-mode/turn-surface.js";
 import { spokenYes } from "../drive-mode/confirm.js";
 import type { RawAttachment } from "../agent-request/attachments.js";
 
@@ -38,7 +38,7 @@ const logger = createLogger("chat-ws");
  *  Anything else said goes on below, where a waiting card is dismissed by the
  *  reply as in any chat. */
 function answeredByVoice(sessionId: string, text: string, clientInjectId?: string): boolean {
-  if (!isDriveSession(sessionId) || !spokenYes(text)) return false;
+  if (!(isDriveSession(sessionId) || newestMessageFromOrb(sessionId)) || !spokenYes(text)) return false;
   const manager = getApprovalManager();
   const card = manager.soleCardForSession(sessionId);
   if (!card || !manager.resolveApproval(card, true)) return false;

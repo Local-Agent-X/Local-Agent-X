@@ -2,8 +2,9 @@
 //
 // The hotkey hides the main window and opens a small transparent window at the
 // top centre of the screen with the voice orb, a status pill and the reply
-// bubble (public/drive-orb.html), in a chat of its own (`drive-…`, which the
-// server gives the desktop tools and a drive brief: src/drive-mode/). It never
+// bubble (public/drive-orb.html), in the chat that is open in Agent X, on that
+// chat's model, or in a new `drive-…` one when none is. The server gives what
+// the orb says the desktop tools and a drive brief (src/drive-mode/). It never
 // takes focus, so the agent's keystrokes land in the app it is driving and not
 // in Agent X; its content is protected from capture, so the agent's own
 // screenshots don't show it; it is dragged by the orb, and clicks pass through
@@ -11,7 +12,7 @@
 // main window back. It listens while it is up: the microphone is granted to
 // this window's own page (session-permissions.ts), and since it never takes
 // focus, its audio may start without a click. Coming back, Agent X opens the
-// drive chat, where the whole of every reply can be read.
+// same chat, where the whole of every reply can be read.
 import { BrowserWindow, ipcMain, screen, type WebContents } from "electron";
 import { join } from "path";
 import { reloadLAXConfig } from "./config";
@@ -27,12 +28,28 @@ const ORB_SIZE = { width: 360, height: 280 };
 
 let orb: BrowserWindow | null = null;
 let driveSessionId = "";
+let entering = false;
+const CHAT_ON_SCREEN_TIMEOUT_MS = 1500;
 
-/** A new drive chat's id: its own chat, so a turn carries only what was said
- *  to the orb, not the history of whatever chat happened to be open. The
- *  prefix is src/drive-mode's DRIVE_SESSION_PREFIX. */
+/** A new drive chat's id, for when no chat is open. The prefix is
+ *  src/drive-mode's DRIVE_SESSION_PREFIX. */
 export function newDriveSessionId(now = Date.now()): string {
   return `drive-${now}`;
+}
+
+/** The chat open in the main window, "" when none is or the page does not
+ *  answer (still loading). `activeChat` is public/js/app-state.js's. */
+async function chatOnScreen(): Promise<string> {
+  const main = getMainWindow();
+  if (!main || main.isDestroyed()) return "";
+  let timer: NodeJS.Timeout | undefined;
+  const late = new Promise<string>((resolve) => { timer = setTimeout(() => resolve(""), CHAT_ON_SCREEN_TIMEOUT_MS); });
+  const asked = main.webContents
+    .executeJavaScript(`typeof activeChat !== 'undefined' && activeChat ? activeChat.id : ''`, true)
+    .catch(() => "");
+  const id: unknown = await Promise.race([asked, late]);
+  clearTimeout(timer);
+  return typeof id === "string" ? id : "";
 }
 
 /** Show the drive chat in the main window, once the server has it: a chat
@@ -84,16 +101,21 @@ export function driveModeOn(): boolean {
   return !!orb && !orb.isDestroyed();
 }
 
-/** Hide Agent X and show the orb, in a new drive chat. On a Mac missing a
+/** Hide Agent X and show the orb, in the chat that is open. On a Mac missing a
  *  grant the orb needs (mouse and keyboard, the screen, the microphone), the
  *  guided permission sheet opens instead and starts Handler mode once done. */
-export function enterDriveMode(): void {
-  if (driveModeOn()) return;
+export async function enterDriveMode(): Promise<void> {
+  if (driveModeOn() || entering) return;
   if (missingPermissions().length > 0) {
     openPermissionSheet(enterDriveMode);
     return;
   }
-  driveSessionId = newDriveSessionId();
+  entering = true;
+  try {
+    driveSessionId = (await chatOnScreen()) || newDriveSessionId();
+  } finally {
+    entering = false;
+  }
   orb = openOrb(driveSessionId);
   getMainWindow()?.hide();
 }
@@ -108,7 +130,7 @@ export function exitDriveMode(): void {
 
 export function toggleDriveMode(): void {
   if (driveModeOn()) exitDriveMode();
-  else enterDriveMode();
+  else void enterDriveMode();
 }
 
 let ipcWired = false;

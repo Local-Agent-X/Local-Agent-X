@@ -22,6 +22,7 @@ const bubble = document.getElementById('bubble');
 const micButton = document.getElementById('mic');
 const HEARD_SHOWN_MS = 2000;
 let ws = null;
+let subscribed = false;     // the first subscribe went out
 let reply = '';
 let working = false;
 let status = 'Ready';     // what the agent is doing
@@ -129,7 +130,13 @@ function onEvent(ev) {
 function connect() {
   if (!sessionId) { setStatus('Open a chat in Agent X first'); return; }
   ws = new WebSocket(`ws://${location.host}/ws/chat`, ['lax-auth', token]);
-  ws.onopen = () => ws.send(JSON.stringify({ type: 'subscribe', sessionId }));
+  // The orb may open in a chat that has just finished a turn. That turn is not
+  // the orb's to show, so the first subscribe says it is held already
+  // (src/chat-ws/replay.ts); a running one is replayed either way.
+  ws.onopen = () => {
+    ws.send(JSON.stringify({ type: 'subscribe', sessionId, ...(subscribed ? {} : { historyAsOf: Date.now() }) }));
+    subscribed = true;
+  };
   ws.onmessage = (m) => {
     let msg;
     try { msg = JSON.parse(m.data); } catch { return; }

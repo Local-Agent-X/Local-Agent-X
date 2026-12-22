@@ -1,9 +1,10 @@
 import { readFileSync } from "node:fs";
 import { beforeEach, describe, expect, it } from "vitest";
-import { DRIVE_ORB_SURFACE, isDriveTurn, noteMessageSurface, resetTurnSurfaces, startTurnSurface } from "./turn-surface.js";
+import { drainInjects, pushInject, _resetInjectQueues } from "../agent-loop/inject-queue.js";
+import { DRIVE_ORB_SURFACE, isDriveTurn, newestMessageFromOrb, noteMessageSurface, resetTurnSurfaces, startTurnSurface } from "./turn-surface.js";
 import { driveSpeaksFor, driveToolNamesFor } from "./index.js";
 
-beforeEach(() => resetTurnSurfaces());
+beforeEach(() => { resetTurnSurfaces(); _resetInjectQueues(); });
 
 describe("a drive chat's turn takes the surface of the message that started it", () => {
   it("from the orb: a drive turn, with its tools and no approval card", () => {
@@ -31,11 +32,60 @@ describe("a drive chat's turn takes the surface of the message that started it",
     expect(isDriveTurn("drive-1")).toBe(false);
   });
 
-  it("with no message noted, a drive chat stays a drive turn; any other chat never is one", () => {
+  it("with no message noted, a drive chat stays a drive turn; any other chat is not one", () => {
     expect(isDriveTurn("drive-1")).toBe(true);
-    noteMessageSurface("chat-abc", DRIVE_ORB_SURFACE);
     startTurnSurface("chat-abc");
     expect(isDriveTurn("chat-abc")).toBe(false);
+  });
+});
+
+describe("Handler mode continuing an ordinary chat", () => {
+  const CHAT = "chat-abc";
+
+  it("a turn the orb started is a drive turn until it ends", () => {
+    noteMessageSurface(CHAT, DRIVE_ORB_SURFACE);
+    const end = startTurnSurface(CHAT);
+    expect(driveToolNamesFor(CHAT)).toEqual(["computer", "voice_visual"]);
+    expect(driveSpeaksFor(CHAT, "computer")).toBe(true);
+    end();
+    expect(isDriveTurn(CHAT)).toBe(false);
+  });
+
+  it("a turn the app starts afterwards is an ordinary one, though the orb spoke mid-turn before it", () => {
+    noteMessageSurface(CHAT, DRIVE_ORB_SURFACE);
+    const end = startTurnSurface(CHAT);
+    noteMessageSurface(CHAT, DRIVE_ORB_SURFACE); // steered, and read by that turn
+    end();
+    startTurnSurface(CHAT);
+    expect(isDriveTurn(CHAT)).toBe(false);
+  });
+
+  it("orb words still queued when the turn ends start a drive turn of their own", () => {
+    noteMessageSurface(CHAT, DRIVE_ORB_SURFACE);
+    const end = startTurnSurface(CHAT);
+    noteMessageSurface(CHAT, DRIVE_ORB_SURFACE);
+    pushInject(CHAT, "and close it");
+    end();
+    drainInjects(CHAT);
+    startTurnSurface(CHAT);
+    expect(isDriveTurn(CHAT)).toBe(true);
+  });
+
+  it("a message typed in the window starts an ordinary turn", () => {
+    noteMessageSurface(CHAT, DRIVE_ORB_SURFACE);
+    noteMessageSurface(CHAT, undefined);
+    expect(newestMessageFromOrb(CHAT)).toBe(false);
+    startTurnSurface(CHAT);
+    expect(isDriveTurn(CHAT)).toBe(false);
+  });
+
+  it("a replaced turn ending late does not end the turn that replaced it", () => {
+    noteMessageSurface(CHAT, DRIVE_ORB_SURFACE);
+    const endFirst = startTurnSurface(CHAT);
+    noteMessageSurface(CHAT, DRIVE_ORB_SURFACE);
+    startTurnSurface(CHAT);
+    endFirst();
+    expect(isDriveTurn(CHAT)).toBe(true);
   });
 });
 

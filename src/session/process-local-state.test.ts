@@ -50,6 +50,15 @@ describe("each store says when it holds state for a session", () => {
     expect(processLocalStateOf("drive-1")).not.toContain(name);
   });
 
+  it("drive turn in an ordinary chat", () => {
+    const name = "drive turn in an ordinary chat";
+    noteMessageSurface("chat-1", "drive-orb");
+    const end = startTurnSurface("chat-1");
+    expect(processLocalStateOf("chat-1")).toContain(name);
+    end();
+    expect(processLocalStateOf("chat-1")).not.toContain(name);
+  });
+
   it("a browser owner record with no profile of its own holds nothing", () => {
     registerSessionOwner("sess-owner-only", { agentId: "a1" });
     expect(processLocalStateOf("sess-owner-only")).not.toContain("browser profile");

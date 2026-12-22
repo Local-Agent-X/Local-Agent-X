@@ -5,12 +5,13 @@ import { afterEach, describe, expect, it } from "vitest";
 import { handleInject } from "./inject-router.js";
 import { getApprovalManager, type ApprovalOutcome } from "../approval-manager.js";
 import { getTurnRegistry, releaseTurn } from "../session/turn-lock.js";
+import { DRIVE_ORB_SURFACE, noteMessageSurface, resetTurnSurfaces } from "../drive-mode/turn-surface.js";
 import { drainInjects, _resetInjectQueues } from "../agent-loop/inject-queue.js";
 
 const DRIVE = "drive-1797000000000";
 const CHAT = "chat-spoken-yes";
 
-afterEach(() => { _resetInjectQueues(); releaseTurn(DRIVE); releaseTurn(CHAT); getApprovalManager().denyPendingForSession(DRIVE); getApprovalManager().denyPendingForSession(CHAT); });
+afterEach(() => { resetTurnSurfaces(); _resetInjectQueues(); releaseTurn(DRIVE); releaseTurn(CHAT); getApprovalManager().denyPendingForSession(DRIVE); getApprovalManager().denyPendingForSession(CHAT); });
 
 function card(sessionId: string, toolCallId = "tc-1"): Promise<ApprovalOutcome> {
   return getApprovalManager().requestApprovalDetailed({
@@ -43,6 +44,15 @@ describe("a spoken yes in Handler mode", () => {
     handleInject(DRIVE, "yes");
     expect((await first).approved).toBe(false);
     expect((await second).approved).toBe(false);
+  });
+
+  it("answers a card in an ordinary chat Handler mode is continuing", async () => {
+    getTurnRegistry().acquireTurn(CHAT, new AbortController(), "running");
+    const waiting = card(CHAT);
+    noteMessageSurface(CHAT, DRIVE_ORB_SURFACE);
+    handleInject(CHAT, "yes");
+    expect((await waiting).approved).toBe(true);
+    expect(drainInjects(CHAT)).toEqual([]);
   });
 
   it("a yes typed in an ordinary chat is a reply, as before", async () => {

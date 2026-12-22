@@ -61,9 +61,9 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/cognition/` | 18 | 34 | XL |  |
 | `src/mcp-client/` | 17 | 32 | XL | 1 |
 | `src/routes/` | 17 | 140 | XL | 12 |
+| `src/agent-loop/` | 16 | 1 | S |  |
 | `src/anthropic-client/` | 16 | 27 | L | 1 |
 | `src/app-renderer/` | 16 | 7 | M | 1 |
-| `src/agent-loop/` | 15 | 1 | S |  |
 | `src/auto-build/` | 15 | 112 | XL |  |
 | `src/drive-mode/` | 15 | 7 | M |  |
 | `src/sync/` | 14 | 30 | L |  |

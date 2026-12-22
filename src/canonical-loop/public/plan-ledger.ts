@@ -23,6 +23,7 @@ export {
 	opHasConstraints,
 	opConstraintPhrases,
 	formatConstraintSource,
+	PLAN_MODE_PROHIBITIONS,
 	setEnforcedPlanMode,
 	isEnforcedPlanMode,
 	planModeForbidsCapability,

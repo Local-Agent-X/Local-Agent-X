@@ -11,9 +11,11 @@ import { toolsTagged } from "../tool-registry.js";
 import { createAgentTools } from "./tools.js";
 import { registerAgentRunDriver, _resetAgentRunDriverForTest, type AgentRunDriverRequest } from "./runtime.js";
 import { Handler } from "../agency/handler.js";
+import { setEnforcedPlanMode, _resetEnforcedPlanMode } from "../canonical-loop/public/plan-ledger.js";
+import { PLAN_MODE_PHRASE } from "../ops/delegation.js";
 
 beforeEach(() => { _resetAgentRunDriverForTest(); Handler.resetInstance(); });
-afterEach(() => { _resetAgentRunDriverForTest(); Handler.resetInstance(); });
+afterEach(() => { _resetAgentRunDriverForTest(); Handler.resetInstance(); _resetEnforcedPlanMode(); });
 
 async function until(check: () => boolean): Promise<void> {
   for (let i = 0; i < 100 && !check(); i++) await new Promise((r) => setTimeout(r, 10));
@@ -139,6 +141,33 @@ describe("agent_spawn by kind", () => {
     expect(res.isError).toBe(true);
     expect(res.content).toMatch(/needs work_dir/);
     expect(started).toBe(false);
+  });
+
+  // A planning chat may not change files until its plan is approved, and the
+  // run a spawn starts is another session, which the plan-mode gate never saw:
+  // the chat could hand a worker the changes it may not make itself.
+  it("a chat in plan mode starts no code worker, and is told which kinds it may", async () => {
+    setEnforcedPlanMode("planning-chat", true);
+    let started = false;
+    registerAgentRunDriver(async () => { started = true; return { result: "", success: true }; });
+    const res = await spawn({ kind: "code", task: "build the parser", work_dir: "C:/proj", _sessionId: "planning-chat" });
+    expect(res.isError).toBe(true);
+    expect(res.content).toMatch(/Plan mode is on/);
+    expect(res.content).toMatch(/research, review or read-only/);
+    expect(started).toBe(false);
+    expect(workerKindRefusal("code", { workDir: "C:/proj", parentSessionId: "another-chat" })).toBeNull();
+    for (const kind of ["research", "review", "read-only"] as const) expect(workerKindRefusal(kind, { parentSessionId: "planning-chat" })).toBeNull();
+  });
+
+  it("a worker a planning chat does start may not change files either; one from any other chat is not held to it", async () => {
+    const seen: AgentRunDriverRequest[] = [];
+    registerAgentRunDriver((req) => { seen.push(req); return new Promise(() => {}); });
+    setEnforcedPlanMode("planning-chat", true);
+    await spawn({ kind: "research", task: "find the release date", _sessionId: "planning-chat" });
+    await spawn({ kind: "research", task: "find the release date", _sessionId: "building-chat" });
+    await until(() => seen.length === 2);
+    expect(seen[0].delegation?.inheritedConstraints).toEqual({ prohibitions: ["workspace-write"], phrases: [PLAN_MODE_PHRASE] });
+    expect(seen[1].delegation?.inheritedConstraints).toEqual({ prohibitions: [], phrases: [] });
   });
 
   it("starts a research worker and says so", async () => {

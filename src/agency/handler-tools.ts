@@ -25,10 +25,10 @@ function wordsFrom(args: Record<string, unknown>) {
 async function followUpIfFinished(runId: string, message: string, args: Record<string, unknown>): Promise<ToolResult | null> {
   const status = Handler.getInstance().getAgentStatus(runId);
   if (Array.isArray(status) || (status.status !== "succeeded" && status.status !== "failed")) return null;
-  const [{ followUpFinishedWorker }, { invokeWorkerKind }] = await Promise.all([
+  const [{ followUpFinishedWorker }, { invokeWorkerKind, workerKindRefusal }] = await Promise.all([
     import("../agents/worker-follow-up.js"), import("../agents/worker-kinds.js"),
   ]);
-  const followed = await followUpFinishedWorker(runId, message, delegationFrom(sessionIdOf(args) ?? "", operationIdOf(args)), invokeWorkerKind);
+  const followed = await followUpFinishedWorker(runId, message, delegationFrom(sessionIdOf(args) ?? "", operationIdOf(args)), invokeWorkerKind, workerKindRefusal);
   if (!followed) return null;
   if ("refused" in followed) return err(followed.refused);
   return ok(`Run ${runId} had finished; it goes on with your message and everything it did before, as run ${followed.ref.runId}. You are woken with its report.`);

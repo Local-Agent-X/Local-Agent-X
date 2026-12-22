@@ -57,9 +57,14 @@ export async function followUpFinishedWorker(
   message: string,
   delegation: InvokeOpts["delegation"],
   start: (kind: WorkerKind, task: string, opts: InvokeOpts) => RunRef,
+  refusal?: (kind: WorkerKind, opts: InvokeOpts) => string | null,
 ): Promise<WorkerFollowUp> {
   const worker = workers.get(runId);
   if (!worker) return null;
+  // Asked before the conversation is taken: a run that may not start now (a
+  // code worker, from a chat in plan mode) keeps it for when it may.
+  const why = refusal?.(worker.kind, worker.opts);
+  if (why) return { refused: why };
   const transcript = takeRunTranscript(runId);
   if (!transcript) {
     return { refused: `Run ${runId} has finished and its conversation is no longer kept, so a message would start it from nothing. Read what it found with agent_output, then agent_spawn a fresh worker with those findings in its brief.` };

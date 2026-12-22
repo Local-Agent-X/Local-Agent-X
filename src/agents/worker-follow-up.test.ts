@@ -43,6 +43,16 @@ describe("a message to a finished worker", () => {
     expect(started[0].opts.continueBranch).toBe("agent/run-c");
   });
 
+  it("a follow-up that may not start now is refused before the conversation is taken, so it is still there later", async () => {
+    rememberWorkerRun("run-p", "code", { parentSessionId: "planning-chat", workDir: "C:/proj" });
+    kept.set("run-p", [{ role: "user", content: "build it" }]);
+    const refusal = (kind: string) => (kind === "code" ? "Plan mode is on" : null);
+    expect(await followUpFinishedWorker("run-p", "go on", undefined, start as never, refusal)).toEqual({ refused: "Plan mode is on" });
+    expect(started).toEqual([]);
+    expect(isFollowableWorker("run-p")).toBe(true);
+    expect(kept.has("run-p")).toBe(true);
+  });
+
   it("is refused, with why, once its conversation is no longer kept; a run not of a worker kind is left to the old rule", async () => {
     rememberWorkerRun("run-old", "read-only", {});
     expect(await followUpFinishedWorker("run-old", "more", undefined, start as never)).toMatchObject({ refused: expect.stringContaining("no longer kept") });

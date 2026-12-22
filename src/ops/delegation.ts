@@ -6,7 +6,7 @@
  * worker's own "never read credentials" into a ban on reading its repo, and
  * dropped any real constraint the parent forgot to repeat.
  */
-import { getOpLedger } from "../canonical-loop/public/plan-ledger.js";
+import { getOpLedger, isEnforcedPlanMode, PLAN_MODE_PROHIBITIONS } from "../canonical-loop/public/plan-ledger.js";
 import { readOp, isInteractiveHostOpType } from "./op-store.js";
 import { listOpsForSession } from "./session-bridge.js";
 import { LINEAGE_UNREADABLE, MAX_HOPS, opStarterStamp, rootStarterOf, type RootStarter } from "./op-starter.js";
@@ -59,6 +59,9 @@ export function opInCallersWork(opId: string, sessionId: string, callerOpId?: st
   return false;
 }
 
+/** What a run started from a planning chat is told its ban comes from. */
+export const PLAN_MODE_PHRASE = "plan mode is on: no file changes until the user approves the plan";
+
 /** Snapshot the delegating op's recorded bans for the task it is writing. An
  *  unidentifiable delegator inherits nothing — the ledger fails open. Who
  *  started the work is carried too, when it was someone other than the owner:
@@ -72,12 +75,18 @@ export function delegationFrom(sessionId: string, callerOpId?: string): TaskDele
   // An unreadable lineage stamps nothing: the new op's parentOpId leads back
   // to it, so its calls read it as unreadable too.
   const startedBy = root === LINEAGE_UNREADABLE ? undefined : root ?? undefined;
+  // Enforced plan mode is a standing ban on the session, not on an op, and
+  // the run a spawn starts is another session, which the plan-mode gate does
+  // not see: a planning chat could hand a worker the changes it may not make
+  // itself. The ban rides down with the op's own, so it holds for every run
+  // below this one too.
+  const planning = !!sessionId && isEnforcedPlanMode(sessionId);
   return {
     ...(parentOpId ? { parentOpId } : {}),
     ...(startedBy ? { startedBy } : {}),
     inheritedConstraints: {
-      prohibitions: [...(ledger?.prohibitions ?? [])],
-      phrases: [...(ledger?.phrases ?? [])],
+      prohibitions: [...new Set([...(ledger?.prohibitions ?? []), ...(planning ? PLAN_MODE_PROHIBITIONS : [])])],
+      phrases: [...(ledger?.phrases ?? []), ...(planning ? [PLAN_MODE_PHRASE] : [])],
     },
   };
 }

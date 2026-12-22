@@ -13,6 +13,7 @@ import type { AgentDefinition, InvokeOpts, RunRef } from "./types.js";
 import { invokeDefinition } from "./invoke.js";
 import { WORKER_KITS, type WorkerKind } from "../tools/tool-kits.js";
 import { SKEPTIC_BREAK_GROUNDS } from "../auto-build/chunk-review/skeptic-bar.js";
+import { isEnforcedPlanMode } from "../canonical-loop/public/plan-ledger.js";
 
 export const WORKER_KINDS = Object.keys(WORKER_KITS) as WorkerKind[];
 
@@ -107,10 +108,17 @@ export function workerKindDefinition(kind: WorkerKind): AgentDefinition {
 
 /** Why a kind cannot start with these options, or null. A code worker changes
  *  a project, so it needs the folder of that project: without one the run
- *  would fall back to a worktree of this app's own source. */
-export function workerKindRefusal(kind: WorkerKind, opts: Pick<InvokeOpts, "workDir">): string | null {
+ *  would fall back to a worktree of this app's own source. And a chat in
+ *  plan mode may not change files until its plan is approved, so it starts no
+ *  worker whose job is to change them (op_submit's build lane is refused the
+ *  same way, ops/tools/work-root.ts). The other kinds start there, and run
+ *  under the ban a planning chat hands down (ops/delegation.ts). */
+export function workerKindRefusal(kind: WorkerKind, opts: Pick<InvokeOpts, "workDir" | "parentSessionId">): string | null {
   if (kind === "code" && !opts.workDir) {
     return "A code worker needs work_dir: the project or repo it changes (an absolute path), or a new folder name under the workspace.";
+  }
+  if (kind === "code" && opts.parentSessionId && isEnforcedPlanMode(opts.parentSessionId)) {
+    return "Plan mode is on for this session: a code worker would change files where you may not. A research, review or read-only worker can still look things up; start the code worker once the user has approved the plan.";
   }
   return null;
 }

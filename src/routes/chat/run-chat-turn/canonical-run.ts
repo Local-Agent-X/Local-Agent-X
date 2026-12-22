@@ -95,11 +95,11 @@ export async function runCanonicalChat(input: CanonicalRunInput): Promise<Canoni
       markTurnPersisted(sessionId);
       // An autonomous build's chat picks itself back up after an error.
       if (terminalError && !interrupted) cutOff.continueCutOffBuildTurn(sessionId, terminalError);
-      // A chat's first reply names it (session/chat-title.ts); not awaited.
+      // A reply names a chat that has no name yet (session/chat-title.ts); not awaited.
       if (!interrupted && !terminalError) {
         const reply = getFullResponseText().trim();
         void import("../../../session/chat-title.js")
-          .then(({ nameChatFromFirstExchange }) => nameChatFromFirstExchange({ session, reply, save: ctx.saveSession }))
+          .then(({ nameChatAfterReply }) => nameChatAfterReply({ session, reply, save: ctx.saveSession }))
           .catch(() => {});
       }
     } catch (e) {

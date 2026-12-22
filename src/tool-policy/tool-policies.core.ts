@@ -36,10 +36,14 @@ export const TOOL_POLICIES_CORE: Record<string, ToolPolicyRow> = {
   },
   // The file-access gate judges process_start/_restart's cwd with the call's
   // session (kernel-class-policy.ts); the tool resolves it with the same one.
-  process_start:    { kernel: "shell", ariAction: "exec",    risk: "shell", capabilities: ["egress", "shell"], tags: ["process"], liveState: "poll", shellCommand: { arg: "command" }, secretEnv: true, output: "command", reads: ["session"], schedulesWork: KEPT_PROGRAM },
+  // `cwd` on both starts: a start that names no folder runs where the session's
+  // bash does (its project folder, an agent's worktree). Without the stamp it
+  // ran in the workspace root, and an `npm install` meant for a new app ran
+  // whatever package.json sat there (2026-12-21).
+  process_start:    { kernel: "shell", ariAction: "exec",    risk: "shell", capabilities: ["egress", "shell"], tags: ["process"], liveState: "poll", shellCommand: { arg: "command" }, secretEnv: true, output: "command", reads: ["cwd", "session"], schedulesWork: KEPT_PROGRAM },
   process_status:   { kernel: "shell", ariAction: "exec",    risk: "safe", capabilities: [], tags: ["process"], liveState: "poll", output: "command", runControl: true },
   process_kill:     { kernel: "shell", ariAction: "exec",    risk: "destructive", capabilities: [], tags: ["process"], liveState: "poll", undo: { pairedWith: "process_start" }, runControl: true },
-  process_restart:  { kernel: "shell", ariAction: "exec",    risk: "destructive", capabilities: ["egress", "shell"], tags: ["process"], liveState: "poll", shellCommand: { arg: "command" }, secretEnv: true, output: "command", undo: { pairedWith: "process_start" }, reads: ["session"], schedulesWork: KEPT_PROGRAM },
+  process_restart:  { kernel: "shell", ariAction: "exec",    risk: "destructive", capabilities: ["egress", "shell"], tags: ["process"], liveState: "poll", shellCommand: { arg: "command" }, secretEnv: true, output: "command", undo: { pairedWith: "process_start" }, reads: ["cwd", "session"], schedulesWork: KEPT_PROGRAM },
   process_list:     { kernel: "shell", ariAction: "exec",    risk: "safe", capabilities: [], tags: ["process"], liveState: "poll", output: "command", runControl: true },
 
   // ── Raw filesystem ──

@@ -24,7 +24,7 @@ import { reclaimPort } from "./dev-server-readiness.js";
 import { pidsOnPortAsync } from "./port-holders.js";
 import { ok, err, running } from "./result-helpers.js";
 import { sessionIdOf } from "../workspace/paths.js";
-import { callContextOf } from "../tool-execution/internal-args.js";
+import { callContextOf, cwdOf } from "../tool-execution/internal-args.js";
 import { commandedShellFor } from "../security/layer/index.js";
 import {
   SESSIONS,
@@ -40,6 +40,17 @@ import { resolveSecretEnv, secretEnvOf, type ResolvedSecretEnv, type SecretEnv }
 
 /** The commanded shell for this call's own turn (security/layer/commanded-shell.ts). */
 const commandedShellOf = (args: Record<string, unknown>) => commandedShellFor({ sessionId: sessionIdOf(args), callContext: callContextOf(args) });
+
+// Where a start runs: the folder the call names, else the one the dispatcher
+// anchored the call at (`cwdOf`: the chat's project folder, an agent's
+// worktree), which is where the same session's bash runs and where the shell
+// gate judged the command's relative paths. Neither: startSession's own
+// default, the workspace. A restart of a tracked session keeps that session's
+// folder.
+const CWD_PARAM = {
+  type: "string",
+  description: "Working directory (optional). Defaults to the folder this chat works in, where bash runs; the workspace when it has none.",
+};
 
 const SECRET_ENV_PARAM = {
   type: "object",
@@ -74,7 +85,7 @@ export const processStartTool: ToolDefinition = {
     type: "object",
     properties: {
       command: { type: "string", description: "Shell command to run." },
-      cwd: { type: "string", description: "Working directory (optional)." },
+      cwd: CWD_PARAM,
       env: { type: "object", description: "Extra env vars (optional)." },
       secret_env: SECRET_ENV_PARAM,
       keep_running: KEEP_RUNNING_PARAM,
@@ -86,7 +97,7 @@ export const processStartTool: ToolDefinition = {
     const command = String(args.command || "").trim();
     if (!command) return err("process_start: command is required");
 
-    const cwd = typeof args.cwd === "string" ? args.cwd : undefined;
+    const cwd = (typeof args.cwd === "string" && args.cwd) || cwdOf(args);
     const env = args.env as Record<string, string> | undefined;
     let secrets;
     try { secrets = sessionSecrets(secretEnvOf(args), command); } catch (e) { return err(`process_start: ${(e as Error).message}`); }
@@ -216,7 +227,7 @@ export const processRestartTool: ToolDefinition = {
       session_id: { type: "string", description: "Tracked session to replace (optional)." },
       command: { type: "string", description: "Command to start. Required unless session_id is given." },
       port: { type: "number", description: "TCP port to reclaim before starting (optional)." },
-      cwd: { type: "string", description: "Working directory (optional)." },
+      cwd: CWD_PARAM,
       env: { type: "object", description: "Extra env vars (optional)." },
       secret_env: { ...SECRET_ENV_PARAM, description: `${SECRET_ENV_PARAM.description} Restarting a session_id with no other change reuses its secret_env.` },
       keep_running: { ...KEEP_RUNNING_PARAM, description: `${KEEP_RUNNING_PARAM.description} Restarting a kept session keeps the new one unless this is false.` },
@@ -288,7 +299,7 @@ export const processRestartTool: ToolDefinition = {
       }
     }
 
-    const res = startSession(command, cwd, env, sessionIdOf(args), secrets, commandedShellOf(args));
+    const res = startSession(command, cwd || cwdOf(args), env, sessionIdOf(args), secrets, commandedShellOf(args));
     if ("error" in res) return err(`process_restart: spawn failed: ${res.error}`);
     const { session } = res;
     const keep = args.keep_running === true || (keepKey !== undefined && args.keep_running !== false);

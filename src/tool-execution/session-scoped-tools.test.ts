@@ -98,7 +98,7 @@ describe("every tool that reads a trusted stamp declares it on its row", () => {
     expect(readersOf("session")).toEqual(expect.arrayContaining(["op_kill", "op_submit_batch", "read_my_logs", "self_edit"]));
     expect(readersOf("operation")).toEqual(expect.arrayContaining(["ask_user", "show_unblock_control"]));
     expect(readersOf("userMessage")).toEqual(expect.arrayContaining(["remember"]));
-    expect(readersOf("cwd")).toEqual(expect.arrayContaining(["bash"]));
+    expect(readersOf("cwd")).toEqual(expect.arrayContaining(["bash", "process_start", "process_restart"]));
   });
 
   it("every tool whose paths the file-access gate judges receives the session the gate resolved them with", async () => {

@@ -5,7 +5,7 @@
 
 import { describe, it, expect, afterAll, afterEach, beforeEach, vi } from "vitest";
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 
@@ -252,6 +252,45 @@ describe("process_restart", () => {
     const res = await processRestartTool.execute({ session_id: "px-deadbeef" });
     expect(res.isError).toBe(true);
   });
+});
+
+// 2026-12-21: a chat working in a new app's folder started `npm install` with
+// no cwd; it ran in the workspace root. The dispatcher anchors the call at the
+// session's folder (`_cwd`, resolve-tool.test.ts); these are the tool's half.
+describe("where a start runs", () => {
+  const anchor = realpathSync.native(mkdtempSync(join(tmpdir(), "lax-process-anchor-")));
+  const named = realpathSync.native(mkdtempSync(join(tmpdir(), "lax-process-named-")));
+  afterAll(() => {
+    for (const dir of [anchor, named]) rmSync(dir, { recursive: true, force: true });
+  });
+
+  const folderOf = (r: ToolResult): string => {
+    const id = sessionIdOf(r);
+    if (id) spawned.add(id);
+    const hint = SESSIONS.get(id)?.cwdHint;
+    return hint ? realpathSync.native(hint) : "";
+  };
+
+  it.each([
+    ["process_start", processStartTool],
+    ["process_restart", processRestartTool],
+  ])("%s with no cwd runs in the folder the call was anchored at", async (_name, tool) => {
+    expect(folderOf(await tool.execute({ command: FOREVER, _cwd: anchor }))).toBe(anchor);
+  }, 20_000);
+
+  it.each([
+    ["process_start", processStartTool],
+    ["process_restart", processRestartTool],
+  ])("%s runs in the folder the call names, over the anchor", async (_name, tool) => {
+    expect(folderOf(await tool.execute({ command: FOREVER, cwd: named, _cwd: anchor }))).toBe(named);
+  }, 20_000);
+
+  it("a restart of a tracked session keeps that session's folder, whatever the call is anchored at", async () => {
+    const first = await processStartTool.execute({ command: FOREVER, cwd: named });
+    expect(folderOf(first)).toBe(named);
+    await untilStarted(sessionIdOf(first));
+    expect(folderOf(await processRestartTool.execute({ session_id: sessionIdOf(first), _cwd: anchor }))).toBe(named);
+  }, 25_000);
 });
 
 // process_restart's port reclaim is the dev-server lifecycle's reclaimPort —

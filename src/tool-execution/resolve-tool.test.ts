@@ -23,6 +23,7 @@ import { createContext } from "./context.js";
 import type { SecurityLayer } from "../security/index.js";
 import { resolveAgentPath, sessionIdOf, setSessionWorkRoot, clearSessionWorkRoot } from "../workspace/paths.js";
 import { platformRoot } from "../platform-root.js";
+import { toolsWhere } from "../tool-registry.js";
 import { searchBase } from "../tools/glob-tool.js";
 import { searchRoot } from "../tools/grep-tool.js";
 import { setAriRequired } from "../ari-kernel/state.js";
@@ -79,6 +80,27 @@ describe("work-rooted session tool anchoring (dispatch → resolver seam)", () =
     setSessionWorkRoot(SESSION, WORK_ROOT);
     const ctx = await dispatch("bash", { command: "npm test" });
     expect(ctx.args._cwd).toBe(WORK_ROOT);
+  });
+
+  // 2026-12-21: process_start named no folder in a chat working in a new app's
+  // folder, ran `npm install` in the workspace root and installed whatever
+  // package.json sat there. Every tool that runs a model-written command is
+  // anchored where the session's bash is, or says here why it is not, so a
+  // new one fails until it is placed.
+  it("every tool that runs a model-written command starts in the session work root unless it names its own folder", async () => {
+    const OWN_FOLDER: Record<string, string> = {
+      app_serve_backend: "runs in the app's own folder, workspace/apps/<app_id>",
+      app_serve_frontend: "runs in the app's own folder, workspace/apps/<app_id>",
+    };
+    setSessionWorkRoot(SESSION, WORK_ROOT);
+    const shellTools = toolsWhere((row) => row.shellCommand !== undefined);
+    expect(shellTools).toEqual(expect.arrayContaining(["bash", "process_start", "process_restart"]));
+    for (const name of shellTools) {
+      if (OWN_FOLDER[name]) continue;
+      const ctx = await dispatch(name, { command: "npm install" });
+      expect(ctx.args._cwd, name).toBe(WORK_ROOT);
+    }
+    expect(Object.keys(OWN_FOLDER).filter((name) => !shellTools.includes(name))).toEqual([]);
   });
 
   it("a session without a work root is unchanged — no bash cwd, default anchor", async () => {

@@ -18,6 +18,10 @@ import { detectProjectKind } from "../../app-scaffold/project-kind.js";
 import { bindSessionFolder } from "../../session/project-folder.js";
 import { appFolderIsNew, appIdOf, appRootAndRel, describeAppRoot, workspaceAppRootAndRel } from "./app-root.js";
 
+/** What a chat bound to a folder is told starts there: every tool the
+ *  dispatcher anchors at the session's folder (tool-execution/resolve-tool.ts). */
+const STARTS_THERE = "relative paths, bash and process_start start there";
+
 /** The app folder `filePath` would start, when that folder holds no files yet; null otherwise. */
 export function appFolderStartedBy(filePath: string, sessionId: string | undefined): string | null {
   const parts = appRootAndRel(filePath, sessionId);
@@ -51,14 +55,14 @@ export function onAppFolderStarted(root: string, sessionId: string | undefined):
 export function bindToExistingAppFolder(filePath: string, sessionId: string | undefined): string {
   const parts = workspaceAppRootAndRel(filePath);
   const bound = parts ? bindSessionFolder(sessionId, parts.root) : null;
-  return bound && parts ? `This chat now works in ${describeAppRoot(parts.root)}/: relative paths and bash start there.` : "";
+  return bound && parts ? `This chat now works in ${describeAppRoot(parts.root)}/: ${STARTS_THERE}.` : "";
 }
 
 /** What the agent is told on the write that started the app. */
 export function appStartNote(start: AppFolderStart): string {
   const where = describeAppRoot(start.root);
   return [
-    start.bound ? `This chat now works in ${where}/: relative paths and bash start there.` : `Started ${where}/.`,
+    start.bound ? `This chat now works in ${where}/: ${STARTS_THERE}.` : `Started ${where}/.`,
     start.kit.written.length > 0
       ? `Its structure kit landed beside your file (${start.kit.written.filter((f) => !f.startsWith("scripts/")).join(", ")}, scripts/): ` +
         "AGENTS.md holds the rules for changing it, and `node scripts/check-structure.mjs` runs its checks; run it before you say done."

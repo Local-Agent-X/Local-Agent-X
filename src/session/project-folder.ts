@@ -11,7 +11,7 @@
  *   workspace-relative, so the binding outlives the turn and the process.
  *
  * The folder's path is the session work root (workspace/paths.ts
- * sessionWorkRootOf): relative paths, bash's cwd and glob/grep's default base
+ * sessionWorkRootOf): relative paths, the cwd of bash and of a process start, and glob/grep's default base
  * all start there, and the folder's AGENTS.md reaches the prompt. Like the App
  * IDE's anchor this is an anchor, not a cage: file access is still decided by
  * the file-access gate.

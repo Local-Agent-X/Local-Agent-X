@@ -113,7 +113,7 @@ export const handleSessionRoutes: RouteHandler = async (method, url, req, res, c
     return true;
   }
 
-  // Sessions made from another: fork, a started chat, the fork tree (session-branches.ts)
+  // Sessions made from another: fork, a started chat (session-branches.ts)
   if (await handleSessionBranchRoutes(method, url, req, res, ctx)) return true;
 
   // Auto-summarize stale sessions

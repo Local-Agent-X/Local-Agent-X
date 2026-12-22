@@ -72,7 +72,7 @@ describe("the removed fork tree", () => {
 	it("is named by no script under public/js", () => {
 		const named = readdirSync(jsDir, { recursive: true, encoding: "utf8" })
 			.filter((f) => f.endsWith(".js"))
-			.filter((f) => /closeForkTree|showForkTree|fork-tree/.test(readFileSync(join(jsDir, f), "utf8")));
+			.filter((f) => /closeForkTree|showForkTree|forkAtMessage|fork-tree/.test(readFileSync(join(jsDir, f), "utf8")));
 		expect(named).toEqual([]);
 	});
 });

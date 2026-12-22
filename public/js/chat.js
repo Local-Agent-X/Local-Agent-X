@@ -32,40 +32,6 @@ function init_chat() {
 }
 
 
-// ═══════════════════════════════════════════════
-// Feature 1: Conversation Branching
-// ═══════════════════════════════════════════════
-
-async function forkAtMessage(msgIndex) {
-  if (!activeChat) return;
-  try {
-    const res = await apiFetch('/api/sessions/fork', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ sessionId: activeChat.id, atIndex: msgIndex }),
-    });
-    const data = await res.json();
-    if (data.ok) {
-      // Add the forked session to our chat list
-      const forkChat = {
-        id: data.forkId,
-        title: data.title,
-        messages: activeChat.messages.slice(0, msgIndex + 1).map(m => ({ role: m.role, content: m.content })),
-        createdAt: Date.now(),
-        updatedAt: Date.now(),
-        forkedFrom: activeChat.id,
-        forkAtIndex: msgIndex,
-      };
-      chats.unshift(forkChat);
-      saveChats();
-      renderSidebar();
-      selectChat(data.forkId);
-    }
-  } catch (e) {
-    console.warn('[fork] Error:', e.message);
-  }
-}
-
 // The first turn of a session opened from a handoff, sent as the user's.
 function startFromHandoff(brief) {
   const input = document.getElementById('msg-input');

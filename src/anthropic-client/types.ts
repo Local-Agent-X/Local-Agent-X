@@ -6,8 +6,12 @@ import type { ProviderErrorFields } from "../provider-error.js";
  *  status, the wait it asked for, its error code (provider-error.ts). */
 export interface StreamEvent extends ProviderErrorFields {
   /** `tool_input`: a piece of a tool call the model is still writing (its
-   *  `name`, and the piece in `delta`); the whole call follows as `tool_call`. */
-  type: "text" | "thinking" | "tool_call" | "tool_input" | "mcp_activity" | "done" | "error";
+   *  `name`, and the piece in `delta`); the whole call follows as `tool_call`.
+   *  `progress_update`: a note the model wrote to the user between tool calls,
+   *  whole in `delta`, on the models that write it as a thinking block
+   *  (thinking-display.ts). `thinking` with an empty `delta`: the model is
+   *  reasoning and nothing readable is returned for it. */
+  type: "text" | "thinking" | "progress_update" | "tool_call" | "tool_input" | "mcp_activity" | "done" | "error";
   delta?: string;
   id?: string;
   name?: string;

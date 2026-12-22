@@ -147,7 +147,10 @@ async function headersFor(t: KeepAliveTarget): Promise<Record<string, string> | 
   // An hour on, the bearer the request carried may have expired.
   const { getAnthropicDirectToken } = await import("../auth/anthropic.js");
   const token = await getAnthropicDirectToken().catch(() => null);
-  return token ? { ...buildOAuthHeaders(token), "user-agent": t.headers["user-agent"] } : null;
+  // The betas are the request's own: its body is sent again as it was, and a
+  // field one of them unlocks (thinking.display "updates") is a 400 without it.
+  const betas = t.headers["anthropic-beta"];
+  return token ? { ...buildOAuthHeaders(token), "user-agent": t.headers["user-agent"], ...(betas ? { "anthropic-beta": betas } : {}) } : null;
 }
 
 async function fire(p: Pending): Promise<void> {

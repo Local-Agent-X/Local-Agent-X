@@ -119,6 +119,20 @@ export function anthropicUsesAdaptiveThinking(model: string): boolean {
   return /^claude-(fable-5|mythos-5|opus-5-5|opus-5|opus-4-[678]|sonnet-5|sonnet-4-6|haiku-5-5)/.test(m);
 }
 
+/**
+ * True for the models that write the note they have for the user between tool
+ * calls ("progress update") as a `thinking` block of its own instead of a
+ * `text` block: Fable 5 / 5.1 / 5.2, Mythos 5.1 / 5.2, Opus 5.5 / 5.6 and
+ * Sonnet 5.5 / 5.6. Every other model writes that note as text. The list is
+ * the API's (build-with-claude/thinking/progress-updates, 2026-12-21); a model
+ * missing from it only keeps its notes on the reasoning lane, as before.
+ * anthropic-client/thinking-display.ts is the one reader.
+ */
+export function anthropicWritesProgressUpdates(model: string): boolean {
+  const m = normalizeAnthropicModel(model).toLowerCase();
+  return /^claude-(fable-5|mythos-5-[12]|opus-5-[56]|sonnet-5-[56])/.test(m);
+}
+
 export type AnthropicThinkingOffMode = "omit" | "disabled-block" | "always-on";
 
 /**

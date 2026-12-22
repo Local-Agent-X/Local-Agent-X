@@ -115,12 +115,14 @@ export function defaultAnthropicTransport(pinned?: { credential: string; source:
           if (req.signal.aborted) return;
           if (ev.type === "text" && ev.delta) {
             yield { type: "text", delta: ev.delta };
-          } else if (ev.type === "thinking" && ev.delta) {
-            // Reasoning summary → thinking lane. Active only on the HTTP API
-            // path (stream-api.ts sets display:"summarized"); the CLI/OAuth
-            // warm-pool path emits thinking blocks with EMPTY text, so this is
-            // dormant there until/unless the `claude` CLI exposes reasoning text.
-            yield { type: "thinking", delta: ev.delta };
+          } else if (ev.type === "thinking") {
+            // Reasoning summary → thinking lane, or with no text the model
+            // reasoning unseen. From the HTTP API path (stream-api.ts sets
+            // `display`); the hidden CLI path relays whatever the `claude`
+            // CLI streams.
+            yield { type: "thinking", delta: ev.delta ?? "" };
+          } else if (ev.type === "progress_update" && ev.delta) {
+            yield { type: "progress_update", delta: ev.delta };
           } else if (ev.type === "tool_call") {
             yield {
               type: "tool_call",

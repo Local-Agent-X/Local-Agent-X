@@ -78,7 +78,10 @@ export function* processStreamLine(
     }
     // Extended-thinking summary deltas from the `claude` CLI's stream-json —
     // reasoning, surfaced on the thinking lane. signature/redacted blocks carry
-    // no readable text and are skipped.
+    // no readable text and are skipped. A model's progress updates stay on
+    // this lane too: the CLI builds its own request, so this side cannot ask
+    // for `display: "updates"` (thinking-display.ts) or learn which display
+    // the CLI chose, and without that nothing tells an update from reasoning.
     if (inner.type === "content_block_delta" && delta?.type === "thinking_delta" && typeof delta.thinking === "string") {
       yield { type: "thinking", delta: delta.thinking };
       return;

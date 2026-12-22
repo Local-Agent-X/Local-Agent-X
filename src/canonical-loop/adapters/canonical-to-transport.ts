@@ -25,6 +25,11 @@
  *   - "assistant" rows pass through their text AND any toolCalls they
  *     carry on `content.toolCalls`. Adapters whose transport translates
  *     toolCalls into the provider's tool_use shape get them automatically.
+ *     A row whose reasoning goes back sends `content.textWithoutUpdates`
+ *     where it has one: the reasoning carries the row's notes to the user
+ *     (Claude's progress updates), and the same notes sent beside it as
+ *     text would be a block the model never wrote, which unbinds the
+ *     thinking after it (anthropic-client/stream-events.ts).
  *   - "tool_result" rows become role:"tool" with toolCallId pulled from
  *     `content.toolCallId`; the result body is a string (JSON-stringified
  *     when not already a string).
@@ -174,7 +179,7 @@ export function canonicalToTransport(
 /** An assistant row: its text, its tool calls, and its reasoning when that is
  *  being sent back. */
 function assistantRow(c: unknown, validToolNames: ReadonlySet<string> | undefined, replayed: unknown): TransportMessage {
-  const obj = (c ?? {}) as { text?: unknown; toolCalls?: unknown };
+  const obj = (c ?? {}) as { text?: unknown; textWithoutUpdates?: unknown; toolCalls?: unknown };
   const tc = Array.isArray(obj.toolCalls)
     ? (obj.toolCalls as Array<{ id: string; name: string; arguments: string }>)
     : undefined;
@@ -182,7 +187,8 @@ function assistantRow(c: unknown, validToolNames: ReadonlySet<string> | undefine
   // that leaked into content text on a prior turn and replace with a
   // corrective marker — breaks the feedback loop where claude sees its
   // own bad output and learns to repeat the pattern.
-  const { cleaned, leaks } = sanitizeAssistantTextForRebuild(extractText(c), validToolNames);
+  const text = replayed !== undefined && typeof obj.textWithoutUpdates === "string" ? obj.textWithoutUpdates : extractText(c);
+  const { cleaned, leaks } = sanitizeAssistantTextForRebuild(text, validToolNames);
   if (leaks.length > 0) {
     sanitizerLogger.info(
       `stripped ${leaks.length} leak(s) from assistant history: ` +

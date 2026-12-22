@@ -13,7 +13,7 @@ code lines (comments and blank lines are free; tiers, not raw counts, so trivial
 *Oversized*: non-test files over 350 code lines and functions (`file#function`) over 100 of
 their own — the source-hygiene caps; each is held at its size in `.code-size-ratchet`.
 
-**Totals:** 85 top-level dirs · 85 live · 0 with no live importer · 2615 non-test source files · 49 oversized · 315 nearing the size cap.
+**Totals:** 85 top-level dirs · 85 live · 0 with no live importer · 2616 non-test source files · 49 oversized · 316 nearing the size cap.
 
 ## Live directories (by how wired-in they are)
 
@@ -62,7 +62,7 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/mcp-client/` | 17 | 32 | XL | 1 |
 | `src/routes/` | 17 | 140 | XL | 12 |
 | `src/agent-loop/` | 16 | 1 | S |  |
-| `src/anthropic-client/` | 16 | 27 | L | 1 |
+| `src/anthropic-client/` | 16 | 28 | L | 1 |
 | `src/app-renderer/` | 16 | 7 | M | 1 |
 | `src/auto-build/` | 15 | 112 | XL |  |
 | `src/drive-mode/` | 15 | 7 | M |  |
@@ -415,6 +415,7 @@ job. Comments are free: never cut them to fit.
 - `src/tools/ui-automation-win.ts` — 280+ code lines (cap 350)
 - `src/agency/handler-tools.ts#createHandlerTools` — 100+ own code lines (cap 100)
 - `src/auto-build/workflow-resolver.ts#candidateFromEvidence` — 100+ own code lines (cap 100)
+- `src/canonical-loop/adapters/anthropic-transport.ts#stream` — 100+ own code lines (cap 100)
 - `src/chat-ws/message-router.ts#ws.on:callback` — 100+ own code lines (cap 100)
 - `src/security/layer/shell-policy.ts#evaluateShellCommand` — 100+ own code lines (cap 100)
 - `src/server/handler-events.ts#agentRunDriver` — 100+ own code lines (cap 100)
@@ -430,7 +431,6 @@ job. Comments are free: never cut them to fit.
 - `src/auto-build/orchestrator/manager.ts#startOrchestration` — 90+ own code lines (cap 100)
 - `src/autopilot/start.ts#startAutopilot` — 90+ own code lines (cap 100)
 - `src/broker-transport/vendor/chat.ts#parseEvent` — 90+ own code lines (cap 100)
-- `src/canonical-loop/adapters/anthropic-transport.ts#stream` — 90+ own code lines (cap 100)
 - `src/canonical-loop/adapters/anthropic.ts#AnthropicAdapter.runTurn` — 90+ own code lines (cap 100)
 - `src/canonical-loop/adapters/anthropic/stream-consume.ts#streamConsume` — 90+ own code lines (cap 100)
 - `src/canonical-loop/adapters/codex.ts#CodexAdapter.runTurn` — 90+ own code lines (cap 100)
@@ -577,6 +577,7 @@ job. Comments are free: never cut them to fit.
 - `src/agency/merge-gate.ts#gateCodeMerge` — 60+ own code lines (cap 100)
 - `src/agency/worktree-lifecycle.ts#createNamedWorktree` — 60+ own code lines (cap 100)
 - `src/agency/worktree-lifecycle.ts#mergeWorktreeNow` — 60+ own code lines (cap 100)
+- `src/anthropic-client/stream-events.ts#sseEvents` — 60+ own code lines (cap 100)
 - `src/auth/anthropic-login.ts#completeAnthropicCliOAuth` — 60+ own code lines (cap 100)
 - `src/auto-build/chunk-review/gate-build-exec.ts#runBuildExecGate` — 60+ own code lines (cap 100)
 - `src/auto-build/chunk-review/index.ts#reviewChunkWork` — 60+ own code lines (cap 100)

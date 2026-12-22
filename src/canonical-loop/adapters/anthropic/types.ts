@@ -134,7 +134,13 @@ export type TransportEvent =
   // Live reasoning-summary delta (Anthropic extended-thinking blocks; the
   // openai-compat and gemini transports also use this shape). The adapter maps
   // it to the canonical `reasoning_chunk` report.
+  // An empty delta: the model is reasoning and no text is returned for it.
   | { type: "thinking"; delta: string }
+  // A note the model wrote to the user between tool calls, whole, on the
+  // models that write it as a thinking block (Claude's progress updates,
+  // anthropic-client/thinking-display.ts). Words for the user, like text; the
+  // thinking block that carries it goes back to the model, the text does not.
+  | { type: "progress_update"; delta: string }
   | { type: "tool_call"; id: string; name: string; arguments: string }
   // The model is still writing a tool call's arguments (a file's contents can
   // take minutes): no text, no call yet, but the stream is alive.
@@ -234,7 +240,12 @@ export interface AnthropicAdapterOptions {
 // usage fields (cache read/create tokens).
 
 export interface StreamConsumeResult {
+  /** What the model told the user: its text and its progress updates, in the
+   *  order they arrived. */
   assembledText: string;
+  /** The text blocks alone, when the step also had progress updates: what goes
+   *  back as text beside the thinking blocks that carry the updates. */
+  textWithoutUpdates?: string;
   /** The thinking deltas as streamed, for the turn's trace. */
   assembledThinking: string;
   /** When the first text, thinking or tool call arrived (epoch ms). */

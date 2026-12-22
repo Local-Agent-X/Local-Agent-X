@@ -36,6 +36,23 @@ export interface StreamConsumeDeps {
   images?: ImageRepair<TransportMessage>;
 }
 
+/**
+ * Words for the user: a piece of the model's text, or a whole progress update.
+ * Both are shown and kept as what the model said. An update is set off from
+ * the words around it, since it is a block of its own; the text blocks are
+ * also kept apart as they came, for the request that sends the thinking
+ * blocks back (canonical-to-transport.ts).
+ */
+function recordWords(ev: Extract<TransportEvent, { type: "text" | "progress_update" }>, out: StreamConsumeResult, lastWasUpdate: boolean, report: (r: AdapterReport) => void): void {
+  const update = ev.type === "progress_update";
+  if (update && out.textWithoutUpdates === undefined) out.textWithoutUpdates = out.assembledText;
+  else if (!update && out.textWithoutUpdates !== undefined) out.textWithoutUpdates += ev.delta;
+  const setOff = out.assembledText.length > 0 && (update || lastWasUpdate);
+  const delta = setOff ? `\n\n${ev.delta}` : ev.delta;
+  out.assembledText += delta;
+  report({ kind: "stream_chunk", body: { delta } });
+}
+
 /** The stream's closing frame: why it stopped, the thinking to send back,
  *  what it used, and a refusal as the error the chat shows. */
 function recordStreamEnd(ev: Extract<TransportEvent, { type: "done" }>, out: StreamConsumeResult, report: (r: AdapterReport) => void): void {
@@ -75,6 +92,7 @@ export async function streamConsume(
     interruptedByInject: false,
   };
   const send = deps.images?.open(req);
+  let lastWasUpdate = false;
   try {
     for await (const ev of withTransportRetry(() => transport.stream(send?.current() ?? req), {
       label: "anthropic",
@@ -104,19 +122,22 @@ export async function streamConsume(
         break;
       }
       if (forwardRetryNotice(ev, report)) continue;
-      if ((ev.type === "text" || ev.type === "thinking" || ev.type === "tool_call") && out.firstEventAt === undefined) {
+      if ((ev.type === "text" || ev.type === "thinking" || ev.type === "progress_update" || ev.type === "tool_call") && out.firstEventAt === undefined) {
         out.firstEventAt = Date.now();
       }
-      if (ev.type === "text") {
+      if (ev.type === "text" || ev.type === "progress_update") {
         if (ev.delta.length === 0) continue;
-        out.assembledText += ev.delta;
-        report({ kind: "stream_chunk", body: { delta: ev.delta } });
+        recordWords(ev, out, lastWasUpdate, report);
+        lastWasUpdate = ev.type === "progress_update";
         continue;
       }
       if (ev.type === "thinking") {
         if (ev.delta.length > 0) {
           out.assembledThinking += ev.delta;
           report({ kind: "reasoning_chunk", delta: ev.delta });
+        } else {
+          // Reasoning that returns no text: at work, with nothing to show.
+          report({ kind: "heartbeat" });
         }
         continue;
       }

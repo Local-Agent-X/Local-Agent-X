@@ -89,11 +89,13 @@ describe("armKeepAlive", () => {
   });
 
   it("on the subscription, waits out most of the hour and sends a renewed sign-in", async () => {
-    armKeepAlive(target({ subscription: true, ttlMs: CACHE_TTL_MS["1h"], headers: { authorization: "Bearer old", "user-agent": "claude-cli/9" } }));
+    armKeepAlive(target({ subscription: true, ttlMs: CACHE_TTL_MS["1h"], headers: { authorization: "Bearer old", "user-agent": "claude-cli/9", "anthropic-beta": "oauth-2025-04-20,thinking-display-updates-2026-08-18" } }));
     await vi.advanceTimersByTimeAsync(fireAt(CACHE_TTL_MS["1h"]) - 1000);
     expect(sent).toHaveLength(0);
     await vi.advanceTimersByTimeAsync(1000);
-    expect(sent[0].headers).toMatchObject({ authorization: "Bearer fresh-token", "user-agent": "claude-cli/9" });
+    // ...and the request's own betas: its body is sent as it was, and a field a
+    // beta unlocks (thinking.display "updates") is refused without that beta.
+    expect(sent[0].headers).toMatchObject({ authorization: "Bearer fresh-token", "user-agent": "claude-cli/9", "anthropic-beta": "oauth-2025-04-20,thinking-display-updates-2026-08-18" });
     expect(tracked[0][6]).toBe("oauth");
   });
 

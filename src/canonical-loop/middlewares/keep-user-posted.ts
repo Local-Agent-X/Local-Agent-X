@@ -45,7 +45,13 @@
  * MAX_FIRES, is why nudge-budget.ts lists it as self-bounded. It sits last in
  * the stack, so a guard with evidence about the work speaks first; a step
  * where one does leaves the ladder where it was.
- * Provider-agnostic: it reads only the turn's text and tool calls.
+ * Provider-agnostic: it reads only the turn's text and tool calls. That text
+ * has to hold every word the model wrote to the user. The same op is where it
+ * did not: the newer Claude models write their notes between tool calls as
+ * thinking blocks, so 74 steps of notes read as silence and this fired 17
+ * times at a model that had been writing all along. Those notes are text now
+ * (anthropic-client/thinking-display.ts; providers/provider-notes-to-user.test.ts
+ * says where every provider's arrive).
  */
 import { OP_TYPE } from "../../ops/op-types.js";
 import type { CanonicalMiddleware } from "./types.js";

@@ -13,6 +13,7 @@ import { toAnthropicTools } from "../providers/shared/tool-shape.js";
 import { deferSearchLoads } from "./deferred-tools.js";
 import { CLAUDE_SEARCH_TOOL, claudeSearchPlan } from "./server-side-search.js";
 import { newSseState, sseEvents } from "./stream-events.js";
+import { PROGRESS_UPDATES_BETA, refusesProgressUpdates, thinkingDisplayFor, type ThinkingDisplay } from "./thinking-display.js";
 import { providerErrorFields, providerErrorFieldsOf } from "../provider-error.js";
 import { recordProviderUsage } from "../providers/usage-windows.js";
 import { keepAliveFor } from "./cache-keep-alive.js";
@@ -148,16 +149,18 @@ function cachedPromptParts(options: StreamOptions, converted: AnthropicMessage[]
   };
 }
 
-/** The headers of a Messages request: the subscription's identity, or the API key's. */
-function requestHeaders(token: string, oauth: boolean, adaptive: boolean): Record<string, string> {
-  if (oauth) return buildOAuthHeaders(unwrapDirectOAuthToken(token));
+/** The headers of a Messages request: the subscription's identity, or the API
+ *  key's, with the betas this request needs. `bearer`: a refreshed token. */
+function requestHeaders(token: string, oauth: boolean, adaptive: boolean, betas: readonly string[], bearer?: string): Record<string, string> {
+  if (oauth) return buildOAuthHeaders(bearer ?? unwrapDirectOAuthToken(token), betas);
+  // interleaved-thinking is GA (auto-enabled) under adaptive thinking; the
+  // beta header is only meaningful for the legacy enabled-thinking models.
+  const all = adaptive ? betas : ["interleaved-thinking-2025-05-14", ...betas];
   return {
     "Content-Type": "application/json",
     "x-api-key": token,
     "anthropic-version": ANTHROPIC_VERSION,
-    // interleaved-thinking is GA (auto-enabled) under adaptive thinking; the
-    // beta header is only meaningful for the legacy enabled-thinking models.
-    ...(adaptive ? {} : { "anthropic-beta": "interleaved-thinking-2025-05-14" }),
+    ...(all.length > 0 ? { "anthropic-beta": all.join(",") } : {}),
   };
 }
 
@@ -169,6 +172,57 @@ async function postMessages(headers: Record<string, string>, body: Record<string
   const response = await fetch(`${API_BASE}/v1/messages`, { method: "POST", headers, body: JSON.stringify(body), signal });
   recordProviderUsage("anthropic", response.headers);
   return response;
+}
+
+/**
+ * Send the request, and once more for each refusal a change on this side
+ * answers. Returns the reply with the headers and the thinking display that
+ * got it.
+ *
+ *  - A model whose claude-code version floor is above ours 400s naming the
+ *    floor; adopt it and resend (see adoptRequiredClaudeCodeVersion). Checked
+ *    before the 401 refresh so a retry that then 401s still refreshes.
+ *  - A lane that refuses `display: "updates"` or its beta gets the request
+ *    again as `"summarized"`, and so does every later one (thinking-display.ts).
+ *  - A subscription token the API rejects is refreshed and the request sent
+ *    again. Refresh used to run only when the STORED expiry had passed, so a
+ *    token that died early (rotated by the Claude CLI, revoked, the file a
+ *    stale copy) was re-sent unchanged on every turn until the user signed in
+ *    again (a user's chat, 2026-09-21: 401 "Invalid bearer token" one minute
+ *    after a working turn). The resolver never returns the rejected token, so
+ *    this cannot loop.
+ */
+async function sendWithRecovery(
+  token: string, oauth: boolean, adaptive: boolean, body: Record<string, unknown>, signal: AbortSignal,
+): Promise<{ response: Response; headers: Record<string, string>; updates: boolean }> {
+  let display = (body.thinking as { display?: ThinkingDisplay } | undefined)?.display;
+  const betas = () => (display === "updates" ? [PROGRESS_UPDATES_BETA] : []);
+  let headers = requestHeaders(token, oauth, adaptive, betas());
+  let response = await postMessages(headers, body, signal);
+  const refusal = async () => (response.status === 400 ? response.clone().text().catch(() => "") : "");
+  const resend = async () => {
+    await response.text().catch(() => undefined); // drain the refused reply before replacing it
+    response = await postMessages(headers, body, signal);
+  };
+  if (oauth && adoptRequiredClaudeCodeVersion(await refusal())) {
+    headers = { ...headers, "user-agent": claudeCodeUserAgent() };
+    await resend();
+  }
+  if (display && refusesProgressUpdates(display, response.status, await refusal())) {
+    display = "summarized";
+    body.thinking = { type: "adaptive", display };
+    headers = requestHeaders(token, oauth, adaptive, betas());
+    await resend();
+  }
+  if (response.status === 401 && oauth) {
+    const { getAnthropicDirectToken } = await import("../auth/anthropic.js");
+    const fresh = await getAnthropicDirectToken({ rejected: unwrapDirectOAuthToken(token) }).catch(() => null);
+    if (fresh) {
+      headers = requestHeaders(token, oauth, adaptive, betas(), fresh);
+      await resend();
+    }
+  }
+  return { response, headers, updates: display === "updates" };
 }
 
 export async function* streamViaAPI(options: StreamOptions): AsyncGenerator<StreamEvent> {
@@ -217,7 +271,6 @@ export async function* streamViaAPI(options: StreamOptions): AsyncGenerator<Stre
   // rewrites the front of the prompt (deferred-tools.ts).
   const view = deferSearchLoads(resolvedModel, convertMessages(messages), tools, oauth ? toOAuthWireName : undefined);
 
-  let headers = requestHeaders(token, oauth, adaptive);
   // A person's chat: its cache is kept warm while they are away (cache-keep-alive.ts).
   const warm = keepAliveFor(options, resolvedModel, oauth, requestCacheTtl(options, oauth));
 
@@ -269,9 +322,10 @@ export async function* streamViaAPI(options: StreamOptions): AsyncGenerator<Stre
     // `temperature`/`budget_tokens` with a 400. Legacy models keep the
     // enabled+budget+temperature shape (the API requires temperature: 1 when
     // enabled thinking is on).
-    // `display: "summarized"` is required to get readable reasoning — on Opus
-    // 4.8 / Sonnet 5 / Fable 5 the default is "omitted", which streams thinking
-    // blocks with EMPTY text. Without it the "Thinking" UI block would be blank.
+    // `display` is set because the default is "omitted", which streams every
+    // thinking block with EMPTY text: "summarized" for readable reasoning (the
+    // "Thinking" UI block), or "updates" on the models whose notes to the user
+    // arrive as thinking blocks (thinking-display.ts picks, and says why).
     // Classifier calls opt out of thinking entirely: a yes/no verdict must not
     // burn seconds of reasoning tokens, and it wants deterministic temperature 0
     // — not the chat-tuned temperature 1 the enabled-thinking shape forces.
@@ -291,7 +345,7 @@ export async function* streamViaAPI(options: StreamOptions): AsyncGenerator<Stre
           ...(temperature !== undefined && !adaptive ? { temperature } : {}),
         }
       : adaptive
-        ? { thinking: { type: "adaptive", display: "summarized" } }
+        ? { thinking: { type: "adaptive", display: thinkingDisplayFor(resolvedModel) } }
         : { thinking: { type: "enabled", budget_tokens: 3000 }, temperature: 1 }),
     // Effort is a sibling of `thinking`, not a replacement: adaptive decides
     // WHETHER to think, effort caps HOW MUCH. `low` + adaptive is the
@@ -325,33 +379,7 @@ export async function* streamViaAPI(options: StreamOptions): AsyncGenerator<Stre
 
   let externalAbortHandler: (() => void) | null = null;
   try {
-    let response = await postMessages(headers, body, conn.signal);
-
-    // A model whose claude-code version floor is above ours 400s naming the
-    // floor; adopt it and resend ONCE (see adoptRequiredClaudeCodeVersion).
-    // Checked before the 401 refresh so a retry that then 401s still refreshes.
-    if (response.status === 400 && oauth && adoptRequiredClaudeCodeVersion(await response.clone().text().catch(() => ""))) {
-      await response.text().catch(() => undefined);
-      headers = { ...headers, "user-agent": claudeCodeUserAgent() };
-      response = await postMessages(headers, body, conn.signal);
-    }
-
-    // A subscription token the API rejects is refreshed and the request sent
-    // ONCE more. Refresh used to run only when the STORED expiry had passed,
-    // so a token that died early — rotated by the Claude CLI, revoked, the
-    // file a stale copy — was re-sent unchanged on every turn until the user
-    // signed in again (a user's chat, 2026-09-21: 401 "Invalid bearer token"
-    // one minute after a working turn). The resolver never returns the
-    // rejected token, so this cannot loop.
-    if (response.status === 401 && oauth) {
-      const { getAnthropicDirectToken } = await import("../auth/anthropic.js");
-      const fresh = await getAnthropicDirectToken({ rejected: unwrapDirectOAuthToken(token) }).catch(() => null);
-      if (fresh) {
-        await response.text().catch(() => undefined); // drain the rejected response before replacing it
-        headers = buildOAuthHeaders(fresh);
-        response = await postMessages(headers, body, conn.signal);
-      }
-    }
+    const { response, headers, updates } = await sendWithRecovery(token, oauth, adaptive, body, conn.signal);
     conn.clear();
 
     if (!response.ok) {
@@ -391,7 +419,7 @@ export async function* streamViaAPI(options: StreamOptions): AsyncGenerator<Stre
     }
     const decoder = new TextDecoder();
     let buffer = "";
-    const s = newSseState();
+    const s = newSseState(updates);
     const toolName = (wire: string) => (oauth ? fromOAuthWireName(wire, wireToOriginal) : wire);
 
     while (true) {

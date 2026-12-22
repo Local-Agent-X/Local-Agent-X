@@ -99,12 +99,13 @@ export function resetClaudeCodeVersionForTest(): void {
   claudeCodeVersion = CLAUDE_CODE_VERSION_FLOOR;
 }
 
-/** Build the request headers for the direct-HTTP OAuth path. `bearer` is the raw token. */
-export function buildOAuthHeaders(bearer: string): Record<string, string> {
+/** Build the request headers for the direct-HTTP OAuth path. `bearer` is the raw
+ *  token; `betas` are the ones this request needs beyond the CLI's own. */
+export function buildOAuthHeaders(bearer: string, betas: readonly string[] = []): Record<string, string> {
   return {
     "Content-Type": "application/json",
     "anthropic-version": ANTHROPIC_VERSION,
-    "anthropic-beta": OAUTH_BETAS.join(","),
+    "anthropic-beta": [...OAUTH_BETAS, ...betas].join(","),
     "authorization": `Bearer ${bearer}`,
     "user-agent": claudeCodeUserAgent(),
     "x-app": "cli",

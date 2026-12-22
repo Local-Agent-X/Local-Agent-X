@@ -168,6 +168,7 @@ export class AnthropicAdapter implements Adapter {
 
     const finalizedMessageId = finalizeAssistantRow("am", input, {
       text: result.assembledText,
+      textWithoutUpdates: result.textWithoutUpdates,
       toolCalls: result.toolCalls,
       reasoningPayload: reasoningPayload("anthropic", model, result.thinkingBlocks),
     }, report);

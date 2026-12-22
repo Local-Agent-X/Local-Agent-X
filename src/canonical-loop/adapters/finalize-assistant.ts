@@ -16,6 +16,10 @@ import type { ReasoningPayload } from "./row-reasoning.js";
 
 export interface AssistantTurnContent {
   text: string;
+  /** The step's text without the notes its reasoning payload carries (Claude's
+   *  progress updates), when it had any: the text that goes back beside that
+   *  payload (canonical-to-transport.ts). */
+  textWithoutUpdates?: string;
   toolCalls: Array<{ id: string; name: string; arguments: string }>;
   reasoningPayload?: ReasoningPayload;
 }
@@ -30,7 +34,8 @@ export function finalizeAssistantRow(
 ): string | null {
   if (turn.text.length === 0 && turn.toolCalls.length === 0) return null;
   const messageId = `${idPrefix}-${input.opId}-${input.turnIdx}-${Date.now().toString(36)}`;
-  const content: { text: string; toolCalls?: AssistantTurnContent["toolCalls"]; reasoningPayload?: ReasoningPayload } = { text: turn.text };
+  const content: { text: string; textWithoutUpdates?: string; toolCalls?: AssistantTurnContent["toolCalls"]; reasoningPayload?: ReasoningPayload } = { text: turn.text };
+  if (turn.textWithoutUpdates !== undefined && turn.reasoningPayload && !turn.reasoningPayload.dropped) content.textWithoutUpdates = turn.textWithoutUpdates;
   if (turn.toolCalls.length > 0) content.toolCalls = turn.toolCalls;
   if (turn.reasoningPayload) content.reasoningPayload = turn.reasoningPayload;
   const message: CanonicalMessage = { messageId, role: "assistant", content };

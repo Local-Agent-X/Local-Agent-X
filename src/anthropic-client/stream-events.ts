@@ -19,9 +19,17 @@
  * (`input_transformations`; checked live 2026-12-21 on Opus 5.6, Sonnet 5.6 and
  * Opus 5.5). So accepted does not mean read, and everything in front of a block
  * has to stay as it was sent (canonical-loop/turn-loop/digest-row.ts).
+ *
+ * Where the request asked for `display: "updates"` (thinking-display.ts), a
+ * thinking block with text is the model's note to the user, a progress update,
+ * and is reported as one when its block ends: whole, so the one sentence the
+ * API writes itself can be told from the model's. Reasoning blocks are then
+ * empty, so a block opening, and each ping while one is open, is reported as
+ * thinking with no text: the model is at work and the stream is alive.
  */
 import type { StreamEvent } from "./types.js";
 import { PROVIDER_SEARCH_TOOL } from "../providers/provider-web-search.js";
+import { INTERRUPTED_UPDATE } from "./thinking-display.js";
 
 /** A thinking or redacted_thinking block exactly as the API sent it. */
 export type ThinkingBlock =
@@ -46,13 +54,15 @@ export interface SseState {
   openThinking: ThinkingBlock | null;
   /** The input of the provider-run tool block being streamed, or null. */
   serverToolArgs: string | null;
+  /** The request asked for `display: "updates"`. */
+  updates: boolean;
 }
 
-export function newSseState(): SseState {
+export function newSseState(updates = false): SseState {
   return {
     toolId: "", toolName: "", toolArgs: "", inputTokens: 0, outputTokens: 0,
     cacheReadTokens: undefined, cacheCreateTokens: undefined, stopReason: undefined,
-    sawText: false, sawToolCall: false, responseText: "", thinkingBlocks: [], openThinking: null, serverToolArgs: null,
+    sawText: false, sawToolCall: false, responseText: "", thinkingBlocks: [], openThinking: null, serverToolArgs: null, updates,
   };
 }
 
@@ -81,6 +91,7 @@ export function* sseEvents(parsed: Record<string, unknown>, s: SseState, toolNam
       s.serverToolArgs = "";
     } else if (block?.type === "thinking") {
       s.openThinking = { type: "thinking", thinking: String(block.thinking ?? ""), signature: String(block.signature ?? "") };
+      yield { type: "thinking", delta: "" };
     } else if (block?.type === "redacted_thinking" && typeof block.data === "string") {
       s.openThinking = { type: "redacted_thinking", data: block.data };
     }
@@ -91,7 +102,7 @@ export function* sseEvents(parsed: Record<string, unknown>, s: SseState, toolNam
     // Extended-thinking summary deltas — reasoning, not answer text.
     else if (delta?.type === "thinking_delta" && typeof delta.thinking === "string") {
       if (open) open.thinking += delta.thinking;
-      yield { type: "thinking", delta: delta.thinking as string };
+      if (!s.updates) yield { type: "thinking", delta: delta.thinking as string };
     }
     else if (delta?.type === "signature_delta" && typeof delta.signature === "string") { if (open) open.signature += delta.signature; }
     else if (delta?.type === "input_json_delta" && s.serverToolArgs !== null) s.serverToolArgs += delta.partial_json as string;
@@ -104,6 +115,9 @@ export function* sseEvents(parsed: Record<string, unknown>, s: SseState, toolNam
       yield { type: "mcp_activity", name: PROVIDER_SEARCH_TOOL, arguments: s.serverToolArgs || "{}" };
       s.serverToolArgs = null;
     } else if (s.openThinking) {
+      const note = s.updates && s.openThinking.type === "thinking" ? s.openThinking.thinking.trim() : "";
+      if (note === INTERRUPTED_UPDATE) yield { type: "thinking", delta: note };
+      else if (note) yield { type: "progress_update", delta: note };
       s.thinkingBlocks.push(s.openThinking);
       s.openThinking = null;
     } else if (s.toolId) {
@@ -122,5 +136,7 @@ export function* sseEvents(parsed: Record<string, unknown>, s: SseState, toolNam
     }
     const delta = parsed.delta as Record<string, unknown>;
     if (delta?.stop_reason) s.stopReason = delta.stop_reason as string;
+  } else if (eventType === "ping" && s.openThinking) {
+    yield { type: "thinking", delta: "" };
   }
 }

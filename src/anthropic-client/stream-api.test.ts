@@ -1,6 +1,7 @@
 import { describe, it, expect, afterEach, vi } from "vitest";
 
 import { streamViaAPI } from "./stream-api.js";
+import { thinkingDisplayFor } from "./thinking-display.js";
 import { resolveVoiceModel } from "../server/voice-model.js";
 import { PROVIDERS } from "../providers/registry.js";
 import type { StreamEvent, StreamOptions } from "./types.js";
@@ -614,7 +615,9 @@ describe("streamViaAPI — short-path effort resolution", () => {
       maxTokens: VOICE_MAX_TOKENS, temperature: VOICE_TEMPERATURE,
     });
     const { body } = cap.calls[0];
-    expect(body.thinking).toEqual({ type: "adaptive", display: "summarized" });
+    // The display is the model's: updates where it writes its notes to the
+    // user as thinking blocks, summaries elsewhere (thinking-display.test.ts).
+    expect(body.thinking).toEqual({ type: "adaptive", display: thinkingDisplayFor(defaultVoiceModel) });
     expect(body.output_config).toEqual({ effort: "low" });
     expect(JSON.stringify(body)).not.toContain('"disabled"');
     // The regression that made this chunk ship-blocking: budget_tokens 3000

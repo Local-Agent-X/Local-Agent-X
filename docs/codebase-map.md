@@ -13,7 +13,7 @@ code lines (comments and blank lines are free; tiers, not raw counts, so trivial
 *Oversized*: non-test files over 350 code lines and functions (`file#function`) over 100 of
 their own — the source-hygiene caps; each is held at its size in `.code-size-ratchet`.
 
-**Totals:** 85 top-level dirs · 85 live · 0 with no live importer · 2616 non-test source files · 49 oversized · 316 nearing the size cap.
+**Totals:** 85 top-level dirs · 85 live · 0 with no live importer · 2620 non-test source files · 49 oversized · 314 nearing the size cap.
 
 ## Live directories (by how wired-in they are)
 
@@ -21,7 +21,7 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 |---|--:|--:|:--:|--:|
 | `src/ops/` | 243 | 37 | XL | 1 |
 | `src/security/` | 209 | 72 | XL | 2 |
-| `src/tools/` | 201 | 307 | XL | 5 |
+| `src/tools/` | 201 | 311 | XL | 5 |
 | `src/session/` | 177 | 22 | L |  |
 | `src/tool-execution/` | 149 | 100 | XL | 2 |
 | `src/canonical-loop/` | 112 | 341 | XL | 6 |
@@ -499,8 +499,6 @@ job. Comments are free: never cut them to fit.
 - `src/threat/threat-engine.ts#ThreatEngine.evaluateToolResult` — 80+ own code lines (cap 100)
 - `src/tool-execution/sensitive-read-taint.ts#applyResultTaintPolicy` — 80+ own code lines (cap 100)
 - `src/tools/asset-tools.ts#extractSiteAssetsTool.execute` — 80+ own code lines (cap 100)
-- `src/tools/image-tools/generate-video.ts#generateViaXaiVideo` — 80+ own code lines (cap 100)
-- `src/tools/image-tools/generate-video.ts#generateVideoTool.execute` — 80+ own code lines (cap 100)
 - `src/tools/pdf-tools.ts#pdfCreate.execute` — 80+ own code lines (cap 100)
 - `src/tools/shared/image-binary-meta.ts#parseDimensions` — 80+ own code lines (cap 100)
 - `src/tools/skin-tool.ts#run` — 80+ own code lines (cap 100)

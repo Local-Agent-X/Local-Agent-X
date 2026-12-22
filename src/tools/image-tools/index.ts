@@ -6,6 +6,10 @@
  *   edit-image.ts     — edit_image (xAI / ChatGPT / OpenAI gpt-image-1 masked edit)
  *   codex-images.ts   — the ChatGPT-subscription call both use
  *   generate-video.ts — generate_video (xAI Grok Imagine / local CogVideoX)
+ *   generate-video-args.ts — its argument schema, and how a call's values are read
+ *   xai-video-models.ts — what each xAI video model takes, and the request body
+ *   xai-video-inputs.ts — reference images and pinned frames, as xAI takes them
+ *   video-file.ts     — a saved clip's real frame size and closing frame
  *   shared.ts         — provider resolution, ok/err, recent-image fallback
  *   paid-media.ts     — the Settings → Media switch for paid API keys
  */

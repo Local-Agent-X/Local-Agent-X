@@ -195,9 +195,18 @@ describe("shrinkToolsForTier — medium manifest size", () => {
     // (cron/job-tool-limit.ts): a prompt line telling a small model not to
     // write files did not stop it rewriting the user's rules file. ~16 tokens.
     // The ceiling moved 12,100 → 12,150.
+    //
+    // Re-measured 2026-12-22: 12,376. generate_video gained `model`,
+    // `resolution`, `aspect_ratio`, `first_frame`, `last_frame` and
+    // `save_last_frame` (image-tools/generate-video-args.ts): without them on
+    // the wire a medium model cannot ask xAI for 1080p, a vertical clip, or a
+    // clip that opens on an exact image, which is what carrying one shot into
+    // the next needs. Each description is kept whole by the compaction and
+    // none carries an enum; ~40 tokens a parameter. The ceiling moved
+    // 12,150 → 12,400.
     expect(before).toBeGreaterThan(12_000);
     expect(after).toBeLessThanOrEqual(before / 2);
-    expect(after).toBeLessThanOrEqual(12_150);
+    expect(after).toBeLessThanOrEqual(12_400);
   });
 
   it("shortens parameter descriptions past the cap and leaves shorter ones verbatim", () => {

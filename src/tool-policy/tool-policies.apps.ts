@@ -14,12 +14,14 @@ export const TOOL_POLICIES_APPS: Record<string, ToolPolicyRow> = {
   // generate_image reads the engine pinned to a scheduled run's session
   // (image-tools/image-engine.ts); edit_image's path args stamp it anyway.
   generate_image: { kernel: "internal", risk: "workspace-write", capabilities: ["egress"], tags: ["image"], essentialRank: 21, offBoxFetch: true, timeoutMs: 300_000, destination: [{ to: "service", name: "the image generation service" }], reads: ["session"], rateLimit: { maxCalls: 20, windowMs: 60_000, action: "block" }, rules: [{ id: "allow-generate-image", decision: "allow", reason: "Image generation allowed (rate limited)", priority: 40, constraints: { maxCallsPerSession: 20 } }] },
-  // The source image, mask and reference images are read off disk when they
-  // name local files (image-tools/shared.ts resolveLocalImagePath); a URL or
-  // data: value resolves inside the workspace and passes. reference_images
-  // arrives as a real array or, from some models, a JSON-encoded string.
+  // The source image, mask, reference images and a video's pinned first and
+  // last frame are read off disk when they name local files (image-tools/
+  // shared.ts resolveLocalImagePath); a URL or data: value resolves inside the
+  // workspace and passes. reference_images arrives as a real array or, from
+  // some models, a JSON-encoded string. generate_video waits on xAI for up to
+  // six minutes and then downloads the clip, hence its timeout.
   edit_image: { kernel: "internal", risk: "workspace-write", capabilities: ["egress"], tags: ["image"], essentialRank: 22, offBoxFetch: true, timeoutMs: 300_000, destination: [{ to: "service", name: "the image generation service" }], pathArgs: [{ arg: "image", action: "read" }, { arg: "mask", action: "read" }], rateLimit: { maxCalls: 20, windowMs: 60_000, action: "block" }, rules: [{ id: "allow-edit-image", decision: "allow", reason: "Image editing allowed (rate limited)", priority: 40, constraints: { maxCallsPerSession: 20 } }] },
-  generate_video: { kernel: "internal", risk: "workspace-write", capabilities: ["egress"], tags: ["video"], essentialRank: 23, offBoxFetch: true, destination: [{ to: "service", name: "the video generation service" }], pathArgs: [{ arg: "reference_images", action: "read", json: true }], rateLimit: { maxCalls: 5, windowMs: 60_000, action: "block" }, rules: [{ id: "allow-generate-video", decision: "allow", reason: "Video generation allowed (rate limited)", priority: 40, constraints: { maxCallsPerSession: 5 } }] },
+  generate_video: { kernel: "internal", risk: "workspace-write", capabilities: ["egress"], tags: ["video"], essentialRank: 23, offBoxFetch: true, timeoutMs: 480_000, destination: [{ to: "service", name: "the video generation service" }], pathArgs: [{ arg: "reference_images", action: "read", json: true }, { arg: "first_frame", action: "read" }, { arg: "last_frame", action: "read" }], rateLimit: { maxCalls: 5, windowMs: 60_000, action: "block" }, rules: [{ id: "allow-generate-video", decision: "allow", reason: "Video generation allowed (rate limited)", priority: 40, constraints: { maxCallsPerSession: 5 } }] },
   camera_capture: { kernel: "internal", risk: "workspace-write", capabilities: ["egress"], tags: [], liveState: "poll", offBoxFetch: true },
   screen_capture: { screenshot: "desktop", kernel: "internal", risk: "workspace-write", capabilities: ["egress"], tags: ["voice-fast"], reads: ["session"], blurb: { say: "take a screenshot of my screen", does: "Capture the screen." }, liveState: "poll", offBoxFetch: true, category: "computer" },
   // Mouse/keyboard actuation. kernel:"internal" — it has no data-I/O sink the

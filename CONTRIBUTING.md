@@ -31,3 +31,5 @@ The check turns green and you never have to sign again. Pull requests from contr
 ## License
 
 The project is licensed under the Apache License 2.0 with the Commons Clause (see [LICENSE](LICENSE)). Your contributions are covered by that license and by the CLA.
+
+<!-- CLA signing test 1, not for merging -->

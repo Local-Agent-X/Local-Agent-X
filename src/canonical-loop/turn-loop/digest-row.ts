@@ -27,9 +27,12 @@
  * last one. The `build` lane carries none: it has its own evidence and render
  * gates.
  */
+import { createLogger } from "../../logger.js";
 import type { Op } from "../../ops/types.js";
 import { appendOpMessage, readOpMessages } from "../store.js";
 import { buildSituationalAwareness } from "./situational-awareness.js";
+
+const logger = createLogger("canonical-loop.digest-row");
 
 /** Rounds between digests. */
 export const DIGEST_EVERY = 8;
@@ -44,7 +47,12 @@ export function digestRowId(opId: string, turnIdx: number): string {
 }
 
 /** Write this round's digest row when one is due, before the round's input
- *  is built (turn-loop.ts), so build-input reads it back as history. */
+ *  is built (turn-loop.ts), so build-input reads it back as history.
+ *
+ *  Advice, so a failed write costs this round its digest and nothing else: the
+ *  next round, finding no row, tries again. Thrown, it failed the whole op when
+ *  another process held the op's lock past the half-second append wait, before
+ *  the lease heartbeat could settle who owns it (lease-worker-fencing.test.ts). */
 export async function writeDigestRow(op: Op, turnIdx: number): Promise<void> {
   if (!digestLane(op)) return;
   const rows = readOpMessages(op.id);
@@ -55,13 +63,18 @@ export async function writeDigestRow(op: Op, turnIdx: number): Promise<void> {
   if (written.length > 0 && turnIdx - Math.max(...written) < DIGEST_EVERY) return;
   const digest = await buildSituationalAwareness(op, turnIdx);
   if (!digest) return;
-  appendOpMessage({
+  const row = {
     messageId: digestRowId(op.id, turnIdx),
     opId: op.id,
     turnIdx,
     seqInTurn: rows.filter((r) => r.turnIdx === turnIdx).reduce((max, r) => Math.max(max, r.seqInTurn + 1), 0),
-    role: "user",
+    role: "user" as const,
     content: { text: digest, kind: "digest" },
     createdAt: new Date().toISOString(),
-  });
+  };
+  try {
+    appendOpMessage(row);
+  } catch (e) {
+    logger.warn(`op=${op.id} turn=${turnIdx} runs without a digest: ${(e as Error).message}`);
+  }
 }

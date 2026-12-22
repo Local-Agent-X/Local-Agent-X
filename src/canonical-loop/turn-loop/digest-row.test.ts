@@ -1,6 +1,9 @@
 // The situational digest is a history row, written on the rounds that carry
 // one (digest-row.ts), whichever provider the op runs on.
+import { rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
+import { opDir } from "../../ops/event-log.js";
 import type { Op } from "../../ops/types.js";
 import { PROVIDER_IDS } from "../../providers/provider-ids.js";
 import { appendOpMessage, readOpMessages } from "../store.js";
@@ -47,6 +50,18 @@ describe("writeDigestRow", () => {
     digest.text = null;
     await writeDigestRow(op, 0);
     digest.text = "[SITUATIONAL CONTEXT] recent actions: read";
+    await writeDigestRow(op, 1);
+    expect(digestRows(op.id).map((r) => r.turnIdx)).toEqual([1]);
+  });
+
+  it("a digest that cannot be saved costs the round nothing else, and the next round writes one", async () => {
+    const op = newOp("anthropic");
+    seed(op.id);
+    const lock = join(opDir(op.id), "operation.lock");
+    writeFileSync(lock, "foreign-live-holder", { flag: "wx" });
+    await expect(writeDigestRow(op, 0)).resolves.toBeUndefined();
+    expect(digestRows(op.id)).toEqual([]);
+    rmSync(lock, { force: true });
     await writeDigestRow(op, 1);
     expect(digestRows(op.id).map((r) => r.turnIdx)).toEqual([1]);
   });

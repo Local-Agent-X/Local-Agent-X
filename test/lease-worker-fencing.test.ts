@@ -26,6 +26,7 @@ class AbortCompletesAdapter implements Adapter {
   readonly name = "abort-completes";
   readonly version = "0.0.1";
   abortCalls = 0;
+  get turnRunning(): boolean { return this.finish !== null; }
   private finish: ((result: TurnResult) => void) | null = null;
 
   runTurn(): Promise<TurnResult> {
@@ -86,6 +87,9 @@ describe("worker lease fencing", () => {
     registerAdapterForOp(opId, () => adapter);
     canonicalLoopEntry(makeOp(opId));
     await awaitOpState(opId, "running");
+    // Mid-turn, or the round's own writes spend the lock's 2 s before it counts
+    // as abandoned, and the third heartbeat reclaims it instead of giving up.
+    await waitFor(() => adapter.turnRunning);
 
     const lock = join(opsBase, opId, "operation.lock");
     writeFileSync(lock, "foreign-live-holder", { flag: "wx" });

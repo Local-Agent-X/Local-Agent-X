@@ -204,8 +204,9 @@ describe("canonical-loop full turn — entry → scheduler → worker → turn-l
     expect(readOp(op.id)?.canonical?.state).toBe("succeeded");
 
     // (2) Persisted transcript: user seed → assistant tool call → tool result
-    //     → final assistant text, in append order.
-    const rows = readOpMessages(op.id);
+    //     → final assistant text, in append order (the situational digest
+    //     row the first round also saves is turn-loop/digest-row.test.ts's).
+    const rows = readOpMessages(op.id).filter(r => (r.content as { kind?: string } | null)?.kind !== "digest");
     expect(rows.map(r => r.role)).toEqual(["user", "assistant", "tool_result", "assistant"]);
     expect((rows[0].content as { text: string }).text).toContain(op.task);
     expect((rows[1].content as { toolCalls: ToolCall[] }).toolCalls).toEqual([TOOL_CALL]);
@@ -240,7 +241,7 @@ describe("canonical-loop full turn — entry → scheduler → worker → turn-l
     expect(readOp(op.id)?.canonical?.state).toBe("succeeded");
     expect(turns).toEqual([0, 1]);
 
-    const rows = readOpMessages(op.id);
+    const rows = readOpMessages(op.id).filter(r => (r.content as { kind?: string } | null)?.kind !== "digest");
     expect(rows.map(row => row.role)).toEqual(["user", "assistant", "tool_result", "assistant"]);
     expect((rows[1].content as { text: string }).text).toContain("continue comparing");
     expect(rows[2].content).toEqual({

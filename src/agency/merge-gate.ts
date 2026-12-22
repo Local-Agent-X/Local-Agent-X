@@ -9,17 +9,21 @@
  * The worker's own word that the tests pass is never the check: for an owner
  * who cannot read a diff, a merge the harness did not verify is a merge
  * nobody verified. A project whose tests the gate cannot find or run is kept
- * too, since nothing checked it.
+ * too, since nothing checked it. One exception, the owner's (2026-12-22): a
+ * project with no tests on the branch or on its base (`noTests`) has nothing
+ * a test run could compare, and its branch merges when the review passed it
+ * (merge-review.ts `checkCodeMerge`). The gate still only says what it found.
  *
  * A kept branch is one of two things, and which one follows a single rule
  * (merge-gate-attribute.ts): the branch is blamed only for a difference it
  * caused, and it never merges with a difference nobody could attribute.
  * Blamed (a failed run): a test it fails alone too, a test it removed or
  * skips, tests it has none of where its base has them, a run of its own that
- * gives no results. Kept `unchecked` (a finished run, unmerged): the base
- * could not be set up or run, there are no tests on either side, the run
- * never started or was stopped, or a difference is left that the control
- * runs could not put on either side.
+ * gives no results where its base's gives some. Kept `unchecked` (a finished
+ * run, unmerged): the base could not be set up or run, there are no tests on
+ * either side (none found, or a runner that gives no results on the base
+ * either), the run never started or was stopped, or a difference is left that
+ * the control runs could not put on either side.
  *
  * The branch runs the whole suite, whatever the size of the change. Running
  * only the tests the module graph ties to the changed files (`vitest
@@ -51,10 +55,11 @@ import { baseScope, knownTests, noteKnownTests } from "./merge-gate-scope.js";
 
 /** `unchecked`: kept for a reason the branch's change is not shown to have
  *  caused. The branch is kept either way; who is told what differs
- *  (merge-review.ts `uncheckedKeepNote`). */
+ *  (merge-review.ts `uncheckedKeepNote`). `noTests`: unchecked because no
+ *  test gives a result on the branch or on its base. */
 export type MergeGateVerdict =
   | { merge: true; note: string }
-  | { merge: false; branch: string; reason: string; unchecked?: true };
+  | { merge: false; branch: string; reason: string; unchecked?: true; noTests?: true };
 
 /** What the run covered, said once for a merge and for a kept branch alike. */
 function coverage(c: RunComparison, runner: string, base: string): string {
@@ -110,6 +115,7 @@ export async function gateCodeMerge(agentId: string, workRoot: string | null, op
   const projectDir = projectRel ? workRoot! : wt.path;
   const unchecked = (reason: string): MergeGateVerdict => ({ merge: false, branch: wt.branch, reason, unchecked: true });
   const faulted = (reason: string): MergeGateVerdict => ({ merge: false, branch: wt.branch, reason });
+  const noTests = (reason: string): MergeGateVerdict => ({ merge: false, branch: wt.branch, reason: `${reason}, so nothing checked the change`, unchecked: true, noTests: true });
   const plan = testPlanFor(projectDir);
   // One after the other: two suites at once share ports and temp folders,
   // and a collision would read as a failure the branch did not cause. The
@@ -123,7 +129,7 @@ export async function gateCodeMerge(agentId: string, workRoot: string | null, op
     const none = `no tests found in ${projectRel || "the repository root"} (looked for vitest, jest, an npm test script, pytest, go and cargo tests)`;
     // The base has none either: nothing to check with. The base has them:
     // the branch took away what runs them, and every test with it.
-    return base.runner === null ? unchecked(`${none}, so nothing checked the change`) : faulted(`${wt.baseBranch} has ${base.runner} tests and this branch has none the harness can run: ${none}`);
+    return base.runner === null ? noTests(none) : faulted(`${wt.baseBranch} has ${base.runner} tests and this branch has none the harness can run: ${none}`);
   }
   // The worker's install may not have finished, or not be its lockfile's any
   // more: tests run on that fail for it, whatever the change was.
@@ -141,9 +147,16 @@ export async function gateCodeMerge(agentId: string, workRoot: string | null, op
     // doing, and nothing here can show it is not: reporting it as "nothing
     // found wrong" would let a branch that breaks its test run read as a
     // finished one. A run that never started, or that was stopped, is not.
-    return branch.outside
-      ? unchecked(`the tests could not be run on the branch: ${branch.why}`)
-      : faulted(`the tests could not be run on the branch, which its own change may have caused: ${branch.why}`);
+    if (branch.outside) return unchecked(`the tests could not be run on the branch: ${branch.why}`);
+    // No results is the branch's doing only where its base gives some: a
+    // project with a runner installed and no test written yet gives none on
+    // either side, and every worker on it was reported failed for that
+    // (2026-12-22). The base's whole run says which; a run cut off at the
+    // limit is judged without it, since the base's own run set that limit.
+    const base = branch.noReport ? await baselineRun(wt.repoRoot, baseSha, projectRel, null, opId, signal) : null;
+    if (base && (base.ok ? base.runner === null : base.noReport)) return noTests(`${plan.runner} gave no test results on this branch or on ${wt.baseBranch}`);
+    if (base && !base.ok) return notOnBase(base.why);
+    return faulted(`the tests could not be run on the branch, which its own change may have caused: ${branch.why}`);
   }
   const changed = (await gitAsync(["diff", "--relative", "--name-only", `${baseSha}...HEAD`], projectDir)).split("\n").filter(Boolean);
   const scope = baseScope(branch.results, knownTests(suite), changed, !!plan.only);

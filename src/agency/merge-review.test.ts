@@ -13,7 +13,7 @@ const { dataDir, testGate } = await vi.hoisted(async () => {
   const { mkdtempSync } = await import("node:fs");
   const { tmpdir } = await import("node:os");
   const { join } = await import("node:path");
-  type Verdict = { merge: true; note: string } | { merge: false; branch: string; reason: string; unchecked?: true } | null;
+  type Verdict = { merge: true; note: string } | { merge: false; branch: string; reason: string; unchecked?: true; noTests?: true } | null;
   return { dataDir: mkdtempSync(join(tmpdir(), "lax-merge-review-data-")), testGate: { verdict: null as Verdict, calls: 0 } };
 });
 // The test gate has its own tests (merge-gate.test.ts); here it only answers.
@@ -243,6 +243,33 @@ describe("checkCodeMerge: the review, then the tests", () => {
     expect("kept" in faulted && "unchecked" in faulted.kept).toBe(false);
     testGate.verdict = { merge: false, branch: `agent/${id}`, reason: "vitest did not finish in 60 minutes", unchecked: true };
     expect(await checkCodeMerge(id, { ...base, review: false })).toMatchObject({ kept: { unchecked: true } });
+  });
+
+  describe("a project with no tests on the branch or on its base", () => {
+    const noTests = () => ({ merge: false as const, branch: `agent/${id}`, reason: "no tests found in the repository root, so nothing checked the change", unchecked: true as const, noTests: true as const });
+
+    it("merges on the review alone when the review found nothing, and the notes say no test checked it", async () => {
+      testGate.verdict = noTests();
+      const v = await checkCodeMerge(id, { ...base, review: true, audit: async () => [] });
+      expect(v).toEqual({ notes: expect.stringMatching(/^\[Reviewed by a fresh-eyes audit.*no findings\.\]\n\n\[No test checked this work: no tests found in the repository root, so nothing checked the change\. It merges on the review alone\.\]\n\n$/s) });
+    });
+
+    it("is kept with the review turned off: nothing at all checked it", async () => {
+      testGate.verdict = noTests();
+      expect(await checkCodeMerge(id, { ...base, review: false })).toMatchObject({ kept: { unchecked: true, noTests: true } });
+    });
+
+    it("is kept when the review found a problem or could not be made, before the tests are looked for", async () => {
+      testGate.verdict = noTests();
+      expect(await checkCodeMerge(id, { ...base, review: true, audit: async () => ["value went up"] })).toMatchObject({ kept: { reason: expect.stringMatching(/still found 1 problem/) } });
+      expect(await checkCodeMerge(id, { ...base, review: true, audit: async () => null })).toMatchObject({ kept: { unchecked: true, reason: expect.stringMatching(/could not run/) } });
+      expect(testGate.calls).toBe(0);
+    });
+
+    it("is the only reason a clean review merges unchecked work: tests that exist and could not run keep the branch", async () => {
+      testGate.verdict = { merge: false, branch: `agent/${id}`, reason: "the tests could not be run on the branch: shell access is off", unchecked: true };
+      expect(await checkCodeMerge(id, { ...base, review: true, audit: async () => [] })).toMatchObject({ kept: { unchecked: true, reason: expect.stringMatching(/shell access is off/) } });
+    });
   });
 });
 

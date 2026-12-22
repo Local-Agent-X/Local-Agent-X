@@ -89,7 +89,11 @@ mismatch at run time and only appends "Not available in this run".
      base fails on the branch. An absolute "all green" never merges a repo
      whose base is already red (66 failing on LAX's main, 2026-12-11).
    - No test command in the project: no merge; the branch is kept and the
-     report says why.
+     report says why. Changed 2026-12-22: a project with no tests on the
+     branch or on its base merges on the review alone, when the review read
+     the change and found nothing, and the report says no test checked it.
+     Kept, every part handed out on a new project stayed on a branch for its
+     lead to bring in. With the review off the branch is kept as before.
    - The report says what the green covered and what it did not ("214 passed,
      0 newly failing; not checked: how the page looks").
    - LAX's own repo is the live app: work on it keeps the self_edit rules
@@ -161,9 +165,12 @@ mismatch at run time and only appends "Not available in this run".
    have caused (the base's own run, no tests on either side, shell access
    off) keeps the branch as "not checked": that run is reported finished
    with its work unmerged, not failed, since no check faulted it. A branch
-   whose own run gives no results after its base's did, or that has no tests
-   where its base has them, may have caused that and is kept as a failed
-   run. The result names what ran, how long it took and what it did not
+   whose own run gives no results where its base's gives some, or that has
+   no tests where its base has them, may have caused that and is kept as a
+   failed run; the base's whole run is what says so, and a runner that gives
+   no results there either is "no tests on either side". That case alone
+   merges once the review has passed the change
+   (`merge-review.ts` `checkCodeMerge`). The result names what ran, how long it took and what it did not
    cover. Open: a code worker
    whose work_dir is not a git repository edits in place, with no branch to
    gate.

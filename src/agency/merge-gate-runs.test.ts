@@ -443,8 +443,33 @@ describe("gateCodeMerge when a run is flaky, slow, or cannot be made", { timeout
 
   it("keeps a branch unchecked in a project with no tests on the base either", async () => {
     g(["rm", "-q", "package.json"]); g(["commit", "-qm", "no tests"]);
-    expect(await gateCodeMerge(await worker(), null, "op-test")).toMatchObject({ merge: false, unchecked: true, reason: expect.stringMatching(/no tests found.*nothing checked the change/) });
+    expect(await gateCodeMerge(await worker(), null, "op-test")).toMatchObject({ merge: false, unchecked: true, noTests: true, reason: expect.stringMatching(/no tests found.*nothing checked the change/) });
     expect(runner.calls).toHaveLength(0);
+  });
+
+  // A new project with its runner installed and no test written yet: the
+  // branch's run gives nothing, and so does its base's. Faulted before the
+  // base was read, every worker on such a project was reported failed (2026-12-22).
+  it("keeps a branch unchecked, not faulted, when its runner gives no results on the base either", async () => {
+    runner.answer = () => ({ status: "error" });
+    const v = await gateCodeMerge(await worker(), null, "op-test");
+    expect(v).toEqual({ merge: false, branch: expect.stringMatching(/^agent\//), unchecked: true, noTests: true, reason: "vitest gave no test results on this branch or on main, so nothing checked the change" });
+    expect(sequence().filter((c) => !c.endsWith("npm ci"))).toEqual(["branch:", "branch:", "base:", "base:"]);
+  });
+
+  it("says a branch has no tests only on what its base's run showed: a base that could not be run leaves it unchecked for that", async () => {
+    runner.answer = (call) => (onBase(call) ? { status: "timeout" } : { status: "error" });
+    const v = await gateCodeMerge(await worker(), null, "op-test");
+    expect(v).toMatchObject({ merge: false, unchecked: true, reason: expect.stringMatching(/could not be run on main to compare against: vitest did not finish/) });
+    expect(v && "noTests" in v).toBe(false);
+  });
+
+  it("does not read a branch's run cut off at the limit as a project with no tests", async () => {
+    runner.answer = (call) => (onBase(call) ? { status: "error" } : { status: "timeout" });
+    const v = await gateCodeMerge(await worker(), null, "op-test");
+    expect(v).toMatchObject({ merge: false, reason: expect.stringMatching(/which its own change may have caused: vitest did not finish/) });
+    expect(v && ("noTests" in v || "unchecked" in v)).toBe(false);
+    expect(runner.calls.some(onBase)).toBe(false);
   });
 
   it("counts it against the branch when it has no tests and its base has them", async () => {

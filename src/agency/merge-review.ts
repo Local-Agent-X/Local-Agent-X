@@ -37,7 +37,7 @@ export type MergeReviewVerdict =
   | { merge: false; branch: string; reason: string; unchecked?: true };
 
 /** A branch a check kept, and whether the check ran at all. */
-export type KeptBranch = { branch: string; reason: string; unchecked?: true };
+export type KeptBranch = { branch: string; reason: string; unchecked?: true; noTests?: true };
 
 /**
  * What a worker's result opens with when its branch was kept and no check put
@@ -317,17 +317,27 @@ export interface CodeMergeChecks extends MergeReviewOptions {
  * then the harness's tests (merge-gate.ts) on the change as the review left
  * it. Kept: the branch and why. Otherwise the notes to put before the merge
  * report (empty when neither had anything to check).
+ *
+ * A project with no tests on the branch or on its base merges on the review
+ * alone (owner decision, 2026-12-22): kept, every part handed out on a new
+ * project stayed on a branch for its lead to bring in. Only that case, and
+ * only when the review read the change and found nothing: with the review
+ * off or not made, and for every other reason the tests did not run, the
+ * branch is kept as before.
  */
 export async function checkCodeMerge(agentId: string, checks: CodeMergeChecks): Promise<{ kept: KeptBranch } | { notes: string }> {
   let notes = "";
+  let reviewPassed = false;
   if (checks.review) {
     const reviewed = await reviewWorkerBranch(agentId, checks);
     if (reviewed && !reviewed.merge) return { kept: reviewed };
-    if (reviewed) notes += `[${reviewed.note}]\n\n`;
+    if (reviewed) { notes += `[${reviewed.note}]\n\n`; reviewPassed = true; }
   }
   const { gateCodeMerge } = await import("./merge-gate.js");
   const tested = await gateCodeMerge(agentId, checks.workRoot, checks.opId, checks.signal);
-  if (tested && !tested.merge) return { kept: tested };
-  if (tested) notes += `[${tested.note}]\n\n`;
+  if (tested && !tested.merge) {
+    if (!(tested.noTests && reviewPassed)) return { kept: tested };
+    notes += `[No test checked this work: ${tested.reason}. It merges on the review alone.]\n\n`;
+  } else if (tested) notes += `[${tested.note}]\n\n`;
   return { notes };
 }

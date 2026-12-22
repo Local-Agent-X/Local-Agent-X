@@ -89,10 +89,10 @@ function resolverCalls(file: string, sf: ts.SourceFile, resolvers: Resolvers, vi
 }
 
 /**
- * The source tree, parsed on demand. A file can call a resolver only if its
- * text names one, so only those files are parsed: the scan stays fast however
- * large src/ grows (parsing every file outran the test timeout on a loaded CI
- * runner).
+ * The source tree, parsed on demand. resolverCalls sees a call only where the
+ * resolver is declared or imported by name, so only those files are parsed:
+ * the scan stays fast however large src/ grows (parsing every file outran the
+ * test timeout on a loaded CI runner).
  */
 class Sources {
   private readonly parsed = new Map<string, ts.SourceFile>();
@@ -102,21 +102,31 @@ class Sources {
     if (!sf) { sf = parse(file, this.texts.get(file)!); this.parsed.set(file, sf); }
     return sf;
   }
-  /** The files whose text names any of these functions. */
-  naming(names: ReadonlySet<string>): string[] {
-    return [...this.texts].filter(([, text]) => [...names].some((n) => text.includes(n))).map(([f]) => f);
+  /**
+   * The files that can call one of these resolvers: the file that declares it,
+   * and any file whose import list names it. Not every file whose text holds
+   * the name: a resolver called `create` is a word in half of src/, and the
+   * scan parsed 1,385 files for it and timed out on CI (2026-12-22).
+   */
+  callers(resolvers: Iterable<string>): string[] {
+    const declaring = new Set<string>();
+    const names = new Set<string>();
+    for (const key of resolvers) {
+      const [file, name] = key.split("#");
+      declaring.add(file);
+      names.add(name.replace(/\$/g, "\\$"));
+    }
+    const imported = new RegExp(`\\bimport\\b[^;]*?\\{[^}]*\\b(?:${[...names].join("|")})\\b[^}]*\\}`);
+    return [...this.texts].filter(([file, text]) => declaring.has(file) || imported.test(text)).map(([f]) => f);
   }
 }
-
-const resolverName = (key: string): string => key.split("#")[1];
 
 /** Every resolver, base and forwarding wrapper, found to a fixpoint over `sources`. */
 function discoverResolvers(sources: Sources): Resolvers {
   const resolvers: Resolvers = new Map(BASE);
   for (let grew = true; grew;) {
     grew = false;
-    const names = new Set([...resolvers.keys()].map(resolverName));
-    for (const file of sources.naming(names)) {
+    for (const file of sources.callers([...resolvers.keys()])) {
       const sf = sources.get(file);
       resolverCalls(file, sf, resolvers, (call, _key, slot) => {
         const arg = call.arguments[slot];
@@ -140,14 +150,14 @@ function isUndefinedLiteral(e: ts.Expression): boolean {
 function sessionlessResolves(sources: Sources, scanned: Iterable<string>): Violation[] {
   const resolvers = discoverResolvers(sources);
   const definers = new Set([...resolvers.keys()].map((k) => k.split("#")[0]));
-  const naming = new Set(sources.naming(new Set([...resolvers.keys()].map(resolverName))));
+  const callers = new Set(sources.callers(resolvers.keys()));
   const out: Violation[] = [];
   for (const file of scanned) {
     for (const m of sources.texts.get(file)!.matchAll(/\bimport\(\s*["'](\.[^"']*)["']\s*\)/g)) {
       const target = posix.join(posix.dirname(file), m[1]).replace(/\.js$/, ".ts");
       if (definers.has(target)) out.push({ key: `${file}: import("${m[1]}")`, at: `${file}: import("${m[1]}") loads a path resolver where this scan cannot follow its calls; import it statically` });
     }
-    if (!naming.has(file)) continue;
+    if (!callers.has(file)) continue;
     const sf = sources.get(file);
     resolverCalls(file, sf, resolvers, (call, key, slot) => {
       const arg = call.arguments[slot];
@@ -207,6 +217,21 @@ describe("every agent-path resolve in a tool or the dispatch pipeline carries th
       "src/tools/use.ts: resolveAgentPath(String(args.path))",
       "src/tools/use.ts: wrapped(String(args.path))",
       "src/tools/use.ts: viaArrow(String(args.path), undefined)",
+    ]);
+  });
+
+  it("parses the file that declares a resolver and the files that import it, not every file holding the word", () => {
+    const sources = new Sources(new Map([
+      ["src/tools/make.ts", "export function create(p: string, sid?: string) { return p + sid; }\ncreate('x');"],
+      ["src/tools/plain-import.ts", 'import { create } from "./make.js";\ncreate("x", "s");'],
+      ["src/tools/renamed-import.ts", 'import type { Other } from "./other.js";\nimport {\n  other,\n  create as make,\n} from "./make.js";\nmake("x");'],
+      ["src/tools/only-the-word.ts", "// create a folder, then createServer()\nexport const created = { create: 1 };"],
+      ["src/tools/longer-name.ts", 'import { createServer } from "./server.js";\ncreateServer();'],
+    ]));
+    expect(sources.callers(["src/tools/make.ts#create"])).toEqual([
+      "src/tools/make.ts",
+      "src/tools/plain-import.ts",
+      "src/tools/renamed-import.ts",
     ]);
   });
 });

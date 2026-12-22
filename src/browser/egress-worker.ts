@@ -14,7 +14,8 @@
  * EgressPipeReply out. The decision is the SAME decideEgressAsk core the
  * in-loop fallback (bridge-egress.ts answerEgressAsk) uses — evaluated here
  * against a config cache plus MIRRORED registries (taint / canaries / adopted
- * views / discovered local-runtime ports), because a worker's module instances
+ * views / discovered local-runtime ports / the ports of servers the agent
+ * started / the agent origins' ports), because a worker's module instances
  * cannot see the main thread's maps. Mirrors are fed by the host
  * (egress-worker-host.ts) from the
  * registries' subscribe seams and are eventually-consistent — acceptable
@@ -64,6 +65,7 @@ export type EgressWorkerControl =
 	| { kind: "canaries"; sessionId: string; canaries: string[] }
 	| { kind: "adopted"; viewId: string; sessionId: string | null }
 	| { kind: "runtime-ports"; ports: string[] }
+	| { kind: "owned-ports"; ports: string[] }
 	| { kind: "agent-origin-ports"; ports: string[] };
 
 /** Worker → host posts (single-writer side effects stay on the main thread). */
@@ -141,6 +143,13 @@ async function runEgressWorker(port: MessagePort, data: EgressWorkerData): Promi
 	// this thread's cache module instance is never populated). Starts empty →
 	// fail-toward-deny until the host's subscribe replay lands.
 	let runtimePortsMirror = new Set<string>();
+	// The ports held by servers the agent started (tools/owned-listeners.ts).
+	// Which processes are the agent's is the main thread's memory, so this
+	// thread's copy of that module answers "none" for good: the agent's own page
+	// was refused in its pane as a server Local Agent X did not start, on a port
+	// http_request and the shell reached. A full snapshot of the main thread's
+	// answer, empty until the first one lands.
+	let ownedPortsMirror = new Set<string>();
 
 	port.on("message", (msg: EgressWorkerControl) => {
 		if (!msg || typeof msg !== "object") return;
@@ -155,6 +164,8 @@ async function runEgressWorker(port: MessagePort, data: EgressWorkerData): Promi
 			else adoptedMirror.delete(msg.viewId);
 		} else if (msg.kind === "runtime-ports") {
 			runtimePortsMirror = new Set(msg.ports);
+		} else if (msg.kind === "owned-ports") {
+			ownedPortsMirror = new Set(msg.ports);
 		} else if (msg.kind === "agent-origin-ports") {
 			// This thread's agent-origin-port module is its own instance; the
 			// gate's self-call check reads it there. A full snapshot, not a delta.
@@ -189,11 +200,13 @@ async function runEgressWorker(port: MessagePort, data: EgressWorkerData): Promi
 			const cfg = currentConfig();
 			// Fold the mirrored discovered-runtime ports into localServicePorts
 			// exactly as loadEgressConfig folds the cache-derived ports in-loop
-			// (localRuntimeLoopbackPorts reads a cache THIS thread never fills).
+			// (localRuntimeLoopbackPorts reads a cache THIS thread never fills),
+			// and the agent's own servers' ports the same way. A reserved port
+			// among them stays shut: loopbackServiceReachable refuses it first.
 			// Union per ask, never mutating the cached set.
-			const localPorts = runtimePortsMirror.size === 0
+			const localPorts = runtimePortsMirror.size === 0 && ownedPortsMirror.size === 0
 				? cfg.localServicePorts
-				: new Set([...cfg.localServicePorts, ...runtimePortsMirror]);
+				: new Set([...cfg.localServicePorts, ...runtimePortsMirror, ...ownedPortsMirror]);
 			return evaluateWebFetch(cfg.allowlist, cfg.configured, data.selfPort, url, cfg.mode, localPorts, cfg.manualHostPorts);
 		},
 		sessionForView: (viewId) => sessionIdFromViewId(viewId) ?? adoptedMirror.get(viewId),

@@ -1,7 +1,7 @@
 import { describe, it, expect, afterEach, vi } from "vitest";
 import {
   _setOwnedListenerQueriesForTest, linuxListeningPids, liveGroups, ownedLoopbackPorts, ownedLoopbackPortsCurrent, ownedUnixSockets, parseLsof, parseProcNetTcp,
-  parseProcNetUnix, parseProcStat, parsePs, parseWinTable, portsOwnedBy, registerOwnedProcess, socketsOwnedBy, unregisterOwnedProcess,
+  parseProcNetUnix, parseProcStat, parsePs, parseWinTable, portsOwnedBy, registerOwnedProcess, socketsOwnedBy, subscribeOwnedLoopbackPorts, unregisterOwnedProcess,
 } from "./owned-listeners.js";
 import { evaluateWebFetch } from "../security/layer/network-policy.js";
 
@@ -161,6 +161,53 @@ describe("ownedLoopbackPortsCurrent — the OS is read without holding the serve
 // while an app backend LAX started ran, that ran the PowerShell query on the
 // server's thread once per 3 s: 5-28 s freezes, and every request an app
 // backend got through the connector proxy timed out meanwhile.
+describe("subscribeOwnedLoopbackPorts — another thread hears each answer this one reaches", () => {
+  const OWNER = 535353;
+  const table = { listeners: [{ port: 2024, pid: 600 }, { port: 5432, pid: 900 }], procs: [{ pid: 600, ppid: OWNER }, { pid: 900, ppid: 1 }] };
+  const heard: string[][] = [];
+  let stop = (): void => {};
+
+  afterEach(() => {
+    stop();
+    heard.length = 0;
+    unregisterOwnedProcess(OWNER);
+    unregisterOwnedProcess(OWNER + 1);
+    _setOwnedListenerQueriesForTest(undefined);
+  });
+
+  it("replays the standing answer, then tells each change once", async () => {
+    _setOwnedListenerQueriesForTest({ now: () => table, later: async () => table });
+    stop = subscribeOwnedLoopbackPorts((ports) => heard.push(ports));
+    expect(heard).toEqual([[]]);
+    registerOwnedProcess(OWNER);
+    await ownedLoopbackPortsCurrent();
+    expect(heard).toEqual([[], ["2024"]]);
+    // The same answer read again is not news.
+    await ownedLoopbackPortsCurrent();
+    ownedLoopbackPorts();
+    expect(heard).toEqual([[], ["2024"]]);
+    const late: string[][] = [];
+    const stopLate = subscribeOwnedLoopbackPorts((ports) => late.push(ports));
+    stopLate();
+    expect(late).toEqual([["2024"]]);
+  });
+
+  it("tells none the moment the owned set changes, until the next read lands", async () => {
+    _setOwnedListenerQueriesForTest({ now: () => table, later: async () => table });
+    registerOwnedProcess(OWNER);
+    await ownedLoopbackPortsCurrent();
+    stop = subscribeOwnedLoopbackPorts((ports) => heard.push(ports));
+    // A second process starts: the answer is unknown until the table is read again.
+    registerOwnedProcess(OWNER + 1);
+    expect(heard).toEqual([["2024"], []]);
+    await ownedLoopbackPortsCurrent();
+    expect(heard).toEqual([["2024"], [], ["2024"]]);
+    // The server's process is gone, and so is its port, with no read needed.
+    unregisterOwnedProcess(OWNER);
+    expect(heard.at(-1)).toEqual([]);
+  });
+});
+
 describe("ownedLoopbackPorts — a synchronous caller never starts a process", () => {
   const OWNER = 525252;
   const table = { listeners: [{ port: 2024, pid: 600 }], procs: [{ pid: 600, ppid: OWNER }] };

@@ -22,6 +22,7 @@ import { recordSensitiveRead, clearSessionTaint } from "../data-lineage/index.js
 import { generateCanaries, registerSessionCanaries, clearSessionCanaries } from "../threat/canaries.js";
 import { invalidateLocalRuntimes, restoreProjectedLocalRuntime } from "../local-runtimes/cache.js";
 import { setAgentOriginPort } from "../security/layer/agent-origin-port.js";
+import { _setOwnedListenerQueriesForTest, ownedLoopbackPortsCurrent, registerOwnedProcess, unregisterOwnedProcess } from "../tools/owned-listeners.js";
 
 const TAINT_SESSION = "wrk-taint-sess";
 const TAINT_VIEW = `view-${TAINT_SESSION}-shared`;
@@ -350,6 +351,39 @@ describe("egress worker — config-cache staleness includes port sources", () =>
 		}
 		expect((await askPipe(pipe(), { url })).allowed).toBe(false);
 		expect(askFallback({ url })).toBe(false);
+	});
+});
+
+// A server the agent started with process_start is the agent's own for as long
+// as it listens (tools/owned-listeners.ts). Which processes those are is the
+// main thread's memory; this thread's copy of that module holds none, so the
+// agent's own page was refused in its pane as "a server Local Agent X did not
+// start" while http_request and the shell reached it.
+describe("egress worker — a port a process the agent started listens on (mirror)", () => {
+	const PORT = 18791;
+	const PID = 424242;
+	const pageUrl = `http://127.0.0.1:${PORT}/`;
+	// `npm run dev` forks the server that binds: the listener is a child of the started pid.
+	const tables = { listeners: [{ port: PORT, pid: PID + 1 }], procs: [{ pid: PID + 1, ppid: PID }, { pid: PID, ppid: 1 }] };
+
+	it("is reachable on both paths while the process lives, and on neither once it is gone", async () => {
+		_setOwnedListenerQueriesForTest({ now: () => tables, later: async () => tables });
+		try {
+			expect(askFallback({ url: pageUrl })).toBe(false);
+			expect((await askPipe(pipe(), { url: pageUrl })).allowed).toBe(false);
+			registerOwnedProcess(PID);
+			await ownedLoopbackPortsCurrent();
+			expect(askFallback({ url: pageUrl })).toBe(true);
+			expect(await askPipeUntil({ url: pageUrl }, true)).toBe(true);
+			// Only that port: the evidence is the listener, never the host.
+			expect((await askPipe(pipe(), { url: `http://127.0.0.1:${PORT + 1}/` })).allowed).toBe(false);
+			unregisterOwnedProcess(PID);
+			expect(askFallback({ url: pageUrl })).toBe(false);
+			expect(await askPipeUntil({ url: pageUrl }, false)).toBe(false);
+		} finally {
+			unregisterOwnedProcess(PID);
+			_setOwnedListenerQueriesForTest();
+		}
 	});
 });
 

@@ -56,9 +56,37 @@ const CACHE_MS = 3000;
 let ownedEpoch = 0;
 let refreshing: Promise<void> | null = null;
 
+// Another thread's copy of this module knows none of the owned processes (the
+// browser's egress worker answers the pane's requests off the server's
+// thread), so it hears each answer from here: subscribeOwnedLoopbackPorts.
+const portListeners = new Set<(ports: string[]) => void>();
+let told: string[] = [];
+
+/** Keep an answer (null: none stands until the next read) and tell the
+ *  subscribers when it is not the one they last heard. */
+function keep(next: { at: number; ports: Set<string> } | null): void {
+	cache = next;
+	const ports = next ? [...next.ports].sort() : [];
+	if (ports.join() === told.join()) return;
+	told = ports;
+	for (const cb of portListeners) cb(ports);
+}
+
+/**
+ * The ports ownedLoopbackPorts answers with, replayed on subscribe and told
+ * again whenever the answer changes. None from the moment the owned set
+ * changes until the next read lands, as this thread's own callers get: a
+ * subscriber never holds a port longer than the gate here would admit it.
+ */
+export function subscribeOwnedLoopbackPorts(cb: (ports: string[]) => void): () => void {
+	portListeners.add(cb);
+	cb(told);
+	return () => { portListeners.delete(cb); };
+}
+
 function ownedChanged(): void {
 	ownedEpoch++;
-	cache = null;
+	keep(null);
 	socketCache = null;
 }
 
@@ -219,7 +247,7 @@ let tables: OsQueries = REAL_QUERIES;
  *  `now` counts as starting a process unless it says otherwise. */
 export function _setOwnedListenerQueriesForTest(fake?: { now: () => OsTables; later: () => Promise<OsTables>; nowStartsNoProcess?: boolean }): void {
 	tables = fake ? { ...fake, nowStartsNoProcess: fake.nowStartsNoProcess ?? false } : REAL_QUERIES;
-	cache = null;
+	keep(null);
 	refreshing = null;
 }
 
@@ -283,7 +311,7 @@ export function ownedLoopbackPorts(): Set<string> {
 	if (tables.nowStartsNoProcess) {
 		const at = Date.now();
 		const ports = portsFrom(tables.now);
-		cache = { at, ports };
+		keep({ at, ports });
 		return ports;
 	}
 	void ownedLoopbackPortsCurrent();
@@ -305,7 +333,7 @@ export function ownedLoopbackPortsCurrent(): Promise<void> {
 		let read: OsTables | null = null;
 		try { read = await tables.later(); } catch { /* no evidence, no port, as the synchronous read */ }
 		if (epoch !== ownedEpoch) return;
-		cache = { at, ports: read ? portsFrom(() => read!) : new Set() };
+		keep({ at, ports: read ? portsFrom(() => read!) : new Set() });
 	})().finally(() => { refreshing = null; });
 	return refreshing;
 }

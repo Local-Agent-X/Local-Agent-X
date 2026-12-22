@@ -7,8 +7,9 @@
  *     workerSpawnSpec precedent, adapted: this worker imports project modules,
  *     so the ts runtime spawns with --experimental-transform-types and the
  *     worker registers its own .ts resolution hook),
- *   - feed it registry deltas from the four subscribe seams (taint, canaries,
- *     adopted views, discovered local-runtime ports) — each seam replays full
+ *   - feed it registry deltas from the subscribe seams (taint, canaries,
+ *     adopted views, discovered local-runtime ports, the ports of servers the
+ *     agent started, the agent origins' ports) — each seam replays full
  *     current state on subscribe, so a restarted worker's mirrors start
  *     complete,
  *   - apply its deny/canary posts through the existing single-writer paths
@@ -27,7 +28,7 @@ import { createLogger } from "../logger.js";
 import { getRuntimeConfig } from "../config.js";
 import { subscribeTaintChanges } from "../data-lineage/index.js";
 import { subscribeLocalRuntimeChanges } from "../local-runtimes/cache.js";
-import { loopbackPortFromUrl } from "../security/layer/security-config.js";
+import { loopbackPortFromUrl, subscribeOwnedLoopbackPorts } from "../security/layer/security-config.js";
 import { subscribeAgentOriginPorts } from "../security/layer/agent-origin-port.js";
 import { recordCanaryExfilAudit, subscribeCanaryChanges } from "../threat/canaries.js";
 import { subscribeAdoptedViewChanges } from "./bridge-perception.js";
@@ -153,6 +154,11 @@ function spawnWorker(st: HostState): void {
 			}
 			post({ kind: "runtime-ports", ports: [...ports] });
 		}),
+		// The ports the agent's own servers listen on (process_start and what
+		// it forks): the main thread's answer, which the tool pipeline brings
+		// up to date before every call, so the pane agrees with the gate that
+		// just let the agent's navigate through.
+		subscribeOwnedLoopbackPorts((ports) => post({ kind: "owned-ports", ports })),
 		// The agent origins' ports (the shared one and each app's): the gate
 		// counts them as this server's own, and a worker spawned before one
 		// binds still hears it.

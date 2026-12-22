@@ -24,7 +24,7 @@ import { applyFolderRule } from "../../../agency/orchestrator-role.js";
 import type { Session } from "../../../types.js";
 import { quietForMs } from "../../../memory/manager.js";
 import { isListedChat } from "../../../session/remove.js";
-import { titleFromFirstMessage } from "../../../session/chat-title.js";
+import { nameChatAtFirstMessage, titleFromFirstMessage } from "../../../session/chat-title.js";
 
 const logger = createLogger("routes.chat.run-turn");
 
@@ -80,7 +80,14 @@ async function applyRequestToSession(session: Session, args: RunChatTurnArgs, me
     if (args.mode === "code") session.mode = "code";
     // Saved now, not when the reply is: every device lists the chat while its
     // first turn runs (a chat started on the phone shows on the desktop).
-    if (isListedChat({ id: args.sessionId, removedAt: session.removedAt, updatedAt: session.updatedAt })) void args.ctx.saveSession(session);
+    if (isListedChat({ id: args.sessionId, removedAt: session.removedAt, updatedAt: session.updatedAt })) {
+      void args.ctx.saveSession(session);
+      // The model names it while the reply is written (session/chat-title.ts); not awaited.
+      nameChatAtFirstMessage({
+        session, message, save: args.ctx.saveSession,
+        announce: (title) => { args.ctx.broadcastAll({ type: "chat_title", sessionId: args.sessionId, title }); },
+      });
+    }
   }
 
   // Persist the chat→project link onto the durable session so it survives

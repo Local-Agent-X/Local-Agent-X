@@ -181,6 +181,9 @@ async function _startTurn(origin, text, files) {
   if (activeChat.messages.length === 0) {
     const titleSrc = text || (msgAttachments ? msgAttachments[0].name : 'New Chat');
     activeChat.title = titleSrc.slice(0, 50) + (titleSrc.length > 50 ? '...' : '');
+    // The model writes the chat's name now; the row holds this title back
+    // until the name is typed in (chat-title-typing.js).
+    if (text && typeof markChatTitlePending === 'function') markChatTitlePending(activeChat.id);
     saveChats(); renderSidebar();
   }
   const empty = document.getElementById('empty'); if (empty) empty.remove();

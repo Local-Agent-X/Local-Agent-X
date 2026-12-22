@@ -60,6 +60,12 @@ const { installEventWiring, runCanonicalChat } = vi.hoisted(() => ({
   runCanonicalChat: vi.fn(async () => ({ doneEmitted: true })),
 }));
 vi.mock("./event-wiring.js", () => ({ installEventWiring }));
+// The naming call is the title module's own test (session/chat-title.test.ts).
+const nameChatAtFirstMessage = vi.hoisted(() => vi.fn());
+vi.mock("../../../session/chat-title.js", async (original) => ({
+  ...(await original<typeof import("../../../session/chat-title.js")>()),
+  nameChatAtFirstMessage,
+}));
 vi.mock("./canonical-run.js", () => ({ runCanonicalChat }));
 
 import { runChatTurn } from "../run-chat-turn.js";
@@ -127,6 +133,7 @@ function makeCtx(onEmit: (id: string, ev: ServerEvent) => void) {
     flushSession: vi.fn(async () => {}),
     getOrCreateSession: vi.fn(() => session),
     saveSession: vi.fn(async () => {}),
+    broadcastAll: vi.fn(() => 0),
     setActiveOnEvent: vi.fn(),
     setActiveRuntime: vi.fn(),
     setActiveBrowserSessionId: vi.fn(),
@@ -660,6 +667,22 @@ describe("orchestrator saves a new chat as it starts", () => {
     expect(session.title).toBe("hello");
   });
 
+  // The name is written while the reply is, and every tab hears of it
+  // (session/chat-title.ts): the sidebar never shows the first words first.
+  it("starts naming a new listed chat at its first message, and tells every tab the name", async () => {
+    const { ctx, session } = makeCtx(() => {});
+    await run(ctx, "mobile-new-chat-2");
+    expect(nameChatAtFirstMessage).toHaveBeenCalledTimes(1);
+    const naming = nameChatAtFirstMessage.mock.calls[0][0];
+    expect(naming).toMatchObject({ session, message: "hello", save: ctx.saveSession });
+    naming.announce(null);
+    naming.announce("Greeting");
+    expect(ctx.broadcastAll.mock.calls.map((c: unknown[]) => c[0])).toEqual([
+      { type: "chat_title", sessionId: "mobile-new-chat-2", title: null },
+      { type: "chat_title", sessionId: "mobile-new-chat-2", title: "Greeting" },
+    ]);
+  });
+
   it("does not save early a session the lists hide, or a chat that already has messages", async () => {
     const hidden = makeCtx(() => {});
     await run(hidden.ctx, "cron-nightly-1");
@@ -668,6 +691,7 @@ describe("orchestrator saves a new chat as it starts", () => {
     old.session.messages.push({ role: "user", content: "earlier" });
     await run(old.ctx, "chat-with-history");
     expect(old.ctx.saveSession).not.toHaveBeenCalled();
+    expect(nameChatAtFirstMessage).not.toHaveBeenCalled();
   });
 });
 

@@ -8,9 +8,11 @@ import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 
 const here = dirname(fileURLToPath(import.meta.url));
-// The ⋯ menus and the folder fold the rows call into load right after it.
+// The ⋯ menus and the folder fold the rows call into load right after it; a
+// row draws its title through chat-title-typing.js.
 const src = readFileSync(join(here, "../public/js/sidebar-mode.js"), "utf8")
-  + ";\n" + readFileSync(join(here, "../public/js/sidebar-menus.js"), "utf8");
+  + ";\n" + readFileSync(join(here, "../public/js/sidebar-menus.js"), "utf8")
+  + ";\n" + readFileSync(join(here, "../public/js/chat-title-typing.js"), "utf8");
 
 type Chat = { id: string; title: string; mode?: string; projectId?: string; archived?: boolean; startedFrom?: string };
 type Project = { id: string; name: string; workspace?: string; codeFolder?: boolean };
@@ -241,6 +243,6 @@ describe("sidebar-mode.js", () => {
     const html = target.innerHTML;
     const order = ["Label Check Sol", "Build lead: label-check-sol", "another session"].map((t) => html.indexOf(t));
     expect(order).toEqual([...order].sort((a, b) => a - b));
-    expect(html).toMatch(/class="chat-item collab-sub "[^>]*>\s*<span class="chat-dot"><\/span>\s*<span class="chat-title"[^>]*>Build lead: label-check-sol/);
+    expect(html).toMatch(/class="chat-item collab-sub "[^>]*>\s*<span class="chat-dot"><\/span>\s*<span class="chat-title"[^>]*><span data-title-of="build-lead-1">Build lead: label-check-sol/);
   });
 });

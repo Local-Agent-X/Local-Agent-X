@@ -166,6 +166,8 @@ function dispatchChatWsNonEvent(msg) {
   }
   if (msg.type === 'sidebar_pins_changed' && msg.pins) handleSidebarPinsChanged(msg);
   if (msg.type === 'chat_list_changed') handleChatListChanged(msg);
+  // A chat's name is being written, or was (chat-title-typing.js).
+  if (msg.type === 'chat_title' && msg.sessionId && typeof handleChatTitle === 'function') handleChatTitle(msg);
   // The app-wide token count, for a theme's s.tokensTotal (skin-effects.js).
   if (msg.type === 'app_tokens' && window.laxEffects) window.laxEffects.noteAppTokens(msg.total, msg.since);
 

@@ -125,7 +125,7 @@ function codeSessionRow(c) {
   return `
     <div class="chat-item ${active ? 'active' : ''}" onclick="selectChat('${c.id}')" role="option" aria-selected="${active}">
       <span class="chat-dot${pulse}"></span>
-      <span class="chat-title" title="${esc(codeSessionTitle(c))}">${esc(codeSessionTitle(c))}</span>
+      <span class="chat-title" title="${esc(codeSessionTitle(c))}">${c.id.startsWith('ide-') ? esc(codeSessionTitle(c)) : chatTitleHtml(c)}</span>
       ${sidebarMoreButton(`openCodeSessionMenu('${c.id}',event)`, 'this session')}
     </div>`;
 }
@@ -134,7 +134,7 @@ function codeSessionRow(c) {
  *  its stored title is only its first message ("change app to dark mode", or
  *  the IDE's own instruction block), which there reads as a stray chat. */
 function codeSessionTitle(c) {
-  return c.id.startsWith('ide-') ? c.id.slice(4) : c.title;
+  return c.id.startsWith('ide-') ? c.id.slice(4) : chatTitleSettled(c);
 }
 
 /** A group of sessions under its heading. One with a `folderId` (a project

@@ -47,9 +47,9 @@ async function syncChatsFromServer() {
         if (srv.projectId && !local.projectId) local.projectId = srv.projectId;
         // The server fixed the mode on the session's first message (src/session/mode.ts).
         if (srv.mode === 'code') local.mode = 'code';
-        // The title is the server's: the model names a chat after its first
-        // reply (src/session/chat-title.ts), and a rename on another device
-        // lands there too. Not while this chat's turn runs here.
+        // The title is the server's: a rename on another device lands there.
+        // Not while this chat's turn runs here; the name the model writes for
+        // a new chat arrives on its own frame (chat-title-typing.js).
         if (!isActiveNow && srv.title && local.title !== srv.title) local.title = srv.title;
         // The chat it was started from: the sidebar lists it under that one.
         if (srv.startedFrom && !local.startedFrom) local.startedFrom = srv.startedFrom;

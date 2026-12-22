@@ -42,6 +42,10 @@ export type GlobalFrame =
   | { type: "settings_changed"; settings: Record<string, unknown> }
   | { type: "sidebar_pins_changed"; pins: SidebarPin[] }
   | { type: "chat_list_changed"; at: number }
+  /** A chat's name (session/chat-title.ts). `title` null: the model is writing
+   *  one, so the sidebar holds the row's title back; then the name, which the
+   *  sidebar types in. */
+  | { type: "chat_title"; sessionId: string; title: string | null }
   | { type: "app-files-changed"; appName: string }
   | { type: "app:state"; appId: string }
   | { type: "app:event"; appId: string; event: unknown }
@@ -77,7 +81,7 @@ export type GlobalFrameType = GlobalFrame["type"];
  *  the union in both directions. */
 export const GLOBAL_FRAME_TYPES = [
   "event", "active_chats", "session_snapshot", "pong", "error", "approval_resolved", "settings_changed", "sidebar_pins_changed",
-  "chat_list_changed", "app-files-changed", "app:state", "app:event", "projects_changed", "learning_changed",
+  "chat_list_changed", "chat_title", "app-files-changed", "app:state", "app:event", "projects_changed", "learning_changed",
   "history_changed", "system_health", "inbox_item", "inbox_changed",
   "agent-spawn", "agent-update", "agent-output", "agent-complete", "workers_snapshot", "process_relay_delivery",
   "work_claims_changed", "collab_changed", "agent_ask", "app_tokens",

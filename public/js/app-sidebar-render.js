@@ -28,8 +28,8 @@ function renderProjectRow(p) {
       ${pChats.map(c => `
         <div class="chat-item ${activeChat && activeChat.id === c.id ? 'active' : ''}" onclick="selectChat('${c.id}')">
           <span class="chat-dot${typeof isChatActive==='function'&&isChatActive(c.id)?' active-pulse':''}"></span>
-          <span class="chat-title" title="${esc(c.title)}">${esc(c.title)}</span>
-          ${sidebarMoreButton(`openChatMenu('${c.id}',event)`, c.title)}
+          <span class="chat-title" title="${esc(chatTitleSettled(c))}">${chatTitleHtml(c)}</span>
+          ${sidebarMoreButton(`openChatMenu('${c.id}',event)`, chatTitleSettled(c))}
         </div>
       `).join('')}
       ${pChats.length === 0 ? '<div style="padding:4px 8px;font-size:.7rem;color:var(--muted)">No chats</div>' : ''}
@@ -83,8 +83,8 @@ function renderChatList() {
     return `
     <div class="chat-item ${activeChat && activeChat.id === c.id ? 'active' : ''}${isPinned ? ' pinned' : ''}" onclick="selectChat('${c.id}')" role="option" aria-selected="${activeChat && activeChat.id === c.id}">
       <span class="chat-dot${typeof isChatActive==='function'&&isChatActive(c.id)?' active-pulse':''}"></span>
-      <span class="chat-title" title="${esc(c.title)}">${isPinned ? '<span class="pin-icon" title="Pinned">&#128204;</span> ' : ''}${esc(c.title)}</span>
-      ${sidebarMoreButton(`openChatMenu('${c.id}',event)`, c.title)}
+      <span class="chat-title" title="${esc(chatTitleSettled(c))}">${isPinned ? '<span class="pin-icon" title="Pinned">&#128204;</span> ' : ''}${chatTitleHtml(c)}</span>
+      ${sidebarMoreButton(`openChatMenu('${c.id}',event)`, chatTitleSettled(c))}
     </div>
   `;
   };

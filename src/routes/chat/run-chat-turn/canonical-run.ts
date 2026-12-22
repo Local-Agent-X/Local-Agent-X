@@ -99,7 +99,10 @@ export async function runCanonicalChat(input: CanonicalRunInput): Promise<Canoni
       if (!interrupted && !terminalError) {
         const reply = getFullResponseText().trim();
         void import("../../../session/chat-title.js")
-          .then(({ nameChatAfterReply }) => nameChatAfterReply({ session, reply, save: ctx.saveSession }))
+          .then(({ nameChatAfterReply }) => nameChatAfterReply({
+            session, reply, save: ctx.saveSession,
+            announce: (title) => { ctx.broadcastAll({ type: "chat_title", sessionId, title }); },
+          }))
           .catch(() => {});
       }
     } catch (e) {

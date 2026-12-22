@@ -12,9 +12,17 @@
  * (2026-12-14), as a Claude Code worker's edits to a folder stand. Work a
  * check faulted stays on its branch in the mirror.
  *
- * Copying back never overwrites the owner's own edits. A file that differs
- * from what the worker started from, and from what it wrote, means the owner
- * changed it meanwhile: nothing is copied, and the work stays in the mirror.
+ * Copying back never overwrites the owner's own edits. A file the worker
+ * changed that is neither what its merge found there nor what the merge made
+ * of it means the owner changed it meanwhile: nothing is copied, and the work
+ * stays in the mirror.
+ *
+ * What is copied is what the worker's own merge added, never everything the
+ * mirror gained since the worker started. Several workers share one mirror,
+ * and each start records the folder as it then is: measured from its start, a
+ * worker's copy took in the lead's files that a later start had recorded, and
+ * the lead's next edit to one of them stopped the whole copy over a file the
+ * worker never touched.
  */
 import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
@@ -23,14 +31,34 @@ import { dirname, join } from "node:path";
 import { getLaxDir } from "../lax-data-dir.js";
 import { HARNESS_COMMIT_IDENTITY } from "../git-safety.js";
 import { gitAsync } from "./worktree-core.js";
+import { oneGitChangeAtATime } from "./repo-git-queue.js";
 
 /** Not mirrored: what an install or a build makes again, and other tools' repos. */
 const NOT_MIRRORED = new Set([".git", "node_modules", ".venv", "venv", "__pycache__", "target", ".next", ".turbo"]);
 
-export interface FolderRepo { folder: string; repoRoot: string; baseSha: string }
+export interface FolderRepo { folder: string; repoRoot: string }
+
+/** The mirror's main branch before a worker's merge and after it. */
+export interface MirrorMerge { before: string; after: string }
+
+/**
+ * One at a time per folder: bringing the mirror up to the folder, and a merge
+ * with its copy back. A start that fell between a merge and its copy read a
+ * folder still without the merged files, took them out of the mirror, and the
+ * copy then had nothing to copy. Keyed on the folder, not the mirror: the merge
+ * inside takes the mirror's own turn (worktree-lifecycle.ts), and that queue
+ * cannot be entered twice.
+ */
+function oneAtATimeIn<T>(folder: string, work: () => Promise<T>): Promise<T> {
+  return oneGitChangeAtATime(folder, work);
+}
 
 /** The mirror of `folder`, brought up to what is in it now. */
-export async function folderRepoFor(folder: string, laxDir = getLaxDir()): Promise<FolderRepo> {
+export function folderRepoFor(folder: string, laxDir = getLaxDir()): Promise<FolderRepo> {
+  return oneAtATimeIn(folder, () => mirrorOf(folder, laxDir));
+}
+
+async function mirrorOf(folder: string, laxDir: string): Promise<FolderRepo> {
   const repoRoot = join(laxDir, "folder-repos", createHash("sha256").update(folder).digest("hex").slice(0, 16));
   if (!existsSync(join(repoRoot, ".git"))) {
     await mkdir(repoRoot, { recursive: true });
@@ -43,7 +71,7 @@ export async function folderRepoFor(folder: string, laxDir = getLaxDir()): Promi
   if (fresh || await gitAsync(["status", "--porcelain"], repoRoot)) {
     await gitAsync([...HARNESS_COMMIT_IDENTITY, "commit", "-q", "--allow-empty", "-m", `The folder as it is: ${folder}`], repoRoot);
   }
-  return { folder, repoRoot, baseSha: await gitAsync(["rev-parse", "HEAD"], repoRoot) };
+  return { folder, repoRoot };
 }
 
 /** Make `to` hold what `from` holds, outside the dirs not mirrored. */
@@ -83,22 +111,22 @@ async function sameAs(repoRoot: string, file: string, path: string, blob: string
 export type FolderLanding = { files: number } | { conflicts: string[]; at: string };
 
 /**
- * Copy what merged into the mirror since `repo.baseSha` back into the folder.
- * Each file there must still be what the worker started from, or already be
- * what it wrote; one that is neither stops the copy before anything is written.
+ * Copy what `merge` added to the mirror back into the folder. Each file there
+ * must still be what the merge found in the mirror, or already be what the
+ * merge made of it; one that is neither stops the copy before anything is
+ * written.
  */
-export async function landInFolder(repo: FolderRepo): Promise<FolderLanding> {
-  const head = await gitAsync(["rev-parse", "HEAD"], repo.repoRoot);
-  const changed = (await gitAsync(["diff", "--name-only", "--no-renames", repo.baseSha, head], repo.repoRoot)).split("\n").filter(Boolean);
+export async function landInFolder(repo: FolderRepo, merge: MirrorMerge): Promise<FolderLanding> {
+  const changed = (await gitAsync(["diff", "--name-only", "--no-renames", merge.before, merge.after], repo.repoRoot)).split("\n").filter(Boolean);
   const plan = await Promise.all(changed.map(async (path) => ({
-    path, before: await blobAt(repo.repoRoot, repo.baseSha, path), after: await blobAt(repo.repoRoot, head, path),
+    path, before: await blobAt(repo.repoRoot, merge.before, path), after: await blobAt(repo.repoRoot, merge.after, path),
   })));
   const conflicts: string[] = [];
   for (const p of plan) {
     const real = join(repo.folder, p.path);
     if (!await sameAs(repo.repoRoot, real, p.path, p.before) && !await sameAs(repo.repoRoot, real, p.path, p.after)) conflicts.push(p.path);
   }
-  if (conflicts.length) return { conflicts, at: head };
+  if (conflicts.length) return { conflicts, at: merge.after };
   for (const p of plan) {
     const real = join(repo.folder, p.path);
     if (p.after === null) {
@@ -134,12 +162,27 @@ export function uncheckedLandingNote(reason: string): string {
   return `[No test checked this work (${reason}). It was copied into the folder as written.]\n\n`;
 }
 
+/**
+ * A folder run's merge into its mirror and the copy of it into the folder, as
+ * one step no other start or merge on that folder comes between. `merge`
+ * answers with what it added to the mirror, or null when it merged nothing.
+ * A run on a real repo just merges.
+ */
+export function mergeAndLandInFolder<T>(agentId: string, merge: () => Promise<{ result: T; added: MirrorMerge | null }>): Promise<{ result: T; folderNote: string }> {
+  const repo = landings.get(agentId);
+  const step = async () => {
+    const { result, added } = await merge();
+    return { result, folderNote: added ? await landRunInFolder(agentId, added) : "" };
+  };
+  return repo ? oneAtATimeIn(repo.folder, step) : step();
+}
+
 /** Land a merged run's work in its folder; "" for a run on a real repo. */
-export async function landRunInFolder(agentId: string): Promise<string> {
+async function landRunInFolder(agentId: string, merge: MirrorMerge): Promise<string> {
   const repo = landings.get(agentId);
   if (!repo) return "";
   landings.delete(agentId);
-  const landed = await landInFolder(repo);
+  const landed = await landInFolder(repo, merge);
   if ("files" in landed) return `[Copied ${landed.files} file(s) into ${repo.folder}]\n\n`;
   return `[Not copied into ${repo.folder}: changed there while the worker ran: ${landed.conflicts.join(", ")}. The work is commit ${landed.at.slice(0, 12)} of ${repo.repoRoot}.]\n\n`;
 }

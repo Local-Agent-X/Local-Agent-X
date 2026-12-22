@@ -1,6 +1,6 @@
 import { endRunPrograms } from "../tools/process-session.js";
 import { withCitationCheck } from "../agents/citation-check.js";
-import { forgetFolderLanding, landRunInFolder, landsUncheckedInFolder, uncheckedLandingNote } from "../agency/folder-repo.js";
+import { forgetFolderLanding, landsUncheckedInFolder, mergeAndLandInFolder, uncheckedLandingNote } from "../agency/folder-repo.js";
 import { readFileSync, existsSync } from "node:fs";
 import { join } from "node:path";
 import { type AgentOptions } from "../providers/types.js";
@@ -128,7 +128,12 @@ async function mergeBackRunWork(agentId: string, label: string, gateIn?: CodeMer
     // A conflict goes back once to the worker that can settle it, and its
     // settled branch is checked again from the start (worker parity audit,
     // gap 19): it was kept for the owner to merge by hand.
-    const mergeResult = await mergeWorktree(agentId, { keepOnConflict: !!gate && !conflictSentBack });
+    // A folder run's merge is into its mirror: the folder gets the files it
+    // added, in the same step (folder-repo.ts).
+    const { result: mergeResult, folderNote } = await mergeAndLandInFolder(agentId, async () => {
+      const result = await mergeWorktree(agentId, { keepOnConflict: !!gate && !conflictSentBack });
+      return { result, added: result.landed ?? null };
+    });
     if (gate && !conflictSentBack && mergeResult.conflicted?.length) {
       await gate.sendBack(conflictMessage(mergeResult.conflicted));
       return mergeBackRunWork(agentId, label, gateIn, null, true);
@@ -138,9 +143,8 @@ async function mergeBackRunWork(agentId: string, label: string, gateIn?: CodeMer
       ? (mergeResult.files > 0 ? `[Merged ${mergeResult.files} files back to main${mergeResult.overlapNote ?? ""}]` : "[No file changes]")
       : mergeResult.keptOnBranch ? `[Kept on branch ${mergeResult.keptOnBranch}: ${mergeResult.error}]` : `[Merge failed: ${mergeResult.error}]`;
     EventBus.getInstance().emit("handler:agent-output", { agentId, output: mergeMsg });
-    // A folder run's merge is into its mirror: the folder gets the files, and
-    // reverting the mirror would not take them back out, so it offers no undo.
-    const folderNote = mergeResult.merged ? await landRunInFolder(agentId) : "";
+    // Reverting the mirror would not take a folder run's files back out of the
+    // folder, so it offers no undo.
     if (folderNote) tested += folderNote;
     const undoable = mergeResult.landed && !folderNote ? await recordUndoableMerge(agentId, mergeResult.landed, label) : false;
     if (mergeResult.keptOnBranch) return { mergeSuccess: true, mergeFailure, branchNote: `[${mergeResult.files} changed file(s), ${mergeResult.error}]\n\n` };

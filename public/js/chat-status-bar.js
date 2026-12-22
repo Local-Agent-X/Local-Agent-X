@@ -11,6 +11,9 @@
 //     voiceListForTier
 //   - LAX_VOICE_CATALOG                  (voice-picker-catalog.js)
 //   - lastContextStatus                  (window — read by updateStatusBar)
+//   - laxScopeChipsHtml                  (chat-scope-chips.js — the project
+//                                         picker, or a code session's folder
+//                                         and branch chips)
 //   - openAddChatterboxModal, openManageClonesModal
 //                                        (chat-voice-modals.js — referenced via
 //                                         onclick attributes)
@@ -267,18 +270,6 @@ function updateStatusBar(force) {
     voiceOpts += `</optgroup>`;
   }
 
-  // Project selector — drives the active chat's projectId. Left of the
-  // provider picker because "what scope am I in" is the most upstream
-  // decision (it gates which agents this chat can spawn). Reads the live
-  // window.projects list (populated by app.js from /api/projects).
-  const liveProjects = Array.isArray(window.projects) ? window.projects : [];
-  const activeProjectId = (window.activeChat && window.activeChat.projectId) || '';
-  let projectOpts = `<option value="">No project</option>`;
-  for (const p of liveProjects) {
-    const sel = p.id === activeProjectId ? ' selected' : '';
-    projectOpts += `<option value="${esc(p.id)}"${sel}>${esc(p.name)}</option>`;
-  }
-
   // Enforced plan mode chip — session-scoped, server is source of truth
   // (mirrored into window._laxPlanMode by chat-ws-handler). While on, the
   // agent can research and propose but every file mutation is hard-blocked
@@ -316,7 +307,7 @@ function updateStatusBar(force) {
 
   if (chips) chips.innerHTML = `
     ${planChip}
-    <select id="project-quick-select" class="status-select" onchange="quickSwitchProject(this.value)" title="Project scope for this chat — controls which agents this chat can spawn">${projectOpts}</select>
+    ${laxScopeChipsHtml(force)}
     ${modelChip}
   `;
 
@@ -338,24 +329,15 @@ function updateStatusBar(force) {
       <span id="voice-speed-label" class="status-item" style="font-family:var(--mono);min-width:42px">${savedSpeed.toFixed(2)}x</span></div>
   `;
 
-  // The chips innerHTML above rebuilds the Plan chip and project picker inside
+  // Where this conversation works sits left of the model chip, the most
+  // upstream choice first: a chat's project picker, or a code session's folder
+  // and branch (chat-scope-chips.js).
+  // The chips innerHTML above rebuilds the Plan chip and those inside
   // #composer-chips — undoing any fold chat-composer-overflow.js had applied.
   // Re-fold immediately so a narrow chat column never flashes the full row.
   try { if (typeof syncComposerOverflow === 'function') syncComposerOverflow(); } catch {}
 }
 
-
-async function quickSwitchProject(projectId) {
-  // Persist the project assignment on the active chat. The chat-send
-  // path picks up streamChat.projectId on the next message, so the
-  // selection takes effect from the user's next turn forward.
-  if (!window.activeChat) return;
-  if (projectId) window.activeChat.projectId = projectId;
-  else delete window.activeChat.projectId;
-  window.activeChat.updatedAt = Date.now();
-  try { if (typeof window.saveChats === 'function') window.saveChats(); } catch {}
-  try { if (typeof window.renderSidebar === 'function') window.renderSidebar(); } catch {}
-}
 
 async function quickSwitchEffort(effort) {
   try {

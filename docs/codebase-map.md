@@ -25,7 +25,7 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/session/` | 177 | 22 | L |  |
 | `src/tool-execution/` | 149 | 100 | XL | 2 |
 | `src/canonical-loop/` | 112 | 341 | XL | 6 |
-| `src/workspace/` | 111 | 4 | M |  |
+| `src/workspace/` | 112 | 4 | M |  |
 | `src/util/` | 103 | 5 | S |  |
 | `src/providers/` | 97 | 31 | L | 1 |
 | `src/memory/` | 79 | 169 | XL | 1 |
@@ -80,9 +80,9 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/conversation/` | 9 | 5 | M |  |
 | `src/screen-stream/` | 9 | 14 | L |  |
 | `src/autopilot/` | 8 | 14 | L | 1 |
+| `src/publish-review/` | 8 | 10 | M |  |
 | `src/telegram-bridge/` | 8 | 6 | M |  |
 | `src/holdout/` | 7 | 3 | S |  |
-| `src/publish-review/` | 7 | 10 | M |  |
 | `src/rooms/` | 7 | 4 | M |  |
 | `src/types/` | 7 | 3 | S |  |
 | `src/credentials/` | 6 | 1 | S |  |

@@ -7,7 +7,15 @@
  * in the app's own folder as every terminal used to.
  *
  * Read from the session's record, so it answers between turns and after a
- * restart, when no work root is stamped. Reading it stamps nothing.
+ * restart, when no work root is stamped. Reading it stamps nothing. A code
+ * session with no record yet (opened in a folder, nothing sent) names its
+ * folder's project as `&project=<id>`, so its terminal and its chips are
+ * already about that folder.
+ *
+ * GET /api/session-folder/git?session=<id> — that folder and, when it is a git
+ * repository, the branch it is on (a short commit, `detached`, when on none).
+ * The composer's folder and branch chips show it (public/js/chat-scope-chips.js).
+ * Read-only: nothing here changes a branch.
  *
  * GET /api/session-folder/docs?session=<id> — the project's documents the
  * owner reads: the markdown at its root and in spec/ and twins/ (a /greenfield
@@ -39,10 +47,12 @@
  * the view sized for the window the meter last reported.
  */
 import { readdirSync, readFileSync, statSync } from "node:fs";
+import { existsSync } from "node:fs";
 import { join } from "node:path";
 import type { RouteHandler, ServerContext } from "../server-context.js";
 import { isValidSessionId, jsonResponse } from "../server-utils.js";
-import { sessionFolderFor } from "../session/project-folder.js";
+import { sessionFolderFor, type ProjectFolderSession } from "../session/project-folder.js";
+import { commitOf, currentBranch } from "../publish-review/git-queries.js";
 import { confineToDir } from "../security/layer/file-access.js";
 import { SESSIONS, killSession, tailLines, type ProcessSession } from "../tools/process-session.js";
 import { applyCheckpoint } from "../context-manager/checkpoint-history.js";
@@ -120,8 +130,7 @@ function handleFile(chatId: string, url: URL, req: IncomingMessage, res: ServerR
     return;
   }
   const rel = url.searchParams.get("path") ?? "";
-  const session = ctx.sessionStore.load(chatId);
-  const folder = sessionFolderFor({ id: chatId, mode: session?.mode, projectId: session?.projectId, folder: session?.folder });
+  const folder = sessionFolderFor(folderAnchor(chatId, url, ctx));
   const roots = [folder, workspaceRoot()].filter((r): r is string => !!r);
   const file = rel ? roots.map((r) => confineToDir(r, rel)).find((f) => f !== null) ?? null : null;
   if (!file || isSensitivePath(file)) {
@@ -143,6 +152,25 @@ function handleFile(chatId: string, url: URL, req: IncomingMessage, res: ServerR
   }
 }
 
+/** The record a session's folder is read from: its own, or for a code session
+ *  not saved yet, the project the request names. */
+function folderAnchor(id: string, url: URL, ctx: ServerContext): ProjectFolderSession {
+  const session = ctx.sessionStore.load(id);
+  if (session) return { id, mode: session.mode, projectId: session.projectId, folder: session.folder };
+  const project = url.searchParams.get("project");
+  return project ? { id, mode: "code", projectId: project } : { id };
+}
+
+/** The branch a folder is on, for a folder with its own `.git` (the same rule
+ *  as the agent's per-turn git line, so the chip and the agent agree). */
+async function branchOf(folder: string): Promise<{ branch: string; detached: boolean } | null> {
+  if (!existsSync(join(folder, ".git"))) return null;
+  const branch = await currentBranch(folder);
+  if (branch) return { branch, detached: false };
+  const commit = await commitOf(folder, "HEAD");
+  return commit ? { branch: commit.slice(0, 7), detached: true } : null;
+}
+
 /** /context: what the conversation the model is sent is spent on. */
 function handleContext(chatId: string, url: URL, req: IncomingMessage, res: ServerResponse, ctx: ServerContext): void {
   const session = ctx.sessionStore.load(chatId);
@@ -155,7 +183,7 @@ export const handleSessionFolderRoute: RouteHandler = async (method, url, req, r
   if (!url.pathname.startsWith("/api/session-folder")) return false;
   const sub = url.pathname.slice("/api/session-folder".length);
   const processRest = sub.startsWith("/processes/") ? sub.slice("/processes/".length) : null;
-  if (processRest === null && (method !== "GET" || !["", "/docs", "/doc", "/processes", "/context", "/file"].includes(sub))) return false;
+  if (processRest === null && (method !== "GET" || !["", "/git", "/docs", "/doc", "/processes", "/context", "/file"].includes(sub))) return false;
   const id = url.searchParams.get("session") ?? "";
   if (!isValidSessionId(id)) {
     jsonResponse(res, 400, { error: "Invalid session ID" }, req);
@@ -177,10 +205,14 @@ export const handleSessionFolderRoute: RouteHandler = async (method, url, req, r
     jsonResponse(res, 200, { processes }, req);
     return true;
   }
-  const session = ctx.sessionStore.load(id);
-  const folder = sessionFolderFor({ id, mode: session?.mode, projectId: session?.projectId, folder: session?.folder });
+  const folder = sessionFolderFor(folderAnchor(id, url, ctx));
   if (sub === "") {
     jsonResponse(res, 200, { folder: folder ?? null }, req);
+    return true;
+  }
+  if (sub === "/git") {
+    const git = folder ? await branchOf(folder) : null;
+    jsonResponse(res, 200, { folder: folder ?? null, branch: git?.branch ?? null, detached: git?.detached ?? false }, req);
     return true;
   }
   if (sub === "/docs") {

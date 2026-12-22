@@ -5,13 +5,15 @@
  */
 
 import { describe, it, expect } from "vitest";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createSystemPromptBuilder, SystemPromptBuilder } from "./system-prompt-builder.js";
 import { applyCapabilityAwarePromptDegradation } from "./prompt-degradation.js";
 import { loadSystemPrompt } from "../config-loader.js";
 import { basePromptForMode } from "./prompt-mode.js";
+import { clearSessionWorkRoot, sessionWorkRootOf, setSessionWorkRoot } from "../workspace/paths.js";
 
 const MOCK_INPUTS = {
   basePrompt: "You are a personal AI companion.",
@@ -217,6 +219,23 @@ describe("Context Builder", () => {
     // smartContext and notificationHint are empty — should not appear
     expect(output).not.toContain("RELATED PAST SESSIONS");
     expect(output).not.toContain("Naturally weave");
+  });
+
+  // 2026-12-22: every session was told the workspace was its working directory.
+  it("tells a session bound to a folder that folder, and every other session the workspace", async () => {
+    const folder = mkdtempSync(join(tmpdir(), "lax-bound-folder-"));
+    setSessionWorkRoot("chat-bound", folder);
+    try {
+      const runtimeOf = async (sessionId: string) =>
+        (await createSystemPromptBuilder({ ...MOCK_INPUTS, sessionId }).buildWithTelemetry()).renderedSections.find((s) => s.id === "runtime-context")!.text;
+      const bound = await runtimeOf("chat-bound");
+      expect(bound).toContain(`- Working directory: ${sessionWorkRootOf("chat-bound")} — this session's project folder`);
+      const unbound = await runtimeOf("chat-unbound");
+      expect(unbound).toContain("— the workspace.");
+      expect(unbound).not.toContain("this session's project folder");
+    } finally {
+      clearSessionWorkRoot("chat-bound");
+    }
   });
 
   it("maintains deterministic section order", async () => {

@@ -7,6 +7,7 @@ import { fileURLToPath } from "node:url";
 const here = dirname(fileURLToPath(import.meta.url));
 const panelSource = readFileSync(join(here, "../public/js/terminal-panel.js"), "utf8");
 const switchSource = readFileSync(join(here, "../public/js/chat-artifacts.js"), "utf8");
+const apiSource = readFileSync(join(here, "../public/js/shared-api.js"), "utf8");
 
 function flush() { return Promise.resolve().then(() => Promise.resolve()); }
 
@@ -36,6 +37,8 @@ describe("terminal side panel", () => {
     (window as unknown as { FitAddon: unknown }).FitAddon = { FitAddon: class { fit() {} } };
     (window as unknown as { ResizeObserver: unknown }).ResizeObserver = class { constructor(cb: () => void) { resizeCallback = cb; } observe() {} disconnect() {} };
     (window as unknown as { laxBrowserTab: unknown }).laxBrowserTab = { onTabShown: vi.fn(), onTabHidden: vi.fn() };
+    (window as unknown as { sessionFolderQuery: unknown }).sessionFolderQuery = new Function(`${apiSource}\nreturn sessionFolderQuery;`)();
+    (window as unknown as { chats?: unknown }).chats = [];
     new Function(panelSource)();
     new Function(`${switchSource}\nwindow.switchSidePanelTab = switchSidePanelTab;`)();
   });
@@ -51,6 +54,21 @@ describe("terminal side panel", () => {
     expect(term.write).toHaveBeenCalledWith("hello\r\n");
     resizeCallback!();
     expect(bridge.resize).toHaveBeenCalledWith(90, 30, "");
+  });
+
+  // A code session opened in a folder has no record on the server until its
+  // first message: its shell opened in the app's own folder (2026-12-22).
+  it("opens a code session's shell in its folder before the session is saved", async () => {
+    const w = window as unknown as {
+      switchSidePanelTab(tab: string): void; activeChat: { id: string } | null; apiJson: ReturnType<typeof vi.fn>; chats: unknown[];
+    };
+    w.apiJson = vi.fn(async () => ({ folder: "C:/work/space-game" }));
+    w.chats = [{ id: "chat-n", mode: "code", projectId: "proj 1" }];
+    w.activeChat = { id: "chat-n" };
+    w.switchSidePanelTab("terminal");
+    await flush(); await flush();
+    expect(w.apiJson).toHaveBeenCalledWith("/api/session-folder?session=chat-n&project=proj%201");
+    expect(bridge.create).toHaveBeenLastCalledWith(90, 30, "chat-n", "C:/work/space-game");
   });
 
   // One shell served every chat (2026-11-22). Each chat now has its own pane

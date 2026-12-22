@@ -18,11 +18,13 @@
 //      chat-dictate.js and chat-voice-mic.js — a duplicate would desync.
 //   2. The voice trio never moves at all: it already lives inside
 //      #composer-overflow-items, and CSS alone reshapes that span from an
-//      inline bar segment into the popover. Only the Plan chip and project
-//      picker are real moves, because their home is #composer-chips.
+//      inline bar segment into the popover. Only the Plan chip and the scope
+//      chips (a chat's project picker, or a code session's folder and branch:
+//      chat-scope-chips.js) are real moves, because their home is
+//      #composer-chips.
 //
 // #composer-chips is rebuilt wholesale by updateStatusBar (chat-status-bar.js)
-// on every tick, which resurrects the Plan chip and project picker back in the
+// on every tick, which resurrects the Plan chip and the scope chips back in the
 // row — so updateStatusBar calls syncComposerOverflow() after each render.
 
 // Fold thresholds in px of #input-area width. Keep in step with the
@@ -34,11 +36,27 @@ var COMPOSER_FOLD_CHIPS = 380;
 // Controls whose home container differs from the popover, so folding them is a
 // real DOM move: [id, home parent id, insert-before anchor id]. Listed in
 // restore order, and folded in the same order, so the popover always reads
-// dictate · mic · voice · Plan · project.
+// dictate · mic · voice · Plan · project, or in a code session
+// … Plan · folder · branch. A control the chat on screen does not have is
+// skipped.
 var COMPOSER_FOLD_MOVES = [
   ['plan-mode-chip', 'composer-chips', 'model-chip'],
   ['project-quick-select', 'composer-chips', 'model-chip'],
+  ['code-folder-chip', 'composer-chips', 'model-chip'],
+  ['code-branch-chip', 'composer-chips', 'model-chip'],
 ];
+
+// The first control listed after `index` that is already in the popover, or
+// null: where a control folding in now goes, so the popover keeps the listed
+// order whichever step folded first (the branch chip folds a step before the
+// Plan chip and the folder that are listed ahead of it).
+function _composerFoldedAfter(index, items) {
+  for (var j = index + 1; j < COMPOSER_FOLD_MOVES.length; j++) {
+    var later = document.getElementById(COMPOSER_FOLD_MOVES[j][0]);
+    if (later && later.parentElement === items) return later;
+  }
+  return null;
+}
 
 // Pure: which control ids belong in the ⋯ popover at this composer width.
 // No DOM access — the contract test evaluates this headlessly.
@@ -49,8 +67,10 @@ function laxComposerFoldPlan(width) {
   var w = parseInt(width, 10);
   if (!isFinite(w) || w <= 0) return [];
   var out = [];
-  if (w <= COMPOSER_FOLD_VOICE) out.push('dictate-btn', 'mic-btn', 'voice-cfg-btn');
-  if (w <= COMPOSER_FOLD_CHIPS) out.push('plan-mode-chip', 'project-quick-select');
+  // A code session's branch chip goes with the voice trio: below that width the
+  // row cannot show a folder and a branch beside the model.
+  if (w <= COMPOSER_FOLD_VOICE) out.push('dictate-btn', 'mic-btn', 'voice-cfg-btn', 'code-branch-chip');
+  if (w <= COMPOSER_FOLD_CHIPS) out.push('plan-mode-chip', 'project-quick-select', 'code-folder-chip');
   return out;
 }
 
@@ -128,7 +148,7 @@ function syncComposerOverflow() {
       // Absent until the first updateStatusBar render (or with no active chat).
       if (!el) continue;
       if (plan.indexOf(id) !== -1) {
-        if (el.parentElement !== items) items.appendChild(el);
+        if (el.parentElement !== items) items.insertBefore(el, _composerFoldedAfter(i, items));
         continue;
       }
       if (el.parentElement !== items || !home) continue;

@@ -1,5 +1,6 @@
 // Where a chat's terminal opens: the folder on the chat's record, asked for by
 // the Terminal tab when it starts that chat's shell.
+import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { tmpdir } from "node:os";
@@ -11,6 +12,11 @@ const workspace = mkdtempSync(join(tmpdir(), "lax-workspace-"));
 vi.mock("../config.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../config.js")>()),
   workspacePath: (...segments: string[]) => join(workspace, ...segments),
+}));
+
+const projects = new Map<string, { workspace?: string }>();
+vi.mock("../agent-store/project-store.js", () => ({
+  ProjectStore: { getInstance: () => ({ get: (id: string) => projects.get(id) ?? null }) },
 }));
 
 const { handleSessionFolderRoute } = await import("./session-folder.js");
@@ -64,6 +70,49 @@ describe("GET /api/session-folder", () => {
 
   it("leaves every other path to the next handler", async () => {
     expect(await ask("/api/sessions/chat-a", {})).toBeNull();
+  });
+});
+
+// 2026-12-22: the composer said "No project" in a code session, and nothing on
+// screen said which folder or branch it worked in.
+describe("GET /api/session-folder/git", () => {
+  const git = (dir: string, ...args: string[]) =>
+    execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.test", "-c", "commit.gpgsign=false", ...args], { cwd: dir, stdio: "pipe" });
+
+  it("is a code session's folder and the branch it is on", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "lax-code-repo-"));
+    git(dir, "init", "-b", "feature/chips");
+    projects.set("p-repo", { workspace: dir });
+    const sessions = { "chat-r": { mode: "code", projectId: "p-repo" } };
+    expect((await ask("/api/session-folder/git?session=chat-r", sessions))?.body).toEqual({ folder: dir, branch: "feature/chips", detached: false });
+    git(dir, "commit", "--allow-empty", "-m", "first");
+    git(dir, "checkout", "--detach");
+    const detached = (await ask("/api/session-folder/git?session=chat-r", sessions))?.body;
+    expect(detached).toMatchObject({ folder: dir, detached: true });
+    expect(String(detached?.branch)).toMatch(/^[0-9a-f]{7}$/);
+  });
+
+  it("has no branch for a folder that is not a repository, and no folder for a chat with none", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "lax-code-plain-"));
+    projects.set("p-plain", { workspace: dir });
+    expect((await ask("/api/session-folder/git?session=chat-p", { "chat-p": { mode: "code", projectId: "p-plain" } }))?.body).toEqual({ folder: dir, branch: null, detached: false });
+    expect((await ask("/api/session-folder/git?session=chat-none", {}))?.body).toEqual({ folder: null, branch: null, detached: false });
+  });
+
+  it("answers for a code session not saved yet from the project it names, and its record wins once it has one", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "lax-code-new-"));
+    const other = mkdtempSync(join(tmpdir(), "lax-code-other-"));
+    projects.set("p-new", { workspace: dir });
+    projects.set("p-other", { workspace: other });
+    expect((await ask("/api/session-folder/git?session=chat-new&project=p-new", {}))?.body).toMatchObject({ folder: dir });
+    expect((await ask("/api/session-folder?session=chat-new&project=p-new", {}))?.body).toEqual({ folder: dir });
+    expect((await ask("/api/session-folder?session=chat-new&project=p-missing", {}))?.body).toEqual({ folder: null });
+    const saved = { "chat-new": { mode: "code", projectId: "p-other" } };
+    expect((await ask("/api/session-folder?session=chat-new&project=p-new", saved))?.body).toEqual({ folder: other });
+  });
+
+  it("changes nothing: a POST is not this route's", async () => {
+    expect(await ask("/api/session-folder/git?session=chat-r", {}, { method: "POST" })).toBeNull();
   });
 });
 

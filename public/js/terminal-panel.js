@@ -94,7 +94,8 @@
   async function folderOf(key) {
     if (!key || typeof apiJson !== 'function') return null;
     try {
-      var data = await apiJson('/api/session-folder?session=' + encodeURIComponent(key));
+      var chat = (typeof chats !== 'undefined' ? chats : []).find(function (c) { return c.id === key; }) || { id: key };
+      var data = await apiJson('/api/session-folder?' + sessionFolderQuery(chat));
       return (data && data.folder) || null;
     } catch (e) {
       return null;

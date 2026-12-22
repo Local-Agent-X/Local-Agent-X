@@ -3,7 +3,7 @@
 # back under the cap, its line goes. Never add a line: move the job that grew into its own module.
 desktop/src/reconcile.ts#runReconcile 130
 desktop/src/splash.ts#buildSplashDataUrl 142
-public/js/chat-status-bar.js#updateStatusBar 114
+public/js/chat-status-bar.js#updateStatusBar 107
 public/js/chat-stream-reducer.js#window._chatStreamReduce 165
 public/js/chat-voice-mic.js#startVoiceMode 139
 public/js/chat-voice-ws-handler.js#handleVoiceWsMessage 158

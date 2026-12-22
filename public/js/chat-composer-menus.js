@@ -36,6 +36,12 @@ function closeVoicePop() {
   if (pop) pop.style.display = 'none';
 }
 
+// The folder and branch chips' menu (chat-scope-chips.js) is a composer
+// popover too. Guarded like the overflow: that file is a separate script.
+function _closeScopeMenuIfPresent() {
+  try { if (typeof closeScopeMenu === 'function') closeScopeMenu(); } catch {}
+}
+
 // The ⋯ overflow popover (chat-composer-overflow.js) anchors to the same corner
 // of the composer as these two, so opening either must dismiss it. Guarded
 // because that file loads after this one and may be absent in a trimmed shell.
@@ -49,6 +55,7 @@ function toggleModelMenu(ev) {
   if (!menu) return;
   if (window._laxModelMenuOpen) { closeModelMenu(); return; }
   closeVoicePop();
+  _closeScopeMenuIfPresent();
   _closeComposerOverflowIfPresent();
   window._laxModelMenuOpen = true;
   document.getElementById('model-chip')?.classList.add('open');
@@ -68,6 +75,7 @@ function toggleVoicePop(ev) {
   if (!pop) return;
   if (pop.style.display !== 'none') { closeVoicePop(); return; }
   closeModelMenu();
+  _closeScopeMenuIfPresent();
   _closeComposerOverflowIfPresent();
   // Rebuild the popover body while it's still closed (updateStatusBar only
   // writes #voice-pop when hidden), so it opens with fresh voice/tier data.
@@ -167,8 +175,12 @@ function _mmHideEffort() {
 // the chip (the CSS default is left:0, which pins it to the composer's far
 // left). Flyouts extend rightward from here into open space.
 function _mmPositionMenu() {
-  const menu = _mmEl();
-  const chip = document.getElementById('model-chip');
+  composerPopAbove(_mmEl(), document.getElementById('model-chip'));
+}
+
+// Any composer popover over the chip that opened it (the model cascade, the
+// folder and branch chips' menu).
+function composerPopAbove(menu, chip) {
   if (!menu || !chip) return;
   const parent = menu.offsetParent || menu.parentElement;
   if (!parent) return;
@@ -229,7 +241,8 @@ function _mmPositionFly(fly, anchorRow, left) {
 }
 
 // Outside click / Escape closes whichever composer popover is open — ALL of
-// them: the model cascade, the voice popover, and the ⋯ overflow. This pair is
+// them: the model cascade, the voice popover, the folder and branch chips'
+// menu, and the ⋯ overflow. This pair is
 // the one dismiss path for the composer; a popover that brings its own document
 // listeners is how the behaviours drift apart (one honours Escape, another
 // doesn't; two of the three close on outside click). The chip and the speaker
@@ -239,11 +252,13 @@ document.addEventListener('click', (e) => {
   if (window._laxModelMenuOpen && !_mmEl()?.contains(e.target)) closeModelMenu();
   const pop = _vpEl();
   if (pop && pop.style.display !== 'none' && !pop.contains(e.target)) closeVoicePop();
+  const scope = document.getElementById('scope-menu');
+  if (scope && scope.style.display !== 'none' && !scope.contains(e.target)) _closeScopeMenuIfPresent();
   const overflow = document.getElementById('composer-overflow');
   if (overflow?.classList.contains('open') && !overflow.contains(e.target)) {
     _closeComposerOverflowIfPresent();
   }
 });
 document.addEventListener('keydown', (e) => {
-  if (e.key === 'Escape') { closeModelMenu(); closeVoicePop(); _closeComposerOverflowIfPresent(); }
+  if (e.key === 'Escape') { closeModelMenu(); closeVoicePop(); _closeScopeMenuIfPresent(); _closeComposerOverflowIfPresent(); }
 });

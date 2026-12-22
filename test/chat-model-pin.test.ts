@@ -10,8 +10,12 @@ import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 
 const here = dirname(fileURLToPath(import.meta.url));
+// The status bar renders the row's scope chips from chat-scope-chips.js, which
+// tells a chat from a code session with sidebar-mode.js's chatModeOf.
 const source = readFileSync(join(here, "../public/js/chat-model-pin.js"), "utf8")
+  + "\n" + readFileSync(join(here, "../public/js/chat-scope-chips.js"), "utf8")
   + "\n" + readFileSync(join(here, "../public/js/chat-status-bar.js"), "utf8");
+const chatModeOf = new Function(`${readFileSync(join(here, "../public/js/sidebar-mode.js"), "utf8")}\nreturn chatModeOf;`)();
 
 type Bar = {
   laxSwitchModel: (provider: string, model: string, effort?: string) => Promise<void>;
@@ -31,9 +35,9 @@ const apiFetch = vi.fn(async (url: string, init?: { body?: string }) => {
 
 function load(): Bar {
   return new Function(
-    "esc", "laxResolveActiveProvider", "laxProviderLabel", "isProvidersComplete", "apiFetch",
+    "esc", "laxResolveActiveProvider", "laxProviderLabel", "isProvidersComplete", "apiFetch", "chatModeOf",
     `${source}\nreturn { laxSwitchModel, loadProviders, laxGetSavedEffort, laxOnSessionModelChanged, laxMakeChatPrivate, updateStatusBar };`,
-  )((s: unknown) => String(s), () => null, (id: string) => id, () => true, apiFetch);
+  )((s: unknown) => String(s), () => null, (id: string) => id, () => true, apiFetch, chatModeOf);
 }
 
 let bar: Bar;

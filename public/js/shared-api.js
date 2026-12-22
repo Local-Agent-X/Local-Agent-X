@@ -28,6 +28,16 @@ async function apiJson(path, opts = {}) {
   return r.json();
 }
 
+/** The query that names a chat to /api/session-folder (src/routes/session-folder.ts).
+ *  A code session opened in a folder has no record on the server until its
+ *  first message, so the folder's project rides along and the answer is
+ *  already about that folder. */
+function sessionFolderQuery(chat) {
+  const id = (chat && chat.id) || '';
+  const project = chat && chat.projectId ? '&project=' + encodeURIComponent(chat.projectId) : '';
+  return 'session=' + encodeURIComponent(id) + project;
+}
+
 async function apiPost(path, body) {
   return apiJson(path, {
     method: 'POST',

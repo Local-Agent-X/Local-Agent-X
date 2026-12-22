@@ -44,6 +44,27 @@ describe("runtimeSection — the prompt tells the truth about the shell and the 
     expect(workingDir).not.toContain(process.cwd());
   });
 
+  // A code session in workspace\apps\Space Game was told its working directory
+  // was the workspace, said so when asked, and named its own folder in full on
+  // every command (2026-12-22).
+  it("a session bound to a folder is told that folder, and the workspace as somewhere else", () => {
+    const folder = `${WS}\\apps\\Space Game`;
+    const s = runtimeSection("win32", "bash", WS, INSTALL, folder);
+    expect(s).toContain(`- Working directory: ${folder} — this session's project folder`);
+    expect(s).toContain("`bash` runs there and every relative path (`src/x.ts`) resolves there.");
+    expect(s).toContain(`- The workspace, where the user's other apps and files are: ${WS}.`);
+    // A relative workspace/ path lands inside the folder there, so the rule
+    // about that prefix is the unbound session's only.
+    expect(s).not.toContain("never prefix a path with `workspace/`");
+    expect(s.split("\n").filter((l) => l.startsWith("- Working directory:"))).toHaveLength(1);
+  });
+
+  it("a session whose folder is the workspace itself, or that has none, reads as before", () => {
+    const plain = runtimeSection("win32", "bash", WS, INSTALL);
+    expect(runtimeSection("win32", "bash", WS, INSTALL, WS)).toBe(plain);
+    expect(runtimeSection("win32", "bash", WS, INSTALL, undefined)).toBe(plain);
+  });
+
   it("names the install outright, since a relocated workspace's parent is not it (session mobile-mvjn9t8k-e2p544)", () => {
     // The agent grepped "<Documents\Local Agent X>\src": the workspace's
     // parent, which holds no source.

@@ -23,6 +23,7 @@ let statusBarJs = "";
 let menusJs = "";
 let css = "";
 let overflowJs = "";
+let scopeJs = "";
 let foldPlan: (width: number) => string[];
 
 beforeAll(() => {
@@ -31,6 +32,7 @@ beforeAll(() => {
   menusJs = readFileSync(join(here, "../public/js/chat-composer-menus.js"), "utf8");
   css = readFileSync(join(here, "../public/css/app.css"), "utf8");
   overflowJs = readFileSync(join(here, "../public/js/chat-composer-overflow.js"), "utf8");
+  scopeJs = readFileSync(join(here, "../public/js/chat-scope-chips.js"), "utf8");
   // The module is a classic browser script with no exports; its DOM wiring is
   // behind `typeof document !== 'undefined'`, so evaluating it here is inert
   // and we get the real function rather than a string match on it.
@@ -61,6 +63,18 @@ describe("composer bar contract", () => {
     expect(statusBarJs).toMatch(/if \(window\._laxModelMenuOpen\) return/);
     // Voice popover body must only be rebuilt while hidden.
     expect(statusBarJs).toMatch(/voicePop\.style\.display === 'none'/);
+  });
+
+  it("renders where the conversation works from the scope chips, loaded on the page", () => {
+    // The status bar asks one function for what sits between Plan and the
+    // model chip; the project picker and its handler live with it.
+    expect(statusBarJs).toContain("${laxScopeChipsHtml(force)}");
+    expect(statusBarJs).not.toContain("project-quick-select");
+    expect(scopeJs).toMatch(/function laxScopeChipsHtml\(force\)/);
+    expect(scopeJs).toMatch(/async function quickSwitchProject\(projectId\)/);
+    expect(html).toMatch(/<script src="\/js\/chat-scope-chips\.js\?v=/);
+    const chipsSpan = html.match(/<span id="composer-chips">[\s\S]*?<\/span>/)?.[0] ?? "";
+    expect(chipsSpan).not.toContain("scope-menu");
   });
 
   it("exposes the switch path and effort catalogue the cascade menu calls", () => {
@@ -114,7 +128,10 @@ describe("composer responsiveness is chat-column scoped", () => {
 
   it("keys every composer/message shrink step to @container, never @media", () => {
     const steps = [...css.matchAll(/@container chat \(max-width:\s*(\d+)px\)/g)].map(m => Number(m[1]));
-    expect(steps).toEqual([720, 560, 460, 380]);
+    // 900 is a code session's own step: its row holds a folder and a branch chip
+    // where a chat's holds one picker, so its model chip gives up the provider
+    // name sooner.
+    expect(steps).toEqual([900, 720, 560, 460, 380]);
 
     // The window-scoped mobile block must not re-declare any of them: two
     // sources of truth for the same rule is how this drifts back apart.
@@ -156,10 +173,13 @@ describe("composer overflow folding", () => {
   it("folds nothing at full width and everything at the narrowest", () => {
     expect(foldPlan(900)).toEqual([]);
     expect(foldPlan(461)).toEqual([]);
-    expect(foldPlan(460)).toEqual(["dictate-btn", "mic-btn", "voice-cfg-btn"]);
-    expect(foldPlan(381)).toEqual(["dictate-btn", "mic-btn", "voice-cfg-btn"]);
+    // A code session's branch chip goes with the voice trio; a chat has no such
+    // chip, and the plan skips what the row does not hold.
+    expect(foldPlan(460)).toEqual(["dictate-btn", "mic-btn", "voice-cfg-btn", "code-branch-chip"]);
+    expect(foldPlan(381)).toEqual(["dictate-btn", "mic-btn", "voice-cfg-btn", "code-branch-chip"]);
+    // A chat has the project picker, a code session the folder chip.
     expect(foldPlan(380)).toEqual([
-      "dictate-btn", "mic-btn", "voice-cfg-btn", "plan-mode-chip", "project-quick-select",
+      "dictate-btn", "mic-btn", "voice-cfg-btn", "code-branch-chip", "plan-mode-chip", "project-quick-select", "code-folder-chip",
     ]);
   });
 
@@ -194,6 +214,8 @@ describe("composer overflow folding", () => {
     const moves = overflowJs.match(/COMPOSER_FOLD_MOVES = \[([\s\S]*?)\];/)?.[1] ?? "";
     expect(moves).toContain("plan-mode-chip");
     expect(moves).toContain("project-quick-select");
+    expect(moves).toContain("code-folder-chip");
+    expect(moves).toContain("code-branch-chip");
     expect(moves).not.toContain("dictate-btn");
   });
 
@@ -207,6 +229,10 @@ describe("composer overflow folding", () => {
     expect(dismiss).toContain("closeModelMenu");
     expect(dismiss).toContain("closeVoicePop");
     expect(dismiss).toContain("_closeComposerOverflowIfPresent");
+    // The folder and branch chips' menu is a fourth, on the same path.
+    expect(dismiss).toContain("_closeScopeMenuIfPresent");
+    expect(scopeJs).not.toMatch(/document\.addEventListener\(\s*['"](click|keydown)['"]/);
+    expect(html).toMatch(/id="scope-menu" class="composer-pop"/);
     expect(menusJs).toMatch(/'Escape'[\s\S]{0,120}_closeComposerOverflowIfPresent/);
     // And the popover box itself is the shared class, not a second copy of it.
     expect(css).not.toMatch(/#composer-overflow-items\{[^}]*box-shadow/);

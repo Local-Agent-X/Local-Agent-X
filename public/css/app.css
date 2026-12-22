@@ -1004,9 +1004,19 @@ button.diff-path:hover{color:var(--accent);text-decoration:underline}
 }
 #composer-overflow.has-folded > #composer-overflow-items > .input-btn:hover::after{color:var(--text)}
 #composer-overflow.has-folded > #composer-overflow-items > #plan-mode-chip,
-#composer-overflow.has-folded > #composer-overflow-items > .status-select{
+#composer-overflow.has-folded > #composer-overflow-items > .status-select,
+#composer-overflow.has-folded > #composer-overflow-items > .scope-chip{
   width:100%;max-width:none;text-align:left
 }
+/* A code session's folder and branch chips (chat-scope-chips.js): the model
+   chip's look, each shrinking to an ellipsis before the row overflows. */
+.scope-chip{display:flex;align-items:center;gap:5px;min-width:0;max-width:180px;overflow:hidden;white-space:nowrap;background:transparent;border:1px solid var(--border);color:var(--muted);font-family:var(--mono);font-size:.62rem;padding:3px 9px;border-radius:5px;cursor:pointer;transition:all .15s;line-height:1.3}
+.scope-chip:hover,.scope-chip.open{border-color:var(--accent);color:var(--text)}
+.scope-chip.none,.scope-chip.none:hover{cursor:default;border-color:var(--border);color:var(--muted);opacity:.75}
+.scope-chip .sc-icon{flex-shrink:0}
+.scope-chip .sc-name{overflow:hidden;text-overflow:ellipsis}
+#scope-menu{left:0}
+.scope-menu-path{color:var(--muted);font-size:.6rem;padding:4px 10px 6px;max-width:340px;overflow-wrap:anywhere;border-bottom:1px solid var(--border);margin-bottom:4px}
 .model-chip{display:flex;align-items:center;gap:5px;max-width:340px;overflow:hidden;white-space:nowrap;background:transparent;border:1px solid var(--border);color:var(--muted);font-family:var(--mono);font-size:.62rem;padding:3px 9px;border-radius:5px;cursor:pointer;transition:all .15s;line-height:1.3}
 .model-chip:hover,.model-chip.open{border-color:var(--accent);color:var(--text)}
 /* Selected provider has no credential on this machine — it isn't in the picker
@@ -1629,9 +1639,17 @@ body.app-ready #desktop-titlebar,body.app-ready #sidebar,body.app-ready #main,bo
    COMPOSER_FOLD_VOICE / COMPOSER_FOLD_CHIPS constants mirror the 460 / 380
    breakpoints below and must move with them. */
 
+/* A code session's row holds two chips where a chat's holds one picker, so its
+   model chip drops the provider name a step sooner. */
+@container chat (max-width: 900px) {
+  #composer-chips:has(.scope-chip) .model-chip .mc-provider,
+  #composer-chips:has(.scope-chip) .model-chip .mc-provider-sep{display:none}
+}
+
 /* Step 1 — the model chip drops the provider name; pickers tighten. */
 @container chat (max-width: 720px) {
   #composer-chips .status-select{max-width:104px}
+  .scope-chip{max-width:130px}
   .model-chip{max-width:210px}
   .model-chip .mc-provider,.model-chip .mc-provider-sep{display:none}
 }
@@ -1641,6 +1659,7 @@ body.app-ready #desktop-titlebar,body.app-ready #sidebar,body.app-ready #main,bo
    column itself is small. */
 @container chat (max-width: 560px) {
   #composer-chips .status-select{max-width:84px}
+  .scope-chip{max-width:100px}
   .model-chip{max-width:150px}
   .model-chip .mc-effort,.model-chip .mc-effort-sep{display:none}
   #stream-indicator{padding:3px 6px}
@@ -1659,9 +1678,11 @@ body.app-ready #desktop-titlebar,body.app-ready #sidebar,body.app-ready #main,bo
   #voice-pop{right:-8px;width:min(280px,92cqw)}
 }
 
-/* Step 3 — the voice trio folds behind ⋯. */
+/* Step 3 — the voice trio folds behind ⋯, and a code session's branch chip
+   with it: the row no longer has room for two scope chips. */
 @container chat (max-width: 460px) {
   #composer-chips .status-select{max-width:72px}
+  .scope-chip{max-width:84px}
   .model-chip{max-width:130px}
 }
 

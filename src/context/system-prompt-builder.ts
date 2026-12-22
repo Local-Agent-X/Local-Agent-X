@@ -23,6 +23,7 @@ import { readAgentRulesSection } from "./agents-md-section.js";
 import { runtimeSection } from "./runtime-section.js";
 import { resolveWindowsShell } from "../tools/shell-env.js";
 import { workspaceRoot } from "../config.js";
+import { sessionWorkRootOf } from "../workspace/paths.js";
 import { platformRoot } from "../platform-root.js";
 import { driveKeepsSection, driveModeSection } from "../drive-mode/index.js";
 const require = createRequire(import.meta.url);
@@ -223,12 +224,15 @@ function addBasePromptParts(builder: SystemPromptBuilder, basePrompt: string, mo
  * win32 while the tool ran Git Bash, and named the SERVER's cwd as the working
  * directory while bash and every file tool anchor at the workspace — the
  * model followed the prompt and every shell path failed (op-outcomes EXP-20).
- * Static (process-lifetime stable) so it caches with the base prompt.
+ * A session bound to a folder is told that folder (its work root, where its
+ * bash and relative paths really start), not the workspace.
+ * Static so it caches with the base prompt: it changes only when the session's
+ * folder does, which is when its project-rules section changes too.
  */
-function runtimeContextSection(): PromptSection {
+function runtimeContextSection(sessionId: string | undefined): PromptSection {
   return {
     id: "runtime-context", label: "Runtime", type: "static", policy: "required", priority: "safety",
-    build: () => runtimeSection(process.platform, process.platform === "win32" ? resolveWindowsShell().kind : null, workspaceRoot(), platformRoot()),
+    build: () => runtimeSection(process.platform, process.platform === "win32" ? resolveWindowsShell().kind : null, workspaceRoot(), platformRoot(), sessionWorkRootOf(sessionId)),
   };
 }
 
@@ -356,7 +360,8 @@ export function createSystemPromptBuilder(opts: {
   integrationsContext?: string;
   /** Memory dir — when set, the project catalog (apps + entities) is injected. */
   memoryDir?: string;
-  /** Freezes the app-manifest section per session (session-prompt-snapshot.ts). */
+  /** Freezes the app-manifest section per session (session-prompt-snapshot.ts),
+   *  and names the session's folder as its working directory. */
   sessionId?: string;
   // Dynamic sections
   contextBlock?: string;
@@ -387,7 +392,7 @@ export function createSystemPromptBuilder(opts: {
 
   addBasePromptParts(builder, opts.basePrompt, opts.mode ?? "chat", opts.agentHolds);
 
-  builder.addSection(runtimeContextSection());
+  builder.addSection(runtimeContextSection(opts.sessionId));
   builder.addSection(machineFactsSection(opts.sessionId, opts.mode ?? "chat"));
   builder.addSection(driveModeSection(opts.sessionId));
 

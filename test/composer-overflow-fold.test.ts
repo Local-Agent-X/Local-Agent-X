@@ -140,6 +140,54 @@ describe("composer fold", () => {
     expect(api.countById("project-quick-select")).toBe(1);
   });
 
+  // A code session's row holds the folder and branch chips where a chat's
+  // holds the project picker (chat-scope-chips.js).
+  it("folds and restores a code session's folder and branch chips the same way", () => {
+    const codeChips =
+      '<button id="plan-mode-chip">Plan</button>' +
+      '<button id="code-folder-chip" class="scope-chip">Space Game</button>' +
+      '<button id="code-branch-chip" class="scope-chip">main</button>' +
+      '<button id="model-chip" class="model-chip">grok-4.5</button>';
+    const chips = document.getElementById("composer-chips")!;
+    chips.innerHTML = codeChips;
+    api.setWidth(360);
+    api.sync();
+    expect(api.ids("composer-chips")).toEqual(["model-chip"]);
+    expect(api.ids("composer-overflow-items")).toEqual([
+      "dictate-btn", "mic-btn", "voice-cfg-btn", "plan-mode-chip", "code-folder-chip", "code-branch-chip",
+    ]);
+    chips.innerHTML = codeChips;   // a status-bar tick while folded
+    api.sync();
+    expect(api.countById("code-folder-chip")).toBe(1);
+    expect(api.countById("code-branch-chip")).toBe(1);
+    api.setWidth(1200);
+    api.sync();
+    expect(api.ids("composer-chips")).toEqual(["plan-mode-chip", "code-folder-chip", "code-branch-chip", "model-chip"]);
+  });
+
+  // The branch chip leaves the row a step before the folder: with the voice
+  // trio, where a chat's project picker is still in the row.
+  it("folds the branch chip first, and keeps the popover's order as the row narrows", () => {
+    const chips = document.getElementById("composer-chips")!;
+    chips.innerHTML =
+      '<button id="plan-mode-chip">Plan</button>' +
+      '<button id="code-folder-chip" class="scope-chip">Space Game</button>' +
+      '<button id="code-branch-chip" class="scope-chip">main</button>' +
+      '<button id="model-chip" class="model-chip">grok-4.5</button>';
+    api.setWidth(420);
+    api.sync();
+    expect(api.ids("composer-chips")).toEqual(["plan-mode-chip", "code-folder-chip", "model-chip"]);
+    expect(api.ids("composer-overflow-items")).toEqual(["dictate-btn", "mic-btn", "voice-cfg-btn", "code-branch-chip"]);
+    api.setWidth(360);
+    api.sync();
+    expect(api.ids("composer-overflow-items")).toEqual([
+      "dictate-btn", "mic-btn", "voice-cfg-btn", "plan-mode-chip", "code-folder-chip", "code-branch-chip",
+    ]);
+    api.setWidth(420);
+    api.sync();
+    expect(api.ids("composer-chips")).toEqual(["plan-mode-chip", "code-folder-chip", "model-chip"]);
+  });
+
   it("wears the shared .composer-pop box only while folded", () => {
     // The popover's surface/elevation/position come from .composer-pop — the
     // same class the model cascade and voice popover carry — so restyling it

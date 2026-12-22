@@ -147,6 +147,7 @@ export class AnthropicAdapter implements Adapter {
       keepCacheWarm: this.opts.keepCacheWarm,
       cacheConversation: this.opts.cacheConversation ?? true,
       systemTailInMessages: this.opts.systemTailInMessages,
+      spokenReply: this.opts.spokenReply,
       // Per-turn, from the loop's own input — the digest row build-input.ts
       // appends is volatile, so the cache breakpoint must land beneath it.
       ephemeralTailMessages: input.ephemeralTailMessages,
@@ -343,6 +344,7 @@ function anthropicTrace(req: AnthropicTransportRequest, r: StreamConsumeResult, 
       systemStablePrefixLen: req.systemStablePrefixLen,
       cacheConversation: req.cacheConversation,
       systemTailInMessages: req.systemTailInMessages,
+      spokenReply: req.spokenReply,
       ephemeralTailMessages: req.ephemeralTailMessages,
     },
   }, {

@@ -345,7 +345,7 @@ export async function* streamViaAPI(options: StreamOptions): AsyncGenerator<Stre
           ...(temperature !== undefined && !adaptive ? { temperature } : {}),
         }
       : adaptive
-        ? { thinking: { type: "adaptive", display: thinkingDisplayFor(resolvedModel) } }
+        ? { thinking: { type: "adaptive", display: thinkingDisplayFor(resolvedModel, options.spokenReply) } }
         : { thinking: { type: "enabled", budget_tokens: 3000 }, temperature: 1 }),
     // Effort is a sibling of `thinking`, not a replacement: adaptive decides
     // WHETHER to think, effort caps HOW MUCH. `low` + adaptive is the

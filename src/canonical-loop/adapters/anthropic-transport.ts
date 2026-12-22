@@ -106,8 +106,7 @@ export function defaultAnthropicTransport(pinned?: { credential: string; source:
           signal: req.signal,
           sessionId: req.sessionId,
           forcedToolName: forced?.name,
-          disableThinking: req.disableThinking,
-          effort: req.effort,
+          ...thinkingFieldsOf(req),
           ...cacheFieldsOf(req),
         });
 
@@ -203,6 +202,13 @@ function cacheFieldsOf(req: AnthropicTransportRequest) {
     cacheFrontierIndex: frontier >= 0 ? frontier : undefined,
     keepCacheWarm: req.keepCacheWarm,
   };
+}
+
+/** How the model thinks on this request and what of its thinking comes back:
+ *  a spoken reply (voice) keeps the notes it writes between tool calls with the
+ *  reasoning, where they are not read aloud (anthropic-client/thinking-display.ts). */
+function thinkingFieldsOf(req: AnthropicTransportRequest) {
+  return { disableThinking: req.disableThinking, effort: req.effort, spokenReply: req.spokenReply };
 }
 
 function toOpenAiMessage(m: AnthropicTransportRequest["messages"][number]): ChatCompletionMessageParam {

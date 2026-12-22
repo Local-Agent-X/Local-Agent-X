@@ -62,6 +62,8 @@ export interface AnthropicTransportRequest {
    *  prompt's per-turn tail goes at the end of the conversation, so the history
    *  before it is read from cache across turns. */
   systemTailInMessages?: boolean;
+  /** See StreamOptions.spokenReply (anthropic-client/types.ts). */
+  spokenReply?: boolean;
   /** Number of trailing `messages` entries that are sent on this turn only and are
    *  therefore NOT byte-stable (a redirect; 0 or 1). The
    *  cacheConversation breakpoint moves below them. Per-TURN — sourced from
@@ -230,6 +232,9 @@ export interface AnthropicAdapterOptions {
    *  prompt's per-turn tail goes at the end of the conversation, so the history
    *  before it is read from cache across turns. */
   systemTailInMessages?: boolean;
+  /** The turn's reply is read aloud (voice), so the model's notes between
+   *  tool calls stay with its reasoning (StreamOptions.spokenReply). */
+  spokenReply?: boolean;
 }
 
 // ── Stream-consume result ────────────────────────────────────────────────

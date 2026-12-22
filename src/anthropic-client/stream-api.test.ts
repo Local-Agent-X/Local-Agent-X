@@ -1,7 +1,6 @@
 import { describe, it, expect, afterEach, vi } from "vitest";
 
 import { streamViaAPI } from "./stream-api.js";
-import { thinkingDisplayFor } from "./thinking-display.js";
 import { resolveVoiceModel } from "../server/voice-model.js";
 import { PROVIDERS } from "../providers/registry.js";
 import type { StreamEvent, StreamOptions } from "./types.js";
@@ -612,12 +611,12 @@ describe("streamViaAPI — short-path effort resolution", () => {
     const cap = stubFetchCapturing(done);
     await collect({
       model: defaultVoiceModel, tools: voiceTools, effort: "low",
-      maxTokens: VOICE_MAX_TOKENS, temperature: VOICE_TEMPERATURE,
+      maxTokens: VOICE_MAX_TOKENS, temperature: VOICE_TEMPERATURE, spokenReply: true,
     });
     const { body } = cap.calls[0];
-    // The display is the model's: updates where it writes its notes to the
-    // user as thinking blocks, summaries elsewhere (thinking-display.test.ts).
-    expect(body.thinking).toEqual({ type: "adaptive", display: thinkingDisplayFor(defaultVoiceModel) });
+    // A spoken reply never asks for the model's notes as text: they would be
+    // read aloud (thinking-display.test.ts).
+    expect(body.thinking).toEqual({ type: "adaptive", display: "summarized" });
     expect(body.output_config).toEqual({ effort: "low" });
     expect(JSON.stringify(body)).not.toContain('"disabled"');
     // The regression that made this chunk ship-blocking: budget_tokens 3000

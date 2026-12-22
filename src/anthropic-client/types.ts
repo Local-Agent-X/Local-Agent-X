@@ -107,6 +107,10 @@ export interface StreamOptions {
    *  withSystemTail). For a caller whose every turn is a new request with a new
    *  tail (voice). Needs a valid systemStablePrefixLen; ignored without one. */
   systemTailInMessages?: boolean;
+  /** The reply's text is read aloud as it streams (a voice turn), so the
+   *  model's notes between tool calls are not asked for as text
+   *  (thinking-display.ts): they stay with the reasoning, unspoken. */
+  spokenReply?: boolean;
   /** How many messages at the END of `messages` are EPHEMERAL — sent on this
    *  turn only, so byte-different next turn even when the conversation is
    *  otherwise unchanged (the canonical loop's redirect row is the one such

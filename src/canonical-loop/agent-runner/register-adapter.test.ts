@@ -88,6 +88,18 @@ describe("registerProviderAdapter", () => {
     expect(mocks.registerAdapterForOp).toHaveBeenCalledWith("op-voice", expect.any(Function));
   });
 
+  // Voice reads the reply's text aloud, so a note for the eye must not become
+  // text on a voice turn (anthropic-client/thinking-display.ts).
+  it("a voice turn's reply is spoken; every other op's is not", async () => {
+    const base = { provider: "anthropic", model: "claude-sonnet-5-5", apiKey: "oauth:test", authSource: "oauth" } as CanonicalAgentOptions;
+    await registerProviderAdapter({ id: "op-voice", type: "voice_turn" } as Op, base, "s");
+    expect(mocks.createProviderAdapterFactory).toHaveBeenLastCalledWith(expect.anything(), expect.objectContaining({ spokenReply: true }));
+    for (const type of ["chat_turn", "agent_spawn"]) {
+      await registerProviderAdapter({ id: "op-typed", type } as Op, base, "s");
+      expect(mocks.createProviderAdapterFactory).toHaveBeenLastCalledWith(expect.anything(), expect.objectContaining({ spokenReply: false }));
+    }
+  });
+
   it("a delegated agent must call a tool first; a chat turn that says so may just answer", async () => {
     const base = { provider: "anthropic", model: "claude-opus-4-8", apiKey: "oauth:test", authSource: "oauth" };
     await registerProviderAdapter({ id: "op-agent" } as Op, base as CanonicalAgentOptions, "s");

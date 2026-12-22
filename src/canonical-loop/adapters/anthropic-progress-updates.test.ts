@@ -39,6 +39,24 @@ async function turn(adapter: AnthropicAdapter, messages: CanonicalMessage[]) {
   return { reports, shown, row: fin?.kind === "message_finalized" ? fin.message : undefined };
 }
 
+describe("a turn whose reply is read aloud", () => {
+  it("tells the transport so, which then leaves the notes with the reasoning", async () => {
+    const seen: AnthropicTransportRequest[] = [];
+    const reasoned: Ev[] = [{ type: "thinking", delta: NOTE }, { type: "text", delta: "Done." }, { type: "done", stopReason: "end_turn", thinkingBlocks: [noteBlock] }];
+    const { shown, reports } = await turn(new AnthropicAdapter({ model: MODEL, spokenReply: true, transport: transport([() => reasoned], seen) }), [user]);
+    expect(seen[0].spokenReply).toBe(true);
+    // What voice speaks is the stream's text: the note is not in it.
+    expect(shown).toBe("Done.");
+    expect(reports.filter((r) => r.kind === "reasoning_chunk")).toEqual([{ kind: "reasoning_chunk", delta: NOTE }]);
+  });
+
+  it("a typed turn does not ask for that", async () => {
+    const seen: AnthropicTransportRequest[] = [];
+    await turn(new AnthropicAdapter({ model: MODEL, transport: transport([() => [{ type: "text", delta: "Hi." }, { type: "done", stopReason: "end_turn" }]], seen) }), [user]);
+    expect(seen[0].spokenReply).toBeUndefined();
+  });
+});
+
 describe("a progress update is words for the user", () => {
   const step: Ev[] = [{ type: "thinking", delta: "" }, { type: "progress_update", delta: NOTE }, call, done([reasoning, noteBlock])];
 

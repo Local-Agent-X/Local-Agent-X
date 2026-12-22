@@ -1,6 +1,7 @@
 import type { CredentialResolution } from "../../auth/resolve.js";
 import { resolveCredential } from "../../auth/resolve.js";
 import { getRuntimeConfig } from "../../config.js";
+import { OP_TYPE } from "../../ops/op-types.js";
 import type { Op } from "../../ops/types.js";
 import { registerAdapterForOp } from "../runtime.js";
 import {
@@ -94,6 +95,9 @@ export async function registerProviderAdapter(
     systemStablePrefixLen: options.systemStablePrefixLen,
     cacheConversation: options.cacheConversation,
     systemTailInMessages: options.systemTailInMessages,
+    // A voice turn reads its reply aloud, so the model's notes between tool
+    // calls are not asked for as text (anthropic-client/thinking-display.ts).
+    spokenReply: op.type === OP_TYPE.voiceTurn,
     reasoningEffort: options.reasoningEffort,
     forcedToolChoice: options.forcedToolChoice,
     requireToolOnFirstTurn: options.requireToolOnFirstTurn !== false,

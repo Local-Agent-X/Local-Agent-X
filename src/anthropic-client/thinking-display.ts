@@ -20,6 +20,12 @@
  * The cost: on these models the reasoning summary is no longer returned, so
  * the chat's Thinking block has nothing to show for them. Thinking runs and is
  * billed the same under either value.
+ *
+ * A spoken reply (a voice turn) asks for `"summarized"` on every model. Voice
+ * reads the reply's text aloud as it streams, so a note turned into text would
+ * be read out between the tool calls: "the server is up, opening the page".
+ * Left as a thinking block it stays with the reasoning, which voice never
+ * speaks, as it did before the notes were asked for.
  */
 import { anthropicWritesProgressUpdates } from "../anthropic-models.js";
 
@@ -34,8 +40,8 @@ export type ThinkingDisplay = "updates" | "summarized";
 
 let refused = false;
 
-export function thinkingDisplayFor(model: string): ThinkingDisplay {
-  return !refused && anthropicWritesProgressUpdates(model) ? "updates" : "summarized";
+export function thinkingDisplayFor(model: string, spokenReply = false): ThinkingDisplay {
+  return !spokenReply && !refused && anthropicWritesProgressUpdates(model) ? "updates" : "summarized";
 }
 
 /**

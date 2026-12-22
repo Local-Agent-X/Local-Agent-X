@@ -60,6 +60,23 @@ describe("which display a model is asked for", () => {
   );
 });
 
+// Voice reads the reply's text aloud as it streams. A note turned into text
+// would be read out between the tool calls, so a spoken reply leaves it where
+// it was before: in the thinking, which voice never speaks.
+describe("a request whose reply is read aloud", () => {
+  it("asks for summaries with no beta on a model that writes progress updates, and the note stays reasoning", async () => {
+    expect(thinkingDisplayFor("claude-sonnet-5-5", true)).toBe("summarized");
+    const sent = stubReplies({ status: 200, body: WITH_UPDATE });
+    const events: StreamEvent[] = [];
+    for await (const ev of streamViaAPI({ token: "direct-oauth:tok", model: "claude-sonnet-5-5", spokenReply: true, messages: [{ role: "user", content: "hi" }], systemPrompt: "test" })) events.push(ev);
+    expect(sent[0].thinking).toEqual({ type: "adaptive", display: "summarized" });
+    expect(sent[0].beta).not.toContain(PROGRESS_UPDATES_BETA);
+    expect(events.some((e) => e.type === "progress_update")).toBe(false);
+    expect(events.filter((e) => e.type === "thinking" && e.delta)).toEqual([{ type: "thinking", delta: NOTE }]);
+    expect(events.filter((e) => e.type === "text")).toEqual([]);
+  });
+});
+
 describe("a request for a model that writes progress updates", () => {
   it("asks for them with the beta on an API key, and reports the note apart from the reasoning", async () => {
     const sent = stubReplies({ status: 200, body: WITH_UPDATE });

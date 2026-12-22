@@ -54,6 +54,10 @@ interface ProviderAdapterOptions extends ProviderRuntimeOptions {
   systemStablePrefixLen?: number;
   cacheConversation?: boolean;
   systemTailInMessages?: boolean;
+  /** The reply is read aloud (voice). Claude's notes between tool calls then
+   *  stay with its reasoning (AnthropicAdapterOptions.spokenReply); the other
+   *  runtimes have no such notes, their words to the user are reply text. */
+  spokenReply?: boolean;
   /** The user's reasoning setting, as a typed chat turn sends it (the short
    *  path above still wins). Absent, the saved setting is read. */
   reasoningEffort?: ReasoningEffort;
@@ -198,6 +202,7 @@ export async function createProviderAdapterFactory(
       systemStablePrefixLen: options.systemStablePrefixLen,
       cacheConversation: options.cacheConversation,
       systemTailInMessages: options.systemTailInMessages,
+      spokenReply: options.spokenReply,
       forcedToolChoice: options.forcedToolChoice,
       transport,
     });

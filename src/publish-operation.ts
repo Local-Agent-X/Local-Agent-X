@@ -95,7 +95,30 @@ export function publishOperations(toolName: string, args: Record<string, unknown
   if (!command) return [];
   // process_start / process_restart run the command with extra variables.
   const toolEnv = args.env && typeof args.env === "object" && !Array.isArray(args.env) ? Object.keys(args.env) : [];
-  return shellPublishes(tool, command, baseCwd(args), toolEnv);
+  return shellOperations(tool, command, baseCwd(args), toolEnv).publishes;
+}
+
+/** A `git commit` a call would make, and where. Not a publish: nothing leaves
+ *  the machine. The commit review (tool-execution/commit-review-gate.ts) reads
+ *  what it could contain before it is made. */
+export interface CommitOperation {
+  label: string;
+  /** The tool call that runs it. */
+  tool: string;
+  /** The full command line. */
+  command: string;
+  /** Absolute directory the commit runs in. */
+  cwd: string;
+  /** The directory could not be worked out statically (`cd $DIR`). */
+  cwdUncertain?: boolean;
+}
+
+/** Every `git commit` this call would make, in command order: the same walk
+ *  of command positions that finds a publish. A dry run commits nothing. */
+export function commitOperations(toolName: string, args: Record<string, unknown>): CommitOperation[] {
+  const tool = toolName.toLowerCase();
+  const command = shellCommandOf(tool, args);
+  return command ? shellOperations(tool, command, baseCwd(args), []).commits : [];
 }
 
 /** Where the tool starts the command: the stamped worktree/session root
@@ -154,8 +177,9 @@ function envStatement(words: string[], at: number, cmdAt: number, bin: string): 
   return ps && (ps[2] || /^\+?=/.test(words[cmdAt + 1] ?? "")) ? [ps[1]] : null;
 }
 
-function shellPublishes(tool: string, command: string, start: string, toolEnv: string[]): PublishOperation[] {
+function shellOperations(tool: string, command: string, start: string, toolEnv: string[]): { publishes: PublishOperation[]; commits: CommitOperation[] } {
   const found: PublishOperation[] = [];
+  const commits: CommitOperation[] = [];
   // The directory and the variables set so far, per nesting depth: a nested
   // shell body starts with its parent's, and a `cd` or `export` inside it does
   // not leak back out.
@@ -192,6 +216,10 @@ function shellPublishes(tool: string, command: string, start: string, toolEnv: s
         earlier.onlyCommit = (earlier.onlyCommit ?? true) && change.command === "git commit";
       }
       if (change?.files) earlier.files ??= change.command;
+      if (change?.command === "git commit" && !pos.words.slice(cmdAt).includes("--dry-run")) {
+        const dir = change.dirArg === undefined ? here.dir : resolveDir(here.dir, change.dirArg);
+        commits.push({ label: "git commit", tool, command, cwd: dir ?? here.dir, ...(here.uncertain || dir === null ? { cwdUncertain: true } : {}) });
+      }
       continue;
     }
     const changedBefore = match.kind === "git-push" || match.kind === "release" ? earlier.commits : earlier.files;
@@ -213,5 +241,5 @@ function shellPublishes(tool: string, command: string, start: string, toolEnv: s
       ...(match.uploads ? { uploads: match.uploads } : {}),
     });
   }
-  return found;
+  return { publishes: found, commits };
 }

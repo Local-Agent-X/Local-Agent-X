@@ -13,18 +13,18 @@ code lines (comments and blank lines are free; tiers, not raw counts, so trivial
 *Oversized*: non-test files over 350 code lines and functions (`file#function`) over 100 of
 their own — the source-hygiene caps; each is held at its size in `.code-size-ratchet`.
 
-**Totals:** 86 top-level dirs · 86 live · 0 with no live importer · 2643 non-test source files · 49 oversized · 315 nearing the size cap.
+**Totals:** 86 top-level dirs · 86 live · 0 with no live importer · 2644 non-test source files · 49 oversized · 315 nearing the size cap.
 
 ## Live directories (by how wired-in they are)
 
 | Directory | Importers | Files | Size | Oversized |
 |---|--:|--:|:--:|--:|
-| `src/ops/` | 245 | 37 | XL | 1 |
+| `src/ops/` | 246 | 37 | XL | 1 |
 | `src/security/` | 210 | 72 | XL | 2 |
-| `src/tools/` | 203 | 312 | XL | 5 |
+| `src/tools/` | 205 | 312 | XL | 5 |
 | `src/session/` | 178 | 22 | L |  |
-| `src/tool-execution/` | 149 | 101 | XL | 2 |
-| `src/canonical-loop/` | 112 | 343 | XL | 6 |
+| `src/tool-execution/` | 149 | 102 | XL | 2 |
+| `src/canonical-loop/` | 113 | 343 | XL | 6 |
 | `src/workspace/` | 112 | 4 | M |  |
 | `src/util/` | 103 | 5 | S |  |
 | `src/providers/` | 100 | 32 | L | 1 |
@@ -78,9 +78,9 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/android/` | 9 | 8 | M |  |
 | `src/bridge-voice/` | 9 | 6 | M |  |
 | `src/conversation/` | 9 | 5 | M |  |
+| `src/publish-review/` | 9 | 10 | M |  |
 | `src/screen-stream/` | 9 | 14 | L |  |
 | `src/autopilot/` | 8 | 14 | L | 1 |
-| `src/publish-review/` | 8 | 10 | M |  |
 | `src/telegram-bridge/` | 8 | 6 | M |  |
 | `src/holdout/` | 7 | 3 | S |  |
 | `src/rooms/` | 7 | 4 | M |  |
@@ -192,7 +192,7 @@ Loose files at the root of `src/` (entry + cross-cutting surfaces).
 | `src/prompt-capture.ts` | S |
 | `src/prompt-telemetry.ts` | S |
 | `src/provider-error.ts` | S |
-| `src/publish-operation-table.ts` | S |
+| `src/publish-operation-table.ts` | M |
 | `src/publish-operation.ts` | S |
 | `src/qualification-boot.ts` | S |
 | `src/rate-limit-line.ts` | S |

@@ -30,7 +30,7 @@
  * its reason. It is never silently passed.
  */
 import { createHash } from "node:crypto";
-import type { PublishOperation } from "../publish-operation.js";
+import type { CommitOperation, PublishOperation } from "../publish-operation.js";
 import type { ChangeSet, ChangeSetPart, RefUpdate } from "./change-set-types.js";
 import { pushDryRun } from "./push-dry-run.js";
 import {
@@ -59,6 +59,47 @@ export async function computeChangeSet(ops: PublishOperation[]): Promise<ChangeS
     ...unknown.map((u) => `unknown|${u.label}|${u.cwd}|${u.reason}`),
   ].join("\n--\n");
   return { parts, unknown, fingerprint: createHash("sha256").update(identity).digest("hex") };
+}
+
+/**
+ * The change set of a commit that is not made yet: every uncommitted and
+ * untracked change against HEAD, which is everything the commit could contain
+ * (a superset when only some files are staged). Reviewed before the commit
+ * for a model whose profile asks for it (tool-execution/commit-review-gate.ts).
+ * A commit whose repository cannot be read is UNKNOWN, as a publish is.
+ */
+export async function computeCommitChangeSet(ops: readonly CommitOperation[]): Promise<ChangeSet> {
+  const parts: ChangeSetPart[] = [];
+  const unknown: ChangeSet["unknown"] = [];
+  const seen = new Set<string>();
+  for (const op of ops) {
+    if (seen.has(op.cwd)) continue;
+    seen.add(op.cwd);
+    const result = await commitPart(op);
+    if ("reason" in result) unknown.push({ label: op.label, cwd: op.cwd, reason: result.reason });
+    else parts.push({ ...result, command: op.command });
+  }
+  const identity = [...parts.map((p) => p.identity), ...unknown.map((u) => `unknown|${u.label}|${u.cwd}|${u.reason}`)].join("\n--\n");
+  return { parts, unknown, fingerprint: createHash("sha256").update(identity).digest("hex") };
+}
+
+async function commitPart(op: CommitOperation): Promise<PartResult> {
+  if (op.cwdUncertain) return { reason: "the command changes directory through a variable, so which repository it commits in is only known at run time" };
+  const repo = await repoRootOf(op.cwd);
+  if ("reason" in repo) return repo;
+  const head = await commitOf(repo.root, "HEAD");
+  const diff = await diffBetween(repo.root, head ?? await emptyTree(repo.root));
+  const untracked = await untrackedFiles(repo.root);
+  return {
+    kind: "commit", label: op.label, repoRoot: repo.root,
+    baseLabel: head ? "HEAD (the last commit)" : "nothing: the repository has no commit yet",
+    commits: [], commitsTruncated: false,
+    files: [...diff.files, ...untracked.files],
+    fileDiffs: [...diff.fileDiffs, ...untracked.fileDiffs],
+    diffTruncated: diff.truncated,
+    includesWorkingTree: true,
+    identity: `commit|${repo.root}|${head ?? "unborn"}|${diff.sha256}|${untracked.identity}`,
+  };
 }
 
 async function partFor(op: PublishOperation): Promise<PartResult> {

@@ -76,3 +76,25 @@ describe("summarizeChangeSet", () => {
     expect(summarizeChangeSet(cs([part()]))).toBe("1 commit, 2 files — git push origin feature from /repo");
   });
 });
+
+describe("buildPublishReviewBrief — a commit reviewed before it is made", () => {
+  const commitPart = part({ kind: "commit", label: "git commit", command: "git add -A && git commit -m x", refs: undefined, commits: [], baseLabel: "HEAD (the last commit)", includesWorkingTree: true });
+
+  it("says it is a commit that is not made yet, and lists no commits", () => {
+    const brief = buildPublishReviewBrief(cs([commitPart]));
+    expect(brief).toContain("Commit 1: git commit (not made yet; what it records ships with the next push or deploy)");
+    expect(brief).toContain("Everything the commit could contain is below");
+    expect(brief).toContain("Compared against: HEAD (the last commit)");
+    expect(brief).not.toContain("Publish 1:");
+    expect(brief).not.toContain("Commits (");
+    expect(brief).not.toContain("The working tree ships");
+    expect(brief).toContain("Changed files (2):");
+    expect(brief).toContain("Line 1: VERDICT: RED | AMBER | GREEN");
+  });
+
+  it("leaves a publish's brief as it was", () => {
+    const brief = buildPublishReviewBrief(cs([part()]));
+    expect(brief).toContain("Publish 1: git push origin feature");
+    expect(brief).toContain("Commits (1, oldest first):");
+  });
+});

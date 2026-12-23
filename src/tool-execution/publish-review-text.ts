@@ -139,6 +139,22 @@ export function redFixText(op: PublishOperation, review: PublishReview, round: n
   ].join("\n") + unknownTail(review);
 }
 
+/** What the model reads when the review of a commit holds it
+ *  (commit-review-gate.ts): what was found, and that the next commit runs. */
+export function commitHoldText(review: PublishReview): string {
+  return [
+    `NOT RUN YET: a reviewer read this commit before it was made and found problems (${reviewHeadline(review)}).`,
+    ...review.findings.map(findingLine),
+    "Fix the findings that are real, then commit again: that commit runs without another review. " +
+      "For a finding you have checked and found wrong, change nothing and say why in your reply. Tell the user what the review found.",
+  ].join("\n");
+}
+
+/** The note on a commit that ran after its review held nothing back. */
+export function commitReviewNote(review: PublishReview): string {
+  return [`[commit review: ${reviewHeadline(review)}]`, ...review.findings.map(findingLine)].join("\n");
+}
+
 /** The word on the override button: what the user is overriding — a red
  *  finding ("Push anyway") or the absence of a review ("Push unreviewed"). */
 export function overrideLabel(op: PublishOperation, review: PublishReview): string {

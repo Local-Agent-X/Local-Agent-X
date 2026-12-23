@@ -77,6 +77,10 @@ export interface ToolCallContext {
    * the pre-publish review, noted onto the tool result after it runs. */
   publishReview?: import("../canonical-loop/public/publish-review.js").PublishReview;
 
+  /** Set by the commit review (commit-review-gate.ts) when the commit runs
+   *  after a review that held nothing back: its note, put on the result. */
+  commitReviewNote?: string;
+
   /** Set by the rollback-capture phase when the call names files it may
    *  change: their bytes from before, put on record after the call for what it
    *  did change, for the chat's Undo (capture-rollback.ts). */

@@ -238,4 +238,19 @@ describe("harness guard switches", () => {
   it("an empty model id keeps the guard on, as before the switch existed", () => {
     expect(harnessGuardOn("", "stepListSeed")).toBe(true);
   });
+
+  it("the commit review follows the tier: off on strong models, on below them", () => {
+    expect(harnessGuardOn("claude-opus-5-6", "commitReview")).toBe(false);
+    expect(harnessGuardOn("gpt-6.2-sol", "commitReview")).toBe(false);
+    expect(harnessGuardOn("grok-4.7", "commitReview")).toBe(false);
+    expect(harnessGuardOn("muse-glimmer-1.5:30b", "commitReview")).toBe(true);
+    expect(harnessGuardOn("qwen3:8b", "commitReview")).toBe(true);
+  });
+
+  it("a user profile can switch the commit review either way", () => {
+    writeUserProfile("qwen3:8b", { guards: { commitReview: false } });
+    writeUserProfile("claude-opus-5-5", { guards: { commitReview: true } });
+    expect(harnessGuardOn("qwen3:8b", "commitReview")).toBe(false);
+    expect(harnessGuardOn("claude-opus-5-5", "commitReview")).toBe(true);
+  });
 });

@@ -17,7 +17,7 @@ vi.mock("./push-transport-guard.js", async (importOriginal) => ({
   refusePushTransport: async () => null,
 }));
 
-import { computeChangeSet } from "./change-set.js";
+import { computeChangeSet, computeCommitChangeSet } from "./change-set.js";
 import { changeSetIsEmpty } from "./change-set-types.js";
 import { publishOperations, type PublishOperation } from "../publish-operation.js";
 
@@ -306,5 +306,48 @@ describe("computeChangeSet — releases", () => {
   it("gh pr merge <number> is unknown — its diff is not local", async () => {
     const cs = await computeChangeSet([{ kind: "release", label: "gh pr merge", tool: "bash", cwd: work, explicitTarget: "42" }]);
     expect(cs.unknown[0].reason).toMatch(/pull request/);
+  });
+});
+
+describe("computeCommitChangeSet — a commit that is not made yet", () => {
+  const commitOp = (cwd = work) => ({ label: "git commit", tool: "bash", command: "git commit -m x", cwd });
+
+  it("is every uncommitted and untracked change against HEAD, and nothing already committed", async () => {
+    commit("old.ts", "export const old = 1;\n", "an earlier commit, not pushed");
+    writeFileSync(join(work, "README.md"), "# app\nwith a policy\n");
+    writeFileSync(join(work, "vercel.json"), "{ \"headers\": [] }\n");
+    git(work, "add", "README.md");
+    const cs = await computeCommitChangeSet([commitOp()]);
+    expect(cs.unknown).toEqual([]);
+    const [part] = cs.parts;
+    expect(part).toMatchObject({ kind: "commit", label: "git commit", command: "git commit -m x", commits: [], includesWorkingTree: true, baseLabel: "HEAD (the last commit)" });
+    expect(part.files.map((f) => f.path).sort()).toEqual(["README.md", "vercel.json"]);
+    expect(part.fileDiffs.find((d) => d.path === "README.md")?.text).toContain("+with a policy");
+    expect(changeSetIsEmpty(cs)).toBe(false);
+  });
+
+  it("is empty when there is nothing to commit", async () => {
+    expect(changeSetIsEmpty(await computeCommitChangeSet([commitOp()]))).toBe(true);
+  });
+
+  it("a different change is a different fingerprint; the same change is the same one", async () => {
+    writeFileSync(join(work, "a.ts"), "export const a = 1;\n");
+    const first = await computeCommitChangeSet([commitOp()]);
+    expect((await computeCommitChangeSet([commitOp()])).fingerprint).toBe(first.fingerprint);
+    writeFileSync(join(work, "a.ts"), "export const a = 2;\n");
+    expect((await computeCommitChangeSet([commitOp()])).fingerprint).not.toBe(first.fingerprint);
+  });
+
+  it("reads a repository once however many commits the call makes in it", async () => {
+    writeFileSync(join(work, "a.ts"), "export const a = 1;\n");
+    expect((await computeCommitChangeSet([commitOp(), commitOp()])).parts).toHaveLength(1);
+  });
+
+  it("is unknown outside a repository or when the directory is only known at run time", async () => {
+    const outside = await computeCommitChangeSet([commitOp(root)]);
+    expect(outside.parts).toEqual([]);
+    expect(outside.unknown).toHaveLength(1);
+    const runtime = await computeCommitChangeSet([{ ...commitOp(), cwdUncertain: true }]);
+    expect(runtime.unknown[0].reason).toMatch(/only known at run time/);
   });
 });

@@ -131,8 +131,10 @@ export const ModelProfileSchema = z.object({
    *  absent entry takes the tier default (model-tiers.ts harnessGuardOn); a
    *  declared one records what was measured for this model.
    *  stepListSeed: the turn-0 "lay out a step list" nudge on worker lanes
-   *  (canonical-loop/middlewares/open-steps.ts). */
-  guards: z.object({ stepListSeed: z.boolean().optional() }).strict().optional(),
+   *  (canonical-loop/middlewares/open-steps.ts).
+   *  commitReview: a fresh-context review of a chat's own commit before it is
+   *  made (tool-execution/commit-review-gate.ts). */
+  guards: z.object({ stepListSeed: z.boolean().optional(), commitReview: z.boolean().optional() }).strict().optional(),
   notes: z.string().optional(),
 }).strict();
 

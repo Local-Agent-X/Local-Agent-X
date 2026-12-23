@@ -14,6 +14,7 @@ import { resolvePhase } from "./resolve-tool.js";
 import { enforcePolicyPhase } from "./enforce-policy.js";
 import { dedupCheckPhase, dedupRecordPhase } from "./dedup-check.js";
 import { requireApprovalPhase } from "./require-approval.js";
+import { attachCommitReviewNote, commitReviewPhase } from "./commit-review-gate.js";
 import { announceNoticedDeletes, preauthorizeUnnamedDeletes } from "./unnamed-delete-preauth.js";
 import { captureRollbackPhase, recordFileChanges } from "./capture-rollback.js";
 import { emitTraceStartPhase, emitTraceCompletePhase } from "./emit-trace.js";
@@ -109,12 +110,14 @@ async function executeSingleTool(
       await auditPhase(ctx);
       return ctx.msgs;
     }
+    if ((await commitReviewPhase(ctx)).kind === "halt") return ctx.msgs;
     if ((await requireApprovalPhase(ctx)).kind === "halt") return ctx.msgs;
     await captureRollbackPhase(ctx);
     await emitTraceStartPhase(ctx);
     await runSandboxedPhase(ctx);
     recordFileChanges(ctx);
     attachPublishReviewNote(ctx);
+    attachCommitReviewNote(ctx);
     announcePublishReview(ctx);
     rememberPublishFollowUps(ctx);
     await emitTraceCompletePhase(ctx);

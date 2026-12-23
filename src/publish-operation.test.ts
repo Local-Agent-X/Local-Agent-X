@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { join, resolve } from "node:path";
-import { publishOperation, publishOperations } from "./publish-operation.js";
+import { commitOperations, publishOperation, publishOperations } from "./publish-operation.js";
 import { TOOLS, publishFactOf, toolsWhere } from "./tool-registry.js";
 
 const BASE = resolve("/work/repo");
@@ -243,5 +243,37 @@ describe("registered tools with publish-shaped names are classified on purpose",
   it("a row's publish kind makes every call of it a publish", () => {
     expect(publishOperation("issue_release", {})).toBeNull();
     expect(toolsWhere((row) => row.publish !== undefined && "kind" in row.publish)).toEqual([]);
+  });
+});
+
+describe("commitOperations — the commits a call would make, and where", () => {
+  const commits = (command: string) => commitOperations("bash", { command, _cwd: BASE }).map((o) => o.cwd);
+
+  it("finds a commit at any command position, in the directory it runs in", () => {
+    expect(commits("git commit -m x")).toEqual([BASE]);
+    expect(commits("cd site && git add -A && git commit -m 'headers'")).toEqual([join(BASE, "site")]);
+    expect(commits("git -C packages/api commit -am x")).toEqual([join(BASE, "packages", "api")]);
+    expect(commits("bash -c \"cd a && git commit -m x\"")).toEqual([join(BASE, "a")]);
+    expect(commits("git commit -m one; cd ../other; git commit --amend --no-edit")).toEqual([BASE, resolve(BASE, "..", "other")]);
+  });
+
+  it("carries the command and says when the directory is only known at run time", () => {
+    const [op] = commitOperations("bash", { command: "cd $DIR && git commit -m x", _cwd: BASE });
+    expect(op).toMatchObject({ label: "git commit", tool: "bash", command: "cd $DIR && git commit -m x", cwdUncertain: true });
+  });
+
+  it.each([
+    "git status", "git commit --dry-run -m x", "git commit --help", "echo git commit", "git log --grep=commit",
+    "git add -A", "git push", "git config commit.gpgsign false",
+  ])("finds none in %s", (command) => {
+    expect(commits(command)).toEqual([]);
+  });
+
+  it("a call that is not a shell command makes none", () => {
+    expect(commitOperations("write", { path: "a.txt", content: "git commit -m x" })).toEqual([]);
+  });
+
+  it("leaves what a publish reads unchanged: a commit before a push is still named", () => {
+    expect(publishOperations("bash", { command: "git commit -am x && git push", _cwd: BASE })[0]).toMatchObject({ kind: "git-push", repoChangedBefore: "git commit" });
   });
 });

@@ -31,9 +31,10 @@ export interface FileDiff {
   text: string;
 }
 
-/** One publishing command's slice of what ships. */
+/** One publishing command's slice of what ships, or one commit's slice of
+ *  what it would record (`commit`, reviewed before it is made). */
 export interface ChangeSetPart {
-  kind: PublishKind;
+  kind: PublishKind | "commit";
   /** The command, e.g. `git push origin main`. */
   label: string;
   /** The whole command line it came from (shell tools), flags included: the

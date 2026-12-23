@@ -162,7 +162,13 @@ function matchGit(words: string[], at: number): PublishMatch | null {
  * Only reads, staging and the listing forms change neither. Every other
  * subcommand, an alias included, is taken to change both.
  */
-export interface GitRepoChange { command: string; commits: boolean; files: boolean }
+export interface GitRepoChange {
+  command: string;
+  commits: boolean;
+  files: boolean;
+  /** The directory `-C` names, when the command gives one. */
+  dirArg?: string;
+}
 
 const GIT_CHANGES_NOTHING = new Set([
   "status", "diff", "log", "show", "shortlog", "whatchanged", "rev-parse", "rev-list", "describe", "name-rev",
@@ -205,13 +211,14 @@ function gitReadsOnly(sub: string, args: string[]): boolean {
 export function gitRepoChange(words: string[], at: number): GitRepoChange | null {
   const bin = normalizeBin(words[at]?.replace(/^.*[\\/]/, "").toLowerCase().replace(/\.exe$/, "") ?? "");
   if (bin !== "git") return null;
-  const { sub: i } = gitInvocation(words, at);
+  const { sub: i, dirArg } = gitInvocation(words, at);
   const sub = words[i];
   if (sub === undefined || GIT_CHANGES_NOTHING.has(sub) || isHelp(words, i + 1) || gitReadsOnly(sub, words.slice(i + 1))) return null;
   return {
     command: `git ${sub}`,
     commits: !GIT_CHANGES_FILES.has(sub),
     files: !GIT_CHANGES_COMMITS.has(sub),
+    ...(dirArg === undefined ? {} : { dirArg }),
   };
 }
 

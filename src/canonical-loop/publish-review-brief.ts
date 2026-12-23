@@ -55,11 +55,15 @@ VERDICT is RED if any finding is red, else AMBER if any is amber, else GREEN. GR
 No headings, no markdown, no prose, no summary — any other line makes the whole review unusable.`;
 
 function renderPart(part: ChangeSetPart, index: number): string {
-  const lines = [`Publish ${index + 1}: ${part.label}`];
+  // A commit is reviewed before it is made (tool-execution/commit-review-gate.ts):
+  // nothing leaves the machine yet, and what it records ships with the next publish.
+  const commit = part.kind === "commit";
+  const lines = [commit ? `Commit ${index + 1}: ${part.label} (not made yet; what it records ships with the next push or deploy)` : `Publish ${index + 1}: ${part.label}`];
   // The label drops flags; the reviewer judges the target (`-P live`) from the command as run.
   if (part.command) lines.push(`Command as run: ${part.command}`);
   lines.push(`Repository root: ${part.repoRoot}`, `Compared against: ${part.baseLabel}`);
-  if (part.includesWorkingTree) lines.push("The working tree ships: uncommitted and untracked (??) files below are part of it.");
+  if (commit) lines.push("Everything the commit could contain is below: every uncommitted and untracked (??) file.");
+  else if (part.includesWorkingTree) lines.push("The working tree ships: uncommitted and untracked (??) files below are part of it.");
   if (part.refs?.length) {
     lines.push("Refs this push would update:");
     for (const r of part.refs) {
@@ -68,10 +72,10 @@ function renderPart(part: ChangeSetPart, index: number): string {
     }
   }
   const commits = part.commits.slice(-MAX_LISTED_COMMITS);
-  lines.push(`Commits (${part.commits.length}${part.commitsTruncated ? "+" : ""}, oldest first):`);
+  if (!commit) lines.push(`Commits (${part.commits.length}${part.commitsTruncated ? "+" : ""}, oldest first):`);
   if (part.commits.length > commits.length) lines.push(`  … ${part.commits.length - commits.length} older commits not listed`);
   for (const c of commits) lines.push(`  ${c.sha.slice(0, 12)} ${c.subject}`);
-  if (commits.length === 0) lines.push("  (none)");
+  if (commits.length === 0 && !commit) lines.push("  (none)");
   lines.push(`Changed files (${part.files.length}):`);
   for (const f of part.files.slice(0, MAX_LISTED_FILES)) lines.push(`  ${f.status}\t${f.path}`);
   if (part.files.length > MAX_LISTED_FILES) lines.push(`  … ${part.files.length - MAX_LISTED_FILES} more files not listed`);

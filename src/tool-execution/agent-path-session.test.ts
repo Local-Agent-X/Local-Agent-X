@@ -222,14 +222,14 @@ describe("every agent-path resolve in a tool or the dispatch pipeline carries th
 
   it("parses the file that declares a resolver and the files that import it, not every file holding the word", () => {
     const sources = new Sources(new Map([
-      ["src/tools/make.ts", "export function create(p: string, sid?: string) { return p + sid; }\ncreate('x');"],
-      ["src/tools/plain-import.ts", 'import { create } from "./make.js";\ncreate("x", "s");'],
-      ["src/tools/renamed-import.ts", 'import type { Other } from "./other.js";\nimport {\n  other,\n  create as make,\n} from "./make.js";\nmake("x");'],
+      ["src/workspace/paths.ts", "export function create(p: string, sid?: string) { return p + sid; }\ncreate('x');"],
+      ["src/tools/plain-import.ts", 'import { create } from "../workspace/paths.js";\ncreate("x", "s");'],
+      ["src/tools/renamed-import.ts", 'import {\n  other,\n  create as make,\n} from "../workspace/paths.js";\nmake("x");'],
       ["src/tools/only-the-word.ts", "// create a folder, then createServer()\nexport const created = { create: 1 };"],
-      ["src/tools/longer-name.ts", 'import { createServer } from "./server.js";\ncreateServer();'],
+      ["src/tools/longer-name.ts", 'import { createServer } from "../workspace/paths.js";\ncreateServer();'],
     ]));
-    expect(sources.callers(["src/tools/make.ts#create"])).toEqual([
-      "src/tools/make.ts",
+    expect(sources.callers(["src/workspace/paths.ts#create"])).toEqual([
+      "src/workspace/paths.ts",
       "src/tools/plain-import.ts",
       "src/tools/renamed-import.ts",
     ]);

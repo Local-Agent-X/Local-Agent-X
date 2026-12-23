@@ -31,9 +31,39 @@ import { buildAgentRuntimeSurface, installOpToolRuntime } from "./agent-runner/r
 import { readOp } from "../ops/op-store.js";
 import { opCancel } from "./control-api.js";
 import { isTerminalCanonicalState } from "./state-machine.js";
+import { sessionModelPins, type ModelPinStore, type SessionModelPin } from "../session/model-pin.js";
 import { createLogger } from "../logger.js";
 
 const logger = createLogger("canonical-loop.worker-op-runtime");
+
+/**
+ * The model the chat this pass works for runs on, when the chat has its own
+ * (session/model-pin.ts): a pass the harness submits for a chat is that chat's
+ * side work and runs on its model at its think level, the last rung an agent
+ * the chat starts resolves by (agents/invoke.ts resolveAgentModel). Null when
+ * the chat has none, and the pass then runs on the default in settings, as the
+ * chat does.
+ *
+ * Live 2026-12-22: a chat on a model on this machine wrote a brief, and its
+ * figures check, the correction and the re-check all ran on the default cloud
+ * model, which sent the brief off the machine and booked three calls to a
+ * provider the chat never used.
+ */
+export function chatModelForWorkerOp(
+  op: Pick<Op, "sessionId">,
+  pins: ModelPinStore = sessionModelPins(),
+): SessionModelPin | null {
+  return op.sessionId ? pins.get(op.sessionId) : null;
+}
+
+/** A pinned chat's pass runs on the chat's provider or not at all: resolving
+ *  falls back to another provider when the asked one has no credential, and
+ *  that fallback would move the chat's side work to a provider it is not on. */
+export function assertRunsOnChatProvider(pin: SessionModelPin | null, resolvedProvider: string): void {
+  if (pin && resolvedProvider !== pin.provider) {
+    throw new Error(`this chat runs on ${pin.provider}, which cannot run the pass now; it is not sent to ${resolvedProvider} instead`);
+  }
+}
 
 /**
  * Arm the wall-time deadline for a submitted worker op: after `ms`, a
@@ -73,12 +103,15 @@ export interface WorkerOpRuntimeOptions {
 
 export async function configureWorkerOpRuntime(op: Op, runtimeSessionId: string, options: WorkerOpRuntimeOptions): Promise<void> {
   const dataDir = getLaxDir();
+  const chatModel = chatModelForWorkerOp(op);
   const resolved = await resolveProvider(
     getRuntimeConfig(),
     getOrInitSecretsStore(dataDir),
     dataDir,
-    op.contextPack.routing.preferredProvider,
+    chatModel?.provider ?? op.contextPack.routing.preferredProvider,
+    chatModel?.model || undefined,
   );
+  assertRunsOnChatProvider(chatModel, resolved.provider);
   const runtime = await resolveProviderRuntime(resolved.provider as import("../providers/provider-ids.js").ProviderId, resolved.model, {
     apiKey: resolved.apiKey,
     authSource: resolved.authSource ?? (() => { throw new Error("provider credential source was not resolved"); })(),
@@ -116,6 +149,7 @@ export async function configureWorkerOpRuntime(op: Op, runtimeSessionId: string,
     sessionId: runtimeSessionId,
     systemPrompt,
     requireToolOnFirstTurn: true,
+    ...(chatModel?.effort ? { reasoningEffort: chatModel.effort } : {}),
   });
   registerAdapterForOp(op.id, factory);
   installOpToolRuntime(op, {

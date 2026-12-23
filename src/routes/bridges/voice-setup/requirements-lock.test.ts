@@ -136,3 +136,19 @@ describe("cu128 torch override stays pinned", () => {
     },
   );
 });
+
+// Ubuntu without python3-venv fails `python3 -m venv` but leaves the folder and
+// its interpreter behind; every retry then reused it and stopped at "No module
+// named pip", with the package installed or not (hosted server, 2026-12-22).
+describe("a venv whose creation failed is built again", () => {
+  it.each(["voice", "chatterbox", "voxcpm"])("python/%s/install.sh reuses a venv only when it has pip", (dir) => {
+    const text = read(`python/${dir}/install.sh`);
+    expect(text).toMatch(/if (! )?"\$VENV_DIR\/bin\/python" -m pip --version/);
+    expect(text).toContain('"$PYTHON_BIN" -m venv --clear "$VENV_DIR"');
+    expect(text).not.toMatch(/if \[ !? ?-[df] "\$VENV_DIR/);
+  });
+
+  it("the server installer brings python3-venv, which Ubuntu leaves out of python3", () => {
+    expect(read("scripts/server/install-server.sh")).toMatch(/apt-get install .*\bpython3-venv\b/);
+  });
+});

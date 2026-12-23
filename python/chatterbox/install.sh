@@ -38,9 +38,12 @@ fi
 echo "Using $PYTHON_BIN ($($PYTHON_BIN --version))"
 
 # 2) Create venv if missing
-if [ ! -f "$VENV_DIR/bin/python" ]; then
+# A venv without pip is one whose creation failed (Ubuntu without python3-venv
+# leaves the folder behind): build it again, or every retry stops at "No module
+# named pip".
+if ! "$VENV_DIR/bin/python" -m pip --version >/dev/null 2>&1; then
     echo "Creating venv at $VENV_DIR..."
-    "$PYTHON_BIN" -m venv "$VENV_DIR"
+    "$PYTHON_BIN" -m venv --clear "$VENV_DIR"
 fi
 PY="$VENV_DIR/bin/python"
 

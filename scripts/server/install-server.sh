@@ -45,7 +45,7 @@ ADDRESS="${ADDRESS#https://}"; ADDRESS="${ADDRESS%/}"; ADDRESS="${ADDRESS,,}"
 say "1/7  System packages"
 export DEBIAN_FRONTEND=noninteractive
 apt-get update -q
-apt-get install -y -q ca-certificates curl git gnupg python3 bubblewrap build-essential unzip
+apt-get install -y -q ca-certificates curl git gnupg python3 python3-venv bubblewrap build-essential unzip
 if ! command -v caddy >/dev/null; then
   # Caddy's own packages, as caddyserver.com/docs/install gives them.
   curl -fsSL https://dl.cloudsmith.io/public/caddy/stable/gpg.key | gpg --dearmor --yes -o /usr/share/keyrings/caddy-stable-archive-keyring.gpg

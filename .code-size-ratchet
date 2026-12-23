@@ -7,7 +7,6 @@ public/js/chat-status-bar.js#updateStatusBar 107
 public/js/chat-stream-reducer.js#window._chatStreamReduce 165
 public/js/chat-voice-mic.js#startVoiceMode 139
 public/js/chat-voice-ws-handler.js#handleVoiceWsMessage 158
-src/agent-store/template-defaults.ts#builtInTemplateDefaults 141
 src/anthropic-client/stream-api.ts#streamViaAPI 122
 src/autopilot/loop.ts#runAutopilotLoop 200
 src/benchmark-longmemeval.ts#main 102

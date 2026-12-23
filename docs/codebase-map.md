@@ -13,7 +13,7 @@ code lines (comments and blank lines are free; tiers, not raw counts, so trivial
 *Oversized*: non-test files over 350 code lines and functions (`file#function`) over 100 of
 their own — the source-hygiene caps; each is held at its size in `.code-size-ratchet`.
 
-**Totals:** 86 top-level dirs · 86 live · 0 with no live importer · 2647 non-test source files · 47 oversized · 318 nearing the size cap.
+**Totals:** 86 top-level dirs · 86 live · 0 with no live importer · 2647 non-test source files · 46 oversized · 319 nearing the size cap.
 
 ## Live directories (by how wired-in they are)
 
@@ -35,7 +35,7 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/browser/` | 63 | 109 | XL | 4 |
 | `src/local-runtimes/` | 56 | 36 | XL |  |
 | `src/tool-policy/` | 53 | 22 | L |  |
-| `src/agent-store/` | 47 | 9 | M | 1 |
+| `src/agent-store/` | 47 | 9 | M |  |
 | `src/threat/` | 43 | 13 | L |  |
 | `src/auth/` | 42 | 14 | L |  |
 | `src/agents/` | 38 | 50 | XL |  |
@@ -274,7 +274,6 @@ Loose files at the root of `src/` (entry + cross-cutting surfaces).
 Over a code-size cap, held at their recorded size in `.code-size-ratchet` (they may only shrink).
 Burn-down targets: find the job that grew and move it to a module named after it.
 
-- `src/agent-store/template-defaults.ts#builtInTemplateDefaults`
 - `src/anthropic-client/stream-api.ts#streamViaAPI`
 - `src/autopilot/loop.ts#runAutopilotLoop`
 - `src/benchmark-longmemeval.ts#main`
@@ -465,6 +464,7 @@ job. Comments are free: never cut them to fit.
 - `src/tools/read-write-tools.ts#readTool.execute` — 90+ own code lines (cap 100)
 - `src/voice/gpu-session.ts#createGpuSession` — 90+ own code lines (cap 100)
 - `src/agent-guards/loop-detection.ts#checkToolLoops` — 80+ own code lines (cap 100)
+- `src/agent-store/template-defaults.ts#builtInTemplateDefaults` — 80+ own code lines (cap 100)
 - `src/agents/personal.ts#updatePersonalAgent` — 80+ own code lines (cap 100)
 - `src/auto-build/loop/run-chunk-once.ts#runChunkOnce` — 80+ own code lines (cap 100)
 - `src/auto-build/workflow-resolver.ts#candidateFromEvidence` — 80+ own code lines (cap 100)

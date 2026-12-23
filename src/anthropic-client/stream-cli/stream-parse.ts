@@ -10,6 +10,7 @@ import { extractToolCallsFromText } from "../../canonical-loop/public/tool-call-
 import { newToolCallId } from "../request.js";
 import { NATIVE_CLI_TOOL_SET } from "./cli-args.js";
 import type { StreamEvent } from "../types.js";
+import { ReplyParts } from "../../providers/reply-parts.js";
 import { createLogger } from "../../logger.js";
 
 const logger = createLogger("anthropic-client.stream-cli.parse");
@@ -18,6 +19,8 @@ export interface CliStreamState {
   fullText: string;
   prevText: string;
   suppressing: boolean;
+  /** Each message of the run (one after every tool the CLI runs) is a part of the reply. */
+  parts: ReplyParts;
   usage: Record<string, number>;
   /** Set true when a native tool_use block is emitted in an assistant event.
    *  Read in the result event to skip text-based tool_call parsing — without
@@ -40,6 +43,7 @@ export function createCliStreamState(): CliStreamState {
     fullText: "",
     prevText: "",
     suppressing: false,
+    parts: new ReplyParts(),
     usage: {},
     emittedNativeTools: false,
     firstResponseSeen: false,
@@ -70,6 +74,7 @@ export function* processStreamLine(
   if (ev.type === "stream_event" && ev.event) {
     const inner = ev.event as Record<string, unknown>;
     const delta = inner.delta as Record<string, unknown> | undefined;
+    if (inner.type === "message_start") state.parts.begin();
     // The `message_delta` frame carries the turn's stop_reason (end_turn /
     // tool_use / max_tokens). Capture it — it arrives just before the final
     // `result` frame and is the streaming-authoritative source.
@@ -99,7 +104,7 @@ export function* processStreamLine(
       state.fullText += delta.text;
       const cleanDelta = filterStreamDelta(delta.text, state.suppressing);
       if (cleanDelta.suppress) { state.suppressing = true; }
-      else if (cleanDelta.text) { state.suppressing = false; yield { type: "text", delta: cleanUrls(cleanDelta.text) }; }
+      else if (cleanDelta.text) { state.suppressing = false; yield { type: "text", delta: state.parts.show(cleanUrls(cleanDelta.text)) }; }
     }
     return;
   }
@@ -121,7 +126,7 @@ export function* processStreamLine(
       state.firstResponseSeen = true;
       const cleanDelta = filterStreamDelta(delta, state.suppressing);
       if (cleanDelta.suppress) { state.suppressing = true; }
-      else if (cleanDelta.text) { state.suppressing = false; yield { type: "text", delta: cleanUrls(cleanDelta.text) }; }
+      else if (cleanDelta.text) { state.suppressing = false; yield { type: "text", delta: state.parts.show(cleanUrls(cleanDelta.text)) }; }
     }
     // Also capture NATIVE tool_use blocks. Opus 4.7 sometimes emits these
     // alongside or instead of the text-JSON protocol the CLI prompt primes

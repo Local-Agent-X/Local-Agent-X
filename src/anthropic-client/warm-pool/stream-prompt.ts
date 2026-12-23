@@ -10,6 +10,7 @@
 //   stdin  : `{"type":"user","message":{"role":"user","content":"..."}}\n`
 //   stdout : sequence of JSON frames ending with `{"type":"result", ...}`
 
+import { ReplyParts } from "../../providers/reply-parts.js";
 import type { StreamEvent } from "../types.js";
 import { createLogger } from "../../logger.js";
 import { killProcessTree } from "../../process-tree-kill.js";
@@ -111,6 +112,7 @@ export async function* streamViaWarmPool(
     wp.proc.stdin.write(userMsg);
 
     let fullText = "";
+    const parts = new ReplyParts();
     let usage: WarmUsage = {};
     let stopReason: string | undefined;
 
@@ -133,6 +135,7 @@ export async function* streamViaWarmPool(
 
       const events = processFrame(next.frame as Record<string, unknown>, {
         getAborted: () => aborted,
+        parts,
         getFullText: () => fullText,
         appendText: (t) => { fullText += t; },
         setUsage: (u) => { usage = u; },
@@ -188,6 +191,8 @@ interface WarmUsage {
 
 export interface FrameContext {
   getAborted: () => boolean;
+  /** Each message of the run (one after every tool the CLI runs) is a part of the reply. */
+  parts: ReplyParts;
   getFullText: () => string;
   appendText: (delta: string) => void;
   setUsage: (u: WarmUsage) => void;
@@ -212,6 +217,7 @@ export function* processFrame(frame: Record<string, unknown>, ctx: FrameContext)
   // stream_event with content_block_delta → text deltas
   if (t === "stream_event") {
     const inner = frame.event as Record<string, unknown> | undefined;
+    if (inner?.type === "message_start") ctx.parts.begin();
     // message_delta carries the turn's stop_reason (end_turn / tool_use / …).
     if (inner?.type === "message_delta") {
       const d = inner.delta as Record<string, unknown> | undefined;
@@ -221,7 +227,7 @@ export function* processFrame(frame: Record<string, unknown>, ctx: FrameContext)
       const delta = inner.delta as Record<string, unknown> | undefined;
       if (delta?.type === "text_delta" && typeof delta.text === "string" && delta.text.length > 0) {
         ctx.appendText(delta.text);
-        yield { type: "text", delta: delta.text };
+        yield { type: "text", delta: ctx.parts.show(delta.text) };
       }
     }
     return;
@@ -288,7 +294,7 @@ export function* processFrame(frame: Record<string, unknown>, ctx: FrameContext)
     const fullText = ctx.getFullText();
     if (resultText.length > fullText.length) {
       const tail = resultText.slice(fullText.length);
-      if (tail.length > 0) yield { type: "text", delta: tail };
+      if (tail.length > 0) yield { type: "text", delta: ctx.parts.show(tail) };
     }
     yield {
       type: "done",

@@ -13,7 +13,7 @@ code lines (comments and blank lines are free; tiers, not raw counts, so trivial
 *Oversized*: non-test files over 350 code lines and functions (`file#function`) over 100 of
 their own — the source-hygiene caps; each is held at its size in `.code-size-ratchet`.
 
-**Totals:** 85 top-level dirs · 85 live · 0 with no live importer · 2632 non-test source files · 49 oversized · 315 nearing the size cap.
+**Totals:** 85 top-level dirs · 85 live · 0 with no live importer · 2634 non-test source files · 49 oversized · 315 nearing the size cap.
 
 ## Live directories (by how wired-in they are)
 
@@ -24,10 +24,10 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/tools/` | 203 | 312 | XL | 5 |
 | `src/session/` | 177 | 22 | L |  |
 | `src/tool-execution/` | 149 | 101 | XL | 2 |
-| `src/canonical-loop/` | 112 | 342 | XL | 6 |
+| `src/canonical-loop/` | 112 | 343 | XL | 6 |
 | `src/workspace/` | 112 | 4 | M |  |
 | `src/util/` | 103 | 5 | S |  |
-| `src/providers/` | 97 | 31 | L | 1 |
+| `src/providers/` | 100 | 32 | L | 1 |
 | `src/memory/` | 79 | 169 | XL | 1 |
 | `src/data-lineage/` | 72 | 13 | L |  |
 | `src/agency/` | 68 | 61 | XL |  |
@@ -386,6 +386,7 @@ job. Comments are free: never cut them to fit.
 - `src/auth/storage.ts` — 290+ code lines (cap 350)
 - `src/browser/runtime.ts` — 290+ code lines (cap 350)
 - `src/canonical-loop/turn-commit-store.ts` — 290+ code lines (cap 350)
+- `src/codex-client/stream-parse.ts` — 290+ code lines (cap 350)
 - `src/mcp-client/connection.ts` — 290+ code lines (cap 350)
 - `src/mcp-client/manifest.ts` — 290+ code lines (cap 350)
 - `src/mcp-client/remote-transport-base.ts` — 290+ code lines (cap 350)
@@ -401,7 +402,6 @@ job. Comments are free: never cut them to fit.
 - `src/canonical-loop/chat-runner/event-pump.ts` — 280+ code lines (cap 350)
 - `src/canonical-loop/process-relay-journal.ts` — 280+ code lines (cap 350)
 - `src/canonical-loop/runtime-failover.ts` — 280+ code lines (cap 350)
-- `src/codex-client/stream-parse.ts` — 280+ code lines (cap 350)
 - `src/memory/index-facts-mutate.ts` — 280+ code lines (cap 350)
 - `src/protocols/builder.ts` — 280+ code lines (cap 350)
 - `src/providers/adapters/openai-http.ts` — 280+ code lines (cap 350)

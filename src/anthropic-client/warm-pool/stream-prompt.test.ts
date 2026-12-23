@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
+import { ReplyParts } from "../../providers/reply-parts.js";
 import { processFrame, streamViaWarmPool, type FrameContext } from "./stream-prompt.js";
 import type { StreamEvent } from "../types.js";
 import type { WarmProcess } from "./types.js";
@@ -22,6 +23,7 @@ function makeCtx(over: Partial<FrameContext> = {}): FrameContext {
   let full = "";
   return {
     getAborted: () => false,
+    parts: new ReplyParts(),
     getFullText: () => full,
     appendText: (t) => { full += t; },
     setUsage: () => {},

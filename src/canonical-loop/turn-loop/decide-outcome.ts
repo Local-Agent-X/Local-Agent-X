@@ -51,6 +51,8 @@ export interface DecideOutcomeInput {
   /** Out-of-band (CLI/MCP) tool names observed THIS turn — folded into op categorization alongside prior turns' OpTurnRow.observedTools. */
   observedTools: string[];
   assistantText: string;
+  /** The part of it said after the last tool that ran inside the call; absent when none did (closing-words.ts). */
+  closingText?: string;
   adapterTerminalReason: "done" | "error" | null;
   /** The provider's raw stop reason for this turn, when it carried one — named
    *  in the honest terminal of a turn that produced nothing. */
@@ -257,7 +259,7 @@ export async function decideTurnOutcome(in_: DecideOutcomeInput): Promise<Decide
   // decision is never taken back; it queues one nudge per op and fires only
   // when the op has dispatched nothing at all. A re-drive also takes back the
   // adapter's "done" (empty-turn-termination.ts announcedOnlyOutcome).
-  const announced = announcedOnlyOutcome({ op, turnIdx, assistantText, toolCalls, terminalReason,
+  const announced = announcedOnlyOutcome({ op, turnIdx, assistantText: in_.closingText ?? assistantText, toolCalls, observedTools, terminalReason,
     middlewareBlocked: middlewareAborted || middlewareSuspended || callsWithheld, adapterErrored: !!adapterError });
   terminalReason = announced.terminalReason;
   if (

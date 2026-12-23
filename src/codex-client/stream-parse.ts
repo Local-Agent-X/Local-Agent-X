@@ -8,6 +8,7 @@ import { parseReasoningItem, type ReasoningItem } from "../codex-message-convert
 import { encodeToolCallId } from "../codex-message-convert.js";
 import { createLogger } from "../logger.js";
 import { CitationState } from "./citations.js";
+import { ReplyParts } from "../providers/reply-parts.js";
 import type {
   CodexStreamEvent,
   CodexStreamYield,
@@ -41,6 +42,9 @@ export interface CodexStreamState {
   // OpenAI's source markers, swapped for links on the way out (citations.ts).
   // `fullText` keeps the text as it arrived.
   citations: CitationState;
+  // Each message item is a part of the reply; `messageId` is the one being read.
+  parts: ReplyParts;
+  messageId: string;
 }
 
 export function createCodexStreamState(): CodexStreamState {
@@ -54,6 +58,8 @@ export function createCodexStreamState(): CodexStreamState {
     reasoningItems: [],
     reasoningSummaryStreamed: new Set(),
     citations: new CitationState(),
+    parts: new ReplyParts(),
+    messageId: "",
   };
 }
 
@@ -201,7 +207,7 @@ async function* finalizeCompleted(
   model: string,
 ): AsyncGenerator<CodexStreamYield> {
   state.stopReason = stopReasonOf(event);
-  yield* shownText(state.citations.end());
+  yield* shownText(state, state.citations.end());
   // Capture the response ID for previous_response_id on the next turn
   if (event.response?.id) {
     state.responseId = event.response.id;
@@ -264,7 +270,8 @@ async function* finalizeCompleted(
               state.fullText += missing;
               const itemId = item.id ?? "";
               for (const annotation of part.annotations ?? []) state.citations.add(itemId, annotation);
-              yield* shownText(state.citations.text(itemId, missing) + state.citations.end());
+              yield* messageText(state, itemId, missing);
+              yield* shownText(state, state.citations.end());
             }
           }
         }
@@ -302,7 +309,7 @@ export async function* flushOnAbnormalClose(
 ): AsyncGenerator<CodexStreamYield> {
   logger.warn(`[codex] Stream ended without response.completed event. hasText=${!!state.fullText.trim()} toolCalls=${state.toolCalls.size} usage=${state.usage.inputTokens}in/${state.usage.outputTokens}out`);
 
-  yield* shownText(state.citations.end());
+  yield* shownText(state, state.citations.end());
 
   // Flush collected tool calls that were never yielded (happens on abnormal stream close)
   // Only yield if the arguments are valid JSON — partial args from truncated streams
@@ -342,7 +349,7 @@ export async function* flushOnAbnormalClose(
 function* outputText(event: CodexStreamEvent, state: CodexStreamState): Generator<CodexStreamYield, boolean> {
   if (event.type === "response.output_text.delta" && event.delta) {
     state.fullText += event.delta;
-    yield* shownText(state.citations.text(event.item_id ?? "", event.delta));
+    yield* messageText(state, event.item_id ?? "", event.delta);
     return true;
   }
   if (event.type === "response.output_text.annotation.added") {
@@ -350,13 +357,24 @@ function* outputText(event: CodexStreamEvent, state: CodexStreamState): Generato
     return true;
   }
   if (event.type === "response.output_text.done") {
-    yield* shownText(state.citations.end());
+    yield* shownText(state, state.citations.end());
     return true;
   }
   return false;
 }
 
-function* shownText(delta: string): Generator<CodexStreamYield> {
+/** A piece of a message item's text. A new item is a new part of the reply. */
+function* messageText(state: CodexStreamState, itemId: string, delta: string): Generator<CodexStreamYield> {
+  if (itemId !== state.messageId) {
+    yield* shownText(state, state.citations.end());
+    state.messageId = itemId;
+    state.parts.begin();
+  }
+  yield* shownText(state, state.citations.text(itemId, delta));
+}
+
+function* shownText(state: CodexStreamState, text: string): Generator<CodexStreamYield> {
+  const delta = state.parts.show(text);
   if (delta) yield { type: "text", delta };
 }
 

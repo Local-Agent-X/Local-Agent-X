@@ -120,6 +120,17 @@ describe("ChatStreamStore.applyEvent — turn-boundary separation", () => {
     expect(msg!.content).toBe("Step 1 done at 2026 .\n\nStep 2 completed.");
   });
 
+  it("adds no second break when the text after a tool brings its own", () => {
+    const chat: FakeChat = { messages: [] };
+    ChatStreamStore.startTurn(sessionId, 0);
+    ChatStreamStore.applyEvent(sessionId, { type: "stream", delta: "Searching." });
+    ChatStreamStore.applyEvent(sessionId, { type: "tool_start", toolName: "web_search", toolCallId: "s1" });
+    ChatStreamStore.applyEvent(sessionId, { type: "tool_end", toolName: "web_search", toolCallId: "s1" });
+    ChatStreamStore.applyEvent(sessionId, { type: "stream", delta: "\n\nFound it." });
+    ChatStreamStore.applyEvent(sessionId, { type: "done" });
+    expect(ChatStreamStore.promoteLiveToMessages(sessionId, chat)!.content).toBe("Searching.\n\nFound it.");
+  });
+
   it("does not insert a break for deltas within the same turn", () => {
     const chat: FakeChat = { messages: [] };
     ChatStreamStore.startTurn(sessionId, 0);

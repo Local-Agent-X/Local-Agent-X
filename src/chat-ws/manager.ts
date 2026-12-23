@@ -215,7 +215,7 @@ export function buildManager(): ChatWsManager {
               // the ordered runs and the flat accumulator stay
               // byte-identical.
               let s = event.delta;
-              if (chat.toolsSinceText && chat.streamText && !chat.streamText.endsWith("\n")) {
+              if (chat.toolsSinceText && chat.streamText && !chat.streamText.endsWith("\n") && !s.startsWith("\n")) {
                 s = "\n\n" + s;
               }
               chat.streamText += s;

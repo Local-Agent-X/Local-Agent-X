@@ -130,6 +130,13 @@ describe("stream accumulator survives the 500/400 event trim", () => {
     on2(toolStart);
     on2(delta("next"));
     expect(activeChats.get("s-tools-nl")!.streamText).toBe("line\nnext");
+
+    // Nor when the delta brings its own (providers/reply-parts.ts).
+    const { onEvent: on3 } = m.startChat("s-tools-own");
+    on3(delta("Searching now."));
+    on3(toolStart);
+    on3(delta("\n\nFound it."));
+    expect(activeChats.get("s-tools-own")!.streamText).toBe("Searching now.\n\nFound it.");
   });
 
   it("(d) non-stream events replay in order, after the text runs; the post-tool run is boundary-stamped", () => {

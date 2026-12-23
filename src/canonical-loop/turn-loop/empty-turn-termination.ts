@@ -130,8 +130,12 @@ export function isAnnouncedOnlyReply(text: string): boolean {
 export interface AnnouncedOnlyTurnInput {
   op: Op;
   turnIdx: number;
+  /** How the reply closes: what it said after the last tool that ran inside
+   *  the model call, or all of it when none did (closing-words.ts). */
   assistantText: string;
   toolCalls: ToolCall[];
+  /** Tools that ran inside the call (a provider's search, the CLI's own). */
+  observedTools?: readonly string[];
 }
 
 /**
@@ -150,6 +154,7 @@ export function redriveAnnouncedOnlyTurn(in_: AnnouncedOnlyTurnInput): boolean {
   // here rather than threaded through the turn input.
   const state = getMiddlewareState(op.id, ANNOUNCED_ONLY_TURN_KEY, () => ({ used: false, sawTool: false, namedStepUsed: false, deadEndUsed: false }));
   if (toolCalls.length > 0) { state.sawTool = true; return false; }
+  if (in_.observedTools?.length) state.sawTool = true;
   if (state.used || userMessageWaiting(op)) return false;
   // A full reply that ends the turn on a step the agent would take itself
   // (named-next-step.ts): once per op, whether or not it has run tools.

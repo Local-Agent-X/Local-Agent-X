@@ -27,6 +27,7 @@
  * empty, so a block opening, and each ping while one is open, is reported as
  * thinking with no text: the model is at work and the stream is alive.
  */
+import { ReplyParts } from "../providers/reply-parts.js";
 import type { StreamEvent } from "./types.js";
 import { PROVIDER_SEARCH_TOOL } from "../providers/provider-web-search.js";
 import { INTERRUPTED_UPDATE } from "./thinking-display.js";
@@ -50,6 +51,9 @@ export interface SseState {
   sawText: boolean;
   sawToolCall: boolean;
   responseText: string;
+  /** Text after a search Claude ran is a new part of the reply. Not every text
+   *  block is: a cited sentence is split across several. */
+  parts: ReplyParts;
   thinkingBlocks: ThinkingBlock[];
   openThinking: ThinkingBlock | null;
   /** The input of the provider-run tool block being streamed, or null. */
@@ -62,7 +66,7 @@ export function newSseState(updates = false): SseState {
   return {
     toolId: "", toolName: "", toolArgs: "", inputTokens: 0, outputTokens: 0,
     cacheReadTokens: undefined, cacheCreateTokens: undefined, stopReason: undefined,
-    sawText: false, sawToolCall: false, responseText: "", thinkingBlocks: [], openThinking: null, serverToolArgs: null, updates,
+    sawText: false, sawToolCall: false, responseText: "", parts: new ReplyParts(), thinkingBlocks: [], openThinking: null, serverToolArgs: null, updates,
   };
 }
 
@@ -89,6 +93,7 @@ export function* sseEvents(parsed: Record<string, unknown>, s: SseState, toolNam
       s.toolArgs = "";
     } else if (block?.type === "server_tool_use") {
       s.serverToolArgs = "";
+      s.parts.begin();
     } else if (block?.type === "thinking") {
       s.openThinking = { type: "thinking", thinking: String(block.thinking ?? ""), signature: String(block.signature ?? "") };
       yield { type: "thinking", delta: "" };
@@ -98,7 +103,7 @@ export function* sseEvents(parsed: Record<string, unknown>, s: SseState, toolNam
   } else if (eventType === "content_block_delta") {
     const delta = parsed.delta as Record<string, unknown>;
     const open = s.openThinking?.type === "thinking" ? s.openThinking : null;
-    if (delta?.type === "text_delta") { s.sawText = true; const t = delta.text as string; s.responseText += t; yield { type: "text", delta: t }; }
+    if (delta?.type === "text_delta") { s.sawText = true; const t = s.parts.show(delta.text as string); s.responseText += t; yield { type: "text", delta: t }; }
     // Extended-thinking summary deltas — reasoning, not answer text.
     else if (delta?.type === "thinking_delta" && typeof delta.thinking === "string") {
       if (open) open.thinking += delta.thinking;

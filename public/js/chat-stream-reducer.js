@@ -253,7 +253,7 @@
           // The paragraph break is part of the appended text so the block
           // timeline and the flat lane stay byte-identical.
           let s = event.delta;
-          if (e.toolsSinceText && e.content && !e.content.endsWith('\n')) s = '\n\n' + s;
+          if (e.toolsSinceText && e.content && !e.content.endsWith('\n') && !s.startsWith('\n')) s = '\n\n' + s;
           e.content += s;
           e.toolsSinceText = false;
           if (event.boundary === true) B.markBlockBoundary(e);

@@ -32,6 +32,7 @@ import { isExternalIngestingTool, recordExternalIngestion } from "../../data-lin
 import { PROVIDER_SEARCH_TOOL } from "../../providers/provider-web-search.js";
 import { providerSearchChunk, providerSearchOf, withProviderSearches, type ProviderSearch } from "./provider-search-record.js";
 import { holdCutOffThinking } from "./inject-drain.js";
+import { ClosingWords } from "./closing-words.js";
 import { wellFormedTurnInput } from "./well-formed-input.js";
 
 /**
@@ -65,6 +66,8 @@ export interface ModelCall {
   adapterError: AdapterError | null;
   /** The assistant's text across this call's finalized messages. */
   assistantText: string;
+  /** What it said after the last tool that ran inside the call (closing-words.ts). */
+  closingText?: string;
   modelMs: number;
 }
 
@@ -88,6 +91,7 @@ export async function runModelCall(
   const toolCalls: ToolCall[] = [];
   const observedTools: string[] = [];
   const providerSearches: ProviderSearch[] = [];
+  const closing = new ClosingWords();
   let sawReasoning = false;
   let sawStreamContent = false;
   let adapterError: AdapterError | null = null;
@@ -157,6 +161,7 @@ export async function runModelCall(
       }
       if (r.kind === "stream_chunk") {
         sawStreamContent = true;
+        closing.heard(r.body);
         publishStreamChunk(op.id, r.body);
         return;
       }
@@ -166,6 +171,7 @@ export async function runModelCall(
         // Re-uses the stream-chunk publish path with a `replace: true`
         // marker so the client can swap the bubble's text rather than
         // append.
+        closing.replaced(r.replacementText);
         publishStreamChunk(op.id, { replace: true, text: r.replacementText });
         return;
       }
@@ -179,6 +185,7 @@ export async function runModelCall(
       }
       if (r.kind === "tool_observed") {
         observedTools.push(r.tool);
+        closing.toolRan();
         // A provider's own web search ran on its servers: what it read never
         // passed LAX's untrusted-content wrapper, so the session is marked as
         // having taken in web content here (providers/provider-web-search.ts).
@@ -242,13 +249,13 @@ export async function runModelCall(
     .join("");
   return {
     kind: "returned",
-    call: { result, finalized: kept, toolCalls, observedTools, sawReasoning, adapterError: reportedError, assistantText, modelMs },
+    call: { result, finalized: kept, toolCalls, observedTools, sawReasoning, adapterError: reportedError, assistantText, closingText: closing.text(), modelMs },
   };
 }
 
 /** The part of decideTurnOutcome's input that comes from the model call. */
 export function modelCallSignals(call: ModelCall): Pick<DecideOutcomeInput,
-  "finalized" | "toolCalls" | "observedTools" | "assistantText" | "adapterTerminalReason"
+  "finalized" | "toolCalls" | "observedTools" | "assistantText" | "closingText" | "adapterTerminalReason"
   | "modelSignaledDone" | "modelWantsToContinue" | "hasReasoning" | "adapterError" | "providerStop"> {
   const { result } = call;
   const payloadStop = (result.providerState?.providerPayload as Record<string, unknown> | undefined)?.stopReason;
@@ -257,6 +264,7 @@ export function modelCallSignals(call: ModelCall): Pick<DecideOutcomeInput,
     toolCalls: call.toolCalls,
     observedTools: call.observedTools,
     assistantText: call.assistantText,
+    closingText: call.closingText,
     adapterTerminalReason: result.terminalReason ?? null,
     // The model's REAL stop signal (end_turn / stop), when the provider
     // carried it. decide-outcome trusts this to terminate even a non-silent

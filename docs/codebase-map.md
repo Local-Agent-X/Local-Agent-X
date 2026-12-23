@@ -13,7 +13,7 @@ code lines (comments and blank lines are free; tiers, not raw counts, so trivial
 *Oversized*: non-test files over 350 code lines and functions (`file#function`) over 100 of
 their own — the source-hygiene caps; each is held at its size in `.code-size-ratchet`.
 
-**Totals:** 86 top-level dirs · 86 live · 0 with no live importer · 2647 non-test source files · 46 oversized · 319 nearing the size cap.
+**Totals:** 86 top-level dirs · 86 live · 0 with no live importer · 2647 non-test source files · 45 oversized · 320 nearing the size cap.
 
 ## Live directories (by how wired-in they are)
 
@@ -62,7 +62,7 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/mcp-client/` | 17 | 32 | XL | 1 |
 | `src/routes/` | 17 | 140 | XL | 12 |
 | `src/agent-loop/` | 16 | 1 | S |  |
-| `src/anthropic-client/` | 16 | 28 | L | 1 |
+| `src/anthropic-client/` | 16 | 28 | L |  |
 | `src/app-renderer/` | 16 | 8 | M |  |
 | `src/auto-build/` | 16 | 112 | XL |  |
 | `src/drive-mode/` | 15 | 7 | M |  |
@@ -274,7 +274,6 @@ Loose files at the root of `src/` (entry + cross-cutting surfaces).
 Over a code-size cap, held at their recorded size in `.code-size-ratchet` (they may only shrink).
 Burn-down targets: find the job that grew and move it to a module named after it.
 
-- `src/anthropic-client/stream-api.ts#streamViaAPI`
 - `src/autopilot/loop.ts#runAutopilotLoop`
 - `src/benchmark-longmemeval.ts#main`
 - `src/broker-transport/vendor/personal-agents.ts`
@@ -466,6 +465,7 @@ job. Comments are free: never cut them to fit.
 - `src/agent-guards/loop-detection.ts#checkToolLoops` — 80+ own code lines (cap 100)
 - `src/agent-store/template-defaults.ts#builtInTemplateDefaults` — 80+ own code lines (cap 100)
 - `src/agents/personal.ts#updatePersonalAgent` — 80+ own code lines (cap 100)
+- `src/anthropic-client/stream-api.ts#streamViaAPI` — 80+ own code lines (cap 100)
 - `src/auto-build/loop/run-chunk-once.ts#runChunkOnce` — 80+ own code lines (cap 100)
 - `src/auto-build/workflow-resolver.ts#candidateFromEvidence` — 80+ own code lines (cap 100)
 - `src/canonical-loop/adapters/canonical-to-transport.ts#canonicalToTransport` — 80+ own code lines (cap 100)

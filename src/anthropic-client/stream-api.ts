@@ -225,8 +225,97 @@ async function sendWithRecovery(
   return { response, headers, updates: display === "updates" };
 }
 
+/** The request's thinking, temperature and effort fields, with a warning for
+ *  each thing the caller asked for that the model cannot take. `forcedToolThinkingOff`:
+ *  the turn's tool_choice needs thinking off (planToolChoice). */
+function reasoningFields(options: StreamOptions, resolvedModel: string, adaptive: boolean, forcedToolThinkingOff: boolean): Record<string, unknown> {
+  const { effort, disableThinking, temperature } = options;
+  // Wire shape for "thinking off" — per-model, because omission is not a
+  // universal off-switch (see anthropicThinkingOffMode).
+  // Thinking + effort are ONE decision, resolved per model (planAnthropicReasoning
+  // is the single source of truth). Deciding them apart is what put a voice turn
+  // on the legacy budget_tokens arm at max_tokens 600 — an unconditional 400.
+  const plan = planAnthropicReasoning(resolvedModel, { effort, disableThinking: disableThinking || forcedToolThinkingOff });
+  const thinkingOff = plan.thinkingOff ? anthropicThinkingOffMode(resolvedModel) : null;
+  if (thinkingOff === "always-on" && !warnedThinkingAlwaysOn.has(resolvedModel)) {
+    warnedThinkingAlwaysOn.add(resolvedModel);
+    logger.warn(`disableThinking has no effect on ${resolvedModel} — adaptive thinking cannot be turned off (explicit disable is rejected with a 400, omission runs adaptive); the call still pays thinking latency/tokens`);
+  }
+  const effortKey = `${resolvedModel}:${plan.unexpressibleEffort}`;
+  if (plan.unexpressibleEffort && !warnedEffortDropped.has(effortKey)) {
+    warnedEffortDropped.add(effortKey);
+    logger.warn(`output_config.effort "${plan.unexpressibleEffort}" cannot be expressed on ${resolvedModel}${disableThinking ? " with thinking disabled" : ""} — the field is omitted and the request keeps this model's default reasoning behavior`);
+  }
+  return {
+    // Thinking lets the model reason about blockers before acting. Adaptive
+    // family (Fable 5, Opus 5, Opus 4.6/4.7/4.8, Sonnet 5, Sonnet 4.6): send
+    // only `adaptive` — Fable 5, Opus 5, Opus 4.7/4.8 and Sonnet 5 reject
+    // `temperature`/`budget_tokens` with a 400. Legacy models keep the
+    // enabled+budget+temperature shape (the API requires temperature: 1 when
+    // enabled thinking is on).
+    // `display` is set because the default is "omitted", which streams every
+    // thinking block with EMPTY text: "summarized" for readable reasoning (the
+    // "Thinking" UI block), or "updates" on the models whose notes to the user
+    // arrive as thinking blocks (thinking-display.ts picks, and says why).
+    // Classifier calls opt out of thinking entirely: a yes/no verdict must not
+    // burn seconds of reasoning tokens, and it wants deterministic temperature 0
+    // — not the chat-tuned temperature 1 the enabled-thinking shape forces.
+    // Turning thinking OFF is per-model wire shape (anthropicThinkingOffMode
+    // is the one source of truth — no second model list here): Opus 5 /
+    // Sonnet 5 / Opus 4.7/4.8 need an explicit {type: "disabled"} block
+    // (on Opus 5 / Sonnet 5 omission runs ADAPTIVE — omitting was a silent
+    // no-op that kept burning thinking latency/tokens); legacy + the 4.6
+    // generation turn it off by omission; Fable 5 / Mythos 5 cannot turn it
+    // off at all (warned above, param omitted so the request stays legal).
+    // Temperature stays gated on the SAME `adaptive` predicate: a
+    // classifier's temperature:0 forwarded to Fable 5 / Opus 5 / 4.7+ 400s
+    // ("`temperature` is deprecated for this model") and nulls the verdict.
+    ...(plan.thinkingOff
+      ? {
+          ...(thinkingOff === "disabled-block" ? { thinking: { type: "disabled" } } : {}),
+          ...(temperature !== undefined && !adaptive ? { temperature } : {}),
+        }
+      : adaptive
+        ? { thinking: { type: "adaptive", display: thinkingDisplayFor(resolvedModel, options.spokenReply) } }
+        : { thinking: { type: "enabled", budget_tokens: 3000 }, temperature: 1 }),
+    // Effort is a sibling of `thinking`, not a replacement: adaptive decides
+    // WHETHER to think, effort caps HOW MUCH. `low` + adaptive is the
+    // documented low-latency profile for a turn that also carries tools —
+    // strictly better than disabling thinking, which can strand a tool call in
+    // visible text. Nested under `output_config`; never a top-level field.
+    ...(plan.effort ? { output_config: { effort: plan.effort } } : {}),
+  };
+}
+
+/** The JSON payload of each SSE frame in a reply's body, as it arrives. */
+async function* ssePayloads(reader: ReadableStreamDefaultReader<Uint8Array>): AsyncGenerator<Record<string, unknown>> {
+  const decoder = new TextDecoder();
+  let buffer = "";
+
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+
+    buffer += decoder.decode(value, { stream: true });
+    const parts = buffer.split("\n\n");
+    buffer = parts.pop() || "";
+
+    for (const part of parts) {
+      for (const line of part.split("\n")) {
+        if (!line.startsWith("data: ")) continue;
+        const data = line.slice(6);
+        if (data === "[DONE]") continue;
+
+        let parsed: Record<string, unknown>;
+        try { parsed = JSON.parse(data); } catch { continue; }
+        yield parsed;
+      }
+    }
+  }
+}
+
 export async function* streamViaAPI(options: StreamOptions): AsyncGenerator<StreamEvent> {
-  const { token, model, messages, systemPrompt, maxTokens, toolChoice, forcedToolName, signal, temperature, disableThinking, effort, systemStablePrefixLen } = options;
+  const { token, model, messages, systemPrompt, maxTokens, toolChoice, forcedToolName, signal, systemStablePrefixLen } = options;
   // Subscription OAuth tokens reach the Messages API only when the request wears
   // Claude Code's identity (Bearer + betas + UA + system prefix). This is the
   // only subscription path that streams real thinking text. See oauth-direct.ts.
@@ -243,23 +332,8 @@ export async function* streamViaAPI(options: StreamOptions): AsyncGenerator<Stre
   // anthropicMaxOutputTokens.
   const resolvedMaxTokens = maxTokens ?? anthropicMaxOutputTokens(resolvedModel);
   const adaptive = anthropicUsesAdaptiveThinking(resolvedModel);
-  // Wire shape for "thinking off" — per-model, because omission is not a
-  // universal off-switch (see anthropicThinkingOffMode).
-  // Thinking + effort are ONE decision, resolved per model (planAnthropicReasoning
-  // is the single source of truth). Deciding them apart is what put a voice turn
-  // on the legacy budget_tokens arm at max_tokens 600 — an unconditional 400.
   const force = planToolChoice(resolvedModel, (tools ?? []).map(t => t.name), forcedToolName, toolChoice);
-  const plan = planAnthropicReasoning(resolvedModel, { effort, disableThinking: disableThinking || force.thinkingOff });
-  const thinkingOff = plan.thinkingOff ? anthropicThinkingOffMode(resolvedModel) : null;
-  if (thinkingOff === "always-on" && !warnedThinkingAlwaysOn.has(resolvedModel)) {
-    warnedThinkingAlwaysOn.add(resolvedModel);
-    logger.warn(`disableThinking has no effect on ${resolvedModel} — adaptive thinking cannot be turned off (explicit disable is rejected with a 400, omission runs adaptive); the call still pays thinking latency/tokens`);
-  }
-  const effortKey = `${resolvedModel}:${plan.unexpressibleEffort}`;
-  if (plan.unexpressibleEffort && !warnedEffortDropped.has(effortKey)) {
-    warnedEffortDropped.add(effortKey);
-    logger.warn(`output_config.effort "${plan.unexpressibleEffort}" cannot be expressed on ${resolvedModel}${disableThinking ? " with thinking disabled" : ""} — the field is omitted and the request keeps this model's default reasoning behavior`);
-  }
+  const reasoning = reasoningFields(options, resolvedModel, adaptive, force.thinkingOff);
 
   // Fail fast if the caller already cancelled before we started.
   if (signal?.aborted) {
@@ -316,43 +390,7 @@ export async function* streamViaAPI(options: StreamOptions): AsyncGenerator<Stre
     // text chat is unchanged; a number survives it where a marker couldn't.
     ...cachedPromptParts(options, view.messages, oauth),
     stream: true,
-    // Thinking lets the model reason about blockers before acting. Adaptive
-    // family (Fable 5, Opus 5, Opus 4.6/4.7/4.8, Sonnet 5, Sonnet 4.6): send
-    // only `adaptive` — Fable 5, Opus 5, Opus 4.7/4.8 and Sonnet 5 reject
-    // `temperature`/`budget_tokens` with a 400. Legacy models keep the
-    // enabled+budget+temperature shape (the API requires temperature: 1 when
-    // enabled thinking is on).
-    // `display` is set because the default is "omitted", which streams every
-    // thinking block with EMPTY text: "summarized" for readable reasoning (the
-    // "Thinking" UI block), or "updates" on the models whose notes to the user
-    // arrive as thinking blocks (thinking-display.ts picks, and says why).
-    // Classifier calls opt out of thinking entirely: a yes/no verdict must not
-    // burn seconds of reasoning tokens, and it wants deterministic temperature 0
-    // — not the chat-tuned temperature 1 the enabled-thinking shape forces.
-    // Turning thinking OFF is per-model wire shape (anthropicThinkingOffMode
-    // is the one source of truth — no second model list here): Opus 5 /
-    // Sonnet 5 / Opus 4.7/4.8 need an explicit {type: "disabled"} block
-    // (on Opus 5 / Sonnet 5 omission runs ADAPTIVE — omitting was a silent
-    // no-op that kept burning thinking latency/tokens); legacy + the 4.6
-    // generation turn it off by omission; Fable 5 / Mythos 5 cannot turn it
-    // off at all (warned above, param omitted so the request stays legal).
-    // Temperature stays gated on the SAME `adaptive` predicate: a
-    // classifier's temperature:0 forwarded to Fable 5 / Opus 5 / 4.7+ 400s
-    // ("`temperature` is deprecated for this model") and nulls the verdict.
-    ...(plan.thinkingOff
-      ? {
-          ...(thinkingOff === "disabled-block" ? { thinking: { type: "disabled" } } : {}),
-          ...(temperature !== undefined && !adaptive ? { temperature } : {}),
-        }
-      : adaptive
-        ? { thinking: { type: "adaptive", display: thinkingDisplayFor(resolvedModel, options.spokenReply) } }
-        : { thinking: { type: "enabled", budget_tokens: 3000 }, temperature: 1 }),
-    // Effort is a sibling of `thinking`, not a replacement: adaptive decides
-    // WHETHER to think, effort caps HOW MUCH. `low` + adaptive is the
-    // documented low-latency profile for a turn that also carries tools —
-    // strictly better than disabling thinking, which can strand a tool call in
-    // visible text. Nested under `output_config`; never a top-level field.
-    ...(plan.effort ? { output_config: { effort: plan.effort } } : {}),
+    ...reasoning,
   };
 
   const { wireToOriginal, requestTools } = wireTools(options, view, tools, oauth, search.providerSearch);
@@ -417,31 +455,10 @@ export async function* streamViaAPI(options: StreamOptions): AsyncGenerator<Stre
         signal.addEventListener("abort", externalAbortHandler, { once: true });
       }
     }
-    const decoder = new TextDecoder();
-    let buffer = "";
     const s = newSseState(updates);
     const toolName = (wire: string) => (oauth ? fromOAuthWireName(wire, wireToOriginal) : wire);
 
-    while (true) {
-      const { done, value } = await reader.read();
-      if (done) break;
-
-      buffer += decoder.decode(value, { stream: true });
-      const parts = buffer.split("\n\n");
-      buffer = parts.pop() || "";
-
-      for (const part of parts) {
-        for (const line of part.split("\n")) {
-          if (!line.startsWith("data: ")) continue;
-          const data = line.slice(6);
-          if (data === "[DONE]") continue;
-
-          let parsed: Record<string, unknown>;
-          try { parsed = JSON.parse(data); } catch { continue; }
-          yield* sseEvents(parsed, s, toolName);
-        }
-      }
-    }
+    for await (const parsed of ssePayloads(reader)) yield* sseEvents(parsed, s, toolName);
     const { inputTokens, outputTokens, cacheReadTokens, cacheCreateTokens, stopReason } = s;
 
     // Diagnostic only: logs why a non-normal response ended. The adapter

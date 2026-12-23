@@ -36,3 +36,13 @@ describe("the screen of a hosted Agent X", () => {
     expect(existsSync(join(process.cwd(), "scripts", "server", picture!))).toBe(true);
   });
 });
+
+describe("the memory of a hosted Agent X", () => {
+  // On an 8 GB server (7940 MB) without swap, the kernel killed the build of an update
+  // while Agent X was running beside it.
+  it("counts an 8 GB server without swap as too small for an update, and one with 4 GB of swap as enough", () => {
+    const limit = Number(/MemTotal\|SwapTotal.*\/proc\/meminfo\) < (\d+) \)\)/.exec(installer)?.[1]);
+    expect(limit).toBeGreaterThan(7940 * 1024);
+    expect(limit).toBeLessThan((7940 + 4096) * 1024);
+  });
+});

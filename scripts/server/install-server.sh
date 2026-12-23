@@ -59,9 +59,10 @@ if ! command -v caddy >/dev/null; then
   apt-get install -y -q caddy
 fi
 
-# The build needs more memory than a small server has.
-if (( $(awk '/^MemTotal/ {print $2}' /proc/meminfo) < 7000000 )) && [[ -z "$(swapon --show --noheadings)" ]]; then
-  say "     Adding 4 GB of swap, because this server has little memory"
+# The build takes up to 4 GB, and during an update Agent X, its browser and its
+# voices keep running beside it: on an 8 GB server the kernel killed the build.
+if (( $(awk '/^(MemTotal|SwapTotal):/ {kb += $2} END {print kb}' /proc/meminfo) < 10000000 )) && ! grep -q '^/swapfile-agentx ' /proc/swaps; then
+  say "     Adding 4 GB of swap, so the build has enough memory"
   if [[ ! -e /swapfile-agentx ]]; then
     fallocate -l 4G /swapfile-agentx && chmod 600 /swapfile-agentx && mkswap /swapfile-agentx >/dev/null
   fi

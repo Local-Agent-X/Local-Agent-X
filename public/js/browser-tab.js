@@ -1,7 +1,9 @@
 // Browser sidebar controller. Electron renders the native WebContentsView;
 // this module owns its bounds, visibility, navigation UI, and tab switching.
+// Outside the desktop app the same bridge is browser-live-bridge.js: a live
+// picture of the browser the server runs, drawn in this page (bridge.inPage).
 (function () {
-	var bridge = (window.desktop && window.desktop.browser) || null;
+	var bridge = (window.desktop && window.desktop.browser) || window.laxLiveBrowser || null;
 	var tabShown = false;
 	var lastVisible = null; // dedup setVisible IPC; null = never sent
 	var lastBoundsKey = null; // dedup setBounds IPC
@@ -35,7 +37,7 @@
 	// blur keeps the page visible so co-drive works while unfocused).
 	function shouldShow() {
 		return !!bridge && tabShown && !panelCollapsed() &&
-			document.visibilityState === 'visible' && !loadError;
+			document.visibilityState === 'visible' && (!loadError || !!bridge.inPage);
 	}
 
 	// Occlusion probe grid — extracted to browser-occlusion.js (loaded just
@@ -69,7 +71,8 @@
 			// A zero-size anchor (mid-layout, display:none race) means there is
 			// nowhere to draw — hide rather than report degenerate 0-bounds.
 			if (!rect || rect.width < 1 || rect.height < 1) visible = false;
-			else if (anchorOccluded(anchor, rect)) visible = false;
+			// Drawn in this page, it stacks under an overlay by itself.
+			else if (!bridge.inPage && anchorOccluded(anchor, rect)) visible = false;
 		}
 		if (visible && rect) {
 			// Rect is (zoom-scaled) CSS px relative to the viewport; main

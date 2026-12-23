@@ -11,7 +11,7 @@
 // (after refreshSwitcher, so the selection is already reconciled) — one hook,
 // no race.
 (function () {
-	var bridge = (window.desktop && window.desktop.browser) || null;
+	var bridge = (window.desktop && window.desktop.browser) || window.laxLiveBrowser || null;
 	var boundSessionId = null;
 	// The bound session's view ids as of the last apply; null until the first
 	// apply after a bind, when every view of the session counts as new.

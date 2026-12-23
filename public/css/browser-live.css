@@ -1,0 +1,31 @@
+/* The live picture of the server's browser (browser-live-bridge.js), laid over
+   #browser-view-anchor where the desktop app draws its native view. Under the
+   Library and Downloads overlays (z-index 5). */
+#browser-live-pane{
+  position:absolute;z-index:4;display:none;flex-direction:column;overflow:hidden;background:var(--bg);
+}
+#browser-live-pane.shown{display:flex}
+.browser-live-stage{position:relative;flex:1;min-height:0;display:flex;align-items:center;justify-content:center;overflow:hidden}
+.browser-live-stage canvas{max-width:100%;max-height:100%;touch-action:none;outline:none}
+.browser-live-stage canvas.held{box-shadow:0 0 0 2px var(--accent)}
+/* Takes the typing. Sized and placed so a phone does not scroll or zoom to it. */
+.browser-live-keys{position:absolute;left:0;bottom:0;width:1px;height:1px;opacity:0;border:0;padding:0;resize:none;font-size:16px}
+.browser-live-note{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;padding:24px;text-align:center;font-size:.8rem;color:var(--muted);pointer-events:none}
+.browser-live-bar{display:flex;align-items:center;gap:10px;min-height:34px;padding:4px 10px;border-top:1px solid var(--border);font-size:.74rem;color:var(--muted)}
+.browser-live-bar .browser-live-who{flex:1;min-width:0}
+.browser-live-bar.held .browser-live-who{color:var(--text);font-weight:600}
+.browser-live-list,.browser-live-dialog{
+  position:absolute;z-index:1;background:var(--bg);color:var(--text);border:1px solid var(--border);border-radius:6px;
+  box-shadow:0 6px 24px rgba(0,0,0,.25);font-size:.8rem;
+}
+.browser-live-list{max-height:60%;min-width:160px;max-width:80%;overflow:auto;padding:4px}
+.browser-live-list button{display:block;width:100%;text-align:left;padding:6px 10px;border:0;border-radius:4px;background:transparent;color:inherit;font:inherit;cursor:pointer}
+.browser-live-list button:hover:not(:disabled),.browser-live-list button[aria-selected="true"]{background:var(--hover)}
+.browser-live-list button:disabled{opacity:.45;cursor:default}
+.browser-live-dialog{left:50%;top:16px;transform:translateX(-50%);width:min(420px,90%);padding:14px}
+.browser-live-dialog p{margin:0 0 10px;white-space:pre-wrap;overflow-wrap:anywhere;max-height:200px;overflow:auto}
+.browser-live-dialog input{width:100%;box-sizing:border-box;margin-bottom:10px;padding:6px 8px;border:1px solid var(--border);border-radius:4px;background:transparent;color:inherit;font:inherit}
+.browser-live-dialog div{display:flex;justify-content:flex-end;gap:8px}
+/* These act on the desktop app's own views; the live view has none of them. */
+body.browser-live #browser-zoom-out,body.browser-live #browser-zoom-reset,body.browser-live #browser-zoom-in,
+body.browser-live #browser-library-btn,body.browser-live #browser-downloads-btn{display:none}

@@ -28,6 +28,7 @@ import { buildSystemPromptWithTelemetry } from "./prepare-request/build-system-p
 import { createPromptTelemetry, logPromptTelemetry } from "../prompt-telemetry.js";
 import { appendSystemPromptSection } from "../context/system-prompt-builder.js";
 import { noteBrowserSurface } from "../browser/off-screen-sessions.js";
+import { handBackBrowser } from "../browser/live-view/user-hold.js";
 import { toolsTagged } from "../tool-registry.js";
 import type { ToolDefinition } from "../types.js";
 
@@ -247,6 +248,8 @@ export async function prepareAgentRequest(input: AgentRequestInput): Promise<Pre
 
   // The turn's browsing stays off the desktop's screen when its user is away.
   noteBrowserSurface(input.sessionId, input.channel, input.voiceDevice);
+  // A message to the chat says the user is done in its browser (live-view/).
+  await handBackBrowser(input.sessionId, { quiet: true });
 
   // 4. Build per-turn memory + context (skip heavy parts for bridges/cron).
   const ctx = await buildTurnMemory(input, resolved, toolSel.tier, protocolSuggestion, stepStart);

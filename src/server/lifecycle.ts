@@ -3,6 +3,7 @@ import { writeFileSync } from "node:fs";
 import { getLaxDir } from "../lax-data-dir.js";
 import { join } from "node:path";
 import { setupChatWebSocket } from "../chat-ws/index.js";
+import { setupBrowserLiveSocket } from "../browser/live-view/live-view-socket.js";
 import { operatorSocketPaths } from "./ws-operator-auth.js";
 import { setInboxAnswerer } from "../chat-ws/inbox-frames.js";
 import { setLinkedChatStarter, startLinkedChat } from "../session/start-linked-chat.js";
@@ -72,6 +73,7 @@ export function createHttpServer(requestHandler: RequestHandler, deps: {
   // (fire-and-forget) raced the config watcher: a migration rewriting
   // config.json could be read mid-write by the watcher's loadConfig().
   const chatWs = setupChatWebSocket(server, config.authToken, config.maxUploadBytes);
+  setupBrowserLiveSocket(server, config.authToken);
   installUpgradeReaper(server);
   return { server, chatWs };
 }

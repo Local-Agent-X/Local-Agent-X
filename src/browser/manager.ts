@@ -96,6 +96,8 @@ export class BrowserManager implements BrowserBackend {
     return p;
   }
 
+  /** The tab this session is on, without opening one. */
+  activePage(): Page | null { return this.page && !this.page.isClosed() ? this.page : null; }
   getEngine(): BrowserEngine { return this.currentEngine; }
   getCurrentUrl(): string { try { return this.page?.url() || ""; } catch { return ""; } }
   isOnOwnApp(): boolean {

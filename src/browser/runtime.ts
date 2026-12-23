@@ -24,6 +24,7 @@ import { getLaxDir } from "../lax-data-dir.js";
 import type { BrowserMode } from "../types.js";
 import { installContinuityCacheRestore, persistContinuityCacheState } from "./continuity-cache.js";
 import { getSessionEmulation } from "./emulation.js";
+import { keepSignInsOf, savedSignIns } from "./saved-sign-ins.js";
 import { getBrowserNativeDownloadDir, resetBrowserNativeDownloadDir } from "./download-paths.js";
 
 const log = createLogger("browser.runtime");
@@ -257,10 +258,17 @@ export async function acquireSessionContext(
   }
   // "in-app" reaching the CDP runtime means a session that WANTED the embedded
   // WebContentsView backend fell back to CDP (headless/CI/no desktop bridge —
-  // see instance.resolveBrowserBackendKind). The safest CDP interpretation is
-  // isolated: an ephemeral per-session context, never the shared cookie jar.
+  // see instance.resolveBrowserBackendKind). It gets a context of its own, as
+  // isolated does, opened on the sign-ins the owner made by hand in the live
+  // view (saved-sign-ins.ts): the desktop's in-app views share those too.
   // Mapping it here (rather than letting it fall through) keeps the 4th enum
   // value off the advanced-shared else-branch below.
+  if (mode === "in-app" && engine === "chromium") {
+    const signIns = savedSignIns();
+    const context = await createQuarantinedChromiumContext(b, { ...CONTEXT_OPTS(engine), storageState: signIns });
+    keepSignInsOf(context, signIns);
+    return context;
+  }
   if (mode === "isolated" || mode === "in-app") {
     return engine === "chromium"
       ? createQuarantinedChromiumContext(b, CONTEXT_OPTS(engine))

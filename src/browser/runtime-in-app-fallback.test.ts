@@ -53,6 +53,13 @@ beforeEach(() => {
 afterEach(async () => { await closeSharedBrowser(); });
 
 describe("runtime — in-app on the CDP fallback maps to isolated", () => {
+	it("opens on the sign-ins the owner made by hand; isolated opens on none", async () => {
+		await acquireSessionContext("chromium", "in-app", "chat");
+		expect(mocks.newContext).toHaveBeenLastCalledWith(expect.objectContaining({ storageState: expect.objectContaining({ cookies: expect.any(Array) }) }));
+		await acquireSessionContext("chromium", "isolated", "private");
+		expect(mocks.newContext).toHaveBeenLastCalledWith(expect.not.objectContaining({ storageState: expect.anything() }));
+	});
+
 	it("mints a fresh ephemeral context per session (isolated semantics), not a shared jar", async () => {
 		const chat = await acquireSessionContext("chromium", "in-app", "chat");
 		const mission = await acquireSessionContext("chromium", "in-app", "mission");

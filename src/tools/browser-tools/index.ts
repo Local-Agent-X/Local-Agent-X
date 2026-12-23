@@ -75,6 +75,7 @@ import { runWithSensitiveReadGrant, secrecyOpenWarning, sensitivePageStub } from
 import { recordSiteTokens } from "../../browser/site-provenance.js";
 import { onEventOf, sessionIdOf, unattendedCall } from "../../tool-execution/internal-args.js";
 import { handOffHumanCheck } from "./human-check-handoff.js";
+import { userHoldBlock } from "./user-hold-gate.js";
 import { noteOrderClick, purchaseGate } from "./purchase-guard.js";
 import { agentCommitGate, blockedSiteBlock, blockedSiteResult } from "./agent-gates.js";
 import { loopbackTwinNote } from "../../net/loopback-twin.js";
@@ -139,6 +140,9 @@ export function createBrowserTools(getSessionId?: () => string): ToolDefinition[
       // Use session ID from tool executor (per-request, no global state) or fall back to getter
       const sessionId = sessionIdOf(args) ?? (getSessionId ? getSessionId() : "default");
       const onEvent = onEventOf(args) as ((e: { type: string; [k: string]: unknown }) => void) | undefined;
+      // Before the lock: the owner's own tab changes take it too.
+      const held = await userHoldBlock(sessionId);
+      if (held) return held;
       return withBrowserLock(sessionId, async () => {
         const manager = getBrowserManager(sessionId);
 

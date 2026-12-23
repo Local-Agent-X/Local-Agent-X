@@ -19,7 +19,7 @@ export const BLOCK_LAYERS = [
   // Outbound gates (tool-execution/egress-gates.ts, browser/page-egress-taint.ts).
   "egress-guard", "egress-aggregate", "data-lineage", "canary",
   // Gates inside a tool.
-  "browser-sensitive-page", "browser-human-verification", "browser-download", "browser-secret-on-screen", "browser-purchase",
+  "browser-sensitive-page", "browser-human-verification", "browser-held-by-user", "browser-download", "browser-secret-on-screen", "browser-purchase",
   // A personal agent's own browser rules (tools/browser-tools/agent-gates.ts).
   "browser-agent-site", "browser-agent-commit",
   "android-sdk", "ask-user", "input-driver", "antivirus", "operator-only", "job-authority", "app-build",

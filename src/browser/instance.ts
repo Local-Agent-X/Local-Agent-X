@@ -230,6 +230,15 @@ export function getCdpBrowserManager(sessionId: string = "default"): BrowserMana
 	return ensureCdpManager(key, resolveBrowserRoute().reason === "windows-chat-chrome");
 }
 
+/** The browser this server runs for a session, for the owner's live view of it
+ *  (live-view/). "desktop" when the session's browser is the desktop app's own
+ *  pane; null when it has none open, unless `open` asks for one. */
+export function liveBrowserOf(sessionId: string, open = false): BrowserManager | "desktop" | null {
+	const key = resolveBrowserSessionId(sessionId);
+	if (routeForSession(key).kind === "in-app") return "desktop";
+	return open ? getCdpBrowserManager(key) : cdpManagers.get(key) ?? null;
+}
+
 /** Close the private emulated CDP context of a session whose real browser is
  *  the in-app view — the way back, and the re-mint step when `emulate` runs a
  *  second time. Leaves inAppBackends alone: the user's view, tabs and page

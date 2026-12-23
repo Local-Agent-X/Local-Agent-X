@@ -205,7 +205,7 @@ export const LAX_DATA_CATALOG: readonly LaxDataEntry[] = [
   ...at("card", CHANNELS, "telegram-config.json", "whatsapp-config.json"),
   ...at("card", VOICE_ID, "voice-auth", "speakers"),
   ...at("card", BROWSER, "chrome-profile", "chrome-profile-pw", "chrome-chat-profiles", "browser-history.json", "browser-bookmarks.json",
-    "browser-continuity-state.json", "browser-continuity-cache-state.json"),
+    "browser-continuity-state.json", "browser-continuity-cache-state.json", "browser-signed-in-state.json"),
   ...at("card", "is a scheduled job's own browser profile: the sign-ins, cookies and history its runs keep", "browser-job-profiles"),
   ...at("card", "is a personal agent's own browser profile: the sign-ins, cookies and history that agent keeps", "browser-agent-profiles"),
   ...at("card", "is a code worker's own browser for one run, signed out and wiped when the run ends", "browser-run-profiles"),

@@ -9,7 +9,6 @@ public/js/chat-voice-mic.js#startVoiceMode 139
 public/js/chat-voice-ws-handler.js#handleVoiceWsMessage 158
 src/agent-store/template-defaults.ts#builtInTemplateDefaults 141
 src/anthropic-client/stream-api.ts#streamViaAPI 122
-src/app-renderer/client-script.ts#renderClientScript 137
 src/autopilot/loop.ts#runAutopilotLoop 200
 src/benchmark-longmemeval.ts#main 102
 src/browser/in-app-resolve-scripts.ts#resolutionScript 145

@@ -7,6 +7,8 @@
  * a static string so the nonce-protected CSP can apply.
  */
 
+import { COMPONENT_VALUES_SCRIPT } from "./component-values-script.js";
+
 export function renderClientScript(appId: string, apiBase: string, dataToken?: string): string {
   // Served from the agent origin the page has no stored token; it gets the
   // app-data capability for its own id (app-connector-auth.ts) instead.
@@ -45,41 +47,7 @@ export function renderClientScript(appId: string, apiBase: string, dataToken?: s
         var status = document.getElementById('app-status');
         if (status) { status.innerHTML = '<span class="app-status-dot"></span> Connected'; status.className = 'app-status connected'; }
 
-        // Apply component values
-        var values = state.componentValues || {};
-        for (var compId in values) {
-          if (!values.hasOwnProperty(compId)) continue;
-          var val = values[compId];
-          var el = document.getElementById(compId);
-          if (!el) continue;
-
-          if (el.tagName === 'INPUT' || el.tagName === 'SELECT') {
-            if (el.type === 'checkbox') el.checked = !!val;
-            else el.value = String(val);
-          } else {
-            var bound = el.querySelector('[data-bind]');
-            if (bound) {
-              var bind = bound.getAttribute('data-bind');
-              if (bind === 'value') {
-                if (bound.classList.contains('app-progress-fill')) {
-                  bound.style.width = Math.min(100, Math.max(0, Number(val))) + '%';
-                } else {
-                  bound.textContent = String(val);
-                }
-              } else if (bind === 'rows' && Array.isArray(val)) {
-                bound.innerHTML = val.map(function(row) {
-                  return '<tr>' + (Array.isArray(row) ? row : []).map(function(c) { return '<td>' + escapeForDom(c) + '</td>'; }).join('') + '</tr>';
-                }).join('');
-              } else if (bind === 'items' && Array.isArray(val)) {
-                bound.innerHTML = val.map(function(i) { return '<li>' + escapeForDom(i) + '</li>'; }).join('');
-              } else if (bind === 'text') {
-                bound.textContent = String(val);
-              }
-            } else {
-              el.textContent = String(val);
-            }
-          }
-        }
+        applyComponentValues(state.componentValues || {});
 
         // Process action queue
         var pending = (state.actionQueue || []).filter(function(a) { return !a.consumed; });
@@ -111,12 +79,7 @@ export function renderClientScript(appId: string, apiBase: string, dataToken?: s
       });
   }
 
-  // DOM-safe escape for dynamic content insertion
-  function escapeForDom(s) {
-    var d = document.createElement('div');
-    d.textContent = String(s);
-    return d.innerHTML;
-  }
+${COMPONENT_VALUES_SCRIPT}
 
   // Robust sanitize for setHtml actions — builds regexes from strings
   // to avoid embedding literal HTML tag patterns in the page source

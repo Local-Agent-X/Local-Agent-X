@@ -13,7 +13,7 @@ code lines (comments and blank lines are free; tiers, not raw counts, so trivial
 *Oversized*: non-test files over 350 code lines and functions (`file#function`) over 100 of
 their own — the source-hygiene caps; each is held at its size in `.code-size-ratchet`.
 
-**Totals:** 86 top-level dirs · 86 live · 0 with no live importer · 2646 non-test source files · 48 oversized · 317 nearing the size cap.
+**Totals:** 86 top-level dirs · 86 live · 0 with no live importer · 2647 non-test source files · 47 oversized · 318 nearing the size cap.
 
 ## Live directories (by how wired-in they are)
 
@@ -63,7 +63,7 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/routes/` | 17 | 140 | XL | 12 |
 | `src/agent-loop/` | 16 | 1 | S |  |
 | `src/anthropic-client/` | 16 | 28 | L | 1 |
-| `src/app-renderer/` | 16 | 7 | M | 1 |
+| `src/app-renderer/` | 16 | 8 | M |  |
 | `src/auto-build/` | 16 | 112 | XL |  |
 | `src/drive-mode/` | 15 | 7 | M |  |
 | `src/sync/` | 14 | 30 | L |  |
@@ -276,7 +276,6 @@ Burn-down targets: find the job that grew and move it to a module named after it
 
 - `src/agent-store/template-defaults.ts#builtInTemplateDefaults`
 - `src/anthropic-client/stream-api.ts#streamViaAPI`
-- `src/app-renderer/client-script.ts#renderClientScript`
 - `src/autopilot/loop.ts#runAutopilotLoop`
 - `src/benchmark-longmemeval.ts#main`
 - `src/broker-transport/vendor/personal-agents.ts`
@@ -424,6 +423,7 @@ job. Comments are free: never cut them to fit.
 - `src/agent-request/resolve-provider.ts#resolveProvider` — 90+ own code lines (cap 100)
 - `src/agents/tools.ts#createAgentTools` — 90+ own code lines (cap 100)
 - `src/anthropic-client/stream-cli.ts#streamViaColdSpawn` — 90+ own code lines (cap 100)
+- `src/app-renderer/client-script.ts#renderClientScript` — 90+ own code lines (cap 100)
 - `src/app-renderer/components.ts#renderComponent` — 90+ own code lines (cap 100)
 - `src/auto-build/kickoff.ts#createBuildPlanKickoff:returned` — 90+ own code lines (cap 100)
 - `src/auto-build/loop/parallel-waves.ts#runBatch` — 90+ own code lines (cap 100)

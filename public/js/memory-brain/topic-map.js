@@ -1,105 +1,145 @@
-// The topic map: one button per topic, sized by how many memories it holds.
-// Hovering or focusing a topic shows its links to related topics; clicking it
-// opens its memories. Built with textContent — names come from memory text.
+// The topic map: a brain that turns slowly, with every topic glowing inside it.
+// Hovering or focusing a topic lights its links; opening one flies to it and lists
+// its memories. The scene draws the picture; this file owns what is hovered, what
+// is open, and the frame loop, which stops while the map is off screen.
 
 import { layoutTopics } from './topic-layout.js';
-import { openInspector } from './inspector.js';
+import { createView } from './view.js';
+import { createNames } from './topic-names.js';
+import { openInspector, closeInspector } from './inspector.js';
 
-const SVG = 'http://www.w3.org/2000/svg';
+const CLICK_SLOP = 5; // pixels a press may wander and still be a click
 
-let stage = null;
-let topics = [];
-let edges = [];
-let places = new Map();
-const buttons = new Map();
+export async function showTopicMap(atlas) {
+  const stage = document.getElementById('mb-topics');
+  const topics = [...atlas.clusters].sort((a, b) => b.count - a.count);
+  const places = layoutTopics(topics);
+  const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const canvas = document.createElement('canvas');
+  stage.replaceChildren(canvas);
 
-export function showTopicMap(atlas) {
-  stage = document.getElementById('mb-topics');
-  topics = [...atlas.clusters].sort((a, b) => b.count - a.count);
-  edges = atlas.edges;
-  buttons.clear();
-  stage.replaceChildren(document.createElementNS(SVG, 'svg'));
-  for (const topic of topics) {
-    const button = topicButton(topic, atlas.items);
-    buttons.set(topic.id, button);
-    stage.append(button);
+  const view = createView();
+  let hovered = null;
+  let selected = null;
+  let dragging = false;
+  let linked = new Set();
+  const active = () => hovered ?? selected;
+
+  function relight() {
+    const id = active();
+    linked = new Set(atlas.edges.filter(([a, b]) => a === id || b === id).flatMap(([a, b]) => [a, b]));
+    names.mark(selected, id, linked);
   }
-  // Also fires when the memory list opens beside the map, which narrows it.
-  new ResizeObserver(place).observe(stage);
-  place();
-}
-
-function topicButton(topic, items) {
-  const button = document.createElement('button');
-  button.type = 'button';
-  button.className = 'mb-topic';
-  button.title = topic.label + ' — ' + topic.count.toLocaleString() + ' memories';
-  const name = document.createElement('span');
-  name.className = 'mb-topic-name';
-  for (const word of topic.label.split(' · ')) {
-    const line = document.createElement('span');
-    line.textContent = word;
-    name.append(line, ' ');
+  function hover(id) {
+    if (dragging || hovered === id) return;
+    hovered = id;
+    relight();
   }
-  const count = document.createElement('span');
-  count.className = 'mb-topic-count';
-  count.textContent = topic.count.toLocaleString();
-  button.append(name, count);
+  function open(id) {
+    openInspector(topics.find((t) => t.id === id), atlas.items, () => {
+      selected = null;
+      view.flyHome();
+      relight();
+    });
+    selected = id;
+    view.flyTo(places.get(id));
+    relight();
+  }
+  const names = createNames(stage, topics, { open, hover });
 
-  button.addEventListener('click', () => {
-    openInspector(topic, items, () => select(null));
-    select(topic.id);
+  const spots = () => new Map(topics.map((t) => [t.id, view.project(places.get(t.id).p)]));
+  function topicAt(x, y) {
+    const at = spots();
+    const hit = topics
+      .filter((t) => Math.hypot(at.get(t.id).x - x, at.get(t.id).y - y) < places.get(t.id).r * at.get(t.id).scale)
+      .sort((a, b) => at.get(a.id).depth - at.get(b.id).depth)[0];
+    return hit ? hit.id : null;
+  }
+  listen(canvas, view, {
+    hover,
+    topicAt,
+    drag: (on) => { dragging = on; },
+    click: (id) => { if (id !== null) open(id); else if (selected !== null) closeInspector(); },
   });
-  button.addEventListener('pointerenter', () => showLinks(topic.id));
-  button.addEventListener('pointerleave', () => showLinks(null));
-  button.addEventListener('focus', () => showLinks(topic.id));
-  button.addEventListener('blur', () => showLinks(null));
-  return button;
+
+  const scene = await loadScene(canvas, { topics, items: atlas.items, edges: atlas.edges, places, still });
+  runWhileVisible(stage, {
+    size(width, height) {
+      view.resize(width, height);
+      scene?.resize(width, height);
+      names.measure();
+    },
+    shown: () => scene?.tint(getComputedStyle(document.documentElement).getPropertyValue('--accent').trim() || '#40f0f0'),
+    frame(seconds) {
+      view.step(seconds, !still && !dragging && active() === null);
+      names.place(spots(), active());
+      scene?.draw(seconds, view, active(), linked);
+    },
+  });
 }
 
-function select(id) {
-  for (const [topicId, button] of buttons) button.classList.toggle('selected', topicId === id);
-}
-
-function place() {
-  const { clientWidth: width, clientHeight: height } = stage;
-  if (!width || !height) return; // the tab is hidden
-  places = layoutTopics(topics, width, height);
-  for (const topic of topics) {
-    const { x, y, r } = places.get(topic.id);
-    const button = buttons.get(topic.id);
-    button.style.width = button.style.height = 2 * r + 'px';
-    button.style.transform = 'translate(' + (x - r) + 'px,' + (y - r) + 'px)';
-    // The longest word has to fit across the circle, and three words and the
-    // count (about five lines) down it.
-    const longest = Math.max(...topic.label.split(' · ').map((w) => w.length));
-    button.style.fontSize = Math.max(8, Math.min(15, (r * 1.6) / (longest * 0.62), (r * 1.6) / 5)) + 'px';
+// Without WebGL (a blocked GPU, a bare browser) the names still turn, light up
+// and open; only the picture behind them is missing.
+async function loadScene(canvas, options) {
+  try {
+    const { createScene } = await import('./scene.js');
+    return createScene(canvas, options);
+  } catch (e) {
+    console.warn('[memory-brain] no 3D picture, names only:', e.message);
+    return null;
   }
-  showLinks(null);
 }
 
-function showLinks(id) {
-  const linked = new Set([id]);
-  const lines = [];
-  for (const [a, b, weight] of edges) {
-    if (id === null || (a !== id && b !== id)) continue;
-    linked.add(a).add(b);
-    lines.push(linkLine(places.get(a), places.get(b), weight));
-  }
-  stage.querySelector('svg').replaceChildren(...lines);
-  for (const [topicId, button] of buttons) button.classList.toggle('dim', id !== null && !linked.has(topicId));
+function listen(canvas, view, on) {
+  let press = null;
+  canvas.addEventListener('pointerdown', (e) => {
+    press = { x: e.clientX, y: e.clientY, moved: false };
+    canvas.setPointerCapture(e.pointerId);
+  });
+  canvas.addEventListener('pointermove', (e) => {
+    if (!press) { on.hover(on.topicAt(e.offsetX, e.offsetY)); return; }
+    const dx = e.clientX - press.x;
+    const dy = e.clientY - press.y;
+    if (!press.moved && Math.hypot(dx, dy) < CLICK_SLOP) return;
+    press = { x: e.clientX, y: e.clientY, moved: true };
+    on.drag(true);
+    view.turn(dx, dy);
+  });
+  canvas.addEventListener('pointerup', (e) => {
+    const clicked = press && !press.moved;
+    press = null;
+    on.drag(false);
+    if (clicked) on.click(on.topicAt(e.offsetX, e.offsetY));
+  });
+  canvas.addEventListener('pointercancel', () => { press = null; on.drag(false); });
+  canvas.addEventListener('pointerleave', () => { if (!press) on.hover(null); });
+  // A plain wheel scrolls the page; a pinch or Ctrl+wheel zooms the brain.
+  canvas.parentElement.addEventListener('wheel', (e) => {
+    if (!e.ctrlKey) return;
+    e.preventDefault();
+    view.zoomBy(Math.exp(e.deltaY * 0.004));
+  }, { passive: false });
 }
 
-// Drawn from rim to rim, so a link never crosses the names at its ends.
-function linkLine(a, b, weight) {
-  const d = Math.hypot(b.x - a.x, b.y - a.y);
-  const ux = (b.x - a.x) / d;
-  const uy = (b.y - a.y) / d;
-  const line = document.createElementNS(SVG, 'line');
-  line.setAttribute('x1', a.x + ux * a.r);
-  line.setAttribute('y1', a.y + uy * a.r);
-  line.setAttribute('x2', b.x - ux * b.r);
-  line.setAttribute('y2', b.y - uy * b.r);
-  line.setAttribute('stroke-width', 1 + 2 * weight);
-  return line;
+function runWhileVisible(stage, { size, shown, frame }) {
+  let raf = 0;
+  let last = 0;
+  const resize = () => {
+    if (stage.clientWidth && stage.clientHeight) size(stage.clientWidth, stage.clientHeight);
+  };
+  const tick = (now) => {
+    raf = requestAnimationFrame(tick);
+    frame(Math.min(0.1, (now - last) / 1000)); // a stalled tab must not jump
+    last = now;
+  };
+  // Also fires when the memory list opens beside the map, which narrows it.
+  new ResizeObserver(resize).observe(stage);
+  new IntersectionObserver(([entry]) => {
+    cancelAnimationFrame(raf);
+    if (!entry.isIntersecting) return;
+    resize();
+    shown();
+    last = performance.now();
+    raf = requestAnimationFrame(tick);
+  }).observe(stage);
 }

@@ -19,14 +19,14 @@ export async function ensure() {
   try {
     const atlas = await loadAtlas();
     status.style.display = 'none';
-    show(atlas);
+    await show(atlas);
   } catch {
     loaded = false; // the next open tries again
     status.textContent = 'Could not load the memory map';
   }
 }
 
-function show(atlas) {
+async function show(atlas) {
   const hasTopics = atlas.clusters.length > 0;
   document.getElementById('mb-empty').style.display = hasTopics ? 'none' : '';
   document.getElementById('mb-hint').style.display = hasTopics ? '' : 'none';
@@ -34,5 +34,5 @@ function show(atlas) {
   const total = document.createElement('b');
   total.textContent = atlas.total.toLocaleString();
   document.getElementById('mb-hud').replaceChildren(total, ' memories in ' + atlas.clusters.length + ' topics');
-  showTopicMap(atlas);
+  await showTopicMap(atlas);
 }

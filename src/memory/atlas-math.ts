@@ -1,6 +1,6 @@
 // Pure math for the memory atlas layout: a seeded Johnson–Lindenstrauss random
 // projection (cuts 1024-dim embeddings to a cheap working dimension) and power
-// iteration to pull the top-2 principal components for the topic map. Seeded throughout so the same memories land in
+// iteration to pull the top-3 principal components for the topic map. Seeded throughout so the same memories land in
 // the same place across recomputes (stable layout, no UMAP-style reshuffle).
 
 export function makeRng(seed: number): () => number {
@@ -40,13 +40,13 @@ export function project(vec: number[], jl: Float32Array, dIn: number, dOut: numb
   }
 }
 
-// Top-2 eigenvectors of a dim×dim covariance matrix via power iteration with
+// Top-3 eigenvectors of a dim×dim covariance matrix via power iteration with
 // Gram–Schmidt deflation. dim is small (the JL working dimension), so this is
 // cheap and dependency-free.
 export function topEigenvectors(cov: Float64Array, dim: number, seed: number): Float64Array[] {
   const rng = makeRng(seed);
   const vecs: Float64Array[] = [];
-  for (let c = 0; c < 2; c++) {
+  for (let c = 0; c < 3; c++) {
     let v = new Float64Array(dim);
     for (let i = 0; i < dim; i++) v[i] = rng() - 0.5;
     orthonormalize(v, vecs, dim);

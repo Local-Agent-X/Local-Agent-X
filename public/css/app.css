@@ -1208,23 +1208,26 @@ button.diff-path:hover{color:var(--accent);text-decoration:underline}
 .mb-core-bhead .mb-core-open{margin-left:auto;font-family:var(--mono);font-size:.6rem;letter-spacing:.1em;color:var(--accent);opacity:.7}
 .mb-core-bchips{display:flex;gap:7px;flex-wrap:wrap;padding:0 20px 14px}
 .mem-card-divider{border-top:1px dashed var(--border);margin:18px 0}
-/* The memory map: one bubble per topic, in the app's own theme. */
-.mem-brain{position:relative;display:flex;margin:16px 0;height:clamp(420px,58vh,720px);background:var(--surface);border:1px solid var(--border);border-radius:12px;overflow:hidden}
-.mem-brain-main{flex:1 1 auto;min-width:0;display:flex;flex-direction:column;padding:12px 16px}
-.mem-brain-topics{position:relative;flex:1 1 auto;min-height:0}
-.mem-brain-topics svg{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:1}
-.mem-brain-topics line{stroke:var(--accent)}
-.mb-topic{position:absolute;top:0;left:0;padding:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:.35em;border-radius:50%;border:1px solid color-mix(in srgb,var(--accent) 45%,var(--surface));background:color-mix(in srgb,var(--accent) 12%,var(--surface));color:var(--text);font-family:inherit;line-height:1.2;cursor:pointer;overflow:hidden;transition:transform .35s ease,width .35s ease,height .35s ease,background .12s,border-color .12s,opacity .12s}
-.mb-topic:hover,.mb-topic:focus-visible,.mb-topic.selected{background:color-mix(in srgb,var(--accent) 26%,var(--surface));border-color:var(--accent);outline:none}
-.mb-topic:focus-visible,.mb-topic.selected{box-shadow:inset 0 0 0 2px var(--accent)}
-.mb-topic.dim{opacity:.35}
-.mb-topic-name{font-weight:600;text-transform:capitalize}
-.mb-topic-name span{display:block}
-.mb-topic-count{font-family:var(--mono);font-size:.8em;color:var(--muted)}
-@media (prefers-reduced-motion:reduce){.mb-topic{transition:none}}
-.mem-brain-hud{font-family:var(--mono);font-size:.7rem;color:var(--muted);letter-spacing:.5px}
-.mem-brain-hud b{color:var(--accent);font-weight:600}
-.mem-brain-hint{font-family:var(--mono);font-size:.62rem;color:var(--muted);letter-spacing:.4px}
+/* The memory map: a glowing brain with the topic names over it. Light only reads
+   as light on a dark field, so the map itself is dark in both themes; the memory
+   list beside it follows the app. */
+.mem-brain{position:relative;display:flex;margin:16px 0;height:clamp(440px,64vh,780px);background:var(--surface);border:1px solid var(--border);border-radius:12px;overflow:hidden}
+.mem-brain-main,.mem-brain-empty,.mem-brain-loading{--text:#dfe7f5;--muted:#8b96ad}
+.mem-brain-main{isolation:isolate;position:relative;flex:1 1 auto;min-width:0;background:radial-gradient(ellipse at 50% 45%,#14203a 0%,#0a0f1d 55%,#05070e 100%)}
+.mem-brain-topics{position:absolute;inset:0;overflow:hidden}
+.mem-brain-topics canvas{position:absolute;inset:0;width:100%;height:100%;display:block;cursor:grab;touch-action:pan-y}
+.mem-brain-topics canvas:active{cursor:grabbing}
+.mb-topic{position:absolute;top:0;left:0;padding:2px 7px;border:1px solid transparent;border-radius:7px;background:none;color:var(--text);font-family:inherit;font-size:.72rem;font-weight:600;line-height:1.25;text-align:center;white-space:nowrap;cursor:pointer;text-shadow:0 0 3px #05070e,0 0 8px #05070e,0 1px 2px #05070e;transition:opacity .25s,background .15s,border-color .15s}
+.mb-topic.active,.mb-topic.selected{background:rgba(8,13,26,.82);border-color:rgba(223,231,245,.35);outline:none}
+.mb-topic:focus-visible{outline:none;border-color:#fff}
+.mb-topic.dim{opacity:.22}
+.mb-topic.behind{opacity:0;pointer-events:none}
+.mb-topic-name{display:block;text-transform:capitalize}
+.mb-topic:not(.active) .mb-topic-rest,.mb-topic:not(.active) .mb-topic-count{display:none}
+.mb-topic-count{display:block;font-family:var(--mono);font-size:.62rem;font-weight:400;color:var(--muted)}
+.mem-brain-hud{position:absolute;left:16px;bottom:12px;z-index:1;pointer-events:none;font-family:var(--mono);font-size:.7rem;color:var(--muted);letter-spacing:.5px}
+.mem-brain-hud b{color:var(--text);font-weight:600}
+.mem-brain-hint{position:absolute;left:16px;top:12px;z-index:1;pointer-events:none;font-family:var(--mono);font-size:.62rem;color:var(--muted);letter-spacing:.4px}
 .mem-brain-empty{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:24px;pointer-events:none}
 .mem-brain-empty .mb-empty-title{font-family:var(--mono);font-size:.95rem;color:var(--text);letter-spacing:.5px;margin-bottom:8px}
 .mem-brain-empty .mb-empty-sub{font-size:.74rem;color:var(--muted);max-width:380px;line-height:1.5}
@@ -1240,7 +1243,7 @@ button.diff-path:hover{color:var(--accent);text-decoration:underline}
 .mbi-text{font-size:.72rem;color:var(--text);line-height:1.45;white-space:pre-wrap}
 .mbi-meta{margin-top:5px;font-family:var(--mono);font-size:.6rem;color:var(--muted);letter-spacing:.3px}
 .mbi-more{padding:10px;text-align:center;font-family:var(--mono);font-size:.64rem;color:var(--muted)}
-.mem-brain-loading{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-family:var(--mono);font-size:.8rem;color:var(--accent);letter-spacing:.5px}
+.mem-brain-loading{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-family:var(--mono);font-size:.8rem;color:var(--text);letter-spacing:.5px}
 @media (max-width:760px){.mem-brain{height:620px}.mem-brain-inspector{position:absolute;inset:0;z-index:1}}
 /* Core node — the agent ID card (full-width banner) + full-page dossier.
    Theme-adaptive: light in light mode, dark in dark mode. */

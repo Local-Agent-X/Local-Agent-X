@@ -21,7 +21,7 @@ const LIMIT = 40000;
 const LABEL_CHARS = 1500; // how much of each memory is read to name its topic
 const LABEL_WORDS = 3;
 // Bump when the layout/label algorithm changes so stale disk caches recompute.
-const VERSION = "v5";
+const VERSION = "v6";
 const yieldTick = () => new Promise<void>((r) => setImmediate(r));
 
 export interface AtlasCluster {
@@ -30,6 +30,7 @@ export interface AtlasCluster {
   count: number;
   cx: number;
   cy: number;
+  cz: number;
 }
 
 export interface AtlasLayout {
@@ -141,7 +142,7 @@ async function buildClusters(
   const { words, files } = await countWords(db, new Map(ids.map((id, i) => [id, assign[i]])), k);
   const labels = labelClusters(words, files, LABEL_WORDS);
   const at = placeTopics(centroids, used);
-  return used.map((c, i) => ({ id: c, label: labels[c], count: count[c], cx: at[i][0], cy: at[i][1] }));
+  return used.map((c, i) => ({ id: c, label: labels[c], count: count[c], cx: at[i][0], cy: at[i][1], cz: at[i][2] }));
 }
 
 // For each topic, how many of its files use each word. Rows arrive file by file,
@@ -177,8 +178,8 @@ async function countWords(
   return { words, files };
 }
 
-// Topic centers on their two main axes of difference.
-function placeTopics(centroids: Float32Array, used: number[]): Array<[number, number]> {
+// Topic centers on their three main axes of difference.
+function placeTopics(centroids: Float32Array, used: number[]): Array<[number, number, number]> {
   const mean = new Float64Array(DOUT);
   for (const c of used) for (let j = 0; j < DOUT; j++) mean[j] += centroids[c * DOUT + j] / used.length;
   const cov = new Float64Array(DOUT * DOUT);
@@ -194,7 +195,7 @@ function placeTopics(centroids: Float32Array, used: number[]): Array<[number, nu
     for (let j = 0; j < DOUT; j++) s += (centroids[c * DOUT + j] - mean[j]) * axis[j];
     return s;
   };
-  return used.map((c) => [along(c, axes[0]), along(c, axes[1])]);
+  return used.map((c) => [along(c, axes[0]), along(c, axes[1]), along(c, axes[2])]);
 }
 
 // Region graph edges: connect each cluster to its 2 nearest neighbors in the

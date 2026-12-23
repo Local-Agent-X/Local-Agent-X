@@ -49,7 +49,7 @@ export function openInspector(topic, items, closed) {
   panel.style.display = '';
 }
 
-function closeInspector() {
+export function closeInspector() {
   panel.style.display = 'none';
   if (onClose) onClose();
   onClose = null;

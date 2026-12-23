@@ -1,6 +1,6 @@
 import { afterEach, describe, it, expect } from "vitest";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, realpathSync, writeFileSync, rmSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -40,6 +40,72 @@ describe("a relocated data dir is shadowed like ~/.lax", () => {
       rmSync(dir, { recursive: true, force: true });
       rmSync(home, { recursive: true, force: true });
     }
+  });
+});
+
+// install.sh puts the official Node in ~/.lax/runtime, inside the shadowed data
+// dir. The cage's first process is that node, so hiding it failed every shell
+// command: "bwrap: execvp ~/.lax/runtime/bin/node: No such file or directory"
+// (a fresh Ubuntu install, 2026-12-22).
+describe("the app-owned node under the shadowed ~/.lax", () => {
+  function homeWithRuntime(): { home: string; runtime: string; node: string } {
+    const home = makeHome();
+    const runtime = join(home, ".lax", "runtime");
+    mkdirSync(join(runtime, "bin"), { recursive: true });
+    const node = join(runtime, "bin", "node");
+    writeFileSync(node, "");
+    writeFileSync(join(home, ".lax", "auth.json"), "SECRET");
+    return { home, runtime, node };
+  }
+
+  it.each(["guarded", "shell"] as const)("is bound back read-only after the shadow (%s)", (scope) => {
+    const { home, runtime, node } = homeWithRuntime();
+    try {
+      const args = generateBwrapArgs(home, scope, undefined, null, node);
+      const shadow = args.indexOf(join(home, ".lax"));
+      const at = args.indexOf(runtime);
+      expect(args[shadow - 1]).toBe("--tmpfs");
+      expect(at).toBeGreaterThan(shadow);
+      expect(args.slice(at - 1, at + 2)).toEqual(["--ro-bind", runtime, runtime]);
+    } finally { rmSync(home, { recursive: true, force: true }); }
+  });
+
+  it("a server node loose in a shadowed dir is bound as the file, never its folder", () => {
+    const home = makeHome();
+    try {
+      const node = join(home, ".lax", "node");
+      writeFileSync(node, "");
+      const args = generateBwrapArgs(home, "guarded", undefined, null, node);
+      expect(args.join(" ")).toContain(`--ro-bind ${node} ${node}`);
+      expect(args.filter((a) => a === join(home, ".lax"))).toHaveLength(1);
+    } finally { rmSync(home, { recursive: true, force: true }); }
+  });
+
+  it("adds nothing when no runtime is under a shadow, or the scope does not shadow it", () => {
+    const plain = makeHome();
+    const { home, runtime, node } = homeWithRuntime();
+    try {
+      expect(generateBwrapArgs(plain, "guarded", undefined, null, process.execPath)).not.toContain(process.execPath);
+      expect(generateBwrapArgs(home, "server", undefined, null, node)).not.toContain(runtime);
+    } finally {
+      rmSync(plain, { recursive: true, force: true });
+      rmSync(home, { recursive: true, force: true });
+    }
+  });
+
+  it.skipIf(!bwrapHere)("runs in the cage, cannot be changed from it, and leaves the rest of ~/.lax hidden (live)", () => {
+    const { home, node } = homeWithRuntime();
+    try {
+      writeFileSync(node, "#!/bin/sh\necho RAN\n");
+      chmodSync(node, 0o755);
+      const script = `"${node}"; echo x > "${node}" 2>/dev/null || echo READ-ONLY; cat "${join(home, ".lax", "auth.json")}" 2>/dev/null || echo HIDDEN`;
+      const out = execFileSync(resolveBwrapPath()!,
+        [...generateBwrapArgs(home, "guarded", { network: "namespace" }, null, node), "/bin/bash", "-c", script],
+        { encoding: "utf-8", timeout: 10_000, stdio: ["ignore", "pipe", "pipe"] });
+      expect(out.trim().split("\n")).toEqual(["RAN", "READ-ONLY", "HIDDEN"]);
+      expect(readFileSync(node, "utf-8")).toContain("echo RAN");
+      expect(existsSync(join(home, ".lax", "auth.json"))).toBe(true);
+    } finally { rmSync(home, { recursive: true, force: true }); }
   });
 });
 

@@ -16,7 +16,9 @@
 //      egress cluster at the namespace, not by binary name.
 //   2. Read AND write of the sensitive home dirs (~/.ssh, ~/.aws, ~/.lax, …) —
 //      each shadowed by an empty --tmpfs; derived from the ONE list in
-//      sandbox/validate.ts. Reads see nothing, writes are throwaway.
+//      sandbox/validate.ts. Reads see nothing, writes are throwaway. The one
+//      exception is the app-owned node in ~/.lax/runtime, bound back
+//      read-only: the installer puts it there, and the cage runs on it.
 //   3. Sensitive files — each shadowed by --ro-bind /dev/null, so reads are
 //      empty and writes fail. The persistence locations (shell startup files,
 //      login autostart, systemd user units, git config: the ONE list in
@@ -56,7 +58,8 @@ import { resolveTrustedExecutable } from "./trusted-executable.js";
 const logger = createLogger("sandbox");
 import { NS_FORWARDER_SOURCE } from "./ns-forwarder-source.js";
 import type { SandboxScope } from "./types.js";
-import { installRootWriteRule, type InstallRootRule } from "../security/layer/install-root.js";
+import { installRootWriteRule, launcherRuntimeFolder, type InstallRootRule } from "../security/layer/install-root.js";
+import { pathIsWithin } from "../security/layer/path-within.js";
 import { cagePersistenceLocations } from "../security/layer/persistence-locations.js";
 
 /** The network a guarded cage gets. */
@@ -115,6 +118,19 @@ function canonical(path: string): string {
 }
 
 /**
+ * What the cage must run that the shadows would hide: the app-owned node's
+ * folder (npm and npx live beside it), and the node this server runs on, which
+ * is the cage's first process when there is a bridge (wrapForBwrap). That one
+ * is the file alone: its folder could hold anything. Neither is returned when
+ * it is a shadowed dir itself or contains one, which would undo the shadow.
+ */
+function shadowedRuntimes(realHome: string, shadowed: string[], execPath: string): string[] {
+  const folder = launcherRuntimeFolder("linux", realHome);
+  return [...new Set([...(folder ? [folder] : []), execPath].filter((p) => existsSync(p)).map(canonical))]
+    .filter((p) => shadowed.some((dir) => pathIsWithin(dir, p)) && !shadowed.some((dir) => pathIsWithin(p, dir)));
+}
+
+/**
  * Build the bwrap argv that precedes the target + its args. `home` is
  * injectable for tests; defaults to the real home. Only emits --tmpfs /
  * --ro-bind entries for targets that exist — bwrap errors out on missing
@@ -128,8 +144,9 @@ function canonical(path: string): string {
  * write deny applies to the agent scopes ("shell", "guarded"), never "server":
  * the server writes its own install (updates, the manifest). `installRoot` is
  * injectable for tests; undefined reads the live install root and workspace.
+ * `execPath` is the node the server runs on, injectable for tests.
  */
-export function generateBwrapArgs(home: string = homedir(), scope: SandboxScope = "shell", net?: BwrapNetwork, installRoot?: InstallRootRule | null): string[] {
+export function generateBwrapArgs(home: string = homedir(), scope: SandboxScope = "shell", net?: BwrapNetwork, installRoot?: InstallRootRule | null, execPath: string = process.execPath): string[] {
   const realHome = canonical(home);
   const bridge = bridgeMounted(scope, net);
   // Resolved only for agent scopes: the server-scope cage is built before the
@@ -168,13 +185,12 @@ export function generateBwrapArgs(home: string = homedir(), scope: SandboxScope 
     scope === "guarded" ? GUARDED_SCOPE_EXEMPT_DIRS :
     new Set<string>();
   const denyDirs = HOME_RELATIVE_DENY_DIRS.filter((d) => !exemptDirs.has(d));
-  for (const dir of denyDirs) {
-    const p = canonical(join(realHome, dir));
-    if (existsSync(p)) args.push("--tmpfs", p);
-  }
-  for (const p of configuredDataDirDeny(realHome, exemptDirs)) {
-    if (existsSync(p)) args.push("--tmpfs", p);
-  }
+  const shadowed = [...denyDirs.map((dir) => canonical(join(realHome, dir))), ...configuredDataDirDeny(realHome, exemptDirs)]
+    .filter((p) => existsSync(p));
+  for (const p of shadowed) args.push("--tmpfs", p);
+  // After every shadow, since the later mount is the one seen. Read-only: the
+  // server itself runs from here next time.
+  for (const p of shadowedRuntimes(realHome, shadowed, execPath)) args.push("--ro-bind", p, p);
 
   for (const file of HOME_RELATIVE_DENY_FILES) {
     const p = canonical(join(realHome, file));

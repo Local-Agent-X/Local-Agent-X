@@ -15,11 +15,25 @@
  * would otherwise report it missing. Parity battery 2026-11-16: the digest told
  * the model an existing src/domain/index.ts was "not on disk" in 5 of 39 runs,
  * and each spent one or two steps proving it was there.
+ *
+ * It is also read against the folders the session has been working in
+ * (foldersWorkedIn), because a request rarely repeats the folder its chat has
+ * been in all along. Live 2026-12-22: a chat fixed a repository outside the
+ * workspace by absolute path, built an app (which bound its root to the app's
+ * folder), then got a pasted review citing `apps/web/src/services/tv.ts:150`.
+ * Both cited files read as "not on disk yet" and the model was told to write
+ * them. A path cited at a line is text that is already there and never a file
+ * to make, so the missing-files reading leaves those out too (citedAtLine).
  */
 import { existsSync } from "node:fs";
+import { homedir } from "node:os";
+import { dirname } from "node:path";
+import { filesSeenBy } from "../../tools/read-state.js";
+import { escapeRegex } from "../adapters/tool-call-text-tags.js";
 
 const PATH_IN_REQUEST = /(?:^|[\s"'`(\[])((?:\/|~\/|\.{1,2}\/)?[\w.-]+(?:\/[\w.-]+)+|\/[\w.-]+)/g;
 const MAX_NAMED_PATHS = 12;
+const MAX_FOLDERS_WORKED_IN = 48;
 // A Windows folder or file named with its drive: the path reader above takes
 // only slash-joined tokens, so "C:\work\shop" would never be a root.
 const DRIVE_PATH_IN_REQUEST = /(?:^|[\s"'`(\[])([A-Za-z]:[\\/][^\s"'`)\]]*)/g;
@@ -60,6 +74,43 @@ export function rootsNamedIn(request: string): string[] {
   return roots;
 }
 
+const depthOf = (dir: string): number => dir.split(/[\\/]+/).filter(Boolean).length;
+const sameOrInside = (dir: string, inner: string): boolean => {
+  const a = dir.replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
+  const b = inner.replace(/\\/g, "/").toLowerCase();
+  return b === a || b.startsWith(`${a}/`);
+};
+
+/**
+ * The folders a session has been working in: every folder above a file it has
+ * read or written, the shallowest first, so a repository's root is tried before
+ * its subfolders. The home folder, what is above it and a drive's root are left
+ * out: a relative path found there is a coincidence, not the file the request
+ * means. Only ever further places to FIND a named path, so a wrong one costs a
+ * lookup and can never report a file missing.
+ */
+export function foldersWorkedIn(files: readonly string[], home: string = homedir()): string[] {
+  const folders = new Set<string>();
+  for (const file of files) {
+    for (let dir = dirname(file); dir !== dirname(dir); dir = dirname(dir)) {
+      if (!sameOrInside(dir, home)) folders.add(dir);
+    }
+  }
+  return [...folders].sort((a, b) => depthOf(a) - depthOf(b)).slice(0, MAX_FOLDERS_WORKED_IN);
+}
+
+/** The folders `sessionId` has been working in, from the files it has read or
+ *  written (tools/read-state.ts): the anchors every reading of a request's
+ *  paths adds to the ones the request names. */
+export function sessionFolders(sessionId: string | undefined): string[] {
+  return foldersWorkedIn(filesSeenBy(sessionId));
+}
+
+/** The request cites `p` at a line (`src/cart.ts:42`). */
+export function citedAtLine(request: string, p: string): boolean {
+  return new RegExp(`${escapeRegex(p)}:\\d`).test(request);
+}
+
 function isRelative(p: string): boolean {
   return !/^(?:[\\/~]|[A-Za-z]:[\\/])/.test(p);
 }
@@ -69,7 +120,7 @@ function isRelative(p: string): boolean {
  * for a relative path, the same path under each folder the request names. The
  * first reading that exists wins; when none does, the session's reading stands
  * as the one the request most likely means. Undefined when the resolver refuses
- * every reading.
+ * every reading. `roots` is the request's own folders, then the session's.
  */
 export function locateNamedPath(
   p: string,
@@ -95,16 +146,18 @@ export function locateNamedPath(
  * Hermes ended with the named output never written (llm-inference-batching-
  * scheduler had a plan meeting every threshold three minutes before its
  * deadline), so the digest states which named files are still missing.
+ * `workedIn` is the session's folders (sessionFolders).
  */
 export function missingNamedFiles(
   request: string,
   resolve: (p: string) => string,
   exists: (abs: string) => boolean = existsSync,
+  workedIn: readonly string[] = [],
 ): string[] {
-  const roots = rootsNamedIn(request);
+  const roots = [...rootsNamedIn(request), ...workedIn];
   const missing: string[] = [];
   for (const p of pathsNamedIn(request)) {
-    if (!isFileShaped(p)) continue;
+    if (!isFileShaped(p) || citedAtLine(request, p)) continue;
     const found = locateNamedPath(p, roots, resolve, exists);
     if (found && !found.exists) missing.push(p);
   }

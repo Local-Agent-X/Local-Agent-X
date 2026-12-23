@@ -28,7 +28,7 @@ import { getSessionForOp } from "../../ops/session-bridge.js";
 import { resolveAgentPath } from "../../workspace/paths.js";
 import { auditDoneClaim, AUDIT_EVIDENCE_LIMIT } from "../../classifiers/done-claim-audit.js";
 import { collectDiffEvidence } from "./diff-evidence.js";
-import { locateNamedPath, pathsNamedIn, rootsNamedIn } from "./request-named-paths.js";
+import { locateNamedPath, pathsNamedIn, rootsNamedIn, sessionFolders } from "./request-named-paths.js";
 import { createLogger } from "../../logger.js";
 import { reading, type Raised } from "./decide-outcome-gate-contract.js";
 import type { Op } from "../../ops/types.js";
@@ -91,8 +91,9 @@ export function namedPathEvidence(
   request: string,
   resolve: (p: string) => string,
   describe: (abs: string) => string = describeNamedPath,
+  workedIn: readonly string[] = [],
 ): string {
-  const roots = rootsNamedIn(request);
+  const roots = [...rootsNamedIn(request), ...workedIn];
   const lines: string[] = [];
   for (const p of pathsNamedIn(request)) {
     const found = locateNamedPath(p, roots, resolve);
@@ -186,7 +187,7 @@ export async function runSpecAuditGate(op: Op, opts: SpecAuditOptions = {}): Pro
     logger.debug(`op=${op.id} no diff and no readable edited file — gate is a no-op`);
     return NO_RETRY;
   }
-  const named = namedPathEvidence(request, (p) => resolveAgentPath(p, sessionId), opts.describeNamedPath);
+  const named = namedPathEvidence(request, (p) => resolveAgentPath(p, sessionId), opts.describeNamedPath, sessionFolders(sessionId));
   if (named) evidence = `${named}\n\n${evidence}`;
 
   if (!opts.deferMark) AUDITED.add(op.id);

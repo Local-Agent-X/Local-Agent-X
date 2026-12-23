@@ -15,13 +15,14 @@
  * budget ladder's first rung (25% of 160) never comes; the restate clock does.
  *
  * Named files are the request's own (`currentUserMessage`, the op's task),
- * file-shaped and resolved the way the file tools resolve them
- * (request-named-paths.ts). Inputs already exist and never count.
+ * file-shaped and resolved the way the file tools resolve them, then against
+ * the folders the session has been working in (request-named-paths.ts). Inputs
+ * already exist and never count, and neither does a path cited at a line.
  */
 import { producesWork, type CanonicalMiddleware } from "./types.js";
 import { getMiddlewareState } from "./state.js";
 import { goalRestateAfterTurn } from "../turn-loop/situational-awareness.js";
-import { missingNamedFiles } from "../turn-loop/request-named-paths.js";
+import { missingNamedFiles, sessionFolders } from "../turn-loop/request-named-paths.js";
 import { classifyModel, type ModelTier } from "../../model-tiers.js";
 import { getSessionForOp } from "../../ops/session-bridge.js";
 import { resolveAgentPath } from "../../workspace/paths.js";
@@ -52,7 +53,7 @@ export const deliverableFirstMiddleware: CanonicalMiddleware = {
     const state = getMiddlewareState(ctx.op.id, KEY, () => ({ fired: false }));
     if (state.fired) return { kind: "continue" };
     const sessionId = getSessionForOp(ctx.op.id);
-    const missing = missingNamedFiles(ctx.currentUserMessage, (p) => resolveAgentPath(p, sessionId));
+    const missing = missingNamedFiles(ctx.currentUserMessage, (p) => resolveAgentPath(p, sessionId), undefined, sessionFolders(sessionId));
     if (missing.length === 0) return { kind: "continue" };
     state.fired = true;
     return { kind: "nudge", message: deliverableNudge(missing), reason: "deliverable-first" };

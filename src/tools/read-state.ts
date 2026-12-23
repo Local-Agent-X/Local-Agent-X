@@ -241,6 +241,14 @@ export function seenViewFromReadResult(
   };
 }
 
+/** Every file `sessionId` has read or written, as canonical absolute paths:
+ *  where the session has been working, for a reader that has to place a
+ *  relative path the user named (request-named-paths.ts). Empty without a
+ *  session: the shared no-chat record says nothing about any one of them. */
+export function filesSeenBy(sessionId: string | undefined): string[] {
+  return sessionId ? [...(sessionReads(sessionId)?.keys() ?? [])] : [];
+}
+
 export type Freshness = "ok" | "stale" | "unseen";
 
 /** Whether `sessionId` may edit `path` without re-reading.

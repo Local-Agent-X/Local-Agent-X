@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { isFileShaped, locateNamedPath, missingNamedFiles, pathsNamedIn, rootsNamedIn } from "./request-named-paths.js";
+import { citedAtLine, foldersWorkedIn, isFileShaped, locateNamedPath, missingNamedFiles, pathsNamedIn, rootsNamedIn } from "./request-named-paths.js";
 
 // The requests of the four Terminal-Bench 2.0 tasks whose named output was never
 // written (2026-10-31), cut to the sentences that name paths.
@@ -64,6 +64,48 @@ describe("missingNamedFiles", () => {
 
   it("still names a relative file missing when no folder has it", () => {
     expect(missingNamedFiles("Write out/report.md for the data in /srv/data", (p) => p, (abs) => abs === "/srv/data")).toEqual(["out/report.md"]);
+  });
+});
+
+// 2026-12-22: a chat fixed a repository outside the workspace by absolute path,
+// built an app, which bound its root to the app's folder, then got this review
+// pasted in. Both cited files were reported "not on disk yet" and the model was
+// told to write them.
+describe("a request that cites files of the repository the chat has been in", () => {
+  const REVIEW = "TV display music: the track is a Supabase Storage URL (apps/web/src/services/tv.ts:150, played at apps/web/src/pages/TvDisplay.tsx:350), so it would be blocked. Then add apps/web/public/humans.txt and update apps/web/vite.config.ts.";
+  const repo = new Set(["/home/me/shop/apps/web/src/services/tv.ts", "/home/me/shop/apps/web/src/pages/TvDisplay.tsx", "/home/me/shop/apps/web/vite.config.ts"]);
+  const appFolder = (p: string) => (p.startsWith("/") ? p : `/home/me/workspace/apps/game/${p}`);
+  const exists = (abs: string) => repo.has(abs);
+  const workedIn = foldersWorkedIn(["/home/me/shop/vercel.json", "/home/me/shop/apps/web/public/robots.txt"], "/home/me");
+
+  it("finds a relative path under a folder the session has been working in", () => {
+    expect(missingNamedFiles(REVIEW, appFolder, exists, workedIn)).toEqual(["apps/web/public/humans.txt"]);
+  });
+
+  it("never counts a path cited at a line, whatever the session's root", () => {
+    expect(citedAtLine(REVIEW, "apps/web/src/services/tv.ts")).toBe(true);
+    expect(citedAtLine(REVIEW, "apps/web/vite.config.ts")).toBe(false);
+    expect(missingNamedFiles(REVIEW, appFolder, exists)).toEqual(["apps/web/public/humans.txt", "apps/web/vite.config.ts"]);
+  });
+});
+
+describe("foldersWorkedIn", () => {
+  it("is every folder above the session's files, the shallowest first, once each", () => {
+    expect(foldersWorkedIn(["/home/me/shop/apps/web/a.ts", "/home/me/shop/vercel.json"], "/home/me"))
+      .toEqual(["/home/me/shop", "/home/me/shop/apps", "/home/me/shop/apps/web"]);
+  });
+
+  it("leaves out the home folder, what is above it and the drive's root", () => {
+    expect(foldersWorkedIn(["/home/me/notes.md", "/srv/data/in.csv"], "/home/me")).toEqual(["/srv", "/srv/data"]);
+  });
+
+  // Drive paths split on a backslash only where the platform's own path does.
+  it.runIf(process.platform === "win32")("reads a drive path, and matches the home folder whatever its case or slashes", () => {
+    expect(foldersWorkedIn(["C:\\Users\\me\\shop\\apps\\a.ts"], "c:/users/me")).toEqual(["C:\\Users\\me\\shop", "C:\\Users\\me\\shop\\apps"]);
+  });
+
+  it("is empty for a session that has touched no file", () => {
+    expect(foldersWorkedIn([], "/home/me")).toEqual([]);
   });
 });
 

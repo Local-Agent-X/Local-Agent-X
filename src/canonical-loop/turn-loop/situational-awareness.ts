@@ -38,7 +38,7 @@ import { classifyModel, type ModelTier } from "../../model-tiers.js";
 import { createLogger } from "../../logger.js";
 import { resolveAgentPath, sessionWorkRootOf } from "../../workspace/paths.js";
 import { workRootGitLine } from "./work-root-git.js";
-import { missingNamedFiles } from "./request-named-paths.js";
+import { missingNamedFiles, sessionFolders } from "./request-named-paths.js";
 import { projectCheckLine } from "./project-check-line.js";
 import { opEditedSourcePaths } from "../middlewares/verify-gate.js";
 import { workspaceRoot } from "../../config.js";
@@ -118,7 +118,9 @@ export async function buildSituationalAwareness(op: Op, turnIdx: number): Promis
   // The files the request names that are still not on disk, checked when the
   // goal is restated: by then the agent is deep enough in that a named output
   // never written is the thing most worth knowing (request-named-paths.ts).
-  const missingFiles = firstUserText ? missingNamedFiles(firstUserText, (p) => resolveAgentPath(p, sessionId || undefined)) : [];
+  const missingFiles = firstUserText
+    ? missingNamedFiles(firstUserText, (p) => resolveAgentPath(p, sessionId || undefined), undefined, sessionFolders(sessionId || undefined))
+    : [];
   // Once the request has edited source, the project's own check, so the agent
   // runs that command instead of guessing at one (project-check-line.ts).
   const edited = opEditedSourcePaths(op.id).map((p) => resolveAgentPath(p, sessionId || undefined));

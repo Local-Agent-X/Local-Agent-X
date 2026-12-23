@@ -15,6 +15,7 @@ import {
   sweepExternalChanges,
   resolveExternalChange,
   seenViewFromReadResult,
+  filesSeenBy,
   _entryForTest,
 } from "./read-state.js";
 
@@ -48,6 +49,19 @@ function tmpFile(name: string, body: string): string {
 }
 
 const JUNCTIONS_OK = process.platform === "win32" ? CAN_CREATE_WINDOWS_JUNCTION : true;
+
+describe("filesSeenBy", () => {
+  it("lists the files one session has read or written, and no other session's", () => {
+    const a = tmpFile("a.txt", "a\n");
+    const b = tmpFile("b.txt", "b\n");
+    recordFileSeen("seen-1", a);
+    recordFileSeen("seen-2", b);
+    expect(filesSeenBy("seen-1")).toEqual([realpathSync(a)]);
+    expect(filesSeenBy(undefined)).toEqual([]);
+    forgetSessionReads("seen-1");
+    forgetSessionReads("seen-2");
+  });
+});
 
 describe("read-state freshness", () => {
   it("reports unseen until the session records the file", () => {

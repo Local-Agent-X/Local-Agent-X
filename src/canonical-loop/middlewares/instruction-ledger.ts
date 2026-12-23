@@ -20,6 +20,12 @@
  *
  * Nor for agent-written tasks (agent_spawn, op_submit): those inherit the
  * delegating op's bans (Op.inheritedConstraints) — see ops/delegation.ts.
+ *
+ * Nor for a message the app sent the chat (chat-ws/app-message.ts): it is the
+ * app's words, and it quotes other text, a finished worker's task among it. A
+ * chat woken for its reviewer's report was refused every write, "from your
+ * instruction: Do NOT modify", words the agent itself had written into the
+ * reviewer's brief (2026-12-23). Such a turn records the empty ledger.
  */
 import { setOpLedger } from "../instruction-ledger/index.js";
 import type { InstructionLedger } from "../instruction-ledger/index.js";
@@ -28,6 +34,7 @@ import type { InstructionLedger } from "../instruction-ledger/index.js";
 import { extractConstraints } from "../instruction-ledger/extract.js";
 import { getMiddlewareState } from "./state.js";
 import { isHarnessAuthoredTask, type CanonicalMiddleware } from "./types.js";
+import { APP_MESSAGE_LEAD } from "../../harness-text.js";
 
 interface FiredFlag { fired: boolean }
 
@@ -53,7 +60,7 @@ export function createInstructionLedgerMiddleware(
       // that decide this (the synthetic op-type set and the per-op provenance
       // stamp) live in types.js next to isWorkerOp; see isHarnessAuthoredTask
       // for why both are needed and why it is NOT the worker-lane predicate.
-      if (isHarnessAuthoredTask(ctx)) {
+      if (isHarnessAuthoredTask(ctx) || ctx.currentUserMessage.startsWith(APP_MESSAGE_LEAD)) {
         setOpLedger(ctx.op.id, emptyLedger());
         return { kind: "continue" };
       }

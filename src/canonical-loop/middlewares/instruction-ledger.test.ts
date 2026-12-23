@@ -64,6 +64,25 @@ describe("instructionLedgerMiddleware", () => {
   // ("keep credential-file access and token output forbidden"), the worker
   // mined that as the user's sensitive-read ban, and every read of its repo
   // was hard-denied. An agent-written task inherits the delegating op's bans.
+  it("a message the app sent is never mined: the worker task it quotes is not the user's instruction", async () => {
+    let called = false;
+    const spyExtract = (msg: string) => { called = true; return offlineExtract(msg); };
+    const mw = createInstructionLedgerMiddleware(spyExtract);
+    const wake = [
+      "(Sent by the app, not typed by the user: background work you started has ended.)",
+      '- "Reviewer: Review the uncommitted change in this repository. Do NOT modify any files." finished.',
+      "Then, if what the user asked for is still unfinished, take its next step now.",
+    ].join("\n");
+    // The same words typed by the user are a ban: the lead is what decides.
+    expect((await offlineExtract(wake.split("\n")[1]!)).prohibitions).toContain("workspace-write");
+    const c = ctx({ op: { id: "op-app-message-wake", type: "chat_turn", lane: "interactive" }, currentUserMessage: wake });
+    const r = await mw.beforeTurn!(c);
+    expect(r.kind).toBe("continue");
+    expect(called).toBe(false);
+    expect(getOpLedger(c.op.id)).toEqual({ prohibitions: [], obligations: [], phrases: [] });
+    expect(opHasConstraints(c.op.id)).toBe(false);
+  });
+
   it("agent-authored op: never mines the parent's paraphrase, inherits the delegating op's bans", async () => {
     let called = false;
     const spyExtract = (msg: string) => { called = true; return offlineExtract(msg); };

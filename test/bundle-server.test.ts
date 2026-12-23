@@ -98,6 +98,6 @@ describe("bundle-server", () => {
     expect(at(/scripts\/bundle-server\.mjs/)).toBe(at(/scripts\/tsc\.mjs/) + 1);
     expect(at(/scripts\/bundle-server\.mjs/)).toBeLessThan(at(/write-built-ref/));
     // postinstall compiles too (scripts/prebuild-dist.mjs); it must not leave the unbundled entry.
-    expect(readFileSync(join(process.cwd(), "scripts", "prebuild-dist.mjs"), "utf8")).toMatch(/execSync\("tsc"[\s\S]*bundle-server\.mjs/);
+    expect(readFileSync(join(process.cwd(), "scripts", "prebuild-dist.mjs"), "utf8")).toMatch(/execSync\("node [^"]*scripts\/tsc\.mjs"[\s\S]*bundle-server\.mjs/);
   });
 });

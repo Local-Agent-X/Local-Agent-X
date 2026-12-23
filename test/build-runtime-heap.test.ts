@@ -23,6 +23,14 @@ describe("build:runtime compile heap", () => {
     expect(Number(heap![1])).toBeGreaterThanOrEqual(4096);
   });
 
+  // npm ci's postinstall compiles too. With a bare `tsc` it aborted on an 8 GB
+  // server (2026-12-22) and printed a crash in the middle of a good install.
+  it("is the same command the install-time build runs", () => {
+    const prebuild = readFileSync(join(process.cwd(), "scripts", "prebuild-dist.mjs"), "utf-8");
+    expect(prebuild).toContain(`execSync("${compileStep()}"`);
+    expect(prebuild).not.toMatch(/execSync\("(npx )?tsc\b/);
+  });
+
   // A git worktree has no node_modules of its own: a step naming
   // node_modules/typescript by path failed every build there.
   it("finds TypeScript the way node finds a package, so a worktree compiles too", () => {

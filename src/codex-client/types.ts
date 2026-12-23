@@ -25,6 +25,8 @@ export interface CodexStreamEvent {
   text?: string;
   item_id?: string;
   summary_index?: number;
+  // response.output_text.annotation.added: the page a source marker cites
+  annotation?: unknown;
   // response.function_call_arguments.delta
   name?: string;
   call_id?: string;
@@ -36,7 +38,8 @@ export interface CodexStreamEvent {
     incomplete_details?: { reason?: string };
     output?: Array<{
       type: string;
-      content?: Array<{ type?: string; text?: string }>;
+      id?: string;
+      content?: Array<{ type?: string; text?: string; annotations?: unknown[] }>;
       name?: string;
       call_id?: string;
       arguments?: string;

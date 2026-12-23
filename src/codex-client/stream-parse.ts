@@ -7,6 +7,7 @@
 import { parseReasoningItem, type ReasoningItem } from "../codex-message-convert.js";
 import { encodeToolCallId } from "../codex-message-convert.js";
 import { createLogger } from "../logger.js";
+import { CitationState } from "./citations.js";
 import type {
   CodexStreamEvent,
   CodexStreamYield,
@@ -37,6 +38,9 @@ export interface CodexStreamState {
   // full text emits once from `.done`; a true-streaming Responses API adds the
   // key on the first delta and the `.done` is suppressed.
   reasoningSummaryStreamed: Set<string>;
+  // OpenAI's source markers, swapped for links on the way out (citations.ts).
+  // `fullText` keeps the text as it arrived.
+  citations: CitationState;
 }
 
 export function createCodexStreamState(): CodexStreamState {
@@ -49,6 +53,7 @@ export function createCodexStreamState(): CodexStreamState {
     stopReason: undefined,
     reasoningItems: [],
     reasoningSummaryStreamed: new Set(),
+    citations: new CitationState(),
   };
 }
 
@@ -60,7 +65,15 @@ export async function* processCodexEvent(
   // Text delta
   if (event.type === "response.output_text.delta" && event.delta) {
     state.fullText += event.delta;
-    yield { type: "text", delta: event.delta };
+    yield* shownText(state.citations.text(event.item_id ?? "", event.delta));
+    return;
+  }
+  if (event.type === "response.output_text.annotation.added") {
+    state.citations.add(event.item_id ?? "", event.annotation);
+    return;
+  }
+  if (event.type === "response.output_text.done") {
+    yield* shownText(state.citations.end());
     return;
   }
 
@@ -161,7 +174,7 @@ export async function* processCodexEvent(
     const tc = lookupKey ? state.toolCalls.get(lookupKey) : undefined;
     if (tc && tc.name) {
       state.consumedToolCallIds.add(tc.id);
-      yield { type: "tool_call", id: tc.id, name: tc.name, arguments: tc.arguments };
+      yield { type: "tool_call", id: tc.id, name: tc.name, arguments: state.citations.inArguments(tc.itemId, tc.arguments) };
     } else if (lookupKey) {
       const name = tc?.name || (rawEvent.name as string) || "";
       const args = (rawEvent.arguments as string) || tc?.arguments || "";
@@ -170,7 +183,7 @@ export async function* processCodexEvent(
       if (name || args) {
         const compoundId = encodeToolCallId(callId, itemId);
         state.consumedToolCallIds.add(compoundId);
-        yield { type: "tool_call", id: compoundId, name, arguments: args };
+        yield { type: "tool_call", id: compoundId, name, arguments: state.citations.inArguments(itemId, args) };
       }
     }
     return;
@@ -201,6 +214,7 @@ async function* finalizeCompleted(
   model: string,
 ): AsyncGenerator<CodexStreamYield> {
   state.stopReason = stopReasonOf(event);
+  yield* shownText(state.citations.end());
   // Capture the response ID for previous_response_id on the next turn
   if (event.response?.id) {
     state.responseId = event.response.id;
@@ -250,7 +264,7 @@ async function* finalizeCompleted(
             type: "tool_call",
             id: compoundId,
             name: item.name || "",
-            arguments: item.arguments || "",
+            arguments: state.citations.inArguments(itemId, item.arguments || ""),
           };
         }
       }
@@ -261,7 +275,9 @@ async function* finalizeCompleted(
             const missing = part.text.slice(state.fullText.length);
             if (missing) {
               state.fullText += missing;
-              yield { type: "text", delta: missing };
+              const itemId = item.id ?? "";
+              for (const annotation of part.annotations ?? []) state.citations.add(itemId, annotation);
+              yield* shownText(state.citations.text(itemId, missing) + state.citations.end());
             }
           }
         }
@@ -299,6 +315,8 @@ export async function* flushOnAbnormalClose(
 ): AsyncGenerator<CodexStreamYield> {
   logger.warn(`[codex] Stream ended without response.completed event. hasText=${!!state.fullText.trim()} toolCalls=${state.toolCalls.size} usage=${state.usage.inputTokens}in/${state.usage.outputTokens}out`);
 
+  yield* shownText(state.citations.end());
+
   // Flush collected tool calls that were never yielded (happens on abnormal stream close)
   // Only yield if the arguments are valid JSON — partial args from truncated streams
   // produce broken tool calls with undefined fields.
@@ -314,7 +332,7 @@ export async function* flushOnAbnormalClose(
     try { JSON.parse(tc.arguments); argsOk = true; } catch { /* partial JSON */ }
     if (argsOk) {
       logger.warn(`[codex] Flushing unyielded tool call: ${tc.name}(${tc.arguments.slice(0, 100)})`);
-      yield { type: "tool_call", id: tc.id, name: tc.name, arguments: tc.arguments };
+      yield { type: "tool_call", id: tc.id, name: tc.name, arguments: state.citations.inArguments(tc.itemId, tc.arguments) };
     } else {
       logger.error(`[codex] Dropping truncated tool call: ${tc.name}(${tc.arguments.length} bytes of partial JSON). Codex stream closed mid-response — likely hit reasoning budget. Consider reducing prompt complexity or increasing max_tokens.`);
     }
@@ -331,6 +349,10 @@ export async function* flushOnAbnormalClose(
   });
   logClassification("codex", model, classification);
   (state.usage as Record<string, unknown>).classification = classification;
+}
+
+function* shownText(delta: string): Generator<CodexStreamYield> {
+  if (delta) yield { type: "text", delta };
 }
 
 /** A reasoning item, once: from its own output_item.done or from the

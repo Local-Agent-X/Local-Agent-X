@@ -13,7 +13,7 @@ code lines (comments and blank lines are free; tiers, not raw counts, so trivial
 *Oversized*: non-test files over 350 code lines and functions (`file#function`) over 100 of
 their own — the source-hygiene caps; each is held at its size in `.code-size-ratchet`.
 
-**Totals:** 85 top-level dirs · 85 live · 0 with no live importer · 2623 non-test source files · 49 oversized · 314 nearing the size cap.
+**Totals:** 85 top-level dirs · 85 live · 0 with no live importer · 2624 non-test source files · 50 oversized · 313 nearing the size cap.
 
 ## Live directories (by how wired-in they are)
 
@@ -70,7 +70,7 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/app-scaffold/` | 12 | 7 | M |  |
 | `src/ari-kernel/` | 12 | 12 | M |  |
 | `src/whatsapp-bridge/` | 12 | 9 | M | 1 |
-| `src/codex-client/` | 11 | 7 | M |  |
+| `src/codex-client/` | 11 | 8 | M | 1 |
 | `src/messaging-bridge/` | 11 | 6 | M |  |
 | `src/agent-guards/` | 10 | 15 | L |  |
 | `src/calendar/` | 10 | 10 | M |  |
@@ -290,6 +290,7 @@ Burn-down targets: find the job that grew and move it to a module named after it
 - `src/canonical-loop/session-bridge-observer.ts#recordCanonicalEventWithSink`
 - `src/canonical-loop/turn-loop/decide-outcome.ts#decideTurnOutcome`
 - `src/canonical-loop/worker.ts#drive`
+- `src/codex-client/stream-parse.ts#processCodexEvent`
 - `src/config.ts#loadConfig`
 - `src/mcp-client/manifest.ts#assessMcpManifest`
 - `src/memory/index-schema-migrations.ts#db.transaction:callback`
@@ -438,7 +439,6 @@ job. Comments are free: never cut them to fit.
 - `src/canonical-loop/checkpoint.ts#commitOwnedTurn` — 90+ own code lines (cap 100)
 - `src/classifiers/classify-with-llm.ts#classifyWithLLM` — 90+ own code lines (cap 100)
 - `src/codex-client/index.ts#streamCodexResponse` — 90+ own code lines (cap 100)
-- `src/codex-client/stream-parse.ts#processCodexEvent` — 90+ own code lines (cap 100)
 - `src/local-runtimes/certification-runner.ts#runExclusive:callback` — 90+ own code lines (cap 100)
 - `src/memory/auto-extract.ts#autoExtractAndSave` — 90+ own code lines (cap 100)
 - `src/memory/extract.ts#runExtraction` — 90+ own code lines (cap 100)

@@ -4,7 +4,7 @@
 // verified on-device, not here.
 
 import { describe, it, expect } from "vitest";
-import { buildFfmpegArgs, buildMacFfmpegArgs, startCapture } from "./ffmpeg-capture.js";
+import { buildFfmpegArgs, buildLinuxFfmpegArgs, buildMacFfmpegArgs, noLinuxScreenReason, startCapture } from "./ffmpeg-capture.js";
 
 describe("buildFfmpegArgs (Windows gdigrab)", () => {
   it("captures the target region and packetizes VP8/RTP", () => {
@@ -62,6 +62,24 @@ describe("buildMacFfmpegArgs (macOS avfoundation)", () => {
     expect(args[args.indexOf("-pixel_format") + 1]).toBe("uyvy422");
     expect(args.indexOf("-pixel_format")).toBeLessThan(args.indexOf("-i"));
     expect(args.join(" ")).toContain("-pix_fmt yuv420p"); // encoder side, kept
+  });
+});
+
+describe("Linux", () => {
+  it("captures the X screen at the stream's rate, not gdigrab", () => {
+    const args = buildLinuxFfmpegArgs({ x: 0, y: 0, width: 1280, height: 900 }, 15, 5004, 700);
+    const line = args.join(" ");
+    expect(line).toContain("-f x11grab -framerate 15 -video_size 1280x900 -i ");
+    expect(args[args.indexOf("-i") + 1]).toMatch(/\+0,0$/);
+    expect(args).not.toContain("gdigrab");
+    expect(line).toContain("-c:v libvpx");
+    expect(line).toContain("rtp://127.0.0.1:5004");
+  });
+
+  it("says why when there is no screen it can capture", () => {
+    expect(noLinuxScreenReason({})).toMatch(/without a screen/);
+    expect(noLinuxScreenReason({ DISPLAY: ":0", WAYLAND_DISPLAY: "wayland-0" })).toMatch(/Wayland/);
+    expect(noLinuxScreenReason({ DISPLAY: ":77" })).toBeNull();
   });
 });
 

@@ -49,7 +49,10 @@ their own. A person signs out at `https://<your address>/door/sign-out`.
 ## Updating, restarting, looking
 
 ```bash
-bash install-server.sh          # update; keeps data, address and passwords
+# update; keeps data, address and passwords
+curl -fsSLO https://raw.githubusercontent.com/Local-Agent-X/Local-Agent-X/main/scripts/server/install-server.sh
+bash install-server.sh
+
 systemctl restart agentx        # restart
 journalctl -u agentx -f         # what it is doing
 ```
@@ -68,14 +71,19 @@ journalctl -u agentx -f         # what it is doing
   wrong tries hold that visitor for 15 minutes.
 - Agent X runs under its own account (`agentx`), not root. Its shell commands
   run in the same sandbox as on any Linux install ([linux.md](linux.md)).
+- The screen its browser is on answers only to programs that hold its key
+  (`~/.lax/screen.key`, new at every start), and the sandbox hides that key from
+  the agent's shell commands.
 
 What it does not protect against: someone who has a password can do whatever
 Agent X can on that server.
 
 ## What is different from the desktop
 
-- The agent's browser runs on the server. You watch it and use it from the
-  Browser panel.
+- The agent's browser runs on the server, on a screen that exists only in memory
+  (`scripts/server/virtual-screen.sh`, the `agentx-screen` service). You watch it
+  and use it from the Browser panel, and a paired phone's Live Screen shows it.
+  The phone can look but not control: that works on Windows and Mac only.
 - The agent sees the server's files, not your computer's.
 - Anything that needs the desktop app (its terminal, opening a file in a
   program, controlling the screen) is not there.

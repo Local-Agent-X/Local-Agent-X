@@ -62,6 +62,18 @@ function safeNum(val: unknown, name: string): number {
   return n;
 }
 
+/** Linux: x11grab of one rectangle of the X screen (the offset rides on the
+ *  display name). Shared by a screenshot and the live screen's stream. */
+export function x11GrabArgs(target: { x: number; y: number; width: number; height: number }, fps: number): string[] {
+  const x = Math.round(target.x);
+  return [
+    "-f", "x11grab",
+    "-framerate", String(fps),
+    "-video_size", `${Math.round(target.width)}x${Math.round(target.height)}`,
+    "-i", `${process.env.DISPLAY || ":0.0"}${x >= 0 ? "+" : ""}${x},${Math.round(target.y)}`,
+  ];
+}
+
 /** Per-platform ffmpeg grab input. Windows: gdigrab (deliberately NOT a
  *  PowerShell script — Defender's AMSI blocks the System.Drawing
  *  CopyFromScreen pattern as a screen-grabber signature, which killed
@@ -71,16 +83,8 @@ function safeNum(val: unknown, name: string): number {
  *  macOS never reaches here — it dispatches to the native `screencapture`
  *  path in screen-capture-mac.ts before the ffmpeg branch. */
 export function grabInputArgs(target: { x: number; y: number; width: number; height: number }): string[] {
+  if (process.platform === "linux") return x11GrabArgs(target, 1);
   const size = `${Math.round(target.width)}x${Math.round(target.height)}`;
-  if (process.platform === "linux") {
-    const x = Math.round(target.x);
-    return [
-      "-f", "x11grab",
-      "-framerate", "1",
-      "-video_size", size,
-      "-i", `${process.env.DISPLAY || ":0.0"}${x >= 0 ? "+" : ""}${x},${Math.round(target.y)}`,
-    ];
-  }
   return [
     "-f", "gdigrab",
     "-framerate", "1",

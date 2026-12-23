@@ -7,7 +7,8 @@
 #   bash install-server.sh --address agent.example.com  your own name, already pointing here
 #   bash install-server.sh --login apple --login google who can sign in (default: owner)
 #
-# Run it again to update: it keeps the data, the address and the passwords.
+# Download and run it again to update: it keeps the data, the address and the
+# passwords.
 set -euo pipefail
 
 REPO="${AGENTX_REPO:-https://github.com/Local-Agent-X/Local-Agent-X.git}"
@@ -20,6 +21,8 @@ HOME_DIR=/home/$ACCOUNT
 APP=$HOME_DIR/local-agent-x
 DOOR_PORT=7090
 UI_PORT="${AGENTX_PORT:-7007}"
+SCREEN=:77
+SCREEN_KEY=$HOME_DIR/.lax/screen.key
 ADDRESS=""
 LOGINS=()
 
@@ -45,7 +48,8 @@ ADDRESS="${ADDRESS#https://}"; ADDRESS="${ADDRESS%/}"; ADDRESS="${ADDRESS,,}"
 say "1/7  System packages"
 export DEBIAN_FRONTEND=noninteractive
 apt-get update -q
-apt-get install -y -q ca-certificates curl git gnupg python3 python3-venv bubblewrap build-essential unzip
+apt-get install -y -q ca-certificates curl git gnupg python3 python3-venv bubblewrap build-essential unzip \
+  xvfb xauth x11-xserver-utils hsetroot matchbox-window-manager
 if ! command -v caddy >/dev/null; then
   # Caddy's own packages, as caddyserver.com/docs/install gives them.
   curl -fsSL https://dl.cloudsmith.io/public/caddy/stable/gpg.key | gpg --dearmor --yes -o /usr/share/keyrings/caddy-stable-archive-keyring.gpg
@@ -140,12 +144,29 @@ $ADDRESS {
 CADDY
 caddy validate --config $CADDYFILE --adapter caddyfile >/dev/null 2>&1 || fail "the web server's settings are not valid (caddy validate --config $CADDYFILE)"
 
+# The screen the agent's browser opens on, which a phone's Live Screen shows.
+cat > /etc/systemd/system/agentx-screen.service <<UNIT
+# Written by install-server.sh (docs/hosting.md).
+[Unit]
+Description=The screen Local Agent X's browser opens on
+
+[Service]
+User=$ACCOUNT
+Environment=DISPLAY=$SCREEN
+Environment=XAUTHORITY=$SCREEN_KEY
+ExecStart=/bin/bash $APP/scripts/server/virtual-screen.sh
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target
+UNIT
 cat > /etc/systemd/system/agentx.service <<UNIT
 # Written by install-server.sh (docs/hosting.md).
 [Unit]
 Description=Local Agent X
-After=network-online.target
-Wants=network-online.target
+After=network-online.target agentx-screen.service
+Wants=network-online.target agentx-screen.service
 
 [Service]
 User=$ACCOUNT
@@ -154,7 +175,8 @@ Environment=HOME=$HOME_DIR
 Environment=PATH=$HOME_DIR/.lax/runtime/bin:/usr/local/bin:/usr/bin:/bin
 Environment=LAX_PORT=$UI_PORT
 Environment=LAX_DISABLE_OS_KEYCHAIN=1
-Environment=LAX_BROWSER_HEADLESS=1
+Environment=DISPLAY=$SCREEN
+Environment=XAUTHORITY=$SCREEN_KEY
 ExecStart=$HOME_DIR/.lax/runtime/bin/node --max-old-space-size=4096 dist/index.js
 Restart=always
 RestartSec=5
@@ -166,10 +188,13 @@ TimeoutStopSec=30
 WantedBy=multi-user.target
 UNIT
 systemctl daemon-reload
-systemctl enable -q agentx caddy
+systemctl enable -q agentx-screen agentx caddy
 if command -v ufw >/dev/null && ufw status | grep -q '^Status: active'; then ufw allow 80,443/tcp >/dev/null; fi
 
 say "7/7  Starting"
+systemctl restart agentx-screen
+for _ in $(seq 1 30); do as_agent env DISPLAY="$SCREEN" XAUTHORITY="$SCREEN_KEY" xrandr >/dev/null 2>&1 && break; sleep 0.5; done
+as_agent env DISPLAY="$SCREEN" XAUTHORITY="$SCREEN_KEY" xrandr >/dev/null 2>&1 || fail "the screen for the agent's browser did not start. Its log: journalctl -u agentx-screen -n 50"
 systemctl restart agentx
 for _ in $(seq 1 90); do curl -fsS -o /dev/null "http://127.0.0.1:$UI_PORT/api/health" 2>/dev/null && break; sleep 2; done
 curl -fsS -o /dev/null "http://127.0.0.1:$UI_PORT/api/health" || fail "Agent X did not start. Its log: journalctl -u agentx -n 100"

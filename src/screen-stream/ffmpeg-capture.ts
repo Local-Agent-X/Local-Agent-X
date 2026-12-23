@@ -14,7 +14,7 @@
 
 import { spawn, execFileSync, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { createSocket, type Socket } from "node:dgram";
-import { listMonitors } from "../screen-capture.js";
+import { listMonitors, x11GrabArgs } from "../screen-capture.js";
 import { createLogger } from "../logger.js";
 import { ffmpegBin } from "../ffmpeg-bin.js";
 import { BITRATE_TIERS_KBPS } from "./bitrate-ladder.js";
@@ -119,6 +119,33 @@ export function buildMacFfmpegArgs(screenIndex: string, fps: number, rtpPort: nu
     "-r", String(fps),
     ...encodeRtpArgs(rtpPort, fps, bitrateKbps),
   ];
+}
+
+/** Linux: x11grab region capture → VP8/RTP. */
+export function buildLinuxFfmpegArgs(target: { x: number; y: number; width: number; height: number }, fps: number, rtpPort: number, bitrateKbps: number): string[] {
+  return [
+    "-hide_banner", "-loglevel", "error",
+    ...x11GrabArgs(target, fps),
+    ...encodeRtpArgs(rtpPort, fps, bitrateKbps),
+  ];
+}
+
+/** Why this Linux machine has no screen ffmpeg can capture, or null when it has
+ *  one. Wayland lets no program read the screen this way: x11grab would stream
+ *  black. */
+export function noLinuxScreenReason(env: NodeJS.ProcessEnv = process.env): string | null {
+  if (env.WAYLAND_DISPLAY) return "Live screen can't show a Wayland desktop. Sign in to that computer with an X11 (Xorg) session to use it.";
+  if (!env.DISPLAY) return "This Agent X runs on a computer without a screen, so there is nothing to show.";
+  return null;
+}
+
+/** The capture command for this platform's screen. */
+async function captureArgs(monitor: number | undefined, fps: number, rtpPort: number, bitrateKbps: number): Promise<string[]> {
+  if (IS_MAC) return buildMacFfmpegArgs(await avfScreenIndex(), fps, rtpPort, bitrateKbps);
+  if (process.platform !== "linux") return buildFfmpegArgs(resolveTarget(monitor), fps, rtpPort, bitrateKbps);
+  const reason = noLinuxScreenReason();
+  if (reason) throw new Error(reason);
+  return buildLinuxFfmpegArgs(resolveTarget(monitor), fps, rtpPort, bitrateKbps);
 }
 
 const IS_MAC = process.platform === "darwin";
@@ -253,11 +280,9 @@ export function startCapture(
     reapOrphanCaptures();
     let args: string[];
     try {
-      args = IS_MAC
-        ? buildMacFfmpegArgs(await avfScreenIndex(), fps, options.rtpPort, bitrateKbps)
-        : buildFfmpegArgs(resolveTarget(options.monitor), fps, options.rtpPort, bitrateKbps);
+      args = await captureArgs(options.monitor, fps, options.rtpPort, bitrateKbps);
     } catch (e) {
-      onError(`Failed to resolve the screen to capture: ${(e as Error).message}`);
+      onError((e as Error).message);
       stop();
       return;
     }

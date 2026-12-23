@@ -37,17 +37,18 @@ const FALLBACK_RECT: Rect = { x: 0, y: 0, width: 1920, height: 1080 };
  *  same coordinate space the injector (input-driver → nut.js) writes into, or
  *  every tap lands off-target.
  *
- *  Windows: listMonitors() is real (PowerShell System.Windows.Forms), so use it
- *  — it carries a monitor index and virtual-desktop origins for multi-monitor.
+ *  Windows and Linux: listMonitors() (PowerShell System.Windows.Forms, xrandr)
+ *  is also what the capture is cut from, so use it — it carries a monitor index
+ *  and virtual-desktop origins for multi-monitor. On Linux nut.js must not even
+ *  be asked (input-driver inputPlatformSupported).
  *
- *  macOS/Linux: listMonitors() has NO native implementation and falls back to a
- *  bogus 1920x1080. Mapping onto that and then injecting into nut.js's real
- *  point space scaled every tap down-and-right (a 1408x881 screen reported as
- *  1920x1080 → x*1.36, y*1.23). Take the size straight from nut.js instead — it
- *  is exactly the space setMousePosition uses, and avfoundation captures the
- *  primary screen, so a monitor index doesn't apply here. */
+ *  macOS: mapping onto anything but nut.js's own point space scaled every tap
+ *  down-and-right (a 1408x881 screen reported as 1920x1080 → x*1.36, y*1.23).
+ *  Take the size straight from nut.js — it is exactly the space
+ *  setMousePosition uses, and avfoundation captures the primary screen, so a
+ *  monitor index doesn't apply here. */
 async function resolveMonitorRect(monitor?: number): Promise<Rect> {
-  if (process.platform === "win32") {
+  if (process.platform !== "darwin") {
     const mons = listMonitors();
     const m = (monitor != null ? mons[monitor] : undefined) ?? mons.find((x) => x.primary) ?? mons[0];
     return m ? { x: m.x, y: m.y, width: m.width, height: m.height } : FALLBACK_RECT;
@@ -69,8 +70,8 @@ export async function describeDisplays(activeMonitor?: number): Promise<{
   width: number;
   height: number;
 }> {
-  // Windows: enumerate real monitors so the phone can offer swipe-between-screens.
-  if (process.platform === "win32") {
+  // Windows and Linux: enumerate real monitors so the phone can offer swipe-between-screens.
+  if (process.platform !== "darwin") {
     const mons = listMonitors();
     const count = Math.max(1, mons.length);
     const primaryIdx = mons.findIndex((m) => m.primary);
@@ -83,7 +84,7 @@ export async function describeDisplays(activeMonitor?: number): Promise<{
     const rect = await resolveMonitorRect(active);
     return { count, active, width: rect.width, height: rect.height };
   }
-  // macOS/Linux: a single capturable screen (avfoundation primary). Report its
+  // macOS: a single capturable screen (avfoundation primary). Report its
   // REAL size so the phone's letterbox math matches the video's true aspect.
   const rect = await resolveMonitorRect(activeMonitor);
   return { count: 1, active: 0, width: rect.width, height: rect.height };

@@ -62,20 +62,7 @@ export async function* processCodexEvent(
   state: CodexStreamState,
   model: string,
 ): AsyncGenerator<CodexStreamYield> {
-  // Text delta
-  if (event.type === "response.output_text.delta" && event.delta) {
-    state.fullText += event.delta;
-    yield* shownText(state.citations.text(event.item_id ?? "", event.delta));
-    return;
-  }
-  if (event.type === "response.output_text.annotation.added") {
-    state.citations.add(event.item_id ?? "", event.annotation);
-    return;
-  }
-  if (event.type === "response.output_text.done") {
-    yield* shownText(state.citations.end());
-    return;
-  }
+  if (yield* outputText(event, state)) return;
 
   // Reasoning-summary output (requested via `reasoning: { summary: "auto" }`),
   // surfaced so the UI renders a "Thinking" block. Two delivery shapes:
@@ -349,6 +336,24 @@ export async function* flushOnAbnormalClose(
   });
   logClassification("codex", model, classification);
   (state.usage as Record<string, unknown>).classification = classification;
+}
+
+/** The events that carry the reply's text and its sources. True when this was one. */
+function* outputText(event: CodexStreamEvent, state: CodexStreamState): Generator<CodexStreamYield, boolean> {
+  if (event.type === "response.output_text.delta" && event.delta) {
+    state.fullText += event.delta;
+    yield* shownText(state.citations.text(event.item_id ?? "", event.delta));
+    return true;
+  }
+  if (event.type === "response.output_text.annotation.added") {
+    state.citations.add(event.item_id ?? "", event.annotation);
+    return true;
+  }
+  if (event.type === "response.output_text.done") {
+    yield* shownText(state.citations.end());
+    return true;
+  }
+  return false;
 }
 
 function* shownText(delta: string): Generator<CodexStreamYield> {

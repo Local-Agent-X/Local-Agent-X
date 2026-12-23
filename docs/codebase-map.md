@@ -13,7 +13,7 @@ code lines (comments and blank lines are free; tiers, not raw counts, so trivial
 *Oversized*: non-test files over 350 code lines and functions (`file#function`) over 100 of
 their own — the source-hygiene caps; each is held at its size in `.code-size-ratchet`.
 
-**Totals:** 85 top-level dirs · 85 live · 0 with no live importer · 2624 non-test source files · 50 oversized · 313 nearing the size cap.
+**Totals:** 85 top-level dirs · 85 live · 0 with no live importer · 2632 non-test source files · 49 oversized · 315 nearing the size cap.
 
 ## Live directories (by how wired-in they are)
 
@@ -21,7 +21,7 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 |---|--:|--:|:--:|--:|
 | `src/ops/` | 245 | 37 | XL | 1 |
 | `src/security/` | 209 | 72 | XL | 2 |
-| `src/tools/` | 203 | 311 | XL | 5 |
+| `src/tools/` | 203 | 312 | XL | 5 |
 | `src/session/` | 177 | 22 | L |  |
 | `src/tool-execution/` | 149 | 101 | XL | 2 |
 | `src/canonical-loop/` | 112 | 342 | XL | 6 |
@@ -31,8 +31,8 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/memory/` | 79 | 169 | XL | 1 |
 | `src/data-lineage/` | 72 | 13 | L |  |
 | `src/agency/` | 68 | 61 | XL |  |
-| `src/chat-ws/` | 66 | 25 | L |  |
-| `src/browser/` | 62 | 102 | XL | 4 |
+| `src/chat-ws/` | 67 | 25 | L |  |
+| `src/browser/` | 63 | 109 | XL | 4 |
 | `src/local-runtimes/` | 56 | 36 | XL |  |
 | `src/tool-policy/` | 53 | 22 | L |  |
 | `src/agent-store/` | 47 | 9 | M | 1 |
@@ -49,9 +49,9 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/protocols/` | 29 | 53 | XL |  |
 | `src/desktop-contract/` | 28 | 13 | M |  |
 | `src/app-runtime/` | 27 | 14 | L |  |
+| `src/server/` *(entrypoint)* | 27 | 90 | XL | 2 |
 | `src/net/` | 26 | 14 | L |  |
 | `src/sandbox/` | 26 | 19 | L |  |
-| `src/server/` *(entrypoint)* | 26 | 90 | XL | 2 |
 | `src/cron/` | 23 | 16 | L |  |
 | `src/integrations/` | 23 | 33 | L |  |
 | `src/voice/` | 23 | 86 | XL | 1 |
@@ -70,7 +70,7 @@ their own — the source-hygiene caps; each is held at its size in `.code-size-r
 | `src/app-scaffold/` | 12 | 7 | M |  |
 | `src/ari-kernel/` | 12 | 12 | M |  |
 | `src/whatsapp-bridge/` | 12 | 9 | M | 1 |
-| `src/codex-client/` | 11 | 8 | M | 1 |
+| `src/codex-client/` | 11 | 8 | M |  |
 | `src/messaging-bridge/` | 11 | 6 | M |  |
 | `src/agent-guards/` | 10 | 15 | L |  |
 | `src/calendar/` | 10 | 10 | M |  |
@@ -290,7 +290,6 @@ Burn-down targets: find the job that grew and move it to a module named after it
 - `src/canonical-loop/session-bridge-observer.ts#recordCanonicalEventWithSink`
 - `src/canonical-loop/turn-loop/decide-outcome.ts#decideTurnOutcome`
 - `src/canonical-loop/worker.ts#drive`
-- `src/codex-client/stream-parse.ts#processCodexEvent`
 - `src/config.ts#loadConfig`
 - `src/mcp-client/manifest.ts#assessMcpManifest`
 - `src/memory/index-schema-migrations.ts#db.transaction:callback`
@@ -385,6 +384,7 @@ job. Comments are free: never cut them to fit.
 - `src/tool-execution/sensitive-read-taint.ts` — 300+ code lines (cap 350)
 - `src/voice/voice-session/turn-runner.ts` — 300+ code lines (cap 350)
 - `src/auth/storage.ts` — 290+ code lines (cap 350)
+- `src/browser/runtime.ts` — 290+ code lines (cap 350)
 - `src/canonical-loop/turn-commit-store.ts` — 290+ code lines (cap 350)
 - `src/mcp-client/connection.ts` — 290+ code lines (cap 350)
 - `src/mcp-client/manifest.ts` — 290+ code lines (cap 350)
@@ -398,10 +398,10 @@ job. Comments are free: never cut them to fit.
 - `src/tools/mac-accessibility.ts` — 290+ code lines (cap 350)
 - `src/tools/process-session.ts` — 290+ code lines (cap 350)
 - `src/auto-build/finish-gates/run.ts` — 280+ code lines (cap 350)
-- `src/browser/runtime.ts` — 280+ code lines (cap 350)
 - `src/canonical-loop/chat-runner/event-pump.ts` — 280+ code lines (cap 350)
 - `src/canonical-loop/process-relay-journal.ts` — 280+ code lines (cap 350)
 - `src/canonical-loop/runtime-failover.ts` — 280+ code lines (cap 350)
+- `src/codex-client/stream-parse.ts` — 280+ code lines (cap 350)
 - `src/memory/index-facts-mutate.ts` — 280+ code lines (cap 350)
 - `src/protocols/builder.ts` — 280+ code lines (cap 350)
 - `src/providers/adapters/openai-http.ts` — 280+ code lines (cap 350)
@@ -439,6 +439,7 @@ job. Comments are free: never cut them to fit.
 - `src/canonical-loop/checkpoint.ts#commitOwnedTurn` — 90+ own code lines (cap 100)
 - `src/classifiers/classify-with-llm.ts#classifyWithLLM` — 90+ own code lines (cap 100)
 - `src/codex-client/index.ts#streamCodexResponse` — 90+ own code lines (cap 100)
+- `src/codex-client/stream-parse.ts#processCodexEvent` — 90+ own code lines (cap 100)
 - `src/local-runtimes/certification-runner.ts#runExclusive:callback` — 90+ own code lines (cap 100)
 - `src/memory/auto-extract.ts#autoExtractAndSave` — 90+ own code lines (cap 100)
 - `src/memory/extract.ts#runExtraction` — 90+ own code lines (cap 100)

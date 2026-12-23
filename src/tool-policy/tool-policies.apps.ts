@@ -252,7 +252,7 @@ export const TOOL_POLICIES_APPS: Record<string, ToolPolicyRow> = {
     rules: [{ id: "allow-session-start", decision: "allow", reason: "Offer or start a linked chat (its turns run through every gate)", priority: 50 }],
   },
   code_handoff: {
-    kernel: "internal", risk: "safe", capabilities: [], tags: [],
+    kernel: "internal", risk: "safe", capabilities: [], tags: [], offersMove: true,
     pathArgs: [{ arg: "folder", action: "read" }, { arg: "brief", action: "read" }],
     rules: [{ id: "allow-code-handoff", decision: "allow", reason: "Offer a Code mode handoff on the chat (no I/O sink)", priority: 50 }],
   },

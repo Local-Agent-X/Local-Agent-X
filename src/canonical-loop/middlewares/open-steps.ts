@@ -25,7 +25,7 @@ import { delegatedRuntimeSessionOf } from "../delegated-session-lineage.js";
 import { getOpenTasksForSession, markOpenSetPushed, openSetAlreadyPushed } from "../../tools/task-tools.js";
 import { readOpTurns } from "../store.js";
 import { getMiddlewareState } from "./state.js";
-import { hasCapability } from "../../tool-registry.js";
+import { hasCapability, offersMove } from "../../tool-registry.js";
 import { capabilityForbiddenForOp, opForbidsCapability, planModeForbidsCapability } from "../instruction-ledger/index.js";
 import { isLedgerTool, opCommittedSubstantiveWork } from "../../committing-tool-check.js";
 import { opSourceCheckedSinceLastEdit } from "./verify-gate.js";
@@ -183,6 +183,12 @@ function interactiveBuildPlanSeed(ctx: CanonicalLoopContext): CanonicalMiddlewar
   // is how a completed list looks too. Told "no plan on record" after three
   // created-and-completed tasks, a model repeated its whole report (2026-10-21).
   if ([...ctx.toolsCalledThisOp].some(isLedgerTool)) return { kind: "continue" };
+  // An offer to carry the work on in Code mode puts the next step in the
+  // user's hands, and the brief the offer needs is a file write. Live
+  // 2026-12-22: the push fired after the offer, the model answered "the brief
+  // alone isn't a fix" and did the whole repository fix in the chat the user
+  // had just agreed to leave.
+  if ([...ctx.toolsCalledThisOp].some(offersMove)) return { kind: "continue" };
   // The push asks for a plan or proof it runs. A check that passed after the
   // last edit is that proof, so the push would only cost a full round trip:
   // it fired on every exercise of the 2026-10-24 Aider run after the model had

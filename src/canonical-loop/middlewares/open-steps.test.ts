@@ -243,6 +243,14 @@ describe("interactive build plan-seed (reactive, afterModelCall)", () => {
     expect(res.message).toContain("verify");
   });
 
+  // 2026-12-22: the user agreed to move a repository fix to Code mode. Writing
+  // the handoff brief counted as a file write, the push fired after the offer,
+  // and the model did the whole fix in the chat instead.
+  it("stays quiet once the turn offered to carry the work on in Code mode", async () => {
+    const res = await fire(ictx({ toolsCalledThisOp: new Set(["write", "code_handoff"]) }));
+    expect(res.kind).toBe("continue");
+  });
+
   it("does NOT fire on a pure chat answer that committed nothing (behaves exactly as today)", async () => {
     const res = await fire(ictx({ committingToolsThisOp: new Set() }));
     expect(res.kind).toBe("continue");

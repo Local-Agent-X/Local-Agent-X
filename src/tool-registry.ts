@@ -220,6 +220,12 @@ export function closesTurn(name: string): boolean {
   return TOOL_POLICIES[name]?.closesTurn === true;
 }
 
+/** Does a succeeded call of this tool offer the user to carry the work on
+ *  somewhere else (its row's `offersMove`)? */
+export function offersMove(name: string): boolean {
+  return TOOL_POLICIES[name]?.offersMove === true;
+}
+
 /** Does this tool's call return only once its shell command has exited, so
  *  what the command did is settled when the result arrives (bash)? */
 export function waitsForShellCommand(name: string): boolean {

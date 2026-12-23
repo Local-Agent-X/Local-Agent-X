@@ -391,6 +391,12 @@ interface ToolPolicyRowFacts {
    *  completion gates still run and may re-open it. Absent: the result is fed
    *  back like any other. */
   closesTurn?: true;
+  /** A succeeded call offers the user to carry the work on somewhere else
+   *  (code_handoff: a button that opens a code session on the repo). Whether
+   *  the work moves is the user's choice, so nothing pushes the turn to do it
+   *  here first (open-steps.ts interactiveBuildPlanSeed). Absent: the tool
+   *  offers no move. */
+  offersMove?: true;
   /** See CommittingSpec. Absent: committing by risk tier, the conservative
    *  reading. Each spec needs the row facts it reads (committing-tool-check.test.ts). */
   committing?: CommittingSpec;

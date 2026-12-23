@@ -39,6 +39,7 @@ LAX is a local-first agent — most of it runs fine on CPU. A few subsystems lea
 - **GPU (24+ GB VRAM)**: 32B models at usable speed.
 - **GPU (8–12 GB)**: 7B–13B at usable speed.
 - **CPU**: 7B models are 2–10 tokens/sec — unusably slow for agent use. Don't bother; use a cloud chat provider.
+- **Quality**: a local model can do the work and have a stronger cloud model review it before the commit, for about a fifth of what the cloud model costs to do the whole job. See [a local model with a stronger reviewer](local-model-with-a-stronger-reviewer.md).
 
 ### Voice cloning — Studio local tier (VoxCPM primary, Chatterbox backup)
 - **GPU strongly recommended.** VoxCPM is the primary zero-shot clone engine, with Chatterbox as backup. Both have CPU-fallback code and their CUDA torch wheels import fine on a CPU-only box (Chatterbox even honors `LAX_FORCE_CPU_TORCH` to keep CPU torch), so the clone sidecars start — cloning is just very slow without CUDA. The real CPU-only blocker is the bundled **Lite** voice sidecar (Kokoro + faster-whisper), which is GPU-only by design — see [known-issues](known-issues.md#lite-voice-sidecar-is-gpu-only-the-ci-cpu-voice-artifacts-are-mislabeled-or-cpu-unverified). Switch to a non-Studio voice tier on GPU-less machines.

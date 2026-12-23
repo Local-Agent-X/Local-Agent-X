@@ -32,6 +32,7 @@ export const currentDocs = [
   "docs/known-issues.md",
   "docs/learned-protocols.md",
   "docs/linux.md",
+  "docs/local-model-with-a-stronger-reviewer.md",
   "docs/mcp-consuming-servers.md",
   "docs/mcp-serving.md",
   "docs/provider-auth.md",

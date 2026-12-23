@@ -297,8 +297,10 @@ function settlePending(state: VerifyGateState): void {
 }
 
 /** A source file this op wrote, then deleted, owes no verify of its own, and
- *  is no longer a place to look for the project to build. */
-function dropDeletedEdit(state: VerifyGateState, path: string): void {
+ *  is no longer a place to look for the project to build. Called for a
+ *  delete_file as it is seen, and by the middleware at wrap-up for a file it
+ *  saw on disk after the write and finds gone (a shell `rm`, a script). */
+export function dropDeletedEdit(state: VerifyGateState, path: string): void {
   const key = normPath(path);
   state.editedPaths = state.editedPaths.filter((p) => normPath(p) !== key);
   const before = state.pendingEdits.length;

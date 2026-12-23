@@ -42,6 +42,7 @@ export {
   createVerifyGateState,
   opEditedSourceUnverified,
   recordExternalVerify,
+  dropDeletedEdit,
   sourceDoneEvidence,
   isSourceFile,
   guessTestSubject,

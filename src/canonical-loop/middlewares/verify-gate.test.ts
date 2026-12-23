@@ -1,4 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 
 // Mock the LLM judge BEFORE importing the middleware so the deleted-test path is
 // deterministic (no provider call). The verdict is injected per test.
@@ -160,6 +163,43 @@ describe("verify-gate", () => {
     // ("rename X→Y", "fix this bug") most often comes in as an interactive chat
     // turn, where the user trusts the "done" claim. See the module docstring.
     expect(verifyGateMiddleware.when).toBeUndefined();
+  });
+});
+
+// 2026-12-23: a reviewer wrote three probe scripts in its scratch folder,
+// removed two with delete_file and the third with a shell `rm`, and was told at
+// wrap-up that it had edited source and run no build. Its reply to that became
+// its final message, so the chat got the reply in place of the review.
+describe("verify-gate — a written file that is gone from disk at wrap-up", () => {
+  let dir = "";
+  const probe = (name: string) => join(dir, name);
+  const writeFor = async (op: string, name: string) => { writeFileSync(probe(name), "console.log(1)\n"); await editTurn(op, probe(name)); };
+  beforeEach(() => { _resetMiddlewareStates(); dir = mkdtempSync(join(tmpdir(), "lax-verify-gate-")); });
+  afterEach(() => { rmSync(dir, { recursive: true, force: true }); });
+
+  it("owes no verify, whether a tool call or a shell command removed it", async () => {
+    const op = opId();
+    for (const name of ["sql.mjs", "routes.cjs", "tabs.cjs"]) await writeFor(op, name);
+    for (const name of ["sql.mjs", "routes.cjs"]) { rmSync(probe(name)); await deleteTurn(op, probe(name)); }
+    rmSync(probe("tabs.cjs"));
+    await bashTurn(op, `rm ${probe("tabs.cjs")}`);
+    expect((await wrapUp(op, { assistantContent: "Verdict: changes needed." })).kind).toBe("continue");
+    expect(opEditedSourceUnverified(op)).toBe(false);
+  });
+
+  it("still nudges while one of them is on disk", async () => {
+    const op = opId();
+    for (const name of ["sql.mjs", "tabs.cjs"]) await writeFor(op, name);
+    rmSync(probe("sql.mjs"));
+    const r = await wrapUp(op);
+    expect(r.kind).toBe("nudge");
+    expect((r as { reason: string }).reason).toBe("verify-gate");
+  });
+
+  it("leaves alone a path it never saw on disk: nothing says that one was deleted", async () => {
+    const op = opId();
+    await editTurn(op, probe("never-written.ts"));
+    expect((await wrapUp(op)).kind).toBe("nudge");
   });
 });
 

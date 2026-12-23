@@ -26,6 +26,8 @@ import {
   createVerifyGateState,
   opEditedSourceUnverified as opEditedSourceUnverifiedState,
   recordExternalVerify,
+  dropDeletedEdit,
+  isSourceFile,
   guessTestSubject,
   decideDeletedTest,
   SOURCE_VERIFY_REASON,
@@ -169,6 +171,34 @@ export function recordOrchestratorVerify(opId: string, passed: boolean): void {
   );
 }
 
+const EDITS_ON_DISK_STATE = "verify-gate-edits-on-disk";
+
+/** Source files the op wrote that were on disk right after the write. */
+function editsSeenOnDisk(opId: string): Set<string> {
+  return getMiddlewareState<{ paths: Set<string> }>(opId, EDITS_ON_DISK_STATE, () => ({ paths: new Set() })).paths;
+}
+
+/**
+ * A source file the op wrote and that is gone at wrap-up was deleted, by
+ * whatever route. delete_file is seen as a call; a shell `rm`, a script or a
+ * `git clean` is not, so the disk is asked. A reviewer wrote three probe
+ * scripts in its scratch folder, removed two with delete_file and one with
+ * `rm`, and was told at wrap-up that it had edited source and run no build.
+ * Its reply to that became its final message, so the chat that asked for the
+ * review got the reply in place of the findings (2026-12-23).
+ *
+ * Only a file seen on disk after its write is ever dropped: for one that was
+ * never seen, nothing says it was deleted.
+ */
+function dropEditsGoneFromDisk(ctx: CanonicalLoopContext, state: VerifyGateState): void {
+  const seen = editsSeenOnDisk(ctx.op.id);
+  for (const path of [...seen]) {
+    if (existsSync(resolveAgentPath(path, ctx.op.sessionId))) continue;
+    seen.delete(path);
+    dropDeletedEdit(state, path);
+  }
+}
+
 function buildActions(
   toolCalls: { toolCallId: string; tool: string; args: unknown }[],
   toolResults: { toolCallId: string; content: string; status?: VerifyTurnAction["status"] }[],
@@ -199,7 +229,12 @@ export const verifyGateMiddleware: CanonicalMiddleware = {
       "verify-gate",
       createVerifyGateState,
     );
-    noteVerifyEvidence(buildActions(ctx.toolCalls, ctx.toolResults), state);
+    const actions = buildActions(ctx.toolCalls, ctx.toolResults);
+    noteVerifyEvidence(actions, state);
+    const seen = editsSeenOnDisk(ctx.op.id);
+    for (const path of actions.flatMap((a) => a.writes ?? [])) {
+      if (isSourceFile(path) && existsSync(resolveAgentPath(path, ctx.op.sessionId))) seen.add(path);
+    }
     return { kind: "continue" };
   },
 
@@ -230,6 +265,8 @@ export const verifyGateMiddleware: CanonicalMiddleware = {
     // demotes the outcome label via opDeletedTestDodge.
     const delNudge = await evaluateDeletedTests(ctx, state);
     if (delNudge) return { kind: "nudge", message: delNudge, reason: "verify-gate-test-deletion" };
+
+    dropEditsGoneFromDisk(ctx, state);
 
     // Language-service signal from post-edit-diagnostics' per-op state.
     // Timing: that middleware (order 245) writes the state in its

@@ -204,9 +204,17 @@ describe("shrinkToolsForTier — medium manifest size", () => {
     // the next needs. Each description is kept whole by the compaction and
     // none carries an enum; ~40 tokens a parameter. The ceiling moved
     // 12,150 → 12,400.
+    //
+    // Re-measured 2026-12-22: 12,418. agent_spawn's compact text says when
+    // the agent starts a review itself: before it commits a change its own
+    // check never ran. A medium model called a deploy config's security
+    // policy verified on a build that never reads the file; the reviewer was
+    // among its tools and nothing a medium tier is sent said when to use it
+    // (the base prompt has no room for the rule on a 65k window,
+    // context/rule-registry.ts). ~42 tokens. The ceiling moved 12,400 → 12,425.
     expect(before).toBeGreaterThan(12_000);
     expect(after).toBeLessThanOrEqual(before / 2);
-    expect(after).toBeLessThanOrEqual(12_400);
+    expect(after).toBeLessThanOrEqual(12_425);
   });
 
   it("shortens parameter descriptions past the cap and leaves shorter ones verbatim", () => {

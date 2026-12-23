@@ -74,7 +74,8 @@ export type RuleId =
   | "read-before-you-change"
   | "unverified-claim-is-a-hypothesis"
   | "sequential-checklist-does-not-block-fanout"
-  | "user-runs-their-own-life";
+  | "user-runs-their-own-life"
+  | "second-read-when-the-check-did-not-run-the-change";
 
 export const RULES: Record<RuleId, Rule> = {
   // The `bash` tool runs POSIX sh even on Windows. Delivered three ways, so a
@@ -262,6 +263,32 @@ export const RULES: Record<RuleId, Rule> = {
     id: "user-runs-their-own-life",
     summary: "The user's choices about their own life are theirs: answer, don't persuade; a specific new risk is said once, then dropped.",
     channels: [{ kind: "prompt-part", part: "agent-rules" }],
+  },
+
+  // Live failure 2026-12-22 (a local 30b model): it tightened a site's
+  // Content-Security-Policy in a deploy config, called it verified on valid
+  // JSON and a build that never reads that file, and committed. The policy
+  // would have blocked the site's own audio and off-site images. Handed a
+  // review of the commit, the same model fixed every point: it could do the
+  // work and could not see what its own check had not run. The reviewer was
+  // already a worker kind it held (agents/worker-kinds.ts); nothing said when
+  // to call one, and the owner wants that left to the agent's judgment, with
+  // no step forced on every change.
+  //   tool-description: `agent_spawn` (agents/worker-kinds.ts WHEN_TO_REVIEW), in both texts: the
+  //     full one and the compact one a medium or weak tier reads
+  //     (tools/tier-tool-set.ts), which is the tier that needed it. Where the
+  //     tool is not held there is no reviewer to start.
+  //   prompt-part: config/system-prompt.md `## Coding discipline`, "Verify at
+  //     the level of the ask", one clause. Not a Core rule: the base prompt
+  //     sat 43 tokens under a 65,536-token window's budget, and a rule of any
+  //     length there sheds `## How to work` (rule-coverage.test.ts).
+  "second-read-when-the-check-did-not-run-the-change": {
+    id: "second-read-when-the-check-did-not-run-the-change",
+    summary: "A change your own check did not run, or one hard to undo, is read by a reviewer you start before you commit or call it done.",
+    channels: [
+      { kind: "tool-description", tool: "agent_spawn" },
+      { kind: "prompt-part", part: "core-identity/coding-discipline" },
+    ],
   },
 };
 

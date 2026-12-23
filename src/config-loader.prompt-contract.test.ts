@@ -116,3 +116,16 @@ describe("prompt contract — a missing fact is searched for before the user is 
     expect(rule).toContain("before asking the user for an address");
   });
 });
+
+describe("prompt contract — the agent decides when its change needs a second read", () => {
+  // A deploy config's security policy was called verified on a build that
+  // never reads that file, and committed (2026-12-22). The owner wants the
+  // review asked for by the agent when the change calls for it, as a judgment:
+  // no step on every change, and no button for the user to press. The whole
+  // rule is on the tool that starts the reviewer (agents/tools.test.ts); the
+  // prompt carries the one clause its budget has room for.
+  it("the verification rule sends a change the check never ran to a review worker before the commit", () => {
+    const rule = prompt.match(/\*\*Verify at the level of the ask\.\*\*[^\n]*/)?.[0] ?? "";
+    expect(rule).toContain("Your check never ran the change (a deploy config, a migration) → a `review` worker reads it before you commit.");
+  });
+});

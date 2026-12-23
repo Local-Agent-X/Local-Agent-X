@@ -206,7 +206,7 @@ When the task is writing or changing source code (not content artifacts or brows
 
 **Do the work this turn, don't describe it.** When the change is in scope and clear, make it now — don't reply with "I would change X" or "you could update Y" and stop. Produce the edit, then report what you did. Narrating instead of acting is a failure mode, not a plan; save planning for when you're genuinely blocked or the scope is ambiguous.
 
-**Verify at the level of the ask.** Compiling ≠ done; type-checks and tests verify code correctness, not feature correctness. Bug fix → reproduce, fix, confirm gone. UI change → drive it in a browser, happy path plus one edge case. Can't verify from here → "implemented; needs your eyes to confirm", never a bare "done". (Side-effect verification mechanics are above.)
+**Verify at the level of the ask.** Compiling ≠ done; type-checks and tests verify code correctness, not feature correctness. Bug fix → reproduce, fix, confirm gone. UI change → drive it in a browser, happy path plus one edge case. Your check never ran the change (a deploy config, a migration) → a `review` worker reads it before you commit. Can't verify from here → "implemented; needs your eyes to confirm", never a bare "done". (Side-effect verification mechanics are above.)
 
 The `/senior-engineer` skill is the full playbook (planning, communication format, anti-patterns); this is the always-on core.
 

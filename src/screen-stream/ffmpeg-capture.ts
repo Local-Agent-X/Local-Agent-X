@@ -59,6 +59,12 @@ function resolveTarget(monitor?: number): { x: number; y: number; width: number;
  *  width, and every extra pixel is bitrate a cellular link can't carry. */
 const MAX_WIDTH = 1280;
 
+/** Largest RTP packet ffmpeg may make: what WebRTC itself uses. The peer encrypts and
+ *  forwards each one as it is, and ffmpeg's own limit (1472) comes to 1510 bytes on the
+ *  wire, over the internet's 1500. Those were lost on the way from a rented server, and
+ *  a keyframe is made of them: the phone stayed black while small packets arrived. */
+const MAX_RTP_PACKET_BYTES = 1200;
+
 // VP8 realtime encode → RTP tail, shared by every platform's capture input. Tuned for
 // a link that may be cellular (bitrate-ladder.ts):
 //   - scale to at most MAX_WIDTH, even dimensions (libvpx rejects odd ones);
@@ -82,7 +88,7 @@ function encodeRtpArgs(rtpPort: number, fps: number, bitrateKbps: number): strin
     "-max-intra-rate", "300",
     "-g", String(fps * 2),
     "-payload_type", String(VP8_PAYLOAD_TYPE),
-    "-f", "rtp", `rtp://127.0.0.1:${rtpPort}`,
+    "-f", "rtp", `rtp://127.0.0.1:${rtpPort}?pkt_size=${MAX_RTP_PACKET_BYTES}`,
   ];
 }
 
@@ -212,6 +218,14 @@ function reapOrphanCaptures(): void {
   }
 }
 
+/** What the phone is told when ffmpeg ends before stop(). A screen has no end, so any
+ *  exit means capture died. A crash or an out-of-memory kill has a signal and no code. */
+export function captureEndedMessage(code: number | null, signal: NodeJS.Signals | null): string {
+  if (code === null) return `Screen capture was stopped by the system (ffmpeg ${signal ?? "ended"}). The computer may be out of memory; retry.`;
+  if (IS_MAC && code !== 0) return `Screen capture failed (ffmpeg exit ${code}). On macOS, grant Screen Recording to Local Agent X in System Settings → Privacy & Security → Screen Recording, then retry.`;
+  return `Screen capture ended unexpectedly (ffmpeg exit ${code}).`;
+}
+
 /**
  * Start the capture pipeline. ffmpeg streams VP8 RTP to a loopback UDP port; the
  * bound reader forwards every datagram to `onRtp` (which the peer writes to the
@@ -303,14 +317,9 @@ export function startCapture(
       onError(`Screen capture process error: ${e.message}`);
       stop();
     });
-    proc.on("exit", (code) => {
+    proc.on("exit", (code, signal) => {
       if (stopped) return;
-      // A non-zero exit before stop() means capture died — surface it.
-      if (code !== 0 && code !== null) {
-        onError(IS_MAC
-          ? `Screen capture failed (ffmpeg exit ${code}). On macOS, grant Screen Recording to Local Agent X in System Settings → Privacy & Security → Screen Recording, then retry.`
-          : `Screen capture ended unexpectedly (ffmpeg exit ${code}).`);
-      }
+      onError(captureEndedMessage(code, signal));
       stop();
     });
   };

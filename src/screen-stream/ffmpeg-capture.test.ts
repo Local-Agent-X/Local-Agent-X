@@ -3,8 +3,11 @@
 // (ffmpeg spawn, device discovery, macOS Screen Recording permission) is
 // verified on-device, not here.
 
+import { spawn } from "node:child_process";
+import { createSocket } from "node:dgram";
 import { describe, it, expect } from "vitest";
-import { buildFfmpegArgs, buildLinuxFfmpegArgs, buildMacFfmpegArgs, noLinuxScreenReason, startCapture } from "./ffmpeg-capture.js";
+import { ffmpegBin } from "../ffmpeg-bin.js";
+import { buildFfmpegArgs, buildLinuxFfmpegArgs, buildMacFfmpegArgs, captureEndedMessage, noLinuxScreenReason, startCapture } from "./ffmpeg-capture.js";
 
 describe("buildFfmpegArgs (Windows gdigrab)", () => {
   it("captures the target region and packetizes VP8/RTP", () => {
@@ -80,6 +83,45 @@ describe("Linux", () => {
     expect(noLinuxScreenReason({})).toMatch(/without a screen/);
     expect(noLinuxScreenReason({ DISPLAY: ":0", WAYLAND_DISPLAY: "wayland-0" })).toMatch(/Wayland/);
     expect(noLinuxScreenReason({ DISPLAY: ":77" })).toBeNull();
+  });
+});
+
+describe("packets that fit the internet", () => {
+  const target = { x: 0, y: 0, width: 1280, height: 888 };
+  const outputs: Array<[string, string[]]> = [
+    ["Windows", buildFfmpegArgs(target, 15, 5004, 400)],
+    ["macOS", buildMacFfmpegArgs("1", 15, 5004, 400)],
+    ["Linux", buildLinuxFfmpegArgs(target, 15, 5004, 400)],
+  ];
+  it.each(outputs)("%s asks ffmpeg for packets of at most 1200 bytes", (_os, args) => {
+    expect(args.at(-1)).toBe("rtp://127.0.0.1:5004?pkt_size=1200");
+  });
+
+  // ffmpeg's own limit makes 1510-byte IP packets once encrypted; no keyframe arrived
+  // whole over the internet and the phone stayed black.
+  it("ffmpeg keeps every packet of a keyframe within it", async () => {
+    const sock = createSocket("udp4");
+    const sizes: number[] = [];
+    sock.on("message", (m) => sizes.push(m.length));
+    const port = await new Promise<number>((resolve) => sock.bind(0, "127.0.0.1", () => resolve(sock.address().port)));
+    const tail = buildLinuxFfmpegArgs(target, 15, port, 2000);
+    const args = ["-f", "lavfi", "-i", "testsrc2=s=1280x888:r=15", "-frames:v", "5", ...tail.slice(tail.indexOf("-vf"))];
+    const code = await new Promise((resolve, reject) => {
+      spawn(ffmpegBin(), args, { windowsHide: true, stdio: "ignore" }).on("error", reject).on("exit", resolve);
+    });
+    await expect.poll(() => sizes.length).toBeGreaterThan(5);
+    sock.close();
+    expect(code).toBe(0);
+    expect(Math.max(...sizes)).toBeLessThanOrEqual(1200);
+    expect(Math.max(...sizes)).toBeGreaterThan(1000);
+  }, 30_000);
+});
+
+describe("a capture that ends by itself", () => {
+  it("is always explained, a kill by the system included", () => {
+    expect(captureEndedMessage(null, "SIGKILL")).toMatch(/stopped by the system \(ffmpeg SIGKILL\).*out of memory/);
+    expect(captureEndedMessage(1, null)).toMatch(/ffmpeg exit 1/);
+    expect(captureEndedMessage(0, null)).toMatch(/ended unexpectedly/);
   });
 });
 
